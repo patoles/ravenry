@@ -94,6 +94,10 @@ export const ROUTES = [
   { m: 'POST', p: '/api/plan/edit', c: P, what: 'edit a plan draft', why: 'It answers the planner\'s questions and reorders or removes steps of the person\'s draft.' },
   { m: 'POST', p: '/api/plan/halt', c: P, what: 'halt a plan draft', why: 'It stops the planning run the person started.' },
   { m: 'POST', p: '/api/plan/discard', c: P, what: 'discard a plan draft', why: 'It throws the person\'s draft away.' },
+  // Pieces of work (server/works.mjs)
+  { m: 'POST', p: '/api/works/accept', c: P, what: 'accept a piece of work', why: 'Accepting says the work is done as the person asked; an agent would accept its own work.' },
+  { m: 'POST', p: '/api/works/reopen', c: P, what: 'reopen a piece of work', why: 'Taking an Accept back is the person\'s call.' },
+  { m: 'POST', p: '/api/works/answer', c: P, what: 'answer a plan\'s gate', why: 'Passing a gate is the person\'s answer; an agent would pass its own gate.' },
   // Sessions
   { m: 'POST', p: '/api/send', c: P, what: 'type into a session from the board', why: 'The composer types the person\'s words into a session; an agent would answer its own prompts.' },
   { m: 'POST', p: '/api/keys', c: P, what: 'press keys in a session from the phone', why: 'The key bar presses the person\'s keys in a session\'s pane; an agent would answer its own prompts.' },

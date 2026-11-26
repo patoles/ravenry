@@ -61,6 +61,7 @@ import * as projectsRoot from './projectsroot.mjs';
 import { activePlan, planPages, proofKind } from './planfmt.mjs';
 import * as planner from './planner.mjs';
 import * as planrun from './planrun.mjs';
+import * as works from './works.mjs';
 import { HOME_OVERRIDE, SCRATCH_DATA, repoTmpPaths, inRepoTmp, hubBind, testData } from './home.mjs';
 import * as testphone from './testphone.mjs';
 import * as tailnet from './tailnet.mjs';
@@ -1578,9 +1579,18 @@ async function tick() {
     let pageRows = [];
     tp.mark('pages');
     try { pages.refresh(); pageRows = pages.navRows(); } catch (e) { console.error('pages:', e.message); }
+    // Pieces of work (server/works.mjs): the plans promoted, each session
+    // mapped to its piece of work, then each one's calls (the checkpoints
+    // keyed to it through its sessions).
+    tp.mark('works');
+    let workPass = [];
+    try { workPass = works.build(projects); } catch (e) { console.error('works:', e.message); }
+    const cpView = checkpointsView(projects);
+    let workList = [];
+    try { workList = works.finish(workPass, cpView); } catch (e) { console.error('works:', e.message); }
     tp.mark('snapshot');
     if (!snapshot.generatedAt) console.log(`start: first state built, ${Date.now() - startlog.T0} ms after start`);
-    snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, machines: remoteinstall.view(), homes: homesNow(), checkpoints: checkpointsView(projects), access: access.view(homes.sayLocal) };
+    snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };
     // The sidebar, ready to draw (server/sidebar.mjs): its sections, rows and order.
     sidebar.withGroups(projects);
     // Session names (server/sessionnames.mjs): the Mac app reads the table
@@ -2736,7 +2746,15 @@ async function startFresh(sid, workspaces, { force = false } = {}) {
     // A plan running in the project's brief: the fresh session reads it
     // first, and the board logs the pick-up at the step it starts from.
     const owner = snapshot.projects.find((x) => x.sessions.some((y) => y.sessionId === sid));
-    const runningPlan = owner && owner.plan && owner.plan.state !== 'done' && owner.plan.state !== 'stopped' ? owner.plan : null;
+    // The plan of the piece of work this session belongs to (server/works.mjs),
+    // else the project's running plan: with several pieces of work in a
+    // project, a fresh session carries on its own plan, not the newest one.
+    const ownerSurface = owner ? (owner.sessions.find((y) => y.sessionId === sid) || {}).surfaceId : null;
+    const workId = owner ? works.workOf(owner.id, ownerSurface) : null;
+    const wv = workId ? (snapshot.works || []).find((w) => w.id === workId) : null;
+    const runningPlan = wv
+      ? (wv.plan.state !== 'done' && wv.plan.state !== 'stopped' ? { title: wv.title, refs: ((owner.brief && owner.brief.plan) || []).find((o) => o.plan && o.title === wv.title)?.refs || [] } : null)
+      : owner && owner.plan && owner.plan.state !== 'done' && owner.plan.state !== 'stopped' ? owner.plan : null;
     const prompt = resumePrompt(m, cwd) + (runningPlan ? ` The brief has a running plan, "${runningPlan.title.replace(/'/g, '')}", under ## Plan: read it first${(runningPlan.refs || []).length ? ', and the References listed under its Goal' : ''}, and carry on from the first step not ticked, by the rules written in it.` : '');
     const kind = asst.kindOf(ev.all.get(sid) || m);
     const command = asst.launchCommand(kind, settings);
@@ -2770,6 +2788,7 @@ async function startFresh(sid, workspaces, { force = false } = {}) {
     }
     // Started: confirmStarts makes it `resumed` once the session is seen.
     markers.set(sid, handoff.writeMarker(sid, { resumeLaunchedAt: new Date().toISOString(), resumeHow: made.how, resumeCommand: copy, resumeCwd: cwd, resumeKind: where.kind, ...tabFields }));
+    if (workId && made.surfaceId) works.attach(workId, { surfaceId: made.surfaceId, how: 'handoff', from: ownerSurface });
     if (runningPlan) {
       try {
         const proj = findProject(owner.id);
@@ -3093,7 +3112,8 @@ function checkpointsView(projects) {
     // The video each variant plays (a video, a page that holds one): its URL.
     // Its type (videoType: a client that cannot decode it shows a still that says so).
     if (cp.kind === 'pick' && Array.isArray(rest.variants)) rest.variants = rest.variants.map((v, n) => { const u = picks.videoUrl(cp.id, v, n, kept); const t = u && picks.videoTypeOf(kept, n); return u ? { ...v, video: u, ...(t ? { videoType: t } : {}) } : v; });
-    return cpWords({ ...rest, projectId: p ? p.id : null, project: p ? p.name : run && run.project ? run.project : null, surfaceId: tab, ...(!p && askerPanes.has(cp.id) ? { paneName: askerPanes.get(cp.id) } : {}), ...(ck ? { checked: ck } : {}), ...(run ? { page: { title: run.page, label: run.label } } : {}), ...(kept ? { pick_record: { file: path.join(kept.dir, 'pick.json'), variants: kept.variants.map((v, n) => ({ label: v.label, type: v.type, ...(v.description ? { description: v.description } : {}), url: `/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${n}`, kept: !!v.file, ...(v.video ? { video: `/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${n}?as=video` } : {}) })) } } : {}) }, projects);
+    // Keyed to the piece of work its session belongs to (server/works.mjs), null for a session of none.
+    return cpWords({ ...rest, projectId: p ? p.id : null, project: p ? p.name : run && run.project ? run.project : null, surfaceId: tab, workId: p ? works.workOf(p.id, tab) : null, ...(!p && askerPanes.has(cp.id) ? { paneName: askerPanes.get(cp.id) } : {}), ...(ck ? { checked: ck } : {}), ...(run ? { page: { title: run.page, label: run.label } } : {}), ...(kept ? { pick_record: { file: path.join(kept.dir, 'pick.json'), variants: kept.variants.map((v, n) => ({ label: v.label, type: v.type, ...(v.description ? { description: v.description } : {}), url: `/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${n}`, kept: !!v.file, ...(v.video ? { video: `/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${n}?as=video` } : {}) })) } } : {}) }, projects);
   });
 }
 
@@ -4181,9 +4201,20 @@ function planBrief(project) {
 // the words as its prompt. `mode`: 'start' refuses a working session (a plan
 // must not land in the middle of other work); 'note' (pause, stop) needs no
 // session; 'answer' may queue behind a working step.
-async function deliverPlan(project, text, mode) {
+//
+// With pieces of work (server/works.mjs) a project can run several plans,
+// each in its own sessions: `work` sends the words to that piece of work's
+// live session; with none, to the project's primary unless another running
+// piece of work holds it, else to a new session. `fresh` always starts a new
+// session (a new piece of work beside one that runs).
+async function deliverPlan(project, text, mode, { work = null, fresh = false } = {}) {
   const p = snapshot.projects.find((x) => x.id === project.id);
-  const s = p ? p.sessions.find((x) => x.surfaceId === p.primary) || p.sessions.find((x) => x.live) || null : null;
+  let s = null;
+  if (p && !fresh) {
+    const mine = work ? works.liveSession(work) : null;
+    s = (mine && p.sessions.find((x) => x.surfaceId === mine)) || null;
+    if (!s && !(work && heldByOtherWork(p, work))) s = p.sessions.find((x) => x.surfaceId === p.primary) || p.sessions.find((x) => x.live) || null;
+  }
   if (s && s.live && s.terminal !== false) {
     if (s.dialog) return { ok: false, status: 409, error: 'A choice is open in its tab. Answer it first, then try again.' };
     if (s.draft) return { ok: false, status: 409, error: `There is half-typed text in its prompt. Finish or clear it in ${s.termName || term.nameOf(term.BOARD)} first.` };
@@ -4204,6 +4235,16 @@ async function deliverPlan(project, text, mode) {
 // the board, as it does after New session and Revive.
 function opened(r) {
   return r.via === 'revive' ? { surfaceId: r.surfaceId || null, workspaceId: r.workspaceId || null } : {};
+}
+
+// The project's primary session belongs to a running piece of work other
+// than `work` (server/works.mjs): a new plan's words must not land in it.
+function heldByOtherWork(p, work = null) {
+  if (!p || !p.primary) return false;
+  const id = works.workOf(p.id, p.primary);
+  if (!id || id === work) return false;
+  const w = (snapshot.works || []).find((x) => x.id === id);
+  return !!(w && w.state !== 'accepted' && w.plan.state !== 'done' && w.plan.state !== 'stopped');
 }
 
 function preflight(project, mode) {
@@ -4245,11 +4286,17 @@ async function planWrite(req, res, p) {
       if (!d || !d.steps.length) return sendJson(res, 409, { error: 'There is no plan to start.' });
       if (d.busy) return sendJson(res, 409, { error: `${planner.busyWho(d.busy)} is still on the last change.` });
       if (d.questions.some((q) => q.answer == null)) return sendJson(res, 409, { error: 'Answer the open questions first.' });
+      // New work from the Desk (body.alongside): a plan beside the one that
+      // runs, in a session of its own when a running piece of work holds the
+      // project's session.
+      const alongside = body.alongside === true && d.mode !== 'change';
+      const snapP = snapshot.projects.find((x) => x.id === project.id);
+      const fresh = alongside && heldByOtherWork(snapP);
       let title = d.written;
       if (!title) {
-        const why = d.mode === 'change' ? null : preflight(project, 'start');
+        const why = d.mode === 'change' || fresh ? null : preflight(project, 'start');
         if (why) return sendJson(res, 409, { error: why });
-        const w = planrun.writeStart(file, d);
+        const w = planrun.writeStart(file, d, { alongside });
         title = w.title;
         d.written = title;
         console.log(`plans: ${d.mode === 'change' ? 'changed' : 'started'} "${title}" for ${project.name} in ${short(file)} (backup ${short(w.backup)})`);
@@ -4258,15 +4305,22 @@ async function planWrite(req, res, p) {
       // The References go with the words, so the session reads them first.
       const refs = planrun.draftRefs(d);
       const text = d.mode === 'change' ? planrun.changedPrompt(project, file, title, refs) : planrun.startPrompt(project, file, title, refs);
-      const r = await deliverPlan(project, text, d.mode === 'change' ? 'note' : 'start');
+      const r = await deliverPlan(project, text, d.mode === 'change' ? 'note' : 'start', { fresh, work: d.mode === 'change' ? works.byPlan(project.id, title) : null });
+      // The plan is a piece of work now, with the session its words went to.
+      let workId = null;
+      try {
+        const b = readBrief(file);
+        const o = b && b.plan.find((x) => x.plan && x.title === title);
+        if (o) workId = works.promote(project.id, file, o, { how: 'start', surfaceId: r.ok ? r.surfaceId || null : null });
+      } catch (e) { console.error('works: promote:', e.message); }
       if (!r.ok) {
         // The plan is in the brief; Start again only delivers it.
         planner.markWritten(project.id, title);
-        return sendJson(res, r.status || 500, { error: `The plan is in the brief, but it did not reach the session: ${r.error}`, written: title });
+        return sendJson(res, r.status || 500, { error: `The plan is in the brief, but it did not reach the session: ${r.error}`, written: title, workId });
       }
       planner.discard(project.id);
       setTimeout(tick, 30);
-      return sendJson(res, 200, { ok: true, title, via: r.via, delivered: r.delivered || null, ...opened(r) });
+      return sendJson(res, 200, { ok: true, title, workId, via: r.via, delivered: r.delivered || null, ...opened(r) });
     }
     const snapPlan = snapshot.projects.find((x) => x.id === project.id)?.plan;
     if (!file || !snapPlan) return sendJson(res, 409, { error: 'No plan is running in this project.' });
@@ -4275,7 +4329,7 @@ async function planWrite(req, res, p) {
       if (snapPlan.gate && snapPlan.gate.fileOnly) return sendJson(res, 409, { error: 'This gate was passed in the file, not by you: confirm it or reopen it first.' });
       const msg = planrun.writeAnswer(project, file, snapPlan.title, { choice: body.choice || null, text: body.text || null, by });
       wantTick = true;
-      const r = await deliverPlan(project, msg, 'answer');
+      const r = await deliverPlan(project, msg, 'answer', { work: works.byPlan(project.id, snapPlan.title) });
       setTimeout(tick, 30);
       if (!r.ok) return sendJson(res, r.status || 500, { error: `Your answer is written in the brief, but it did not reach the session: ${r.error}` });
       return sendJson(res, 200, { ok: true, via: r.via, delivered: r.delivered || null, sent: body.choice || body.text, ...opened(r) });
@@ -4291,7 +4345,7 @@ async function planWrite(req, res, p) {
     if (act === 'reopen') {
       const msg = planrun.writeReopen(project, file, snapPlan.title);
       wantTick = true;
-      const r = await deliverPlan(project, msg, 'answer');
+      const r = await deliverPlan(project, msg, 'answer', { work: works.byPlan(project.id, snapPlan.title) });
       setTimeout(tick, 30);
       if (!r.ok) return sendJson(res, r.status || 500, { error: `The gate is open again in the brief, but the session did not get the message: ${r.error}` });
       return sendJson(res, 200, { ok: true, via: r.via, delivered: r.delivered || null, ...opened(r) });
@@ -4299,13 +4353,60 @@ async function planWrite(req, res, p) {
     if (act === 'pause' || act === 'stop' || act === 'resume') {
       const msg = planrun.writeState(project, file, snapPlan.title, act === 'pause' ? 'paused' : act === 'stop' ? 'stopped' : 'running');
       wantTick = true;
-      const r = await deliverPlan(project, msg, act === 'resume' ? 'start' : 'note');
+      const r = await deliverPlan(project, msg, act === 'resume' ? 'start' : 'note', { work: works.byPlan(project.id, snapPlan.title) });
       setTimeout(tick, 30);
       if (!r.ok) return sendJson(res, r.status || 500, { error: `The plan reads ${act === 'pause' ? 'paused' : act === 'stop' ? 'stopped' : 'running'} in the brief, but the session did not get the message: ${r.error}` });
       return sendJson(res, 200, { ok: true, via: r.via, ...opened(r) });
     }
     return sendJson(res, 404, { error: 'unknown' });
   } catch (e) { return fail(e); }
+}
+
+// ------------------------------------------------------------ pieces of work
+// server/works.mjs: Accept (only when every done-when check frozen at the
+// start is proven), Reopen, and the answer at a piece of work's plan gate,
+// delivered to that piece of work's own session. Person-only routes
+// (server/person.mjs): an agent can never accept.
+async function worksWrite(req, res, p) {
+  let body;
+  try { body = await jsonBody(req, 2e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  const id = String(body.id || '');
+  const at = works.where(id);
+  const view = (snapshot.works || []).find((w) => w.id === id);
+  if (!at || !view) return sendJson(res, 404, { error: 'No such piece of work.' });
+  const project = findProject(at.projectId);
+  if (!project) return sendJson(res, 404, { error: 'Its project is no longer on the board.' });
+  // The plan as the brief has it now, never this tick's copy.
+  const b = readBrief(at.file);
+  const plan = b && b.plan.find((o) => o.plan && works.idOf(at.file, o) === id);
+  if (!plan) return sendJson(res, 409, { error: 'Its plan is no longer in the brief.' });
+  const by = req.mcPhone ? 'phone' : 'board';
+  const act = p.slice('/api/works/'.length);
+  try {
+    if (act === 'accept') {
+      const a = works.accept(at.file, plan, { by, working: view.working });
+      console.log(`works: "${plan.title}" in ${project.name} accepted (${by})`);
+      wantTick = true; setTimeout(tick, 30);
+      return sendJson(res, 200, { ok: true, accepted: a });
+    }
+    if (act === 'reopen') {
+      works.reopen(at.file, plan);
+      console.log(`works: "${plan.title}" in ${project.name} reopened (${by})`);
+      wantTick = true; setTimeout(tick, 30);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (act === 'answer') {
+      if (!view.gate) return sendJson(res, 409, { error: 'It is not waiting at a gate.' });
+      if (view.gate.fileOnly) return sendJson(res, 409, { error: 'This gate was passed in the file, not by you: confirm it or reopen it first.' });
+      const msg = planrun.writeAnswer(project, at.file, plan.title, { choice: body.choice || null, text: body.text || null, by });
+      wantTick = true;
+      const r = await deliverPlan(project, msg, 'answer', { work: id });
+      setTimeout(tick, 30);
+      if (!r.ok) return sendJson(res, r.status || 500, { error: `Your answer is written in the brief, but it did not reach the session: ${r.error}` });
+      return sendJson(res, 200, { ok: true, via: r.via, delivered: r.delivered || null, sent: body.choice || body.text, ...opened(r) });
+    }
+    return sendJson(res, 404, { error: 'unknown' });
+  } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
 }
 
 // A proof's picture: only a path a Proof line of this project's plan names,
@@ -4765,6 +4866,7 @@ async function handleRequest(req, res) {
       // view: what the phone shows of it (Continue, or Move to Ravenry while it is open elsewhere).
       try { const last = await lastConversation(project); return sendJson(res, 200, { ok: true, projectId: project.id, last, view: phonesess.lastView(last) }); } catch (err) { return sendJson(res, 500, { error: String(err.message || err) }); }
     }
+    if (req.method === 'GET' && p === '/api/works') return sendJson(res, 200, { ok: true, works: snapshot.works || [] });
     if (req.method === 'GET' && p === '/api/plan/draft') {
       const project = findProject(url.searchParams.get('projectId') || '');
       if (!project) return sendJson(res, 404, { error: 'No such project.' });
@@ -4867,6 +4969,7 @@ async function handleRequest(req, res) {
       if (await refusedAsPerson(req, res, p)) return;
       if (p.startsWith('/api/alerts/')) return alertsWrite(req, res, p);
       if (p.startsWith('/api/plan/')) return planWrite(req, res, p);
+      if (p.startsWith('/api/works/')) return worksWrite(req, res, p);
       if (p.startsWith('/api/pages/')) return pagesWrite(req, res, p);
       if (await phaseD(req, res, p) !== false) return;
       if (p === '/api/hook-event') {

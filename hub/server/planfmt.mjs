@@ -233,6 +233,23 @@ export function gatesOf(plan) {
   return out;
 }
 
+// A plan's done-when checks (its "Done when" steps), as a piece of work
+// freezes them when it starts (server/gates.mjs recordStart, server/works.mjs):
+// each with its words, which of the plan's checks with those words it is
+// (occ) and its key ("<occ>|<words>"), as gatesOf keys the gates.
+export function checksOf(plan) {
+  const seen = new Map();
+  const out = [];
+  (plan.steps || []).forEach((s, i) => {
+    if (s.kind !== 'done') return;
+    const text = oneLine(s.text);
+    const occ = seen.has(text) ? seen.get(text) + 1 : 0;
+    seen.set(text, occ);
+    out.push({ i, n: i + 1, text, occ, key: `${occ}|${text}`, mark: s.mark });
+  });
+  return out;
+}
+
 // Everything the board shows about a plan: per step its state and proof,
 // the step being worked, the gate it waits at, the hand-offs, and the plan's
 // own state. `working` is whether the project's session is working now.

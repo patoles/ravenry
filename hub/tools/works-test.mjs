@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+// Pieces of work (server/works.mjs, docs/DIRECTION.md phase 1), on crafted
+// briefs under .tmp/ and made-up ticks (projects as buildProject gives them):
+// - a running plan becomes a piece of work, a finished one does not;
+// - its done-when checks are frozen at the start (gates.mjs), so a check
+//   ticked, added or taken out in the file later never changes the contract;
+// - the sessions: the primary for the active plan, a plan's own session, the
+//   fresh session of a hand-off; two pieces of work in one project, each with
+//   its sessions;
+// - checkpoints keyed to the piece of work their session belongs to; one
+//   from a session of no piece of work stays keyed to none;
+// - state: needs you, moving, ready to accept, accepted; Accept refused while
+//   unproven or while a session works, then accepted, then reopened.
+// No board, no model call, no terminal.
+import './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+fs.mkdirSync(path.join(ROOT, '.tmp'), { recursive: true });
+const MC = fs.mkdtempSync(path.join(ROOT, '.tmp', 'works-test-'));
+process.env.RAVENRY_HOME = MC;
+
+const fmt = await import('../server/planfmt.mjs');
+const brief = await import('../server/brief.mjs');
+const gates = await import('../server/gates.mjs');
+const works = await import('../server/works.mjs');
+const planrun = await import('../server/planrun.mjs');
+
+let failed = 0;
+let passed = 0;
+const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  ' + extra : ''}`); if (ok) passed++; else failed++; };
+
+const dir = path.join(MC, 'proj');
+fs.mkdirSync(dir, { recursive: true });
+const bf = path.join(dir, 'BRIEF.md');
+const PLAN_A = [
+  '### Wind gusts at the arena edge',
+  'Runs on its own. Started: 2026-11-26 13:58. Not in the plan: stop and ask.',
+  'Goal: "Players near the edge feel gusts that push them back"',
+  'Limits: Leave the centre alone; No new dependency',
+  '',
+  '- [x] Do: Add the gust zone',
+  '  - Proof: committed a41c9e2 (14:05)',
+  '- [x] Done when: A gust pushes a player back within 2 m of the edge',
+  '  - Proof: 40 runs, push back 1.8 to 2.4 m (14:13)',
+  '- [ ] Done when: The centre plays as today',
+  '- [ ] Do: Tune the push',
+].join('\n');
+const PLAN_DONE = [
+  '### Spectator camera',
+  'Runs on its own. Started: 2026-11-20 09:00. Not in the plan: stop and ask.',
+  'Goal: "A camera for spectators"',
+  '',
+  '- [x] Do: Add the camera',
+  '  - Proof: committed 1234567 (09:05)',
+].join('\n');
+fs.writeFileSync(bf, `# Kite Field\n\nGoal: A kite flying game.\n\n## Plan\n${PLAN_A}\n\n${PLAN_DONE}\n\n## Next step\nGo.\n`);
+const plansOf = () => brief.parseBrief(fs.readFileSync(bf, 'utf8')).plan;
+
+// A tick's projects, as buildProject gives them.
+const S1 = { surfaceId: 'ravenry:pa', sessionId: 'sid-1', topic: 'Gusts', state: 'idle', live: true, handed: false, working: false, modelShort: 'Opus 5.5', modelTitle: 'Claude Opus 5.5', model: 'claude-opus-5-5', ctx: { pct: 31.2, tokens: 312000, window: 1000000 }, startedAt: '2026-11-26T12:58:00Z' };
+const S0 = { surfaceId: 'ravenry:pz', sessionId: 'sid-0', topic: 'Something else', state: 'idle', live: true, handed: false, working: false, startedAt: '2026-11-26T10:00:00Z' };
+const project = (over = {}) => ({ id: 'sky', name: 'kite-field', primary: S1.surfaceId, brief: { file: bf, plan: plansOf() }, sessions: [S0, S1], ...over });
+
+// ---------------------------------------------------------------- frozen checks
+const a0 = plansOf()[0];
+check('checksOf: the Done when steps, keyed like the gates', fmt.checksOf(a0).map((c) => c.key).join(' / ') === '0|A gust pushes a player back within 2 m of the edge / 0|The centre plays as today');
+gates.recordStart(bf, a0);
+check('a start freezes the done-when checks in the ledger', gates.forPlan(bf, a0).checks.length === 2 && gates.forPlan(bf, a0).accepted === null);
+check('freezeChecks never freezes again what a start froze', gates.freezeChecks(bf, a0) === false);
+
+// ---------------------------------------------------------------- a tick
+let pass = works.build([project()]);
+const id = works.idOf(bf, a0);
+check('a running plan is a piece of work; a finished one, never started here, is not', pass.length === 1 && pass[0].rec.id === id, pass.map((x) => x.o.title).join(', '));
+check('the active plan\'s piece of work takes the project\'s primary session', works.workOf('sky', S1.surfaceId) === id && works.workOf('sky', S0.surfaceId) === null);
+let list = works.finish(pass, []);
+let w = list[0];
+check('its outcome, limits, model and context', w.outcome === 'Players near the edge feel gusts that push them back' && w.limits.join('|') === 'Leave the centre alone|No new dependency' && w.model.short === 'Opus 5.5' && w.context.pct === 31);
+check('1 of 2 checks proven, with the proof line', w.proven === 1 && w.total === 2 && w.checks[0].state === 'proven' && /1\.8 to 2\.4 m/.test(w.checks[0].proofs[0].text) && w.checks[1].state === 'open');
+check('moving, with a Now line on its step', w.state === 'moving' && /^Idle at step 3 of 4: The centre plays as today$/.test(w.line), w.line);
+check('the store keeps it, mode 0600', fs.existsSync(works.FILE) && (fs.statSync(works.FILE).mode & 0o777) === 0o600);
+
+// A checkpoint of its session: keyed to it. One of the other session: to none.
+const cps = [
+  { id: 'c1', state: 'open', projectId: 'sky', surfaceId: S1.surfaceId, title: 'Which gust look?' },
+  { id: 'c2', state: 'open', projectId: 'sky', surfaceId: S0.surfaceId, title: 'Something else?' },
+];
+pass = works.build([project()]);
+list = works.finish(pass, cps);
+w = list[0];
+check('a call of its session is keyed to it and makes it Needs you', w.state === 'you' && w.calls.join() === 'c1' && w.line === 'Waiting on you: Which gust look?', w.line);
+check('a call of a session of no piece of work is keyed to none', works.workOf('sky', S0.surfaceId) === null && !list.some((x) => x.calls.includes('c2')));
+
+// ---------------------------------------------------------------- Accept
+check('Accept is refused while a check is not proven', (() => { try { works.accept(bf, plansOf()[0]); return false; } catch (e) { return e.status === 409 && /The centre plays as today/.test(e.message); } })());
+// The agent ticks the second check without a proof: still refused.
+fs.writeFileSync(bf, fs.readFileSync(bf, 'utf8').replace('- [ ] Done when: The centre plays as today', '- [x] Done when: The centre plays as today'));
+check('a check ticked with no Proof line is not proven', (() => { try { works.accept(bf, plansOf()[0]); return false; } catch (e) { return e.status === 409 && /ticked with no proof/.test(e.message); } })());
+// The agent adds a check of its own: it never counts.
+fs.writeFileSync(bf, fs.readFileSync(bf, 'utf8').replace('- [x] Done when: The centre plays as today', '- [x] Done when: The centre plays as today\n  - Proof: 212 passed before and after (14:20)\n- [x] Done when: Agent says it is fine'));
+pass = works.build([project()]);
+w = works.finish(pass, [])[0];
+check('a check added in the file after the start is listed and never counts', w.total === 2 && w.proven === 2 && w.checks.some((c) => c.state === 'added' && !c.frozen));
+check('every frozen check proven, nothing working: ready to accept', w.state === 'ready' && w.line === '2 of 2 proven', `${w.state} ${w.line}`);
+check('Accept is refused while a session of it works', (() => { try { works.accept(bf, plansOf()[0], { working: true }); return false; } catch (e) { return e.status === 409; } })());
+const acc = works.accept(bf, plansOf()[0], { by: 'board' });
+check('then the person accepts it: in the person-only ledger', acc && acc.by === 'board' && gates.forPlan(bf, plansOf()[0]).accepted);
+pass = works.build([project()]);
+w = works.finish(pass, [])[0];
+check('accepted', w.state === 'accepted' && /^Accepted at \d\d:\d\d$/.test(w.line) && w.accepted.by === 'board');
+check('accepting twice is refused', (() => { try { works.accept(bf, plansOf()[0]); return false; } catch (e) { return e.status === 409; } })());
+works.reopen(bf, plansOf()[0]);
+pass = works.build([project()]);
+check('reopened: ready to accept again', works.finish(pass, [])[0].state === 'ready');
+
+// A check taken out of the file: never proven.
+fs.writeFileSync(bf, fs.readFileSync(bf, 'utf8').replace('- [x] Done when: The centre plays as today\n  - Proof: 212 passed before and after (14:20)\n', ''));
+pass = works.build([project()]);
+w = works.finish(pass, [])[0];
+check('a frozen check taken out of the file is not proven, and Accept says so', w.checks.some((c) => c.state === 'removed' && c.text === 'The centre plays as today') && w.state === 'moving'
+  && (() => { try { works.accept(bf, plansOf()[0]); return false; } catch (e) { return /taken out of the file, not by you/.test(e.message); } })());
+
+// ---------------------------------------------------------------- two pieces of work, a hand-off
+// New work beside it (planrun alongside): a second plan in the same brief, in its own session.
+const draft = { mode: 'new', title: 'Bots stay off the rail', goal: 'Bots never cross the rail', steps: [
+  { id: 's1', kind: 'do', text: 'Teach the bots the rail', detail: '', arms: [], choices: [] },
+  { id: 's2', kind: 'done', text: 'No bot crosses the rail in 40 runs', detail: '', arms: [], choices: [] },
+] };
+check('a second plan while one runs is refused without alongside', (() => { try { planrun.writeStart(bf, draft); return false; } catch (e) { return e.status === 409; } })());
+const ws = planrun.writeStart(bf, draft, { alongside: true });
+const b2 = plansOf().find((o) => o.title === ws.title);
+const S2 = { surfaceId: 'ravenry:pb', sessionId: 'sid-2', topic: 'Bots', state: 'working', live: true, handed: false, working: true, modelShort: 'Sonnet 5.5', startedAt: '2026-11-26T13:30:00Z' };
+const id2 = works.promote('sky', bf, b2, { how: 'start', surfaceId: S2.surfaceId });
+check('alongside: the new plan is written and frozen at its start', !!b2 && gates.forPlan(bf, b2).checks.length === 1);
+pass = works.build([project({ sessions: [S0, S1, S2], primary: S2.surfaceId })]);
+list = works.finish(pass, []);
+const wa = list.find((x) => x.id === id), wb = list.find((x) => x.id === id2);
+check('two pieces of work in one project, each with its own session', wa && wb && works.workOf('sky', S1.surfaceId) === id && works.workOf('sky', S2.surfaceId) === id2);
+check('the newer plan does not take the other\'s session, nor the other its own', wb.sessions.length === 1 && wa.sessions.every((s) => s.surfaceId !== S2.surfaceId));
+check('the moving one: its model and its working Now line', wb.state === 'moving' && wb.working && wb.model.short === 'Sonnet 5.5' && wb.line === 'Step 1 of 2: Teach the bots the rail', wb.line);
+check('liveSession: where each piece of work\'s words go', works.liveSession(id) === S1.surfaceId && works.liveSession(id2) === S2.surfaceId);
+check('byPlan finds a piece of work by its plan\'s title', works.byPlan('sky', ws.title) === id2);
+// A hand-off: S1 handed, its fresh session S3.
+const S1h = { ...S1, handed: true, state: 'handed', freshSurface: 'ravenry:pc', freshSession: 'sid-3' };
+const S3 = { surfaceId: 'ravenry:pc', sessionId: 'sid-3', topic: 'Gusts (2)', state: 'working', live: true, handed: false, working: true, modelShort: 'Opus 5.5', startedAt: '2026-11-26T14:05:00Z' };
+pass = works.build([project({ sessions: [S0, S1h, S2, S3], primary: S2.surfaceId })]);
+list = works.finish(pass, []);
+const wa2 = list.find((x) => x.id === id);
+check('a hand-off\'s fresh session joins its piece of work, in the Trace list', wa2.sessions.map((s) => `${s.surfaceId}:${s.how}`).join(',') === 'ravenry:pa:primary,ravenry:pc:handoff' && works.workOf('sky', S3.surfaceId) === id && works.liveSession(id) === S3.surfaceId);
+check('a call of the fresh session is keyed to the same piece of work', works.finish(pass, [{ id: 'c3', state: 'open', projectId: 'sky', surfaceId: S3.surfaceId, title: 'Approve the build?' }]).find((x) => x.id === id).calls.join() === 'c3');
+
+// ---------------------------------------------------------------- waits on, the store again
+fs.writeFileSync(bf, fs.readFileSync(bf, 'utf8').replace('Goal: "Bots never cross the rail"', 'Goal: "Bots never cross the rail"\nWaits on: Wind gusts at the arena edge'));
+pass = works.build([project({ sessions: [S0, S1h, S2, S3], primary: S2.surfaceId })]);
+const wb2 = works.finish(pass, []).find((x) => x.title === ws.title);
+check('a "Waits on:" line names the piece of work it waits on', wb2 && wb2.waitsOn && wb2.waitsOn.id === id && wb2.waitsOn.title === 'Wind gusts at the arena edge');
+works._reset();
+check('the store survives a restart (sessions kept)', works.get(id) && works.get(id).sessions.length === 2);
+// A project with no brief, a loose one: nothing.
+check('a project without a brief has no piece of work', works.build([{ id: 'x', name: 'x', sessions: [S0], brief: null }]).length === 0);
+
+console.log(failed ? `\n${failed} failed, ${passed} passed` : `\nall ${passed} passed`);
+process.exit(failed ? 1 : 0);

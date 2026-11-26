@@ -38,17 +38,20 @@ const src = fs.readFileSync(path.join(ROOT, 'server/index.mjs'), 'utf8');
 const lits = new Set([...src.matchAll(/(?<!req\.method === 'GET' && )p === '(\/api\/[^']+)'/g), ...src.matchAll(/case '(\/api\/[^']+)':/g)].map((m) => m[1]));
 const planSrc = src.slice(src.indexOf('async function planWrite('));
 const planActs = [...planSrc.slice(0, planSrc.indexOf('\n}\n')).matchAll(/act === '(\w+)'/g)].map((m) => '/api/plan/' + m[1]);
+// The pieces of work's actions (server/works.mjs, worksWrite).
+const worksSrc = src.slice(src.indexOf('async function worksWrite('));
+const worksActs = [...worksSrc.slice(0, worksSrc.indexOf('\n}\n')).matchAll(/act === '(\w+)'/g)].map((m) => '/api/works/' + m[1]);
 const ideaRoutes = [];
 const acts = src.match(/\\\/api\\\/ideas\\\/\(\[\\w-\]\+\)\\\/\(([\w|]+)\)\$/);
 if (acts) for (const a of acts[1].split('|')) ideaRoutes.push(`/api/ideas/x/${a}`);
 const mock = src.match(/\\\/api\\\/ideas\\\/\(\[\\w-\]\+\)\\\/mockups\(\?:\\\/\(([\w|]+)\)\)\?\$/);
 if (mock) { ideaRoutes.push('/api/ideas/x/mockups'); for (const a of mock[1].split('|')) ideaRoutes.push(`/api/ideas/x/mockups/${a}`); }
 const dynamic = ['/api/rules/x', '/api/repeats/x', '/api/inbox/x', '/api/sessions/x/comment', '/api/sessions/x/merge', '/api/sessions/x/discard', '/api/sessions/x/unmerge', '/api/sessions/x/delete-branch', '/api/sessions/x/filmstrip', '/api/sessions/x/review/comment', '/api/sessions/x/review/remove', '/api/sessions/x/review/send', ...ideaRoutes];
-const missing = [...lits, ...planActs, ...dynamic].filter((p) => !person.routeOf('POST', p) && !person.routeOf('GET', p));
-check(`every write route has a row (${lits.size} paths, ${planActs.length} plan actions, ${ideaRoutes.length} idea actions)`, missing.length === 0 && planActs.length >= 12 && ideaRoutes.length >= 8, missing.join(', '));
+const missing = [...lits, ...planActs, ...worksActs, ...dynamic].filter((p) => !person.routeOf('POST', p) && !person.routeOf('GET', p));
+check(`every write route has a row (${lits.size} paths, ${planActs.length} plan actions, ${worksActs.length} work actions, ${ideaRoutes.length} idea actions)`, missing.length === 0 && planActs.length >= 12 && worksActs.length >= 3 && ideaRoutes.length >= 8, missing.join(', '));
 const rows = person.ROUTES;
 check('every row has a reason, and every person row the words of its refusal', rows.every((r) => r.why && (r.c === 'open' || r.what)));
-const known = new Set([...lits, ...planActs, ...dynamic, ...[...src.matchAll(/p === '(\/api\/[^']+)'/g)].map((m) => m[1])]);
+const known = new Set([...lits, ...planActs, ...worksActs, ...dynamic, ...[...src.matchAll(/p === '(\/api\/[^']+)'/g)].map((m) => m[1])]);
 check('the pages\' routes are among them', lits.has('/api/pages/item/set') && lits.has('/api/pages/run') && lits.has('/api/pages/check'));
 check('every row names a route the server has', rows.every((r) => known.has(eg(r))), rows.filter((r) => !known.has(eg(r))).map(eg).join(', '));
 check('a POST no row names is a person\'s; a read no row names is open', !!person.personRoute('POST', '/api/something-new') && !person.personRoute('GET', '/api/state') && !person.personRoute('POST', '/api/note'));

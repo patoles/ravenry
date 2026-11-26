@@ -95,8 +95,10 @@ function activeIn(file) {
 function fail(status, message) { const e = new Error(message); e.status = status; return e; }
 
 // Start: write the drafted plan first under ## Plan (or, for a change,
-// in place of the plan it changes).
-export function writeStart(file, d) {
+// in place of the plan it changes). `alongside`: a new piece of work beside
+// a plan that still runs (New work, server/works.mjs), each in its own
+// session; else a running plan refuses a second one.
+export function writeStart(file, d, { alongside = false } = {}) {
   if (!file) throw fail(409, 'This project has no brief yet, so there is nowhere to keep the plan. Write the brief first.');
   const running = activeIn(file);
   if (d.mode === 'change') {
@@ -107,7 +109,7 @@ export function writeStart(file, d) {
     gates.recordStart(file, plan);
     return { title: plan.title, backup: r.backup, changed: true };
   }
-  if (running) throw fail(409, `"${running.title}" is still running. Stop it or change it first.`);
+  if (running && !alongside) throw fail(409, `"${running.title}" is still running. Stop it or change it first.`);
   let plan = planFromDraft(d);
   // Two plans never share a title, so the board can always find each one.
   const b = readBrief(file);

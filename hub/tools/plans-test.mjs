@@ -285,6 +285,22 @@ check('gate tiles: the last proofs before the gate and the newest screenshot', (
   check('adoption: once, from the briefs', gates.adopt([{ file: old, plans: oldPlans }]) === true && gates.adopt([{ file: old, plans: oldPlans }]) === false);
   check('after adoption the old plan is finished, as before the ledger', fmt.activePlan(oldPlans, { gatesFor: (o) => gates.forPlan(old, o) }) === null);
   check('the ledger file is the user\'s only (0600)', (fs.statSync(gates.FILE).mode & 0o777) === 0o600);
+  // A piece of work's done-when checks and Accept live in the same ledger (server/works.mjs).
+  const wf = path.join(gdir, 'WORK.md');
+  fs.writeFileSync(wf, '# Work\n\nGoal: Prove the checks.\n\n## Next step\nGo.\n');
+  planrun.writeStart(wf, { mode: 'new', title: 'Two checks', goal: 'Two checks', steps: [
+    { id: 'a', kind: 'do', text: 'Build it', detail: '', arms: [], choices: [] },
+    { id: 'b', kind: 'done', text: 'It builds', detail: '', arms: [], choices: [] },
+    { id: 'c', kind: 'done', text: 'It builds', detail: '', arms: [], choices: [] },
+  ] });
+  const wp = () => brief.parseBrief(fs.readFileSync(wf, 'utf8')).plan[0];
+  check('checksOf: two checks with the same words are told apart, as gates are', fmt.checksOf(wp()).map((c) => c.key).join(',') === '0|It builds,1|It builds');
+  check('start freezes the plan\'s done-when checks with its gates', gates.forPlan(wf, wp()).checks.join(',') === '0|It builds,1|It builds');
+  fs.writeFileSync(wf, fs.readFileSync(wf, 'utf8').replace('- [ ] Done when: It builds\n- [ ] Done when: It builds', '- [ ] Done when: It builds'));
+  check('a check taken out of the file stays frozen in the ledger', gates.forPlan(wf, wp()).checks.length === 2 && fmt.checksOf(wp()).length === 1);
+  check('Accept and its undo are recorded in the ledger only', gates.recordAccept(wf, wp(), { by: 'phone' }).by === 'phone' && gates.forPlan(wf, wp()).accepted.by === 'phone' && gates.forgetAccept(wf, wp()) === true && gates.forPlan(wf, wp()).accepted === null && gates.forgetAccept(wf, wp()) === false);
+  check('a running plan refuses a second one, unless it is new work alongside', (() => { try { planrun.writeStart(wf, { mode: 'new', title: 'Third', goal: 'x', steps: [{ id: 'a', kind: 'do', text: 'A', detail: '', arms: [], choices: [] }] }); return false; } catch (e) { return e.status === 409; } })()
+    && planrun.writeStart(wf, { mode: 'new', title: 'Third', goal: 'x', steps: [{ id: 'a', kind: 'do', text: 'A', detail: '', arms: [], choices: [] }] }, { alongside: true }).title === 'Third');
 }
 
 // The plan page's list (planPages, the Electron app's planOf): the running

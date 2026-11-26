@@ -116,6 +116,9 @@ session's review comments and the agent's replies).
 | `/api/plan/edit` | person | It answers the planner's questions and reorders or removes steps of the person's draft. |
 | `/api/plan/halt` | person | It stops the planning run the person started. |
 | `/api/plan/discard` | person | It throws the person's draft away. |
+| `/api/works/accept` | person | Accepting says a piece of work is done as the person asked (only once every done-when check frozen at its start is proven); an agent would accept its own work. |
+| `/api/works/reopen` | person | Taking an Accept back is the person's call. |
+| `/api/works/answer` | person | Passing a piece of work's plan gate is the person's answer; an agent would pass its own gate. |
 | `/api/send` | person | The composer types the person's words into a session; an agent would answer its own prompts. |
 | `/api/keys` | person | The key bar presses the person's keys in a session's pane; an agent would answer its own prompts. |
 | `/api/program/reply` | person | The Reply box types the person's answer into a waiting program's pane (a sign-in code, a yes); an agent would answer the program for them. |

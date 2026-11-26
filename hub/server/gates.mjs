@@ -14,6 +14,13 @@
 //   file shows "Taken out of the file, not by you": the plan waits there
 //   until the person confirms or reopens it.
 //
+// - The same entry keeps a piece of work's done-when checks, frozen when the
+//   person starts the plan (or when the hub first makes a piece of work of a
+//   plan that ran before: freezeChecks), and the person's Accept
+//   (recordAccept, /api/works/accept, a person-only route). An agent that
+//   ticks a check in the file does not change what was frozen, and it can
+//   never accept (server/works.mjs).
+//
 // A plan is known by its brief file, its title and its Started stamp; a
 // gate by its words and which of the plan's gates with those words it is
 // (the first, the second), so reordering steps keeps it. An agent that
@@ -29,7 +36,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
-import { gatesOf } from './planfmt.mjs';
+import { gatesOf, checksOf } from './planfmt.mjs';
 
 export const FILE = path.join(RAVENRY_HOME, 'plan-gates.json');
 
@@ -73,22 +80,56 @@ function entry(file, plan, make = false) {
 
 // What derive() needs for one plan of one brief: which gates the person
 // passed, and which gates the person started it with (null: not known).
+// A piece of work over the plan (server/works.mjs) also reads here the
+// done-when checks frozen when it started (`checks`: their keys, null when
+// not frozen yet) and whether the person accepted it (`accepted`).
 export function forPlan(file, plan) {
   const e = file ? entry(file, plan) : null;
   return {
     passed: (key) => !!(e && e.passed[key]),
     expected: e && Array.isArray(e.expected) ? e.expected : null,
+    checks: e && Array.isArray(e.checks) ? e.checks : null,
+    accepted: e && e.accepted ? e.accepted : null,
   };
 }
 
 // A plan the person started or changed: its gates are the ones it must
-// pass. A change keeps the gates already passed that are still there.
+// pass, and its done-when checks are frozen as they are now (a change is
+// the person's too, so it freezes them again). A change keeps the gates
+// already passed that are still there.
 export function recordStart(file, plan) {
   const e = entry(file, plan, true);
   const keys = gatesOf(plan).map((g) => g.key);
   e.expected = keys;
+  e.checks = checksOf(plan).map((c) => c.key);
   for (const k of Object.keys(e.passed)) if (!keys.includes(k)) delete e.passed[k];
   save();
+}
+
+// A plan that became a piece of work without a start the hub saw (it ran
+// before pieces of work existed): its done-when checks are frozen now, once.
+export function freezeChecks(file, plan) {
+  const e = entry(file, plan, true);
+  if (Array.isArray(e.checks)) return false;
+  e.checks = checksOf(plan).map((c) => c.key);
+  save();
+  return true;
+}
+
+// The person accepted the piece of work over this plan (server/works.mjs,
+// POST /api/works/accept, a person-only route like every write here).
+export function recordAccept(file, plan, { by = 'board' } = {}) {
+  const e = entry(file, plan, true);
+  e.accepted = { by, at: new Date().toISOString() };
+  save();
+  return e.accepted;
+}
+
+// The person reopened it: no longer accepted.
+export function forgetAccept(file, plan) {
+  const e = entry(file, plan);
+  if (e && e.accepted) { delete e.accepted; save(); return true; }
+  return false;
 }
 
 // The person passed a gate (an answer, or a confirm of one ticked in the file).
