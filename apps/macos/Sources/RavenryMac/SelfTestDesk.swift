@@ -48,7 +48,36 @@ extension SelfTestBoard {
         check("desk_gate_is_a_call", d.rows["gate:\(gated?.id ?? "")"] != nil && d.buttons["gate:\(gated?.id ?? ""):0"] != nil)
         check("desk_waits_chip_shown", findLabel(d) { $0.hasPrefix("waits on Sync settings") })
         check("desk_projects_filters", d.rows["project:weather-widget"] != nil && d.rows["project:recipe-box"] != nil && d.rows["project:all"] != nil)
+        // Every project the hub knows is listed, the quiet ones too: work can start in any.
+        let projects = hub.state?.projects ?? []
+        let missing = projects.filter { d.rows["project:\($0.id)"] == nil }.map(\.id)
+        check("desk_projects_all_listed", projects.count >= 32 && missing.isEmpty, "\(projects.count) projects, missing: \(missing.joined(separator: ", "))")
+        check("desk_quiet_project_listed", d.rows["project:tide-tables"]?.accessibilityLabel() == "tide-tables, \(t("desk.quiet"))", d.rows["project:tide-tables"]?.accessibilityLabel() ?? "none")
+        // The ones with calls, ready or moving work on top, as before; then Quiet, by name.
+        func y(_ id: String) -> CGFloat { d.rows["project:\(id)"].map { $0.convert($0.bounds, to: d.nav.documentView).minY } ?? -1 }
+        let active = ["recipe-box", "weather-widget", "notes-app", "paper-boat"]
+        let quietIds = projects.map(\.id).filter { !active.contains($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let quietYs = quietIds.map(y)
+        check("desk_projects_order", active.map(y) == active.map(y).sorted() && y("paper-boat") < (quietYs.first ?? 0) && quietYs == quietYs.sorted() && !quietYs.contains(-1),
+              "\(active.map(y)) | \(quietIds.prefix(3)) \(quietYs.prefix(3))")
+        check("desk_quiet_label", findLabel(d.nav) { $0 == t("desk.quiet").uppercased() })
+        // 32 projects: the column scrolls, in its place, above Talk and beside the main column.
+        let docH = d.nav.documentView?.frame.height ?? 0, visH = d.nav.contentView.bounds.height
+        check("desk_projects_column_scrolls", docH > visH + 200 && d.nav.frame.maxY <= d.talk.frame.minY - 12 && d.main.frame.minX >= d.nav.frame.maxX && d.nav.frame.minY == DeskView.barH + 24,
+              "doc \(Int(docH)) view \(Int(visH)) nav \(d.nav.frame) talk \(d.talk.frame) main \(d.main.frame)")
+        if let st = hub.state {
+            let items = d.switcherMenu(st).items.filter { !$0.isSeparatorItem }.map(\.title)
+            check("desk_switcher_lists_all", items.count == projects.count + 1 && items.contains("tide-tables") && items.first == t("desk.allProjects"), "\(items.count) items")
+        }
         deskShot("desk-0-all-projects.png")
+        // Scrolled to its end: the last quiet one and the note, Talk still below.
+        d.nav.contentView.scroll(to: NSPoint(x: 0, y: max(0, docH - visH)))
+        d.nav.reflectScrolledClipView(d.nav.contentView)
+        let last = quietIds.last.flatMap { d.rows["project:\($0)"] }
+        check("desk_projects_column_scrolled_to_end", last.map { d.nav.documentVisibleRect.contains($0.convert($0.bounds, to: d.nav.documentView)) } ?? false, "\(d.nav.documentVisibleRect)")
+        deskShot("desk-0-all-projects-scrolled.png")
+        d.nav.contentView.scroll(to: .zero)
+        d.nav.reflectScrolledClipView(d.nav.contentView)
 
         // The detail beside the list: a piece of work selected.
         if let r = d.rows["work:\(waiting?.id ?? "")"] { click(r) }

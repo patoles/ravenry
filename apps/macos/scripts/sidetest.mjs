@@ -57,7 +57,7 @@ import { galleryPictures } from './gallery-fixture.mjs';
 import { testApp } from './testapp.mjs';
 import { pagesPrepare } from './pages-fixture.mjs';
 import { sessbHub, sessbDriver, sessbSecond, sessbThird } from './sessb-fixture.mjs';
-import { deskPrepare, deskStandIn, deskAgentResult } from './desk-fixture.mjs';
+import { deskPrepare, deskStandIn, deskAgentResult, DESK_QUIET } from './desk-fixture.mjs';
 import { writeHub, writeEnv, writeArrive, trafficProxy } from './write-fixture.mjs';
 import { machineCard } from '../../../hub/server/machineview.mjs';
 import { SHAPES, HOSTS, BUILDS } from '../../../hub/tools/machine-shapes.mjs';
@@ -561,7 +561,8 @@ if (SCREEN === 'programs') Object.assign(screenHub, { runtime: run, extra: [...(
 // --screen desk (SelfTestDesk.swift, desk-fixture.mjs): plans of every state in the demo briefs, and
 // garden-planner's session in a pane of this test's daemon, which the board follows.
 const DESK = SCREEN === 'desk';
-if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd') }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); } }); }
+// Beside them, quiet projects (no work, no call): 32 projects in all, as a real hub holds.
+if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], extra: [...(screenHub.extra || []), ...DESK_QUIET], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd') }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); } }); }
 if (DAEMONS) Object.assign(screenHub, { runtime: run, panes: ['recipe-box'], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: NEW }, settings: { launchCommand: NEW_CLAUDE } });
 // --screen write (write-fixture.mjs): the board in Ravenry mode on this test's daemon, the app behind a proxy that logs the hub's answers.
 const WRITE = SCREEN === 'write';

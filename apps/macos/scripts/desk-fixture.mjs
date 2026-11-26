@@ -51,6 +51,14 @@ export const DESK_PLANS = {
     '', 'Log:', `- ${at(60)} Started from your words, after you checked the steps`, `- ${at(35)} Every done-when check proven`].join('\n'),
 };
 
+// Projects with no piece of work and no call: the Desk lists them as quiet,
+// so work can start in any. With the demo's seven, 32 projects, as a real
+// hub holds: the projects column scrolls. tide-tables is the one the self-test names.
+export const DESK_QUIET = ['tide-tables', 'kite-designer', 'bird-log', 'pantry-list', 'bike-routes', 'star-chart', 'tea-timer', 'chess-clock',
+  'moss-garden', 'rain-gauge', 'pixel-quilt', 'trail-maps', 'bread-starter', 'fern-catalog', 'moon-phases', 'loom-patterns', 'cello-tuner',
+  'fox-tracks', 'ink-swatches', 'harbor-tides', 'ember-stove', 'glass-shelf', 'quiet-hours', 'river-gauge', 'zine-press']
+  .map((id) => ({ id, name: id }));
+
 /** The demo briefs with their plans (startDemoHub's prepare). */
 export function deskPrepare({ ROOT }) {
   for (const [id, plan] of Object.entries(DESK_PLANS)) {

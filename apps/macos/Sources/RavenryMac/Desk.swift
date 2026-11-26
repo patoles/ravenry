@@ -213,10 +213,11 @@ final class DeskView: Box {
     /// A call of a session of no piece of work, selected (all projects).
     private(set) var selectedCall: String?
     private let top = Box(fill: "sheet")
-    private let nav = StackScroll(spacing: 18, insets: NSEdgeInsetsZero)
-    private let main = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0))
+    /// The projects column, the main column and Talk below the column (read by the self-test).
+    let nav = StackScroll(spacing: 18, insets: NSEdgeInsetsZero)
+    let main = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0))
     private let traceBar = DeskPress(fill: "term-bg", ring: "sheet-ring", radius: 16)
-    private let talk = Box()
+    let talk = Box()
     private var detail: Box?
     private var signature = ""
     /// What the person typed in a call's field, by call (kept across a new state).
@@ -386,12 +387,17 @@ final class DeskView: Box {
     }
 
     private func switchMenu(_ st: HubState) {
+        let m = switcherMenu(st)
+        if let b = rows["switcher"] { m.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.height + 4), in: b) }
+    }
+
+    /// All projects, then every project the hub knows, as the sidebar lists them: work can start in any.
+    func switcherMenu(_ st: HubState) -> NSMenu {
         let m = NSMenu()
         m.addItem(MenuAction.item(t("desk.allProjects")) { [weak self] in self?.show(project: nil) })
         m.addItem(.separator())
-        let ids = Set(st.works.map(\.project)).union(DeskView.openCalls(st).compactMap { $0["projectId"] as? String })
-        for p in st.projects where ids.contains(p.id) { m.addItem(MenuAction.item(p.name) { [weak self] in self?.show(project: p.id) }) }
-        if let b = rows["switcher"] { m.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.height + 4), in: b) }
+        for p in st.projects { m.addItem(MenuAction.item(p.name) { [weak self] in self?.show(project: p.id) }) }
+        return m
     }
 
     private func buildTalk() {
@@ -431,15 +437,22 @@ final class DeskView: Box {
         }
         let n = calls.count + ws.filter { $0.gate != nil }.count
         let all = row("project:all", t("desk.allProjects"), nil, n > 0 ? t(n == 1 ? "desk.oneCall" : "desk.nCalls", ["n": "\(n)"]) : "", "you", selected: true, icon: true)
-        let ids = Set(ws.map(\.project)).union(calls.compactMap { $0["projectId"] as? String })
-        let list = st.projects.filter { ids.contains($0.id) }.map { p in (p, status(p.id, ws, calls)) }.sorted { $0.1.2 != $1.1.2 ? $0.1.2 < $1.1.2 : $0.0.name < $1.0.name }
-        let prows = list.map { (p, s) -> NSView in
+        // Every project the hub knows: those with calls, ready or moving work first, as before; then the quiet ones, by name.
+        let list = st.projects.map { p in (p, status(p.id, ws, calls)) }
+        let active = list.filter { $0.1.2 < 3 }.sorted { $0.1.2 != $1.1.2 ? $0.1.2 < $1.1.2 : $0.0.name < $1.0.name }
+        let quiet = list.filter { $0.1.2 >= 3 }.sorted { $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending }
+        func prow(_ p: HubProject, _ s: (String, String, Int)) -> NSView {
             let v = row("project:\(p.id)", p.name, s.1 == "tx3" ? "idle" : s.1, s.0, s.1, selected: false)
             (v as? DeskPress)?.onPress = { [weak self] in self?.show(project: p.id) }
             return v
         }
         var out: [NSView] = [vstack([DK.caps(t("desk.projects")), all], spacing: 8)]
-        if !prows.isEmpty { out.append(vstack(prows, spacing: 2)) }
+        if !active.isEmpty { out.append(vstack(active.map { prow($0.0, $0.1) }, spacing: 2)) }
+        // Below the ones with something on: a Quiet label, when there are both.
+        if !quiet.isEmpty {
+            let qrows = vstack(quiet.map { prow($0.0, $0.1) }, spacing: 2)
+            out.append(active.isEmpty ? qrows : vstack([DK.caps(t("desk.quiet"), "tx3"), qrows], spacing: 8))
+        }
         out.append(DK.text(t("desk.projectsNote"), 12.5, "tx3"))
         return out
     }
