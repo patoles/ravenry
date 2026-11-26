@@ -60,7 +60,7 @@ fs.writeFileSync(bf, `# Kite Field\n\nGoal: A kite flying game.\n\n## Plan\n${PL
 const plansOf = () => brief.parseBrief(fs.readFileSync(bf, 'utf8')).plan;
 
 // A tick's projects, as buildProject gives them.
-const S1 = { surfaceId: 'ravenry:pa', sessionId: 'sid-1', topic: 'Gusts', state: 'idle', live: true, handed: false, working: false, modelShort: 'Opus 5.5', modelTitle: 'Claude Opus 5.5', model: 'claude-opus-5-5', ctx: { pct: 31.2, tokens: 312000, window: 1000000 }, startedAt: '2026-11-26T12:58:00Z' };
+const S1 = { surfaceId: 'ravenry:pa', sessionId: 'sid-1', topic: 'Gusts', state: 'idle', live: true, handed: false, working: false, modelName: 'Opus 5.5', modelShort: 'Opus 5.5', modelTitle: 'Claude Opus 5.5', model: 'claude-opus-5-5', ctx: { pct: 31.2, tokens: 312000, window: 1000000 }, startedAt: '2026-11-26T12:58:00Z' };
 const S0 = { surfaceId: 'ravenry:pz', sessionId: 'sid-0', topic: 'Something else', state: 'idle', live: true, handed: false, working: false, startedAt: '2026-11-26T10:00:00Z' };
 const project = (over = {}) => ({ id: 'sky', name: 'kite-field', primary: S1.surfaceId, brief: { file: bf, plan: plansOf() }, sessions: [S0, S1], ...over });
 

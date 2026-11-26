@@ -283,7 +283,7 @@ export function finish(pass, checkpoints = []) {
         surfaceId: s ? s.surfaceId : e.surfaceId, sessionId: (s && s.sessionId) || e.sessionId || null, how: e.how, at: e.at, ...(e.from ? { from: e.from } : {}),
         shown: !!s, live: !!(s && !s.handed && s.live !== false), handed: !!(s && s.handed), mine: !!(s && taken.get(s.surfaceId)?.id === rec.id),
         topic: s ? s.topic || null : null, state: s ? s.state : 'ended', working: !!(s && (s.working || s.state === 'working')),
-        assistant: s ? s.assistant || null : null, modelShort: s ? s.modelShort || null : null,
+        assistant: s ? s.assistant || null : null, modelShort: s ? s.modelShort || null : null, modelName: s ? s.modelName || null : null,
       };
     });
     const top = live[0] || null;
@@ -301,7 +301,8 @@ export function finish(pass, checkpoints = []) {
       calls: calls.map((c) => c.id),
       sessions,
       worktree: wt ? { branch: wt.branch || null, folder: wt.folder || null } : null,
-      model: top && (top.modelShort || top.modelTitle) ? { model: top.model || null, short: top.modelShort || null, title: top.modelTitle || null } : null,
+      // The model as people say it ("Opus 5.5": server/models.mjs modelName), its short form, its title with the assistant.
+      model: top && (top.modelName || top.modelShort || top.modelTitle) ? { model: top.model || null, name: top.modelName || null, short: top.modelShort || null, title: top.modelTitle || null } : null,
       context: top && top.ctx ? { pct: Math.round(top.ctx.pct), tokens: top.ctx.tokens, window: top.ctx.window } : null,
       waitsOn: w ? { id: waitsId, title: w } : null,
       accepted: g && g.accepted ? g.accepted : null,
