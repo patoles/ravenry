@@ -17,10 +17,18 @@
 // And the person's ordinary sessions, of no piece of work (DESK_SESSIONS, the
 // Desk's live sessions, the desk3 picture A), one in each state:
 //
-//   chord-lab   working 41 min, its terminal's busy line live   Moving; the self-test makes it a piece of work
-//   jump-game   its last message ends on a question, 22 min ago  Your calls: asked in its chat
-//   reel-maker  finished a turn 3 h ago                          Idle
-//   map-sketch, song-book, bike-shop   idle for 2, 4 and 6 days   Idle, folded into one line
+//   chord-lab     working 41 min, its terminal's busy line live   Moving; the self-test makes it a piece of work,
+//                 and it is told in one line where its checks are
+//   jump-game     its last message ends on a question, 22 min ago  Your calls: answered from the card
+//   site-builder  a permission dialog open in its tab               Your calls: answered with its Yes button
+//   letter-press  the person's reply half typed in its prompt       Idle, "Your draft", sent from its row
+//   reel-maker    finished a turn 3 h ago                          Idle; a reply typed from its detail
+//   map-sketch, song-book, bike-shop   idle for 2, 4 and 6 days     Idle, folded into one line
+//
+// Each of those it types into is a prompt of the fake cmux (deskPrompts):
+// what the board types lands in its "sent", a pick in its "keys". The ones
+// that answer (deskReact) start a turn on what they get and end it a moment
+// later, as a Claude would: a call answered leaves Your calls.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -85,6 +93,15 @@ export const DESK_SESSIONS = [
     events: [['SessionStart', 80], ['UserPromptSubmit', 60], ['Stop', 22, { ends_on_question: true, question: 'Keep coyote time at 120 ms, or try 90 ms in the next build?' }]],
     turn: ['Tune the jump', 'Coyote time is in at 120 ms and the test level plays.\n\nKeep coyote time at 120 ms, or try 90 ms in the next build?', 22] },
   idle('reel-maker', 'Demo reel', 3, 180, 'Cut the demo reel', 'Finished: the reel is in docs/reel, music to pick.'),
+  { id: 'site-builder', name: 'site-builder', title: '✳ Site build', sid: sid(7), ctx: 160000,
+    brief: '# Site Builder\n\nGoal: A static site for the shop.\n',
+    screen: banner('site-builder') + `❯ Build the site\n\n⏺ The site needs its packages first.\n\n${RULE}\n Bash command\n\n   npm install\n   Install the site's packages\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again for npm install commands in this project\n   3. No, and tell Claude what to do differently (esc)\n\n Esc to cancel\n`,
+    events: [['SessionStart', 30], ['UserPromptSubmit', 6], ['Notification', 4, { notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' }]],
+    turn: ['Build the site', 'The site needs its packages first.', 4], working: true,
+    // Its Enter: the dialog closes, the install runs.
+    after: banner('site-builder') + '❯ Build the site\n\n⏺ Bash(npm install)\n  ⎿  Running…\n\n✻ Installing the packages… (4s · esc to interrupt)\n\n' + prompt('  esc to interrupt') },
+  { ...idle('letter-press', 'Letter footer', 8, 50, 'Add a footer to the letters', 'The footer is on the first page. You are reviewing the layout; next, the other pages.'),
+    draft: 'add the footer to every page, not just the first' },
   idle('map-sketch', 'Trail sketch', 4, 60 * 49, 'Sketch the trail map', 'The trail map is sketched in docs/map.png.'),
   idle('song-book', 'Chord charts', 5, 60 * 24 * 4, 'Lay out the chord charts', 'The charts are laid out, two to a page.'),
   idle('bike-shop', 'Price list', 6, 60 * 24 * 6, 'Update the price list', 'The price list is updated for the spring.'),
@@ -97,6 +114,82 @@ export const DESK_QUIET = ['tide-tables', 'kite-designer', 'bird-log', 'pantry-l
   'moss-garden', 'rain-gauge', 'pixel-quilt', 'trail-maps', 'bread-starter', 'fern-catalog', 'moon-phases', 'loom-patterns', 'cello-tuner',
   'fox-tracks', 'ink-swatches', 'harbor-tides', 'ember-stove', 'glass-shelf', 'quiet-hours', 'river-gauge', 'zine-press']
   .map((id) => ({ id, name: id }));
+
+/** The sessions the board types into: chord-lab (told on Make it a piece of work), the call, the draft, the detail's reply. */
+export const DESK_TYPED = ['chord-lab', 'jump-game', 'letter-press', 'reel-maker'];
+/** The ones that answer what they get: a turn starts and ends with a short reply. */
+const DESK_REACT = { 'jump-game': 'Trying 90 ms in the next build.', 'letter-press': 'The footer is on every page now.', 'reel-maker': 'The music is on the second track now.' };
+
+const surfaceOf = (fake, p) => (fake.workspaces || []).find((w) => w.title === p.name)?.surfaces?.[0]?.id || null;
+
+/**
+ * After the demo board starts: the fake cmux plays a prompt for each session
+ * the board types into (its screen above, a draft typed in it), and the
+ * dialog's menu (its arrows, then Enter shows `after`). Returns the surfaces by project.
+ */
+export function deskPrompts(hub) {
+  const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8'));
+  const sf = {};
+  f.prompts = f.prompts || {};
+  f.menus = f.menus || {};
+  for (const p of DESK_SESSIONS) {
+    const id = surfaceOf(f, p);
+    if (!id) continue;
+    sf[p.id] = id;
+    if (DESK_TYPED.includes(p.id)) {
+      // The screen without its prompt box: the fake draws the box under it.
+      const body = p.screen.slice(0, p.screen.lastIndexOf(RULE + '\n❯')).replace(/\n+$/, '\n');
+      f.prompts[id] = { body, typed: p.draft || '' };
+    }
+    if (p.after) f.menus[id] = { after: p.after };
+  }
+  fs.writeFileSync(hub.fake, JSON.stringify(f));
+  return sf;
+}
+
+/**
+ * The sessions that answer (DESK_REACT): what the board sends to one starts
+ * a turn (its prompt in the transcript, UserPromptSubmit), and a moment
+ * later the turn ends with a short reply (Stop), as a Claude would. Returns
+ * a stop function.
+ */
+export function deskReact(hub) {
+  const seen = {};
+  const at = (ms = 0) => new Date(Date.now() - ms).toISOString();
+  const t = setInterval(() => {
+    let f;
+    try { f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); } catch { return; }
+    for (const p of DESK_SESSIONS) {
+      const said = DESK_REACT[p.id];
+      const id = surfaceOf(f, p);
+      const sent = (id && f.prompts && f.prompts[id] && f.prompts[id].sent) || [];
+      if (!said || sent.length <= (seen[p.id] || 0)) continue;
+      const text = sent[sent.length - 1];
+      seen[p.id] = sent.length;
+      const ws = (f.workspaces || []).find((w) => w.title === p.name).id;
+      const cwd = path.join(hub.root, p.id), tr = hub.transcript(p.id);
+      const ev = path.join(hub.home, '.ravenry', 'events', p.sid + '.jsonl');
+      const line = (event, extra = {}) => JSON.stringify({ at: at(), event, session_id: p.sid, cwd, transcript_path: tr, workspace_id: ws, surface_id: id, ...extra }) + '\n';
+      const rec = (type, extra) => JSON.stringify({ type, cwd, sessionId: p.sid, timestamp: at(), ...extra }) + '\n';
+      fs.appendFileSync(tr, rec('user', { message: { role: 'user', content: text } }));
+      fs.appendFileSync(ev, line('UserPromptSubmit'));
+      setTimeout(() => {
+        fs.appendFileSync(tr, rec('assistant', { message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: said }], usage: { input_tokens: 8, cache_creation_input_tokens: 3000, cache_read_input_tokens: p.ctx, output_tokens: 60 } } }) + rec('system', { subtype: 'turn_duration' }));
+        fs.appendFileSync(ev, line('Stop', { ends_on_question: false, background_tasks: 0 }));
+      }, 1500);
+    }
+  }, 250);
+  return () => clearInterval(t);
+}
+
+/** What the board typed into each session and pressed in the dialog, after the run. */
+export function deskTyped(hub, sf) {
+  let f = {};
+  try { f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); } catch { /* none */ }
+  const out = {};
+  for (const [id, s] of Object.entries(sf)) out[id] = { sent: (f.prompts && f.prompts[s] && f.prompts[s].sent) || [], typed: (f.prompts && f.prompts[s] && f.prompts[s].typed) || '', keys: (f.keys && f.keys[s]) || [] };
+  return out;
+}
 
 /** The demo briefs with their plans (startDemoHub's prepare). */
 export function deskPrepare({ ROOT }) {

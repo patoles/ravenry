@@ -57,7 +57,7 @@ import { galleryPictures } from './gallery-fixture.mjs';
 import { testApp } from './testapp.mjs';
 import { pagesPrepare } from './pages-fixture.mjs';
 import { sessbHub, sessbDriver, sessbSecond, sessbThird } from './sessb-fixture.mjs';
-import { deskPrepare, deskStandIn, deskAgentResult, DESK_QUIET, DESK_SESSIONS } from './desk-fixture.mjs';
+import { deskPrepare, deskStandIn, deskAgentResult, deskPrompts, deskReact, deskTyped, DESK_QUIET, DESK_SESSIONS } from './desk-fixture.mjs';
 import { writeHub, writeEnv, writeArrive, trafficProxy } from './write-fixture.mjs';
 import { machineCard } from '../../../hub/server/machineview.mjs';
 import { SHAPES, HOSTS, BUILDS } from '../../../hub/tools/machine-shapes.mjs';
@@ -701,6 +701,10 @@ const proxy = WRITE ? await trafficProxy(hub.url, path.join(OUT, 'hub-traffic.js
 // (fake-cmux "prompts", what was sent kept in its "sent"), not refused.
 if (SCREEN === 'plan' || SCREEN === 'review' || SCREEN === 'controls' || SCREEN === 'reply' || PAGES || ANSWERS) { const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); f.prompts = Object.fromEntries((f.workspaces || []).flatMap((w) => (w.surfaces || []).map((s) => [s.id, { body: '', ...(SCREEN === 'reply' && s.id === 'sf-3' ? { typed: 'abc' } : {}) }]))); fs.writeFileSync(hub.fake, JSON.stringify(f)); }
 if (SESSIONS_SCREEN || !SCREEN) { const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); fs.writeFileSync(hub.fake, JSON.stringify({ ...f, closeSurfaces: true, newSurfaces: true, ...(SESSIONS_SCREEN ? { focusLog: true } : {}) })); }
+// --screen desk: the sessions the Desk types into play Claude's prompt box (a draft typed in letter-press's),
+// site-builder's tab its permission dialog, and the ones asked answer with a turn of their own (desk-fixture.mjs).
+const DESK_SF = SCREEN === 'desk' ? deskPrompts(hub) : null;
+const deskReactStop = SCREEN === 'desk' ? deskReact(hub) : null;
 // --screen sessions: a project with a brief and no earlier conversation (the project page's New session here and Open brief).
 if (SESSIONS_SCREEN) { fs.mkdirSync(path.join(hub.root, 'old-notes'), { recursive: true }); fs.writeFileSync(path.join(hub.root, 'old-notes', 'BRIEF.md'), '# Old notes\n\nGoal: Keep the notes from before the app.\n'); }
 // --screen sessions: what the app asks the driver for (<result>.do-N, answered in <result>.done-N):
@@ -1181,6 +1185,8 @@ if (SCREEN === 'pickzoom') { try { PZ.seen = fs.readFileSync(PZ.out, 'utf8').tri
 if (SCREEN === 'pickvideo') { for (let i = 0; i < 30 && !/EXIT/.test((() => { try { return fs.readFileSync(PV.out, 'utf8'); } catch { return ''; } })()); i++) await sleep(100); try { PV.seen = fs.readFileSync(PV.out, 'utf8').trim(); } catch { PV.seen = ''; } }
 if (SCREEN === 'cards') for (const a of Object.values(AGENTS).flat()) { try { a.seen = fs.readFileSync(a.out, 'utf8').trim(); } catch { a.seen = ''; } }
 const deskAgent = DESK ? deskAgentResult(DESK_R) : null;
+const deskSent = DESK ? deskTyped(hub, DESK_SF) : null;
+deskReactStop?.();
 hub.stop();
 daemon?.kill();
 for (const d of daemonsUp) d.kill();
@@ -1194,6 +1200,12 @@ if (DESK) {
     { name: 'desk_pane_session_on_board', ok: !!DESK_R.seen, detail: DESK_R.pane },
     { name: 'desk_plan_typed_into_its_session', ok: /Run the plan/.test(deskAgent.typed), detail: deskAgent.typed.slice(0, 160) },
     { name: 'desk_agent_got_the_desks_answer', ok: /Sow the carrots today/.test(deskAgent.out) && /EXIT 0/.test(deskAgent.out), detail: deskAgent.out.slice(0, 300) },
+    // What the Desk typed, as each session's prompt got it (the fake cmux's "sent" and "keys").
+    { name: 'desk_chat_reply_reached_its_session', ok: JSON.stringify(deskSent['jump-game']?.sent) === JSON.stringify(['Try 90 ms, and keep the test level as it is']), detail: JSON.stringify(deskSent['jump-game']) },
+    { name: 'desk_dialog_answered_with_its_keys', ok: JSON.stringify(deskSent['site-builder']?.keys) === JSON.stringify(['enter']), detail: JSON.stringify(deskSent['site-builder']) },
+    { name: 'desk_draft_sent_as_typed', ok: JSON.stringify(deskSent['letter-press']?.sent) === JSON.stringify(['add the footer to every page, not just the first']) && deskSent['letter-press']?.typed === '', detail: JSON.stringify(deskSent['letter-press']) },
+    { name: 'desk_detail_reply_reached_its_session', ok: JSON.stringify(deskSent['reel-maker']?.sent) === JSON.stringify(['Put the music on the second track']), detail: JSON.stringify(deskSent['reel-maker']) },
+    { name: 'desk_made_session_told_one_line', ok: (deskSent['chord-lab']?.sent || []).length === 1 && /^Your done-when checks are now in the plan ".+" in BRIEF\.md\. Prove each one there, with a Proof line under it\.$/.test(deskSent['chord-lab'].sent[0]), detail: JSON.stringify(deskSent['chord-lab']) },
   ]) { r.checks.push(c); if (!c.ok) r.failed++; }
 }
 if (PROOFS) {

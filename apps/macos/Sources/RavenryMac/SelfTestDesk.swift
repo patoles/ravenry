@@ -94,7 +94,7 @@ extension SelfTestBoard {
 
         // The detail beside the list: a piece of work selected.
         if let r = d.rows["work:\(waiting?.id ?? "")"] { click(r) }
-        check("desk_detail_opens", wait(3) { d.selected == waiting?.id && d.buttons["openWork"] != nil }, d.log.suffix(2).joined(separator: " | "))
+        check("desk_detail_opens", wait(3) { d.selected == waiting?.id && d.buttons["detailClose"] != nil && d.buttons["accept:\(waiting?.id ?? "")"] != nil }, d.log.suffix(2).joined(separator: " | "))
         settle(0.4)
         deskShot("desk-0-detail.png")
         check("desk_esc_closes_detail", escKey() && d.selected == nil)
@@ -200,12 +200,9 @@ extension SelfTestBoard {
         check("desk_accept_enabled_in_detail", d.buttons["accept:\(wid2)"]?.isEnabled == true && d.buttons["accept:\(wid2)"]?.kind == .primary)
         d.select(work: nil)
 
-        // One project, picked from the filters.
-        if let r = d.rows["project:paper-boat"] { click(r) }
-        check("desk_one_project", wait(3) { d.scope == "paper-boat" && d.selected == moving?.id })
-        settle(0.5)
-        deskShot("desk-5-one-project.png")
-        check("desk_esc_all_projects", escKey() && d.scope == nil)
+        // One project, picked from the column: the same column, its row lit, the main column filtered to it.
+        deskOneProject(d, hub, moving)
+        check("desk_esc_all_projects", escKey() && d.scope == nil && d.rows["project:all"]?.fill == "card")
 
         // The board and back: the Board button, Shift+Cmd+E both ways, the sidebar row.
         if let b = d.buttons["board"] { pressDesk(b) }
@@ -231,7 +228,13 @@ extension SelfTestBoard {
         let stale = ["map-sketch", "song-book", "bike-shop"].map(key)
         // The hub: each once, in its group; a session of a piece of work stays in it.
         let group = { (k: String) in ds.first { $0.key == k }?.group ?? "none" }
-        check("desk_sessions_grouped", group(chord) == "moving" && group(jump) == "calls" && group(reel) == "idle" && stale.allSatisfy { group($0) == "stale" }, ds.map { "\($0.key):\($0.group)" }.joined(separator: " "))
+        let site = key("site-builder"), letter = key("letter-press")
+        check("desk_sessions_grouped", group(chord) == "moving" && group(jump) == "calls" && group(site) == "calls" && group(reel) == "idle" && group(letter) == "idle" && stale.allSatisfy { group($0) == "stale" }, ds.map { "\($0.key):\($0.group)" }.joined(separator: " "))
+        // A call only when the session asks: a question, a dialog. A draft is the person's, on its row, never styled as a question.
+        let lp = ds.first { $0.key == letter }
+        check("desk_draft_is_not_a_call", lp?.ask == nil && lp?.draft == "add the footer to every page, not just the first" && lp?.waitsWith == nil && d.rows["chat:\(letter)"] == nil, "\(lp?.raw ?? [:])")
+        let sb = ds.first { $0.key == site }
+        check("desk_dialog_call_from_hub", sb?.ask == "dialog" && sb?.waitsWith == "Do you want to proceed?" && sb?.options.first?.label == "Yes" && sb?.options.first?.choice == 1 && (sb?.raw["dialog"] as? [String])?.contains("npm install") == true, "\(sb?.raw ?? [:])")
         check("desk_sessions_of_work_not_listed", !ds.contains { ["paper-boat", "notes-app", "recipe-box", "weather-widget"].contains($0.project) } && Set(ds.map(\.key)).count == ds.count, ds.map(\.key).joined(separator: " "))
         let cs = ds.first { $0.key == chord }
         check("desk_session_now_line_live", cs?.now == "Testing the detector on the strums" && cs?.raw["nowFrom"] as? String == "live", cs?.now ?? "none")
@@ -297,10 +300,109 @@ extension SelfTestBoard {
         let md = (try? String(contentsOfFile: brief, encoding: .utf8)) ?? ""
         check("desk_made_plan_in_brief", md.contains("- [ ] Done when: The detector names the 12 test chords right") && md.contains("from a running session"), String(md.prefix(300)))
         check("desk_made_project_still_working", d.rows["project:chord-lab"]?.accessibilityLabel() == "chord-lab, working", d.rows["project:chord-lab"]?.accessibilityLabel() ?? "none")
+        check("desk_made_session_told", wait(8) { d.log.contains("made \(chord): told") }, d.log.suffix(4).joined(separator: " | "))
         settle(0.4)
         deskShot("desk-7-made-work.png")
         d.select(work: nil)
         settle(0.3)
+        deskAnswers(d, hub, jump: jump, site: site, letter: letter, reel: reel)
+    }
+
+    /// Everything on the Desk without the terminal: a chat question answered from its card, a dialog with its button,
+    /// the person's draft sent from its row, a reply typed from a session's detail. Each reaches its session's prompt
+    /// (sidetest.mjs checks what each got).
+    private func deskAnswers(_ d: DeskView, _ hub: HubClient, jump: String, site: String, letter: String, reel: String) {
+        let group = { (k: String) in hub.state?.deskSession(k)?.group ?? "none" }
+        d.main.contentView.scroll(to: .zero)
+        d.main.reflectScrolledClipView(d.main.contentView)
+        // The question: its suggested answers as buttons, a field for words; Open its chat only a link.
+        check("desk_chat_card_answers", d.buttons["chat:\(jump):0"]?.title == "Keep coyote time at 120 ms" && d.buttons["chat:\(jump):1"]?.title == "Try 90 ms in the next build"
+              && d.fields["chat:\(jump)"]?.placeholderString == t("desk.sayInWords") && d.buttons["chat:\(jump)"]?.kind == .link,
+              "\(d.buttons.filter { $0.key.hasPrefix("chat:\(jump)") }.map { "\($0.key)=\($0.value.title) \($0.value.kind)" }.sorted()) field \(d.fields["chat:\(jump)"]?.placeholderString ?? "none")")
+        // The dialog: its own lines, its options as buttons, no field (its options are known).
+        check("desk_dialog_card_options", d.buttons["chat:\(site):0"]?.title == "Yes" && d.buttons["chat:\(site):2"] != nil && d.fields["chat:\(site)"] == nil && findLabel(d.main) { $0.hasPrefix("Bash command\nnpm install") }
+              && findLabel(d.main) { $0 == "Do you want to proceed?" })
+        settle(0.3)
+        deskShot("desk-8-calls.png")
+        // Answered from the card, in words: typed into the session, then Enter; the session takes it and the call leaves.
+        if let f = d.fields["chat:\(jump)"] { f.stringValue = "Try 90 ms, and keep the test level as it is"; f.onChange?(f.stringValue); f.onSubmit?(f.stringValue) }
+        check("desk_chat_reply_posted", wait(8) { d.log.contains("replied \(jump)") }, d.log.suffix(3).joined(separator: " | "))
+        check("desk_chat_call_answered", wait(15) { group(jump) == "idle" && d.rows["chat:\(jump)"] == nil && d.rows["session:\(jump)"] != nil }, "\(group(jump))")
+        check("desk_chat_reply_toast", toastSays(t("desk.sentTo", ["title": hub.state?.deskSession(jump)?.title ?? "Jump feel"])) || d.log.contains("replied \(jump)"))
+        settle(0.3)
+        deskShot("desk-8-call-answered.png", toasts: true)
+        // The dialog, with its Yes: the keys that pick it, read back from its screen; it leaves Your calls.
+        if let b = d.buttons["chat:\(site):0"] { pressDesk(b) }
+        check("desk_dialog_reply_posted", wait(10) { d.log.contains("replied \(site)") }, d.log.suffix(3).joined(separator: " | "))
+        check("desk_dialog_call_answered", wait(25) { group(site) == "moving" && d.rows["chat:\(site)"] == nil }, "\(group(site))")
+        // The draft: "Your draft" on its row, Send and Clear; Send presses Enter on it in its prompt.
+        check("desk_draft_on_row", d.rows["session:\(letter)"] != nil && findLabel(d.main) { $0 == "Your draft: add the footer to every page, not just the first" } && d.buttons["draft:\(letter):send"] != nil && d.buttons["draft:\(letter):clear"] != nil)
+        if let r = d.rows["session:\(letter)"] { d.main.contentView.scroll(to: NSPoint(x: 0, y: max(0, r.convert(r.bounds, to: d.main.documentView).minY - 200))); d.main.reflectScrolledClipView(d.main.contentView) }
+        settle(0.3)
+        deskShot("desk-9-draft.png")
+        if let b = d.buttons["draft:\(letter):send"] { pressDesk(b) }
+        check("desk_draft_sent", wait(8) { d.log.contains("draft sent \(letter)") }, d.log.suffix(3).joined(separator: " | "))
+        check("desk_draft_gone_from_row", wait(15) { hub.state?.deskSession(letter)?.draft == nil && d.buttons["draft:\(letter):send"] == nil })
+        // A session's detail: what the person says to it, typed into it.
+        if let r = d.rows["session:\(reel)"] { click(r) }
+        check("desk_detail_reply_field", wait(3) { d.selectedSession == reel && d.fields["say:\(reel)"]?.placeholderString == t("desk.sayToSession") }, "\(d.fields.keys.sorted())")
+        if let f = d.fields["say:\(reel)"] { f.stringValue = "Put the music on the second track"; f.onChange?(f.stringValue) }
+        settle(0.3)
+        deskShot("desk-9-detail-reply.png")
+        if let f = d.fields["say:\(reel)"] { f.onSubmit?(f.stringValue) }
+        check("desk_detail_reply_posted", wait(8) { d.log.contains("replied \(reel)") }, d.log.suffix(3).joined(separator: " | "))
+        check("desk_detail_reply_field_cleared", wait(5) { (d.fields["say:\(reel)"]?.stringValue ?? "") == "" })
+        d.select(session: nil)
+        d.main.contentView.scroll(to: .zero)
+        d.main.reflectScrolledClipView(d.main.contentView)
+        settle(0.3)
+    }
+
+    /// The projects column's rows, in order, as words (what the person reads there).
+    private func columnRows(_ d: DeskView) -> [String] {
+        d.rows.filter { $0.key.hasPrefix("project:") }
+            .map { (k: $0.key, y: $0.value.convert($0.value.bounds, to: d.nav.documentView).minY, a: $0.value.accessibilityLabel() ?? "") }
+            .sorted { $0.y < $1.y }.map { "\($0.k)=\($0.a)" }
+    }
+
+    /// A project picked in the column: the column stays as it is (the same rows, in the same order, with the same
+    /// words), only its row lit; the switcher names it; the main column holds only its calls, work and sessions, in
+    /// the same sections; the All projects row and Esc show everything again.
+    private func deskOneProject(_ d: DeskView, _ hub: HubClient, _ moving: HubWork?) {
+        d.show(project: nil)
+        settle(0.4)
+        let before = columnRows(d)
+        let mainAll = d.rows.keys.filter { $0.hasPrefix("work:") || $0.hasPrefix("session:") || $0.hasPrefix("chat:") || $0.hasPrefix("call:") || $0.hasPrefix("gate:") }
+        if let r = d.rows["project:paper-boat"] { click(r) }
+        check("desk_one_project", wait(3) { d.scope == "paper-boat" && d.selected == nil })
+        settle(0.5)
+        let after = columnRows(d)
+        check("desk_one_project_same_column", before == after && before.count >= 32, "before \(before.count) after \(after.count): \(zip(before, after).first { $0 != $1 }.map { "\($0.0) vs \($0.1)" } ?? "same rows")")
+        check("desk_one_project_row_lit", d.rows["project:paper-boat"]?.fill == "card" && d.rows["project:all"]?.fill == nil && d.talk.isHidden == false && d.nav.frame.width == 260)
+        check("desk_one_project_switcher", findLabel(d) { $0 == "paper-boat" } && d.rows["switcher"]?.accessibilityLabel() == t("desk.switcherA11y", ["name": "paper-boat"]))
+        let st = hub.state
+        let inMain = d.rows.keys.filter { $0.hasPrefix("work:") || $0.hasPrefix("session:") || $0.hasPrefix("chat:") || $0.hasPrefix("call:") || $0.hasPrefix("gate:") }
+        let theirs = inMain.allSatisfy { k in
+            if k.hasPrefix("work:") { return st?.work(String(k.dropFirst(5)))?.project == "paper-boat" }
+            if k.hasPrefix("session:") || k.hasPrefix("chat:") { return k.split(separator: ":", maxSplits: 1).last.map { $0.hasPrefix("paper-boat/") } ?? false }
+            if k.hasPrefix("gate:") { return st?.work(String(k.dropFirst(5)))?.project == "paper-boat" }
+            return true
+        }
+        check("desk_one_project_main_filtered", theirs && inMain.contains("work:\(moving?.id ?? "-")") && inMain.count < mainAll.count && d.rows["chat:\(st?.deskSessions.first { $0.project == "jump-game" }?.key ?? "-")"] == nil,
+              "\(inMain.sorted()) of \(mainAll.count)")
+        check("desk_one_project_same_sections", findLabel(d.main) { $0 == t("desk.yourCalls") } && findLabel(d.main) { $0 == t("desk.moving") })
+        deskShot("desk-5-one-project.png")
+        // A piece of work picked there: its detail beside the list, the column unchanged.
+        if let r = d.rows["work:\(moving?.id ?? "")"] { click(r) }
+        check("desk_one_project_detail", wait(3) { d.selected == moving?.id && d.buttons["detailClose"] != nil } && columnRows(d) == before)
+        settle(0.4)
+        deskShot("desk-5-one-project-detail.png")
+        check("desk_one_project_esc_detail", escKey() && d.selected == nil && d.scope == "paper-boat")
+        // The All projects row: everything again.
+        if let r = d.rows["project:all"] { click(r) }
+        check("desk_all_projects_row", wait(3) { d.scope == nil } && columnRows(d) == before)
+        if let r = d.rows["project:paper-boat"] { click(r) }
+        _ = wait(3) { d.scope == "paper-boat" }
     }
 
     /// A button's own click (its action, as a press and release run it).
