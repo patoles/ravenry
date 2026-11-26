@@ -345,7 +345,7 @@ struct HubDeskSession {
     var state: String { s("state") ?? "" }
     /// moving, calls, idle, stale, card.
     var group: String { s("group") ?? "idle" }
-    /// What it waits on you for, in its chat: question, dialog, draft.
+    /// What it asks you, as a call: question (in its chat) or dialog (open in its tab).
     var ask: String? { s("ask") }
     var question: String? { s("question") }
     var waitsWith: String? { s("waitsWith") }
@@ -360,6 +360,16 @@ struct HubDeskSession {
         return (o["topic"] as? String, o["at"] as? String)
     }
     var cards: [String] { raw["cards"] as? [String] ?? [] }
+    /// The answers its call offers as buttons (hub/server/works.mjs callOptions): a question's, as words
+    /// to type (`text`); a dialog's, as the option to pick (`choice`). Empty when the hub cannot tell them apart.
+    var options: [(label: String, text: String?, choice: Int?)] {
+        (raw["options"] as? [[String: Any]] ?? []).compactMap { o in
+            guard let l = o["label"] as? String, !l.isEmpty else { return nil }
+            return (l, o["text"] as? String, (o["choice"] as? NSNumber)?.intValue)
+        }
+    }
+    /// The person's own reply half typed in its prompt (never a call): sent or cleared from the Desk.
+    var draft: String? { s("draft").flatMap { $0.isEmpty ? nil : $0 } }
     /// A done-when to start from, when the hub holds one.
     var checks: [String] { raw["checks"] as? [String] ?? [] }
 }

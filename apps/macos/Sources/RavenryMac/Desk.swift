@@ -3,33 +3,40 @@
 // (the desk2 round: desk2-0-all-projects, desk2-1-desk-trace-folded); its
 // colours, type, cards and buttons are Ravenry's.
 //
-// - All projects (the home): a top bar (the switcher, the model the work
-//   runs on, "N calls wait for you", New work), the projects as filters
-//   with their status and Talk as a placeholder, then Your calls (answered
-//   here, through the checkpoint answer path every card uses), Ready to
-//   accept (Accept), Moving (one line each, with its model), Accepted today,
-//   and Trace folded at the bottom. A piece of work or a call selected opens
-//   its detail beside the list (intent, done-when, the call, proof, Open the
-//   work); a piece of work that waits on another says so in a chip.
-// - One project: its pieces of work grouped (Needs you, Moving, Accepted
-//   today) and the one selected whole: its outcome, done-when checks with
-//   their proof, limits, the Now line, Accept, its calls, Trace folded.
+// - One navigation everywhere: a top bar (the switcher, the model the work
+//   runs on, "N calls wait for you", New work), the projects column (All
+//   projects, every project with its status, Idle, Quiet) and Talk. The
+//   column is the same on every Desk page: a project picked there only
+//   lights its row and filters the main column to that project, in the same
+//   sections as All projects; the switcher says which; Esc or the All
+//   projects row shows everything again.
+// - The main column: Your calls (answered here, through the checkpoint
+//   answer path every card uses), Ready to accept (Accept), Moving (one line
+//   each, with its model), Accepted today, Idle, and Trace folded at the
+//   bottom. A piece of work, a call or a session selected opens its detail
+//   beside the list (intent, done-when with its proof, limits, the call,
+//   Accept); a piece of work that waits on another says so in a chip.
 // - Trace opens the piece of work's real panes: the board as it is today,
 //   with "Back to the work" under the tabs (Board.openTrace).
 //
 // - Live sessions (the desk3 picture A): a session of no piece of work is
 //   folded into the sections, once: working, under Moving with a dashed
-//   "no done-when" tag; waiting on the person in its chat, under Your calls
-//   ("asked in its chat", Open its chat); recently idle, under Idle; idle for
-//   days, folded into one line. Selected, its detail says what it is, its
-//   Now line, why it cannot be accepted, and offers a done-when: the checks
-//   the person writes, then Make it a piece of work. The projects column
-//   takes each project's status from its work and its sessions (calls,
-//   waiting, ready, working, then Idle with how long, then Quiet).
+//   "no done-when" tag; asking the person something (a question in its
+//   chat, a dialog open in its tab), under Your calls, answered in place:
+//   its answers as buttons when the hub can tell them apart, else a reply
+//   field, typed into its session (POST /api/desk/reply); recently idle,
+//   under Idle; idle for days, folded into one line. A reply the person
+//   half typed in its prompt is no call: its row says "Your draft", with
+//   Send and Clear (POST /api/desk/draft). Selected, its detail says what it
+//   is, its Now line, a field to say something to it, why it cannot be
+//   accepted, and offers a done-when: the checks the person writes, then
+//   Make it a piece of work. The projects column takes each project's
+//   status from its work and its sessions (calls, waiting, ready, working,
+//   then Idle with how long, then Quiet).
 //
 // The Desk decides nothing: it reads state.works, state.desk and
 // state.checkpoints (hub/server/works.mjs) and posts the person's answers,
-// Accept, Reopen and Make it a piece of work.
+// replies, Accept, Reopen and Make it a piece of work.
 
 import AppKit
 
@@ -268,13 +275,13 @@ final class DeskPress: Box {
 
 final class DeskView: Box {
     var host: DeskHost?
-    /// The project it shows (nil: all projects).
+    /// The project the main column is filtered to (nil: all projects). The projects column never changes with it.
     private(set) var scope: String?
-    /// The piece of work selected: its detail beside the list (all projects), or whole (one project).
+    /// The piece of work selected: its detail beside the list.
     private(set) var selected: String?
-    /// A call of a session of no piece of work, selected (all projects).
+    /// A call of a session of no piece of work, selected.
     private(set) var selectedCall: String?
-    /// A live session of no piece of work, selected (all projects): "<project>/<surface>".
+    /// A live session of no piece of work, selected: "<project>/<surface>".
     private(set) var selectedSession: String?
     /// The sessions idle for days, shown (else one line).
     private(set) var showStale = false
@@ -324,16 +331,15 @@ final class DeskView: Box {
 
     override var acceptsFirstResponder: Bool { true }
 
-    private var detailShown: Bool { scope == nil && (selected != nil || selectedCall != nil || selectedSession != nil) }
+    private var detailShown: Bool { selected != nil || selectedCall != nil || selectedSession != nil }
 
     override func layout() {
         super.layout()
         let W = bounds.width, H = bounds.height, p = DeskView.pad, y0 = DeskView.barH + 24
         top.frame = NSRect(x: 0, y: 0, width: W, height: DeskView.barH)
-        let nw: CGFloat = scope == nil ? 260 : 300
-        let talkH: CGFloat = scope == nil ? 46 : 0
-        talk.isHidden = scope != nil
-        if scope == nil { talk.frame = NSRect(x: p + 4, y: H - p - talkH, width: nw, height: talkH) }
+        let nw: CGFloat = 260
+        let talkH: CGFloat = 46
+        talk.frame = NSRect(x: p + 4, y: H - p - talkH, width: nw, height: talkH)
         nav.frame = NSRect(x: p + 4, y: y0, width: nw, height: max(10, H - y0 - p - (talkH > 0 ? talkH + 12 : 0)))
         let dw: CGFloat = detailShown ? 356 : 0
         if let d = detail { d.frame = NSRect(x: W - dw - 24, y: DeskView.barH + 20, width: dw, height: max(10, H - DeskView.barH - 44)) }
@@ -349,6 +355,8 @@ final class DeskView: Box {
     func show(project: String?, work: String? = nil) {
         scope = project
         selected = work
+        // A piece of work just started: selected once the hub lists it.
+        if let w = work, host?.hub.state?.work(w) == nil { pendingWork = w }
         selectedCall = nil
         selectedSession = nil
         signature = ""
@@ -374,9 +382,8 @@ final class DeskView: Box {
         update(host?.hub.state)
     }
 
-    /// A live session of no piece of work: its detail beside the list (all projects).
+    /// A live session of no piece of work: its detail beside the list.
     func select(session key: String?) {
-        if scope != nil { scope = nil }
         selectedSession = key
         selected = nil
         selectedCall = nil
@@ -405,26 +412,27 @@ final class DeskView: Box {
         st.checkpoints.filter { ($0["state"] as? String) == "open" }.sorted { ($0["created_at"] as? String ?? "") < ($1["created_at"] as? String ?? "") }
     }
 
-    /// The pieces of work it shows: all, or the project's; accepted ones only today's.
-    private func shown(_ st: HubState) -> [HubWork] {
-        st.works.filter { w in (scope == nil || w.project == scope) && (w.state != "accepted" || When.date(w.acceptedAt).map { Calendar.current.isDateInToday($0) } ?? false) }
+    /// The pieces of work of a project (nil: all); accepted ones only today's.
+    private func shown(_ st: HubState, _ pid: String?) -> [HubWork] {
+        st.works.filter { w in (pid == nil || w.project == pid) && (w.state != "accepted" || When.date(w.acceptedAt).map { Calendar.current.isDateInToday($0) } ?? false) }
     }
 
     func update(_ st: HubState?) {
         guard let st else { return }
-        let calls = DeskView.openCalls(st).filter { scope == nil || $0["projectId"] as? String == scope }
-        let ws = shown(st)
-        let ds = st.deskSessions.filter { scope == nil || $0.project == scope }
+        // Everything, for the projects column (the same on every Desk page); the main column's, filtered to the project picked.
+        let allCalls = DeskView.openCalls(st), allWs = shown(st, nil), allDs = st.deskSessions
+        let calls = allCalls.filter { scope == nil || $0["projectId"] as? String == scope }
+        let ws = shown(st, scope)
+        let ds = allDs.filter { scope == nil || $0.project == scope }
         // A session just made a piece of work: that work selected once the hub lists it.
         if let pw = pendingWork, st.work(pw) != nil { selected = pw; selectedSession = nil; selectedCall = nil; pendingWork = nil; log.append("made \(pw): selected") }
         if let k = selectedSession, st.deskSession(k) == nil, pendingWork == nil { selectedSession = nil }
         // The selected one may have left (accepted yesterday, its plan gone): the first, in one project.
         if let s = selected, st.work(s) == nil { selected = nil }
-        if scope != nil, selected == nil { selected = ws.first?.id }
         if let c = selectedCall, !calls.contains(where: { $0["id"] as? String == c }) { selectedCall = nil }
-        let sigObj: [String: Any] = ["w": ws.map(\.raw), "c": calls.map { ["id": $0["id"] ?? "", "s": $0["state"] ?? "", "w": $0["workId"] ?? "", "v": (($0["variants"] as? [Any]) ?? []).count, "h": ($0["words"] as? [String: Any])?["head"] ?? ""] },
+        let sigObj: [String: Any] = ["w": allWs.map(\.raw), "c": allCalls.map { ["id": $0["id"] ?? "", "s": $0["state"] ?? "", "w": $0["workId"] ?? "", "v": (($0["variants"] as? [Any]) ?? []).count, "h": ($0["words"] as? [String: Any])?["head"] ?? ""] },
                                       "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
-                                      "d": ds.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
+                                      "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
                                       "ck": checkDrafts.mapValues { $0.count }]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
@@ -433,9 +441,9 @@ final class DeskView: Box {
         if let fe = window?.firstResponder as? NSTextView, let f = (fe.delegate as AnyObject?) as? DeskField, let k = fields.first(where: { $0.value === f })?.key { focusedCall = k } else { focusedCall = nil }
         buttons = [:]; rows = [:]; fields = [:]
         buildTop(st, ws, calls, ds)
-        if scope == nil { buildTalk() }
-        nav.set(scope == nil ? navAll(st, ws, calls, ds) : navProject(st, ws, ds))
-        main.set(scope == nil ? mainAll(st, ws, calls, ds) : mainProject(st, ws, calls))
+        buildTalk()
+        nav.set(navAll(st, allWs, allCalls, allDs))
+        main.set(mainAll(st, ws, calls, ds))
         buildTrace(st, ws)
         detail?.removeFromSuperview()
         detail = nil
@@ -528,7 +536,7 @@ final class DeskView: Box {
         NSLayoutConstraint.activate([b.leadingAnchor.constraint(equalTo: talk.leadingAnchor), b.trailingAnchor.constraint(equalTo: talk.trailingAnchor), b.topAnchor.constraint(equalTo: talk.topAnchor), b.bottomAnchor.constraint(equalTo: talk.bottomAnchor)])
     }
 
-    // MARK: all projects: the filters
+    // MARK: the projects column (the same on every Desk page)
 
     /// A project's status on the Desk, from the hub (state.desk: its work and its sessions): its words, colour,
     /// rank (0 calls, 1 waiting, 2 ready, 3 working, 4 moving, 5 idle, 6 quiet) and, idle, since when.
@@ -574,7 +582,8 @@ final class DeskView: Box {
             return r
         }
         let n = waitCount(ws, calls, ds)
-        let all = row("project:all", t("desk.allProjects"), nil, n > 0 ? t("desk.nWaitShort", ["n": "\(n)"]) : "", "you", selected: true, icon: true)
+        let all = row("project:all", t("desk.allProjects"), nil, n > 0 ? t("desk.nWaitShort", ["n": "\(n)"]) : "", "you", selected: scope == nil, icon: true)
+        (all as? DeskPress)?.onPress = { [weak self] in self?.show(project: nil) }
         // Every project the hub knows: those with something on first (calls, waiting, ready, working, moving), the most first;
         // then Idle, the most recent first, smaller; then Quiet (nothing runs at all), by name.
         let list = st.projects.map { p in (p, status(st, p.id, ws, calls)) }
@@ -586,10 +595,11 @@ final class DeskView: Box {
         let quiet = list.filter { $0.1.rank >= 6 }.sorted { $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending }
         func prow(_ p: HubProject, _ s: (words: String, color: String, rank: Int, since: String?)) -> NSView {
             let v: NSView
+            let on = scope == p.id
             switch s.rank {
-            case 5: v = row("project:\(p.id)", p.name, "idle", s.words, s.color, selected: false, compact: true)
-            case 6...: v = row("project:\(p.id)", p.name, nil, "", "tx3", selected: false, compact: true, a11y: "\(p.name), \(t("desk.quiet"))")
-            default: v = row("project:\(p.id)", p.name, s.color, s.words, s.color, selected: false)
+            case 5: v = row("project:\(p.id)", p.name, "idle", s.words, s.color, selected: on, compact: true)
+            case 6...: v = row("project:\(p.id)", p.name, nil, "", "tx3", selected: on, compact: true, a11y: "\(p.name), \(t("desk.quiet"))")
+            default: v = row("project:\(p.id)", p.name, s.color, s.words, s.color, selected: on)
             }
             (v as? DeskPress)?.onPress = { [weak self] in self?.show(project: p.id) }
             return v
@@ -606,12 +616,13 @@ final class DeskView: Box {
         return out
     }
 
-    // MARK: all projects: the column
+    // MARK: the main column (all projects, or the one picked)
 
     private func mainAll(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> [NSView] {
         var out: [NSView] = []
         let gates = ws.filter { $0.gate != nil }
-        // A session waiting on the person in its chat (no card): its own card, the width of the column, below the others.
+        // A session asking the person something (a question in its chat, a dialog in its tab; no card): its own card,
+        // the width of the column, below the others, answered in place.
         let chat = ds.filter { $0.group == "calls" }
         let nCalls = calls.count + gates.count + chat.count
         if nCalls > 0 {
@@ -676,8 +687,8 @@ final class DeskView: Box {
             out.append(DK.card(lines, spacing: 8, fill: nil, ring: "sheet-ring", radius: 14, pad: 12))
         }
         if ws.isEmpty && calls.isEmpty && ds.isEmpty {
-            out.append(DK.card([label(t("desk.emptyHead"), Fonts.pt(16, .semibold)), DK.text(t("desk.emptyText"), 13.5, "tx2"),
-                                hstack([DK.button("+  " + t("desk.newWork"), .primary) { [weak self] in self?.host?.newWork(nil) }, spring()], spacing: 0)], spacing: 10, radius: 14, pad: 18))
+            out.append(DK.card([label(t(scope == nil ? "desk.emptyHead" : "desk.projectNoWork"), Fonts.pt(16, .semibold)), DK.text(t("desk.emptyText"), 13.5, "tx2"),
+                                hstack([DK.button("+  " + t("desk.newWork"), .primary) { [weak self] in self?.host?.newWork(self?.scope) }, spring()], spacing: 0)], spacing: 10, radius: 14, pad: 18))
         }
         return out
     }
@@ -888,28 +899,75 @@ final class DeskView: Box {
         if x.since != nil { items.append(DK.small(busy ? When.ago(x.since) : DK.ago(x.since), "tx3", 12)) }
         if busy { items.append(fixedLabel(x.modelShort ?? "", Fonts.pt(12, .semibold), "tx3")) }
         let h = hstack(items, spacing: 10)
-        let r = boxed(h, fill: selectedSession == x.key ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6))
+        // The person's own reply half typed in its prompt: under its line, with Send and Clear.
+        let body: NSView = x.draft.map { vstack([h, draftLine(x, $0, key: "draft:\(x.key)")], spacing: 6) } ?? h
+        let r = boxed(body, fill: selectedSession == x.key ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6))
         let p = pressable(r, key: "session:\(x.key)") { [weak self] in self?.select(session: x.key) }
         p.setAccessibilityRole(.button)
         p.setAccessibilityLabel(t("desk.sessionRowA11y", ["title": x.title, "project": x.projectName, "now": x.now]))
         return p
     }
 
-    /// A session waiting on the person in its chat, with no card: what it asked (its last message's question, else
-    /// what waits: a choice open in its tab, a reply half typed), and Open its chat.
-    private func chatCard(_ x: HubDeskSession) -> NSView {
-        let when: String
-        switch x.ask {
-        case "dialog": when = t("desk.choiceInTab", ["ago": DK.ago(x.since)])
-        case "draft": when = t("desk.draftInPrompt")
-        default: when = t("desk.askedInChat", ["ago": DK.ago(x.since)])
+    /// "Your draft: <words>", Send and Clear: the person's half-typed reply, done through its session's prompt.
+    private func draftLine(_ x: HubDeskSession, _ draft: String, key: String) -> NSView {
+        let words = NSMutableAttributedString(string: t("desk.yourDraft") + " ", attributes: [.font: Fonts.pt(13, .semibold), .foregroundColor: Design.color("tx")])
+        words.append(NSAttributedString(string: draft.replacingOccurrences(of: "\n", with: " "), attributes: [.font: Fonts.pt(13), .foregroundColor: Design.color("tx2")]))
+        let l = label("", Fonts.pt(13), "tx2", lines: 2)
+        l.attributedStringValue = words
+        let isBusy = busy.contains(key)
+        let send = DK.button(t("desk.draftSend"), .primary, big: false) { [weak self] in self?.draftAct(x, "send", draft) }
+        let clear = RButton(t("desk.draftClear"), .link) { [weak self] in self?.draftAct(x, "clear", draft) }.sizedText(12.5)
+        send.isEnabled = !isBusy; clear.isEnabled = !isBusy
+        buttons["\(key):send"] = send
+        buttons["\(key):clear"] = clear
+        let row = hstack([yields(l), isBusy ? fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3") : nil, clear, send], spacing: 10)
+        row.setAccessibilityElement(false)
+        return boxed(row, fill: "card", ring: "sep", radius: 8, insets: NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 6))
+    }
+
+    /// The answers to what a session asks, in place: its options as buttons (a question's words, a dialog's picks),
+    /// and a field for the person's own words (always for a question; for a dialog only when its options are not known).
+    /// `key` names the field and the buttons ("chat:<session>" on its card, "say:<session>" in its detail).
+    private func answerItems(_ x: HubDeskSession, key: String, placeholder: String? = nil) -> [NSView] {
+        var out: [NSView] = []
+        let isBusy = busy.contains(key)
+        let opts = x.group == "calls" ? x.options : []
+        if !opts.isEmpty {
+            out.append(buttonRow(opts.enumerated().map { n, o in
+                // A short answer whole, rather than its label cut short.
+                let title = (o.label.hasSuffix("…") || o.label.hasSuffix("...")) && (o.text?.count ?? 99) <= 48 ? o.text ?? o.label : o.label
+                let b = DK.button(title, .normal, big: false) { [weak self] in
+                    if let c = o.choice { self?.reply(x, ["choice": c], said: o.label, key: key) } else { self?.reply(x, ["text": o.text ?? o.label], said: o.label, key: key) }
+                }
+                b.isEnabled = !isBusy
+                buttons["\(key):\(n)"] = b
+                return b
+            }, spacing: 8))
         }
-        let words = x.question ?? x.waitsWith ?? x.now
-        let open = DK.button(t("desk.openItsChat"), .normal, big: false) { [weak self] in self?.log.append("open chat \(x.key)"); self?.host?.openSession(x.key) }
+        if x.ask != "dialog" || opts.isEmpty {
+            let ph = placeholder ?? t(opts.isEmpty ? "desk.sayItInWords" : "desk.sayInWords")
+            out.append(field(key, ph) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) })
+        }
+        if isBusy { out.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
+        return out
+    }
+
+    /// A session asking the person something, with no card: what it asks (its question, or the dialog open in its tab,
+    /// in its own words, never its recap), answered here: its answers as buttons, a field for the person's words.
+    /// Open its chat stays as a quiet link.
+    private func chatCard(_ x: HubDeskSession) -> NSView {
+        let when = x.ask == "dialog" ? t("desk.choiceInTab", ["ago": DK.ago(x.since)]) : t("desk.askedInChat", ["ago": DK.ago(x.since)])
+        let words = x.question ?? x.waitsWith ?? t("desk.choiceOpen")
+        let open = RButton(t("desk.openItsChat"), .link) { [weak self] in self?.log.append("open chat \(x.key)"); self?.host?.openSession(x.key) }.sizedText(12.5)
         buttons["chat:\(x.key)"] = open
-        let c = DK.card([hstack([DK.tag(x.projectName), DK.dashTag(t("desk.sessionTag")), DK.small(when, "you", 12, .medium), spring()], spacing: 8),
-                         hstack([yields(label(words, Fonts.pt(14.5, .semibold), "tx", lines: 3)), open], spacing: 10)],
-                        spacing: 8, fill: "sheet", ring: "you", ringWidth: 1.5, radius: 14, pad: 14)
+        var items: [NSView?] = [hstack([DK.tag(x.projectName), DK.dashTag(t("desk.sessionTag")), DK.small(when, "you", 12, .medium), spring(), open], spacing: 8),
+                                DK.text(words, 14.5, "tx", .semibold)]
+        // A dialog's own lines (its tool, the command, the file): what the person says yes or no to.
+        if let lines = x.raw["dialog"] as? [String], !lines.isEmpty {
+            items.append(boxed(label(lines.joined(separator: "\n"), Fonts.mono(12), "tx", lines: 6, select: true), fill: "input", ring: "sep", radius: 7, insets: NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 10)))
+        }
+        items += answerItems(x, key: "chat:\(x.key)").map { $0 as NSView? }
+        let c = DK.card(items, spacing: 10, fill: "sheet", ring: "you", ringWidth: 1.5, radius: 14, pad: 14)
         return pressable(c, key: "chat:\(x.key)") { [weak self] in self?.select(session: x.key) }
     }
 
@@ -920,7 +978,7 @@ final class DeskView: Box {
         buttons["detailClose"] = close
         var items: [NSView?] = []
         if let w = st.work(selected) {
-            var head: [NSView?] = [DK.tag(w.projectName), spring()]
+            var head: [NSView?] = [DK.tag(w.projectName), w.startedAt.map { DK.small(t("desk.started", ["time": When.clock($0)]), "tx3", 12) }, spring()]
             if let m = w.modelShort { head.append(hstack([DK.dot(w.working ? "work" : "tx3"), fixedLabel(m, Fonts.pt(12.5, .semibold), "tx2")], spacing: 6)) }
             head.append(close)
             items.append(hstack(head, spacing: 6))
@@ -931,6 +989,10 @@ final class DeskView: Box {
             let checks = w.checks
             if checks.isEmpty { items.append(DK.text(t("desk.noChecks"), 12.5, "tx3")) }
             for c in checks { items.append(DK.check(c, size: 12.5)) }
+            if !w.limits.isEmpty {
+                items.append(DK.caps(t("desk.limits")))
+                for l in w.limits { items.append(DK.text(l, 12.5, "tx2")) }
+            }
             let myCalls = calls.filter { $0["workId"] as? String == w.id }
             if !myCalls.isEmpty || w.gate != nil {
                 items.append(DK.caps(t(myCalls.count + (w.gate != nil ? 1 : 0) == 1 ? "desk.yourCall" : "desk.yourCallsCaps"), "you"))
@@ -943,11 +1005,11 @@ final class DeskView: Box {
                 for p in proofs { items.append(DK.text(p, 12, "tx2")) }
             }
             items.append(DK.text(w.line, 12.5, "tx2"))
+            if let b = w.worktreeBranch { items.append(DK.small(t("desk.worktree", ["branch": b]), "tx3", 12)) }
             items.append(DK.filler())
-            let open = DK.button(t("desk.openWork"), .normal, big: false) { [weak self] in self?.show(project: w.project, work: w.id) }
-            buttons["openWork"] = open
-            var foot: [NSView?] = [open]
+            var foot: [NSView?] = []
             if w.state == "accepted" {
+                foot.append(DK.small(t("desk.acceptedAt", ["time": When.clock(w.acceptedAt)]), "ok", 12.5, .semibold))
                 let re = DK.button(t("desk.reopen"), .normal, big: false) { [weak self] in self?.reopen(w) }
                 buttons["reopen:\(w.id)"] = re
                 foot.append(re)
@@ -1000,6 +1062,9 @@ final class DeskView: Box {
         }
         now = now.trimmingCharacters(in: .whitespaces)
         items.append(DK.text(now, 13, "tx"))
+        // Its draft (the person's half-typed reply), then what the person says to it: typed into its session.
+        if let dr = x.draft { items.append(draftLine(x, dr, key: "draftd:\(x.key)")) }
+        for v in answerItems(x, key: "say:\(x.key)", placeholder: x.group == "calls" && !x.options.isEmpty ? nil : t("desk.sayToSession")) { items.append(v) }
         items.append(DK.caps(t("desk.doneWhen")))
         items.append(DK.text(t("desk.sessionNoDoneWhen"), 12.5, "tx3"))
         items.append(doneWhenBox(x))
@@ -1105,6 +1170,8 @@ final class DeskView: Box {
                 self.editingChecks.remove(x.key)
                 self.pendingWork = id
                 self.host?.toast(t("desk.madeToast", ["title": j["title"] as? String ?? x.title]))
+                // The session is told where its checks are; when that line could not be typed, the person hears why.
+                if j["told"] as? Bool == false { self.log.append("made \(x.key): not told"); self.host?.toast(t("desk.madeNotTold", ["why": j["toldError"] as? String ?? ""])) } else { self.log.append("made \(x.key): told") }
             } else {
                 let e = j["error"] as? String ?? "\(code)"
                 self.log.append("make \(x.key) refused \(code): \(e)")
@@ -1115,125 +1182,13 @@ final class DeskView: Box {
         }
     }
 
-    // MARK: one project
-
-    private func navProject(_ st: HubState, _ ws: [HubWork], _ ds: [HubDeskSession]) -> [NSView] {
-        func card(_ w: HubWork, _ sub: [NSView?]) -> NSView {
-            let sel = w.id == selected
-            let c = DK.card([label(w.title, Fonts.pt(14, .semibold)) as NSView?] + sub, spacing: 7, fill: sel ? "card" : "sheet", ring: sel ? "tx2" : "sheet-ring", ringWidth: sel ? 1.5 : 1, radius: 12, pad: 14)
-            return pressable(c, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
-        }
-        func group(_ name: String, _ color: String, _ items: [NSView]) -> NSView { vstack([DK.caps(name, color) as NSView?] + items.map { $0 as NSView? }, spacing: 8) }
-        var out: [NSView] = []
-        let needs = ws.filter { $0.state == "you" || $0.state == "ready" }
-        if !needs.isEmpty {
-            out.append(group(t("desk.needsYou"), "you", needs.map { w in
-                if w.state == "ready" {
-                    return card(w, [hstack([fixedLabel(t("desk.readyToAccept"), Fonts.pt(12.5, .semibold), "ok"), fixedLabel("· " + t(w.total == 1 ? "desk.oneProof" : "desk.nProofs", ["n": "\(w.proven)"]), Fonts.pt(12.5), "tx2"), spring()], spacing: 4)])
-                }
-                let n = w.callCount
-                var sub: [NSView?] = [hstack([n > 0 ? fixedLabel(t(n == 1 ? "desk.oneCall" : "desk.nCalls", ["n": "\(n)"]), Fonts.pt(12.5, .semibold), "you") : nil,
-                                              w.total > 0 ? fixedLabel(t("desk.metOf", ["n": "\(w.proven)", "of": "\(w.total)"]), Fonts.pt(12.5), "tx2") : nil, spring()], spacing: 10)]
-                if w.total > 0 { sub.append(DK.Meter(CGFloat(w.proven) * 100 / CGFloat(max(1, w.total)), "ok")) }
-                if let wo = w.waitsOn { sub.append(hstack([DK.waitsChip(wo.title), spring()], spacing: 0)) }
-                return card(w, sub)
-            }))
-        }
-        let moving = ws.filter { $0.state == "moving" }
-        if !moving.isEmpty {
-            out.append(group(t("desk.moving"), "work", moving.map { w in
-                var sub: [NSView?] = [label(w.line, Fonts.pt(12.5), "tx2", lines: 2)]
-                if let wo = w.waitsOn { sub.append(hstack([DK.waitsChip(wo.title), spring()], spacing: 0)) }
-                return card(w, sub)
-            }))
-        }
-        let acc = ws.filter { $0.state == "accepted" }
-        if !acc.isEmpty {
-            out.append(group(t("desk.acceptedToday"), "ok", [vstack(acc.map { w in
-                let r = DeskPress()
-                let l = label("\(w.title) · \(When.clock(w.acceptedAt))", Fonts.pt(13.5), w.id == selected ? "tx" : "tx2")
-                r.addSubview(l)
-                l.translatesAutoresizingMaskIntoConstraints = false
-                NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: r.leadingAnchor), l.trailingAnchor.constraint(equalTo: r.trailingAnchor), l.topAnchor.constraint(equalTo: r.topAnchor), l.bottomAnchor.constraint(equalTo: r.bottomAnchor)])
-                r.onPress = { [weak self] in self?.select(work: w.id) }
-                rows["work:\(w.id)"] = r
-                return r
-            }, spacing: 4, insets: NSEdgeInsets(top: 2, left: 14, bottom: 2, right: 14))]))
-        }
-        // Its live sessions of no piece of work: each opens its detail on All projects.
-        let live = ds.filter { $0.group != "card" }
-        if !live.isEmpty {
-            out.append(group(t("desk.sessionsCaps"), "tx2", live.map { x in
-                let c = DK.card([label(x.title, Fonts.pt(14, .semibold)) as NSView?, hstack([DK.dashTag(t("desk.noDoneWhen")), spring()], spacing: 0), label(x.now, Fonts.pt(12.5), "tx2", lines: 2)],
-                                spacing: 7, fill: "sheet", ring: "sheet-ring", radius: 12, pad: 14)
-                return pressable(c, key: "session:\(x.key)") { [weak self] in self?.select(session: x.key) }
-            }))
-        }
-        if out.isEmpty { out.append(DK.text(t("desk.projectEmpty"), 13, "tx3")) }
-        out.append(DK.card([DK.text(t("desk.projectNote"), 12.5, "tx3")], fill: nil, ring: "sep", radius: 12, pad: 14))
-        return out
-    }
-
-    private func mainProject(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]]) -> [NSView] {
-        var out: [NSView] = []
-        guard let w = st.work(selected) else {
-            out.append(DK.card([label(t("desk.projectNoWork"), Fonts.pt(16, .semibold)), DK.text(t("desk.emptyText"), 13.5, "tx2"),
-                                hstack([DK.button("+  " + t("desk.newWork"), .primary) { [weak self] in self?.host?.newWork(self?.scope) }, spring()], spacing: 0)], spacing: 10, radius: 14, pad: 18))
-            let loose = calls.filter { $0["workId"] as? String == nil || $0["workId"] is NSNull }
-            if !loose.isEmpty { out.append(DK.head(t("desk.otherCalls"), "you", loose.count)); out.append(callsGrid(st, loose, [])) }
-            return out
-        }
-        // Intent: the outcome, the done-when checks (with their proof) and the limits, the Now line.
-        let started = w.startedAt.map { t(w.how == "adopted" ? "desk.startedAdopted" : "desk.started", ["time": When.clock($0)]) } ?? ""
-        var headItems: [NSView?] = [label(w.title, Fonts.pt(26, .bold)), fixedLabel(started, Fonts.pt(12.5), "tx2")]
-        if let wo = w.waitsOn { headItems.append(DK.waitsChip(wo.title)) }
-        headItems.append(spring())
-        if w.state == "accepted" {
-            headItems.append(fixedLabel(t("desk.acceptedAt", ["time": When.clock(w.acceptedAt)]), Fonts.pt(13, .semibold), "ok"))
-            let re = DK.button(t("desk.reopen"), .normal, big: false) { [weak self] in self?.reopen(w) }
-            buttons["reopen:\(w.id)"] = re
-            headItems.append(re)
-        } else {
-            headItems.append(acceptButton(w))
-        }
-        let head = hstack(headItems, spacing: 12)
-        head.alignment = .firstBaseline
-        var doneCol: [NSView?] = [DK.caps(t("desk.doneWhen"))]
-        if w.checks.isEmpty { doneCol.append(DK.text(t("desk.noChecks"), 13, "tx3")) }
-        for c in w.checks { doneCol.append(DK.check(c, proofs: true)) }
-        let done = vstack(doneCol, spacing: 9)
-        var columns: [NSView] = [done]
-        if !w.limits.isEmpty { columns.append(vstack([DK.caps(t("desk.limits")) as NSView?] + w.limits.map { DK.text($0) as NSView? } + [DK.filler()], spacing: 9)) }
-        let nowLine = boxed(hstack([DK.dot(DK.colorOf(w.state), 9), fixedLabel(t("desk.now"), Fonts.pt(14, .semibold), DK.colorOf(w.state)), yields(label(w.line, Fonts.pt(14), "tx"))], spacing: 10),
-                            fill: w.state == "you" ? "you-t" : w.state == "moving" ? "work-t" : "ok-t", radius: 10, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
-        var intent: [NSView?] = [head]
-        if let o = w.outcome { intent.append(DK.text(o, 16.5)) }
-        intent.append(columns.count > 1 ? DK.row(columns, spacing: 20) : done)
-        intent.append(nowLine)
-        if let b = w.worktreeBranch { intent.append(fixedLabel(t("desk.worktree", ["branch": b]), Fonts.pt(12), "tx3")) }
-        out.append(DK.card(intent, spacing: 16, radius: 16, pad: 24))
-        // Its calls: its open checkpoints and its gate.
-        let mine = calls.filter { $0["workId"] as? String == w.id }
-        let n = mine.count + (w.gate != nil ? 1 : 0)
-        if n > 0 {
-            out.append(DK.head(t("desk.yourCalls"), "you", n))
-            out.append(callsGrid(st, mine, w.gate != nil ? [w] : []))
-        }
-        let loose = calls.filter { $0["workId"] as? String == nil || $0["workId"] is NSNull }
-        if !loose.isEmpty {
-            out.append(DK.head(t("desk.otherCalls"), "you", loose.count))
-            out.append(callsGrid(st, loose, []))
-        }
-        return out
-    }
-
     // MARK: Trace, folded
 
     private func buildTrace(_ st: HubState, _ ws: [HubWork]) {
         traceBar.subviews.forEach { $0.removeFromSuperview() }
         let words: String
         var target: HubWork?
-        if scope != nil, let w = st.work(selected) {
+        if let w = st.work(selected) {
             target = w
             var parts = [t(w.sessions.count == 1 ? "desk.oneSession" : "desk.nSessions", ["n": "\(w.sessions.count)"])]
             if let m = w.modelShort { parts.append(m) }
@@ -1245,7 +1200,6 @@ final class DeskView: Box {
             let working = live.filter { $0.state == "working" }.count
             let projects = Set(st.projects.filter { p in p.sessions.contains { $0.state != "handed" } }.map(\.id)).count
             words = [t("desk.nWorking", ["n": "\(working)"]), t(live.count == 1 ? "desk.oneSession" : "desk.nSessions", ["n": "\(live.count)"]), t(projects == 1 ? "desk.oneProject" : "desk.nProjects", ["n": "\(projects)"])].joined(separator: " · ")
-            target = st.work(selected)
         }
         let h = hstack([Icon("shell", "tx2", size: 17), label(t("desk.trace"), Fonts.pt(14, .semibold)), yields(label(words, Fonts.pt(13.5), "tx2")),
                         fixedLabel(t("desk.showBlackBox"), Fonts.pt(13.5), "tx2"), Icon("up", "tx2", size: 13)], spacing: 12)
@@ -1270,6 +1224,57 @@ final class DeskView: Box {
             guard let self else { return }
             self.busy.remove(id)
             if ok { self.drafts[id] = nil; self.log.append("answered \(id)") } else { self.log.append("answer \(id) refused: \(error ?? "")"); self.host?.toast(error ?? t("desk.notSent")) }
+            self.signature = ""
+            self.update(self.host?.hub.state)
+        }
+    }
+
+    /// What the person says to a session (a reply, an option, words from its detail), typed into it (person-only).
+    func reply(_ x: HubDeskSession, _ body: [String: Any], said: String, key: String) {
+        guard let h = host, !busy.contains(key) else { return }
+        busy.insert(key)
+        log.append("reply \(x.key): \(said)")
+        signature = ""
+        update(h.hub.state)
+        var b = body
+        b["projectId"] = x.project
+        b["surfaceId"] = x.surfaceId
+        h.hub.post("/api/desk/reply", b) { [weak self] code, j in
+            guard let self else { return }
+            self.busy.remove(key)
+            if code == 200 {
+                self.drafts[key] = nil
+                self.log.append("replied \(x.key)")
+                self.host?.toast(t("desk.sentTo", ["title": x.title]))
+            } else {
+                let e = j["error"] as? String ?? "\(code)"
+                self.log.append("reply \(x.key) refused \(code): \(e)")
+                self.host?.toast(e)
+            }
+            self.signature = ""
+            self.update(self.host?.hub.state)
+        }
+    }
+
+    /// The person's half-typed draft in a session's prompt: sent (Enter) or cleared, there (person-only).
+    func draftAct(_ x: HubDeskSession, _ act: String, _ draft: String) {
+        let key = "draft:\(x.key)", keyD = "draftd:\(x.key)"
+        guard let h = host, !busy.contains(key) else { return }
+        busy.insert(key); busy.insert(keyD)
+        log.append("draft \(act) \(x.key)")
+        signature = ""
+        update(h.hub.state)
+        h.hub.post("/api/desk/draft", ["projectId": x.project, "surfaceId": x.surfaceId, "act": act, "draft": draft]) { [weak self] code, j in
+            guard let self else { return }
+            self.busy.remove(key); self.busy.remove(keyD)
+            if code == 200 {
+                self.log.append("draft \(act == "send" ? "sent" : "cleared") \(x.key)")
+                self.host?.toast(t(act == "send" ? "desk.draftSentToast" : "desk.draftClearedToast", ["title": x.title]))
+            } else {
+                let e = j["error"] as? String ?? "\(code)"
+                self.log.append("draft \(act) \(x.key) refused \(code): \(e)")
+                self.host?.toast(e)
+            }
             self.signature = ""
             self.update(self.host?.hub.state)
         }
