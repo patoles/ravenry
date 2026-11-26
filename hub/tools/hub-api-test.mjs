@@ -14,6 +14,10 @@
 //     the checkpoint stays open; from outside every pane it is taken;
 //   - a secret typed through the API reaches the program, masked, and is
 //     in no response, no file of the hub and no line it logs;
+//   - state.desk lists a live session of no piece of work (a Claude
+//     stand-in in a pane, reporting through `ravenryd hook`); POST
+//     /api/works/make makes it a piece of work with the person's done-when
+//     checks, frozen, written in the brief, the session under it;
 //   - /api/machines refuses a bad host; /api/setup/hooks works on scratch
 //     settings.
 // HOME, the board's data, Claude's settings and the daemon's folders are
@@ -221,6 +225,43 @@ check('the secret is not in the state or the checkpoints', !state.includes(TYPED
 const files = spawnSync('grep', ['-rl', TYPED, MC, HOME], { encoding: 'utf8' }).stdout.trim();
 check('the secret is in no file of the hub or its home', !files, files);
 check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
+
+// ------------------------------------------------------------ the Desk: a session made a piece of work
+// state.desk lists the live sessions of no piece of work; POST /api/works/make
+// (person-only) writes the person's done-when checks as a plan in the brief,
+// frozen now, and the session moves under that piece of work.
+{
+  // A Claude stand-in in a pane of the daemon, in the docs folder: it reports through `ravenryd hook`
+  // (its start, a prompt and a Stop), then sits there. No model, nothing typed.
+  const DOCS = path.join(T, 'docs');
+  const SID = 'dddddddd-0000-4000-8000-00000000000d';
+  const TR = path.join(HOME, '.claude', 'projects', DOCS.replace(/[^A-Za-z0-9-]/g, '-'), SID + '.jsonl');
+  fs.mkdirSync(path.dirname(TR), { recursive: true });
+  const at = new Date(Date.now() - 60000).toISOString();
+  fs.writeFileSync(TR, [JSON.stringify({ type: 'user', cwd: DOCS, sessionId: SID, timestamp: at, message: { role: 'user', content: 'Write the intro' } }),
+    JSON.stringify({ type: 'assistant', cwd: DOCS, sessionId: SID, timestamp: at, message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: 'The intro is drafted in docs/intro.md.' }], usage: { input_tokens: 5, cache_read_input_tokens: 40000, output_tokens: 80 } } }),
+    JSON.stringify({ type: 'system', subtype: 'turn_duration', timestamp: at })].join('\n') + '\n');
+  const hk = (ev) => `printf '%s' '${JSON.stringify({ hook_event_name: ev, session_id: SID, cwd: DOCS, transcript_path: TR, ...(ev === 'SessionStart' ? { source: 'startup', model: 'claude-opus-5-5' } : { prompt: '' }) })}' | '${BIN}' hook --assistant claude >/dev/null 2>&1`;
+  const dc2 = await connectSocket(SOCK, { name: 'hub-api-test desk' });
+  const standIn = (await dc2.request('pane.new', { command: ['/bin/sh', '-c', [hk('SessionStart'), hk('UserPromptSubmit'), hk('Stop'), `printf ' ▐▛███▜▌   Claude Code\\n\\n⏺ The intro is drafted in docs/intro.md.\\n\\n${'─'.repeat(90)}\\n❯ \\n${'─'.repeat(90)}\\n  ? for shortcuts\\n'`, 'exec sleep 600'].join('; ')], cwd: DOCS, cols: 100, rows: 20, labels: { 'ravenry.session': 'claude', 'ravenry.project': 'docs' } })).pane;
+  const sf = `ravenry:${standIn.id}`;
+  const listed = await until(async () => { const b = (await get('/api/state')).body; return b.desk && b.desk.sessions.find((x) => x.surfaceId === sf) ? b : null; }, 15000);
+  const row = listed && listed.desk.sessions.find((x) => x.surfaceId === sf);
+  check('state.desk: a live session of no piece of work is listed once, with its group and Now line', !!row && row.project === 'docs' && ['moving', 'calls', 'idle', 'stale'].includes(row.group) && typeof row.now === 'string' && Array.isArray(row.checks) && !!listed.desk.counts && listed.desk.projects.some((x) => x.id === 'docs' && x.kind !== 'quiet'), JSON.stringify(listed && listed.desk).slice(0, 600));
+  const none = await post('/api/works/make', { projectId: 'docs', surfaceId: sf, checks: ['  '] });
+  const gone = await post('/api/works/make', { projectId: 'docs', surfaceId: 'ravenry:pnothere', checks: ['x'] });
+  check('make: refused with no check, and for a session not on the board', none.status === 400 && gone.status === 404, `${none.status} ${gone.status}`);
+  const mk = await post('/api/works/make', { projectId: 'docs', surfaceId: sf, checks: ['The intro reads in one minute', 'Every link in it works'] });
+  check('make: a piece of work, from the person', mk.status === 200 && mk.body.ok && /^w/.test(mk.body.workId) && mk.body.checks === 2, mk.text);
+  const after = await until(async () => { const b = (await get('/api/state')).body; const w = b.works.find((x) => x.id === mk.body.workId); return w && !b.desk.sessions.some((x) => x.surfaceId === sf) ? { b, w } : null; }, 10000);
+  check('make: it is listed with its two checks frozen, the session under it and off the Desk\'s list', !!after && after.w.total === 2 && after.w.checks.every((c) => c.frozen && c.state === 'open') && after.w.sessions.some((x) => x.surfaceId === sf && x.how === 'session'), JSON.stringify(after && after.w).slice(0, 500));
+  const md = fs.readFileSync(path.join(T, 'docs', 'BRIEF.md'), 'utf8');
+  check('make: the plan is in the brief, its checks as Done when steps', /- \[ \] Done when: The intro reads in one minute/.test(md) && /- \[ \] Done when: Every link in it works/.test(md) && /from a running session/.test(md), md.slice(0, 600));
+  const again = await post('/api/works/make', { projectId: 'docs', surfaceId: sf, checks: ['x'] });
+  check('make: a session of a piece of work already is refused', again.status === 409, again.text);
+  dc2.request('pane.close', { pane: standIn.id }).catch(() => {});
+  dc2.close();
+}
 
 // ------------------------------------------------------------ machines and hooks
 const mbad = await post('/api/machines/add', { host: '-oProxyCommand=evil' });

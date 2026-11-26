@@ -63,7 +63,7 @@ export function planFromDraft(d, { started = stamp(), old = null } = {}) {
     rules: RULES_LINE,
     meta: old ? old.meta : [],
     steps,
-    log: old ? [...old.log, { at: hm(), text: 'Changed the plan, after you checked the steps' }] : [{ at: hm(), text: d.mode === 'own' ? 'Started from the plan you wrote, after you checked the steps' : 'Started from your words, after you checked the steps' }],
+    log: old ? [...old.log, { at: hm(), text: 'Changed the plan, after you checked the steps' }] : [{ at: hm(), text: d.mode === 'session' ? 'Made a piece of work from a running session, with the done-when checks you wrote on the Desk' : d.mode === 'own' ? 'Started from the plan you wrote, after you checked the steps' : 'Started from your words, after you checked the steps' }],
   };
 }
 

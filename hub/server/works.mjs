@@ -25,6 +25,11 @@
 //   with no done-when check: every step done), and no session of it works;
 // - moving: anything else (stopped and paused plans too, said in the Now line).
 //
+// A live session of no piece of work becomes one when the person gives it
+// a done-when on the Desk (POST /api/works/make, person-only): its checks
+// are written as a plan in the brief and frozen at that moment, and the
+// session is attached as it is (how 'session'), never typed into.
+//
 // Sessions: the one the plan was delivered to at its start; the fresh
 // session of each hand-off of one of them (its freshSurface); and, for the
 // project's active plan (the first running one, the one today's board
@@ -73,8 +78,9 @@ const nowIso = () => new Date().toISOString();
 
 /**
  * A plan becomes a piece of work (or already is one): `how` 'start' (the
- * person started it) or 'adopted' (it ran before). `surfaceId`: the session
- * its words were delivered to. Returns its id.
+ * person started it), 'adopted' (it ran before) or 'session' (a running
+ * session given a done-when on the Desk). `surfaceId`: the session its words
+ * were delivered to, or the session it was made from. Returns its id.
  */
 export function promote(projectId, file, plan, { how = 'start', surfaceId = null, sessionId = null } = {}) {
   const d = load();
@@ -83,7 +89,7 @@ export function promote(projectId, file, plan, { how = 'start', surfaceId = null
   if (!rec) {
     rec = d.works[id] = { id, project: projectId, file, title: plan.title, started: plan.started || null, createdAt: nowIso(), how, sessions: [] };
   }
-  if (surfaceId) addSession(rec, { surfaceId, sessionId, how: 'start' });
+  if (surfaceId) addSession(rec, { surfaceId, sessionId, how: how === 'session' ? 'session' : 'start' });
   save();
   return id;
 }
@@ -312,6 +318,127 @@ export function finish(pass, checkpoints = []) {
   const rank = { you: 0, ready: 1, moving: 2, accepted: 3 };
   out.sort((a, b) => (rank[a.state] - rank[b.state]) || String(b.accepted?.at || b.startedAt || '').localeCompare(String(a.accepted?.at || a.startedAt || '')));
   return out;
+}
+
+// ------------------------------------------------------------ the Desk's live sessions
+// The person's ordinary sessions, as the Desk shows them beside the pieces
+// of work (state.desk, the desk3 picture A). A session is never promoted
+// here: one that belongs to a piece of work (workOf, after build()) stays
+// inside that work and is not listed; every other live session is, once:
+//
+// - card: it has an open checkpoint, already under Your calls;
+// - moving: it works now;
+// - calls: it waits on the person in its chat: its last message ends on a
+//   question (state 'asked', words.question), a choice is open in its tab
+//   (dialog), or a reply is half typed in its prompt (draft);
+// - idle: it finished a turn less than handbackHours ago;
+// - stale: idle for longer (days, usually), folded into one line.
+//
+// Its Now line is the best words the hub already has: for a working session
+// its words.headline, which the hub keeps live while the turn runs (the last
+// tool call's description, else the terminal's busy line, else the
+// transcript's title: server/state.mjs describe); for one at rest its
+// headline (its last message), else its topic. No new collector.
+//
+// Each project gets its status from its pieces of work and its sessions:
+// calls (open checkpoints and plan gates), waiting (a chat question),
+// ready (a piece of work ready to accept), working (sessions at work),
+// moving (a piece of work with no session working), idle (live sessions at
+// rest, with the time of the newest turn end), quiet (nothing runs at all).
+
+const H = 3600000;
+const CHAT = { asked: 'question', dialog: 'dialog', draft: 'draft' };
+const RANK = { calls: 0, waiting: 1, ready: 2, working: 3, moving: 4, idle: 5, quiet: 6 };
+
+/** A live session of a project, as the Desk counts one: not a plain program, not handed off, not ended. */
+export function liveForDesk(s) {
+  return !!s && !s.program && !s.handed && s.state !== 'handed' && s.state !== 'none' && s.live !== false;
+}
+
+function nowLine(s) {
+  const w = s.words || {};
+  const head = String(w.headline || '').replace(/\s+/g, ' ').trim();
+  if (s.state === 'working' && head) return { text: head, from: 'live' };
+  const last = head.replace(/^Last:\s*/, '');
+  if (last) return { text: last, from: 'headline' };
+  return { text: s.topic || '', from: 'topic' };
+}
+
+/**
+ * The Desk's sessions and project statuses, after build() and finish():
+ * `projects` as the tick built them, `list` the pieces of work, `checkpoints`
+ * as checkpointsView gives them. `settings`: the registry's (handbackHours)
+ * and the hand-off line (handoffThreshold, handoffEnabled).
+ */
+export function deskView(projects, list = [], checkpoints = [], { now = Date.now(), settings = {} } = {}) {
+  const idleMs = (Number(settings.handbackHours) || 36) * H;
+  const open = (checkpoints || []).filter((c) => c && c.state === 'open');
+  const sessions = [];
+  const status = [];
+  let working = 0;
+  for (const p of projects || []) {
+    const all = p.sessions || [];
+    const live = all.filter(liveForDesk);
+    const mine = [];
+    for (const s of live) {
+      if (s.state === 'working') working++;
+      if (workOf(p.id, s.surfaceId)) continue;
+      const cards = open.filter((c) => c.projectId === p.id && c.surfaceId === s.surfaceId).map((c) => c.id);
+      const sinceMs = s.since ? Date.parse(s.since) : NaN;
+      let group;
+      let ask = null;
+      if (cards.length) group = 'card';
+      else if (s.state === 'working') group = 'moving';
+      else if (CHAT[s.state]) { group = 'calls'; ask = CHAT[s.state]; }
+      else if (s.state === 'handback') group = 'idle';
+      else group = Number.isFinite(sinceMs) && now - sinceMs < idleMs ? 'idle' : 'stale';
+      const w = s.words || {};
+      // The hand-off it came from: the handed session whose fresh one it is.
+      const prev = all.find((x) => x !== s && (x.handed || x.state === 'handed') && ((x.freshSurface && x.freshSurface === s.surfaceId) || (x.freshSession && s.sessionId && x.freshSession === s.sessionId)));
+      const h = s.handoff || {};
+      const threshold = h.threshold != null ? h.threshold : settings.handoffThreshold != null ? Number(settings.handoffThreshold) : null;
+      const question = ask === 'question' ? String(w.question || '').replace(/\s+/g, ' ').trim() || null : null;
+      const nl = nowLine(s);
+      const row = {
+        key: `${p.id}/${s.surfaceId}`, project: p.id, projectName: p.name, surfaceId: s.surfaceId, sessionId: s.sessionId || null,
+        title: s.topic || p.name, state: s.state, group, ask, question,
+        // What it waits on in words: the question, else the dialog's or the half-typed reply's words.
+        waitsWith: ask === 'question' ? question : ask ? String(w.headline || w.line || '').replace(/\s+/g, ' ').trim() || null : null,
+        now: nl.text, nowFrom: nl.from,
+        since: s.since || null, startedAt: s.startedAt || null,
+        model: s.modelName || s.modelShort ? { name: s.modelName || null, short: s.modelShort || null } : null,
+        context: s.ctx ? { pct: Math.round(s.ctx.pct), threshold: settings.handoffEnabled === false ? null : threshold } : null,
+        origin: prev ? { topic: prev.topic || null, at: (prev.handoff && prev.handoff.resumedAt) || prev.since || null } : null,
+        cards,
+        // A done-when to start from: the hub holds none of its own for a
+        // session (no model is asked, nothing is typed into it), so empty.
+        checks: [],
+      };
+      sessions.push(row);
+      mine.push(row);
+    }
+    const works = (list || []).filter((w) => w.project === p.id);
+    const calls = open.filter((c) => c.projectId === p.id).length + works.filter((w) => w.gate).length;
+    const chat = mine.filter((r) => r.group === 'calls').length;
+    const busy = live.filter((s) => s.state === 'working').length;
+    const rest = live.filter((s) => s.state !== 'working').map((s) => s.since).filter(Boolean).sort();
+    let kind, n = 0;
+    if (calls) { kind = 'calls'; n = calls; }
+    else if (chat) { kind = 'waiting'; n = chat; }
+    else if (works.some((w) => w.state === 'ready')) kind = 'ready';
+    else if (busy) { kind = 'working'; n = busy; }
+    else if (works.some((w) => w.state === 'moving' || w.state === 'you')) kind = 'moving';
+    else if (live.length) kind = 'idle';
+    else kind = 'quiet';
+    const idleSince = kind === 'idle' ? rest[rest.length - 1] || null : null;
+    status.push({ id: p.id, kind, n, rank: RANK[kind], idleSince, days: kind === 'idle' && (!idleSince || now - Date.parse(idleSince) >= idleMs) });
+  }
+  // Moving: the longest at work first; calls: the oldest question first; idle: the newest first.
+  const t = (x) => (x ? Date.parse(x) || 0 : 0);
+  sessions.sort((a, b) => (a.group === 'idle' || a.group === 'stale' ? t(b.since) - t(a.since) : t(a.since) - t(b.since)));
+  const gates = (list || []).filter((w) => w.gate).length;
+  const chat = sessions.filter((r) => r.group === 'calls').length;
+  return { sessions, projects: status, counts: { working, calls: open.length + gates, chat, wait: open.length + gates + chat } };
 }
 
 // ------------------------------------------------------------ the person's Accept

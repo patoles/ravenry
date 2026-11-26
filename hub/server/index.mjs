@@ -58,7 +58,7 @@ import * as pictures from './pictures.mjs';
 import * as alerts from './alerts.mjs';
 import * as desktop from './desktop.mjs';
 import * as projectsRoot from './projectsroot.mjs';
-import { activePlan, planPages, proofKind } from './planfmt.mjs';
+import { activePlan, planPages, proofKind, oneLine } from './planfmt.mjs';
 import * as planner from './planner.mjs';
 import * as planrun from './planrun.mjs';
 import * as works from './works.mjs';
@@ -1588,9 +1588,13 @@ async function tick() {
     const cpView = checkpointsView(projects);
     let workList = [];
     try { workList = works.finish(workPass, cpView); } catch (e) { console.error('works:', e.message); }
+    // The Desk's live sessions (server/works.mjs deskView): every session of
+    // no piece of work, once, and each project's status from both.
+    let deskList = { sessions: [], projects: [], counts: { working: 0, calls: 0, chat: 0, wait: 0 } };
+    try { deskList = works.deskView(projects, workList, cpView, { now, settings: { handbackHours: settings.handbackHours, ...registry.handoffSettings(settings) } }); } catch (e) { console.error('desk:', e.message); }
     tp.mark('snapshot');
     if (!snapshot.generatedAt) console.log(`start: first state built, ${Date.now() - startlog.T0} ms after start`);
-    snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };
+    snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };
     // The sidebar, ready to draw (server/sidebar.mjs): its sections, rows and order.
     sidebar.withGroups(projects);
     // Session names (server/sessionnames.mjs): the Mac app reads the table
@@ -4370,6 +4374,8 @@ async function planWrite(req, res, p) {
 async function worksWrite(req, res, p) {
   let body;
   try { body = await jsonBody(req, 2e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  // A live session of no piece of work becomes one (the Desk's Make it a piece of work).
+  if (p === '/api/works/make') return worksMake(req, res, body);
   const id = String(body.id || '');
   const at = works.where(id);
   const view = (snapshot.works || []).find((w) => w.id === id);
@@ -4406,6 +4412,38 @@ async function worksWrite(req, res, p) {
       return sendJson(res, 200, { ok: true, via: r.via, delivered: r.delivered || null, sent: body.choice || body.text, ...opened(r) });
     }
     return sendJson(res, 404, { error: 'unknown' });
+  } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
+}
+
+// Make it a piece of work (the Desk, a session selected): the done-when
+// checks the person wrote become a plan in the project's brief, started and
+// frozen now (planrun.writeStart, as New work starts one, alongside a plan
+// that runs), and the session joins it as it is (works.promote, how
+// 'session'). Nothing is typed into the session and no model is asked.
+async function worksMake(req, res, body) {
+  const project = findProject(body.projectId);
+  if (!project) return sendJson(res, 404, { error: 'No such project.' });
+  const snapP = snapshot.projects.find((x) => x.id === project.id);
+  const s = snapP && snapP.sessions.find((x) => x.surfaceId === body.surfaceId);
+  if (!s) return sendJson(res, 404, { error: 'That session is no longer on the board.' });
+  if (!works.liveForDesk(s)) return sendJson(res, 409, { error: 'That session has ended or handed off, so it cannot become a piece of work.' });
+  if (works.workOf(project.id, s.surfaceId)) return sendJson(res, 409, { error: 'That session is part of a piece of work already.' });
+  const checks = (Array.isArray(body.checks) ? body.checks : []).map((c) => oneLine(String(c ?? '')).slice(0, 300)).filter(Boolean);
+  if (!checks.length) return sendJson(res, 400, { error: 'Give it at least one done-when check.' });
+  if (checks.length > 12) return sendJson(res, 400, { error: 'Twelve done-when checks at most.' });
+  const { file } = planBrief(project);
+  if (!file) return sendJson(res, 409, { error: 'This project has no brief yet, so there is nowhere to keep the piece of work. Write the brief first.' });
+  const title = oneLine(String(body.title || s.topic || 'Session work')).slice(0, 120) || 'Session work';
+  const d = { mode: 'session', title, goal: oneLine(String(body.goal || title)).slice(0, 300), refs: [], steps: checks.map((text) => ({ kind: 'done', text })) };
+  try {
+    const w = planrun.writeStart(file, d, { alongside: true });
+    const b = readBrief(file);
+    const o = b && b.plan.find((x) => x.plan && x.title === w.title);
+    if (!o) return sendJson(res, 500, { error: 'The plan was written, but the brief does not read it back.' });
+    const workId = works.promote(project.id, file, o, { how: 'session', surfaceId: s.surfaceId, sessionId: s.sessionId || null });
+    console.log(`works: a session of ${project.name} made a piece of work, "${w.title}", ${checks.length} done-when check${checks.length > 1 ? 's' : ''} frozen (${req.mcPhone ? 'phone' : 'board'})`);
+    wantTick = true; setTimeout(tick, 30);
+    return sendJson(res, 200, { ok: true, workId, title: w.title, checks: checks.length });
   } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
 }
 

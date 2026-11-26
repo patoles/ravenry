@@ -118,6 +118,7 @@ session's review comments and the agent's replies).
 | `/api/plan/discard` | person | It throws the person's draft away. |
 | `/api/works/accept` | person | Accepting says a piece of work is done as the person asked (only once every done-when check frozen at its start is proven); an agent would accept its own work. |
 | `/api/works/reopen` | person | Taking an Accept back is the person's call. |
+| `/api/works/make` | person | Giving a running session its done-when checks makes it a piece of work held to them; an agent would set its own. |
 | `/api/works/answer` | person | Passing a piece of work's plan gate is the person's answer; an agent would pass its own gate. |
 | `/api/send` | person | The composer types the person's words into a session; an agent would answer its own prompts. |
 | `/api/keys` | person | The key bar presses the person's keys in a session's pane; an agent would answer its own prompts. |

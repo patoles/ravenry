@@ -97,6 +97,7 @@ export const ROUTES = [
   // Pieces of work (server/works.mjs)
   { m: 'POST', p: '/api/works/accept', c: P, what: 'accept a piece of work', why: 'Accepting says the work is done as the person asked; an agent would accept its own work.' },
   { m: 'POST', p: '/api/works/reopen', c: P, what: 'reopen a piece of work', why: 'Taking an Accept back is the person\'s call.' },
+  { m: 'POST', p: '/api/works/make', c: P, what: 'make a session a piece of work', why: 'The done-when checks it is held to are the person\'s; an agent would set its own.' },
   { m: 'POST', p: '/api/works/answer', c: P, what: 'answer a plan\'s gate', why: 'Passing a gate is the person\'s answer; an agent would pass its own gate.' },
   // Sessions
   { m: 'POST', p: '/api/send', c: P, what: 'type into a session from the board', why: 'The composer types the person\'s words into a session; an agent would answer its own prompts.' },

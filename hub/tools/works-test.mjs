@@ -162,5 +162,77 @@ check('the store survives a restart (sessions kept)', works.get(id) && works.get
 // A project with no brief, a loose one: nothing.
 check('a project without a brief has no piece of work', works.build([{ id: 'x', name: 'x', sessions: [S0], brief: null }]).length === 0);
 
+// ---------------------------------------------------------------- the Desk's live sessions
+// The person's ordinary sessions beside the pieces of work (deskView): every
+// live session of no piece of work once, in its group; each project's status.
+{
+  const NOW = Date.parse('2026-11-26T21:00:00Z');
+  const ago = (m) => new Date(NOW - m * 60000).toISOString();
+  const sess = (o) => ({ live: true, handed: false, working: o.state === 'working', words: {}, ...o });
+  const LW = sess({ surfaceId: 'ravenry:cw', sessionId: 'f-2', topic: 'Chord detection', state: 'working', since: ago(41), modelName: 'Opus 5.5', modelShort: 'Opus', ctx: { pct: 58.4 }, handoff: { state: 'none', threshold: 70 }, words: { headline: 'Testing the detector on the recorded strums' } });
+  const LH = sess({ surfaceId: 'ravenry:ch', sessionId: 'f-1', topic: 'Chord prototype build', state: 'handed', handed: true, since: ago(3000), freshSurface: 'ravenry:cw', handoff: { state: 'resumed', resumedAt: ago(2880) } });
+  const LQ = sess({ surfaceId: 'ravenry:mq', topic: 'Jump feel', state: 'asked', since: ago(22), words: { headline: 'Coyote time is in.', question: 'Keep coyote time at 120 ms, or try 90 ms?' } });
+  const LD = sess({ surfaceId: 'ravenry:md', topic: 'Deps', state: 'dialog', since: ago(5), words: { headline: 'Allow npm install?' } });
+  const LB = sess({ surfaceId: 'ravenry:ob', topic: 'Demo reel', state: 'handback', since: ago(180), words: { headline: 'Last: Finished: the reel is in docs/reel, music to pick' } });
+  const LS = sess({ surfaceId: 'ravenry:os', topic: 'Old idea', state: 'stale', since: ago(60 * 24 * 4), words: { headline: '' } });
+  const LC = sess({ surfaceId: 'ravenry:hc', topic: 'Hand menu', state: 'handback', since: ago(8) });
+  const LP = sess({ surfaceId: 'ravenry:hp', topic: 'npm run dev', state: 'working', program: { state: 'running' } });
+  const LE = sess({ surfaceId: 'ravenry:he', topic: 'Ended', state: 'none' });
+  const LX = sess({ surfaceId: 'ravenry:xs', topic: 'Older still', state: 'stale', since: ago(60 * 24 * 8) });
+  const projects2 = [
+    project({ sessions: [S0, S1h, S2, S3], primary: S2.surfaceId }),
+    { id: 'chords', name: 'chord-lab', sessions: [LH, LW], brief: null },
+    { id: 'jump', name: 'jump-game', sessions: [LQ, LD], brief: null },
+    { id: 'reel', name: 'reel-maker', sessions: [LB, LS], brief: null },
+    { id: 'headset', name: 'headset-app', sessions: [LC, LP, LE], brief: null },
+    { id: 'letters', name: 'letters', sessions: [LX], brief: null },
+    { id: 'tide', name: 'tide-tables', sessions: [], brief: null },
+  ];
+  pass = works.build(projects2);
+  const wl = works.finish(pass, []);
+  const cps2 = [{ id: 'cH', state: 'open', projectId: 'headset', surfaceId: LC.surfaceId, title: 'Install the 0.4.2 build?' }, { id: 'cOld', state: 'answered', projectId: 'reel', surfaceId: LB.surfaceId }];
+  const dv = works.deskView(projects2, wl, cps2, { now: NOW, settings: { handbackHours: 36, handoffThreshold: 50 } });
+  const by = (sf) => dv.sessions.find((x) => x.surfaceId === sf);
+  check('desk: a session of a piece of work stays inside it, never listed', !by(S2.surfaceId) && !by(S3.surfaceId), dv.sessions.map((x) => x.surfaceId).join(','));
+  check('desk: handed-off, ended and program sessions are not listed', !by(LH.surfaceId) && !by(LE.surfaceId) && !by(LP.surfaceId));
+  check('desk: every other live session once', dv.sessions.length === 8 && new Set(dv.sessions.map((x) => x.key)).size === 8, dv.sessions.map((x) => `${x.key}:${x.group}`).join(' '));
+  const lw = by(LW.surfaceId);
+  check('desk: a working session is Moving, its Now line the live headline', lw.group === 'moving' && lw.now === 'Testing the detector on the recorded strums' && lw.nowFrom === 'live' && lw.since === ago(41));
+  check('desk: its model, its context against its hand-off line', lw.model.name === 'Opus 5.5' && lw.model.short === 'Opus' && lw.context.pct === 58 && lw.context.threshold === 70);
+  check('desk: the hand-off it came from', lw.origin && lw.origin.topic === 'Chord prototype build' && lw.origin.at === ago(2880), JSON.stringify(lw.origin));
+  check('desk: no done-when to start from (the hub holds none for a session)', Array.isArray(lw.checks) && lw.checks.length === 0);
+  const lq = by(LQ.surfaceId), ld = by(LD.surfaceId);
+  check('desk: a question asked in its chat is a call, with words.question', lq.group === 'calls' && lq.ask === 'question' && lq.question === 'Keep coyote time at 120 ms, or try 90 ms?' && lq.waitsWith === lq.question);
+  check('desk: a dialog open in its tab is a call, in its own words, no question made up', ld.group === 'calls' && ld.ask === 'dialog' && ld.question === null && ld.waitsWith === 'Allow npm install?');
+  check('desk: a session with an open card is the card, once', by(LC.surfaceId).group === 'card' && by(LC.surfaceId).cards.join() === 'cH');
+  const lb = by(LB.surfaceId), ls = by(LS.surfaceId);
+  check('desk: a turn finished 3 h ago is idle, its last words without "Last:"', lb.group === 'idle' && lb.now === 'Finished: the reel is in docs/reel, music to pick' && lb.nowFrom === 'headline');
+  check('desk: idle for days is stale, its topic when it has no words', ls.group === 'stale' && ls.now === 'Old idea' && ls.nowFrom === 'topic' && by(S0.surfaceId).group === 'stale');
+  const stOf = (id) => dv.projects.find((x) => x.id === id);
+  check('desk: a project with an open card: calls', stOf('headset').kind === 'calls' && stOf('headset').n === 1);
+  check('desk: a project whose sessions ask in their chat: waiting', stOf('jump').kind === 'waiting' && stOf('jump').n === 2);
+  check('desk: sessions at work: N working (a piece of work\'s too)', stOf('chords').kind === 'working' && stOf('chords').n === 1 && stOf('sky').kind === 'working' && stOf('sky').n === 2, JSON.stringify(stOf('sky')));
+  check('desk: live sessions at rest: idle, since the newest turn end', stOf('reel').kind === 'idle' && stOf('reel').idleSince === ago(180) && !stOf('reel').days && stOf('letters').kind === 'idle' && stOf('letters').days);
+  check('desk: nothing runs at all: quiet', stOf('tide').kind === 'quiet' && stOf('tide').rank > stOf('letters').rank && stOf('headset').rank < stOf('jump').rank);
+  check('desk: counts: working sessions, calls, chat questions, all that waits', dv.counts.working === 3 && dv.counts.calls === 1 && dv.counts.chat === 2 && dv.counts.wait === 3, JSON.stringify(dv.counts));
+  // A project ready to accept.
+  const rdy = works.deskView([{ id: 'booth', name: 'booth-pages', sessions: [], brief: null }], [{ id: 'wr', project: 'booth', state: 'ready', gate: null }], [], { now: NOW });
+  check('desk: a piece of work ready to accept: ready', rdy.projects[0].kind === 'ready');
+
+  // Make it a piece of work: the person's checks written as a plan, frozen now, the session attached as it is.
+  const mk = planrun.writeStart(bf, { mode: 'session', title: S0.topic, goal: S0.topic, refs: [], steps: [{ kind: 'done', text: 'The detector names the 12 test chords right' }, { kind: 'done', text: 'Under 10 ms a strum on the Mac' }] }, { alongside: true });
+  const mo = plansOf().find((o) => o.title === mk.title);
+  const mid = works.promote('sky', bf, mo, { how: 'session', surfaceId: S0.surfaceId, sessionId: S0.sessionId });
+  projects2[0] = project({ sessions: [S0, S1h, S2, S3], primary: S2.surfaceId }); // the next tick reads the brief again
+  pass = works.build(projects2);
+  const ml = works.finish(pass, []);
+  const mw = ml.find((x) => x.id === mid);
+  check('make: its checks frozen at that moment, in the ledger', gates.forPlan(bf, mo).checks.length === 2 && mw.total === 2 && mw.proven === 0);
+  check('make: the session belongs to it now, how session', works.workOf('sky', S0.surfaceId) === mid && mw.sessions.length === 1 && mw.sessions[0].how === 'session', JSON.stringify({ of: works.workOf('sky', S0.surfaceId), mid, s: mw.sessions }));
+  check('make: its plan says where it came from', mo.log.some((l) => /from a running session/.test(l.text)) && mo.steps.every((x) => x.kind === 'done'));
+  const dv2 = works.deskView(projects2, ml, [], { now: NOW, settings: { handbackHours: 36 } });
+  check('make: the session moves under it, off the Desk\'s session list', !dv2.sessions.some((x) => x.surfaceId === S0.surfaceId) && dv2.sessions.length === 7);
+}
+
 console.log(failed ? `\n${failed} failed, ${passed} passed` : `\nall ${passed} passed`);
 process.exit(failed ? 1 : 0);
