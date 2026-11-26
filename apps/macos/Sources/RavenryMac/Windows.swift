@@ -306,6 +306,8 @@ extension AppDelegate {
     }
     @objc func menuToggleSidebar(_ sender: Any?) { current?.board.toggleSidebar() }
     @objc func menuTogglePanel(_ sender: Any?) { current?.board.togglePanel() }
+    /// Shift+Cmd+E (or the key the person gave it): the Desk, or back to the board (Desk.swift).
+    @objc func menuToggleDesk(_ sender: Any?) { current?.board.toggleDesk() }
     /// Shift+Cmd+P (or the key the person gave it): the command palette over the window in front (Palette.swift).
     @objc func menuPalette(_ sender: Any?) { current?.board.togglePalette() }
     /// A board action's key (Actions.swift, menu "Board"): its item names it.
@@ -322,6 +324,9 @@ extension AppDelegate {
             return c != nil
         case #selector(menuTogglePanel(_:)):
             item.title = c?.board.panelVisible ?? false ? t("panel.hideMenu") : t("panel.showMenu")
+            return c != nil
+        case #selector(menuToggleDesk(_:)):
+            item.title = c?.board.deskShown ?? false ? t("desk.menuHide") : t("desk.menuShow")
             return c != nil
         case #selector(menuMoveTabToNewWindow(_:)): return (c?.ws.tabs.count ?? 0) > 1
         case #selector(menuOwnTab(_:)): return (c?.ws.active?.count ?? 0) > 1

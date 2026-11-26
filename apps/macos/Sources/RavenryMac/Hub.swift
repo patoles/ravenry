@@ -222,6 +222,8 @@ final class HubState {
     let projects: [HubProject]
     let checkpoints: [[String: Any]]
     let pages: [NavPage]
+    /// The pieces of work (hub/server/works.mjs, state.works): needs you first, then ready, moving, accepted.
+    let works: [HubWork]
     init(_ d: [String: Any]) {
         raw = d
         Assistants.take(d)
@@ -231,7 +233,9 @@ final class HubState {
         projects = (d["projects"] as? [[String: Any]] ?? []).map(HubProject.init)
         checkpoints = d["checkpoints"] as? [[String: Any]] ?? []
         pages = (d["pages"] as? [[String: Any]] ?? []).map(NavPage.init)
+        works = (d["works"] as? [[String: Any]] ?? []).map(HubWork.init)
     }
+    func work(_ id: String?) -> HubWork? { id.flatMap { i in works.first { $0.id == i } } }
     var threshold: Double { ((raw["settings"] as? [String: Any])?["handoffThreshold"] as? NSNumber)?.doubleValue ?? 50 }
     /// Hand off automatically (the Settings' Hand-off tab): off, no line is drawn.
     var handoffEnabled: Bool { (raw["settings"] as? [String: Any])?["handoffEnabled"] as? Bool ?? true }
@@ -270,6 +274,48 @@ final class HubState {
         if let pane = s.pane { return open.first { $0["pane"] as? String == pane && ($0["machine"] as? String) == (s.machine ?? p.machine) } }
         return nil
     }
+}
+
+/// A piece of work (hub/server/works.mjs finish): a plan promoted to what the
+/// person manages, with its frozen done-when checks, its calls and its sessions.
+struct HubWork {
+    let raw: [String: Any]
+    init(_ d: [String: Any]) { raw = d }
+    private func s(_ k: String) -> String? { raw[k] as? String }
+    var id: String { s("id") ?? "" }
+    var project: String { s("project") ?? "" }
+    var projectName: String { s("projectName") ?? project }
+    var title: String { s("title") ?? "" }
+    var outcome: String? { s("outcome") }
+    /// you, ready, moving, accepted.
+    var state: String { s("state") ?? "moving" }
+    /// Its Now line.
+    var line: String { s("line") ?? "" }
+    var working: Bool { raw["working"] as? Bool ?? false }
+    var startedAt: String? { s("startedAt") }
+    var how: String { s("how") ?? "start" }
+    var checks: [[String: Any]] { raw["checks"] as? [[String: Any]] ?? [] }
+    var proven: Int { (raw["proven"] as? NSNumber)?.intValue ?? 0 }
+    var total: Int { (raw["total"] as? NSNumber)?.intValue ?? 0 }
+    var allProven: Bool { raw["allProven"] as? Bool ?? false }
+    var limits: [String] { raw["limits"] as? [String] ?? [] }
+    /// Its plan's gate when it waits there: n, question, short, choices, fileOnly.
+    var gate: [String: Any]? { raw["gate"] as? [String: Any] }
+    var calls: [String] { raw["calls"] as? [String] ?? [] }
+    var sessions: [[String: Any]] { raw["sessions"] as? [[String: Any]] ?? [] }
+    var liveSessions: [[String: Any]] { sessions.filter { ($0["live"] as? Bool ?? false) && ($0["mine"] as? Bool ?? false) } }
+    /// Its model as people say it ("Opus 5.5"), else its short form.
+    var modelShort: String? { let m = raw["model"] as? [String: Any]; return m?["name"] as? String ?? m?["short"] as? String ?? m?["title"] as? String }
+    var contextPct: Int? { ((raw["context"] as? [String: Any])?["pct"] as? NSNumber)?.intValue }
+    var waitsOn: (id: String?, title: String)? {
+        guard let w = raw["waitsOn"] as? [String: Any], let t = w["title"] as? String else { return nil }
+        return (w["id"] as? String, t)
+    }
+    var acceptedAt: String? { (raw["accepted"] as? [String: Any])?["at"] as? String }
+    var worktreeBranch: String? { (raw["worktree"] as? [String: Any])?["branch"] as? String }
+    var planState: String { (raw["plan"] as? [String: Any])?["state"] as? String ?? "running" }
+    /// Every call it has: its open checkpoints, and its gate.
+    var callCount: Int { calls.count + (gate != nil ? 1 : 0) }
 }
 
 // MARK: times, said against this computer's clock (the desktop's model.ts)

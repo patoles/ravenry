@@ -122,7 +122,8 @@ final class SelfTestBoard {
         ctx.draw(base, in: CGRect(x: 0, y: 0, width: w, height: h))
         // Each pane's last drawing at its place (Metal draws offscreen),
         // then what lies over the terminal: the panel over it, the toast.
-        if board.root.middle == nil {
+        // (Not under the Desk, which covers them.)
+        if board.root.middle == nil && !board.deskShown {
             for (_, b) in board.ws.boxes where b.term.window != nil && b.term.live && !b.term.isHiddenOrHasHiddenAncestor {
                 guard let img = b.term.snapshotImage() else { continue }
                 let r = b.term.convert(b.term.bounds, to: root)

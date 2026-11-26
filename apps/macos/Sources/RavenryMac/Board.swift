@@ -61,6 +61,14 @@ final class Board: NSObject {
     let phoneCard = PhoneCard()
     /// The command palette over the window (Palette.swift, NAV-011).
     let palette = PaletteView()
+    /// The Desk over the whole window (Desk.swift, DeskBoard.swift): the pieces of work.
+    let desk = DeskView()
+    /// The Desk is in front (the board is under it, as it was).
+    var deskShown = false
+    /// The piece of work whose panes Trace opened ("Back to the work").
+    var traceWork: String?
+    /// New work's sheet over the Desk (NewWork.swift).
+    var newWorkSheet: NewWorkSheet?
     /// The grants on each pane (pane.grants) and when they were asked (Lent.swift).
     var grants: [String: [[String: Any]]] = [:]
     var grantsAsked: [String: Date] = [:]
@@ -307,6 +315,7 @@ final class Board: NSObject {
             self.personPicked("tab")
         }
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.render() }
+        wireDesk()
         watchKeysAndPresses()
         hub.start()
         render()
@@ -945,6 +954,8 @@ final class Board: NSObject {
     }
 
     func openPage(_ key: String, _ name: String) {
+        // The sidebar's Desk row: the Desk over the window (DeskBoard.swift).
+        if key == "desk" { showDesk(why: "sidebar"); return }
         // While the npm board keeps the data, what needs the app's hub points there (NpmSwitch.swift).
         if npmPoints(key) { return }
         // "brief:<project>#handoff": the brief at that section (the panel's hand-off card).
@@ -1505,6 +1516,7 @@ final class Board: NSObject {
         let w = ws.window
         if w.attachedSheet != nil { return false }
         if palette.isOpen { palette.close(); log.append("esc: palette"); return true }
+        if deskShown { return deskEscape() }
         if let tv = w.firstResponder as? NSTextView, tv.isEditable {
             // A one-line field of the page in front (New project's name): Esc lets go of it,
             // what was typed stays, and the next Esc goes back. Any other text keeps its Esc.
@@ -1541,6 +1553,8 @@ final class Board: NSObject {
     /// session's view, a project or Start in front, the terminal comes to
     /// the front first, so the command is seen (the Electron app's setView).
     func tabCommand(_ what: String, _ run: (Workspace) -> Void) {
+        // On the Desk: the board comes back first, so the command is seen.
+        if deskShown { hideDesk(why: what) }
         let was = showingMiddle
         if was { front = .tab; hideMiddle() }
         run(ws)
@@ -1780,6 +1794,7 @@ final class Board: NSObject {
 
     func render(force: Bool = false) {
         let st = hub.state
+        if deskShown { desk.update(st) }
         followProgramSeen(st)
         // A pane a move or Continue started, once this window has it.
         if let a = awaitTab {
@@ -1848,6 +1863,7 @@ final class Board: NSObject {
         askForFolders(st)
         sidebar.newButton.on = front == .start
         sidebar.hasTabs = !ws.tabs.isEmpty
+        if let st { sidebar.deskCalls = DeskView.openCalls(st).count + st.works.filter { $0.gate != nil }.count }
         if !sideHidden { sidebar.update(state: st, reachable: hub.reachable, front: fk, pinned: Set(pinned), page: page, alerts: (st?.counts["you"] ?? 0) > 0) }
         if panelVisible {
             var pane: (id: String, name: String, cwd: String, command: [String])? = nil

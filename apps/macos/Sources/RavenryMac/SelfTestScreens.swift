@@ -75,6 +75,7 @@ extension SelfTestBoard {
         case "palette2": screenPalette2()
         case "programs": screenPrograms()
         case "toasts": screenToasts()
+        case "desk": screenDesk()
         default: check("screen_known", false, name)
         }
         finish()

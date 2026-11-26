@@ -274,6 +274,10 @@ Code and Codex session; there are Linux builds and an Android app too.
 - **Plans**: a plan's steps with their proofs, and the gates the person
   answers; New plan from the brief. The Objectives page counts the boxes
   of a project's PLAN, ROADMAP and TODO files.
+- **Pieces of work and the Desk**: each plan is a piece of work with its
+  done-when checks, frozen when it starts; the Desk (Desk in the sidebar,
+  Shift+Cmd+E) shows the calls to answer, the work ready to accept (only
+  the person accepts), what moves, and opens its terminals under Trace.
 - **Ideas**: the Ideas page, a board from spark to mockup, greenlit and
   parked; an idea's thread with an agent, mockup rounds, Make a project.
 - **Decisions**: the directions the person gave, in their own words, on

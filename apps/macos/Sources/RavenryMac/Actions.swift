@@ -267,6 +267,8 @@ enum Actions {
         a += [
             AppAction(id: "toggleSidebar", title: t("side.hide"), menu: "View", group: 2, key: "ctrl+cmd+s", selector: #selector(AppDelegate.menuToggleSidebar(_:)), icon: "panel"),
             AppAction(id: "togglePanel", title: t("panel.hideMenu"), menu: "View", group: 2, key: "opt+cmd+b", selector: #selector(AppDelegate.menuTogglePanel(_:)), icon: "panel"),
+            // The Desk (Desk.swift): the pieces of work over the window, and back to the board.
+            AppAction(id: "toggleDesk", title: t("desk.menuShow"), menu: "View", group: 2, key: "shift+cmd+e", selector: #selector(AppDelegate.menuToggleDesk(_:)), icon: "nav-plans"),
 
             // The Window menu, as a Mac app's (the Electron app's windowMenu role): AppKit lists the windows under it.
             AppAction(id: "minimize", title: "Minimize", menu: "Window", key: "cmd+m", selector: #selector(NSWindow.performMiniaturize(_:)), target: .chain, icon: "down"),

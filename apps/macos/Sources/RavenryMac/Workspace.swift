@@ -1977,9 +1977,21 @@ final class RootView: NSView {
             place()
         }
     }
-    /// Where the middle goes (not wide): under the strip and the notice.
+    /// The Desk over the whole window (Desk.swift): above the sidebar, the
+    /// sheet and the panel, under the toasts and the palette.
+    weak var desk: NSView?
+    /// "Back to the work" across the sheet under the tabs while Trace shows a piece of work's panes (Desk.swift).
+    var traceBack: NSView? {
+        didSet {
+            if oldValue !== traceBack { oldValue?.removeFromSuperview() }
+            placedFor = nil
+            needsLayout = true
+            place()
+        }
+    }
+    /// Where the middle goes (not wide): under the strip, the notice and Back to the work.
     private var middleRect: NSRect {
-        let top = Design.stripHeight + (notice != nil ? NpmBar.height : 0)
+        let top = Design.stripHeight + (notice != nil ? NpmBar.height : 0) + (traceBack != nil ? TraceBackBar.height : 0)
         return NSRect(x: 0, y: top, width: sheet.bounds.width, height: max(1, sheet.bounds.height - top))
     }
     /// The middle over the whole sheet, the strip too (the Electron app's
@@ -2007,8 +2019,19 @@ final class RootView: NSView {
     private var placedFor: (NSSize, CGFloat, PanelMode, Int, Bool, CGFloat)?
     /// Full screen: no window buttons left of the strip to make room for.
     var fullScreen: Bool { window?.styleMask.contains(.fullScreen) ?? false }
+    /// The Desk over the sidebar, the sheet and the panel (an overlay panel included), under the rest.
+    private func raiseDesk() {
+        guard let d = desk, !d.isHidden else { return }
+        d.setIf(bounds)
+        let base = [sheet, sidebar, panel].compactMap { $0 }.filter { $0.superview === self }
+        let top = base.compactMap { v in subviews.firstIndex(where: { $0 === v }) }.max() ?? 0
+        if let di = subviews.firstIndex(where: { $0 === d }), di > top { return }
+        addSubview(d, positioned: .above, relativeTo: subviews.indices.contains(top) ? subviews[top] : nil)
+    }
     func place() {
         let w = bounds.width, h = bounds.height
+        raiseDesk()
+        defer { raiseDesk() }
         if let f = panelModeFor { panelMode = f(w) }
         // The strip's fold buttons say what shows.
         bar?.sidebarShown = sidebar != nil && sideWidth > 0
@@ -2042,6 +2065,11 @@ final class RootView: NSView {
             if n.superview !== sheet { sheet.addSubview(n) }
             n.setIf(NSRect(x: 0, y: Design.stripHeight + sh, width: sheet.bounds.width, height: NpmBar.height))
             sh += NpmBar.height
+        }
+        if let tb = traceBack {
+            if tb.superview !== sheet { sheet.addSubview(tb) }
+            tb.setIf(NSRect(x: 0, y: Design.stripHeight + sh, width: sheet.bounds.width, height: TraceBackBar.height))
+            sh += TraceBackBar.height
         }
         let fh = film != nil ? filmHeight : 0
         stage?.setIf(NSRect(x: 0, y: Design.stripHeight + sh, width: sheet.bounds.width, height: max(1, sheet.bounds.height - Design.stripHeight - sh - fh)))

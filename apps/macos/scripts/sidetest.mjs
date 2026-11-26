@@ -57,6 +57,7 @@ import { galleryPictures } from './gallery-fixture.mjs';
 import { testApp } from './testapp.mjs';
 import { pagesPrepare } from './pages-fixture.mjs';
 import { sessbHub, sessbDriver, sessbSecond, sessbThird } from './sessb-fixture.mjs';
+import { deskPrepare, deskStandIn, deskAgentResult } from './desk-fixture.mjs';
 import { writeHub, writeEnv, writeArrive, trafficProxy } from './write-fixture.mjs';
 import { machineCard } from '../../../hub/server/machineview.mjs';
 import { SHAPES, HOSTS, BUILDS } from '../../../hub/tools/machine-shapes.mjs';
@@ -557,6 +558,10 @@ if (SCREEN === 'cards' || SCREEN === 'pickzoom' || SCREEN === 'pickvideo') Objec
 // --screen programs (SelfTestPrograms.swift, SESS-056): the board follows this test's daemon, whose
 // shells run "npm run deploy" in recipe-box and "make release" in star-map (a project of its own here).
 if (SCREEN === 'programs') Object.assign(screenHub, { runtime: run, extra: [...(screenHub.extra || []), { id: 'star-map', name: 'star-map' }], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd') } });
+// --screen desk (SelfTestDesk.swift, desk-fixture.mjs): plans of every state in the demo briefs, and
+// garden-planner's session in a pane of this test's daemon, which the board follows.
+const DESK = SCREEN === 'desk';
+if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd') }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); } }); }
 if (DAEMONS) Object.assign(screenHub, { runtime: run, panes: ['recipe-box'], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: NEW }, settings: { launchCommand: NEW_CLAUDE } });
 // --screen write (write-fixture.mjs): the board in Ravenry mode on this test's daemon, the app behind a proxy that logs the hub's answers.
 const WRITE = SCREEN === 'write';
@@ -795,6 +800,8 @@ if (DAEMONS) {
   fs.writeFileSync(hub.ps, JSON.stringify(ps));
   OLDER = { pane, pid, sid: S.sid, folder: S.folder };
 }
+// --screen desk: garden-planner's Claude stand-in in its pane, at its prompt.
+const DESK_R = DESK ? await deskStandIn({ hub, sock, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), env, tmp, hookLine, sleep }) : null;
 const result = path.join(OUT, 'sidetest.json');
 // --screen machines: every shape the page draws, with the hub's own cards.
 const FIXTURE = path.join(OUT, 'machines-fixture.json');
@@ -1048,7 +1055,7 @@ app.on('exit', () => { exited = true; });
 const arrivals = [['paper-boat', 'Tilt the hull with the slope too, or keep it level?'], ['notes-app', 'The settings screen is done. Ship the beta to the testers?']];
 const t0 = Date.now();
 let n = 1;
-while (!exited && Date.now() - t0 < (SCREEN === 'controls' ? 1200000 : PAGES || WRITE || SESSB || AWAY ? 420000 : 240000)) {
+while (!exited && Date.now() - t0 < (SCREEN === 'controls' ? 1200000 : PAGES || WRITE || SESSB || AWAY || DESK ? 420000 : 240000)) {
   if (n <= 2 && fs.existsSync(`${result}.arrive-${n}`)) {
     // Decisions: an agent saves one now (inside its undo minute). --screen panel: the board goes down.
     if (PAGES) await writeFixtures(); else if (ANSWERS) await answersArrive(n); else if (WRITE) writeArrive(hub, n); else if (SCREEN === 'decisions') await recordLive(hub.url, n); else if (DAEMONS) shells(await serve(NEW, 'daemon-new.log'), 'new'); else if (GONE) daemon.kill('SIGKILL'); else if (SCREEN === 'reply') { const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); f.prompts['sf-3'].typed = ''; fs.writeFileSync(hub.fake, JSON.stringify(f)); } else if (SCREEN === 'panel') hub.stop(); else await hub.arrive(...arrivals[n - 1]);
@@ -1171,6 +1178,7 @@ try { fs.writeFileSync(path.join(tmp, 'hub.log'), hub.log()); } catch { /* none 
 if (SCREEN === 'pickzoom') { try { PZ.seen = fs.readFileSync(PZ.out, 'utf8').trim(); } catch { PZ.seen = ''; } }
 if (SCREEN === 'pickvideo') { for (let i = 0; i < 30 && !/EXIT/.test((() => { try { return fs.readFileSync(PV.out, 'utf8'); } catch { return ''; } })()); i++) await sleep(100); try { PV.seen = fs.readFileSync(PV.out, 'utf8').trim(); } catch { PV.seen = ''; } }
 if (SCREEN === 'cards') for (const a of Object.values(AGENTS).flat()) { try { a.seen = fs.readFileSync(a.out, 'utf8').trim(); } catch { a.seen = ''; } }
+const deskAgent = DESK ? deskAgentResult(DESK_R) : null;
 hub.stop();
 daemon?.kill();
 for (const d of daemonsUp) d.kill();
@@ -1178,6 +1186,14 @@ if (PD) fs.rmSync(PD, { recursive: true, force: true });
 let r;
 try { r = JSON.parse(fs.readFileSync(result, 'utf8')); } catch { console.log(`sidetest: no result; see ${path.join(tmp, 'app.log')}`); process.exit(1); }
 if (sessb2) for (const c of sessb2) { if (c.name === 'hub_state') continue; r.checks.push(c); if (!c.ok) r.failed++; }
+// --screen desk: the board saw the pane's session, New work's plan reached it, and the agent got the Desk's answer.
+if (DESK) {
+  for (const c of [
+    { name: 'desk_pane_session_on_board', ok: !!DESK_R.seen, detail: DESK_R.pane },
+    { name: 'desk_plan_typed_into_its_session', ok: /Run the plan/.test(deskAgent.typed), detail: deskAgent.typed.slice(0, 160) },
+    { name: 'desk_agent_got_the_desks_answer', ok: /Sow the carrots today/.test(deskAgent.out) && /EXIT 0/.test(deskAgent.out), detail: deskAgent.out.slice(0, 300) },
+  ]) { r.checks.push(c); if (!c.ok) r.failed++; }
+}
 if (PROOFS) {
   for (const c of proofs2?.checks || [{ name: 'onb_relaunch_ran', ok: false, detail: 'no result' }]) { if (c.name === 'hub_state') continue; r.checks.push(c); if (!c.ok) r.failed++; }
   const ok = marks2 && marks2.pick === true && marks2['needs-you'] === true;

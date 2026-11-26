@@ -173,6 +173,8 @@ final class SidebarView: Flipped {
     /// Draws the board as the hub sent it; nothing when nothing changed.
     /// Decisions' row: the active ones, and a dot while one can still be undone (the hub's count, Board polls it).
     var decisions: (count: Int, live: Bool) = (0, false)
+    /// The calls that wait on the Desk (open checkpoints and plan gates of pieces of work).
+    var deskCalls = 0
     /// The foot's Machines mark carries a dot while a machine needs the person (the hub's cards).
     var machinesDot = false
     /// The foot's marks lit: the page or card each opens is in front ("side.phone", "side.learn", "side.machines").
@@ -216,7 +218,7 @@ final class SidebarView: Flipped {
         firstRun = sections.isEmpty && (!reachable || (state?.projects.isEmpty ?? true)) && !hasTabs
         let sig = [(try? JSONSerialization.data(withJSONObject: state?.raw["sidebar"] ?? [:], options: .sortedKeys)).map { String(decoding: $0, as: UTF8.self) } ?? "", String(reachable), pinned.sorted().joined(separator: ","),
                    page ?? "", times, state.map { $0.pages.map { "\($0.key)\($0.number ?? -1)" }.joined() } ?? "", state?.memoryLine ?? "",
-                   String(alerts), "\(decisions.count)\(decisions.live)", "\(machinesDot)\(footOn.sorted())", asking.map { "\($0.folder)\($0.name ?? "")" } ?? "",
+                   String(alerts), "\(decisions.count)\(decisions.live)\(deskCalls)", "\(machinesDot)\(footOn.sorted())", asking.map { "\($0.folder)\($0.name ?? "")" } ?? "",
                    uses.map { "\($0.key)=\($0.value.text)" }.sorted().joined(separator: ","), denied.joined(separator: ","), "\(Hints.shared.loaded)\(Hints.shared.done.sorted())\(Hints.shared.current ?? "")", String(firstRun), String(bounds.width < 260), String(narrowChips), "\(idleOpen)\(frontIdle)"].joined(separator: "|")
         guard sig != signature else { select(front, page: page); return }
         signature = sig
@@ -635,7 +637,9 @@ final class SidebarView: Flipped {
         }
         let icons = ["target": "nav-objectives", "plans": "nav-plans", "idea": "nav-ideas", "rules": "nav-rules", "ship": "nav-ship"]
         let count = { (p: NavPage) -> String? in p.number.flatMap { $0 == 0 ? nil : "\($0)\(p.countLabel.map { " \($0)" } ?? "")" } }
-        var items: [NSView] = shipped.map { navRow($0.key, $0.label, icons[$0.icon] ?? "doc", count($0)) }
+        // The Desk first: the pieces of work, one click away (DeskBoard.swift); its count is the calls that wait.
+        var items: [NSView] = [navRow("desk", t("desk.title"), "nav-objectives", deskCalls > 0 ? "\(deskCalls)" : nil, dot: deskCalls > 0)]
+        items += shipped.map { navRow($0.key, $0.label, icons[$0.icon] ?? "doc", count($0)) }
         items.append(navRow("decisions", t("side.decisions"), "book", decisions.count > 0 ? "\(decisions.count)" : nil, dot: decisions.count > 0 && decisions.live))
         if !added.isEmpty {
             let gap = Box(fill: "sep")
