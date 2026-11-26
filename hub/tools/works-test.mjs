@@ -200,6 +200,8 @@ check('a project without a brief has no piece of work', works.build([{ id: 'x', 
   check('desk: a working session is Moving, its Now line the live headline', lw.group === 'moving' && lw.now === 'Testing the detector on the recorded strums' && lw.nowFrom === 'live' && lw.since === ago(41));
   check('desk: its model, its context against its hand-off line', lw.model.name === 'Opus 5.5' && lw.model.short === 'Opus' && lw.context.pct === 58 && lw.context.threshold === 70);
   check('desk: the hand-off it came from', lw.origin && lw.origin.topic === 'Chord prototype build' && lw.origin.at === ago(2880), JSON.stringify(lw.origin));
+  const busyLine = works.deskView([{ id: 'b', name: 'b', sessions: [sess({ surfaceId: 'ravenry:bb', topic: 'Hull', state: 'working', words: { headline: 'Tilting the hull… (1m 42s · esc to interrupt)' } }), sess({ surfaceId: 'ravenry:bc', topic: 'Quiet one', state: 'working', words: { headline: 'Working' } })] }], [], [], { now: NOW });
+  check('desk: a terminal\'s busy line without its timer; no words: its topic', busyLine.sessions[0].now === 'Tilting the hull' && busyLine.sessions[1].now === 'Quiet one' && busyLine.sessions[1].nowFrom === 'topic', busyLine.sessions.map((x) => x.now).join(' | '));
   check('desk: no done-when to start from (the hub holds none for a session)', Array.isArray(lw.checks) && lw.checks.length === 0);
   const lq = by(LQ.surfaceId), ld = by(LD.surfaceId);
   check('desk: a question asked in its chat is a call, with words.question', lq.group === 'calls' && lq.ask === 'question' && lq.question === 'Keep coyote time at 120 ms, or try 90 ms?' && lq.waitsWith === lq.question);

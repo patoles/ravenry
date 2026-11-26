@@ -358,7 +358,10 @@ export function liveForDesk(s) {
 function nowLine(s) {
   const w = s.words || {};
   const head = String(w.headline || '').replace(/\s+/g, ' ').trim();
-  if (s.state === 'working' && head) return { text: head, from: 'live' };
+  // "Working" is describe()'s own word when it has nothing to say: not a line.
+  // A terminal's busy line without its timer: "Tilting the hull… (1m 42s · esc to interrupt)" says "Tilting the hull".
+  const live = head.replace(/\s*\([^()]*esc to interrupt[^()]*\)\s*$/i, '').replace(/(?:…|\.\.\.)$/, '').trim();
+  if (s.state === 'working') return live && live !== 'Working' ? { text: live, from: 'live' } : { text: s.topic || '', from: 'topic' };
   const last = head.replace(/^Last:\s*/, '');
   if (last) return { text: last, from: 'headline' };
   return { text: s.topic || '', from: 'topic' };
