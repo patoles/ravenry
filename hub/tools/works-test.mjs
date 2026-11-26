@@ -162,6 +162,8 @@ check('the store survives a restart (sessions kept)', works.get(id) && works.get
 // A project with no brief, a loose one: nothing.
 check('a project without a brief has no piece of work', works.build([{ id: 'x', name: 'x', sessions: [S0], brief: null }]).length === 0);
 
+const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.waitsWith === null;
+
 // ---------------------------------------------------------------- the Desk's live sessions
 // The person's ordinary sessions beside the pieces of work (deskView): every
 // live session of no piece of work once, in its group; each project's status.
@@ -171,8 +173,10 @@ check('a project without a brief has no piece of work', works.build([{ id: 'x', 
   const sess = (o) => ({ live: true, handed: false, working: o.state === 'working', words: {}, ...o });
   const LW = sess({ surfaceId: 'ravenry:cw', sessionId: 'f-2', topic: 'Chord detection', state: 'working', since: ago(41), modelName: 'Opus 5.5', modelShort: 'Opus', ctx: { pct: 58.4 }, handoff: { state: 'none', threshold: 70 }, words: { headline: 'Testing the detector on the recorded strums' } });
   const LH = sess({ surfaceId: 'ravenry:ch', sessionId: 'f-1', topic: 'Chord prototype build', state: 'handed', handed: true, since: ago(3000), freshSurface: 'ravenry:cw', handoff: { state: 'resumed', resumedAt: ago(2880) } });
-  const LQ = sess({ surfaceId: 'ravenry:mq', topic: 'Jump feel', state: 'asked', since: ago(22), words: { headline: 'Coyote time is in.', question: 'Keep coyote time at 120 ms, or try 90 ms?' } });
-  const LD = sess({ surfaceId: 'ravenry:md', topic: 'Deps', state: 'dialog', since: ago(5), words: { headline: 'Allow npm install?' } });
+  const LQ = sess({ surfaceId: 'ravenry:mq', topic: 'Jump feel', state: 'asked', since: ago(22), words: { headline: 'Coyote time is in.', question: 'Keep coyote time at 120 ms, or try 90 ms?', quick: [{ label: 'Keep coyote time at 120 ms', text: 'Keep coyote time at 120 ms' }, { label: 'Try 90 ms', text: 'Try 90 ms' }] } });
+  const LD = sess({ surfaceId: 'ravenry:md', topic: 'Deps', state: 'dialog', since: ago(5), words: { headline: 'Allow npm install?', dialog: ['⏺ The site needs its packages.', '─────', 'Bash command', 'npm install', 'Allow npm install?', '❯ 1. Yes', '2. Yes, and don\'t ask again', '3. No', 'Esc to cancel'], quick: [{ label: 'Yes', choice: 1 }, { label: 'Yes, and don\'t ask again', choice: 2 }, { label: 'No', choice: 3 }] } });
+  // The person's own reply half typed in its prompt, two days after its turn ended: the agent's recap is its headline.
+  const LR = sess({ surfaceId: 'ravenry:mr', topic: 'Level two', state: 'draft', since: ago(60 * 48), words: { headline: 'You are trying the new level; next, playtest it.', draft: 'make the gap one tile  wider' } });
   const LB = sess({ surfaceId: 'ravenry:ob', topic: 'Demo reel', state: 'handback', since: ago(180), words: { headline: 'Last: Finished: the reel is in docs/reel, music to pick' } });
   const LS = sess({ surfaceId: 'ravenry:os', topic: 'Old idea', state: 'stale', since: ago(60 * 24 * 4), words: { headline: '' } });
   const LC = sess({ surfaceId: 'ravenry:hc', topic: 'Hand menu', state: 'handback', since: ago(8) });
@@ -182,7 +186,7 @@ check('a project without a brief has no piece of work', works.build([{ id: 'x', 
   const projects2 = [
     project({ sessions: [S0, S1h, S2, S3], primary: S2.surfaceId }),
     { id: 'chords', name: 'chord-lab', sessions: [LH, LW], brief: null },
-    { id: 'jump', name: 'jump-game', sessions: [LQ, LD], brief: null },
+    { id: 'jump', name: 'jump-game', sessions: [LQ, LD, LR], brief: null },
     { id: 'reel', name: 'reel-maker', sessions: [LB, LS], brief: null },
     { id: 'headset', name: 'headset-app', sessions: [LC, LP, LE], brief: null },
     { id: 'letters', name: 'letters', sessions: [LX], brief: null },
@@ -195,7 +199,7 @@ check('a project without a brief has no piece of work', works.build([{ id: 'x', 
   const by = (sf) => dv.sessions.find((x) => x.surfaceId === sf);
   check('desk: a session of a piece of work stays inside it, never listed', !by(S2.surfaceId) && !by(S3.surfaceId), dv.sessions.map((x) => x.surfaceId).join(','));
   check('desk: handed-off, ended and program sessions are not listed', !by(LH.surfaceId) && !by(LE.surfaceId) && !by(LP.surfaceId));
-  check('desk: every other live session once', dv.sessions.length === 8 && new Set(dv.sessions.map((x) => x.key)).size === 8, dv.sessions.map((x) => `${x.key}:${x.group}`).join(' '));
+  check('desk: every other live session once', dv.sessions.length === 9 && new Set(dv.sessions.map((x) => x.key)).size === 9, dv.sessions.map((x) => `${x.key}:${x.group}`).join(' '));
   const lw = by(LW.surfaceId);
   check('desk: a working session is Moving, its Now line the live headline', lw.group === 'moving' && lw.now === 'Testing the detector on the recorded strums' && lw.nowFrom === 'live' && lw.since === ago(41));
   check('desk: its model, its context against its hand-off line', lw.model.name === 'Opus 5.5' && lw.model.short === 'Opus' && lw.context.pct === 58 && lw.context.threshold === 70);
@@ -206,6 +210,13 @@ check('a project without a brief has no piece of work', works.build([{ id: 'x', 
   const lq = by(LQ.surfaceId), ld = by(LD.surfaceId);
   check('desk: a question asked in its chat is a call, with words.question', lq.group === 'calls' && lq.ask === 'question' && lq.question === 'Keep coyote time at 120 ms, or try 90 ms?' && lq.waitsWith === lq.question);
   check('desk: a dialog open in its tab is a call, in its own words, no question made up', ld.group === 'calls' && ld.ask === 'dialog' && ld.question === null && ld.waitsWith === 'Allow npm install?');
+  check('desk: a question carries its suggested answers, as words to type', JSON.stringify(lq.options) === JSON.stringify([{ label: 'Keep coyote time at 120 ms', text: 'Keep coyote time at 120 ms' }, { label: 'Try 90 ms', text: 'Try 90 ms' }]), JSON.stringify(lq.options));
+  check('desk: a dialog carries its options, as numbers to pick', JSON.stringify(ld.options.map((o) => o.choice)) === '[1,2,3]' && ld.options[2].label === 'No' && ld.options.every((o) => !('text' in o)), JSON.stringify(ld.options));
+  check('desk: a dialog carries its own lines, not its options, keys, question or the session\'s lines', JSON.stringify(ld.dialog) === JSON.stringify(['Bash command', 'npm install']) && lq.dialog === null, JSON.stringify(ld.dialog));
+  const lr = by(LR.surfaceId);
+  check('desk: a half-typed draft is not a call: idle, whatever its age, its draft on the row', lr.group === 'idle' && lr.ask === null && lr.question === null && lr.waitsWith === null && lr.draft === 'make the gap one tile  wider' && lr.options.length === 0, JSON.stringify(lr));
+  check('desk: no recap is ever a call\'s words', dv.sessions.filter((x) => x.group === 'calls').every((x) => x.waitsWith === x.question || (x.ask === 'dialog' && x.waitsWith === 'Allow npm install?')) && !dv.sessions.some((x) => x.waitsWith && /trying the new level/.test(x.waitsWith)));
+  check('desk: an idle session has no options and no draft', lb_ok(by(LB.surfaceId)));
   check('desk: a session with an open card is the card, once', by(LC.surfaceId).group === 'card' && by(LC.surfaceId).cards.join() === 'cH');
   const lb = by(LB.surfaceId), ls = by(LS.surfaceId);
   check('desk: a turn finished 3 h ago is idle, its last words without "Last:"', lb.group === 'idle' && lb.now === 'Finished: the reel is in docs/reel, music to pick' && lb.nowFrom === 'headline');
@@ -216,6 +227,8 @@ check('a project without a brief has no piece of work', works.build([{ id: 'x', 
   check('desk: sessions at work: N working (a piece of work\'s too)', stOf('chords').kind === 'working' && stOf('chords').n === 1 && stOf('sky').kind === 'working' && stOf('sky').n === 2, JSON.stringify(stOf('sky')));
   check('desk: live sessions at rest: idle, since the newest turn end', stOf('reel').kind === 'idle' && stOf('reel').idleSince === ago(180) && !stOf('reel').days && stOf('letters').kind === 'idle' && stOf('letters').days);
   check('desk: nothing runs at all: quiet', stOf('tide').kind === 'quiet' && stOf('tide').rank > stOf('letters').rank && stOf('headset').rank < stOf('jump').rank);
+  check('desk: a draft does not make its project wait', stOf('jump').n === 2);
+  check('make: the line a session is told says where its checks are, and to prove each there', works.makeLine('Chord detection', 'BRIEF.md') === 'Your done-when checks are now in the plan "Chord detection" in BRIEF.md. Prove each one there, with a Proof line under it.');
   check('desk: counts: working sessions, calls, chat questions, all that waits', dv.counts.working === 3 && dv.counts.calls === 1 && dv.counts.chat === 2 && dv.counts.wait === 3, JSON.stringify(dv.counts));
   // A project ready to accept.
   const rdy = works.deskView([{ id: 'booth', name: 'booth-pages', sessions: [], brief: null }], [{ id: 'wr', project: 'booth', state: 'ready', gate: null }], [], { now: NOW });
@@ -233,7 +246,7 @@ check('a project without a brief has no piece of work', works.build([{ id: 'x', 
   check('make: the session belongs to it now, how session', works.workOf('sky', S0.surfaceId) === mid && mw.sessions.length === 1 && mw.sessions[0].how === 'session', JSON.stringify({ of: works.workOf('sky', S0.surfaceId), mid, s: mw.sessions }));
   check('make: its plan says where it came from', mo.log.some((l) => /from a running session/.test(l.text)) && mo.steps.every((x) => x.kind === 'done'));
   const dv2 = works.deskView(projects2, ml, [], { now: NOW, settings: { handbackHours: 36 } });
-  check('make: the session moves under it, off the Desk\'s session list', !dv2.sessions.some((x) => x.surfaceId === S0.surfaceId) && dv2.sessions.length === 7);
+  check('make: the session moves under it, off the Desk\'s session list', !dv2.sessions.some((x) => x.surfaceId === S0.surfaceId) && dv2.sessions.length === 8);
 }
 
 console.log(failed ? `\n${failed} failed, ${passed} passed` : `\nall ${passed} passed`);

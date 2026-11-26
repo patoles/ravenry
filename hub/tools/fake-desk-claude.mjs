@@ -1,0 +1,61 @@
+// A stand-in Claude Code for the Desk's checks (tools/hub-api-test.mjs): in
+// a real Ravenry pane it draws Claude Code's screen (its last message, then
+// its prompt box with what is typed in it, or a dialog with its options),
+// takes keys as the real one does, and logs what it gets, one JSON line
+// each. Never run it in a real pane.
+//
+//   node tools/fake-desk-claude.mjs <state.json> <log.jsonl>
+//
+// state.json, read once at the start:
+//   { "said": "<its last message>", "draft": "<text already typed in its prompt>",
+//     "dialog": { "question": "<ends on ?>", "options": ["Yes", "No"] } }
+// The log: { "submitted": "<the prompt's text>" } on Enter at the prompt,
+// { "picked": "<label>", "n": <number> } on Enter in the dialog, and
+// { "key": "up" | "down" | "backspace" } for those keys.
+import fs from 'node:fs';
+
+const [STATE, LOG] = process.argv.slice(2);
+const st = JSON.parse(fs.readFileSync(STATE, 'utf8'));
+let typed = st.draft || '';
+let dialog = st.dialog ? { question: st.dialog.question, options: st.dialog.options, at: 0 } : null;
+const log = (o) => fs.appendFileSync(LOG, JSON.stringify(o) + '\n');
+const RULE = '─'.repeat(90);
+
+function draw() {
+  let out = '\x1b[2J\x1b[H ▐▛███▜▌   Claude Code\r\n\r\n⏺ ' + st.said + '\r\n\r\n';
+  if (dialog) {
+    out += ` ${dialog.question}\r\n\r\n`;
+    dialog.options.forEach((o, i) => { out += `${i === dialog.at ? ' ❯ ' : '   '}${i + 1}. ${o}\r\n`; });
+    out += '\r\n Esc to cancel · Enter to confirm\r\n';
+  } else {
+    out += `${RULE}\r\n❯ ${typed}\r\n${RULE}\r\n  ? for shortcuts\r\n`;
+  }
+  process.stdout.write(out);
+}
+
+process.stdin.setRawMode(true);
+process.stdin.resume();
+process.stdin.on('data', (b) => {
+  // A bracketed paste's markers carry nothing here.
+  let s = b.toString('utf8').replace(/\x1b\[20[01]~/g, '');
+  while (s.length) {
+    const m = /^\x1b\[([AB])/.exec(s);
+    if (m) {
+      if (dialog) dialog.at = Math.max(0, Math.min(dialog.options.length - 1, dialog.at + (m[1] === 'B' ? 1 : -1)));
+      log({ key: m[1] === 'B' ? 'down' : 'up' });
+      s = s.slice(m[0].length);
+      continue;
+    }
+    const c = s[0];
+    s = s.slice(1);
+    if (c === '\r' || c === '\n') {
+      if (dialog) { log({ picked: dialog.options[dialog.at], n: dialog.at + 1 }); dialog = null; } else { log({ submitted: typed }); typed = ''; }
+    } else if (c === '\x7f' || c === '\b') {
+      typed = typed.slice(0, -1);
+      log({ key: 'backspace' });
+    } else if (c >= ' ' && !dialog) typed += c;
+  }
+  draw();
+});
+for (const sig of ['SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(0));
+draw();

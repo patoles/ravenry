@@ -14,10 +14,13 @@
 //     the checkpoint stays open; from outside every pane it is taken;
 //   - a secret typed through the API reaches the program, masked, and is
 //     in no response, no file of the hub and no line it logs;
-//   - state.desk lists a live session of no piece of work (a Claude
-//     stand-in in a pane, reporting through `ravenryd hook`); POST
-//     /api/works/make makes it a piece of work with the person's done-when
-//     checks, frozen, written in the brief, the session under it;
+//   - the Desk talks to sessions without their terminal (Claude stand-ins
+//     in panes, reporting through `ravenryd hook`, tools/fake-desk-claude.mjs):
+//     a question answered (the reply typed, then Enter), a dialog's option
+//     picked (arrows, Enter), the person's draft sent or cleared, a reply
+//     from a session's detail; POST /api/works/make makes a session a piece
+//     of work with the person's done-when checks, frozen, written in the
+//     brief, the session under it, and tells the session so in one line;
 //   - /api/machines refuses a bad host; /api/setup/hooks works on scratch
 //     settings.
 // HOME, the board's data, Claude's settings and the daemon's folders are
@@ -226,40 +229,109 @@ const files = spawnSync('grep', ['-rl', TYPED, MC, HOME], { encoding: 'utf8' }).
 check('the secret is in no file of the hub or its home', !files, files);
 check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
 
-// ------------------------------------------------------------ the Desk: a session made a piece of work
-// state.desk lists the live sessions of no piece of work; POST /api/works/make
-// (person-only) writes the person's done-when checks as a plan in the brief,
-// frozen now, and the session moves under that piece of work.
+// ------------------------------------------------------------ the Desk: talked to without the terminal
+// Claude stand-ins in panes of the daemon, in the docs folder (tools/fake-desk-claude.mjs):
+// each reports through `ravenryd hook` (its start, a prompt and a Stop with its last message),
+// draws Claude Code's screen and logs what it gets. No model.
+//   - a question in its chat is a call with its suggested answers; POST /api/desk/reply types the
+//     person's reply at its prompt and presses Enter;
+//   - a dialog is a call with its options; a pick goes as the arrow keys and Enter;
+//   - a half-typed draft is no call: it is on its row, sent (Enter) or cleared (Backspace) through
+//     POST /api/desk/draft, and only when the words are the ones the Desk showed;
+//   - a reply from the session's detail goes through the same route;
+//   - POST /api/works/make makes a session a piece of work with the person's done-when checks,
+//     frozen, written in the brief, the session under it, and the session is told so in one line.
 {
-  // A Claude stand-in in a pane of the daemon, in the docs folder: it reports through `ravenryd hook`
-  // (its start, a prompt and a Stop), then sits there. No model, nothing typed.
   const DOCS = path.join(T, 'docs');
-  const SID = 'dddddddd-0000-4000-8000-00000000000d';
-  const TR = path.join(HOME, '.claude', 'projects', DOCS.replace(/[^A-Za-z0-9-]/g, '-'), SID + '.jsonl');
-  fs.mkdirSync(path.dirname(TR), { recursive: true });
-  const at = new Date(Date.now() - 60000).toISOString();
-  fs.writeFileSync(TR, [JSON.stringify({ type: 'user', cwd: DOCS, sessionId: SID, timestamp: at, message: { role: 'user', content: 'Write the intro' } }),
-    JSON.stringify({ type: 'assistant', cwd: DOCS, sessionId: SID, timestamp: at, message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: 'The intro is drafted in docs/intro.md.' }], usage: { input_tokens: 5, cache_read_input_tokens: 40000, output_tokens: 80 } } }),
-    JSON.stringify({ type: 'system', subtype: 'turn_duration', timestamp: at })].join('\n') + '\n');
-  const hk = (ev) => `printf '%s' '${JSON.stringify({ hook_event_name: ev, session_id: SID, cwd: DOCS, transcript_path: TR, ...(ev === 'SessionStart' ? { source: 'startup', model: 'claude-opus-5-5' } : { prompt: '' }) })}' | '${BIN}' hook --assistant claude >/dev/null 2>&1`;
+  const FAKE = path.join(ROOT, 'tools', 'fake-desk-claude.mjs');
   const dc2 = await connectSocket(SOCK, { name: 'hub-api-test desk' });
-  const standIn = (await dc2.request('pane.new', { command: ['/bin/sh', '-c', [hk('SessionStart'), hk('UserPromptSubmit'), hk('Stop'), `printf ' ▐▛███▜▌   Claude Code\\n\\n⏺ The intro is drafted in docs/intro.md.\\n\\n${'─'.repeat(90)}\\n❯ \\n${'─'.repeat(90)}\\n  ? for shortcuts\\n'`, 'exec sleep 600'].join('; ')], cwd: DOCS, cols: 100, rows: 20, labels: { 'ravenry.session': 'claude', 'ravenry.project': 'docs' } })).pane;
-  const sf = `ravenry:${standIn.id}`;
-  const listed = await until(async () => { const b = (await get('/api/state')).body; return b.desk && b.desk.sessions.find((x) => x.surfaceId === sf) ? b : null; }, 15000);
-  const row = listed && listed.desk.sessions.find((x) => x.surfaceId === sf);
+  const panes = [];
+  let n = 0;
+  async function standIn({ said, draft = '', dialog = null }) {
+    n++;
+    const SID = `dddddddd-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`;
+    const TR = path.join(HOME, '.claude', 'projects', DOCS.replace(/[^A-Za-z0-9-]/g, '-'), SID + '.jsonl');
+    fs.mkdirSync(path.dirname(TR), { recursive: true });
+    const at = new Date(Date.now() - 60000).toISOString();
+    fs.writeFileSync(TR, [JSON.stringify({ type: 'user', cwd: DOCS, sessionId: SID, timestamp: at, message: { role: 'user', content: 'Write the intro' } }),
+      JSON.stringify({ type: 'assistant', cwd: DOCS, sessionId: SID, timestamp: at, message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: said }], usage: { input_tokens: 5, cache_read_input_tokens: 40000, output_tokens: 80 } } }),
+      JSON.stringify({ type: 'system', subtype: 'turn_duration', timestamp: at })].join('\n') + '\n');
+    const STATE = path.join(T, `desk-${n}.json`), LOG = path.join(T, `desk-${n}.log`);
+    fs.writeFileSync(STATE, JSON.stringify({ said, draft, dialog }));
+    fs.writeFileSync(LOG, '');
+    const ev = (e) => JSON.stringify({ hook_event_name: e, session_id: SID, cwd: DOCS, transcript_path: TR, ...(e === 'SessionStart' ? { source: 'startup', model: 'claude-opus-5-5' } : e === 'Stop' ? { last_assistant_message: said } : { prompt: '' }) }).replace(/'/g, `'\\''`);
+    const hk = (e) => `printf '%s' '${ev(e)}' | '${BIN}' hook --assistant claude >/dev/null 2>&1`;
+    const pane = (await dc2.request('pane.new', { command: ['/bin/sh', '-c', [hk('SessionStart'), hk('UserPromptSubmit'), hk('Stop'), `exec '${process.execPath}' '${FAKE}' '${STATE}' '${LOG}'`].join('; ')], cwd: DOCS, cols: 100, rows: 24, labels: { 'ravenry.session': 'claude', 'ravenry.project': 'docs' } })).pane;
+    panes.push(pane.id);
+    return { sf: `ravenry:${pane.id}`, log: () => fs.readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) };
+  }
+  const deskRow = async (sf, ok) => until(async () => { const b = (await get('/api/state')).body; const r = b.desk && b.desk.sessions.find((x) => x.surfaceId === sf); return r && ok(r) ? r : null; }, 20000);
+
+  const Q = await standIn({ said: 'The intro is drafted. Keep it at one page, or split it in two?' });
+  const D = await standIn({ said: 'The docs need the site generator.', dialog: { question: 'Do you want to run npm install?', options: ['Yes', "Yes, and don't ask again for npm", 'No'] } });
+  const R = await standIn({ said: 'You are trying the new intro; next, read it once more.', draft: 'make the intro shorter' });
+  const C = await standIn({ said: 'The links are checked.', draft: 'throw this away' });
+  const M = await standIn({ said: 'The intro is drafted in docs/intro.md.' });
+
+  // A question: a call, its suggested answers; the reply typed at its prompt, then Enter.
+  const q = await deskRow(Q.sf, (r) => r.group === 'calls');
+  check('desk: a question in its chat is a call, with its words and its suggested answers', !!q && q.ask === 'question' && q.question === 'Keep it at one page, or split it in two?' && q.waitsWith === q.question && q.options.map((o) => o.text).join('|') === 'Keep it at one page|Split it in two', JSON.stringify(q));
+  const qa = await post('/api/desk/reply', { projectId: 'docs', surfaceId: Q.sf, text: 'Split it in two' });
+  check('desk reply: taken, typed now', qa.status === 200 && qa.body.ok && qa.body.delivered === 'now', qa.text);
+  check('desk reply: the session got the reply, then Enter', !!(await until(async () => Q.log().some((x) => x.submitted === 'Split it in two'))), JSON.stringify(Q.log()));
+  const empty = await post('/api/desk/reply', { projectId: 'docs', surfaceId: Q.sf, text: '   ' });
+  const nobody = await post('/api/desk/reply', { projectId: 'docs', surfaceId: 'ravenry:pnothere', text: 'x' });
+  check('desk reply: refused with nothing to say, and for a session not on the board', empty.status === 400 && nobody.status === 404, `${empty.status} ${nobody.status}`);
+
+  // A dialog: a call, its options; a pick as the arrow keys and Enter.
+  const d = await deskRow(D.sf, (r) => r.group === 'calls');
+  check('desk: a dialog is a call, in its own question, with its options to pick', !!d && d.ask === 'dialog' && d.waitsWith === 'Do you want to run npm install?' && d.options.map((o) => `${o.choice}:${o.label}`).join('|') === "1:Yes|2:Yes, and don't ask again for npm|3:No", JSON.stringify(d));
+  const words = await post('/api/desk/reply', { projectId: 'docs', surfaceId: D.sf, text: 'yes' });
+  check('desk reply: words into an open dialog are refused, nothing typed', words.status === 409 && /choice is open/.test(words.body.error) && D.log().length === 0, words.text);
+  const da = await post('/api/desk/reply', { projectId: 'docs', surfaceId: D.sf, choice: 3 });
+  check('desk reply: the pick taken', da.status === 200 && da.body.sent === 'No', da.text);
+  check('desk reply: the dialog got down, down, Enter on "No"', JSON.stringify(D.log()) === JSON.stringify([{ key: 'down' }, { key: 'down' }, { picked: 'No', n: 3 }]), JSON.stringify(D.log()));
+
+  // A draft: no call; on its row; sent with Enter, only when the words are the ones shown.
+  const r = await deskRow(R.sf, (x) => x.draft === 'make the intro shorter');
+  check('desk: a half-typed draft is no call: on its row, the agent\'s recap never its words', !!r && r.group === 'idle' && r.ask === null && r.waitsWith === null && r.question === null, JSON.stringify(r));
+  const st1 = (await get('/api/state')).body.desk;
+  check('desk: a draft does not count as waiting', st1.counts.chat === st1.sessions.filter((x) => x.group === 'calls').length && !st1.sessions.some((x) => x.group === 'calls' && x.surfaceId === R.sf), JSON.stringify(st1.counts));
+  const changed = await post('/api/desk/draft', { projectId: 'docs', surfaceId: R.sf, act: 'send', draft: 'make the intro longer' });
+  check('desk draft: other words than the prompt holds are refused, nothing pressed', changed.status === 409 && /changed/.test(changed.body.error) && R.log().length === 0, changed.text);
+  const sent = await post('/api/desk/draft', { projectId: 'docs', surfaceId: R.sf, act: 'send', draft: 'make the intro shorter' });
+  check('desk draft: Send', sent.status === 200 && sent.body.sent === 'make the intro shorter', sent.text);
+  check('desk draft: the session got Enter on the draft, as typed', JSON.stringify(R.log()) === JSON.stringify([{ submitted: 'make the intro shorter' }]), JSON.stringify(R.log()));
+  const c = await deskRow(C.sf, (x) => x.draft === 'throw this away');
+  const cl = await post('/api/desk/draft', { projectId: 'docs', surfaceId: C.sf, act: 'clear', draft: c && c.draft });
+  const clog = C.log();
+  check('desk draft: Clear: one Backspace a character, nothing sent', cl.status === 200 && cl.body.cleared === 15 && clog.length === 15 && clog.every((x) => x.key === 'backspace'), cl.text + ' ' + JSON.stringify(clog.slice(-3)));
+  check('desk draft: cleared, its row has no draft', !!(await deskRow(C.sf, (x) => x.draft === null)));
+  // The session's detail: a reply to a session at rest, through the same route.
+  const ra = await post('/api/desk/reply', { projectId: 'docs', surfaceId: R.sf, text: 'Also add a table of contents' });
+  check('desk reply from the detail: typed into the session at rest, then Enter', ra.status === 200 && !!(await until(async () => R.log().some((x) => x.submitted === 'Also add a table of contents'))), ra.text + ' ' + JSON.stringify(R.log()));
+
+  // Make it a piece of work, and the session told in one line.
+  const listed = await until(async () => { const b = (await get('/api/state')).body; return b.desk && b.desk.sessions.find((x) => x.surfaceId === M.sf) ? b : null; }, 15000);
+  const row = listed && listed.desk.sessions.find((x) => x.surfaceId === M.sf);
   check('state.desk: a live session of no piece of work is listed once, with its group and Now line', !!row && row.project === 'docs' && ['moving', 'calls', 'idle', 'stale'].includes(row.group) && typeof row.now === 'string' && Array.isArray(row.checks) && !!listed.desk.counts && listed.desk.projects.some((x) => x.id === 'docs' && x.kind !== 'quiet'), JSON.stringify(listed && listed.desk).slice(0, 600));
-  const none = await post('/api/works/make', { projectId: 'docs', surfaceId: sf, checks: ['  '] });
+  const none = await post('/api/works/make', { projectId: 'docs', surfaceId: M.sf, checks: ['  '] });
   const gone = await post('/api/works/make', { projectId: 'docs', surfaceId: 'ravenry:pnothere', checks: ['x'] });
   check('make: refused with no check, and for a session not on the board', none.status === 400 && gone.status === 404, `${none.status} ${gone.status}`);
-  const mk = await post('/api/works/make', { projectId: 'docs', surfaceId: sf, checks: ['The intro reads in one minute', 'Every link in it works'] });
+  const mk = await post('/api/works/make', { projectId: 'docs', surfaceId: M.sf, checks: ['The intro reads in one minute', 'Every link in it works'] });
   check('make: a piece of work, from the person', mk.status === 200 && mk.body.ok && /^w/.test(mk.body.workId) && mk.body.checks === 2, mk.text);
-  const after = await until(async () => { const b = (await get('/api/state')).body; const w = b.works.find((x) => x.id === mk.body.workId); return w && !b.desk.sessions.some((x) => x.surfaceId === sf) ? { b, w } : null; }, 10000);
-  check('make: it is listed with its two checks frozen, the session under it and off the Desk\'s list', !!after && after.w.total === 2 && after.w.checks.every((c) => c.frozen && c.state === 'open') && after.w.sessions.some((x) => x.surfaceId === sf && x.how === 'session'), JSON.stringify(after && after.w).slice(0, 500));
-  const md = fs.readFileSync(path.join(T, 'docs', 'BRIEF.md'), 'utf8');
-  check('make: the plan is in the brief, its checks as Done when steps', /- \[ \] Done when: The intro reads in one minute/.test(md) && /- \[ \] Done when: Every link in it works/.test(md) && /from a running session/.test(md), md.slice(0, 600));
-  const again = await post('/api/works/make', { projectId: 'docs', surfaceId: sf, checks: ['x'] });
+  const after = await until(async () => { const b = (await get('/api/state')).body; const w = b.works.find((x) => x.id === mk.body.workId); return w && !b.desk.sessions.some((x) => x.surfaceId === M.sf) ? { b, w } : null; }, 10000);
+  check('make: it is listed with its two checks frozen, the session under it and off the Desk\'s list', !!after && after.w.total === 2 && after.w.checks.every((x) => x.frozen && x.state === 'open') && after.w.sessions.some((x) => x.surfaceId === M.sf && x.how === 'session'), JSON.stringify(after && after.w).slice(0, 500));
+  // Read until whole: the board may be writing the brief at that moment.
+  const inBrief = (m) => /- \[ \] Done when: The intro reads in one minute/.test(m) && /- \[ \] Done when: Every link in it works/.test(m) && /from a running session/.test(m);
+  const md = (await until(async () => { const m = fs.readFileSync(path.join(T, 'docs', 'BRIEF.md'), 'utf8'); return inBrief(m) ? m : null; }, 5000)) || fs.readFileSync(path.join(T, 'docs', 'BRIEF.md'), 'utf8');
+  check('make: the plan is in the brief, its checks as Done when steps', inBrief(md), md.slice(-900));
+  const line = `Your done-when checks are now in the plan "${mk.body.title}" in BRIEF.md. Prove each one there, with a Proof line under it.`;
+  check('make: the session is told in one line where its checks are, and to prove each there', mk.body.told === true && JSON.stringify(M.log()) === JSON.stringify([{ submitted: line }]), mk.text + ' ' + JSON.stringify(M.log()));
+  const again = await post('/api/works/make', { projectId: 'docs', surfaceId: M.sf, checks: ['x'] });
   check('make: a session of a piece of work already is refused', again.status === 409, again.text);
-  dc2.request('pane.close', { pane: standIn.id }).catch(() => {});
+  check('desk: the board logged each act, never the words typed', /desk: a reply typed into ravenry:/.test(boardLog) && /desk: option 3 typed into/.test(boardLog) && /draft sent in/.test(boardLog) && /draft cleared in/.test(boardLog) && !/desk:.*Split it in two/.test(boardLog));
+  for (const id of panes) dc2.request('pane.close', { pane: id }).catch(() => {});
   dc2.close();
 }
 

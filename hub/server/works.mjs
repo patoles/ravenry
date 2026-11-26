@@ -28,7 +28,8 @@
 // A live session of no piece of work becomes one when the person gives it
 // a done-when on the Desk (POST /api/works/make, person-only): its checks
 // are written as a plan in the brief and frozen at that moment, and the
-// session is attached as it is (how 'session'), never typed into.
+// session is attached as it is (how 'session'). It is then told so in one
+// short line typed at its prompt (makeLine), through the composer's way in.
 //
 // Sessions: the one the plan was delivered to at its start; the fresh
 // session of each hand-off of one of them (its freshSurface); and, for the
@@ -328,11 +329,21 @@ export function finish(pass, checkpoints = []) {
 //
 // - card: it has an open checkpoint, already under Your calls;
 // - moving: it works now;
-// - calls: it waits on the person in its chat: its last message ends on a
-//   question (state 'asked', words.question), a choice is open in its tab
-//   (dialog), or a reply is half typed in its prompt (draft);
-// - idle: it finished a turn less than handbackHours ago;
+// - calls: it really asks the person something: its last message ends on a
+//   question (state 'asked', words.question), or a choice is open in its tab
+//   (dialog). Only these: a call is something the session asks;
+// - idle: it finished a turn less than handbackHours ago, or the person's
+//   own reply is half typed in its prompt (state 'draft', whatever its age:
+//   the draft is the person's, not a call, and shows on the row as
+//   `draft`, to send or clear from the Desk);
 // - stale: idle for longer (days, usually), folded into one line.
+//
+// A call carries what the Desk needs to answer it in place: `options`, the
+// answers the hub can tell apart (a question's suggested answers as `text`
+// to type, server/answers.mjs; a dialog's options as `choice` numbers to
+// pick, server/choose.mjs), and its words (`waitsWith`): the question, or
+// the dialog's own question. Never the agent's recap or headline: that is
+// the Now line, not something asked.
 //
 // Its Now line is the best words the hub already has: for a working session
 // its words.headline, which the hub keeps live while the turn runs (the last
@@ -347,8 +358,17 @@ export function finish(pass, checkpoints = []) {
 // rest, with the time of the newest turn end), quiet (nothing runs at all).
 
 const H = 3600000;
-const CHAT = { asked: 'question', dialog: 'dialog', draft: 'draft' };
+const CHAT = { asked: 'question', dialog: 'dialog' };
 const RANK = { calls: 0, waiting: 1, ready: 2, working: 3, moving: 4, idle: 5, quiet: 6 };
+
+/**
+ * The one line a session made a piece of work is told, typed at its prompt
+ * (POST /api/works/make): its done-when checks are in that plan in its
+ * brief, and it proves each one there.
+ */
+export function makeLine(title, briefName) {
+  return `Your done-when checks are now in the plan "${title}" in ${briefName}. Prove each one there, with a Proof line under it.`;
+}
 
 /** A live session of a project, as the Desk counts one: not a plain program, not handed off, not ended. */
 export function liveForDesk(s) {
@@ -365,6 +385,27 @@ function nowLine(s) {
   const last = head.replace(/^Last:\s*/, '');
   if (last) return { text: last, from: 'headline' };
   return { text: s.topic || '', from: 'topic' };
+}
+
+// The answers a call's card offers as buttons: a question's suggested
+// answers (typed as the person's reply), a dialog's options (picked by
+// number, the keys read back from its screen). None when the hub cannot
+// tell them apart.
+function callOptions(ask, quick) {
+  const q = Array.isArray(quick) ? quick : [];
+  const label = (o) => String(o.label || '').replace(/\s+/g, ' ').trim();
+  if (ask === 'question') return q.filter((o) => o && label(o) && String(o.text || '').trim()).slice(0, 6).map((o) => ({ label: label(o), text: String(o.text).trim() }));
+  if (ask === 'dialog') return q.filter((o) => o && label(o) && Number.isInteger(o.choice)).slice(0, 9).map((o) => ({ label: label(o), choice: o.choice }));
+  return [];
+}
+
+// What a dialog says above its options (its tool, the command, the file),
+// without its options, its keys line, its question or the session's own
+// lines above it: up to six lines, or null.
+function dialogLines(lines, question) {
+  const out = (Array.isArray(lines) ? lines : []).map((l) => String(l).trim())
+    .filter((l) => l && l !== question && !/^❯?\s*\d+\.\s/.test(l) && !/^[─━-]{3,}$/.test(l) && !/^[⏺❯⎿▐▝▘✻✳]/.test(l) && !/(Esc to cancel|Enter to (confirm|select))/i.test(l));
+  return out.length ? out.slice(-6) : null;
 }
 
 /**
@@ -393,7 +434,7 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
       if (cards.length) group = 'card';
       else if (s.state === 'working') group = 'moving';
       else if (CHAT[s.state]) { group = 'calls'; ask = CHAT[s.state]; }
-      else if (s.state === 'handback') group = 'idle';
+      else if (s.state === 'handback' || s.state === 'draft') group = 'idle';
       else group = Number.isFinite(sinceMs) && now - sinceMs < idleMs ? 'idle' : 'stale';
       const w = s.words || {};
       // The hand-off it came from: the handed session whose fresh one it is.
@@ -401,12 +442,18 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
       const h = s.handoff || {};
       const threshold = h.threshold != null ? h.threshold : settings.handoffThreshold != null ? Number(settings.handoffThreshold) : null;
       const question = ask === 'question' ? String(w.question || '').replace(/\s+/g, ' ').trim() || null : null;
+      const dialogQ = ask === 'dialog' ? String(w.headline || '').replace(/\s+/g, ' ').trim() || null : null;
+      const draft = s.state === 'draft' ? String(w.draft || '').trim() || null : null;
       const nl = nowLine(s);
       const row = {
         key: `${p.id}/${s.surfaceId}`, project: p.id, projectName: p.name, surfaceId: s.surfaceId, sessionId: s.sessionId || null,
         title: s.topic || p.name, state: s.state, group, ask, question,
-        // What it waits on in words: the question, else the dialog's or the half-typed reply's words.
-        waitsWith: ask === 'question' ? question : ask ? String(w.headline || w.line || '').replace(/\s+/g, ' ').trim() || null : null,
+        // What it asks in words: the question, else the dialog's own question.
+        waitsWith: ask === 'question' ? question : dialogQ,
+        options: callOptions(ask, w.quick),
+        // A dialog's own lines above its options (what it would run or change), for the card.
+        dialog: ask === 'dialog' ? dialogLines(w.dialog, dialogQ) : null,
+        draft,
         now: nl.text, nowFrom: nl.from,
         since: s.since || null, startedAt: s.startedAt || null,
         model: s.modelName || s.modelShort ? { name: s.modelName || null, short: s.modelShort || null } : null,

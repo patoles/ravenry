@@ -98,6 +98,9 @@ export const ROUTES = [
   { m: 'POST', p: '/api/works/accept', c: P, what: 'accept a piece of work', why: 'Accepting says the work is done as the person asked; an agent would accept its own work.' },
   { m: 'POST', p: '/api/works/reopen', c: P, what: 'reopen a piece of work', why: 'Taking an Accept back is the person\'s call.' },
   { m: 'POST', p: '/api/works/make', c: P, what: 'make a session a piece of work', why: 'The done-when checks it is held to are the person\'s; an agent would set its own.' },
+  // The Desk (server/index.mjs deskWrite)
+  { m: 'POST', p: '/api/desk/reply', c: P, what: 'reply to a session from the Desk', why: 'The Desk types the person\'s words or pick into a session; an agent would answer its own prompts.' },
+  { m: 'POST', p: '/api/desk/draft', c: P, what: 'send or clear a draft from the Desk', why: 'The draft in a session\'s prompt is the person\'s half-typed reply; an agent would send or wipe it.' },
   { m: 'POST', p: '/api/works/answer', c: P, what: 'answer a plan\'s gate', why: 'Passing a gate is the person\'s answer; an agent would pass its own gate.' },
   // Sessions
   { m: 'POST', p: '/api/send', c: P, what: 'type into a session from the board', why: 'The composer types the person\'s words into a session; an agent would answer its own prompts.' },

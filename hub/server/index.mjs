@@ -3572,32 +3572,9 @@ function assistantOf(projectId, surfaceId, raw) {
 // the composer, the phone, a page's button, a plan's answer, a review
 // comment. Every caller relays a person's own words or answer.
 async function sendMessage({ projectId, surfaceId, text, paths, choice, prefill = false, by = null }) {
-  const project = findProject(projectId);
-  if (!project) return { ok: false, status: 404, error: 'No such project.' };
-  let tab;
-  if (String(surfaceId || '').startsWith('ev:')) return { ok: false, status: 409, error: 'That session has no tab Ravenry can type into.' };
-  if (term.kindOf(surfaceId) === 'cmux' && term.CMUX_OUTSIDE) return { ok: false, status: 409, error: term.cannotType('cmux') };
-  if (term.kindOf(surfaceId) === 'cmux') {
-    const workspaces = await term.cmux.listWorkspaces();
-    const ws = workspaces.find((w) => (project.workspaces || []).includes(w.id) && w.surfaces.some((s) => s.id === surfaceId));
-    if (!ws) return { ok: false, status: 400, error: "That session is not in this project's workspaces." };
-    tab = { kind: 'cmux', workspaceId: ws.id, surfaceId };
-  } else {
-    // Another terminal's tab (iTerm2, Rex): the board must show it in this
-    // project, and the terminal must list it now.
-    const snap = snapshot.projects.find((x) => x.id === projectId);
-    // A session the hub started in a worktree of this project is the
-    // project's whether or not its hooks reported yet (server/worktrees.mjs).
-    const wt = worktrees.bySurface(surfaceId);
-    const ours = wt && wt.projectId === projectId && wt.state === 'open';
-    if (!ours && (!snap || !snap.sessions.some((x) => x.surfaceId === surfaceId && x.terminal))) return { ok: false, status: 400, gone: true, error: 'That session is not in this project.' };
-    let t = null;
-    try { t = await freshTab(surfaceId); } catch (e) { return { ok: false, status: 502, error: String(e.message || e) }; }
-    if (!t) return { ok: false, status: 409, gone: true, error: `That ${term.nameOf(term.kindOf(surfaceId))} tab is closed, so nothing was typed.` };
-    tab = t;
-  }
-  if (by) tab = { ...tab, by: String(by).slice(0, 64) };
-  const where = term.nameOf(tab.kind);
+  const at = await sessionTab(projectId, surfaceId, by);
+  if (!at.ok) return at;
+  const { project, tab, where } = at;
   // Fresh look at the screen, never the cached one, read as its session's
   // assistant (else as the screen shows).
   const raw = await term.readScreen(tab, 40);
@@ -3648,6 +3625,39 @@ async function sendMessage({ projectId, surfaceId, text, paths, choice, prefill 
   if (!typed.ok) return typed;
   wantTick = true;
   return { ok: true, delivered: screen.working ? 'after its current step' : 'now', sent: asked };
+}
+
+// The tab a session of a project runs in, checked as every write into a
+// session checks it (sendMessage, the Desk's draft): its project's, listed
+// by its terminal now. { ok, project, tab, where } or the refusal. `by`
+// says who types (the pane's input log, server/ravenryd.mjs).
+async function sessionTab(projectId, surfaceId, by = null) {
+  const project = findProject(projectId);
+  if (!project) return { ok: false, status: 404, error: 'No such project.' };
+  let tab;
+  if (String(surfaceId || '').startsWith('ev:')) return { ok: false, status: 409, error: 'That session has no tab Ravenry can type into.' };
+  if (term.kindOf(surfaceId) === 'cmux' && term.CMUX_OUTSIDE) return { ok: false, status: 409, error: term.cannotType('cmux') };
+  if (term.kindOf(surfaceId) === 'cmux') {
+    const workspaces = await term.cmux.listWorkspaces();
+    const ws = workspaces.find((w) => (project.workspaces || []).includes(w.id) && w.surfaces.some((s) => s.id === surfaceId));
+    if (!ws) return { ok: false, status: 400, error: "That session is not in this project's workspaces." };
+    tab = { kind: 'cmux', workspaceId: ws.id, surfaceId };
+  } else {
+    // Another terminal's tab (iTerm2, Rex): the board must show it in this
+    // project, and the terminal must list it now.
+    const snap = snapshot.projects.find((x) => x.id === projectId);
+    // A session the hub started in a worktree of this project is the
+    // project's whether or not its hooks reported yet (server/worktrees.mjs).
+    const wt = worktrees.bySurface(surfaceId);
+    const ours = wt && wt.projectId === projectId && wt.state === 'open';
+    if (!ours && (!snap || !snap.sessions.some((x) => x.surfaceId === surfaceId && x.terminal))) return { ok: false, status: 400, gone: true, error: 'That session is not in this project.' };
+    let t = null;
+    try { t = await freshTab(surfaceId); } catch (e) { return { ok: false, status: 502, error: String(e.message || e) }; }
+    if (!t) return { ok: false, status: 409, gone: true, error: `That ${term.nameOf(term.kindOf(surfaceId))} tab is closed, so nothing was typed.` };
+    tab = t;
+  }
+  if (by) tab = { ...tab, by: String(by).slice(0, 64) };
+  return { ok: true, project, tab, where: term.nameOf(tab.kind) };
 }
 
 // POST /api/program/reply and /seen: the program session on the board
@@ -4415,11 +4425,94 @@ async function worksWrite(req, res, p) {
   } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
 }
 
+// The Desk talks to a live session without its terminal (person-only,
+// server/person.mjs): the person's words or pick typed into the session's
+// tab through sendMessage, the composer's way in (a half-typed draft is
+// never mixed in, a dialog takes only one of its options, picked with the
+// arrow keys and Enter read back from its screen), and the person's own
+// half-typed draft sent (Enter) or cleared (Backspace) where it is.
+//   POST /api/desk/reply  { projectId, surfaceId, text } or { ..., choice: <option number> }
+//   POST /api/desk/draft  { projectId, surfaceId, act: 'send' | 'clear', draft: <the words the Desk showed> }
+async function deskWrite(req, res, p) {
+  let body;
+  try { body = await jsonBody(req, 2e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  const by = req.mcPhone ? 'phone' : 'desk';
+  const snapP = snapshot.projects.find((x) => x.id === body.projectId);
+  const s = snapP && snapP.sessions.find((x) => x.surfaceId === body.surfaceId);
+  if (!s) return sendJson(res, 404, { error: 'That session is no longer on the board.' });
+  if (!works.liveForDesk(s)) return sendJson(res, 409, { error: 'That session has ended or handed off, so nothing was typed.' });
+  if (p === '/api/desk/reply') {
+    const choice = body.choice == null ? null : Number(body.choice);
+    if (choice != null && !(Number.isInteger(choice) && choice > 0 && choice < 100)) return sendJson(res, 400, { error: 'Pick one of its options.' });
+    const text = choice == null ? String(body.text == null ? '' : body.text).trim().slice(0, 8000) : null;
+    if (choice == null && !text) return sendJson(res, 400, { error: 'Type something first.' });
+    const r = await sendMessage({ projectId: snapP.id, surfaceId: s.surfaceId, text, choice, by });
+    if (!r.ok) return sendJson(res, r.status || 500, { error: r.error });
+    console.log(`desk: ${choice != null ? `option ${choice}` : 'a reply'} typed into ${s.surfaceId} of ${snapP.name} (${by}, ${r.delivered})`);
+    setTimeout(tick, 200);
+    return sendJson(res, 200, { ok: true, delivered: r.delivered, sent: r.sent });
+  }
+  if (p === '/api/desk/draft') {
+    const act = String(body.act || '');
+    if (act !== 'send' && act !== 'clear') return sendJson(res, 400, { error: 'Send or clear the draft.' });
+    const r = await draftWrite(snapP.id, s.surfaceId, act, body.draft == null ? null : String(body.draft), by);
+    if (!r.ok) return sendJson(res, r.status || 500, { error: r.error });
+    console.log(`desk: the person's draft ${act === 'send' ? 'sent' : 'cleared'} in ${s.surfaceId} of ${snapP.name} (${by})`);
+    wantTick = true; setTimeout(tick, 200);
+    return sendJson(res, 200, { ok: true, ...r });
+  }
+  return sendJson(res, 404, { error: 'unknown' });
+}
+
+const draftWords = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+
+// The person's half-typed draft in a session's prompt, sent or cleared from
+// the Desk. Only the person's own text: a fresh read must show the same
+// words the Desk showed (`expect`), and a styled read (else the probe) must
+// call it typed text, not the assistant's dim suggestion. Send presses
+// Enter; Clear presses Backspace once for each character, then reads the
+// prompt back.
+async function draftWrite(projectId, surfaceId, act, expect, by) {
+  const at = await sessionTab(projectId, surfaceId, by);
+  if (!at.ok) return at;
+  const { project, tab, where } = at;
+  const raw0 = await term.readScreen(tab, 40);
+  const kind = assistantOf(projectId, surfaceId, raw0);
+  const read = async () => asst.parseScreen(await term.readScreen(tab, 40), kind);
+  const screen = asst.parseScreen(raw0, kind);
+  if (!screen.claudeLive) return { ok: false, status: 409, error: `No ${asst.of(kind).SHORT} session is running in that tab, so its prompt was left alone.` };
+  if (screen.dialog) return { ok: false, status: 409, error: `A choice is open on screen in ${where}, so its prompt was left alone. Answer the choice first.` };
+  if (!screen.draft) return act === 'clear' ? { ok: true, cleared: 0 } : { ok: false, status: 409, error: 'Its prompt is empty now, so nothing was sent.' };
+  if (expect != null && draftWords(expect) !== draftWords(screen.draft)) return { ok: false, status: 409, error: `The text in its prompt changed since the Desk showed it, so it was left alone. Look at it again.` };
+  const v = await asst.surePrompt(kind, tab, screen);
+  if (v.kind === 'suggestion') return { ok: false, status: 409, error: `The text in its prompt is ${asst.of(kind).SHORT}'s own suggestion, not your draft, so it was left alone.` };
+  if (v.kind !== 'draft') return { ok: false, status: 409, error: `The board could not tell whether the text in its prompt is your draft (${v.error || 'no answer'}), so it was left alone. Look at it in ${where}.` };
+  if (act === 'send') {
+    const k = await term.pressKey(tab, 'enter');
+    if (!k.ok) return { ok: false, status: 502, error: `${where} refused Enter: ${k.err || 'no answer'}` };
+    return { ok: true, sent: screen.draft };
+  }
+  // Clear: one Backspace a character (the cursor sits at its end), twice at most.
+  for (let round = 0; round < 2; round++) {
+    const left = round === 0 ? screen.draft : (await read()).draft;
+    if (!left) return { ok: true, cleared: screen.draft.length };
+    for (let i = 0; i < Math.min(left.length, 4000); i++) {
+      const k = await term.pressKey(tab, 'backspace');
+      if (!k.ok) return { ok: false, status: 502, error: `${where} refused Backspace: ${k.err || 'no answer'}` };
+    }
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  const after = await read();
+  if (after.draft) return { ok: false, status: 502, error: `Part of the draft is still in its prompt ("${draftWords(after.draft).slice(0, 60)}"). Clear the rest in ${where}.` };
+  return { ok: true, cleared: screen.draft.length, project: project.id };
+}
+
 // Make it a piece of work (the Desk, a session selected): the done-when
 // checks the person wrote become a plan in the project's brief, started and
 // frozen now (planrun.writeStart, as New work starts one, alongside a plan
 // that runs), and the session joins it as it is (works.promote, how
-// 'session'). Nothing is typed into the session and no model is asked.
+// 'session'). No model is asked; the session gets one line saying where its
+// checks are (works.makeLine).
 async function worksMake(req, res, body) {
   const project = findProject(body.projectId);
   if (!project) return sendJson(res, 404, { error: 'No such project.' });
@@ -4443,7 +4536,12 @@ async function worksMake(req, res, body) {
     const workId = works.promote(project.id, file, o, { how: 'session', surfaceId: s.surfaceId, sessionId: s.sessionId || null });
     console.log(`works: a session of ${project.name} made a piece of work, "${w.title}", ${checks.length} done-when check${checks.length > 1 ? 's' : ''} frozen (${req.mcPhone ? 'phone' : 'board'})`);
     wantTick = true; setTimeout(tick, 30);
-    return sendJson(res, 200, { ok: true, workId, title: w.title, checks: checks.length });
+    // The session is told in one line where its checks are, and to prove
+    // each one there (typed as the person's, the composer's way in). The
+    // piece of work stands whether or not the line got through.
+    const told = await sendMessage({ projectId: project.id, surfaceId: s.surfaceId, text: works.makeLine(w.title, path.basename(file)), by: 'desk' }).catch((e) => ({ ok: false, error: e.message }));
+    console.log(`works: ${told.ok ? `told the session where its checks are (${told.delivered})` : `could not tell the session where its checks are: ${told.error}`}`);
+    return sendJson(res, 200, { ok: true, workId, title: w.title, checks: checks.length, told: !!told.ok, ...(told.ok ? {} : { toldError: told.error || null }) });
   } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
 }
 
@@ -5008,6 +5106,7 @@ async function handleRequest(req, res) {
       if (p.startsWith('/api/alerts/')) return alertsWrite(req, res, p);
       if (p.startsWith('/api/plan/')) return planWrite(req, res, p);
       if (p.startsWith('/api/works/')) return worksWrite(req, res, p);
+      if (p.startsWith('/api/desk/')) return deskWrite(req, res, p);
       if (p.startsWith('/api/pages/')) return pagesWrite(req, res, p);
       if (await phaseD(req, res, p) !== false) return;
       if (p === '/api/hook-event') {
