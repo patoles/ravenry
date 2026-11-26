@@ -234,8 +234,21 @@ final class HubState {
         checkpoints = d["checkpoints"] as? [[String: Any]] ?? []
         pages = (d["pages"] as? [[String: Any]] ?? []).map(NavPage.init)
         works = (d["works"] as? [[String: Any]] ?? []).map(HubWork.init)
+        let dk = d["desk"] as? [String: Any]
+        desk = dk != nil
+        deskSessions = (dk?["sessions"] as? [[String: Any]] ?? []).map(HubDeskSession.init)
+        var st: [String: [String: Any]] = [:]
+        for x in dk?["projects"] as? [[String: Any]] ?? [] { if let id = x["id"] as? String { st[id] = x } }
+        deskStatus = st
     }
     func work(_ id: String?) -> HubWork? { id.flatMap { i in works.first { $0.id == i } } }
+    /// The hub sends the Desk's live sessions (state.desk, hub/server/works.mjs deskView); an older hub does not.
+    let desk: Bool
+    /// The live sessions of no piece of work, each once (moving, calls, idle, stale, or its open card).
+    let deskSessions: [HubDeskSession]
+    /// Each project's status on the Desk, by id: kind (calls, waiting, ready, working, moving, idle, quiet), n, rank, idleSince, days.
+    let deskStatus: [String: [String: Any]]
+    func deskSession(_ key: String?) -> HubDeskSession? { key.flatMap { k in deskSessions.first { $0.key == k } } }
     var threshold: Double { ((raw["settings"] as? [String: Any])?["handoffThreshold"] as? NSNumber)?.doubleValue ?? 50 }
     /// Hand off automatically (the Settings' Hand-off tab): off, no line is drawn.
     var handoffEnabled: Bool { (raw["settings"] as? [String: Any])?["handoffEnabled"] as? Bool ?? true }
@@ -316,6 +329,39 @@ struct HubWork {
     var planState: String { (raw["plan"] as? [String: Any])?["state"] as? String ?? "running" }
     /// Every call it has: its open checkpoints, and its gate.
     var callCount: Int { calls.count + (gate != nil ? 1 : 0) }
+}
+
+/// A live session of no piece of work, as the Desk shows it (hub/server/works.mjs deskView).
+struct HubDeskSession {
+    let raw: [String: Any]
+    init(_ d: [String: Any]) { raw = d }
+    private func s(_ k: String) -> String? { raw[k] as? String }
+    /// "<project>/<surface>", as the board keys a session.
+    var key: String { s("key") ?? "" }
+    var project: String { s("project") ?? "" }
+    var projectName: String { s("projectName") ?? project }
+    var surfaceId: String { s("surfaceId") ?? "" }
+    var title: String { s("title") ?? "" }
+    var state: String { s("state") ?? "" }
+    /// moving, calls, idle, stale, card.
+    var group: String { s("group") ?? "idle" }
+    /// What it waits on you for, in its chat: question, dialog, draft.
+    var ask: String? { s("ask") }
+    var question: String? { s("question") }
+    var waitsWith: String? { s("waitsWith") }
+    var now: String { s("now") ?? "" }
+    var since: String? { s("since") }
+    var modelName: String? { (raw["model"] as? [String: Any])?["name"] as? String }
+    var modelShort: String? { (raw["model"] as? [String: Any])?["short"] as? String ?? modelName }
+    var contextPct: Int? { ((raw["context"] as? [String: Any])?["pct"] as? NSNumber)?.intValue }
+    var contextLine: Int? { ((raw["context"] as? [String: Any])?["threshold"] as? NSNumber)?.intValue }
+    var origin: (topic: String?, at: String?)? {
+        guard let o = raw["origin"] as? [String: Any] else { return nil }
+        return (o["topic"] as? String, o["at"] as? String)
+    }
+    var cards: [String] { raw["cards"] as? [String] ?? [] }
+    /// A done-when to start from, when the hub holds one.
+    var checks: [String] { raw["checks"] as? [String] ?? [] }
 }
 
 // MARK: times, said against this computer's clock (the desktop's model.ts)

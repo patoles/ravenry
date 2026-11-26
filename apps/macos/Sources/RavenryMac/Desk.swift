@@ -17,8 +17,19 @@
 // - Trace opens the piece of work's real panes: the board as it is today,
 //   with "Back to the work" under the tabs (Board.openTrace).
 //
-// The Desk decides nothing: it reads state.works and state.checkpoints
-// (hub/server/works.mjs) and posts the person's answers, Accept and Reopen.
+// - Live sessions (the desk3 picture A): a session of no piece of work is
+//   folded into the sections, once: working, under Moving with a dashed
+//   "no done-when" tag; waiting on the person in its chat, under Your calls
+//   ("asked in its chat", Open its chat); recently idle, under Idle; idle for
+//   days, folded into one line. Selected, its detail says what it is, its
+//   Now line, why it cannot be accepted, and offers a done-when: the checks
+//   the person writes, then Make it a piece of work. The projects column
+//   takes each project's status from its work and its sessions (calls,
+//   waiting, ready, working, then Idle with how long, then Quiet).
+//
+// The Desk decides nothing: it reads state.works, state.desk and
+// state.checkpoints (hub/server/works.mjs) and posts the person's answers,
+// Accept, Reopen and Make it a piece of work.
 
 import AppKit
 
@@ -150,6 +161,57 @@ enum DK {
     static func colorOf(_ state: String) -> String {
         switch state { case "you": return "you"; case "ready", "accepted": return "ok"; default: return "work" }
     }
+    /// A dashed tag: what a session lacks ("no done-when"), or that a call is a session's: lighter than a project's tag.
+    static func dashTag(_ s: String) -> NSView {
+        let v = DeskDashTag(s)
+        v.setContentHuggingPriority(.required, for: .horizontal)
+        v.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return v
+    }
+    static func small(_ s: String, _ c: String = "tx2", _ size: CGFloat = 12, _ w: NSFont.Weight = .regular) -> NSTextField { fixedLabel(s, Fonts.pt(size, w), c) }
+    /// "22 min ago", "just now".
+    static func ago(_ iso: String?) -> String {
+        let a = When.ago(iso)
+        return a == "now" ? t("desk.justNow") : t("desk.agoShort", ["time": a])
+    }
+    /// "41 min", "3 hours", "2 days": for a sentence.
+    static func longAgo(_ iso: String?) -> String {
+        guard let d = When.date(iso) else { return "" }
+        let m = max(0, Int(When.now().timeIntervalSince(d) / 60))
+        if m < 1 { return "1 min" }
+        if m < 60 { return "\(m) min" }
+        let h = m / 60
+        if h < 24 { return h == 1 ? "1 hour" : "\(h) hours" }
+        return h / 24 == 1 ? "1 day" : "\(h / 24) days"
+    }
+}
+
+/// A dashed tag, drawn with a 3/2.5 dash in the third text colour.
+final class DeskDashTag: NSView {
+    let text: String
+    init(_ s: String) {
+        text = s
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        let l = fixedLabel(s, Fonts.pt(11.5, .medium), "tx3")
+        l.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(l)
+        NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 7), l.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
+                                     l.topAnchor.constraint(equalTo: topAnchor, constant: 2), l.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2)])
+        setAccessibilityElement(true)
+        setAccessibilityLabel(s)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ r: NSRect) {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: 5, yRadius: 5)
+            p.lineWidth = 1
+            let dash: [CGFloat] = [3, 2.5]
+            p.setLineDash(dash, count: 2, phase: 0)
+            Design.color("tx3").setStroke()
+            p.stroke()
+        }
+    }
 }
 
 /// A one-line field that tells each change and its Return (a call's own words).
@@ -212,6 +274,17 @@ final class DeskView: Box {
     private(set) var selected: String?
     /// A call of a session of no piece of work, selected (all projects).
     private(set) var selectedCall: String?
+    /// A live session of no piece of work, selected (all projects): "<project>/<surface>".
+    private(set) var selectedSession: String?
+    /// The sessions idle for days, shown (else one line).
+    private(set) var showStale = false
+    /// The done-when checks the person writes for a session, by session (kept across a new state).
+    private var checkDrafts: [String: [String]] = [:]
+    /// The sessions whose checks are being edited.
+    private var editingChecks: Set<String> = []
+    /// Sessions being made pieces of work now, and the piece of work made, to select once the hub lists it.
+    private var making: Set<String> = []
+    private var pendingWork: String?
     private let top = Box(fill: "sheet")
     /// The projects column, the main column and Talk below the column (read by the self-test).
     let nav = StackScroll(spacing: 18, insets: NSEdgeInsetsZero)
@@ -251,7 +324,7 @@ final class DeskView: Box {
 
     override var acceptsFirstResponder: Bool { true }
 
-    private var detailShown: Bool { scope == nil && (selected != nil || selectedCall != nil) }
+    private var detailShown: Bool { scope == nil && (selected != nil || selectedCall != nil || selectedSession != nil) }
 
     override func layout() {
         super.layout()
@@ -277,6 +350,7 @@ final class DeskView: Box {
         scope = project
         selected = work
         selectedCall = nil
+        selectedSession = nil
         signature = ""
         log.append("scope \(project ?? "all")\(work.map { " work \($0)" } ?? "")")
         update(host?.hub.state)
@@ -285,6 +359,7 @@ final class DeskView: Box {
     func select(work: String?) {
         selected = work
         selectedCall = nil
+        selectedSession = nil
         signature = ""
         log.append("select \(work ?? "none")")
         update(host?.hub.state)
@@ -293,14 +368,34 @@ final class DeskView: Box {
     func select(call: String?) {
         selectedCall = call
         selected = nil
+        selectedSession = nil
         signature = ""
         log.append("select call \(call ?? "none")")
         update(host?.hub.state)
     }
 
+    /// A live session of no piece of work: its detail beside the list (all projects).
+    func select(session key: String?) {
+        if scope != nil { scope = nil }
+        selectedSession = key
+        selected = nil
+        selectedCall = nil
+        signature = ""
+        log.append("select session \(key ?? "none")")
+        update(host?.hub.state)
+    }
+
+    /// The sessions idle for days: listed, or folded into one line.
+    func toggleStale() {
+        showStale.toggle()
+        signature = ""
+        log.append("idle for days \(showStale ? "shown" : "folded")")
+        update(host?.hub.state)
+    }
+
     /// Esc: the detail closes, else back to all projects. False: nothing to do.
     func escape() -> Bool {
-        if detailShown { selected = nil; selectedCall = nil; signature = ""; update(host?.hub.state); log.append("esc: detail"); return true }
+        if detailShown { selected = nil; selectedCall = nil; selectedSession = nil; signature = ""; update(host?.hub.state); log.append("esc: detail"); return true }
         if scope != nil { show(project: nil); log.append("esc: all projects"); return true }
         return false
     }
@@ -319,34 +414,44 @@ final class DeskView: Box {
         guard let st else { return }
         let calls = DeskView.openCalls(st).filter { scope == nil || $0["projectId"] as? String == scope }
         let ws = shown(st)
+        let ds = st.deskSessions.filter { scope == nil || $0.project == scope }
+        // A session just made a piece of work: that work selected once the hub lists it.
+        if let pw = pendingWork, st.work(pw) != nil { selected = pw; selectedSession = nil; selectedCall = nil; pendingWork = nil; log.append("made \(pw): selected") }
+        if let k = selectedSession, st.deskSession(k) == nil, pendingWork == nil { selectedSession = nil }
         // The selected one may have left (accepted yesterday, its plan gone): the first, in one project.
         if let s = selected, st.work(s) == nil { selected = nil }
         if scope != nil, selected == nil { selected = ws.first?.id }
         if let c = selectedCall, !calls.contains(where: { $0["id"] as? String == c }) { selectedCall = nil }
         let sigObj: [String: Any] = ["w": ws.map(\.raw), "c": calls.map { ["id": $0["id"] ?? "", "s": $0["state"] ?? "", "w": $0["workId"] ?? "", "v": (($0["variants"] as? [Any]) ?? []).count, "h": ($0["words"] as? [String: Any])?["head"] ?? ""] },
-                                      "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id)]
+                                      "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
+                                      "d": ds.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
+                                      "ck": checkDrafts.mapValues { $0.count }]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
         signature = sig
         // The call with the keyboard keeps it when the Desk is drawn again.
         if let fe = window?.firstResponder as? NSTextView, let f = (fe.delegate as AnyObject?) as? DeskField, let k = fields.first(where: { $0.value === f })?.key { focusedCall = k } else { focusedCall = nil }
         buttons = [:]; rows = [:]; fields = [:]
-        buildTop(st, ws, calls)
+        buildTop(st, ws, calls, ds)
         if scope == nil { buildTalk() }
-        nav.set(scope == nil ? navAll(st, ws, calls) : navProject(st, ws))
-        main.set(scope == nil ? mainAll(st, ws, calls) : mainProject(st, ws, calls))
+        nav.set(scope == nil ? navAll(st, ws, calls, ds) : navProject(st, ws, ds))
+        main.set(scope == nil ? mainAll(st, ws, calls, ds) : mainProject(st, ws, calls))
         buildTrace(st, ws)
         detail?.removeFromSuperview()
         detail = nil
         if detailShown, let d = detailView(st, calls) { detail = d; d.translatesAutoresizingMaskIntoConstraints = true; addSubview(d) }
         needsLayout = true
         layoutSubtreeIfNeeded()
-        if let k = focusedCall, let f = fields[k] { window?.makeFirstResponder(f); f.currentEditor()?.selectedRange = NSRange(location: f.stringValue.utf16.count, length: 0) }
+        if let k = wantFocus ?? focusedCall, let f = fields[k] { window?.makeFirstResponder(f); f.currentEditor()?.selectedRange = NSRange(location: f.stringValue.utf16.count, length: 0) }
+        wantFocus = nil
     }
+
+    /// A field to give the keyboard to after the next build (a new check line).
+    private var wantFocus: String?
 
     // MARK: the top bar
 
-    private func buildTop(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]]) {
+    private func buildTop(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) {
         top.subviews.filter { !($0 is Box && $0.frame.height == 1) }.forEach { $0.removeFromSuperview() }
         let p = scope.flatMap { st.project($0) }
         // The switcher: All projects, or the project, with every project to pick.
@@ -362,7 +467,7 @@ final class DeskView: Box {
         var lead: [NSView?] = [Icon("logo", "tx", size: 20), switcher]
         if let goal = (p?.brief?["goal"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) { lead.append(yields(label(goal, Fonts.pt(13.5, .medium), "tx2"))) }
         // The model the moving work runs on, the most of it.
-        let models = ws.filter { $0.state != "accepted" }.compactMap(\.modelShort)
+        let models = ws.filter { $0.state != "accepted" }.compactMap(\.modelShort) + ds.filter { $0.group == "moving" }.compactMap(\.modelName)
         let model = Dictionary(grouping: models, by: { $0 }).max { $0.value.count < $1.value.count }?.key
         var trail: [NSView?] = []
         if let m = model {
@@ -370,10 +475,13 @@ final class DeskView: Box {
             w.append(NSAttributedString(string: m, attributes: [.font: Fonts.pt(13, .semibold), .foregroundColor: Design.color("tx")]))
             let l = label("", Fonts.pt(13)); l.attributedStringValue = w
             l.setContentCompressionResistancePriority(.required, for: .horizontal)
-            trail.append(DK.pill([DK.dot("work", 9), l], fill: "card", ring: "sep"))
+            trail.append(DK.pill([l], fill: "card", ring: "sep"))
         }
-        let n = calls.count + ws.filter { $0.gate != nil }.count
-        if n > 0 { trail.append(DK.pill([DK.dot("you"), fixedLabel(t(n == 1 ? "desk.callWaits" : "desk.callsWait", ["n": "\(n)"]), Fonts.pt(13, .semibold), "you")], fill: "you-t")) }
+        // The sessions at work (a piece of work's too), then all that waits: calls, plan gates, questions in a chat.
+        let working = workingCount(st)
+        if working > 0 { trail.append(DK.pill([DK.dot("work", 9), fixedLabel(t("desk.nWorking", ["n": "\(working)"]), Fonts.pt(13, .semibold), "tx")], fill: "card", ring: "sep")) }
+        let n = waitCount(ws, calls, ds)
+        if n > 0 { trail.append(DK.pill([DK.dot("you"), fixedLabel(t(n == 1 ? "desk.oneWaits" : "desk.nWait", ["n": "\(n)"]), Fonts.pt(13, .semibold), "you")], fill: "you-t")) }
         let board = DK.button(t("desk.toBoard"), .normal) { [weak self] in self?.host?.toBoard() }
         board.toolTip = t("desk.toBoardTip")
         buttons["board"] = board
@@ -384,6 +492,16 @@ final class DeskView: Box {
         h.translatesAutoresizingMaskIntoConstraints = false
         top.addSubview(h)
         NSLayoutConstraint.activate([h.leadingAnchor.constraint(equalTo: top.leadingAnchor), h.trailingAnchor.constraint(equalTo: top.trailingAnchor), h.centerYAnchor.constraint(equalTo: top.centerYAnchor)])
+    }
+
+    /// What waits for the person: open calls, plan gates, and questions asked in a session's chat.
+    private func waitCount(_ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> Int {
+        calls.count + ws.filter { $0.gate != nil }.count + ds.filter { $0.group == "calls" }.count
+    }
+
+    /// The sessions working now, in the projects shown: a piece of work's and the others.
+    private func workingCount(_ st: HubState) -> Int {
+        st.projects.filter { scope == nil || $0.id == scope }.flatMap(\.sessions).filter { $0.state == "working" && $0.program == nil && !$0.handed }.count
     }
 
     private func switchMenu(_ st: HubState) {
@@ -412,46 +530,77 @@ final class DeskView: Box {
 
     // MARK: all projects: the filters
 
-    /// A project's status on the Desk: its calls, else ready, moving, quiet.
-    private func status(_ pid: String, _ ws: [HubWork], _ calls: [[String: Any]]) -> (String, String, Int) {
+    /// A project's status on the Desk, from the hub (state.desk: its work and its sessions): its words, colour,
+    /// rank (0 calls, 1 waiting, 2 ready, 3 working, 4 moving, 5 idle, 6 quiet) and, idle, since when.
+    /// An older hub sends no desk: its calls, else ready, moving, quiet, as before.
+    private func status(_ st: HubState, _ pid: String, _ ws: [HubWork], _ calls: [[String: Any]]) -> (words: String, color: String, rank: Int, since: String?) {
+        if st.desk {
+            let x = st.deskStatus[pid] ?? [:]
+            let n = (x["n"] as? NSNumber)?.intValue ?? 0
+            let since = x["idleSince"] as? String
+            switch x["kind"] as? String ?? "quiet" {
+            case "calls": return (t(n == 1 ? "desk.oneCall" : "desk.nCalls", ["n": "\(n)"]), "you", 0, nil)
+            case "waiting": return (t("desk.waiting"), "you", 1, nil)
+            case "ready": return (t("desk.readyToAccept").lowercased(), "ok", 2, nil)
+            case "working": return (n > 1 ? t("desk.nWorking", ["n": "\(n)"]) : t("desk.working"), "work", 3, nil)
+            case "moving": return (t("desk.moving").lowercased(), "work", 4, nil)
+            case "idle":
+                let w = since.map { t("desk.idleFor", ["time": When.ago($0) == "now" ? t("desk.justNow") : When.ago($0)]) } ?? t("desk.idleShort")
+                return (w, (x["days"] as? Bool ?? true) ? "tx3" : "tx2", 5, since)
+            default: return ("", "tx3", 6, nil)
+            }
+        }
         let mine = ws.filter { $0.project == pid }
         let n = calls.filter { $0["projectId"] as? String == pid }.count + mine.filter { $0.gate != nil }.count
-        if n > 0 { return (t(n == 1 ? "desk.oneCall" : "desk.nCalls", ["n": "\(n)"]), "you", 0) }
-        if mine.contains(where: { $0.state == "ready" }) { return (t("desk.readyToAccept").lowercased(), "ok", 1) }
-        if mine.contains(where: { $0.state == "moving" }) { return (t("desk.moving").lowercased(), "work", 2) }
-        return (t("desk.quiet"), "tx3", 3)
+        if n > 0 { return (t(n == 1 ? "desk.oneCall" : "desk.nCalls", ["n": "\(n)"]), "you", 0, nil) }
+        if mine.contains(where: { $0.state == "ready" }) { return (t("desk.readyToAccept").lowercased(), "ok", 2, nil) }
+        if mine.contains(where: { $0.state == "moving" }) { return (t("desk.moving").lowercased(), "work", 4, nil) }
+        return ("", "tx3", 6, nil)
     }
 
-    private func navAll(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]]) -> [NSView] {
-        func row(_ key: String, _ name: String, _ dot: String?, _ status: String, _ statusC: String, selected: Bool, icon: Bool = false) -> NSView {
+    private func navAll(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> [NSView] {
+        func row(_ key: String, _ name: String, _ dot: String?, _ status: String, _ statusC: String, selected: Bool, icon: Bool = false, compact: Bool = false, a11y: String? = nil) -> NSView {
             let r = DeskPress(fill: selected ? "card" : nil, ring: selected ? "tx3" : nil, radius: 10)
-            let line = hstack([icon ? Icon("logo", "tx", size: 15) : dot.map { DK.dot($0) }, yields(label(name, Fonts.pt(14, selected || icon ? .semibold : .regular))), fixedLabel(status, Fonts.pt(12.5, .medium), statusC)],
-                              spacing: 10, insets: NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12))
+            let pad: CGFloat = compact ? 5 : 10
+            let line = hstack([icon ? Icon("logo", "tx", size: 15) : dot.map { DK.dot($0, compact ? 6 : 8) }, yields(label(name, Fonts.pt(compact ? 13 : 14, selected || icon ? .semibold : .regular), compact ? "tx2" : "tx")),
+                               status.isEmpty ? nil : fixedLabel(status, Fonts.pt(compact ? 12 : 12.5, .medium), statusC)],
+                              spacing: 10, insets: NSEdgeInsets(top: pad, left: 12, bottom: pad, right: 12))
             r.addSubview(line)
             line.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([line.leadingAnchor.constraint(equalTo: r.leadingAnchor), line.trailingAnchor.constraint(equalTo: r.trailingAnchor), line.topAnchor.constraint(equalTo: r.topAnchor), line.bottomAnchor.constraint(equalTo: r.bottomAnchor)])
             r.key = key
-            r.setAccessibilityLabel("\(name), \(status)")
+            r.setAccessibilityLabel(a11y ?? "\(name), \(status)")
             rows[key] = r
             return r
         }
-        let n = calls.count + ws.filter { $0.gate != nil }.count
-        let all = row("project:all", t("desk.allProjects"), nil, n > 0 ? t(n == 1 ? "desk.oneCall" : "desk.nCalls", ["n": "\(n)"]) : "", "you", selected: true, icon: true)
-        // Every project the hub knows: those with calls, ready or moving work first, as before; then the quiet ones, by name.
-        let list = st.projects.map { p in (p, status(p.id, ws, calls)) }
-        let active = list.filter { $0.1.2 < 3 }.sorted { $0.1.2 != $1.1.2 ? $0.1.2 < $1.1.2 : $0.0.name < $1.0.name }
-        let quiet = list.filter { $0.1.2 >= 3 }.sorted { $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending }
-        func prow(_ p: HubProject, _ s: (String, String, Int)) -> NSView {
-            let v = row("project:\(p.id)", p.name, s.1 == "tx3" ? "idle" : s.1, s.0, s.1, selected: false)
+        let n = waitCount(ws, calls, ds)
+        let all = row("project:all", t("desk.allProjects"), nil, n > 0 ? t("desk.nWaitShort", ["n": "\(n)"]) : "", "you", selected: true, icon: true)
+        // Every project the hub knows: those with something on first (calls, waiting, ready, working, moving), the most first;
+        // then Idle, the most recent first, smaller; then Quiet (nothing runs at all), by name.
+        let list = st.projects.map { p in (p, status(st, p.id, ws, calls)) }
+        let count = { (id: String) in (st.deskStatus[id]?["n"] as? NSNumber)?.intValue ?? 0 }
+        let active = list.filter { $0.1.rank < 5 }.sorted { a, b in
+            a.1.rank != b.1.rank ? a.1.rank < b.1.rank : count(a.0.id) != count(b.0.id) ? count(a.0.id) > count(b.0.id) : a.0.name.localizedStandardCompare(b.0.name) == .orderedAscending
+        }
+        let idle = list.filter { $0.1.rank == 5 }.sorted { a, b in (a.1.since ?? "") != (b.1.since ?? "") ? (a.1.since ?? "") > (b.1.since ?? "") : a.0.name < b.0.name }
+        let quiet = list.filter { $0.1.rank >= 6 }.sorted { $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending }
+        func prow(_ p: HubProject, _ s: (words: String, color: String, rank: Int, since: String?)) -> NSView {
+            let v: NSView
+            switch s.rank {
+            case 5: v = row("project:\(p.id)", p.name, "idle", s.words, s.color, selected: false, compact: true)
+            case 6...: v = row("project:\(p.id)", p.name, nil, "", "tx3", selected: false, compact: true, a11y: "\(p.name), \(t("desk.quiet"))")
+            default: v = row("project:\(p.id)", p.name, s.color, s.words, s.color, selected: false)
+            }
             (v as? DeskPress)?.onPress = { [weak self] in self?.show(project: p.id) }
             return v
         }
         var out: [NSView] = [vstack([DK.caps(t("desk.projects")), all], spacing: 8)]
         if !active.isEmpty { out.append(vstack(active.map { prow($0.0, $0.1) }, spacing: 2)) }
-        // Below the ones with something on: a Quiet label, when there are both.
+        if !idle.isEmpty { out.append(vstack([DK.caps(t("desk.idle"), "tx3") as NSView?] + idle.map { prow($0.0, $0.1) as NSView? }, spacing: 1)) }
+        // Below the ones with something on: a Quiet label, when there are others.
         if !quiet.isEmpty {
-            let qrows = vstack(quiet.map { prow($0.0, $0.1) }, spacing: 2)
-            out.append(active.isEmpty ? qrows : vstack([DK.caps(t("desk.quiet"), "tx3"), qrows], spacing: 8))
+            let qrows = vstack(quiet.map { prow($0.0, $0.1) }, spacing: 1)
+            out.append(active.isEmpty && idle.isEmpty ? qrows : vstack([DK.caps(t("desk.quiet"), "tx3"), qrows], spacing: 8))
         }
         out.append(DK.text(t("desk.projectsNote"), 12.5, "tx3"))
         return out
@@ -459,13 +608,16 @@ final class DeskView: Box {
 
     // MARK: all projects: the column
 
-    private func mainAll(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]]) -> [NSView] {
+    private func mainAll(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> [NSView] {
         var out: [NSView] = []
         let gates = ws.filter { $0.gate != nil }
-        let nCalls = calls.count + gates.count
+        // A session waiting on the person in its chat (no card): its own card, the width of the column, below the others.
+        let chat = ds.filter { $0.group == "calls" }
+        let nCalls = calls.count + gates.count + chat.count
         if nCalls > 0 {
             out.append(DK.head(t("desk.yourCalls"), "you", nCalls))
-            out.append(callsGrid(st, calls, gates))
+            if !calls.isEmpty || !gates.isEmpty { out.append(callsGrid(st, calls, gates)) }
+            for c in chat { out.append(chatCard(c)) }
         } else {
             out.append(DK.head(t("desk.yourCalls"), "tx3", 0))
             out.append(DK.text(t("desk.noCalls"), 13.5, "tx3"))
@@ -478,10 +630,12 @@ final class DeskView: Box {
             var i = 0
             while i < cells.count { out.append(DK.row([cells[i], cells[i + 1]], spacing: 12)); i += 2 }
         }
+        // Moving: the pieces of work, then the sessions at work with no done-when, the longest at work first.
         let moving = ws.filter { $0.state == "moving" || ($0.state == "you" && $0.callCount == 0) }
-        if !moving.isEmpty {
-            out.append(DK.head(t("desk.moving"), "work", moving.count))
-            out.append(DK.card(moving.map { movingLine($0) }, spacing: 10, radius: 14, pad: 14))
+        let busyS = ds.filter { $0.group == "moving" }
+        if !moving.isEmpty || !busyS.isEmpty {
+            out.append(DK.head(t("desk.moving"), "work", moving.count + busyS.count))
+            out.append(DK.card(moving.map { movingLine($0) } + busyS.map { sessionLine($0) }, spacing: 8, radius: 14, pad: 12))
         }
         let acc = ws.filter { $0.state == "accepted" }
         if !acc.isEmpty {
@@ -499,7 +653,29 @@ final class DeskView: Box {
                 return r
             }, spacing: 20))
         }
-        if ws.isEmpty && calls.isEmpty {
+        // Idle: the sessions that finished a turn lately, then the ones idle for days in one line (Show lists them).
+        let idle = ds.filter { $0.group == "idle" }, stale = ds.filter { $0.group == "stale" }
+        if !idle.isEmpty || !stale.isEmpty {
+            out.append(DK.head(t("desk.idle"), "tx3", idle.isEmpty ? stale.count : idle.count))
+            var lines: [NSView?] = idle.map { sessionLine($0) }
+            if !stale.isEmpty {
+                var names: [String] = []
+                for x in stale where !names.contains(x.projectName) { names.append(x.projectName) }
+                let shownNames = names.prefix(3).joined(separator: ", ")
+                let list = names.count > 3 ? t("desk.andMore", ["list": shownNames, "n": "\(names.count - 3)"]) : shownNames
+                let more = RButton(showStale ? t("desk.hide") : t("desk.show"), .link) { [weak self] in self?.toggleStale() }.sizedText(12.5)
+                buttons["staleToggle"] = more
+                let fold = hstack([Icon("clock", "tx3", size: 13), yields(label(t(stale.count == 1 ? "desk.idleFoldOne" : "desk.idleFoldN", ["n": "\(stale.count)", "list": list]), Fonts.pt(12.5), "tx3")), more], spacing: 8,
+                                  insets: NSEdgeInsets(top: 2, left: 6, bottom: 2, right: 6))
+                fold.setAccessibilityElement(true)
+                fold.setAccessibilityLabel(t(stale.count == 1 ? "desk.idleFoldOne" : "desk.idleFoldN", ["n": "\(stale.count)", "list": list]))
+                rows["staleFold"] = nil
+                if showStale { lines += stale.map { sessionLine($0) } }
+                lines.append(fold)
+            }
+            out.append(DK.card(lines, spacing: 8, fill: nil, ring: "sheet-ring", radius: 14, pad: 12))
+        }
+        if ws.isEmpty && calls.isEmpty && ds.isEmpty {
             out.append(DK.card([label(t("desk.emptyHead"), Fonts.pt(16, .semibold)), DK.text(t("desk.emptyText"), 13.5, "tx2"),
                                 hstack([DK.button("+  " + t("desk.newWork"), .primary) { [weak self] in self?.host?.newWork(nil) }, spring()], spacing: 0)], spacing: 10, radius: 14, pad: 18))
         }
@@ -545,12 +721,15 @@ final class DeskView: Box {
         let when = When.clock(cp["created_at"] as? String)
         let headQ = (w["head"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? cp["title"] as? String ?? ""
         let pname = projectName(st, cp["projectId"] as? String) ?? (cp["paneName"] as? String) ?? t("desk.noProject")
+        // Asked by a session of no piece of work: a dashed "session" tag, and the session it came from.
+        let fromSession: String? = work == nil ? (cp["projectId"] as? String).flatMap { pid in (cp["surfaceId"] as? String).flatMap { st.find("\(pid)/\($0)")?.session.topic } } : nil
+        let tagRow: (NSView) -> NSView = { meta in hstack([DK.tag(pname), fromSession != nil ? DK.dashTag(t("desk.sessionTag")) : nil, spring(), meta], spacing: 8) }
         let meta = fixedLabel(work != nil && work!.checks.contains(where: { ($0["state"] as? String) != "proven" }) ? t("desk.blocksDoneWhen", ["time": when]) : when, Fonts.pt(12), "tx2")
         var items: [NSView?] = []
         let isBusy = busy.contains(id)
         switch kind {
         case "ask":
-            items.append(hstack([DK.tag(pname), spring(), meta], spacing: 8))
+            items.append(tagRow(meta))
             items.append(DK.text(headQ, 14.5, "tx", .semibold))
             if let b = w["body"] as? String, !b.isEmpty { items.append(DK.text(b, 13, "tx2")) }
             let opts = cp["options"] as? [String] ?? []
@@ -564,7 +743,7 @@ final class DeskView: Box {
             }
             if (cp["free_text"] as? Bool ?? true) || opts.isEmpty { items.append(field(id, t("desk.sayInWords")) { [weak self] s in self?.answer(id, ["text": String(s.prefix(4096))], said: s) }) }
         case "approve":
-            items.append(hstack([DK.tag(pname), spring(), meta], spacing: 8))
+            items.append(tagRow(meta))
             items.append(DK.text(headQ, 14.5, "tx", .semibold))
             if let b = w["body"] as? String, !b.isEmpty { items.append(DK.text(b, 13, "tx2")) }
             if let c = cp["command"] as? String { items.append(boxed(label(c, Fonts.mono(12), "tx", lines: 3, select: true), fill: "input", ring: "sep", radius: 7, insets: NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 10))) }
@@ -573,7 +752,7 @@ final class DeskView: Box {
             let ok = DK.button(t("desk.approve"), .primary, big: false) { [weak self] in self?.answer(id, ["approve": true], said: t("desk.approve")) }
             deny.isEnabled = !isBusy; ok.isEnabled = !isBusy
             buttons["call:\(id):deny"] = deny; buttons["call:\(id):approve"] = ok
-            items.append(hstack([spring(), deny, ok], spacing: 8))
+            items.append(hstack([fromSession.map { DK.small(t("desk.from") + " " + $0, "tx3", 12.5) }, spring(), deny, ok], spacing: 8))
         case "pick":
             items.append(hstack([DK.tag(pname), label(headQ, Fonts.pt(14.5, .semibold)), spring(), meta], spacing: 8))
             let vs = cp["variants"] as? [[String: Any]] ?? []
@@ -609,7 +788,7 @@ final class DeskView: Box {
             items.append(hstack([side, spring()], spacing: 0))
         default:
             // A secret, a drive, anything else: the panel's own card, which answers them as it does there.
-            items.append(hstack([DK.tag(pname), spring(), meta], spacing: 8))
+            items.append(tagRow(meta))
             if let ctx = host?.cardCtx() ?? nil {
                 let u = cardUI[id] ?? CardUI()
                 cardUI[id] = u
@@ -619,6 +798,7 @@ final class DeskView: Box {
             }
         }
         if let wk = work { items.append(hstack([fixedLabel(t("desk.forWork"), Fonts.pt(12), "tx3"), RButton(wk.title, .link) { [weak self] in self?.select(work: wk.id) }.sizedText(12), spring()], spacing: 4)) }
+        else if let f = fromSession, kind != "approve" { items.append(hstack([DK.small(t("desk.from") + " " + f, "tx3", 12.5), spring()], spacing: 0)) }
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         let c = DK.card(items + [DK.filler()], spacing: 10, fill: "sheet", ring: "you", ringWidth: 1.5, radius: 14, pad: 14)
         c.setAccessibilityElement(false)
@@ -685,14 +865,52 @@ final class DeskView: Box {
         return pressable(b, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
     }
 
+    /// A piece of work in Moving: its proof so far, its Now line, how long since it started, its model.
     private func movingLine(_ w: HubWork) -> NSView {
         var items: [NSView?] = [DK.dot(w.state == "you" ? "you" : "work"), fixedLabel(w.title, Fonts.pt(13.5, .semibold), "tx"), DK.tag(w.projectName)]
-        if let wo = w.waitsOn { items.append(DK.waitsChip(wo.title)) }
-        items.append(yields(label(w.line, Fonts.pt(13), "tx2")))
-        items.append(fixedLabel(w.modelShort ?? "", Fonts.pt(12, .semibold), "tx3"))
+        if w.total > 0 { items.append(DK.small(t("desk.proven", ["n": "\(w.proven)", "of": "\(w.total)"]), "ok", 12.5, .medium)) }
+        // One that waits on another: the chip says why it is not moving, in place of its Now line.
+        if let wo = w.waitsOn { items.append(DK.waitsChip(wo.title)); items.append(spring()) } else { items.append(yields(label(w.line, Fonts.pt(13), "tx2"))) }
+        if let at = w.startedAt { items.append(DK.small(When.ago(at), "tx3", 12)) }
+        let m = w.raw["model"] as? [String: Any]
+        items.append(fixedLabel((m?["short"] as? String) ?? w.modelShort ?? "", Fonts.pt(12, .semibold), "tx3"))
         let h = hstack(items, spacing: 10)
-        let r = boxed(h, fill: selected == w.id ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 4, left: 6, bottom: 4, right: 6))
+        let r = boxed(h, fill: selected == w.id ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6))
         return pressable(r, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
+    }
+
+    /// A live session of no piece of work, as a line (Moving, Idle): its title, project, "no done-when", what it does
+    /// or last said, how long, its model.
+    private func sessionLine(_ x: HubDeskSession) -> NSView {
+        let busy = x.group == "moving"
+        var items: [NSView?] = [DK.dot(busy ? "work" : "idle"), fixedLabel(x.title, Fonts.pt(13.5, .semibold), busy ? "tx" : "tx2"), DK.tag(x.projectName), DK.dashTag(t("desk.noDoneWhen"))]
+        items.append(yields(label(x.now, Fonts.pt(13), busy ? "tx2" : "tx3")))
+        if x.since != nil { items.append(DK.small(busy ? When.ago(x.since) : DK.ago(x.since), "tx3", 12)) }
+        if busy { items.append(fixedLabel(x.modelShort ?? "", Fonts.pt(12, .semibold), "tx3")) }
+        let h = hstack(items, spacing: 10)
+        let r = boxed(h, fill: selectedSession == x.key ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6))
+        let p = pressable(r, key: "session:\(x.key)") { [weak self] in self?.select(session: x.key) }
+        p.setAccessibilityRole(.button)
+        p.setAccessibilityLabel(t("desk.sessionRowA11y", ["title": x.title, "project": x.projectName, "now": x.now]))
+        return p
+    }
+
+    /// A session waiting on the person in its chat, with no card: what it asked (its last message's question, else
+    /// what waits: a choice open in its tab, a reply half typed), and Open its chat.
+    private func chatCard(_ x: HubDeskSession) -> NSView {
+        let when: String
+        switch x.ask {
+        case "dialog": when = t("desk.choiceInTab", ["ago": DK.ago(x.since)])
+        case "draft": when = t("desk.draftInPrompt")
+        default: when = t("desk.askedInChat", ["ago": DK.ago(x.since)])
+        }
+        let words = x.question ?? x.waitsWith ?? x.now
+        let open = DK.button(t("desk.openItsChat"), .normal, big: false) { [weak self] in self?.log.append("open chat \(x.key)"); self?.host?.openSession(x.key) }
+        buttons["chat:\(x.key)"] = open
+        let c = DK.card([hstack([DK.tag(x.projectName), DK.dashTag(t("desk.sessionTag")), DK.small(when, "you", 12, .medium), spring()], spacing: 8),
+                         hstack([yields(label(words, Fonts.pt(14.5, .semibold), "tx", lines: 3)), open], spacing: 10)],
+                        spacing: 8, fill: "sheet", ring: "you", ringWidth: 1.5, radius: 14, pad: 14)
+        return pressable(c, key: "chat:\(x.key)") { [weak self] in self?.select(session: x.key) }
     }
 
     // MARK: the detail beside the list
@@ -708,7 +926,7 @@ final class DeskView: Box {
             items.append(hstack(head, spacing: 6))
             items.append(DK.text(w.title, 17, "tx", .bold))
             if let wo = w.waitsOn { items.append(hstack([DK.waitsChip(wo.title), spring()], spacing: 0)) }
-            if let o = w.outcome { items.append(DK.text(o, 13, "tx2")) }
+            if let o = w.outcome, o != w.title { items.append(DK.text(o, 13, "tx2")) }
             items.append(DK.caps(t("desk.intentDoneWhen")))
             let checks = w.checks
             if checks.isEmpty { items.append(DK.text(t("desk.noChecks"), 12.5, "tx3")) }
@@ -736,6 +954,8 @@ final class DeskView: Box {
             } else { foot.append(acceptButton(w)) }
             foot += [spring(), fixedLabel(t(w.sessions.count == 1 ? "desk.traceOne" : "desk.traceN", ["n": "\(w.sessions.count)"]), Fonts.pt(12), "tx3")]
             items.append(hstack(foot, spacing: 8))
+        } else if let x = st.deskSession(selectedSession) {
+            return sessionDetail(st, x, close: close)
         } else if let id = selectedCall, let cp = calls.first(where: { $0["id"] as? String == id }) {
             items.append(hstack([DK.tag(projectName(st, cp["projectId"] as? String) ?? (cp["paneName"] as? String) ?? t("desk.noProject")), spring(), close], spacing: 6))
             items.append(DK.text((cp["words"] as? [String: Any])?["head"] as? String ?? cp["title"] as? String ?? "", 16, "tx", .bold))
@@ -756,9 +976,148 @@ final class DeskView: Box {
         return b
     }
 
+    /// A live session of no piece of work in detail: what it is, what it does now, why it cannot be accepted,
+    /// a done-when to give it (the person's checks, then Make it a piece of work), its context, Open its session.
+    private func sessionDetail(_ st: HubState, _ x: HubDeskSession, close: RButton) -> Box {
+        var items: [NSView?] = []
+        let busy = x.group == "moving"
+        var head: [NSView?] = [DK.tag(x.projectName), DK.dashTag(t("desk.sessionTag")), spring()]
+        if let m = x.modelName ?? x.modelShort { head.append(hstack([DK.dot(busy ? "work" : "tx3"), DK.small(m, "tx2", 12.5, .semibold)], spacing: 6)) }
+        head.append(close)
+        items.append(hstack(head, spacing: 6))
+        items.append(DK.text(x.title, 17, "tx", .bold))
+        var what = t("desk.sessionWhat", ["project": x.projectName])
+        if let o = x.origin, let topic = o.topic, !topic.isEmpty { what += " " + t("desk.sessionOrigin", ["topic": topic, "ago": o.at.map { "\(DK.longAgo($0)) ago" } ?? ""]).replacingOccurrences(of: " .", with: ".") }
+        items.append(DK.text(what, 13, "tx2"))
+        items.append(DK.caps(t("desk.now")))
+        // Its words, as a sentence, then how long.
+        func sentence(_ s: String) -> String { let v = s.trimmingCharacters(in: .whitespaces); return v.isEmpty || ".!?:".contains(v.last!) ? v : v + "." }
+        var now: String
+        switch x.group {
+        case "moving": now = sentence(x.now) + (x.since != nil ? " " + t("desk.workingFor", ["time": DK.longAgo(x.since)]) : "")
+        case "calls": now = sentence(x.question ?? x.waitsWith ?? x.now) + (x.since != nil ? " " + t("desk.askedAgo", ["ago": DK.ago(x.since)]) : "")
+        default: now = sentence(x.now) + (x.since != nil ? " " + t("desk.idleForLong", ["time": DK.longAgo(x.since)]) : "")
+        }
+        now = now.trimmingCharacters(in: .whitespaces)
+        items.append(DK.text(now, 13, "tx"))
+        items.append(DK.caps(t("desk.doneWhen")))
+        items.append(DK.text(t("desk.sessionNoDoneWhen"), 12.5, "tx3"))
+        items.append(doneWhenBox(x))
+        if let pct = x.contextPct {
+            items.append(DK.caps(t("desk.contextCaps")))
+            let words = x.contextLine.map { t("desk.contextLine", ["pct": "\(pct)", "line": "\($0)"]) } ?? t("desk.contextOnly", ["pct": "\(pct)"])
+            items.append(hstack([DK.Meter(CGFloat(pct), "tx2", width: 140), DK.small(words, "tx2"), spring()], spacing: 8))
+        }
+        items.append(DK.filler())
+        let open = DK.button(t("desk.openSession"), .normal, big: false) { [weak self] in self?.log.append("open session \(x.key)"); self?.host?.openSession(x.key) }
+        buttons["openSession"] = open
+        items.append(hstack([open, spring(), DK.small(t("desk.traceOne"), "tx3")], spacing: 8))
+        let b = DK.card(items, spacing: 12, fill: "sheet", ring: "tx3", radius: 16, pad: 20)
+        b.layer?.masksToBounds = false
+        b.layer?.shadowColor = NSColor.black.cgColor
+        b.layer?.shadowOpacity = 0.45
+        b.layer?.shadowRadius = 24
+        b.setAccessibilityLabel(t("desk.sessionDetailA11y"))
+        return b
+    }
+
+    /// Give it a done-when: the checks as lines (Edit to change them), or as fields while written; Make it a piece of
+    /// work sends them (POST /api/works/make). Pre-filled only with what the hub holds for it, else empty.
+    private func doneWhenBox(_ x: HubDeskSession) -> NSView {
+        let key = x.key
+        let have = (checkDrafts[key] ?? x.checks).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let editing = editingChecks.contains(key) || have.isEmpty
+        var box: [NSView?] = [hstack([Icon("plus", "work", size: 13), DK.small(t("desk.giveDoneWhen"), "tx", 13, .semibold), spring(), DK.small(t("desk.oneCheckALine"), "tx3")], spacing: 7)]
+        if editing {
+            // Written from empty: it stays in fields until Done.
+            editingChecks.insert(key)
+            let lines = have + [""]
+            checkDrafts[key] = lines
+            for (i, l) in lines.enumerated() {
+                let fk = "check:\(key):\(i)"
+                let f = DeskField(t(i == 0 ? "desk.checkPlaceholder" : "desk.anotherCheck"), value: l)
+                f.font = Fonts.pt(12.5)
+                f.onChange = { [weak self] v in self?.setCheck(key, i, v) }
+                f.onSubmit = { [weak self] v in
+                    guard let self else { return }
+                    self.setCheck(key, i, v)
+                    self.wantFocus = "check:\(key):\(i + 1)"
+                    self.signature = ""
+                    self.update(self.host?.hub.state)
+                }
+                fields[fk] = f
+                let mark = fixedLabel("○", Fonts.pt(12.5, .bold), "you")
+                box.append(hstack([mark, f.boxedField()], spacing: 8))
+            }
+        } else {
+            for l in have { box.append(DK.check(["state": "open", "text": l], size: 12.5)) }
+        }
+        let isMaking = making.contains(key)
+        let make = DK.button(t("desk.makeWork"), .primary, big: false) { [weak self] in self?.makeWork(x) }
+        make.isEnabled = !have.isEmpty && !isMaking
+        make.toolTip = t("desk.makeWorkTip")
+        buttons["make:\(key)"] = make
+        let edit = DK.button(editing ? t("desk.doneEditing") : t("desk.edit"), .normal, big: false) { [weak self] in
+            guard let self else { return }
+            if editing { if !(self.checkDrafts[key] ?? []).allSatisfy({ $0.trimmingCharacters(in: .whitespaces).isEmpty }) { self.editingChecks.remove(key) } } else { self.editingChecks.insert(key); self.wantFocus = "check:\(key):\(have.count)" }
+            self.signature = ""
+            self.update(self.host?.hub.state)
+        }
+        buttons["editChecks:\(key)"] = edit
+        box.append(hstack([make, edit, spring()], spacing: 8))
+        if isMaking { box.append(DK.small(t("desk.making"), "tx3")) }
+        return DK.card(box, spacing: 10, fill: "card", ring: "sep", radius: 12, pad: 12)
+    }
+
+    /// A check line written: kept by session, and Make it a piece of work active once one says something.
+    private func setCheck(_ key: String, _ i: Int, _ v: String) {
+        var l = checkDrafts[key] ?? []
+        while l.count <= i { l.append("") }
+        l[i] = v
+        checkDrafts[key] = l
+        let any = l.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        buttons["make:\(key)"]?.isEnabled = any && !making.contains(key)
+    }
+
+    /// For the self-test: check lines typed as the person would.
+    func writeChecks(_ key: String, _ lines: [String]) {
+        checkDrafts[key] = lines
+        editingChecks.remove(key)
+        signature = ""
+        update(host?.hub.state)
+    }
+
+    /// Make it a piece of work: the checks written, frozen by the hub now, this session under it (person-only).
+    func makeWork(_ x: HubDeskSession) {
+        let checks = (checkDrafts[x.key] ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard let h = host, !making.contains(x.key) else { return }
+        guard !checks.isEmpty else { host?.toast(t("desk.makeNeedsCheck")); return }
+        making.insert(x.key)
+        log.append("make \(x.key): \(checks.count) checks")
+        signature = ""
+        update(h.hub.state)
+        h.hub.post("/api/works/make", ["projectId": x.project, "surfaceId": x.surfaceId, "checks": checks, "title": x.title]) { [weak self] code, j in
+            guard let self else { return }
+            self.making.remove(x.key)
+            if code == 200, let id = j["workId"] as? String {
+                self.log.append("made \(x.key) -> \(id)")
+                self.checkDrafts[x.key] = nil
+                self.editingChecks.remove(x.key)
+                self.pendingWork = id
+                self.host?.toast(t("desk.madeToast", ["title": j["title"] as? String ?? x.title]))
+            } else {
+                let e = j["error"] as? String ?? "\(code)"
+                self.log.append("make \(x.key) refused \(code): \(e)")
+                self.host?.toast(e)
+            }
+            self.signature = ""
+            self.update(self.host?.hub.state)
+        }
+    }
+
     // MARK: one project
 
-    private func navProject(_ st: HubState, _ ws: [HubWork]) -> [NSView] {
+    private func navProject(_ st: HubState, _ ws: [HubWork], _ ds: [HubDeskSession]) -> [NSView] {
         func card(_ w: HubWork, _ sub: [NSView?]) -> NSView {
             let sel = w.id == selected
             let c = DK.card([label(w.title, Fonts.pt(14, .semibold)) as NSView?] + sub, spacing: 7, fill: sel ? "card" : "sheet", ring: sel ? "tx2" : "sheet-ring", ringWidth: sel ? 1.5 : 1, radius: 12, pad: 14)
@@ -800,6 +1159,15 @@ final class DeskView: Box {
                 rows["work:\(w.id)"] = r
                 return r
             }, spacing: 4, insets: NSEdgeInsets(top: 2, left: 14, bottom: 2, right: 14))]))
+        }
+        // Its live sessions of no piece of work: each opens its detail on All projects.
+        let live = ds.filter { $0.group != "card" }
+        if !live.isEmpty {
+            out.append(group(t("desk.sessionsCaps"), "tx2", live.map { x in
+                let c = DK.card([label(x.title, Fonts.pt(14, .semibold)) as NSView?, hstack([DK.dashTag(t("desk.noDoneWhen")), spring()], spacing: 0), label(x.now, Fonts.pt(12.5), "tx2", lines: 2)],
+                                spacing: 7, fill: "sheet", ring: "sheet-ring", radius: 12, pad: 14)
+                return pressable(c, key: "session:\(x.key)") { [weak self] in self?.select(session: x.key) }
+            }))
         }
         if out.isEmpty { out.append(DK.text(t("desk.projectEmpty"), 13, "tx3")) }
         out.append(DK.card([DK.text(t("desk.projectNote"), 12.5, "tx3")], fill: nil, ring: "sep", radius: 12, pad: 14))
