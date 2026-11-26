@@ -13,6 +13,14 @@
 //                   "Settings screen on the phone"   moving, no session yet, waits on the one above
 //   recipe-box      "Import the old recipes"          needs you: waits at its plan gate
 //   garden-planner  New work, started by the self-test, then a call from its pane
+//
+// And the person's ordinary sessions, of no piece of work (DESK_SESSIONS, the
+// Desk's live sessions, the desk3 picture A), one in each state:
+//
+//   chord-lab   working 41 min, its terminal's busy line live   Moving; the self-test makes it a piece of work
+//   jump-game   its last message ends on a question, 22 min ago  Your calls: asked in its chat
+//   reel-maker  finished a turn 3 h ago                          Idle
+//   map-sketch, song-book, bike-shop   idle for 2, 4 and 6 days   Idle, folded into one line
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -50,6 +58,37 @@ export const DESK_PLANS = {
     `- [ ] Do: Tell the testers once you accept it`,
     '', 'Log:', `- ${at(60)} Started from your words, after you checked the steps`, `- ${at(35)} Every done-when check proven`].join('\n'),
 };
+
+const W = 100;
+const RULE = '─'.repeat(W);
+const banner = (dir) => ` ▐▛███▜▌   Claude Code\n▝▜█████▛▘  Opus with high effort\n  ▘▘ ▝▝    ~/Projects/${dir}\n\n`;
+const prompt = (footer = '  ? for shortcuts') => `${RULE}\n❯ \n${RULE}\n${footer}\n`;
+const sid = (n) => `f0f0f0f0-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`;
+const idle = (id, title, n, minAgo, ask, said) => ({
+  id, name: id, title: `✳ ${title}`, sid: sid(n), ctx: 90000 + n * 31000,
+  brief: `# ${id}\n\nGoal: ${title}.\n`,
+  screen: banner(id) + `❯ ${ask}\n\n⏺ ${said}\n\n` + prompt(),
+  events: [['SessionStart', minAgo + 30], ['UserPromptSubmit', minAgo + 20], ['Stop', minAgo]],
+  turn: [ask, said, minAgo],
+});
+
+/** The person's ordinary sessions, one in each state (startDemoHub's more). */
+export const DESK_SESSIONS = [
+  { id: 'chord-lab', name: 'chord-lab', title: '⠂ Chord detection', sid: sid(1), ctx: 584000,
+    brief: '# Chord Lab\n\nGoal: Name the chord a guitar plays, from the microphone.\n\n## Next step\nTest the detector on the recorded strums.\n',
+    screen: banner('chord-lab') + '❯ Test the detector on the recorded strums\n\n⏺ Bash(npm run strums)\n  ⎿  9 of 12 chords right\n\n✻ Testing the detector on the strums… (41m 12s · esc to interrupt)\n\n' + prompt('  esc to interrupt'),
+    events: [['SessionStart', 90], ['UserPromptSubmit', 41]],
+    turn: ['Test the detector on the recorded strums', 'Nine of twelve chords come out right so far.', 1], working: true },
+  { id: 'jump-game', name: 'jump-game', title: '✳ Jump feel', sid: sid(2), ctx: 210000,
+    brief: '# Jump Game\n\nGoal: A platformer whose jump feels fair.\n',
+    screen: banner('jump-game') + '❯ Tune the jump\n\n⏺ Coyote time is in at 120 ms and the test level plays.\n\n  Keep coyote time at 120 ms, or try 90 ms in the next build?\n\n' + prompt(),
+    events: [['SessionStart', 80], ['UserPromptSubmit', 60], ['Stop', 22, { ends_on_question: true, question: 'Keep coyote time at 120 ms, or try 90 ms in the next build?' }]],
+    turn: ['Tune the jump', 'Coyote time is in at 120 ms and the test level plays.\n\nKeep coyote time at 120 ms, or try 90 ms in the next build?', 22] },
+  idle('reel-maker', 'Demo reel', 3, 180, 'Cut the demo reel', 'Finished: the reel is in docs/reel, music to pick.'),
+  idle('map-sketch', 'Trail sketch', 4, 60 * 49, 'Sketch the trail map', 'The trail map is sketched in docs/map.png.'),
+  idle('song-book', 'Chord charts', 5, 60 * 24 * 4, 'Lay out the chord charts', 'The charts are laid out, two to a page.'),
+  idle('bike-shop', 'Price list', 6, 60 * 24 * 6, 'Update the price list', 'The price list is updated for the spring.'),
+];
 
 // Projects with no piece of work and no call: the Desk lists them as quiet,
 // so work can start in any. With the demo's seven, 32 projects, as a real

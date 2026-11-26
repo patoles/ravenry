@@ -2,6 +2,13 @@
 // the person would, on the demo board whose briefs hold plans of every state
 // and whose garden-planner session runs in a real pane of this test's daemon.
 //
+// - The person's ordinary sessions (desk-fixture.mjs DESK_SESSIONS) folded
+//   into the sections (the desk3 picture A): working under Moving with "no
+//   done-when", a question in its chat under Your calls, Idle, and the ones
+//   idle for days in one line that Show unfolds; the projects column's
+//   statuses from them; a session's detail; and Make it a piece of work end
+//   to end: the person's checks posted, a piece of work in the hub with the
+//   session under it, off the session list.
 // - The board first, as today; the sidebar's Desk row brings the Desk.
 // - The plans are pieces of work: ready, moving (one waits on another), one
 //   at its plan gate (a call), and the pictures of all projects.
@@ -53,13 +60,17 @@ extension SelfTestBoard {
         let missing = projects.filter { d.rows["project:\($0.id)"] == nil }.map(\.id)
         check("desk_projects_all_listed", projects.count >= 32 && missing.isEmpty, "\(projects.count) projects, missing: \(missing.joined(separator: ", "))")
         check("desk_quiet_project_listed", d.rows["project:tide-tables"]?.accessibilityLabel() == "tide-tables, \(t("desk.quiet"))", d.rows["project:tide-tables"]?.accessibilityLabel() ?? "none")
-        // The ones with calls, ready or moving work on top, as before; then Quiet, by name.
+        // Something on first (calls, waiting, ready, working), then Idle, the most recent first, then Quiet, by name.
         func y(_ id: String) -> CGFloat { d.rows["project:\(id)"].map { $0.convert($0.bounds, to: d.nav.documentView).minY } ?? -1 }
-        let active = ["recipe-box", "weather-widget", "notes-app", "paper-boat"]
-        let quietIds = projects.map(\.id).filter { !active.contains($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let rank = { (id: String) in (hub.state?.deskStatus[id]?["rank"] as? NSNumber)?.intValue ?? 9 }
+        let active = projects.map(\.id).filter { rank($0) < 5 }
+        let activeYs = active.sorted { y($0) < y($1) }
+        let idleIds = ["reel-maker", "map-sketch", "song-book", "bike-shop"]
+        let quietIds = projects.map(\.id).filter { rank($0) == 6 }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         let quietYs = quietIds.map(y)
-        check("desk_projects_order", active.map(y) == active.map(y).sorted() && y("paper-boat") < (quietYs.first ?? 0) && quietYs == quietYs.sorted() && !quietYs.contains(-1),
-              "\(active.map(y)) | \(quietIds.prefix(3)) \(quietYs.prefix(3))")
+        check("desk_projects_order", activeYs.map(rank) == activeYs.map(rank).sorted() && (activeYs.last.map(y) ?? 0) < y("reel-maker") && idleIds.map(y) == idleIds.map(y).sorted()
+              && y("bike-shop") < (quietYs.first ?? 0) && quietYs == quietYs.sorted() && !quietYs.contains(-1) && quietIds.contains("tide-tables") && !quietIds.contains("chord-lab"),
+              "\(activeYs) | \(idleIds.map(y)) | \(quietIds.prefix(3)) \(quietYs.prefix(3))")
         check("desk_quiet_label", findLabel(d.nav) { $0 == t("desk.quiet").uppercased() })
         // 32 projects: the column scrolls, in its place, above Talk and beside the main column.
         let docH = d.nav.documentView?.frame.height ?? 0, visH = d.nav.contentView.bounds.height
@@ -78,6 +89,8 @@ extension SelfTestBoard {
         deskShot("desk-0-all-projects-scrolled.png")
         d.nav.contentView.scroll(to: .zero)
         d.nav.reflectScrolledClipView(d.nav.contentView)
+
+        deskSessions(d, hub)
 
         // The detail beside the list: a piece of work selected.
         if let r = d.rows["work:\(waiting?.id ?? "")"] { click(r) }
@@ -208,6 +221,86 @@ extension SelfTestBoard {
         deskShot("desk-0-all-projects-light.png")
         NSApp.appearance = NSAppearance(named: .darkAqua)
         board.hideDesk(why: "test end")
+    }
+
+    /// The person's ordinary sessions on the Desk (desk-fixture.mjs DESK_SESSIONS), then one made a piece of work.
+    private func deskSessions(_ d: DeskView, _ hub: HubClient) {
+        let ds = hub.state?.deskSessions ?? []
+        let key = { (pid: String) in ds.first { $0.project == pid }?.key ?? "" }
+        let chord = key("chord-lab"), jump = key("jump-game"), reel = key("reel-maker")
+        let stale = ["map-sketch", "song-book", "bike-shop"].map(key)
+        // The hub: each once, in its group; a session of a piece of work stays in it.
+        let group = { (k: String) in ds.first { $0.key == k }?.group ?? "none" }
+        check("desk_sessions_grouped", group(chord) == "moving" && group(jump) == "calls" && group(reel) == "idle" && stale.allSatisfy { group($0) == "stale" }, ds.map { "\($0.key):\($0.group)" }.joined(separator: " "))
+        check("desk_sessions_of_work_not_listed", !ds.contains { ["paper-boat", "notes-app", "recipe-box", "weather-widget"].contains($0.project) } && Set(ds.map(\.key)).count == ds.count, ds.map(\.key).joined(separator: " "))
+        let cs = ds.first { $0.key == chord }
+        check("desk_session_now_line_live", cs?.now == "Testing the detector on the strums" && cs?.raw["nowFrom"] as? String == "live", cs?.now ?? "none")
+        check("desk_chat_question_from_hub", ds.first { $0.key == jump }?.question == "Keep coyote time at 120 ms, or try 90 ms in the next build?")
+        // The Desk: Moving, Your calls, Idle with the ones idle for days folded.
+        check("desk_session_in_moving", d.rows["session:\(chord)"] != nil && findLabel(d.main) { $0 == t("desk.noDoneWhen") }, d.rows.keys.filter { $0.hasPrefix("session:") }.joined(separator: " "))
+        check("desk_chat_card_in_calls", d.rows["chat:\(jump)"] != nil && d.buttons["chat:\(jump)"]?.title == t("desk.openItsChat") && findLabel(d.main) { $0.hasPrefix("asked in its chat ") && $0.hasSuffix(" ago") })
+        let nWait = (hub.state?.checkpoints.filter { ($0["state"] as? String) == "open" }.count ?? 0) + (hub.state?.works.filter { $0.gate != nil }.count ?? 0) + ds.filter { $0.group == "calls" }.count
+        check("desk_wait_counts_chat_questions", findLabel(d) { $0 == t(nWait == 1 ? "desk.oneWaits" : "desk.nWait", ["n": "\(nWait)"]) } && findLabel(d.main) { $0 == "· \(nWait)" } && d.rows["project:all"]?.accessibilityLabel() == "\(t("desk.allProjects")), \(nWait) wait", "\(nWait) | \(d.rows["project:all"]?.accessibilityLabel() ?? "")")
+        let nWorking = hub.state?.projects.flatMap(\.sessions).filter { $0.state == "working" && $0.program == nil && !$0.handed }.count ?? 0
+        check("desk_top_bar_working", nWorking >= 3 && findLabel(d) { $0 == t("desk.nWorking", ["n": "\(nWorking)"]) }, "\(nWorking)")
+        check("desk_idle_section", d.rows["session:\(reel)"] != nil && findLabel(d.main) { $0 == t("desk.idle") } && stale.allSatisfy { d.rows["session:\($0)"] == nil }
+              && findLabel(d.main) { $0 == "3 sessions idle for days: map-sketch, song-book, bike-shop" }, d.rows.keys.filter { $0.hasPrefix("session:") }.joined(separator: " "))
+        // The projects column: each status from the work and the sessions.
+        let a11y = { (id: String) in d.rows["project:\(id)"]?.accessibilityLabel() ?? "none" }
+        check("desk_project_statuses", a11y("chord-lab") == "chord-lab, working" && a11y("jump-game") == "jump-game, waiting" && a11y("recipe-box") == "recipe-box, 1 call"
+              && a11y("weather-widget") == "weather-widget, ready to accept" && a11y("reel-maker") == "reel-maker, idle 3 h" && a11y("map-sketch") == "map-sketch, idle 2 d" && a11y("tide-tables") == "tide-tables, quiet",
+              ["chord-lab", "jump-game", "recipe-box", "weather-widget", "reel-maker", "map-sketch", "tide-tables"].map(a11y).joined(separator: " | "))
+        check("desk_idle_group_label", findLabel(d.nav) { $0 == t("desk.idle").uppercased() })
+        // Show: the ones idle for days listed; Hide folds them again.
+        if let b = d.buttons["staleToggle"] { pressDesk(b) }
+        check("desk_stale_unfolded", wait(3) { stale.allSatisfy { d.rows["session:\($0)"] != nil } && d.buttons["staleToggle"]?.title == t("desk.hide") })
+        settle(0.3)
+        deskShot("desk-6-idle-unfolded.png")
+        if let b = d.buttons["staleToggle"] { pressDesk(b) }
+        check("desk_stale_folded_again", wait(3) { stale.allSatisfy { d.rows["session:\($0)"] == nil } })
+
+        // A session selected: what it is, its Now line, why it cannot be accepted, a done-when to give it, its context.
+        if let r = d.rows["session:\(chord)"] { click(r) }
+        check("desk_session_detail", wait(3) { d.selectedSession == chord && d.buttons["make:\(chord)"] != nil && d.buttons["openSession"] != nil }, d.log.suffix(2).joined(separator: " | "))
+        check("desk_session_detail_words", findLabel(d) { $0 == t("desk.sessionWhat", ["project": "chord-lab"]) } && findLabel(d) { $0.hasPrefix("Testing the detector on the strums. Working for ") }
+              && findLabel(d) { $0 == t("desk.sessionNoDoneWhen") } && findLabel(d) { $0 == "58%, hands off at 50%" } && findLabel(d) { $0 == t("desk.contextCaps").uppercased() })
+        check("desk_make_needs_a_check", d.buttons["make:\(chord)"]?.isEnabled == false && d.fields["check:\(chord):0"] != nil, "fields: \(d.fields.keys.sorted())")
+        settle(0.4)
+        deskShot("desk-6-sessions.png")
+        // The whole length, as desk3-A-full-length.
+        size(1440, 1180)
+        settle(0.6)
+        deskShot("desk-6-sessions-full-length.png")
+        size(1440, 900)
+        settle(0.4)
+        // The checks, typed as the person types them: a line, Return, the next line, Done.
+        if let f = d.fields["check:\(chord):0"] { f.stringValue = "The detector names the 12 test chords right"; f.onChange?(f.stringValue) }
+        check("desk_make_active_after_a_check", d.buttons["make:\(chord)"]?.isEnabled == true)
+        if let f = d.fields["check:\(chord):0"] { f.onSubmit?(f.stringValue) }
+        check("desk_return_adds_a_line", wait(2) { d.fields["check:\(chord):1"] != nil })
+        if let f = d.fields["check:\(chord):1"] { f.stringValue = "Under 10 ms a strum on the Mac"; f.onChange?(f.stringValue); f.onSubmit?(f.stringValue) }
+        if let b = d.buttons["editChecks:\(chord)"] { pressDesk(b) }
+        check("desk_checks_as_lines", wait(2) { d.fields["check:\(chord):0"] == nil && d.buttons["editChecks:\(chord)"]?.title == t("desk.edit") && findLabel(d) { $0 == "Under 10 ms a strum on the Mac" } })
+        settle(0.3)
+        deskShot("desk-6-session-done-when.png")
+        // Make it a piece of work: posted, a piece of work in the hub with this session, the session off the list.
+        let n0 = d.log.count
+        if let b = d.buttons["make:\(chord)"] { pressDesk(b) }
+        check("desk_make_posted", wait(8) { d.log.dropFirst(n0).contains { $0.hasPrefix("made \(chord) -> ") } }, d.log.suffix(3).joined(separator: " | "))
+        let made = { hub.state?.works.first { $0.project == "chord-lab" } }
+        check("desk_made_work_in_hub", wait(10) { made() != nil && made()?.total == 2 && (made()?.sessions.contains { $0["surfaceId"] as? String == cs?.surfaceId && $0["how"] as? String == "session" } ?? false) },
+              String("\(made()?.raw ?? [:])".prefix(400)))
+        check("desk_made_session_moves_under_it", wait(8) { hub.state?.deskSession(chord) == nil && d.rows["session:\(chord)"] == nil && d.rows["work:\(made()?.id ?? "-")"] != nil })
+        check("desk_made_work_selected", wait(5) { d.selected == made()?.id && d.selectedSession == nil })
+        check("desk_made_checks_frozen", made()?.checks.allSatisfy { ($0["frozen"] as? Bool) == true && ($0["state"] as? String) == "open" } == true && made()?.checks.map { $0["text"] as? String ?? "" } == ["The detector names the 12 test chords right", "Under 10 ms a strum on the Mac"])
+        let brief = (ProcessInfo.processInfo.environment["RAVENRY_MAC_HUB_HOME"] ?? "") + "/Projects/chord-lab/BRIEF.md"
+        let md = (try? String(contentsOfFile: brief, encoding: .utf8)) ?? ""
+        check("desk_made_plan_in_brief", md.contains("- [ ] Done when: The detector names the 12 test chords right") && md.contains("from a running session"), String(md.prefix(300)))
+        check("desk_made_project_still_working", d.rows["project:chord-lab"]?.accessibilityLabel() == "chord-lab, working", d.rows["project:chord-lab"]?.accessibilityLabel() ?? "none")
+        settle(0.4)
+        deskShot("desk-7-made-work.png")
+        d.select(work: nil)
+        settle(0.3)
     }
 
     /// A button's own click (its action, as a press and release run it).

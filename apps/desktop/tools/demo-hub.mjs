@@ -21,7 +21,9 @@
 // `prepare({ HOME, ROOT, MC })` writes more of the demo (pages, briefs)
 // before the board starts. `cmuxIds` gives the cmux workspaces and tabs
 // UUIDs, as real cmux has, and each session's process its CMUX_SURFACE_ID,
-// for a board that follows cmux from outside (Ravenry mode).
+// for a board that follows cmux from outside (Ravenry mode). `more` adds
+// projects with a session each, in the shape of PROJECTS below (the Desk's
+// live sessions: desk-fixture.mjs).
 import { guardSpawns, assistantStandIns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -115,7 +117,7 @@ const PROJECTS = [
     turn: ['Round the temperatures', 'Done: whole degrees everywhere, tests pass.', 60 * 73.5], machine: 'gpu-box' },
 ];
 
-export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, panes = [], runtime = null, env: moreEnv = {}, settings: moreSettings = {}, alerts = false, extra = [], prepare = null, cmuxIds = false, plan = false, ideas = false }) {
+export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, more = [], panes = [], runtime = null, env: moreEnv = {}, settings: moreSettings = {}, alerts = false, extra = [], prepare = null, cmuxIds = false, plan = false, ideas = false }) {
   // Never another check's board: with ports picked at random in shared
   // ranges, a board that could not listen left its caller reading the other
   // board until that one stopped (inkcheck's hub_state, 2026-11-12).
@@ -136,7 +138,7 @@ export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, pan
   const files = {};
   const sessions = {};
   let k = 0;
-  for (const p of empty ? [] : PROJECTS) {
+  for (const p of empty ? [] : [...PROJECTS, ...more]) {
     k++;
     const folder = path.join(ROOT, p.id);
     fs.mkdirSync(folder, { recursive: true });
@@ -173,7 +175,7 @@ export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, pan
     const evLine = ([event, mm, extra]) => JSON.stringify({ at: ago(mm), event, session_id: p.sid, cwd: folder, transcript_path: TR, workspace_id: ws, surface_id: sf, ...(cmuxIds ? { terminal: 'cmux', claude_pid: pid } : {}), ...(p.machine ? { machine: p.machine } : {}), ...(event === 'Stop' ? { ends_on_question: false, background_tasks: 0 } : {}), ...(event === 'SessionStart' ? { source: 'startup', model: 'claude-opus-5-5' } : {}), ...(extra || {}) });
     fs.writeFileSync(evFile, p.events.map(evLine).join('\n') + '\n');
     files[p.id] = { evFile, evLine, TR, rec, sf, p };
-    ps.push({ pid, ppid: 4000 + k * 7, rssKb: [612000, 445000, 845000, 690000, 298000][k - 1], startedAt: ago(p.events[0][1] + 1), command: `claude --resume ${p.sid}`, cwd: folder, ...(cmuxIds ? { env: `TERM_PROGRAM=ghostty CMUX_WORKSPACE_ID=${ws} CMUX_SURFACE_ID=${sf}` } : {}) });
+    ps.push({ pid, ppid: 4000 + k * 7, rssKb: [612000, 445000, 845000, 690000, 298000][k - 1] || 350000, startedAt: ago(p.events[0][1] + 1), command: `claude --resume ${p.sid}`, cwd: folder, ...(cmuxIds ? { env: `TERM_PROGRAM=ghostty CMUX_WORKSPACE_ID=${ws} CMUX_SURFACE_ID=${sf}` } : {}) });
   }
   for (const x of extra) {
     const folder = path.join(ROOT, x.id);
@@ -248,7 +250,7 @@ export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, pan
   child.stdout.on('data', (d) => { log += d; });
   child.stderr.on('data', (d) => { log += d; });
   const url = `http://127.0.0.1:${port}`;
-  const want = empty ? 0 : PROJECTS.length - panes.length;
+  const want = empty ? 0 : PROJECTS.length + more.length - panes.length;
   let st = null;
   for (let i = 0; i < 200; i++) {
     if (child.exitCode !== null || child.signalCode !== null) break;
