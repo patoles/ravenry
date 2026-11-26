@@ -663,8 +663,7 @@ final class DeskView: Box {
     }
 
     private func readyCard(_ w: HubWork) -> NSView {
-        let accept = DK.button(t("desk.accept"), .primary, big: false) { [weak self] in self?.accept(w) }
-        buttons["accept:\(w.id)"] = accept
+        let accept = acceptButton(w)
         var sub: [NSView?] = [DK.tag(w.projectName), fixedLabel(w.total > 0 ? t("desk.proven", ["n": "\(w.proven)", "of": "\(w.total)"]) : t("desk.stepsDone"), Fonts.pt(12.5), "ok")]
         if let wo = w.waitsOn { sub.append(DK.waitsChip(wo.title)) }
         sub.append(spring())
@@ -721,7 +720,7 @@ final class DeskView: Box {
                 let re = DK.button(t("desk.reopen"), .normal, big: false) { [weak self] in self?.reopen(w) }
                 buttons["reopen:\(w.id)"] = re
                 foot.append(re)
-            }
+            } else { foot.append(acceptButton(w)) }
             foot += [spring(), fixedLabel(t(w.sessions.count == 1 ? "desk.traceOne" : "desk.traceN", ["n": "\(w.sessions.count)"]), Fonts.pt(12), "tx3")]
             items.append(hstack(foot, spacing: 8))
         } else if let id = selectedCall, let cp = calls.first(where: { $0["id"] as? String == id }) {
@@ -814,11 +813,7 @@ final class DeskView: Box {
             buttons["reopen:\(w.id)"] = re
             headItems.append(re)
         } else {
-            // Accept: the hub takes it only when every frozen check is proven, and says what is missing otherwise.
-            let acc = DK.button(t("desk.accept"), w.state == "ready" ? .primary : .normal, big: false) { [weak self] in self?.accept(w) }
-            acc.toolTip = w.state == "ready" ? t("desk.acceptTip") : t("desk.acceptNotYet")
-            buttons["accept:\(w.id)"] = acc
-            headItems.append(acc)
+            headItems.append(acceptButton(w))
         }
         let head = hstack(headItems, spacing: 12)
         head.alignment = .firstBaseline
@@ -914,6 +909,29 @@ final class DeskView: Box {
             self.signature = ""
             self.update(self.host?.hub.state)
         }
+    }
+
+    /// Accept, wherever it shows (Ready to accept, the detail, one project): blue and active once every
+    /// frozen done-when check is proven and no session of it works; else dimmed, its tooltip saying what is
+    /// not proven yet. The hub refuses an Accept while unproven all the same (POST /api/works/accept).
+    private func acceptButton(_ w: HubWork) -> RButton {
+        let ok = DeskView.canAccept(w)
+        let b = DK.button(t("desk.accept"), ok ? .primary : .normal, big: false) { [weak self] in self?.accept(w) }
+        b.isEnabled = ok
+        b.toolTip = ok ? t("desk.acceptTip") : DeskView.notYet(w)
+        b.setAccessibilityHelp(b.toolTip)
+        buttons["accept:\(w.id)"] = b
+        return b
+    }
+
+    static func canAccept(_ w: HubWork) -> Bool { w.state != "accepted" && w.allProven && !w.working }
+
+    /// Why Accept is not active yet: the frozen checks not proven, else a session still working, else steps left.
+    static func notYet(_ w: HubWork) -> String {
+        let left = w.checks.filter { ($0["frozen"] as? Bool ?? true) && ($0["state"] as? String) != "proven" }.map { $0["text"] as? String ?? "" }
+        if !left.isEmpty { return t(left.count == 1 ? "desk.notProvenOne" : "desk.notProvenN", ["n": "\(left.count)", "list": left.joined(separator: "; ")]) }
+        if w.working { return t("desk.acceptWorking") }
+        return t("desk.acceptStepsLeft")
     }
 
     /// Accept: the hub refuses it, in its words, until every frozen done-when check is proven.

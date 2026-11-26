@@ -1837,7 +1837,6 @@
   "desk.stepsDone": "every step done",
   "desk.accept": "Accept",
   "desk.acceptTip": "Every done-when check is proven",
-  "desk.acceptNotYet": "Ravenry accepts it once every done-when check is proven",
   "desk.acceptedToast": "Accepted: {title}",
   "desk.acceptedAt": "Accepted at {time}",
   "desk.reopen": "Reopen",
@@ -1901,5 +1900,9 @@
   "newWork.noProject": "Pick a project with a brief: the plan lives in its brief.",
   "newWork.noSentence": "Write the sentence first.",
   "newWork.draftOpen": "A plan is being drafted for this project in its plan page. Finish or discard it there first.",
-  "newWork.started": "Started: {title}"
+  "newWork.started": "Started: {title}",
+  "desk.notProvenOne": "1 check not proven yet: {list}",
+  "desk.notProvenN": "{n} checks not proven yet: {list}",
+  "desk.acceptWorking": "A session of it is still working. Accept it once it stops.",
+  "desk.acceptStepsLeft": "Its steps are not all done yet."
 }

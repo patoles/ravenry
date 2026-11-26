@@ -95,9 +95,14 @@ extension SelfTestBoard {
         if let b = d.buttons["call:\(cid):0"] { pressDesk(b) }
         check("desk_call_answered_posted", wait(10) { hub.state?.checkpoints.first { $0["id"] as? String == cid }.map { ($0["state"] as? String) != "open" } ?? true }, d.log.suffix(3).joined(separator: " | "))
 
-        // Accept is refused while unproven, in the hub's words.
+        // Accept, unproven: dimmed, not the blue one, its tooltip naming what is not proven.
+        let open = made()?.checks.filter { ($0["state"] as? String) != "proven" }.compactMap { $0["text"] as? String } ?? []
+        let acc0 = d.buttons["accept:\(wid)"]
+        check("desk_accept_disabled_unproven", acc0 != nil && acc0?.isEnabled == false && acc0?.kind != .primary, "enabled \(acc0?.isEnabled ?? true)")
+        check("desk_accept_tooltip_names_unproven", open.count == 1 && acc0?.toolTip == "1 check not proven yet: \(open.first ?? "")", acc0?.toolTip ?? "none")
+        // The hub's refusal stays the safety net: an Accept that reaches it anyway is refused, in its words.
         let nAcc = d.log.count
-        if let b = d.buttons["accept:\(wid)"] { pressDesk(b) }
+        if let w = made() { d.accept(w) }
         check("desk_accept_refused_unproven", wait(5) { d.log.dropFirst(nAcc).contains { $0.hasPrefix("accept \(wid) refused 409") && $0.contains("Not proven yet") } }, d.log.suffix(3).joined(separator: " | "))
         check("desk_accept_refusal_said", wait(3) { self.toastSays("Not proven yet") })
         settle(0.4)
@@ -123,6 +128,34 @@ extension SelfTestBoard {
         if let r = d.rows["accepted:\(ready?.id ?? "")"] { click(r) }
         if wait(3, { d.buttons["reopen:\(ready?.id ?? "")"] != nil }), let b = d.buttons["reopen:\(ready?.id ?? "")"] { pressDesk(b) }
         check("desk_reopen_posted", wait(8) { hub.state?.work(ready?.id)?.state == "ready" })
+        d.select(work: nil)
+
+        // Accept turns blue and active once every check is proven: the phone screen's piece of work, its one
+        // check proven in its brief (as its agent would write it), here, in the detail and in Ready to accept.
+        d.show(project: "notes-app", work: waiting?.id)
+        settle(0.5)
+        let wid2 = waiting?.id ?? ""
+        let acc1 = d.buttons["accept:\(wid2)"]
+        check("desk_accept_disabled_before_proof", acc1?.isEnabled == false && acc1?.kind != .primary && acc1?.toolTip == "1 check not proven yet: A setting changed on the phone screen reaches the laptop", acc1?.toolTip ?? "none")
+        let brief = (ProcessInfo.processInfo.environment["RAVENRY_MAC_HUB_HOME"] ?? "") + "/Projects/notes-app/BRIEF.md"
+        if let md = try? String(contentsOfFile: brief, encoding: .utf8) {
+            let f = DateFormatter(); f.dateFormat = "HH:mm"
+            let proved = md.replacingOccurrences(of: "- [ ] Done when: A setting changed on the phone screen reaches the laptop", with: "- [x] Done when: A setting changed on the phone screen reaches the laptop\n  - Proof: 12 changes on the phone, each on the laptop within 30 s (\(f.string(from: Date())))")
+            try? proved.write(toFile: brief, atomically: true, encoding: .utf8)
+        }
+        check("desk_work_proven", wait(15) { hub.state?.work(wid2)?.allProven == true }, "\(hub.state?.work(wid2)?.checks ?? [])")
+        check("desk_accept_enabled_after_proof", wait(5) { d.buttons["accept:\(wid2)"]?.isEnabled == true && d.buttons["accept:\(wid2)"]?.kind == .primary && d.buttons["accept:\(wid2)"]?.toolTip == t("desk.acceptTip") })
+        settle(0.4)
+        deskShot("desk-5-accept-enabled.png")
+        d.show(project: nil)
+        settle(0.4)
+        check("desk_accept_enabled_in_ready_list", wait(3) { d.buttons["accept:\(wid2)"]?.isEnabled == true && d.buttons["accept:\(wid2)"]?.kind == .primary })
+        d.select(work: moving?.id)
+        settle(0.3)
+        check("desk_accept_disabled_in_detail", d.buttons["accept:\(moving?.id ?? "")"]?.isEnabled == false && (d.buttons["accept:\(moving?.id ?? "")"]?.toolTip ?? "").hasPrefix("1 check not proven yet: The physics tests pass"), d.buttons["accept:\(moving?.id ?? "")"]?.toolTip ?? "none")
+        d.select(work: wid2)
+        settle(0.3)
+        check("desk_accept_enabled_in_detail", d.buttons["accept:\(wid2)"]?.isEnabled == true && d.buttons["accept:\(wid2)"]?.kind == .primary)
         d.select(work: nil)
 
         // One project, picked from the filters.
