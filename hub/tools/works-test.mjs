@@ -27,6 +27,8 @@ const brief = await import('../server/brief.mjs');
 const gates = await import('../server/gates.mjs');
 const works = await import('../server/works.mjs');
 const planrun = await import('../server/planrun.mjs');
+const { projectState } = await import('../server/state.mjs');
+const sidebar = await import('../server/sidebar.mjs');
 
 let failed = 0;
 let passed = 0;
@@ -166,8 +168,14 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
 
 // ---------------------------------------------------------------- the Desk's live sessions
 // The person's ordinary sessions beside the pieces of work (deskView): every
-// live session of no piece of work once, in its group; each project's status.
+// live session of no piece of work once, where the board's sidebar puts it;
+// each project's status the sidebar's. Each project as buildProject gives
+// it: its state and primary from its sessions (server/state.mjs projectState).
 {
+  const ticked = (p) => {
+    const ps = projectState((p.sessions || []).map((s) => ({ s, st: { state: s.state, since: s.since } })), p.waitingOn || null);
+    return { ...p, state: ps.state, primary: p.primary || (ps.primary ? ps.primary.s.surfaceId : null) };
+  };
   const NOW = Date.parse('2026-11-26T21:00:00Z');
   const ago = (m) => new Date(NOW - m * 60000).toISOString();
   const sess = (o) => ({ live: true, handed: false, working: o.state === 'working', words: {}, ...o });
@@ -184,14 +192,14 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   const LE = sess({ surfaceId: 'ravenry:he', topic: 'Ended', state: 'none' });
   const LX = sess({ surfaceId: 'ravenry:xs', topic: 'Older still', state: 'stale', since: ago(60 * 24 * 8) });
   const projects2 = [
-    project({ sessions: [S0, S1h, S2, S3], primary: S2.surfaceId }),
+    project({ sessions: [S0, S1h, S2, S3], primary: S2.surfaceId, state: 'work' }),
     { id: 'chords', name: 'chord-lab', sessions: [LH, LW], brief: null },
     { id: 'jump', name: 'jump-game', sessions: [LQ, LD, LR], brief: null },
     { id: 'reel', name: 'reel-maker', sessions: [LB, LS], brief: null },
     { id: 'headset', name: 'headset-app', sessions: [LC, LP, LE], brief: null },
     { id: 'letters', name: 'letters', sessions: [LX], brief: null },
     { id: 'tide', name: 'tide-tables', sessions: [], brief: null },
-  ];
+  ].map(ticked);
   pass = works.build(projects2);
   const wl = works.finish(pass, []);
   const cps2 = [{ id: 'cH', state: 'open', projectId: 'headset', surfaceId: LC.surfaceId, title: 'Install the 0.4.2 build?' }, { id: 'cOld', state: 'answered', projectId: 'reel', surfaceId: LB.surfaceId }];
@@ -204,7 +212,7 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   check('desk: a working session is Moving, its Now line the live headline', lw.group === 'moving' && lw.now === 'Testing the detector on the recorded strums' && lw.nowFrom === 'live' && lw.since === ago(41));
   check('desk: its model, its context against its hand-off line', lw.model.name === 'Opus 5.5' && lw.model.short === 'Opus' && lw.context.pct === 58 && lw.context.threshold === 70);
   check('desk: the hand-off it came from', lw.origin && lw.origin.topic === 'Chord prototype build' && lw.origin.at === ago(2880), JSON.stringify(lw.origin));
-  const busyLine = works.deskView([{ id: 'b', name: 'b', sessions: [sess({ surfaceId: 'ravenry:bb', topic: 'Hull', state: 'working', words: { headline: 'Tilting the hull… (1m 42s · esc to interrupt)' } }), sess({ surfaceId: 'ravenry:bc', topic: 'Quiet one', state: 'working', words: { headline: 'Working' } })] }], [], [], { now: NOW });
+  const busyLine = works.deskView([ticked({ id: 'b', name: 'b', sessions: [sess({ surfaceId: 'ravenry:bb', topic: 'Hull', state: 'working', words: { headline: 'Tilting the hull… (1m 42s · esc to interrupt)' } }), sess({ surfaceId: 'ravenry:bc', topic: 'Quiet one', state: 'working', words: { headline: 'Working' } })] })], [], [], { now: NOW });
   check('desk: a terminal\'s busy line without its timer; no words: its topic', busyLine.sessions[0].now === 'Tilting the hull' && busyLine.sessions[1].now === 'Quiet one' && busyLine.sessions[1].nowFrom === 'topic', busyLine.sessions.map((x) => x.now).join(' | '));
   check('desk: no done-when to start from (the hub holds none for a session)', Array.isArray(lw.checks) && lw.checks.length === 0);
   const lq = by(LQ.surfaceId), ld = by(LD.surfaceId);
@@ -214,31 +222,32 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   check('desk: a dialog carries its options, as numbers to pick', JSON.stringify(ld.options.map((o) => o.choice)) === '[1,2,3]' && ld.options[2].label === 'No' && ld.options.every((o) => !('text' in o)), JSON.stringify(ld.options));
   check('desk: a dialog carries its own lines, not its options, keys, question or the session\'s lines', JSON.stringify(ld.dialog) === JSON.stringify(['Bash command', 'npm install']) && lq.dialog === null, JSON.stringify(ld.dialog));
   const lr = by(LR.surfaceId);
-  check('desk: a half-typed draft is not a call: idle, whatever its age, its draft on the row', lr.group === 'idle' && lr.ask === null && lr.question === null && lr.waitsWith === null && lr.draft === 'make the gap one tile  wider' && lr.options.length === 0, JSON.stringify(lr));
+  check('desk: a half-typed draft needs you, as the board says, and is no question: its draft on its card, whatever its age', lr.board === 'you' && lr.group === 'draft' && lr.ask === null && lr.question === null && lr.waitsWith === null && lr.recap === null && lr.draft === 'make the gap one tile  wider' && lr.options.length === 0, JSON.stringify(lr));
   check('desk: no recap is ever a call\'s words', dv.sessions.filter((x) => x.group === 'calls').every((x) => x.waitsWith === x.question || (x.ask === 'dialog' && x.waitsWith === 'Allow npm install?')) && !dv.sessions.some((x) => x.waitsWith && /trying the new level/.test(x.waitsWith)));
-  check('desk: an idle session has no options and no draft', lb_ok(by(LB.surfaceId)));
+  check('desk: a handed-back session has no options and no draft', lb_ok(by(LB.surfaceId)));
   check('desk: a session with an open card is the card, once', by(LC.surfaceId).group === 'card' && by(LC.surfaceId).cards.join() === 'cH');
   const lb = by(LB.surfaceId), ls = by(LS.surfaceId);
-  check('desk: a turn finished 3 h ago is idle, its last words without "Last:"', lb.group === 'idle' && lb.now === 'Finished: the reel is in docs/reel, music to pick' && lb.nowFrom === 'headline');
-  check('desk: idle for days is stale, its topic when it has no words', ls.group === 'stale' && ls.now === 'Old idea' && ls.nowFrom === 'topic' && by(S0.surfaceId).group === 'stale');
+  check('desk: a turn finished 3 h ago handed back: Needs you, as the board says, its recap its last words without "Last:"', lb.board === 'you' && lb.group === 'back' && lb.recap === 'Finished: the reel is in docs/reel, music to pick' && lb.ask === null && lb.now === lb.recap && lb.nowFrom === 'headline', JSON.stringify(lb));
+  check('desk: idle for days is stale, its topic when it has no words', ls.board === 'idle' && ls.group === 'stale' && ls.now === 'Old idea' && ls.nowFrom === 'topic' && by(S0.surfaceId).group === 'stale');
   const stOf = (id) => dv.projects.find((x) => x.id === id);
-  check('desk: a project with an open card: calls', stOf('headset').kind === 'calls' && stOf('headset').n === 1);
-  check('desk: a project whose sessions ask in their chat: waiting', stOf('jump').kind === 'waiting' && stOf('jump').n === 2);
-  check('desk: sessions at work: N working (a piece of work\'s too)', stOf('chords').kind === 'working' && stOf('chords').n === 1 && stOf('sky').kind === 'working' && stOf('sky').n === 2, JSON.stringify(stOf('sky')));
-  check('desk: live sessions at rest: idle, since the newest turn end', stOf('reel').kind === 'idle' && stOf('reel').idleSince === ago(180) && !stOf('reel').days && stOf('letters').kind === 'idle' && stOf('letters').days);
-  check('desk: nothing runs at all: quiet', stOf('tide').kind === 'quiet' && stOf('tide').rank > stOf('letters').rank && stOf('headset').rank < stOf('jump').rank);
-  check('desk: a draft does not make its project wait', stOf('jump').n === 2);
+  check('desk: a project with an open card: Needs you', stOf('headset').kind === 'you' && stOf('headset').n === 1);
+  check('desk: a project whose sessions ask, or hold your draft: Needs you, each a row', stOf('jump').kind === 'you' && stOf('jump').n === 3);
+  check('desk: sessions at work: Working, N rows (a piece of work\'s too)', stOf('chords').kind === 'work' && stOf('chords').n === 1 && stOf('sky').kind === 'work' && stOf('sky').n === 2, JSON.stringify(stOf('sky')));
+  check('desk: a session that handed back: its project needs you', stOf('reel').kind === 'you' && stOf('reel').n === 1 && stOf('reel').counts.idle === 1, JSON.stringify(stOf('reel')));
+  check('desk: live sessions at rest for days: idle', stOf('letters').kind === 'idle' && stOf('letters').group === 'idle' && stOf('letters').days);
+  check('desk: nothing runs at all: quiet, in the board\'s Idle', stOf('tide').kind === 'quiet' && stOf('tide').group === 'idle' && stOf('tide').rank > stOf('letters').rank && stOf('headset').rank < stOf('chords').rank);
   check('make: the line a session is told says where its checks are, and to prove each there', works.makeLine('Chord detection', 'BRIEF.md') === 'Your done-when checks are now in the plan "Chord detection" in BRIEF.md. Prove each one there, with a Proof line under it.');
-  check('desk: counts: working sessions, calls, chat questions, all that waits', dv.counts.working === 3 && dv.counts.calls === 1 && dv.counts.chat === 2 && dv.counts.wait === 3, JSON.stringify(dv.counts));
-  // A project ready to accept.
-  const rdy = works.deskView([{ id: 'booth', name: 'booth-pages', sessions: [], brief: null }], [{ id: 'wr', project: 'booth', state: 'ready', gate: null }], [], { now: NOW });
-  check('desk: a piece of work ready to accept: ready', rdy.projects[0].kind === 'ready');
+  const sb2 = sidebar.build(projects2, { marks: sidebar.marksOf(projects2, cps2, { now: NOW }), now: NOW });
+  check('desk: counts: the sidebar\'s own', JSON.stringify(dv.counts) === JSON.stringify(sb2.counts) && dv.counts.you === 5, JSON.stringify(dv.counts) + ' ' + JSON.stringify(sb2.counts));
+  // A project ready to accept, nothing running: the board's Idle, ready said on it.
+  const rdy = works.deskView([ticked({ id: 'booth', name: 'booth-pages', sessions: [], brief: null })], [{ id: 'wr', project: 'booth', state: 'ready', gate: null }], [], { now: NOW });
+  check('desk: a piece of work ready to accept, nothing running: quiet, ready', rdy.projects[0].kind === 'quiet' && rdy.projects[0].ready === true);
 
   // Make it a piece of work: the person's checks written as a plan, frozen now, the session attached as it is.
   const mk = planrun.writeStart(bf, { mode: 'session', title: S0.topic, goal: S0.topic, refs: [], steps: [{ kind: 'done', text: 'The detector names the 12 test chords right' }, { kind: 'done', text: 'Under 10 ms a strum on the Mac' }] }, { alongside: true });
   const mo = plansOf().find((o) => o.title === mk.title);
   const mid = works.promote('sky', bf, mo, { how: 'session', surfaceId: S0.surfaceId, sessionId: S0.sessionId });
-  projects2[0] = project({ sessions: [S0, S1h, S2, S3], primary: S2.surfaceId }); // the next tick reads the brief again
+  projects2[0] = project({ sessions: [S0, S1h, S2, S3], primary: S2.surfaceId, state: 'work' }); // the next tick reads the brief again
   pass = works.build(projects2);
   const ml = works.finish(pass, []);
   const mw = ml.find((x) => x.id === mid);

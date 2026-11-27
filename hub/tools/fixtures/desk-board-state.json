@@ -1,0 +1,998 @@
+{
+ "note": "A GET /api/state copy, anonymized: its projects, sessions, checkpoints and the sidebar the hub built from them.",
+ "generatedAt": "2026-11-27T00:52:20.522Z",
+ "projects": [
+  {
+   "id": "project-1",
+   "name": "Project 1",
+   "state": "idle",
+   "since": "2026-11-20T17:22:38.854Z",
+   "primary": "ravenry:paaaaaab",
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaab",
+     "topic": "Session 1",
+     "state": "stale",
+     "since": "2026-11-20T17:22:38.854Z",
+     "startedAt": "2026-11-20T14:54:47.250Z",
+     "handed": false,
+     "live": true,
+     "working": false,
+     "draft": false,
+     "dialog": false,
+     "assistant": "claude",
+     "modelName": "Opus 5.5",
+     "modelShort": "Opus",
+     "group": "idle",
+     "ctx": {
+      "pct": 23.8716,
+      "tokens": 238716,
+      "window": 1000000
+     },
+     "words": {
+      "line": "Its last line",
+      "headline": "Last: its last words",
+      "quick": [],
+      "question": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "project-2",
+   "name": "Project 2",
+   "state": "wait",
+   "since": "2026-11-20T15:59:15.210Z",
+   "primary": "ravenry:paaaaaac",
+   "machine": null,
+   "waitingOn": "someone else",
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaac",
+     "topic": "Session 2",
+     "state": "stale",
+     "since": "2026-11-20T15:59:15.210Z",
+     "startedAt": "2026-11-18T16:26:26.037Z",
+     "handed": false,
+     "live": true,
+     "working": false,
+     "draft": false,
+     "dialog": false,
+     "assistant": "claude",
+     "modelName": "Opus 5.5",
+     "modelShort": "Opus",
+     "group": "idle",
+     "ctx": {
+      "pct": 21.834400000000002,
+      "tokens": 218344,
+      "window": 1000000
+     },
+     "words": {
+      "line": "Its last line",
+      "headline": "Its last words",
+      "quick": [],
+      "question": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "project-3",
+   "name": "Project 3",
+   "state": "idle",
+   "since": "2026-11-22T20:48:46.513Z",
+   "primary": "ravenry:paaaaaad",
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaad",
+     "topic": "Session 3",
+     "state": "stale",
+     "since": "2026-11-22T20:48:46.420Z",
+     "startedAt": "2026-11-22T20:20:27.409Z",
+     "handed": false,
+     "live": true,
+     "working": false,
+     "draft": false,
+     "dialog": false,
+     "assistant": "claude",
+     "modelName": "Opus 5.5",
+     "modelShort": "Opus",
+     "group": "idle",
+     "ctx": {
+      "pct": 17.7127,
+      "tokens": 177127,
+      "window": 1000000
+     },
+     "words": {
+      "line": "Its last line",
+      "headline": "Last: its last words",
+      "quick": [],
+      "question": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "project-4",
+   "name": "Project 4",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-5",
+   "name": "Project 5",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-6",
+   "name": "Project 6",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-7",
+   "name": "Project 7",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-8",
+   "name": "Project 8",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-9",
+   "name": "Project 9",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-10",
+   "name": "Project 10",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-11",
+   "name": "Project 11",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-12",
+   "name": "Project 12",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-13",
+   "name": "Project 13",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-14",
+   "name": "Project 14",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-15",
+   "name": "Project 15",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-16",
+   "name": "Project 16",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-17",
+   "name": "Project 17",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-18",
+   "name": "Project 18",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-19",
+   "name": "Project 19",
+   "state": "idle",
+   "since": null,
+   "primary": "ravenry:paaaaaae",
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaae",
+     "topic": "Session 4",
+     "state": "stale",
+     "since": null,
+     "startedAt": null,
+     "handed": false,
+     "live": true,
+     "working": false,
+     "draft": false,
+     "dialog": false,
+     "assistant": "claude",
+     "modelName": null,
+     "modelShort": null,
+     "group": "idle",
+     "words": {
+      "line": "",
+      "headline": "",
+      "quick": [],
+      "question": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "project-20",
+   "name": "Project 20",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-21",
+   "name": "Project 21",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-22",
+   "name": "Project 22",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-23",
+   "name": "Project 23",
+   "state": "work",
+   "since": null,
+   "primary": "ravenry:paaaaaaf",
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaag",
+     "topic": "Session 5",
+     "state": "handed",
+     "since": "2026-11-10T03:37:33.808Z",
+     "startedAt": "2026-11-07T13:43:39.863Z",
+     "handed": true,
+     "live": true,
+     "working": false,
+     "draft": false,
+     "dialog": false,
+     "assistant": "claude",
+     "modelName": "Opus 5.5",
+     "modelShort": "Opus",
+     "group": "idle",
+     "freshSurface": "ravenry:paaaaaah",
+     "ctx": {
+      "pct": 58.1539,
+      "tokens": 581539,
+      "window": 1000000
+     },
+     "words": {
+      "line": "Its last line",
+      "headline": "Last: its last words",
+      "quick": [],
+      "question": null
+     }
+    },
+    {
+     "surfaceId": "ravenry:paaaaaaf",
+     "topic": "Session 6",
+     "state": "working",
+     "since": "2026-11-27T00:51:11.186Z",
+     "startedAt": "2026-11-26T19:01:31.777Z",
+     "handed": false,
+     "live": true,
+     "working": true,
+     "draft": false,
+     "dialog": false,
+     "assistant": "claude",
+     "modelName": "Opus 5.5",
+     "modelShort": "Opus",
+     "group": "work",
+     "ctx": {
+      "pct": 18.8535,
+      "tokens": 188535,
+      "window": 1000000
+     },
+     "words": {
+      "line": "Its last line",
+      "headline": "Its last words",
+      "quick": [],
+      "question": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "project-24",
+   "name": "Project 24",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-25",
+   "name": "Project 25",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": []
+  },
+  {
+   "id": "project-26",
+   "name": "Project 26",
+   "state": "idle",
+   "since": "2026-11-24T00:42:01.990Z",
+   "primary": "ravenry:paaaaaai",
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaai",
+     "topic": "Session 7",
+     "state": "stale",
+     "since": "2026-11-24T00:42:01.990Z",
+     "startedAt": "2026-11-17T16:46:47.284Z",
+     "handed": false,
+     "live": true,
+     "working": false,
+     "draft": false,
+     "dialog": false,
+     "assistant": "claude",
+     "modelName": "Opus 5.5",
+     "modelShort": "Opus",
+     "group": "idle",
+     "ctx": {
+      "pct": 45.4392,
+      "tokens": 454392,
+      "window": 1000000
+     },
+     "words": {
+      "line": "Its last line",
+      "headline": "Last: its last words",
+      "quick": [],
+      "question": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "project-27",
+   "name": "Project 27",
+   "state": "idle",
+   "since": "2026-11-18T15:59:13.280Z",
+   "primary": "ravenry:paaaaaaj",
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaaj",
+     "topic": "Session 8",
+     "state": "stale",
+     "since": "2026-11-18T15:59:13.280Z",
+     "startedAt": "2026-11-18T16:26:42.198Z",
+     "handed": false,
+     "live": true,
+     "working": false,
+     "draft": false,
+     "dialog": false,
+     "assistant": "claude",
+     "modelName": "Opus 5.5",
+     "modelShort": "Opus",
+     "group": "idle",
+     "ctx": {
+      "pct": 6.7431,
+      "tokens": 67431,
+      "window": 1000000
+     },
+     "words": {
+      "line": "Its last line",
+      "headline": "Last: its last words",
+      "quick": [],
+      "question": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "project-28",
+   "name": "Project 28",
+   "state": "idle",
+   "since": "2026-11-18T17:47:29.835Z",
+   "primary": "ravenry:paaaaaak",
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaak",
+     "topic": "Session 9",
+     "state": "stale",
+     "since": "2026-11-18T17:47:29.835Z",
+     "startedAt": "2026-11-18T18:40:26.301Z",
+     "handed": false,
+     "live": true,
+     "working": false,
+     "draft": false,
+     "dialog": false,
+     "assistant": "claude",
+     "modelName": "Opus 5.5",
+     "modelShort": "Opus",
+     "group": "idle",
+     "ctx": {
+      "pct": 21.417,
+      "tokens": 214170,
+      "window": 1000000
+     },
+     "words": {
+      "line": "Its last line",
+      "headline": "Last: its last words",
+      "quick": [],
+      "question": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "project-29",
+   "name": "Project 29",
+   "state": "idle",
+   "since": "2026-11-18T19:13:13.721Z",
+   "primary": "ravenry:paaaaaal",
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaal",
+     "topic": "Session 10",
+     "state": "stale",
+     "since": "2026-11-18T19:13:13.629Z",
+     "startedAt": "2026-11-18T10:38:56.754Z",
+     "handed": false,
+     "live": true,
+     "working": false,
+     "draft": false,
+     "dialog": false,
+     "assistant": "claude",
+     "modelName": "Opus 5.5",
+     "modelShort": "Opus",
+     "group": "idle",
+     "ctx": {
+      "pct": 8.847,
+      "tokens": 88470,
+      "window": 1000000
+     },
+     "words": {
+      "line": "Its last line",
+      "headline": "Last: its last words",
+      "quick": [],
+      "question": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "project-30",
+   "name": "Project 30",
+   "state": "idle",
+   "since": null,
+   "primary": "ravenry:paaaaaam",
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaam",
+     "topic": "Session 11",
+     "state": "stale",
+     "since": null,
+     "startedAt": null,
+     "handed": false,
+     "live": true,
+     "working": false,
+     "draft": false,
+     "dialog": false,
+     "assistant": "claude",
+     "modelName": null,
+     "modelShort": null,
+     "group": "idle",
+     "words": {
+      "line": "",
+      "headline": "",
+      "quick": [],
+      "question": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "project-31",
+   "name": "Project 31",
+   "state": "you",
+   "since": "2026-11-25T23:18:20.396Z",
+   "primary": "ravenry:paaaaaan",
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaan",
+     "topic": "Session 12",
+     "state": "handback",
+     "since": "2026-11-25T23:18:20.396Z",
+     "startedAt": "2026-11-25T23:16:33.841Z",
+     "handed": false,
+     "live": true,
+     "working": false,
+     "draft": false,
+     "dialog": false,
+     "assistant": "claude",
+     "modelName": "Opus 5.5",
+     "modelShort": "Opus",
+     "group": "you",
+     "ctx": {
+      "pct": 7.9967999999999995,
+      "tokens": 79968,
+      "window": 1000000
+     },
+     "words": {
+      "line": "Its last line",
+      "headline": "Its last words",
+      "quick": [],
+      "question": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "project-32",
+   "name": "Project 32",
+   "state": "you",
+   "since": "2026-11-27T00:45:31.618Z",
+   "primary": "ravenry:paaaaaao",
+   "machine": null,
+   "waitingOn": null,
+   "loose": false,
+   "unowned": false,
+   "brief": null,
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaap",
+     "topic": "Session 13",
+     "state": "handed",
+     "since": "2026-11-24T23:15:58.697Z",
+     "startedAt": null,
+     "handed": true,
+     "live": true,
+     "working": false,
+     "draft": false,
+     "dialog": false,
+     "assistant": "claude",
+     "modelName": "Opus 5.5",
+     "modelShort": "Opus",
+     "group": "idle",
+     "freshSurface": "ravenry:paaaaaaq",
+     "ctx": {
+      "pct": 70.8319,
+      "tokens": 708319,
+      "window": 1000000
+     },
+     "words": {
+      "line": "Its last line",
+      "headline": "Last: its last words",
+      "quick": [],
+      "question": null
+     }
+    },
+    {
+     "surfaceId": "ravenry:paaaaaao",
+     "topic": "Session 14",
+     "state": "handback",
+     "since": "2026-11-27T00:45:31.618Z",
+     "startedAt": "2026-11-26T22:24:08.263Z",
+     "handed": false,
+     "live": true,
+     "working": false,
+     "draft": false,
+     "dialog": false,
+     "assistant": "claude",
+     "modelName": "Opus 5.5",
+     "modelShort": "Opus",
+     "group": "you",
+     "ctx": {
+      "pct": 15.0065,
+      "tokens": 150065,
+      "window": 1000000
+     },
+     "words": {
+      "line": "Its last line",
+      "headline": "Its last words",
+      "quick": [],
+      "question": null
+     }
+    }
+   ]
+  }
+ ],
+ "works": [],
+ "checkpoints": [
+  {
+   "id": "cp1",
+   "state": "open",
+   "kind": "ask",
+   "projectId": "project-31",
+   "surfaceId": "ravenry:paaaaaan",
+   "title": "A question for you",
+   "created_at": "2026-11-25T23:18:10.132Z"
+  }
+ ],
+ "sidebar": {
+  "counts": {
+   "you": 2,
+   "work": 1,
+   "wait": 1,
+   "idle": 28
+  },
+  "sections": [
+   {
+    "group": "you",
+    "count": 2,
+    "projects": [
+     {
+      "id": "project-32",
+      "rows": [
+       {
+        "key": "project-32/ravenry:paaaaaao",
+        "group": "you"
+       }
+      ]
+     },
+     {
+      "id": "project-31",
+      "rows": [
+       {
+        "key": "project-31/ravenry:paaaaaan",
+        "group": "you"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "group": "work",
+    "count": 1,
+    "projects": [
+     {
+      "id": "project-23",
+      "rows": [
+       {
+        "key": "project-23/ravenry:paaaaaaf",
+        "group": "work"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "group": "wait",
+    "count": 1,
+    "projects": [
+     {
+      "id": "project-2",
+      "rows": [
+       {
+        "key": "project-2/ravenry:paaaaaac",
+        "group": "idle"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "group": "idle",
+    "count": 28,
+    "projects": [
+     {
+      "id": "project-4",
+      "rows": []
+     },
+     {
+      "id": "project-5",
+      "rows": []
+     },
+     {
+      "id": "project-6",
+      "rows": []
+     },
+     {
+      "id": "project-7",
+      "rows": []
+     },
+     {
+      "id": "project-8",
+      "rows": []
+     },
+     {
+      "id": "project-9",
+      "rows": []
+     },
+     {
+      "id": "project-10",
+      "rows": []
+     },
+     {
+      "id": "project-11",
+      "rows": []
+     },
+     {
+      "id": "project-12",
+      "rows": []
+     },
+     {
+      "id": "project-13",
+      "rows": []
+     },
+     {
+      "id": "project-14",
+      "rows": []
+     },
+     {
+      "id": "project-15",
+      "rows": []
+     },
+     {
+      "id": "project-16",
+      "rows": []
+     },
+     {
+      "id": "project-17",
+      "rows": []
+     },
+     {
+      "id": "project-18",
+      "rows": []
+     },
+     {
+      "id": "project-19",
+      "rows": []
+     },
+     {
+      "id": "project-20",
+      "rows": []
+     },
+     {
+      "id": "project-21",
+      "rows": []
+     },
+     {
+      "id": "project-22",
+      "rows": []
+     },
+     {
+      "id": "project-24",
+      "rows": []
+     },
+     {
+      "id": "project-25",
+      "rows": []
+     },
+     {
+      "id": "project-30",
+      "rows": []
+     },
+     {
+      "id": "project-26",
+      "rows": []
+     },
+     {
+      "id": "project-3",
+      "rows": []
+     },
+     {
+      "id": "project-1",
+      "rows": []
+     },
+     {
+      "id": "project-29",
+      "rows": []
+     },
+     {
+      "id": "project-28",
+      "rows": []
+     },
+     {
+      "id": "project-27",
+      "rows": []
+     }
+    ]
+   }
+  ]
+ }
+}

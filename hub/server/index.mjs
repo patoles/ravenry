@@ -1588,15 +1588,18 @@ async function tick() {
     const cpView = checkpointsView(projects);
     let workList = [];
     try { workList = works.finish(workPass, cpView); } catch (e) { console.error('works:', e.message); }
-    // The Desk's live sessions (server/works.mjs deskView): every session of
-    // no piece of work, once, and each project's status from both.
-    let deskList = { sessions: [], projects: [], counts: { working: 0, calls: 0, chat: 0, wait: 0 } };
-    try { deskList = works.deskView(projects, workList, cpView, { now, settings: { handbackHours: settings.handbackHours, ...registry.handoffSettings(settings) } }); } catch (e) { console.error('desk:', e.message); }
+    // The sidebar, ready to draw (server/sidebar.mjs): its sections, rows and
+    // order. Built before the Desk, which takes every group and count from it.
+    sidebar.withGroups(projects);
+    const marks = sidebar.marksOf(projects, cpView, { reviewFiles, now });
+    const sidebarView = sidebar.build(projects, { threshold: registry.handoffSettings(settings).handoffThreshold ?? 50, marks, now });
+    // The Desk's live sessions (server/works.mjs deskView): each session and
+    // project where the sidebar puts it, drawn the Desk's way.
+    let deskList = { sessions: [], projects: [], waits: [], counts: { ...sidebarView.counts } };
+    try { deskList = works.deskView(projects, workList, cpView, { now, sidebar: sidebarView, marks, settings: { handbackHours: settings.handbackHours, ...registry.handoffSettings(settings) } }); } catch (e) { console.error('desk:', e.message); }
     tp.mark('snapshot');
     if (!snapshot.generatedAt) console.log(`start: first state built, ${Date.now() - startlog.T0} ms after start`);
     snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };
-    // The sidebar, ready to draw (server/sidebar.mjs): its sections, rows and order.
-    sidebar.withGroups(projects);
     // Session names (server/sessionnames.mjs): the Mac app reads the table
     // again (GET /api/session-names) when the rev changes.
     try {
@@ -1605,8 +1608,7 @@ async function tick() {
       if (nameStore.dirty && (named || now - nameStore.savedAt > 60000)) sessionNames.save(nameStore);
     } catch (e) { console.error('session names:', e.message); }
     snapshot.sessionNames = { rev: nameStore.rev || 0 };
-    const marks = sidebar.marksOf(projects, snapshot.checkpoints, { reviewFiles, now });
-    snapshot.sidebar = sidebar.build(projects, { threshold: snapshot.settings.handoffThreshold ?? 50, marks, now });
+    snapshot.sidebar = sidebarView;
     // The feed for programs (server/feed.mjs, GET /api/feed: ravenry events),
     // only from a full read, so a session a partial one missed is not ended.
     if (fullRead) { try { feed.observe(projects, marks, now); } catch (e) { console.error('feed:', e.message); } }

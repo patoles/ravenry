@@ -292,11 +292,11 @@ check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
   check('desk reply: the pick taken', da.status === 200 && da.body.sent === 'No', da.text);
   check('desk reply: the dialog got down, down, Enter on "No"', JSON.stringify(D.log()) === JSON.stringify([{ key: 'down' }, { key: 'down' }, { picked: 'No', n: 3 }]), JSON.stringify(D.log()));
 
-  // A draft: no call; on its row; sent with Enter, only when the words are the ones shown.
+  // A draft: no question; in Needs you, as the board's sidebar puts it; sent with Enter, only when the words are the ones shown.
   const r = await deskRow(R.sf, (x) => x.draft === 'make the intro shorter');
-  check('desk: a half-typed draft is no call: on its row, the agent\'s recap never its words', !!r && r.group === 'idle' && r.ask === null && r.waitsWith === null && r.question === null, JSON.stringify(r));
-  const st1 = (await get('/api/state')).body.desk;
-  check('desk: a draft does not count as waiting', st1.counts.chat === st1.sessions.filter((x) => x.group === 'calls').length && !st1.sessions.some((x) => x.group === 'calls' && x.surfaceId === R.sf), JSON.stringify(st1.counts));
+  check('desk: a half-typed draft is no question: its own card, the agent\'s recap never its words', !!r && r.board === 'you' && r.group === 'draft' && r.ask === null && r.waitsWith === null && r.question === null && r.recap === null, JSON.stringify(r));
+  const st1 = (await get('/api/state')).body;
+  check('desk: its counts are the sidebar\'s, a draft in Needs you as there', JSON.stringify(st1.desk.counts) === JSON.stringify(st1.sidebar.counts) && st1.sidebar.sections.find((x) => x.group === 'you').projects.some((p) => p.rows.some((x) => x.surfaceId === R.sf)), JSON.stringify(st1.desk.counts) + ' ' + JSON.stringify(st1.sidebar.counts));
   const changed = await post('/api/desk/draft', { projectId: 'docs', surfaceId: R.sf, act: 'send', draft: 'make the intro longer' });
   check('desk draft: other words than the prompt holds are refused, nothing pressed', changed.status === 409 && /changed/.test(changed.body.error) && R.log().length === 0, changed.text);
   const sent = await post('/api/desk/draft', { projectId: 'docs', surfaceId: R.sf, act: 'send', draft: 'make the intro shorter' });
@@ -314,14 +314,15 @@ check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
   // Make it a piece of work, and the session told in one line.
   const listed = await until(async () => { const b = (await get('/api/state')).body; return b.desk && b.desk.sessions.find((x) => x.surfaceId === M.sf) ? b : null; }, 15000);
   const row = listed && listed.desk.sessions.find((x) => x.surfaceId === M.sf);
-  check('state.desk: a live session of no piece of work is listed once, with its group and Now line', !!row && row.project === 'docs' && ['moving', 'calls', 'idle', 'stale'].includes(row.group) && typeof row.now === 'string' && Array.isArray(row.checks) && !!listed.desk.counts && listed.desk.projects.some((x) => x.id === 'docs' && x.kind !== 'quiet'), JSON.stringify(listed && listed.desk).slice(0, 600));
+  check('state.desk: a live session of no piece of work is listed once, with its group and Now line', !!row && row.project === 'docs' && ['moving', 'calls', 'back', 'idle', 'stale'].includes(row.group) && typeof row.now === 'string' && Array.isArray(row.checks) && !!listed.desk.counts && listed.desk.projects.some((x) => x.id === 'docs' && x.kind !== 'quiet'), JSON.stringify(row).slice(0, 600));
   const none = await post('/api/works/make', { projectId: 'docs', surfaceId: M.sf, checks: ['  '] });
   const gone = await post('/api/works/make', { projectId: 'docs', surfaceId: 'ravenry:pnothere', checks: ['x'] });
   check('make: refused with no check, and for a session not on the board', none.status === 400 && gone.status === 404, `${none.status} ${gone.status}`);
   const mk = await post('/api/works/make', { projectId: 'docs', surfaceId: M.sf, checks: ['The intro reads in one minute', 'Every link in it works'] });
   check('make: a piece of work, from the person', mk.status === 200 && mk.body.ok && /^w/.test(mk.body.workId) && mk.body.checks === 2, mk.text);
-  const after = await until(async () => { const b = (await get('/api/state')).body; const w = b.works.find((x) => x.id === mk.body.workId); return w && !b.desk.sessions.some((x) => x.surfaceId === M.sf) ? { b, w } : null; }, 10000);
-  check('make: it is listed with its two checks frozen, the session under it and off the Desk\'s list', !!after && after.w.total === 2 && after.w.checks.every((x) => x.frozen && x.state === 'open') && after.w.sessions.some((x) => x.surfaceId === M.sf && x.how === 'session'), JSON.stringify(after && after.w).slice(0, 500));
+  // The session under it: off the Desk's lists, but where the board says it needs you (it handed back): there, with its piece of work.
+  const after = await until(async () => { const b = (await get('/api/state')).body; const w = b.works.find((x) => x.id === mk.body.workId); return w && b.desk.sessions.filter((x) => x.surfaceId === M.sf).every((x) => x.work === w.id && x.board === 'you') ? { b, w } : null; }, 10000);
+  check('make: it is listed with its two checks frozen, the session under it, on the Desk only where it needs you', !!after && after.w.total === 2 && after.w.checks.every((x) => x.frozen && x.state === 'open') && after.w.sessions.some((x) => x.surfaceId === M.sf && x.how === 'session'), JSON.stringify(after && after.w).slice(0, 500));
   // Read until whole: the board may be writing the brief at that moment.
   const inBrief = (m) => /- \[ \] Done when: The intro reads in one minute/.test(m) && /- \[ \] Done when: Every link in it works/.test(m) && /from a running session/.test(m);
   const md = (await until(async () => { const m = fs.readFileSync(path.join(T, 'docs', 'BRIEF.md'), 'utf8'); return inBrief(m) ? m : null; }, 5000)) || fs.readFileSync(path.join(T, 'docs', 'BRIEF.md'), 'utf8');
