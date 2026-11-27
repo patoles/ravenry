@@ -12,6 +12,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { hasTag, DEFERRED } from './handoff.mjs';
 import { isCardLine } from './cardanswer.mjs';
+import { isHubLine } from './nowline.mjs';
 
 // MC_CLAUDE_PROJECTS points a test server at fake transcripts.
 export const PROJECTS_DIR = process.env.MC_CLAUDE_PROJECTS || path.join(os.homedir(), '.claude', 'projects');
@@ -113,8 +114,14 @@ function fresh() {
     // `queue-operation` enqueue): when, never what. A card's answer
     // Ravenry typed is not one.
     lastQueuedAt: null,
+    // The person's own last message, its words and when (the Desk's "You
+    // asked"): a prompt or a queued message, never a line Ravenry typed
+    // (server/nowline.mjs isHubLine).
+    lastAsk: null,
     lastTurnEndAt: null, lastActivityAt: null,
     lastTool: null, lastToolAt: null,
+    // The last tool call's result came back (null while it runs).
+    lastToolDoneAt: null,
     lastInterruptAt: null,
     recap: null, recapAt: null, title: null, cwd: null,
     turns: [],
@@ -143,7 +150,10 @@ function feed(r, text) {
     if (rec.type === 'last-prompt' && rec.lastPrompt) r.lastPrompt = rec.lastPrompt;
     // The person typed while the agent worked: queued, read once the turn
     // can take it. A task's notification queues the same way, as a tag.
-    if (rec.type === 'queue-operation' && rec.operation === 'enqueue' && at && typeof rec.content === 'string' && rec.content.trim() && !/^\s*</.test(rec.content) && !hasTag(rec.content) && !isCardLine(rec.content)) r.lastQueuedAt = at;
+    if (rec.type === 'queue-operation' && rec.operation === 'enqueue' && at && typeof rec.content === 'string' && rec.content.trim() && !/^\s*</.test(rec.content) && !hasTag(rec.content) && !isCardLine(rec.content)) {
+      r.lastQueuedAt = at;
+      if (!isHubLine(rec.content)) r.lastAsk = { text: rec.content.trim().slice(0, 4000), at };
+    }
     if (rec.type === 'system' && rec.subtype === 'away_summary' && rec.content) { r.recap = String(rec.content); r.recapAt = at; }
     if (rec.type === 'system' && rec.subtype === 'turn_duration') {
       r.lastTurnEndAt = at;
@@ -169,8 +179,9 @@ function feed(r, text) {
             // Words before a tool call are not its last reply.
             r.reply = null; r.replyOpen = false;
             const d = c.input && (c.input.description || c.input.prompt && String(c.input.prompt).split('\n')[0] || c.input.command);
-            r.lastTool = { name: c.name, what: d ? String(d).slice(0, 200) : null };
+            r.lastTool = { name: c.name, what: d ? String(d).slice(0, 200) : null, id: c.id || null };
             r.lastToolAt = at;
+            r.lastToolDoneAt = null;
           }
         }
       }
@@ -181,6 +192,8 @@ function feed(r, text) {
       const isToolResult = Array.isArray(c) && c.some((x) => x.type === 'tool_result');
       if (at && (isToolResult || isRealPrompt(rec))) r.lastActivityAt = at;
       if (!rec.isMeta) r.replyOpen = false;
+      // The last tool call's result: it no longer runs.
+      if (isToolResult && r.lastTool && !r.lastToolDoneAt && c.some((x) => x.type === 'tool_result' && (!r.lastTool.id || x.tool_use_id === r.lastTool.id))) r.lastToolDoneAt = at || r.lastActivityAt || 'done';
       // Esc mid-turn writes this and no Stop hook runs (docs/STATE-RULES.md).
       if (at && /^\[Request interrupted by user/.test(textOf(c).trim())) r.lastInterruptAt = at;
       if (isRealPrompt(rec)) {
@@ -188,6 +201,7 @@ function feed(r, text) {
         const t = textOf(rec.message.content).trim();
         if (t) { r.lastPrompt = t; turnAsk = t; }
         if (!isCardLine(t)) r.lastPersonPromptAt = at;
+        if (t && !isHubLine(t)) r.lastAsk = { text: t.slice(0, 4000), at };
       }
     }
   }

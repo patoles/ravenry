@@ -265,6 +265,9 @@ func init() {
 		{name: "checks", group: "Decisions", args: "CHECK...", summary: "when the person asks you for your done-when (Give it a done-when on their Desk types the ask into your session): send the outcome and 3 to 6 checks a checker could prove; they land on the Desk as lines the person edits and sets. Only the session that was asked, from its own pane", flags: []flagDoc{
 			{"outcome", valueFlag, "TEXT", "the outcome, in one sentence (required)"},
 		}, run: cmdChecks},
+		{name: "next", group: "Decisions", args: "TEXT", summary: "when the next step is the person's (quit the app and open it again, try a build): say it in one line; it shows on their Desk under Needs you next until they write to you or your turn ends on a card. From your own pane", flags: []flagDoc{
+			{"clear", boolFlag, "", "take it back: nothing waits on the person"},
+		}, run: cmdNext},
 		{name: "review", group: "Decisions", args: "reply ID TEXT", summary: "answer the person's review comment on your work (the id is in the comment, rc...): your words join its thread, where they read them; prints the reply's id", run: cmdReview},
 		// Agents
 		{name: "agents", group: "Agents", summary: "the agent state of every pane", run: cmdAgents},

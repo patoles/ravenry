@@ -47,6 +47,7 @@ import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
 import * as gates from './gates.mjs';
 import { derive, checksOf, oneLine, hm } from './planfmt.mjs';
 import * as side from './sidebar.mjs';
+import { busyWords } from './nowline.mjs';
 
 export const FILE = path.join(RAVENRY_HOME, 'works.json');
 
@@ -363,11 +364,11 @@ export function finish(pass, checkpoints = []) {
 // the dialog's own question. Never the agent's recap or headline: that is
 // the Now line, or a handed-back session's `recap`, not something asked.
 //
-// Its Now line is the best words the hub already has: for a working session
-// its words.headline, which the hub keeps live while the turn runs (the last
-// tool call's description, else the terminal's busy line, else the
-// transcript's title: server/state.mjs describe); for one at rest its
-// headline (its last message), else its topic. No new collector.
+// Its Now line is the best words the hub already has (nowLine): for a
+// working session what it does now, never its title (server/nowline.mjs);
+// for one at rest its headline (its last message), else its topic. A
+// working session's row also carries what the person asked it, what it made
+// since and what it said they do next (soFarOf).
 //
 // Each project's status is the sidebar's too: `group`, the first section it
 // sits in (you, work, wait, idle), with `n` its rows there and `counts` its
@@ -412,13 +413,22 @@ export function liveForDesk(s) {
   return !!s && !s.program && !s.handed && s.state !== 'handed' && s.state !== 'none' && s.live !== false;
 }
 
+// Its Now line. A working session's is what it does (server/nowline.mjs
+// nowOf, carried on its words by server/state.mjs describe): its terminal's
+// busy line when that names a step, else what it last wrote this turn, else
+// the tool it runs; never its title (2026-11-27: the Desk said the title
+// again while the session packaged a release). Nothing known: empty, and the
+// client says it works. A session at rest: its last message, else its topic.
 function nowLine(s) {
   const w = s.words || {};
   const head = String(w.headline || '').replace(/\s+/g, ' ').trim();
-  // "Working" is describe()'s own word when it has nothing to say: not a line.
-  // A terminal's busy line without its timer: "Tilting the hull… (1m 42s · esc to interrupt)" says "Tilting the hull".
-  const live = head.replace(/\s*\([^()]*esc to interrupt[^()]*\)\s*$/i, '').replace(/(?:…|\.\.\.)$/, '').trim();
-  if (s.state === 'working') return live && live !== 'Working' ? { text: live, from: 'live' } : { text: s.topic || '', from: 'topic' };
+  if (s.state === 'working') {
+    const n = w.now;
+    if (n && n.text) return { text: n.text, from: n.from, at: n.at || null, tool: n.tool || null };
+    // Words from before the Now line was carried: the terminal's line without its timer; "Working" is no line.
+    const live = busyWords(head);
+    return { text: live, from: live ? 'live' : '', at: (n && n.at) || null, tool: (n && n.tool) || null };
+  }
   const last = head.replace(/^Last:\s*/, '');
   if (last) return { text: last, from: 'headline' };
   return { text: s.topic || '', from: 'topic' };
@@ -455,8 +465,14 @@ function dialogLines(lines, question) {
  * surfaceId)`: a session's whole last reply from its transcript (the
  * tick's own read), for a Back to you row. `draftOf(surfaceId)`: the
  * done-when a session drafted when asked (server/checkdrafts.mjs view).
+ * `soFarOf(projectId, surfaceId)`: for a working session (Moving), what the
+ * person last asked it and the card they answered after, what it made since
+ * (its commits, picks and decisions), and what it said the person does next
+ * (server/sessionsofar.mjs): { asked, made, commits }. `nextOf(surfaceId)`:
+ * what a session said the person does next (server/sessionnext.mjs view),
+ * on any session's row; the Desk shows it for a working one.
  */
-export function deskView(projects, list = [], checkpoints = [], { now = Date.now(), settings = {}, sidebar = null, marks = null, replyOf = null, draftOf = null } = {}) {
+export function deskView(projects, list = [], checkpoints = [], { now = Date.now(), settings = {}, sidebar = null, marks = null, replyOf = null, draftOf = null, soFarOf = null, nextOf = null } = {}) {
   const idleMs = (Number(settings.handbackHours) || 36) * H;
   const open = (checkpoints || []).filter((c) => c && c.state === 'open');
   const mk = marks || side.marksOf(projects, checkpoints, { now });
@@ -527,6 +543,20 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
         // And its whole last reply, as Markdown, from its transcript (capped: replyCut).
         ...(() => { const r = group === 'back' && !s.program && replyOf ? capReply(replyOf(p.id, s.surfaceId)) : null; return { reply: r ? r.text : null, replyCut: !!(r && r.cut) }; })(),
         now: nl.text, nowFrom: nl.from,
+        // A working session (the desk6 picture A): when its Now line's words
+        // were written, and the tool it runs now, said under the line.
+        nowAt: group === 'moving' ? nl.at || null : null,
+        nowTool: group === 'moving' ? nl.tool || null : null,
+        // What the person last asked it (their own words, quoted short) and the
+        // card they answered after, and what it made since: only for a working
+        // session. What it said the person does next (`ravenry next`): any row.
+        ...(() => {
+          const f = group === 'moving' && !s.program && soFarOf ? soFarOf(p.id, s.surfaceId) || {} : {};
+          return { asked: f.asked || null, made: f.made || [], commits: f.commits || 0 };
+        })(),
+        next: !s.program && nextOf ? nextOf(s.surfaceId) || null : null,
+        // A working session in a Ravenry pane can be stopped from the Desk (Esc in its pane, POST /api/keys).
+        canStop: group === 'moving' && !s.program && String(s.surfaceId || '').startsWith('ravenry:'),
         since: s.since || null, startedAt: s.startedAt || null,
         model: s.modelName || s.modelShort ? { name: s.modelName || null, short: s.modelShort || null } : null,
         context: s.ctx ? { pct: Math.round(s.ctx.pct), threshold: settings.handoffEnabled === false ? null : threshold } : null,

@@ -378,6 +378,32 @@ check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
   check('desk: the board logged the ask and the answer, never the words', /desk: asked ravenry:\S+ of \S+ to draft its done-when/.test(boardLog) && /desk: ravenry:\S+ sent its done-when, 3 checks/.test(boardLog) && !/glossary explains/.test(boardLog));
   const stop = await post('/api/desk/draft-checks', { projectId: 'docs', surfaceId: K.sf, act: 'stop' });
   check('draft-checks stop: the draft forgotten, nothing typed', stop.status === 200 && stop.body.stopped === true && !!(await deskRow(K.sf, (r) => r.drafted === null && r.checks.length === 0)) && K.log().filter((x) => x.submitted).length === 1, stop.text);
+
+  // Needs you next (server/sessionnext.mjs): the session says what the person does next with `ravenry next` from its
+  // own pane; it lands on its row of state.desk. From outside every pane, or from a pane with no session on the board,
+  // refused (403). Taken back with --clear; done with once the person writes to it again.
+  const NX = 'When the build is ready, open it and try the intro page';
+  const N = await standIn({ said: 'The intro page is built.', run: [
+    { when: '^What is next', argv: [BIN, 'next', NX], env: { RAVENRY_HUB_URL: base } },
+    { when: '^Say it, then take it back', argv: ['/bin/sh', '-c', `'${BIN}' next 'Open the build'; sleep 4; '${BIN}' next --clear`], env: { RAVENRY_HUB_URL: base } },
+  ] });
+  await deskRow(N.sf, () => true);
+  const nOut = await post('/api/desk/next', { text: 'From outside' });
+  check('next: from outside every pane, refused (403)', nOut.status === 403 && /own pane/.test(nOut.body.error), nOut.text);
+  const nOther = (await dc2.request('pane.new', { command: ['/bin/sh', '-c', `RAVENRY_HUB_URL='${base}' '${BIN}' next 'Not my session'; echo "nother=$?"; exec sleep 60`], cwd: DOCS, cols: 200, rows: 10 })).pane;
+  panes.push(nOther.id);
+  await dc2.request('pane.wait', { pane: nOther.id, text: 'nother=', since: 0, timeout_ms: 20000 }).catch(() => {});
+  const nScreen = (await dc2.request('pane.capture', { pane: nOther.id })).lines.map((l) => l.text).join('\n');
+  check('next: from a pane with no session on the board, refused, and no row carries it', /Only a session on the board/.test(nScreen) && nScreen.includes('nother=1') && !(await get('/api/state')).body.desk.sessions.some((x) => x.next), nScreen.trim().slice(0, 300));
+  await post('/api/desk/reply', { projectId: 'docs', surfaceId: N.sf, text: 'What is next?' });
+  const nr = await deskRow(N.sf, (r) => r.next && r.next.text === NX);
+  check('next: from the session\'s own pane, on its row, with when; on no other row', !!nr && !!Date.parse(nr.next.at) && (await get('/api/state')).body.desk.sessions.filter((x) => x.next).length === 1, JSON.stringify(nr && nr.next));
+  check('next: the board logged it, never its words', /desk: ravenry:\S+ said what the person does next/.test(boardLog) && !boardLog.includes(NX));
+  await post('/api/desk/reply', { projectId: 'docs', surfaceId: N.sf, text: 'Thanks, opening it now' });
+  check('next: done with once the person writes to it again', !!(await deskRow(N.sf, (r) => r.next === null)));
+  await post('/api/desk/reply', { projectId: 'docs', surfaceId: N.sf, text: 'Say it, then take it back' });
+  check('next: said again from its pane', !!(await deskRow(N.sf, (r) => r.next && r.next.text === 'Open the build')));
+  check('next: --clear takes it back', !!(await deskRow(N.sf, (r) => r.next === null)) && !!(await until(async () => N.log().find((x) => x.when === '^Say it, then take it back' && x.ran === 0 && /Taken back/.test(x.out)), 15000)), JSON.stringify(N.log().slice(-1)));
   for (const id of panes) dc2.request('pane.close', { pane: id }).catch(() => {});
   dc2.close();
 }

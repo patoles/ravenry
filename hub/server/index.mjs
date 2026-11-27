@@ -63,6 +63,9 @@ import * as planner from './planner.mjs';
 import * as planrun from './planrun.mjs';
 import * as works from './works.mjs';
 import * as checkdrafts from './checkdrafts.mjs';
+import * as sessionnext from './sessionnext.mjs';
+import * as sofar from './sessionsofar.mjs';
+import { askOf, isHubLine } from './nowline.mjs';
 import { HOME_OVERRIDE, SCRATCH_DATA, repoTmpPaths, inRepoTmp, hubBind, testData } from './home.mjs';
 import * as testphone from './testphone.mjs';
 import * as tailnet from './tailnet.mjs';
@@ -1360,7 +1363,7 @@ function sessionWords(project, waitingOn, s, now) {
   const st = SESSION_TO_PROJECT[s.st.state] || 'idle';
   if (s.program) { const w = programs.words(s.program); return { state: st, line: w.line, headline: w.headline, quick: [], question: null, dialog: null, draft: null }; }
   const w = describe({ ...project, waitingOn }, s, st, now);
-  return { state: st, line: w.line, headline: w.headline, quick: w.quick, question: w.question, dialog: w.dialog || null, draft: w.draft || null };
+  return { state: st, line: w.line, headline: w.headline, quick: w.quick, question: w.question, dialog: w.dialog || null, draft: w.draft || null, ...(w.now ? { now: w.now } : {}) };
 }
 
 function age(now, iso) {
@@ -1609,7 +1612,44 @@ async function tick() {
         if (checkdrafts.prune((sf) => keep.has(sf))) console.log('desk: a done-when draft forgotten, its session gone or made a piece of work');
       } catch (e) { console.error('desk: drafts:', e.message); }
     }
-    try { deskList = works.deskView(projects, workList, cpView, { now, sidebar: sidebarView, marks, replyOf, draftOf: checkdrafts.view, settings: { handbackHours: settings.handbackHours, ...registry.handoffSettings(settings) } }); } catch (e) { console.error('desk:', e.message); }
+    // What a session said the person does next (`ravenry next`, server/
+    // sessionnext.mjs): done with once the person wrote to it after, or a
+    // turn that ended after it left a card open; forgotten once its session
+    // leaves the Desk (only on a tick that read every tab).
+    const tabOf = (pid, sf) => boardTabs.find((x) => x.project.id === pid && x.s.surfaceId === sf);
+    try {
+      const openPanes = new Set(cpView.filter((c) => c.state === 'open').map((c) => c.surfaceId).filter(Boolean));
+      for (const sf of sessionnext.surfaces()) {
+        const b = boardTabs.find((x) => x.s.surfaceId === sf);
+        const t = b && b.s.transcript;
+        if (t && sessionnext.settle(sf, { askAt: t.lastAsk && t.lastAsk.at, turnEndAt: t.lastTurnEndAt, cardOpen: openPanes.has(sf) })) console.log(`desk: ${sf}'s next step done with, the person wrote to it or a card stands for it`);
+      }
+      if (fullRead) {
+        const keep = new Set(projects.flatMap((pr) => pr.sessions.filter((x) => works.liveForDesk(x)).map((x) => x.surfaceId)));
+        if (sessionnext.prune((sf) => keep.has(sf))) console.log('desk: a next step forgotten, its session gone');
+      }
+    } catch (e) { console.error('desk: next steps:', e.message); }
+    // A working session's You asked and Made so far (server/sessionsofar.mjs):
+    // from its transcript as this tick read it, its cards, the decisions it
+    // recorded and the commits in its folder (git read in the background).
+    let cardsAll = null, ledger = null;
+    const soFarOf = (pid, sf) => {
+      const b = tabOf(pid, sf);
+      const t = b && b.s.transcript;
+      const ask = askOf(t);
+      if (!ask) return { asked: null, made: [], commits: 0 };
+      const machine = b ? sessionMachine(b.s) : null;
+      const pane = machine ? null : paneOfSurface(sf);
+      if (!cardsAll) cardsAll = checkpoints.list({ all: true });
+      const cards = pane ? cardsAll.filter((c) => c.pane === pane && !c.machine) : [];
+      if (!ledger) ledger = decisions.load();
+      const wt = worktrees.bySurface(sf);
+      const folder = machine ? null : (t && t.cwd) || (wt && wt.folder) || (b && b.project.folder) || null;
+      const commits = folder ? sofar.commitsSince(folder, ask.at, { onChange: () => { wantTick = true; setTimeout(tick, 30); } }) || [] : [];
+      const m = sofar.madeSoFar({ askAt: ask.at, commits, cards, decisions: ledger, pane });
+      return { asked: { text: ask.text, at: ask.at, then: sofar.thenCard(cards, ask.at) }, made: m.items, commits: m.commits };
+    };
+    try { deskList = works.deskView(projects, workList, cpView, { now, sidebar: sidebarView, marks, replyOf, draftOf: checkdrafts.view, soFarOf, nextOf: sessionnext.view, settings: { handbackHours: settings.handbackHours, ...registry.handoffSettings(settings) } }); } catch (e) { console.error('desk:', e.message); }
     tp.mark('snapshot');
     if (!snapshot.generatedAt) console.log(`start: first state built, ${Date.now() - startlog.T0} ms after start`);
     snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };
@@ -3586,6 +3626,8 @@ function assistantOf(projectId, surfaceId, raw) {
 // `by` says who typed it, for the pane's input log (server/ravenryd.mjs):
 // the composer, the phone, a page's button, a plan's answer, a review
 // comment. Every caller relays a person's own words or answer.
+// Who types the person's own words into a session (sendMessage's `by`).
+const PERSON_WORDS = new Set(['composer', 'phone', 'desk']);
 async function sendMessage({ projectId, surfaceId, text, paths, choice, prefill = false, by = null }) {
   const at = await sessionTab(projectId, surfaceId, by);
   if (!at.ok) return at;
@@ -3625,6 +3667,7 @@ async function sendMessage({ projectId, surfaceId, text, paths, choice, prefill 
       return { ok: false, status: r.status, error: r.error };
     }
     console.log(`choose: "${r.sent}" taken in ${project.id} (${r.keys.join(' ')}; menu ${r.after})`);
+    if (PERSON_WORDS.has(by)) sessionnext.drop(surfaceId);
     return { ok: true, delivered: 'now', sent: r.sent, after: r.after };
   }
   const msg = withPaths(text, paths);
@@ -3638,6 +3681,9 @@ async function sendMessage({ projectId, surfaceId, text, paths, choice, prefill 
   const asked = msg;
   const typed = await asst.typeMessage(kind, tab, msg, { bashOn, where });
   if (!typed.ok) return typed;
+  // The person wrote to it: what it said they do next is done with
+  // (server/sessionnext.mjs). Not for a line Ravenry types for them.
+  if (PERSON_WORDS.has(by) && !isHubLine(msg) && sessionnext.drop(surfaceId)) console.log(`desk: ${surfaceId}'s next step done with, the person wrote to it`);
   wantTick = true;
   return { ok: true, delivered: screen.working ? 'after its current step' : 'now', sent: asked };
 }
@@ -4520,6 +4566,35 @@ async function deskChecks(req, res) {
   return sendJson(res, 200, { ok: true, checks: d.checks.length, outcome: d.outcome });
 }
 
+// What a session says the person does next (`ravenry next "..."`, or
+// `--clear`, server/sessionnext.mjs). Open to programs, but only from the
+// pane of a session on the board: the caller's pane as `ravenryd peer`
+// judges it, never a pane the body names. It shows on the Desk under Needs
+// you next; nothing runs.
+//   POST /api/desk/next  { text } or { clear: true }
+async function deskNext(req, res) {
+  let body;
+  try { body = await jsonBody(req, 2e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  const caller = (await person.callerPane(req, term.ravenryBin())).pane;
+  const NOT = 'Only a session on the board can say what the person does next, from its own pane: run ravenry next there.';
+  if (!caller || caller === '?') return sendJson(res, 403, { error: NOT });
+  let found = null;
+  for (const pr of snapshot.projects || []) for (const x of pr.sessions || []) if (!found && works.liveForDesk(x) && paneOfSurface(x.surfaceId) === caller) found = { pr, x };
+  if (!found) return sendJson(res, 403, { error: NOT });
+  const sf = found.x.surfaceId;
+  if (body && body.clear === true) {
+    const had = sessionnext.drop(sf);
+    if (had) console.log(`desk: ${sf} took back its next step`);
+    wantTick = true; setTimeout(tick, 30);
+    return sendJson(res, 200, { ok: true, cleared: true, had });
+  }
+  let v;
+  try { v = sessionnext.set(found.pr.id, sf, body && body.text); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
+  console.log(`desk: ${sf} said what the person does next`);
+  wantTick = true; setTimeout(tick, 30);
+  return sendJson(res, 200, { ok: true, cleared: false, next: v });
+}
+
 // The pane a session runs in: its own (a Ravenry tab), else its worktree's.
 function paneOfSurface(surfaceId) {
   if (term.kindOf(surfaceId) === 'ravenry') return surfaceId.slice('ravenry:'.length);
@@ -5172,6 +5247,7 @@ async function handleRequest(req, res) {
       if (p.startsWith('/api/plan/')) return planWrite(req, res, p);
       if (p.startsWith('/api/works/')) return worksWrite(req, res, p);
       if (p === '/api/desk/checks') return deskChecks(req, res);
+      if (p === '/api/desk/next') return deskNext(req, res);
       if (p.startsWith('/api/desk/')) return deskWrite(req, res, p);
       if (p.startsWith('/api/pages/')) return pagesWrite(req, res, p);
       if (await phaseD(req, res, p) !== false) return;

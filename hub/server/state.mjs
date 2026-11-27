@@ -3,6 +3,7 @@
 // up in docs/STATE-RULES.md; keep the two in step.
 
 import { suggestedAnswers } from './answers.mjs';
+import { nowOf } from './nowline.mjs';
 
 const H = 3600 * 1000;
 
@@ -287,7 +288,12 @@ export function describe(project, primary, state, now) {
     }
   } else if (state === 'work') {
     const tool = t && t.lastTool && t.lastTool.what && age(now, t.lastToolAt) < 15 * 60000 ? t.lastTool.what : null;
-    out.headline = tool || (sc && sc.busyLine) || (t && t.title) || 'Working';
+    // What it does now (server/nowline.mjs nowOf): its busy line when that
+    // names a step, else what it last wrote this turn, else its tool; never
+    // its title (2026-11-27). "Working" only when nothing says more.
+    const n = nowOf(t, sc && sc.busyLine, { now, since: st && st.since });
+    out.headline = n.text || 'Working';
+    out.now = n;
     out.line = (t && t.title) || tool || (sc && sc.busyLine) || '';
   } else if (state === 'wait') {
     out.headline = 'Waiting on ' + project.waitingOn;

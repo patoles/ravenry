@@ -216,6 +216,10 @@ person never needs to come back to your chat.
   hand), one argument each. They land on the Desk for the person to edit
   and set; only draft them, and wait for their word before you work on them.
   It works only from your own pane, for the ask typed into your session.
+- **When the next step is the person's** (quit the app and open it again,
+  try the build, look at a result once you are done), say it in one line:
+  ` + "`ravenry next \"WHAT THEY DO NEXT\"`" + `. It shows on their Desk under Needs
+  you next until they write to you; ` + "`ravenry next --clear`" + ` takes it back.
 - **Pictures, not words, for a look.** ` + "`ravenry pick \"Which header?\" --variant A=a.png --variant B=b.html --variant C=pane:$id`" + `
   shows 2 to 4 variants and waits; it prints the label they picked, then
   ` + "`region x y w h`" + ` (the part they circled, fractions of the picture) and

@@ -12,6 +12,7 @@
 //     "run": { "when": "<a regex>", "argv": ["<program>", "<arg>", ...], "env": { ... } } }
 // `run`: a line submitted that matches `when` makes it run that command from
 // its pane, as a Claude would run `ravenry checks` (logged: { "ran": <exit code>, "out": "<its output>" }).
+// A list of them: the first whose `when` matches runs.
 // The log: { "submitted": "<the prompt's text>" } on Enter at the prompt,
 // { "picked": "<label>", "n": <number> } on Enter in the dialog, and
 // { "key": "up" | "down" | "backspace" } for those keys.
@@ -55,9 +56,10 @@ process.stdin.on('data', (b) => {
     if (c === '\r' || c === '\n') {
       if (dialog) { log({ picked: dialog.options[dialog.at], n: dialog.at + 1 }); dialog = null; } else {
         log({ submitted: typed });
-        if (st.run && new RegExp(st.run.when).test(typed)) {
-          const r = spawnSync(st.run.argv[0], st.run.argv.slice(1), { env: { ...process.env, ...(st.run.env || {}) }, encoding: 'utf8', timeout: 20000 });
-          log({ ran: r.status, out: String(r.stdout || '') + String(r.stderr || '') });
+        const run = (Array.isArray(st.run) ? st.run : st.run ? [st.run] : []).find((x) => new RegExp(x.when).test(typed));
+        if (run) {
+          const r = spawnSync(run.argv[0], run.argv.slice(1), { env: { ...process.env, ...(run.env || {}) }, encoding: 'utf8', timeout: 20000 });
+          log({ ran: r.status, out: String(r.stdout || '') + String(r.stderr || ''), when: run.when });
         }
         typed = '';
       }

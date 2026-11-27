@@ -213,7 +213,7 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   check('desk: its model, its context against its hand-off line', lw.model.name === 'Opus 5.5' && lw.model.short === 'Opus' && lw.context.pct === 58 && lw.context.threshold === 70);
   check('desk: the hand-off it came from', lw.origin && lw.origin.topic === 'Chord prototype build' && lw.origin.at === ago(2880), JSON.stringify(lw.origin));
   const busyLine = works.deskView([ticked({ id: 'b', name: 'b', sessions: [sess({ surfaceId: 'ravenry:bb', topic: 'Hull', state: 'working', words: { headline: 'Tilting the hull… (1m 42s · esc to interrupt)' } }), sess({ surfaceId: 'ravenry:bc', topic: 'Quiet one', state: 'working', words: { headline: 'Working' } })] })], [], [], { now: NOW });
-  check('desk: a terminal\'s busy line without its timer; no words: its topic', busyLine.sessions[0].now === 'Tilting the hull' && busyLine.sessions[1].now === 'Quiet one' && busyLine.sessions[1].nowFrom === 'topic', busyLine.sessions.map((x) => x.now).join(' | '));
+  check('desk: a terminal\'s busy line without its timer; no words: no line, never its title', busyLine.sessions[0].now === 'Tilting the hull' && busyLine.sessions[1].now === '' && busyLine.sessions[1].nowFrom === '', busyLine.sessions.map((x) => x.now).join(' | '));
   check('desk: no done-when to start from (the hub holds none for a session)', Array.isArray(lw.checks) && lw.checks.length === 0);
   const lq = by(LQ.surfaceId), ld = by(LD.surfaceId);
   check('desk: a question asked in its chat is a call, with words.question', lq.group === 'calls' && lq.ask === 'question' && lq.question === 'Keep coyote time at 120 ms, or try 90 ms?' && lq.waitsWith === lq.question);
@@ -269,6 +269,136 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   check('make: its plan says where it came from', mo.log.some((l) => /from a running session/.test(l.text)) && mo.steps.every((x) => x.kind === 'done'));
   const dv2 = works.deskView(projects2, ml, [], { now: NOW, settings: { handbackHours: 36 } });
   check('make: the session moves under it, off the Desk\'s session list', !dv2.sessions.some((x) => x.surfaceId === S0.surfaceId) && dv2.sessions.length === 8);
+}
+
+// ---------------------------------------------------------------- a working session's panel (the desk6 picture A)
+// Its Now line is what it does, never its title; You asked is the person's own
+// last message, never a line Ravenry typed; Made so far, its commits since that
+// message, its picks and its decisions; Needs you next, what it said with
+// `ravenry next`, until the person writes to it or its turn ends on a card.
+{
+  const nl = await import('../server/nowline.mjs');
+  const { describe } = await import('../server/state.mjs');
+  const { readTranscript } = await import('../server/transcript.mjs');
+  const checkdrafts = await import('../server/checkdrafts.mjs');
+  const cardanswer = await import('../server/cardanswer.mjs');
+  const sofar = await import('../server/sessionsofar.mjs');
+  const next = await import('../server/sessionnext.mjs');
+  const { execFileSync } = await import('node:child_process');
+  const NOW = Date.parse('2026-11-27T20:44:00Z');
+  const at = (m) => new Date(NOW - m * 60000).toISOString();
+
+  // nowOf: a spinner word says nothing; what it wrote this turn; the tool it runs, under it.
+  const t1 = { title: 'Ravenry brief hand-off', lastPromptAt: at(106), lastText: 'Packaging 0.1.85. Then I tell you to quit and reopen.', lastTextAt: at(6), lastTool: { name: 'Bash', what: 'Bump, package, stage and verify 0.1.85', id: 't1' }, lastToolAt: at(5), lastToolDoneAt: null };
+  const n1 = nl.nowOf(t1, 'Pondering… (6m 2s · esc to interrupt)', { now: NOW });
+  check('now: a spinner word is no line; its words this turn are, its running tool under them', n1.text === 'Packaging 0.1.85.' && n1.from === 'said' && n1.tool === 'Bump, package, stage and verify 0.1.85' && n1.at === at(6), JSON.stringify(n1));
+  const n2 = nl.nowOf({ ...t1, lastTextAt: at(200) }, '', { now: NOW });
+  check('now: words from before the last prompt are not what it does now: its tool is', n2.text === 'Bump, package, stage and verify 0.1.85' && n2.from === 'tool' && n2.tool === null, JSON.stringify(n2));
+  const n3 = nl.nowOf({ ...t1, lastTextAt: at(200), lastToolDoneAt: at(4) }, 'Working', { now: NOW });
+  check('now: a tool that finished is not said as running', n3.tool === null && n3.text === 'Bump, package, stage and verify 0.1.85', JSON.stringify(n3));
+  const n4 = nl.nowOf({ title: 'Ravenry brief hand-off', lastPromptAt: at(60) }, 'Working', { now: NOW });
+  check('now: nothing known: no line, never the title', n4.text === '' && n4.from === '', JSON.stringify(n4));
+  const n5 = nl.nowOf(t1, 'Testing the detector on the strums… (41m 12s · esc to interrupt)', { now: NOW });
+  check('now: a busy line that names a step, without its timer, its tool still under it', n5.text === 'Testing the detector on the strums' && n5.from === 'live' && n5.tool === 'Bump, package, stage and verify 0.1.85', JSON.stringify(n5));
+  check('now: a version or a file name does not end its sentence', nl.firstSentence('Bumped to 0.1.85 in app.log and **packaged** it. Next the notes.') === 'Bumped to 0.1.85 in app.log and packaged it.');
+  // The board's and the phone's line for a working session: the same, never the title.
+  const dw = describe({}, { transcript: t1, screen: { busyLine: 'Working' }, st: { state: 'working', since: at(106) } }, 'work', NOW);
+  check('describe: a working session\'s headline is what it does, never its title', dw.headline === 'Packaging 0.1.85.' && dw.now.tool === 'Bump, package, stage and verify 0.1.85', JSON.stringify(dw));
+  const dq = describe({}, { transcript: { title: 'Ravenry brief hand-off' }, screen: {}, st: { state: 'working' } }, 'work', NOW);
+  check('describe: nothing to say: "Working", not the title', dq.headline === 'Working', dq.headline);
+  // The Desk's row: the Now line, when, the tool; the topic never.
+  const ws = { live: true, handed: false, working: true, surfaceId: 'ravenry:rv', topic: 'Ravenry brief hand-off', state: 'working', since: at(106), words: { headline: dw.headline, now: dw.now } };
+  const wq = { ...ws, surfaceId: 'cmux:q1', words: { headline: 'Working', now: { text: '', from: '', at: at(60), tool: null } } };
+  const dvw = works.deskView([{ id: 'rv', name: 'Ravenry', state: 'work', primary: 'ravenry:rv', sessions: [ws, wq], brief: null }], [], [], { now: NOW,
+    soFarOf: (pid, sf) => (sf === 'ravenry:rv' ? { asked: { text: 'Better now, what\'s next?', at: at(106), then: null }, made: [{ kind: 'commit', hash: '9ad2647', text: 'Hub: a session drafts its own done-when', at: at(17) }], commits: 1 } : null),
+    nextOf: (sf) => (sf === 'ravenry:rv' ? { text: 'Quit Ravenry and reopen it', at: at(30) } : null) });
+  const rv = dvw.sessions.find((x) => x.surfaceId === 'ravenry:rv'), q1 = dvw.sessions.find((x) => x.surfaceId === 'cmux:q1');
+  check('desk: a working row\'s Now line is what it does, with when and its tool', rv.group === 'moving' && rv.now === 'Packaging 0.1.85.' && rv.nowFrom === 'said' && rv.nowAt === at(6) && rv.nowTool === 'Bump, package, stage and verify 0.1.85', JSON.stringify(rv));
+  check('desk: a working row with nothing to say has no line, never its title', q1.now === '' && q1.now !== q1.title && dvw.sessions.every((x) => x.now !== x.title), JSON.stringify(q1));
+  check('desk: a working row carries You asked, Made so far and Needs you next', rv.asked.text === 'Better now, what\'s next?' && rv.made.length === 1 && rv.commits === 1 && rv.next.text === 'Quit Ravenry and reopen it' && q1.asked === null && q1.made.length === 0 && q1.next === null);
+  check('desk: Stop it now only for a working session in a Ravenry pane', rv.canStop === true && q1.canStop === false);
+  const notMoving = works.deskView([{ id: 'rv', name: 'Ravenry', sessions: [{ ...ws, state: 'handback', working: false, since: at(3) }], brief: null }], [], [], { now: NOW, soFarOf: () => { throw new Error('asked for a row at rest'); } });
+  check('desk: a session at rest is not asked for any of it, and keeps its look', notMoving.sessions[0].group !== 'moving' && notMoving.sessions[0].asked === null && notMoving.sessions[0].canStop === false && notMoving.sessions[0].nowTool === null);
+
+  // You asked: the person's own last message, from the transcript; never a card's answer, the done-when ask or the make line.
+  check('hub lines: the done-when ask, the make line and a card\'s answer are Ravenry\'s, the person\'s words are not', nl.isHubLine(checkdrafts.ASK_LINE) && nl.isHubLine(works.makeLine('Chords', 'BRIEF.md')) && nl.isHubLine(cardanswer.lineFor({ id: 'cabcdefg', kind: 'pick', title: 'Which panel?', state: 'answered', answer: { pick: { label: 'A' } } }))
+    && !nl.isHubLine('Better now, what\'s next?') && !nl.isHubLine('Draft a done-when for the docs yourself'));
+  const TR = path.join(MC, 'ask.jsonl');
+  const rec = (type, m, o = {}) => JSON.stringify({ type, cwd: MC, sessionId: 's', timestamp: at(m), ...o });
+  const user = (m, text) => rec('user', m, { message: { role: 'user', content: text } });
+  const asst = (m, content) => rec('assistant', m, { message: { model: 'claude-opus-5-5', content, usage: { input_tokens: 1, output_tokens: 1 } } });
+  fs.writeFileSync(TR, [user(120, 'Earlier ask'), user(106, 'Better now, what\'s next?'), asst(100, [{ type: 'text', text: 'Sending pictures.' }]),
+    user(38, cardanswer.lineFor({ id: 'cabcdefg', kind: 'pick', title: 'Which panel?', state: 'answered', answer: { pick: { label: 'A' } } })),
+    user(30, checkdrafts.ASK_LINE), user(20, works.makeLine('Chords', 'BRIEF.md')),
+    asst(6, [{ type: 'text', text: 'Packaging 0.1.85.' }, { type: 'tool_use', id: 'tu9', name: 'Bash', input: { command: './package.sh', description: 'Bump, package, stage and verify 0.1.85' } }])].join('\n') + '\n');
+  const tr = readTranscript(TR);
+  const ask = nl.askOf(tr);
+  check('asked: the person\'s own last message, never a line Ravenry typed after it', ask && ask.text === 'Better now, what\'s next?' && ask.at === at(106), JSON.stringify(tr.lastAsk));
+  check('transcript: the tool it runs has no result yet', nl.runningTool(tr) === 'Bump, package, stage and verify 0.1.85' && tr.lastToolDoneAt === null);
+  fs.appendFileSync(TR, rec('user', 5, { message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu9', content: 'ok' }] } }) + '\n' + JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: at(4), content: 'Also bump the phone app' }) + '\n');
+  const tr2 = readTranscript(TR);
+  check('transcript: its result ends it; a message the person queued while it worked is what they asked last', nl.runningTool(tr2) === null && !!tr2.lastToolDoneAt && nl.askOf(tr2).text === 'Also bump the phone app' && nl.askOf(tr2).at === at(4), JSON.stringify(tr2.lastAsk));
+  const long = nl.askOf({ lastAsk: { text: 'word '.repeat(80), at: at(1) } });
+  check('asked: quoted short', long.text.length <= nl.ASK_MAX && long.text.endsWith('...') && long.cut === true);
+
+  // The card answered after it.
+  const cards = [
+    { id: 'c1', kind: 'pick', state: 'answered', pane: 'p1', created_at: at(70), variants: [1, 2, 3, 4], answer: { at: at(38), pick: { label: 'A', note: 'Agreed. "make it a piece of work" not sure about that formulation though' } } },
+    { id: 'c0', kind: 'ask', state: 'answered', pane: 'p1', created_at: at(200), answer: { at: at(150), option: 'Yes' } },
+    { id: 'c2', kind: 'secret', state: 'answered', pane: 'p1', created_at: at(10), answer: { at: at(9) } },
+    { id: 'c3', kind: 'pick', state: 'open', pane: 'p1', created_at: at(2), variants: [1] },
+  ];
+  const then = sofar.thenCard(cards, at(106));
+  check('asked: then the card answered after it, a pick with its note; a secret never', then && then.kind === 'pick' && then.label === 'A' && then.note.startsWith('Agreed.') && then.at === at(38), JSON.stringify(then));
+  check('asked: no card answered after it: none', sofar.thenCard(cards, at(30)) === null && sofar.thenCard([{ ...cards[1] }], at(106)) === null);
+
+  // Made so far: commits since the person's message, in the session's folder (git, in the background).
+  const G = path.join(MC, 'repo');
+  fs.mkdirSync(G, { recursive: true });
+  const git = (args, when) => execFileSync('git', ['-C', G, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com', ...(when ? { GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when } : {}) }, encoding: 'utf8' });
+  git(['init', '-q']);
+  const iso = (d) => new Date(d).toISOString();
+  const T0 = Date.now() - 3 * 3600000;
+  for (const [i, msg] of [[0, 'Before you asked'], [1, 'Hub: a session drafts its own done-when'], [2, 'Mac: the panel asks it, Set these checks'], [3, 'Version 0.1.85']]) {
+    fs.writeFileSync(path.join(G, `f${i}`), msg);
+    git(['add', '.']);
+    git(['commit', '-q', '-m', msg], iso(T0 + i * 1800000));
+  }
+  const askedAt = iso(T0 + 900000);
+  const read = await sofar.readCommits(G, askedAt);
+  check('made: the commits since the person\'s message, oldest first, with their hash and time', read.map((c) => c.subject).join('|') === 'Hub: a session drafts its own done-when|Mac: the panel asks it, Set these checks|Version 0.1.85' && read.every((c) => /^[0-9a-f]{7,}$/.test(c.hash) && Date.parse(c.at) > Date.parse(askedAt)), JSON.stringify(read));
+  check('made: not a repository: none', (await sofar.readCommits(MC + '/nowhere', askedAt)).length === 0);
+  sofar._reset();
+  let changed = 0;
+  const first = sofar.commitsSince(G, askedAt, { onChange: () => changed++ });
+  for (let i = 0; i < 50 && changed === 0; i++) await new Promise((r) => setTimeout(r, 50));
+  const second = sofar.commitsSince(G, askedAt);
+  check('made: read in the background: none at first, the list once git answers, the tick told', first === null && changed === 1 && second && second.length === 3, `${changed} ${JSON.stringify(second)}`);
+  const decs = [{ id: 'd1', quote: 'Variant A', at: at(37), by: 'agent', recorded_by: { pane: 'p1' } }, { id: 'd2', quote: 'Not this session', at: at(37), by: 'agent', recorded_by: { pane: 'p9' } }, { id: 'd3', quote: 'Before', at: at(200), by: 'agent', recorded_by: { pane: 'p1' } }, { id: 'd4', quote: 'By the person', at: at(30), by: 'person' }];
+  const m = sofar.madeSoFar({ askAt: at(106), commits: [{ hash: 'aaaaaaa', at: at(130), subject: 'old' }, { hash: '9ad2647', at: at(17), subject: 'Hub: a session drafts its own done-when' }], cards, decisions: decs, pane: 'p1' });
+  check('made: its commits since, its picks, the decisions it recorded; nothing from before, from another pane or by the person', JSON.stringify(m.items.map((x) => x.kind + ':' + (x.hash || x.n || x.text))) === JSON.stringify(['commit:9ad2647', 'pick:4', 'pick:1', 'decision:Variant A']) && m.commits === 1, JSON.stringify(m.items));
+  check('made: nothing since: empty', sofar.madeSoFar({ askAt: at(1), commits: [], cards, decisions: decs, pane: 'p1' }).items.length === 0);
+
+  // Needs you next: kept per session; done with when the person writes after, or a turn that ended after it left a card open.
+  next._reset();
+  const sAt = at(10);
+  next.set('rv', 'ravenry:rv', '  When 0.1.85 is ready,\n quit Ravenry and reopen it  ', sAt);
+  check('next: kept on one line, per session', JSON.stringify(next.view('ravenry:rv')) === JSON.stringify({ text: 'When 0.1.85 is ready, quit Ravenry and reopen it', at: sAt }) && next.view('ravenry:other') === null);
+  next._reset();
+  check('next: survives a restart', next.view('ravenry:rv')?.text === 'When 0.1.85 is ready, quit Ravenry and reopen it' && (fs.statSync(next.FILE).mode & 0o777) === 0o600);
+  let threw = null;
+  try { next.set('rv', 'ravenry:rv', '   '); } catch (e) { threw = e; }
+  let threw2 = null;
+  try { next.set('rv', 'ravenry:rv', 'x'.repeat(301)); } catch (e) { threw2 = e; }
+  check('next: empty or over 300 bytes refused (400), the old one kept', threw && threw.status === 400 && threw2 && threw2.status === 400 && next.view('ravenry:rv')?.at === sAt);
+  check('next: an ask from before it, or a turn that ended with no card open, keeps it', !next.settle('ravenry:rv', { askAt: at(20), turnEndAt: at(5), cardOpen: false }) && !!next.view('ravenry:rv'));
+  check('next: a turn ended before it, with a card open, keeps it', !next.settle('ravenry:rv', { askAt: at(20), turnEndAt: at(12), cardOpen: true }) && !!next.view('ravenry:rv'));
+  check('next: the turn ended after it on a card: done with', next.settle('ravenry:rv', { askAt: at(20), turnEndAt: at(5), cardOpen: true }) && next.view('ravenry:rv') === null);
+  next.set('rv', 'ravenry:rv', 'Try the build', sAt);
+  check('next: the person wrote to it after: done with', next.settle('ravenry:rv', { askAt: at(2) }) && next.view('ravenry:rv') === null);
+  next.set('rv', 'ravenry:rv', 'Try the build', sAt);
+  next.set('ch', 'ravenry:ch', 'Strum the six chords', sAt);
+  check('next: forgotten once its session leaves; taken back with drop', next.prune((sf) => sf === 'ravenry:ch') === 1 && next.view('ravenry:rv') === null && next.drop('ravenry:ch') === true && next.drop('ravenry:ch') === false);
 }
 
 console.log(failed ? `\n${failed} failed, ${passed} passed` : `\nall ${passed} passed`);
