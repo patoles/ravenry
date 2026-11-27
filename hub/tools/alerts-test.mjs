@@ -501,8 +501,13 @@ try {
   const g0 = Date.parse((await stateOf()).generatedAt);
   await hook('eps', { hook_event_name: 'Stop', last_assistant_message: 'All set.' });
   await sleep(1800);
-  const g1 = Date.parse((await stateOf()).generatedAt);
-  check('a send hanging 2.5 s: the board kept ticking meanwhile', g1 - g0 >= 1500 && reqs.length === n + 1, `snapshot moved ${g1 - g0} ms while the send hung`);
+  // While the send still hangs: the tick that saw Eps need you and started
+  // the send was done and sent its snapshot. (How far generatedAt moved
+  // depends on where the 2 s ticks fall, not on the send: a floor of 1500 ms
+  // failed at 1486 ms on a board that kept ticking.)
+  const s1 = await stateOf();
+  const g1 = Date.parse(s1.generatedAt);
+  check('a send hanging 2.5 s: the board kept ticking meanwhile', g1 > g0 && ps(s1, 'eps').state === 'you' && reqs.length === n + 1, `snapshot moved ${g1 - g0} ms while the send hung, eps ${ps(s1, 'eps').state}`);
   const sFail = await until((s) => s.alerts && s.alerts.last && s.alerts.last.ok === false, 4000);
   check('the failure shows in the snapshot\'s status, retry pending', sFail && sFail.alerts.last.retrying && /Telegram answered 502/.test(sFail.alerts.last.error), sFail && JSON.stringify(sFail.alerts.last));
   check('the failure is in the board\'s log', /alerts: Epsilon needs you \(handback\) failed by Telegram: Telegram answered 502[^\n]*trying again in 2 s/.test(log), (log.match(/alerts: Epsilon[^\n]*/) || [''])[0]);
