@@ -7,7 +7,8 @@
 //   card shows the reply's first lines with its bold drawn bold, about four
 //   lines cut with a fade, Read it all, the field, Open its chat quiet;
 //   Read it all opens the panel with the whole reply, scrolling, the field
-//   and Return sends it, Open its chat, Give it a done-when and the context.
+//   and Return sends it, Open its chat, Give it a done-when (one line) and
+//   the context.
 // - Three Back to you cards (a 40-line, a 6-line and a 12-line reply) drawn
 //   by the Desk from a state of its own at 1440 x 900: each card as tall as
 //   the next, the three on screen with Moving starting below them.
@@ -56,9 +57,7 @@ extension SelfTestBoard {
         settle(0.3)
         check("desk_reply_panel_scrolled_to_end", well.map { visible($0.doc, "Say which track and I will lay it in.", in: $0.scroll) } == true)
         deskShot("desk-9-reply-panel-end.png")
-        // Give it a done-when: one line, opened on a press into the checks to write.
-        if let r = d.rows["doneWhen:\(reel)"] { r.press() }
-        check("desk_reply_panel_done_when_opens", wait(3) { d.fields["check:\(reel):0"] != nil && d.buttons["make:\(reel)"] != nil && d.detailReply != nil })
+        // Give it a done-when stays one line here (a press asks the session: deskSessions, once the reel is answered).
         d.select(session: nil)
         settle(0.3)
         return reply

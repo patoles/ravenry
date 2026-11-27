@@ -1186,6 +1186,8 @@ if (SCREEN === 'pickvideo') { for (let i = 0; i < 30 && !/EXIT/.test((() => { tr
 if (SCREEN === 'cards') for (const a of Object.values(AGENTS).flat()) { try { a.seen = fs.readFileSync(a.out, 'utf8').trim(); } catch { a.seen = ''; } }
 const deskAgent = DESK ? deskAgentResult(DESK_R) : null;
 const deskSent = DESK ? deskTyped(hub, DESK_SF) : null;
+// The line Give it a done-when types into a session (hub/server/checkdrafts.mjs ASK_LINE).
+const DESK_ASK = /^Draft a done-when for your current work: the outcome in one sentence, and 3 to 6 checks .* ravenry checks --outcome /;
 deskReactStop?.();
 hub.stop();
 daemon?.kill();
@@ -1205,8 +1207,10 @@ if (DESK) {
     { name: 'desk_dialog_answered_with_its_keys', ok: JSON.stringify(deskSent['site-builder']?.keys) === JSON.stringify(['enter']), detail: JSON.stringify(deskSent['site-builder']) },
     { name: 'desk_draft_sent_as_typed', ok: JSON.stringify(deskSent['letter-press']?.sent) === JSON.stringify(['add the footer to every page, not just the first']) && deskSent['letter-press']?.typed === '', detail: JSON.stringify(deskSent['letter-press']) },
     // Back to you's card, then the session's detail: both typed into it.
-    { name: 'desk_back_and_detail_replies_reached_its_session', ok: JSON.stringify(deskSent['reel-maker']?.sent) === JSON.stringify(['Put the music on the second track', 'Fade the music out at the end']), detail: JSON.stringify(deskSent['reel-maker']) },
-    { name: 'desk_made_session_told_one_line', ok: (deskSent['chord-lab']?.sent || []).length === 1 && /^Your done-when checks are now in the plan ".+" in BRIEF\.md\. Prove each one there, with a Proof line under it\.$/.test(deskSent['chord-lab'].sent[0]), detail: JSON.stringify(deskSent['chord-lab']) },
+    { name: 'desk_back_and_detail_replies_reached_its_session', ok: JSON.stringify((deskSent['reel-maker']?.sent || []).slice(0, 2)) === JSON.stringify(['Put the music on the second track', 'Fade the music out at the end']), detail: JSON.stringify(deskSent['reel-maker']) },
+    // Give it a done-when: one line typed into the session, asking it to draft its checks (then Write them myself on reel-maker).
+    { name: 'desk_done_when_ask_reached_its_session', ok: (deskSent['reel-maker']?.sent || []).length === 3 && DESK_ASK.test(deskSent['reel-maker'].sent[2]) && DESK_ASK.test((deskSent['chord-lab']?.sent || [])[0] || ''), detail: JSON.stringify({ reel: deskSent['reel-maker'], chord: deskSent['chord-lab'] }) },
+    { name: 'desk_made_session_told_one_line', ok: (deskSent['chord-lab']?.sent || []).length === 2 && /^Your done-when checks are now in the plan ".+" in BRIEF\.md\. Prove each one there, with a Proof line under it\.$/.test(deskSent['chord-lab'].sent[1]), detail: JSON.stringify(deskSent['chord-lab']) },
   ]) { r.checks.push(c); if (!c.ok) r.failed++; }
 }
 if (PROOFS) {

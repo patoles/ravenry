@@ -33,15 +33,17 @@
 //   others, its own small section, with what it waits on; Idle, the
 //   board's, idle for days folded into one line. Selected, its detail says
 //   what it is, its Now line, a field to say something to it, why it cannot
-//   be accepted, and offers a done-when: the checks the person writes, then
-//   Make it a piece of work. The projects column takes each project's
+//   be accepted, and offers a done-when: Give it a done-when asks the
+//   session to draft one (the desk5 picture A), its outcome and checks come
+//   back as lines the person edits (or writes themselves), then Set these
+//   checks makes it a piece of work. The projects column takes each project's
 //   status from the sidebar too (Needs you, Working, Waiting on others in
 //   the board's purple, then Idle with how long, then Quiet), and "N wait
 //   for you" is the board's Needs you count.
 //
 // The Desk decides nothing: it reads state.works, state.desk and
 // state.checkpoints (hub/server/works.mjs) and posts the person's answers,
-// replies, Accept, Reopen and Make it a piece of work.
+// replies, Accept, Reopen, the ask for a done-when and Set these checks.
 
 import AppKit
 
@@ -181,6 +183,34 @@ enum DK {
         return v
     }
     static func small(_ s: String, _ c: String = "tx2", _ size: CGFloat = 12, _ w: NSFont.Weight = .regular) -> NSTextField { fixedLabel(s, Fonts.pt(size, w), c) }
+    /// A tag in a colour, ringed: "asking the session", "drafted by the session".
+    static func chip(_ s: String, _ c: String, icon: String? = nil) -> NSView {
+        let b = boxed(hstack([icon.map { Icon($0, c, size: 11) }, fixedLabel(s, Fonts.pt(11.5, .medium), c)], spacing: 4), fill: nil, ring: c, radius: 5,
+                      insets: NSEdgeInsets(top: 2, left: 7, bottom: 2, right: 7))
+        b.setContentHuggingPriority(.required, for: .horizontal)
+        b.setContentCompressionResistancePriority(.required, for: .horizontal)
+        b.setAccessibilityElement(true)
+        b.setAccessibilityLabel(s)
+        return b
+    }
+    /// Where a line came from, small and grey ("drafted").
+    static func srcTag(_ s: String) -> NSView {
+        let b = boxed(fixedLabel(s, Fonts.pt(11, .medium), "tx3"), fill: "card2", radius: 4, insets: NSEdgeInsets(top: 1, left: 6, bottom: 1, right: 6))
+        b.setContentHuggingPriority(.required, for: .horizontal)
+        b.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return b
+    }
+    /// A grey bar where a check will be, while the session drafts.
+    static func ghost(_ w: CGFloat) -> NSView {
+        let bar = Box(fill: "card2", radius: 5)
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.heightAnchor.constraint(equalToConstant: 12).isActive = true
+        bar.widthAnchor.constraint(equalToConstant: w).isActive = true
+        let r = hstack([fixedLabel("○", Fonts.pt(13, .bold), "tx3"), bar, spring()], spacing: 8)
+        r.alignment = .centerY
+        r.setAccessibilityElement(false)
+        return r
+    }
     /// "22 min ago", "just now".
     static func ago(_ iso: String?) -> String {
         let a = When.ago(iso)
@@ -227,7 +257,7 @@ final class DeskDashTag: NSView {
 }
 
 /// A one-line field that tells each change and its Return (a call's own words).
-final class DeskField: NSTextField, NSTextFieldDelegate {
+class DeskField: NSTextField, NSTextFieldDelegate {
     var onChange: ((String) -> Void)?
     var onSubmit: ((String) -> Void)?
     init(_ placeholder: String, value: String = "") {
@@ -259,6 +289,74 @@ final class DeskField: NSTextField, NSTextFieldDelegate {
         let b = boxed(self, fill: "input", ring: "sep", radius: 8, insets: NSEdgeInsets(top: 8, left: 11, bottom: 8, right: 11))
         b.ringsOnFocus = true
         return b
+    }
+}
+
+/// A field whose words wrap at its width and grow it, line by line (a drafted check, an outcome): Return still
+/// ends the line, as in a one-line field.
+final class DeskWrapField: DeskField {
+    private var lastWidth: CGFloat = 0
+    override init(_ placeholder: String, value: String = "") {
+        super.init(placeholder, value: value)
+        cell?.usesSingleLineMode = false
+        cell?.isScrollable = false
+        cell?.wraps = true
+        cell?.lineBreakMode = .byWordWrapping
+        lineBreakMode = .byWordWrapping
+        setContentHuggingPriority(.init(1), for: .horizontal)
+        setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .vertical)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var intrinsicContentSize: NSSize {
+        let w = bounds.width > 20 ? bounds.width - 4 : 400
+        let text = (currentEditor()?.string ?? stringValue).isEmpty ? (placeholderString ?? " ") : (currentEditor()?.string ?? stringValue)
+        let r = (text as NSString).boundingRect(with: NSSize(width: w, height: 10000), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font ?? Fonts.pt(13)])
+        return NSSize(width: NSView.noIntrinsicMetric, height: max(ceil(r.height) + 2, ceil((font ?? Fonts.pt(13)).boundingRectForFont.height)))
+    }
+    override func layout() {
+        super.layout()
+        if abs(bounds.width - lastWidth) > 0.5 { lastWidth = bounds.width; invalidateIntrinsicContentSize() }
+    }
+    override func controlTextDidChange(_ n: Notification) {
+        invalidateIntrinsicContentSize()
+        super.controlTextDidChange(n)
+    }
+}
+
+/// "8 s", "2 min": how long since a moment, counting while it is on screen.
+final class DeskSince: NSTextField {
+    let since: String
+    private var timer: Timer?
+    init(_ iso: String, size: CGFloat = 12, color: String = "tx3") {
+        since = iso
+        super.init(frame: .zero)
+        isBordered = false; drawsBackground = false; isEditable = false; isSelectable = false
+        font = Fonts.pt(size)
+        textColor = Design.color(color)
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        tick()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    static func words(_ iso: String) -> String {
+        guard let d = When.date(iso) else { return "" }
+        let s = max(0, Int(When.now().timeIntervalSince(d)))
+        if s < 60 { return "\(s) s" }
+        let m = s / 60
+        return m < 60 ? "\(m) min" : "\(m / 60) h"
+    }
+    private func tick() { stringValue = DeskSince.words(since) }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        timer?.invalidate()
+        timer = nil
+        guard window != nil else { return }
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+        tick()
     }
 }
 
@@ -297,12 +395,25 @@ final class DeskView: Box {
     /// Sessions being made pieces of work now, and the piece of work made, to select once the hub lists it.
     private var making: Set<String> = []
     private var pendingWork: String?
+    /// A done-when the session drafts (Give it a done-when asks it; state.desk `drafted`), by session: the ask being
+    /// posted now; the ask as the hub answered it, until a state carries it; an ask stopped here (its askedAt, so the
+    /// hub's copy until its next tick is not drawn); the answer whose lines were loaded into the fields; the outcome
+    /// as edited; the line being added; Write them myself; and the reply shown again in its panel (Read it all).
+    private var askPosting: Set<String> = []
+    private var localAsk: [String: DeskDraft] = [:]
+    private var stoppedAsk: [String: String] = [:]
+    private var draftLoaded: [String: String] = [:]
+    private var outcomeDrafts: [String: String] = [:]
+    private var addDrafts: [String: String] = [:]
+    private var writeOwn: Set<String> = []
+    private var replyShown: Set<String> = []
     /// A state the self-test draws in place of the hub's (nil: the hub's, always, as the person sees it).
     var pinned: HubState? { didSet { signature = ""; update(current) } }
     /// The state the Desk draws: the hub's.
     var current: HubState? { pinned ?? host?.hub.state }
-    /// The detail is a session's last reply: wider, so the reply reads well (the desk4 picture D).
-    private var detailWide = false
+    /// The detail's width: a session's last reply wider, so it reads well (the desk4 picture D), and wider again
+    /// while its done-when is written (the desk5 picture A).
+    private var detailW: CGFloat = 356
     private let top = Box(fill: "sheet")
     /// The projects column, the main column and Talk below the column (read by the self-test).
     let nav = StackScroll(spacing: 18, insets: NSEdgeInsetsZero)
@@ -320,6 +431,8 @@ final class DeskView: Box {
     private(set) var buttons: [String: RButton] = [:]
     private(set) var rows: [String: DeskPress] = [:]
     private(set) var fields: [String: DeskField] = [:]
+    /// The "N of M proven" of each piece of work in Moving, by work (read by the self-test).
+    private(set) var provenLabels: [String: NSTextField] = [:]
     /// The replies' previews on the Back to you cards, by card, and the detail's whole reply (read by the self-test).
     private(set) var folds: [String: DeskFold] = [:]
     private(set) var detailReply: DeskWell?
@@ -357,7 +470,7 @@ final class DeskView: Box {
         let talkH: CGFloat = 46
         talk.frame = NSRect(x: p + 4, y: H - p - talkH, width: nw, height: talkH)
         nav.frame = NSRect(x: p + 4, y: y0, width: nw, height: max(10, H - y0 - p - (talkH > 0 ? talkH + 12 : 0)))
-        let dw: CGFloat = detailShown ? (detailWide ? 440 : 356) : 0
+        let dw: CGFloat = detailShown ? detailW : 0
         if let d = detail { d.frame = NSRect(x: W - dw - 24, y: DeskView.barH + 20, width: dw, height: max(10, H - DeskView.barH - 44)) }
         let x0 = p + 4 + nw + p
         // Beside the detail: 20 between them; else to the right margin.
@@ -443,19 +556,21 @@ final class DeskView: Box {
         // A session just made a piece of work: that work selected once the hub lists it.
         if let pw = pendingWork, st.work(pw) != nil { selected = pw; selectedSession = nil; selectedCall = nil; pendingWork = nil; log.append("made \(pw): selected") }
         if let k = selectedSession, st.deskSession(k) == nil, pendingWork == nil { selectedSession = nil }
+        // A drafted done-when that arrived (or came again, after Ask again): its lines loaded into the fields once.
+        for x in allDs { loadDraft(x) }
         // The selected one may have left (accepted yesterday, its plan gone): the first, in one project.
         if let s = selected, st.work(s) == nil { selected = nil }
         if let c = selectedCall, !calls.contains(where: { $0["id"] as? String == c }) { selectedCall = nil }
         let sigObj: [String: Any] = ["w": allWs.map(\.raw), "c": allCalls.map { ["id": $0["id"] ?? "", "s": $0["state"] ?? "", "w": $0["workId"] ?? "", "v": (($0["variants"] as? [Any]) ?? []).count, "h": ($0["words"] as? [String: Any])?["head"] ?? ""] },
                                       "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
                                       "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
-                                      "ck": checkDrafts.mapValues { $0.count }]
+                                      "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted()]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
         signature = sig
         // The call with the keyboard keeps it when the Desk is drawn again.
         if let fe = window?.firstResponder as? NSTextView, let f = (fe.delegate as AnyObject?) as? DeskField, let k = fields.first(where: { $0.value === f })?.key { focusedCall = k } else { focusedCall = nil }
-        buttons = [:]; rows = [:]; fields = [:]; folds = [:]; detailReply = nil
+        buttons = [:]; rows = [:]; fields = [:]; folds = [:]; detailReply = nil; provenLabels = [:]
         buildTop(st, ws, calls, ds)
         buildTalk()
         nav.set(navAll(st, allWs, allCalls, allDs))
@@ -463,7 +578,7 @@ final class DeskView: Box {
         buildTrace(st, ws)
         detail?.removeFromSuperview()
         detail = nil
-        detailWide = false
+        detailW = 356
         if detailShown, let d = detailView(st, calls) { detail = d; d.translatesAutoresizingMaskIntoConstraints = true; addSubview(d) }
         needsLayout = true
         layoutSubtreeIfNeeded()
@@ -566,6 +681,11 @@ final class DeskView: Box {
         if st.desk {
             let x = st.deskStatus[pid] ?? [:]
             let n = (x["n"] as? NSNumber)?.intValue ?? 0
+            // Its one session asked for its done-when, drafting it: said so, the project where the board puts it.
+            if n <= 1, st.deskSessions.contains(where: { $0.project == pid && askingDraft($0) != nil }) {
+                let rank: Int = ["you": 0, "work": 1, "wait": 2, "idle": 5][x["kind"] as? String ?? ""] ?? 6
+                return (t("desk.drafting"), "work", rank, x["idleSince"] as? String)
+            }
             let since = x["idleSince"] as? String
             let ready = x["ready"] as? Bool ?? false
             switch x["kind"] as? String ?? "quiet" {
@@ -907,7 +1027,12 @@ final class DeskView: Box {
     /// A piece of work in Moving: its proof so far, its Now line, how long since it started, its model.
     private func movingLine(_ w: HubWork) -> NSView {
         var items: [NSView?] = [DK.dot(w.state == "you" ? "you" : "work"), fixedLabel(w.title, Fonts.pt(13.5, .semibold), "tx"), DK.tag(w.projectName)]
-        if w.total > 0 { items.append(DK.small(t("desk.proven", ["n": "\(w.proven)", "of": "\(w.total)"]), "ok", 12.5, .medium)) }
+        // Green only once every check is proven; until then the second text colour, as the rest of the line.
+        if w.total > 0 {
+            let p = DK.small(t("desk.proven", ["n": "\(w.proven)", "of": "\(w.total)"]), w.proven >= w.total ? "ok" : "tx2", 12.5, .medium)
+            provenLabels[w.id] = p
+            items.append(p)
+        }
         // One that waits on another: the chip says why it is not moving, in place of its Now line.
         if let wo = w.waitsOn { items.append(DK.waitsChip(wo.title)); items.append(spring()) } else { items.append(yields(label(w.line, Fonts.pt(13), "tx2"))) }
         if let at = w.startedAt { items.append(DK.small(When.ago(at), "tx3", 12)) }
@@ -923,7 +1048,8 @@ final class DeskView: Box {
     private func sessionLine(_ x: HubDeskSession) -> NSView {
         let busy = x.group == "moving"
         var items: [NSView?] = [DK.dot(busy ? "work" : "idle"), fixedLabel(x.title, Fonts.pt(13.5, .semibold), busy ? "tx" : "tx2"), DK.tag(x.projectName), DK.dashTag(t("desk.noDoneWhen"))]
-        items.append(yields(label(x.now, Fonts.pt(13), busy ? "tx2" : "tx3")))
+        // Asked for its done-when and not answered yet: it says so, in place of what it does.
+        if let d = askingDraft(x) { items.append(yields(label(t("desk.draftingAsked", ["ago": DK.ago(d.askedAt)]), Fonts.pt(13, .medium), "work"))) } else { items.append(yields(label(x.now, Fonts.pt(13), busy ? "tx2" : "tx3"))) }
         if x.since != nil { items.append(DK.small(busy ? When.ago(x.since) : DK.ago(x.since), "tx3", 12)) }
         if busy { items.append(fixedLabel(x.modelShort ?? "", Fonts.pt(12, .semibold), "tx3")) }
         let h = hstack(items, spacing: 10)
@@ -994,7 +1120,18 @@ final class DeskView: Box {
             open = b
         }
         let tag: NSView = x.work.flatMap { st.work($0) }.map { DK.tag($0.title) } ?? DK.dashTag(t(x.program ? "desk.programTag" : "desk.sessionTag"))
+        // Asked for its done-when and not answered yet (the desk5 picture A1): that, in blue, in place of when.
+        if let d = askingDraft(x) {
+            let w = hstack([DK.dot("work", 7), DK.small(t("desk.draftingAsked", ["ago": DK.ago(d.askedAt)]), "work", 12, .medium)], spacing: 5)
+            return hstack([DK.tag(x.projectName), tag, w, spring(), open], spacing: 8)
+        }
         return hstack([DK.tag(x.projectName), tag, DK.small(when, "you", 12, .medium), spring(), open], spacing: 8)
+    }
+
+    /// The ask for its done-when, while the session drafts it (not answered, not stopped).
+    private func askingDraft(_ x: HubDeskSession) -> DeskDraft? {
+        if case .asking(let d) = doneWhenMode(x) { return d }
+        return nil
     }
 
     /// Open its chat, quiet: the shell icon and the words in the third text colour, a link all the same.
@@ -1143,7 +1280,7 @@ final class DeskView: Box {
             foot += [spring(), fixedLabel(t(w.sessions.count == 1 ? "desk.traceOne" : "desk.traceN", ["n": "\(w.sessions.count)"]), Fonts.pt(12), "tx3")]
             items.append(hstack(foot, spacing: 8))
         } else if let x = st.deskSession(selectedSession) {
-            if x.group == "back", x.reply != nil { detailWide = true; return replyDetail(st, x, close: close) }
+            if x.group == "back", x.reply != nil { return replyDetail(st, x, close: close) }
             return sessionDetail(st, x, close: close)
         } else if let id = selectedCall, let cp = calls.first(where: { $0["id"] as? String == id }) {
             items.append(hstack([DK.tag(projectName(st, cp["projectId"] as? String) ?? (cp["paneName"] as? String) ?? t("desk.noProject")), spring(), close], spacing: 6))
@@ -1166,14 +1303,15 @@ final class DeskView: Box {
     }
 
     /// A live session of no piece of work in detail: what it is, what it does now, why it cannot be accepted,
-    /// a done-when to give it (the person's checks, then Make it a piece of work), its context, Open its session.
+    /// a done-when to give it (Give it a done-when asks the session to draft one; the person edits it and sets it),
+    /// its context, Open its session. While a done-when is written the panel is wider, and its middle scrolls.
     private func sessionDetail(_ st: HubState, _ x: HubDeskSession, close: RButton) -> Box {
         var items: [NSView?] = []
         let busy = x.group == "moving"
         var head: [NSView?] = [DK.tag(x.projectName), DK.dashTag(t("desk.sessionTag")), spring()]
         if let m = x.modelName ?? x.modelShort { head.append(hstack([DK.dot(busy ? "work" : "tx3"), DK.small(m, "tx2", 12.5, .semibold)], spacing: 6)) }
         head.append(close)
-        items.append(hstack(head, spacing: 6))
+        let top = hstack(head, spacing: 6)
         items.append(DK.text(x.title, 17, "tx", .bold))
         var what = t("desk.sessionWhat", ["project": x.projectName])
         if let o = x.origin, let topic = o.topic, !topic.isEmpty { what += " " + t("desk.sessionOrigin", ["topic": topic, "ago": o.at.map { "\(DK.longAgo($0)) ago" } ?? ""]).replacingOccurrences(of: " .", with: ".") }
@@ -1196,82 +1334,336 @@ final class DeskView: Box {
         for v in answerItems(x, key: "say:\(x.key)", placeholder: x.group == "calls" && !x.options.isEmpty ? nil : t("desk.sayToSession")) { items.append(v) }
         items.append(DK.caps(t("desk.doneWhen")))
         items.append(DK.text(t("desk.sessionNoDoneWhen"), 12.5, "tx3"))
-        items.append(doneWhenBox(x))
+        let writing = doneWhenMode(x) != .none
+        items.append(doneWhenSection(x))
         if let pct = x.contextPct {
             items.append(DK.caps(t("desk.contextCaps")))
             let words = x.contextLine.map { t("desk.contextLine", ["pct": "\(pct)", "line": "\($0)"]) } ?? t("desk.contextOnly", ["pct": "\(pct)"])
             items.append(hstack([DK.Meter(CGFloat(pct), "tx2", width: 140), DK.small(words, "tx2"), spring()], spacing: 8))
         }
-        items.append(DK.filler())
+        if writing { detailW = 560 }
         let open = DK.button(t("desk.openSession"), .normal, big: false) { [weak self] in self?.log.append("open session \(x.key)"); self?.host?.openSession(x.key) }
         buttons["openSession"] = open
-        items.append(hstack([open, spring(), DK.small(t("desk.traceOne"), "tx3")], spacing: 8))
-        let b = DK.card(items, spacing: 12, fill: "sheet", ring: "tx3", radius: 16, pad: 20)
+        let foot = hstack([open, spring(), DK.small(t("desk.traceOne"), "tx3")], spacing: 8)
+        return detailCard(top, items, foot: foot, scroll: writing, a11y: t("desk.sessionDetailA11y"), pad: 20)
+    }
+
+    /// The detail's card: its head, its middle (scrolling when `scroll`, the done-when being written), its foot.
+    private func detailCard(_ head: NSView, _ middle: [NSView?], foot: NSView?, scroll: Bool, a11y: String, pad: CGFloat) -> Box {
+        var items: [NSView?] = [head]
+        if scroll {
+            let sc = StackScroll(spacing: 12, insets: NSEdgeInsets(top: 0, left: 0, bottom: 4, right: 0))
+            sc.translatesAutoresizingMaskIntoConstraints = false
+            sc.set(middle.compactMap { $0 })
+            sc.setContentHuggingPriority(.init(1), for: .vertical)
+            sc.setContentCompressionResistancePriority(.init(1), for: .vertical)
+            items.append(sc)
+        } else {
+            items += middle
+            items.append(DK.filler())
+        }
+        if let f = foot { items.append(f) }
+        let b = DK.card(items, spacing: 12, fill: "sheet", ring: "tx3", radius: 16, pad: pad)
         b.layer?.masksToBounds = false
         b.layer?.shadowColor = NSColor.black.cgColor
         b.layer?.shadowOpacity = 0.45
         b.layer?.shadowRadius = 24
-        b.setAccessibilityLabel(t("desk.sessionDetailA11y"))
+        b.setAccessibilityLabel(a11y)
         return b
     }
 
     /// A session that handed back, in detail (the desk4 picture D): its title, "Back to you, finished its turn N ago, its
     /// last reply:", the whole reply as Markdown, scrolling; at its foot the field to say what's next (Return sends it to
-    /// the session), Open its chat, Give it a done-when (one line, opened on a press) and its context.
+    /// the session), Open its chat, Give it a done-when (one line: a press asks the session to draft it) and its context.
+    /// While the done-when is written (the desk5 picture A) the reply makes room: one line says it is on its card,
+    /// and Read it all brings it back.
     private func replyDetail(_ st: HubState, _ x: HubDeskSession, close: RButton) -> Box {
         var head: [NSView?] = [DK.tag(x.projectName), x.work.flatMap { st.work($0) }.map { DK.tag($0.title) } ?? DK.dashTag(t("desk.sessionTag")), spring()]
         if let m = x.modelName ?? x.modelShort { head.append(hstack([DK.dot("tx3"), DK.small(m, "tx2", 12.5, .semibold)], spacing: 6)) }
         head.append(close)
-        let well = DeskWell(DocView(x.reply ?? "", dir: NSHomeDirectory(), canTick: false, size: 13, outline: false), note: x.replyCut ? t("desk.replyCutNote") : nil)
-        detailReply = well
         let key = "say:\(x.key)"
         let isBusy = busy.contains(key)
         let chat = quietChat(x)
         buttons["openSession"] = chat.button
-        var items: [NSView?] = [hstack(head, spacing: 6),
-                                DK.text(x.title, 17, "tx", .bold),
-                                hstack([fixedLabel(t("desk.backToYou"), Fonts.pt(12.5, .semibold), "you"), yields(label(t("desk.finishedTurnReply", ["ago": DK.ago(x.since)]), Fonts.pt(12.5), "tx2")), spring()], spacing: 6),
-                                well,
-                                field(key, t("desk.sayWhatsNext")) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) },
-                                hstack([DK.small(isBusy ? t("desk.sending") : t("desk.returnSends"), "tx3", 12), spring(), chat.view], spacing: 8)]
-        // Give it a done-when: one line until pressed (the reply keeps the room), then the checks as the session detail has them.
-        let have = (checkDrafts[x.key] ?? x.checks).contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        if doneWhenOpen.contains(x.key) || have {
-            items.append(doneWhenBox(x))
-        } else {
-            let row = hstack([Icon("plus", "work", size: 13), DK.small(t("desk.giveDoneWhen"), "tx", 13, .semibold), spring(), DK.small(t("desk.oneCheckALine"), "tx3")], spacing: 7)
-            let b = boxed(row, fill: "card", ring: "sep", radius: 10, insets: NSEdgeInsets(top: 9, left: 12, bottom: 9, right: 12))
-            let p = pressable(b, key: "doneWhen:\(x.key)") { [weak self] in
+        let writing = doneWhenMode(x) != .none && !replyShown.contains(x.key)
+        detailW = writing ? 560 : 440
+        var items: [NSView?] = [DK.text(x.title, 17, "tx", .bold)]
+        if writing {
+            let more = RButton(t("desk.readItAll"), .link) { [weak self] in
                 guard let self else { return }
-                self.doneWhenOpen.insert(x.key)
-                self.wantFocus = "check:\(x.key):0"
+                self.replyShown.insert(x.key); self.log.append("reply shown \(x.key)"); self.signature = ""; self.update(self.current)
+            }.sizedText(12.5)
+            buttons["replyShow:\(x.key)"] = more
+            items.append(hstack([fixedLabel(t("desk.backToYou"), Fonts.pt(12.5, .semibold), "you"), yields(label(t("desk.replyOnCard", ["ago": DK.ago(x.since)]), Fonts.pt(12.5), "tx2")), spring(), more], spacing: 6))
+            items.append(field(key, t("desk.sayWhatsNext")) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) })
+            if isBusy { items.append(DK.small(t("desk.sending"), "tx3", 12)) }
+        } else {
+            let well = DeskWell(DocView(x.reply ?? "", dir: NSHomeDirectory(), canTick: false, size: 13, outline: false), note: x.replyCut ? t("desk.replyCutNote") : nil)
+            detailReply = well
+            items += [hstack([fixedLabel(t("desk.backToYou"), Fonts.pt(12.5, .semibold), "you"), yields(label(t("desk.finishedTurnReply", ["ago": DK.ago(x.since)]), Fonts.pt(12.5), "tx2")), spring()], spacing: 6),
+                      well,
+                      field(key, t("desk.sayWhatsNext")) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) },
+                      hstack([DK.small(isBusy ? t("desk.sending") : t("desk.returnSends"), "tx3", 12), spring(), chat.view], spacing: 8)]
+        }
+        items.append(doneWhenSection(x))
+        var foot: NSView?
+        if let pct = x.contextPct {
+            let words = x.contextLine.map { t("desk.contextFoot", ["pct": "\(pct)", "line": "\($0)"]) } ?? t("desk.contextFootOnly", ["pct": "\(pct)"])
+            foot = hstack([DK.Meter(CGFloat(pct), "tx2", width: 120), DK.small(words, "tx2"), spring()], spacing: 8)
+        }
+        if !writing {
+            // As before: everything in one column, the reply's well taking the room.
+            let b = DK.card([hstack(head, spacing: 6)] + items + [foot], spacing: 12, fill: "sheet", ring: "tx3", radius: 16, pad: 20)
+            b.layer?.masksToBounds = false
+            b.layer?.shadowColor = NSColor.black.cgColor
+            b.layer?.shadowOpacity = 0.45
+            b.layer?.shadowRadius = 24
+            b.setAccessibilityLabel(t("desk.sessionDetailA11y"))
+            return b
+        }
+        return detailCard(hstack(head, spacing: 6), items, foot: foot, scroll: true, a11y: t("desk.sessionDetailA11y"), pad: 20)
+    }
+
+    // MARK: a done-when for a session (the desk5 picture A)
+
+    /// Where a session's done-when is: not given yet (one line, a press asks the session), the session asked and
+    /// drafting, its draft back as lines to edit, or the person's own lines (Write them myself).
+    enum DoneWhenMode: Equatable { case none, asking(DeskDraft), drafted(DeskDraft), own }
+
+    /// The session's draft as the Desk draws it: the hub's, else the ask just posted; none once stopped here.
+    private func draftOf(_ x: HubDeskSession) -> DeskDraft? {
+        let d = x.drafted ?? localAsk[x.key]
+        guard let d, stoppedAsk[x.key] != d.askedAt else { return nil }
+        return d
+    }
+
+    func doneWhenMode(_ x: HubDeskSession) -> DoneWhenMode {
+        if let d = draftOf(x), !writeOwn.contains(x.key) { return d.answeredAt != nil ? .drafted(d) : .asking(d) }
+        if writeOwn.contains(x.key) || doneWhenOpen.contains(x.key) || (checkDrafts[x.key] ?? []).contains(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) { return .own }
+        return .none
+    }
+
+    /// A draft that arrived (or came again): its lines and outcome into the fields, once per answer.
+    private func loadDraft(_ x: HubDeskSession) {
+        if let h = x.drafted, let l = localAsk[x.key], h.askedAt >= l.askedAt { localAsk[x.key] = nil }
+        guard let d = draftOf(x), let at = d.answeredAt, draftLoaded[x.key] != at, !writeOwn.contains(x.key) else { return }
+        draftLoaded[x.key] = at
+        checkDrafts[x.key] = d.checks
+        outcomeDrafts[x.key] = d.outcome ?? ""
+        addDrafts[x.key] = nil
+        log.append("drafted \(x.key): \(d.checks.count) checks")
+    }
+
+    /// The done-when, as its mode draws it.
+    private func doneWhenSection(_ x: HubDeskSession) -> NSView {
+        if replyShown.contains(x.key), doneWhenMode(x) != .none {
+            // The reply shown again: the done-when folded into its line, a press opens it as it was.
+            let words: String
+            switch doneWhenMode(x) {
+            case .asking: words = t("desk.askingSessionTag")
+            case .drafted(let d): words = t(d.checks.count == 1 ? "desk.draftedOne" : "desk.draftedN", ["n": "\(d.checks.count)"])
+            default: words = t("desk.oneCheckALine")
+            }
+            return doneWhenRow(x, right: DK.small(words, "tx3")) { [weak self] in
+                guard let self else { return }
+                self.replyShown.remove(x.key); self.signature = ""; self.update(self.current)
+            }
+        }
+        switch doneWhenMode(x) {
+        case .none:
+            if askPosting.contains(x.key) { return doneWhenRow(x, right: DK.small(t("desk.sending"), "tx3")) {} }
+            return doneWhenRow(x, right: DK.small(t("desk.oneCheckALine"), "tx3")) { [weak self] in self?.askChecks(x) }
+        case .asking(let d): return askingBox(x, d)
+        case .drafted(let d): return draftedBox(x, d)
+        case .own: return doneWhenBox(x)
+        }
+    }
+
+    /// Give it a done-when, as one line: `run` on a press.
+    private func doneWhenRow(_ x: HubDeskSession, right: NSView, run: @escaping () -> Void) -> NSView {
+        let row = hstack([Icon("plus", "work", size: 13), DK.small(t("desk.giveDoneWhen"), "tx", 13, .semibold), spring(), right], spacing: 7)
+        let b = boxed(row, fill: "card", ring: "sep", radius: 10, insets: NSEdgeInsets(top: 9, left: 12, bottom: 9, right: 12))
+        let p = pressable(b, key: "doneWhen:\(x.key)", run)
+        p.setAccessibilityRole(.button)
+        p.setAccessibilityLabel(t("desk.giveDoneWhen"))
+        return p
+    }
+
+    private func doneWhenHead(_ right: NSView?) -> NSView {
+        hstack([Icon("plus", "work", size: 13), DK.small(t("desk.giveDoneWhen"), "tx", 13, .semibold), spring(), right], spacing: 7)
+    }
+
+    /// Asked (the desk5 picture A1): "Asking the session..." and how long, the line typed into it, when it answers
+    /// (when its turn ends, while it works), three grey lines where its checks will be, Write them myself, Stop asking.
+    private func askingBox(_ x: HubDeskSession, _ d: DeskDraft) -> NSView {
+        let key = x.key
+        var box: [NSView?] = [doneWhenHead(DK.chip(t("desk.askingSessionTag"), "work", icon: "run"))]
+        box.append(hstack([DK.dot("work", 9), DK.text(t("desk.askingSession"), 14, "tx", .semibold), spring(), DeskSince(d.askedAt)], spacing: 8))
+        box.append(DK.text(t("desk.typedInto", ["title": x.title]), 12, "tx3"))
+        let typed = DK.text(d.line, 12, "tx2")
+        typed.setAccessibilityLabel(d.line)
+        box.append(boxed(typed, fill: "card2", radius: 8, insets: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)))
+        box.append(DK.text(t(x.state == "working" || x.group == "moving" ? "desk.askingWorking" : "desk.askingNote"), 12.5, "tx2"))
+        box += [DK.ghost(240), DK.ghost(200), DK.ghost(260)]
+        let own = DK.button(t("desk.writeMyself"), .normal, big: false) { [weak self] in self?.stopAsking(x, writeOwn: true) }
+        let stop = RButton(t("desk.stopAsking"), .link) { [weak self] in self?.stopAsking(x, writeOwn: false) }.sizedText(13)
+        buttons["writeOwn:\(key)"] = own
+        buttons["stopAsking:\(key)"] = stop
+        box.append(hstack([own, stop, spring()], spacing: 12))
+        return DK.card(box, spacing: 10, fill: "card", ring: "sep", radius: 12, pad: 12)
+    }
+
+    /// Its draft back (the desk5 picture A2): "drafted by the session", the outcome and each check as lines to edit,
+    /// each with its remove x, a line to add one, Set these checks and Ask again.
+    private func draftedBox(_ x: HubDeskSession, _ d: DeskDraft) -> NSView {
+        let key = x.key
+        let lines = checkDrafts[key] ?? d.checks
+        var box: [NSView?] = [doneWhenHead(DK.chip(t("desk.draftedBySession"), "work", icon: "run"))]
+        // The outcome: one sentence, editable; "drafted" while it is the session's words.
+        let outcome = outcomeDrafts[key] ?? d.outcome ?? ""
+        let of = DeskWrapField(t("desk.outcomePlaceholder"), value: outcome)
+        of.font = Fonts.pt(13, .semibold)
+        of.onChange = { [weak self] v in self?.outcomeDrafts[key] = v }
+        of.onSubmit = { [weak self] _ in self?.wantFocus = "dcheck:\(key):0"; self?.signature = ""; self?.update(self?.current) }
+        fields["outcome:\(key)"] = of
+        let obox = boxed(hstack([of, outcome == (d.outcome ?? "") && !outcome.isEmpty ? DK.srcTag(t("desk.draftedTag")) : nil], spacing: 8), fill: "input", ring: "sep", radius: 8, insets: NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 8))
+        obox.ringsOnFocus = true
+        box.append(vstack([DK.caps(t("desk.outcomeCaps"), "tx3"), obox], spacing: 6))
+        let n = lines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+        box.append(hstack([DK.caps(t("desk.doneWhen"), "tx3"), spring(), DK.small(t(n == 1 ? "desk.oneCheckFrozen" : "desk.nChecksFrozen", ["n": "\(n)"]), "tx3", 11.5)], spacing: 6))
+        for (i, l) in lines.enumerated() {
+            let f = DeskWrapField(t("desk.checkPlaceholder"), value: l)
+            f.font = Fonts.pt(12.5)
+            f.onChange = { [weak self] v in self?.setCheck(key, i, v) }
+            f.onSubmit = { [weak self] v in
+                guard let self else { return }
+                self.setCheck(key, i, v)
+                self.wantFocus = i + 1 < lines.count ? "dcheck:\(key):\(i + 1)" : "addCheck:\(key)"
                 self.signature = ""
                 self.update(self.current)
             }
-            p.setAccessibilityRole(.button)
-            p.setAccessibilityLabel(t("desk.giveDoneWhen"))
-            items.append(p)
+            fields["dcheck:\(key):\(i)"] = f
+            let fb = f.boxedField()
+            fb.setContentHuggingPriority(.init(1), for: .horizontal)
+            let rm = RButton(t("desk.removeCheck"), .icon, small: true, icon: "close") { [weak self] in self?.removeCheck(key, i) }
+            buttons["removeCheck:\(key):\(i)"] = rm
+            let r = hstack([fixedLabel("○", Fonts.pt(13, .bold), "you"), fb, rm], spacing: 8)
+            r.alignment = .centerY
+            box.append(r)
         }
-        if let pct = x.contextPct {
-            let words = x.contextLine.map { t("desk.contextFoot", ["pct": "\(pct)", "line": "\($0)"]) } ?? t("desk.contextFootOnly", ["pct": "\(pct)"])
-            items.append(hstack([DK.Meter(CGFloat(pct), "tx2", width: 120), DK.small(words, "tx2"), spring()], spacing: 8))
-        }
-        let b = DK.card(items, spacing: 12, fill: "sheet", ring: "tx3", radius: 16, pad: 20)
-        b.layer?.masksToBounds = false
-        b.layer?.shadowColor = NSColor.black.cgColor
-        b.layer?.shadowOpacity = 0.45
-        b.layer?.shadowRadius = 24
-        b.setAccessibilityLabel(t("desk.sessionDetailA11y"))
-        return b
+        // A line to add one: Return adds it, and the keyboard stays on the next empty line.
+        let add = DeskField(t("desk.addCheck"), value: addDrafts[key] ?? "")
+        add.font = Fonts.pt(12.5)
+        add.onChange = { [weak self] v in self?.addDrafts[key] = v; self?.buttons["make:\(key)"]?.isEnabled = !(self?.checksToSet(key).isEmpty ?? true) }
+        add.onSubmit = { [weak self] v in self?.addCheck(key, v) }
+        fields["addCheck:\(key)"] = add
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.widthAnchor.constraint(equalToConstant: 22).isActive = true
+        let ar = hstack([fixedLabel("+", Fonts.pt(13, .bold), "tx3"), add.boxedField(), spacer], spacing: 8)
+        ar.alignment = .centerY
+        box.append(ar)
+        let isMaking = making.contains(key)
+        let make = DK.button(t("desk.makeWork"), .primary, big: false) { [weak self] in self?.makeWork(x) }
+        make.isEnabled = !checksToSet(key).isEmpty && !isMaking
+        make.toolTip = t("desk.makeWorkTip")
+        buttons["make:\(key)"] = make
+        let again = DK.button(t("desk.askAgain"), .normal, big: false) { [weak self] in self?.askChecks(x) }
+        again.isEnabled = !isMaking && !askPosting.contains(key)
+        buttons["askAgain:\(key)"] = again
+        box.append(hstack([make, again, spring(), DK.small(isMaking ? t("desk.making") : t("desk.editAnyLine"), "tx3", 12)], spacing: 8))
+        return DK.card(box, spacing: 10, fill: "card", ring: "sep", radius: 12, pad: 12)
     }
 
-    /// Give it a done-when: the checks as lines (Edit to change them), or as fields while written; Make it a piece of
-    /// work sends them (POST /api/works/make). Pre-filled only with what the hub holds for it, else empty.
+    /// The checks Set these checks sends: the lines with words, and the line being added.
+    private func checksToSet(_ key: String) -> [String] {
+        let add = (addDrafts[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return ((checkDrafts[key] ?? []) + (add.isEmpty ? [] : [add])).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
+    private func removeCheck(_ key: String, _ i: Int) {
+        var l = checkDrafts[key] ?? []
+        guard i < l.count else { return }
+        let gone = l.remove(at: i)
+        checkDrafts[key] = l
+        log.append("removed check \(key): \(gone)")
+        signature = ""
+        update(current)
+    }
+
+    private func addCheck(_ key: String, _ v: String) {
+        let s = v.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return }
+        checkDrafts[key] = (checkDrafts[key] ?? []) + [s]
+        addDrafts[key] = nil
+        log.append("added check \(key): \(s)")
+        wantFocus = "addCheck:\(key)"
+        signature = ""
+        update(current)
+    }
+
+    /// For the self-test: a drafted line edited, removed, or added, as the person would.
+    func editDraftedCheck(_ key: String, _ i: Int, _ v: String) { if let f = fields["dcheck:\(key):\(i)"] { f.stringValue = v; f.onChange?(v) } }
+    func removeDraftedCheck(_ key: String, _ i: Int) { buttons["removeCheck:\(key):\(i)"]?.performClick(nil) }
+    func addDraftedCheck(_ key: String, _ v: String) { if let f = fields["addCheck:\(key)"] { f.stringValue = v; f.onChange?(v); f.onSubmit?(v) } }
+
+    /// Give it a done-when: one line typed into the session asking it to draft its checks (POST
+    /// /api/desk/draft-checks, person-only); its answer comes back on its row. A hub without the route: the person's
+    /// own lines, as before.
+    func askChecks(_ x: HubDeskSession) {
+        let key = x.key
+        guard let h = host, !askPosting.contains(key) else { return }
+        askPosting.insert(key)
+        writeOwn.remove(key); doneWhenOpen.remove(key); replyShown.remove(key)
+        checkDrafts[key] = nil; outcomeDrafts[key] = nil; addDrafts[key] = nil; draftLoaded[key] = nil; editingChecks.remove(key)
+        log.append("ask checks \(key)")
+        signature = ""
+        update(current)
+        h.hub.post("/api/desk/draft-checks", ["projectId": x.project, "surfaceId": x.surfaceId]) { [weak self] code, j in
+            guard let self else { return }
+            self.askPosting.remove(key)
+            if code == 200, let d = j["drafted"] as? [String: Any], let at = d["askedAt"] as? String {
+                self.localAsk[key] = DeskDraft(askedAt: at, line: d["line"] as? String ?? "", answeredAt: nil, outcome: nil, checks: [])
+                self.stoppedAsk[key] = nil
+                self.log.append("asked checks \(key) (\(j["delivered"] as? String ?? ""))")
+            } else if code == 404 && j["error"] == nil {
+                // An older hub: no asking, the person writes them.
+                self.writeOwn.insert(key); self.editingChecks.insert(key); self.wantFocus = "check:\(key):0"
+                self.log.append("ask checks \(key): no such route, written here")
+            } else {
+                let e = j["error"] as? String ?? "\(code)"
+                self.log.append("ask checks \(key) refused \(code): \(e)")
+                self.host?.toast(e)
+            }
+            self.signature = ""
+            self.update(self.current)
+        }
+    }
+
+    /// Stop asking (nothing is typed: what was typed stays in the session), or Write them myself: the person's own
+    /// lines, from empty.
+    func stopAsking(_ x: HubDeskSession, writeOwn own: Bool) {
+        let key = x.key
+        if let d = draftOf(x) { stoppedAsk[key] = d.askedAt }
+        localAsk[key] = nil
+        if own {
+            writeOwn.insert(key); editingChecks.insert(key); checkDrafts[key] = []; wantFocus = "check:\(key):0"
+        }
+        log.append(own ? "write own \(key)" : "stop asking \(key)")
+        signature = ""
+        update(current)
+        host?.hub.post("/api/desk/draft-checks", ["projectId": x.project, "surfaceId": x.surfaceId, "act": "stop"]) { [weak self] code, j in
+            if code != 200, !(code == 404 && j["error"] == nil) { self?.host?.toast(j["error"] as? String ?? "\(code)") }
+        }
+    }
+
+    /// The person's own checks (Write them myself, or a hub that cannot ask): the checks as lines (Edit to change them),
+    /// or as fields while written; Set these checks sends them (POST /api/works/make).
     private func doneWhenBox(_ x: HubDeskSession) -> NSView {
         let key = x.key
-        let have = (checkDrafts[key] ?? x.checks).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let have = (checkDrafts[key] ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let editing = editingChecks.contains(key) || have.isEmpty
-        var box: [NSView?] = [hstack([Icon("plus", "work", size: 13), DK.small(t("desk.giveDoneWhen"), "tx", 13, .semibold), spring(), DK.small(t("desk.oneCheckALine"), "tx3")], spacing: 7)]
+        var box: [NSView?] = [doneWhenHead(DK.small(t("desk.oneCheckALine"), "tx3"))]
         if editing {
             // Written from empty: it stays in fields until Done.
             editingChecks.insert(key)
@@ -1313,14 +1705,13 @@ final class DeskView: Box {
         return DK.card(box, spacing: 10, fill: "card", ring: "sep", radius: 12, pad: 12)
     }
 
-    /// A check line written: kept by session, and Make it a piece of work active once one says something.
+    /// A check line written: kept by session, and Set these checks active once one says something.
     private func setCheck(_ key: String, _ i: Int, _ v: String) {
         var l = checkDrafts[key] ?? []
         while l.count <= i { l.append("") }
         l[i] = v
         checkDrafts[key] = l
-        let any = l.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        buttons["make:\(key)"]?.isEnabled = any && !making.contains(key)
+        buttons["make:\(key)"]?.isEnabled = !checksToSet(key).isEmpty && !making.contains(key)
     }
 
     /// For the self-test: check lines typed as the person would.
@@ -1331,24 +1722,34 @@ final class DeskView: Box {
         update(current)
     }
 
-    /// Make it a piece of work: the checks written, frozen by the hub now, this session under it (person-only).
+    /// Set these checks: the checks written (and the outcome the session drafted, as edited), frozen by the hub now,
+    /// this session under them (person-only). The session is told in one line where its checks are, as before.
     func makeWork(_ x: HubDeskSession) {
-        let checks = (checkDrafts[x.key] ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let checks = checksToSet(x.key)
         guard let h = host, !making.contains(x.key) else { return }
         guard !checks.isEmpty else { host?.toast(t("desk.makeNeedsCheck")); return }
         making.insert(x.key)
-        log.append("make \(x.key): \(checks.count) checks")
+        var body: [String: Any] = ["projectId": x.project, "surfaceId": x.surfaceId, "checks": checks, "title": x.title]
+        let drafted: DeskDraft? = { if case .drafted(let d) = doneWhenMode(x) { return d } else { return nil } }()
+        let outcome = (outcomeDrafts[x.key] ?? drafted?.outcome ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if drafted != nil, !outcome.isEmpty { body["goal"] = outcome }
+        log.append("make \(x.key): \(checks.count) checks: \(checks.joined(separator: " | "))\(body["goal"].map { " | outcome: \($0)" } ?? "")")
         signature = ""
         update(current)
-        h.hub.post("/api/works/make", ["projectId": x.project, "surfaceId": x.surfaceId, "checks": checks, "title": x.title]) { [weak self] code, j in
+        h.hub.post("/api/works/make", body) { [weak self] code, j in
             guard let self else { return }
             self.making.remove(x.key)
             if code == 200, let id = j["workId"] as? String {
                 self.log.append("made \(x.key) -> \(id)")
+                if let d = drafted { self.stoppedAsk[x.key] = d.askedAt }
                 self.checkDrafts[x.key] = nil
+                self.outcomeDrafts[x.key] = nil
+                self.addDrafts[x.key] = nil
+                self.writeOwn.remove(x.key)
                 self.editingChecks.remove(x.key)
                 self.pendingWork = id
-                self.host?.toast(t("desk.madeToast", ["title": j["title"] as? String ?? x.title]))
+                let n = (j["checks"] as? NSNumber)?.intValue ?? checks.count
+                self.host?.toast(t(n == 1 ? "desk.madeToastOne" : "desk.madeToast", ["title": j["title"] as? String ?? x.title, "n": "\(n)"]))
                 // The session is told where its checks are; when that line could not be typed, the person hears why.
                 if j["told"] as? Bool == false { self.log.append("made \(x.key): not told"); self.host?.toast(t("desk.madeNotTold", ["why": j["toldError"] as? String ?? ""])) } else { self.log.append("made \(x.key): told") }
             } else {

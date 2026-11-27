@@ -9,8 +9,11 @@
 //   under Your calls; Waiting on others with what it waits on; Idle, the
 //   ones idle for days in one line that Show unfolds; the projects column's
 //   statuses and the top bar's counts the sidebar's own; a session's detail;
-//   and Make it a piece of work end to end: the person's checks posted, a
-//   piece of work in the hub with the session under it, off the session list.
+//   and its done-when end to end: Give it a done-when asks the session (one
+//   line typed into it), its draft arrives as lines the person edits, removes
+//   and adds to, Set these checks posts them: a piece of work in the hub with
+//   the session under it, off the session list, "0 of N proven" in the
+//   second text colour; Write them myself on reel-maker's panel.
 // - The board first, as today; the sidebar's Desk row brings the Desk.
 // - The plans are pieces of work: ready, moving (one waits on another), one
 //   at its plan gate (a call), and the pictures of all projects.
@@ -290,12 +293,11 @@ extension SelfTestBoard {
         if let b = d.buttons["staleToggle"] { pressDesk(b) }
         check("desk_stale_folded_again", wait(3) { stale.allSatisfy { d.rows["session:\($0)"] == nil } })
 
-        // A session selected: what it is, its Now line, why it cannot be accepted, a done-when to give it, its context.
+        // A session selected: what it is, its Now line, why it cannot be accepted, Give it a done-when (one line), its context.
         if let r = d.rows["session:\(chord)"] { click(r) }
-        check("desk_session_detail", wait(3) { d.selectedSession == chord && d.buttons["make:\(chord)"] != nil && d.buttons["openSession"] != nil }, d.log.suffix(2).joined(separator: " | "))
+        check("desk_session_detail", wait(3) { d.selectedSession == chord && d.rows["doneWhen:\(chord)"] != nil && d.buttons["make:\(chord)"] == nil && d.buttons["openSession"] != nil }, d.log.suffix(2).joined(separator: " | "))
         check("desk_session_detail_words", findLabel(d) { $0 == t("desk.sessionWhat", ["project": "chord-lab"]) } && findLabel(d) { $0.hasPrefix("Testing the detector on the strums. Working for ") }
               && findLabel(d) { $0 == t("desk.sessionNoDoneWhen") } && findLabel(d) { $0 == "58%, hands off at 50%" } && findLabel(d) { $0 == t("desk.contextCaps").uppercased() })
-        check("desk_make_needs_a_check", d.buttons["make:\(chord)"]?.isEnabled == false && d.fields["check:\(chord):0"] != nil, "fields: \(d.fields.keys.sorted())")
         settle(0.4)
         deskShot("desk-6-sessions.png")
         // The whole length, as desk3-A-full-length.
@@ -304,31 +306,69 @@ extension SelfTestBoard {
         deskShot("desk-6-sessions-full-length.png")
         size(1440, 900)
         settle(0.4)
-        // The checks, typed as the person types them: a line, Return, the next line, Done.
-        if let f = d.fields["check:\(chord):0"] { f.stringValue = "The detector names the 12 test chords right"; f.onChange?(f.stringValue) }
-        check("desk_make_active_after_a_check", d.buttons["make:\(chord)"]?.isEnabled == true)
-        if let f = d.fields["check:\(chord):0"] { f.onSubmit?(f.stringValue) }
-        check("desk_return_adds_a_line", wait(2) { d.fields["check:\(chord):1"] != nil })
-        if let f = d.fields["check:\(chord):1"] { f.stringValue = "Under 10 ms a strum on the Mac"; f.onChange?(f.stringValue); f.onSubmit?(f.stringValue) }
-        if let b = d.buttons["editChecks:\(chord)"] { pressDesk(b) }
-        check("desk_checks_as_lines", wait(2) { d.fields["check:\(chord):0"] == nil && d.buttons["editChecks:\(chord)"]?.title == t("desk.edit") && findLabel(d) { $0 == "Under 10 ms a strum on the Mac" } })
+        // Give it a done-when (the desk5 picture A1): the session asked in one line typed into it (sidetest.mjs checks
+        // what it got); asking, how long, the line, when it will see it (it works), Write them myself, Stop asking.
+        if let r = d.rows["doneWhen:\(chord)"] { r.press() }
+        check("desk_done_when_asked", wait(8) { d.log.contains { $0.hasPrefix("asked checks \(chord)") } }, d.log.suffix(3).joined(separator: " | "))
+        check("desk_done_when_asked_in_hub", wait(10) { hub.state?.deskSession(chord)?.drafted != nil && hub.state?.deskSession(chord)?.drafted?.answeredAt == nil }, "\(hub.state?.deskSession(chord)?.raw["drafted"] ?? "none")")
+        let askLine = hub.state?.deskSession(chord)?.drafted?.line ?? ""
         settle(0.3)
-        deskShot("desk-6-session-done-when.png")
-        // Make it a piece of work: posted, a piece of work in the hub with this session, the session off the list.
+        check("desk_done_when_asking_box", askLine.hasPrefix("Draft a done-when for your current work") && findLabel(d) { $0 == t("desk.askingSession") } && findLabel(d) { $0 == askLine }
+              && findLabel(d) { $0 == t("desk.typedInto", ["title": cs?.title ?? ""]) } && findLabel(d) { $0 == t("desk.askingWorking") } && findLabel(d) { $0 == t("desk.askingSessionTag") }
+              && findLabel(d) { $0.range(of: #"^\d+ s$"#, options: .regularExpression) != nil } && d.buttons["writeOwn:\(chord)"]?.title == t("desk.writeMyself") && d.buttons["stopAsking:\(chord)"]?.title == t("desk.stopAsking"),
+              "line \(askLine.prefix(60))")
+        check("desk_done_when_drafting_said", d.rows["project:chord-lab"]?.accessibilityLabel() == "chord-lab, \(t("desk.drafting"))" && findLabel(d.main) { $0.hasPrefix("drafting its done-when, asked ") },
+              d.rows["project:chord-lab"]?.accessibilityLabel() ?? "none")
+        deskShot("desk-6-done-when-asking.png")
+        // Its draft arrives (`ravenry checks` from its own pane: hub-api-test.mjs proves that path), drawn from the
+        // hub's state with the answer on its row (the desk5 picture A2): each line editable, a remove x on each, a line
+        // to add one, Set these checks and Ask again.
+        let outcome = "The detector names a strummed chord right, fast enough to play along"
+        let drafted = ["The detector names the 12 test chords right", "npm run strums passes, 12 of 12", "A strum is named within 50 ms on this Mac", "You strum the six open chords and each is named right"]
+        d.pinned = deskWithDraft(hub.state, chord, outcome: outcome, checks: drafted)
+        check("desk_done_when_draft_fills_box", wait(3) { (0..<4).allSatisfy { d.fields["dcheck:\(chord):\($0)"]?.stringValue == drafted[$0] } && d.fields["dcheck:\(chord):4"] == nil
+              && d.fields["outcome:\(chord)"]?.stringValue == outcome && d.fields["addCheck:\(chord)"] != nil && (0..<4).allSatisfy { d.buttons["removeCheck:\(chord):\($0)"] != nil }
+              && d.buttons["make:\(chord)"]?.title == t("desk.makeWork") && d.buttons["make:\(chord)"]?.isEnabled == true && d.buttons["askAgain:\(chord)"]?.title == t("desk.askAgain")
+              && findLabel(d) { $0 == t("desk.draftedBySession") } && findLabel(d) { $0 == t("desk.nChecksFrozen", ["n": "4"]) } && d.buttons["writeOwn:\(chord)"] == nil }, "fields \(d.fields.keys.sorted())")
+        check("desk_done_when_set_tooltip", d.buttons["make:\(chord)"]?.toolTip == "The checks are frozen now and the session is held to them. Only you accept the work.", d.buttons["make:\(chord)"]?.toolTip ?? "none")
+        settle(0.3)
+        deskShot("desk-6-done-when-drafted.png")
+        // Edited as the person edits: a line changed, one removed, one added.
+        d.editDraftedCheck(chord, 0, "The detector names all 12 test chords right")
+        d.removeDraftedCheck(chord, 2)
+        check("desk_done_when_line_removed", wait(2) { d.fields["dcheck:\(chord):3"] == nil && d.fields["dcheck:\(chord):2"]?.stringValue == drafted[3] && d.fields["dcheck:\(chord):0"]?.stringValue == "The detector names all 12 test chords right" },
+              "\((0..<4).map { d.fields["dcheck:\(chord):\($0)"]?.stringValue ?? "-" })")
+        d.addDraftedCheck(chord, "Under 10 ms a strum on the Mac")
+        check("desk_done_when_line_added", wait(2) { d.fields["dcheck:\(chord):3"]?.stringValue == "Under 10 ms a strum on the Mac" && d.fields["addCheck:\(chord)"]?.stringValue == "" && findLabel(d) { $0 == t("desk.nChecksFrozen", ["n": "4"]) } })
+        let setLines = ["The detector names all 12 test chords right", drafted[1], drafted[3], "Under 10 ms a strum on the Mac"]
+        settle(0.3)
+        deskShot("desk-6-done-when-edited.png")
+        // Set these checks: posted with the edited lines and the outcome, "Setting the checks..." while it goes.
         let n0 = d.log.count
-        if let b = d.buttons["make:\(chord)"] { pressDesk(b) }
+        if let b = d.buttons["make:\(chord)"] { window.contentView?.layoutSubtreeIfNeeded(); b.performClick(nil) }
+        check("desk_done_when_setting_said", findLabel(d) { $0 == t("desk.making") } && t("desk.making") == "Setting the checks...")
+        check("desk_make_posted_edited_lines", d.log.dropFirst(n0).contains { $0 == "make \(chord): 4 checks: \(setLines.joined(separator: " | ")) | outcome: \(outcome)" }, d.log.suffix(3).joined(separator: " | "))
+        d.pinned = nil
         check("desk_make_posted", wait(8) { d.log.dropFirst(n0).contains { $0.hasPrefix("made \(chord) -> ") } }, d.log.suffix(3).joined(separator: " | "))
         let made = { hub.state?.works.first { $0.project == "chord-lab" } }
-        check("desk_made_work_in_hub", wait(10) { made() != nil && made()?.total == 2 && (made()?.sessions.contains { $0["surfaceId"] as? String == cs?.surfaceId && $0["how"] as? String == "session" } ?? false) },
+        check("desk_made_work_in_hub", wait(10) { made() != nil && made()?.total == 4 && (made()?.sessions.contains { $0["surfaceId"] as? String == cs?.surfaceId && $0["how"] as? String == "session" } ?? false) },
               String("\(made()?.raw ?? [:])".prefix(400)))
+        check("desk_made_toast", wait(3) { self.toastSays(t("desk.madeToast", ["title": made()?.title ?? "", "n": "4"])) } && t("desk.madeToast", ["title": "X", "n": "4"]) == "X: 4 checks to prove")
         check("desk_made_session_moves_under_it", wait(8) { hub.state?.deskSession(chord) == nil && d.rows["session:\(chord)"] == nil && d.rows["work:\(made()?.id ?? "-")"] != nil })
         check("desk_made_work_selected", wait(5) { d.selected == made()?.id && d.selectedSession == nil })
-        check("desk_made_checks_frozen", made()?.checks.allSatisfy { ($0["frozen"] as? Bool) == true && ($0["state"] as? String) == "open" } == true && made()?.checks.map { $0["text"] as? String ?? "" } == ["The detector names the 12 test chords right", "Under 10 ms a strum on the Mac"])
+        check("desk_made_checks_frozen", made()?.checks.allSatisfy { ($0["frozen"] as? Bool) == true && ($0["state"] as? String) == "open" } == true && made()?.checks.map { $0["text"] as? String ?? "" } == setLines,
+              "\(made()?.checks.map { $0["text"] as? String ?? "" } ?? [])")
+        check("desk_made_outcome_drafted", made()?.outcome == outcome, made()?.outcome ?? "none")
         let brief = (ProcessInfo.processInfo.environment["RAVENRY_MAC_HUB_HOME"] ?? "") + "/Projects/chord-lab/BRIEF.md"
         let md = (try? String(contentsOfFile: brief, encoding: .utf8)) ?? ""
-        check("desk_made_plan_in_brief", md.contains("- [ ] Done when: The detector names the 12 test chords right") && md.contains("from a running session"), String(md.prefix(300)))
-        check("desk_made_project_still_working", d.rows["project:chord-lab"]?.accessibilityLabel() == "chord-lab, working", d.rows["project:chord-lab"]?.accessibilityLabel() ?? "none")
+        check("desk_made_plan_in_brief", md.contains("- [ ] Done when: The detector names all 12 test chords right") && md.contains("Goal: \"\(outcome)\"") && md.contains("from a running session"), String(md.suffix(600)))
+        check("desk_made_project_still_working", wait(5) { d.rows["project:chord-lab"]?.accessibilityLabel() == "chord-lab, working" }, d.rows["project:chord-lab"]?.accessibilityLabel() ?? "none")
         check("desk_made_session_told", wait(8) { d.log.contains("made \(chord): told") }, d.log.suffix(4).joined(separator: " | "))
+        // "0 of 4 proven" on its Moving row: the second text colour until every check is proven, never green.
+        let pl = d.provenLabels[made()?.id ?? "-"]
+        let boat = d.provenLabels[st0Moving(hub)?.id ?? "-"]
+        check("desk_proven_neutral_until_all", pl?.stringValue == "0 of 4 proven" && sameColor(pl?.textColor, "tx2", pl) && !sameColor(pl?.textColor, "ok", pl)
+              && boat?.stringValue == "1 of 2 proven" && sameColor(boat?.textColor, "tx2", boat), "\(pl?.stringValue ?? "none") \(boat?.stringValue ?? "none")")
         settle(0.4)
         deskShot("desk-7-made-work.png")
         d.select(work: nil)
@@ -403,6 +443,20 @@ extension SelfTestBoard {
         if let f = d.fields["say:\(reel)"] { f.onSubmit?(f.stringValue) }
         check("desk_detail_reply_posted", wait(8) { d.log.contains("replied \(reel)") }, d.log.suffix(3).joined(separator: " | "))
         check("desk_detail_reply_field_cleared", wait(5) { (d.fields["say:\(reel)"]?.stringValue ?? "") == "" })
+        // Give it a done-when from the panel: the session asked, the reply making room (it is on its card); Write them
+        // myself stops asking and opens empty lines; Read it all brings the reply back, the done-when folded.
+        _ = wait(15) { group(reel) == "back" && d.rows["doneWhen:\(reel)"] != nil }
+        if let r = d.rows["doneWhen:\(reel)"] { r.press() }
+        check("desk_reply_panel_done_when_asks", wait(8) { d.log.contains { $0.hasPrefix("asked checks \(reel)") } && d.buttons["writeOwn:\(reel)"] != nil && d.detailReply == nil && d.buttons["replyShow:\(reel)"] != nil },
+              d.log.suffix(3).joined(separator: " | "))
+        settle(0.3)
+        deskShot("desk-9-reply-panel-asking.png")
+        if let b = d.buttons["writeOwn:\(reel)"] { pressDesk(b) }
+        check("desk_reply_panel_done_when_opens", wait(3) { d.fields["check:\(reel):0"] != nil && d.buttons["make:\(reel)"]?.title == t("desk.makeWork") && d.buttons["writeOwn:\(reel)"] == nil })
+        check("desk_write_myself_stops_asking", wait(8) { hub.state?.deskSession(reel)?.drafted == nil }, "\(hub.state?.deskSession(reel)?.raw["drafted"] ?? "none")")
+        _ = wait(15) { group(reel) == "back" && hub.state?.deskSession(reel)?.reply != nil }
+        if let b = d.buttons["replyShow:\(reel)"] { pressDesk(b) }
+        check("desk_reply_shown_again", wait(5) { d.detailReply != nil && d.rows["doneWhen:\(reel)"] != nil && d.fields["check:\(reel):0"] == nil }, d.log.suffix(3).joined(separator: " | "))
         d.select(session: nil)
         // One project picked: its Back to you card; another: Waiting on others, in the board's purple.
         d.show(project: "reel-maker")
@@ -496,6 +550,35 @@ extension SelfTestBoard {
     func findLabel(_ v: NSView, _ match: (String) -> Bool) -> Bool {
         if let f = v as? NSTextField, match(f.stringValue) { return true }
         return v.subviews.contains { findLabel($0, match) }
+    }
+
+    /// The hub's state with a session's done-when answered on its row, as `ravenry checks` from its pane leaves it.
+    func deskWithDraft(_ st: HubState?, _ key: String, outcome: String, checks: [String]) -> HubState? {
+        guard var raw = st?.raw, var desk = raw["desk"] as? [String: Any], var ss = desk["sessions"] as? [[String: Any]],
+              let i = ss.firstIndex(where: { $0["key"] as? String == key }), var dr = ss[i]["drafted"] as? [String: Any] else { return st }
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        dr["answeredAt"] = f.string(from: Date())
+        dr["outcome"] = outcome
+        dr["checks"] = checks
+        ss[i]["drafted"] = dr
+        ss[i]["checks"] = checks
+        desk["sessions"] = ss
+        raw["desk"] = desk
+        return HubState(raw)
+    }
+
+    /// paper-boat's piece of work (1 of 2 proven), from the hub.
+    private func st0Moving(_ hub: HubClient) -> HubWork? { hub.state?.works.first { $0.project == "paper-boat" } }
+
+    /// A label's colour is one of Ravenry's, as its view's appearance draws it.
+    func sameColor(_ c: NSColor?, _ token: String, _ v: NSView?) -> Bool {
+        guard let c, let v else { return false }
+        var same = false
+        v.effectiveAppearance.performAsCurrentDrawingAppearance {
+            guard let a = c.usingColorSpace(.sRGB), let b = Design.color(token).usingColorSpace(.sRGB) else { return }
+            same = abs(a.redComponent - b.redComponent) < 0.01 && abs(a.greenComponent - b.greenComponent) < 0.01 && abs(a.blueComponent - b.blueComponent) < 0.01 && abs(a.alphaComponent - b.alphaComponent) < 0.01
+        }
+        return same
     }
 
     private func toastSays(_ s: String) -> Bool {

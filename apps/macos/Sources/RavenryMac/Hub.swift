@@ -398,8 +398,23 @@ struct HubDeskSession {
     }
     /// The person's own reply half typed in its prompt (never a question): sent or cleared from the Desk.
     var draft: String? { s("draft").flatMap { $0.isEmpty ? nil : $0 } }
-    /// A done-when to start from, when the hub holds one.
+    /// A done-when to start from: the checks it drafted when asked (empty until it answers).
     var checks: [String] { raw["checks"] as? [String] ?? [] }
+    /// The done-when it drafts when the person asks it (hub/server/checkdrafts.mjs): when it was asked, the line
+    /// typed into it, and once it answered, when, its outcome and its checks. Nil: not asked.
+    var drafted: DeskDraft? {
+        guard let d = raw["drafted"] as? [String: Any], let a = d["askedAt"] as? String else { return nil }
+        return DeskDraft(askedAt: a, line: d["line"] as? String ?? "", answeredAt: d["answeredAt"] as? String, outcome: d["outcome"] as? String, checks: d["checks"] as? [String] ?? [])
+    }
+}
+
+/// A done-when a session drafts for the person (state.desk, a session's row `drafted`).
+struct DeskDraft: Equatable {
+    let askedAt: String
+    let line: String
+    let answeredAt: String?
+    let outcome: String?
+    let checks: [String]
 }
 
 // MARK: times, said against this computer's clock (the desktop's model.ts)
