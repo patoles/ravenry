@@ -294,10 +294,16 @@ extension SelfTestBoard {
         check("desk_stale_folded_again", wait(3) { stale.allSatisfy { d.rows["session:\($0)"] == nil } })
 
         // A session selected: what it is, its Now line, why it cannot be accepted, Give it a done-when (one line), its context.
-        if let r = d.rows["session:\(chord)"] { click(r) }
-        check("desk_session_detail", wait(3) { d.selectedSession == chord && d.rows["doneWhen:\(chord)"] != nil && d.buttons["make:\(chord)"] == nil && d.buttons["openSession"] != nil }, d.log.suffix(2).joined(separator: " | "))
-        check("desk_session_detail_words", findLabel(d) { $0 == t("desk.sessionWhat", ["project": "chord-lab"]) } && findLabel(d) { $0.hasPrefix("Testing the detector on the strums. Working for ") }
-              && findLabel(d) { $0 == t("desk.sessionNoDoneWhen") } && findLabel(d) { $0 == "58%, hands off at 50%" } && findLabel(d) { $0 == t("desk.contextCaps").uppercased() })
+        // Its own press: a click on the gap between a working row's lines, in a window that is not key (off screen it
+        // never is), only brings the window forward.
+        if let r = d.rows["session:\(chord)"] { r.scrollToVisible(r.bounds); r.press() }
+        check("desk_session_detail", wait(3) { d.selectedSession == chord && d.rows["doneWhen:\(chord)"] != nil && d.buttons["make:\(chord)"] == nil && d.fields["say:\(chord)"] != nil }, d.log.suffix(2).joined(separator: " | "))
+        // A working session's panel (the desk6 picture A): no sentence saying what a session is (its dashed tag says it),
+        // its Now line what it does (its busy line), for how long, its done-when and its context as 0.1.85 drew them.
+        check("desk_session_detail_words", !findLabel(d) { $0.hasPrefix("A session you started in") } && findLabel(d) { $0 == "Testing the detector on the strums" }
+              && findLabel(d) { $0.hasPrefix("for ") && $0.hasSuffix(" min") } && findLabel(d) { $0 == t("desk.sessionNoDoneWhen") } && findLabel(d) { $0 == "Context 58%, hands off at 50%" }
+              && findLabel(d) { $0 == t("desk.now").uppercased() } && findLabel(d) { $0 == t("desk.doneWhen").uppercased() })
+        deskWorking(d, hub, chord)
         settle(0.4)
         deskShot("desk-6-sessions.png")
         // The whole length, as desk3-A-full-length.
