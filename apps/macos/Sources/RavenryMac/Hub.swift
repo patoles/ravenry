@@ -240,14 +240,28 @@ final class HubState {
         var st: [String: [String: Any]] = [:]
         for x in dk?["projects"] as? [[String: Any]] ?? [] { if let id = x["id"] as? String { st[id] = x } }
         deskStatus = st
+        deskWaits = dk?["waits"] as? [[String: Any]] ?? []
+        deskCounts = (dk?["counts"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.intValue }
     }
     func work(_ id: String?) -> HubWork? { id.flatMap { i in works.first { $0.id == i } } }
     /// The hub sends the Desk's live sessions (state.desk, hub/server/works.mjs deskView); an older hub does not.
     let desk: Bool
-    /// The live sessions of no piece of work, each once (moving, calls, idle, stale, or its open card).
+    /// The live sessions of no piece of work, each once, where the board's sidebar puts it (board: you, work, wait,
+    /// idle) and drawn there as group: card, gate, calls, draft, back; moving; wait; idle, stale. A session of a piece
+    /// of work only where the board says it needs you or waits on others.
     let deskSessions: [HubDeskSession]
-    /// Each project's status on the Desk, by id: kind (calls, waiting, ready, working, moving, idle, quiet), n, rank, idleSince, days.
+    /// Each project's status on the Desk, by id, the sidebar's: group (you, work, wait, idle), kind (that, or quiet),
+    /// n (its rows there), counts (its rows in each), rank, ready, idleSince, days.
     let deskStatus: [String: [String: Any]]
+    /// Waiting on others, the sidebar's rows: project, projectName, key (nil: the project alone), title, waitingOn, since, work.
+    let deskWaits: [[String: Any]]
+    /// The sidebar's counts (you, work, wait, idle): the Desk says the same numbers as the board.
+    let deskCounts: [String: Int]
+    /// A project's rows in one of the sidebar's sections (nil: all projects).
+    func deskCount(_ group: String, _ pid: String?) -> Int {
+        guard let pid else { return deskCounts[group] ?? 0 }
+        return ((deskStatus[pid]?["counts"] as? [String: Any])?[group] as? NSNumber)?.intValue ?? 0
+    }
     func deskSession(_ key: String?) -> HubDeskSession? { key.flatMap { k in deskSessions.first { $0.key == k } } }
     var threshold: Double { ((raw["settings"] as? [String: Any])?["handoffThreshold"] as? NSNumber)?.doubleValue ?? 50 }
     /// Hand off automatically (the Settings' Hand-off tab): off, no line is drawn.
@@ -343,8 +357,18 @@ struct HubDeskSession {
     var surfaceId: String { s("surfaceId") ?? "" }
     var title: String { s("title") ?? "" }
     var state: String { s("state") ?? "" }
-    /// moving, calls, idle, stale, card.
+    /// How the Desk draws it: card, gate, calls, draft, back (Needs you); moving; wait; idle, stale.
     var group: String { s("group") ?? "idle" }
+    /// The board's section it sits in: you, work, wait, idle.
+    var board: String { s("board") ?? "idle" }
+    /// A session that finished its turn and handed back: what it said last (a recap, never a question).
+    var recap: String? { s("recap").flatMap { $0.isEmpty ? nil : $0 } }
+    /// The piece of work it belongs to, when it is listed all the same (it needs you, or waits on others).
+    var work: String? { s("work") }
+    /// A plain program waiting for you (blocked), not an assistant's session.
+    var program: Bool { raw["program"] as? Bool ?? false }
+    /// What its project waits on, in Waiting on others.
+    var waitingOn: String? { s("waitingOn") }
     /// What it asks you, as a call: question (in its chat) or dialog (open in its tab).
     var ask: String? { s("ask") }
     var question: String? { s("question") }
@@ -368,7 +392,7 @@ struct HubDeskSession {
             return (l, o["text"] as? String, (o["choice"] as? NSNumber)?.intValue)
         }
     }
-    /// The person's own reply half typed in its prompt (never a call): sent or cleared from the Desk.
+    /// The person's own reply half typed in its prompt (never a question): sent or cleared from the Desk.
     var draft: String? { s("draft").flatMap { $0.isEmpty ? nil : $0 } }
     /// A done-when to start from, when the hub holds one.
     var checks: [String] { raw["checks"] as? [String] ?? [] }

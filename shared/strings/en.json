@@ -1899,7 +1899,6 @@
   "desk.oneWaits": "1 waits for you",
   "desk.nWait": "{n} wait for you",
   "desk.nWaitShort": "{n} wait",
-  "desk.waiting": "waiting",
   "desk.working": "working",
   "desk.idleFor": "idle {time}",
   "desk.idleShort": "idle",
@@ -1948,5 +1947,14 @@
   "desk.contextLine": "{pct}%, hands off at {line}%",
   "desk.contextOnly": "{pct}%",
   "desk.sessionDetailA11y": "The session in detail",
-  "desk.sessionRowA11y": "{title}, a session in {project} with no done-when: {now}"
+  "desk.sessionRowA11y": "{title}, a session in {project} with no done-when: {now}",
+  "desk.backToYou": "Back to you",
+  "desk.finishedTurn": "finished its turn {ago}",
+  "desk.finishedAgo": "It finished its turn {ago}.",
+  "desk.sayWhatsNext": "Say what's next, then Return",
+  "desk.draftInPrompt": "your draft in its prompt, {ago}",
+  "desk.programTag": "program",
+  "desk.waitingOnOthers": "Waiting on others",
+  "desk.waitingOnOthersShort": "waiting on others",
+  "desk.waitingOnWhat": "Waiting on {what}"
 }

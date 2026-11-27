@@ -20,19 +20,24 @@
 //   with "Back to the work" under the tabs (Board.openTrace).
 //
 // - Live sessions (the desk3 picture A): a session of no piece of work is
-//   folded into the sections, once: working, under Moving with a dashed
-//   "no done-when" tag; asking the person something (a question in its
-//   chat, a dialog open in its tab), under Your calls, answered in place:
+//   folded into the sections, once, where the board's sidebar puts it (the
+//   hub's one classification, server/sidebar.mjs, sent as state.desk), so
+//   the Desk and the board never disagree. Needs you, under Your calls,
+//   answered in place: a question in its chat or a dialog open in its tab,
 //   its answers as buttons when the hub can tell them apart, else a reply
-//   field, typed into its session (POST /api/desk/reply); recently idle,
-//   under Idle; idle for days, folded into one line. A reply the person
-//   half typed in its prompt is no call: its row says "Your draft", with
-//   Send and Clear (POST /api/desk/draft). Selected, its detail says what it
-//   is, its Now line, a field to say something to it, why it cannot be
-//   accepted, and offers a done-when: the checks the person writes, then
+//   field; a session that finished its turn and handed back, a "Back to
+//   you" card with its recap and a reply field; the person's own reply half
+//   typed in its prompt, its draft with Send and Clear (POST
+//   /api/desk/draft). Each typed into its session (POST /api/desk/reply).
+//   Working, under Moving with a dashed "no done-when" tag; Waiting on
+//   others, its own small section, with what it waits on; Idle, the
+//   board's, idle for days folded into one line. Selected, its detail says
+//   what it is, its Now line, a field to say something to it, why it cannot
+//   be accepted, and offers a done-when: the checks the person writes, then
 //   Make it a piece of work. The projects column takes each project's
-//   status from its work and its sessions (calls, waiting, ready, working,
-//   then Idle with how long, then Quiet).
+//   status from the sidebar too (Needs you, Working, Waiting on others in
+//   the board's purple, then Idle with how long, then Quiet), and "N wait
+//   for you" is the board's Needs you count.
 //
 // The Desk decides nothing: it reads state.works, state.desk and
 // state.checkpoints (hub/server/works.mjs) and posts the person's answers,
@@ -485,10 +490,10 @@ final class DeskView: Box {
             l.setContentCompressionResistancePriority(.required, for: .horizontal)
             trail.append(DK.pill([l], fill: "card", ring: "sep"))
         }
-        // The sessions at work (a piece of work's too), then all that waits: calls, plan gates, questions in a chat.
+        // The board's Working, then its Needs you: the same numbers as the board's sidebar.
         let working = workingCount(st)
         if working > 0 { trail.append(DK.pill([DK.dot("work", 9), fixedLabel(t("desk.nWorking", ["n": "\(working)"]), Fonts.pt(13, .semibold), "tx")], fill: "card", ring: "sep")) }
-        let n = waitCount(ws, calls, ds)
+        let n = waitCount(st, scope, ws, calls, ds)
         if n > 0 { trail.append(DK.pill([DK.dot("you"), fixedLabel(t(n == 1 ? "desk.oneWaits" : "desk.nWait", ["n": "\(n)"]), Fonts.pt(13, .semibold), "you")], fill: "you-t")) }
         let board = DK.button(t("desk.toBoard"), .normal) { [weak self] in self?.host?.toBoard() }
         board.toolTip = t("desk.toBoardTip")
@@ -502,14 +507,17 @@ final class DeskView: Box {
         NSLayoutConstraint.activate([h.leadingAnchor.constraint(equalTo: top.leadingAnchor), h.trailingAnchor.constraint(equalTo: top.trailingAnchor), h.centerYAnchor.constraint(equalTo: top.centerYAnchor)])
     }
 
-    /// What waits for the person: open calls, plan gates, and questions asked in a session's chat.
-    private func waitCount(_ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> Int {
-        calls.count + ws.filter { $0.gate != nil }.count + ds.filter { $0.group == "calls" }.count
+    /// What waits for the person in a project (nil: all): the board's Needs you count (the sidebar's rows there).
+    /// An older hub sends no desk: open calls, plan gates and questions asked in a session's chat.
+    private func waitCount(_ st: HubState, _ pid: String?, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> Int {
+        if st.desk { return st.deskCount("you", pid) }
+        return calls.count + ws.filter { $0.gate != nil }.count + ds.filter { $0.group == "calls" }.count
     }
 
-    /// The sessions working now, in the projects shown: a piece of work's and the others.
+    /// What works now, in the projects shown: the board's Working count (an older hub: the sessions working).
     private func workingCount(_ st: HubState) -> Int {
-        st.projects.filter { scope == nil || $0.id == scope }.flatMap(\.sessions).filter { $0.state == "working" && $0.program == nil && !$0.handed }.count
+        if st.desk { return st.deskCount("work", scope) }
+        return st.projects.filter { scope == nil || $0.id == scope }.flatMap(\.sessions).filter { $0.state == "working" && $0.program == nil && !$0.handed }.count
     }
 
     private func switchMenu(_ st: HubState) {
@@ -538,24 +546,25 @@ final class DeskView: Box {
 
     // MARK: the projects column (the same on every Desk page)
 
-    /// A project's status on the Desk, from the hub (state.desk: its work and its sessions): its words, colour,
-    /// rank (0 calls, 1 waiting, 2 ready, 3 working, 4 moving, 5 idle, 6 quiet) and, idle, since when.
-    /// An older hub sends no desk: its calls, else ready, moving, quiet, as before.
+    /// A project's status on the Desk, the board's sidebar's (state.desk): its words, colour, rank (0 Needs you,
+    /// 1 Working, 2 Waiting on others, 5 Idle, 6 Quiet: nothing runs, the board's Idle too) and, idle, since when.
+    /// A piece of work ready to accept says so on its Idle row. An older hub sends no desk: its calls, else ready,
+    /// moving, quiet, as before.
     private func status(_ st: HubState, _ pid: String, _ ws: [HubWork], _ calls: [[String: Any]]) -> (words: String, color: String, rank: Int, since: String?) {
         if st.desk {
             let x = st.deskStatus[pid] ?? [:]
             let n = (x["n"] as? NSNumber)?.intValue ?? 0
             let since = x["idleSince"] as? String
+            let ready = x["ready"] as? Bool ?? false
             switch x["kind"] as? String ?? "quiet" {
-            case "calls": return (t(n == 1 ? "desk.oneCall" : "desk.nCalls", ["n": "\(n)"]), "you", 0, nil)
-            case "waiting": return (t("desk.waiting"), "you", 1, nil)
-            case "ready": return (t("desk.readyToAccept").lowercased(), "ok", 2, nil)
-            case "working": return (n > 1 ? t("desk.nWorking", ["n": "\(n)"]) : t("desk.working"), "work", 3, nil)
-            case "moving": return (t("desk.moving").lowercased(), "work", 4, nil)
+            case "you": return (t(n == 1 ? "desk.oneCall" : "desk.nCalls", ["n": "\(n)"]), "you", 0, nil)
+            case "work": return (n > 1 ? t("desk.nWorking", ["n": "\(n)"]) : t("desk.working"), "work", 1, nil)
+            case "wait": return (t("desk.waitingOnOthersShort"), "wait", 2, nil)
             case "idle":
+                if ready { return (t("desk.readyToAccept").lowercased(), "ok", 5, since) }
                 let w = since.map { t("desk.idleFor", ["time": When.ago($0) == "now" ? t("desk.justNow") : When.ago($0)]) } ?? t("desk.idleShort")
                 return (w, (x["days"] as? Bool ?? true) ? "tx3" : "tx2", 5, since)
-            default: return ("", "tx3", 6, nil)
+            default: return (ready ? t("desk.readyToAccept").lowercased() : "", ready ? "ok" : "tx3", 6, nil)
             }
         }
         let mine = ws.filter { $0.project == pid }
@@ -581,10 +590,10 @@ final class DeskView: Box {
             rows[key] = r
             return r
         }
-        let n = waitCount(ws, calls, ds)
+        let n = waitCount(st, nil, ws, calls, ds)
         let all = row("project:all", t("desk.allProjects"), nil, n > 0 ? t("desk.nWaitShort", ["n": "\(n)"]) : "", "you", selected: scope == nil, icon: true)
         (all as? DeskPress)?.onPress = { [weak self] in self?.show(project: nil) }
-        // Every project the hub knows: those with something on first (calls, waiting, ready, working, moving), the most first;
+        // Every project the hub knows, in the board's order: Needs you, Working, Waiting on others, the most first;
         // then Idle, the most recent first, smaller; then Quiet (nothing runs at all), by name.
         let list = st.projects.map { p in (p, status(st, p.id, ws, calls)) }
         let count = { (id: String) in (st.deskStatus[id]?["n"] as? NSNumber)?.intValue ?? 0 }
@@ -598,7 +607,7 @@ final class DeskView: Box {
             let on = scope == p.id
             switch s.rank {
             case 5: v = row("project:\(p.id)", p.name, "idle", s.words, s.color, selected: on, compact: true)
-            case 6...: v = row("project:\(p.id)", p.name, nil, "", "tx3", selected: on, compact: true, a11y: "\(p.name), \(t("desk.quiet"))")
+            case 6...: v = row("project:\(p.id)", p.name, nil, s.words, s.color, selected: on, compact: true, a11y: "\(p.name), \(s.words.isEmpty ? t("desk.quiet") : s.words)")
             default: v = row("project:\(p.id)", p.name, s.color, s.words, s.color, selected: on)
             }
             (v as? DeskPress)?.onPress = { [weak self] in self?.show(project: p.id) }
@@ -621,14 +630,15 @@ final class DeskView: Box {
     private func mainAll(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> [NSView] {
         var out: [NSView] = []
         let gates = ws.filter { $0.gate != nil }
-        // A session asking the person something (a question in its chat, a dialog in its tab; no card): its own card,
-        // the width of the column, below the others, answered in place.
-        let chat = ds.filter { $0.group == "calls" }
+        // A session the board says needs you, with no card of its own: asking something (a question in its chat, a
+        // dialog in its tab), back to you (its turn finished, handed back), or holding your draft. Each its own card,
+        // the width of the column, below the others, the oldest first, answered in place.
+        let chat = ds.filter { ["calls", "back", "draft"].contains($0.group) }
         let nCalls = calls.count + gates.count + chat.count
         if nCalls > 0 {
             out.append(DK.head(t("desk.yourCalls"), "you", nCalls))
             if !calls.isEmpty || !gates.isEmpty { out.append(callsGrid(st, calls, gates)) }
-            for c in chat { out.append(chatCard(c)) }
+            for c in chat { out.append(c.group == "back" ? backCard(st, c) : c.group == "draft" ? draftCard(st, c) : chatCard(c)) }
         } else {
             out.append(DK.head(t("desk.yourCalls"), "tx3", 0))
             out.append(DK.text(t("desk.noCalls"), 13.5, "tx3"))
@@ -647,6 +657,12 @@ final class DeskView: Box {
         if !moving.isEmpty || !busyS.isEmpty {
             out.append(DK.head(t("desk.moving"), "work", moving.count + busyS.count))
             out.append(DK.card(moving.map { movingLine($0) } + busyS.map { sessionLine($0) }, spacing: 8, radius: 14, pad: 12))
+        }
+        // Waiting on others: the board's section, each with what it waits on.
+        let waits = st.deskWaits.filter { scope == nil || $0["project"] as? String == scope }
+        if !waits.isEmpty {
+            out.append(DK.head(t("desk.waitingOnOthers"), "wait", waits.count))
+            out.append(DK.card(waits.map { waitLine(st, $0) }, spacing: 8, fill: nil, ring: "sheet-ring", radius: 14, pad: 12))
         }
         let acc = ws.filter { $0.state == "accepted" }
         if !acc.isEmpty {
@@ -686,7 +702,7 @@ final class DeskView: Box {
             }
             out.append(DK.card(lines, spacing: 8, fill: nil, ring: "sheet-ring", radius: 14, pad: 12))
         }
-        if ws.isEmpty && calls.isEmpty && ds.isEmpty {
+        if ws.isEmpty && calls.isEmpty && ds.isEmpty && waits.isEmpty {
             out.append(DK.card([label(t(scope == nil ? "desk.emptyHead" : "desk.projectNoWork"), Fonts.pt(16, .semibold)), DK.text(t("desk.emptyText"), 13.5, "tx2"),
                                 hstack([DK.button("+  " + t("desk.newWork"), .primary) { [weak self] in self?.host?.newWork(self?.scope) }, spring()], spacing: 0)], spacing: 10, radius: 14, pad: 18))
         }
@@ -952,6 +968,67 @@ final class DeskView: Box {
         return out
     }
 
+    /// The tag row of a session's card: its project, "session" (or the piece of work it belongs to), when, Open its chat.
+    private func sessionTags(_ st: HubState, _ x: HubDeskSession, when: String) -> NSView {
+        let open = RButton(t("desk.openItsChat"), .link) { [weak self] in self?.log.append("open chat \(x.key)"); self?.host?.openSession(x.key) }.sizedText(12.5)
+        buttons["chat:\(x.key)"] = open
+        let tag: NSView = x.work.flatMap { st.work($0) }.map { DK.tag($0.title) } ?? DK.dashTag(t(x.program ? "desk.programTag" : "desk.sessionTag"))
+        return hstack([DK.tag(x.projectName), tag, DK.small(when, "you", 12, .medium), spring(), open], spacing: 8)
+    }
+
+    /// A session that finished its turn and handed back (the board's Needs you): Back to you, when its turn finished,
+    /// its title, its recap as a recap (plain, a few lines, never styled as a question), and a field to say what's next,
+    /// typed into it (POST /api/desk/reply). Open its chat stays a quiet link.
+    private func backCard(_ st: HubState, _ x: HubDeskSession) -> NSView {
+        let key = "back:\(x.key)"
+        var items: [NSView?] = [sessionTags(st, x, when: t("desk.finishedTurn", ["ago": DK.ago(x.since)])),
+                                hstack([fixedLabel(t("desk.backToYou"), Fonts.pt(12, .semibold), "you"), yields(label(x.title, Fonts.pt(14, .semibold), "tx")), spring()], spacing: 8)]
+        if let r = x.recap {
+            let l = label(r, Fonts.pt(13), "tx2", lines: 3)
+            l.setAccessibilityLabel(r)
+            items.append(l)
+        }
+        // A plain program is answered in its pane; a session, here.
+        if !x.program {
+            let isBusy = busy.contains(key)
+            items.append(field(key, t("desk.sayWhatsNext")) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) })
+            if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
+        }
+        let c = DK.card(items, spacing: 10, fill: "sheet", ring: "you", ringWidth: 1.5, radius: 14, pad: 14)
+        return pressable(c, key: key) { [weak self] in self?.select(session: x.key) }
+    }
+
+    /// The person's own reply half typed in a session's prompt (the board's Needs you): its draft, Send and Clear.
+    /// Never a question: the words are the person's.
+    private func draftCard(_ st: HubState, _ x: HubDeskSession) -> NSView {
+        var items: [NSView?] = [sessionTags(st, x, when: t("desk.draftInPrompt", ["ago": DK.ago(x.since)])), DK.text(x.title, 14, "tx", .semibold)]
+        if let dr = x.draft { items.append(draftLine(x, dr, key: "draft:\(x.key)")) }
+        let c = DK.card(items, spacing: 10, fill: "sheet", ring: "you", ringWidth: 1.5, radius: 14, pad: 14)
+        return pressable(c, key: "draftcard:\(x.key)") { [weak self] in self?.select(session: x.key) }
+    }
+
+    /// One row of Waiting on others: its dot in the board's purple, the session (or the project), its project, what it
+    /// waits on, since when. Selects the session when the Desk lists it, else its piece of work, else the project.
+    private func waitLine(_ st: HubState, _ w: [String: Any]) -> NSView {
+        let pid = w["project"] as? String ?? ""
+        let key = w["key"] as? String
+        let title = w["title"] as? String ?? pid
+        let on = (w["waitingOn"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        var items: [NSView?] = [DK.dot("wait"), fixedLabel(title, Fonts.pt(13.5, .semibold), "tx"), DK.tag(w["projectName"] as? String ?? pid)]
+        items.append(yields(label(on.map { t("desk.waitingOnWhat", ["what": $0]) } ?? t("desk.waitingOnOthers"), Fonts.pt(13), "wait")))
+        if let at = w["since"] as? String { items.append(DK.small(DK.ago(at), "tx3", 12)) }
+        let h = hstack(items, spacing: 10)
+        let sel = key != nil && selectedSession == key
+        let r = boxed(h, fill: sel ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6))
+        let p = pressable(r, key: "wait:\(key ?? pid)") { [weak self] in
+            guard let self else { return }
+            if let k = key, st.deskSession(k) != nil { self.select(session: k) } else if let wk = w["work"] as? String, st.work(wk) != nil { self.select(work: wk) } else { self.show(project: pid) }
+        }
+        p.setAccessibilityRole(.button)
+        p.setAccessibilityLabel(on.map { "\(title), \(t("desk.waitingOnWhat", ["what": $0]))" } ?? "\(title), \(t("desk.waitingOnOthers"))")
+        return p
+    }
+
     /// A session asking the person something, with no card: what it asks (its question, or the dialog open in its tab,
     /// in its own words, never its recap), answered here: its answers as buttons, a field for the person's words.
     /// Open its chat stays as a quiet link.
@@ -1058,6 +1135,8 @@ final class DeskView: Box {
         switch x.group {
         case "moving": now = sentence(x.now) + (x.since != nil ? " " + t("desk.workingFor", ["time": DK.longAgo(x.since)]) : "")
         case "calls": now = sentence(x.question ?? x.waitsWith ?? x.now) + (x.since != nil ? " " + t("desk.askedAgo", ["ago": DK.ago(x.since)]) : "")
+        case "back": now = sentence(x.recap ?? x.now) + (x.since != nil ? " " + t("desk.finishedAgo", ["ago": DK.ago(x.since)]) : "")
+        case "wait": now = sentence(x.waitingOn.map { t("desk.waitingOnWhat", ["what": $0]) } ?? t("desk.waitingOnOthers"))
         default: now = sentence(x.now) + (x.since != nil ? " " + t("desk.idleForLong", ["time": DK.longAgo(x.since)]) : "")
         }
         now = now.trimmingCharacters(in: .whitespaces)
