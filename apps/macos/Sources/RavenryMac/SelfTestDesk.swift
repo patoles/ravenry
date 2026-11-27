@@ -3,12 +3,14 @@
 // and whose garden-planner session runs in a real pane of this test's daemon.
 //
 // - The person's ordinary sessions (desk-fixture.mjs DESK_SESSIONS) folded
-//   into the sections (the desk3 picture A): working under Moving with "no
-//   done-when", a question in its chat under Your calls, Idle, and the ones
-//   idle for days in one line that Show unfolds; the projects column's
-//   statuses from them; a session's detail; and Make it a piece of work end
-//   to end: the person's checks posted, a piece of work in the hub with the
-//   session under it, off the session list.
+//   into the sections where the board's sidebar puts them (the desk3
+//   picture A): working under Moving with "no done-when"; a question in its
+//   chat, a dialog, a draft and a session that handed back (Back to you)
+//   under Your calls; Waiting on others with what it waits on; Idle, the
+//   ones idle for days in one line that Show unfolds; the projects column's
+//   statuses and the top bar's counts the sidebar's own; a session's detail;
+//   and Make it a piece of work end to end: the person's checks posted, a
+//   piece of work in the hub with the session under it, off the session list.
 // - The board first, as today; the sidebar's Desk row brings the Desk.
 // - The plans are pieces of work: ready, moving (one waits on another), one
 //   at its plan gate (a call), and the pictures of all projects.
@@ -60,15 +62,16 @@ extension SelfTestBoard {
         let missing = projects.filter { d.rows["project:\($0.id)"] == nil }.map(\.id)
         check("desk_projects_all_listed", projects.count >= 32 && missing.isEmpty, "\(projects.count) projects, missing: \(missing.joined(separator: ", "))")
         check("desk_quiet_project_listed", d.rows["project:tide-tables"]?.accessibilityLabel() == "tide-tables, \(t("desk.quiet"))", d.rows["project:tide-tables"]?.accessibilityLabel() ?? "none")
-        // Something on first (calls, waiting, ready, working), then Idle, the most recent first, then Quiet, by name.
+        // The board's order: Needs you, Working, Waiting on others, then Idle, the most recent first, then Quiet, by name.
         func y(_ id: String) -> CGFloat { d.rows["project:\(id)"].map { $0.convert($0.bounds, to: d.nav.documentView).minY } ?? -1 }
         let rank = { (id: String) in (hub.state?.deskStatus[id]?["rank"] as? NSNumber)?.intValue ?? 9 }
         let active = projects.map(\.id).filter { rank($0) < 5 }
         let activeYs = active.sorted { y($0) < y($1) }
-        let idleIds = ["reel-maker", "map-sketch", "song-book", "bike-shop"]
+        let idleIds = ["map-sketch", "song-book", "bike-shop"]
         let quietIds = projects.map(\.id).filter { rank($0) == 6 }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         let quietYs = quietIds.map(y)
-        check("desk_projects_order", activeYs.map(rank) == activeYs.map(rank).sorted() && (activeYs.last.map(y) ?? 0) < y("reel-maker") && idleIds.map(y) == idleIds.map(y).sorted()
+        check("desk_projects_order", activeYs.map(rank) == activeYs.map(rank).sorted() && (activeYs.last.map(y) ?? 0) < y("map-sketch") && idleIds.map(y) == idleIds.map(y).sorted()
+              && activeYs.last == "print-shop" && y("reel-maker") < y("print-shop")
               && y("bike-shop") < (quietYs.first ?? 0) && quietYs == quietYs.sorted() && !quietYs.contains(-1) && quietIds.contains("tide-tables") && !quietIds.contains("chord-lab"),
               "\(activeYs) | \(idleIds.map(y)) | \(quietIds.prefix(3)) \(quietYs.prefix(3))")
         check("desk_quiet_label", findLabel(d.nav) { $0 == t("desk.quiet").uppercased() })
@@ -224,35 +227,59 @@ extension SelfTestBoard {
     private func deskSessions(_ d: DeskView, _ hub: HubClient) {
         let ds = hub.state?.deskSessions ?? []
         let key = { (pid: String) in ds.first { $0.project == pid }?.key ?? "" }
-        let chord = key("chord-lab"), jump = key("jump-game"), reel = key("reel-maker")
+        let chord = key("chord-lab"), jump = key("jump-game"), reel = key("reel-maker"), print = key("print-shop")
         let stale = ["map-sketch", "song-book", "bike-shop"].map(key)
-        // The hub: each once, in its group; a session of a piece of work stays in it.
+        // The hub: each once, where the board's sidebar puts it; a session of a piece of work stays in it unless it needs you.
         let group = { (k: String) in ds.first { $0.key == k }?.group ?? "none" }
         let site = key("site-builder"), letter = key("letter-press")
-        check("desk_sessions_grouped", group(chord) == "moving" && group(jump) == "calls" && group(site) == "calls" && group(reel) == "idle" && group(letter) == "idle" && stale.allSatisfy { group($0) == "stale" }, ds.map { "\($0.key):\($0.group)" }.joined(separator: " "))
-        // A call only when the session asks: a question, a dialog. A draft is the person's, on its row, never styled as a question.
+        check("desk_sessions_grouped", group(chord) == "moving" && group(jump) == "calls" && group(site) == "calls" && group(reel) == "back" && group(letter) == "draft" && group(print) == "wait"
+              && stale.allSatisfy { group($0) == "stale" }, ds.map { "\($0.key):\($0.group)" }.joined(separator: " "))
+        // Where the board's sidebar puts each: the Desk's section is the sidebar's, for every session it lists.
+        var sideOf: [String: String] = [:]
+        for sec in hub.state?.sections ?? [] { for p in sec.projects { for r in p.rows where sideOf[r.key] == nil { sideOf[r.key] = sec.group } } }
+        let off = ds.filter { $0.board != (sideOf[$0.key] ?? "idle") }
+        check("desk_sessions_where_the_sidebar_puts_them", off.isEmpty, off.map { "\($0.key): \($0.board) vs \(sideOf[$0.key] ?? "idle")" }.joined(separator: " "))
+        // A call only when the session asks: a question, a dialog. A draft is the person's: it needs you, as the board says, never styled as a question.
         let lp = ds.first { $0.key == letter }
-        check("desk_draft_is_not_a_call", lp?.ask == nil && lp?.draft == "add the footer to every page, not just the first" && lp?.waitsWith == nil && d.rows["chat:\(letter)"] == nil, "\(lp?.raw ?? [:])")
+        check("desk_draft_is_no_question", lp?.ask == nil && lp?.draft == "add the footer to every page, not just the first" && lp?.waitsWith == nil && lp?.board == "you" && d.rows["chat:\(letter)"] == nil && d.rows["draftcard:\(letter)"] != nil, "\(lp?.raw ?? [:])")
+        // Back to you: finished its turn and handed back; its recap, never a question.
+        let rm = ds.first { $0.key == reel }
+        check("desk_back_to_you_from_hub", rm?.board == "you" && rm?.recap == "Finished: the reel is in docs/reel, music to pick." && rm?.ask == nil && rm?.waitsWith == nil, "\(rm?.raw ?? [:])")
         let sb = ds.first { $0.key == site }
         check("desk_dialog_call_from_hub", sb?.ask == "dialog" && sb?.waitsWith == "Do you want to proceed?" && sb?.options.first?.label == "Yes" && sb?.options.first?.choice == 1 && (sb?.raw["dialog"] as? [String])?.contains("npm install") == true, "\(sb?.raw ?? [:])")
-        check("desk_sessions_of_work_not_listed", !ds.contains { ["paper-boat", "notes-app", "recipe-box", "weather-widget"].contains($0.project) } && Set(ds.map(\.key)).count == ds.count, ds.map(\.key).joined(separator: " "))
+        // A session of a piece of work stays inside it, but where the board says it needs you or waits on others.
+        check("desk_sessions_of_work_not_listed", ds.filter { ["paper-boat", "notes-app", "recipe-box", "weather-widget"].contains($0.project) }.allSatisfy { $0.work != nil && ["you", "wait"].contains($0.board) } && Set(ds.map(\.key)).count == ds.count, ds.map { "\($0.key):\($0.group)" }.joined(separator: " "))
         let cs = ds.first { $0.key == chord }
         check("desk_session_now_line_live", cs?.now == "Testing the detector on the strums" && cs?.raw["nowFrom"] as? String == "live", cs?.now ?? "none")
         check("desk_chat_question_from_hub", ds.first { $0.key == jump }?.question == "Keep coyote time at 120 ms, or try 90 ms in the next build?")
         // The Desk: Moving, Your calls, Idle with the ones idle for days folded.
         check("desk_session_in_moving", d.rows["session:\(chord)"] != nil && findLabel(d.main) { $0 == t("desk.noDoneWhen") }, d.rows.keys.filter { $0.hasPrefix("session:") }.joined(separator: " "))
         check("desk_chat_card_in_calls", d.rows["chat:\(jump)"] != nil && d.buttons["chat:\(jump)"]?.title == t("desk.openItsChat") && findLabel(d.main) { $0.hasPrefix("asked in its chat ") && $0.hasSuffix(" ago") })
-        let nWait = (hub.state?.checkpoints.filter { ($0["state"] as? String) == "open" }.count ?? 0) + (hub.state?.works.filter { $0.gate != nil }.count ?? 0) + ds.filter { $0.group == "calls" }.count
-        check("desk_wait_counts_chat_questions", findLabel(d) { $0 == t(nWait == 1 ? "desk.oneWaits" : "desk.nWait", ["n": "\(nWait)"]) } && findLabel(d.main) { $0 == "· \(nWait)" } && d.rows["project:all"]?.accessibilityLabel() == "\(t("desk.allProjects")), \(nWait) wait", "\(nWait) | \(d.rows["project:all"]?.accessibilityLabel() ?? "")")
-        let nWorking = hub.state?.projects.flatMap(\.sessions).filter { $0.state == "working" && $0.program == nil && !$0.handed }.count ?? 0
+        // The counts are the board's: "N wait for you" and All projects' "N wait" its Needs you, "N working" its Working.
+        let sideCount = { (g: String) in hub.state?.counts[g] ?? -1 }
+        let nWait = sideCount("you")
+        let nCards = (hub.state?.checkpoints.filter { ($0["state"] as? String) == "open" }.count ?? 0) + (hub.state?.works.filter { $0.gate != nil }.count ?? 0) + ds.filter { ["calls", "back", "draft"].contains($0.group) }.count
+        check("desk_needs_you_count_is_the_boards", nWait >= 5 && hub.state?.deskCounts == hub.state?.counts && findLabel(d) { $0 == t(nWait == 1 ? "desk.oneWaits" : "desk.nWait", ["n": "\(nWait)"]) }
+              && d.rows["project:all"]?.accessibilityLabel() == "\(t("desk.allProjects")), \(nWait) wait" && findLabel(d.main) { $0 == "· \(nCards)" } && nCards == nWait,
+              "sidebar \(hub.state?.counts ?? [:]) desk \(hub.state?.deskCounts ?? [:]) cards \(nCards) | \(d.rows["project:all"]?.accessibilityLabel() ?? "")")
+        let nWorking = sideCount("work")
         check("desk_top_bar_working", nWorking >= 3 && findLabel(d) { $0 == t("desk.nWorking", ["n": "\(nWorking)"]) }, "\(nWorking)")
-        check("desk_idle_section", d.rows["session:\(reel)"] != nil && findLabel(d.main) { $0 == t("desk.idle") } && stale.allSatisfy { d.rows["session:\($0)"] == nil }
-              && findLabel(d.main) { $0 == "3 sessions idle for days: map-sketch, song-book, bike-shop" }, d.rows.keys.filter { $0.hasPrefix("session:") }.joined(separator: " "))
-        // The projects column: each status from the work and the sessions.
+        check("desk_idle_section", d.rows["session:\(reel)"] == nil && d.rows["back:\(reel)"] != nil && findLabel(d.main) { $0 == t("desk.idle") } && stale.allSatisfy { d.rows["session:\($0)"] == nil }
+              && findLabel(d.main) { $0 == "3 sessions idle for days: map-sketch, song-book, bike-shop" }, d.rows.keys.filter { $0.hasPrefix("session:") || $0.hasPrefix("back:") }.joined(separator: " "))
+        // Waiting on others: its own section, with what it waits on, and its project in the board's purple.
+        check("desk_waiting_on_others_section", d.rows["wait:\(print)"] != nil && findLabel(d.main) { $0 == t("desk.waitingOnOthers") } && findLabel(d.main) { $0 == "Waiting on the printer's proofs" }
+              && hub.state?.deskWaits.count == sideCount("wait"), "\(hub.state?.deskWaits ?? [])")
+        // The projects column: each status the sidebar's.
         let a11y = { (id: String) in d.rows["project:\(id)"]?.accessibilityLabel() ?? "none" }
-        check("desk_project_statuses", a11y("chord-lab") == "chord-lab, working" && a11y("jump-game") == "jump-game, waiting" && a11y("recipe-box") == "recipe-box, 1 call"
-              && a11y("weather-widget") == "weather-widget, ready to accept" && a11y("reel-maker") == "reel-maker, idle 3 h" && a11y("map-sketch") == "map-sketch, idle 2 d" && a11y("tide-tables") == "tide-tables, quiet",
-              ["chord-lab", "jump-game", "recipe-box", "weather-widget", "reel-maker", "map-sketch", "tide-tables"].map(a11y).joined(separator: " | "))
+        check("desk_project_statuses", a11y("chord-lab") == "chord-lab, working" && a11y("jump-game") == "jump-game, 1 call" && a11y("recipe-box") == "recipe-box, 1 call"
+              && a11y("weather-widget") == "weather-widget, ready to accept" && a11y("reel-maker") == "reel-maker, 1 call" && a11y("print-shop") == "print-shop, \(t("desk.waitingOnOthersShort"))"
+              && a11y("map-sketch") == "map-sketch, idle 2 d" && a11y("tide-tables") == "tide-tables, quiet",
+              ["chord-lab", "jump-game", "recipe-box", "weather-widget", "reel-maker", "print-shop", "map-sketch", "tide-tables"].map(a11y).joined(separator: " | "))
+        // Every project in the group the sidebar gives it.
+        var firstOf: [String: String] = [:]
+        for sec in hub.state?.sections ?? [] { for p in sec.projects where firstOf[p.id] == nil { firstOf[p.id] = sec.group } }
+        let wrong = (hub.state?.projects ?? []).filter { (hub.state?.deskStatus[$0.id]?["group"] as? String) != (firstOf[$0.id] ?? "idle") }.map(\.id)
+        check("desk_project_groups_are_the_sidebars", wrong.isEmpty, wrong.joined(separator: ", "))
         check("desk_idle_group_label", findLabel(d.nav) { $0 == t("desk.idle").uppercased() })
         // Show: the ones idle for days listed; Hide folds them again.
         if let b = d.buttons["staleToggle"] { pressDesk(b) }
@@ -309,8 +336,8 @@ extension SelfTestBoard {
     }
 
     /// Everything on the Desk without the terminal: a chat question answered from its card, a dialog with its button,
-    /// the person's draft sent from its row, a reply typed from a session's detail. Each reaches its session's prompt
-    /// (sidetest.mjs checks what each got).
+    /// the person's draft sent from its card, a session that handed back answered from its Back to you card, a reply
+    /// typed from a session's detail. Each reaches its session's prompt (sidetest.mjs checks what each got).
     private func deskAnswers(_ d: DeskView, _ hub: HubClient, jump: String, site: String, letter: String, reel: String) {
         let group = { (k: String) in hub.state?.deskSession(k)?.group ?? "none" }
         d.main.contentView.scroll(to: .zero)
@@ -327,7 +354,8 @@ extension SelfTestBoard {
         // Answered from the card, in words: typed into the session, then Enter; the session takes it and the call leaves.
         if let f = d.fields["chat:\(jump)"] { f.stringValue = "Try 90 ms, and keep the test level as it is"; f.onChange?(f.stringValue); f.onSubmit?(f.stringValue) }
         check("desk_chat_reply_posted", wait(8) { d.log.contains("replied \(jump)") }, d.log.suffix(3).joined(separator: " | "))
-        check("desk_chat_call_answered", wait(15) { group(jump) == "idle" && d.rows["chat:\(jump)"] == nil && d.rows["session:\(jump)"] != nil }, "\(group(jump))")
+        // It takes it, works, and hands back: Back to you, as the board says.
+        check("desk_chat_call_answered", wait(15) { group(jump) == "back" && d.rows["chat:\(jump)"] == nil && d.rows["back:\(jump)"] != nil }, "\(group(jump))")
         check("desk_chat_reply_toast", toastSays(t("desk.sentTo", ["title": hub.state?.deskSession(jump)?.title ?? "Jump feel"])) || d.log.contains("replied \(jump)"))
         settle(0.3)
         deskShot("desk-8-call-answered.png", toasts: true)
@@ -335,24 +363,52 @@ extension SelfTestBoard {
         if let b = d.buttons["chat:\(site):0"] { pressDesk(b) }
         check("desk_dialog_reply_posted", wait(10) { d.log.contains("replied \(site)") }, d.log.suffix(3).joined(separator: " | "))
         check("desk_dialog_call_answered", wait(25) { group(site) == "moving" && d.rows["chat:\(site)"] == nil }, "\(group(site))")
-        // The draft: "Your draft" on its row, Send and Clear; Send presses Enter on it in its prompt.
-        check("desk_draft_on_row", d.rows["session:\(letter)"] != nil && findLabel(d.main) { $0 == "Your draft: add the footer to every page, not just the first" } && d.buttons["draft:\(letter):send"] != nil && d.buttons["draft:\(letter):clear"] != nil)
-        if let r = d.rows["session:\(letter)"] { d.main.contentView.scroll(to: NSPoint(x: 0, y: max(0, r.convert(r.bounds, to: d.main.documentView).minY - 200))); d.main.reflectScrolledClipView(d.main.contentView) }
+        // The draft: its own card under Your calls, "Your draft", Send and Clear; Send presses Enter on it in its prompt.
+        check("desk_draft_card", d.rows["draftcard:\(letter)"] != nil && d.rows["session:\(letter)"] == nil && findLabel(d.main) { $0 == "Your draft: add the footer to every page, not just the first" }
+              && d.buttons["draft:\(letter):send"] != nil && d.buttons["draft:\(letter):clear"] != nil && findLabel(d.main) { $0.hasPrefix("your draft in its prompt, ") })
+        if let r = d.rows["draftcard:\(letter)"] { d.main.contentView.scroll(to: NSPoint(x: 0, y: max(0, r.convert(r.bounds, to: d.main.documentView).minY - 200))); d.main.reflectScrolledClipView(d.main.contentView) }
         settle(0.3)
         deskShot("desk-9-draft.png")
         if let b = d.buttons["draft:\(letter):send"] { pressDesk(b) }
         check("desk_draft_sent", wait(8) { d.log.contains("draft sent \(letter)") }, d.log.suffix(3).joined(separator: " | "))
         check("desk_draft_gone_from_row", wait(15) { hub.state?.deskSession(letter)?.draft == nil && d.buttons["draft:\(letter):send"] == nil })
+        // Back to you: a session that finished its turn and handed back. Its recap shown as a recap, a field to say what's next,
+        // Open its chat a quiet link; answered here, typed into its session, then Enter.
+        if let r = d.rows["back:\(reel)"] { d.main.contentView.scroll(to: NSPoint(x: 0, y: max(0, r.convert(r.bounds, to: d.main.documentView).minY - 200))); d.main.reflectScrolledClipView(d.main.contentView) }
+        check("desk_back_card", d.rows["back:\(reel)"] != nil && findLabel(d.main) { $0 == t("desk.backToYou") } && findLabel(d.main) { $0 == "Finished: the reel is in docs/reel, music to pick." }
+              && findLabel(d.main) { $0.hasPrefix("finished its turn ") && $0.hasSuffix(" ago") } && d.fields["back:\(reel)"]?.placeholderString == t("desk.sayWhatsNext") && d.buttons["chat:\(reel)"]?.kind == .link,
+              "fields \(d.fields.keys.sorted())")
+        if let f = d.fields["back:\(reel)"] { f.stringValue = "Put the music on the second track"; f.onChange?(f.stringValue) }
+        settle(0.3)
+        deskShot("desk-9-back-to-you.png")
+        if let f = d.fields["back:\(reel)"] { f.onSubmit?(f.stringValue) }
+        check("desk_back_reply_posted", wait(8) { d.log.contains("replied \(reel)") }, d.log.suffix(3).joined(separator: " | "))
+        check("desk_back_reply_field_cleared", wait(5) { (d.fields["back:\(reel)"]?.stringValue ?? "") == "" })
+        // It takes it and hands back again: Back to you once more, with its new words.
+        check("desk_back_answered_comes_back", wait(15) { hub.state?.deskSession(reel)?.recap == "The music is on the second track now." && d.rows["back:\(reel)"] != nil }, hub.state?.deskSession(reel)?.recap ?? "none")
         // A session's detail: what the person says to it, typed into it.
-        if let r = d.rows["session:\(reel)"] { click(r) }
-        check("desk_detail_reply_field", wait(3) { d.selectedSession == reel && d.fields["say:\(reel)"]?.placeholderString == t("desk.sayToSession") }, "\(d.fields.keys.sorted())")
-        if let f = d.fields["say:\(reel)"] { f.stringValue = "Put the music on the second track"; f.onChange?(f.stringValue) }
+        // The card pressed (its own press: the window off screen is never the key one, and a first click on a card's
+        // padding in a window that is not key only brings the window forward).
+        if let r = d.rows["back:\(reel)"] { r.scrollToVisible(r.bounds); r.press() }
+        check("desk_detail_reply_field", wait(3) { d.selectedSession == reel && d.fields["say:\(reel)"]?.placeholderString == t("desk.sayToSession") }, "sel \(d.selectedSession ?? "none") \(d.fields.keys.sorted()) \(d.log.suffix(4).joined(separator: " | "))")
+        if let f = d.fields["say:\(reel)"] { f.stringValue = "Fade the music out at the end"; f.onChange?(f.stringValue) }
         settle(0.3)
         deskShot("desk-9-detail-reply.png")
         if let f = d.fields["say:\(reel)"] { f.onSubmit?(f.stringValue) }
         check("desk_detail_reply_posted", wait(8) { d.log.contains("replied \(reel)") }, d.log.suffix(3).joined(separator: " | "))
         check("desk_detail_reply_field_cleared", wait(5) { (d.fields["say:\(reel)"]?.stringValue ?? "") == "" })
         d.select(session: nil)
+        // One project picked: its Back to you card; another: Waiting on others, in the board's purple.
+        d.show(project: "reel-maker")
+        check("desk_one_project_back", wait(3) { d.rows["back:\(reel)"] != nil && d.rows["project:reel-maker"]?.fill == "card" } && findLabel(d) { $0 == t("desk.oneWaits") })
+        settle(0.3)
+        deskShot("desk-10-one-project-back.png")
+        let print = hub.state?.deskSessions.first { $0.project == "print-shop" }?.key ?? ""
+        d.show(project: "print-shop")
+        check("desk_one_project_waiting", wait(3) { d.rows["wait:\(print)"] != nil && d.rows["back:\(reel)"] == nil } && !findLabel(d) { $0 == t("desk.oneWaits") })
+        settle(0.3)
+        deskShot("desk-10-one-project-waiting.png")
+        d.show(project: nil)
         d.main.contentView.scroll(to: .zero)
         d.main.reflectScrolledClipView(d.main.contentView)
         settle(0.3)

@@ -1204,7 +1204,8 @@ if (DESK) {
     { name: 'desk_chat_reply_reached_its_session', ok: JSON.stringify(deskSent['jump-game']?.sent) === JSON.stringify(['Try 90 ms, and keep the test level as it is']), detail: JSON.stringify(deskSent['jump-game']) },
     { name: 'desk_dialog_answered_with_its_keys', ok: JSON.stringify(deskSent['site-builder']?.keys) === JSON.stringify(['enter']), detail: JSON.stringify(deskSent['site-builder']) },
     { name: 'desk_draft_sent_as_typed', ok: JSON.stringify(deskSent['letter-press']?.sent) === JSON.stringify(['add the footer to every page, not just the first']) && deskSent['letter-press']?.typed === '', detail: JSON.stringify(deskSent['letter-press']) },
-    { name: 'desk_detail_reply_reached_its_session', ok: JSON.stringify(deskSent['reel-maker']?.sent) === JSON.stringify(['Put the music on the second track']), detail: JSON.stringify(deskSent['reel-maker']) },
+    // Back to you's card, then the session's detail: both typed into it.
+    { name: 'desk_back_and_detail_replies_reached_its_session', ok: JSON.stringify(deskSent['reel-maker']?.sent) === JSON.stringify(['Put the music on the second track', 'Fade the music out at the end']), detail: JSON.stringify(deskSent['reel-maker']) },
     { name: 'desk_made_session_told_one_line', ok: (deskSent['chord-lab']?.sent || []).length === 1 && /^Your done-when checks are now in the plan ".+" in BRIEF\.md\. Prove each one there, with a Proof line under it\.$/.test(deskSent['chord-lab'].sent[0]), detail: JSON.stringify(deskSent['chord-lab']) },
   ]) { r.checks.push(c); if (!c.ok) r.failed++; }
 }

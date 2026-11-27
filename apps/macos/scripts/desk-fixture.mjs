@@ -15,14 +15,18 @@
 //   garden-planner  New work, started by the self-test, then a call from its pane
 //
 // And the person's ordinary sessions, of no piece of work (DESK_SESSIONS, the
-// Desk's live sessions, the desk3 picture A), one in each state:
+// Desk's live sessions, the desk3 picture A), one in each state, each where
+// the board's sidebar puts it:
 //
-//   chord-lab     working 41 min, its terminal's busy line live   Moving; the self-test makes it a piece of work,
-//                 and it is told in one line where its checks are
-//   jump-game     its last message ends on a question, 22 min ago  Your calls: answered from the card
-//   site-builder  a permission dialog open in its tab               Your calls: answered with its Yes button
-//   letter-press  the person's reply half typed in its prompt       Idle, "Your draft", sent from its row
-//   reel-maker    finished a turn 3 h ago                          Idle; a reply typed from its detail
+//   chord-lab     working 41 min, its terminal's busy line live   Working: Moving; the self-test makes it a piece
+//                 of work, and it is told in one line where its checks are
+//   jump-game     its last message ends on a question, 22 min ago  Needs you: answered from its card
+//   site-builder  a permission dialog open in its tab               Needs you: answered with its Yes button
+//   letter-press  the person's reply half typed in its prompt       Needs you: its draft's card, sent from it
+//   reel-maker    finished a turn 3 h ago, handed back             Needs you: Back to you, answered from its card,
+//                                                                  then a reply typed from its detail
+//   print-shop    finished a turn 5 h ago, its brief waiting on    Waiting on others, with what it waits on
+//                 the printer's proofs
 //   map-sketch, song-book, bike-shop   idle for 2, 4 and 6 days     Idle, folded into one line
 //
 // Each of those it types into is a prompt of the fake cmux (deskPrompts):
@@ -102,20 +106,23 @@ export const DESK_SESSIONS = [
     after: banner('site-builder') + '❯ Build the site\n\n⏺ Bash(npm install)\n  ⎿  Running…\n\n✻ Installing the packages… (4s · esc to interrupt)\n\n' + prompt('  esc to interrupt') },
   { ...idle('letter-press', 'Letter footer', 8, 50, 'Add a footer to the letters', 'The footer is on the first page. You are reviewing the layout; next, the other pages.'),
     draft: 'add the footer to every page, not just the first' },
+  // Waiting on others: its brief says on whom.
+  { ...idle('print-shop', 'Poster run', 9, 60 * 5, 'Send the posters to print', 'The posters are sent; the printer sends proofs by Friday.'),
+    brief: '# Print Shop\n\nGoal: Posters for the spring fair.\nWaiting on: the printer\'s proofs\n' },
   idle('map-sketch', 'Trail sketch', 4, 60 * 49, 'Sketch the trail map', 'The trail map is sketched in docs/map.png.'),
   idle('song-book', 'Chord charts', 5, 60 * 24 * 4, 'Lay out the chord charts', 'The charts are laid out, two to a page.'),
   idle('bike-shop', 'Price list', 6, 60 * 24 * 6, 'Update the price list', 'The price list is updated for the spring.'),
 ];
 
 // Projects with no piece of work and no call: the Desk lists them as quiet,
-// so work can start in any. With the demo's seven, 32 projects, as a real
+// so work can start in any. With the demo's eight, 33 projects, as a real
 // hub holds: the projects column scrolls. tide-tables is the one the self-test names.
 export const DESK_QUIET = ['tide-tables', 'kite-designer', 'bird-log', 'pantry-list', 'bike-routes', 'star-chart', 'tea-timer', 'chess-clock',
   'moss-garden', 'rain-gauge', 'pixel-quilt', 'trail-maps', 'bread-starter', 'fern-catalog', 'moon-phases', 'loom-patterns', 'cello-tuner',
   'fox-tracks', 'ink-swatches', 'harbor-tides', 'ember-stove', 'glass-shelf', 'quiet-hours', 'river-gauge', 'zine-press']
   .map((id) => ({ id, name: id }));
 
-/** The sessions the board types into: chord-lab (told on Make it a piece of work), the call, the draft, the detail's reply. */
+/** The sessions the board types into: chord-lab (told on Make it a piece of work), the call, the draft, Back to you and the detail's reply. */
 export const DESK_TYPED = ['chord-lab', 'jump-game', 'letter-press', 'reel-maker'];
 /** The ones that answer what they get: a turn starts and ends with a short reply. */
 const DESK_REACT = { 'jump-game': 'Trying 90 ms in the next build.', 'letter-press': 'The footer is on every page now.', 'reel-maker': 'The music is on the second track now.' };
