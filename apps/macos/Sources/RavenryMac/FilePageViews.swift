@@ -404,8 +404,10 @@ final class DocView: Flipped, NSTextViewDelegate {
 
     /// The title its card already shows (a first # heading saying it is not drawn).
     private let skipTitle: String?
-    init(_ md: String, dir: String, canTick: Bool, folded: Set<Int> = [], size: CGFloat = 14, skipTitle: String? = nil) {
-        self.md = md; self.dir = dir; self.canTick = canTick; self.folded = folded; self.size = size; self.skipTitle = skipTitle
+    /// Its sections' chevrons and contents column (false: the text alone, a message read in a card or a panel).
+    private let outline: Bool
+    init(_ md: String, dir: String, canTick: Bool, folded: Set<Int> = [], size: CGFloat = 14, skipTitle: String? = nil, outline: Bool = true) {
+        self.md = md; self.dir = dir; self.canTick = canTick; self.folded = folded; self.size = size; self.skipTitle = skipTitle; self.outline = outline
         let storage = NSTextStorage()
         let lm = NSLayoutManager()
         storage.addLayoutManager(lm)
@@ -432,8 +434,8 @@ final class DocView: Flipped, NSTextViewDelegate {
     @objc private func linksChanged() { render(); needsLayout = true }
     required init?(coder: NSCoder) { fatalError() }
 
-    private var gutter: CGFloat { headings.contains { $0.section != nil } ? 22 : 0 }
-    private var sections: [BriefDoc.Heading] { headings.filter { $0.section != nil } }
+    private var gutter: CGFloat { outline && headings.contains { $0.section != nil } ? 22 : 0 }
+    private var sections: [BriefDoc.Heading] { outline ? headings.filter { $0.section != nil } : [] }
 
     private func render() {
         var d = BriefDoc(dir: dir)

@@ -363,6 +363,10 @@ struct HubDeskSession {
     var board: String { s("board") ?? "idle" }
     /// A session that finished its turn and handed back: what it said last (a recap, never a question).
     var recap: String? { s("recap").flatMap { $0.isEmpty ? nil : $0 } }
+    /// And its whole last reply, as Markdown, from its transcript (nil: none read, its recap stands).
+    var reply: String? { s("reply").flatMap { $0.isEmpty ? nil : $0 } }
+    /// The reply was over the hub's 16 KB and is cut: the rest is in its chat.
+    var replyCut: Bool { raw["replyCut"] as? Bool ?? false }
     /// The piece of work it belongs to, when it is listed all the same (it needs you, or waits on others).
     var work: String? { s("work") }
     /// A plain program waiting for you (blocked), not an assistant's session.
