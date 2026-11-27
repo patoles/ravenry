@@ -23,7 +23,8 @@
 //   jump-game     its last message ends on a question, 22 min ago  Needs you: answered from its card
 //   site-builder  a permission dialog open in its tab               Needs you: answered with its Yes button
 //   letter-press  the person's reply half typed in its prompt       Needs you: its draft's card, sent from it
-//   reel-maker    finished a turn 3 h ago, handed back             Needs you: Back to you, answered from its card,
+//   reel-maker    finished a turn 3 h ago, handed back, its last   Needs you: Back to you, its reply's first lines on
+//                 reply 40 lines of Markdown (REEL_REPLY)          its card, Read it all, answered from its card,
 //                                                                  then a reply typed from its detail
 //   print-shop    finished a turn 5 h ago, its brief waiting on    Waiting on others, with what it waits on
 //                 the printer's proofs
@@ -84,6 +85,54 @@ const idle = (id, title, n, minAgo, ask, said) => ({
   turn: [ask, said, minAgo],
 });
 
+/**
+ * reel-maker's last reply, whole: 40 lines of Markdown, as a real agent ends
+ * a turn (what it did, steps to try in bold, what is not done). The Desk's
+ * Back to you card shows its first lines, its panel all of it.
+ */
+export const REEL_REPLY = [
+  '**The reel is cut**, 2 min 10 s, in docs/reel/reel-v3.mp4. The music is the one thing left, and it is yours to pick.',
+  '',
+  'What changed since the last cut:',
+  '',
+  '1. **Opening shot.** The drone pass over the harbour opens the reel now, 6 s, then the title.',
+  '2. **Pace.** Every shot after the first minute is 3 s or shorter, so the middle no longer drags.',
+  '3. **Titles.** Each project name comes in on the beat, white on black, 1.5 s.',
+  '4. **Ending.** The last shot holds 4 s on the logo, with the contact line under it.',
+  '5. **Sound.** The room noise under the two interviews is down by half.',
+  '',
+  'To judge it, watch it once at full screen, then once on a phone:',
+  '',
+  '- [ ] the opening reads in the first 6 s',
+  '- [ ] no shot in the middle feels long',
+  '- [ ] every title is readable on the phone',
+  '- [ ] the ending holds long enough to read the contact line',
+  '',
+  '## The music',
+  '',
+  'Three tracks fit the cut, each 2 min 10 s or longer:',
+  '',
+  '| Track | Feel | Tempo |',
+  '| --- | --- | --- |',
+  '| docs/reel/music/tide.mp3 | calm, piano | 84 bpm |',
+  '| docs/reel/music/lift.mp3 | bright, guitar | 112 bpm |',
+  '| docs/reel/music/drive.mp3 | fast, drums | 128 bpm |',
+  '',
+  'The cuts land on the beat with **lift** as they are. With **tide** I would slow the middle by a second a shot; with **drive** the titles come in too fast to read.',
+  '',
+  '## How it was checked',
+  '',
+  '```',
+  'ffprobe docs/reel/reel-v3.mp4   # 130.2 s, 1920x1080, 30 fps',
+  '```',
+  '',
+  'Watched start to end twice. Nothing is pushed, the cut is committed on this Mac only.',
+  '',
+  '## Not done',
+  '',
+  'The captions for the sound-off version, and the 9:16 crop for the phone. Say which track and I will lay it in.',
+].join('\n');
+
 /** The person's ordinary sessions, one in each state (startDemoHub's more). */
 export const DESK_SESSIONS = [
   { id: 'chord-lab', name: 'chord-lab', title: '⠂ Chord detection', sid: sid(1), ctx: 584000,
@@ -96,7 +145,7 @@ export const DESK_SESSIONS = [
     screen: banner('jump-game') + '❯ Tune the jump\n\n⏺ Coyote time is in at 120 ms and the test level plays.\n\n  Keep coyote time at 120 ms, or try 90 ms in the next build?\n\n' + prompt(),
     events: [['SessionStart', 80], ['UserPromptSubmit', 60], ['Stop', 22, { ends_on_question: true, question: 'Keep coyote time at 120 ms, or try 90 ms in the next build?' }]],
     turn: ['Tune the jump', 'Coyote time is in at 120 ms and the test level plays.\n\nKeep coyote time at 120 ms, or try 90 ms in the next build?', 22] },
-  idle('reel-maker', 'Demo reel', 3, 180, 'Cut the demo reel', 'Finished: the reel is in docs/reel, music to pick.'),
+  idle('reel-maker', 'Demo reel', 3, 180, 'Cut the demo reel', REEL_REPLY),
   { id: 'site-builder', name: 'site-builder', title: '✳ Site build', sid: sid(7), ctx: 160000,
     brief: '# Site Builder\n\nGoal: A static site for the shop.\n',
     screen: banner('site-builder') + `❯ Build the site\n\n⏺ The site needs its packages first.\n\n${RULE}\n Bash command\n\n   npm install\n   Install the site's packages\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again for npm install commands in this project\n   3. No, and tell Claude what to do differently (esc)\n\n Esc to cancel\n`,

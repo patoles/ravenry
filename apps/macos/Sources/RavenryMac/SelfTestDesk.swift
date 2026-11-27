@@ -242,9 +242,10 @@ extension SelfTestBoard {
         // A call only when the session asks: a question, a dialog. A draft is the person's: it needs you, as the board says, never styled as a question.
         let lp = ds.first { $0.key == letter }
         check("desk_draft_is_no_question", lp?.ask == nil && lp?.draft == "add the footer to every page, not just the first" && lp?.waitsWith == nil && lp?.board == "you" && d.rows["chat:\(letter)"] == nil && d.rows["draftcard:\(letter)"] != nil, "\(lp?.raw ?? [:])")
-        // Back to you: finished its turn and handed back; its recap, never a question.
+        // Back to you: finished its turn and handed back; its recap (its last paragraph) and its whole last reply, never a question.
         let rm = ds.first { $0.key == reel }
-        check("desk_back_to_you_from_hub", rm?.board == "you" && rm?.recap == "Finished: the reel is in docs/reel, music to pick." && rm?.ask == nil && rm?.waitsWith == nil, "\(rm?.raw ?? [:])")
+        check("desk_back_to_you_from_hub", rm?.board == "you" && rm?.recap == "The captions for the sound-off version, and the 9:16 crop for the phone. Say which track and I will lay it in."
+              && rm?.reply?.hasPrefix("**The reel is cut**") == true && rm?.ask == nil && rm?.waitsWith == nil, String("\(rm?.raw ?? [:])".prefix(400)))
         let sb = ds.first { $0.key == site }
         check("desk_dialog_call_from_hub", sb?.ask == "dialog" && sb?.waitsWith == "Do you want to proceed?" && sb?.options.first?.label == "Yes" && sb?.options.first?.choice == 1 && (sb?.raw["dialog"] as? [String])?.contains("npm install") == true, "\(sb?.raw ?? [:])")
         // A session of a piece of work stays inside it, but where the board says it needs you or waits on others.
@@ -372,10 +373,12 @@ extension SelfTestBoard {
         if let b = d.buttons["draft:\(letter):send"] { pressDesk(b) }
         check("desk_draft_sent", wait(8) { d.log.contains("draft sent \(letter)") }, d.log.suffix(3).joined(separator: " | "))
         check("desk_draft_gone_from_row", wait(15) { hub.state?.deskSession(letter)?.draft == nil && d.buttons["draft:\(letter):send"] == nil })
-        // Back to you: a session that finished its turn and handed back. Its recap shown as a recap, a field to say what's next,
-        // Open its chat a quiet link; answered here, typed into its session, then Enter.
+        // Back to you: a session that finished its turn and handed back. The start of its last reply as Markdown, Read it
+        // all for the panel with the whole of it (SelfTestDeskReply.swift), a field to say what's next, Open its chat a
+        // quiet link; answered here, typed into its session, then Enter.
+        let longReply = deskReplyCard(d, hub, reel: reel)
         if let r = d.rows["back:\(reel)"] { d.main.contentView.scroll(to: NSPoint(x: 0, y: max(0, r.convert(r.bounds, to: d.main.documentView).minY - 200))); d.main.reflectScrolledClipView(d.main.contentView) }
-        check("desk_back_card", d.rows["back:\(reel)"] != nil && findLabel(d.main) { $0 == t("desk.backToYou") } && findLabel(d.main) { $0 == "Finished: the reel is in docs/reel, music to pick." }
+        check("desk_back_card", d.rows["back:\(reel)"] != nil && findLabel(d.main) { $0 == t("desk.backToYou") } && d.folds["back:\(reel)"] != nil
               && findLabel(d.main) { $0.hasPrefix("finished its turn ") && $0.hasSuffix(" ago") } && d.fields["back:\(reel)"]?.placeholderString == t("desk.sayWhatsNext") && d.buttons["chat:\(reel)"]?.kind == .link,
               "fields \(d.fields.keys.sorted())")
         if let f = d.fields["back:\(reel)"] { f.stringValue = "Put the music on the second track"; f.onChange?(f.stringValue) }
@@ -385,12 +388,15 @@ extension SelfTestBoard {
         check("desk_back_reply_posted", wait(8) { d.log.contains("replied \(reel)") }, d.log.suffix(3).joined(separator: " | "))
         check("desk_back_reply_field_cleared", wait(5) { (d.fields["back:\(reel)"]?.stringValue ?? "") == "" })
         // It takes it and hands back again: Back to you once more, with its new words.
-        check("desk_back_answered_comes_back", wait(15) { hub.state?.deskSession(reel)?.recap == "The music is on the second track now." && d.rows["back:\(reel)"] != nil }, hub.state?.deskSession(reel)?.recap ?? "none")
+        check("desk_back_answered_comes_back", wait(15) { hub.state?.deskSession(reel)?.recap == "The music is on the second track now." && hub.state?.deskSession(reel)?.reply == "The music is on the second track now." && d.rows["back:\(reel)"] != nil },
+              hub.state?.deskSession(reel)?.recap ?? "none")
+        // A short reply: whole on the card, no fade, no Read it all.
+        check("desk_back_short_reply_whole", wait(3) { d.folds["back:\(reel)"]?.doc.text.string == "The music is on the second track now." && d.folds["back:\(reel)"]?.isCut == false && d.buttons["readAll:\(reel)"]?.isHidden == true })
         // A session's detail: what the person says to it, typed into it.
         // The card pressed (its own press: the window off screen is never the key one, and a first click on a card's
         // padding in a window that is not key only brings the window forward).
         if let r = d.rows["back:\(reel)"] { r.scrollToVisible(r.bounds); r.press() }
-        check("desk_detail_reply_field", wait(3) { d.selectedSession == reel && d.fields["say:\(reel)"]?.placeholderString == t("desk.sayToSession") }, "sel \(d.selectedSession ?? "none") \(d.fields.keys.sorted()) \(d.log.suffix(4).joined(separator: " | "))")
+        check("desk_detail_reply_field", wait(3) { d.selectedSession == reel && d.fields["say:\(reel)"]?.placeholderString == t("desk.sayWhatsNext") && d.detailReply != nil }, "sel \(d.selectedSession ?? "none") \(d.fields.keys.sorted()) \(d.log.suffix(4).joined(separator: " | "))")
         if let f = d.fields["say:\(reel)"] { f.stringValue = "Fade the music out at the end"; f.onChange?(f.stringValue) }
         settle(0.3)
         deskShot("desk-9-detail-reply.png")
@@ -412,6 +418,8 @@ extension SelfTestBoard {
         d.main.contentView.scroll(to: .zero)
         d.main.reflectScrolledClipView(d.main.contentView)
         settle(0.3)
+        // Three Back to you cards, each as tall as the next, on one screen with Moving under them.
+        deskReplyLayout(d, long: longReply ?? "")
     }
 
     /// The projects column's rows, in order, as words (what the person reads there).
@@ -462,13 +470,13 @@ extension SelfTestBoard {
     }
 
     /// A button's own click (its action, as a press and release run it).
-    private func pressDesk(_ b: NSButton) {
+    func pressDesk(_ b: NSButton) {
         window.contentView?.layoutSubtreeIfNeeded()
         b.performClick(nil)
         settle(0.2)
     }
 
-    private func deskShot(_ name: String, toasts: Bool = false) {
+    func deskShot(_ name: String, toasts: Bool = false) {
         if board.phoneCard.isOpen { board.phoneCard.close() }
         // The toasts of earlier steps (a question elsewhere, Started) off the picture, unless it is about one.
         if !toasts { board.toastStack.clear() }
@@ -485,7 +493,7 @@ extension SelfTestBoard {
         return done
     }
 
-    private func findLabel(_ v: NSView, _ match: (String) -> Bool) -> Bool {
+    func findLabel(_ v: NSView, _ match: (String) -> Bool) -> Bool {
         if let f = v as? NSTextField, match(f.stringValue) { return true }
         return v.subviews.contains { findLabel($0, match) }
     }
