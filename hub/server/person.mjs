@@ -100,6 +100,7 @@ export const ROUTES = [
   { m: 'POST', p: '/api/works/make', c: P, what: 'make a session a piece of work', why: 'The done-when checks it is held to are the person\'s; an agent would set its own.' },
   // The Desk (server/index.mjs deskWrite)
   { m: 'POST', p: '/api/desk/reply', c: P, what: 'reply to a session from the Desk', why: 'The Desk types the person\'s words or pick into a session; an agent would answer its own prompts.' },
+  { m: 'POST', p: '/api/desk/draft-checks', c: P, what: 'ask a session to draft its done-when', why: 'It types into a session from the Desk, as a reply does; an agent would ask itself, or stop the person\'s ask.' },
   { m: 'POST', p: '/api/desk/draft', c: P, what: 'send or clear a draft from the Desk', why: 'The draft in a session\'s prompt is the person\'s half-typed reply; an agent would send or wipe it.' },
   { m: 'POST', p: '/api/works/answer', c: P, what: 'answer a plan\'s gate', why: 'Passing a gate is the person\'s answer; an agent would pass its own gate.' },
   // Sessions
@@ -205,6 +206,7 @@ export const ROUTES = [
   { m: 'POST', p: '/api/pages/ask', c: P, what: 'press a page\'s ask button', why: 'It types into a session, and a background ask sends it: what the composer does.' },
   { m: 'POST', p: '/api/pages/run', c: P, what: 'press a page\'s run button', why: 'Ambiguous, so the safer class: it puts a command in front of the person to approve as if they pressed the button (an agent asks with `ravenry approve` instead).' },
   // Notes, files, hooks
+  { m: 'POST', p: '/api/desk/checks', c: O, why: 'A session answers the person\'s ask for its done-when (`ravenry checks`): its outcome and checks wait on the Desk for the person to edit and set, and nothing is frozen or run. Only the pane of the session that was asked may send them (403 otherwise).' },
   { m: 'POST', p: '/api/review/reply', c: O, why: 'An agent answers a review comment (`ravenry review reply`): its words join the comment\'s thread for the person to read, and nothing runs. Only the pane of the session the comment is on may reply (403 otherwise).' },
   { m: 'POST', p: '/api/brief/tick', c: P, what: 'tick a task in a brief', why: 'Ticking a task says it is done: the person\'s call, as a page\'s box is.' },
   { m: 'POST', p: '/api/note', c: O, why: 'Adds a line under Notes in the brief.' },

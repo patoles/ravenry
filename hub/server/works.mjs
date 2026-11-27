@@ -30,6 +30,8 @@
 // are written as a plan in the brief and frozen at that moment, and the
 // session is attached as it is (how 'session'). It is then told so in one
 // short line typed at its prompt (makeLine), through the composer's way in.
+// The checks can be drafted by the session itself when the person asks it
+// (server/checkdrafts.mjs): the draft rides on its Desk row until set.
 //
 // Sessions: the one the plan was delivered to at its start; the fresh
 // session of each hand-off of one of them (its freshSurface); and, for the
@@ -451,9 +453,10 @@ function dialogLines(lines, question) {
  * here the same way. `settings`: the registry's (handbackHours) and the
  * hand-off line (handoffThreshold, handoffEnabled). `replyOf(projectId,
  * surfaceId)`: a session's whole last reply from its transcript (the
- * tick's own read), for a Back to you row.
+ * tick's own read), for a Back to you row. `draftOf(surfaceId)`: the
+ * done-when a session drafted when asked (server/checkdrafts.mjs view).
  */
-export function deskView(projects, list = [], checkpoints = [], { now = Date.now(), settings = {}, sidebar = null, marks = null, replyOf = null } = {}) {
+export function deskView(projects, list = [], checkpoints = [], { now = Date.now(), settings = {}, sidebar = null, marks = null, replyOf = null, draftOf = null } = {}) {
   const idleMs = (Number(settings.handbackHours) || 36) * H;
   const open = (checkpoints || []).filter((c) => c && c.state === 'open');
   const mk = marks || side.marksOf(projects, checkpoints, { now });
@@ -533,10 +536,13 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
         work: work || null,
         program: !!s.program,
         waitingOn: board === 'wait' ? p.waitingOn || null : null,
-        // A done-when to start from: the hub holds none of its own for a
-        // session (no model is asked, nothing is typed into it), so empty.
+        // The done-when the session drafted when the person asked it to
+        // (server/checkdrafts.mjs): when it was asked, the line typed, and
+        // once it answered, its outcome and checks. Null when not asked.
+        drafted: work ? null : draftOf ? draftOf(s.surfaceId) : null,
         checks: [],
       };
+      if (row.drafted && row.drafted.answeredAt) row.checks = row.drafted.checks.slice();
       sessions.push(row);
     }
     const e = projOf.get(p.id) || { group: 'idle', counts: { you: 0, work: 0, wait: 0, idle: 1 } };

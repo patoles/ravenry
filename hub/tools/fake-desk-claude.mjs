@@ -8,11 +8,15 @@
 //
 // state.json, read once at the start:
 //   { "said": "<its last message>", "draft": "<text already typed in its prompt>",
-//     "dialog": { "question": "<ends on ?>", "options": ["Yes", "No"] } }
+//     "dialog": { "question": "<ends on ?>", "options": ["Yes", "No"] },
+//     "run": { "when": "<a regex>", "argv": ["<program>", "<arg>", ...], "env": { ... } } }
+// `run`: a line submitted that matches `when` makes it run that command from
+// its pane, as a Claude would run `ravenry checks` (logged: { "ran": <exit code>, "out": "<its output>" }).
 // The log: { "submitted": "<the prompt's text>" } on Enter at the prompt,
 // { "picked": "<label>", "n": <number> } on Enter in the dialog, and
 // { "key": "up" | "down" | "backspace" } for those keys.
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 
 const [STATE, LOG] = process.argv.slice(2);
 const st = JSON.parse(fs.readFileSync(STATE, 'utf8'));
@@ -49,7 +53,14 @@ process.stdin.on('data', (b) => {
     const c = s[0];
     s = s.slice(1);
     if (c === '\r' || c === '\n') {
-      if (dialog) { log({ picked: dialog.options[dialog.at], n: dialog.at + 1 }); dialog = null; } else { log({ submitted: typed }); typed = ''; }
+      if (dialog) { log({ picked: dialog.options[dialog.at], n: dialog.at + 1 }); dialog = null; } else {
+        log({ submitted: typed });
+        if (st.run && new RegExp(st.run.when).test(typed)) {
+          const r = spawnSync(st.run.argv[0], st.run.argv.slice(1), { env: { ...process.env, ...(st.run.env || {}) }, encoding: 'utf8', timeout: 20000 });
+          log({ ran: r.status, out: String(r.stdout || '') + String(r.stderr || '') });
+        }
+        typed = '';
+      }
     } else if (c === '\x7f' || c === '\b') {
       typed = typed.slice(0, -1);
       log({ key: 'backspace' });

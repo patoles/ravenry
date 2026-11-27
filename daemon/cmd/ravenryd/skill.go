@@ -208,6 +208,14 @@ person never needs to come back to your chat.
   it: ` + "`ravenry decide \"THEIR EXACT WORDS\"`" + ` (` + "`--replaces ID`" + ` when it overrides
   an earlier one). Never paraphrase, never record your own idea as theirs.
   The person sees it at once and can undo or edit it.
+- **When the person asks for your done-when** (their Desk types "Draft a
+  done-when for your current work..." into your session), answer with
+  ` + "`ravenry checks --outcome \"ONE SENTENCE\" \"CHECK 1\" \"CHECK 2\" ...`" + `: the
+  outcome in one sentence, then 3 to 6 checks a checker could prove (a
+  test, a number, a picture, a driven flow, or one the person checks by
+  hand), one argument each. They land on the Desk for the person to edit
+  and set; only draft them, and wait for their word before you work on them.
+  It works only from your own pane, for the ask typed into your session.
 - **Pictures, not words, for a look.** ` + "`ravenry pick \"Which header?\" --variant A=a.png --variant B=b.html --variant C=pane:$id`" + `
   shows 2 to 4 variants and waits; it prints the label they picked, then
   ` + "`region x y w h`" + ` (the part they circled, fractions of the picture) and

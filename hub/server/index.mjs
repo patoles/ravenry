@@ -62,6 +62,7 @@ import { activePlan, planPages, proofKind, oneLine } from './planfmt.mjs';
 import * as planner from './planner.mjs';
 import * as planrun from './planrun.mjs';
 import * as works from './works.mjs';
+import * as checkdrafts from './checkdrafts.mjs';
 import { HOME_OVERRIDE, SCRATCH_DATA, repoTmpPaths, inRepoTmp, hubBind, testData } from './home.mjs';
 import * as testphone from './testphone.mjs';
 import * as tailnet from './tailnet.mjs';
@@ -1599,7 +1600,16 @@ async function tick() {
     // A Back to you row carries the session's whole last reply, from the
     // transcript this tick already read (no read of its own).
     const replyOf = (pid, sf) => { const b = boardTabs.find((x) => x.project.id === pid && x.s.surfaceId === sf); const t = b && b.s.transcript; return t ? t.reply || t.lastText || null : null; };
-    try { deskList = works.deskView(projects, workList, cpView, { now, sidebar: sidebarView, marks, replyOf, settings: { handbackHours: settings.handbackHours, ...registry.handoffSettings(settings) } }); } catch (e) { console.error('desk:', e.message); }
+    // A done-when the session drafted when asked (server/checkdrafts.mjs),
+    // forgotten once its session leaves the Desk or joins a piece of work
+    // (only on a tick that read every tab).
+    if (fullRead) {
+      try {
+        const keep = new Set(projects.flatMap((pr) => pr.sessions.filter((x) => works.liveForDesk(x) && !works.workOf(pr.id, x.surfaceId)).map((x) => x.surfaceId)));
+        if (checkdrafts.prune((sf) => keep.has(sf))) console.log('desk: a done-when draft forgotten, its session gone or made a piece of work');
+      } catch (e) { console.error('desk: drafts:', e.message); }
+    }
+    try { deskList = works.deskView(projects, workList, cpView, { now, sidebar: sidebarView, marks, replyOf, draftOf: checkdrafts.view, settings: { handbackHours: settings.handbackHours, ...registry.handoffSettings(settings) } }); } catch (e) { console.error('desk:', e.message); }
     tp.mark('snapshot');
     if (!snapshot.generatedAt) console.log(`start: first state built, ${Date.now() - startlog.T0} ms after start`);
     snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };
@@ -4438,6 +4448,9 @@ async function worksWrite(req, res, p) {
 // half-typed draft sent (Enter) or cleared (Backspace) where it is.
 //   POST /api/desk/reply  { projectId, surfaceId, text } or { ..., choice: <option number> }
 //   POST /api/desk/draft  { projectId, surfaceId, act: 'send' | 'clear', draft: <the words the Desk showed> }
+//   POST /api/desk/draft-checks  { projectId, surfaceId } or { ..., act: 'stop' }: Give it a done-when
+//     asks the session for its own checks (server/checkdrafts.mjs ASK_LINE typed into it, as a reply
+//     is); 'stop' stops asking (nothing is typed).
 async function deskWrite(req, res, p) {
   let body;
   try { body = await jsonBody(req, 2e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
@@ -4457,6 +4470,23 @@ async function deskWrite(req, res, p) {
     setTimeout(tick, 200);
     return sendJson(res, 200, { ok: true, delivered: r.delivered, sent: r.sent });
   }
+  if (p === '/api/desk/draft-checks') {
+    if (body.act === 'stop') {
+      const had = checkdrafts.drop(s.surfaceId);
+      if (had) console.log(`desk: stopped asking ${s.surfaceId} of ${snapP.name} for its done-when (${by})`);
+      wantTick = true; setTimeout(tick, 30);
+      return sendJson(res, 200, { ok: true, stopped: had });
+    }
+    if (body.act != null && body.act !== 'ask') return sendJson(res, 400, { error: 'Ask, or stop asking.' });
+    if (works.workOf(snapP.id, s.surfaceId)) return sendJson(res, 409, { error: 'That session is part of a piece of work already, so its checks are set.' });
+    const line = checkdrafts.ASK_LINE;
+    const r = await sendMessage({ projectId: snapP.id, surfaceId: s.surfaceId, text: line, by });
+    if (!r.ok) return sendJson(res, r.status || 500, { error: r.error });
+    const d = checkdrafts.asked(snapP.id, s.surfaceId, { line });
+    console.log(`desk: asked ${s.surfaceId} of ${snapP.name} to draft its done-when (${by}, ${r.delivered})`);
+    wantTick = true; setTimeout(tick, 30);
+    return sendJson(res, 200, { ok: true, delivered: r.delivered, drafted: d, working: s.state === 'working' });
+  }
   if (p === '/api/desk/draft') {
     const act = String(body.act || '');
     if (act !== 'send' && act !== 'clear') return sendJson(res, 400, { error: 'Send or clear the draft.' });
@@ -4467,6 +4497,34 @@ async function deskWrite(req, res, p) {
     return sendJson(res, 200, { ok: true, ...r });
   }
   return sendJson(res, 404, { error: 'unknown' });
+}
+
+// A session's own done-when, drafted when the person asked it
+// (`ravenry checks --outcome "..." "check" ...`, server/checkdrafts.mjs). Open
+// to programs, but only from the pane of the session that was asked: the
+// caller's pane as `ravenryd peer` judges it, never a pane the body names.
+// The person reads the draft, edits it and sets it; nothing is frozen here.
+//   POST /api/desk/checks  { outcome, checks: [..] }
+async function deskChecks(req, res) {
+  let body;
+  try { body = await jsonBody(req, 1e5); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  const caller = (await person.callerPane(req, term.ravenryBin())).pane;
+  if (!caller || caller === '?') return sendJson(res, 403, { error: 'Only the session that was asked can send its checks, from its own pane: run ravenry checks there.' });
+  const sf = checkdrafts.surfaces().find((x) => paneOfSurface(x) === caller);
+  if (!sf) return sendJson(res, 403, { error: 'Nobody asked this session for its done-when (or the person stopped asking), so the checks were not taken. Only the session that was asked can send them.' });
+  let d;
+  try { d = checkdrafts.answered(sf, body || {}); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
+  if (!d) return sendJson(res, 403, { error: 'Nobody is asking this session for its done-when now.' });
+  console.log(`desk: ${sf} sent its done-when, ${d.checks.length} check${d.checks.length === 1 ? '' : 's'}`);
+  wantTick = true; setTimeout(tick, 30);
+  return sendJson(res, 200, { ok: true, checks: d.checks.length, outcome: d.outcome });
+}
+
+// The pane a session runs in: its own (a Ravenry tab), else its worktree's.
+function paneOfSurface(surfaceId) {
+  if (term.kindOf(surfaceId) === 'ravenry') return surfaceId.slice('ravenry:'.length);
+  const w = worktrees.bySurface(surfaceId);
+  return (w && w.pane) || null;
 }
 
 const draftWords = (x) => String(x || '').replace(/\s+/g, ' ').trim();
@@ -4539,6 +4597,8 @@ async function worksMake(req, res, body) {
     const o = b && b.plan.find((x) => x.plan && x.title === w.title);
     if (!o) return sendJson(res, 500, { error: 'The plan was written, but the brief does not read it back.' });
     const workId = works.promote(project.id, file, o, { how: 'session', surfaceId: s.surfaceId, sessionId: s.sessionId || null });
+    // A done-when it drafted is the person's now: set, so no longer kept.
+    checkdrafts.drop(s.surfaceId);
     console.log(`works: a session of ${project.name} made a piece of work, "${w.title}", ${checks.length} done-when check${checks.length > 1 ? 's' : ''} frozen (${req.mcPhone ? 'phone' : 'board'})`);
     wantTick = true; setTimeout(tick, 30);
     // The session is told in one line where its checks are, and to prove
@@ -5111,6 +5171,7 @@ async function handleRequest(req, res) {
       if (p.startsWith('/api/alerts/')) return alertsWrite(req, res, p);
       if (p.startsWith('/api/plan/')) return planWrite(req, res, p);
       if (p.startsWith('/api/works/')) return worksWrite(req, res, p);
+      if (p === '/api/desk/checks') return deskChecks(req, res);
       if (p.startsWith('/api/desk/')) return deskWrite(req, res, p);
       if (p.startsWith('/api/pages/')) return pagesWrite(req, res, p);
       if (await phaseD(req, res, p) !== false) return;

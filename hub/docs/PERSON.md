@@ -120,6 +120,7 @@ session's review comments and the agent's replies).
 | `/api/works/reopen` | person | Taking an Accept back is the person's call. |
 | `/api/works/make` | person | Giving a running session its done-when checks makes it a piece of work held to them; an agent would set its own. |
 | `/api/desk/reply` | person | The Desk types the person's words, or the option they picked, into a session; an agent would answer its own prompts. |
+| `/api/desk/draft-checks` | person | Give it a done-when types one line into a session asking it to draft its checks, as a reply from the Desk does; stopping the ask is the person's too. An agent would ask itself. |
 | `/api/desk/draft` | person | Sending or clearing the half-typed reply in a session's prompt is the person's; an agent would send or wipe it. |
 | `/api/works/answer` | person | Passing a piece of work's plan gate is the person's answer; an agent would pass its own gate. |
 | `/api/send` | person | The composer types the person's words into a session; an agent would answer its own prompts. |
@@ -218,6 +219,7 @@ session's review comments and the agent's replies).
 | `/api/pages/run` | person | Judged (ambiguous): it puts a command in front of the person to approve as if they pressed the button (an agent asks with `ravenry approve` instead). |
 | `/api/decisions/record` | open | An agent records the person's words verbatim (`ravenry decide`): it counts at once, marked with the pane and session that recorded it, and the person is told at once and can undo it for a minute, or edit or remove it any time. |
 | `/api/brief/tick` | person | Ticking a task says it is done: the person's call, as a page's box is. |
+| `/api/desk/checks` | open | A session answers the person's ask for its done-when (`ravenry checks`): its outcome and checks wait on the Desk for the person to edit and set, and nothing is frozen or run. Only the pane of the session that was asked may send them (403 otherwise). |
 | `/api/review/reply` | open | An agent answers a review comment (`ravenry review reply`): its words join the comment's thread for the person to read, and nothing runs. Only the pane of the session the comment is on may reply (403 otherwise). |
 | `/api/note` | open | Adds a line under Notes in the brief. |
 | `/api/inbox/<project>` | open | Puts a file in the project's inbox folder; nothing is sent or run. |

@@ -247,7 +247,7 @@ check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
   const dc2 = await connectSocket(SOCK, { name: 'hub-api-test desk' });
   const panes = [];
   let n = 0;
-  async function standIn({ said, draft = '', dialog = null, turn = null }) {
+  async function standIn({ said, draft = '', dialog = null, turn = null, run = null }) {
     n++;
     const SID = `dddddddd-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`;
     const TR = path.join(HOME, '.claude', 'projects', DOCS.replace(/[^A-Za-z0-9-]/g, '-'), SID + '.jsonl');
@@ -258,7 +258,7 @@ check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
     const mid = turn ? turn.map(rec) : [rec({ type: 'assistant', message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: said }], usage: { input_tokens: 5, cache_read_input_tokens: 40000, output_tokens: 80 } } })];
     fs.writeFileSync(TR, [rec({ type: 'user', message: { role: 'user', content: 'Write the intro' } }), ...mid, rec({ type: 'system', subtype: 'turn_duration' })].join('\n') + '\n');
     const STATE = path.join(T, `desk-${n}.json`), LOG = path.join(T, `desk-${n}.log`);
-    fs.writeFileSync(STATE, JSON.stringify({ said, draft, dialog }));
+    fs.writeFileSync(STATE, JSON.stringify({ said, draft, dialog, run }));
     fs.writeFileSync(LOG, '');
     const ev = (e) => JSON.stringify({ hook_event_name: e, session_id: SID, cwd: DOCS, transcript_path: TR, ...(e === 'SessionStart' ? { source: 'startup', model: 'claude-opus-5-5' } : e === 'Stop' ? { last_assistant_message: said } : { prompt: '' }) }).replace(/'/g, `'\\''`);
     const hk = (e) => `printf '%s' '${ev(e)}' | '${BIN}' hook --assistant claude >/dev/null 2>&1`;
@@ -349,6 +349,35 @@ check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
   const again = await post('/api/works/make', { projectId: 'docs', surfaceId: M.sf, checks: ['x'] });
   check('make: a session of a piece of work already is refused', again.status === 409, again.text);
   check('desk: the board logged each act, never the words typed', /desk: a reply typed into ravenry:/.test(boardLog) && /desk: option 3 typed into/.test(boardLog) && /draft sent in/.test(boardLog) && /draft cleared in/.test(boardLog) && !/desk:.*Split it in two/.test(boardLog));
+
+  // Give it a done-when: the session drafts its own (server/checkdrafts.mjs). The Desk's ask is typed into it as one
+  // line; it answers with `ravenry checks` from its own pane, and the draft lands on its row of state.desk. The same
+  // command from another pane, or a POST from outside every pane, is refused; Stop asking forgets the draft.
+  const K = await standIn({ said: 'The glossary is drafted in docs/glossary.md.', run: { when: '^Draft a done-when', argv: [BIN, 'checks', '--outcome', 'The glossary explains every term the intro uses', 'Every term in the intro has a glossary entry', 'npm run docs builds with no warning', 'You read the glossary and it reads plainly'], env: { RAVENRY_HUB_URL: base } } });
+  await deskRow(K.sf, () => true);
+  const notAsked = await post('/api/desk/checks', { outcome: 'x', checks: ['y'] });
+  check('checks: from outside every pane, refused (403)', notAsked.status === 403 && /own pane/.test(notAsked.body.error), notAsked.text);
+  const dk = await post('/api/desk/draft-checks', { projectId: 'docs', surfaceId: K.sf });
+  check('draft-checks: the ask typed into the session', dk.status === 200 && dk.body.ok && dk.body.drafted && dk.body.drafted.answeredAt === null && !!dk.body.drafted.askedAt, dk.text);
+  const askLine = await until(async () => K.log().find((x) => x.submitted)?.submitted);
+  check('draft-checks: one line, then Enter, asking for an outcome and 3 to 6 checks sent back with ravenry checks', !!askLine && askLine === dk.body.drafted.line && /^Draft a done-when for your current work: the outcome in one sentence, and 3 to 6 checks a checker could prove \(a test, a number, a picture, a driven flow, or one I check by hand\)\. Send them with ravenry checks --outcome/.test(askLine) && !askLine.includes('\n'), askLine);
+  const ran = await until(async () => K.log().find((x) => 'ran' in x), 20000);
+  check('checks: run from the session\'s own pane, taken', !!ran && ran.ran === 0 && /3 checks are on the person's Desk/.test(ran.out), JSON.stringify(ran));
+  const kd = await deskRow(K.sf, (r) => r.drafted && r.drafted.answeredAt);
+  check('state.desk: the draft on that session\'s row, with when it was asked and answered', !!kd && kd.drafted.outcome === 'The glossary explains every term the intro uses' && kd.drafted.checks.join('|') === 'Every term in the intro has a glossary entry|npm run docs builds with no warning|You read the glossary and it reads plainly'
+    && kd.drafted.line === askLine && Date.parse(kd.drafted.answeredAt) >= Date.parse(kd.drafted.askedAt) && kd.checks.length === 3, JSON.stringify(kd && kd.drafted));
+  const others = (await get('/api/state')).body.desk.sessions.filter((x) => x.surfaceId !== K.sf && x.drafted);
+  check('state.desk: no other session carries it', others.length === 0, JSON.stringify(others.map((x) => x.surfaceId)));
+  // Another pane (a shell, no session asked) runs the same command: refused, the draft unchanged.
+  const other = (await dc2.request('pane.new', { command: ['/bin/sh', '-c', `RAVENRY_HUB_URL='${base}' '${BIN}' checks --outcome 'Not mine' 'A check of another session'; echo "other=$?"; exec sleep 60`], cwd: DOCS, cols: 200, rows: 10 })).pane;
+  panes.push(other.id);
+  await dc2.request('pane.wait', { pane: other.id, text: 'other=', since: 0, timeout_ms: 20000 }).catch(() => {});
+  const oscreen = (await dc2.request('pane.capture', { pane: other.id })).lines.map((l) => l.text).join('\n');
+  const kd2 = (await get('/api/state')).body.desk.sessions.find((x) => x.surfaceId === K.sf);
+  check('checks: from another pane, refused, and the draft is unchanged', /Nobody asked this session for its done-when/.test(oscreen) && oscreen.includes('other=1') && !!kd2 && kd2.drafted.outcome === 'The glossary explains every term the intro uses' && kd2.drafted.checks.length === 3, oscreen.trim().slice(0, 300));
+  check('desk: the board logged the ask and the answer, never the words', /desk: asked ravenry:\S+ of \S+ to draft its done-when/.test(boardLog) && /desk: ravenry:\S+ sent its done-when, 3 checks/.test(boardLog) && !/glossary explains/.test(boardLog));
+  const stop = await post('/api/desk/draft-checks', { projectId: 'docs', surfaceId: K.sf, act: 'stop' });
+  check('draft-checks stop: the draft forgotten, nothing typed', stop.status === 200 && stop.body.stopped === true && !!(await deskRow(K.sf, (r) => r.drafted === null && r.checks.length === 0)) && K.log().filter((x) => x.submitted).length === 1, stop.text);
   for (const id of panes) dc2.request('pane.close', { pane: id }).catch(() => {});
   dc2.close();
 }

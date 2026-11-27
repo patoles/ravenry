@@ -170,6 +170,17 @@ check('the counts are the sidebar\'s', eq(DV.counts, SB.counts), JSON.stringify(
 const DV2 = works.deskView(PROJECTS, LIST, CPS, { now: NOW, settings: { handbackHours: 36 } });
 check('deskView alone builds the sidebar the same way', eq(DV2.counts, sidebar.build(PROJECTS, { marks: sidebar.marksOf(PROJECTS, CPS, { now: NOW }), now: NOW }).counts));
 
+// A done-when a session drafted when asked (server/checkdrafts.mjs): on its row, its checks to start from; never on a
+// session of a piece of work; the counts and groups unchanged.
+const DRAFT = { askedAt: ago(1), line: 'Draft a done-when...', answeredAt: ago(0.5), outcome: 'The report reads in five minutes', checks: ['Every section has a source', 'You read it and it reads plainly'] };
+const DV3 = works.deskView(PROJECTS, LIST, CPS, { now: NOW, sidebar: SB, marks: MARKS, settings: { handbackHours: 36 }, draftOf: (sf) => (sf === 'ravenry:phand01' || sf === 'ravenry:pplan01' ? DRAFT : null) });
+const h3 = DV3.sessions.find((x) => x.surfaceId === 'ravenry:phand01');
+check('a drafted done-when rides on its session\'s row, its checks to start from; none elsewhere', !!h3 && h3.drafted.outcome === DRAFT.outcome && eq(h3.checks, DRAFT.checks) && DV3.sessions.filter((x) => x.drafted).length === 1, JSON.stringify(h3 && h3.drafted));
+check('never on a session of a piece of work', DV3.sessions.find((x) => x.surfaceId === 'ravenry:pplan01').drafted === null);
+check('a draft changes no group and no count', eq(DV3.counts, DV.counts) && eq(DV3.sessions.map((x) => [x.key, x.group]), DV.sessions.map((x) => [x.key, x.group])));
+const asking = works.deskView(PROJECTS, LIST, CPS, { now: NOW, sidebar: SB, marks: MARKS, settings: { handbackHours: 36 }, draftOf: (sf) => (sf === 'ravenry:pwork01' ? { ...DRAFT, answeredAt: null, outcome: null, checks: [] } : null) }).sessions.find((x) => x.surfaceId === 'ravenry:pwork01');
+check('while asked and not answered: asked, no checks yet', !!asking && asking.drafted.answeredAt === null && asking.checks.length === 0 && asking.group === 'moving');
+
 // ---------------------------------------------------------------- a real state, anonymized
 function real(label, st) {
   const now = Date.parse(st.generatedAt) || Date.now();
