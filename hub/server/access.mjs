@@ -27,6 +27,15 @@
 //   child only: not the main thread, not libuv's pool, and not the hub's
 //   exit (a thread of the hub held in the question would keep the process
 //   from ever exiting; the child is killed when the hub exits).
+// - The timed opens are the folder's own subfolders (the folder itself
+//   when it has fewer than 8), never its files: macOS also checks each open
+//   of a single file it marked for some apps (a screen recording, a
+//   download), which adding Ravenry to Full Disk Access again never
+//   changes. On 2026-11-27 the 0.1.82 hub timed ~/Desktop's first 8 items,
+//   7 marked files, at 12.4 ms and told the person to re-add Ravenry while
+//   its entry was fine. A slow first pass is timed again in the same child
+//   and counts only when the second is slow too (the hub's start-up load
+//   alone once took ~/Documents to 6.7 ms).
 // - Past GRACE_MS (3 s) without an answer the folder counts as "waiting":
 //   the board is built and served without it (its projects marked as
 //   waiting) and the read goes on in the background. A refused or slow
@@ -36,7 +45,9 @@
 // MC_ACCESS_PROBE (tests): a JSON object { "<root>": "<how>" } whose roots
 // count as protected on any system and are asked by opening <how> as a
 // file (a FIFO stands for a read that does not return yet), or "!EPERM"
-// (refused) or "!slow" (allowed, each open checked one by one).
+// (refused) or "!slow" (allowed, each open checked one by one) or
+// "!slowfiles" (allowed, each open of a file checked one by one, as macOS
+// does for files it marked; its folders open fast).
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -51,7 +62,7 @@ const PROBES = (() => { try { return process.env.MC_ACCESS_PROBE ? JSON.parse(pr
 export const GRACE_MS = Number(process.env.MC_ACCESS_GRACE_MS) || 3000;
 /** A folder re-asked after this long refused or slow. */
 const AGAIN_MS = Number(process.env.MC_ACCESS_AGAIN_MS) || 60000;
-/** A median open slower than this is macOS checking file by file (a healthy one takes a few hundredths of a ms). */
+/** A median open of a subfolder slower than this, twice, is macOS checking file by file (a healthy one takes a few hundredths of a ms). */
 const SLOW_MS = 4;
 // The hub's own files are never gated: a hub run from a repo in ~/Documents
 // (the npm board) reads its own pages and strings there (the folder above
@@ -107,29 +118,40 @@ export function protectedRoots(folders, opts = {}) {
 }
 
 // The read and the timed opens, in a child. A FIFO's open, or macOS's
-// question, holds that child only.
+// question, holds that child only. The opens are of subfolders and the
+// folder itself (a file's open can be slow for that file alone); a slow
+// median is timed once more and the faster of the two counts.
 const PROBE_JS = `
 const fs = require('node:fs');
 const path = require('node:path');
 const [root, how] = process.argv.slice(1);
 const say = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+if (how === '!slowfiles') {
+  const open = fs.openSync;
+  fs.openSync = (...a) => { const fd = open(...a); try { if (fs.fstatSync(fd).isFile()) pause(12); } catch { /* not ours */ } return fd; };
+}
 try {
   if (how === '!EPERM') { const e = new Error('operation not permitted'); e.code = 'EPERM'; throw e; }
-  let names = [];
+  let dirs = [];
   if (how && !how.startsWith('!')) fs.closeSync(fs.openSync(how, 'r'));
-  else names = fs.readdirSync(root);
-  const items = names.filter((n) => n !== '.DS_Store').slice(0, 8).map((n) => path.join(root, n));
+  else dirs = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+  const items = dirs.slice(0, 8).map((n) => path.join(root, n));
   while (items.length < 8) items.push(root);
-  const times = [];
-  for (const p of items) {
-    const t0 = process.hrtime.bigint();
-    try { fs.opendirSync(p).closeSync(); } catch { try { fs.closeSync(fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK)); } catch { /* gone, or not ours */ } }
-    if (how === '!slow') pause(12);
-    times.push(Number(process.hrtime.bigint() - t0) / 1e6);
-  }
-  times.sort((a, b) => a - b);
-  say({ ok: true, ms: times[Math.floor(times.length / 2)] });
+  const median = () => {
+    const times = [];
+    for (const p of items) {
+      const t0 = process.hrtime.bigint();
+      try { fs.opendirSync(p).closeSync(); } catch { /* gone, or not ours */ }
+      if (how === '!slow') pause(12);
+      times.push(Number(process.hrtime.bigint() - t0) / 1e6);
+    }
+    times.sort((a, b) => a - b);
+    return times[Math.floor(times.length / 2)];
+  };
+  let ms = median();
+  if (ms >= ${SLOW_MS}) { pause(200); ms = Math.min(ms, median()); }
+  say({ ok: true, ms });
 } catch (e) { say({ ok: false, code: e && e.code, message: String(e && e.message) }); }
 `;
 // The children still asking, killed when the hub exits.

@@ -3,8 +3,11 @@
 // ~/Documents while macOS's dialog waited; on 2026-11-17 a hub whose Full
 // Disk Access entry had gone stale answered nothing for minutes and the
 // window was empty. Here a FIFO stands for a read macOS has not answered
-// (opening it waits until a writer comes), "!EPERM" for a refusal and
-// "!slow" for a folder macOS allows but checks file by file:
+// (opening it waits until a writer comes), "!EPERM" for a refusal,
+// "!slow" for a folder macOS allows but checks file by file and
+// "!slowfiles" for one whose files are each checked (macOS's marks on
+// single files, which Full Disk Access never changes) but whose folders
+// open fast:
 //
 //   - the page and the state answer within 1 s the whole time, the folder
 //     not answered or not;
@@ -16,6 +19,9 @@
 //   - when the read returns, the rest fills in by itself;
 //   - a refused folder and a slow one stay out, with the words to remove
 //     Ravenry from Full Disk Access and add it again, and the pane's URL;
+//   - a folder whose files are slow to open but whose folders are not is
+//     allowed: its project whole, never in the words (0.1.82 said
+//     ~/Desktop was slow from 7 marked files);
 //   - POST /api/access/retry asks again at once.
 //
 // The projects are made outside this repo (RAVENRY_TEST_SCRATCH, else the
@@ -40,12 +46,16 @@ const DOCS = path.join(S, 'Documents');
 const DESK = path.join(S, 'Desktop');
 const DOWN = path.join(S, 'Downloads');
 const CODE = path.join(S, 'code');
+const MARK = path.join(S, 'Marked');
 const brief = (dir, name, goal) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'BRIEF.md'), `# ${name}\n\nGoal: ${goal}\n`); };
 fs.mkdirSync(MC, { recursive: true });
 brief(path.join(DOCS, 'kite'), 'Kite', 'A kite that flies itself.');
 brief(path.join(DESK, 'boat'), 'Boat', 'A boat that sails itself.');
 brief(path.join(DOWN, 'cart'), 'Cart', 'A cart that rolls itself.');
 brief(path.join(CODE, 'sail'), 'Sail', 'A sail that trims itself.');
+brief(path.join(MARK, 'reel'), 'Reel', 'A reel that winds itself.');
+// More files than folders, as on a Desktop of screen recordings.
+for (let i = 1; i <= 8; i++) fs.writeFileSync(path.join(MARK, `Recording ${i}.mov`), 'x');
 const FIFO = path.join(S, 'documents-read');
 execFileSync('mkfifo', [FIFO]);
 fs.writeFileSync(path.join(MC, 'projects.json'), JSON.stringify({ version: 1, settings: { autoImport: false, repeatsAuto: false }, projects: [
@@ -53,6 +63,7 @@ fs.writeFileSync(path.join(MC, 'projects.json'), JSON.stringify({ version: 1, se
   { id: 'boat', name: 'boat', folder: path.join(DESK, 'boat'), workspaces: [], brief: 'BRIEF.md' },
   { id: 'cart', name: 'cart', folder: path.join(DOWN, 'cart'), workspaces: [], brief: 'BRIEF.md' },
   { id: 'sail', name: 'sail', folder: path.join(CODE, 'sail'), workspaces: [], brief: 'BRIEF.md' },
+  { id: 'reel', name: 'reel', folder: path.join(MARK, 'reel'), workspaces: [], brief: 'BRIEF.md' },
 ] }, null, 2));
 const before = fs.readFileSync(path.join(MC, 'projects.json'), 'utf8');
 
@@ -66,7 +77,7 @@ const base = `http://127.0.0.1:${PORT}`;
 let log = '';
 const env = withStubMachine({
   PATH: process.env.PATH, HOME, LANG: 'en_US.UTF-8', RAVENRY_HOME: MC, PORT: String(PORT), RAVENRY_TERMINAL: 'ravenry', MC_APPS: 'ravenry',
-  MC_ACCESS_PROBE: JSON.stringify({ [DOCS]: FIFO, [DESK]: '!EPERM', [DOWN]: '!slow' }), MC_NO_AUTOSTART: '1', MC_REPEATS_AUTO: '0', MC_CODEX: '0', TEST_RAVENRY: '1', MC_TEST: '1',
+  MC_ACCESS_PROBE: JSON.stringify({ [DOCS]: FIFO, [DESK]: '!EPERM', [DOWN]: '!slow', [MARK]: '!slowfiles' }), MC_NO_AUTOSTART: '1', MC_REPEATS_AUTO: '0', MC_CODEX: '0', TEST_RAVENRY: '1', MC_TEST: '1',
   MC_CLAUDE_PROJECTS: path.join(HOME, '.claude', 'projects'), MC_CLAUDE_SETTINGS: path.join(HOME, '.claude', 'settings.json'), MC_PHONE_LAN: 'none',
 });
 const board = spawn(process.execPath, [path.join(ROOT, 'server', 'index.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -118,6 +129,8 @@ const boat = proj(st, 'boat');
 const cart = proj(st, 'cart');
 check('a refused folder: its project listed, marked refused', !!boat && !boat.brief && boat.access && boat.access.state === 'denied', JSON.stringify(boat && boat.access));
 check('a folder macOS checks file by file: marked slow, left alone', !!cart && !cart.brief && cart.access && cart.access.state === 'slow', JSON.stringify(cart && cart.access) + log.slice(-300));
+const reel = proj(st, 'reel');
+check('a folder whose files are slow to open but whose folders open fast is allowed: its project whole', !!reel && !!reel.brief && reel.brief.goal === 'A reel that winds itself.' && !reel.access, JSON.stringify(reel && { brief: reel.brief, access: reel.access }) + log.slice(-300));
 check('nothing of the waiting folder was used: no plan gate record yet', !fs.existsSync(path.join(MC, 'plan-gates.json')) && !/plan gates:/.test(log), log.slice(-300));
 const page = await timed('/');
 check('the page is the board (no 503 page) past the grace', page.status === 200 && /text\/html/.test(page.type), page.status + ' ' + page.text.slice(0, 200));
@@ -131,7 +144,7 @@ for (let i = 0; i < 60 && !filled; i++) { const r = await timed('/api/state'); c
 const kite2 = proj(filled, 'kite');
 check('answered: the rest fills in by itself (its brief read, no mark)', !!kite2 && kite2.brief.goal === 'A kite that flies itself.' && !kite2.access, JSON.stringify(kite2 && kite2.access) + log.slice(-500));
 const a = filled && filled.access;
-check('the refused and slow folders stay out, with the words to add Ravenry to Full Disk Access again', !!a && a.waiting === null && a.denied.some((d) => d.path === DESK && d.name === 'Desktop') && a.slow.some((d) => d.path === DOWN)
+check('the refused and slow folders stay out, with the words to add Ravenry to Full Disk Access again', !!a && a.waiting === null && a.denied.some((d) => d.path === DESK && d.name === 'Desktop') && a.slow.some((d) => d.path === DOWN) && !a.blocked.some((d) => d.path === MARK)
   && a.words === `Ravenry can't read ${DESK}, ${DOWN}. macOS stopped allowing it, which can happen after an update. In System Settings > Privacy & Security > Full Disk Access, select Ravenry, remove it with −, then add it again with +.`, JSON.stringify(a));
 check('and the pane its button opens', !!a && a.settings === 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles', a && a.settings);
 check('the plan gates start once every folder has its answer', fs.existsSync(path.join(MC, 'plan-gates.json')) || /plan gates:/.test(log), log.slice(-300));
