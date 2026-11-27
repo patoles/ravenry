@@ -340,7 +340,8 @@ export function finish(pass, checkpoints = []) {
 //   its chat, a dialog open in its tab: answered in place); draft (the
 //   person's own reply half typed in its prompt, with Send and Clear: the
 //   board's sidebar puts a draft in Needs you, so the Desk does); back (it
-//   finished its turn and handed back: its recap and a reply field);
+//   finished its turn and handed back: its recap, its whole last reply as
+//   Markdown from its transcript, and a reply field);
 // - Working: moving;
 // - Waiting on others: wait (and `waits`, the section's rows, with what
 //   the project waits on);
@@ -383,6 +384,25 @@ const RANK = { you: 0, work: 1, wait: 2, idle: 5, quiet: 6 };
  */
 export function makeLine(title, briefName) {
   return `Your done-when checks are now in the plan "${title}" in ${briefName}. Prove each one there, with a Proof line under it.`;
+}
+
+/** The most of a reply the Desk carries, in bytes. */
+export const REPLY_MAX = 16 * 1024;
+
+/**
+ * A session's last reply as the Desk carries it: whole up to REPLY_MAX
+ * bytes, else cut at the last line break before that (`cut`). Null when
+ * there is no text.
+ */
+export function capReply(text, max = REPLY_MAX) {
+  const t = typeof text === 'string' ? text.trim() : '';
+  if (!t) return null;
+  const buf = Buffer.from(t, 'utf8');
+  if (buf.length <= max) return { text: t, cut: false };
+  let s = buf.subarray(0, max).toString('utf8').replace(/\uFFFD+$/, '');
+  const nl = s.lastIndexOf('\n');
+  if (nl > max / 2) s = s.slice(0, nl);
+  return { text: s.trimEnd(), cut: true };
 }
 
 /** A live session of a project, as the Desk lists one: not a plain program, not handed off, not ended. */
@@ -429,9 +449,11 @@ function dialogLines(lines, question) {
  * as checkpointsView gives them. `sidebar` and `marks`: the board's sidebar
  * as the tick built it (server/sidebar.mjs build and marksOf), else built
  * here the same way. `settings`: the registry's (handbackHours) and the
- * hand-off line (handoffThreshold, handoffEnabled).
+ * hand-off line (handoffThreshold, handoffEnabled). `replyOf(projectId,
+ * surfaceId)`: a session's whole last reply from its transcript (the
+ * tick's own read), for a Back to you row.
  */
-export function deskView(projects, list = [], checkpoints = [], { now = Date.now(), settings = {}, sidebar = null, marks = null } = {}) {
+export function deskView(projects, list = [], checkpoints = [], { now = Date.now(), settings = {}, sidebar = null, marks = null, replyOf = null } = {}) {
   const idleMs = (Number(settings.handbackHours) || 36) * H;
   const open = (checkpoints || []).filter((c) => c && c.state === 'open');
   const mk = marks || side.marksOf(projects, checkpoints, { now });
@@ -499,6 +521,8 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
         draft,
         // A session that handed back: what it said last, shown as a recap, never as a question.
         recap: group === 'back' ? nl.text || null : null,
+        // And its whole last reply, as Markdown, from its transcript (capped: replyCut).
+        ...(() => { const r = group === 'back' && !s.program && replyOf ? capReply(replyOf(p.id, s.surfaceId)) : null; return { reply: r ? r.text : null, replyCut: !!(r && r.cut) }; })(),
         now: nl.text, nowFrom: nl.from,
         since: s.since || null, startedAt: s.startedAt || null,
         model: s.modelName || s.modelShort ? { name: s.modelName || null, short: s.modelShort || null } : null,

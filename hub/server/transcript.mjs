@@ -102,6 +102,9 @@ function fresh() {
   return {
     usage: null, model: null, usageAt: null,
     lastText: null, lastTextAt: null,
+    // The agent's whole last reply: the text it wrote after its last tool
+    // call or prompt, every text block of it joined (the Desk's Back to you).
+    reply: null, replyOpen: false,
     lastPromptAt: null, lastPrompt: null,
     // The last prompt the person wrote: one Ravenry typed with a card's
     // answer (server/cardanswer.mjs) is not theirs.
@@ -153,10 +156,18 @@ function feed(r, text) {
       const t = textOf(m.content).trim();
       // "Hand-off deferred" is the hook's bookkeeping, not news: keep the
       // message before it (often a question) as the last thing said.
-      if (t && !t.startsWith(DEFERRED)) { r.lastText = t; r.lastTextAt = at; pendingText = t; }
+      if (t && !t.startsWith(DEFERRED)) {
+        r.lastText = t; r.lastTextAt = at; pendingText = t;
+        // A text block right after another (one message, written block by
+        // block) belongs to the same reply.
+        r.reply = r.replyOpen && r.reply ? r.reply + '\n\n' + t : t;
+        r.replyOpen = true;
+      }
       if (Array.isArray(m.content)) {
         for (const c of m.content) {
           if (c.type === 'tool_use') {
+            // Words before a tool call are not its last reply.
+            r.reply = null; r.replyOpen = false;
             const d = c.input && (c.input.description || c.input.prompt && String(c.input.prompt).split('\n')[0] || c.input.command);
             r.lastTool = { name: c.name, what: d ? String(d).slice(0, 200) : null };
             r.lastToolAt = at;
@@ -169,6 +180,7 @@ function feed(r, text) {
       const c = rec.message && rec.message.content;
       const isToolResult = Array.isArray(c) && c.some((x) => x.type === 'tool_result');
       if (at && (isToolResult || isRealPrompt(rec))) r.lastActivityAt = at;
+      if (!rec.isMeta) r.replyOpen = false;
       // Esc mid-turn writes this and no Stop hook runs (docs/STATE-RULES.md).
       if (at && /^\[Request interrupted by user/.test(textOf(c).trim())) r.lastInterruptAt = at;
       if (isRealPrompt(rec)) {
@@ -271,7 +283,7 @@ async function deeper(file) {
 }
 
 function summary(state) {
-  const { pendingText, turnAsk, ...value } = state;
+  const { pendingText, turnAsk, replyOpen, ...value } = state;
   const u = value.usage;
   value.contextTokens = u ? (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) : null;
   // A turn is in flight when activity came after the last turn end.

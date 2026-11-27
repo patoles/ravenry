@@ -1596,7 +1596,10 @@ async function tick() {
     // The Desk's live sessions (server/works.mjs deskView): each session and
     // project where the sidebar puts it, drawn the Desk's way.
     let deskList = { sessions: [], projects: [], waits: [], counts: { ...sidebarView.counts } };
-    try { deskList = works.deskView(projects, workList, cpView, { now, sidebar: sidebarView, marks, settings: { handbackHours: settings.handbackHours, ...registry.handoffSettings(settings) } }); } catch (e) { console.error('desk:', e.message); }
+    // A Back to you row carries the session's whole last reply, from the
+    // transcript this tick already read (no read of its own).
+    const replyOf = (pid, sf) => { const b = boardTabs.find((x) => x.project.id === pid && x.s.surfaceId === sf); const t = b && b.s.transcript; return t ? t.reply || t.lastText || null : null; };
+    try { deskList = works.deskView(projects, workList, cpView, { now, sidebar: sidebarView, marks, replyOf, settings: { handbackHours: settings.handbackHours, ...registry.handoffSettings(settings) } }); } catch (e) { console.error('desk:', e.message); }
     tp.mark('snapshot');
     if (!snapshot.generatedAt) console.log(`start: first state built, ${Date.now() - startlog.T0} ms after start`);
     snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };

@@ -247,15 +247,16 @@ check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
   const dc2 = await connectSocket(SOCK, { name: 'hub-api-test desk' });
   const panes = [];
   let n = 0;
-  async function standIn({ said, draft = '', dialog = null }) {
+  async function standIn({ said, draft = '', dialog = null, turn = null }) {
     n++;
     const SID = `dddddddd-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`;
     const TR = path.join(HOME, '.claude', 'projects', DOCS.replace(/[^A-Za-z0-9-]/g, '-'), SID + '.jsonl');
     fs.mkdirSync(path.dirname(TR), { recursive: true });
     const at = new Date(Date.now() - 60000).toISOString();
-    fs.writeFileSync(TR, [JSON.stringify({ type: 'user', cwd: DOCS, sessionId: SID, timestamp: at, message: { role: 'user', content: 'Write the intro' } }),
-      JSON.stringify({ type: 'assistant', cwd: DOCS, sessionId: SID, timestamp: at, message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: said }], usage: { input_tokens: 5, cache_read_input_tokens: 40000, output_tokens: 80 } } }),
-      JSON.stringify({ type: 'system', subtype: 'turn_duration', timestamp: at })].join('\n') + '\n');
+    // `turn`: its turn's records between the prompt and the turn's end (else one message saying `said`).
+    const rec = (o) => JSON.stringify({ cwd: DOCS, sessionId: SID, timestamp: at, ...o });
+    const mid = turn ? turn.map(rec) : [rec({ type: 'assistant', message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: said }], usage: { input_tokens: 5, cache_read_input_tokens: 40000, output_tokens: 80 } } })];
+    fs.writeFileSync(TR, [rec({ type: 'user', message: { role: 'user', content: 'Write the intro' } }), ...mid, rec({ type: 'system', subtype: 'turn_duration' })].join('\n') + '\n');
     const STATE = path.join(T, `desk-${n}.json`), LOG = path.join(T, `desk-${n}.log`);
     fs.writeFileSync(STATE, JSON.stringify({ said, draft, dialog }));
     fs.writeFileSync(LOG, '');
@@ -272,6 +273,22 @@ check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
   const R = await standIn({ said: 'You are trying the new intro; next, read it once more.', draft: 'make the intro shorter' });
   const C = await standIn({ said: 'The links are checked.', draft: 'throw this away' });
   const M = await standIn({ said: 'The intro is drafted in docs/intro.md.' });
+  // Back to you with its whole last reply: words, a tool call, then a reply in Markdown written in two blocks.
+  const REPLY1 = 'The intro is **drafted** and the links are checked.\n\nTo judge it:\n\n1. **Read it aloud.** It should take one minute.\n2. **Click every link.** Each one opens the right page.';
+  const REPLY2 = '- [ ] the table of contents is next\n\n```\nnpm run docs\n```\n\nTell me if the tone is right.';
+  const asst = (content) => ({ type: 'assistant', message: { model: 'claude-opus-5-5', content, usage: { input_tokens: 5, cache_read_input_tokens: 40000, output_tokens: 80 } } });
+  const B = await standIn({ said: 'Tell me if the tone is right.', turn: [
+    asst([{ type: 'text', text: 'Let me check the links first.' }]),
+    asst([{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'npm run links', description: 'Check the links' } }]),
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: '12 links, all fine' }] } },
+    asst([{ type: 'text', text: REPLY1 }]),
+    asst([{ type: 'text', text: REPLY2 }]),
+  ] });
+
+  // Back to you: the session's whole last reply, Markdown as written, from its transcript; never the words before its tool call.
+  const br = await deskRow(B.sf, (r) => r.group === 'back' && !!r.reply);
+  check('state.desk: Back to you carries the whole last reply, as Markdown', !!br && br.reply === REPLY1 + '\n\n' + REPLY2 && br.replyCut === false && !br.reply.includes('Let me check the links'), JSON.stringify(br && { reply: br.reply, recap: br.recap, cut: br.replyCut }));
+  check('state.desk: its recap stays beside it, and only a Back to you row carries a reply', !!br && typeof br.recap === 'string' && br.recap.length > 0 && (await get('/api/state')).body.desk.sessions.filter((x) => x.reply).every((x) => x.group === 'back'), JSON.stringify(br && br.recap));
 
   // A question: a call, its suggested answers; the reply typed at its prompt, then Enter.
   const q = await deskRow(Q.sf, (r) => r.group === 'calls');

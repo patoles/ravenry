@@ -239,6 +239,19 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   check('make: the line a session is told says where its checks are, and to prove each there', works.makeLine('Chord detection', 'BRIEF.md') === 'Your done-when checks are now in the plan "Chord detection" in BRIEF.md. Prove each one there, with a Proof line under it.');
   const sb2 = sidebar.build(projects2, { marks: sidebar.marksOf(projects2, cps2, { now: NOW }), now: NOW });
   check('desk: counts: the sidebar\'s own', JSON.stringify(dv.counts) === JSON.stringify(sb2.counts) && dv.counts.you === 5, JSON.stringify(dv.counts) + ' ' + JSON.stringify(sb2.counts));
+  // Back to you carries the session's whole last reply, from its transcript (replyOf), capped; other rows none.
+  const REPLY = '**Done.** The reel is in docs/reel.\n\n1. Pick the music\n2. Say the length';
+  const asked = [];
+  const dvr = works.deskView(projects2, wl, cps2, { now: NOW, settings: { handbackHours: 36 }, replyOf: (pid, sf) => { asked.push(`${pid}/${sf}`); return pid === 'reel' ? REPLY : 'not a reply'; } });
+  const lbr = dvr.sessions.find((x) => x.surfaceId === LB.surfaceId);
+  check('desk: Back to you carries the whole last reply, its recap beside it', lbr.reply === REPLY && lbr.replyCut === false && lbr.recap === 'Finished: the reel is in docs/reel, music to pick', JSON.stringify(lbr));
+  check('desk: only a Back to you row asks for a reply, and carries one', dvr.sessions.filter((x) => x.reply).every((x) => x.group === 'back') && asked.every((k) => dvr.sessions.find((x) => `${x.project}/${x.surfaceId}` === k)?.group === 'back') && dvr.sessions.filter((x) => x.group !== 'back').every((x) => x.reply === null && x.replyCut === false), asked.join(' '));
+  check('desk: no reply read: none, the recap stands', by(LB.surfaceId).reply === null && by(LB.surfaceId).recap === lbr.recap);
+  const big = Array.from({ length: 900 }, (_, i) => `- line ${i} of a long reply, **bold** é`).join('\n');
+  const cr = works.capReply(big);
+  check('desk: a reply over 16 KB is cut at a line break, said cut', Buffer.byteLength(cr.text) <= works.REPLY_MAX && cr.cut === true && big.startsWith(cr.text) && /\*\*bold\*\* é$/.test(cr.text), `${Buffer.byteLength(cr.text)} bytes, ends ${JSON.stringify(cr.text.slice(-20))}`);
+  check('desk: an empty reply is none', works.capReply('  \n ') === null && works.capReply(null) === null && works.capReply('ok').text === 'ok');
+
   // A project ready to accept, nothing running: the board's Idle, ready said on it.
   const rdy = works.deskView([ticked({ id: 'booth', name: 'booth-pages', sessions: [], brief: null })], [{ id: 'wr', project: 'booth', state: 'ready', gate: null }], [], { now: NOW });
   check('desk: a piece of work ready to accept, nothing running: quiet, ready', rdy.projects[0].kind === 'quiet' && rdy.projects[0].ready === true);
