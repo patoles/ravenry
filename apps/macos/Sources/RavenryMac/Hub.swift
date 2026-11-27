@@ -406,6 +406,48 @@ struct HubDeskSession {
         guard let d = raw["drafted"] as? [String: Any], let a = d["askedAt"] as? String else { return nil }
         return DeskDraft(askedAt: a, line: d["line"] as? String ?? "", answeredAt: d["answeredAt"] as? String, outcome: d["outcome"] as? String, checks: d["checks"] as? [String] ?? [])
     }
+    // A working session (Moving, the desk6 picture A; hub/server/works.mjs deskView, nowline.mjs, sessionsofar.mjs).
+    /// When its Now line's words were written ("for 6 min"), and the tool it runs now, said under the line.
+    var nowAt: String? { s("nowAt") }
+    var nowTool: String? { s("nowTool").flatMap { $0.isEmpty ? nil : $0 } }
+    /// What the person last asked it, in their own words (quoted short), and the card they answered after.
+    var asked: DeskAsked? {
+        guard let a = raw["asked"] as? [String: Any], let text = a["text"] as? String, !text.isEmpty else { return nil }
+        let th = a["then"] as? [String: Any]
+        return DeskAsked(text: text, at: a["at"] as? String, then: th.map {
+            DeskAsked.Then(kind: $0["kind"] as? String ?? "", at: $0["at"] as? String, label: $0["label"] as? String, note: $0["note"] as? String, answer: $0["answer"] as? String, declined: $0["declined"] as? Bool ?? false)
+        })
+    }
+    /// What it made since the person asked: its commits, the pictures it sent as a pick, the decisions it recorded.
+    var made: [DeskMade] {
+        (raw["made"] as? [[String: Any]] ?? []).compactMap { m in
+            guard let k = m["kind"] as? String else { return nil }
+            return DeskMade(kind: k, text: m["text"] as? String ?? "", hash: m["hash"] as? String, n: (m["n"] as? NSNumber)?.intValue ?? 0, at: m["at"] as? String)
+        }
+    }
+    /// Every commit since the person asked (made lists the last few).
+    var commits: Int { (raw["commits"] as? NSNumber)?.intValue ?? 0 }
+    /// What it said the person does next (`ravenry next`), nil when it said nothing.
+    var next: String? { ((raw["next"] as? [String: Any])?["text"] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+    /// It runs in a Ravenry pane: Esc there stops it (POST /api/keys).
+    var canStop: Bool { raw["canStop"] as? Bool ?? false }
+}
+
+/// The person's last message to a working session, and the card they answered after it.
+struct DeskAsked {
+    struct Then { let kind: String; let at: String?; let label: String?; let note: String?; let answer: String?; let declined: Bool }
+    let text: String
+    let at: String?
+    let then: Then?
+}
+
+/// One thing a working session made since the person asked: a commit, a pick's pictures, a decision.
+struct DeskMade {
+    let kind: String
+    let text: String
+    let hash: String?
+    let n: Int
+    let at: String?
 }
 
 /// A done-when a session drafts for the person (state.desk, a session's row `drafted`).
