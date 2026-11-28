@@ -1536,6 +1536,72 @@ body.iph-on{overflow:hidden}
 .pn-ttl.dk-cht .a{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .pn-ttl.dk-cht .b{font-size:13.5px;font-weight:500;color:var(--tx2);max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .dk-trace{margin:0 12px 0 6px}
+/* A session's Trace (public/desk-view.js traceHtml; the trace picture A): read only, the plan's steps with
+   the calls made under each, one line a call, its output opened in place. */
+.dk-tr{display:flex;flex-direction:column;min-width:0}
+.dk-tr[hidden]{display:none}
+.tr-top{position:sticky;top:0;z-index:12;background:var(--win);box-shadow:0 1px 0 var(--sep)}
+.tr-st{display:flex;align-items:center;gap:6px;padding:0 16px 10px;font-size:12.5px;color:var(--tx2);white-space:nowrap;overflow:hidden;min-width:0}
+.tr-st>span{overflow:hidden;text-overflow:ellipsis;flex:none}
+.tr-st>span:last-child{flex:0 1 auto}
+.tr-st .lbl{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--tx3);margin-right:4px}
+.tr-st .sep{color:var(--tx3)}
+.dk-tr .d{width:8px;height:8px;border-radius:50%;box-sizing:border-box;display:inline-block;flex:none}
+.dk-tr .d.idle{border:1.5px solid var(--tx2)}
+.dk-tr .d.work{background:var(--work)}
+.dk-tr .d.you{background:var(--you)}
+.tr-scroll{padding:12px 12px 110px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.tr-you .bb,.tr-end .bb{background:var(--card);border-radius:12px;padding:10px 12px;font-size:14.5px;line-height:1.4;margin-top:4px;overflow-wrap:anywhere}
+.tr-you .bb{background:color-mix(in srgb,var(--you) 16%,var(--sheet));white-space:pre-wrap}
+.tr-end .bb > :last-child{margin-bottom:0}
+.tr-older{align-self:center}
+.tr-note{margin:0 4px;font-size:13.5px;color:var(--tx2);line-height:1.4}
+.tr-step{display:flex;flex-direction:column;gap:8px;min-width:0}
+.tr-sh{display:flex;gap:10px;align-items:flex-start;padding:0 2px;min-width:0}
+.tr-sh .m{flex:none;width:22px;height:22px;border-radius:11px;box-sizing:border-box;background:rgba(48,209,88,.16);color:var(--ok);display:flex;align-items:center;justify-content:center;margin-top:1px}
+.tr-step.todo .tr-sh .m,.tr-step.skip .tr-sh .m{background:none;box-shadow:inset 0 0 0 1.5px var(--tx3)}
+.tr-step.skip .tr-sh .m{box-shadow:none;border:1.5px dashed var(--tx3)}
+.tr-step.now .tr-sh .m{background:none;box-shadow:inset 0 0 0 2px var(--work)}
+.tr-step.you .tr-sh .m{background:none;box-shadow:inset 0 0 0 2px var(--you)}
+.tr-sh .x{flex:1;min-width:0}
+.tr-sh .k{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--tx3);display:flex;justify-content:space-between;gap:8px}
+.tr-sh .k span{letter-spacing:0;text-transform:none;font-weight:500;font-size:12px;text-align:right}
+.tr-step.now .tr-sh .k span{color:var(--work)}
+.tr-step.you .tr-sh .k span{color:var(--you)}
+.tr-sh .t{font-size:15.5px;font-weight:650;line-height:1.3;margin-top:2px;overflow-wrap:anywhere}
+.tr-step.todo .tr-sh .t,.tr-step.skip .tr-sh .t{color:var(--tx2);font-weight:500}
+.tr-sh .tr-pv{display:flex;align-items:flex-start;gap:5px;color:var(--ok);font-size:13px;font-weight:600;margin-top:4px;line-height:1.35;overflow-wrap:anywhere}
+.tr-sh .tr-pv .ic{margin-top:2px}
+.tr-all .tr-sh{padding-left:4px}
+.tr-all .tr-calls{margin-left:0}
+.tr-all .dk-empty{margin-left:4px}
+.tr-calls{background:var(--sheet);border-radius:14px;box-shadow:inset 0 0 0 1px var(--sheet-ring);margin-left:32px;display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.tr-c{border-top:1px solid var(--sep);padding:0 12px;min-width:0}
+.tr-c:first-child{border-top:0}
+.tr-c .l{display:flex;align-items:center;gap:9px;min-height:40px;min-width:0}
+.tr-c[data-tr-call] .l{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.dk-tr .g{flex:none;width:24px;height:24px;border-radius:7px;display:flex;align-items:center;justify-content:center;background:var(--card2);color:var(--tx2)}
+.dk-tr .g.k-edit{color:var(--you);background:var(--you-t)}
+.dk-tr .g.k-run{color:var(--work);background:var(--work-t)}
+.dk-tr .g.k-commit{color:var(--ok);background:rgba(48,209,88,.11)}
+.dk-tr .g.k-shot{color:var(--wait);background:var(--wait-t)}
+.dk-tr .arg{flex:1;min-width:0;font:12.5px/1.3 ui-monospace,'SF Mono',Menlo,monospace;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dk-tr .arg.cm{font-family:inherit;font-size:13.5px}
+.dk-tr .res{flex:none;font-size:12.5px;color:var(--tx2);white-space:nowrap;max-width:48%;overflow:hidden;text-overflow:ellipsis}
+.dk-tr .res.ok{color:var(--ok);font-weight:600}
+.dk-tr .res.bad{color:var(--bad);font-weight:600}
+.dk-tr .res.diff{font:600 12px ui-monospace,'SF Mono',Menlo,monospace;color:var(--tx2)}
+.tr-c .why{font-size:13px;color:var(--tx2);margin:-6px 0 9px 33px;line-height:1.35;overflow-wrap:anywhere}
+.tr-pic{display:block;width:180px;max-width:calc(100% - 33px);max-height:360px;object-fit:contain;object-position:left top;margin:0 0 10px 33px;border-radius:8px}
+.tr-c.open{background:var(--sel)}
+.tr-c.open.bad{background:color-mix(in srgb,var(--bad) 5%,transparent)}
+.tr-out{margin:0 0 10px 33px;min-width:0}
+.tr-out .meta{font-size:12px;color:var(--tx3);margin-bottom:6px}
+.tr-out pre{margin:0 0 8px;background:#0B0B0C;color:#D6D6DA;border-radius:8px;padding:9px 10px;font:11.5px/1.5 ui-monospace,'SF Mono',Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.tr-out .dk-lk{font-size:13.5px}
+.tr-now{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--tx2);padding:2px 4px}
+.tr-foot{display:flex;justify-content:space-between;gap:12px;padding:6px 4px 0;flex-wrap:wrap}
+.tr-foot .dk-lk{font-size:14px}
 @media (max-width: 700px){
   /* Six destinations: the pills a little narrower, so all six stay whole at 360 px. */
   .bnav .pn-d{font-size:11.5px}
@@ -1544,6 +1610,8 @@ body.iph-on{overflow:hidden}
   .ch-hw{display:none}
   /* A chat's bar (back, the session, Trace) stays at the top while it scrolls. */
   .mc.dk-on.pn-sub #pbar{position:sticky;top:0;z-index:15;background:var(--win)}
+  /* A Trace's state line stays just under its bar. */
+  .mc.dk-on.pn-sub .tr-top{top:64px}
   .ch-foot{bottom:calc(80px + env(safe-area-inset-bottom, 0px))}
 }
 @media (min-width: 701px){

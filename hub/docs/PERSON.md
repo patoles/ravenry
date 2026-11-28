@@ -81,10 +81,12 @@ the Log lines of a confirm or a reopen.
 
 ## The table
 
-87 person rows (23 of them judged ambiguous), 9 open rows. GET routes not
+90 person rows (23 of them judged ambiguous), 9 open rows. GET routes not
 listed are reads and stay open; the two `GET /api/phone...` rows hand out a
-pairing secret, `GET /api/term` opens a terminal, and the two `GET
-/api/desk/chat...` rows read a session's conversation and its pictures.
+pairing secret, `GET /api/term` opens a terminal, the two `GET
+/api/desk/chat...` rows read a session's conversation and its pictures,
+and the three `GET /api/desk/trace...` rows read what a session did (its
+calls, their output, the pictures it looked at).
 Among the open reads: `GET /api/decisions` (the ledger, which agents check before
 asking), `GET /api/sessions/<id>/diff` (a worktree session's diff) and
 `GET /api/checkpoints/<id>/variants/<n>` (a pick's pictures, from the
@@ -125,6 +127,9 @@ session's review comments and the agent's replies).
 | `/api/desk/draft` | person | Sending or clearing the half-typed reply in a session's prompt is the person's; an agent would send or wipe it. |
 | `GET /api/desk/chat` | person | It reads the person's whole conversation with a session (their messages, its replies, their answers on cards); an agent has no need of another session's words. |
 | `GET /api/desk/chat/image` | person | It serves the screenshots the person pasted into a session, which can show anything on their screen. |
+| `GET /api/desk/trace` | person | It reads a session's work call by call (the files it read and changed, the commands it ran and their output) and the person's first words to it; an agent has no need of another session's work. |
+| `GET /api/desk/trace/output` | person | It serves what one of a session's calls gave back whole, which can be any file or command output on the person's Mac. |
+| `GET /api/desk/trace/image` | person | It serves a picture a session read, which can show anything on the person's screen. |
 | `/api/works/answer` | person | Passing a piece of work's plan gate is the person's answer; an agent would pass its own gate. |
 | `/api/send` | person | The composer types the person's words into a session; an agent would answer its own prompts. |
 | `/api/keys` | person | The key bar presses the person's keys in a session's pane; an agent would answer its own prompts. |

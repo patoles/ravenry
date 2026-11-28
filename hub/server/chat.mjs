@@ -588,6 +588,11 @@ export function chatImage(file, ref) {
   } catch { return null; } finally { fs.closeSync(fd); }
 }
 
+// For Trace (server/trace.mjs): one record's events as the chat reads
+// them (the person's words, card lines, turn ends), and a tool call's one
+// line.
+export { eventsOf as chatEvents, toolLine };
+
 // For tests.
 export function _reset() { files.clear(); }
 export const _internal = { parseCardLine, toolLine, files };

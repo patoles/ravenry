@@ -353,7 +353,7 @@ export function readyCard(w, o) {
   }).join('');
   const last = (w.checks || []).flatMap((c) => (c.proofs || []).map((p) => p.at)).filter(Boolean).sort().pop();
   const live = (w.sessions || []).find((s) => s.mine && s.shown) || (w.sessions || [])[0];
-  const trace = live ? `<a class="dk-lk" href="#${encodeURIComponent(w.project)}/${encodeURIComponent(live.surfaceId)}">${DI.trace}${esc(t('desk.trace'))}</a>` : '';
+  const trace = live ? `<a class="dk-lk" href="${esc(traceHref(w.project, live.surfaceId))}">${DI.trace}${esc(t('desk.trace'))}</a>` : '';
   const proven = w.total ? t('desk.proven', { n: w.proven, of: w.total }) : t('desk.stepsDone');
   const chat = workChatKey(w);
   return `<article class="dk-acc" data-dk-work="${esc(w.id)}"${chat ? ` data-dk-chat="${esc(chat)}"` : ''}><div class="dk-hd"${headLink(chat, [w.projectName, w.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov">${esc(proven)}</span></div>
@@ -425,4 +425,223 @@ export function chatHtml(items, o) {
   }
   if (!(items || []).length && !o.loading) out.push(`<p class="dk-empty">${esc(t(o.error ? 'desk.chatCantRead' : 'desk.chatNothing'))}</p>`);
   return out.join('');
+}
+
+// ------------------------------------------------------------ Trace: what a session did
+// The phone's Trace page (docs/PHONE.md, "Trace on the phone"; the trace
+// picture A, picked 2026-11-28: "the Trace is a bit confusing because its
+// still a whole UI with all functionalities"). Read only: the plan's steps
+// in order, each with the calls its session made while it was open, one
+// line each (GET /api/desk/trace, server/trace.mjs); a tap on a line shows
+// its output in place. No typing, no keys, no tabs: Live screen opens the
+// session's own page, Chat its chat.
+
+/** Where a session's Trace opens: the Desk's page for it (app.js openDeskTrace). */
+export const traceHref = (pid, sf) => `#/desk/trace/${encodeURIComponent(`${pid}/${sf}`)}`;
+/** Where its live screen opens: the session's own page, as before. */
+export const screenHref = (pid, sf) => `#${encodeURIComponent(pid)}/${encodeURIComponent(sf)}`;
+
+const tsv = (d, w = 15) => `<svg class="ic" width="${w}" height="${w}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+export const TI = {
+  read: tsv('<path d="M5 2.5h6.8l3.7 3.7v11.3H5z"/><path d="M11.5 2.5v4h4"/>'),
+  search: tsv('<circle cx="8.5" cy="8.5" r="5"/><path d="M12.3 12.3L17 17"/>'),
+  edit: tsv('<path d="M13.5 3.5l3 3L7 16H4v-3z"/>'),
+  run: tsv('<path d="M4 6l4 4-4 4M10 14h6"/>'),
+  commit: tsv('<circle cx="10" cy="10" r="3"/><path d="M2.5 10h4.5M13 10h4.5"/>'),
+  shot: tsv('<rect x="2.5" y="4" width="15" height="12" rx="2"/><circle cx="7.5" cy="8.5" r="1.5"/><path d="M17.5 13l-4-4-7 7"/>'),
+  agent: tsv('<circle cx="10" cy="7" r="3"/><path d="M4.5 16.5a5.5 5.5 0 0 1 11 0"/>'),
+  other: tsv('<circle cx="10" cy="10" r="2.2"/><path d="M10 3.5v2.5M10 14v2.5M3.5 10H6M14 10h2.5"/>'),
+};
+
+/** Tokens as people read them: 61k, 1M, 1.5M. */
+export function tokens(n) {
+  const x = Number(n);
+  if (!Number.isFinite(x) || x <= 0) return '';
+  if (x >= 1e6) return `${Math.round(x / 1e5) / 10}M`.replace('.0M', 'M');
+  if (x >= 1000) return `${Math.round(x / 1000)}k`;
+  return String(Math.round(x));
+}
+
+/**
+ * The calls under the steps of the plan. The rule (docs/PHONE.md): a call
+ * belongs to the step that was open when it was made, the first step in
+ * the plan's order not yet ticked at the call's time. A step counts as
+ * ticked at the minute of its last Proof line (its gate's answer, its
+ * branch's arm taken), so a call in that same minute stays with it; a step
+ * ticked or skipped with no time is ticked when the step before it was. A
+ * call before the plan's Started time goes under "Before the plan"; a call
+ * with no time stays with the call before it. With no plan: one group,
+ * every call in time order. Returns [{ key, step (or null), calls }].
+ */
+export function traceGroups(plan, calls) {
+  const list = calls || [];
+  if (!plan || !Array.isArray(plan.steps) || !plan.steps.length) return [{ key: 'all', step: null, calls: list.slice() }];
+  const groups = plan.steps.map((s) => ({ key: `step:${s.n}`, step: s, calls: [] }));
+  const before = { key: 'before', step: null, calls: [] };
+  let prev = -Infinity;
+  const until = plan.steps.map((s) => {
+    if (s.state !== 'done' && s.state !== 'skip') return Infinity;
+    const t = ms(s.at);
+    if (Number.isFinite(t)) prev = Math.max(prev, Math.floor(t / 60000) * 60000 + 59999);
+    return prev;
+  });
+  const start = ms(plan.startedAt);
+  const startMin = Number.isFinite(start) ? Math.floor(start / 60000) * 60000 : -Infinity;
+  let last = null;
+  for (const c of list) {
+    const t = ms(c.at);
+    let g = last;
+    if (Number.isFinite(t)) {
+      if (t < startMin) g = before;
+      else { const i = until.findIndex((u) => t <= u); g = groups[i >= 0 ? i : groups.length - 1]; }
+    }
+    if (!g) g = groups[0];
+    g.calls.push(c);
+    last = g;
+  }
+  return before.calls.length ? [before, ...groups] : groups;
+}
+
+// A call's result, in words, and its class.
+function callRes(c, t) {
+  const r = c.res || {};
+  const n = (one, many, x) => t(x === 1 ? one : many, { n: x });
+  if (r.running) return t('ptrace.running');
+  if (r.looked) return t('ptrace.lookedAt');
+  if (r.created) return t('ptrace.newLines', { n: r.lines });
+  if (r.add != null) return `+${r.add} -${r.del}`;
+  if (r.lines != null) return n('ptrace.oneLine', 'ptrace.lines', r.lines);
+  if (r.files != null) return n('ptrace.oneFile', 'ptrace.files', r.files);
+  if (r.matches != null) return t('ptrace.matches', { n: r.matches });
+  if (r.passed != null) return t('ptrace.passed', { n: r.passed });
+  if (r.failed === true) return t('ptrace.failed');
+  if (r.failed != null) return t('ptrace.failedN', { n: r.failed });
+  if (r.text) return r.text;
+  return '';
+}
+const durWords = (a, b, t) => {
+  const x = ms(b) - ms(a);
+  if (!Number.isFinite(x) || x < 0) return '';
+  const sec = Math.round(x / 1000);
+  return sec < 60 ? t('ptrace.secs', { n: Math.max(1, sec) }) : t('ptrace.mins', { n: Math.round(sec / 60) });
+};
+const AT_WORD = { run: 'ptrace.ranAt', commit: 'ptrace.ranAt', read: 'ptrace.readAt', search: 'ptrace.searchedAt', edit: 'ptrace.editedAt' };
+
+/** One call, one line; open, its output under it. `o`: { t, key, open (a Set of ids), whole ({ id: { text, cut, loading } }) }. */
+export function traceCall(c, o) {
+  const { t } = o;
+  const img = (ref) => `/api/desk/trace/image?key=${encodeURIComponent(o.key)}&ref=${encodeURIComponent(ref)}`;
+  const cls = c.cls === 'ok' || c.cls === 'bad' ? c.cls : '';
+  const words = callRes(c, t);
+  const res = c.kind === 'commit' ? '' : words ? `<span class="res${cls ? ' ' + cls : ''}${c.kind === 'edit' ? ' diff' : ''}">${esc(words)}</span>` : '';
+  const arg = c.kind === 'commit' ? `<span class="arg cm">${esc(`${c.arg} ${(c.res && c.res.msg) || ''}`.trim())}</span>` : `<span class="arg${c.mono ? '' : ' cm'}">${esc(c.arg)}</span>`;
+  const can = !!(c.out && c.out.lines && c.out.lines.length);
+  const open = can && o.open && o.open.has(c.id);
+  const line = `<div class="l"${can ? ` role="button" tabindex="0" aria-expanded="${open ? 'true' : 'false'}"` : ''}><span class="g k-${esc(c.kind)}">${TI[c.kind] || TI.other}</span>${arg}${res}</div>`;
+  let more = '';
+  if (c.why && c.kind === 'edit') more += `<div class="why">${esc(c.why)}</div>`;
+  if (c.pic) more += `<img class="tr-pic" src="${esc(img(c.pic))}" alt="${esc(c.arg)}" loading="lazy">`;
+  if (open) {
+    const w = o.whole && o.whole[c.id];
+    const meta = [c.at ? t(AT_WORD[c.kind] || 'ptrace.calledAt', { time: clock(c.at) }) : '', c.end ? durWords(c.at, c.end, t) : ''].filter(Boolean).join(' · ');
+    const text = w && w.text != null ? w.text : c.out.lines.join('\n');
+    const whole = c.out.more && !(w && w.text != null) ? `<button class="dk-lk" data-tr-whole="${esc(c.id)}"${w && w.loading ? ' disabled' : ''}>${esc(t(w && w.loading ? 'ptrace.loadingOutput' : 'ptrace.wholeOutput'))}</button>` : '';
+    more += `<div class="tr-out">${meta ? `<div class="meta">${esc(meta)}</div>` : ''}<pre>${esc(text)}</pre>${w && w.cut ? `<div class="meta">${esc(t('ptrace.outputCut'))}</div>` : ''}${w && w.error ? `<div class="meta">${esc(w.error)}</div>` : ''}${whole}</div>`;
+  }
+  return `<div class="tr-c${open ? ' open' : ''}${cls === 'bad' ? ' bad' : ''}"${can ? ` data-tr-call="${esc(c.id)}"` : ''}>${line}${more}</div>`;
+}
+
+const KIND_WORD = { do: 'ptrace.kindDo', done: 'ptrace.kindDone', gate: 'ptrace.kindGate', branch: 'ptrace.kindBranch' };
+
+// A step's proof as one line: its words without the picture it names, the first letter up.
+function proofLine(s) {
+  let x = '';
+  if (s.proof && s.proof.text) {
+    x = s.proof.text;
+    if (s.proof.path) x = x.split(/,\s*/).filter((part) => !part.includes(s.proof.path)).join(', ') || x;
+  } else if (s.answer) x = s.answer;
+  else if (s.taken) x = s.taken;
+  x = String(x).trim().replace(/\.$/, '');
+  return x ? x.charAt(0).toUpperCase() + x.slice(1) : '';
+}
+
+/** A step of the plan and the calls made while it was open. `o.ready`: the piece of work waits for the person's Accept. */
+function traceStep(g, o) {
+  const { t } = o;
+  const s = g.step;
+  const n = g.calls.length;
+  const calls = n ? t(n === 1 ? 'ptrace.oneCall' : 'ptrace.nCalls', { n }) : '';
+  let right = '';
+  let cls = 'todo';
+  if (s.state === 'done') { cls = 'done'; right = [calls, s.at ? t('ptrace.doneAt', { time: clock(s.at) }) : ''].filter(Boolean).join(' · '); }
+  else if (s.state === 'skip') { cls = 'skip'; right = t('ptrace.skipped'); }
+  else if (s.state === 'now') { cls = 'now'; right = [calls, t('ptrace.now')].filter(Boolean).join(' · '); }
+  else if (s.state === 'you') { cls = 'you'; right = [calls, t('ptrace.waitingOnYou')].filter(Boolean).join(' · '); }
+  else if (o.ready) right = [calls, t('ptrace.afterAccept')].filter(Boolean).join(' · ');
+  else right = calls;
+  const pv = s.state === 'done' ? proofLine(s) : '';
+  const mark = s.state === 'done' ? DI.check : '';
+  return `<section class="tr-step ${cls}" data-tr-step="${s.n}"><div class="tr-sh"><span class="m">${mark}</span><div class="x"><div class="k">${esc(t(KIND_WORD[s.kind] || 'ptrace.kindDo'))}<span>${esc(right)}</span></div><div class="t">${esc(s.text)}</div>${pv ? `<div class="tr-pv">${DI.check}${esc(pv)}</div>` : ''}</div></div>
+${n ? `<div class="tr-calls">${g.calls.map((c) => traceCall(c, o)).join('')}</div>` : ''}</section>`;
+}
+
+// "Before the plan" and a session with no plan: a heading, then the lines.
+function traceGroupHead(g, o) {
+  const { t } = o;
+  const n = g.calls.length;
+  return `<section class="tr-step tr-all" data-tr-group="${esc(g.key)}"><div class="tr-sh"><div class="x"><div class="k">${esc(t(g.key === 'before' ? 'ptrace.beforePlan' : 'ptrace.allCalls'))}<span>${esc(n ? t(n === 1 ? 'ptrace.oneCall' : 'ptrace.nCalls', { n }) : '')}</span></div></div></div>
+${n ? `<div class="tr-calls">${g.calls.map((c) => traceCall(c, o)).join('')}</div>` : `<p class="dk-empty">${esc(t('ptrace.noCalls'))}</p>`}</section>`;
+}
+
+/**
+ * The head's state line: TRACE, the session's state (working, needs you,
+ * idle since), its model and its context. `h`: { state, since, model,
+ * tokens, window } from the board's state.
+ */
+export function traceStatus(h, o) {
+  const { t } = o;
+  const st = traceState(h, o);
+  const ctx = h && h.tokens ? t('ptrace.context', { used: tokens(h.tokens), window: tokens(h.window) }) : '';
+  const bits = [st.words, h && h.model, ctx].filter(Boolean);
+  return `<div class="tr-st"><span class="lbl">${esc(t('ptrace.label'))}</span><span class="d ${st.cls}"></span>${bits.map((b, i) => `${i ? '<span class="sep">·</span>' : ''}<span>${esc(b)}</span>`).join('')}</div>`;
+}
+function traceState(h, o) {
+  const { t } = o;
+  const s = (h && h.state) || '';
+  if (s === 'working') return { cls: 'work', words: t('ptrace.working'), line: null };
+  if (['dialog', 'asked', 'draft', 'you'].includes(s)) return { cls: 'you', words: t('ptrace.needsYou'), line: t('ptrace.needsYouLine') };
+  const since = h && h.since;
+  const today = since && sameDay(since, o.now || Date.now());
+  const words = since ? (today ? t('ptrace.idleSince', { time: clock(since) }) : t('ptrace.idleFor', { time: span(since, o.now) || '' })) : t('ptrace.idle');
+  const line = since ? (today ? t('ptrace.idleLine', { time: clock(since) }) : t('ptrace.idleLineFor', { time: span(since, o.now) || '' })) : t('ptrace.idleLineNone');
+  return { cls: 'idle', words, line };
+}
+
+/**
+ * The page under the bars: what the person asked, the steps with their
+ * calls (or every call under one heading), its last reply, where it is now,
+ * and the two ways on (Live screen, its chat). `tr`: what the hub sent,
+ * pages merged ({ key, pid, sf, plan, work, calls, first, reply, running,
+ * live, local, machine, more, loadingOlder }); `o`: { t, now, head, open,
+ * whole }.
+ */
+export function traceHtml(tr, o) {
+  const { t } = o;
+  const out = [];
+  const plan = tr.plan || null;
+  const said = plan && plan.goal ? { at: plan.startedAt, text: plan.goal } : tr.first;
+  if (said && said.text) out.push(`<div class="tr-you"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc([said.at ? clock(said.at) : '', t('ptrace.startedIt')].filter(Boolean).join(' · '))}</div><div class="bb">${esc(said.text)}</div></div>`);
+  if (tr.more) out.push(`<button class="dk-lk tr-older" data-tr-older="1"${tr.loadingOlder ? ' disabled' : ''}>${esc(t(tr.loadingOlder ? 'ptrace.loadingEarlier' : 'ptrace.earlier'))}</button>`);
+  if (!tr.local) out.push(`<p class="tr-note">${esc(tr.machine ? t('ptrace.notHere', { machine: tr.machine }) : t('ptrace.notClaude'))}</p>`);
+  const oo = { ...o, key: tr.key, ready: !!(tr.work && tr.work.state === 'ready') };
+  for (const g of traceGroups(plan, tr.calls || [])) {
+    if (g.step) out.push(traceStep(g, oo));
+    else if (g.key === 'before' || tr.local) out.push(traceGroupHead(g, oo));
+  }
+  if (tr.reply && tr.reply.text) out.push(`<div class="tr-end"><div class="ch-meta">${esc([t('ptrace.lastReply'), tr.reply.at ? clock(tr.reply.at) : ''].filter(Boolean).join(' · '))}</div><div class="bb md">${md(tr.reply.text)}</div></div>`);
+  const st = traceState(o.head, o);
+  const nowLine = tr.running ? (tr.live ? t('ptrace.workingLine', { now: tr.live }) : t('ptrace.workingNow')) : st.line;
+  out.push(`<div class="tr-now"><span class="d ${tr.running ? 'work' : st.cls}"></span>${esc(nowLine || '')}</div>`);
+  out.push(`<div class="tr-foot"><a class="dk-lk" href="${esc(screenHref(tr.pid, tr.sf))}" data-tr-screen="1">${DI.trace}${esc(t('ptrace.liveScreen'))}</a><button class="dk-lk" data-dk="chat" data-dk-key="${esc(`s:${tr.key}`)}">${DI.chat}${esc(t('ptrace.sayInChat'))}</button></div>`);
+  return out.join('\n');
 }

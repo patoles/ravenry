@@ -42,9 +42,21 @@
 // - Read it all in its chat opens the session's chat as bubbles (GET
 //   /api/desk/chat from the phone: the person's), at its last reply, with
 //   the bar on top; a line said there reaches the session; a phone not
-//   signed in gets 401 for the chat.
+//   signed in gets 401 for the chat;
+// - Trace (the trace picture A, docs/PHONE.md "Trace on the phone"), on
+//   the weather widget's work as its transcript holds it (desk-board.mjs
+//   writeTraceFixture): the Ready card's Trace link and the chat's open
+//   the Trace page (GET /api/desk/trace from the phone), the Desk still lit;
+//   it shows the plan's steps in order with their calls under each (7, 7,
+//   none), their proofs, what the person asked, the last reply and where it
+//   is; a tap on a call opens its output in place, Whole output the rest;
+//   no field, key or tab anywhere; Chat opens its chat, Live screen the
+//   session's own page, Back the Desk at the card it came from; a session
+//   with no plan shows its calls under one heading; a phone not signed in
+//   gets 401; the time to open the Trace of a 4000-call transcript.
 // Pictures in OUT: the Desk at 412 (its screens, top to bottom), answered,
-// accepted, the chat, unfolded at 750 and 690.
+// accepted, the chat, unfolded at 750 and 690; Trace at 412: its top, a
+// call opened, its foot.
 import { guardSpawns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -52,7 +64,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { lanAddress, phoneProxy, phoneFetch } from '../../../hub/tools/as-phone.mjs';
-import { startDeskBoard, PICK, ASK } from './desk-board.mjs';
+import { startDeskBoard, writeTraceFixture, writeLongTranscript, PICK, ASK } from './desk-board.mjs';
 import { landing } from '../src/landing.ts';
 
 guardSpawns();
@@ -297,7 +309,7 @@ try {
     };
     await noChat('answer_button', `[data-dk-card="cp:${cpOf('ask').id}"] [data-dk="choice"][data-k="0"]`, async () => (hits.includes('/api/checkpoints/answer') ? 'answered' : null));
     await noChat('accept', `.dk-acc[data-dk-work="${readyWork.id}"] [data-dk="accept"]`, async () => (hits.includes('/api/works/accept') ? 'accepted' : null));
-    await noChat('trace_link', `.dk-acc[data-dk-work="${readyWork.id}"] a.dk-lk`, async (h0) => { const h1 = await pt.evaluate(() => location.hash); return h1 !== h0 && !/desk/.test(h1) ? h1 : null; });
+    await noChat('trace_link', `.dk-acc[data-dk-work="${readyWork.id}"] a.dk-lk`, async (h0) => { const h1 = await pt.evaluate(() => location.hash); return h1 !== h0 && /^#\/desk\/trace\//.test(h1) && (await pt.evaluate(() => !document.getElementById('dk-tr').hidden)) ? h1 : null; });
     await pt.goto(`${PH}/#/desk`);
     await pt.waitForSelector('#dk .dk-card', { timeout: 20000 });
     await noChat('typed_field', `[data-dk-card="s:${row('reel-maker').key}"] .dk-say input`, async () => pt.evaluate(() => document.activeElement && document.activeElement.tagName === 'INPUT' ? 'focused' : null));
@@ -470,6 +482,150 @@ try {
     const backTo = await until(() => pc.evaluate(() => !document.getElementById('dk').hidden && document.querySelector('#bnav .pn-d.on').dataset.pnav === 'desk'), 5000);
     check('back_closes_the_chat', !!backTo);
     await cc.close();
+  }
+
+  // ---------------------------------------------------------------- Trace (the trace picture A)
+  {
+    const fx = writeTraceFixture(hub);
+    const trKey = `${readyWork.project}/${(st0.projects.find((x) => x.id === readyWork.project).sessions[0] || {}).surfaceId}`;
+    // The board has read it: the work is ready again, its session at rest, the route lists its calls.
+    const fed = await until(async () => {
+      const x = await hub.state();
+      const w = (x.works || []).find((k) => k.id === readyWork.id);
+      if (!w || w.state !== 'ready') return null;
+      const r = await fetch(`${base}/api/desk/trace?key=${encodeURIComponent(trKey)}`);
+      const j = await r.json();
+      return j.calls && j.calls.length === fx.calls ? j : null;
+    }, 20000);
+    check('trace_route_reads_the_work', !!fed && fed.plan && fed.plan.steps.length === 3 && fed.title === readyWork.title, JSON.stringify(fed && { steps: fed.plan && fed.plan.steps.length, calls: fed.calls.length, title: fed.title }));
+    const unsignedT = await phoneFetch(board.standin, `${PH}/api/desk/trace?key=${encodeURIComponent(trKey)}`);
+    check('trace_refused_to_a_phone_not_signed_in', unsignedT.status === 401, String(unsignedT.status));
+
+    const { c, p: pt } = await opened(412, 915);
+    const gets = [];
+    pt.on('response', (r) => { if (/\/api\/desk\/(trace|chat)\?/.test(r.url())) gets.push(`${new URL(r.url()).pathname} ${new URL(r.url()).searchParams.get('key')} ${r.status()}`); });
+    const trOpen = () => pt.evaluate(() => !document.getElementById('dk-tr').hidden && document.getElementById('dk').hidden && document.querySelectorAll('#dk-tr .tr-step').length > 0);
+    const viaCard = async () => {
+      const link = `.dk-acc[data-dk-work="${readyWork.id}"] a.dk-lk`;
+      await pt.waitForSelector(link, { timeout: 10000 });
+      await pt.evaluate((x) => document.querySelector(x).scrollIntoView({ block: 'center' }), link);
+      await sleep(200);
+      const y = await pt.evaluate(() => window.scrollY);
+      await pt.tap(link);
+      await until(trOpen, 8000);
+      return y;
+    };
+    // The Ready card's Trace link opens the page, the Desk still lit in the bottom bar.
+    const cardY = await viaCard();
+    const look = await pt.evaluate(() => ({
+      hash: location.hash, nav: (document.querySelector('#bnav .pn-d.on') || {}).dataset?.pnav, bar: document.querySelector('#pbar .dk-cht') ? document.querySelector('#pbar .dk-cht').innerText.replace(/\s+/g, ' ') : '',
+      chat: !!document.querySelector('#pbar [data-dk="chat"]'), status: (document.querySelector('#dk-tr .tr-st') || {}).innerText || '',
+    }));
+    check('trace_link_opens_the_page', /^#\/desk\/trace\//.test(look.hash) && look.nav === 'desk' && look.bar.includes(readyWork.projectName) && look.bar.includes(readyWork.title) && look.chat && /^TRACE/i.test(look.status.trim()) && look.status.includes('Opus 5.5') && look.status.includes('61k of 1M') && gets.some((g) => g.startsWith(`/api/desk/trace ${trKey} 200`)), JSON.stringify({ look, gets }));
+    // The steps in order, each with its calls, its proof; what was asked, the last reply, where it is.
+    const steps = await pt.evaluate(() => [...document.querySelectorAll('#dk-tr .tr-step')].map((e) => ({ k: e.querySelector('.k').firstChild.textContent.trim(), right: e.querySelector('.k span').innerText.trim(), t: e.querySelector('.t') ? e.querySelector('.t').innerText : '', pv: e.querySelector('.tr-pv') ? e.querySelector('.tr-pv').innerText.trim() : '', calls: [...e.querySelectorAll('.tr-c')].map((x) => x.querySelector('.l').innerText.replace(/\s+/g, ' ').trim()) })));
+    const plan = fed.plan.steps;
+    check('trace_shows_the_steps_in_order', steps.length === 3 && steps.every((x, i) => x.t === plan[i].text) && steps.map((x) => x.k).join('|') === [T('ptrace.kindDo'), T('ptrace.kindDone'), T('ptrace.kindDo')].join('|') && steps[0].pv === 'Committed 0b2c4d1' && steps[1].pv === 'Switched 10 times, slowest 41 s' && /^7 calls · done \d\d:\d\d$/.test(steps[0].right) && steps[2].right === T('ptrace.afterAccept'), JSON.stringify(steps.map(({ calls, ...x }) => x)));
+    const want0 = ['app/settings/Units.kt 48 lines', '"unit" in widget/ 6 files', 'widget/WeatherWidget.kt 212 lines', 'widget/WeatherWidget.kt +18 -4', 'widget/UnitsReceiver.kt new, 42 lines', './gradlew :widget:test 23 passed', '0b2c4d1 Widget reads the units setting'];
+    check('trace_shows_the_calls_under_each_step', JSON.stringify(steps[0].calls) === JSON.stringify(want0) && steps[1].calls.length === 7 && steps[1].calls[0].endsWith('3 of 10 late') && steps[1].calls[6].startsWith('shots/widget-units.png') && steps[2].calls.length === 0, JSON.stringify(steps.map((x) => x.calls)));
+    const rest = await pt.evaluate(() => ({
+      you: (document.querySelector('#dk-tr .tr-you') || {}).innerText || '', why: [...document.querySelectorAll('#dk-tr .why')].map((e) => e.innerText),
+      pic: (() => { const i = document.querySelector('#dk-tr img.tr-pic'); return i ? { ok: i.complete && i.naturalWidth > 0, src: i.getAttribute('src') } : null; })(),
+      end: (document.querySelector('#dk-tr .tr-end') || {}).innerText || '', now: (document.querySelector('#dk-tr .tr-now') || {}).innerText || '',
+      foot: [...document.querySelectorAll('#dk-tr .tr-foot .dk-lk')].map((e) => e.innerText.trim()),
+    }));
+    check('trace_starts_with_the_ask_ends_with_the_reply', rest.you.includes(T('ptrace.startedIt')) && rest.end.startsWith(T('ptrace.lastReply')) && rest.end.includes('Two commits on this Mac') && /^Idle since \d\d:\d\d\. Nothing is running\.$/.test(rest.now.trim()) && JSON.stringify(rest.foot) === JSON.stringify([T('ptrace.liveScreen'), T('ptrace.sayInChat')]) && JSON.stringify(rest.why) === JSON.stringify(['Refresh the widget when the setting changes, not on the hourly tick']), JSON.stringify(rest));
+    await until(() => pt.evaluate(() => { const i = document.querySelector('#dk-tr img.tr-pic'); return i && i.complete && i.naturalWidth > 0; }), 5000);
+    check('trace_shows_the_picture_it_looked_at', !!(await pt.evaluate(() => { const i = document.querySelector('#dk-tr img.tr-pic'); return i && i.complete && i.naturalWidth > 0; })), JSON.stringify(rest.pic));
+    // Read only: no field, no key, no tab anywhere on the screen; nothing cut.
+    const ro = await pt.evaluate(() => {
+      const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+      return {
+        fields: [...document.querySelectorAll('input, textarea, select, [contenteditable="true"]')].filter(vis).length,
+        forms: document.querySelectorAll('#dk-tr form, #dk-tr .dk-say').length,
+        keys: [...document.querySelectorAll('.kb, .keys, [data-key], [data-keys], .tr-keysbar')].filter(vis).length,
+        tabs: [...document.querySelectorAll('[role="tab"], [role="tablist"]')].filter(vis).length,
+        hand: /hand-off/i.test(document.getElementById('dk-tr').innerText),
+        scroll: document.documentElement.scrollWidth, W: document.documentElement.clientWidth,
+      };
+    });
+    check('trace_is_read_only', ro.fields === 0 && ro.forms === 0 && ro.keys === 0 && ro.tabs === 0 && !ro.hand, JSON.stringify(ro));
+    check('trace_nothing_cut_at_412', ro.scroll <= ro.W, JSON.stringify(ro));
+    await pt.evaluate(() => window.scrollTo(0, 0));
+    await shot(pt, 'trace-412-top');
+    // A tap on a call opens its output in place; Whole output the rest.
+    const runLine = '#dk-tr [data-tr-step="2"] .tr-c[data-tr-call]:first-child > .l';
+    await pt.evaluate((x) => document.querySelector(x).scrollIntoView({ block: 'center' }), runLine);
+    await pt.tap(runLine);
+    const out = await until(() => pt.evaluate(() => { const o = document.querySelector('#dk-tr [data-tr-step="2"] .tr-c.open'); return o ? { pre: o.querySelector('pre').innerText, meta: (o.querySelector('.meta') || {}).innerText || '', whole: !!o.querySelector('[data-tr-whole]'), exp: o.querySelector('.l').getAttribute('aria-expanded') } : null; }), 5000);
+    check('tapping_a_call_opens_its_output', !!out && out.pre.includes('switch  3  C to F   widget 58 min  LATE') && out.pre.includes('...') && /^Ran at \d\d:\d\d · 41 s$/.test(out.meta) && out.whole && out.exp === 'true', JSON.stringify(out));
+    await pt.evaluate(() => { const e = document.querySelector('[data-tr-step="2"]'); const top = document.getElementById('pbar').getBoundingClientRect().height + document.getElementById('dk-tr-st').getBoundingClientRect().height; window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - top - 12); });
+    await sleep(250);
+    await shot(pt, 'trace-412-call');
+    await pt.tap('#dk-tr [data-tr-whole]');
+    const whole = await until(() => pt.evaluate(() => { const o = document.querySelector('#dk-tr [data-tr-step="2"] .tr-c.open pre'); return o && o.innerText.includes('switch  6') ? o.innerText : null; }), 6000);
+    check('whole_output_shows_the_rest', !!whole && whole.split('\n').length === 11 && !(await pt.$('#dk-tr [data-tr-whole]')), whole);
+    await pt.tap(runLine);
+    check('a_second_tap_folds_it', !!(await until(() => pt.evaluate(() => !document.querySelector('#dk-tr [data-tr-step="2"] .tr-c.open')), 3000)));
+    await pt.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await sleep(250);
+    await shot(pt, 'trace-412-foot');
+    // Back: the Desk, at the card the Trace was opened from.
+    await pt.tap('#pbar [data-act="pn-back"]');
+    const backAt0 = (id) => pt.evaluate((id) => { if (document.getElementById('dk').hidden) return null; const r = document.querySelector(`.dk-acc[data-dk-work="${id}"]`).getBoundingClientRect(); return { hash: location.hash, y: Math.round(window.scrollY), h: document.documentElement.scrollHeight, top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight }; }, id);
+    // The Desk first, then its place (the next frame): the place it lands on.
+    const backAt = (await until(async () => { const g = await backAt0(readyWork.id); return g && Math.abs(g.y - cardY) <= 4 ? g : null; }, 5000)) || (await backAt0(readyWork.id));
+    check('back_returns_to_the_desk_at_its_card', !!backAt && backAt.hash === '#/desk' && Math.abs(backAt.y - cardY) <= 4 && backAt.bottom > 0 && backAt.top < backAt.vh, JSON.stringify({ backAt, cardY }));
+    // Chat (the bar's) opens its chat.
+    await viaCard();
+    gets.length = 0;
+    await pt.tap('#pbar [data-dk="chat"]');
+    const chatUp = await until(() => pt.evaluate(() => !document.getElementById('dk-chat').hidden && document.getElementById('dk-tr').hidden && document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me').length > 0), 8000);
+    check('trace_chat_opens_its_chat', !!chatUp && gets.some((g) => g.startsWith(`/api/desk/chat ${trKey} 200`)), JSON.stringify(gets));
+    // The chat's own Trace link opens the Trace again.
+    gets.length = 0;
+    await pt.tap('#pbar a.dk-trace');
+    check('chat_trace_link_opens_the_trace', !!(await until(trOpen, 8000)) && gets.some((g) => g.startsWith(`/api/desk/trace ${trKey} 200`)), JSON.stringify(gets));
+    // Say something in its chat, at the foot: its chat too.
+    await pt.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    gets.length = 0;
+    await pt.tap('#dk-tr .tr-foot [data-dk="chat"]');
+    const said = await until(async () => (await pt.evaluate(() => !document.getElementById('dk-chat').hidden)) && gets.some((g) => g.startsWith(`/api/desk/chat ${trKey} 200`)), 8000);
+    check('say_something_opens_its_chat', !!said, JSON.stringify(gets));
+    await pt.evaluate(() => window.ravenryBack());
+    await until(() => pt.evaluate(() => !document.getElementById('dk').hidden), 5000);
+    // Live screen: the session's own page, as before.
+    await viaCard();
+    await pt.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await pt.tap('#dk-tr [data-tr-screen]');
+    const live = await until(() => pt.evaluate((pid) => { const lv = document.getElementById('lv'); const r = lv && lv.getBoundingClientRect(); return location.hash === `#${pid}` && !document.getElementById('mc').classList.contains('dk-on') && r && r.height > 0 ? { hash: location.hash, nav: (document.querySelector('#bnav .pn-d.on') || {}).dataset?.pnav } : null; }, readyWork.project), 8000);
+    check('live_screen_opens_the_session_page', !!live, JSON.stringify(live));
+    await shot(pt, 'trace-412-live-screen');
+    // A session with no plan: its calls under one heading, in time order.
+    const cl = st0.desk.sessions.find((r) => r.project === 'chord-lab');
+    gets.length = 0;
+    await pt.evaluate((h) => { location.hash = h; }, `#/desk/trace/${encodeURIComponent(cl.key)}`);
+    const np = await until(() => pt.evaluate(() => { const g = document.querySelectorAll('#dk-tr .tr-step'); return g.length && document.querySelectorAll('#dk-tr .tr-c').length ? { groups: g.length, head: g[0].querySelector('.k').firstChild.textContent.trim(), calls: document.querySelectorAll('#dk-tr .tr-c').length, steps: document.querySelectorAll('#dk-tr [data-tr-step]').length, you: (document.querySelector('#dk-tr .tr-you') || {}).innerText || '', nav: (document.querySelector('#bnav .pn-d.on') || {}).dataset?.pnav } : null; }), 8000);
+    check('no_plan_one_heading_in_time_order', !!np && np.groups === 1 && np.steps === 0 && np.head === T('ptrace.allCalls') && np.calls >= 30 && np.you.includes('Start a chord detector') && np.nav === 'desk', JSON.stringify(np));
+    await shot(pt, 'trace-412-no-plan');
+    // A long session: 4000 calls, the time from the link to its calls drawn.
+    const ms = st0.desk.sessions.find((r) => r.project === 'map-sketch') || { key: `map-sketch/${(st0.projects.find((x) => x.id === 'map-sketch').sessions[0] || {}).surfaceId}` };
+    const size = writeLongTranscript(hub.transcript('map-sketch'), path.join(hub.root, 'map-sketch'), 4000);
+    await until(async () => { const r = await fetch(`${base}/api/desk/trace?key=${encodeURIComponent(ms.key)}&limit=1`); const j = await r.json(); return j.calls && j.calls.length === 1 && /tile/.test(j.calls[0].arg + JSON.stringify(j.calls[0].res)) ? j : null; }, 20000);
+    const { c: cl2, p: pl } = await opened(412, 915);
+    const t0 = Date.now();
+    await pl.evaluate((h) => { location.hash = h; }, `#/desk/trace/${encodeURIComponent(ms.key)}`);
+    const drawn = await until(() => pl.evaluate(() => document.querySelectorAll('#dk-tr .tr-c').length >= 300), 15000, 20);
+    const took = Date.now() - t0;
+    const t1 = Date.now();
+    const r1 = await fetch(`${base}/api/desk/trace?key=${encodeURIComponent(ms.key)}`);
+    const body = await r1.text();
+    const routeMs = Date.now() - t1;
+    console.log(`MEASURE  Trace of a ${(size / 1048576).toFixed(1)} MB transcript of 4000 calls: link to 300 calls drawn at 412 in ${took} ms; the route again ${routeMs} ms, ${(body.length / 1024).toFixed(0)} KB`);
+    const older = await pl.evaluate(() => !!document.querySelector('#dk-tr [data-tr-older]'));
+    check('long_session_trace_fast_and_paged', !!drawn && took < 3000 && older, `${took} ms, earlier calls button ${older}`);
+    await cl2.close();
+    await c.close();
   }
   await c412.close();
 } catch (e) {

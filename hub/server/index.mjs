@@ -58,7 +58,7 @@ import * as pictures from './pictures.mjs';
 import * as alerts from './alerts.mjs';
 import * as desktop from './desktop.mjs';
 import * as projectsRoot from './projectsroot.mjs';
-import { activePlan, planPages, proofKind, oneLine } from './planfmt.mjs';
+import { activePlan, planPages, proofKind, oneLine, derive } from './planfmt.mjs';
 import * as planner from './planner.mjs';
 import * as planrun from './planrun.mjs';
 import * as works from './works.mjs';
@@ -91,6 +91,7 @@ import { sayPath } from '../public/homepath.mjs';
 import * as homes from './homes.mjs';
 import * as sidebar from './sidebar.mjs';
 import * as chat from './chat.mjs';
+import * as trace from './trace.mjs';
 import * as feed from './feed.mjs';
 import * as openon from './openon.mjs';
 import * as cpwords from './cpwords.mjs';
@@ -4635,6 +4636,65 @@ function deskChat(req, res, p, url) {
   return sendJson(res, 200, { ok: true, key, sessionId: b.s.sessionId || null, ...page });
 }
 
+// What a session did, for the phone's Trace page: GET /api/desk/trace,
+// /api/desk/trace/output and /api/desk/trace/image (see handleRequest). Its
+// session by the Desk's key; the calls from its transcript (server/trace.mjs,
+// a Claude Code transcript on this Mac only); the steps of the plan of its
+// piece of work as the brief has them now (planfmt derive, with the gates the
+// person passed), each with its done time (its last Proof line's), so the
+// page puts each call under the step that was open then (public/desk-view.js
+// traceGroups); its last reply, and while it works the Desk's own Now line.
+function deskTrace(req, res, p, url) {
+  const key = String(url.searchParams.get('key') || '');
+  const b = key ? boardTabs.find((x) => sidebar.sessionKey(x.project.id, x.s) === key) : null;
+  if (!b) return sendJson(res, 404, { error: 'No such session on the board.' });
+  const file = b.s.transcript && b.s.transcript.path;
+  const local = !!file && !sessionMachine(b.s) && chat.isClaudeTranscript(file);
+  if (p !== '/api/desk/trace') {
+    const ref = url.searchParams.get('ref') || '';
+    if (!local) return sendJson(res, 404, { error: 'Ravenry reads what a session did from its Claude Code transcript on this Mac.' });
+    if (p === '/api/desk/trace/image') {
+      const pic = trace.traceImage(file, ref);
+      if (!pic) return sendJson(res, 404, { error: 'Not a picture this session looked at.' });
+      res.writeHead(200, { 'Content-Type': pic.type, 'Content-Length': pic.bytes.length, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(pic.bytes);
+    }
+    const out = trace.traceOutput(file, ref);
+    if (!out) return sendJson(res, 404, { error: 'Not a call of this session.' });
+    return sendJson(res, 200, { ok: true, ...out });
+  }
+  const pid = b.project.id;
+  const pr = (snapshot.projects || []).find((x) => x.id === pid) || null;
+  const wid = works.workOf(pid, b.s.surfaceId);
+  const w = wid ? (snapshot.works || []).find((x) => x.id === wid) || null : null;
+  let plan = null;
+  const o = w && pr && pr.brief ? (pr.brief.plan || []).find((x) => x && x.plan && x.title === w.title) : null;
+  if (o) {
+    const d = derive(o, { working: !!w.working, gates: gates.forPlan(pr.brief.file, o) });
+    plan = {
+      title: d.title, goal: d.goal || null, state: d.state, startedAt: d.startedAt, current: d.current, total: d.total,
+      steps: d.steps.map((s) => ({
+        n: s.n, kind: s.kind, state: s.state, text: s.text, at: s.at,
+        proof: s.proofs.length ? { type: s.proofs[s.proofs.length - 1].type, text: s.proofs[s.proofs.length - 1].text, path: s.proofs[s.proofs.length - 1].path || null } : null,
+        answer: s.answer ? s.answer.text : null,
+        taken: (s.arms.find((a) => a.state === 'done') || {}).cond || null,
+      })),
+    };
+  }
+  const before = url.searchParams.get('before');
+  const page = local ? trace.tracePage(file, { before, limit: url.searchParams.get('limit') }) : null;
+  if (local && !page) return sendJson(res, before ? 400 : 404, { error: before ? 'That cursor is not one of this session\'s.' : 'That session\'s transcript cannot be read.' });
+  const row = snapshot.desk && Array.isArray(snapshot.desk.sessions) ? snapshot.desk.sessions.find((x) => x.key === key) : null;
+  const running = row ? row.group === 'moving' : b.s.state === 'working';
+  return sendJson(res, 200, {
+    ok: true, key, project: pid, projectName: (pr && pr.name) || b.project.name || pid, surfaceId: b.s.surfaceId,
+    title: w ? w.title : (b.s.topic || ''), work: w ? { id: w.id, state: w.state } : null, plan,
+    local, machine: sessionMachine(b.s) || null,
+    calls: page ? page.calls : [], before: page ? page.before : null, first: page ? page.first : null,
+    reply: page ? page.reply : null, running, live: running && row && row.now ? row.now : null,
+  });
+}
+
 // What a session says the person does next (`ravenry next "..."`, or
 // `--clear`, server/sessionnext.mjs). Open to programs, but only from the
 // pane of a session on the board: the caller's pane as `ravenryd peer`
@@ -5017,6 +5077,17 @@ async function handleRequest(req, res) {
     if (req.method === 'GET' && (p === '/api/desk/chat' || p === '/api/desk/chat/image')) {
       if (await refusedAsPerson(req, res, p)) return;
       return deskChat(req, res, p, url);
+    }
+    // What a session did (server/trace.mjs, the phone's Trace page): its
+    // calls from its Claude Code transcript under the steps of its plan, in
+    // pages, newest first; a call's output whole; a picture it looked at.
+    // The person's only (server/person.mjs): it reads their sessions' work.
+    //   GET /api/desk/trace?key=<project id>/<surface id>&before=<cursor>&limit=<n>
+    //   GET /api/desk/trace/output?key=...&ref=<a call's ref from a page>
+    //   GET /api/desk/trace/image?key=...&ref=<a call's picture ref>
+    if (req.method === 'GET' && (p === '/api/desk/trace' || p === '/api/desk/trace/output' || p === '/api/desk/trace/image')) {
+      if (await refusedAsPerson(req, res, p)) return;
+      return deskTrace(req, res, p, url);
     }
     // Before its first state is built (a second or two, whatever the data):
     // 503 "starting", at once, never a held request (the app counts any

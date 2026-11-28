@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { freePort, phoneEnv } from '../../../hub/tools/as-phone.mjs';
 import { startDemoHub } from '../../desktop/tools/demo-hub.mjs';
 import { deskPrepare, deskPrompts, deskTyped, DESK_SESSIONS } from '../../macos/scripts/desk-fixture.mjs';
+import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -77,7 +78,7 @@ export async function startDeskBoard(WORK) {
   const standin = await freePort();
   const hub = await startDemoHub({
     dir: path.join(WORK, 'board'), port: await freePort(), runtime: RT,
-    panes: ['paper-boat', 'garden-planner'], more: DESK_SESSIONS, prepare: (a) => deskPrepare(a),
+    panes: ['paper-boat', 'garden-planner'], more: DESK_SESSIONS, prepare: (a) => { deskPrepare(a); traceLocal(a); },
     env: { MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: BIN, RAVENRY_STATE_DIR: path.join(WORK, 'hub-state'), RAVENRY_HUB_NAME: 'MacBook Pro', LANG: 'en_US.UTF-8', ...phoneEnv(standin) },
   });
   // What the board types lands in the fake cmux (deskTyped); the sessions do not answer back, so each call stays as answered.
@@ -110,6 +111,146 @@ export async function startDeskBoard(WORK) {
     typed: () => deskTyped(hub, sf),
     stop() { hub.stop(); },
   };
+}
+
+// ---------------------------------------------------------------- Trace's fixture
+// The piece of work ready to accept (weather-widget, "Show the units you
+// picked", the Mac Desk's fixture) is what the phone's Trace shows on this
+// board (the trace picture A). Its session runs on this Mac here, so the hub
+// reads its transcript: its records lose the demo's other machine before
+// the board starts.
+const WEATHER = 'weather-widget';
+function traceLocal({ HOME }) {
+  const dir = path.join(HOME, '.ravenry', 'events');
+  for (const f of fs.readdirSync(dir)) {
+    const file = path.join(dir, f);
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    if (!lines.some((l) => l.includes(`/${WEATHER}"`))) continue;
+    fs.writeFileSync(file, lines.map((l) => { if (!l.trim()) return l; const j = JSON.parse(l); delete j.machine; return JSON.stringify(j); }).join('\n'));
+  }
+}
+
+/** The widget the session looked at: two white tiles on a blue ground, a dark mark for each reading. */
+function widgetPng() {
+  const W = 320, H = 190;
+  const tile = (x, y, x0) => x >= x0 && x < x0 + 130 && y >= 30 && y < 160 && !((x < x0 + 10 || x >= x0 + 120) && (y < 40 || y >= 150));
+  return png(W, H, (x, y) => {
+    for (const x0 of [18, 172]) {
+      if (tile(x, y, x0)) {
+        if (x >= x0 + 28 && x < x0 + 102 && y >= 72 && y < 108) return [29, 38, 51];
+        if (x >= x0 + 45 && x < x0 + 85 && y >= 126 && y < 136) return [91, 101, 117];
+        return [244, 246, 250];
+      }
+    }
+    return [43, 74, 115];
+  });
+}
+
+/**
+ * The weather widget session's work, as its Claude Code transcript holds it:
+ * the person's words, then the calls of each step of its plan (the times of
+ * the plan's Proof lines: the first step's commit 50 minutes ago, the check
+ * proven 35 minutes ago), each call with what came back (a read's lines, an
+ * edit's diff, a run's output, a commit, the picture it looked at), and its
+ * last reply. Written once the Desk's other checks are done (its turn ends
+ * now, so the board lists it as back to the person). Made-up words only.
+ */
+export function writeTraceFixture(hub) {
+  const file = hub.transcript(WEATHER);
+  const cwd = path.join(hub.root, WEATHER);
+  const sid = path.basename(file, '.jsonl');
+  const shot = widgetPng();
+  fs.mkdirSync(path.join(cwd, 'shots'), { recursive: true });
+  fs.writeFileSync(path.join(cwd, 'shots', 'widget-units.png'), shot);
+  const MIN = 60000;
+  const now = Date.now();
+  // A time this many minutes ago, never before today's first minute (a run just after midnight).
+  const ago = (m) => new Date(Math.max(now - m * MIN, new Date().setHours(0, 0, 30, 0) + (61 - m) * 1000)).toISOString();
+  const recs = [];
+  let n = 0;
+  const base = () => ({ cwd, sessionId: sid, isSidechain: false, uuid: `trace-${++n}` });
+  const usage = { input_tokens: 6, cache_creation_input_tokens: 2000, cache_read_input_tokens: 59000, output_tokens: 120 };
+  const said = (m, text) => recs.push({ ...base(), type: 'assistant', timestamp: ago(m), message: { model: 'claude-opus-5-5', content: [{ type: 'text', text }], usage } });
+  const call = (m, name, input, { content = '', tur = null, err = false, took = 0.1 } = {}) => {
+    const id = `toolu_trace_${++n}`;
+    recs.push({ ...base(), type: 'assistant', timestamp: ago(m), message: { model: 'claude-opus-5-5', content: [{ type: 'tool_use', id, name, input }], usage } });
+    recs.push({ ...base(), type: 'user', timestamp: ago(m - took), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: err }] }, ...(tur ? { toolUseResult: tur } : {}) });
+  };
+  const f = (rel) => path.join(cwd, rel);
+  const lines = (k, word) => Array.from({ length: k }, (_, i) => `${word} line ${i + 1}`).join('\n');
+  const read = (m, rel, k) => { const text = lines(k, path.basename(rel)); call(m, 'Read', { file_path: f(rel) }, { content: text, tur: { type: 'text', file: { filePath: f(rel), content: text, numLines: k, startLine: 1, totalLines: k } } }); };
+  const bash = (m, command, out, { err = false, took = 0.3, description = '' } = {}) => call(m, 'Bash', { command, description }, { content: out, err, took, tur: { stdout: out, stderr: '', interrupted: false, isImage: false } });
+  const edit = (m, rel, hunk) => call(m, 'Edit', { file_path: f(rel), old_string: 'a', new_string: 'b' }, { content: `The file ${f(rel)} has been updated.`, tur: { filePath: f(rel), oldString: 'a', newString: 'b', structuredPatch: [hunk], userModified: false } });
+  const late = ['switch  1  C to F   widget 12 s', 'switch  2  F to C   widget 9 s', 'switch  3  C to F   widget 58 min  LATE', 'switch  4  F to C   widget 14 s', 'switch  5  C to F   widget 61 min  LATE', 'switch  6  F to C   widget 11 s', 'switch  7  C to F   widget 8 s', 'switch  8  F to C   widget 16 s', 'switch  9  C to F   widget 13 s', 'switch 10  F to C   widget 47 min  LATE', '3 of 10 late: the widget waits for its hourly refresh'];
+  const onTime = ['switch  1  C to F   widget 6 s', 'switch  2  F to C   widget 4 s', 'switch  3  C to F   widget 41 s', 'switch  4  F to C   widget 7 s', 'switch  5  C to F   widget 5 s', 'switch  6  F to C   widget 9 s', 'switch  7  C to F   widget 3 s', 'switch  8  F to C   widget 6 s', 'switch  9  C to F   widget 8 s', 'switch 10  F to C   widget 5 s', '10 of 10, slowest 41 s'];
+
+  recs.push({ ...base(), type: 'user', timestamp: ago(61), message: { role: 'user', content: 'The widget should show Celsius or Fahrenheit, whatever is set in the app. Done when switching in the app changes the widget within a minute.' } });
+  // Do: Read the units setting (its proof 50 minutes ago).
+  read(59, 'app/settings/Units.kt', 48);
+  call(58.5, 'Grep', { pattern: 'unit', path: f('widget') + '/' }, { content: 'Found 6 files', tur: { mode: 'files_with_matches', numFiles: 6, filenames: ['widget/WeatherWidget.kt', 'widget/Forecast.kt', 'widget/Hourly.kt', 'widget/Format.kt', 'widget/Tile.kt', 'widget/Strings.kt'] } });
+  said(58.2, 'The widget formats every temperature in Celsius. I will read the setting once and pass it to the formatter.');
+  read(58, 'widget/WeatherWidget.kt', 212);
+  edit(56, 'widget/WeatherWidget.kt', { oldStart: 40, oldLines: 8, newStart: 40, newLines: 22, lines: [' fun render(c: Context) {', '-    val t = forecast.now.celsius', '-    label.text = "$t°C"', '-    // Celsius only', '-    tile.update(t)', '+    val units = Units.read(c)', '+    val t = forecast.now.in(units)', '+    label.text = units.format(t)', ...Array.from({ length: 15 }, (_, i) => `+    // the units, line ${i + 1}`), ' }'] });
+  call(55, 'Write', { file_path: f('widget/UnitsReceiver.kt'), content: 'x' }, { content: 'File created', tur: { type: 'create', filePath: f('widget/UnitsReceiver.kt'), content: lines(42, 'UnitsReceiver.kt'), structuredPatch: [] } });
+  bash(53, './gradlew :widget:test', 'BUILD SUCCESSFUL in 36s\n23 tests completed, 23 passed', { took: 0.6 });
+  bash(50.2, 'git commit -am "Widget reads the units setting"', '[main 0b2c4d1] Widget reads the units setting\n 2 files changed, 60 insertions(+), 4 deletions(-)');
+  // Done when: switching units in the app changes the widget within a minute (proven 35 minutes ago).
+  bash(48, './tools/switch-units.sh --times 10', late.join('\n'), { err: true, took: 41 / 60 });
+  read(46, 'widget/UnitsReceiver.kt', 42);
+  said(45, 'Refresh the widget when the setting changes, not on the hourly tick. The receiver hears the change at once.');
+  edit(44, 'widget/UnitsReceiver.kt', { oldStart: 28, oldLines: 6, newStart: 28, newLines: 11, lines: [' class UnitsReceiver : BroadcastReceiver() {', '+    override fun onReceive(c: Context, i: Intent) {', '+        val units = Units.read(c)', '+        WeatherWidget.refreshAll(c, units)', '+    }', '-    // Picked up at the next hourly tick.', '+    // No wait for the hourly tick.', '+    // Each widget on the home screen, at once.', ' }'] });
+  bash(42, './gradlew :widget:test', 'BUILD SUCCESSFUL in 38s\n24 tests completed, 24 passed', { took: 0.65 });
+  bash(41, 'git commit -am "Refresh the widget when the units change"', '[main 7e91a03] Refresh the widget when the units change\n 1 file changed, 6 insertions(+), 1 deletion(-)');
+  bash(38, './tools/switch-units.sh --times 10', onTime.join('\n'), { took: 2 });
+  call(35.3, 'Read', { file_path: f('shots/widget-units.png') }, { content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: shot.toString('base64') } }], tur: { type: 'image', file: { base64: '', type: 'image/png', originalSize: shot.length, dimensions: { originalWidth: 320, originalHeight: 190 } } } });
+  said(34, 'Done: the widget follows the units setting, slowest switch 41 s over 10 tries. Two commits on this Mac, nothing pushed.');
+  recs.push({ ...base(), type: 'system', subtype: 'turn_duration', durationMs: 27 * MIN, timestamp: ago(34) });
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, recs.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  fs.renameSync(tmp, file);
+  // Its hook's records say the same: the prompt, then the turn's end.
+  const ev = path.join(hub.home, '.ravenry', 'events', `${sid}.jsonl`);
+  const { ends_on_question: _q, background_tasks: _b, question: _w, ...last } = JSON.parse(fs.readFileSync(ev, 'utf8').trim().split('\n').pop());
+  const hook = (event, m) => JSON.stringify({ ...last, at: ago(m), event, ...(event === 'Stop' ? { ends_on_question: false, background_tasks: 0 } : {}) }) + '\n';
+  fs.appendFileSync(ev, hook('UserPromptSubmit', 61) + hook('Stop', 34));
+  return { file, calls: recs.filter((r) => r.type === 'assistant' && r.message.content[0].type === 'tool_use').length };
+}
+
+/**
+ * A long session for timing Trace: `n` calls (reads, searches, edits, runs
+ * with 40 lines of output, a commit now and then), with notes and replies
+ * between, written over `file` (a session with no plan). Returns its size.
+ */
+export function writeLongTranscript(file, cwd, n = 4000) {
+  const sid = path.basename(file, '.jsonl');
+  const MIN = 60000;
+  const t0 = Date.now() - (n * 0.2 + 30) * MIN;
+  let k = 0, m = 0;
+  const at = () => new Date(t0 + (m += 0.2) * MIN).toISOString();
+  const out = fs.openSync(file + '.tmp', 'w');
+  const put = (r) => fs.writeSync(out, JSON.stringify({ cwd, sessionId: sid, isSidechain: false, uuid: `long-${++k}`, ...r }) + '\n');
+  const body = Array.from({ length: 40 }, (_, i) => `case ${i + 1}: the tile draws in ${(i * 7) % 90} ms`).join('\n');
+  const file1 = (i) => path.join(cwd, 'src', `part-${i % 120}.js`);
+  put({ type: 'user', timestamp: at(), message: { role: 'user', content: 'Make every tile of the map draw in under 50 ms.' } });
+  for (let i = 0; i < n; i++) {
+    const id = `toolu_long_${i}`;
+    const kind = i % 5;
+    let input, content, tur;
+    if (kind === 0) { input = { file_path: file1(i) }; content = body; tur = { type: 'text', file: { filePath: file1(i), content: body + '\n' + body, numLines: 80, startLine: 1, totalLines: 80 } }; }
+    else if (kind === 1) { input = { pattern: `tile${i % 9}`, path: path.join(cwd, 'src') }; content = 'Found 4 files'; tur = { mode: 'files_with_matches', numFiles: 4, filenames: ['src/a.js', 'src/b.js', 'src/c.js', 'src/d.js'] }; }
+    else if (kind === 2) { input = { file_path: file1(i), old_string: 'a', new_string: 'b' }; content = 'updated'; tur = { filePath: file1(i), structuredPatch: [{ oldStart: 10, oldLines: 3, newStart: 10, newLines: 4, lines: [' a', '-b', '+c', '+d', ' e'] }], originalFile: body.repeat(20) }; }
+    else if (i % 50 === 3) { input = { command: `git commit -am "Faster tiles, round ${i}"` }; content = `[main ${(0x1000000 + i).toString(16).slice(-7)}] Faster tiles, round ${i}`; tur = { stdout: content, stderr: '' }; }
+    else { input = { command: 'npm test -- tiles', description: 'Run the tile tests' }; content = `${body}\n${40 + (i % 7)} tests completed, ${40 + (i % 7)} passed`; tur = { stdout: content, stderr: '' }; }
+    const name = kind === 0 ? 'Read' : kind === 1 ? 'Grep' : kind === 2 ? 'Edit' : 'Bash';
+    if (i % 25 === 0) put({ type: 'assistant', timestamp: at(), message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: `Round ${i}: the slowest tile is next.` }] } });
+    put({ type: 'assistant', timestamp: at(), message: { model: 'claude-opus-5-5', content: [{ type: 'tool_use', id, name, input }], usage: { input_tokens: 5, cache_read_input_tokens: 300000, output_tokens: 40 } } });
+    put({ type: 'user', timestamp: at(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: false }] }, toolUseResult: tur });
+  }
+  put({ type: 'assistant', timestamp: at(), message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: 'Every tile draws in under 50 ms now.' }] } });
+  put({ type: 'system', subtype: 'turn_duration', durationMs: 1000, timestamp: at() });
+  fs.closeSync(out);
+  fs.renameSync(file + '.tmp', file);
+  return fs.statSync(file).size;
 }
 
 // node tools/desk-board.mjs --hold [seconds]: the board up, its address and a summary of its Desk.

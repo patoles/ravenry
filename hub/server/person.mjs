@@ -104,6 +104,9 @@ export const ROUTES = [
   { m: 'POST', p: '/api/desk/draft', c: P, what: 'send or clear a draft from the Desk', why: 'The draft in a session\'s prompt is the person\'s half-typed reply; an agent would send or wipe it.' },
   { m: 'GET', p: '/api/desk/chat', c: P, what: 'read a session\'s chat', why: 'It reads the person\'s whole conversation with a session (their messages, its replies, their answers on cards); an agent has no need of another session\'s words.' },
   { m: 'GET', p: '/api/desk/chat/image', c: P, what: 'see a picture pasted in a session\'s chat', why: 'It serves the screenshots the person pasted into a session, which can show anything on their screen.' },
+  { m: 'GET', p: '/api/desk/trace', c: P, what: 'read what a session did', why: 'It reads a session\'s work call by call (the files it read and changed, the commands it ran and their output) and the person\'s first words to it; an agent has no need of another session\'s work.' },
+  { m: 'GET', p: '/api/desk/trace/output', c: P, what: 'read a call\'s whole output', why: 'It serves what one of a session\'s calls gave back whole, which can be any file or command output on the person\'s Mac.' },
+  { m: 'GET', p: '/api/desk/trace/image', c: P, what: 'see a picture a session looked at', why: 'It serves a picture a session read, which can show anything on the person\'s screen.' },
   { m: 'POST', p: '/api/works/answer', c: P, what: 'answer a plan\'s gate', why: 'Passing a gate is the person\'s answer; an agent would pass its own gate.' },
   // Sessions
   { m: 'POST', p: '/api/send', c: P, what: 'type into a session from the board', why: 'The composer types the person\'s words into a session; an agent would answer its own prompts.' },

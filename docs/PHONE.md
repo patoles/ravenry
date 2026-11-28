@@ -113,6 +113,73 @@ level up (2026-11-12, the phonenotes2 walk):
   goes one step up (the code typed or the Pair question to the camera) and
   leaves from the camera.
 
+### Trace on the phone
+
+What a session did, read only (the trace picture A, picked 2026-11-28,
+after "the Trace is a bit confusing because its still a whole UI with all
+functionalities"; docs/FEATURES.md DESK-012). It opens from the Trace link
+of a Ready to accept card on the Desk and from the Trace link in the bar of
+a session's chat (`#/desk/trace/<project>%2F<tab>`), inside the Desk: the
+bottom bar keeps the Desk lit.
+
+- The bar: the back arrow to the Desk, the project bold with the piece of
+  work's title (else the session's topic) grey under it, Chat on the right.
+  Under it a line that stays at the top: TRACE, the session's state (Idle
+  since 20:27, Working, Needs you), its model and its context (61k of 1M),
+  from the board's state.
+- The page: what the person asked (the plan's Goal at its Started time,
+  else the session's first message: "You, started it"), then the plan's
+  steps in order (Do, Done when, Gate, Branch) with their mark, "N calls,
+  done HH:MM" and the step's result (its last Proof line without the
+  picture it names, a gate's answer, a branch's arm taken), and under each
+  step the calls its session made while that step was open, one line each:
+  a read with its lines, a search with its files, an edit with its lines
+  added and taken out and its one-line why (the session's note just before
+  it), a new file with its length, a run with its result (tests passed or
+  failed, else its own last line cut at its first clause; red when it
+  failed), a commit with its hash and message, a picture it looked at shown
+  inline, an agent it started. A tap on a line opens its output in place
+  (when it ran and how long it took; a long output as its first 4 and last
+  5 lines, Whole output for the rest, up to 128 KB); a second tap folds it.
+  Then its last reply, where it is now (Idle since 20:27. Nothing is
+  running; Working now: its Now line) and two links: Live screen (the
+  session's own page, as before: its screen, keys and composer are there)
+  and Say something in its chat.
+- No typing, no keys, no tabs, no composer, no project chips, no hand-off.
+- A session with no plan (no piece of work): its calls in time order under
+  one heading, What it did, the same lines.
+- The rule for where a call goes: under the step that was open when it was
+  made, that is the first step in the plan's order not yet ticked at the
+  call's time. A step counts as ticked at the minute of its last Proof line
+  (a gate at its Answer's, a branch at its arm's), so a call in that same
+  minute (the commit the Proof names) stays with it; a step ticked or
+  skipped with no time counts as ticked when the step before it was. A call
+  before the plan's Started minute goes under Before the plan; a call with
+  no time stays with the call before it. The steps and their times are the
+  brief's plan as it is now (the gates as the person passed them); the
+  calls are the session's transcript (`public/desk-view.js` traceGroups).
+- Back (the arrow, Android's Back, the Desk in the bottom bar, the
+  browser's Back to `#/desk`) returns to the Desk where it was, at the card
+  the Trace was opened from.
+- The data: `GET /api/desk/trace?key=<project>/<tab>&before=<cursor>`
+  (`hub/server/trace.mjs`, `index.mjs` deskTrace), the person's only like
+  `/api/desk/chat`, with `/api/desk/trace/output` (a call's output whole)
+  and `/api/desk/trace/image` (a picture it looked at). The transcript is
+  read backwards in pages of the newest 300 calls (Earlier calls loads the
+  page before), never whole, its events kept per file and a grown file read
+  from where it stopped; a tool result is kept as its summary and preview,
+  never its whole text. Measured on this Mac (2026-11-28): an 80 MB
+  transcript of 9477 calls, its newest page in 13 ms cold and under 1 ms
+  cached (94 KB of JSON), all 32 pages in 294 ms (`hub/tools/trace-test.mjs`);
+  on the phone board a 31.7 MB transcript of 4000 calls, from the link to
+  300 calls drawn at 412 wide in 34 ms, the route again in 5 ms, 137 KB
+  (`apps/phone/tools/desk-web-check.mjs`). While the page is open the
+  newest page is read again every 4 s while the session works, every 15 s
+  at rest.
+- A session on another machine, or not a Claude Code session: the steps
+  still show, with a line saying its calls are read from a Claude Code
+  transcript on this Mac, and Live screen.
+
 ### The connection
 
 The phone's top bar carries a chip saying whether the phone reaches the

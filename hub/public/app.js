@@ -4,7 +4,7 @@
 import { KIND, glyphKey, rowModel, flowItems, statusWords, gateTiles } from './plan-view.js';
 import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gallery.js';
 import { fill, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
-import { deskModel, deskHtml, chatHtml, focusKey, DI, CHAT_TEXT, CHAT_NOT } from './desk-view.js';
+import { deskModel, deskHtml, chatHtml, focusKey, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref } from './desk-view.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 let gallery = null; // the picture gallery (public/gallery.js), made once the page's helpers exist
@@ -2039,12 +2039,12 @@ document.addEventListener('click', (e) => { if (e.target.closest('[data-lv-close
 // person's picks (POST /api/sessions/start, /api/sessions/resume,
 // /api/sessions/move). The rows and the request: public/sessions-view.js.
 
-// The shared words this part draws itself (shared/strings/en.json psess.*, pstart.*; the Desk's desk.* and pdesk.*), from the hub once.
+// The shared words this part draws itself (shared/strings/en.json psess.*, pstart.*; the Desk's desk.*, pdesk.* and its Trace's ptrace.*), from the hub once.
 const PS_WORDS = {};
 const S = (k, vars) => fill(PS_WORDS[k] != null ? PS_WORDS[k] : k, vars);
 async function loadPsWords() {
   try {
-    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.');
+    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.');
     if (!r.ok) return;
     Object.assign(PS_WORDS, (await r.json()).strings || {});
     if (ui.snap) render();
@@ -2863,7 +2863,11 @@ function renderPhoneNav() {
   else if (v === 'sessions') bar = backBar('Sessions');
   else if (v === 'plan') bar = backBar('Plan');
   else if (idea) bar = backBar(idea.name || 'Idea');
-  else if (v === 'desk' && dk.chat) {
+  else if (v === 'desk' && dk.trace) {
+    // A session's Trace (the trace picture A): back to the Desk, the project bold and the title grey under it, its chat.
+    const tr = dk.trace;
+    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(tr.projectName)}</span><span class="b">${esc(tr.title)}</span></span><button class="dk-lk dk-trace" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`;
+  } else if (v === 'desk' && dk.chat) {
     // A session's chat (the phone1 picture A, its third frame): back to the Desk, the session, Trace.
     const c = dk.chat;
     bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(c.projectName)}${c.work ? '' : `<span class="dk-tag dash">${esc(S('desk.sessionTag'))}</span>`}</span><span class="b">${esc(c.title)}</span></span>${c.trace ? `<a class="dk-lk dk-trace" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>` : ''}`;
@@ -2884,7 +2888,7 @@ function renderPhoneNav() {
   // The home's bar (B, picked 2026-11-12): its sizes make room for the word beside the chip at 360 px.
   $('#pbar').classList.toggle('home', !!$('#pbar .pn-word'));
   fitBar();
-  $('#mc').classList.toggle('pn-sub', v === 'pages' || v === 'search' || v.startsWith('page/') || v === 'objectives' || v === 'sessions' || v === 'plan' || !!idea || (v === 'desk' && !!dk.chat));
+  $('#mc').classList.toggle('pn-sub', v === 'pages' || v === 'search' || v.startsWith('page/') || v === 'objectives' || v === 'sessions' || v === 'plan' || !!idea || (v === 'desk' && (!!dk.chat || !!dk.trace)));
   $('#mc').classList.toggle('dk-on', v === 'desk');
   $('#mc').classList.toggle('pn-idea', !!idea);
   renderPhoneMenu();
@@ -2949,6 +2953,7 @@ const dk = {
   want: null,        // the call a link asks for (#/desk/<key>), found at the next draw
   stale: false,      // a draw held while a field has the focus
   chat: null,        // the session's chat shown: { key, pid, sf, projectName, title, work, trace, older, items, before, loading, error, last, at }
+  trace: null,       // the session's Trace shown: { key, pid, sf, projectName, title, plan, work, calls, before, more, first, reply, running, live, open, whole, loading, at }
   scrollY: 0,        // where the Desk was when its chat opened
 };
 const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, focus: dk.focus });
@@ -2956,11 +2961,13 @@ const deskNow = () => deskModel(ui.snap, { sent: dk.sent });
 function deskCalls() { return ui.snap ? deskNow().counts.calls : 0; }
 
 function renderDesk() {
-  buildView('desk', '<div class="dk" id="dk"></div><div class="dk-chat" id="dk-chat" hidden><div class="ch-hw" id="dk-ch-head"></div><div class="ch" id="dk-ch"></div><div class="ch-foot" id="dk-ch-foot"></div></div>');
+  buildView('desk', '<div class="dk" id="dk"></div><div class="dk-chat" id="dk-chat" hidden><div class="ch-hw" id="dk-ch-head"></div><div class="ch" id="dk-ch"></div><div class="ch-foot" id="dk-ch-foot"></div></div><div class="dk-tr" id="dk-tr" hidden><div class="ch-hw tr-hw" id="dk-tr-head"></div><div class="tr-top" id="dk-tr-st"></div><div class="tr-scroll" id="dk-tr-body"></div></div>');
   const box = $('#dk');
   const chatEl = $('#dk-chat');
-  box.hidden = !!dk.chat;
+  box.hidden = !!dk.chat || !!dk.trace;
   chatEl.hidden = !dk.chat;
+  $('#dk-tr').hidden = !dk.trace;
+  if (dk.trace) { renderDeskTrace(); return; }
   if (dk.chat) { renderDeskChat(); return; }
   // A field being typed in keeps its place: the next draw waits until it lets go.
   const a = document.activeElement;
@@ -3087,8 +3094,10 @@ function openDeskChat(key, { last = false } = {}) {
   const row = (((ui.snap && ui.snap.desk) || {}).sessions || []).find((x) => x.key === k);
   const p = project(pid);
   const s = p && p.sessions.find((x) => x.surfaceId === sf);
-  dk.scrollY = window.scrollY;
-  dk.chat = { key: k, pid, sf, projectName: (row && row.projectName) || (p && p.name) || pid, title: (row && row.title) || (s && s.topic) || '', work: row ? row.work : null, trace: `#${encodeURIComponent(pid)}/${encodeURIComponent(sf)}`, older: [], items: [], before: null, loading: true, error: null, last, at: 0, fresh: true };
+  // Opened from a Trace: Back still lands where the Desk was.
+  if (!dk.trace) dk.scrollY = window.scrollY;
+  if (dk.trace) { dk.trace = null; history.replaceState(null, '', '#/desk'); }
+  dk.chat = { key: k, pid, sf, projectName: (row && row.projectName) || (p && p.name) || pid, title: (row && row.title) || (s && s.topic) || '', work: row ? row.work : null, trace: traceHref(pid, sf), older: [], items: [], before: null, loading: true, error: null, last, at: 0, fresh: true };
   window.scrollTo(0, 0);
   render();
   loadDeskChat();
@@ -3168,6 +3177,133 @@ function deskChatTick() {
   loadDeskChat().then(() => { if (atFoot && dk.chat === c) requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight)); });
 }
 
+// ---- a session's Trace (docs/PHONE.md, "Trace on the phone"; the trace picture A): read only, the plan's
+// steps with the calls made under each (GET /api/desk/trace, public/desk-view.js traceHtml), newest page first.
+function openDeskTrace(key) {
+  const k = key.startsWith('s:') ? key.slice(2) : key;
+  const i = k.indexOf('/');
+  if (i <= 0) return;
+  const pid = k.slice(0, i), sf = k.slice(i + 1);
+  const row = (((ui.snap && ui.snap.desk) || {}).sessions || []).find((x) => x.key === k);
+  const p = project(pid);
+  const s = p && p.sessions.find((x) => x.surfaceId === sf);
+  const w = ((ui.snap && ui.snap.works) || []).find((x) => (x.sessions || []).some((e) => e.surfaceId === sf && e.mine) && x.project === pid);
+  // Back lands where the Desk was: the card the Trace link was on (a chat opened from the Desk keeps its own place).
+  if (!dk.chat && !dk.trace) dk.scrollY = window.scrollY;
+  dk.chat = null;
+  dk.trace = { key: k, pid, sf, projectName: (row && row.projectName) || (p && p.name) || pid, title: (w && w.title) || (row && row.title) || (s && s.topic) || '', plan: null, work: null, calls: [], before: null, more: false, first: null, reply: null, running: false, live: null, local: true, machine: null, open: new Set(), whole: {}, loading: true, error: null, at: 0 };
+  history.replaceState(null, '', traceHref(pid, sf));
+  window.scrollTo(0, 0);
+  render();
+  loadDeskTrace();
+}
+function closeDeskTrace() {
+  dk.trace = null;
+  history.replaceState(null, '', '#/desk');
+  render();
+  requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
+}
+async function loadDeskTrace({ older = false } = {}) {
+  const tr = dk.trace;
+  if (!tr || (older && (!tr.before || tr.loadingOlder))) return;
+  if (older) { tr.loadingOlder = true; renderDeskTrace(); }
+  const before = older ? tr.before : null;
+  let j = null;
+  try {
+    const r = await fetch(`/api/desk/trace?key=${encodeURIComponent(tr.key)}${before ? `&before=${encodeURIComponent(before)}` : ''}`);
+    if (r.status === 401) signedOut();
+    j = await r.json();
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  } catch (e) { if (dk.trace === tr) { tr.error = e.message; tr.loading = false; tr.loadingOlder = false; tr.at = Date.now(); renderDeskTrace(); } return; }
+  if (dk.trace !== tr) return;
+  const calls = j.calls || [];
+  if (older) {
+    // The earlier calls go above: the page keeps what the person was reading where it was.
+    const fromBottom = document.documentElement.scrollHeight - window.scrollY;
+    const have = new Set(tr.calls.map((c) => c.id));
+    tr.calls = [...calls.filter((c) => !have.has(c.id)), ...tr.calls];
+    tr.before = j.before;
+    tr.olderLoaded = true;
+    tr.loadingOlder = false;
+    tr.more = !!tr.before;
+    renderDeskTrace();
+    requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight - fromBottom));
+    return;
+  }
+  // The newest page again: its calls replace theirs, the earlier pages already read stay.
+  const ids = new Set(calls.map((c) => c.id));
+  const oldest = calls.length ? Date.parse(calls[0].at || '') || 0 : Infinity;
+  const kept = tr.olderLoaded ? tr.calls.filter((c) => !ids.has(c.id) && (Date.parse(c.at || '') || 0) <= oldest) : [];
+  tr.calls = [...kept, ...calls];
+  if (!tr.olderLoaded) tr.before = j.before;
+  Object.assign(tr, { plan: j.plan || null, work: j.work || null, first: j.first || null, reply: j.reply || null, running: !!j.running, live: j.live || null, local: j.local !== false, machine: j.machine || null, title: j.title || tr.title, projectName: j.projectName || tr.projectName });
+  tr.more = !!tr.before;
+  tr.loading = false;
+  tr.error = null;
+  tr.at = Date.now();
+  renderPhoneNav();
+  renderDeskTrace();
+}
+// The head's live words, from the board's state: its state and since, its model, its context.
+function deskTraceHead(tr) {
+  const p = project(tr.pid);
+  const s = p && p.sessions.find((x) => x.surfaceId === tr.sf);
+  return { state: s ? s.state : null, since: s ? s.since : null, model: s ? s.modelName || s.modelShort || null : null, tokens: s && s.ctx ? s.ctx.tokens : null, window: s && s.ctx ? s.ctx.window : null };
+}
+function renderDeskTrace() {
+  const tr = dk.trace;
+  if (!tr) return;
+  const head = deskTraceHead(tr);
+  const o = { t: S, now: Date.now(), head, open: tr.open, whole: tr.whole };
+  setHtml('dk-tr-head', `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(tr.projectName)}</span><span class="dk-ttl">${esc(tr.title)}</span><button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`);
+  setHtml('dk-tr-st', traceStatus(head, o));
+  setHtml('dk-tr-body', tr.loading ? `<p class="dk-empty">${esc(S('ptrace.loading'))}</p>` : tr.error && !tr.at ? `<p class="dk-empty">${esc(S('ptrace.cantRead'))} ${esc(tr.error)}</p>` : tr.error && !tr.calls.length && !tr.plan ? `<p class="dk-empty">${esc(S('ptrace.cantRead'))} ${esc(tr.error)}</p>` : traceHtml(tr, o));
+}
+// A line's output, whole (GET /api/desk/trace/output).
+async function deskTraceWhole(id) {
+  const tr = dk.trace;
+  const c = tr && tr.calls.find((x) => x.id === id);
+  if (!c || !c.ref || (tr.whole[id] && (tr.whole[id].loading || tr.whole[id].text != null))) return;
+  tr.whole[id] = { loading: true };
+  renderDeskTrace();
+  try {
+    const r = await fetch(`/api/desk/trace/output?key=${encodeURIComponent(tr.key)}&ref=${encodeURIComponent(c.ref)}`);
+    if (r.status === 401) signedOut();
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    tr.whole[id] = { text: j.text, cut: !!j.cut };
+  } catch (e) { tr.whole[id] = { error: e.message }; }
+  if (dk.trace === tr) renderDeskTrace();
+}
+function deskTraceToggle(id) {
+  const tr = dk.trace;
+  if (!tr) return;
+  if (tr.open.has(id)) tr.open.delete(id); else tr.open.add(id);
+  renderDeskTrace();
+}
+// While a Trace is open, its newest page is read again: every 4 s while its session works, every 15 s at rest.
+function deskTraceTick() {
+  const tr = dk.trace;
+  if (!tr || tr.loading || ui.view !== 'desk' || Date.now() - tr.at < (tr.running ? 4000 : 15000)) return;
+  tr.at = Date.now();
+  loadDeskTrace();
+}
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (!t.closest || !t.closest('#dk-tr')) return;
+  const older = t.closest('[data-tr-older]');
+  if (older) { if (!older.disabled) loadDeskTrace({ older: true }); return; }
+  const whole = t.closest('[data-tr-whole]');
+  if (whole) { if (!whole.disabled) deskTraceWhole(whole.dataset.trWhole); return; }
+  const line = t.closest('[data-tr-call] > .l');
+  if (line) deskTraceToggle(line.parentElement.dataset.trCall);
+});
+document.addEventListener('keydown', (e) => {
+  if ((e.key !== 'Enter' && e.key !== ' ') || e.defaultPrevented) return;
+  const line = e.target.closest && e.target.closest('#dk-tr [data-tr-call] > .l');
+  if (line && e.target === line) { e.preventDefault(); deskTraceToggle(line.parentElement.dataset.trCall); }
+});
+
 // A tap on a card's text (its head, its question, its summary or last reply) opens its chat, as Open its chat does.
 // Never on a control inside the card, and never when the person was selecting words.
 function deskTextTap(e) {
@@ -3243,6 +3379,7 @@ function viewBack() {
   else if (v === 'plan') { const pid = ui.planFor; setView('projects'); if (pid) select(pid); }
   else if (v === 'ideas' && ui.selIdea) { ui.selIdea = null; store.set('selIdea', null); render(); }
   else if (v === 'rules' && ui.rulesTab === 'sug') { ui.rulesTab = 'mine'; render(); }
+  else if (v === 'desk' && dk.trace) closeDeskTrace();
   else if (v === 'desk' && dk.chat) closeDeskChat();
   else if (v !== 'projects') setView('projects');
   else return false;
@@ -3352,7 +3489,7 @@ async function measureBrowser() {
 setInterval(measureBrowser, 30000);
 document.addEventListener('click', (e) => {
   const d = e.target.closest('[data-pnav]');
-  if (d) { ui.pmenu = false; const k = d.dataset.pnav; if (k === 'projects' && ui.view === 'projects') window.scrollTo(0, 0); if (k === 'desk' && ui.view === 'desk') { if (dk.chat) closeDeskChat(); else window.scrollTo(0, 0); } setView(k); renderPhoneNav(); return; }
+  if (d) { ui.pmenu = false; const k = d.dataset.pnav; if (k === 'projects' && ui.view === 'projects') window.scrollTo(0, 0); if (k === 'desk' && ui.view === 'desk') { if (dk.trace) closeDeskTrace(); else if (dk.chat) closeDeskChat(); else window.scrollTo(0, 0); } setView(k); renderPhoneNav(); return; }
   const pp = e.target.closest('[data-pn-project]');
   if (pp) { select(pp.dataset.pnProject); return; }
   const th = e.target.closest('[data-theme-pick]');
@@ -3489,16 +3626,26 @@ function renderPageView() {
 
 function setView(v, { push = true } = {}) {
   if (v.startsWith('plan/')) { openPlanPage(v.slice(5)); return; }
+  // #/desk/trace/<project>/<tab>: a session's Trace, on the Desk (its bottom bar's place stays lit).
+  if (v.startsWith('desk/trace/')) {
+    const key = v.slice('desk/trace/'.length);
+    if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.scrollY = 0; setView('desk', { push: false }); }
+    openDeskTrace(key);
+    return;
+  }
   // #/desk/<a call's key>: the Desk, landed on that card (a notification's link, apps/phone/src/board.ts).
   if (v.startsWith('desk/')) {
     dk.want = v.slice(5);
     dk.chat = null;
+    dk.trace = null;
     if (ui.view === 'desk') { history.replaceState(null, '', '#/desk'); render(); return; }
     v = 'desk';
     push = true;
   }
-  if (v !== 'desk') dk.chat = null;
+  if (v !== 'desk') { dk.chat = null; dk.trace = null; }
   if (!PAGES.some(([k]) => k === v) && !v.startsWith('page/')) v = 'projects';
+  // #/desk while a Trace is open (the browser's Back, a link): the Desk itself.
+  if (ui.view === v && v === 'desk' && dk.trace) { closeDeskTrace(); return; }
   if (ui.view === v) return;
   hideToast();
   ui.view = v;
@@ -5527,7 +5674,7 @@ function render() {
   else if (ui.view.startsWith('page/')) renderPageView();
   else if (ui.view === 'pages') renderPagesList();
   else if (ui.view === 'search') renderSearch();
-  else if (ui.view === 'desk') { renderDesk(); deskChatTick(); }
+  else if (ui.view === 'desk') { renderDesk(); deskChatTick(); deskTraceTick(); }
   else if (ui.view === 'plan') renderPlanPage();
   else renderSheet();
   psAfterRender();
@@ -6888,6 +7035,9 @@ const hs0 = sessionFromHash(location.hash.slice(1));
 if (hs0) { ui.wantSession = hs0; history.replaceState(null, '', '#' + encodeURIComponent(hs0.pid)); }
 const h0 = location.hash === '#iphone' ? '' : decodeURIComponent(location.hash.slice(1));
 ui.view = h0.startsWith('/') ? h0.slice(1) : (q.get('view') || (h0 ? 'projects' : store.get('view', 'projects')));
+// #/desk/trace/<project>/<tab>: a session's Trace, read once the page is up.
+let traceAtStart = null;
+if (ui.view.startsWith('desk/trace/')) { traceAtStart = ui.view.slice('desk/trace/'.length); ui.view = 'desk'; }
 // #/desk/<key>: the Desk, landed on that call.
 if (ui.view.startsWith('desk/')) { dk.want = ui.view.slice(5); ui.view = 'desk'; history.replaceState(null, '', '#/desk'); }
 // #/plan/<project>: the full plan of that project.
@@ -6907,6 +7057,7 @@ if (ui.view === 'ideas') loadIdeas();
 if (ui.view === 'rules') loadRules();
 if (ui.view === 'ship') loadShip();
 connect();
+if (traceAtStart) openDeskTrace(traceAtStart);
 if (q.get('modal') === 'new') openModal({ mode: 'new' });
 // Only the Mac shows the phone button. A phone just signed in gets one toast.
 loadPsWords();
