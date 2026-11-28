@@ -27,6 +27,11 @@
 //   secret still opens the app's own screen;
 // - a pick's pictures open the board's viewer in a browser, and the app's
 //   compare screen in the Ravenry app (window.ravenryApp.openCheckpoint);
+// - a tap on a card's text (its project, its title, its question, its last
+//   reply, its draft; a card ready to accept too) opens its session's chat,
+//   the one its Open its chat link opens; its head is a link Enter opens;
+//   an answer button, Accept, the Trace link and a typed field keep their
+//   own action and open no chat, nor do words selected;
 // - each call answered in place reaches the hub: a pick (B), an ask's
 //   option, an approve, a plan gate's choice (written in the brief, the
 //   gate gone), a question's suggested answer and a dialog's option and a
@@ -214,6 +219,114 @@ try {
     const id2 = await pa.evaluate(() => window.__opened || null);
     check('app_pick_opens_compare', id1 === pick.id && id2 === pick.id, `${id1} ${id2}`);
     await c.close();
+  }
+
+  // ---------------------------------------------------------------- a card's text opens its chat
+  // On a board of its own page, before anything is answered. What would reach the hub (an answer, Accept) is
+  // stopped at the page and answered there, so the board stays as it is for the checks after.
+  {
+    const before = posts.length;
+    const { c, p: pt } = await opened(412, 915);
+    const gets = [];
+    const hits = [];
+    pt.on('request', (r) => { if (r.method() === 'GET' && /\/api\/desk\/chat\?/.test(r.url())) gets.push(new URL(r.url()).searchParams.get('key')); });
+    await pt.route(/\/api\/(checkpoints\/answer|works\/accept)$/, (r) => { hits.push(new URL(r.request().url()).pathname); r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+    const chatOpen = () => pt.evaluate(() => !!document.getElementById('dk-chat') && !document.getElementById('dk-chat').hidden && document.getElementById('dk').hidden);
+    const backToDesk = async () => { await pt.evaluate(() => window.ravenryBack && window.ravenryBack()); return until(() => pt.evaluate(() => !document.getElementById('dk').hidden && !!document.querySelector('#dk .dk-card')), 5000); };
+    const at = async (sel) => { await pt.waitForSelector(sel, { timeout: 8000 }); await pt.evaluate((x) => document.querySelector(x).scrollIntoView({ block: 'center' }), sel); };
+    // The checkpoints as the hub has them now (a pane's project can be named a moment after its call first shows).
+    const stT = await until(async () => { const x = await hub.state(); return (x.checkpoints || []).filter((k) => k.state === 'open').every((k) => k.projectId) ? x : null; }, 10000) || await hub.state();
+    const cpNow = (id) => (stT.checkpoints || []).find((k) => k.id === id) || {};
+    const readyChat = await pt.evaluate((id) => (document.querySelector(`.dk-acc[data-dk-work="${id}"]`) || {}).dataset?.dkChat || null, readyWork.id);
+    // Each part of a card's text: the chat of its session, the one Open its chat opens.
+    const taps = [
+      ['question_of_an_ask', `cp:${cpOf('ask').id}`, '.dk-q', `${cpNow(cpOf('ask').id).projectId}/${cpNow(cpOf('ask').id).surfaceId}`],
+      ['project_line_of_a_pick', `cp:${pick.id}`, '.dk-proj', `${cpNow(pick.id).projectId}/${cpNow(pick.id).surfaceId}`],
+      ['title_line_of_a_question', `s:${row('jump-game').key}`, '.dk-ttl', row('jump-game').key],
+      ['last_reply_of_back_to_you', `s:${row('reel-maker').key}`, '.dk-reply', row('reel-maker').key],
+      ['draft_of_a_draft', `s:${row('letter-press').key}`, '.dk-draft', row('letter-press').key],
+      ['title_of_ready_to_accept', null, `.dk-acc[data-dk-work="${readyWork.id}"] .dk-ttl`, readyChat && readyChat.slice(2)],
+    ];
+    for (const [name, card, sel, key] of taps) {
+      const s = card ? `[data-dk-card="${card}"] ${sel}` : sel;
+      gets.length = 0;
+      await at(s);
+      await pt.tap(s);
+      const ok = await until(chatOpen, 5000);
+      const title = ok ? await pt.evaluate(() => (document.querySelector('#pbar .dk-cht') || document.getElementById('dk-ch-head') || {}).innerText || '') : '';
+      check(`text_tap_opens_chat_${name}`, !!key && !!ok && gets.includes(key), JSON.stringify({ key, gets, title: title.replace(/\s+/g, ' ').slice(0, 80) }));
+      if (name === 'question_of_an_ask') await shot(pt, 'desk-412-text-tap-chat');
+      await backToDesk();
+    }
+    // The same chat as the card's own Open its chat link.
+    {
+      const k = `s:${row('jump-game').key}`;
+      gets.length = 0;
+      await at(`[data-dk-card="${k}"] [data-dk="chat"]`);
+      await pt.tap(`[data-dk-card="${k}"] [data-dk="chat"]`);
+      await until(chatOpen, 5000);
+      const viaLink = await pt.evaluate(() => document.getElementById('dk-ch-head').innerText);
+      await backToDesk();
+      await pt.tap(`[data-dk-card="${k}"] .dk-q`);
+      await until(chatOpen, 5000);
+      const viaText = await pt.evaluate(() => document.getElementById('dk-ch-head').innerText);
+      check('text_tap_same_chat_as_its_link', viaLink === viaText && gets.length === 2 && gets[0] === gets[1], JSON.stringify({ viaLink, viaText, gets }));
+      await backToDesk();
+    }
+    // The keyboard: the card's head is a link with a name, Enter opens the chat.
+    {
+      const h = `[data-dk-card="cp:${pick.id}"] .dk-hd`;
+      const a11y = await pt.evaluate((x) => { const e = document.querySelector(x); return { role: e.getAttribute('role'), tab: e.tabIndex, name: e.getAttribute('aria-label') }; }, h);
+      gets.length = 0;
+      await pt.focus(h);
+      await pt.keyboard.press('Enter');
+      const ok = await until(chatOpen, 5000);
+      check('text_link_by_keyboard', a11y.role === 'link' && a11y.tab === 0 && (a11y.name || '').startsWith(T('pdesk.openChatOf', { what: 'paper-boat' })) && !!ok && gets.includes(`${cpNow(pick.id).projectId}/${cpNow(pick.id).surfaceId}`), JSON.stringify({ a11y, ok, gets }));
+      await backToDesk();
+    }
+    // The controls keep their own action and never open the chat.
+    const noChat = async (name, s, did) => {
+      gets.length = 0;
+      await at(s);
+      const hash0 = await pt.evaluate(() => location.hash);
+      await pt.tap(s);
+      await sleep(700);
+      const opened2 = await chatOpen();
+      const res = await did(hash0);
+      check(`tap_${name}_keeps_its_action_no_chat`, !opened2 && !gets.length && !!res, JSON.stringify({ opened: opened2, gets, res }));
+    };
+    await noChat('answer_button', `[data-dk-card="cp:${cpOf('ask').id}"] [data-dk="choice"][data-k="0"]`, async () => (hits.includes('/api/checkpoints/answer') ? 'answered' : null));
+    await noChat('accept', `.dk-acc[data-dk-work="${readyWork.id}"] [data-dk="accept"]`, async () => (hits.includes('/api/works/accept') ? 'accepted' : null));
+    await noChat('trace_link', `.dk-acc[data-dk-work="${readyWork.id}"] a.dk-lk`, async (h0) => { const h1 = await pt.evaluate(() => location.hash); return h1 !== h0 && !/desk/.test(h1) ? h1 : null; });
+    await pt.goto(`${PH}/#/desk`);
+    await pt.waitForSelector('#dk .dk-card', { timeout: 20000 });
+    await noChat('typed_field', `[data-dk-card="s:${row('reel-maker').key}"] .dk-say input`, async () => pt.evaluate(() => document.activeElement && document.activeElement.tagName === 'INPUT' ? 'focused' : null));
+    // Words selected in a typed field (a drag of the pointer): no chat. Then, with a mouse (the board in a narrow
+    // window), words selected in a card's question: no chat either.
+    const { c: cm, p: pm } = await (async () => { const c2 = await ctx(412, 915, { isMobile: false, hasTouch: false }); const p2 = await c2.newPage(); await p2.goto(`${PH}/?k=${encodeURIComponent(KEY)}#/desk`); await p2.waitForSelector('#dk .dk-card', { timeout: 20000 }); p2.on('request', (r) => { if (r.method() === 'GET' && /\/api\/desk\/chat\?/.test(r.url())) gets.push(new URL(r.url()).searchParams.get('key')); }); return { c: c2, p: p2 }; })();
+    for (const [name, s, pg] of [['in_a_field', `[data-dk-card="s:${row('reel-maker').key}"] .dk-say input`, pt], ['in_a_question', `[data-dk-card="s:${row('jump-game').key}"] .dk-q`, pm]]) {
+      gets.length = 0;
+      await pg.waitForSelector(s, { timeout: 8000 });
+      await pg.evaluate((x) => document.querySelector(x).scrollIntoView({ block: 'center' }), s);
+      if (name === 'in_a_field') { await pg.fill(s, 'some words to select'); }
+      const b = await pg.locator(s).boundingBox();
+      const y = b.y + (name === 'in_a_field' ? b.height / 2 : Math.min(12, b.height / 2));
+      await pg.mouse.move(b.x + 6, y);
+      await pg.mouse.down();
+      await pg.mouse.move(b.x + Math.min(b.width - 6, 160), y, { steps: 8 });
+      await pg.mouse.up();
+      await sleep(600);
+      const sel = await pg.evaluate((x) => { const e = document.querySelector(x); return e && e.tagName === 'INPUT' ? e.value.slice(e.selectionStart, e.selectionEnd) : String(window.getSelection()); }, s);
+      const shown = await pg.evaluate(() => !document.getElementById('dk-chat').hidden);
+      check(`selecting_words_${name}_no_chat`, !!sel.trim() && !shown && !gets.length, JSON.stringify({ sel, gets }));
+    }
+    // The same page's plain click on the question still opens it.
+    gets.length = 0;
+    await pm.click(`[data-dk-card="s:${row('jump-game').key}"] .dk-q`);
+    check('mouse_click_on_text_opens_chat', !!(await until(() => pm.evaluate(() => !document.getElementById('dk-chat').hidden), 5000)) && gets.includes(row('jump-game').key), JSON.stringify(gets));
+    await cm.close();
+    await c.close();
+    posts.length = before;
   }
 
   // ---------------------------------------------------------------- unfolded, before anything is answered

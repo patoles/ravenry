@@ -4,7 +4,7 @@
 import { KIND, glyphKey, rowModel, flowItems, statusWords, gateTiles } from './plan-view.js';
 import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gallery.js';
 import { fill, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
-import { deskModel, deskHtml, chatHtml, focusKey, DI } from './desk-view.js';
+import { deskModel, deskHtml, chatHtml, focusKey, DI, CHAT_TEXT, CHAT_NOT } from './desk-view.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 let gallery = null; // the picture gallery (public/gallery.js), made once the page's helpers exist
@@ -3168,11 +3168,29 @@ function deskChatTick() {
   loadDeskChat().then(() => { if (atFoot && dk.chat === c) requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight)); });
 }
 
+// A tap on a card's text (its head, its question, its summary or last reply) opens its chat, as Open its chat does.
+// Never on a control inside the card, and never when the person was selecting words.
+function deskTextTap(e) {
+  const t = e.target;
+  if (!t.closest || t.closest(CHAT_NOT)) return false;
+  const card = t.closest('#dk [data-dk-chat]');
+  if (!card || !t.closest(CHAT_TEXT) || !card.contains(t.closest(CHAT_TEXT))) return false;
+  const sel = window.getSelection && window.getSelection();
+  if (sel && !sel.isCollapsed && String(sel).trim() && card.contains(sel.anchorNode)) return false;
+  openDeskChat(card.dataset.dkChat, { last: card.dataset.dkLast === '1' });
+  return true;
+}
 document.addEventListener('click', (e) => {
   const j = e.target.closest('[data-dk-jump]');
   if (j) { deskJump(j.dataset.dkJump); return; }
   const a = e.target.closest('[data-dk]');
-  if (a && !a.disabled) deskAct(a);
+  if (a && !a.disabled) { deskAct(a); return; }
+  if (!a) deskTextTap(e);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.defaultPrevented) return;
+  const h = e.target.closest && e.target.closest('#dk [data-dk-open]');
+  if (h && e.target === h) { e.preventDefault(); const card = h.closest('[data-dk-chat]'); openDeskChat(h.dataset.dkOpen, { last: !!card && card.dataset.dkLast === '1' }); }
 });
 document.addEventListener('submit', (e) => {
   const f = e.target.closest && e.target.closest('[data-dk-form]');

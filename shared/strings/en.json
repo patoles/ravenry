@@ -2069,6 +2069,7 @@
   "pdesk.draftInPrompt": "Half typed in its prompt, not sent yet.",
   "pdesk.finishedTurn": "finished its turn",
   "pdesk.readInChat": "Read it all in its chat",
+  "pdesk.openChatOf": "Open the chat of {what}",
   "pdesk.proofPicture": "picture",
   "pdesk.proofTest": "test",
   "pdesk.proofText": "proof",

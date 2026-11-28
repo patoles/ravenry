@@ -220,9 +220,36 @@ export function deskHtml(m, o) {
   return `${chips}<div class="dk-cols"><div class="dk-col" data-dk-col="calls">${left.join('')}</div><div class="dk-col" data-dk-col="rest">${right.join('')}</div></div>`;
 }
 
-function cardHead(x, o, tag = '') {
+// ------------------------------------------------------------ a card's text opens its chat
+
+/** The session a piece of work's chat is read from: the one Trace shows, if it is on the board. */
+const workSession = (w) => { const ss = (w && w.sessions) || []; return ss.find((s) => s.mine && s.shown) || ss.find((s) => s.shown) || null; };
+
+/**
+ * The chat a card's text opens (the key "Open its chat" takes), or null when
+ * it has none: a session's own call its session, a checkpoint the session
+ * that asked, a plan gate or a piece of work ready to accept its session;
+ * a plain program has no chat.
+ */
+export function chatKeyOf(x) {
+  if (!x) return null;
+  if (x.type === 'cp') return x.cp && x.cp.projectId && x.cp.surfaceId ? `s:${x.cp.projectId}/${x.cp.surfaceId}` : null;
+  if (x.type === 'gate') { const s = workSession(x.work); return s ? `s:${x.work.project}/${s.surfaceId}` : null; }
+  if (x.row) return x.row.program ? null : x.key;
+  return null;
+}
+export function workChatKey(w) { const s = workSession(w); return s ? `s:${w.project}/${s.surfaceId}` : null; }
+
+/** A card's text, the parts a tap on opens its chat (app.js): never a control inside it (CHAT_NOT). */
+export const CHAT_TEXT = '.dk-hd, .dk-q, .dk-note, .dk-warn, .dk-cmd, .dk-draft, .dk-back, .dk-reply, .dk-chk, .dk-wo, .dk-foot > span';
+export const CHAT_NOT = 'button, a, input, textarea, select, label, form, [data-dk], [data-goto], [data-view], [data-pick-view]';
+
+// The head of a card with a chat is its link for the keyboard (Enter), named for what it opens.
+const headLink = (key, words, o) => (key ? ` role="link" tabindex="0" data-dk-open="${esc(key)}" aria-label="${esc(o.t('pdesk.openChatOf', { what: words }))}"` : '');
+
+function cardHead(x, o, tag = '', key = null) {
   const when = x.at ? ago(x.at, o.t, o.now) : '';
-  return `<div class="dk-hd"><div class="who"><div class="dk-proj">${esc(x.projectName)}${tag}</div>${x.title ? `<div class="dk-ttl">${esc(x.title)}</div>` : ''}</div>${when ? `<span class="dk-when">${esc(when)}</span>` : ''}</div>`;
+  return `<div class="dk-hd"${headLink(key, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}${tag}</div>${x.title ? `<div class="dk-ttl">${esc(x.title)}</div>` : ''}</div>${when ? `<span class="dk-when">${esc(when)}</span>` : ''}</div>`;
 }
 const tagOf = (words, cls = '') => `<span class="dk-tag${cls ? ' ' + cls : ''}">${esc(words)}</span>`;
 function field(key, ph, o, act, extra = '') {
@@ -305,7 +332,8 @@ export function callCard(x, o) {
     }
   }
   const ring = o.focus === x.key ? ' dk-focus' : '';
-  return `<article class="dk-card${ring}" data-dk-card="${esc(x.key)}" aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${cardHead(x, o, tag)}${body}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</article>`;
+  const chat = chatKeyOf(x);
+  return `<article class="dk-card${ring}" data-dk-card="${esc(x.key)}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${cardHead(x, o, tag, chat)}${body}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</article>`;
 }
 
 /** A call answered from here: one quiet line, what was sent. */
@@ -327,7 +355,8 @@ export function readyCard(w, o) {
   const live = (w.sessions || []).find((s) => s.mine && s.shown) || (w.sessions || [])[0];
   const trace = live ? `<a class="dk-lk" href="#${encodeURIComponent(w.project)}/${encodeURIComponent(live.surfaceId)}">${DI.trace}${esc(t('desk.trace'))}</a>` : '';
   const proven = w.total ? t('desk.proven', { n: w.proven, of: w.total }) : t('desk.stepsDone');
-  return `<article class="dk-acc" data-dk-work="${esc(w.id)}"><div class="dk-hd"><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov">${esc(proven)}</span></div>
+  const chat = workChatKey(w);
+  return `<article class="dk-acc" data-dk-work="${esc(w.id)}"${chat ? ` data-dk-chat="${esc(chat)}"` : ''}><div class="dk-hd"${headLink(chat, [w.projectName, w.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov">${esc(proven)}</span></div>
 ${checks}${w.waitsOn ? `<div class="dk-wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</div>` : ''}
 <button class="dk-opt pri" data-dk="accept" data-dk-work="${esc(w.id)}"${ok && !busy ? '' : ' disabled'}>${esc(t('desk.accept'))}</button>${ok ? '' : `<div class="dk-note">${esc(notYet(w, t))}</div>`}
 <div class="dk-foot"><span>${last ? esc(t('pdesk.lastProof', { ago: ago(last, t, o.now) })) : ''}</span>${trace}</div></article>`;

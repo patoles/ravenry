@@ -1424,6 +1424,7 @@ body.iph-on{overflow:hidden}
 .dk-card{background:var(--sheet);border-radius:14px;box-shadow:inset 0 0 0 1.5px var(--you);padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .dk-card.dk-focus{box-shadow:inset 0 0 0 3px var(--you),0 0 0 4px var(--you-t)}
 .dk-hd{display:flex;align-items:flex-start;gap:8px;min-width:0}
+[data-dk-chat] :is(.dk-hd,.dk-q,.dk-note,.dk-warn,.dk-cmd,.dk-draft,.dk-back,.dk-reply,.dk-chk,.dk-wo,.dk-foot>span){cursor:pointer;-webkit-tap-highlight-color:transparent}
 .dk-hd .who{flex:1;min-width:0}
 .dk-proj{font-size:17px;font-weight:700;line-height:1.25;display:flex;align-items:center;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere;color:var(--tx)}
 .dk-ttl{font-size:14px;color:var(--tx2);margin-top:2px;overflow-wrap:anywhere}
