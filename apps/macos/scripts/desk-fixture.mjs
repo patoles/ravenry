@@ -37,6 +37,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { deskChatPrepare } from './deskchat-fixture.mjs';
 
 const pad = (x) => String(x).padStart(2, '0');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -247,13 +248,14 @@ export function deskTyped(hub, sf) {
   return out;
 }
 
-/** The demo briefs with their plans (startDemoHub's prepare). */
-export function deskPrepare({ ROOT }) {
+/** The demo briefs with their plans, and chord-lab's chat before its current turn (startDemoHub's prepare). */
+export function deskPrepare({ ROOT, HOME }) {
   for (const [id, plan] of Object.entries(DESK_PLANS)) {
     const f = path.join(ROOT, id, 'BRIEF.md');
     if (!fs.existsSync(f)) continue;
     fs.appendFileSync(f, `\n## Plan\n${plan}\n`);
   }
+  if (HOME) deskChatPrepare({ HOME, ROOT }, sid(1));
 }
 
 const sq = (x) => `'${String(x).replace(/'/g, `'\\''`)}'`;

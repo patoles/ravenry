@@ -304,6 +304,7 @@ extension SelfTestBoard {
               && findLabel(d) { $0.hasPrefix("for ") && $0.hasSuffix(" min") } && findLabel(d) { $0 == t("desk.sessionNoDoneWhen") } && findLabel(d) { $0 == "Context 58%, hands off at 50%" }
               && findLabel(d) { $0 == t("desk.now").uppercased() } && findLabel(d) { $0 == t("desk.doneWhen").uppercased() })
         deskWorking(d, hub, chord)
+        deskChat(d, hub, chord)
         settle(0.4)
         deskShot("desk-6-sessions.png")
         // The whole length, as desk3-A-full-length.
@@ -380,6 +381,7 @@ extension SelfTestBoard {
         d.select(work: nil)
         settle(0.3)
         deskAnswers(d, hub, jump: jump, site: site, letter: letter, reel: reel)
+        deskChatSend(d, hub, reel)
     }
 
     /// Everything on the Desk without the terminal: a chat question answered from its card, a dialog with its button,

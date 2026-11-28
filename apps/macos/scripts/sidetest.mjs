@@ -1209,7 +1209,9 @@ if (DESK) {
     // Back to you's card, then the session's detail: both typed into it.
     { name: 'desk_back_and_detail_replies_reached_its_session', ok: JSON.stringify((deskSent['reel-maker']?.sent || []).slice(0, 2)) === JSON.stringify(['Put the music on the second track', 'Fade the music out at the end']), detail: JSON.stringify(deskSent['reel-maker']) },
     // Give it a done-when: one line typed into the session, asking it to draft its checks (then Write them myself on reel-maker).
-    { name: 'desk_done_when_ask_reached_its_session', ok: (deskSent['reel-maker']?.sent || []).length === 3 && DESK_ASK.test(deskSent['reel-maker'].sent[2]) && DESK_ASK.test((deskSent['chord-lab']?.sent || [])[0] || ''), detail: JSON.stringify({ reel: deskSent['reel-maker'], chord: deskSent['chord-lab'] }) },
+    { name: 'desk_done_when_ask_reached_its_session', ok: (deskSent['reel-maker']?.sent || []).length >= 3 && DESK_ASK.test(deskSent['reel-maker'].sent[2]) && DESK_ASK.test((deskSent['chord-lab']?.sent || [])[0] || ''), detail: JSON.stringify({ reel: deskSent['reel-maker'], chord: deskSent['chord-lab'] }) },
+    // Its chat's reply field (SelfTestDeskChat.swift deskChatSend): typed into it, after the rest.
+    { name: 'desk_chat_tab_message_reached_its_session', ok: JSON.stringify((deskSent['reel-maker']?.sent || []).slice(3)) === JSON.stringify(['Keep the fade, and send me the cut']), detail: JSON.stringify(deskSent['reel-maker']) },
     { name: 'desk_made_session_told_one_line', ok: (deskSent['chord-lab']?.sent || []).length === 2 && /^Your done-when checks are now in the plan ".+" in BRIEF\.md\. Prove each one there, with a Proof line under it\.$/.test(deskSent['chord-lab'].sent[1]), detail: JSON.stringify(deskSent['chord-lab']) },
   ]) { r.checks.push(c); if (!c.ok) r.failed++; }
 }

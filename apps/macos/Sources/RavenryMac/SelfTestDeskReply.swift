@@ -6,9 +6,9 @@
 //   reply, 40 lines of Markdown, read by the hub from its transcript): the
 //   card shows the reply's first lines with its bold drawn bold, about four
 //   lines cut with a fade, Read it all, the field, Open its chat quiet;
-//   Read it all opens the panel with the whole reply, scrolling, the field
-//   and Return sends it, Open its chat, Give it a done-when (one line) and
-//   the context.
+//   Read it all opens the session's chat at its last reply; its Last reply
+//   tab the panel with the whole reply, scrolling, the field and Return
+//   sends it, Open its chat, Give it a done-when (one line) and the context.
 // - Three Back to you cards (a 40-line, a 6-line and a 12-line reply) drawn
 //   by the Desk from a state of its own at 1440 x 900: each card as tall as
 //   the next, the three on screen with Moving starting below them.
@@ -35,9 +35,21 @@ extension SelfTestBoard {
               "fold \(fh) cap \(DeskView.previewCap) text \(dh)")
         check("desk_reply_card_field_and_quiet_chat", d.fields["back:\(reel)"]?.placeholderString == t("desk.sayWhatsNext") && d.buttons["chat:\(reel)"]?.kind == .link && d.buttons["chat:\(reel)"]?.titleColor == "tx3")
         deskShot("desk-9-back-to-you-reply.png")
-        // Read it all: the panel, with the whole reply as Markdown, scrolling.
+        // Read it all: the session's chat (DESK-010), scrolled to its last reply, its top at the view's top.
         if let b = d.buttons["readAll:\(reel)"] { pressDesk(b) }
-        check("desk_read_it_all_opens_panel", wait(3) { d.selectedSession == reel && d.detailReply != nil }, d.log.suffix(2).joined(separator: " | "))
+        check("desk_read_it_all_opens_chat", wait(3) { d.selectedSession == reel && d.panelTab == .chat && d.chat?.key == reel }, d.log.suffix(2).joined(separator: " | "))
+        let rc = d.chat
+        let atReply = wait(8) {
+            guard let c = rc, c.loaded, let id = c.lastReplyId, let row = c.box(of: id) else { return false }
+            // Its top at the view's top (4 above it), or, with too little under it to scroll that far, its top in view at the foot.
+            let clip = c.view.scroll.contentView.bounds
+            return abs(row.minY - clip.minY - 4) < 3 || (c.atFoot && row.minY >= clip.minY && row.minY < clip.minY + 40)
+        }
+        check("desk_read_it_all_at_last_reply", atReply && rc.map { c in c.lastReplyId.flatMap { c.bubbles[$0] } != nil } == true, rc?.log.suffix(3).joined(separator: " ") ?? "no chat")
+        deskShot("desk-9-read-it-all-chat.png")
+        // Its Last reply tab: the panel as before, with the whole reply as Markdown, scrolling.
+        d.rows["tabOther"]?.press()
+        check("desk_read_it_all_opens_panel", wait(3) { d.selectedSession == reel && d.detailReply != nil && d.panelTab == .other }, d.log.suffix(2).joined(separator: " | "))
         settle(0.3)
         let well = d.detailReply
         let whole = well?.doc.text.string ?? ""
