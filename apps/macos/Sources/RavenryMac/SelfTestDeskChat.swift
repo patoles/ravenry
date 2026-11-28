@@ -147,6 +147,33 @@ extension SelfTestBoard {
         deskShot("desk-12-chat-screenshot-larger.png")
         check("desk_chat_screenshot_esc_closes", d.escape() && d.picture == nil && d.selectedSession == chord)
 
+        // The screenshot after the change is 3520 x 4600: its thumbnail a copy the size it is drawn (its size
+        // in points the whole one's), its pixels drawn; larger, the whole picture, every pixel.
+        let bigTh = onlyId.flatMap { c.thumbs["\($0):0"] }
+        let bigRef = (zip(c.items, ids2).first { $0.1 == onlyId }?.0["images"] as? [[String: Any]])?.first?["ref"] as? String
+        let bigURL = bigRef.map { "/api/desk/chat/image?key=\(DeskChat.q(c.key))&ref=\(DeskChat.q($0))" }
+        if let b = bigTh { b.scrollToVisible(b.bounds) }
+        let px = { (i: NSImage?) -> (Int, Int) in i?.cgImage(forProposedRect: nil, context: nil, hints: nil).map { ($0.width, $0.height) } ?? (0, 0) }
+        let tilePx = HubClient.pixels(HubClient.tileSide)
+        _ = wait(10) { bigTh?.image != nil }
+        settle(0.3)
+        let thPx = px(bigTh?.image)
+        check("desk_chat_big_screenshot_copy", bigTh?.image?.size == NSSize(width: 3520, height: 4600) && max(thPx.0, thPx.1) == tilePx && bigURL.flatMap { hub.keptPictureFacts[$0]?.px } == tilePx,
+              "thumb \(bigTh?.image?.size ?? .zero) pt from \(thPx) px, kept \(bigURL.flatMap { hub.keptPictureFacts[$0].map { "\($0.px) px \($0.bytes >> 20) MB" } } ?? "none")")
+        var bigWhole: NSImage?
+        if let u = bigURL { bigWhole = hub.wholePicture(u) { bigWhole = $0 } }
+        _ = wait(10) { bigWhole != nil }
+        let bigDrawn = drawsNow(bigTh, bigWhole)
+        check("desk_chat_big_screenshot_drawn", bigDrawn >= 0.9, "drawn \(Int(bigDrawn * 100))% of the picture")
+        deskShot("desk-12-chat-big-screenshot.png")
+        bigTh?.press()
+        let bigLarger = wait(10) { px(d.picture?.iv.image).0 == 3520 }
+        settle(0.3)
+        check("desk_chat_big_screenshot_larger_whole", bigLarger && d.picture?.iv.image?.size == NSSize(width: 3520, height: 4600) && (d.picture?.iv.frame.height ?? 0) > 500,
+              "larger: \(px(d.picture?.iv.image)) px in \(d.picture?.iv.frame.integral ?? .zero)")
+        deskShot("desk-12-chat-big-screenshot-larger.png")
+        check("desk_chat_big_screenshot_esc_closes", d.escape() && d.picture == nil)
+
         // Working: the panel as before, the switch above it; Chat again: the same chat.
         d.rows["tabOther"]?.press()
         settle(0.3)

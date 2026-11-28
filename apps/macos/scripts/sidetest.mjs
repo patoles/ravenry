@@ -549,12 +549,12 @@ if (SCREEN === 'alerts') {
 // as the fixture's cards, never as loose ones of its own daemon.
 const AGENT_RUN = path.join(tmp, 'arun');
 let agentSock = null;
-if (SCREEN === 'cards' || SCREEN === 'pickzoom' || SCREEN === 'pickvideo') {
+if (SCREEN === 'cards' || SCREEN === 'pickzoom' || SCREEN === 'pickvideo' || SCREEN === 'pickbig') {
   fs.mkdirSync(AGENT_RUN, { recursive: true, mode: 0o700 });
   daemonsUp.push(spawn(path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ['serve'], { env: { ...env, RAVENRY_RUNTIME_DIR: AGENT_RUN }, stdio: ['ignore', 'ignore', fs.openSync(path.join(tmp, 'daemon-agents.log'), 'w')] }));
   for (let i = 0; !agentSock; i++) { const f = fs.readdirSync(AGENT_RUN).find((n) => /^ravenryd-.+\.sock$/.test(n)); if (f) agentSock = path.join(AGENT_RUN, f); else { if (i > 100) throw new Error('the agents\' daemon did not start'); await sleep(50); } }
 }
-if (SCREEN === 'cards' || SCREEN === 'pickzoom' || SCREEN === 'pickvideo') Object.assign(screenHub, { runtime: AGENT_RUN, env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd') } });
+if (SCREEN === 'cards' || SCREEN === 'pickzoom' || SCREEN === 'pickvideo' || SCREEN === 'pickbig') Object.assign(screenHub, { runtime: AGENT_RUN, env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd') } });
 // --screen programs (SelfTestPrograms.swift, SESS-056): the board follows this test's daemon, whose
 // shells run "npm run deploy" in recipe-box and "make release" in star-map (a project of its own here).
 if (SCREEN === 'programs') Object.assign(screenHub, { runtime: run, extra: [...(screenHub.extra || []), { id: 'star-map', name: 'star-map' }], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd') } });
@@ -876,16 +876,20 @@ function gridPng(w, h, a, b) {
   ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
-if (SCREEN === 'pickzoom') {
+// --screen pickbig (SelfTestPickBig.swift): the same, with three sheets of
+// 3520 x 4600 (a pick of pictures that size showed three blank tiles).
+if (SCREEN === 'pickzoom' || SCREEN === 'pickbig') {
+  const big = SCREEN === 'pickbig';
   const dir = path.join(tmp, 'pz');
   fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
   const rd = path.join(APP, 'Contents', 'MacOS', 'ravenryd');
   fs.symlinkSync(rd, path.join(dir, 'bin', 'ravenry'));
   let pics = (process.env.SIDETEST_PICK_PICTURES || '').split(':').filter(Boolean);
-  if (pics.length !== 4) pics = [[3030, 2364, [70, 110, 170], [40, 60, 90]], [3030, 2364, [180, 90, 60], [90, 45, 30]], [1530, 2364, [80, 150, 90], [40, 75, 45]], [2530, 2364, [150, 150, 60], [75, 75, 30]]].map(([w, h, a, b], n) => { const f = path.join(dir, `sheet-${n}.png`); fs.writeFileSync(f, gridPng(w, h, a, b)); return f; });
-  const labels = ['Pairing', 'Alerts', 'Run and secret', 'Launch Ink'];
-  const says = ['Scan the QR code, or type the code, then Connected.', 'The ask, the iOS sheet, and alerts on the lock screen.', 'Face ID before Run, and the secret field.', 'The Mac\u2019s Ink on the iPhone, dark and light.'];
-  const pick = `ravenry pick ${sq('Which iPhone screens should I build first?')} ${labels.map((l, i) => `--variant ${sq(`${l}=${pics[i]}`)} --describe ${sq(`${l}=${says[i]}`)}`).join(' ')}`;
+  if (big) pics = [[70, 110, 170], [180, 90, 60], [80, 150, 90]].map((a, n) => { const f = path.join(dir, `tall-${n}.png`); fs.writeFileSync(f, gridPng(3520, 4600, a, a.map((c) => c >> 1))); return f; });
+  else if (pics.length !== 4) pics = [[3030, 2364, [70, 110, 170], [40, 60, 90]], [3030, 2364, [180, 90, 60], [90, 45, 30]], [1530, 2364, [80, 150, 90], [40, 75, 45]], [2530, 2364, [150, 150, 60], [75, 75, 30]]].map(([w, h, a, b], n) => { const f = path.join(dir, `sheet-${n}.png`); fs.writeFileSync(f, gridPng(w, h, a, b)); return f; });
+  const labels = big ? ['Harbour', 'Tide table', 'Lighthouse'] : ['Pairing', 'Alerts', 'Run and secret', 'Launch Ink'];
+  const says = big ? ['The harbour map, full height.', 'The week\u2019s tides in one column.', 'The lighthouse page, its photo on top.'] : ['Scan the QR code, or type the code, then Connected.', 'The ask, the iOS sheet, and alerts on the lock screen.', 'Face ID before Run, and the secret field.', 'The Mac\u2019s Ink on the iPhone, dark and light.'];
+  const pick = `ravenry pick ${sq(big ? 'Which tall page should I build?' : 'Which iPhone screens should I build first?')} ${labels.map((l, i) => `--variant ${sq(`${l}=${pics[i]}`)} --describe ${sq(`${l}=${says[i]}`)}`).join(' ')}`;
   const sh = `export PATH=${sq(path.join(dir, 'bin'))}:/usr/bin:/bin; ${pick} --no-wait > ${sq(PZ.idFile)} 2>&1; ravenry checkpoint "$(cat ${sq(PZ.idFile)})" --wait > ${sq(PZ.out)} 2>&1; echo "EXIT $?" >> ${sq(PZ.out)}; exec sleep 100000`;
   execFileSync(rd, ['new', '--socket', agentSock, '--cwd', user, '--name', 'pickzoom', '--json', '--', '/bin/sh', '-c', sh], { env: { ...env, RAVENRY_RUNTIME_DIR: AGENT_RUN } });
   for (let i = 0; i < 100 && !/^c[a-z0-9]{6,}$/.test((() => { try { return fs.readFileSync(PZ.idFile, 'utf8').trim(); } catch { return ''; } })()); i++) await sleep(100);
@@ -1053,7 +1057,7 @@ function testAssistants() {
   return out;
 }
 const app = spawn(EXE, ['--offscreen', ...(DAEMONS || GONE ? [] : ['--socket', sock]), '--sidetest', result, ...(SCREEN ? ['--screen', SCREEN] : [])], {
-  env: { ...env, RAVENRY_HUB_URL: proxy ? proxy.url : hub.url, ...(WRITE ? { RAVENRY_MAC_WRITE: writeEnv(hub, OUT, path.join(OUT, 'hub-traffic.jsonl')) } : {}), RAVENRY_MAC_EVENTS_LOG: path.join(tmp, 'events.log'), ...(SCREEN === 'machines' ? { RAVENRY_MAC_FIXTURE: FIXTURE } : {}), ...(SCREEN === 'cards' || SCREEN === 'controls' || SCREEN === 'pickzoom' || SCREEN === 'pickvideo' ? { RAVENRY_MAC_CARDS: CARDS } : {}), ...(PROOFS ? { RAVENRY_MAC_CARDS: CARDS, RAVENRY_MAC_PROOFS: PROOFS_FILE } : {}), ...(PAGES ? { RAVENRY_MAC_RULES: RULES_FILE } : {}), ...(ANSWERS ? { RAVENRY_MAC_ANSWERS: JSON.stringify({ fake: hub.fake, argv: STAND_IN + '.argv' }) } : {}), ...(process.env.SIDETEST_FILM_CONTENT ? { RAVENRY_MAC_FILM_CONTENT: process.env.SIDETEST_FILM_CONTENT } : {}), ...(SCREEN === 'review' || SCREEN === 'controls' ? { RAVENRY_MAC_FILES: FILES } : {}), ...(SCREEN === 'settings' || SCREEN === 'controls' ? { RAVENRY_SETTINGS_IMPORT: path.join(tmp, 'Harbour_Night.conf'), RAVENRY_SETTINGS_PROJECTS_ROOT: settingsRoot() } : {}), RAVENRY_MAC_HUB_HOME: hub.home, ...(SCREEN === 'start' ? { RAVENRY_MAC_ASSISTANTS: testAssistants() } : {}), ...(SCREEN === 'ideastop' ? { RAVENRY_MAC_IDEA_STOP_MS: String(IDEA_STOP_MS) } : {}), ...(SCREEN === 'settingsroot' ? { RAVENRY_MAC_LOCKED_ROOT: lockedRoot() } : {}), ...(NTFY ? { RAVENRY_MAC_NTFY_SERVER: NTFY.url, RAVENRY_MAC_NTFY_LOG: NTFY.log } : {}), ...(LAB ? { RAVENRY_MAC_TAILNET_LAB: LAB.admin } : {}) },
+  env: { ...env, RAVENRY_HUB_URL: proxy ? proxy.url : hub.url, ...(WRITE ? { RAVENRY_MAC_WRITE: writeEnv(hub, OUT, path.join(OUT, 'hub-traffic.jsonl')) } : {}), RAVENRY_MAC_EVENTS_LOG: path.join(tmp, 'events.log'), ...(SCREEN === 'machines' ? { RAVENRY_MAC_FIXTURE: FIXTURE } : {}), ...(SCREEN === 'cards' || SCREEN === 'controls' || SCREEN === 'pickzoom' || SCREEN === 'pickvideo' || SCREEN === 'pickbig' ? { RAVENRY_MAC_CARDS: CARDS } : {}), ...(PROOFS ? { RAVENRY_MAC_CARDS: CARDS, RAVENRY_MAC_PROOFS: PROOFS_FILE } : {}), ...(PAGES ? { RAVENRY_MAC_RULES: RULES_FILE } : {}), ...(ANSWERS ? { RAVENRY_MAC_ANSWERS: JSON.stringify({ fake: hub.fake, argv: STAND_IN + '.argv' }) } : {}), ...(process.env.SIDETEST_FILM_CONTENT ? { RAVENRY_MAC_FILM_CONTENT: process.env.SIDETEST_FILM_CONTENT } : {}), ...(SCREEN === 'review' || SCREEN === 'controls' ? { RAVENRY_MAC_FILES: FILES } : {}), ...(SCREEN === 'settings' || SCREEN === 'controls' ? { RAVENRY_SETTINGS_IMPORT: path.join(tmp, 'Harbour_Night.conf'), RAVENRY_SETTINGS_PROJECTS_ROOT: settingsRoot() } : {}), RAVENRY_MAC_HUB_HOME: hub.home, ...(SCREEN === 'start' ? { RAVENRY_MAC_ASSISTANTS: testAssistants() } : {}), ...(SCREEN === 'ideastop' ? { RAVENRY_MAC_IDEA_STOP_MS: String(IDEA_STOP_MS) } : {}), ...(SCREEN === 'settingsroot' ? { RAVENRY_MAC_LOCKED_ROOT: lockedRoot() } : {}), ...(NTFY ? { RAVENRY_MAC_NTFY_SERVER: NTFY.url, RAVENRY_MAC_NTFY_LOG: NTFY.log } : {}), ...(LAB ? { RAVENRY_MAC_TAILNET_LAB: LAB.admin } : {}) },
   stdio: ['ignore', 'ignore', fs.openSync(path.join(tmp, 'app.log'), 'w')],
 });
 let exited = false;

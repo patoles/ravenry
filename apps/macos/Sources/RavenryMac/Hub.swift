@@ -18,6 +18,7 @@
 // (no ?app=1): the Mac notifications stay the Electron app's.
 
 import AppKit
+import ImageIO
 
 // MARK: the state, typed as the window reads it
 
@@ -995,7 +996,7 @@ final class HubClient: NSObject, URLSessionDataDelegate {
         }.resume()
     }
 
-    // MARK: pictures, read once (2026-11-12)
+    // MARK: pictures, read once (2026-11-12), decoded at the size they are drawn (2026-11-28)
 
     /// A picture already read, by its URL: a view made again on a redraw (the
     /// panel's latest picture, a pick's pictures) draws it at once and asks
@@ -1004,49 +1005,185 @@ final class HubClient: NSObject, URLSessionDataDelegate {
     /// pictures never change, so a new picture is a new URL and is read.
     /// At most `keepPictures` pictures and `keepPictureBytes` of pixels, the
     /// ones drawn least lately going first.
-    private var pictures: [String: (img: NSImage, bytes: Int)] = [:]
+    ///
+    /// Kept at the size it is drawn, never whole (2026-11-28: a pick of three
+    /// 3520 x 4586 sheets showed three blank tiles. Each was kept whole, 65 MB
+    /// of pixels, so reading one pushed the one before out of the 96 MB, and a
+    /// card built again read that one again and pushed the next out). A copy
+    /// is decoded off the main thread by ImageIO, at most `side` points on its
+    /// longer side at the finest screen's scale (`tileSide`: a card's tile, a
+    /// chat's screenshot, the panel's latest picture; `pageSide`: the picker's
+    /// pictures side by side). Its size in points is the whole picture's, as
+    /// NSImage(data:) gives it, so a view lays it out as before. One copy a
+    /// URL, the biggest read: a smaller side is drawn from it.
+    ///
+    /// A copy a view still draws is never read again: pushed out of the list,
+    /// it is still found (`stillDrawn`, held weakly) while any view holds it,
+    /// so a card built again draws its pictures at once, and no read can push
+    /// a picture on screen out and read it again.
+    ///
+    /// The whole picture, for one picture up close (the picker's zoom, a
+    /// chat's screenshot larger), is `wholePicture`: read when it is asked
+    /// for, kept apart (the last `keepWholes`), never pushing a copy out.
+    private var pictures: [String: (img: NSImage, px: Int, bytes: Int)] = [:]
     private var pictureOrder: [String] = []
     private var pictureBytes = 0
+    private let stillDrawn = NSMapTable<NSString, NSImage>(keyOptions: .copyIn, valueOptions: .weakMemory)
+    private var stillDrawnPx: [String: Int] = [:]
+    /// Waiting on a read, by URL and the pixels asked for.
     private var pictureWaits: [String: [(NSImage?) -> Void]] = [:]
-    let keepPictures = 32, keepPictureBytes = 96 << 20
-    /// Every picture URL asked of the hub, in order (the self-test counts them).
+    let keepPictures = 64, keepPictureBytes = 128 << 20
+    /// The longer side a copy is decoded at, in points: a card's tile and the like, the picker's pictures side by side.
+    static let tileSide: CGFloat = 640, pageSide: CGFloat = 1440
+    private var wholes: [String: NSImage] = [:]
+    private var wholeOrder: [String] = []
+    private var wholeWaits: [String: [(NSImage?) -> Void]] = [:]
+    let keepWholes = 2
+    /// Every picture URL asked of the hub, in order (the self-test counts them); the whole ones also in `wholeReads`.
     private(set) var pictureReads: [String] = []
+    private(set) var wholeReads: [String] = []
+    /// The pixels and bytes of the copies kept now (the self-test reads them).
+    var keptPictureFacts: [String: (px: Int, bytes: Int)] { pictures.mapValues { ($0.px, $0.bytes) } }
 
-    /// The picture at `path`: at once when it was read before (and `done`
-    /// is not called), else nil, and `done` on the main thread once it is
-    /// read (nil: the hub did not give it). One read at a time per URL.
-    func picture(_ path: String, _ done: @escaping (NSImage?) -> Void) -> NSImage? {
-        if let p = pictures[path] {
-            if pictureOrder.last != path { pictureOrder.removeAll { $0 == path }; pictureOrder.append(path) }
-            return p.img
-        }
-        if pictureWaits[path] != nil { pictureWaits[path]?.append(done); return nil }
-        pictureWaits[path] = [done]
+    /// `side` points in pixels, on the finest screen (2 on a Retina one).
+    static func pixels(_ side: CGFloat) -> Int { Int((side * max(1, NSScreen.screens.map(\.backingScaleFactor).max() ?? 2)).rounded()) }
+
+    /// The picture at `path`, decoded for a view `side` points on its longer
+    /// side at most: at once when it was read before (and `done` is not
+    /// called), else nil, and `done` on the main thread once it is read (nil:
+    /// the hub did not give it). One read at a time per URL and size. A copy
+    /// smaller than asked comes at once, to draw meanwhile, and `done` gets
+    /// the bigger one.
+    func picture(_ path: String, side: CGFloat = HubClient.tileSide, _ done: @escaping (NSImage?) -> Void) -> NSImage? {
+        let need = Self.pixels(side)
+        let have = keptPicture(path)
+        if let h = have, h.px >= need { return h.img }
+        let key = "\(path)#\(need)"
+        if pictureWaits[key] != nil { pictureWaits[key]?.append(done); return have?.img }
+        pictureWaits[key] = [done]
         pictureReads.append(path)
         data(path) { [weak self] d in
-            guard let self else { return }
-            let img = d.flatMap(NSImage.init(data:))
-            if let img { self.keepPicture(path, img) }
-            for f in self.pictureWaits.removeValue(forKey: path) ?? [] { f(img) }
+            guard let d else { self?.pictureLanded(path, key, nil); return }
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let c = Self.decode(d, longest: need)
+                DispatchQueue.main.async { self?.pictureLanded(path, key, c) }
+            }
+        }
+        return have?.img
+    }
+
+    private func pictureLanded(_ path: String, _ key: String, _ c: (img: NSImage, px: Int)?) {
+        var out = c?.img
+        if let c {
+            // One read for a bigger side may have landed first: that one stays, and is the answer.
+            if let h = keptPicture(path), h.px >= c.px { out = h.img } else { keepPicture(path, c.img, px: c.px) }
+        }
+        for f in pictureWaits.removeValue(forKey: key) ?? [] { f(out) }
+    }
+
+    /// The whole picture at `path`, every pixel, for one picture up close:
+    /// as `picture`, at once when it is here, else nil and `done` once read.
+    /// A picture whose copy already holds every pixel is that copy, not read again.
+    func wholePicture(_ path: String, _ done: @escaping (NSImage?) -> Void) -> NSImage? {
+        if let w = wholes[path] {
+            if wholeOrder.last != path { wholeOrder.removeAll { $0 == path }; wholeOrder.append(path) }
+            return w
+        }
+        if let h = keptPicture(path), h.px == Int.max { return h.img }
+        if wholeWaits[path] != nil { wholeWaits[path]?.append(done); return nil }
+        wholeWaits[path] = [done]
+        pictureReads.append(path)
+        wholeReads.append(path)
+        data(path) { [weak self] d in
+            guard let d else { self?.wholeLanded(path, nil); return }
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let c = Self.decode(d, longest: nil)
+                DispatchQueue.main.async { self?.wholeLanded(path, c?.img) }
+            }
         }
         return nil
     }
 
-    /// A picture put in place of the hub's answer for `path` (the self-test's pick pictures).
-    func keepPictureForTest(_ path: String, _ img: NSImage) { keepPicture(path, img) }
+    private func wholeLanded(_ path: String, _ img: NSImage?) {
+        if let img { keepWhole(path, img) }
+        for f in wholeWaits.removeValue(forKey: path) ?? [] { f(img) }
+    }
 
-    private func keepPicture(_ path: String, _ img: NSImage) {
-        // Its pixels' size, decoded (4 bytes a pixel).
-        let px = img.representations.map { $0.pixelsWide * $0.pixelsHigh }.max() ?? 0
-        let bytes = max(px, Int(img.size.width * img.size.height), 1) * 4
+    private func keepWhole(_ path: String, _ img: NSImage) {
+        wholes[path] = img
+        wholeOrder.removeAll { $0 == path }
+        wholeOrder.append(path)
+        while wholeOrder.count > keepWholes { wholes[wholeOrder.removeFirst()] = nil }
+    }
+
+    /// A picture put in place of the hub's answer for `path` (the self-test's pick pictures): its copy and its whole.
+    func keepPictureForTest(_ path: String, _ img: NSImage) { keepPicture(path, img, px: Int.max); keepWhole(path, img) }
+
+    /// The self-test's: every copy let go from the list, as when newer ones pushed them out (views drawing one keep it).
+    func dropPicturesForTest() { pictures = [:]; pictureOrder = []; pictureBytes = 0 }
+
+    /// The copy kept for `path`: from the list, else one a view still draws (back in the list).
+    private func keptPicture(_ path: String) -> (img: NSImage, px: Int)? {
+        if let p = pictures[path] {
+            if pictureOrder.last != path { pictureOrder.removeAll { $0 == path }; pictureOrder.append(path) }
+            return (p.img, p.px)
+        }
+        if let img = stillDrawn.object(forKey: path as NSString), let px = stillDrawnPx[path] {
+            keepPicture(path, img, px: px)
+            return (img, px)
+        }
+        stillDrawnPx[path] = nil
+        return nil
+    }
+
+    /// `px`: the longer side it was decoded at, Int.max when it holds every pixel of the picture.
+    private func keepPicture(_ path: String, _ img: NSImage, px: Int) {
+        // Its pixels, decoded (4 bytes a pixel): its CGImage's, never its representations' (an image made
+        // from a CGImage reports its size in points at 2x there, not the pixels it holds).
+        let n = img.cgImage(forProposedRect: nil, context: nil, hints: nil).map { $0.width * $0.height } ?? Int(img.size.width * img.size.height)
+        let bytes = max(n, 1) * 4
         if let old = pictures[path] { pictureBytes -= old.bytes; pictureOrder.removeAll { $0 == path } }
-        pictures[path] = (img, bytes)
+        pictures[path] = (img, px, bytes)
         pictureOrder.append(path)
         pictureBytes += bytes
+        stillDrawn.setObject(img, forKey: path as NSString)
+        stillDrawnPx[path] = px
         while pictureOrder.count > 1, pictureOrder.count > keepPictures || pictureBytes > keepPictureBytes {
             let gone = pictureOrder.removeFirst()
             pictureBytes -= pictures.removeValue(forKey: gone)?.bytes ?? 0
         }
+        if stillDrawnPx.count > 4 * keepPictures {
+            for k in stillDrawnPx.keys where pictures[k] == nil && stillDrawn.object(forKey: k as NSString) == nil { stillDrawnPx[k] = nil }
+        }
+    }
+
+    /// The picture in `d`, decoded now (off the main thread): at most
+    /// `longest` pixels on its longer side (nil: every pixel), turned as its
+    /// file says, its size in points the whole picture's (its pixels at its
+    /// dpi, as NSImage(data:) gives it). `px` is `longest`, or Int.max when
+    /// the copy holds every pixel of the picture. A picture of more than one
+    /// frame (an animated GIF) is NSImage(data:)'s, whole, as before.
+    static func decode(_ d: Data, longest: Int?) -> (img: NSImage, px: Int)? {
+        let plain = { NSImage(data: d).map { (img: $0, px: Int.max) } }
+        guard let src = CGImageSourceCreateWithData(d as CFData, nil), CGImageSourceGetCount(src) == 1,
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue, let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+              w > 0, h > 0 else { return plain() }
+        let turned = ((props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1) >= 5
+        let dpi = { (k: CFString) -> Double in let v = (props[k] as? NSNumber)?.doubleValue ?? 72; return v > 0 ? v : 72 }
+        var size = NSSize(width: w * 72 / dpi(kCGImagePropertyDPIWidth), height: h * 72 / dpi(kCGImagePropertyDPIHeight))
+        if turned { size = NSSize(width: size.height, height: size.width) }
+        let long = Int(max(w, h))
+        let small = longest.map { $0 < long } ?? false
+        let cg: CGImage?
+        if small || turned {
+            cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: small ? longest! : long,
+                                                              kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        } else {
+            cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        }
+        guard let cg else { return plain() }
+        return (NSImage(cgImage: cg, size: size), small ? longest! : Int.max)
     }
 
     /// POST where the person is (POST /api/opened, hub/server/openon.mjs): bookkeeping that answers

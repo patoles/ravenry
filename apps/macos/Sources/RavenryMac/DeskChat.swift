@@ -50,7 +50,8 @@ final class DeskChat: NSObject {
     /// A session id: its key when it is on the Desk (its chat can open), else nil.
     var keyOf: ((String) -> String?)?
     var onEarlier: ((String) -> Void)?
-    var onPicture: ((NSImage) -> Void)?
+    /// A screenshot pressed: its copy as drawn here, and its URL (the whole picture, read for the larger view).
+    var onPicture: ((NSImage, String) -> Void)?
     /// Read again every few seconds while the session works and the chat is shown.
     var working = false { didSet { if working != oldValue { retime() } } }
     var active = false { didSet { if active != oldValue { retime() } } }
@@ -419,8 +420,9 @@ final class DeskChat: NSObject {
                 th.setAccessibilityLabel(t("desk.chatScreenshot"))
                 th.toolTip = t("desk.chatShowLarger")
                 thumbs["\(id):\(n)"] = th
-                th.onPress = { [weak self, weak th] in if let img = th?.image { self?.log.append("picture \(id):\(n)"); self?.onPicture?(img) } }
-                load(th, "/api/desk/chat/image?key=\(DeskChat.q(key))&ref=\(DeskChat.q(ref))")
+                let u = "/api/desk/chat/image?key=\(DeskChat.q(key))&ref=\(DeskChat.q(ref))"
+                th.onPress = { [weak self, weak th] in if let img = th?.image { self?.log.append("picture \(id):\(n)"); self?.onPicture?(img, u) } }
+                load(th, u)
                 return th
             }
             inside.append(hstack(ts, spacing: 6))
@@ -476,9 +478,10 @@ final class DeskChat: NSObject {
             let th = DeskThumb(height: 64, maxWidth: 120, ring: "you", ringWidth: 1.5)
             th.setAccessibilityLabel(t("desk.chatPicked", ["label": a]))
             th.toolTip = t("desk.chatShowLarger")
-            th.onPress = { [weak self, weak th] in if let img = th?.image { self?.log.append("picture \(id)"); self?.onPicture?(img) } }
+            let u = "/api/checkpoints/\(DeskChat.q(cp))/variants/\(n)"
+            th.onPress = { [weak self, weak th] in if let img = th?.image { self?.log.append("picture \(id)"); self?.onPicture?(img, u) } }
             thumbs["\(id):picked"] = th
-            load(th, "/api/checkpoints/\(DeskChat.q(cp))/variants/\(n)")
+            load(th, u)
             thumb = th
         }
         // The words keep their width beside the picture (wrapped at textW), never cut to "...".
@@ -726,6 +729,11 @@ final class DeskPictureView: Box {
         setAccessibilityLabel(t("desk.chatScreenshot"))
     }
     required init?(coder: NSCoder) { fatalError() }
+    /// What it shows: the thumbnail's copy at first, the whole picture once it is read (the same size in points).
+    var shown: NSImage? {
+        get { iv.image }
+        set { iv.image = newValue; needsLayout = true }
+    }
     override func layout() {
         super.layout()
         let r = bounds.insetBy(dx: 60, dy: 50)

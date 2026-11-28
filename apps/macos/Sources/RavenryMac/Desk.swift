@@ -455,6 +455,8 @@ final class DeskView: Box {
     private(set) var buttons: [String: RButton] = [:]
     private(set) var rows: [String: DeskPress] = [:]
     private(set) var fields: [String: DeskField] = [:]
+    /// A pick call's pictures, "call:<id>:<n>" (read by the self-test).
+    private(set) var tiles: [String: CoverImage] = [:]
     /// The "N of M proven" of each piece of work in Moving, by work (read by the self-test).
     private(set) var provenLabels: [String: NSTextField] = [:]
     /// The replies' previews on the Back to you cards, by card, and the detail's whole reply (read by the self-test).
@@ -582,15 +584,17 @@ final class DeskView: Box {
             return nil
         }
         c.onEarlier = { [weak self] k in self?.openChat(k) }
-        c.onPicture = { [weak self] img in self?.showPicture(img) }
+        c.onPicture = { [weak self] img, u in self?.showPicture(img, whole: u) }
         chat = c
         c.refresh()
     }
 
     /// A screenshot of the chat larger, over the Desk; a press or Esc closes it.
-    func showPicture(_ img: NSImage) {
+    /// `whole`: the picture's URL, read whole (HubClient.wholePicture) to take the copy's place.
+    func showPicture(_ img: NSImage, whole: String? = nil) {
         picture?.removeFromSuperview()
         let p = DeskPictureView(img)
+        if let u = whole, let hub = host?.hub, let w = hub.wholePicture(u, { [weak p] w in if let w { p?.shown = w } }) { p.shown = w }
         p.onClose = { [weak self] in self?.closePicture() }
         p.frame = bounds
         addSubview(p)
@@ -663,7 +667,7 @@ final class DeskView: Box {
         signature = sig
         // The call with the keyboard keeps it when the Desk is drawn again.
         if let fe = window?.firstResponder as? NSTextView, let f = (fe.delegate as AnyObject?) as? DeskField, let k = fields.first(where: { $0.value === f })?.key { focusedCall = k } else { focusedCall = nil }
-        buttons = [:]; rows = [:]; fields = [:]; folds = [:]; detailReply = nil; provenLabels = [:]
+        buttons = [:]; rows = [:]; fields = [:]; tiles = [:]; folds = [:]; detailReply = nil; provenLabels = [:]
         buildTop(st, ws, calls, ds)
         buildTalk()
         nav.set(navAll(st, allWs, allCalls, allDs))
@@ -1019,6 +1023,7 @@ final class DeskView: Box {
                 img.translatesAutoresizingMaskIntoConstraints = false
                 img.heightAnchor.constraint(equalTo: img.widthAnchor, multiplier: 10.0 / 16).isActive = true
                 img.image = host?.hub.picture("/api/checkpoints/\(id)/variants/\(n)?as=png") { [weak img] i in img?.image = i }
+                self.tiles["call:\(id):\(n)"] = img
                 img.toolTip = t("pick.lookTip", ["name": name])
                 img.onClick = { [weak self] in self?.host?.openPicker(id) }
                 let pickB = DK.button(t("desk.pickIt", ["letter": letter]), .primary, big: false) { [weak self] in

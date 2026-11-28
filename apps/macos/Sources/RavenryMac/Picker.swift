@@ -198,10 +198,12 @@ func notePlace(_ s: NSSize, beside ring: NSRect, in area: NSRect, gap: CGFloat =
 }
 
 /// A pick's picture in its pixels: the zoom's sizes and percentages are the picture's own.
+/// Read from its CGImage, never its representations (an image made from a CGImage reports its
+/// size in points at 2x there); a new image when the size changes, the hub's kept one untouched.
 func inPixels(_ img: NSImage) -> NSImage {
-    let px = img.representations.map { NSSize(width: $0.pixelsWide, height: $0.pixelsHigh) }.max { $0.width * $0.height < $1.width * $1.height } ?? .zero
-    if px.width > 0, px.height > 0, img.size != px { img.size = px }
-    return img
+    guard let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil), cg.width > 0, cg.height > 0 else { return img }
+    let px = NSSize(width: cg.width, height: cg.height)
+    return img.size == px ? img : NSImage(cgImage: cg, size: px)
 }
 
 final class PickerView: Box, BackLinked {
@@ -233,7 +235,10 @@ final class PickerView: Box, BackLinked {
     /// The pick's head and pictures (the self-test reads where they are).
     let scroll = StackScroll(spacing: 0, insets: NSEdgeInsetsZero)
     private let foot = Box(fill: nil)
+    /// Each variant's picture as drawn side by side and in the strip (HubClient.picture at its pageSide).
     private var pictures: [Int: NSImage] = [:]
+    /// The picture up close, whole (HubClient.wholePicture): asked for when it is shown, only that one held.
+    private var whole: (n: Int, img: NSImage)?
     /// The picture shown up close in the picker's place, else nil (side by side).
     private(set) var viewing: Int?
     /// The viewer: the gallery's zoom, the ring over its picture, the "% Fit" chip, the strip.
@@ -313,10 +318,11 @@ final class PickerView: Box, BackLinked {
         shownVideos = videos
         if cid != id {
             id = cid; picked = nil; circling = false; region = nil; regionT = nil; pin = ""; editingPin = false; busy = false; error = nil
-            extra.stringValue = ""; pictures = [:]; viewing = nil
+            extra.stringValue = ""; pictures = [:]; whole = nil; viewing = nil
             video.stop()
             let vs = cp["variants"] as? [[String: Any]] ?? []
-            // Read once (HubClient.picture): the card's pictures are drawn here at once. A video's: its first frame.
+            // Read once (HubClient.picture): the card's pictures are drawn here at once, then at the size
+            // drawn here when that is bigger (pageSide); up close, the whole picture. A video's: its first frame.
             for i in 0..<n {
                 if let vp = pickVideoPath(cp, i) {
                     pictures[i] = PickVideos.shared.frame(hub, vp) { [weak self] img in
@@ -328,14 +334,14 @@ final class PickerView: Box, BackLinked {
                     }
                     continue
                 }
-                pictures[i] = hub?.picture(pictureURL(cid ?? "", i)) { [weak self] img in
+                pictures[i] = hub?.picture(pictureURL(cid ?? "", i), side: HubClient.pageSide) { [weak self] img in
                     guard let self, self.id == cid, let img else { return }
-                    self.pictures[i] = inPixels(img)
+                    self.pictures[i] = img
                     if i < self.images.count { self.images[i].image = img }
                     if i < self.thumbs.count { self.thumbs[i].image = img }
-                    if self.viewing == i { self.zoom.show(self.pictureURL(cid ?? "", i), img); self.zoomMoved() }
+                    // Up close, it stands in until the whole picture comes, never after.
+                    if self.viewing == i, self.whole?.n != i { self.zoom.show(self.pictureURL(cid ?? "", i), img); self.zoomMoved() }
                 }
-                if let p = pictures[i] { pictures[i] = inPixels(p) }
             }
         }
         if let a = at, a >= 0, a < n { viewing = a }
@@ -344,6 +350,22 @@ final class PickerView: Box, BackLinked {
     }
 
     private func pictureURL(_ cid: String, _ i: Int) -> String { "/api/checkpoints/\(cid)/variants/\(i)?as=png" }
+
+    /// Picture i whole, in its pixels, for the zoom: at once when it is here, else asked for (the zoom
+    /// takes it in its copy's place when it comes, at the same zoom and place) and nil meanwhile.
+    private func wholePicture(_ cid: String, _ i: Int) -> NSImage? {
+        if let w = whole, w.n == i { return w.img }
+        let u = pictureURL(cid, i)
+        let got = hub?.wholePicture(u) { [weak self] img in
+            guard let self, self.id == cid, let img, self.viewing == i else { return }
+            self.whole = (i, inPixels(img))
+            self.zoom.show(u, self.whole?.img)
+            self.zoomMoved()
+        }
+        guard let got else { return nil }
+        whole = (i, inPixels(got))
+        return whole?.img
+    }
     /// The hub's URL of the video variant n plays (a video, a page that holds one), else nil.
     func videoPath(_ n: Int) -> String? { pickVideoPath(cp, n) }
     /// The video up close plays on while it is on screen only.
@@ -614,7 +636,7 @@ final class PickerView: Box, BackLinked {
             pickRing.region = nil
         } else {
             zoom.isHidden = false
-            zoom.show(pictureURL(cid, i), pictures[i])
+            zoom.show(pictureURL(cid, i), wholePicture(cid, i) ?? pictures[i])
             zoom.picture.setAccessibilityLabel("\(letter(i)). \(name(i))")
             pickRing.frame = zoom.picture.bounds
             pickRing.region = picked == i ? region : nil

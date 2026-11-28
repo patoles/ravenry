@@ -41,7 +41,7 @@ extension SelfTestBoard {
     }
 
     /// What `v` draws now (its own drawing, at once), matched with `pic` as cover: 0 when it draws nothing of it.
-    private func drawsNow(_ v: NSView?, _ pic: NSImage?) -> Double {
+    func drawsNow(_ v: NSView?, _ pic: NSImage?) -> Double {
         guard let v, let pic, v.bounds.width > 20, v.bounds.height > 20, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return 0 }
         v.cacheDisplay(in: v.bounds, to: rep)
         guard let cg = rep.cgImage else { return 0 }
@@ -50,7 +50,7 @@ extension SelfTestBoard {
     }
 
     /// What the window shows where `v` is (the window server's picture), matched with `pic` as cover.
-    private func windowShows(_ v: NSView?, _ pic: NSImage?) -> Double {
+    func windowShows(_ v: NSView?, _ pic: NSImage?) -> Double {
         window.contentView?.layoutSubtreeIfNeeded()
         // In sight first: below a card, the panel's picture is under its fold.
         if let v, v.visibleRect.height < v.bounds.height - 1 { v.scrollToVisible(v.bounds); settle(0.15) }
@@ -65,7 +65,7 @@ extension SelfTestBoard {
     }
 
     /// A new hub state, as the stream delivers one: `f` changes it, the checkpoints kept.
-    private func pushState(_ f: @escaping ([String: Any]) -> [String: Any]) {
+    func pushState(_ f: @escaping ([String: Any]) -> [String: Any]) {
         let cps = board.hub.testCheckpoints
         board.hub.testPatch = f
         board.hub.testCheckpoints = cps

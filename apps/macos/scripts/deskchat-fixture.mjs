@@ -38,9 +38,14 @@ export function png(w, h, paint) {
 }
 
 const inRect = (x, y, x0, y0, w, h) => x >= x0 && x < x0 + w && y >= y0 && y < y0 + h;
-/** A made-up screenshot of the detector's window: a dark window, a title bar, six string meters, one jumping. */
-function meterShot(jumping) {
-  return png(640, 400, (x, y) => {
+/**
+ * A made-up screenshot of the detector's window: a dark window, a title bar, six string meters, one jumping.
+ * `w` x `h`: drawn that big (640 x 400 stretched), as a very large screenshot is (the one after the change,
+ * 3520 x 4600: SelfTestDeskChat.swift reads it as a thumbnail's copy and whole when shown larger).
+ */
+function meterShot(jumping, w = 640, h = 400) {
+  return png(w, h, (X, Y) => {
+    const x = Math.floor((X * 640) / w), y = Math.floor((Y * 400) / h);
     if (y < 28) return inRect(x, y, 14, 9, 10, 10) ? [236, 95, 88] : inRect(x, y, 30, 9, 10, 10) ? [245, 190, 80] : inRect(x, y, 46, 9, 10, 10) ? [98, 197, 84] : [44, 46, 52];
     if (inRect(x, y, 24, 48, 200, 18)) return [205, 208, 214];
     for (let i = 0; i < 6; i++) {
@@ -132,7 +137,7 @@ export function deskChatHistory({ file, sid, cwd }) {
   said('The low E jumps because its block is too short: at 2048 samples a low E fits only a few waves, so its pitch wobbles. A longer block for the low strings fixes that.');
   done();
   clock += 9 * MIN;
-  you('', [meterShot(false)]);
+  you('', [meterShot(false, 3520, 4600)]);
   bash('Use a longer block for the two low strings', 'node tools/check.js low-e --block 8192');
   bash('Commit the longer block', 'git commit -am "A longer block for the low strings"', '[main 5d6e7f8] A longer block for the low strings');
   said('That screenshot is after the change: the low E holds still now. The longer block is committed.');

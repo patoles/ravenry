@@ -70,6 +70,7 @@ extension SelfTestBoard {
         case "answers": screenAnswers()
         case "pickzoom": screenPickZoom()
         case "pickvideo": screenPickVideo()
+        case "pickbig": screenPickBig()
         case "restart": screenRestart()
         case "palette": screenPalette()
         case "palette2": screenPalette2()
