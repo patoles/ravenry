@@ -315,6 +315,8 @@ extension SelfTestBoard {
         if let b = d.buttons["staleToggle"] { pressDesk(b) }
         check("desk_stale_folded_again", wait(3) { stale.allSatisfy { d.rows["session:\($0)"] == nil } })
 
+        // Nothing in the middle column cut at its edge, at the least width and with the chat panel open (SelfTestDeskFit.swift).
+        deskFit(d, chord)
         // A session selected: what it is, its Now line, why it cannot be accepted, Give it a done-when (one line), its context.
         // Its own press: a click on the gap between a working row's lines, in a window that is not key (off screen it
         // never is), only brings the window forward.

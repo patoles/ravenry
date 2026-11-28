@@ -148,9 +148,9 @@ enum DK {
     }
     /// A project's name as a tag on a piece of work.
     static func tag(_ s: String) -> NSView {
-        let b = boxed(fixedLabel(s, Fonts.pt(11.5, .medium), "tx2"), fill: "card2", radius: 5, insets: NSEdgeInsets(top: 2, left: 7, bottom: 2, right: 7))
+        let b = boxed(tagWords(s, Fonts.pt(11.5, .medium), "tx2"), fill: "card2", radius: 5, insets: NSEdgeInsets(top: 2, left: 7, bottom: 2, right: 7))
         b.setContentHuggingPriority(.required, for: .horizontal)
-        b.setContentCompressionResistancePriority(.required, for: .horizontal)
+        b.setContentCompressionResistancePriority(givesTag, for: .horizontal)
         return b
     }
     // The project is a card's or a line's headline, the title the grey line under it (the person, 2026-11-28: "the Project
@@ -158,15 +158,43 @@ enum DK {
 
     /// A line's head: its mark, the project bold, then `rest` on that row; the title on a line under it, in grey.
     static func leadRow(_ dot: NSView?, project: String, title: String, rest: [NSView?], spacing: CGFloat = 10, titleInset: CGFloat = 18) -> NSView {
-        let top = hstack([dot, fixedLabel(project, Fonts.pt(14.5, .bold), "tx")] + rest, spacing: spacing)
+        let top = hstack([dot, headline(project, 14.5)] + rest, spacing: spacing)
         let under = hstack([yields(label(title, Fonts.pt(13), "tx2"))], spacing: 0, insets: NSEdgeInsets(top: 0, left: dot == nil ? 0 : titleInset, bottom: 0, right: 0))
         return vstack([top, under], spacing: 2)
     }
     /// The project on a card's top row: its name, bold, the card's headline. Whole, but never holding a column
     /// narrower than the title under it.
     static func cardProject(_ project: String) -> NSView {
-        let l = fixedLabel(project, Fonts.pt(16, .bold), "tx")
+        let l = headline(project, 16)
         l.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return l
+    }
+    // What gives way in a row of the middle column, so a row is never wider than the column (its right-hand controls,
+    // Open its chat, a time, a model, a button, keep their whole width): first its words (a Now line, a title), then a
+    // work's title in a tag or a chip, then when, then the project, each cut with an ellipsis, its whole text the tooltip.
+    static let givesTag = NSLayoutConstraint.Priority(700), givesWhen = NSLayoutConstraint.Priority(720), givesProject = NSLayoutConstraint.Priority(750)
+    /// A project's name in bold, a line's or a card's headline: whole while the row has the room, cut last.
+    static func headline(_ project: String, _ size: CGFloat) -> NSTextField {
+        let l = label(project, Fonts.pt(size, .bold), "tx")
+        l.setContentHuggingPriority(.required, for: .horizontal)
+        l.setContentCompressionResistancePriority(givesProject, for: .horizontal)
+        l.toolTip = project
+        return l
+    }
+    /// Words that keep their width while the row has the room (when, a call's time), cut before the project.
+    static func when(_ s: String, _ c: String = "tx2", _ size: CGFloat = 12, _ w: NSFont.Weight = .regular) -> NSTextField {
+        let l = label(s, Fonts.pt(size, w), c)
+        l.setContentHuggingPriority(.required, for: .horizontal)
+        l.setContentCompressionResistancePriority(givesWhen, for: .horizontal)
+        l.toolTip = s
+        return l
+    }
+    /// A label in a tag or chip that gives way (a work's title): the box around it gives way with it.
+    static func tagWords(_ s: String, _ font: NSFont, _ c: String) -> NSTextField {
+        let l = label(s, font, c)
+        l.setContentHuggingPriority(.required, for: .horizontal)
+        l.setContentCompressionResistancePriority(givesTag, for: .horizontal)
+        l.toolTip = s
         return l
     }
     /// A title on a card, under its project: the second text colour.
@@ -181,10 +209,10 @@ enum DK {
     }
     /// "waits on <work>": a piece of work that waits on another.
     static func waitsChip(_ title: String) -> NSView {
-        let b = boxed(hstack([Icon("clock", "wait", size: 11), fixedLabel(t("desk.waitsOn", ["title": title]), Fonts.pt(11.5, .medium), "wait")], spacing: 4),
+        let b = boxed(hstack([Icon("clock", "wait", size: 11), tagWords(t("desk.waitsOn", ["title": title]), Fonts.pt(11.5, .medium), "wait")], spacing: 4),
                       fill: nil, ring: "wait", radius: 5, insets: NSEdgeInsets(top: 2, left: 6, bottom: 2, right: 7))
         b.setContentHuggingPriority(.required, for: .horizontal)
-        b.setContentCompressionResistancePriority(.init(700), for: .horizontal)
+        b.setContentCompressionResistancePriority(givesTag, for: .horizontal)
         b.setAccessibilityElement(true)
         b.setAccessibilityLabel(t("desk.waitsOn", ["title": title]))
         return b
@@ -477,6 +505,8 @@ final class DeskView: Box {
     private let traceBar = DeskPress(fill: "term-bg", ring: "sheet-ring", radius: 16)
     let talk = Box()
     private var detail: Box?
+    /// The panel beside the column, where it lies (read by the self-test).
+    var detailFrame: NSRect? { detail?.frame }
     private var signature = ""
     /// What the person typed in a call's field, by call (kept across a new state).
     private var drafts: [String: String] = [:]
@@ -501,6 +531,15 @@ final class DeskView: Box {
     /// The checkpoint cards built for a secret or a drive, kept per call as the panel keeps them.
     private var cardUI: [String: CardUI] = [:]
     static let barH: CGFloat = 64, pad: CGFloat = 28
+    /// The middle column's least width: a Moving line with its project, its tags, Open its chat, its time and model.
+    static let mainMin: CGFloat = 440
+    /// The panel's least width: narrower than its own when the window has not the room beside the column.
+    static let detailMin: CGFloat = 380
+    /// The window's least content width while the Desk shows: the column at its least beside the panel at its least,
+    /// the projects column folded away for them (wider than the column at its least beside the projects column).
+    static let minWidth: CGFloat = pad + 4 + mainMin + 20 + detailMin + 24
+    /// Where the column starts beside the projects column.
+    private static let navX: CGFloat = pad + 4 + 260 + pad
 
     init() {
         super.init(fill: "win")
@@ -526,17 +565,34 @@ final class DeskView: Box {
         top.frame = NSRect(x: 0, y: 0, width: W, height: DeskView.barH)
         let nw: CGFloat = 260
         let talkH: CGFloat = 46
+        let cols = columns(W)
+        nav.isHidden = !cols.nav; talk.isHidden = !cols.nav
         talk.frame = NSRect(x: p + 4, y: H - p - talkH, width: nw, height: talkH)
         nav.frame = NSRect(x: p + 4, y: y0, width: nw, height: max(10, H - y0 - p - (talkH > 0 ? talkH + 12 : 0)))
-        let dw: CGFloat = detailShown ? detailW : 0
+        let dw = cols.dw
         if let d = detail { d.frame = NSRect(x: W - dw - 24, y: DeskView.barH + 20, width: dw, height: max(10, H - DeskView.barH - 44)) }
+        // The chat drawn at the panel's width, as narrowed.
+        if let c = chat, panelTab == .chat, detail != nil, dw > 0, c.width != DeskView.chatWidth(dw) { c.width = DeskView.chatWidth(dw); c.render(force: true) }
         picture?.frame = bounds
-        let x0 = p + 4 + nw + p
-        // Beside the detail: 20 between them; else to the right margin.
-        let mw = max(200, dw > 0 ? W - 24 - dw - 20 - x0 : W - x0 - p - 4)
+        let x0 = cols.nav ? DeskView.navX : p + 4
+        // Beside the detail: 20 between them; else to the right margin. Never past either (a window under the Desk's
+        // least width, only for a moment, as it grows to it).
+        let mw = max(1, dw > 0 ? W - 24 - dw - 20 - x0 : W - x0 - p - 4)
         traceBar.frame = NSRect(x: x0, y: H - p - 54, width: mw, height: 54)
         main.frame = NSRect(x: x0, y: y0, width: mw, height: max(10, traceBar.frame.minY - 18 - y0))
     }
+
+    /// The columns at a width: the panel at its own width while the column keeps its least beside it, else narrowed
+    /// down to its least; past that the projects column folds away (the switcher in the top bar still picks a project).
+    private func columns(_ W: CGFloat) -> (nav: Bool, dw: CGFloat) {
+        guard detailShown else { return (true, 0) }
+        let least = min(detailW, DeskView.detailMin)
+        let room = W - DeskView.navX - 20 - 24 - DeskView.mainMin
+        if room >= least { return (true, min(detailW, room)) }
+        return (false, min(detailW, max(least, W - (DeskView.pad + 4) - 20 - 24 - DeskView.mainMin)))
+    }
+    /// The chat's width in a panel this wide (the card's padding and the chat's own margin).
+    static func chatWidth(_ panel: CGFloat) -> CGFloat { panel - 36 - 12 }
 
     // MARK: what it shows
 
@@ -1012,7 +1068,7 @@ final class DeskView: Box {
         // Asked by a session of no piece of work: a dashed "session" tag, and the session it came from.
         let fromSession: String? = work == nil ? (cp["projectId"] as? String).flatMap { pid in (cp["surfaceId"] as? String).flatMap { st.find("\(pid)/\($0)")?.session.topic } } : nil
         let tagRow: (NSView) -> NSView = { meta in hstack([DK.cardProject(pname), fromSession != nil ? DK.dashTag(t("desk.sessionTag")) : nil, spring(), meta], spacing: 8) }
-        let meta = fixedLabel(work != nil && work!.checks.contains(where: { ($0["state"] as? String) != "proven" }) ? t("desk.blocksDoneWhen", ["time": when]) : when, Fonts.pt(12), "tx2")
+        let meta = DK.when(work != nil && work!.checks.contains(where: { ($0["state"] as? String) != "proven" }) ? t("desk.blocksDoneWhen", ["time": when]) : when)
         var items: [NSView?] = []
         let isBusy = busy.contains(id)
         switch kind {
@@ -1040,7 +1096,7 @@ final class DeskView: Box {
             let ok = DK.button(t("desk.approve"), .primary, big: false) { [weak self] in self?.answer(id, ["approve": true], said: t("desk.approve")) }
             deny.isEnabled = !isBusy; ok.isEnabled = !isBusy
             buttons["call:\(id):deny"] = deny; buttons["call:\(id):approve"] = ok
-            items.append(hstack([fromSession.map { DK.small(t("desk.from") + " " + $0, "tx3", 12.5) }, spring(), deny, ok], spacing: 8))
+            items.append(hstack([fromSession.map { yields(label(t("desk.from") + " " + $0, Fonts.pt(12.5), "tx3")) }, spring(), deny, ok], spacing: 8))
         case "pick":
             items.append(hstack([DK.cardProject(pname), label(headQ, Fonts.pt(14.5, .semibold)), spring(), meta], spacing: 8))
             let vs = cp["variants"] as? [[String: Any]] ?? []
@@ -1086,8 +1142,8 @@ final class DeskView: Box {
                 items.append(c)
             }
         }
-        if let wk = work { items.append(hstack([fixedLabel(t("desk.forWork"), Fonts.pt(12), "tx3"), RButton(wk.title, .link) { [weak self] in self?.select(work: wk.id) }.sizedText(12), spring()], spacing: 4)) }
-        else if let f = fromSession, kind != "approve" { items.append(hstack([DK.small(t("desk.from") + " " + f, "tx3", 12.5), spring()], spacing: 0)) }
+        if let wk = work { items.append(hstack([fixedLabel(t("desk.forWork"), Fonts.pt(12), "tx3"), workLink(wk), spring()], spacing: 4)) }
+        else if let f = fromSession, kind != "approve" { items.append(hstack([yields(label(t("desk.from") + " " + f, Fonts.pt(12.5), "tx3")), spring()], spacing: 0)) }
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         let c = DK.card(items + [DK.filler()], spacing: 10, fill: "sheet", ring: "you", ringWidth: 1.5, radius: 14, pad: 14)
         c.setAccessibilityElement(false)
@@ -1119,9 +1175,17 @@ final class DeskView: Box {
             }
             items.append(field(key, t("desk.sayInWords")) { [weak self] s in self?.answerGate(wk, ["text": s], said: s) })
         }
-        items.append(hstack([fixedLabel(t("desk.forWork"), Fonts.pt(12), "tx3"), RButton(wk.title, .link) { [weak self] in self?.select(work: wk.id) }.sizedText(12), spring()], spacing: 4))
+        items.append(hstack([fixedLabel(t("desk.forWork"), Fonts.pt(12), "tx3"), workLink(wk), spring()], spacing: 4))
         let c = DK.card(items + [DK.filler()], spacing: 10, fill: "sheet", ring: "you", ringWidth: 1.5, radius: 14, pad: 14)
         return pressable(c, key: key) { [weak self] in self?.select(work: wk.id) }
+    }
+
+    /// "for <work>": the work's title as a link, cut with an ellipsis before it would go past its card.
+    private func workLink(_ wk: HubWork) -> RButton {
+        let b = RButton(wk.title, .link) { [weak self] in self?.select(work: wk.id) }.sizedText(12)
+        b.setContentCompressionResistancePriority(DK.givesTag, for: .horizontal)
+        b.toolTip = wk.title
+        return b
     }
 
     private func field(_ key: String, _ placeholder: String, submit: ((String) -> Void)?) -> NSView {
@@ -1150,7 +1214,6 @@ final class DeskView: Box {
         if let wo = w.waitsOn { sub.append(DK.waitsChip(wo.title)) }
         sub.append(spring())
         let tl = DK.cardTitle(w.title)
-        tl.setContentCompressionResistancePriority(.required, for: .horizontal)
         let b = boxed(hstack([DK.dot("ok"), vstack([DK.cardProject(w.projectName), tl, hstack(sub, spacing: 8)], spacing: 3), spring(), accept], spacing: 10),
                       fill: "sheet", ring: selected == w.id ? "tx3" : "sheet-ring", radius: 14, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
         return pressable(b, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
@@ -1291,10 +1354,10 @@ final class DeskView: Box {
         let tag: NSView = x.work.flatMap { st.work($0) }.map { DK.tag($0.title) } ?? DK.dashTag(t(x.program ? "desk.programTag" : "desk.sessionTag"))
         // Asked for its done-when and not answered yet (the desk5 picture A1): that, in blue, in place of when.
         if let d = askingDraft(x) {
-            let w = hstack([DK.dot("work", 7), DK.small(t("desk.draftingAsked", ["ago": DK.ago(d.askedAt)]), "work", 12, .medium)], spacing: 5)
+            let w = hstack([DK.dot("work", 7), DK.when(t("desk.draftingAsked", ["ago": DK.ago(d.askedAt)]), "work", 12, .medium)], spacing: 5)
             return hstack([DK.cardProject(x.projectName), tag, w, spring(), open], spacing: 8)
         }
-        return hstack([DK.cardProject(x.projectName), tag, DK.small(when, "you", 12, .medium), spring(), open], spacing: 8)
+        return hstack([DK.cardProject(x.projectName), tag, DK.when(when, "you", 12, .medium), spring(), open], spacing: 8)
     }
 
     /// The ask for its done-when, while the session drafts it (not answered, not stopped).
@@ -1393,7 +1456,7 @@ final class DeskView: Box {
         let words = x.question ?? x.waitsWith ?? t("desk.choiceOpen")
         let open = RButton(t("desk.openItsChat"), .link) { [weak self] in self?.log.append("open chat \(x.key)"); self?.openChat(x.key) }.sizedText(12.5)
         buttons["chat:\(x.key)"] = open
-        var items: [NSView?] = [hstack([DK.cardProject(x.projectName), DK.dashTag(t("desk.sessionTag")), DK.small(when, "you", 12, .medium), spring(), hstack([Icon("ask", "link", size: 12), open], spacing: 5)], spacing: 8),
+        var items: [NSView?] = [hstack([DK.cardProject(x.projectName), DK.dashTag(t("desk.sessionTag")), DK.when(when, "you", 12, .medium), spring(), hstack([Icon("ask", "link", size: 12), open], spacing: 5)], spacing: 8),
                                 DK.text(words, 14.5, "tx", .semibold)]
         // A dialog's own lines (its tool, the command, the file): what the person says yes or no to.
         if let lines = x.raw["dialog"] as? [String], !lines.isEmpty {
@@ -1622,7 +1685,7 @@ final class DeskView: Box {
         }
         let c: DeskChat
         if let have = chat, have.key == x.key { c = have } else { attachChat(x.key, lastReply: false); c = chat! }
-        let w: CGFloat = detailW - 36 - 12
+        let w = DeskView.chatWidth(columns(bounds.width).dw)
         if c.width != w { c.width = w; c.render(force: true) }
         let key = "say:\(x.key)"
         let isBusy = busy.contains(key) || busy.contains("stop:\(x.key)")

@@ -439,6 +439,20 @@ final class RButton: NSButton, Hovers {
         if kind == .link { return NSSize(width: ceil(t.width) + (external ? 17 : 0), height: ceil(t.height)) }
         return NSSize(width: ceil(t.width) + (small ? 20 : 26) + (lead == nil && leadView == nil ? 0 : 20) + (external ? 17 : 0), height: small ? 28 : 32)
     }
+    /// A button of words (not a link, an icon or one with a picture before its words): wraps them when narrower.
+    private var wrapsNarrow: Bool { kind != .link && iconView == nil && lead == nil && leadView == nil && !external }
+    /// Its words' sides inside it.
+    private var pad: CGFloat { small ? 20 : 26 }
+    /// The height its words need at a width narrower than they are, wrapped (FlowRow: a button wider than its row).
+    func height(for w: CGFloat) -> CGFloat {
+        guard wrapsNarrow, w < intrinsicContentSize.width else { return intrinsicContentSize.height }
+        let r = attributedTitle.boundingRect(with: NSSize(width: max(1, w - pad), height: 10000), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        return max(intrinsicContentSize.height, ceil(r.height) + 14)
+    }
+    /// Every word of its title drawn: as wide as its words, or wrapped in the height they need.
+    var showsWholeTitle: Bool {
+        iconView != nil || bounds.width + 0.5 >= intrinsicContentSize.width || (wrapsNarrow && bounds.height + 0.5 >= height(for: bounds.width))
+    }
     @objc private func fire() { run?() }
     // The keyboard's ring (A11Y-004): the button's own rounded shape, whatever its kind draws.
     override var focusRingMaskBounds: NSRect { bounds }
@@ -472,6 +486,25 @@ final class RButton: NSButton, Hovers {
         guard iconView == nil else { return }
         let t = attributedTitle
         let s = t.size()
+        // A button given less than its words (a long answer in a row of buttons, as wide as the row): its words wrapped,
+        // all of them, on as many lines as height(for:) gave it.
+        if wrapsNarrow, s.width > bounds.width - pad + 0.5 {
+            let m = NSMutableAttributedString(attributedString: t)
+            let ps = NSMutableParagraphStyle(); ps.lineBreakMode = .byWordWrapping; ps.alignment = .center
+            m.addAttribute(.paragraphStyle, value: ps, range: NSRange(location: 0, length: m.length))
+            let tw = max(1, bounds.width - pad)
+            let h = ceil(m.boundingRect(with: NSSize(width: tw, height: 10000), options: [.usesLineFragmentOrigin, .usesFontLeading]).height)
+            m.draw(with: NSRect(x: pad / 2, y: (bounds.height - h) / 2, width: tw, height: h), options: [.usesLineFragmentOrigin, .usesFontLeading])
+            return
+        }
+        // Given less than its words (a link that gives way in its row): cut with an ellipsis, never drawn past its edge.
+        if lead == nil, s.width > bounds.width + 0.5 {
+            let m = NSMutableAttributedString(attributedString: t)
+            let ps = NSMutableParagraphStyle(); ps.lineBreakMode = .byTruncatingTail
+            m.addAttribute(.paragraphStyle, value: ps, range: NSRange(location: 0, length: m.length))
+            m.draw(with: NSRect(x: 0, y: (bounds.height - s.height) / 2, width: bounds.width, height: s.height), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            return
+        }
         guard lead != nil, let img = image else { t.draw(at: NSPoint(x: (bounds.width - s.width) / 2, y: (bounds.height - s.height) / 2)); return }
         let x0 = (bounds.width - s.width - 20) / 2
         img.draw(in: NSRect(x: x0, y: (bounds.height - 14) / 2, width: 14, height: 14), from: .zero, operation: .sourceOver, fraction: isEnabled ? 1 : 0.5, respectFlipped: true, hints: nil)

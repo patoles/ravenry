@@ -54,6 +54,8 @@ extension Board {
         desk.isHidden = false
         root.desk = desk
         if desk.superview !== root { root.addSubview(desk) }
+        // The window no narrower than the Desk's least width while it shows (grown to it), so nothing in its columns is cut.
+        ws.minWidthFloor = DeskView.minWidth
         desk.frame = root.bounds
         desk.autoresizingMask = [.width, .height]
         root.needsLayout = true
@@ -69,6 +71,7 @@ extension Board {
         prefs?.set(false, forKey: "deskShown")
         closeNewWork()
         desk.isHidden = true
+        ws.minWidthFloor = 0
         note("desk: board in front (\(why))")
         if let v = ws.focusedView, !showingMiddleNow { ws.window.makeFirstResponder(v) } else { ws.window.makeFirstResponder(nil) }
         render(force: true)

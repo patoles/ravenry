@@ -430,7 +430,8 @@ final class FlowRow: Flipped {
         func flow(_ vs: [NSView], _ ss: [NSSize]) {
             var cur: [(NSView, NSSize)] = [], x: CGFloat = 0
             for (v, s0) in zip(vs, ss) {
-                let s = NSSize(width: min(s0.width, w), height: s0.height)
+                // Wider than the row: as wide as it, a button's words wrapped in the height they need there.
+                let s = s0.width > w ? NSSize(width: w, height: max(s0.height, ceil((v as? RButton)?.height(for: w) ?? s0.height))) : s0
                 if !cur.isEmpty && x + s.width > w { lines.append(cur); cur = []; x = 0 }
                 cur.append((v, s)); x += s.width + gap
             }

@@ -1370,7 +1370,15 @@ final class Workspace: NSObject {
     /// least its smallest grid (40 x 10) under its header, or in a split
     /// each pane 160 pt across and its header and that grid high, as the
     /// Electron app's; the strip above.
+    /// A least width for the window over the terminal's (the Desk's, while it shows: DeskView.minWidth).
+    var minWidthFloor: CGFloat = 0 { didSet { if minWidthFloor != oldValue { updateMinSize() } } }
+
     func minContentSize() -> NSSize {
+        let m = terminalMinContentSize()
+        return NSSize(width: max(m.width, minWidthFloor), height: m.height)
+    }
+
+    private func terminalMinContentSize() -> NSSize {
         guard let t = active, let v = boxes[t.host]?.term else { return NSSize(width: 400, height: 200) }
         let one = v.minContentSize
         var m = NSSize(width: one.width, height: one.height + Design.headHeight)
@@ -1383,7 +1391,14 @@ final class Workspace: NSObject {
         return NSSize(width: m.width, height: m.height + Design.stripHeight)
     }
 
-    func updateMinSize() { focusedView?.updateMinSize() }
+    func updateMinSize() {
+        if let v = focusedView { v.updateMinSize(); return }
+        // No terminal in front (no tab open): the window's least width all the same, grown to it.
+        let m = minContentSize()
+        window.contentMinSize = m
+        let c = window.contentRect(forFrameRect: window.frame).size
+        if c.width < m.width { var f = window.frame; f.size.width += m.width - c.width; window.setFrame(f, display: true) }
+    }
 
     // MARK: the daemon's events
 
