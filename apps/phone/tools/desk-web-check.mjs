@@ -72,7 +72,8 @@
 // - every page ending in a foot (a chat, a Trace, a Live screen, short or
 //   long) leaves the same room under its last words as the eye sees it
 //   (app.css --dk-end, 32 px, give or take 6) to its box, its foot or the
-//   bottom bar, nothing under them, nothing more to scroll.
+//   bottom bar, nothing under them, nothing more to scroll; the planning
+//   conversation the same over its pinned bar, with a file's chip or without.
 // Pictures in OUT: the Desk at 412 (its screens, top to bottom), answered,
 // accepted, the chat, unfolded at 750 and 690; Trace at 412: its top, a
 // call opened, its foot; Live screen at 412: a cmux tab's, a long
@@ -839,6 +840,36 @@ try {
       check(`${name}_line_opens_its_live_screen`, !!key && (!want || key === `s:${want}`) && !!on && !!back, JSON.stringify({ key, on, back, lastG, y0 }));
       await sleep(400);
     }
+    await c.close();
+  }
+  // ---------------------------------------------------------------- The planning conversation (a chat too)
+  // Its last words (the plan's Always on box) --dk-end over the line of its pinned bar (the chat box, Write it yourself,
+  // Start), with a file's chip in the bar too, nothing under the bar, nothing more to scroll. The draft is the hub's
+  // answer stood in by the page's own route (drafting one calls a model).
+  {
+    const draft = { mode: 'new', title: 'Snappier jump', goal: 'Make the jump feel snappier', refs: [], questions: [], marks: {}, busy: null, error: null, canStart: true,
+      thread: ['Make the jump feel snappier on the phone.', 'I read the brief and the input code. The jump waits for the touch to end, which adds about 80 ms. I can start it on touch down.', 'Keep the double jump as it is.', 'Revised. The double jump stays; only the first jump starts on touch down.'].map((text, i) => ({ who: i % 2 ? 'claude' : 'you', text, revised: i === 3 })),
+      steps: ['Start the jump on touch down', 'Tie the height to how long the finger stays', 'The jump test passes on the phone size'].map((text, i) => ({ id: `s${i + 1}`, kind: 'do', text, detail: '', arms: [], choices: [] })) };
+    const { c, p: pp } = await opened(412, 915);
+    await pp.route('**/api/plan/draft?*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, draft }) }));
+    await pp.evaluate(() => { location.hash = '#/projects'; });
+    await sleep(500);
+    await pp.evaluate(() => { const b = document.createElement('button'); b.dataset.act = 'plan-new'; b.dataset.pid = 'jump-game'; document.body.appendChild(b); b.click(); b.remove(); });
+    const up = await until(() => pp.evaluate(() => document.getElementById('mc').classList.contains('planning') && !!document.querySelector('#plan-phone .cv-pbar')), 8000);
+    const planEnd = async () => { await pp.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await sleep(400); return pp.evaluate(() => {
+      const kids = [...document.querySelectorAll('#plan-phone .body > *')].filter((e) => e.getBoundingClientRect().height > 0);
+      const last = kids[kids.length - 1].getBoundingClientRect(), bar = document.querySelector('#plan-phone .cv-pbar').getBoundingClientRect();
+      return { gap: Math.round(bar.top - 1 - last.bottom), last: kids[kids.length - 1].className, lastBottom: Math.round(last.bottom), barTop: Math.round(bar.top), barBottom: Math.round(bar.bottom), vh: innerHeight, more: Math.round(document.documentElement.scrollHeight - innerHeight - window.scrollY), chips: document.querySelectorAll('#plan-phone .cv-pbar .pl-chips .chip').length };
+    }); };
+    const planOk = (m) => endGapOk(m.gap) && m.lastBottom <= m.barTop && m.barBottom === m.vh && m.more <= 1;
+    const pe = up && await planEnd();
+    check('plan_chat_last_words_just_over_its_bar', !!pe && planOk(pe) && pe.last === 'wr-rule' && !pe.chips, JSON.stringify(pe));
+    await shot(pp, 'plan-412-end');
+    if (up) await pp.setInputFiles('#plan-phone input[data-plfile="chat"]', { name: 'snappy-jump.png', mimeType: 'image/png', buffer: fs.readFileSync(path.join(APP, 'tools', 'agent-glyphs.txt')) });
+    const chipped = up && await until(() => pp.evaluate(() => document.querySelectorAll('#plan-phone .cv-pbar .pl-chips .chip').length > 0), 8000);
+    const pf = chipped && await planEnd();
+    check('plan_chat_with_a_file_just_over_its_bar', !!pf && planOk(pf) && pf.chips === 1 && pf.barTop < pe.barTop, JSON.stringify({ pf, pe }));
+    await shot(pp, 'plan-412-end-file');
     await c.close();
   }
   await c412.close();

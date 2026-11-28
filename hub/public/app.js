@@ -5413,6 +5413,17 @@ function plSheetHtml(p, d, phone) {
 <div class="sheet-foot">${d.mode === 'change' ? '<span></span>' : '<button class="linkish cv-own" data-pl="own-restart">Write the plan yourself</button>'}<span style="flex: 1"></span><span class="t2" style="font-size: 12.5px; line-height: 1.4; text-align: right; max-width: 380px">${esc(plFootNote(d))}</span>${plStartBtn(d)}</div></div></div>`;
 }
 
+// The phone's planning page leaves its pinned bar's height (it grows with chips and a longer line) and --dk-end
+// (app.css) under its last words: the bar's height, kept on the page as --cv-pbar-h.
+const plBarSize = typeof ResizeObserver === 'function' ? new ResizeObserver((es) => { for (const e of es) $('#plan-phone').style.setProperty('--cv-pbar-h', `${Math.ceil(e.target.getBoundingClientRect().height)}px`); }) : null;
+function plBarWatch(host) {
+  const b = host.querySelector('.cv-pbar');
+  if (plBarSize) plBarSize.disconnect();
+  if (!b) return;
+  host.style.setProperty('--cv-pbar-h', `${Math.ceil(b.getBoundingClientRect().height)}px`);
+  if (plBarSize) plBarSize.observe(b);
+}
+
 function drawPlanSheet(first = false) {
   const p = project(pl.pid);
   if (!p) { closePlanSheet(); return; }
@@ -5425,6 +5436,7 @@ function drawPlanSheet(first = false) {
   const top = scroller ? scroller.scrollTop : 0;
   other.innerHTML = '';
   host.innerHTML = plSheetHtml(p, pl.draft, phone);
+  if (phone) plBarWatch(host);
   const was = $('#mc').classList.contains('planning');
   $('#mc').classList.toggle('planning', phone);
   if (was !== phone) renderPhoneNav();
