@@ -350,11 +350,20 @@ export function serviceSpec(opts: { execPath: string; staged: Staged; env?: Env;
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /**
- * The launchd agent. ProcessType is Standard, not Background: macOS slows
- * a Background job (CPU, disk, timers) on a busy Mac, and the hub ran 20 to
- * 40 times slower than in a terminal (its first tick 4.7 s, its first
- * process list 9 s after start; 2026-11-07), and a daemon it starts hands
- * that on to every pane, the assistants' sessions included.
+ * The launchd agent. ProcessType is Interactive: the hub is the server
+ * every Ravenry window and the phone wait on. A Background job is slowed
+ * (CPU, disk, timers) on a busy Mac: the hub ran 20 to 40 times slower than
+ * in a terminal (its first tick 4.7 s, its first process list 9 s after
+ * start; 2026-11-07). A Standard job is still spawned as a standard daemon,
+ * under the utility QoS ceiling: priority 20, its file reads throttled,
+ * below every app and every session the person runs (31). On a Mac at a
+ * load of 80 to 120 (2026-11-28) the hub's main thread was held for a third
+ * of its life while it ran almost nothing (stall lines "held 1335 ms ... it
+ * ran 8 ms", even while idle), the Desk's chat took 5 to 9 s to answer and
+ * 0.1.88's first state came 36.7 s after start; the same hub on the same
+ * data and load, without the ceiling, built it in 3.2 s
+ * (hub/tools/busy-mac-test.mjs, --clamp for the ceiling). A daemon the hub
+ * starts hands its priority on to every pane, the sessions included.
  */
 export function plistText(spec: ServiceSpec): string {
   const env = { ELECTRON_RUN_AS_NODE: '1', ...spec.env };
@@ -387,7 +396,7 @@ ${envXml}
   <key>ThrottleInterval</key>
   <integer>30</integer>
   <key>ProcessType</key>
-  <string>Standard</string>
+  <string>Interactive</string>
   <key>AbandonProcessGroup</key>
   <true/>
   <key>StandardOutPath</key>
