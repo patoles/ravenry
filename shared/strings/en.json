@@ -2141,5 +2141,21 @@
   "ptrace.loading": "Reading what it did",
   "ptrace.cantRead": "What it did cannot be read.",
   "ptrace.notHere": "Ravenry reads what a session did from its transcript on this Mac, and this one runs on {machine}. Its live screen shows it.",
-  "ptrace.notClaude": "Ravenry reads what a session did from a Claude Code transcript, and this session has none. Its live screen shows it."
+  "ptrace.notClaude": "Ravenry reads what a session did from a Claude Code transcript, and this session has none. Its live screen shows it.",
+  "plive.label": "Live screen",
+  "plive.backToTrace": "Back to its Trace",
+  "plive.loading": "Reading the screen",
+  "plive.cantRead": "The screen cannot be read.",
+  "plive.notRead": "Not read yet.",
+  "plive.nothing": "Nothing on screen yet.",
+  "plive.noScreen": "This session runs where Ravenry cannot read its screen.",
+  "plive.notUpdating": "Not updating: {why}",
+  "plive.screenOf": "The screen of {project}'s session",
+  "plive.backToNow": "Back to now",
+  "plive.keys": "Keys",
+  "plive.readOnly": "Read only. To say something, use its chat.",
+  "plive.keysTitle": "Keys for the session",
+  "plive.keysNote": "For a choice open in its tab. Each key goes to the session as you tap it.",
+  "plive.sentKey": "Sent {key}",
+  "plive.close": "Close"
 }

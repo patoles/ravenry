@@ -143,8 +143,7 @@ bottom bar keeps the Desk lit.
   5 lines, Whole output for the rest, up to 128 KB); a second tap folds it.
   Then its last reply, where it is now (Idle since 20:27. Nothing is
   running; Working now: its Now line) and two links: Live screen (the
-  session's own page, as before: its screen, keys and composer are there)
-  and Say something in its chat.
+  session's screen alone, below) and Say something in its chat.
 - No typing, no keys, no tabs, no composer, no project chips, no hand-off.
 - A session with no plan (no piece of work): its calls in time order under
   one heading, What it did, the same lines.
@@ -189,6 +188,54 @@ bottom bar keeps the Desk lit.
 - A session on another machine, or not a Claude Code session: the steps
   still show, with a line saying its calls are read from a Claude Code
   transcript on this Mac, and Live screen.
+
+### Live screen on the phone
+
+The session's screen alone, read only (the trace picture B, built
+2026-11-28 after "Live screen has the same issue, its still the full
+previous app"; docs/FEATURES.md DESK-013). It opens inside the Desk
+(`#/desk/live/<project>%2F<tab>`, the bottom bar keeps the Desk lit) from
+the Live screen link at the foot of a session's Trace, and from the Desk's
+Moving line of a piece of work and its Waiting on others line (each opens
+its session's screen; one with no session on the board still opens its
+project).
+
+- The bar: the back arrow, the project bold with the piece of work's title
+  (else the session's topic) grey under it, Chat on the right; under it a
+  line that stays at the top: LIVE SCREEN, the session's state, its model
+  and its context, as the Trace's.
+- The page: the session's screen as the board reads it (its last 200
+  lines; a Ravenry pane's lines joined where the pane's width cut them),
+  each line whole and wrapped to the phone's width, never a wide terminal
+  scrolled sideways. The colours that are cheap to tell stay: what the
+  person said on a grey ground, a call's line bold, its output grey with a
+  diff's added lines green and removed lines red, a rule a thin line, a web
+  address a link. It opens at now (its newest line just above the foot)
+  and follows the screen while it is at the foot; scrolled up, the screen
+  holds still and Back to now brings the newest read and the foot.
+- The foot, just above the bottom bar: Keys (for a session in a Ravenry
+  pane, the only panes the hub sends keys to) and "Read only. To say
+  something, use its chat." Keys opens a sheet, Keys for the session: 1,
+  2, 3, Enter, Esc, Up, Down, Ctrl C (red) and Close; each key goes to
+  that session's tab as it is tapped (POST /api/keys, in the order
+  tapped, tagged as the phone's in the pane's input log), "Sent 2" under
+  them, and the screen is read again a moment after.
+- No composer, no field, no tab strip, no project chips, no hand-off, no
+  toolbar.
+- Back (the arrow, Android's Back, the browser's Back) returns to the Trace
+  it came from, where it was; opened from the Desk, to the Desk where it
+  was. Android's Back closes the Keys sheet first. The Desk in the bottom
+  bar goes to the Desk.
+- The data: `GET /api/live?surface=<tab>&as=text[&v=<ver>]`, the read the
+  session page's Live screen uses, as its lines (`text`) instead of the
+  trimmed entries; "same" when the version is unchanged. While the page is
+  open it is asked every 1.5 s, which keeps the board reading the tab at
+  200 lines. Measured on the phone board (2026-11-28, headless Chromium at
+  412 x 915): a pane with a 2242-line scrollback, from the tap on Live
+  screen to its newest line drawn in 69 to 83 ms over three runs, 212
+  lines on the page (`apps/phone/tools/desk-web-check.mjs`).
+- The session's own page (Projects, a session) keeps its Live screen card,
+  full screen, key bar and composer as before.
 
 ### The connection
 

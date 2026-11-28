@@ -978,6 +978,11 @@ try {
   await sleep(2500);
   r = await getJson(`/api/live?surface=${SID}&v=${v0}`);
   check('api: a newer read of an unchanged screen answers "same" with the new read time, without the buffer', r.body.same === true && r.body.ver === v0 && r.body.at > at0 && !r.body.entries, JSON.stringify(r.body).slice(0, 200));
+  // The phone's Live screen page (docs/PHONE.md, "Live screen on the phone"): the same read as its lines, without the entries.
+  r = await getJson(`/api/live?surface=${SID}&as=text`);
+  check('api: as=text sends the read\'s own lines (the phone\'s Live screen page), no entries', r.status === 200 && typeof r.body.text === 'string' && r.body.text.split('\n').some((l) => l.includes('Step 130:')) && !r.body.entries && r.body.ver === v0 && typeof r.body.at === 'number', JSON.stringify(r.body).slice(0, 200));
+  r = await getJson(`/api/live?surface=${SID}&as=text&v=${v0}`);
+  check('api: as=text of an unchanged screen answers "same", without the text', r.body.same === true && r.body.text === undefined, JSON.stringify(r.body).slice(0, 200));
   r = await getJson('/api/live?surface=nope');
   check('api: an unknown tab is a 404', r.status === 404);
   await sleep(2500);

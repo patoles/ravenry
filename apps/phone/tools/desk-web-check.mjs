@@ -51,13 +51,28 @@
 //   none; step 1's commit made in the minute after its Proof's, step 2's
 //   picture exactly on the minute after its Proof's, both kept), their proofs, what the person asked, the last reply and where it
 //   is; a tap on a call opens its output in place, Whole output the rest;
-//   no field, key or tab anywhere; Chat opens its chat, Live screen the
-//   session's own page, Back the Desk at the card it came from; a session
-//   with no plan shows its calls under one heading; a phone not signed in
-//   gets 401; the time to open the Trace of a 4000-call transcript.
+//   no field, key or tab anywhere; Chat opens its chat, Back the Desk at
+//   the card it came from; a session with no plan shows its calls under
+//   one heading; a phone not signed in gets 401; the time to open the
+//   Trace of a 4000-call transcript;
+// - Live screen (the trace picture B, docs/PHONE.md "Live screen on the
+//   phone"): the Trace's link opens the session's screen alone on the Desk
+//   (GET /api/live?as=text), never the old session page; its bar (the
+//   project, the title, Chat, a LIVE SCREEN line); no Keys for a session in
+//   a cmux tab; Back and Android's Back return to the Trace where it was;
+//   Chat opens its chat; on paper-boat's pane with a long scrollback
+//   (desk-board.mjs LIVE_SCREEN): the time from the tap to its newest line
+//   drawn, its text wrapped with its colours, nothing cut at 412, opened at
+//   now, read only (no composer, field, tab, chip, hand-off or toolbar),
+//   Back to now when scrolled up, the Keys sheet's keys and one key
+//   reaching that pane alone (the daemon's record, by the phone), Back
+//   closing the sheet then going to the Trace; the Desk's Moving line of a
+//   piece of work and its Waiting line open their session's Live screen,
+//   Back the Desk where it was; a phone not signed in gets 401.
 // Pictures in OUT: the Desk at 412 (its screens, top to bottom), answered,
 // accepted, the chat, unfolded at 750 and 690; Trace at 412: its top, a
-// call opened, its foot.
+// call opened, its foot; Live screen at 412: a cmux tab's, a long
+// session's at now, scrolled up, its Keys.
 import { guardSpawns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -65,7 +80,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { lanAddress, phoneProxy, phoneFetch } from '../../../hub/tools/as-phone.mjs';
-import { startDeskBoard, writeTraceFixture, writeLongTranscript, PICK, ASK } from './desk-board.mjs';
+import { startDeskBoard, writeTraceFixture, writeLongTranscript, PICK, ASK, LIVE_SCREEN } from './desk-board.mjs';
 import { landing } from '../src/landing.ts';
 
 guardSpawns();
@@ -605,13 +620,39 @@ try {
     check('say_something_opens_its_chat', !!said, JSON.stringify(gets));
     await pt.evaluate(() => window.ravenryBack());
     await until(() => pt.evaluate(() => !document.getElementById('dk').hidden), 5000);
-    // Live screen: the session's own page, as before.
+    // Live screen (the trace picture B): the session's screen alone, on the Desk, never the old session page.
+    const lsGets = [];
+    pt.on('response', (r) => { if (/\/api\/live\?/.test(r.url())) lsGets.push(`${new URL(r.url()).searchParams.get('surface')} ${new URL(r.url()).searchParams.get('as')} ${r.status()}`); });
+    const trSf = trKey.slice(trKey.indexOf('/') + 1);
+    const lsOpen = () => pt.evaluate(() => { const ls = document.getElementById('dk-ls'); return !!ls && !ls.hidden && document.getElementById('dk').hidden && document.getElementById('dk-tr').hidden && document.querySelectorAll('#dk-ls-body .tl').length > 0; });
+    const toTraceFoot = async () => { await pt.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await sleep(250); return pt.evaluate(() => Math.round(window.scrollY)); };
     await viaCard();
-    await pt.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const trY = await toTraceFoot();
     await pt.tap('#dk-tr [data-tr-screen]');
-    const live = await until(() => pt.evaluate((pid) => { const lv = document.getElementById('lv'); const r = lv && lv.getBoundingClientRect(); return location.hash === `#${pid}` && !document.getElementById('mc').classList.contains('dk-on') && r && r.height > 0 ? { hash: location.hash, nav: (document.querySelector('#bnav .pn-d.on') || {}).dataset?.pnav } : null; }, readyWork.project), 8000);
-    check('live_screen_opens_the_session_page', !!live, JSON.stringify(live));
-    await shot(pt, 'trace-412-live-screen');
+    const live = await until(async () => (await lsOpen()) ? pt.evaluate(() => ({ hash: location.hash, nav: (document.querySelector('#bnav .pn-d.on') || {}).dataset?.pnav, desk: document.getElementById('mc').classList.contains('dk-on'), old: !!document.querySelector('#lv-card, #lv') && [...document.querySelectorAll('#lv-card, #lv')].some((e) => e.getBoundingClientRect().height > 0), text: document.getElementById('dk-ls-body').innerText, bar: document.querySelector('#pbar .dk-cht') ? document.querySelector('#pbar .dk-cht').innerText.replace(/\s+/g, ' ') : '', chat: !!document.querySelector('#pbar [data-dk="chat"]'), status: (document.querySelector('#dk-ls-st .tr-st') || {}).innerText || '', keys: !!document.querySelector('#dk-ls [data-ls="keys"]') })) : null, 8000);
+    check('live_screen_opens_its_own_page', !!live && /^#\/desk\/live\//.test(live.hash) && live.nav === 'desk' && live.desk && !live.old && live.text.includes('Round the temperatures') && live.bar.includes(readyWork.projectName) && live.bar.includes(readyWork.title) && live.chat && /^LIVE SCREEN/i.test(live.status.trim()) && live.status.includes('Opus 5.5') && lsGets.some((g) => g === `${trSf} text 200`), JSON.stringify({ live, lsGets }));
+    // Its session is in a cmux tab here: the hub sends keys only to a Ravenry pane, so no Keys.
+    check('live_screen_keys_only_for_a_ravenry_pane', !!live && !live.keys, JSON.stringify(live && live.keys));
+    await shot(pt, 'live-412-cmux');
+    // Back: the Trace it came from, where it was.
+    await pt.tap('#pbar [data-act="pn-back"]');
+    const backTr = await until(async () => { const g = await pt.evaluate(() => ({ tr: !document.getElementById('dk-tr').hidden && document.getElementById('dk-ls').hidden, hash: location.hash, y: Math.round(window.scrollY) })); return g.tr && Math.abs(g.y - trY) <= 4 ? g : null; }, 5000);
+    check('live_screen_back_returns_to_its_trace', !!backTr && /^#\/desk\/trace\//.test(backTr.hash), JSON.stringify({ backTr, trY }));
+    // Android's Back, the same.
+    await pt.tap('#dk-tr [data-tr-screen]');
+    await until(lsOpen, 8000);
+    await pt.evaluate(() => window.ravenryBack());
+    const backTr2 = await until(async () => { const g = await pt.evaluate(() => ({ tr: !document.getElementById('dk-tr').hidden && document.getElementById('dk-ls').hidden, hash: location.hash, y: Math.round(window.scrollY) })); return g.tr && Math.abs(g.y - trY) <= 4 ? g : null; }, 5000);
+    check('live_screen_android_back_returns_to_its_trace', !!backTr2 && /^#\/desk\/trace\//.test(backTr2.hash), JSON.stringify({ backTr2, trY }));
+    // Chat opens its chat.
+    await pt.tap('#dk-tr [data-tr-screen]');
+    await until(lsOpen, 8000);
+    gets.length = 0;
+    await pt.tap('#pbar [data-dk="chat"]');
+    const lsChat = await until(() => pt.evaluate(() => !document.getElementById('dk-chat').hidden && document.getElementById('dk-ls').hidden && document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me').length > 0), 8000);
+    check('live_screen_chat_opens_its_chat', !!lsChat && gets.some((g) => g.startsWith(`/api/desk/chat ${trKey} 200`)), JSON.stringify(gets));
+    await pt.evaluate(() => window.ravenryBack());
+    await until(() => pt.evaluate(() => !document.getElementById('dk').hidden), 5000);
     // A session with no plan: its calls under one heading, in time order.
     const cl = st0.desk.sessions.find((r) => r.project === 'chord-lab');
     gets.length = 0;
@@ -636,6 +677,116 @@ try {
     const older = await pl.evaluate(() => !!document.querySelector('#dk-tr [data-tr-older]'));
     check('long_session_trace_fast_and_paged', !!drawn && took < 3000 && older, `${took} ms, earlier calls button ${older}`);
     await cl2.close();
+    await c.close();
+  }
+
+  // ---------------------------------------------------------------- Live screen (the trace picture B), a long session
+  // paper-boat's session in a pane of this check's own ravenryd, its long scrollback (desk-board.mjs LIVE_SCREEN).
+  {
+    const pbSf = (st0.projects.find((x) => x.id === 'paper-boat').sessions[0] || {}).surfaceId;
+    const gpSf = (st0.projects.find((x) => x.id === 'garden-planner').sessions[0] || {}).surfaceId;
+    const pbKey = `paper-boat/${pbSf}`;
+    const unsignedL = await phoneFetch(board.standin, `${PH}/api/live?surface=${encodeURIComponent(pbSf)}&as=text`);
+    check('live_screen_refused_to_a_phone_not_signed_in', unsignedL.status === 401, String(unsignedL.status));
+    await until(async () => { const j = await (await fetch(`${base}/api/live?surface=${encodeURIComponent(pbSf)}&as=text`)).json(); return (j.text || '').includes(LIVE_SCREEN.last) ? j : null; }, 15000);
+    const { c, p: pl } = await opened(412, 915);
+    await pl.evaluate((h) => { location.hash = h; }, `#/desk/trace/${encodeURIComponent(pbKey)}`);
+    await until(() => pl.evaluate(() => !document.getElementById('dk-tr').hidden && !!document.querySelector('#dk-tr [data-tr-screen]')), 10000);
+    await pl.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await sleep(300);
+    // The time from the tap to its screen drawn: the newest line of a long scrollback on the page.
+    const t0 = Date.now();
+    await pl.tap('#dk-tr [data-tr-screen]');
+    const drawn = await until(() => pl.evaluate((last) => document.querySelectorAll('#dk-ls-body .tl').length >= 150 && document.getElementById('dk-ls-body').innerText.includes(last), LIVE_SCREEN.last), 15000, 10);
+    const took = Date.now() - t0;
+    const lines = await pl.evaluate(() => document.querySelectorAll('#dk-ls-body .tl').length);
+    console.log(`MEASURE  Live screen of a ${LIVE_SCREEN.rounds * 14 + 2}-line scrollback (the board reads its last 200): tap to its newest line drawn at 412 in ${took} ms, ${lines} lines on the page`);
+    check('live_screen_long_scrollback_fast', !!drawn && took < 1500, `${took} ms, ${lines} lines`);
+    await sleep(400);
+    // Its screen's text, wrapped to the phone, its colours: the session's calls bold, a diff's lines green and red, a web address a link.
+    const look = await pl.evaluate((url) => ({
+      tool: document.querySelectorAll('#dk-ls-body .tl.tool').length, add: document.querySelectorAll('#dk-ls-body .tl.add').length, del: document.querySelectorAll('#dk-ls-body .tl.del').length, dim: document.querySelectorAll('#dk-ls-body .tl.dim').length,
+      link: !!document.querySelector(`#dk-ls-body a.lnk[href="${url}"]`), wrapped: [...document.querySelectorAll('#dk-ls-body .tl')].some((e) => e.getBoundingClientRect().height > 30),
+    }), LIVE_SCREEN.url);
+    check('live_screen_shows_its_screen_text', !!drawn && look.tool > 10 && look.add > 5 && look.del > 3 && look.dim > 10 && look.link && look.wrapped, JSON.stringify(look));
+    // Nothing cut at 412: no sideways scroll, every line inside the screen and whole, the head's state line whole.
+    const cut = await pl.evaluate(() => {
+      const W = document.documentElement.clientWidth;
+      const bad = [];
+      for (const el of document.querySelectorAll('#dk-ls-body .tl, #dk-ls-body .tb, #dk-ls-foot button, #dk-ls-foot .hint, #pbar > *, #dk-ls-st .tr-st > span')) {
+        const r = el.getBoundingClientRect();
+        if (!r.width) continue;
+        if (r.left < -0.5 || r.right > W + 0.5) bad.push(`${el.className} ${Math.round(r.left)}..${Math.round(r.right)}`);
+        if (el.scrollWidth > el.clientWidth + 1) bad.push(`past ${el.className}: ${el.innerText.slice(0, 40)}`);
+      }
+      return { scroll: document.documentElement.scrollWidth, W, bad: bad.slice(0, 8) };
+    });
+    check('live_screen_nothing_cut_at_412', cut.scroll <= cut.W && !cut.bad.length, JSON.stringify(cut));
+    // It opens at now: the newest line just above its foot, which sits on the bottom bar; no Back to now.
+    const now0 = await pl.evaluate(() => {
+      const ls = [...document.querySelectorAll('#dk-ls-body .tl')].filter((e) => e.innerText.trim());
+      const last = ls[ls.length - 1].getBoundingClientRect(), foot = document.getElementById('dk-ls-foot').getBoundingClientRect(), bnav = document.getElementById('bnav').getBoundingClientRect();
+      return { last: Math.round(last.bottom), footTop: Math.round(foot.top), footBottom: Math.round(foot.bottom), bnavTop: Math.round(bnav.top), now: !document.querySelector('#dk-ls-foot [data-ls="now"]').hidden };
+    });
+    check('live_screen_opens_at_now', now0.last <= now0.footTop && now0.last > now0.footTop - 120 && Math.abs(now0.footBottom - now0.bnavTop) <= 1 && !now0.now, JSON.stringify(now0));
+    // Read only: no composer, no field, no tab strip, no project chips, no hand-off, no toolbar; the foot says so.
+    const ro = await pl.evaluate(() => {
+      const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+      return {
+        fields: [...document.querySelectorAll('input, textarea, select, [contenteditable="true"]')].filter(vis).length,
+        composer: [...document.querySelectorAll('#composer, .composer, form')].filter(vis).length,
+        tabs: [...document.querySelectorAll('[role="tab"], [role="tablist"], .tabs, .stabs')].filter(vis).length,
+        chips: [...document.querySelectorAll('#pchips, .pchips .pchip')].filter(vis).length,
+        toolbar: [...document.querySelectorAll('[role="toolbar"], #lv-keys, .kb')].filter(vis).length,
+        hand: /hand-off/i.test(document.getElementById('dk-ls').innerText),
+        foot: document.querySelector('#dk-ls-foot .hint').innerText,
+      };
+    });
+    check('live_screen_read_only', ro.fields === 0 && ro.composer === 0 && ro.tabs === 0 && ro.chips === 0 && ro.toolbar === 0 && !ro.hand && ro.foot === T('plive.readOnly'), JSON.stringify(ro));
+    await shot(pl, 'live-412-now');
+    // Scrolled up: Back to now; it takes the screen back to its foot.
+    await pl.evaluate(() => window.scrollTo(0, Math.max(0, document.documentElement.scrollHeight - 2600)));
+    const up = await until(() => pl.evaluate(() => !document.querySelector('#dk-ls-foot [data-ls="now"]').hidden), 3000);
+    await shot(pl, 'live-412-scrolled-up');
+    await pl.tap('#dk-ls-foot [data-ls="now"]');
+    const atNow = await until(() => pl.evaluate(() => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40 && document.querySelector('#dk-ls-foot [data-ls="now"]').hidden), 3000);
+    check('back_to_now_when_scrolled_up_returns_to_the_foot', !!up && !!atNow, JSON.stringify({ up, atNow }));
+    // Keys: the sheet, its keys in order; a key goes to this session's pane alone (what the daemon recorded), from the phone.
+    await pl.tap('#dk-ls-foot [data-ls="keys"]');
+    const sheet = await until(() => pl.evaluate(() => { const d = document.querySelector('#dk-ls-sheet [role="dialog"]'); return d ? { title: d.getAttribute('aria-label'), keys: [...d.querySelectorAll('[data-ls-key]')].map((b) => b.innerText.trim()), close: (d.querySelector('[data-ls="keys-close"].ls-close') || {}).innerText } : null; }), 3000);
+    check('keys_sheet_opens', !!sheet && sheet.title === T('plive.keysTitle') && JSON.stringify(sheet.keys) === JSON.stringify(['1', '2', '3', 'Enter', 'Esc', 'Up', 'Down', 'Ctrl C']) && sheet.close === T('plive.close'), JSON.stringify(sheet));
+    await shot(pl, 'live-412-keys');
+    const pb0 = board.inputs(pbSf).length, gp0 = board.inputs(gpSf).length, typed0 = JSON.stringify(board.typed());
+    const keyPosts = [];
+    pl.on('request', (r) => { if (r.method() === 'POST' && /\/api\/keys$/.test(r.url())) keyPosts.push(r.postData()); });
+    await pl.tap('#dk-ls-sheet [data-ls-key="2"]');
+    const got = await until(() => { const x = board.inputs(pbSf).slice(pb0); return x.length ? x : null; }, 8000);
+    const sentLine = await until(() => pl.evaluate(() => (document.querySelector('#dk-ls-sheet .ls-sent') || {}).innerText || null), 3000);
+    await sleep(500);
+    check('keys_sheet_sends_the_key_to_its_session_only', !!got && got.length === 1 && got[0].text === '<2>' && got[0].source && got[0].source.by === 'phone' && board.inputs(gpSf).length === gp0 && JSON.stringify(board.typed()) === typed0 && keyPosts.length === 1 && JSON.parse(keyPosts[0]).surfaceId === pbSf && sentLine === T('plive.sentKey', { key: '2' }), JSON.stringify({ got, keyPosts, sentLine, gp: board.inputs(gpSf).length - gp0 }));
+    // Android's Back closes the sheet first, then the page goes back to its Trace.
+    await pl.evaluate(() => window.ravenryBack());
+    const closed = await until(() => pl.evaluate(() => !document.querySelector('#dk-ls-sheet [role="dialog"]') && !document.getElementById('dk-ls').hidden), 3000);
+    await pl.evaluate(() => window.ravenryBack());
+    const toTrace = await until(() => pl.evaluate((k) => !document.getElementById('dk-tr').hidden && document.getElementById('dk-ls').hidden && decodeURIComponent(location.hash) === `#/desk/trace/${k}`, pbKey), 5000, 100);
+    check('back_closes_the_keys_then_returns_to_the_trace', !!closed && !!toTrace, JSON.stringify({ closed, toTrace }));
+    // The Desk's Moving line of a piece of work and its Waiting line open the session's Live screen; Back, the Desk.
+    await pl.evaluate(() => window.ravenryBack());
+    await until(() => pl.evaluate(() => !document.getElementById('dk').hidden && !!document.querySelector('#dk .dk-mv')), 5000);
+    // The Desk settles at its place first (closing the Trace puts it back on the next frame).
+    await sleep(600);
+    for (const [name, sel, want] of [['moving_work', '#dk .dk-mv[data-dk="live"]', null], ['waiting', `#dk .dk-mv[data-dk="live"][data-dk-key="s:${(st0.desk.waits[0] || {}).key}"]`, st0.desk.waits[0] && st0.desk.waits[0].key]]) {
+      const key = await pl.evaluate((x) => { const e = document.querySelector(x); if (!e) return null; e.scrollIntoView({ block: 'center' }); return e.dataset.dkKey; }, sel);
+      await sleep(400);
+      const y0 = await pl.evaluate(() => Math.round(window.scrollY));
+      if (key) await pl.tap(sel);
+      const on = key && await until(() => pl.evaluate((k) => !document.getElementById('dk-ls').hidden && decodeURIComponent(location.hash) === `#/desk/live/${k}`, key.slice(2)), 6000);
+      await pl.tap('#pbar [data-act="pn-back"]');
+      let lastG = null;
+      const back = await until(async () => { const g = lastG = await pl.evaluate(() => ({ desk: !document.getElementById('dk').hidden, hash: location.hash, y: Math.round(window.scrollY) })); return g.desk && g.hash === '#/desk' && Math.abs(g.y - y0) <= 4 ? g : null; }, 5000);
+      check(`${name}_line_opens_its_live_screen`, !!key && (!want || key === `s:${want}`) && !!on && !!back, JSON.stringify({ key, on, back, lastG, y0 }));
+      await sleep(400);
+    }
     await c.close();
   }
   await c412.close();

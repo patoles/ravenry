@@ -1602,6 +1602,41 @@ body.iph-on{overflow:hidden}
 .tr-now{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--tx2);padding:2px 4px}
 .tr-foot{display:flex;justify-content:space-between;gap:12px;padding:6px 4px 0;flex-wrap:wrap}
 .tr-foot .dk-lk{font-size:14px}
+/* A session's Live screen (app.js openDeskLive, desk-view.js screenHtml; the trace picture B): its screen
+   alone, each line whole and wrapped to the phone, read only; Keys behind one button, for a choice in its tab. */
+.dk-ls{display:flex;flex-direction:column;min-width:0;min-height:calc(100vh - 120px)}
+.dk-ls[hidden]{display:none}
+.dk-ls .d{width:8px;height:8px;border-radius:50%;box-sizing:border-box;display:inline-block;flex:none}
+.dk-ls .d.idle{border:1.5px solid var(--tx2)}
+.dk-ls .d.work{background:var(--work)}
+.dk-ls .d.you{background:var(--you)}
+.ls-term{flex:1 0 auto;background:#0B0B0C;color:#E8E8EC;padding:12px 12px 20px;font:12.5px/1.55 ui-monospace,'SF Mono',Menlo,monospace;box-sizing:border-box;min-width:0}
+.ls-term .tl{white-space:pre-wrap;overflow-wrap:anywhere;padding-left:2ch;text-indent:-2ch;min-height:1.55em}
+.ls-term .tl.dim{color:#9A9AA2}
+.ls-term .tl.tool{font-weight:700}
+.ls-term .tl.add{color:#7EE29A;background:rgba(48,209,88,.10)}
+.ls-term .tl.del{color:#FF9A94;background:rgba(255,105,97,.10)}
+.ls-term .tl.rule{height:1px;min-height:0;background:#3A3A40;margin:9px 0}
+.ls-term .tb.you{background:#1C1C1F;border-radius:6px;padding:5px 8px 5px 6px;margin:2px 0}
+.ls-term .lnk{color:#409CFF;text-decoration:underline;text-decoration-color:rgba(64,156,255,.4);text-underline-offset:2px}
+.ls-empty,.ls-note{margin:6px 2px;font:14px/1.4 -apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;color:#9A9AA2}
+.ls-note{font-size:12.5px;color:var(--you);margin:0 0 8px}
+.ls-foot{position:sticky;bottom:0;z-index:13;background:var(--sheet);box-shadow:0 -1px 0 var(--sep)}
+.ls-bar{display:flex;align-items:center;gap:12px;padding:8px 12px;min-height:38px}
+.ls-bar .hint{font-size:12.5px;color:var(--tx3);line-height:1.3;min-width:0;overflow-wrap:anywhere}
+.mc .ls-kb{border:0;display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 14px;border-radius:19px;background:var(--btn);color:var(--btn-tx);font-size:14px;font-weight:600;flex:none}
+.mc .ls-now{border:0;position:absolute;right:14px;bottom:calc(100% + 12px);display:flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:18px;background:var(--work);color:#fff;font-size:14px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.mc .ls-now[hidden]{display:none}
+.ls-sheet{padding:0 16px calc(20px + env(safe-area-inset-bottom, 0px));gap:8px}
+.ls-sh-h{font-size:17px;font-weight:700;margin-top:10px}
+.ls-sh-n{font-size:13.5px;color:var(--tx2);line-height:1.4}
+.ls-kgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:6px}
+.mc .ls-k{border:0;height:50px;border-radius:10px;background:var(--btn);color:var(--btn-tx);display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:600;min-width:0}
+.mc .ls-k.red{color:var(--bad)}
+.mc .ls-k:active{opacity:.6}
+.ls-sent{min-height:18px;font-size:13px;color:var(--ok)}
+.mc .ls-close{border:0;height:46px;border-radius:10px;background:var(--card);color:var(--tx);display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:600;flex:none}
+.mc .ls-kb:focus-visible,.mc .ls-now:focus-visible,.mc .ls-k:focus-visible,.mc .ls-close:focus-visible{outline:2px solid var(--work);outline-offset:2px}
 @media (max-width: 700px){
   /* Six destinations: the pills a little narrower, so all six stay whole at 360 px. */
   .bnav .pn-d{font-size:11.5px}
@@ -1613,6 +1648,10 @@ body.iph-on{overflow:hidden}
   /* A Trace's state line stays just under its bar. */
   .mc.dk-on.pn-sub .tr-top{top:64px}
   .ch-foot{bottom:calc(80px + env(safe-area-inset-bottom, 0px))}
+  /* A Live screen fills the screen under its bar (the page is at least the screen's height), its foot (Keys,
+     read only) just above the bottom bar. */
+  .dk-ls{min-height:calc(100vh - 64px);min-height:calc(100dvh - 64px)}
+  .ls-foot{bottom:calc(80px + env(safe-area-inset-bottom, 0px))}
 }
 @media (min-width: 701px){
   .dk{padding-top:6px}

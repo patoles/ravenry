@@ -477,7 +477,7 @@ function tabAssistant(surfaceId) {
   return best ? asst.kindOf(best) : null;
 }
 
-// GET /api/live?surface=<id>[&v=<ver>]: the Live screen of one surface,
+// GET /api/live?surface=<id>[&v=<ver>][&as=text]: the Live screen of one surface,
 // trimmed (server/assistant.mjs, trimScreen), with the time of its last good
 // read. When the page already has that version, only the time comes back. Asking marks the surface wanted, so the next ticks read 200 lines;
 // the first ask reads at once.
@@ -501,7 +501,10 @@ function liveAway(surfaceId, listed) {
 // is not closed: its last read stays, with `away` saying so, until the
 // machine is reached again (server/machines.mjs dials it by itself) and
 // its panes are listed again.
-async function liveScreen(surfaceId, ver) {
+// asText: the phone's Live screen page (docs/PHONE.md, "Live screen on the
+// phone") draws the read's own lines, wrapped to the phone, so it gets them
+// as `text` (the same read the entries come from), without the entries.
+async function liveScreen(surfaceId, ver, asText = false) {
   const tab = tabOf(surfaceId);
   const away = liveAway(surfaceId, !!tab && !tab.away);
   if (!tab && !away) return { status: 404, body: { error: `That tab is not open in ${term.nameOf(term.kindOf(surfaceId))}.` } };
@@ -519,6 +522,7 @@ async function liveScreen(surfaceId, ver) {
   if (!lvv || lvv.key !== vkey) { lvv = { key: vkey, ver: lvv ? lvv.ver + 1 : 1 }; liveVers.set(surfaceId, lvv); }
   if (ver && Number(ver) === lvv.ver) return { status: 200, body: { ok: true, surfaceId, at: x.okAt, now, ver: lvv.ver, same: true, ...(away ? { away } : {}) } };
   const src = x.full ?? x.text;
+  if (asText) return { status: 200, body: { ok: true, surfaceId, at: x.okAt, now, ver: lvv.ver, text: src || '', ...(away ? { away } : {}) } };
   const t0 = performance.now();
   if (liveTrim.text !== src || liveTrim.kind !== x.assistant) liveTrim = { text: src, kind: x.assistant, value: asst.trimScreen(src, x.assistant) };
   const mkey = vkey + '\u0000' + surfaceId;
@@ -5218,7 +5222,7 @@ async function handleRequest(req, res) {
       return sendJson(res, 200, { ok: true, claude, codex, opencode, antigravity, rows });
     }
     if (req.method === 'GET' && p === '/api/live') {
-      const r = await liveScreen(url.searchParams.get('surface') || '', url.searchParams.get('v'));
+      const r = await liveScreen(url.searchParams.get('surface') || '', url.searchParams.get('v'), url.searchParams.get('as') === 'text');
       return sendJson(res, r.status, r.body);
     }
     if (req.method === 'GET' && p === '/api/settings/projects-root') return sendJson(res, 200, { ok: true, local: !!req.mcLocal, ...projectsRoot.view(registry.load() || reg) });

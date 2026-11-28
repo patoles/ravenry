@@ -4,7 +4,7 @@
 import { KIND, glyphKey, rowModel, flowItems, statusWords, gateTiles } from './plan-view.js';
 import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gallery.js';
 import { fill, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
-import { deskModel, deskHtml, chatHtml, focusKey, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref } from './desk-view.js';
+import { deskModel, deskHtml, chatHtml, focusKey, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS } from './desk-view.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 let gallery = null; // the picture gallery (public/gallery.js), made once the page's helpers exist
@@ -2039,12 +2039,12 @@ document.addEventListener('click', (e) => { if (e.target.closest('[data-lv-close
 // person's picks (POST /api/sessions/start, /api/sessions/resume,
 // /api/sessions/move). The rows and the request: public/sessions-view.js.
 
-// The shared words this part draws itself (shared/strings/en.json psess.*, pstart.*; the Desk's desk.*, pdesk.* and its Trace's ptrace.*), from the hub once.
+// The shared words this part draws itself (shared/strings/en.json psess.*, pstart.*; the Desk's desk.*, pdesk.*, its Trace's ptrace.* and its Live screen's plive.*), from the hub once.
 const PS_WORDS = {};
 const S = (k, vars) => fill(PS_WORDS[k] != null ? PS_WORDS[k] : k, vars);
 async function loadPsWords() {
   try {
-    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.');
+    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.,plive.');
     if (!r.ok) return;
     Object.assign(PS_WORDS, (await r.json()).strings || {});
     if (ui.snap) render();
@@ -2863,7 +2863,11 @@ function renderPhoneNav() {
   else if (v === 'sessions') bar = backBar('Sessions');
   else if (v === 'plan') bar = backBar('Plan');
   else if (idea) bar = backBar(idea.name || 'Idea');
-  else if (v === 'desk' && dk.trace) {
+  else if (v === 'desk' && dk.live) {
+    // A session's Live screen (the trace picture B): back to where it was opened (its Trace, or the Desk), the project bold and the title grey under it, its chat.
+    const l = dk.live;
+    bar = `${ib('', PI.back, S(l.from ? 'plive.backToTrace' : 'desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(l.projectName)}</span><span class="b">${esc(l.title)}</span></span><button class="dk-lk dk-trace" data-dk="chat" data-dk-key="${escRaw(`s:${l.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`;
+  } else if (v === 'desk' && dk.trace) {
     // A session's Trace (the trace picture A): back to the Desk, the project bold and the title grey under it, its chat.
     const tr = dk.trace;
     bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(tr.projectName)}</span><span class="b">${esc(tr.title)}</span></span><button class="dk-lk dk-trace" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`;
@@ -2888,7 +2892,7 @@ function renderPhoneNav() {
   // The home's bar (B, picked 2026-11-12): its sizes make room for the word beside the chip at 360 px.
   $('#pbar').classList.toggle('home', !!$('#pbar .pn-word'));
   fitBar();
-  $('#mc').classList.toggle('pn-sub', v === 'pages' || v === 'search' || v.startsWith('page/') || v === 'objectives' || v === 'sessions' || v === 'plan' || !!idea || (v === 'desk' && (!!dk.chat || !!dk.trace)));
+  $('#mc').classList.toggle('pn-sub', v === 'pages' || v === 'search' || v.startsWith('page/') || v === 'objectives' || v === 'sessions' || v === 'plan' || !!idea || (v === 'desk' && (!!dk.chat || !!dk.trace || !!dk.live)));
   $('#mc').classList.toggle('dk-on', v === 'desk');
   $('#mc').classList.toggle('pn-idea', !!idea);
   renderPhoneMenu();
@@ -2954,6 +2958,7 @@ const dk = {
   stale: false,      // a draw held while a field has the focus
   chat: null,        // the session's chat shown: { key, pid, sf, projectName, title, work, trace, older, items, before, loading, error, last, at }
   trace: null,       // the session's Trace shown: { key, pid, sf, projectName, title, plan, work, calls, before, more, first, reply, running, live, open, whole, loading, at }
+  live: null,        // the session's Live screen shown: { key, pid, sf, projectName, title, from (its Trace and where it was), text, pending, ver, ... }
   scrollY: 0,        // where the Desk was when its chat opened
 };
 const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, focus: dk.focus });
@@ -2961,12 +2966,14 @@ const deskNow = () => deskModel(ui.snap, { sent: dk.sent });
 function deskCalls() { return ui.snap ? deskNow().counts.calls : 0; }
 
 function renderDesk() {
-  buildView('desk', '<div class="dk" id="dk"></div><div class="dk-chat" id="dk-chat" hidden><div class="ch-hw" id="dk-ch-head"></div><div class="ch" id="dk-ch"></div><div class="ch-foot" id="dk-ch-foot"></div></div><div class="dk-tr" id="dk-tr" hidden><div class="ch-hw tr-hw" id="dk-tr-head"></div><div class="tr-top" id="dk-tr-st"></div><div class="tr-scroll" id="dk-tr-body"></div></div>');
+  buildView('desk', '<div class="dk" id="dk"></div><div class="dk-chat" id="dk-chat" hidden><div class="ch-hw" id="dk-ch-head"></div><div class="ch" id="dk-ch"></div><div class="ch-foot" id="dk-ch-foot"></div></div><div class="dk-tr" id="dk-tr" hidden><div class="ch-hw tr-hw" id="dk-tr-head"></div><div class="tr-top" id="dk-tr-st"></div><div class="tr-scroll" id="dk-tr-body"></div></div><div class="dk-ls" id="dk-ls" hidden><div class="ch-hw tr-hw" id="dk-ls-head"></div><div class="tr-top" id="dk-ls-st"></div><div class="ls-term" id="dk-ls-body" role="log"></div><div class="ls-foot" id="dk-ls-foot"></div><div id="dk-ls-sheet"></div></div>');
   const box = $('#dk');
   const chatEl = $('#dk-chat');
-  box.hidden = !!dk.chat || !!dk.trace;
+  box.hidden = !!dk.chat || !!dk.trace || !!dk.live;
   chatEl.hidden = !dk.chat;
   $('#dk-tr').hidden = !dk.trace;
+  $('#dk-ls').hidden = !dk.live;
+  if (dk.live) { renderDeskLive(); return; }
   if (dk.trace) { renderDeskTrace(); return; }
   if (dk.chat) { renderDeskChat(); return; }
   // A field being typed in keeps its place: the next draw waits until it lets go.
@@ -3023,6 +3030,7 @@ function deskAct(a) {
   const key = a.dataset.dkKey;
   if (k === 'compare') { if (window.ravenryApp) window.ravenryApp.openCheckpoint(a.dataset.dkCp); return; }
   if (k === 'chat') { openDeskChat(key, { last: a.dataset.dkLast === '1' }); return; }
+  if (k === 'live') { openDeskLive(key); return; }
   if (k === 'chat-older') { loadDeskChat({ older: true }); return; }
   if (k === 'accept' || k === 'reopen') { deskWork(k, a.dataset.dkWork); return; }
   const c = deskCall(key);
@@ -3094,9 +3102,9 @@ function openDeskChat(key, { last = false } = {}) {
   const row = (((ui.snap && ui.snap.desk) || {}).sessions || []).find((x) => x.key === k);
   const p = project(pid);
   const s = p && p.sessions.find((x) => x.surfaceId === sf);
-  // Opened from a Trace: Back still lands where the Desk was.
-  if (!dk.trace) dk.scrollY = window.scrollY;
-  if (dk.trace) { dk.trace = null; history.replaceState(null, '', '#/desk'); }
+  // Opened from a Trace or a Live screen: Back still lands where the Desk was.
+  if (!dk.trace && !dk.live) dk.scrollY = window.scrollY;
+  if (dk.trace || dk.live) { dk.trace = null; dk.live = null; history.replaceState(null, '', '#/desk'); }
   dk.chat = { key: k, pid, sf, projectName: (row && row.projectName) || (p && p.name) || pid, title: (row && row.title) || (s && s.topic) || '', work: row ? row.work : null, trace: traceHref(pid, sf), older: [], items: [], before: null, loading: true, error: null, last, at: 0, fresh: true };
   window.scrollTo(0, 0);
   render();
@@ -3189,8 +3197,9 @@ function openDeskTrace(key) {
   const s = p && p.sessions.find((x) => x.surfaceId === sf);
   const w = ((ui.snap && ui.snap.works) || []).find((x) => (x.sessions || []).some((e) => e.surfaceId === sf && e.mine) && x.project === pid);
   // Back lands where the Desk was: the card the Trace link was on (a chat opened from the Desk keeps its own place).
-  if (!dk.chat && !dk.trace) dk.scrollY = window.scrollY;
+  if (!dk.chat && !dk.trace && !dk.live) dk.scrollY = window.scrollY;
   dk.chat = null;
+  dk.live = null;
   dk.trace = { key: k, pid, sf, projectName: (row && row.projectName) || (p && p.name) || pid, title: (w && w.title) || (row && row.title) || (s && s.topic) || '', plan: null, work: null, calls: [], before: null, more: false, first: null, reply: null, running: false, live: null, local: true, machine: null, open: new Set(), whole: {}, loading: true, fresh: true, error: null, at: 0 };
   history.replaceState(null, '', traceHref(pid, sf));
   window.scrollTo(0, 0);
@@ -3322,6 +3331,186 @@ document.addEventListener('keydown', (e) => {
   if (line && e.target === line) { e.preventDefault(); deskTraceToggle(line.parentElement.dataset.trCall); }
 });
 
+// ---- a session's Live screen (docs/PHONE.md, "Live screen on the phone"; the trace picture B): the session's
+// screen alone, its lines wrapped to the phone (GET /api/live?as=text, public/desk-view.js screenHtml), read only.
+// It opens from its Trace's Live screen link (Back returns to that Trace, where it was) and from the Desk's
+// Moving and Waiting lines (Back: the Desk). Scrolled up, the screen holds still and Back to now brings the
+// newest read; Keys (a session in a Ravenry pane) sends one key at a time to its tab (POST /api/keys).
+const LS_ICON = {
+  keys: '<svg class="ic" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="15" height="10" rx="2"/><path d="M5.5 8h1M9.5 8h1M13.5 8h1M6.5 12h7"/></svg>',
+  down: '<svg class="ic" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4v12M5 11l5 5 5-5"/></svg>',
+};
+function openDeskLive(key) {
+  const k = key.startsWith('s:') ? key.slice(2) : key;
+  const i = k.indexOf('/');
+  if (i <= 0) return;
+  const pid = k.slice(0, i), sf = k.slice(i + 1);
+  // From its Trace: Back returns to that Trace, where it was. From the Desk: Back lands where the Desk was.
+  const tr = dk.trace && dk.trace.key === k ? dk.trace : null;
+  const from = tr ? { trace: tr, y: window.scrollY } : dk.live && dk.live.key === k ? dk.live.from : null;
+  if (!dk.chat && !dk.trace && !dk.live) dk.scrollY = window.scrollY;
+  dk.chat = null;
+  dk.trace = null;
+  dk.live = { key: k, pid, sf, projectName: (tr && tr.projectName) || pid, title: (tr && tr.title) || '', from, text: null, pending: null, ver: null, readAt: null, away: null, error: null, loading: true, reading: false, polled: 0, keys: false, sent: null, q: Promise.resolve() };
+  deskLiveNames(dk.live);
+  history.replaceState(null, '', liveHref(pid, sf));
+  window.scrollTo(0, 0);
+  render();
+  loadDeskLive();
+}
+// Its project and title as the Trace names them (the piece of work's title, else the session's topic), from the board's state once it has come.
+function deskLiveNames(l) {
+  if (!ui.snap || (l.title && l.projectName !== l.pid)) return false;
+  const row = ((ui.snap.desk || {}).sessions || []).find((x) => x.key === l.key);
+  const p = project(l.pid);
+  const s = p && p.sessions.find((x) => x.surfaceId === l.sf);
+  const w = (ui.snap.works || []).find((x) => (x.sessions || []).some((e) => e.surfaceId === l.sf && e.mine) && x.project === l.pid);
+  const was = l.projectName + '\u0000' + l.title;
+  if (l.projectName === l.pid) l.projectName = (row && row.projectName) || (p && p.name) || l.pid;
+  if (!l.title) l.title = (w && w.title) || (row && row.title) || (s && s.topic) || '';
+  return was !== l.projectName + '\u0000' + l.title;
+}
+// Back: its Trace as it was, else the Desk where it was.
+function closeDeskLive() {
+  const l = dk.live;
+  if (!l) return;
+  if (!l.from || !l.from.trace) { deskLiveToDesk(); return; }
+  dk.live = null;
+  dk.trace = l.from.trace;
+  history.replaceState(null, '', traceHref(dk.trace.pid, dk.trace.sf));
+  render();
+  requestAnimationFrame(() => window.scrollTo(0, l.from.y));
+}
+function deskLiveToDesk() {
+  dk.live = null;
+  history.replaceState(null, '', '#/desk');
+  render();
+  requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
+}
+const deskLiveSession = (l) => { const p = project(l.pid); return (p && p.sessions.find((x) => x.surfaceId === l.sf)) || null; };
+async function loadDeskLive() {
+  const l = dk.live;
+  if (!l || l.reading) return;
+  const s = deskLiveSession(l);
+  // A session the board watches but cannot read (no terminal it reads): said, no read.
+  if (s && s.terminal === false) { l.none = s.cannot || S('plive.noScreen'); l.loading = false; l.polled = Date.now(); renderDeskLive(); return; }
+  l.none = null;
+  l.reading = true;
+  let j = null;
+  try {
+    const r = await fetch(`/api/live?surface=${encodeURIComponent(l.sf)}&as=text${l.ver && l.text != null ? `&v=${l.ver}` : ''}`);
+    if (r.status === 401) signedOut();
+    j = await r.json();
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  } catch (e) {
+    l.reading = false;
+    if (dk.live === l) { l.error = e.message; l.loading = false; l.polled = Date.now(); renderDeskLive(); }
+    return;
+  }
+  l.reading = false;
+  if (dk.live !== l) return;
+  l.polled = Date.now();
+  l.readAt = j.at;
+  l.away = j.away || null;
+  l.error = null;
+  if (!j.same) {
+    l.ver = j.ver;
+    // At the foot (or the first read) the screen follows; scrolled up, the read waits for Back to now.
+    if (l.text == null || deskAtFoot()) { l.text = j.text; l.pending = null; l.follow = true; }
+    else l.pending = j.text;
+  }
+  l.loading = false;
+  renderDeskLive();
+}
+function renderDeskLive() {
+  const l = dk.live;
+  if (!l) return;
+  if (deskLiveNames(l)) renderPhoneNav();
+  const head = deskTraceHead(l);
+  const o = { t: S, now: Date.now(), head };
+  setHtml('dk-ls-head', `<button class="dk-lk" data-act="pn-back">${esc(S(l.from ? 'plive.backToTrace' : 'desk.backToDesk'))}</button><span class="dk-proj">${esc(l.projectName)}</span><span class="dk-ttl">${esc(l.title)}</span><button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${l.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`);
+  setHtml('dk-ls-st', traceStatus(head, o, S('plive.label')));
+  const empty = (words) => `<p class="ls-empty">${esc(words)}</p>`;
+  const note = l.away ? `<p class="ls-note">${esc(l.away.words)}</p>` : l.error && l.text != null ? `<p class="ls-note">${esc(S('plive.notUpdating', { why: l.error }))}</p>` : '';
+  const lines = l.text ? screenHtml(l.text) : '';
+  const body = l.none ? empty(l.none)
+    : l.loading ? empty(S('plive.loading'))
+      : l.error && l.text == null ? empty(`${S('plive.cantRead')} ${l.error}`)
+        : l.readAt == null && !lines ? empty(S('plive.notRead'))
+          : note + (lines || empty(S('plive.nothing')));
+  const was = ui.html['dk-ls-body'];
+  setHtml('dk-ls-body', body);
+  document.getElementById('dk-ls-body')?.setAttribute('aria-label', S('plive.screenOf', { project: l.projectName }));
+  // Keys for a session in a Ravenry pane (the hub sends keys only there).
+  const keys = String(l.sf).startsWith('ravenry:') && !l.none;
+  setHtml('dk-ls-foot', `<button class="ls-now" data-ls="now" hidden>${LS_ICON.down}${esc(S('plive.backToNow'))}</button><div class="ls-bar">${keys ? `<button class="ls-kb" data-ls="keys" aria-haspopup="dialog">${LS_ICON.keys}${esc(S('plive.keys'))}</button>` : ''}<span class="hint">${esc(S('plive.readOnly'))}</span></div>`);
+  renderDeskLiveSheet();
+  if (was !== body && l.follow) { l.follow = false; requestAnimationFrame(() => { if (dk.live === l) { window.scrollTo(0, document.documentElement.scrollHeight); deskLiveNow(); } }); }
+  else deskLiveNow();
+}
+// Back to now: shown while the screen is scrolled up from its foot.
+function deskLiveNow() {
+  const b = document.querySelector('#dk-ls-foot [data-ls="now"]');
+  if (!b || !dk.live) return;
+  const up = !deskAtFoot();
+  if (b.hidden === up) b.hidden = !up;
+}
+function deskLiveToNow() {
+  const l = dk.live;
+  if (!l) return;
+  if (l.pending != null) { l.text = l.pending; l.pending = null; }
+  l.follow = true;
+  ui.html['dk-ls-body'] = null;
+  renderDeskLive();
+}
+window.addEventListener('scroll', () => {
+  const l = dk.live;
+  if (!l || ui.view !== 'desk') return;
+  // Back at the foot by hand: the read that waited is drawn.
+  if (l.pending != null && deskAtFoot()) { deskLiveToNow(); return; }
+  deskLiveNow();
+}, { passive: true });
+function renderDeskLiveSheet() {
+  const l = dk.live;
+  if (!l || !l.keys) { setHtml('dk-ls-sheet', ''); return; }
+  const btns = LIVE_KEYS.map(([k, label, aria]) => `<button class="ls-k${k === 'ctrl-c' ? ' red' : ''}" data-ls-key="${k}" data-ls-label="${escRaw(label)}" aria-label="${esc(aria)}">${esc(label)}</button>`).join('');
+  setHtml('dk-ls-sheet', `<div class="scrim" data-ls="keys-close"></div><div class="bsheet ls-sheet" role="dialog" aria-modal="true" aria-label="${esc(S('plive.keysTitle'))}"><div class="grab"></div><div class="ls-sh-h">${esc(S('plive.keysTitle'))}</div><div class="ls-sh-n">${esc(S('plive.keysNote'))}</div><div class="ls-kgrid">${btns}</div><div class="ls-sent" aria-live="polite">${l.sent ? esc(S('plive.sentKey', { key: l.sent })) : ''}</div><button class="ls-close" data-ls="keys-close" data-close aria-label="${esc(S('plive.close'))}">${esc(S('plive.close'))}</button></div>`);
+}
+// One key to its session's tab, in the order tapped; the screen read again a moment after.
+function deskLiveKey(k, label) {
+  const l = dk.live;
+  if (!l) return;
+  l.q = l.q.then(async () => {
+    try {
+      await post('/api/keys', { projectId: l.pid, surfaceId: l.sf, keys: [k] });
+      if (dk.live !== l) return;
+      l.sent = label;
+      renderDeskLiveSheet();
+      setTimeout(() => { if (dk.live === l) loadDeskLive(); }, 300);
+    } catch (e) { toaster().error(e.message); }
+  });
+}
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (!t.closest || !t.closest('#dk-ls') || !dk.live) return;
+  const k = t.closest('[data-ls-key]');
+  if (k) { deskLiveKey(k.dataset.lsKey, k.dataset.lsLabel); return; }
+  const a = t.closest('[data-ls]');
+  if (!a) return;
+  const l = dk.live;
+  if (a.dataset.ls === 'now') { deskLiveToNow(); return; }
+  if (a.dataset.ls === 'keys') { l.keys = true; l.sent = null; renderDeskLiveSheet(); const c = document.querySelector('#dk-ls-sheet .ls-k'); if (c) c.focus({ preventScroll: true }); return; }
+  if (a.dataset.ls === 'keys-close') { l.keys = false; renderDeskLiveSheet(); const b = document.querySelector('#dk-ls-foot [data-ls="keys"]'); if (b) b.focus({ preventScroll: true }); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dk.live && dk.live.keys) { e.preventDefault(); dk.live.keys = false; renderDeskLiveSheet(); } });
+// While a Live screen is open, the board reads it again every 1.5 s (each ask keeps its read at 200 lines).
+function deskLiveTick() {
+  const l = dk.live;
+  if (!l || l.reading || ui.view !== 'desk' || document.hidden || Date.now() - l.polled < 1500) return;
+  loadDeskLive();
+}
+setInterval(deskLiveTick, 500);
+
 // A tap on a card's text (its head, its question, its summary or last reply) opens its chat, as Open its chat does.
 // Never on a control inside the card, and never when the person was selecting words.
 function deskTextTap(e) {
@@ -3397,6 +3586,7 @@ function viewBack() {
   else if (v === 'plan') { const pid = ui.planFor; setView('projects'); if (pid) select(pid); }
   else if (v === 'ideas' && ui.selIdea) { ui.selIdea = null; store.set('selIdea', null); render(); }
   else if (v === 'rules' && ui.rulesTab === 'sug') { ui.rulesTab = 'mine'; render(); }
+  else if (v === 'desk' && dk.live) closeDeskLive();
   else if (v === 'desk' && dk.trace) closeDeskTrace();
   else if (v === 'desk' && dk.chat) closeDeskChat();
   else if (v !== 'projects') setView('projects');
@@ -3507,7 +3697,7 @@ async function measureBrowser() {
 setInterval(measureBrowser, 30000);
 document.addEventListener('click', (e) => {
   const d = e.target.closest('[data-pnav]');
-  if (d) { ui.pmenu = false; const k = d.dataset.pnav; if (k === 'projects' && ui.view === 'projects') window.scrollTo(0, 0); if (k === 'desk' && ui.view === 'desk') { if (dk.trace) closeDeskTrace(); else if (dk.chat) closeDeskChat(); else window.scrollTo(0, 0); } setView(k); renderPhoneNav(); return; }
+  if (d) { ui.pmenu = false; const k = d.dataset.pnav; if (k === 'projects' && ui.view === 'projects') window.scrollTo(0, 0); if (k === 'desk' && ui.view === 'desk') { if (dk.live) deskLiveToDesk(); else if (dk.trace) closeDeskTrace(); else if (dk.chat) closeDeskChat(); else window.scrollTo(0, 0); } setView(k); renderPhoneNav(); return; }
   const pp = e.target.closest('[data-pn-project]');
   if (pp) { select(pp.dataset.pnProject); return; }
   const th = e.target.closest('[data-theme-pick]');
@@ -3644,10 +3834,19 @@ function renderPageView() {
 
 function setView(v, { push = true } = {}) {
   if (v.startsWith('plan/')) { openPlanPage(v.slice(5)); return; }
+  // #/desk/live/<project>/<tab>: a session's Live screen, on the Desk (its bottom bar's place stays lit).
+  if (v.startsWith('desk/live/')) {
+    const key = v.slice('desk/live/'.length);
+    if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.scrollY = 0; setView('desk', { push: false }); }
+    openDeskLive(key);
+    return;
+  }
   // #/desk/trace/<project>/<tab>: a session's Trace, on the Desk (its bottom bar's place stays lit).
   if (v.startsWith('desk/trace/')) {
     const key = v.slice('desk/trace/'.length);
-    if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.scrollY = 0; setView('desk', { push: false }); }
+    // The browser's Back from a Live screen opened from this Trace: the Trace as it was.
+    if (dk.live && dk.live.from && dk.live.from.trace && dk.live.from.trace.key === key && ui.view === 'desk') { closeDeskLive(); return; }
+    if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.scrollY = 0; setView('desk', { push: false }); }
     openDeskTrace(key);
     return;
   }
@@ -3656,13 +3855,15 @@ function setView(v, { push = true } = {}) {
     dk.want = v.slice(5);
     dk.chat = null;
     dk.trace = null;
+    dk.live = null;
     if (ui.view === 'desk') { history.replaceState(null, '', '#/desk'); render(); return; }
     v = 'desk';
     push = true;
   }
-  if (v !== 'desk') { dk.chat = null; dk.trace = null; }
+  if (v !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; }
   if (!PAGES.some(([k]) => k === v) && !v.startsWith('page/')) v = 'projects';
   // #/desk while a Trace is open (the browser's Back, a link): the Desk itself.
+  if (ui.view === v && v === 'desk' && dk.live) { deskLiveToDesk(); return; }
   if (ui.view === v && v === 'desk' && dk.trace) { closeDeskTrace(); return; }
   if (ui.view === v) return;
   hideToast();
@@ -5692,7 +5893,7 @@ function render() {
   else if (ui.view.startsWith('page/')) renderPageView();
   else if (ui.view === 'pages') renderPagesList();
   else if (ui.view === 'search') renderSearch();
-  else if (ui.view === 'desk') { renderDesk(); deskChatTick(); deskTraceTick(); }
+  else if (ui.view === 'desk') { renderDesk(); deskChatTick(); deskTraceTick(); deskLiveTick(); }
   else if (ui.view === 'plan') renderPlanPage();
   else renderSheet();
   psAfterRender();
@@ -7056,6 +7257,9 @@ ui.view = h0.startsWith('/') ? h0.slice(1) : (q.get('view') || (h0 ? 'projects' 
 // #/desk/trace/<project>/<tab>: a session's Trace, read once the page is up.
 let traceAtStart = null;
 if (ui.view.startsWith('desk/trace/')) { traceAtStart = ui.view.slice('desk/trace/'.length); ui.view = 'desk'; }
+// #/desk/live/<project>/<tab>: a session's Live screen, read once the page is up.
+let liveAtStart = null;
+if (ui.view.startsWith('desk/live/')) { liveAtStart = ui.view.slice('desk/live/'.length); ui.view = 'desk'; }
 // #/desk/<key>: the Desk, landed on that call.
 if (ui.view.startsWith('desk/')) { dk.want = ui.view.slice(5); ui.view = 'desk'; history.replaceState(null, '', '#/desk'); }
 // #/plan/<project>: the full plan of that project.
@@ -7076,6 +7280,7 @@ if (ui.view === 'rules') loadRules();
 if (ui.view === 'ship') loadShip();
 connect();
 if (traceAtStart) openDeskTrace(traceAtStart);
+if (liveAtStart) openDeskLive(liveAtStart);
 if (q.get('modal') === 'new') openModal({ mode: 'new' });
 // Only the Mac shows the phone button. A phone just signed in gets one toast.
 loadPsWords();

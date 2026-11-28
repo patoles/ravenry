@@ -94,7 +94,10 @@ export async function startDeskBoard(WORK) {
     execFileSync(BIN, ['new', '--cwd', s.folder, '--name', name, '--size', '90x30', '--label', 'ravenry.session=claude', '--', '/bin/sh', script], { env: DENV });
   };
   const variants = PICK.labels.map((l, i) => `--variant ${q(`${l}=${pics[i]}`)} --describe ${q(`${l}=${PICK.says[i]}`)}`).join(' ');
-  pane('paper-boat', 'Tilting the hull', [`${q(BIN)} pick ${q(PICK.question)} ${variants} --no-wait > ${q(path.join(WORK, 'pick.id'))} 2>&1`]);
+  // Its screen: a long session's scrollback (the Live screen page's fixture, LIVE_SCREEN), then the pick.
+  const scr = path.join(WORK, 'paper-boat-screen.txt');
+  fs.writeFileSync(scr, liveScreenText());
+  pane('paper-boat', 'Tilting the hull', [`cat ${q(scr)}`, `${q(BIN)} pick ${q(PICK.question)} ${variants} --no-wait > ${q(path.join(WORK, 'pick.id'))} 2>&1`]);
   pane('garden-planner', 'Planting reminders', [
     `${q(BIN)} ask ${q(ASK.question)} ${ASK.options.map((o) => `--option ${q(o)}`).join(' ')} --no-wait > ${q(path.join(WORK, 'ask.id'))} 2>&1`,
     `${q(BIN)} approve ${q(APPROVE.command)} --why ${q(APPROVE.why)} --no-wait > ${q(path.join(WORK, 'approve.id'))} 2>&1`,
@@ -109,8 +112,29 @@ export async function startDeskBoard(WORK) {
   return {
     hub, url: hub.url, standin, sf,
     typed: () => deskTyped(hub, sf),
+    /** What this check's own ravenryd recorded as typed into a pane (`ravenry inputs`): [{ text, source }]. */
+    inputs: (pane) => JSON.parse(execFileSync(BIN, ['inputs', String(pane).replace(/^ravenry:/, ''), '--json', '--no-start'], { env: DENV }).toString()).inputs || [],
     stop() { hub.stop(); },
   };
+}
+
+// ---------------------------------------------------------------- the Live screen's fixture
+// paper-boat's pane prints a long session's scrollback before its pick, as
+// Claude Code draws it: what the person said, the calls with their output
+// (a diff's added and removed lines among them), the session's notes, a web
+// address, lines longer than the pane is wide. Made-up words only. The
+// board reads its last 200 lines for the Live screen page.
+export const LIVE_SCREEN = { rounds: 160, first: 'Tilt the hull so it follows the slope of each wave.', last: 'Round 159: the hull tilts with the wave and the wake follows it.', url: 'https://example.com/boat/notes' };
+export function liveScreenText(rounds = LIVE_SCREEN.rounds) {
+  const out = [`> ${LIVE_SCREEN.first} Keep the sail upright while the hull leans, and do not let the boat leave the water on the steepest waves of the storm level.`, ''];
+  for (let i = 0; i < rounds; i++) {
+    out.push(`⏺ Read(src/boat/hull-${i % 12}.js)`, '  ⎿  Read 84 lines', '');
+    out.push(`⏺ Update(src/boat/hull-${i % 12}.js)`, `  ⎿  Updated src/boat/hull-${i % 12}.js with 2 additions and 1 removal`,
+      `      ${40 + i} -    hull.angle = 0;`, `      ${40 + i} +    hull.angle = wave.slopeAt(boat.x) * TILT;`, `      ${41 + i} +    sail.angle = -hull.angle;`, '');
+    out.push(`⏺ Bash(npm test -- boat)`, `  ⎿  ${20 + (i % 5)} tests completed, ${20 + (i % 5)} passed`, '');
+    out.push(i === rounds - 1 ? `⏺ ${LIVE_SCREEN.last} Notes at ${LIVE_SCREEN.url}.` : `⏺ Round ${i}: the hull tilts ${(i % 9) + 1} degrees more on the big wave, and the sail stays upright while it leans into the slope of the water.`, '');
+  }
+  return out.join('\n') + '\n';
 }
 
 // ---------------------------------------------------------------- Trace's fixture

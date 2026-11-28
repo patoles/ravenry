@@ -382,11 +382,12 @@ export async function pressKey(id, key, by = null) {
 }
 
 // The phone's key bar (POST /api/keys): Esc, Tab, the arrows, Enter and
-// Ctrl+C, as the person's own keys.
-export const BAR_KEYS = { esc: 'Escape', tab: 'Tab', left: 'Left', up: 'Up', down: 'Down', right: 'Right', enter: 'Enter', 'ctrl-c': 'Ctrl+C' };
+// Ctrl+C, as the person's own keys; and 1, 2 and 3, the Live screen page's
+// Keys for a numbered choice open in its tab.
+export const BAR_KEYS = { esc: 'Escape', tab: 'Tab', left: 'Left', up: 'Up', down: 'Down', right: 'Right', enter: 'Enter', 'ctrl-c': 'Ctrl+C', 1: '1', 2: '2', 3: '3' };
 export async function barKeys(id, keys, by = null) {
   const list = (Array.isArray(keys) ? keys : []).map((k) => BAR_KEYS[k]);
-  if (!list.length || list.length > 16 || list.some((k) => !k)) return { ok: false, err: 'Send keys from the key bar: esc, tab, left, up, down, right, enter, ctrl-c.' };
+  if (!list.length || list.length > 16 || list.some((k) => !k)) return { ok: false, err: 'Send keys from the key bar: esc, tab, left, up, down, right, enter, ctrl-c, 1, 2, 3.' };
   return send(id, list.map((key) => ({ key })), by);
 }
 

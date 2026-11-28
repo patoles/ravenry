@@ -378,7 +378,10 @@ export function movingLine(x, o) {
     const right = [w.startedAt ? span(w.startedAt, o.now) : null, w.model && w.model.short].filter(Boolean).join(' · ');
     const pr = w.total ? `<span class="pr${w.proven >= w.total ? ' ok' : ''}">${esc(t('desk.proven', { n: w.proven, of: w.total }))}</span>` : '';
     const now = w.waitsOn ? `<span class="wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</span>` : `<span class="now">${esc(w.line || '')}</span>`;
-    return `<button class="dk-mv" data-goto="${esc(w.project)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${pr}${now}</span></span></button>`;
+    // Its session's Live screen (watching it move); a piece of work with no session on the board, its project as before.
+    const ws = workSession(w);
+    const open = ws ? `data-dk="live" data-dk-key="${esc(`s:${w.project}/${ws.surfaceId}`)}"` : `data-goto="${esc(w.project)}"`;
+    return `<button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${pr}${now}</span></span></button>`;
   }
   const r = x.row;
   const right = [t('desk.forTime', { time: span(r.nowAt || r.since, o.now) || '' }), r.model && r.model.short].filter(Boolean).join(' · ');
@@ -390,7 +393,9 @@ export function waitLine(w, o) {
   const { t } = o;
   const when = w.since ? ago(w.since, t, o.now) : '';
   const what = w.waitingOn ? t('desk.waitingOnWhat', { what: w.waitingOn }) : t('desk.waitingOnOthers');
-  return `<button class="dk-mv" data-goto="${esc(w.project)}"><span class="d wait"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(when)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3"><span class="wt">${esc(what)}</span></span></span></button>`;
+  // Its session's Live screen (what it waits on, as it shows it); a project with no session named, its project as before.
+  const open = w.surfaceId ? `data-dk="live" data-dk-key="${esc(`s:${w.project}/${w.surfaceId}`)}"` : `data-goto="${esc(w.project)}"`;
+  return `<button class="dk-mv" ${open}><span class="d wait"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(when)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3"><span class="wt">${esc(what)}</span></span></span></button>`;
 }
 
 // ------------------------------------------------------------ a session's chat
@@ -436,12 +441,12 @@ export function chatHtml(items, o) {
 // in order, each with the calls its session made while it was open, one
 // line each (GET /api/desk/trace, server/trace.mjs); a tap on a line shows
 // its output in place. No typing, no keys, no tabs: Live screen opens the
-// session's own page, Chat its chat.
+// session's screen alone (liveHref, app.js openDeskLive), Chat its chat.
 
 /** Where a session's Trace opens: the Desk's page for it (app.js openDeskTrace). */
 export const traceHref = (pid, sf) => `#/desk/trace/${encodeURIComponent(`${pid}/${sf}`)}`;
-/** Where its live screen opens: the session's own page, as before. */
-export const screenHref = (pid, sf) => `#${encodeURIComponent(pid)}/${encodeURIComponent(sf)}`;
+/** Where its live screen opens: the Desk's page of its screen alone (app.js openDeskLive). */
+export const liveHref = (pid, sf) => `#/desk/live/${encodeURIComponent(`${pid}/${sf}`)}`;
 
 const tsv = (d, w = 15) => `<svg class="ic" width="${w}" height="${w}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 export const TI = {
@@ -656,12 +661,12 @@ ${n ? `<div class="tr-calls">${g.calls.map((c) => traceCall(c, o)).join('')}</di
  * idle since), its model and its context. `h`: { state, since, model,
  * tokens, window } from the board's state.
  */
-export function traceStatus(h, o) {
+export function traceStatus(h, o, label = null) {
   const { t } = o;
   const st = traceState(h, o);
   const ctx = h && h.tokens ? t('ptrace.context', { used: tokens(h.tokens), window: tokens(h.window) }) : '';
   const bits = [st.words, h && h.model, ctx].filter(Boolean);
-  return `<div class="tr-st"><span class="lbl">${esc(t('ptrace.label'))}</span><span class="d ${st.cls}"></span>${bits.map((b, i) => `${i ? '<span class="sep">·</span>' : ''}<span>${esc(b)}</span>`).join('')}</div>`;
+  return `<div class="tr-st"><span class="lbl">${esc(label || t('ptrace.label'))}</span><span class="d ${st.cls}"></span>${bits.map((b, i) => `${i ? '<span class="sep">·</span>' : ''}<span>${esc(b)}</span>`).join('')}</div>`;
 }
 function traceState(h, o) {
   const { t } = o;
@@ -700,6 +705,62 @@ export function traceHtml(tr, o) {
   const st = traceState(o.head, o);
   const nowLine = tr.running ? (tr.live ? t('ptrace.workingLine', { now: tr.live }) : t('ptrace.workingNow')) : st.line;
   out.push(`<div class="tr-now"><span class="d ${tr.running ? 'work' : st.cls}"></span>${esc(nowLine || '')}</div>`);
-  out.push(`<div class="tr-foot"><a class="dk-lk" href="${esc(screenHref(tr.pid, tr.sf))}" data-tr-screen="1">${DI.trace}${esc(t('ptrace.liveScreen'))}</a><button class="dk-lk" data-dk="chat" data-dk-key="${esc(`s:${tr.key}`)}">${DI.chat}${esc(t('ptrace.sayInChat'))}</button></div>`);
+  out.push(`<div class="tr-foot"><a class="dk-lk" href="${esc(liveHref(tr.pid, tr.sf))}" data-tr-screen="1">${DI.trace}${esc(t('ptrace.liveScreen'))}</a><button class="dk-lk" data-dk="chat" data-dk-key="${esc(`s:${tr.key}`)}">${DI.chat}${esc(t('ptrace.sayInChat'))}</button></div>`);
   return out.join('\n');
 }
+
+// ------------------------------------------------------------ Live screen: the session's screen alone
+// The phone's Live screen page (docs/PHONE.md, "Live screen on the phone";
+// the trace picture B, built 2026-11-28 after "Live screen has the same
+// issue, its still the full previous app"): the session's screen as the
+// board reads it (GET /api/live?as=text), its lines wrapped to the phone,
+// read only. Keys (app.js) send one key at a time for a choice open in its tab.
+
+const SCR_RULE = /^\s*[─━]{8,}\s*$/;
+const SCR_TOOL = /^⏺ (?:(?:[\w.-]+ - [\w.-]+ \(MCP\))|[A-Z][\w-]*(?: [A-Z][\w-]*)?)\(/;
+const SCR_URL = /(https?:\/\/[^\s<>"'`]+)/;
+// A line's text: escaped, its web addresses links the phone's browser opens.
+function scrText(x) {
+  return x.split(SCR_URL).map((part, k) => {
+    if (k % 2 === 0) return esc(part);
+    const m = part.match(/^(.*?)([.,;:!?)\]]*)$/);
+    return `<a class="lnk" href="${esc(m[1])}" target="_blank" rel="noopener noreferrer">${esc(m[1])}</a>${esc(m[2])}`;
+  }).join('');
+}
+
+/**
+ * The screen's lines as the page draws them: each line whole, wrapped by the
+ * phone's width, the colours of the screen's parts kept where they are cheap
+ * to tell: what the person said on a grey ground, a call's line bold, its
+ * output grey with a diff's added lines green and removed lines red, a rule
+ * a thin line. Trailing blank lines dropped. `text`: the read's lines.
+ */
+export function screenHtml(text) {
+  const lines = String(text || '').replace(/\s+$/, '').split('\n');
+  if (lines.length === 1 && !lines[0]) return '';
+  const out = [];
+  let mode = null; // 'you' | 'head' (a call's own lines) | 'out' (its output)
+  let you = [];
+  const flush = () => { if (you.length) { out.push(`<div class="tb you">${you.join('')}</div>`); you = []; } };
+  for (const l of lines) {
+    let c = '';
+    if (SCR_RULE.test(l)) { flush(); mode = null; out.push('<div class="tl rule"></div>'); continue; }
+    if (!l.trim()) { if (mode === 'you') { flush(); } mode = null; out.push('<div class="tl"> </div>'); continue; }
+    if (/^[>❯] \S/.test(l)) { flush(); mode = 'you'; you.push(`<div class="tl">${scrText(l)}</div>`); continue; }
+    if (mode === 'you' && /^\s/.test(l)) { you.push(`<div class="tl">${scrText(l)}</div>`); continue; }
+    flush();
+    if (SCR_TOOL.test(l)) { c = 'tool'; mode = 'head'; }
+    else if (/^⏺ /.test(l)) { mode = null; }
+    else if (/^\s*⎿/.test(l)) { c = 'dim'; mode = 'out'; }
+    else if (mode === 'out' && /^\s{3,}/.test(l)) c = /^\s+\d+\s+\+/.test(l) ? 'add' : /^\s+\d+\s+[-−]/.test(l) ? 'del' : 'dim';
+    else if (mode === 'head' && /^\s{2,}/.test(l)) c = 'tool';
+    else if (/^\s*[✻✽✶✳✢·*]\s+\S.*…/.test(l) || /^\s*\?\s+for shortcuts/.test(l)) { c = 'dim'; mode = null; }
+    else mode = null;
+    out.push(`<div class="tl${c ? ' ' + c : ''}">${scrText(l)}</div>`);
+  }
+  flush();
+  return out.join('');
+}
+
+/** The Keys sheet's keys, in its order: what /api/keys takes, what the button says, what it is called. */
+export const LIVE_KEYS = [['1', '1', '1'], ['2', '2', '2'], ['3', '3', '3'], ['enter', 'Enter', 'Enter'], ['esc', 'Esc', 'Escape'], ['up', 'Up', 'Up'], ['down', 'Down', 'Down'], ['ctrl-c', 'Ctrl C', 'Control C']];
