@@ -537,6 +537,10 @@ try {
     check('trace_starts_with_the_ask_ends_with_the_reply', rest.you.includes(T('ptrace.startedIt')) && rest.end.startsWith(T('ptrace.lastReply')) && rest.end.includes('Two commits on this Mac') && /^Idle since \d\d:\d\d\. Nothing is running\.$/.test(rest.now.trim()) && JSON.stringify(rest.foot) === JSON.stringify([T('ptrace.liveScreen'), T('ptrace.sayInChat')]) && JSON.stringify(rest.why) === JSON.stringify(['Refresh the widget when the setting changes, not on the hourly tick']), JSON.stringify(rest));
     await until(() => pt.evaluate(() => { const i = document.querySelector('#dk-tr img.tr-pic'); return i && i.complete && i.naturalWidth > 0; }), 5000);
     check('trace_shows_the_picture_it_looked_at', !!(await pt.evaluate(() => { const i = document.querySelector('#dk-tr img.tr-pic'); return i && i.complete && i.naturalWidth > 0; })), JSON.stringify(rest.pic));
+    // Like the chat, it opens at the newest: the foot in view, its picture loaded and all.
+    await sleep(300);
+    const foot = await pt.evaluate(() => { const r = document.querySelector('#dk-tr .tr-end').getBoundingClientRect(); return { y: window.scrollY, h: document.documentElement.scrollHeight, vh: window.innerHeight, endTop: Math.round(r.top), endBottom: Math.round(r.bottom) }; });
+    check('trace_opens_at_the_newest', foot.y > 0 && foot.vh + foot.y >= foot.h - 40 && foot.endTop >= 0 && foot.endTop < foot.vh, JSON.stringify(foot));
     // Read only: no field, no key, no tab anywhere on the screen; nothing cut.
     const ro = await pt.evaluate(() => {
       const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };

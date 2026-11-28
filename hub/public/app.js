@@ -3191,7 +3191,7 @@ function openDeskTrace(key) {
   // Back lands where the Desk was: the card the Trace link was on (a chat opened from the Desk keeps its own place).
   if (!dk.chat && !dk.trace) dk.scrollY = window.scrollY;
   dk.chat = null;
-  dk.trace = { key: k, pid, sf, projectName: (row && row.projectName) || (p && p.name) || pid, title: (w && w.title) || (row && row.title) || (s && s.topic) || '', plan: null, work: null, calls: [], before: null, more: false, first: null, reply: null, running: false, live: null, local: true, machine: null, open: new Set(), whole: {}, loading: true, error: null, at: 0 };
+  dk.trace = { key: k, pid, sf, projectName: (row && row.projectName) || (p && p.name) || pid, title: (w && w.title) || (row && row.title) || (s && s.topic) || '', plan: null, work: null, calls: [], before: null, more: false, first: null, reply: null, running: false, live: null, local: true, machine: null, open: new Set(), whole: {}, loading: true, fresh: true, error: null, at: 0 };
   history.replaceState(null, '', traceHref(pid, sf));
   window.scrollTo(0, 0);
   render();
@@ -3238,11 +3238,29 @@ async function loadDeskTrace({ older = false } = {}) {
   if (!tr.olderLoaded) tr.before = j.before;
   Object.assign(tr, { plan: j.plan || null, work: j.work || null, first: j.first || null, reply: j.reply || null, running: !!j.running, live: j.live || null, local: j.local !== false, machine: j.machine || null, title: j.title || tr.title, projectName: j.projectName || tr.projectName });
   tr.more = !!tr.before;
+  // Like the chat: it opens at its newest call, and a refresh keeps the foot in view when the person was there.
+  const follow = tr.fresh || deskAtFoot();
+  tr.fresh = false;
   tr.loading = false;
   tr.error = null;
   tr.at = Date.now();
   renderPhoneNav();
   renderDeskTrace();
+  if (follow) deskTraceToFoot(tr);
+}
+function deskAtFoot() { return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40; }
+// To the foot now, and again as its pictures load, unless the person has scrolled up meanwhile.
+function deskTraceToFoot(tr) {
+  const foot = () => window.scrollTo(0, document.documentElement.scrollHeight);
+  requestAnimationFrame(() => {
+    if (dk.trace !== tr) return;
+    foot();
+    for (const img of document.querySelectorAll('#dk-tr-body img')) {
+      if (img.complete) continue;
+      const was = document.documentElement.scrollHeight;
+      img.addEventListener('load', () => { if (dk.trace === tr && window.innerHeight + window.scrollY >= was - 40) foot(); }, { once: true });
+    }
+  });
 }
 // The head's live words, from the board's state: its state and since, its model, its context.
 function deskTraceHead(tr) {
