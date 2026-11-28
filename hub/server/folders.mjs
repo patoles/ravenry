@@ -8,7 +8,7 @@
 // Node built-ins only: the Stop hook uses this too.
 
 import fs from 'node:fs';
-import { breathe } from './slice.mjs';
+import { breatheLow as breathe } from './slice.mjs'; // behind the tick (server/slice.mjs)
 import path from 'node:path';
 import os from 'node:os';
 

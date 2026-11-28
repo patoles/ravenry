@@ -27,7 +27,7 @@
 //   runs.jsonl       one line per run: messages, calls, tokens, changes
 
 import fs from 'node:fs';
-import { breathe } from './slice.mjs';
+import { breatheLow as breathe } from './slice.mjs'; // behind the tick (server/slice.mjs)
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';

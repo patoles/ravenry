@@ -1337,6 +1337,72 @@ Measured on a copy of a real board's data (its ~/.ravenry and 7.1 GB of
 transcripts, with stand-in project folders): the first answer 6 ms after
 listen, the slowest 674 ms, the state at 252 ms; before, 49.6 s.
 
+### On a busy Mac
+
+On 2026-11-28, on a Mac at a load of 80 to 120 (other projects' jobs),
+0.1.87's hub had its main thread held over 500 ms for a third of its life
+while it ran almost nothing (its stall lines: "held 1335 ms in idle ... it
+ran 8 ms"), the Desk's chat took 5 to 9 s to answer even a refusal, the
+phone's pages and its opens from a notification took seconds, and 0.1.88's
+first state came 36.7 s after start. Why, and what changed:
+
+- The hub ran under macOS's utility QoS ceiling. A launchd job of
+  ProcessType Standard is spawned as a standard daemon: priority 20, its
+  file reads throttled, below every app and every session the person runs
+  (31), and every process it starts inherits it. Starved of the processor,
+  it was "held" even when idle. The app's service (apps/desktop
+  src/main/install.ts, which the Mac app's setup bundles) and the npm
+  board's LaunchAgent (`tools/install-login.mjs`) are now Interactive: no
+  ceiling. Same code, data and load, the hub under the ceiling
+  (`taskpolicy -c utility`) built no first state within 60 s; without it,
+  in 1.5 to 3.5 s. The hub says its priority at start (`start: scheduling
+  priority N`, with a warning under 31).
+- The person's routes on the Mac (the Desk's chat, its pictures, every
+  write) each ran `ravenryd peer`, a process that looks through every
+  process of the machine (0.15 s, over 1 s under the ceiling). The
+  judgement is now kept per connection (the process at its other end does
+  not change while it lasts); a checkpoint's answer is still judged every
+  time (server/person.mjs).
+- The tick built the board's tabs in place, so a request answered between
+  two of the build's slices read half of them: the Desk's chat answered 404
+  for a session the board showed. The build now goes into its own list,
+  which replaces the tabs once whole.
+- The jobs that give the event loop back (server/slice.mjs) take their
+  turns first come, first served, each turn's budget to the job that waited
+  longest; the tick and the jobs behind it (a daemon's backlog, the
+  background scans) alternate when both wait. A person's request that
+  breathes as it goes (GET /api/project/last) goes before both. Its pieces
+  had each waited behind a slice of the tick: 0.6 s at the median and 1.9 s
+  at worst, now 0.04 s and 0.3 s. A daemon's backlog, one report per turn
+  behind the tick, is now limited by the daemon's own answers.
+- A daemon's backlog comes in pages of 250 reports (one reply is parsed in
+  one piece: a page of 1,000 busy reports was 8 MB).
+- A daemon on this Mac that does not list its panes within 3 s (an old
+  version's, draining, on a busy Mac) keeps its last listing while its
+  connection is open, and the daemons are listed at once, not one after
+  the other: dropped for a tick, its sessions' Desk rows and an open pick
+  card vanished and came back. An open card also keeps the Desk row it was
+  last shown in, and that row's project, while a tick has none for it.
+- hub.log says each answer over 1 s (`slow: GET /api/live answered 200 in
+  N ms, it came in "<phase>" (the hub ran X ms of it)`, RAVENRY_SLOW_MS),
+  one line per route a minute.
+
+`hub/tools/busy-mac-test.mjs` builds a board of that size (23 projects, 20
+sessions of 20 MB, a 60 MB chat with pasted pictures in a Ravenry pane, a
+daemon with busy panes and a full report ring, an open card), makes the Mac
+busy (a spinning process per core at the person's priority) and asks, every
+150 ms for 30 s, the Mac's state, the Desk's chat (newest page, an older
+page, a picture) and a phone's board page, state, last conversation and
+live screen. It fails on a 95th percentile over 500 ms or an answer over
+2 s on any route, a first state later than 10 s after listen, the main
+thread held over 200 ms for more than 5% of the run, or the card's row
+missing from any state while its daemon is stopped for 5 s. `--clamp` runs
+the hub under the utility ceiling and only reports. Measured at a load of
+40 to 130 with 10 spinners: every route's median 25 to 70 ms, 95th
+percentile under 210 ms; before, the Desk's chat answered 404 for a third
+of its requests and the last conversation's 95th percentile was 0.76 to
+1.4 s.
+
 ## The hub's start-up record
 
 server/startlog.mjs, in every hub, says in hub.log where its start goes:
@@ -1349,6 +1415,10 @@ server/startlog.mjs, in every hub, says in hub.log where its start goes:
 - `stall: the main thread was held N ms in "<phase>"` whenever a watchdog
   that checks every 100 ms finds the main thread was held over 500 ms
   (RAVENRY_STALL_MS), with the phase it began in;
+- `start: scheduling priority N`: the priority macOS runs the hub at,
+  with a warning under 31 (a launchd job of ProcessType Standard or
+  Background: see "On a busy Mac");
+- `slow: <method> <route> answered <status> in N ms`: an answer over 1 s;
 - `start: first state built, N ms after start`: when `/api/state` stops
   answering 503;
 - `access: macOS answered for <folder> in N ms`: the board reads nothing

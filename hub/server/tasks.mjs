@@ -19,7 +19,7 @@
 // shell it ever started. So the list is checked against the transcript.
 
 import fs from 'node:fs';
-import { breathe } from './slice.mjs';
+import { breatheLow as breathe } from './slice.mjs'; // behind the tick (server/slice.mjs)
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { RAVENRY_HOME } from './home.mjs';

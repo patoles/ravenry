@@ -219,6 +219,11 @@ let procBusy = null;
 const extraScreens = new Map(); // surfaceId -> { text, at }: Claude tabs outside the board's projects
 let lastWorkspaces = [];
 let boardTabs = [];          // this tick's project sessions: { project, s, waitingOn }
+// The build in progress: boardTabs becomes it only once the projects are
+// built, so a request answered between two of the build's slices (the
+// Desk's chat, a live screen) reads the last whole set, never a half-built
+// one (2026-11-28: the Desk's chat answered 404 while a tick ran).
+let tabsNext = [];
 let sessRows = [];           // the Sessions page rows, with what a close needs
 let closing = false;
 const reopening = new Set();
@@ -1114,7 +1119,7 @@ function buildProject(project, wsById, hooks, settings, now) {
   }
   const brief = briefFor(project);
   const waitingOn = project.waitingOn || (brief && brief.waitingOn) || null;
-  for (const s of sessions) boardTabs.push({ project, s, waitingOn });
+  for (const s of sessions) tabsNext.push({ project, s, waitingOn });
   const ps = projectState(sessions, waitingOn);
   const primary = ps.primary;
   // At most a few pictures are worked out per tick, each once a minute or
@@ -1511,7 +1516,7 @@ async function tick() {
     const wsById = new Map(workspaces.map((w) => [w.id, w]));
     const settings = reg.settings;
     markers = handoff.listMarkers();
-    boardTabs = [];
+    tabsNext = [];
     picBudget = 3;
     tp.mark('programs');
     progRecs = programRecs(evAll);
@@ -1553,9 +1558,10 @@ async function tick() {
     tp.mark('projects');
     personAtByTab.clear();
     let projects = await build();
-    if (noticeWritten(projects)) { boardTabs = []; projects = await build(); }
+    if (noticeWritten(projects)) { tabsNext = []; projects = await build(); }
     // A fresh session the board started: resumed once seen, else its error.
-    if ([...markers.values()].some((m) => m.state === 'written' && m.resumeLaunchedAt && !m.resumeError) && await confirmStarts()) { boardTabs = []; projects = await build(); }
+    if ([...markers.values()].some((m) => m.state === 'written' && m.resumeLaunchedAt && !m.resumeError) && await confirmStarts()) { tabsNext = []; projects = await build(); }
+    boardTabs = tabsNext;
     tp.mark('sessions view');
     if (cmuxOk) lastWorkspaces = workspaces;
     if (tickNo <= 3) console.log(`tick ${tickNo}: ${Date.now() - now} ms, ${Math.round(process.uptime() * 1000)} ms after start`);
@@ -1651,6 +1657,7 @@ async function tick() {
       return { asked: { text: ask.text, at: ask.at, then: sofar.thenCard(cards, ask.at) }, made: m.items, commits: m.commits };
     };
     try { deskList = works.deskView(projects, workList, cpView, { now, sidebar: sidebarView, marks, replyOf, draftOf: checkdrafts.view, soFarOf, nextOf: sessionnext.view, settings: { handbackHours: settings.handbackHours, ...registry.handoffSettings(settings) } }); } catch (e) { console.error('desk:', e.message); }
+    try { keepCardRows(deskList, cpView); } catch (e) { console.error('desk: cards:', e.message); }
     tp.mark('snapshot');
     if (!snapshot.generatedAt) console.log(`start: first state built, ${Date.now() - startlog.T0} ms after start`);
     snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };
@@ -2292,6 +2299,8 @@ function otherProjectHolds(project, sid) {
 }
 
 async function lastConversation(project) {
+  // A person's request (GET /api/project/last): its pieces go before the
+  // tick's (server/slice.mjs breatheForeground).
   if (!project || project.machine) return null;
   const mine = [];
   const others = new Set();
@@ -2306,7 +2315,7 @@ async function lastConversation(project) {
     const own = h && h.project ? h.project : project.loose ? (project.sessionIds.includes(e.sessionId) ? project : null) : eventOwner(e, realFolder(tp, e));
     if (own && own.id === project.id) mine.push({ sessionId: e.sessionId, kind: asst.kindOf(e), tp, cwd: e.cwd || project.folder, at: e.lastEventAt || null });
     else if (own) others.add(e.sessionId);
-    await slice.breathe();
+    { const b = slice.breatheForeground(); if (b) await b; }
   }
   // Open in this project's own workspace or tab, with no events (started
   // before the hooks, or on another machine's data): found by its id.
@@ -2325,7 +2334,7 @@ async function lastConversation(project) {
   let best = null;
   for (const c of pool) {
     const t = asst.readTranscript(c.kind, c.tp);
-    await slice.breathe();
+    { const b = slice.breatheForeground(); if (b) await b; }
     if (!t) continue;
     const at = t.lastTurnEndAt || t.lastTextAt || t.lastActivityAt || c.at;
     if (!at || (best && Date.parse(at) <= Date.parse(best.at))) continue;
@@ -3149,6 +3158,36 @@ function cardedTabs() {
   for (const cp of checkpoints.list()) if (cp.state === 'open' && cp.pane) { const tab = term.tabIdFor('ravenry', cp.pane); if (tab) out.add(tab); }
   return out;
 }
+
+// An open card never depends on one tick's row: the Desk draws a card in
+// its session's row, and a tick that missed the session (its daemon slow to
+// list its panes) had no row for it and no project for the card, so an
+// open pick vanished from the Desk until a later tick (2026-11-28). Each
+// open card keeps the row it was last shown in; a tick with no row for it
+// shows that row again, and the card keeps that row's project. Forgotten
+// once the card closes.
+const cardRows = new Map(); // checkpoint id -> the Desk row it was last shown in
+function keepCardRows(desk, cpView) {
+  const open = cpView.filter((c) => c.state === 'open');
+  const ids = new Set(open.map((c) => c.id));
+  for (const id of cardRows.keys()) if (!ids.has(id)) cardRows.delete(id);
+  const shown = new Set();
+  for (const r of desk.sessions) for (const id of r.cards || []) { shown.add(id); cardRows.set(id, r); }
+  let kept = 0;
+  for (const cp of open) {
+    const r = cardRows.get(cp.id);
+    if (!r) continue;
+    if (!cp.projectId) { cp.projectId = r.project; cp.project = cp.project || r.projectName || null; cp.surfaceId = cp.surfaceId || r.surfaceId; }
+    if (shown.has(cp.id)) continue;
+    const here = desk.sessions.find((x) => x.key === r.key);
+    if (here) { here.cards = [...(here.cards || []), cp.id]; if (here.group !== 'card') here.group = 'card'; }
+    else { desk.sessions.push({ ...r, cards: (r.cards || []).filter((id) => ids.has(id)) }); kept++; }
+    shown.add(cp.id);
+  }
+  if (kept && !keptSaid) { keptSaid = true; console.log(`desk: ${kept} row${kept === 1 ? '' : 's'} with an open card kept from the last tick, this tick had no row for ${kept === 1 ? 'its session' : 'their sessions'}`); }
+  else if (!kept) keptSaid = false;
+}
+let keptSaid = false;
 
 function checkpointsView(projects) {
   const open = checkpoints.list();
@@ -4905,6 +4944,7 @@ async function handleUpgrade(req, sock, head) {
 async function handleRequest(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
+  startlog.watchAnswer(req, res, p);
   try {
     if (gate(req, res, url)) return;
     if (accessWait(req, res, url)) return;
@@ -5731,6 +5771,7 @@ if (SCRATCH_DATA && PORT === 4600) {
 const BOARD_FILE = path.join(registry.RAVENRY_HOME, 'board.json');
 function forgetPort() { try { if (JSON.parse(fs.readFileSync(BOARD_FILE, 'utf8')).pid === process.pid) fs.rmSync(BOARD_FILE, { force: true }); } catch { /* gone */ } }
 startlog.watchStalls();
+startlog.sayPriority();
 void startlog.profileStart();
 console.log(`start: modules loaded, ${Math.round(process.uptime() * 1000)} ms after start`);
 // A test's stand-in for the Wi-Fi, refused on a person's board (server/testphone.mjs).

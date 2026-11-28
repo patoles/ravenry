@@ -8,6 +8,8 @@
 //     with the phase it began in ("stall: ... in tick 1: events").
 //   - step(name, fn): a start-up step, timed and logged ("start: name N ms").
 //   - tickPhases(n): for the first 3 ticks, each phase's ms on one line.
+//   - sayPriority(): the scheduling priority macOS gives the hub, once.
+//   - watchAnswer(req, res, route): an answer over 1 s, with the phase it came in.
 //   - profileStart(): for a service hub (RAVENRY_HUB_SERVICE=1) of a version
 //     not profiled before, a CPU profile of its first 90 s (the inspector,
 //     no flags), written in 15 s parts as it goes and when the hub exits:
@@ -17,6 +19,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
 
 export const T0 = Date.now();
 // Since the process started (not this module), as the hub's other lines say.
@@ -50,6 +53,47 @@ export function watchStalls() {
     cpu = process.cpuUsage();
   }, 100);
   iv.unref();
+}
+
+// An answer that took over SLOW_MS (RAVENRY_SLOW_MS, 1 s) from its request
+// to its last byte, with the phase the hub was in when it came and how much
+// of that time the hub itself ran: "slow: GET /api/live answered 200 in
+// 2373 ms, it came in "tick 5: work folders" (the hub ran 40 ms of it)".
+// One line per route a minute at most. Not the streams, which stay open.
+const SLOW_MS = Number(process.env.RAVENRY_SLOW_MS) > 0 ? Number(process.env.RAVENRY_SLOW_MS) : 1000;
+const STREAMS = new Set(['/api/events', '/api/feed', '/api/term']);
+const slowSaid = new Map();
+export function watchAnswer(req, res, route) {
+  if (STREAMS.has(route)) return;
+  const t = Date.now();
+  const cpu = process.cpuUsage();
+  const came = now;
+  res.on('finish', () => {
+    const ms = Date.now() - t;
+    if (ms < SLOW_MS) return;
+    const key = `${req.method} ${route}`;
+    if (Date.now() - (slowSaid.get(key) || 0) < 60000) return;
+    slowSaid.set(key, Date.now());
+    if (slowSaid.size > 500) slowSaid.clear();
+    const c = process.cpuUsage(cpu);
+    console.log(`slow: ${key} answered ${res.statusCode} in ${ms} ms, it came in "${came}" (the hub ran ${Math.round((c.user + c.system) / 1000)} ms of it)`);
+  });
+}
+
+// The priority macOS runs the hub at, said once at start (2026-11-28: as a
+// launchd job of ProcessType Standard it ran under the utility QoS ceiling,
+// priority 20, below every app and session at 31, and on a heavily loaded
+// Mac its main thread waited for the processor a third of the time; the
+// stall lines' "it ran X ms of Y" showed it). Only the hub's own process.
+export function sayPriority() {
+  if (process.platform !== 'darwin') return;
+  execFile('/bin/ps', ['-o', 'pri=', '-p', String(process.pid)], { timeout: 5000 }, (err, out) => {
+    const n = Number(String(out || '').trim());
+    if (err || !Number.isFinite(n) || n <= 0) return;
+    console.log(n < 31
+      ? `start: scheduling priority ${n}, under the default 31: macOS holds the hub below the person's apps and sessions (a launchd job of ProcessType Standard or Background), and on a busy Mac it waits for the processor`
+      : `start: scheduling priority ${n}`);
+  });
 }
 
 export async function step(name, fn) {

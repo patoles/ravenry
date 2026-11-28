@@ -253,11 +253,33 @@ export async function fromPerson(req, bin, { strict = false, daemons = null } = 
     return { ok: false, why: 'ravenryd runs here but the board cannot find its command, so it cannot tell who sent it' };
   }
   if (!s || !s.remotePort || !s.localPort) return { ok: false, why: 'the board cannot tell who sent it' };
+  // One judgement per connection: the process that holds a connection's
+  // other end stays the same while it lasts, so the Desk's requests on a
+  // kept-alive connection (a chat's pages and pictures, its writes) are
+  // judged once. Each was a ravenryd process that looks through every
+  // process of the machine, 0.15 s on a busy Mac and over 1 s for a hub
+  // under the utility QoS ceiling (2026-11-28: the Desk's chat took 5 to 9
+  // s to answer). A checkpoint's answer (`strict`) is judged every time,
+  // and a judgement that failed is not kept.
+  if (!strict) {
+    const kept = verdicts.get(s);
+    if (kept) return kept;
+    const p = peerVerdict(bin, s);
+    verdicts.set(s, p);
+    p.then((v) => { if (v.failed) verdicts.delete(s); });
+    return p.then(({ ok, why }) => (ok ? { ok } : { ok, why }));
+  }
+  return peerVerdict(bin, s).then(({ ok, why }) => (ok ? { ok } : { ok, why }));
+}
+
+const verdicts = new WeakMap(); // a connection's socket -> its judgement (a promise)
+
+function peerVerdict(bin, s) {
   return new Promise((resolve) => {
     execFile(bin, ['peer', '--tcp', String(s.remotePort), '--to', String(s.localPort), '--json'], { timeout: 10000, maxBuffer: 1 << 20 }, (err, stdout) => {
       let r = null;
       try { r = JSON.parse(stdout); } catch { /* below */ }
-      if (err || !r) return resolve({ ok: false, why: `the board cannot tell who sent it (ravenryd peer: ${err ? err.message.split('\n')[0] : 'no answer'})` });
+      if (err || !r) return resolve({ ok: false, failed: true, why: `the board cannot tell who sent it (ravenryd peer: ${err ? err.message.split('\n')[0] : 'no answer'})` });
       resolve(r.person ? { ok: true } : { ok: false, why: r.why || 'it did not come from a person' });
     });
   });

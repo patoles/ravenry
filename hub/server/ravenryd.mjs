@@ -226,14 +226,32 @@ export const machineUnlisted = (name) => unlisted.has(name);
 const machineTabs = new Map();
 const isAway = (name) => machines.isUp(name) === false || unlisted.has(name);
 
+// A daemon on this machine whose listing did not answer in time (an old
+// version's, still draining its sessions, on a busy Mac) keeps its last
+// listing while its connection stays open: its panes stay listed, so their
+// sessions keep their rows and their cards their project. Dropped from the
+// list for that tick, the rows and an open pick card vanished from the
+// Desk and came back a tick later (2026-11-28, a pane of 0.1.78's daemon).
+// Each daemon's last listing: daemon id -> { c (its connection), tabs, at }.
+const localTabs = new Map();
+const LOCAL_KEEP_MS = 120000;
+
 export async function listTabs() {
   const live = await daemons();
   if (!live.length && !machineTabs.size) throw new Error(held() ? 'Ravenry: a test board does not reach the real ravenryd' : 'Ravenry: ravenryd is not running');
   const tabs = [];
   const listed = new Set();
-  for (const d of live) {
-    let panes = [];
-    try { ({ panes } = await d.c.request('pane.list', {}, { timeoutMs: 3000 })); } catch { if (d.machine) unlisted.add(d.machine); continue; }
+  // Every daemon at once: one slow to answer held up the listing of all the others.
+  const answers = await Promise.all(live.map((d) => d.c.request('pane.list', {}, { timeoutMs: 3000 }).then((r) => r.panes || [], () => null)));
+  for (const [id, x] of localTabs) if (x.c.closed || !live.some((d) => d.id === id && d.c === x.c)) localTabs.delete(id);
+  for (const [i, d] of live.entries()) {
+    const panes = answers[i];
+    if (!panes) {
+      if (d.machine) { unlisted.add(d.machine); continue; }
+      const kept = localTabs.get(d.id);
+      if (kept && Date.now() - kept.at < LOCAL_KEEP_MS) tabs.push(...kept.tabs.filter((t) => !tabs.some((y) => y.id === t.id)));
+      continue;
+    }
     if (d.machine) unlisted.delete(d.machine);
     const mine = [];
     for (const p of panes) {
@@ -242,6 +260,7 @@ export async function listTabs() {
     }
     tabs.push(...mine);
     if (d.machine) { machineTabs.set(d.id, { machine: d.machine, tabs: mine }); listed.add(d.id); }
+    else localTabs.set(d.id, { c: d.c, tabs: mine, at: Date.now() });
   }
   for (const [id, x] of machineTabs) {
     if (listed.has(id)) continue;
@@ -579,6 +598,7 @@ export async function close(id) {
 // New daemons are found every `everyMs`.
 let poll = null;
 const lastSeq = new Map(); // daemon key -> last report seen
+const REPLAY_PAGE = 250;
 export function startStatus(opts) {
   statusOpts = { onRecord: () => {}, onChange: () => {}, onCheckpoint: () => {}, decide: async () => null, everyMs: 5000, ...opts };
   for (const d of conns.values()) follow(d);
@@ -617,7 +637,7 @@ async function follow(d) {
   // back every 50 ms while a daemon's backlog is taken in.
   const name = d.machine ? `${d.machine}/${d.id}` : d.id;
   let slice = Date.now();
-  const breathe = shared.breathe;
+  const breathe = shared.breatheLow; // behind the tick (server/slice.mjs)
   try {
     phase(`daemon ${name}: subscribe`);
     await d.c.request('events.subscribe', {});
@@ -635,13 +655,16 @@ async function follow(d) {
     // As one batch: no transcript is read per report; each session's
     // running tasks are checked once at the end, on its last Stop.
     const batch = new Map();
+    // In pages of 250: a page is one reply, parsed in one piece on the main
+    // thread, and a page of 1,000 reports of a busy session (8 KB each) was
+    // 8 MB, 60 to 100 ms that no request could pass.
     for (;;) {
       phase(`daemon ${name}: report replay`);
-      const r = await d.c.request('agent.events', { since: lastSeq.get(d.key) || 0, limit: 1000 });
+      const r = await d.c.request('agent.events', { since: lastSeq.get(d.key) || 0, limit: REPLAY_PAGE });
       slice = Date.now();
       for (const rep of r.reports) { take(d, rep, batch); await breathe(); }
       n += r.reports.length;
-      if (r.reports.length < 1000) break;
+      if (r.reports.length < REPLAY_PAGE) break;
     }
     phase(`daemon ${name}: running tasks`);
     void settleBatch(batch);
