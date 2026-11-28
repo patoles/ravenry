@@ -18,6 +18,9 @@
 //   first clause; `cls` ok, bad or none;
 // - why: the session's short note right before it in the same turn (its
 //   first sentence), the page shows it under an edit;
+// - marks: an edit's plan lines (marksOf): the Proof lines it wrote and the
+//   branch arms it marked taken, by which the page knows the call that
+//   ticked a step (docs/PHONE.md, the rule for where a call goes);
 // - out: a preview of what came back (a run's output, a read file, an
 //   edit's diff): whole up to PREVIEW_LINES lines, else its first 4 and
 //   last 5 lines; `ref` fetches it whole (traceOutput) or its picture
@@ -38,6 +41,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { chatEvents, toolLine } from './chat.mjs';
 import { firstSentence, cut } from './nowline.mjs';
+import { splitAt } from './planfmt.mjs';
 
 /** Calls a page holds at most, newest first. */
 export const LIMIT = 300;
@@ -64,6 +68,10 @@ const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;
 const COMMIT_CMD = /\bgit\b(?:\s+-[cC]\s+(?:"[^"]*"|'[^']*'|\S+))*\s+commit\b/;
 const COMMIT_OUT = /^\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\] (.+)$/m;
 const NOMAP = { set() {}, get() { return undefined; } };
+const PROOF_LINE = /^\s*[-*+]\s+Proof\s*:\s*(.*)$/i;
+const ARM_LINE = /^\s*[-*+]\s+\[[xX]\]\s*If\s+(.*?)\s*:/i;
+const MARK_TEXT_MAX = 2000;
+const MARKS_MAX = 20;
 
 const one = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
@@ -81,13 +89,43 @@ function relPath(p, cwd) {
   return f;
 }
 
-/** A tool use as the line shows it: { kind, arg, mono, commit }. */
+/**
+ * The plan lines among the lines an edit wrote, as server/planfmt.mjs reads
+ * them: { proofs (each Proof line's words without its time), arms (each
+ * branch arm marked taken, its condition) }, or null when there are none.
+ */
+export function marksOf(lines) {
+  const proofs = [], arms = [];
+  for (const l of lines || []) {
+    if (l.length > MARK_TEXT_MAX) continue;
+    let m;
+    if ((m = PROOF_LINE.exec(l))) { const t = splitAt(m[1]).text; if (t && proofs.length < MARKS_MAX) proofs.push(t); }
+    else if ((m = ARM_LINE.exec(l)) && m[1].trim() && arms.length < MARKS_MAX) arms.push(m[1].trim());
+  }
+  return proofs.length || arms.length ? { proofs, arms } : null;
+}
+
+// The lines an Edit or MultiEdit puts in that its old text did not have.
+const MARKISH = /Proof\s*:|\[[xX]\]/;
+function addedLines(edits) {
+  const out = [];
+  for (const e of edits) {
+    const nw = String((e && e.new_string) ?? '');
+    if (!MARKISH.test(nw)) continue;
+    const old = new Set(String((e && e.old_string) ?? '').split('\n'));
+    for (const l of nw.split('\n')) if (!old.has(l)) out.push(l);
+  }
+  return out;
+}
+
+/** A tool use as the line shows it: { kind, arg, mono, commit, marks }. */
 export function callOf(name, input, cwd) {
   const i = input && typeof input === 'object' ? input : {};
   const file = i.file_path || i.notebook_path || '';
   switch (name) {
     case 'Read': return { kind: IMAGE_FILE.test(file) ? 'shot' : 'read', arg: relPath(file, cwd), mono: true };
-    case 'Edit': case 'MultiEdit': case 'NotebookEdit': return { kind: 'edit', arg: relPath(file, cwd), mono: true };
+    case 'Edit': case 'MultiEdit': return { kind: 'edit', arg: relPath(file, cwd), mono: true, marks: marksOf(addedLines(name === 'Edit' ? [i] : Array.isArray(i.edits) ? i.edits : [])) };
+    case 'NotebookEdit': return { kind: 'edit', arg: relPath(file, cwd), mono: true };
     case 'Write': return { kind: 'edit', arg: relPath(file, cwd), mono: true, write: true };
     case 'Grep': {
       const where = i.path ? relPath(i.path, cwd) : '';
@@ -199,7 +237,10 @@ function resultOf(block, tur, off, at) {
   const { text, sum } = resultParts(block, tur);
   const lines = linesOfText(text);
   const commit = COMMIT_OUT.exec(text);
-  return { o: off, at, sum, out: preview(lines), text: sum.lines == null && !sum.created && sum.add == null && sum.files == null ? text.slice(-4000) : '', commit: commit ? { hash: commit[1].slice(0, 7), msg: cut(commit[2], 120) } : null };
+  // What an edit wrote: its diff's added lines, a new file's every line.
+  const added = sum.err ? null : sum.add != null ? lines.filter((l) => l.startsWith('+')).map((l) => l.slice(1)) : sum.created ? lines : null;
+  const marks = added ? marksOf(added) : null;
+  return { o: off, at, sum, marks, out: preview(lines), text: sum.lines == null && !sum.created && sum.add == null && sum.files == null ? text.slice(-4000) : '', commit: commit ? { hash: commit[1].slice(0, 7), msg: cut(commit[2], 120) } : null };
 }
 
 function eventsOf(rec, off, st) {
@@ -358,6 +399,7 @@ function callView(e, r, why) {
     case 'edit':
       v.res = s.created ? { created: true, lines: s.lines } : s.add != null ? { add: s.add, del: s.del } : {};
       v.why = why || null;
+      if (!s.err && (r.marks || c.marks)) v.marks = r.marks || c.marks;
       break;
     case 'run': {
       if (c.commit && r.commit && !s.err) { v.kind = 'commit'; v.arg = r.commit.hash; v.res = { msg: r.commit.msg }; v.cls = 'ok'; v.mono = false; break; }

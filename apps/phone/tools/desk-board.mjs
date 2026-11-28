@@ -148,12 +148,19 @@ function widgetPng() {
 
 /**
  * The weather widget session's work, as its Claude Code transcript holds it:
- * the person's words, then the calls of each step of its plan (the times of
- * the plan's Proof lines: the first step's commit 50 minutes ago, the check
- * proven 35 minutes ago), each call with what came back (a read's lines, an
- * edit's diff, a run's output, a commit, the picture it looked at), and its
- * last reply. Written once the Desk's other checks are done (its turn ends
- * now, so the board lists it as back to the person). Made-up words only.
+ * the person's words, then the calls of each step of its plan, each call
+ * with what came back (a read's lines, an edit's diff, a run's output, a
+ * commit, the picture it looked at), and its last reply. Written once the
+ * Desk's other checks are done (its turn ends now, so the board lists it as
+ * back to the person). Made-up words only.
+ *
+ * Its times hang on the minutes of the brief's two Proof lines (the Mac
+ * Desk's fixture writes them, 50 and 35 minutes before the board started),
+ * so the steps' rule (docs/PHONE.md) meets the same edges whatever the
+ * clock: the first step's commit 63 s after the start of its Proof's
+ * minute, in the next minute; the picture the second step's Proof names
+ * looked at exactly on the minute after its Proof's (hh:mm:00.000). Both
+ * stay with their step.
  */
 export function writeTraceFixture(hub) {
   const file = hub.transcript(WEATHER);
@@ -163,9 +170,24 @@ export function writeTraceFixture(hub) {
   fs.mkdirSync(path.join(cwd, 'shots'), { recursive: true });
   fs.writeFileSync(path.join(cwd, 'shots', 'widget-units.png'), shot);
   const MIN = 60000;
-  const now = Date.now();
-  // A time this many minutes ago, never before today's first minute (a run just after midnight).
-  const ago = (m) => new Date(Math.max(now - m * MIN, new Date().setHours(0, 0, 30, 0) + (61 - m) * 1000)).toISOString();
+  // The minutes of the brief's Proof lines, as the board reads them (server/planfmt.mjs timeline: local time, from the Started day).
+  const brief = fs.readFileSync(path.join(cwd, 'BRIEF.md'), 'utf8');
+  const block = brief.slice(brief.indexOf('### Show the units you picked'));
+  const day = /Started: (\d{4}-\d{2}-\d{2}) (\d{1,2}:\d{2})/.exec(block);
+  let cur = new Date(`${day[1]}T${day[2].padStart(5, '0')}`);
+  const proofMin = [...block.matchAll(/^\s+- Proof: .*\((\d{1,2}):(\d{2})\)\s*$/gm)].slice(0, 2).map((m) => {
+    const d = new Date(cur);
+    d.setHours(Number(m[1]), Number(m[2]), 0, 0);
+    if (d < cur && cur - d > 60000) d.setDate(d.getDate() + 1);
+    cur = d;
+    return d.getTime();
+  });
+  // The Mac fixture writes no time before 00:01: in the board's first hour of a day its two Proofs share that minute.
+  if (proofMin.length !== 2 || proofMin[1] - proofMin[0] !== 15 * MIN) throw new Error(`the weather widget brief's Proof lines are not 15 minutes apart (a board started before 01:00?): ${proofMin.map((t) => new Date(t).toISOString())}`);
+  // "now" for the times below: the first Proof's minute was 50 minutes before it.
+  const now = proofMin[0] + 50 * MIN;
+  const ago = (m) => new Date(Math.round(now - m * MIN)).toISOString();
+  const agoOf = (t) => (now - t) / MIN;
   const recs = [];
   let n = 0;
   const base = () => ({ cwd, sessionId: sid, isSidechain: false, uuid: `trace-${++n}` });
@@ -193,7 +215,8 @@ export function writeTraceFixture(hub) {
   edit(56, 'widget/WeatherWidget.kt', { oldStart: 40, oldLines: 8, newStart: 40, newLines: 22, lines: [' fun render(c: Context) {', '-    val t = forecast.now.celsius', '-    label.text = "$t°C"', '-    // Celsius only', '-    tile.update(t)', '+    val units = Units.read(c)', '+    val t = forecast.now.in(units)', '+    label.text = units.format(t)', ...Array.from({ length: 15 }, (_, i) => `+    // the units, line ${i + 1}`), ' }'] });
   call(55, 'Write', { file_path: f('widget/UnitsReceiver.kt'), content: 'x' }, { content: 'File created', tur: { type: 'create', filePath: f('widget/UnitsReceiver.kt'), content: lines(42, 'UnitsReceiver.kt'), structuredPatch: [] } });
   bash(53, './gradlew :widget:test', 'BUILD SUCCESSFUL in 36s\n23 tests completed, 23 passed', { took: 0.6 });
-  bash(50.2, 'git commit -am "Widget reads the units setting"', '[main 0b2c4d1] Widget reads the units setting\n 2 files changed, 60 insertions(+), 4 deletions(-)');
+  // The commit 63 s after the start of its Proof's minute: in the next minute.
+  bash(agoOf(proofMin[0] + 63000), 'git commit -am "Widget reads the units setting"', '[main 0b2c4d1] Widget reads the units setting\n 2 files changed, 60 insertions(+), 4 deletions(-)');
   // Done when: switching units in the app changes the widget within a minute (proven 35 minutes ago).
   bash(48, './tools/switch-units.sh --times 10', late.join('\n'), { err: true, took: 41 / 60 });
   read(46, 'widget/UnitsReceiver.kt', 42);
@@ -202,9 +225,11 @@ export function writeTraceFixture(hub) {
   bash(42, './gradlew :widget:test', 'BUILD SUCCESSFUL in 38s\n24 tests completed, 24 passed', { took: 0.65 });
   bash(41, 'git commit -am "Refresh the widget when the units change"', '[main 7e91a03] Refresh the widget when the units change\n 1 file changed, 6 insertions(+), 1 deletion(-)');
   bash(38, './tools/switch-units.sh --times 10', onTime.join('\n'), { took: 2 });
-  call(35.3, 'Read', { file_path: f('shots/widget-units.png') }, { content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: shot.toString('base64') } }], tur: { type: 'image', file: { base64: '', type: 'image/png', originalSize: shot.length, dimensions: { originalWidth: 320, originalHeight: 190 } } } });
-  said(34, 'Done: the widget follows the units setting, slowest switch 41 s over 10 tries. Two commits on this Mac, nothing pushed.');
-  recs.push({ ...base(), type: 'system', subtype: 'turn_duration', durationMs: 27 * MIN, timestamp: ago(34) });
+  // The picture its Proof names, looked at exactly on the minute after the Proof's.
+  call(agoOf(proofMin[1] + MIN), 'Read', { file_path: f('shots/widget-units.png') }, { content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: shot.toString('base64') } }], tur: { type: 'image', file: { base64: '', type: 'image/png', originalSize: shot.length, dimensions: { originalWidth: 320, originalHeight: 190 } } } });
+  said(agoOf(proofMin[1] + MIN + 20000), 'Done: the widget follows the units setting, slowest switch 41 s over 10 tries. Two commits on this Mac, nothing pushed.');
+  const endM = agoOf(proofMin[1] + MIN + 30000);
+  recs.push({ ...base(), type: 'system', subtype: 'turn_duration', durationMs: 27 * MIN, timestamp: ago(endM) });
   const tmp = file + '.tmp';
   fs.writeFileSync(tmp, recs.map((r) => JSON.stringify(r)).join('\n') + '\n');
   fs.renameSync(tmp, file);
@@ -212,7 +237,7 @@ export function writeTraceFixture(hub) {
   const ev = path.join(hub.home, '.ravenry', 'events', `${sid}.jsonl`);
   const { ends_on_question: _q, background_tasks: _b, question: _w, ...last } = JSON.parse(fs.readFileSync(ev, 'utf8').trim().split('\n').pop());
   const hook = (event, m) => JSON.stringify({ ...last, at: ago(m), event, ...(event === 'Stop' ? { ends_on_question: false, background_tasks: 0 } : {}) }) + '\n';
-  fs.appendFileSync(ev, hook('UserPromptSubmit', 61) + hook('Stop', 34));
+  fs.appendFileSync(ev, hook('UserPromptSubmit', 61) + hook('Stop', endM));
   return { file, calls: recs.filter((r) => r.type === 'assistant' && r.message.content[0].type === 'tool_use').length };
 }
 

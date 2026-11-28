@@ -465,43 +465,99 @@ export function tokens(n) {
 }
 
 /**
- * The calls under the steps of the plan. The rule (docs/PHONE.md): a call
- * belongs to the step that was open when it was made, the first step in
- * the plan's order not yet ticked at the call's time. A step counts as
- * ticked at the minute of its last Proof line (its gate's answer, its
- * branch's arm taken), so a call in that same minute stays with it; a step
- * ticked or skipped with no time is ticked when the step before it was. A
- * call before the plan's Started time goes under "Before the plan"; a call
- * with no time stays with the call before it. With no plan: one group,
- * every call in time order. Returns [{ key, step (or null), calls }].
+ * The calls under the steps of the plan. The rule (docs/PHONE.md, "Trace on
+ * the phone"): a call belongs to the step that was open when it was made.
+ * A ticked step ends at the call that wrote its last Proof line into the
+ * brief (its branch's arm taken), and the runs right after that call up to
+ * and including the first commit, or the picture the Proof names, stay with
+ * it. Without that call among the calls, it ends at the later of the commit
+ * and the picture its Proof names and the end of its Proof's minute
+ * (a gate's at its Answer's minute). A step ticked or skipped with no time
+ * ends where the step before it did. A call before the plan's Started
+ * minute goes under "Before the plan"; a call with no time stays with the
+ * call before it. With no plan: one group, every call in time order.
+ * Returns [{ key, step (or null), calls }].
  */
 export function traceGroups(plan, calls) {
   const list = calls || [];
   if (!plan || !Array.isArray(plan.steps) || !plan.steps.length) return [{ key: 'all', step: null, calls: list.slice() }];
   const groups = plan.steps.map((s) => ({ key: `step:${s.n}`, step: s, calls: [] }));
   const before = { key: 'before', step: null, calls: [] };
-  let prev = -Infinity;
-  const until = plan.steps.map((s) => {
-    if (s.state !== 'done' && s.state !== 'skip') return Infinity;
-    const t = ms(s.at);
-    if (Number.isFinite(t)) prev = Math.max(prev, Math.floor(t / 60000) * 60000 + 59999);
-    return prev;
-  });
+  // Each call's time; one with none takes the time of the call before it.
+  let lt = -Infinity;
+  const times = list.map((c) => { const t = ms(c.at); if (Number.isFinite(t)) lt = t; return lt; });
   const start = ms(plan.startedAt);
   const startMin = Number.isFinite(start) ? Math.floor(start / 60000) * 60000 : -Infinity;
-  let last = null;
-  for (const c of list) {
-    const t = ms(c.at);
-    let g = last;
-    if (Number.isFinite(t)) {
-      if (t < startMin) g = before;
-      else { const i = until.findIndex((u) => t <= u); g = groups[i >= 0 ? i : groups.length - 1]; }
+  const first = times.findIndex((t) => t >= startMin);
+  const from0 = first < 0 ? list.length : first;
+  for (let k = 0; k < from0; k++) before.calls.push(list[k]);
+  // Each step's last call, by its index (Infinity: still open).
+  let prev = from0 - 1;
+  const ends = plan.steps.map((s) => {
+    if (s.state !== 'done' && s.state !== 'skip') return Infinity;
+    const t = ms(s.at);
+    const minEnd = Number.isFinite(t) ? Math.floor(t / 60000) * 60000 + 59999 : NaN;
+    let end = stepEnd(s, list, prev + 1, times, minEnd);
+    if (end == null) {
+      end = prev;
+      if (Number.isFinite(minEnd)) for (let k = prev + 1; k < list.length && times[k] <= minEnd; k++) end = k;
     }
-    if (!g) g = groups[0];
-    g.calls.push(c);
-    last = g;
+    prev = Math.max(prev, end);
+    return prev;
+  });
+  for (let k = from0; k < list.length; k++) {
+    const i = ends.findIndex((e) => k <= e);
+    groups[i >= 0 ? i : groups.length - 1].calls.push(list[k]);
   }
   return before.calls.length ? [before, ...groups] : groups;
+}
+
+const oneSpace = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+const samePath = (a, b) => { const x = oneSpace(a).replace(/^\.\//, ''), y = oneSpace(b).replace(/^\.\//, ''); return !!x && !!y && (x === y || x.endsWith('/' + y) || y.endsWith('/' + x)); };
+
+/** How long after its Proof's minute a commit or picture the Proof names still counts as the step's, in ms. */
+const CITED_WITHIN = 10 * 60000;
+
+/**
+ * Where a ticked step ends among `list` from index `from` on, by its own
+ * calls (traceGroups' rule): the index of its last call, or null when none
+ * of them is there and the Proof's minute decides alone. `minEnd`: the last
+ * ms of its Proof's minute (NaN: no time).
+ */
+function stepEnd(s, list, from, times, minEnd) {
+  const proof = s.proof && s.proof.text ? oneSpace(s.proof.text) : '';
+  const arm = s.kind === 'branch' && s.taken ? oneSpace(s.taken) : '';
+  if (!proof && !arm) return null;
+  const hashes = proof ? (proof.match(/\b[0-9a-f]{7,40}\b/g) || []) : [];
+  const pic = proof && s.proof.path ? s.proof.path : '';
+  const wrote = (c) => c.kind === 'edit' && !!c.marks && ((!!proof && (c.marks.proofs || []).some((x) => oneSpace(x) === proof)) || (!!arm && (c.marks.arms || []).some((x) => oneSpace(x) === arm)));
+  const isCommit = (c) => c.kind === 'commit' && hashes.some((h) => h.startsWith(c.arg) || String(c.arg).startsWith(h));
+  const isPic = (c) => c.kind === 'shot' && !!pic && samePath(c.arg, pic);
+  // The call that wrote the Proof: the runs right after it, up to the first commit or the picture the Proof names, stay.
+  const w = list.findIndex((c, k) => k >= from && wrote(c));
+  if (w >= 0) {
+    let end = w;
+    for (let k = w + 1; k < list.length; k++) {
+      const c = list[k];
+      if (c.kind === 'commit') { end = k; break; }
+      if (isPic(c)) { end = k; continue; }
+      if (c.kind === 'run' || wrote(c)) continue;
+      break;
+    }
+    return end;
+  }
+  // Without it: the later of the commit and the picture the Proof names (the first of each) and the Proof's minute.
+  if (!Number.isFinite(minEnd)) return null;
+  let cite = -1, sawCommit = false, sawPic = false;
+  for (let k = from; k < list.length && times[k] <= minEnd + CITED_WITHIN; k++) {
+    const c = list[k];
+    if (!sawCommit && isCommit(c)) { sawCommit = true; cite = k; }
+    else if (!sawPic && isPic(c)) { sawPic = true; cite = k; }
+  }
+  if (cite < 0) return null;
+  let end = cite;
+  for (let k = cite + 1; k < list.length && times[k] <= minEnd; k++) end = k;
+  return end;
 }
 
 // A call's result, in words, and its class.

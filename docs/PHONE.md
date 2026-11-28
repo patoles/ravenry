@@ -149,15 +149,25 @@ bottom bar keeps the Desk lit.
 - A session with no plan (no piece of work): its calls in time order under
   one heading, What it did, the same lines.
 - The rule for where a call goes: under the step that was open when it was
-  made, that is the first step in the plan's order not yet ticked at the
-  call's time. A step counts as ticked at the minute of its last Proof line
-  (a gate at its Answer's, a branch at its arm's), so a call in that same
-  minute (the commit the Proof names) stays with it; a step ticked or
-  skipped with no time counts as ticked when the step before it was. A call
-  before the plan's Started minute goes under Before the plan; a call with
-  no time stays with the call before it. The steps and their times are the
-  brief's plan as it is now (the gates as the person passed them); the
-  calls are the session's transcript (`public/desk-view.js` traceGroups).
+  made, that is the first step in the plan's order not yet ended at the
+  call. A ticked step ends at the call that wrote its last Proof line into
+  the brief (a branch: the call that marked its arm taken), found in the
+  transcript by the line's own words, at its exact place among the calls;
+  the runs right after that call stay with the step up to and including the
+  first commit, or the picture its Proof names, so the commit a session
+  makes just after writing its Proof (Proof at 21:31:58, commit at
+  21:32:03) and the evidence it cites stay with it whatever the clock says.
+  When that call is not among the calls (the step was ticked by an earlier
+  session, or its page is not loaded yet), the step ends at the later of
+  the end of its Proof's minute and the commit and the picture its Proof
+  names (the first of each, up to 10 minutes after that minute). A gate
+  ends at the end of its Answer's minute; a step ticked or skipped with no
+  time ends where the step before it did. A call before the plan's Started
+  minute goes under Before the plan; a call with no time stays with the
+  call before it. The steps and their times are the brief's plan as it is
+  now (the gates as the person passed them); the calls are the session's
+  transcript (`public/desk-view.js` traceGroups; `server/trace.mjs` marksOf
+  reads the Proof lines and arms an edit wrote).
 - Back (the arrow, Android's Back, the Desk in the bottom bar, the
   browser's Back to `#/desk`) returns to the Desk where it was, at the card
   the Trace was opened from.

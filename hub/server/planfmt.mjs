@@ -48,7 +48,8 @@ export const ALWAYS_ON = [
 const indentOf = (l) => (l.match(/^(\s*)/)[1].replace(/\t/g, '  ')).length;
 const bulletText = (l) => { const m = l.match(/^\s*[-*+]\s+(.*)$/); return m ? m[1].replace(/\s+$/, '') : null; };
 
-function splitAt(text) {
+// A line's words and its time "(HH:MM)" at its end (server/trace.mjs reads a brief edit's lines with it).
+export function splitAt(text) {
   const m = text.match(AT_RE);
   return m ? { text: text.slice(0, m.index).trim(), at: m[1] } : { text: text.trim(), at: null };
 }

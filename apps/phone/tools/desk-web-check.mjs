@@ -48,7 +48,8 @@
 //   writeTraceFixture): the Ready card's Trace link and the chat's open
 //   the Trace page (GET /api/desk/trace from the phone), the Desk still lit;
 //   it shows the plan's steps in order with their calls under each (7, 7,
-//   none), their proofs, what the person asked, the last reply and where it
+//   none; step 1's commit made in the minute after its Proof's, step 2's
+//   picture exactly on the minute after its Proof's, both kept), their proofs, what the person asked, the last reply and where it
 //   is; a tap on a call opens its output in place, Whole output the rest;
 //   no field, key or tab anywhere; Chat opens its chat, Live screen the
 //   session's own page, Back the Desk at the card it came from; a session
@@ -498,6 +499,12 @@ try {
       return j.calls && j.calls.length === fx.calls ? j : null;
     }, 20000);
     check('trace_route_reads_the_work', !!fed && fed.plan && fed.plan.steps.length === 3 && fed.title === readyWork.title, JSON.stringify(fed && { steps: fed.plan && fed.plan.steps.length, calls: fed.calls.length, title: fed.title }));
+    // The fixture meets the rule's edges on every run: step 1's commit in the minute after its Proof's, step 2's picture exactly on the minute after its Proof's.
+    if (fed) {
+      const cm = fed.calls.find((x) => x.kind === 'commit' && x.arg === '0b2c4d1'), pc = fed.calls.find((x) => x.kind === 'shot');
+      const [s1, s2] = fed.plan.steps.map((x) => Date.parse(x.at));
+      check('trace_fixture_on_the_minute_edges', !!cm && !!pc && Date.parse(cm.at) >= s1 + 60000 && Date.parse(pc.at) === s2 + 60000, JSON.stringify({ commit: cm && cm.at, pic: pc && pc.at, steps: fed.plan.steps.map((x) => x.at) }));
+    }
     const unsignedT = await phoneFetch(board.standin, `${PH}/api/desk/trace?key=${encodeURIComponent(trKey)}`);
     check('trace_refused_to_a_phone_not_signed_in', unsignedT.status === 401, String(unsignedT.status));
 

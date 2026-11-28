@@ -15,8 +15,11 @@
 //   split between two pages; a transcript that grew read from where it
 //   stopped;
 // - the steps' rule (public/desk-view.js traceGroups): a call under the
-//   step open at its time (a Proof's minute included), before the plan,
-//   a step ticked with no time, no plan;
+//   step open at its time, before the plan, a step ticked with no time, no
+//   plan; the call that wrote a step's Proof line (or marked its arm taken)
+//   read from an edit (a kept line, a failed edit: none); the commit just
+//   after the Proof across a minute and a step ending exactly on a minute,
+//   with and without that call, each played at every second of a minute;
 // - an 80 MB transcript's newest page timed, cold and cached, and paged
 //   back whole.
 import './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
@@ -169,6 +172,113 @@ const g2 = traceGroups(null, calls);
 check('no plan: one group, every call in time order', g2.length === 1 && g2[0].key === 'all' && g2[0].calls.map((c) => c.id).join('') === 'abcdef');
 const g3 = traceGroups({ startedAt: iso('10:00'), steps: [{ n: 1, kind: 'do', state: 'done', at: null }, { n: 2, kind: 'do', state: 'todo', at: null }] }, calls.slice(1));
 check('a step ticked with no time: ticked when the one before it was (here, from the start)', g3[0].calls.length === 0 && g3[1].calls.length === 5);
+
+// ------------------------------------------------------------ the call that ticked a step
+// The Proof lines and arms an edit wrote (marksOf), read from the transcript; a line it only kept, or a failed edit, is none.
+{
+  const B = `${CWD}/BRIEF.md`;
+  const tAt = (hms) => `2026-11-20T${hms}Z`;
+  const rec = (r, hms) => ({ ...r, timestamp: tAt(hms) });
+  const M = path.join(DIR, 'marks.jsonl');
+  write(M, [
+    rec(you('Show the tide heights.'), '10:00:00.000'),
+    rec(use('m1', 'Edit', { file_path: B, old_string: '- [ ] Do: Read the heights\n- [ ] Do: Draw them', new_string: '- [x] Do: Read the heights\n  - Proof: committed 3f2e1d0 (10:20)\n- [ ] Do: Draw them' }), '10:20:58.000'),
+    rec(got('m1', 'updated', null), '10:20:58.100'),
+    rec(use('m2', 'Edit', { file_path: B, old_string: '  - Proof: committed 3f2e1d0 (10:20)\n- [ ] Do: Draw them', new_string: '  - Proof: committed 3f2e1d0 (10:20)\n- [x] Do: Draw them\n  - Proof: shots/heights.png looked at, 12 rows (10:30)' }), '10:30:00.000'),
+    rec(got('m2', 'updated', { filePath: B, structuredPatch: [{ oldStart: 4, oldLines: 2, newStart: 4, newLines: 3, lines: ['   - Proof: committed 3f2e1d0 (10:20)', '-- [ ] Do: Draw them', '+- [x] Do: Draw them', '+  - Proof: shots/heights.png looked at, 12 rows (10:30)'] }] }), '10:30:00.100'),
+    rec(use('m3', 'MultiEdit', { file_path: B, edits: [{ old_string: '  - [ ] If a ribbon: draw it', new_string: '  - [x] If a ribbon: draw it. Taken (10:40)' }] }), '10:40:00.000'),
+    rec(got('m3', 'updated', null), '10:40:00.100'),
+    rec(use('m4', 'Edit', { file_path: B, old_string: 'x', new_string: '  - Proof: 3 passed (10:41)' }), '10:41:00.000'),
+    rec(got('m4', 'String to replace not found', null, true), '10:41:00.100'),
+    rec(use('m5', 'Write', { file_path: B, content: 'whole' }), '10:42:00.000'),
+    rec(got('m5', 'updated', { type: 'update', filePath: B, content: 'whole', structuredPatch: [{ oldStart: 9, oldLines: 1, newStart: 9, newLines: 2, lines: [' - [x] Do: Last', '+  - Proof: 9 passed, 0 failed (10:42)'] }] }), '10:42:00.100'),
+  ]);
+  trace._reset();
+  const mp = trace.tracePage(M);
+  const mk = Object.fromEntries(mp.calls.map((c) => [c.id, c.marks || null]));
+  check('an edit\'s Proof lines: the one it added, its words without its time (a kept one is not)', JSON.stringify(mk.m1) === JSON.stringify({ proofs: ['committed 3f2e1d0'], arms: [] }) && JSON.stringify(mk.m2) === JSON.stringify({ proofs: ['shots/heights.png looked at, 12 rows'], arms: [] }), JSON.stringify(mk));
+  check('an arm marked taken (MultiEdit), a Write\'s added line; a failed edit none', JSON.stringify(mk.m3) === JSON.stringify({ proofs: [], arms: ['a ribbon'] }) && JSON.stringify(mk.m5) === JSON.stringify({ proofs: ['9 passed, 0 failed'], arms: [] }) && mk.m4 === null, JSON.stringify(mk));
+}
+
+// The rule, whatever the clock: each scenario played with its times shifted by every second of a minute
+// (and its Proof's minute shifted with them), the grouping the same each time.
+{
+  const S = 1000, MIN = 60 * S;
+  const t0 = Date.parse('2026-11-20T10:00:00.000Z');
+  const isoAt = (x) => new Date(x).toISOString();
+  const minuteOf = (x) => isoAt(Math.floor(x / MIN) * MIN);
+  const brief = (ms, proofs) => ({ kind: 'edit', arg: 'BRIEF.md', marks: { proofs, arms: [] }, at0: ms });
+  const run = (ms, cmd = 'npm test') => ({ kind: 'run', arg: cmd, at0: ms });
+  const commit = (ms, h) => ({ kind: 'commit', arg: h, at0: ms });
+  const shot = (ms, p) => ({ kind: 'shot', arg: p, at0: ms });
+  const read = (ms, p) => ({ kind: 'read', arg: p, at0: ms });
+  const edit = (ms, p) => ({ kind: 'edit', arg: p, at0: ms });
+  // Plays `calls` (each { at0: ms from t0, want: its step }) with the plan's Proofs at the minute of `proofAt` (ms from t0), shifted by `shift`.
+  const play = (name, steps, calls) => {
+    const bad = [];
+    for (let shift = 0; shift < MIN; shift += S) {
+      const plan = { startedAt: minuteOf(t0 + shift), steps: steps.map((s, i) => ({ n: i + 1, kind: s.kind || 'do', state: s.state || 'done', at: s.proofAt != null ? minuteOf(t0 + shift + s.proofAt) : null, proof: s.proof || null, taken: s.taken || null })) };
+      const list = calls.map((c, i) => ({ ...c, id: `c${i}`, at: isoAt(t0 + shift + c.at0) }));
+      const where = Object.fromEntries(traceGroups(plan, list).flatMap((g) => g.calls.map((c) => [c.id, g.key])));
+      const got1 = calls.map((c, i) => where[`c${i}`]).join(' ');
+      const want = calls.map((c) => c.want).join(' ');
+      if (got1 !== want) { bad.push(`+${shift / S}s: ${got1}`); if (bad.length > 2) break; }
+    }
+    check(name, !bad.length, bad.join(' | ') || `${calls.length} calls, 60 clocks`);
+  };
+  const st = (n) => `step:${n}`;
+  // The Proof written at :58 of its minute, the commit 5 s later in the next minute; the read after it is the next step's.
+  play('the commit just after the Proof, across a minute: with its step, at every clock', [
+    { proof: { text: 'Tide table reads the heights, 9 passed', path: null }, proofAt: 20 * MIN + 58 * S },
+    { proof: { text: 'Drawn, shots/heights.png looked at', path: 'shots/heights.png' }, proofAt: 30 * MIN },
+    { state: 'todo' },
+  ], [
+    { ...read(1 * MIN, 'src/table.js'), want: st(1) },
+    { ...run(20 * MIN, 'npm test'), want: st(1) },
+    { ...brief(20 * MIN + 58 * S, ['Tide table reads the heights, 9 passed']), want: st(1) },
+    { ...run(21 * MIN + 1 * S, 'git add -A'), want: st(1) },
+    { ...commit(21 * MIN + 3 * S, '3f2e1d0'), want: st(1) },
+    { ...read(21 * MIN + 4 * S, 'src/draw.js'), want: st(2) },
+    { ...edit(25 * MIN, 'src/draw.js'), want: st(2) },
+    // The step ends exactly on a minute: its Proof written at :00.000, the picture it names looked at 0 ms later.
+    { ...brief(30 * MIN, ['Drawn, shots/heights.png looked at']), want: st(2) },
+    { ...shot(30 * MIN, 'shots/heights.png'), want: st(2) },
+    { ...read(30 * MIN + 1, 'src/legend.js'), want: st(3) },
+    { ...shot(40 * MIN, 'shots/heights.png'), want: st(3) },
+  ]);
+  // The same without the calls that wrote the Proofs (ticked in an earlier page or session): the commit and picture the Proof names.
+  play('no call that wrote the Proof: the commit and the picture it names stay, at every clock', [
+    { proof: { text: 'committed 0b2c4d1', path: null }, proofAt: 20 * MIN },
+    { proof: { text: 'switched 10 times, shots/widget-units.png looked at', path: 'shots/widget-units.png' }, proofAt: 35 * MIN },
+    { state: 'todo' },
+  ], [
+    { ...read(1 * MIN, 'src/units.kt'), want: st(1) },
+    { ...commit(20 * MIN + 63 * S, '0b2c4d1'), want: st(1) },
+    { ...run(22 * MIN, './tools/switch-units.sh'), want: st(2) },
+    { ...shot(36 * MIN, 'shots/widget-units.png'), want: st(2) },
+    { ...read(37 * MIN, 'docs/notes.md'), want: st(3) },
+    { ...shot(50 * MIN, 'shots/widget-units.png'), want: st(3) },
+  ]);
+  // After the call that wrote the Proof, an edit of another file ends it: a commit after that is the next step's.
+  play('after the Proof, an edit of another file: the commit after it is the next step\'s', [
+    { proof: { text: '9 passed', path: null }, proofAt: 20 * MIN },
+    { state: 'now' },
+  ], [
+    { ...brief(20 * MIN + 10 * S, ['9 passed']), want: st(1) },
+    { ...run(20 * MIN + 20 * S, 'npm test'), want: st(2) },
+    { ...edit(20 * MIN + 30 * S, 'src/next.js'), want: st(2) },
+    { ...commit(20 * MIN + 40 * S, 'aaaaaaa'), want: st(2) },
+  ]);
+  // A branch ends at the call that marked its arm taken.
+  play('a branch: at the call that marked its arm taken', [
+    { kind: 'branch', taken: 'a ribbon', proofAt: 10 * MIN + 59 * S },
+    { state: 'now' },
+  ], [
+    { ...read(5 * MIN, 'docs/research.md'), want: st(1) },
+    { kind: 'edit', arg: 'BRIEF.md', marks: { proofs: [], arms: ['a ribbon'] }, at0: 10 * MIN + 59 * S, want: st(1) },
+    { ...read(10 * MIN + 59 * S + 500, 'src/ribbon.js'), want: st(2) },
+  ]);
+}
 
 // ------------------------------------------------------------ an 80 MB transcript, timed
 {
