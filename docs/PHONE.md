@@ -13,7 +13,9 @@ board** at phone width (`hub/public`, the approved phone designs: the
 projects as chips with the selected one's detail under them
 (PhoneProjects C), the Live screen (LiveScreen B), the message box with
 New session (NewSession D), and the menu: a top bar and a bottom bar with
-Projects, Ideas, Rules, Ship and Pages (PhoneMenu A, 2026-11-12)), loaded
+Desk, Projects, Ideas, Rules, Ship and Pages (PhoneMenu A, 2026-11-12; the
+Desk first, its calls the badge: the phone1 picture A, 2026-11-28,
+docs/FEATURES.md DESK-011)), loaded
 from the hub over the pinned connection at the app's own origin. The same
 board serves a phone's browser. The app adds `apps/phone/src/board.ts`
 first in that page (the app's layer: the board's requests through the
@@ -889,7 +891,7 @@ What each action does, as the device, on the phone port:
 | `later` | nothing: the alert leaves the shade |
 | `quick:<n>` | `POST /api/send { projectId, surfaceId, choice: n }`; an answer the screen gave no number carries its `text` on the action, and sends `{ projectId, surfaceId, text }` instead |
 | the reply of a session | `POST /api/send { projectId, surfaceId, text }` |
-| `open` | opens the app on that checkpoint or session |
+| `open` | opens the app on that call's card in the board's Desk (`#/desk/<key>`, `apps/phone/src/landing.ts`), ringed; a secret on its own screen |
 
 **Run always asks for a fingerprint**, from the shade and in the app, and
 cannot be turned off. So do **Allow once** and **This session** on a

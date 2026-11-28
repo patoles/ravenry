@@ -27,14 +27,15 @@
 //     top of the card's, and that alert, the newest, opened the project.
 //     The card's alert is the only one: the top alert in the shade, the
 //     stack's summary, and a tap with the process ended each open the card;
-//     and a card's alert tapped once it was answered says so on its screen
-//     ("This checkpoint is no longer open."), never "Reaching the
+//     and a card's alert tapped once it was answered says so on the Desk
+//     ("That call is answered already."), never "Reaching the
 //     computer..." for good (the screen was not drawn again when the state
 //     came for a card it does not hold).
 //
 // What the board shows is read from the WebView (DevTools: a debug build):
-// a session's alert shows its project with that session; a checkpoint's
-// shows its question screen (/phone/index.html#/cp/<id>).
+// an alert lands on its call's card in the board's Desk (DESK-011,
+// src/landing.ts): the card ringed (.dk-focus), with its question; a
+// secret's would open its own screen (/phone/index.html#/cp/<id>).
 //
 //   node tools/alert-open-e2e.mjs <outDir> [--apk path] [--port 5618]
 //   (--apk an older build's debug APK, to see the stack's check fail there)
@@ -194,11 +195,14 @@ try {
       try { adb('forward', '--remove', `tcp:${port}`); } catch { /* gone */ }
     }
   }
-  // What the page shows: the board's current project and its session, or a checkpoint's screen.
+  // What the page shows: the board's current project, or the Desk's card it landed on (ringed), or a checkpoint's screen.
   const where = (words = '') => board(`(() => {
     const u = location.pathname + location.hash;
     const words = ${JSON.stringify(words)};
     if (location.pathname.startsWith('/phone/')) { const t = document.body.innerText; return { u, cp: (location.hash.match(/^#\\/cp\\/(.+)$/) || [])[1] || null, has: !!words && t.includes(words), text: t.slice(0, 300) }; }
+    const nav = (document.querySelector('#bnav .pn-d.on') || {}).dataset;
+    const card = document.querySelector('#dk .dk-focus');
+    if (nav && nav.pnav === 'desk' && card) { const t = card.innerText; return { u, desk: card.dataset.dkCard, has: !!words && t.includes(words), text: t.slice(0, 300) }; }
     const chip = document.querySelector('#pchips [aria-current="true"][data-id]');
     const t = (document.getElementById('sheet') || document.body).innerText;
     return { u, project: chip ? chip.dataset.id : null, has: !!words && t.includes(words), text: t.slice(0, 300) };
@@ -252,13 +256,14 @@ try {
     return { pid, question: (st && st.question) || question, words: `${pid} needs you` };
   }
   async function expectSession(label, a) {
-    const w = await until(async () => { const x = await where(a.question); return x && x.project === a.pid && x.has ? x : null; }, 15000, 800) || await where(a.question);
-    check(!!w && w.project === a.pid && w.has && !w.u.startsWith('/phone/'), `${label}: the tap opens ${a.pid}'s session with its question`, w);
+    const on = (x) => !!x && typeof x.desk === 'string' && x.desk.startsWith(`s:${a.pid}/`) && x.has && !x.u.startsWith('/phone/');
+    const w = await until(async () => { const x = await where(a.question); return on(x) ? x : null; }, 15000, 800) || await where(a.question);
+    check(on(w), `${label}: the tap lands on ${a.pid}'s card in the Desk, with its question`, w);
     return w;
   }
   async function expectCp(label, c) {
-    const w = await until(async () => { const x = await where(c.q); return x && x.cp === c.id && x.has ? x : null; }, 15000, 800) || await where(c.q);
-    check(!!w && w.cp === c.id && w.has, `${label}: the tap opens the checkpoint's question screen`, w);
+    const w = await until(async () => { const x = await where(c.q); return x && x.desk === `cp:${c.id}` && x.has ? x : null; }, 15000, 800) || await where(c.q);
+    check(!!w && w.desk === `cp:${c.id}` && w.has, `${label}: the tap lands on the checkpoint's card in the Desk`, w);
     return w;
   }
 
@@ -400,8 +405,8 @@ try {
   await away(1500);
   const raw = JSON.stringify({ v: 1, type: 'alert', id: `cp:${b3.id}`, kind: 'ask', title: 'notes-app asks', body: b3.q, checkpoint: { id: b3.id, kind: 'ask' }, actions: [], reply: null });
   adb('shell', `am start -n ${APP}/.MainActivity -a open:cp:${b3.id} -f 0x30000000 --es dev.ravenry.app.ALERT '${raw}'`);
-  const done = await until(async () => { const x = await board(`(() => ({ u: location.pathname + location.hash, done: !!document.querySelector('.pcp.done') || /no longer open/.test(document.body.innerText), text: document.body.innerText.slice(0, 300) }))()`); return x && x.done && x.u.includes(b3.id) ? x : null; }, 20000, 800);
-  check(!!done, 'an answered card\'s alert tapped: its screen says it was answered', done || await where());
+  const done = await until(async () => { const x = await board(`(() => ({ u: location.pathname + location.hash, nav: ((document.querySelector('#bnav .pn-d.on') || {}).dataset || {}).pnav || null, done: /That call is answered already\\./.test((document.getElementById('toast') || {}).innerText || ''), text: document.body.innerText.slice(0, 300) }))()`); return x && x.done && x.nav === 'desk' ? x : null; }, 20000, 800);
+  check(!!done, 'an answered card\'s alert tapped: the Desk says it was answered', done || await where());
   shot(`${++n}-answered-card.png`);
 } catch (e) {
   check(false, 'the run', String(e.stack || e).slice(0, 1500));

@@ -1398,3 +1398,160 @@ body.iph-on{overflow:hidden}
 .ps-toast[hidden]{display:none}
 .mc.light .ps-ac,.mc.light .ps-rows{box-shadow:inset 0 0 0 1px var(--sep)}
 .mc.light .ps-ac.on{box-shadow:inset 0 0 0 2px var(--work)}
+/* The Desk (public/desk-view.js, DESK-011; the phone1 picture A): one
+   scrolling list, the count chips kept at the top, each jumping to its
+   section; two columns once there is room (a foldable phone opened, an iPad). */
+.mc.dk-on .mc-sheet{background:none;box-shadow:none;border:0;overflow:visible}
+/* The Desk lists every project's calls itself: no project list beside it, no memory line over it on a phone. */
+.mc.dk-on .mc-list,.mc.dk-on .pchips,.mc.dk-on .rs-wrap{display:none !important}
+@media (max-width: 700px){ .mc.dk-on .mc-top{display:none !important} }
+.dk{display:flex;flex-direction:column;min-width:0;font-size:14px;padding:0 0 24px}
+.dk[hidden],.dk-chat[hidden]{display:none}
+.dk-sum{position:sticky;top:0;z-index:12;display:flex;gap:6px;padding:4px 12px 10px;flex-wrap:wrap;background:var(--win)}
+.dk-chip{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:15px;font-size:13px;font-weight:600;background:var(--card);color:var(--tx2);cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.dk-chip i{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.dk-chip.you{background:var(--you-t);color:var(--you)}
+.dk-chip.ok{background:rgba(48,209,88,.11);color:var(--ok)}
+.dk-chip.work{background:var(--work-t);color:var(--work)}
+.dk-chip:active{filter:brightness(1.25)}
+.dk-cols{display:flex;flex-direction:column;gap:10px;padding:0 12px;min-width:0}
+.dk-col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dk-h{font-size:17px;font-weight:700;margin:8px 4px 0;display:flex;align-items:baseline;gap:6px;color:var(--tx)}
+.dk-h .n.you{color:var(--you)}.dk-h .n.ok{color:var(--ok)}.dk-h .n.work{color:var(--work)}
+.dk-sub{font-size:14px;font-weight:700;margin:6px 4px 0;display:flex;gap:6px;color:var(--tx)}.dk-sub span{color:var(--wait)}
+.dk-empty{margin:0 4px;color:var(--tx3);font-size:13.5px}
+/* A call: the project the bold headline, its title the grey line under it, ringed in the person's orange. */
+.dk-card{background:var(--sheet);border-radius:14px;box-shadow:inset 0 0 0 1.5px var(--you);padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.dk-card.dk-focus{box-shadow:inset 0 0 0 3px var(--you),0 0 0 4px var(--you-t)}
+.dk-hd{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.dk-hd .who{flex:1;min-width:0}
+.dk-proj{font-size:17px;font-weight:700;line-height:1.25;display:flex;align-items:center;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere;color:var(--tx)}
+.dk-ttl{font-size:14px;color:var(--tx2);margin-top:2px;overflow-wrap:anywhere}
+.dk-tag{font-size:11px;font-weight:600;color:var(--tx2);border-radius:5px;padding:1px 6px;line-height:1.3;white-space:nowrap}
+.dk-tag.dash{border:1px dashed var(--tx3)}
+.dk-tag.gate{background:var(--you-t);color:var(--you)}
+.dk-when{font-size:12.5px;color:var(--you);font-weight:600;white-space:nowrap;padding-top:3px;flex:none}
+.dk-q{font-size:16px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.dk-note{font-size:13.5px;color:var(--tx2);line-height:1.4;overflow-wrap:anywhere}
+.dk-warn{font-size:13px;color:var(--you);line-height:1.4}
+.dk-opts{display:flex;flex-direction:column;gap:8px}
+.dk-opt{all:unset;box-sizing:border-box;min-height:46px;border-radius:10px;background:var(--btn);color:var(--tx);font-size:15px;font-weight:600;display:flex;align-items:center;padding:10px 14px;line-height:1.3;cursor:pointer;overflow-wrap:anywhere;-webkit-tap-highlight-color:transparent}
+.mc.light .dk-opt{box-shadow:inset 0 0 0 1px var(--sep)}
+.dk-opt.pri{background:var(--work);color:#fff;justify-content:center;text-align:center;box-shadow:none}
+.dk-opt.cen{justify-content:center;text-align:center}
+.dk-opt:active{filter:brightness(1.2)}
+.dk-opt:disabled{opacity:.45;cursor:default;filter:none}
+.dk-row1{display:flex}.dk-row1>*{flex:1}
+.dk-row2{display:flex;gap:8px}.dk-row2>*{flex:1 1 0;min-width:0;justify-content:center;text-align:center}
+.dk-grid{display:grid;gap:6px}
+.dk-grid .dk-opt{padding:10px 6px}
+.dk-say{display:flex;align-items:center;gap:8px;min-height:46px;border-radius:10px;background:var(--input);box-shadow:inset 0 0 0 1px var(--sep);padding:0 6px 0 14px;margin:0}
+.dk-say input{all:unset;flex:1;min-width:0;font-size:16px;color:var(--tx);height:44px}
+.dk-say input::placeholder{color:var(--tx3)}
+.dk-say button{all:unset;box-sizing:border-box;width:34px;height:34px;border-radius:17px;background:var(--card2);display:flex;align-items:center;justify-content:center;color:var(--tx2);cursor:pointer;flex:none}
+.dk-say button:disabled{opacity:.5}
+.dk-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--tx2);min-width:0}
+.dk-foot>span{min-width:0;overflow-wrap:anywhere}
+.dk-lk{all:unset;box-sizing:border-box;color:var(--work);font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;text-decoration:none;min-height:32px;overflow-wrap:anywhere;flex:none;max-width:100%}
+.dk-for .dk-lk{display:inline;min-height:0;flex:initial}
+.dk-for{font-size:13px;color:var(--tx2);min-width:0}
+.dk-cmd{margin:0;background:#0B0B0C;color:#F2F2F4;border-radius:10px;padding:10px 12px;font:13px/1.45 ui-monospace,'SF Mono',Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.dk-pics{display:grid;gap:6px}
+.dk-pic{all:unset;box-sizing:border-box;position:relative;border-radius:8px;overflow:hidden;background:var(--card2);cursor:zoom-in;min-width:0}
+.dk-pic img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover}
+.dk-pic b{position:absolute;left:6px;top:6px;min-width:22px;height:22px;border-radius:6px;background:rgba(0,0,0,.65);color:#fff;font-size:12.5px;display:flex;align-items:center;justify-content:center}
+.dk-back{font-size:12.5px;color:var(--you);font-weight:700}
+.dk-reply{font-size:14.5px;line-height:1.45;position:relative;max-height:6.2em;overflow:hidden;overflow-wrap:anywhere}
+.dk-reply::after{content:'';position:absolute;left:0;right:0;bottom:0;height:2.2em;background:linear-gradient(transparent,var(--sheet))}
+.dk-reply.plain{max-height:none}.dk-reply.plain::after{display:none}
+.md p{margin:0 0 6px}.md ul,.md ol{margin:0 0 6px;padding-left:20px}.md li{margin:2px 0}
+.md .dk-mh{font-weight:700}
+.md code{font:12.5px ui-monospace,'SF Mono',Menlo,monospace;background:var(--card2);border-radius:4px;padding:0 4px}
+.md .dk-code{margin:0 0 6px;background:var(--card2);border-radius:8px;padding:8px 10px;font:12.5px/1.45 ui-monospace,'SF Mono',Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.md .dk-tbl{overflow-x:auto;margin:0 0 6px}.md table{border-collapse:collapse;font-size:13px}.md th,.md td{border-bottom:1px solid var(--sep);padding:3px 8px 3px 0;text-align:left}
+.md .dk-task{list-style:none;margin-left:-18px}.md .dk-box{display:inline-block;width:11px;height:11px;border:1.5px solid var(--tx3);border-radius:3px;margin-right:7px;vertical-align:-1px}.md .dk-box.on{background:var(--ok);border-color:var(--ok)}
+.dk-draft{font-size:14px;line-height:1.4;color:var(--tx2);background:var(--card);border-radius:8px;padding:8px 10px;overflow-wrap:anywhere}.dk-draft b{color:var(--tx)}
+.dk-busy{font-size:12.5px;color:var(--tx3)}
+/* Ready to accept: the proof under each check, Accept the person's only. */
+.dk-acc{background:var(--sheet);border-radius:14px;box-shadow:inset 0 0 0 1px var(--sheet-ring);padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.dk-prov{font-size:13px;color:var(--ok);font-weight:600;padding-top:3px;white-space:nowrap;flex:none}
+.dk-chk{display:flex;gap:10px;align-items:flex-start;min-width:0}
+.dk-chk>div{min-width:0}
+.dk-chk .m{flex:none;width:20px;height:20px;border-radius:10px;background:rgba(48,209,88,.15);color:var(--ok);display:flex;align-items:center;justify-content:center;margin-top:1px}
+.dk-chk.no .m{background:none;box-shadow:inset 0 0 0 1.5px var(--tx3)}
+.dk-chk .t{font-size:14.5px;line-height:1.35;overflow-wrap:anywhere}
+.dk-chk .p{font-size:13px;color:var(--tx2);line-height:1.4;margin-top:3px;overflow-wrap:anywhere}
+.dk-chk .pt{font-size:10.5px;font-weight:700;letter-spacing:.04em;color:var(--tx3);text-transform:uppercase;margin-right:6px}
+.dk-wo{align-self:flex-start;font-size:12px;color:var(--wait);border:1px solid color-mix(in srgb,var(--wait) 60%,transparent);border-radius:5px;padding:0 6px}
+/* Moving and Waiting on others: one compact line each. */
+.dk-list{background:var(--sheet);border-radius:14px;box-shadow:inset 0 0 0 1px var(--sheet-ring);display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.dk-mv{all:unset;box-sizing:border-box;display:flex;gap:10px;padding:9px 14px;border-top:1px solid var(--sep);cursor:pointer;min-width:0;text-align:left;-webkit-tap-highlight-color:transparent}
+.dk-mv:first-child{border-top:0}
+.dk-mv:active{background:var(--sel)}
+.dk-mv .d{flex:none;width:9px;height:9px;border-radius:50%;background:var(--work);margin-top:6px}
+.dk-mv .d.wait{background:var(--wait)}
+.dk-mv .b{flex:1;min-width:0;display:flex;flex-direction:column}
+.dk-mv .l1{display:flex;align-items:baseline;gap:8px;min-width:0}
+.dk-mv .l1 .p{font-size:15px;font-weight:700;color:var(--tx);min-width:0;overflow-wrap:anywhere}
+.dk-mv .l1 .r{margin-left:auto;font-size:12.5px;color:var(--tx3);white-space:nowrap;flex:none}
+.dk-mv .l2{font-size:13.5px;color:var(--tx2);margin-top:1px;overflow-wrap:anywhere}
+.dk-mv .l3{font-size:13px;color:var(--tx2);margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;min-width:0}
+.dk-mv .l3.you{color:var(--you)}
+.dk-mv .l3 .pr{color:var(--tx2);font-weight:600}
+.dk-mv .l3 .pr.ok{color:var(--ok)}
+.dk-mv .wo{font-size:12px;color:var(--wait);border:1px solid color-mix(in srgb,var(--wait) 60%,transparent);border-radius:5px;padding:0 6px;overflow-wrap:anywhere}
+.dk-mv .now{color:var(--tx);overflow-wrap:anywhere;min-width:0}
+.dk-mv .now.work{color:var(--work)}
+.dk-mv .wt{color:var(--wait);overflow-wrap:anywhere}
+/* A call answered from here, an Accept of today: one quiet line. */
+.dk-sent{display:flex;align-items:center;gap:10px;background:var(--sheet);border-radius:12px;padding:11px 14px;box-shadow:inset 0 0 0 1px var(--sheet-ring);font-size:14px;min-width:0}
+.dk-sent .m{flex:none;width:20px;height:20px;border-radius:10px;background:rgba(48,209,88,.15);color:var(--ok);display:flex;align-items:center;justify-content:center}
+.dk-sent .x{flex:1;min-width:0;overflow-wrap:anywhere}
+.dk-sent .x b{font-weight:700}
+.dk-sent .x .t2{color:var(--tx2)}
+.dk-sent .x div{color:var(--tx2);font-size:13px;margin-top:1px}
+.dk-sent .dk-lk{display:inline;min-height:0;font-size:13px}
+/* A session's chat, as on the Mac (DESK-010): the person's words on the right in their tint, the session's on the left in grey. */
+.dk-chat{display:flex;flex-direction:column;min-width:0}
+.ch-hw{display:flex;align-items:center;gap:10px;padding:10px 14px;flex-wrap:wrap}
+.ch-hw .dk-ttl{flex:1;min-width:0;margin:0}
+.ch{display:flex;flex-direction:column;gap:10px;padding:8px 12px 90px;min-width:0}
+.ch-meta{font-size:12px;color:var(--tx3);display:flex;gap:6px;align-items:center}
+.ch-meta b{color:var(--you);font-weight:700}
+.ch-me{align-self:flex-end;max-width:86%;display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:0}
+.ch-me .bb{background:color-mix(in srgb,var(--you) 22%,var(--sheet));border-radius:14px 14px 4px 14px;padding:9px 12px;font-size:14.5px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
+.ch-me .bb img{display:block;max-width:180px;border-radius:8px;margin-bottom:6px}
+.ch-note{font-size:13px;color:var(--tx2);margin-top:4px}
+.ch-it{align-self:flex-start;max-width:92%;display:flex;flex-direction:column;gap:4px;min-width:0}
+.ch-it .bb{background:var(--card);border-radius:14px 14px 14px 4px;padding:9px 12px;font-size:14.5px;line-height:1.45;overflow-wrap:anywhere;min-width:0}
+.ch-it .bb > :last-child{margin-bottom:0}
+.ch-cut{color:var(--tx3);font-size:12.5px}
+.ch-st{font-size:12.5px;color:var(--tx3);padding:0 4px;overflow-wrap:anywhere}
+.ch-live{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--work);padding:0 4px}
+.ch-live .d{width:7px;height:7px;border-radius:50%;background:var(--work);flex:none}
+.ch-older{align-self:center}
+.ch-foot{position:sticky;bottom:0;background:var(--win);padding:8px 12px 10px;box-shadow:0 -1px 0 var(--sep);z-index:13}
+.pn-ttl.dk-cht{flex-direction:column;align-items:flex-start;gap:0;line-height:1.2}
+.pn-ttl.dk-cht .a{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.pn-ttl.dk-cht .b{font-size:13.5px;font-weight:500;color:var(--tx2);max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.dk-trace{margin:0 12px 0 6px}
+@media (max-width: 700px){
+  /* Six destinations: the pills a little narrower, so all six stay whole at 360 px. */
+  .bnav .pn-d{font-size:11.5px}
+  .bnav .pn-pill{width:56px}
+  .bnav .pn-pill .pn-badge{left:32px}
+  .ch-hw{display:none}
+  /* A chat's bar (back, the session, Trace) stays at the top while it scrolls. */
+  .mc.dk-on.pn-sub #pbar{position:sticky;top:0;z-index:15;background:var(--win)}
+  .ch-foot{bottom:calc(80px + env(safe-area-inset-bottom, 0px))}
+}
+@media (min-width: 701px){
+  .dk{padding-top:6px}
+  .dk-sum{padding-top:8px}
+}
+/* Room for two columns: the calls on the left, what to accept and what moves on the right. */
+@media (min-width: 600px){
+  .dk-cols{flex-direction:row;align-items:flex-start;gap:14px;padding:0 14px}
+  .dk-col[data-dk-col="calls"]{flex:1.15 1 0}
+  .dk-col[data-dk-col="rest"]{flex:1 1 0}
+}

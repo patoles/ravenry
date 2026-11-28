@@ -1,0 +1,370 @@
+#!/usr/bin/env node
+// The phone Desk (docs/FEATURES.md DESK-011, the Phone web column; the
+// phone1 picture A, picked 2026-11-28): the hub's board at a foldable
+// phone's cover width (412 x 915) and unfolded (750 x 800, and 690 x 830
+// where the phone's bars still show), in headless Chromium, signed in as a
+// phone on the Mac's Wi-Fi (hub/tools/as-phone.mjs: every request meets the
+// checks a phone meets, so the phone acts as the person), on the made-up
+// board of tools/desk-board.mjs (the Mac Desk's fixture, and a real pick,
+// ask and approve from panes of this check's own ravenryd). Nothing real is
+// read or touched; it never opens a window.
+//
+//   node tools/desk-web-check.mjs [OUT]
+//
+// It checks, by the person's taps and what lands at the hub:
+// - the Desk is the bottom bar's first destination, its calls the orange
+//   badge (Projects without one); the count chips say the Desk's numbers;
+// - each chip jumps to its section, its head just under the chips that
+//   stay at the top;
+// - nothing is cut at 412 wide, at 750 (two columns: calls on the left,
+//   Ready to accept and Moving on the right) and at 690 (two columns under
+//   the phone's bars): no page scrolls sideways, every card and button is
+//   inside the screen and no button's words run past it;
+// - a notification's link (apps/phone/src/landing.ts, as the app's
+//   board.ts sets it) lands on its card, ringed, under the chips: a
+//   checkpoint's, a session's, a plan gate's (its project only), on a warm
+//   board and a cold start; one for a call answered already says so; a
+//   secret still opens the app's own screen;
+// - a pick's pictures open the board's viewer in a browser, and the app's
+//   compare screen in the Ravenry app (window.ravenryApp.openCheckpoint);
+// - each call answered in place reaches the hub: a pick (B), an ask's
+//   option, an approve, a plan gate's choice (written in the brief, the
+//   gate gone), a question's suggested answer and a dialog's option and a
+//   back-to-you reply typed into their sessions, a draft sent; each card
+//   goes to one line saying what was sent, and the count goes down;
+// - Accept accepts (the hub's works say so), the card becomes "Accepted at
+//   hh:mm" with Reopen, and Reopen takes it back;
+// - Read it all in its chat opens the session's chat as bubbles (GET
+//   /api/desk/chat from the phone: the person's), at its last reply, with
+//   the bar on top; a line said there reaches the session; a phone not
+//   signed in gets 401 for the chat.
+// Pictures in OUT: the Desk at 412 (its screens, top to bottom), answered,
+// accepted, the chat, unfolded at 750 and 690.
+import { guardSpawns } from '../../../tools/test-env.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { lanAddress, phoneProxy, phoneFetch } from '../../../hub/tools/as-phone.mjs';
+import { startDeskBoard, PICK, ASK } from './desk-board.mjs';
+import { landing } from '../src/landing.ts';
+
+guardSpawns();
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const APP = path.resolve(HERE, '..');
+const REPO = path.resolve(APP, '..', '..');
+const OUT = path.resolve(process.argv[2] || path.join(APP, '.tmp', 'desk-web-check'));
+const WORK = path.join(os.tmpdir(), 'ravenry-desk-web');
+const EN = JSON.parse(fs.readFileSync(path.join(REPO, 'shared', 'strings', 'en.json'), 'utf8'));
+const T = (k, v = {}) => String(EN[k]).replace(/\{(\w+)\}/g, (m, x) => (x in v ? String(v[x]) : m));
+const pw = process.env.RAVENRY_PLAYWRIGHT ? await import(process.env.RAVENRY_PLAYWRIGHT) : createRequire(path.join(REPO, 'hub', 'package.json'))('playwright');
+const LAN = lanAddress();
+if (!LAN) { console.error('This check needs a private Wi-Fi address on this Mac (only named in the Host header; nothing listens there).'); process.exit(1); }
+fs.mkdirSync(OUT, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let failed = 0, passed = 0;
+const check = (name, ok, detail = '') => { console.log(`${ok ? 'pass' : 'FAIL'} ${name}${detail ? `: ${String(detail).slice(0, 700)}` : ''}`); if (ok) passed++; else failed++; };
+async function until(fn, ms = 15000, every = 150) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await Promise.resolve().then(fn).catch(() => null);
+    if (v || Date.now() > end) return v;
+    await sleep(every);
+  }
+}
+
+let board = null, browser = null;
+const pictures = [];
+try {
+  board = await startDeskBoard(WORK);
+  const { hub } = board;
+  const base = hub.url;
+  const PH = `http://${LAN}:${new URL(base).port}`;
+  await fetch(base + '/api/phone/access', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify({ on: true }) });
+  await fetch(base + '/api/phone');
+  const KEY = JSON.parse(fs.readFileSync(path.join(hub.home, '.ravenry', 'phone.json'), 'utf8')).key;
+  const st0 = await hub.state();
+  const open0 = (st0.checkpoints || []).filter((c) => c.state === 'open');
+  const cpOf = (kind) => open0.find((c) => c.kind === kind);
+  const gateWork = (st0.works || []).find((w) => w.gate);
+  const readyWork = (st0.works || []).find((w) => w.state === 'ready');
+  const row = (pid) => st0.desk.sessions.find((s) => s.project === pid);
+  const nCalls = open0.length + (st0.works || []).filter((w) => w.gate).length + st0.desk.sessions.filter((s) => ['calls', 'draft', 'back'].includes(s.group)).length;
+  check('board_has_every_kind_of_call', !!(cpOf('pick') && cpOf('ask') && cpOf('approve') && gateWork && readyWork && row('jump-game')?.group === 'calls' && row('site-builder')?.ask === 'dialog' && row('letter-press')?.group === 'draft' && row('reel-maker')?.group === 'back'),
+    `calls ${nCalls}, works ${(st0.works || []).map((w) => `${w.project}:${w.state}`).join(' ')}`);
+
+  fs.mkdirSync(path.join(WORK, 'browser-home'), { recursive: true });
+  browser = await pw.chromium.launch({ headless: true, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: path.join(WORK, 'browser-home'), TMPDIR: os.tmpdir(), LANG: 'en_US.UTF-8' }, ...(process.env.RAVENRY_CHROME ? { executablePath: process.env.RAVENRY_CHROME } : {}) });
+  const ctx = (w, h, more = {}) => browser.newContext({ proxy: phoneProxy(board.standin), viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark', ...more });
+  const posts = [];
+  const opened = async (w, h, hash = '#/desk', init = null) => {
+    const c = await ctx(w, h);
+    if (init) await c.addInitScript(init);
+    const p = await c.newPage();
+    p.on('pageerror', (e) => check(`no_page_error_${w}`, false, e.message));
+    p.on('request', (r) => { if (r.method() === 'POST' && /\/api\/(checkpoints\/answer|works\/|desk\/)/.test(r.url())) posts.push({ path: new URL(r.url()).pathname, body: r.postData() }); });
+    await p.goto(`${PH}/?k=${encodeURIComponent(KEY)}${hash}`);
+    await p.waitForSelector('#dk .dk-card', { timeout: 20000 });
+    await p.waitForFunction(() => document.querySelector('#dk .dk-sum') && !/pdesk\./.test(document.querySelector('#dk').innerText), null, { timeout: 10000 });
+    await sleep(300);
+    return { c, p };
+  };
+  const shot = async (p, name, { full = false } = {}) => {
+    await p.evaluate(() => { for (const t of document.querySelectorAll('#toast')) t.hidden = true; });
+    await sleep(200);
+    const f = path.join(OUT, name + '.png');
+    await p.screenshot({ path: f, fullPage: full });
+    pictures.push(f);
+  };
+  // Nothing cut: no sideways scroll, every card, line and button inside the screen, no button's words past it.
+  const fit = (p) => p.evaluate(() => {
+    const W = document.documentElement.clientWidth;
+    const bad = [];
+    for (const el of document.querySelectorAll('#dk .dk-card, #dk .dk-acc, #dk .dk-mv, #dk .dk-sent, #dk .dk-chip, #dk button, #dk .dk-say, #bnav .pn-d, #pbar > *')) {
+      const r = el.getBoundingClientRect();
+      if (!r.width) continue;
+      if (r.left < -0.5 || r.right > W + 0.5) bad.push(`${el.className || el.tagName} ${Math.round(r.left)}..${Math.round(r.right)}`);
+      if ((el.tagName === 'BUTTON' || el.classList.contains('dk-chip')) && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow !== 'visible') bad.push(`words past ${el.className}: ${el.innerText.slice(0, 40)}`);
+    }
+    for (const el of document.querySelectorAll('#dk .dk-q, #dk .dk-proj, #dk .dk-ttl, #dk .dk-opt, #dk .l1, #dk .l2, #dk .l3')) if (el.scrollWidth > el.clientWidth + 1) bad.push(`overflow ${el.className}: ${el.innerText.slice(0, 40)}`);
+    return { scroll: document.documentElement.scrollWidth, W, bad };
+  });
+
+  // ---------------------------------------------------------------- 412 x 915, the cover screen
+  const { c: c412, p } = await opened(412, 915);
+  const bar = await p.evaluate(() => [...document.querySelectorAll('#bnav .pn-d')].map((d) => ({ k: d.dataset.pnav, on: d.classList.contains('on'), badge: (d.querySelector('.pn-badge') || {}).textContent || '', you: !!d.querySelector('.pn-badge.you'), label: d.innerText.trim() })));
+  check('desk_first_with_its_badge', bar[0] && bar[0].k === 'desk' && bar[0].on && bar[0].you && bar[0].badge === String(nCalls) && bar[0].label.endsWith('Desk'), JSON.stringify(bar[0]));
+  check('bar_keeps_the_rest', bar.map((b) => b.k).join(',') === 'desk,projects,ideas,rules,ship,pages' && !bar[1].badge, bar.map((b) => `${b.k}:${b.badge}`).join(' '));
+  const chips = await p.evaluate(() => [...document.querySelectorAll('#dk .dk-chip')].map((c) => c.innerText.trim()));
+  const nMoving = st0.works.filter((w) => w.state === 'moving').length + st0.desk.sessions.filter((s) => s.group === 'moving').length;
+  check('chips_say_the_counts', JSON.stringify(chips) === JSON.stringify([T('desk.nCalls', { n: nCalls }), T('pdesk.toAccept', { n: 1 }), T('pdesk.moving', { n: nMoving }), T('pdesk.waits', { n: st0.desk.waits.length })]), JSON.stringify(chips));
+  const order = await p.evaluate(() => [...document.querySelectorAll('#dk [data-dk-card]')].map((e) => e.dataset.dkCard));
+  check('every_call_has_its_card', order.length === nCalls && order.includes(`cp:${cpOf('pick').id}`) && order.includes(`gate:${gateWork.id}`) && order.includes(`s:${row('reel-maker').key}`), order.join(' '));
+  const f412 = await fit(p);
+  check('nothing_cut_at_412', f412.scroll <= f412.W && !f412.bad.length, JSON.stringify(f412));
+  // The screens, top to bottom, as the person scrolls.
+  await shot(p, 'desk-412-1');
+  const H = await p.evaluate(() => document.documentElement.scrollHeight);
+  for (let y = 700, n = 2; y < H - 200 && n <= 6; y += 700, n++) { await p.evaluate((yy) => window.scrollTo(0, yy), y); await shot(p, `desk-412-${n}`); }
+  await p.evaluate(() => window.scrollTo(0, 0));
+  await shot(p, 'desk-412-full', { full: true });
+
+  // The chips jump to their sections, which land just under them.
+  for (const [to, words] of [['moving', T('desk.moving')], ['waits', T('desk.waitingOnOthers')], ['accept', T('desk.readyToAccept')], ['calls', T('desk.yourCalls')]]) {
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await p.tap(`#dk [data-dk-jump="${to}"]`);
+    await sleep(250);
+    const g = await p.evaluate((id) => { const h = document.getElementById(`dk-${id}`).getBoundingClientRect(); const s = document.querySelector('#dk .dk-sum').getBoundingClientRect(); return { head: Math.round(h.top), chips: Math.round(s.bottom), chipsTop: Math.round(s.top), y: Math.round(window.scrollY), end: window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2, vh: window.innerHeight, text: document.getElementById(`dk-${id}`).innerText }; }, to);
+    // Just under the chips; a section near the page's end as high as the page scrolls, on the screen.
+    const landed = g.head >= g.chips - 1 && (g.head <= g.chips + 30 || (g.end && g.head < g.vh - 120));
+    check(`chip_jumps_to_${to}`, g.text.startsWith(words) && landed && (to === 'calls' || g.chipsTop <= 1), JSON.stringify(g));
+  }
+  await p.evaluate(() => window.scrollTo(0, 0));
+
+  // A pick's pictures: the board's viewer in a browser.
+  const pick = cpOf('pick');
+  await p.evaluate(() => window.scrollTo(0, 0));
+  await p.tap(`[data-dk-card="cp:${pick.id}"] .dk-pic[data-n="1"]`);
+  const viewer = await until(() => p.evaluate(() => { const l = document.getElementById('gl-fs'); const im = document.getElementById('gl-im'); return l && !l.hidden && im && /\/variants\/1/.test(im.getAttribute('src') || '') && im.complete && im.naturalWidth > 0; }), 10000);
+  check('pick_pictures_open_the_viewer', !!viewer);
+  if (viewer) { await shot(p, 'desk-412-pick-viewer'); await p.keyboard.press('Escape'); await p.evaluate(() => window.ravenryBack && document.getElementById('gl-fs') && !document.getElementById('gl-fs').hidden && window.ravenryBack()); await sleep(300); }
+
+  // ---------------------------------------------------------------- the notification's link
+  const deep = [
+    ['checkpoint', { id: `cp:${cpOf('ask').id}`, kind: 'ask', project: { id: 'garden-planner' }, session: { surfaceId: cpOf('ask').surfaceId }, checkpoint: { id: cpOf('ask').id, kind: 'ask' } }, `cp:${cpOf('ask').id}`],
+    ['session', { id: 's:site-builder', kind: 'permission', project: { id: 'site-builder' }, session: { surfaceId: row('site-builder').surfaceId } }, `s:${row('site-builder').key}`],
+    ['gate', { id: 'gate:x', kind: 'gate', project: { id: gateWork.project } }, `gate:${gateWork.id}`],
+  ];
+  const secret = landing({ id: 'cp:s1', checkpoint: { id: 's1', kind: 'secret' } });
+  check('secret_alert_opens_the_apps_screen', !!secret && 'screen' in secret && secret.screen === 's1', JSON.stringify(secret));
+  for (const [name, alert, want] of deep) {
+    const to = landing(alert);
+    // As board.ts does it: the board already open on another destination (a warm tap).
+    await p.evaluate(() => { document.querySelector('#bnav [data-pnav="ideas"]').click(); });
+    await sleep(300);
+    await p.evaluate((h) => { location.hash = h; }, to.hash);
+    const where = (k) => p.evaluate((kk) => {
+      const el = document.querySelector('#dk .dk-focus');
+      if (!el || el.dataset.dkCard !== kk) return null;
+      const r = el.getBoundingClientRect();
+      const s = document.querySelector('#dk .dk-sum').getBoundingClientRect();
+      const end = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+      return { key: el.dataset.dkCard, top: Math.round(r.top), chips: Math.round(s.bottom), end, under: r.top >= s.bottom - 1 && (r.top <= s.bottom + 30 || (end && r.top < window.innerHeight - 120)), nav: (document.querySelector('#bnav .pn-d.on') || {}).dataset.pnav, hash: location.hash };
+    }, k);
+    const got = (await until(async () => { const g = await where(want); return g && g.under ? g : null; }, 8000)) || (await where(want));
+    check(`alert_${name}_lands_on_its_card`, !!got && got.under && got.nav === 'desk' && got.hash === '#/desk', `${to.hash} -> ${JSON.stringify(got)}`);
+    if (name === 'session') await shot(p, 'desk-412-landed');
+  }
+  // A cold start on the link: the board loaded with it.
+  {
+    const { c, p: pc } = await opened(412, 915, landing(deep[2][1]).hash);
+    const got = await until(() => pc.evaluate(() => (document.querySelector('#dk .dk-focus') || {}).dataset?.dkCard || null), 8000);
+    check('alert_link_cold_start_lands', got === `gate:${gateWork.id}`, String(got));
+    await c.close();
+  }
+
+  // In the Ravenry app, a pick's pictures open its own compare screen.
+  {
+    const { c, p: pa } = await opened(412, 915, '#/desk', () => { window.ravenryApp = { platform: 'android', openCheckpoint: (id) => { window.__opened = id; }, openSettings() {}, openTailscale() {}, reconnect() {}, conn: null }; });
+    await pa.tap(`[data-dk-card="cp:${pick.id}"] .dk-pic`);
+    const id1 = await pa.evaluate(() => window.__opened || null);
+    await pa.evaluate(() => { window.__opened = null; });
+    await pa.tap(`[data-dk-card="cp:${pick.id}"] .dk-foot [data-dk="compare"]`);
+    const id2 = await pa.evaluate(() => window.__opened || null);
+    check('app_pick_opens_compare', id1 === pick.id && id2 === pick.id, `${id1} ${id2}`);
+    await c.close();
+  }
+
+  // ---------------------------------------------------------------- unfolded, before anything is answered
+  for (const [w, h, name, bars] of [[750, 800, 'unfolded-750', false], [690, 830, 'unfolded-690', true]]) {
+    const { c, p: pu } = await opened(w, h);
+    const g = await pu.evaluate(() => {
+      const a = document.querySelector('[data-dk-col="calls"]').getBoundingClientRect();
+      const b = document.querySelector('[data-dk-col="rest"]').getBoundingClientRect();
+      const acc = document.getElementById('dk-accept').getBoundingClientRect();
+      const mv = document.getElementById('dk-moving').getBoundingClientRect();
+      return { a: [Math.round(a.left), Math.round(a.right)], b: [Math.round(b.left), Math.round(b.right)], accTop: Math.round(acc.top), callsTop: Math.round(document.getElementById('dk-calls').getBoundingClientRect().top), mvLeft: Math.round(mv.left), bnav: getComputedStyle(document.getElementById('bnav')).display, list: getComputedStyle(document.getElementById('list')).display };
+    });
+    check(`${name}_two_columns`, g.a[1] <= g.b[0] && g.mvLeft >= g.b[0] && Math.abs(g.accTop - g.callsTop) <= 2 && (g.bnav !== 'none') === bars && g.list === 'none', JSON.stringify(g));
+    const f = await fit(pu);
+    check(`nothing_cut_${name}`, f.scroll <= f.W && !f.bad.length, JSON.stringify(f));
+    await shot(pu, `desk-${name}`);
+    await shot(pu, `desk-${name}-full`, { full: true });
+    await c.close();
+  }
+
+  // ---------------------------------------------------------------- each call answered in place
+  const answered = async (all = false) => (await (await fetch(`${base}/api/checkpoints${all ? '?all=1' : ''}`)).json()).checkpoints || [];
+  const tapIn = async (key, sel) => { const s = `[data-dk-card="${key}"] ${sel}`; await p.waitForSelector(s, { timeout: 8000 }); await p.evaluate((x) => document.querySelector(x).scrollIntoView({ block: 'center' }), s); await p.tap(s); };
+  const sentLine = (key) => until(() => p.evaluate((k) => { const e = document.querySelector(`[data-dk-sent="${k}"]`); return e ? e.innerText.replace(/\s+/g, ' ').trim() : null; }, key), 10000);
+  const cpDone = (id) => until(async () => (await answered(true)).find((c) => c.id === id && c.state !== 'open') || null, 10000);
+  await p.goto(`${PH}/#/desk`);
+  await p.waitForSelector('#dk .dk-card', { timeout: 20000 });
+
+  // A pick: B.
+  await tapIn(`cp:${pick.id}`, '[data-dk="pick"][data-k="1"]');
+  const pk = await cpDone(pick.id);
+  const pkLine = await sentLine(`cp:${pick.id}`);
+  check('pick_answered_at_the_hub', !!pk && pk.state === 'answered' && pk.answer && pk.answer.pick && pk.answer.pick.label === PICK.labels[1], JSON.stringify(pk && { state: pk.state, answer: pk.answer, by: pk.answered_by }));
+  check('pick_card_one_line', !!pkLine && pkLine.includes(T('pdesk.sentPick', { letter: 'B' })) && pkLine.includes('paper-boat'), pkLine);
+  // An ask: its second option.
+  const ask = cpOf('ask');
+  await tapIn(`cp:${ask.id}`, '[data-dk="choice"][data-k="1"]');
+  const ak = await cpDone(ask.id);
+  check('ask_answered_at_the_hub', !!ak && ak.state === 'answered' && ak.answer && (ak.answer.option === ASK.options[1] || ak.answer.choice === 1), JSON.stringify(ak && ak.answer));
+  check('ask_card_one_line', ((await sentLine(`cp:${ask.id}`)) || '').includes(T('pdesk.sent', { what: ASK.options[1] })));
+  // An approve.
+  const ap = cpOf('approve');
+  await tapIn(`cp:${ap.id}`, '[data-dk="approve"]');
+  const apk = await cpDone(ap.id);
+  check('approve_answered_at_the_hub', !!apk && apk.state !== 'open' && apk.state !== 'declined', JSON.stringify(apk && { state: apk.state, answer: apk.answer }));
+  check('approve_card_one_line', ((await sentLine(`cp:${ap.id}`)) || '').includes(T('pdesk.sentApproved')));
+  // A plan gate: its first choice, written in the brief.
+  const gateAnswer = p.waitForResponse((r) => /\/api\/works\/answer$/.test(r.url()), { timeout: 15000 });
+  await tapIn(`gate:${gateWork.id}`, '[data-dk="gate"][data-k="0"]');
+  const ga = await gateAnswer.then(async (r) => ({ status: r.status(), body: await r.json().catch(() => ({})) }), () => null);
+  const gateGone = await until(async () => { const w = ((await hub.state()).works || []).find((x) => x.id === gateWork.id); return w && !w.gate ? w : null; }, 10000);
+  const brief = fs.readFileSync(path.join(hub.root, gateWork.project, 'BRIEF.md'), 'utf8');
+  check('gate_answered_in_the_brief', !!gateGone && brief.includes(gateWork.gate.choices[0]) && /\[x\] Gate: Keep the old import format working\?/.test(brief), brief.split('\n').filter((l) => /Gate|Answer|chose/.test(l)).join(' | '));
+  // Its session answers it as delivered (a line), or the hub says it is in the brief but did not reach the session (in the
+  // demo it runs on a machine this check does not reach): the hub's words in the toast, the card gone with its gate.
+  if (ga && ga.status === 200) check('gate_card_one_line', ((await sentLine(`gate:${gateWork.id}`)) || '').includes(T('pdesk.sent', { what: gateWork.gate.choices[0] })));
+  else {
+    const toastText = await until(() => p.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.innerText : null; }), 5000);
+    const gone = await until(() => p.evaluate((k) => !document.querySelector(`[data-dk-card="${k}"]`), `gate:${gateWork.id}`), 8000);
+    check('gate_not_delivered_said', !!ga && /written in the brief/.test(ga.body.error || '') && (toastText || '').includes('written in the brief') && gone, JSON.stringify({ ga, toastText }));
+  }
+  // A question in its chat: its second suggested answer.
+  const jg = row('jump-game');
+  await tapIn(`s:${jg.key}`, '[data-dk="reply"][data-k="1"]');
+  check('question_card_one_line', ((await sentLine(`s:${jg.key}`)) || '').includes('Try 90 ms in the next build'));
+  // A dialog in its tab: Yes.
+  const sb = row('site-builder');
+  await tapIn(`s:${sb.key}`, '[data-dk="reply"][data-k="0"]');
+  check('dialog_card_one_line', ((await sentLine(`s:${sb.key}`)) || '').includes(T('pdesk.sent', { what: 'Yes' })));
+  // The person's draft: sent.
+  const lp = row('letter-press');
+  await tapIn(`s:${lp.key}`, '[data-dk="draft-send"]');
+  check('draft_card_one_line', ((await sentLine(`s:${lp.key}`)) || '').includes(T('pdesk.sentDraft')));
+  // Back to you: a reply typed in its field.
+  const rm = row('reel-maker');
+  await tapIn(`s:${rm.key}`, '.dk-say input');
+  await p.keyboard.type('Put the music on the second track');
+  await p.keyboard.press('Enter');
+  check('back_card_one_line', ((await sentLine(`s:${rm.key}`)) || '').includes('Put the music on the second track'));
+  const typed = await until(() => { const t = board.typed(); return t['jump-game'].sent.length && t['site-builder'].keys.length && t['letter-press'].sent.length && t['reel-maker'].sent.length ? t : null; }, 10000) || board.typed();
+  check('question_reached_its_session', JSON.stringify(typed['jump-game'].sent) === JSON.stringify(['Try 90 ms in the next build']), JSON.stringify(typed['jump-game']));
+  check('dialog_answered_with_its_keys', JSON.stringify(typed['site-builder'].keys) === JSON.stringify(['enter']), JSON.stringify(typed['site-builder']));
+  check('draft_sent_as_typed', JSON.stringify(typed['letter-press'].sent) === JSON.stringify(['add the footer to every page, not just the first']) && typed['letter-press'].typed === '', JSON.stringify(typed['letter-press']));
+  check('back_reply_reached_its_session', JSON.stringify(typed['reel-maker'].sent) === JSON.stringify(['Put the music on the second track']), JSON.stringify(typed['reel-maker']));
+  const viaRoutes = [...new Set(posts.map((x) => x.path))].sort().join(' ');
+  check('answers_through_the_existing_routes', viaRoutes === '/api/checkpoints/answer /api/desk/draft /api/desk/reply /api/works/answer', viaRoutes);
+  const left = await p.evaluate(() => ({ badge: (document.querySelector('#bnav [data-pnav="desk"] .pn-badge') || {}).textContent || '', cards: document.querySelectorAll('#dk [data-dk-card]').length, keys: [...document.querySelectorAll('#dk [data-dk-card]')].map((e) => `${e.dataset.dkCard} ${e.querySelector('.dk-q, .dk-back, .dk-note') ? e.querySelector('.dk-q, .dk-back, .dk-note').innerText : ''}`), lines: document.querySelectorAll('#dk [data-dk-sent]').length }));
+  // A gate's answer that did not reach its session leaves that session asking: the hub lists it as its own call, rightly.
+  const still = ga && ga.status === 200 ? [] : [`s:${gateWork.project}/`];
+  const leftOk = left.keys.length === still.length && left.keys.every((k, i) => k.startsWith(still[i])) && left.badge === (still.length ? String(still.length) : '');
+  check('count_goes_down', leftOk && left.lines === (ga && ga.status === 200 ? 8 : 7), JSON.stringify(left));
+  await p.evaluate(() => window.scrollTo(0, 0));
+  await shot(p, 'desk-412-answered');
+  // A notification for a call answered already (its close missed): the Desk says so.
+  await p.evaluate((h) => { location.hash = h; }, landing({ id: `cp:${pick.id}`, checkpoint: { id: pick.id, kind: 'pick' } }).hash);
+  const said = await until(() => p.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.innerText : null; }), 6000);
+  check('alert_for_an_answered_call_says_so', (said || '').includes(T('pdesk.answeredAlready')), said);
+
+  // ---------------------------------------------------------------- Accept, then Reopen
+  await p.evaluate(() => document.getElementById('dk-accept').scrollIntoView());
+  await p.tap(`[data-dk="accept"][data-dk-work="${readyWork.id}"]`);
+  const acc = await until(async () => ((await hub.state()).works || []).find((w) => w.id === readyWork.id && w.state === 'accepted'), 10000);
+  check('accept_reaches_the_hub', !!acc && acc.accepted && acc.accepted.by === 'phone', JSON.stringify(acc && acc.accepted));
+  const accLine = await until(() => p.evaluate((id) => { const e = document.querySelector(`[data-dk-accepted="${id}"]`); return e ? e.innerText.replace(/\s+/g, ' ') : null; }, readyWork.id), 10000);
+  check('accepted_line_with_reopen', !!accLine && /Accepted at \d\d:\d\d · Reopen/.test(accLine) && !(await p.$(`.dk-acc[data-dk-work="${readyWork.id}"]`)), accLine);
+  await p.tap('#dk [data-dk-jump="accept"]');
+  await shot(p, 'desk-412-accepted');
+  await p.tap(`[data-dk="reopen"][data-dk-work="${readyWork.id}"]`);
+  const re = await until(async () => ((await hub.state()).works || []).find((w) => w.id === readyWork.id && w.state === 'ready'), 10000);
+  const back = await until(() => p.$(`.dk-acc[data-dk-work="${readyWork.id}"] [data-dk="accept"]:not([disabled])`), 10000);
+  check('reopen_takes_it_back', !!re && !!back);
+
+  // ---------------------------------------------------------------- a session's chat
+  const unsigned = await phoneFetch(board.standin, `${PH}/api/desk/chat?key=${encodeURIComponent(rm.key)}`);
+  check('chat_refused_to_a_phone_not_signed_in', unsigned.status === 401, String(unsigned.status));
+  const chatAnswers = [];
+  p.on('response', (r) => { if (/\/api\/desk\/chat\?/.test(r.url())) chatAnswers.push(r.status()); });
+  // Its card went to a line once answered: the chat opens from a working session's Moving line, or from a fresh board's Read it all.
+  const { c: cc, p: pc } = await opened(412, 915, '#/desk', null).catch(() => ({}));
+  if (pc) {
+    pc.on('response', (r) => { if (/\/api\/desk\/chat\?/.test(r.url())) chatAnswers.push(r.status()); });
+    const card = await pc.$(`[data-dk-card="s:${rm.key}"] [data-dk="chat"]`);
+    if (card) await card.tap(); else await pc.evaluate((k) => { const b = document.createElement('button'); b.dataset.dk = 'chat'; b.dataset.dkKey = `s:${k}`; b.dataset.dkLast = '1'; document.getElementById('dk').appendChild(b); b.click(); }, rm.key);
+    const ch = await until(() => pc.evaluate(() => { const its = document.querySelectorAll('#dk-ch .ch-it'); const me = document.querySelectorAll('#dk-ch .ch-me'); return its.length && me.length ? { its: its.length, me: me.length } : null; }), 15000);
+    check('chat_opens_as_bubbles', !!ch && chatAnswers.includes(200), JSON.stringify({ ch, chatAnswers }));
+    const look = await pc.evaluate(() => {
+      const me = document.querySelector('#dk-ch .ch-me .bb'), it = document.querySelector('#dk-ch .ch-it .bb');
+      const bar = document.getElementById('pbar').getBoundingClientRect();
+      return { meRight: Math.round(me.getBoundingClientRect().right), itLeft: Math.round(it.getBoundingClientRect().left), W: document.documentElement.clientWidth, meBg: getComputedStyle(me).backgroundColor, itBg: getComputedStyle(it).backgroundColor, barTop: Math.round(bar.top), title: document.querySelector('#pbar .dk-cht') ? document.querySelector('#pbar .dk-cht').innerText.replace(/\s+/g, ' ') : '', trace: !!document.querySelector('#pbar .dk-trace') };
+    });
+    check('chat_bubbles_his_right_its_left', look.meRight >= look.W - 20 && look.itLeft <= 20 && look.meBg !== look.itBg && look.barTop === 0 && look.title.includes('reel-maker') && look.trace, JSON.stringify(look));
+    await shot(pc, 'desk-412-chat');
+    await pc.tap('#dk-ch-foot input');
+    await pc.keyboard.type('Fade the music out at the end');
+    await pc.keyboard.press('Enter');
+    const said = await until(() => { const t = board.typed()['reel-maker'].sent; return t.includes('Fade the music out at the end') ? t : null; }, 10000);
+    check('chat_line_reaches_its_session', !!said, JSON.stringify(board.typed()['reel-maker']));
+    const shown = await until(() => pc.evaluate(() => [...document.querySelectorAll('#dk-ch .ch-me')].some((e) => e.innerText.includes('Fade the music out at the end'))), 8000);
+    check('chat_line_shown_at_once', !!shown);
+    await pc.evaluate(() => window.ravenryBack());
+    const backTo = await until(() => pc.evaluate(() => !document.getElementById('dk').hidden && document.querySelector('#bnav .pn-d.on').dataset.pnav === 'desk'), 5000);
+    check('back_closes_the_chat', !!backTo);
+    await cc.close();
+  }
+  await c412.close();
+} catch (e) {
+  check('ran_to_the_end', false, e.stack || e.message);
+} finally {
+  if (browser) await browser.close().catch(() => {});
+  if (board) board.stop();
+}
+console.log(`\n${passed} passed, ${failed} failed. Pictures in ${OUT}:`);
+for (const f of pictures) console.log('  ' + f);
+process.exit(failed ? 1 : 0);

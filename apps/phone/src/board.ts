@@ -27,8 +27,9 @@
 //   device (window.ravenryApp.words, from shared/strings device.*), and
 //   html[data-form="ipad"] for board.css, which keeps the Mac's own controls
 //   off it.
-// - An alert tapped opens its checkpoint (the app's full-screen screens
-//   for a secret, a pick or a drive) or its project.
+// - An alert tapped lands on its call's card in the board's Desk (a
+//   checkpoint, a session, a plan gate: src/landing.ts); a secret opens
+//   the app's own screen, typed on the private keyboard.
 // - When the computer cannot be reached, a bar says why in plain words
 //   (Tailscale off on this phone, not installed, or the Mac not answering),
 //   with a button to open or get Tailscale. It goes by itself as soon as the
@@ -46,6 +47,7 @@ import { connect, b64, demoPage } from './shell.ts';
 import type { Alert, Shell } from './shell.ts';
 import { deviceWord, t } from './strings.ts';
 import { STORE_KEY, demoBar } from './demo.ts';
+import { landing } from './landing.ts';
 
 const DEMO = demoPage();
 if (DEMO) {
@@ -308,11 +310,16 @@ function toast(text: string): void {
   setTimeout(() => t.remove(), 3500);
 }
 
-/** An alert tapped: its checkpoint's screen, else its project on the board. */
+/**
+ * An alert tapped: its call's card on the board's Desk (a checkpoint, a
+ * session that needs you, a plan gate); a secret's own screen, where it is
+ * typed on the private keyboard (src/landing.ts).
+ */
 function openAlert(a: Alert | null | undefined): void {
-  if (!a) return;
-  if (a.checkpoint && a.checkpoint.id) { openCheckpoint(a.checkpoint.id); return; }
-  if (a.project) location.hash = a.session ? `#${encodeURIComponent(a.project.id)}/${encodeURIComponent(a.session.surfaceId)}` : `#${encodeURIComponent(a.project.id)}`;
+  const to = landing(a);
+  if (!to) return;
+  if ('screen' in to) { openCheckpoint(to.screen); return; }
+  location.hash = to.hash;
 }
 
 /**
