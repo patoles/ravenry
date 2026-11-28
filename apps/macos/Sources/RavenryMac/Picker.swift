@@ -253,6 +253,8 @@ final class PickerView: Box, BackLinked {
     let chip = FitChip()
     private let viewer = Flipped()
     private var vhead: NSView?
+    /// The head row in front (side by side or up close), for the self-test.
+    private(set) weak var headRow: NSView?
     private var vbar: NSView?
     private let vstrip = Flipped()
     private(set) var thumbs: [FitImage] = []
@@ -421,7 +423,7 @@ final class PickerView: Box, BackLinked {
         pickRing.drawing = circling && viewing != nil && videoPath(viewing ?? -1) == nil
         if viewing == nil || videoPath(viewing ?? -1) == nil { video.stop(); video.isHidden = true }
         if let i = viewing {
-            drawViewer(i)
+            drawViewer(i, oldBack: oldBack)
             drawFoot()
             if editingPin { DispatchQueue.main.async { [weak self] in self.map { $0.window?.makeFirstResponder($0.pinField) } } }
             return
@@ -445,6 +447,7 @@ final class PickerView: Box, BackLinked {
         let back = backLink.map { l -> RButton in let b = backButton(l.name, l.run, reusing: oldBack); buttons["back"] = b; return b }
         let head = hstack([back, tcol, spring(), label(cpWaiting(cp), Fonts.pt(12).withTabularDigits, "tx3"), close], spacing: 10, insets: NSEdgeInsets(top: max(Self.edgeRoom, 16 - titleBand), left: 22, bottom: 10, right: 22))
         head.alignment = .top
+        headRow = head
         // .pk-row: the pictures in up to three columns.
         let cols = max(1, min(vs.count, 3))
         var cells: [NSView] = []
@@ -592,7 +595,7 @@ final class PickerView: Box, BackLinked {
     /// its head ("‹ All 4", the question, "2 of 4", Close), the picture in the
     /// gallery's zoom, its bar (the letter and name, the agent's words, Your
     /// pick, Previous, Next, Pick B and its key) and the strip of the variants.
-    private func drawViewer(_ i: Int) {
+    private func drawViewer(_ i: Int, oldBack: RButton?) {
         let w = words
         let vs = cp["variants"] as? [[String: Any]] ?? []
         let says = w["variants"] as? [[String: Any]] ?? []
@@ -604,6 +607,12 @@ final class PickerView: Box, BackLinked {
         // The head: the picker's, "‹ All 4" back to side by side, "2 of 4" for how long it waits.
         let back = backButton(t("pick.all", ["n": "\(vs.count)"])) { [weak self] in self?.view(nil) }
         buttons["all"] = back
+        // Opened from the Desk: Back to the Desk before it, in the same row (the way home, as side by side
+        // has it; "‹ All 4" is the step back inside the pick). Any other place it came from is Close's, unnamed here.
+        let desk = backLink.flatMap { l -> RButton? in
+            guard l.name == deskBackName else { return nil }
+            let b = backButton(l.name, l.run, reusing: oldBack); buttons["back"] = b; return b
+        }
         let kindRow = hstack([Icon("pick", "you", size: 14), label(w["heading"] as? String ?? "", Fonts.pt(12, .bold), "you"), where_.map { label($0, Fonts.pt(12), "tx3") }], spacing: 7)
         let title = label(md: w["head"] as? String ?? "", Fonts.pt(20, .bold), "tx", lines: 0)
         title.preferredMaxLayoutWidth = 700
@@ -611,11 +620,12 @@ final class PickerView: Box, BackLinked {
         tcol.setContentHuggingPriority(.init(1), for: .horizontal)
         let close = RButton(t("pick.closeTip"), .icon, small: true, icon: "close") { [weak self] in self?.onClose?() }
         buttons["close"] = close
-        let head = hstack([back, tcol, spring(), label(t("pick.nOf", ["i": "\(i + 1)", "n": "\(vs.count)"]), Fonts.pt(12).withTabularDigits, "tx3"), close], spacing: 10, insets: NSEdgeInsets(top: max(Self.edgeRoom, 16 - titleBand), left: 22, bottom: 10, right: 22))
+        let head = hstack([desk, back, tcol, spring(), label(t("pick.nOf", ["i": "\(i + 1)", "n": "\(vs.count)"]), Fonts.pt(12).withTabularDigits, "tx3"), close], spacing: 10, insets: NSEdgeInsets(top: max(Self.edgeRoom, 16 - titleBand), left: 22, bottom: 10, right: 22))
         head.alignment = .top
         head.translatesAutoresizingMaskIntoConstraints = true
         viewer.addSubview(head)
         vhead = head
+        headRow = head
         // The picture: at its fit when it is another one, as the person left it when the same.
         // A video plays in its place; circling, or circled on it, it stays on the ring's frame.
         if let vp = videoPath(i) {

@@ -109,6 +109,8 @@ extension SelfTestBoard {
         check("pz_side_whole", whole.allSatisfy { $0.0 }, whole.map { $0.1 }.joined(separator: "; "))
         let pd = pickDrawn(pk)
         check("pz_side_whole_pixels", pd.ok, pd.detail)
+        let hs = headClash(pk)
+        check("pz_head_side_clear", hs.ok, hs.detail)
         pictures("pickzoom-side")
         // A click on a picture side by side opens it up close.
         if pk.images.count > 2 { click(pk.images[2]) }
@@ -132,6 +134,8 @@ extension SelfTestBoard {
         check("pz_viewer_at_fit", !z.zoomed && pr.minX >= vr.minX - 0.5 && pr.maxX <= vr.maxX + 0.5 && pr.minY >= vr.minY - 0.5 && pr.maxY <= vr.maxY + 0.5 && (abs(pr.width - vr.width) < 1 || abs(pr.height - vr.height) < 1) && pk.chip.isHidden,
               "picture \(pr.integral) view \(vr.integral) mag \(z.magnification)")
         check("pz_viewer_head", pk.buttons["all"]?.title == "‹  All 4" && pk.buttons["pick2"]?.title == "Pick B" && pk.thumbs.count == 4, "\(pk.buttons["all"]?.title ?? "") \(pk.buttons["pick2"]?.title ?? "")")
+        let hz = headClash(pk)
+        check("pz_head_zoom_clear", hz.ok && pk.buttons["back"] == nil, "back link \(pk.buttons["back"]?.title ?? "none"): " + hz.detail)
         pictures("pickzoom-fit")
 
         // A click zooms in around the point clicked: the picture's point under the pointer stays there.

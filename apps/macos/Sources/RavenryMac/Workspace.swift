@@ -1980,7 +1980,8 @@ final class RootView: NSView {
     /// The Desk over the whole window (Desk.swift): above the sidebar, the
     /// sheet and the panel, under the toasts and the palette.
     weak var desk: NSView?
-    /// "Back to the work" across the sheet under the tabs while Trace shows a piece of work's panes (Desk.swift).
+    /// "Back to the work" across the sheet under the tabs while Trace shows a piece of work's panes (Desk.swift);
+    /// hidden under a page over the whole sheet, whose head carries the link instead.
     var traceBack: NSView? {
         didSet {
             if oldValue !== traceBack { oldValue?.removeFromSuperview() }
@@ -2068,6 +2069,9 @@ final class RootView: NSView {
         }
         if let tb = traceBack {
             if tb.superview !== sheet { sheet.addSubview(tb) }
+            // A page over the whole sheet (a pick, a plan) has its head where the bar lies: the bar
+            // would be drawn on it. There the page's own head carries Back to the Desk (Board.showMiddle).
+            tb.isHidden = middle != nil && wideMiddle
             tb.setIf(NSRect(x: 0, y: Design.stripHeight + sh, width: sheet.bounds.width, height: TraceBackBar.height))
             sh += TraceBackBar.height
         }

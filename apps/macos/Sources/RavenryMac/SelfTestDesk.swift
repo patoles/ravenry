@@ -170,6 +170,23 @@ extension SelfTestBoard {
         if let bar = board.root.traceBack as? TraceBackBar { pressDesk(bar.back) }
         check("desk_back_to_the_work", wait(3) { self.board.deskShown && d.scope == "garden-planner" && d.selected == wid && self.board.root.traceBack == nil })
 
+        // A page over the whole sheet from the Desk (Open plan): one head, Back to the Desk its own link, the
+        // Desk's bar hidden under it (it lay on the page's head); the link and Close both go back to the Desk.
+        d.host?.openSession("plan:garden-planner")
+        let plan = board.plan
+        _ = wait(4) { self.board.root.middle === plan && !self.board.deskShown }
+        settle(0.5)
+        let ph = headClash(plan.head, in: plan)
+        check("desk_plan_page_one_head", board.root.middle === plan && board.root.traceBack?.isHiddenOrHasHiddenAncestor == true && plan.buttons["back"]?.title == "‹  " + deskBackName && ph.ok,
+              "back \(plan.buttons["back"]?.title ?? "none"): " + ph.detail)
+        deskShot("desk-3b-plan-from-desk.png")
+        if let b = plan.buttons["back"] { pressDesk(b) }
+        check("desk_plan_page_back_link", wait(3) { self.board.deskShown && self.board.root.traceBack == nil }, board.log.suffix(3).joined(separator: " | "))
+        d.host?.openSession("plan:garden-planner")
+        _ = wait(4) { self.board.root.middle === plan && !self.board.deskShown }
+        plan.closeButton?.performClick(nil)
+        check("desk_plan_page_close_to_desk", wait(3) { self.board.deskShown && self.board.root.traceBack == nil }, board.log.suffix(3).joined(separator: " | "))
+
         // The person accepts the ready one: to Accepted today; Reopen puts it back.
         d.show(project: nil)
         settle(0.5)

@@ -27,6 +27,41 @@ extension SelfTestBoard {
         return (cg.width, cg.height)
     }
 
+    /// The picker's head as drawn: its words, links and buttons (and, when it shows, the Desk's
+    /// Back to the Desk bar) in window points, none on another, each inside the picker (at least 4).
+    /// Reported: "‹ All 3" drawn over "Back to the Desk" and "1 of 3" over "The Desk: ⇧⌘E".
+    func headClash(_ pk: PickerView) -> (ok: Bool, detail: String) { headClash(pk.headRow, in: pk) }
+    /// The same for any head drawn over the sheet (a page's): `head`'s leaves and the Desk's bar, inside `box`.
+    func headClash(_ head: NSView?, in box0: NSView) -> (ok: Bool, detail: String) {
+        window.contentView?.layoutSubtreeIfNeeded()
+        func leaves(_ v: NSView) -> [NSView] {
+            if v.isHiddenOrHasHiddenAncestor || v.window == nil || v.bounds.width < 1 || v.bounds.height < 1 { return [] }
+            if v is NSButton || v is NSTextField || v is NSImageView { return [v] }
+            return v.subviews.flatMap(leaves)
+        }
+        func name(_ v: NSView) -> String {
+            if let b = v as? NSButton { return b.title.isEmpty ? (b.toolTip ?? "button") : b.title }
+            if let f = v as? NSTextField { return f.stringValue }
+            return "icon"
+        }
+        var items = (head.map(leaves) ?? []).map { ($0, "head") }
+        let bar = board.root.traceBack
+        if let bar, !bar.isHiddenOrHasHiddenAncestor { items += leaves(bar).map { ($0, "bar") } }
+        let rects = items.map { ($0.0.convert($0.0.bounds, to: nil), "\($0.1) '\(name($0.0))'") }
+        let box = box0.convert(box0.bounds, to: nil)
+        var clashes: [String] = []
+        for i in rects.indices {
+            if !box.insetBy(dx: -0.5, dy: -0.5).contains(rects[i].0) { clashes.append("\(rects[i].1) outside its page \(rects[i].0.integral)") }
+            for j in rects.indices where j > i {
+                let x = rects[i].0.intersection(rects[j].0)
+                if !x.isNull, x.width > 0.5, x.height > 0.5 { clashes.append("\(rects[i].1) on \(rects[j].1)") }
+            }
+        }
+        let shown = rects.map { "\($0.1) x\(Int($0.0.minX))-\(Int($0.0.maxX)) y\(Int($0.0.minY))-\(Int($0.0.maxY))" }
+        let barSays = bar == nil ? "no Desk bar" : bar!.isHiddenOrHasHiddenAncestor ? "Desk bar hidden" : "Desk bar shown"
+        return (rects.count >= 4 && clashes.isEmpty, (clashes.isEmpty ? "clear" : "CLASH: " + clashes.joined(separator: "; ")) + " | \(barSays) | " + shown.joined(separator: ", "))
+    }
+
     func screenPickBig() {
         guard let fx = ProcessInfo.processInfo.environment["RAVENRY_MAC_CARDS"], let d = try? Data(contentsOf: URL(fileURLWithPath: fx)),
               let cps = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]], let cp = cps.first, let id = cp["id"] as? String else { check("pb_fixture", false, "no RAVENRY_MAC_CARDS"); return }
@@ -157,7 +192,33 @@ extension SelfTestBoard {
         // The whole one read on its own: the copies the cards draw are all still kept.
         let kept = urls.map { hub.keptPictureFacts[$0] != nil }
         check("pb_zoom_kept_copies", kept.allSatisfy { $0 }, "copies kept \(kept), \(hub.keptPictureFacts.filter { urls.contains($0.key) }.map { "\($0.value.px) px \($0.value.bytes >> 20) MB" }), whole reads \(hub.wholeReads.count)")
-        pk.buttons["close"]?.performClick(nil)
+
+        // MARK: one head from the Desk: side by side and up close, 1440 down to 1100 wide, nothing drawn on
+        // anything (the Desk's bar hidden under the picker, its link the head's own), both links in one row up close.
+        let deskLink = "‹  " + deskBackName
+        for w in [1440, 1280, 1100] as [CGFloat] {
+            size(w, 900)
+            pk.view(nil)
+            settle(0.4)
+            let s = headClash(pk)
+            let barHidden = board.root.traceBack?.isHiddenOrHasHiddenAncestor == true
+            check("pb_head_side_clear_\(Int(w))", s.ok && barHidden && pk.buttons["back"]?.title == deskLink, "back \(pk.buttons["back"]?.title ?? "none"): " + s.detail)
+            if w == 1100 { picture("native-pickbig-head-side-1100.png") }
+            pk.view(0)
+            settle(0.4)
+            let zs = headClash(pk)
+            let d = pk.buttons["back"], a = pk.buttons["all"]
+            let dr = d.map { $0.convert($0.bounds, to: nil) } ?? .zero, ar = a.map { $0.convert($0.bounds, to: nil) } ?? .zero
+            let oneRow = d?.window != nil && a?.window != nil && abs(dr.midY - ar.midY) < 1 && dr.maxX < ar.minX
+            check("pb_head_zoom_clear_\(Int(w))", zs.ok && barHidden && oneRow && d?.title == deskLink && a?.title == "‹  All 3",
+                  "Back to the Desk \(dr.integral), All 3 \(ar.integral): " + zs.detail)
+            if w == 1100 { picture("native-pickbig-head-zoom-1100.png") }
+        }
+        size(1440, 900)
         settle(0.3)
+        picture("native-pickbig-head-zoom-1440.png")
+        // Back to the Desk in the head: the Desk again, its bar gone.
+        if let d = pk.buttons["back"] { d.performClick(nil) }
+        check("pb_head_desk_link_back", wait(3) { self.board.deskShown && self.board.root.traceBack == nil }, board.log.suffix(3).joined(separator: " | "))
     }
 }

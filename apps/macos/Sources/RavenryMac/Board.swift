@@ -1425,6 +1425,12 @@ final class Board: NSObject {
             goingBack = false
             return
         }
+        // A page over the whole sheet opened from the Desk: its head's link was Back to the Desk, and Close goes there too.
+        if root.traceBack != nil, root.middle != nil, root.wideMiddle {
+            log.append("back to the Desk")
+            backToWork()
+            return
+        }
         log.append("back to the terminal")
         front = .tab
         hideMiddle()
@@ -1455,7 +1461,10 @@ final class Board: NSObject {
         showingMiddle = true
         // The view links back to where it was opened from ("‹ Plans", "‹ Objectives"): a page's
         // head, the brief's, a review's, a pick's, a session's view, a project's page, Start (BackLinked).
-        (v as? BackLinked)?.backLink = backName.map { n in (n, { [weak self] in self?.back() }) }
+        // Over the whole sheet while away from the Desk, its bar hidden under the page (Workspace.place):
+        // the page's head says Back to the Desk when it was the Desk it came from.
+        let desk: (name: String, run: () -> Void)? = root.wideMiddle && root.traceBack != nil ? (deskBackName, { [weak self] in self?.backToWork() }) : nil
+        (v as? BackLinked)?.backLink = backName.map { n in (n, { [weak self] in self?.back() }) } ?? desk
         // The keyboard leaves the terminal the view covers: keys never act on a tab no one sees.
         if let r = ws.window.firstResponder as? NSView, r === ws.root || r.isDescendant(of: ws.stage) {
             ws.window.makeFirstResponder(v.acceptsFirstResponder ? v : nil)

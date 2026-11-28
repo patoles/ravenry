@@ -23,8 +23,17 @@ func backButton(_ name: String, _ run: @escaping () -> Void, reusing old: RButto
     let b = RButton(name, .ghost, small: true, run: run)
     b.setTitle("‹  " + name)
     b.setAccessibilityLabel(t("page.backTo", ["name": name]))
+    // Back to the Desk (a page opened from the Desk, its bar's link in the page's head): its own
+    // words for VoiceOver, and the bar's key hint on hover.
+    if name == deskBackName {
+        b.setAccessibilityLabel(name)
+        if let key = KeyMap.shared.stroke("toggleDesk")?.symbols, !key.isEmpty { b.toolTip = t("desk.keyHint", ["key": key]) }
+    }
     return b
 }
+
+/// The name of the link back to the Desk in a page's head ("‹  Back to the Desk", Board.showMiddle).
+var deskBackName: String { t("desk.backToDesk") }
 
 class InAppPage: Box, BackLinked {
     /// Close: back to what was in front before (Board.back()).

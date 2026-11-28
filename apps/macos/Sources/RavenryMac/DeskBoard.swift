@@ -18,12 +18,7 @@ extension Board {
             hub: hub,
             toBoard: { [weak self] in self?.hideDesk(why: "board button") },
             trace: { [weak self] w in self?.openTrace(w) },
-            openPicker: { [weak self] id in
-                guard let self else { return }
-                self.hideDesk(why: "pick side by side")
-                self.root.traceBack = TraceBackBar(title: nil) { [weak self] in self?.backToWork() }
-                self.openPicker(id)
-            },
+            openPicker: { [weak self] id in self?.openPickerFromDesk(id, at: nil, why: "pick side by side") },
             openSession: { [weak self] key in
                 guard let self else { return }
                 self.hideDesk(why: "open \(key)")
@@ -41,7 +36,7 @@ extension Board {
                                    }
                                },
                                changed: { [weak self] _ in self?.render(force: true) },
-                               openPicker: { [weak self] id, n in self?.hideDesk(why: "pick"); self?.openPicker(id, at: n) },
+                               openPicker: { [weak self] id, n in self?.openPickerFromDesk(id, at: n, why: "pick") },
                                phoneToo: false,
                                paneName: { [weak self] id in self.flatMap { $0.ws.paneInfo(id) != nil ? $0.ws.label(id).name : nil } })
             },
@@ -113,6 +108,14 @@ extension Board {
         }
         note("desk: trace \(w.id): \(w.project)/\(sf)")
         topLevel { $0.pickSession("\(w.project)/\(sf)", why: "trace") }
+    }
+
+    /// A pick from the Desk (a tile, Side by side, a card's picture): Back to the Desk in its head, and
+    /// a fresh back stack, so its head names the Desk, not a page from before the Desk was shown.
+    func openPickerFromDesk(_ id: String, at n: Int?, why: String) {
+        hideDesk(why: why)
+        root.traceBack = TraceBackBar(title: nil) { [weak self] in self?.backToWork() }
+        topLevel { $0.openPicker(id, at: n) }
     }
 
     /// Back to the work: the Desk again, where it was.
