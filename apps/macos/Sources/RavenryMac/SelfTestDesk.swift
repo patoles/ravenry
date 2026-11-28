@@ -98,10 +98,15 @@ extension SelfTestBoard {
 
         deskSessions(d, hub)
 
+        // The project the headline, the title the grey line under it (the person, 2026-11-28, the desk9 picture A): on a
+        // card, a Moving line and the panel.
+        check("desk_project_leads_card", projectLeads(d.rows["work:\(ready?.id ?? "")"], "weather-widget", ready?.title, size: 16), leadsWhy(d.rows["work:\(ready?.id ?? "")"], "weather-widget"))
+        check("desk_project_leads_line", projectLeads(d.rows["work:\(moving?.id ?? "")"], "paper-boat", moving?.title, size: 14.5), leadsWhy(d.rows["work:\(moving?.id ?? "")"], "paper-boat"))
         // The detail beside the list: a piece of work selected.
         if let r = d.rows["work:\(waiting?.id ?? "")"] { click(r) }
         check("desk_detail_opens", wait(3) { d.selected == waiting?.id && d.buttons["detailClose"] != nil && d.buttons["accept:\(waiting?.id ?? "")"] != nil }, d.log.suffix(2).joined(separator: " | "))
         settle(0.4)
+        check("desk_project_leads_panel", projectLeads(d, "notes-app", waiting?.title, size: 19), leadsWhy(d, "notes-app"))
         deskShot("desk-0-detail.png")
         check("desk_esc_closes_detail", escKey() && d.selected == nil)
 
@@ -553,6 +558,25 @@ extension SelfTestBoard {
         let done = board.escape()
         settle(0.3)
         return done
+    }
+
+    /// Labels under a view, the inner field of wrapped text too.
+    func textFields(_ v: NSView) -> [NSTextField] { ((v as? NSTextField).map { [$0] } ?? []) + v.subviews.flatMap { textFields($0) } }
+
+    /// The project bold at `size` in the first text colour, whole; the title under it in the second text colour.
+    func projectLeads(_ v: NSView?, _ project: String, _ title: String?, size: CGFloat) -> Bool {
+        guard let v, let title, v.window != nil else { return false }
+        guard let p = textFields(v).first(where: { $0.stringValue == project && $0.font?.pointSize == size && !$0.isHiddenOrHasHiddenAncestor }),
+              let near = p.superview?.superview, let tl = textFields(near).first(where: { $0.stringValue == title }), let pf = p.font, let tf = tl.font else { return false }
+        let bold = pf.fontDescriptor.symbolicTraits.contains(.bold)
+        let pr = p.convert(p.bounds, to: nil), tr = tl.convert(tl.bounds, to: nil)
+        let whole = p.bounds.width + 0.5 >= p.intrinsicContentSize.width || p.intrinsicContentSize.width == NSView.noIntrinsicMetric
+        return bold && !tf.fontDescriptor.symbolicTraits.contains(.bold) && tf.pointSize < size && whole
+            && sameColor(p.textColor, "tx", p) && sameColor(tl.textColor, "tx2", tl) && tr.maxY <= pr.minY + 1
+    }
+    func leadsWhy(_ v: NSView?, _ project: String) -> String {
+        guard let v else { return "no view" }
+        return textFields(v).filter { $0.stringValue == project }.map { "\($0.font?.pointSize ?? 0) \($0.font?.fontDescriptor.symbolicTraits.contains(.bold) == true ? "bold" : "regular") w \(Int($0.bounds.width))/\(Int($0.intrinsicContentSize.width)) at \($0.convert($0.bounds, to: nil))" }.joined(separator: "; ")
     }
 
     func findLabel(_ v: NSView, _ match: (String) -> Bool) -> Bool {
