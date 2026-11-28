@@ -423,6 +423,14 @@ final class DeskView: Box {
     private var addDrafts: [String: String] = [:]
     private var writeOwn: Set<String> = []
     private var replyShown: Set<String> = []
+    /// The session panel's tab: its chat (DESK-010, the desk8 picture 1), or what it showed before (Working, its last
+    /// reply, its details).
+    enum PanelTab { case chat, other }
+    private(set) var panelTab: PanelTab = .other
+    /// The chat of the session whose panel shows it, kept across a new state (its pages, its place, what was sent).
+    private(set) var chat: DeskChat?
+    /// A picture of the chat shown larger, over the Desk.
+    private(set) var picture: DeskPictureView?
     /// A state the self-test draws in place of the hub's (nil: the hub's, always, as the person sees it).
     var pinned: HubState? { didSet { signature = ""; update(current) } }
     /// The state the Desk draws: the hub's.
@@ -488,6 +496,7 @@ final class DeskView: Box {
         nav.frame = NSRect(x: p + 4, y: y0, width: nw, height: max(10, H - y0 - p - (talkH > 0 ? talkH + 12 : 0)))
         let dw: CGFloat = detailShown ? detailW : 0
         if let d = detail { d.frame = NSRect(x: W - dw - 24, y: DeskView.barH + 20, width: dw, height: max(10, H - DeskView.barH - 44)) }
+        picture?.frame = bounds
         let x0 = p + 4 + nw + p
         // Beside the detail: 20 between them; else to the right margin.
         let mw = max(200, dw > 0 ? W - 24 - dw - 20 - x0 : W - x0 - p - 4)
@@ -529,12 +538,70 @@ final class DeskView: Box {
 
     /// A live session of no piece of work: its detail beside the list.
     func select(session key: String?) {
+        // Another session picked while a session's panel is open keeps its tab (a quick look at several chats); a
+        // panel opened anew shows what it showed before.
+        if key == nil || selectedSession == nil { panelTab = .other }
         selectedSession = key
+        if panelTab == .chat, let k = key { attachChat(k, lastReply: false) }
         selected = nil
         selectedCall = nil
         signature = ""
         log.append("select session \(key ?? "none")")
         update(current)
+    }
+
+    /// Open its chat: the session's panel on Chat, at its foot, or at its last reply (Read it all).
+    func openChat(_ key: String, lastReply: Bool = false) {
+        selectedSession = key
+        selected = nil
+        selectedCall = nil
+        panelTab = .chat
+        attachChat(key, lastReply: lastReply)
+        signature = ""
+        log.append("chat \(key)\(lastReply ? " at its last reply" : "")")
+        update(current)
+    }
+
+    /// The panel's Chat / Working switch.
+    func showTab(_ tab: PanelTab) {
+        guard tab != panelTab else { return }
+        panelTab = tab
+        if tab == .chat, let k = selectedSession { attachChat(k, lastReply: false) }
+        signature = ""
+        log.append("tab \(tab == .chat ? "chat" : "other")")
+        update(current)
+    }
+
+    private func attachChat(_ key: String, lastReply: Bool) {
+        if let c = chat, c.key == key { c.reopen(lastReply: lastReply); return }
+        let c = DeskChat(key: key, hub: host?.hub, lastReply: lastReply)
+        c.onTrace = { [weak self] in self?.log.append("trace session \(key)"); self?.host?.openSession(key) }
+        c.keyOf = { [weak self] sid in
+            guard let st = self?.current else { return nil }
+            for p in st.projects { for x in p.sessions where x.sessionId == sid { let k = "\(p.id)/\(x.surfaceId)"; if st.deskSession(k) != nil { return k } } }
+            return nil
+        }
+        c.onEarlier = { [weak self] k in self?.openChat(k) }
+        c.onPicture = { [weak self] img in self?.showPicture(img) }
+        chat = c
+        c.refresh()
+    }
+
+    /// A screenshot of the chat larger, over the Desk; a press or Esc closes it.
+    func showPicture(_ img: NSImage) {
+        picture?.removeFromSuperview()
+        let p = DeskPictureView(img)
+        p.onClose = { [weak self] in self?.closePicture() }
+        p.frame = bounds
+        addSubview(p)
+        picture = p
+        log.append("picture shown")
+    }
+
+    func closePicture() {
+        picture?.removeFromSuperview()
+        picture = nil
+        log.append("picture closed")
     }
 
     /// The sessions idle for days: listed, or folded into one line.
@@ -547,6 +614,7 @@ final class DeskView: Box {
 
     /// Esc: the detail closes, else back to all projects. False: nothing to do.
     func escape() -> Bool {
+        if picture != nil { closePicture(); return true }
         if detailShown { selected = nil; selectedCall = nil; selectedSession = nil; signature = ""; update(current); log.append("esc: detail"); return true }
         if scope != nil { show(project: nil); log.append("esc: all projects"); return true }
         return false
@@ -572,6 +640,15 @@ final class DeskView: Box {
         // A session just made a piece of work: that work selected once the hub lists it.
         if let pw = pendingWork, st.work(pw) != nil { selected = pw; selectedSession = nil; selectedCall = nil; pendingWork = nil; log.append("made \(pw): selected") }
         if let k = selectedSession, st.deskSession(k) == nil, pendingWork == nil { selectedSession = nil }
+        // The chat shown: its newest pages read again when its session's row changed (and every few seconds while it works).
+        if let c = chat {
+            let on = panelTab == .chat && selectedSession == c.key
+            c.active = on
+            if on, let x = st.deskSession(c.key) {
+                let rs = (try? JSONSerialization.data(withJSONObject: x.raw, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? ""
+                c.stateChanged(rs, working: x.group == "moving")
+            }
+        }
         // A drafted done-when that arrived (or came again, after Ask again): its lines loaded into the fields once.
         for x in allDs { loadDraft(x) }
         // The selected one may have left (accepted yesterday, its plan gone): the first, in one project.
@@ -580,7 +657,7 @@ final class DeskView: Box {
         let sigObj: [String: Any] = ["w": allWs.map(\.raw), "c": allCalls.map { ["id": $0["id"] ?? "", "s": $0["state"] ?? "", "w": $0["workId"] ?? "", "v": (($0["variants"] as? [Any]) ?? []).count, "h": ($0["words"] as? [String: Any])?["head"] ?? ""] },
                                       "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
                                       "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
-                                      "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted()]
+                                      "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
         signature = sig
@@ -1083,8 +1160,10 @@ final class DeskView: Box {
     /// it does now, for how long, and the commits it made since the person asked; then, when it said so, what the
     /// person does next, in their colour. Never its title again as its Now line.
     private func workingLine(_ x: HubDeskSession) -> NSView {
-        let top = hstack([DK.live(7), fixedLabel(x.title, Fonts.pt(13.5, .semibold), "tx"), DK.tag(x.projectName), DK.dashTag(t("desk.noDoneWhen")), spring(),
-                          fixedLabel(x.modelShort ?? "", Fonts.pt(12, .semibold), "tx3")], spacing: 9)
+        let open = quietChat(x)
+        buttons["movingChat:\(x.key)"] = open.button
+        let top = hstack([DK.live(7), yields(label(x.title, Fonts.pt(13.5, .semibold), "tx"), fill: false), DK.tag(x.projectName), DK.dashTag(t("desk.noDoneWhen")), spring(),
+                          open.view, fixedLabel(x.modelShort ?? "", Fonts.pt(12, .semibold), "tx3")], spacing: 9)
         var under: [NSView?]
         // Asked for its done-when and not answered yet: it says so, in place of what it does.
         if let d = askingDraft(x) {
@@ -1166,9 +1245,9 @@ final class DeskView: Box {
             buttons["chat:\(x.key)"] = b.button
             open = b.view
         } else {
-            let b = RButton(t("desk.openItsChat"), .link) { [weak self] in self?.log.append("open chat \(x.key)"); self?.host?.openSession(x.key) }.sizedText(12.5)
+            let b = RButton(t("desk.openItsChat"), .link) { [weak self] in self?.log.append("open chat \(x.key)"); self?.openChat(x.key) }.sizedText(12.5)
             buttons["chat:\(x.key)"] = b
-            open = b
+            open = hstack([Icon("ask", "link", size: 12), b], spacing: 5)
         }
         let tag: NSView = x.work.flatMap { st.work($0) }.map { DK.tag($0.title) } ?? DK.dashTag(t(x.program ? "desk.programTag" : "desk.sessionTag"))
         // Asked for its done-when and not answered yet (the desk5 picture A1): that, in blue, in place of when.
@@ -1185,11 +1264,12 @@ final class DeskView: Box {
         return nil
     }
 
-    /// Open its chat, quiet: the shell icon and the words in the third text colour, a link all the same.
+    /// Open its chat, quiet: the speech bubble and the words in the third text colour, a link all the same. It opens
+    /// the session's panel on Chat (the terminal is in Trace).
     private func quietChat(_ x: HubDeskSession) -> (view: NSView, button: RButton) {
-        let b = RButton(t("desk.openItsChat"), .link) { [weak self] in self?.log.append("open chat \(x.key)"); self?.host?.openSession(x.key) }.sizedText(12)
+        let b = RButton(t("desk.openItsChat"), .link) { [weak self] in self?.log.append("open chat \(x.key)"); self?.openChat(x.key) }.sizedText(12)
         b.titleColor = "tx3"
-        return (hstack([Icon("shell", "tx3", size: 12), b], spacing: 5), b)
+        return (hstack([Icon("ask", "tx3", size: 12), b], spacing: 5), b)
     }
 
     /// The reply's preview on a Back to you card: about four lines of its Markdown, cut by height (any width).
@@ -1214,7 +1294,7 @@ final class DeskView: Box {
             folds[key] = fold
             items.append(fold)
             // Read it all: the panel with the whole reply. Shown only while the reply is cut, at the card's width.
-            let m = RButton(t("desk.readItAll"), .link) { [weak self] in self?.log.append("read it all \(x.key)"); self?.select(session: x.key) }.sizedText(12.5)
+            let m = RButton(t("desk.readItAll"), .link) { [weak self] in self?.log.append("read it all \(x.key)"); self?.openChat(x.key, lastReply: true) }.sizedText(12.5)
             m.isHidden = true
             fold.onCut = { [weak m] cut in m?.isHidden = !cut }
             buttons["readAll:\(x.key)"] = m
@@ -1272,9 +1352,9 @@ final class DeskView: Box {
     private func chatCard(_ x: HubDeskSession) -> NSView {
         let when = x.ask == "dialog" ? t("desk.choiceInTab", ["ago": DK.ago(x.since)]) : t("desk.askedInChat", ["ago": DK.ago(x.since)])
         let words = x.question ?? x.waitsWith ?? t("desk.choiceOpen")
-        let open = RButton(t("desk.openItsChat"), .link) { [weak self] in self?.log.append("open chat \(x.key)"); self?.host?.openSession(x.key) }.sizedText(12.5)
+        let open = RButton(t("desk.openItsChat"), .link) { [weak self] in self?.log.append("open chat \(x.key)"); self?.openChat(x.key) }.sizedText(12.5)
         buttons["chat:\(x.key)"] = open
-        var items: [NSView?] = [hstack([DK.tag(x.projectName), DK.dashTag(t("desk.sessionTag")), DK.small(when, "you", 12, .medium), spring(), open], spacing: 8),
+        var items: [NSView?] = [hstack([DK.tag(x.projectName), DK.dashTag(t("desk.sessionTag")), DK.small(when, "you", 12, .medium), spring(), hstack([Icon("ask", "link", size: 12), open], spacing: 5)], spacing: 8),
                                 DK.text(words, 14.5, "tx", .semibold)]
         // A dialog's own lines (its tool, the command, the file): what the person says yes or no to.
         if let lines = x.raw["dialog"] as? [String], !lines.isEmpty {
@@ -1331,6 +1411,7 @@ final class DeskView: Box {
             foot += [spring(), fixedLabel(t(w.sessions.count == 1 ? "desk.traceOne" : "desk.traceN", ["n": "\(w.sessions.count)"]), Fonts.pt(12), "tx3")]
             items.append(hstack(foot, spacing: 8))
         } else if let x = st.deskSession(selectedSession) {
+            if panelTab == .chat, !x.program { return chatDetail(st, x, close: close) }
             if x.group == "back", x.reply != nil { return replyDetail(st, x, close: close) }
             return sessionDetail(st, x, close: close)
         } else if let id = selectedCall, let cp = calls.first(where: { $0["id"] as? String == id }) {
@@ -1365,6 +1446,7 @@ final class DeskView: Box {
         head.append(close)
         let top = hstack(head, spacing: 6)
         items.append(DK.text(x.title, 17, "tx", .bold))
+        if !x.program { items.append(tabsRow(x, context: false)) }
         // What it is, the dashed "session" tag says (2026-11-27); where it came from, when a hand-off started it.
         if let o = originWords(x) { items.append(DK.text(o, 13, "tx2")) }
         items.append(DK.caps(t("desk.now")))
@@ -1419,7 +1501,7 @@ final class DeskView: Box {
         func section(_ caps: String, _ color: String, right: NSView?, _ body: [NSView?]) -> NSView {
             vstack([hstack([DK.caps(caps, color), spring(), right], spacing: 6)] + body, spacing: 7)
         }
-        var items: [NSView?] = [DK.text(x.title, 17, "tx", .bold)]
+        var items: [NSView?] = [DK.text(x.title, 17, "tx", .bold), tabsRow(x, context: false)]
         if let o = originWords(x) { items.append(DK.text(o, 12.5, "tx3")) }
         // You asked: the person's own words, quoted, and the card they answered after.
         if let a = x.asked {
@@ -1476,6 +1558,97 @@ final class DeskView: Box {
             foot = hstack([DK.Meter(CGFloat(pct), "tx2", width: 120), DK.small(words, "tx2"), spring()], spacing: 8)
         }
         return detailCard(hstack(head, spacing: 6), items, foot: foot, scroll: true, a11y: t("desk.sessionDetailA11y"), pad: 20)
+    }
+
+    /// A session's panel on Chat (DESK-010, the desk8 picture 1): its head, title and Now line (what it does, for how
+    /// long), the Chat / Working switch with its context, then its chat (DeskChat.swift) taking the room, and at the foot
+    /// the field to say something to it, Stop it now while it works. As wide as while a done-when is written.
+    private func chatDetail(_ st: HubState, _ x: HubDeskSession, close: RButton) -> Box {
+        detailW = 560
+        let working = x.group == "moving"
+        var head: [NSView?] = [DK.tag(x.projectName), x.work.flatMap { st.work($0) }.map { DK.tag($0.title) } ?? DK.dashTag(t("desk.sessionTag")), spring()]
+        if let m = x.modelName ?? x.modelShort { head.append(hstack([working ? DK.live(7) : DK.dot("tx3"), DK.small(m, "tx2", 12.5, .semibold)], spacing: 5)) }
+        head.append(close)
+        // Its Now line: what it does and for how long; else where it is (back to you, asking, waiting, idle).
+        var nowLine: [NSView?]
+        switch x.group {
+        case "moving":
+            nowLine = [Icon("run", "work", size: 11), yields(label(nowWords(x), Fonts.pt(13, .medium), x.now.isEmpty ? "tx2" : "tx"))]
+            if let at = x.nowAt ?? x.since { nowLine.append(DK.small(t("desk.forTime", ["time": DK.longAgo(at)]), "work", 12, .medium)) }
+        case "back":
+            nowLine = [fixedLabel(t("desk.backToYou"), Fonts.pt(12.5, .semibold), "you"), yields(label(t("desk.finishedTurn", ["ago": DK.ago(x.since)]), Fonts.pt(12.5), "tx2"))]
+        default:
+            nowLine = [yields(label(nowSentence(x), Fonts.pt(12.5), "tx2"))]
+        }
+        let c: DeskChat
+        if let have = chat, have.key == x.key { c = have } else { attachChat(x.key, lastReply: false); c = chat! }
+        let w: CGFloat = detailW - 36 - 12
+        if c.width != w { c.width = w; c.render(force: true) }
+        let key = "say:\(x.key)"
+        let isBusy = busy.contains(key) || busy.contains("stop:\(x.key)")
+        var under: [NSView?] = [DK.small(isBusy ? t("desk.sending") : t(working ? "desk.readsAfterStep" : "desk.returnSends"), "tx3", 12), spring()]
+        if working, x.canStop {
+            let stop = RButton(t("desk.stopNow"), .link) { [weak self] in self?.stopSession(x) }.sizedText(12.5)
+            stop.toolTip = t("desk.stopNowTip")
+            stop.isEnabled = !isBusy
+            buttons["stop:\(x.key)"] = stop
+            under.append(hstack([Icon("close", "work", size: 10), stop], spacing: 4))
+        }
+        let say = field(key, t("desk.sayToSession")) { [weak self] s in
+            let text = String(s.prefix(8000))
+            self?.chat?.sent(text)
+            self?.reply(x, ["text": text], said: s, key: key) { [weak self] ok in if !ok { self?.chat?.unsent(text) } }
+        }
+        let sep = Box(fill: "sep"); sep.translatesAutoresizingMaskIntoConstraints = false; sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
+        let sep2 = Box(fill: "sep"); sep2.translatesAutoresizingMaskIntoConstraints = false; sep2.heightAnchor.constraint(equalToConstant: 1).isActive = true
+        c.view.removeFromSuperview()
+        let b = DK.card([hstack(head, spacing: 6), DK.text(x.title, 17, "tx", .bold), hstack(nowLine, spacing: 7), tabsRow(x, context: true), sep, c.view, sep2,
+                         vstack([say, hstack(under, spacing: 8)], spacing: 6)], spacing: 10, fill: "sheet", ring: "tx3", radius: 16, pad: 18)
+        b.layer?.masksToBounds = false
+        b.layer?.shadowColor = NSColor.black.cgColor
+        b.layer?.shadowOpacity = 0.45
+        b.layer?.shadowRadius = 24
+        b.setAccessibilityLabel(t("desk.sessionDetailA11y"))
+        c.view.setAccessibilityLabel(t("desk.chatA11y", ["title": x.title]))
+        return b
+    }
+
+    /// Where a session is, in a sentence and how long (its panel's Now): what it asks, waits on, or when it was last at work.
+    private func nowSentence(_ x: HubDeskSession) -> String {
+        func sentence(_ s: String) -> String { let v = s.trimmingCharacters(in: .whitespaces); return v.isEmpty || ".!?:".contains(v.last!) ? v : v + "." }
+        switch x.group {
+        case "calls": return (sentence(x.question ?? x.waitsWith ?? x.now) + (x.since != nil ? " " + t("desk.askedAgo", ["ago": DK.ago(x.since)]) : "")).trimmingCharacters(in: .whitespaces)
+        case "wait": return sentence(x.waitingOn.map { t("desk.waitingOnWhat", ["what": $0]) } ?? t("desk.waitingOnOthers"))
+        default: return (sentence(x.now) + (x.since != nil ? " " + t("desk.idleForLong", ["time": DK.longAgo(x.since)]) : "")).trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    /// The Chat / Working switch under a session's title (Working while it works; else its last reply or its details),
+    /// with its context beside it on Chat.
+    private func tabsRow(_ x: HubDeskSession, context: Bool) -> NSView {
+        let other = t(x.group == "moving" ? "desk.chatTabWorking" : x.group == "back" && x.reply != nil ? "desk.chatTabReply" : "desk.chatTabDetails")
+        var items: [NSView?] = [seg(t("desk.chatTab"), on: panelTab == .chat, key: "tabChat") { [weak self] in self?.showTab(.chat) },
+                                seg(other, on: panelTab != .chat, key: "tabOther") { [weak self] in self?.showTab(.other) }]
+        if context, let pct = x.contextPct {
+            let words = x.contextLine.map { t("desk.contextFoot", ["pct": "\(pct)", "line": "\($0)"]) } ?? t("desk.contextFootOnly", ["pct": "\(pct)"])
+            items += [DK.Meter(CGFloat(pct), "tx2", width: 90), yields(label(words, Fonts.pt(12), "tx2"))]
+        }
+        items.append(spring())
+        let h = hstack(items, spacing: 6)
+        if items.count > 3 { h.setCustomSpacing(20, after: h.arrangedSubviews[1]); h.setCustomSpacing(8, after: h.arrangedSubviews[2]) }
+        return h
+    }
+
+    /// One side of the switch: lit while shown.
+    private func seg(_ s: String, on: Bool, key: String, _ run: @escaping () -> Void) -> NSView {
+        let b = boxed(DK.small(s, on ? "tx" : "tx2", 12.5, on ? .semibold : .regular), fill: on ? "card2" : nil, ring: on ? "sep" : nil, radius: 6, insets: NSEdgeInsets(top: 3, left: 10, bottom: 3, right: 10))
+        b.setContentHuggingPriority(.required, for: .horizontal)
+        let p = pressable(b, key: key, run)
+        p.setContentHuggingPriority(.required, for: .horizontal)
+        p.setAccessibilityRole(.radioButton)
+        p.setAccessibilityLabel(s)
+        p.setAccessibilityValue(on)
+        return p
     }
 
     /// The card the person answered after their message, in words: "Then you picked A on its card, at 20:06: <note>".
@@ -1547,7 +1720,7 @@ final class DeskView: Box {
         buttons["openSession"] = chat.button
         let writing = doneWhenMode(x) != .none && !replyShown.contains(x.key)
         detailW = writing ? 560 : 440
-        var items: [NSView?] = [DK.text(x.title, 17, "tx", .bold)]
+        var items: [NSView?] = [DK.text(x.title, 17, "tx", .bold), tabsRow(x, context: false)]
         if writing {
             let more = RButton(t("desk.readItAll"), .link) { [weak self] in
                 guard let self else { return }
@@ -1970,7 +2143,7 @@ final class DeskView: Box {
     }
 
     /// What the person says to a session (a reply, an option, words from its detail), typed into it (person-only).
-    func reply(_ x: HubDeskSession, _ body: [String: Any], said: String, key: String) {
+    func reply(_ x: HubDeskSession, _ body: [String: Any], said: String, key: String, done: ((Bool) -> Void)? = nil) {
         guard let h = host, !busy.contains(key) else { return }
         busy.insert(key)
         log.append("reply \(x.key): \(said)")
@@ -1991,6 +2164,7 @@ final class DeskView: Box {
                 self.log.append("reply \(x.key) refused \(code): \(e)")
                 self.host?.toast(e)
             }
+            done?(code == 200)
             self.signature = ""
             self.update(self.current)
         }

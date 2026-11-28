@@ -1032,6 +1032,9 @@ final class HubClient: NSObject, URLSessionDataDelegate {
         return nil
     }
 
+    /// A picture put in place of the hub's answer for `path` (the self-test's pick pictures).
+    func keepPictureForTest(_ path: String, _ img: NSImage) { keepPicture(path, img) }
+
     private func keepPicture(_ path: String, _ img: NSImage) {
         // Its pixels' size, decoded (4 bytes a pixel).
         let px = img.representations.map { $0.pixelsWide * $0.pixelsHigh }.max() ?? 0

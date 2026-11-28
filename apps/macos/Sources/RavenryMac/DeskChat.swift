@@ -1,0 +1,740 @@
+// A session's chat on the Desk (DESK-010, the desk8 picture 1, its layout
+// the desk7 picture A): the Chat tab of a session's panel. What the person
+// and the session said to each other, read from its transcript by the hub
+// in pages (GET /api/desk/chat, hub/server/chat.mjs), never a command's
+// output or a file's contents.
+//
+// - The person's messages on the right, in their "you" tint, at most 80% of
+//   the chat's width, their pasted screenshots small inside (a press shows
+//   one larger, over the Desk); a card answered (a pick, an ask, the
+//   done-when ask) on their side too, labelled, the pick's chosen picture
+//   ringed, the answer large, their note under it; a secret only as given.
+// - The session's replies on the left in a raised grey, nearly the whole
+//   width, as Markdown (DocView).
+// - The work between two things said, outside the bubbles: one quiet line
+//   ("12 steps · Run the tests · 2 commits"), a chevron opening its one-line
+//   steps and "Its commands and output are in Trace" (the terminal).
+// - While it works, its live step at the foot: the blue dot, the Now words,
+//   for how long.
+// - Newest at the foot, scrolled to it on open; older pages load when
+//   scrolled to the top; "This session began on <date>" at the start.
+// - Live: the newest pages are read again when the hub's row for the session
+//   changes, and every few seconds while it works; it stays at the foot when
+//   it was there, else where it was. What the person sends shows at once,
+//   until the transcript's own copy of it arrives.
+
+import AppKit
+
+final class DeskChat: NSObject {
+    let key: String
+    private weak var hub: HubClient?
+    /// The items, oldest first (pages joined).
+    private(set) var items: [[String: Any]] = []
+    /// The cursor of the oldest page read (nil once the transcript's start is read, or before the first page).
+    private(set) var oldest: String?
+    private(set) var reachedStart = false
+    private(set) var began: String?
+    private(set) var loaded = false
+    private(set) var error: String?
+    private(set) var olderLoading = false
+    private var fetching = false, again = false
+    /// What the person sent from here, shown at once until the transcript holds it.
+    private(set) var pending: [(text: String, at: Date)] = []
+    /// The steps lines opened, by item id.
+    private(set) var openSteps: Set<String> = []
+    let view = DeskChatView()
+    /// The chat's width in the panel (its rows'): the panel's 560 less its padding and the scroller's room.
+    var width: CGFloat = 512
+    /// What the panel around it does: Trace for this session, another session's chat, a picture shown larger.
+    var onTrace: (() -> Void)?
+    /// A session id: its key when it is on the Desk (its chat can open), else nil.
+    var keyOf: ((String) -> String?)?
+    var onEarlier: ((String) -> Void)?
+    var onPicture: ((NSImage) -> Void)?
+    /// Read again every few seconds while the session works and the chat is shown.
+    var working = false { didSet { if working != oldValue { retime() } } }
+    var active = false { didSet { if active != oldValue { retime() } } }
+    private var timer: Timer?
+    private var rowSig = ""
+    private var signature = ""
+    /// The first draw scrolls to the last reply (Read it all), else to the foot.
+    private var firstScroll: FirstScroll = .foot
+    enum FirstScroll { case foot, lastReply, done }
+    /// A page the self-test draws in place of the hub's.
+    var pinned: [String: Any]? { didSet { if let p = pinned { take(p, older: false); render(force: true) } else if oldValue != nil { refresh() } } }
+
+    /// For the self-test: rows and bubbles by item id, the steps lines, their Trace links, the pictures.
+    private(set) var rows: [String: NSView] = [:]
+    private(set) var order: [String] = []
+    private(set) var bubbles: [String: Box] = [:]
+    private(set) var stepLines: [String: DeskPress] = [:]
+    private(set) var traceLinks: [String: RButton] = [:]
+    private(set) var thumbs: [String: DeskThumb] = [:]
+    private(set) var earlierLink: RButton?
+    private(set) var log: [String] = []
+    private(set) var reads: [String] = []
+
+    init(key: String, hub: HubClient?, lastReply: Bool = false) {
+        self.key = key
+        self.hub = hub
+        firstScroll = lastReply ? .lastReply : .foot
+        super.init()
+        view.onScrolled = { [weak self] in self?.scrolled() }
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.group)
+    }
+
+    deinit { timer?.invalidate() }
+
+    /// Open again (its panel opened once more): to the foot, or to the last reply.
+    func reopen(lastReply: Bool) {
+        firstScroll = lastReply ? .lastReply : .foot
+        if loaded { applyFirstScroll() }
+        refresh()
+    }
+
+    // MARK: reading
+
+    private static let allowed: CharacterSet = { var c = CharacterSet.alphanumerics; c.insert(charactersIn: "-._~/:"); return c }()
+    static func q(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s }
+    static let pageLimit = 40
+
+    private func path(before: String?) -> String {
+        "/api/desk/chat?key=\(DeskChat.q(key))&limit=\(DeskChat.pageLimit)" + (before.map { "&before=\(DeskChat.q($0))" } ?? "")
+    }
+
+    /// The hub's row for the session changed (or a new state came): its newest pages read again when it did.
+    func stateChanged(_ sig: String, working w: Bool) {
+        working = w
+        guard sig != rowSig else { return }
+        rowSig = sig
+        refresh()
+    }
+
+    /// The newest pages read again, back to the oldest page shown (whole exchanges, so the cursors stay good).
+    func refresh() {
+        guard pinned == nil else { return }
+        if fetching { again = true; return }
+        guard let hub else { return }
+        fetching = true
+        let stop: Int? = loaded ? (reachedStart ? 0 : oldest.flatMap { Int($0) }) : nil
+        var acc: [[String: Any]] = []
+        func step(_ before: String?) {
+            let p = path(before: before)
+            reads.append(p)
+            hub.get(p) { [weak self] code, j in
+                guard let self else { return }
+                guard code == 200, let its = j["items"] as? [[String: Any]] else {
+                    self.fetching = false
+                    if !self.loaded { self.error = j["error"] as? String ?? t("desk.chatCantRead"); self.render(force: true) }
+                    self.log.append("read \(code)")
+                    if self.again { self.again = false; self.refresh() }
+                    return
+                }
+                acc = its + acc
+                let b = j["before"] as? String
+                if let s = j["began"] as? String { self.began = s }
+                let more: Bool
+                if b == nil { more = false } else if let stop, let n = Int(b!), n > stop { more = true } else { more = false }
+                if more { step(b); return }
+                self.fetching = false
+                self.items = acc
+                self.reachedStart = b == nil
+                self.oldest = b
+                self.error = nil
+                self.loaded = true
+                self.dropPending()
+                self.log.append("read \(acc.count) items\(self.reachedStart ? ", from the start" : "")")
+                self.render()
+                if self.again { self.again = false; self.refresh() }
+            }
+        }
+        step(nil)
+    }
+
+    /// The page before the oldest shown, put above it.
+    func loadOlder() {
+        guard pinned == nil, loaded, !reachedStart, !olderLoading, !fetching, let cur = oldest, let hub else { return }
+        olderLoading = true
+        render()
+        let p = path(before: cur)
+        reads.append(p)
+        hub.get(p) { [weak self] code, j in
+            guard let self else { return }
+            self.olderLoading = false
+            // A newer read replaced the pages meanwhile: this page may no longer join them.
+            guard self.oldest == cur, code == 200, let its = j["items"] as? [[String: Any]] else { self.log.append("older \(code)"); self.render(); return }
+            self.items = its + self.items
+            self.oldest = j["before"] as? String
+            self.reachedStart = self.oldest == nil
+            if let s = j["began"] as? String { self.began = s }
+            self.log.append("older \(its.count) items")
+            self.render()
+        }
+    }
+
+    private func take(_ p: [String: Any], older: Bool) {
+        let its = p["items"] as? [[String: Any]] ?? []
+        items = older ? its + items : its
+        oldest = p["before"] as? String
+        reachedStart = oldest == nil
+        began = p["began"] as? String ?? began
+        loaded = true
+        error = nil
+    }
+
+    // MARK: sending
+
+    /// What the person sent from the panel: shown at once, until the transcript holds it.
+    func sent(_ text: String) {
+        pending.append((text.trimmingCharacters(in: .whitespacesAndNewlines), Date()))
+        view.stick = true
+        log.append("pending \(text)")
+        render()
+        // The session reads it soon: its transcript says so.
+        for d in [1.2, 3.0] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.refresh() } }
+    }
+
+    /// The send failed: the message taken back.
+    func unsent(_ text: String) {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let i = pending.lastIndex(where: { $0.text == s }) { pending.remove(at: i) }
+        render()
+    }
+
+    private func dropPending() {
+        pending.removeAll { p in
+            // The transcript's own copy: the same words, said since a minute before it was sent; or sent long ago.
+            if Date().timeIntervalSince(p.at) > 600 { return true }
+            return items.contains { ($0["kind"] as? String) == "you" && (($0["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == p.text
+                && (When.date($0["at"] as? String).map { $0.timeIntervalSince(p.at) > -60 } ?? false) }
+        }
+    }
+
+    // MARK: live
+
+    private func retime() {
+        timer?.invalidate()
+        timer = nil
+        guard active, working else { return }
+        let tm = Timer(timeInterval: 4, repeats: true) { [weak self] _ in self?.refresh() }
+        RunLoop.main.add(tm, forMode: .common)
+        timer = tm
+    }
+
+    private func scrolled() {
+        let clip = view.scroll.contentView
+        if loaded, !reachedStart, clip.bounds.minY < 80, (view.scroll.documentView?.frame.height ?? 0) > clip.bounds.height { loadOlder() }
+    }
+
+    // MARK: drawing
+
+    /// Each item's id: its kind and time, and its place among items of the same kind and time.
+    static func ids(_ items: [[String: Any]]) -> [String] {
+        var seen: [String: Int] = [:]
+        return items.map { it in
+            let base = "\(it["kind"] as? String ?? "?")@\(it["at"] as? String ?? "")"
+            let n = seen[base, default: 0]
+            seen[base] = n + 1
+            return n == 0 ? base : "\(base)#\(n)"
+        }
+    }
+
+    /// The id of the last reply shown (Read it all's place).
+    var lastReplyId: String? {
+        let ids = DeskChat.ids(items)
+        return Array(zip(items, ids)).last { ($0.0["kind"] as? String) == "reply" }?.1
+    }
+
+    func render(force: Bool = false) {
+        let sigObj: [String: Any] = ["i": items, "p": pending.map { "\($0.text)|\($0.at.timeIntervalSince1970)" }, "o": openSteps.sorted(), "s": reachedStart, "l": olderLoading,
+                                     "e": error ?? "", "b": began ?? "", "w": width, "ld": loaded]
+        let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
+        guard force || sig != signature else { return }
+        signature = sig
+        let sc = view.scroll
+        let wasStick = view.stick
+        // The row at the top of the view and how far above the top it starts: kept in place when rows come above it.
+        var anchor: (String, CGFloat)?
+        if !wasStick {
+            let top = sc.contentView.bounds.minY
+            // An item's row (a day's line or the loading line moves or goes when a page comes above).
+            for id in order where id.contains("@") || id.hasPrefix("pending#") { if let r = box(of: id), r.maxY > top { anchor = (id, r.minY - top); break } }
+        }
+        rows = [:]; order = []; bubbles = [:]; stepLines = [:]; traceLinks = [:]; thumbs = [:]; earlierLink = nil
+        var views: [NSView] = []
+        func add(_ id: String, _ v: NSView) { rows[id] = v; order.append(id); views.append(v) }
+        if let e = error, !loaded {
+            add("error", DK.text(e, 13, "tx3"))
+        } else if !loaded {
+            add("loading", hstack([spring(), DK.small(t("desk.chatLoading"), "tx3", 12), spring()], spacing: 0))
+        } else {
+            if reachedStart, let b = began, let d = When.date(b) {
+                add("began", hstack([spring(), DK.small(t("desk.chatBegan", ["date": DeskChat.dayWords(d, long: true)]), "tx3", 12), spring()], spacing: 0))
+            } else if olderLoading {
+                add("loadingEarlier", hstack([spring(), Icon("up", "tx3", size: 10), DK.small(t("desk.chatLoadingEarlier"), "tx3", 12), spring()], spacing: 6))
+            }
+            let ids = DeskChat.ids(items)
+            var day: String?
+            func dayMark(_ at: String?) {
+                guard let d = When.date(at) else { return }
+                let k = DeskChat.dayKey(d)
+                if k != day { day = k; add("day:\(k)", DeskChat.dayLine(DeskChat.dayWords(d, long: false))) }
+            }
+            for (it, id) in zip(items, ids) {
+                let kind = it["kind"] as? String ?? ""
+                if kind != "live", kind != "steps" { dayMark(it["at"] as? String) }
+                switch kind {
+                case "you": add(id, youRow(id, it))
+                case "card": add(id, cardRow(id, it))
+                case "reply": add(id, replyRow(id, it))
+                case "steps": add(id, stepsRow(id, it))
+                case "earlier": add(id, earlierRow(it))
+                case "live": continue
+                default: continue
+                }
+            }
+            for (n, p) in pending.enumerated() {
+                dayMark(ISO8601DateFormatter().string(from: p.at))
+                add("pending#\(n)", youRow("pending#\(n)", ["kind": "you", "text": p.text, "at": ISO8601DateFormatter().string(from: p.at), "images": []]))
+            }
+            if items.isEmpty && pending.isEmpty { add("empty", hstack([spring(), DK.small(t("desk.chatNothing"), "tx3", 12), spring()], spacing: 0)) }
+            if let live = items.last(where: { ($0["kind"] as? String) == "live" }) { add("live", liveRow(live)) }
+        }
+        sc.set(views)
+        sc.documentView?.layoutSubtreeIfNeeded()
+        if firstScroll != .done, loaded {
+            applyFirstScroll()
+        } else if wasStick {
+            view.toFoot()
+        } else if let (id, off) = anchor, let r = box(of: id) {
+            view.scrollTo(r.minY - off)
+        }
+        view.setAccessibilityLabel(t("desk.chatA11y"))
+    }
+
+    private func applyFirstScroll() {
+        view.scroll.documentView?.layoutSubtreeIfNeeded()
+        if firstScroll == .lastReply, let id = lastReplyId, let r = box(of: id) {
+            view.scrollTo(r.minY - 4)
+            let clip = view.scroll.contentView
+            view.stick = clip.bounds.maxY >= (view.scroll.documentView?.frame.height ?? 0) - 24
+        } else {
+            view.toFoot()
+        }
+        firstScroll = .done
+    }
+
+    /// A row's place in the chat's document (top down; its stack counts from the foot).
+    func box(of id: String) -> NSRect? {
+        guard let v = rows[id], let doc = view.scroll.documentView else { return nil }
+        return v.convert(v.bounds, to: doc)
+    }
+
+    /// Where it is scrolled, for the self-test: its foot in view.
+    var atFoot: Bool {
+        let clip = view.scroll.contentView
+        return clip.bounds.maxY >= (view.scroll.documentView?.frame.height ?? 0) - 24
+    }
+
+    // MARK: pieces
+
+    static let them = "Claude"
+    private var youMax: CGFloat { round(width * 0.8) }
+
+    private func head(his: Bool, at: String?) -> NSView {
+        let time = When.date(at).map { DeskChat.clock($0) }
+        if his { return hstack([spring(), DK.small(t("desk.chatYou"), "you", 11.5, .semibold), time.map { DK.small($0, "tx3", 11.5) }], spacing: 5) }
+        return hstack([DK.dot("tx3", 6), DK.small(t("desk.chatThem"), "tx2", 11.5, .semibold), time.map { DK.small($0, "tx3", 11.5) }, spring()], spacing: 6)
+    }
+
+    static func clock(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_GB"); f.dateFormat = "HH:mm"
+        return f.string(from: d)
+    }
+
+    static func dayKey(_ d: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
+        return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+    }
+
+    /// "Today", "Yesterday", "Mon 24 Nov" (with the year when not this one); long: "24 Nov".
+    static func dayWords(_ d: Date, long: Bool) -> String {
+        let cal = Calendar.current
+        if !long, cal.isDateInToday(d) { return t("desk.chatToday") }
+        if !long, cal.isDateInYesterday(d) { return t("desk.chatYesterday") }
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_GB")
+        let thisYear = cal.component(.year, from: d) == cal.component(.year, from: When.now())
+        f.dateFormat = long ? (thisYear ? "d MMM" : "d MMM yyyy") : (thisYear ? "EEE d MMM" : "EEE d MMM yyyy")
+        return f.string(from: d)
+    }
+
+    static func dayLine(_ s: String) -> NSView {
+        let l = Box(fill: "sep"), r = Box(fill: "sep")
+        for b in [l, r] { b.translatesAutoresizingMaskIntoConstraints = false; b.heightAnchor.constraint(equalToConstant: 1).isActive = true }
+        let h = hstack([l, DK.small(s, "tx3", 11.5, .semibold), r], spacing: 10)
+        l.widthAnchor.constraint(equalTo: r.widthAnchor).isActive = true
+        return h
+    }
+
+    /// A bubble: the person's in their tint, the session's a raised grey.
+    private func bubble(_ content: NSView, his: Bool) -> Box {
+        let b = boxed(content, fill: his ? nil : "card2", radius: 14, insets: NSEdgeInsets(top: 9, left: 13, bottom: 10, right: 13))
+        if his { b.rawFill = Design.color("you").withAlphaComponent(0.17) }
+        return b
+    }
+
+    /// Words that wrap at `maxW` and are no wider than they need (a bubble hugs them).
+    private func para(_ s: String, _ c: String, _ size: CGFloat, _ w: NSFont.Weight = .regular, maxW: CGFloat) -> NSTextField {
+        let l = label(s, Fonts.pt(size, w), c, lines: 0, select: true)
+        l.preferredMaxLayoutWidth = maxW
+        l.setContentCompressionResistancePriority(.required, for: .vertical)
+        l.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        l.widthAnchor.constraint(lessThanOrEqualToConstant: maxW).isActive = true
+        return l
+    }
+
+    /// A column whose rows keep their own widths (inside a bubble that hugs them).
+    static func loose(_ views: [NSView?], spacing: CGFloat) -> NSStackView {
+        let s = NSStackView(views: views.compactMap { $0 })
+        s.orientation = .vertical
+        s.alignment = .leading
+        s.spacing = spacing
+        s.translatesAutoresizingMaskIntoConstraints = false
+        s.setHuggingPriority(.defaultHigh, for: .horizontal)
+        return s
+    }
+
+    /// The person's message: their words and screenshots in their bubble, on the right.
+    private func youRow(_ id: String, _ it: [String: Any]) -> NSView {
+        let text = (it["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let pics = it["images"] as? [[String: Any]] ?? []
+        var inside: [NSView?] = []
+        if !pics.isEmpty {
+            let h: CGFloat = pics.count == 1 ? 150 : 112
+            let each = pics.count == 1 ? youMax - 26 : (youMax - 26 - CGFloat(pics.count - 1) * 6) / CGFloat(pics.count)
+            let ts = pics.enumerated().map { n, p -> NSView? in
+                let ref = p["ref"] as? String ?? ""
+                let th = DeskThumb(height: h, maxWidth: max(60, each), ring: "sep", ringWidth: 1)
+                th.setAccessibilityLabel(t("desk.chatScreenshot"))
+                th.toolTip = t("desk.chatShowLarger")
+                thumbs["\(id):\(n)"] = th
+                th.onPress = { [weak self, weak th] in if let img = th?.image { self?.log.append("picture \(id):\(n)"); self?.onPicture?(img) } }
+                load(th, "/api/desk/chat/image?key=\(DeskChat.q(key))&ref=\(DeskChat.q(ref))")
+                return th
+            }
+            inside.append(hstack(ts, spacing: 6))
+        }
+        if !text.isEmpty { inside.append(para(text, "tx", 13.5, maxW: youMax - 26)) }
+        let b = bubble(DeskChat.loose(inside, spacing: 7), his: true)
+        b.setContentHuggingPriority(.required, for: .horizontal)
+        b.widthAnchor.constraint(lessThanOrEqualToConstant: youMax).isActive = true
+        b.setAccessibilityElement(true)
+        b.setAccessibilityLabel("\(t("desk.chatYou")): \(text.isEmpty ? t("desk.chatScreenshot") : text)")
+        bubbles[id] = b
+        return vstack([head(his: true, at: it["at"] as? String), hstack([spring(), b], spacing: 0)], spacing: 4)
+    }
+
+    /// A card the person answered (a line Ravenry typed for them, or answered on the board): their side, labelled.
+    private func cardRow(_ id: String, _ it: [String: Any]) -> NSView {
+        let kind = it["card"] as? String ?? "ask"
+        let declined = it["declined"] as? Bool ?? false
+        let answer = (it["answer"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let note = (it["note"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let labelKey: String
+        switch kind {
+        case "pick": labelKey = "desk.chatOnPick"
+        case "doneWhen": labelKey = "desk.chatDoneWhenAsk"
+        case "plan": labelKey = "desk.chatPlanCard"
+        default: labelKey = "desk.chatOnCard"
+        }
+        var inside: [NSView?] = [hstack([Icon(kind == "pick" ? "pick" : "ask", "you", size: 11), DK.small(t(labelKey), "you", 11.5, .medium)], spacing: 5)]
+        // The pick's chosen picture, when the hub's store still has the card: the words beside it.
+        let picked: (cp: String, n: Int)? = {
+            guard kind == "pick", !declined, let cp = it["checkpoint"] as? String, let vs = it["variants"] as? [[String: Any]], let a = answer,
+                  let n = vs.firstIndex(where: { ($0["label"] as? String) == a }) else { return nil }
+            return (cp, n)
+        }()
+        let textW = youMax - 26 - (picked == nil ? 0 : 130)
+        var words: [NSView?] = []
+        if declined {
+            words.append(para(t("desk.chatDeclined"), "tx", 15, .semibold, maxW: textW))
+        } else if kind == "secret" {
+            words.append(para(t("desk.chatSecretGiven"), "tx", 13.5, .semibold, maxW: textW))
+        } else if kind == "doneWhen" {
+            words.append(para(t("desk.chatDoneWhenAsked"), "tx", 13.5, maxW: textW))
+        } else if kind == "plan" {
+            words.append(para(t("desk.chatPlanSet", ["title": it["title"] as? String ?? ""]), "tx", 13.5, maxW: textW))
+        } else if let a = answer {
+            let big = a.count <= 40
+            words.append(para(a, "tx", big ? 17 : 13.5, big ? .bold : .regular, maxW: textW))
+        }
+        if let n = note, kind != "secret" { words.append(para(n, "tx2", 12.5, maxW: textW)) }
+        // The pick's chosen picture, ringed, when the hub's store still has the card.
+        var thumb: DeskThumb?
+        if let (cp, n) = picked, let a = answer {
+            let th = DeskThumb(height: 64, maxWidth: 120, ring: "you", ringWidth: 1.5)
+            th.setAccessibilityLabel(t("desk.chatPicked", ["label": a]))
+            th.toolTip = t("desk.chatShowLarger")
+            th.onPress = { [weak self, weak th] in if let img = th?.image { self?.log.append("picture \(id)"); self?.onPicture?(img) } }
+            thumbs["\(id):picked"] = th
+            load(th, "/api/checkpoints/\(DeskChat.q(cp))/variants/\(n)")
+            thumb = th
+        }
+        // The words keep their width beside the picture (wrapped at textW), never cut to "...".
+        for w in words { w?.setContentCompressionResistancePriority(.init(751), for: .horizontal) }
+        let wv = DeskChat.loose(words, spacing: 3)
+        if let th = thumb {
+            let row = hstack([th, wv], spacing: 10)
+            row.alignment = .top
+            inside.append(row)
+        } else { inside.append(wv) }
+        let b = bubble(DeskChat.loose(inside, spacing: 7), his: true)
+        b.setContentHuggingPriority(.required, for: .horizontal)
+        b.widthAnchor.constraint(lessThanOrEqualToConstant: youMax).isActive = true
+        b.setAccessibilityElement(true)
+        b.setAccessibilityLabel([t(labelKey), declined ? t("desk.chatDeclined") : answer, note].compactMap { $0 }.joined(separator: ", "))
+        bubbles[id] = b
+        return vstack([head(his: true, at: it["at"] as? String), hstack([spring(), b], spacing: 0)], spacing: 4)
+    }
+
+    /// The session's reply: Markdown in a grey bubble on the left, nearly the whole width.
+    private func replyRow(_ id: String, _ it: [String: Any]) -> NSView {
+        let md = it["text"] as? String ?? ""
+        let doc = DocView(md, dir: NSHomeDirectory(), canTick: false, size: 13, outline: false)
+        var inside: [NSView?] = [doc]
+        if it["cut"] as? Bool == true { inside.append(DK.small(t("desk.chatReplyCut"), "tx3", 12)) }
+        let b = bubble(vstack(inside, spacing: 6), his: false)
+        b.setAccessibilityElement(true)
+        b.setAccessibilityLabel("\(t("desk.chatThem")): \(doc.text.string)")
+        bubbles[id] = b
+        return vstack([head(his: false, at: it["at"] as? String), vstack([b], insets: NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 28))], spacing: 4)
+    }
+
+    /// "12 steps · Run the tests · 2 commits": the work between two things said, one quiet line; open, its steps.
+    static func stepsWords(_ it: [String: Any]) -> String {
+        let n = (it["count"] as? NSNumber)?.intValue ?? 0
+        var parts = [n == 1 ? t("desk.chatStepOne") : t("desk.chatSteps", ["n": "\(n)"])]
+        if let w = it["what"] as? String, !w.isEmpty { parts.append(w) }
+        let c = (it["commits"] as? NSNumber)?.intValue ?? 0
+        if c > 0 { parts.append(c == 1 ? t("desk.chatOneCommit") : t("desk.chatCommits", ["n": "\(c)"])) }
+        let a = (it["agents"] as? NSNumber)?.intValue ?? 0
+        if a > 0 { parts.append(a == 1 ? t("desk.chatStartedAgent") : t("desk.chatStartedAgents", ["n": "\(a)"])) }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    private func stepsRow(_ id: String, _ it: [String: Any]) -> NSView {
+        let open = openSteps.contains(id)
+        let words = DeskChat.stepsWords(it)
+        let line = hstack([Icon(open ? "down" : "chevron", "tx3", size: 10), yields(label(words, Fonts.pt(12, .medium), "tx3")), spring()], spacing: 6)
+        let press = DeskPress()
+        press.addSubview(line)
+        NSLayoutConstraint.activate([line.leadingAnchor.constraint(equalTo: press.leadingAnchor, constant: 2), line.trailingAnchor.constraint(equalTo: press.trailingAnchor),
+                                     line.topAnchor.constraint(equalTo: press.topAnchor, constant: 2), line.bottomAnchor.constraint(equalTo: press.bottomAnchor, constant: -2)])
+        press.translatesAutoresizingMaskIntoConstraints = false
+        press.key = id
+        press.onPress = { [weak self] in self?.toggle(id) }
+        press.setAccessibilityElement(true)
+        press.setAccessibilityRole(.button)
+        press.setAccessibilityLabel(words)
+        stepLines[id] = press
+        guard open else { return press }
+        var rows: [NSView?] = []
+        if let more = (it["more"] as? NSNumber)?.intValue, more > 0 { rows.append(DK.small(t("desk.chatStepsMore", ["n": "\(more)"]), "tx3", 12)) }
+        for l in it["lines"] as? [[String: Any]] ?? [] {
+            let r = hstack([DK.small("\u{00B7}", "tx3", 12, .bold), para(l["text"] as? String ?? "", "tx3", 12, maxW: width - 40)], spacing: 7)
+            r.alignment = .top
+            rows.append(r)
+        }
+        let trace = RButton(t("desk.chatInTrace"), .link) { [weak self] in self?.log.append("trace \(self?.key ?? "")"); self?.onTrace?() }.sizedText(11.5)
+        traceLinks[id] = trace
+        rows.append(hstack([Icon("shell", "tx3", size: 10), trace, spring()], spacing: 5))
+        let list = boxed(vstack(rows, spacing: 4), fill: nil, radius: 0, insets: NSEdgeInsets(top: 2, left: 14, bottom: 2, right: 0))
+        let rule = Box(fill: "sep")
+        rule.translatesAutoresizingMaskIntoConstraints = false
+        list.addSubview(rule)
+        NSLayoutConstraint.activate([rule.leadingAnchor.constraint(equalTo: list.leadingAnchor, constant: 4), rule.widthAnchor.constraint(equalToConstant: 1.5),
+                                     rule.topAnchor.constraint(equalTo: list.topAnchor), rule.bottomAnchor.constraint(equalTo: list.bottomAnchor)])
+        return vstack([press, list], spacing: 6)
+    }
+
+    func toggle(_ id: String) {
+        if openSteps.contains(id) { openSteps.remove(id) } else { openSteps.insert(id) }
+        log.append("steps \(openSteps.contains(id) ? "open" : "closed") \(id)")
+        // Opening the last steps line at the foot keeps the foot in view; else the place is kept.
+        render()
+    }
+
+    /// The session a hand-off opened from: its chat when that session is on the Desk, else plain words.
+    private func earlierRow(_ it: [String: Any]) -> NSView {
+        let words = t("desk.chatEarlier")
+        if let sid = it["sessionId"] as? String, let k = keyOf?(sid) {
+            let b = RButton(words, .link) { [weak self] in self?.log.append("earlier \(k)"); self?.onEarlier?(k) }.sizedText(12.5)
+            earlierLink = b
+            return hstack([Icon("act-handoff", "tx3", size: 12), b, spring()], spacing: 6)
+        }
+        return hstack([Icon("act-handoff", "tx3", size: 12), DK.small(words, "tx3", 12.5), spring()], spacing: 6)
+    }
+
+    /// The step it is on, while its turn runs: the blue dot, the Now words, for how long.
+    private func liveRow(_ it: [String: Any]) -> NSView {
+        let words = (it["text"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? t("desk.nowWorking")
+        let at = it["at"] as? String
+        let r = hstack([DK.live(7), yields(label(words, Fonts.pt(13, .medium), "tx"), fill: false), at.map { DK.small(t("desk.forTime", ["time": DK.longAgo($0)]), "work", 12, .medium) }, spring()], spacing: 7)
+        r.setAccessibilityElement(true)
+        r.setAccessibilityLabel(words)
+        return r
+    }
+
+    private func load(_ th: DeskThumb, _ p: String) {
+        guard let hub else { return }
+        reads.append(p)
+        if let img = hub.picture(p, { [weak self, weak th] img in
+            guard let th else { return }
+            if let img { th.image = img; self?.log.append("loaded \(p)") } else { th.failed = true; self?.log.append("no picture \(p)") }
+            self?.view.keep()
+        }) { th.image = img }
+    }
+}
+
+/// The chat's scroll view in the panel: kept at its foot while it was there, whatever comes in.
+final class DeskChatView: Flipped {
+    let scroll = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 4, left: 0, bottom: 10, right: 12))
+    /// At the foot: new rows keep it there.
+    var stick = true
+    var onScrolled: (() -> Void)?
+    private var moving = false
+
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.init(1), for: .vertical)
+        setContentCompressionResistancePriority(.init(1), for: .vertical)
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(scroll)
+        NSLayoutConstraint.activate([scroll.leadingAnchor.constraint(equalTo: leadingAnchor), scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+                                     scroll.topAnchor.constraint(equalTo: topAnchor), scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+                                     heightAnchor.constraint(greaterThanOrEqualToConstant: 100)])
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    @objc private func scrolled() {
+        guard !moving else { return }
+        let clip = scroll.contentView
+        stick = clip.bounds.maxY >= (scroll.documentView?.frame.height ?? 0) - 24
+        onScrolled?()
+    }
+
+    override func layout() {
+        super.layout()
+        if stick { toFoot() }
+    }
+
+    /// After something inside grew (a picture read): at the foot again when it was there.
+    func keep() {
+        scroll.documentView?.layoutSubtreeIfNeeded()
+        if stick { toFoot() }
+    }
+
+    func toFoot() {
+        scroll.documentView?.layoutSubtreeIfNeeded()
+        let h = scroll.documentView?.frame.height ?? 0
+        scrollTo(h)
+        stick = true
+    }
+
+    func scrollTo(_ y: CGFloat) {
+        let h = scroll.documentView?.frame.height ?? 0
+        moving = true
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(y, h - scroll.contentView.bounds.height))))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        moving = false
+    }
+}
+
+/// A picture small and rounded, its whole frame shown (a pasted screenshot, a pick's chosen picture): its height set, its
+/// width from the picture, at most `maxWidth`. A press shows it larger.
+final class DeskThumb: Box {
+    private let iv = NSImageView()
+    private let h: CGFloat, maxW: CGFloat
+    private var wC: NSLayoutConstraint!, hC: NSLayoutConstraint!
+    var onPress: (() -> Void)?
+    var failed = false { didSet { if failed { fill = "card" } } }
+    var image: NSImage? {
+        get { iv.image }
+        set { iv.image = newValue; fit() }
+    }
+    init(height: CGFloat, maxWidth: CGFloat, ring: String, ringWidth: CGFloat) {
+        h = height; maxW = maxWidth
+        super.init(fill: "card2", ring: ring, radius: 7)
+        self.ringWidth = ringWidth
+        translatesAutoresizingMaskIntoConstraints = false
+        iv.imageScaling = .scaleProportionallyUpOrDown
+        iv.translatesAutoresizingMaskIntoConstraints = false
+        iv.wantsLayer = true
+        iv.layer?.cornerRadius = 6
+        iv.layer?.masksToBounds = true
+        addSubview(iv)
+        wC = iv.widthAnchor.constraint(equalToConstant: min(maxW, round(h * 1.6)))
+        hC = iv.heightAnchor.constraint(equalToConstant: h)
+        NSLayoutConstraint.activate([iv.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2), iv.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+                                     iv.topAnchor.constraint(equalTo: topAnchor, constant: 2), iv.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2), wC, hC])
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    private func fit() {
+        guard let img = iv.image, img.size.height > 0 else { return }
+        let ar = img.size.width / img.size.height
+        var hh = h, ww = round(h * ar)
+        if ww > maxW { ww = maxW; hh = round(maxW / ar) }
+        wC.constant = ww; hC.constant = hh
+    }
+    override func mouseDown(with e: NSEvent) {}
+    override func mouseUp(with e: NSEvent) { if bounds.contains(convert(e.locationInWindow, from: nil)) { onPress?() } }
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { if image != nil { addCursorRect(bounds, cursor: .pointingHand) } }
+    override func accessibilityPerformPress() -> Bool { onPress?(); return true }
+    override func hitTest(_ p: NSPoint) -> NSView? { frame.contains(p) ? self : nil }
+    func press() { onPress?() }
+}
+
+/// A picture shown larger over the Desk (a screenshot in the chat): fitted, a press anywhere or Esc closes it.
+final class DeskPictureView: Box {
+    let iv = NSImageView()
+    var onClose: (() -> Void)?
+    init(_ img: NSImage) {
+        super.init(fill: nil, radius: 0)
+        rawFill = NSColor.black.withAlphaComponent(0.72)
+        iv.image = img
+        iv.imageScaling = .scaleProportionallyDown
+        iv.wantsLayer = true
+        iv.layer?.cornerRadius = 8
+        iv.layer?.masksToBounds = true
+        addSubview(iv)
+        let close = RButton(t("desk.chatPictureClose"), .icon, small: true, icon: "close") { [weak self] in self?.onClose?() }
+        close.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(close)
+        NSLayoutConstraint.activate([close.topAnchor.constraint(equalTo: topAnchor, constant: 18), close.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18)])
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel(t("desk.chatScreenshot"))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layout() {
+        super.layout()
+        let r = bounds.insetBy(dx: 60, dy: 50)
+        guard let s = iv.image?.size, s.width > 0, s.height > 0 else { iv.frame = r; return }
+        let k = min(r.width / s.width, r.height / s.height, 2)
+        let w = s.width * k, hh = s.height * k
+        iv.frame = NSRect(x: r.midX - w / 2, y: r.midY - hh / 2, width: w, height: hh)
+    }
+    override func mouseDown(with e: NSEvent) {}
+    override func mouseUp(with e: NSEvent) { onClose?() }
+    override func scrollWheel(with e: NSEvent) {}
+}
