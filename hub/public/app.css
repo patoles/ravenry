@@ -1516,7 +1516,9 @@ body.iph-on{overflow:hidden}
 .dk-chat{display:flex;flex-direction:column;min-width:0}
 .ch-hw{display:flex;align-items:center;gap:10px;padding:10px 14px;flex-wrap:wrap}
 .ch-hw .dk-ttl{flex:1;min-width:0;margin:0}
-.ch{display:flex;flex-direction:column;gap:10px;padding:8px 12px 90px;min-width:0}
+/* The newest message sits just above the box (4 px under it and the foot's own 8 px top: a 12 px gap), and a chat
+   shorter than the screen keeps its messages at the foot, over the box, the empty room above them. */
+.ch{display:flex;flex-direction:column;justify-content:flex-end;flex:1 0 auto;gap:10px;padding:8px 12px 4px;min-width:0}
 .ch-meta{font-size:12px;color:var(--tx3);display:flex;gap:6px;align-items:center}
 .ch-meta b{color:var(--you);font-weight:700}
 .ch-me{align-self:flex-end;max-width:86%;display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:0}
@@ -1532,6 +1534,11 @@ body.iph-on{overflow:hidden}
 .ch-live .d{width:7px;height:7px;border-radius:50%;background:var(--work);flex:none}
 .ch-older{align-self:center}
 .ch-foot{position:sticky;bottom:0;background:var(--win);padding:8px 12px 10px;box-shadow:0 -1px 0 var(--sep);z-index:13}
+/* The chat's box: filled like a card, no ring around it; on focus no outline and no tap flash (the caret and the
+   placeholder going show where the words go). */
+.ch-foot .dk-say{background:var(--card);box-shadow:none;-webkit-tap-highlight-color:transparent}
+.ch-foot .dk-say input{-webkit-tap-highlight-color:transparent}
+.ch-foot .dk-say input:focus,.ch-foot .dk-say input:focus-visible{outline:none}
 .pn-ttl.dk-cht{flex-direction:column;align-items:flex-start;gap:0;line-height:1.2}
 .pn-ttl.dk-cht .a{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .pn-ttl.dk-cht .b{font-size:13.5px;font-weight:500;color:var(--tx2);max-width:100%;overflow:hidden;text-overflow:ellipsis}
@@ -1648,6 +1655,10 @@ body.iph-on{overflow:hidden}
   /* A Trace's state line stays just under its bar. */
   .mc.dk-on.pn-sub .tr-top{top:64px}
   .ch-foot{bottom:calc(80px + env(safe-area-inset-bottom, 0px))}
+  /* A chat fills the screen between its bar and the bottom bar, so a short one's messages sit right over its box. */
+  .dk-chat{min-height:calc(100vh - 144px - env(safe-area-inset-bottom, 0px));min-height:calc(100dvh - 144px - env(safe-area-inset-bottom, 0px))}
+  /* and the page is the screen's height with the bottom bar's room in it, not 80 px more: a short chat does not scroll. */
+  .mc:has(#dk-chat:not([hidden])){box-sizing:border-box;min-height:100vh;min-height:100dvh}
   /* A Live screen fills the screen under its bar (the page is at least the screen's height), its foot (Keys,
      read only) just above the bottom bar. */
   .dk-ls{min-height:calc(100vh - 64px);min-height:calc(100dvh - 64px)}

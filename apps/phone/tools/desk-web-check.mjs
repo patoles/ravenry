@@ -150,6 +150,15 @@ try {
     await p.screenshot({ path: f, fullPage: full });
     pictures.push(f);
   };
+  // A chat at its end: the gap from its newest message to the box, where they sit, and the box's ring and outline.
+  const chatFoot = async (pg) => { await pg.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await sleep(300); return pg.evaluate(() => {
+    const kids = [...document.getElementById('dk-ch').children].filter((e) => e.getBoundingClientRect().height > 0);
+    const last = kids[kids.length - 1].getBoundingClientRect(), box = document.querySelector('#dk-ch-foot .dk-say'), b = box.getBoundingClientRect();
+    const top = document.getElementById('pbar').getBoundingClientRect().bottom, nav = document.getElementById('bnav').getBoundingClientRect().top;
+    const f = document.getElementById('dk-ch-foot').getBoundingClientRect();
+    return { gap: Math.round(b.top - last.bottom), lastBottom: Math.round(last.bottom), footTop: Math.round(f.top), footBottom: Math.round(f.bottom), barBottom: Math.round(top), nav: Math.round(nav), ring: getComputedStyle(box).boxShadow, outline: getComputedStyle(box.querySelector('input')).outlineStyle };
+  }); };
+  const chatFootOk = (m) => m.gap >= 0 && m.gap < 24 && m.lastBottom <= m.footTop && m.lastBottom > m.barBottom && m.footBottom <= m.nav && m.ring === 'none' && m.outline === 'none';
   // Nothing cut: no sideways scroll, every card, line and button inside the screen, no button's words past it.
   const fit = (p) => p.evaluate(() => {
     const W = document.documentElement.clientWidth;
@@ -487,7 +496,13 @@ try {
     });
     check('chat_bubbles_his_right_its_left', look.meRight >= look.W - 20 && look.itLeft <= 20 && look.meBg !== look.itBg && look.barTop === 0 && look.title.includes('reel-maker') && look.trace, JSON.stringify(look));
     await shot(pc, 'desk-412-chat');
+    // At its end the newest message sits just over the box (no empty room between), its foot in view, and the box has
+    // no ring around it, nor an outline once tapped.
+    const rest = await chatFoot(pc);
+    check('chat_newest_just_over_its_box', chatFootOk(rest), JSON.stringify(rest));
     await pc.tap('#dk-ch-foot input');
+    const typing = await chatFoot(pc);
+    check('chat_box_no_outline_when_tapped', typing.outline === 'none' && typing.ring === 'none' && typing.gap < 24, JSON.stringify(typing));
     await pc.keyboard.type('Fade the music out at the end');
     await pc.keyboard.press('Enter');
     const said = await until(() => { const t = board.typed()['reel-maker'].sent; return t.includes('Fade the music out at the end') ? t : null; }, 10000);
@@ -608,6 +623,11 @@ try {
     await pt.tap('#pbar [data-dk="chat"]');
     const chatUp = await until(() => pt.evaluate(() => !document.getElementById('dk-chat').hidden && document.getElementById('dk-tr').hidden && document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me').length > 0), 8000);
     check('trace_chat_opens_its_chat', !!chatUp && gets.some((g) => g.startsWith(`/api/desk/chat ${trKey} 200`)), JSON.stringify(gets));
+    // This chat too: its newest message just over its box.
+    await sleep(600);
+    const trFoot = await chatFoot(pt);
+    check('trace_chat_newest_just_over_its_box', chatFootOk(trFoot), JSON.stringify(trFoot));
+    await shot(pt, 'desk-412-trace-chat');
     // The chat's own Trace link opens the Trace again.
     gets.length = 0;
     await pt.tap('#pbar a.dk-trace');
