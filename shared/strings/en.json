@@ -1803,7 +1803,7 @@
   "desk.toBoardTip": "Today's board: tabs, sessions and terminals (Shift+Cmd+E)",
   "desk.newWork": "New work",
   "desk.projects": "Projects",
-  "desk.projectsNote": "A project is a tag on each piece of work. Pick one to see only its work.",
+  "desk.projectsNote": "Pick a project to see only its work.",
   "desk.oneCall": "1 call",
   "desk.nCalls": "{n} calls",
   "desk.quiet": "quiet",
