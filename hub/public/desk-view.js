@@ -55,11 +55,10 @@ const sameDay = (iso, now) => { const t = ms(iso); if (!Number.isFinite(t)) retu
  * checkpoint, the same gate, the same turn of the session). Returns
  * { calls, sent, ready, accepted, moving, waits, counts }.
  *
- * Your calls, as the Mac Desk lists them: the open checkpoints (oldest
- * first), the pieces of work at their plan gate, then the sessions the
- * board says need the person with no card of their own (a question in its
- * chat or a dialog in its tab, the person's draft in its prompt, back to
- * them after its turn), oldest first.
+ * Your calls: the open checkpoints, the pieces of work at their plan gate,
+ * and the sessions the board says need the person with no card of their own
+ * (a question in its chat or a dialog in its tab, the person's draft in its
+ * prompt, back to them after its turn), all together the newest first.
  */
 export function deskModel(snap, { sent = {}, now = Date.now() } = {}) {
   const st = snap || {};
@@ -85,11 +84,14 @@ export function deskModel(snap, { sent = {}, now = Date.now() } = {}) {
     if (!['calls', 'draft', 'back'].includes(r.group)) continue;
     calls.push({ key: `s:${r.key}`, mark: r.since || '', type: r.group, row: r, project: r.project, projectName: r.projectName || nameOf(r.project), title: r.title, work: workOf(r.work), at: r.since || null, session: !r.work });
   }
+  // The newest call first, whatever its kind (a call with no time last, in the order above).
+  const ms = (x) => (typeof x === 'number' ? x : Date.parse(x || '') || 0);
+  calls.sort((a, b) => ms(b.at) - ms(a.at));
   // An answer sent from here: the call goes to one line while the hub still lists it as it was.
   const done = [];
   const live = calls.filter((c) => { const s = sent[c.key]; return !(s && s.mark === c.mark); });
   for (const [key, s] of Object.entries(sent)) if (s && now - (s.at || 0) < 30 * 60000) done.push({ key, ...s });
-  done.sort((a, b) => (a.at || 0) - (b.at || 0));
+  done.sort((a, b) => (b.at || 0) - (a.at || 0));
   const ready = works.filter((w) => w.state === 'ready');
   const accepted = works.filter((w) => w.state === 'accepted' && w.accepted && sameDay(w.accepted.at, now));
   const moving = [

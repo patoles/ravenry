@@ -712,9 +712,9 @@ final class DeskView: Box {
         return false
     }
 
-    /// The open checkpoints the Desk shows (every kind, on this machine or another).
+    /// The open checkpoints the Desk shows (every kind, on this machine or another), the newest first.
     static func openCalls(_ st: HubState) -> [[String: Any]] {
-        st.checkpoints.filter { ($0["state"] as? String) == "open" }.sorted { ($0["created_at"] as? String ?? "") < ($1["created_at"] as? String ?? "") }
+        st.checkpoints.filter { ($0["state"] as? String) == "open" }.sorted { ($0["created_at"] as? String ?? "") > ($1["created_at"] as? String ?? "") }
     }
 
     /// The pieces of work of a project (nil: all); accepted ones only today's.
@@ -949,7 +949,7 @@ final class DeskView: Box {
         let gates = ws.filter { $0.gate != nil }
         // A session the board says needs you, with no card of its own: asking something (a question in its chat, a
         // dialog in its tab), back to you (its turn finished, handed back), or holding your draft. Each its own card,
-        // the width of the column, below the others, the oldest first, answered in place.
+        // the width of the column, below the others, the newest first, answered in place.
         let chat = ds.filter { ["calls", "back", "draft"].contains($0.group) }
         let nCalls = calls.count + gates.count + chat.count
         if nCalls > 0 {
@@ -968,7 +968,7 @@ final class DeskView: Box {
             var i = 0
             while i < cells.count { out.append(DK.row([cells[i], cells[i + 1]], spacing: 12)); i += 2 }
         }
-        // Moving: the pieces of work, then the sessions at work with no done-when, the longest at work first.
+        // Moving: the pieces of work, then the sessions at work with no done-when, the newest first.
         let moving = ws.filter { $0.state == "moving" || ($0.state == "you" && $0.callCount == 0) }
         let busyS = ds.filter { $0.group == "moving" }
         if !moving.isEmpty || !busyS.isEmpty {

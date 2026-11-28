@@ -584,9 +584,9 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
       ready: works.some((w) => w.state === 'ready'), idleSince, days: kind === 'idle' && (!idleSince || now - Date.parse(idleSince) >= idleMs),
     });
   }
-  // Moving: the longest at work first; calls: the oldest question first; idle: the newest first.
+  // Every group the newest first: the latest call, the work started last, the session at rest most recently.
   const t = (x) => (x ? Date.parse(x) || 0 : 0);
-  sessions.sort((a, b) => (a.group === 'idle' || a.group === 'stale' ? t(b.since) - t(a.since) : t(a.since) - t(b.since)));
+  sessions.sort((a, b) => t(b.since) - t(a.since));
   // Waiting on others: the sidebar's section as it is, each row with what its project waits on.
   const waits = [];
   for (const sec of (sb.sections || []).filter((x) => x.group === 'wait')) for (const pr of sec.projects) {
