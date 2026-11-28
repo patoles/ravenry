@@ -69,6 +69,10 @@
 //   closing the sheet then going to the Trace; the Desk's Moving line of a
 //   piece of work and its Waiting line open their session's Live screen,
 //   Back the Desk where it was; a phone not signed in gets 401.
+// - every page ending in a foot (a chat, a Trace, a Live screen, short or
+//   long) leaves the same room under its last words as the eye sees it
+//   (app.css --dk-end, 32 px, give or take 6) to its box, its foot or the
+//   bottom bar, nothing under them, nothing more to scroll.
 // Pictures in OUT: the Desk at 412 (its screens, top to bottom), answered,
 // accepted, the chat, unfolded at 750 and 690; Trace at 412: its top, a
 // call opened, its foot; Live screen at 412: a cmux tab's, a long
@@ -158,7 +162,24 @@ try {
     const f = document.getElementById('dk-ch-foot').getBoundingClientRect();
     return { gap: Math.round(b.top - last.bottom), lastBottom: Math.round(last.bottom), footTop: Math.round(f.top), footBottom: Math.round(f.bottom), barBottom: Math.round(top), nav: Math.round(nav), ring: getComputedStyle(box).boxShadow, outline: getComputedStyle(box.querySelector('input')).outlineStyle };
   }); };
-  const chatFootOk = (m) => m.gap >= 0 && m.gap < 24 && m.lastBottom <= m.footTop && m.lastBottom > m.barBottom && m.footBottom <= m.nav && m.ring === 'none' && m.outline === 'none';
+  // The room a page leaves under its last words (app.css --dk-end, 32 px as the eye sees it), give or take 6.
+  const END_GAP = [26, 38];
+  const endGapOk = (g) => g >= END_GAP[0] && g <= END_GAP[1];
+  const chatFootOk = (m) => endGapOk(m.gap) && m.lastBottom <= m.footTop && m.lastBottom > m.barBottom && m.footBottom <= m.nav && m.ring === 'none' && m.outline === 'none';
+  // A Trace's or a Live screen's end as the eye sees it: from the bottom of its last words (a Range on its last text, not
+  // a line's box or a link's row) to the next line under them (the foot's or the bottom bar's separator, 1 px over it);
+  // nothing of it under that line, the foot on the bottom bar.
+  const endGap = async (pg, body, under) => { await pg.evaluate(() => { window.scrollTo(0, document.documentElement.scrollHeight); }); await sleep(300); return pg.evaluate(({ body, under }) => {
+    const w = document.createTreeWalker(document.querySelector(body), NodeFilter.SHOW_TEXT);
+    let t = null;
+    while (w.nextNode()) if (w.currentNode.textContent.trim() && w.currentNode.parentElement.getClientRects().length) t = w.currentNode;
+    const r = document.createRange();
+    r.selectNodeContents(t);
+    const words = Math.max(...[...r.getClientRects()].map((x) => x.bottom));
+    const edge = document.querySelector(under).getBoundingClientRect().top - 1, nav = document.getElementById('bnav').getBoundingClientRect().top;
+    return { gap: Math.round((edge - words) * 10) / 10, words: Math.round(words), edge: Math.round(edge), nav: Math.round(nav), footOnBar: under === '#bnav' ? 0 : Math.round(nav - document.querySelector(under).getBoundingClientRect().bottom), more: Math.round(document.documentElement.scrollHeight - innerHeight - window.scrollY), what: t.textContent.trim().slice(0, 40) };
+  }, { body, under }); };
+  const endGapAt = (m) => endGapOk(m.gap) && m.words <= m.edge && Math.abs(m.footOnBar) <= 1 && m.more <= 1;
   // Nothing cut: no sideways scroll, every card, line and button inside the screen, no button's words past it.
   const fit = (p) => p.evaluate(() => {
     const W = document.documentElement.clientWidth;
@@ -502,7 +523,7 @@ try {
     check('chat_newest_just_over_its_box', chatFootOk(rest), JSON.stringify(rest));
     await pc.tap('#dk-ch-foot input');
     const typing = await chatFoot(pc);
-    check('chat_box_no_outline_when_tapped', typing.outline === 'none' && typing.ring === 'none' && typing.gap < 24, JSON.stringify(typing));
+    check('chat_box_no_outline_when_tapped', typing.outline === 'none' && typing.ring === 'none' && endGapOk(typing.gap), JSON.stringify(typing));
     await pc.keyboard.type('Fade the music out at the end');
     await pc.keyboard.press('Enter');
     const said = await until(() => { const t = board.typed()['reel-maker'].sent; return t.includes('Fade the music out at the end') ? t : null; }, 10000);
@@ -611,6 +632,9 @@ try {
     await pt.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await sleep(250);
     await shot(pt, 'trace-412-foot');
+    // At its end its foot's links sit just over the bottom bar, as the chat's newest message over its box.
+    const trEnd = await endGap(pt, '#dk-tr-body', '#bnav');
+    check('trace_end_just_over_the_bottom_bar', endGapAt(trEnd) && /Say something/.test(trEnd.what), JSON.stringify(trEnd));
     // Back: the Desk, at the card the Trace was opened from.
     await pt.tap('#pbar [data-act="pn-back"]');
     const backAt0 = (id) => pt.evaluate((id) => { if (document.getElementById('dk').hidden) return null; const r = document.querySelector(`.dk-acc[data-dk-work="${id}"]`).getBoundingClientRect(); return { hash: location.hash, y: Math.round(window.scrollY), h: document.documentElement.scrollHeight, top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight }; }, id);
@@ -654,6 +678,9 @@ try {
     // Its session is in a cmux tab here: the hub sends keys only to a Ravenry pane, so no Keys.
     check('live_screen_keys_only_for_a_ravenry_pane', !!live && !live.keys, JSON.stringify(live && live.keys));
     await shot(pt, 'live-412-cmux');
+    // A short screen keeps its lines at its foot: its newest line just over it, the empty room above.
+    const lsShort = await endGap(pt, '#dk-ls-body', '#dk-ls-foot');
+    check('live_screen_short_newest_just_over_its_foot', endGapAt(lsShort), JSON.stringify(lsShort));
     // Back: the Trace it came from, where it was.
     await pt.tap('#pbar [data-act="pn-back"]');
     const backTr = await until(async () => { const g = await pt.evaluate(() => ({ tr: !document.getElementById('dk-tr').hidden && document.getElementById('dk-ls').hidden, hash: location.hash, y: Math.round(window.scrollY) })); return g.tr && Math.abs(g.y - trY) <= 4 ? g : null; }, 5000);
@@ -742,13 +769,18 @@ try {
       return { scroll: document.documentElement.scrollWidth, W, bad: bad.slice(0, 8) };
     });
     check('live_screen_nothing_cut_at_412', cut.scroll <= cut.W && !cut.bad.length, JSON.stringify(cut));
-    // It opens at now: the newest line just above its foot, which sits on the bottom bar; no Back to now.
+    // It opens at now: its newest words just over its foot (the room the chat leaves over its box), the foot on the
+    // bottom bar, nothing more to scroll; no Back to now.
     const now0 = await pl.evaluate(() => {
-      const ls = [...document.querySelectorAll('#dk-ls-body .tl')].filter((e) => e.innerText.trim());
-      const last = ls[ls.length - 1].getBoundingClientRect(), foot = document.getElementById('dk-ls-foot').getBoundingClientRect(), bnav = document.getElementById('bnav').getBoundingClientRect();
-      return { last: Math.round(last.bottom), footTop: Math.round(foot.top), footBottom: Math.round(foot.bottom), bnavTop: Math.round(bnav.top), now: !document.querySelector('#dk-ls-foot [data-ls="now"]').hidden };
+      const w = document.createTreeWalker(document.getElementById('dk-ls-body'), NodeFilter.SHOW_TEXT);
+      let t = null;
+      while (w.nextNode()) if (w.currentNode.textContent.trim()) t = w.currentNode;
+      const r = document.createRange();
+      r.selectNodeContents(t);
+      const words = Math.max(...[...r.getClientRects()].map((x) => x.bottom)), foot = document.getElementById('dk-ls-foot').getBoundingClientRect(), bnav = document.getElementById('bnav').getBoundingClientRect();
+      return { gap: Math.round((foot.top - 1 - words) * 10) / 10, words: Math.round(words), footTop: Math.round(foot.top), footBottom: Math.round(foot.bottom), bnavTop: Math.round(bnav.top), more: Math.round(document.documentElement.scrollHeight - innerHeight - window.scrollY), now: !document.querySelector('#dk-ls-foot [data-ls="now"]').hidden };
     });
-    check('live_screen_opens_at_now', now0.last <= now0.footTop && now0.last > now0.footTop - 120 && Math.abs(now0.footBottom - now0.bnavTop) <= 1 && !now0.now, JSON.stringify(now0));
+    check('live_screen_opens_at_now', endGapOk(now0.gap) && now0.words <= now0.footTop && Math.abs(now0.footBottom - now0.bnavTop) <= 1 && now0.more <= 1 && !now0.now, JSON.stringify(now0));
     // Read only: no composer, no field, no tab strip, no project chips, no hand-off, no toolbar; the foot says so.
     const ro = await pl.evaluate(() => {
       const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };

@@ -114,7 +114,9 @@ a{color:#0A84FF}a:hover{color:#409CFF}
 /* A toast is over every layer (a page, a sheet, the full-screen Live
    screen, a menu), so one said while any of them is open is seen. Every
    toast takes this one value; no layer goes above it. */
-:root{--z-toast:100}
+/* --dk-end: the room a phone page leaves under its last words, to its box, its foot or the bottom bar (a chat, a
+   Trace, a Live screen), measured as the eye sees it: from the letters to the next edge. */
+:root{--z-toast:100;--dk-end:32px}
 .toast{z-index:var(--z-toast);position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--card2);color:var(--tx);padding:10px 16px;border-radius:10px;font-size:13.5px;font-weight:500;box-shadow:0 12px 32px rgba(0,0,0,.4);max-width:calc(100vw - 32px);box-sizing:border-box}
 .toast .tk{display:inline-flex;vertical-align:-2px;margin-right:8px;color:var(--ok)}
 .toast .tk svg{width:15px;height:15px}
@@ -1516,9 +1518,10 @@ body.iph-on{overflow:hidden}
 .dk-chat{display:flex;flex-direction:column;min-width:0}
 .ch-hw{display:flex;align-items:center;gap:10px;padding:10px 14px;flex-wrap:wrap}
 .ch-hw .dk-ttl{flex:1;min-width:0;margin:0}
-/* The newest message sits just above the box (4 px under it and the foot's own 8 px top: a 12 px gap), and a chat
-   shorter than the screen keeps its messages at the foot, over the box, the empty room above them. */
-.ch{display:flex;flex-direction:column;justify-content:flex-end;flex:1 0 auto;gap:10px;padding:8px 12px 4px;min-width:0}
+/* The newest message sits just above the box (--dk-end, the same gap as a Trace's and a Live screen's end: its
+   padding and the foot's own 8 px top), and a chat shorter than the screen keeps its messages at the foot, over the
+   box, the empty room above them. */
+.ch{display:flex;flex-direction:column;justify-content:flex-end;flex:1 0 auto;gap:10px;padding:8px 12px calc(var(--dk-end) - 8px);min-width:0}
 .ch-meta{font-size:12px;color:var(--tx3);display:flex;gap:6px;align-items:center}
 .ch-meta b{color:var(--you);font-weight:700}
 .ch-me{align-self:flex-end;max-width:86%;display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:0}
@@ -1557,7 +1560,9 @@ body.iph-on{overflow:hidden}
 .dk-tr .d.idle{border:1.5px solid var(--tx2)}
 .dk-tr .d.work{background:var(--work)}
 .dk-tr .d.you{background:var(--you)}
-.tr-scroll{padding:12px 12px 110px;display:flex;flex-direction:column;gap:12px;min-width:0}
+/* Its end (the foot's links) --dk-end over the bottom bar, less the 6 px their 32 px row already holds under their
+   words; a Trace shorter than the screen keeps its steps at the foot. */
+.tr-scroll{padding:12px 12px calc(var(--dk-end) - 6px);display:flex;flex-direction:column;justify-content:flex-end;flex:1 0 auto;gap:12px;min-width:0}
 .tr-you .bb,.tr-end .bb{background:var(--card);border-radius:12px;padding:10px 12px;font-size:14.5px;line-height:1.4;margin-top:4px;overflow-wrap:anywhere}
 .tr-you .bb{background:color-mix(in srgb,var(--you) 16%,var(--sheet));white-space:pre-wrap}
 .tr-end .bb > :last-child{margin-bottom:0}
@@ -1617,7 +1622,9 @@ body.iph-on{overflow:hidden}
 .dk-ls .d.idle{border:1.5px solid var(--tx2)}
 .dk-ls .d.work{background:var(--work)}
 .dk-ls .d.you{background:var(--you)}
-.ls-term{flex:1 0 auto;background:#0B0B0C;color:#E8E8EC;padding:12px 12px 20px;font:12.5px/1.55 ui-monospace,'SF Mono',Menlo,monospace;box-sizing:border-box;min-width:0}
+/* Its newest line --dk-end over the foot, less the 2 px of leading under its letters; a screen shorter than the
+   phone keeps its lines at the foot. */
+.ls-term{flex:1 0 auto;display:flex;flex-direction:column;justify-content:flex-end;background:#0B0B0C;color:#E8E8EC;padding:12px 12px calc(var(--dk-end) - 2px);font:12.5px/1.55 ui-monospace,'SF Mono',Menlo,monospace;box-sizing:border-box;min-width:0}
 .ls-term .tl{white-space:pre-wrap;overflow-wrap:anywhere;padding-left:2ch;text-indent:-2ch;min-height:1.55em}
 .ls-term .tl.dim{color:#9A9AA2}
 .ls-term .tl.tool{font-weight:700}
@@ -1659,9 +1666,11 @@ body.iph-on{overflow:hidden}
   .dk-chat{min-height:calc(100vh - 144px - env(safe-area-inset-bottom, 0px));min-height:calc(100dvh - 144px - env(safe-area-inset-bottom, 0px))}
   /* and the page is the screen's height with the bottom bar's room in it, not 80 px more: a short chat does not scroll. */
   .mc:has(#dk-chat:not([hidden])){box-sizing:border-box;min-height:100vh;min-height:100dvh}
-  /* A Live screen fills the screen under its bar (the page is at least the screen's height), its foot (Keys,
-     read only) just above the bottom bar. */
-  .dk-ls{min-height:calc(100vh - 64px);min-height:calc(100dvh - 64px)}
+  /* A Trace and a Live screen fill the screen between their bar and the bottom bar like a chat, the page the
+     screen's height with the bottom bar's room in it: their end sits --dk-end over the bottom bar or their foot (Keys,
+     read only), short or long, with nothing more to scroll. */
+  .dk-tr,.dk-ls{min-height:calc(100vh - 144px - env(safe-area-inset-bottom, 0px));min-height:calc(100dvh - 144px - env(safe-area-inset-bottom, 0px))}
+  .mc:has(#dk-tr:not([hidden])),.mc:has(#dk-ls:not([hidden])){box-sizing:border-box;min-height:100vh;min-height:100dvh}
   .ls-foot{bottom:calc(80px + env(safe-area-inset-bottom, 0px))}
 }
 @media (min-width: 701px){
