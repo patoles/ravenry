@@ -90,6 +90,7 @@ import * as pages from './pages.mjs';
 import { sayPath } from '../public/homepath.mjs';
 import * as homes from './homes.mjs';
 import * as sidebar from './sidebar.mjs';
+import * as chat from './chat.mjs';
 import * as feed from './feed.mjs';
 import * as openon from './openon.mjs';
 import * as cpwords from './cpwords.mjs';
@@ -4566,6 +4567,35 @@ async function deskChecks(req, res) {
   return sendJson(res, 200, { ok: true, checks: d.checks.length, outcome: d.outcome });
 }
 
+// A session's chat, for GET /api/desk/chat and /api/desk/chat/image (see
+// handleRequest): its session by the Desk's key, its transcript the one this
+// tick read (a Claude Code transcript on this Mac only), its pane's cards
+// from the checkpoints store, the session a hand-off came from in the
+// hand-off markers, and while it works the Desk's own Now line as the live step.
+function deskChat(req, res, p, url) {
+  const key = String(url.searchParams.get('key') || '');
+  const b = key ? boardTabs.find((x) => sidebar.sessionKey(x.project.id, x.s) === key) : null;
+  const file = b && b.s.transcript && b.s.transcript.path;
+  if (!file || sessionMachine(b.s) || !chat.isClaudeTranscript(file)) return sendJson(res, 404, { error: 'No chat for that session: Ravenry reads the chats of Claude Code sessions on this Mac.' });
+  if (p === '/api/desk/chat/image') {
+    const pic = chat.chatImage(file, url.searchParams.get('ref') || '');
+    if (!pic) return sendJson(res, 404, { error: 'Not a picture of this session\'s chat.' });
+    res.writeHead(200, { 'Content-Type': pic.type, 'Content-Length': pic.bytes.length, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+    return res.end(pic.bytes);
+  }
+  const pane = paneOfSurface(b.s.surfaceId);
+  const cards = pane ? checkpoints.list({ all: true }).filter((c) => c.pane === pane && !c.machine) : [];
+  const row = snapshot.desk && Array.isArray(snapshot.desk.sessions) ? snapshot.desk.sessions.find((x) => x.key === key) : null;
+  const running = row ? row.group === 'moving' : b.s.state === 'working';
+  const live = row && row.group === 'moving' && row.now ? { text: row.now, at: row.nowAt, tool: row.nowTool } : null;
+  let markers = null;
+  const earlierOf = (sid) => { if (!markers) markers = handoff.listMarkers(); for (const m of markers.values()) if (m.resumeSessionId === sid) return m.sessionId; return null; };
+  const before = url.searchParams.get('before');
+  const page = chat.chatPage(file, { before, limit: url.searchParams.get('limit'), cards, earlierOf, running, live });
+  if (!page) return sendJson(res, before ? 400 : 404, { error: before ? 'That cursor is not one of this chat\'s.' : 'That session\'s transcript cannot be read.' });
+  return sendJson(res, 200, { ok: true, key, sessionId: b.s.sessionId || null, ...page });
+}
+
 // What a session says the person does next (`ravenry next "..."`, or
 // `--clear`, server/sessionnext.mjs). Open to programs, but only from the
 // pane of a session on the board: the caller's pane as `ravenryd peer`
@@ -4937,6 +4967,16 @@ async function handleRequest(req, res) {
       // is still judged first, as every person row is.
       if (await refusedAsPerson(req, res, p)) return;
       return sendJson(res, 426, { error: 'Open /api/term as a WebSocket with the subprotocol ravenry.v1.' });
+    }
+    // A session's chat (server/chat.mjs, the Desk's Chat tab): what the
+    // person and the session said, read from its Claude Code transcript in
+    // pages, newest first; and a picture the person pasted in it. The
+    // person's only (server/person.mjs): it reads their conversation.
+    //   GET /api/desk/chat?key=<project id>/<surface id>&before=<cursor>&limit=<n>
+    //   GET /api/desk/chat/image?key=...&ref=<a picture's ref from a page>
+    if (req.method === 'GET' && (p === '/api/desk/chat' || p === '/api/desk/chat/image')) {
+      if (await refusedAsPerson(req, res, p)) return;
+      return deskChat(req, res, p, url);
     }
     // Before its first state is built (a second or two, whatever the data):
     // 503 "starting", at once, never a held request (the app counts any

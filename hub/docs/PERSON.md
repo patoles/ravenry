@@ -83,8 +83,9 @@ the Log lines of a confirm or a reopen.
 
 87 person rows (23 of them judged ambiguous), 9 open rows. GET routes not
 listed are reads and stay open; the two `GET /api/phone...` rows hand out a
-pairing secret, and `GET /api/term` opens a terminal. Among the open
-reads: `GET /api/decisions` (the ledger, which agents check before
+pairing secret, `GET /api/term` opens a terminal, and the two `GET
+/api/desk/chat...` rows read a session's conversation and its pictures.
+Among the open reads: `GET /api/decisions` (the ledger, which agents check before
 asking), `GET /api/sessions/<id>/diff` (a worktree session's diff) and
 `GET /api/checkpoints/<id>/variants/<n>` (a pick's pictures, from the
 copies kept in Ravenry's data, HTML and SVG sandboxed) and `GET
@@ -122,6 +123,8 @@ session's review comments and the agent's replies).
 | `/api/desk/reply` | person | The Desk types the person's words, or the option they picked, into a session; an agent would answer its own prompts. |
 | `/api/desk/draft-checks` | person | Give it a done-when types one line into a session asking it to draft its checks, as a reply from the Desk does; stopping the ask is the person's too. An agent would ask itself. |
 | `/api/desk/draft` | person | Sending or clearing the half-typed reply in a session's prompt is the person's; an agent would send or wipe it. |
+| `GET /api/desk/chat` | person | It reads the person's whole conversation with a session (their messages, its replies, their answers on cards); an agent has no need of another session's words. |
+| `GET /api/desk/chat/image` | person | It serves the screenshots the person pasted into a session, which can show anything on their screen. |
 | `/api/works/answer` | person | Passing a piece of work's plan gate is the person's answer; an agent would pass its own gate. |
 | `/api/send` | person | The composer types the person's words into a session; an agent would answer its own prompts. |
 | `/api/keys` | person | The key bar presses the person's keys in a session's pane; an agent would answer its own prompts. |

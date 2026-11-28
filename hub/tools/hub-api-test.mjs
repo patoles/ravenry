@@ -290,6 +290,40 @@ check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
   check('state.desk: Back to you carries the whole last reply, as Markdown', !!br && br.reply === REPLY1 + '\n\n' + REPLY2 && br.replyCut === false && !br.reply.includes('Let me check the links'), JSON.stringify(br && { reply: br.reply, recap: br.recap, cut: br.replyCut }));
   check('state.desk: its recap stays beside it, and only a Back to you row carries a reply', !!br && typeof br.recap === 'string' && br.recap.length > 0 && (await get('/api/state')).body.desk.sessions.filter((x) => x.reply).every((x) => x.group === 'back'), JSON.stringify(br && br.recap));
 
+  // A session's chat (server/chat.mjs, GET /api/desk/chat): the person's message, the steps with the note before the
+  // tool call folded in, the whole reply; a picture pasted in another session served from that session's key only;
+  // from inside a pane, refused.
+  {
+    const kindsOf = (items) => items.map((x) => x.kind).join(',');
+    const key = `docs/${B.sf}`;
+    const ch = await get(`/api/desk/chat?key=${encodeURIComponent(key)}`);
+    const it = ch.body && ch.body.items;
+    check('GET /api/desk/chat: the message, its steps (the note folded in), its whole reply', ch.status === 200 && Array.isArray(it) && kindsOf(it) === 'you,steps,reply' && it[0].text === 'Write the intro' && it[1].count === 1 && it[1].lines.map((x) => x.text).join('|') === 'Let me check the links first.|Check the links' && it[1].lines[0].note === true && it[2].text === REPLY1 + '\n\n' + REPLY2 && ch.body.before === null && ch.body.key === key, JSON.stringify(ch.body).slice(0, 600));
+    const PIC = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489', 'hex');
+    const P = await standIn({ said: 'Seen.', turn: [
+      { type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Image #1] the header is too big' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PIC.toString('base64') } }] }, imagePasteIds: [1] },
+      asst([{ type: 'text', text: 'Seen.' }]),
+    ] });
+    await deskRow(P.sf, () => true);
+    const pkey = `docs/${P.sf}`;
+    const pc = await until(async () => { const r = await get(`/api/desk/chat?key=${encodeURIComponent(pkey)}`); return r.status === 200 && r.body.items.some((x) => x.kind === 'you' && x.images.length) ? r : null; }, 10000);
+    const you = pc && pc.body.items.filter((x) => x.kind === 'you')[1];
+    check('GET /api/desk/chat: words and a screenshot, its mark taken out, the picture listed', !!you && you.text === 'the header is too big' && you.images.length === 1 && you.images[0].type === 'image/png' && you.images[0].n === 1, JSON.stringify(pc && pc.body.items));
+    const ref = you ? you.images[0].ref : '0.1';
+    const img = await fetch(`${base}/api/desk/chat/image?key=${encodeURIComponent(pkey)}&ref=${encodeURIComponent(ref)}`);
+    const bytes = Buffer.from(await img.arrayBuffer());
+    check('GET /api/desk/chat/image: the pasted picture\'s bytes, with its type', img.status === 200 && img.headers.get('content-type') === 'image/png' && bytes.equals(PIC), `${img.status} ${img.headers.get('content-type')} ${bytes.length}`);
+    const other = await fetch(`${base}/api/desk/chat/image?key=${encodeURIComponent(key)}&ref=${encodeURIComponent(ref)}`);
+    const nokey = await get('/api/desk/chat?key=docs/ravenry:pnothere');
+    const badCursor = await get(`/api/desk/chat?key=${encodeURIComponent(key)}&before=12x`);
+    check('GET /api/desk/chat/image: 404 for that ref through another session; no chat for a session not on the board; a bad cursor refused', other.status === 404 && nokey.status === 404 && badCursor.status === 400, `${other.status} ${nokey.status} ${badCursor.status}`);
+    const cp = (await dc2.request('pane.new', { command: ['/bin/sh', '-c', `c=$(curl -s -o /dev/null -w '%{http_code}' '${base}/api/desk/chat?key=${encodeURIComponent(key)}'); i=$(curl -s -o /dev/null -w '%{http_code}' '${base}/api/desk/chat/image?key=${encodeURIComponent(pkey)}&ref=${encodeURIComponent(ref)}'); echo "chat=$c image=$i"; exec sleep 60`], cwd: DOCS, cols: 200, rows: 10 })).pane;
+    panes.push(cp.id);
+    await dc2.request('pane.wait', { pane: cp.id, text: 'image=', since: 0, timeout_ms: 20000 }).catch(() => {});
+    const cscreen = (await dc2.request('pane.capture', { pane: cp.id })).lines.map((l) => l.text).join('\n');
+    check('GET /api/desk/chat and its image: refused from inside a pane (403)', /chat=403 image=403/.test(cscreen), cscreen.trim().slice(0, 300));
+  }
+
   // A question: a call, its suggested answers; the reply typed at its prompt, then Enter.
   const q = await deskRow(Q.sf, (r) => r.group === 'calls');
   check('desk: a question in its chat is a call, with its words and its suggested answers', !!q && q.ask === 'question' && q.question === 'Keep it at one page, or split it in two?' && q.waitsWith === q.question && q.options.map((o) => o.text).join('|') === 'Keep it at one page|Split it in two', JSON.stringify(q));

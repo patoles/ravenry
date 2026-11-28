@@ -1,0 +1,275 @@
+#!/usr/bin/env node
+// A session's chat (server/chat.mjs, DESK-010), on small synthetic Claude
+// Code transcripts written under .tmp/ (made-up projects, no model, no
+// board):
+// - a plain exchange; a message that is only a screenshot; words with two
+//   screenshots (their marks taken out, the pictures listed);
+// - a pick answered by a card line with a note, matched to its checkpoint;
+//   the same line with no checkpoint known; the done-when ask; a secret's
+//   line (never a value); a pick answered on the board while the session
+//   waited, placed at its answer's time;
+// - the steps between messages: one item, the tool descriptions, a step
+//   note folded in, the commits that succeeded counted (a failed one not),
+//   an agent started; the reply only the text after the last tool call;
+// - a running turn's live item; a hand-off's earlier item;
+// - paging backwards across a page boundary, every item once, in order;
+//   a transcript that grew read from where the last read stopped; one that
+//   was replaced read again;
+// - a 20 MB transcript's newest page read in under 200 ms;
+// - a pasted picture's bytes, and nothing for a tool's picture or a ref
+//   that is not a line's.
+import './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+fs.mkdirSync(path.join(ROOT, '.tmp'), { recursive: true });
+const T = fs.mkdtempSync(path.join(ROOT, '.tmp', 'chat-test-'));
+process.env.RAVENRY_HOME = path.join(T, 'mc');
+process.env.MC_CLAUDE_PROJECTS = path.join(T, 'claude-projects');
+const DIR = path.join(process.env.MC_CLAUDE_PROJECTS, '-work-letter-press');
+fs.mkdirSync(DIR, { recursive: true });
+
+const chat = await import('../server/chat.mjs');
+const { lineFor } = await import('../server/cardanswer.mjs');
+const { ASK_LINE } = await import('../server/checkdrafts.mjs');
+
+let failed = 0;
+let passed = 0;
+const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  ' + extra : ''}`); if (ok) passed++; else failed++; };
+
+// ------------------------------------------------------------ records
+let clock = Date.parse('2026-11-20T09:00:00.000Z');
+const tick = (s = 5) => new Date((clock += s * 1000)).toISOString();
+let n = 0;
+const SID = (k) => `aaaaaaaa-0000-4000-8000-${String(k).padStart(12, '0')}`;
+const base = (sid) => ({ cwd: '/work/letter-press', sessionId: sid, isSidechain: false });
+const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
+const JPG = Buffer.concat([Buffer.from('ffd8ffe000104a464946', 'hex'), Buffer.alloc(64, 7)]);
+function mk(sid) {
+  const at = () => tick();
+  return {
+    you: (text, pics = [], ids = []) => ({ ...base(sid), type: 'user', uuid: `u${++n}`, timestamp: at(), message: { role: 'user', content: pics.length ? [{ type: 'text', text }, ...pics.map((p) => ({ type: 'image', source: { type: 'base64', media_type: p.type, data: p.bytes.toString('base64') } }))] : text }, ...(ids.length ? { imagePasteIds: ids } : {}) }),
+    said: (text) => ({ ...base(sid), type: 'assistant', uuid: `a${++n}`, timestamp: at(), message: { model: 'claude-opus-5-5', content: [{ type: 'text', text }], usage: { input_tokens: 3, output_tokens: 9 } } }),
+    tool: (id, name, input) => ({ ...base(sid), type: 'assistant', uuid: `a${++n}`, timestamp: at(), message: { model: 'claude-opus-5-5', content: [{ type: 'tool_use', id, name, input }], usage: { input_tokens: 3, output_tokens: 9 } } }),
+    result: (id, content = 'ok', isError = false) => ({ ...base(sid), type: 'user', uuid: `r${++n}`, timestamp: at(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }] }, toolUseResult: { stdout: typeof content === 'string' ? content : '', stderr: '' } }),
+    toolPic: (id) => ({ ...base(sid), type: 'user', uuid: `r${++n}`, timestamp: at(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } }] }] } }),
+    end: () => ({ ...base(sid), type: 'system', subtype: 'turn_duration', durationMs: 4000, timestamp: at() }),
+    note: (text) => ({ ...base(sid), type: 'user', uuid: `t${++n}`, timestamp: at(), message: { role: 'user', content: `<task-notification>\n<task-id>x1</task-id>\n${text}\n</task-notification>` } }),
+  };
+}
+const write = (k, recs) => { const f = path.join(DIR, SID(k) + '.jsonl'); fs.writeFileSync(f, recs.map((r) => JSON.stringify(r)).join('\n') + '\n'); return f; };
+const kinds = (items) => items.map((x) => x.kind).join(',');
+
+// ------------------------------------------------------------ a plain exchange
+{
+  const r = mk(SID(1));
+  const f = write(1, [r.you('Make the footer repeat on every page'), r.said('The footer is on every page now.'), r.end()]);
+  const p = chat.chatPage(f, { running: false });
+  check('a plain exchange: you, then its reply', !!p && kinds(p.items) === 'you,reply' && p.items[0].text === 'Make the footer repeat on every page' && p.items[0].images.length === 0 && p.items[1].text === 'The footer is on every page now.', JSON.stringify(p && p.items));
+  check('the start of the transcript: no cursor for older, when it began', !!p && p.before === null && p.began === '2026-11-20T09:00:05.000Z' && p.newest === true, JSON.stringify(p && { before: p.before, began: p.began }));
+  check('every item has its time', !!p && p.items.every((x) => !Number.isNaN(Date.parse(x.at))));
+}
+
+// ------------------------------------------------------------ screenshots
+let picFile, picRefs;
+{
+  const r = mk(SID(2));
+  picFile = write(2, [
+    r.you('[Image #1]', [{ type: 'image/png', bytes: PNG }], [1]),
+    r.said('That is the old footer.'), r.end(),
+    r.you('[Image #2] [Image #3] the margins are off here\n\nand here', [{ type: 'image/png', bytes: PNG }, { type: 'image/jpeg', bytes: JPG }], [2, 3]),
+    r.tool('t1', 'Read', { file_path: '/work/letter-press/shot.png' }), r.toolPic('t1'),
+    r.said('Both margins are fixed.'), r.end(),
+  ]);
+  const p = chat.chatPage(picFile, { running: false });
+  const [a, , b] = p ? p.items : [];
+  check('a screenshot-only message: no words, its picture listed', !!a && a.kind === 'you' && a.text === '' && a.images.length === 1 && a.images[0].type === 'image/png' && a.images[0].n === 1 && /^\d+\.1$/.test(a.images[0].ref), JSON.stringify(a));
+  check('words and 2 screenshots: the words without their marks, both pictures in order', !!b && b.kind === 'you' && b.text === 'the margins are off here\n\nand here' && b.images.map((x) => `${x.n}:${x.type}`).join('|') === '2:image/png|3:image/jpeg', JSON.stringify(b));
+  check('a tool\'s picture is never the person\'s', !!p && p.items.filter((x) => x.kind === 'you').length === 2 && kinds(p.items) === 'you,reply,you,steps,reply', kinds(p ? p.items : []));
+  picRefs = { only: a.images[0].ref, second: b.images[1].ref };
+  const img = chat.chatImage(picFile, picRefs.only);
+  const jpg = chat.chatImage(picFile, picRefs.second);
+  check('a pasted picture: its bytes and its type', !!img && img.type === 'image/png' && img.bytes.equals(PNG) && !!jpg && jpg.type === 'image/jpeg' && jpg.bytes.equals(JPG));
+  const lines = fs.readFileSync(picFile, 'utf8').split('\n');
+  const toolPicOff = Buffer.byteLength(lines.slice(0, 5).join('\n') + '\n');
+  const bad = [chat.chatImage(picFile, `${toolPicOff}.0`), chat.chatImage(picFile, `${Number(picRefs.only.split('.')[0]) + 3}.1`), chat.chatImage(picFile, `${picRefs.only.split('.')[0]}.0`), chat.chatImage(picFile, '../../etc/passwd'), chat.chatImage(picFile, '999999999.1')];
+  check('no picture for a tool\'s picture, a ref inside a line, a text block, a bad ref or one past the end', bad.every((x) => x === null), JSON.stringify(bad.map((x) => !!x)));
+}
+
+// ------------------------------------------------------------ cards
+{
+  const r = mk(SID(3));
+  const pick = { id: 'cpicka2b', kind: 'pick', state: 'answered', title: 'Which footer reads best?', pane: 'pdeskone', variants: [{ label: 'A', path: '/x/a.png', description: 'Small' }, { label: 'B', path: '/x/b.png' }], nobody_waiting: true, created_at: '2026-11-20T09:01:00.000Z', closed_at: '2026-11-20T09:01:40.000Z', answer: { at: '2026-11-20T09:01:40.000Z', pick: { label: 'B', note: 'but with a bigger page number' } } };
+  const secret = { id: 'csecrt23', kind: 'secret', state: 'answered', title: 'The print shop login', pane: 'pdeskone', nobody_waiting: true, answer: { at: '2026-11-20T09:01:50.000Z', delivered: true } };
+  const waited = { id: 'cwaitd45', kind: 'ask', state: 'answered', title: 'Ship the letters today?', pane: 'pdeskone', options: ['Yes', 'Tomorrow'], created_at: '2026-11-20T09:00:00.000Z', answer: { at: null, choice: 1, option: 'Tomorrow' } };
+  const recs = [
+    r.you('Show me footers to pick from'),
+    r.tool('t1', 'Bash', { command: 'ravenry pick "Which footer reads best?" --variant A=a.png --variant B=b.png --no-wait', description: 'Send the footer pick card' }), r.result('t1', 'cpicka2b'),
+    r.said('A pick card is on your board.'), r.end(),
+  ];
+  // The person answers on the board: Ravenry types the answer's line, later the done-when ask, then a secret's line.
+  clock = Date.parse('2026-11-20T09:01:45.000Z');
+  recs.push({ ...r.you(lineFor(pick)) }, r.said('Using B with a bigger page number.'), r.end());
+  recs.push(r.you(lineFor(secret)), r.said('Logged in.'), r.end());
+  recs.push(r.you(ASK_LINE), r.tool('t2', 'Bash', { command: 'ravenry checks --outcome "x" "y"', description: 'Send my done-when' }), r.result('t2', 'sent'), r.said('Drafted.'), r.end());
+  // A card the session waited on: answered on the board, no line typed.
+  recs.push(r.you('Ask me about shipping'), r.tool('t3', 'Bash', { command: 'ravenry ask "Ship the letters today?" --option Yes --option Tomorrow', description: 'Ask about shipping' }));
+  waited.answer.at = tick(20);
+  recs.push(r.result('t3', 'Tomorrow'), r.said('Tomorrow then.'), r.end());
+  const f = write(3, recs);
+  const p = chat.chatPage(f, { running: false, cards: [pick, secret, waited] });
+  const cards = p ? p.items.filter((x) => x.kind === 'card') : [];
+  const c = cards[0];
+  check('a pick answered by a card line: the card, its answer, the note, its checkpoint and pictures\' labels', !!c && c.card === 'pick' && c.answer === 'B' && c.note === 'but with a bigger page number' && c.checkpoint === 'cpicka2b' && c.title === 'Which footer reads best?' && c.from === 'line' && JSON.stringify(c.variants) === JSON.stringify([{ label: 'A', description: 'Small' }, { label: 'B' }]), JSON.stringify(c));
+  check('a card line is never a "you" message', !!p && !p.items.some((x) => x.kind === 'you' && /Answer to your card|Draft a done-when|Your secret/.test(x.text)));
+  const s = cards[1];
+  check('a secret\'s line: ready, its checkpoint, never a value', !!s && s.card === 'secret' && s.answer === 'ready' && s.checkpoint === 'csecrt23' && !JSON.stringify(s).includes('password'), JSON.stringify(s));
+  const d = cards[2];
+  check('the done-when ask: a card of its own, no answer', !!d && d.card === 'doneWhen' && d.answer === null && d.title === null, JSON.stringify(d));
+  const w = cards[3];
+  const wi = p ? p.items.indexOf(w) : -1;
+  check('a card answered on the board while the session waited: placed at its answer, before the reply', !!w && w.from === 'board' && w.card === 'ask' && w.answer === 'Tomorrow' && w.checkpoint === 'cwaitd45' && p.items[wi - 1].kind === 'steps' && p.items[wi + 1].kind === 'reply' && p.items[wi + 1].text === 'Tomorrow then.', kinds(p ? p.items : []));
+  check('a card delivered as a line is not shown twice from the store', cards.filter((x) => x.checkpoint === 'cpicka2b').length === 1 && cards.length === 4, JSON.stringify(cards.map((x) => x.checkpoint)));
+  const bare = chat.chatPage(f, { running: false });
+  const bc = bare && bare.items.find((x) => x.kind === 'card');
+  check('the same pick line with no checkpoint known: read from the line alone', !!bc && bc.card === 'pick' && bc.answer === 'B' && bc.note === 'but with a bigger page number' && bc.title === 'Which footer reads best?' && bc.checkpoint === null, JSON.stringify(bc));
+  const parse = chat._internal.parseCardLine;
+  const dec = parse('Answer to your card "Ship it?": declined. Their reason: not this week');
+  const appr = parse('Answer to your card "Run the build": approved; the command exited 0 (its output: ravenry checkpoint cabcdefg --wait)');
+  check('a declined card and an approve line read from their words', dec.declined && dec.answer === 'declined' && dec.note === 'not this week' && appr.card === 'approve' && appr.answer === 'approved; the command exited 0' && appr.id === 'cabcdefg', JSON.stringify({ dec, appr }));
+}
+
+// ------------------------------------------------------------ steps, notes, commits, agents
+{
+  const r = mk(SID(4));
+  const f = write(4, [
+    r.you('Commit the footer and package it'),
+    r.said('Let me check the tests first.'),
+    r.tool('t1', 'Bash', { command: 'npm test', description: 'Run the tests' }), r.result('t1', 'all passed'),
+    r.said('They pass. Committing now.'),
+    r.tool('t2', 'Bash', { command: 'git add -A && git commit -q -m "Footer" && git -C ../other commit -m x', description: 'Commit the footer' }), r.result('t2', ''),
+    r.tool('t3', 'Bash', { command: 'git commit -m "nothing"', description: 'Commit again' }), r.result('t3', 'nothing to commit', true),
+    r.tool('t4', 'Edit', { file_path: '/work/letter-press/src/footer.css', old_string: 'a', new_string: 'b' }), r.result('t4'),
+    r.tool('t5', 'Agent', { description: 'Package the letters', prompt: 'Package...' }), r.result('t5', 'started'),
+    r.tool('t6', 'mcp__print_shop__send_proof', { id: 3 }), r.result('t6'),
+    r.said('The footer is committed.'),
+    r.said('**Packaging** runs in the background.'),
+    r.end(),
+    // A task's notification starts a turn of its own: its steps and reply after.
+    r.note('Package the letters finished'),
+    r.tool('t7', 'Read', { file_path: '/work/letter-press/out/letters.pdf' }), r.result('t7'),
+    r.said('The package is ready.'), r.end(),
+  ]);
+  const p = chat.chatPage(f, { running: false });
+  const st = p && p.items[1];
+  check('steps: one item between the message and the reply', !!p && kinds(p.items) === 'you,steps,reply,steps,reply', kinds(p ? p.items : []));
+  check('steps: the count, each one\'s line, the last as what', !!st && st.count === 6 && st.what === 'print shop: send proof' && st.lines.filter((x) => !x.note).map((x) => x.text).join('|') === 'Run the tests|Commit the footer|Commit again|Edit footer.css|Agent: Package the letters|print shop: send proof', JSON.stringify(st));
+  check('steps: the commits that succeeded (2 in one call), never a failed one', !!st && st.commits === 2, JSON.stringify(st && st.commits));
+  check('steps: the agent it started', !!st && st.agents === 1);
+  check('a step note: the words between tool calls fold into the steps, as their first sentence', !!st && st.lines.filter((x) => x.note).map((x) => x.text).join('|') === 'Let me check the tests first.|They pass.', JSON.stringify(st && st.lines));
+  const rp = p && p.items[2];
+  check('the reply: only the text after the last tool call, every block of it, Markdown kept', !!rp && rp.text === 'The footer is committed.\n\n**Packaging** runs in the background.' && rp.cut === false, JSON.stringify(rp));
+  check('a task\'s notification is not the person: its turn\'s steps and reply follow', !!p && p.items[3].count === 1 && p.items[3].lines[0].text === 'Read letters.pdf' && p.items[4].text === 'The package is ready.');
+  check('no raw command or output in a page', !!p && !JSON.stringify(p).includes('git add -A') && !JSON.stringify(p).includes('all passed') && !JSON.stringify(p).includes('nothing to commit'));
+}
+
+// ------------------------------------------------------------ a running turn, a hand-off
+{
+  const r = mk(SID(5));
+  const prev = SID(99);
+  const f = write(5, [
+    r.you('Read the Hand-off section of BRIEF.md and continue from there.'),
+    r.said('Picking up the footer work.'), r.end(),
+    r.you('Now the header'),
+    r.said('Looking at the header.'),
+    r.tool('t1', 'Bash', { command: 'npm run build', description: 'Build the letters with the new header' }),
+  ]);
+  const p = chat.chatPage(f, { earlierOf: (sid) => (sid === SID(5) ? prev : null) });
+  const last = p && p.items[p.items.length - 1];
+  check('a hand-off: an earlier item naming the session it came from, never a "you"', !!p && p.items[0].kind === 'earlier' && p.items[0].sessionId === prev && !p.items.some((x) => x.kind === 'you' && /Hand-off/.test(x.text)), JSON.stringify(p && p.items[0]));
+  // Its Now line (server/nowline.mjs nowOf): what it wrote this turn first, the tool it runs under it.
+  check('a running turn: a live item last, its Now line and the tool it runs', !!last && last.kind === 'live' && last.text === 'Looking at the header.' && last.tool === 'Build the letters with the new header' && !!last.at, JSON.stringify(last));
+  check('its steps so far are listed before it', !!p && p.items[p.items.length - 2].kind === 'steps' && p.items[p.items.length - 2].lines.some((x) => x.note && x.text === 'Looking at the header.'));
+  const given = chat.chatPage(f, { running: true, live: { text: 'Testing the header', at: '2026-11-20T10:00:00.000Z', tool: 'npm run build' } });
+  const gl = given && given.items[given.items.length - 1];
+  check('the Desk\'s own Now line, when given, is the live item', !!gl && gl.kind === 'live' && gl.text === 'Testing the header' && gl.tool === 'npm run build');
+  const idle = chat.chatPage(f, { running: false });
+  check('not running: no live item', !!idle && !idle.items.some((x) => x.kind === 'live'));
+}
+
+// ------------------------------------------------------------ paging
+{
+  const r = mk(SID(6));
+  const recs = [];
+  for (let i = 1; i <= 30; i++) {
+    recs.push(r.you(`Letter ${i}`), r.tool(`t${i}`, 'Write', { file_path: `/work/letter-press/letter-${i}.md`, content: 'x'.repeat(40000) }), r.result(`t${i}`), r.said(`Letter ${i} is written.`), r.end());
+  }
+  const f = write(6, recs);
+  chat._reset();
+  const pages = [];
+  let cur = null;
+  for (let i = 0; i < 20; i++) {
+    const p = chat.chatPage(f, { before: cur, limit: 10, running: false });
+    if (!p) break;
+    pages.push(p);
+    cur = p.before;
+    if (!cur) break;
+  }
+  const all = pages.slice().reverse().flatMap((p) => p.items);
+  const whole = (() => { chat._reset(); return chat.chatPage(f, { limit: 200, running: false }); })();
+  check('paging: newest first, each page whole exchanges of at least the limit', pages.length === 8 && pages.slice(0, -1).every((p) => p.items.length >= 10 && p.items[0].kind === 'you') && pages[pages.length - 1].before === null, pages.map((p) => `${p.items.length}:${p.before}`).join(' '));
+  check('paging: every item once and in order across the page boundaries', all.length === 90 && JSON.stringify(all) === JSON.stringify(whole.items) && all.filter((x) => x.kind === 'you').map((x) => x.text).join(',') === Array.from({ length: 30 }, (_, i) => `Letter ${i + 1}`).join(','), `${all.length} vs ${whole && whole.items.length}`);
+  check('paging: the newest page read only its end of the file', (() => { chat._reset(); chat.chatPage(f, { limit: 10, running: false }); const s = chat._internal.files.get(f); return s.from > fs.statSync(f).size / 2; })());
+  check('paging: a cursor that is not one is refused', chat.chatPage(f, { before: 'abc' }) === null && chat.chatPage(f, { before: String(fs.statSync(f).size + 10) }) === null);
+  // Grown: only the new lines are read.
+  const s0 = chat._internal.files.get(f);
+  const from0 = s0.from;
+  fs.appendFileSync(f, [r.you('Letter 31'), r.said('Letter 31 is written.'), r.end()].map((x) => JSON.stringify(x)).join('\n') + '\n');
+  const g = chat.chatPage(f, { limit: 2, running: false });
+  const s1 = chat._internal.files.get(f);
+  check('grown: the new exchange on the newest page, read from where the last read stopped', !!g && g.items[0].text === 'Letter 31' && kinds(g.items).startsWith('you,reply') && s1 === s0 && s1.from === from0 && s1.end === fs.statSync(f).size, JSON.stringify(g && g.items.map((x) => x.text)));
+  check('grown: an older cursor still reads the same page', JSON.stringify(chat.chatPage(f, { before: pages[0].before, limit: 10, running: false }).items) === JSON.stringify(pages[1].items));
+  // Replaced by a shorter file: read again.
+  write(6, [r.you('A fresh start'), r.said('Fresh.'), r.end()]);
+  const rw = chat.chatPage(f, { running: false });
+  check('replaced: read again from scratch', !!rw && kinds(rw.items) === 'you,reply' && rw.items[0].text === 'A fresh start');
+}
+
+// ------------------------------------------------------------ 20 MB
+{
+  const r = mk(SID(7));
+  const f = path.join(DIR, SID(7) + '.jsonl');
+  const fd = fs.openSync(f, 'w');
+  const big = 'A'.repeat(60 * 1024);
+  let size = 0, i = 0;
+  while (size < 20 * 1024 * 1024) {
+    i++;
+    const lines = [r.you(`Page ${i}`), r.tool(`t${i}a`, 'Read', { file_path: `/work/letter-press/p${i}.txt` }), r.result(`t${i}a`, big), r.tool(`t${i}b`, 'Bash', { command: 'git commit -qm x', description: `Commit page ${i}` }), r.result(`t${i}b`, ''), r.said(`Page ${i} is set.`), r.end()].map((x) => JSON.stringify(x)).join('\n') + '\n';
+    fs.writeSync(fd, lines);
+    size += Buffer.byteLength(lines);
+  }
+  fs.closeSync(fd);
+  chat._reset();
+  // Cold: nothing cached, and whether its turn runs read from the transcript too.
+  const t0 = performance.now();
+  const p = chat.chatPage(f);
+  const ms = performance.now() - t0;
+  console.log(`MEASURE  20 MB transcript (${(size / 1048576).toFixed(1)} MB, ${i} exchanges): newest page of ${p && p.items.length} items in ${ms.toFixed(1)} ms`);
+  check('a 20 MB transcript: its newest page in under 200 ms', !!p && ms < 200 && p.items[p.items.length - 1].text === `Page ${i} is set.` && p.items.filter((x) => x.kind === 'steps').every((x) => x.commits === 1), `${ms.toFixed(1)} ms`);
+  const t1 = performance.now();
+  chat.chatPage(f, { running: false });
+  const ms2 = performance.now() - t1;
+  console.log(`MEASURE  the same page again (cached): ${ms2.toFixed(2)} ms`);
+  check('read again unchanged: from the cache', ms2 < 20, `${ms2.toFixed(2)} ms`);
+  const t2 = performance.now();
+  let cur = p.before, pages = 1;
+  while (cur) { const q = chat.chatPage(f, { before: cur, limit: 200, running: false }); cur = q.before; pages++; }
+  console.log(`MEASURE  the whole 20 MB paged back in ${pages} pages: ${(performance.now() - t2).toFixed(0)} ms`);
+}
+
+check('only Claude Code transcripts under the projects folder are chats', chat.isClaudeTranscript(picFile) && !chat.isClaudeTranscript('/tmp/rollout.jsonl') && !chat.isClaudeTranscript(path.join(DIR, '..', '..', 'x.jsonl')));
+
+console.log(failed ? `\n${failed} failed, ${passed} passed  (scratch: ${T})` : `\nall ${passed} passed  (scratch: ${T})`);
+process.exit(failed ? 1 : 0);
