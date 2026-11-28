@@ -57,6 +57,18 @@ extension SelfTestBoard {
               && findLabel(d.main) { $0 == "3 commits since you asked" } && findLabel(d.main) { $0 == "Then you: When 0.3.2 is ready, strum the six open chords and say which one it names wrong." })
         let order = sectionsOrder(d)
         check("desk_working_sections_in_order", order == ["YOU ASKED", "NOW", "MADE SO FAR", "NEEDS YOU NEXT", "DONE WHEN"], order.joined(separator: " > "))
+        // A message that was only a screenshot: said in words, never its "[Image #7]" mark; words with screenshots: both.
+        var shot = full; shot["asked"] = ["text": "", "pictures": 1, "at": asked]
+        d.pinned = deskWithRow(hub.state, chord, shot)
+        settle(0.3)
+        check("desk_working_asked_screenshot_only", findLabel(d) { $0 == t("desk.askedPicturesOnlyOne") } && t("desk.askedPicturesOnlyOne") == "You sent a screenshot, no words"
+              && !findLabel(d) { $0.contains("[Image") } && !findLabel(d) { $0 == "\u{201C}\u{201D}" })
+        shot["asked"] = ["text": "how can I work with those info?", "pictures": 2, "at": asked]
+        d.pinned = deskWithRow(hub.state, chord, shot)
+        settle(0.3)
+        check("desk_working_asked_words_and_screenshots", findLabel(d) { $0 == "\u{201C}how can I work with those info?\u{201D}" } && findLabel(d) { $0 == "With 2 screenshots" })
+        d.pinned = deskWithRow(hub.state, chord, full)
+        settle(0.3)
         showRow(d, chord)
         deskShot("desk-11-working-all.png")
         // Stop it now: Esc posted for its tab (POST /api/keys); here the hub refuses it (409), the tab being cmux's, so

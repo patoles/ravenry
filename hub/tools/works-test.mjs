@@ -340,6 +340,10 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   check('transcript: its result ends it; a message the person queued while it worked is what they asked last', nl.runningTool(tr2) === null && !!tr2.lastToolDoneAt && nl.askOf(tr2).text === 'Also bump the phone app' && nl.askOf(tr2).at === at(4), JSON.stringify(tr2.lastAsk));
   const long = nl.askOf({ lastAsk: { text: 'word '.repeat(80), at: at(1) } });
   check('asked: quoted short', long.text.length <= nl.ASK_MAX && long.text.endsWith('...') && long.cut === true);
+  const shot = nl.askOf({ lastAsk: { text: '[Image #7]', at: at(1) } });
+  check('asked: a screenshot alone is counted, never quoted as "[Image #7]"', shot && shot.text === '' && shot.pictures === 1, JSON.stringify(shot));
+  const shots = nl.askOf({ lastAsk: { text: '[Image #2] [Image #3] how can I work with those info? [Image: source: /x/Shot.png]', at: at(1) } });
+  check('asked: words kept, screenshots counted, their marks gone', shots && shots.text === 'how can I work with those info?' && shots.pictures === 2, JSON.stringify(shots));
 
   // The card answered after it.
   const cards = [

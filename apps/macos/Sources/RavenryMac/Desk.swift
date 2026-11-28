@@ -1423,7 +1423,11 @@ final class DeskView: Box {
         if let o = originWords(x) { items.append(DK.text(o, 12.5, "tx3")) }
         // You asked: the person's own words, quoted, and the card they answered after.
         if let a = x.asked {
-            var body: [NSView?] = [DK.text("\u{201C}\(a.text)\u{201D}", 14, "tx", .semibold)]
+            var body: [NSView?] = a.text.isEmpty ? [] : [DK.text("\u{201C}\(a.text)\u{201D}", 14, "tx", .semibold)]
+            if a.pictures > 0 {
+                let w = t("desk.askedPictures" + (a.text.isEmpty ? "Only" : "With") + (a.pictures == 1 ? "One" : ""), ["n": String(a.pictures)])
+                body.append(DK.text(w, a.text.isEmpty ? 14 : 12.5, a.text.isEmpty ? "tx" : "tx2", a.text.isEmpty ? .semibold : .regular))
+            }
             if let th = a.then.flatMap(thenWords) { body.append(DK.text(th, 12.5, "tx2")) }
             items.append(section(t("desk.youAsked"), "you", right: a.at.map { DK.small(When.clock($0), "tx3", 11.5) }, body))
         }

@@ -125,7 +125,11 @@ export function nowOf(t, busyLine, { now = Date.now(), since = null } = {}) {
 export function askOf(t) {
   const a = t && t.lastAsk;
   if (!a || !a.text) return null;
-  const full = one(plainWords(a.text));
-  if (!full) return null;
-  return { text: cut(full, ASK_MAX), at: a.at || null, cut: full.length > ASK_MAX };
+  // A pasted screenshot is written as "[Image #7]" (and sometimes its source path):
+  // counted, never quoted back as words.
+  const pics = (a.text.match(PICTURE_MARK) || []).filter((m) => /^\[Image #/.test(m)).length;
+  const full = one(plainWords(a.text.replace(PICTURE_MARK, ' ')));
+  if (!full && !pics) return null;
+  return { text: cut(full, ASK_MAX), at: a.at || null, cut: full.length > ASK_MAX, pictures: pics };
 }
+const PICTURE_MARK = /\[Image #\d+\]|\[Image: source: [^\]]*\]/g;

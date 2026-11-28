@@ -412,9 +412,11 @@ struct HubDeskSession {
     var nowTool: String? { s("nowTool").flatMap { $0.isEmpty ? nil : $0 } }
     /// What the person last asked it, in their own words (quoted short), and the card they answered after.
     var asked: DeskAsked? {
-        guard let a = raw["asked"] as? [String: Any], let text = a["text"] as? String, !text.isEmpty else { return nil }
+        guard let a = raw["asked"] as? [String: Any], let text = a["text"] as? String else { return nil }
+        let pictures = a["pictures"] as? Int ?? 0
+        guard !text.isEmpty || pictures > 0 else { return nil }
         let th = a["then"] as? [String: Any]
-        return DeskAsked(text: text, at: a["at"] as? String, then: th.map {
+        return DeskAsked(text: text, pictures: pictures, at: a["at"] as? String, then: th.map {
             DeskAsked.Then(kind: $0["kind"] as? String ?? "", at: $0["at"] as? String, label: $0["label"] as? String, note: $0["note"] as? String, answer: $0["answer"] as? String, declined: $0["declined"] as? Bool ?? false)
         })
     }
@@ -437,6 +439,8 @@ struct HubDeskSession {
 struct DeskAsked {
     struct Then { let kind: String; let at: String?; let label: String?; let note: String?; let answer: String?; let declined: Bool }
     let text: String
+    /// Screenshots pasted with the message, counted; the words never carry their "[Image #7]" marks.
+    var pictures: Int = 0
     let at: String?
     let then: Then?
 }
