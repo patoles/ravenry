@@ -579,7 +579,7 @@ final class PanelView: Box {
             line?.preferredMaxLayoutWidth = PanelView.width - 56
             let head = hstack([label(t("panel.handOff"), Fonts.pt(12, Fonts.w650), "tx2"), spring(),
                                (ho["when"] as? String).map { label($0, Fonts.pt(12, .medium), "tx3") }, label("›", Fonts.pt(13), "tx3")], spacing: 8)
-            let c = RavenryMac.card(vstack([head, line, p.handoffRecent ? check(true, t("panel.readBySession"), "") : nil], spacing: 8),
+            let c = RavenryMac.card(vstack([head, line, p.handoffReadLine.map { check(true, $0, "") }], spacing: 8),
                          radius: 10, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)) { [weak self] in
                 self?.host?.openPage("brief:\(p.id)#handoff", t("panel.brief"))
             }

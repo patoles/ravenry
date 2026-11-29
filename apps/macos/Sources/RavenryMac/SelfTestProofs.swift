@@ -5,7 +5,9 @@
 // POST, the file written, the hub's state, the fake cmux's typed text.
 //
 //   PANEL-006  the panel's hand-off: its text from the hub's timeline and
-//              "Read by this session" from the hub's handoffRecent
+//              "Read by this session" from the hub's handoffRecent, with
+//              what came of the old session: closed (oldEndedAt), then,
+//              the marker rewritten, kept open and the hub's why (oldKept)
 //   ONB-003    the pick hint under the picker's title, its x, the mark
 //   ONB-006    (proofs2) after a relaunch no hint comes back
 //   PAGE-003   a page item's file changed under the screen: the button
@@ -68,7 +70,27 @@ extension SelfTestBoard {
                   "timeline: \(words); panel: \(texts(board.panel).filter { $0.contains(t("panel.handOff")) || $0.contains(String(words.prefix(12))) }.prefix(3))")
             check("panel_handoff_read_by_session", shows(board.panel, t("panel.readBySession")),
                   "hub handoffRecent \(String(describing: (p.raw["handoffRecent"] as? [String: Any])?["resumedAt"] ?? "none"))")
+            // The old session ended once the fresh one started (the fixture's marker has oldEndedAt): the card says it was closed.
+            let recent = { (hub.state?.project(hp)?.raw["handoffRecent"] as? [String: Any]) ?? [:] }
+            let ended = t("panel.readBySessionEnded")
+            let endedShown = wait(10) { self.shows(self.board.panel, ended) }
+            let keptHead = t("panel.readBySessionKept", ["why": ""]).components(separatedBy: ":")[0]
+            check("panel_handoff_old_ended", recent()["oldEndedAt"] is String && endedShown && !shows(board.panel, keptHead),
+                  "hub oldEndedAt \(recent()["oldEndedAt"] ?? "none"); panel: \(texts(board.panel).filter { $0.hasPrefix(t("panel.readBySession")) })")
             pictures("proofs-handoff")
+            // Kept open: the marker rewritten as the hub writes it when the person went back to the old session; the card gives the hub's why.
+            let why = "you went back to it"
+            if let mf = e["handoffMarker"], let d = FileManager.default.contents(atPath: mf), var mk = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
+                mk["oldEndedAt"] = nil
+                mk["oldKeptAt"] = ISO8601DateFormatter().string(from: Date())
+                mk["oldKeptWhy"] = why
+                if let out = try? JSONSerialization.data(withJSONObject: mk) { try? out.write(to: URL(fileURLWithPath: mf)) }
+            }
+            let kept = t("panel.readBySessionKept", ["why": why])
+            let keptShown = wait(15) { recent()["oldKept"] as? String == why && self.shows(self.board.panel, kept) }
+            check("panel_handoff_old_kept_why", keptShown && !shows(board.panel, ended),
+                  "hub oldKept \(recent()["oldKept"] ?? "none"); panel: \(texts(board.panel).filter { $0.hasPrefix(t("panel.readBySession")) })")
+            pictures("proofs-handoff-kept")
             // The hand-off card: two lines at most, a press opens the brief at its Hand-off (SelfTestHandoffCard.swift).
             screenHandoffCard(hp)
         } else { check("panel_handoff_project", false, "no project \(hp) with a session") }

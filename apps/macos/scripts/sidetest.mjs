@@ -1044,9 +1044,12 @@ if (SCREEN === 'machines') fs.writeFileSync(FIXTURE, JSON.stringify({ ok: true, 
 if (PROOFS) {
   const st = await hub.state();
   const MC = path.join(hub.home, '.ravenry');
-  // A hand-off finished an hour ago, read by the project's session (hub/server/handoff.mjs markers).
+  // A hand-off finished an hour ago, read by the project's session, its old session ended once the fresh one
+  // started (hub/server/handoff.mjs markers, oldEndedAt: hub/server/handoffend.mjs). The check rewrites it kept open.
   const hp = st.projects.find((p) => (p.timeline || []).some((t) => t.from === 'brief') && (p.sessions || []).some((s) => s.sessionId));
-  if (hp) { const sid = hp.sessions.find((s) => s.sessionId).sessionId; fs.mkdirSync(path.join(MC, 'handoffs'), { recursive: true }); fs.writeFileSync(path.join(MC, 'handoffs', `${sid}.json`), JSON.stringify({ sessionId: sid, state: 'resumed', writtenAt: new Date(Date.now() - 3900000).toISOString(), resumedAt: new Date(Date.now() - 3600000).toISOString() })); }
+  const hsid = hp ? hp.sessions.find((s) => s.sessionId).sessionId : null;
+  const handoffMarker = hsid ? path.join(MC, 'handoffs', `${hsid}.json`) : '';
+  if (hsid) { fs.mkdirSync(path.join(MC, 'handoffs'), { recursive: true }); fs.writeFileSync(handoffMarker, JSON.stringify({ sessionId: hsid, state: 'resumed', writtenAt: new Date(Date.now() - 3900000).toISOString(), resumedAt: new Date(Date.now() - 3600000).toISOString(), oldEndedAt: new Date(Date.now() - 3500000).toISOString(), oldEnded: { how: 'ended', pids: [], signals: [], tab: 'closed' } })); }
   // recipe-box's session at its prompt (it stopped on a question): the fake cmux's prompt box, which keeps what is typed.
   const pb = st.projects.find((p) => p.id === 'recipe-box');
   const sf = pb && (pb.sessions.find((s) => s.surfaceId === pb.primary) || pb.sessions[0])?.surfaceId;
@@ -1059,7 +1062,7 @@ if (PROOFS) {
   fs.writeFileSync(path.join(P, 'bugs', 'dock-clip.md'), md({ title: 'Boat clips through the dock', status: 'new', size: 3, due: '2026-11-12', tags: ['physics'] }, 'Turning left past the dock.'));
   fs.writeFileSync(CARDS, JSON.stringify(cardFixtures(st, MC)));
   fs.writeFileSync(PROOFS_FILE, JSON.stringify({
-    handoffProject: hp ? hp.id : '', bugFile: path.join(P, 'bugs', 'dock-clip.md'), globalClaudeMd: path.join(hub.home, '.claude', 'CLAUDE.md'),
+    handoffProject: hp ? hp.id : '', handoffMarker, bugFile: path.join(P, 'bugs', 'dock-clip.md'), globalClaudeMd: path.join(hub.home, '.claude', 'CLAUDE.md'),
     memGlobal: 'short-commits', memLocal: 'tilt-hull', projectClaudeMd: path.join(hub.root, 'paper-boat', 'CLAUDE.md'),
     planProject: 'recipe-box', planBrief: path.join(hub.root, 'recipe-box', 'BRIEF.md'), fakeCmux: hub.fake, planSurface: sf || '',
   }));

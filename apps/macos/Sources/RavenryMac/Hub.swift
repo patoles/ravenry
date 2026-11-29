@@ -215,6 +215,17 @@ final class HubProject {
     var timeline: [[String: Any]] { raw["timeline"] as? [[String: Any]] ?? [] }
     /// The hub sends the last finished hand-off (an object with resumedAt) or null, never a Bool (PANEL-006).
     var handoffRecent: Bool { (raw["handoffRecent"] as? [String: Any]).map { !$0.isEmpty } ?? (raw["handoffRecent"] as? Bool ?? false) }
+    /// What came of that hand-off's old session, as the hub says it (hub/server/handoffend.mjs): ended once the
+    /// fresh one started (oldEndedAt), or kept open and why (oldKept).
+    var handoffOldEnded: Bool { ((raw["handoffRecent"] as? [String: Any])?["oldEndedAt"] as? String).map { !$0.isEmpty } ?? false }
+    var handoffOldKept: String? { ((raw["handoffRecent"] as? [String: Any])?["oldKept"] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+    /// The card's "Read by this session" line, with what came of the old session when the hub says it.
+    var handoffReadLine: String? {
+        guard handoffRecent else { return nil }
+        if handoffOldEnded { return t("panel.readBySessionEnded") }
+        if let why = handoffOldKept { return t("panel.readBySessionKept", ["why": why]) }
+        return t("panel.readBySession")
+    }
     /// Its main session, else its first that was not handed off.
     var mainSession: HubSession? {
         sessions.first { $0.surfaceId == primary && !$0.handed } ?? sessions.first { !$0.handed }

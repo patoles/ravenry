@@ -163,6 +163,8 @@
   "panel.handOffLine": "Hand-off line at {pct}%",
   "panel.handOff": "Hand-off",
   "panel.readBySession": "Read by this session",
+  "panel.readBySessionEnded": "Read by this session. The old one was closed.",
+  "panel.readBySessionKept": "Read by this session. The old one stays open: {why}.",
   "panel.handOffOpenTip": "Open the brief at its Hand-off",
   "panel.latestPicture": "Latest picture",
   "panel.gallery": "Gallery",
