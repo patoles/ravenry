@@ -51,6 +51,8 @@ try {
     await pg.waitForSelector('#d-handoff .card', { timeout: 15000 });
     const card = await pg.textContent('#d-handoff .card');
     check(`${theme}: the card says it did not start, and what the tab asks`, card.includes(`Hand-off written to BRIEF.md. ${ERROR}`) && card.includes(`Its tab asks: "${QUESTION}". Ravenry never answers that for you.`), card.slice(0, 300));
+    // Its fresh session did not start, so the old one is never ended (hub/docs/HANDOFF.md, the old session).
+    check(`${theme}: ...and that this session stays open`, card.includes('This session stays open.'), card.slice(0, 400));
     const btns = await pg.$$eval('#d-strip button', (bs) => bs.map((b) => b.textContent.trim()));
     check(`${theme}: Retry and Copy command in the strip`, btns.includes('Retry') && btns.includes('Copy command'), btns);
     if (SHOTS) {
