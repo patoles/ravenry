@@ -27,6 +27,17 @@
 //   secret still opens the app's own screen;
 // - a pick's pictures open the board's viewer in a browser, and the app's
 //   compare screen in the Ravenry app (window.ravenryApp.openCheckpoint);
+// - the call cards (the cards picture I, docs/PHONE.md "The Desk's call
+//   cards"): each leads with its band (its kind, its piece of work's
+//   progress or "No piece of work", "new" or how long it waited, the plan's
+//   steps as a bar); the answers are keyed rows (a letter or a mark, a
+//   chevron; Approve and Send blue, Deny and Clear quiet) and answer from
+//   there; a pick's picture sits beside its row and compares, the row picks;
+// - the reply box (D): a field that sends on Enter, grows one line to four
+//   then scrolls, its arrow blue once there are words, no ring or outline
+//   when tapped; words on several lines become one; typing keeps its field,
+//   words and caret through board refreshes, and the redraw after it brings
+//   the field back with its words, its blue arrow and its height;
 // - a tap on a card's text (its project, its title, its question, its last
 //   reply, its draft; a card ready to accept too) opens its session's chat,
 //   the one its Open its chat link opens; its head is a link Enter opens;
@@ -205,6 +216,48 @@ try {
   check('chips_say_the_counts', JSON.stringify(chips) === JSON.stringify([T('desk.nCalls', { n: nCalls }), T('pdesk.toAccept', { n: 1 }), T('pdesk.moving', { n: nMoving }), T('pdesk.waits', { n: st0.desk.waits.length })]), JSON.stringify(chips));
   const order = await p.evaluate(() => [...document.querySelectorAll('#dk [data-dk-card]')].map((e) => e.dataset.dkCard));
   check('every_call_has_its_card', order.length === nCalls && order.includes(`cp:${cpOf('pick').id}`) && order.includes(`gate:${gateWork.id}`) && order.includes(`s:${row('reel-maker').key}`), order.join(' '));
+  // ---------------------------------------------------------------- the cards (the cards picture I, the reply box D)
+  // Each call leads with its band: its kind in orange, its piece of work's progress (or "No piece of work"), how long
+  // it waited ("new" under a minute), and the plan's steps as a bar, green done, orange the current one.
+  {
+    const workOf = (id) => (st0.works || []).find((w) => w.id === id) || null;
+    const progOf = (w, alone) => (w && w.plan && w.plan.total ? [T('pdesk.stepOf', { n: w.plan.current || 0, of: w.plan.total }), w.total ? T('desk.proven', { n: w.proven || 0, of: w.total }) : ''].filter(Boolean).join(' · ') : alone ? T('pdesk.noWork') : '');
+    const barOf = (w) => (w && w.plan && w.plan.total ? Array.from({ length: w.plan.total }, (_, k) => (k + 1 < w.plan.current ? 'd' : k + 1 === w.plan.current ? 'c' : '-')).join('') : '');
+    const rowWant = (name, kind) => { const r = row(name); const w = workOf(r.work); return [`s:${r.key}`, kind, progOf(w, !r.work), barOf(w)]; };
+    const cpWant = (kind, words) => { const cp = cpOf(kind); const w = workOf(cp.workId); return [`cp:${cp.id}`, words, progOf(w, !w), barOf(w)]; };
+    const want = [
+      cpWant('pick', T('pdesk.kindPick')), cpWant('ask', T('pdesk.kindQuestion')), cpWant('approve', T('pdesk.kindApprove')),
+      [`gate:${gateWork.id}`, T('pdesk.kindGate'), progOf(gateWork, false), barOf(gateWork)],
+      rowWant('jump-game', T('pdesk.kindQuestion')), rowWant('site-builder', T('pdesk.kindDialog')), rowWant('letter-press', T('pdesk.kindDraft')), rowWant('reel-maker', T('desk.backToYou')),
+    ];
+    const leads = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll('#dk [data-dk-card]')].map((e) => {
+      const l = e.querySelector(':scope > .i-lead');
+      const q = (x) => (l && l.querySelector(x) ? l.querySelector(x).innerText.trim() : '');
+      const col = (x) => (l && l.querySelector(x) ? getComputedStyle(l.querySelector(x)).backgroundColor : null);
+      return [e.dataset.dkCard, l ? { first: e.firstElementChild === l, kd: q('.kd'), mark: !!l.querySelector('.kd svg'), kdColor: getComputedStyle(l.querySelector('.kd')).color, pg: q('.pg'), w: q('.w'), old: !!l.querySelector('.w.old'), bar: [...l.querySelectorAll('.i-bar i')].map((i) => i.className || '-').join(''), done: col('.i-bar i.d'), cur: col('.i-bar i.c') } : null];
+    })));
+    const bad = [];
+    for (const [key, kd, pg, bar] of want) {
+      const g = leads[key];
+      if (!g || !g.first || g.kd !== kd || !g.mark || g.kdColor !== 'rgb(255, 159, 10)' || g.pg !== pg || g.bar !== bar || (bar && (g.done !== 'rgb(48, 209, 88)' || g.cur !== 'rgb(255, 159, 10)'))) bad.push({ key, want: { kd, pg, bar }, got: g });
+    }
+    const words = Object.values(leads).map((g) => g && g.w);
+    const waitOk = Object.values(leads).every((g) => g && /^(new|waiting \d+ (min|h|days?))$/.test(g.w) && g.old === g.w.startsWith('waiting'));
+    check('lead_band_words_and_step_bar', !bad.length && want.length === nCalls && waitOk && words.includes(T('pdesk.isNew')) && (leads[`s:${row('letter-press').key}`] || {}).old && want.some((x) => x[3].includes('d') && x[3].includes('c')), JSON.stringify({ bad, words }));
+    // The answers as big keyed rows (a letter, or a mark), a chevron; Approve and Send blue, Deny and Clear quiet.
+    const rowsOf = (key) => p.evaluate((k) => [...document.querySelectorAll(`[data-dk-card="${k}"] .i-row`)].map((b) => ({ key: b.querySelector('.k').innerText.trim(), mark: !!b.querySelector('.k svg'), t: b.querySelector('.t').childNodes[0].textContent.trim(), small: b.querySelector('.t small') ? b.querySelector('.t small').innerText.trim() : '', chev: !!b.querySelector('.c svg'), h: Math.round(b.getBoundingClientRect().height), pri: b.classList.contains('pri'), no: b.classList.contains('no'), bg: getComputedStyle(b).backgroundColor, dk: b.dataset.dk || '', inPick: !!b.closest('.i-pick') })), key);
+    const askRows = await rowsOf(`cp:${cpOf('ask').id}`);
+    const gateRows = await rowsOf(`gate:${gateWork.id}`);
+    const apRows = await rowsOf(`cp:${cpOf('approve').id}`);
+    const drRows = await rowsOf(`s:${row('letter-press').key}`);
+    const keyed = (rs, labels, dk) => rs.length === labels.length && rs.every((r, k) => r.key === String.fromCharCode(65 + k) && r.t === labels[k] && r.chev && r.h >= 58 && r.dk === dk && !r.pri && !r.no);
+    const blueQuiet = (rs, a, b) => rs.length === 2 && rs[0].dk === a && rs[0].pri && rs[0].mark && rs[0].bg === 'rgb(10, 132, 255)' && rs[1].dk === b && rs[1].no && rs[1].mark && rs[1].bg !== rs[0].bg && rs.every((r) => r.chev && r.h >= 58);
+    check('answers_are_keyed_rows', keyed(askRows, ASK.options, 'choice') && keyed(gateRows, gateWork.gate.choices, 'gate') && blueQuiet(apRows, 'approve', 'deny') && blueQuiet(drRows, 'draft-send', 'draft-clear'), JSON.stringify({ askRows, gateRows, apRows, drRows }));
+    // A pick: each picture beside its row (letter, name, what it does); the picture compares, the row picks.
+    const pkRows = await rowsOf(`cp:${cpOf('pick').id}`);
+    const pkGeo = await p.evaluate((k) => [...document.querySelectorAll(`[data-dk-card="${k}"] .i-pick`)].map((e) => { const a = e.querySelector('.dk-pic').getBoundingClientRect(), b = e.querySelector('.i-row').getBoundingClientRect(), im = e.querySelector('.dk-pic img'); return { picRight: Math.round(a.right), rowLeft: Math.round(b.left), top: Math.round(a.top - b.top), h: Math.round(a.height - b.height), w: Math.round(a.width), n: e.querySelector('.dk-pic').dataset.n, img: im.complete && im.naturalWidth > 0 }; }), `cp:${cpOf('pick').id}`);
+    check('pick_rows_picture_beside_its_words', pkRows.length === PICK.labels.length && pkRows.every((r, k) => r.inPick && r.dk === 'pick' && r.key === String.fromCharCode(65 + k) && r.t === PICK.labels[k] && r.small === PICK.says[k] && !r.chev) && pkGeo.length === PICK.labels.length && pkGeo.every((g, k) => g.picRight <= g.rowLeft + 1 && Math.abs(g.top) <= 1 && Math.abs(g.h) <= 1 && g.w >= 100 && g.n === String(k) && g.img), JSON.stringify({ pkRows, pkGeo }));
+  }
   const f412 = await fit(p);
   check('nothing_cut_at_412', f412.scroll <= f412.W && !f412.bad.length, JSON.stringify(f412));
   // The screens, top to bottom, as the person scrolls.
@@ -359,11 +412,11 @@ try {
     await noChat('trace_link', `.dk-acc[data-dk-work="${readyWork.id}"] a.dk-lk`, async (h0) => { const h1 = await pt.evaluate(() => location.hash); return h1 !== h0 && /^#\/desk\/trace\//.test(h1) && (await pt.evaluate(() => !document.getElementById('dk-tr').hidden)) ? h1 : null; });
     await pt.goto(`${PH}/#/desk`);
     await pt.waitForSelector('#dk .dk-card', { timeout: 20000 });
-    await noChat('typed_field', `[data-dk-card="s:${row('reel-maker').key}"] .dk-say input`, async () => pt.evaluate(() => document.activeElement && document.activeElement.tagName === 'INPUT' ? 'focused' : null));
+    await noChat('typed_field', `[data-dk-card="s:${row('reel-maker').key}"] .dk-say textarea`, async () => pt.evaluate(() => document.activeElement && document.activeElement.tagName === 'TEXTAREA' ? 'focused' : null));
     // Words selected in a typed field (a drag of the pointer): no chat. Then, with a mouse (the board in a narrow
     // window), words selected in a card's question: no chat either.
     const { c: cm, p: pm } = await (async () => { const c2 = await ctx(412, 915, { isMobile: false, hasTouch: false }); const p2 = await c2.newPage(); await p2.goto(`${PH}/?k=${encodeURIComponent(KEY)}#/desk`); await p2.waitForSelector('#dk .dk-card', { timeout: 20000 }); p2.on('request', (r) => { if (r.method() === 'GET' && /\/api\/desk\/chat\?/.test(r.url())) gets.push(new URL(r.url()).searchParams.get('key')); }); return { c: c2, p: p2 }; })();
-    for (const [name, s, pg] of [['in_a_field', `[data-dk-card="s:${row('reel-maker').key}"] .dk-say input`, pt], ['in_a_question', `[data-dk-card="s:${row('jump-game').key}"] .dk-q`, pm]]) {
+    for (const [name, s, pg] of [['in_a_field', `[data-dk-card="s:${row('reel-maker').key}"] .dk-say textarea`, pt], ['in_a_question', `[data-dk-card="s:${row('jump-game').key}"] .dk-q`, pm]]) {
       gets.length = 0;
       await pg.waitForSelector(s, { timeout: 8000 });
       await pg.evaluate((x) => document.querySelector(x).scrollIntoView({ block: 'center' }), s);
@@ -375,7 +428,7 @@ try {
       await pg.mouse.move(b.x + Math.min(b.width - 6, 160), y, { steps: 8 });
       await pg.mouse.up();
       await sleep(600);
-      const sel = await pg.evaluate((x) => { const e = document.querySelector(x); return e && e.tagName === 'INPUT' ? e.value.slice(e.selectionStart, e.selectionEnd) : String(window.getSelection()); }, s);
+      const sel = await pg.evaluate((x) => { const e = document.querySelector(x); return e && (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA') ? e.value.slice(e.selectionStart, e.selectionEnd) : String(window.getSelection()); }, s);
       const shown = await pg.evaluate(() => !document.getElementById('dk-chat').hidden);
       check(`selecting_words_${name}_no_chat`, !!sel.trim() && !shown && !gets.length, JSON.stringify({ sel, gets }));
     }
@@ -406,6 +459,97 @@ try {
     await c.close();
   }
 
+  // ---------------------------------------------------------------- the reply box (D)
+  // On a page of its own, nothing sent. The field grows from one line to four (then scrolls inside), its arrow turns
+  // blue once there are words, no ring and no outline when tapped, the well a touch lighter; words on several lines
+  // become one line. Typing goes on through board refreshes (the page's own handler of the hub's state, with a
+  // snapshot that changes the Desk): the same field keeps the focus, the words and the caret, and the Desk draws the
+  // refreshes once the field lets go, the field drawn with its words, its blue arrow and its height from the start.
+  {
+    const before = posts.length;
+    const { c, p: pf } = await opened(412, 915, '#/desk', () => {
+      const ES = window.EventSource;
+      window.__real = 0;
+      window.EventSource = class extends ES {
+        addEventListener(type, fn, o) {
+          if (type !== 'state') return super.addEventListener(type, fn, o);
+          // Each refresh adds a line to Waiting on others, kept in the hub's own pushes after it.
+          window.__extra = 0;
+          const more = (data) => { const snap = JSON.parse(data); snap.desk.waits = [...(snap.desk.waits || []), ...Array.from({ length: window.__extra }, (_, k) => ({ project: 'weather-widget', projectName: 'weather-widget', title: `Refresh ${k + 1}`, since: '2026-01-01T00:00:00.000Z', waitingOn: 'a review' }))]; return JSON.stringify(snap); };
+          window.__refresh = (n) => { window.__extra = n; fn({ data: more(window.__snap) }); };
+          return super.addEventListener(type, (ev) => { window.__real++; window.__snap = ev.data; fn({ data: more(ev.data) }); }, o);
+        }
+      };
+    });
+    const fsel = `[data-dk-card="cp:${cpOf('ask').id}"] .dk-say`;
+    const tsel = `${fsel} textarea`;
+    await pf.evaluate((x) => document.querySelector(x).scrollIntoView({ block: 'center' }), fsel);
+    const look = () => pf.evaluate((x) => {
+      const f = document.querySelector(x), ta = f.querySelector('textarea'), b = f.querySelector('button');
+      const cs = getComputedStyle(f), ts = getComputedStyle(ta), bs = getComputedStyle(b);
+      return { tag: ta.tagName, hint: ta.getAttribute('enterkeyhint'), h: Math.round(ta.getBoundingClientRect().height), sh: ta.scrollHeight, ch: ta.clientHeight, has: f.classList.contains('has'), well: cs.backgroundColor, ring: cs.boxShadow, outline: ts.outlineStyle, formOutline: cs.outlineStyle, btn: bs.backgroundColor, btnColor: bs.color, focused: document.activeElement === ta, value: ta.value, caret: ta.selectionStart, kept: !!ta.__kept };
+    }, fsel);
+    const rest = await look();
+    check('reply_box_a_field_that_sends', rest.tag === 'TEXTAREA' && rest.hint === 'send' && rest.h === 36 && !rest.has && rest.btn === 'rgba(0, 0, 0, 0)', JSON.stringify(rest));
+    await pf.tap(tsel);
+    await sleep(300);
+    const empty = await look();
+    check('reply_box_no_outline_on_focus', empty.focused && empty.outline === 'none' && empty.formOutline === 'none' && empty.ring === 'none' && empty.well !== rest.well, JSON.stringify({ rest: rest.well, focused: empty }));
+    await pf.keyboard.type('Hi');
+    await sleep(300);
+    const woke = await look();
+    check('send_button_wakes_with_words', !empty.has && woke.has && woke.btn === 'rgb(10, 132, 255)' && woke.btnColor === 'rgb(255, 255, 255)' && woke.h === 36, JSON.stringify({ empty: [empty.has, empty.btn], woke }));
+    await shot(pf, 'desk-412-reply-words');
+    // Word by word: the heights it goes through, up to four lines, then it scrolls inside.
+    const hs = new Set([36]);
+    for (const w of 'there is more to say about the first reminder than one line holds so it wraps and the box grows with each line until four lines show and the rest scrolls inside the box'.split(' ')) { await pf.keyboard.type(' ' + w); hs.add((await look()).h); }
+    const full = await look();
+    check('reply_box_grows_one_to_four_lines', JSON.stringify([...hs].sort((a, b) => a - b)) === JSON.stringify([36, 58, 80, 102]) && full.h === 102 && full.sh > full.ch, JSON.stringify({ heights: [...hs], full }));
+    await shot(pf, 'desk-412-reply-grown');
+    await pf.keyboard.press('ControlOrMeta+A');
+    await pf.keyboard.press('Backspace');
+    const cleared = await look();
+    await pf.fill(tsel, 'one\ntwo\nthree');
+    const lines = await look();
+    check('reply_box_cleared_and_one_line_only', !cleared.has && cleared.h === 36 && cleared.value === '' && lines.value === 'one two three' && lines.h === 36, JSON.stringify({ cleared, lines }));
+    // Typing through board refreshes.
+    await pf.fill(tsel, '');
+    await pf.tap(tsel);
+    const words = 'Half a sentence long enough to wrap onto a second line';
+    await pf.keyboard.type(words);
+    await pf.evaluate((x) => { document.querySelector(x).__kept = 1; }, tsel);
+    for (let i = 0; i < 8; i++) await pf.keyboard.press('ArrowLeft');
+    const chipsBefore = await pf.evaluate(() => document.querySelector('#dk [data-dk-jump="waits"]').innerText.trim());
+    const real0 = await pf.evaluate(() => window.__real);
+    for (let n = 1; n <= 4; n++) {
+      await pf.evaluate((k) => window.__refresh(k), n);
+      await sleep(250);
+      await pf.keyboard.type(String(n));
+    }
+    // And the hub's own pushes meanwhile, for a few seconds.
+    await sleep(2500);
+    const through = await look();
+    const wantWords = words.slice(0, words.length - 8) + '1234' + words.slice(words.length - 8);
+    const held = await pf.evaluate(() => document.querySelector('#dk [data-dk-jump="waits"]').innerText.trim());
+    const real1 = await pf.evaluate(() => window.__real);
+    check('typing_kept_across_board_refreshes', through.kept && through.focused && through.value === wantWords && through.caret === wantWords.length - 8 && through.has && through.h === 58 && held === chipsBefore, JSON.stringify({ through, held, chipsBefore, refreshes: 4, hubPushes: real1 - real0 }));
+    await shot(pf, 'desk-412-reply-through-refreshes');
+    // Let go of the field: the Desk draws the refreshes, the field again with its words, its arrow blue and its height.
+    await pf.evaluate(() => window.scrollTo(0, 0));
+    const hb = await pf.evaluate(() => { const r = document.getElementById('dk-calls').getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; });
+    await pf.touchscreen.tap(hb.x, hb.y);
+    const after = await until(() => pf.evaluate(({ x, b }) => {
+      const chip = document.querySelector('#dk [data-dk-jump="waits"]').innerText.trim();
+      if (chip === b) return null;
+      const f = document.querySelector(x), ta = f.querySelector('textarea');
+      return { chip, kept: !!ta.__kept, value: ta.value, has: f.classList.contains('has'), h: Math.round(ta.getBoundingClientRect().height), sh: ta.scrollHeight, ch: ta.clientHeight, btn: getComputedStyle(f.querySelector('button')).backgroundColor };
+    }, { x: fsel, b: chipsBefore }), 5000);
+    check('field_redrawn_with_its_words_state_and_height', !!after && !after.kept && after.value === wantWords && after.has && after.h === 58 && after.sh <= after.ch + 1 && after.btn === 'rgb(10, 132, 255)' && after.chip !== chipsBefore, JSON.stringify({ after, chipsBefore }));
+    await c.close();
+    check('reply_box_checks_sent_nothing', posts.length === before, JSON.stringify(posts.slice(before)));
+    posts.length = before;
+  }
+
   // ---------------------------------------------------------------- each call answered in place
   const answered = async (all = false) => (await (await fetch(`${base}/api/checkpoints${all ? '?all=1' : ''}`)).json()).checkpoints || [];
   const tapIn = async (key, sel) => { const s = `[data-dk-card="${key}"] ${sel}`; await p.waitForSelector(s, { timeout: 8000 }); await p.evaluate((x) => document.querySelector(x).scrollIntoView({ block: 'center' }), s); await p.tap(s); };
@@ -414,27 +558,28 @@ try {
   await p.goto(`${PH}/#/desk`);
   await p.waitForSelector('#dk .dk-card', { timeout: 20000 });
 
-  // A pick: B.
-  await tapIn(`cp:${pick.id}`, '[data-dk="pick"][data-k="1"]');
+  // A pick: B, by its row (the picture beside it compares; the row picks).
+  await tapIn(`cp:${pick.id}`, '.i-pick .i-row[data-dk="pick"][data-k="1"]');
+  check('pick_row_picks_not_compares', await p.evaluate(() => { const l = document.getElementById('gl-fs'); return !l || l.hidden; }));
   const pk = await cpDone(pick.id);
   const pkLine = await sentLine(`cp:${pick.id}`);
   check('pick_answered_at_the_hub', !!pk && pk.state === 'answered' && pk.answer && pk.answer.pick && pk.answer.pick.label === PICK.labels[1], JSON.stringify(pk && { state: pk.state, answer: pk.answer, by: pk.answered_by }));
   check('pick_card_one_line', !!pkLine && pkLine.includes(T('pdesk.sentPick', { letter: 'B' })) && pkLine.includes('paper-boat'), pkLine);
   // An ask: its second option.
   const ask = cpOf('ask');
-  await tapIn(`cp:${ask.id}`, '[data-dk="choice"][data-k="1"]');
+  await tapIn(`cp:${ask.id}`, '.i-row[data-dk="choice"][data-k="1"]');
   const ak = await cpDone(ask.id);
   check('ask_answered_at_the_hub', !!ak && ak.state === 'answered' && ak.answer && (ak.answer.option === ASK.options[1] || ak.answer.choice === 1), JSON.stringify(ak && ak.answer));
   check('ask_card_one_line', ((await sentLine(`cp:${ask.id}`)) || '').includes(T('pdesk.sent', { what: ASK.options[1] })));
   // An approve.
   const ap = cpOf('approve');
-  await tapIn(`cp:${ap.id}`, '[data-dk="approve"]');
+  await tapIn(`cp:${ap.id}`, '.i-row.pri[data-dk="approve"]');
   const apk = await cpDone(ap.id);
   check('approve_answered_at_the_hub', !!apk && apk.state !== 'open' && apk.state !== 'declined', JSON.stringify(apk && { state: apk.state, answer: apk.answer }));
   check('approve_card_one_line', ((await sentLine(`cp:${ap.id}`)) || '').includes(T('pdesk.sentApproved')));
   // A plan gate: its first choice, written in the brief.
   const gateAnswer = p.waitForResponse((r) => /\/api\/works\/answer$/.test(r.url()), { timeout: 15000 });
-  await tapIn(`gate:${gateWork.id}`, '[data-dk="gate"][data-k="0"]');
+  await tapIn(`gate:${gateWork.id}`, '.i-row[data-dk="gate"][data-k="0"]');
   const ga = await gateAnswer.then(async (r) => ({ status: r.status(), body: await r.json().catch(() => ({})) }), () => null);
   const gateGone = await until(async () => { const w = ((await hub.state()).works || []).find((x) => x.id === gateWork.id); return w && !w.gate ? w : null; }, 10000);
   const brief = fs.readFileSync(path.join(hub.root, gateWork.project, 'BRIEF.md'), 'utf8');
@@ -449,19 +594,19 @@ try {
   }
   // A question in its chat: its second suggested answer.
   const jg = row('jump-game');
-  await tapIn(`s:${jg.key}`, '[data-dk="reply"][data-k="1"]');
+  await tapIn(`s:${jg.key}`, '.i-row[data-dk="reply"][data-k="1"]');
   check('question_card_one_line', ((await sentLine(`s:${jg.key}`)) || '').includes('Try 90 ms in the next build'));
   // A dialog in its tab: Yes.
   const sb = row('site-builder');
-  await tapIn(`s:${sb.key}`, '[data-dk="reply"][data-k="0"]');
+  await tapIn(`s:${sb.key}`, '.i-row[data-dk="reply"][data-k="0"]');
   check('dialog_card_one_line', ((await sentLine(`s:${sb.key}`)) || '').includes(T('pdesk.sent', { what: 'Yes' })));
   // The person's draft: sent.
   const lp = row('letter-press');
-  await tapIn(`s:${lp.key}`, '[data-dk="draft-send"]');
+  await tapIn(`s:${lp.key}`, '.i-row.pri[data-dk="draft-send"]');
   check('draft_card_one_line', ((await sentLine(`s:${lp.key}`)) || '').includes(T('pdesk.sentDraft')));
   // Back to you: a reply typed in its field.
   const rm = row('reel-maker');
-  await tapIn(`s:${rm.key}`, '.dk-say input');
+  await tapIn(`s:${rm.key}`, '.dk-say textarea');
   await p.keyboard.type('Put the music on the second track');
   await p.keyboard.press('Enter');
   check('back_card_one_line', ((await sentLine(`s:${rm.key}`)) || '').includes('Put the music on the second track'));
@@ -496,7 +641,7 @@ try {
   await p.tap(`[data-dk="reopen"][data-dk-work="${readyWork.id}"]`);
   const re = await until(async () => ((await hub.state()).works || []).find((w) => w.id === readyWork.id && w.state === 'ready'), 10000);
   const back = await until(() => p.$(`.dk-acc[data-dk-work="${readyWork.id}"] [data-dk="accept"]:not([disabled])`), 10000);
-  check('reopen_takes_it_back', !!re && !!back);
+  check('reopen_takes_it_back', !!re && !!back, JSON.stringify({ atHub: !!re, acceptBack: !!back, state: (((await hub.state()).works || []).find((w) => w.id === readyWork.id) || {}).state, toast: await p.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.innerText : null; }) }));
 
   // ---------------------------------------------------------------- a session's chat
   const unsigned = await phoneFetch(board.standin, `${PH}/api/desk/chat?key=${encodeURIComponent(rm.key)}`);
@@ -731,8 +876,11 @@ try {
   // ---------------------------------------------------------------- Live screen (the trace picture B), a long session
   // paper-boat's session in a pane of this check's own ravenryd, its long scrollback (desk-board.mjs LIVE_SCREEN).
   {
-    const pbSf = (st0.projects.find((x) => x.id === 'paper-boat').sessions[0] || {}).surfaceId;
-    const gpSf = (st0.projects.find((x) => x.id === 'garden-planner').sessions[0] || {}).surfaceId;
+    // The two panes' sessions as the hub has them now (a pane's session can be listed a moment after its call first shows).
+    const sfOf = (x, id) => ((x.projects.find((p) => p.id === id) || {}).sessions || [])[0]?.surfaceId;
+    const stL = (await until(async () => { const x = await hub.state(); return sfOf(x, 'paper-boat') && sfOf(x, 'garden-planner') ? x : null; }, 15000)) || st0;
+    const pbSf = sfOf(stL, 'paper-boat');
+    const gpSf = sfOf(stL, 'garden-planner');
     const pbKey = `paper-boat/${pbSf}`;
     const unsignedL = await phoneFetch(board.standin, `${PH}/api/live?surface=${encodeURIComponent(pbSf)}&as=text`);
     check('live_screen_refused_to_a_phone_not_signed_in', unsignedL.status === 401, String(unsignedL.status));

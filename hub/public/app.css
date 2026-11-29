@@ -1426,11 +1426,12 @@ body.iph-on{overflow:hidden}
 .dk-h .n.you{color:var(--you)}.dk-h .n.ok{color:var(--ok)}.dk-h .n.work{color:var(--work)}
 .dk-sub{font-size:14px;font-weight:700;margin:6px 4px 0;display:flex;gap:6px;color:var(--tx)}.dk-sub span{color:var(--wait)}
 .dk-empty{margin:0 4px;color:var(--tx3);font-size:13.5px}
-/* A call: the project the bold headline, its title the grey line under it, ringed in the person's orange. */
-.dk-card{background:var(--sheet);border-radius:14px;box-shadow:inset 0 0 0 1.5px var(--you);padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
-.dk-card.dk-focus{box-shadow:inset 0 0 0 3px var(--you),0 0 0 4px var(--you-t)}
+/* A call (the cards picture I, with the reply box D): a band leads (its kind in orange, its piece of work's progress,
+   how long it waited, the plan's steps as a bar), then the project the bold headline, its title the grey line under it. */
+.dk-card{background:var(--sheet);border-radius:16px;box-shadow:inset 0 0 0 1px var(--sheet-ring);padding:0;display:flex;flex-direction:column;gap:0;min-width:0;overflow:hidden}
+.dk-card.dk-focus{box-shadow:inset 0 0 0 2px var(--you),0 0 0 4px var(--you-t)}
 .dk-hd{display:flex;align-items:flex-start;gap:8px;min-width:0}
-[data-dk-chat] :is(.dk-hd,.dk-q,.dk-note,.dk-warn,.dk-cmd,.dk-draft,.dk-back,.dk-reply,.dk-chk,.dk-wo,.dk-foot>span){cursor:pointer;-webkit-tap-highlight-color:transparent}
+[data-dk-chat] :is(.i-lead,.dk-hd,.dk-q,.dk-note,.dk-warn,.dk-cmd,.dk-draft,.dk-back,.dk-reply,.dk-chk,.dk-wo,.dk-foot>span){cursor:pointer;-webkit-tap-highlight-color:transparent}
 .dk-hd .who{flex:1;min-width:0}
 .dk-proj{font-size:17px;font-weight:700;line-height:1.25;display:flex;align-items:center;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere;color:var(--tx)}
 .dk-ttl{font-size:14px;color:var(--tx2);margin-top:2px;overflow-wrap:anywhere}
@@ -1479,6 +1480,56 @@ body.iph-on{overflow:hidden}
 .md .dk-task{list-style:none;margin-left:-18px}.md .dk-box{display:inline-block;width:11px;height:11px;border:1.5px solid var(--tx3);border-radius:3px;margin-right:7px;vertical-align:-1px}.md .dk-box.on{background:var(--ok);border-color:var(--ok)}
 .dk-draft{font-size:14px;line-height:1.4;color:var(--tx2);background:var(--card);border-radius:8px;padding:8px 10px;overflow-wrap:anywhere}.dk-draft b{color:var(--tx)}
 .dk-busy{font-size:12.5px;color:var(--tx3)}
+.dk-card .i-lead{display:flex;flex-direction:column;gap:7px;padding:11px 14px 10px;background:var(--card);border-bottom:1px solid var(--sep)}
+.dk-card .i-lead .l{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--tx2);font-weight:600;min-width:0}
+.dk-card .i-lead .l .kd{display:inline-flex;align-items:center;gap:5px;color:var(--you);font-weight:700;white-space:nowrap;flex:none}
+.dk-card .i-lead .l .pg{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dk-card .i-lead .l .w{margin-left:auto;color:var(--you);font-weight:700;white-space:nowrap}
+.dk-card .i-lead .l .w.old{color:var(--tx)}
+.dk-card .i-bar{display:flex;gap:4px}.dk-card .i-bar i{flex:1;height:6px;border-radius:3px;background:var(--card2)}.dk-card .i-bar i.d{background:var(--ok)}.dk-card .i-bar i.c{background:var(--you)}
+.dk-card .i-in{padding:13px 14px 14px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.dk-card .dk-q{font-size:20px;font-weight:700;line-height:1.28;letter-spacing:-.01em}
+/* Its answers: big rows, each with its key (a letter, or a mark) and a chevron; Approve and Send blue, Deny and Clear quiet. */
+.dk-card .i-rows{display:flex;flex-direction:column;gap:8px}
+.dk-card .i-row{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;min-height:58px;padding:9px 12px 9px 9px;border-radius:14px;background:var(--card);color:var(--tx);font-size:16px;font-weight:600;line-height:1.3;cursor:pointer;-webkit-tap-highlight-color:transparent;overflow-wrap:anywhere}
+.dk-card .i-row .k{flex:none;width:34px;height:34px;border-radius:10px;background:var(--you-t);color:var(--you);display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800}
+.dk-card .i-row .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.dk-card .i-row .t small{font-size:13px;font-weight:500;color:var(--tx2)}
+.dk-card .i-row .c{flex:none;color:var(--tx3)}
+.dk-card .i-row:active{background:var(--sel)}
+.dk-card .i-row.pri{background:var(--work);color:#fff}.dk-card .i-row.pri .k{background:rgba(255,255,255,.2);color:#fff}.dk-card .i-row.pri .c{color:#fff}
+.dk-card .i-row.no .k{background:var(--card2);color:var(--tx2)}
+.dk-card .i-row:disabled{opacity:.45;cursor:default}
+.mc.light .dk-card .i-row:not(.pri),.mc.light .dk-card .i-pick{box-shadow:inset 0 0 0 1px var(--sep)}
+.mc.light .dk-card .i-pick .i-row{box-shadow:none}
+/* A pick: each picture beside its row; the picture compares, the row picks. */
+.dk-card .i-pick{display:flex;align-items:stretch;gap:0;border-radius:14px;background:var(--card);overflow:hidden}
+.dk-card .i-pick .dk-pic{flex:none;width:118px;border-radius:0}
+.dk-card .i-pick .dk-pic img{height:100%;aspect-ratio:auto;min-height:74px}
+.dk-card .i-pick .i-row{flex:1;border-radius:0;background:none;padding:9px 10px 9px 12px;min-height:74px}
+.dk-card .i-pick .i-row .k{width:30px;height:30px}
+.dk-card .i-pick .i-row:active{background:var(--sel)}
+/* A command: where it runs over it, in the same dark box. */
+.dk-card .g-cmd{border-radius:12px;background:#0B0B0C;overflow:hidden}
+.dk-card .g-cmd .h{font-size:12px;line-height:normal;color:#8E8E93;padding:8px 12px 0}
+.dk-card .g-cmd .dk-cmd{border-radius:0;padding:6px 12px 11px;font-size:13.5px}
+.dk-card .g-cmd .dk-cmd::before{content:'$ ';color:#6E6E75}
+.dk-card .dk-draft{background:var(--card);border-radius:12px;padding:10px 12px;color:var(--tx);font-size:15px}
+.dk-card .i-back{border-left:3px solid var(--you);padding-left:12px}
+.dk-card .dk-foot{font-size:12.5px}
+/* The reply box D: the page's colour on the card, no ring, no outline; a field that grows one line to four (app.js
+   deskGrow); its arrow faint, blue once there are words; the well a touch lighter while it is typed in. */
+.dk-card .dk-say{background:var(--win);box-shadow:none;-webkit-tap-highlight-color:transparent;align-items:flex-end;gap:8px;padding:5px 5px 5px 14px;border-radius:12px;transition:background .15s}
+.dk-card .dk-say textarea{all:unset;box-sizing:border-box;display:block;flex:1;min-width:0;font-size:16px;line-height:22px;padding:7px 0;color:var(--tx);white-space:pre-wrap;overflow-wrap:anywhere;max-height:102px;overflow-y:auto;resize:none;-webkit-tap-highlight-color:transparent}
+.dk-card .dk-say textarea::placeholder{color:var(--tx3)}
+.dk-card .dk-say textarea:focus,.dk-card .dk-say textarea:focus-visible{outline:none}
+.dk-card .dk-say:focus-within{background:var(--input)}
+.mc.light .dk-card .dk-say:focus-within{background:var(--card2)}
+.dk-card .dk-say button{all:unset;box-sizing:border-box;width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;flex:none;background:transparent;color:var(--tx3);cursor:pointer;transition:background .15s,color .15s}
+.dk-card .dk-say:focus-within textarea::placeholder{color:var(--tx3);opacity:.55}
+.dk-card .dk-say:focus-within button{color:var(--tx2)}
+.dk-card .dk-say.has button{background:var(--work);color:#fff}
+.dk-card .dk-say button:disabled,.dk-card .dk-say textarea:disabled{opacity:.5}
 /* Ready to accept: the proof under each check, Accept the person's only. */
 .dk-acc{background:var(--sheet);border-radius:14px;box-shadow:inset 0 0 0 1px var(--sheet-ring);padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .dk-prov{font-size:13px;color:var(--ok);font-weight:600;padding-top:3px;white-space:nowrap;flex:none}

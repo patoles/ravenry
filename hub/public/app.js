@@ -2976,9 +2976,9 @@ function renderDesk() {
   if (dk.live) { renderDeskLive(); return; }
   if (dk.trace) { renderDeskTrace(); return; }
   if (dk.chat) { renderDeskChat(); return; }
-  // A field being typed in keeps its place: the next draw waits until it lets go.
+  // A field being typed in keeps its place (its words, the focus, the caret): the next draw waits until it lets go.
   const a = document.activeElement;
-  if (a && box.contains(a) && a.tagName === 'INPUT') { dk.stale = true; return; }
+  if (a && box.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) { dk.stale = true; return; }
   dk.stale = false;
   const m = deskNow();
   let land = null;
@@ -2990,8 +2990,17 @@ function renderDesk() {
     dk.want = null;
   }
   setHtml('dk', deskHtml(m, deskOpts()));
+  deskGrow();
   if (land) requestAnimationFrame(() => deskScrollTo(document.querySelector(`[data-dk-card="${CSS.escape(land)}"]`)));
 }
+
+// A card's reply box as tall as its words, one line to four (desk-view.js field), before the page is painted.
+const DK_SAY_MAX = 102; // four lines of 22 px and the field's 7 px over and under them
+function deskGrowOne(ta) {
+  ta.style.height = 'auto';
+  ta.style.height = Math.min(ta.scrollHeight, DK_SAY_MAX) + 'px';
+}
+function deskGrow() { for (const ta of document.querySelectorAll('#dk .dk-card .dk-say textarea')) deskGrowOne(ta); }
 
 // The count chips stay at the top while the list scrolls; a section or a card lands just under them.
 function deskScrollTo(el) {
@@ -3062,7 +3071,7 @@ function deskAct(a) {
 
 // A field's words: a checkpoint's text answer, a gate's, a reply to a session (its card or its chat).
 function deskSay(f) {
-  const input = f.querySelector('input');
+  const input = f.querySelector('input, textarea');
   const text = (input && input.value || '').trim();
   if (!text) { toaster()(S('pdesk.sayItInWords')); return; }
   const key = f.dataset.dkKey;
@@ -3543,8 +3552,33 @@ document.addEventListener('submit', (e) => {
 });
 document.addEventListener('input', (e) => {
   const f = e.target.closest && e.target.closest('[data-dk-form]');
-  if (f) dk.drafts[f.dataset.dkKey] = e.target.value;
+  if (!f) return;
+  const ta = e.target.tagName === 'TEXTAREA' ? e.target : null;
+  // A card's box takes no new line: Enter sends (the keydown below; a keyboard that skips it inserts one, taken
+  // back here and sent), and words pasted on several lines become one line.
+  if (ta && /[\r\n]/.test(ta.value)) {
+    const enter = e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph';
+    const at = ta.selectionStart;
+    const before = ta.value.slice(0, at);
+    ta.value = enter ? before.replace(/[\r\n]+$/, '') + ta.value.slice(at) : ta.value.replace(/[ \t]*[\r\n]+[ \t]*/g, ' ');
+    const caret = enter ? before.replace(/[\r\n]+$/, '').length : before.replace(/[ \t]*[\r\n]+[ \t]*/g, ' ').length;
+    ta.setSelectionRange(caret, caret);
+    dk.drafts[f.dataset.dkKey] = ta.value;
+    if (enter) { deskSubmit(f); return; }
+  }
+  dk.drafts[f.dataset.dkKey] = e.target.value;
+  if (ta) { deskGrowOne(ta); f.classList.toggle('has', !!ta.value.trim()); }
 });
+// Enter in a card's box sends what it holds (enterkeyhint="send"), unless a word is still being composed.
+function deskSubmit(f) { if (f.requestSubmit) f.requestSubmit(); else deskSay(f); }
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.target.tagName !== 'TEXTAREA') return;
+  const f = e.target.closest('#dk [data-dk-form]');
+  if (!f) return;
+  e.preventDefault();
+  deskSubmit(f);
+});
+window.addEventListener('resize', () => { if (ui.view === 'desk') deskGrow(); });
 // A draw held for a field is made once the focus leaves the Desk (a moment later, so a tap that took it lands first).
 document.addEventListener('focusout', () => {
   if (!dk.stale) return;

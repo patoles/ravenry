@@ -243,99 +243,165 @@ export function chatKeyOf(x) {
 export function workChatKey(w) { const s = workSession(w); return s ? `s:${w.project}/${s.surfaceId}` : null; }
 
 /** A card's text, the parts a tap on opens its chat (app.js): never a control inside it (CHAT_NOT). */
-export const CHAT_TEXT = '.dk-hd, .dk-q, .dk-note, .dk-warn, .dk-cmd, .dk-draft, .dk-back, .dk-reply, .dk-chk, .dk-wo, .dk-foot > span';
+export const CHAT_TEXT = '.i-lead, .dk-hd, .dk-q, .dk-note, .dk-warn, .dk-cmd, .dk-draft, .dk-back, .dk-reply, .dk-chk, .dk-wo, .dk-foot > span';
 export const CHAT_NOT = 'button, a, input, textarea, select, label, form, [data-dk], [data-goto], [data-view], [data-pick-view]';
 
 // The head of a card with a chat is its link for the keyboard (Enter), named for what it opens.
 const headLink = (key, words, o) => (key ? ` role="link" tabindex="0" data-dk-open="${esc(key)}" aria-label="${esc(o.t('pdesk.openChatOf', { what: words }))}"` : '');
 
-function cardHead(x, o, tag = '', key = null) {
-  const when = x.at ? ago(x.at, o.t, o.now) : '';
-  return `<div class="dk-hd"${headLink(key, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}${tag}</div>${x.title ? `<div class="dk-ttl">${esc(x.title)}</div>` : ''}</div>${when ? `<span class="dk-when">${esc(when)}</span>` : ''}</div>`;
-}
 const tagOf = (words, cls = '') => `<span class="dk-tag${cls ? ' ' + cls : ''}">${esc(words)}</span>`;
-function field(key, ph, o, act, extra = '') {
-  const busy = o.busy && o.busy.has(key);
-  return `<form class="dk-say" data-dk-form="${esc(act)}" data-dk-key="${esc(key)}"${extra}><input type="text" name="say" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" value="${esc((o.drafts && o.drafts[key]) || '')}" aria-label="${esc(ph)}"${busy ? ' disabled' : ''}><button type="submit" aria-label="${esc(o.t('desk.draftSend'))}"${busy ? ' disabled' : ''}>${DI.send}</button></form>`;
-}
-const btn = (label, attrs, cls = '', busy = false) => `<button class="dk-opt${cls ? ' ' + cls : ''}" ${attrs}${busy ? ' disabled' : ''}>${esc(label)}</button>`;
 const forWork = (w, o) => (w ? `<span class="dk-for">${esc(o.t('desk.forWork'))} <button class="dk-lk" data-goto="${esc(w.project)}">${esc(w.title)}</button></span>` : '<span></span>');
 const openChat = (key, o) => `<button class="dk-lk" data-dk="chat" data-dk-key="${esc(key)}">${DI.chat}${esc(o.t('desk.openItsChat'))}</button>`;
+
+// ------------------------------------------------------------ a call's card
+// The cards picture I with the reply box D (picked 2026-11-29: "This one but
+// you ignored the design improvement I asked earlier"). A band leads: the
+// kind of call in orange with its mark, its piece of work's progress (or
+// "No piece of work"), how long it has waited, and the plan's steps as a
+// bar (green done, orange the current one). Then the project bold, the
+// title grey under it, the question large; the answers as big rows, each
+// with its key letter and a chevron; a pick's pictures beside their rows
+// (the picture compares, the row picks); Approve and Send blue, Deny and
+// Clear quiet. The field is a box that grows from one line to four, its
+// arrow blue once there are words.
+
+const kic = (d, w = 15, sw = 1.8) => `<svg width="${w}" height="${w}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const KI = {
+  ask: kic('<path d="M3.5 4.5h13v9h-7l-4 3v-3h-2z"/><path d="M8.3 7.4a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.5-.7 1v.3"/><path d="M10 12.2v.1"/>'),
+  pick: kic('<rect x="2.5" y="4" width="15" height="12" rx="2"/><circle cx="7.5" cy="8.5" r="1.5"/><path d="M17.5 13l-4-4-7 7"/>'),
+  approve: kic('<path d="M4 6l4 4-4 4M10 14h6"/>'),
+  gate: kic('<path d="M10 3v14M10 8l-5-4M10 8l5-4"/>'),
+  draft: kic('<path d="M13.5 3.5l3 3L7 16H4v-3z"/>'),
+  back: kic('<path d="M8 5L3 10l5 5"/><path d="M3 10h9a5 5 0 0 1 5 5v1"/>'),
+  dialog: kic('<rect x="3" y="4" width="14" height="12" rx="2"/><path d="M6.5 9h7M6.5 12h4"/>'),
+  doc: kic('<path d="M5 2.5h6.8l3.7 3.7v11.3H5z"/><path d="M11.5 2.5v4h4"/>'),
+  chev: kic('<path d="M8 5l5 5-5 5"/>', 16, 2),
+  check: kic('<path d="M5 10.5l3.2 3.2L15 6.8"/>', 15, 2.4),
+  cross: kic('<path d="M6 6l8 8M14 6l-8 8"/>', 15, 2.2),
+  send: '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5"/></svg>',
+};
+
+/** The kind of call, in a word, and its mark. */
+function kindOf(x) {
+  if (x.type === 'cp') return ({ ask: ['pdesk.kindQuestion', KI.ask], pick: ['pdesk.kindPick', KI.pick], approve: ['pdesk.kindApprove', KI.approve] })[x.cp.kind] || ['pdesk.kindNeedsYou', KI.ask];
+  if (x.type === 'gate') return ['pdesk.kindGate', KI.gate];
+  if (x.type === 'calls') return x.row.ask === 'dialog' ? ['pdesk.kindDialog', KI.dialog] : ['pdesk.kindQuestion', KI.ask];
+  if (x.type === 'draft') return ['pdesk.kindDraft', KI.draft];
+  return ['desk.backToYou', KI.back];
+}
+
+/** The band a call's card leads with: its kind, its piece of work's progress, how long it has waited, the plan's steps. */
+export function callLead(x, o) {
+  const { t } = o;
+  const [kw, mark] = kindOf(x);
+  const w = x.work;
+  const plan = (w && w.plan) || {};
+  const steps = plan.total || 0;
+  const cur = plan.current || 0;
+  const alone = x.type === 'cp' ? !w && !!x.session : x.row ? !x.row.work : false;
+  const prog = w && steps ? [t('pdesk.stepOf', { n: cur, of: steps }), w.total ? t('desk.proven', { n: w.proven || 0, of: w.total }) : ''].filter(Boolean).join(' · ') : alone ? t('pdesk.noWork') : '';
+  const at = ms(x.at);
+  const now = o.now || Date.now();
+  const waited = Number.isFinite(at) ? (now - at < 60000 ? `<span class="w">${esc(t('pdesk.isNew'))}</span>` : `<span class="w old">${esc(t('pdesk.waitingFor', { time: span(x.at, now) }))}</span>`) : '';
+  const bar = w && steps ? `<span class="i-bar" aria-hidden="true">${Array.from({ length: steps }, (_, k) => `<i class="${k + 1 < cur ? 'd' : k + 1 === cur ? 'c' : ''}"></i>`).join('')}</span>` : '';
+  return `<div class="i-lead"><div class="l"><span class="kd">${mark}${esc(t(kw))}</span><span class="pg">${esc(prog)}</span>${waited}</div>${bar}</div>`;
+}
+
+/**
+ * The reply box: a field that grows from one line to four (app.js deskGrow),
+ * a faint arrow that turns into the blue Send once there are words (.has,
+ * drawn from the words kept for it, so a redraw keeps it). Enter sends; it
+ * takes no new line (app.js).
+ */
+function field(key, ph, o, act, extra = '') {
+  const busy = o.busy && o.busy.has(key);
+  const words = (o.drafts && o.drafts[key]) || '';
+  return `<form class="dk-say${words.trim() ? ' has' : ''}" data-dk-form="${esc(act)}" data-dk-key="${esc(key)}"${extra}><textarea name="say" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${busy ? ' disabled' : ''}>${esc(words)}</textarea><button type="submit" aria-label="${esc(o.t('desk.draftSend'))}"${busy ? ' disabled' : ''}>${KI.send}</button></form>`;
+}
+
+/** An answer as a row: its key (a letter, or a mark), its words, what it does under them, a chevron. `cls`: ' pri' blue, ' no' quiet. */
+function row(attrs, label, { key, cls = '', sub = '', chev = true, busy = false, aria = '' }) {
+  return `<button class="i-row${cls}" ${attrs}${aria ? ` aria-label="${esc(aria)}"` : ''}${busy ? ' disabled' : ''}><span class="k">${key}</span><span class="t">${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${chev ? `<span class="c">${KI.chev}</span>` : ''}</button>`;
+}
+const letterOf = (k) => String.fromCharCode(65 + k);
+const rows = (items) => (items.length ? `<div class="i-rows">${items.join('')}</div>` : '');
 
 /** One call, answered in place. */
 export function callCard(x, o) {
   const { t } = o;
   const busy = !!(o.busy && o.busy.has(x.key));
+  const K = esc(x.key);
   let body = '';
-  let tag = '';
+  let say = '';
+  let foot = '';
   if (x.type === 'cp') {
     const cp = x.cp;
     const w = cp.words || {};
     const q = w.head || cp.title || '';
     const id = esc(cp.id);
+    const note = w.body ? `<div class="dk-note">${esc(w.body)}</div>` : '';
+    foot = forWork(x.work, o);
     if (cp.kind === 'pick') {
-      tag = tagOf(t('pdesk.pickTag'), 'gate');
       const vs = cp.variants || [];
       const names = w.variants || [];
-      const letter = (k) => (names[k] && names[k].letter) || String.fromCharCode(65 + k);
-      // The pictures: a tap opens the phone's own compare (the app's swipe screen) or the board's viewer (gallery.js openPick).
+      const letter = (k) => (names[k] && names[k].letter) || letterOf(k);
+      const name = (k, v) => (names[k] && names[k].name) || v.label || '';
+      // The picture: a tap opens the phone's own compare (the app's swipe screen) or the board's viewer (gallery.js openPick). The row: a tap picks it.
       const look = (k) => (o.inApp ? `data-dk="compare" data-dk-cp="${id}"` : `data-pick-view="${id}" data-n="${k}"`);
-      const tiles = vs.map((v, k) => `<button class="dk-pic" ${look(k)} aria-label="${esc(`${letter(k)}. ${(names[k] && names[k].name) || v.label || ''}`)}"><img src="/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}" alt="" loading="lazy"><b>${esc(letter(k))}</b></button>`).join('');
-      const picks = vs.map((v, k) => btn(t('desk.pickIt', { letter: letter(k) }), `data-dk="pick" data-dk-key="${esc(x.key)}" data-dk-cp="${id}" data-k="${k}"`, 'cen', busy)).join('');
-      const cols = `style="grid-template-columns:repeat(${Math.min(4, Math.max(1, vs.length))},minmax(0,1fr))"`;
-      body = `<div class="dk-q">${esc(q)}</div>${w.body ? `<div class="dk-note">${esc(w.body)}</div>` : ''}<div class="dk-pics" ${cols}>${tiles}</div><div class="dk-grid" ${cols}>${picks}</div>
-<div class="dk-foot">${forWork(x.work, o)}<button class="dk-lk" ${o.inApp ? `data-dk="compare" data-dk-cp="${id}"` : `data-pick-view="${id}" data-n="0"`}>${esc(t('pdesk.seeWhole'))}</button></div>`;
+      const picks = vs.map((v, k) => `<div class="i-pick"><button class="dk-pic" ${look(k)} aria-label="${esc(`${letter(k)}. ${name(k, v)}`)}"><img src="/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}" alt="" loading="lazy"></button>${row(`data-dk="pick" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, name(k, v), { key: esc(letter(k)), sub: v.description || '', chev: false, busy, aria: t('pdesk.pickRow', { letter: letter(k), name: name(k, v) }) })}</div>`);
+      body = `<div class="dk-q">${esc(q)}</div>${note}${rows(picks)}`;
+      foot += `<button class="dk-lk" ${o.inApp ? `data-dk="compare" data-dk-cp="${id}"` : `data-pick-view="${id}" data-n="0"`}>${esc(t('pdesk.seeWhole'))}</button>`;
     } else if (cp.kind === 'ask') {
       const opts = cp.options || [];
-      body = `<div class="dk-q">${esc(q)}</div>${w.body ? `<div class="dk-note">${esc(w.body)}</div>` : ''}${opts.length ? `<div class="dk-opts">${opts.map((op, k) => btn(op, `data-dk="choice" data-dk-key="${esc(x.key)}" data-dk-cp="${id}" data-k="${k}"`, '', busy)).join('')}</div>` : ''}${cp.free_text !== false || !opts.length ? field(x.key, t(opts.length ? 'pdesk.sayInWords' : 'pdesk.sayItInWords'), o, 'cp-text', ` data-dk-cp="${id}"`) : ''}
-<div class="dk-foot">${forWork(x.work, o)}</div>`;
+      body = `<div class="dk-q">${esc(q)}</div>${note}${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), busy })))}`;
+      if (cp.free_text !== false || !opts.length) say = field(x.key, t(opts.length ? 'pdesk.sayInWords' : 'pdesk.sayItInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
     } else if (cp.kind === 'approve') {
       const runs = cp.cwd ? t('pdesk.runsIn', { folder: cp.cwd.replace(/^.*\/([^/]+\/[^/]+)$/, '…/$1') }) : '';
-      body = `<div class="dk-q">${esc(cp.why || q)}</div><pre class="dk-cmd">${esc(cp.command || '')}</pre>${(w.warnings || []).map((x2) => `<div class="dk-warn">${esc(`${x2.label || ''} ${x2.text || ''}`.trim())}</div>`).join('')}${runs ? `<div class="dk-note">${esc(runs)}</div>` : ''}
-<div class="dk-row2">${btn(t('desk.deny'), `data-dk="deny" data-dk-key="${esc(x.key)}" data-dk-cp="${id}"`, 'cen', busy)}${btn(t('desk.approve'), `data-dk="approve" data-dk-key="${esc(x.key)}" data-dk-cp="${id}"`, 'pri', busy)}</div>
-<div class="dk-foot">${forWork(x.work, o)}</div>`;
+      body = `<div class="dk-q">${esc(cp.why || q)}</div><div class="g-cmd">${runs ? `<div class="dk-note h">${esc(runs)}</div>` : ''}<pre class="dk-cmd">${esc(cp.command || '')}</pre></div>${(w.warnings || []).map((x2) => `<div class="dk-warn">${esc(`${x2.label || ''} ${x2.text || ''}`.trim())}</div>`).join('')}
+${rows([row(`data-dk="approve" data-dk-key="${K}" data-dk-cp="${id}"`, t('desk.approve'), { key: KI.check, cls: ' pri', busy }), row(`data-dk="deny" data-dk-key="${K}" data-dk-cp="${id}"`, t('desk.deny'), { key: KI.cross, cls: ' no', busy })])}`;
     } else {
       // A secret is typed on the phone's private keyboard, a drive allowed with a fingerprint: the app's own screen for each.
       const bw = w.board || {};
-      body = `<div class="dk-q">${esc(q)}</div>${w.body ? `<div class="dk-note">${esc(w.body)}</div>` : ''}${o.inApp ? `<div class="dk-row1">${btn(cp.kind === 'secret' ? t('pdesk.typeIt') : t('pdesk.open'), `data-dk="compare" data-dk-cp="${id}"`, 'pri')}</div>` : `<div class="dk-note">${esc(bw.elsewhere || '')}</div>`}
-<div class="dk-foot">${forWork(x.work, o)}</div>`;
+      body = `<div class="dk-q">${esc(q)}</div>${note}${o.inApp ? rows([row(`data-dk="compare" data-dk-cp="${id}"`, cp.kind === 'secret' ? t('pdesk.typeIt') : t('pdesk.open'), { key: KI.send, cls: ' pri' })]) : `<div class="dk-note">${esc(bw.elsewhere || '')}</div>`}`;
     }
-    if (!x.work && x.session) tag += tagOf(t('desk.sessionTag'), 'dash');
   } else if (x.type === 'gate') {
     const g = x.work.gate;
-    tag = tagOf(t('desk.planGate'), 'gate');
+    foot = forWork(x.work, o);
     if (g.fileOnly) {
-      body = `<div class="dk-q">${esc(g.question)}</div><div class="dk-note">${esc(t('desk.gateFileOnly'))}</div><div class="dk-row1"><button class="dk-opt cen" data-view="plan/${esc(x.work.project)}">${esc(t('desk.openPlan'))}</button></div>`;
+      body = `<div class="dk-q">${esc(g.question)}</div><div class="dk-note">${esc(t('desk.gateFileOnly'))}</div>${rows([row(`data-view="plan/${esc(x.work.project)}"`, t('desk.openPlan'), { key: KI.doc, cls: ' no' })])}`;
     } else {
       const ch = g.choices || [];
-      body = `<div class="dk-q">${esc(g.question)}</div>${ch.length ? `<div class="${ch.length === 2 && ch.every((s) => s.length <= 22) ? 'dk-row2' : 'dk-opts'}">${ch.map((op, k) => btn(op, `data-dk="gate" data-dk-key="${esc(x.key)}" data-dk-work="${esc(x.work.id)}" data-k="${k}"`, k === 0 ? 'pri' : 'cen', busy)).join('')}</div>` : ''}${field(x.key, t(ch.length ? 'pdesk.sayInWords' : 'pdesk.sayItInWords'), o, 'gate-text', ` data-dk-work="${esc(x.work.id)}"`)}`;
+      body = `<div class="dk-q">${esc(g.question)}</div>${rows(ch.map((op, k) => row(`data-dk="gate" data-dk-key="${K}" data-dk-work="${esc(x.work.id)}" data-k="${k}"`, op, { key: letterOf(k), busy })))}`;
+      say = field(x.key, t(ch.length ? 'pdesk.sayInWords' : 'pdesk.sayItInWords'), o, 'gate-text', ` data-dk-work="${esc(x.work.id)}"`);
     }
-    body += `<div class="dk-foot">${forWork(x.work, o)}</div>`;
   } else {
     const r = x.row;
-    tag = r.work ? '' : tagOf(t(r.program ? 'desk.programTag' : 'desk.sessionTag'), 'dash');
     if (x.type === 'calls') {
       const words = r.question || r.waitsWith || t('desk.choiceOpen');
       const opts = r.options || [];
-      body = `<div class="dk-q">${esc(words)}</div>${r.dialog && r.dialog.length ? `<pre class="dk-cmd">${esc(r.dialog.join('\n'))}</pre>` : ''}${opts.length ? `<div class="dk-opts">${opts.map((op, k) => {
+      body = `<div class="dk-q">${esc(words)}</div>${r.dialog && r.dialog.length ? `<pre class="dk-cmd">${esc(r.dialog.join('\n'))}</pre>` : ''}${rows(opts.map((op, k) => {
         // A short answer whole, rather than its label cut short.
         const label = /(…|\.\.\.)$/.test(op.label) && op.text && op.text.length <= 48 ? op.text : op.label;
-        return btn(label, `data-dk="reply" data-dk-key="${esc(x.key)}" data-k="${k}"`, '', busy);
-      }).join('')}</div>` : ''}${r.ask !== 'dialog' || !opts.length ? field(x.key, t(opts.length ? 'pdesk.sayInWords' : 'pdesk.sayItInWords'), o, 'reply') : ''}
-<div class="dk-foot"><span>${esc(t(r.ask === 'dialog' ? 'pdesk.choiceInTab' : 'pdesk.askedInChat'))}</span>${r.program ? '' : openChat(x.key, o)}</div>`;
+        return row(`data-dk="reply" data-dk-key="${K}" data-k="${k}"`, label, { key: letterOf(k), busy });
+      }))}`;
+      if (r.ask !== 'dialog' || !opts.length) say = field(x.key, t(opts.length ? 'pdesk.sayInWords' : 'pdesk.sayItInWords'), o, 'reply');
+      foot = `<span>${esc(t(r.ask === 'dialog' ? 'pdesk.choiceInTab' : 'pdesk.askedInChat'))}</span>${r.program ? '' : openChat(x.key, o)}`;
     } else if (x.type === 'draft') {
-      body = `<div class="dk-note">${esc(t('pdesk.draftInPrompt'))}</div><div class="dk-draft"><b>${esc(t('desk.yourDraft'))}</b> ${esc(r.draft || '')}</div>
-<div class="dk-row2">${btn(t('desk.draftClear'), `data-dk="draft-clear" data-dk-key="${esc(x.key)}"`, 'cen', busy)}${btn(t('desk.draftSend'), `data-dk="draft-send" data-dk-key="${esc(x.key)}"`, 'pri', busy)}</div>
-<div class="dk-foot"><span></span>${openChat(x.key, o)}</div>`;
+      body = `<div class="dk-note">${esc(t('pdesk.draftInPrompt'))}</div><div class="dk-draft">${esc(r.draft || '')}</div>
+${rows([row(`data-dk="draft-send" data-dk-key="${K}"`, t('desk.draftSend'), { key: KI.send, cls: ' pri', busy }), row(`data-dk="draft-clear" data-dk-key="${K}"`, t('desk.draftClear'), { key: KI.cross, cls: ' no', busy })])}`;
+      foot = `<span></span>${openChat(x.key, o)}`;
     } else {
       const reply = r.reply ? `<div class="dk-reply md">${md(r.reply)}</div>` : r.recap ? `<div class="dk-reply plain">${esc(r.recap)}</div>` : '';
-      body = `<div class="dk-back">${esc(t('desk.backToYou'))} · ${esc(t('pdesk.finishedTurn'))}</div>${reply}
-<div class="dk-foot"><span></span>${r.program ? '' : `<button class="dk-lk" data-dk="chat" data-dk-key="${esc(x.key)}" data-dk-last="1">${esc(t('pdesk.readInChat'))}</button>`}</div>${r.program ? '' : field(x.key, t('pdesk.sayWhatsNext'), o, 'reply')}`;
+      body = reply ? `<div class="i-back">${reply}</div>` : '';
+      if (!r.program) say = field(x.key, t('pdesk.sayWhatsNext'), o, 'reply');
+      foot = `<span></span>${r.program ? '' : `<button class="dk-lk" data-dk="chat" data-dk-key="${K}" data-dk-last="1">${esc(t('pdesk.readInChat'))}</button>`}`;
     }
   }
   const ring = o.focus === x.key ? ' dk-focus' : '';
   const chat = chatKeyOf(x);
-  return `<article class="dk-card${ring}" data-dk-card="${esc(x.key)}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${cardHead(x, o, tag, chat)}${body}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</article>`;
+  const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}</div>${x.title ? `<div class="dk-ttl">${esc(x.title)}</div>` : ''}</div></div>`;
+  const footer = foot && foot !== '<span></span>' ? `<div class="dk-foot">${foot}</div>` : '';
+  return `<article class="dk-card${ring}" data-dk-card="${K}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${callLead(x, o)}<div class="i-in">${head}${body}${say}${footer}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div></article>`;
 }
 
 /** A call answered from here: one quiet line, what was sent. */

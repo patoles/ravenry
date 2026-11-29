@@ -113,6 +113,51 @@ level up (2026-11-12, the phonenotes2 walk):
   goes one step up (the code typed or the Pair question to the camera) and
   leaves from the camera.
 
+### The Desk's call cards
+
+Each of Your calls is one card (the cards picture I with the reply box D,
+picked 2026-11-29 after "Maybe we can use the occasion to improve its
+design, its a bit too simple now"; `hub/public/desk-view.js` callCard,
+`app.css` under `.dk-card`). Ready to accept cards, Trace and the Live
+screen are not these cards and stay as they were.
+
+- **The band it leads with** (`.i-lead`): the kind of call in orange with
+  its mark (Question, Pick a picture, May it run this?, Plan gate, Choice
+  in its tab, Your draft, Back to you, Needs you for any other checkpoint);
+  its piece of work's progress, "Step 3 of 4 · 1 of 2 proven", or "No
+  piece of work" for a session or program with none; how long it has
+  waited, "new" (orange) under a minute, else "waiting 54 min" (white);
+  under them, when its plan has steps, a bar of one segment a step, green
+  done, orange the current one.
+- **Then** the project, the bold headline, its title grey under it, and
+  the question at 20 px. Newest first, as before. A tap on the card's
+  text (the band too) opens its chat, as before (`CHAT_TEXT`).
+- **The answers are rows**, 58 px high: a key tile (A, B, C...), the
+  answer's words, a chevron. A pick's rows have the picture beside the
+  letter, its name and what it does: a tap on the picture compares (the
+  board's viewer, or the app's compare screen), a tap on the row picks.
+  Approve and Send are blue rows with a mark in their tile, Deny and Clear
+  quiet rows. A plan gate's choices are rows like the others (none blue).
+  A command sits in its dark box with where it runs over it. The draft is
+  in a frame of its own; back to you, the last reply behind an orange bar.
+- **The reply box (D)**: a field that grows from one line to four, then
+  scrolls inside; a faint arrow that turns into the blue Send once there
+  are words; the well a touch lighter while it is typed in; no ring, no
+  outline. Enter sends (`enterkeyhint="send"`). It takes no new line, on
+  the phone or anywhere: Enter always sends, a keyboard that inserts a
+  line break instead sends too, and words pasted on several lines become
+  one line, so what reaches a session's prompt is one line as before.
+- **Typing goes on through the board's refreshes.** While a card's field
+  has the focus the Desk holds its draws (the same field keeps the words,
+  the focus and the caret); once it lets go the Desk draws what came, and
+  the field is drawn with its words, its blue arrow and its height from
+  the start (`dk.drafts`, app.js deskGrow).
+
+`apps/phone/tools/desk-web-check.mjs` checks the band's words and bar, the
+keyed rows answering, the pick's rows (the picture compares, the row
+picks), the field growing and its arrow waking, no outline, words on one
+line, and typing kept across board refreshes.
+
 ### Trace on the phone
 
 What a session did, read only (the trace picture A, picked 2026-11-28,
