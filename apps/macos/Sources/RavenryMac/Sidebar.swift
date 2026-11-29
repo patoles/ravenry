@@ -135,7 +135,14 @@ final class SidebarView: Flipped {
         }
         let footH: CGFloat = footTall ? 54 : 34
         foot.frame = NSRect(x: pad, y: bounds.height - 10 - footH, width: inner, height: footH)
-        let navH = navStack?.fittingSize.height ?? 0
+        // The pages at their full height, unless the needs-you hint would not fit whole in the list above them (ONB-003:
+        // inside its region down to 720 x 480): then they give up that room and scroll in theirs.
+        let navFull = navStack?.fittingSize.height ?? 0
+        var navH = navFull
+        if let h = needsYouHint, h.window != nil {
+            let keep = (h.frame.height > 0 ? h.frame.height : h.fittingSize.height) + 8
+            navH = min(navFull, max(foot.frame.minY - 12 - 12 - y - keep, min(navFull, 72)))
+        }
         nav.frame = NSRect(x: pad, y: foot.frame.minY - 12 - navH, width: inner, height: navH)
         let listH = max(0, nav.frame.minY - 12 - y)
         list.frame = NSRect(x: pad - 4, y: y, width: inner + 8, height: listH)
@@ -654,8 +661,24 @@ final class SidebarView: Flipped {
         line.frame = NSRect(x: 0, y: 0, width: nav.bounds.width, height: 1)
         line.autoresizingMask = [.width]
         nav.addSubview(line)
-        nav.addSubview(s)
-        pinEdges(s, nav)
+        // In a scroll of their own: at their full height it never moves; on a window too short for them and the
+        // needs-you hint (layout()) they scroll.
+        let sc = NSScrollView()
+        sc.drawsBackground = false
+        sc.hasVerticalScroller = true
+        sc.autohidesScrollers = true
+        sc.scrollerStyle = .overlay
+        sc.horizontalScrollElasticity = .none
+        let doc = Flipped()
+        doc.translatesAutoresizingMaskIntoConstraints = false
+        doc.addSubview(s)
+        sc.documentView = doc
+        NSLayoutConstraint.activate([doc.leadingAnchor.constraint(equalTo: sc.contentView.leadingAnchor),
+                                     doc.trailingAnchor.constraint(equalTo: sc.contentView.trailingAnchor),
+                                     doc.topAnchor.constraint(equalTo: sc.contentView.topAnchor)])
+        pinEdges(s, doc)
+        nav.addSubview(sc)
+        pinEdges(sc, nav)
         navStack = s
     }
 
