@@ -352,7 +352,10 @@ check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
   check('desk draft: other words than the prompt holds are refused, nothing pressed', changed.status === 409 && /changed/.test(changed.body.error) && R.log().length === 0, changed.text);
   const sent = await post('/api/desk/draft', { projectId: 'docs', surfaceId: R.sf, act: 'send', draft: 'make the intro shorter' });
   check('desk draft: Send', sent.status === 200 && sent.body.sent === 'make the intro shorter', sent.text);
-  check('desk draft: the session got Enter on the draft, as typed', JSON.stringify(R.log()) === JSON.stringify([{ submitted: 'make the intro shorter' }]), JSON.stringify(R.log()));
+  // The hub answers once the daemon took the Enter; the session reads it a moment later in its own process, so wait
+  // for it there (as the replies do), then hold it to exactly that one line.
+  const sentLog = await until(async () => { const l = R.log(); return l.length ? l : null; });
+  check('desk draft: the session got Enter on the draft, as typed', JSON.stringify(sentLog) === JSON.stringify([{ submitted: 'make the intro shorter' }]), JSON.stringify(R.log()));
   const c = await deskRow(C.sf, (x) => x.draft === 'throw this away');
   const cl = await post('/api/desk/draft', { projectId: 'docs', surfaceId: C.sf, act: 'clear', draft: c && c.draft });
   const clog = C.log();
@@ -379,7 +382,8 @@ check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
   const md = (await until(async () => { const m = fs.readFileSync(path.join(T, 'docs', 'BRIEF.md'), 'utf8'); return inBrief(m) ? m : null; }, 5000)) || fs.readFileSync(path.join(T, 'docs', 'BRIEF.md'), 'utf8');
   check('make: the plan is in the brief, its checks as Done when steps', inBrief(md), md.slice(-900));
   const line = `Your done-when checks are now in the plan "${mk.body.title}" in BRIEF.md. Prove each one there, with a Proof line under it.`;
-  check('make: the session is told in one line where its checks are, and to prove each there', mk.body.told === true && JSON.stringify(M.log()) === JSON.stringify([{ submitted: line }]), mk.text + ' ' + JSON.stringify(M.log()));
+  const toldLog = await until(async () => { const l = M.log(); return l.length ? l : null; });
+  check('make: the session is told in one line where its checks are, and to prove each there', mk.body.told === true && JSON.stringify(toldLog) === JSON.stringify([{ submitted: line }]), mk.text + ' ' + JSON.stringify(M.log()));
   const again = await post('/api/works/make', { projectId: 'docs', surfaceId: M.sf, checks: ['x'] });
   check('make: a session of a piece of work already is refused', again.status === 409, again.text);
   check('desk: the board logged each act, never the words typed', /desk: a reply typed into ravenry:/.test(boardLog) && /desk: option 3 typed into/.test(boardLog) && /draft sent in/.test(boardLog) && /draft cleared in/.test(boardLog) && !/desk:.*Split it in two/.test(boardLog));
@@ -452,5 +456,7 @@ check('setup/hooks: a dry run on the scratch settings lists the changes', hdry.s
 const hst = await get('/api/setup/hooks');
 check('setup/hooks: status', hst.status === 200 && hst.body.claude.ravenryd.state === 'missing', JSON.stringify(hst.body.claude && hst.body.claude.ravenryd));
 
-console.log(fails ? `\n${fails} failed\n--- board log ---\n${boardLog.slice(-3000)}` : `\nall passed  (scratch: ${T})`);
+console.log(fails ? `\n${fails} failed  (scratch kept: ${T})\n--- board log ---\n${boardLog.slice(-3000)}` : '\nall passed');
+// A passing run leaves nothing behind; a failing one keeps its scratch to look at.
+if (!fails) { try { fs.rmSync(T, { recursive: true, force: true }); } catch { /* gone */ } }
 process.exit(fails ? 1 : 0);
