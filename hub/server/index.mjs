@@ -4822,7 +4822,9 @@ talk.init({
   onChange: () => { wantTick = true; setTimeout(tick, 30); },
   deskText: talkDeskText,
   // The lead never writes into a project, its worktrees or Ravenry's data (its own folder aside).
-  denyDirs: () => [...((reg && reg.projects) || []).map((p) => p.folder), ...worktrees.folders()].filter((f) => f && path.isAbsolute(f)),
+  // (worktrees.folders() gives { folder, projectId }: each one's folder. Its objects here made every say fail with a 500
+  // once a worktree was open, which new work in its own worktree made the usual case.)
+  denyDirs: () => [...((reg && reg.projects) || []).map((p) => p.folder), ...worktrees.folders().map((x) => x.folder)].filter((f) => typeof f === 'string' && path.isAbsolute(f)),
   sandboxProfile: (o) => checker.sandboxProfile(o),
   projectIdOf: (v) => projectIdOf(v),
   createWork: talkCreateWork,

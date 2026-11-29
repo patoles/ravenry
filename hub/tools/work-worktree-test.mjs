@@ -483,6 +483,9 @@ check('live, Start it from a talk: started in its own worktree and branch, named
 const k2 = await until(async () => workers().find((x) => fs.realpathSync(x.cwd) === WT2) || null);
 const v2 = await until(async () => { const w = await workBy(ti.work.id); return w && w.worktree && w.worktree.own ? w : null; });
 check('live, Start it: its session runs in the worktree; the work says where it runs', !!k2 && !!v2 && v2.worktree.folder === WT2, JSON.stringify(v2 && v2.worktree));
+// Talk goes on while a worktree is open (its folder denied to the lead, as a project's).
+const say2 = await call('POST', '/api/talk/say', { text: 'And what comes after the herons?' });
+check('live: Talk takes the next message while a worktree is open', say2.status === 200, say2.text);
 // Stopped, its worktree can be thrown away.
 execFileSync(BIN, ['close', '--socket', SOCK, k2.pane], { env: DENV });
 const tb = fs.readFileSync(BRIEF, 'utf8');

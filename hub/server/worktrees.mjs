@@ -27,7 +27,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
 import os from 'node:os';
-import { RAVENRY_HOME, assertDataWrite, isTestEnv, inRepoTmp } from './home.mjs';
+import { RAVENRY_HOME, REPO_TMP, assertDataWrite, isTestEnv, inRepoTmp, testData } from './home.mjs';
 
 export const FILE = path.join(RAVENRY_HOME, 'worktrees.json');
 const GIT_MS = 15000;
@@ -97,11 +97,14 @@ export function slug(s) {
   return String(s || '').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').replace(/[\s_]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 }
 
+const scratchOnly = () => isTestEnv() || testData();
 function testRepo(repo) {
   const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
   const r = real(repo);
   const under = (dir) => { const x = path.relative(real(dir), r); return !!x && !x.startsWith('..') && !path.isAbsolute(x); };
-  return inRepoTmp(r) || under(os.tmpdir()) || under('/tmp') || under('/private/tmp');
+  // The checkout's own .tmp too, where the app's harness keeps its boards and their projects.
+  // macOS's own temporary folders (/var/folders) whatever TMPDIR the board was started with.
+  return inRepoTmp(r) || [os.tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders', path.join(path.dirname(path.dirname(REPO_TMP)), '.tmp')].some(under);
 }
 
 // Makes the branch and its worktree for a session in `folder` (a git work
@@ -114,12 +117,13 @@ export async function create(folder, { name = null } = {}) {
   // The main work tree, even when the folder is itself a linked worktree.
   const common = await git(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   const repo = common.ok && path.basename(common.out.trim()) === '.git' ? path.dirname(common.out.trim()) : top.out.trim();
-  // A test only ever makes a worktree of a scratch repository: inside a
-  // .tmp test folder whose repository is that folder's own, or in the
-  // system's temporary folders. On 2026-11-07 a test asked for one in a
-  // folder of .tmp that had no repository of its own, and git found this
-  // source tree's, so the worktree landed beside the real checkout.
-  if (isTestEnv() && !testRepo(repo)) return { ok: false, status: 409, error: `A test makes worktrees of scratch repositories only, not of ${repo}.` };
+  // A test, or a board on scratch data (the app's harness, the demo boards),
+  // only ever makes a worktree of a scratch repository: inside a .tmp test
+  // folder whose repository is that folder's own, or in the system's
+  // temporary folders. On 2026-11-07 a test asked for one in a folder of
+  // .tmp that had no repository of its own, and git found this source
+  // tree's, so the worktree landed beside the real checkout.
+  if (scratchOnly() && !testRepo(repo)) return { ok: false, status: 409, error: `A test makes worktrees of scratch repositories only, not of ${repo}.` };
   const head = await git(repo, ['rev-parse', '--verify', 'HEAD']);
   if (!head.ok) return { ok: false, status: 409, error: 'The repository has no commit yet, so there is nothing to branch from.' };
   const br = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD'], { okCodes: [0, 1] });
@@ -390,7 +394,7 @@ export async function probe(folder) {
   if (!top.ok) return { ok: false, reason: 'nogit', error: 'Its folder is not in a git repository.' };
   const common = await git(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   const repo = common.ok && path.basename(common.out.trim()) === '.git' ? path.dirname(common.out.trim()) : top.out.trim();
-  if (isTestEnv() && !testRepo(repo)) return { ok: false, reason: 'test', error: `A test makes worktrees of scratch repositories only, not of ${repo}.` };
+  if (scratchOnly() && !testRepo(repo)) return { ok: false, reason: 'test', error: `A test makes worktrees of scratch repositories only, not of ${repo}.` };
   const head = await git(repo, ['rev-parse', '--verify', 'HEAD']);
   if (!head.ok) return { ok: false, reason: 'nocommit', error: 'The repository has no commit yet.' };
   const br = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD'], { okCodes: [0, 1] });
