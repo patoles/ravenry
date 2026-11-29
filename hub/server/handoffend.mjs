@@ -1,5 +1,5 @@
 // The old session of a hand-off ends once its fresh session has started
-// (2026-11-29, Simon: "End it now, and from now on end the old session once
+// (2026-11-29, the person: "End it now, and from now on end the old session once
 // the new one has started"). Before, the old one stayed open by design and
 // idled for ever, still listed as running, holding its background shells.
 //

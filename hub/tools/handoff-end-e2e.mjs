@@ -1,5 +1,5 @@
 // The old session of a hand-off ends once its fresh session has started
-// (2026-11-29, Simon: "End it now, and from now on end the old session once
+// (2026-11-29, the person: "End it now, and from now on end the old session once
 // the new one has started"), end to end on a test board (:4668) whose cmux
 // is tools/fake-cmux.mjs and whose ps is tools/stub-ps.mjs, with a scratch
 // RAVENRY_HOME, fake transcripts and a fake brief. Each old session's

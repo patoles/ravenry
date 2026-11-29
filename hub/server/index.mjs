@@ -3097,7 +3097,7 @@ function autoStarts(workspaces, cmuxOk) {
 }
 
 // The old session ends once its fresh session has started (2026-11-29,
-// Simon: "End it now, and from now on end the old session once the new one
+// the person: "End it now, and from now on end the old session once the new one
 // has started"). server/handoffend.mjs decides from the marker and both
 // sessions' hook events; here, every tick, a resumed hand-off whose fresh
 // session has taken its first turn ends its old session the way Move here
