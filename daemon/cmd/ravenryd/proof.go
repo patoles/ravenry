@@ -2,7 +2,8 @@ package main
 
 // ravenry proof: the checker of a piece of work records the proof of one of
 // its done-when checks (docs/CHECKER.md): pass, fail, or unproven (it could
-// not prove it, or only the person can, by hand). One typed record per call,
+// not prove it, or only the person can, by hand). And `ravenry proof show
+// ID`: the worker a failure was sent back to (step 5) reads that proof whole. One typed record per call,
 // bound to the check and to the commit of the folder it runs in. The hub
 // takes it only from the pane named that piece of work's checker (the
 // caller's pane as `ravenryd peer` judges it, never one the request names),
@@ -13,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -31,7 +33,11 @@ func cmdProof(in []string) error {
 	if err != nil {
 		return err
 	}
-	usage := errors.New(`usage: ravenry proof pass|fail|unproven --check N --kind picture|flow|test|number|hand --reason "WHAT YOU SAW" [--shot FILE] [--out FILE] [--cmd "..."] [--exit N] [--before P/F --after P/F] [--value N --unit U --limit N] [--ask "..."] [--record FILE]`)
+	usage := errors.New(`usage: ravenry proof pass|fail|unproven --check N --kind picture|flow|test|number|hand --reason "WHAT YOU SAW" [--shot FILE] [--out FILE] [--cmd "..."] [--exit N] [--before P/F --after P/F] [--value N --unit U --limit N] [--ask "..."] [--record FILE]
+       ravenry proof show ID [--output]`)
+	if len(a.pos) == 2 && a.pos[0] == "show" {
+		return proofShow(a.pos[1], a.bools["output"], a.g.json)
+	}
 	if len(a.pos) != 1 {
 		return usage
 	}
@@ -185,6 +191,130 @@ func cmdProof(in []string) error {
 	fmt.Printf("%s: check %d \"%s\" of \"%s\" is %s. On the person's Desk beside the worker's lines.\n", r.ID, r.N, r.Check, r.Work, r.Verdict)
 	if r.Verdict == "failed" && verdict == "proven" {
 		fmt.Println("Taken as failed: " + r.Reason)
+	}
+	return nil
+}
+
+// ravenry proof show ID: one proof record whole, as the hub keeps it: the
+// check, the verdict and what the checker saw, how it ran (the command, the
+// exit, the commit), its evidence (tests before and after, the number, the
+// flow's steps), the person's word, and where its output and pictures are
+// (`--output` prints the output too). The hub serves it only to a pane of
+// that piece of work's own sessions or its checker, or to the person.
+func proofShow(id string, withOutput, asJSON bool) error {
+	var r struct {
+		ID       string         `json:"id"`
+		Record   map[string]any `json:"record"`
+		Check    string         `json:"check"`
+		N        int            `json:"n"`
+		Work     string         `json:"work"`
+		Project  string         `json:"project"`
+		Output   string         `json:"output"`
+		Pictures []string       `json:"pictures"`
+	}
+	if err := hubCall("GET", "/api/works/proof/show?id="+url.QueryEscape(id), nil, &r); err != nil {
+		return err
+	}
+	if asJSON {
+		return printJSON(r)
+	}
+	rec := r.Record
+	s := func(k string) string { v, _ := rec[k].(string); return v }
+	verdict := s("verdict")
+	if p, ok := rec["person"].(map[string]any); ok {
+		if v, _ := p["verdict"].(string); v != "" {
+			who := "the person says " + map[string]string{"proven": "proven", "failed": "not right"}[v]
+			if o, _ := p["override"].(bool); o {
+				who = "the person says it is not a real failure"
+			}
+			verdict += " (" + who + ")"
+		}
+	}
+	fmt.Printf("%s: check %d %q of %q in %s\n", r.ID, r.N, r.Check, r.Work, r.Project)
+	fmt.Printf("  %s, %s: %s\n", verdict, s("kind"), s("reason"))
+	if m, ok := rec["method"].(map[string]any); ok {
+		if c, _ := m["cmd"].(string); c != "" {
+			fmt.Printf("  ran: %s\n", c)
+		}
+	}
+	if run, ok := rec["run"].(map[string]any); ok {
+		var bits []string
+		if e, ok := run["exit"].(float64); ok {
+			bits = append(bits, fmt.Sprintf("exit %d", int(e)))
+		}
+		if sec, ok := run["seconds"].(float64); ok {
+			bits = append(bits, fmt.Sprintf("%g s", sec))
+		}
+		if len(bits) > 0 {
+			fmt.Printf("  %s\n", strings.Join(bits, ", "))
+		}
+	}
+	if c := s("commit"); c != "" {
+		b := s("branch")
+		if b != "" {
+			b = " on " + b
+		}
+		fmt.Printf("  at commit %s%s\n", c, b)
+	}
+	if t, ok := rec["tests"].(map[string]any); ok {
+		for _, k := range []string{"before", "after"} {
+			if x, ok := t[k].(map[string]any); ok {
+				p, _ := x["passed"].(float64)
+				f, _ := x["failed"].(float64)
+				fmt.Printf("  tests %s the change: %d passed, %d failed\n", k, int(p), int(f))
+			}
+		}
+	}
+	if n, ok := rec["number"].(map[string]any); ok {
+		v, _ := n["value"].(float64)
+		u, _ := n["unit"].(string)
+		line := fmt.Sprintf("  measured %g %s", v, u)
+		if l, ok := n["limit"].(float64); ok {
+			op, _ := n["op"].(string)
+			line += fmt.Sprintf(" against %s %g %s", op, l, u)
+		}
+		fmt.Println(strings.TrimRight(line, " "))
+	}
+	if f, ok := rec["flow"].(map[string]any); ok {
+		steps, _ := f["steps"].([]any)
+		for i, x := range steps {
+			st, _ := x.(map[string]any)
+			text, _ := st["text"].(string)
+			okv, _ := st["ok"].(bool)
+			mark := "ok"
+			if !okv {
+				mark = "FAILED"
+			}
+			line := fmt.Sprintf("  step %d %s: %s", i+1, mark, text)
+			if saw, _ := st["saw"].(string); saw != "" {
+				line += " (saw: " + saw + ")"
+			}
+			fmt.Println(line)
+		}
+	}
+	for _, k := range []string{"reading", "compare", "ask"} {
+		if v := s(k); v != "" {
+			fmt.Printf("  %s: %s\n", k, v)
+		}
+	}
+	if p, ok := rec["person"].(map[string]any); ok {
+		if note, _ := p["note"].(string); note != "" {
+			fmt.Printf("  the person's note: %s\n", note)
+		}
+	}
+	for _, f := range r.Pictures {
+		fmt.Printf("  picture: %s\n", f)
+	}
+	if r.Output != "" {
+		fmt.Printf("  output: %s\n", r.Output)
+		if withOutput {
+			raw, err := os.ReadFile(r.Output)
+			if err != nil {
+				return fmt.Errorf("its output: %v", err)
+			}
+			fmt.Println()
+			os.Stdout.Write(raw)
+		}
 	}
 	return nil
 }

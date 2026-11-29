@@ -13,7 +13,9 @@
 // - then, by <FAKE_DIR>/mode: "prove" waits for <FAKE_DIR>/go and records
 //   a proof of each check (`ravenry proof pass --check N`) and ends; "budget"
 //   says it used more tokens than its budget and waits to be stopped;
-//   "slow" says a little and waits for <FAKE_DIR>/go before proving;
+//   "slow" says a little and waits for <FAKE_DIR>/go before proving; the
+//   checks listed in <FAKE_DIR>/fail it fails instead (a driven flow that
+//   stopped at its third step, with its output), a new failure each run;
 // - stream-json on standard output, as `claude -p --output-format
 //   stream-json` writes it: the messages with their usage, then the result.
 //
@@ -74,9 +76,20 @@ if (mode === 'partial') {
   checks = checks.filter((c) => some.includes(c));
 } else for (let i = 0; i < 600 && !fs.existsSync(go); i++) await sleep(100);
 rec.steps.proofs = [];
+// <FAKE_DIR>/fail: the checks it fails (their numbers), a driven flow whose third step found no Settings row,
+// with its output; the others it proves. Each run's reason says its run number, so each failure is a new one.
+const fails = (() => { try { return fs.readFileSync(path.join(DIR, 'fail'), 'utf8').trim().split(/\s+/).map(Number).filter(Boolean); } catch { return []; } })();
 for (const c of checks) {
-  const r = spawnSync(process.env.RAVENRYD, ['proof', 'pass', '--check', String(c), '--kind', 'test', '--reason', `check ${c} holds in the checker's copy`, '--before', '10/1', '--after', '11/0', '--cmd', 'npm test', '--exit', '0', '--seconds', '3'], { encoding: 'utf8', timeout: 20000 });
-  rec.steps.proofs.push({ check: c, code: r.status, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() });
+  let argv;
+  if (fails.includes(c)) {
+    const log = path.join(process.cwd(), `flow-${n}-${c}.log`);
+    try { fs.writeFileSync(log, `run ${n}: step 1 ok\nrun ${n}: step 2 ok\nrun ${n}: step 3 no Settings row\n`); } catch { /* its copy */ }
+    const flow = path.join(process.cwd(), `flow-${n}-${c}.json`);
+    try { fs.writeFileSync(flow, JSON.stringify({ flow: { steps: [{ text: 'Open the app', ok: true }, { text: 'Tap Projects', ok: true }, { text: 'Tap Settings', ok: false, saw: 'no Settings row' }] } })); } catch { /* its copy */ }
+    argv = ['proof', 'fail', '--check', String(c), '--kind', 'flow', '--reason', `Step 3 of 3 (run ${n}): no Settings row, the screen stayed on Projects`, '--record', flow, '--out', log, '--cmd', 'node flows/settings.mjs', '--exit', '1', '--seconds', '4.2'];
+  } else argv = ['proof', 'pass', '--check', String(c), '--kind', 'test', '--reason', `check ${c} holds in the checker's copy`, '--before', '10/1', '--after', '11/0', '--cmd', 'npm test', '--exit', '0', '--seconds', '3'];
+  const r = spawnSync(process.env.RAVENRYD, argv, { encoding: 'utf8', timeout: 20000 });
+  rec.steps.proofs.push({ check: c, code: r.status, out: (r.stdout || '').trim(), err: (r.stderr || '').trim(), failed: fails.includes(c) });
 }
 save();
 if (mode === 'partial') { out({ type: 'assistant', message: { id: 'msg2', usage: { input_tokens: 30000, cache_creation_input_tokens: 8000, output_tokens: 1400 }, content: [{ type: 'text', text: 'Taking the next check.' }] } }); while (!fs.existsSync(go)) await sleep(200); }

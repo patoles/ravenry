@@ -64,6 +64,7 @@ import * as planrun from './planrun.mjs';
 import * as works from './works.mjs';
 import * as proofs from './proofs.mjs';
 import * as checker from './checker.mjs';
+import * as sendback from './sendback.mjs';
 import * as checkdrafts from './checkdrafts.mjs';
 import * as sessionnext from './sessionnext.mjs';
 import * as sofar from './sessionsofar.mjs';
@@ -1613,10 +1614,13 @@ async function tick() {
     const cpView = checkpointsView(projects);
     let workList = [];
     const ckOn = checker.settingsOf(settings).on;
-    try { workList = works.finish(workPass, cpView, { checker: { on: ckOn, viewOf: (id) => checker.viewOf(id, { now }) } }); } catch (e) { console.error('works:', e.message); }
+    try { workList = works.finish(workPass, cpView, { checker: { on: ckOn, viewOf: (id) => checker.viewOf(id, { now }) }, back: (id, checks) => sendback.viewOf(id, checks) }); } catch (e) { console.error('works:', e.message); }
     // The checker (server/checker.mjs, docs/CHECKER.md step 3): only while its setting is on does a run start;
     // off, a run left is stopped. It works beside the tick (a clone, a pane), never holding it up.
     if (ckOn || checker.summary(settings).running || checker.summary(settings).queued) checkerTick(workList, settings, projects);
+    // Back to the worker (server/sendback.mjs, step 5): a failure goes back to the work's own worker session, up to
+    // its rounds, then waits for the person; with the checker off nothing goes back by itself. Beside the tick too.
+    sendback.tick(workList, { on: ckOn, onSince: settings.checkerOnAt || null, now }).catch((e) => console.error('sendback:', e.message));
     // The sidebar, ready to draw (server/sidebar.mjs): its sections, rows and
     // order. Built before the Desk, which takes every group and count from it.
     sidebar.withGroups(projects);
@@ -4509,14 +4513,34 @@ checker.init({
   hubUrl: () => `http://127.0.0.1:${PORT}`,
   onChange: () => { wantTick = true; setTimeout(tick, 30); },
   attach: (id, x) => works.attach(id, x),
-  // One line typed into the worker's live session (the composer's way in), never while it works.
-  tell: async (id, text) => {
-    const at = works.where(id);
-    const sf = works.liveSession(id);
-    if (!at || !sf) return { ok: false };
-    return sendMessage({ projectId: at.projectId, surfaceId: sf, text, by: 'checker' });
-  },
+  // One line typed into the worker's live session (the composer's way in).
+  tell: (id, text) => tellWorker(id, text),
 });
+sendback.init({
+  tell: (id, text) => tellWorker(id, text),
+  headOf: (w) => proofs.headOf(workFolder(w)),
+  onChange: () => { wantTick = true; setTimeout(tick, 30); },
+});
+
+// One line the hub types into a piece of work's worker (the checker's "commit
+// your work", a failure sent back, the person's note on it): only into the
+// session the work runs in now (its newest live session of its own, never one
+// handed off), never its checker's session nor any pane that ever checked,
+// through the composer's way in (sendMessage: typed while it works, as the
+// person's words would be, and never mixed with the person's own draft).
+// { ok, surfaceId, delivered } or { ok: false, error }.
+async function tellWorker(id, text) {
+  const at = works.where(id);
+  const sf = works.liveSession(id);
+  if (!at || !sf) return { ok: false, error: 'its worker has no live session' };
+  const view = (snapshot.works || []).find((w) => w.id === id);
+  const e = view && (view.sessions || []).find((x) => x.surfaceId === sf);
+  if (!e || e.how === 'checker' || !e.mine || !e.live) return { ok: false, error: 'its live session is not its worker' };
+  const pane = paneOfSurface(sf);
+  if (pane && (proofs.checkerOf(pane) || checker.byPane(pane))) return { ok: false, error: 'that session is a checker, never typed into' };
+  const r = await sendMessage({ projectId: at.projectId, surfaceId: sf, text, by: 'checker' });
+  return r.ok ? { ok: true, surfaceId: sf, delivered: r.delivered } : { ok: false, error: r.error || 'nothing was typed' };
+}
 
 // A piece of work's worker folder: its worktree, else its project's.
 function workFolder(w) {
@@ -4562,6 +4586,8 @@ async function checkerSettingWrite(req, res) {
   }
   const patch = {};
   if ('on' in body) patch.checkerOn = body.on;
+  // When it was turned on: a failure said before it is not sent back by itself (server/sendback.mjs).
+  if (body.on === true && !checker.settingsOf((registry.load() || reg).settings || {}).on) patch.checkerOnAt = new Date().toISOString();
   if ('model' in body) patch.checkerModel = body.model;
   if ('minutes' in body) patch.checkerMinutes = body.minutes;
   if ('tokens' in body) patch.checkerTokens = body.tokens;
@@ -4647,6 +4673,57 @@ async function worksWrite(req, res, p) {
       checkerTick(snapshot.works || [], reg.settings);
       return sendJson(res, 200, { ok: true, run: r.id, state: r.state, model: r.model });
     }
+    // Back to the worker (docs/CHECKER.md step 5, server/sendback.mjs): the person's answers on a failed check,
+    // in place on the Mac and the phone. `act`: send (Send back again after the rounds, or Send it back with the
+    // checker off: a round of the person's, typed into its worker with the note), note (Add a note for it: typed
+    // into the worker that has it), drop (Drop this check: the person changes what was frozen, recorded), keep
+    // (bring a dropped check back), override (Not a real failure: the person's word on the record, which keeps
+    // the checker's verdict and its history). Never an Accept: only proven work is accepted.
+    if (act === 'back') {
+      const c = (view.checks || []).find((x) => x.frozen && x.key === String(body.check || ''));
+      if (!c) return sendJson(res, 404, { error: 'That check is not one of its done-when checks.' });
+      const what = String(body.act || '');
+      const note = body.note == null ? '' : String(body.note).replace(/\s+/g, ' ').trim().slice(0, 1000);
+      const failed = !!(c.proof && c.proof.verdict === 'failed');
+      if (what === 'send') {
+        if (!failed) return sendJson(res, 409, { error: 'That check has not failed, so there is nothing to send back.' });
+        const r = await sendback.sendAgain(view, c.key, { note: note || null });
+        console.log(`works: "${plan.title}" in ${project.name}: "${c.text}" sent back to its worker by the person, round ${r.n} (${by})`);
+        wantTick = true; setTimeout(tick, 30);
+        return sendJson(res, 200, { ok: true, round: r.n, typed: !!r.typed, error: r.typed ? null : r.error });
+      }
+      if (what === 'note') {
+        if (!note) return sendJson(res, 400, { error: 'Type the note first.' });
+        const e = await sendback.addNote(view, c.key, note);
+        console.log(`works: "${plan.title}" in ${project.name}: the person's note on "${c.text}" ${e.typed ? 'typed into its worker' : `kept, typed once its worker's prompt is free (${e.error})`} (${by})`);
+        wantTick = true; setTimeout(tick, 30);
+        return sendJson(res, 200, { ok: true, typed: e.typed, error: e.error });
+      }
+      if (what === 'drop') {
+        if (c.state === 'dropped') return sendJson(res, 409, { error: 'That check is dropped already.' });
+        if (!gates.dropCheck(at.file, plan, c.key, { by, note: note || null })) return sendJson(res, 409, { error: 'That check was not frozen with the work, so it cannot be dropped.' });
+        const told = await sendback.tellResolved(view, c.key, sendback.dropLine(c.text));
+        console.log(`works: "${plan.title}" in ${project.name}: "${c.text}" dropped by the person${told ? ', its worker told' : ''} (${by})`);
+        wantTick = true; setTimeout(tick, 30);
+        return sendJson(res, 200, { ok: true, dropped: true, told });
+      }
+      if (what === 'keep') {
+        if (!gates.keepCheck(at.file, plan, c.key)) return sendJson(res, 409, { error: 'That check is not dropped.' });
+        console.log(`works: "${plan.title}" in ${project.name}: "${c.text}" brought back by the person (${by})`);
+        wantTick = true; setTimeout(tick, 30);
+        return sendJson(res, 200, { ok: true, dropped: false });
+      }
+      if (what === 'override') {
+        if (!failed) return sendJson(res, 409, { error: 'That check has not failed.' });
+        const head = proofs.headOf(workFolder(view), { fresh: true });
+        const rec = proofs.prove(id, c.key, { verdict: 'proven', note, by, commit: head, override: true });
+        const told = await sendback.tellResolved(view, c.key, sendback.realLine(c.text));
+        console.log(`works: "${plan.title}" in ${project.name}: "${c.text}" is not a real failure, says the person${told ? ', its worker told' : ''} (${by})`);
+        wantTick = true; setTimeout(tick, 30);
+        return sendJson(res, 200, { ok: true, proof: proofs.viewOf(rec, { head }), told });
+      }
+      return sendJson(res, 400, { error: 'Send it back, add a note, drop the check, or say it is not a real failure.' });
+    }
     // The person names a pane the checker of this piece of work (or, with no
     // pane, no pane): only from it does `ravenry proof` write its records.
     // A pane of its own sessions never checks it.
@@ -4704,6 +4781,32 @@ async function worksProof(req, res) {
   console.log(`works: "${view.title}" in ${view.projectName}: the checker (${caller}) says "${c.text}" is ${rec.verdict} (${rec.kind})`);
   wantTick = true; setTimeout(tick, 30);
   return sendJson(res, 200, { ok: true, id: rec.id, check: c.text, n: frozen.indexOf(c) + 1, verdict: rec.verdict, reason: rec.reason, work: view.title });
+}
+
+// One proof record whole, for `ravenry proof show <id>` (docs/CHECKER.md
+// step 5): the worker a failure was sent back to reads what the checker ran
+// and saw. Open to programs, but only from a pane of that piece of work's
+// own sessions or its checker's (the caller's pane as `ravenryd peer` judges
+// it); from outside every pane, only the person.
+//   GET /api/works/proof/show?id=<proof>  { record, check, n, work, project, output (its file), pictures (their files) }
+async function worksProofShow(req, res, url) {
+  const f = proofs.byId(String(url.searchParams.get('id') || ''));
+  if (!f) return sendJson(res, 404, { error: 'No such proof.' });
+  const view = (snapshot.works || []).find((w) => w.id === f.work);
+  if (!view) return sendJson(res, 404, { error: 'The piece of work of this proof is no longer on the board.' });
+  const caller = (await person.callerPane(req, term.ravenryBin())).pane;
+  if (caller) {
+    const mine = (view.sessions || []).some((x) => paneOfSurface(x.surfaceId) === caller) || proofs.checkerOf(caller) === f.work || (checker.byPane(caller) || {}).work === f.work;
+    if (!mine) return sendJson(res, 403, { error: 'Only the sessions of its piece of work (its worker, its checker) and the person read a proof.' });
+  } else {
+    const who = await person.fromPerson(req, term.ravenryBin(), { daemons: term.ravenryDaemonsHere });
+    if (!who.ok) return sendJson(res, 403, { error: `Only the sessions of its piece of work and the person read a proof. This request was refused: ${who.why}.` });
+  }
+  const frozen = (view.checks || []).filter((c) => c.frozen);
+  const i = frozen.findIndex((c) => c.key === f.rec.check);
+  const output = f.rec.run && f.rec.run.output ? proofs.fileOf(f.work, f.rec.run.output) : null;
+  const pictures = (f.rec.pictures || []).map((rel) => proofs.fileOf(f.work, rel)).filter(Boolean);
+  return sendJson(res, 200, { ok: true, id: f.rec.id, record: f.rec, check: i >= 0 ? frozen[i].text : f.rec.check.slice(f.rec.check.indexOf('|') + 1), n: i + 1, work: view.title, project: view.projectName, output, pictures });
 }
 
 // A piece of work's proof records, whole, and their files: the person's
@@ -5299,6 +5402,7 @@ async function handleRequest(req, res) {
     }
     // A piece of work's proof records and their output and pictures
     // (server/proofs.mjs, docs/CHECKER.md): the person's only.
+    if (req.method === 'GET' && p === '/api/works/proof/show') return worksProofShow(req, res, url);
     if (req.method === 'GET' && (p === '/api/works/proofs' || p === '/api/works/proof/output' || p === '/api/works/proof/picture')) {
       if (await refusedAsPerson(req, res, p)) return;
       return worksProofRead(req, res, p, url);

@@ -11,7 +11,9 @@
 //   the piece of work's own sessions can never be its checker, and a
 //   request from any other pane, or from outside one, is refused;
 // - the person, by hand (POST /api/works/prove, person-only): "Proven by
-//   me" or "Not right", with a note and, from the phone, a photo. The
+//   me" or "Not right", with a note and, from the phone, a photo; or, on a
+//   failure sent back to its worker (step 5, POST /api/works/back), "Not a
+//   real failure" (`person.override`). The
 //   person's word sits on top of the latest record (`person`) and never
 //   erases what the checker said: each one adds to `history`.
 //
@@ -319,7 +321,7 @@ export function addUnproven(work, check, { reason, commit = null, run = null, mo
  * said before), else a new record of kind 'hand'. `commit`: the head the
  * person judged, when known. Returns the record.
  */
-export function prove(work, check, { verdict, note = '', photo = null, by = 'board', commit = null } = {}) {
+export function prove(work, check, { verdict, note = '', photo = null, by = 'board', commit = null, override = false } = {}) {
   if (verdict !== 'proven' && verdict !== 'failed') throw fail(400, 'Proven by me, or Not right.');
   const n = words(note, 1000);
   if (verdict === 'failed' && !n && !photo) throw fail(400, 'Say what is not right, in a few words (or add a photo from the phone).');
@@ -338,7 +340,8 @@ export function prove(work, check, { verdict, note = '', photo = null, by = 'boa
   }
   if (rec.person) rec.history = [...(rec.history || []), { ...rec.person, was: 'person' }];
   else rec.history = [...(rec.history || []), { verdict: rec.verdict, by: (rec.by && rec.by.role) || 'checker', at: rec.at, was: 'record' }];
-  rec.person = { verdict, note: n || null, photo: photoRel, by, at, ...(/^[0-9a-f]{7,40}$/.test(String(commit || '')) ? { commit } : {}) };
+  // `override`: Not a real failure (docs/CHECKER.md step 5), the person's word over a failed verdict, which stays.
+  rec.person = { verdict, note: n || null, photo: photoRel, by, at, ...(/^[0-9a-f]{7,40}$/.test(String(commit || '')) ? { commit } : {}), ...(override ? { override: true } : {}) };
   save(work);
   return rec;
 }
@@ -401,7 +404,7 @@ export function viewOf(rec, { head = null } = {}) {
     number: rec.number ? { value: rec.number.value, unit: rec.number.unit, limit: rec.number.limit, op: rec.number.op, runs: rec.number.runs.length } : null,
     flow: rec.flow ? { steps: rec.flow.steps, failedAt: (() => { const i = rec.flow.steps.findIndex((s) => !s.ok); return i < 0 ? null : i + 1; })() } : null,
     never: !!rec.never,
-    person: p ? { verdict: p.verdict, note: p.note || null, at: p.at, by: p.by || null, photo: !!p.photo } : null,
+    person: p ? { verdict: p.verdict, note: p.note || null, at: p.at, by: p.by || null, photo: !!p.photo, ...(p.override ? { override: true } : {}) } : null,
     history: (rec.history || []).length,
   };
 }

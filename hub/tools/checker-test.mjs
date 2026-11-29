@@ -36,7 +36,25 @@
 // - Check now again with a token budget it passes: stopped, said so, each
 //   check left unproven with why, and each one the person's call;
 // - a folder with changes not committed is not checked (Check now says why);
-// - Checker off again: nothing starts.
+// - back to the worker (step 5): the worker, a Claude Code stand-in at its
+//   prompt (tools/fake-desk-claude.mjs) that logs what is typed into it,
+//   commits; the checker fails check 1 and proves check 2; the failure line
+//   (the check, what the checker saw, the proof and `ravenry proof show`) is
+//   typed at the worker's prompt, round 1 then 2 of 2, each after its next
+//   commit, into its own session only; the worker reads the proof whole from
+//   its pane, another pane may not; after round 2 the new failure is not
+//   typed, it is the person's call; Send back again with a note and Add a
+//   note for it are typed; Not a real failure makes it ready, the checker's
+//   verdict kept, the worker told; Accept accepts;
+// - Checker off: the person's Not right is recorded and shown, nothing typed;
+//   Send it back types it and the work is sent back; then nothing starts.
+//
+// Without a board, on crafted records (server/sendback.mjs): off nothing is
+// typed; a failure from before the checker was turned on is not sent; round
+// 1 and 2 typed, the same failure never twice, nothing while a run goes; the
+// call after round 2; the person's rounds; the rounds end once nothing
+// fails; the person's Not right goes at once; Drop this check (it no longer
+// counts, its failure no longer goes back) and bringing it back.
 import { withStubMachine } from './test-guard.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -105,6 +123,58 @@ try { works.accept(bf, plan, { checker: { id, folder: dir } }); } catch (e) { re
 check('Accept with the checker on, its folder outside git: refused only if a record is not proven (here all proven)', !refused || refused.status === 409);
 const prompt = checker.promptOf({ id: 'cr9', projectName: 'Proj', title: 'Units on the widget', commit: 'a'.repeat(40), branch: null, checks: [k1, k2], budget: { minutes: 30, tokens: 200000 } }, { w: on0, copy: '/data/checks/w-cr9', bin: '/bin/ravenryd', port: 47100 });
 check('the prompt: the checks, the outcome, the limits, its copy and commit; never the worker\'s lines', prompt.includes('1. The widget shows the units picked') && prompt.includes('2. The widget tests pass') && prompt.includes('The widget shows the units') && prompt.includes('No new permission') && prompt.includes('/data/checks/w-cr9') && prompt.includes('a'.repeat(40)) && !prompt.includes('WORKER-SAYS') && prompt.includes("'/bin/ravenryd' proof"));
+
+// ------------------------------------------------------------ back to the worker (step 5), on crafted records
+const sendback = await import('../server/sendback.mjs');
+const told = [];
+sendback.init({ tell: async (wid, text) => { told.push({ wid, text }); return { ok: true, surfaceId: 'ravenry:pworker', delivered: 'now' }; }, headOf: () => null });
+const finB = (on, cv = null) => works.finish(works.build([proj]), [], { checker: { on, viewOf: () => cv }, back: (wid, cs) => sendback.viewOf(wid, cs) }).find((w) => w.id === id);
+const doneRun = (run) => ({ run, state: 'done', modelName: 'Sonnet', minutes: 3, checks: [k1, k2], ahead: 0 });
+const failK1 = (run, why = 'Step 3 of 3: no Settings row') => proofs.add(id, { kind: 'flow', verdict: 'fail', reason: why, flow: { steps: [{ text: 'Open', ok: true }, { text: 'Tap Settings', ok: false, saw: 'no Settings row' }] }, exit: 1 }, { check: k1, by: { pane: 'pc', run } });
+gates.forgetAccept(bf, plan);
+const before = new Date(Date.now() - 2000).toISOString();
+const f1 = failK1('cr3');
+let wb = finB(false);
+await sendback.tick([wb], { on: false, onSince: before });
+check('back, off: a failure is recorded and shown, nothing is typed into the worker', told.length === 0 && wb.back === null && wb.checks[0].proof.state === 'failed');
+await sendback.tick([finB(true, doneRun('cr3'))], { on: true, onSince: new Date(Date.now() + 60000).toISOString() });
+check('back, on: a failure said before the checker was turned on is not sent by itself', told.length === 0);
+await sendback.tick([finB(true, doneRun('cr3'))], { on: true, onSince: before });
+check('back, round 1: the failure line typed into the worker: the check, what the checker saw, its proof and how to read it', told.length === 1 && told[0].wid === id && told[0].text.includes('"The widget shows the units picked": Step 3 of 3: no Settings row') && told[0].text.includes(`(proof ${f1.id}: ravenry proof show ${f1.id})`) && /Fix it, commit, and say done: the checker then runs every check again\. Round 1 of 2\.$/.test(told[0].text), told[0] && told[0].text);
+wb = finB(true, doneRun('cr3'));
+check('back, round 1: the work is sent back, round 1 of 2, on its failed check too', wb.state === 'back' && wb.back.round === 1 && wb.back.of === 2 && wb.back.typed && wb.back.failed === 1 && wb.checks[0].back && wb.checks[0].back.round === 1 && !wb.checks[1].back && /^1 failed: back to its worker at \d\d:\d\d, round 1 of 2$/.test(wb.line), JSON.stringify({ s: wb.state, l: wb.line, b: wb.back }));
+await sendback.tick([wb], { on: true, onSince: before });
+check('back: the same failure is never sent twice', told.length === 1);
+const f2 = failK1('cr4', 'Step 3 of 3 again: no Settings row');
+await sendback.tick([finB(true, { ...doneRun('cr4'), state: 'running' })], { on: true, onSince: before });
+check('back: while its checker runs, nothing goes back', told.length === 1);
+await sendback.tick([finB(true, doneRun('cr4'))], { on: true, onSince: before });
+check('back, round 2: a new failure after the rerun goes back, round 2 of 2', told.length === 2 && told[1].text.includes(f2.id) && /Round 2 of 2\.$/.test(told[1].text), told[1] && told[1].text);
+const f3 = failK1('cr5', 'Still no Settings row');
+await sendback.tick([finB(true, doneRun('cr5'))], { on: true, onSince: before });
+wb = finB(true, doneRun('cr5'));
+check('back, after the last round: nothing typed, the person\'s call with the check and its rounds', told.length === 2 && wb.state === 'you' && wb.back.calls.length === 1 && wb.back.calls[0].check === k1 && wb.back.calls[0].rounds === 2 && wb.back.calls[0].proof === f3.id && wb.checks[0].call === true && wb.line === 'Waiting on you: failed after 2 rounds: The widget shows the units picked', JSON.stringify({ s: wb.state, l: wb.line, c: wb.back && wb.back.calls }));
+const again = await sendback.sendAgain(wb, k1, { note: 'The row is under Advanced' });
+wb = finB(true, doneRun('cr5'));
+check('back: the person sends it back again with a note: typed, round 3 sent by the person, the call gone', told.length === 3 && told[2].text.startsWith('The person sends this failed check back to you') && told[2].text.includes('The person adds: The row is under Advanced.') && /Round 3, sent by the person\.$/.test(told[2].text) && again.n === 3 && wb.state === 'back' && wb.back.calls.length === 0 && wb.back.by === 'person', told[2] && told[2].text);
+await sendback.addNote(wb, k1, 'Look at the menu file');
+check('back: a note the person adds is typed into the worker that has it', told.length === 4 && told[3].text === 'A note from the person on the failed check "The widget shows the units picked": Look at the menu file' && finB(true, doneRun('cr5')).checks[0].back.notes.length === 1);
+proofs.prove(id, k1, { verdict: 'proven', note: 'The flow taps the old menu', override: true });
+wb = finB(true, doneRun('cr5'));
+check('back: Not a real failure is the person\'s word on the record, the checker\'s verdict kept: the check proven, ready', wb.checks[0].proof.state === 'proven' && wb.checks[0].proof.person.override === true && wb.checks[0].proof.checker.verdict === 'failed' && wb.state === 'ready', JSON.stringify({ s: wb.state, p: wb.checks[0].proof }));
+await sendback.tick([wb], { on: true, onSince: before });
+wb = finB(true, doneRun('cr5'));
+check('back: once no check fails, the rounds end', wb.back === null && sendback.rounds(id).every((r) => r.series === 1));
+proofs.prove(id, k2, { verdict: 'failed', note: 'The tests list is empty' });
+await sendback.tick([finB(true, { ...doneRun('cr5'), state: 'running' })], { on: true, onSince: before });
+check('back: the person\'s Not right with the checker on goes back at once, as round 1 of the new rounds', told.length === 5 && told[4].text.startsWith('The person says this check is not right: "The widget tests pass, before and after": The tests list is empty') && /Round 1 of 2\.$/.test(told[4].text), told[4] && told[4].text);
+gates.dropCheck(bf, plan, k2, { by: 'board' });
+wb = finB(true, doneRun('cr5'));
+check('Drop this check: it stays listed as dropped and no longer counts', wb.checks[1].state === 'dropped' && wb.checks[1].dropped && wb.total === 1 && wb.proven === 1 && wb.allProven && finB(false).total === 1, JSON.stringify({ t: wb.total, p: wb.proven, c: wb.checks[1].state }));
+await sendback.tick([wb], { on: true, onSince: before });
+check('a dropped check\'s failure no longer goes back, and its rounds end', told.length === 5 && finB(true, doneRun('cr5')).back === null);
+gates.keepCheck(bf, plan, k2);
+check('a dropped check brought back counts again', finB(false).total === 2);
 
 // ------------------------------------------------------------ live, through a real board and daemon
 const BIN = process.env.RAVENRYD_BIN && path.resolve(process.env.RAVENRYD_BIN);
@@ -178,11 +248,19 @@ const readRun = (n) => { try { return JSON.parse(fs.readFileSync(path.join(FAKE,
 const SOCK = await until(async () => { const n = fs.existsSync(RUN) && fs.readdirSync(RUN).find((x) => x.endsWith('.sock')); return n ? path.join(RUN, n) : null; });
 const panes = () => { try { const j = JSON.parse(execFileSync(BIN, ['list', '--socket', SOCK, '--json'], { env: DENV, encoding: 'utf8' })); return Array.isArray(j) ? j : j.panes || []; } catch { return []; } };
 
-// The worker: a session in a pane, at rest, which the work takes as its primary.
+// The worker: a session in a pane, at rest, which the work takes as its primary: a Claude Code stand-in at its
+// prompt (tools/fake-desk-claude.mjs) that logs each line typed into it. A line naming `ravenry proof show` makes it
+// run that command from its pane, as a worker would, on the last proof id it was given.
 const SID = 'a1a1a1a1-0000-4000-8000-000000000001';
 const hook = (ev) => `printf '%s' '${JSON.stringify({ hook_event_name: ev, session_id: SID, cwd: PROJ, ...(ev === 'SessionStart' ? { source: 'startup', model: 'claude-opus-5-5' } : {}) })}' | '${BIN}' hook --assistant claude >/dev/null 2>&1`;
+const WLOG = path.join(T, 'worker.log');
+const WSTATE = path.join(T, 'worker.json');
+fs.writeFileSync(WLOG, '');
+fs.writeFileSync(WSTATE, JSON.stringify({ said: 'The units are in.', run: { when: 'ravenry proof show pf', argv: ['/bin/sh', '-c', `id=$(grep -o 'ravenry proof show pf[0-9a-z]*' '${WLOG}' | tail -1 | sed 's/.* //'); '${BIN}' proof show "$id"`] } }));
 const workerScript = path.join(T, 'worker.sh');
-fs.writeFileSync(workerScript, [`export RAVENRY_HUB_URL='${base}'`, hook('SessionStart'), `printf '\\033]0;✳ Units\\007'`, 'exec sleep 600'].join('\n') + '\n', { mode: 0o755 });
+fs.writeFileSync(workerScript, [`export RAVENRY_HUB_URL='${base}'`, hook('SessionStart'), `printf '\\033]0;✳ Units\\007'`, `exec '${process.execPath}' '${path.join(ROOT, 'tools', 'fake-desk-claude.mjs')}' '${WSTATE}' '${WLOG}'`].join('\n') + '\n', { mode: 0o755 });
+const typedIn = () => fs.readFileSync(WLOG, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+const submitted = () => typedIn().filter((x) => 'submitted' in x).map((x) => x.submitted);
 const wk = JSON.parse(execFileSync(BIN, ['new', '--socket', SOCK, '--cwd', PROJ, '--name', 'Units', '--label', 'ravenry.session=claude', '--json', '--', '/bin/sh', workerScript], { env: DENV, encoding: 'utf8' }));
 const workerPane = wk.id || wk.pane?.id;
 fs.writeFileSync(path.join(FAKE, 'worker-pane'), workerPane);
@@ -266,7 +344,77 @@ const dirty = await call('POST', '/api/works/check', { id: w0.id });
 check('a folder with changes not committed is not checked', dirty.status === 409 && /not committed \(src\/app\.js\)/.test(dirty.text), dirty.text);
 git('checkout', '--', 'src/app.js');
 
-// Off again: nothing starts.
+// ------------------------------------------------------------ back to the worker (step 5), live
+// The checker fails check 1 (a driven flow stopped at its third step) and proves check 2. Each run's failure goes
+// back to the worker's session, typed at its prompt, round 1 then 2 of 2; the worker reads the proof with `ravenry
+// proof show`; after the second round the failure is the person's call, nothing typed; the person's answers.
+await call('POST', '/api/settings/checker', { tokens: 200000 });
+fs.writeFileSync(path.join(FAKE, 'mode'), 'prove');
+fs.writeFileSync(path.join(FAKE, 'fail'), '1');
+let commits = 0;
+const workerCommits = () => { commits++; fs.writeFileSync(path.join(PROJ, 'src', 'app.js'), `export const units = "C"; // fix ${commits}\n`); git('commit', '-q', '-am', `Fix ${commits}`); return git('rev-parse', 'HEAD'); };
+const nRuns = runFiles().length;
+const c1 = workerCommits();
+const wr1 = await until(async () => { const w = await work(); return w && w.state === 'back' && w.back && w.back.round === 1 && w.back.typed ? w : null; }, 40000);
+const line1 = submitted().find((x) => x.startsWith('The checker failed')) || '';
+const pf1 = (line1.match(/ravenry proof show (pf[0-9a-z]+)/) || [])[1];
+check('live, round 1: the worker said done on a new commit, the checker ran every check again', runFiles().length === nRuns + 1 && (readRun(nRuns + 1) || {}).steps?.proofs?.length === 2, JSON.stringify(readRun(nRuns + 1)?.steps?.proofs));
+check('live, round 1: the failure line is typed at the worker\'s prompt: the check, what the checker saw, its proof and how to read it', !!pf1 && line1.includes('"The widget shows the units picked": Step 3 of 3') && line1.includes('no Settings row') && /Round 1 of 2\.$/.test(line1) && submitted().filter((x) => /^The (checker|person)/.test(x)).length === 1, JSON.stringify(typedIn()));
+check('live, round 1: sent back, round 1 of 2, the check that held proven', !!wr1 && /^1 failed: back to its worker at \d\d:\d\d, round 1 of 2$/.test(wr1.line) && wr1.checks[0].state === 'failed' && wr1.checks[0].back.round === 1 && wr1.checks[1].state === 'proven' && wr1.back.commit === c1.slice(0, 7), JSON.stringify(wr1 && { l: wr1.line, b: wr1.back }) + boardLog.slice(-800));
+check('live: typed into the worker\'s own session, nothing else', /sendback: "Units on the widget" in Live: round 1 typed into its worker ravenry:/.test(boardLog) && [...boardLog.matchAll(/typed into its worker (\S+)/g)].every((m) => m[1] === `ravenry:${workerPane}`), boardLog.match(/sendback:.*$/gm)?.join(' | '));
+const ran = await until(async () => typedIn().find((x) => 'ran' in x) || null, 15000);
+check('live: the worker reads the proof whole from its pane (ravenry proof show)', !!ran && ran.ran === 0 && ran.out.includes(`${pf1}: check 1 "The widget shows the units picked"`) && ran.out.includes('step 3 FAILED: Tap Settings (saw: no Settings row)') && /output: \S+\.log/.test(ran.out) && ran.out.includes('exit 1, 4.2 s'), JSON.stringify(ran));
+const stray = path.join(T, 'stray-show.out');
+execFileSync(BIN, ['new', '--socket', SOCK, '--cwd', T, '--name', 'stray', '--json', '--', '/bin/sh', '-c', `RAVENRY_HUB_URL='${base}' '${BIN}' proof show ${pf1} > '${stray}' 2>&1; echo "EXIT $?" >> '${stray}'; exec sleep 600`], { env: DENV });
+const strayOut = await until(async () => { const t = fs.existsSync(stray) ? fs.readFileSync(stray, 'utf8') : ''; return /EXIT/.test(t) ? t : null; }, 15000);
+check('live: another pane may not read the proof', !!strayOut && /Only the sessions of its piece of work/.test(strayOut) && !/EXIT 0/.test(strayOut), strayOut);
+const asPerson = await call('GET', `/api/works/proof/show?id=${pf1}`);
+check('live: the person reads it from outside every pane', asPerson.status === 200 && asPerson.body.record.verdict === 'failed' && asPerson.body.n === 1, asPerson.text.slice(0, 300));
+
+// Round 2, then the person's call.
+const c2 = workerCommits();
+const wr2 = await until(async () => { const w = await work(); return w && w.state === 'back' && w.back && w.back.round === 2 && w.back.typed ? w : null; }, 40000);
+const line2 = submitted().filter((x) => x.startsWith('The checker failed'))[1] || '';
+check('live, round 2: fixed and done again, every check ran again and the new failure went back, round 2 of 2', !!wr2 && /Round 2 of 2\.$/.test(line2) && !line2.includes(pf1) && wr2.back.commit === c2.slice(0, 7), line2);
+const typed2 = submitted().length;
+workerCommits();
+const wc = await until(async () => { const w = await work(); return w && w.state === 'you' && w.back && w.back.calls.length === 1 ? w : null; }, 40000);
+await sleep(2500);
+check('live, after round 2: the new failure is not typed, it is the person\'s call', !!wc && submitted().length === typed2 && wc.line === 'Waiting on you: failed after 2 rounds: The widget shows the units picked' && wc.checks[0].call === true, JSON.stringify(wc && { l: wc.line, b: wc.back }));
+const sendAgainR = await call('POST', '/api/works/back', { id: w0.id, check: wc.checks[0].key, act: 'send', note: 'The row is under Advanced' });
+const line3 = await until(async () => submitted().find((x) => x.startsWith('The person sends')) || null, 10000);
+const wr3 = await until(async () => { const w = await work(); return w && w.state === 'back' ? w : null; }, 10000) || {};
+// The worker reads that proof too (its stand-in runs `ravenry proof show` and draws its prompt again after).
+await until(async () => typedIn().filter((x) => 'ran' in x).length >= 3 || null, 20000);
+check('live: Send back again with a note: typed into the worker, round 3 sent by the person', sendAgainR.status === 200 && sendAgainR.body.round === 3 && sendAgainR.body.typed && !!line3 && line3.includes('The person adds: The row is under Advanced.') && /Round 3, sent by the person\.$/.test(line3) && wr3.state === 'back', sendAgainR.text + ' ' + line3);
+const noteR = await call('POST', '/api/works/back', { id: w0.id, check: wc.checks[0].key, act: 'note', note: 'The menu file is src/menu.js' });
+check('live: Add a note for it: typed into the worker', noteR.status === 200 && noteR.body.typed && submitted().some((x) => x === 'A note from the person on the failed check "The widget shows the units picked": The menu file is src/menu.js'), noteR.text);
+const typed3 = submitted().length;
+workerCommits();
+const wc2 = await until(async () => { const w = await work(); return w && w.state === 'you' && w.back && w.back.calls.length === 1 ? w : null; }, 40000);
+check('live: the rerun after the person\'s round fails again: the person\'s call again, nothing typed', !!wc2 && submitted().length === typed3, JSON.stringify(wc2 && wc2.back));
+const realR = await call('POST', '/api/works/back', { id: w0.id, check: wc2.checks[0].key, act: 'override', note: 'The flow taps the old menu' });
+const wok = await until(async () => { const w = await work(); return w && w.state === 'ready' ? w : null; }, 15000);
+check('live: Not a real failure: the person\'s word, the checker\'s verdict kept, the worker told, ready to accept', realR.status === 200 && realR.body.told && !!wok && wok.checks[0].proof.person.override && wok.checks[0].proof.checker.verdict === 'failed' && wok.back === null && submitted().some((x) => x === 'The person says the failure of "The widget shows the units picked" is not a real failure: leave it as it is.'), realR.text + JSON.stringify(wok && wok.back));
+const acc5 = await call('POST', '/api/works/accept', { id: w0.id });
+check('live: only proven work is accepted, and this one is', acc5.status === 200, acc5.text);
+await call('POST', '/api/works/reopen', { id: w0.id });
+
+// Checker off: the person's Not right is recorded and shown, not typed; Send it back types it.
+fs.writeFileSync(path.join(FAKE, 'fail'), '');
+await call('POST', '/api/settings/checker', { on: false });
+const typedOff = submitted().length;
+const wOff = await work();
+const nr = await call('POST', '/api/works/prove', { id: w0.id, check: wOff.checks[1].key, verdict: 'failed', note: 'The test list prints nothing' });
+await sleep(3500);
+const wOff2 = await work();
+check('live, off: Not right is recorded and shown, nothing typed into the worker', nr.status === 200 && submitted().length === typedOff && wOff2.checks[1].proof.state === 'failed' && wOff2.back === null, JSON.stringify(wOff2 && wOff2.back));
+const sendIt = await call('POST', '/api/works/back', { id: w0.id, check: wOff.checks[1].key, act: 'send' });
+const lineOff = await until(async () => submitted().find((x) => x.startsWith('The person says this check is not right')) || null, 10000);
+const wOff3 = await until(async () => { const w = await work(); return w && w.state === 'back' ? w : null; }, 10000);
+check('live, off: Send it back types it into the worker, and the work is sent back', sendIt.status === 200 && !!lineOff && lineOff.includes('"The widget tests pass, before and after": The test list prints nothing') && !!wOff3, sendIt.text + ' ' + lineOff);
+
+// Off: nothing starts.
 const n0 = runFiles().length;
 const turnOff = await call('POST', '/api/settings/checker', { on: false });
 await sleep(3000);

@@ -141,17 +141,22 @@ export function judge(plan, { gates: g = null, working = false } = {}) {
   const d = derive(plan, { working, gates: g });
   const now = checksOf(plan);
   const frozen = g && Array.isArray(g.checks) ? g.checks : now.map((c) => c.key);
+  // A check the person dropped (gates.dropCheck, a failure's call) stays listed, as dropped, and no longer counts.
+  const dropped = (g && g.dropped) || {};
   const checks = frozen.map((key) => {
     const c = now.find((x) => x.key === key);
-    if (!c) return { key, text: key.slice(key.indexOf('|') + 1), state: 'removed', proofs: [], frozen: true };
+    const drop = dropped[key] ? { dropped: { at: dropped[key].at, by: dropped[key].by || null, note: dropped[key].note || null } } : null;
+    if (!c) return { key, text: key.slice(key.indexOf('|') + 1), state: drop ? 'dropped' : 'removed', proofs: [], frozen: true, ...drop };
     const st = d.steps[c.i];
     const proofs = (st.proofs || []).map((p) => ({ type: p.type, text: p.text, ...(p.path ? { path: p.path } : {}), at: p.at || null }));
+    if (drop) return { key, text: c.text, state: 'dropped', proofs, frozen: true, n: c.n, ...drop };
     return { key, text: c.text, state: st.mark === 'x' ? (proofs.length ? 'proven' : 'unproven') : 'open', proofs, frozen: true, n: c.n };
   });
   const added = now.filter((c) => !frozen.includes(c.key)).map((c) => ({ key: c.key, text: c.text, state: 'added', proofs: [], frozen: false, n: c.n }));
-  const proven = checks.filter((c) => c.state === 'proven').length;
-  const allProven = checks.length ? proven === checks.length : d.state === 'done';
-  return { d, checks: [...checks, ...added], proven, total: checks.length, allProven };
+  const counted = checks.filter((c) => c.state !== 'dropped');
+  const proven = counted.filter((c) => c.state === 'proven').length;
+  const allProven = counted.length ? proven === counted.length : d.state === 'done';
+  return { d, checks: [...checks, ...added], proven, total: counted.length, allProven };
 }
 
 /** The lines of a plan's header after a label ("Limits: a; b", "Waits on: <title>"). */
@@ -274,7 +279,7 @@ export function build(projects, { gatesFor = gates.forPlan, freeze = gates.freez
  * calls: the open checkpoints keyed to each (checkpoints as checkpointsView
  * gives them, after build()).
  */
-export function finish(pass, checkpoints = [], { checker = null } = {}) {
+export function finish(pass, checkpoints = [], { checker = null, back = null } = {}) {
   const on = !!(checker && checker.on);
   const out = [];
   const titles = new Map();
@@ -298,22 +303,29 @@ export function finish(pass, checkpoints = [], { checker = null } = {}) {
     let gated = null;
     if (on) {
       const cs = pv.checks.map((c) => {
-        if (!c.frozen) return c;
+        if (!c.frozen || c.state === 'dropped') return c;
         const byRecord = !!(c.proof && c.proof.state === 'proven');
         const out = { ...c, claim: c.state, state: c.state === 'removed' ? 'removed' : byRecord ? 'proven' : c.proof ? (c.proof.state === 'failed' ? 'failed' : 'unproven') : 'open' };
         if (runLive && cv.checks.includes(c.key) && !(c.proof && c.proof.runId === cv.run)) out.checking = true;
         return out;
       });
-      const frozen = cs.filter((c) => c.frozen);
+      const frozen = cs.filter((c) => c.frozen && c.state !== 'dropped');
       // A check its checker takes again counts once it says so.
       const proven = frozen.filter((c) => c.state === 'proven' && !c.checking).length;
       const asks = runLive ? pv.asks : [...pv.asks, ...frozen.filter((c) => c.proof && c.proof.state === 'unproven' && c.proof.kind !== 'hand').map((c) => ({ check: c.key, text: c.text, ask: null, why: c.proof.reason || null, proof: c.proof.id, at: c.proof.checkedAt }))];
       gated = { checks: cs, proven, total: frozen.length, allProven: frozen.length ? proven === frozen.length : d.state === 'done', failed: frozen.filter((c) => c.state === 'failed').length, asks };
     }
+    // Back to the worker (docs/CHECKER.md step 5, server/sendback.mjs): its rounds, and the failures that wait for the
+    // person after the last one. With the checker off a round is the person's Send it back, and the work is sent back
+    // until its worker moves past the commit it was sent at.
+    const bv = back && !(g && g.accepted) ? back(rec.id, gated ? gated.checks : pv.checks) : null;
+    const bvCalls = bv ? bv.calls : [];
+    const backNow = !!(bv && bv.open && (gated || working || (() => { const h = proofs.headOf((wt && wt.folder) || p.folder || null); return !h || !bv.commit || h.startsWith(bv.commit); })()));
     let state;
     if (g && g.accepted) state = 'accepted';
     else if (calls.length || gate) state = 'you';
-    else if (gated) state = gated.allProven && !working ? 'ready' : runLive ? 'checking' : gated.asks.length ? 'you' : 'moving';
+    else if (gated) state = gated.allProven && !working ? 'ready' : runLive ? 'checking' : bvCalls.length || gated.asks.length ? 'you' : backNow ? 'back' : 'moving';
+    else if (backNow) state = 'back';
     else if (j.allProven && !working) state = 'ready';
     else state = 'moving';
     const cur = d.steps.find((s) => s.n === d.current) || null;
@@ -323,6 +335,8 @@ export function finish(pass, checkpoints = [], { checker = null } = {}) {
     else if (gate) line = `Waiting on you: ${gate.short}`;
     else if (state === 'ready') line = gated ? (gated.total ? `${gated.proven} of ${gated.total} proven by the checker` : 'Every step is done') : j.total ? `${j.proven} of ${j.total} proven` : 'Every step is done';
     else if (state === 'checking') line = cv.state === 'queued' ? (cv.ahead ? `Waits for the checker, ${cv.ahead} ahead` : 'Waits for the checker') : `Being checked: ${gated.proven} of ${gated.total} proven, ${cv.modelName}, ${cv.minutes} min`;
+    else if (state === 'you' && bvCalls.length) line = `Waiting on you: failed after ${bvCalls[0].rounds} round${bvCalls[0].rounds === 1 ? '' : 's'}: ${bvCalls[0].text}`;
+    else if (state === 'back') line = bv.typed ? `${bv.failed} failed: back to its worker at ${hm(new Date(bv.typedAt || bv.at))}, round ${bv.round}${bv.round > bv.of ? '' : ` of ${bv.of}`}` : `${bv.failed} failed: sent back, not typed into its worker yet${bv.error ? ` (${bv.error})` : ''}`;
     else if (state === 'you' && gated && gated.asks.length) line = `Waiting on you: ${gated.asks.length === 1 ? 'a check only you can prove' : `${gated.asks.length} checks only you can prove`}`;
     else if (gated && gated.failed && !working) line = `The checker failed ${gated.failed} of ${gated.total}: ${gated.checks.find((c) => c.frozen && c.state === 'failed').text}`;
     else if (d.state === 'stopped') line = `Stopped at step ${d.current} of ${d.total}`;
@@ -345,11 +359,13 @@ export function finish(pass, checkpoints = [], { checker = null } = {}) {
       started: o.started || null, startedAt: d.startedAt || null, how: rec.how, createdAt: rec.createdAt,
       state, line, working,
       plan: { title: o.title, state: d.state, current: d.current, total: d.total, lastAt: d.lastAt },
-      checks: gated ? gated.checks : pv.checks, proven: gated ? gated.proven : j.proven, total: gated ? gated.total : j.total, allProven: gated ? gated.allProven : j.allProven,
+      checks: withBack(gated ? gated.checks : pv.checks, bv), proven: gated ? gated.proven : j.proven, total: gated ? gated.total : j.total, allProven: gated ? gated.allProven : j.allProven,
       // What the worker's own lines say (with the checker on, they no longer count), and its checker's run.
       claimed, checker: cv, gatedBy: gated ? 'checker' : 'worker',
       // The proof records (server/proofs.mjs): the checks the person is asked to prove by hand, and the latest record's commit and time.
       asks: gated ? gated.asks : pv.asks, lastProof: pv.last,
+      // Its rounds back to the worker (server/sendback.mjs viewOf), or null.
+      back: bv,
       limits: limitsOf(o),
       gate: gate ? { n: gate.n, question: gate.question, short: gate.short, choices: gate.choices, fileOnly: gate.fileOnly || null, unforeseen: !!gate.unforeseen } : null,
       calls: calls.map((c) => c.id),
@@ -363,9 +379,18 @@ export function finish(pass, checkpoints = [], { checker = null } = {}) {
     });
   }
   // Needs you, ready, moving, then accepted, each newest first.
-  const rank = { you: 0, ready: 1, checking: 2, moving: 3, accepted: 4 };
+  const rank = { you: 0, ready: 1, checking: 2, back: 3, moving: 4, accepted: 5 };
   out.sort((a, b) => (rank[a.state] - rank[b.state]) || String(b.accepted?.at || b.startedAt || '').localeCompare(String(a.accepted?.at || a.startedAt || '')));
   return out;
+}
+
+// Each check with its round back to the worker (`back`: the round that
+// carried it, when, by whom, typed or why not, the person's notes) and
+// `call` when its failure waits for the person after the last round.
+function withBack(checks, bv) {
+  if (!bv) return checks;
+  const calls = new Set(bv.calls.map((c) => c.check));
+  return checks.map((c) => (c.frozen && (bv.byCheck[c.key] || calls.has(c.key)) ? { ...c, ...(bv.byCheck[c.key] ? { back: bv.byCheck[c.key] } : {}), ...(calls.has(c.key) ? { call: true } : {}) } : c));
 }
 
 // Each check with its latest proof record (`proof`, proofs.viewOf: null
@@ -378,7 +403,7 @@ function proofsView(id, checks, folder) {
   if (!recs.length) return { checks: checks.map((c) => ({ ...c, proof: null })), asks: [], last: null };
   const head = recs.some((r) => r.commit || (r.person && r.person.commit)) ? proofs.headOf(folder) : null;
   const out = checks.map((c) => ({ ...c, proof: c.frozen ? proofs.viewOf(proofs.latestFor(id, c.key), { head }) : null }));
-  const asks = out.filter((c) => c.proof && c.proof.state === 'hand').map((c) => ({ check: c.key, text: c.text, ask: c.proof.ask || null, proof: c.proof.id, at: c.proof.checkedAt }));
+  const asks = out.filter((c) => c.proof && c.proof.state === 'hand' && c.state !== 'dropped').map((c) => ({ check: c.key, text: c.text, ask: c.proof.ask || null, proof: c.proof.id, at: c.proof.checkedAt }));
   const mine = recs.filter((r) => r.by && r.by.role === 'checker');
   const lastRec = mine[mine.length - 1] || null;
   const withCommit = mine.filter((r) => r.commit).pop() || null;
@@ -676,7 +701,7 @@ export function accept(file, plan, { by = 'board', working = false, checker = nu
   // the person by hand; the worker's own lines never count. `checker`: { id, folder } of the piece of work.
   if (checker) {
     const head = proofs.headOf(checker.folder, { fresh: true });
-    const left = j.checks.filter((c) => c.frozen && c.state !== 'removed').filter((c) => {
+    const left = j.checks.filter((c) => c.frozen && c.state !== 'removed' && c.state !== 'dropped').filter((c) => {
       const v = proofs.viewOf(proofs.latestFor(checker.id, c.key), { head });
       return !(v && v.state === 'proven');
     });
@@ -688,7 +713,7 @@ export function accept(file, plan, { by = 'board', working = false, checker = nu
     return gates.recordAccept(file, plan, { by });
   }
   if (!j.allProven) {
-    const left = j.checks.filter((c) => c.frozen && c.state !== 'proven');
+    const left = j.checks.filter((c) => c.frozen && c.state !== 'proven' && c.state !== 'dropped');
     const words = left.length ? left.map((c) => `"${c.text}" (${c.state === 'removed' ? 'taken out of the file, not by you' : c.state === 'unproven' ? 'ticked with no proof' : 'not done'})`).join(', ') : 'its plan is not done';
     throw fail(409, `Not proven yet, so it cannot be accepted: ${words}.`);
   }

@@ -118,3 +118,59 @@ func TestProofFromTheCommandLine(t *testing.T) {
 		}
 	}
 }
+
+// ravenry proof show ID: the worker a failure was sent back to reads that
+// proof whole (docs/CHECKER.md step 5): the check, the verdict and what the
+// checker saw, the command, exit and commit, the flow's steps, where its
+// output is, and with --output the output itself; a refusal in the hub's
+// words. The guide tells a worker how.
+func TestProofShowFromTheCommandLine(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+	out := filepath.Join(dir, "pf123456789.log")
+	os.WriteFile(out, []byte("step 3: no Settings row\n"), 0o600)
+	refuse := ""
+	var asked []string
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/api/works/proof/show" || r.Header.Get("X-Ravenry") != "1" {
+			http.NotFound(w, r)
+			return
+		}
+		asked = append(asked, r.URL.Query().Get("id"))
+		if refuse != "" {
+			w.WriteHeader(403)
+			json.NewEncoder(w).Encode(map[string]any{"error": refuse})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "id": "pf123456789", "check": "Settings opens from the Projects tab", "n": 3, "work": "Settings screen", "project": "notes-app", "output": out, "pictures": []string{filepath.Join(dir, "end.png")},
+			"record": map[string]any{"id": "pf123456789", "kind": "flow", "verdict": "failed", "reason": "Step 3 of 3: no Settings row", "commit": "3f9c2a1", "branch": "ravenry/settings",
+				"method": map[string]any{"cmd": "node flows/settings.mjs"}, "run": map[string]any{"exit": 1, "seconds": 4.2},
+				"flow": map[string]any{"steps": []any{map[string]any{"text": "Open the app", "ok": true}, map[string]any{"text": "Tap Settings", "ok": false, "saw": "no Settings row"}}}}})
+	}))
+	defer hub.Close()
+	e.vars = append(e.vars, "RAVENRY_HUB_URL="+hub.URL, "RAVENRY_PANE=pabcdefg")
+	o, errs, code := runCmd(t, e.ravenry("0.2.0", "proof", "show", "pf123456789"))
+	if code != 0 || len(asked) != 1 || asked[0] != "pf123456789" {
+		t.Fatalf("show: %d %q %q %v", code, o, errs, asked)
+	}
+	for _, want := range []string{`pf123456789: check 3 "Settings opens from the Projects tab" of "Settings screen" in notes-app`, "failed, flow: Step 3 of 3: no Settings row", "ran: node flows/settings.mjs", "exit 1, 4.2 s", "at commit 3f9c2a1 on ravenry/settings", "step 2 FAILED: Tap Settings (saw: no Settings row)", "output: " + out, "picture: "} {
+		if !strings.Contains(o, want) {
+			t.Errorf("show does not say %q:\n%s", want, o)
+		}
+	}
+	if strings.Contains(o, "no Settings row\n\n") || strings.Contains(o, "step 3: no Settings row") {
+		t.Errorf("the output printed without --output:\n%s", o)
+	}
+	o, _, code = runCmd(t, e.ravenry("0.2.0", "proof", "show", "pf123456789", "--output"))
+	if code != 0 || !strings.Contains(o, "step 3: no Settings row") {
+		t.Fatalf("--output: %d %q", code, o)
+	}
+	refuse = "Only the sessions of its piece of work (its worker, its checker) and the person read a proof."
+	if _, errs, code := runCmd(t, e.ravenry("0.2.0", "proof", "show", "pf123456789")); code == 0 || !strings.Contains(errs, refuse) {
+		t.Fatalf("refused: %d %q", code, errs)
+	}
+	g := strings.Join(strings.Fields(skillText()), " ")
+	if !strings.Contains(g, "ravenry proof show ID") {
+		t.Errorf("the guide does not say how to read a failed proof")
+	}
+}

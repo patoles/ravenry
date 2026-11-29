@@ -90,6 +90,7 @@ export function forPlan(file, plan) {
     expected: e && Array.isArray(e.expected) ? e.expected : null,
     checks: e && Array.isArray(e.checks) ? e.checks : null,
     accepted: e && e.accepted ? e.accepted : null,
+    dropped: e && e.dropped && typeof e.dropped === 'object' ? e.dropped : {},
   };
 }
 
@@ -123,6 +124,25 @@ export function recordAccept(file, plan, { by = 'board' } = {}) {
   e.accepted = { by, at: new Date().toISOString() };
   save();
   return e.accepted;
+}
+
+// The person dropped a frozen done-when check (docs/CHECKER.md step 5, a
+// failure's call: Drop this check): it no longer counts, kept with who and
+// when; keepCheck() brings it back. Only person-checked routes call these.
+export function dropCheck(file, plan, key, { by = 'board', note = null } = {}) {
+  const e = entry(file, plan, true);
+  if (!Array.isArray(e.checks) || !e.checks.includes(key)) return null;
+  e.dropped = e.dropped && typeof e.dropped === 'object' ? e.dropped : {};
+  e.dropped[key] = { by, at: new Date().toISOString(), ...(note ? { note: String(note).slice(0, 1000) } : {}) };
+  save();
+  return e.dropped[key];
+}
+export function keepCheck(file, plan, key) {
+  const e = entry(file, plan);
+  if (!e || !e.dropped || !e.dropped[key]) return false;
+  delete e.dropped[key];
+  save();
+  return true;
 }
 
 // The person reopened it: no longer accepted.

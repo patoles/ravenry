@@ -228,6 +228,11 @@ person never needs to come back to your chat.
   number, ` + "`--out FILE`" + ` for the run's output. Never ran is a fail, not a
   pass; skipped is unproven. One only the person can check: ` + "`unproven --kind hand --ask \"WHAT THEY DO\"`" + `.
   A worker never proves its own work: the command is refused from its pane.
+- **When the checker fails a check of your work,** the hub types it into
+  your session: the check, what the checker saw and the proof's id. Read
+  it whole with ` + "`ravenry proof show ID`" + ` (` + "`--output`" + ` adds its run's output),
+  fix it, commit, and say done: the checker runs every check again. After
+  two rounds it is the person's call.
 - **Pictures, not words, for a look.** ` + "`ravenry pick \"Which header?\" --variant A=a.png --variant B=b.html --variant C=pane:$id`" + `
   shows 2 to 4 variants and waits; it prints the label they picked, then
   ` + "`region x y w h`" + ` (the part they circled, fractions of the picture) and
