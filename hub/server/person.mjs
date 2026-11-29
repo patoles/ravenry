@@ -96,7 +96,8 @@ export const ROUTES = [
   { m: 'POST', p: '/api/plan/discard', c: P, what: 'discard a plan draft', why: 'It throws the person\'s draft away.' },
   // Pieces of work (server/works.mjs)
   { m: 'POST', p: '/api/works/accept', c: P, what: 'accept a piece of work', why: 'Accepting says the work is done as the person asked; an agent would accept its own work.' },
-  { m: 'POST', p: '/api/works/reopen', c: P, what: 'reopen a piece of work', why: 'Taking an Accept back is the person\'s call.' },
+  { m: 'POST', p: '/api/works/reopen', c: P, what: 'reopen a piece of work', why: 'Taking an Accept back is the person\'s call; for work in its own worktree it unmerges the branch or, with rollBack, makes a revert commit on the base branch.' },
+  { m: 'POST', p: '/api/works/worktree', c: P, what: 'remove a piece of work\'s worktree', why: 'It throws away a stopped piece of work\'s folder and branch, with what they held; an agent would throw away work it was asked to keep.' },
   { m: 'POST', p: '/api/works/make', c: P, what: 'make a session a piece of work', why: 'The done-when checks it is held to are the person\'s; an agent would set its own.' },
   // Talk (server/talk.mjs, docs/TALK.md)
   { m: 'POST', p: '/api/talk/say', c: P, what: 'talk to the lead', why: 'It starts a model run of the lead on the person\'s machine and account, in the person\'s words.' },

@@ -130,9 +130,10 @@ export function thawChecks(file, plan) {
 
 // The person accepted the piece of work over this plan (server/works.mjs,
 // POST /api/works/accept, a person-only route like every write here).
-export function recordAccept(file, plan, { by = 'board' } = {}) {
+export function recordAccept(file, plan, { by = 'board', extra = null } = {}) {
   const e = entry(file, plan, true);
-  e.accepted = { by, at: new Date().toISOString() };
+  // extra: for a piece of work in its own worktree, the commit merged (docs/CHECKER.md section 7).
+  e.accepted = { by, at: new Date().toISOString(), ...(extra && typeof extra === 'object' ? extra : {}) };
   save();
   return e.accepted;
 }

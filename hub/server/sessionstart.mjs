@@ -31,8 +31,9 @@ import * as assistants from './assistants.mjs';
 // even when the person's shell files do not add that folder, so a pane
 // started from the app (whose daemon has the short PATH the Finder gives)
 // would say "command not found: claude".
-// worktree: { branch, folder } when the session works in a worktree of its
-// own (server/worktrees.mjs), so its first prompt says so. decisions: one
+// worktree: { branch, folder, brief? } when the session works in a worktree of its
+// own (server/worktrees.mjs), so its first prompt says so; `brief` for a
+// piece of work's (its plan stays in the project's brief). decisions: one
 // line pointing at the project's decisions on record (server/decisions.mjs
 // promptLine), added to the brief's prompt.
 export function plan(body, { project = null, launch, briefPath = () => null, briefExists = () => false, machines = [], binPath = () => null, worktree = null, decisions = '' }) {
@@ -57,7 +58,10 @@ export function plan(body, { project = null, launch, briefPath = () => null, bri
     }
   }
   if (worktree && !b.resume) {
-    const note = `You work in your own git worktree, ${worktree.folder}, on the branch ${worktree.branch}: commit your work there. The user reviews the branch and merges it.`;
+    // A piece of work's own worktree (docs/CHECKER.md section 7): its plan stays in the project's brief, outside it.
+    const note = worktree.brief
+      ? `You work in your own git worktree, ${worktree.folder}, on the branch ${worktree.branch}: commit your work there. The plan stays in ${worktree.brief}: tick it there. When the user accepts the work, Ravenry merges the commit its checks proved.`
+      : `You work in your own git worktree, ${worktree.folder}, on the branch ${worktree.branch}: commit your work there. The user reviews the branch and merges it.`;
     prompt = prompt ? `${prompt} ${note}` : note;
   }
   const resume = b.resume ? assistants.sessionIdOf(b.resume) : null;

@@ -120,7 +120,8 @@ session's review comments and the agent's replies).
 | `/api/plan/halt` | person | It stops the planning run the person started. |
 | `/api/plan/discard` | person | It throws the person's draft away. |
 | `/api/works/accept` | person | Accepting says a piece of work is done as the person asked (only once every done-when check frozen at its start is proven); an agent would accept its own work. |
-| `/api/works/reopen` | person | Taking an Accept back is the person's call. |
+| `/api/works/reopen` | person | Taking an Accept back is the person's call; for work in its own worktree it unmerges the branch or, with rollBack, makes a revert commit on the base branch. |
+| `/api/works/worktree` | person | It throws away a stopped piece of work's folder and branch, with what they held; an agent would throw away work it was asked to keep. |
 | `/api/works/make` | person | Giving a running session its done-when checks makes it a piece of work held to them; an agent would set its own. |
 | `/api/works/prove` | person | Proven by me and Not right are the person's word on a done-when check (docs/CHECKER.md, by hand); an agent would prove its own work. |
 | `/api/works/check` | person | Check now and Check again start the checker, a model run on the person's machine and account (docs/CHECKER.md step 3), and Stop ends one. An agent would start its own checks or stop the one checking it. |

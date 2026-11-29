@@ -56,6 +56,7 @@ import path from 'node:path';
 import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
 import * as gates from './gates.mjs';
 import * as proofs from './proofs.mjs';
+import * as worktrees from './worktrees.mjs';
 import { derive, checksOf, oneLine, hm, fromTalk } from './planfmt.mjs';
 import * as side from './sidebar.mjs';
 import { busyWords } from './nowline.mjs';
@@ -126,6 +127,38 @@ export function attach(id, s) {
 }
 
 export function get(id) { return load().works[id] || null; }
+
+/**
+ * Its own worktree (docs/CHECKER.md section 7: new work starts in one): the
+ * key of its record in worktrees.json (the surface of the session it started
+ * in). A piece of work with one has its Accept merge it; one without (a
+ * running session given a done-when) keeps today's Accept.
+ */
+export function setWorktree(id, key) {
+  const rec = load().works[id];
+  if (!rec) return false;
+  rec.worktree = key;
+  save();
+  return true;
+}
+/** Its own worktree's record (server/worktrees.mjs), or null. */
+export function ownWorktree(id) {
+  const rec = load().works[id];
+  return rec && rec.worktree ? worktrees.bySurface(rec.worktree) : null;
+}
+/**
+ * What the person's last Accept, Reopen or Roll back was refused for, kept on
+ * the card in plain words while the piece of work stays as it was: { act,
+ * error, files, state, at }, or null to forget it.
+ */
+export function setRefused(id, r) {
+  const rec = load().works[id];
+  if (!rec) return;
+  if (r) rec.refused = { act: r.act, error: String(r.error || '').slice(0, 1000), files: (r.files || []).slice(0, 20), reason: r.reason || null, state: r.state || null, at: nowIso() };
+  else if (rec.refused) delete rec.refused;
+  else return;
+  save();
+}
 
 // ------------------------------------------------------------ judging a plan
 
@@ -284,6 +317,7 @@ export function build(projects, { gatesFor = gates.forPlan, freeze = gates.freez
 export function finish(pass, checkpoints = [], { checker = null, back = null } = {}) {
   const on = !!(checker && checker.on);
   const out = [];
+  let wts = null;
   const titles = new Map();
   for (const x of pass) titles.set(`${x.p.id}\0${x.o.title}`, x.rec.id);
   for (const x of pass) {
@@ -295,7 +329,8 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
     // project's planGate), and always when the file alone passed it.
     const gate = d.gate && (d.gate.fileOnly || !working) ? d.gate : null;
     const top = live[0] || null;
-    const wt = (top && top.worktree) || (rec.sessions.map(findS).find((s) => s && s.worktree) || {}).worktree || null;
+    const own = rec.worktree ? (wts || (wts = worktrees.load())).find((x) => x.surfaceId === rec.worktree) || null : null;
+    const wt = own || (top && top.worktree) || (rec.sessions.map(findS).find((s) => s && s.worktree) || {}).worktree || null;
     const pv = proofsView(rec.id, j.checks, (wt && wt.folder) || p.folder || null);
     // The checker (docs/CHECKER.md steps 3 and 4): its run, and with the setting on, ready means proven by
     // its records (or the person's word by hand), never by the worker's own lines, which stay as claims.
@@ -373,7 +408,9 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
       gate: gate ? { n: gate.n, question: gate.question, short: gate.short, choices: gate.choices, fileOnly: gate.fileOnly || null, unforeseen: !!gate.unforeseen } : null,
       calls: calls.map((c) => c.id),
       sessions,
-      worktree: wt ? { branch: wt.branch || null, folder: wt.folder || null } : null,
+      worktree: own ? ownView(own, { stopped: d.state === 'stopped', accepted: !!(g && g.accepted) }) : wt ? { branch: wt.branch || null, folder: wt.folder || null } : null,
+      // The person's last Accept, Reopen or Roll back refused, in plain words, while the work is as it was then.
+      refused: rec.refused && rec.refused.state === state ? rec.refused : null,
       // The model as people say it ("Opus 5.5": server/models.mjs modelName), its short form, its title with the assistant.
       model: top && (top.modelName || top.modelShort || top.modelTitle) ? { model: top.model || null, name: top.modelName || null, short: top.modelShort || null, title: top.modelTitle || null } : null,
       context: top && top.ctx ? { pct: Math.round(top.ctx.pct), tokens: top.ctx.tokens, window: top.ctx.window } : null,
@@ -394,6 +431,27 @@ function withBack(checks, bv) {
   if (!bv) return checks;
   const calls = new Set(bv.calls.map((c) => c.check));
   return checks.map((c) => (c.frozen && (bv.byCheck[c.key] || calls.has(c.key)) ? { ...c, ...(bv.byCheck[c.key] ? { back: bv.byCheck[c.key] } : {}), ...(calls.has(c.key) ? { call: true } : {}) } : c));
+}
+
+// Its own worktree as the Desk shows it (docs/CHECKER.md section 7): where it
+// runs (its folder and branch), and once accepted what was merged and what
+// undoes it now: `undo` 'reopen' while the base branch still points at the
+// merge, 'rollback' once it moved on (a revert commit, said before it runs);
+// what tidy removed or kept and why; after a Roll back, its revert commit;
+// `removable` once its plan is stopped (the person may throw it away).
+function ownView(w, { stopped = false, accepted = false } = {}) {
+  const m = w.merged || null;
+  const now = m && m.mode !== 'none' ? worktrees.refNow(w.repo, `refs/heads/${w.baseBranch}`) : null;
+  const last = (w.history || [])[(w.history || []).length - 1] || null;
+  return {
+    own: true, branch: w.branch, folder: w.folder, name: path.basename(w.folder || ''), baseBranch: w.baseBranch || null, state: w.state,
+    merged: m ? { mode: m.mode, commit: String(m.commit || '').slice(0, 7), proven: String(m.proven || m.tip || '').slice(0, 7), before: String(m.before || '').slice(0, 7), at: m.at || null } : null,
+    undo: w.state === 'merged' && accepted ? (!m || m.mode === 'none' || !now || now === m.commit ? 'reopen' : 'rollback') : null,
+    removed: w.state === 'merged' && Array.isArray(w.removed) && w.removed.length ? w.removed : null,
+    kept: w.state === 'merged' && w.kept ? w.kept : null,
+    rolledBack: w.state === 'open' && last && last.undone === 'rollback' ? { revert: String(last.revert || '').slice(0, 7), at: last.at } : null,
+    removable: w.state === 'open' && stopped,
+  };
 }
 
 // Each check with its latest proof record (`proof`, proofs.viewOf: null
@@ -696,7 +754,7 @@ function fail(status, message) { const e = new Error(message); e.status = status
  * of it works now. The route that calls this is a person-only one
  * (server/person.mjs): an agent can never accept.
  */
-export function accept(file, plan, { by = 'board', working = false, checker = null } = {}) {
+export function accept(file, plan, { by = 'board', working = false, checker = null, dry = false, extra = null } = {}) {
   const g = gates.forPlan(file, plan);
   if (g.accepted) throw fail(409, 'This piece of work is accepted already.');
   const j = judge(plan, { gates: g, working });
@@ -713,7 +771,7 @@ export function accept(file, plan, { by = 'board', working = false, checker = nu
       throw fail(409, `Not proven by the checker yet, so it cannot be accepted: ${words}.`);
     }
     if (working) throw fail(409, 'A session of it is still working. Accept it once it stops.');
-    return gates.recordAccept(file, plan, { by });
+    return dry ? null : gates.recordAccept(file, plan, { by, extra });
   }
   if (!j.allProven) {
     const left = j.checks.filter((c) => c.frozen && c.state !== 'proven' && c.state !== 'dropped');
@@ -721,7 +779,7 @@ export function accept(file, plan, { by = 'board', working = false, checker = nu
     throw fail(409, `Not proven yet, so it cannot be accepted: ${words}.`);
   }
   if (working) throw fail(409, 'A session of it is still working. Accept it once it stops.');
-  return gates.recordAccept(file, plan, { by });
+  return dry ? null : gates.recordAccept(file, plan, { by, extra });
 }
 
 /** Reopen an accepted piece of work: no longer accepted. */

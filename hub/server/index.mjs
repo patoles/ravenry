@@ -1671,6 +1671,8 @@ async function tick() {
     // Back to the worker (server/sendback.mjs, step 5): a failure goes back to the work's own worker session, up to
     // its rounds, then waits for the person; with the checker off nothing goes back by itself. Beside the tick too.
     sendback.tick(workList, { on: ckOn, onSince: settings.checkerOnAt || null, now }).catch((e) => console.error('sendback:', e.message));
+    // A piece of work's own worktree (docs/CHECKER.md section 7): an Accept a restart left, a worktree kept after its Accept.
+    try { worktreeTick(workList); } catch (e) { console.error('works: worktrees:', e.message); }
     // The sidebar, ready to draw (server/sidebar.mjs): its sections, rows and
     // order. Built before the Desk, which takes every group and count from it.
     sidebar.withGroups(projects);
@@ -4600,7 +4602,55 @@ async function deliverPlan(project, text, mode, { work = null, fresh = false } =
 // Revive): the page selects the session whose tab it is once it shows on
 // the board, as it does after New session and Revive.
 function opened(r) {
-  return r.via === 'revive' ? { surfaceId: r.surfaceId || null, workspaceId: r.workspaceId || null } : {};
+  return r.via === 'revive' || r.via === 'worktree' ? { surfaceId: r.surfaceId || null, workspaceId: r.workspaceId || null } : {};
+}
+
+// New work in its own worktree (docs/CHECKER.md section 7, the person's
+// decision: on by default): whether a project's new piece of work gets one.
+// A project on another machine, a folder with no git (or no commit, or on
+// no branch) keeps today's way: its words go to the project's session.
+async function workTree(project, body = {}) {
+  if (body.worktree === false || !project || project.machine || !project.folder) return null;
+  const pr = await worktrees.probe(project.folder);
+  if (!pr.ok) { console.log(`works: ${project.name}'s new work runs in its folder, not a worktree (${pr.error})`); return null; }
+  return pr;
+}
+
+// The start words of a plan for a session in a worktree: the brief and the
+// References by their full paths (the brief stays in the project's folder,
+// and .inbox is not in git).
+function workTreePrompt(project, file, title, refs = []) {
+  const abs = (refs || []).map((r) => ({ ...r, path: r.path && !path.isAbsolute(r.path) && project.folder ? path.join(project.folder, r.path) : r.path }));
+  return planrun.startPrompt({ ...project, folder: null }, file, title, abs);
+}
+
+// A new piece of work's session, in a worktree of its own made for it: a
+// branch named after its title, its folder beside the repository's
+// (server/worktrees.mjs create), the session started there as New session
+// starts one (POST /api/sessions/start with worktree: true). { ok, via:
+// 'worktree', surfaceId, pane, worktree } or { ok: false, status, error }.
+async function startWorkInWorktree(project, title, text) {
+  const t0 = Date.now();
+  const made = await worktrees.create(project.folder, { name: title });
+  if (!made.ok) return { ok: false, status: made.status, error: made.error };
+  const pl = sessionstart.plan({ projectId: project.id, folder: made.cwd, text }, {
+    project,
+    launch: (proj, kind) => { const ch = kind ? { kind, note: null } : asst.continueChoice(reg ? reg.settings : {}, proj); return launchFor(ch, proj); },
+    briefPath: (proj) => registry.briefPath(proj),
+    briefExists: (f) => fs.existsSync(f),
+    machines: machines.status().map((m) => m.name),
+    binPath: assistantPath,
+    worktree: { branch: made.branch, folder: made.folder, brief: registry.briefPath(project) },
+    decisions: '',
+  });
+  if (!pl.ok) { await worktrees.removeTree(made, { force: true }); return pl; }
+  pl.labels = { ...pl.labels, 'ravenry.worktree': made.branch.slice(0, 256) };
+  const r = await startPlanned(pl);
+  if (!r.ok) { await worktrees.removeTree(made, { force: true }); return { ok: false, status: 502, error: `Could not start it: ${r.err}` }; }
+  worktrees.remember(made, { surfaceId: r.surfaceId, pane: r.pane && r.pane.id, projectId: project.id });
+  watchOpened(r);
+  console.log(`works: "${title}" in ${project.name} starts in its own worktree ${made.folder} on ${made.branch}, session ${r.surfaceId} (${Date.now() - t0} ms)`);
+  return { ok: true, via: 'worktree', surfaceId: r.surfaceId, pane: r.pane || null, worktree: { branch: made.branch, folder: made.folder, base: made.base, baseBranch: made.baseBranch } };
 }
 
 // The project's primary session belongs to a running piece of work other
@@ -4656,11 +4706,13 @@ async function planWrite(req, res, p) {
       // runs, in a session of its own when a running piece of work holds the
       // project's session.
       const alongside = body.alongside === true && d.mode !== 'change';
+      // New work starts in its own worktree (docs/CHECKER.md section 7), in a session of its own there.
+      const tree = alongside ? await workTree(project, body) : null;
       const snapP = snapshot.projects.find((x) => x.id === project.id);
-      const fresh = alongside && heldByOtherWork(snapP);
+      const fresh = alongside && !tree && heldByOtherWork(snapP);
       let title = d.written;
       if (!title) {
-        const why = d.mode === 'change' || fresh ? null : preflight(project, 'start');
+        const why = d.mode === 'change' || fresh || tree ? null : preflight(project, 'start');
         if (why) return sendJson(res, 409, { error: why });
         const w = planrun.writeStart(file, d, { alongside });
         title = w.title;
@@ -4671,13 +4723,15 @@ async function planWrite(req, res, p) {
       // The References go with the words, so the session reads them first.
       const refs = planrun.draftRefs(d);
       const text = d.mode === 'change' ? planrun.changedPrompt(project, file, title, refs) : planrun.startPrompt(project, file, title, refs);
-      const r = await deliverPlan(project, text, d.mode === 'change' ? 'note' : 'start', { fresh, work: d.mode === 'change' ? works.byPlan(project.id, title) : null });
-      // The plan is a piece of work now, with the session its words went to.
+      const r = tree ? await startWorkInWorktree(project, title, workTreePrompt(project, file, title, refs))
+        : await deliverPlan(project, text, d.mode === 'change' ? 'note' : 'start', { fresh, work: d.mode === 'change' ? works.byPlan(project.id, title) : null });
+      // The plan is a piece of work now, with the session its words went to (and its worktree).
       let workId = null;
       try {
         const b = readBrief(file);
         const o = b && b.plan.find((x) => x.plan && x.title === title);
         if (o) workId = works.promote(project.id, file, o, { how: 'start', surfaceId: r.ok ? r.surfaceId || null : null });
+        if (workId && r.ok && r.via === 'worktree') { works.setWorktree(workId, r.surfaceId); worktrees.tag(r.surfaceId, { work: workId }); }
       } catch (e) { console.error('works: promote:', e.message); }
       if (!r.ok) {
         // The plan is in the brief; Start again only delivers it.
@@ -4686,7 +4740,7 @@ async function planWrite(req, res, p) {
       }
       planner.discard(project.id);
       setTimeout(tick, 30);
-      return sendJson(res, 200, { ok: true, title, workId, via: r.via, delivered: r.delivered || null, ...opened(r) });
+      return sendJson(res, 200, { ok: true, title, workId, via: r.via, delivered: r.delivered || null, ...(r.worktree ? { worktree: { branch: r.worktree.branch, folder: r.worktree.folder } } : {}), ...opened(r) });
     }
     const snapPlan = snapshot.projects.find((x) => x.id === project.id)?.plan;
     if (!file || !snapPlan) return sendJson(res, 409, { error: 'No plan is running in this project.' });
@@ -4816,9 +4870,10 @@ async function talkCreateWork({ project, title, text, model }) {
 }
 const short_ = (f) => (f ? short(f) : 'none');
 
-// Start it (docs/TALK.md): a piece of work a talk made starts as New work starts a plan (planWrite 'start'): its
-// words go to the project's session at rest, or to a new session when another running piece of work holds that one
-// (deliverPlan), never into a worktree of its own (New work does not make one today). The session joins the work.
+// Start it (docs/TALK.md): a piece of work a talk made starts as New work starts a plan (planWrite 'start'): in a
+// worktree of its own, a new session there (docs/CHECKER.md section 7); a project that cannot have one keeps
+// today's way, its words to the project's session at rest, or to a new session when another running piece of work
+// holds that one (deliverPlan). The session joins the work.
 async function talkStartWork(wk) {
   const err = (status, m) => { const e = new Error(m); e.status = status; return e; };
   const at = works.where(wk.id);
@@ -4829,17 +4884,20 @@ async function talkStartWork(wk) {
   const o = b && b.plan.find((x) => x.plan && works.idOf(file, x) === wk.id);
   if (!o) throw err(409, 'Its plan is no longer in the brief.');
   if (!talk.fromTalk(o)) throw err(409, 'It is started already.');
+  const tree = await workTree(project);
   const snapP = snapshot.projects.find((x) => x.id === project.id);
-  const fresh = heldByOtherWork(snapP, wk.id);
-  if (!fresh) { const why = preflight(project, 'start'); if (why) throw err(409, why); }
+  const fresh = !tree && heldByOtherWork(snapP, wk.id);
+  if (!fresh && !tree) { const why = preflight(project, 'start'); if (why) throw err(409, why); }
   const w = planrun.writeTalkStart(file, o.title);
   wantTick = true;
-  const r = await deliverPlan(project, planrun.startPrompt(project, file, o.title, o.refs || []), 'start', { fresh, work: wk.id });
+  const r = tree ? await startWorkInWorktree(project, o.title, workTreePrompt(project, file, o.title, o.refs || []))
+    : await deliverPlan(project, planrun.startPrompt(project, file, o.title, o.refs || []), 'start', { fresh, work: wk.id });
   if (!r.ok) throw err(r.status || 500, `It is marked started in the brief, but it did not reach a session: ${r.error}`);
   if (r.surfaceId) works.attach(wk.id, { surfaceId: r.surfaceId, sessionId: null, how: 'start' });
+  if (r.via === 'worktree') { works.setWorktree(wk.id, r.surfaceId); worktrees.tag(r.surfaceId, { work: wk.id }); }
   console.log(`talk: started "${o.title}" in ${project.name} through ${r.via} (backup ${short_(w.backup)})`);
   setTimeout(tick, 30);
-  return { via: r.via, surfaceId: r.surfaceId || null };
+  return { via: r.via, surfaceId: r.surfaceId || null, ...(r.worktree ? { worktree: { branch: r.worktree.branch, folder: r.worktree.folder } } : {}) };
 }
 
 // Who is on what (docs/TALK.md section 5): besides the lead, each piece of work moving now with its model, and
@@ -5000,6 +5058,107 @@ async function checkerSettingWrite(req, res) {
   return sendJson(res, 200, { ...checkerSetting(), backup: r.backup ? short(r.backup) : null });
 }
 
+// ------------------------------------------------------------ a piece of work's own worktree
+// docs/CHECKER.md section 7. Accept: every check proven first (works.accept,
+// not recorded yet), then its branch merged into the base branch at exactly
+// the proven commit (the checker's: the commit its records were made on,
+// which is its worktree's head; with the checker off, its head when the
+// person accepts), then the Accept recorded with that commit, then its
+// worktree and branch tidied away when it is safe. Reopen: unmerged while
+// the base branch still points at the merge; once it moved, Roll back
+// (`rollBack: true`, which the card says in words before) makes a revert
+// commit. A refusal is kept on the card in plain words (works.setRefused).
+const workGit = new Set();
+const liveIn = (view) => (view.sessions || []).some((x) => x.how !== 'checker' && x.live && x.mine);
+async function ownWorktreeAct(res, { act, id, view, plan, at, project, own: own0, by, body }) {
+  await acceptsRecovered;
+  const own = worktrees.bySurface(own0.surfaceId) || own0;
+  const refuse = (what, r) => {
+    works.setRefused(id, { act: what, error: r.error, files: r.files || [], reason: r.reason || null, state: view.state });
+    console.log(`works: "${plan.title}" in ${project.name}: ${what} refused (${r.reason || r.status}): ${r.error}`);
+    wantTick = true; setTimeout(tick, 30);
+    return sendJson(res, r.status || 409, { error: r.error, reason: r.reason || null, files: r.files || [], ...(r.moved != null ? { moved: r.moved } : {}) });
+  };
+  if (act === 'accept') {
+    // A restart left it merged before its Accept was recorded: recorded now, nothing merged again.
+    if (own.state === 'merged') {
+      const g0 = gates.forPlan(at.file, plan);
+      if (g0 && g0.accepted) return sendJson(res, 409, { error: 'This piece of work is accepted already.' });
+    } else if (own.state !== 'open') return refuse('accept', { status: 409, error: `Its worktree was ${own.state}, so there is nothing to merge.` });
+    const checkerOf = view.gatedBy === 'checker' ? { id, folder: own.folder } : null;
+    try { works.accept(at.file, plan, { by, working: view.working, checker: checkerOf, dry: true }); } catch (e) { return refuse('accept', { status: e.status || 409, error: e.message, reason: 'unproven' }); }
+    let r;
+    if (own.state === 'merged') r = { ok: true, ...own.merged };
+    else {
+      const head = checkerOf ? proofs.headOf(own.folder, { fresh: true }) : (await worktrees.git(own.folder, ['rev-parse', 'HEAD'])).out.trim();
+      if (!head) return refuse('accept', { status: 409, error: 'Its worktree has no commit to merge.' });
+      r = await worktrees.acceptAt(own, head, { message: `Accept "${plan.title}" (Ravenry)`, work: id, by });
+      if (!r.ok) return refuse('accept', r);
+    }
+    const a = gates.recordAccept(at.file, plan, { by, extra: { commit: r.proven, merge: { mode: r.mode, commit: r.commit, before: r.before, branch: own.branch, into: own.baseBranch } } });
+    worktrees.accepted(own);
+    works.setRefused(id, null);
+    const t = await worktrees.tidy(worktrees.bySurface(own.surfaceId), { busy: liveIn(view) ? 'its session is still open there' : null });
+    console.log(`works: "${plan.title}" in ${project.name} accepted (${by}): ${own.branch} at ${String(r.proven).slice(0, 7)} merged into ${own.baseBranch} (${r.mode === 'ff' ? 'a fast-forward' : r.mode === 'merge' ? `merge commit ${String(r.commit).slice(0, 7)}` : 'nothing to bring'})${t.removed.length ? `, removed its ${t.removed.join(' and ')}` : t.kept ? `, kept its worktree (${t.kept.why})` : ''}`);
+    wantTick = true; setTimeout(tick, 30);
+    return sendJson(res, 200, { ok: true, accepted: a, merge: { mode: r.mode, commit: r.commit, before: r.before, proven: r.proven }, removed: t.removed, kept: t.kept });
+  }
+  if (act === 'reopen') {
+    const g0 = gates.forPlan(at.file, plan);
+    if (!(g0 && g0.accepted)) return sendJson(res, 409, { error: 'This piece of work is not accepted.' });
+    if (own.state !== 'merged') { works.reopen(at.file, plan); wantTick = true; setTimeout(tick, 30); return sendJson(res, 200, { ok: true }); }
+    const back = body.rollBack === true;
+    const r = back ? await worktrees.rollBack(own, { message: `Roll back "${plan.title}" (Ravenry)` }) : await worktrees.reopenAt(own);
+    if (!r.ok) return refuse(back ? 'rollback' : 'reopen', r);
+    works.reopen(at.file, plan);
+    works.setRefused(id, null);
+    console.log(`works: "${plan.title}" in ${project.name} ${back ? `rolled back (${by}): revert ${String(r.revert).slice(0, 7)} on ${own.baseBranch}, its worktree ${r.bring ? 'back with the work' : 'not back'}` : `reopened (${by}): ${own.baseBranch} back at ${String(r.before).slice(0, 7)}, its worktree open again`}`);
+    wantTick = true; setTimeout(tick, 30);
+    return sendJson(res, 200, { ok: true, ...(back ? { revert: r.revert, bring: r.bring || null, ...(r.warning ? { warning: r.warning } : {}) } : { before: r.before }) });
+  }
+  // Remove its worktree (a stopped piece of work): its folder and branch thrown away, what they held said first on the card.
+  if (body.act !== 'remove') return sendJson(res, 400, { error: 'act is remove.' });
+  if (own.state !== 'open') return sendJson(res, 409, { error: `Its worktree was ${own.state} already.` });
+  if (view.working) return sendJson(res, 409, { error: 'A session of it is still working there. Stop it first.' });
+  const lose = await worktrees.wouldLose(own);
+  const r = await worktrees.discard(own);
+  if (!r.ok) return refuse('remove', r);
+  console.log(`works: "${plan.title}" in ${project.name}: its worktree ${own.folder} and branch ${own.branch} removed (${by}), with ${lose.commits} commit${lose.commits === 1 ? '' : 's'} not merged and ${lose.files.length} file${lose.files.length === 1 ? '' : 's'} not committed`);
+  wantTick = true; setTimeout(tick, 30);
+  return sendJson(res, 200, { ok: true, removed: r.removed, lost: lose });
+}
+
+// After a restart: an Accept under way is finished (merged: its Accept recorded) or forgotten (server/worktrees.mjs
+// recoverAccepts), once, before any Accept; the records it finished wait here for the tick that knows their plans.
+let acceptsLeft = [];
+const acceptsRecovered = worktrees.recoverAccepts().then((list) => {
+  acceptsLeft = list.filter((x) => x.merged && x.work);
+  for (const x of list) console.log(`works: an Accept under way when the hub stopped, ${x.merged ? 'merged by git: finished' : 'not merged: forgotten, nothing merged'} (${x.w && x.w.branch})`);
+}).catch((e) => console.error('works: recover:', e.message));
+// Each tick: those Accepts recorded; and a worktree kept after its Accept (its session was open there) tidied once
+// it is safe, every 15 s at most.
+let tidyAt = 0;
+function worktreeTick(list) {
+  for (const x of acceptsLeft.splice(0)) {
+    const at = works.where(x.work);
+    const b = at ? readBrief(at.file) : null;
+    const plan = b && b.plan.find((o) => o.plan && works.idOf(at.file, o) === x.work);
+    if (!plan) { acceptsLeft.push(x); continue; }
+    const g = gates.forPlan(at.file, plan);
+    if (!(g && g.accepted)) gates.recordAccept(at.file, plan, { by: x.by, extra: { commit: x.w.merged.proven, merge: { mode: x.w.merged.mode, commit: x.w.merged.commit, before: x.w.merged.before, branch: x.w.branch, into: x.w.baseBranch } } });
+    worktrees.accepted(x.w);
+    console.log(`works: "${plan.title}": its Accept recorded after the restart (merged at ${String(x.w.merged.proven).slice(0, 7)})`);
+    wantTick = true;
+  }
+  if (Date.now() - tidyAt < 15000) return;
+  tidyAt = Date.now();
+  for (const w of list || []) {
+    if (w.state !== 'accepted' || !w.worktree || !w.worktree.own || !w.worktree.kept || w.worktree.kept.why !== 'session' || liveIn(w)) continue;
+    const rec = works.ownWorktree(w.id);
+    if (rec) worktrees.tidy(rec).then((t) => { if (t.removed.length) { console.log(`works: "${w.title}": its session closed, removed its ${t.removed.join(' and ')}`); wantTick = true; } }).catch((e) => console.error('works: tidy:', e.message));
+  }
+}
+
 // ------------------------------------------------------------ pieces of work
 // server/works.mjs: Accept (only when every done-when check frozen at the
 // start is proven), Reopen, and the answer at a piece of work's plan gate,
@@ -5023,6 +5182,14 @@ async function worksWrite(req, res, p) {
   const by = req.mcPhone ? 'phone' : 'board';
   const act = p.slice('/api/works/'.length);
   try {
+    // A piece of work in its own worktree (docs/CHECKER.md section 7): Accept merges the proven commit, Reopen
+    // unmerges it, Roll back reverts it; one at a time per piece of work.
+    const own = works.ownWorktree(id);
+    if (own && (act === 'accept' || act === 'reopen' || act === 'worktree')) {
+      if (workGit.has(id)) return sendJson(res, 409, { error: 'Ravenry is still on the last one for this piece of work. Try again in a moment.' });
+      workGit.add(id);
+      try { return await ownWorktreeAct(res, { act, id, view, plan, at, project, own, by, body }); } finally { workGit.delete(id); }
+    }
     if (act === 'accept') {
       const a = works.accept(at.file, plan, { by, working: view.working, checker: view.gatedBy === 'checker' ? { id, folder: workFolder(view) } : null });
       console.log(`works: "${plan.title}" in ${project.name} accepted (${by})`);

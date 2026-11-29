@@ -632,7 +632,7 @@ export async function reopenAt(w, { file = FILE } = {}) {
   const nb = await onBase(w);
   if (nb) return nb;
   const now = (await git(w.repo, ['rev-parse', w.baseBranch])).out.trim();
-  if (now !== m.commit) {
+  if (m.mode !== 'none' && now !== m.commit) {
     const n = Number((await git(w.repo, ['rev-list', '--count', `${m.commit}..${w.baseBranch}`])).out.trim()) || 0;
     return { ok: false, status: 409, reason: 'moved', moved: n, error: `${w.baseBranch} moved on since the Accept${n ? ` (${n} more commit${n === 1 ? '' : 's'})` : ''}, so it cannot simply be undone. Roll back makes a commit that reverts it.` };
   }

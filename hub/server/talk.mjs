@@ -406,7 +406,7 @@ export async function item({ id, action, text } = {}) {
     if (it.work.started) throw fail(409, 'It is started already.');
     if (!deps.startWork) throw fail(500, 'Pieces of work cannot be started here.');
     const r = await deps.startWork(it.work);
-    it.work.started = { at: iso(), via: r.via || null, surfaceId: r.surfaceId || null };
+    it.work.started = { at: iso(), via: r.via || null, surfaceId: r.surfaceId || null, ...(r.worktree ? { worktree: { branch: r.worktree.branch, folder: r.worktree.folder } } : {}) };
   } else if (action === 'save') {
     if (it.kind !== 'decided') throw fail(400, 'Only a Decided item becomes a decision.');
     if (it.struck) throw fail(409, 'It is struck: bring it back first.');

@@ -268,4 +268,247 @@ if (!process.env.RAVENRYD_BIN) {
 }
 
 // ------------------------------------------------------------ the live part
-// LIVE_PART
+// - New work (POST /api/plan/start, alongside) in a git project: its own
+//   worktree and branch, named after its title, beside the repository; its
+//   session started there (its folder, the brief by its full path in its
+//   words); the hooks from that folder count as the project's; the Desk's
+//   work says where it runs;
+// - Accept refused with changes in the way, the files named on the card;
+//   then Accept: main fast-forwarded to the commit, the Accept recorded with
+//   it; the worktree kept while its session is open, removed once it closes;
+// - Reopen: main back, the worktree open again, not accepted;
+// - main moved: Accept makes a merge commit; main moved again: Reopen
+//   refused and the card offers Roll back; Roll back makes a revert commit,
+//   the worktree comes back with the work;
+// - a restart in the middle of an Accept (git merged, the record not):
+//   the board finishes it, and Accept never merges twice;
+// - Start it from a talk gets its own worktree too; stopped, Remove its
+//   worktree throws it away;
+// - a project that is not a git repository keeps today's way: no worktree,
+//   and today's Accept (recorded, nothing merged).
+{
+const BIN = path.resolve(process.env.RAVENRYD_BIN);
+const MC = path.join(T, 'mc');
+const HOME = path.join(T, 'home');
+const FAKE = path.join(T, 'fake');
+const PLAIN = path.join(T, 'plain-proj');
+for (const d of [MC, FAKE, PLAIN, path.join(HOME, '.claude')]) fs.mkdirSync(d, { recursive: true });
+const G = repo('pond');
+write(path.join(G, 'BRIEF.md'), '# Pond\n\nGoal: A pond game.\n\n## Next step\nGo.\n');
+g(G, 'add', '-A');
+g(G, 'commit', '-q', '-m', 'Brief');
+write(path.join(PLAIN, 'BRIEF.md'), '# Notes\n\nGoal: Notes.\n\n## Next step\nGo.\n');
+// The planner's stand-in: a plan with one Do step and one done-when check, no questions.
+const PLANNER = path.join(T, 'planner.mjs');
+fs.writeFileSync(PLANNER, `let i='';process.stdin.on('data',(d)=>{i+=d;});process.stdin.on('end',()=>{const t=(i.match(/Their words: "([^"]+)"|His words: "([^"]+)"/)||[])[1]||'Work';const out={title:t,reply:'Here are your steps.',steps:[{id:'new',kind:'do',text:'Build it',detail:'',arms:[],choices:[],rule:''},{id:'new',kind:'done',text:'It works in the editor',detail:'',arms:[],choices:[],rule:''}],questions:[]};process.stdout.write(JSON.stringify({type:'result',subtype:'success',is_error:false,result:JSON.stringify(out),structured_output:out,usage:{input_tokens:1,output_tokens:1},total_cost_usd:0}));});\n`);
+// The worker's stand-in: writes down its words and folder, says SessionStart and Stop from there, then waits.
+const WORKER = path.join(T, 'worker.mjs');
+fs.writeFileSync(WORKER, `import fs from 'node:fs';import crypto from 'node:crypto';import {spawnSync,spawn} from 'node:child_process';
+const sid=crypto.randomUUID();const n=Date.now()+'-'+process.pid;
+fs.writeFileSync(${JSON.stringify(FAKE)}+'/worker-'+n+'.json',JSON.stringify({argv:process.argv.slice(2),cwd:process.cwd(),sid,pane:process.env.RAVENRY_PANE||null}));
+for(const e of ['SessionStart','Stop'])spawnSync(${JSON.stringify(BIN)},['hook','--assistant','claude'],{input:JSON.stringify({hook_event_name:e,session_id:sid,cwd:process.cwd(),...(e==='SessionStart'?{source:'startup',model:'claude-opus-5-5'}:{last_assistant_message:'Done.'})})});
+const st=${JSON.stringify(FAKE)}+'/desk-'+n+'.json';fs.writeFileSync(st,JSON.stringify({said:'Done.'}));
+const c=spawn(process.execPath,[${JSON.stringify(path.join(ROOT, 'tools', 'fake-desk-claude.mjs'))},st,${JSON.stringify(FAKE)}+'/desk-'+n+'.log'],{stdio:'inherit'});c.on('exit',(x)=>process.exit(x||0));\n`);
+const WORKER_SH = path.join(T, 'claude-worker');
+fs.writeFileSync(WORKER_SH, `#!/bin/sh\nexec '${process.execPath}' '${WORKER}' "$@"\n`, { mode: 0o755 });
+const LEAD_SH = path.join(T, 'claude-lead');
+fs.writeFileSync(LEAD_SH, `#!/bin/sh\nexport FAKE_DIR='${FAKE}' FAKE_PROJ='${G}'\nexec '${process.execPath}' '${path.join(ROOT, 'tools', 'fake-talk-lead.mjs')}' "$@"\n`, { mode: 0o755 });
+const SETTINGS = path.join(T, 'claude-settings.json');
+fs.writeFileSync(SETTINGS, '{}');
+fs.writeFileSync(path.join(MC, 'projects.json'), JSON.stringify({ version: 1, settings: { autoImport: false, repeatsAuto: false, launchCommand: WORKER_SH, handoffAutoStart: false }, projects: [
+  { id: 'pond', name: 'Pond', folder: G, workspaces: [], brief: 'BRIEF.md' },
+  { id: 'notes', name: 'Notes', folder: PLAIN, workspaces: [], brief: 'BRIEF.md' },
+] }, null, 2));
+const D = fs.mkdtempSync(path.join(os.tmpdir(), 'rvw-'));
+const RUN = path.join(D, 'run');
+const PORT = 4783;
+const base = `http://localhost:${PORT}`;
+const DENV = { HOME, PATH: '/usr/bin:/bin', SHELL: '/bin/sh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: RUN, RAVENRY_STATE_DIR: path.join(D, 'state') };
+const FALSE = JSON.stringify(['/usr/bin/false']);
+const daemon = spawn(BIN, ['serve'], { env: DENV, stdio: 'ignore' });
+const env = {
+  ...DENV, ...WHO, TMPDIR: os.tmpdir(), PATH: process.env.PATH, RAVENRY_HOME: MC, PORT: String(PORT), RAVENRY_TERMINAL: 'ravenry', RAVENRY_DAEMON_BIN: BIN, RAVENRY_TALK_CLAUDE: LEAD_SH,
+  MC_CLAUDE_SETTINGS: SETTINGS, MC_CLAUDE_PROJECTS: path.join(HOME, '.claude', 'projects'), MC_GLOBAL_CLAUDE_MD: path.join(HOME, '.claude', 'CLAUDE.md'),
+  MC_CODEX: '0', TEST_RAVENRY: '1', MC_TEST: '1', MC_CLAUDE_BIN: '/usr/bin/false', MC_PRINT_COMMAND: FALSE, MC_MOCKUP_COMMAND: FALSE, MC_REPEATS_COMMAND: FALSE,
+  MC_PLAN_COMMAND: JSON.stringify([process.execPath, PLANNER]),
+  RAVENRY_SSH: '/usr/bin/false', MC_OPEN_COMMAND: JSON.stringify(['/usr/bin/true']), MC_NO_EVENTS: '0',
+};
+for (const k of ['RAVENRY_HUB_URL', 'RAVENRY_PANE', 'RAVENRY_SOCKET', 'RAVENRY_TALK_TOKEN']) delete env[k];
+let board = null;
+let boardLog = '';
+const startBoard = () => {
+  board = spawn(process.execPath, [path.join(ROOT, 'server/index.mjs')], { env: withStubMachine(env), stdio: ['ignore', 'pipe', 'pipe'] });
+  board.stdout.on('data', (d) => { boardLog += d; });
+  board.stderr.on('data', (d) => { boardLog += d; });
+};
+startBoard();
+let done = false;
+process.on('exit', () => { if (board) board.kill('SIGTERM'); daemon.kill('SIGTERM'); try { fs.rmSync(D, { recursive: true, force: true }); } catch { /* gone */ } if (done) { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch { /* kept */ } } });
+async function call(method, p, body) {
+  const r = await fetch(base + p, method === 'GET' ? {} : { method, headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify(body || {}) });
+  const text = await r.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* not JSON */ }
+  return { status: r.status, body: json, text };
+}
+async function until(fn, ms = 15000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn().catch(() => null);
+    if (v || Date.now() > end) return v;
+    await sleep(150);
+  }
+}
+const state = async () => (await call('GET', '/api/state')).body;
+const workBy = async (id) => ((await state()).works || []).find((w) => w.id === id) || null;
+const workers = () => fs.readdirSync(FAKE).filter((f) => /^worker-.*\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(path.join(FAKE, f), 'utf8')));
+const SOCK = await until(async () => { const n = fs.existsSync(RUN) && fs.readdirSync(RUN).find((x) => x.endsWith('.sock')); return n ? path.join(RUN, n) : null; });
+const up = await until(async () => (await call('GET', '/api/state')).status === 200, 20000);
+check('live: the board is up', !!up && !!SOCK, boardLog.slice(-600));
+if (!up) process.exit(1);
+await sleep(2500);
+const BRIEF = path.join(G, 'BRIEF.md');
+// The worker ticks its plan in the project's brief, with a Proof line under each step.
+const tickAll = (file, title) => {
+  const t = fs.readFileSync(file, 'utf8');
+  const i = t.indexOf(`### ${title}`);
+  const j = t.indexOf('\n### ', i + 4) > 0 ? t.indexOf('\n### ', i + 4) : t.indexOf('\n## ', i + 4) > 0 ? t.indexOf('\n## ', i + 4) : t.length;
+  const block = t.slice(i, j).replace(/^- \[ \] (Do|Done when): (.*)$/gm, (m, k, x) => `- [x] ${k}: ${x}\n  - Proof: looked at it (10:00)`);
+  fs.writeFileSync(file, t.slice(0, i) + block + t.slice(j));
+};
+async function newWork(project, words) {
+  const d = await call('POST', '/api/plan/own', { projectId: project, text: words });
+  await until(async () => { const r = await call('GET', `/api/plan/draft?projectId=${project}`); return r.body && r.body.draft && !r.body.draft.busy && r.body.draft.steps.length ? r.body.draft : null; });
+  const st = await call('POST', '/api/plan/start', { projectId: project, alongside: true });
+  return { d, st };
+}
+
+// ------------------------------------------------------------ New work: its own worktree
+const n1 = await newWork('pond', 'Ripples when a stone lands');
+const s1 = n1.st;
+const WT1 = path.join(TMP, 'pond-ripples-when-a-stone-lands');
+check('live, New work: started in its own worktree beside the repository, on its own branch named after it', s1.status === 200 && s1.body.via === 'worktree' && s1.body.worktree.branch === 'ravenry/ripples-when-a-stone-lands' && s1.body.worktree.folder === WT1 && fs.existsSync(WT1) && g(WT1, 'symbolic-ref', '--short', 'HEAD') === 'ravenry/ripples-when-a-stone-lands' && g(G, 'rev-parse', 'main') === g(WT1, 'rev-parse', 'HEAD'), s1.text + boardLog.slice(-800));
+const k1 = await until(async () => workers().find((x) => fs.realpathSync(x.cwd) === WT1) || null);
+check('live: its session runs inside the worktree folder, a pane of its own', !!k1 && !!k1.pane && s1.body.surfaceId === `ravenry:${k1.pane}`, JSON.stringify(workers()));
+const words1 = k1 ? k1.argv.join(' ') : '';
+check('live: its words name the plan in the project\'s brief by its full path, and the worktree to commit in', words1.includes(`Run the plan "Ripples when a stone lands" in ${BRIEF}`) && words1.includes(`You work in your own git worktree, ${WT1}, on the branch ravenry/ripples-when-a-stone-lands: commit your work there. The plan stays in ${BRIEF}`), words1.slice(0, 400));
+const id1 = s1.body.workId;
+const v1 = await until(async () => { const w = await workBy(id1); return w && w.sessions.some((x) => x.live && x.mine) ? w : null; });
+check('live: the Desk\'s piece of work says where it runs: its folder and branch, its own', !!v1 && v1.worktree && v1.worktree.own && v1.worktree.folder === WT1 && v1.worktree.branch === 'ravenry/ripples-when-a-stone-lands' && v1.worktree.name === 'pond-ripples-when-a-stone-lands' && v1.worktree.state === 'open' && v1.worktree.baseBranch === 'main', JSON.stringify(v1 ? v1.worktree : { w: await workBy(id1), p: ((await state()).projects || []).map((p) => p.sessions.map((x) => [x.surfaceId, x.sessionId, x.live, x.state])) }));
+const sp1 = await until(async () => { const p = ((await state()).projects || []).find((x) => x.id === 'pond'); return p && p.sessions.find((x) => x.sessionId === k1.sid) ? p : null; });
+check('live: its hooks, sent from the worktree folder, count as the project\'s session', !!sp1, JSON.stringify(((await state()).projects || []).map((p) => [p.id, p.sessions.map((x) => x.sessionId)])));
+check('live: worktrees.json names the piece of work', JSON.parse(fs.readFileSync(path.join(MC, 'worktrees.json'), 'utf8')).worktrees.some((x) => x.folder === WT1 && x.work === id1 && x.projectId === 'pond'));
+
+// The worker commits in its worktree and ticks its plan in the brief.
+write(path.join(WT1, 'src', 'ripple.js'), 'export const ripple = 1;\n');
+g(WT1, 'add', '-A');
+g(WT1, 'commit', '-q', '-m', 'Ripples');
+const P1 = g(WT1, 'rev-parse', 'HEAD');
+tickAll(BRIEF, 'Ripples when a stone lands');
+const r1 = await until(async () => { const w = await workBy(id1); return w && w.state === 'ready' ? w : null; }, 20000);
+check('live: ticked by its worker, at rest: ready to accept', !!r1, JSON.stringify(await workBy(id1)));
+
+// Changes in the way, then Accept.
+write(path.join(G, 'src', 'ripple.js'), 'my own ripple\n');
+const main0 = g(G, 'rev-parse', 'main');
+const ref1 = await call('POST', '/api/works/accept', { id: id1 });
+const rv1 = await until(async () => { const w = await workBy(id1); return w && w.refused ? w : null; });
+check('live: Accept refused with changes in the way, the files named, nothing merged', ref1.status === 409 && ref1.body.reason === 'dirty' && ref1.body.files.join(',') === 'src/ripple.js' && g(G, 'rev-parse', 'main') === main0, ref1.text);
+check('live: the card keeps the reason in plain words', !!rv1 && rv1.refused.act === 'accept' && /Your main folder has changes in the way: src\/ripple\.js/.test(rv1.refused.error) && rv1.state === 'ready', JSON.stringify(rv1 && rv1.refused));
+fs.rmSync(path.join(G, 'src', 'ripple.js'));
+const acc1 = await call('POST', '/api/works/accept', { id: id1 });
+check('live: Accept fast-forwards main to exactly the proven commit', acc1.status === 200 && acc1.body.merge.mode === 'ff' && g(G, 'rev-parse', 'main') === P1 && acc1.body.merge.proven === P1, acc1.text);
+const gl = JSON.parse(fs.readFileSync(path.join(MC, 'plan-gates.json'), 'utf8'));
+const accRec = Object.values(gl.plans || gl).map((x) => x && x.accepted).find((a) => a && a.commit === P1);
+check('live: the Accept is recorded with that commit', !!accRec && accRec.merge.mode === 'ff' && accRec.merge.into === 'main', JSON.stringify(accRec));
+check('live: its worktree kept while its session is open there, said why', acc1.body.kept && acc1.body.kept.why === 'session' && fs.existsSync(WT1));
+const va1 = await until(async () => { const w = await workBy(id1); return w && w.state === 'accepted' ? w : null; });
+check('live: accepted; the card says what was merged and that Reopen undoes it; the refusal gone', !!va1 && va1.worktree.merged.mode === 'ff' && va1.worktree.merged.proven === P1.slice(0, 7) && va1.worktree.undo === 'reopen' && va1.worktree.kept.why === 'session' && !va1.refused, JSON.stringify(va1 && va1.worktree));
+execFileSync(BIN, ['close', '--socket', SOCK, k1.pane], { env: DENV });
+const vt1 = await until(async () => { const w = await workBy(id1); return w && w.worktree && w.worktree.removed ? w : null; }, 40000);
+check('live: once its session closed, its worktree and branch are removed, and the card says so', !!vt1 && vt1.worktree.removed.join(',') === 'worktree,branch' && !fs.existsSync(WT1) && !gOk(G, 'show-ref', '--verify', '--quiet', 'refs/heads/ravenry/ripples-when-a-stone-lands'), JSON.stringify(vt1 && vt1.worktree) + boardLog.slice(-400));
+
+// Reopen while main has not moved.
+const ro1 = await call('POST', '/api/works/reopen', { id: id1 });
+const vr1 = await until(async () => { const w = await workBy(id1); return w && w.state !== 'accepted' ? w : null; });
+check('live: Reopen: main back to its commit before, the worktree open again on its branch, not accepted', ro1.status === 200 && g(G, 'rev-parse', 'main') === main0 && fs.existsSync(WT1) && g(WT1, 'rev-parse', 'HEAD') === P1 && !!vr1 && vr1.worktree.state === 'open' && !vr1.accepted, ro1.text);
+
+// Main moves: Accept makes a merge commit.
+write(path.join(G, 'src', 'lily.js'), 'export const lily = 1;\n');
+g(G, 'add', 'src/lily.js');
+g(G, 'commit', '-q', '-m', 'Lily pads, on main');
+const moved = g(G, 'rev-parse', 'main');
+await until(async () => { const w = await workBy(id1); return w && w.state === 'ready' ? w : null; });
+const acc2 = await call('POST', '/api/works/accept', { id: id1 });
+const mc2 = g(G, 'rev-parse', 'main');
+check('live: main moved: Accept makes a merge commit of main and the proven commit', acc2.status === 200 && acc2.body.merge.mode === 'merge' && g(G, 'rev-parse', `${mc2}^1`) === moved && g(G, 'rev-parse', `${mc2}^2`) === P1 && g(G, 'log', '-1', '--format=%s') === 'Accept "Ripples when a stone lands" (Ravenry)', acc2.text);
+// Main moves again: Reopen refused, Roll back offered, then made.
+write(path.join(G, 'src', 'frog.js'), 'export const frog = 1;\n');
+g(G, 'add', 'src/frog.js');
+g(G, 'commit', '-q', '-m', 'Frogs, on main');
+const later = g(G, 'rev-parse', 'main');
+const vb = await until(async () => { const w = await workBy(id1); return w && w.state === 'accepted' && w.worktree.undo === 'rollback' ? w : null; }, 20000);
+check('live: main moved on since the Accept: the card offers Roll back', !!vb, JSON.stringify((await workBy(id1))?.worktree));
+const ro2 = await call('POST', '/api/works/reopen', { id: id1 });
+check('live: Reopen refused once main moved, it says Roll back, nothing changed', ro2.status === 409 && ro2.body.reason === 'moved' && /Roll back/.test(ro2.body.error) && g(G, 'rev-parse', 'main') === later, ro2.text);
+const rb = await call('POST', '/api/works/reopen', { id: id1, rollBack: true });
+const rvc = g(G, 'rev-parse', 'main');
+const vrb = await until(async () => { const w = await workBy(id1); return w && w.state !== 'accepted' && w.worktree.rolledBack ? w : null; });
+check('live: Roll back: one revert commit on main (of the merge), the later work kept', rb.status === 200 && rb.body.revert === rvc && g(G, 'rev-parse', `${rvc}^`) === later && !fs.existsSync(path.join(G, 'src', 'ripple.js')) && fs.existsSync(path.join(G, 'src', 'frog.js')) && /Ravenry-Rollback/.test(g(G, 'log', '-1', '--format=%B')), rb.text);
+check('live: after Roll back the worktree is open again with the work, not accepted, the card says rolled back', !!vrb && vrb.worktree.state === 'open' && vrb.worktree.rolledBack.revert === rvc.slice(0, 7) && fs.existsSync(path.join(WT1, 'src', 'ripple.js')) && !vrb.accepted, JSON.stringify(vrb && vrb.worktree));
+
+// A restart in the middle of an Accept: git merged, the board stopped before it recorded it.
+const P2 = g(WT1, 'rev-parse', 'HEAD');
+const before2 = g(G, 'rev-parse', 'main');
+board.kill('SIGTERM');
+await until(async () => board.exitCode !== null || board.signalCode !== null || null, 10000);
+const wj = JSON.parse(fs.readFileSync(path.join(MC, 'worktrees.json'), 'utf8'));
+const r2 = wj.worktrees.find((x) => x.work === id1);
+r2.accepting = { commit: P2, before: before2, at: new Date().toISOString(), mode: 'ff', work: id1, by: 'board' };
+fs.writeFileSync(path.join(MC, 'worktrees.json'), JSON.stringify(wj, null, 2));
+g(G, 'merge', '--ff-only', '-q', P2);
+const commitsAt = g(G, 'rev-list', '--count', 'main');
+startBoard();
+const vrs = await until(async () => { const w = await workBy(id1); return w && w.state === 'accepted' ? w : null; }, 30000);
+check('live, restart: the Accept git had merged is finished and recorded, nothing merged again', !!vrs && g(G, 'rev-parse', 'main') === P2 && g(G, 'rev-list', '--count', 'main') === commitsAt && /its Accept recorded after the restart/.test(boardLog), JSON.stringify(vrs && vrs.worktree) + boardLog.slice(-600));
+const acc3 = await call('POST', '/api/works/accept', { id: id1 });
+check('live, restart: Accept again is refused, never a second merge', acc3.status === 409 && g(G, 'rev-list', '--count', 'main') === commitsAt, acc3.text);
+
+// ------------------------------------------------------------ Start it from a talk: a worktree too
+await call('POST', '/api/talk/say', { text: 'MARK work@Pond: Herons scare the fish' });
+const ti = await until(async () => { const t = (await call('GET', '/api/talk')).body.talk; return (t.items || []).find((i) => i.kind === 'work' && i.work && i.work.projectName === 'Pond') || null; }, 20000);
+const ts = ti ? await call('POST', '/api/talk/item', { id: ti.id, action: 'start' }) : { status: 0, text: 'no item' };
+const WT2 = path.join(TMP, `pond-${wt.slug(ti ? ti.work.title : '')}`);
+check('live, Start it from a talk: started in its own worktree and branch, named after it', ts.status === 200 && ts.body.item.work.started.via === 'worktree' && ts.body.item.work.started.worktree.folder === WT2 && fs.existsSync(WT2) && g(WT2, 'symbolic-ref', '--short', 'HEAD') === `ravenry/${wt.slug(ti.work.title)}`, ts.text + boardLog.slice(-600));
+const k2 = await until(async () => workers().find((x) => fs.realpathSync(x.cwd) === WT2) || null);
+const v2 = await until(async () => { const w = await workBy(ti.work.id); return w && w.worktree && w.worktree.own ? w : null; });
+check('live, Start it: its session runs in the worktree; the work says where it runs', !!k2 && !!v2 && v2.worktree.folder === WT2, JSON.stringify(v2 && v2.worktree));
+// Stopped, its worktree can be thrown away.
+execFileSync(BIN, ['close', '--socket', SOCK, k2.pane], { env: DENV });
+const tb = fs.readFileSync(BRIEF, 'utf8');
+fs.writeFileSync(BRIEF, tb.replace(`### ${ti.work.title}\n`, `### ${ti.work.title}\nStopped: 2026-11-29 12:00.\n`));
+const stp = await call('POST', '/api/plan/stop', { projectId: 'pond' });
+const vs = await until(async () => { const w = await workBy(ti.work.id); return w && w.worktree && w.worktree.removable ? w : null; }, 20000);
+check('live: a stopped piece of work offers to remove its worktree', !!vs, stp.text + JSON.stringify((await workBy(ti.work.id))?.plan));
+const rm = await call('POST', '/api/works/worktree', { id: ti.work.id, act: 'remove' });
+check('live: Remove its worktree: its folder and branch gone', rm.status === 200 && !fs.existsSync(WT2) && !gOk(G, 'show-ref', '--verify', '--quiet', `refs/heads/ravenry/${wt.slug(ti.work.title)}`), rm.text);
+
+// ------------------------------------------------------------ a project with no git: today's way
+const n3 = await newWork('notes', 'Tidy the notes');
+const s3 = n3.st;
+check('live, no git: New work runs in the project\'s folder, no worktree', s3.status === 200 && s3.body.via !== 'worktree' && !s3.body.worktree, s3.text);
+const id3 = s3.body.workId;
+await until(async () => workers().find((x) => fs.realpathSync(x.cwd) === fs.realpathSync(PLAIN)) || null);
+tickAll(path.join(PLAIN, 'BRIEF.md'), 'Tidy the notes');
+const r3 = await until(async () => { const w = await workBy(id3); return w && w.state === 'ready' ? w : null; }, 20000);
+check('live, no git: no worktree on its card', !!r3 && !(r3.worktree && r3.worktree.own), JSON.stringify(r3 && r3.worktree));
+const acc4 = await call('POST', '/api/works/accept', { id: id3 });
+check('live, no git: today\'s Accept: recorded, nothing merged', acc4.status === 200 && !acc4.body.merge && !!acc4.body.accepted, acc4.text);
+const ro4 = await call('POST', '/api/works/reopen', { id: id3 });
+check('live, no git: today\'s Reopen', ro4.status === 200, ro4.text);
+
+check('the person\'s Claude settings file was never touched', fs.readFileSync(SETTINGS, 'utf8') === '{}');
+done = !fails;
+console.log(fails ? `\n${fails} failed  (scratch: ${T})` : `\nall ${passes} passed`);
+process.exit(fails ? 1 : 0);
+}
