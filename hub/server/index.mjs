@@ -4594,6 +4594,9 @@ talk.init({
   sandboxProfile: (o) => checker.sandboxProfile(o),
   projectIdOf: (v) => projectIdOf(v),
   createWork: talkCreateWork,
+  startWork: talkStartWork,
+  // Every model the board's sessions name: Claude Code's aliases said with their version ("Fable 5.2").
+  seenModels: () => (snapshot.projects || []).flatMap((p) => (p.sessions || []).map((x) => x.model || x.modelName)).filter(Boolean),
   saveDecision: async ({ text, projectId }) => {
     const r = decisions.add({ quote: text, projectId, by: 'person' });
     if (!r.ok) { const e = new Error(r.error); e.status = r.status; throw e; }
@@ -4634,6 +4637,32 @@ async function talkCreateWork({ project, title, text, model }) {
   return { id: workId, project: pr.id, projectName: pr.name, title: w.title };
 }
 const short_ = (f) => (f ? short(f) : 'none');
+
+// Start it (docs/TALK.md): a piece of work a talk made starts as New work starts a plan (planWrite 'start'): its
+// words go to the project's session at rest, or to a new session when another running piece of work holds that one
+// (deliverPlan), never into a worktree of its own (New work does not make one today). The session joins the work.
+async function talkStartWork(wk) {
+  const err = (status, m) => { const e = new Error(m); e.status = status; return e; };
+  const at = works.where(wk.id);
+  const project = findProject((at && at.projectId) || wk.project);
+  if (!project) throw err(404, 'Its project is no longer on the board.');
+  const { file } = planBrief(project);
+  const b = file ? readBrief(file) : null;
+  const o = b && b.plan.find((x) => x.plan && works.idOf(file, x) === wk.id);
+  if (!o) throw err(409, 'Its plan is no longer in the brief.');
+  if (!talk.fromTalk(o)) throw err(409, 'It is started already.');
+  const snapP = snapshot.projects.find((x) => x.id === project.id);
+  const fresh = heldByOtherWork(snapP, wk.id);
+  if (!fresh) { const why = preflight(project, 'start'); if (why) throw err(409, why); }
+  const w = planrun.writeTalkStart(file, o.title);
+  wantTick = true;
+  const r = await deliverPlan(project, planrun.startPrompt(project, file, o.title, o.refs || []), 'start', { fresh, work: wk.id });
+  if (!r.ok) throw err(r.status || 500, `It is marked started in the brief, but it did not reach a session: ${r.error}`);
+  if (r.surfaceId) works.attach(wk.id, { surfaceId: r.surfaceId, sessionId: null, how: 'start' });
+  console.log(`talk: started "${o.title}" in ${project.name} through ${r.via} (backup ${short_(w.backup)})`);
+  setTimeout(tick, 30);
+  return { via: r.via, surfaceId: r.surfaceId || null };
+}
 
 // Who is on what (docs/TALK.md section 5): besides the lead, each piece of work moving now with its model, and
 // the checker while it runs.

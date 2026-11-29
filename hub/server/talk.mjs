@@ -29,6 +29,7 @@ import { spawn } from 'node:child_process';
 import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
 import * as runners from './talkrunners.mjs';
 import { modelName } from './models.mjs';
+export { fromTalk } from './planfmt.mjs';
 
 export const DIR = path.join(RAVENRY_HOME, 'talk');
 export const FILE = path.join(DIR, 'talk.json');
@@ -56,7 +57,10 @@ let deps = {
   denyDirs: () => [],
   sandboxProfile: null,
   createWork: null,
+  startWork: null,
   saveDecision: null,
+  // The models the board has seen named ("Opus 5.5", "claude-fable-5-2"): the versions an alias stands for.
+  seenModels: () => [],
   log: (s) => console.log(`talk: ${s}`),
 };
 export function init(d) { deps = { ...deps, ...d }; }
@@ -101,7 +105,22 @@ function changed(now = false) {
 
 // ------------------------------------------------------------ the lead
 
-/** The model as the chip says it: the last reply's name when it is of the model asked for, else the alias's. */
+// A name's version, to pick the newest of a family ("Fable 5.2" over "Fable 4.9").
+const versionOf = (n) => { const m = String(n || '').match(/(\d+)(?:[.-](\d+))?/); return m ? Number(m[1]) * 1000 + Number(m[2] || 0) : -1; };
+
+/** A model as people say it, version and all ("Fable 5.2"): Claude Code's alias as the newest of its family named anywhere (a reply, an item, a session on the board), else its alias's name. */
+export function fullName(assistant, model, d = load()) {
+  if (assistant !== 'claude') return runners.modelSaid(assistant, model);
+  const fam = runners.familyOf(model);
+  const names = [];
+  for (const m of (d.open && d.open.messages) || []) if (m.kind === 'reply' && m.model && m.model.name) names.push(m.model.name);
+  for (const i of d.items) if (i.from && i.from.model) names.push(i.from.model);
+  for (const x of safe(() => deps.seenModels(), []) || []) names.push(modelName(x) || x);
+  const best = names.filter((n) => n && runners.familyOf(n) === fam && versionOf(n) >= 0).sort((a, b) => versionOf(b) - versionOf(a))[0];
+  return best || runners.modelSaid(assistant, model);
+}
+
+/** The model as the chip says it: the last reply's name when it is of the model asked for, else the newest of its family seen. */
 function leadName(d = load()) {
   const { assistant, model } = d.lead;
   const replies = ((d.open && d.open.messages) || []).filter((m) => m.kind === 'reply' && m.model && m.model.name && m.assistant === assistant);
@@ -109,7 +128,7 @@ function leadName(d = load()) {
   if (last && (assistant !== 'claude' || runners.familyOf(last.model.id || last.model.name) === runners.familyOf(model))) return last.model.name;
   const named = d.items.filter((i) => i.from && i.from.assistant === assistant && i.from.model && runners.familyOf(i.from.modelId || i.from.model) === runners.familyOf(model)).pop();
   if (named && assistant === 'claude') return named.from.model;
-  return runners.modelSaid(assistant, model);
+  return fullName(assistant, model, d);
 }
 
 /** Its short words for the lead (docs/TALK.md section 1). */
@@ -168,7 +187,7 @@ function startTurn(t, msg) {
   const d = load();
   const { assistant, model } = d.lead;
   const replyId = newId('m');
-  const reply = { id: replyId, kind: 'reply', text: '', at: iso(), partial: true, assistant, model: { id: model, name: runners.modelSaid(assistant, model), family: runners.familyOf(model) }, ...(t.switched ? { note: 'read the whole talk first' } : {}) };
+  const reply = { id: replyId, kind: 'reply', text: '', at: iso(), partial: true, assistant, model: { id: model, name: fullName(assistant, model, d), family: runners.familyOf(model) }, ...(t.switched ? { note: 'read the whole talk first' } : {}) };
   t.messages.push(reply);
   const bin = deps.binOf(assistant);
   if (!bin) {
@@ -262,6 +281,13 @@ function endTurn(me, code, sig) {
   const sid = me.acc.session || (me.newSession && reply.text ? me.newSession : null);
   if (sid) t.session = { assistant: me.assistant, id: sid, transcript: me.transcript ? me.transcript(sid) : null };
   if (reply.text) t.switched = false;
+  // The switch before it names the model as the reply does ("Fable 5.2", not the alias's "Fable").
+  const at = t.messages.indexOf(reply);
+  for (let k = at - 1; k >= 0; k--) {
+    const m = t.messages[k];
+    if (m.kind === 'reply') break;
+    if (m.kind === 'switch' && m.assistant === reply.assistant && (m.assistant !== 'claude' || m.to.family === reply.model.family)) { m.to.name = reply.model.name; break; }
+  }
   // Its items say the model that answered.
   for (const it of d.items) if (it.from && it.from.reply === reply.id) { it.from.model = reply.model.name; it.from.modelId = reply.model.id; it.from.family = reply.model.family; }
   deps.log(`${t.id}: ${reply.error ? `no reply (${reply.error})` : `${reply.model.name} answered, ${reply.text.length} characters`}`);
@@ -320,7 +346,7 @@ export function setModel_(assistant, model) {
   d.lead = { assistant: k, model: m };
   const t = d.open;
   if (t && t.messages.length) {
-    t.messages.push({ id: newId('m'), kind: 'switch', at: iso(), assistant: k, to: { id: m, name: runners.modelSaid(k, m), family: runners.familyOf(m) } });
+    t.messages.push({ id: newId('m'), kind: 'switch', at: iso(), assistant: k, to: { id: m, name: fullName(k, m, d), family: runners.familyOf(m) } });
     t.switched = true;
   }
   save();
@@ -369,6 +395,14 @@ export async function item({ id, action, text } = {}) {
     it.struck = { at: iso() };
   } else if (action === 'keep') {
     it.struck = null;
+  } else if (action === 'start') {
+    // Start it: the piece of work a talk made starts as New work starts one (server/index.mjs talkStartWork).
+    if (it.kind !== 'work' || !it.work) throw fail(400, 'Only a piece of work starts.');
+    if (it.struck) throw fail(409, 'It is struck: bring it back first.');
+    if (it.work.started) throw fail(409, 'It is started already.');
+    if (!deps.startWork) throw fail(500, 'Pieces of work cannot be started here.');
+    const r = await deps.startWork(it.work);
+    it.work.started = { at: iso(), via: r.via || null, surfaceId: r.surfaceId || null };
   } else if (action === 'save') {
     if (it.kind !== 'decided') throw fail(400, 'Only a Decided item becomes a decision.');
     if (it.struck) throw fail(409, 'It is struck: bring it back first.');
@@ -376,7 +410,7 @@ export async function item({ id, action, text } = {}) {
     if (!deps.saveDecision) throw fail(500, 'The decisions ledger is not reachable.');
     const r = await deps.saveDecision({ text: it.text, projectId: it.project || null });
     it.saved = { decision: r.id, at: iso() };
-  } else throw fail(400, 'Edit, strike, keep or save.');
+  } else throw fail(400, 'Edit, strike, keep, save or start.');
   save();
   changed(true);
   return { item: itemView(it), talk: view() };

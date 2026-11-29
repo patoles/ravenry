@@ -223,6 +223,16 @@ const w = await until(async () => { const s = (await call('GET', '/api/state')).
 check('live: it is in the works store with no done-when yet, not started', !!w && w.how === 'talk' && w.fromTalk === true && w.total === 0 && w.checks.length === 0 && w.state === 'moving' && /Not started/.test(w.line) && w.sessions.length === 0, JSON.stringify(w));
 const bm = fs.readFileSync(path.join(DOCS, 'BRIEF.md'), 'utf8');
 check('live: its plan is in the project\'s brief: one Do step, no Done when line, not started', bm.includes(`### ${wi.work.title}`) && bm.includes(planfmt.TALK_LINE) && bm.includes('- [ ] Do: New work starts in its own worktree, on by default') && !/Done when/.test(bm) && /Made in a talk with Fable 5.2/.test(bm), bm);
+const swNow = (await talkNow()).talk.messages.find((m) => m.kind === 'switch');
+check('live: once Fable answered, its divider names it whole: Fable 5.2', swNow && swNow.to.name === 'Fable 5.2', JSON.stringify(swNow));
+// Start it: as New work starts a plan; here no session of the project, so a new one.
+const st1 = await call('POST', '/api/talk/item', { id: wi.id, action: 'start' });
+const bm2 = fs.readFileSync(path.join(DOCS, 'BRIEF.md'), 'utf8');
+check('live: Start it starts the piece of work: its brief line goes, the Log says so', st1.status === 200 && !!st1.body.item.work.started && !bm2.includes(planfmt.TALK_LINE) && /Started from Talk/.test(bm2) && bm2.includes(`### ${wi.work.title}`), st1.text + boardLog.slice(-800));
+const w2 = await until(async () => { const s = (await call('GET', '/api/state')).body; const x = (s.works || []).find((y) => y.id === wi.work.id); return x && x.sessions.length && !x.fromTalk ? x : null; });
+check('live: the same piece of work, with the session its words went to', !!w2 && w2.id === wi.work.id && w2.how === 'talk' && w2.sessions.some((x) => x.surfaceId === st1.body.item.work.started.surfaceId), JSON.stringify(w2 && w2.sessions) + JSON.stringify(st1.body.item.work.started));
+const st2 = await call('POST', '/api/talk/item', { id: wi.id, action: 'start' });
+check('live: started once', st2.status === 409, st2.text);
 const noProj = await call('POST', '/api/talk/say', { text: 'MARK work: Without a project' });
 await replyDone(5);
 check('live: a Work note with no project is refused, and says how', turnRec(5).steps.marks[0].code !== 0 && /Say which project/.test(turnRec(5).steps.marks[0].err), noProj.text + JSON.stringify(turnRec(5).steps.marks));

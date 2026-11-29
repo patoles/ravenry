@@ -122,6 +122,17 @@ export function writeStart(file, d, { alongside = false } = {}) {
 
 const log = (p, text) => { p.log = [...(p.log || []), { at: hm(), text }]; };
 
+// A piece of work made in a talk starts (Start it, docs/TALK.md): its "not
+// started yet" line goes and its Log says so; nothing else of it changes, so
+// it stays the same piece of work.
+export function writeTalkStart(file, title) {
+  const r = writeBriefSafe(file, (md) => editPlan(md, title, (p) => {
+    p.meta = (p.meta || []).filter((m) => String(m).trim() !== TALK_LINE);
+    log(p, 'Started from Talk');
+  }));
+  return { backup: r.backup };
+}
+
 // An answer at a gate (or to a stop-and-ask): written under the step, the
 // gate passed (in the file, and in the hub's ledger: server/gates.mjs), one
 // Log line. Returns what to tell the session. `by`: where the person
