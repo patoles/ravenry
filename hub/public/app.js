@@ -4,7 +4,8 @@
 import { KIND, glyphKey, rowModel, flowItems, statusWords, gateTiles } from './plan-view.js';
 import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gallery.js';
 import { fill, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
-import { deskModel, deskHtml, chatHtml, focusKey, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS } from './desk-view.js';
+import { deskModel, deskHtml, chatHtml, focusKey, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept } from './desk-view.js';
+import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 let gallery = null; // the picture gallery (public/gallery.js), made once the page's helpers exist
@@ -2875,6 +2876,11 @@ function renderPhoneNav() {
     // A session's chat (the phone1 picture A, its third frame): back to the Desk, the session, Trace.
     const c = dk.chat;
     bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(c.projectName)}${c.work ? '' : `<span class="dk-tag dash">${esc(S('desk.sessionTag'))}</span>`}</span><span class="b">${esc(c.title)}</span></span>${c.trace ? `<a class="dk-lk dk-trace" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>` : ''}`;
+  } else if (v === 'desk' && dk.proof) {
+    // A proof full screen (the checker picture C): back to the Desk, the project bold and "Proof 1 of 3" under it, Trace.
+    const w = deskProofWork();
+    const s0 = w && (w.sessions || []).find((x) => x.mine && x.shown);
+    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(w ? w.projectName : '')}</span><span class="b">${esc(w ? S('desk.proofOfN', { n: dk.proof.i + 1, of: frozenChecks(w).length }) : '')}</span></span>${s0 ? `<a class="dk-lk dk-trace" href="${escRaw(traceHref(w.project, s0.surfaceId))}">${DI.trace}${esc(S('desk.trace'))}</a>` : ''}`;
   } else if (v === 'desk') bar = `<span class="pn-ttl">${PN_LOGO}<span class="pn-word">Desk</span></span>${connChip()}${more}${np(S('pstart.plus'))}`;
   else if (v === 'search') bar = `${ib('', PI.back, 'Back', 'fg', 'data-act="pn-back"')}<input id="pn-q" class="pn-q" type="search" placeholder="Search projects and pages" autocomplete="off" value="${escRaw(ui.pnq || '')}">`;
   else if (v === 'pages') bar = `<span class="pn-ttl">Pages</span>${ib('', PI.search, 'Search', '', 'data-act="pn-search"')}${more}`;
@@ -2892,7 +2898,7 @@ function renderPhoneNav() {
   // The home's bar (B, picked 2026-11-12): its sizes make room for the word beside the chip at 360 px.
   $('#pbar').classList.toggle('home', !!$('#pbar .pn-word'));
   fitBar();
-  $('#mc').classList.toggle('pn-sub', v === 'pages' || v === 'search' || v.startsWith('page/') || v === 'objectives' || v === 'sessions' || v === 'plan' || !!idea || (v === 'desk' && (!!dk.chat || !!dk.trace || !!dk.live)));
+  $('#mc').classList.toggle('pn-sub', v === 'pages' || v === 'search' || v.startsWith('page/') || v === 'objectives' || v === 'sessions' || v === 'plan' || !!idea || (v === 'desk' && (!!dk.chat || !!dk.trace || !!dk.live || !!dk.proof)));
   $('#mc').classList.toggle('dk-on', v === 'desk');
   $('#mc').classList.toggle('pn-idea', !!idea);
   renderPhoneMenu();
@@ -2960,8 +2966,11 @@ const dk = {
   trace: null,       // the session's Trace shown: { key, pid, sf, projectName, title, plan, work, calls, before, more, first, reply, running, live, open, whole, loading, at }
   live: null,        // the session's Live screen shown: { key, pid, sf, projectName, title, from (its Trace and where it was), text, pending, ver, ... }
   scrollY: 0,        // where the Desk was when its chat opened
+  proof: null,       // a proof shown full screen: { work, i } (public/proof-view.js)
+  photos: {},        // a proof's photo saved for the person's word: key -> { name, path, saving }
+  output: {},        // a proof's whole output read: id -> { text, cut, loading }
 };
-const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, focus: dk.focus });
+const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, focus: dk.focus, photos: dk.photos });
 const deskNow = () => deskModel(ui.snap, { sent: dk.sent });
 function deskCalls() { return ui.snap ? deskNow().counts.calls : 0; }
 
@@ -2969,10 +2978,13 @@ function renderDesk() {
   buildView('desk', '<div class="dk" id="dk"></div><div class="dk-chat" id="dk-chat" hidden><div class="ch-hw" id="dk-ch-head"></div><div class="ch" id="dk-ch"></div><div class="ch-foot" id="dk-ch-foot"></div></div><div class="dk-tr" id="dk-tr" hidden><div class="ch-hw tr-hw" id="dk-tr-head"></div><div class="tr-top" id="dk-tr-st"></div><div class="tr-scroll" id="dk-tr-body"></div></div><div class="dk-ls" id="dk-ls" hidden><div class="ch-hw tr-hw" id="dk-ls-head"></div><div class="tr-top" id="dk-ls-st"></div><div class="ls-term" id="dk-ls-body" role="log"></div><div class="ls-foot" id="dk-ls-foot"></div><div id="dk-ls-sheet"></div></div>');
   const box = $('#dk');
   const chatEl = $('#dk-chat');
-  box.hidden = !!dk.chat || !!dk.trace || !!dk.live;
+  box.hidden = !!dk.chat || !!dk.trace || !!dk.live || !!dk.proof;
+  const pfEl = $('#dk-pf');
+  if (pfEl) pfEl.hidden = !dk.proof;
   chatEl.hidden = !dk.chat;
   $('#dk-tr').hidden = !dk.trace;
   $('#dk-ls').hidden = !dk.live;
+  if (dk.proof) { renderDeskProof(); return; }
   if (dk.live) { renderDeskLive(); return; }
   if (dk.trace) { renderDeskTrace(); return; }
   if (dk.chat) { renderDeskChat(); return; }
@@ -3033,6 +3045,9 @@ function deskAct(a) {
   if (k === 'live') { openDeskLive(key); return; }
   if (k === 'chat-older') { loadDeskChat({ older: true }); return; }
   if (k === 'accept' || k === 'reopen') { deskWork(k, a.dataset.dkWork); return; }
+  if (k === 'proof') { openDeskProof(a.dataset.dkWork, Number(a.dataset.dkI)); return; }
+  if (k === 'prove') { deskProve(key, a.dataset.dkV); return; }
+  if (k === 'proof-output') { deskProofOutput(a.dataset.dkId); return; }
   const c = deskCall(key);
   if (!c) return;
   const n = Number(a.dataset.k);
@@ -3062,6 +3077,8 @@ function deskAct(a) {
 
 // A field's words: a checkpoint's text answer, a gate's, a reply to a session (its card or its chat).
 function deskSay(f) {
+  // A proof's note: Enter keeps it; it goes with Proven by me or Not right.
+  if (f.dataset.dkForm === 'proof-note') { const i = f.querySelector('input'); if (i) i.blur(); return; }
   const input = f.querySelector('input');
   const text = (input && input.value || '').trim();
   if (!text) { toaster()(S('pdesk.sayItInWords')); return; }
@@ -3093,6 +3110,95 @@ async function deskWork(act, id) {
   } catch (e) { say.error(e.message); }
   finally { dk.busy.delete(key); render(); }
 }
+
+// ---- a proof full screen (docs/CHECKER.md, phase 2 steps 1 and 2; the checker picture C): public/proof-view.js
+// draws it; the person's word (Proven by me, Not right, with a note or a photo) goes to POST /api/works/prove.
+function deskProofWork() { return dk.proof ? ((ui.snap && ui.snap.works) || []).find((x) => x.id === dk.proof.work) || null : null; }
+function openDeskProof(work, i) {
+  if (!work || !Number.isInteger(i) || i < 0) return;
+  if (!dk.proof && !dk.chat && !dk.trace && !dk.live) dk.scrollY = window.scrollY;
+  dk.chat = null; dk.trace = null; dk.live = null;
+  dk.proof = { work, i };
+  history.replaceState(null, '', proofHref(work, i));
+  window.scrollTo(0, 0);
+  render();
+}
+function closeDeskProof() {
+  dk.proof = null;
+  history.replaceState(null, '', '#/desk');
+  render();
+  requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
+}
+function renderDeskProof() {
+  let el = $('#dk-pf');
+  if (!el) { el = document.createElement('div'); el.id = 'dk-pf'; el.className = 'dk-pf'; $('#sheet').appendChild(el); }
+  el.hidden = false;
+  const w = deskProofWork();
+  if (!w) { el.innerHTML = `<p class="dk-empty">${esc(S('pdesk.noReady'))}</p>`; return; }
+  const a = document.activeElement;
+  if (a && el.contains(a) && a.tagName === 'INPUT' && a.type === 'text') { dk.stale = true; return; }
+  dk.stale = false;
+  setHtml('dk-pf', proofPageHtml(w, dk.proof.i, { ...deskOpts(), output: dk.output, canAccept: canAccept(w) }));
+}
+// Proven by me, or Not right (a note or a photo first): from a by-hand call (hand:<work>:<i>) or a proof full screen (pf:<work>:<i>).
+async function deskProve(key, verdict) {
+  const m = /^(hand|pf):(w[0-9a-f]+):(\d+)$/.exec(String(key || ''));
+  if (!m || (verdict !== 'proven' && verdict !== 'failed')) return;
+  const w = ((ui.snap && ui.snap.works) || []).find((x) => x.id === m[2]);
+  const c = w && frozenChecks(w)[Number(m[3])];
+  if (!c) return;
+  const note = String(dk.drafts[key] || '').trim();
+  const ph = dk.photos[key];
+  if (ph && ph.saving) return;
+  if (verdict === 'failed' && !note && !ph) { toaster()(S('desk.proofNeedsNote')); return; }
+  const body = { id: w.id, check: c.key, verdict, ...(note ? { note: note.slice(0, 1000) } : {}), ...(ph ? { photo: ph.path } : {}) };
+  const said = S(verdict === 'proven' ? 'desk.proofProvenToast' : 'desk.proofNotRightToast', { text: c.text });
+  if (await deskSend(key, '/api/works/prove', body, said)) { delete dk.photos[key]; toaster()(said); }
+}
+async function deskProofOutput(id) {
+  if (!id) return;
+  const o = dk.output[id];
+  if (o && o.text != null) { delete dk.output[id]; render(); return; }
+  dk.output[id] = { loading: true };
+  render();
+  try {
+    const r = await fetch(`/api/works/proof/output?id=${encodeURIComponent(id)}`);
+    if (r.status === 401) signedOut();
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    dk.output[id] = { text: j.text || '', cut: !!j.cut };
+  } catch (e) { delete dk.output[id]; toaster().error(e.message); }
+  render();
+}
+// A photo for the person's word: the phone's camera or its pictures, saved through the composer's route.
+document.addEventListener('change', async (e) => {
+  const inp = e.target.closest && e.target.closest('input[data-dk-photo]');
+  if (!inp || !inp.files || !inp.files[0]) return;
+  const key = inp.dataset.dkPhoto;
+  const m = /^(hand|pf):(w[0-9a-f]+):/.exec(key);
+  const w = m && ((ui.snap && ui.snap.works) || []).find((x) => x.id === m[2]);
+  if (!w) return;
+  const f = inp.files[0];
+  dk.photos[key] = { name: f.name || 'photo.jpg', saving: true };
+  render();
+  try {
+    const r = await post(`/api/inbox/${encodeURIComponent(w.project)}`, f, { 'X-Filename': encodeURIComponent(f.name || 'photo.jpg') });
+    dk.photos[key] = { name: f.name || 'photo.jpg', path: r.path };
+  } catch (err) { delete dk.photos[key]; toaster().error(err.message); }
+  render();
+});
+// A swipe on a proof full screen: the next proof, or the one before.
+let pfSwipe = null;
+document.addEventListener('touchstart', (e) => { pfSwipe = dk.proof && e.target.closest && e.target.closest('#dk-pf .pf-page') && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+document.addEventListener('touchend', (e) => {
+  if (!pfSwipe || !dk.proof || !e.changedTouches.length) return;
+  const dx = e.changedTouches[0].clientX - pfSwipe.x, dy = e.changedTouches[0].clientY - pfSwipe.y;
+  pfSwipe = null;
+  const w = deskProofWork();
+  if (!w || Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx)) return;
+  const i = dk.proof.i + (dx < 0 ? 1 : -1);
+  if (i >= 0 && i < frozenChecks(w).length) openDeskProof(w.id, i);
+}, { passive: true });
 
 // ---- a session's chat (DESK-010 on the phone): bubbles, the newest at the foot, older pages on asking.
 function openDeskChat(key, { last = false } = {}) {
@@ -3586,6 +3692,7 @@ function viewBack() {
   else if (v === 'plan') { const pid = ui.planFor; setView('projects'); if (pid) select(pid); }
   else if (v === 'ideas' && ui.selIdea) { ui.selIdea = null; store.set('selIdea', null); render(); }
   else if (v === 'rules' && ui.rulesTab === 'sug') { ui.rulesTab = 'mine'; render(); }
+  else if (v === 'desk' && dk.proof) closeDeskProof();
   else if (v === 'desk' && dk.live) closeDeskLive();
   else if (v === 'desk' && dk.trace) closeDeskTrace();
   else if (v === 'desk' && dk.chat) closeDeskChat();
@@ -3850,6 +3957,13 @@ function setView(v, { push = true } = {}) {
     openDeskTrace(key);
     return;
   }
+  // #/desk/proof/<work>/<n>: a proof full screen, on the Desk.
+  if (v.startsWith('desk/proof/')) {
+    const [work, n] = v.slice('desk/proof/'.length).split('/');
+    if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.scrollY = 0; setView('desk', { push: false }); }
+    openDeskProof(decodeURIComponent(work || ''), Number(n));
+    return;
+  }
   // #/desk/<a call's key>: the Desk, landed on that card (a notification's link, apps/phone/src/board.ts).
   if (v.startsWith('desk/')) {
     dk.want = v.slice(5);
@@ -3860,7 +3974,8 @@ function setView(v, { push = true } = {}) {
     v = 'desk';
     push = true;
   }
-  if (v !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; }
+  if (v !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; }
+  if (ui.view === v && v === 'desk' && dk.proof) { closeDeskProof(); return; }
   if (!PAGES.some(([k]) => k === v) && !v.startsWith('page/')) v = 'projects';
   // #/desk while a Trace is open (the browser's Back, a link): the Desk itself.
   if (ui.view === v && v === 'desk' && dk.live) { deskLiveToDesk(); return; }
@@ -7272,6 +7387,9 @@ if (ui.view.startsWith('desk/trace/')) { traceAtStart = ui.view.slice('desk/trac
 // #/desk/live/<project>/<tab>: a session's Live screen, read once the page is up.
 let liveAtStart = null;
 if (ui.view.startsWith('desk/live/')) { liveAtStart = ui.view.slice('desk/live/'.length); ui.view = 'desk'; }
+// #/desk/proof/<work>/<n>: a proof full screen, once the page is up.
+let proofAtStart = null;
+if (ui.view.startsWith('desk/proof/')) { const [w, n] = ui.view.slice('desk/proof/'.length).split('/'); proofAtStart = { work: decodeURIComponent(w || ''), i: Number(n) }; ui.view = 'desk'; }
 // #/desk/<key>: the Desk, landed on that call.
 if (ui.view.startsWith('desk/')) { dk.want = ui.view.slice(5); ui.view = 'desk'; history.replaceState(null, '', '#/desk'); }
 // #/plan/<project>: the full plan of that project.
@@ -7293,6 +7411,7 @@ if (ui.view === 'ship') loadShip();
 connect();
 if (traceAtStart) openDeskTrace(traceAtStart);
 if (liveAtStart) openDeskLive(liveAtStart);
+if (proofAtStart) openDeskProof(proofAtStart.work, proofAtStart.i);
 if (q.get('modal') === 'new') openModal({ mode: 'new' });
 // Only the Mac shows the phone button. A phone just signed in gets one toast.
 loadPsWords();

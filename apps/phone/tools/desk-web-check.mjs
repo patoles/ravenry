@@ -87,6 +87,7 @@ import { fileURLToPath } from 'node:url';
 import { lanAddress, phoneProxy, phoneFetch } from '../../../hub/tools/as-phone.mjs';
 import { startDeskBoard, writeTraceFixture, writeLongTranscript, PICK, ASK, LIVE_SCREEN } from './desk-board.mjs';
 import { landing } from '../src/landing.ts';
+import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -128,7 +129,13 @@ try {
   const gateWork = (st0.works || []).find((w) => w.gate);
   const readyWork = (st0.works || []).find((w) => w.state === 'ready');
   const row = (pid) => st0.desk.sessions.find((s) => s.project === pid);
-  const nCalls = open0.length + (st0.works || []).filter((w) => w.gate).length + st0.desk.sessions.filter((s) => ['calls', 'draft', 'back'].includes(s.group)).length;
+  // With the checks a checker says only the person can prove (docs/CHECKER.md: notes-app's, desk-board.mjs proofs).
+  const nHand = (st0.works || []).reduce((n, w) => n + (w.asks || []).length, 0);
+  const nCalls = open0.length + (st0.works || []).filter((w) => w.gate).length + st0.desk.sessions.filter((s) => ['calls', 'draft', 'back'].includes(s.group)).length + nHand;
+  const handWork = (st0.works || []).find((w) => (w.asks || []).length);
+  check('proofs_written_by_checker_panes', Object.values(board.proofs.out).every((x) => /EXIT 0/.test(x)) && nHand === 1 && !!handWork, JSON.stringify(board.proofs.out));
+  check('proof_refused_from_a_pane_checking_nothing', /EXIT 1/.test(board.proofs.stray) && /This pane checks no piece of work/.test(board.proofs.stray), board.proofs.stray);
+  check('prove_refused_from_a_pane', board.proofs.prove.code === '403' && /Only a person can prove a check by hand/.test(board.proofs.prove.body), JSON.stringify(board.proofs.prove));
   check('board_has_every_kind_of_call', !!(cpOf('pick') && cpOf('ask') && cpOf('approve') && gateWork && readyWork && row('jump-game')?.group === 'calls' && row('site-builder')?.ask === 'dialog' && row('letter-press')?.group === 'draft' && row('reel-maker')?.group === 'back'),
     `calls ${nCalls}, works ${(st0.works || []).map((w) => `${w.project}:${w.state}`).join(' ')}`);
 
@@ -470,13 +477,28 @@ try {
   check('dialog_answered_with_its_keys', JSON.stringify(typed['site-builder'].keys) === JSON.stringify(['enter']), JSON.stringify(typed['site-builder']));
   check('draft_sent_as_typed', JSON.stringify(typed['letter-press'].sent) === JSON.stringify(['add the footer to every page, not just the first']) && typed['letter-press'].typed === '', JSON.stringify(typed['letter-press']));
   check('back_reply_reached_its_session', JSON.stringify(typed['reel-maker'].sent) === JSON.stringify(['Put the music on the second track']), JSON.stringify(typed['reel-maker']));
+  // A check only the person can prove (docs/CHECKER.md, by hand): Not right with no note is refused here, nothing
+  // posted; a note, then Proven by me: the hub's record says proven by the person, the card one line.
+  const handKey = `hand:${handWork.id}:0`;
+  const nPosts = posts.length;
+  await tapIn(handKey, '[data-dk="prove"][data-dk-v="failed"]');
+  const noNote = await until(() => p.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.innerText : null; }), 4000);
+  check('hand_not_right_needs_a_note', (noNote || '').includes(T('desk.proofNeedsNote')) && posts.length === nPosts, JSON.stringify({ noNote, posts: posts.slice(nPosts) }));
+  await shot(p, 'desk-412-hand-call');
+  await tapIn(handKey, '.pf-note input');
+  await p.keyboard.type('Instant on my phone');
+  await p.keyboard.press('Enter');
+  await tapIn(handKey, '[data-dk="prove"][data-dk-v="proven"]');
+  const handDone = await until(async () => { const w = ((await hub.state()).works || []).find((x) => x.id === handWork.id); const pr = w && w.checks[0].proof; return pr && pr.state === 'proven' && pr.person && pr.person.note === 'Instant on my phone' && pr.person.by === 'phone' ? pr : null; }, 10000);
+  check('hand_proven_by_me_reaches_the_hub', !!handDone, JSON.stringify(handDone));
+  check('hand_card_one_line', ((await sentLine(handKey)) || '').includes(T('desk.proofProvenToast', { text: handWork.checks[0].text })));
   const viaRoutes = [...new Set(posts.map((x) => x.path))].sort().join(' ');
-  check('answers_through_the_existing_routes', viaRoutes === '/api/checkpoints/answer /api/desk/draft /api/desk/reply /api/works/answer', viaRoutes);
+  check('answers_through_the_existing_routes', viaRoutes === '/api/checkpoints/answer /api/desk/draft /api/desk/reply /api/works/answer /api/works/prove', viaRoutes);
   const left = await p.evaluate(() => ({ badge: (document.querySelector('#bnav [data-pnav="desk"] .pn-badge') || {}).textContent || '', cards: document.querySelectorAll('#dk [data-dk-card]').length, keys: [...document.querySelectorAll('#dk [data-dk-card]')].map((e) => `${e.dataset.dkCard} ${e.querySelector('.dk-q, .dk-back, .dk-note') ? e.querySelector('.dk-q, .dk-back, .dk-note').innerText : ''}`), lines: document.querySelectorAll('#dk [data-dk-sent]').length }));
   // A gate's answer that did not reach its session leaves that session asking: the hub lists it as its own call, rightly.
   const still = ga && ga.status === 200 ? [] : [`s:${gateWork.project}/`];
   const leftOk = left.keys.length === still.length && left.keys.every((k, i) => k.startsWith(still[i])) && left.badge === (still.length ? String(still.length) : '');
-  check('count_goes_down', leftOk && left.lines === (ga && ga.status === 200 ? 8 : 7), JSON.stringify(left));
+  check('count_goes_down', leftOk && left.lines === (ga && ga.status === 200 ? 9 : 8), JSON.stringify(left));
   await p.evaluate(() => window.scrollTo(0, 0));
   await shot(p, 'desk-412-answered');
   // A notification for a call answered already (its close missed): the Desk says so.
@@ -497,6 +519,48 @@ try {
   const re = await until(async () => ((await hub.state()).works || []).find((w) => w.id === readyWork.id && w.state === 'ready'), 10000);
   const back = await until(() => p.$(`.dk-acc[data-dk-work="${readyWork.id}"] [data-dk="accept"]:not([disabled])`), 10000);
   check('reopen_takes_it_back', !!re && !!back);
+
+  // ---------------------------------------------------------------- the proofs (docs/CHECKER.md; the checker picture C)
+  // The Ready card's tiles where its checks were; a tap opens the proof full screen: its picture through the person's
+  // route, the checker's reading, what the worker says, Accept the work; a photo saved through the composer's route
+  // and Not right: the hub's record keeps the checker's verdict and says the person's; nothing gates on it.
+  {
+    const tile = `.dk-acc[data-dk-work="${readyWork.id}"] .pf-tile[data-dk="proof"]`;
+    await p.goto(`${PH}/#/desk`);
+    await p.waitForSelector(tile, { timeout: 15000 });
+    await p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), tile);
+    const tl = await p.evaluate((s) => { const t = document.querySelector(s); const img = t.querySelector('img'); return { label: t.getAttribute('aria-label'), k: t.querySelector('.pf-k').innerText, img: !!img, by: (t.closest('.dk-acc').querySelector('.pf-by') || {}).innerText || '' }; }, tile);
+    const loaded = await until(() => p.evaluate((s) => { const i = document.querySelector(`${s} img`); return i && i.complete && i.naturalWidth > 0; }, tile), 8000);
+    check('ready_card_tile_with_its_picture', tl.label === T('desk.proofTileA11y', { kind: 'Picture', state: 'proven', text: readyWork.checks[0].text }) && tl.img && !!loaded && /^By the checker/.test(tl.by), JSON.stringify(tl));
+    const f2 = await fit(p);
+    check('tiles_nothing_cut_at_412', f2.scroll <= f2.W && !f2.bad.length, JSON.stringify(f2));
+    await shot(p, 'desk-412-tiles');
+    await p.tap(tile);
+    const page = await until(() => p.evaluate(() => { const e = document.getElementById('dk-pf'); return e && !e.hidden && document.getElementById('dk').hidden ? { hash: location.hash, bar: document.getElementById('pbar').innerText.replace(/\s+/g, ' '), h: (e.querySelector('.pf-h') || {}).innerText, pics: [...e.querySelectorAll('.pf-big-pics img')].map((i) => i.complete && i.naturalWidth > 0), box: (e.querySelector('.pf-box') || {}).innerText || '', worker: [...e.querySelectorAll('.pf-worker')].map((x) => x.innerText), acc: !!e.querySelector('[data-dk="accept"]:not([disabled])'), scroll: document.documentElement.scrollWidth, W: document.documentElement.clientWidth } : null; }), 8000);
+    check('proof_opens_full_screen', !!page && /^#\/desk\/proof\//.test(page.hash) && page.bar.includes(readyWork.projectName) && page.bar.includes(T('desk.proofOfN', { n: 1, of: 1 })) && page.h === readyWork.checks[0].text && page.scroll <= page.W, JSON.stringify(page));
+    check('proof_shows_the_checkers_pictures_and_reading', !!page && page.pics.length === 2 && page.pics.every(Boolean) && page.box.includes(T('desk.proofReading', { reading: 'Both show the units picked; no other difference' })), JSON.stringify(page && { pics: page.pics, box: page.box }));
+    check('proof_shows_what_the_worker_says', !!page && page.worker.length === 1 && /slowest 41 s/.test(page.worker[0]), JSON.stringify(page && page.worker));
+    check('proof_accept_the_work_there', !!page && page.acc);
+    await shot(p, 'proof-412');
+    await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await shot(p, 'proof-412-foot');
+    // A photo, then Not right.
+    await p.setInputFiles('#dk-pf input[data-dk-photo]', { name: 'widget-on-phone.png', mimeType: 'image/png', buffer: png(240, 160, (x, y) => (x > 60 && x < 180 && y > 30 && y < 130 ? [48, 209, 88] : [30, 30, 33])) });
+    const photoOn = await until(() => p.evaluate(() => { const l = document.querySelector('#dk-pf .pf-photo'); return l && l.classList.contains('on') ? l.innerText : null; }), 8000);
+    check('photo_saved_through_the_composers_route', (photoOn || '').includes('widget-on-phone.png'), photoOn);
+    await p.tap('#dk-pf [data-dk="prove"][data-dk-v="failed"]');
+    const nr = await until(async () => { const w = ((await hub.state()).works || []).find((x) => x.id === readyWork.id); const pr = w && w.checks[0].proof; return pr && pr.state === 'failed' && pr.person && pr.person.photo && pr.checker.verdict === 'proven' ? { pr, state: w.state } : null; }, 10000);
+    check('not_right_with_a_photo_reaches_the_hub', !!nr, JSON.stringify(nr));
+    check('nothing_gates_on_proofs_still_ready', !!nr && nr.state === 'ready', JSON.stringify(nr && nr.state));
+    const said2 = await until(() => p.evaluate(() => { const y = document.querySelector('#dk-pf .pf-you'); const ph = document.querySelector('#dk-pf .pf-big-pics.n1 img[alt]'); return y ? { you: y.innerText, photo: !!ph && ph.complete && ph.naturalWidth > 0 } : null; }), 8000);
+    check('not_right_said_on_the_page_with_the_photo', !!said2 && said2.you.startsWith('You said not right at') && said2.photo, JSON.stringify(said2));
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await shot(p, 'proof-412-not-right');
+    await p.tap('#pbar [data-act="pn-back"]');
+    const tileNow = await until(() => p.evaluate((s) => { const t = document.querySelector(s); return t && !document.getElementById('dk').hidden ? t.getAttribute('aria-label') : null; }, tile), 8000);
+    check('back_to_the_desk_tile_says_failed', (tileNow || '').startsWith('Picture, failed'), tileNow);
+    await shot(p, 'desk-412-tiles-after');
+  }
 
   // ---------------------------------------------------------------- a session's chat
   const unsigned = await phoneFetch(board.standin, `${PH}/api/desk/chat?key=${encodeURIComponent(rm.key)}`);

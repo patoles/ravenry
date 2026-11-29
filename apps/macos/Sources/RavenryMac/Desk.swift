@@ -458,6 +458,11 @@ final class DeskView: Box {
     private(set) var scope: String?
     /// The piece of work selected: its detail beside the list.
     private(set) var selected: String?
+    /// A check of the selected piece of work whose proof is opened large in the panel (its key), else nil
+    /// (DeskProofs.swift, docs/CHECKER.md).
+    var selectedProof: String?
+    /// The whole outputs of proofs read when asked, by proof.
+    var proofOutput: [String: String] = [:]
     /// A call of a session of no piece of work, selected.
     private(set) var selectedCall: String?
     /// A live session of no piece of work, selected: "<project>/<surface>".
@@ -497,7 +502,7 @@ final class DeskView: Box {
     var current: HubState? { pinned ?? host?.hub.state }
     /// The detail's width: a session's last reply wider, so it reads well (the desk4 picture D), and wider again
     /// while its done-when is written (the desk5 picture A).
-    private var detailW: CGFloat = 356
+    var detailW: CGFloat = 356
     private let top = Box(fill: "sheet")
     /// The projects column, the main column and Talk below the column (read by the self-test).
     let nav = StackScroll(spacing: 18, insets: NSEdgeInsetsZero)
@@ -507,16 +512,16 @@ final class DeskView: Box {
     private var detail: Box?
     /// The panel beside the column, where it lies (read by the self-test).
     var detailFrame: NSRect? { detail?.frame }
-    private var signature = ""
+    var signature = ""
     /// What the person typed in a call's field, by call (kept across a new state).
-    private var drafts: [String: String] = [:]
+    var drafts: [String: String] = [:]
     /// The calls being answered now.
-    private var busy: Set<String> = []
+    var busy: Set<String> = []
     private var focusedCall: String?
     /// For the self-test: buttons and rows by name.
-    private(set) var buttons: [String: RButton] = [:]
-    private(set) var rows: [String: DeskPress] = [:]
-    private(set) var fields: [String: DeskField] = [:]
+    var buttons: [String: RButton] = [:]
+    var rows: [String: DeskPress] = [:]
+    var fields: [String: DeskField] = [:]
     /// A pick call's pictures, "call:<id>:<n>" (read by the self-test).
     private(set) var tiles: [String: CoverImage] = [:]
     /// The "N of M proven" of each piece of work in Moving, by work (read by the self-test).
@@ -527,7 +532,7 @@ final class DeskView: Box {
     /// The sessions whose "Give it a done-when" is open in the reply panel (else one line to open it).
     private var doneWhenOpen: Set<String> = []
     /// What it last did, for the self-test.
-    private(set) var log: [String] = []
+    var log: [String] = []
     /// The checkpoint cards built for a secret or a drive, kept per call as the panel keeps them.
     private var cardUI: [String: CardUI] = [:]
     static let barH: CGFloat = 64, pad: CGFloat = 28
@@ -599,6 +604,7 @@ final class DeskView: Box {
     func show(project: String?, work: String? = nil) {
         scope = project
         selected = work
+        selectedProof = nil
         // A piece of work just started: selected once the hub lists it.
         if let w = work, current?.work(w) == nil { pendingWork = w }
         selectedCall = nil
@@ -610,6 +616,7 @@ final class DeskView: Box {
 
     func select(work: String?) {
         selected = work
+        selectedProof = nil
         selectedCall = nil
         selectedSession = nil
         signature = ""
@@ -617,9 +624,21 @@ final class DeskView: Box {
         update(current)
     }
 
+    /// A proof opened large (DeskProofs.swift): its piece of work selected, the proof in the panel.
+    func selectProof(work: String, key: String) {
+        selected = work
+        selectedCall = nil
+        selectedSession = nil
+        selectedProof = key
+        signature = ""
+        log.append("proof \(work) \(key)")
+        update(current)
+    }
+
     func select(call: String?) {
         selectedCall = call
         selected = nil
+        selectedProof = nil
         selectedSession = nil
         signature = ""
         log.append("select call \(call ?? "none")")
@@ -634,6 +653,7 @@ final class DeskView: Box {
         selectedSession = key
         if panelTab == .chat, let k = key { attachChat(k, lastReply: false) }
         selected = nil
+        selectedProof = nil
         selectedCall = nil
         signature = ""
         log.append("select session \(key ?? "none")")
@@ -707,6 +727,8 @@ final class DeskView: Box {
     /// Esc: the detail closes, else back to all projects. False: nothing to do.
     func escape() -> Bool {
         if picture != nil { closePicture(); return true }
+        // A proof opened large: back to its piece of work.
+        if selectedProof != nil { closeProof(); log.append("esc: proof"); return true }
         if detailShown { selected = nil; selectedCall = nil; selectedSession = nil; signature = ""; update(current); log.append("esc: detail"); return true }
         if scope != nil { show(project: nil); log.append("esc: all projects"); return true }
         return false
@@ -749,7 +771,7 @@ final class DeskView: Box {
         let sigObj: [String: Any] = ["w": allWs.map(\.raw), "c": allCalls.map { ["id": $0["id"] ?? "", "s": $0["state"] ?? "", "w": $0["workId"] ?? "", "v": (($0["variants"] as? [Any]) ?? []).count, "h": ($0["words"] as? [String: Any])?["head"] ?? ""] },
                                       "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
                                       "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
-                                      "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat]
+                                      "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? ""]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
         signature = sig
@@ -951,10 +973,13 @@ final class DeskView: Box {
         // dialog in its tab), back to you (its turn finished, handed back), or holding your draft. Each its own card,
         // the width of the column, below the others, the newest first, answered in place.
         let chat = ds.filter { ["calls", "back", "draft"].contains($0.group) }
-        let nCalls = calls.count + gates.count + chat.count
+        // A check its checker says only the person can prove (DeskProofs.swift): proven or not right, here.
+        let asks = ws.flatMap { w in w.asks.map { (w, $0) } }
+        let nCalls = calls.count + gates.count + chat.count + asks.count
         if nCalls > 0 {
             out.append(DK.head(t("desk.yourCalls"), "you", nCalls))
             if !calls.isEmpty || !gates.isEmpty { out.append(callsGrid(st, calls, gates)) }
+            for (w, a) in asks { out.append(handCard(w, a)) }
             for c in chat { out.append(c.group == "back" ? backCard(st, c) : c.group == "draft" ? draftCard(st, c) : chatCard(c)) }
         } else {
             out.append(DK.head(t("desk.yourCalls"), "tx3", 0))
@@ -963,10 +988,8 @@ final class DeskView: Box {
         let ready = ws.filter { $0.state == "ready" }
         if !ready.isEmpty {
             out.append(DK.head(t("desk.readyToAccept"), "ok", ready.count))
-            var cells = ready.map { readyCard($0) }
-            if cells.count % 2 == 1 { cells.append(NSView()) }
-            var i = 0
-            while i < cells.count { out.append(DK.row([cells[i], cells[i + 1]], spacing: 12)); i += 2 }
+            // Each card the column's width, its proofs as tiles under its title (the checker picture C).
+            for w in ready { out.append(readyCard(w)) }
         }
         // Moving: the pieces of work, then the sessions at work with no done-when, the newest first.
         let moving = ws.filter { $0.state == "moving" || ($0.state == "you" && $0.callCount == 0) }
@@ -1188,7 +1211,7 @@ final class DeskView: Box {
         return b
     }
 
-    private func field(_ key: String, _ placeholder: String, submit: ((String) -> Void)?) -> NSView {
+    func field(_ key: String, _ placeholder: String, submit: ((String) -> Void)?) -> NSView {
         let f = DeskField(placeholder, value: drafts[key] ?? "")
         f.onChange = { [weak self] s in self?.drafts[key] = s }
         f.onSubmit = submit
@@ -1197,7 +1220,7 @@ final class DeskView: Box {
     }
 
     /// A card that selects what it stands for on a press outside its buttons.
-    private func pressable(_ v: NSView, key: String, _ run: @escaping () -> Void) -> NSView {
+    func pressable(_ v: NSView, key: String, _ run: @escaping () -> Void) -> NSView {
         let p = DeskPress()
         p.addSubview(v)
         v.translatesAutoresizingMaskIntoConstraints = false
@@ -1214,8 +1237,10 @@ final class DeskView: Box {
         if let wo = w.waitsOn { sub.append(DK.waitsChip(wo.title)) }
         sub.append(spring())
         let tl = DK.cardTitle(w.title)
-        let b = boxed(hstack([DK.dot("ok"), vstack([DK.cardProject(w.projectName), tl, hstack(sub, spacing: 8)], spacing: 3), spring(), accept], spacing: 10),
-                      fill: "sheet", ring: selected == w.id ? "tx3" : "sheet-ring", radius: 14, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
+        let head = hstack([DK.dot("ok"), vstack([DK.cardProject(w.projectName), tl, hstack(sub, spacing: 8)], spacing: 3), spring(), accept], spacing: 10)
+        // Its proofs as tiles where its checks are (DeskProofs.swift); with no done-when check, the line alone.
+        let body: NSView = w.checks.contains(where: { $0["frozen"] as? Bool ?? true }) ? vstack([head, proofTiles(w, columns: 5), proofByLine(w)], spacing: 12) : head
+        let b = boxed(body, fill: "sheet", ring: selected == w.id ? "tx3" : "sheet-ring", radius: 14, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
         return pressable(b, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
     }
 
@@ -1473,7 +1498,10 @@ final class DeskView: Box {
         let close = RButton(t("desk.closeDetail"), .icon, small: true, icon: "close") { [weak self] in self?.select(work: nil) }
         buttons["detailClose"] = close
         var items: [NSView?] = []
-        if let w = st.work(selected) {
+        if let w = st.work(selected), let k = selectedProof, w.checks.contains(where: { $0["key"] as? String == k }) {
+            return proofDetail(st, w, k, close: close)
+        } else if let w = st.work(selected) {
+            detailW = 440
             var head: [NSView?] = [w.startedAt.map { DK.small(t("desk.started", ["time": When.clock($0)]), "tx3", 12) }, spring()]
             if let m = w.modelShort { head.append(hstack([DK.dot(w.working ? "work" : "tx3"), fixedLabel(m, Fonts.pt(12.5, .semibold), "tx2")], spacing: 6)) }
             head.append(close)
@@ -1484,7 +1512,8 @@ final class DeskView: Box {
             items.append(DK.caps(t("desk.intentDoneWhen")))
             let checks = w.checks
             if checks.isEmpty { items.append(DK.text(t("desk.noChecks"), 12.5, "tx3")) }
-            for c in checks { items.append(DK.check(c, size: 12.5)) }
+            // Each check its proof as a tile (DeskProofs.swift); a press opens it large, with Proven by me and Not right.
+            if !checks.isEmpty { items.append(proofTiles(w, columns: 3)) }
             if !w.limits.isEmpty {
                 items.append(DK.caps(t("desk.limits")))
                 for l in w.limits { items.append(DK.text(l, 12.5, "tx2")) }
@@ -1785,7 +1814,7 @@ final class DeskView: Box {
     }
 
     /// The detail's card: its head, its middle (scrolling when `scroll`, the done-when being written), its foot.
-    private func detailCard(_ head: NSView, _ middle: [NSView?], foot: NSView?, scroll: Bool, a11y: String, pad: CGFloat) -> Box {
+    func detailCard(_ head: NSView, _ middle: [NSView?], foot: NSView?, scroll: Bool, a11y: String, pad: CGFloat) -> Box {
         var items: [NSView?] = [head]
         if scroll {
             let sc = StackScroll(spacing: 12, insets: NSEdgeInsets(top: 0, left: 0, bottom: 4, right: 0))
@@ -2342,7 +2371,7 @@ final class DeskView: Box {
     /// Accept, wherever it shows (Ready to accept, the detail, one project): blue and active once every
     /// frozen done-when check is proven and no session of it works; else dimmed, its tooltip saying what is
     /// not proven yet. The hub refuses an Accept while unproven all the same (POST /api/works/accept).
-    private func acceptButton(_ w: HubWork) -> RButton {
+    func acceptButton(_ w: HubWork) -> RButton {
         let ok = DeskView.canAccept(w)
         let b = DK.button(t("desk.accept"), ok ? .primary : .normal, big: false) { [weak self] in self?.accept(w) }
         b.isEnabled = ok

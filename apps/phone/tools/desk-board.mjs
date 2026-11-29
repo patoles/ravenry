@@ -22,6 +22,7 @@ import { freePort, phoneEnv } from '../../../hub/tools/as-phone.mjs';
 import { startDemoHub } from '../../desktop/tools/demo-hub.mjs';
 import { deskPrepare, deskPrompts, deskTyped, DESK_SESSIONS } from '../../macos/scripts/desk-fixture.mjs';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
+import { deskProofs } from '../../macos/scripts/proofs-fixture.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -109,8 +110,10 @@ export async function startDeskBoard(WORK) {
   let st = null;
   for (let i = 0; i < 150; i++) { st = await hub.state(); if (want(st)) break; await sleep(200); }
   if (!want(st)) throw new Error(`the Desk's calls did not all arrive: ${JSON.stringify((st.checkpoints || []).map((c) => [c.kind, c.state]))}\n${hub.log().slice(-1500)}`);
+  // The proofs (docs/CHECKER.md): checker panes of this check's ravenryd, named by the person, write their records.
+  const proofs = await deskProofs({ hub, sock: null, rd: BIN, env: DENV, tmp: WORK, sleep });
   return {
-    hub, url: hub.url, standin, sf,
+    hub, url: hub.url, standin, sf, proofs,
     typed: () => deskTyped(hub, sf),
     /** What this check's own ravenryd recorded as typed into a pane (`ravenry inputs`): [{ text, source }]. */
     inputs: (pane) => JSON.parse(execFileSync(BIN, ['inputs', String(pane).replace(/^ravenry:/, ''), '--json', '--no-start'], { env: DENV }).toString()).inputs || [],
