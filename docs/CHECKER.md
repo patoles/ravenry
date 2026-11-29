@@ -210,7 +210,7 @@ or Your calls (a by-hand check, or a check the checker could not prove).
   ask, **Proven by me**, **Not right**, a note field and, on the phone, a
   photo. POST /api/works/prove (person-only). Not right sends it back to the
   worker like a failure, with the person's note as the reason.
-- A device the checker cannot drive (Quest, a real phone over adb, the iOS
+- A device the checker cannot drive (a headset, a real phone over adb, the iOS
   simulator) is always by hand in phase 2: no emulator, simulator or adb
   runs from a checker (the person's rules on crash dialogs and the cable).
 
