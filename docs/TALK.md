@@ -176,7 +176,9 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
 ## 6. What is left out **[mine]**
 
 - Plan usage: the hub has no real number for it, so no meter is drawn.
-- The phone: next, on the API below.
+- The phone: built on the API below (2026-11-29, the person's phone picture
+  C): docs/PHONE.md "Talk on the phone". Pictures stay the Mac's for now: the
+  hub takes a picture by its path on the Mac.
 
 ## 7. The API
 

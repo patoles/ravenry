@@ -441,6 +441,92 @@ phase 2 step 5; the checker picture C; docs/FEATURES.md DESK-018).
   calls, the chip, the section, the call card), `app.js` (deskBack),
   `proofs.css`.
 
+### Talk on the phone
+
+Talk with the lead from the phone (docs/TALK.md; the person's pick, phone
+picture C of the talk1 round, 2026-11-29: "Talk on the phone is picture C:
+reached from a Talk row at the top of the Desk (not a new tab); it opens on
+Came out of this with a Talk tab beside it (tap or swipe), each item jumps
+to its reply, marked with what came out of it"; docs/FEATURES.md DESK-023).
+The same hub routes as the Mac's Talk page; every action is answered on the
+phone, never "open it on the Mac".
+
+- **The Talk row** sits under the Desk's count chips, over Your calls:
+  Talk, the lead's model with its colour, then the last reply ("Fable 5.2:
+  The second Accept...", cut with an ellipsis), "<model> is answering"
+  while it answers, or "Talk something through. What comes out is kept."
+  with no talk open; then "3 came out" (a dot per kind) and "1 still open"
+  (orange). A tap opens `#/desk/talk`, inside the Desk: the bottom bar keeps
+  the Desk lit, as for Trace. The picture's blue ring around the row was
+  its pointer at the new row, not part of it: the row has none.
+- **The bar**: back to the Desk, "Talk" with "Not tied to any work yet" (or
+  "Made a piece of work", or "No talk open") under it, and End talk while a
+  talk is open. End talk asks once in a sheet ("End this talk? The thread is
+  forgotten. What came out of it stays.", End talk in red, Keep talking),
+  then POST /api/talk/end; the page shows Came out of this with the talk
+  among the past ones.
+- **The two tabs** under the bar stay at the top: Came out of this (its
+  count of the items not struck, orange) and Talk. A tap, or a swipe across
+  the page (left to the talk, right back), switches. The page opens on Came
+  out of this; only when there is nothing at all (no talk open and no past
+  talk) does it open on the talk, where the box is.
+- **Came out of this**: "Kept when the thread is forgotten. Edit or strike
+  anything. Each item opens the reply it came from." Then a card per kind
+  with its count: Decided (Save as a decision, then "Saved as a decision"),
+  Became work (the project with its ring, the title, "Not started yet" and
+  the dashed "no done-when yet", Start it in blue; once started its worker's
+  model "building · 6 min", else the work's own line), Still open (its card
+  orange, Keep talking about it). Each item ends with "<model>'s reply at
+  14:33 >" (blue, the model's dot) and a ⋯ that shows Edit and Strike (Bring
+  it back when struck) under it, in place, no sheet. Edit turns the words
+  into a field (Enter or Save keeps them, Cancel). Struck words are grey and
+  crossed out, their own answer gone. Then Who is on what (the lead, the
+  pieces of work moving with their models, the checker while it runs).
+  With no talk open: the past talks' outcomes by day, each item with its
+  kind and the same answers, "from <model> at 14:33" in place of the link
+  (its thread is gone). The list ends --dk-end over the bottom bar.
+- **An item's link** opens the talk at its reply, the reply just under the
+  tabs and ringed in blue, marked under its bubble with what came out of
+  it: Decided (green), "Became work: ravenry" (blue), Still open (orange).
+  Newest (bottom right, over the box) goes to the end while the end is out
+  of sight.
+- **The talk**: the person's words on the right in their orange, "You
+  14:35" over them; each reply on the left under its model's dot, name,
+  "read the whole talk first" after a switch, and time, in its model's
+  colours (13% of it in the bubble, a 42% ring: Opus #0A84FF, Fable #9D8CFF,
+  Sonnet #40C8E0; deeper in light); "Thinking" while it comes; a stopped or
+  failed reply says why under it; the switch divider "You switched to Fable
+  5.2 · 14:41". The newest message sits --dk-end over the model row, as a
+  chat's over its box.
+- **The box**: "Fable 5.2 answers next ⌄" (a sheet: each assistant, one
+  not on this Mac said so, and its models, the next one ticked; a pick is
+  POST /api/talk/model) and "switch any time"; under it the mic and "Say
+  anything" with the arrow (Enter sends, POST /api/talk/say; a talk opens
+  when none is). While a reply comes the chip says "<model> is answering"
+  and the arrow is Stop (POST /api/talk/stop). The words typed stay through
+  the board's draws. Keep talking about it puts the item's words in the
+  box, on the talk, the keyboard up. The mic is the browser's dictation
+  where it has one; a phone's WebView has none, so the mic puts the cursor
+  in the box and says "Use the mic on your keyboard to say it." Pictures
+  are the Mac's alone for now (the hub takes a picture by its path on the
+  Mac).
+- Back (the arrow, Android's Back, the Desk tab, the browser's Back to
+  `#/desk`) returns to the Desk where it was; a sheet open closes first.
+- Code: `hub/public/talk-view.js` (talkRowHtml, talkSegHtml, talkOutHtml,
+  itemHtml, whoHtml, talkThreadHtml, talkFootHtml, modelSheetHtml,
+  endSheetHtml), `talk.css`, `desk-view.js` (deskHtml's talkRow), `app.js`
+  (openDeskTalk, renderDeskTalk, talkJump, talkAct, the swipe, the
+  `#/desk/talk` route); the words: `shared/strings/en.json` talk.* and
+  ptalk.*. No change to the hub or the native shells.
+
+`apps/phone/tools/desk-talk-check.mjs` (on its own, or at the end of
+desk-web-check.mjs) drives it at 412 and 360, dark, the lead the Mac's
+scripted stand-in: the row under the chips, opened on Came out of this, a
+tap and a swipe each way, an item's link landing on its reply ringed, say,
+the model's sheet, Stop, Keep talking, Save as a decision, Edit, Strike,
+Bring it back, Start it and End talk each posting their route, nothing cut,
+and each tab's end --dk-end over its box or the bottom bar.
+
 ### The connection
 
 The phone's top bar carries a chip saying whether the phone reaches the
