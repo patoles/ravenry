@@ -48,6 +48,14 @@
 // The model (the person's decision): Sonnet by default, switchable per
 // project (a project's checkerModel, else the setting checkerModel).
 //
+// The assistant (the person's pick, "Checker on every assistant we
+// support"): Claude Code by default, so nothing changes for anyone who does
+// not switch; else Codex, OpenCode or Antigravity CLI, set like the model,
+// for every project (checkerAssistant) or one (its checkerAssistant), each
+// with its own models. One not installed on this Mac cannot be chosen; a
+// run whose assistant has gone fails with why. How each one runs, its guard
+// and its tokens: server/checkerrunners.mjs.
+//
 // Kept in <RAVENRY_HOME>/proofs/runs.json (mode 0600): each run, its state
 // (queued, running, done, over, stopped, failed), its commit, model,
 // budget, pane, copy, minutes and tokens; and the run's files under
@@ -57,62 +65,101 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
 import * as proofs from './proofs.mjs';
 import * as worktrees from './worktrees.mjs';
+import * as runners from './checkerrunners.mjs';
+import { nameOf as assistantName } from './assistants.mjs';
 
 export const DIR = path.join(RAVENRY_HOME, 'checks');
 const RUNS = path.join(proofs.DIR, 'runs.json');
 const RUNNER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'checkerrun.mjs');
 
-/** The models the checker runs on, as Claude Code names them and as people say them. */
-export const MODELS = [{ id: 'sonnet', name: 'Sonnet' }, { id: 'opus', name: 'Opus' }, { id: 'haiku', name: 'Haiku' }];
-export const DEFAULTS = { on: false, model: 'sonnet', minutes: 30, tokens: 200000 };
+/** The models the checker runs on Claude Code, as it names them and as people say them. */
+export const MODELS = runners.CLAUDE_MODELS;
+export const DEFAULTS = { on: false, assistant: 'claude', model: 'sonnet', minutes: 30, tokens: 200000 };
 export const LIMITS = { minutes: [5, 240], tokens: [20000, 2000000] };
 const LIVE = ['queued', 'running'];
-/** The tools it has: read and run, never edit or write. */
-export const TOOLS = ['Read', 'Glob', 'Grep', 'Bash'];
-export const NO_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'];
-const STATUS_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PostToolUse', 'Notification'];
+/** The tools it has on Claude Code: read and run, never edit or write. */
+export const TOOLS = runners.CLAUDE_TOOLS;
+export const NO_TOOLS = runners.CLAUDE_NO_TOOLS;
 
 const nowIso = () => new Date().toISOString();
-const nameOf = (m) => (MODELS.find((x) => x.id === m) || { name: m }).name;
+// A run's or a setting's model as people say it; an old run with no assistant is Claude Code's.
+const nameOf = (m, k = 'claude') => runners.modelSaid(k || 'claude', m);
 function fail(status, message) { const e = new Error(message); e.status = status; return e; }
 
 // ------------------------------------------------------------ the setting
 
-/** The setting as the registry keeps it: { on, model, minutes, tokens }. */
+/** The setting as the registry keeps it: { on, assistant, model, minutes, tokens }. */
 export function settingsOf(s = {}) {
   const n = (v, [lo, hi], d) => (Number.isInteger(v) && v >= lo && v <= hi ? v : d);
+  const assistant = runners.isId(s.checkerAssistant) ? s.checkerAssistant : DEFAULTS.assistant;
+  const m = s.checkerModel === undefined ? undefined : s.checkerModel;
   return {
     on: s.checkerOn === true,
-    model: MODELS.some((m) => m.id === s.checkerModel) ? s.checkerModel : DEFAULTS.model,
+    assistant,
+    model: m !== undefined && runners.modelOk(assistant, m) ? m : runners.defaultModel(assistant),
     minutes: n(s.checkerMinutes, LIMITS.minutes, DEFAULTS.minutes),
     tokens: n(s.checkerTokens, LIMITS.tokens, DEFAULTS.tokens),
   };
 }
 
-/** The model a project's checker runs on: its own, else the setting's. */
-export function modelFor(project, s = {}) {
-  const m = project && project.checkerModel;
-  return MODELS.some((x) => x.id === m) ? m : settingsOf(s).model;
+/**
+ * The assistant and model a project's checker runs on: { assistant, model,
+ * own }. Its own assistant (with its model, else that assistant's default),
+ * else the setting's assistant with the project's own model when it is one
+ * of that assistant's (a project set to Opus before there were assistants
+ * keeps it), else the setting's model.
+ */
+export function checkerFor(project, s = {}) {
+  const set = settingsOf(s);
+  const p = project || {};
+  if (runners.isId(p.checkerAssistant)) {
+    const k = p.checkerAssistant;
+    const m = p.checkerModel === undefined ? undefined : p.checkerModel;
+    return { assistant: k, model: m !== undefined && runners.modelOk(k, m) ? m : (k === set.assistant ? set.model : runners.defaultModel(k)), own: true };
+  }
+  if (p.checkerModel !== undefined && runners.modelOk(set.assistant, p.checkerModel)) return { assistant: set.assistant, model: p.checkerModel, own: true };
+  return { assistant: set.assistant, model: set.model, own: false };
 }
 
-/** A change to the setting, checked: null when fine, else why not. */
-export function checkPatch(b) {
+/** The model a project's checker runs on (its assistant's): checkerFor's model. */
+export const modelFor = (project, s = {}) => checkerFor(project, s).model;
+
+/**
+ * A change to the setting, checked: null when fine, else why not.
+ * `ctx`: { settings (the registry's now), project (the one named), installed ({ id: bool }) }.
+ */
+export function checkPatch(b, { settings = {}, project = null, installed = null } = {}) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) return 'Send an object.';
   const keys = Object.keys(b).filter((k) => b[k] !== undefined);
   if (!keys.length) return 'Nothing to change.';
-  for (const k of keys) if (!['on', 'model', 'minutes', 'tokens', 'project', 'projectModel'].includes(k)) return `Not a checker setting: ${k}.`;
+  for (const k of keys) if (!['on', 'assistant', 'model', 'minutes', 'tokens', 'project', 'projectAssistant', 'projectModel'].includes(k)) return `Not a checker setting: ${k}.`;
   if ('on' in b && typeof b.on !== 'boolean') return 'on must be true or false.';
-  if ('model' in b && !MODELS.some((m) => m.id === b.model)) return `model must be ${MODELS.map((m) => m.id).join(', ')}.`;
-  if ('projectModel' in b && b.projectModel !== null && !MODELS.some((m) => m.id === b.projectModel)) return `projectModel must be ${MODELS.map((m) => m.id).join(', ')}, or null to follow the setting.`;
-  if ('projectModel' in b && !b.project) return 'Name the project.';
-  for (const k of ['minutes', 'tokens']) if (k in b && !(Number.isInteger(b[k]) && b[k] >= LIMITS[k][0] && b[k] <= LIMITS[k][1])) return `${k} must be a whole number from ${LIMITS[k][0]} to ${LIMITS[k][1]}.`;
+  const named = (k) => runners.IDS.includes(k);
+  const there = (k) => !installed || installed[k];
+  const notHere = (a) => `${assistantName(a)} is not installed on this Mac, so the checker cannot run on it.`;
+  if ('assistant' in b) {
+    if (!named(b.assistant)) return `assistant must be ${runners.IDS.join(', ')}.`;
+    if (!there(b.assistant)) return notHere(b.assistant);
+  }
+  const k = 'assistant' in b ? b.assistant : settingsOf(settings).assistant;
+  const said = (a) => (a === 'claude' ? MODELS.map((m) => m.id).join(', ') : `one of ${assistantName(a)}'s models, or null for its default`);
+  if ('model' in b && !runners.modelOk(k, b.model)) return `model must be ${said(k)}.`;
+  if (('projectModel' in b || 'projectAssistant' in b) && !b.project) return 'Name the project.';
+  if ('projectAssistant' in b && b.projectAssistant !== null) {
+    if (!named(b.projectAssistant)) return `projectAssistant must be ${runners.IDS.join(', ')}, or null to follow the setting.`;
+    if (!there(b.projectAssistant)) return notHere(b.projectAssistant);
+  }
+  if ('projectModel' in b && b.projectModel !== null) {
+    const pk = 'projectAssistant' in b && b.projectAssistant !== null ? b.projectAssistant : (project && runners.isId(project.checkerAssistant) && !('projectAssistant' in b) ? project.checkerAssistant : k);
+    if (!runners.modelOk(pk, b.projectModel)) return `projectModel must be ${said(pk)}, or null to follow the setting.`;
+  }
+  for (const x of ['minutes', 'tokens']) if (x in b && !(Number.isInteger(b[x]) && b[x] >= LIMITS[x][0] && b[x] <= LIMITS[x][1])) return `${x} must be a whole number from ${LIMITS[x][0]} to ${LIMITS[x][1]}.`;
   return null;
 }
 
@@ -162,7 +209,9 @@ export function ownerOf(folder) {
   const roots = [DIR];
   try { roots.push(fs.realpathSync(DIR)); } catch { /* none yet */ }
   if (!roots.some((d) => real === d || real.startsWith(d + path.sep) || r.startsWith(d + path.sep))) return null;
-  const run = load().find((x) => x.checkout && (r === x.checkout || r.startsWith(x.checkout + path.sep) || real.startsWith(x.checkout + path.sep) || real === x.checkout));
+  // Its copy, or the empty folder Codex starts in beside it (<copy>-start).
+  const inside = (p, c) => p === c || p.startsWith(c + path.sep) || p === `${c}-start` || p.startsWith(`${c}-start${path.sep}`);
+  const run = load().find((x) => x.checkout && (inside(r, x.checkout) || inside(real, x.checkout)));
   return run ? run.project : null;
 }
 
@@ -182,11 +231,13 @@ let deps = {
   tell: async () => ({ ok: false }),
   ravenrydBin: () => null,
   claudeBin: () => 'claude',
+  // The binary of an assistant's checker (server/checkerrunners.mjs binOf), or null when it is not on this Mac.
+  binOf: (k) => runners.binOf(k, { claudeBin: deps.claudeBin() }),
   hubUrl: () => 'http://127.0.0.1:4600',
   onChange: () => {},
   attach: () => false,
 };
-/** The hub's ways in: openPane(opts), closePane(surfaceId), tell(workId, text), attach(workId, session), ravenrydBin(), claudeBin(), hubUrl(), onChange(). */
+/** The hub's ways in: openPane(opts), closePane(surfaceId), tell(workId, text), attach(workId, session), ravenrydBin(), claudeBin(), binOf(assistant), hubUrl(), onChange(). */
 export function init(d) { deps = { ...deps, ...d }; }
 
 // ------------------------------------------------------------ queueing
@@ -236,13 +287,13 @@ export function enqueue(w, { folder, project = null, settings = {}, why = 'now',
   const run = {
     id: newId(), work: w.id, project: w.project, projectName: w.projectName || w.project, title: w.title, why, by, checks: keys,
     commit: head, folder: path.resolve(folder), projectFolder: (project && project.folder) || null, base: null, branch: (w.worktree && w.worktree.branch) || null,
-    model: modelFor(project, settings), budget: { minutes: s.minutes, tokens: s.tokens },
+    ...(({ assistant, model }) => ({ assistant, model }))(checkerFor(project, settings)), budget: { minutes: s.minutes, tokens: s.tokens },
     state: 'queued', queuedAt: nowIso(), startedAt: null, endedAt: null, pane: null, surfaceId: null, checkout: null,
     tokens: 0, seconds: 0, reason: null,
   };
   load().push(run);
   save();
-  console.log(`checker: "${w.title}" in ${run.projectName} queued (${why}${check ? ', one check' : ''}) at ${head.slice(0, 7)} on ${nameOf(run.model)}`);
+  console.log(`checker: "${w.title}" in ${run.projectName} queued (${why}${check ? ', one check' : ''}) at ${head.slice(0, 7)} on ${assistantName(run.assistant)}, ${nameOf(run.model, run.assistant)}`);
   return run;
 }
 
@@ -270,12 +321,18 @@ function freePort() {
 const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 const sb = (p) => `"${String(p).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
-/** The sandbox profile (macOS sandbox-exec): writes refused into `deny` folders and files, allowed in `allow`. */
-export function sandboxProfile({ deny = [], files = [], allow = [] }) {
+/**
+ * The sandbox profile (macOS sandbox-exec): writes refused into `deny`
+ * folders and `files`, allowed in
+ * `allow`, and refused again in `lock` (inside the copy: the guard's own
+ * hooks file), the later rule winning.
+ */
+export function sandboxProfile({ deny = [], files = [], allow = [], lock = [] }) {
   const d = [...new Set(deny.map(real))].map((x) => `(subpath ${sb(x)})`);
   const f = [...new Set(files.map((x) => path.resolve(x)))].map((x) => `(literal ${sb(x)})`);
   const a = [...new Set(allow.map(real))].map((x) => `(subpath ${sb(x)})`);
-  return ['(version 1)', '(allow default)', d.length || f.length ? `(deny file-write* ${[...d, ...f].join(' ')})` : '', a.length ? `(allow file-write* ${a.join(' ')})` : ''].filter(Boolean).join('\n');
+  const l = [...new Set(lock.map((x) => path.resolve(x)))].flatMap((x) => [...new Set([x, real(x)])]).map((x) => `(literal ${sb(x)})`);
+  return ['(version 1)', '(allow default)', d.length || f.length ? `(deny file-write* ${[...d, ...f].join(' ')})` : '', a.length ? `(allow file-write* ${a.join(' ')})` : '', l.length ? `(deny file-write* ${l.join(' ')})` : ''].filter(Boolean).join('\n');
 }
 
 const SANDBOX = '/usr/bin/sandbox-exec';
@@ -292,7 +349,7 @@ export function promptOf(run, { w, copy, bin, port, stat = '', commands = [] }) 
     w.outcome ? `Its outcome: ${w.outcome}` : null,
     (w.limits || []).length ? `Its limits: ${w.limits.join('; ')}` : null,
     '',
-    `You check commit ${run.commit} (${run.branch ? `branch ${run.branch}` : 'the project\'s folder'}). Your own copy of it is this folder: ${copy}. Work only here: build, install and run what you need in it. You cannot write anywhere else that matters: the worker's folder, the project's folder and Ravenry's data are closed to you, and typing into another session is refused.`,
+    `You check commit ${run.commit} (${run.branch ? `branch ${run.branch}` : 'the project\'s folder'}). Your own copy of it is this folder: ${copy}.${run.assistant === 'codex' ? ' You start in an empty folder beside it: cd into your copy first.' : ''} Work only here: build, install and run what you need in it. You cannot write anywhere else that matters: the worker's folder, the project's folder and Ravenry's data are closed to you, and typing into another session is refused.`,
     stat ? `What changed in it:\n${stat}` : null,
     commands.length ? `The project's own commands: ${commands.join('; ')}` : 'Find the project\'s own test and run commands (package.json, a Makefile, its README) and use those.',
     port ? `Ports: use ${port} to ${port + 9} for anything you serve (RAVENRY_CHECK_PORT=${port}); never the project's usual ports.` : null,
@@ -306,15 +363,6 @@ export function promptOf(run, { w, copy, bin, port, stat = '', commands = [] }) 
     'Rules: a test run that found no test, or an output that says passed with a non-zero exit, is fail, never pass. Skipped is unproven. Say unproven with why when you cannot prove it. Never open an emulator, a simulator or adb. Never edit the code to make a check pass: you report what is there.',
     `Record every check above, then stop. Your budget: ${run.budget.minutes} min and ${Math.round(run.budget.tokens / 1000)}k tokens; past it you are stopped and what you did not record stays unproven.`,
   ].filter((x) => x !== null).join('\n');
-}
-
-function settingsFile(run, { bin, copy, deny }) {
-  const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
-  const guard = [q(bin), 'guard', '--allow', q(copy), ...deny.flatMap((d) => ['--deny', q(d)])].join(' ');
-  const status = `${q(bin)} hook --assistant claude`;
-  const hooks = { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: guard, timeout: 10 }] }] };
-  for (const ev of STATUS_EVENTS) hooks[ev] = [{ hooks: [{ type: 'command', command: status, timeout: 10 }] }];
-  return { hooks };
 }
 
 /** What changed from the start of the work to the commit checked: git diff --stat, short. */
@@ -358,6 +406,7 @@ export async function start(run, { w, workerPanes = [], startedAt = null }) {
   const failRun = async (why) => {
     run.state = 'failed'; run.reason = why; run.endedAt = nowIso();
     if (run.checkout) await worktrees.removeCheckout(run.checkout);
+    removeExtra(run);
     save();
     console.error(`checker: "${run.title}": ${why}`);
     deps.onChange();
@@ -376,24 +425,41 @@ export async function start(run, { w, workerPanes = [], startedAt = null }) {
   const { base, stat } = await diffStat(copy, run, startedAt);
   run.base = base;
   const deny = [...new Set([run.folder, ...(run.projectFolder ? [run.projectFolder] : []), RAVENRY_HOME].map(real))];
+  const k = runners.isId(run.assistant) ? run.assistant : 'claude';
+  run.assistant = k;
+  const abin = deps.binOf(k);
+  if (!abin) return failRun(`${assistantName(k)} is not installed on this Mac, so its checker cannot run. Pick another assistant for the checker in Settings.`);
   const prompt = promptOf(run, { w, copy, bin, port, stat, commands: commandsOf(copy) });
-  for (const [file, text] of [[f.prompt, prompt], [f.settings, JSON.stringify(settingsFile(run, { bin, copy, deny }), null, 2) + '\n']]) {
-    assertDataWrite(file);
-    fs.writeFileSync(file, text, { mode: 0o600 });
-  }
-  const claude = [deps.claudeBin(), '-p', '--output-format', 'stream-json', '--verbose', '--model', run.model,
-    '--permission-mode', 'dontAsk', '--allowedTools', TOOLS.join(','), '--disallowedTools', NO_TOOLS.join(','),
-    '--strict-mcp-config', '--setting-sources', 'project,local', '--settings', f.settings];
-  const home = os.homedir();
-  const profile = sandboxProfile({ deny, files: [path.join(home, '.claude', 'settings.json'), path.join(home, '.claude', 'CLAUDE.md')], allow: [copy] });
-  const inner = sandboxed() ? [SANDBOX, '-p', profile, ...claude] : claude;
-  const command = [process.execPath, RUNNER, '--status', f.status, '--log', f.log, '--prompt', f.prompt, '--minutes', String(run.budget.minutes), '--tokens', String(run.budget.tokens), '--model', nameOf(run.model), '--', ...inner];
+  let c;
+  try { c = runners.commandOf(k, { bin: abin, ravenryd: bin, copy, deny, model: run.model, minutes: run.budget.minutes, dir: f.dir }); } catch (e) { return failRun(e.message); }
+  run.extraDirs = c.dirs;
+  try {
+    assertDataWrite(f.prompt);
+    fs.writeFileSync(f.prompt, prompt, { mode: 0o600 });
+    for (const d of c.dirs) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+    for (const [file, text] of c.files) {
+      if (!file.startsWith(copy + path.sep)) assertDataWrite(file);
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(file, text, { mode: 0o600 });
+    }
+    for (const [target, at] of c.links) { try { fs.symlinkSync(target, at); } catch { /* one less */ } }
+    // Files it writes into its copy are never part of what it checks: git leaves them out.
+    if ((c.exclude || []).length) fs.appendFileSync(path.join(copy, '.git', 'info', 'exclude'), '\n' + c.exclude.join('\n') + '\n');
+  } catch (e) { return failRun(`Its files could not be written: ${e.message}`); }
+  const lock = c.lock.flatMap((x) => [x, path.dirname(x)]).filter((x) => x.startsWith(copy + path.sep));
+  const profile = sandboxProfile({ deny: [...deny, ...(c.sandboxDirs || [])], files: c.sandboxFiles, allow: [copy], lock });
+  const ravenrySandbox = c.sandbox === 'ravenry' && sandboxed();
+  const inner = ravenrySandbox ? [SANDBOX, '-p', profile, ...c.argv] : c.argv;
+  const command = [process.execPath, RUNNER, '--status', f.status, '--log', f.log, '--prompt', f.prompt, '--minutes', String(run.budget.minutes), '--tokens', String(run.budget.tokens), '--model', nameOf(run.model, k), '--assistant', assistantName(k), ...runners.runnerArgs(c), '--', ...inner];
   run.command = command;
-  run.sandbox = sandboxed();
+  // The guard around it: Ravenry's sandbox (true), its own ('codex'), or none.
+  run.sandbox = ravenrySandbox ? true : c.sandbox === 'own' ? k : false;
+  run.guard = c.guard;
+  run.tokensFrom = c.tokensFrom;
   run.deny = deny;
-  const env = { RAVENRY_HUB_URL: deps.hubUrl(), RAVENRY_CHECK_PORT: String(port || ''), RAVENRY_CHECK_RUN: run.id, RAVENRY_CHECK_COMMIT: run.commit };
+  const env = { ...c.env, RAVENRY_HUB_URL: deps.hubUrl(), RAVENRY_CHECK_PORT: String(port || ''), RAVENRY_CHECK_RUN: run.id, RAVENRY_CHECK_COMMIT: run.commit };
   const labels = { 'ravenry.role': 'checker', 'ravenry.work': run.work, 'ravenry.check': run.id, ...(copy.length <= 256 ? { 'ravenry.copy': copy } : {}), ...(run.project ? { 'ravenry.project': String(run.project).slice(0, 256) } : {}) };
-  const made = await deps.openPane({ cwd: copy, label: `Checker: ${run.title}`.slice(0, 60), labels, env, command });
+  const made = await deps.openPane({ cwd: c.cwd, label: `Checker: ${run.title}`.slice(0, 60), labels, env, command });
   if (!made || !made.ok) return failRun(`The checker's pane did not open: ${(made && (made.err || made.error)) || 'no daemon'}`);
   run.surfaceId = made.surfaceId;
   run.pane = String(made.surfaceId || '').replace(/^ravenry:/, '');
@@ -401,12 +467,17 @@ export async function start(run, { w, workerPanes = [], startedAt = null }) {
   // Listed with its piece of work (its Trace lane), never as its worker.
   try { deps.attach(run.work, { surfaceId: run.surfaceId, how: 'checker' }); } catch { /* listed next time */ }
   save();
-  console.log(`checker: "${run.title}" in ${run.projectName} runs in ${run.pane} on ${nameOf(run.model)}, at ${run.commit.slice(0, 7)} in ${copy}${run.sandbox ? ', sandboxed' : ''}`);
+  console.log(`checker: "${run.title}" in ${run.projectName} runs in ${run.pane} on ${assistantName(k)}, ${nameOf(run.model, k)}, at ${run.commit.slice(0, 7)} in ${copy}${run.sandbox === true ? ', sandboxed' : run.sandbox ? `, in ${assistantName(k)}'s own sandbox` : ''}`);
   deps.onChange();
   return run;
 }
 
 // ------------------------------------------------------------ ending one
+
+// The folders a run made beside its copy (Codex's empty start folder), removed with it; only under the checks folder.
+function removeExtra(run) {
+  for (const d of run.extraDirs || []) if (isCopy(d)) { try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* gone */ } }
+}
 
 function readStatus(run) {
   try { return JSON.parse(fs.readFileSync(filesOf(run).status, 'utf8')); } catch { return null; }
@@ -424,6 +495,7 @@ async function endOnce(run, { state, reason, status }) {
   run.tokens = Math.max(run.tokens || 0, Number(st.tokens) || 0);
   run.seconds = st.seconds != null ? Number(st.seconds) : run.startedAt ? Math.round((Date.now() - Date.parse(run.startedAt)) / 1000) : 0;
   run.exit = st.exit != null ? st.exit : null;
+  if (st.tokensKnown === false) run.tokensKnown = false;
   const said = reason || st.reason || null;
   // Left: the checks it said nothing on, but a check already proven at this commit (by an earlier run, or by
   // the person by hand) keeps its proof.
@@ -438,6 +510,7 @@ async function endOnce(run, { state, reason, status }) {
   try { if (run.pane) proofs.bind(run.work, null); } catch { /* unbound */ }
   if (run.surfaceId) await deps.closePane(run.surfaceId).catch(() => null);
   if (run.checkout) await worktrees.removeCheckout(run.checkout);
+  removeExtra(run);
   run.state = state;
   run.reason = state === 'done' ? null : said;
   run.endedAt = nowIso();
@@ -531,7 +604,9 @@ export function viewOf(workId, { now = Date.now() } = {}) {
   const st = r.state === 'running' ? readStatus(r) : null;
   const seconds = r.state === 'running' ? (st && st.seconds != null ? Number(st.seconds) : Math.round((now - Date.parse(r.startedAt || nowIso())) / 1000)) : r.seconds || 0;
   return {
-    run: r.id, state: r.state, why: r.why, model: r.model, modelName: nameOf(r.model),
+    run: r.id, state: r.state, why: r.why, assistant: r.assistant || 'claude', assistantName: assistantName(r.assistant || 'claude'), model: r.model, modelName: nameOf(r.model, r.assistant),
+    // Tokens its assistant never reported (its status says so): only the time cap held.
+    tokensKnown: st ? st.tokensKnown !== false : r.tokensKnown !== false,
     startedAt: r.startedAt, endedAt: r.endedAt, queuedAt: r.queuedAt, seconds, minutes: Math.floor(seconds / 60),
     tokens: st ? Number(st.tokens) || 0 : r.tokens || 0, budget: r.budget,
     ahead: r.state === 'queued' ? queued.indexOf(r) + (running ? 1 : 0) : 0,
@@ -539,11 +614,21 @@ export function viewOf(workId, { now = Date.now() } = {}) {
   };
 }
 
-/** The checker's line for the Desk's head: { on, model, modelName, running, queued, budget }. */
-export function summary(settings = {}) {
+/**
+ * The checker's line for the Desk's head and its Settings: { on, assistant,
+ * assistantName, model, modelName, models (the assistant's), assistants
+ * (each: id, name, short, installed, models, default), running, queued,
+ * budget }. `installed`: which assistants are on this Mac (the hub's).
+ */
+export function summary(settings = {}, { installed = null } = {}) {
   const s = settingsOf(settings);
   const all = load();
-  return { on: s.on, model: s.model, modelName: nameOf(s.model), models: MODELS, budget: { minutes: s.minutes, tokens: s.tokens }, running: all.filter((r) => r.state === 'running').length, queued: all.filter((r) => r.state === 'queued').length };
+  const inst = installed || runners.installed({ claudeBin: deps.claudeBin() });
+  return {
+    on: s.on, assistant: s.assistant, assistantName: assistantName(s.assistant), model: s.model, modelName: nameOf(s.model, s.assistant), models: runners.modelsOf(s.assistant),
+    assistants: runners.views(inst), budget: { minutes: s.minutes, tokens: s.tokens },
+    running: all.filter((r) => r.state === 'running').length, queued: all.filter((r) => r.state === 'queued').length,
+  };
 }
 
 // For tests.

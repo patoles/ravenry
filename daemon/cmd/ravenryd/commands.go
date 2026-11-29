@@ -323,6 +323,8 @@ func init() {
 		{name: "guard", service: true, group: "Daemon", summary: "the checker's PreToolUse hook: refuses a tool call that writes or runs inside a denied folder (the worker's, the project's, Ravenry's data) outside its own copy; exits 2 to refuse", flags: []flagDoc{
 			{"deny", listFlag, "DIR", "a folder the checker may not touch (repeatable)"},
 			{"allow", listFlag, "DIR", "its own copy, allowed even inside a denied folder (repeatable)"},
+			{"no-edit", boolFlag, "", "refuse every edit or write tool, wherever it writes (the checker reads and runs only)"},
+			{"format", valueFlag, "FORMAT", "the hook's words: claude (Claude Code's, OpenCode's plugin; exit 2 refuses) or antigravity (Antigravity CLI's: a decision on standard output)"},
 		}, run: cmdGuard},
 		{name: "daemons", service: true, group: "Daemon", summary: "list the daemons running here", run: cmdDaemons},
 		{name: "peer", service: true, group: "Daemon", summary: "tell whether a process may act as the person: not inside a pane, not over ssh (the hub asks about who sent an answer)", flags: []flagDoc{

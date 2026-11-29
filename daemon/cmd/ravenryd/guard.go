@@ -26,9 +26,17 @@ import (
 // checker's guards, never the only one: the hub also runs the checker
 // without edit tools, in a sandbox on macOS, and the daemon refuses its
 // typing into panes it did not start.
+//
+// The same judge serves every assistant the checker runs on
+// (hub/server/checkerrunners.mjs): OpenCode's plugin hands it the call in
+// Claude Code's words; Antigravity CLI's PreToolUse hook (--format
+// antigravity) gives `toolCall` {name, args} and takes a decision on
+// standard output ({"decision":"allow"} or "deny" with its reason; nothing
+// at all refuses the call there). --no-edit refuses every edit or write
+// tool wherever it writes: the checker reads and runs, never edits.
 
-const guardUsage = `usage: ravenryd guard --deny DIR [--deny DIR]... [--allow DIR]...
-  reads a PreToolUse hook's JSON on standard input; exits 2 to refuse`
+const guardUsage = `usage: ravenryd guard --deny DIR [--deny DIR]... [--allow DIR]... [--no-edit] [--format claude|antigravity]
+  reads a PreToolUse hook's JSON on standard input; exits 2 to refuse (antigravity: a decision on standard output)`
 
 func cmdGuard(in []string) error {
 	a, err := parse(in, specOf("guard"))
@@ -39,29 +47,80 @@ func cmdGuard(in []string) error {
 	if len(deny) == 0 {
 		return fmt.Errorf("%s", guardUsage)
 	}
+	format := a.values["format"]
+	if format != "" && format != "claude" && format != "antigravity" {
+		return fmt.Errorf("--format is claude or antigravity")
+	}
 	raw, _ := io.ReadAll(io.LimitReader(os.Stdin, maxHookInput))
 	var input struct {
-		Tool  string         `json:"tool_name"`
-		Input map[string]any `json:"tool_input"`
-		Cwd   string         `json:"cwd"`
+		Tool     string         `json:"tool_name"`
+		Input    map[string]any `json:"tool_input"`
+		Cwd      string         `json:"cwd"`
+		ToolCall struct {
+			Name string         `json:"name"`
+			Args map[string]any `json:"args"`
+		} `json:"toolCall"`
 	}
 	if json.Unmarshal(bytes.TrimSpace(raw), &input) != nil {
+		if format == "antigravity" {
+			fmt.Println(`{"decision":"allow"}`)
+		}
 		return nil // not a hook's input: nothing to judge
 	}
-	g := guard{deny: cleanAll(deny), allow: cleanAll(a.lists["allow"]), home: os.Getenv("HOME"), cwd: input.Cwd}
+	tool, args := input.Tool, input.Input
+	if format == "antigravity" || (tool == "" && input.ToolCall.Name != "") {
+		tool, args = antigravityCall(input.ToolCall.Name, input.ToolCall.Args)
+	}
+	g := guard{deny: cleanAll(deny), allow: cleanAll(a.lists["allow"]), home: os.Getenv("HOME"), cwd: input.Cwd, noEdit: a.bools["no-edit"]}
+	if c, _ := args["cwd"].(string); c != "" {
+		g.cwd = c
+	}
 	if g.cwd == "" {
 		g.cwd, _ = os.Getwd()
 	}
-	if why := g.judge(input.Tool, input.Input); why != "" {
-		fmt.Fprintf(os.Stderr, "Refused by Ravenry's checker guard: %s. The checker works only in its own copy%s; it never writes into the worker's folder, the project's or Ravenry's data.\n", why, g.allowSaid())
+	why := g.judge(tool, args)
+	said := ""
+	if why != "" {
+		said = fmt.Sprintf("Refused by Ravenry's checker guard: %s. The checker works only in its own copy%s; it never writes into the worker's folder, the project's or Ravenry's data.", why, g.allowSaid())
+	}
+	if format == "antigravity" {
+		out := map[string]string{"decision": "allow"}
+		if why != "" {
+			out = map[string]string{"decision": "deny", "reason": said}
+		}
+		b, _ := json.Marshal(out)
+		fmt.Println(string(b))
+		return nil
+	}
+	if why != "" {
+		fmt.Fprintln(os.Stderr, said)
 		return exitCode(2)
 	}
 	return nil
 }
 
+// antigravityCall puts an Antigravity CLI tool call in Claude Code's words:
+// run_command (CommandLine, Cwd) is Bash, its edit tools (TargetFile) are
+// Write; the rest are read as they are (and pass).
+func antigravityCall(name string, args map[string]any) (string, map[string]any) {
+	str := func(k string) string { s, _ := args[k].(string); return s }
+	switch name {
+	case "run_command", "send_command_input":
+		return "Bash", map[string]any{"command": str("CommandLine"), "cwd": str("Cwd")}
+	case "write_to_file", "replace_file_content", "multi_replace_file_content", "create_file", "edit_file", "delete_file":
+		f := str("TargetFile")
+		if f == "" {
+			f = str("AbsolutePath")
+		}
+		return "Write", map[string]any{"file_path": f}
+	}
+	return name, args
+}
+
 type guard struct {
 	deny, allow []string
 	home, cwd   string
+	noEdit      bool
 }
 
 func cleanAll(in []string) []string {
@@ -173,6 +232,9 @@ func (g guard) judge(tool string, in map[string]any) string {
 	str := func(k string) string { s, _ := in[k].(string); return s }
 	switch tool {
 	case "Edit", "Write", "MultiEdit", "NotebookEdit":
+		if g.noEdit {
+			return fmt.Sprintf("%s edits files, and the checker reads and runs only", tool)
+		}
 		f := str("file_path")
 		if f == "" {
 			f = str("notebook_path")

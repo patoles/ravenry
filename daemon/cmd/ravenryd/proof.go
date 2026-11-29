@@ -160,9 +160,14 @@ func cmdProof(in []string) error {
 	if pics != nil {
 		body["pictures"] = pics
 	}
-	// The commit it proved: the folder it runs in, unless said.
+	// The commit it proved: the one its run checks (RAVENRY_CHECK_COMMIT, in a
+	// checker's pane: Codex's commands may start in a folder beside its copy),
+	// else the folder it runs in, unless said. The hub sets a run's own commit
+	// on its records either way.
 	if body["commit"] == nil {
-		if sha := gitLine("rev-parse", "HEAD"); sha != "" {
+		if sha := os.Getenv("RAVENRY_CHECK_COMMIT"); sha != "" {
+			body["commit"] = sha
+		} else if sha := gitLine("rev-parse", "HEAD"); sha != "" {
 			body["commit"] = sha
 		}
 	}

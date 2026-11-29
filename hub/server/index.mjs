@@ -65,6 +65,7 @@ import * as works from './works.mjs';
 import * as sessTopic from './sessiontopic.mjs';
 import * as proofs from './proofs.mjs';
 import * as checker from './checker.mjs';
+import * as checkerRunners from './checkerrunners.mjs';
 import * as sendback from './sendback.mjs';
 import * as checkdrafts from './checkdrafts.mjs';
 import * as sessionnext from './sessionnext.mjs';
@@ -1719,7 +1720,7 @@ async function tick() {
     try { keepCardRows(deskList, cpView); } catch (e) { console.error('desk: cards:', e.message); }
     tp.mark('snapshot');
     if (!snapshot.generatedAt) console.log(`start: first state built, ${Date.now() - startlog.T0} ms after start`);
-    snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, checker: checker.summary(settings), desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };
+    snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, checker: checker.summary(settings, { installed: checkerInstalled() }), desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };
     // Session names (server/sessionnames.mjs): the Mac app reads the table
     // again (GET /api/session-names) when the rev changes.
     try {
@@ -1748,9 +1749,12 @@ async function tick() {
       pv.assistantNote = ch.fallback ? ch.note : null;
       // The model each assistant's next new session starts with here (New session's Model), null for its default.
       pv.models = Object.fromEntries(asst.KINDS.map((k) => [k, models.projectModel(rp, k)]));
-      // The model its checker runs on (server/checker.mjs): its own, else the setting's; `checkerOwn` when it has one.
-      pv.checkerModel = checker.modelFor(rp, settings);
-      pv.checkerOwn = !!rp.checkerModel;
+      // The assistant and model its checker runs on (server/checker.mjs): its own, else the setting's; `checkerOwn` when it has one.
+      const ck = checker.checkerFor(rp, settings);
+      pv.checkerAssistant = ck.assistant;
+      pv.checkerModel = ck.model;
+      pv.checkerModelName = checkerRunners.modelSaid(ck.assistant, ck.model);
+      pv.checkerOwn = ck.own;
     }
     snapshot.startModels = startModels();
     // Resume after a restart (SESS-053): what runs now, written down, and the card.
@@ -4550,6 +4554,7 @@ checker.init({
   closePane: (sf) => rdClose(sf),
   ravenrydBin: () => term.ravenryBin(),
   claudeBin: () => process.env.RAVENRY_CHECKER_CLAUDE || cfg().claudeBin || 'claude',
+  binOf: (k) => checkerRunners.binOf(k, { claudeBin: process.env.RAVENRY_CHECKER_CLAUDE || cfg().claudeBin || 'claude' }),
   hubUrl: () => `http://127.0.0.1:${PORT}`,
   onChange: () => { wantTick = true; setTimeout(tick, 30); },
   attach: (id, x) => works.attach(id, x),
@@ -4600,34 +4605,61 @@ function checkerTick(list, settings) {
   }).catch((e) => console.error('checker:', e.message));
 }
 
+// Which assistants the checker can run on this Mac (server/checkerrunners.mjs), read at most every 30 s.
+let checkerSeen = { at: 0, value: null };
+function checkerInstalled() {
+  if (checkerSeen.value && Date.now() - checkerSeen.at < 30000) return checkerSeen.value;
+  checkerSeen = { at: Date.now(), value: checkerRunners.installed({ claudeBin: process.env.RAVENRY_CHECKER_CLAUDE || cfg().claudeBin || 'claude' }) };
+  return checkerSeen.value;
+}
+
 // The checker's setting (person-only to change; docs/CHECKER.md): on or
-// off, its default model, a project's own model, the budget.
-//   GET  /api/settings/checker   { on, model, models, budget, projects: { id: model } }
-//   POST /api/settings/checker   { on?, model?, minutes?, tokens? } or { project, projectModel (null: the setting's) }
+// off, its assistant and model, a project's own assistant and model, the
+// budget. An assistant not installed on this Mac is listed as such and
+// cannot be chosen (409).
+//   GET  /api/settings/checker   { on, assistant, model, models, assistants: [{ id, name, installed, models, default }], budget, projects: { id: { assistant, model, own } } }
+//   POST /api/settings/checker   { on?, assistant?, model?, minutes?, tokens? } or { project, projectAssistant?, projectModel? (null: the setting's) }
 function checkerSetting() {
   const s = (registry.load() || reg).settings || {};
-  const projects = Object.fromEntries(((registry.load() || reg).projects || []).filter((p) => !p.hidden).map((p) => [p.id, { model: checker.modelFor(p, s), own: !!p.checkerModel }]));
-  return { ok: true, ...checker.summary(s), projects };
+  const projects = Object.fromEntries(((registry.load() || reg).projects || []).filter((p) => !p.hidden).map((p) => { const c = checker.checkerFor(p, s); return [p.id, { assistant: c.assistant, model: c.model, modelName: checkerRunners.modelSaid(c.assistant, c.model), own: c.own }]; }));
+  return { ok: true, ...checker.summary(s, { installed: checkerInstalled() }), projects };
+}
+// The person opens the setting: each installed assistant's own model list, read again when old (never a model run).
+async function checkerModels() {
+  const inst = checkerInstalled();
+  const runs = checkerRunners.IDS.filter((k) => k !== 'claude' && inst[k]).map((k) => checkerRunners.askModels(k).catch(() => []));
+  if (runs.length) await modellists.within(Promise.all(runs), 4000, null);
 }
 async function checkerSettingWrite(req, res) {
   let body;
   try { body = await jsonBody(req, 1e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
-  const bad = checker.checkPatch(body);
-  if (bad) return sendJson(res, 400, { error: bad });
+  const cur0 = registry.load() || reg;
+  const inst = checkerInstalled();
+  const bad = checker.checkPatch(body, { settings: cur0.settings || {}, project: body && body.project ? (cur0.projects || []).find((p) => p.id === body.project) : null, installed: inst });
+  if (bad) return sendJson(res, /not installed/.test(bad) ? 409 : 400, { error: bad });
   const by = req.mcPhone ? 'phone' : 'board';
   if (body.project) {
     const cur = registry.load();
     if (!cur || !cur.projects.some((p) => p.id === body.project)) return sendJson(res, 404, { error: 'No such project.' });
     let r;
-    try { r = registry.update((x) => { const p = x.projects.find((y) => y.id === body.project); if (body.projectModel == null) delete p.checkerModel; else p.checkerModel = body.projectModel; }); } catch (e) { return sendJson(res, 500, { error: e.message }); }
+    try {
+      r = registry.update((x) => {
+        const p = x.projects.find((y) => y.id === body.project);
+        // A project's assistant, or null to follow the setting's (its model then too, unless one comes with it).
+        if ('projectAssistant' in body) { if (body.projectAssistant == null) { delete p.checkerAssistant; if (!('projectModel' in body)) delete p.checkerModel; } else { p.checkerAssistant = body.projectAssistant; if (!('projectModel' in body)) delete p.checkerModel; } }
+        if ('projectModel' in body) { if (body.projectModel == null && !p.checkerAssistant) delete p.checkerModel; else if (body.projectModel == null) p.checkerModel = null; else p.checkerModel = body.projectModel; }
+      });
+    } catch (e) { return sendJson(res, 500, { error: e.message }); }
     afterRegistry(r);
-    console.log(`checker: ${body.project}'s checker runs on ${body.projectModel || 'the setting\'s model'} (${by})`);
+    console.log(`checker: ${body.project}'s checker runs on ${body.projectAssistant || 'the setting\'s assistant'}, ${body.projectModel || 'its model'} (${by})`);
     return sendJson(res, 200, checkerSetting());
   }
   const patch = {};
   if ('on' in body) patch.checkerOn = body.on;
   // When it was turned on: a failure said before it is not sent back by itself (server/sendback.mjs).
   if (body.on === true && !checker.settingsOf((registry.load() || reg).settings || {}).on) patch.checkerOnAt = new Date().toISOString();
+  // A new assistant takes its own default model, unless one comes with it.
+  if ('assistant' in body) { patch.checkerAssistant = body.assistant; if (!('model' in body)) patch.checkerModel = checkerRunners.defaultModel(body.assistant); }
   if ('model' in body) patch.checkerModel = body.model;
   if ('minutes' in body) patch.checkerMinutes = body.minutes;
   if ('tokens' in body) patch.checkerTokens = body.tokens;
@@ -4817,6 +4849,8 @@ async function worksProof(req, res) {
   // A pane the hub started for a checker run says its run and model on the record (server/checker.mjs).
   const run = checker.byPane(caller);
   const mine = run && run.work === id && run.state === 'running' ? run : null;
+  // A run's records prove the commit it checks, whatever folder the command ran in (Codex starts beside its copy).
+  if (mine && mine.commit) body = { ...body, commit: mine.commit, ...(mine.branch ? { branch: mine.branch } : {}) };
   try { rec = proofs.add(id, body, { check: c.key, by: { pane: caller, run: mine ? mine.id : null, model: mine ? mine.model : null } }); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
   console.log(`works: "${view.title}" in ${view.projectName}: the checker (${caller}) says "${c.text}" is ${rec.verdict} (${rec.kind})`);
   wantTick = true; setTimeout(tick, 30);
@@ -5582,7 +5616,7 @@ async function handleRequest(req, res) {
     if (req.method === 'GET' && p === '/api/settings/projects-root') return sendJson(res, 200, { ok: true, local: !!req.mcLocal, ...projectsRoot.view(registry.load() || reg) });
     // Rule suggestions: on or off, whether MC_REPEATS_AUTO decides it, the last daily run (PAGE-018).
     if (req.method === 'GET' && p === '/api/settings/repeats') return sendJson(res, 200, repeatsSetting());
-    if (req.method === 'GET' && p === '/api/settings/checker') return sendJson(res, 200, checkerSetting());
+    if (req.method === 'GET' && p === '/api/settings/checker') { await checkerModels().catch(() => {}); return sendJson(res, 200, checkerSetting()); }
     if (req.method === 'GET' && p === '/api/settings/handoff') return sendJson(res, 200, { ok: true, settings: registry.handoffSettings(registry.load()?.settings) });
     if (req.method === 'GET' && p === '/api/settings/assistant') return sendJson(res, 200, { ok: true, ...assistantsView() });
     if (req.method === 'GET' && p === '/api/alerts') return sendJson(res, 200, { ok: true, local: !!req.mcLocal, ...alerts.status() });

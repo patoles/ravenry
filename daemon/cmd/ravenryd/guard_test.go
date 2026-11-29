@@ -46,3 +46,33 @@ func TestGuardRefusesTheWorkersTree(t *testing.T) {
 		t.Errorf("a command run in the worker's folder: %q", why)
 	}
 }
+
+// Every assistant the checker runs on: --no-edit refuses an edit tool
+// anywhere; Antigravity CLI's calls are read in Claude Code's words.
+func TestGuardOtherAssistants(t *testing.T) {
+	root := t.TempDir()
+	worker := filepath.Join(root, "notes-app")
+	copyDir := filepath.Join(root, "data", "checks", "w1-cr1")
+	for _, d := range []string{worker, copyDir} {
+		os.MkdirAll(d, 0o755)
+	}
+	g := guard{deny: cleanAll([]string{worker}), allow: cleanAll([]string{copyDir}), home: root, cwd: copyDir, noEdit: true}
+	if why := g.judge("Edit", map[string]any{"file_path": filepath.Join(copyDir, "a.js")}); why == "" {
+		t.Errorf("--no-edit: an edit in its own copy passed")
+	}
+	tool, in := antigravityCall("run_command", map[string]any{"CommandLine": "echo x > " + filepath.Join(worker, "a.js"), "Cwd": copyDir})
+	if tool != "Bash" || g.judge(tool, in) == "" {
+		t.Errorf("antigravity run_command into the worker's folder: %s %v passed", tool, in)
+	}
+	tool, in = antigravityCall("run_command", map[string]any{"CommandLine": "npm test", "Cwd": copyDir})
+	if g.judge(tool, in) != "" {
+		t.Errorf("antigravity run_command in its copy was refused")
+	}
+	tool, in = antigravityCall("write_to_file", map[string]any{"TargetFile": filepath.Join(copyDir, "x.md")})
+	if tool != "Write" || g.judge(tool, in) == "" {
+		t.Errorf("antigravity write_to_file passed with --no-edit")
+	}
+	if tool, in := antigravityCall("view_file", map[string]any{"AbsolutePath": filepath.Join(worker, "a.js")}); g.judge(tool, in) != "" {
+		t.Errorf("antigravity view_file was refused")
+	}
+}

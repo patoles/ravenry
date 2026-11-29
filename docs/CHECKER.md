@@ -514,3 +514,53 @@ local install, the person's daily use before the next.
   `hub/tools/checker-test.mjs` (crafted records and a live board whose
   worker is a Claude Code stand-in logging what is typed), the Mac's
   `SelfTestDeskSendBack.swift`, the phone's desk-web-check.
+
+## The checker on every assistant (2026-11-29, backend)
+
+The person picked "Checker on every assistant we support", after saying:
+"You say the checker on Codex too, but we support other providers". The
+setting gains `assistant` beside `model` (`checkerAssistant`, for every
+project or one project's own), Claude Code by default, so nothing changes
+for anyone who does not switch. An assistant not installed on this Mac is
+listed as not installed and cannot be chosen (409); a run whose assistant
+has gone fails with why. Each assistant's models come from its own
+program, read only when the person opens the setting (never a model run):
+Claude Code Sonnet, Opus and Haiku; Codex `codex debug models` (the ones
+it lists, by its priority); OpenCode `opencode models`; Antigravity CLI
+`agy models`; each but Claude Code with its own default first. A project set
+to Opus before there were assistants stays on Claude Code, Opus.
+
+How each one runs (`hub/server/checkerrunners.mjs`, which has the
+measurements): measured on this Mac with the real programs against a
+stand-in model server on 127.0.0.1 and scratch homes, never a real model
+(Claude Code 2.1.332, Codex 0.166.0, OpenCode 1.19.6; Antigravity CLI
+1.5.14 from its help, its embedded docs and its transcript format, since a
+run of it needs its Google sign-in).
+
+macOS refuses a sandbox inside a sandbox (`sandbox_apply: Operation not
+permitted`, measured), so an assistant whose own sandbox is Seatbelt
+cannot also run inside Ravenry's sandbox-exec: each runner takes one.
+
+| | Command | Guard | Person's config | Tokens |
+|---|---|---|---|---|
+| Claude Code | `claude -p --output-format stream-json`, dontAsk, read and run tools | Ravenry's sandbox-exec, `ravenry guard` hook, the daemon's pane guard | left out (`--setting-sources project,local`, `--strict-mcp-config`) | its stream's usage |
+| Codex | `codex exec --json`, started in an empty folder beside the copy (in a git folder with workspace-write it writes that folder's trust into its home's config.toml, measured) | its own sandbox: workspace-write, the copy its only writable root (a write outside fails, measured; temp folders stay writable), network on so `ravenry proof` reaches the hub; the daemon's pane guard. No `ravenry guard` hook: Codex runs an untrusted hook only with `--dangerously-bypass-hook-trust`, which also runs every hook of the person's hooks.json (measured), and a trust given with `-c` is not taken | left out (`--ignore-user-config`, `--ignore-rules`, `--disable hooks`, its extra tools off) | its rollout's token_count events, one per model request (its `--json` stream says them only at the end), so the run is not `--ephemeral` |
+| OpenCode | `opencode run --format json --dir <copy>`, the prompt as its last word | its permissions (edit denied: no edit tool offered, measured; folders outside the copy and web fetch denied), a plugin of the run handing each call to `ravenry guard --no-edit` (a refusal stops the call, measured), Ravenry's sandbox-exec, the daemon's pane guard | left out: a config folder of the run's (XDG_CONFIG_HOME; the person's other ~/.config folders linked in) and `OPENCODE_CONFIG_CONTENT` over a project's own | each step_finish (input, cache writes, output, reasoning) |
+| Antigravity CLI | `agy --output-format stream-json --settings <run's> -p <prompt>`, `--print-timeout` at the time cap | `ravenry guard --format antigravity --no-edit` as a PreToolUse hook in the copy's `.agents/hooks.json` (closed to the run by the sandbox, left out of git), its settings (every tool without asking, no file access outside the copy), Ravenry's sandbox-exec, the daemon's pane guard. Not its own terminal sandbox: no network there (its docs), so `ravenry proof` could not reach the hub | cannot be left out: a HOME of the run's loses its sign-in (measured with `agy models`) and it has no flag to skip ~/.gemini; the sandbox closes ~/.gemini/config and its settings to writes | its transcript (each PLANNER_RESPONSE's input and output tokens), else usage in its stream; none seen: "tokens unknown", only the time cap |
+
+A run's proofs are bound to the commit it checks (the hub sets it on its
+records; `ravenry proof` takes RAVENRY_CHECK_COMMIT), so Codex's commands,
+which start beside the copy, prove the right commit.
+
+Not possible, or not done: no `ravenry guard` hook in Codex (above); the
+board does not follow a non-Claude checker's state from hooks (its pane
+shows each tool and each thing said, as its Trace); Antigravity CLI's
+settings keys and workspace hooks were read from its docs, not seen in a
+live run; Codex's workspace-write keeps a repository's `.git` read-only,
+so a checker on Codex makes its "before" checkout with `git clone`, not
+`git worktree add`.
+
+Tests: `hub/tools/checker-assistants-test.mjs` with
+`hub/tools/fake-checker-assistant.mjs` (no model ever runs), and the
+daemon's TestGuardOtherAssistants. The look (Settings, the Desk chip, the
+phone) waits for the person's pick of the pictures.
