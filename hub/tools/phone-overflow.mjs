@@ -7,7 +7,9 @@
 // The idle sheet is position:fixed, so its rows are measured like any other
 // element inside it (only the fixed box itself is skipped).
 //
-// Usage: node tools/phone-overflow.mjs [--url http://127.0.0.1:4600]
+// Usage: node tools/phone-overflow.mjs --url <a test board's address>
+//          (the person's own board at :4600 only with --live: opening its
+//          views moves what it remembers as last opened)
 //          [--engine webkit|chromium|both] [--w 390] [--h 844]
 //          [--shots <dir>] [--project <id>] [--only rules,ship]
 // Plans (docs/design/Plans.dc.html): the Plan card and the gate card of the
@@ -26,7 +28,9 @@ import path from 'node:path';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
-const base = opt('--url', 'http://127.0.0.1:4600');
+const base = opt('--url', null);
+if (!base) { console.error('phone-overflow: pass --url with a test board\'s address (the person\'s own board only with --url and --live).'); process.exit(2); }
+if (/:4600\b/.test(base) && !args.includes('--live')) { console.error('phone-overflow: :4600 is the person\'s own board; add --live to measure it.'); process.exit(2); }
 const engine = opt('--engine', 'both');
 const W = Number(opt('--w', 390));
 const H = Number(opt('--h', 844));
