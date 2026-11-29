@@ -11,6 +11,10 @@
 //   notes-app       "A setting changed on the phone ..."    by hand, unproven: the person's call
 //                   "The settings tests pass, before and after"  test, proven: 2 -> 0
 //
+// paper-boat's checker pane then waits to fail its test check again
+// (deskProofAgain), each a new failure, for the rounds back to its worker
+// (docs/CHECKER.md step 5).
+//
 // And the refusals: a pane that checks nothing runs `ravenry proof` (refused),
 // a pane runs curl at POST /api/works/prove (403: only a person). Nothing gates
 // on the records: weather-widget stays ready to accept.
@@ -62,6 +66,21 @@ const PROOFS = {
   ],
 };
 
+const AGAIN_MAX = 6;
+
+/**
+ * paper-boat's checker fails its test check again ("test_flat_water_drift
+ * still fails after fix k"), the k-th time (1 to 6): a new failure record.
+ * Returns what `ravenry proof` printed in its pane.
+ */
+export async function deskProofAgain({ tmp, k, sleep }) {
+  const dir = path.join(tmp, 'proofs');
+  const out = path.join(dir, `again-${k}.out`);
+  fs.writeFileSync(path.join(dir, `again-${k}`), '1');
+  for (let i = 0; i < 200; i++) { try { const t = fs.readFileSync(out, 'utf8'); if (/EXIT \d+/.test(t)) return t.trim(); } catch { /* not yet */ } await sleep(100); }
+  return '';
+}
+
 /**
  * The checker panes, named and run. `hub`: the demo hub (url, state()); `sock`
  * and `rd`: the test's ravenryd; `env`: its environment. Returns what each
@@ -86,9 +105,9 @@ export async function deskProofs({ hub, sock, rd, env, tmp, sleep }) {
   const post = async (p, body) => { const r = await fetch(hub.url + p, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
   const head = [`export PATH=${sq(path.join(dir, 'bin'))}:/usr/bin:/bin`, `export RAVENRY_HUB_URL=${sq(hub.url)}`, `cd ${sq(dir)}`];
   const go = path.join(dir, 'go');
-  const newPane = (name, lines) => {
+  const newPane = (name, lines, after = []) => {
     const script = path.join(dir, `${name}.sh`);
-    fs.writeFileSync(script, [...head, `while [ ! -f ${sq(go)} ]; do sleep 0.1; done`, ...lines, `echo done > ${sq(path.join(dir, `${name}.done`))}`, 'exec sleep 100000'].join('\n') + '\n');
+    fs.writeFileSync(script, [...head, `while [ ! -f ${sq(go)} ]; do sleep 0.1; done`, ...lines, `echo done > ${sq(path.join(dir, `${name}.done`))}`, ...after, 'exec sleep 100000'].join('\n') + '\n');
     const j = JSON.parse(execFileSync(rd, ['new', ...(sock ? ['--socket', sock] : []), '--cwd', dir, '--name', name, '--json', '--', '/bin/sh', script], { env, encoding: 'utf8' }));
     return j.id || j.pane?.id;
   };
@@ -101,7 +120,10 @@ export async function deskProofs({ hub, sock, rd, env, tmp, sleep }) {
     try { commit = folder ? execFileSync('git', ['-C', folder, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() : null; } catch { commit = null; }
     const at = commit ? ['--commit', commit] : [];
     const lines = PROOFS[p].map(([v, n, kind, reason, extra], k) => `ravenry proof ${v} --check ${n} --kind ${kind} --reason ${sq(reason)} ${[...extra, ...at].map(sq).join(' ')} > ${sq(path.join(dir, `${p}-${k}.out`))} 2>&1; echo "EXIT $?" >> ${sq(path.join(dir, `${p}-${k}.out`))}`);
-    const pane = newPane(`checker-${p}`, lines);
+    // paper-boat's checker fails its test check again each time it is asked (deskProofAgain): a new failure, which
+    // goes back to the worker with the checker on (docs/CHECKER.md step 5).
+    const after = p === 'paper-boat' ? [`k=1; while [ $k -le ${AGAIN_MAX} ]; do while [ ! -f ${sq(path.join(dir, 'again-'))}$k ]; do sleep 0.2; done; ravenry proof fail --check 2 --kind test --reason "test_flat_water_drift still fails after fix $k: drift 0.03, 0 expected" --before 45/3 --after 47/1 --cmd 'npm test -- physics' --exit 1 --seconds 9.4 --out ${sq(path.join(dir, 'physics.log'))} > ${sq(path.join(dir, 'again-'))}$k.out 2>&1; echo "EXIT $?" >> ${sq(path.join(dir, 'again-'))}$k.out; k=$((k+1)); done`] : [];
+    const pane = newPane(`checker-${p}`, lines, after);
     named[p] = await post('/api/works/checker', { id: works[p], pane });
     if (named[p].status !== 200) throw new Error(`proofs fixture: naming ${pane} the checker of ${p}: ${JSON.stringify(named[p])}`);
   }

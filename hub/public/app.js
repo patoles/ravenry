@@ -3057,6 +3057,7 @@ function deskAct(a) {
   if (k === 'check' || k === 'check-stop') { deskCheck(a.dataset.dkWork, { check: a.dataset.dkCheck || null, stop: k === 'check-stop' }); return; }
   if (k === 'proof') { openDeskProof(a.dataset.dkWork, Number(a.dataset.dkI)); return; }
   if (k === 'prove') { deskProve(key, a.dataset.dkV); return; }
+  if (k === 'back') { deskBack(key, a.dataset.dkAct); return; }
   if (k === 'proof-output') { deskProofOutput(a.dataset.dkId); return; }
   const c = deskCall(key);
   if (!c) return;
@@ -3095,6 +3096,8 @@ function deskSay(f) {
   const key = f.dataset.dkKey;
   const act = f.dataset.dkForm;
   if (act === 'chat') { deskChatSend(text); return; }
+  // A failure's call: Enter sends it back again with the note.
+  if (act === 'back-send') { if (input) input.blur(); deskBack(key, 'send'); return; }
   // The keyboard goes, so the Desk draws the answer at once (a focused field holds its draws).
   if (input) input.blur();
   const c = deskCall(key);
@@ -3180,6 +3183,34 @@ async function deskProve(key, verdict) {
   const body = { id: w.id, check: c.key, verdict, ...(note ? { note: note.slice(0, 1000) } : {}), ...(ph ? { photo: ph.path } : {}) };
   const said = S(verdict === 'proven' ? 'desk.proofProvenToast' : 'desk.proofNotRightToast', { text: c.text });
   if (await deskSend(key, '/api/works/prove', body, said)) { delete dk.photos[key]; toaster()(said); }
+}
+// A failed check back to its worker (docs/CHECKER.md step 5, POST /api/works/back, the person's): from a failure's
+// call after the rounds (back:<work>:<i>) or a proof full screen (pf:<work>:<i>). `act`: send (Send back again, or
+// Send it back with the checker off), note (Add a note for it), drop (Drop this check), override (Not a real
+// failure), keep (a dropped check brought back). The note is the key's field.
+async function deskBack(key, act) {
+  const m = /^(back|pf):(w[0-9a-f]+):(\d+)$/.exec(String(key || ''));
+  if (!m || !['send', 'note', 'drop', 'override', 'keep'].includes(act)) return;
+  const w = ((ui.snap && ui.snap.works) || []).find((x) => x.id === m[2]);
+  const c = w && frozenChecks(w)[Number(m[3])];
+  if (!c) return;
+  const note = String(dk.drafts[key] || '').trim();
+  if (act === 'note' && !note) { toaster()(S('desk.backNeedsNote')); const f = document.querySelector(`[data-dk-key="${CSS.escape(key)}"] input, [data-dk-key="${CSS.escape(key)}"] textarea`); if (f) f.focus(); return; }
+  if (dk.busy.has(key)) return;
+  dk.busy.add(key);
+  render();
+  const say = toaster();
+  try {
+    const r = await post('/api/works/back', { id: w.id, check: c.key, act, ...(note && act !== 'keep' ? { note: note.slice(0, 1000) } : {}) });
+    const words = act === 'send' ? (r.typed ? S('desk.backSentToast', { text: c.text }) : S('desk.backNotTypedToast', { why: r.error || '' }))
+      : act === 'note' ? S(r.typed ? 'desk.backNoteToast' : 'desk.backNoteKept')
+        : act === 'drop' ? S('desk.backDroppedToast', { text: c.text }) : act === 'keep' ? S('desk.backKeptToast', { text: c.text }) : S('desk.backNotRealToast', { text: c.text });
+    const call = m[1] === 'back' ? deskCall(key) : null;
+    if (call) dk.sent[key] = { mark: call.mark, project: call.projectName, title: call.title, what: words, at: Date.now() };
+    delete dk.drafts[key];
+    say(words);
+  } catch (e) { say.error(e.message); }
+  finally { dk.busy.delete(key); dk.stale = false; render(); }
 }
 async function deskProofOutput(id) {
   if (!id) return;

@@ -439,11 +439,11 @@ final class DeskPress: Box {
         if bounds.contains(convert(e.locationInWindow, from: nil)) { onPress?() }
     }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
-    /// A press between its words (the room between a line's project and its title, a stack's spacing) is the row's
-    /// own, so it opens on the first click as on its words.
+    /// A press between its words (the room between a line's project and its title, a stack's spacing, a spring that
+    /// pushes its right-hand words to the edge) is the row's own, so it opens on the first click as on its words.
     override func hitTest(_ p: NSPoint) -> NSView? {
         guard let v = super.hitTest(p) else { return nil }
-        return type(of: v) == NSStackView.self || type(of: v) == Box.self ? self : v
+        return type(of: v) == NSStackView.self || type(of: v) == Box.self || v is Spring ? self : v
     }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func accessibilityPerformPress() -> Bool { onPress?(); return true }
@@ -919,6 +919,8 @@ final class DeskView: Box {
             }
             let since = x["idleSince"] as? String
             let ready = x["ready"] as? Bool ?? false
+            // A piece of work of it sent back to its worker (docs/CHECKER.md step 5), its worker at rest: said so.
+            if x["back"] as? Bool == true, ["idle", "quiet"].contains(x["kind"] as? String ?? "quiet") { return (t("desk.sentBack").lowercased(), "you", 4, nil) }
             switch x["kind"] as? String ?? "quiet" {
             case "you": return (t(n == 1 ? "desk.oneCall" : "desk.nCalls", ["n": "\(n)"]), "you", 0, nil)
             case "work": return (n > 1 ? t("desk.nWorking", ["n": "\(n)"]) : t("desk.working"), "work", 1, nil)
@@ -999,11 +1001,14 @@ final class DeskView: Box {
         let chat = ds.filter { ["calls", "back", "draft"].contains($0.group) }
         // A check its checker says only the person can prove (DeskProofs.swift): proven or not right, here.
         let asks = ws.flatMap { w in w.asks.map { (w, $0) } }
-        let nCalls = calls.count + gates.count + chat.count + asks.count
+        // A failure after its worker's rounds (docs/CHECKER.md step 5): the person's call, answered here.
+        let backCalls = ws.flatMap { w in w.backCalls.map { (w, $0) } }
+        let nCalls = calls.count + gates.count + chat.count + asks.count + backCalls.count
         if nCalls > 0 {
             out.append(DK.head(t("desk.yourCalls"), "you", nCalls))
             if !calls.isEmpty || !gates.isEmpty { out.append(callsGrid(st, calls, gates)) }
             for (w, a) in asks { out.append(handCard(w, a)) }
+            for (w, x) in backCalls { out.append(backCallCard(w, x)) }
             for c in chat { out.append(c.group == "back" ? backCard(st, c) : c.group == "draft" ? draftCard(st, c) : chatCard(c)) }
         } else {
             out.append(DK.head(t("desk.yourCalls"), "tx3", 0))
@@ -1021,6 +1026,12 @@ final class DeskView: Box {
         if st.checkerOn || !checking.isEmpty {
             out.append(DK.head(t("desk.beingChecked"), "work", checking.count))
             for w in checking { out.append(checkingCard(w)) }
+        }
+        // Sent back (docs/CHECKER.md step 5, the checker picture C): a failed check back with its worker, one line each.
+        let back = ws.filter { $0.sentBack }
+        if !back.isEmpty {
+            out.append(DK.head(t("desk.sentBack"), "you", back.count))
+            out.append(vstack(back.map { sentBackLine($0) }, spacing: 8))
         }
         // Moving: the pieces of work, then the sessions at work with no done-when, the newest first.
         let moving = ws.filter { $0.state == "moving" || ($0.state == "you" && $0.callCount == 0) }

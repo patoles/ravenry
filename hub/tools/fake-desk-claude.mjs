@@ -9,7 +9,8 @@
 // state.json, read once at the start:
 //   { "said": "<its last message>", "draft": "<text already typed in its prompt>",
 //     "dialog": { "question": "<ends on ?>", "options": ["Yes", "No"] },
-//     "run": { "when": "<a regex>", "argv": ["<program>", "<arg>", ...], "env": { ... } } }
+//     "run": { "when": "<a regex>", "argv": ["<program>", "<arg>", ...], "env": { ... } },
+//     "drain": true }
 // `run`: a line submitted that matches `when` makes it run that command from
 // its pane, as a Claude would run `ravenry checks` (logged: { "ran": <exit code>, "out": "<its output>" }).
 // A list of them: the first whose `when` matches runs.
@@ -40,7 +41,11 @@ function draw() {
 
 process.stdin.setRawMode(true);
 process.stdin.resume();
+// `drain`: what was typed into its pane before it started (keys pressed while another program ran there) is not
+// taken as typed: input in its first half second is dropped.
+const since = Date.now();
 process.stdin.on('data', (b) => {
+  if (st.drain && Date.now() - since < 500) return;
   // A bracketed paste's markers carry nothing here.
   let s = b.toString('utf8').replace(/\x1b\[20[01]~/g, '');
   while (s.length) {

@@ -59,7 +59,7 @@ import { pagesPrepare } from './pages-fixture.mjs';
 import { sessbHub, sessbDriver, sessbSecond, sessbThird } from './sessb-fixture.mjs';
 import { deskPrepare, deskStandIn, deskAgentResult, deskPrompts, deskReact, deskTyped, DESK_QUIET, DESK_SESSIONS } from './desk-fixture.mjs';
 import { writeHub, writeEnv, writeArrive, trafficProxy } from './write-fixture.mjs';
-import { deskProofs } from './proofs-fixture.mjs';
+import { deskProofs, deskProofAgain } from './proofs-fixture.mjs';
 import { checkerStandIn, checkerRepo } from './checker-fixture.mjs';
 import { machineCard } from '../../../hub/server/machineview.mjs';
 import { SHAPES, HOSTS, BUILDS } from '../../../hub/tools/machine-shapes.mjs';
@@ -754,6 +754,22 @@ async function doRequests() {
     fs.writeFileSync(hub.fake, JSON.stringify(f));
   }
   if (req.do === 'read') ans.text = (() => { try { return fs.readFileSync(hub.fake + '.focus.log', 'utf8'); } catch { return ''; } })();
+  // --screen desk, back to the worker (SelfTestDeskSendBack.swift, docs/CHECKER.md step 5): paper-boat's session plays
+  // Claude Code's prompt box (what the board types into it kept in its "sent"); its checker pane fails its test check
+  // again, the k-th time (proofs-fixture.mjs deskProofAgain); what was typed into it.
+  if (req.do === 'boat-prompt') {
+    const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8'));
+    const id = DEMO_SESSIONS['paper-boat'][2];
+    const scr = (f.screens && f.screens[id]) || '';
+    const at = scr.lastIndexOf('\n❯ \n');
+    const body = at > 0 ? scr.slice(0, scr.lastIndexOf('\n', at - 1) + 1) : scr;
+    f.prompts = f.prompts || {};
+    if (!f.prompts[id]) f.prompts[id] = { body, typed: '' };
+    fs.writeFileSync(hub.fake, JSON.stringify(f));
+    ans.surface = id;
+  }
+  if (req.do === 'checker-fail') ans.out = await deskProofAgain({ tmp, k: Number(req.k) || 1, sleep });
+  if (req.do === 'boat-typed') { const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); const pr = (f.prompts || {})[DEMO_SESSIONS['paper-boat'][2]]; ans.sent = (pr && pr.sent) || []; }
   if (req.do === 'cmux') {
     const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
     // A stand-in a move just started: its shell may take a moment to say so.
@@ -1082,7 +1098,7 @@ while (!exited && Date.now() - t0 < (SCREEN === 'controls' ? 1200000 : PAGES || 
     n++;
   }
   if (DAEMONS) listResumed();
-  if (SESSIONS_SCREEN) await doRequests();
+  if (SESSIONS_SCREEN || DESK) await doRequests();
   if (sbDrive) await sbDrive(result);
   await sleep(50);
 }

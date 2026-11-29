@@ -361,6 +361,13 @@ struct HubWork {
     var gatedBy: String { s("gatedBy") ?? "worker" }
     /// Its checker queued or running.
     var checking: Bool { state == "checking" }
+    /// Its rounds back to its worker (hub/server/sendback.mjs viewOf, docs/CHECKER.md step 5): round, of, at, by,
+    /// typed, typedAt, error, failed, open, checks, byCheck, calls; nil with none.
+    var back: [String: Any]? { raw["back"] as? [String: Any] }
+    /// A failed check back with its worker.
+    var sentBack: Bool { state == "back" }
+    /// The failures that wait for the person after its rounds: { check, text, n, proof, reason, at, rounds }.
+    var backCalls: [[String: Any]] { back?["calls"] as? [[String: Any]] ?? [] }
 }
 
 /// A live session of no piece of work, as the Desk shows it (hub/server/works.mjs deskView).

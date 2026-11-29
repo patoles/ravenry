@@ -11,7 +11,7 @@
 // the board's sidebar's own classification. Plain ES module, read by app.js
 // and by apps/phone/tools/desk-web-check.mjs.
 
-import { tilesHtml, byLine, handCalls, sayRow, frozenChecks, checkingCard } from './proof-view.js';
+import { tilesHtml, byLine, handCalls, sayRow, frozenChecks, checkingCard, backCalls, backLineHtml } from './proof-view.js';
 
 export const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -88,6 +88,8 @@ export function deskModel(snap, { sent = {}, now = Date.now() } = {}) {
   }
   // The checks a checker says only the person can prove (public/proof-view.js, docs/CHECKER.md).
   for (const h of handCalls(works)) calls.push(h);
+  // A failure after its worker's rounds (docs/CHECKER.md step 5): the person's call.
+  for (const b of backCalls(works)) calls.push(b);
   // The newest call first, whatever its kind (a call with no time last, in the order above).
   const ms = (x) => (typeof x === 'number' ? x : Date.parse(x || '') || 0);
   calls.sort((a, b) => ms(b.at) - ms(a.at));
@@ -108,7 +110,9 @@ export function deskModel(snap, { sent = {}, now = Date.now() } = {}) {
   // checker is on or a run is left, so with it off the Desk is as it was.
   const checking = works.filter((w) => w.state === 'checking');
   const checker = st.checker && (st.checker.on || checking.length) ? st.checker : null;
-  return { calls: live, sent: done, ready, accepted, moving, waits, checking, checker, counts: { calls: live.length, accept: ready.length, moving: moving.length, waits: waits.length, checking: checking.length } };
+  // Sent back (docs/CHECKER.md step 5): a failed check back with its worker, one line each.
+  const back = works.filter((w) => w.state === 'back');
+  return { calls: live, sent: done, ready, accepted, moving, waits, checking, checker, back, counts: { calls: live.length, accept: ready.length, moving: moving.length, waits: waits.length, checking: checking.length, back: back.length } };
 }
 
 /** Whether Accept is live: every frozen done-when check proven and no session of it working (the hub refuses it otherwise all the same). */
@@ -215,7 +219,8 @@ export function deskHtml(m, o) {
   const c = m.counts;
   const chip = (to, cls, dot, words) => `<button class="dk-chip ${cls}" data-dk-jump="${to}"><i style="background:var(${dot})"></i>${esc(words)}</button>`;
   const ck = m.checker ? chip('checking', 'ck', '--work', t('desk.nChecking', { n: c.checking || 0 })) : '';
-  const chips = `<div class="dk-sum" role="navigation" aria-label="${esc(t('desk.title'))}">${chip('calls', 'you', '--you', n1(t, c.calls, 'desk.oneCall', 'desk.nCalls'))}${chip('accept', 'ok', '--ok', t('pdesk.toAccept', { n: c.accept }))}${ck}${chip('moving', 'work', '--work', t('pdesk.moving', { n: c.moving }))}${chip('waits', 'wait', '--wait', t('pdesk.waits', { n: c.waits }))}</div>`;
+  const bk = c.back ? chip('back', 'bk', '--you', t('desk.nBack', { n: c.back })) : '';
+  const chips = `<div class="dk-sum" role="navigation" aria-label="${esc(t('desk.title'))}">${chip('calls', 'you', '--you', n1(t, c.calls, 'desk.oneCall', 'desk.nCalls'))}${chip('accept', 'ok', '--ok', t('pdesk.toAccept', { n: c.accept }))}${ck}${bk}${chip('moving', 'work', '--work', t('pdesk.moving', { n: c.moving }))}${chip('waits', 'wait', '--wait', t('pdesk.waits', { n: c.waits }))}</div>`;
   const head = (id, words, n, cls) => `<h2 class="dk-h" id="dk-${id}">${esc(words)}<span class="n ${cls}">· ${n}</span></h2>`;
   const left = [head('calls', t('desk.yourCalls'), c.calls, 'you')];
   for (const s of m.sent) left.push(sentLine(s, o));
@@ -228,6 +233,11 @@ export function deskHtml(m, o) {
   if (m.checker || (m.checking || []).length) {
     right.push(head('checking', t('desk.beingChecked'), c.checking || 0, 'work'));
     for (const w of m.checking || []) right.push(checkingCard(w, { ...o, checkerOn: !!m.checker }));
+  }
+  // Sent back (docs/CHECKER.md step 5, the checker picture C): one line each, a tap opens its failed proof.
+  if ((m.back || []).length) {
+    right.push(head('back', t('desk.sentBack'), c.back, 'you'));
+    right.push(`<div class="dk-list">${m.back.map((w) => backLineHtml(w, o)).join('')}</div>`);
   }
   right.push(head('moving', t('desk.moving'), c.moving, 'work'));
   right.push(m.moving.length ? `<div class="dk-list">${m.moving.map((x) => movingLine(x, { ...o, checkerOn: !!(m.checker && m.checker.on) })).join('')}</div>` : `<p class="dk-empty">${esc(t('pdesk.noMoving'))}</p>`);
@@ -303,6 +313,7 @@ function kindOf(x) {
   if (x.type === 'calls') return x.row.ask === 'dialog' ? ['pdesk.kindDialog', KI.dialog] : ['pdesk.kindQuestion', KI.ask];
   if (x.type === 'draft') return ['pdesk.kindDraft', KI.draft];
   if (x.type === 'hand') return [x.why ? 'pdesk.kindUnproven' : 'pdesk.kindHand', KI.check];
+  if (x.type === 'sentback') return ['pdesk.kindFailed', KI.cross];
   return ['desk.backToYou', KI.back];
 }
 
@@ -386,6 +397,14 @@ ${rows([row(`data-dk="approve" data-dk-key="${K}" data-dk-cp="${id}"`, t('desk.a
     const why = x.why ? `<div class="dk-note">${esc(t('desk.checkerCouldNot', { why: x.why }))}</div>` : '';
     body = `<div class="dk-q">${esc(x.ask || x.text)}</div>${why}${rows([row(`data-dk="prove" data-dk-key="${K}" data-dk-v="proven"`, t('desk.proofProvenByMe'), { key: KI.check, cls: ' pri', busy }), row(`data-dk="prove" data-dk-key="${K}" data-dk-v="failed"`, t('desk.proofNotRight'), { key: KI.cross, cls: ' no', busy })])}`;
     say = sayRow(x.key, o);
+    foot = `<span></span><button class="dk-lk" data-dk="proof" data-dk-work="${esc(x.work.id)}" data-dk-i="${x.i}">${esc(t('desk.proofOfN', { n: x.i + 1, of: frozenChecks(x.work).length }))}</button>`;
+  } else if (x.type === 'sentback') {
+    // A failure after its worker's rounds (public/proof-view.js backCalls, docs/CHECKER.md step 5): what the checker saw,
+    // a note (Enter sends it back with it), Send back again, Drop this check, Not a real failure. Never an Accept.
+    const head = x.rounds === 1 ? t('desk.backCallOne', { text: x.text }) : t('desk.backCall', { n: x.rounds, text: x.text });
+    const act = (a) => `data-dk="back" data-dk-key="${K}" data-dk-act="${a}"`;
+    body = `<div class="dk-q">${esc(head)}</div><div class="dk-note">${esc(t('desk.backCallWhy', { reason: x.reason || '' }))}</div>${rows([row(act('send'), t('desk.backSendAgain'), { key: KI.send, cls: ' pri', busy }), row(act('drop'), t('desk.backDrop'), { key: KI.cross, cls: ' no', busy }), row(act('override'), t('desk.backNotReal'), { key: KI.check, cls: ' no', busy })])}`;
+    say = field(x.key, t('desk.backNotePh'), o, 'back-send');
     foot = `<span></span><button class="dk-lk" data-dk="proof" data-dk-work="${esc(x.work.id)}" data-dk-i="${x.i}">${esc(t('desk.proofOfN', { n: x.i + 1, of: frozenChecks(x.work).length }))}</button>`;
   } else if (x.type === 'gate') {
     const g = x.work.gate;

@@ -102,3 +102,18 @@
 .pf-again{align-self:center;font-size:14px}
 /* Settings: the checker's switch and model. */
 .ck-models{display:flex;padding:0 0 4px}
+/* Back to the worker (docs/CHECKER.md step 5; the checker picture C): the Sent back chip and lines, a dropped
+   tile in grey, and on a proof full screen the round's box with its three answers. */
+.dk-chip.bk{background:var(--you-t);color:var(--you)}
+.dk-mv .d.back{background:var(--you)}
+.bk-line .l3 .bk{color:var(--tx2)}
+.pf-tile.st-dropped{box-shadow:inset 0 0 0 1px var(--sep);opacity:.7}
+.st-dropped .pf-big{color:var(--tx3);text-decoration:line-through}
+.pf-st.st-dropped .pf-chip{color:var(--tx3)}
+.bk-box{background:var(--card);box-shadow:inset 0 0 0 1px var(--sep);gap:8px}
+.bk-h{font-size:15.5px;font-weight:700;color:var(--tx)}
+.bk-s{font-size:14px;color:var(--tx2);line-height:1.4}
+.bk-n{font-size:13.5px;color:var(--tx2);overflow-wrap:anywhere}
+.bk-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.bk-row .bk-b{flex:1 1 auto;min-height:40px;padding:8px 12px;font-size:14px;justify-content:center;text-align:center}
+.bk-box.call{box-shadow:inset 0 0 0 1.5px var(--you)}

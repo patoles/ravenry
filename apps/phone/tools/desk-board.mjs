@@ -8,7 +8,10 @@
 // panes of this check's own ravenryd: paper-boat's session (the piece of
 // work "Tilt the hull on slopes") runs `ravenry pick` with three pictures,
 // garden-planner's runs `ravenry ask` with two options and `ravenry
-// approve` of a harmless command. Everything lives in a throwaway HOME in
+// approve` of a harmless command. paper-boat's checker pane fails its test
+// check again when asked (again(k)), and paper-boat's pane plays Claude Code
+// at its prompt once asked (claudeOn()), for the rounds back to its worker.
+// Everything lives in a throwaway HOME in
 // the system's temp folder; nothing real is read or touched, and nothing
 // opens a window.
 import { guardSpawns } from '../../../tools/test-env.mjs';
@@ -22,7 +25,7 @@ import { freePort, phoneEnv } from '../../../hub/tools/as-phone.mjs';
 import { startDemoHub } from '../../desktop/tools/demo-hub.mjs';
 import { deskPrepare, deskPrompts, deskTyped, DESK_SESSIONS } from '../../macos/scripts/desk-fixture.mjs';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
-import { deskProofs } from '../../macos/scripts/proofs-fixture.mjs';
+import { deskProofs, deskProofAgain } from '../../macos/scripts/proofs-fixture.mjs';
 import { checkerStandIn, checkerRepo } from '../../macos/scripts/checker-fixture.mjs';
 
 guardSpawns();
@@ -95,13 +98,21 @@ export async function startDeskBoard(WORK) {
     const hook = (ev) => `printf '%s' ${q(JSON.stringify({ hook_event_name: ev, session_id: s.sid, cwd: s.folder, transcript_path: s.transcript, ...(ev === 'SessionStart' ? { source: 'startup', model: 'claude-opus-5-5' } : { prompt: '' }) }))} | ${q(BIN)} hook --assistant claude >/dev/null 2>&1`;
     const script = path.join(WORK, `${id}.sh`);
     fs.writeFileSync(script, [hook('SessionStart'), hook('UserPromptSubmit'), `printf '\\033]0;✳ ${name}\\007'`, ...lines, 'exec sleep 100000'].join('\n') + '\n', { mode: 0o755 });
-    execFileSync(BIN, ['new', '--cwd', s.folder, '--name', name, '--size', '90x30', '--label', 'ravenry.session=claude', '--', '/bin/sh', script], { env: DENV });
+    const j = JSON.parse(execFileSync(BIN, ['new', '--cwd', s.folder, '--name', name, '--size', '90x30', '--label', 'ravenry.session=claude', '--json', '--', '/bin/sh', script], { env: DENV }).toString());
+    return j.id || (j.pane && j.pane.id);
   };
   const variants = PICK.labels.map((l, i) => `--variant ${q(`${l}=${pics[i]}`)} --describe ${q(`${l}=${PICK.says[i]}`)}`).join(' ');
   // Its screen: a long session's scrollback (the Live screen page's fixture, LIVE_SCREEN), then the pick.
   const scr = path.join(WORK, 'paper-boat-screen.txt');
   fs.writeFileSync(scr, liveScreenText());
-  pane('paper-boat', 'Tilting the hull', [`cat ${q(scr)}`, `${q(BIN)} pick ${q(PICK.question)} ${variants} --no-wait > ${q(path.join(WORK, 'pick.id'))} 2>&1`]);
+  // Once the Desk's other checks are done (claudeOn()), the pane plays Claude Code at its prompt
+  // (hub/tools/fake-desk-claude.mjs), logging each line typed into it: a failed check sent back to its worker
+  // (docs/CHECKER.md step 5) lands there (boatTyped()).
+  const ON = path.join(WORK, 'paper-boat-claude-on'), BSTATE = path.join(WORK, 'paper-boat-claude.json'), BLOG = path.join(WORK, 'paper-boat-typed.log');
+  fs.writeFileSync(BSTATE, JSON.stringify({ said: 'The hull follows the slope; the drift test still runs.', drain: true }));
+  fs.writeFileSync(BLOG, '');
+  pane('paper-boat', 'Tilting the hull', [`cat ${q(scr)}`, `${q(BIN)} pick ${q(PICK.question)} ${variants} --no-wait > ${q(path.join(WORK, 'pick.id'))} 2>&1`,
+    `while [ ! -f ${q(ON)} ]; do sleep 0.2; done`, `exec ${q(process.execPath)} ${q(path.join(REPO, 'hub', 'tools', 'fake-desk-claude.mjs'))} ${q(BSTATE)} ${q(BLOG)}`]);
   pane('garden-planner', 'Planting reminders', [
     `${q(BIN)} ask ${q(ASK.question)} ${ASK.options.map((o) => `--option ${q(o)}`).join(' ')} --no-wait > ${q(path.join(WORK, 'ask.id'))} 2>&1`,
     `${q(BIN)} approve ${q(APPROVE.command)} --why ${q(APPROVE.why)} --no-wait > ${q(path.join(WORK, 'approve.id'))} 2>&1`,
@@ -121,6 +132,11 @@ export async function startDeskBoard(WORK) {
   return {
     hub, url: hub.url, standin, sf, proofs,
     typed: () => deskTyped(hub, sf),
+    /** paper-boat's checker fails its test check again, the k-th time (proofs-fixture.mjs deskProofAgain). */
+    again: (k) => deskProofAgain({ tmp: WORK, k, sleep }),
+    /** paper-boat's pane plays Claude Code at its prompt from now on; boatTyped(): the lines typed into it. */
+    claudeOn: () => fs.writeFileSync(ON, '1'),
+    boatTyped: () => fs.readFileSync(BLOG, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((x) => 'submitted' in x).map((x) => x.submitted),
     /** What this check's own ravenryd recorded as typed into a pane (`ravenry inputs`): [{ text, source }]. */
     inputs: (pane) => JSON.parse(execFileSync(BIN, ['inputs', String(pane).replace(/^ravenry:/, ''), '--json', '--no-start'], { env: DENV }).toString()).inputs || [],
     stop() { hub.stop(); },

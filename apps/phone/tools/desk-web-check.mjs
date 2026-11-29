@@ -85,6 +85,13 @@
 //   (app.css --dk-end, 32 px, give or take 6) to its box, its foot or the
 //   bottom bar, nothing under them, nothing more to scroll; the planning
 //   conversation the same over its pinned bar, with a file's chip or without.
+// - back to the worker (docs/CHECKER.md step 5): with the checker on, a
+//   failure of paper-boat's checker is typed at its worker's prompt, round 1
+//   of 2; the "1 back" chip and Sent back with its line; the line opens the
+//   failed proof with its round's box and Add a note for it, Drop this
+//   check, Not a real failure; a note reaches the worker; round 2; then the
+//   person's call in Your calls, nothing typed; Send back again with a note
+//   from the card; failed again, Drop this check: a grey tile.
 // Pictures in OUT: the Desk at 412 (its screens, top to bottom), answered,
 // accepted, the chat, unfolded at 750 and 690; Trace at 412: its top, a
 // call opened, its foot; Live screen at 412: a cmux tab's, a long
@@ -1169,6 +1176,80 @@ try {
     await pc.tap('#hs-pop [data-close]');
     const gone = offAgain && await until(() => pc.evaluate(() => !document.querySelector('#dk .dk-chip.ck') && !document.getElementById('dk-checking') && !document.querySelector('#dk .dk-cknow')), 8000);
     check('checker_off_again_from_the_phone', !!gone);
+    await c.close();
+  }
+  // ---------------------------------------------------------------- Back to the worker (docs/CHECKER.md step 5)
+  // The checker on; paper-boat's checker fails its test check again (a new failure): it goes back to paper-boat's
+  // worker, typed at its prompt (a Claude Code stand-in in its pane, desk-board.mjs claudeOn), round 1 of 2; the chip "1 back", Sent back with its line; the line
+  // opens the failed proof full screen: its box (sent back at, round 1 of 2, it got this proof), Add a note for it,
+  // Drop this check, Not a real failure; a note typed from there reaches the worker; round 2; after it the new
+  // failure is the person's call in Your calls, nothing typed; Send back again with a note from the card, typed,
+  // round 3 sent by the person; failed again, Drop this check from the card: it no longer counts.
+  {
+    const { c, p: pb } = await opened(412, 915);
+    const post = (pth, body) => fetch(base + pth, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify(body) }).then((r) => r.json());
+    const boatW = async () => ((await hub.state()).works || []).find((w) => w.project === 'paper-boat');
+    board.claudeOn();
+    const boat0 = await until(async () => { const w = await boatW(); return w && (w.sessions || []).some((x) => x.mine && x.live) ? w : null; }, 15000);
+    const pane = ((boat0 && boat0.sessions) || []).find((x) => x.mine && x.live);
+    const typedIn = () => board.boatTyped().join('\n');
+    await post('/api/settings/checker', { on: true });
+    const out1 = await board.again(1);
+    const r1 = await until(async () => { const w = await boatW(); return w && w.state === 'back' && w.back && w.back.round === 1 && w.back.typed ? w : null; }, 20000);
+    check('back_round_1_typed_into_its_worker', !!pane && !!r1 && /EXIT 0/.test(out1) && typedIn().includes('test_flat_water_drift still fails after fix 1') && typedIn().includes('ravenry proof show pf') && typedIn().includes('Round 1 of 2.'), `${out1} | ${typedIn().slice(-400)} | ${JSON.stringify(r1 && r1.back)}`);
+    const drawnB = await until(() => pb.evaluate((id) => { const e = document.querySelector(`#dk [data-dk-back="${id}"]`); const chip = document.querySelector('#dk .dk-chip.bk'); return e && chip ? { line: e.innerText, chip: chip.textContent, head: (document.getElementById('dk-back') || {}).textContent } : null; }, boat0.id), 10000);
+    check('back_sent_back_on_the_desk', !!drawnB && /1 failed · back to its worker at \d\d:\d\d, round 1 of 2/.test(drawnB.line) && drawnB.chip === T('desk.nBack', { n: 1 }) && /^Sent back/.test(drawnB.head || ''), JSON.stringify(drawnB));
+    await pb.evaluate(() => document.getElementById('dk-back').scrollIntoView({ block: 'center' }));
+    await sleep(300);
+    await shot(pb, 'back-412-desk');
+    await pb.evaluate(() => window.scrollTo(0, 0));
+    await sleep(200);
+    await shot(pb, 'back-412-chips');
+    // Its line opens its failed proof, full screen.
+    await pb.evaluate((id) => document.querySelector(`#dk [data-dk-back="${id}"]`).scrollIntoView({ block: 'center' }), boat0.id);
+    await pb.tap(`#dk [data-dk-back="${boat0.id}"]`);
+    const box = await until(() => pb.evaluate(() => { const e = document.querySelector('#dk-pf:not([hidden]) .bk-box'); return e ? { text: e.innerText, buttons: [...e.querySelectorAll('[data-dk="back"]')].map((b) => b.textContent), failed: !!document.querySelector('#dk-pf .pf-st.st-failed'), h: document.querySelector('#dk-pf .pf-h').textContent } : null; }), 6000);
+    check('back_proof_page_box_and_answers', !!box && box.failed && /^Sent back to its worker at \d\d:\d\d, round 1 of 2/.test(box.text) && box.text.includes(T('desk.backBoxNote')) && JSON.stringify(box.buttons) === JSON.stringify([T('desk.backAddNote'), T('desk.backDrop'), T('desk.backNotReal')]), JSON.stringify(box));
+    await pb.evaluate(() => document.querySelector('#dk-pf .bk-box').scrollIntoView({ block: 'center' }));
+    await sleep(300);
+    await shot(pb, 'back-412-proof');
+    const nNote = (typedIn().match(/A note from the person/g) || []).length;
+    await pb.fill('#dk-pf .pf-note input', 'The drift test runs on the flat-water scene');
+    await pb.tap('#dk-pf [data-dk="back"][data-dk-act="note"]');
+    const noted = await until(() => ((typedIn().match(/A note from the person/g) || []).length > nNote && typedIn().includes('The drift test runs on the flat-water scene') ? true : null), 10000);
+    const noteShown = noted && await until(() => pb.evaluate(() => { const e = document.querySelector('#dk-pf .bk-box .bk-n'); return e ? e.textContent : null; }), 6000);
+    check('back_add_a_note_reaches_its_worker', !!noted && /^Your note at \d\d:\d\d: The drift test runs on the flat-water scene$/.test(noteShown || '') && posts.some((x) => x.path === '/api/works/back' && /"act":"note"/.test(x.body)), noteShown);
+    await pb.evaluate(() => window.ravenryBack());
+    await until(() => pb.evaluate(() => !document.getElementById('dk').hidden), 5000);
+    // Round 2, then the person's call.
+    await board.again(2);
+    const r2 = await until(async () => { const w = await boatW(); return w && w.back && w.back.round === 2 && w.back.typed ? w : null; }, 20000);
+    check('back_round_2_typed', !!r2 && typedIn().includes('after fix 2') && typedIn().includes('Round 2 of 2.'), typedIn().slice(-300));
+    const typed2 = typedIn();
+    await board.again(3);
+    const callW = await until(async () => { const w = await boatW(); return w && w.state === 'you' && w.back && w.back.calls.length === 1 ? w : null; }, 20000);
+    const ci = callW ? (callW.checks || []).filter((x) => x.frozen !== false).findIndex((x) => x.key === callW.back.calls[0].check) : -1;
+    const cardSel = `#dk [data-dk-card="back:${boat0.id}:${ci}"]`;
+    const card = callW && await until(() => pb.evaluate((x) => { const e = document.querySelector(x); if (!e) return null; e.scrollIntoView({ block: 'center' }); return { text: e.innerText, rows: [...e.querySelectorAll('[data-dk="back"]')].map((b) => b.innerText.trim()) }; }, cardSel), 10000);
+    await sleep(1500);
+    check('back_after_round_2_the_persons_call_nothing_typed', !!card && typedIn() === typed2 && card.text.includes(T('desk.backCall', { n: 2, text: callW.back.calls[0].text })) && card.text.includes(T('pdesk.kindFailed')) && JSON.stringify(card.rows) === JSON.stringify([T('desk.backSendAgain'), T('desk.backDrop'), T('desk.backNotReal')]) && !/accept/i.test(card.rows.join(' ')), JSON.stringify(card));
+    await sleep(200);
+    await shot(pb, 'back-412-call');
+    await pb.fill(`${cardSel} textarea`, 'Run it on the flat-water scene first');
+    await pb.tap(`${cardSel} [data-dk-act="send"]`);
+    const again = await until(() => (typedIn().includes('The person sends this failed check back to you') && typedIn().includes('The person adds: Run it on the flat-water scene first.') && typedIn().includes('Round 3, sent by the person.') ? true : null), 10000);
+    const sentLineB = again && await until(() => pb.evaluate((k) => { const e = document.querySelector(`#dk [data-dk-sent="${k}"]`); return e ? e.innerText : null; }, `back:${boat0.id}:${ci}`), 6000);
+    const r3 = (await until(async () => { const w = await boatW(); return w && w.back && w.back.round === 3 ? w : null; }, 8000)) || {};
+    check('back_send_back_again_from_the_call', !!again && !!sentLineB && sentLineB.includes(T('desk.backSentToast', { text: callW.back.calls[0].text })) && r3.state === 'back', `${sentLineB} ${JSON.stringify(r3 && r3.back)}`);
+    await board.again(4);
+    const call2 = await until(async () => { const w = await boatW(); return w && w.state === 'you' && w.back && w.back.calls.length === 1 ? w : null; }, 20000);
+    const card2 = call2 && await until(() => pb.evaluate((x) => { const e = document.querySelector(x); if (!e || !e.querySelector('[data-dk-act="drop"]')) return null; e.scrollIntoView({ block: 'center' }); return true; }, cardSel), 10000);
+    if (card2) await pb.tap(`${cardSel} [data-dk-act="drop"]`);
+    const dropped = await until(async () => { const w = await boatW(); const cc = w && (w.checks || []).filter((x) => x.frozen !== false)[ci]; return cc && cc.state === 'dropped' && !w.back ? w : null; }, 10000);
+    check('back_drop_this_check_from_the_call', !!dropped && typedIn().includes('The person dropped the done-when check') && dropped.total === 1, JSON.stringify(dropped && { s: dropped.state, t: dropped.total, p: dropped.proven }));
+    const tile = dropped && await until(() => pb.evaluate(() => !!document.querySelector('#dk .pf-tile.st-dropped')), 6000);
+    check('back_a_dropped_check_drawn_grey', !!tile);
+    await post('/api/settings/checker', { on: false });
     await c.close();
   }
   await c412.close();

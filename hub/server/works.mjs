@@ -666,7 +666,7 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
     const idleSince = kind === 'idle' ? rest[rest.length - 1] || null : null;
     status.push({
       id: p.id, group: e.group, kind, n: e.group === 'idle' ? 0 : e.counts[e.group], counts: e.counts, rank: RANK[kind],
-      ready: works.some((w) => w.state === 'ready'), idleSince, days: kind === 'idle' && (!idleSince || now - Date.parse(idleSince) >= idleMs),
+      ready: works.some((w) => w.state === 'ready'), back: works.some((w) => w.state === 'back'), idleSince, days: kind === 'idle' && (!idleSince || now - Date.parse(idleSince) >= idleMs),
     });
   }
   // Every group the newest first: the latest call, the work started last, the session at rest most recently.

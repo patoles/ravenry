@@ -10,8 +10,9 @@
 // A check its checker says only the person can prove is a call in Your
 // calls, answered in place. Pure: what the hub sent (state.works[].checks[]
 // .proof, hub/server/proofs.mjs viewOf) turned into HTML; app.js draws it and
-// sends the answers. States that need the running checker (being checked,
-// sent back) come with it (CHECKER.md step 3).
+// sends the answers. Being checked (step 3) and back to the worker (step 5:
+// Sent back, a failure's call after the rounds, the round's box on a proof)
+// are drawn here too.
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -25,7 +26,7 @@ export const proofHref = (work, i) => `#/desk/proof/${encodeURIComponent(work)}/
 const picUrl = (id, n) => `/api/works/proof/picture?id=${encodeURIComponent(id)}&n=${n}`;
 
 const KIND = { picture: 'desk.proofKindPicture', flow: 'desk.proofKindFlow', test: 'desk.proofKindTest', number: 'desk.proofKindNumber', hand: 'desk.proofKindHand', none: 'desk.proofKindNone' };
-const STATE = { proven: 'desk.proofStateProven', failed: 'desk.proofStateFailed', unproven: 'desk.proofStateUnproven', hand: 'desk.proofStateHand', stale: 'desk.proofStateStale', none: 'desk.proofStateNone', checking: 'desk.proofStateChecking' };
+const STATE = { proven: 'desk.proofStateProven', failed: 'desk.proofStateFailed', unproven: 'desk.proofStateUnproven', hand: 'desk.proofStateHand', stale: 'desk.proofStateStale', none: 'desk.proofStateNone', checking: 'desk.proofStateChecking', dropped: 'desk.proofStateDropped' };
 const num = (x) => (x == null || x === '' ? '' : Number.isInteger(Number(x)) ? String(Number(x)) : String(Number(x)));
 const withUnit = (v, u) => `${num(v)}${u ? ` ${u}` : ''}`;
 
@@ -40,6 +41,8 @@ export function proofLook(c, t) {
   const p = c.proof;
   // Its checker takes it now (docs/CHECKER.md step 3): "taking it", in blue, the kind it had before if any.
   if (c.checking) return { kind: t(KIND[p && p.kind] || KIND.none), state: 'checking', big: t('desk.proofBigChecking'), caption: c.text, tests: null, pics: null };
+  // The person dropped it (docs/CHECKER.md step 5): grey, it no longer counts.
+  if (c.state === 'dropped') return { kind: t(KIND[p && p.kind] || KIND.none), state: 'dropped', big: t(STATE.dropped), caption: c.text, tests: null, pics: null };
   if (!p) return { kind: t('desk.proofKindNone'), state: 'none', big: t(STATE.none), caption: c.text, tests: null, pics: null };
   const state = p.state || 'unproven';
   const person = p.person;
@@ -55,6 +58,7 @@ export function proofLook(c, t) {
   if (p.flow) big = p.flow.failedAt ? t('desk.proofBigStep', { n: p.flow.failedAt }) : t('desk.proofBigSteps', { n: (p.flow.steps || []).length });
   const notRight = !!(person && person.verdict === 'failed');
   if (notRight) { big = t('desk.proofBigNotRight'); if (person.note) caption = person.note; }
+  else if (person && person.override) { big = t('desk.proofBigNotReal'); if (person.note) caption = person.note; return { kind: t(KIND[p.kind] || KIND.none), state, big, caption, tests: null, pics: null }; }
   else if (person && p.kind === 'hand') big = t('desk.proofBigByYou');
   else if (p.kind === 'hand' && state === 'hand') big = t(STATE.hand);
   return { kind: t(KIND[p.kind] || KIND.none), state, big, caption, tests: notRight ? null : tests, pics: notRight ? null : pics };
@@ -179,10 +183,13 @@ export function proofPageHtml(w, i, o) {
     if (p.never) out.push(`<div class="pf-q bad">${esc(t('desk.proofNever'))}</div>`);
     if (p.person) {
       const v = p.person.verdict;
-      out.push(`<div class="pf-you ${v === 'proven' ? 'ok' : 'bad'}">${esc(t(v === 'proven' ? 'desk.proofYouProven' : 'desk.proofYouNotRight', { time: clock(p.person.at) }))}${p.person.note ? `: ${esc(p.person.note)}` : ''}</div>`);
+      out.push(`<div class="pf-you ${v === 'proven' ? 'ok' : 'bad'}">${esc(t(p.person.override ? 'desk.proofYouNotReal' : v === 'proven' ? 'desk.proofYouProven' : 'desk.proofYouNotRight', { time: clock(p.person.at) }))}${p.person.note ? `: ${esc(p.person.note)}` : ''}</div>`);
       if (p.person.photo) out.push(`<div class="pf-big-pics n1"><a href="${esc(picUrl(p.id, 'you'))}" target="_blank" rel="noopener"><img src="${esc(picUrl(p.id, 'you'))}" alt="${esc(t('desk.proofYourPhoto'))}"></a></div>`);
     }
   } else out.push(`<div class="pf-box"><div>${esc(t('desk.proofNoRecord'))}</div></div>`);
+  // Back to the worker (docs/CHECKER.md step 5, the checker picture C): sent back, or the person's call after its rounds.
+  const bk = backBoxHtml(w, c, i, o);
+  if (bk) out.push(bk);
   // What the worker says: its own lines, quieter; never a proof.
   const lines = (c.proofs || []).map((x) => x.text).filter(Boolean);
   out.push(`<div class="pf-cap2 q">${esc(t('desk.proofWorkerCaps'))}</div>${lines.length ? lines.map((l) => `<div class="pf-worker">${esc(l)}</div>`).join('') : `<div class="pf-worker">${esc(t('desk.proofWorkerNone'))}</div>`}`);
@@ -224,4 +231,80 @@ export function checkingCard(w, o) {
   const of = w.total ? t('desk.proven', { n: w.proven, of: w.total }) : '';
   return `<article class="dk-acc ck-card" data-dk-work="${esc(w.id)}" data-dk-checking="${esc(w.id)}"><div class="dk-hd"><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov ck">${esc(of)}</span></div>
 ${tilesHtml(w, o)}${checkerLineHtml(w, o)}</article>`;
+}
+
+// ------------------------------------------------------------ back to the worker (docs/CHECKER.md step 5)
+
+/** "1 failed · back to its worker at 13:52, round 1 of 2" (or sent by you, or not typed yet and why). */
+export function backWords(w, t) {
+  const b = w.back;
+  if (!b) return '';
+  if (!b.typed) return t('desk.backLineNotTyped', { n: b.failed, why: b.error || '' });
+  const time = clock(b.typedAt || b.at);
+  return b.round > b.of ? t('desk.backLineYou', { n: b.failed, time, round: b.round }) : t('desk.backLine', { n: b.failed, time, round: b.round, of: b.of });
+}
+
+/** Sent back: one line per piece of work, its project and title and its round; a tap opens its first failed proof. */
+export function backLineHtml(w, o) {
+  const { t } = o;
+  const cs = frozenChecks(w);
+  const i = Math.max(0, cs.findIndex((c) => c.back && c.proof && c.proof.verdict === 'failed'));
+  const words = backWords(w, t);
+  return `<button class="dk-mv bk-line" data-dk="proof" data-dk-work="${esc(w.id)}" data-dk-i="${i}" data-dk-back="${esc(w.id)}" aria-label="${esc(t('desk.backA11y', { project: w.projectName, title: w.title, line: words }))}"><span class="d back"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3"><span class="bk">${esc(words)}</span></span></span></button>`;
+}
+
+/** The failures that wait for the person after the worker's rounds, for Your calls (desk-view.js deskModel). */
+export function backCalls(works) {
+  const out = [];
+  for (const w of works || []) {
+    const cs = frozenChecks(w);
+    for (const x of (w.back && w.back.calls) || []) {
+      const i = cs.findIndex((c) => c.key === x.check);
+      if (i < 0) continue;
+      out.push({ key: `back:${w.id}:${i}`, mark: x.proof, type: 'sentback', work: w, project: w.project, projectName: w.projectName, title: w.title, at: x.at || null, text: x.text, reason: x.reason, rounds: x.rounds, i });
+    }
+  }
+  return out;
+}
+
+// The three answers on a failure: during a round (Add a note for it), or after the rounds (Send back again);
+// Drop this check; Not a real failure. Each takes the note field's words (the key's draft).
+function backButtons(key, { call, busy, t }) {
+  const b = (act, words, cls = '') => `<button class="dk-opt bk-b${cls}" data-dk="back" data-dk-key="${esc(key)}" data-dk-act="${act}"${busy ? ' disabled' : ''}>${esc(t(words))}</button>`;
+  const first = call ? b('send', 'desk.backSendAgain', ' pri') : b('note', 'desk.backAddNote');
+  return `<div class="bk-row">${first}${b('drop', 'desk.backDrop')}${b('override', 'desk.backNotReal')}</div>`;
+}
+
+/**
+ * On a proof full screen: the box of its round back to the worker ("Sent
+ * back to its worker at 14:06, round 1 of 2", "It got this proof. The
+ * checker runs every check again when it says done.", the person's notes,
+ * then Add a note for it, Drop this check, Not a real failure); after the
+ * rounds, the person's call (Send back again first); with the checker off,
+ * a failure the person said not right, Send it back. A dropped check: Bring
+ * it back. '' when none applies.
+ */
+export function backBoxHtml(w, c, i, o) {
+  const { t } = o;
+  const key = `pf:${w.id}:${i}`;
+  const busy = !!(o.busy && o.busy.has(key));
+  if (c.state === 'dropped') {
+    const d = c.dropped || {};
+    return `<div class="pf-box bk-box dropped"><div class="bk-h">${esc(t('desk.proofDroppedWords', { time: clock(d.at) }))}</div><div class="bk-row"><button class="dk-opt bk-b" data-dk="back" data-dk-key="${esc(key)}" data-dk-act="keep"${busy ? ' disabled' : ''}>${esc(t('desk.backKeep'))}</button></div></div>`;
+  }
+  const failed = !!(c.proof && c.proof.verdict === 'failed');
+  if (!failed || w.state === 'accepted') return '';
+  const b = c.back;
+  if (c.call) {
+    const n = (w.back && w.back.calls.find((x) => x.check === c.key) || {}).rounds || (w.back && w.back.round) || 2;
+    return `<div class="pf-box bk-box call"><div class="bk-h">${esc(t('desk.backCallBox', { n }))}</div>${backButtons(key, { call: true, busy, t })}</div>`;
+  }
+  if (b) {
+    const head = !b.typed ? t('desk.backBoxNotTyped', { why: b.error || '' }) : b.round > (w.back ? w.back.of : 2) ? t('desk.backBoxYou', { time: clock(b.typedAt || b.at), round: b.round }) : t('desk.backBox', { time: clock(b.typedAt || b.at), round: b.round, of: w.back ? w.back.of : 2 });
+    const notes = (b.notes || []).map((x) => `<div class="bk-n">${esc(t(x.typed ? 'desk.backYourNote' : 'desk.backNoteWaits', { time: clock(x.at), note: x.note }))}</div>`).join('');
+    return `<div class="pf-box bk-box"><div class="bk-h">${esc(head)}</div><div class="bk-s">${esc(t(o.checkerOn ? 'desk.backBoxNote' : 'desk.backBoxNoteOff'))}</div>${notes}${backButtons(key, { call: false, busy, t })}</div>`;
+  }
+  // The checker off: the person's Not right stays here until the person sends it back.
+  if (!o.checkerOn && c.proof.person && c.proof.person.verdict === 'failed') return `<div class="pf-box bk-box off"><div class="bk-row"><button class="dk-opt bk-b pri" data-dk="back" data-dk-key="${esc(key)}" data-dk-act="send"${busy ? ' disabled' : ''}>${esc(t('desk.backSendIt'))}</button></div></div>`;
+  return '';
 }

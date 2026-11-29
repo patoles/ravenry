@@ -244,6 +244,8 @@ extension SelfTestBoard {
 
         // The checker running (SelfTestDeskChecker.swift), then the Desk as it was with it off.
         deskChecker(d, hub)
+        // Back to the worker (SelfTestDeskSendBack.swift): the rounds, the call after them, the person's answers.
+        deskSendBack(d, hub)
 
         // Light, as Ravenry's light theme draws it.
         NSApp.appearance = NSAppearance(named: .aqua)

@@ -11,8 +11,9 @@
 // a call in Your calls, answered in place.
 //
 // Nothing here decides: the records are the hub's (state.works[].checks[].proof,
-// hub/server/proofs.mjs), and nothing gates on them yet. States that need the
-// running checker (being checked, sent back) come with it (CHECKER.md step 3).
+// hub/server/proofs.mjs). Being checked (step 3) and back to the worker (step
+// 5: Sent back, a failure's call after the rounds, the round's box on a proof
+// opened large) are drawn here too.
 
 import AppKit
 
@@ -38,7 +39,8 @@ enum DeskProof {
     }
     static func stateWord(_ s: String) -> String {
         switch s { case "proven": return t("desk.proofStateProven"); case "failed": return t("desk.proofStateFailed"); case "hand": return t("desk.proofStateHand")
-        case "stale": return t("desk.proofStateStale"); case "none": return t("desk.proofStateNone"); case "checking": return t("desk.proofStateChecking"); default: return t("desk.proofStateUnproven") }
+        case "stale": return t("desk.proofStateStale"); case "none": return t("desk.proofStateNone"); case "checking": return t("desk.proofStateChecking"); case "dropped": return t("desk.proofStateDropped")
+        default: return t("desk.proofStateUnproven") }
     }
     static func colorOf(_ s: String) -> String {
         switch s { case "proven": return "ok"; case "failed": return "bad"; case "hand": return "you"; case "checking": return "work"; default: return "tx3" }
@@ -59,6 +61,11 @@ enum DeskProof {
         if c["checking"] as? Bool == true {
             let k = (c["proof"] as? [String: Any])?["kind"] as? String
             return DeskProofLook(kind: kindWord(k), state: "checking", color: "work", big: t("desk.proofBigChecking"), bigColor: "work", caption: text, tests: nil, pictures: nil, mark: "")
+        }
+        // The person dropped it (docs/CHECKER.md step 5): grey, it no longer counts.
+        if c["state"] as? String == "dropped" {
+            let k = (c["proof"] as? [String: Any])?["kind"] as? String
+            return DeskProofLook(kind: kindWord(k), state: "dropped", color: "sep", big: stateWord("dropped"), bigColor: "tx3", caption: text, tests: nil, pictures: nil, mark: "")
         }
         guard let p = c["proof"] as? [String: Any] else {
             return DeskProofLook(kind: kindWord(nil), state: "none", color: "sep", big: stateWord("none"), bigColor: "tx3", caption: text, tests: nil, pictures: nil, mark: "")
@@ -91,6 +98,11 @@ enum DeskProof {
         if byYou {
             let v = person?["verdict"] as? String
             if v == "failed" { big = t("desk.proofBigNotRight"); if let note = person?["note"] as? String, !note.isEmpty { caption = note } }
+            else if person?["override"] as? Bool == true {
+                // Not a real failure: the person's word, not the checker's evidence.
+                let note = (person?["note"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? text
+                return DeskProofLook(kind: kindWord(kind), state: state, color: color, big: t("desk.proofBigNotReal"), bigColor: color, caption: note, tests: nil, pictures: nil, mark: "✓")
+            }
             else if kind == "hand" { big = t("desk.proofBigByYou") }
         } else if kind == "hand" && state == "hand" { big = stateWord("hand") }
         if state == "stale" { bigColor = "tx3" }
@@ -368,7 +380,7 @@ extension DeskView {
             // The person's word, with their photo.
             if let pe = p["person"] as? [String: Any] {
                 let v = pe["verdict"] as? String
-                var s = t(v == "proven" ? "desk.proofYouProven" : "desk.proofYouNotRight", ["time": When.clock(pe["at"] as? String)])
+                var s = t(pe["override"] as? Bool == true ? "desk.proofYouNotReal" : v == "proven" ? "desk.proofYouProven" : "desk.proofYouNotRight", ["time": When.clock(pe["at"] as? String)])
                 if let note = pe["note"] as? String, !note.isEmpty { s += ": \(note)" }
                 mid.append(DK.text(s, 13, v == "proven" ? "ok" : "bad", .medium))
                 if pe["photo"] as? Bool == true {
@@ -383,6 +395,8 @@ extension DeskView {
         } else {
             mid.append(DK.text(t("desk.proofNoRecord"), 13, "tx2"))
         }
+        // Back to the worker (docs/CHECKER.md step 5, the checker picture C): its round, or the person's call after them.
+        mid.append(backBox(w, c, i: i))
         // What the worker says: its own Proof lines, quieter; never a proof.
         mid.append(DK.caps(t("desk.proofWorkerCaps"), "tx3"))
         let lines = (c["proofs"] as? [[String: Any]] ?? []).map { $0["text"] as? String ?? "" }.filter { !$0.isEmpty }
@@ -588,6 +602,155 @@ extension DeskView {
         host?.hub.post("/api/settings/checker", body) { [weak self] code, j in
             guard let self else { return }
             if code == 200 { self.log.append("checker set"); self.host?.toast(toast) } else { self.host?.toast(j["error"] as? String ?? "\(code)") }
+            self.signature = ""
+            self.update(self.current)
+        }
+    }
+}
+
+// Back to the worker (docs/CHECKER.md step 5; the checker picture C): a failed check goes back to the session that
+// did the work, typed into it by the hub, round 1 then 2 of 2; after that it is the person's call. Drawn here: the
+// Sent back lines, a failure's call in Your calls, and on a proof opened large the box of its round with its answers
+// (Add a note for it or Send back again, Drop this check, Not a real failure: POST /api/works/back, the person's).
+// Never an Accept: only proven work is accepted.
+extension DeskView {
+    /// "1 failed · back to its worker at 13:52, round 1 of 2" (or sent by you, or not typed yet and why).
+    func backWords(_ w: HubWork) -> String {
+        guard let b = w.back else { return "" }
+        let n = "\((b["failed"] as? NSNumber)?.intValue ?? 0)"
+        if b["typed"] as? Bool != true { return t("desk.backLineNotTyped", ["n": n, "why": b["error"] as? String ?? ""]) }
+        let time = When.clock(b["typedAt"] as? String ?? b["at"] as? String)
+        let round = (b["round"] as? NSNumber)?.intValue ?? 1, of = (b["of"] as? NSNumber)?.intValue ?? 2
+        return round > of ? t("desk.backLineYou", ["n": n, "time": time, "round": "\(round)"]) : t("desk.backLine", ["n": n, "time": time, "round": "\(round)", "of": "\(of)"])
+    }
+
+    /// The first check of a piece of work that is back with its worker (else its first failed one).
+    func backKey(_ w: HubWork) -> String {
+        let cs = frozenChecks(w)
+        let failed = { (c: [String: Any]) in ((c["proof"] as? [String: Any])?["verdict"] as? String) == "failed" }
+        return (cs.first { $0["back"] != nil && failed($0) } ?? cs.first(where: failed) ?? cs.first)?["key"] as? String ?? ""
+    }
+
+    /// Sent back: one line per piece of work, its project, its title and its round; a press opens its failed proof.
+    func sentBackLine(_ w: HubWork) -> NSView {
+        let words = backWords(w)
+        let h = hstack([DK.dot("you"), DK.headline(w.projectName, 14.5), yields(label(w.title, Fonts.pt(13.5), "tx2")), spring(), DK.when(words, "tx2", 13)], spacing: 10)
+        let b = boxed(h, fill: "sheet", ring: selected == w.id ? "tx3" : "sheet-ring", radius: 12, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
+        let r = pressable(b, key: "back:\(w.id)") { [weak self] in guard let self else { return }; self.openProof(w, self.backKey(w)) }
+        r.setAccessibilityElement(true)
+        r.setAccessibilityRole(.button)
+        r.setAccessibilityLabel(t("desk.backA11y", ["project": w.projectName, "title": w.title, "line": words]))
+        return r
+    }
+
+    /// A failure after its worker's rounds, in Your calls: the check, what the checker saw, a note, Send back again,
+    /// Drop this check, Not a real failure; a press elsewhere opens its proof.
+    func backCallCard(_ w: HubWork, _ x: [String: Any]) -> NSView {
+        let key = x["check"] as? String ?? ""
+        let i = frozenChecks(w).firstIndex { $0["key"] as? String == key } ?? 0
+        let fk = "proofnote:\(w.id):\(i)"
+        let isBusy = busy.contains("back:\(w.id):\(i)")
+        let n = (x["rounds"] as? NSNumber)?.intValue ?? 2
+        let text = x["text"] as? String ?? ""
+        let head = n == 1 ? t("desk.backCallOne", ["text": text]) : t("desk.backCall", ["n": "\(n)", "text": text])
+        let again = DK.button(t("desk.backSendAgain"), .primary, big: false) { [weak self] in self?.backAct(w, key: key, i: i, act: "send") }
+        let drop = DK.button(t("desk.backDrop"), .normal, big: false) { [weak self] in self?.backAct(w, key: key, i: i, act: "drop") }
+        let real = DK.button(t("desk.backNotReal"), .normal, big: false) { [weak self] in self?.backAct(w, key: key, i: i, act: "override") }
+        for (b, a) in [(again, "send"), (drop, "drop"), (real, "override")] { b.isEnabled = !isBusy; buttons["backcall:\(w.id):\(i):\(a)"] = b }
+        let note = field(fk, t("desk.backNotePh"), submit: { [weak self] _ in self?.backAct(w, key: key, i: i, act: "send") })
+        let items: [NSView?] = [
+            hstack([DK.cardProject(w.projectName), yields(label(w.title, Fonts.pt(13.5), "tx2")), DK.when(DK.ago(x["at"] as? String))], spacing: 10),
+            DK.text(head, 14.5, "tx", .semibold),
+            DK.text(t("desk.backCallWhy", ["reason": x["reason"] as? String ?? ""]), 12.5, "tx2"),
+            hstack([again, drop, real, note], spacing: 8),
+            isBusy ? fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3") : nil,
+        ]
+        let c = DK.card(items, spacing: 10, fill: "sheet", ring: "you", ringWidth: 1.5, radius: 14, pad: 14)
+        return pressable(c, key: "backcall:\(w.id):\(i)") { [weak self] in self?.openProof(w, key) }
+    }
+
+    /// On a proof opened large: its round back to the worker ("Sent back to its worker at 14:06, round 1 of 2", "It
+    /// got this proof...", the person's notes, Add a note for it, Drop this check, Not a real failure); after the
+    /// rounds, the person's call (Send back again first); with the checker off, a check the person said is not right:
+    /// Send it back; a dropped check: Bring it back. Nil when none applies.
+    func backBox(_ w: HubWork, _ c: [String: Any], i: Int) -> NSView? {
+        let key = c["key"] as? String ?? ""
+        let isBusy = busy.contains("back:\(w.id):\(i)")
+        func b(_ words: String, _ act: String, _ kind: RButton.Kind = .normal) -> RButton {
+            let x = DK.button(t(words), kind, big: false) { [weak self] in self?.backAct(w, key: key, i: i, act: act) }
+            x.isEnabled = !isBusy
+            buttons["back:\(w.id):\(i):\(act)"] = x
+            return x
+        }
+        func box(_ items: [NSView?], ring: String = "sep") -> NSView {
+            DK.card(items + [isBusy ? fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3") : nil], spacing: 8, fill: "card", ring: ring, ringWidth: ring == "sep" ? 1 : 1.5, radius: 12, pad: 14)
+        }
+        if c["state"] as? String == "dropped" {
+            let d = c["dropped"] as? [String: Any]
+            return box([DK.text(t("desk.proofDroppedWords", ["time": When.clock(d?["at"] as? String)]), 14, "tx", .semibold), hstack([b("desk.backKeep", "keep"), spring()], spacing: 8)])
+        }
+        let p = c["proof"] as? [String: Any]
+        guard p?["verdict"] as? String == "failed", w.state != "accepted" else { return nil }
+        if c["call"] as? Bool == true {
+            let n = (w.backCalls.first { $0["check"] as? String == key }?["rounds"] as? NSNumber)?.intValue ?? 2
+            return box([DK.text(t("desk.backCallBox", ["n": "\(n)"]), 14, "tx", .semibold), hstack([b("desk.backSendAgain", "send", .primary), b("desk.backDrop", "drop"), b("desk.backNotReal", "override"), spring()], spacing: 8)], ring: "you")
+        }
+        if let r = c["back"] as? [String: Any] {
+            let time = When.clock(r["typedAt"] as? String ?? r["at"] as? String)
+            let round = (r["round"] as? NSNumber)?.intValue ?? 1, of = (w.back?["of"] as? NSNumber)?.intValue ?? 2
+            let head = r["typed"] as? Bool != true ? t("desk.backBoxNotTyped", ["why": r["error"] as? String ?? ""]) : round > of ? t("desk.backBoxYou", ["time": time, "round": "\(round)"]) : t("desk.backBox", ["time": time, "round": "\(round)", "of": "\(of)"])
+            var items: [NSView?] = [DK.text(head, 14, "tx", .semibold), DK.text(t(host?.hub.state?.checkerOn == true ? "desk.backBoxNote" : "desk.backBoxNoteOff"), 12.5, "tx2")]
+            for x in r["notes"] as? [[String: Any]] ?? [] {
+                items.append(DK.text(t(x["typed"] as? Bool == true ? "desk.backYourNote" : "desk.backNoteWaits", ["time": When.clock(x["at"] as? String), "note": x["note"] as? String ?? ""]), 12.5, "tx2"))
+            }
+            items.append(hstack([b("desk.backAddNote", "note"), b("desk.backDrop", "drop"), b("desk.backNotReal", "override"), spring()], spacing: 8))
+            return box(items)
+        }
+        // The checker off: the person's Not right stays here, recorded and shown, until the person sends it back.
+        if host?.hub.state?.checkerOn != true, (p?["person"] as? [String: Any])?["verdict"] as? String == "failed" {
+            return box([hstack([b("desk.backSendIt", "send", .primary), spring()], spacing: 8)])
+        }
+        return nil
+    }
+
+    /// The person's answer on a failed check (POST /api/works/back): send (Send back again, Send it back), note (Add
+    /// a note for it), drop, override (Not a real failure), keep (a dropped check counts again); the note is the
+    /// proof's note field.
+    func backAct(_ w: HubWork, key: String, i: Int, act: String) {
+        guard let h = host else { return }
+        let fk = "proofnote:\(w.id):\(i)"
+        let bk = "back:\(w.id):\(i)"
+        guard !busy.contains(bk) else { return }
+        let note = (drafts[fk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if act == "note" && note.isEmpty { h.toast(t("desk.backNeedsNote")); log.append("back note \(w.id) \(i): no note"); if let f = fields[fk] { window?.makeFirstResponder(f) }; return }
+        busy.insert(bk)
+        signature = ""
+        update(current)
+        log.append("back \(act) \(w.id) \(i)")
+        var body: [String: Any] = ["id": w.id, "check": key, "act": act]
+        if !note.isEmpty && act != "keep" { body["note"] = String(note.prefix(1000)) }
+        let text = frozenChecks(w).first { $0["key"] as? String == key }?["text"] as? String ?? ""
+        h.hub.post("/api/works/back", body) { [weak self] code, j in
+            guard let self else { return }
+            self.busy.remove(bk)
+            if code == 200 {
+                self.drafts[fk] = nil
+                let typed = j["typed"] as? Bool ?? false
+                let words: String
+                switch act {
+                case "send": words = typed ? t("desk.backSentToast", ["text": text]) : t("desk.backNotTypedToast", ["why": j["error"] as? String ?? ""])
+                case "note": words = t(typed ? "desk.backNoteToast" : "desk.backNoteKept")
+                case "drop": words = t("desk.backDroppedToast", ["text": text])
+                case "keep": words = t("desk.backKeptToast", ["text": text])
+                default: words = t("desk.backNotRealToast", ["text": text])
+                }
+                self.log.append("back \(act) done \(w.id) \(i)\(typed ? " typed" : "")")
+                self.host?.toast(words)
+            } else {
+                let e = j["error"] as? String ?? "\(code)"
+                self.log.append("back \(act) \(w.id) \(i) refused \(code): \(e)")
+                self.host?.toast(e)
+            }
             self.signature = ""
             self.update(self.current)
         }
