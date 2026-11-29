@@ -61,6 +61,7 @@ import { deskPrepare, deskStandIn, deskAgentResult, deskPrompts, deskReact, desk
 import { writeHub, writeEnv, writeArrive, trafficProxy } from './write-fixture.mjs';
 import { deskProofs, deskProofAgain } from './proofs-fixture.mjs';
 import { checkerStandIn, checkerRepo } from './checker-fixture.mjs';
+import { talkStandIn } from './talk-fixture.mjs';
 import { machineCard } from '../../../hub/server/machineview.mjs';
 import { SHAPES, HOSTS, BUILDS } from '../../../hub/tools/machine-shapes.mjs';
 
@@ -567,7 +568,9 @@ const DESK = SCREEN === 'desk';
 // And the person's ordinary sessions, of no piece of work, one in each state (DESK_SESSIONS).
 // The checker's Claude Code (checker-fixture.mjs): a stand-in that never calls a model.
 const DESK_CK = DESK ? checkerStandIn(tmp, path.join(APP, 'Contents', 'MacOS', 'ravenryd')) : null;
-if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ...DESK_CK.env }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); } }); }
+// Talk's lead (talk-fixture.mjs): a stand-in that never calls a model, scripted with the picture A's talk.
+const DESK_TALK = DESK ? talkStandIn(tmp) : null;
+if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ...DESK_CK.env, ...DESK_TALK.env }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); } }); }
 if (DAEMONS) Object.assign(screenHub, { runtime: run, panes: ['recipe-box'], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: NEW }, settings: { launchCommand: NEW_CLAUDE } });
 // --screen write (write-fixture.mjs): the board in Ravenry mode on this test's daemon, the app behind a proxy that logs the hub's answers.
 const WRITE = SCREEN === 'write';

@@ -511,6 +511,9 @@ final class DeskView: Box {
     let main = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0))
     private let traceBar = DeskPress(fill: "term-bg", ring: "sheet-ring", radius: 16)
     let talk = Box()
+    /// Talk (DeskTalk.swift, docs/TALK.md): its own Desk page in place of the main column, the projects column kept.
+    let talkPage = DeskTalkPage()
+    private(set) var talkShown = false
     private var detail: Box?
     /// The panel beside the column, where it lies (read by the self-test).
     var detailFrame: NSRect? { detail?.frame }
@@ -554,7 +557,9 @@ final class DeskView: Box {
 
     init() {
         super.init(fill: "win")
-        for v in [top, nav, main, traceBar, talk] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = true; addSubview(v) }
+        for v in [top, nav, main, traceBar, talk, talkPage] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = true; addSubview(v) }
+        talkPage.desk = self
+        talkPage.isHidden = true
         for sc in [nav, main] { sc.hasVerticalScroller = true }
         let line = Box(fill: "sep")
         line.frame = NSRect(x: 0, y: DeskView.barH - 1, width: 6000, height: 1)
@@ -591,6 +596,9 @@ final class DeskView: Box {
         let mw = max(1, dw > 0 ? W - 24 - dw - 20 - x0 : W - x0 - p - 4)
         traceBar.frame = NSRect(x: x0, y: H - p - 54, width: mw, height: 54)
         main.frame = NSRect(x: x0, y: y0, width: mw, height: max(10, traceBar.frame.minY - 18 - y0))
+        // Talk: the page where the main column and Trace were, to the window's right edge.
+        main.isHidden = talkShown; traceBar.isHidden = talkShown; talkPage.isHidden = !talkShown
+        if talkShown { talkPage.frame = NSRect(x: DeskView.navX, y: DeskView.barH, width: max(10, W - DeskView.navX), height: max(10, H - DeskView.barH)) }
     }
 
     /// The columns at a width: the panel at its own width while the column keeps its least beside it, else narrowed
@@ -607,7 +615,18 @@ final class DeskView: Box {
 
     // MARK: what it shows
 
+    /// Talk, from its row at the foot of the projects column.
+    func showTalk() {
+        talkShown = true
+        selected = nil; selectedCall = nil; selectedSession = nil; selectedProof = nil
+        signature = ""
+        log.append("talk")
+        update(current)
+        window?.makeFirstResponder(talkPage.field)
+    }
+
     func show(project: String?, work: String? = nil) {
+        talkShown = false
         scope = project
         selected = work
         selectedProof = nil
@@ -733,6 +752,7 @@ final class DeskView: Box {
     /// Esc: the detail closes, else back to all projects. False: nothing to do.
     func escape() -> Bool {
         if picture != nil { closePicture(); return true }
+        if talkShown { talkShown = false; signature = ""; update(current); log.append("esc: talk"); return true }
         // A proof opened large: back to its piece of work.
         if selectedProof != nil { closeProof(); log.append("esc: proof"); return true }
         if detailShown { selected = nil; selectedCall = nil; selectedSession = nil; signature = ""; update(current); log.append("esc: detail"); return true }
@@ -777,7 +797,7 @@ final class DeskView: Box {
         let sigObj: [String: Any] = ["w": allWs.map(\.raw), "c": allCalls.map { ["id": $0["id"] ?? "", "s": $0["state"] ?? "", "w": $0["workId"] ?? "", "v": (($0["variants"] as? [Any]) ?? []).count, "h": ($0["words"] as? [String: Any])?["head"] ?? ""] },
                                       "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
                                       "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
-                                      "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? ""]
+                                      "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? "", "tk": st.raw["talk"] ?? NSNull(), "ts": talkShown]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
         signature = sig
@@ -785,7 +805,8 @@ final class DeskView: Box {
         if let fe = window?.firstResponder as? NSTextView, let f = (fe.delegate as AnyObject?) as? DeskField, let k = fields.first(where: { $0.value === f })?.key { focusedCall = k } else { focusedCall = nil }
         buttons = [:]; rows = [:]; fields = [:]; sendButtons = [:]; tiles = [:]; folds = [:]; detailReply = nil; provenLabels = [:]
         buildTop(st, ws, calls, ds)
-        buildTalk()
+        buildTalk(st)
+        if talkShown { talkPage.update(st) }
         nav.set(navAll(st, allWs, allCalls, allDs))
         main.set(mainAll(st, ws, calls, ds))
         buildTrace(st, ws)
@@ -899,14 +920,23 @@ final class DeskView: Box {
         return m
     }
 
-    private func buildTalk() {
+    /// Talk's row at the foot of the projects column: the lead's model, lit while its page shows; a press opens it.
+    private func buildTalk(_ st: HubState) {
         talk.subviews.forEach { $0.removeFromSuperview() }
-        let b = boxed(hstack([Icon("ask", "tx3", size: 15), label(t("desk.talk"), Fonts.pt(14, .semibold), "tx2"), spring(), fixedLabel(t("desk.talkLater"), Fonts.pt(12.5), "tx3")], spacing: 10),
-                      fill: "sheet", ring: "sheet-ring", radius: 10, insets: NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12))
-        b.toolTip = t("desk.talkTip")
-        b.translatesAutoresizingMaskIntoConstraints = false
-        talk.addSubview(b)
-        NSLayoutConstraint.activate([b.leadingAnchor.constraint(equalTo: talk.leadingAnchor), b.trailingAnchor.constraint(equalTo: talk.trailingAnchor), b.topAnchor.constraint(equalTo: talk.topAnchor), b.bottomAnchor.constraint(equalTo: talk.bottomAnchor)])
+        let lead = (st.raw["talk"] as? [String: Any])?["lead"] as? [String: Any]
+        let on = talkShown
+        let line = hstack([Icon("ask", on ? "tx" : "tx2", size: 15), label(t("desk.talk"), Fonts.pt(14, .semibold), on ? "tx" : "tx2"), spring(),
+                           lead.map { DeskTalkPage.dot(TalkColor.of($0["family"] as? String), 8) },
+                           lead.map { fixedLabel($0["name"] as? String ?? "", Fonts.pt(12.5, .medium), "tx2") }], spacing: 10, insets: NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12))
+        let b = DeskPress(fill: on ? "card" : "sheet", ring: on ? "tx3" : "sheet-ring", radius: 10)
+        DeskTalkPage.pin(line, in: b)
+        b.toolTip = t("talk.rowTip")
+        b.onPress = { [weak self] in self?.showTalk() }
+        b.key = "talk"
+        b.setAccessibilityRole(.button)
+        b.setAccessibilityLabel(t("talk.rowA11y", ["model": lead?["name"] as? String ?? ""]))
+        rows["talk"] = b
+        DeskTalkPage.pin(b, in: talk)
     }
 
     // MARK: the projects column (the same on every Desk page)
@@ -963,7 +993,7 @@ final class DeskView: Box {
             return r
         }
         let n = waitCount(st, nil, ws, calls, ds)
-        let all = row("project:all", t("desk.allProjects"), nil, n > 0 ? t("desk.nWaitShort", ["n": "\(n)"]) : "", "you", selected: scope == nil, icon: true)
+        let all = row("project:all", t("desk.allProjects"), nil, n > 0 ? t("desk.nWaitShort", ["n": "\(n)"]) : "", "you", selected: scope == nil && !talkShown, icon: true)
         (all as? DeskPress)?.onPress = { [weak self] in self?.show(project: nil) }
         // Every project the hub knows, in the board's order: Needs you, Working, Waiting on others, the most first;
         // then Idle, the most recent first, smaller; then Quiet (nothing runs at all), by name.
@@ -976,7 +1006,7 @@ final class DeskView: Box {
         let quiet = list.filter { $0.1.rank >= 6 }.sorted { $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending }
         func prow(_ p: HubProject, _ s: (words: String, color: String, rank: Int, since: String?)) -> NSView {
             let v: NSView
-            let on = scope == p.id
+            let on = scope == p.id && !talkShown
             switch s.rank {
             case 5: v = row("project:\(p.id)", p.name, "idle", s.words, s.color, selected: on, compact: true)
             case 6...: v = row("project:\(p.id)", p.name, nil, s.words, s.color, selected: on, compact: true, a11y: "\(p.name), \(s.words.isEmpty ? t("desk.quiet") : s.words)")

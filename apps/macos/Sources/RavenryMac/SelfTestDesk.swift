@@ -246,6 +246,8 @@ extension SelfTestBoard {
         deskChecker(d, hub)
         // Back to the worker (SelfTestDeskSendBack.swift): the rounds, the call after them, the person's answers.
         deskSendBack(d, hub)
+        // Talk (SelfTestDeskTalk.swift): its page, a scripted lead, what came out, the pictures beside the picture A.
+        deskTalk(d, hub)
 
         // Light, as Ravenry's light theme draws it.
         NSApp.appearance = NSAppearance(named: .aqua)

@@ -4640,7 +4640,7 @@ const short_ = (f) => (f ? short(f) : 'none');
 function talkWho(list, settings) {
   const out = [];
   for (const w of list || []) {
-    if (!['moving', 'checking', 'back', 'you'].includes(w.state)) continue;
+    if (!['moving', 'checking', 'back'].includes(w.state)) continue;
     const live = (w.sessions || []).some((x) => x.live && x.mine);
     if (!live) continue;
     const m = w.model && (w.model.name || w.model.short);

@@ -1,0 +1,118 @@
+// --screen desk: Talk (DeskTalk.swift, docs/TALK.md; scripts/talk-fixture.mjs),
+// driven as the person would, on the real hub, its lead a stand-in that never
+// calls a model (hub/tools/fake-talk-lead.mjs) scripted with the picture A's
+// talk:
+//
+// - the Talk row at the foot of the projects column says the lead's model and
+//   opens the page in place of the main column, the projects column kept;
+// - the person's words go from the message box; each reply comes back as a
+//   bubble under its model's name, Opus 5.5, then after the chip's switch to
+//   Fable a divider and Fable 5.2 "read the whole talk first";
+// - Came out of this: Decided "from Opus 5.5", Became work (notes-app, no
+//   done-when yet, a piece of work in the hub), Still open; Who is on what
+//   starts with the lead's model; pictures dark and light at the person's
+//   window size, beside the picture A;
+// - Keep talking about it puts the open item's words in the message box;
+//   Save as a decision lands it in the ledger; End talk drops the thread and
+//   lists the past talk's outcomes; Esc and All projects leave the page.
+
+import AppKit
+
+extension SelfTestBoard {
+    func deskTalk(_ d: DeskView, _ hub: HubClient) {
+        let page = d.talkPage
+        d.show(project: nil)
+        settle(0.4)
+        // The row: the lead's model, before any talk.
+        let row = d.rows["talk"]
+        check("talk_row_says_lead_model", row != nil && findLabel(d.talk) { $0 == "Opus" } && !findLabel(d.talk) { $0 == "later" }, row.map { textFields($0).map(\.stringValue).joined(separator: "|") } ?? "no row")
+        if let r = row { click(r) }
+        check("talk_opens_from_row", wait(3) { d.talkShown && !page.isHidden && d.main.isHidden && !d.nav.isHidden } && page.frame.minX >= d.nav.frame.maxX && d.rows["project:all"]?.fill != "card",
+              "shown \(d.talkShown) page \(page.frame) nav \(d.nav.frame)")
+        check("talk_empty_state", findLabel(page) { $0 == t("talk.emptyIntro") } && page.buttons["end"] == nil && page.buttons["send"] != nil)
+
+        // The first message: a reply from Opus 5.5, its Decided item.
+        let says = ["Next is checker step 6, Accept merges the proven commit. What should it do when main has changes in the way?",
+                    "Good. And new work in its own worktree, on by default?",
+                    "What breaks when two pieces of work touch the same files?"]
+        func say(_ s: String) {
+            page.field.stringValue = s
+            if let b = page.buttons["send"] { pressDesk(b) }
+        }
+        func replies() -> [[String: Any]] { ((hub.state?.raw["talk"] as? [String: Any])?["talk"] as? [String: Any])?["messages"] as? [[String: Any]] ?? [] }
+        func done(_ n: Int) -> Bool { let r = replies().filter { $0["kind"] as? String == "reply" }; return r.count >= n && !(r[n - 1]["partial"] as? Bool ?? true) }
+        say(says[0])
+        check("talk_say_posted", wait(3) { page.log.contains("said") })
+        check("talk_reply_comes", wait(15) { done(1) }, "\(replies().last ?? [:])")
+        settle(0.6)
+        let r1 = replies().first { $0["kind"] as? String == "reply" }
+        let r1id = r1?["id"] as? String ?? ""
+        check("talk_bubbles_per_sender", wait(3) { page.rows["reply:\(r1id)"] != nil } && page.rows.keys.contains { $0.hasPrefix("you:") } && findLabel(page.thread) { $0 == "Opus 5.5" }, page.rows.keys.sorted().joined(separator: " "))
+        check("talk_reply_bubble_in_its_model_colour", (page.rows["reply:\(r1id)"] as? TalkBox)?.rawRing != nil)
+        check("talk_box_cleared_after_send", page.field.stringValue.isEmpty)
+        check("talk_decided_item", wait(3) { page.rows["card:decided"] != nil && self.findLabel(page.side) { $0.hasPrefix("Accept is refused while the main tree") } && self.findLabel(page.side) { $0.hasPrefix("from Opus 5.5 at ") } })
+
+        say(says[1])
+        check("talk_second_reply", wait(15) { done(2) })
+        // The chip: its menu has Claude Code's models; Fable picked, as the person would.
+        let menu = page.modelMenu()
+        let titles = menu.items.map { $0.title.trimmingCharacters(in: .whitespaces) }
+        check("talk_chip_menu_models", ["Opus", "Fable", "Sonnet", "Haiku"].allSatisfy(titles.contains) && titles.contains("Claude Code") && menu.items.first { $0.state == .on }?.title.trimmingCharacters(in: .whitespaces) == "Opus", titles.joined(separator: "|"))
+        if let fable = menu.items.first(where: { $0.title.trimmingCharacters(in: .whitespaces) == "Fable" }), let a = fable.target as? MenuAction { a.fire(nil) }
+        check("talk_switch_divider", wait(5) { page.rows.keys.contains { $0.hasPrefix("switch:") } && self.findLabel(page.thread) { $0.hasPrefix(t("talk.youSwitchedTo")) } })
+        say(says[2])
+        check("talk_third_reply_fable", wait(15) { done(3) } && wait(3) { self.findLabel(page.thread) { $0 == "Fable 5.2" } && self.findLabel(page.thread) { $0 == "read the whole talk first" } })
+        settle(0.6)
+        check("talk_chip_says_model", findLabel(page) { $0 == "\(t("talk.chipTalkingWith")) Fable 5.2" } && findLabel(d.talk) { $0 == "Fable 5.2" }, textFields(page.rows["chip"] ?? page).map(\.stringValue).joined(separator: "|"))
+        let wk = (hub.state?.raw["talk"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
+        let workId = (wk.first { $0["kind"] as? String == "work" }?["work"] as? [String: Any])?["id"] as? String
+        check("talk_items_came_out", page.rows["card:decided"] != nil && page.rows["card:work"] != nil && page.rows["card:open"] != nil && findLabel(page.side) { $0 == "notes-app" } && findLabel(page.side) { $0 == "New work starts in its own worktree" }
+              && findLabel(page.side) { $0.hasPrefix("from Fable 5.2 at ") } && wk.count == 3, "\(wk.map { $0["kind"] as? String ?? "" })")
+        check("talk_work_in_the_works_store", wait(8) { hub.state?.work(workId)?.raw["how"] as? String == "talk" && hub.state?.work(workId)?.total == 0 }, "\(hub.state?.work(workId)?.raw ?? [:])")
+        check("talk_who_is_on_what", page.rows["who"] != nil && findLabel(page.rows["who"]!) { $0 == t("talk.talkingWithYou") } && findLabel(page.rows["who"]!) { $0 == "Fable 5.2" })
+        check("talk_no_plan_meter", !findLabel(page) { $0.lowercased().contains("plan this week") })
+
+        // Pictures at the person's window size, dark then light, beside the picture A.
+        size(1800, 1079)
+        settle(1.0)
+        let subs = textFields(page).filter { $0.stringValue.hasPrefix(t("talk.madeOne")) }
+        check("talk_head_subtitle_whole", subs.count == 1 && subs[0].bounds.width + 0.5 >= subs[0].intrinsicContentSize.width, subs.map { "\($0.stringValue) \(Int($0.bounds.width))/\(Int($0.intrinsicContentSize.width))" }.joined(separator: " "))
+        deskShot("talk-A-dark.png")
+        NSApp.appearance = NSAppearance(named: .aqua)
+        settle(0.8)
+        deskShot("talk-A-light.png")
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        size(1440, 900)
+        settle(0.5)
+
+        // Keep talking about it: the open item's words in the message box.
+        let openId = wk.first { $0["kind"] as? String == "open" }?["id"] as? String ?? ""
+        if let b = page.buttons["keep:\(openId)"] { pressDesk(b) }
+        check("talk_keep_talking_fills_box", page.field.stringValue == (wk.first { $0["kind"] as? String == "open" }?["text"] as? String ?? "-") && window.firstResponder === page.field.currentEditor(), page.field.stringValue)
+        page.field.stringValue = ""
+        // Save as a decision.
+        let decId = wk.first { $0["kind"] as? String == "decided" }?["id"] as? String ?? ""
+        if let b = page.buttons["save:\(decId)"] { pressDesk(b) }
+        check("talk_save_as_decision_posted", wait(5) { self.findLabel(page.side) { $0.hasSuffix(t("talk.savedAsDecision")) } })
+        // Strike and bring back.
+        if let b = page.buttons["strike:\(openId)"] { pressDesk(b) }
+        check("talk_strike_posted", wait(5) { page.buttons["bringBack:\(openId)"] != nil })
+        if let b = page.buttons["bringBack:\(openId)"] { pressDesk(b) }
+        check("talk_bring_back_posted", wait(5) { page.buttons["strike:\(openId)"] != nil })
+
+        // End talk: the thread goes, the items stay as a past talk's outcomes.
+        if let b = page.buttons["end"] { pressDesk(b) }
+        check("talk_end_posted", wait(5) { ((hub.state?.raw["talk"] as? [String: Any])?["open"] as? Bool) == false && page.buttons["end"] == nil })
+        check("talk_past_outcomes_listed", wait(3) { page.rows.keys.contains { $0.hasPrefix("past:") } && self.findLabel(page.thread) { $0 == t("talk.pastTitle").uppercased() } })
+        deskShot("talk-ended.png")
+        // Leaving: Esc, then the row again and All projects.
+        // Esc lets go of the message box first (as every Desk field does), then leaves the page.
+        _ = escKey()
+        if d.talkShown { _ = escKey() }
+        check("talk_esc_leaves", !d.talkShown && !d.main.isHidden && page.isHidden, d.log.suffix(3).joined(separator: " | "))
+        if let r = d.rows["talk"] { click(r) }
+        check("talk_row_again", wait(3) { d.talkShown })
+        if let a = d.rows["project:all"] { click(a) }
+        check("talk_all_projects_leaves", wait(3) { !d.talkShown && d.rows["project:all"]?.fill == "card" })
+    }
+}

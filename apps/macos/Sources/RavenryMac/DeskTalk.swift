@@ -1,0 +1,642 @@
+// Talk on the Mac (docs/TALK.md; the person's pick, picture A of the talk1
+// round: "its own Desk page, the projects column kept on the left, the
+// conversation in bubbles per sender with each reply's model, and Came out of
+// this on the right (Decided, Became work, Still open, Who is on what)").
+//
+// The page reads state.talk (hub/server/talk.mjs) and posts the person's
+// words, the model for the next reply, Stop, End talk and their word on each
+// item. The lead runs on the hub; nothing here decides anything.
+
+import AppKit
+
+/// The models' colours (the picture A): Opus blue, Fable violet, Sonnet cyan; the others grey. Deeper in light.
+enum TalkColor {
+    static func dyn(_ dark: UInt32, _ light: UInt32, _ a: CGFloat = 1) -> NSColor {
+        NSColor(name: nil) { ap in
+            let v = ap.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: a)
+        }
+    }
+    static let opus = dyn(0x0A84FF, 0x2F6FEB)
+    static let fable = dyn(0x9D8CFF, 0x5E4BD8)
+    static let sonnet = dyn(0x40C8E0, 0x1A8FA6)
+    static let other = dyn(0x8E8E93, 0x6E6E73)
+    static func of(_ family: String?) -> NSColor {
+        switch family { case "opus": return opus; case "fable": return fable; case "sonnet": return sonnet; default: return other }
+    }
+    /// A token's colour at an alpha, following the appearance.
+    static func tok(_ name: String, _ a: CGFloat) -> NSColor {
+        NSColor(name: nil) { ap in
+            var c = NSColor.gray
+            ap.performAsCurrentDrawingAppearance { c = (Design.color(name).usingColorSpace(.sRGB) ?? .gray).withAlphaComponent(a) }
+            return c
+        }
+    }
+    static func alpha(_ c: NSColor, _ a: CGFloat) -> NSColor {
+        NSColor(name: nil) { ap in
+            var out = NSColor.gray
+            ap.performAsCurrentDrawingAppearance { out = (c.usingColorSpace(.sRGB) ?? .gray).withAlphaComponent(a) }
+            return out
+        }
+    }
+}
+
+/// A box whose ring is a raw colour (a reply's model).
+final class TalkBox: Box {
+    var rawRing: NSColor?
+    override func updateLayer() {
+        super.updateLayer()
+        guard let l = layer, let r = rawRing else { return }
+        effectiveAppearance.performAsCurrentDrawingAppearance { l.borderColor = r.cgColor; l.borderWidth = 1 }
+    }
+}
+
+/// The message box: a picture dropped on it goes with the words.
+final class TalkDropBox: Box {
+    var onDrop: (([URL]) -> Void)?
+    static let kinds = ["png", "jpg", "jpeg", "gif", "webp", "heic"]
+    func watch() { registerForDraggedTypes([.fileURL]) }
+    private func urls(_ s: NSDraggingInfo) -> [URL] {
+        (s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).filter { TalkDropBox.kinds.contains($0.pathExtension.lowercased()) }
+    }
+    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { urls(s).isEmpty ? [] : .copy }
+    override func performDragOperation(_ s: NSDraggingInfo) -> Bool { let u = urls(s); if u.isEmpty { return false }; onDrop?(u); return true }
+}
+
+final class DeskTalkPage: Box {
+    weak var desk: DeskView?
+    private var hub: HubClient? { desk?.host?.hub }
+    private let head = Box()
+    private let rule = Box(fill: "sep")
+    let thread = StackScroll(spacing: 16, insets: NSEdgeInsets(top: 4, left: 0, bottom: 8, right: 6))
+    let side = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 0, left: 0, bottom: 12, right: 4))
+    private let composer = TalkDropBox(fill: "sheet", ring: "tx3", radius: 14)
+    /// The message box (kept across a new state: what the person is typing stays).
+    let field = DeskWrapField(t("talk.placeholder"))
+    private let composerHead = Box()
+    private let sendSlot = Box()
+    private let picsRow = Box()
+    /// For the self-test: buttons and rows by name, and what it did.
+    var buttons: [String: RButton] = [:]
+    var rows: [String: NSView] = [:]
+    var log: [String] = []
+    private(set) var talk: [String: Any] = [:]
+    private var works: [HubWork] = []
+    private var sig = ""
+    private var builtW: CGFloat = 0
+    private var builtH: CGFloat = 0
+    private var shownCount = -1
+    private var editing: String?
+    private var editField: DeskWrapField?
+    private var pictures: [URL] = []
+    private var sending = false
+    static let sideW: CGFloat = 380
+    static let gap: CGFloat = 32
+
+    init() {
+        super.init(fill: "win")
+        for v in [head, rule, thread, side, composer] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = true; addSubview(v) }
+        thread.hasVerticalScroller = true
+        side.hasVerticalScroller = true
+        composer.watch()
+        composer.onDrop = { [weak self] urls in self?.add(pictures: urls) }
+        field.font = Fonts.pt(14)
+        field.onSubmit = { [weak self] v in self?.send(v) }
+        field.setAccessibilityLabel(t("talk.placeholder"))
+        let fieldBox = boxed(field, fill: "input", ring: "sep", radius: 10, insets: NSEdgeInsets(top: 11, left: 12, bottom: 22, right: 12))
+        fieldBox.ringsOnFocus = true
+        let note = label(t("talk.workKeepsRunning"), Fonts.pt(12.5), "tx3")
+        note.setContentCompressionResistancePriority(.init(200), for: .horizontal)
+        let foot = hstack([mic(), note, spring(), sendSlot], spacing: 12)
+        let inner = vstack([composerHead, picsRow, fieldBox, foot], spacing: 12)
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        composer.addSubview(inner)
+        NSLayoutConstraint.activate([inner.leadingAnchor.constraint(equalTo: composer.leadingAnchor, constant: 14), inner.trailingAnchor.constraint(equalTo: composer.trailingAnchor, constant: -14),
+                                     inner.topAnchor.constraint(equalTo: composer.topAnchor, constant: 14), inner.bottomAnchor.constraint(equalTo: composer.bottomAnchor, constant: -14)])
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(t("talk.title"))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: the state
+
+    private var open: Bool { talk["open"] as? Bool ?? false }
+    private var lead: [String: Any] { talk["lead"] as? [String: Any] ?? [:] }
+    private var leadName: String { lead["name"] as? String ?? "Opus" }
+    private var leadFamily: String { lead["family"] as? String ?? "opus" }
+    private var messages: [[String: Any]] { (talk["talk"] as? [String: Any])?["messages"] as? [[String: Any]] ?? [] }
+    private var replying: Bool { (talk["talk"] as? [String: Any])?["replying"] as? Bool ?? false }
+    private var items: [[String: Any]] { talk["items"] as? [[String: Any]] ?? [] }
+
+    func update(_ st: HubState, force: Bool = false) {
+        talk = st.raw["talk"] as? [String: Any] ?? [:]
+        works = st.works
+        let o: [String: Any] = ["t": talk, "w": works.filter { w in items.contains { (($0["work"] as? [String: Any])?["id"] as? String) == w.id } }.map(\.raw), "e": editing ?? "", "p": pictures.map(\.path), "s": sending]
+        let s = (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
+        guard force || s != sig else { return }
+        sig = s
+        build()
+    }
+
+    private func build() {
+        buttons = [:]; rows = [:]
+        buildHead()
+        buildComposer()
+        side.set(sideRows())
+        buildThread()
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let W = bounds.width, H = bounds.height, right: CGFloat = 28
+        let headH: CGFloat = 78
+        head.frame = NSRect(x: 0, y: 0, width: W - right, height: headH)
+        rule.frame = NSRect(x: 0, y: headH, width: W - right, height: 1)
+        let sw = min(DeskTalkPage.sideW, max(300, W * 0.3))
+        side.frame = NSRect(x: W - right - sw, y: headH + 22, width: sw, height: max(10, H - headH - 22 - 12))
+        let cw = max(300, W - right - sw - DeskTalkPage.gap)
+        composer.frame = NSRect(x: 0, y: 0, width: cw, height: 10)
+        composer.layoutSubtreeIfNeeded()
+        let ch = composer.fittingSize.height
+        composer.frame = NSRect(x: 0, y: H - 28 - ch, width: cw, height: ch)
+        thread.frame = NSRect(x: 0, y: headH + 22, width: cw, height: max(10, composer.frame.minY - 18 - (headH + 22)))
+        if abs(cw - builtW) > 1 || abs(thread.frame.height - builtH) > 1 { builtW = cw; builtH = thread.frame.height; buildThread() }
+    }
+
+    // MARK: the head
+
+    private func buildHead() {
+        head.subviews.forEach { $0.removeFromSuperview() }
+        var sub: [String] = []
+        let made = items.filter { $0["kind"] as? String == "work" && !($0["struck"] as? Bool ?? false) }.count
+        if open {
+            sub.append(made == 0 ? t("talk.notTied") : t(made == 1 ? "talk.madeOne" : "talk.madeN", ["n": "\(made)"]))
+            if let at = (talk["talk"] as? [String: Any])?["startedAt"] as? String { sub.append(t("talk.started", ["time": DeskTalkPage.hm(at)])) }
+        } else { sub.append(t("talk.nothingOpen")) }
+        let title = vstack([fixedLabel(t("talk.title"), Fonts.pt(20, .bold), "tx"), fixedLabel(sub.joined(separator: " \u{00B7} "), Fonts.pt(13.5), "tx2")], spacing: 2)
+        // As wide as its longer line, never squeezed by the spring beside it (the subtitle was cut to "Mad...").
+        for v in title.arrangedSubviews { title.constraints.filter { $0.firstItem === v && $0.firstAttribute == .width && $0.secondItem === title }.forEach { $0.isActive = false } }
+        title.setHuggingPriority(.required, for: .horizontal)
+        title.setContentCompressionResistancePriority(.required, for: .horizontal)
+        var trail: [NSView?] = []
+        if open {
+            let end = DK.button(t("talk.endTalk"), .normal, big: false) { [weak self] in self?.endTalk() }
+            end.toolTip = t("talk.endTip")
+            buttons["end"] = end
+            trail.append(end)
+        }
+        trail.append(chip())
+        let h = hstack([title, spring()] + trail, spacing: 18)
+        h.translatesAutoresizingMaskIntoConstraints = false
+        head.addSubview(h)
+        NSLayoutConstraint.activate([h.leadingAnchor.constraint(equalTo: head.leadingAnchor), h.trailingAnchor.constraint(equalTo: head.trailingAnchor), h.topAnchor.constraint(equalTo: head.topAnchor, constant: 22)])
+    }
+
+    /// "Talking with Fable 5.2": a menu of the assistants on this Mac and their models.
+    private func chip() -> NSView {
+        let words = NSMutableAttributedString(string: t("talk.chipTalkingWith") + " ", attributes: [.font: Fonts.pt(13), .foregroundColor: Design.color("tx2")])
+        words.append(NSAttributedString(string: leadName, attributes: [.font: Fonts.pt(13, .semibold), .foregroundColor: Design.color("tx")]))
+        let l = label("", Fonts.pt(13)); l.attributedStringValue = words
+        l.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let pill = DK.pill([DeskTalkPage.dot(TalkColor.of(leadFamily), 9), l, Icon("down", "tx2", size: 12)], fill: "card", ring: "sep")
+        let press = DeskPress(radius: 17)
+        press.addSubview(pill)
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([pill.leadingAnchor.constraint(equalTo: press.leadingAnchor), pill.trailingAnchor.constraint(equalTo: press.trailingAnchor), pill.topAnchor.constraint(equalTo: press.topAnchor), pill.bottomAnchor.constraint(equalTo: press.bottomAnchor)])
+        press.onPress = { [weak self, weak press] in
+            guard let self, let press else { return }
+            self.modelMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: press.bounds.height + 4), in: press)
+        }
+        press.setAccessibilityRole(.popUpButton)
+        press.setAccessibilityLabel("\(t("talk.chipTalkingWith")) \(leadName)")
+        rows["chip"] = press
+        return press
+    }
+
+    /// Each assistant (one not on this Mac greyed), then its models, the one answering next ticked.
+    func modelMenu() -> NSMenu {
+        let m = NSMenu()
+        m.autoenablesItems = false
+        let cur = lead["assistant"] as? String ?? "claude", curModel = lead["model"] as? String
+        for (n, a) in (talk["assistants"] as? [[String: Any]] ?? []).enumerated() {
+            let id = a["id"] as? String ?? "", installed = a["installed"] as? Bool ?? false
+            if n > 0 { m.addItem(.separator()) }
+            let h = NSMenuItem(title: (a["name"] as? String ?? id) + (installed ? "" : " (\(t("talk.notInstalled")))"), action: nil, keyEquivalent: "")
+            h.isEnabled = false
+            m.addItem(h)
+            guard installed else { continue }
+            for md in a["models"] as? [[String: Any]] ?? [] {
+                let mid = md["id"] as? String
+                let it = MenuAction.item("   " + (md["name"] as? String ?? mid ?? "")) { [weak self] in self?.pick(assistant: id, model: mid) }
+                it.state = id == cur && mid == curModel ? .on : .off
+                m.addItem(it)
+            }
+        }
+        return m
+    }
+
+    func pick(assistant: String, model: String?) {
+        log.append("model \(assistant) \(model ?? "default")")
+        hub?.post("/api/talk/model", ["assistant": assistant, "model": model as Any? ?? NSNull()]) { [weak self] code, j in
+            guard let self else { return }
+            if code != 200 { self.desk?.host?.toast(j["error"] as? String ?? "\(code)") } else { self.log.append("model set") }
+        }
+    }
+
+    // MARK: the thread
+
+    private func buildThread() {
+        let w = max(300, builtW > 0 ? builtW : thread.bounds.width) - 10
+        var out: [NSView] = []
+        if !open { out = emptyRows(w) } else {
+            for m in messages {
+                switch m["kind"] as? String ?? "" {
+                case "you": out.append(youRow(m, w))
+                case "switch": out.append(divider(m))
+                default: out.append(replyRow(m, w))
+                }
+            }
+        }
+        thread.set(out)
+        // The thread at the foot of its column, however short (the newest by the message box): room above it.
+        if open {
+            thread.layoutSubtreeIfNeeded()
+            let room = thread.contentView.bounds.height - (thread.documentView?.frame.height ?? 0) - thread.stack.spacing
+            if room > 1 {
+                let gap = NSView()
+                gap.translatesAutoresizingMaskIntoConstraints = false
+                gap.heightAnchor.constraint(equalToConstant: room).isActive = true
+                thread.set([gap] + out)
+            }
+        }
+        // The newest by the message box: at the foot when a message came, as a chat does.
+        let n = messages.count + (messages.last?["text"] as? String ?? "").count
+        if n != shownCount || replying {
+            shownCount = n
+            thread.layoutSubtreeIfNeeded()
+            let docH = thread.documentView?.frame.height ?? 0
+            thread.contentView.scroll(to: NSPoint(x: 0, y: max(0, docH - thread.contentView.bounds.height)))
+            thread.reflectScrolledClipView(thread.contentView)
+        }
+    }
+
+    private func para(_ s: String, _ size: CGFloat, _ color: String, maxW: CGFloat, _ wgt: NSFont.Weight = .regular) -> NSTextField {
+        let l = label(s, Fonts.pt(size, wgt), color, lines: 0)
+        l.preferredMaxLayoutWidth = maxW
+        l.isSelectable = true
+        l.setContentCompressionResistancePriority(.required, for: .vertical)
+        l.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        l.widthAnchor.constraint(lessThanOrEqualToConstant: maxW).isActive = true
+        return l
+    }
+
+    private func youRow(_ m: [String: Any], _ w: CGFloat) -> NSView {
+        let maxW = min(w * 0.8, 640)
+        var parts: [NSView?] = [para(m["text"] as? String ?? "", 13.5, "tx", maxW: maxW - 26)]
+        for p in m["pictures"] as? [String] ?? [] { parts.append(fixedLabel(t("talk.pictureN", ["name": p]), Fonts.pt(12), "tx2")) }
+        let s = vstack(parts, spacing: 4)
+        s.alignment = .trailing
+        for v in s.arrangedSubviews { s.constraints.filter { $0.firstItem === v && $0.firstAttribute == .width && $0.secondItem === s }.forEach { $0.isActive = false } }
+        let b = boxed(s, fill: nil, radius: 14, insets: NSEdgeInsets(top: 9, left: 13, bottom: 10, right: 13))
+        b.rawFill = TalkColor.tok("you", 0.17)
+        b.setContentHuggingPriority(.required, for: .horizontal)
+        rows["you:\(m["id"] as? String ?? "")"] = b
+        return hstack([spring(), b], spacing: 0)
+    }
+
+    private func replyRow(_ m: [String: Any], _ w: CGFloat) -> NSView {
+        let model = m["model"] as? [String: Any] ?? [:]
+        let fam = model["family"] as? String
+        let c = TalkColor.of(fam)
+        let name = model["name"] as? String ?? leadName
+        var head: [NSView?] = [DeskTalkPage.dot(c, 8), fixedLabel(name, Fonts.pt(12, .semibold), "tx2")]
+        if let n = m["note"] as? String { head.append(fixedLabel(n, Fonts.pt(12), "tx3")) }
+        let partial = m["partial"] as? Bool ?? false
+        if !partial, let at = m["at"] as? String { head.append(fixedLabel(DeskTalkPage.hm(at), Fonts.pt(12), "tx3")) }
+        var items: [NSView?] = [hstack(head, spacing: 7)]
+        let text = m["text"] as? String ?? ""
+        let maxW = min(w - 24, 860)
+        if !text.isEmpty || partial {
+            let words = text.isEmpty ? para(t("talk.thinking"), 13.5, "tx3", maxW: maxW - 28) : para(text, 13.5, "tx", maxW: maxW - 28)
+            let b = TalkBox(radius: 14)
+            b.rawFill = TalkColor.alpha(c, 0.13)
+            b.rawRing = TalkColor.alpha(c, 0.5)
+            b.translatesAutoresizingMaskIntoConstraints = false
+            words.translatesAutoresizingMaskIntoConstraints = false
+            b.addSubview(words)
+            NSLayoutConstraint.activate([words.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 14), words.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -14),
+                                         words.topAnchor.constraint(equalTo: b.topAnchor, constant: 10), words.bottomAnchor.constraint(equalTo: b.bottomAnchor, constant: -11)])
+            b.setContentHuggingPriority(.required, for: .horizontal)
+            rows["reply:\(m["id"] as? String ?? "")"] = b
+            items.append(b)
+        }
+        if let e = m["error"] as? String { items.append(fixedLabel(e, Fonts.pt(12.5), text.isEmpty ? "you" : "tx3")) }
+        let s = vstack(items, spacing: 6)
+        for v in s.arrangedSubviews { s.constraints.filter { $0.firstItem === v && $0.firstAttribute == .width && $0.secondItem === s }.forEach { $0.isActive = false } }
+        return s
+    }
+
+    private func divider(_ m: [String: Any]) -> NSView {
+        let l = Box(fill: "sep"), r = Box(fill: "sep")
+        for b in [l, r] { b.translatesAutoresizingMaskIntoConstraints = false; b.heightAnchor.constraint(equalToConstant: 1).isActive = true }
+        let to = m["to"] as? [String: Any] ?? [:]
+        let a = NSMutableAttributedString(string: t("talk.youSwitchedTo") + " ", attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx2")])
+        a.append(NSAttributedString(string: to["name"] as? String ?? "", attributes: [.font: Fonts.pt(12.5, .semibold), .foregroundColor: Design.color("tx")]))
+        if let at = m["at"] as? String { a.append(NSAttributedString(string: " \u{00B7} \(DeskTalkPage.hm(at))", attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx2")])) }
+        let words = label("", Fonts.pt(12.5)); words.attributedStringValue = a
+        words.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let h = hstack([l, DeskTalkPage.dot(TalkColor.of(to["family"] as? String), 7), words, r], spacing: 10)
+        l.widthAnchor.constraint(equalTo: r.widthAnchor).isActive = true
+        rows["switch:\(m["id"] as? String ?? "")"] = h
+        return h
+    }
+
+    /// No talk open: how to start one, and what came out of the past talks.
+    private func emptyRows(_ w: CGFloat) -> [NSView] {
+        var out: [NSView] = [para(t("talk.emptyIntro"), 14, "tx2", maxW: min(w, 620))]
+        let past = talk["past"] as? [[String: Any]] ?? []
+        if !past.isEmpty {
+            out.append(DK.caps(t("talk.pastTitle"), "tx2"))
+            for p in past.prefix(12) {
+                var lines: [NSView?] = [fixedLabel(DeskTalkPage.day(p["startedAt"] as? String), Fonts.pt(12.5, .semibold), "tx2")]
+                for i in p["items"] as? [[String: Any]] ?? [] {
+                    let k = i["kind"] as? String ?? ""
+                    let tag = fixedLabel(DeskTalkPage.word(k), Fonts.pt(12, .semibold), DeskTalkPage.tone(k))
+                    tag.widthAnchor.constraint(equalToConstant: 92).isActive = true
+                    // Its words whole, wrapped; "Saved as a decision" under them.
+                    let words = vstack([struckLabel(i, 13.5, maxW: min(w, 760) - 120), i["saved"] is [String: Any] ? fixedLabel("\u{2713} " + t("talk.savedAsDecision"), Fonts.pt(12), "ok") : nil], spacing: 3)
+                    for v in words.arrangedSubviews { words.constraints.filter { $0.firstItem === v && $0.firstAttribute == .width && $0.secondItem === words }.forEach { $0.isActive = false } }
+                    let h = hstack([tag, words, spring()], spacing: 10)
+                    h.alignment = .firstBaseline
+                    lines.append(h)
+                }
+                let card = DK.card(lines, spacing: 8, fill: "sheet", ring: "sheet-ring", radius: 12, pad: 14)
+                rows["past:\(p["talk"] as? String ?? "")"] = card
+                out.append(card)
+            }
+        }
+        return out
+    }
+
+    private func struckLabel(_ i: [String: Any], _ size: CGFloat, maxW: CGFloat) -> NSTextField {
+        let struck = i["struck"] as? Bool ?? false
+        let l = para(i["text"] as? String ?? "", size, struck ? "tx3" : "tx", maxW: maxW)
+        if struck { l.attributedStringValue = NSAttributedString(string: l.stringValue, attributes: [.font: Fonts.pt(size), .foregroundColor: Design.color("tx3"), .strikethroughStyle: NSUnderlineStyle.single.rawValue]) }
+        return l
+    }
+
+    // MARK: the message box
+
+    private func buildComposer() {
+        composerHead.subviews.forEach { $0.removeFromSuperview() }
+        let a = NSMutableAttributedString(string: t(replying ? "talk.answering" : "talk.answersNext", ["model": leadName]), attributes: [.font: Fonts.pt(12.5, .semibold), .foregroundColor: Design.color("tx")])
+        a.append(NSAttributedString(string: " \u{00B7} " + t("talk.switchAnyTime"), attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx2")]))
+        let l = label("", Fonts.pt(12.5)); l.attributedStringValue = a
+        l.setContentCompressionResistancePriority(.init(200), for: .horizontal)
+        let h = hstack([replying ? DK.live(7) : DeskTalkPage.dot(TalkColor.of(leadFamily), 8), l], spacing: 8)
+        DeskTalkPage.pin(h, in: composerHead)
+        rows["composerHead"] = l
+        picsRow.subviews.forEach { $0.removeFromSuperview() }
+        picsRow.isHidden = pictures.isEmpty
+        if !pictures.isEmpty {
+            var chips: [NSView?] = pictures.map { u in DK.pill([fixedLabel(t("talk.pictureN", ["name": u.lastPathComponent]), Fonts.pt(12), "tx2")], fill: "card", ring: "sep") }
+            chips.append(DK.button(t("talk.cancel"), .link, big: false) { [weak self] in self?.pictures = []; self?.rebuild() })
+            DeskTalkPage.pin(hstack(chips + [spring()], spacing: 8), in: picsRow)
+        }
+        sendSlot.subviews.forEach { $0.removeFromSuperview() }
+        let b = replying ? DK.button(t("talk.stop"), .normal) { [weak self] in self?.stop() } : DK.button(t("talk.send"), .primary) { [weak self] in self?.send(self?.field.stringValue ?? "") }
+        b.widthAnchor.constraint(greaterThanOrEqualToConstant: 76).isActive = true
+        b.isEnabled = !sending
+        buttons[replying ? "stop" : "send"] = b
+        DeskTalkPage.pin(b, in: sendSlot)
+        sendSlot.setContentHuggingPriority(.required, for: .horizontal)
+    }
+
+    private func mic() -> NSView {
+        let iv = NSImageView()
+        iv.image = NSImage(systemSymbolName: "mic", accessibilityDescription: t("talk.micTip"))?.withSymbolConfiguration(.init(pointSize: 15, weight: .regular))
+        iv.contentTintColor = Design.color("tx")
+        let inner = boxed(iv, fill: "btn", radius: 19, insets: NSEdgeInsets(top: 9, left: 11, bottom: 9, right: 11))
+        let p = DeskPress(radius: 19)
+        DeskTalkPage.pin(inner, in: p)
+        p.widthAnchor.constraint(equalToConstant: 38).isActive = true
+        p.heightAnchor.constraint(equalToConstant: 38).isActive = true
+        p.toolTip = t("talk.micTip")
+        p.setAccessibilityRole(.button)
+        p.setAccessibilityLabel(t("talk.micTip"))
+        // macOS's own dictation, into the message box.
+        p.onPress = { [weak self] in
+            guard let self, let w = self.window else { return }
+            w.makeFirstResponder(self.field)
+            NSApp.sendAction(Selector(("startDictation:")), to: nil, from: self)
+        }
+        return p
+    }
+
+    private func rebuild() { sig = ""; if let st = desk?.current { update(st, force: true) } }
+
+    func add(pictures urls: [URL]) {
+        pictures = Array((pictures + urls).prefix(6))
+        log.append("pictures \(pictures.count)")
+        rebuild()
+    }
+
+    /// The person's words to the lead (Return, or Send).
+    func send(_ text: String) {
+        let v = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (!v.isEmpty || !pictures.isEmpty), !sending, let hub else { return }
+        if replying { desk?.host?.toast(t("talk.waitForReply")); return }
+        sending = true
+        log.append("say \(v.prefix(40))")
+        var body: [String: Any] = ["text": v]
+        if !pictures.isEmpty { body["pictures"] = pictures.map(\.path) }
+        hub.post("/api/talk/say", body) { [weak self] code, j in
+            guard let self else { return }
+            self.sending = false
+            if code == 200 {
+                self.field.stringValue = ""
+                self.field.invalidateIntrinsicContentSize()
+                self.pictures = []
+                self.log.append("said")
+                if let tk = j["talk"] as? [String: Any], let st = self.desk?.current { self.talk = tk; self.works = st.works }
+            } else { self.desk?.host?.toast(j["error"] as? String ?? "\(code)"); self.log.append("say refused \(code)") }
+            self.rebuild()
+        }
+        rebuild()
+    }
+
+    func stop() {
+        log.append("stop")
+        hub?.post("/api/talk/stop", [:]) { _, _ in }
+    }
+
+    func endTalk() {
+        log.append("end")
+        hub?.post("/api/talk/end", [:]) { [weak self] code, j in
+            guard let self else { return }
+            if code == 200 { self.log.append("ended"); self.desk?.host?.toast(t("talk.endedToast")) } else { self.desk?.host?.toast(j["error"] as? String ?? "\(code)") }
+        }
+    }
+
+    // MARK: what came out
+
+    private func sideRows() -> [NSView] {
+        var out: [NSView] = [vstack([fixedLabel(t("talk.cameOut"), Fonts.pt(17, .bold), "tx"), DK.text(t("talk.cameOutSub"), 12.5, "tx2")], spacing: 4)]
+        let kinds = ["decided", "work", "open"]
+        if open && items.isEmpty { out.append(DK.text(t("talk.nothingYet"), 13, "tx3")) }
+        for k in kinds {
+            let its = items.filter { $0["kind"] as? String == k }
+            if its.isEmpty { continue }
+            var parts: [NSView?] = [DK.caps("\(DeskTalkPage.word(k)) \u{00B7} \(its.filter { !($0["struck"] as? Bool ?? false) }.count)", DeskTalkPage.tone(k))]
+            for (n, i) in its.enumerated() {
+                if n > 0 { let s = Box(fill: "sep"); s.heightAnchor.constraint(equalToConstant: 1).isActive = true; parts.append(s) }
+                parts += itemViews(i)
+            }
+            let card = DK.card(parts, spacing: 10, fill: k == "open" ? "you-t" : "sheet", ring: k == "open" ? nil : "sheet-ring", radius: 14, pad: 16)
+            rows["card:\(k)"] = card
+            out.append(card)
+        }
+        out.append(whoCard())
+        return out
+    }
+
+    private func itemViews(_ i: [String: Any]) -> [NSView?] {
+        let id = i["id"] as? String ?? "", k = i["kind"] as? String ?? ""
+        let struck = i["struck"] as? Bool ?? false
+        var v: [NSView?] = []
+        if editing == id {
+            let f = DeskWrapField(t("talk.placeholder"), value: i["text"] as? String ?? "")
+            f.font = Fonts.pt(14)
+            f.onSubmit = { [weak self] s in self?.itemAct(id, "edit", text: s) }
+            editField = f
+            let box = boxed(f, fill: "input", ring: "sep", radius: 8, insets: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10))
+            box.ringsOnFocus = true
+            let save = DK.button(t("talk.save"), .primary, big: false) { [weak self, weak f] in self?.itemAct(id, "edit", text: f?.stringValue ?? "") }
+            let cancel = DK.button(t("talk.cancel"), .normal, big: false) { [weak self] in self?.editing = nil; self?.rebuild() }
+            buttons["editSave:\(id)"] = save
+            v.append(box)
+            v.append(hstack([save, cancel, spring()], spacing: 8))
+            DispatchQueue.main.async { [weak self, weak f] in if let f { self?.window?.makeFirstResponder(f) } }
+            return v
+        }
+        if k == "work", let wk = i["work"] as? [String: Any] {
+            let w = works.first { $0.id == wk["id"] as? String }
+            let project = wk["projectName"] as? String ?? "", title = wk["title"] as? String ?? ""
+            let working = w?.working ?? false
+            v.append(DK.leadRow(working ? DK.live(8) : DeskTalkPage.dot(TalkColor.other, 8), project: project, title: struck ? "" : title, rest: [spring()], titleInset: working ? 26 : 18))
+            if struck { v.append(struckLabel(i, 13, maxW: DeskTalkPage.sideW - 40)) }
+            if let w, w.working, let m = (w.raw["model"] as? [String: Any])?["name"] as? String {
+                let fam = DeskTalkPage.family(m)
+                let a = NSMutableAttributedString(string: m, attributes: [.font: Fonts.pt(12.5, .semibold), .foregroundColor: Design.color("tx2")])
+                a.append(NSAttributedString(string: " " + t("talk.building", ["time": DK.longAgo(w.startedAt)]), attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx2")]))
+                let l = label("", Fonts.pt(12.5)); l.attributedStringValue = a
+                v.append(hstack([DeskTalkPage.dot(TalkColor.of(fam), 7), l, spring()], spacing: 7))
+            } else if let w { v.append(label(w.raw["fromTalk"] as? Bool == true && !w.working && w.sessions.isEmpty ? t("talk.notStarted") : w.line, Fonts.pt(12.5), "tx2", lines: 0)) }
+            if (w?.total ?? 0) == 0 { v.append(hstack([DK.dashTag(t("talk.noDoneWhenYet")), spring()], spacing: 0)) }
+        } else {
+            v.append(struckLabel(i, 14, maxW: DeskTalkPage.sideW - 40))
+        }
+        if k == "decided" && !struck {
+            if i["saved"] is [String: Any] { v.append(hstack([fixedLabel("\u{2713} " + t("talk.savedAsDecision"), Fonts.pt(12.5, .semibold), "ok"), spring()], spacing: 0)) } else {
+                let b = DK.button(t("talk.saveAsDecision"), .normal, big: false) { [weak self] in self?.itemAct(id, "save") }
+                buttons["save:\(id)"] = b
+                v.append(hstack([b, spring()], spacing: 0))
+            }
+        }
+        if k == "open" && !struck {
+            let b = DK.button(t("talk.keepTalking"), .normal) { [weak self] in self?.keepTalking(i["text"] as? String ?? "") }
+            buttons["keep:\(id)"] = b
+            v.append(hstack([b, spring()], spacing: 0))
+        }
+        let from = i["from"] as? [String: Any] ?? [:]
+        let fromWords = t("talk.fromModelAt", ["model": from["model"] as? String ?? leadName, "time": DeskTalkPage.hm(from["at"] as? String ?? i["at"] as? String)])
+        let edit = DK.button(t("talk.edit"), .link, big: false) { [weak self] in self?.editing = id; self?.rebuild() }
+        let strike = DK.button(t(struck ? "talk.bringBack" : "talk.strike"), .link, big: false) { [weak self] in self?.itemAct(id, struck ? "keep" : "strike") }
+        buttons["edit:\(id)"] = edit
+        buttons[struck ? "bringBack:\(id)" : "strike:\(id)"] = strike
+        v.append(hstack([DeskTalkPage.dot(TalkColor.of(from["family"] as? String), 7), fixedLabel(fromWords, Fonts.pt(12), "tx3"), spring(), struck ? nil : edit, strike], spacing: 6))
+        return v
+    }
+
+    func keepTalking(_ text: String) {
+        log.append("keep talking")
+        field.stringValue = text
+        field.invalidateIntrinsicContentSize()
+        window?.makeFirstResponder(field)
+        field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
+        needsLayout = true
+    }
+
+    func itemAct(_ id: String, _ action: String, text: String? = nil) {
+        log.append("item \(action) \(id)")
+        var body: [String: Any] = ["id": id, "action": action]
+        if let text { body["text"] = text }
+        hub?.post("/api/talk/item", body) { [weak self] code, j in
+            guard let self else { return }
+            if code == 200 {
+                self.log.append("item \(action) done")
+                if action == "edit" { self.editing = nil }
+                if action == "save" { self.desk?.host?.toast(t("talk.savedToast")) }
+                if let tk = j["talk"] as? [String: Any] { self.talk = tk }
+                self.rebuild()
+            } else { self.desk?.host?.toast(j["error"] as? String ?? "\(code)") }
+        }
+    }
+
+    private func whoCard() -> NSView {
+        func row(_ dot: NSView, _ what: String, _ model: String?) -> NSView {
+            hstack([dot, yields(label(what, Fonts.pt(13.5), "tx")), model.map { fixedLabel($0, Fonts.pt(13, .semibold), "tx") }], spacing: 10)
+        }
+        var parts: [NSView?] = [DK.caps(t("talk.whoIsOnWhat"), "tx2")]
+        for w in talk["who"] as? [[String: Any]] ?? [] {
+            let fam = w["family"] as? String, m = w["model"] as? String
+            switch w["what"] as? String ?? "" {
+            case "lead": parts.append(row(DeskTalkPage.dot(TalkColor.of(fam), 8), t("talk.talkingWithYou"), m))
+            case "checker": parts.append(row(DeskTalkPage.dot(TalkColor.of(fam), 8), t("talk.checker"), m))
+            default:
+                let live = w["working"] as? Bool ?? false
+                parts.append(row(live ? DK.live(7) : DeskTalkPage.dot(TalkColor.of(fam), 8), "\(w["project"] as? String ?? "") \u{00B7} \(w["title"] as? String ?? "")", m))
+            }
+        }
+        parts.append(DK.text(t("talk.whoNote"), 12, "tx3"))
+        let c = DK.card(parts, spacing: 10, fill: "sheet", ring: "sheet-ring", radius: 14, pad: 16)
+        rows["who"] = c
+        return c
+    }
+
+    // MARK: small things
+
+    static func dot(_ c: NSColor, _ side: CGFloat) -> Box {
+        let d = Box(radius: side / 2)
+        d.rawFill = c
+        d.translatesAutoresizingMaskIntoConstraints = false
+        d.widthAnchor.constraint(equalToConstant: side).isActive = true
+        d.heightAnchor.constraint(equalToConstant: side).isActive = true
+        return d
+    }
+    static func pin(_ v: NSView, in p: NSView) {
+        v.translatesAutoresizingMaskIntoConstraints = false
+        p.addSubview(v)
+        NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: p.leadingAnchor), v.trailingAnchor.constraint(equalTo: p.trailingAnchor), v.topAnchor.constraint(equalTo: p.topAnchor), v.bottomAnchor.constraint(equalTo: p.bottomAnchor)])
+    }
+    static func word(_ k: String) -> String { k == "decided" ? t("talk.decided") : k == "work" ? t("talk.becameWork") : t("talk.stillOpen") }
+    static func tone(_ k: String) -> String { k == "decided" ? "ok" : k == "work" ? "work" : "you" }
+    static func family(_ name: String) -> String {
+        let s = name.lowercased()
+        for f in ["opus", "fable", "sonnet", "haiku"] where s.contains(f) { return f }
+        return "other"
+    }
+    static func hm(_ iso: String?) -> String {
+        guard let d = When.date(iso) else { return "" }
+        let f = DateFormatter(); f.dateFormat = "HH:mm"
+        return f.string(from: d)
+    }
+    static func day(_ iso: String?) -> String {
+        guard let d = When.date(iso) else { return "" }
+        let f = DateFormatter()
+        if Calendar.current.isDateInToday(d) { f.dateFormat = "HH:mm"; return t("talk.todayAt", ["time": f.string(from: d)]) }
+        f.dateFormat = "EEE d MMM, HH:mm"
+        return f.string(from: d)
+    }
+}
