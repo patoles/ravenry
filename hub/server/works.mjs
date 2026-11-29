@@ -56,7 +56,7 @@ import path from 'node:path';
 import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
 import * as gates from './gates.mjs';
 import * as proofs from './proofs.mjs';
-import { derive, checksOf, oneLine, hm } from './planfmt.mjs';
+import { derive, checksOf, oneLine, hm, fromTalk } from './planfmt.mjs';
 import * as side from './sidebar.mjs';
 import { busyWords } from './nowline.mjs';
 
@@ -224,10 +224,12 @@ export function build(projects, { gatesFor = gates.forPlan, freeze = gates.freez
         dirty = true;
       }
       // Its checks frozen once (a plan started before the ledger kept them).
-      if (!g || !Array.isArray(g.checks)) { try { if (freeze(file, o)) dirty = true; } catch (e) { console.error('works: freeze:', e.message); } }
+      // Made in a talk with no done-when yet: frozen only once its plan has some (docs/TALK.md).
+      if ((!g || !Array.isArray(g.checks)) && !(fromTalk(o) && !checksOf(o).length)) { try { if (freeze(file, o)) dirty = true; } catch (e) { console.error('works: freeze:', e.message); } }
       const item = { rec, o, g: gatesFor(file, o), pre };
       here.push(item);
-      if (!active && !isDone(pre.state)) active = item;
+      // One made in a talk and not started never takes the project's session.
+      if (!active && !isDone(pre.state) && !fromTalk(o)) active = item;
     }
     // Follow each session: its session id once seen, its tab after a move,
     // the fresh session of its hand-off.
@@ -341,6 +343,7 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
     else if (gated && gated.failed && !working) line = `The checker failed ${gated.failed} of ${gated.total}: ${gated.checks.find((c) => c.frozen && c.state === 'failed').text}`;
     else if (d.state === 'stopped') line = `Stopped at step ${d.current} of ${d.total}`;
     else if (d.state === 'paused') line = `Paused at step ${d.current} of ${d.total}`;
+    else if (fromTalk(o) && !live.length) line = 'Not started: made in a talk, with no done-when yet';
     else if (cur) line = `${working ? 'Step' : 'Idle at step'} ${cur.n} of ${d.total}: ${cur.text}`;
     else line = 'Every step is done';
     const sessions = rec.sessions.map((e) => {
@@ -356,7 +359,7 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
     const waitsId = w ? titles.get(`${p.id}\0${w}`) || [...titles.entries()].find(([k]) => k.endsWith(`\0${w}`))?.[1] || null : null;
     out.push({
       id: rec.id, project: p.id, projectName: p.name, title: o.title, outcome: o.goal || null,
-      started: o.started || null, startedAt: d.startedAt || null, how: rec.how, createdAt: rec.createdAt,
+      started: o.started || null, startedAt: d.startedAt || null, how: rec.how, createdAt: rec.createdAt, fromTalk: fromTalk(o),
       state, line, working,
       plan: { title: o.title, state: d.state, current: d.current, total: d.total, lastAt: d.lastAt },
       checks: withBack(gated ? gated.checks : pv.checks, bv), proven: gated ? gated.proven : j.proven, total: gated ? gated.total : j.total, allProven: gated ? gated.allProven : j.allProven,

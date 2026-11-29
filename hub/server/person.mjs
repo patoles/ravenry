@@ -98,6 +98,13 @@ export const ROUTES = [
   { m: 'POST', p: '/api/works/accept', c: P, what: 'accept a piece of work', why: 'Accepting says the work is done as the person asked; an agent would accept its own work.' },
   { m: 'POST', p: '/api/works/reopen', c: P, what: 'reopen a piece of work', why: 'Taking an Accept back is the person\'s call.' },
   { m: 'POST', p: '/api/works/make', c: P, what: 'make a session a piece of work', why: 'The done-when checks it is held to are the person\'s; an agent would set its own.' },
+  // Talk (server/talk.mjs, docs/TALK.md)
+  { m: 'POST', p: '/api/talk/say', c: P, what: 'talk to the lead', why: 'It starts a model run of the lead on the person\'s machine and account, in the person\'s words.' },
+  { m: 'POST', p: '/api/talk/model', c: P, what: 'switch the lead\'s model', why: 'Which model answers the person, on their account, is the person\'s call.' },
+  { m: 'POST', p: '/api/talk/stop', c: P, what: 'stop the lead\'s reply', why: 'The person stops the reply they asked for.' },
+  { m: 'POST', p: '/api/talk/end', c: P, what: 'end the talk', why: 'Ending a talk drops its thread for good.' },
+  { m: 'POST', p: '/api/talk/item', c: P, what: 'edit, strike or save what came out of a talk', why: 'What came out of a talk is the person\'s record; Save as a decision puts it in the ledger every agent follows.' },
+  { m: 'POST', p: '/api/talk/note', c: O, why: 'The lead marks what came out of a talk (`ravenry talk note`): only with its running turn\'s token and from the process tree that carries its turn\'s mark (403 otherwise). A Decided item stays out of the decisions ledger until the person saves it; a Work item is a plan with no done-when, not started.' },
   // Proofs (server/proofs.mjs, docs/CHECKER.md)
   { m: 'POST', p: '/api/works/proof', c: O, why: 'The checker of a piece of work records a proof of one of its checks (`ravenry proof`): a record the person reads beside the worker\'s lines, and nothing is accepted, merged or run. Only the pane named that piece of work\'s checker may send it (403 otherwise), never a pane of its own sessions.' },
   { m: 'POST', p: '/api/works/prove', c: P, what: 'prove a check by hand or say it is not right', why: 'Proven by me and Not right are the person\'s word on a check; an agent would prove its own work.' },

@@ -235,6 +235,12 @@ session's review comments and the agent's replies).
 | `/api/pages/run` | person | Judged (ambiguous): it puts a command in front of the person to approve as if they pressed the button (an agent asks with `ravenry approve` instead). |
 | `/api/decisions/record` | open | An agent records the person's words verbatim (`ravenry decide`): it counts at once, marked with the pane and session that recorded it, and the person is told at once and can undo it for a minute, or edit or remove it any time. |
 | `/api/brief/tick` | person | Ticking a task says it is done: the person's call, as a page's box is. |
+| `/api/talk/say` | person | It starts a model run of the lead on the person's machine and account, in the person's words. |
+| `/api/talk/model` | person | Which model answers the person, on their account, is the person's call. |
+| `/api/talk/stop` | person | The person stops the reply they asked for. |
+| `/api/talk/end` | person | Ending a talk drops its thread for good. |
+| `/api/talk/item` | person | What came out of a talk is the person's record; Save as a decision puts it in the ledger every agent follows. |
+| `/api/talk/note` | open | The lead marks what came out of a talk (`ravenry talk note`, docs/TALK.md): only with its running turn's token and from the process tree that carries its turn's mark (403 otherwise). A Decided item stays out of the decisions ledger until the person saves it; a Work item is a plan with no done-when, not started. |
 | `/api/desk/next` | open | A session says what the person does next (`ravenry next`): one line shown on the Desk under Needs you next, and nothing runs. Only the pane of a session on the board may send it, for that session (403 otherwise). |
 | `GET /api/works/proof/show` | open | The worker a failed check was sent back to reads that proof whole (`ravenry proof show`, docs/CHECKER.md step 5): only from a pane of that piece of work's own sessions or its checker (403 otherwise), and from outside every pane only the person. It reads one record and changes nothing. |
 | `/api/works/proof` | open | The checker of a piece of work records a proof of one of its done-when checks (`ravenry proof`, docs/CHECKER.md): a record the person reads beside the worker's lines; nothing is accepted, merged or run. Only the pane named that piece of work's checker may send it (403 otherwise), never a pane of its own sessions. |

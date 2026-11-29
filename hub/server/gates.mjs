@@ -117,6 +117,17 @@ export function freezeChecks(file, plan) {
   return true;
 }
 
+// A piece of work made in a talk (docs/TALK.md): nothing frozen at its
+// start, since it has no done-when yet; its checks are frozen the first time
+// its plan has some (server/works.mjs build).
+export function thawChecks(file, plan) {
+  const e = entry(file, plan);
+  if (!e || !Array.isArray(e.checks) || e.checks.length) return false;
+  delete e.checks;
+  save();
+  return true;
+}
+
 // The person accepted the piece of work over this plan (server/works.mjs,
 // POST /api/works/accept, a person-only route like every write here).
 export function recordAccept(file, plan, { by = 'board' } = {}) {

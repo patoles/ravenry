@@ -8,7 +8,7 @@
 import path from 'node:path';
 
 import { writeBriefSafe, readBrief } from './brief.mjs';
-import { parsePlanBlock, planMarkdown, insertPlan, editPlan, findPlanBlock, stepFromDraft, RULES_LINE, derive, gatesOf, oneLine, hm, stamp } from './planfmt.mjs';
+import { parsePlanBlock, planMarkdown, insertPlan, editPlan, findPlanBlock, stepFromDraft, RULES_LINE, TALK_LINE, derive, gatesOf, oneLine, hm, stamp } from './planfmt.mjs';
 import * as gates from './gates.mjs';
 
 // The rules for running a plan, as the session reads them. No single quote,
@@ -61,9 +61,9 @@ export function planFromDraft(d, { started = stamp(), old = null } = {}) {
     state: null,
     stateAt: null,
     rules: RULES_LINE,
-    meta: old ? old.meta : [],
+    meta: old ? old.meta : d.mode === 'talk' ? [TALK_LINE] : [],
     steps,
-    log: old ? [...old.log, { at: hm(), text: 'Changed the plan, after you checked the steps' }] : [{ at: hm(), text: d.mode === 'session' ? 'Made a piece of work from a running session, with the done-when checks you wrote on the Desk' : d.mode === 'own' ? 'Started from the plan you wrote, after you checked the steps' : 'Started from your words, after you checked the steps' }],
+    log: old ? [...old.log, { at: hm(), text: 'Changed the plan, after you checked the steps' }] : [{ at: hm(), text: d.mode === 'talk' ? `Made in a talk${d.talkModel ? ` with ${oneLine(d.talkModel)}` : ''}, with no done-when yet` : d.mode === 'session' ? 'Made a piece of work from a running session, with the done-when checks you wrote on the Desk' : d.mode === 'own' ? 'Started from the plan you wrote, after you checked the steps' : 'Started from your words, after you checked the steps' }],
   };
 }
 

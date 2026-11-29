@@ -814,6 +814,10 @@ func hubCall(method, path string, body any, out any) error {
 	req, _ := http.NewRequest(method, u+path, rd)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Ravenry", "1")
+	// The lead in Talk (hub/server/talk.mjs): its turn's token, which only that turn's process is given.
+	if tk := os.Getenv("RAVENRY_TALK_TOKEN"); tk != "" {
+		req.Header.Set("X-Ravenry-Talk", tk)
+	}
 	res, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
 	if err != nil {
 		return errHubDown{u}

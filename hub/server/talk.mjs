@@ -1,0 +1,458 @@
+// Talk (docs/TALK.md): a lead the person converses with, which does no work
+// itself and shows which model answers. What comes out of it (decided, new
+// work, still open) is kept; the thread is not.
+//
+// - Each message is one print-mode turn of the lead's assistant, resumed on
+//   the same assistant session (server/talkrunners.mjs), started by the hub
+//   in the lead's own folder (<RAVENRY_HOME>/talk/lead), never a project's.
+//   Its process carries RAVENRY_PANE=talk-<turn>: `ravenryd peer` then
+//   judges it, and everything it starts, as not the person (server/person.mjs).
+// - Every reply carries the model that answered, read from the assistant's
+//   own stream. A model switch is a divider in the thread; the next reply
+//   says it read the whole talk first.
+// - What comes out: `ravenry talk note decided|work|open` from the lead's
+//   turn only (its token, and its mark when ravenryd can judge the caller),
+//   each item tied to the reply that produced it. The person edits, strikes
+//   or saves them (POST /api/talk/item).
+// - The thread lives while the talk is open (talk.json, so a restart keeps
+//   it); End talk drops it, and Claude Code's own transcript of it. The
+//   items stay, listed as past talks' outcomes.
+//
+// talk.json (mode 0600): { version, lead: { assistant, model }, open: null |
+// { id, startedAt, messages, session: { assistant, id }, switched }, items,
+// talks: [{ id, startedAt, endedAt }] }.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
+import * as runners from './talkrunners.mjs';
+import { modelName } from './models.mjs';
+
+export const DIR = path.join(RAVENRY_HOME, 'talk');
+export const FILE = path.join(DIR, 'talk.json');
+export const LEAD = path.join(DIR, 'lead');
+export const PICS = path.join(DIR, 'pics');
+export const TURN_MS = 5 * 60 * 1000;
+export const MAX_SAY = 8000;
+export const MAX_ITEM = 600;
+export const KINDS = ['decided', 'work', 'open'];
+const MAX_PICS = 6;
+const PIC_BYTES = 15 * 1024 * 1024;
+const PIC_EXT = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic'];
+const MAX_TALKS = 40;
+const SANDBOX = '/usr/bin/sandbox-exec';
+
+let data = null;
+let turn = null;
+let deps = {
+  binOf: (k) => runners.binOf(k),
+  installed: () => runners.installed(),
+  ravenryd: () => null,
+  hubUrl: () => null,
+  onChange: () => {},
+  deskText: () => '',
+  denyDirs: () => [],
+  sandboxProfile: null,
+  createWork: null,
+  saveDecision: null,
+  log: (s) => console.log(`talk: ${s}`),
+};
+export function init(d) { deps = { ...deps, ...d }; }
+
+const newId = (p) => p + crypto.randomBytes(5).toString('hex');
+const iso = () => new Date().toISOString();
+const oneLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+const fail = (status, message) => { const e = new Error(message); e.status = status; return e; };
+
+function blank() { return { version: 1, lead: { ...runners.DEFAULT }, open: null, items: [], talks: [] }; }
+
+function load() {
+  if (data) return data;
+  try {
+    const j = JSON.parse(fs.readFileSync(FILE, 'utf8'));
+    data = { ...blank(), ...j, lead: { ...runners.DEFAULT, ...(j.lead || {}) }, items: Array.isArray(j.items) ? j.items : [], talks: Array.isArray(j.talks) ? j.talks : [] };
+  } catch { data = blank(); }
+  // A reply that was coming when the hub stopped never comes now.
+  for (const m of (data.open && data.open.messages) || []) if (m.partial) { m.partial = false; if (!m.text) m.error = 'Ravenry restarted before the reply came.'; }
+  return data;
+}
+
+function save() {
+  const d = load();
+  try {
+    assertDataWrite(FILE);
+    fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
+    const tmp = FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(d, null, 2) + '\n', { mode: 0o600 });
+    fs.chmodSync(tmp, 0o600);
+    fs.renameSync(tmp, FILE);
+  } catch (e) { console.error('talk:', e.message); }
+}
+
+let changeAt = 0;
+let changeTimer = null;
+// The state again, at most every 400 ms while a reply streams.
+function changed(now = false) {
+  if (now || Date.now() - changeAt > 400) { changeAt = Date.now(); clearTimeout(changeTimer); changeTimer = null; deps.onChange(); return; }
+  if (!changeTimer) changeTimer = setTimeout(() => { changeTimer = null; changeAt = Date.now(); deps.onChange(); }, 400);
+}
+
+// ------------------------------------------------------------ the lead
+
+/** The model as the chip says it: the last reply's name when it is of the model asked for, else the alias's. */
+function leadName(d = load()) {
+  const { assistant, model } = d.lead;
+  const replies = ((d.open && d.open.messages) || []).filter((m) => m.kind === 'reply' && m.model && m.model.name && m.assistant === assistant);
+  const last = replies[replies.length - 1];
+  if (last && (assistant !== 'claude' || runners.familyOf(last.model.id || last.model.name) === runners.familyOf(model))) return last.model.name;
+  const named = d.items.filter((i) => i.from && i.from.assistant === assistant && i.from.model && runners.familyOf(i.from.modelId || i.from.model) === runners.familyOf(model)).pop();
+  if (named && assistant === 'claude') return named.from.model;
+  return runners.modelSaid(assistant, model);
+}
+
+/** Its short words for the lead (docs/TALK.md section 1). */
+export function systemPrompt() {
+  return [
+    "You are the lead in Ravenry's Talk. The person talks things through with you here. You do no work yourself: you never edit files, build, run their projects or start sessions. Workers do that, in pieces of work the person starts. You read, think and answer.",
+    'You can read the Desk: `ravenry talk desk` (the pieces of work, their states and models) and `ravenry decisions --all-projects` (the person\'s decisions, in their own words). You may read files to answer.',
+    'Mark what comes out of the talk as it comes, each in one or two plain sentences:',
+    '- `ravenry talk note decided "..."` when the person settles something;',
+    '- `ravenry talk note work --project NAME "..."` when something should become a piece of work (made with no done-when yet; add --title "a few words");',
+    '- `ravenry talk note open "..."` for a question left open.',
+    'Mark only what the person decided or asked for; the person keeps or strikes each one. Never record a decision any other way.',
+    'Answer briefly, as a colleague would say it: plain sentences, no headings.',
+  ].join('\n');
+}
+
+function said(m) {
+  if (m.kind === 'you') return `The person: ${m.text}`;
+  if (m.kind === 'reply' && m.text) return `${(m.model && m.model.name) || 'The lead'}: ${m.text}`;
+  if (m.kind === 'switch') return `(The person switched to ${m.to.name}.)`;
+  return null;
+}
+
+/** A turn's prompt: on a new session, the Desk (and, after a switch of assistant, the talk so far), then the message. */
+export function promptOf(t, msg, { first = false, withSystem = false, desk = '' } = {}) {
+  const pics = (msg.pictures || []).map((p) => `They attached a picture: ${p.path} (look at it).`);
+  const out = [];
+  if (withSystem) out.push(systemPrompt(), '');
+  if (first) {
+    if (desk) out.push('The Desk now:', desk, '');
+    const before = t.messages.filter((m) => m !== msg && m.id !== msg.id && !m.partial).map(said).filter(Boolean);
+    if (before.length) out.push('The talk so far:', ...before, '');
+  }
+  out.push(first ? 'The person says:' : '', msg.text, ...pics);
+  return out.filter((x, i) => x !== '' || i > 0).join('\n').trim();
+}
+
+function sandboxed() { return process.platform === 'darwin' && process.env.RAVENRY_TALK_SANDBOX !== '0' && fs.existsSync(SANDBOX) && typeof deps.sandboxProfile === 'function'; }
+
+// The `ravenry` the lead types: a link in its own folder, first on its PATH.
+function binDir() {
+  const rd = deps.ravenryd();
+  const dir = path.join(LEAD, '.bin');
+  if (!rd) return null;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const link = path.join(dir, 'ravenry');
+    let cur = null;
+    try { cur = fs.readlinkSync(link); } catch { /* none */ }
+    if (cur !== rd) { try { fs.unlinkSync(link); } catch { /* none */ } fs.symlinkSync(rd, link); }
+    return dir;
+  } catch (e) { console.error('talk: bin:', e.message); return null; }
+}
+
+function startTurn(t, msg) {
+  const d = load();
+  const { assistant, model } = d.lead;
+  const replyId = newId('m');
+  const reply = { id: replyId, kind: 'reply', text: '', at: iso(), partial: true, assistant, model: { id: model, name: runners.modelSaid(assistant, model), family: runners.familyOf(model) }, ...(t.switched ? { note: 'read the whole talk first' } : {}) };
+  t.messages.push(reply);
+  const bin = deps.binOf(assistant);
+  if (!bin) {
+    reply.partial = false;
+    reply.error = `${runners.views({}).find((x) => x.id === assistant)?.name || assistant} is not on this Mac, so nobody answered. Pick another in Talking with.`;
+    save(); changed(true);
+    return;
+  }
+  const resume = t.session && t.session.assistant === assistant ? t.session.id : null;
+  const first = !resume;
+  const newSession = assistant === 'claude' && !resume ? crypto.randomUUID() : null;
+  const prompt = promptOf(t, msg, { first, withSystem: first && assistant !== 'claude', desk: first ? safe(() => deps.deskText(), '') : '' });
+  fs.mkdirSync(LEAD, { recursive: true, mode: 0o700 });
+  const c = runners.commandOf(assistant, { bin, dir: LEAD, model, session: resume, newSession, system: systemPrompt(), minutes: TURN_MS / 60000 });
+  try { runners.writeFiles(c); } catch (e) { console.error('talk: files:', e.message); }
+  const id = newId('tt');
+  const token = crypto.randomBytes(24).toString('base64url');
+  const bd = binDir();
+  const env = { ...process.env, ...c.env, PATH: `${bd ? bd + ':' : ''}${process.env.PATH || '/usr/bin:/bin'}`, RAVENRY_PANE: `talk-${id}`, RAVENRY_TALK_TOKEN: token, RAVENRY_TALK: '1' };
+  delete env.RAVENRY_SOCKET;
+  const hub = deps.hubUrl();
+  if (hub) env.RAVENRY_HUB_URL = hub;
+  let argv = c.promptArg ? [...c.argv, prompt] : c.argv.slice();
+  if (c.sandbox === 'ravenry' && sandboxed()) {
+    const profile = deps.sandboxProfile({ deny: [...deps.denyDirs(), RAVENRY_HOME, ...(c.sandboxDirs || [])], files: c.sandboxFiles || [], allow: [LEAD] });
+    argv = [SANDBOX, '-p', profile, ...argv];
+  }
+  const acc = { text: '', parts: [], model: null, session: null, error: null };
+  let child;
+  try { child = spawn(argv[0], argv.slice(1), { cwd: LEAD, env, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { acc.error = `It did not start: ${e.message}`; }
+  turn = { id, token, child, replyId, talk: t.id, assistant, model, startedAt: Date.now(), acc, newSession, stopped: null, transcript: c.transcript || null };
+  deps.log(`${t.id}: a reply from ${assistant}, ${model || 'its default'}${resume ? ', resumed' : ', a new session'}`);
+  if (!child) return endTurn(turn, null, null);
+  const me = turn;
+  child.stdin.on('error', () => {});
+  child.stdin.end(c.promptArg ? '' : prompt);
+  let buf = '';
+  let errText = '';
+  child.stdout.on('data', (b) => {
+    buf += b;
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl);
+      buf = buf.slice(nl + 1);
+      let e = null;
+      try { e = JSON.parse(line); } catch { continue; }
+      const had = acc.model;
+      const said = runners.readLine(c.format, e, acc);
+      if (turn !== me) continue;
+      // The model as soon as the stream names it (Claude Code's init line), so a note made before the words says it.
+      if (acc.model !== had) { setModel(reply, acc.model); changed(); }
+      if (said) { reply.text = runners.replyOf(acc); changed(); }
+    }
+  });
+  child.stderr.on('data', (b) => { errText = (errText + b).slice(-2000); });
+  child.on('error', (e) => { acc.error = `It did not start: ${e.message}`; });
+  me.timer = setTimeout(() => { if (turn === me) { me.stopped = 'It took over 5 minutes, so it was stopped.'; kill(me); } }, TURN_MS);
+  child.on('close', (code, sig) => { if (!acc.error && code !== 0 && !runners.replyOf(acc)) acc.error = oneLine(errText).slice(-300) || (sig ? `It was stopped (${sig}).` : `It ended with exit ${code}.`); endTurn(me, code, sig); });
+}
+
+function safe(fn, dflt) { try { return fn(); } catch { return dflt; } }
+
+function setModel(m, id) {
+  if (!id) return;
+  const name = modelName(id);
+  if (name) m.model = { id: String(id), name, family: runners.familyOf(id) };
+}
+
+function kill(t) {
+  try { t.child.kill('SIGTERM'); } catch { /* gone */ }
+  setTimeout(() => { try { t.child.kill('SIGKILL'); } catch { /* gone */ } }, 3000).unref();
+}
+
+function endTurn(me, code, sig) {
+  clearTimeout(me.timer);
+  if (turn !== me) return;
+  turn = null;
+  const d = load();
+  const t = d.open && d.open.id === me.talk ? d.open : null;
+  if (!t) return;
+  const reply = t.messages.find((m) => m.id === me.replyId);
+  if (!reply) return;
+  reply.partial = false;
+  reply.text = runners.replyOf(me.acc);
+  reply.at = iso();
+  setModel(reply, me.acc.model);
+  if (me.stopped) reply.error = me.stopped;
+  else if (!reply.text) reply.error = me.acc.error || 'It said nothing.';
+  else if (me.acc.error && code !== 0) reply.error = me.acc.error;
+  // The session to resume: the one its stream named, else the one Claude Code was given.
+  const sid = me.acc.session || (me.newSession && reply.text ? me.newSession : null);
+  if (sid) t.session = { assistant: me.assistant, id: sid, transcript: me.transcript ? me.transcript(sid) : null };
+  if (reply.text) t.switched = false;
+  // Its items say the model that answered.
+  for (const it of d.items) if (it.from && it.from.reply === reply.id) { it.from.model = reply.model.name; it.from.modelId = reply.model.id; it.from.family = reply.model.family; }
+  deps.log(`${t.id}: ${reply.error ? `no reply (${reply.error})` : `${reply.model.name} answered, ${reply.text.length} characters`}`);
+  save();
+  changed(true);
+}
+
+// ------------------------------------------------------------ the person's
+
+/** The person says something: a talk opens when none is, and the lead's reply starts. */
+export function say(text, { pictures = [] } = {}) {
+  const words = String(text == null ? '' : text).trim();
+  if (!words && !(pictures || []).length) throw fail(400, 'Say something first.');
+  if (Buffer.byteLength(words) > MAX_SAY) throw fail(400, `${MAX_SAY} bytes at most.`);
+  if (turn) throw fail(409, 'Wait for its reply, or stop it.');
+  if (!Array.isArray(pictures) || pictures.length > MAX_PICS) throw fail(400, `${MAX_PICS} pictures at most.`);
+  const d = load();
+  if (!d.open) d.open = { id: newId('t'), startedAt: iso(), messages: [], session: null, switched: false };
+  const t = d.open;
+  const msg = { id: newId('m'), kind: 'you', text: words, at: iso() };
+  const pics = [];
+  for (const p of pictures) pics.push(keepPicture(t, p));
+  if (pics.length) msg.pictures = pics;
+  t.messages.push(msg);
+  startTurn(t, msg);
+  save();
+  changed(true);
+  return view();
+}
+
+function keepPicture(t, p) {
+  const abs = path.resolve(String(p || ''));
+  const ext = path.extname(abs).toLowerCase();
+  if (!PIC_EXT.includes(ext)) throw fail(415, 'Only pictures: PNG, JPEG, GIF, WebP or HEIC.');
+  let st;
+  try { st = fs.statSync(abs); } catch { throw fail(404, `No such picture: ${path.basename(abs)}.`); }
+  if (!st.isFile() || st.size > PIC_BYTES) throw fail(413, 'A picture of 15 MB at most.');
+  const dir = path.join(PICS, t.id);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const to = path.join(dir, `${newId('p')}${ext}`);
+  fs.copyFileSync(abs, to);
+  fs.chmodSync(to, 0o600);
+  return { name: path.basename(abs), path: to };
+}
+
+/** The next reply's assistant and model; a divider in the thread when a talk is open. */
+export function setModel_(assistant, model) {
+  const d = load();
+  const k = assistant || d.lead.assistant;
+  if (!runners.IDS.includes(k)) throw fail(400, 'No such assistant.');
+  const inst = deps.installed();
+  if (!inst[k]) throw fail(409, `${runners.views({}).find((x) => x.id === k)?.name || k} is not on this Mac.`);
+  const m = model === undefined ? (k === d.lead.assistant ? d.lead.model : k === 'claude' ? runners.DEFAULT.model : null) : model;
+  if (!runners.modelOk(k, m)) throw fail(400, 'That model is not one it offers.');
+  if (k === d.lead.assistant && m === d.lead.model) return view();
+  d.lead = { assistant: k, model: m };
+  const t = d.open;
+  if (t && t.messages.length) {
+    t.messages.push({ id: newId('m'), kind: 'switch', at: iso(), assistant: k, to: { id: m, name: runners.modelSaid(k, m), family: runners.familyOf(m) } });
+    t.switched = true;
+  }
+  save();
+  changed(true);
+  return view();
+}
+export { setModel_ as setLead };
+
+/** Stops the reply coming. */
+export function stop() {
+  if (!turn) return view();
+  turn.stopped = 'You stopped it.';
+  kill(turn);
+  return view();
+}
+
+/** End talk: the thread goes (and Claude Code's transcript of it); the items stay. */
+export function end() {
+  const d = load();
+  const t = d.open;
+  if (!t) return view();
+  if (turn) { const me = turn; me.stopped = 'The talk ended.'; turn = null; clearTimeout(me.timer); kill(me); }
+  if (t.session && t.session.transcript) { try { fs.rmSync(t.session.transcript, { force: true }); } catch { /* gone */ } }
+  try { fs.rmSync(path.join(PICS, t.id), { recursive: true, force: true }); } catch { /* none */ }
+  d.talks.push({ id: t.id, startedAt: t.startedAt, endedAt: iso() });
+  d.talks = d.talks.slice(-MAX_TALKS);
+  const keep = new Set(d.talks.map((x) => x.id));
+  d.items = d.items.filter((i) => keep.has(i.talk));
+  d.open = null;
+  deps.log(`${t.id}: ended, ${d.items.filter((i) => i.talk === t.id).length} item(s) kept, the thread dropped`);
+  save();
+  changed(true);
+  return view();
+}
+
+/** The person's word on an item: edit, strike, keep (bring it back), save (a Decided one into the decisions ledger). */
+export async function item({ id, action, text } = {}) {
+  const d = load();
+  const it = d.items.find((i) => i.id === id);
+  if (!it) throw fail(404, 'No such item.');
+  if (action === 'edit') {
+    const w = oneLine(text);
+    if (!w || Buffer.byteLength(w) > MAX_ITEM) throw fail(400, `1 to ${MAX_ITEM} bytes.`);
+    if (w !== it.text) { it.text = w; it.edited = { at: iso() }; }
+  } else if (action === 'strike') {
+    it.struck = { at: iso() };
+  } else if (action === 'keep') {
+    it.struck = null;
+  } else if (action === 'save') {
+    if (it.kind !== 'decided') throw fail(400, 'Only a Decided item becomes a decision.');
+    if (it.struck) throw fail(409, 'It is struck: bring it back first.');
+    if (it.saved) throw fail(409, 'It is saved as a decision already.');
+    if (!deps.saveDecision) throw fail(500, 'The decisions ledger is not reachable.');
+    const r = await deps.saveDecision({ text: it.text, projectId: it.project || null });
+    it.saved = { decision: r.id, at: iso() };
+  } else throw fail(400, 'Edit, strike, keep or save.');
+  save();
+  changed(true);
+  return { item: itemView(it), talk: view() };
+}
+
+// ------------------------------------------------------------ the lead's notes
+
+/** Whether a request carries the running turn's token: { ok, mark } (the mark its process carries). */
+export function turnOf(token) {
+  if (!turn || !token || typeof token !== 'string') return null;
+  const a = Buffer.from(token), b = Buffer.from(turn.token);
+  return a.length === b.length && crypto.timingSafeEqual(a, b) ? { mark: `talk-${turn.id}`, id: turn.id } : null;
+}
+
+/** `ravenry talk note`, from the lead's turn (the route checked its token and mark). */
+export async function note({ kind, text, project = null, title = null } = {}) {
+  if (!turn) throw fail(403, 'Only the lead, while it answers, can mark what comes out of a talk.');
+  if (!KINDS.includes(kind)) throw fail(400, 'decided, work or open.');
+  const w = oneLine(text);
+  if (!w || Buffer.byteLength(w) > MAX_ITEM) throw fail(400, `The words: 1 to ${MAX_ITEM} bytes.`);
+  const d = load();
+  const t = d.open;
+  if (!t || t.id !== turn.talk) throw fail(409, 'The talk has ended.');
+  const reply = t.messages.find((m) => m.id === turn.replyId);
+  const it = { id: newId('ti'), kind, text: w, talk: t.id, at: iso(), from: { reply: turn.replyId, assistant: turn.assistant, model: reply ? reply.model.name : null, modelId: reply ? reply.model.id : null, family: reply ? reply.model.family : 'other', at: iso() }, struck: null, edited: null, saved: null, project: null, work: null };
+  if (kind === 'work') {
+    if (!deps.createWork) throw fail(500, 'Pieces of work cannot be made here.');
+    const wk = await deps.createWork({ project, title: oneLine(title).slice(0, 80) || null, text: w, model: reply ? reply.model.name : null });
+    it.work = wk;
+    it.project = wk.project;
+  } else if (project) {
+    it.project = deps.projectIdOf ? deps.projectIdOf(project) : null;
+    if (!it.project) throw fail(404, `No project called ${project}.`);
+  }
+  d.items.push(it);
+  deps.log(`${t.id}: the lead marked ${kind}${it.work ? ` (a piece of work in ${it.work.projectName})` : ''}`);
+  save();
+  changed(true);
+  return itemView(it);
+}
+
+// ------------------------------------------------------------ views
+
+function itemView(i) {
+  return { id: i.id, kind: i.kind, text: i.text, talk: i.talk, at: i.at, from: i.from ? { model: i.from.model, family: i.from.family || 'other', at: i.from.at, reply: i.from.reply } : null, struck: !!i.struck, edited: !!i.edited, saved: i.saved ? { decision: i.saved.decision, at: i.saved.at } : null, project: i.project || null, work: i.work || null };
+}
+
+function msgView(m) {
+  if (m.kind === 'you') return { id: m.id, kind: 'you', text: m.text, at: m.at, pictures: (m.pictures || []).map((p) => p.name) };
+  if (m.kind === 'switch') return { id: m.id, kind: 'switch', at: m.at, to: { name: m.to.name, family: m.to.family }, assistant: m.assistant };
+  return { id: m.id, kind: 'reply', text: m.text, at: m.at, partial: !!m.partial, error: m.error || null, note: m.note || null, assistant: m.assistant, model: m.model ? { name: m.model.name, family: m.model.family } : null };
+}
+
+/**
+ * Talk as the state carries it (state.talk, GET /api/talk). `who`: the rows
+ * of Who is on what besides the lead's (server/index.mjs, from the works and
+ * the checker).
+ */
+export function view({ who = [] } = {}) {
+  const d = load();
+  const t = d.open;
+  const inst = safe(() => deps.installed(), {});
+  const lead = { assistant: d.lead.assistant, model: d.lead.model, name: leadName(d), family: runners.familyOf(d.lead.assistant === 'claude' ? d.lead.model : leadName(d)) };
+  const items = t ? d.items.filter((i) => i.talk === t.id).map(itemView) : [];
+  const past = d.talks.slice().reverse().map((x) => ({ talk: x.id, startedAt: x.startedAt, endedAt: x.endedAt, items: d.items.filter((i) => i.talk === x.id).map(itemView) })).filter((x) => x.items.length);
+  return {
+    open: !!t,
+    lead,
+    assistants: runners.views(inst),
+    talk: t ? { id: t.id, startedAt: t.startedAt, messages: t.messages.map(msgView), replying: !!(turn && turn.talk === t.id), switched: !!t.switched } : null,
+    items,
+    past,
+    who: [{ what: 'lead', model: lead.name, family: lead.family }, ...who],
+  };
+}
+
+/** The lead's own folder and the turn running (tests). */
+export const running = () => (turn ? { id: turn.id, talk: turn.talk, assistant: turn.assistant, model: turn.model } : null);
+export function _reset() { data = null; turn = null; }

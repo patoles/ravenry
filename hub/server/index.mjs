@@ -66,6 +66,8 @@ import * as sessTopic from './sessiontopic.mjs';
 import * as proofs from './proofs.mjs';
 import * as checker from './checker.mjs';
 import * as checkerRunners from './checkerrunners.mjs';
+import * as talk from './talk.mjs';
+import * as talkRunners from './talkrunners.mjs';
 import * as sendback from './sendback.mjs';
 import * as checkdrafts from './checkdrafts.mjs';
 import * as sessionnext from './sessionnext.mjs';
@@ -1720,7 +1722,7 @@ async function tick() {
     try { keepCardRows(deskList, cpView); } catch (e) { console.error('desk: cards:', e.message); }
     tp.mark('snapshot');
     if (!snapshot.generatedAt) console.log(`start: first state built, ${Date.now() - startlog.T0} ms after start`);
-    snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, checker: checker.summary(settings, { installed: checkerInstalled() }), desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };
+    snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, checker: checker.summary(settings, { installed: checkerInstalled() }), talk: talk.view({ who: talkWho(workList, settings) }), desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };
     // Session names (server/sessionnames.mjs): the Mac app reads the table
     // again (GET /api/session-names) when the rev changes.
     try {
@@ -3498,6 +3500,8 @@ async function decisionsWrite(req, res, p) {
       return done(r, r.ok ? { decision: decisions.view(r.entry) } : {});
     }
     const { pane } = await person.callerPane(req, term.ravenryBin());
+    // The lead in Talk never records into the person's ledger (docs/TALK.md): the person saves a Decided item.
+    if (pane && pane.startsWith('talk-')) return sendJson(res, 403, { error: 'The lead in Talk marks what was decided with ravenry talk note decided; the person saves it as a decision.' });
     let recordedBy = null;
     if (pane) {
       const ag = pane !== '?' ? await term.ravenryPaneAgent(pane).catch(() => null) : null;
@@ -4567,6 +4571,125 @@ sendback.init({
   onChange: () => { wantTick = true; setTimeout(tick, 30); },
 });
 
+// ------------------------------------------------------------ Talk
+// server/talk.mjs (docs/TALK.md): the lead's turns, its notes, the person's
+// word on what came out. The lead runs as the hub's child, marked so that
+// ravenryd peer never takes it for the person.
+const talkClaude = () => process.env.RAVENRY_TALK_CLAUDE || cfg().claudeBin || 'claude';
+let talkSeen = { at: 0, value: null };
+function talkInstalled() {
+  if (talkSeen.value && Date.now() - talkSeen.at < 30000) return talkSeen.value;
+  talkSeen = { at: Date.now(), value: talkRunners.installed({ claudeBin: talkClaude() }) };
+  return talkSeen.value;
+}
+talk.init({
+  binOf: (k) => talkRunners.binOf(k, { claudeBin: talkClaude() }),
+  installed: talkInstalled,
+  ravenryd: () => term.ravenryBin(),
+  hubUrl: () => `http://127.0.0.1:${PORT}`,
+  onChange: () => { wantTick = true; setTimeout(tick, 30); },
+  deskText: talkDeskText,
+  // The lead never writes into a project, its worktrees or Ravenry's data (its own folder aside).
+  denyDirs: () => [...((reg && reg.projects) || []).map((p) => p.folder), ...worktrees.folders()].filter((f) => f && path.isAbsolute(f)),
+  sandboxProfile: (o) => checker.sandboxProfile(o),
+  projectIdOf: (v) => projectIdOf(v),
+  createWork: talkCreateWork,
+  saveDecision: async ({ text, projectId }) => {
+    const r = decisions.add({ quote: text, projectId, by: 'person' });
+    if (!r.ok) { const e = new Error(r.error); e.status = r.status; throw e; }
+    broadcast('decision', { type: 'saved', decision: decisions.view(r.entry) });
+    return { id: r.entry.id };
+  },
+});
+
+// The Desk as the lead reads it (`ravenry talk desk`, and its first turn): each
+// piece of work not accepted, its state, its line and its model; the projects.
+function talkDeskText() {
+  const ws = (snapshot.works || []).filter((w) => w.state !== 'accepted');
+  const lines = ws.map((w) => `- ${w.projectName}: "${w.title}", ${w.state}${w.line ? `: ${w.line}` : ''}${w.model && w.model.name ? ` (${w.model.name})` : ''}${w.total ? `, ${w.proven} of ${w.total} done-when checks proven` : w.fromTalk ? ', no done-when yet' : ''}`);
+  const names = ((reg && reg.projects) || []).filter((p) => !p.hidden).map((p) => p.name);
+  return [lines.length ? 'Pieces of work:' : 'No piece of work is open.', ...lines, names.length ? `Projects: ${names.join(', ')}.` : 'No projects yet.'].join('\n');
+}
+
+// A piece of work from a talk: a plan in the project's brief with one Do step and no done-when, not started
+// (planfmt.mjs TALK_LINE), promoted as `talk`.
+async function talkCreateWork({ project, title, text, model }) {
+  const err = (status, m) => { const e = new Error(m); e.status = status; return e; };
+  const names = () => ((reg && reg.projects) || []).filter((p) => !p.hidden).map((p) => p.name).join(', ');
+  if (!project) throw err(400, `Say which project it is for: ravenry talk note work --project NAME "...". The projects: ${names()}.`);
+  const id = projectIdOf(project);
+  const pr = id ? findProject(id) : null;
+  if (!pr) throw err(404, `No project called ${project}. The projects: ${names()}.`);
+  const { file } = planBrief(pr);
+  if (!file) throw err(409, `${pr.name} has no brief yet, so there is nowhere to keep the piece of work.`);
+  const short = title || (text.length > 60 ? text.slice(0, 60).replace(/\s+\S*$/, '') : text).replace(/[.:;,]+$/, '');
+  const w = planrun.writeStart(file, { mode: 'talk', title: short, goal: text, refs: [], steps: [{ kind: 'do', text }], talkModel: model }, { alongside: true });
+  const b = readBrief(file);
+  const o = b && b.plan.find((x) => x.plan && x.title === w.title);
+  if (!o) throw err(500, 'The plan was written, but the brief does not read it back.');
+  gates.thawChecks(file, o);
+  const workId = works.promote(pr.id, file, o, { how: 'talk' });
+  console.log(`talk: a piece of work in ${pr.name}, "${w.title}", no done-when yet (backup ${short_(w.backup)})`);
+  wantTick = true; setTimeout(tick, 30);
+  return { id: workId, project: pr.id, projectName: pr.name, title: w.title };
+}
+const short_ = (f) => (f ? short(f) : 'none');
+
+// Who is on what (docs/TALK.md section 5): besides the lead, each piece of work moving now with its model, and
+// the checker while it runs.
+function talkWho(list, settings) {
+  const out = [];
+  for (const w of list || []) {
+    if (!['moving', 'checking', 'back', 'you'].includes(w.state)) continue;
+    const live = (w.sessions || []).some((x) => x.live && x.mine);
+    if (!live) continue;
+    const m = w.model && (w.model.name || w.model.short);
+    out.push({ what: 'work', work: w.id, project: w.projectName, title: w.title, model: m || null, family: talkRunners.familyOf((w.model && (w.model.model || w.model.name)) || ''), working: !!w.working });
+  }
+  const ck = checker.summary(settings || {}, { installed: checkerInstalled() });
+  if (ck && ck.on && (ck.running || 0) > 0) out.push({ what: 'checker', model: ck.modelName || null, family: talkRunners.familyOf(ck.model || ck.modelName || ''), working: true });
+  return out;
+}
+const talkView = () => talk.view({ who: talkWho(snapshot.works, ((registry.load() || reg || {}).settings) || {}) });
+
+// The person's: say, the model, stop, end, an item's edit, strike, keep or save.
+//   POST /api/talk/say    { text, pictures? }
+//   POST /api/talk/model  { assistant?, model }
+//   POST /api/talk/stop   {}
+//   POST /api/talk/end    {}
+//   POST /api/talk/item   { id, action: edit|strike|keep|save, text? }
+async function talkWrite(req, res, p) {
+  let body;
+  try { body = await jsonBody(req, 1e5); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  const b = body && typeof body === 'object' ? body : {};
+  try {
+    if (p === '/api/talk/say') return sendJson(res, 200, { ok: true, talk: decorate(talk.say(b.text, { pictures: b.pictures || [] })) });
+    if (p === '/api/talk/model') return sendJson(res, 200, { ok: true, talk: decorate(talk.setLead(b.assistant, b.model)) });
+    if (p === '/api/talk/stop') return sendJson(res, 200, { ok: true, talk: decorate(talk.stop()) });
+    if (p === '/api/talk/end') return sendJson(res, 200, { ok: true, talk: decorate(talk.end()) });
+    if (p === '/api/talk/item') { const r = await talk.item(b); return sendJson(res, 200, { ok: true, item: r.item, talk: talkView() }); }
+  } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
+  return sendJson(res, 404, { error: 'unknown' });
+}
+const decorate = () => talkView();
+
+// The lead's `ravenry talk note`: only with its turn's token, and, when ravenryd can judge the caller, only from
+// the process tree that carries its turn's mark.
+async function talkNote(req, res) {
+  let body;
+  try { body = await jsonBody(req, 2e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  const b = body && typeof body === 'object' ? body : {};
+  const t = talk.turnOf(String(req.headers['x-ravenry-talk'] || ''));
+  const no = (why) => { console.log(`talk: refused a note (${why})`); return sendJson(res, 403, { error: 'Only the lead, while it answers in Talk, can mark what comes out of a talk.' }); };
+  if (!t) return no('no turn, or not its token');
+  const bin = term.ravenryBin();
+  if (bin) {
+    const { pane } = await person.callerPane(req, bin);
+    if (pane !== t.mark) return no(`its caller is ${pane ? `pane ${pane}` : 'outside every pane'}`);
+  }
+  try { return sendJson(res, 200, { ok: true, item: await talk.note({ kind: b.kind, text: b.text, project: b.project || null, title: b.title || null }) }); } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
+}
+
 // One line the hub types into a piece of work's worker (the checker's "commit
 // your work", a failure sent back, the person's note on it): only into the
 // session the work runs in now (its newest live session of its own, never one
@@ -5484,6 +5607,9 @@ async function handleRequest(req, res) {
     // Before its first state is built (a second or two, whatever the data):
     // 503 "starting", at once, never a held request (the app counts any
     // answer as the hub being up; docs in server/access.mjs's 503 too).
+    // Talk (server/talk.mjs): as the state carries it, and the Desk as the lead reads it.
+    if (req.method === 'GET' && p === '/api/talk') return sendJson(res, 200, { ok: true, talk: talkView() });
+    if (req.method === 'GET' && p === '/api/talk/desk') return sendJson(res, 200, { ok: true, text: talkDeskText() });
     if (req.method === 'GET' && p === '/api/state') return snapshot.generatedAt ? sendJson(res, 200, snapshot) : sendJson(res, 503, { ...snapshot, starting: true, waitingFor: null, folder: null, error: 'Ravenry is starting: reading your projects.' });
     if (req.method === 'GET' && p === '/api/sidebar') return snapshot.generatedAt ? sendJson(res, 200, { ok: true, ...snapshot.sidebar }) : sendJson(res, 503, { error: 'Ravenry is starting: reading your projects.' });
     if (req.method === 'GET' && p === '/api/brief') {
@@ -5789,6 +5915,8 @@ async function handleRequest(req, res) {
       if (await refusedAsPerson(req, res, p)) return;
       if (p.startsWith('/api/alerts/')) return alertsWrite(req, res, p);
       if (p.startsWith('/api/plan/')) return planWrite(req, res, p);
+      if (p === '/api/talk/note') return talkNote(req, res);
+      if (p.startsWith('/api/talk/')) return talkWrite(req, res, p);
       if (p === '/api/works/proof') return worksProof(req, res);
       if (p.startsWith('/api/works/')) return worksWrite(req, res, p);
       if (p === '/api/desk/checks') return deskChecks(req, res);

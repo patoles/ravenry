@@ -48,6 +48,13 @@ export const ALWAYS_ON = [
 const indentOf = (l) => (l.match(/^(\s*)/)[1].replace(/\t/g, '  ')).length;
 const bulletText = (l) => { const m = l.match(/^\s*[-*+]\s+(.*)$/); return m ? m[1].replace(/\s+$/, '') : null; };
 
+// A piece of work made in a talk (docs/TALK.md section 3) carries this line
+// in its plan's header until it starts: not started, it is never the
+// project's running plan and never takes the project's session, and its
+// done-when checks are frozen only once it has some.
+export const TALK_LINE = 'From a talk: not started yet.';
+export const fromTalk = (o) => !!(o && (o.meta || []).some((m) => /^From a talk: not started yet\.?$/i.test(String(m).trim())));
+
 // A line's words and its time "(HH:MM)" at its end (server/trace.mjs reads a brief edit's lines with it).
 export function splitAt(text) {
   const m = text.match(AT_RE);
@@ -358,7 +365,7 @@ export function shortQuestion(q) {
 // the hub's ledger for each plan (server/gates.mjs forPlan).
 export function activePlan(objectives, { gatesFor = null, ...opts } = {}) {
   for (const o of objectives || []) {
-    if (!o.plan) continue;
+    if (!o.plan || fromTalk(o)) continue;
     const d = derive(o, { ...opts, gates: gatesFor ? gatesFor(o) : null });
     if (d.state !== 'done' && d.state !== 'stopped') return d;
   }
