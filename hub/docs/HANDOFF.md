@@ -138,6 +138,18 @@ phone, the command line):
 The Electron app (`apps/desktop`, frozen) has its own renderer and does not
 follow a hand-off.
 
+**Its name.** An assistant names a conversation after its first message,
+and the fresh session's is the board's "Read the Hand-off section of ...",
+so every fresh session was called something like "HANDOFF.md hand-off
+section". The hub names it after the work instead
+(`hub/server/sessiontopic.mjs`, FEATURES SESS-058): its own rename, else
+its piece of work, else the headline of the newest entry in the Hand-off
+section it was told to read (a session that handed off keeps the headline
+of its own hand-off, the newest entry up to its last activity), else the
+brief's Goal. The Hand-off log is the chain: each session that hands off
+adds its dated entry at the top, so no marker is needed, and sessions
+started before this rule are named the same way.
+
 ## Plans and hand-offs
 
 A plan (docs/BRIEF-FORMAT.md, Plans) lives in the brief, so it survives a

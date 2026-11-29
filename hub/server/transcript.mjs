@@ -124,6 +124,10 @@ function fresh() {
     lastToolDoneAt: null,
     lastInterruptAt: null,
     recap: null, recapAt: null, title: null, cwd: null,
+    // The title Claude Code made from the first message, and the one the
+    // person gave it (/rename, --name), each as last written
+    // (server/sessiontopic.mjs tells them apart).
+    aiTitle: null, customTitle: null,
     turns: [],
     pendingText: null,
     turnAsk: null, // the prompt the turn under way answers
@@ -145,8 +149,8 @@ function feed(r, text) {
     if (rec.isSidechain) continue;
     const at = rec.timestamp || null;
     if (rec.cwd) r.cwd = rec.cwd;
-    if (rec.type === 'ai-title' && rec.aiTitle) r.title = rec.aiTitle;
-    if (rec.type === 'custom-title' && rec.customTitle) r.title = rec.customTitle;
+    if (rec.type === 'ai-title' && rec.aiTitle) { r.title = rec.aiTitle; r.aiTitle = rec.aiTitle; }
+    if (rec.type === 'custom-title' && rec.customTitle) { r.title = rec.customTitle; r.customTitle = rec.customTitle; }
     if (rec.type === 'last-prompt' && rec.lastPrompt) r.lastPrompt = rec.lastPrompt;
     // The person typed while the agent worked: queued, read once the turn
     // can take it. A task's notification queues the same way, as a tag.

@@ -290,7 +290,8 @@ export function lastLine({ t, marker, cls, topic }) {
   const paras = t && t.lastText ? String(t.lastText).split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean) : [];
   let s = paras.length ? plain(paras[paras.length - 1]).replace(/\s+/g, ' ').trim() : '';
   if (s.length > 200) s = s.slice(0, 197).replace(/\s+\S*$/, '') + '...';
-  return s || (t && t.title) || topic || '';
+  // Its name as the board gives it (server/sessiontopic.mjs) before the transcript's own title.
+  return s || topic || (t && t.title) || '';
 }
 
 // A folder outside every project, short enough for a row: ~ for its

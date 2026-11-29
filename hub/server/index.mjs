@@ -62,6 +62,7 @@ import { activePlan, planPages, proofKind, oneLine, derive } from './planfmt.mjs
 import * as planner from './planner.mjs';
 import * as planrun from './planrun.mjs';
 import * as works from './works.mjs';
+import * as sessTopic from './sessiontopic.mjs';
 import * as proofs from './proofs.mjs';
 import * as checker from './checker.mjs';
 import * as sendback from './sendback.mjs';
@@ -740,6 +741,38 @@ function worktreeName(cwd) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+// The name a session shows (server/sessiontopic.mjs). A session whose first
+// message Ravenry typed (a hand-off's, a brief's, a new project's) is named
+// after the work it continues: its own rename, its piece of work, the
+// hand-off it continues, its brief's goal; with none of those, its worktree
+// or project, never the words Ravenry typed. Any other session: `usual()`,
+// as before. Every client shows this one field.
+const firstPrompts = new Map(); // transcript path -> { prompt, at }
+function firstPromptOf(kind, tp, t) {
+  if (t && t.firstPrompt) return t.firstPrompt; // OpenCode and Antigravity CLI read it with the rest
+  if (!tp) return null;
+  const hit = firstPrompts.get(tp);
+  // Found once, it never changes; not there yet (a session just started), read again in a while.
+  if (hit && (hit.prompt || Date.now() - hit.at < 15000)) return hit.prompt;
+  let prompt = null;
+  try { prompt = asst.firstPrompt(kind, tp); } catch { prompt = null; }
+  firstPrompts.set(tp, { prompt, at: Date.now() });
+  if (firstPrompts.size > 1000) firstPrompts.delete(firstPrompts.keys().next().value);
+  return prompt;
+}
+function sessionTopic({ kind, sessionId, tp, t, tabTopic, cwd, project, surfaceId, handed, machine, fallback = null, usual }) {
+  const prompt = firstPromptOf(kind, tp, t);
+  let work = null;
+  if (prompt && project && surfaceId) { const id = works.workOf(project.id, surfaceId); const w = id ? works.get(id) : null; work = w ? w.title : null; }
+  const name = sessTopic.topicFor(prompt, {
+    sessionId, own: { custom: t && t.customTitle, title: tabTopic || (t && t.title), aiTitle: t && t.aiTitle },
+    work, folders: [cwd, project && project.folder], until: handed ? Date.parse((t && t.lastActivityAt) || '') || null : null,
+    names: knownNames, remote: !!machine,
+  });
+  if (name === undefined) return usual();
+  return name || worktreeName(cwd) || (project && project.name) || fallback || usual();
+}
+
 // A folder's real path when it exists (/var and /private/var are one on macOS), else as it is.
 function realOr(p) { try { return fs.realpathSync(p); } catch { return path.resolve(p); } }
 
@@ -902,7 +935,8 @@ function looseSessions(evAll) {
     if (!folder || !isBroadFolder(folder, reg.projects, root) || eventOwner(e, real)) continue;
     const kind = asst.kindOf(e);
     const t = tp ? asst.readTranscript(kind, tp) : null;
-    const name = asst.parseTitle(tab.title || '', kind).topic || (t && t.title) || `${asst.of(kind).SHORT} session`;
+    const tabTopic = asst.parseTitle(tab.title || '', kind).topic;
+    const name = sessionTopic({ kind, sessionId: e.sessionId, tp, t, tabTopic, cwd: e.cwd, project: null, surfaceId: null, handed: false, machine: e.machine || null, fallback: `${asst.of(kind).SHORT} session`, usual: () => tabTopic || (t && t.title) || `${asst.of(kind).SHORT} session` });
     let id = 'session-' + e.sessionId.slice(0, 8);
     while (ids.has(id)) id += '-s';
     ids.add(id);
@@ -1071,7 +1105,8 @@ function buildProject(project, wsById, hooks, settings, now) {
       sessions.push({
         marker, paneId: s.paneId, cwd: (evs && evs.cwd) || (hook && hook.cwd) || (t && t.cwd) || (map && map.cwd) || project.folder, terminal: true, term: 'cmux', cannot: null, assistant: kind,
         surfaceId: s.id, surfaceRef: s.ref, workspaceId: w.id, workspaceRef: w.ref,
-        topic: title.topic || (t && t.title) || s.title, live: screen.claudeLive,
+        topic: sessionTopic({ kind, sessionId: map ? map.sessionId : null, tp: map ? map.path : null, t, tabTopic: title.topic, cwd: (evs && evs.cwd) || (hook && hook.cwd) || (t && t.cwd) || (map && map.cwd) || project.folder, project, surfaceId: s.id, handed: st.state === 'handed', machine: null, usual: () => title.topic || (t && t.title) || s.title }),
+        live: screen.claudeLive,
         sessionId: map ? map.sessionId : null, method: map ? map.method : null,
         transcript: t, screen, st, hook, real,
         sidebarStatus: sb ? sb.claudeStatus : null,
@@ -1123,7 +1158,9 @@ function buildProject(project, wsById, hooks, settings, now) {
       cannot: tab ? (tkind === 'cmux' && !term.canDrive('cmux') ? { why: null, short: term.cannotType('cmux') } : null) : cannotFor(tkind),
       surfaceId: tab ? tab.id : 'ev:' + e.sessionId, surfaceRef: tab ? term.nameOf(tkind) + ' tab' : null, workspaceId: (tab && tab.workspaceId) || e.workspaceId, workspaceRef: (tab && tab.workspaceRef) || null,
       // Never named after a too-broad folder ("projects" for the projects root).
-      topic: title.topic || (t && t.title) || worktreeName(e.cwd) || [e.cwd, project.folder].filter((f) => f && !isBroadFolder(f, reg.projects, rootFolder())).map((f) => path.basename(f))[0] || 'Session', live: screen.claudeLive,
+      topic: sessionTopic({ kind, sessionId: e.anon ? null : e.sessionId, tp, t, tabTopic: title.topic, cwd: e.cwd || (t && t.cwd) || project.folder, project, surfaceId: tab ? tab.id : 'ev:' + e.sessionId, handed: st.state === 'handed', machine: (tab && tab.machine) || e.machine || null,
+        usual: () => title.topic || (t && t.title) || worktreeName(e.cwd) || [e.cwd, project.folder].filter((f) => f && !isBroadFolder(f, reg.projects, rootFolder())).map((f) => path.basename(f))[0] || 'Session' }),
+      live: screen.claudeLive,
       sessionId: e.anon ? null : e.sessionId, method: e.fromPane ? `its process in a Ravenry pane (${e.anon ? 'no session id yet' : 'launch argument'})` : tab ? `hook events (${term.nameOf(tkind)} session id)` : 'hook events, no terminal tab', transcript: t, screen, st, hook: null, real, sidebarStatus: null,
     });
   }
@@ -1988,7 +2025,8 @@ function sessionInfo(sid, p, tab, b, settings, now) {
     || { ...sessionState({ screen, title, transcript: t, hook: null, who: asst.of(kind).SHORT }, settings, now), source: 'screen' };
   const where = e || { cwd: p.cwd };
   const own = eventOwner(where, realFolder(tp, where)) || loose.find((l) => l.sessionIds.includes(sid)) || null;
-  return { st, t, ev: e, marker: markers.get(sid) || null, screen, startedAt: p.startedAt, project: own || null, waitingOn: own ? own.waitingOn || null : null, words: null, topic: (t && t.title) || null, cwd: (e && e.cwd) || p.cwd };
+  const topic = sessionTopic({ kind, sessionId: sid, tp, t, tabTopic: title.topic, cwd: (e && e.cwd) || p.cwd, project: own && !own.loose ? own : null, surfaceId: p.surfaceId || null, handed: st.state === 'handed', machine: (e && e.machine) || null, usual: () => (t && t.title) || null });
+  return { st, t, ev: e, marker: markers.get(sid) || null, screen, startedAt: p.startedAt, project: own || null, waitingOn: own ? own.waitingOn || null : null, words: null, topic, cwd: (e && e.cwd) || p.cwd };
 }
 
 function mixOf(st, waitingOn) {
@@ -2370,7 +2408,9 @@ async function lastConversation(project) {
   const kind = best.kind;
   const short = (x, n) => { const v = String(x || '').replace(/\s+/g, ' ').trim(); return v.length > n ? v.slice(0, n - 1).replace(/\s+\S*$/, '') + '...' : v; };
   return {
-    sessionId: best.sessionId, assistant: kind, title: best.t.title || best.t.lastPrompt && short(best.t.lastPrompt, 60) || 'Conversation',
+    // Named as its row was (sessionTopic): ended, so by the hand-off it last saw.
+    sessionId: best.sessionId, assistant: kind,
+    title: sessionTopic({ kind, sessionId: best.sessionId, tp: best.tp, t: best.t, tabTopic: null, cwd: best.cwd, project, surfaceId: null, handed: true, machine: null, usual: () => best.t.title || best.t.lastPrompt && short(best.t.lastPrompt, 60) || 'Conversation' }),
     stoppedAt: best.at, lastPrompt: short(best.t.lastPrompt, 300) || null, lastText: short(best.t.lastText, 600) || null,
     folder: best.cwd, folderShort: homes.sayLocal(best.cwd),
     command: [asst.entryOf(kind).command.start, ...regWords(kind, 'resume', best.sessionId)].join(' '),
