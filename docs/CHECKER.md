@@ -1,6 +1,6 @@
-# The checker (phase 2 design note, draft 2026-11-29)
+# The checker (phase 2 design note, 2026-11-29; steps 1 and 2 built)
 
-Simon's direction (docs/DIRECTION.md in the ravenry repo): "Evidence comes
+The person's direction (docs/DIRECTION.md in the ravenry repo): "Evidence comes
 from a checker, never from the worker. The done-when checks are frozen when
 the work starts. Each check gets its own proof, and the screen shows what was
 not proven. Only the person accepts." Phase 2: "A separate checker session
@@ -9,12 +9,12 @@ runs the done-when checks and produces typed proofs: a picture through
 number. It shows what is unproven. Accept and roll back go through
 worktrees."
 
-Measure: Simon uses it daily. Every Desk call is answerable in place on the
+Measure: the person uses it daily. Every Desk call is answerable in place on the
 Mac and the phone, without the terminal.
 
 Decisions are marked **[mine]** (made here, with the reason) or
-**[Simon]** (taste or risk: the question, the options, the recommendation).
-The [Simon] ones are collected at the end.
+**[person]** (taste or risk). The person decided every one of those on
+2026-11-29: they are collected, as decided, at the end.
 
 ## What is there today
 
@@ -43,7 +43,7 @@ The [Simon] ones are collected at the end.
   works; a check run mid-work proves a commit that will not be accepted, and
   costs a model run each time.
 - **Check now** on a Moving piece of work (Mac and phone) starts it early,
-  for a worker that never ticks, or for Simon's own impatience.
+  for a worker that never ticks, or for the person's own impatience.
 - **Check again** on one check re-runs only that check from its recorded
   method (no model needed for test and number kinds, see 5).
 - Commits only. The checker checks the worker branch's head commit. If the
@@ -52,7 +52,7 @@ The [Simon] ones are collected at the end.
   commits." Reason: a proof must name the exact code it proved, and Accept
   merges a commit, not a folder.
 - One checker at a time per machine; others queue and say so on their card
-  ("Waits for the checker, 1 ahead"). Reason: Simon's Mac runs his own
+  ("Waits for the checker, 1 ahead"). Reason: the person's Mac runs their own
   sessions too; parallel checkers would fight for ports, CPU and the
   simulator.
 
@@ -74,7 +74,7 @@ The [Simon] ones are collected at the end.
   3. ravenryd refuses `send`, `settle` and `lease` from a checker pane into
      the worker's panes.
 - Its own ports: the hub hands it `RAVENRY_CHECK_PORT` (a free range), so a
-  dev server it starts never takes the port of Simon's running app or the
+  dev server it starts never takes the port of the person's running app or the
   worker's.
 - It gets a **fresh context**: the frozen checks, the plan's outcome and
   limits, the diff stat (base..head) and the project's own test and run
@@ -109,11 +109,11 @@ Per kind, what makes it proven (and what the record adds):
 
 | Kind | How the checker proves it | Extra fields | Proven when |
 |---|---|---|---|
-| picture | `ravenry shot PANE` for a TUI; a headless browser for a web page (412 x 915 and 1280 x 800); the Mac app's own picture route (its self-test screens) for native screens | `pictures`, `compare` (the approved picture or the base commit's shot, when there is one), the checker's one-line reading | the checker says it matches the check's words, the picture is attached, and Simon sees it on the card |
+| picture | `ravenry shot PANE` for a TUI; a headless browser for a web page (412 x 915 and 1280 x 800); the Mac app's own picture route (its self-test screens) for native screens | `pictures`, `compare` (the approved picture or the base commit's shot, when there is one), the checker's one-line reading | the checker says it matches the check's words, the picture is attached, and the person sees it on the card |
 | flow | a script it writes and runs: Playwright for the hub page and phone web, `ravenry send/settle/wait` for a TUI, the app's sidetest driver for the Mac | `flow.steps` with each step's result and what it saw, `pictures` of the last screen, `frames` when the screen moves | every step passed and the final assertion held; the exit code agrees with the log |
 | test (before and after) | the same test command at `base` and at `commit`, each in its own checkout | `tests.before {passed, failed, names}`, `tests.after {...}`, `flipped` (fail to pass), `broke` (pass to fail) | after has 0 failures in the named tests, nothing broke, and both runs really ran (a count above 0 and an exit code that matches) |
 | number | a command that measures, run n times (3 by default) | `number {value, unit, limit, op, runs[], median, conditions}` | the median (or the stated worst case, as the check's words say) meets the limit |
-| by hand | none: the checker writes what to do and what to look at | `ask` (one or two lines Simon can do with the phone in hand) | Simon presses Proven by me (with an optional note or photo) |
+| by hand | none: the checker writes what to do and what to look at | `ask` (one or two lines the person can do with the phone in hand) | the person presses Proven by me (with an optional note or photo) |
 
 Rules taken from the research (ravenry repo docs/COMPETITORS.md, Checkers):
 
@@ -125,21 +125,33 @@ Rules taken from the research (ravenry repo docs/COMPETITORS.md, Checkers):
 - Only records written by the checker pane of that piece of work (or by the
   person, for by hand) count. The worker's Proof lines stay on screen as
   "the worker says", quieter, and never make a check proven.
-- Simon's override never erases the verdict: "Not a real failure" or "Not
+- The person's override never erases the verdict: "Not a real failure" or "Not
   right" adds to `history` with who and when.
 
 ## 4. Where proofs are kept and shown **[mine]**
 
-- `<RAVENRY_HOME>/proofs/<work>/<run>/proofs.json` (mode 0600) with `out/`
-  (logs, capped at 2 MB each, the rest cut and said so) and `pics/`.
-  plan-gates.json keeps, per frozen check, the id of its latest proof
-  (`proofOf: { "<check key>": "pf..." }`), written only by the routes below.
-- `ravenry proof pass|fail|unproven --check KEY --kind KIND --reason "..."
-  [--cmd ...] [--out FILE] [--shot FILE] [--json FILE]` from the checker's
-  pane: POST /api/works/proof, refused from every other pane and from
-  outside one (the `ravenry checks` binding).
-- GET /api/works/:id/proofs, GET /api/works/proof/:id/output,
-  GET /api/works/proof/:id/picture/:n: person-only rows like the chat's.
+- `<RAVENRY_HOME>/proofs/<work>/proofs.json` (mode 0600, the records
+  oldest first; a record's `by.run` names the checker's run once runs
+  exist, step 3) with `out/<id>.log` (capped at 2 MB, the rest cut and
+  said so) and `pics/<id>-<n>.<ext>` (the person's photo too). A check's
+  latest proof is its last record (`latestFor`); nothing is written into
+  plan-gates.json. `<RAVENRY_HOME>/proofs/checkers.json`: which pane checks
+  which piece of work.
+- `ravenry proof pass|fail|unproven --check N --kind KIND --reason "..."
+  [--shot FILE]... [--out FILE] [--cmd ...] [--exit N] [--seconds S]
+  [--before P/F --after P/F] [--value N --unit U --limit N --op OP]
+  [--ask "..."] [--reading "..."] [--record FILE]` from the checker's pane:
+  POST /api/works/proof, taken only from the pane named that piece of
+  work's checker (POST /api/works/checker, person-only, until step 3's hub
+  names the panes it starts), never from a pane of the work's own
+  sessions, refused from every other pane and from outside one (the
+  `ravenry checks` binding: the caller's pane as `ravenryd peer` judges
+  it). `--check` takes the check's number in the done-when list or its
+  words. (`--record`, not `--json`: `--json` is every command's output
+  switch.) The commit is the folder's HEAD unless `--commit` says.
+- GET /api/works/proofs?id=, GET /api/works/proof/output?id=,
+  GET /api/works/proof/picture?id=&n= (n a number, or `you` for the
+  person's photo): person-only rows like the chat's.
 - Shown on the Mac Desk (Ready to accept, a new Being checked group, Sent
   back), the piece of work's detail, and the phone Desk with a proof opened
   full screen. Trace lists the checker session beside the worker's.
@@ -151,15 +163,15 @@ evidence inline: the number against its limit, before and after counts, a
 picture thumbnail, the flow's steps), **failed** (red cross, the step or
 number that failed, the picture where it stopped), **unproven** (dashed
 ring: the checker could not prove it, and why), **by hand** (orange "?":
-waits for Simon, in Your calls), **stale** (grey: proven on an older commit).
+waits for the person, in Your calls), **stale** (grey: proven on an older commit).
 
 Per piece of work: Moving, then **Being checked** ("2 of 5 proven, Sonnet, 7
 min"), then one of: Ready to accept (all proven), **Sent back** (any failed),
 or Your calls (a by-hand check, or a check the checker could not prove).
 
-## 6. On a failure **[mine, with one Simon question]**
+## 6. On a failure **[mine, and the person's rounds]**
 
-- The failed proof goes **back to the worker** without Simon: the hub types
+- The failed proof goes **back to the worker** without the person: the hub types
   one line into its session, "The checker failed '<check>': <reason>. Proof
   pf... (ravenry proof show pf...). Fix it, commit, and say done.", through
   the composer's way in (as makeLine does). `ravenry proof show` prints the
@@ -170,12 +182,12 @@ or Your calls (a by-hand check, or a check the checker could not prove).
   a call on the Desk: "Failed twice: <check>" with Send back again, Drop
   this check (the person changes what was frozen, recorded), Not a real
   failure (the person's override, recorded) and Open its chat.
-  **[Simon]** how many automatic rounds.
+  **[person, decided]** 2 automatic rounds.
 
-## 7. Accept, Reopen and roll back **[mine, with one Simon question]**
+## 7. Accept, Reopen and roll back **[mine, and the person's default]**
 
 - New pieces of work start in their own worktree (sessionstart.mjs already
-  has the `worktree` path). **[Simon]**: default on or not.
+  has the `worktree` path). **[person, decided]**: on by default.
 - **Accept** = merge the worker's branch at exactly the proven commit into
   the base branch (`worktrees.merge`, fast-forward when it can, else a merge
   commit), then record the Accept with that commit. Refused when a proof is
@@ -188,7 +200,7 @@ or Your calls (a by-hand check, or a check the checker could not prove).
   the Desk) keeps today's behaviour: Accept records, Roll back is a revert of
   base..proven, offered only when those commits are the work's alone.
 
-## 8. Cost and time **[Simon: the model]**
+## 8. Cost and time **[the person decided the model]**
 
 - The checker is another model run. The Desk shows it per piece of work:
   model, minutes, tokens, against a cap (default 30 min and 200k tokens per
@@ -198,21 +210,21 @@ or Your calls (a by-hand check, or a check the checker could not prove).
   The method is kept in the record; Check again and the rounds after a
   failure re-run test and number methods with no model at all, and only
   picture and flow checks need the model to look.
-- The model: **[Simon]**. Recommendation: Sonnet by default, a different
+- The model: **[person, decided]** Sonnet by default, a different
   model from the worker, shown on the Desk header ("Checker on Sonnet"),
   switchable per project.
 
 ## 9. When a check cannot be proven automatically **[mine]**
 
-- The checker says so instead of guessing: `ravenry proof unproven --why
-  "needs the phone in hand"` with what Simon should do in one or two lines.
+- The checker says so instead of guessing: `ravenry proof unproven --kind hand --reason
+  "needs the phone in hand" --ask "..."` with what the person should do in one or two lines.
 - It becomes a call in Your calls, on the Mac and the phone: the check, the
   ask, **Proven by me**, **Not right**, a note field and, on the phone, a
-  photo. POST /api/works/prove (person-only). Not right sends it back to the
-  worker like a failure, with Simon's note as the reason.
-- A device the checker cannot drive (Quest, a real phone over adb, the iOS
+  photo. POST /api/works/prove (person-only). From step 5, Not right sends it back to the
+  worker like a failure, with the person's note as the reason.
+- A device the checker cannot drive (a headset, a real phone over adb, the iOS
   simulator) is always by hand in phase 2: no emulator, simulator or adb
-  runs from a checker (Simon's rules on crash dialogs and the cable).
+  runs from a checker (the person's rules on crash dialogs and the cable).
 
 ## 10. Files that change
 
@@ -233,7 +245,7 @@ Hub:
   the proof reads; `hub/server/index.mjs`: the routes, the tick starting a
   checker when a piece of work turns ready.
 - `hub/server/sessionstart.mjs`: new work in a worktree by default (if
-  Simon says so); `hub/server/trace.mjs`: the checker's session as a lane.
+  the person says so); `hub/server/trace.mjs`: the checker's session as a lane.
 
 Daemon:
 - `daemon/cmd/ravenryd/proof.go` (new): `ravenry proof pass|fail|unproven|show`.
@@ -259,39 +271,69 @@ worker's folder, a fake log that says passed with exit 1, a stale proof);
    the routes, the Desk showing proofs next to the worker's lines. Nothing
    gates on them yet: Ready to accept still works as today.
 2. **By hand.** Proven by me and Not right on Mac and phone, person-only.
-   Useful on its own: Simon can already prove the checks only he can.
+   Useful on its own: the person can already prove the checks only they can.
 3. **The checker runs.** checker.mjs starts it when a piece of work turns
    ready, in a detached checkout, with the write guard, the budget and its
-   Trace lane. A setting "Checker" (off, then on after Simon's go on a real
+   Trace lane. A setting "Checker" (off, then on after the person's go on a real
    week). While off, step 1's behaviour holds.
 4. **Ready needs the checker.** With Checker on, `ready` means proven by
    checker records (or by hand); the worker's lines no longer count.
 5. **Back to the worker.** The failure line, the rounds, the call after the
    last round.
 6. **Accept merges, Reopen unmerges, Roll back reverts**, with new work in a
-   worktree (if Simon says so). Pieces of work without a worktree keep
+   worktree (if the person says so). Pieces of work without a worktree keep
    today's Accept.
 7. **Re-runs without a model** for test and number methods; Check again.
 
 Each step: its FEATURES row, its tests, one picture per screen changed, a
-local install, Simon's daily use before the next.
+local install, the person's daily use before the next.
 
-## Simon's decisions
+## What steps 1 and 2 built (2026-11-29)
 
-1. **Checker model.** Sonnet by default (cheaper, independent of the worker)
-   / the worker's model / Opus always. Recommended: Sonnet, switchable per
-   project.
-2. **Picture checks: whose eye counts.** The checker's reading counts and
-   Simon sees the picture at Accept / every picture check is also by hand.
-   Recommended: the checker's reading counts, the picture is on the card.
-3. **When the method is written.** By the checker at done time / at start,
-   frozen with the check, shown under it. Recommended: at done time for
-   phase 2 (cheaper, works for checks of screens that do not exist yet);
-   freeze it at start in a later step if the checker drifts toward what the
-   worker built.
-4. **Automatic rounds before a failure becomes his call.** 1 / 2 / 3.
-   Recommended: 2.
-5. **New work in a worktree by default.** Yes / no, Accept only records /
-   per project. Recommended: yes for new work, today's behaviour for a
-   session given a done-when.
-6. **Which picture variant** (A classic rows, B ladder, C evidence strip).
+- **Records** (step 1): `hub/server/proofs.mjs`, `ravenry proof`
+  (`daemon/cmd/ravenryd/proof.go`), the routes above, and each check of a
+  piece of work carrying its latest record (`proof`: kind, state, the
+  checker's verdict and reason, the evidence, the person's word, stale)
+  beside the worker's lines (`proofs`), with `asks` (checks a by-hand
+  record waits on the person for) and `lastProof`. Nothing gates on them:
+  `ready` and Accept still follow the worker's lines.
+- **By hand** (step 2): POST /api/works/prove (person-only): Proven by me,
+  or Not right with a note (needed) and, from the phone, a photo saved
+  first through the composer's existing route (POST /api/inbox/<project>,
+  the file the phone app already attaches to a session); the hub copies it
+  in only from the project's `.inbox`. The person's word sits on the
+  latest record (`person`), the checker's verdict kept and each word added
+  to `history`; with no record, it makes a by-hand record of the person's.
+  Not right is recorded and shown; it is not typed back to the worker
+  until step 5.
+- **The look** (picture C): each check a tile where the check list was,
+  on the Ready card and in the detail (Mac), on the Ready card (phone: it
+  has no detail); a press opens it large (Mac: the panel, with the other
+  proofs under it; phone: full screen, #/desk/proof/<work>/<n>, dots and a
+  swipe to the others), with Proven by me, Not right and Accept there. A
+  check a checker says only the person can prove is a call in Your calls,
+  answered in place. Being checked and Sent back are not drawn: they need
+  the running checker (step 3 on).
+- Mac: `apps/macos/Sources/RavenryMac/DeskProofs.swift`; phone:
+  `hub/public/proof-view.js` and `proofs.css`; FEATURES.md DESK-014 and
+  DESK-015.
+
+## The person's decisions (decided 2026-11-29)
+
+1. **Checker model.** Sonnet by default, switchable per project, shown on
+   the Desk ("Checker on Sonnet").
+2. **Picture checks: whose eye counts.** The checker's reading proves a
+   picture check, and the picture shows on the card when the person accepts.
+3. **When the method is written.** At done time, by the checker (the
+   recommendation here, taken as the person's direction; freezing it at start
+   stays a later step if the checker drifts toward what the worker built).
+4. **Automatic rounds before a failure becomes his call.** A failed check
+   goes back to the worker automatically, up to 2 rounds; then it is his
+   call on the Desk.
+5. **New work in a worktree by default.** Yes: new work starts in its own
+   worktree, Accept merges the proven commit, Reopen undoes it; a session
+   given a done-when keeps today's Accept.
+6. **Which picture variant.** C, the evidence strip: proofs as tiles on
+   each card (the picture, tests before and after like "3 -> 0", the
+   number like "9.4 s", by hand "needs you"), a tile tapped shows it
+   large, with Accept there.
