@@ -102,9 +102,10 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
 - The cap: 5 minutes per reply; a reply past it is stopped and says so.
 - The "Talking with <model>" chip (the page head) switches the model for the
   next reply; a divider line records the switch in the thread: "You switched
-  to Fable 5.2 · 14:41". The lead's assistant and model are kept as the
-  setting for the next talk (`talkAssistant`, `talkModel` in the registry;
-  Claude Code, Opus by default). The models offered on Claude Code are its
+  to Fable · 14:41" (the alias's name: the version is known once a reply
+  names it). The lead's assistant and model are kept for the next talk, in
+  talk.json beside the items (not the registry: a switch would write a
+  backup of projects.json each time); Claude Code, Opus by default. The models offered on Claude Code are its
   aliases: Opus, Fable, Sonnet, Haiku; on another assistant, its own list.
 - Colours per model family, as in the picture: Opus #0A84FF, Fable #9D8CFF,
   Sonnet #40C8E0 (dark; deeper in light), Haiku and others grey.
@@ -125,15 +126,19 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
 - **Work**: a piece of work in the existing works store with no done-when
   yet: a plan written into the project's brief (its title, its goal the
   lead's words, one Do step, no Done when lines), promoted with `how:
-  'talk'`. It is not started: nothing runs until the person starts it (Give
-  it a done-when, New work, or a session). `--project` is required; a project
-  with no brief is refused with why. On the Desk it is a Moving piece of work
-  like any other, with "no done-when yet".
+  'talk'`, its header saying "From a talk: not started yet." (planfmt.mjs
+  `TALK_LINE`). It is not started: nothing runs, it is never the project's
+  running plan and never takes the project's session (works.mjs build,
+  planfmt.mjs activePlan), until a session runs it and that line goes. Its
+  done-when checks are frozen the first time its plan has some (gates.mjs
+  `thawChecks`). `--project` is required; a project with no brief is refused
+  with why. On the Desk it is a Moving piece of work, "Not started: made in a
+  talk, with no done-when yet".
 - **Open**: a question left open. "Keep talking about it" puts the item's
   words into the message box.
-- The person can **edit** any item's words, **strike** it (struck items stay,
-  crossed out, until the talk ends; Bring it back), and **save** a Decided
-  one. An edited Work item renames nothing in the brief: its words are the
+- The person can **edit** any item's words, **strike** it (it stays, crossed
+  out, in the talk and in its past outcomes; Bring it back undoes it), and
+  **save** a Decided one. An edited Work item renames nothing in the brief: its words are the
   talk's record.
 
 ## 4. The thread is not kept **[mine]**
