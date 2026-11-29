@@ -1,6 +1,6 @@
 {
   "name": "@ravenry/desktop",
-  "version": "0.1.98",
+  "version": "0.1.99",
   "private": true,
   "description": "Ravenry's desktop app: the board beside real terminals.",
   "license": "GPL-3.0-only",
