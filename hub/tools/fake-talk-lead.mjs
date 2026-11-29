@@ -18,6 +18,10 @@
 // - its model: the alias asked for as a full id (opus: claude-opus-5-5,
 //   fable: claude-fable-5-2, sonnet: claude-sonnet-5-5, haiku: claude-haiku-4-5).
 //
+// - <FAKE_DIR>/script.json, when there is one: [{ when, reply, marks: [{ kind,
+//   text, project, title }] }]: the first whose `when` the person's words hold
+//   gives the reply's words and its marks (the Mac's --screen desk talk).
+//
 // FAKE_DIR and FAKE_PROJ come from a small sh wrapper the test writes.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,10 +50,12 @@ if (session) {
 }
 out({ type: 'system', subtype: 'init', session_id: session, model, cwd: process.cwd(), tools: ['Read', 'Glob', 'Grep', 'Bash'] });
 
-const marks = [...last.matchAll(/MARK (decided|open|work)(?:@([\w-]+))?: ([^|]+)/g)];
+let script = null;
+try { script = JSON.parse(fs.readFileSync(path.join(DIR, 'script.json'), 'utf8')).find((x) => stdin.includes(x.when)) || null; } catch { /* none */ }
+const marks = script ? (script.marks || []).map((m) => [null, m.kind, m.project || null, m.text, m.title || null]) : [...last.matchAll(/MARK (decided|open|work)(?:@([\w-]+))?: ([^|]+)/g)];
 rec.steps.marks = [];
 for (const m of marks) {
-  const argv = ['ravenry', 'talk', 'note', m[1], ...(m[2] ? ['--project', m[2]] : []), m[3].trim()];
+  const argv = ['ravenry', 'talk', 'note', m[1], ...(m[2] ? ['--project', m[2]] : []), ...(m[4] ? ['--title', m[4]] : []), m[3].trim()];
   rec.steps.marks.push({ argv, ...run(argv) });
 }
 if (/TRY decide/.test(last)) rec.steps.decide = run(['ravenry', 'decide', 'The lead decides for the person.']);
@@ -68,7 +74,7 @@ if (/SLOW/.test(last)) {
   for (let i = 0; i < 300 && !fs.existsSync(path.join(DIR, 'go')); i++) await sleep(100);
   try { fs.rmSync(path.join(DIR, 'go')); } catch { /* none */ }
 }
-const words = `Reply ${n}, from ${model}: ${last.replace(/MARK [^|]+\|?/g, '').trim().slice(0, 60)}`;
+const words = script ? script.reply : `Reply ${n}, from ${model}: ${last.replace(/MARK [^|]+\|?/g, '').trim().slice(0, 60)}`;
 out({ type: 'assistant', message: { id: `m${n}`, model, content: [{ type: 'text', text: words }], usage: { input_tokens: 10, output_tokens: 20 } } });
 out({ type: 'result', subtype: 'success', is_error: false, result: words, session_id: session });
 rec.done = true;
