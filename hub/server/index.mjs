@@ -767,7 +767,7 @@ function sessionTopic({ kind, sessionId, tp, t, tabTopic, cwd, project, surfaceI
   const name = sessTopic.topicFor(prompt, {
     sessionId, own: { custom: t && t.customTitle, title: tabTopic || (t && t.title), aiTitle: t && t.aiTitle },
     work, folders: [cwd, project && project.folder], until: handed ? Date.parse((t && t.lastActivityAt) || '') || null : null,
-    names: knownNames, remote: !!machine,
+    names: knownNames, remote: !!machine, project: project && !project.loose ? project.name : null,
   });
   if (name === undefined) return usual();
   return name || worktreeName(cwd) || (project && project.name) || fallback || usual();

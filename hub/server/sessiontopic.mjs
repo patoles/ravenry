@@ -175,6 +175,13 @@ const DROP = set('the a an your our my their its his her this these those');
 const GENERIC = set('project app tool game place space site page');
 // A last word a cut must not leave behind.
 const DANGLING = set('and or of to for in on at with by from into the a an per vs + & -');
+// Little words a long phrase is cut before, and words that never end a name.
+const PREP = set('of to for in on at with by from into per');
+const TAIL = set('when while where that which who whose because so but then now');
+// Said between a project's name and its status ("Ravenry is now signed").
+const AUX = set('is are was were has have had been being now still also already');
+const low = (x) => String(x || '').toLowerCase().replace(/[.,;:!?"'`]+$/g, '');
+const possessive = (x) => /^[A-Za-z][\w-]*['\u2019]s$/.test(x.replace(/[.,;:]+$/, ''));
 
 /** The longest short name, in characters. */
 export const SHORT = 32;
@@ -187,9 +194,10 @@ export const SHORT = 32;
  * articles and possessives; ended at the first verb or status word (a
  * participle after "is" before "by"/"for" is dropped and the rest kept);
  * past SHORT characters, cut at " and ", a comma or "/", then at a word,
- * never inside one. '' when nothing is left.
+ * never inside one. Only `project` (its name) or one word left: the status
+ * kept instead. '' when nothing is left.
  */
-export function shortName(text, { names = null, max = SHORT } = {}) {
+export function shortName(text, { names = null, max = SHORT, project = null } = {}) {
   const sent = sentencesOf(plainText(text)).find((x) => !onlyNamesASession(x, names)) || '';
   let t = withoutBrackets(firstClause(sent)).replace(/[\s.:;,!?]+$/, '');
   // "Paddle (sandbox): Paddle Billing ...", "Round 17: legal pages ...": the label off.
@@ -197,9 +205,7 @@ export function shortName(text, { names = null, max = SHORT } = {}) {
   if (colon && colon[1].split(/\s+/).length <= 4) t = colon[2];
   t = t.replace(/^(?:i'd|i would|i|we'd|we|let's)\s+(?:like|want|love|need|would like)?\s*(?:to\s+)?/i, '')
     .replace(/^(?:this|the) session\s+/i, '');
-  let w = t.split(/\s+/).filter(Boolean);
-  const low = (x) => String(x || '').toLowerCase().replace(/[.,;:!?"'`]+$/g, '');
-  const possessive = (x) => /^[A-Za-z][\w-]*['’]s$/.test(x.replace(/[.,;:]+$/, ''));
+  const w = t.split(/\s+/).filter(Boolean);
   // Its first verbs, articles and possessives, a goal's "project to".
   for (let n = 0; n < 4 && w.length > 1; n++) {
     const x = low(w[0]);
@@ -216,22 +222,44 @@ export function shortName(text, { names = null, max = SHORT } = {}) {
     if (DROP.has(x) || possessive(w[i])) continue;
     out.push(w[i].replace(/[,;:]+$/, (m) => (i === w.length - 1 ? '' : m)));
   }
-  t = out.join(' ').replace(/[\s,;:]+$/, '');
-  // Too long: up to " and ", a comma, a slash or a plus, when a few words are before it.
+  const name = fit(out.join(' '), max);
+  // Only the project's own name, or one vague word ("Ravenry", "Landing"):
+  // the status kept, made short the same way ("Signed by Apple", "Landing
+  // shows the account"). The project's name in front goes, with the "is
+  // now" after it.
+  const isProject = !!(project && name && name.toLowerCase() === String(project).trim().toLowerCase());
+  if (name && (isProject || !/\s/.test(name))) {
+    let rest = w.slice();
+    if (isProject) {
+      const pw = String(project).trim().split(/\s+/).length;
+      let i = pw;
+      while (i < rest.length && AUX.has(low(rest[i]))) i++;
+      if (i > pw && i < rest.length) rest = rest.slice(i);
+    }
+    const whole = fit(rest.join(' '), max);
+    if (whole && /\s/.test(whole) && (!project || whole.toLowerCase() !== String(project).trim().toLowerCase())) return whole;
+  }
+  return name;
+}
+
+// A name to at most `max` characters: up to " and ", a comma, a slash or a
+// plus when a few words are before it; then whole words, a phrase cut short
+// ("... for new payment") going whole up to its little word; never a word
+// cut, never a little word left at its end. Capitalised; '' when empty.
+function fit(text, max) {
+  let t = String(text || '').replace(/[\s,;:]+$/, '');
   if (t.length > max) {
     const at = [' and ', ', ', ' / ', '/', ' + ', ' & '].map((sep) => t.indexOf(sep)).filter((i) => i >= 3).sort((a, b) => a - b)[0];
     if (at != null) t = t.slice(0, at);
   }
-  // Still too long: whole words up to the limit.
-  // A phrase cut short ("... for new payment") goes whole: up to its little word.
   if (t.length > max) {
     const ws = t.split(' ');
     while (ws.length > 1 && ws.join(' ').length > max) ws.pop();
-    const small = ws.map((x, i) => (i >= 2 && DANGLING.has(low(x)) ? i : -1)).filter((i) => i > 0).pop();
+    const small = ws.map((x, i) => (i >= 2 && PREP.has(low(x)) ? i : -1)).filter((i) => i > 0).pop();
     t = (small ? ws.slice(0, small) : ws).join(' ');
   }
-  let ws = t.split(' ').filter(Boolean);
-  while (ws.length > 1 && DANGLING.has(low(ws[ws.length - 1]))) ws.pop();
+  const ws = t.split(' ').filter(Boolean);
+  while (ws.length > 1 && (DANGLING.has(low(ws[ws.length - 1])) || TAIL.has(low(ws[ws.length - 1])))) ws.pop();
   t = ws.join(' ').replace(/[\s,;:/-]+$/, '');
   if (!t || DANGLING.has(low(t))) return '';
   return t.charAt(0).toUpperCase() + t.slice(1);
@@ -278,22 +306,22 @@ export function ownTitle(sessionId, { custom = null, title = null, aiTitle = nul
  * project's: where a relative file is); until (ms: a handed-off session's
  * last activity, null for one still going); names (the session names the
  * board knows, skipped in a headline); remote (its files are on another
- * machine: no file is read).
+ * machine: no file is read); project (its project's name, never a name alone).
  */
-export function topicFor(prompt, { sessionId = null, own = {}, work = null, folders = [], until = null, names = null, remote = false } = {}) {
+export function topicFor(prompt, { sessionId = null, own = {}, work = null, folders = [], until = null, names = null, remote = false, project = null } = {}) {
   const rp = ravenryPrompt(prompt);
   if (!rp) return undefined;
   const mine = ownTitle(sessionId, { ...own, prompt });
   if (mine) return mine;
-  if (work && String(work).trim()) return shortName(work, { names }) || String(work).trim().slice(0, SHORT).replace(/\s+\S*$/, '');
+  if (work && String(work).trim()) return shortName(work, { names, project }) || String(work).trim().slice(0, SHORT).replace(/\s+\S*$/, '');
   if (remote) return null;
   for (const file of candidates(rp.file, folders)) {
     const b = readParsed(file);
     if (!b) continue;
     const e = entryFor(b.handoff, until);
-    const fromEntry = e ? shortName(e.text, { names }) : '';
+    const fromEntry = e ? shortName(e.text, { names, project }) : '';
     if (fromEntry) return fromEntry;
-    const goal = b.goal ? shortName(b.goal, { names }) : '';
+    const goal = b.goal ? shortName(b.goal, { names, project }) : '';
     if (goal) return goal;
   }
   return null;

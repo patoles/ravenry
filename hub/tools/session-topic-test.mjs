@@ -63,6 +63,9 @@ check('long with no break: whole words up to SHORT, never cut inside one', (() =
 check('every name at most SHORT characters', ['word '.repeat(40), 'Booth email drafts and trade page and more and more', 'A very long project name with many words in it'].every((x) => st.shortName(x).length <= st.SHORT));
 is('no "+" or "and" left at the end', st.shortName('0.1.42 installed: phone app on the approved board + pane buttons'), 'Phone app on approved board');
 is('nothing to say: empty', st.shortName('Session 25204b9f is main.'), '');
+is('only the project\'s name: its status instead, the "is now" off', st.shortName('Harbour is now signed by the store; a crash is the next fix', { project: 'harbour' }), 'Signed by the store');
+is('one vague word: the status kept, cut at whole words', st.shortName('Round 16: the landing shows the account when signed in'), 'Landing shows the account');
+is('a goal that is the project\'s name: its words after it kept', st.shortName("I'd like to make a card game inspired by two older games", { project: 'Card Game' }), 'Card game inspired');
 
 const at = (y, mo, d, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
 const E = [{ when: '2026-11-20 15:00', text: 'Three' }, { when: '2026-11-20 12:00', text: 'Two' }, { when: null, text: 'Undated log' }, { when: '2026-11-20', text: 'One' }];
@@ -185,26 +188,26 @@ const codexThread = 'Read the Hand-off section of HANDOFF.md and continue from i
 is('Codex, hand-off 2 (C): what B handed it, not its thread (its first message)', nameOf('codex', SC, fC, { cwd: PROJ, tabTopic: codexThread }), 'Card checkout');
 // C writes E3: C is named by where the work stands; B keeps its own.
 handoffFile(E3, E2, E1);
-is('C after its own entry: the newest one', nameOf('codex', SC, fC, { cwd: PROJ, tabTopic: codexThread }), 'Refunds');
+is('C after its own entry: the newest one', nameOf('codex', SC, fC, { cwd: PROJ, tabTopic: codexThread }), 'Refunds work end to end');
 is('B still by its own hand-off, not its successor\'s', nameOf('claude', SB, fB, { cwd: PROJ, handed: true }), 'Card checkout');
 const fD = opencodeFile(SD, PROJ2, 'Read BRIEF.md (Hand-off section first) and continue.', 'Read brief hand-off and continue', NOW - 30 * 60000);
 is('OpenCode, from its brief: the brief\'s hand-off, not the title OpenCode made', nameOf('opencode', SD, fD, { cwd: PROJ2, tabTopic: 'Read brief hand-off and continue' }), 'Bed layout');
 const fF = agyFile(SF, `Read the Hand-off section of ${HF} and continue from it.`, NOW - 20 * 60000);
-is('Antigravity CLI, an absolute file: the newest entry', nameOf('antigravity', SF, fF, { cwd: PROJ3 }), 'Refunds');
+is('Antigravity CLI, an absolute file: the newest entry', nameOf('antigravity', SF, fF, { cwd: PROJ3 }), 'Refunds work end to end');
 const fE = claudeTranscript(SE, PROJ3, 'Read BRIEF.md and start on the first milestone.', 'BRIEF.md first milestone', { startedAt: NOW - 50 * 60000, lastAt: NOW - 40 * 60000 });
-is('a new project\'s first session (no hand-off yet): the brief\'s goal, not "BRIEF.md first milestone"', nameOf('claude', SE, fE, { cwd: PROJ3 }), 'Kite');
+is('a new project\'s first session (no hand-off yet): the brief\'s goal, not "BRIEF.md first milestone"', nameOf('claude', SE, fE, { cwd: PROJ3 }), 'Kite that flies in light wind');
 const fR = claudeTranscript(SR, PROJ, resumeLine('HANDOFF.md'), 'HANDOFF.md hand-off section', { startedAt: NOW - 30 * 60000, lastAt: NOW - 20 * 60000, custom: 'Receipts page' });
 is('renamed by the person (custom-title): its own name wins', nameOf('claude', SR, fR, { cwd: PROJ }), 'Receipts page');
 is('a piece of work: its title before the hand-off\'s', nameOf('codex', SC, fC, { cwd: PROJ, work: 'Checkout and refunds' }), 'Checkout and refunds');
 is('a long piece of work\'s title: made short the same way', nameOf('codex', SC, fC, { cwd: PROJ, work: 'Rework the receipts page for the new payment provider' }), 'Receipts page');
 is('on another machine: nothing read here, null (the board says its project)', nameOf('codex', SC, fC, { cwd: PROJ, remote: true }), null);
 is('its file gone: null', st.topicFor('Read the Hand-off section of NOPE.md and continue from it.', { sessionId: 'x1x1x1x1', folders: [PROJ] }), null);
-is('"BRIEF.md (or HANDOFF.md)" when the hand-off named no file: either one', st.topicFor('Read the Hand-off section of BRIEF.md (or HANDOFF.md) and continue from it.', { sessionId: 'x2x2x2x2', folders: [PROJ] }), 'Refunds');
+is('"BRIEF.md (or HANDOFF.md)" when the hand-off named no file: either one', st.topicFor('Read the Hand-off section of BRIEF.md (or HANDOFF.md) and continue from it.', { sessionId: 'x2x2x2x2', folders: [PROJ] }), 'Refunds work end to end');
 // A title of its own later: the first seen is the prompt's; one that changes is a rename.
 const S9 = 'c9c9c9c9-0000-4000-8000-0000000000c9';
-is('Codex: the first thread seen, not its message\'s words, is taken as given', st.topicFor(resumeLine('HANDOFF.md'), { sessionId: S9, own: { title: 'Shop work' }, folders: [PROJ] }), 'Refunds');
+is('Codex: the first thread seen, not its message\'s words, is taken as given', st.topicFor(resumeLine('HANDOFF.md'), { sessionId: S9, own: { title: 'Shop work' }, folders: [PROJ] }), 'Refunds work end to end');
 is('and once it changes (a rename): the new one', st.topicFor(resumeLine('HANDOFF.md'), { sessionId: S9, own: { title: 'Receipts and refunds' }, folders: [PROJ] }), 'Receipts and refunds');
-is('Claude Code: its tab showing the ai-title is never a rename', st.topicFor(resumeLine('HANDOFF.md'), { sessionId: SB, own: { title: 'HANDOFF.md hand-off section', aiTitle: 'HANDOFF.md hand-off section' }, folders: [PROJ] }), 'Refunds');
+is('Claude Code: its tab showing the ai-title is never a rename', st.topicFor(resumeLine('HANDOFF.md'), { sessionId: SB, own: { title: 'HANDOFF.md hand-off section', aiTitle: 'HANDOFF.md hand-off section' }, folders: [PROJ] }), 'Refunds work end to end');
 
 // attic: a conversation that ended long ago (no events), from a hand-off.
 claudeTranscript(SG, PROJ4, resumeLine('HANDOFF.md'), 'HANDOFF.md hand-off section', { startedAt: NOW - 30 * H + 600000, lastAt: NOW - 29 * H });
@@ -266,9 +269,9 @@ for (let i = 0; i < 200; i++) {
 const said = (pid, sid) => { const r = row(s, pid, sid); return r ? `${r.topic} (${r.state}, ${r.method})` : 'not on the board'; };
 check('the test board shows the sessions', !!(row(s, 'shop', SB) && row(s, 'shop', SC) && row(s, 'garden', SD) && row(s, 'kite', SE)), s ? (s.projects || []).map((p) => `${p.id}: ${p.sessions.map((x) => `${x.sessionId} ${x.topic}`).join(', ')}`).join(' | ') : boardLog.slice(-800));
 check('board: B in its cmux tab, handed off by its marker, by its own hand-off (not its tab\'s "HANDOFF.md hand-off section")', (row(s, 'shop', SB) || {}).topic === 'Card checkout' && (row(s, 'shop', SB) || {}).handed === true, said('shop', SB));
-check('board: C (Codex, events only) by where the work stands', (row(s, 'shop', SC) || {}).topic === 'Refunds', said('shop', SC));
+check('board: C (Codex, events only) by where the work stands', (row(s, 'shop', SC) || {}).topic === 'Refunds work end to end', said('shop', SC));
 check('board: D (OpenCode) by its brief\'s hand-off', (row(s, 'garden', SD) || {}).topic === 'Bed layout', said('garden', SD));
-check('board: E (a new project\'s first session) by its brief\'s goal', (row(s, 'kite', SE) || {}).topic === 'Kite', said('kite', SE));
+check('board: E (a new project\'s first session) by its brief\'s goal', (row(s, 'kite', SE) || {}).topic === 'Kite that flies in light wind', said('kite', SE));
 check('board: A, started by the person, keeps its own title', (row(s, 'shop', SA) || {}).topic === 'Pricing page plans', said('shop', SA));
 const last = await (async () => { try { return await (await fetch(`http://127.0.0.1:${PORT}/api/project/last?projectId=attic`)).json(); } catch { return null; } })();
 const lc = last && last.last;
