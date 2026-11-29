@@ -923,6 +923,15 @@ func (c *conn) paneNew(id uint64, data []byte) {
 		}
 	}
 	w := c.who("")
+	// A checker's pane starts checker's panes, inside its own copy (checker.go).
+	if !w.person && w.pane != "" {
+		l, err := checkerNewPane(c.s.checkerLabels(w.pane), r.Cwd, cfg.Labels)
+		if err != nil {
+			c.failErr(id, forbidden(err.Error()))
+			return
+		}
+		cfg.Labels = l
+	}
 	p, err := c.s.o.Manager.New(cfg)
 	if err != nil {
 		c.failErr(id, err)

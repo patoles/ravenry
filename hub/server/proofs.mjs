@@ -16,9 +16,12 @@
 //   erases what the checker said: each one adds to `history`.
 //
 // The worker's Proof lines in BRIEF.md stay what they were (works.mjs
-// judge, `proofs` on each check): shown as what the worker says. Nothing
-// gates on the records yet (step 1): Ready to accept still follows the
-// worker's lines until the checker runs (CHECKER.md section 11, step 4).
+// judge, `proofs` on each check): shown as what the worker says. With the
+// Checker setting off, nothing gates on the records; on (CHECKER.md step 4,
+// works.mjs finish), ready needs them and the worker's lines no longer count.
+// A checker run the hub started (server/checker.mjs) writes from its own
+// pane; when it ends, the hub adds an unproven record for each check it
+// said nothing on (addUnproven).
 //
 // What is kept where (mode 0600, the folders 0700):
 // - <RAVENRY_HOME>/proofs/<work>/proofs.json: the records, oldest first;
@@ -291,6 +294,21 @@ export function add(work, b, { check, by }) {
   return rec;
 }
 
+/**
+ * A record the hub writes for the checker's run when it ended without one
+ * for a check (step 3): unproven, with why (its budget ran out, the person
+ * stopped it, it ended with no word on it), bound to the run's commit. Kind
+ * 'none': the checker never said how it would prove it.
+ */
+export function addUnproven(work, check, { reason, commit = null, run = null, model = null, pane = null } = {}) {
+  const at = nowIso();
+  const rec = { id: newId(), work, check, kind: 'none', verdict: 'unproven', reason: words(reason) || 'The checker ended without a proof for it', startedAt: null, endedAt: at, at, by: { role: 'checker', pane, surface: null, model, run, hub: true }, history: [], pictures: [] };
+  if (/^[0-9a-f]{7,40}$/.test(String(commit || ''))) rec.commit = String(commit);
+  load(work).records.push(rec);
+  save(work);
+  return rec;
+}
+
 // ------------------------------------------------------------ the person's word
 
 /**
@@ -340,10 +358,10 @@ export function fileOf(work, rel) {
 const heads = new Map(); // folder -> { at, sha }
 
 /** The commit a folder's checkout is at (cached for 5 s), or null outside git. */
-export function headOf(folder, { now = Date.now() } = {}) {
+export function headOf(folder, { now = Date.now(), fresh = false } = {}) {
   if (!folder) return null;
   const h = heads.get(folder);
-  if (h && now - h.at < 5000) return h.sha;
+  if (h && !fresh && now - h.at < 5000) return h.sha;
   let sha = null;
   try { sha = execFileSync('git', ['-C', folder, 'rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null; } catch { sha = null; }
   heads.set(folder, { at: now, sha });
@@ -369,7 +387,7 @@ export function viewOf(rec, { head = null } = {}) {
   if (stale && said === 'proven') state = 'stale';
   const p = rec.person;
   return {
-    id: rec.id, kind: rec.kind, verdict: said, state, stale,
+    id: rec.id, kind: rec.kind, verdict: said, state, stale, runId: (rec.by && rec.by.run) || null,
     checker: { verdict: rec.verdict, reason: rec.reason || null, at: rec.at || null },
     by: p ? 'person' : (rec.by && rec.by.role) || 'checker',
     reason: rec.reason || null, ask: rec.ask || null, reading: rec.reading || null,

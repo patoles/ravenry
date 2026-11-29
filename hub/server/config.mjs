@@ -77,6 +77,8 @@ function configRaw(settings, projects) {
     launchCommand: settings.launchCommand || 'claude',
     // The Ideas thread: non-interactive print mode, prompt on stdin. Read is
     // the only tool, so Claude can look at an idea's pictures and nothing else.
+    // Claude Code itself, for the checker's runs (server/checker.mjs).
+    claudeBin: bin,
     printCommand: env.MC_PRINT_COMMAND ? JSON.parse(env.MC_PRINT_COMMAND) : Array.isArray(settings.printCommand) ? settings.printCommand : [bin, '-p', '--no-session-persistence', '--tools', 'Read'],
     claudeTimeoutMs: Number(settings.claudeTimeoutMs) || 3 * 60 * 1000,
     // Quick mockups on idea cards: the same print command without user

@@ -14,8 +14,11 @@
 // - <RAVENRY_HOME>/proofs/ (server/proofs.mjs): the proof records of its
 //   checks, from its checker or the person by hand (docs/CHECKER.md). Each
 //   check carries its latest one (`proof`) beside the worker's Proof lines
-//   (`proofs`, what the worker says); nothing gates on them yet: ready
-//   still follows the worker's lines (CHECKER.md section 11, step 1).
+//   (`proofs`, what the worker says). With the Checker setting off nothing
+//   gates on them; on (CHECKER.md step 4), ready means proven by those
+//   records at the work's commit (or the person's word by hand), the
+//   worker's lines stay as `claimed`, and a run of its checker
+//   (server/checker.mjs) makes it `checking`.
 //
 // A piece of work is known by its plan's key (gates.planKey: the brief, the
 // title, the Started stamp). A plan becomes one when the person starts it
@@ -28,6 +31,8 @@
 //   plan waits at a gate;
 // - ready: every frozen done-when check is ticked with a Proof line (a plan
 //   with no done-when check: every step done), and no session of it works;
+//   with the checker on, proven by the checker's records instead;
+// - checking (the checker on): its checker's run waits or runs;
 // - moving: anything else (stopped and paused plans too, said in the Now line).
 //
 // A live session of no piece of work becomes one when the person gives it
@@ -231,7 +236,9 @@ export function build(projects, { gatesFor = gates.forPlan, freeze = gates.freez
         if (s.freshSurface && addSession(rec, { surfaceId: s.freshSurface, sessionId: s.freshSession || null, how: 'handoff', from: e.surfaceId })) dirty = true;
       }
     }
-    const liveOf = (rec) => rec.sessions.map(findS).filter((s) => s && !s.handed && s.live !== false);
+    // A checker's session (docs/CHECKER.md step 3) is listed with its piece of work (Trace), but never its worker:
+    // it neither makes the work working nor takes the words sent to it.
+    const liveOf = (rec) => rec.sessions.filter((e) => e.how !== 'checker').map(findS).filter((s) => s && !s.handed && s.live !== false);
     // The sessions running works hold: the active plan's work claims the
     // primary only when no other running work holds it.
     const held = new Set();
@@ -267,7 +274,8 @@ export function build(projects, { gatesFor = gates.forPlan, freeze = gates.freez
  * calls: the open checkpoints keyed to each (checkpoints as checkpointsView
  * gives them, after build()).
  */
-export function finish(pass, checkpoints = []) {
+export function finish(pass, checkpoints = [], { checker = null } = {}) {
+  const on = !!(checker && checker.on);
   const out = [];
   const titles = new Map();
   for (const x of pass) titles.set(`${x.p.id}\0${x.o.title}`, x.rec.id);
@@ -279,9 +287,33 @@ export function finish(pass, checkpoints = []) {
     // A gate: the person's, unless its session works on past it (as the
     // project's planGate), and always when the file alone passed it.
     const gate = d.gate && (d.gate.fileOnly || !working) ? d.gate : null;
+    const top = live[0] || null;
+    const wt = (top && top.worktree) || (rec.sessions.map(findS).find((s) => s && s.worktree) || {}).worktree || null;
+    const pv = proofsView(rec.id, j.checks, (wt && wt.folder) || p.folder || null);
+    // The checker (docs/CHECKER.md steps 3 and 4): its run, and with the setting on, ready means proven by
+    // its records (or the person's word by hand), never by the worker's own lines, which stay as claims.
+    const cv = checker && checker.viewOf ? checker.viewOf(rec.id) : null;
+    const runLive = !!(cv && (cv.state === 'queued' || cv.state === 'running'));
+    const claimed = { proven: j.proven, total: j.total, allProven: j.allProven };
+    let gated = null;
+    if (on) {
+      const cs = pv.checks.map((c) => {
+        if (!c.frozen) return c;
+        const byRecord = !!(c.proof && c.proof.state === 'proven');
+        const out = { ...c, claim: c.state, state: c.state === 'removed' ? 'removed' : byRecord ? 'proven' : c.proof ? (c.proof.state === 'failed' ? 'failed' : 'unproven') : 'open' };
+        if (runLive && cv.checks.includes(c.key) && !(c.proof && c.proof.runId === cv.run)) out.checking = true;
+        return out;
+      });
+      const frozen = cs.filter((c) => c.frozen);
+      // A check its checker takes again counts once it says so.
+      const proven = frozen.filter((c) => c.state === 'proven' && !c.checking).length;
+      const asks = runLive ? pv.asks : [...pv.asks, ...frozen.filter((c) => c.proof && c.proof.state === 'unproven' && c.proof.kind !== 'hand').map((c) => ({ check: c.key, text: c.text, ask: null, why: c.proof.reason || null, proof: c.proof.id, at: c.proof.checkedAt }))];
+      gated = { checks: cs, proven, total: frozen.length, allProven: frozen.length ? proven === frozen.length : d.state === 'done', failed: frozen.filter((c) => c.state === 'failed').length, asks };
+    }
     let state;
     if (g && g.accepted) state = 'accepted';
     else if (calls.length || gate) state = 'you';
+    else if (gated) state = gated.allProven && !working ? 'ready' : runLive ? 'checking' : gated.asks.length ? 'you' : 'moving';
     else if (j.allProven && !working) state = 'ready';
     else state = 'moving';
     const cur = d.steps.find((s) => s.n === d.current) || null;
@@ -289,7 +321,10 @@ export function finish(pass, checkpoints = []) {
     if (state === 'accepted') line = `Accepted at ${hm(new Date(g.accepted.at))}`;
     else if (calls.length) line = `Waiting on you: ${String(calls[0].title || (calls[0].words && calls[0].words.head) || 'a call').replace(/\s+/g, ' ')}`;
     else if (gate) line = `Waiting on you: ${gate.short}`;
-    else if (state === 'ready') line = j.total ? `${j.proven} of ${j.total} proven` : 'Every step is done';
+    else if (state === 'ready') line = gated ? (gated.total ? `${gated.proven} of ${gated.total} proven by the checker` : 'Every step is done') : j.total ? `${j.proven} of ${j.total} proven` : 'Every step is done';
+    else if (state === 'checking') line = cv.state === 'queued' ? (cv.ahead ? `Waits for the checker, ${cv.ahead} ahead` : 'Waits for the checker') : `Being checked: ${gated.proven} of ${gated.total} proven, ${cv.modelName}, ${cv.minutes} min`;
+    else if (state === 'you' && gated && gated.asks.length) line = `Waiting on you: ${gated.asks.length === 1 ? 'a check only you can prove' : `${gated.asks.length} checks only you can prove`}`;
+    else if (gated && gated.failed && !working) line = `The checker failed ${gated.failed} of ${gated.total}: ${gated.checks.find((c) => c.frozen && c.state === 'failed').text}`;
     else if (d.state === 'stopped') line = `Stopped at step ${d.current} of ${d.total}`;
     else if (d.state === 'paused') line = `Paused at step ${d.current} of ${d.total}`;
     else if (cur) line = `${working ? 'Step' : 'Idle at step'} ${cur.n} of ${d.total}: ${cur.text}`;
@@ -303,9 +338,6 @@ export function finish(pass, checkpoints = []) {
         assistant: s ? s.assistant || null : null, modelShort: s ? s.modelShort || null : null, modelName: s ? s.modelName || null : null,
       };
     });
-    const top = live[0] || null;
-    const wt = (top && top.worktree) || (rec.sessions.map(findS).find((s) => s && s.worktree) || {}).worktree || null;
-    const pv = proofsView(rec.id, j.checks, (wt && wt.folder) || p.folder || null);
     const w = waitsOnOf(o);
     const waitsId = w ? titles.get(`${p.id}\0${w}`) || [...titles.entries()].find(([k]) => k.endsWith(`\0${w}`))?.[1] || null : null;
     out.push({
@@ -313,9 +345,11 @@ export function finish(pass, checkpoints = []) {
       started: o.started || null, startedAt: d.startedAt || null, how: rec.how, createdAt: rec.createdAt,
       state, line, working,
       plan: { title: o.title, state: d.state, current: d.current, total: d.total, lastAt: d.lastAt },
-      checks: pv.checks, proven: j.proven, total: j.total, allProven: j.allProven,
+      checks: gated ? gated.checks : pv.checks, proven: gated ? gated.proven : j.proven, total: gated ? gated.total : j.total, allProven: gated ? gated.allProven : j.allProven,
+      // What the worker's own lines say (with the checker on, they no longer count), and its checker's run.
+      claimed, checker: cv, gatedBy: gated ? 'checker' : 'worker',
       // The proof records (server/proofs.mjs): the checks the person is asked to prove by hand, and the latest record's commit and time.
-      asks: pv.asks, lastProof: pv.last,
+      asks: gated ? gated.asks : pv.asks, lastProof: pv.last,
       limits: limitsOf(o),
       gate: gate ? { n: gate.n, question: gate.question, short: gate.short, choices: gate.choices, fileOnly: gate.fileOnly || null, unforeseen: !!gate.unforeseen } : null,
       calls: calls.map((c) => c.id),
@@ -329,7 +363,7 @@ export function finish(pass, checkpoints = []) {
     });
   }
   // Needs you, ready, moving, then accepted, each newest first.
-  const rank = { you: 0, ready: 1, moving: 2, accepted: 3 };
+  const rank = { you: 0, ready: 1, checking: 2, moving: 3, accepted: 4 };
   out.sort((a, b) => (rank[a.state] - rank[b.state]) || String(b.accepted?.at || b.startedAt || '').localeCompare(String(a.accepted?.at || a.startedAt || '')));
   return out;
 }
@@ -634,10 +668,25 @@ function fail(status, message) { const e = new Error(message); e.status = status
  * of it works now. The route that calls this is a person-only one
  * (server/person.mjs): an agent can never accept.
  */
-export function accept(file, plan, { by = 'board', working = false } = {}) {
+export function accept(file, plan, { by = 'board', working = false, checker = null } = {}) {
   const g = gates.forPlan(file, plan);
   if (g.accepted) throw fail(409, 'This piece of work is accepted already.');
   const j = judge(plan, { gates: g, working });
+  // With the checker on (docs/CHECKER.md step 4): proven by its records at the commit the work is at now, or by
+  // the person by hand; the worker's own lines never count. `checker`: { id, folder } of the piece of work.
+  if (checker) {
+    const head = proofs.headOf(checker.folder, { fresh: true });
+    const left = j.checks.filter((c) => c.frozen && c.state !== 'removed').filter((c) => {
+      const v = proofs.viewOf(proofs.latestFor(checker.id, c.key), { head });
+      return !(v && v.state === 'proven');
+    });
+    if (left.length) {
+      const words = left.map((c) => { const v = proofs.viewOf(proofs.latestFor(checker.id, c.key), { head }); return `"${c.text}" (${!v ? 'not checked yet' : v.state === 'stale' ? 'changed since it was checked: check again' : v.state === 'failed' ? 'failed' : 'not proven'})`; }).join(', ');
+      throw fail(409, `Not proven by the checker yet, so it cannot be accepted: ${words}.`);
+    }
+    if (working) throw fail(409, 'A session of it is still working. Accept it once it stops.');
+    return gates.recordAccept(file, plan, { by });
+  }
   if (!j.allProven) {
     const left = j.checks.filter((c) => c.frozen && c.state !== 'proven');
     const words = left.length ? left.map((c) => `"${c.text}" (${c.state === 'removed' ? 'taken out of the file, not by you' : c.state === 'unproven' ? 'ticked with no proof' : 'not done'})`).join(', ') : 'its plan is not done';

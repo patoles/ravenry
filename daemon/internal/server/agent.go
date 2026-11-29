@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 	"unicode"
 
@@ -635,6 +636,19 @@ func (c *conn) paneUpdate(id uint64, data []byte) {
 	if r.Name == nil && r.Labels == nil && r.Scrollback == nil {
 		c.failErr(id, bad("give name, labels, scrollback or more"))
 		return
+	}
+	// A checker's pane changes no ravenry.* label, its own role included (checker.go).
+	if w := c.who(""); !w.person && w.pane != "" && c.s.checkerLabels(w.pane) != nil {
+		for k := range r.Labels {
+			if strings.HasPrefix(k, "ravenry.") {
+				c.failErr(id, forbidden(fmt.Sprintf("refused: pane %s is a checker's, and may not change the label %s", w.pane, k)))
+				return
+			}
+		}
+		if r.Pane != w.pane && c.s.checkerLabels(r.Pane) == nil {
+			c.failErr(id, forbidden(checkerRefusal(w.pane, r.Pane, "change").Error()))
+			return
+		}
 	}
 	if r.Scrollback != nil && (*r.Scrollback < 1 || *r.Scrollback > maxScrollback) {
 		c.failErr(id, bad("scrollback must be between 1 and %d", maxScrollback))

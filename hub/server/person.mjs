@@ -101,6 +101,7 @@ export const ROUTES = [
   // Proofs (server/proofs.mjs, docs/CHECKER.md)
   { m: 'POST', p: '/api/works/proof', c: O, why: 'The checker of a piece of work records a proof of one of its checks (`ravenry proof`): a record the person reads beside the worker\'s lines, and nothing is accepted, merged or run. Only the pane named that piece of work\'s checker may send it (403 otherwise), never a pane of its own sessions.' },
   { m: 'POST', p: '/api/works/prove', c: P, what: 'prove a check by hand or say it is not right', why: 'Proven by me and Not right are the person\'s word on a check; an agent would prove its own work.' },
+  { m: 'POST', p: '/api/works/check', c: P, what: 'start or stop the checker of a piece of work', why: 'Check now and Check again start a model run on the person\'s machine and account, and Stop ends one; an agent would start its own checks or stop the one checking it.' },
   { m: 'POST', p: '/api/works/checker', c: P, what: 'name the checker of a piece of work', why: 'Only the pane named its checker may write its proofs; an agent would name itself.' },
   { m: 'GET', p: '/api/works/proofs', c: P, what: 'read a piece of work\'s proofs', why: 'The records hold what the checker ran and saw in the person\'s projects, and the person\'s own notes; an agent has no need of another work\'s proofs.' },
   { m: 'GET', p: '/api/works/proof/output', c: P, what: 'read a proof\'s output', why: 'It serves a checker run\'s whole output, which can be any file or command output on the person\'s Mac.' },
@@ -163,6 +164,7 @@ export const ROUTES = [
   { m: 'POST', p: '/api/onboarding', c: P, what: 'mark the onboarding as seen', why: 'Ambiguous, so the safer class: it hides the person\'s one-time hints, Learn ticks and the assistant\'s setup step for good, on every client.' },
   { m: 'POST', p: '/api/setup/skills', c: P, what: 'install or remove the Ravenry skill', why: 'It changes Claude Code\'s and Codex\'s skills folders.' },
   { m: 'POST', p: '/api/settings/handoff', c: P, what: 'change the hand-off settings', why: 'A setting the person chose; an agent could turn its own hand-off off.' },
+  { m: 'POST', p: '/api/settings/checker', c: P, what: 'change the checker\'s setting', why: 'Turning the checker on lets the hub start model runs on the person\'s machine and account; its model and budget are theirs to set; an agent would turn off the session that checks it.' },
   { m: 'POST', p: '/api/settings/repeats', c: P, what: 'turn rule suggestions on or off', why: 'They spend the person\'s quota reading what they typed; the person decides.' },
   { m: 'POST', p: '/api/settings/assistant', c: P, what: 'change which assistant starts', why: 'A setting the person chose.' },
   { m: 'POST', p: '/api/settings/projects-root', c: P, what: 'change where projects go', why: 'A setting the person chose.' },

@@ -340,6 +340,10 @@ func (c *conn) allowAction(ctx context.Context, p *pane.Pane, w who, preview str
 		if ok {
 			return nil
 		}
+		// A checker's pane drives only its own panes, and never asks the person for another (checker.go).
+		if !w.person && w.pane != "" && s.checkerLabels(w.pane) != nil {
+			return forbidden(checkerRefusal(w.pane, p.ID(), verb).Error())
+		}
 		x, err := s.askToDrive(w, p, preview, action)
 		if err != nil {
 			return err

@@ -63,6 +63,7 @@ import * as planner from './planner.mjs';
 import * as planrun from './planrun.mjs';
 import * as works from './works.mjs';
 import * as proofs from './proofs.mjs';
+import * as checker from './checker.mjs';
 import * as checkdrafts from './checkdrafts.mjs';
 import * as sessionnext from './sessionnext.mjs';
 import * as sofar from './sessionsofar.mjs';
@@ -84,7 +85,7 @@ import * as worktrees from './worktrees.mjs';
 import { projectFiles } from './filesview.mjs';
 import * as reviewview from './reviewview.mjs';
 import * as reviews from './reviews.mjs';
-import { paneRequest, paneInfo, barKeys, typeLine, hasPrograms, recordOf as daemonRecordOf } from './ravenryd.mjs';
+import { paneRequest, paneInfo, barKeys, typeLine, hasPrograms, recordOf as daemonRecordOf, openTab as rdOpenTab, close as rdClose } from './ravenryd.mjs';
 import * as picks from './picks.mjs';
 import { drawPage } from './pagepicture.mjs';
 import * as pages from './pages.mjs';
@@ -807,6 +808,11 @@ function eventOwnerOf(e, real) {
   if (ownerMemo.wtTick !== tickNo) { ownerMemo.wtTick = tickNo; ownerMemo.wts = worktrees.load().filter((w) => w.projectId).map((w) => ({ ...w, real: realOr(w.folder) })); }
   const wt = ownerMemo.wts.find((w) => where.some((x) => inside(x, w.real)));
   if (wt) { const p = live.find((x) => x.id === wt.projectId); if (p) return p; }
+  // A checker's copy (server/checker.mjs): the project of the piece of work it checks.
+  for (const x of [e.cwd, real && real.folder]) {
+    const pid = x ? checker.ownerOf(x) : null;
+    if (pid) { const p = live.find((y) => y.id === pid); if (p) return p; }
+  }
   if (e.workspaceId) {
     const owners = live.filter((p) => (p.workspaces || []).includes(e.workspaceId));
     if (owners.length) return ownerOf(owners, e.surfaceId || null, real && real.folder, null, { projects: reg.projects, root });
@@ -860,6 +866,8 @@ function importFolders(evAll) {
     if (!folder || path.resolve(folder) === HOME || !fs.existsSync(folder) || add.includes(folder)) continue;
     // A test's scratch folder is never a real board's project.
     if (!SCRATCH_DATA && inRepoTmp(folder)) continue;
+    // A checker's copy of a commit (server/checker.mjs) is its piece of work's project's, never a project of its own.
+    if (checker.isCopy(folder) || checker.isCopy(e.cwd)) continue;
     if (isBroadFolder(folder, reg.projects, root)) continue;
     if (eventOwner(e, real) || reg.projects.some((p) => p.folder && path.resolve(p.folder) === path.resolve(folder))) continue;
     add.push(folder);
@@ -1604,7 +1612,11 @@ async function tick() {
     try { workPass = works.build(projects); } catch (e) { console.error('works:', e.message); }
     const cpView = checkpointsView(projects);
     let workList = [];
-    try { workList = works.finish(workPass, cpView); } catch (e) { console.error('works:', e.message); }
+    const ckOn = checker.settingsOf(settings).on;
+    try { workList = works.finish(workPass, cpView, { checker: { on: ckOn, viewOf: (id) => checker.viewOf(id, { now }) } }); } catch (e) { console.error('works:', e.message); }
+    // The checker (server/checker.mjs, docs/CHECKER.md step 3): only while its setting is on does a run start;
+    // off, a run left is stopped. It works beside the tick (a clone, a pane), never holding it up.
+    if (ckOn || checker.summary(settings).running || checker.summary(settings).queued) checkerTick(workList, settings, projects);
     // The sidebar, ready to draw (server/sidebar.mjs): its sections, rows and
     // order. Built before the Desk, which takes every group and count from it.
     sidebar.withGroups(projects);
@@ -1666,7 +1678,7 @@ async function tick() {
     try { keepCardRows(deskList, cpView); } catch (e) { console.error('desk: cards:', e.message); }
     tp.mark('snapshot');
     if (!snapshot.generatedAt) console.log(`start: first state built, ${Date.now() - startlog.T0} ms after start`);
-    snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };
+    snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, checker: checker.summary(settings), desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };
     // Session names (server/sessionnames.mjs): the Mac app reads the table
     // again (GET /api/session-names) when the rev changes.
     try {
@@ -1695,6 +1707,9 @@ async function tick() {
       pv.assistantNote = ch.fallback ? ch.note : null;
       // The model each assistant's next new session starts with here (New session's Model), null for its default.
       pv.models = Object.fromEntries(asst.KINDS.map((k) => [k, models.projectModel(rp, k)]));
+      // The model its checker runs on (server/checker.mjs): its own, else the setting's; `checkerOwn` when it has one.
+      pv.checkerModel = checker.modelFor(rp, settings);
+      pv.checkerOwn = !!rp.checkerModel;
     }
     snapshot.startModels = startModels();
     // Resume after a restart (SESS-053): what runs now, written down, and the card.
@@ -4483,6 +4498,80 @@ async function planWrite(req, res, p) {
   } catch (e) { return fail(e); }
 }
 
+// ------------------------------------------------------------ the checker
+// server/checker.mjs (docs/CHECKER.md step 3): its ways into the board, and
+// its turn beside each tick.
+checker.init({
+  openPane: (o) => rdOpenTab(o),
+  closePane: (sf) => rdClose(sf),
+  ravenrydBin: () => term.ravenryBin(),
+  claudeBin: () => process.env.RAVENRY_CHECKER_CLAUDE || cfg().claudeBin || 'claude',
+  hubUrl: () => `http://127.0.0.1:${PORT}`,
+  onChange: () => { wantTick = true; setTimeout(tick, 30); },
+  attach: (id, x) => works.attach(id, x),
+  // One line typed into the worker's live session (the composer's way in), never while it works.
+  tell: async (id, text) => {
+    const at = works.where(id);
+    const sf = works.liveSession(id);
+    if (!at || !sf) return { ok: false };
+    return sendMessage({ projectId: at.projectId, surfaceId: sf, text, by: 'checker' });
+  },
+});
+
+// A piece of work's worker folder: its worktree, else its project's.
+function workFolder(w) {
+  const p = w ? findProject(w.project) : null;
+  return (w && w.worktree && w.worktree.folder) || (p && p.folder) || null;
+}
+const workerPanesOf = (w) => (w.sessions || []).filter((x) => x.how !== 'checker').map((x) => paneOfSurface(x.surfaceId)).filter(Boolean);
+
+function checkerTick(list, settings) {
+  checker.tick(list, {
+    settings,
+    project: (pid) => (reg && reg.projects.find((x) => x.id === pid)) || null,
+    folderOf: workFolder,
+    briefOf: (w) => (works.where(w.id) || {}).file || null,
+    workerPanes: workerPanesOf,
+    startedAtOf: (w) => w.startedAt || null,
+  }).catch((e) => console.error('checker:', e.message));
+}
+
+// The checker's setting (person-only to change; docs/CHECKER.md): on or
+// off, its default model, a project's own model, the budget.
+//   GET  /api/settings/checker   { on, model, models, budget, projects: { id: model } }
+//   POST /api/settings/checker   { on?, model?, minutes?, tokens? } or { project, projectModel (null: the setting's) }
+function checkerSetting() {
+  const s = (registry.load() || reg).settings || {};
+  const projects = Object.fromEntries(((registry.load() || reg).projects || []).filter((p) => !p.hidden).map((p) => [p.id, { model: checker.modelFor(p, s), own: !!p.checkerModel }]));
+  return { ok: true, ...checker.summary(s), projects };
+}
+async function checkerSettingWrite(req, res) {
+  let body;
+  try { body = await jsonBody(req, 1e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  const bad = checker.checkPatch(body);
+  if (bad) return sendJson(res, 400, { error: bad });
+  const by = req.mcPhone ? 'phone' : 'board';
+  if (body.project) {
+    const cur = registry.load();
+    if (!cur || !cur.projects.some((p) => p.id === body.project)) return sendJson(res, 404, { error: 'No such project.' });
+    let r;
+    try { r = registry.update((x) => { const p = x.projects.find((y) => y.id === body.project); if (body.projectModel == null) delete p.checkerModel; else p.checkerModel = body.projectModel; }); } catch (e) { return sendJson(res, 500, { error: e.message }); }
+    afterRegistry(r);
+    console.log(`checker: ${body.project}'s checker runs on ${body.projectModel || 'the setting\'s model'} (${by})`);
+    return sendJson(res, 200, checkerSetting());
+  }
+  const patch = {};
+  if ('on' in body) patch.checkerOn = body.on;
+  if ('model' in body) patch.checkerModel = body.model;
+  if ('minutes' in body) patch.checkerMinutes = body.minutes;
+  if ('tokens' in body) patch.checkerTokens = body.tokens;
+  const r = registry.writeSettings(patch);
+  if (!r.ok) return sendJson(res, r.status || 500, { error: r.error });
+  afterRegistry(r.reg);
+  console.log(`checker: setting ${JSON.stringify(body)} (${by})`);
+  return sendJson(res, 200, { ...checkerSetting(), backup: r.backup ? short(r.backup) : null });
+}
+
 // ------------------------------------------------------------ pieces of work
 // server/works.mjs: Accept (only when every done-when check frozen at the
 // start is proven), Reopen, and the answer at a piece of work's plan gate,
@@ -4507,7 +4596,7 @@ async function worksWrite(req, res, p) {
   const act = p.slice('/api/works/'.length);
   try {
     if (act === 'accept') {
-      const a = works.accept(at.file, plan, { by, working: view.working });
+      const a = works.accept(at.file, plan, { by, working: view.working, checker: view.gatedBy === 'checker' ? { id, folder: workFolder(view) } : null });
       console.log(`works: "${plan.title}" in ${project.name} accepted (${by})`);
       wantTick = true; setTimeout(tick, 30);
       return sendJson(res, 200, { ok: true, accepted: a });
@@ -4541,11 +4630,28 @@ async function worksWrite(req, res, p) {
       wantTick = true; setTimeout(tick, 30);
       return sendJson(res, 200, { ok: true, proof: proofs.viewOf(rec, { head }) });
     }
+    // Check now (all its checks), Check again (one, `check`), or stop its checker
+    // (`stop`): the checker's runs (server/checker.mjs), person-only. Only while
+    // the setting is on does a run start.
+    if (act === 'check') {
+      if (body.stop) {
+        const r = await checker.stop(id);
+        console.log(`works: "${plan.title}" in ${project.name}: its checker stopped (${by})`);
+        wantTick = true; setTimeout(tick, 30);
+        return sendJson(res, 200, { ok: true, run: r.id, state: r.state });
+      }
+      const check = body.check ? String(body.check) : null;
+      const rp = reg.projects.find((x) => x.id === project.id) || null;
+      const r = checker.enqueue(view, { folder: workFolder(view), project: rp, settings: reg.settings, why: check ? 'again' : 'now', check, brief: at.file, by });
+      console.log(`works: "${plan.title}" in ${project.name}: ${check ? 'check again' : 'check now'} (${by})`);
+      checkerTick(snapshot.works || [], reg.settings);
+      return sendJson(res, 200, { ok: true, run: r.id, state: r.state, model: r.model });
+    }
     // The person names a pane the checker of this piece of work (or, with no
     // pane, no pane): only from it does `ravenry proof` write its records.
     // A pane of its own sessions never checks it.
     if (act === 'checker') {
-      const worker = (view.sessions || []).map((x) => paneOfSurface(x.surfaceId)).filter(Boolean);
+      const worker = workerPanesOf(view);
       const pane = body.pane == null || body.pane === '' ? null : String(body.pane).replace(/^ravenry:/, '');
       proofs.bind(id, pane, { by, worker });
       console.log(`works: "${plan.title}" in ${project.name}: ${pane ? `pane ${pane} is its checker` : 'no checker'} (${by})`);
@@ -4581,7 +4687,7 @@ async function worksProof(req, res) {
   const view = id ? (snapshot.works || []).find((w) => w.id === id) : null;
   if (!id) return sendJson(res, 403, { error: `${NOT} This pane checks no piece of work.` });
   if (!view) return sendJson(res, 404, { error: 'The piece of work this pane checks is no longer on the board.' });
-  if ((view.sessions || []).some((x) => paneOfSurface(x.surfaceId) === caller)) return sendJson(res, 403, { error: `${NOT} This pane runs it.` });
+  if ((view.sessions || []).some((x) => x.how !== 'checker' && paneOfSurface(x.surfaceId) === caller)) return sendJson(res, 403, { error: `${NOT} This pane runs it.` });
   let body;
   try { body = await jsonBody(req, 120 * 1024 * 1024); } catch { return sendJson(res, 400, { error: 'Send JSON (a picture as base64).' }); }
   const frozen = (view.checks || []).filter((c) => c.frozen);
@@ -4591,7 +4697,10 @@ async function worksProof(req, res) {
   if (!c && want) { const m = frozen.filter((x) => norm(x.text).includes(norm(want))); if (m.length === 1) c = m[0]; }
   if (!c) return sendJson(res, 400, { error: `Name one of its ${frozen.length} done-when checks by its number (1 to ${frozen.length}) or its words: ${frozen.map((x, i) => `${i + 1}. ${x.text}`).join(' ')}` });
   let rec;
-  try { rec = proofs.add(id, body, { check: c.key, by: { pane: caller } }); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
+  // A pane the hub started for a checker run says its run and model on the record (server/checker.mjs).
+  const run = checker.byPane(caller);
+  const mine = run && run.work === id && run.state === 'running' ? run : null;
+  try { rec = proofs.add(id, body, { check: c.key, by: { pane: caller, run: mine ? mine.id : null, model: mine ? mine.model : null } }); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
   console.log(`works: "${view.title}" in ${view.projectName}: the checker (${caller}) says "${c.text}" is ${rec.verdict} (${rec.kind})`);
   wantTick = true; setTimeout(tick, 30);
   return sendJson(res, 200, { ok: true, id: rec.id, check: c.text, n: frozen.indexOf(c) + 1, verdict: rec.verdict, reason: rec.reason, work: view.title });
@@ -5329,6 +5438,7 @@ async function handleRequest(req, res) {
     if (req.method === 'GET' && p === '/api/settings/projects-root') return sendJson(res, 200, { ok: true, local: !!req.mcLocal, ...projectsRoot.view(registry.load() || reg) });
     // Rule suggestions: on or off, whether MC_REPEATS_AUTO decides it, the last daily run (PAGE-018).
     if (req.method === 'GET' && p === '/api/settings/repeats') return sendJson(res, 200, repeatsSetting());
+    if (req.method === 'GET' && p === '/api/settings/checker') return sendJson(res, 200, checkerSetting());
     if (req.method === 'GET' && p === '/api/settings/handoff') return sendJson(res, 200, { ok: true, settings: registry.handoffSettings(registry.load()?.settings) });
     if (req.method === 'GET' && p === '/api/settings/assistant') return sendJson(res, 200, { ok: true, ...assistantsView() });
     if (req.method === 'GET' && p === '/api/alerts') return sendJson(res, 200, { ok: true, local: !!req.mcLocal, ...alerts.status() });
@@ -5798,6 +5908,7 @@ async function handleRequest(req, res) {
         afterRegistry(r.reg);
         return sendJson(res, 200, { ok: true, settings: r.settings, backup: r.backup ? short(r.backup) : null });
       }
+      if (p === '/api/settings/checker') return checkerSettingWrite(req, res);
       if (p === '/api/settings/repeats') {
         // Turned on or off on the Mac only: it spends the person's quota.
         // On, the first run starts now rather than within the hour.

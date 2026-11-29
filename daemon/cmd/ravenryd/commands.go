@@ -319,6 +319,10 @@ func init() {
 			{"decide", boolFlag, "", "ask the hub what to answer (Claude Code's and Codex's Stop always do)"},
 			{"timeout", valueFlag, durationArg, "how long to wait for the hub (default 2s, at most 60s)"},
 		}, run: cmdHook},
+		{name: "guard", service: true, group: "Daemon", summary: "the checker's PreToolUse hook: refuses a tool call that writes or runs inside a denied folder (the worker's, the project's, Ravenry's data) outside its own copy; exits 2 to refuse", flags: []flagDoc{
+			{"deny", listFlag, "DIR", "a folder the checker may not touch (repeatable)"},
+			{"allow", listFlag, "DIR", "its own copy, allowed even inside a denied folder (repeatable)"},
+		}, run: cmdGuard},
 		{name: "daemons", service: true, group: "Daemon", summary: "list the daemons running here", run: cmdDaemons},
 		{name: "peer", service: true, group: "Daemon", summary: "tell whether a process may act as the person: not inside a pane, not over ssh (the hub asks about who sent an answer)", flags: []flagDoc{
 			{"pid", valueFlag, "PID", "this process"},

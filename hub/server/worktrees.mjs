@@ -334,3 +334,36 @@ export function commentText({ file, line, text, side = null }) {
   const where = `${file}${line ? ` line ${line}` : ''}${side === 'old' ? ' (the old side of the diff)' : ''}`;
   return `Review comment on ${where}: ${String(text).replace(/\s*\n\s*/g, ' ').trim()}`;
 }
+
+// ------------------------------------------------------------ the checker's copy
+// The checker's own copy of the commit it checks (docs/CHECKER.md section
+// 2): a clone of the worker's repository that shares its objects (git clone
+// --shared, read-only use of them) with the commit checked out detached, in
+// `dir` (under <RAVENRY_HOME>/checks). A clone, not `git worktree add`: a
+// linked worktree shares the repository's branches and its .git, so a git
+// command in the copy could move the worker's branch, and the checker's
+// sandbox (it may not write the worker's folder) would break git there. The
+// clone has branches of its own, and nothing of the worker's folder is
+// written. Returns { ok, dir, commit } or { ok: false, error }.
+export async function checkout(folder, sha, dir) {
+  if (!/^[0-9a-f]{7,40}$/.test(String(sha || ''))) return { ok: false, error: 'No commit to check.' };
+  if (fs.existsSync(dir)) return { ok: false, error: `${dir} is there already.` };
+  fs.mkdirSync(path.dirname(dir), { recursive: true, mode: 0o700 });
+  const top = await git(folder, ['rev-parse', '--show-toplevel']);
+  if (!top.ok) return { ok: false, error: 'Its folder is not a git repository, and the checker checks commits.' };
+  const c = await git(path.dirname(dir), ['clone', '-q', '--shared', '--no-checkout', top.out.trim(), dir], { timeout: 60000 });
+  if (!c.ok) { await removeCheckout(dir); return { ok: false, error: `git clone did not make the checker's copy: ${c.err.split('\n')[0]}` }; }
+  const co = await git(dir, ['-c', 'advice.detachedHead=false', 'checkout', '-q', '--detach', sha], { timeout: 120000 });
+  if (!co.ok) { await removeCheckout(dir); return { ok: false, error: `git did not check out ${sha.slice(0, 7)}: ${co.err.split('\n')[0]}` }; }
+  const head = await git(dir, ['rev-parse', 'HEAD']);
+  return { ok: true, dir, commit: head.out.trim() };
+}
+
+// The checker's copy removed (a folder under <RAVENRY_HOME>/checks only).
+export async function removeCheckout(dir) {
+  const root = path.join(RAVENRY_HOME, 'checks');
+  const r = path.resolve(String(dir || ''));
+  if (!r.startsWith(root + path.sep)) return { ok: false, error: 'Not a checker copy.' };
+  try { fs.rmSync(r, { recursive: true, force: true }); } catch (e) { return { ok: false, error: e.message }; }
+  return { ok: true };
+}

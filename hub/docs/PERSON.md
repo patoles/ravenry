@@ -123,6 +123,7 @@ session's review comments and the agent's replies).
 | `/api/works/reopen` | person | Taking an Accept back is the person's call. |
 | `/api/works/make` | person | Giving a running session its done-when checks makes it a piece of work held to them; an agent would set its own. |
 | `/api/works/prove` | person | Proven by me and Not right are the person's word on a done-when check (docs/CHECKER.md, by hand); an agent would prove its own work. |
+| `/api/works/check` | person | Check now and Check again start the checker, a model run on the person's machine and account (docs/CHECKER.md step 3), and Stop ends one. An agent would start its own checks or stop the one checking it. |
 | `/api/works/checker` | person | It names the pane that checks a piece of work: only from it does `ravenry proof` write that work's proofs. An agent would name itself. |
 | `GET /api/works/proofs` | person | It reads a piece of work's proof records: what its checker ran and saw in the person's projects, and the person's own notes. |
 | `GET /api/works/proof/output` | person | It serves a checker run's whole output, which can be any file or command output on the person's Mac. |
@@ -180,6 +181,7 @@ session's review comments and the agent's replies).
 | `/api/onboarding` | person | Judged (ambiguous): it hides the person's one-time hints, Learn ticks and the assistant's setup step for good, on every client. |
 | `/api/setup/skills` | person | It changes Claude Code's and Codex's skills folders. |
 | `/api/settings/handoff` | person | A setting the person chose; an agent could turn its own hand-off off. |
+| `/api/settings/checker` | person | Turning the checker on lets the hub start model runs on the person's machine and account; its model and budget are theirs. An agent would turn off the session that checks it. |
 | `/api/settings/repeats` | person | They spend the person's quota reading what they typed; the person decides. |
 | `/api/settings/assistant` | person | A setting the person chose. |
 | `/api/settings/projects-root` | person | A setting the person chose. |
