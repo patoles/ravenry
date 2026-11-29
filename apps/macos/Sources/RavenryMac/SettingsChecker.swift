@@ -48,7 +48,8 @@ extension SettingsWindow {
         let assistants = c?["assistants"] as? [[String: Any]] ?? []
         let mine = assistants.first { $0["id"] as? String == kind }
         // "Sonnet" on Claude Code as before; "Codex, GPT-6-Luna" on another.
-        let said = kind == "claude" ? name : t("ck.runsOn", ["assistant": mine?["name"] as? String ?? kind, "model": name])
+        let who = mine?["name"] as? String ?? kind
+        let said = kind == "claude" ? name : model == nil ? t("ck.runsOnDefault", ["assistant": who]) : t("ck.runsOn", ["assistant": who, "model": name])
         var hint = on ? t("ck.onHint", ["model": said, "min": "\((b["minutes"] as? NSNumber)?.intValue ?? 30)", "tokens": HandoffState.tok((b["tokens"] as? NSNumber)?.doubleValue ?? 200000)]) : t("ck.offHint")
         if !ck.err.isEmpty { hint = t("ck.failed", ["why": ck.err]) }
         out.append(row(t("ck.label"), [box], hint: hint, first: true))

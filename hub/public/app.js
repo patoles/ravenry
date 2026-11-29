@@ -6675,7 +6675,7 @@ function ckPaint() {
   const kind = c.assistant || 'claude';
   const mine = ckMine();
   // "Sonnet" on Claude Code as before; "Codex, GPT-6-Luna" on another.
-  const said = kind === 'claude' ? (c.modelName || 'Sonnet') : S('ck.runsOn', { assistant: mine ? mine.name : kind, model: c.modelName || '' });
+  const said = kind === 'claude' ? (c.modelName || 'Sonnet') : !c.model ? S('ck.runsOnDefault', { assistant: mine ? mine.name : kind }) : S('ck.runsOn', { assistant: mine ? mine.name : kind, model: c.modelName || '' });
   $('#ck-sub').textContent = hs.ckErr ? S('ck.failed', { why: hs.ckErr }) : on ? S('ck.onHint', { model: said, min: bud.minutes, tokens: hsTok(bud.tokens) }) : S('ck.offHint');
 }
 

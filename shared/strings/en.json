@@ -1988,6 +1988,7 @@
   "ck.notInstalled": "{names} is not installed on this Mac.",
   "ck.notInstalledMany": "{names} are not installed on this Mac.",
   "ck.runsOn": "{assistant}, {model}",
+  "ck.runsOnDefault": "{assistant} (its default model)",
   "ck.modelSheet": "Its model, on {assistant}",
   "ck.done": "Done",
   "desk.traceOne": "Trace: 1 session",
