@@ -177,6 +177,9 @@ final class DeskTalkPage: Box {
         let title = vstack([fixedLabel(t("talk.title"), Fonts.pt(20, .bold), "tx"), fixedLabel(sub.joined(separator: " \u{00B7} "), Fonts.pt(13.5), "tx2")], spacing: 2)
         // As wide as its longer line, never squeezed by the spring beside it (the subtitle was cut to "Mad...").
         for v in title.arrangedSubviews { title.constraints.filter { $0.firstItem === v && $0.firstAttribute == .width && $0.secondItem === title }.forEach { $0.isActive = false } }
+        // Each line itself too: the stack's own priorities did not reach its labels, and on a busy Mac the head was laid
+        // out squeezed once more ("Mad...", the packaged twin's talk_head_subtitle_whole, 42 of 231 points).
+        for v in title.arrangedSubviews { v.setContentCompressionResistancePriority(.required, for: .horizontal); v.setContentHuggingPriority(.required, for: .horizontal) }
         title.setHuggingPriority(.required, for: .horizontal)
         title.setContentCompressionResistancePriority(.required, for: .horizontal)
         var trail: [NSView?] = []
