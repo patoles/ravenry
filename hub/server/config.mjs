@@ -8,6 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { HOME_OVERRIDE, SCRATCH_DATA, inRepoTmp } from './home.mjs';
 import { codexHome } from './codexrollout.mjs';
+import { findIn } from './binpath.mjs';
 
 const H = os.homedir();
 const env = process.env;
@@ -38,10 +39,14 @@ export function defaultRuleSources(projects = [], root = null) {
   return out;
 }
 
+// Claude Code for the print runs: MC_CLAUDE_BIN, its installer's copy,
+// else where the person's terminal finds it (server/binpath.mjs), else the
+// bare command.
 function claudeBin() {
   if (env.MC_CLAUDE_BIN) return env.MC_CLAUDE_BIN;
   const local = path.join(H, '.local', 'bin', 'claude');
-  return fs.existsSync(local) ? local : 'claude';
+  if (fs.existsSync(local)) return local;
+  return findIn('claude', { env, skip: (p) => /\/cmux-cli-shims\//.test(p) }) || 'claude';
 }
 
 // `projects` (the registry's) is the default scope of the Rules view.

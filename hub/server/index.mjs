@@ -11,6 +11,10 @@ import * as startlog from './startlog.mjs';
 // Before any other module of the hub loads: nothing reads a protected
 // folder macOS has not let the board read (server/access.mjs guard).
 import './accessguard.mjs';
+// Then the hub's PATH: every folder the person's terminal finds programs in
+// (server/widenpath.mjs), before any module looks for one.
+import './widenpath.mjs';
+import * as binpath from './binpath.mjs';
 import * as slice from './slice.mjs';
 import http from 'node:http';
 import zlib from 'node:zlib';
@@ -308,12 +312,13 @@ function launchFor(choice, project = null, model = undefined) {
 }
 
 // The PATH a session pane starts an assistant with (server/sessionstart.mjs
-// binPath): the folder its binary is in, first, then the board's own PATH
-// (the service's has the usual install folders), or null when it is not here.
+// binPath): the folder its binary is in, first, then every folder the
+// person's terminal finds programs in (server/binpath.mjs runPath: the
+// login shell's PATH, the board's, the installers' and version managers'
+// folders), cmux's shims left out; or null when it is not here.
 function assistantPath(name) {
-  const dirs = [...String(process.env.PATH || '').split(':'), path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.claude', 'local')].filter((d) => d && path.isAbsolute(d));
-  const dir = dirs.find((d) => { try { fs.accessSync(path.join(d, name), fs.constants.X_OK); return !/\/cmux-cli-shims(\/|$)/.test(d); } catch { return false; } });
-  return dir ? [...new Set([dir, ...dirs])].join(':') : null;
+  const bin = binpath.findIn(name, { skip: (p) => /\/cmux-cli-shims(\/|$)/.test(p) });
+  return bin ? launch.cleanPath(binpath.runPath(bin)) : null;
 }
 
 // A new session for a project (Revive, New session, a plan's start): its
@@ -3056,7 +3061,7 @@ function startPlanned(pl, sid = null) {
 // program): the PATH the session it follows ran with, the newest session's
 // of that assistant (server/sessionenv.mjs), the folder of the claudeBin or
 // codexBin setting, then the board's own PATH with the folders the
-// installers use.
+// installers and the version managers use (server/binpath.mjs).
 function launchPaths(kind, sid = null) {
   const out = [];
   const own = sid ? sessionenv.read(registry.RAVENRY_HOME, sid) : null;
@@ -3066,7 +3071,7 @@ function launchPaths(kind, sid = null) {
   const set = reg && reg.settings ? (kind === 'codex' ? reg.settings.codexBin : reg.settings.claudeBin) : null;
   if (set && path.isAbsolute(set)) out.push({ path: path.dirname(set), from: 'setting' });
   const h = os.homedir();
-  out.push({ path: [process.env.PATH || '', path.join(h, '.local', 'bin'), path.join(h, '.claude', 'local'), '/opt/homebrew/bin', '/usr/local/bin'].join(':'), from: 'board' });
+  out.push({ path: binpath.searchDirs(process.env, h).join(':'), from: 'board' });
   return out;
 }
 

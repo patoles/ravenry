@@ -1016,7 +1016,8 @@ final class CenteredWrap: Flipped {
 /// (hub/server/firstlaunch.mjs startView, findProjectFolders,
 /// findAssistants): at most five folders that look like projects, newest
 /// first, from the first of the usual project roots that has any; Claude
-/// Code and Codex, found on the PATH or in the usual folders, and signed in
+/// Code and Codex, found on the PATH, in the usual folders or the version
+/// managers' (nvm, fnm, Volta, asdf, mise, Bun, pnpm), and signed in
 /// when their own login files say so.
 enum LocalStart {
     static let roots = ["code", "Code", "Projects", "projects", "Developer", "dev", "src", "repos", "git", "work"]
@@ -1055,9 +1056,42 @@ enum LocalStart {
         ["name": (p as NSString).lastPathComponent, "path": p, "short": say(p, home: home)]
     }
 
+    /// The version managers' folders under `home`, as hub/server/binpath.mjs
+    /// managerDirs: every nvm Node's bin (newest first), fnm's, Volta's, asdf's
+    /// and mise's shims, Bun's and pnpm's.
+    static func managerDirs(env: [String: String], home: String) -> [String] {
+        let fm = FileManager.default
+        func dir(_ k: String, _ fallback: String) -> String { if let v = env[k], v.hasPrefix("/") { return v }; return fallback }
+        func version(_ n: String) -> [Int]? {
+            let parts = (n.hasPrefix("v") ? String(n.dropFirst()) : n).split(separator: ".").prefix(3).map { Int($0.prefix { $0.isNumber }) }
+            return parts.count == 3 && !parts.contains(where: { $0 == nil }) ? parts.map { $0! } : nil
+        }
+        func newestFirst(_ d: String) -> [String] {
+            let names = (try? fm.contentsOfDirectory(atPath: d)) ?? []
+            return names.compactMap { n in version(n).map { (n, $0) } }.sorted { $1.1.lexicographicallyPrecedes($0.1) }.map { $0.0 }
+        }
+        var out: [String] = []
+        let nvm = dir("NVM_DIR", "\(home)/.nvm")
+        out += newestFirst("\(nvm)/versions/node").map { "\(nvm)/versions/node/\($0)/bin" }
+        for fnm in [env["FNM_DIR"], "\(home)/Library/Application Support/fnm", "\(home)/.local/share/fnm", "\(home)/.fnm"].compactMap({ $0 }) where fnm.hasPrefix("/") {
+            out.append("\(fnm)/aliases/default/bin")
+            out += newestFirst("\(fnm)/node-versions").map { "\(fnm)/node-versions/\($0)/installation/bin" }
+        }
+        out.append("\(dir("VOLTA_HOME", "\(home)/.volta"))/bin")
+        let asdf = dir("ASDF_DATA_DIR", "\(home)/.asdf")
+        out += ["\(asdf)/shims", "\(asdf)/bin", "\(dir("MISE_DATA_DIR", "\(home)/.local/share/mise"))/shims",
+                "\(dir("BUN_INSTALL", "\(home)/.bun"))/bin", dir("PNPM_HOME", "\(home)/Library/pnpm")]
+        var seen = Set<String>()
+        return out.filter { d in
+            var isDir: ObjCBool = false
+            return seen.insert(d).inserted && fm.fileExists(atPath: d, isDirectory: &isDir) && isDir.boolValue
+        }
+    }
+
     static func onPath(_ bin: String, env: [String: String], home: String) -> String? {
         let dirs = (env["PATH"] ?? "").split(separator: ":").map(String.init) + [
-            "\(home)/.local/bin", "\(home)/.claude/local", "/opt/homebrew/bin", "/usr/local/bin", "\(home)/.npm-global/bin", "\(home)/.volta/bin"]
+            "\(home)/.local/bin", "\(home)/.claude/local", "/opt/homebrew/bin", "/usr/local/bin", "\(home)/.npm-global/bin", "\(home)/.opencode/bin"]
+            + managerDirs(env: env, home: home)
         for d in dirs where !d.isEmpty {
             let p = (d as NSString).appendingPathComponent(bin)
             if FileManager.default.isExecutableFile(atPath: p) { return p }

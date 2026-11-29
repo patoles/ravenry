@@ -72,6 +72,7 @@ import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
 import * as proofs from './proofs.mjs';
 import * as worktrees from './worktrees.mjs';
 import * as runners from './checkerrunners.mjs';
+import { runPath } from './binpath.mjs';
 import { nameOf as assistantName } from './assistants.mjs';
 
 export const DIR = path.join(RAVENRY_HOME, 'checks');
@@ -457,7 +458,10 @@ export async function start(run, { w, workerPanes = [], startedAt = null }) {
   run.guard = c.guard;
   run.tokensFrom = c.tokensFrom;
   run.deny = deny;
-  const env = { ...c.env, RAVENRY_HUB_URL: deps.hubUrl(), RAVENRY_CHECK_PORT: String(port || ''), RAVENRY_CHECK_RUN: run.id, RAVENRY_CHECK_COMMIT: run.commit };
+  // The pane's PATH runs the assistant's program as the person's terminal
+  // would: its own folder first (an npm install under nvm needs the node
+  // beside it), then the folders server/binpath.mjs finds programs in.
+  const env = { PATH: runPath(abin), ...c.env, RAVENRY_HUB_URL: deps.hubUrl(), RAVENRY_CHECK_PORT: String(port || ''), RAVENRY_CHECK_RUN: run.id, RAVENRY_CHECK_COMMIT: run.commit };
   const labels = { 'ravenry.role': 'checker', 'ravenry.work': run.work, 'ravenry.check': run.id, ...(copy.length <= 256 ? { 'ravenry.copy': copy } : {}), ...(run.project ? { 'ravenry.project': String(run.project).slice(0, 256) } : {}) };
   const made = await deps.openPane({ cwd: c.cwd, label: `Checker: ${run.title}`.slice(0, 60), labels, env, command });
   if (!made || !made.ok) return failRun(`The checker's pane did not open: ${(made && (made.err || made.error)) || 'no daemon'}`);

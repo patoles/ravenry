@@ -28,6 +28,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
 import * as runners from './talkrunners.mjs';
+import { runPath } from './binpath.mjs';
 import { modelName } from './models.mjs';
 export { fromTalk } from './planfmt.mjs';
 
@@ -206,7 +207,10 @@ function startTurn(t, msg) {
   const id = newId('tt');
   const token = crypto.randomBytes(24).toString('base64url');
   const bd = binDir();
-  const env = { ...process.env, ...c.env, PATH: `${bd ? bd + ':' : ''}${process.env.PATH || '/usr/bin:/bin'}`, RAVENRY_PANE: `talk-${id}`, RAVENRY_TALK_TOKEN: token, RAVENRY_TALK: '1' };
+  // Its PATH: the lead's `ravenry`, then the folder of the assistant's own
+  // program (an npm install under nvm runs on the node beside it), then
+  // every folder the person's terminal finds programs in (server/binpath.mjs).
+  const env = { ...process.env, ...c.env, PATH: `${bd ? bd + ':' : ''}${runPath(bin) || '/usr/bin:/bin'}`, RAVENRY_PANE: `talk-${id}`, RAVENRY_TALK_TOKEN: token, RAVENRY_TALK: '1' };
   delete env.RAVENRY_SOCKET;
   const hub = deps.hubUrl();
   if (hub) env.RAVENRY_HUB_URL = hub;

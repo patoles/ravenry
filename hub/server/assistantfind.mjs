@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as registry from './assistants.mjs';
+import { findIn } from './binpath.mjs';
 
 /** The assistant's own folder (~/.claude, CODEX_HOME, OpenCode's ~/.config/opencode). */
 export function homeDir(k, env = process.env, home = os.homedir()) {
@@ -24,18 +25,15 @@ export function skillDir(k, env = process.env, home = os.homedir()) {
   return a.skill ? path.join(homeDir(k, env, home), a.skill) : null;
 }
 
-/** Its binary on the PATH or in the usual install folders, or null. */
+/**
+ * Its binary where the person's terminal finds it (the login shell's PATH,
+ * this process's, the installers' and the version managers' folders:
+ * server/binpath.mjs), or null.
+ */
 export function findBin(k, env = process.env, home = os.homedir()) {
   // A Mac app started from the Finder gets a short PATH, and so may the
-  // board's service, so the usual install folders are looked at too.
-  const dirs = [...(env.PATH || '').split(path.delimiter), path.join(home, '.local', 'bin'), path.join(home, '.claude', 'local'), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.npm-global', 'bin'), path.join(home, '.volta', 'bin'), path.join(home, '.opencode', 'bin')];
-  const bin = registry.of(k).bin;
-  for (const d of dirs) {
-    if (!d) continue;
-    const p = path.join(d, bin);
-    try { fs.accessSync(p, fs.constants.X_OK); return p; } catch { /* next */ }
-  }
-  return null;
+  // board's service, so the login shell's PATH and the usual folders count.
+  return findIn(registry.of(k).bin, { env, home });
 }
 
 /** Signed in: its key in the environment, its login file, or its login keychain item. True when it has nothing to sign in to. */

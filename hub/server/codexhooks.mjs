@@ -27,6 +27,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { codexHome } from './codexrollout.mjs';
+import { findIn, runPath } from './binpath.mjs';
 
 export const HOOKS_FILE = () => path.join(codexHome(), 'hooks.json');
 export const CONFIG_FILE = () => path.join(codexHome(), 'config.toml');
@@ -60,15 +61,16 @@ export const stateKey = (file, event, gi, hi) => `${file}:${LABEL[event]}:${gi}:
 export function codexInstalled(env = process.env) {
   if (env.MC_CODEX === '0') return false;
   if (env.MC_CODEX === '1') return true;
-  const dirs = [...String(env.PATH || '').split(':').filter(Boolean), '/opt/homebrew/bin', '/usr/local/bin'];
-  if (dirs.some((d) => { try { fs.accessSync(path.join(d, 'codex'), fs.constants.X_OK); return true; } catch { return false; } })) return true;
-  return false;
+  // Where the person's terminal finds it (server/binpath.mjs).
+  return !!findIn('codex', { env });
 }
 
-// The installed Codex's version ("0.166.0"), or null.
-export function codexVersion() {
+// The installed Codex's version ("0.166.0"), or null. Found and run as
+// the person's terminal would (an npm install under nvm runs on its node).
+export function codexVersion(env = process.env) {
   try {
-    const out = execFileSync('codex', ['--version'], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] });
+    const bin = findIn('codex', { env }) || 'codex';
+    const out = execFileSync(bin, ['--version'], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...env, PATH: runPath(bin, { env }) } });
     const m = out.match(/(\d+\.\d+\.\d+)/);
     return m ? m[1] : null;
   } catch { return null; }

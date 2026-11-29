@@ -45,8 +45,8 @@ import { spawn, execFileSync } from 'node:child_process';
 
 import { RAVENRY_HOME } from './home.mjs';
 import { codexHome } from './codexrollout.mjs';
+import { findIn, runPath } from './binpath.mjs';
 
-const H = os.homedir();
 const MODEL_FILE = () => path.join(RAVENRY_HOME, 'codex-model.json');
 // A model name the board may put on a command line.
 export const MODEL_RE = /^[A-Za-z0-9][\w.:-]{0,79}$/;
@@ -60,18 +60,14 @@ export const NO_TOOLS = ['shell_tool', 'unified_exec', 'plugins', 'apps', 'multi
 // binary.
 export const isShim = (p) => /\/cmux-cli-shims(\/|$)/.test(p) || /\/Contents\/Resources\/bin\/[^/]+$/.test(p);
 
-// The real `codex`: MC_CODEX_BIN, the setting, else the first one on PATH
-// (or in the usual folders) that is not cmux's shim. null when none.
+// The real `codex`: MC_CODEX_BIN, the setting, else the first one where
+// the person's terminal finds it (server/binpath.mjs: the login shell's
+// PATH, this process's, the usual and the version managers' folders) that
+// is not cmux's shim. null when none.
 export function realBin(settings = {}, env = process.env) {
   if (env.MC_CODEX_BIN) return env.MC_CODEX_BIN;
   if (settings && settings.codexBin) return settings.codexBin;
-  const dirs = [...String(env.PATH || '').split(':').filter(Boolean), '/opt/homebrew/bin', '/usr/local/bin', path.join(H, '.local', 'bin')];
-  for (const d of dirs) {
-    const p = path.join(d, 'codex');
-    if (isShim(p)) continue;
-    try { fs.accessSync(p, fs.constants.X_OK); return p; } catch { /* not here */ }
-  }
-  return null;
+  return findIn('codex', { env, skip: isShim });
 }
 
 // Is Codex on this Mac, for starting sessions and print mode? MC_CODEX=0|1
@@ -102,7 +98,7 @@ export function configuredModel(env = process.env) {
 // priority (measured: what Codex picks with no model configured).
 export function defaultModel(bin, env = process.env) {
   try {
-    const out = execFileSync(bin, ['debug', 'models'], { encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'], env: childEnv(env) });
+    const out = execFileSync(bin, ['debug', 'models'], { encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'], env: childEnv(env, {}, bin) });
     const j = JSON.parse(out);
     const ms = (Array.isArray(j) ? j : j.models || []).filter((m) => m && m.slug && m.visibility !== 'hide');
     ms.sort((a, b) => (a.priority ?? 1e9) - (b.priority ?? 1e9));
@@ -110,10 +106,11 @@ export function defaultModel(bin, env = process.env) {
   } catch { return null; }
 }
 
-// The environment of a Codex run: cmux's wrapper adds nothing, and a test's
-// scratch CODEX_HOME is the one Codex reads.
-export function childEnv(env = process.env, extra = {}) {
-  const e = { ...env, CMUX_CODEX_HOOKS_DISABLED: '1', ...extra };
+// The environment of a Codex run: cmux's wrapper adds nothing, a test's
+// scratch CODEX_HOME is the one Codex reads, and its PATH runs `bin` (an
+// npm install under nvm needs the `node` beside it: binpath.mjs runPath).
+export function childEnv(env = process.env, extra = {}, bin = null) {
+  const e = { ...env, CMUX_CODEX_HOOKS_DISABLED: '1', PATH: runPath(bin, { env }), ...extra };
   if (env.MC_CODEX_HOME) e.CODEX_HOME = env.MC_CODEX_HOME;
   return e;
 }
@@ -222,7 +219,7 @@ export async function run({ prompt, schema = null, images = [], cwd, timeoutMs =
     const drop = [];
     for (let attempt = 0; attempt < 4; attempt++) {
       const args = execArgs({ model, schemaFile, images: imgs, cwd, drop, effort });
-      const r = await once(bin, args, { prompt, cwd, timeoutMs, env: childEnv(env, envExtra), onChild });
+      const r = await once(bin, args, { prompt, cwd, timeoutMs, env: childEnv(env, envExtra, bin), onChild });
       if (r.stopped || stopped()) return { ok: false, stopped: true, error: 'Stopped.', model };
       if (r.timedOut) return { ok: false, error: `No answer after ${Math.round(timeoutMs / 1000)} s, so it was stopped.`, timedOut: true, model };
       if (r.spawnError) return { ok: false, error: `Could not run ${path.basename(bin)}: ${r.spawnError}`, model };

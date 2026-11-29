@@ -70,6 +70,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { managerDirs } from '../hub/server/binpath.mjs';
 
 export const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -257,14 +258,16 @@ export function isStandIn(file, env = process.env) {
 const executable = (p) => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile(); } catch { return false; } };
 
 /** Where a board with this environment would find each assistant: its PATH,
- * then the install folders the hub (assistantfind.mjs) and the Mac app
- * (StartView.swift) also look in, under its HOME. { bin: file|null }.
+ * then the install and version manager folders the hub (binpath.mjs) and
+ * the Mac app (StartView.swift) also look in, under its HOME. A test board
+ * never reads the login shell (binpath.mjs). { bin: file|null }.
  * homeDirs false: the folders under HOME are left out (a child that is not
  * a board, a hook say, finds a program on its PATH only; the system-wide
  * install folders stay, a shell's path_helper puts them on its PATH). */
 export function assistantsFound(env = process.env, { homeDirs = true } = {}) {
   const home = env.HOME || REAL_HOME;
-  const under = homeDirs ? [path.join(home, '.local', 'bin'), path.join(home, '.claude', 'local'), path.join(home, '.npm-global', 'bin'), path.join(home, '.volta', 'bin'), path.join(home, '.opencode', 'bin')] : [];
+  // The version managers' folders too (nvm's Nodes, fnm's, Volta, asdf, mise, Bun, pnpm: hub/server/binpath.mjs managerDirs).
+  const under = homeDirs ? [path.join(home, '.local', 'bin'), path.join(home, '.claude', 'local'), path.join(home, '.npm-global', 'bin'), path.join(home, '.opencode', 'bin'), ...managerDirs(home, env)] : [];
   const dirs = [...String(env.PATH || '').split(path.delimiter), ...under.slice(0, 2), '/opt/homebrew/bin', '/usr/local/bin', ...under.slice(2)];
   const out = {};
   for (const bin of ASSISTANT_BINS) {

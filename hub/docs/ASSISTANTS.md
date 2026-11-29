@@ -250,11 +250,27 @@ session, which runs the assistant of the session it hands off from.
   other one is, the board starts the other and the answer says so
   (`assistantNote`: "Codex is not installed on this Mac, so the board starts
   Claude Code instead."). With neither found it runs the chosen one's
-  command as set, and says that. Installed means the real binary on PATH or
-  where its installer puts it, never cmux's shims (`cmux-cli-shims/`, the
+  command as set, and says that. Installed means the real binary where the
+  person's terminal finds it, never cmux's shims (`cmux-cli-shims/`, the
   app's `Contents/Resources/bin/`); `MC_CLAUDE=0|1` and `MC_CODEX=0|1`
   decide in tests, and a test counts Codex only with a scratch
   `MC_CODEX_HOME`.
+- **Where a program is found** (`server/binpath.mjs`, every lookup of an
+  assistant or a tool: Settings, New session, Talk, the checker, the
+  Start screen, a session's start): the login shell's PATH (`$SHELL -l -i`,
+  read once with a 3 s limit, kept; nothing when it fails), the hub's own
+  PATH, the installers' folders (`~/.local/bin`, `~/.claude/local`,
+  Homebrew's, `~/.npm-global/bin`, `~/.opencode/bin`), then the version
+  managers' (every `~/.nvm/versions/node/*/bin` newest first, fnm's Nodes,
+  Volta, asdf and mise shims, `~/.bun/bin`, `~/Library/pnpm`). The app
+  started from the Finder has launchd's short PATH: on 2026-11-29 the
+  0.1.106 hub missed Codex and OpenCode in nvm. A found program runs with
+  `runPath`: its own folder first (an nvm Node's bin holds the `node` an
+  npm-installed CLI needs), then those folders; the hub's own PATH is
+  widened to them at its start (`server/widenpath.mjs`), so every child it
+  starts finds the same. A test never reads the login shell, and the
+  account's own version manager folders never count in one. Checked by
+  `node tools/binpath-test.mjs`.
 - **The command**: Claude Code's is `launchCommand` (`claude` by default) as
   before; Codex's is `codexCommand`, else `codex`, plus `-m <model>` once the
   board has measured the model in Codex's `config.toml` refused (Print

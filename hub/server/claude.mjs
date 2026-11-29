@@ -13,11 +13,8 @@
 // typing over a prompt (surePrompt, checkPrompt) and the "! command" send
 // (typeMessage).
 
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-
 import * as term from './terminal.mjs';
+import { findIn } from './binpath.mjs';
 import { parseScreen, parseTitle, trimScreen } from './screen.mjs';
 import * as suggest from './suggestion.mjs';
 import { findTranscript, newestTranscriptFor, readTranscript, transcriptsFor } from './transcript.mjs';
@@ -58,19 +55,13 @@ export const startCommand = (settings) => (settings && settings.launchCommand) |
 // real binary behind it, so a shim alone is not Claude Code installed.
 const isShim = (p) => /\/cmux-cli-shims(\/|$)/.test(p) || /\/Contents\/Resources\/bin\/[^/]+$/.test(p);
 // Is Claude Code on this Mac? MC_CLAUDE=0|1 decides in tests; else
-// MC_CLAUDE_BIN or the claudeBin setting, `claude` on PATH that is not
-// cmux's shim, or where its installer puts it.
+// MC_CLAUDE_BIN or the claudeBin setting, else `claude` where the person's
+// terminal finds it (server/binpath.mjs) that is not cmux's shim.
 export function installed(settings, env = process.env) {
   if (env.MC_CLAUDE === '0') return false;
   if (env.MC_CLAUDE === '1') return true;
   if (env.MC_CLAUDE_BIN || (settings && settings.claudeBin)) return true;
-  const home = os.homedir();
-  const dirs = [...String(env.PATH || '').split(':').filter(Boolean), path.join(home, '.local', 'bin'), path.join(home, '.claude', 'local')];
-  return dirs.some((d) => {
-    const p = path.join(d, 'claude');
-    if (isShim(p)) return false;
-    try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; }
-  });
+  return !!findIn('claude', { env, skip: isShim });
 }
 
 // What each tab's prompt holds: Claude's suggested reply or typed text

@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { RAVENRY_HOME } from './home.mjs';
+import { runPath } from './binpath.mjs';
 
 export const MAX_AGE = 10 * 60000;
 const FILE = () => path.join(RAVENRY_HOME, 'model-lists.json');
@@ -62,7 +63,10 @@ export function ask(name, { bin, args, env, parse, retryMs = 60000, timeout = 60
   const fresh = e.key === bin && (e.failedAt > e.at ? young(e.failedAt, retryMs) : young(e.at, MAX_AGE));
   if (fresh) return Promise.resolve(e.list);
   e.running = new Promise((resolve) => {
-    execFile(bin, args, { env, timeout, maxBuffer }, (err, stdout) => {
+    // Run as the person's terminal would (an npm install under nvm runs on
+    // the node beside it: server/binpath.mjs runPath).
+    const runEnv = { ...(env || process.env), PATH: runPath(bin, { env: env || process.env }) };
+    execFile(bin, args, { env: runEnv, timeout, maxBuffer }, (err, stdout) => {
       const list = err ? [] : parse(stdout);
       // Signed out, offline, or busy setting itself up: the last list stays,
       // and the next ask after retryMs tries again.
