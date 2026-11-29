@@ -298,8 +298,9 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
     await px.tap('#dk-tk-sheet [data-tk="end-yes"]');
     const en = await posted('/api/talk/end');
     const ended = await until(() => px.evaluate(() => (!document.querySelector('#dk-tk-sheet .tk-end') && document.querySelector('#dk-tk-out [data-tk-past]') ? { sub: document.querySelector('#pbar .dk-cht .b').textContent, end: !!document.querySelector('#pbar [data-tk="end"]'), links: document.querySelectorAll('#dk-tk-out .co-from.lk').length } : null)), 8000);
-    const tkEnd = await talkOf();
-    check('end_talk_asks_then_ends', !!en && !tkEnd.open && !!ended && ended.sub === T('talk.nothingOpen') && !ended.end && ended.links === 0, JSON.stringify(ended));
+    // The page draws the route's answer; the hub's state says it at its next tick (talk.mjs changed()), so it is waited for.
+    const tkEnd = (await until(async () => { const t = await talkOf(); return t && !t.open ? t : null; }, 8000)) || (await talkOf());
+    check('end_talk_asks_then_ends', !!en && !tkEnd.open && !!ended && ended.sub === T('talk.nothingOpen') && !ended.end && ended.links === 0, JSON.stringify({ posted: !!en, hubOpen: !!tkEnd.open, ...ended }));
     await cx.close();
   }
 }
