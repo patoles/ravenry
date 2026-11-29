@@ -122,6 +122,11 @@ session's review comments and the agent's replies).
 | `/api/works/accept` | person | Accepting says a piece of work is done as the person asked (only once every done-when check frozen at its start is proven); an agent would accept its own work. |
 | `/api/works/reopen` | person | Taking an Accept back is the person's call. |
 | `/api/works/make` | person | Giving a running session its done-when checks makes it a piece of work held to them; an agent would set its own. |
+| `/api/works/prove` | person | Proven by me and Not right are the person's word on a done-when check (docs/CHECKER.md, by hand); an agent would prove its own work. |
+| `/api/works/checker` | person | It names the pane that checks a piece of work: only from it does `ravenry proof` write that work's proofs. An agent would name itself. |
+| `GET /api/works/proofs` | person | It reads a piece of work's proof records: what its checker ran and saw in the person's projects, and the person's own notes. |
+| `GET /api/works/proof/output` | person | It serves a checker run's whole output, which can be any file or command output on the person's Mac. |
+| `GET /api/works/proof/picture` | person | It serves a picture the checker took or the person's photo, which can show anything on their screen. |
 | `/api/desk/reply` | person | The Desk types the person's words, or the option they picked, into a session; an agent would answer its own prompts. |
 | `/api/desk/draft-checks` | person | Give it a done-when types one line into a session asking it to draft its checks, as a reply from the Desk does; stopping the ask is the person's too. An agent would ask itself. |
 | `/api/desk/draft` | person | Sending or clearing the half-typed reply in a session's prompt is the person's; an agent would send or wipe it. |
@@ -228,6 +233,7 @@ session's review comments and the agent's replies).
 | `/api/decisions/record` | open | An agent records the person's words verbatim (`ravenry decide`): it counts at once, marked with the pane and session that recorded it, and the person is told at once and can undo it for a minute, or edit or remove it any time. |
 | `/api/brief/tick` | person | Ticking a task says it is done: the person's call, as a page's box is. |
 | `/api/desk/next` | open | A session says what the person does next (`ravenry next`): one line shown on the Desk under Needs you next, and nothing runs. Only the pane of a session on the board may send it, for that session (403 otherwise). |
+| `/api/works/proof` | open | The checker of a piece of work records a proof of one of its done-when checks (`ravenry proof`, docs/CHECKER.md): a record the person reads beside the worker's lines; nothing is accepted, merged or run. Only the pane named that piece of work's checker may send it (403 otherwise), never a pane of its own sessions. |
 | `/api/desk/checks` | open | A session answers the person's ask for its done-when (`ravenry checks`): its outcome and checks wait on the Desk for the person to edit and set, and nothing is frozen or run. Only the pane of the session that was asked may send them (403 otherwise). |
 | `/api/review/reply` | open | An agent answers a review comment (`ravenry review reply`): its words join the comment's thread for the person to read, and nothing runs. Only the pane of the session the comment is on may reply (403 otherwise). |
 | `/api/note` | open | Adds a line under Notes in the brief. |

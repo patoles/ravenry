@@ -220,6 +220,14 @@ person never needs to come back to your chat.
   try the build, look at a result once you are done), say it in one line:
   ` + "`ravenry next \"WHAT THEY DO NEXT\"`" + `. It shows on their Desk under Needs
   you next until they write to you; ` + "`ravenry next --clear`" + ` takes it back.
+- **When the person names your pane the checker of a piece of work**, you
+  prove its done-when checks, one record each, from that pane only:
+  ` + "`ravenry proof pass|fail|unproven --check N --kind KIND --reason \"WHAT YOU SAW\"`" + `
+  with the evidence: ` + "`--shot FILE`" + ` for a picture, ` + "`--before 45/3 --after 48/0`" + `
+  for tests run before and after, ` + "`--value 9.4 --unit s --limit 30`" + ` for a
+  number, ` + "`--out FILE`" + ` for the run's output. Never ran is a fail, not a
+  pass; skipped is unproven. One only the person can check: ` + "`unproven --kind hand --ask \"WHAT THEY DO\"`" + `.
+  A worker never proves its own work: the command is refused from its pane.
 - **Pictures, not words, for a look.** ` + "`ravenry pick \"Which header?\" --variant A=a.png --variant B=b.html --variant C=pane:$id`" + `
   shows 2 to 4 variants and waits; it prints the label they picked, then
   ` + "`region x y w h`" + ` (the part they circled, fractions of the picture) and
