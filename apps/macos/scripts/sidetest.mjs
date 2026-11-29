@@ -60,6 +60,7 @@ import { sessbHub, sessbDriver, sessbSecond, sessbThird } from './sessb-fixture.
 import { deskPrepare, deskStandIn, deskAgentResult, deskPrompts, deskReact, deskTyped, DESK_QUIET, DESK_SESSIONS } from './desk-fixture.mjs';
 import { writeHub, writeEnv, writeArrive, trafficProxy } from './write-fixture.mjs';
 import { deskProofs } from './proofs-fixture.mjs';
+import { checkerStandIn, checkerRepo } from './checker-fixture.mjs';
 import { machineCard } from '../../../hub/server/machineview.mjs';
 import { SHAPES, HOSTS, BUILDS } from '../../../hub/tools/machine-shapes.mjs';
 
@@ -564,7 +565,9 @@ if (SCREEN === 'programs') Object.assign(screenHub, { runtime: run, extra: [...(
 const DESK = SCREEN === 'desk';
 // Beside them, quiet projects (no work, no call): 32 projects in all, as a real hub holds.
 // And the person's ordinary sessions, of no piece of work, one in each state (DESK_SESSIONS).
-if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd') }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); } }); }
+// The checker's Claude Code (checker-fixture.mjs): a stand-in that never calls a model.
+const DESK_CK = DESK ? checkerStandIn(tmp, path.join(APP, 'Contents', 'MacOS', 'ravenryd')) : null;
+if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ...DESK_CK.env }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); } }); }
 if (DAEMONS) Object.assign(screenHub, { runtime: run, panes: ['recipe-box'], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: NEW }, settings: { launchCommand: NEW_CLAUDE } });
 // --screen write (write-fixture.mjs): the board in Ravenry mode on this test's daemon, the app behind a proxy that logs the hub's answers.
 const WRITE = SCREEN === 'write';
@@ -811,6 +814,8 @@ if (DAEMONS) {
 const DESK_R = DESK ? await deskStandIn({ hub, sock, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), env, tmp, hookLine, sleep }) : null;
 // --screen desk: the proofs (proofs-fixture.mjs, docs/CHECKER.md): checker panes named by the person write their records
 // with `ravenry proof`; a pane that checks nothing is refused, and so is a pane that tries the person's Proven by me.
+// --screen desk: notes-app in git, for its checker (SelfTestDeskChecker.swift); before its proofs, which name its commit.
+if (DESK) { const st = await hub.state(); const f = ((st.projects || []).find((x) => x.id === 'notes-app') || {}).folder; if (f) checkerRepo(f, user); }
 const DESK_P = DESK ? await deskProofs({ hub, sock, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), env, tmp, sleep }) : null;
 const result = path.join(OUT, 'sidetest.json');
 // --screen machines: every shape the page draws, with the hub's own cards.

@@ -204,6 +204,9 @@ final class HubProject {
     var primary: String? { s("primary") }
     var since: String? { s("since") }
     var waitingOn: String? { s("waitingOn") }
+    /// The model its checker runs on (its own, else the setting's), and whether it has its own.
+    var checkerModel: String? { s("checkerModel") }
+    var checkerOwn: Bool { raw["checkerOwn"] as? Bool ?? false }
     var brief: [String: Any]? { raw["brief"] as? [String: Any] }
     var plan: [String: Any]? { raw["plan"] as? [String: Any] }
     var planGate: Bool { raw["planGate"].map { !($0 is NSNull) && ($0 as? Bool ?? true) } ?? false }
@@ -245,6 +248,9 @@ final class HubState {
         deskCounts = (dk?["counts"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.intValue }
     }
     func work(_ id: String?) -> HubWork? { id.flatMap { i in works.first { $0.id == i } } }
+    /// The checker (hub/server/checker.mjs summary): on, model, modelName, models, budget, running, queued; nil from an older hub.
+    var checker: [String: Any]? { raw["checker"] as? [String: Any] }
+    var checkerOn: Bool { checker?["on"] as? Bool ?? false }
     /// The hub sends the Desk's live sessions (state.desk, hub/server/works.mjs deskView); an older hub does not.
     let desk: Bool
     /// The live sessions of no piece of work, each once, where the board's sidebar puts it (board: you, work, wait,
@@ -348,6 +354,13 @@ struct HubWork {
     var asks: [[String: Any]] { raw["asks"] as? [[String: Any]] ?? [] }
     /// The latest checker record: { commit, at } (nil: none yet).
     var lastProof: [String: Any]? { raw["lastProof"] as? [String: Any] }
+    /// Its checker's latest run (hub/server/checker.mjs viewOf): run, state (queued, running, done, over, stopped,
+    /// failed), model, modelName, minutes, seconds, tokens, budget { minutes, tokens }, ahead, reason, surfaceId.
+    var checker: [String: Any]? { raw["checker"] as? [String: Any] }
+    /// Who makes it ready: "checker" (the setting on: the checker's records) or "worker" (its own lines).
+    var gatedBy: String { s("gatedBy") ?? "worker" }
+    /// Its checker queued or running.
+    var checking: Bool { state == "checking" }
 }
 
 /// A live session of no piece of work, as the Desk shows it (hub/server/works.mjs deskView).

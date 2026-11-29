@@ -1,0 +1,132 @@
+// --screen desk: the checker running (docs/CHECKER.md step 3; DeskProofs.swift;
+// the checker picture C). notes-app is a git repository (checker-fixture.mjs)
+// and Claude Code is a stand-in that never calls a model: it proves its second
+// check at once and keeps running until it is stopped.
+//
+// - Off (the default): no Checker chip, no Being checked, no Check now.
+// - The person turns it on in Settings (the Hand-off tab's Checker row): the
+//   hub's setting says on, Sonnet.
+// - The Desk's head says "Checker on Sonnet"; Check now in a piece of work's
+//   detail starts its checker: Being checked, "1 checking", its tiles (the
+//   one it proved proven, the other "taking it"), its line "Sonnet, N min, Nk
+//   tokens" with its cap, Stop and its budget bar.
+// - Its model for one project from the head's menu: Opus, then back.
+// - Stop: the run ends, the check it did not prove is unproven with why, a
+//   call in Your calls; the one it proved stays proven.
+// - Turned off from the head's menu: the Desk is as it was.
+
+import AppKit
+
+extension SelfTestBoard {
+    func deskChecker(_ d: DeskView, _ hub: HubClient) {
+        board.showDesk(why: "test checker")
+        d.show(project: nil)
+        settle(0.6)
+        let sync = { hub.state?.works.first { $0.project == "notes-app" && $0.title == "Sync settings across devices" } }
+        let id = sync()?.id ?? ""
+        check("desk_checker_off_draws_nothing", hub.state?.checkerOn == false && d.rows["checkerChip"] == nil && !findLabel(d.main) { $0 == t("desk.beingChecked") } && d.buttons["checkNow:\(id)"] == nil,
+              "on \(hub.state?.checkerOn ?? false)")
+
+        // On, from Settings.
+        board.openSettings("handoff")
+        let sw = board.settings
+        let row = { sw.controls["ck:on"] as? CheckRow }
+        check("desk_checker_setting_drawn_off", wait(8) { row()?.enabled == true && row()?.on == false }, "\(sw.ho.checker ?? [:])")
+        sw.controls["ck:on"]?.scrollToVisible(sw.controls["ck:on"]?.bounds ?? .zero)
+        row()?.press()
+        check("desk_checker_turned_on_in_settings", wait(8) { hub.state?.checkerOn == true && row()?.on == true }, "\(sw.ho.checker ?? [:]) \(sw.ho.checkerErr)")
+        sw.controls["ck:model"]?.scrollToVisible(sw.controls["ck:model"]?.bounds ?? .zero)
+        settingsPictures("settings-checker-on", widths: false)
+        sw.window.orderOut(nil)
+        board.showDesk(why: "test checker on")
+        d.show(project: nil)
+        settle(0.6)
+        check("desk_checker_chip_says_sonnet", wait(5) { d.rows["checkerChip"]?.accessibilityLabel() == t("desk.checkerOnA11y", ["model": "Sonnet"]) }, d.rows["checkerChip"]?.accessibilityLabel() ?? "none")
+        check("desk_being_checked_head", findLabel(d.main) { $0 == t("desk.beingChecked") })
+        // On: a piece of work ready by its worker's lines but not by the checker's records (notes-app's phone screen,
+        // proven in its brief above) is checked at once, by itself.
+        let autoW = { hub.state?.works.first { ($0.checker?["why"] as? String) == "ready" && ($0.checker?["state"] as? String) == "running" } }
+        check("desk_checker_starts_by_itself", wait(20) { autoW() != nil && autoW()?.checking == true }, "\(hub.state?.works.compactMap { $0.checker.map { "\($0)" } } ?? [])")
+        let autoId = autoW()?.id ?? ""
+
+        // Check now from the work's detail: one checker at a time, so it waits.
+        d.select(work: id)
+        settle(0.4)
+        if let b = d.buttons["checkNow:\(id)"] { pressDesk(b) } else { check("desk_check_now_button", false) }
+        let ck = { hub.state?.work(id)?.checker }
+        check("desk_check_now_waits_its_turn", wait(10) { ck()?["state"] as? String == "queued" && (ck()?["ahead"] as? NSNumber)?.intValue == 1 }, "\(ck() ?? [:])")
+        d.select(work: nil)
+        settle(0.5)
+        check("desk_checking_waits_line", wait(5) { findLabel(d.main) { $0 == t("desk.checkerWaitsAhead", ["n": "1"]) } && findLabel(d) { $0 == t("desk.nChecking", ["n": "2"]) } })
+        if let r = d.rows["checking:\(autoId)"] { r.scrollToVisible(r.bounds) }
+        settle(0.4)
+        deskShot("desk-14-two-checking.png")
+        // The first one's checker stopped from its card: the one waiting starts.
+        if let b = d.buttons["checkerStop:\(autoId)"] { pressDesk(b) } else { check("desk_checker_stop_first", false) }
+        d.select(work: id)
+        settle(0.4)
+        check("desk_check_now_runs", wait(20) { hub.state?.work(id)?.checking == true && ck()?["state"] as? String == "running" }, "\(ck() ?? [:]) | \(d.log.suffix(3).joined(separator: " | "))")
+        let frozen = { hub.state?.work(id)?.checks.filter { $0["frozen"] as? Bool ?? true } ?? [] }
+        check("desk_checking_one_proven_one_taking_it", wait(20) {
+            let cs = frozen()
+            return cs.count == 2 && cs[0]["checking"] as? Bool == true && cs[1]["checking"] as? Bool != true && (cs[1]["proof"] as? [String: Any])?["state"] as? String == "proven"
+        }, "\(frozen().map { "\($0["checking"] ?? "-") \(($0["proof"] as? [String: Any])?["state"] ?? "-")" })")
+        check("desk_checking_tokens_counted", wait(10) { ((ck()?["tokens"] as? NSNumber)?.intValue ?? 0) > 40000 }, "\(ck()?["tokens"] ?? "-")")
+        settle(0.6)
+        check("desk_checking_detail_line", findLabel(d) { $0.hasPrefix("Sonnet, ") && $0.hasSuffix(" tokens") } && d.buttons["checkerStop:\(id)"] != nil)
+        deskShot("desk-14-checking-detail.png")
+        d.select(work: nil)
+        settle(0.5)
+        let text0 = frozen().first?["text"] as? String ?? ""
+        check("desk_being_checked_card", wait(5) { d.rows["checking:\(id)"] != nil && d.rows["proof:\(id):0"]?.accessibilityLabel()?.hasSuffix(", \(t("desk.proofStateChecking")): \(text0)") == true && d.rows["proof:\(id):1"]?.accessibilityLabel()?.hasPrefix("Test, proven") == true },
+              "\(d.rows["proof:\(id):0"]?.accessibilityLabel() ?? "none") | \(d.rows["proof:\(id):1"]?.accessibilityLabel() ?? "none")")
+        check("desk_checking_line_and_chip", findLabel(d.main) { $0.hasPrefix("Sonnet, ") && $0.hasSuffix(" tokens") } && findLabel(d) { $0 == t("desk.nChecking", ["n": "1"]) } && findLabel(d.main) { $0 == t("desk.checkerCap", ["min": "30", "tokens": "200k"]) })
+        check("desk_checking_accept_waits", hub.state?.work(id)?.allProven == false)
+        if let r = d.rows["checking:\(id)"] { r.scrollToVisible(r.bounds) }
+        settle(0.4)
+        deskShot("desk-14-being-checked.png")
+
+        // Its model for this project, from the head's menu, then back to the setting's.
+        d.show(project: "notes-app")
+        settle(0.5)
+        if let st = hub.state {
+            let m = d.checkerMenu(st)
+            if let i = m.items.firstIndex(where: { $0.title == "Opus" }) { m.performActionForItem(at: i) }
+        }
+        check("desk_checker_model_per_project", wait(8) { hub.state?.project("notes-app")?.checkerModel == "opus" && hub.state?.project("notes-app")?.checkerOwn == true } && wait(4) { d.rows["checkerChip"]?.accessibilityLabel() == t("desk.checkerOnA11y", ["model": "Opus"]) },
+              d.rows["checkerChip"]?.accessibilityLabel() ?? "none")
+        d.setChecker(["project": "notes-app", "projectModel": NSNull()], toast: "")
+        check("desk_checker_model_back", wait(8) { hub.state?.project("notes-app")?.checkerOwn == false })
+        d.show(project: nil)
+        settle(0.5)
+
+        // The first one stopped above: the check it did not prove is unproven with why, the person's call.
+        check("desk_checker_left_unproven_with_why", wait(8) {
+            let p0 = (hub.state?.work(autoId)?.checks.first { $0["frozen"] as? Bool ?? true })?["proof"] as? [String: Any]
+            return p0?["state"] as? String == "unproven" && (p0?["reason"] as? String ?? "").hasPrefix("You stopped the checker") && (hub.state?.work(autoId)?.asks.contains { ($0["why"] as? String ?? "").hasPrefix("You stopped the checker") } ?? false)
+        }, "\(hub.state?.work(autoId)?.asks ?? [])")
+        settle(0.6)
+        check("desk_checker_call_in_your_calls", wait(5) { d.rows["hand:\(autoId):0"] != nil && findLabel(d.main) { $0.hasPrefix(t("desk.checkerCouldNot", ["why": "You stopped the checker"])) } })
+        d.rows["hand:\(autoId):0"]?.scrollToVisible(d.rows["hand:\(autoId):0"]?.bounds ?? .zero)
+        settle(0.3)
+        deskShot("desk-14-stopped-call.png")
+
+        // Stop the second: the check the person proved by hand at this commit keeps its proof, the other was proven
+        // by this run: every check proven by the checker's records (its session still works, so not ready yet).
+        if let b = d.buttons["checkerStop:\(id)"] { pressDesk(b) } else { check("desk_checker_stop_button", false) }
+        check("desk_checker_stopped_all_proven", wait(15) { ck()?["state"] as? String == "stopped" && hub.state?.work(id)?.allProven == true && hub.state?.work(id)?.gatedBy == "checker" }, "\(ck() ?? [:]) \(hub.state?.work(id)?.state ?? "-")")
+        check("desk_checker_kept_the_persons_proof", (frozen().first?["proof"] as? [String: Any])?["by"] as? String == "person" && (frozen().last?["proof"] as? [String: Any])?["runId"] as? String == ck()?["run"] as? String)
+        d.select(work: id)
+        settle(0.6)
+        deskShot("desk-14-proven-by-checker.png")
+        d.select(work: nil)
+        settle(0.3)
+
+        // Off again, from the head's menu: the Desk as it was.
+        if let st = hub.state {
+            let m = d.checkerMenu(st)
+            if let i = m.items.firstIndex(where: { $0.title == t("desk.checkerMenuTurnOff") }) { m.performActionForItem(at: i) }
+        }
+        check("desk_checker_off_again", wait(8) { hub.state?.checkerOn == false } && wait(5) { d.rows["checkerChip"] == nil && !self.findLabel(d.main) { $0 == t("desk.beingChecked") } })
+    }
+}

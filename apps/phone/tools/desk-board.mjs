@@ -23,6 +23,7 @@ import { startDemoHub } from '../../desktop/tools/demo-hub.mjs';
 import { deskPrepare, deskPrompts, deskTyped, DESK_SESSIONS } from '../../macos/scripts/desk-fixture.mjs';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 import { deskProofs } from '../../macos/scripts/proofs-fixture.mjs';
+import { checkerStandIn, checkerRepo } from '../../macos/scripts/checker-fixture.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -77,10 +78,12 @@ export async function startDeskBoard(WORK) {
   const DENV = { HOME: DHOME, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', SHELL: '/bin/sh', LANG: 'en_US.UTF-8', TERM: 'xterm-256color', RAVENRY_RUNTIME_DIR: RT, RAVENRY_STATE_DIR: path.join(WORK, 'daemon-state') };
   execFileSync(BIN, ['serve', '--detach'], { env: DENV });
   const standin = await freePort();
+  // The checker's Claude Code (checker-fixture.mjs): a stand-in that never calls a model.
+  const ck = checkerStandIn(WORK, BIN);
   const hub = await startDemoHub({
     dir: path.join(WORK, 'board'), port: await freePort(), runtime: RT,
     panes: ['paper-boat', 'garden-planner'], more: DESK_SESSIONS, prepare: (a) => { deskPrepare(a); traceLocal(a); },
-    env: { MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: BIN, RAVENRY_STATE_DIR: path.join(WORK, 'hub-state'), RAVENRY_HUB_NAME: 'MacBook Pro', LANG: 'en_US.UTF-8', ...phoneEnv(standin) },
+    env: { MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: BIN, RAVENRY_STATE_DIR: path.join(WORK, 'hub-state'), RAVENRY_HUB_NAME: 'MacBook Pro', LANG: 'en_US.UTF-8', ...phoneEnv(standin), ...ck.env },
   });
   // What the board types lands in the fake cmux (deskTyped); the sessions do not answer back, so each call stays as answered.
   const sf = deskPrompts(hub);
@@ -111,6 +114,9 @@ export async function startDeskBoard(WORK) {
   for (let i = 0; i < 150; i++) { st = await hub.state(); if (want(st)) break; await sleep(200); }
   if (!want(st)) throw new Error(`the Desk's calls did not all arrive: ${JSON.stringify((st.checkpoints || []).map((c) => [c.kind, c.state]))}\n${hub.log().slice(-1500)}`);
   // The proofs (docs/CHECKER.md): checker panes of this check's ravenryd, named by the person, write their records.
+  // notes-app in git, for its checker (desk-web-check.mjs); before its proofs, which name its commit.
+  const nf = (((await hub.state()).projects || []).find((x) => x.id === 'notes-app') || {}).folder;
+  if (nf) checkerRepo(nf, DHOME);
   const proofs = await deskProofs({ hub, sock: null, rd: BIN, env: DENV, tmp: WORK, sleep });
   return {
     hub, url: hub.url, standin, sf, proofs,

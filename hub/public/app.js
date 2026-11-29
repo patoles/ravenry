@@ -2045,7 +2045,7 @@ const PS_WORDS = {};
 const S = (k, vars) => fill(PS_WORDS[k] != null ? PS_WORDS[k] : k, vars);
 async function loadPsWords() {
   try {
-    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.,plive.');
+    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.,plive.,ck.');
     if (!r.ok) return;
     Object.assign(PS_WORDS, (await r.json()).strings || {});
     if (ui.snap) render();
@@ -2970,7 +2970,7 @@ const dk = {
   photos: {},        // a proof's photo saved for the person's word: key -> { name, path, saving }
   output: {},        // a proof's whole output read: id -> { text, cut, loading }
 };
-const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, focus: dk.focus, photos: dk.photos });
+const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, focus: dk.focus, photos: dk.photos, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
 const deskNow = () => deskModel(ui.snap, { sent: dk.sent });
 function deskCalls() { return ui.snap ? deskNow().counts.calls : 0; }
 
@@ -3054,6 +3054,7 @@ function deskAct(a) {
   if (k === 'live') { openDeskLive(key); return; }
   if (k === 'chat-older') { loadDeskChat({ older: true }); return; }
   if (k === 'accept' || k === 'reopen') { deskWork(k, a.dataset.dkWork); return; }
+  if (k === 'check' || k === 'check-stop') { deskCheck(a.dataset.dkWork, { check: a.dataset.dkCheck || null, stop: k === 'check-stop' }); return; }
   if (k === 'proof') { openDeskProof(a.dataset.dkWork, Number(a.dataset.dkI)); return; }
   if (k === 'prove') { deskProve(key, a.dataset.dkV); return; }
   if (k === 'proof-output') { deskProofOutput(a.dataset.dkId); return; }
@@ -3116,6 +3117,22 @@ async function deskWork(act, id) {
   try {
     await post(`/api/works/${act}`, { id });
     say(S(act === 'accept' ? 'desk.acceptedToast' : 'pdesk.reopenedToast', { title: w.title }));
+  } catch (e) { say.error(e.message); }
+  finally { dk.busy.delete(key); render(); }
+}
+
+// The checker (docs/CHECKER.md step 3): Check now (every check), Check again (one), or Stop it; the person's only.
+async function deskCheck(id, { check = null, stop = false } = {}) {
+  const w = ((ui.snap && ui.snap.works) || []).find((x) => x.id === id);
+  if (!w) return;
+  const key = `check:${id}`;
+  if (dk.busy.has(key)) return;
+  dk.busy.add(key);
+  render();
+  const say = toaster();
+  try {
+    await post('/api/works/check', stop ? { id, stop: true } : check ? { id, check } : { id });
+    say(S(stop ? 'desk.checkerStopped' : 'desk.checkStarted', { title: w.title }));
   } catch (e) { say.error(e.message); }
   finally { dk.busy.delete(key); render(); }
 }
@@ -6525,12 +6542,52 @@ async function asChange(kind) {
   asPaint();
 }
 
+// The checker (docs/CHECKER.md step 3): on or off (off by default: nothing starts a model run), and the model it
+// runs on (POST /api/settings/checker, the person's). A project's own model is the Mac Desk's (its header).
+function ckHtml() {
+  const c = (ui.snap && ui.snap.checker) || { models: [] };
+  return `<div class="hs-sec">${esc(S('ck.title'))}<span>every project</span></div>
+<div class="hs-row on-row"><div class="hs-l"><div id="ck-on-l">${esc(S('ck.box'))}</div><div class="hs-tok" id="ck-sub"></div></div>${hsSwitch('ck-on')}</div>
+<div class="hs-row"><div class="hs-l"><div id="ck-m-l">${esc(S('ck.model'))}</div></div><span class="hs-seg" role="group" aria-labelledby="ck-m-l">${(c.models || []).map((m) => `<button class="seg" data-ck="${escRaw(m.id)}" aria-pressed="false">${esc(m.name)}</button>`).join('')}</span></div>
+<div class="as-div"></div>`;
+}
+
+function ckPaint() {
+  const b = $('#ck-on');
+  if (!b) return;
+  const c = (ui.snap && ui.snap.checker) || {};
+  const on = !!c.on;
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-checked', String(on));
+  const bud = c.budget || { minutes: 30, tokens: 200000 };
+  $('#ck-sub').textContent = hs.ckErr ? S('ck.failed', { why: hs.ckErr }) : on ? S('ck.onHint', { model: c.modelName || 'Sonnet', min: bud.minutes, tokens: hsTok(bud.tokens) }) : S('ck.offHint');
+  for (const x of document.querySelectorAll('#hs-pop [data-ck]')) {
+    const sel = x.dataset.ck === c.model;
+    x.classList.toggle('on', sel);
+    x.setAttribute('aria-pressed', String(sel));
+  }
+}
+
+async function ckChange(patch) {
+  if (hs.ckSaving) return;
+  hs.ckSaving = true;
+  hs.ckErr = '';
+  try {
+    const r = await post('/api/settings/checker', patch);
+    if (ui.snap) ui.snap.checker = { ...(ui.snap.checker || {}), ...r };
+  } catch (e) { hs.ckErr = /\.$/.test(e.message) ? e.message : e.message + '.'; }
+  hs.ckSaving = false;
+  ckPaint();
+  render();
+}
+
 function hsHtml() {
   return `<div class="hs-pop" id="hs-pop" role="dialog" aria-label="Settings"><span class="hs-caret" aria-hidden="true"></span>
 <div class="hs-bar"><button class="pn-ib fg" data-close aria-label="Back">${PI.back}</button><span class="pn-ttl sm">Settings</span></div>
 <div class="hs-head">Settings</div>
 <div class="hs-body">
 ${asHtml()}
+${ckHtml()}
 <div class="hs-sec">Hand-off<span>every project</span></div>
 <div class="hs-row on-row"><div class="hs-l"><div id="hs-on-l">Hand off automatically</div><div class="hs-tok" id="hs-on-sub"></div></div>${hsSwitch('hs-on')}</div>
 <div class="hs-auto" id="hs-auto">
@@ -6630,6 +6687,7 @@ async function openHs() {
   wireHs();
   hsPaint();
   asPaint();
+  ckPaint();
   asRefresh();
   paPaintCard();
   pr.saved = false;
@@ -6705,6 +6763,8 @@ function wireHs() {
     if (b.id === 'pa-on' || b.dataset.pa) return paCardClick(b);
     if (b.dataset.pr) return prChange();
     if (b.dataset.as) return asChange(b.dataset.as);
+    if (b.id === 'ck-on') return ckChange({ on: !((ui.snap && ui.snap.checker) || {}).on });
+    if (b.dataset.ck) return ckChange({ model: b.dataset.ck });
     const c = hs.cur;
     if (b.id === 'hs-on') return hsChange({ handoffEnabled: !c.handoffEnabled });
     if (b.id === 'hs-fresh') return hsChange({ handoffAutoStart: !c.handoffAutoStart });

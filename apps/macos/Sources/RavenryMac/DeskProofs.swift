@@ -38,10 +38,10 @@ enum DeskProof {
     }
     static func stateWord(_ s: String) -> String {
         switch s { case "proven": return t("desk.proofStateProven"); case "failed": return t("desk.proofStateFailed"); case "hand": return t("desk.proofStateHand")
-        case "stale": return t("desk.proofStateStale"); case "none": return t("desk.proofStateNone"); default: return t("desk.proofStateUnproven") }
+        case "stale": return t("desk.proofStateStale"); case "none": return t("desk.proofStateNone"); case "checking": return t("desk.proofStateChecking"); default: return t("desk.proofStateUnproven") }
     }
     static func colorOf(_ s: String) -> String {
-        switch s { case "proven": return "ok"; case "failed": return "bad"; case "hand": return "you"; default: return "tx3" }
+        switch s { case "proven": return "ok"; case "failed": return "bad"; case "hand": return "you"; case "checking": return "work"; default: return "tx3" }
     }
     static func num(_ x: Any?) -> String {
         guard let n = (x as? NSNumber)?.doubleValue else { return "" }
@@ -55,6 +55,11 @@ enum DeskProof {
 
     static func look(_ c: [String: Any]) -> DeskProofLook {
         let text = c["text"] as? String ?? ""
+        // Its checker takes it now (docs/CHECKER.md step 3): "taking it" in blue, with the kind it had before if any.
+        if c["checking"] as? Bool == true {
+            let k = (c["proof"] as? [String: Any])?["kind"] as? String
+            return DeskProofLook(kind: kindWord(k), state: "checking", color: "work", big: t("desk.proofBigChecking"), bigColor: "work", caption: text, tests: nil, pictures: nil, mark: "")
+        }
         guard let p = c["proof"] as? [String: Any] else {
             return DeskProofLook(kind: kindWord(nil), state: "none", color: "sep", big: stateWord("none"), bigColor: "tx3", caption: text, tests: nil, pictures: nil, mark: "")
         }
@@ -105,7 +110,7 @@ final class DeskProofTile: Box {
         ringWidth = lk.state == "none" ? 1 : 1.5
         if lk.state == "failed" { fill = nil; rawFill = Design.color("bad").withAlphaComponent(0.10) }
         translatesAutoresizingMaskIntoConstraints = false
-        let mark: NSView? = lk.mark.isEmpty || lk.state == "none" ? nil : {
+        let mark: NSView? = lk.state == "checking" ? DeskSpin() : lk.mark.isEmpty || lk.state == "none" ? nil : {
             let m = boxed(fixedLabel(lk.mark, Fonts.pt(10.5, .bold), lk.color), fill: "card2", radius: 9, insets: NSEdgeInsets(top: 1, left: 5, bottom: 1, right: 5))
             return m
         }()
@@ -221,7 +226,10 @@ extension DeskView {
         let fk = "proofnote:\(w.id):\(i)"
         let isBusy = busy.contains(fk)
         let ask = (a["ask"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        let words = ask.map { t("desk.proofAsk", ["ask": $0]) } ?? t("desk.proofAskNone", ["text": a["text"] as? String ?? ""])
+        // One its checker could not prove says the check as it is; only one it asks the person to prove says "by hand".
+        let words = a["why"] is String ? (a["text"] as? String ?? "") : ask.map { t("desk.proofAsk", ["ask": $0]) } ?? t("desk.proofAskNone", ["text": a["text"] as? String ?? ""])
+        // A check the checker could not prove (its budget ran out, it said unproven): why, under the check.
+        let why = (a["why"] as? String).map { DK.text(t("desk.checkerCouldNot", ["why": $0]), 12.5, "tx2") }
         let yes = DK.button(t("desk.proofProvenByMe"), .primary, big: false) { [weak self] in self?.prove(w, key: key, i: i, verdict: "proven") }
         let no = DK.button(t("desk.proofNotRight"), .normal, big: false) { [weak self] in self?.prove(w, key: key, i: i, verdict: "failed") }
         yes.isEnabled = !isBusy; no.isEnabled = !isBusy
@@ -232,6 +240,7 @@ extension DeskView {
         let items: [NSView?] = [
             hstack([DK.cardProject(w.projectName), yields(label(w.title, Fonts.pt(13.5), "tx2")), DK.when(DK.ago(a["at"] as? String))], spacing: 10),
             DK.text(words, 14.5, "tx", .semibold),
+            why,
             row,
             isBusy ? fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3") : nil,
         ]
@@ -392,6 +401,13 @@ extension DeskView {
         buttons["prove:\(w.id):\(i)"] = yes
         buttons["notright:\(w.id):\(i)"] = no
         var row: [NSView?] = [no, yes, spring()]
+        // With the checker on: Check again, this check alone (POST /api/works/check), while its checker does not run.
+        if host?.hub.state?.checkerOn == true, w.state != "accepted", !w.checking {
+            let again = RButton(t("desk.checkAgain"), .link) { [weak self] in self?.checkNow(w, check: key) }.sizedText(12.5)
+            again.toolTip = t("desk.checkNowTip")
+            buttons["checkAgain:\(w.id):\(i)"] = again
+            row.insert(again, at: 2)
+        }
         if w.state != "accepted" && DeskView.canAccept(w) { row.append(acceptButton(w)) }
         let foot = vstack([field(fk, t("desk.proofNote"), submit: nil), hstack(row, spacing: 8), isBusy ? fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3") : nil], spacing: 8)
         return detailCard(vstack([head], spacing: 0), mid, foot: foot, scroll: true, a11y: t("desk.detailA11y"), pad: 18)
@@ -403,6 +419,175 @@ extension DeskView {
         host?.hub.get("/api/works/proof/output?id=\(id)") { [weak self] code, j in
             guard let self else { return }
             if code == 200 { self.proofOutput[id] = j["text"] as? String ?? ""; self.log.append("output \(id)") } else { self.host?.toast(j["error"] as? String ?? "\(code)") }
+            self.signature = ""
+            self.update(self.current)
+        }
+    }
+}
+
+/// A tile's mark while its checker takes it: a small blue ring that turns (still when motion is reduced).
+final class DeskSpin: NSView {
+    private let ring = CAShapeLayer()
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: 16, height: 16))
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 16).isActive = true
+        heightAnchor.constraint(equalToConstant: 16).isActive = true
+        wantsLayer = true
+        ring.path = CGPath(ellipseIn: CGRect(x: 2, y: 2, width: 12, height: 12), transform: nil)
+        ring.fillColor = nil
+        ring.lineWidth = 2
+        ring.strokeStart = 0
+        ring.strokeEnd = 0.72
+        ring.lineCap = .round
+        ring.frame = CGRect(x: 0, y: 0, width: 16, height: 16)
+        layer?.addSublayer(ring)
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        ring.strokeColor = Design.color("work").cgColor
+        guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, ring.animation(forKey: "turn") == nil else { return }
+        let a = CABasicAnimation(keyPath: "transform.rotation.z")
+        a.fromValue = 0
+        a.toValue = -2 * Double.pi
+        a.duration = 1
+        a.repeatCount = .infinity
+        ring.add(a, forKey: "turn")
+    }
+}
+
+extension DeskView {
+    /// "38k", "1.2M": tokens as the checker's line says them.
+    static func tok(_ n: Any?) -> String {
+        let x = (n as? NSNumber)?.doubleValue ?? 0
+        if x >= 1e6 { let m = (x / 1e5).rounded() / 10; return (m == m.rounded() ? "\(Int(m))" : "\(m)") + "M" }
+        return "\(Int((x / 1000).rounded()))k"
+    }
+
+    /// The checker's line on a piece of work being checked (the checker picture C): "Sonnet, 7 min, 38k tokens",
+    /// its cap, Stop, and its budget bar (the larger of the time and the tokens spent); queued: how many are ahead.
+    func checkerLine(_ w: HubWork) -> NSView? {
+        guard let ck = w.checker else { return nil }
+        let state = ck["state"] as? String ?? ""
+        let stop = RButton(t("desk.checkerStop"), .link) { [weak self] in self?.stopChecker(w) }.sizedText(12.5)
+        stop.toolTip = t("desk.checkerStopTip")
+        stop.isEnabled = !busy.contains("check:\(w.id)")
+        buttons["checkerStop:\(w.id)"] = stop
+        if state == "queued" {
+            let n = (ck["ahead"] as? NSNumber)?.intValue ?? 0
+            return hstack([DK.small(n > 0 ? t("desk.checkerWaitsAhead", ["n": "\(n)"]) : t("desk.checkerWaits"), "tx3", 12.5), spring(), stop], spacing: 8)
+        }
+        guard state == "running" else { return nil }
+        let b = ck["budget"] as? [String: Any] ?? [:]
+        let capMin = (b["minutes"] as? NSNumber)?.doubleValue ?? 30, capTok = (b["tokens"] as? NSNumber)?.doubleValue ?? 200000
+        let secs = (ck["seconds"] as? NSNumber)?.doubleValue ?? 0, toks = (ck["tokens"] as? NSNumber)?.doubleValue ?? 0
+        let used = min(1, max(secs / 60 / capMin, toks / capTok))
+        let model = ck["modelName"] as? String ?? ck["model"] as? String ?? ""
+        let min = "\((ck["minutes"] as? NSNumber)?.intValue ?? 0)"
+        let what = DK.small(t("desk.checkerLine", ["model": model, "min": min, "tokens": DeskView.tok(toks)]), "tx2", 12.5)
+        let cap = DK.small(t("desk.checkerCap", ["min": "\(Int(capMin))", "tokens": DeskView.tok(capTok)]), "tx3", 12)
+        let track = Box(fill: "card2", radius: 2)
+        track.translatesAutoresizingMaskIntoConstraints = false
+        track.heightAnchor.constraint(equalToConstant: 4).isActive = true
+        let fill = Box(fill: "work", radius: 2)
+        fill.translatesAutoresizingMaskIntoConstraints = false
+        track.addSubview(fill)
+        NSLayoutConstraint.activate([fill.leadingAnchor.constraint(equalTo: track.leadingAnchor), fill.topAnchor.constraint(equalTo: track.topAnchor), fill.bottomAnchor.constraint(equalTo: track.bottomAnchor),
+                                     fill.widthAnchor.constraint(equalTo: track.widthAnchor, multiplier: CGFloat(Swift.max(0.02, used)))])
+        track.setAccessibilityElement(true)
+        track.setAccessibilityRole(.progressIndicator)
+        track.setAccessibilityLabel(t("desk.checkerCap", ["min": "\(Int(capMin))", "tokens": DeskView.tok(capTok)]))
+        track.setAccessibilityValue("\(Int((used * 100).rounded()))%")
+        rows["checkerBar:\(w.id)"] = nil
+        let line = vstack([hstack([what, spring(), cap, stop], spacing: 10), track], spacing: 6)
+        return line
+    }
+
+    /// Being checked (the checker picture C): its project and title, "2 of 5 proven · Sonnet, 7 min", its tiles
+    /// (taking it, or what its checker said), the checker's line with its budget bar.
+    func checkingCard(_ w: HubWork) -> NSView {
+        let ck = w.checker ?? [:]
+        var right = w.total > 0 ? t("desk.proven", ["n": "\(w.proven)", "of": "\(w.total)"]) : ""
+        if ck["state"] as? String == "running", let m = ck["modelName"] as? String { right += " · \(m), \((ck["minutes"] as? NSNumber)?.intValue ?? 0) min" }
+        let head = hstack([DK.cardProject(w.projectName), yields(label(w.title, Fonts.pt(13.5), "tx2")), spring(), fixedLabel(right, Fonts.pt(12.5), "tx2")], spacing: 10)
+        let body = vstack([head, proofTiles(w, columns: 5), checkerLine(w)], spacing: 12)
+        let b = boxed(body, fill: "sheet", ring: selected == w.id ? "tx3" : "sheet-ring", radius: 14, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
+        return pressable(b, key: "checking:\(w.id)") { [weak self] in self?.select(work: w.id) }
+    }
+
+    /// Check now (every check of the piece of work) or Check again (one): its checker, a separate session, at its last commit.
+    func checkNow(_ w: HubWork, check: String? = nil) {
+        guard let h = host else { return }
+        let key = "check:\(w.id)"
+        guard !busy.contains(key) else { return }
+        busy.insert(key)
+        signature = ""
+        update(current)
+        log.append(check == nil ? "check now \(w.id)" : "check again \(w.id)")
+        var body: [String: Any] = ["id": w.id]
+        if let check { body["check"] = check }
+        h.hub.post("/api/works/check", body) { [weak self] code, j in
+            guard let self else { return }
+            self.busy.remove(key)
+            if code == 200 { self.log.append("checking \(w.id)"); self.host?.toast(t("desk.checkStarted", ["title": w.title])) }
+            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("check \(w.id) refused \(code): \(e)"); self.host?.toast(e) }
+            self.signature = ""
+            self.update(self.current)
+        }
+    }
+
+    /// Stop a piece of work's checker: what it has not proven stays unproven, with why.
+    func stopChecker(_ w: HubWork) {
+        guard let h = host else { return }
+        let key = "check:\(w.id)"
+        guard !busy.contains(key) else { return }
+        busy.insert(key)
+        signature = ""
+        update(current)
+        log.append("stop checker \(w.id)")
+        h.hub.post("/api/works/check", ["id": w.id, "stop": true]) { [weak self] code, j in
+            guard let self else { return }
+            self.busy.remove(key)
+            if code == 200 { self.log.append("checker stopped \(w.id)"); self.host?.toast(t("desk.checkerStopped", ["title": w.title])) }
+            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("stop \(w.id) refused \(code): \(e)"); self.host?.toast(e) }
+            self.signature = ""
+            self.update(self.current)
+        }
+    }
+
+    /// The checker's menu on the Desk's head: its model for the project shown (or every project), and turn it off.
+    func checkerMenu(_ st: HubState) -> NSMenu {
+        let m = NSMenu()
+        let ck = st.checker ?? [:]
+        let p = scope.flatMap { st.project($0) }
+        let cur = p?.checkerModel ?? ck["model"] as? String ?? "sonnet"
+        let scopeWord = p?.name ?? t("desk.checkerMenuEvery")
+        let headItem = NSMenuItem(title: t("desk.checkerMenuModel", ["scope": scopeWord]), action: nil, keyEquivalent: "")
+        headItem.isEnabled = false
+        m.addItem(headItem)
+        for x in ck["models"] as? [[String: Any]] ?? [] {
+            guard let id = x["id"] as? String, let name = x["name"] as? String else { continue }
+            let it = MenuAction.item(name) { [weak self] in self?.setCheckerModel(id, name: name, project: p?.id, scope: scopeWord) }
+            it.state = id == cur ? .on : .off
+            m.addItem(it)
+        }
+        m.addItem(.separator())
+        m.addItem(MenuAction.item(t("desk.checkerMenuTurnOff")) { [weak self] in self?.setChecker(["on": false], toast: t("desk.checkerTurnedOff")) })
+        return m
+    }
+
+    private func setCheckerModel(_ id: String, name: String, project: String?, scope: String) {
+        setChecker(project != nil ? ["project": project!, "projectModel": id] : ["model": id], toast: t("desk.checkerModelSet", ["scope": scope, "model": name]))
+    }
+
+    /// A change to the checker's setting (POST /api/settings/checker, the person's).
+    func setChecker(_ body: [String: Any], toast: String) {
+        log.append("checker setting \(body.keys.sorted().joined(separator: ","))")
+        host?.hub.post("/api/settings/checker", body) { [weak self] code, j in
+            guard let self else { return }
+            if code == 200 { self.log.append("checker set"); self.host?.toast(toast) } else { self.host?.toast(j["error"] as? String ?? "\(code)") }
             self.signature = ""
             self.update(self.current)
         }

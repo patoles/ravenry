@@ -825,6 +825,30 @@ final class DeskView: Box {
             trail.append(DK.pill([l], fill: "card", ring: "sep"))
         }
         // The board's Working, then its Needs you: the same numbers as the board's sidebar.
+        // The checker (docs/CHECKER.md step 3): "Checker on Sonnet", the model of the project shown, a menu to change it or
+        // turn it off; and how many are being checked. Nothing while it is off.
+        if st.checkerOn {
+            let model = scope.flatMap { st.project($0)?.checkerModel }.flatMap { m in ((st.checker?["models"] as? [[String: Any]]) ?? []).first { $0["id"] as? String == m }?["name"] as? String } ?? st.checker?["modelName"] as? String ?? "Sonnet"
+            let w = NSMutableAttributedString(string: t("desk.checkerOn") + " ", attributes: [.font: Fonts.pt(13), .foregroundColor: Design.color("tx2")])
+            w.append(NSAttributedString(string: model, attributes: [.font: Fonts.pt(13, .semibold), .foregroundColor: Design.color("tx")]))
+            let l = label("", Fonts.pt(13)); l.attributedStringValue = w
+            l.setContentCompressionResistancePriority(.required, for: .horizontal)
+            let pill = DK.pill([DK.dot("work", 8), l], fill: "card", ring: "sep")
+            let press = DeskPress(radius: 10)
+            press.addSubview(pill)
+            pill.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([pill.leadingAnchor.constraint(equalTo: press.leadingAnchor), pill.trailingAnchor.constraint(equalTo: press.trailingAnchor), pill.topAnchor.constraint(equalTo: press.topAnchor), pill.bottomAnchor.constraint(equalTo: press.bottomAnchor)])
+            press.onPress = { [weak self, weak press] in
+                guard let self, let press, let st = self.current else { return }
+                self.checkerMenu(st).popUp(positioning: nil, at: NSPoint(x: 0, y: press.bounds.height + 4), in: press)
+            }
+            press.setAccessibilityRole(.popUpButton)
+            press.setAccessibilityLabel(t("desk.checkerOnA11y", ["model": model]))
+            rows["checkerChip"] = press
+            trail.append(press)
+            let n = ws.filter { $0.checking }.count
+            if n > 0 { trail.append(DK.pill([DK.dot("work", 9), fixedLabel(t("desk.nChecking", ["n": "\(n)"]), Fonts.pt(13, .semibold), "work")], fill: "work-t")) }
+        }
         let working = workingCount(st)
         if working > 0 { trail.append(DK.pill([DK.dot("work", 9), fixedLabel(t("desk.nWorking", ["n": "\(working)"]), Fonts.pt(13, .semibold), "tx")], fill: "card", ring: "sep")) }
         let n = waitCount(st, scope, ws, calls, ds)
@@ -990,6 +1014,13 @@ final class DeskView: Box {
             out.append(DK.head(t("desk.readyToAccept"), "ok", ready.count))
             // Each card the column's width, its proofs as tiles under its title (the checker picture C).
             for w in ready { out.append(readyCard(w)) }
+        }
+        // Being checked (docs/CHECKER.md step 3, the checker picture C): its checker runs or waits. Only while the checker
+        // is on or a run is left, so with it off the Desk is as it was.
+        let checking = ws.filter { $0.checking }
+        if st.checkerOn || !checking.isEmpty {
+            out.append(DK.head(t("desk.beingChecked"), "work", checking.count))
+            for w in checking { out.append(checkingCard(w)) }
         }
         // Moving: the pieces of work, then the sessions at work with no done-when, the newest first.
         let moving = ws.filter { $0.state == "moving" || ($0.state == "you" && $0.callCount == 0) }
@@ -1531,6 +1562,11 @@ final class DeskView: Box {
             }
             items.append(DK.text(w.line, 12.5, "tx2"))
             if let b = w.worktreeBranch { items.append(DK.small(t("desk.worktree", ["branch": b]), "tx3", 12)) }
+            // Its checker (docs/CHECKER.md step 3): running, its line and budget bar; ended, what it spent.
+            if let line = checkerLine(w) { items.append(line) }
+            else if let ck = w.checker, ["done", "over", "stopped", "failed"].contains(ck["state"] as? String ?? "") {
+                items.append(DK.small(t("desk.checkerLastRun", ["min": "\((ck["minutes"] as? NSNumber)?.intValue ?? 0)", "tokens": DeskView.tok(ck["tokens"]), "model": ck["modelName"] as? String ?? ""]) + ((ck["reason"] as? String).map { ": \($0)" } ?? ""), "tx3", 12))
+            }
             items.append(DK.filler())
             var foot: [NSView?] = []
             if w.state == "accepted" {
@@ -1539,6 +1575,14 @@ final class DeskView: Box {
                 buttons["reopen:\(w.id)"] = re
                 foot.append(re)
             } else { foot.append(acceptButton(w)) }
+            // Check now: with the checker on, a separate session proves its checks at its last commit.
+            if st.checkerOn, w.state != "accepted", !w.checking {
+                let now = DK.button(t("desk.checkNow"), .normal, big: false) { [weak self] in self?.checkNow(w) }
+                now.toolTip = t("desk.checkNowTip")
+                now.isEnabled = !busy.contains("check:\(w.id)")
+                buttons["checkNow:\(w.id)"] = now
+                foot.append(now)
+            }
             foot += [spring(), fixedLabel(t(w.sessions.count == 1 ? "desk.traceOne" : "desk.traceN", ["n": "\(w.sessions.count)"]), Fonts.pt(12), "tx3")]
             items.append(hstack(foot, spacing: 8))
         } else if let x = st.deskSession(selectedSession) {

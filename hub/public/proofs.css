@@ -78,3 +78,27 @@
   .dk-pf .pf-page{flex:1 0 auto}
   .mc:has(#dk-pf:not([hidden])){box-sizing:border-box;min-height:100vh;min-height:100dvh}
 }
+/* The checker running (docs/CHECKER.md step 3; the checker picture C): a tile it takes now in blue with a
+   spinner, the Being checked card's line with its budget bar, Check now under a working piece of work. */
+.pf-tile.st-checking{box-shadow:inset 0 0 0 1.5px var(--work)}
+.st-checking .pf-big{color:var(--work)}
+.pf-spin{display:block;width:14px;height:14px;border-radius:50%;border:2px solid var(--work);border-right-color:transparent;animation:pf-spin 1s linear infinite;box-sizing:border-box}
+.st-checking .pf-mk{background:transparent}
+@keyframes pf-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.pf-spin{animation:none}}
+.pf-st.st-checking .pf-chip{color:var(--work);background:var(--work-t)}
+.dk-chip.ck{background:var(--work-t);color:var(--work)}
+.dk-prov.ck{color:var(--tx2)}
+.ck-line{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--tx3);min-width:0}
+.ck-line .ck-what{color:var(--tx2)}
+.ck-line .ck-cap{margin-left:auto}
+.ck-line .dk-lk{font-size:13px}
+.ck-bar{height:4px;border-radius:2px;background:var(--card2);overflow:hidden}
+.ck-bar i{display:block;height:100%;background:var(--work);border-radius:2px}
+.dk-mvw{display:flex;flex-direction:column;border-top:1px solid var(--sep);min-width:0}
+.dk-mvw:first-child{border-top:0}
+.dk-mvw .dk-mv{border-top:0}
+.dk-mvw .dk-cknow{align-self:flex-start;margin:-4px 0 8px 33px;font-size:13px}
+.pf-again{align-self:center;font-size:14px}
+/* Settings: the checker's switch and model. */
+.ck-models{display:flex;padding:0 0 4px}

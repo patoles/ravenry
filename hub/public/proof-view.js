@@ -17,15 +17,15 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 const pad = (n) => String(n).padStart(2, '0');
 const clock = (iso) => { const t = Date.parse(iso || ''); if (!Number.isFinite(t)) return ''; const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const sv = (d) => `<svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const MARK = { proven: sv('<path d="M5 10.5l3.2 3.2L15 6.8"/>'), failed: sv('<path d="M6 6l8 8M14 6l-8 8"/>'), hand: '<b>?</b>', stale: sv('<path d="M15 9a5 5 0 1 0-1.5 4"/><path d="M15 4v5h-5"/>') };
+const MARK = { proven: sv('<path d="M5 10.5l3.2 3.2L15 6.8"/>'), failed: sv('<path d="M6 6l8 8M14 6l-8 8"/>'), hand: '<b>?</b>', stale: sv('<path d="M15 9a5 5 0 1 0-1.5 4"/><path d="M15 4v5h-5"/>'), checking: '<i class="pf-spin" aria-hidden="true"></i>' };
 const CAMERA = '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5h3l1.5-2h5l1.5 2h3v9.5H3z"/><circle cx="10" cy="11" r="3"/></svg>';
 
 /** Where a proof opens: the Desk's page for it (app.js openDeskProof). */
 export const proofHref = (work, i) => `#/desk/proof/${encodeURIComponent(work)}/${i}`;
 const picUrl = (id, n) => `/api/works/proof/picture?id=${encodeURIComponent(id)}&n=${n}`;
 
-const KIND = { picture: 'desk.proofKindPicture', flow: 'desk.proofKindFlow', test: 'desk.proofKindTest', number: 'desk.proofKindNumber', hand: 'desk.proofKindHand' };
-const STATE = { proven: 'desk.proofStateProven', failed: 'desk.proofStateFailed', unproven: 'desk.proofStateUnproven', hand: 'desk.proofStateHand', stale: 'desk.proofStateStale', none: 'desk.proofStateNone' };
+const KIND = { picture: 'desk.proofKindPicture', flow: 'desk.proofKindFlow', test: 'desk.proofKindTest', number: 'desk.proofKindNumber', hand: 'desk.proofKindHand', none: 'desk.proofKindNone' };
+const STATE = { proven: 'desk.proofStateProven', failed: 'desk.proofStateFailed', unproven: 'desk.proofStateUnproven', hand: 'desk.proofStateHand', stale: 'desk.proofStateStale', none: 'desk.proofStateNone', checking: 'desk.proofStateChecking' };
 const num = (x) => (x == null || x === '' ? '' : Number.isInteger(Number(x)) ? String(Number(x)) : String(Number(x)));
 const withUnit = (v, u) => `${num(v)}${u ? ` ${u}` : ''}`;
 
@@ -38,6 +38,8 @@ export const frozenChecks = (w) => (w.checks || []).filter((c) => c.frozen !== f
  */
 export function proofLook(c, t) {
   const p = c.proof;
+  // Its checker takes it now (docs/CHECKER.md step 3): "taking it", in blue, the kind it had before if any.
+  if (c.checking) return { kind: t(KIND[p && p.kind] || KIND.none), state: 'checking', big: t('desk.proofBigChecking'), caption: c.text, tests: null, pics: null };
   if (!p) return { kind: t('desk.proofKindNone'), state: 'none', big: t(STATE.none), caption: c.text, tests: null, pics: null };
   const state = p.state || 'unproven';
   const person = p.person;
@@ -55,7 +57,7 @@ export function proofLook(c, t) {
   if (notRight) { big = t('desk.proofBigNotRight'); if (person.note) caption = person.note; }
   else if (person && p.kind === 'hand') big = t('desk.proofBigByYou');
   else if (p.kind === 'hand' && state === 'hand') big = t(STATE.hand);
-  return { kind: t(KIND[p.kind] || KIND.hand), state, big, caption, tests: notRight ? null : tests, pics: notRight ? null : pics };
+  return { kind: t(KIND[p.kind] || KIND.none), state, big, caption, tests: notRight ? null : tests, pics: notRight ? null : pics };
 }
 
 /** One tile, a button that opens its proof full screen. */
@@ -93,7 +95,7 @@ export function handCalls(works) {
     for (const a of w.asks || []) {
       const i = cs.findIndex((c) => c.key === a.check);
       if (i < 0) continue;
-      out.push({ key: `hand:${w.id}:${i}`, mark: a.proof, type: 'hand', work: w, project: w.project, projectName: w.projectName, title: w.title, at: a.at || null, ask: a.ask || null, text: a.text, i });
+      out.push({ key: `hand:${w.id}:${i}`, mark: a.proof, type: 'hand', work: w, project: w.project, projectName: w.projectName, title: w.title, at: a.at || null, ask: a.ask || null, why: a.why || null, text: a.text, i });
     }
   }
   return out;
@@ -122,9 +124,11 @@ export function handCard(x, o) {
   const key = x.key;
   const busy = !!(o.busy && o.busy.has(key));
   const words = x.ask ? t('desk.proofAsk', { ask: x.ask }) : t('desk.proofAskNone', { text: x.text });
+  // A check the checker could not prove (its budget ran out, it said unproven): why, under the check.
+  const why = x.why ? `<div class="dk-note">${esc(t('desk.checkerCouldNot', { why: x.why }))}</div>` : '';
   const when = x.at && o.ago ? o.ago(x.at) : '';
   return `<article class="dk-card pf-call" data-dk-card="${esc(key)}" aria-label="${esc(`${x.projectName}: ${x.title}`)}"><div class="dk-hd"><div class="who"><div class="dk-proj">${esc(x.projectName)}</div><div class="dk-ttl">${esc(x.title)}</div></div>${when ? `<span class="dk-when">${esc(when)}</span>` : ''}</div>
-<div class="dk-q">${esc(words)}</div>${sayRow(key, o)}
+<div class="dk-q">${esc(words)}</div>${why}${sayRow(key, o)}
 <div class="dk-row2"><button class="dk-opt cen" data-dk="prove" data-dk-key="${esc(key)}" data-dk-v="failed"${busy ? ' disabled' : ''}>${esc(t('desk.proofNotRight'))}</button><button class="dk-opt ok" data-dk="prove" data-dk-key="${esc(key)}" data-dk-v="proven"${busy ? ' disabled' : ''}>${esc(t('desk.proofProvenByMe'))}</button></div>
 <div class="dk-foot"><span></span><button class="dk-lk" data-dk="proof" data-dk-work="${esc(x.work.id)}" data-dk-i="${x.i}">${esc(t('desk.proofOfN', { n: x.i + 1, of: frozenChecks(x.work).length }))}</button></div>${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</article>`;
 }
@@ -189,6 +193,35 @@ export function proofPageHtml(w, i, o) {
   const no = `<button class="dk-opt cen" data-dk="prove" data-dk-key="${esc(key)}" data-dk-v="failed"${busy ? ' disabled' : ''}>${esc(t('desk.proofNotRight'))}</button>`;
   const yes = `<button class="dk-opt ok" data-dk="prove" data-dk-key="${esc(key)}" data-dk-v="proven"${busy ? ' disabled' : ''}>${esc(t('desk.proofProvenByMe'))}</button>`;
   const buttons = lk.state === 'proven' && acc ? `<div class="dk-row2">${no}${acc}</div>` : `<div class="dk-row2">${no}${yes}</div>${acc}`;
-  const foot = `<div class="pf-foot">${dots}${sayRow(key, o)}${buttons}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div>`;
+  // With the checker on: Check again, this check alone (POST /api/works/check), when its checker is not running.
+  const again = o.checkerOn && !c.checking && w.state !== 'accepted' ? `<button class="dk-lk pf-again" data-dk="check" data-dk-work="${esc(w.id)}" data-dk-check="${esc(c.key)}"${o.busy && o.busy.has(`check:${w.id}`) ? ' disabled' : ''}>${esc(t('desk.checkAgain'))}</button>` : '';
+  const foot = `<div class="pf-foot">${dots}${sayRow(key, o)}${buttons}${again}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div>`;
   return `<div class="pf-page" data-pf-work="${esc(w.id)}" data-pf-i="${i}">${out.join('')}</div>${foot}`;
+}
+
+/** "38k", "1.2M": tokens as the checker's line says them. */
+export function tok(n) { const x = Number(n) || 0; return x >= 1e6 ? `${+(x / 1e6).toFixed(1)}M` : `${Math.round(x / 1000)}k`; }
+
+/**
+ * The checker's line on a piece of work being checked (the checker picture
+ * C): "Sonnet, 7 min, 38k tokens" with its budget bar (the larger of the
+ * time and the tokens spent), or "Waits for the checker, 1 ahead"; Stop.
+ */
+export function checkerLineHtml(w, o) {
+  const { t } = o;
+  const ck = w.checker;
+  if (!ck) return '';
+  if (ck.state === 'queued') return `<div class="ck-line"><span>${esc(ck.ahead ? t('desk.checkerWaitsAhead', { n: ck.ahead }) : t('desk.checkerWaits'))}</span><button class="dk-lk" data-dk="check-stop" data-dk-work="${esc(w.id)}">${esc(t('desk.checkerStop'))}</button></div>`;
+  const b = ck.budget || { minutes: 30, tokens: 200000 };
+  const used = Math.min(1, Math.max((ck.seconds || 0) / 60 / (b.minutes || 30), (ck.tokens || 0) / (b.tokens || 200000)));
+  const busy = o.busy && o.busy.has(`check:${w.id}`);
+  return `<div class="ck-line"><span class="ck-what">${esc(t('desk.checkerLine', { model: ck.modelName || ck.model, min: ck.minutes || 0, tokens: tok(ck.tokens) }))}</span><span class="ck-cap">${esc(t('desk.checkerCap', { min: b.minutes, tokens: tok(b.tokens) }))}</span><button class="dk-lk" data-dk="check-stop" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${esc(t('desk.checkerStop'))}</button></div><div class="ck-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(used * 100)}"><i style="width:${Math.max(2, Math.round(used * 100))}%"></i></div>`;
+}
+
+/** Being checked: a piece of work whose checker runs or waits, its tiles (taking it, or what it said), its line. */
+export function checkingCard(w, o) {
+  const { t } = o;
+  const of = w.total ? t('desk.proven', { n: w.proven, of: w.total }) : '';
+  return `<article class="dk-acc ck-card" data-dk-work="${esc(w.id)}" data-dk-checking="${esc(w.id)}"><div class="dk-hd"><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov ck">${esc(of)}</span></div>
+${tilesHtml(w, o)}${checkerLineHtml(w, o)}</article>`;
 }

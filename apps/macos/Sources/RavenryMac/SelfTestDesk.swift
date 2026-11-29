@@ -242,6 +242,9 @@ extension SelfTestBoard {
         check("desk_key_hides", key("E", [.command, .shift]) && wait(3) { !self.board.deskShown })
         check("desk_board_untouched", board.sidebar.rows.keys.contains { $0.hasPrefix("page:") } && board.ws.tabs.count >= 1)
 
+        // The checker running (SelfTestDeskChecker.swift), then the Desk as it was with it off.
+        deskChecker(d, hub)
+
         // Light, as Ravenry's light theme draws it.
         NSApp.appearance = NSAppearance(named: .aqua)
         board.showDesk(why: "test light")

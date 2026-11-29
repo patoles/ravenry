@@ -11,7 +11,7 @@
 // the board's sidebar's own classification. Plain ES module, read by app.js
 // and by apps/phone/tools/desk-web-check.mjs.
 
-import { tilesHtml, byLine, handCalls, sayRow, frozenChecks } from './proof-view.js';
+import { tilesHtml, byLine, handCalls, sayRow, frozenChecks, checkingCard } from './proof-view.js';
 
 export const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -99,11 +99,16 @@ export function deskModel(snap, { sent = {}, now = Date.now() } = {}) {
   const ready = works.filter((w) => w.state === 'ready');
   const accepted = works.filter((w) => w.state === 'accepted' && w.accepted && sameDay(w.accepted.at, now));
   const moving = [
-    ...works.filter((w) => w.state === 'moving').map((w) => ({ type: 'work', key: `w:${w.id}`, work: w })),
+    // A piece of work that needs the person only for a check by hand (the checker on: its asks, in Your calls) still works, as on the Mac.
+    ...works.filter((w) => w.state === 'moving' || (w.state === 'you' && !w.gate && !(w.calls || []).length)).map((w) => ({ type: 'work', key: `w:${w.id}`, work: w })),
     ...rows.filter((r) => r.group === 'moving').map((r) => ({ type: 'session', key: `s:${r.key}`, row: r })),
   ];
   const waits = Array.isArray(desk.waits) ? desk.waits : [];
-  return { calls: live, sent: done, ready, accepted, moving, waits, counts: { calls: live.length, accept: ready.length, moving: moving.length, waits: waits.length } };
+  // Being checked (docs/CHECKER.md step 3): its checker runs or waits; the chip and the section only while the
+  // checker is on or a run is left, so with it off the Desk is as it was.
+  const checking = works.filter((w) => w.state === 'checking');
+  const checker = st.checker && (st.checker.on || checking.length) ? st.checker : null;
+  return { calls: live, sent: done, ready, accepted, moving, waits, checking, checker, counts: { calls: live.length, accept: ready.length, moving: moving.length, waits: waits.length, checking: checking.length } };
 }
 
 /** Whether Accept is live: every frozen done-when check proven and no session of it working (the hub refuses it otherwise all the same). */
@@ -209,7 +214,8 @@ export function deskHtml(m, o) {
   const { t } = o;
   const c = m.counts;
   const chip = (to, cls, dot, words) => `<button class="dk-chip ${cls}" data-dk-jump="${to}"><i style="background:var(${dot})"></i>${esc(words)}</button>`;
-  const chips = `<div class="dk-sum" role="navigation" aria-label="${esc(t('desk.title'))}">${chip('calls', 'you', '--you', n1(t, c.calls, 'desk.oneCall', 'desk.nCalls'))}${chip('accept', 'ok', '--ok', t('pdesk.toAccept', { n: c.accept }))}${chip('moving', 'work', '--work', t('pdesk.moving', { n: c.moving }))}${chip('waits', 'wait', '--wait', t('pdesk.waits', { n: c.waits }))}</div>`;
+  const ck = m.checker ? chip('checking', 'ck', '--work', t('desk.nChecking', { n: c.checking || 0 })) : '';
+  const chips = `<div class="dk-sum" role="navigation" aria-label="${esc(t('desk.title'))}">${chip('calls', 'you', '--you', n1(t, c.calls, 'desk.oneCall', 'desk.nCalls'))}${chip('accept', 'ok', '--ok', t('pdesk.toAccept', { n: c.accept }))}${ck}${chip('moving', 'work', '--work', t('pdesk.moving', { n: c.moving }))}${chip('waits', 'wait', '--wait', t('pdesk.waits', { n: c.waits }))}</div>`;
   const head = (id, words, n, cls) => `<h2 class="dk-h" id="dk-${id}">${esc(words)}<span class="n ${cls}">· ${n}</span></h2>`;
   const left = [head('calls', t('desk.yourCalls'), c.calls, 'you')];
   for (const s of m.sent) left.push(sentLine(s, o));
@@ -219,8 +225,12 @@ export function deskHtml(m, o) {
   for (const w of m.ready) right.push(readyCard(w, o));
   for (const w of m.accepted) right.push(acceptedLine(w, o));
   if (!m.ready.length && !m.accepted.length) right.push(`<p class="dk-empty">${esc(t('pdesk.noReady'))}</p>`);
+  if (m.checker || (m.checking || []).length) {
+    right.push(head('checking', t('desk.beingChecked'), c.checking || 0, 'work'));
+    for (const w of m.checking || []) right.push(checkingCard(w, { ...o, checkerOn: !!m.checker }));
+  }
   right.push(head('moving', t('desk.moving'), c.moving, 'work'));
-  right.push(m.moving.length ? `<div class="dk-list">${m.moving.map((x) => movingLine(x, o)).join('')}</div>` : `<p class="dk-empty">${esc(t('pdesk.noMoving'))}</p>`);
+  right.push(m.moving.length ? `<div class="dk-list">${m.moving.map((x) => movingLine(x, { ...o, checkerOn: !!(m.checker && m.checker.on) })).join('')}</div>` : `<p class="dk-empty">${esc(t('pdesk.noMoving'))}</p>`);
   right.push(`<h3 class="dk-sub" id="dk-waits">${esc(t('desk.waitingOnOthers'))}<span>· ${c.waits}</span></h3>`);
   right.push(m.waits.length ? `<div class="dk-list">${m.waits.map((w) => waitLine(w, o)).join('')}</div>` : `<p class="dk-empty">${esc(t('pdesk.noWaits'))}</p>`);
   return `${chips}<div class="dk-cols"><div class="dk-col" data-dk-col="calls">${left.join('')}</div><div class="dk-col" data-dk-col="rest">${right.join('')}</div></div>`;
@@ -292,7 +302,7 @@ function kindOf(x) {
   if (x.type === 'gate') return ['pdesk.kindGate', KI.gate];
   if (x.type === 'calls') return x.row.ask === 'dialog' ? ['pdesk.kindDialog', KI.dialog] : ['pdesk.kindQuestion', KI.ask];
   if (x.type === 'draft') return ['pdesk.kindDraft', KI.draft];
-  if (x.type === 'hand') return ['pdesk.kindHand', KI.check];
+  if (x.type === 'hand') return [x.why ? 'pdesk.kindUnproven' : 'pdesk.kindHand', KI.check];
   return ['desk.backToYou', KI.back];
 }
 
@@ -372,7 +382,9 @@ ${rows([row(`data-dk="approve" data-dk-key="${K}" data-dk-cp="${id}"`, t('desk.a
     }
   } else if (x.type === 'hand') {
     // A check only the person can prove (public/proof-view.js handCalls): the checker's ask, Proven by me, Not right, a note or a photo.
-    body = `<div class="dk-q">${esc(x.ask || x.text)}</div>${rows([row(`data-dk="prove" data-dk-key="${K}" data-dk-v="proven"`, t('desk.proofProvenByMe'), { key: KI.check, cls: ' pri', busy }), row(`data-dk="prove" data-dk-key="${K}" data-dk-v="failed"`, t('desk.proofNotRight'), { key: KI.cross, cls: ' no', busy })])}`;
+    // One its checker could not prove (its budget ran out, it was stopped, it said unproven): why, under the check.
+    const why = x.why ? `<div class="dk-note">${esc(t('desk.checkerCouldNot', { why: x.why }))}</div>` : '';
+    body = `<div class="dk-q">${esc(x.ask || x.text)}</div>${why}${rows([row(`data-dk="prove" data-dk-key="${K}" data-dk-v="proven"`, t('desk.proofProvenByMe'), { key: KI.check, cls: ' pri', busy }), row(`data-dk="prove" data-dk-key="${K}" data-dk-v="failed"`, t('desk.proofNotRight'), { key: KI.cross, cls: ' no', busy })])}`;
     say = sayRow(x.key, o);
     foot = `<span></span><button class="dk-lk" data-dk="proof" data-dk-work="${esc(x.work.id)}" data-dk-i="${x.i}">${esc(t('desk.proofOfN', { n: x.i + 1, of: frozenChecks(x.work).length }))}</button>`;
   } else if (x.type === 'gate') {
@@ -455,7 +467,11 @@ export function movingLine(x, o) {
     // Its session's Live screen (watching it move); a piece of work with no session on the board, its project as before.
     const ws = workSession(w);
     const open = ws ? `data-dk="live" data-dk-key="${esc(`s:${w.project}/${ws.surfaceId}`)}"` : `data-goto="${esc(w.project)}"`;
-    return `<button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${pr}${now}</span></span></button>`;
+    const line = `<button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${pr}${now}</span></span></button>`;
+    // With the checker on: Check now, its checks proven at its last commit by a separate session (docs/CHECKER.md).
+    if (!o.checkerOn || w.state === 'accepted') return line;
+    const busy = o.busy && o.busy.has(`check:${w.id}`);
+    return `<div class="dk-mvw">${line}<button class="dk-lk dk-cknow" data-dk="check" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${esc(t('desk.checkNow'))}</button></div>`;
   }
   const r = x.row;
   const right = [t('desk.forTime', { time: span(r.nowAt || r.since, o.now) || '' }), r.model && r.model.short].filter(Boolean).join(' · ');

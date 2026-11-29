@@ -1086,6 +1086,91 @@ try {
     await shot(pp, 'plan-412-end-file');
     await c.close();
   }
+  // ---------------------------------------------------------------- The checker (docs/CHECKER.md step 3)
+  // Off: nothing of it on the Desk. On from the phone's Settings; Check now on notes-app's piece of work starts its
+  // checker (a stand-in, checker-fixture.mjs: it proves the second check and runs on); Being checked with its tiles
+  // (taking it, proven), "1 checking", its line and budget bar; a tile taken opens full screen; Stop leaves the other
+  // unproven with why, a call; off again from Settings.
+  {
+    const { c, p: pc } = await opened(412, 915);
+    const sync = (st0.works || []).find((w) => w.project === 'notes-app' && w.title === 'Sync settings across devices');
+    const off = await pc.evaluate(() => ({ chip: !!document.querySelector('#dk .dk-chip.ck'), head: !!document.getElementById('dk-checking'), now: !!document.querySelector('#dk .dk-cknow') }));
+    check('checker_off_draws_nothing', !!sync && !off.chip && !off.head && !off.now, JSON.stringify(off));
+    const settings = async () => {
+      await pc.tap('#pb-more');
+      await until(() => pc.evaluate(() => !!document.querySelector('#pmenu [data-act="pn-settings"]')), 4000);
+      await pc.tap('#pmenu [data-act="pn-settings"]');
+      return until(() => pc.evaluate(() => !!document.getElementById('ck-on')), 6000);
+    };
+    const opened1 = await settings();
+    await pc.evaluate(() => document.getElementById('ck-on').scrollIntoView({ block: 'center' }));
+    const words = opened1 && await pc.evaluate(() => document.getElementById('hs-pop').innerText);
+    check('checker_setting_on_the_phone_off', !!opened1 && await pc.evaluate(() => document.getElementById('ck-on').getAttribute('aria-checked') === 'false') && words.includes(T('ck.box')) && words.includes(T('ck.offHint')), words && words.slice(0, 400));
+    await pc.tap('#ck-on');
+    const on = await until(async () => { const st = await hub.state(); return st.checker && st.checker.on && await pc.evaluate(() => document.getElementById('ck-on').getAttribute('aria-checked') === 'true') ? st : null; }, 8000);
+    check('checker_turned_on_from_the_phone', !!on && on.checker.model === 'sonnet');
+    await pc.evaluate(() => document.getElementById('ck-on').scrollIntoView({ block: 'center' }));
+    await shot(pc, 'checker-412-settings-on');
+    await pc.tap('#hs-pop [data-close]');
+    await until(() => pc.evaluate(() => !document.getElementById('hs-pop')), 4000);
+    // On: the piece of work ready by its worker's lines but not by the checker's records (weather-widget, its picture
+    // said not right above) is checked at once, by itself.
+    const auto = await until(async () => { const st = await hub.state(); return (st.works || []).find((w) => w.checker && w.checker.why === 'ready' && w.checker.state === 'running' && w.state === 'checking') || null; }, 20000);
+    check('checker_starts_by_itself_on_a_ready_piece_of_work', !!auto && auto.project === 'weather-widget' && auto.gatedBy === 'checker', JSON.stringify(auto && { p: auto.project, ck: auto.checker }));
+    const nowSel = `#dk [data-dk="check"][data-dk-work="${sync && sync.id}"]`;
+    const btn = await until(() => pc.evaluate((x) => { const e = document.querySelector(x); if (!e) return null; e.scrollIntoView({ block: 'center' }); return true; }, nowSel), 8000);
+    check('checker_check_now_on_a_working_piece_of_work', !!btn);
+    if (btn) await pc.tap(nowSel);
+    // One checker at a time: it waits, and says how many are ahead.
+    const queued = await until(async () => { const st = await hub.state(); const w = (st.works || []).find((x) => x.id === sync.id); return w && w.state === 'checking' && w.checker && w.checker.state === 'queued' && w.checker.ahead === 1 ? w : null; }, 8000);
+    const waitsLine = queued && await until(() => pc.evaluate((id) => { const e = document.querySelector(`#dk [data-dk-checking="${id}"] .ck-line`); return e && /Waits for the checker, 1 ahead/.test(e.textContent) ? e.textContent : null; }, sync.id), 8000);
+    check('checker_one_at_a_time_the_other_waits', !!queued && !!waitsLine && queued.line === 'Waits for the checker, 1 ahead' && (await hub.state()).checker.queued === 1, JSON.stringify(queued && queued.checker));
+    await pc.evaluate(() => document.getElementById('dk-checking').scrollIntoView({ block: 'start' }));
+    await sleep(300);
+    await shot(pc, 'checker-412-two-checking');
+    // Its own checker stopped from its card: the one waiting starts.
+    const autoStop = `#dk [data-dk-checking="${auto && auto.id}"] [data-dk="check-stop"]`;
+    await pc.evaluate((x) => { const e = document.querySelector(x); if (e) e.scrollIntoView({ block: 'center' }); }, autoStop);
+    if (auto) await pc.tap(autoStop);
+    const running = await until(async () => { const st = await hub.state(); const w = (st.works || []).find((x) => x.id === sync.id); return w && w.state === 'checking' && w.checker && w.checker.state === 'running' && w.checks[1] && w.checks[1].proof && w.checks[1].proof.state === 'proven' && w.checks[0].checking ? w : null; }, 25000);
+    check('checker_check_now_runs', !!running && posts.some((x) => x.path === '/api/works/check'), JSON.stringify((await hub.state()).works.find((x) => x.id === sync.id)?.checker));
+    const card = `#dk [data-dk-checking="${sync && sync.id}"]`;
+    const drawn = await until(() => pc.evaluate((x) => { const e = document.querySelector(x); if (!e) return null; const t = e.querySelectorAll('.pf-tile'); const line = e.querySelector('.ck-what'); return { taking: !!e.querySelector('.pf-tile.st-checking .pf-spin'), proven: !!e.querySelector('.pf-tile.st-proven'), n: t.length, line: line && line.textContent, bar: !!e.querySelector('.ck-bar i'), chip: (document.querySelector('#dk .dk-chip.ck') || {}).textContent, head: !!document.getElementById('dk-checking') }; }, card).then((g) => (g && g.taking && g.proven && /tokens$/.test(g.line || '') ? g : null)), 15000);
+    check('checker_being_checked_card', !!drawn && drawn.proven && drawn.n === 2 && drawn.bar && drawn.head && /^Sonnet, \d+ min, \d+k tokens$/.test(drawn.line) && drawn.chip === T('desk.nChecking', { n: 1 }), JSON.stringify(drawn));
+    await pc.evaluate((x) => document.querySelector(x).scrollIntoView({ block: 'center' }), card);
+    await sleep(300);
+    await shot(pc, 'checker-412-being-checked');
+    await pc.evaluate(() => window.scrollTo(0, 0));
+    await sleep(200);
+    await shot(pc, 'checker-412-chips');
+    // The tile it takes, full screen.
+    await pc.tap(`${card} .pf-tile.st-checking`);
+    const page = await until(() => pc.evaluate(() => { const e = document.querySelector('#dk-pf:not([hidden]) .pf-st.st-checking .pf-chip'); return e ? e.textContent : null; }), 6000);
+    check('checker_tile_taken_opens_full_screen', page === T('desk.proofStateChecking'), String(page));
+    await shot(pc, 'checker-412-proof-taking-it');
+    await pc.evaluate(() => window.ravenryBack());
+    await until(() => pc.evaluate(() => !document.getElementById('dk').hidden), 5000);
+    // The first one stopped above: its check it did not prove is unproven with why, the person's call.
+    const callSel = `#dk [data-dk-card="hand:${auto && auto.id}:0"]`;
+    const call = await until(() => pc.evaluate((x) => { const e = document.querySelector(x); if (!e) return null; e.scrollIntoView({ block: 'center' }); return e.innerText; }, callSel), 8000);
+    check('checker_stopped_unproven_is_a_call_with_why', !!call && call.includes(T('desk.checkerCouldNot', { why: 'You stopped the checker' }).slice(0, 40)) && call.includes(T('pdesk.kindUnproven')), call);
+    await sleep(300);
+    await shot(pc, 'checker-412-stopped-call');
+    // Stop the second: the check the person proved by hand at this commit keeps its proof, the other was proven by
+    // this run: every check proven by the checker's records (its session still works, so not ready yet).
+    await pc.evaluate((x) => document.querySelector(x).scrollIntoView({ block: 'center' }), `${card} [data-dk="check-stop"]`);
+    await pc.tap(`${card} [data-dk="check-stop"]`);
+    const kept = await until(async () => { const st = await hub.state(); const w = (st.works || []).find((x) => x.id === sync.id); return w && w.checker && w.checker.state === 'stopped' && w.allProven ? w : null; }, 15000);
+    check('checker_stop_keeps_proofs_at_this_commit', !!kept && kept.gatedBy === 'checker' && kept.proven === 2 && kept.checks[0].proof.by === 'person' && kept.checks[1].proof.runId === kept.checker.run && kept.state === (kept.working ? 'moving' : 'ready'), JSON.stringify((await hub.state()).works.find((x) => x.id === sync.id)?.checks.map((c) => c.proof && [c.proof.state, c.proof.by])));
+    // Off again, from Settings: nothing of it on the Desk.
+    await settings();
+    await pc.tap('#ck-on');
+    const offAgain = await until(async () => { const st = await hub.state(); return st.checker && !st.checker.on ? st : null; }, 8000);
+    await pc.tap('#hs-pop [data-close]');
+    const gone = offAgain && await until(() => pc.evaluate(() => !document.querySelector('#dk .dk-chip.ck') && !document.getElementById('dk-checking') && !document.querySelector('#dk .dk-cknow')), 8000);
+    check('checker_off_again_from_the_phone', !!gone);
+    await c.close();
+  }
   await c412.close();
 } catch (e) {
   check('ran_to_the_end', false, e.stack || e.message);
