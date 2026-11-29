@@ -1,0 +1,146 @@
+/* Talk on the phone (public/talk-view.js, docs/PHONE.md "Talk on the phone"; the
+   phone picture C of the talk1 round): the Desk's Talk row, the page's two
+   tabs (Came out of this, Talk), the message box and the sheets. Its own file
+   beside app.css, in the Desk's tokens. The models' colours: Opus blue, Fable
+   violet, Sonnet cyan, the others grey; deeper in light (docs/TALK.md). */
+.mc{--f-opus:#0A84FF;--f-fable:#9D8CFF;--f-sonnet:#40C8E0;--f-other:#8E8E93}
+.mc.light{--f-opus:#2F6FEB;--f-fable:#5E4BD8;--f-sonnet:#1A8FA6;--f-other:#6E6E73}
+.tk-d{display:inline-block;border-radius:50%;flex:none;background:var(--f-other)}
+.tk-d.f-opus{background:var(--f-opus)}.tk-d.f-fable{background:var(--f-fable)}.tk-d.f-sonnet{background:var(--f-sonnet)}
+.dk-tk .live,.tk-row .live{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--work);flex:none;animation:breathe 1.6s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.dk-tk .live,.tk-row .live{animation:none}}
+
+/* The Desk's Talk row, under the chips. */
+.tk-desk{padding:6px 12px 14px}
+.tk-row{all:unset;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent;background:var(--sheet);border-radius:16px;box-shadow:inset 0 0 0 1px var(--sheet-ring);padding:12px 14px;display:flex;flex-direction:column;gap:6px;min-width:0;width:100%;color:var(--tx)}
+.tk-row:active{filter:brightness(1.15)}
+.tk-row:focus-visible{outline:2px solid var(--work);outline-offset:2px}
+.tk-row .a{display:flex;align-items:center;gap:8px;min-width:0}
+.tk-row .a b{font-size:16px;font-weight:700}
+.tk-row .a .m{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--tx2);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tk-row .a svg{color:var(--tx)}
+.tk-row .last{font-size:14px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;display:block}
+.tk-row .last b{color:var(--tx);font-weight:600}
+.tk-row .last .live{margin:0 7px 1px 0;vertical-align:middle}
+.tk-row .out{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--tx2);flex-wrap:wrap}
+.tk-row .out .k{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:12px;background:var(--card);font-weight:600;white-space:nowrap}
+.tk-row .out .k.op{background:var(--you-t);color:var(--you)}
+.tk-row .dots{display:inline-flex;gap:2px}
+
+/* The page: the two tabs under the bar, then one of them. */
+.dk-tk{display:flex;flex-direction:column;min-width:0}
+.dk-tk[hidden],.dk-tk [hidden]{display:none !important}
+.tk-seg{position:sticky;top:0;z-index:14;background:var(--win);padding:2px 12px 10px;box-shadow:0 1px 0 var(--sep)}
+.tk-seg .in{display:flex;background:var(--card);border-radius:11px;padding:3px;gap:3px}
+.tk-seg button{all:unset;cursor:pointer;-webkit-tap-highlight-color:transparent;flex:1;min-width:0;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;font-weight:600;color:var(--tx2);white-space:nowrap}
+.tk-seg button.on{background:var(--btn);color:var(--tx);box-shadow:0 1px 2px rgba(0,0,0,.35)}
+.mc.light .tk-seg button.on{box-shadow:0 1px 2px rgba(0,0,0,.12),0 0 0 1px var(--sep)}
+.tk-seg button:focus-visible{outline:2px solid var(--work);outline-offset:-2px}
+.tk-seg .c{min-width:18px;height:18px;border-radius:9px;background:var(--you);color:#000;font-size:11.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 5px;box-sizing:border-box}
+.tk-empty{margin:0 2px;color:var(--tx3);font-size:13.5px;line-height:1.4}
+
+/* Came out of this: a card per kind; it ends --dk-end over the bottom bar. */
+.tk-page{padding:12px 12px var(--dk-end);display:flex;flex-direction:column;gap:10px;min-width:0}
+.co-sub{font-size:13px;color:var(--tx2);line-height:1.35;padding:0 2px}
+.co-h{font-size:15px;font-weight:700;color:var(--tx);margin:6px 2px 0}
+.co{background:var(--sheet);border-radius:14px;box-shadow:inset 0 0 0 1px var(--sheet-ring);padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.co.open{background:color-mix(in srgb,var(--you) 9%,var(--sheet));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--you) 28%,var(--sheet-ring))}
+.co-k{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.co-k.dec{color:var(--ok)}.co-k.wk{color:var(--work)}.co-k.op{color:var(--you)}.co-k.who{color:var(--tx2)}
+.co-day{font-size:12.5px;font-weight:600;color:var(--tx2)}
+.co-it{display:flex;flex-direction:column;gap:8px;min-width:0}
+.co-sep{height:1px;background:var(--sep);margin:4px 0}
+.co-t{font-size:15px;line-height:1.4;color:var(--tx);overflow-wrap:anywhere}
+.co-t.sm{font-size:14px}
+.co-it.struck .co-t,.co-it.struck .co-proj{color:var(--tx3)}
+.co-it.struck s{text-decoration-thickness:1px}
+.co-proj{display:flex;gap:9px;align-items:flex-start;min-width:0}
+.co-proj .ring{width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--work);display:grid;place-items:center;flex:none;margin-top:3px}
+.co-proj .ring::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--work)}
+.co-proj>div{min-width:0}
+.co-proj b{font-size:15px;display:block}
+.co-proj span{font-size:14px;color:var(--tx2);overflow-wrap:anywhere}
+.co-run{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--tx2);flex-wrap:wrap;row-gap:4px}
+.co-run b{color:var(--tx);font-weight:600}
+.co-run .dk-tag{flex:none}
+.co-saved{font-size:13px;font-weight:600;color:var(--ok)}
+.co-btn{all:unset;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent;align-self:flex-start;min-height:40px;padding:0 16px;border-radius:10px;background:var(--btn);color:var(--tx);font-size:14.5px;font-weight:600;display:inline-flex;align-items:center;white-space:nowrap}
+.co-btn.pri{background:var(--work);color:#fff}
+.co-btn:disabled{opacity:.5}
+.co-btn:active{filter:brightness(1.2)}
+.co-btn:focus-visible,.co-from.lk:focus-visible,.co-more:focus-visible{outline:2px solid var(--work);outline-offset:2px}
+.co-foot{display:flex;align-items:center;gap:6px;min-width:0;margin-right:-6px}
+.co-from{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--tx2);min-width:0}
+.co-from>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.co-from.lk{all:unset;cursor:pointer;-webkit-tap-highlight-color:transparent;display:flex;align-items:center;gap:6px;color:var(--work);font-size:12.5px;font-weight:600;min-height:32px;min-width:0}
+.co-from.lk svg{margin-left:-2px;flex:none}
+.co-more{all:unset;cursor:pointer;-webkit-tap-highlight-color:transparent;margin-left:auto;width:36px;height:32px;border-radius:16px;display:flex;align-items:center;justify-content:center;color:var(--tx3);flex:none}
+.co-more.on,.co-more:active{background:var(--sel);color:var(--tx)}
+.tk-acts{display:flex;gap:8px;flex-wrap:wrap}
+.tk-edit{display:flex;flex-direction:column;gap:8px}
+.tk-edit textarea{all:unset;box-sizing:border-box;display:block;width:100%;min-height:64px;font-size:16px;line-height:22px;padding:9px 12px;border-radius:10px;background:var(--input);color:var(--tx);box-shadow:inset 0 0 0 1px var(--sep);white-space:pre-wrap;overflow-wrap:anywhere;resize:none}
+.tk-edit textarea:focus{box-shadow:inset 0 0 0 2px var(--work)}
+.co-who{display:flex;align-items:center;gap:9px;font-size:14px;line-height:1.3;min-height:26px;min-width:0}
+.co-who span{flex:1;min-width:0;overflow-wrap:anywhere}
+.co-who .tk-d,.co-who .live{flex:none}
+.co-who b{font-weight:650;white-space:nowrap}
+.co-note{font-size:12px;color:var(--tx3);line-height:1.35}
+
+/* The talk: the replies in their model's tint, the marks of what came out under each. */
+.ch-it.tk{--fc:var(--f-other)}
+.ch-it.tk.f-opus{--fc:var(--f-opus)}.ch-it.tk.f-fable{--fc:var(--f-fable)}.ch-it.tk.f-sonnet{--fc:var(--f-sonnet)}
+.ch-it.tk .ch-meta{color:var(--tx3);gap:6px;flex-wrap:wrap}
+.ch-it.tk .ch-meta b{color:var(--tx);font-weight:650;font-size:12.5px}
+.ch-it.tk .bb{border-radius:14px;background:color-mix(in srgb,var(--fc) 13%,var(--sheet));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fc) 42%,transparent)}
+.ch-it.tk.hit .bb{box-shadow:0 0 0 2px var(--work)}
+.ch-it.tk .tk-thinking{color:var(--tx3);display:flex;align-items:center;gap:8px}
+.tk-err{font-size:12.5px;color:var(--tx3)}
+.tk-mks{display:flex;gap:6px;flex-wrap:wrap}
+.tk-mk{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:11px;font-size:11.5px;font-weight:700;letter-spacing:.03em;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.tk-mk.dec{background:rgba(48,209,88,.13);color:var(--ok)}
+.tk-mk.wk{background:var(--work-t);color:var(--work)}
+.tk-mk.op{background:var(--you-t);color:var(--you)}
+.tk-sw{display:flex;align-items:center;gap:8px;color:var(--tx2);font-size:12.5px;line-height:1.35;margin:2px 0}
+.tk-sw::before,.tk-sw::after{content:"";flex:1 1 10px;min-width:10px;height:1px;background:var(--sep)}
+.tk-sw span{flex:0 1 auto;text-align:center;display:block}
+.tk-sw span .tk-d{margin:0 5px 1px 0;vertical-align:middle}
+.tk-sw b{color:var(--tx);font-weight:650}
+.tk-intro{margin:auto 2px 0}
+
+/* The foot: the model row, then the mic and the box. */
+.tk-foot{display:flex;flex-direction:column;gap:8px}
+.tk-mrow{display:flex;align-items:center;gap:8px;min-width:0}
+.tk-model{all:unset;cursor:pointer;-webkit-tap-highlight-color:transparent;display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 10px 0 11px;border-radius:15px;background:var(--card);color:var(--tx);font-size:13px;white-space:nowrap;flex:0 1 auto;min-width:0;box-sizing:border-box}
+.tk-model b{font-weight:600}
+.tk-model span{color:var(--tx2);font-weight:500}
+.tk-model svg{color:var(--tx2);flex:none}
+.tk-model:focus-visible{outline:2px solid var(--work);outline-offset:2px}
+.tk-hint{font-size:12px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tk-box{display:flex;align-items:center;gap:8px}
+.tk-mic{all:unset;cursor:pointer;-webkit-tap-highlight-color:transparent;box-sizing:border-box;width:46px;height:46px;border-radius:23px;background:var(--card);color:var(--tx);display:flex;align-items:center;justify-content:center;flex:none}
+.tk-mic.on{background:var(--work);color:#fff}
+.tk-box .dk-say{flex:1;min-width:0;background:var(--card);box-shadow:none}
+.tk-send{display:contents}
+.tk-box .dk-say .tk-stop{background:var(--tx);color:var(--sheet)}
+.tk-new{all:unset;cursor:pointer;position:absolute;right:12px;top:-48px;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px 0 11px;border-radius:17px;background:var(--btn);color:var(--tx);font-size:13.5px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.5),inset 0 0 0 1px var(--sheet-ring)}
+.mc.light .tk-new{box-shadow:0 4px 14px rgba(0,0,0,.14),inset 0 0 0 1px var(--sheet-ring)}
+
+/* The sheets: who answers next, and End talk asked once. */
+.tk-sh-h{padding:12px 16px 6px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--tx2)}
+.tk-sh-h span{text-transform:none;letter-spacing:0;font-weight:500;color:var(--tx3)}
+.tk-end{padding:0 16px calc(16px + env(safe-area-inset-bottom, 0px));gap:10px}
+.tk-end-h{font-size:17px;font-weight:700;margin-top:12px}
+.tk-end-n{font-size:14px;color:var(--tx2);line-height:1.4;margin-bottom:4px}
+.tk-end-yes,.tk-end-no{all:unset;cursor:pointer;box-sizing:border-box;height:48px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:600;flex:none}
+.tk-end-yes{background:var(--bad);color:#fff}
+.tk-end-no{background:var(--card);color:var(--tx)}
+.tk-end-yes:disabled{opacity:.5}
+
+/* The bar's End talk, beside the title. */
+.tk-endlk{margin:0 12px 0 6px;color:var(--tx2)}
+@media (max-width: 700px){
+  /* The tabs stay just under the bar; the page fills the screen between the bar and the bottom bar, as a chat. */
+  .mc.dk-on.pn-sub .tk-seg{top:64px}
+  .dk-tk{min-height:calc(100vh - 144px - env(safe-area-inset-bottom, 0px));min-height:calc(100dvh - 144px - env(safe-area-inset-bottom, 0px))}
+  .mc:has(#dk-tk:not([hidden])){box-sizing:border-box;min-height:100vh;min-height:100dvh}
+}

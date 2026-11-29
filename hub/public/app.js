@@ -6,6 +6,7 @@ import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gall
 import { fill, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
 import { deskModel, deskHtml, chatHtml, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept } from './desk-view.js';
 import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
+import { talkRowHtml, talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab } from './talk-view.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 let gallery = null; // the picture gallery (public/gallery.js), made once the page's helpers exist
@@ -2040,12 +2041,12 @@ document.addEventListener('click', (e) => { if (e.target.closest('[data-lv-close
 // person's picks (POST /api/sessions/start, /api/sessions/resume,
 // /api/sessions/move). The rows and the request: public/sessions-view.js.
 
-// The shared words this part draws itself (shared/strings/en.json psess.*, pstart.*; the Desk's desk.*, pdesk.*, its Trace's ptrace.* and its Live screen's plive.*), from the hub once.
+// The shared words this part draws itself (shared/strings/en.json psess.*, pstart.*; the Desk's desk.*, pdesk.*, its Trace's ptrace.*, its Live screen's plive.* and its Talk's talk.* and ptalk.*), from the hub once.
 const PS_WORDS = {};
 const S = (k, vars) => fill(PS_WORDS[k] != null ? PS_WORDS[k] : k, vars);
 async function loadPsWords() {
   try {
-    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.,plive.,ck.');
+    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.,plive.,ck.,talk.,ptalk.');
     if (!r.ok) return;
     Object.assign(PS_WORDS, (await r.json()).strings || {});
     if (ui.snap) render();
@@ -2399,8 +2400,8 @@ function handoffCard(p, s) {
     if (h.resumeError) {
       line = `Hand-off written to ${name}. ${h.resumeError}`;
       if (h.resumeQuestion) notes.push(`Its tab asks: "${h.resumeQuestion}". Ravenry never answers that for you.`);
-    }
       notes.push('This session stays open.');
+    }
     else if (h.autoStart) line = `Hand-off written to ${name}. Opening a fresh session in this workspace.`;
     else line = `Hand-off written to ${name}. Start the fresh session when you are ready.`;
   } else {
@@ -2888,6 +2889,10 @@ function renderPhoneNav() {
     const w = deskProofWork();
     const s0 = w && (w.sessions || []).find((x) => x.mine && x.shown);
     bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(w ? w.projectName : '')}</span><span class="b">${esc(w ? S('desk.proofOfN', { n: dk.proof.i + 1, of: frozenChecks(w).length }) : '')}</span></span>${s0 ? `<a class="dk-lk dk-trace" href="${escRaw(traceHref(w.project, s0.surfaceId))}">${DI.trace}${esc(S('desk.trace'))}</a>` : ''}`;
+  } else if (v === 'desk' && dk.talk) {
+    // Talk (the talk1 phone picture C): back to the Desk, "Talk" with what it made under it, End talk while one is open.
+    const tk = ui.snap.talk || null;
+    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(S('talk.title'))}</span><span class="b">${esc(talkSub(tk, S))}</span></span>${tk && tk.open ? `<button class="dk-lk tk-endlk" data-tk="end">${esc(S('talk.endTalk'))}</button>` : ''}`;
   } else if (v === 'desk' && dk.one) {
     // A notification's call alone (the notification picture A): "< Desk", "1 of 9 calls", the next call's arrow.
     bar = oneBarHtml(dk.one, deskOpts(), 'data-act="pn-back"');
@@ -2908,8 +2913,8 @@ function renderPhoneNav() {
   // The home's bar (B, picked 2026-11-12): its sizes make room for the word beside the chip at 360 px.
   $('#pbar').classList.toggle('home', !!$('#pbar .pn-word'));
   fitBar();
-  $('#mc').classList.toggle('pn-sub', v === 'pages' || v === 'search' || v.startsWith('page/') || v === 'objectives' || v === 'sessions' || v === 'plan' || !!idea || (v === 'desk' && (!!dk.chat || !!dk.trace || !!dk.live || !!dk.proof || !!dk.one)));
-  $('#pbar').classList.toggle('one', v === 'desk' && !!dk.one && !dk.chat && !dk.trace && !dk.live && !dk.proof);
+  $('#mc').classList.toggle('pn-sub', v === 'pages' || v === 'search' || v.startsWith('page/') || v === 'objectives' || v === 'sessions' || v === 'plan' || !!idea || (v === 'desk' && (!!dk.chat || !!dk.trace || !!dk.live || !!dk.proof || !!dk.one || !!dk.talk)));
+  $('#pbar').classList.toggle('one', v === 'desk' && !!dk.one && !dk.chat && !dk.trace && !dk.live && !dk.proof && !dk.talk);
   $('#mc').classList.toggle('dk-on', v === 'desk');
   $('#mc').classList.toggle('pn-idea', !!idea);
   renderPhoneMenu();
@@ -2980,22 +2985,25 @@ const dk = {
   proof: null,       // a proof shown full screen: { work, i } (public/proof-view.js)
   photos: {},        // a proof's photo saved for the person's word: key -> { name, path, saving }
   output: {},        // a proof's whole output read: id -> { text, cut, loading }
+  talk: null,        // Talk shown (public/talk-view.js): { tab: 'out'|'talk', hit (the reply an item jumped to), more (the item whose ⋯ is open), editing, sheet: null|'model'|'end', fresh }
 };
 const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, photos: dk.photos, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
 const deskNow = () => deskModel(ui.snap, { sent: dk.sent });
 function deskCalls() { return ui.snap ? deskNow().counts.calls : 0; }
 
 function renderDesk() {
-  buildView('desk', '<div class="dk" id="dk"></div><div class="dk-chat" id="dk-chat" hidden><div class="ch-hw" id="dk-ch-head"></div><div class="ch" id="dk-ch"></div><div class="ch-foot" id="dk-ch-foot"></div></div><div class="dk-tr" id="dk-tr" hidden><div class="ch-hw tr-hw" id="dk-tr-head"></div><div class="tr-top" id="dk-tr-st"></div><div class="tr-scroll" id="dk-tr-body"></div></div><div class="dk-ls" id="dk-ls" hidden><div class="ch-hw tr-hw" id="dk-ls-head"></div><div class="tr-top" id="dk-ls-st"></div><div class="ls-term" id="dk-ls-body" role="log"></div><div class="ls-foot" id="dk-ls-foot"></div><div id="dk-ls-sheet"></div></div>');
+  buildView('desk', '<div class="dk" id="dk"></div><div class="dk-chat" id="dk-chat" hidden><div class="ch-hw" id="dk-ch-head"></div><div class="ch" id="dk-ch"></div><div class="ch-foot" id="dk-ch-foot"></div></div><div class="dk-tr" id="dk-tr" hidden><div class="ch-hw tr-hw" id="dk-tr-head"></div><div class="tr-top" id="dk-tr-st"></div><div class="tr-scroll" id="dk-tr-body"></div></div><div class="dk-ls" id="dk-ls" hidden><div class="ch-hw tr-hw" id="dk-ls-head"></div><div class="tr-top" id="dk-ls-st"></div><div class="ls-term" id="dk-ls-body" role="log"></div><div class="ls-foot" id="dk-ls-foot"></div><div id="dk-ls-sheet"></div></div><div class="dk-tk" id="dk-tk" hidden><div class="ch-hw" id="dk-tk-head"></div><div class="tk-seg" id="dk-tk-seg"></div><div class="tk-page" id="dk-tk-out"></div><div class="ch" id="dk-tk-ch" role="log"></div><div class="ch-foot" id="dk-tk-foot"></div><div id="dk-tk-sheet"></div></div>');
   const box = $('#dk');
   const chatEl = $('#dk-chat');
-  box.hidden = !!dk.chat || !!dk.trace || !!dk.live || !!dk.proof;
+  box.hidden = !!dk.chat || !!dk.trace || !!dk.live || !!dk.proof || !!dk.talk;
   const pfEl = $('#dk-pf');
   if (pfEl) pfEl.hidden = !dk.proof;
   chatEl.hidden = !dk.chat;
   $('#dk-tr').hidden = !dk.trace;
   $('#dk-ls').hidden = !dk.live;
+  $('#dk-tk').hidden = !dk.talk;
   if (dk.proof) { renderDeskProof(); return; }
+  if (dk.talk) { renderDeskTalk(); return; }
   if (dk.live) { renderDeskLive(); return; }
   if (dk.trace) { renderDeskTrace(); return; }
   if (dk.chat) { renderDeskChat(); return; }
@@ -3028,7 +3036,8 @@ function renderDesk() {
     if (moved) window.scrollTo(0, 0);
     return;
   }
-  setHtml('dk', deskHtml(m, deskOpts()));
+  const o = deskOpts();
+  setHtml('dk', deskHtml(m, { ...o, talkRow: talkRowHtml(ui.snap.talk, o) }));
   deskGrow();
   if (moved) renderPhoneNav();
 }
@@ -3397,6 +3406,245 @@ function deskChatTick() {
   c.at = Date.now();
   loadDeskChat().then(() => { if (atFoot && dk.chat === c) requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight)); });
 }
+
+// ---- Talk (docs/PHONE.md "Talk on the phone"; the talk1 phone picture C): opened from the Desk's Talk row
+// (#/desk/talk), on Came out of this with the Talk tab beside it (a tap or a swipe); each item jumps to the reply
+// it came from. public/talk-view.js draws it; the hub's talk routes take the person's word (POST /api/talk/say,
+// /model, /stop, /end, /item), the same the Mac's Talk page posts.
+function openDeskTalk({ tab = null } = {}) {
+  if (!dk.chat && !dk.trace && !dk.live && !dk.proof && !dk.talk) dk.scrollY = window.scrollY;
+  dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null;
+  // The tab is chosen at the first draw when the board's state is not here yet (a cold start at #/desk/talk).
+  dk.talk = { tab: tab || (ui.snap ? firstTab(ui.snap.talk) : null), hit: null, more: null, editing: null, editText: null, sheet: null, fresh: true };
+  history.replaceState(null, '', '#/desk/talk');
+  window.scrollTo(0, 0);
+  render();
+}
+function closeDeskTalk() {
+  talkDictateStop();
+  dk.talk = null;
+  history.replaceState(null, '', '#/desk');
+  render();
+  requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
+}
+const talkNow = () => (ui.snap && ui.snap.talk) || null;
+const talkAtFoot = () => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40;
+function talkToFoot() { window.scrollTo(0, document.documentElement.scrollHeight); talkNewest(); }
+// Newest: shown while the talk's end is out of sight.
+function talkNewest() {
+  const b = $('#tk-new');
+  if (b) b.hidden = !(dk.talk && dk.talk.tab === 'talk') || document.documentElement.scrollHeight - (window.innerHeight + window.scrollY) < 160;
+}
+window.addEventListener('scroll', () => { if (dk.talk && ui.view === 'desk') talkNewest(); }, { passive: true });
+function renderDeskTalk() {
+  const s = dk.talk;
+  if (!s) return;
+  const tk = talkNow();
+  if (!s.tab) s.tab = firstTab(tk);
+  // The wide board's head (a phone unfolded, an iPad): the phone's top bar is hidden there.
+  setHtml('dk-tk-head', `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(S('talk.title'))}</span><span class="dk-ttl">${esc(talkSub(tk, S))}</span>${tk && tk.open ? `<button class="dk-lk" data-tk="end">${esc(S('talk.endTalk'))}</button>` : ''}`);
+  setHtml('dk-tk-seg', talkSegHtml(tk, s.tab, S));
+  const out = $('#dk-tk-out'), ch = $('#dk-tk-ch'), foot = $('#dk-tk-foot');
+  out.hidden = s.tab !== 'out';
+  ch.hidden = s.tab !== 'talk';
+  foot.hidden = s.tab !== 'talk';
+  if (s.tab === 'out') {
+    // An item's words being edited keep their place (the focus, the caret): the list waits until the field lets go.
+    const a = document.activeElement;
+    if (!(a && a.tagName === 'TEXTAREA' && out.contains(a))) setHtml('dk-tk-out', talkOutHtml(tk, { t: S, now: Date.now(), works: (ui.snap && ui.snap.works) || [], busy: dk.busy, more: s.more, editing: s.editing, editText: s.editText }));
+  } else {
+    const was = talkAtFoot();
+    const before = document.documentElement.scrollHeight;
+    setHtml('dk-tk-ch', talkThreadHtml(tk, { t: S, hit: s.hit }));
+    // The box keeps its words, its focus and its caret through the board's draws: only the model row and its button change.
+    if (!$('#tk-in')) { ui.html['dk-tk-foot'] = null; setHtml('dk-tk-foot', talkFootHtml(tk, { t: S, draft: dk.drafts.talk || '', busy: dk.busy.has('talk') })); }
+    else { setHtml('dk-tk-mrow', talkModelRowHtml(tk, S)); setHtml('dk-tk-send', talkSendHtml(tk, S, dk.busy.has('talk'))); }
+    if (s.fresh) { s.fresh = false; if (!s.hit) requestAnimationFrame(talkToFoot); }
+    else if (was && document.documentElement.scrollHeight !== before) requestAnimationFrame(talkToFoot);
+    requestAnimationFrame(talkNewest);
+  }
+  setHtml('dk-tk-sheet', s.sheet === 'model' ? modelSheetHtml(tk, S) : s.sheet === 'end' ? endSheetHtml(S, dk.busy.has('talk-end')) : '');
+}
+function talkTab(tab) {
+  const s = dk.talk;
+  if (!s || s.tab === tab) return;
+  s.tab = tab;
+  s.more = null;
+  if (tab === 'out') s.hit = null;
+  s.fresh = tab === 'talk';
+  render();
+  if (tab === 'out') window.scrollTo(0, 0);
+}
+// An item's reply link: the Talk tab, that reply just under the tabs, ringed.
+function talkJump(rid) {
+  const s = dk.talk;
+  if (!s || !rid) return;
+  s.tab = 'talk';
+  s.hit = rid;
+  s.more = null;
+  s.fresh = false;
+  render();
+  requestAnimationFrame(() => {
+    const el = [...document.querySelectorAll('#dk-tk-ch [data-tk-reply]')].find((x) => x.dataset.tkReply === rid);
+    if (!el) return;
+    const under = $('#dk-tk-seg').getBoundingClientRect().bottom;
+    window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - under - 14));
+    talkNewest();
+  });
+}
+// One of the person's words to the hub; the talk it answers with is drawn at once.
+async function talkPost(url, body, key) {
+  if (dk.busy.has(key)) return null;
+  dk.busy.add(key);
+  render();
+  const say = toaster();
+  try {
+    const j = await post(url, body);
+    if (j && j.talk && ui.snap) ui.snap.talk = j.talk;
+    return j;
+  } catch (e) { say.error(e.message); return null; }
+  finally { dk.busy.delete(key); render(); }
+}
+function talkItemOf(id) {
+  const tk = talkNow();
+  if (!tk) return null;
+  return (tk.items || []).find((i) => i.id === id) || (tk.past || []).flatMap((p) => p.items || []).find((i) => i.id === id) || null;
+}
+async function talkItem(id, action, text) {
+  const s = dk.talk;
+  const it = talkItemOf(id);
+  const j = await talkPost('/api/talk/item', { id, action, ...(text != null ? { text } : {}) }, `item:${id}`);
+  if (!j) return;
+  if (s && (action === 'strike' || action === 'keep')) s.more = null;
+  if (s && action === 'edit') { s.editing = null; s.editText = null; const f = document.activeElement; if (f && f.closest && f.closest('#dk-tk-out') && f.blur) f.blur(); }
+  if (action === 'save') toaster()(S('talk.savedToast'));
+  if (action === 'start') toaster()(S('talk.startedToast', { project: (it && it.work && it.work.projectName) || '' }));
+  render();
+}
+// Said in the box: the lead answers (a talk opens when none is). While it answers, the hub refuses another.
+async function talkSay(text) {
+  const tk = talkNow();
+  if (tk && tk.talk && tk.talk.replying) { toaster()(S('talk.waitForReply')); return; }
+  const j = await talkPost('/api/talk/say', { text: text.slice(0, 8000) }, 'talk');
+  if (!j) return;
+  delete dk.drafts.talk;
+  const input = $('#tk-in');
+  if (input) input.value = '';
+  render();
+  requestAnimationFrame(talkToFoot);
+}
+async function talkEnd() {
+  const j = await talkPost('/api/talk/end', {}, 'talk-end');
+  const s = dk.talk;
+  if (!j || !s) return;
+  s.sheet = null; s.tab = 'out'; s.hit = null; s.more = null; s.editing = null;
+  toaster()(S('talk.endedToast'));
+  render();
+  window.scrollTo(0, 0);
+}
+// Keep talking about it: the item's words in the box, on the Talk tab, the keyboard up.
+function talkKeep(id) {
+  const s = dk.talk;
+  const it = talkItemOf(id);
+  if (!s || !it) return;
+  s.tab = 'talk'; s.hit = null; s.more = null; s.fresh = true;
+  dk.drafts.talk = it.text;
+  render();
+  const input = $('#tk-in');
+  if (input) { input.value = it.text; input.focus(); input.setSelectionRange(it.text.length, it.text.length); }
+  requestAnimationFrame(talkToFoot);
+}
+// The mic: the browser's own dictation where it has one, else the keyboard's (the box focused, said how).
+let tkRec = null;
+function talkDictateStop() { if (tkRec) { const r = tkRec; tkRec = null; try { r.stop(); } catch { /* gone */ } } const m = $('#dk-tk-foot .tk-mic'); if (m) m.classList.remove('on'); }
+function talkDictate() {
+  if (tkRec) { talkDictateStop(); return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const input = $('#tk-in');
+  if (!SR) { if (input) input.focus(); toaster()(S('ptalk.micKeyboard')); return; }
+  const r = new SR();
+  r.lang = navigator.language || 'en-US';
+  r.interimResults = false;
+  r.continuous = true;
+  r.onresult = (ev) => {
+    let add = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) add += ev.results[i][0].transcript;
+    const el = $('#tk-in');
+    if (!el || !add) return;
+    el.value = (el.value ? el.value.replace(/\s*$/, ' ') : '') + add.trim();
+    dk.drafts.talk = el.value;
+  };
+  r.onend = () => { if (tkRec === r) talkDictateStop(); };
+  r.onerror = () => { talkDictateStop(); if (input) input.focus(); toaster()(S('ptalk.micKeyboard')); };
+  try { r.start(); tkRec = r; const m = $('#dk-tk-foot .tk-mic'); if (m) m.classList.add('on'); } catch { if (input) input.focus(); toaster()(S('ptalk.micKeyboard')); }
+}
+function talkAct(a) {
+  const k = a.dataset.tk;
+  const id = a.dataset.tkId;
+  const s = dk.talk;
+  if (!s) return;
+  if (k === 'tab') talkTab(a.dataset.tkTab);
+  else if (k === 'jump') talkJump(a.dataset.tkReply);
+  else if (k === 'newest') talkToFoot();
+  else if (k === 'model' || k === 'end') { s.sheet = k; render(); const f = document.querySelector('#dk-tk-sheet .ck-opt.on, #dk-tk-sheet .tk-end-no'); if (f) f.focus({ preventScroll: true }); }
+  else if (k === 'sheet-close') { s.sheet = null; render(); }
+  else if (k === 'pick') { s.sheet = null; talkPost('/api/talk/model', { assistant: a.dataset.tkA, model: a.dataset.tkM || null }, 'talk-model'); }
+  else if (k === 'end-yes') talkEnd();
+  else if (k === 'stop') talkPost('/api/talk/stop', {}, 'talk-stop');
+  else if (k === 'mic') talkDictate();
+  else if (k === 'more') { s.more = s.more === id ? null : id; render(); }
+  else if (k === 'edit') {
+    s.editing = id; s.editText = null; s.more = null;
+    render();
+    const ta = document.querySelector('#dk-tk-out .tk-edit textarea');
+    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  } else if (k === 'edit-cancel') { s.editing = null; s.editText = null; render(); }
+  else if (k === 'save') talkItem(id, 'save');
+  else if (k === 'strike') talkItem(id, 'strike');
+  else if (k === 'bring-back') talkItem(id, 'keep');
+  else if (k === 'start') talkItem(id, 'start');
+  else if (k === 'keep-talking') talkKeep(id);
+}
+document.addEventListener('click', (e) => {
+  const a = e.target.closest && e.target.closest('[data-tk]');
+  if (a && !a.disabled && dk.talk && ui.view === 'desk') { e.preventDefault(); talkAct(a); }
+});
+document.addEventListener('submit', (e) => {
+  const f = e.target.closest && e.target.closest('[data-tk-form]');
+  if (!f) return;
+  e.preventDefault();
+  if (f.dataset.tkForm === 'say') { const v = ($('#tk-in') || {}).value || ''; if (v.trim()) talkSay(v.trim()); else toaster()(S('pdesk.sayItInWords')); return; }
+  if (f.dataset.tkForm === 'edit') { const ta = f.querySelector('textarea'); const v = (ta && ta.value || '').replace(/\s+/g, ' ').trim(); if (v) talkItem(f.dataset.tkId, 'edit', v); }
+});
+document.addEventListener('input', (e) => {
+  if (!dk.talk) return;
+  if (e.target.id === 'tk-in') dk.drafts.talk = e.target.value;
+  else if (e.target.closest && e.target.closest('#dk-tk-out .tk-edit')) dk.talk.editText = e.target.value;
+});
+// An item's words take no new line: Enter keeps them.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || !e.target.closest || !e.target.closest('#dk-tk-out .tk-edit')) return;
+  e.preventDefault();
+  const f = e.target.closest('form');
+  if (f.requestSubmit) f.requestSubmit();
+});
+// Tap or swipe: a swipe left on Came out of this shows the talk, a swipe right on the talk shows Came out of this.
+let tkSwipe = null;
+document.addEventListener('touchstart', (e) => {
+  tkSwipe = null;
+  if (!dk.talk || dk.talk.sheet || e.touches.length !== 1 || !e.target.closest) return;
+  if (!e.target.closest('#dk-tk') || e.target.closest('#dk-tk-foot, #dk-tk-sheet, input, textarea')) return;
+  tkSwipe = { x: e.touches[0].clientX, y: e.touches[0].clientY, at: Date.now() };
+}, { passive: true });
+document.addEventListener('touchend', (e) => {
+  const sw = tkSwipe;
+  tkSwipe = null;
+  if (!sw || !dk.talk || !e.changedTouches.length) return;
+  const dx = e.changedTouches[0].clientX - sw.x, dy = e.changedTouches[0].clientY - sw.y;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy) || Date.now() - sw.at > 800) return;
+  if (dx < 0 && dk.talk.tab === 'out') talkTab('talk');
+  else if (dx > 0 && dk.talk.tab === 'talk') talkTab('out');
+}, { passive: true });
 
 // ---- a session's Trace (docs/PHONE.md, "Trace on the phone"; the trace picture A): read only, the plan's
 // steps with the calls made under each (GET /api/desk/trace, public/desk-view.js traceHtml), newest page first.
@@ -3788,6 +4036,11 @@ document.addEventListener('focusout', () => {
   if (!dk.stale) return;
   setTimeout(() => { const box = $('#dk'); if (dk.stale && ui.view === 'desk' && !(box && box.contains(document.activeElement))) render(); }, 400);
 });
+// Talk's list held while an item's words were edited: drawn once the field lets go.
+document.addEventListener('focusout', (e) => {
+  if (!dk.talk || !e.target.closest || !e.target.closest('#dk-tk-out')) return;
+  setTimeout(() => { if (dk.talk && ui.view === 'desk') render(); }, 400);
+});
 
 // ------------------------------------------------------------ one level up
 // Android's Back (the phone app calls window.ravenryBack: apps/phone/src/board.ts)
@@ -3825,6 +4078,7 @@ function viewBack() {
   else if (v === 'ideas' && ui.selIdea) { ui.selIdea = null; store.set('selIdea', null); render(); }
   else if (v === 'rules' && ui.rulesTab === 'sug') { ui.rulesTab = 'mine'; render(); }
   else if (v === 'desk' && dk.proof) closeDeskProof();
+  else if (v === 'desk' && dk.talk) closeDeskTalk();
   else if (v === 'desk' && dk.live) closeDeskLive();
   else if (v === 'desk' && dk.trace) closeDeskTrace();
   else if (v === 'desk' && dk.chat) closeDeskChat();
@@ -3937,7 +4191,7 @@ async function measureBrowser() {
 setInterval(measureBrowser, 30000);
 document.addEventListener('click', (e) => {
   const d = e.target.closest('[data-pnav]');
-  if (d) { ui.pmenu = false; const k = d.dataset.pnav; if (k === 'projects' && ui.view === 'projects') window.scrollTo(0, 0); if (k === 'desk' && ui.view === 'desk') { if (dk.one) closeDeskOne(); else if (dk.live) deskLiveToDesk(); else if (dk.trace) closeDeskTrace(); else if (dk.chat) closeDeskChat(); else window.scrollTo(0, 0); } setView(k); renderPhoneNav(); return; }
+  if (d) { ui.pmenu = false; const k = d.dataset.pnav; if (k === 'projects' && ui.view === 'projects') window.scrollTo(0, 0); if (k === 'desk' && ui.view === 'desk') { if (dk.one) closeDeskOne(); else if (dk.talk) closeDeskTalk(); else if (dk.live) deskLiveToDesk(); else if (dk.trace) closeDeskTrace(); else if (dk.chat) closeDeskChat(); else window.scrollTo(0, 0); } setView(k); renderPhoneNav(); return; }
   const pp = e.target.closest('[data-pn-project]');
   if (pp) { select(pp.dataset.pnProject); return; }
   const th = e.target.closest('[data-theme-pick]');
@@ -4077,6 +4331,7 @@ function setView(v, { push = true } = {}) {
   // #/desk/live/<project>/<tab>: a session's Live screen, on the Desk (its bottom bar's place stays lit).
   if (v.startsWith('desk/live/')) {
     const key = v.slice('desk/live/'.length);
+    if (dk.talk) { talkDictateStop(); dk.talk = null; }
     if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.scrollY = 0; setView('desk', { push: false }); }
     openDeskLive(key);
     return;
@@ -4084,6 +4339,7 @@ function setView(v, { push = true } = {}) {
   // #/desk/trace/<project>/<tab>: a session's Trace, on the Desk (its bottom bar's place stays lit).
   if (v.startsWith('desk/trace/')) {
     const key = v.slice('desk/trace/'.length);
+    if (dk.talk) { talkDictateStop(); dk.talk = null; }
     // The browser's Back from a Live screen opened from this Trace: the Trace as it was.
     if (dk.live && dk.live.from && dk.live.from.trace && dk.live.from.trace.key === key && ui.view === 'desk') { closeDeskLive(); return; }
     if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.scrollY = 0; setView('desk', { push: false }); }
@@ -4093,13 +4349,22 @@ function setView(v, { push = true } = {}) {
   // #/desk/proof/<work>/<n>: a proof full screen, on the Desk.
   if (v.startsWith('desk/proof/')) {
     const [work, n] = v.slice('desk/proof/'.length).split('/');
+    if (dk.talk) { talkDictateStop(); dk.talk = null; }
     if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.scrollY = 0; setView('desk', { push: false }); }
     openDeskProof(decodeURIComponent(work || ''), Number(n));
+    return;
+  }
+  // #/desk/talk: Talk (docs/PHONE.md "Talk on the phone"), on the Desk (its bottom bar's place stays lit).
+  if (v === 'desk/talk') {
+    if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null; dk.talk = null; dk.scrollY = 0; setView('desk', { push: false }); }
+    if (dk.talk) { history.replaceState(null, '', '#/desk/talk'); render(); return; }
+    openDeskTalk();
     return;
   }
   // #/desk/<a call's key>: the Desk, landed on that card (a notification's link, apps/phone/src/board.ts).
   if (v.startsWith('desk/')) {
     dk.want = v.slice(5);
+    if (dk.talk) { talkDictateStop(); dk.talk = null; }
     dk.chat = null;
     dk.trace = null;
     dk.live = null;
@@ -4111,10 +4376,12 @@ function setView(v, { push = true } = {}) {
     v = 'desk';
     push = true;
   }
-  if (v !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null; }
+  if (v !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null; if (dk.talk) { talkDictateStop(); dk.talk = null; } }
   if (ui.view === v && v === 'desk' && dk.proof) { closeDeskProof(); return; }
   // The Desk's tab (the wide board's too) while a call is shown alone: the Desk at its top.
-  if (ui.view === v && v === 'desk' && dk.one && !dk.chat && !dk.trace && !dk.live) { closeDeskOne(); return; }
+  if (ui.view === v && v === 'desk' && dk.one && !dk.chat && !dk.trace && !dk.live && !dk.talk) { closeDeskOne(); return; }
+  // #/desk while Talk is open (the browser's Back, a link): the Desk itself.
+  if (ui.view === v && v === 'desk' && dk.talk) { closeDeskTalk(); return; }
   if (!PAGES.some(([k]) => k === v) && !v.startsWith('page/')) v = 'projects';
   // #/desk while a Trace is open (the browser's Back, a link): the Desk itself.
   if (ui.view === v && v === 'desk' && dk.live) { deskLiveToDesk(); return; }
@@ -7626,6 +7893,9 @@ if (ui.view.startsWith('desk/live/')) { liveAtStart = ui.view.slice('desk/live/'
 // #/desk/proof/<work>/<n>: a proof full screen, once the page is up.
 let proofAtStart = null;
 if (ui.view.startsWith('desk/proof/')) { const [w, n] = ui.view.slice('desk/proof/'.length).split('/'); proofAtStart = { work: decodeURIComponent(w || ''), i: Number(n) }; ui.view = 'desk'; }
+// #/desk/talk: Talk, once the page is up.
+let talkAtStart = false;
+if (ui.view === 'desk/talk') { talkAtStart = true; ui.view = 'desk'; }
 // #/desk/<key>: the Desk, landed on that call.
 if (ui.view.startsWith('desk/')) { dk.want = ui.view.slice(5); ui.view = 'desk'; history.replaceState(null, '', '#/desk'); }
 // #/plan/<project>: the full plan of that project.
@@ -7648,6 +7918,7 @@ connect();
 if (traceAtStart) openDeskTrace(traceAtStart);
 if (liveAtStart) openDeskLive(liveAtStart);
 if (proofAtStart) openDeskProof(proofAtStart.work, proofAtStart.i);
+if (talkAtStart) openDeskTalk();
 if (q.get('modal') === 'new') openModal({ mode: 'new' });
 // Only the Mac shows the phone button. A phone just signed in gets one toast.
 loadPsWords();

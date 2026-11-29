@@ -280,7 +280,8 @@ const n1 = (t, n, one, many) => t(n === 1 ? one : many, { n });
  * The Desk's body: the count chips (each jumps to its section), then Your
  * calls, Ready to accept (with today's accepted ones, Reopen), Moving and
  * Waiting on others. `o`: { t, now, inApp, busy (a Set of keys being sent),
- * drafts ({ [field key]: words }) }.
+ * drafts ({ [field key]: words }), talkRow (the Talk row under the chips,
+ * public/talk-view.js talkRowHtml) }.
  */
 export function deskHtml(m, o) {
   const { t } = o;
@@ -311,7 +312,7 @@ export function deskHtml(m, o) {
   right.push(m.moving.length ? `<div class="dk-list">${m.moving.map((x) => movingLine(x, { ...o, checkerOn: !!(m.checker && m.checker.on) })).join('')}</div>` : `<p class="dk-empty">${esc(t('pdesk.noMoving'))}</p>`);
   right.push(`<h3 class="dk-sub" id="dk-waits">${esc(t('desk.waitingOnOthers'))}<span>· ${c.waits}</span></h3>`);
   right.push(m.waits.length ? `<div class="dk-list">${m.waits.map((w) => waitLine(w, o)).join('')}</div>` : `<p class="dk-empty">${esc(t('pdesk.noWaits'))}</p>`);
-  return `${chips}<div class="dk-cols"><div class="dk-col" data-dk-col="calls">${left.join('')}</div><div class="dk-col" data-dk-col="rest">${right.join('')}</div></div>`;
+  return `${chips}${o.talkRow || ''}<div class="dk-cols"><div class="dk-col" data-dk-col="calls">${left.join('')}</div><div class="dk-col" data-dk-col="rest">${right.join('')}</div></div>`;
 }
 
 // ------------------------------------------------------------ a card's text opens its chat
