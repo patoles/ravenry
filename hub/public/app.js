@@ -4,7 +4,7 @@
 import { KIND, glyphKey, rowModel, flowItems, statusWords, gateTiles } from './plan-view.js';
 import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gallery.js';
 import { fill, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
-import { deskModel, deskHtml, chatHtml, focusKey, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept } from './desk-view.js';
+import { deskModel, deskHtml, chatHtml, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept } from './desk-view.js';
 import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -2881,6 +2881,9 @@ function renderPhoneNav() {
     const w = deskProofWork();
     const s0 = w && (w.sessions || []).find((x) => x.mine && x.shown);
     bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(w ? w.projectName : '')}</span><span class="b">${esc(w ? S('desk.proofOfN', { n: dk.proof.i + 1, of: frozenChecks(w).length }) : '')}</span></span>${s0 ? `<a class="dk-lk dk-trace" href="${escRaw(traceHref(w.project, s0.surfaceId))}">${DI.trace}${esc(S('desk.trace'))}</a>` : ''}`;
+  } else if (v === 'desk' && dk.one) {
+    // A notification's call alone (the notification picture A): "< Desk", "1 of 9 calls", the next call's arrow.
+    bar = oneBarHtml(dk.one, deskOpts(), 'data-act="pn-back"');
   } else if (v === 'desk') bar = `<span class="pn-ttl">${PN_LOGO}<span class="pn-word">Desk</span></span>${connChip()}${more}${np(S('pstart.plus'))}`;
   else if (v === 'search') bar = `${ib('', PI.back, 'Back', 'fg', 'data-act="pn-back"')}<input id="pn-q" class="pn-q" type="search" placeholder="Search projects and pages" autocomplete="off" value="${escRaw(ui.pnq || '')}">`;
   else if (v === 'pages') bar = `<span class="pn-ttl">Pages</span>${ib('', PI.search, 'Search', '', 'data-act="pn-search"')}${more}`;
@@ -2898,7 +2901,8 @@ function renderPhoneNav() {
   // The home's bar (B, picked 2026-11-12): its sizes make room for the word beside the chip at 360 px.
   $('#pbar').classList.toggle('home', !!$('#pbar .pn-word'));
   fitBar();
-  $('#mc').classList.toggle('pn-sub', v === 'pages' || v === 'search' || v.startsWith('page/') || v === 'objectives' || v === 'sessions' || v === 'plan' || !!idea || (v === 'desk' && (!!dk.chat || !!dk.trace || !!dk.live || !!dk.proof)));
+  $('#mc').classList.toggle('pn-sub', v === 'pages' || v === 'search' || v.startsWith('page/') || v === 'objectives' || v === 'sessions' || v === 'plan' || !!idea || (v === 'desk' && (!!dk.chat || !!dk.trace || !!dk.live || !!dk.proof || !!dk.one)));
+  $('#pbar').classList.toggle('one', v === 'desk' && !!dk.one && !dk.chat && !dk.trace && !dk.live && !dk.proof);
   $('#mc').classList.toggle('dk-on', v === 'desk');
   $('#mc').classList.toggle('pn-idea', !!idea);
   renderPhoneMenu();
@@ -2959,8 +2963,8 @@ const dk = {
   sent: {},          // a call's key -> { mark, project, title, what, at }: answered from here, one line
   busy: new Set(),   // the keys being sent
   drafts: {},        // a field's key -> its words
-  focus: null,       // the call a link landed on, ringed
   want: null,        // the call a link asks for (#/desk/<key>), found at the next draw
+  one: null,         // a notification's call shown alone: { key, walk, note } (public/desk-view.js oneStep)
   stale: false,      // a draw held while a field has the focus
   chat: null,        // the session's chat shown: { key, pid, sf, projectName, title, work, trace, older, items, before, loading, error, last, at }
   trace: null,       // the session's Trace shown: { key, pid, sf, projectName, title, plan, work, calls, before, more, first, reply, running, live, open, whole, loading, at }
@@ -2970,7 +2974,7 @@ const dk = {
   photos: {},        // a proof's photo saved for the person's word: key -> { name, path, saving }
   output: {},        // a proof's whole output read: id -> { text, cut, loading }
 };
-const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, focus: dk.focus, photos: dk.photos, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
+const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, photos: dk.photos, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
 const deskNow = () => deskModel(ui.snap, { sent: dk.sent });
 function deskCalls() { return ui.snap ? deskNow().counts.calls : 0; }
 
@@ -2993,17 +2997,52 @@ function renderDesk() {
   if (a && box.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) { dk.stale = true; return; }
   dk.stale = false;
   const m = deskNow();
-  let land = null;
+  let moved = false;
   if (dk.want) {
-    land = focusKey(m, dk.want);
-    dk.focus = land;
-    // A link to a call that is gone (answered, here or elsewhere): said, at the top of the Desk.
-    if (!land && /^(cp|gate|s):/.test(dk.want)) toaster()(S('pdesk.answeredAlready'));
+    // A notification's link (#/desk/<key>, apps/phone/src/landing.ts): its call alone (the notification picture A).
+    const want = dk.want;
     dk.want = null;
+    const land = focusKey(m, want);
+    if (land) dk.one = { key: land, walk: oneWalk(m, land), note: null };
+    // A link to a call that is gone (answered, here or elsewhere): "Already answered", with the next call.
+    else if (/^(cp|gate|s|hand|back):/.test(want)) { const walk = oneWalk(m, null); dk.one = { key: walk[0] || null, walk, note: 'answered' }; }
+    else dk.one = null;
+    moved = true;
+  }
+  if (dk.one) {
+    const was = dk.one.key;
+    const st = oneStep(m, dk.one, dk.sent);
+    dk.one = { key: st.key, walk: st.walk, note: st.note, i: st.i };
+    if (st.moved || was !== st.key) moved = true;
+    setHtml('dk', oneHtml(m, dk.one, deskOpts()));
+    deskGrow();
+    // The bar is drawn before the Desk (render): its counter and arrow again, for the call now shown.
+    renderPhoneNav();
+    if (moved) window.scrollTo(0, 0);
+    return;
   }
   setHtml('dk', deskHtml(m, deskOpts()));
   deskGrow();
-  if (land) requestAnimationFrame(() => deskScrollTo(document.querySelector(`[data-dk-card="${CSS.escape(land)}"]`)));
+  if (moved) renderPhoneNav();
+}
+
+// The call alone: the next of the walk (round to the first), its place at the top.
+function deskOneNext() {
+  const o = dk.one;
+  if (!o || !o.key || o.walk.length < 2) return;
+  const i = o.walk.indexOf(o.key);
+  dk.one = { ...o, key: o.walk[(i + 1) % o.walk.length], note: null };
+  dk.stale = false;
+  render();
+  window.scrollTo(0, 0);
+}
+// Back to the Desk from the call alone (its "< Desk", Android's Back, the Desk tab): the Desk at its top.
+function closeDeskOne() {
+  dk.one = null;
+  dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null;
+  history.replaceState(null, '', '#/desk');
+  render();
+  window.scrollTo(0, 0);
 }
 
 // A card's reply box as tall as its words, one line to four (desk-view.js field), before the page is painted.
@@ -3034,6 +3073,8 @@ async function deskSend(key, url, body, what) {
     await post(url, body);
     if (what && call) dk.sent[key] = { mark: call.mark, project: call.projectName, title: call.title, what, at: Date.now() };
     delete dk.drafts[key];
+    // The call alone: the next call takes its place, so what was sent is said.
+    if (what && dk.one) say(what);
     return true;
   } catch (e) {
     say.error(e.message);
@@ -3050,6 +3091,8 @@ function deskAct(a) {
   const k = a.dataset.dk;
   const key = a.dataset.dkKey;
   if (k === 'compare') { if (window.ravenryApp) window.ravenryApp.openCheckpoint(a.dataset.dkCp); return; }
+  if (k === 'one-next') { deskOneNext(); return; }
+  if (k === 'one-desk') { closeDeskOne(); return; }
   if (k === 'chat') { openDeskChat(key, { last: a.dataset.dkLast === '1' }); return; }
   if (k === 'live') { openDeskLive(key); return; }
   if (k === 'chat-older') { loadDeskChat({ older: true }); return; }
@@ -3778,6 +3821,7 @@ function viewBack() {
   else if (v === 'desk' && dk.live) closeDeskLive();
   else if (v === 'desk' && dk.trace) closeDeskTrace();
   else if (v === 'desk' && dk.chat) closeDeskChat();
+  else if (v === 'desk' && dk.one) closeDeskOne();
   else if (v !== 'projects') setView('projects');
   else return false;
   renderPhoneNav();
@@ -3886,7 +3930,7 @@ async function measureBrowser() {
 setInterval(measureBrowser, 30000);
 document.addEventListener('click', (e) => {
   const d = e.target.closest('[data-pnav]');
-  if (d) { ui.pmenu = false; const k = d.dataset.pnav; if (k === 'projects' && ui.view === 'projects') window.scrollTo(0, 0); if (k === 'desk' && ui.view === 'desk') { if (dk.live) deskLiveToDesk(); else if (dk.trace) closeDeskTrace(); else if (dk.chat) closeDeskChat(); else window.scrollTo(0, 0); } setView(k); renderPhoneNav(); return; }
+  if (d) { ui.pmenu = false; const k = d.dataset.pnav; if (k === 'projects' && ui.view === 'projects') window.scrollTo(0, 0); if (k === 'desk' && ui.view === 'desk') { if (dk.one) closeDeskOne(); else if (dk.live) deskLiveToDesk(); else if (dk.trace) closeDeskTrace(); else if (dk.chat) closeDeskChat(); else window.scrollTo(0, 0); } setView(k); renderPhoneNav(); return; }
   const pp = e.target.closest('[data-pn-project]');
   if (pp) { select(pp.dataset.pnProject); return; }
   const th = e.target.closest('[data-theme-pick]');
@@ -4052,12 +4096,18 @@ function setView(v, { push = true } = {}) {
     dk.chat = null;
     dk.trace = null;
     dk.live = null;
+    dk.proof = null;
+    // A field left typed in would hold the Desk's draws: the call opens now.
+    const f = document.activeElement;
+    if (f && f.closest && f.closest('#dk') && f.blur) f.blur();
     if (ui.view === 'desk') { history.replaceState(null, '', '#/desk'); render(); return; }
     v = 'desk';
     push = true;
   }
-  if (v !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; }
+  if (v !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null; }
   if (ui.view === v && v === 'desk' && dk.proof) { closeDeskProof(); return; }
+  // The Desk's tab (the wide board's too) while a call is shown alone: the Desk at its top.
+  if (ui.view === v && v === 'desk' && dk.one && !dk.chat && !dk.trace && !dk.live) { closeDeskOne(); return; }
   if (!PAGES.some(([k]) => k === v) && !v.startsWith('page/')) v = 'projects';
   // #/desk while a Trace is open (the browser's Back, a link): the Desk itself.
   if (ui.view === v && v === 'desk' && dk.live) { deskLiveToDesk(); return; }

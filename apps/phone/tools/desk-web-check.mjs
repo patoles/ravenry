@@ -21,10 +21,20 @@
 //   the phone's bars): no page scrolls sideways, every card and button is
 //   inside the screen and no button's words run past it;
 // - a notification's link (apps/phone/src/landing.ts, as the app's
-//   board.ts sets it) lands on its card, ringed, under the chips: a
-//   checkpoint's, a session's, a plan gate's (its project only), on a warm
-//   board and a cold start; one for a call answered already says so; a
-//   secret still opens the app's own screen;
+//   board.ts sets it; its hashes as before) shows its call alone (the
+//   notification picture A): an ask's, a pick's, an approve's, a plan
+//   gate's (its project only), a session's question, a dialog's and a
+//   by-hand check's, on a warm board and a cold start, "1 of N calls" of
+//   the board's count, the Desk lit with its badge, "Answer it and the
+//   next call opens here." under it, nothing cut at 412, 360 and unfolded
+//   at 750 (its own head there), its end --dk-end over the bottom bar; the
+//   next arrow walks the Desk's calls in its order from there, round to
+//   the first; answered, the next call opens in its place, one less, what
+//   was sent said; after the last, "Nothing else needs you" with Back to
+//   the Desk; a tap on its text opens its chat and Back returns to it; a
+//   link to a call answered already says "Already answered" over the next
+//   call; "< Desk", Android's Back and the Desk tab open the Desk at its
+//   top; a secret still opens the app's own screen;
 // - a pick's pictures open the board's viewer in a browser, and the app's
 //   compare screen in the Ravenry app (window.ravenryApp.openCheckpoint);
 // - the call cards (the cards picture I, docs/PHONE.md "The Desk's call
@@ -161,15 +171,16 @@ try {
   browser = await pw.chromium.launch({ headless: true, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: path.join(WORK, 'browser-home'), TMPDIR: os.tmpdir(), LANG: 'en_US.UTF-8' }, ...(process.env.RAVENRY_CHROME ? { executablePath: process.env.RAVENRY_CHROME } : {}) });
   const ctx = (w, h, more = {}) => browser.newContext({ proxy: phoneProxy(board.standin), viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark', ...more });
   const posts = [];
-  const opened = async (w, h, hash = '#/desk', init = null) => {
+  // `ready`: what shows once the page is drawn (the Desk's cards and chips; a call alone: its card).
+  const opened = async (w, h, hash = '#/desk', init = null, ready = null) => {
     const c = await ctx(w, h);
     if (init) await c.addInitScript(init);
     const p = await c.newPage();
     p.on('pageerror', (e) => check(`no_page_error_${w}`, false, e.message));
     p.on('request', (r) => { if (r.method() === 'POST' && /\/api\/(checkpoints\/answer|works\/|desk\/)/.test(r.url())) posts.push({ path: new URL(r.url()).pathname, body: r.postData() }); });
     await p.goto(`${PH}/?k=${encodeURIComponent(KEY)}${hash}`);
-    await p.waitForSelector('#dk .dk-card', { timeout: 20000 });
-    await p.waitForFunction(() => document.querySelector('#dk .dk-sum') && !/pdesk\./.test(document.querySelector('#dk').innerText), null, { timeout: 10000 });
+    await p.waitForSelector(ready || '#dk .dk-card', { timeout: 20000 });
+    await p.waitForFunction((one) => (one || document.querySelector('#dk .dk-sum')) && !/pdesk\./.test(document.querySelector('#dk').innerText), !!ready, { timeout: 10000 });
     await sleep(300);
     return { c, p };
   };
@@ -345,37 +356,153 @@ try {
   check('pick_picture_tap_does_not_pick', await p.evaluate((id) => !!document.querySelector(`#dk [data-dk-card="cp:${id}"]`), pick.id) && ((await (await fetch(`${base}/api/checkpoints`)).json()).checkpoints || []).some((c) => c.id === pick.id && c.state === 'open'));
   if (viewer) { await shot(p, 'desk-412-pick-viewer'); await p.keyboard.press('Escape'); await p.evaluate(() => window.ravenryBack && document.getElementById('gl-fs') && !document.getElementById('gl-fs').hidden && window.ravenryBack()); await sleep(300); }
 
-  // ---------------------------------------------------------------- the notification's link
-  const deep = [
-    ['checkpoint', { id: `cp:${cpOf('ask').id}`, kind: 'ask', project: { id: 'garden-planner' }, session: { surfaceId: cpOf('ask').surfaceId }, checkpoint: { id: cpOf('ask').id, kind: 'ask' } }, `cp:${cpOf('ask').id}`],
-    ['session', { id: 's:site-builder', kind: 'permission', project: { id: 'site-builder' }, session: { surfaceId: row('site-builder').surfaceId } }, `s:${row('site-builder').key}`],
-    ['gate', { id: 'gate:x', kind: 'gate', project: { id: gateWork.project } }, `gate:${gateWork.id}`],
-  ];
+  // ---------------------------------------------------------------- the notification's link: its call alone
+  // The notification picture A (picked 2026-11-29: "On phone opening the notification opens the desk instead of
+  // showing the full card directly"): #/desk/<key> shows that call alone, full width, answered in place; the bar
+  // "< Desk", "1 of N calls" (the walk: the Desk's calls in its order from that call on, of the board's real count)
+  // and the next call's arrow; under the card "Answer it and the next call opens here."
   const secret = landing({ id: 'cp:s1', checkpoint: { id: 's1', kind: 'secret' } });
   check('secret_alert_opens_the_apps_screen', !!secret && 'screen' in secret && secret.screen === 's1', JSON.stringify(secret));
-  for (const [name, alert, want] of deep) {
-    const to = landing(alert);
-    // As board.ts does it: the board already open on another destination (a warm tap).
-    await p.evaluate(() => { document.querySelector('#bnav [data-pnav="ideas"]').click(); });
-    await sleep(300);
-    await p.evaluate((h) => { location.hash = h; }, to.hash);
-    const where = (k) => p.evaluate((kk) => {
-      const el = document.querySelector('#dk .dk-focus');
-      if (!el || el.dataset.dkCard !== kk) return null;
-      const r = el.getBoundingClientRect();
-      const s = document.querySelector('#dk .dk-sum').getBoundingClientRect();
-      const end = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
-      return { key: el.dataset.dkCard, top: Math.round(r.top), chips: Math.round(s.bottom), end, under: r.top >= s.bottom - 1 && (r.top <= s.bottom + 30 || (end && r.top < window.innerHeight - 120)), nav: (document.querySelector('#bnav .pn-d.on') || {}).dataset.pnav, hash: location.hash };
-    }, k);
-    const got = (await until(async () => { const g = await where(want); return g && g.under ? g : null; }, 8000)) || (await where(want));
-    check(`alert_${name}_lands_on_its_card`, !!got && got.under && got.nav === 'desk' && got.hash === '#/desk', `${to.hash} -> ${JSON.stringify(got)}`);
-    if (name === 'session') await shot(p, 'desk-412-landed');
+  check('landing_hashes_unchanged', landing({ id: 'cp:a1', checkpoint: { id: 'a1', kind: 'ask' } }).hash === '#/desk/cp%3Aa1' && landing({ project: { id: 'jump-game' }, session: { surfaceId: 'surface:7' } }).hash === '#/desk/s%3Ajump-game%2Fsurface%3A7' && landing({ project: { id: 'notes-app' } }).hash === '#/desk/p%3Anotes-app' && landing(null) === null && landing({}) === null);
+  const oneAt = (pg) => pg.evaluate(() => {
+    const one = document.querySelector('#dk .dk1');
+    if (!one || document.getElementById('dk').hidden) return null;
+    const card = one.querySelector('[data-dk-card]');
+    const q = (s, r = document) => ((r.querySelector(s) || {}).innerText || '').trim();
+    return { key: card ? card.dataset.dkCard : null, cards: document.querySelectorAll('#dk [data-dk-card]').length, n: q('#pbar .dk1-n'), back: q('#pbar .dk1-back'), backBlue: getComputedStyle(document.querySelector('#pbar .dk1-back') || document.body).color, next: !!document.querySelector('#pbar .dk1-next'), hint: q('.dk1-hint', one), said: q('.dk1-said', one), end: q('.dk1-end .h', one), endBack: q('.dk1-end .dk1-desk', one), chips: !!document.querySelector('#dk .dk-sum'), ring: !!document.querySelector('#dk .dk-focus'), nav: ((document.querySelector('#bnav .pn-d.on') || {}).dataset || {}).pnav || null, badge: (document.querySelector('#bnav [data-pnav="desk"] .pn-badge') || {}).textContent || '', hash: location.hash, y: Math.round(window.scrollY), cardW: card ? Math.round(card.getBoundingClientRect().width) : 0, W: document.documentElement.clientWidth };
+  });
+  const deskBack = (pg) => pg.evaluate(() => ({ desk: !!document.querySelector('#dk .dk-sum') && !document.querySelector('#dk .dk1') && !document.getElementById('dk').hidden, cards: document.querySelectorAll('#dk [data-dk-card]').length, y: Math.round(window.scrollY), hash: location.hash, nav: ((document.querySelector('#bnav .pn-d.on') || {}).dataset || {}).pnav || null, bar: !!document.querySelector('#pbar .pn-word') }));
+  const nOf = (n, of) => T('pdesk.oneOf', { n, of });
+  // The landed call alone, "1 of N": one card, no chips and no ring, the Desk lit with its badge, the hint under it.
+  const aloneOk = (g, key) => !!g && g.key === key && g.cards === 1 && g.n === nOf(1, nCalls) && g.back === T('pdesk.oneDesk') && g.backBlue === 'rgb(10, 132, 255)' && g.next && g.hint === T('pdesk.oneHint') && !g.said && !g.chips && !g.ring && g.nav === 'desk' && g.badge === String(nCalls) && g.hash === '#/desk' && g.y === 0 && g.cardW >= g.W - 26;
+  const handKey0 = `hand:${handWork.id}:0`;
+  const land = [
+    // [name, the hash (as landing.ts makes it, or the key itself), the call it shows, cold start]
+    ['ask', landing({ id: `cp:${cpOf('ask').id}`, kind: 'ask', project: { id: 'garden-planner' }, session: { surfaceId: cpOf('ask').surfaceId }, checkpoint: { id: cpOf('ask').id, kind: 'ask' } }).hash, `cp:${cpOf('ask').id}`, false],
+    ['pick', landing({ id: `cp:${cpOf('pick').id}`, kind: 'pick', checkpoint: { id: cpOf('pick').id, kind: 'pick' } }).hash, `cp:${cpOf('pick').id}`, true],
+    ['approve', landing({ id: `cp:${cpOf('approve').id}`, kind: 'approve', checkpoint: { id: cpOf('approve').id, kind: 'approve' } }).hash, `cp:${cpOf('approve').id}`, false],
+    ['gate', landing({ id: 'gate:x', kind: 'gate', project: { id: gateWork.project } }).hash, `gate:${gateWork.id}`, true],
+    ['session_question', landing({ id: 's:jump-game', kind: 'question', project: { id: 'jump-game' }, session: { surfaceId: row('jump-game').surfaceId } }).hash, `s:${row('jump-game').key}`, false],
+    ['dialog', landing({ id: 's:site-builder', kind: 'permission', project: { id: 'site-builder' }, session: { surfaceId: row('site-builder').surfaceId } }).hash, `s:${row('site-builder').key}`, false],
+    ['by_hand', `#/desk/${encodeURIComponent(handKey0)}`, handKey0, false],
+  ];
+  for (const [name, hash, want, cold] of land) {
+    let pg = p, cx = null;
+    if (cold) ({ c: cx, p: pg } = await opened(412, 915, hash, null, '#dk .dk1 [data-dk-card]'));
+    else {
+      // As board.ts does it: the board already open on another destination (a warm tap).
+      await p.evaluate(() => { document.querySelector('#bnav [data-pnav="ideas"]').click(); });
+      await sleep(300);
+      await p.evaluate((h) => { location.hash = h; }, hash);
+    }
+    const g = (await until(async () => { const x = await oneAt(pg); return x && x.key === want ? x : null; }, 8000)) || (await oneAt(pg));
+    check(`alert_${name}_shows_its_call_alone`, aloneOk(g, want), `${hash} -> ${JSON.stringify(g)}`);
+    if (name === 'ask' || name === 'pick') {
+      await shot(pg, `one-412-${name}`);
+      const f = await fit(pg);
+      check(`one_${name}_nothing_cut_at_412`, f.scroll <= f.W && !f.bad.length && (await bandCut(pg)).every((x) => !x.bad.length), JSON.stringify(f));
+    }
+    if (cx) await cx.close();
   }
-  // A cold start on the link: the board loaded with it.
+  // The Desk tab: the Desk at its top (and the next landing still opens its call alone).
+  await p.evaluate(() => window.scrollTo(0, 300));
+  await p.tap('#bnav [data-pnav="desk"]');
+  const viaTab = await until(async () => { const d = await deskBack(p); return d.desk ? d : null; }, 5000);
+  check('desk_tab_returns_to_the_desk_top', !!viaTab && viaTab.cards === nCalls && viaTab.y === 0 && viaTab.nav === 'desk' && viaTab.hash === '#/desk' && viaTab.bar, JSON.stringify(viaTab));
+  // At 360 wide: a pick alone, nothing cut (the band rule).
   {
-    const { c, p: pc } = await opened(412, 915, landing(deep[2][1]).hash);
-    const got = await until(() => pc.evaluate(() => (document.querySelector('#dk .dk-focus') || {}).dataset?.dkCard || null), 8000);
-    check('alert_link_cold_start_lands', got === `gate:${gateWork.id}`, String(got));
+    const { c, p: p360 } = await opened(360, 800, landing({ id: `cp:${cpOf('pick').id}`, checkpoint: { id: cpOf('pick').id, kind: 'pick' } }).hash, null, '#dk .dk1 [data-dk-card]');
+    await sleep(400);
+    const f = await fit(p360);
+    const b = await bandCut(p360);
+    check('one_pick_nothing_cut_at_360', f.scroll <= f.W && !f.bad.length && b.length === 1 && b.every((x) => !x.bad.length), JSON.stringify({ f, b }));
+    await shot(p360, 'one-360-pick');
+    await c.close();
+  }
+  // Unfolded (750 wide, the board's wide layout, no phone bar): the call alone with its own head.
+  {
+    const { c, p: pu } = await opened(750, 800, land[0][1], null, '#dk .dk1 [data-dk-card]');
+    const h = await pu.evaluate(() => { const hw = document.querySelector('#dk .dk1-hw'); const r = hw && hw.getBoundingClientRect(); return hw ? { shown: r.height > 0, words: hw.innerText.replace(/\s+/g, ' ').trim(), next: !!hw.querySelector('.dk1-next'), cards: document.querySelectorAll('#dk [data-dk-card]').length, scroll: document.documentElement.scrollWidth, W: document.documentElement.clientWidth } : null; });
+    check('one_unfolded_has_its_own_head', !!h && h.shown && h.words === `${T('pdesk.oneDesk')} ${nOf(1, nCalls)}` && h.next && h.cards === 1 && h.scroll <= h.W, JSON.stringify(h));
+    await shot(pu, 'one-750-ask');
+    await pu.tap('#dk .dk1-hw .dk1-back');
+    const d = await until(async () => { const x = await deskBack(pu); return x.desk ? x : null; }, 5000);
+    check('one_unfolded_back_to_the_desk', !!d && d.cards === nCalls && d.y === 0, JSON.stringify(d));
+    await c.close();
+  }
+  // Its end: the line under the card --dk-end over the bottom bar, nothing more to scroll (a short screen, so it scrolls).
+  {
+    const { c, p: ps } = await opened(412, 480, landing({ id: `cp:${cpOf('pick').id}`, checkpoint: { id: cpOf('pick').id, kind: 'pick' } }).hash, null, '#dk .dk1 [data-dk-card]');
+    const e = await endGap(ps, '#dk .dk1', '#bnav');
+    check('one_end_gap_32', endGapAt(e) && e.what === T('pdesk.oneHint'), JSON.stringify(e));
+    await c.close();
+  }
+  // Walking and answering, on a page of its own whose answers are taken at the page (the hub keeps every call).
+  {
+    const { c, p: pw2 } = await opened(412, 915, land[0][1], null, '#dk .dk1 [data-dk-card]');
+    const faked = [];
+    await pw2.route(/\/api\/(checkpoints\/answer|works\/answer|works\/prove|desk\/reply|desk\/draft)$/, (r) => { faked.push(new URL(r.request().url()).pathname); r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+    const walk = [...order.slice(order.indexOf(land[0][2])), ...order.slice(0, order.indexOf(land[0][2]))];
+    // The next arrow: the Desk's calls in its order from the ask on, round to the ones before it, then the ask again.
+    const seen = [];
+    for (let k = 0; k < nCalls; k++) {
+      const g = await oneAt(pw2);
+      seen.push(`${g && g.key}|${g && g.n}`);
+      await pw2.tap('#pbar .dk1-next');
+      await until(async () => { const x = await oneAt(pw2); return x && x.key !== (g && g.key) ? x : null; }, 4000);
+    }
+    const again = await oneAt(pw2);
+    const wantSeen = walk.map((k, i) => `${k}|${nOf(i + 1, nCalls)}`);
+    check('next_arrow_walks_the_calls_in_order', JSON.stringify(seen) === JSON.stringify(wantSeen) && again && again.key === walk[0] && again.n === nOf(1, nCalls) && again.y === 0, JSON.stringify({ seen, wantSeen, again: again && again.key }));
+    // A tap on the card's text opens its chat; Back returns to this call alone.
+    await pw2.tap('#dk .dk1 [data-dk-card] .dk-q');
+    const inChat = await until(() => pw2.evaluate(() => !document.getElementById('dk-chat').hidden && document.getElementById('dk').hidden), 5000);
+    await pw2.evaluate(() => window.ravenryBack());
+    const backOne = await until(async () => { const x = await oneAt(pw2); return x && x.key === walk[0] ? x : null; }, 5000);
+    check('text_tap_chat_back_returns_to_the_call_alone', !!inChat && !!backOne && backOne.n === nOf(1, nCalls) && backOne.cards === 1, JSON.stringify(backOne));
+    // Answered: the next call opens in its place, the count one less, what was sent said.
+    await pw2.tap('#dk .dk1 .i-row[data-dk="choice"][data-k="1"]');
+    const nextUp = await until(async () => { const x = await oneAt(pw2); return x && x.key === walk[1] ? x : null; }, 6000);
+    const toastSaid = await pw2.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.innerText : ''; });
+    check('answering_opens_the_next_call', !!nextUp && nextUp.n === nOf(1, nCalls - 1) && nextUp.cards === 1 && !nextUp.said && nextUp.badge === String(nCalls - 1) && toastSaid.includes(T('pdesk.sent', { what: ASK.options[1] })), JSON.stringify({ nextUp, toastSaid }));
+    await shot(pw2, 'one-412-next-after-answer');
+    // A notification for that call now (answered here; its close missed): "Already answered", the next call under it.
+    const firstLeft = order.find((k) => k !== walk[0]);
+    await pw2.evaluate((h) => { location.hash = h; }, land[0][1]);
+    const gone = await until(async () => { const x = await oneAt(pw2); return x && x.said ? x : null; }, 6000);
+    check('answered_key_says_already_answered', !!gone && gone.said === T('pdesk.oneAnswered') && gone.key === firstLeft && gone.n === nOf(1, nCalls - 1) && gone.cards === 1, JSON.stringify({ gone, firstLeft }));
+    await shot(pw2, 'one-412-already-answered');
+    // Every call answered from here, one after the other: then "Nothing else needs you", with Back to the Desk.
+    const answeredKeys = [walk[0]];
+    for (let k = 1; k < nCalls; k++) {
+      const g = await oneAt(pw2);
+      if (!g || !g.key) break;
+      answeredKeys.push(g.key);
+      const how = await pw2.evaluate(() => {
+        const card = document.querySelector('#dk .dk1 [data-dk-card]');
+        const b = card.querySelector('.i-row[data-dk="choice"], .i-row[data-dk="pick"], .i-row[data-dk="approve"], .i-row[data-dk="gate"], .i-row[data-dk="reply"], .i-row[data-dk="draft-send"], [data-dk="prove"][data-dk-v="proven"]');
+        if (b) { b.setAttribute('data-one-tap', '1'); return 'tap'; }
+        return card.querySelector('.dk-say textarea') ? 'type' : 'none';
+      });
+      if (how === 'tap') await pw2.tap('[data-one-tap="1"]');
+      else if (how === 'type') { await pw2.tap('#dk .dk1 .dk-say textarea'); await pw2.keyboard.type('Go on'); await pw2.keyboard.press('Enter'); }
+      await until(async () => { const x = await oneAt(pw2); return x && x.key !== g.key ? x : null; }, 6000);
+    }
+    const end = await oneAt(pw2);
+    check('last_shows_nothing_else_needs_you', !!end && !end.key && end.end === T('pdesk.oneDone') && end.endBack === T('desk.backToDesk') && !end.n && !end.next && end.badge === '' && new Set(answeredKeys).size === nCalls && faked.length >= nCalls, JSON.stringify({ end, answered: answeredKeys.length, faked: faked.length }));
+    await shot(pw2, 'one-412-nothing-else');
+    await pw2.tap('#dk .dk1-end .dk1-desk');
+    const d = await until(async () => { const x = await deskBack(pw2); return x.desk ? x : null; }, 5000);
+    check('nothing_else_back_to_the_desk', !!d && d.y === 0 && d.hash === '#/desk' && d.cards === 0, JSON.stringify(d));
+    await c.close();
+  }
+  // Android's Back and "< Desk": the Desk at its top.
+  for (const [name, how] of [['android_back', (pg) => pg.evaluate(() => window.ravenryBack())], ['desk_link', (pg) => pg.tap('#pbar .dk1-back')]]) {
+    const { c, p: pb } = await opened(412, 915, land[2][1], null, '#dk .dk1 [data-dk-card]');
+    await pb.evaluate(() => window.scrollTo(0, 200));
+    await how(pb);
+    const d = await until(async () => { const x = await deskBack(pb); return x.desk ? x : null; }, 5000);
+    check(`${name}_returns_to_the_desk_top`, !!d && d.cards === nCalls && d.y === 0 && d.nav === 'desk' && d.hash === '#/desk' && d.bar, JSON.stringify(d));
     await c.close();
   }
 
@@ -701,10 +828,16 @@ try {
   check('count_goes_down', leftOk && left.lines === (ga && ga.status === 200 ? 9 : 8), JSON.stringify(left));
   await p.evaluate(() => window.scrollTo(0, 0));
   await shot(p, 'desk-412-answered');
-  // A notification for a call answered already (its close missed): the Desk says so.
+  // A notification for a call answered already (its close missed): "Already answered", with what is left (the
+  // gate's session when its answer did not reach it), else "Nothing else needs you"; then the Desk tab, the Desk.
   await p.evaluate((h) => { location.hash = h; }, landing({ id: `cp:${pick.id}`, checkpoint: { id: pick.id, kind: 'pick' } }).hash);
-  const said = await until(() => p.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.innerText : null; }), 6000);
-  check('alert_for_an_answered_call_says_so', (said || '').includes(T('pdesk.answeredAlready')), said);
+  const said = await until(async () => { const x = await oneAt(p); return x && x.said ? x : null; }, 6000);
+  // What is left on the board by now (a session that asked meanwhile too): its first call alone, counted of the badge's number.
+  const leftN = said ? Number(said.badge || 0) : -1;
+  check('alert_for_an_answered_call_says_so', !!said && said.said === T('pdesk.oneAnswered') && (said.key ? said.cards === 1 && said.hint === T('pdesk.oneHint') && said.n === (leftN === 1 ? T('pdesk.oneOnly') : nOf(1, leftN)) : said.end === T('pdesk.oneDone')), JSON.stringify(said));
+  await shot(p, 'one-412-answered-elsewhere');
+  await p.tap('#bnav [data-pnav="desk"]');
+  await until(async () => (await deskBack(p)).desk, 5000);
 
   // ---------------------------------------------------------------- Accept, then Reopen
   await p.evaluate(() => document.getElementById('dk-accept').scrollIntoView());

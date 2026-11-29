@@ -1429,7 +1429,26 @@ body.iph-on{overflow:hidden}
 /* A call (the cards picture I, with the reply box D): a band leads (its kind in orange, its piece of work's progress,
    how long it waited, the plan's steps as a bar), then the project the bold headline, its title the grey line under it. */
 .dk-card{background:var(--sheet);border-radius:16px;box-shadow:inset 0 0 0 1px var(--sheet-ring);padding:0;display:flex;flex-direction:column;gap:0;min-width:0;overflow:hidden}
-.dk-card.dk-focus{box-shadow:inset 0 0 0 2px var(--you),0 0 0 4px var(--you-t)}
+/* A notification's call alone (public/desk-view.js oneHtml; the notification picture A, picked 2026-11-29): the card
+   full width as on the Desk, the line under it; the bar "< Desk", "1 of 9 calls" and the next call's arrow (the
+   phone's top bar, or its own head at the board's wide width); with no call left, "Nothing else needs you". */
+/* Its end: the line under the card --dk-end over the bottom bar (the Desk's own 24 px under it counted). */
+.dk1{display:flex;flex-direction:column;gap:12px;padding:14px 12px calc(var(--dk-end) - 24px);min-width:0}
+.dk1-hw{display:flex;align-items:center;gap:8px;min-height:56px;box-shadow:0 1px 0 var(--sep);margin:-14px -12px 2px;padding:0 10px 0 4px}
+.dk1-back{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:2px;color:var(--work);font-weight:600;font-size:17px;height:44px;padding:0 8px 0 4px;cursor:pointer;flex:none;-webkit-tap-highlight-color:transparent}
+.dk1-n{margin-left:auto;color:var(--tx2);font-size:14.5px;font-weight:500;white-space:nowrap}
+.dk1-next{all:unset;box-sizing:border-box;width:40px;height:40px;border-radius:20px;background:var(--card);color:var(--tx);display:grid;place-items:center;flex:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.dk1-back:active,.dk1-next:active{opacity:.6}
+.dk1-back:focus-visible,.dk1-next:focus-visible,.dk1-desk:focus-visible{outline:2px solid var(--work);outline-offset:2px}
+.dk1-hint{margin:2px 0 0;text-align:center;color:var(--tx3);font-size:13.5px;line-height:1.35}
+.dk1-said{display:flex;align-items:center;gap:8px;margin:0 4px;color:var(--tx2);font-size:14px;font-weight:600}
+.dk1-said .m{display:inline-flex;color:var(--ok)}
+.dk1-end{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:40px 16px 0}
+.dk1-end .m{width:48px;height:48px;border-radius:24px;background:rgba(48,209,88,.13);color:var(--ok);display:grid;place-items:center}
+.dk1-end .m svg{width:22px;height:22px}
+.dk1-end .h{margin:0;font-size:19px;font-weight:700;color:var(--tx)}
+.dk1-desk{all:unset;box-sizing:border-box;margin-top:6px;height:46px;padding:0 22px;border-radius:12px;background:var(--work);color:#fff;font-size:15.5px;font-weight:600;display:inline-flex;align-items:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.dk1-desk:active{opacity:.75}
 .dk-hd{display:flex;align-items:flex-start;gap:8px;min-width:0}
 [data-dk-chat] :is(.i-lead,.dk-hd,.dk-q,.dk-note,.dk-warn,.dk-cmd,.dk-draft,.dk-back,.dk-reply,.dk-chk,.dk-wo,.dk-foot>span){cursor:pointer;-webkit-tap-highlight-color:transparent}
 .dk-hd .who{flex:1;min-width:0}
@@ -1715,6 +1734,9 @@ body.iph-on{overflow:hidden}
   .ch-hw{display:none}
   /* A chat's bar (back, the session, Trace) stays at the top while it scrolls. */
   .mc.dk-on.pn-sub #pbar{position:sticky;top:0;z-index:15;background:var(--win)}
+  /* The call alone: its bar is the phone's top bar ("< Desk", the counter, the arrow) over a separator line. */
+  #pbar.one{padding:0 12px 0 4px;gap:8px;box-shadow:0 1px 0 var(--sep)}
+  .dk1-hw{display:none}
   /* A Trace's state line stays just under its bar. */
   .mc.dk-on.pn-sub .tr-top{top:64px}
   .ch-foot{bottom:calc(80px + env(safe-area-inset-bottom, 0px))}

@@ -169,6 +169,47 @@ app_pick_opens_compare for every picture), no "See them whole"
 (no_see_them_whole), the field growing and its arrow waking, no outline,
 words on one line, and typing kept across board refreshes.
 
+### A notification opens its call alone
+
+A tap on a call's notification (its body, or **Open**, or a pick's
+**Compare**) shows that call alone on the Desk, full width, answered in
+place (the notification picture A, picked 2026-11-29 after "On phone
+opening the notification opens the desk instead of showing the full card
+directly"; `hub/public/desk-view.js` oneWalk, oneStep, oneHtml; `app.js`
+renderDesk). The landing is still `#/desk/<key>`
+(`apps/phone/src/landing.ts`; `focusKey` finds the call a session's or a
+project's key stands for), so the app needs no new build; a secret still
+opens the app's own screen.
+
+- **The bar**: "< Desk" (blue) back to the Desk, "1 of 9 calls" and a
+  round arrow to the next call. The count is the board's real count (the
+  bottom bar's badge); the walk is the Desk's calls in its order (newest
+  first) from the call landed on, round to the ones before it, so the call
+  a notification opened is always 1. With one call: "The only call", no
+  arrow. At the board's wide width (a phone unfolded) the same bar heads
+  the page.
+- **The card** is the Desk's (design I, the reply box D), every control
+  doing what it does there; a tap on its text opens its chat, and Back
+  from that chat comes back to the call alone. Under it: "Answer it and
+  the next call opens here."
+- **Answered**, what was sent is said in a toast and the next call of the
+  walk opens in its place (the count one less); after the last, "Nothing
+  else needs you" with **Back to the Desk**. A call that comes meanwhile
+  joins the end of the walk.
+- **A call answered already** (its notification's close missed, or
+  answered on the Mac while it was shown): "Already answered" over the
+  next call, else over "Nothing else needs you".
+- "< Desk", Android's Back and the Desk tab in the bottom bar all open the
+  Desk at its top.
+
+`apps/phone/tools/desk-web-check.mjs` checks it for an ask, a pick, an
+approve, a plan gate, a session's question, a dialog and a check by hand
+(alert_*_shows_its_call_alone), the next arrow (next_arrow_walks_the_calls_in_order),
+answering (answering_opens_the_next_call, last_shows_nothing_else_needs_you),
+"Already answered" (answered_key_says_already_answered,
+alert_for_an_answered_call_says_so), the ways back, nothing cut at 412,
+360 and 750, and its end --dk-end over the bottom bar (one_end_gap_32).
+
 ### Trace on the phone
 
 What a session did, read only (the trace picture A, picked 2026-11-28,
@@ -1148,7 +1189,7 @@ fit, it shows the first ones and **Open**.
 | `approve` | `ravenry approve` | **Run** (`run`, fingerprint first), **Refuse** (`refuse`), **Open** (`open`) | none |
 | `secret` | `ravenry secret` | **Type it** (`open`), **Not now** (`decline`) | **none**, ever: a secret is never typed into a notification |
 | `drive` | an agent typed into, closed, restarted or changed the test conditions of a pane it did not start (`checkpoint.drive.action`: `input`, `close`, `restart`, `override`), and waits | **Allow once** (`allow:once`, fingerprint first), **This session** (`allow:session`, fingerprint first), **Refuse** (`refuse`) | none |
-| `pick` | `ravenry pick` (2 to 4 variants) | the shade shows **Compare** (`open`, the app's swipe screen) and **Not now** (`later`: the alert goes, nothing is sent, the agent keeps waiting), whatever the message lists; `pick:<i>` per variant label still answers when a message's action asks for it | none: the region and the note ("this, but...") are in the app |
+| `pick` | `ravenry pick` (2 to 4 variants) | the shade shows **Compare** (`open`: the pick alone on the board's Desk, a tap on a picture opening it large) and **Not now** (`later`: the alert goes, nothing is sent, the agent keeps waiting), whatever the message lists; `pick:<i>` per variant label still answers when a message's action asks for it | none: the region and the note ("this, but...") are in the app |
 | `permission` | the assistant's own permission menu | its answers, `quick:<n>` (Yes, Yes always, No) | none |
 | `question` | the assistant asked in the session | its quick answers, `quick:<n>`, at most two | **Reply** |
 | `handback` | the session handed back | **Open** | **Reply** |
@@ -1178,7 +1219,7 @@ What each action does, as the device, on the phone port:
 | `later` | nothing: the alert leaves the shade |
 | `quick:<n>` | `POST /api/send { projectId, surfaceId, choice: n }`; an answer the screen gave no number carries its `text` on the action, and sends `{ projectId, surfaceId, text }` instead |
 | the reply of a session | `POST /api/send { projectId, surfaceId, text }` |
-| `open` | opens the app on that call's card in the board's Desk (`#/desk/<key>`, `apps/phone/src/landing.ts`), ringed; a secret on its own screen |
+| `open` | opens the app on that call alone on the board's Desk (`#/desk/<key>`, `apps/phone/src/landing.ts`; "A notification opens its call alone" above); a secret on its own screen |
 
 **Run always asks for a fingerprint**, from the shade and in the app, and
 cannot be turned off. So do **Allow once** and **This session** on a

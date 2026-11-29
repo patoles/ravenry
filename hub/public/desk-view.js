@@ -145,6 +145,74 @@ export function focusKey(model, want) {
   return null;
 }
 
+// ------------------------------------------------------------ a call alone (a notification's tap)
+// The notification picture A (picked 2026-11-29, after "On phone opening
+// the notification opens the desk instead of showing the full card
+// directly"): a notification's link (#/desk/<key>) shows its call alone,
+// full width, answered in place. The walk: the Desk's calls in its order
+// (newest first) from the call landed on, round to the ones before it; the
+// counter its place in that walk of the board's real count. Answered (here
+// or elsewhere), the call after it opens in its place; after the last,
+// "Nothing else needs you". A call that comes meanwhile joins the walk's end.
+
+/** The walk from a landing: the Desk's calls from `key` on, then the ones before it. */
+export function oneWalk(m, key) {
+  const keys = m.calls.map((c) => c.key);
+  const i = keys.indexOf(key);
+  return i < 0 ? keys : [...keys.slice(i), ...keys.slice(0, i)];
+}
+
+/**
+ * The call-alone view against the Desk now: `one` is { key, walk, note }
+ * (note 'answered': the call landed on, or the one shown, was answered
+ * elsewhere). Returns the same shape with `i` (the place in the walk) and
+ * `moved` (the call shown changed). `sent`: the answers sent from here, so
+ * a call answered here moves on without "Already answered".
+ */
+export function oneStep(m, one, sent = {}) {
+  const live = m.calls.map((c) => c.key);
+  const kept = one.walk.filter((k) => live.includes(k));
+  const walk = [...kept, ...live.filter((k) => !one.walk.includes(k))];
+  let { key, note } = one;
+  let moved = false;
+  if (key && !live.includes(key)) {
+    // Gone: the call after it in the walk takes its place (round to the first when it was the last).
+    const at = one.walk.indexOf(key);
+    const j = (at < 0 ? [] : one.walk.slice(0, at)).filter((k) => live.includes(k)).length;
+    note = sent[key] ? null : 'answered';
+    key = walk.length ? walk[j < walk.length ? j : 0] : null;
+    moved = true;
+  } else if (!key && walk.length) {
+    // A call came after the last: it opens here.
+    key = walk[0];
+    note = null;
+    moved = true;
+  }
+  return { key, walk, note, i: key ? walk.indexOf(key) : -1, moved };
+}
+
+const chevL = '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6"/></svg>';
+const chevR = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4l6 6-6 6"/></svg>';
+
+/** The call-alone view's bar: "< Desk" back to the Desk, "1 of 9 calls", the next call's arrow. `back`: the back control's attributes. */
+export function oneBarHtml(one, o, back = 'data-dk="one-desk"') {
+  const { t } = o;
+  const n = one.walk.length;
+  const count = one.key && n > 1 ? `<span class="dk1-n">${esc(t('pdesk.oneOf', { n: one.i + 1, of: n }))}</span><button class="dk1-next" data-dk="one-next" aria-label="${esc(t('pdesk.oneNext'))}">${chevR}</button>` : one.key ? `<span class="dk1-n">${esc(t('pdesk.oneOnly'))}</span>` : '';
+  return `<button class="dk1-back" ${back} aria-label="${esc(t('desk.backToDesk'))}">${chevL}<span>${esc(t('pdesk.oneDesk'))}</span></button>${count}`;
+}
+
+/** The call alone: its card (as on the Desk), the line under it; or, with no call left, "Nothing else needs you". */
+export function oneHtml(m, one, o) {
+  const { t } = o;
+  const said = one.note === 'answered' ? `<p class="dk1-said"><span class="m">${DI.check}</span>${esc(t('pdesk.oneAnswered'))}</p>` : '';
+  const x = one.key ? m.calls.find((c) => c.key === one.key) : null;
+  const body = x
+    ? `${callCard(x, o)}<p class="dk1-hint">${esc(t('pdesk.oneHint'))}</p>`
+    : `<div class="dk1-end"><span class="m">${DI.check}</span><p class="h">${esc(t('pdesk.oneDone'))}</p><button class="dk1-desk" data-dk="one-desk">${esc(t('desk.backToDesk'))}</button></div>`;
+  return `<div class="dk1" data-dk1="${esc(one.key || '')}"><div class="dk1-hw">${oneBarHtml(one, o)}</div>${said}${body}</div>`;
+}
+
 // ------------------------------------------------------------ Markdown
 
 const inline = (s) => esc(s)
@@ -212,7 +280,7 @@ const n1 = (t, n, one, many) => t(n === 1 ? one : many, { n });
  * The Desk's body: the count chips (each jumps to its section), then Your
  * calls, Ready to accept (with today's accepted ones, Reopen), Moving and
  * Waiting on others. `o`: { t, now, inApp, busy (a Set of keys being sent),
- * drafts ({ [field key]: words }), focus (a call's key, ringed) }.
+ * drafts ({ [field key]: words }) }.
  */
 export function deskHtml(m, o) {
   const { t } = o;
@@ -438,11 +506,10 @@ ${rows([row(`data-dk="draft-send" data-dk-key="${K}"`, t('desk.draftSend'), { ke
       foot = `<span></span>${r.program ? '' : `<button class="dk-lk" data-dk="chat" data-dk-key="${K}" data-dk-last="1">${esc(t('pdesk.readInChat'))}</button>`}`;
     }
   }
-  const ring = o.focus === x.key ? ' dk-focus' : '';
   const chat = chatKeyOf(x);
   const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}</div>${x.title ? `<div class="dk-ttl">${esc(x.title)}</div>` : ''}</div></div>`;
   const footer = foot && foot !== '<span></span>' ? `<div class="dk-foot">${foot}</div>` : '';
-  return `<article class="dk-card${ring}" data-dk-card="${K}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${callLead(x, o)}<div class="i-in">${head}${body}${say}${footer}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div></article>`;
+  return `<article class="dk-card" data-dk-card="${K}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${callLead(x, o)}<div class="i-in">${head}${body}${say}${footer}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div></article>`;
 }
 
 /** A call answered from here: one quiet line, what was sent. */
