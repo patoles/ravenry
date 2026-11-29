@@ -1188,7 +1188,7 @@ ${o.source || o.updatedAt ? `<div class="card-r t2" style="font-size: 12px">${es
   // Hand-backs
   const tl = s && !(s.surfaceId === p.primary) ? [] : p.timeline.slice();
   const hr = p.handoffRecent;
-  if (hr && (!s || s.surfaceId === p.primary || s.sessionId === hr.sessionId)) tl.unshift({ at: hr.resumedAt, text: `Clean point after the task. Hand-off written to ${hr.fileName}, and a fresh session read it and carried on.` });
+  if (hr && (!s || s.surfaceId === p.primary || s.sessionId === hr.sessionId)) tl.unshift({ at: hr.resumedAt, text: `Clean point after the task. Hand-off written to ${hr.fileName}, and a fresh session read it and carried on.${hr.oldEndedAt ? ' The old session was closed.' : ''}` });
   // A brief's hand-off: the hub's line, two lines at most (hub/server/handoffline.mjs); a press shows the
   // entry whole (the board has no brief page), "›" turning down, and again its line.
   const hoRow = (x) => {
@@ -2400,11 +2400,18 @@ function handoffCard(p, s) {
       line = `Hand-off written to ${name}. ${h.resumeError}`;
       if (h.resumeQuestion) notes.push(`Its tab asks: "${h.resumeQuestion}". Ravenry never answers that for you.`);
     }
+      notes.push('This session stays open.');
     else if (h.autoStart) line = `Hand-off written to ${name}. Opening a fresh session in this workspace.`;
     else line = `Hand-off written to ${name}. Start the fresh session when you are ready.`;
   } else {
     const d = parseT(h.resumedAt);
-    line = `Handed off cleanly. A fresh session started from ${name}${d ? ' at ' + clock(d, true) : ''}${h.resumeSurfaceRef ? ' (' + h.resumeSurfaceRef + ')' : ''}.`;
+    const from = `from ${name}${d ? ' at ' + clock(d, true) : ''}${h.resumeSurfaceRef ? ' (' + h.resumeSurfaceRef + ')' : ''}`;
+    // Once the fresh session has started, this one is ended and its tab
+    // closed (hub/docs/HANDOFF.md); else why it stays open, or what it waits for.
+    if (h.oldEndedAt) line = `Handed off, ended. A fresh session picked it up ${from}, and the old one was closed.`;
+    else line = `Handed off cleanly. A fresh session started ${from}.`;
+    if (h.oldKept) notes.push(`The old session stays open: ${h.oldKept}.`);
+    else if (h.oldWaits) notes.push(h.oldWaits);
   }
   const checks = h.checks.map((k) => `<span style="display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: ${k.ok ? 'var(--tx)' : 'var(--tx2)'}"><span class="dot" style="${k.ok ? 'background:var(--ok)' : 'border:1.5px solid var(--idle)'}; width: 14px; height: 14px"><svg width="8" height="8" viewBox="0 0 10 10" aria-hidden="true"><path d="${k.ok ? CHECK : ''}" stroke="#FFFFFF" stroke-width="2" fill="none"></path></svg></span>${esc(k.label)}<span class="sr-only">: ${k.ok ? 'yes' : 'not yet'}</span></span>`).join('');
   return `<div class="card" role="status" style="padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px">
