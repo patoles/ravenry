@@ -1244,7 +1244,9 @@ if (DESK) {
     // Give it a done-when: one line typed into the session, asking it to draft its checks (then Write them myself on reel-maker).
     { name: 'desk_done_when_ask_reached_its_session', ok: (deskSent['reel-maker']?.sent || []).length >= 3 && DESK_ASK.test(deskSent['reel-maker'].sent[2]) && DESK_ASK.test((deskSent['chord-lab']?.sent || [])[0] || ''), detail: JSON.stringify({ reel: deskSent['reel-maker'], chord: deskSent['chord-lab'] }) },
     // Its chat's reply field (SelfTestDeskChat.swift deskChatSend): typed into it, after the rest.
-    { name: 'desk_chat_tab_message_reached_its_session', ok: JSON.stringify((deskSent['reel-maker']?.sent || []).slice(3)) === JSON.stringify(['Keep the fade, and send me the cut']), detail: JSON.stringify(deskSent['reel-maker']) },
+    { name: 'desk_chat_tab_message_reached_its_session', ok: JSON.stringify((deskSent['reel-maker']?.sent || []).slice(3, 4)) === JSON.stringify(['Keep the fade, and send me the cut']), detail: JSON.stringify(deskSent['reel-maker']) },
+    // Talk's Start it (SelfTestDeskTalk.swift): the piece of work the talk made in reel-maker, its start words typed into that session at its prompt, after the chat's.
+    { name: 'talk_start_words_reached_its_session', ok: (deskSent['reel-maker']?.sent || []).length === 5 && (deskSent['reel-maker'].sent[4] || '').startsWith('Run the plan "New work starts in its own worktree" in BRIEF.md'), detail: JSON.stringify((deskSent['reel-maker']?.sent || []).slice(4)).slice(0, 300) },
     // The proofs, written before the app started (SelfTestDeskProofs.swift draws and answers them).
     { name: 'desk_proof_records_from_checker_panes', ok: Object.values(DESK_P.out).every((x) => /EXIT 0/.test(x)) && /is proven/.test(DESK_P.out['weather-widget:1']) && /is failed/.test(DESK_P.out['paper-boat:2']) && /is unproven/.test(DESK_P.out['notes-app:1']), detail: JSON.stringify(DESK_P.out) },
     { name: 'desk_proof_refused_from_a_pane_checking_nothing', ok: /EXIT 1/.test(DESK_P.stray) && /This pane checks no piece of work/.test(DESK_P.stray), detail: DESK_P.stray },

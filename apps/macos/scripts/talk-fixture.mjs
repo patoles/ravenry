@@ -2,8 +2,8 @@
 // (SelfTestDeskTalk.swift). No model ever runs: the lead's Claude Code is the
 // stand-in hub/tools/fake-talk-lead.mjs, behind a sh wrapper, with a script:
 // the person's three messages of the picture A, each answered with its words
-// and marked as the picture has it (Decided, Became work in notes-app, Still
-// open), with `ravenry talk note` from the lead's turn, as a real lead does.
+// and marked as the picture has it (Decided, Became work in reel-maker, whose
+// session sits at its prompt so Start it can reach it, Still open), with `ravenry talk note` from the lead's turn, as a real lead does.
 //
 //   talkStandIn(tmp)  the stand-in; its env for the board (RAVENRY_TALK_CLAUDE)
 //                     and its folder
@@ -24,7 +24,7 @@ export const TALK_SCRIPT = [
   { when: 'when main has changes in the way', reply: 'Refuse it, and name the files git lists. Accept merges exactly the proven commit, fast-forward when it can, else a merge commit, so nothing is ever half merged.',
     marks: [{ kind: 'decided', text: 'Accept is refused while the main tree has changes in its way, and it names the files.' }] },
   { when: 'new work in its own worktree', reply: 'Yes, as you decided. sessionstart.mjs already has the worktree path: it needs the default turned on and the Desk saying where the work runs. I made it a piece of work, with no done-when yet.',
-    marks: [{ kind: 'work', project: 'notes-app', title: 'New work starts in its own worktree', text: 'New work starts in its own worktree: turn the default on, and the Desk says where the work runs.' }] },
+    marks: [{ kind: 'work', project: 'reel-maker', title: 'New work starts in its own worktree', text: 'New work starts in its own worktree: turn the default on, and the Desk says where the work runs.' }] },
   { when: 'touch the same files', reply: 'The second Accept. Its proof was made on a base that has moved since. Either check it again on the new base, or refuse it until it is. That one is your call.',
     marks: [{ kind: 'open', text: 'Two pieces of work on the same files: check the second again on the new base, or refuse its Accept?' }] },
 ];

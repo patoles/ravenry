@@ -365,7 +365,9 @@ final class DeskTalkPage: Box {
                     let tag = fixedLabel(DeskTalkPage.word(k), Fonts.pt(12, .semibold), DeskTalkPage.tone(k))
                     tag.widthAnchor.constraint(equalToConstant: 92).isActive = true
                     // Its words whole, wrapped; "Saved as a decision" under them.
-                    let words = vstack([struckLabel(i, 13.5, maxW: min(w, 760) - 120), i["saved"] is [String: Any] ? fixedLabel("\u{2713} " + t("talk.savedAsDecision"), Fonts.pt(12), "ok") : nil], spacing: 3)
+                    // A piece of work: its project first, the headline, as on every Desk line.
+                    let project = (i["work"] as? [String: Any])?["projectName"] as? String
+                    let words = vstack([project.map { fixedLabel($0, Fonts.pt(13.5, .bold), "tx") }, struckLabel(i, 13.5, maxW: min(w, 760) - 120), i["saved"] is [String: Any] ? fixedLabel("\u{2713} " + t("talk.savedAsDecision"), Fonts.pt(12), "ok") : nil], spacing: 3)
                     for v in words.arrangedSubviews { words.constraints.filter { $0.firstItem === v && $0.firstAttribute == .width && $0.secondItem === words }.forEach { $0.isActive = false } }
                     let h = hstack([tag, words, spring()], spacing: 10)
                     h.alignment = .firstBaseline
@@ -482,7 +484,8 @@ final class DeskTalkPage: Box {
     // MARK: what came out
 
     private func sideRows() -> [NSView] {
-        var out: [NSView] = [vstack([fixedLabel(t("talk.cameOut"), Fonts.pt(17, .bold), "tx"), DK.text(t("talk.cameOutSub"), 12.5, "tx2")], spacing: 4)]
+        // With no talk open, nothing came out yet: only Who is on what (the past talks' outcomes are in the thread's place).
+        var out: [NSView] = open ? [vstack([fixedLabel(t("talk.cameOut"), Fonts.pt(17, .bold), "tx"), DK.text(t("talk.cameOutSub"), 12.5, "tx2")], spacing: 4)] : []
         let kinds = ["decided", "work", "open"]
         if open && items.isEmpty { out.append(DK.text(t("talk.nothingYet"), 13, "tx3")) }
         for k in kinds {
@@ -526,13 +529,22 @@ final class DeskTalkPage: Box {
             let working = w?.working ?? false
             v.append(DK.leadRow(working ? DK.live(8) : DeskTalkPage.dot(TalkColor.other, 8), project: project, title: struck ? "" : title, rest: [spring()], titleInset: working ? 26 : 18))
             if struck { v.append(struckLabel(i, 13, maxW: DeskTalkPage.sideW - 40)) }
-            if let w, w.working, let m = (w.raw["model"] as? [String: Any])?["name"] as? String {
+            let notStarted = wk["started"] == nil && (w?.raw["fromTalk"] as? Bool ?? true)
+            if let w, !notStarted, let m = (w.raw["model"] as? [String: Any])?["name"] as? String {
+                // Its worker's model, building while it works (the picture A), else what it does now.
                 let fam = DeskTalkPage.family(m)
                 let a = NSMutableAttributedString(string: m, attributes: [.font: Fonts.pt(12.5, .semibold), .foregroundColor: Design.color("tx2")])
-                a.append(NSAttributedString(string: " " + t("talk.building", ["time": DK.longAgo(w.startedAt)]), attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx2")]))
-                let l = label("", Fonts.pt(12.5)); l.attributedStringValue = a
+                let rest = w.working ? " " + t("talk.building", ["time": DK.longAgo(w.startedAt)]) : " \u{00B7} " + w.line
+                a.append(NSAttributedString(string: rest, attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx2")]))
+                let l = label("", Fonts.pt(12.5), lines: 0); l.attributedStringValue = a
+                l.preferredMaxLayoutWidth = DeskTalkPage.sideW - 60
                 v.append(hstack([DeskTalkPage.dot(TalkColor.of(fam), 7), l, spring()], spacing: 7))
-            } else if let w { v.append(label(w.raw["fromTalk"] as? Bool == true && !w.working && w.sessions.isEmpty ? t("talk.notStarted") : w.line, Fonts.pt(12.5), "tx2", lines: 0)) }
+            } else if let w { v.append(label(notStarted ? t("talk.notStarted") : w.line, Fonts.pt(12.5), "tx2", lines: 0)) }
+            if notStarted && !struck {
+                let b = DK.button(t("talk.startIt"), .primary, big: false) { [weak self] in self?.itemAct(id, "start") }
+                buttons["start:\(id)"] = b
+                v.append(hstack([b, spring()], spacing: 0))
+            }
             if (w?.total ?? 0) == 0 { v.append(hstack([DK.dashTag(t("talk.noDoneWhenYet")), spring()], spacing: 0)) }
         } else {
             v.append(struckLabel(i, 14, maxW: DeskTalkPage.sideW - 40))
@@ -578,6 +590,7 @@ final class DeskTalkPage: Box {
                 self.log.append("item \(action) done")
                 if action == "edit" { self.editing = nil }
                 if action == "save" { self.desk?.host?.toast(t("talk.savedToast")) }
+                if action == "start" { self.desk?.host?.toast(t("talk.startedToast", ["project": ((j["item"] as? [String: Any])?["work"] as? [String: Any])?["projectName"] as? String ?? ""])) }
                 if let tk = j["talk"] as? [String: Any] { self.talk = tk }
                 self.rebuild()
             } else { self.desk?.host?.toast(j["error"] as? String ?? "\(code)") }

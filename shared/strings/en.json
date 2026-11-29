@@ -1855,6 +1855,8 @@
   "talk.cancel": "Cancel",
   "talk.noDoneWhenYet": "no done-when yet",
   "talk.notStarted": "Not started yet",
+  "talk.startIt": "Start it",
+  "talk.startedToast": "Started in {project}.",
   "talk.building": "building · {time}",
   "talk.emptyIntro": "Say anything to start a talk. The lead answers and does no work itself. What comes out is kept; the thread is not.",
   "talk.pastTitle": "What came out of past talks",

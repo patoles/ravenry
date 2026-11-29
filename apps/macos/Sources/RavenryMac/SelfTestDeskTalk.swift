@@ -25,7 +25,7 @@ extension SelfTestBoard {
         settle(0.4)
         // The row: the lead's model, before any talk.
         let row = d.rows["talk"]
-        check("talk_row_says_lead_model", row != nil && findLabel(d.talk) { $0 == "Opus" } && !findLabel(d.talk) { $0 == "later" }, row.map { textFields($0).map(\.stringValue).joined(separator: "|") } ?? "no row")
+        check("talk_row_says_lead_model", row != nil && findLabel(d.talk) { $0.hasPrefix("Opus") } && !findLabel(d.talk) { $0 == "later" }, row.map { textFields($0).map(\.stringValue).joined(separator: "|") } ?? "no row")
         if let r = row { click(r) }
         check("talk_opens_from_row", wait(3) { d.talkShown && !page.isHidden && d.main.isHidden && !d.nav.isHidden } && page.frame.minX >= d.nav.frame.maxX && d.rows["project:all"]?.fill != "card",
               "shown \(d.talkShown) page \(page.frame) nav \(d.nav.frame)")
@@ -66,11 +66,23 @@ extension SelfTestBoard {
         check("talk_chip_says_model", findLabel(page) { $0 == "\(t("talk.chipTalkingWith")) Fable 5.2" } && findLabel(d.talk) { $0 == "Fable 5.2" }, textFields(page.rows["chip"] ?? page).map(\.stringValue).joined(separator: "|"))
         let wk = (hub.state?.raw["talk"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
         let workId = (wk.first { $0["kind"] as? String == "work" }?["work"] as? [String: Any])?["id"] as? String
-        check("talk_items_came_out", page.rows["card:decided"] != nil && page.rows["card:work"] != nil && page.rows["card:open"] != nil && findLabel(page.side) { $0 == "notes-app" } && findLabel(page.side) { $0 == "New work starts in its own worktree" }
+        check("talk_items_came_out", page.rows["card:decided"] != nil && page.rows["card:work"] != nil && page.rows["card:open"] != nil && findLabel(page.side) { $0 == "reel-maker" } && findLabel(page.side) { $0 == "New work starts in its own worktree" }
               && findLabel(page.side) { $0.hasPrefix("from Fable 5.2 at ") } && wk.count == 3, "\(wk.map { $0["kind"] as? String ?? "" })")
         check("talk_work_in_the_works_store", wait(8) { hub.state?.work(workId)?.raw["how"] as? String == "talk" && hub.state?.work(workId)?.total == 0 }, "\(hub.state?.work(workId)?.raw ?? [:])")
         check("talk_who_is_on_what", page.rows["who"] != nil && findLabel(page.rows["who"]!) { $0 == t("talk.talkingWithYou") } && findLabel(page.rows["who"]!) { $0 == "Fable 5.2" })
         check("talk_no_plan_meter", !findLabel(page) { $0.lowercased().contains("plan this week") })
+        // The full model name everywhere, as in the picture A: the divider too, once Fable named itself.
+        check("talk_divider_full_name", findLabel(page.thread) { $0.hasPrefix("\(t("talk.youSwitchedTo")) Fable 5.2") } && findLabel(d.talk) { $0 == "Fable 5.2" }, textFields(page.thread).map(\.stringValue).filter { $0.hasPrefix(t("talk.youSwitchedTo")) }.joined(separator: "|"))
+        // Start it: the piece of work starts as New work starts one, in reel-maker's session at its prompt.
+        let workItem = wk.first { $0["kind"] as? String == "work" }?["id"] as? String ?? ""
+        check("talk_start_it_shown", page.buttons["start:\(workItem)"] != nil && findLabel(page.side) { $0 == t("talk.notStarted") })
+        if let b = page.buttons["start:\(workItem)"] { pressDesk(b) }
+        check("talk_start_it_posted", wait(10) { page.log.contains("item start done") }, page.log.suffix(3).joined(separator: " | "))
+        check("talk_started_work_has_its_session", wait(15) { (hub.state?.work(workId)?.sessions.count ?? 0) >= 1 && hub.state?.work(workId)?.raw["fromTalk"] as? Bool == false }, "\(hub.state?.work(workId)?.sessions ?? [])")
+        check("talk_started_work_shows_its_model", wait(10) { page.buttons["start:\(workItem)"] == nil && !self.findLabel(page.side) { $0 == t("talk.notStarted") } && self.findLabel(page.side) { $0.hasPrefix("Opus") || $0.contains("building") } },
+              textFields(page.rows["card:work"] ?? page).map(\.stringValue).joined(separator: "|"))
+        check("talk_started_work_in_who_is_on_what", wait(10) { page.rows["who"].map { self.findLabel($0) { $0.hasPrefix("reel-maker \u{00B7} ") } } ?? false },
+              page.rows["who"].map { textFields($0).map(\.stringValue).joined(separator: "|") } ?? "no card")
 
         // Pictures at the person's window size, dark then light, beside the picture A.
         size(1800, 1079)
@@ -104,6 +116,8 @@ extension SelfTestBoard {
         if let b = page.buttons["end"] { pressDesk(b) }
         check("talk_end_posted", wait(5) { ((hub.state?.raw["talk"] as? [String: Any])?["open"] as? Bool) == false && page.buttons["end"] == nil })
         check("talk_past_outcomes_listed", wait(3) { page.rows.keys.contains { $0.hasPrefix("past:") } && self.findLabel(page.thread) { $0 == t("talk.pastTitle").uppercased() } })
+        check("talk_past_work_names_its_project", page.rows.first { $0.key.hasPrefix("past:") }.map { findLabel($0.value) { $0 == "reel-maker" } } ?? false)
+        check("talk_ended_no_came_out_heading", !findLabel(page.side) { $0 == t("talk.cameOut") || $0 == t("talk.cameOutSub") } && page.rows["who"] != nil)
         deskShot("talk-ended.png")
         // Leaving: Esc, then the row again and All projects.
         // Esc lets go of the message box first (as every Desk field does), then leaves the page.
