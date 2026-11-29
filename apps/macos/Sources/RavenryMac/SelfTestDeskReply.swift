@@ -5,13 +5,13 @@
 // - On the live demo board (desk-fixture.mjs REEL_REPLY: reel-maker's last
 //   reply, 40 lines of Markdown, read by the hub from its transcript): the
 //   card shows the reply's first lines with its bold drawn bold, about four
-//   lines cut with a fade, Read it all, the field, Open its chat quiet;
-//   Read it all opens the session's chat at its last reply; its Last reply
+//   lines cut with a fade with the orange rule beside it, the reply box,
+//   Read it all in its chat, which opens the session's chat at its last reply; its Last reply
 //   tab the panel with the whole reply, scrolling, the field and Return
 //   sends it, Open its chat, Give it a done-when (one line) and the context.
 // - Three Back to you cards (a 40-line, a 6-line and a 12-line reply) drawn
 //   by the Desk from a state of its own at 1440 x 900: each card as tall as
-//   the next, the three on screen with Moving starting below them.
+//   the next, two whole on screen with the third starting below them.
 
 import AppKit
 
@@ -33,7 +33,7 @@ extension SelfTestBoard {
         let fh = fold?.frame.height ?? 0, dh = fold?.doc.frame.height ?? 0
         check("desk_reply_card_cut", fold?.isCut == true && abs(fh - DeskView.previewCap) < 1 && dh > fh * 4 && d.buttons["readAll:\(reel)"].map { !$0.isHidden && $0.window != nil } == true,
               "fold \(fh) cap \(DeskView.previewCap) text \(dh)")
-        check("desk_reply_card_field_and_quiet_chat", d.fields["back:\(reel)"]?.placeholderString == t("desk.sayWhatsNext") && d.buttons["chat:\(reel)"]?.kind == .link && d.buttons["chat:\(reel)"]?.titleColor == "tx3")
+        check("desk_reply_card_field_and_read_in_chat", d.fields["back:\(reel)"]?.placeholderString == t("pdesk.sayWhatsNext") && d.buttons["readAll:\(reel)"]?.title == t("pdesk.readInChat") && d.buttons["chat:\(reel)"] == nil)
         deskShot("desk-9-back-to-you-reply.png")
         // Read it all: the session's chat (DESK-010), scrolled to its last reply, its top at the view's top.
         if let b = d.buttons["readAll:\(reel)"] { pressDesk(b) }
@@ -76,7 +76,7 @@ extension SelfTestBoard {
     }
 
     /// Three Back to you cards at 1440 x 900, from a state of the Desk's own (the hub's ways, made up words): each as
-    /// tall as the next whatever its reply's length, all three on screen with Moving starting under them.
+    /// tall as the next whatever its reply's length, two whole on screen with the third starting under them.
     func deskReplyLayout(_ d: DeskView, long: String) {
         size(1440, 900)
         d.select(session: nil)
@@ -93,11 +93,11 @@ extension SelfTestBoard {
         check("desk_reply_card_height_bounded", hs[0] > 100 && abs(hs[0] - hs[1]) < 0.5 && abs(hs[1] - hs[2]) < 0.5, "40 lines \(hs[0]), 6 lines \(hs[1]), 12 lines \(hs[2])")
         let visH = d.main.contentView.bounds.height
         let bottoms = cards.map { c in c.map { $0.convert($0.bounds, to: d.main.documentView).maxY } ?? 9999 }
-        let moving = findView(d.main) { $0.accessibilityLabel() == "\(t("desk.moving")), 3" }
-        // Moving's head whole on screen under the three, not only its top edge.
-        let my = moving.map { $0.convert($0.bounds, to: d.main.documentView).maxY } ?? 9999
-        check("desk_three_back_cards_fit", bottoms.allSatisfy { $0 <= visH } && my <= visH && window.contentView?.bounds.height == 900,
-              "main \(Int(visH)) high; cards end at \(bottoms.map { Int($0) }); Moving's head ends at \(Int(my))")
+        let tops = cards.map { c in c.map { $0.convert($0.bounds, to: d.main.documentView).minY } ?? 9999 }
+        // Design I's cards are taller (the band, the project and title, the reply box: the maccards picture B, picked
+        // 2026-11-29): two whole on screen at 900 high, the third starting under them.
+        check("desk_back_cards_two_fit", bottoms[0] <= visH && bottoms[1] <= visH && tops[2] < visH - 40 && window.contentView?.bounds.height == 900,
+              "main \(Int(visH)) high; cards from \(tops.map { Int($0) }) to \(bottoms.map { Int($0) })")
         check("desk_reply_cards_bold", zip(folds, DeskReplyFixture.boldWords).allSatisfy { f, w in f.map { bold($0.doc, w) } ?? false })
         deskShot("desk-11-three-back-to-you.png")
         // The panel on the long one, beside the three.

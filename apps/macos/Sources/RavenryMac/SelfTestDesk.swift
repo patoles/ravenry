@@ -288,7 +288,7 @@ extension SelfTestBoard {
         check("desk_chat_question_from_hub", ds.first { $0.key == jump }?.question == "Keep coyote time at 120 ms, or try 90 ms in the next build?")
         // The Desk: Moving, Your calls, Idle with the ones idle for days folded.
         check("desk_session_in_moving", d.rows["session:\(chord)"] != nil && findLabel(d.main) { $0 == t("desk.noDoneWhen") }, d.rows.keys.filter { $0.hasPrefix("session:") }.joined(separator: " "))
-        check("desk_chat_card_in_calls", d.rows["chat:\(jump)"] != nil && d.buttons["chat:\(jump)"]?.title == t("desk.openItsChat") && findLabel(d.main) { $0.hasPrefix("asked in its chat ") && $0.hasSuffix(" ago") })
+        check("desk_chat_card_in_calls", d.rows["chat:\(jump)"] != nil && d.buttons["chat:\(jump)"]?.title == t("desk.openItsChat") && findLabel(d.main) { $0 == t("pdesk.askedInChat") })
         // The counts are the board's: "N wait for you" and All projects' "N wait" its Needs you, "N working" its Working.
         let sideCount = { (g: String) in hub.state?.counts[g] ?? -1 }
         let nWait = sideCount("you")
@@ -428,15 +428,18 @@ extension SelfTestBoard {
         d.main.reflectScrolledClipView(d.main.contentView)
         // The question: its suggested answers as buttons, a field for words; Open its chat only a link.
         check("desk_chat_card_answers", d.buttons["chat:\(jump):0"]?.title == "Keep coyote time at 120 ms" && d.buttons["chat:\(jump):1"]?.title == "Try 90 ms in the next build"
-              && d.fields["chat:\(jump)"]?.placeholderString == t("desk.sayInWords") && d.buttons["chat:\(jump)"]?.kind == .link,
+              && d.fields["chat:\(jump)"]?.placeholderString == t("pdesk.sayInWords") && d.buttons["chat:\(jump)"]?.kind == .link,
               "\(d.buttons.filter { $0.key.hasPrefix("chat:\(jump)") }.map { "\($0.key)=\($0.value.title) \($0.value.kind)" }.sorted()) field \(d.fields["chat:\(jump)"]?.placeholderString ?? "none")")
         // The dialog: its own lines, its options as buttons, no field (its options are known).
         check("desk_dialog_card_options", d.buttons["chat:\(site):0"]?.title == "Yes" && d.buttons["chat:\(site):2"] != nil && d.fields["chat:\(site)"] == nil && findLabel(d.main) { $0.hasPrefix("Bash command\nnpm install") }
               && findLabel(d.main) { $0 == "Do you want to proceed?" })
         settle(0.3)
         deskShot("desk-8-calls.png")
-        // Answered from the card, in words: typed into the session, then Enter; the session takes it and the call leaves.
-        if let f = d.fields["chat:\(jump)"] { f.stringValue = "Try 90 ms, and keep the test level as it is"; f.onChange?(f.stringValue); f.onSubmit?(f.stringValue) }
+        // Your calls in design I, layout B (SelfTestDeskCalls.swift): one column newest first, the bands, the keyed rows.
+        deskCallsLayout(d, hub, jump: jump, letter: letter)
+        // Answered from the card, in words: pasted on two lines (one line in the box), then its blue arrow pressed; the
+        // session takes it and the call leaves.
+        deskSayArrowSends(d, key: "chat:\(jump)", pasted: "Try 90 ms,\nand keep the test level as it is", want: "Try 90 ms, and keep the test level as it is")
         check("desk_chat_reply_posted", wait(8) { d.log.contains("replied \(jump)") }, d.log.suffix(3).joined(separator: " | "))
         // It takes it, works, and hands back: Back to you, as the board says.
         check("desk_chat_call_answered", wait(15) { group(jump) == "back" && d.rows["chat:\(jump)"] == nil && d.rows["back:\(jump)"] != nil }, "\(group(jump))")
@@ -448,8 +451,8 @@ extension SelfTestBoard {
         check("desk_dialog_reply_posted", wait(10) { d.log.contains("replied \(site)") }, d.log.suffix(3).joined(separator: " | "))
         check("desk_dialog_call_answered", wait(25) { group(site) == "moving" && d.rows["chat:\(site)"] == nil }, "\(group(site))")
         // The draft: its own card under Your calls, "Your draft", Send and Clear; Send presses Enter on it in its prompt.
-        check("desk_draft_card", d.rows["draftcard:\(letter)"] != nil && d.rows["session:\(letter)"] == nil && findLabel(d.main) { $0 == "Your draft: add the footer to every page, not just the first" }
-              && d.buttons["draft:\(letter):send"] != nil && d.buttons["draft:\(letter):clear"] != nil && findLabel(d.main) { $0.hasPrefix("your draft in its prompt, ") })
+        check("desk_draft_card", d.rows["draftcard:\(letter)"] != nil && d.rows["session:\(letter)"] == nil && findLabel(d.main) { $0 == "add the footer to every page, not just the first" }
+              && d.buttons["draft:\(letter):send"] != nil && d.buttons["draft:\(letter):clear"] != nil && findLabel(d.main) { $0 == t("pdesk.draftInPrompt") } && findLabel(d.main) { $0 == t("pdesk.kindDraft") })
         if let r = d.rows["draftcard:\(letter)"] { d.main.contentView.scroll(to: NSPoint(x: 0, y: max(0, r.convert(r.bounds, to: d.main.documentView).minY - 200))); d.main.reflectScrolledClipView(d.main.contentView) }
         settle(0.3)
         deskShot("desk-9-draft.png")
@@ -457,24 +460,27 @@ extension SelfTestBoard {
         check("desk_draft_sent", wait(8) { d.log.contains("draft sent \(letter)") }, d.log.suffix(3).joined(separator: " | "))
         check("desk_draft_gone_from_row", wait(15) { hub.state?.deskSession(letter)?.draft == nil && d.buttons["draft:\(letter):send"] == nil })
         // Back to you: a session that finished its turn and handed back. The start of its last reply as Markdown, Read it
-        // all for the panel with the whole of it (SelfTestDeskReply.swift), a field to say what's next, Open its chat a
-        // quiet link; answered here, typed into its session, then Enter.
+        // all in its chat at its foot (SelfTestDeskReply.swift), the reply box to say what's next; answered here, typed
+        // into its session, then Enter.
         let longReply = deskReplyCard(d, hub, reel: reel)
         if let r = d.rows["back:\(reel)"] { d.main.contentView.scroll(to: NSPoint(x: 0, y: max(0, r.convert(r.bounds, to: d.main.documentView).minY - 200))); d.main.reflectScrolledClipView(d.main.contentView) }
         check("desk_back_card", d.rows["back:\(reel)"] != nil && findLabel(d.main) { $0 == t("desk.backToYou") } && d.folds["back:\(reel)"] != nil
-              && findLabel(d.main) { $0.hasPrefix("finished its turn ") && $0.hasSuffix(" ago") } && d.fields["back:\(reel)"]?.placeholderString == t("desk.sayWhatsNext") && d.buttons["chat:\(reel)"]?.kind == .link,
+              && d.fields["back:\(reel)"]?.placeholderString == t("pdesk.sayWhatsNext") && d.buttons["readAll:\(reel)"]?.title == t("pdesk.readInChat") && d.buttons["readAll:\(reel)"]?.kind == .link,
               "fields \(d.fields.keys.sorted())")
-        if let f = d.fields["back:\(reel)"] { f.stringValue = "Put the music on the second track"; f.onChange?(f.stringValue) }
+        // The reply box grows with long words, one line to four, then scrolls; Return adds no line.
+        deskSayGrows(d, key: "back:\(reel)")
+        deskSayType(d, key: "back:\(reel)", "Put the music on the second track")
         settle(0.3)
         deskShot("desk-9-back-to-you.png")
-        if let f = d.fields["back:\(reel)"] { f.onSubmit?(f.stringValue) }
+        // Enter sends it (Return in the box, as the keyboard gives it).
+        deskSayReturn(d, key: "back:\(reel)")
         check("desk_back_reply_posted", wait(8) { d.log.contains("replied \(reel)") }, d.log.suffix(3).joined(separator: " | "))
         check("desk_back_reply_field_cleared", wait(5) { (d.fields["back:\(reel)"]?.stringValue ?? "") == "" })
         // It takes it and hands back again: Back to you once more, with its new words.
         check("desk_back_answered_comes_back", wait(15) { hub.state?.deskSession(reel)?.recap == "The music is on the second track now." && hub.state?.deskSession(reel)?.reply == "The music is on the second track now." && d.rows["back:\(reel)"] != nil },
               hub.state?.deskSession(reel)?.recap ?? "none")
-        // A short reply: whole on the card, no fade, no Read it all.
-        check("desk_back_short_reply_whole", wait(3) { d.folds["back:\(reel)"]?.doc.text.string == "The music is on the second track now." && d.folds["back:\(reel)"]?.isCut == false && d.buttons["readAll:\(reel)"]?.isHidden == true })
+        // A short reply: whole on the card, no fade; Read it all in its chat still opens its chat.
+        check("desk_back_short_reply_whole", wait(3) { d.folds["back:\(reel)"]?.doc.text.string == "The music is on the second track now." && d.folds["back:\(reel)"]?.isCut == false && d.buttons["readAll:\(reel)"]?.isHidden == false })
         // A session's detail: what the person says to it, typed into it.
         // The card pressed (its own press: the window off screen is never the key one, and a first click on a card's
         // padding in a window that is not key only brings the window forward).

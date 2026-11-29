@@ -42,7 +42,7 @@ extension SelfTestBoard {
 
         // Your calls: the check only the person can prove.
         let hand = d.rows["hand:\(nid):0"]
-        check("desk_hand_call_in_your_calls", hand != nil && d.buttons["hand:\(nid):0:proven"] != nil && d.buttons["hand:\(nid):0:failed"] != nil && findLabel(d.main) { $0.hasPrefix("Prove it by hand: Flip Dark sync") })
+        check("desk_hand_call_in_your_calls", hand != nil && d.buttons["hand:\(nid):0:proven"] != nil && d.buttons["hand:\(nid):0:failed"] != nil && findLabel(d.main) { $0 == t("pdesk.kindHand") } && findLabel(d.main) { $0.hasPrefix("Flip Dark sync") })
         hand?.scrollToVisible(hand?.bounds ?? .zero)
         settle(0.3)
         deskShot("desk-13-hand-call.png")

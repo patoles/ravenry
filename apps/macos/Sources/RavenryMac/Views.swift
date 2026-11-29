@@ -320,7 +320,7 @@ final class Icon: NSImageView {
 /// The desktop's buttons: .btn (grey), .btn.pri (blue), .sm, .lk (a link),
 /// .icon-btn (an icon, lit on hover), each a real NSButton for the
 /// keyboard and VoiceOver.
-final class RButton: NSButton, Hovers {
+class RButton: NSButton, Hovers {
     enum Kind { case normal, primary, ghost, link, icon, no, quiet }
     let kind: Kind
     let small: Bool

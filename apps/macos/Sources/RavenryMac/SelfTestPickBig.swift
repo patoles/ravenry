@@ -13,6 +13,11 @@
 //   of a tile, not whole; then six new hub states that build the card again:
 //   drawn at once each time, each picture read once in all;
 // - the Desk's card: the same three, drawn, through two whole rebuilds;
+//   each picture beside its row (letter, name, what it says), the three
+//   across, no "See them whole" (design I, layout B, 2026-11-29);
+// - a click on the Desk's picture opens that picture large in the picker
+//   (the others a step away, Pick there), never a pick; after the picker's
+//   checks, a click on the Desk's row B picks it (the agent gets Tide table);
 // - the copies let go from the cache (as when newer pictures push them out):
 //   a card built again still draws them at once, read no more;
 // - the picker: side by side drawn; up close, the whole picture, every pixel
@@ -169,10 +174,27 @@ extension SelfTestBoard {
         settle(0.3)
         check("pb_still_drawn_kept_on_rebuild", gone >= 0.9 && reads().allSatisfy { $0 == 1 }, "drawn at once \(pct(gone)), copy reads per picture \(reads())")
 
-        // MARK: the picker, from a click on the Desk's tile: side by side, then up close at every pixel
+        // MARK: the Desk's card in design I (layout B): each picture beside its row (letter, name, what it says), the
+        // three across; nothing says "See them whole".
+        let drows = (0..<n).compactMap { dk.buttons["call:\(id):pick:\($0)"] as? DeskKeyRow }
+        let geo = zip(dtiles(), drows).map { t, r in (t?.convert(t?.bounds ?? .zero, to: nil) ?? .zero, r.convert(r.bounds, to: nil)) }
+        check("pb_desk_picture_beside_its_row", drows.count == n && geo.allSatisfy { abs($0.0.maxX - $0.1.minX) < 1 && abs($0.0.minY - $0.1.minY) < 1 && abs($0.0.height - $0.1.height) < 1 }
+              && drows.map(\.title) == ["Harbour", "Tide table", "Lighthouse"] && drows.map { $0.keyText ?? "" } == ["A", "B", "C"] && drows[1].sub == "The week\u{2019}s tides in one column." && abs(geo[0].1.minY - geo[2].1.minY) < 1,
+              geo.map { "\($0.0.integral) | \($0.1.integral)" }.joined(separator: "; "))
+        check("pb_desk_no_see_them_whole", !findLabel(dk) { $0.contains("See them") } && !dk.buttons.values.contains { $0.title.contains("See them") })
+
+        // MARK: the picker, from a click on the Desk's picture: that picture large first (never a pick), the others a
+        // step away (side by side), then up close at every pixel
         let pk = board.picker, z = pk.zoom
-        if let t0 = dtiles().first ?? nil { t0.scrollToVisible(t0.bounds); click(t0) }
+        let answers0 = dk.log.filter { $0.hasPrefix("answer \(id)") }.count
+        if let t1 = dtiles().dropFirst().first ?? nil { t1.scrollToVisible(t1.bounds); click(t1) }
         check("pb_desk_tile_opens_picker", wait(4) { !self.board.deskShown && self.board.root.middle === pk }, board.log.suffix(3).joined(separator: " | "))
+        check("pb_desk_picture_opens_large", wait(4) { pk.viewing == 1 } && pk.buttons["all"] != nil && pk.buttons["pick2"] != nil && pk.buttons["previous"] != nil,
+              "viewing \(String(describing: pk.viewing)) buttons \(pk.buttons.keys.sorted())")
+        check("pb_desk_picture_does_not_pick", dk.log.filter { $0.hasPrefix("answer \(id)") }.count == answers0 && (hub.state?.checkpoints.contains { $0["id"] as? String == id && $0["state"] as? String == "open" } ?? false))
+        picture("native-pickbig-desk-picture-large.png")
+        pk.view(nil)
+        settle(0.4)
         check("pb_picker_side_loaded", wait(20) { pk.images.count == n && pk.images.allSatisfy { $0.image != nil } }, "\(pk.images.map { pbPixels($0.image) })")
         _ = wait(20) { pk.images.allSatisfy { max(self.pbPixels($0.image).w, self.pbPixels($0.image).h) >= min(4600, HubClient.pixels(HubClient.pageSide)) } }
         let pd = pickDrawn(pk)
@@ -220,5 +242,9 @@ extension SelfTestBoard {
         // Back to the Desk in the head: the Desk again, its bar gone.
         if let d = pk.buttons["back"] { d.performClick(nil) }
         check("pb_head_desk_link_back", wait(3) { self.board.deskShown && self.board.root.traceBack == nil }, board.log.suffix(3).joined(separator: " | "))
+        // A click on the row picks (B, Tide table): the answer posted, the agent gets it (sidetest.mjs pb_agent_got_the_row_pick).
+        // A button tracks its press: the release waits in the queue (click(_:at:)).
+        if let r = dk.buttons["call:\(id):pick:1"] { r.scrollToVisible(r.bounds); window.contentView?.layoutSubtreeIfNeeded(); click(r, at: NSPoint(x: r.bounds.midX, y: r.bounds.midY)) }
+        check("pb_desk_row_picks", wait(8) { dk.log.contains("answered \(id)") } && dk.log.contains("answer \(id): B · Tide table"), dk.log.suffix(4).joined(separator: " | "))
     }
 }

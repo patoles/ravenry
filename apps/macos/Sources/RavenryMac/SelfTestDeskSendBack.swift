@@ -90,7 +90,8 @@ extension SelfTestBoard {
         _ = ask(["do": "checker-fail", "k": 4])
         check("desk_back_call_again", wait(20) { boat()?.backCalls.count == 1 })
         settle(0.6)
-        if let r = d.rows["backcall:\(id):1"] { click(r) }
+        // A click on the card's text (its question): its proof opens. (The card's middle is its answers' rows.)
+        if let r = d.rows["backcall:\(id):1"], let q = textFields(r).first(where: { $0.stringValue.hasPrefix("Failed after") }) { click(q) }
         check("desk_back_call_opens_its_proof", wait(5) { d.selectedProof == key && d.buttons["back:\(id):1:send"] != nil && self.findLabel(d) { $0 == t("desk.backCallBox", ["n": "3"]) } })
         settle(0.3)
         deskShot("desk-15-call-proof.png")

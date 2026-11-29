@@ -231,33 +231,35 @@ extension DeskView {
         update(current)
     }
 
-    /// A check only the person can prove, in Your calls: the checker's ask, Proven by me, Not right and a note.
+    /// A check only the person can prove, in Your calls (design I): "Prove it by hand" in its band (or "Not proven",
+    /// one its checker could not prove, why under it), the checker's ask large, Proven by me and Not right as rows, a
+    /// note in the reply box, the proof at its foot.
     func handCard(_ w: HubWork, _ a: [String: Any]) -> NSView {
         let key = a["check"] as? String ?? ""
-        let i = frozenChecks(w).firstIndex { $0["key"] as? String == key } ?? 0
+        let all = frozenChecks(w)
+        let i = all.firstIndex { $0["key"] as? String == key } ?? 0
         let fk = "proofnote:\(w.id):\(i)"
         let isBusy = busy.contains(fk)
         let ask = (a["ask"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        // One its checker could not prove says the check as it is; only one it asks the person to prove says "by hand".
-        let words = a["why"] is String ? (a["text"] as? String ?? "") : ask.map { t("desk.proofAsk", ["ask": $0]) } ?? t("desk.proofAskNone", ["text": a["text"] as? String ?? ""])
-        // A check the checker could not prove (its budget ran out, it said unproven): why, under the check.
-        let why = (a["why"] as? String).map { DK.text(t("desk.checkerCouldNot", ["why": $0]), 12.5, "tx2") }
-        let yes = DK.button(t("desk.proofProvenByMe"), .primary, big: false) { [weak self] in self?.prove(w, key: key, i: i, verdict: "proven") }
-        let no = DK.button(t("desk.proofNotRight"), .normal, big: false) { [weak self] in self?.prove(w, key: key, i: i, verdict: "failed") }
-        yes.isEnabled = !isBusy; no.isEnabled = !isBusy
-        buttons["hand:\(w.id):\(i):proven"] = yes
-        buttons["hand:\(w.id):\(i):failed"] = no
-        let note = field(fk, t("desk.proofNote"), submit: nil)
-        let row = hstack([yes, no, note], spacing: 8)
+        let unproven = a["why"] is String
+        // One its checker could not prove says the check as it is; one it asks the person to prove, its ask.
+        let words = unproven ? (a["text"] as? String ?? "") : ask ?? (a["text"] as? String ?? "")
+        let why = (a["why"] as? String).map { DeskView.note(t("desk.checkerCouldNot", ["why": $0])) }
+        let rows = keyRows([
+            keyRow("hand:\(w.id):\(i):proven", t("desk.proofProvenByMe"), look: .pri, mark: "check", busy: isBusy) { [weak self] in self?.prove(w, key: key, i: i, verdict: "proven") },
+            keyRow("hand:\(w.id):\(i):failed", t("desk.proofNotRight"), look: .no, mark: "cross", busy: isBusy) { [weak self] in self?.prove(w, key: key, i: i, verdict: "failed") },
+        ])
+        let proof = footLink("handProof:\(w.id):\(i)", t("desk.proofOfN", ["n": "\(i + 1)", "of": "\(all.count)"])) { [weak self] in self?.openProof(w, key) }
         let items: [NSView?] = [
-            hstack([DK.cardProject(w.projectName), yields(label(w.title, Fonts.pt(13.5), "tx2")), DK.when(DK.ago(a["at"] as? String))], spacing: 10),
-            DK.text(words, 14.5, "tx", .semibold),
+            DeskView.question(words),
             why,
-            row,
+            rows,
+            sayBox(fk, t("desk.proofNote"), submit: nil),
+            DeskView.callFoot(nil, proof),
             isBusy ? fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3") : nil,
         ]
-        let c = DK.card(items, spacing: 10, fill: "sheet", ring: "you", ringWidth: 1.5, radius: 14, pad: 14)
-        return pressable(c, key: "hand:\(w.id):\(i)") { [weak self] in self?.openProof(w, key) }
+        let head = CallHead(kind: unproven ? "pdesk.kindUnproven" : "pdesk.kindHand", mark: "check", work: w, alone: false, at: a["at"] as? String, project: w.projectName, title: w.title)
+        return callShell(head, items, key: "hand:\(w.id):\(i)") { [weak self] in self?.openProof(w, key) }
     }
 
     /// The person's word on a check (POST /api/works/prove): Proven by me, or Not right with the note typed.
@@ -644,30 +646,34 @@ extension DeskView {
         return r
     }
 
-    /// A failure after its worker's rounds, in Your calls: the check, what the checker saw, a note, Send back again,
-    /// Drop this check, Not a real failure; a press elsewhere opens its proof.
+    /// A failure after its worker's rounds, in Your calls (design I): "Failed" in its band, "Failed after 2 rounds:
+    /// <check>" large, what the checker saw, Send back again, Drop this check and Not a real failure as rows, a note
+    /// in the reply box (Enter sends it back with it), the proof at its foot; a press elsewhere opens its proof.
     func backCallCard(_ w: HubWork, _ x: [String: Any]) -> NSView {
         let key = x["check"] as? String ?? ""
-        let i = frozenChecks(w).firstIndex { $0["key"] as? String == key } ?? 0
+        let all = frozenChecks(w)
+        let i = all.firstIndex { $0["key"] as? String == key } ?? 0
         let fk = "proofnote:\(w.id):\(i)"
         let isBusy = busy.contains("back:\(w.id):\(i)")
         let n = (x["rounds"] as? NSNumber)?.intValue ?? 2
         let text = x["text"] as? String ?? ""
         let head = n == 1 ? t("desk.backCallOne", ["text": text]) : t("desk.backCall", ["n": "\(n)", "text": text])
-        let again = DK.button(t("desk.backSendAgain"), .primary, big: false) { [weak self] in self?.backAct(w, key: key, i: i, act: "send") }
-        let drop = DK.button(t("desk.backDrop"), .normal, big: false) { [weak self] in self?.backAct(w, key: key, i: i, act: "drop") }
-        let real = DK.button(t("desk.backNotReal"), .normal, big: false) { [weak self] in self?.backAct(w, key: key, i: i, act: "override") }
-        for (b, a) in [(again, "send"), (drop, "drop"), (real, "override")] { b.isEnabled = !isBusy; buttons["backcall:\(w.id):\(i):\(a)"] = b }
-        let note = field(fk, t("desk.backNotePh"), submit: { [weak self] _ in self?.backAct(w, key: key, i: i, act: "send") })
+        let rows = keyRows([
+            keyRow("backcall:\(w.id):\(i):send", t("desk.backSendAgain"), look: .pri, mark: "send", busy: isBusy) { [weak self] in self?.backAct(w, key: key, i: i, act: "send") },
+            keyRow("backcall:\(w.id):\(i):drop", t("desk.backDrop"), look: .no, mark: "cross", busy: isBusy) { [weak self] in self?.backAct(w, key: key, i: i, act: "drop") },
+            keyRow("backcall:\(w.id):\(i):override", t("desk.backNotReal"), look: .no, mark: "check", busy: isBusy) { [weak self] in self?.backAct(w, key: key, i: i, act: "override") },
+        ], three: true)
+        let proof = footLink("backProof:\(w.id):\(i)", t("desk.proofOfN", ["n": "\(i + 1)", "of": "\(all.count)"])) { [weak self] in self?.openProof(w, key) }
         let items: [NSView?] = [
-            hstack([DK.cardProject(w.projectName), yields(label(w.title, Fonts.pt(13.5), "tx2")), DK.when(DK.ago(x["at"] as? String))], spacing: 10),
-            DK.text(head, 14.5, "tx", .semibold),
-            DK.text(t("desk.backCallWhy", ["reason": x["reason"] as? String ?? ""]), 12.5, "tx2"),
-            hstack([again, drop, real, note], spacing: 8),
+            DeskView.question(head),
+            DeskView.note(t("desk.backCallWhy", ["reason": x["reason"] as? String ?? ""])),
+            rows,
+            sayBox(fk, t("desk.backNotePh")) { [weak self] _ in self?.backAct(w, key: key, i: i, act: "send") },
+            DeskView.callFoot(nil, proof),
             isBusy ? fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3") : nil,
         ]
-        let c = DK.card(items, spacing: 10, fill: "sheet", ring: "you", ringWidth: 1.5, radius: 14, pad: 14)
-        return pressable(c, key: "backcall:\(w.id):\(i)") { [weak self] in self?.openProof(w, key) }
+        let h = CallHead(kind: "pdesk.kindFailed", mark: "cross", work: w, alone: false, at: x["at"] as? String, project: w.projectName, title: w.title)
+        return callShell(h, items, key: "backcall:\(w.id):\(i)") { [weak self] in self?.openProof(w, key) }
     }
 
     /// On a proof opened large: its round back to the worker ("Sent back to its worker at 14:06, round 1 of 2", "It

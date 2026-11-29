@@ -1210,7 +1210,7 @@ try { fs.writeFileSync(path.join(tmp, 'hub.log'), hub.log()); } catch { /* none 
 // --screen cards: what each agent printed, read before its daemon stops: an
 // agent still waiting (PANEL-027's) then ends with "the daemon is stopping",
 // which a check read after the stop took for an answer (2026-11-12).
-if (SCREEN === 'pickzoom') { try { PZ.seen = fs.readFileSync(PZ.out, 'utf8').trim(); } catch { PZ.seen = ''; } }
+if (SCREEN === 'pickzoom' || SCREEN === 'pickbig') { try { PZ.seen = fs.readFileSync(PZ.out, 'utf8').trim(); } catch { PZ.seen = ''; } }
 if (SCREEN === 'pickvideo') { for (let i = 0; i < 30 && !/EXIT/.test((() => { try { return fs.readFileSync(PV.out, 'utf8'); } catch { return ''; } })()); i++) await sleep(100); try { PV.seen = fs.readFileSync(PV.out, 'utf8').trim(); } catch { PV.seen = ''; } }
 if (SCREEN === 'cards') for (const a of Object.values(AGENTS).flat()) { try { a.seen = fs.readFileSync(a.out, 'utf8').trim(); } catch { a.seen = ''; } }
 const deskAgent = DESK ? deskAgentResult(DESK_R) : null;
@@ -1305,6 +1305,13 @@ if (SCREEN === 'pickzoom') {
   const nums = want ? ['x', 'y', 'w', 'h'].every((k) => seen.includes(String(want[k]))) : false;
   const ok = /Alerts/.test(seen) && /Make Allow the bigger button/.test(seen) && nums && /EXIT 0/.test(seen);
   r.checks.push({ name: 'pz_agent_got_pick_region_note', ok, detail: `${seen.replace(/\n/g, ' / ').slice(0, 300)} | region sent ${sent}` });
+  if (!ok) r.failed++;
+}
+// --screen pickbig: the Desk's row B picked (a click on its picture only opened it large): the agent got Tide table.
+if (SCREEN === 'pickbig') {
+  const seen = PZ.seen || '';
+  const ok = /Tide table/.test(seen) && /EXIT 0/.test(seen);
+  r.checks.push({ name: 'pb_agent_got_the_row_pick', ok, detail: seen.replace(/\n/g, ' / ').slice(0, 300) || '(nothing)' });
   if (!ok) r.failed++;
 }
 // --screen pickvideo: pick named a video some clients cannot play (VP9, AV1, HEVC) when it made the card, and no other.

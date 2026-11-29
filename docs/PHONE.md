@@ -128,14 +128,21 @@ screen are not these cards and stay as they were.
   piece of work" for a session or program with none; how long it has
   waited, "new" (orange) under a minute, else "waiting 54 min" (white);
   under them, when its plan has steps, a bar of one segment a step, green
-  done, orange the current one.
+  done, orange the current one. The kind and the wait stay whole; on a
+  narrow phone the progress gives way, ending in an ellipsis (`.i-pg`, its
+  own class: the plan graph's `.pg` once centred it and cut it at both
+  ends at 412 px).
 - **Then** the project, the bold headline, its title grey under it, and
   the question at 20 px. Newest first, as before. A tap on the card's
   text (the band too) opens its chat, as before (`CHAT_TEXT`).
 - **The answers are rows**, 58 px high: a key tile (A, B, C...), the
   answer's words, a chevron. A pick's rows have the picture beside the
-  letter, its name and what it does: a tap on the picture compares (the
-  board's viewer, or the app's compare screen), a tap on the row picks.
+  letter, its name and what it does: a tap on the picture opens it large
+  first (the board's viewer at that picture, or the app's compare screen),
+  never a pick; a tap on the row picks. There is no "See them whole" link
+  (the person's note on the Mac's picture B, 2026-11-29: "clicking a
+  picture should show a large version first, its too small to choose in
+  one click"); every picture of every pick opens large.
   Approve and Send are blue rows with a mark in their tile, Deny and Clear
   quiet rows. A plan gate's choices are rows like the others (none blue).
   A command sits in its dark box with where it runs over it. The draft is
@@ -153,10 +160,14 @@ screen are not these cards and stay as they were.
   the field is drawn with its words, its blue arrow and its height from
   the start (`dk.drafts`, app.js deskGrow).
 
-`apps/phone/tools/desk-web-check.mjs` checks the band's words and bar, the
-keyed rows answering, the pick's rows (the picture compares, the row
-picks), the field growing and its arrow waking, no outline, words on one
-line, and typing kept across board refreshes.
+`apps/phone/tools/desk-web-check.mjs` checks the band's words and bar,
+nothing in the band cut at 412 and 360 wide (band_not_clipped_at_412,
+band_not_clipped_at_360), the keyed rows answering, the pick's rows (each
+picture opens large at itself and does not pick, the row picks:
+every_pick_picture_opens_large, pick_picture_tap_does_not_pick,
+app_pick_opens_compare for every picture), no "See them whole"
+(no_see_them_whole), the field growing and its arrow waking, no outline,
+words on one line, and typing kept across board refreshes.
 
 ### Trace on the phone
 

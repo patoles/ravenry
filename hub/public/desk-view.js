@@ -331,7 +331,7 @@ export function callLead(x, o) {
   const now = o.now || Date.now();
   const waited = Number.isFinite(at) ? (now - at < 60000 ? `<span class="w">${esc(t('pdesk.isNew'))}</span>` : `<span class="w old">${esc(t('pdesk.waitingFor', { time: span(x.at, now) }))}</span>`) : '';
   const bar = w && steps ? `<span class="i-bar" aria-hidden="true">${Array.from({ length: steps }, (_, k) => `<i class="${k + 1 < cur ? 'd' : k + 1 === cur ? 'c' : ''}"></i>`).join('')}</span>` : '';
-  return `<div class="i-lead"><div class="l"><span class="kd">${mark}${esc(t(kw))}</span><span class="pg">${esc(prog)}</span>${waited}</div>${bar}</div>`;
+  return `<div class="i-lead"><div class="l"><span class="kd">${mark}${esc(t(kw))}</span><span class="i-pg">${esc(prog)}</span>${waited}</div>${bar}</div>`;
 }
 
 /**
@@ -377,7 +377,6 @@ export function callCard(x, o) {
       const look = (k) => (o.inApp ? `data-dk="compare" data-dk-cp="${id}"` : `data-pick-view="${id}" data-n="${k}"`);
       const picks = vs.map((v, k) => `<div class="i-pick"><button class="dk-pic" ${look(k)} aria-label="${esc(`${letter(k)}. ${name(k, v)}`)}"><img src="/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}" alt="" loading="lazy"></button>${row(`data-dk="pick" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, name(k, v), { key: esc(letter(k)), sub: v.description || '', chev: false, busy, aria: t('pdesk.pickRow', { letter: letter(k), name: name(k, v) }) })}</div>`);
       body = `<div class="dk-q">${esc(q)}</div>${note}${rows(picks)}`;
-      foot += `<button class="dk-lk" ${o.inApp ? `data-dk="compare" data-dk-cp="${id}"` : `data-pick-view="${id}" data-n="0"`}>${esc(t('pdesk.seeWhole'))}</button>`;
     } else if (cp.kind === 'ask') {
       const opts = cp.options || [];
       body = `<div class="dk-q">${esc(q)}</div>${note}${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), busy })))}`;

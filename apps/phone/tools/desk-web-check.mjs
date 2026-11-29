@@ -250,7 +250,7 @@ try {
       const l = e.querySelector(':scope > .i-lead');
       const q = (x) => (l && l.querySelector(x) ? l.querySelector(x).innerText.trim() : '');
       const col = (x) => (l && l.querySelector(x) ? getComputedStyle(l.querySelector(x)).backgroundColor : null);
-      return [e.dataset.dkCard, l ? { first: e.firstElementChild === l, kd: q('.kd'), mark: !!l.querySelector('.kd svg'), kdColor: getComputedStyle(l.querySelector('.kd')).color, pg: q('.pg'), w: q('.w'), old: !!l.querySelector('.w.old'), bar: [...l.querySelectorAll('.i-bar i')].map((i) => i.className || '-').join(''), done: col('.i-bar i.d'), cur: col('.i-bar i.c') } : null];
+      return [e.dataset.dkCard, l ? { first: e.firstElementChild === l, kd: q('.kd'), mark: !!l.querySelector('.kd svg'), kdColor: getComputedStyle(l.querySelector('.kd')).color, pg: q('.i-pg'), w: q('.w'), old: !!l.querySelector('.w.old'), bar: [...l.querySelectorAll('.i-bar i')].map((i) => i.className || '-').join(''), done: col('.i-bar i.d'), cur: col('.i-bar i.c') } : null];
     })));
     const bad = [];
     for (const [key, kd, pg, bar] of want) {
@@ -274,6 +274,42 @@ try {
     const pkGeo = await p.evaluate((k) => [...document.querySelectorAll(`[data-dk-card="${k}"] .i-pick`)].map((e) => { const a = e.querySelector('.dk-pic').getBoundingClientRect(), b = e.querySelector('.i-row').getBoundingClientRect(), im = e.querySelector('.dk-pic img'); return { picRight: Math.round(a.right), rowLeft: Math.round(b.left), top: Math.round(a.top - b.top), h: Math.round(a.height - b.height), w: Math.round(a.width), n: e.querySelector('.dk-pic').dataset.n, img: im.complete && im.naturalWidth > 0 }; }), `cp:${cpOf('pick').id}`);
     check('pick_rows_picture_beside_its_words', pkRows.length === PICK.labels.length && pkRows.every((r, k) => r.inPick && r.dk === 'pick' && r.key === String.fromCharCode(65 + k) && r.t === PICK.labels[k] && r.small === PICK.says[k] && !r.chev) && pkGeo.length === PICK.labels.length && pkGeo.every((g, k) => g.picRight <= g.rowLeft + 1 && Math.abs(g.top) <= 1 && Math.abs(g.h) <= 1 && g.w >= 100 && g.n === String(k) && g.img), JSON.stringify({ pkRows, pkGeo }));
   }
+  // The band's words, nothing cut (reported at 412: "tep 3 of 4 · 1 of 2 prove", cut at both ends): the kind and the
+  // wait whole, the progress from its first letter, ending in an ellipsis only when it has not the room.
+  const bandCut = (pg) => pg.evaluate(() => [...document.querySelectorAll('#dk [data-dk-card] > .i-lead')].map((l) => {
+    const card = l.closest('[data-dk-card]').dataset.dkCard;
+    const kd = l.querySelector('.kd'), g = l.querySelector('.i-pg'), w = l.querySelector('.w');
+    const r = (e) => e.getBoundingClientRect();
+    const whole = (e) => !e || e.scrollWidth <= e.clientWidth + 1;
+    const out = { card, kd: kd.innerText.trim(), pg: g ? g.innerText.trim() : '', w: w ? w.innerText.trim() : '' };
+    const bad = [];
+    if (!whole(kd)) bad.push('kind cut');
+    if (w && !whole(w)) bad.push('wait cut');
+    if (r(kd).right > r(l).right || (w && (r(w).right > r(l).right - 13 || r(w).left < r(kd).right))) bad.push('outside the band');
+    if (g && g.textContent) {
+      const cs = getComputedStyle(g);
+      const range = document.createRange(); range.selectNodeContents(g);
+      const rs = [...range.getClientRects()];
+      const first = rs.length ? rs[0].left : r(g).left;
+      if (first < r(g).left - 0.5 || g.scrollLeft !== 0) bad.push('progress cut at its start');
+      if (r(g).left < r(kd).right || (w && r(g).right > r(w).left)) bad.push('progress over its neighbours');
+      if (g.scrollWidth > g.clientWidth + 1 && cs.textOverflow !== 'ellipsis') bad.push('progress cut with no ellipsis');
+      out.cut = g.scrollWidth > g.clientWidth + 1;
+    }
+    out.bad = bad;
+    return out;
+  }));
+  {
+    const b412 = await bandCut(p);
+    const full = b412.filter((x) => x.pg.includes('·') && x.w);
+    check('band_not_clipped_at_412', full.length > 0 && b412.every((x) => !x.bad.length), JSON.stringify(b412.filter((x) => x.bad.length || x.pg.includes('·'))));
+    const { c, p: p360 } = await opened(360, 800, '#/desk');
+    await sleep(500);
+    const b360 = await bandCut(p360);
+    check('band_not_clipped_at_360', b360.filter((x) => x.pg.includes('·') && x.w).length > 0 && b360.every((x) => !x.bad.length), JSON.stringify(b360.filter((x) => x.bad.length || x.pg.includes('·'))));
+    await shot(p360, 'desk-360-1');
+    await c.close();
+  }
   const f412 = await fit(p);
   check('nothing_cut_at_412', f412.scroll <= f412.W && !f412.bad.length, JSON.stringify(f412));
   // The screens, top to bottom, as the person scrolls.
@@ -295,12 +331,18 @@ try {
   }
   await p.evaluate(() => window.scrollTo(0, 0));
 
-  // A pick's pictures: the board's viewer in a browser.
+  // A pick's pictures: the board's viewer in a browser, large, at the picture tapped (every picture of every pick
+  // opens it); no "See them whole" link anywhere (the person's note, 2026-11-29: a picture opens large first).
   const pick = cpOf('pick');
   await p.evaluate(() => window.scrollTo(0, 0));
+  const pics = await p.evaluate(() => [...document.querySelectorAll('#dk .i-pick .dk-pic')].map((b) => ({ card: b.closest('[data-dk-card]').dataset.dkCard, view: b.dataset.pickView || '', n: b.dataset.n })));
+  const picks = (st0.checkpoints || []).filter((c) => c.state === 'open' && c.kind === 'pick');
+  check('every_pick_picture_opens_large', picks.length > 0 && picks.every((c) => (c.variants || []).every((_, k) => pics.some((x) => x.card === `cp:${c.id}` && x.view === c.id && x.n === String(k)))), JSON.stringify(pics));
+  check('no_see_them_whole', await p.evaluate(() => !/See them whole/i.test(document.body.innerText) && !document.querySelector('#dk .dk-foot [data-pick-view], #dk .dk-foot [data-dk="compare"]')));
   await p.tap(`[data-dk-card="cp:${pick.id}"] .dk-pic[data-n="1"]`);
   const viewer = await until(() => p.evaluate(() => { const l = document.getElementById('gl-fs'); const im = document.getElementById('gl-im'); return l && !l.hidden && im && /\/variants\/1/.test(im.getAttribute('src') || '') && im.complete && im.naturalWidth > 0; }), 10000);
   check('pick_pictures_open_the_viewer', !!viewer);
+  check('pick_picture_tap_does_not_pick', await p.evaluate((id) => !!document.querySelector(`#dk [data-dk-card="cp:${id}"]`), pick.id) && ((await (await fetch(`${base}/api/checkpoints`)).json()).checkpoints || []).some((c) => c.id === pick.id && c.state === 'open'));
   if (viewer) { await shot(p, 'desk-412-pick-viewer'); await p.keyboard.press('Escape'); await p.evaluate(() => window.ravenryBack && document.getElementById('gl-fs') && !document.getElementById('gl-fs').hidden && window.ravenryBack()); await sleep(300); }
 
   // ---------------------------------------------------------------- the notification's link
@@ -340,12 +382,16 @@ try {
   // In the Ravenry app, a pick's pictures open its own compare screen.
   {
     const { c, p: pa } = await opened(412, 915, '#/desk', () => { window.ravenryApp = { platform: 'android', openCheckpoint: (id) => { window.__opened = id; }, openSettings() {}, openTailscale() {}, reconnect() {}, conn: null }; });
-    await pa.tap(`[data-dk-card="cp:${pick.id}"] .dk-pic`);
-    const id1 = await pa.evaluate(() => window.__opened || null);
-    await pa.evaluate(() => { window.__opened = null; });
-    await pa.tap(`[data-dk-card="cp:${pick.id}"] .dk-foot [data-dk="compare"]`);
-    const id2 = await pa.evaluate(() => window.__opened || null);
-    check('app_pick_opens_compare', id1 === pick.id && id2 === pick.id, `${id1} ${id2}`);
+    // Every picture opens the compare screen; nothing says "See them whole".
+    const n = await pa.evaluate((id) => document.querySelectorAll(`[data-dk-card="cp:${id}"] .dk-pic`).length, pick.id);
+    const ids = [];
+    for (let k = 0; k < n; k++) {
+      await pa.evaluate(() => { window.__opened = null; });
+      await pa.tap(`[data-dk-card="cp:${pick.id}"] .i-pick:nth-child(${k + 1}) .dk-pic`);
+      ids.push(await pa.evaluate(() => window.__opened || null));
+    }
+    const none = await pa.evaluate(() => !/See them whole/i.test(document.body.innerText));
+    check('app_pick_opens_compare', n === PICK.labels.length && ids.every((x) => x === pick.id) && none, `${n} pictures: ${ids.join(' ')}; no link ${none}`);
     await c.close();
   }
 
