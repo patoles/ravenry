@@ -62,6 +62,7 @@ import { activePlan, planPages, proofKind, oneLine, derive } from './planfmt.mjs
 import * as planner from './planner.mjs';
 import * as planrun from './planrun.mjs';
 import * as works from './works.mjs';
+import * as proofs from './proofs.mjs';
 import * as checkdrafts from './checkdrafts.mjs';
 import * as sessionnext from './sessionnext.mjs';
 import * as sofar from './sessionsofar.mjs';
@@ -4517,6 +4518,39 @@ async function worksWrite(req, res, p) {
       wantTick = true; setTimeout(tick, 30);
       return sendJson(res, 200, { ok: true });
     }
+    // By hand (docs/CHECKER.md step 2): Proven by me, or Not right with a
+    // note (and from the phone a photo, saved first through the composer's
+    // route into the project's .inbox). The person's word on the check's
+    // latest proof record; nothing gates on it yet.
+    if (act === 'prove') {
+      const c = (view.checks || []).find((x) => x.frozen && x.key === String(body.check || ''));
+      if (!c) return sendJson(res, 404, { error: 'That check is not one of its done-when checks.' });
+      const verdict = body.verdict === 'proven' ? 'proven' : body.verdict === 'failed' ? 'failed' : null;
+      if (!verdict) return sendJson(res, 400, { error: 'Proven by me, or Not right.' });
+      let photo = null;
+      if (body.photo) {
+        const inbox = project.folder ? path.join(fs.realpathSync(project.folder), '.inbox') : null;
+        let real = null;
+        try { real = fs.realpathSync(String(body.photo)); } catch { /* below */ }
+        if (!inbox || !real || !real.startsWith(inbox + path.sep) || !proofs.typeOf(real)) return sendJson(res, 400, { error: 'That photo is not one the phone saved for this project.' });
+        photo = real;
+      }
+      const head = proofs.headOf((view.worktree && view.worktree.folder) || project.folder);
+      const rec = proofs.prove(id, c.key, { verdict, note: body.note || '', photo, by, commit: head });
+      console.log(`works: "${plan.title}" in ${project.name}: "${c.text}" ${verdict === 'proven' ? 'proven by the person' : 'not right, says the person'} (${by})`);
+      wantTick = true; setTimeout(tick, 30);
+      return sendJson(res, 200, { ok: true, proof: proofs.viewOf(rec, { head }) });
+    }
+    // The person names a pane the checker of this piece of work (or, with no
+    // pane, no pane): only from it does `ravenry proof` write its records.
+    // A pane of its own sessions never checks it.
+    if (act === 'checker') {
+      const worker = (view.sessions || []).map((x) => paneOfSurface(x.surfaceId)).filter(Boolean);
+      const pane = body.pane == null || body.pane === '' ? null : String(body.pane).replace(/^ravenry:/, '');
+      proofs.bind(id, pane, { by, worker });
+      console.log(`works: "${plan.title}" in ${project.name}: ${pane ? `pane ${pane} is its checker` : 'no checker'} (${by})`);
+      return sendJson(res, 200, { ok: true, checkers: proofs.checkersFor(id) });
+    }
     if (act === 'answer') {
       if (!view.gate) return sendJson(res, 409, { error: 'It is not waiting at a gate.' });
       if (view.gate.fileOnly) return sendJson(res, 409, { error: 'This gate was passed in the file, not by you: confirm it or reopen it first.' });
@@ -4529,6 +4563,67 @@ async function worksWrite(req, res, p) {
     }
     return sendJson(res, 404, { error: 'unknown' });
   } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
+}
+
+// A checker's proof record (`ravenry proof pass|fail|unproven`,
+// server/proofs.mjs, docs/CHECKER.md). Open to programs, but only from the
+// pane named the checker of a piece of work (proofs.bind): the caller's pane
+// as `ravenryd peer` judges it, never a pane or a work the body names. The
+// check is named by its number among the done-when checks (as the Desk
+// lists them), its key, or its words.
+//   POST /api/works/proof  { check, verdict, kind, reason, ask?, cmd?, exit?, seconds?, commit?, branch?,
+//                            tests?, number?, flow?, output?, pictures?: [{ name, data (base64) }] }
+async function worksProof(req, res) {
+  const caller = (await person.callerPane(req, term.ravenryBin())).pane;
+  const NOT = 'Only the checker of a piece of work can write its proofs, from its own pane (ravenry proof there). The person names a checker; a worker never checks its own work.';
+  if (!caller || caller === '?') return sendJson(res, 403, { error: NOT });
+  const id = proofs.checkerOf(caller);
+  const view = id ? (snapshot.works || []).find((w) => w.id === id) : null;
+  if (!id) return sendJson(res, 403, { error: `${NOT} This pane checks no piece of work.` });
+  if (!view) return sendJson(res, 404, { error: 'The piece of work this pane checks is no longer on the board.' });
+  if ((view.sessions || []).some((x) => paneOfSurface(x.surfaceId) === caller)) return sendJson(res, 403, { error: `${NOT} This pane runs it.` });
+  let body;
+  try { body = await jsonBody(req, 120 * 1024 * 1024); } catch { return sendJson(res, 400, { error: 'Send JSON (a picture as base64).' }); }
+  const frozen = (view.checks || []).filter((c) => c.frozen);
+  const want = String(body.check == null ? '' : body.check).trim();
+  const norm = (x) => String(x).replace(/\s+/g, ' ').trim().toLowerCase();
+  let c = /^\d+$/.test(want) ? frozen[Number(want) - 1] : frozen.find((x) => x.key === want) || frozen.find((x) => norm(x.text) === norm(want));
+  if (!c && want) { const m = frozen.filter((x) => norm(x.text).includes(norm(want))); if (m.length === 1) c = m[0]; }
+  if (!c) return sendJson(res, 400, { error: `Name one of its ${frozen.length} done-when checks by its number (1 to ${frozen.length}) or its words: ${frozen.map((x, i) => `${i + 1}. ${x.text}`).join(' ')}` });
+  let rec;
+  try { rec = proofs.add(id, body, { check: c.key, by: { pane: caller } }); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
+  console.log(`works: "${view.title}" in ${view.projectName}: the checker (${caller}) says "${c.text}" is ${rec.verdict} (${rec.kind})`);
+  wantTick = true; setTimeout(tick, 30);
+  return sendJson(res, 200, { ok: true, id: rec.id, check: c.text, n: frozen.indexOf(c) + 1, verdict: rec.verdict, reason: rec.reason, work: view.title });
+}
+
+// A piece of work's proof records, whole, and their files: the person's
+// only (server/person.mjs), as a chat's are.
+//   GET /api/works/proofs?id=<work>                    { records }
+//   GET /api/works/proof/output?id=<proof>             { text, bytes, cut }
+//   GET /api/works/proof/picture?id=<proof>&n=<n|you>  the picture
+function worksProofRead(req, res, p, url) {
+  if (p === '/api/works/proofs') {
+    const id = String(url.searchParams.get('id') || '');
+    const view = (snapshot.works || []).find((w) => w.id === id);
+    if (!view) return sendJson(res, 404, { error: 'No such piece of work.' });
+    return sendJson(res, 200, { ok: true, id, records: proofs.list(id) });
+  }
+  const f = proofs.byId(String(url.searchParams.get('id') || ''));
+  if (!f) return sendJson(res, 404, { error: 'No such proof.' });
+  if (p === '/api/works/proof/output') {
+    const file = f.rec.run && f.rec.run.output ? proofs.fileOf(f.work, f.rec.run.output) : null;
+    if (!file) return sendJson(res, 404, { error: 'This proof kept no output.' });
+    const text = fs.readFileSync(file, 'utf8');
+    return sendJson(res, 200, { ok: true, id: f.rec.id, text, bytes: f.rec.run.outputBytes || text.length, cut: !!f.rec.run.cut });
+  }
+  const n = String(url.searchParams.get('n') || '0');
+  const rel = n === 'you' ? f.rec.person && f.rec.person.photo : /^\d+$/.test(n) ? (f.rec.pictures || [])[Number(n)] : null;
+  const file = rel ? proofs.fileOf(f.work, rel) : null;
+  if (!file) return sendJson(res, 404, { error: 'No such picture of this proof.' });
+  const bytes = fs.readFileSync(file);
+  res.writeHead(200, { 'Content-Type': proofs.typeOf(file) || 'application/octet-stream', 'Content-Length': bytes.length, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+  return res.end(bytes);
 }
 
 // The Desk talks to a live session without its terminal (person-only,
@@ -5093,6 +5188,12 @@ async function handleRequest(req, res) {
       if (await refusedAsPerson(req, res, p)) return;
       return deskTrace(req, res, p, url);
     }
+    // A piece of work's proof records and their output and pictures
+    // (server/proofs.mjs, docs/CHECKER.md): the person's only.
+    if (req.method === 'GET' && (p === '/api/works/proofs' || p === '/api/works/proof/output' || p === '/api/works/proof/picture')) {
+      if (await refusedAsPerson(req, res, p)) return;
+      return worksProofRead(req, res, p, url);
+    }
     // Before its first state is built (a second or two, whatever the data):
     // 503 "starting", at once, never a held request (the app counts any
     // answer as the hub being up; docs in server/access.mjs's 503 too).
@@ -5400,6 +5501,7 @@ async function handleRequest(req, res) {
       if (await refusedAsPerson(req, res, p)) return;
       if (p.startsWith('/api/alerts/')) return alertsWrite(req, res, p);
       if (p.startsWith('/api/plan/')) return planWrite(req, res, p);
+      if (p === '/api/works/proof') return worksProof(req, res);
       if (p.startsWith('/api/works/')) return worksWrite(req, res, p);
       if (p === '/api/desk/checks') return deskChecks(req, res);
       if (p === '/api/desk/next') return deskNext(req, res);

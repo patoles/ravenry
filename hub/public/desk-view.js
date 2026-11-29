@@ -11,6 +11,8 @@
 // the board's sidebar's own classification. Plain ES module, read by app.js
 // and by apps/phone/tools/desk-web-check.mjs.
 
+import { tilesHtml, byLine, handCalls, sayRow, frozenChecks } from './proof-view.js';
+
 export const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const svg = (d, w = 16, extra = '') => `<svg class="ic" width="${w}" height="${w}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra}>${d}</svg>`;
@@ -84,6 +86,8 @@ export function deskModel(snap, { sent = {}, now = Date.now() } = {}) {
     if (!['calls', 'draft', 'back'].includes(r.group)) continue;
     calls.push({ key: `s:${r.key}`, mark: r.since || '', type: r.group, row: r, project: r.project, projectName: r.projectName || nameOf(r.project), title: r.title, work: workOf(r.work), at: r.since || null, session: !r.work });
   }
+  // The checks a checker says only the person can prove (public/proof-view.js, docs/CHECKER.md).
+  for (const h of handCalls(works)) calls.push(h);
   // The newest call first, whatever its kind (a call with no time last, in the order above).
   const ms = (x) => (typeof x === 'number' ? x : Date.parse(x || '') || 0);
   calls.sort((a, b) => ms(b.at) - ms(a.at));
@@ -237,6 +241,7 @@ export function chatKeyOf(x) {
   if (!x) return null;
   if (x.type === 'cp') return x.cp && x.cp.projectId && x.cp.surfaceId ? `s:${x.cp.projectId}/${x.cp.surfaceId}` : null;
   if (x.type === 'gate') { const s = workSession(x.work); return s ? `s:${x.work.project}/${s.surfaceId}` : null; }
+  if (x.type === 'hand') return workChatKey(x.work);
   if (x.row) return x.row.program ? null : x.key;
   return null;
 }
@@ -287,6 +292,7 @@ function kindOf(x) {
   if (x.type === 'gate') return ['pdesk.kindGate', KI.gate];
   if (x.type === 'calls') return x.row.ask === 'dialog' ? ['pdesk.kindDialog', KI.dialog] : ['pdesk.kindQuestion', KI.ask];
   if (x.type === 'draft') return ['pdesk.kindDraft', KI.draft];
+  if (x.type === 'hand') return ['pdesk.kindHand', KI.check];
   return ['desk.backToYou', KI.back];
 }
 
@@ -364,6 +370,11 @@ ${rows([row(`data-dk="approve" data-dk-key="${K}" data-dk-cp="${id}"`, t('desk.a
       const bw = w.board || {};
       body = `<div class="dk-q">${esc(q)}</div>${note}${o.inApp ? rows([row(`data-dk="compare" data-dk-cp="${id}"`, cp.kind === 'secret' ? t('pdesk.typeIt') : t('pdesk.open'), { key: KI.send, cls: ' pri' })]) : `<div class="dk-note">${esc(bw.elsewhere || '')}</div>`}`;
     }
+  } else if (x.type === 'hand') {
+    // A check only the person can prove (public/proof-view.js handCalls): the checker's ask, Proven by me, Not right, a note or a photo.
+    body = `<div class="dk-q">${esc(x.ask || x.text)}</div>${rows([row(`data-dk="prove" data-dk-key="${K}" data-dk-v="proven"`, t('desk.proofProvenByMe'), { key: KI.check, cls: ' pri', busy }), row(`data-dk="prove" data-dk-key="${K}" data-dk-v="failed"`, t('desk.proofNotRight'), { key: KI.cross, cls: ' no', busy })])}`;
+    say = sayRow(x.key, o);
+    foot = `<span></span><button class="dk-lk" data-dk="proof" data-dk-work="${esc(x.work.id)}" data-dk-i="${x.i}">${esc(t('desk.proofOfN', { n: x.i + 1, of: frozenChecks(x.work).length }))}</button>`;
   } else if (x.type === 'gate') {
     const g = x.work.gate;
     foot = forWork(x.work, o);
@@ -414,11 +425,8 @@ export function readyCard(w, o) {
   const { t } = o;
   const ok = canAccept(w);
   const busy = !!(o.busy && o.busy.has(`accept:${w.id}`));
-  const proofType = (p) => (p.type === 'shot' ? t('pdesk.proofPicture') : p.type === 'test' ? t('pdesk.proofTest') : p.type === 'text' ? t('pdesk.proofText') : p.type || '');
-  const checks = (w.checks || []).filter((c) => c.frozen !== false).map((c) => {
-    const good = c.state === 'proven';
-    return `<div class="dk-chk${good ? '' : ' no'}"><span class="m">${good ? DI.check : ''}</span><div><div class="t">${esc(c.text)}</div>${(c.proofs || []).map((p) => `<div class="p"><span class="pt">${esc(proofType(p))}</span>${esc(p.text)}</div>`).join('')}</div></div>`;
-  }).join('');
+  // Each check its proof as a tile (public/proof-view.js, the checker picture C); a tap opens it full screen.
+  const checks = tilesHtml(w, o) + byLine(w, t);
   const last = (w.checks || []).flatMap((c) => (c.proofs || []).map((p) => p.at)).filter(Boolean).sort().pop();
   const live = (w.sessions || []).find((s) => s.mine && s.shown) || (w.sessions || [])[0];
   const trace = live ? `<a class="dk-lk" href="${esc(traceHref(w.project, live.surfaceId))}">${DI.trace}${esc(t('desk.trace'))}</a>` : '';

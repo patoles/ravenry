@@ -11,6 +11,11 @@
 //   brief, title and the sessions it ran in. Nothing here decides anything.
 // - <RAVENRY_HOME>/plan-gates.json (server/gates.mjs): the frozen done-when
 //   checks and the person's Accept, which only person-checked routes write.
+// - <RAVENRY_HOME>/proofs/ (server/proofs.mjs): the proof records of its
+//   checks, from its checker or the person by hand (docs/CHECKER.md). Each
+//   check carries its latest one (`proof`) beside the worker's Proof lines
+//   (`proofs`, what the worker says); nothing gates on them yet: ready
+//   still follows the worker's lines (CHECKER.md section 11, step 1).
 //
 // A piece of work is known by its plan's key (gates.planKey: the brief, the
 // title, the Started stamp). A plan becomes one when the person starts it
@@ -45,6 +50,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
 import * as gates from './gates.mjs';
+import * as proofs from './proofs.mjs';
 import { derive, checksOf, oneLine, hm } from './planfmt.mjs';
 import * as side from './sidebar.mjs';
 import { busyWords } from './nowline.mjs';
@@ -299,6 +305,7 @@ export function finish(pass, checkpoints = []) {
     });
     const top = live[0] || null;
     const wt = (top && top.worktree) || (rec.sessions.map(findS).find((s) => s && s.worktree) || {}).worktree || null;
+    const pv = proofsView(rec.id, j.checks, (wt && wt.folder) || p.folder || null);
     const w = waitsOnOf(o);
     const waitsId = w ? titles.get(`${p.id}\0${w}`) || [...titles.entries()].find(([k]) => k.endsWith(`\0${w}`))?.[1] || null : null;
     out.push({
@@ -306,7 +313,9 @@ export function finish(pass, checkpoints = []) {
       started: o.started || null, startedAt: d.startedAt || null, how: rec.how, createdAt: rec.createdAt,
       state, line, working,
       plan: { title: o.title, state: d.state, current: d.current, total: d.total, lastAt: d.lastAt },
-      checks: j.checks, proven: j.proven, total: j.total, allProven: j.allProven,
+      checks: pv.checks, proven: j.proven, total: j.total, allProven: j.allProven,
+      // The proof records (server/proofs.mjs): the checks the person is asked to prove by hand, and the latest record's commit and time.
+      asks: pv.asks, lastProof: pv.last,
       limits: limitsOf(o),
       gate: gate ? { n: gate.n, question: gate.question, short: gate.short, choices: gate.choices, fileOnly: gate.fileOnly || null, unforeseen: !!gate.unforeseen } : null,
       calls: calls.map((c) => c.id),
@@ -323,6 +332,23 @@ export function finish(pass, checkpoints = []) {
   const rank = { you: 0, ready: 1, moving: 2, accepted: 3 };
   out.sort((a, b) => (rank[a.state] - rank[b.state]) || String(b.accepted?.at || b.startedAt || '').localeCompare(String(a.accepted?.at || a.startedAt || '')));
   return out;
+}
+
+// Each check with its latest proof record (`proof`, proofs.viewOf: null
+// with none), the checks a by-hand record asks the person to prove (`asks`,
+// for Your calls), and the latest record's commit and time (`last`). The
+// head of `folder` (the work's worktree, else its project's) makes a record
+// of an older commit stale; it is read only when a record names a commit.
+function proofsView(id, checks, folder) {
+  const recs = proofs.list(id);
+  if (!recs.length) return { checks: checks.map((c) => ({ ...c, proof: null })), asks: [], last: null };
+  const head = recs.some((r) => r.commit || (r.person && r.person.commit)) ? proofs.headOf(folder) : null;
+  const out = checks.map((c) => ({ ...c, proof: c.frozen ? proofs.viewOf(proofs.latestFor(id, c.key), { head }) : null }));
+  const asks = out.filter((c) => c.proof && c.proof.state === 'hand').map((c) => ({ check: c.key, text: c.text, ask: c.proof.ask || null, proof: c.proof.id, at: c.proof.checkedAt }));
+  const mine = recs.filter((r) => r.by && r.by.role === 'checker');
+  const lastRec = mine[mine.length - 1] || null;
+  const withCommit = mine.filter((r) => r.commit).pop() || null;
+  return { checks: out, asks, last: lastRec ? { commit: withCommit ? withCommit.commit.slice(0, 7) : null, at: lastRec.at, by: 'checker' } : null };
 }
 
 // ------------------------------------------------------------ the Desk's live sessions

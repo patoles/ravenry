@@ -187,6 +187,9 @@ extension SelfTestBoard {
         plan.closeButton?.performClick(nil)
         check("desk_plan_page_close_to_desk", wait(3) { self.board.deskShown && self.board.root.traceBack == nil }, board.log.suffix(3).joined(separator: " | "))
 
+        // The proofs beside the worker's lines, and the person's word on them (SelfTestDeskProofs.swift).
+        deskProofTiles(d, hub)
+
         // The person accepts the ready one: to Accepted today; Reopen puts it back.
         d.show(project: nil)
         settle(0.5)
@@ -285,8 +288,11 @@ extension SelfTestBoard {
         let sideCount = { (g: String) in hub.state?.counts[g] ?? -1 }
         let nWait = sideCount("you")
         let nCards = (hub.state?.checkpoints.filter { ($0["state"] as? String) == "open" }.count ?? 0) + (hub.state?.works.filter { $0.gate != nil }.count ?? 0) + ds.filter { ["calls", "back", "draft"].contains($0.group) }.count
+        // Your calls also lists the checks a checker says only the person can prove (SelfTestDeskProofs.swift), which the
+        // board's sidebar does not: its head counts the cards it shows.
+        let nAsks = hub.state?.works.reduce(0) { $0 + $1.asks.count } ?? 0
         check("desk_needs_you_count_is_the_boards", nWait >= 5 && hub.state?.deskCounts == hub.state?.counts && findLabel(d) { $0 == t(nWait == 1 ? "desk.oneWaits" : "desk.nWait", ["n": "\(nWait)"]) }
-              && d.rows["project:all"]?.accessibilityLabel() == "\(t("desk.allProjects")), \(nWait) wait" && findLabel(d.main) { $0 == "· \(nCards)" } && nCards == nWait,
+              && d.rows["project:all"]?.accessibilityLabel() == "\(t("desk.allProjects")), \(nWait) wait" && findLabel(d.main) { $0 == "· \(nCards + nAsks)" } && nCards == nWait,
               "sidebar \(hub.state?.counts ?? [:]) desk \(hub.state?.deskCounts ?? [:]) cards \(nCards) | \(d.rows["project:all"]?.accessibilityLabel() ?? "")")
         let nWorking = sideCount("work")
         check("desk_top_bar_working", nWorking >= 3 && findLabel(d) { $0 == t("desk.nWorking", ["n": "\(nWorking)"]) }, "\(nWorking)")
@@ -573,7 +579,7 @@ extension SelfTestBoard {
     }
 
     /// Esc, as the board's key watch hands it on.
-    private func escKey() -> Bool {
+    func escKey() -> Bool {
         let done = board.escape()
         settle(0.3)
         return done
@@ -632,7 +638,7 @@ extension SelfTestBoard {
         return same
     }
 
-    private func toastSays(_ s: String) -> Bool {
+    func toastSays(_ s: String) -> Bool {
         guard let root = window.contentView else { return false }
         return root.subviews.contains { $0 is ToastView && !$0.isHidden && findLabel($0) { $0.contains(s) } }
     }

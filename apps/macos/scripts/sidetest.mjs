@@ -59,6 +59,7 @@ import { pagesPrepare } from './pages-fixture.mjs';
 import { sessbHub, sessbDriver, sessbSecond, sessbThird } from './sessb-fixture.mjs';
 import { deskPrepare, deskStandIn, deskAgentResult, deskPrompts, deskReact, deskTyped, DESK_QUIET, DESK_SESSIONS } from './desk-fixture.mjs';
 import { writeHub, writeEnv, writeArrive, trafficProxy } from './write-fixture.mjs';
+import { deskProofs } from './proofs-fixture.mjs';
 import { machineCard } from '../../../hub/server/machineview.mjs';
 import { SHAPES, HOSTS, BUILDS } from '../../../hub/tools/machine-shapes.mjs';
 
@@ -808,6 +809,9 @@ if (DAEMONS) {
 }
 // --screen desk: garden-planner's Claude stand-in in its pane, at its prompt.
 const DESK_R = DESK ? await deskStandIn({ hub, sock, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), env, tmp, hookLine, sleep }) : null;
+// --screen desk: the proofs (proofs-fixture.mjs, docs/CHECKER.md): checker panes named by the person write their records
+// with `ravenry proof`; a pane that checks nothing is refused, and so is a pane that tries the person's Proven by me.
+const DESK_P = DESK ? await deskProofs({ hub, sock, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), env, tmp, sleep }) : null;
 const result = path.join(OUT, 'sidetest.json');
 // --screen machines: every shape the page draws, with the hub's own cards.
 const FIXTURE = path.join(OUT, 'machines-fixture.json');
@@ -1216,6 +1220,10 @@ if (DESK) {
     { name: 'desk_done_when_ask_reached_its_session', ok: (deskSent['reel-maker']?.sent || []).length >= 3 && DESK_ASK.test(deskSent['reel-maker'].sent[2]) && DESK_ASK.test((deskSent['chord-lab']?.sent || [])[0] || ''), detail: JSON.stringify({ reel: deskSent['reel-maker'], chord: deskSent['chord-lab'] }) },
     // Its chat's reply field (SelfTestDeskChat.swift deskChatSend): typed into it, after the rest.
     { name: 'desk_chat_tab_message_reached_its_session', ok: JSON.stringify((deskSent['reel-maker']?.sent || []).slice(3)) === JSON.stringify(['Keep the fade, and send me the cut']), detail: JSON.stringify(deskSent['reel-maker']) },
+    // The proofs, written before the app started (SelfTestDeskProofs.swift draws and answers them).
+    { name: 'desk_proof_records_from_checker_panes', ok: Object.values(DESK_P.out).every((x) => /EXIT 0/.test(x)) && /is proven/.test(DESK_P.out['weather-widget:1']) && /is failed/.test(DESK_P.out['paper-boat:2']) && /is unproven/.test(DESK_P.out['notes-app:1']), detail: JSON.stringify(DESK_P.out) },
+    { name: 'desk_proof_refused_from_a_pane_checking_nothing', ok: /EXIT 1/.test(DESK_P.stray) && /This pane checks no piece of work/.test(DESK_P.stray), detail: DESK_P.stray },
+    { name: 'desk_prove_refused_from_a_pane', ok: DESK_P.prove.code === '403' && /Only a person can prove a check by hand/.test(DESK_P.prove.body), detail: JSON.stringify(DESK_P.prove) },
     { name: 'desk_made_session_told_one_line', ok: (deskSent['chord-lab']?.sent || []).length === 2 && /^Your done-when checks are now in the plan ".+" in BRIEF\.md\. Prove each one there, with a Proof line under it\.$/.test(deskSent['chord-lab'].sent[1]), detail: JSON.stringify(deskSent['chord-lab']) },
   ]) { r.checks.push(c); if (!c.ok) r.failed++; }
 }

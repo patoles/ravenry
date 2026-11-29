@@ -98,6 +98,13 @@ export const ROUTES = [
   { m: 'POST', p: '/api/works/accept', c: P, what: 'accept a piece of work', why: 'Accepting says the work is done as the person asked; an agent would accept its own work.' },
   { m: 'POST', p: '/api/works/reopen', c: P, what: 'reopen a piece of work', why: 'Taking an Accept back is the person\'s call.' },
   { m: 'POST', p: '/api/works/make', c: P, what: 'make a session a piece of work', why: 'The done-when checks it is held to are the person\'s; an agent would set its own.' },
+  // Proofs (server/proofs.mjs, docs/CHECKER.md)
+  { m: 'POST', p: '/api/works/proof', c: O, why: 'The checker of a piece of work records a proof of one of its checks (`ravenry proof`): a record the person reads beside the worker\'s lines, and nothing is accepted, merged or run. Only the pane named that piece of work\'s checker may send it (403 otherwise), never a pane of its own sessions.' },
+  { m: 'POST', p: '/api/works/prove', c: P, what: 'prove a check by hand or say it is not right', why: 'Proven by me and Not right are the person\'s word on a check; an agent would prove its own work.' },
+  { m: 'POST', p: '/api/works/checker', c: P, what: 'name the checker of a piece of work', why: 'Only the pane named its checker may write its proofs; an agent would name itself.' },
+  { m: 'GET', p: '/api/works/proofs', c: P, what: 'read a piece of work\'s proofs', why: 'The records hold what the checker ran and saw in the person\'s projects, and the person\'s own notes; an agent has no need of another work\'s proofs.' },
+  { m: 'GET', p: '/api/works/proof/output', c: P, what: 'read a proof\'s output', why: 'It serves a checker run\'s whole output, which can be any file or command output on the person\'s Mac.' },
+  { m: 'GET', p: '/api/works/proof/picture', c: P, what: 'see a proof\'s picture', why: 'It serves a picture the checker took or the person\'s photo, which can show anything on their screen.' },
   // The Desk (server/index.mjs deskWrite)
   { m: 'POST', p: '/api/desk/reply', c: P, what: 'reply to a session from the Desk', why: 'The Desk types the person\'s words or pick into a session; an agent would answer its own prompts.' },
   { m: 'POST', p: '/api/desk/draft-checks', c: P, what: 'ask a session to draft its done-when', why: 'It types into a session from the Desk, as a reply does; an agent would ask itself, or stop the person\'s ask.' },

@@ -1,0 +1,410 @@
+// The proofs on the Mac Desk (docs/CHECKER.md, phase 2 steps 1 and 2; the
+// checker picture C, picked 2026-11-29): each done-when check of a piece of
+// work as a tile where its check list was, on the Ready to accept card and
+// in the detail. A tile says the proof's kind and what it showed: the
+// picture the checker took, tests before and after ("3 -> 0"), the number
+// ("9.4 s"), the flow's step that failed, by hand "needs you". A press
+// opens it large in the panel: its evidence, the checker's words, the
+// worker's own lines (quieter), the person's word, and Proven by me and Not
+// right with a note (POST /api/works/prove, person-only); Accept there when
+// the work is ready. A check its checker says only the person can prove is
+// a call in Your calls, answered in place.
+//
+// Nothing here decides: the records are the hub's (state.works[].checks[].proof,
+// hub/server/proofs.mjs), and nothing gates on them yet. States that need the
+// running checker (being checked, sent back) come with it (CHECKER.md step 3).
+
+import AppKit
+
+/// What a check's tile says: its kind's caps, its state and colour, its big words, its caption.
+struct DeskProofLook {
+    let kind: String
+    let state: String
+    let color: String
+    let big: String
+    let bigColor: String
+    let caption: String
+    /// Tests before and after, coloured each ("3", "0").
+    let tests: (before: Int, after: Int)?
+    /// Pictures to show small (the proof's id and how many).
+    let pictures: (id: String, n: Int)?
+    let mark: String
+}
+
+enum DeskProof {
+    static func kindWord(_ k: String?) -> String {
+        switch k { case "picture": return t("desk.proofKindPicture"); case "flow": return t("desk.proofKindFlow"); case "test": return t("desk.proofKindTest")
+        case "number": return t("desk.proofKindNumber"); case "hand": return t("desk.proofKindHand"); default: return t("desk.proofKindNone") }
+    }
+    static func stateWord(_ s: String) -> String {
+        switch s { case "proven": return t("desk.proofStateProven"); case "failed": return t("desk.proofStateFailed"); case "hand": return t("desk.proofStateHand")
+        case "stale": return t("desk.proofStateStale"); case "none": return t("desk.proofStateNone"); default: return t("desk.proofStateUnproven") }
+    }
+    static func colorOf(_ s: String) -> String {
+        switch s { case "proven": return "ok"; case "failed": return "bad"; case "hand": return "you"; default: return "tx3" }
+    }
+    static func num(_ x: Any?) -> String {
+        guard let n = (x as? NSNumber)?.doubleValue else { return "" }
+        return n == n.rounded() ? String(Int(n)) : String(format: "%g", n)
+    }
+    /// A number with its unit: "9.4 s".
+    static func value(_ n: [String: Any]) -> String {
+        let u = (n["unit"] as? String).map { " \($0)" } ?? ""
+        return num(n["value"]) + u
+    }
+
+    static func look(_ c: [String: Any]) -> DeskProofLook {
+        let text = c["text"] as? String ?? ""
+        guard let p = c["proof"] as? [String: Any] else {
+            return DeskProofLook(kind: kindWord(nil), state: "none", color: "sep", big: stateWord("none"), bigColor: "tx3", caption: text, tests: nil, pictures: nil, mark: "")
+        }
+        let kind = p["kind"] as? String ?? "hand"
+        let state = p["state"] as? String ?? "unproven"
+        let color = colorOf(state)
+        let person = p["person"] as? [String: Any]
+        let byYou = person != nil
+        var big = stateWord(state), bigColor = color, caption = text
+        var tests: (Int, Int)? = nil
+        var pics: (String, Int)? = nil
+        let n = (p["pictures"] as? NSNumber)?.intValue ?? 0
+        if kind == "picture", n > 0 { pics = (p["id"] as? String ?? "", n) }
+        if let ts = p["tests"] as? [String: Any], let a = ts["after"] as? [String: Any] {
+            let bf = ((ts["before"] as? [String: Any])?["failed"] as? NSNumber)?.intValue ?? 0
+            tests = (bf, (a["failed"] as? NSNumber)?.intValue ?? 0)
+            caption = t("desk.proofTestsCaption")
+        }
+        if let nm = p["number"] as? [String: Any] {
+            big = value(nm)
+            if nm["limit"] != nil && !(nm["limit"] is NSNull) {
+                let lim = num(nm["limit"]) + ((nm["unit"] as? String).map { " \($0)" } ?? "")
+                caption = (nm["op"] as? String).map { $0.hasPrefix(">") } == true ? t("desk.proofAtLeast", ["limit": lim]) : t("desk.proofWithin", ["limit": lim])
+            }
+        }
+        if let f = p["flow"] as? [String: Any] {
+            if let at = (f["failedAt"] as? NSNumber)?.intValue { big = t("desk.proofBigStep", ["n": "\(at)"]) } else { big = t("desk.proofBigSteps", ["n": "\((f["steps"] as? [Any])?.count ?? 0)"]) }
+        }
+        if byYou {
+            let v = person?["verdict"] as? String
+            if v == "failed" { big = t("desk.proofBigNotRight"); if let note = person?["note"] as? String, !note.isEmpty { caption = note } }
+            else if kind == "hand" { big = t("desk.proofBigByYou") }
+        } else if kind == "hand" && state == "hand" { big = stateWord("hand") }
+        if state == "stale" { bigColor = "tx3" }
+        if tests != nil && !(byYou && person?["verdict"] as? String == "failed") { big = "" }
+        if pics != nil && !(byYou && person?["verdict"] as? String == "failed") { big = "" }
+        let mark = state == "proven" ? "✓" : state == "failed" ? "✕" : state == "hand" ? "?" : state == "stale" ? "↺" : "–"
+        return DeskProofLook(kind: kindWord(kind), state: state, color: color, big: big, bigColor: bigColor, caption: caption, tests: tests, pictures: pics, mark: mark)
+    }
+}
+
+/// One proof tile: its kind's caps and mark, its big words (or the picture, or the tests), its caption in two lines.
+final class DeskProofTile: Box {
+    private let caption: NSTextField
+    init(_ lk: DeskProofLook, thumbs: [NSView], tall: CGFloat) {
+        caption = label(lk.caption, Fonts.pt(12), "tx2", lines: 2)
+        super.init(fill: "card", ring: lk.color, radius: 10)
+        ringWidth = lk.state == "none" ? 1 : 1.5
+        if lk.state == "failed" { fill = nil; rawFill = Design.color("bad").withAlphaComponent(0.10) }
+        translatesAutoresizingMaskIntoConstraints = false
+        let mark: NSView? = lk.mark.isEmpty || lk.state == "none" ? nil : {
+            let m = boxed(fixedLabel(lk.mark, Fonts.pt(10.5, .bold), lk.color), fill: "card2", radius: 9, insets: NSEdgeInsets(top: 1, left: 5, bottom: 1, right: 5))
+            return m
+        }()
+        var big: NSView? = nil
+        if let ts = lk.tests, lk.big.isEmpty {
+            let a = NSMutableAttributedString(string: "\(ts.before)", attributes: [.font: Fonts.pt(18, .semibold), .foregroundColor: Design.color(ts.before > 0 ? "bad" : "ok")])
+            a.append(NSAttributedString(string: " → ", attributes: [.font: Fonts.pt(14), .foregroundColor: Design.color("tx3")]))
+            a.append(NSAttributedString(string: "\(ts.after)", attributes: [.font: Fonts.pt(18, .semibold), .foregroundColor: Design.color(ts.after > 0 ? "bad" : "ok")]))
+            let l = label("", Fonts.pt(18, .semibold))
+            l.attributedStringValue = a
+            big = l
+        } else if !thumbs.isEmpty, lk.big.isEmpty {
+            big = hstack(thumbs + [spring()], spacing: 4)
+        } else {
+            big = label(lk.big, Fonts.pt(17, .semibold), lk.bigColor)
+        }
+        let stack = vstack([hstack([fixedLabel(lk.kind.uppercased(), Fonts.pt(10.5, .semibold), "tx3"), spring(), mark], spacing: 4), big, DK.filler(), caption], spacing: 5,
+                           insets: NSEdgeInsets(top: 9, left: 10, bottom: 9, right: 10))
+        addSubview(stack)
+        NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+                                     stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+                                     heightAnchor.constraint(equalToConstant: tall)])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    /// A press anywhere on it opens its proof: its words, its marks and the room between them are the tile's own (a
+    /// press between the pictures and the caption was lost on the way up: the sidetest's desk_proof_foot_has_accept).
+    var onPress: (() -> Void)?
+    override func hitTest(_ p: NSPoint) -> NSView? {
+        guard let v = super.hitTest(p) else { return nil }
+        return v is DeskThumb ? v : self
+    }
+    override func mouseDown(with e: NSEvent) {}
+    override func mouseUp(with e: NSEvent) {
+        if bounds.contains(convert(e.locationInWindow, from: nil)) { onPress?() }
+    }
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+    override func layout() {
+        super.layout()
+        let w = max(20, bounds.width - 20)
+        if caption.preferredMaxLayoutWidth != w { caption.preferredMaxLayoutWidth = w; caption.invalidateIntrinsicContentSize() }
+    }
+}
+
+extension DeskView {
+    /// The frozen checks of a piece of work, with their place.
+    func frozenChecks(_ w: HubWork) -> [[String: Any]] { w.checks.filter { $0["frozen"] as? Bool ?? true } }
+
+    /// The tiles of a piece of work's checks, `columns` a row; a press opens one large.
+    func proofTiles(_ w: HubWork, columns: Int, except: String? = nil, tall: CGFloat = 118) -> NSView {
+        let all = frozenChecks(w)
+        let cells: [NSView] = all.enumerated().compactMap { i, c in
+            let key = c["key"] as? String ?? ""
+            if key == except { return nil }
+            return proofTile(w, c, i: i, tall: tall)
+        }
+        var rows: [NSView] = []
+        var i = 0
+        while i < cells.count {
+            var r = Array(cells[i..<min(i + columns, cells.count)])
+            while r.count < columns { r.append(NSView()) }
+            rows.append(DK.row(r, spacing: 8))
+            i += columns
+        }
+        return vstack(rows, spacing: 8)
+    }
+
+    func proofTile(_ w: HubWork, _ c: [String: Any], i: Int, tall: CGFloat) -> NSView {
+        let lk = DeskProof.look(c)
+        let text = c["text"] as? String ?? ""
+        var thumbs: [NSView] = []
+        if let p = lk.pictures {
+            for n in 0..<min(p.n, 2) {
+                let th = DeskThumb(height: 32, maxWidth: 48, ring: "sep", ringWidth: 1)
+                let u = "/api/works/proof/picture?id=\(p.id)&n=\(n)"
+                if let img = host?.hub.picture(u, { [weak th] img in if let img { th?.image = img } else { th?.failed = true } }) { th.image = img }
+                th.setAccessibilityElement(false)
+                // A press on the picture opens the proof, as a press anywhere on its tile.
+                th.onPress = { [weak self] in self?.openProof(w, c["key"] as? String ?? "") }
+                thumbs.append(th)
+            }
+        }
+        let tile = DeskProofTile(lk, thumbs: thumbs, tall: tall)
+        tile.onPress = { [weak self] in self?.openProof(w, c["key"] as? String ?? "") }
+        let key = "proof:\(w.id):\(i)"
+        let r = pressable(tile, key: key) { [weak self] in self?.openProof(w, c["key"] as? String ?? "") }
+        r.setAccessibilityElement(true)
+        r.setAccessibilityRole(.button)
+        r.setAccessibilityLabel(t("desk.proofTileA11y", ["kind": lk.kind, "state": DeskProof.stateWord(lk.state), "text": text]))
+        r.toolTip = text
+        return r
+    }
+
+    /// "By the checker on 8be21d0 at 13:40", once a checker wrote a record (else nothing).
+    func proofByLine(_ w: HubWork) -> NSView? {
+        guard let lp = w.lastProof, let at = lp["at"] as? String else { return nil }
+        let s = (lp["commit"] as? String).map { t("desk.proofByChecker", ["commit": $0, "time": When.clock(at)]) } ?? t("desk.proofByCheckerAt", ["time": When.clock(at)])
+        return hstack([DK.small(s, "tx3", 12), spring()], spacing: 0)
+    }
+
+    /// A proof opened large in the panel.
+    func openProof(_ w: HubWork, _ key: String) { selectProof(work: w.id, key: key) }
+
+    func closeProof() {
+        selectedProof = nil
+        signature = ""
+        update(current)
+    }
+
+    /// A check only the person can prove, in Your calls: the checker's ask, Proven by me, Not right and a note.
+    func handCard(_ w: HubWork, _ a: [String: Any]) -> NSView {
+        let key = a["check"] as? String ?? ""
+        let i = frozenChecks(w).firstIndex { $0["key"] as? String == key } ?? 0
+        let fk = "proofnote:\(w.id):\(i)"
+        let isBusy = busy.contains(fk)
+        let ask = (a["ask"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let words = ask.map { t("desk.proofAsk", ["ask": $0]) } ?? t("desk.proofAskNone", ["text": a["text"] as? String ?? ""])
+        let yes = DK.button(t("desk.proofProvenByMe"), .primary, big: false) { [weak self] in self?.prove(w, key: key, i: i, verdict: "proven") }
+        let no = DK.button(t("desk.proofNotRight"), .normal, big: false) { [weak self] in self?.prove(w, key: key, i: i, verdict: "failed") }
+        yes.isEnabled = !isBusy; no.isEnabled = !isBusy
+        buttons["hand:\(w.id):\(i):proven"] = yes
+        buttons["hand:\(w.id):\(i):failed"] = no
+        let note = field(fk, t("desk.proofNote"), submit: nil)
+        let row = hstack([yes, no, note], spacing: 8)
+        let items: [NSView?] = [
+            hstack([DK.cardProject(w.projectName), yields(label(w.title, Fonts.pt(13.5), "tx2")), DK.when(DK.ago(a["at"] as? String))], spacing: 10),
+            DK.text(words, 14.5, "tx", .semibold),
+            row,
+            isBusy ? fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3") : nil,
+        ]
+        let c = DK.card(items, spacing: 10, fill: "sheet", ring: "you", ringWidth: 1.5, radius: 14, pad: 14)
+        return pressable(c, key: "hand:\(w.id):\(i)") { [weak self] in self?.openProof(w, key) }
+    }
+
+    /// The person's word on a check (POST /api/works/prove): Proven by me, or Not right with the note typed.
+    func prove(_ w: HubWork, key: String, i: Int, verdict: String) {
+        guard let h = host else { return }
+        let fk = "proofnote:\(w.id):\(i)"
+        let note = (drafts[fk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if verdict == "failed" && note.isEmpty { h.toast(t("desk.proofNeedsNote")); log.append("not right \(w.id) \(i): no note"); if let f = fields[fk] { window?.makeFirstResponder(f) }; return }
+        busy.insert(fk)
+        signature = ""
+        update(current)
+        log.append("prove \(w.id) \(i) \(verdict)")
+        var body: [String: Any] = ["id": w.id, "check": key, "verdict": verdict]
+        if !note.isEmpty { body["note"] = String(note.prefix(1000)) }
+        let text = frozenChecks(w).first { $0["key"] as? String == key }?["text"] as? String ?? ""
+        h.hub.post("/api/works/prove", body) { [weak self] code, j in
+            guard let self else { return }
+            self.busy.remove(fk)
+            if code == 200 {
+                self.drafts[fk] = nil
+                self.log.append("proved \(w.id) \(i) \(verdict)")
+                self.host?.toast(t(verdict == "proven" ? "desk.proofProvenToast" : "desk.proofNotRightToast", ["text": text]))
+            } else {
+                let e = j["error"] as? String ?? "\(code)"
+                self.log.append("prove \(w.id) \(i) refused \(code): \(e)")
+                self.host?.toast(e)
+            }
+            self.signature = ""
+            self.update(self.current)
+        }
+    }
+
+    /// A proof large (the checker picture C's panel): its kind, state and time, the check, the evidence, the checker's
+    /// words, what the worker says, the person's word, then a note, Proven by me, Not right and Accept; the other
+    /// proofs as tiles under it.
+    func proofDetail(_ st: HubState, _ w: HubWork, _ key: String, close: RButton) -> Box {
+        detailW = 460
+        let all = frozenChecks(w)
+        let i = all.firstIndex { $0["key"] as? String == key } ?? 0
+        let c = all[i]
+        let p = c["proof"] as? [String: Any]
+        let lk = DeskProof.look(c)
+        let back = RButton(t("desk.proofBack"), .link) { [weak self] in self?.closeProof() }.sizedText(12.5)
+        buttons["proofBack"] = back
+        let head = hstack([Icon("left", "work", size: 12), back, yields(label("· \(w.projectName) · \(w.title)", Fonts.pt(12.5), "tx3")), close], spacing: 6)
+        var mid: [NSView?] = []
+        let stateChip = boxed(fixedLabel(DeskProof.stateWord(lk.state), Fonts.pt(12, .semibold), lk.color), fill: "card2", radius: 6, insets: NSEdgeInsets(top: 2, left: 8, bottom: 2, right: 8))
+        let at = (p?["at"] as? String).map { t("desk.proofOfNAt", ["n": "\(i + 1)", "of": "\(all.count)", "time": When.clock($0)]) } ?? t("desk.proofOfN", ["n": "\(i + 1)", "of": "\(all.count)"])
+        mid.append(hstack([stateChip, DK.caps(lk.kind, "tx3"), spring(), DK.small(at, "tx3", 12)], spacing: 8))
+        mid.append(DK.text(c["text"] as? String ?? "", 18, "tx", .bold))
+        if let p {
+            let id = p["id"] as? String ?? ""
+            // The pictures, large; a press shows one over the Desk.
+            let n = (p["pictures"] as? NSNumber)?.intValue ?? 0
+            if n > 0 {
+                mid.append(DK.caps(t("desk.proofTakenCaps")))
+                var ths: [NSView] = []
+                for k in 0..<min(n, 4) {
+                    let th = DeskThumb(height: n == 1 ? 200 : 130, maxWidth: n == 1 ? 400 : 190, ring: "sep", ringWidth: 1)
+                    let u = "/api/works/proof/picture?id=\(id)&n=\(k)"
+                    if let img = host?.hub.picture(u, side: 800, { [weak th] img in if let img { th?.image = img } else { th?.failed = true } }) { th.image = img }
+                    th.onPress = { [weak self, weak th] in if let img = th?.image { self?.showPicture(img, whole: u) } }
+                    th.setAccessibilityLabel(t("desk.proofTakenCaps"))
+                    ths.append(th)
+                }
+                mid.append(hstack(ths + [spring()], spacing: 8))
+                if let cmp = p["compare"] as? String { mid.append(DK.text(t("desk.proofCompare", ["what": cmp]), 12.5, "tx3")) }
+            }
+            if let r = p["reading"] as? String { mid.append(DK.text(t("desk.proofReading", ["reading": r]), 13, "tx")) }
+            if let ts = p["tests"] as? [String: Any] {
+                for (k, word) in [("before", "desk.proofTestsBefore"), ("after", "desk.proofTestsAfter")] {
+                    if let x = ts[k] as? [String: Any] { mid.append(DK.text(t(word, ["passed": DeskProof.num(x["passed"]), "failed": DeskProof.num(x["failed"])]), 13, "tx")) }
+                }
+            }
+            if let nm = p["number"] as? [String: Any] {
+                var s = DeskProof.value(nm)
+                if nm["limit"] != nil && !(nm["limit"] is NSNull) { s = t("desk.proofNumberLimit", ["value": s, "limit": DeskProof.num(nm["limit"]) + ((nm["unit"] as? String).map { " \($0)" } ?? "")]) }
+                if let runs = (nm["runs"] as? NSNumber)?.intValue, runs > 1 { s += " · " + t("desk.proofRuns", ["n": "\(runs)"]) }
+                mid.append(DK.text(s, 15, lk.color == "tx3" ? "tx" : lk.color, .semibold))
+            }
+            if let f = p["flow"] as? [String: Any], let steps = f["steps"] as? [[String: Any]] {
+                mid.append(DK.caps(t("desk.proofStepsCaps")))
+                for (k, s) in steps.enumerated() {
+                    let ok = s["ok"] as? Bool ?? false
+                    var words = s["text"] as? String ?? ""
+                    if let saw = s["saw"] as? String { words += ": \(saw)" }
+                    mid.append(hstack([fixedLabel("\(k + 1)", Fonts.pt(13, .semibold), ok ? "ok" : "bad"), DK.text(words, 13, ok ? "tx" : "bad")], spacing: 8))
+                }
+            }
+            if let ask = p["ask"] as? String { mid.append(DK.text(t("desk.proofAsk", ["ask": ask]), 13.5, "you", .semibold)) }
+            let ck = p["checker"] as? [String: Any]
+            if (p["by"] as? String) != "person" || ck?["verdict"] as? String != "unproven" || p["kind"] as? String != "hand" || p["ask"] != nil {
+                if let r = ck?["reason"] as? String, (p["reading"] as? String) != r { mid.append(DK.text(t("desk.proofChecker", ["reason": r]), 13, "tx2")) }
+            }
+            if p["state"] as? String == "stale" { mid.append(DK.text(t("desk.proofStaleWords", ["commit": p["commit"] as? String ?? ""]), 12.5, "tx3")) }
+            // The run: its command, exit, time, commit; its whole output on a press.
+            if let cmd = p["cmd"] as? String {
+                mid.append(DK.caps(t("desk.proofRunCaps")))
+                mid.append(boxed(label(cmd, Fonts.mono(12), "tx", lines: 3, select: true), fill: "input", ring: "sep", radius: 7, insets: NSEdgeInsets(top: 6, left: 9, bottom: 6, right: 9)))
+            }
+            var runBits: [String] = []
+            if let r = p["run"] as? [String: Any] {
+                if let e = r["exit"] as? NSNumber { runBits.append(t("desk.proofExit", ["exit": "\(e.intValue)"])) }
+                if let s = r["seconds"] as? NSNumber { runBits.append(t("desk.proofSeconds", ["n": DeskProof.num(s)])) }
+            }
+            if let cm = p["commit"] as? String { runBits.append(p["branch"] as? String != nil ? t("desk.proofOn", ["commit": cm, "branch": p["branch"] as! String]) : cm) }
+            if !runBits.isEmpty { mid.append(DK.small(runBits.joined(separator: " · "), "tx3", 12)) }
+            if let r = p["run"] as? [String: Any], r["output"] as? Bool == true {
+                let open = proofOutput[id] != nil
+                let ob = RButton(t(open ? "desk.proofHideOutput" : "desk.proofWholeOutput"), .link) { [weak self] in self?.toggleOutput(id) }.sizedText(12.5)
+                buttons["proofOutput"] = ob
+                mid.append(hstack([ob, spring()], spacing: 0))
+                if let text = proofOutput[id] {
+                    let l = label(String(text.suffix(20000)), Fonts.mono(11), "tx2", lines: 60, select: true)
+                    mid.append(boxed(l, fill: "input", ring: "sep", radius: 7, insets: NSEdgeInsets(top: 6, left: 9, bottom: 6, right: 9)))
+                    if r["cut"] as? Bool == true { mid.append(DK.small(t("desk.proofOutputCut"), "tx3", 12)) }
+                }
+            }
+            if p["never"] as? Bool == true { mid.append(DK.text(t("desk.proofNever"), 12.5, "bad")) }
+            // The person's word, with their photo.
+            if let pe = p["person"] as? [String: Any] {
+                let v = pe["verdict"] as? String
+                var s = t(v == "proven" ? "desk.proofYouProven" : "desk.proofYouNotRight", ["time": When.clock(pe["at"] as? String)])
+                if let note = pe["note"] as? String, !note.isEmpty { s += ": \(note)" }
+                mid.append(DK.text(s, 13, v == "proven" ? "ok" : "bad", .medium))
+                if pe["photo"] as? Bool == true {
+                    let th = DeskThumb(height: 110, maxWidth: 200, ring: "sep", ringWidth: 1)
+                    let u = "/api/works/proof/picture?id=\(id)&n=you"
+                    if let img = host?.hub.picture(u, side: 600, { [weak th] img in if let img { th?.image = img } else { th?.failed = true } }) { th.image = img }
+                    th.onPress = { [weak self, weak th] in if let img = th?.image { self?.showPicture(img, whole: u) } }
+                    th.setAccessibilityLabel(t("desk.proofYourPhoto"))
+                    mid.append(hstack([th, spring()], spacing: 0))
+                }
+            }
+        } else {
+            mid.append(DK.text(t("desk.proofNoRecord"), 13, "tx2"))
+        }
+        // What the worker says: its own Proof lines, quieter; never a proof.
+        mid.append(DK.caps(t("desk.proofWorkerCaps"), "tx3"))
+        let lines = (c["proofs"] as? [[String: Any]] ?? []).map { $0["text"] as? String ?? "" }.filter { !$0.isEmpty }
+        if lines.isEmpty { mid.append(DK.text(t("desk.proofWorkerNone"), 12.5, "tx3")) }
+        for l in lines { mid.append(DK.text(l, 12.5, "tx3")) }
+        if all.count > 1 {
+            mid.append(DK.caps(t("desk.proofOthersCaps"), "tx3"))
+            mid.append(proofTiles(w, columns: 4, except: key, tall: 112))
+        }
+        // The foot: a note, Proven by me, Not right, and Accept when it can be.
+        let fk = "proofnote:\(w.id):\(i)"
+        let isBusy = busy.contains(fk)
+        let yes = DK.button(t("desk.proofProvenByMe"), .primary, big: false) { [weak self] in self?.prove(w, key: key, i: i, verdict: "proven") }
+        let no = DK.button(t("desk.proofNotRight"), .normal, big: false) { [weak self] in self?.prove(w, key: key, i: i, verdict: "failed") }
+        yes.isEnabled = !isBusy; no.isEnabled = !isBusy
+        buttons["prove:\(w.id):\(i)"] = yes
+        buttons["notright:\(w.id):\(i)"] = no
+        var row: [NSView?] = [no, yes, spring()]
+        if w.state != "accepted" && DeskView.canAccept(w) { row.append(acceptButton(w)) }
+        let foot = vstack([field(fk, t("desk.proofNote"), submit: nil), hstack(row, spacing: 8), isBusy ? fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3") : nil], spacing: 8)
+        return detailCard(vstack([head], spacing: 0), mid, foot: foot, scroll: true, a11y: t("desk.detailA11y"), pad: 18)
+    }
+
+    /// The run's whole output, read when asked (GET /api/works/proof/output, the person's), shown in place.
+    func toggleOutput(_ id: String) {
+        if proofOutput[id] != nil { proofOutput[id] = nil; signature = ""; update(current); return }
+        host?.hub.get("/api/works/proof/output?id=\(id)") { [weak self] code, j in
+            guard let self else { return }
+            if code == 200 { self.proofOutput[id] = j["text"] as? String ?? ""; self.log.append("output \(id)") } else { self.host?.toast(j["error"] as? String ?? "\(code)") }
+            self.signature = ""
+            self.update(self.current)
+        }
+    }
+}

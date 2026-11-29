@@ -1,0 +1,80 @@
+/* The proofs on the phone Desk (public/proof-view.js, docs/CHECKER.md; the
+   checker picture C): tiles on the Ready card, a proof full screen, the
+   by-hand call. Its own file beside app.css, in the Desk's tokens. */
+.dk-pf[hidden]{display:none}
+.dk-pf{display:flex;flex-direction:column;min-width:0;padding:4px 4px 0}
+/* A strip of tiles: three across at 412, more scroll sideways. */
+.pf-tiles{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 16px) / 3);gap:8px;overflow-x:auto;scrollbar-width:none;min-width:0}
+.pf-tiles::-webkit-scrollbar{display:none}
+.pf-tile{all:unset;box-sizing:border-box;position:relative;display:flex;flex-direction:column;gap:4px;min-height:112px;min-width:0;padding:9px 10px;border-radius:10px;background:var(--card);box-shadow:inset 0 0 0 1.5px var(--tx3);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pf-tile:active{filter:brightness(1.15)}
+.pf-tile.st-proven{box-shadow:inset 0 0 0 1.5px var(--ok)}
+.pf-tile.st-failed{box-shadow:inset 0 0 0 1.5px var(--bad);background:color-mix(in srgb,var(--bad) 10%,var(--card))}
+.pf-tile.st-hand{box-shadow:inset 0 0 0 1.5px var(--you)}
+.pf-tile.st-none{box-shadow:inset 0 0 0 1px var(--sep)}
+.pf-k{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--tx3);padding-right:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pf-mk{position:absolute;right:8px;top:8px;width:18px;height:18px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--card2);font-size:11px}
+.st-proven .pf-mk{color:var(--ok)}.st-failed .pf-mk{color:var(--bad)}.st-hand .pf-mk{color:var(--you)}.st-stale .pf-mk,.st-unproven .pf-mk{color:var(--tx3)}
+.pf-big{font-size:19px;font-weight:700;line-height:1.2;color:var(--tx3);overflow-wrap:anywhere}
+.st-proven .pf-big{color:var(--ok)}.st-failed .pf-big{color:var(--bad)}.st-hand .pf-big{color:var(--you)}
+.pf-big .ok{color:var(--ok)}.pf-big .bad{color:var(--bad)}.pf-big .ar{color:var(--tx3);font-weight:400;margin:0 4px;font-size:15px}
+.pf-pics{display:flex;gap:5px;height:34px}
+.pf-pics img{height:34px;width:auto;max-width:48%;border-radius:5px;object-fit:cover;background:var(--card2)}
+.pf-cap{font-size:12.5px;line-height:1.3;color:var(--tx2);margin-top:auto;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.pf-by{font-size:13px;color:var(--tx3)}
+/* The by-hand call. */
+.dk-card .pf-note{min-height:44px}
+.dk-opt.ok{background:color-mix(in srgb,var(--ok) 18%,var(--btn));color:var(--ok);justify-content:center;text-align:center;box-shadow:none}
+.pf-photo{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--work);min-height:36px;cursor:pointer;align-self:flex-start;position:relative}
+.pf-photo.on{color:var(--ok)}
+.pf-photo input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+/* A proof full screen. */
+.pf-page{display:flex;flex-direction:column;gap:12px;min-width:0;padding:6px 10px 16px}
+.pf-st{display:flex;align-items:center;gap:8px;min-width:0}
+.pf-st .pf-mk{position:static}
+.pf-chip{font-size:13px;font-weight:700;border-radius:7px;padding:2px 8px;background:var(--card2);color:var(--tx2)}
+.pf-st.st-proven .pf-chip{color:var(--ok);background:color-mix(in srgb,var(--ok) 16%,transparent)}
+.pf-st.st-failed .pf-chip{color:var(--bad);background:color-mix(in srgb,var(--bad) 16%,transparent)}
+.pf-st.st-hand .pf-chip{color:var(--you);background:var(--you-t)}
+.pf-st .pf-k{padding:0;flex:1}
+.pf-at{font-size:13px;color:var(--tx3);flex:none}
+.pf-h{font-size:22px;font-weight:700;line-height:1.3;margin:0;overflow-wrap:anywhere}
+.pf-cap2{font-size:11.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--tx2);margin-top:2px}
+.pf-cap2.q{color:var(--tx3)}
+.pf-big-pics{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pf-big-pics.n1{grid-template-columns:1fr}
+.pf-big-pics a{display:block;border-radius:12px;overflow:hidden;background:var(--card2);box-shadow:inset 0 0 0 1px var(--sep)}
+.pf-big-pics img{display:block;width:100%;height:auto;max-height:420px;object-fit:contain}
+.pf-box{background:var(--card);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.pf-num{font-size:18px;font-weight:700}
+.pf-ask{color:var(--you);font-weight:600}
+.pf-q{font-size:13.5px;color:var(--tx2);line-height:1.4;overflow-wrap:anywhere}
+.pf-q.bad{color:var(--bad)}
+.pf-run{font-size:13px;color:var(--tx3);overflow-wrap:anywhere}
+.pf-run code{font:12.5px ui-monospace,'SF Mono',Menlo,monospace;background:var(--card2);border-radius:4px;padding:0 4px;color:var(--tx2)}
+.pf-steps{margin:0;padding-left:22px;font-size:15px;line-height:1.45}
+.pf-steps li.ok::marker{color:var(--ok)}.pf-steps li.bad{color:var(--bad)}
+.pf-out-b{align-self:flex-start}
+.pf-out{margin:0;background:#0B0B0C;color:#F2F2F4;border-radius:10px;padding:10px 12px;font:12px/1.45 ui-monospace,'SF Mono',Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto}
+.pf-you{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.pf-you.ok{color:var(--ok)}.pf-you.bad{color:var(--bad)}
+.pf-worker{font-size:13.5px;color:var(--tx3);line-height:1.4;overflow-wrap:anywhere}
+/* Its foot: the dots, a note or a photo, Not right and Proven by me, Accept the work. */
+.pf-foot{position:sticky;bottom:0;z-index:13;display:flex;flex-direction:column;gap:8px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:var(--win);border-top:1px solid var(--sep)}
+.pf-dots{display:flex;justify-content:center;gap:8px}
+.pf-dots button{all:unset;width:8px;height:8px;border-radius:4px;background:var(--tx3);cursor:pointer;padding:0}
+.pf-dots button.on{background:var(--tx)}
+.pf-acc{min-height:52px;font-size:17px}
+.pf-say{display:flex;gap:8px;align-items:center}
+.pf-say .dk-say{flex:1;min-width:0}
+.pf-say .pf-photo{flex:none;width:46px;height:46px;min-height:0;border-radius:10px;background:var(--btn);justify-content:center;align-self:auto}
+.pf-say .pf-photo span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.pf-say .pf-photo.on{background:color-mix(in srgb,var(--ok) 18%,var(--btn))}
+.pf-photo-name{font-size:12.5px;color:var(--ok)}
+/* At phone width, as a chat's foot: over the bottom bar, the page the screen's height with the bar's room in it. */
+@media (max-width: 700px){
+  .pf-foot{bottom:calc(80px + env(safe-area-inset-bottom, 0px));padding-bottom:10px}
+  .dk-pf{min-height:calc(100vh - 144px - env(safe-area-inset-bottom, 0px));min-height:calc(100dvh - 144px - env(safe-area-inset-bottom, 0px))}
+  .dk-pf .pf-page{flex:1 0 auto}
+  .mc:has(#dk-pf:not([hidden])){box-sizing:border-box;min-height:100vh;min-height:100dvh}
+}

@@ -282,6 +282,49 @@ project).
 - The session's own page (Projects, a session) keeps its Live screen card,
   full screen, key bar and composer as before.
 
+### Proofs on the phone
+
+The proofs of a piece of work's done-when checks (docs/CHECKER.md, phase 2
+steps 1 and 2; the checker picture C, picked 2026-11-29; docs/FEATURES.md
+DESK-014 and DESK-015). Evidence comes from a checker, never from the
+worker; only the person accepts.
+
+- On a Ready to accept card each check is a tile where its check list was:
+  its kind (Picture, Driven flow, Test, Number, By hand, or Not checked
+  while no record exists), a mark, and what it showed: the checker's
+  pictures small, the failed tests before and after ("3 -> 0"), the number
+  ("9.4 s") with its limit under it, the flow's step that failed, by hand
+  "needs you", "by you" or "not right"; its ring green (proven), red
+  (failed), orange (waits on you), grey (unproven, an older commit, none).
+  Three fit across at 412; more scroll sideways inside the card. Under them
+  "By the checker on <commit> at hh:mm" once a checker wrote a record.
+- A tap opens the proof full screen inside the Desk
+  (`#/desk/proof/<work>/<n>`, its place in the bottom bar lit): the bar
+  (back, the project, "Proof n of m", Trace), its state, kind and time, the
+  check in large, the checker's pictures large (a tap opens one whole), its
+  reading, tests before and after, the number against its limit, the flow's
+  steps, the command, exit, time and commit, Whole output in place, what
+  the checker said, the person's own word with their photo, and what the
+  worker says, quieter. Its foot: dots to the other proofs (a swipe sideways
+  too), a note or Add a photo, Not right and Proven by me, and Accept the
+  work when the work can be accepted. Back returns to the Desk where it was.
+- A check the checker says only the person can prove is a call under Your
+  calls: the project, "Prove it by hand: <what to do>", a note, Add a photo,
+  Not right and Proven by me. Not right needs a note or a photo. Answered,
+  the card goes to one line.
+- A photo is the phone's camera or its pictures, saved first through the
+  composer's existing route (POST /api/inbox/<project>, the project's
+  `.inbox`), then sent with the person's word; the hub copies it in only
+  from that folder. The answers go to POST /api/works/prove (person-only: a
+  paired phone is the person; a program in a pane gets 403). The pictures
+  and the output are read from GET /api/works/proof/picture and
+  /api/works/proof/output, the person's only.
+- Nothing gates on proofs yet: Accept still follows the worker's lines
+  until the checker runs (CHECKER.md step 4). Being checked and Sent back
+  come with the running checker.
+- Code: `hub/public/proof-view.js` (the tiles, the call, the page),
+  `proofs.css`, `app.js` (openDeskProof, deskProve, the photo's upload).
+
 ### The connection
 
 The phone's top bar carries a chip saying whether the phone reaches the

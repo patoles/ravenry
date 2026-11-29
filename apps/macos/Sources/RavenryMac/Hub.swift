@@ -344,6 +344,10 @@ struct HubWork {
     var planState: String { (raw["plan"] as? [String: Any])?["state"] as? String ?? "running" }
     /// Every call it has: its open checkpoints, and its gate.
     var callCount: Int { calls.count + (gate != nil ? 1 : 0) }
+    /// The checks its checker says only the person can prove: { check, text, ask, proof, at } (hub/server/works.mjs).
+    var asks: [[String: Any]] { raw["asks"] as? [[String: Any]] ?? [] }
+    /// The latest checker record: { commit, at } (nil: none yet).
+    var lastProof: [String: Any]? { raw["lastProof"] as? [String: Any] }
 }
 
 /// A live session of no piece of work, as the Desk shows it (hub/server/works.mjs deskView).
