@@ -44,6 +44,20 @@ export const mergeMode = (check) => (check && check.moved > 0 ? 'merge' : 'ff');
  * sessions that changed files as columns, then you, and a row a file (the
  * files two sessions changed first) with each column's counts or null.
  */
+/**
+ * Whether two sessions' changes to one file collide. In one folder only
+ * when both were made within CLASH_MS of each other: then whoever saves
+ * last wins; a change made hours or days before the other is already on
+ * disk and was read by the later one. A session in its own copy (a
+ * worktree) always: the two changes meet when it merges.
+ */
+export const CLASH_MS = 2 * 60 * 60 * 1000;
+export function collide(a, b) {
+  if (a.worktree || b.worktree) return true;
+  const ta = Date.parse(a.at || ''), tb = Date.parse(b.at || '');
+  return Number.isFinite(ta) && Number.isFinite(tb) && Math.abs(ta - tb) <= CLASH_MS;
+}
+
 export function withClashes(answer) {
   if (!answer || !Array.isArray(answer.sessions)) return answer;
   const sessions = answer.sessions.map((s) => ({
@@ -52,7 +66,7 @@ export function withClashes(answer) {
       if (f.read) return f;
       for (const o of answer.sessions) {
         if (o.surfaceId === s.surfaceId) continue;
-        const of = (o.files || []).find((x) => x.path === f.path && !x.read);
+        const of = (o.files || []).find((x) => x.path === f.path && !x.read && collide({ at: f.at, worktree: s.worktree }, { at: x.at, worktree: o.worktree }));
         if (of) return { ...f, clash: { surfaceId: o.surfaceId, topic: o.topic || null, assistant: o.assistant || null, at: of.at || null, worktree: !!o.worktree, same: !s.worktree && !o.worktree } };
       }
       return f;
@@ -61,13 +75,15 @@ export function withClashes(answer) {
   const cols = sessions.filter((s) => s.files.length);
   const rows = new Map();
   const cell = (f) => (f ? { added: f.added || 0, removed: f.removed || 0, read: !!f.read } : null);
-  cols.forEach((s, i) => { for (const f of s.files) { const r = rows.get(f.path) || Array(cols.length + 1).fill(null); r[i] = cell(f); rows.set(f.path, r); } });
+  // A row is orange when two of its sessions' changes collide (collide above), as each session's own files say.
+  const hot = new Set();
+  cols.forEach((s, i) => { for (const f of s.files) { const r = rows.get(f.path) || Array(cols.length + 1).fill(null); r[i] = cell(f); rows.set(f.path, r); if (f.clash) hot.add(f.path); } });
   for (const f of answer.you || []) { const r = rows.get(f.path) || Array(cols.length + 1).fill(null); r[cols.length] = cell(f); rows.set(f.path, r); }
   const changed = (r) => r.filter((c) => c && !c.read).length;
   const grid = {
     cols: cols.map((s) => ({ surfaceId: s.surfaceId, topic: s.topic || null, assistant: s.assistant || null })),
     you: (answer.you || []).length > 0,
-    rows: [...rows].sort((a, b) => changed(b[1]) - changed(a[1]) || a[0].localeCompare(b[0])).map(([path, cells]) => ({ path, cells, clash: changed(cells) > 1 })),
+    rows: [...rows].sort((a, b) => Number(hot.has(b[0])) - Number(hot.has(a[0])) || changed(b[1]) - changed(a[1]) || a[0].localeCompare(b[0])).map(([path, cells]) => ({ path, cells, clash: hot.has(path) })),
   };
   return { ...answer, sessions, grid };
 }

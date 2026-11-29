@@ -55,7 +55,14 @@ check('clash: a file only one changed has none', !files.sessions[1].files[1].cla
 check('grid: the sessions that changed files, then you', files.grid.cols.map((c) => c.surfaceId).join(',') === 'a,b' && files.grid.you === true);
 check('grid: the file two changed first', files.grid.rows[0].path === 'app/sync.js' && files.grid.rows[0].clash === true && files.grid.rows[0].cells[0].added === 2 && files.grid.rows[0].cells[1].added === 5 && files.grid.rows[0].cells[2] === null, JSON.stringify(files.grid.rows[0]));
 check('grid: read, and yours', files.grid.rows.some((r) => r.path === 'README.md' && r.cells[0].read) && files.grid.rows.some((r) => r.path === 'notes.txt' && r.cells[2].added === 1 && !r.clash));
-check('clash: same folder', withClashes({ sessions: [{ surfaceId: 'a', files: [{ path: 'x', added: 1, removed: 0 }] }, { surfaceId: 'b', files: [{ path: 'x', added: 1, removed: 0 }] }], you: [] }).sessions[0].files[0].clash.same === true);
+const oneFolder = (atA, atB) => withClashes({ sessions: [{ surfaceId: 'a', files: [{ path: 'x', added: 1, removed: 0, at: atA }] }, { surfaceId: 'b', files: [{ path: 'x', added: 1, removed: 0, at: atB }] }], you: [] });
+check('clash: same folder, changed within the hour', oneFolder('2026-11-10T10:00:00Z', '2026-11-10T10:40:00Z').sessions[0].files[0].clash.same === true);
+// The spam the person saw: every file another session changed days before in the same folder warned "whoever saves last wins".
+const daysApart = oneFolder('2026-11-29T13:00:00Z', '2026-11-25T09:00:00Z');
+check('clash: same folder, days apart, none', !daysApart.sessions[0].files[0].clash && !daysApart.sessions[1].files[0].clash && daysApart.grid.rows[0].clash === false, JSON.stringify(daysApart));
+check('clash: same folder, a change with no time, none', !oneFolder('2026-11-29T13:00:00Z', null).sessions[0].files[0].clash);
+const copyDaysApart = withClashes({ sessions: [{ surfaceId: 'a', worktree: true, files: [{ path: 'x', added: 1, removed: 0, at: '2026-11-29T13:00:00Z' }] }, { surfaceId: 'b', files: [{ path: 'x', added: 1, removed: 0, at: '2026-11-25T09:00:00Z' }] }], you: [] });
+check('clash: its own copy, days apart, still (they meet at the merge)', copyDaysApart.sessions[0].files[0].clash && copyDaysApart.sessions[0].files[0].clash.same === false && copyDaysApart.grid.rows[0].clash === true);
 
 console.log(fails ? `reviewview-test: ${fails} failed` : 'reviewview-test: all passed');
 process.exit(fails ? 1 : 0);
