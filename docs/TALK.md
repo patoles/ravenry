@@ -139,14 +139,15 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
 - **Start it** (the coordinator's review, 2026-11-29; POST /api/talk/item
   `start`, so the phone has it too): a Work item starts as New work starts
   a plan (index.mjs talkStartWork: planrun `writeTalkStart` takes the "not
-  started yet" line off and logs "Started from Talk", then deliverPlan
-  types its start words into the project's session at rest, or opens a new
-  session when another running piece of work holds that one). The session
-  joins the same piece of work. The person's decision d6vgxac4 says new
-  work starts in its own worktree; New work does not make one today
-  (CHECKER.md step 6 is not built), so Start it does not either. Once
-  started, the card shows its worker's model and "building" while it
-  works, and it is in Who is on what.
+  started yet" line off and logs "Started from Talk"), in its own worktree:
+  the person's decision d6vgxac4, built in CHECKER.md step 6 (a new session
+  in a worktree beside the repository, on a branch named after the work;
+  its item keeps `started.worktree`). A project that cannot have one (no
+  git, on another machine) keeps the way before: deliverPlan types its
+  start words into the project's session at rest, or opens a new session
+  when another running piece of work holds that one. The session joins the
+  same piece of work. Once started, the card shows its worker's model and
+  "building" while it works, and it is in Who is on what.
 - **Open**: a question left open. "Keep talking about it" puts the item's
   words into the message box.
 - The person can **edit** any item's words, **strike** it (it stays, crossed

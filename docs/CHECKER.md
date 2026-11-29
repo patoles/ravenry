@@ -1,4 +1,4 @@
-# The checker (phase 2 design note, 2026-11-29; steps 1 to 5 built)
+# The checker (phase 2 design note, 2026-11-29; steps 1 to 6 built)
 
 The person's direction (docs/DIRECTION.md in the ravenry repo): "Evidence comes
 from a checker, never from the worker. The done-when checks are frozen when
@@ -189,7 +189,8 @@ or Your calls (a by-hand check, or a check the checker could not prove).
 ## 7. Accept, Reopen and roll back **[mine, and the person's default]**
 
 - New pieces of work start in their own worktree (sessionstart.mjs already
-  has the `worktree` path). **[person, decided]**: on by default.
+  has the `worktree` path). **[person, decided]**: on by default. Built in
+  step 6 (below).
 - **Accept** = merge the worker's branch at exactly the proven commit into
   the base branch (`worktrees.merge`, fast-forward when it can, else a merge
   commit), then record the Accept with that commit. Refused when a proof is
@@ -514,6 +515,91 @@ local install, the person's daily use before the next.
   `hub/tools/checker-test.mjs` (crafted records and a live board whose
   worker is a Claude Code stand-in logging what is typed), the Mac's
   `SelfTestDeskSendBack.swift`, the phone's desk-web-check.
+
+## What step 6 built (2026-11-29)
+
+The person's decision, as picked: "New work starts in its own worktree;
+Accept merges the proven commit, Reopen undoes it; sessions given a
+done-when keep today's Accept".
+
+- **Where new work runs** (`index.mjs` workTree, startWorkInWorktree): New
+  work (POST /api/plan/start, alongside) and Start it from a talk make a
+  worktree beside the repository (`worktrees.create`, named after the work:
+  `<repo>-<slug>` on `ravenry/<slug>`) and start a new session there, as New
+  session starts one in a worktree; its words name the plan's brief by its
+  full path (the brief stays in the project's folder, outside git's way)
+  and say to commit there. The piece of work keeps the worktree's record
+  (works.json `worktree`, worktrees.json `work`). A project that cannot have
+  one (no git, no commit, on no branch, on another machine; `worktrees.probe`)
+  starts as before, and says why in the log. `worktree: false` in the start
+  body keeps today's way. A session in a worktree is its project's
+  (`eventOwnerOf` already followed worktrees.json), so its hooks, Trace and
+  the files view's clashes work there.
+- **Decided here**: a scratch board (a test, the app's harness, the demo
+  boards: `testData`) makes worktrees of scratch repositories only, never of
+  the checkout around its `.tmp` (a demo project's folder with no repository
+  of its own would otherwise have made a worktree of this source tree).
+- **Accept** (`worktrees.acceptAt`, `index.mjs` ownWorktreeAct): every check
+  proven first (`works.accept` without recording), then its branch merged
+  into the base branch at exactly the proven commit (with the checker on,
+  the commit its records were made on, which is its worktree's head; off,
+  its head when the person accepts): a fast-forward when it can, else a
+  merge commit "Accept "<title>" (Ravenry)"; then the Accept recorded with
+  that commit (plan-gates.json `accepted.commit`, `accepted.merge`).
+  Refused, nothing merged, the reason kept on the card (works.json
+  `refused`, shown while the work is as it was): changed since it was
+  checked (its branch past the proven commit), changes in the main folder
+  in the way (the files the merge brings that git lists as changed there,
+  named), a conflict with the base (the files), the main folder on another
+  branch, a merge or revert of the person's half done there, staged changes
+  in the way of a merge commit. Nothing is ever half merged: an intent is
+  written before git merges (worktrees.json `accepting`) and a restart
+  finishes it (git had merged: recorded, never merged again) or forgets it
+  (`recoverAccepts`, before any Accept).
+- **After Accept** (`worktrees.tidy`): the worktree and branch go once
+  merged, only when nothing is left uncommitted there and no session of the
+  work is open in it; kept, the card says why, and a worktree kept for its
+  session goes once that session closes (each tick, every 15 s at most).
+- **Reopen** (`worktrees.reopenAt`): while the base branch still points at
+  the merge, it goes back to its commit before (`git reset --keep`, the main
+  folder's own changes kept, refused when in the way) and the worktree is
+  open again on its branch. Once the base moved, Reopen is refused and the
+  card offers **Roll back** instead, said in words with Cancel before it
+  runs: one revert commit on the base branch (`git revert -m 1` of a merge
+  commit, a revert of the range for a fast-forward), its message naming the
+  merge (`Ravenry-Rollback:`, so a restart never makes it twice); then the
+  worktree is open again, its branch moved to the base now plus one commit
+  bringing the work back, so its worker can go on and a later Accept merges
+  it again. Decided here: the worktree comes back after a Roll back too, so
+  Reopen and Roll back leave the piece of work in the same place, open.
+- **Remove its worktree**: a stopped piece of work offers it on its card and
+  detail, said first (its folder and branch, with anything not merged);
+  POST /api/works/worktree (person-only).
+- **Without a worktree** (a running session given a done-when, a project
+  with no git): Accept and Reopen exactly as before; the revert of
+  base..proven for those (section 7) is not built.
+- **The look** (picture C, text and buttons inside the cards there): the
+  Ready card says "Runs in <folder>, on <branch>" and a refusal in orange
+  ("Not accepted. ..."); the Mac detail its whole path (the Mac's Moving
+  line keeps its Now line: the folder's name took its room), what the Accept merged ("Merged into main at
+  7ccd584, a fast-forward.") and what was tidied, Reopen or Roll back with
+  its confirm, Remove its worktree; the phone's Accepted line the same
+  words with Roll back's confirm in place, its Ready card "rolled back at
+  hh:mm" after one.
+- Code: `hub/server/worktrees.mjs`, `works.mjs`, `index.mjs`,
+  `sessionstart.mjs`; Mac `DeskWorktree.swift`, `Desk.swift`; phone
+  `hub/public/desk-view.js`, `app.js`, `proofs.css`. Tests:
+  `hub/tools/work-worktree-test.mjs` (scratch repositories and a live
+  board), the Mac's `SelfTestDeskWorktree.swift` with
+  `apps/macos/scripts/worktree-fixture.mjs` and the desk fixture's
+  `deskWorker` (the sessions the board starts), the phone's desk-web-check;
+  docs/FEATURES.md DESK-024.
+- Found on the way: Talk's lead was denied every worktree's folder through
+  records, not paths, so every message failed once a worktree was open;
+  fixed, and work-worktree-test says one then.
+- Residue: a worker in a worktree writes the plan's ticks into the brief in
+  the project's folder, outside its own; an assistant that asks before
+  editing outside its folder asks once.
 
 ## The checker on every assistant (2026-11-29, backend)
 
