@@ -117,3 +117,13 @@
 .bk-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .bk-row .bk-b{flex:1 1 auto;min-height:40px;padding:8px 12px;font-size:14px;justify-content:center;text-align:center}
 .bk-box.call{box-shadow:inset 0 0 0 1.5px var(--you)}
+
+/* A piece of work in its own worktree (docs/CHECKER.md section 7): where it runs, what was merged, a refusal, a confirm. */
+.dk-where{font-size:12.5px;color:var(--tx3);overflow-wrap:anywhere}
+.dk-merged{font-size:12.5px;color:var(--tx2);margin-top:3px;line-height:1.35}
+.dk-refused{font-size:13px;color:var(--you);line-height:1.4;overflow-wrap:anywhere;margin-top:4px}
+.dk-mv .l4{font-size:12px;color:var(--tx3);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.dk-confirm{margin-top:8px;display:flex;flex-direction:column;gap:8px}
+.dk-confirm .dk-cf{display:flex;gap:8px}
+.dk-confirm .dk-cf .dk-opt{flex:1}
+.dk-mvc{margin:-2px 0 10px 33px}

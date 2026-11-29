@@ -518,6 +518,39 @@ export function sentLine(s, o) {
   return `<div class="dk-sent" data-dk-sent="${esc(s.key)}"><span class="m">${DI.check}</span><div class="x"><b>${esc(s.project)}</b> <span class="t2">${esc(s.title || '')}</span><div>${esc(s.what)}</div></div></div>`;
 }
 
+// A piece of work in its own worktree (docs/CHECKER.md section 7): where it runs, what its Accept merged, what was
+// tidied away, and the person's last Accept, Reopen, Roll back or Remove refused, in plain words.
+const ownWt = (w) => (w.worktree && w.worktree.own ? w.worktree : null);
+export function runsIn(w, t) {
+  const wt = ownWt(w);
+  return wt && wt.state === 'open' ? t('desk.runsIn', { folder: wt.name, branch: wt.branch }) : '';
+}
+// Where it runs, and a Roll back that brought it back (the phone has no detail to say it in).
+const whereLine = (w, t) => { const wt = ownWt(w); return [runsIn(w, t), wt && wt.rolledBack ? t('desk.rolledBackShort', { time: clock(wt.rolledBack.at) }) : ''].filter(Boolean).join(' · '); };
+const REFUSED = { accept: 'desk.refusedAccept', reopen: 'desk.refusedReopen', rollback: 'desk.refusedRollback', remove: 'desk.refusedRemove' };
+export function refusedWords(w, t, acts) {
+  const r = w.refused;
+  return r && REFUSED[r.act] && (!acts || acts.includes(r.act)) ? t(REFUSED[r.act], { why: r.error }) : '';
+}
+export function mergedWords(w, t) {
+  const wt = ownWt(w);
+  const m = wt && wt.merged;
+  if (!m) return '';
+  const base = wt.baseBranch || 'main';
+  const said = m.mode === 'ff' ? t('desk.mergedFf', { base, commit: m.proven }) : m.mode === 'merge' ? t('desk.mergedCommit', { base, commit: m.commit }) : t('desk.mergedNone', { base });
+  return [said, tidyWords(wt, t)].filter(Boolean).join(' ');
+}
+export function tidyWords(wt, t) {
+  if (wt.removed) return t(wt.removed.includes('worktree') ? 'desk.tidyRemoved' : 'desk.tidyRemovedBranch');
+  const k = wt.kept;
+  if (!k) return '';
+  if (k.why === 'session') return t('desk.tidyKeptSession');
+  if (k.why === 'uncommitted') return (k.n || (k.files || []).length) === 1 ? t('desk.tidyKeptFile', { list: (k.files || [])[0] || '' }) : t('desk.tidyKeptFiles', { n: k.n || (k.files || []).length, list: (k.files || []).slice(0, 3).join(', ') });
+  if (k.why === 'unmerged') return t('desk.tidyKeptUnmerged');
+  return t('desk.tidyKeptGit', { why: k.said || '' });
+}
+const confirmBox = (o, key, say, go, act, id) => `<div class="dk-confirm"><div class="dk-note">${esc(say)}</div><div class="dk-cf"><button class="dk-opt" data-dk="${act}-cancel" data-dk-work="${esc(id)}">${esc(o.t('desk.cancel'))}</button><button class="dk-opt pri" data-dk="${act}" data-dk-work="${esc(id)}"${o.busy && o.busy.has(`${act}:${id}`) ? ' disabled' : ''}>${esc(go)}</button></div></div>`;
+
 /** Ready to accept: each frozen check with its proof, Accept the person's only. */
 export function readyCard(w, o) {
   const { t } = o;
@@ -531,15 +564,25 @@ export function readyCard(w, o) {
   const proven = w.total ? t('desk.proven', { n: w.proven, of: w.total }) : t('desk.stepsDone');
   const chat = workChatKey(w);
   return `<article class="dk-acc" data-dk-work="${esc(w.id)}"${chat ? ` data-dk-chat="${esc(chat)}"` : ''}><div class="dk-hd"${headLink(chat, [w.projectName, w.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov">${esc(proven)}</span></div>
-${checks}${w.waitsOn ? `<div class="dk-wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</div>` : ''}
-<button class="dk-opt pri" data-dk="accept" data-dk-work="${esc(w.id)}"${ok && !busy ? '' : ' disabled'}>${esc(t('desk.accept'))}</button>${ok ? '' : `<div class="dk-note">${esc(notYet(w, t))}</div>`}
+${checks}${w.waitsOn ? `<div class="dk-wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</div>` : ''}${whereLine(w, t) ? `<div class="dk-where">${esc(whereLine(w, t))}</div>` : ''}
+<button class="dk-opt pri" data-dk="accept" data-dk-work="${esc(w.id)}"${ok && !busy ? '' : ' disabled'}>${esc(t('desk.accept'))}</button>${refusedWords(w, t, ['accept']) ? `<div class="dk-refused" role="alert">${esc(refusedWords(w, t, ['accept']))}</div>` : ok ? '' : `<div class="dk-note">${esc(notYet(w, t))}</div>`}
 <div class="dk-foot"><span>${last ? esc(t('pdesk.lastProof', { ago: ago(last, t, o.now) })) : ''}</span>${trace}</div></article>`;
 }
 
-/** An accepted piece of work, today: "Accepted at 18:40 · Reopen". */
+/**
+ * An accepted piece of work, today: "Accepted at 18:40 · Reopen". In its own worktree, what was merged and tidied,
+ * and once its base branch moved on, Roll back in place of Reopen, said in words before it runs (a confirm here).
+ */
 export function acceptedLine(w, o) {
   const { t } = o;
-  return `<div class="dk-sent ok" data-dk-accepted="${esc(w.id)}"><span class="m">${DI.check}</span><div class="x"><b>${esc(w.projectName)}</b> <span class="t2">${esc(w.title)}</span><div>${esc(t('desk.acceptedAt', { time: clock(w.accepted.at) }))} · <button class="dk-lk" data-dk="reopen" data-dk-work="${esc(w.id)}">${esc(t('desk.reopen'))}</button></div></div></div>`;
+  const wt = ownWt(w);
+  const back = !!(wt && wt.undo === 'rollback');
+  const busy = !!(o.busy && (o.busy.has(`reopen:${w.id}`) || o.busy.has(`rollback:${w.id}`)));
+  const asking = back && o.confirm && o.confirm.has(`rollback:${w.id}`);
+  const undo = back ? `<button class="dk-lk" data-dk="rollback-ask" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${esc(t('desk.rollBack'))}</button>` : `<button class="dk-lk" data-dk="reopen" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${esc(t('desk.reopen'))}</button>`;
+  const merged = mergedWords(w, t);
+  const refused = refusedWords(w, t, ['reopen', 'rollback']);
+  return `<div class="dk-sent ok" data-dk-accepted="${esc(w.id)}"><span class="m">${DI.check}</span><div class="x"><b>${esc(w.projectName)}</b> <span class="t2">${esc(w.title)}</span><div>${esc(t('desk.acceptedAt', { time: clock(w.accepted.at) }))} · ${undo}</div>${merged ? `<div class="dk-merged">${esc(merged)}</div>` : ''}${refused ? `<div class="dk-refused" role="alert">${esc(refused)}</div>` : ''}${asking ? confirmBox(o, `rollback:${w.id}`, t('desk.rollBackSay', { base: wt.baseBranch || 'main' }), t('desk.rollBackGo'), 'rollback', w.id) : ''}</div></div>`;
 }
 
 /** Moving: a piece of work (its proof so far, its Now line or what it waits on) or a session at work. */
@@ -553,7 +596,16 @@ export function movingLine(x, o) {
     // Its session's Live screen (watching it move); a piece of work with no session on the board, its project as before.
     const ws = workSession(w);
     const open = ws ? `data-dk="live" data-dk-key="${esc(`s:${w.project}/${ws.surfaceId}`)}"` : `data-goto="${esc(w.project)}"`;
-    const line = `<button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${pr}${now}</span></span></button>`;
+    // Where it runs, in its own worktree (docs/CHECKER.md section 7), and a Roll back that brought it back.
+    const wt = ownWt(w);
+    const where = whereLine(w, t);
+    const line = `<button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${pr}${now}</span>${where ? `<span class="l4">${esc(where)}</span>` : ''}</span></button>`;
+    // Stopped: its worktree may be thrown away, said in words before (a confirm here).
+    if (wt && wt.removable) {
+      const asking = o.confirm && o.confirm.has(`wt-remove:${w.id}`);
+      const refused = refusedWords(w, t, ['remove']);
+      return `<div class="dk-mvw">${line}${asking ? `<div class="dk-mvc">${confirmBox(o, `wt-remove:${w.id}`, t('desk.removeWorktreeSay', { folder: wt.name, branch: wt.branch }), t('desk.removeWorktreeGo'), 'wt-remove', w.id)}</div>` : `<button class="dk-lk dk-cknow" data-dk="wt-remove-ask" data-dk-work="${esc(w.id)}">${esc(t('desk.removeWorktree'))}</button>`}${refused ? `<div class="dk-refused dk-mvc" role="alert">${esc(refused)}</div>` : ''}</div>`;
+    }
     // With the checker on: Check now, its checks proven at its last commit by a separate session (docs/CHECKER.md).
     if (!o.checkerOn || w.state === 'accepted') return line;
     const busy = o.busy && o.busy.has(`check:${w.id}`);

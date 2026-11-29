@@ -2986,8 +2986,9 @@ const dk = {
   photos: {},        // a proof's photo saved for the person's word: key -> { name, path, saving }
   output: {},        // a proof's whole output read: id -> { text, cut, loading }
   talk: null,        // Talk shown (public/talk-view.js): { tab: 'out'|'talk', hit (the reply an item jumped to), more (the item whose ⋯ is open), editing, sheet: null|'model'|'end', fresh }
+  confirm: new Set(), // a card's confirm open: 'rollback:<work>' (Roll back), 'wt-remove:<work>' (Remove its worktree)
 };
-const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, photos: dk.photos, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
+const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, photos: dk.photos, confirm: dk.confirm, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
 const deskNow = () => deskModel(ui.snap, { sent: dk.sent });
 function deskCalls() { return ui.snap ? deskNow().counts.calls : 0; }
 
@@ -3112,7 +3113,9 @@ function deskAct(a) {
   if (k === 'chat') { openDeskChat(key, { last: a.dataset.dkLast === '1' }); return; }
   if (k === 'live') { openDeskLive(key); return; }
   if (k === 'chat-older') { loadDeskChat({ older: true }); return; }
-  if (k === 'accept' || k === 'reopen') { deskWork(k, a.dataset.dkWork); return; }
+  if (k === 'accept' || k === 'reopen' || k === 'rollback' || k === 'wt-remove') { deskWork(k, a.dataset.dkWork); return; }
+  if (k === 'rollback-ask' || k === 'wt-remove-ask') { dk.confirm.add(`${k.slice(0, -4)}:${a.dataset.dkWork}`); render(); return; }
+  if (k === 'rollback-cancel' || k === 'wt-remove-cancel') { dk.confirm.delete(`${k.slice(0, -7)}:${a.dataset.dkWork}`); render(); return; }
   if (k === 'check' || k === 'check-stop') { deskCheck(a.dataset.dkWork, { check: a.dataset.dkCheck || null, stop: k === 'check-stop' }); return; }
   if (k === 'proof') { openDeskProof(a.dataset.dkWork, Number(a.dataset.dkI)); return; }
   if (k === 'prove') { deskProve(key, a.dataset.dkV); return; }
@@ -3177,8 +3180,13 @@ async function deskWork(act, id) {
   render();
   const say = toaster();
   try {
-    await post(`/api/works/${act}`, { id });
-    say(S(act === 'accept' ? 'desk.acceptedToast' : 'pdesk.reopenedToast', { title: w.title }));
+    // Roll back (Reopen once the base branch moved on) and Remove its worktree: a piece of work in its own worktree
+    // (docs/CHECKER.md section 7), each said on its card first.
+    if (act === 'rollback') await post('/api/works/reopen', { id, rollBack: true });
+    else if (act === 'wt-remove') await post('/api/works/worktree', { id, act: 'remove' });
+    else await post(`/api/works/${act}`, { id });
+    dk.confirm.delete(key);
+    say(S(act === 'accept' ? 'desk.acceptedToast' : act === 'rollback' ? 'pdesk.rolledBackToast' : act === 'wt-remove' ? 'pdesk.worktreeRemovedToast' : 'pdesk.reopenedToast', { title: w.title }));
   } catch (e) { say.error(e.message); }
   finally { dk.busy.delete(key); render(); }
 }
@@ -3256,6 +3264,9 @@ async function deskBack(key, act) {
   const note = String(dk.drafts[key] || '').trim();
   if (act === 'note' && !note) { toaster()(S('desk.backNeedsNote')); const f = document.querySelector(`[data-dk-key="${CSS.escape(key)}"] input, [data-dk-key="${CSS.escape(key)}"] textarea`); if (f) f.focus(); return; }
   if (dk.busy.has(key)) return;
+  // The call as it is now: once the hub has it, the next state can drop it before the answer comes back here (a race
+  // that left Send back again with no line saying what was sent).
+  const call = m[1] === 'back' ? deskCall(key) : null;
   dk.busy.add(key);
   render();
   const say = toaster();
@@ -3264,7 +3275,6 @@ async function deskBack(key, act) {
     const words = act === 'send' ? (r.typed ? S('desk.backSentToast', { text: c.text }) : S('desk.backNotTypedToast', { why: r.error || '' }))
       : act === 'note' ? S(r.typed ? 'desk.backNoteToast' : 'desk.backNoteKept')
         : act === 'drop' ? S('desk.backDroppedToast', { text: c.text }) : act === 'keep' ? S('desk.backKeptToast', { text: c.text }) : S('desk.backNotRealToast', { text: c.text });
-    const call = m[1] === 'back' ? deskCall(key) : null;
     if (call) dk.sent[key] = { mark: call.mark, project: call.projectName, title: call.title, what: words, at: Date.now() };
     delete dk.drafts[key];
     say(words);
