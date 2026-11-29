@@ -35,6 +35,7 @@ import { handoffLine } from './handoffline.mjs';
 import { sessionState, eventState, projectState, describe, plain } from './state.mjs';
 import * as handoff from './handoff.mjs';
 import * as handoffnow from './handoffnow.mjs';
+import * as handoffend from './handoffend.mjs';
 import * as suggest from './suggestion.mjs';
 import { config } from './config.mjs';
 import * as create from './create.mjs';
@@ -1242,7 +1243,11 @@ function buildProject(project, wsById, hooks, settings, now) {
   if (written.length) flags.push({ kind: 'hand', title: 'Hand-off written' });
   else if (pending.length) flags.push({ kind: 'hand', title: 'Hand-off after this task' });
   // The last finished hand-off, shown on the sheet for a few hours.
-  const recent = sessions.map((s) => s.handoff).filter((x) => x.state === 'resumed' && age(now, x.resumedAt) < 6 * 3600 * 1000)
+  // An old session ended after its hand-off (endOldSessions) is off the
+  // board: its marker says it.
+  const listed = new Set(sessions.map((s) => s.sessionId).filter(Boolean));
+  const endedOld = [...markers.values()].filter((m) => m.oldEndedAt && m.state === 'resumed' && m.projectId === project.id && !listed.has(m.sessionId)).map((m) => endedHandoffView(m, settings));
+  const recent = [...sessions.map((s) => s.handoff), ...endedOld].filter((x) => x.state === 'resumed' && age(now, x.resumedAt) < 6 * 3600 * 1000)
     .sort((a, b) => Date.parse(b.resumedAt) - Date.parse(a.resumedAt))[0] || null;
   if (shared.length) flags.push({ kind: 'shared', title: 'Shares a folder' });
   // A program done or failed and not seen yet: a green or red dot by its name.
@@ -1776,6 +1781,7 @@ async function tick() {
     } catch (e) { console.error('open on:', e.message); snapshot.openOn = null; }
     if (process.env.MC_NO_AUTOSTART !== '1') autoStarts(workspaces, cmuxOk);
     retryHandoffs(projects);
+    endOldSessions(projects).catch((e) => console.error('hand-off end:', e.message));
   } catch (e) {
     snapshot = { ...snapshot, cmuxOk: false, error: 'The board could not read its terminals: ' + String(e.message || e), generatedAt: new Date().toISOString() };
     console.error('tick:', e.message);
@@ -2561,9 +2567,9 @@ async function holdersOf(sid) {
 }
 
 // Ends one process of this session: { pid, where, signal, ms } or { pid, skipped }.
-async function endHolder(h, sid) {
+async function endHolder(h, sid, what = 'move') {
   const now = (await holdersOf(sid)).find((x) => x.pid === h.pid && x.startedAt === h.startedAt);
-  if (!now) { console.log(`sessions: move ${sid}: left ${h.pid} alone (no longer on this session)`); return { pid: h.pid, where: h.where, skipped: true }; }
+  if (!now) { console.log(`sessions: ${what} ${sid}: left ${h.pid} alone (no longer on this session)`); return { pid: h.pid, where: h.where, skipped: true }; }
   const t0 = Date.now();
   try { process.kill(h.pid, 'SIGTERM'); } catch { endedProcs.add(`${h.pid}@${h.startedAt}`); return { pid: h.pid, where: h.where, signal: 'gone', ms: 0 }; }
   while (alive(h.pid) && Date.now() - t0 < MOVE_KILL_MS) await new Promise((r) => setTimeout(r, 100));
@@ -2571,7 +2577,7 @@ async function endHolder(h, sid) {
   if (alive(h.pid)) { try { process.kill(h.pid, 'SIGKILL'); } catch { /* gone */ } signal = 'SIGKILL'; for (let i = 0; i < 20 && alive(h.pid); i++) await new Promise((r) => setTimeout(r, 100)); }
   const ms = Date.now() - t0;
   if (!alive(h.pid)) endedProcs.add(`${h.pid}@${h.startedAt}`);
-  console.log(`sessions: move ${sid}: ended ${h.pid} in ${h.where} with ${signal} in ${ms} ms`);
+  console.log(`sessions: ${what} ${sid}: ended ${h.pid} in ${h.where} with ${signal} in ${ms} ms`);
   return { pid: h.pid, where: h.where, signal, ms };
 }
 
@@ -2766,6 +2772,37 @@ function handoffView(project, s, c, settings, now) {
     starting: state === 'written' && !!(m && m.resumeLaunchedAt) && !(m && m.resumeError),
     resumeCommand: (m && m.resumeCommand) || null, resumeQuestion: (m && m.resumeQuestion) || null,
     over: enabled && pct != null && pct >= settings.handoffCeiling,
+    // This session once its fresh one has started (endOldSessions): ended,
+    // kept open and why, or what it waits for.
+    ...oldView(m, s.sessionId),
+  };
+}
+
+// What a hand-off's old session came to (endOldSessions), for the card:
+// oldEndedAt, oldKept (why it stays open), oldWaits (the words while it waits).
+function oldView(m, sid) {
+  const w = sid && oldWaits.get(sid);
+  return {
+    oldEndedAt: (m && m.oldEndedAt) || null,
+    oldKept: (m && m.oldKeptAt && m.oldKeptWhy) || null,
+    oldWaits: m && m.state === 'resumed' && !m.oldEndedAt && !m.oldKeptAt && w ? handoffend.WAIT_WORDS[w] || null : null,
+  };
+}
+
+// The project's last finished hand-off from its marker, once its old
+// session ended and left the board: the card and the Hand-backs line keep
+// saying it (handoffRecent), as they did while the old session was listed.
+function endedHandoffView(m, settings) {
+  const threshold = settings.handoffThreshold;
+  return {
+    state: 'resumed', pct: m.pct != null ? m.pct : null, threshold, ceiling: settings.handoffCeiling, autoStart: settings.handoffAutoStart !== false, manual: !!m.manualAt, waits: null,
+    sessionId: m.sessionId, surfaceId: m.surfaceId || null,
+    file: short(m.handoffFile), fileName: m.handoffFile ? path.basename(m.handoffFile) : 'BRIEF.md',
+    checks: [`Was past ${threshold}%`, 'Task finished', 'Work committed', 'No jobs running'].map((label) => ({ label, ok: true })),
+    live: false, atRest: true, lastCheck: m.lastCheck || null, asks: m.asks || 0,
+    queuedAt: m.queuedAt || null, requestedAt: m.requestedAt || null, writtenAt: m.writtenAt || null, resumedAt: m.resumedAt || null,
+    resumeError: null, resumeSurfaceRef: m.resumeSurfaceRef || null, starting: false, resumeCommand: null, resumeQuestion: null, over: false,
+    ...oldView(m, m.sessionId),
   };
 }
 
@@ -3057,6 +3094,142 @@ function autoStarts(workspaces, cmuxOk) {
       startFresh(sid, workspaces).catch((e) => console.error('hand-off start:', e.message));
     }
   }
+}
+
+// The old session ends once its fresh session has started (2026-11-29,
+// Simon: "End it now, and from now on end the old session once the new one
+// has started"). server/handoffend.mjs decides from the marker and both
+// sessions' hook events; here, every tick, a resumed hand-off whose fresh
+// session has taken its first turn ends its old session the way Move here
+// does (endHolder: SIGTERM so the assistant saves its transcript and takes
+// its child processes with it, SIGKILL after 5 s only if it is still
+// there), then closes its tab (a Ravenry pane: every process left in it).
+// Right before, a fresh read of its tab: never over a dialog or text typed
+// in its prompt (Claude Code's own suggestion does not count). Never the
+// fresh session's tab or process. A Reopen record is kept (Sessions,
+// Recently closed). A test board ends only the sessions MC_CLOSE_ALLOW
+// names, as Close idle sessions does.
+const oldWaits = new Map(); // sessionId -> handoffend.WAIT_WORDS code while it waits
+let endingOld = false;
+async function endOldSessions(projects) {
+  if (endingOld) return;
+  const todo = [...markers.values()].filter((m) => m.state === 'resumed' && !m.oldEndedAt && !m.oldKeptAt);
+  for (const sid of [...oldWaits.keys()]) if (!todo.some((m) => m.sessionId === sid)) oldWaits.delete(sid);
+  if (!todo.length) return;
+  endingOld = true;
+  let changed = false;
+  try {
+    for (const m of todo) {
+      try { if (await endOld(m.sessionId, projects)) changed = true; } catch (e) { console.error(`hand-off: ending ${m.sessionId}:`, e.message); }
+    }
+  } finally {
+    endingOld = false;
+  }
+  if (changed) wantTick = true;
+}
+
+async function endOld(sid, projects) {
+  // From disk: what a restart or another board already did counts.
+  let m = handoff.readMarker(sid);
+  if (!m || m.state !== 'resumed' || m.oldEndedAt || m.oldKeptAt) return false;
+  const iso = () => new Date().toISOString();
+  const waitFor = (code) => {
+    if (oldWaits.get(sid) === code) return false;
+    oldWaits.set(sid, code);
+    console.log(`hand-off: ${sid} stays open for now (${code})`);
+    return true;
+  };
+  const local = !m.machine && !(ev.all.get(sid) || {}).machine;
+  // A board that stopped while ending it never starts again: what is left says how it went.
+  if (m.oldEndingAt) {
+    const left = local ? await holdersOf(sid) : [];
+    markers.set(sid, handoff.writeMarker(sid, left.length ? { oldKeptAt: iso(), oldKeptWhy: 'Ravenry restarted while closing it' } : { oldEndedAt: iso(), oldEnded: { how: 'restart' } }));
+    console.log(`hand-off: ${sid} was being closed when the board stopped; ${left.length ? 'it still runs, left open' : 'it is gone'}`);
+    return true;
+  }
+  let fresh = m.resumeSessionId ? ev.all.get(m.resumeSessionId) || null : null;
+  if (!fresh) {
+    const f = freshSessionFor(sid, m);
+    if (f) { fresh = f; m = handoff.writeMarker(sid, { resumeSessionId: f.sessionId }); markers.set(sid, m); }
+  }
+  const e = ev.all.get(sid) || null;
+  let row = null, owner = null;
+  for (const p of projects) { const x = p.sessions.find((y) => y.sessionId === sid); if (x) { row = x; owner = p; break; } }
+  const busy = busyOn(sid) || !!(row && (row.working || row.dialog));
+  const d = handoffend.decide({ m, fresh, old: e, busy });
+  if (d.act === 'none') return false;
+  if (d.act === 'wait') return waitFor(d.why);
+  if (d.act === 'keep') {
+    oldWaits.delete(sid);
+    markers.set(sid, handoff.writeMarker(sid, { oldKeptAt: iso(), oldKeptWhy: d.why }));
+    console.log(`hand-off: ${sid} stays open: ${d.why}`);
+    return true;
+  }
+  const allow = sess.closeAllow();
+  if ((allow || process.env.TEST_RAVENRY === '1') && !(allow && allow.has(sid))) return waitFor('test');
+  // The fresh session's tab and process are never touched.
+  const freshTabs = new Set([m.resumeSurfaceId, fresh && fresh.surfaceId, fresh && fresh.pane ? term.tabIdFor('ravenry', fresh.pane) : null].filter(Boolean));
+  const notFresh = (h) => !(fresh && fresh.pid && h.pid === fresh.pid) && !(h.ravenryId && freshTabs.has(term.tabIdFor('ravenry', h.ravenryId)));
+  const surf = row && row.surfaceId && !String(row.surfaceId).startsWith('ev:') && !freshTabs.has(row.surfaceId) ? row.surfaceId : null;
+  const kind = asst.kindOf((row && row.assistant !== 'shell' && row.assistant) || e || m);
+  let tab = null, screen = null;
+  if (surf && !d.gone) {
+    tab = await freshTab(surf).catch(() => null);
+    if (tab) {
+      const raw = await term.readScreen(tab, 40).catch(() => null);
+      screen = raw == null ? null : asst.parseScreen(raw, kind);
+      if (!screen || !screen.readable) return waitFor('unread');
+      if (screen.dialog) return waitFor('busy');
+      if (screen.draft) {
+        let suggestion = false;
+        if (kind === 'claude') {
+          const g = await term.readStyled(tab).catch(() => null);
+          const v = suggest.judgePrompt({ text: screen.draft, styled: suggest.styledPrompt(g) });
+          suggestion = !!(v.sure && v.kind === 'suggestion');
+        }
+        if (!suggestion) return waitFor('typed');
+      }
+    }
+  }
+  // Recorded before anything is signalled: never twice.
+  m = handoff.writeMarker(sid, { oldEndingAt: iso() });
+  markers.set(sid, m);
+  oldWaits.delete(sid);
+  const holders = local ? (await holdersOf(sid)).filter(notFresh) : [];
+  const live = !!(screen && screen.claudeLive);
+  const closing = !!tab && (holders.length > 0 || live);
+  if (closing || holders.length) {
+    try {
+      const p0 = holders.length ? procState.procs.find((x) => x.pid === holders[0].pid) : null;
+      sess.writeClosed({
+        id: sid, cwd: (e && e.cwd) || m.cwd || null, workspaceId: (tab && tab.workspaceId) || (row && row.workspaceId) || null, workspaceRef: (row && row.workspaceRef) || null, workspace: null,
+        surfaceId: surf, term: tab ? tab.kind : term.kindOf(surf || ''), termSession: (tab && tab.sessionId) || null,
+        project: owner && !owner.loose ? owner.name : null, projectId: owner ? owner.id : null, label: (row && row.topic) || (owner && owner.name) || sid.slice(0, 8),
+        lastLine: 'Handed off, ended', memKb: p0 ? p0.rssKb : 0, pid: holders.length ? holders[0].pid : null, closedAt: iso(), assistant: kind, why: 'handoff',
+      });
+    } catch (err) { console.error(`hand-off: ${sid}: no Reopen record:`, err.message); }
+  }
+  const ended = [];
+  for (const h of holders) ended.push(await endHolder(h, sid, 'hand-off'));
+  const left = local ? (await holdersOf(sid)).filter(notFresh) : [];
+  if (left.length) {
+    markers.set(sid, handoff.writeMarker(sid, { oldKeptAt: iso(), oldKeptWhy: `it was still running (pid ${left.map((h) => h.pid).join(', ')})` }));
+    console.log(`hand-off: ${sid} still runs after SIGKILL (pid ${left.map((h) => h.pid).join(', ')}), left open`);
+    return true;
+  }
+  let tabWas = tab ? 'left' : 'none';
+  if (closing) {
+    const c = await (tab.kind === 'ravenry' ? term.ravenryClose(tab.surfaceId) : term.close(tab)).catch((err) => ({ ok: false, err: err.message }));
+    // A tab whose program was the assistant can close by itself as it ends.
+    tabWas = c.ok || !(await freshTab(surf).catch(() => null)) ? 'closed' : `not closed (${c.err || 'no answer'})`;
+  }
+  restartKeep.forget(sid);
+  markers.set(sid, handoff.writeMarker(sid, {
+    oldEndedAt: iso(),
+    oldEnded: { how: d.gone && !ended.length ? 'already ended' : 'ended', pids: ended.map((x) => x.pid), signals: ended.map((x) => x.signal || 'skipped'), tab: tabWas, turn: d.turn.by, turnAt: d.turn.at, fresh: fresh ? fresh.sessionId : null },
+  }));
+  console.log(`hand-off: ended ${sid} once ${fresh ? fresh.sessionId : 'its fresh session'} took its first turn (${d.turn.by} at ${d.turn.at}): ${ended.length ? ended.map((x) => `${x.pid} ${x.signal || 'skipped'}`).join(', ') : 'no process left'}; its tab ${tabWas}`);
+  return true;
 }
 
 // "Hand off now": a request marker the hook acts on at the next stop. On a
