@@ -16,15 +16,17 @@
 // 1. A name of its own: a Claude Code conversation renamed (its transcript's
 //    custom-title, /rename or --name), or any assistant's title that changed
 //    after the board first saw it (not the one its first message gave).
-// 2. The piece of work it belongs to (server/works.mjs): its plan's title.
+// 2. The piece of work it belongs to (server/works.mjs): its plan's title,
+//    made short the same way.
 // 3. The hand-off it continues: the headline of the newest entry in the
-//    Hand-off section of the file its first message names, cut to a name.
+//    Hand-off section of the file its first message names, made a short
+//    name of a few words (shortName: "Paddle Billing", not its status).
 //    The brief's Hand-off log is the chain itself: each session that hands
 //    off adds a dated entry at its top, so the newest entry is where the
 //    work stands. A session that handed off is named by the newest entry
 //    up to its last activity (its own hand-off), not by its successor's.
-// 4. The brief's Goal (a new project's first session, or a brief with no
-//    hand-off yet).
+// 4. The brief's Goal, made short the same way (a new project's first
+//    session, or a brief with no hand-off yet).
 // Nothing found (the file is gone or on another machine): null, and the
 // caller names it after its worktree or project, never after the prompt.
 //
@@ -36,10 +38,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseBrief } from './brief.mjs';
-import { sentencesOf, onlyNamesASession, cutAtWord } from './handoffline.mjs';
-
-/** The longest name, in characters ("…" at a cut). */
-export const MAX = 72;
+import { sentencesOf, onlyNamesASession } from './handoffline.mjs';
 
 // Ravenry's own first messages (server/index.mjs resumePrompt, server/
 // sessionstart.mjs plan, server/create.mjs), each with the file it names.
@@ -137,23 +136,6 @@ function firstClause(s) {
   return s;
 }
 
-// A bracketed part at the end ("... Payments (local code; not deployed)"): off.
-function withoutTrailingBrackets(s) {
-  let t = s.trim();
-  for (let n = 0; n < 3 && /[)\]]$/.test(t); n++) {
-    const close = t[t.length - 1];
-    const open = close === ')' ? '(' : '[';
-    let depth = 0, at = -1;
-    for (let i = t.length - 1; i >= 0; i--) {
-      if (t[i] === close) depth++;
-      else if (t[i] === open && --depth === 0) { at = i; break; }
-    }
-    if (at <= 0) break;
-    t = t.slice(0, at).trim();
-  }
-  return t;
-}
-
 // Every bracketed part off (balanced; an unclosed one runs to the end).
 function withoutBrackets(s) {
   let out = '', depth = 0;
@@ -165,20 +147,94 @@ function withoutBrackets(s) {
   return out.replace(/\s+([,;:.])/g, '$1').replace(/\s+/g, ' ').trim();
 }
 
+// The words a short name is made by (2026-11-29, the maintainer picked
+// "Short headline": "Paddle Billing", "Pipeline board by batch"). Plain
+// lists, no model: a name says what the work is, never how it stands.
+const set = (s) => new Set(s.split(' '));
+// Where a name ends: a verb or a word of status, a relative word, a link.
+const STOP = set('is are was were be been being has have had will would can could should may might ' +
+  'now still then so but because after before until while when where which who whom whose that ' +
+  'runs run running works work working replaces replace replaced saves save loads load loaded ready live done ' +
+  'installed install shipped ships ship deployed deploys deploy merged merges passes pass passed fails failed ' +
+  'follows follow followed shows show shown reads read lands landed landing-in looks look needs need waits wait ' +
+  'goes go went keeps keep kept stays stay opens open opened starts start started stops stopped ' +
+  'handled fixed added built moved made taking using inspired based covering including left next pending');
+// Said after "is" or "are" and before "by", "for" or "per": dropped with
+// it, the rest kept ("Pipeline board is split by batch" -> by batch).
+// "with" too: "The app is built with the new sparks" -> App with new sparks.
+const PARTICIPLE = /^(?:[a-z]+(?:ed|en)|split|set|cut|put|run|built|made|done|shown|sent|kept|left|read|laid|sorted)$/i;
+const KEEP_AFTER = set('by for per with');
+// A first word that only says what was done ("Moved", "Making", "Fix").
+const LEAD = set('moved move moving made make making built build building shipped ship shipping added add adding ' +
+  'fixed fix fixing wrote write writing created create creating finished finish finishing started start starting ' +
+  'reworked rework reworking set setting ported port porting wired wire wiring redid redo cleaned clean ' +
+  'discuss discussing explore exploring plan planning track tracking try trying improve improving');
+// Words a name does without: articles and possessives.
+const DROP = set('the a an your our my their its his her this these those');
+// A goal's "project to" / "app for" before what it is about.
+const GENERIC = set('project app tool game place space site page');
+// A last word a cut must not leave behind.
+const DANGLING = set('and or of to for in on at with by from into the a an per vs + & -');
+
+/** The longest short name, in characters. */
+export const SHORT = 32;
+
 /**
- * A name from a line of words (a Hand-off headline, a Goal): its first
+ * A short name of a few words for a line (a Hand-off headline, a Goal, a
+ * piece of work's title): what the work is, not its status. Its first
  * sentence that says more than a session's name, up to its first "; ",
- * without a bracketed part at the end, cut at a word to MAX. '' when none.
+ * without brackets, a "Label:" in front, "I'd like to", a first verb,
+ * articles and possessives; ended at the first verb or status word (a
+ * participle after "is" before "by"/"for" is dropped and the rest kept);
+ * past SHORT characters, cut at " and ", a comma or "/", then at a word,
+ * never inside one. '' when nothing is left.
  */
-export function nameOfText(text, { names = null, max = MAX } = {}) {
+export function shortName(text, { names = null, max = SHORT } = {}) {
   const sent = sentencesOf(plainText(text)).find((x) => !onlyNamesASession(x, names)) || '';
-  let t = withoutTrailingBrackets(firstClause(sent)).replace(/^(?:this|the) session\s+/i, '').replace(/[\s.:;,]+$/, '');
-  // Too long with its bracketed parts: without them, so a cut never ends inside one.
-  if (t.length > max) t = withoutBrackets(t);
-  // Still too long: up to its first comma, when that leaves a few words.
-  if (t.length > max) { const c = t.indexOf(', ', 20); if (c > 0 && c <= max) t = t.slice(0, c); }
-  if (!t) return '';
-  return cutAtWord(t.charAt(0).toUpperCase() + t.slice(1), max);
+  let t = withoutBrackets(firstClause(sent)).replace(/[\s.:;,!?]+$/, '');
+  // "Paddle (sandbox): Paddle Billing ...", "Round 17: legal pages ...": the label off.
+  const colon = /^([^:]{1,40}):\s+(\S.*)$/.exec(t);
+  if (colon && colon[1].split(/\s+/).length <= 4) t = colon[2];
+  t = t.replace(/^(?:i'd|i would|i|we'd|we|let's)\s+(?:like|want|love|need|would like)?\s*(?:to\s+)?/i, '')
+    .replace(/^(?:this|the) session\s+/i, '');
+  let w = t.split(/\s+/).filter(Boolean);
+  const low = (x) => String(x || '').toLowerCase().replace(/[.,;:!?"'`]+$/g, '');
+  const possessive = (x) => /^[A-Za-z][\w-]*['’]s$/.test(x.replace(/[.,;:]+$/, ''));
+  // Its first verbs, articles and possessives, a goal's "project to".
+  for (let n = 0; n < 4 && w.length > 1; n++) {
+    const x = low(w[0]);
+    if (LEAD.has(x) || DROP.has(x) || possessive(w[0])) { w.shift(); continue; }
+    if (GENERIC.has(x) && /^(?:to|for|that|which|where)$/.test(low(w[1])) && w.length > 2) { w.splice(0, 2); continue; }
+    break;
+  }
+  // Ended at the first verb or status word.
+  const out = [];
+  for (let i = 0; i < w.length; i++) {
+    const x = low(w[i]);
+    if (out.length && (x === 'is' || x === 'are') && PARTICIPLE.test(low(w[i + 1])) && KEEP_AFTER.has(low(w[i + 2]))) { i++; continue; }
+    if (out.length && STOP.has(x)) break;
+    if (DROP.has(x) || possessive(w[i])) continue;
+    out.push(w[i].replace(/[,;:]+$/, (m) => (i === w.length - 1 ? '' : m)));
+  }
+  t = out.join(' ').replace(/[\s,;:]+$/, '');
+  // Too long: up to " and ", a comma, a slash or a plus, when a few words are before it.
+  if (t.length > max) {
+    const at = [' and ', ', ', ' / ', '/', ' + ', ' & '].map((sep) => t.indexOf(sep)).filter((i) => i >= 3).sort((a, b) => a - b)[0];
+    if (at != null) t = t.slice(0, at);
+  }
+  // Still too long: whole words up to the limit.
+  // A phrase cut short ("... for new payment") goes whole: up to its little word.
+  if (t.length > max) {
+    const ws = t.split(' ');
+    while (ws.length > 1 && ws.join(' ').length > max) ws.pop();
+    const small = ws.map((x, i) => (i >= 2 && DANGLING.has(low(x)) ? i : -1)).filter((i) => i > 0).pop();
+    t = (small ? ws.slice(0, small) : ws).join(' ');
+  }
+  let ws = t.split(' ').filter(Boolean);
+  while (ws.length > 1 && DANGLING.has(low(ws[ws.length - 1]))) ws.pop();
+  t = ws.join(' ').replace(/[\s,;:/-]+$/, '');
+  if (!t || DANGLING.has(low(t))) return '';
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 // ------------------------------------------------------------ a title of its own
@@ -229,15 +285,15 @@ export function topicFor(prompt, { sessionId = null, own = {}, work = null, fold
   if (!rp) return undefined;
   const mine = ownTitle(sessionId, { ...own, prompt });
   if (mine) return mine;
-  if (work && String(work).trim()) return cutAtWord(String(work).trim(), MAX);
+  if (work && String(work).trim()) return shortName(work, { names }) || String(work).trim().slice(0, SHORT).replace(/\s+\S*$/, '');
   if (remote) return null;
   for (const file of candidates(rp.file, folders)) {
     const b = readParsed(file);
     if (!b) continue;
     const e = entryFor(b.handoff, until);
-    const fromEntry = e ? nameOfText(e.text, { names }) : '';
+    const fromEntry = e ? shortName(e.text, { names }) : '';
     if (fromEntry) return fromEntry;
-    const goal = b.goal ? nameOfText(b.goal, { names }) : '';
+    const goal = b.goal ? shortName(b.goal, { names }) : '';
     if (goal) return goal;
   }
   return null;

@@ -143,10 +143,12 @@ and the fresh session's is the board's "Read the Hand-off section of ...",
 so every fresh session was called something like "HANDOFF.md hand-off
 section". The hub names it after the work instead
 (`hub/server/sessiontopic.mjs`, FEATURES SESS-058): its own rename, else
-its piece of work, else the headline of the newest entry in the Hand-off
-section it was told to read (a session that handed off keeps the headline
-of its own hand-off, the newest entry up to its last activity), else the
-brief's Goal. The Hand-off log is the chain: each session that hands off
+its piece of work, else the newest entry in the Hand-off section it was
+told to read (a session that handed off keeps its own hand-off, the newest
+entry up to its last activity), else the brief's Goal, each made a short
+name of a few words that says what the work is, not its status ("Paddle
+Billing", "Pipeline board by batch": no label before a colon, no "Your",
+no verb or status tail, at most 32 characters in whole words). The Hand-off log is the chain: each session that hands off
 adds its dated entry at the top, so no marker is needed, and sessions
 started before this rule are named the same way.
 
