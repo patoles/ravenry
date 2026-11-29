@@ -102,8 +102,10 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
 - The cap: 5 minutes per reply; a reply past it is stopped and says so.
 - The "Talking with <model>" chip (the page head) switches the model for the
   next reply; a divider line records the switch in the thread: "You switched
-  to Fable · 14:41" (the alias's name: the version is known once a reply
-  names it). The lead's assistant and model are kept for the next talk, in
+  to Fable 5.2 · 14:41". Models are said whole everywhere (the divider,
+  the chip, the Talk row, the items): Claude Code's alias as the newest of
+  its family any reply, item or session on the board has named (talk.mjs
+  `fullName`), and the divider takes the name of the reply after it. The lead's assistant and model are kept for the next talk, in
   talk.json beside the items (not the registry: a switch would write a
   backup of projects.json each time); Claude Code, Opus by default. The models offered on Claude Code are its
   aliases: Opus, Fable, Sonnet, Haiku; on another assistant, its own list.
@@ -134,6 +136,17 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   `thawChecks`). `--project` is required; a project with no brief is refused
   with why. On the Desk it is a Moving piece of work, "Not started: made in a
   talk, with no done-when yet".
+- **Start it** (the coordinator's review, 2026-11-29; POST /api/talk/item
+  `start`, so the phone has it too): a Work item starts as New work starts
+  a plan (index.mjs talkStartWork: planrun `writeTalkStart` takes the "not
+  started yet" line off and logs "Started from Talk", then deliverPlan
+  types its start words into the project's session at rest, or opens a new
+  session when another running piece of work holds that one). The session
+  joins the same piece of work. The person's decision d6vgxac4 says new
+  work starts in its own worktree; New work does not make one today
+  (CHECKER.md step 6 is not built), so Start it does not either. Once
+  started, the card shows its worker's model and "building" while it
+  works, and it is in Who is on what.
 - **Open**: a question left open. "Keep talking about it" puts the item's
   words into the message box.
 - The person can **edit** any item's words, **strike** it (it stays, crossed
