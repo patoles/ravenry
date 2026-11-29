@@ -750,53 +750,59 @@ final class CheckRow: Flipped {
         super.init(frame: .zero)
         setAccessibilityEnabled(enabled)
         translatesAutoresizingMaskIntoConstraints = false
-        let mark = CheckMark(on)
+        // The switch where the checkbox was (the switches picture A, picked 2026-11-29), its words beside it.
+        let mark = SwitchMark(on)
         let r = hstack([mark, label(text, Fonts.pt(13))], spacing: 8)
         addSubview(r)
         pinAll(r, self)
         alphaValue = enabled ? 1 : 0.45
-        setAccessibilityElement(true); setAccessibilityRole(.checkBox); setAccessibilityLabel(text); setAccessibilityValue(on)
+        setAccessibilityElement(true); setAccessibilityRole(.checkBox); setAccessibilitySubrole(.switch); setAccessibilityLabel(text); setAccessibilityValue(on)
         setContentHuggingPriority(.required, for: .horizontal)
     }
     required init?(coder: NSCoder) { fatalError() }
     func press() { if enabled { run(!on) } }
+    // The row takes the click wherever it lands (the switch, its words), so its first click counts in a window not in front.
+    override func hitTest(_ p: NSPoint) -> NSView? { super.hitTest(p) == nil ? nil : self }
     override func mouseDown(with e: NSEvent) { press() }
     override func resetCursorRects() { handCursor() }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
     override func accessibilityPerformPress() -> Bool { press(); return true }
     override var acceptsFirstResponder: Bool { enabled }
     override var canBecomeKeyView: Bool { enabled }
-    // The ring around the box only, as a checkbox's.
-    override var focusRingMaskBounds: NSRect { NSRect(x: 0, y: (bounds.height - 15) / 2, width: 15, height: 15) }
-    override func drawFocusRingMask() { NSBezierPath(roundedRect: focusRingMaskBounds, xRadius: 4, yRadius: 4).fill() }
+    // The ring around the switch only.
+    override var focusRingMaskBounds: NSRect { NSRect(x: 0, y: (bounds.height - SwitchMark.h) / 2, width: SwitchMark.w, height: SwitchMark.h) }
+    override func drawFocusRingMask() { NSBezierPath(roundedRect: focusRingMaskBounds, xRadius: SwitchMark.h / 2, yRadius: SwitchMark.h / 2).fill() }
+    /// Whether it draws a switch (the self-test).
+    var isSwitch: Bool { subviews.first?.subviews.first is SwitchMark }
     override func keyDown(with e: NSEvent) { if !keyPress(e, press: { press() }) { super.keyDown(with: e) } }
 }
 
-final class CheckMark: NSView {
+/// .sw: 36 by 22, --card2 with a --sep ring when off, --work when on, a white knob of 16 (the phone board's .hs-sw).
+final class SwitchMark: NSView {
+    static let w: CGFloat = 36, h: CGFloat = 22
     let on: Bool
     init(_ on: Bool) {
         self.on = on
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 15).isActive = true
-        heightAnchor.constraint(equalToConstant: 15).isActive = true
+        widthAnchor.constraint(equalToConstant: Self.w).isActive = true
+        heightAnchor.constraint(equalToConstant: Self.h).isActive = true
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override func draw(_ r: NSRect) {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            if on {
-                Design.color("work").setFill()
-                NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
-                let p = NSBezierPath()
-                p.move(to: NSPoint(x: 4.5, y: 7.8)); p.line(to: NSPoint(x: 6.5, y: 9.8)); p.line(to: NSPoint(x: 10.5, y: 5.4))
-                p.lineWidth = 1.8; p.lineCapStyle = .round; p.lineJoinStyle = .round
-                NSColor.white.setStroke(); p.stroke()
-            } else {
-                let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: 3.4, yRadius: 3.4)
-                p.lineWidth = 1.5
-                Design.color("tx3").setStroke(); p.stroke()
+            let track = NSBezierPath(roundedRect: bounds, xRadius: Self.h / 2, yRadius: Self.h / 2)
+            if on { Design.color("work").setFill(); track.fill() } else {
+                Design.color("card2").setFill(); track.fill()
+                let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Self.h / 2 - 0.5, yRadius: Self.h / 2 - 0.5)
+                ring.lineWidth = 1; Design.color("sep").setStroke(); ring.stroke()
             }
+            let knob = NSRect(x: on ? Self.w - 19 : 3, y: 3, width: 16, height: 16)
+            NSGraphicsContext.saveGraphicsState()
+            let sh = NSShadow(); sh.shadowColor = NSColor.black.withAlphaComponent(0.3); sh.shadowOffset = NSSize(width: 0, height: -1); sh.shadowBlurRadius = 2; sh.set()
+            NSColor.white.setFill(); NSBezierPath(ovalIn: knob).fill()
+            NSGraphicsContext.restoreGraphicsState()
         }
     }
 }

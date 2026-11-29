@@ -210,6 +210,8 @@ extension SelfTestBoard {
         // Cmd+, from the menu, on the tab it was left on.
         board.menuSettings(nil)
         check("set_menu_reopens", sw.tab == "skills" && sw.window.isVisible)
+        // Every on/off row a switch (the switches picture A): a click and Space turn it, and it saves.
+        settingsSwitches(saved)
         sw.window.orderOut(nil)
     }
 

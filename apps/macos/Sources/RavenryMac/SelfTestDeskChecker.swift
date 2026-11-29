@@ -154,6 +154,11 @@ extension SelfTestBoard {
             if let i = m.items.firstIndex(where: { $0.title == t("desk.checkerMenuTurnOff") }) { m.performActionForItem(at: i) }
         }
         check("desk_checker_off_again", wait(8) { hub.state?.checkerOn == false } && wait(5) { d.rows["checkerChip"] == nil && !self.findLabel(d.main) { $0 == t("desk.beingChecked") } })
+        // The Checker tab's row is a switch (SelfTestSwitches.swift): a click turns it on, Space off again, each saved at the hub.
+        board.openSettings("checker")
+        let ok = switchCheck(sw, "ck:on")
+        check("desk_checker_switch_saved_at_the_hub", ok && wait(8) { hub.state?.checkerOn == false })
+        sw.window.orderOut(nil)
     }
 }
 
