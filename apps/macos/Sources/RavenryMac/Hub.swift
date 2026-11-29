@@ -204,8 +204,10 @@ final class HubProject {
     var primary: String? { s("primary") }
     var since: String? { s("since") }
     var waitingOn: String? { s("waitingOn") }
-    /// The model its checker runs on (its own, else the setting's), and whether it has its own.
+    /// The assistant and model its checker runs on (its own, else the setting's), the model as people say it, and whether it has its own.
+    var checkerAssistant: String { s("checkerAssistant") ?? "claude" }
     var checkerModel: String? { s("checkerModel") }
+    var checkerModelName: String? { s("checkerModelName") }
     var checkerOwn: Bool { raw["checkerOwn"] as? Bool ?? false }
     var brief: [String: Any]? { raw["brief"] as? [String: Any] }
     var plan: [String: Any]? { raw["plan"] as? [String: Any] }

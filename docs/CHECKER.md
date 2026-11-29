@@ -562,5 +562,20 @@ so a checker on Codex makes its "before" checkout with `git clone`, not
 
 Tests: `hub/tools/checker-assistants-test.mjs` with
 `hub/tools/fake-checker-assistant.mjs` (no model ever runs), and the
-daemon's TestGuardOtherAssistants. The look (Settings, the Desk chip, the
-phone) waits for the person's pick of the pictures.
+daemon's TestGuardOtherAssistants.
+
+**The look** (the person's pick, picture A, 2026-11-29): the Mac's Checker
+tab adds Its assistant (Claude Code, Codex, Antigravity CLI, OpenCode; one
+not installed greyed, never picked, and named under the row as not
+installed on this Mac), then Its model: Claude Code's Sonnet, Opus and
+Haiku side by side as before, another assistant's models in a pop-up (its
+default first, then what its own program lists). The on hint says
+"a checker on Codex, GPT-6-Luna". The Desk's chip says "Checker on Sonnet"
+on Claude Code and "Checker on Codex · GPT-6-Luna" on another; its menu has
+the assistant for the project shown (or every project), then that
+assistant's models, Follow every project's setting (a project with its
+own), Turn the checker off and Checker settings... A project's model goes
+with its assistant. The phone's Settings Checker section has the assistant
+switch, the same note, and Its model: the three side by side on Claude
+Code, else a button that opens a sheet of the models, the one in use
+ticked. The on/off control stays as it was.

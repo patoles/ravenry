@@ -573,20 +573,62 @@ extension DeskView {
         }
     }
 
-    /// The checker's menu on the Desk's head: its model for the project shown (or every project), turn it off, and its Settings tab.
-    func checkerMenu(_ st: HubState) -> NSMenu {
-        let m = NSMenu()
+    /// What the checker's chip says after "Checker on": the model on Claude Code ("Sonnet"), else the assistant and its
+    /// model ("Codex · GPT-6-Luna"), for the project shown, else every project's.
+    func checkerChipValue(_ st: HubState) -> String {
         let ck = st.checker ?? [:]
         let p = scope.flatMap { st.project($0) }
-        let cur = p?.checkerModel ?? ck["model"] as? String ?? "sonnet"
+        let kind = p?.checkerAssistant ?? ck["assistant"] as? String ?? "claude"
+        let model = p?.checkerModelName ?? ck["modelName"] as? String ?? "Sonnet"
+        if kind == "claude" { return model }
+        let a = (ck["assistants"] as? [[String: Any]] ?? []).first { $0["id"] as? String == kind }
+        return t("desk.checkerChipValue", ["assistant": a?["short"] as? String ?? kind, "model": model])
+    }
+
+    /// The checker's menu on the Desk's head (the checker picture A): the assistant of the project shown (or every
+    /// project), one not installed on this Mac greyed; that assistant's models; the project back to every project's
+    /// setting; turn it off; its Settings tab.
+    func checkerMenu(_ st: HubState) -> NSMenu {
+        let m = NSMenu()
+        m.autoenablesItems = false
+        let ck = st.checker ?? [:]
+        let p = scope.flatMap { st.project($0) }
+        let kind = p?.checkerAssistant ?? ck["assistant"] as? String ?? "claude"
+        let cur = p != nil ? p?.checkerModel : ck["model"] as? String
         let scopeWord = p?.name ?? t("desk.checkerMenuEvery")
-        let headItem = NSMenuItem(title: t("desk.checkerMenuModel", ["scope": scopeWord]), action: nil, keyEquivalent: "")
-        headItem.isEnabled = false
-        m.addItem(headItem)
-        for x in ck["models"] as? [[String: Any]] ?? [] {
-            guard let id = x["id"] as? String, let name = x["name"] as? String else { continue }
-            let it = MenuAction.item(name) { [weak self] in self?.setCheckerModel(id, name: name, project: p?.id, scope: scopeWord) }
+        let head = { (title: String) in let it = NSMenuItem(title: title, action: nil, keyEquivalent: ""); it.isEnabled = false; m.addItem(it) }
+        let assistants = ck["assistants"] as? [[String: Any]] ?? []
+        head(t("desk.checkerMenuAssistant", ["scope": scopeWord]))
+        for a in assistants {
+            guard let id = a["id"] as? String, let name = a["name"] as? String else { continue }
+            if a["installed"] as? Bool ?? false {
+                let it = MenuAction.item(name) { [weak self] in self?.setCheckerAssistant(id, name: name, project: p?.id, scope: scopeWord) }
+                it.state = id == kind ? .on : .off
+                m.addItem(it)
+            } else {
+                let it = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+                it.isEnabled = false
+                let w = NSMutableAttributedString(string: name, attributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: NSColor.disabledControlTextColor])
+                w.append(NSAttributedString(string: "   " + t("desk.checkerNotInstalled"), attributes: [.font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.disabledControlTextColor]))
+                it.attributedTitle = w
+                it.setAccessibilityLabel("\(name), \(t("desk.checkerNotInstalled"))")
+                m.addItem(it)
+            }
+        }
+        m.addItem(.separator())
+        head(t("desk.checkerMenuItsModel"))
+        let models = (assistants.first { $0["id"] as? String == kind }?["models"] as? [[String: Any]]) ?? (kind == "claude" ? ck["models"] as? [[String: Any]] ?? [] : [])
+        for x in models {
+            guard let name = x["name"] as? String else { continue }
+            let id = x["id"] as? String
+            let it = MenuAction.item(name) { [weak self] in self?.setCheckerModel(id, kind: kind, name: name, project: p?.id, scope: scopeWord) }
             it.state = id == cur ? .on : .off
+            m.addItem(it)
+        }
+        if let p {
+            m.addItem(.separator())
+            let it = MenuAction.item(t("desk.checkerMenuFollow")) { [weak self] in self?.setChecker(["project": p.id, "projectAssistant": NSNull()], toast: t("desk.checkerFollows", ["scope": p.name])) }
+            it.isEnabled = p.checkerOwn
             m.addItem(it)
         }
         m.addItem(.separator())
@@ -595,8 +637,14 @@ extension DeskView {
         return m
     }
 
-    private func setCheckerModel(_ id: String, name: String, project: String?, scope: String) {
-        setChecker(project != nil ? ["project": project!, "projectModel": id] : ["model": id], toast: t("desk.checkerModelSet", ["scope": scope, "model": name]))
+    private func setCheckerAssistant(_ id: String, name: String, project: String?, scope: String) {
+        setChecker(project != nil ? ["project": project!, "projectAssistant": id] : ["assistant": id], toast: t("desk.checkerAssistantSet", ["scope": scope, "assistant": name]))
+    }
+
+    // A project's model goes with its assistant, so its own default (no id) means that assistant's default.
+    private func setCheckerModel(_ id: String?, kind: String, name: String, project: String?, scope: String) {
+        let v: Any = id ?? NSNull()
+        setChecker(project != nil ? ["project": project!, "projectAssistant": kind, "projectModel": v] : ["model": v], toast: t("desk.checkerModelSet", ["scope": scope, "model": name]))
     }
 
     /// A change to the checker's setting (POST /api/settings/checker, the person's).

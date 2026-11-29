@@ -431,23 +431,26 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     }
 
     /// A segmented choice of words; `pick` runs for a choice other than the one picked. The arrows move it.
-    func seg(_ name: String, _ value: String, _ items: [(String, String)], enabled: Bool = true, pick: @escaping (String) -> Void) -> NSView {
+    /// `off`: items drawn greyed that a press never picks (an assistant not installed on this Mac).
+    func seg(_ name: String, _ value: String, _ items: [(String, String)], enabled: Bool = true, off: Set<String> = [], pick: @escaping (String) -> Void) -> NSView {
         let g = Box(fill: "card", radius: 7)
         g.translatesAutoresizingMaskIntoConstraints = false
         let vals = items.map { $0.0 }
         let bs = items.map { v, word -> NSView in
             let on = v == value
-            let b = TapBox(fill: on ? "btn" : nil, radius: 5) { if !on && enabled { pick(v) } }
+            let b = TapBox(fill: on ? "btn" : nil, radius: 5) { if !on && enabled && !off.contains(v) { pick(v) } }
             b.arrows = { [weak self] d in
                 guard enabled, let i = vals.firstIndex(of: value) else { return }
                 let j = i + d
-                guard j >= 0, j < vals.count else { return }
+                guard j >= 0, j < vals.count, !off.contains(vals[j]) else { return }
                 pick(vals[j])
                 if let x = self?.controls["\(name):\(vals[j])"] { self?.window.makeFirstResponder(x) }
             }
             if on { b.ring = "sep"; b.ringWidth = 0.5 }
-            b.put(label(word, Fonts.pt(12.5), on ? "tx" : "tx2"), pad: 12, h: 24)
+            b.put(label(word, Fonts.pt(12.5), on ? "tx" : off.contains(v) ? "tx3" : "tx2"), pad: 12, h: 24)
+            if off.contains(v) { b.alphaValue = 0.55 }
             b.setAccessibilityRole(.radioButton); b.setAccessibilityLabel(word); b.setAccessibilityValue(on)
+            if off.contains(v) { b.setAccessibilityEnabled(false) }
             controls["\(name):\(v)"] = b
             return b
         }
@@ -690,7 +693,7 @@ func keyPress(_ e: NSEvent, press: () -> Void, arrows: ((Int) -> Void)? = nil) -
 /// .pop: what is picked and the up-down chevron on --btn; a press opens the menu over it.
 final class PopBox: Box {
     let makeMenu: () -> NSMenu
-    init(_ title: String, menu: @escaping () -> NSMenu) {
+    init(_ title: String, label a11y: String? = nil, menu: @escaping () -> NSMenu) {
         self.makeMenu = menu
         super.init(fill: "btn", ring: "sep", radius: 6)
         translatesAutoresizingMaskIntoConstraints = false
@@ -700,7 +703,7 @@ final class PopBox: Box {
         addSubview(r)
         pinAll(r, self)
         heightAnchor.constraint(equalToConstant: 26).isActive = true
-        setAccessibilityElement(true); setAccessibilityRole(.popUpButton); setAccessibilityLabel(t("set.font")); setAccessibilityValue(title)
+        setAccessibilityElement(true); setAccessibilityRole(.popUpButton); setAccessibilityLabel(a11y ?? t("set.font")); setAccessibilityValue(title)
         setContentHuggingPriority(.required, for: .horizontal)
     }
     required init?(coder: NSCoder) { fatalError() }

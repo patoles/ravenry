@@ -6623,30 +6623,76 @@ async function asChange(kind) {
   asPaint();
 }
 
-// The checker (docs/CHECKER.md step 3): on or off (off by default: nothing starts a model run), and the model it
-// runs on (POST /api/settings/checker, the person's). A project's own model is the Mac Desk's (its header).
+// The checker (docs/CHECKER.md step 3, and "The checker on every assistant"; the checker picture A, picked
+// 2026-11-29): on or off (off by default: nothing starts a model run), the assistant it runs on (one not installed
+// on this Mac greyed and never picked) and its model: Claude Code's three side by side, another's list in a sheet
+// (the models its own program lists, its default first). POST /api/settings/checker, the person's. A project's own
+// is the Mac Desk's (its header).
+const ckView = () => (ui.snap && ui.snap.checker) || { models: [] };
+const ckAssistants = () => ckView().assistants || [];
+const ckMine = () => ckAssistants().find((a) => a.id === (ckView().assistant || 'claude')) || null;
 function ckHtml() {
-  const c = (ui.snap && ui.snap.checker) || { models: [] };
-  return `<div class="hs-sec">${esc(S('ck.title'))}<span>every project</span></div>
-<div class="hs-row on-row"><div class="hs-l"><div id="ck-on-l">${esc(S('ck.box'))}</div><div class="hs-tok" id="ck-sub"></div></div>${hsSwitch('ck-on')}</div>
-<div class="hs-row"><div class="hs-l"><div id="ck-m-l">${esc(S('ck.model'))}</div></div><span class="hs-seg" role="group" aria-labelledby="ck-m-l">${(c.models || []).map((m) => `<button class="seg" data-ck="${escRaw(m.id)}" aria-pressed="false">${esc(m.name)}</button>`).join('')}</span></div>
+  return `<div id="ck-sec">${ckInner()}</div>
 <div class="as-div"></div>`;
 }
 
+function ckInner() {
+  const c = ckView();
+  const kind = c.assistant || 'claude';
+  const mine = ckMine();
+  const models = (mine && mine.models) || c.models || [];
+  const missing = ckAssistants().filter((a) => !a.installed);
+  const note = missing.length ? S(missing.length === 1 ? 'ck.notInstalled' : 'ck.notInstalledMany', { names: missing.map((a) => a.name).join(', ') }) : '';
+  const asRow = ckAssistants().length ? `<div class="hs-row" style="padding-top: 0"><div class="hs-l"><div id="ck-a-l">${esc(S('ck.assistant'))}</div></div></div>
+<div class="as-sw"><span class="hs-seg" role="group" aria-labelledby="ck-a-l">${ckAssistants().map((a) => `<button class="seg${a.id === kind ? ' on' : ''}" data-cka="${escRaw(a.id)}" aria-pressed="${a.id === kind}"${a.installed ? '' : ' disabled aria-disabled="true" style="opacity: .4"'}>${esc(a.short || a.name)}</button>`).join('')}</span></div>
+${note ? `<div class="hs-tok" id="ck-missing" style="padding: 4px 0 2px">${esc(note)}</div>` : ''}` : '';
+  const modelRow = kind === 'claude'
+    ? `<div class="hs-row"><div class="hs-l"><div id="ck-m-l">${esc(S('ck.model'))}</div></div><span class="hs-seg" role="group" aria-labelledby="ck-m-l">${models.map((m) => `<button class="seg${m.id === c.model ? ' on' : ''}" data-ck="${escRaw(m.id)}" aria-pressed="${m.id === c.model}">${esc(m.name)}</button>`).join('')}</span></div>`
+    : `<div class="hs-row"><div class="hs-l"><div id="ck-m-l">${esc(S('ck.model'))}</div></div><button class="ck-pick" id="ck-model" aria-haspopup="dialog" aria-labelledby="ck-m-l ck-model">${esc(c.modelName || '')}<span class="ck-chev" aria-hidden="true">&#9662;</span></button></div>`;
+  return `<div class="hs-sec">${esc(S('ck.title'))}<span>every project</span></div>
+<div class="hs-row on-row"><div class="hs-l"><div id="ck-on-l">${esc(S('ck.box'))}</div><div class="hs-tok" id="ck-sub"></div></div>${hsSwitch('ck-on')}</div>
+${asRow}
+${modelRow}
+${hs.ckSheet && kind !== 'claude' ? ckSheetHtml(models, c.model, mine ? mine.name : kind) : ''}`;
+}
+
+// The model sheet: that assistant's models, its default first, the one in use ticked.
+function ckSheetHtml(models, cur, name) {
+  return `<div class="scrim" data-ck-close></div><div class="bsheet ck-sheet" role="dialog" aria-modal="true" aria-label="${esc(S('ck.modelSheet', { assistant: name }))}"><div class="grab"></div><div class="bs-head"><span class="bs-title">${esc(S('ck.modelSheet', { assistant: name }))}</span><span style="flex: 1"></span><button class="bs-done" data-ck-close>${esc(S('ck.done'))}</button></div><div class="bs-list ck-list">${models.map((m) => `<button class="ck-opt${(m.id || null) === (cur || null) ? ' on' : ''}" data-ckm="${m.id == null ? '' : escRaw(m.id)}" aria-pressed="${(m.id || null) === (cur || null)}"><span class="ck-tick" aria-hidden="true">${(m.id || null) === (cur || null) ? '&#10003;' : ''}</span>${esc(m.name)}</button>`).join('')}</div></div>`;
+}
+
 function ckPaint() {
+  const sec = $('#ck-sec');
+  if (!sec) return;
+  const html = ckInner();
+  if (sec.dataset.html !== html) { sec.innerHTML = html; sec.dataset.html = html; }
   const b = $('#ck-on');
-  if (!b) return;
-  const c = (ui.snap && ui.snap.checker) || {};
+  const c = ckView();
   const on = !!c.on;
   b.classList.toggle('on', on);
   b.setAttribute('aria-checked', String(on));
   const bud = c.budget || { minutes: 30, tokens: 200000 };
-  $('#ck-sub').textContent = hs.ckErr ? S('ck.failed', { why: hs.ckErr }) : on ? S('ck.onHint', { model: c.modelName || 'Sonnet', min: bud.minutes, tokens: hsTok(bud.tokens) }) : S('ck.offHint');
-  for (const x of document.querySelectorAll('#hs-pop [data-ck]')) {
-    const sel = x.dataset.ck === c.model;
-    x.classList.toggle('on', sel);
-    x.setAttribute('aria-pressed', String(sel));
-  }
+  const kind = c.assistant || 'claude';
+  const mine = ckMine();
+  // "Sonnet" on Claude Code as before; "Codex, GPT-6-Luna" on another.
+  const said = kind === 'claude' ? (c.modelName || 'Sonnet') : S('ck.runsOn', { assistant: mine ? mine.name : kind, model: c.modelName || '' });
+  $('#ck-sub').textContent = hs.ckErr ? S('ck.failed', { why: hs.ckErr }) : on ? S('ck.onHint', { model: said, min: bud.minutes, tokens: hsTok(bud.tokens) }) : S('ck.offHint');
+}
+
+// The setting read whole when the card opens: each installed assistant's models (its own program's list, read
+// again when old; never a model run), which the board's state carries only once read.
+async function ckRefresh() {
+  try {
+    const r = await getJson('/api/settings/checker');
+    if (ui.snap && r && r.ok) ui.snap.checker = { ...(ui.snap.checker || {}), ...r };
+  } catch { /* the state's */ }
+  ckPaint();
+}
+
+function ckSheet(open) {
+  hs.ckSheet = !!open;
+  ckPaint();
+  if (open) { const x = $('#ck-sec .ck-opt.on') || $('#ck-sec .ck-opt'); if (x) x.focus(); } else { const b = $('#ck-model'); if (b) b.focus(); }
 }
 
 async function ckChange(patch) {
@@ -6768,7 +6814,9 @@ async function openHs() {
   wireHs();
   hsPaint();
   asPaint();
+  hs.ckSheet = false;
   ckPaint();
+  ckRefresh();
   asRefresh();
   paPaintCard();
   pr.saved = false;
@@ -6839,6 +6887,7 @@ function hsValueAt(key, clientX) {
 function wireHs() {
   const pop = $('#hs-pop');
   pop.addEventListener('click', (e) => {
+    if (e.target.closest('.scrim[data-ck-close]')) return ckSheet(false);
     const b = e.target.closest('button');
     if (!b || b.disabled || !hs.cur) return;
     if (b.id === 'pa-on' || b.dataset.pa) return paCardClick(b);
@@ -6846,6 +6895,10 @@ function wireHs() {
     if (b.dataset.as) return asChange(b.dataset.as);
     if (b.id === 'ck-on') return ckChange({ on: !((ui.snap && ui.snap.checker) || {}).on });
     if (b.dataset.ck) return ckChange({ model: b.dataset.ck });
+    if (b.dataset.cka) return ckChange({ assistant: b.dataset.cka });
+    if (b.id === 'ck-model') return ckSheet(true);
+    if (b.dataset.ckClose != null) return ckSheet(false);
+    if (b.dataset.ckm != null) { ckSheet(false); return ckChange({ model: b.dataset.ckm === '' ? null : b.dataset.ckm }); }
     const c = hs.cur;
     if (b.id === 'hs-on') return hsChange({ handoffEnabled: !c.handoffEnabled });
     if (b.id === 'hs-fresh') return hsChange({ handoffAutoStart: !c.handoffAutoStart });
@@ -6910,6 +6963,7 @@ document.addEventListener('click', (e) => {
   if (!e.composedPath().some((n) => n.id === 'hs-pop' || n.id === 'gear')) closeHs();
 });
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && hs.open && hs.ckSheet) { ckSheet(false); return; }
   if (e.key === 'Escape' && hs.open) { closeHs(); $('#gear').focus(); }
 });
 window.addEventListener('resize', () => { if (hs.open) placeHs(); });

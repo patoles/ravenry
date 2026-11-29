@@ -831,10 +831,11 @@ final class DeskView: Box {
             trail.append(DK.pill([l], fill: "card", ring: "sep"))
         }
         // The board's Working, then its Needs you: the same numbers as the board's sidebar.
-        // The checker (docs/CHECKER.md step 3): "Checker on Sonnet", the model of the project shown, a menu to change it or
-        // turn it off; and how many are being checked. Nothing while it is off.
+        // The checker (docs/CHECKER.md step 3): "Checker on Sonnet" ("Checker on Codex · GPT-6-Luna" on another assistant),
+        // the project shown's, a menu to change its assistant and model or turn it off; and how many are being checked.
+        // Nothing while it is off.
         if st.checkerOn {
-            let model = scope.flatMap { st.project($0)?.checkerModel }.flatMap { m in ((st.checker?["models"] as? [[String: Any]]) ?? []).first { $0["id"] as? String == m }?["name"] as? String } ?? st.checker?["modelName"] as? String ?? "Sonnet"
+            let model = checkerChipValue(st)
             let w = NSMutableAttributedString(string: t("desk.checkerOn") + " ", attributes: [.font: Fonts.pt(13), .foregroundColor: Design.color("tx2")])
             w.append(NSAttributedString(string: model, attributes: [.font: Fonts.pt(13, .semibold), .foregroundColor: Design.color("tx")]))
             let l = label("", Fonts.pt(13)); l.attributedStringValue = w

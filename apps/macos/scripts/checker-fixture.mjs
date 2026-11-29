@@ -8,7 +8,9 @@
 // under way: a tile proven, the others "taking it", its line and budget.
 //
 //   checkerStandIn(tmp, rd)  the stand-in; its env for the board
-//                            (RAVENRY_CHECKER_CLAUDE) and its folder
+//                            (RAVENRY_CHECKER_CLAUDE, and Codex's and
+//                            Antigravity CLI's: RAVENRY_CHECKER_CODEX,
+//                            RAVENRY_CHECKER_AGY) and its folder
 //   checkerRepo(folder)      the project made a git repository with one
 //                            commit (the checker checks commits); before
 //                            the proofs fixture, whose records then name
@@ -29,7 +31,16 @@ export function checkerStandIn(tmp, rd, { prove = [2] } = {}) {
   fs.writeFileSync(path.join(dir, 'prove'), prove.join(' '));
   const sh = path.join(dir, 'claude');
   fs.writeFileSync(sh, `#!/bin/sh\nexport FAKE_DIR=${sq(dir)} RAVENRYD=${sq(rd)}\nexec ${sq(process.execPath)} ${sq(path.join(REPO, 'hub', 'tools', 'fake-checker-claude.mjs'))} "$@"\n`, { mode: 0o755 });
-  return { env: { RAVENRY_CHECKER_CLAUDE: sh }, dir };
+  // Codex and Antigravity CLI as stand-ins too (hub/tools/fake-checker-assistant.mjs: their model lists, never a
+  // model), so the checker's assistant can be chosen; OpenCode stays not installed.
+  const other = (name, kind) => {
+    const d = path.join(dir, `${kind}-runs`);
+    fs.mkdirSync(d, { recursive: true });
+    const f = path.join(dir, name);
+    fs.writeFileSync(f, `#!/bin/sh\nexport FAKE_KIND=${sq(kind)} FAKE_DIR=${sq(d)} FAKE_WORKER=${sq(d)} RAVENRYD=${sq(rd)}\nexec ${sq(process.execPath)} ${sq(path.join(REPO, 'hub', 'tools', 'fake-checker-assistant.mjs'))} "$@"\n`, { mode: 0o755 });
+    return f;
+  };
+  return { env: { RAVENRY_CHECKER_CLAUDE: sh, RAVENRY_CHECKER_CODEX: other('codex', 'codex'), RAVENRY_CHECKER_AGY: other('agy', 'antigravity'), RAVENRY_CHECKER_OPENCODE: '0' }, dir };
 }
 
 /** A project's folder made a git repository with everything in one commit (main). */

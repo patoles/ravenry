@@ -10,7 +10,12 @@
 //   detail starts its checker: Being checked, "1 checking", its tiles (the
 //   one it proved proven, the other "taking it"), its line "Sonnet, N min, Nk
 //   tokens" with its cap, Stop and its budget bar.
-// - Its model for one project from the head's menu: Opus, then back.
+// - Its model for one project from the head's menu: Opus, then back (Follow every project's setting).
+// - Its assistant (deskCheckerAssistants): the Checker tab's Its assistant row,
+//   OpenCode not installed greyed and refused, Codex picked and the model row
+//   its pop-up of Codex's own list, a model picked, the chip "Codex · ...", one
+//   project on Antigravity CLI from the head's menu, then following again;
+//   back to Claude Code, Sonnet.
 // - Stop: the run ends, the check it did not prove is unproven with why, a
 //   call in Your calls; the one it proved stays proven.
 // - The head's menu's Checker settings... opens Settings on the Checker tab.
@@ -99,8 +104,16 @@ extension SelfTestBoard {
         }
         check("desk_checker_model_per_project", wait(8) { hub.state?.project("notes-app")?.checkerModel == "opus" && hub.state?.project("notes-app")?.checkerOwn == true } && wait(4) { d.rows["checkerChip"]?.accessibilityLabel() == t("desk.checkerOnA11y", ["model": "Opus"]) },
               d.rows["checkerChip"]?.accessibilityLabel() ?? "none")
-        d.setChecker(["project": "notes-app", "projectModel": NSNull()], toast: "")
+        // Back to every project's setting: the menu's Follow every project's setting (a project's model goes with its assistant).
+        if let st = hub.state {
+            let m = d.checkerMenu(st)
+            if let i = m.items.firstIndex(where: { $0.title == t("desk.checkerMenuFollow") }), m.items[i].isEnabled { m.performActionForItem(at: i) } else { check("desk_checker_menu_has_follow", false, m.items.map(\.title).joined(separator: ",")) }
+        }
         check("desk_checker_model_back", wait(8) { hub.state?.project("notes-app")?.checkerOwn == false })
+
+        // The checker on every assistant (the checker picture A): Codex and Antigravity CLI are stand-ins here (they
+        // answer their model lists, never a model; checker-fixture.mjs), OpenCode is not installed.
+        deskCheckerAssistants(d, hub)
         // Checker settings... in the head's menu: Settings on the Checker tab.
         sw.show("handoff")
         sw.window.orderOut(nil)
@@ -141,5 +154,63 @@ extension SelfTestBoard {
             if let i = m.items.firstIndex(where: { $0.title == t("desk.checkerMenuTurnOff") }) { m.performActionForItem(at: i) }
         }
         check("desk_checker_off_again", wait(8) { hub.state?.checkerOn == false } && wait(5) { d.rows["checkerChip"] == nil && !self.findLabel(d.main) { $0 == t("desk.beingChecked") } })
+    }
+}
+
+extension SelfTestBoard {
+    func deskCheckerAssistants(_ d: DeskView, _ hub: HubClient) {
+        let sw = board.settings
+        board.openSettings("checker")
+        let assistants = { (sw.ck.checker?["assistants"] as? [[String: Any]]) ?? [] }
+        let installed = { (k: String) in assistants().first { $0["id"] as? String == k }?["installed"] as? Bool }
+        check("desk_checker_assistants_listed", wait(8) { assistants().compactMap { $0["id"] as? String } == ["claude", "codex", "antigravity", "opencode"] && installed("codex") == true && installed("opencode") == false && sw.controls["ck:assistant"] != nil },
+              "\(assistants().map { "\($0["id"] ?? "-"):\($0["installed"] ?? "-")" })")
+        let oc = sw.controls["ck:assistant:opencode"] as? TapBox
+        check("desk_checker_not_installed_greyed", oc != nil && oc?.isAccessibilityEnabled() == false && findLabel(sw.window.contentView ?? NSView()) { $0 == t("ck.notInstalled", ["names": "OpenCode"]) })
+        oc?.press()
+        settle(0.8)
+        var refused: (Int, String) = (0, "")
+        hub.post("/api/settings/checker", ["assistant": "opencode"]) { code, j in refused = (code, j["error"] as? String ?? "") }
+        check("desk_checker_not_installed_refused", wait(5) { refused.0 != 0 } && refused.0 == 409 && refused.1.contains("not installed") && (hub.state?.checker?["assistant"] as? String ?? "claude") == "claude", "\(refused)")
+        (sw.controls["ck:assistant:codex"] as? TapBox)?.press()
+        check("desk_checker_assistant_picked", wait(8) { hub.state?.checker?["assistant"] as? String == "codex" && sw.ck.checker?["assistant"] as? String == "codex" && hub.state?.checker?["model"] is NSNull }, "\(hub.state?.checker ?? [:])")
+        let titles = { sw.checkerModelItems().map { $0.1 } }
+        check("desk_checker_model_list_follows", wait(8) { sw.controls["ck:model"] is PopBox && titles() == ["Codex's default", "Stand-in 1", "Stand-in 2"] && sw.checkerModelItems().first?.2 == true }, titles().joined(separator: ","))
+        sw.controls["ck:assistant"]?.scrollToVisible(sw.controls["ck:assistant"]?.bounds ?? .zero)
+        settingsPictures("settings-checker-codex", widths: false)
+        sw.checkerPickModel("Stand-in 1")
+        check("desk_checker_model_picked", wait(8) { hub.state?.checker?["model"] as? String == "gpt-stand-in-1" && sw.checkerModelItems().first { $0.2 }?.1 == "Stand-in 1" }, "\(hub.state?.checker?["model"] ?? "-")")
+        check("desk_checker_hint_says_assistant", wait(5) { self.findLabel(sw.window.contentView ?? NSView()) { $0.contains(t("ck.runsOn", ["assistant": "Codex", "model": "Stand-in 1"])) } })
+        sw.window.orderOut(nil)
+        board.showDesk(why: "test checker assistants")
+        d.show(project: nil)
+        settle(0.6)
+        let chip = { d.rows["checkerChip"]?.accessibilityLabel() ?? "none" }
+        let says = { (v: String) in t("desk.checkerOnA11y", ["model": v]) }
+        check("desk_checker_chip_codex", wait(5) { chip() == says("Codex · Stand-in 1") }, chip())
+        deskShot("desk-14-checker-codex.png")
+        // One project on another assistant from the head's menu, then back to every project's setting.
+        d.show(project: "notes-app")
+        settle(0.5)
+        if let st = hub.state {
+            let m = d.checkerMenu(st)
+            let ocItem = m.items.first { $0.title.hasPrefix("OpenCode") }
+            check("desk_checker_menu_assistants", m.items.first?.title == t("desk.checkerMenuAssistant", ["scope": "notes-app"]) && m.items.first { $0.title == "Codex" }?.state == .on && ocItem?.isEnabled == false && m.items.contains { $0.title == "Stand-in 1" && $0.state == .on },
+                  m.items.map { "\($0.title)\($0.state == .on ? "*" : "")\($0.isEnabled ? "" : "-")" }.joined(separator: ","))
+            if let i = m.items.firstIndex(where: { $0.title == "Antigravity CLI" }) { m.performActionForItem(at: i) }
+        }
+        check("desk_checker_project_assistant", wait(8) { hub.state?.project("notes-app")?.checkerAssistant == "antigravity" && hub.state?.project("notes-app")?.checkerOwn == true } && wait(5) { chip() == says("Antigravity · Antigravity CLI's default") }, chip())
+        if let st = hub.state {
+            let m = d.checkerMenu(st)
+            check("desk_checker_menu_models_follow", m.items.contains { $0.title == "Stand-in Flash" } && !m.items.contains { $0.title == "Stand-in 1" }, m.items.map(\.title).joined(separator: ","))
+            if let i = m.items.firstIndex(where: { $0.title == t("desk.checkerMenuFollow") }) { m.performActionForItem(at: i) }
+        }
+        check("desk_checker_project_follows_again", wait(8) { hub.state?.project("notes-app")?.checkerOwn == false && hub.state?.project("notes-app")?.checkerAssistant == "codex" } && wait(5) { chip() == says("Codex · Stand-in 1") }, chip())
+        // Back to Claude Code, Sonnet, for what follows.
+        var back = 0
+        hub.post("/api/settings/checker", ["assistant": "claude"]) { code, _ in back = code }
+        check("desk_checker_back_to_claude", wait(5) { back == 200 } && wait(8) { hub.state?.checker?["assistant"] as? String == "claude" && hub.state?.checker?["model"] as? String == "sonnet" } && wait(5) { chip() == says("Sonnet") }, chip())
+        d.show(project: nil)
+        settle(0.4)
     }
 }

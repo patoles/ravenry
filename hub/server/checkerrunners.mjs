@@ -93,12 +93,14 @@ const TEST_BIN = { claude: 'RAVENRY_CHECKER_CLAUDE', codex: 'RAVENRY_CHECKER_COD
 
 /**
  * The binary the checker runs for an assistant, or null when it is not on
- * this Mac. A test's stand-in (RAVENRY_CHECKER_<NAME>) first; a test that
+ * this Mac. A test's stand-in (RAVENRY_CHECKER_<NAME>, or "0" for none) first; a test that
  * names none counts only Claude Code (by its command), so an assistant on
  * the test's Mac never changes what it sees.
  */
 export function binOf(k, { env = process.env, claudeBin = null } = {}) {
   if (!isId(k)) return null;
+  // "0": a test says it is not on this Mac, whatever its PATH finds.
+  if (env[TEST_BIN[k]] === '0') return null;
   if (env[TEST_BIN[k]]) return env[TEST_BIN[k]];
   if (k === 'claude') return claudeBin || 'claude';
   if (env.TEST_RAVENRY === '1' || env.MC_TEST === '1') return null;

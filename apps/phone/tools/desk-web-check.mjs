@@ -95,6 +95,11 @@
 //   (app.css --dk-end, 32 px, give or take 6) to its box, its foot or the
 //   bottom bar, nothing under them, nothing more to scroll; the planning
 //   conversation the same over its pinned bar, with a file's chip or without.
+// - the checker's assistant (the checker picture A): Settings lists Claude
+//   Code, Codex, Antigravity CLI and OpenCode, OpenCode (not installed here)
+//   greyed and refused by the hub; Codex picked, its model a sheet of its own
+//   list (stand-ins, never a model), one picked, the hint says it; back to
+//   Claude Code, Sonnet;
 // - back to the worker (docs/CHECKER.md step 5): with the checker on, a
 //   failure of paper-boat's checker is typed at its worker's prompt, round 1
 //   of 2; the "1 back" chip and Sent back with its line; the line opens the
@@ -1297,6 +1302,31 @@ try {
     check('checker_turned_on_from_the_phone', !!on && on.checker.model === 'sonnet');
     await pc.evaluate(() => document.getElementById('ck-on').scrollIntoView({ block: 'center' }));
     await shot(pc, 'checker-412-settings-on');
+    // Its assistant (the checker picture A): Codex and Antigravity CLI are stand-ins (checker-fixture.mjs: their
+    // model lists, never a model), OpenCode is not installed: greyed, a tap does nothing, the hub refuses it.
+    const ckAs = () => pc.evaluate(() => [...document.querySelectorAll('#ck-sec [data-cka]')].map((b) => ({ id: b.dataset.cka, on: b.getAttribute('aria-pressed') === 'true', off: b.disabled })));
+    const as0 = await until(async () => { const a = await ckAs(); return a.length === 4 ? a : null; }, 6000);
+    check('checker_assistants_on_the_phone', !!as0 && as0.map((a) => a.id).join() === 'claude,codex,antigravity,opencode' && as0[0].on && as0.find((a) => a.id === 'opencode').off && !as0.find((a) => a.id === 'codex').off && await pc.evaluate((w) => (document.getElementById('ck-missing') || {}).textContent === w, T('ck.notInstalled', { names: 'OpenCode' })), JSON.stringify(as0));
+    await pc.evaluate(() => document.querySelector('#ck-sec [data-cka="opencode"]').click());
+    await sleep(800);
+    const refused = await pc.evaluate(async () => { const r = await fetch('/api/settings/checker', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify({ assistant: 'opencode' }) }); return { status: r.status, text: await r.text() }; });
+    check('checker_not_installed_refused_on_the_phone', refused.status === 409 && /not installed/.test(refused.text) && (await hub.state()).checker.assistant === 'claude', JSON.stringify(refused));
+    await pc.tap('#ck-sec [data-cka="codex"]');
+    const cx = await until(async () => { const st = await hub.state(); return st.checker.assistant === 'codex' && await pc.evaluate(() => !!document.getElementById('ck-model') && !document.querySelector('#ck-sec [data-ck]')) ? st : null; }, 8000);
+    check('checker_assistant_picked_on_the_phone', !!cx && cx.checker.model === null && await pc.evaluate(() => document.getElementById('ck-model').textContent.startsWith("Codex's default")), JSON.stringify(cx && cx.checker.model));
+    await pc.tap('#ck-model');
+    const opts = () => pc.evaluate(() => [...document.querySelectorAll('#ck-sec .ck-opt')].map((b) => `${b.textContent.trim()}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`));
+    const list = await until(async () => { const o = await opts(); return o.length === 3 ? o : null; }, 8000);
+    check('checker_model_list_follows_its_assistant', !!list && list.join('|') === "✓Codex's default*|Stand-in 1|Stand-in 2", JSON.stringify(list || await opts()));
+    await shot(pc, 'checker-412-model-sheet');
+    await pc.evaluate(() => [...document.querySelectorAll('#ck-sec .ck-opt')].find((b) => b.textContent.includes('Stand-in 1')).click());
+    const picked = await until(async () => { const st = await hub.state(); return st.checker.model === 'gpt-stand-in-1' && await pc.evaluate(() => !document.querySelector('#ck-sec .ck-sheet') && document.getElementById('ck-model').textContent.startsWith('Stand-in 1')) ? st : null; }, 8000);
+    check('checker_model_picked_on_the_phone', !!picked && await pc.evaluate((w) => document.getElementById('ck-sub').textContent.includes(w), T('ck.runsOn', { assistant: 'Codex', model: 'Stand-in 1' })));
+    await pc.evaluate(() => document.getElementById('ck-on').scrollIntoView({ block: 'center' }));
+    await shot(pc, 'checker-412-settings-codex');
+    await pc.tap('#ck-sec [data-cka="claude"]');
+    const back = await until(async () => { const st = await hub.state(); return st.checker.assistant === 'claude' && st.checker.model === 'sonnet' && await pc.evaluate(() => document.querySelectorAll('#ck-sec [data-ck]').length === 3) ? st : null; }, 8000);
+    check('checker_back_to_claude_on_the_phone', !!back);
     await pc.tap('#hs-pop [data-close]');
     await until(() => pc.evaluate(() => !document.getElementById('hs-pop')), 4000);
     // On: the piece of work ready by its worker's lines but not by the checker's records (weather-widget, its picture
