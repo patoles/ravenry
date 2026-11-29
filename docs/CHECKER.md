@@ -1,4 +1,4 @@
-# The checker (phase 2 design note, 2026-11-29; steps 1 to 4 built)
+# The checker (phase 2 design note, 2026-11-29; steps 1 to 5 built)
 
 The person's direction (docs/DIRECTION.md in the ravenry repo): "Evidence comes
 from a checker, never from the worker. The done-when checks are frozen when
@@ -182,7 +182,9 @@ or Your calls (a by-hand check, or a check the checker could not prove).
   a call on the Desk: "Failed twice: <check>" with Send back again, Drop
   this check (the person changes what was frozen, recorded), Not a real
   failure (the person's override, recorded) and Open its chat.
-  **[person, decided]** 2 automatic rounds.
+  **[person, decided]** 2 automatic rounds. Built in step 5 (below); the
+  call is "Failed after 2 rounds: <check>", and Open its chat stays where
+  it was, on the work's detail and its Trace.
 
 ## 7. Accept, Reopen and roll back **[mine, and the person's default]**
 
@@ -220,8 +222,10 @@ or Your calls (a by-hand check, or a check the checker could not prove).
   "needs the phone in hand" --ask "..."` with what the person should do in one or two lines.
 - It becomes a call in Your calls, on the Mac and the phone: the check, the
   ask, **Proven by me**, **Not right**, a note field and, on the phone, a
-  photo. POST /api/works/prove (person-only). From step 5, Not right sends it back to the
-  worker like a failure, with the person's note as the reason.
+  photo. POST /api/works/prove (person-only). From step 5, with the checker
+  on, Not right sends it back to the worker like a failure, with the
+  person's note as the reason; off, only when the person presses Send it
+  back.
 - A device the checker cannot drive (a headset, a real phone over adb, the iOS
   simulator) is always by hand in phase 2: no emulator, simulator or adb
   runs from a checker (the person's rules on crash dialogs and the cable).
@@ -429,3 +433,84 @@ local install, the person's daily use before the next.
    each card (the picture, tests before and after like "3 -> 0", the
    number like "9.4 s", by hand "needs you"), a tile tapped shows it
    large, with Accept there.
+
+## What step 5 built (2026-11-29)
+
+- **The rounds** (`hub/server/sendback.mjs`, each tick beside the checker's):
+  with the Checker setting on, a failure (a frozen check whose latest
+  record says failed: the checker's verdict, from a run or a pane the
+  person named, or the person's Not right) said since the checker was last
+  turned on (`checkerOnAt`, written when it is turned on) goes back to the
+  work's worker as a round: one line typed at its prompt, "The checker
+  failed a done-when check: "<check>": <what it saw> (proof pf...: ravenry
+  proof show pf...). Fix it, commit, and say done: the checker then runs
+  every check again. Round 1 of 2." Several failures of one run go in one
+  line. Each failure is known by its record and the person's word on it, so
+  it is never sent twice and a new run's failure is a new one. While its
+  checker runs, nothing goes back (the person's Not right excepted: it goes
+  at once, as a round of the person's, even past the automatic rounds).
+- **Typing** (`index.mjs` tellWorker, used by the checker's "Commit your
+  work" too): only into the session the piece of work runs in now (its
+  newest live session of its own, never one handed off), never a session
+  listed as its checker nor a pane that ever checked, through the
+  composer's way in (sendMessage: typed while the worker works, delivered
+  after its current step, never mixed with the person's half-typed draft).
+  A round it could not type (a draft in the prompt, no live session) is
+  kept and typed again every 15 s, and the Desk says why meanwhile; the
+  person's notes the same.
+- **Again**: the worker commits and says done (its checks ticked, its
+  session at rest, a new commit): the checker runs every check again, as
+  for any piece of work that turned ready (step 3's trigger, once per
+  commit). A new failure after it is round 2 of 2. A failure after the
+  second round is not typed: it waits for the person (`calls`).
+- **The person's call** (POST /api/works/back, person-only, in place on the
+  Mac and the phone; never an Accept: only proven work is accepted):
+  `send` (Send back again, with a note: a round of the person's, "Round 3,
+  sent by the person"; with the checker off, Send it back on a check the
+  person said is not right), `note` (Add a note for it, during a round:
+  typed into the worker that has it), `drop` (Drop this check: the person
+  changes what was frozen, kept in plan-gates.json with who and when; the
+  check stays listed as dropped and no longer counts, `keep` brings it
+  back), `override` (Not a real failure: the person's word on the record,
+  `person.override`, the checker's verdict and history kept; the check
+  counts as proven by the person). After a drop or a Not a real failure,
+  the worker that had the failure is told so in one line.
+- **The rounds end** once no check fails (proven again, dropped, said not a
+  real failure); a later failure starts at round 1.
+- **States**: `back` (Sent back) while a failure sent back still fails and
+  no run goes; the call is `you`, its line "Waiting on you: failed after 2
+  rounds: <check>". With the checker off, a round of the person's makes it
+  Sent back until its worker moves past the commit it was sent at; ready
+  and Accept then follow the worker's lines as before. Each check carries
+  its round (`back`: round, when, by whom, typed or why not, the person's
+  notes) and `call`; the work carries `back` (sendback.mjs viewOf). Kept in
+  `<RAVENRY_HOME>/proofs/<work>/back.json`.
+- **`ravenry proof show ID`** (`--output` adds the run's output; GET
+  /api/works/proof/show): the proof whole for the worker (the check, the
+  verdict and what the checker saw, the command, exit and commit, the
+  tests, number or flow steps, the person's word, where its output and
+  pictures are), only from a pane of that piece of work's own sessions or
+  its checker's, and from outside every pane only the person. The guide
+  (`ravenry skill`) tells a worker how.
+- **The look** (picture C): Sent back after Being checked (Mac and phone),
+  one line per piece of work, "1 failed · back to its worker at 13:52,
+  round 1 of 2" (or "round 3, sent by you", or not typed yet and why); the
+  phone's chips add "N back"; the Mac's project list says "sent back". The
+  failed tile in red. A proof opened large carries the round's box: "Sent
+  back to its worker at 14:06, round 1 of 2", "It got this proof. The
+  checker runs every check again when it says done.", the person's notes,
+  then Add a note for it, Drop this check, Not a real failure. After the
+  rounds: a call in Your calls ("Failed after 2 rounds: <check>", what the
+  checker saw, a note, Send back again, Drop this check, Not a real
+  failure), the same three in the proof's box. A dropped check: a grey
+  tile, "dropped", and Bring it back.
+- Code: `hub/server/sendback.mjs`, `works.mjs` (judge's dropped, finish's
+  `back`, the states), `gates.mjs` dropCheck/keepCheck, `proofs.mjs`
+  override, `index.mjs` (tellWorker, the `back` route, worksProofShow);
+  `daemon/cmd/ravenryd/proof.go` (show); Mac `DeskProofs.swift`
+  (sentBackLine, backCallCard, backBox, backAct), `Desk.swift` mainAll;
+  phone `hub/public/proof-view.js` (backLineHtml, backCalls, backBoxHtml),
+  `desk-view.js`, `app.js` deskBack, `proofs.css`. Tests:
+  `hub/tools/checker-test.mjs` (crafted records and a live board whose
+  worker is a Claude Code stand-in logging what is typed), the Mac's
+  `SelfTestDeskSendBack.swift`, the phone's desk-web-check.

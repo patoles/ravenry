@@ -357,6 +357,38 @@ picture C; docs/FEATURES.md DESK-016 and DESK-017).
   section, Check now), `app.js` (deskCheck, ckHtml, ckPaint, ckChange),
   `proofs.css`.
 
+### Back to the worker on the phone
+
+A failed check goes back to the worker that did it (docs/CHECKER.md,
+phase 2 step 5; the checker picture C; docs/FEATURES.md DESK-018).
+
+- With the checker on, the count chips add "N back" (orange) when a piece
+  of work is sent back, and a Sent back section follows Being checked: one
+  line per piece of work, its project, its title and "1 failed · back to
+  its worker at 13:52, round 1 of 2" ("round 3, sent by you" for a round
+  the person sent; "not typed into its worker yet: <why>" while its prompt
+  holds a draft or it has no live session). A tap opens its failed proof
+  full screen.
+- The failed proof full screen carries the round's box: "Sent back to its
+  worker at 14:06, round 1 of 2", "It got this proof. The checker runs
+  every check again when it says done.", the person's notes, then Add a
+  note for it (the page's note field, typed into the worker), Drop this
+  check, Not a real failure. POST /api/works/back, the person's.
+- After the second round a new failure is not typed: it is a call under
+  Your calls, its band "Failed", "Failed after 2 rounds: <check>", what the
+  checker saw, Send back again (blue), Drop this check, Not a real failure,
+  and a note box (Enter sends it back with the note); answered, one line
+  says what was sent. Never an Accept there: only proven work is accepted.
+- A dropped check is a grey tile, "dropped", and its page offers Bring it
+  back. Not a real failure shows on the tile as "not a failure" with the
+  person's note, and on the page as "You said not a real failure at hh:mm".
+- With the checker off, a check the person said is not right stays
+  recorded and shown; its page offers Send it back.
+- Code: `hub/public/proof-view.js` (backWords, backLineHtml, backCalls,
+  backBoxHtml, the dropped tile), `desk-view.js` (deskModel's back and its
+  calls, the chip, the section, the call card), `app.js` (deskBack),
+  `proofs.css`.
+
 ### The connection
 
 The phone's top bar carries a chip saying whether the phone reaches the
