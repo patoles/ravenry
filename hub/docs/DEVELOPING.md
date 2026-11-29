@@ -951,8 +951,9 @@ proves each guard, replaying the incident against a fake home outside `.tmp/`.
   memory line counts made-up processes, never this Mac's. Nothing in the
   pictures comes from a real board, which is why they may ship in the
   public repo.
-- `node tools/phone-overflow.mjs [--w 390] [--engine webkit|chromium|both]
-  [--shots <dir>]`: opens every view of the running board headless at phone
+- `node tools/phone-overflow.mjs --url <a test board> [--w 390] [--engine webkit|chromium|both]
+  [--shots <dir>]` (the person's own board at :4600 only with `--live`, since
+  opening its views moves what it remembers as last opened): opens every view of the board headless at phone
   width (Projects with Sessions, Hand-backs and the live screen, the live
   screen full screen, the idle
   projects' sheet, Objectives, a Plan card with its gate card, the full plan
