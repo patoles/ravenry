@@ -1470,7 +1470,9 @@ final class DeskView: Box {
             let f = DK.small(name, "tx3", 12)
             f.toolTip = runsIn(w)
             f.lineBreakMode = .byTruncatingMiddle
-            f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            // Its Now line comes first: the folder's name gives way, and is never wider than a third of a line.
+            f.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(200), for: .horizontal)
+            f.widthAnchor.constraint(lessThanOrEqualToConstant: 210).isActive = true
             items.append(f)
         }
         if let at = w.startedAt { items.append(DK.small(When.ago(at), "tx3", 12)) }

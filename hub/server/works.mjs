@@ -283,7 +283,9 @@ export function build(projects, { gatesFor = gates.forPlan, freeze = gates.freez
     // primary only when no other running work holds it.
     const held = new Set();
     for (const { rec, pre } of here) if (!isDone(pre.state)) for (const s of liveOf(rec)) held.add(s.surfaceId);
-    if (active && p.primary && !liveOf(active.rec).length) {
+    // Never a piece of work in its own worktree (docs/CHECKER.md section 7): its worker runs there, and the project's
+    // session runs in the project's folder (taking it sent Trace and the lines typed to its worker to the wrong session).
+    if (active && p.primary && !liveOf(active.rec).length && !active.rec.worktree) {
       const prim = sessions.find((x) => x.surfaceId === p.primary);
       if (prim && !prim.handed && !held.has(prim.surfaceId) && !prim.program && addSession(active.rec, { surfaceId: prim.surfaceId, sessionId: prim.sessionId || null, how: 'primary' })) dirty = true;
     }

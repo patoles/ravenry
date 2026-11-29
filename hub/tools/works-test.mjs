@@ -405,5 +405,21 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   check('next: forgotten once its session leaves; taken back with drop', next.prune((sf) => sf === 'ravenry:ch') === 1 && next.view('ravenry:rv') === null && next.drop('ravenry:ch') === true && next.drop('ravenry:ch') === false);
 }
 
+// ---------------------------------------------------------------- a piece of work in its own worktree
+// (docs/CHECKER.md section 7): it never takes the project's session, which runs in the project's folder.
+{
+  const dir2 = path.join(MC, 'proj-wt');
+  fs.mkdirSync(dir2, { recursive: true });
+  const bf2 = path.join(dir2, 'BRIEF.md');
+  fs.writeFileSync(bf2, `# Pond\n\n## Plan\n${PLAN_A.replace('Wind gusts at the arena edge', 'Ripples')}\n`);
+  const o2 = brief.parseBrief(fs.readFileSync(bf2, 'utf8')).plan[0];
+  gates.recordStart(bf2, o2);
+  const id2 = works.promote('pond', bf2, o2, { how: 'start' });
+  works.setWorktree(id2, 'ravenry:pwt');
+  const P = { surfaceId: 'ravenry:pmain', sessionId: 'sid-main', topic: 'Main', state: 'idle', live: true, handed: false, working: false, startedAt: '2026-11-26T09:00:00Z' };
+  works.build([{ id: 'pond', name: 'pond', primary: P.surfaceId, brief: { file: bf2, plan: brief.parseBrief(fs.readFileSync(bf2, 'utf8')).plan }, sessions: [P] }]);
+  check('a piece of work in its own worktree never takes the project\'s session', works.workOf('pond', P.surfaceId) === null && works.get(id2).sessions.length === 0, JSON.stringify(works.get(id2).sessions));
+}
+
 console.log(failed ? `\n${failed} failed, ${passed} passed` : `\nall ${passed} passed`);
 process.exit(failed ? 1 : 0);
