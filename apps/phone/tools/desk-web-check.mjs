@@ -131,6 +131,7 @@ import { startDeskBoard, writeTraceFixture, writeLongTranscript, PICK, ASK, LIVE
 import { landing } from '../src/landing.ts';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 import { talkChecks } from './desk-talk-check.mjs';
+import { worktreeWork } from '../../macos/scripts/worktree-fixture.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1474,6 +1475,47 @@ try {
   // ---------------------------------------------------------------- Talk (docs/PHONE.md "Talk on the phone")
   // Last: the talk makes a piece of work in reel-maker and Start it types into its session (desk-talk-check.mjs).
   await talkChecks({ board, ctx: (w, h) => ctx(w, h), url: (hash) => `${PH}/?k=${encodeURIComponent(KEY)}${hash}`, check, shot });
+  // ---------------------------------------------------------------- New work in its own worktree (docs/CHECKER.md step 6)
+  // Made through Talk's Start it in bike-shop, a repository of its own (macos/scripts/worktree-fixture.mjs): its
+  // card says where it runs; Accept refused with changes in the way, the reason on the card; then merged; main moves:
+  // Roll back, said first on the card; rolled back, its Moving row says where it runs again.
+  {
+    const k = await worktreeWork({ url: base, root: hub.root, home: hub.home });
+    const wst = async () => ((await hub.state()).works || []).find((x) => x.id === k.id) || null;
+    const w0 = await wst();
+    const { c, p } = await opened(412, 915);
+    const card = `#dk article.dk-acc[data-dk-work="${k.id}"]`;
+    const where = await until(() => p.evaluate((x) => { const e = document.querySelector(x + ' .dk-where'); if (!e) return null; e.scrollIntoView({ block: 'center' }); return e.textContent; }, card), 10000);
+    check('wt_ready_card_says_where_it_runs', where === T('desk.runsIn', { folder: w0.worktree.name, branch: w0.worktree.branch }), where);
+    k.dirty();
+    await p.tap(`${card} [data-dk="accept"]`);
+    const refused = await until(() => p.evaluate((x) => { const e = document.querySelector(x + ' .dk-refused'); return e ? e.textContent : null; }, card), 10000);
+    check('wt_accept_refused_the_reason_on_its_card', !!refused && refused.startsWith('Not accepted. Your main folder has changes in the way: src/tail.js.') && (await wst()).state === 'ready', refused);
+    const wide = await p.evaluate(() => document.documentElement.scrollWidth);
+    check('wt_nothing_cut_at_412', wide <= 412, `${wide}`);
+    await p.evaluate((x) => document.querySelector(x).scrollIntoView({ block: 'center' }), card);
+    await shot(p, 'wt-412-accept-refused');
+    k.clean();
+    await p.tap(`${card} [data-dk="accept"]`);
+    const line = `#dk [data-dk-accepted="${k.id}"]`;
+    const merged = await until(() => p.evaluate((x) => { const e = document.querySelector(x + ' .dk-merged'); return e ? e.textContent : null; }, line), 12000);
+    check('wt_accept_merges_said_on_its_line', !!merged && /^Merged into main at [0-9a-f]{7}, a fast-forward\./.test(merged), merged);
+    k.moveMain();
+    const ask = await until(() => p.evaluate((x) => { const e = document.querySelector(x + ' [data-dk="rollback-ask"]'); if (!e) return null; e.scrollIntoView({ block: 'center' }); return true; }, line), 15000);
+    if (ask) await p.tap(`${line} [data-dk="rollback-ask"]`);
+    const say = await until(() => p.evaluate((x) => { const e = document.querySelector(x + ' .dk-confirm'); return e ? { text: e.innerText, go: !!e.querySelector('[data-dk="rollback"]'), no: !!e.querySelector('[data-dk="rollback-cancel"]') } : null; }, line), 6000);
+    check('wt_roll_back_said_first_on_its_line', !!ask && !!say && say.text.includes(T('desk.rollBackSay', { base: 'main' })) && say.go && say.no && (await wst()).state === 'accepted', JSON.stringify(say));
+    await sleep(200);
+    await shot(p, 'wt-412-roll-back');
+    await p.tap(`${line} [data-dk="rollback"]`);
+    const back = await until(async () => { const w = await wst(); return w && w.state !== 'accepted' && w.worktree.rolledBack ? w : null; }, 12000);
+    // All its steps still ticked: ready to accept again, its card saying where it runs and that it was rolled back.
+    const row = back && await until(() => p.evaluate((x) => { const e = document.querySelector(x + ' .dk-where'); if (!e || !/rolled back/.test(e.textContent)) return null; e.closest('article').scrollIntoView({ block: 'center' }); return e.textContent; }, card), 8000);
+    check('wt_rolled_back_its_card_says_where', !!row && row.startsWith(T('desk.runsIn', { folder: back.worktree.name, branch: back.worktree.branch })) && row.includes('rolled back at') && posts.some((x) => x.path === '/api/works/reopen' && /"rollBack":true/.test(x.body)), row);
+    await sleep(200);
+    await shot(p, 'wt-412-rolled-back');
+    await c.close();
+  }
   await c412.close();
 } catch (e) {
   check('ran_to_the_end', false, e.stack || e.message);

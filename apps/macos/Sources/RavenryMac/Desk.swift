@@ -1465,16 +1465,6 @@ final class DeskView: Box {
         }
         // One that waits on another: the chip says why it is not moving, in place of its Now line.
         if let wo = w.waitsOn { items.append(DK.waitsChip(wo.title)); items.append(spring()) } else { items.append(yields(label(w.line, Fonts.pt(13), "tx2"))) }
-        // In its own worktree: its folder's name (DeskWorktree.swift); the detail says the rest.
-        if let wt = w.ownWorktree, wt["state"] as? String == "open", let name = wt["name"] as? String {
-            let f = DK.small(name, "tx3", 12)
-            f.toolTip = runsIn(w)
-            f.lineBreakMode = .byTruncatingMiddle
-            // Its Now line comes first: the folder's name gives way, and is never wider than a third of a line.
-            f.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(200), for: .horizontal)
-            f.widthAnchor.constraint(lessThanOrEqualToConstant: 210).isActive = true
-            items.append(f)
-        }
         if let at = w.startedAt { items.append(DK.small(When.ago(at), "tx3", 12)) }
         let m = w.raw["model"] as? [String: Any]
         items.append(fixedLabel((m?["short"] as? String) ?? w.modelShort ?? "", Fonts.pt(12, .semibold), "tx3"))

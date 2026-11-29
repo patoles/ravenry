@@ -57,11 +57,12 @@ import { galleryPictures } from './gallery-fixture.mjs';
 import { testApp } from './testapp.mjs';
 import { pagesPrepare } from './pages-fixture.mjs';
 import { sessbHub, sessbDriver, sessbSecond, sessbThird } from './sessb-fixture.mjs';
-import { deskPrepare, deskStandIn, deskAgentResult, deskPrompts, deskReact, deskTyped, DESK_QUIET, DESK_SESSIONS } from './desk-fixture.mjs';
+import { deskPrepare, deskStandIn, deskAgentResult, deskPrompts, deskReact, deskTyped, deskWorker, DESK_QUIET, DESK_SESSIONS } from './desk-fixture.mjs';
 import { writeHub, writeEnv, writeArrive, trafficProxy } from './write-fixture.mjs';
 import { deskProofs, deskProofAgain } from './proofs-fixture.mjs';
 import { checkerStandIn, checkerRepo } from './checker-fixture.mjs';
 import { talkStandIn } from './talk-fixture.mjs';
+import { worktreeWork } from './worktree-fixture.mjs';
 import { machineCard } from '../../../hub/server/machineview.mjs';
 import { SHAPES, HOSTS, BUILDS } from '../../../hub/tools/machine-shapes.mjs';
 
@@ -570,7 +571,9 @@ const DESK = SCREEN === 'desk';
 const DESK_CK = DESK ? checkerStandIn(tmp, path.join(APP, 'Contents', 'MacOS', 'ravenryd')) : null;
 // Talk's lead (talk-fixture.mjs): a stand-in that never calls a model, scripted with the picture A's talk.
 const DESK_TALK = DESK ? talkStandIn(tmp) : null;
-if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ...DESK_CK.env, ...DESK_TALK.env }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); } }); }
+// The sessions the board starts (New work and Start it, each in its own worktree): a Claude stand-in (deskWorker).
+const DESK_W = DESK ? deskWorker(tmp, path.join(APP, 'Contents', 'MacOS', 'ravenryd')) : null;
+if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], settings: { ...(screenHub.settings || {}), launchCommand: DESK_W.sh }, env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ...DESK_CK.env, ...DESK_TALK.env }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); } }); }
 if (DAEMONS) Object.assign(screenHub, { runtime: run, panes: ['recipe-box'], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: NEW }, settings: { launchCommand: NEW_CLAUDE } });
 // --screen write (write-fixture.mjs): the board in Ravenry mode on this test's daemon, the app behind a proxy that logs the hub's answers.
 const WRITE = SCREEN === 'write';
@@ -720,6 +723,7 @@ if (SESSIONS_SCREEN) { fs.mkdirSync(path.join(hub.root, 'old-notes'), { recursiv
 // processes again at once. "read" the fake cmux's focus log. "arrive" a question on a session.
 const ours = new Set(), sleeps = [];
 let doSeen = 0;
+let WT = null;
 async function doRequests() {
   const f = `${result}.do-${doSeen + 1}`;
   if (!fs.existsSync(f)) return;
@@ -772,6 +776,13 @@ async function doRequests() {
     ans.surface = id;
   }
   if (req.do === 'checker-fail') ans.out = await deskProofAgain({ tmp, k: Number(req.k) || 1, sleep });
+  // --screen desk, a piece of work in its own worktree (SelfTestDeskWorktree.swift, worktree-fixture.mjs, docs/CHECKER.md
+  // step 6): made through Talk's Start it in bike-shop, a repository of its own; changes in the main folder in its
+  // Accept's way, and gone; a commit on main after its Accept.
+  if (req.do === 'wt-make') { try { WT = await worktreeWork({ url: hub.url, root: hub.root, home: hub.home }); Object.assign(ans, { id: WT.id, title: WT.title, folder: WT.folder }); } catch (e) { Object.assign(ans, { ok: false, error: e.message }); } }
+  if (req.do === 'wt-dirty' && WT) WT.dirty();
+  if (req.do === 'wt-clean' && WT) WT.clean();
+  if (req.do === 'wt-move' && WT) ans.commit = WT.moveMain();
   if (req.do === 'boat-typed') { const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); const pr = (f.prompts || {})[DEMO_SESSIONS['paper-boat'][2]]; ans.sent = (pr && pr.sent) || []; }
   if (req.do === 'cmux') {
     const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -1236,8 +1247,10 @@ if (sessb2) for (const c of sessb2) { if (c.name === 'hub_state') continue; r.ch
 if (DESK) {
   for (const c of [
     { name: 'desk_pane_session_on_board', ok: !!DESK_R.seen, detail: DESK_R.pane },
-    { name: 'desk_plan_typed_into_its_session', ok: /Run the plan/.test(deskAgent.typed), detail: deskAgent.typed.slice(0, 160) },
-    { name: 'desk_agent_got_the_desks_answer', ok: /Sow the carrots today/.test(deskAgent.out) && /EXIT 0/.test(deskAgent.out), detail: deskAgent.out.slice(0, 300) },
+    // New work starts in its own worktree (docs/CHECKER.md section 7): a new session there, its words its plan's.
+    { name: 'desk_plan_started_in_its_worktree', ok: DESK_W.starts().some((x) => /\/garden-planner-[\w-]+$/.test(x.cwd) && /Run the plan "[^"]+" in \/\S+\/garden-planner\/BRIEF\.md/.test(x.words) && /You work in your own git worktree/.test(x.words)), detail: JSON.stringify(DESK_W.starts().map((x) => [x.cwd, x.words.slice(0, 120)])).slice(0, 600) },
+    { name: 'desk_agent_got_the_desks_answer', ok: /Sow the carrots today/.test(DESK_W.answer()) && /EXIT 0/.test(DESK_W.answer()), detail: DESK_W.answer().slice(0, 300) },
+    { name: 'desk_plan_not_typed_into_the_old_session', ok: !/Run the plan/.test(deskAgent.typed), detail: deskAgent.typed.slice(0, 160) },
     // What the Desk typed, as each session's prompt got it (the fake cmux's "sent" and "keys").
     { name: 'desk_chat_reply_reached_its_session', ok: JSON.stringify(deskSent['jump-game']?.sent) === JSON.stringify(['Try 90 ms, and keep the test level as it is']), detail: JSON.stringify(deskSent['jump-game']) },
     { name: 'desk_dialog_answered_with_its_keys', ok: JSON.stringify(deskSent['site-builder']?.keys) === JSON.stringify(['enter']), detail: JSON.stringify(deskSent['site-builder']) },
@@ -1248,8 +1261,9 @@ if (DESK) {
     { name: 'desk_done_when_ask_reached_its_session', ok: (deskSent['reel-maker']?.sent || []).length >= 3 && DESK_ASK.test(deskSent['reel-maker'].sent[2]) && DESK_ASK.test((deskSent['chord-lab']?.sent || [])[0] || ''), detail: JSON.stringify({ reel: deskSent['reel-maker'], chord: deskSent['chord-lab'] }) },
     // Its chat's reply field (SelfTestDeskChat.swift deskChatSend): typed into it, after the rest.
     { name: 'desk_chat_tab_message_reached_its_session', ok: JSON.stringify((deskSent['reel-maker']?.sent || []).slice(3, 4)) === JSON.stringify(['Keep the fade, and send me the cut']), detail: JSON.stringify(deskSent['reel-maker']) },
-    // Talk's Start it (SelfTestDeskTalk.swift): the piece of work the talk made in reel-maker, its start words typed into that session at its prompt, after the chat's.
-    { name: 'talk_start_words_reached_its_session', ok: (deskSent['reel-maker']?.sent || []).length === 5 && (deskSent['reel-maker'].sent[4] || '').startsWith('Run the plan "New work starts in its own worktree" in BRIEF.md'), detail: JSON.stringify((deskSent['reel-maker']?.sent || []).slice(4)).slice(0, 300) },
+    // Talk's Start it (SelfTestDeskTalk.swift): the piece of work the talk made in reel-maker starts in its own worktree, a
+    // new session there with its start words; nothing more typed into reel-maker's own session after the chat's.
+    { name: 'talk_start_it_in_its_worktree', ok: (deskSent['reel-maker']?.sent || []).length === 4 && DESK_W.starts().some((x) => /\/reel-maker-new-work-starts-in-its-own-worktree$/.test(x.cwd) && /Run the plan "New work starts in its own worktree" in \/\S+\/reel-maker\/BRIEF\.md/.test(x.words)), detail: JSON.stringify({ sent: (deskSent['reel-maker']?.sent || []).slice(4), starts: DESK_W.starts().map((x) => x.cwd) }).slice(0, 400) },
     // The proofs, written before the app started (SelfTestDeskProofs.swift draws and answers them).
     { name: 'desk_proof_records_from_checker_panes', ok: Object.values(DESK_P.out).every((x) => /EXIT 0/.test(x)) && /is proven/.test(DESK_P.out['weather-widget:1']) && /is failed/.test(DESK_P.out['paper-boat:2']) && /is unproven/.test(DESK_P.out['notes-app:1']), detail: JSON.stringify(DESK_P.out) },
     { name: 'desk_proof_refused_from_a_pane_checking_nothing', ok: /EXIT 1/.test(DESK_P.stray) && /This pane checks no piece of work/.test(DESK_P.stray), detail: DESK_P.stray },

@@ -73,7 +73,7 @@ extension SelfTestBoard {
         check("talk_no_plan_meter", !findLabel(page) { $0.lowercased().contains("plan this week") })
         // The full model name everywhere, as in the picture A: the divider too, once Fable named itself.
         check("talk_divider_full_name", findLabel(page.thread) { $0.hasPrefix("\(t("talk.youSwitchedTo")) Fable 5.2") } && findLabel(d.talk) { $0 == "Fable 5.2" }, textFields(page.thread).map(\.stringValue).filter { $0.hasPrefix(t("talk.youSwitchedTo")) }.joined(separator: "|"))
-        // Start it: the piece of work starts as New work starts one, in reel-maker's session at its prompt.
+        // Start it: the piece of work starts as New work starts one, in its own worktree (a new session there).
         let workItem = wk.first { $0["kind"] as? String == "work" }?["id"] as? String ?? ""
         check("talk_start_it_shown", page.buttons["start:\(workItem)"] != nil && findLabel(page.side) { $0 == t("talk.notStarted") })
         if let b = page.buttons["start:\(workItem)"] { pressDesk(b) }

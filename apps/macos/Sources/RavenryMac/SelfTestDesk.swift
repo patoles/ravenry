@@ -137,6 +137,8 @@ extension SelfTestBoard {
         let wid = made()?.id ?? ""
         check("desk_new_work_selected", wait(5) { d.selected == wid })
         check("desk_new_work_in_its_pane_session", (made()?.sessions.first?["surfaceId"] as? String)?.hasPrefix("ravenry:p") == true, "\(made()?.sessions.first ?? [:])")
+        // In its own worktree (docs/CHECKER.md section 7): its branch named after it, beside garden-planner's folder.
+        check("desk_new_work_in_its_own_worktree", (made()?.ownWorktree?["state"] as? String) == "open" && (made()?.ownWorktree?["branch"] as? String)?.hasPrefix("ravenry/") == true && (made()?.ownWorktree?["name"] as? String)?.hasPrefix("garden-planner-") == true, "\(made()?.raw["worktree"] ?? "none")")
 
         // Its session asks a call from its pane: keyed to the piece of work, answered on the Desk.
         let call = { hub.state?.checkpoints.first { ($0["state"] as? String) == "open" && $0["workId"] as? String == wid } }
@@ -248,6 +250,8 @@ extension SelfTestBoard {
         deskSendBack(d, hub)
         // Talk (SelfTestDeskTalk.swift): its page, a scripted lead, what came out, the pictures beside the picture A.
         deskTalk(d, hub)
+        // New work in its own worktree (SelfTestDeskWorktree.swift): where it runs, Accept refused then merging, Roll back.
+        deskWorktree(d, hub)
 
         // Light, as Ravenry's light theme draws it.
         NSApp.appearance = NSAppearance(named: .aqua)

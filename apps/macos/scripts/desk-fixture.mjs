@@ -319,3 +319,48 @@ export function deskAgentResult(r) {
   const read = (f) => { try { return fs.readFileSync(f, 'utf8').trim(); } catch { return ''; } };
   return { out: read(r.out), typed: read(r.typed), id: read(r.idFile) };
 }
+
+/**
+ * A new session the board starts (New work and Start it now start one in the
+ * piece of work's own worktree, docs/CHECKER.md section 7): a Claude stand-in
+ * that never calls a model, the board's launchCommand on --screen desk. It
+ * writes down where it started and its words (one JSON line each in
+ * `log`), reports through the hook from its folder, draws Claude Code's
+ * screen at its prompt; started with a plan's words in garden-planner's
+ * worktree, it asks a real call from its pane and waits for the answer (in
+ * `out`), as garden-planner's own session did when the words were typed into it.
+ */
+export function deskWorker(tmp, rd) {
+  const dir = path.join(tmp, 'desk-worker');
+  fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
+  try { fs.symlinkSync(rd, path.join(dir, 'bin', 'ravenry')); } catch { /* there */ }
+  const log = path.join(dir, 'starts.jsonl'), out = path.join(dir, 'call.out');
+  const js = path.join(dir, 'worker.mjs');
+  const RULE_ = '─'.repeat(W);
+  fs.writeFileSync(js, `import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+const words = process.argv.slice(2).join(' ');
+const cwd = process.cwd();
+const sid = crypto.randomUUID();
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ cwd, words, pane: process.env.RAVENRY_PANE || null, sid, at: new Date().toISOString() }) + '\\n');
+const R = ${JSON.stringify(path.join(dir, 'bin', 'ravenry'))};
+const hook = (e) => spawnSync(R, ['hook', '--assistant', 'claude'], { input: JSON.stringify({ hook_event_name: e, session_id: sid, cwd, ...(e === 'SessionStart' ? { source: 'startup', model: 'claude-opus-5-5' } : { prompt: '' }) }) });
+hook('SessionStart');
+process.stdout.write(' ▐▛███▜▌   Claude Code\\n▝▜█████▛▘  Opus with high effort\\n  ▘▘ ▝▝    ' + path.basename(cwd) + '\\n\\n❯ ' + words.slice(0, 60) + '\\n\\n⏺ Reading the plan.\\n\\n${RULE_}\\n❯ \\n${RULE_}\\n  ? for shortcuts\\n');
+if (/Run the plan/.test(words) && /^garden-planner-/.test(path.basename(cwd))) {
+  hook('UserPromptSubmit');
+  const a = spawnSync(R, ['ask', 'Which reminder text reads better?', '--option', 'Short: Sow the carrots today', '--option', 'Friendly: Your carrots would love to go in today', '--no-wait'], { encoding: 'utf8' });
+  const id = String(a.stdout || '').trim();
+  const c = spawnSync(R, ['checkpoint', id, '--wait'], { encoding: 'utf8', timeout: 900000 });
+  fs.writeFileSync(${JSON.stringify(out)}, String(c.stdout || '') + String(c.stderr || '') + '\\nEXIT ' + c.status + '\\n');
+}
+hook('Stop');
+setInterval(() => {}, 1e6);
+`);
+  const sh = path.join(dir, 'claude');
+  fs.writeFileSync(sh, `#!/bin/sh\nexec ${sq(process.execPath)} ${sq(js)} "$@"\n`, { mode: 0o755 });
+  const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+  return { sh, log, out, starts: () => read(log).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)), answer: () => read(out).trim() };
+}
