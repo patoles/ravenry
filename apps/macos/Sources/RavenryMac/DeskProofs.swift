@@ -39,7 +39,8 @@ enum DeskProof {
     }
     static func stateWord(_ s: String) -> String {
         switch s { case "proven": return t("desk.proofStateProven"); case "failed": return t("desk.proofStateFailed"); case "hand": return t("desk.proofStateHand")
-        case "stale": return t("desk.proofStateStale"); case "none": return t("desk.proofStateNone"); case "checking": return t("desk.proofStateChecking"); case "dropped": return t("desk.proofStateDropped")
+        case "stale": return t("desk.proofStateStale"); case "none": return t("desk.proofStateNone"); case "claimed": return t("desk.proofStateClaimed")
+        case "checking": return t("desk.proofStateChecking"); case "dropped": return t("desk.proofStateDropped")
         default: return t("desk.proofStateUnproven") }
     }
     static func colorOf(_ s: String) -> String {
@@ -68,6 +69,11 @@ enum DeskProof {
             return DeskProofLook(kind: kindWord(k), state: "dropped", color: "sep", big: stateWord("dropped"), bigColor: "tx3", caption: text, tests: nil, pictures: nil, mark: "")
         }
         guard let p = c["proof"] as? [String: Any] else {
+            // Ticked by its worker with a Proof line and nothing checked it (the checker off): the worker's word,
+            // never a proof. The count says the same (count below).
+            if c["state"] as? String == "proven" {
+                return DeskProofLook(kind: kindWord(nil), state: "claimed", color: "sep", big: stateWord("claimed"), bigColor: "tx2", caption: text, tests: nil, pictures: nil, mark: "")
+            }
             return DeskProofLook(kind: kindWord(nil), state: "none", color: "sep", big: stateWord("none"), bigColor: "tx3", caption: text, tests: nil, pictures: nil, mark: "")
         }
         let kind = p["kind"] as? String ?? "hand"
@@ -111,6 +117,21 @@ enum DeskProof {
         let mark = state == "proven" ? "✓" : state == "failed" ? "✕" : state == "hand" ? "?" : state == "stale" ? "↺" : "–"
         return DeskProofLook(kind: kindWord(kind), state: state, color: color, big: big, bigColor: bigColor, caption: caption, tests: tests, pictures: pics, mark: mark)
     }
+
+    /// A piece of work's count, from what its tiles say (look), so the two never disagree: proven (a record, the
+    /// checker's or the person's), ticked by the worker (its Proof line with nothing that checked it), of the checks
+    /// that count. "2 of 3 proven", "1 of 1 ticked by the worker", "1 of 3 proven, 2 ticked by the worker"; `all`
+    /// once every one is proven. hub/public/proof-view.js countOf says the same on the phone.
+    static func count(_ w: HubWork) -> (words: String, all: Bool) {
+        var proven = 0, ticked = 0
+        for c in w.checks where (c["frozen"] as? Bool ?? true) && c["state"] as? String != "dropped" {
+            switch look(c).state { case "proven": proven += 1; case "claimed": ticked += 1; default: break }
+        }
+        let of = "\(w.total)"
+        let words = ticked == 0 ? t("desk.proven", ["n": "\(proven)", "of": of])
+            : proven == 0 ? t("desk.ticked", ["n": "\(ticked)", "of": of]) : t("desk.provenTicked", ["n": "\(proven)", "of": of, "k": "\(ticked)"])
+        return (words, w.total > 0 && proven >= w.total)
+    }
 }
 
 /// One proof tile: its kind's caps and mark, its big words (or the picture, or the tests), its caption in two lines.
@@ -119,7 +140,7 @@ final class DeskProofTile: Box {
     init(_ lk: DeskProofLook, thumbs: [NSView], tall: CGFloat) {
         caption = label(lk.caption, Fonts.pt(12), "tx2", lines: 2)
         super.init(fill: "card", ring: lk.color, radius: 10)
-        ringWidth = lk.state == "none" ? 1 : 1.5
+        ringWidth = lk.state == "none" || lk.state == "claimed" ? 1 : 1.5
         if lk.state == "failed" { fill = nil; rawFill = Design.color("bad").withAlphaComponent(0.10) }
         translatesAutoresizingMaskIntoConstraints = false
         let mark: NSView? = lk.state == "checking" ? DeskSpin() : lk.mark.isEmpty || lk.state == "none" ? nil : {
@@ -525,7 +546,7 @@ extension DeskView {
     /// (taking it, or what its checker said), the checker's line with its budget bar.
     func checkingCard(_ w: HubWork) -> NSView {
         let ck = w.checker ?? [:]
-        var right = w.total > 0 ? t("desk.proven", ["n": "\(w.proven)", "of": "\(w.total)"]) : ""
+        var right = w.total > 0 ? DeskProof.count(w).words : ""
         if ck["state"] as? String == "running", let m = ck["modelName"] as? String { right += " · \(m), \((ck["minutes"] as? NSNumber)?.intValue ?? 0) min" }
         let head = hstack([DK.cardProject(w.projectName), yields(label(w.title, Fonts.pt(13.5), "tx2")), spring(), fixedLabel(right, Fonts.pt(12.5), "tx2")], spacing: 10)
         let body = vstack([head, proofTiles(w, columns: 5), checkerLine(w)], spacing: 12)

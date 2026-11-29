@@ -11,7 +11,7 @@
 // the board's sidebar's own classification. Plain ES module, read by app.js
 // and by apps/phone/tools/desk-web-check.mjs.
 
-import { tilesHtml, byLine, handCalls, sayRow, frozenChecks, checkingCard, backCalls, backLineHtml } from './proof-view.js';
+import { tilesHtml, byLine, handCalls, sayRow, frozenChecks, checkingCard, backCalls, backLineHtml, countOf } from './proof-view.js';
 
 export const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -395,7 +395,7 @@ export function callLead(x, o) {
   const steps = plan.total || 0;
   const cur = plan.current || 0;
   const alone = x.type === 'cp' ? !w && !!x.session : x.row ? !x.row.work : false;
-  const prog = w && steps ? [t('pdesk.stepOf', { n: cur, of: steps }), w.total ? t('desk.proven', { n: w.proven || 0, of: w.total }) : ''].filter(Boolean).join(' · ') : alone ? t('pdesk.noWork') : '';
+  const prog = w && steps ? [t('pdesk.stepOf', { n: cur, of: steps }), w.total ? countOf(w, t).words : ''].filter(Boolean).join(' · ') : alone ? t('pdesk.noWork') : '';
   const at = ms(x.at);
   const now = o.now || Date.now();
   const waited = Number.isFinite(at) ? (now - at < 60000 ? `<span class="w">${esc(t('pdesk.isNew'))}</span>` : `<span class="w old">${esc(t('pdesk.waitingFor', { time: span(x.at, now) }))}</span>`) : '';
@@ -561,9 +561,11 @@ export function readyCard(w, o) {
   const last = (w.checks || []).flatMap((c) => (c.proofs || []).map((p) => p.at)).filter(Boolean).sort().pop();
   const live = (w.sessions || []).find((s) => s.mine && s.shown) || (w.sessions || [])[0];
   const trace = live ? `<a class="dk-lk" href="${esc(traceHref(w.project, live.surfaceId))}">${DI.trace}${esc(t('desk.trace'))}</a>` : '';
-  const proven = w.total ? t('desk.proven', { n: w.proven, of: w.total }) : t('desk.stepsDone');
+  // Its count says what its tiles say: green once every check is proven, never for the worker's word alone.
+  const n = countOf(w, t);
+  const proven = w.total ? n.words : t('desk.stepsDone');
   const chat = workChatKey(w);
-  return `<article class="dk-acc" data-dk-work="${esc(w.id)}"${chat ? ` data-dk-chat="${esc(chat)}"` : ''}><div class="dk-hd"${headLink(chat, [w.projectName, w.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov">${esc(proven)}</span></div>
+  return `<article class="dk-acc" data-dk-work="${esc(w.id)}"${chat ? ` data-dk-chat="${esc(chat)}"` : ''}><div class="dk-hd"${headLink(chat, [w.projectName, w.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov${w.total && !n.all ? ' tk' : ''}">${esc(proven)}</span></div>
 ${checks}${w.waitsOn ? `<div class="dk-wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</div>` : ''}${whereLine(w, t) ? `<div class="dk-where">${esc(whereLine(w, t))}</div>` : ''}
 <button class="dk-opt pri" data-dk="accept" data-dk-work="${esc(w.id)}"${ok && !busy ? '' : ' disabled'}>${esc(t('desk.accept'))}</button>${refusedWords(w, t, ['accept']) ? `<div class="dk-refused" role="alert">${esc(refusedWords(w, t, ['accept']))}</div>` : ok ? '' : `<div class="dk-note">${esc(notYet(w, t))}</div>`}
 <div class="dk-foot"><span>${last ? esc(t('pdesk.lastProof', { ago: ago(last, t, o.now) })) : ''}</span>${trace}</div></article>`;
@@ -591,7 +593,8 @@ export function movingLine(x, o) {
   if (x.type === 'work') {
     const w = x.work;
     const right = [w.startedAt ? span(w.startedAt, o.now) : null, w.model && w.model.short].filter(Boolean).join(' · ');
-    const pr = w.total ? `<span class="pr${w.proven >= w.total ? ' ok' : ''}">${esc(t('desk.proven', { n: w.proven, of: w.total }))}</span>` : '';
+    const n = w.total ? countOf(w, t) : null;
+    const pr = n ? `<span class="pr${n.all ? ' ok' : ''}">${esc(n.words)}</span>` : '';
     const now = w.waitsOn ? `<span class="wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</span>` : `<span class="now">${esc(w.line || '')}</span>`;
     // Its session's Live screen (watching it move); a piece of work with no session on the board, its project as before.
     const ws = workSession(w);

@@ -106,7 +106,10 @@ fs.writeFileSync(bf, fs.readFileSync(bf, 'utf8').replace('- [x] Done when: The c
 pass = works.build([project()]);
 w = works.finish(pass, [])[0];
 check('a check added in the file after the start is listed and never counts', w.total === 2 && w.proven === 2 && w.checks.some((c) => c.state === 'added' && !c.frozen));
-check('every frozen check proven, nothing working: ready to accept', w.state === 'ready' && w.line === '2 of 2 proven', `${w.state} ${w.line}`);
+check('every frozen check proven, nothing working: ready to accept', w.state === 'ready' && w.allProven, `${w.state} ${w.line}`);
+// Its count says what its tiles say: the worker's Proof lines with no record (the checker off) are its word, never
+// called proven (docs/CHECKER.md section 3).
+check('its line and tally say ticked by the worker, not proven', w.line === '2 of 2 ticked by the worker' && w.tally.proven === 0 && w.tally.ticked === 2, `${w.line} ${JSON.stringify(w.tally)}`);
 check('Accept is refused while a session of it works', (() => { try { works.accept(bf, plansOf()[0], { working: true }); return false; } catch (e) { return e.status === 409; } })());
 const acc = works.accept(bf, plansOf()[0], { by: 'board' });
 check('then the person accepts it: in the person-only ledger', acc && acc.by === 'board' && gates.forPlan(bf, plansOf()[0]).accepted);

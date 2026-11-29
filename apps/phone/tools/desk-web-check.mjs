@@ -132,6 +132,7 @@ import { landing } from '../src/landing.ts';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 import { talkChecks } from './desk-talk-check.mjs';
 import { worktreeWork } from '../../macos/scripts/worktree-fixture.mjs';
+import { countOf } from '../../../hub/public/proof-view.js';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -262,7 +263,7 @@ try {
   // it waited ("new" under a minute), and the plan's steps as a bar, green done, orange the current one.
   {
     const workOf = (id) => (st0.works || []).find((w) => w.id === id) || null;
-    const progOf = (w, alone) => (w && w.plan && w.plan.total ? [T('pdesk.stepOf', { n: w.plan.current || 0, of: w.plan.total }), w.total ? T('desk.proven', { n: w.proven || 0, of: w.total }) : ''].filter(Boolean).join(' · ') : alone ? T('pdesk.noWork') : '');
+    const progOf = (w, alone) => (w && w.plan && w.plan.total ? [T('pdesk.stepOf', { n: w.plan.current || 0, of: w.plan.total }), w.total ? countOf(w, T).words : ''].filter(Boolean).join(' · ') : alone ? T('pdesk.noWork') : '');
     const barOf = (w) => (w && w.plan && w.plan.total ? Array.from({ length: w.plan.total }, (_, k) => (k + 1 < w.plan.current ? 'd' : k + 1 === w.plan.current ? 'c' : '-')).join('') : '');
     const rowWant = (name, kind) => { const r = row(name); const w = workOf(r.work); return [`s:${r.key}`, kind, progOf(w, !r.work), barOf(w)]; };
     const cpWant = (kind, words) => { const cp = cpOf(kind); const w = workOf(cp.workId); return [`cp:${cp.id}`, words, progOf(w, !w), barOf(w)]; };
@@ -1487,6 +1488,25 @@ try {
     const card = `#dk article.dk-acc[data-dk-work="${k.id}"]`;
     const where = await until(() => p.evaluate((x) => { const e = document.querySelector(x + ' .dk-where'); if (!e) return null; e.scrollIntoView({ block: 'center' }); return e.textContent; }, card), 10000);
     check('wt_ready_card_says_where_it_runs', where === T('desk.runsIn', { folder: w0.worktree.name, branch: w0.worktree.branch }), where);
+    // Its check ticked by its worker with nothing that checked it (the checker off): the tile says "ticked", not "no
+    // proof", and the count "1 of 1 ticked by the worker", not "proven" in green.
+    const said = await p.evaluate((x) => { const e = document.querySelector(x); const pr = e.querySelector('.dk-prov'); return { tiles: [...e.querySelectorAll('.pf-tile')].map((t) => [t.className.replace('pf-tile ', ''), (t.querySelector('.pf-big') || {}).textContent]), prov: pr && pr.textContent, quiet: !!pr && pr.classList.contains('tk') }; }, card);
+    check('wt_tile_says_ticked_not_no_proof', said.tiles.length === 1 && said.tiles[0][0] === 'st-claimed' && said.tiles[0][1] === T('desk.proofStateClaimed'), JSON.stringify(said.tiles));
+    check('wt_count_says_ticked_not_proven', said.prov === T('desk.ticked', { n: 1, of: 1 }) && said.quiet, JSON.stringify(said));
+    // Every Ready card: its count as its tiles say it, never "all proven" while a tile is not proven.
+    const ready = ((await hub.state()).works || []).filter((x) => x.state === 'ready' && x.total);
+    const counts = await p.evaluate(() => [...document.querySelectorAll('#dk article.dk-acc:not(.ck-card)')].map((e) => ({ id: e.dataset.dkWork, prov: (e.querySelector('.dk-prov') || {}).textContent, tiles: [...e.querySelectorAll('.pf-tile')].map((t) => (t.className.match(/st-(\w+)/) || [])[1]) })));
+    const disagree = counts.filter((x) => { const w = ready.find((r) => r.id === x.id); return w && (x.prov !== countOf(w, T).words || (x.tiles.some((s) => s !== 'proven') && x.prov === T('desk.proven', { n: w.total, of: w.total }))); });
+    check('desk_counts_agree_with_tiles', counts.length > 0 && !disagree.length, JSON.stringify(disagree.length ? disagree : counts));
+    await shot(p, 'wt-412-ready');
+    {
+      const { c: c3, p: p3 } = await opened(360, 780);
+      const at = await until(() => p3.evaluate((x) => { const e = document.querySelector(x); if (!e) return null; e.scrollIntoView({ block: 'center' }); return true; }, card), 8000);
+      const wide3 = await p3.evaluate(() => document.documentElement.scrollWidth);
+      check('wt_ready_card_whole_at_360', !!at && wide3 <= 360, `${wide3}`);
+      await shot(p3, 'wt-360-ready');
+      await c3.close();
+    }
     k.dirty();
     await p.tap(`${card} [data-dk="accept"]`);
     const refused = await until(() => p.evaluate((x) => { const e = document.querySelector(x + ' .dk-refused'); return e ? e.textContent : null; }, card), 10000);
@@ -1514,6 +1534,20 @@ try {
     check('wt_rolled_back_its_card_says_where', !!row && row.startsWith(T('desk.runsIn', { folder: back.worktree.name, branch: back.worktree.branch })) && row.includes('rolled back at') && posts.some((x) => x.path === '/api/works/reopen' && /"rollBack":true/.test(x.body)), row);
     await sleep(200);
     await shot(p, 'wt-412-rolled-back');
+    // Its proof opened: The worker says holds the worker's own lines only, never what the hub did to the work.
+    const mine = (back ? back.checks : []).flatMap((x) => (x.proofs || []).map((y) => y.text));
+    await p.evaluate((h) => { location.hash = h; }, `#/desk/proof/${encodeURIComponent(k.id)}/0`);
+    const worker = await until(() => p.evaluate(() => { const e = document.getElementById('dk-pf'); return e && !e.hidden && e.querySelector('.pf-worker') ? [...e.querySelectorAll('.pf-worker')].map((x) => x.textContent) : null; }), 8000);
+    check('wt_worker_says_only_its_lines', !!worker && worker.length > 0 && worker.every((l) => mine.includes(l)) && !worker.some((l) => /^(Runs in|Merged into|Rolled back|Accepted at)/.test(l)), JSON.stringify({ worker, mine }));
+    await p.evaluate(() => { location.hash = '#/desk'; });
+    {
+      const { c: c3, p: p3 } = await opened(360, 780);
+      const at = await until(() => p3.evaluate((x) => { const e = document.querySelector(x + ' .dk-where'); if (!e) return null; e.closest('article').scrollIntoView({ block: 'center' }); return true; }, card), 8000);
+      const wide3 = await p3.evaluate(() => document.documentElement.scrollWidth);
+      check('wt_rolled_back_whole_at_360', !!at && wide3 <= 360, `${wide3}`);
+      await shot(p3, 'wt-360-rolled-back');
+      await c3.close();
+    }
     await c.close();
   }
   await c412.close();

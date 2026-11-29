@@ -12,6 +12,13 @@
 // - A commit on main after: Reopen becomes Roll back; a press asks first, in
 //   words, Cancel and Roll it back; rolled back, the work is open again in
 //   its worktree, the detail says so.
+// - The detail's The worker says holds the worker's own Proof lines only;
+//   what the hub records about the work (its line, where it runs, Accepted,
+//   Merged, Rolled back) is under Now, after it.
+// - Its check ticked by its worker with nothing that checked it (the checker
+//   off): the tile says "ticked", not "no proof", and the count says "1 of 1
+//   ticked by the worker", not "proven" in green; every Ready card's count
+//   says what its tiles say.
 
 import AppKit
 
@@ -27,6 +34,13 @@ extension SelfTestBoard {
         check("desk_wt_ready_in_its_worktree", wait(20) { w()?.state == "ready" && (w()?.ownWorktree?["state"] as? String) == "open" }, "\(w()?.raw["worktree"] ?? "none")")
         let name = w()?.ownWorktree?["name"] as? String ?? "-", branch = w()?.ownWorktree?["branch"] as? String ?? "-"
         check("desk_wt_ready_card_says_where", wait(5) { self.findLabel(d.main) { $0 == t("desk.runsIn", ["folder": name, "branch": branch]) } }, "\(name) \(branch)")
+        // Its check is ticked by its worker and nothing checked it: the tile and the count say the same.
+        let text = d.frozenChecks(w() ?? HubWork([:])).first?["text"] as? String ?? "-"
+        let tileWant = t("desk.proofTileA11y", ["kind": t("desk.proofKindNone"), "state": t("desk.proofStateClaimed"), "text": text])
+        check("desk_wt_tile_says_ticked_not_no_proof", wait(5) { d.rows["proof:\(id):0"]?.accessibilityLabel() == tileWant }, d.rows["proof:\(id):0"]?.accessibilityLabel() ?? "none")
+        let card = { d.rows["work:\(id)"] ?? NSView() }
+        check("desk_wt_count_says_ticked_not_proven", findLabel(card()) { $0 == t("desk.ticked", ["n": "1", "of": "1"]) } && !findLabel(card()) { $0 == t("desk.proven", ["n": "1", "of": "1"]) }, texts(card()).prefix(6).joined(separator: " | "))
+        check("desk_counts_agree_with_tiles", deskCountsAgree(d, hub).isEmpty, deskCountsAgree(d, hub).joined(separator: "; "))
 
         // Changes in the way: refused, said on the card.
         _ = ask(["do": "wt-dirty"])
@@ -43,6 +57,8 @@ extension SelfTestBoard {
         check("desk_wt_accept_merges", wait(12) { w()?.state == "accepted" && ((w()?.ownWorktree?["merged"] as? [String: Any])?["mode"] as? String) == "ff" }, "\(w()?.raw["worktree"] ?? "none") | \(d.log.suffix(2))")
         if let r = d.rows["accepted:\(id)"] { click(r) }
         check("desk_wt_detail_says_merged", wait(6) { d.selected == id && self.findLabel(d) { $0.hasPrefix("Merged into main at ") && $0.contains("a fast-forward.") } && d.buttons["reopen:\(id)"] != nil }, d.log.suffix(2).joined(separator: " | "))
+        let said1 = workerSays(d, w())
+        check("desk_wt_worker_says_only_its_lines_accepted", said1.ok, said1.why)
 
         // A commit on main after: Roll back, asked first.
         _ = ask(["do": "wt-move"])
@@ -55,8 +71,40 @@ extension SelfTestBoard {
         check("desk_wt_rolled_back", wait(12) { w()?.state != "accepted" && w()?.ownWorktree?["rolledBack"] != nil && (w()?.ownWorktree?["state"] as? String) == "open" }, d.log.suffix(3).joined(separator: " | "))
         if w()?.id != nil, d.selected != id, let r = d.rows["work:\(id)"] { click(r) }
         check("desk_wt_detail_rolled_back_and_where", wait(6) { self.findLabel(d) { $0.hasPrefix("Rolled back at ") } && self.findLabel(d) { $0.hasPrefix("Runs in ") && $0.hasSuffix(", on \(branch)") } })
+        let said2 = workerSays(d, w())
+        check("desk_wt_worker_says_only_its_lines_rolled_back", said2.ok, said2.why)
         settle(0.4)
         deskShot("desk-18-worktree-rolled-back.png")
         d.select(work: nil)
+    }
+
+    /// The detail's lines under The worker says, up to Now: the worker's own Proof lines only. What the hub records
+    /// about the work (its line, where it runs, Accepted, Merged, Rolled back, its checker) comes after Now.
+    func workerSays(_ d: DeskView, _ w: HubWork?) -> (ok: Bool, why: String) {
+        guard let box = d.detail, let w else { return (false, "no detail") }
+        let all = texts(box)
+        let mine = Set(w.checks.flatMap { ($0["proofs"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String } })
+        guard let i = all.firstIndex(of: t("desk.proofCaps").uppercased()) else { return (false, "no worker heading: \(all.prefix(14))") }
+        guard let now = all[(i + 1)...].firstIndex(of: t("desk.now").uppercased()) else { return (false, "no Now heading after it: \(all[i...].prefix(10))") }
+        let under = Array(all[(i + 1)..<now])
+        let after = Array(all[(now + 1)...])
+        let hub = [w.line] + all.filter { $0.hasPrefix("Runs in ") || $0.hasPrefix("Merged into ") || $0.hasPrefix("Rolled back at ") || $0.hasPrefix("Accepted at ") }
+        let ok = !under.isEmpty && under.allSatisfy { mine.contains($0) } && after.contains(w.line) && !under.contains { l in hub.contains(l) }
+        return (ok, "under: \(under) | after: \(after.prefix(5)) | the worker's: \(mine)")
+    }
+
+    /// Every Ready card's count against its tiles (DeskProof.look): its words as the count says them, and never "all
+    /// proven" while a tile says the worker's word ("ticked") or no proof. The wrong ones, said.
+    func deskCountsAgree(_ d: DeskView, _ hub: HubClient) -> [String] {
+        var bad: [String] = []
+        for w in hub.state?.works ?? [] where w.state == "ready" && w.total > 0 {
+            guard let card = d.rows["work:\(w.id)"] else { continue }
+            let looks = d.frozenChecks(w).filter { $0["state"] as? String != "dropped" }.map { DeskProof.look($0).state }
+            let words = DeskProof.count(w).words
+            let allProven = t("desk.proven", ["n": "\(w.total)", "of": "\(w.total)"])
+            if !findLabel(card, { $0 == words }) { bad.append("\(w.projectName): no \"\(words)\" in \(texts(card).prefix(4))") }
+            if looks.contains(where: { $0 != "proven" }) && findLabel(card, { $0 == allProven }) { bad.append("\(w.projectName): \"\(allProven)\" with tiles \(looks)") }
+        }
+        return bad
     }
 }

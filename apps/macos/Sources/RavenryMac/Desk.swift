@@ -514,7 +514,7 @@ final class DeskView: Box {
     /// Talk (DeskTalk.swift, docs/TALK.md): its own Desk page in place of the main column, the projects column kept.
     let talkPage = DeskTalkPage()
     private(set) var talkShown = false
-    private var detail: Box?
+    private(set) var detail: Box?
     /// The panel beside the column, where it lies (read by the self-test).
     var detailFrame: NSRect? { detail?.frame }
     var signature = ""
@@ -1168,7 +1168,7 @@ final class DeskView: Box {
         let steps = (plan?["total"] as? NSNumber)?.intValue ?? 0, cur = (plan?["current"] as? NSNumber)?.intValue ?? 0
         var prog = ""
         if let w = h.work, steps > 0 {
-            prog = [t("pdesk.stepOf", ["n": "\(cur)", "of": "\(steps)"]), w.total > 0 ? t("desk.proven", ["n": "\(w.proven)", "of": "\(w.total)"]) : nil].compactMap { $0 }.joined(separator: " · ")
+            prog = [t("pdesk.stepOf", ["n": "\(cur)", "of": "\(steps)"]), w.total > 0 ? DeskProof.count(w).words : nil].compactMap { $0 }.joined(separator: " · ")
         } else if h.alone { prog = t("pdesk.noWork") }
         let kind = fixedLabel(t(h.kind), Fonts.pt(12.5, .bold), "you")
         let progL = yields(label(prog, Fonts.pt(12.5, .semibold), "tx2"), fill: false)
@@ -1439,7 +1439,9 @@ final class DeskView: Box {
 
     private func readyCard(_ w: HubWork) -> NSView {
         let accept = acceptButton(w)
-        var sub: [NSView?] = [fixedLabel(w.total > 0 ? t("desk.proven", ["n": "\(w.proven)", "of": "\(w.total)"]) : t("desk.stepsDone"), Fonts.pt(12.5), "ok")]
+        // Its count says what its tiles say: green once every check is proven, never for the worker's word alone.
+        let n = DeskProof.count(w)
+        var sub: [NSView?] = [fixedLabel(w.total > 0 ? n.words : t("desk.stepsDone"), Fonts.pt(12.5), w.total == 0 || n.all ? "ok" : "tx2")]
         if let wo = w.waitsOn { sub.append(DK.waitsChip(wo.title)) }
         sub.append(spring())
         let tl = DK.cardTitle(w.title)
@@ -1459,7 +1461,8 @@ final class DeskView: Box {
         var items: [NSView?] = []
         // Green only once every check is proven; until then the second text colour, as the rest of the line.
         if w.total > 0 {
-            let p = DK.small(t("desk.proven", ["n": "\(w.proven)", "of": "\(w.total)"]), w.proven >= w.total ? "ok" : "tx2", 12.5, .medium)
+            let n = DeskProof.count(w)
+            let p = DK.small(n.words, n.all ? "ok" : "tx2", 12.5, .medium)
             provenLabels[w.id] = p
             items.append(p)
         }
@@ -1741,11 +1744,14 @@ final class DeskView: Box {
                 for cp in myCalls { items.append(DK.text((cp["words"] as? [String: Any])?["head"] as? String ?? cp["title"] as? String ?? "", 13.5, "tx", .semibold)) }
                 if let g = w.gate { items.append(DK.text(g["question"] as? String ?? "", 13.5, "tx", .semibold)) }
             }
+            // What the worker says: its own Proof lines and nothing else. What the hub records about the work (its
+            // line, where it runs, what its Accept merged, a Roll back, its checker) goes under Now, after it.
             let proofs = checks.flatMap { c in (c["proofs"] as? [[String: Any]] ?? []).map { $0["text"] as? String ?? "" } }
             if !proofs.isEmpty {
                 items.append(DK.caps(t("desk.proofCaps")))
                 for p in proofs { items.append(DK.text(p, 12, "tx2")) }
             }
+            items.append(DK.caps(t("desk.now")))
             items.append(DK.text(w.line, 12.5, "tx2"))
             // Its own worktree (DeskWorktree.swift): where it runs, what its Accept merged, a refusal; else as before.
             if w.ownWorktree != nil { items += worktreeLines(w) }

@@ -50,7 +50,7 @@ extension SelfTestBoard {
         if let g = gated {
             let plan = g.raw["plan"] as? [String: Any] ?? [:]
             let total = (plan["total"] as? NSNumber)?.intValue ?? 0, cur = (plan["current"] as? NSNumber)?.intValue ?? 0
-            let prog = [t("pdesk.stepOf", ["n": "\(cur)", "of": "\(total)"]), g.total > 0 ? t("desk.proven", ["n": "\(g.proven)", "of": "\(g.total)"]) : nil].compactMap { $0 }.joined(separator: " · ")
+            let prog = [t("pdesk.stepOf", ["n": "\(cur)", "of": "\(total)"]), g.total > 0 ? DeskProof.count(g).words : nil].compactMap { $0 }.joined(separator: " · ")
             let gb = band(d, "gate:\(g.id)")
             gOk = gb.map { $0.words.count == 3 && $0.words[0] == t("pdesk.kindGate") && $0.words[1] == prog && $0.words[2].range(of: waitRe, options: .regularExpression) != nil && $0.bar?.steps == total && $0.bar?.current == cur && $0.kindOrange && $0.wholeKindAndWait } ?? false
             gWhy = "want \(prog) \(cur)/\(total), got \(gb.map { "\($0.words) bar \($0.bar.map { "\($0.current)/\($0.steps)" } ?? "none")" } ?? "no band")"

@@ -600,6 +600,20 @@ done-when keep today's Accept".
 - Residue: a worker in a worktree writes the plan's ticks into the brief in
   the project's folder, outside its own; an assistant that asks before
   editing outside its folder asks once.
+- Fixed before 0.1.108 shipped: the Mac detail's "The worker says" holds the
+  worker's own Proof lines only; what the hub records about the work (its
+  line, where it runs, Accepted and Merged, Rolled back, its checker) is
+  under a Now heading after it. And a check its worker ticked with a Proof
+  line that nothing checked (the checker off) no longer reads "1 of 1
+  proven" in green beside a "no proof" tile: decided here, the worker's word
+  is never called proven (section 3), so its tile says "ticked" (Not
+  checked) and every count says what the tiles say ("1 of 1 ticked by the
+  worker", "1 of 3 proven, 2 ticked by the worker"; green only when every
+  check is proven by a record). One rule per place: the Mac's
+  `DeskProof.count`, the phone's `countOf` (proof-view.js), the hub's
+  `tallyOf` (works.mjs: the ready line, `tally`, Talk's Desk text). Ready
+  and Accept with the checker off are as before: the worker's lines still
+  make it ready.
 
 ## The checker on every assistant (2026-11-29, backend)
 

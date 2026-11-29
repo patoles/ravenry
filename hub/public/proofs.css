@@ -11,7 +11,8 @@
 .pf-tile.st-proven{box-shadow:inset 0 0 0 1.5px var(--ok)}
 .pf-tile.st-failed{box-shadow:inset 0 0 0 1.5px var(--bad);background:color-mix(in srgb,var(--bad) 10%,var(--card))}
 .pf-tile.st-hand{box-shadow:inset 0 0 0 1.5px var(--you)}
-.pf-tile.st-none{box-shadow:inset 0 0 0 1px var(--sep)}
+.pf-tile.st-none,.pf-tile.st-claimed{box-shadow:inset 0 0 0 1px var(--sep)}
+.st-claimed .pf-big{color:var(--tx2)}
 .pf-k{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--tx3);padding-right:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pf-mk{position:absolute;right:8px;top:8px;width:18px;height:18px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--card2);font-size:11px}
 .st-proven .pf-mk{color:var(--ok)}.st-failed .pf-mk{color:var(--bad)}.st-hand .pf-mk{color:var(--you)}.st-stale .pf-mk,.st-unproven .pf-mk{color:var(--tx3)}
@@ -88,7 +89,7 @@
 @media (prefers-reduced-motion: reduce){.pf-spin{animation:none}}
 .pf-st.st-checking .pf-chip{color:var(--work);background:var(--work-t)}
 .dk-chip.ck{background:var(--work-t);color:var(--work)}
-.dk-prov.ck{color:var(--tx2)}
+.dk-prov.ck,.dk-prov.tk{color:var(--tx2)}
 .ck-line{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--tx3);min-width:0}
 .ck-line .ck-what{color:var(--tx2)}
 .ck-line .ck-cap{margin-left:auto}

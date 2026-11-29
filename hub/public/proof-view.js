@@ -26,7 +26,7 @@ export const proofHref = (work, i) => `#/desk/proof/${encodeURIComponent(work)}/
 const picUrl = (id, n) => `/api/works/proof/picture?id=${encodeURIComponent(id)}&n=${n}`;
 
 const KIND = { picture: 'desk.proofKindPicture', flow: 'desk.proofKindFlow', test: 'desk.proofKindTest', number: 'desk.proofKindNumber', hand: 'desk.proofKindHand', none: 'desk.proofKindNone' };
-const STATE = { proven: 'desk.proofStateProven', failed: 'desk.proofStateFailed', unproven: 'desk.proofStateUnproven', hand: 'desk.proofStateHand', stale: 'desk.proofStateStale', none: 'desk.proofStateNone', checking: 'desk.proofStateChecking', dropped: 'desk.proofStateDropped' };
+const STATE = { proven: 'desk.proofStateProven', failed: 'desk.proofStateFailed', unproven: 'desk.proofStateUnproven', hand: 'desk.proofStateHand', stale: 'desk.proofStateStale', none: 'desk.proofStateNone', claimed: 'desk.proofStateClaimed', checking: 'desk.proofStateChecking', dropped: 'desk.proofStateDropped' };
 const num = (x) => (x == null || x === '' ? '' : Number.isInteger(Number(x)) ? String(Number(x)) : String(Number(x)));
 const withUnit = (v, u) => `${num(v)}${u ? ` ${u}` : ''}`;
 
@@ -43,7 +43,9 @@ export function proofLook(c, t) {
   if (c.checking) return { kind: t(KIND[p && p.kind] || KIND.none), state: 'checking', big: t('desk.proofBigChecking'), caption: c.text, tests: null, pics: null };
   // The person dropped it (docs/CHECKER.md step 5): grey, it no longer counts.
   if (c.state === 'dropped') return { kind: t(KIND[p && p.kind] || KIND.none), state: 'dropped', big: t(STATE.dropped), caption: c.text, tests: null, pics: null };
-  if (!p) return { kind: t('desk.proofKindNone'), state: 'none', big: t(STATE.none), caption: c.text, tests: null, pics: null };
+  // Ticked by its worker with a Proof line and nothing checked it (the checker off): the worker's word, never a
+  // proof. The count says the same (countOf).
+  if (!p) return { kind: t('desk.proofKindNone'), state: c.state === 'proven' ? 'claimed' : 'none', big: t(c.state === 'proven' ? STATE.claimed : STATE.none), caption: c.text, tests: null, pics: null };
   const state = p.state || 'unproven';
   const person = p.person;
   let big = t(STATE[state] || STATE.unproven);
@@ -62,6 +64,26 @@ export function proofLook(c, t) {
   else if (person && p.kind === 'hand') big = t('desk.proofBigByYou');
   else if (p.kind === 'hand' && state === 'hand') big = t(STATE.hand);
   return { kind: t(KIND[p.kind] || KIND.none), state, big, caption, tests: notRight ? null : tests, pics: notRight ? null : pics };
+}
+
+/**
+ * A piece of work's count, from what its tiles say (proofLook), so the two never disagree: proven (a record, the
+ * checker's or the person's), ticked by the worker (its Proof line with nothing that checked it), of the checks that
+ * count. "2 of 3 proven", "1 of 1 ticked by the worker", "1 of 3 proven, 2 ticked by the worker"; `all` once every
+ * one is proven. The Mac's DeskProof.count says the same.
+ */
+export function countOf(w, t) {
+  let proven = 0;
+  let ticked = 0;
+  for (const c of frozenChecks(w)) {
+    if (c.state === 'dropped') continue;
+    const s = proofLook(c, t).state;
+    if (s === 'proven') proven += 1;
+    else if (s === 'claimed') ticked += 1;
+  }
+  const of = w.total || 0;
+  const words = !ticked ? t('desk.proven', { n: proven, of }) : !proven ? t('desk.ticked', { n: ticked, of }) : t('desk.provenTicked', { n: proven, of, k: ticked });
+  return { words, all: of > 0 && proven >= of };
 }
 
 /** One tile, a button that opens its proof full screen. */
@@ -228,7 +250,7 @@ export function checkerLineHtml(w, o) {
 /** Being checked: a piece of work whose checker runs or waits, its tiles (taking it, or what it said), its line. */
 export function checkingCard(w, o) {
   const { t } = o;
-  const of = w.total ? t('desk.proven', { n: w.proven, of: w.total }) : '';
+  const of = w.total ? countOf(w, t).words : '';
   return `<article class="dk-acc ck-card" data-dk-work="${esc(w.id)}" data-dk-checking="${esc(w.id)}"><div class="dk-hd"><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov ck">${esc(of)}</span></div>
 ${tilesHtml(w, o)}${checkerLineHtml(w, o)}</article>`;
 }

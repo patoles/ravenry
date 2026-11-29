@@ -192,6 +192,23 @@ export function judge(plan, { gates: g = null, working = false } = {}) {
   return { d, checks: [...checks, ...added], proven, total: counted.length, allProven };
 }
 
+/**
+ * What a piece of work's count says, as its tiles do on the Mac and the phone (DeskProof.count, proof-view.js
+ * countOf): proven by a record (the checker's, or the person's by hand) at the commit the work is at; ticked by the
+ * worker (its Proof line, with no record: the checker off), never called proven. `words`: "2 of 3 proven",
+ * "1 of 1 ticked by the worker", "1 of 3 proven, 2 ticked by the worker".
+ */
+export function tallyOf(checks, total) {
+  let proven = 0;
+  let ticked = 0;
+  for (const c of checks || []) {
+    if (c.frozen === false || c.state === 'dropped' || c.checking) continue;
+    if (c.proof) { if (c.proof.state === 'proven') proven += 1; } else if (c.state === 'proven') ticked += 1;
+  }
+  const words = !ticked ? `${proven} of ${total} proven` : !proven ? `${ticked} of ${total} ticked by the worker` : `${proven} of ${total} proven, ${ticked} ticked by the worker`;
+  return { proven, ticked, words };
+}
+
 /** The lines of a plan's header after a label ("Limits: a; b", "Waits on: <title>"). */
 function metaOf(plan, re) {
   const out = [];
@@ -368,11 +385,13 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
     else if (j.allProven && !working) state = 'ready';
     else state = 'moving';
     const cur = d.steps.find((s) => s.n === d.current) || null;
+    // The count as the tiles say it (the worker's word is never called proven).
+    const tally = tallyOf(gated ? gated.checks : pv.checks, gated ? gated.total : j.total);
     let line;
     if (state === 'accepted') line = `Accepted at ${hm(new Date(g.accepted.at))}`;
     else if (calls.length) line = `Waiting on you: ${String(calls[0].title || (calls[0].words && calls[0].words.head) || 'a call').replace(/\s+/g, ' ')}`;
     else if (gate) line = `Waiting on you: ${gate.short}`;
-    else if (state === 'ready') line = gated ? (gated.total ? `${gated.proven} of ${gated.total} proven by the checker` : 'Every step is done') : j.total ? `${j.proven} of ${j.total} proven` : 'Every step is done';
+    else if (state === 'ready') line = gated ? (gated.total ? `${gated.proven} of ${gated.total} proven by the checker` : 'Every step is done') : j.total ? tally.words : 'Every step is done';
     else if (state === 'checking') line = cv.state === 'queued' ? (cv.ahead ? `Waits for the checker, ${cv.ahead} ahead` : 'Waits for the checker') : `Being checked: ${gated.proven} of ${gated.total} proven, ${cv.modelName}, ${cv.minutes} min`;
     else if (state === 'you' && bvCalls.length) line = `Waiting on you: failed after ${bvCalls[0].rounds} round${bvCalls[0].rounds === 1 ? '' : 's'}: ${bvCalls[0].text}`;
     else if (state === 'back') line = bv.typed ? `${bv.failed} failed: back to its worker at ${hm(new Date(bv.typedAt || bv.at))}, round ${bv.round}${bv.round > bv.of ? '' : ` of ${bv.of}`}` : `${bv.failed} failed: sent back, not typed into its worker yet${bv.error ? ` (${bv.error})` : ''}`;
@@ -402,6 +421,8 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
       checks: withBack(gated ? gated.checks : pv.checks, bv), proven: gated ? gated.proven : j.proven, total: gated ? gated.total : j.total, allProven: gated ? gated.allProven : j.allProven,
       // What the worker's own lines say (with the checker on, they no longer count), and its checker's run.
       claimed, checker: cv, gatedBy: gated ? 'checker' : 'worker',
+      // The count as the tiles say it: proven by records, ticked by the worker's word alone (tallyOf).
+      tally: { proven: tally.proven, ticked: tally.ticked },
       // The proof records (server/proofs.mjs): the checks the person is asked to prove by hand, and the latest record's commit and time.
       asks: gated ? gated.asks : pv.asks, lastProof: pv.last,
       // Its rounds back to the worker (server/sendback.mjs viewOf), or null.

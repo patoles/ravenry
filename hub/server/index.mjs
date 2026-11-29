@@ -4843,7 +4843,7 @@ talk.init({
 // piece of work not accepted, its state, its line and its model; the projects.
 function talkDeskText() {
   const ws = (snapshot.works || []).filter((w) => w.state !== 'accepted');
-  const lines = ws.map((w) => `- ${w.projectName}: "${w.title}", ${w.state}${w.line ? `: ${w.line}` : ''}${w.model && w.model.name ? ` (${w.model.name})` : ''}${w.total ? `, ${w.proven} of ${w.total} done-when checks proven` : w.fromTalk ? ', no done-when yet' : ''}`);
+  const lines = ws.map((w) => `- ${w.projectName}: "${w.title}", ${w.state}${w.line ? `: ${w.line}` : ''}${w.model && w.model.name ? ` (${w.model.name})` : ''}${w.total ? `, ${(w.tally || w).proven} of ${w.total} done-when checks proven${w.tally && w.tally.ticked ? `, ${w.tally.ticked} ticked by the worker` : ''}` : w.fromTalk ? ', no done-when yet' : ''}`);
   const names = ((reg && reg.projects) || []).filter((p) => !p.hidden).map((p) => p.name);
   return [lines.length ? 'Pieces of work:' : 'No piece of work is open.', ...lines, names.length ? `Projects: ${names.join(', ')}.` : 'No projects yet.'].join('\n');
 }
