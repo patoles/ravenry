@@ -360,6 +360,12 @@ struct HubWork {
     }
     var acceptedAt: String? { (raw["accepted"] as? [String: Any])?["at"] as? String }
     var worktreeBranch: String? { (raw["worktree"] as? [String: Any])?["branch"] as? String }
+    /// Its own worktree (docs/CHECKER.md section 7: new work starts in one): own, branch, folder, name, baseBranch,
+    /// state (open, merged, discarded), merged { mode, commit, proven, before, at }, undo (reopen, rollback), removed,
+    /// kept { why, files, n, said }, rolledBack { revert, at }, removable; nil for one without (today's Accept).
+    var ownWorktree: [String: Any]? { let w = raw["worktree"] as? [String: Any]; return (w?["own"] as? Bool ?? false) ? w : nil }
+    /// The person's last Accept, Reopen, Roll back or Remove refused: { act, error, files, reason, at }.
+    var refused: [String: Any]? { raw["refused"] as? [String: Any] }
     var planState: String { (raw["plan"] as? [String: Any])?["state"] as? String ?? "running" }
     /// Every call it has: its open checkpoints, and its gate.
     var callCount: Int { calls.count + (gate != nil ? 1 : 0) }

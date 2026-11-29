@@ -522,6 +522,8 @@ final class DeskView: Box {
     var drafts: [String: String] = [:]
     /// The calls being answered now.
     var busy: Set<String> = []
+    /// A confirm open in place (DeskWorktree.swift): "rollback:<work>" (Roll back), "wt-remove:<work>" (Remove its worktree).
+    var confirming: Set<String> = []
     private var focusedCall: String?
     /// For the self-test: buttons and rows by name.
     var buttons: [String: RButton] = [:]
@@ -1442,8 +1444,12 @@ final class DeskView: Box {
         sub.append(spring())
         let tl = DK.cardTitle(w.title)
         let head = hstack([DK.dot("ok"), vstack([DK.cardProject(w.projectName), tl, hstack(sub, spacing: 8)], spacing: 3), spring(), accept], spacing: 10)
-        // Its proofs as tiles where its checks are (DeskProofs.swift); with no done-when check, the line alone.
-        let body: NSView = w.checks.contains(where: { $0["frozen"] as? Bool ?? true }) ? vstack([head, proofTiles(w, columns: 5), proofByLine(w)], spacing: 12) : head
+        // Its proofs as tiles where its checks are (DeskProofs.swift); with no done-when check, the line alone. In its
+        // own worktree (DeskWorktree.swift): where it runs, and an Accept refused, in the hub's words.
+        let where_: NSView? = runsIn(w).map { DK.text($0, 12, "tx3") }
+        let refused: NSView? = refusedWords(w, ["accept"]).map { DK.text($0, 12.5, "you") }
+        let body: NSView = w.checks.contains(where: { $0["frozen"] as? Bool ?? true }) ? vstack([head, proofTiles(w, columns: 5), proofByLine(w), where_, refused], spacing: 12)
+            : (where_ != nil || refused != nil) ? vstack([head, where_, refused], spacing: 10) : head
         let b = boxed(body, fill: "sheet", ring: selected == w.id ? "tx3" : "sheet-ring", radius: 14, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
         return pressable(b, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
     }
@@ -1459,6 +1465,14 @@ final class DeskView: Box {
         }
         // One that waits on another: the chip says why it is not moving, in place of its Now line.
         if let wo = w.waitsOn { items.append(DK.waitsChip(wo.title)); items.append(spring()) } else { items.append(yields(label(w.line, Fonts.pt(13), "tx2"))) }
+        // In its own worktree: its folder's name (DeskWorktree.swift); the detail says the rest.
+        if let wt = w.ownWorktree, wt["state"] as? String == "open", let name = wt["name"] as? String {
+            let f = DK.small(name, "tx3", 12)
+            f.toolTip = runsIn(w)
+            f.lineBreakMode = .byTruncatingMiddle
+            f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            items.append(f)
+        }
         if let at = w.startedAt { items.append(DK.small(When.ago(at), "tx3", 12)) }
         let m = w.raw["model"] as? [String: Any]
         items.append(fixedLabel((m?["short"] as? String) ?? w.modelShort ?? "", Fonts.pt(12, .semibold), "tx3"))
@@ -1741,20 +1755,25 @@ final class DeskView: Box {
                 for p in proofs { items.append(DK.text(p, 12, "tx2")) }
             }
             items.append(DK.text(w.line, 12.5, "tx2"))
-            if let b = w.worktreeBranch { items.append(DK.small(t("desk.worktree", ["branch": b]), "tx3", 12)) }
+            // Its own worktree (DeskWorktree.swift): where it runs, what its Accept merged, a refusal; else as before.
+            if w.ownWorktree != nil { items += worktreeLines(w) }
+            else if let b = w.worktreeBranch { items.append(DK.small(t("desk.worktree", ["branch": b]), "tx3", 12)) }
             // Its checker (docs/CHECKER.md step 3): running, its line and budget bar; ended, what it spent.
             if let line = checkerLine(w) { items.append(line) }
             else if let ck = w.checker, ["done", "over", "stopped", "failed"].contains(ck["state"] as? String ?? "") {
                 items.append(DK.small(t("desk.checkerLastRun", ["min": "\((ck["minutes"] as? NSNumber)?.intValue ?? 0)", "tokens": DeskView.tok(ck["tokens"]), "model": ck["modelName"] as? String ?? ""]) + ((ck["reason"] as? String).map { ": \($0)" } ?? ""), "tx3", 12))
             }
             items.append(DK.filler())
+            // Roll back or Remove its worktree, said in words before it runs.
+            if let c = confirmBox(w) { items.append(c) }
             var foot: [NSView?] = []
             if w.state == "accepted" {
                 foot.append(DK.small(t("desk.acceptedAt", ["time": When.clock(w.acceptedAt)]), "ok", 12.5, .semibold))
-                let re = DK.button(t("desk.reopen"), .normal, big: false) { [weak self] in self?.reopen(w) }
-                buttons["reopen:\(w.id)"] = re
-                foot.append(re)
-            } else { foot.append(acceptButton(w)) }
+                foot.append(undoButton(w))
+            } else {
+                foot.append(acceptButton(w))
+                if let rm = removeButton(w) { foot.append(rm) }
+            }
             // Check now: with the checker on, a separate session proves its checks at its last commit.
             if st.checkerOn, w.state != "accepted", !w.checking {
                 let now = DK.button(t("desk.checkNow"), .normal, big: false) { [weak self] in self?.checkNow(w) }
@@ -2627,10 +2646,12 @@ final class DeskView: Box {
     }
 
     func reopen(_ w: HubWork) {
-        guard let h = host else { return }
+        guard let h = host, !busy.contains("reopen:\(w.id)") else { return }
+        busy.insert("reopen:\(w.id)")
         log.append("reopen \(w.id)")
         h.hub.post("/api/works/reopen", ["id": w.id]) { [weak self] code, j in
-            if code == 200 { self?.log.append("reopened \(w.id)") } else { self?.host?.toast(j["error"] as? String ?? "\(code)") }
+            self?.busy.remove("reopen:\(w.id)")
+            if code == 200 { self?.log.append("reopened \(w.id)") } else { self?.log.append("reopen \(w.id) refused \(code)"); self?.host?.toast(j["error"] as? String ?? "\(code)") }
         }
     }
 }
