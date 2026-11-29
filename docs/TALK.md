@@ -191,7 +191,23 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   `hub/server/person.mjs` and `hub/docs/PERSON.md`: the rows.
 - `daemon/cmd/ravenryd/talk.go` (new): `ravenry talk note|desk`.
 - `apps/macos/Sources/RavenryMac/DeskTalk.swift` (new, from the picture's
-  TalkPageA): the page; `Desk.swift`: the Talk row, the page in place of the
-  main column; `Hub.swift`: the state.
+  TalkPageA): the page, reading state.talk as sent; `Desk.swift`: the Talk
+  row, the page in place of the main column (showTalk, buildTalk);
+  `shared/strings/en.json`: the talk.* words.
 - Tests: `hub/tools/talk-test.mjs` with `hub/tools/fake-talk-lead.mjs` (no
-  model ever runs); the Mac's `--screen desk` Talk checks.
+  model ever runs); the Mac's `--screen desk` Talk checks
+  (`SelfTestDeskTalk.swift`, the lead scripted by
+  `apps/macos/scripts/talk-fixture.mjs`).
+
+## What was built and measured (2026-11-29)
+
+- Everything above, on the Mac and the hub. One real turn on Claude Code,
+  Sonnet: the reply came back in 7 s as "Sonnet 5.5", the lead's own
+  `ravenry talk note open` was taken through the allowed Bash list and the
+  sandbox, and End talk removed its transcript file (Claude Code leaves an
+  empty `memory` folder beside it).
+- The message box says "Work keeps running while you talk." The picture's
+  "its calls wait until you pause" is left out: nothing holds calls back
+  while the person talks, and the words would promise it.
+- Codex, OpenCode and Antigravity CLI as the lead: built from their own
+  --help and the checker's measurements, not run live.
