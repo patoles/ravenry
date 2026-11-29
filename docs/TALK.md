@@ -1,0 +1,192 @@
+# Talk (phase 3 design note, 2026-11-29)
+
+The person's direction (docs/DIRECTION.md in the ravenry repo): "Talk. A lead
+you converse with, which does no work itself and shows which model answers.
+What comes out of it (decided, new work, still open) is kept; the thread is
+not. Exploratory work lives here, and can become a piece of work with no
+done-when yet." Phase 3: "Talk as its own surface, with the extraction
+column."
+
+The person's pick (2026-11-29), verbatim: "Talk on the Mac is picture A: its
+own Desk page, the projects column kept on the left, the conversation in
+bubbles per sender with each reply's model, and Came out of this on the right
+(Decided, Became work, Still open, Who is on what)". The picture:
+docs/design/talk1/A.png in the ravenry repo.
+
+Measure: the person uses it daily. Every Talk action is answerable in place on
+the Mac (the phone next, on the same hub API), without the terminal.
+
+Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
+
+## What is there today
+
+- The checker's runner layer (hub/server/checkerrunners.mjs): which of Claude
+  Code, Codex, OpenCode and Antigravity CLI are on this Mac (`binOf`,
+  `installed`), each one's models (`modelsOf`, `modelSaid`), their print
+  modes, the person's config left out, and the sandbox-exec profile
+  (checker.mjs `sandboxProfile`).
+- The decisions ledger (hub/server/decisions.mjs): the person's own words,
+  which every agent follows. `ravenry decide` records them, marked as the
+  agent's.
+- Pieces of work (hub/server/works.mjs): a plan in a project's brief,
+  promoted. A plan whose done-when list is empty is a piece of work with no
+  done-when yet; it never turns ready by itself while a step is open.
+- The Desk's Talk row at the foot of the projects column, a placeholder
+  ("Talk ... later").
+
+## 1. The lead **[mine]**
+
+- A real assistant run by the hub through the checker's runner layer, on any
+  of the four, Claude Code by default. It does no work: it reads, thinks and
+  marks what comes out.
+- It runs in its own folder, `<RAVENRY_HOME>/talk/lead`, never a project's
+  tree. Read-only to everything that matters:
+  - Claude Code: `--permission-mode dontAsk`, tools Read, Glob, Grep and
+    only these Bash commands: `ravenry talk`, `ravenry decisions`; Edit,
+    Write, NotebookEdit and MultiEdit refused; the person's settings, hooks
+    and MCP servers left out (`--setting-sources project,local`,
+    `--strict-mcp-config`); the whole command in Ravenry's sandbox-exec,
+    which refuses writes to every project folder, the Ravenry data folder
+    (its own talk folder aside) and `~/.claude/settings.json` and
+    `CLAUDE.md`. Plan mode was the first idea; it holds back commands that
+    are not read-only, which `ravenry talk note` is not, so the lead could
+    not mark anything: dontAsk with that short list is the read-only
+    equivalent.
+  - Codex: `codex exec --json`, its own sandbox in workspace-write with the
+    talk folder its only writable root and the network on (so `ravenry
+    talk` reaches the hub on 127.0.0.1; read-only would cut it), the
+    person's config, rules and hooks left out, as the checker's.
+  - OpenCode: `opencode run --format json`, edit denied, folders outside its
+    own denied, web fetch denied, its config of the run's; Ravenry's
+    sandbox-exec.
+  - Antigravity CLI: `agy -p --output-format stream-json` with settings of
+    the run's (no file access outside its folder); Ravenry's sandbox-exec.
+- **Not the person.** Each turn's process starts with `RAVENRY_PANE=talk-<turn>`
+  in its environment. `ravenryd peer`, which judges every write that stands
+  for the person's decision (server/person.mjs), walks the caller's process
+  tree and finds that mark, so the lead and anything it starts are refused
+  every person-only route (an Accept, a decision added, a plan started),
+  exactly as an agent in a pane is. Reason: the hub starts the lead outside
+  every pane, and a process outside every pane counts as the person.
+- Its short system prompt: you are the lead; you do no work (no edits, no
+  builds, no sessions started); you can read the Desk (`ravenry talk desk`,
+  `ravenry decisions --all-projects`); you mark what comes out with `ravenry
+  talk note decided|work|open`; the person decides. The Desk's pieces of
+  work, with their states and models, go in the first turn.
+- It never records into the decisions ledger itself: `/api/decisions/record`
+  refuses a talk lead's process (403), whatever assistant it is.
+
+## 2. A turn **[mine]**
+
+- Each message the person sends is one print-mode turn of the assistant,
+  resumed on the same assistant session, its output structured (Claude Code
+  `stream-json`, Codex `--json`, OpenCode `--format json`, Antigravity
+  `stream-json`), never typed into a TUI:
+  - Claude Code: the first turn `--session-id <uuid>` (the hub picks it),
+    then `--resume <uuid>`. A model switch is `--model` on the next resume:
+    the same session, the whole talk in its context.
+  - Codex: `codex exec`, then `codex exec resume <thread>` (its
+    `thread.started` names it).
+  - OpenCode: `opencode run`, then `--session <id>` (its events name it).
+  - Antigravity CLI: `agy -p`, then `--conversation <id>`.
+  - A switch to another assistant starts a new session of it, given the
+    talk so far (the hub's copy of the thread) in its first prompt.
+- Every reply carries the model that answered, from the assistant's own
+  stream (Claude Code: each message's `message.model`, said "Opus 5.5" by
+  server/models.mjs), never the one asked for. When the stream names none,
+  the model asked for, said as the chip says it.
+- The first reply after a switch says "read the whole talk first" beside its
+  model: true of both kinds of switch.
+- One turn at a time; a message sent while a reply is coming is refused
+  (409, "Wait for its reply, or stop it"). Stop ends the turn.
+- The cap: 5 minutes per reply; a reply past it is stopped and says so.
+- The "Talking with <model>" chip (the page head) switches the model for the
+  next reply; a divider line records the switch in the thread: "You switched
+  to Fable 5.2 · 14:41". The lead's assistant and model are kept as the
+  setting for the next talk (`talkAssistant`, `talkModel` in the registry;
+  Claude Code, Opus by default). The models offered on Claude Code are its
+  aliases: Opus, Fable, Sonnet, Haiku; on another assistant, its own list.
+- Colours per model family, as in the picture: Opus #0A84FF, Fable #9D8CFF,
+  Sonnet #40C8E0 (dark; deeper in light), Haiku and others grey.
+
+## 3. What comes out **[mine]**
+
+- `ravenry talk note decided|work|open "TEXT" [--project NAME] [--title T]`,
+  from the lead's turn only: POST /api/talk/note, taken only with the
+  turn's token (RAVENRY_TALK_TOKEN, given to that turn's process alone) and,
+  when ravenryd can judge the caller, only from the turn's mark
+  (`talk-<turn>`). Refused from everywhere else (403), and between turns.
+- Each item is tied to the reply that produced it: "from Opus 5.5 at 14:33".
+- **Decided**: the talk's record. It does not go into the person's decisions
+  ledger by itself (the ledger holds the person's own words). "Save as a
+  decision" records it there with `ravenry decide` semantics (the words
+  verbatim, the project when the item names one), marked as saved from Talk;
+  the item then says "Saved as a decision".
+- **Work**: a piece of work in the existing works store with no done-when
+  yet: a plan written into the project's brief (its title, its goal the
+  lead's words, one Do step, no Done when lines), promoted with `how:
+  'talk'`. It is not started: nothing runs until the person starts it (Give
+  it a done-when, New work, or a session). `--project` is required; a project
+  with no brief is refused with why. On the Desk it is a Moving piece of work
+  like any other, with "no done-when yet".
+- **Open**: a question left open. "Keep talking about it" puts the item's
+  words into the message box.
+- The person can **edit** any item's words, **strike** it (struck items stay,
+  crossed out, until the talk ends; Bring it back), and **save** a Decided
+  one. An edited Work item renames nothing in the brief: its words are the
+  talk's record.
+
+## 4. The thread is not kept **[mine]**
+
+- The thread lives while the talk is open: in `<RAVENRY_HOME>/talk/talk.json`
+  (mode 0600) so a hub restart does not lose a talk in the middle, and
+  nowhere else of Ravenry's.
+- **End talk** (the page head) drops it: the hub's copy and, on Claude Code,
+  the lead's own transcript file (`~/.claude/projects/<its folder>/<session>.jsonl`).
+  Codex, OpenCode and Antigravity keep their own session records where they
+  always do; the hub does not reach into them.
+- The items stay. With no talk open, the Talk page's empty state lists the
+  past talks' outcomes, newest first, each talk by its day and time.
+- One talk at a time for now.
+
+## 5. Who is on what **[mine]**
+
+- The lead's model ("Talking with you"), then each piece of work moving now
+  with the model its live session runs, then the checker when it is on and
+  running ("Checker on ..."). Each row's model in its family's colour.
+
+## 6. What is left out **[mine]**
+
+- Plan usage: the hub has no real number for it, so no meter is drawn.
+- The phone: next, on the API below.
+
+## 7. The API
+
+- GET `/api/state` carries `talk` (as GET `/api/talk`):
+  `{ open, lead: { assistant, model, modelName, color }, models: [...],
+  assistants: [...], talk: { id, startedAt, messages: [...], turn }, items:
+  [...], past: [{ talk, startedAt, endedAt, items }], who: [...] }`.
+- POST `/api/talk/say` `{ text, pictures? }` (person): opens a talk when none
+  is, adds the message, starts the turn.
+- POST `/api/talk/model` `{ assistant?, model }` (person): the next reply's.
+- POST `/api/talk/stop` (person): stops the reply coming.
+- POST `/api/talk/end` (person): ends the talk.
+- POST `/api/talk/item` `{ id, action: edit|strike|keep|save, text? }`
+  (person).
+- POST `/api/talk/note` `{ kind, text, project?, title? }` (the lead's turn
+  only).
+- GET `/api/talk/desk`: the Desk as text, for the lead.
+
+## 8. Files
+
+- `hub/server/talk.mjs` (new): the store, the turn, the views, the notes.
+- `hub/server/talkrunners.mjs` (new): each assistant's lead command, on the
+  checker's runner layer.
+- `hub/server/index.mjs`: the routes, `talk` in the state;
+  `hub/server/person.mjs` and `hub/docs/PERSON.md`: the rows.
+- `daemon/cmd/ravenryd/talk.go` (new): `ravenry talk note|desk`.
+- `apps/macos/Sources/RavenryMac/DeskTalk.swift` (new, from the picture's
+  TalkPageA): the page; `Desk.swift`: the Talk row, the page in place of the
+  main column; `Hub.swift`: the state.
+- Tests: `hub/tools/talk-test.mjs` with `hub/tools/fake-talk-lead.mjs` (no
+  model ever runs); the Mac's `--screen desk` Talk checks.
