@@ -33,8 +33,9 @@ finished, the work committed, nothing running.
    `claude 'Read the Hand-off section of BRIEF.md and continue from it.'`.
    It does this once per hand-off: the marker records `resumeStartedAt`
    before cmux is asked for anything, so restarts and later ticks never open
-   a second tab. The old tab is never touched; it reads "Handed off" on the
-   board, not as a hand-back.
+   a second tab. The old session reads "Handed off" on the board, not as a
+   hand-back, and is ended once the fresh one has started (The old session,
+   below).
 
 **Ceiling.** Past the ceiling (70% unless changed) the hook's wording changes: do not start the next
 step, finish or safely stop the one in hand, commit (a work-in-progress
@@ -110,6 +111,47 @@ the next stop, and say so.
 
 The answer of `POST /api/handoff` carries `delivered` (`written`, `now` or `next stop`), `why` and `wait`
 when it waits, and `say`, the words every client shows.
+
+## The old session
+
+Once the fresh session has started, the old one ends and its tab closes
+(2026-11-29: an old session left open idled for ever, still listed as
+running, and kept its stray background shells alive). The hub does it
+(`server/handoffend.mjs` decides, `server/index.mjs endOldSessions` acts),
+for every assistant that hands off (Claude Code, Codex, OpenCode,
+Antigravity CLI), however the fresh session started (the board, or the old
+session itself):
+
+- **Started** means the fresh session has taken its first turn, by its hook
+  events: its prompt went in and its turn ended (a `Stop`), or it finished a
+  tool call in that turn (reading the hand-off is its first). Asked for a
+  terminal, or seen on screen, is not enough.
+- **At rest.** Never while the old session is mid-turn or shows a dialog,
+  and never over text typed in its prompt (Claude Code's own dim suggestion
+  does not count): it waits, and the card says what for ("The old session
+  closes once its prompt is empty...").
+- **Ending** is Move here's: SIGTERM to every process on the old session's
+  id, so the assistant saves its transcript and takes its child processes
+  with it, SIGKILL after 5 s only if one is still there; then its tab closes
+  (a Ravenry pane: every process left in it). Never the fresh session's tab
+  or process. A Reopen record is kept (Sessions, Recently closed).
+- **Never ended** when the fresh session did not start (`resumeError`, its
+  tab asking a question: the card says "This session stays open."), when it
+  takes no first turn within 10 minutes (`MC_FIRST_TURN_MS`) or ends before
+  one, or when the person went back to the old session (a prompt after its
+  hand-off was written). Those are kept as before, and the card says why:
+  "The old session stays open: ...". Hand-offs older than 6 hours are left
+  as they are.
+- **Once.** The marker records `oldEndingAt` before anything is signalled,
+  then `oldEndedAt` (with `oldEnded`: the pids, their signal, the tab, the
+  fresh session and its first turn) or `oldKeptAt` and `oldKeptWhy`. A
+  restart or a second board never acts on it again.
+- **On the board** the hand-off card reads "Handed off, ended. A fresh
+  session picked it up from BRIEF.md at 14:02, and the old one was closed.",
+  and the Hand-backs line adds "The old session was closed." The project
+  keeps saying it (`handoffRecent`) after the old session has left the board.
+- A test board ends only the sessions `MC_CLOSE_ALLOW` names, as Close idle
+  sessions does. `hub/tools/handoff-end-e2e.mjs` drives it.
 
 ## Where the hand-off lands
 
@@ -389,5 +431,5 @@ work without it.
   768 KB) is not seen; the 10 minutes still end the deferral.
 - A session at rest when its context crosses the line (or when "Hand off
   now" is pressed) waits for its next stop, which needs a message.
-- The fresh session reads the hand-off; the old tab stays open for the user
-  to close.
+- An old session whose tab Ravenry cannot read waits until it can; one on
+  another machine is ended by closing its Ravenry pane there.
