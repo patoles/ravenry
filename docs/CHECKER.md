@@ -1,4 +1,4 @@
-# The checker (phase 2 design note, 2026-11-29; steps 1 and 2 built)
+# The checker (phase 2 design note, 2026-11-29; steps 1 to 4 built)
 
 The person's direction (docs/DIRECTION.md in the ravenry repo): "Evidence comes
 from a checker, never from the worker. The done-when checks are frozen when
@@ -317,6 +317,98 @@ local install, the person's daily use before the next.
 - Mac: `apps/macos/Sources/RavenryMac/DeskProofs.swift`; phone:
   `hub/public/proof-view.js` and `proofs.css`; FEATURES.md DESK-014 and
   DESK-015.
+
+## What steps 3 and 4 built (2026-11-29)
+
+- **The setting** "Checker": off by default; the person turns it on in the
+  Mac's Settings (Hand-off tab, its Checker row, with the model) or the
+  phone's Settings (its Checker section). POST /api/settings/checker,
+  person-only; registry keys `checkerOn`, `checkerModel` (Sonnet by
+  default), `checkerMinutes` and `checkerTokens` (30 and 200000), and a
+  project's own `checkerModel` (from the Mac Desk's head: "Checker on
+  Sonnet" is a menu: its model for the project shown, or every project,
+  and Turn the checker off). Off, nothing starts a model run, a run left
+  is stopped, and everything of steps 1 and 2 holds as it was.
+- **When it starts** (`hub/server/checker.mjs`, each tick beside
+  works.finish): a piece of work ready by its worker's lines, not proven
+  by records at its commit, is queued once per commit; Check now (the
+  Mac's work detail, the phone's Working line) and Check again (one check,
+  from its proof opened large) queue one (POST /api/works/check,
+  person-only, with `stop` to stop one). One at a time; the others say
+  "Waits for the checker, N ahead". Commits only: changes not committed
+  (the brief and `.inbox/` aside, untracked files not counted) and it does
+  not start; the worker is told once per commit, "Commit your work; the
+  checker checks commits."
+- **Where it runs**: a shared clone of the commit
+  (`worktrees.checkout`: `git clone --shared --no-checkout` then a detached
+  checkout) in `<RAVENRY_HOME>/checks/<work>-<run>`, removed when the run
+  ends. Decided here: a clone, not `git worktree add`, because a linked
+  worktree shares the repository's branches and .git (a git command in it
+  could move the worker's branch, and the sandbox below would break git
+  there). The pane: a ravenryd pane labelled `ravenry.role=checker`,
+  `ravenry.work`, `ravenry.check` (the run), `ravenry.copy`, with
+  RAVENRY_HUB_URL (this hub), RAVENRY_CHECK_PORT (a free port, ten from
+  it); its session is listed with the piece of work as its checker (its
+  Trace lane), never as its worker (it never makes the work "working" and
+  never takes its words), and the board takes the copy's sessions as the
+  project's (never a project of its own).
+- **The command** (`hub/server/checkerrun.mjs` runs it in the pane):
+  `claude -p --output-format stream-json --verbose --model <model>
+  --permission-mode dontAsk --allowedTools Read,Glob,Grep,Bash
+  --disallowedTools Edit,Write,NotebookEdit,MultiEdit --strict-mcp-config
+  --setting-sources project,local --settings <run>/settings.json`, the
+  prompt on its standard input (a fresh context: the frozen checks, the
+  outcome and limits, the commit and its copy, the diff stat since the
+  work started, the project's own commands, how to record with `ravenry
+  proof`; never the worker's lines). The run's settings: `ravenry guard
+  --allow <copy> --deny <worker's folder> --deny <project folder> --deny
+  <RAVENRY_HOME>` as its PreToolUse hook, and the status hooks (no Stop
+  hook: no hand-off is asked of a checker). On macOS the whole command runs
+  in `sandbox-exec`: no process it starts may write the worker's folder,
+  the project's, the data folder (the proofs and the Accept ledger) or
+  `~/.claude/settings.json` and `CLAUDE.md`; its copy is allowed.
+- **The write guard**, three ways besides the tools: `ravenry guard`
+  (`daemon/cmd/ravenryd/guard.go`: refuses, exit 2, an edit tool on a file
+  or a Bash command run in or naming a path inside a denied folder outside
+  the copy), the sandbox, and the daemon (`daemon/internal/server/
+  checker.go`): from a checker's pane, typing, settling, leasing, closing,
+  restarting or overriding a pane it did not start is refused at once with
+  no drive checkpoint; it changes no `ravenry.*` label; a pane it starts is
+  a checker's too and starts inside its copy. Residue: a pane it starts
+  runs outside the sandbox (the daemon starts it); the guard still refuses
+  the command that names the worker's folder.
+- **The budget**: its runner counts each message's new input, cache
+  writes and output once (the context read again from the cache is not
+  counted) and the time, writes them to the run's status file (the Desk
+  shows them live), and stops the run past either cap ("the checker ran
+  out of its budget: 34k tokens of 20k"); the hub closes the pane two
+  minutes past the time as well. A run that ends writes, for each check it
+  said nothing on, an unproven record with why (`proofs.addUnproven`, kind
+  `none`): out of budget, stopped by the person, the setting turned off,
+  an error, or ended with no word; a check already proven at that commit
+  (by an earlier run or the person by hand) keeps its proof. Records from
+  its pane carry `by.run` and `by.model`.
+- **Ready needs the checker** (step 4, `works.mjs` finish and accept):
+  with it on, a check counts when its latest record is proven at the
+  commit the work is at (the checker's, or the person's by hand); the
+  worker's lines stay as `claimed` and each check's `claim`. States:
+  `checking` while its run waits or runs (each check it has not said yet
+  `checking: true`, counted once it says), `ready` when every check is
+  proven and no session of it works, `you` when a check it could not prove
+  waits on the person (in `asks`, with `why`), else `moving` ("The checker
+  failed 1 of 2: ..."). Accept is refused otherwise, saying which check and
+  why. Off, the same as before.
+- **The look** (picture C): Being checked after Ready to accept (Mac and
+  phone), "Checker on Sonnet" and "N checking" in the Mac Desk's head, "N
+  checking" in the phone's chips; the card's tiles ("taking it" in blue
+  with a turning ring), "N of M proven", its line "Sonnet, 7 min, 38k
+  tokens", its cap, Stop and its budget bar. Sent back (step 5) is not
+  drawn.
+- Code: `hub/server/checker.mjs`, `checkerrun.mjs`; tests
+  `hub/tools/checker-test.mjs` with `hub/tools/fake-checker-claude.mjs`
+  (no model ever runs in a test), the Mac's `SelfTestDeskChecker.swift`
+  with `apps/macos/scripts/checker-fixture.mjs`, the phone's
+  desk-web-check; docs/FEATURES.md DESK-016 and DESK-017.
 
 ## The person's decisions (decided 2026-11-29)
 

@@ -319,11 +319,43 @@ worker; only the person accepts.
   paired phone is the person; a program in a pane gets 403). The pictures
   and the output are read from GET /api/works/proof/picture and
   /api/works/proof/output, the person's only.
-- Nothing gates on proofs yet: Accept still follows the worker's lines
-  until the checker runs (CHECKER.md step 4). Being checked and Sent back
-  come with the running checker.
+- With the Checker setting off (the default), nothing gates on proofs:
+  Accept follows the worker's lines as before, and nothing below shows.
 - Code: `hub/public/proof-view.js` (the tiles, the call, the page),
   `proofs.css`, `app.js` (openDeskProof, deskProve, the photo's upload).
+
+### The checker on the phone
+
+The checker running (docs/CHECKER.md, phase 2 steps 3 and 4; the checker
+picture C; docs/FEATURES.md DESK-016 and DESK-017).
+
+- Settings (the menu's Settings) has a Checker section: its switch, off
+  by default ("Off: nothing starts a model run..."), and its model (Sonnet,
+  Opus, Haiku); on, the line says the model and the budget. POST
+  /api/settings/checker, the person's (a paired phone is the person). A
+  project's own model is set from the Mac Desk's head.
+- On, the count chips add "N checking" (blue) after "N to accept", and a
+  Being checked section follows Ready to accept: a card per piece of work
+  whose checker runs or waits, its project and title, "N of M proven", its
+  tiles ("taking it" in blue with a turning ring for a check it has not
+  said yet, else what it said), and its line: "Sonnet, 7 min, 38k tokens",
+  "cap 30 min, 200k", Stop, and the budget bar (the larger of the time and
+  the tokens spent); a run that waits says "Waits for the checker, 1
+  ahead". A tile opens its proof full screen as above, "taking it" in its
+  chip.
+- Under each piece of work in Working, Check now (POST /api/works/check);
+  in a proof opened full screen, Check again for that check alone.
+- A check its checker could not prove (its budget ran out, it was
+  stopped, it said unproven) is a call under Your calls, its band "Not
+  proven", the check, and "The checker could not prove it: <why>", with
+  Proven by me and Not right. A piece of work that needs the person only
+  for such a check stays listed in Working too, as on the Mac.
+- With it on, Ready to accept needs the checker's records (or the
+  person's word by hand); the worker's lines stay as what the worker says.
+- Code: `hub/public/proof-view.js` (checkingCard, checkerLineHtml, the
+  checking tile), `desk-view.js` (deskModel's checking, the chip, the
+  section, Check now), `app.js` (deskCheck, ckHtml, ckPaint, ckChange),
+  `proofs.css`.
 
 ### The connection
 
