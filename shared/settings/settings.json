@@ -25,5 +25,5 @@
   "themes": ["ravenry-dark", "solarized-dark", "dracula", "nord", "ravenry-light", "solarized-light", "github-light", "paper"],
   "defaultDarkTheme": "ravenry-dark",
   "defaultLightTheme": "ravenry-light",
-  "tabs": ["appearance", "behavior", "keys", "handoff", "skills"]
+  "tabs": ["appearance", "behavior", "keys", "handoff", "checker", "skills"]
 }

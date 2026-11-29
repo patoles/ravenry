@@ -1,12 +1,13 @@
 // The Settings window, as the Electron app draws it (apps/desktop/src/
 // settings/settings.ts and settings.css): 720 wide, the title and the tabs
-// (shared/settings/settings.json `tabs`: Appearance, Behavior, Hand-off,
-// Skills) on the window's colour, then a form of rows (the label at the
+// (shared/settings/settings.json `tabs`: Appearance, Behavior, Keys,
+// Hand-off, Checker, Skills) on the window's colour, then a form of rows (the label at the
 // right of a 170 column, the controls, a hint under them), its height
 // following the tab, its top kept where it is. Every control writes the
 // shared settings file (Settings.swift) and the window draws again from
 // what is saved. Hand-off (SettingsHandoff.swift): the hub's own settings
-// for every project. Skills: the Ravenry skill and its hooks per
+// for every project. Checker (SettingsChecker.swift): the hub's checker
+// setting, on or off and its model. Skills: the Ravenry skill and its hooks per
 // assistant, as the hub sends them (GET /api/setup/skills?ravenryd=,
 // skills.withHooks), read again every 3 s while the tab shows, so a setup
 // made elsewhere shows; Install, Remove and Set up posted to the hub.
@@ -49,6 +50,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     var ho = HandoffState()
     /// The Keys tab's state (SettingsKeys.swift).
     var keys = KeysState()
+    /// The Checker tab's state (SettingsChecker.swift).
+    var ck = CheckerState()
     private var poll: Timer?
 
     init(store: SettingsStore, hub: HubClient?, offscreen: Bool) {
@@ -78,6 +81,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         guard window.isVisible else { return }
         if tab == "skills" && busy == nil { readSkills() }
         if tab == "handoff" { readHandoff(quiet: true) }
+        if tab == "checker" { readChecker() }
     }
 
     /// Opens it on a tab (Cmd+, and the sidebar's Settings), or brings it to the front.
@@ -93,6 +97,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         }
         if self.tab == "skills" { readSkills() }
         if self.tab == "handoff" { readHandoff() }
+        if self.tab == "checker" { readChecker() }
     }
 
     func pick(_ t: String) {
@@ -103,14 +108,15 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         draw()
         if t == "skills" { readSkills() }
         if t == "handoff" { readHandoff() }
+        if t == "checker" { readChecker() }
     }
 
     // MARK: drawing
 
-    /// The tabs in shared/settings/settings.json's order.
+    /// The tabs in shared/settings/settings.json's order (Checker's name is the checker's own, ck.title).
     let tabs: [(String, String)] = {
-        let ids = SettingsStore.spec["tabs"] as? [String] ?? ["appearance", "behavior", "handoff", "skills"]
-        return ids.map { ($0, "set.\($0)") }
+        let ids = SettingsStore.spec["tabs"] as? [String] ?? ["appearance", "behavior", "handoff", "checker", "skills"]
+        return ids.map { ($0, $0 == "checker" ? "ck.title" : "set.\($0)") }
     }()
 
     func draw() {
@@ -120,7 +126,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let ed = window.firstResponder as? NSTextView
         let typing = ed.flatMap { e in (e.delegate as? NSView).flatMap { f in controls.first { f.isDescendant(of: $0.value) }.map { ($0.key, e.selectedRange()) } } }
         controls = [:]
-        titleLabel.stringValue = t("set.\(tab)")
+        titleLabel.stringValue = t(tabs.first { $0.0 == tab }?.1 ?? "set.\(tab)")
         window.title = titleLabel.stringValue
         // .sw-tb: the title centred, the tabs (92 wide, 7 round, --sel and --work when picked).
         head.subviews.forEach { $0.removeFromSuperview() }
@@ -151,7 +157,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                      line.bottomAnchor.constraint(equalTo: head.bottomAnchor), line.heightAnchor.constraint(equalToConstant: 1)])
         // .sw-b: 18 above, 28 at the sides, 22 below.
         body.subviews.forEach { $0.removeFromSuperview() }
-        let rows: [NSView] = tab == "appearance" ? appearance() : tab == "behavior" ? behavior() : tab == "keys" ? keysPane() : tab == "handoff" ? handoffPane() : skillsPane()
+        let rows: [NSView] = tab == "appearance" ? appearance() : tab == "behavior" ? behavior() : tab == "keys" ? keysPane() : tab == "handoff" ? handoffPane() : tab == "checker" ? checkerPane() : skillsPane()
         let st = vstack(rows, spacing: 0, insets: NSEdgeInsets(top: 18, left: 28, bottom: 22, right: 28))
         body.addSubview(st)
         let root = window.contentView!

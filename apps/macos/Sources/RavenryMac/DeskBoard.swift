@@ -40,7 +40,8 @@ extension Board {
                                phoneToo: false,
                                paneName: { [weak self] id in self.flatMap { $0.ws.paneInfo(id) != nil ? $0.ws.label(id).name : nil } })
             },
-            newWork: { [weak self] pid in self?.openNewWork(pid) })
+            newWork: { [weak self] pid in self?.openNewWork(pid) },
+            openSettings: { [weak self] tab in self?.openSettings(tab) })
         // Shown at the last quit: shown again (the person's own choice; a first launch opens the board as before).
         if prefs?.bool(forKey: "deskShown") == true { DispatchQueue.main.async { [weak self] in self?.showDesk(why: "as at the last quit") } }
     }

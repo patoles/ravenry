@@ -44,10 +44,6 @@ struct HandoffState {
     var repeats: [String: Any]?
     var repeatsBusy = false
     var repeatsErr = ""
-    /// The checker (GET /api/settings/checker, docs/CHECKER.md step 3): on, model, models, budget; a change on its way; why it failed.
-    var checker: [String: Any]?
-    var checkerBusy = false
-    var checkerErr = ""
 
     var on: Bool { cur?["handoffEnabled"] as? Bool ?? true }
     var line: Int { (cur?["handoffThreshold"] as? NSNumber)?.intValue ?? 50 }
@@ -79,12 +75,6 @@ extension SettingsWindow {
             guard let self, code == 200, !self.ho.repeatsBusy else { return }
             let same = self.ho.repeats.map { ($0 as NSDictionary).isEqual(to: j) } ?? false
             self.ho.repeats = j
-            if !same && self.tab == "handoff" { self.draw() }
-        }
-        hub.get("/api/settings/checker") { [weak self] code, j in
-            guard let self, code == 200, !self.ho.checkerBusy else { return }
-            let same = self.ho.checker.map { ($0 as NSDictionary).isEqual(to: j) } ?? false
-            self.ho.checker = j
             if !same && self.tab == "handoff" { self.draw() }
         }
         hub.get("/api/settings/handoff") { [weak self] code, j in
@@ -275,7 +265,6 @@ extension SettingsWindow {
         out.append(row(t("ho.codexModel"), [model], hint: t("ho.codexModelHint")))
         out.append(rootRow())
         out += repeatsRows()
-        out += checkerRows()
 
         // The foot: what the last change did.
         let foot: NSView
@@ -306,41 +295,6 @@ extension SettingsWindow {
         if !ho.repeatsErr.isEmpty { hint = t("rep.failed", ["why": ho.repeatsErr]) }
         out.append(row(t("rep.label"), [box], hint: hint, first: true))
         return out
-    }
-
-    /// The checker (docs/CHECKER.md step 3): off until turned on here or on the phone; on, a separate session proves each
-    /// piece of work's done-when checks once its worker ticks them, on the model picked, to its budget.
-    private func checkerRows() -> [NSView] {
-        var out: [NSView] = [sec(t("ck.title"), sub: t("ho.everyProject"), after: true)]
-        let ck = ho.checker
-        let on = ck?["on"] as? Bool ?? false
-        let box = CheckRow(t("ck.box"), on: on, enabled: ck != nil && !ho.checkerBusy) { [weak self] v in self?.checkerChange(["on": v]) }
-        controls["ck:on"] = box
-        let b = ck?["budget"] as? [String: Any] ?? [:]
-        let model = ck?["model"] as? String ?? "sonnet"
-        let name = ck?["modelName"] as? String ?? "Sonnet"
-        var hint = on ? t("ck.onHint", ["model": name, "min": "\((b["minutes"] as? NSNumber)?.intValue ?? 30)", "tokens": HandoffState.tok((b["tokens"] as? NSNumber)?.doubleValue ?? 200000)]) : t("ck.offHint")
-        if !ho.checkerErr.isEmpty { hint = t("ck.failed", ["why": ho.checkerErr]) }
-        out.append(row(t("ck.label"), [box], hint: hint, first: true))
-        let models = (ck?["models"] as? [[String: Any]] ?? []).compactMap { m -> (String, String)? in guard let id = m["id"] as? String, let n = m["name"] as? String else { return nil }; return (id, n) }
-        if !models.isEmpty {
-            let s = seg("ck:model", model, models, enabled: !ho.checkerBusy) { [weak self] v in self?.checkerChange(["model": v]) }
-            controls["ck:model"] = s
-            out.append(row(t("ck.model"), [s]))
-        }
-        return out
-    }
-
-    private func checkerChange(_ body: [String: Any]) {
-        guard let hub, !ho.checkerBusy else { return }
-        ho.checkerBusy = true; ho.checkerErr = ""
-        draw()
-        hub.post("/api/settings/checker", body) { [weak self] code, j in
-            guard let self else { return }
-            self.ho.checkerBusy = false
-            if code == 200 { self.ho.checker = j } else { self.ho.checkerErr = j["error"] as? String ?? "\(code)" }
-            self.draw()
-        }
     }
 
     private func repeatsChange(_ on: Bool) {

@@ -34,7 +34,7 @@ extension SelfTestBoard {
         func num(_ k: String) -> Int { (savedNow(k) as? NSNumber)?.intValue ?? -1 }
 
         // The tab is in the window's list, in the shared file's order, and keeps the window's top.
-        check("ho_tab_listed", sw.tabs.map { $0.0 } == ["appearance", "behavior", "keys", "handoff", "skills"] && sw.tabButtons["handoff"] != nil, sw.tabs.map { $0.0 }.joined(separator: ","))
+        check("ho_tab_listed", sw.tabs.map { $0.0 } == ["appearance", "behavior", "keys", "handoff", "checker", "skills"] && sw.tabButtons["handoff"] != nil, sw.tabs.map { $0.0 }.joined(separator: ","))
         let top0 = sw.window.frame.maxY
         tap(sw.tabButtons["handoff"])
         check("ho_tab_opens", sw.tab == "handoff" && sw.window.title == t("set.handoff"), sw.tab)
@@ -138,6 +138,22 @@ extension SelfTestBoard {
         check("ho_arrow_moves_tab", sw.tab == "keys" && sw.window.firstResponder === sw.tabButtons["keys"], sw.tab)
         let sq = squeezed(root)
         check("ho_no_squeezed_text", sq.isEmpty, sq.joined(separator: " | "))
+        // The checker is not on Hand-off: it has its own tab, Checker, beside it (SettingsChecker.swift).
+        tap(sw.tabButtons["handoff"])
+        _ = wait(4) { sw.ho.cur != nil }
+        check("ho_no_checker", sw.tab == "handoff" && sw.controls["ho:on"] != nil && sw.controls["ck:on"] == nil && sw.controls["ck:model"] == nil && !shows(root, t("ck.box")) && !shows(root, t("ck.offHint")),
+              "\(sw.tab) " + sw.controls.keys.filter { $0.hasPrefix("ck:") }.joined(separator: ","))
+        tap(sw.tabButtons["checker"])
+        let ckOn = { sw.controls["ck:on"] as? CheckRow }
+        check("ck_tab_opens", sw.tab == "checker" && sw.window.title == t("ck.title") && sw.tabButtons["checker"]?.accessibilityLabel() == t("ck.title"), "\(sw.tab) \(sw.window.title)")
+        let ck0 = hubGet("/api/settings/checker")
+        check("ck_tab_shows_setting", wait(8) { ckOn()?.enabled == true && ckOn()?.on == (ck0["on"] as? Bool ?? false) && sw.controls["ck:model"] != nil }
+              && shows(root, t("ck.box")) && shows(root, t("ck.model")) && (shows(root, t("ck.offHint")) || (ck0["on"] as? Bool == true)), "\(ck0) | " + texts(root).joined(separator: " | "))
+        check("ck_tab_no_handoff", sw.controls["ho:on"] == nil && sw.controls["rep:on"] == nil && !shows(root, t("ho.auto")))
+        settingsPictures("settings-checker")
+        let sqc = squeezed(root)
+        check("ck_no_squeezed_text", sqc.isEmpty, sqc.joined(separator: " | "))
+        tap(sw.tabButtons["handoff"])
         // Learn's Try it starts what Start them with says, in the last folder used on this Mac.
         let start: [String: Any] = ["assistants": [["kind": "claude", "found": true], ["kind": "codex", "found": true]], "folders": [["path": "/f/first"]]]
         let st = HubState(["assistants": ["startWith": "codex"], "projects": [["id": "p1", "name": "p1", "folder": "/f/p1"], ["id": "p2", "name": "p2", "folder": "/f/p2", "machine": "devbox"]]])

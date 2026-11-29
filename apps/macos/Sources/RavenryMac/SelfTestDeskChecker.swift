@@ -4,7 +4,7 @@
 // check at once and keeps running until it is stopped.
 //
 // - Off (the default): no Checker chip, no Being checked, no Check now.
-// - The person turns it on in Settings (the Hand-off tab's Checker row): the
+// - The person turns it on in Settings (the Checker tab; not on Hand-off): the
 //   hub's setting says on, Sonnet.
 // - The Desk's head says "Checker on Sonnet"; Check now in a piece of work's
 //   detail starts its checker: Being checked, "1 checking", its tiles (the
@@ -13,6 +13,7 @@
 // - Its model for one project from the head's menu: Opus, then back.
 // - Stop: the run ends, the check it did not prove is unproven with why, a
 //   call in Your calls; the one it proved stays proven.
+// - The head's menu's Checker settings... opens Settings on the Checker tab.
 // - Turned off from the head's menu: the Desk is as it was.
 
 import AppKit
@@ -27,14 +28,17 @@ extension SelfTestBoard {
         check("desk_checker_off_draws_nothing", hub.state?.checkerOn == false && d.rows["checkerChip"] == nil && !findLabel(d.main) { $0 == t("desk.beingChecked") } && d.buttons["checkNow:\(id)"] == nil,
               "on \(hub.state?.checkerOn ?? false)")
 
-        // On, from Settings.
-        board.openSettings("handoff")
+        // On, from Settings: its own tab, not Hand-off.
         let sw = board.settings
+        board.openSettings("handoff")
+        settle(0.4)
+        check("desk_checker_not_on_handoff", sw.tab == "handoff" && sw.controls["ck:on"] == nil && sw.controls["ck:model"] == nil, sw.controls.keys.filter { $0.hasPrefix("ck:") }.joined(separator: ","))
+        board.openSettings("checker")
         let row = { sw.controls["ck:on"] as? CheckRow }
-        check("desk_checker_setting_drawn_off", wait(8) { row()?.enabled == true && row()?.on == false }, "\(sw.ho.checker ?? [:])")
+        check("desk_checker_setting_drawn_off", sw.tab == "checker" && wait(8) { row()?.enabled == true && row()?.on == false }, "\(sw.ck.checker ?? [:])")
         sw.controls["ck:on"]?.scrollToVisible(sw.controls["ck:on"]?.bounds ?? .zero)
         row()?.press()
-        check("desk_checker_turned_on_in_settings", wait(8) { hub.state?.checkerOn == true && row()?.on == true }, "\(sw.ho.checker ?? [:]) \(sw.ho.checkerErr)")
+        check("desk_checker_turned_on_in_settings", sw.tab == "checker" && wait(8) { hub.state?.checkerOn == true && row()?.on == true }, "\(sw.ck.checker ?? [:]) \(sw.ck.err)")
         sw.controls["ck:model"]?.scrollToVisible(sw.controls["ck:model"]?.bounds ?? .zero)
         settingsPictures("settings-checker-on", widths: false)
         sw.window.orderOut(nil)
@@ -97,6 +101,15 @@ extension SelfTestBoard {
               d.rows["checkerChip"]?.accessibilityLabel() ?? "none")
         d.setChecker(["project": "notes-app", "projectModel": NSNull()], toast: "")
         check("desk_checker_model_back", wait(8) { hub.state?.project("notes-app")?.checkerOwn == false })
+        // Checker settings... in the head's menu: Settings on the Checker tab.
+        sw.show("handoff")
+        sw.window.orderOut(nil)
+        if let st = hub.state {
+            let m = d.checkerMenu(st)
+            if let i = m.items.firstIndex(where: { $0.title == t("desk.checkerMenuSettings") }) { m.performActionForItem(at: i) } else { check("desk_checker_menu_has_settings", false, m.items.map(\.title).joined(separator: ",")) }
+        }
+        check("desk_checker_menu_opens_checker_tab", wait(5) { sw.window.isVisible && sw.tab == "checker" && row() != nil } && d.log.last == "checker settings", "\(sw.tab) \(d.log.suffix(2))")
+        sw.window.orderOut(nil)
         d.show(project: nil)
         settle(0.5)
 

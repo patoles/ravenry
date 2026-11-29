@@ -146,7 +146,7 @@ extension SelfTestBoard {
         // SET-018: Settings, Keys.
         board.openSettings("keys")
         let sw = board.settings
-        check("keys_tab_opens", wait(3) { sw.window.isVisible && sw.tab == "keys" } && sw.tabs.map { $0.0 } == ["appearance", "behavior", "keys", "handoff", "skills"], "\(sw.tab) \(sw.tabs.map { $0.0 })")
+        check("keys_tab_opens", wait(3) { sw.window.isVisible && sw.tab == "keys" } && sw.tabs.map { $0.0 } == ["appearance", "behavior", "keys", "handoff", "checker", "skills"], "\(sw.tab) \(sw.tabs.map { $0.0 })")
         check("keys_lists_menus_and_board", ["newShell", "splitRight", "copy", "find", "nextTab", "minimize", "learn", "quit", "palette", "answerTop", "handOffNow", "newPlan", "revive", "newProject"].allSatisfy { sw.controls["key:\($0)"] != nil }
               && sw.controls["key:tab1"] == nil && sw.controls["key:npmBack"] == nil, sw.controls.keys.filter { $0.hasPrefix("key:") }.count.description)
 

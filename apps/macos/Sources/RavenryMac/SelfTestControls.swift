@@ -172,7 +172,7 @@ extension SelfTestBoard {
             ("alerts", { clean(); self.board.openAlerts(); _ = self.wait(4) { self.board.alerts.setup != nil }; return self.board.alerts }),
             ("learn", { clean(); self.board.openLearn(); _ = self.wait(3) { self.board.learn.cardViews.count > 0 }; return self.board.learn }),
             ("machines", { clean(); self.board.openMachines(); _ = self.wait(4) { self.board.machines.loaded }; return self.board.machines }),
-        ] + sessionAndPages(clean) + ["appearance", "behavior", "handoff", "skills"].map { tab in
+        ] + sessionAndPages(clean) + ["appearance", "behavior", "handoff", "checker", "skills"].map { tab in
             ("settings \(tab)", { clean(); self.board.toTerminal(); self.board.menuSettings(nil); _ = self.wait(3) { sw.window.isVisible }
                 sw.tabButtons[tab]?.press(); self.settle(0.5); return sw.window.contentView })
         } + moreScreens(clean)

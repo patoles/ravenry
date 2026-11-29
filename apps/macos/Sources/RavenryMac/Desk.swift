@@ -63,6 +63,8 @@ struct DeskHost {
     var cardCtx: () -> CardCtx?
     /// New work (NewWork.swift).
     var newWork: (String?) -> Void
+    /// Settings on a tab (the checker's menu: "checker").
+    var openSettings: (String) -> Void
 }
 
 // MARK: small pieces in Ravenry's style (the pictures' D2)

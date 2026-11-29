@@ -571,7 +571,7 @@ extension DeskView {
         }
     }
 
-    /// The checker's menu on the Desk's head: its model for the project shown (or every project), and turn it off.
+    /// The checker's menu on the Desk's head: its model for the project shown (or every project), turn it off, and its Settings tab.
     func checkerMenu(_ st: HubState) -> NSMenu {
         let m = NSMenu()
         let ck = st.checker ?? [:]
@@ -589,6 +589,7 @@ extension DeskView {
         }
         m.addItem(.separator())
         m.addItem(MenuAction.item(t("desk.checkerMenuTurnOff")) { [weak self] in self?.setChecker(["on": false], toast: t("desk.checkerTurnedOff")) })
+        m.addItem(MenuAction.item(t("desk.checkerMenuSettings")) { [weak self] in self?.log.append("checker settings"); self?.host?.openSettings("checker") })
         return m
     }
 

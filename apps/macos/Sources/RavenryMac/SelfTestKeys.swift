@@ -162,7 +162,7 @@ extension SelfTestBoard {
         board.menuSettings(nil)
         _ = wait(3) { sw.window.isVisible }
         var set = (checked: 0, bad: [String]())
-        for tab in ["appearance", "behavior", "handoff", "skills"] {
+        for tab in ["appearance", "behavior", "handoff", "checker", "skills"] {
             (sw.tabButtons[tab] as TapBox?)?.press()
             settle(0.6)
             let r = ringFailures(sw.window, sw.window.contentView!, "settings \(tab)")
