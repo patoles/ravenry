@@ -11,6 +11,8 @@
 // approve` of a harmless command. paper-boat's checker pane fails its test
 // check again when asked (again(k)), and paper-boat's pane plays Claude Code
 // at its prompt once asked (claudeOn()), for the rounds back to its worker.
+// Talk's lead is the Mac's scripted stand-in (macos/scripts/talk-fixture.mjs):
+// each of the person's three messages gets its reply and its marks.
 // Everything lives in a throwaway HOME in
 // the system's temp folder; nothing real is read or touched, and nothing
 // opens a window.
@@ -27,6 +29,7 @@ import { deskPrepare, deskPrompts, deskTyped, DESK_SESSIONS } from '../../macos/
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 import { deskProofs, deskProofAgain } from '../../macos/scripts/proofs-fixture.mjs';
 import { checkerStandIn, checkerRepo } from '../../macos/scripts/checker-fixture.mjs';
+import { talkStandIn } from '../../macos/scripts/talk-fixture.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -83,10 +86,12 @@ export async function startDeskBoard(WORK) {
   const standin = await freePort();
   // The checker's Claude Code (checker-fixture.mjs): a stand-in that never calls a model.
   const ck = checkerStandIn(WORK, BIN);
+  // Talk's lead (docs/TALK.md): the Mac's scripted stand-in for Claude Code (talk-fixture.mjs), never a model.
+  const tl = talkStandIn(WORK);
   const hub = await startDemoHub({
     dir: path.join(WORK, 'board'), port: await freePort(), runtime: RT,
     panes: ['paper-boat', 'garden-planner'], more: DESK_SESSIONS, prepare: (a) => { deskPrepare(a); traceLocal(a); },
-    env: { MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: BIN, RAVENRY_STATE_DIR: path.join(WORK, 'hub-state'), RAVENRY_HUB_NAME: 'MacBook Pro', LANG: 'en_US.UTF-8', ...phoneEnv(standin), ...ck.env },
+    env: { MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: BIN, RAVENRY_STATE_DIR: path.join(WORK, 'hub-state'), RAVENRY_HUB_NAME: 'MacBook Pro', LANG: 'en_US.UTF-8', ...phoneEnv(standin), ...ck.env, ...tl.env },
   });
   // What the board types lands in the fake cmux (deskTyped); the sessions do not answer back, so each call stays as answered.
   const sf = deskPrompts(hub);

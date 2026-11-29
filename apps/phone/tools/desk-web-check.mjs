@@ -107,10 +107,19 @@
 //   check, Not a real failure; a note reaches the worker; round 2; then the
 //   person's call in Your calls, nothing typed; Send back again with a note
 //   from the card; failed again, Drop this check: a grey tile.
+// - Talk (the talk1 phone picture C, docs/PHONE.md "Talk on the phone";
+//   desk-talk-check.mjs, which runs on its own too): the Talk row under the
+//   chips, opened on Came out of this, a tap and a swipe to the talk, an
+//   item's reply link landing on its reply ringed, say, the model, Stop,
+//   Keep talking about it, Save as a decision, Edit, Strike, Bring it back,
+//   Start it and End talk each posting their route, nothing cut at 412 and
+//   360, each tab's end --dk-end over its box or the bottom bar.
 // Pictures in OUT: the Desk at 412 (its screens, top to bottom), answered,
 // accepted, the chat, unfolded at 750 and 690; Trace at 412: its top, a
 // call opened, its foot; Live screen at 412: a cmux tab's, a long
-// session's at now, scrolled up, its Keys.
+// session's at now, scrolled up, its Keys; Talk at 412 and 360: the Desk's row,
+// Came out of this (its top and its end), the talk at a reply an item opened and
+// at its end; at 360 the items answered and End talk asked.
 import { guardSpawns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -121,6 +130,7 @@ import { lanAddress, phoneProxy, phoneFetch } from '../../../hub/tools/as-phone.
 import { startDeskBoard, writeTraceFixture, writeLongTranscript, PICK, ASK, LIVE_SCREEN } from './desk-board.mjs';
 import { landing } from '../src/landing.ts';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
+import { talkChecks } from './desk-talk-check.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1461,6 +1471,9 @@ try {
     await post('/api/settings/checker', { on: false });
     await c.close();
   }
+  // ---------------------------------------------------------------- Talk (docs/PHONE.md "Talk on the phone")
+  // Last: the talk makes a piece of work in reel-maker and Start it types into its session (desk-talk-check.mjs).
+  await talkChecks({ board, ctx: (w, h) => ctx(w, h), url: (hash) => `${PH}/?k=${encodeURIComponent(KEY)}${hash}`, check, shot });
   await c412.close();
 } catch (e) {
   check('ran_to_the_end', false, e.stack || e.message);
