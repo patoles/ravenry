@@ -1493,10 +1493,11 @@ try {
     const said = await p.evaluate((x) => { const e = document.querySelector(x); const pr = e.querySelector('.dk-prov'); return { tiles: [...e.querySelectorAll('.pf-tile')].map((t) => [t.className.replace('pf-tile ', ''), (t.querySelector('.pf-big') || {}).textContent]), prov: pr && pr.textContent, quiet: !!pr && pr.classList.contains('tk') }; }, card);
     check('wt_tile_says_ticked_not_no_proof', said.tiles.length === 1 && said.tiles[0][0] === 'st-claimed' && said.tiles[0][1] === T('desk.proofStateClaimed'), JSON.stringify(said.tiles));
     check('wt_count_says_ticked_not_proven', said.prov === T('desk.ticked', { n: 1, of: 1 }) && said.quiet, JSON.stringify(said));
-    // Every Ready card: its count as its tiles say it, never "all proven" while a tile is not proven.
+    // Every Ready card: its count as its tiles say it, never "all proven" while a tile that counts is not proven (a
+    // dropped check no longer counts).
     const ready = ((await hub.state()).works || []).filter((x) => x.state === 'ready' && x.total);
     const counts = await p.evaluate(() => [...document.querySelectorAll('#dk article.dk-acc:not(.ck-card)')].map((e) => ({ id: e.dataset.dkWork, prov: (e.querySelector('.dk-prov') || {}).textContent, tiles: [...e.querySelectorAll('.pf-tile')].map((t) => (t.className.match(/st-(\w+)/) || [])[1]) })));
-    const disagree = counts.filter((x) => { const w = ready.find((r) => r.id === x.id); return w && (x.prov !== countOf(w, T).words || (x.tiles.some((s) => s !== 'proven') && x.prov === T('desk.proven', { n: w.total, of: w.total }))); });
+    const disagree = counts.filter((x) => { const w = ready.find((r) => r.id === x.id); return w && (x.prov !== countOf(w, T).words || (x.tiles.some((s) => s !== 'proven' && s !== 'dropped') && x.prov === T('desk.proven', { n: w.total, of: w.total }))); });
     check('desk_counts_agree_with_tiles', counts.length > 0 && !disagree.length, JSON.stringify(disagree.length ? disagree : counts));
     await shot(p, 'wt-412-ready');
     {
