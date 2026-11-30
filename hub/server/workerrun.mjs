@@ -62,6 +62,11 @@ export function sockPath(dir) {
 const SOCK = DIR ? sockPath(DIR) : null;
 const ROTATE = 20 * 1024 * 1024;
 const NAME = opts.name || 'Claude Code';
+// The person's own account names, which their claude needs to find their own sign-in (macOS's keychain item is the
+// account's: with no USER it says "Not logged in"); a pane started with a short environment may lack them. Nothing
+// else of the environment is changed, and no credential is ever read or passed.
+const ME = (() => { try { return os.userInfo().username; } catch { return null; } })();
+const ENV = { ...process.env, ...(!process.env.USER && ME ? { USER: ME } : {}), ...(!process.env.LOGNAME && ME ? { LOGNAME: ME } : {}) };
 
 // ------------------------------------------------------------ the state
 
@@ -145,7 +150,7 @@ function startStream({ resume, prompt = null }) {
   st.drive = 'cards';
   st.request = null;
   write();
-  child = spawn(BIN, claudeArgs(resume), { stdio: ['pipe', 'pipe', 'pipe'], env: process.env });
+  child = spawn(BIN, claudeArgs(resume), { stdio: ['pipe', 'pipe', 'pipe'], env: ENV });
   st.child = child.pid || null;
   child.stdin.on('error', () => {});
   child.on('error', (e) => { st.state = 'failed'; st.error = `${NAME} did not start: ${e.message}`; say('Error', st.error, C.bad); write(); });
@@ -174,10 +179,11 @@ function startStream({ resume, prompt = null }) {
     if (st.request) { st.request = null; }
     if (takingOver) return; // the TUI comes next
     if (ending) return;
-    st.state = 'ended';
-    st.error = code === 0 ? null : `${NAME} stopped (${code == null ? sig : `exit ${code}`}).`;
-    st.endedAt = new Date().toISOString();
-    say('Ended', st.error || `${NAME} ended.`, code === 0 ? C.dim : C.bad);
+    // It ended by itself (a sign-in it lacks, a crash): the runner stays, says why on the Desk, and the next words sent
+    // start it again on the same session; Open in terminal gives the person its own terminal to put it right.
+    st.state = 'stopped';
+    st.error = st.error || (code === 0 ? `${NAME} stopped.` : `${NAME} stopped (${code == null ? sig : `exit ${code}`}).`);
+    say('Ended', `${st.error} Write to it on the Desk to start it again, or press T for its terminal.`, C.bad);
     write();
   });
   send({ type: 'control_request', request_id: `init-${Date.now()}`, request: { subtype: 'initialize' } });
@@ -215,7 +221,8 @@ function onEvent(e) {
   if (e.type === 'assistant' && e.message) {
     if (!st.working) { st.working = true; st.turnAt = new Date().toISOString(); }
     st.state = st.request ? 'asking' : 'working';
-    if (e.message.model) st.model = e.message.model;
+    // A message the CLI made itself (an error it says) names a model of its own ("<synthetic>"): not the worker's.
+    if (e.message.model && !String(e.message.model).startsWith('<')) st.model = e.message.model;
     for (const c of e.message.content || []) {
       if (c.type === 'text' && c.text && c.text.trim()) {
         st.said = { text: one(c.text, 600), at: new Date().toISOString() };
@@ -348,7 +355,7 @@ async function takeover() {
   write();
   process.stdout.write(`\n${col(C.dim, `${clock()}  Its terminal, on the same session. Quit it (or Back to cards on the Desk) to give it back to the cards.`)}\n\n`);
   keys(false);
-  tui = spawn(BIN, tuiArgs(st.session), { stdio: 'inherit', env: process.env });
+  tui = spawn(BIN, tuiArgs(st.session), { stdio: 'inherit', env: ENV });
   st.child = tui.pid || null;
   write();
   const me = tui;
@@ -359,7 +366,9 @@ async function takeover() {
     takingOver = false;
     if (ending) return;
     st.handbackAt = new Date().toISOString();
-    process.stdout.write(`\n`);
+    // Its terminal's screen goes; the log starts again under its head.
+    process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
+    head();
     st.drive = 'cards';
     keys(true);
     say('Back', `Back to cards: ${NAME} goes on here, on the same session.`, C.ok);
@@ -420,7 +429,8 @@ function onRequest(q) {
     const text = typeof q.text === 'string' ? q.text : '';
     if (!text.trim()) return { ok: false, error: 'Nothing to say.' };
     if (st.drive !== 'cards') return { ok: false, error: 'Its terminal is open: type there, or give it back to the cards first.' };
-    if (!child) return { ok: false, error: `${NAME} is not running.` };
+    // Stopped by itself: the person's words start it again on the same session.
+    if (!child) { st.error = null; startStream({ resume: true, prompt: text }); return { ok: true, delivered: 'now', restarted: true }; }
     if (st.request) { waiting.push(text); st.queued = waiting.length; say('You', `${one(text, 300)} ${col(C.dim, '(sent once the card is answered)')}`, C.you); write(); return { ok: true, delivered: 'after the card', queued: true }; }
     const was = st.working;
     sayNow(text, q.by || 'you');
@@ -464,6 +474,12 @@ function listen() {
 
 // ------------------------------------------------------------ start
 
+/** The log's head: what this pane is and how to take it over. */
+function head() {
+  process.stdout.write(`${bold(C.said, NAME)} ${col(C.dim, 'on cards: its permission requests come to your Desk and your phone as cards.')}\n`);
+  process.stdout.write(`${col(C.dim, 'Press T here, or Open in terminal on the Desk, for its own terminal on the same session.')}\n\n`);
+}
+
 function end(sig) {
   if (ending) return;
   ending = true;
@@ -486,8 +502,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(im
   let prompt = null;
   try { if (opts.prompt) prompt = fs.readFileSync(opts.prompt, 'utf8').trim() || null; } catch { prompt = null; }
   if (tty) process.stdout.write(`\x1b]0;${NAME}: cards\x07`);
-  process.stdout.write(`${bold(C.said, NAME)} ${col(C.dim, 'on cards: its permission requests come to your Desk and your phone as cards.')}\n`);
-  process.stdout.write(`${col(C.dim, 'Press T here, or Open in terminal on the Desk, for its own terminal on the same session.')}\n\n`);
+  head();
   listen();
   keys(true);
   startStream({ resume: !!opts.resume, prompt });

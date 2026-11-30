@@ -21,6 +21,9 @@
 //   - a message that says "tests slowly": a Bash call of the tests its
 //     settings allow (no card), running FAKE_STREAM_SLOW_MS (20 s) or until
 //     an interrupt, then "Nine of twelve chords come out right so far.";
+//   - a message that says "signed out": the words and the error result the
+//     real one gives with no sign-in ("Not logged in · Please run /login");
+//   - "crash now": it exits 3 at once;
 //   - any other message: "Heard: <the words>.", a result;
 //   - stdin closed: it exits 0.
 // Run as a TUI (`--resume <id>` with no -p): a prompt box the screen readers
@@ -215,12 +218,16 @@ function printMode() {
     const text = queue.shift();
     transcript({ type: 'user', message: { role: 'user', content: text } });
     hook('UserPromptSubmit');
-    const kind = /count slowly/i.test(text) ? 'count' : /tests slowly/i.test(text) ? 'slow' : (turn === 0 && !RESUMED) || /probe/i.test(text) ? 'perm' : 'heard';
+    // "crash now": it ends at once, exit 3, as a crash would.
+    if (/crash now/i.test(text)) { log({ crashed: true }); process.exit(3); }
+    const kind = /signed out/i.test(text) ? 'out' : /count slowly/i.test(text) ? 'count' : /tests slowly/i.test(text) ? 'slow' : (turn === 0 && !RESUMED) || /probe/i.test(text) ? 'perm' : 'heard';
     busy = { kind, stop: null };
     try {
       if (kind === 'count') await countTurn();
       else if (kind === 'perm') await permTurn();
       else if (kind === 'slow') await slowTurn();
+      // As the real one answers with no sign-in (measured 2026-11-30 with no USER): its words and an error result.
+      else if (kind === 'out') { ++turn; const m = run1.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'text')); out({ ...m, message: { ...m.message, model: '<synthetic>', content: [{ type: 'text', text: 'Not logged in · Please run /login' }] } }); out({ ...run1[run1.length - 1], is_error: true, subtype: 'success', result: 'Not logged in · Please run /login' }); }
       else await heardTurn(text);
     } finally {
       busy = null;

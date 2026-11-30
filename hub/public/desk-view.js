@@ -710,7 +710,8 @@ export function streamLine(w, o, { open }) {
   const chip = `<span class="dk-chip ${cards ? 'cards' : 'term'}">${cards ? KI.cards : KI.term}${esc(t(cards ? 'desk.chipCards' : 'desk.chipTerminal'))}</span>`;
   const n = st.now || {};
   const secs = n.at && !n.rest ? Math.max(0, Math.round(((o.now || Date.now()) - Date.parse(n.at)) / 1000)) : null;
-  const nowHtml = cards
+  // What went wrong, said by its stream (a sign-in it lacks, a stop by itself), in place of its Now line.
+  const nowHtml = cards && st.error ? `<span class="l3 serr">${esc(st.error)}</span>` : cards
     ? `<span class="l3 snow">${n.text ? `<span class="dot"></span><span class="nw">${n.verb && n.code ? `${esc(n.verb)} <code>${esc(n.code)}</code>` : esc(n.text)}</span>${secs != null && secs < 3600 ? `<span class="sec">${esc(secs < 60 ? `${secs} s` : `${Math.round(secs / 60)} min`)}</span>` : ''}` : `<span class="nw">${esc(t('desk.nowWorking'))}</span>`}</span>`
     : `<span class="l3 took">${esc(t('desk.tookOver', { time: hhmm(st.since) }))}</span>`;
   const busy = o.busy && o.busy.has(`stream:${w.id}`);

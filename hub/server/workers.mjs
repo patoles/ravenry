@@ -202,6 +202,8 @@ export function overlay(s) {
   if (!s.sessionId) s.sessionId = st.session || rec.session;
   if (st.drive !== 'cards') return s;
   s.live = true;
+  // What it said went wrong (a sign-in it lacks, a stop by itself), for the Desk to say in place of its Now line.
+  if (st.error) s.stream.error = String(st.error).slice(0, 300);
   if (st.now && st.now.text) s.stream.now = { text: st.now.text, verb: st.now.verb || '', code: st.now.code || '', tool: st.now.tool || null, at: st.now.at || null, asks: !!st.now.asks, rest: !!st.now.rest };
   const prev = s.st || {};
   if (st.working || st.state === 'starting' || st.state === 'asking') {

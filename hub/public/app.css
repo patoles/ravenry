@@ -1621,6 +1621,7 @@ body.iph-on{overflow:hidden}
 .dk-mv .l3.snow code{font:13px/1.4 ui-monospace,'SF Mono',Menlo,monospace;color:var(--work)}
 .dk-mv .l3.snow .sec{flex:none;color:var(--tx2);font-weight:400}
 .dk-mv .l3.took{color:var(--tx);font-size:13.5px}
+.dk-mv .l3.serr{color:var(--bad);font-size:13.5px;font-weight:500}
 .dk-stream{display:flex;flex-direction:column;border-top:1px solid var(--sep)}
 .dk-stream:first-child{border-top:0}
 .dk-stream .dk-mv{border-top:0}

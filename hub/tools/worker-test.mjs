@@ -116,6 +116,23 @@ check('nothing was typed into its pane', !typedInPane || !(typedInPane.inputs ||
 const cs = await post('/api/send', { projectId: 'chord-lab', surfaceId: sf, text: 'From the chat too' });
 check('the chat\'s send goes through the stream as well', cs.status === 200 && cs.body.via === 'stream' && !!(await until(async () => flog().find((x) => x.got && x.got.type === 'user' && x.got.message.content === 'From the chat too'))), JSON.stringify(cs));
 
+// ------------------------------------------------------------ an error the stream says
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'act as if signed out' });
+const we = await until(async () => { const w = await work(); return w && w.stream && w.stream.error ? w : null; });
+check('an error its stream says is on the piece of work, in place of its Now line; its model is not the error\'s', !!we && we.stream.error === 'Not logged in · Please run /login' && we.stream.model !== '<synthetic>', JSON.stringify(we && we.stream));
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'Say hi again' });
+const wok = await until(async () => { const w = await work(); return w && w.stream && !w.stream.error && /Heard: Say hi again/.test((w.stream.now || {}).text || '') ? w : null; });
+check('the next turn that goes well clears it', !!wok, JSON.stringify((await work()).stream));
+
+// ------------------------------------------------------------ claude stopping by itself
+const nPrint = flog().filter((x) => x.mode === 'print').length;
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'crash now' });
+const wcr = await until(async () => { const w = await work(); return w && w.stream && /stopped \(exit 3\)/.test(w.stream.error || '') ? w : null; });
+check('claude stopping by itself: the runner stays, the piece of work says so', !!wcr, JSON.stringify((await work()).stream));
+const rs = await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'Back again' });
+const again2 = await until(async () => { const p2 = flog().filter((x) => x.mode === 'print'); return p2.length > nPrint && p2[p2.length - 1].argv.includes('--resume') && flog().some((x) => x.got && x.got.type === 'user' && x.got.message.content === 'Back again') ? true : null; });
+check('the next words start it again on the same session (--resume)', rs.status === 200 && !!again2, JSON.stringify(rs));
+
 // ------------------------------------------------------------ Refuse with a reason, Edit then allow
 
 await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'probe: refuse me' });
@@ -154,6 +171,7 @@ check('the next request that rule covers is not asked: no card, it runs', !!ran5
 
 // ------------------------------------------------------------ Open in terminal
 
+const printsBefore = flog().filter((x) => x.mode === 'print').length;
 const tk = await post('/api/workers/takeover', { work: w0.id });
 const tui = await until(async () => flog().find((x) => x.mode === 'tui') || null, 15000);
 check('Open in terminal: its claude TUI runs on the same session (--resume <id>)', tk.status === 200 && !!tui && tui.argv.join(' ') === `--resume ${sid}`, JSON.stringify(tk) + JSON.stringify(tui));
@@ -163,7 +181,8 @@ const lbl = await until(async () => { const p = (await panes()).find((x) => x.id
 check('its label says pty while its terminal runs', !!lbl);
 const wt = await until(async () => { const w = await work(); return w && w.stream && w.stream.drive === 'terminal' ? w : null; });
 check('the piece of work says terminal, since when', !!wt && !!wt.stream.since, JSON.stringify((await work()).stream));
-const printEnded = flog().filter((x) => x.mode === 'print').length === 1;
+// No print-mode process started while its terminal runs, and the last one ended before (the stand-in logs its stdin's end).
+const printEnded = flog().filter((x) => x.mode === 'print').length === printsBefore;
 check('the print-mode process ended first: one driver at a time', printEnded);
 const rt = await until(async () => { const r = await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'typed in the terminal' }); return r.status === 200 ? r : null; }, 15000);
 const typedTui = await until(async () => flog().find((x) => x.tui === 'typed in the terminal') || null);
@@ -172,7 +191,7 @@ check('a Reply while it is taken over is typed into its terminal', !!rt && rt.bo
 // ------------------------------------------------------------ Back to cards
 
 const hb = await post('/api/workers/handback', { work: w0.id });
-const resumed = await until(async () => flog().filter((x) => x.mode === 'print')[1] || null, 20000);
+const resumed = await until(async () => flog().filter((x) => x.mode === 'print')[printsBefore] || null, 20000);
 const ra = (resumed && resumed.argv) || [];
 check('Back to cards: its terminal quits, the stream resumes the same session with the rule allowed for it', hb.status === 200 && !!resumed && ra.includes('--resume') && ra[ra.indexOf('--resume') + 1] === sid && ra.includes('--allowedTools') && ra.includes('Bash(echo ravenry-probe *)'), JSON.stringify(hb) + JSON.stringify(ra));
 const lbl2 = await until(async () => { const p = (await panes()).find((x) => x.id === paneId); return p && p.labels['ravenry.transport'] === 'stream' ? p : null; });
