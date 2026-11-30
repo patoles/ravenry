@@ -4086,7 +4086,7 @@ function deskTraceToFoot(tr) {
 function deskTraceHead(tr) {
   const p = project(tr.pid);
   const s = p && p.sessions.find((x) => x.surfaceId === tr.sf);
-  return { state: s ? s.state : null, since: s ? s.since : null, model: s ? s.modelName || s.modelShort || null : null, tokens: s && s.ctx ? s.ctx.tokens : null, window: s && s.ctx ? s.ctx.window : null, stream: (s && s.stream) || tr.stream || null };
+  return { state: s ? s.state : null, since: s ? s.since : null, model: s ? s.modelName || s.modelShort || (s.stream && (s.stream.modelName || s.stream.model)) || null : null, tokens: s && s.ctx ? s.ctx.tokens : null, window: s && s.ctx ? s.ctx.window : null, stream: (s && s.stream) || tr.stream || null };
 }
 function renderDeskTrace() {
   const tr = dk.trace;
@@ -7223,6 +7223,7 @@ function asHtml() {
 <div class="as-sw"><span class="hs-seg" role="group" aria-labelledby="as-l">${asList().map((a) => `<button class="seg" data-as="${escRaw(a.id)}" aria-pressed="false">${esc(a.short)}</button>`).join('')}</span></div>
 <div class="hs-tok as-note" id="as-note" hidden></div>
 <div class="hs-row on-row sep"><div class="hs-l"><div id="wc-on-l">${esc(S('wc.label'))}</div><div class="hs-tok" id="wc-sub"></div></div>${hsSwitch('wc-on')}</div>
+<div class="hs-row on-row"><div class="hs-l"><div id="wc-codex-l">${esc(S('wc.codexLabel'))}</div><div class="hs-tok" id="wc-codex-sub"></div></div>${hsSwitch('wc-codex')}</div>
 <div class="as-div"></div>`;
 }
 
@@ -7236,26 +7237,31 @@ function asPaint() {
   // The chosen one not installed: the board starts the other, and says so.
   const n = $('#as-note');
   if (n) { n.hidden = !v.fallback; n.textContent = v.fallback ? v.note : ''; }
-  // "Claude Code workers run on cards" (docs/WORKERS.md section 10): off until the person turns it on.
-  const w = $('#wc-on');
-  if (w) {
-    const on = !!(v.workerCards && v.workerCards.claude);
+  // "Claude Code workers run on cards", "Codex workers run on cards" (docs/WORKERS.md section 10, phase 3 step 4):
+  // off until the person turns each on; one not installed on this Mac stays off and says so.
+  for (const [kind, id, sub] of [['claude', '#wc-on', '#wc-sub'], ['codex', '#wc-codex', '#wc-codex-sub']]) {
+    const w = $(id);
+    if (!w) continue;
+    const on = !!(v.workerCards && v.workerCards[kind]);
+    const missing = kind === 'codex' && v.installed && v.installed.codex === false && !on;
     w.classList.toggle('on', on);
     w.setAttribute('aria-checked', String(on));
-    w.disabled = !!hs.wcSaving;
-    $('#wc-sub').textContent = hs.wcErr ? S('wc.failed', { why: hs.wcErr }) : S(on ? 'wc.onHint' : 'wc.offHint');
+    w.disabled = !!hs.wcSaving || missing;
+    const err = hs.wcErr && hs.wcErrKind === kind;
+    $(sub).textContent = err ? S('wc.failed', { why: hs.wcErr }) : missing ? S('wc.notInstalled', { name: 'Codex' }) : S(on ? 'wc.onHint' : 'wc.offHint');
   }
 }
 
-// The switch: POST /api/settings/assistant { workerCards: { claude } }, the person's.
-async function wcChange() {
+// A switch: POST /api/settings/assistant { workerCards: { claude | codex } }, the person's.
+async function wcChange(kind = 'claude') {
   if (hs.wcSaving) return;
-  const on = !!(asView().workerCards && asView().workerCards.claude);
+  const on = !!(asView().workerCards && asView().workerCards[kind]);
   hs.wcSaving = true;
   hs.wcErr = '';
+  hs.wcErrKind = kind;
   asPaint();
   try {
-    const r = await post('/api/settings/assistant', { workerCards: { claude: !on } });
+    const r = await post('/api/settings/assistant', { workerCards: { [kind]: !on } });
     if (ui.snap) ui.snap.assistants = { ...(ui.snap.assistants || {}), ...r };
   } catch (e) { hs.wcErr = /\.$/.test(e.message) ? e.message : e.message + '.'; }
   hs.wcSaving = false;
@@ -7548,7 +7554,8 @@ function wireHs() {
     if (b.id === 'pa-on' || b.dataset.pa) return paCardClick(b);
     if (b.dataset.pr) return prChange();
     if (b.dataset.as) return asChange(b.dataset.as);
-    if (b.id === 'wc-on') return wcChange();
+    if (b.id === 'wc-on') return wcChange('claude');
+    if (b.id === 'wc-codex') return wcChange('codex');
     if (b.id === 'ck-on') return ckChange({ on: !((ui.snap && ui.snap.checker) || {}).on });
     if (b.dataset.ck) return ckChange({ model: b.dataset.ck });
     if (b.dataset.cka) return ckChange({ assistant: b.dataset.cka });

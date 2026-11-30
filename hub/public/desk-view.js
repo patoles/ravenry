@@ -406,6 +406,8 @@ function kindOf(x) {
   // Its own question too: "Claude Code asks", in its purple, with the question's mark (cpwords questionWords).
   // Its question with previews is a pick, led the same way (docs/WORKERS.md section 3).
   if (x.type === 'cp' && (x.cp.kind === 'ask' || x.cp.kind === 'pick') && x.cp.question) return [null, x.cp.kind === 'pick' ? KI.pick : KI.ask, ((x.cp.words || {}).question || {}).lead || ''];
+  // Its question that asks for a secret (Codex's isSecret): ravenry's secret card, led the same way.
+  if (x.type === 'cp' && x.cp.kind === 'secret' && x.cp.question) return [null, KI.ask, ((x.cp.words || {}).question || {}).lead || ''];
   if (x.type === 'cp') return ({ ask: ['pdesk.kindQuestion', KI.ask], pick: ['pdesk.kindPick', KI.pick], approve: ['pdesk.kindApprove', KI.approve] })[x.cp.kind] || ['pdesk.kindNeedsYou', KI.ask];
   if (x.type === 'gate') return ['pdesk.kindGate', KI.gate];
   if (x.type === 'calls') return x.row.ask === 'dialog' ? ['pdesk.kindDialog', KI.dialog] : ['pdesk.kindQuestion', KI.ask];
@@ -511,6 +513,9 @@ ${rows([row(`data-dk="approve" data-dk-key="${K}" data-dk-cp="${id}"`, t('desk.a
       // A secret is typed on the phone's private keyboard, a drive allowed with a fingerprint: the app's own screen for each.
       const bw = w.board || {};
       body = `<div class="dk-q">${esc(q)}</div>${note}${o.inApp ? rows([row(`data-dk="compare" data-dk-cp="${id}"`, cp.kind === 'secret' ? t('pdesk.typeIt') : t('pdesk.open'), { key: KI.send, cls: ' pri' })]) : `<div class="dk-note">${esc(bw.elsewhere || '')}</div>`}`;
+      // A worker's own secret question: its note under it, as its other questions have.
+      const own = cp.question && (w.question || {}).own;
+      if (own) foot = `<div class="dk-own">${KI.ask}<span><b>${esc(own.lead || '')}</b> ${esc(own.text || '')}</span></div>`;
     }
   } else if (x.type === 'hand') {
     // A check only the person can prove (public/proof-view.js handCalls): the checker's ask, Proven by me, Not right, a note or a photo.
@@ -562,7 +567,7 @@ ${rows([row(`data-dk="draft-send" data-dk-key="${K}"`, t('desk.draftSend'), { ke
   }
   const chat = chatKeyOf(x);
   // A worker's request names who asks after the work: "Chord detection · Claude Code, Opus 5.5".
-  const own = x.type === 'cp' && (x.cp.kind === 'permission' || ((x.cp.kind === 'ask' || x.cp.kind === 'pick') && x.cp.question));
+  const own = x.type === 'cp' && (x.cp.kind === 'permission' || ((x.cp.kind === 'ask' || x.cp.kind === 'pick' || x.cp.kind === 'secret') && x.cp.question));
   const who = own ? workerWho(x) : '';
   const ttl = [x.title, who].filter(Boolean).join(' · ');
   const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}</div>${ttl ? `<div class="dk-ttl">${esc(ttl)}</div>` : ''}</div></div>`;
@@ -994,6 +999,7 @@ function callRes(c, t) {
   if (r.running) return t('ptrace.running');
   // A worker's own request: what the person said to it.
   if (r.allowed) return t(r.allowed === 'session' ? 'ptrace.youAllowedSession' : r.allowed === 'edited' ? 'ptrace.youAllowedEdited' : 'ptrace.youAllowed');
+  if (r.secret) return t('ptrace.youSentSecret');
   if (r.answered) return r.answered === true ? t('ptrace.youAnsweredPlain') : t('ptrace.youAnswered', { answer: r.answered });
   if (r.refused) return t('ptrace.youRefused');
   if (r.asking) return t('ptrace.waitsForYou');
@@ -1095,12 +1101,17 @@ ${n ? `<div class="tr-calls">${g.calls.map((c) => traceCall(c, o)).join('')}</di
 export function traceStatus(h, o, label = null) {
   const { t } = o;
   const st = traceState(h, o);
-  const ctx = h && h.tokens ? t('ptrace.context', { used: tokens(h.tokens), window: tokens(h.window) }) : '';
+  // Its context: the transcript's, else a worker's own stream's (Codex's token usage).
+  const sx = h && h.stream && h.stream.context;
+  const ctx = h && h.tokens ? t('ptrace.context', { used: tokens(h.tokens), window: tokens(h.window) }) : sx && sx.window ? t('ptrace.context', { used: tokens(sx.used), window: tokens(sx.window) }) : '';
+  // A worker's plan's window, from its stream (Claude Code's rate limit, Codex's): "2% of its 30-day limit".
+  const usage = h && h.stream && h.stream.usage && h.stream.usage.words;
   const bits = [st.words, h && h.model, ctx].filter(Boolean);
   // A worker on cards or in its terminal: its chip after them (the trace picture A).
   const sc = h && h.stream ? h.stream.drive !== 'terminal' : null;
   const chip = sc == null ? '' : `<span class="sep">·</span><span class="dk-chip ${sc ? 'cards' : 'term'}">${sc ? KI.cards : KI.term}${esc(t(sc ? 'desk.chipCards' : 'desk.chipTerminal'))}</span>`;
-  return `<div class="tr-st"><span class="lbl">${esc(label || t('ptrace.label'))}</span><span class="d ${st.cls}"></span>${bits.map((b, i) => `${i ? '<span class="sep">·</span>' : ''}<span>${esc(b)}</span>`).join('')}${chip}</div>`;
+  // Its plan's window on a line of its own under it: the head is full at 412 already.
+  return `<div class="tr-st"><span class="lbl">${esc(label || t('ptrace.label'))}</span><span class="d ${st.cls}"></span>${bits.map((b, i) => `${i ? '<span class="sep">·</span>' : ''}<span>${esc(b)}</span>`).join('')}${chip}</div>${usage ? `<div class="tr-use">${esc(usage)}</div>` : ''}`;
 }
 function traceState(h, o) {
   const { t } = o;
