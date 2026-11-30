@@ -4,6 +4,8 @@
   <aapt:attr name="android:drawable">
     <vector android:width="288dp" android:height="288dp" android:viewportWidth="288" android:viewportHeight="288">
     <group android:translateX="65.72" android:translateY="53.33" android:scaleX="1.55" android:scaleY="1.55">
+      <path android:name="glowWin" android:pathData="M50.05,32 a14.95,14.95 0 1,0 29.9,0 a14.95,14.95 0 1,0 -29.9,0 Z" android:fillAlpha="0"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="65" android:centerY="32" android:gradientRadius="14.95"><item android:offset="0" android:color="#FF1B5693"/><item android:offset="0.4348" android:color="#FF1B5693"/><item android:offset="0.5054" android:color="#FF1A4776"/><item android:offset="0.5761" android:color="#FF193A5D"/><item android:offset="0.6467" android:color="#FF182F48"/><item android:offset="0.7174" android:color="#FF172637"/><item android:offset="0.788" android:color="#FF171F29"/><item android:offset="0.8587" android:color="#FF161A20"/><item android:offset="0.9293" android:color="#FF16171A"/><item android:offset="1" android:color="#FF161618"/></gradient></aapt:attr></path>
+      <path android:name="glowWinOpen" android:pathData="M50.05,32 a14.95,14.95 0 1,0 29.9,0 a14.95,14.95 0 1,0 -29.9,0 Z" android:fillAlpha="0"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="65" android:centerY="32" android:gradientRadius="14.95"><item android:offset="0" android:color="#FF209AFF"/><item android:offset="0.4348" android:color="#FF209AFF"/><item android:offset="0.5054" android:color="#FF1E82E9"/><item android:offset="0.5761" android:color="#FF1C66B2"/><item android:offset="0.6467" android:color="#FF1A4D83"/><item android:offset="0.7174" android:color="#FF19395C"/><item android:offset="0.788" android:color="#FF172A3E"/><item android:offset="0.8587" android:color="#FF171F29"/><item android:offset="0.9293" android:color="#FF16181C"/><item android:offset="1" android:color="#FF161618"/></gradient></aapt:attr></path>
       <group android:name="d0" android:translateX="91.88" android:translateY="58.02" android:scaleX="0.7" android:scaleY="0.7">
         <path android:name="d0p0" android:pathData="M-4.39,0 a4.39,4.39 0 1,0 8.77,0 a4.39,4.39 0 1,0 -8.77,0 Z" android:fillColor="#3D5C94" android:fillAlpha="0"/>
         <path android:name="d0p1" android:pathData="M-3.29,0 a3.29,3.29 0 1,0 6.58,0 a3.29,3.29 0 1,0 -6.58,0 Z" android:fillColor="#3D5C94" android:fillAlpha="0"/>
@@ -111,9 +113,11 @@
       </group>
       <group android:name="perch" android:pivotX="60" android:pivotY="88" android:scaleX="0.25"><path android:name="perchP" android:pathData="M34,85 H86 a3,3 0 0 1 0,6 H34 a3,3 0 0 1 0,-6 Z" android:fillColor="#3D5C94" android:fillAlpha="0"/></group>
       <group android:name="legs" android:pivotY="86" android:scaleY="0"><path android:name="legsP" android:pathData="M50,74 h5 v12 h-5 Z M60,72 h5 v14 h-5 Z" android:fillColor="#3D5C94" android:fillAlpha="0"/></group>
+      <group android:name="glowOnHead"><clip-path android:pathData="M50.05,32 a14.95,14.95 0 1,0 29.9,0 a14.95,14.95 0 1,0 -29.9,0 Z"/>
+        <path android:name="glowInk" android:pathData="M95,34 C89,28,82,24,75,23 C66,21,58,24,54,30 C50,36,46,40,40,46 C32,54,24,64,18,74 L6,92 L20,94 L28,84 C36,80,48,78,56,76 C68,72,76,62,76,52 C76,46,74,43,78,40 C84,37,90,36,95,34 Z" android:fillAlpha="0"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="65" android:centerY="32" android:gradientRadius="14.95"><item android:offset="0" android:color="#FFF7FFFF"/><item android:offset="0.4348" android:color="#FFF7FFFF"/><item android:offset="0.5054" android:color="#FFF6FFFF"/><item android:offset="0.5761" android:color="#FFF5FFFF"/><item android:offset="0.6467" android:color="#FFF4FFFF"/><item android:offset="0.7174" android:color="#FFF3FFFF"/><item android:offset="0.788" android:color="#FFF3FBFF"/><item android:offset="0.8587" android:color="#FFF2F6FC"/><item android:offset="0.9293" android:color="#FFF2F3F6"/><item android:offset="1" android:color="#FFF2F2F4"/></gradient></aapt:attr></path>
+        <path android:name="glowInkOpen" android:pathData="M95,34 C89,28,82,24,75,23 C66,21,58,24,54,30 C50,36,46,40,40,46 C32,54,24,64,18,74 L6,92 L20,94 L28,84 C36,80,48,78,56,76 C68,72,76,62,76,52 C76,46,74,43,78,40 C84,37,90,36,95,34 Z" android:fillAlpha="0"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="65" android:centerY="32" android:gradientRadius="14.95"><item android:offset="0" android:color="#FFFCFFFF"/><item android:offset="0.4348" android:color="#FFFCFFFF"/><item android:offset="0.5054" android:color="#FFFAFFFF"/><item android:offset="0.5761" android:color="#FFF8FFFF"/><item android:offset="0.6467" android:color="#FFF6FFFF"/><item android:offset="0.7174" android:color="#FFF5FFFF"/><item android:offset="0.788" android:color="#FFF3FFFF"/><item android:offset="0.8587" android:color="#FFF3FBFF"/><item android:offset="0.9293" android:color="#FFF2F4F8"/><item android:offset="1" android:color="#FFF2F2F4"/></gradient></aapt:attr></path>
+      </group>
       <group android:name="eye" android:pivotX="65" android:pivotY="32" android:scaleX="0" android:scaleY="0">
-        <path android:name="glow1" android:pathData="M50.05,32 a14.95,14.95 0 1,0 29.9,0 a14.95,14.95 0 1,0 -29.9,0 Z" android:fillColor="#0A84FF" android:fillAlpha="0"/>
-        <path android:name="glow2" android:pathData="M55.25,32 a9.75,9.75 0 1,0 19.5,0 a9.75,9.75 0 1,0 -19.5,0 Z" android:fillColor="#0A84FF" android:fillAlpha="0"/>
         <path android:name="iris" android:pathData="M58.5,32 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0 Z" android:fillColor="#0A84FF"/>
       </group>
       <group android:name="ripple" android:pivotX="65" android:pivotY="32"><path android:name="rippleP" android:pathData="M58.5,32 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0 Z" android:strokeColor="#0A84FF" android:strokeWidth="0.43" android:strokeAlpha="0"/></group>
@@ -918,19 +922,33 @@
       </set>
     </aapt:attr>
   </target>
-  <target android:name="glow1">
+  <target android:name="glowWin">
     <aapt:attr name="android:animation">
       <set android:ordering="together">
-        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="0.18000000000000002" android:valueType="floatType" android:startOffset="560" android:duration="80" android:interpolator="@android:interpolator/linear"/>
-        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0.18000000000000002" android:valueTo="0.081" android:valueType="floatType" android:startOffset="640" android:duration="160" android:interpolator="@android:interpolator/linear"/>
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" android:startOffset="560" android:duration="80" android:interpolator="@android:interpolator/linear"/>
       </set>
     </aapt:attr>
   </target>
-  <target android:name="glow2">
+  <target android:name="glowInk">
     <aapt:attr name="android:animation">
       <set android:ordering="together">
-        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="0.4" android:valueType="floatType" android:startOffset="560" android:duration="80" android:interpolator="@android:interpolator/linear"/>
-        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0.4" android:valueTo="0.18" android:valueType="floatType" android:startOffset="640" android:duration="160" android:interpolator="@android:interpolator/linear"/>
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" android:startOffset="560" android:duration="80" android:interpolator="@android:interpolator/linear"/>
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="glowWinOpen">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" android:startOffset="560" android:duration="80" android:interpolator="@android:interpolator/linear"/>
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:valueType="floatType" android:startOffset="640" android:duration="160" android:interpolator="@android:interpolator/linear"/>
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="glowInkOpen">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" android:startOffset="560" android:duration="80" android:interpolator="@android:interpolator/linear"/>
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:valueType="floatType" android:startOffset="640" android:duration="160" android:interpolator="@android:interpolator/linear"/>
       </set>
     </aapt:attr>
   </target>

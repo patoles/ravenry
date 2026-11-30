@@ -32,11 +32,31 @@ const S = 1.55; // dp per mark unit in the 288 dp splash icon (the mockup's SPL.
 const circle = (cx, cy, r) => `M${f2(cx - r)},${f2(cy)} a${f2(r)},${f2(r)} 0 1,0 ${f2(2 * r)},0 a${f2(r)},${f2(r)} 0 1,0 ${f2(-2 * r)},0 Z`;
 
 const TH = {
-  night: { ink: '#F2F2F4', early: '#3D5C94', eye: '#0A84FF' },
-  day: { ink: '#1D1D1F', early: '#7F93B5', eye: '#2F6FEB' },
+  night: { win: '#161618', ink: '#F2F2F4', early: '#3D5C94', eye: '#0A84FF' },
+  day: { win: '#F1F0ED', ink: '#1D1D1F', early: '#7F93B5', eye: '#2F6FEB' },
 };
-const alphaHex = (a) => Math.round(a * 255).toString(16).padStart(2, '0').toUpperCase();
-const argb = (hex, a = 1) => `#${alphaHex(a)}${hex.slice(1)}`;
+
+// The eye's glow (InkLaunch.kt InkGlow, the hold's): light added to what is
+// under it, from the eye's edge to nothing at 2.3 times its radius, falling as
+// the square of the way out, its alpha at the eye's edge PEAK times its
+// strength (0.18 held, 0.4 as the eye opens). A vector has no added light, so
+// it is drawn as what the light makes of the flat colour under it: a radial
+// gradient of those colours, opaque, ending in that colour (the window's
+// around the head, the ink's on it, clipped to the body), its fill alpha
+// giving the strength between. It was the eye's blue laid over the drawing at
+// a low alpha in two hard discs: a navy disc on the dark window, a grey ring
+// on the light one (2026-11-30).
+const GLOW = { reach: EYE.r * 2.3, hold: 0.18, open: 0.4, peak: 2.68, n: 8 };
+const glowStops = () => [0, ...Array.from({ length: GLOW.n + 1 }, (_, i) => (EYE.r + (GLOW.reach - EYE.r) * i / GLOW.n) / GLOW.reach)];
+const glowAlpha = (i, g) => { const s = i === 0 ? 0 : (i - 1) / GLOW.n; return Math.min(1, GLOW.peak * g * (1 - s) * (1 - s)); };
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const hexOf = (c) => '#FF' + c.map((v) => Math.round(Math.min(255, v)).toString(16).padStart(2, '0').toUpperCase()).join('');
+// The added light's colours over `under` (8-bit alpha, as the hold's gradient has).
+function glowGradient(under, eye, g) {
+  const u = rgbOf(under), e = rgbOf(eye);
+  const items = glowStops().map((o, i) => { const a = Math.round(255 * glowAlpha(i, g)) / 255; return `<item android:offset="${+o.toFixed(4)}" android:color="${hexOf(u.map((v, k) => v + e[k] * a))}"/>`; }).join('');
+  return `<aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="${EYE.x}" android:centerY="${EYE.y}" android:gradientRadius="${f2(GLOW.reach)}">${items}</gradient></aapt:attr>`;
+}
 
 // ---- the geometry of variant A (phoneink-mock/src/ink.html)
 const BLOB = BODY.map((s) => { const o = [s[0]]; for (let i = 1; i < s.length; i += 2) { const dx = s[i] - C.x, dy = s[i + 1] - C.y; const a = Math.atan2(dy, dx);
@@ -71,6 +91,8 @@ function build(th) {
   const T = TH[th];
   const targets = []; // [name, animators]
   let vec = '';
+  // the eye's glow around the head (under everything; the body covers it): held, and the opening's on top of it
+  for (const [n, g] of [['glowWin', GLOW.hold], ['glowWinOpen', GLOW.open]]) vec += `      <path android:name="${n}" android:pathData="${circle(EYE.x, EYE.y, GLOW.reach)}" android:fillAlpha="0">${glowGradient(T.win, T.eye, g)}</path>\n`;
   // drops: a group moved along its swirl, scaled; three circles for the soft edge
   DROPS.forEach((dp, i) => {
     const a0 = 0.04 + dp.d, a1 = 0.56 + dp.d * 0.5;
@@ -107,14 +129,16 @@ function build(th) {
   targets.push(['perchP', [anim('fillAlpha', 0, 1, 0.34, 0.6), anim('fillColor', T.early, T.ink, 0.4, 0.7, 'lin', 'colorType')]]);
   targets.push(['legs', [anim('scaleY', 0, 1, 0.5, 0.74, I.EMPH)]]);
   targets.push(['legsP', [anim('fillAlpha', 0, 1, 0.5, 0.66), anim('fillColor', T.early, T.ink, 0.4, 0.7, 'lin', 'colorType')]]);
-  // the eye: its glow, the eye opening (scale), one ripple
+  // the eye: its glow on the head (the body's shape, within the glow's reach), the eye opening (scale), one ripple
+  vec += `      <group android:name="glowOnHead"><clip-path android:pathData="${circle(EYE.x, EYE.y, GLOW.reach)}"/>\n`;
+  for (const [n, g] of [['glowInk', GLOW.hold], ['glowInkOpen', GLOW.open]]) vec += `        <path android:name="${n}" android:pathData="${BODY_D}" android:fillAlpha="0">${glowGradient(T.ink, T.eye, g)}</path>\n`;
+  vec += `      </group>\n`;
   vec += `      <group android:name="eye" android:pivotX="${EYE.x}" android:pivotY="${EYE.y}" android:scaleX="0" android:scaleY="0">\n`;
-  vec += `        <path android:name="glow1" android:pathData="${circle(EYE.x, EYE.y, EYE.r * 2.3)}" android:fillColor="${T.eye}" android:fillAlpha="0"/>\n`;
-  vec += `        <path android:name="glow2" android:pathData="${circle(EYE.x, EYE.y, EYE.r * 1.5)}" android:fillColor="${T.eye}" android:fillAlpha="0"/>\n`;
   vec += `        <path android:name="iris" android:pathData="${circle(EYE.x, EYE.y, EYE.r)}" android:fillColor="${T.eye}"/>\n      </group>\n`;
   targets.push(['eye', [anim('scaleX', 0, 1.15, 0.7, 0.8, I.EMPH), anim('scaleY', 0, 1.15, 0.7, 0.8, I.EMPH), anim('scaleX', 1.15, 1, 0.8, 0.86), anim('scaleY', 1.15, 1, 0.8, 0.86)]]);
-  targets.push(['glow1', [anim('fillAlpha', 0, 0.4 * 0.45, 0.7, 0.8), anim('fillAlpha', 0.4 * 0.45, 0.18 * 0.45, 0.8, 1.0)]]);
-  targets.push(['glow2', [anim('fillAlpha', 0, 0.4, 0.7, 0.8), anim('fillAlpha', 0.4, 0.18, 0.8, 1.0)]]);
+  // Up to the opening's strength as the eye opens, then down to the hold's (the opening's fading off it).
+  for (const n of ['glowWin', 'glowInk']) targets.push([n, [anim('fillAlpha', 0, 1, 0.7, 0.8)]]);
+  for (const n of ['glowWinOpen', 'glowInkOpen']) targets.push([n, [anim('fillAlpha', 0, 1, 0.7, 0.8), anim('fillAlpha', 1, 0, 0.8, 1.0)]]);
   const R = 46 / EYE.r;
   vec += `      <group android:name="ripple" android:pivotX="${EYE.x}" android:pivotY="${EYE.y}"><path android:name="rippleP" android:pathData="${circle(EYE.x, EYE.y, EYE.r)}" android:strokeColor="${T.eye}" android:strokeWidth="0.43" android:strokeAlpha="0"/></group>\n`;
   targets.push(['ripple', [anim('scaleX', 1, R, 0.76, 1.0, I.RIPPLE), anim('scaleY', 1, R, 0.76, 1.0, I.RIPPLE)]]);
@@ -134,11 +158,10 @@ ${targets.map(([n, as]) => `  <target android:name="${n}">\n    <aapt:attr name=
 `;
   const still = `<?xml version="1.0" encoding="utf-8"?>
 <!-- Generated by apps/android/tools/ink-avd.mjs: do not edit. The launch's last frame, held: the still mark (Android 8 to 11, animations off). -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="288dp" android:height="288dp" android:viewportWidth="288" android:viewportHeight="288">
-${root}      <path android:pathData="${BODY_D}" android:fillColor="${T.ink}"/>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="288dp" android:height="288dp" android:viewportWidth="288" android:viewportHeight="288">
+${root}      <path android:pathData="${circle(EYE.x, EYE.y, GLOW.reach)}">${glowGradient(T.win, T.eye, GLOW.hold)}</path>
+      <path android:pathData="${BODY_D}">${glowGradient(T.ink, T.eye, GLOW.hold)}</path>
       <path android:pathData="${LEGS_D} ${PERCH_D}" android:fillColor="${T.ink}"/>
-      <path android:pathData="${circle(EYE.x, EYE.y, EYE.r * 2.3)}" android:fillColor="${argb(T.eye, 0.18 * 0.45)}"/>
-      <path android:pathData="${circle(EYE.x, EYE.y, EYE.r * 1.5)}" android:fillColor="${argb(T.eye, 0.18)}"/>
       <path android:pathData="${circle(EYE.x, EYE.y, EYE.r)}" android:fillColor="${T.eye}"/>
     </group>
 </vector>

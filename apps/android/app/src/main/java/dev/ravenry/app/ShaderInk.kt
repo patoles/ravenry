@@ -35,7 +35,9 @@ import androidx.core.content.ContextCompat
  *   FrameMetrics): it ends at once with "slow" and InkLaunch plays today's
  *   version (the vector Ink, the hold, the flight) in its place.
  * - Colours are the window's own (win, tx, work), dark or light; in light the
- *   glows are mixed in rather than added (added light on paper is nothing).
+ *   ink's aura and the eye's ripple are mixed in rather than added (added light
+ *   on paper is nothing), the eye's glow added all the same (mixed in, it was a
+ *   grey ring on the paper, darker than it).
  * - Its cost (inkcost): each pixel computes only what can show there. Where
  *   the ink's body, halo and glow cannot add EPS (a quarter of an 8-bit step)
  *   to it, by bounds on how far the swirl can carry a point and on the mark's
@@ -416,7 +418,10 @@ half4 main(float2 fragCoord) {
   col = mix(col, inkCol, dens * markV);
   col = glowOn(col, inkC, aura * markV);
   col = mix(col, eyeC, eye * markV);
-  col = glowOn(col, eyeC, (eGlow + ripple) * markV * 0.55);
+  col = glowOn(col, eyeC, ripple * markV * 0.55);
+  // The eye's glow is light, added in light too (around the eye, which keeps its colour): mixed in, it drew
+  // the paper toward the eye's blue, a grey ring.
+  col += eyeC * (eGlow * markV * 0.55 * (dark > 0.5 ? 1.0 : 1.0 - eye));
   return half4(half3(col), 1.0);
 }
 """ }

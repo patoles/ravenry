@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.os.Build
@@ -336,6 +338,11 @@ private class HoldView(context: Context, var cx: Float, var cy: Float, iconPx: F
     private val body = PathParser.createPathFromPathData("M95 34 C89 28 82 24 75 23 C66 21 58 24 54 30 C50 36 46 40 40 46 C32 54 24 64 18 74 L6 92 L20 94 L28 84 C36 80 48 78 56 76 C68 72 76 62 76 52 C76 46 74 43 78 40 C84 37 90 36 95 34 Z")
     private val legs = PathParser.createPathFromPathData("M50 74 h5 v12 h-5 Z M60 72 h5 v14 h-5 Z M34 85 H86 a3 3 0 0 1 0 6 H34 a3 3 0 0 1 0 -6 Z")
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** The eye's glow at the hold's strength (InkGlow.HOLD), added to what is under it; its alpha scales it. */
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(InkGlow.X, InkGlow.Y, InkGlow.REACH, InkGlow.colors(eye, InkGlow.HOLD), InkGlow.STOPS, Shader.TileMode.CLAMP)
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+    }
     private val bg = Paint()
     /** px per mark unit now, and at the start (the splash's). */
     private var scale = iconPx / 288f * InkLaunch.S
@@ -534,10 +541,35 @@ private class HoldView(context: Context, var cx: Float, var cy: Float, iconPx: F
         c.translate(cx, cy); c.scale(scale, scale); c.translate(-InkLaunch.GC_X, -InkLaunch.GC_Y)
         fill.shader = null
         fill.color = ink; c.drawPath(body, fill); c.drawPath(legs, fill)
+        // The eye's glow: light added around it (its colour summed with what is under it), fading from the eye's
+        // edge to nothing. It was the eye's blue laid over the drawing at a low alpha in two hard discs, which
+        // can only pull what is under it toward that blue: a navy disc over the dark window, past the head, and
+        // a grey ring over the light one (2026-11-30). The same light as those discs, at their reach.
+        if (glow > 0f) { glowPaint.alpha = (255 * (glow / InkGlow.HOLD)).toInt().coerceIn(0, 255); c.drawCircle(InkGlow.X, InkGlow.Y, InkGlow.REACH, glowPaint) }
         fill.color = eye
-        fill.alpha = (255 * glow * 0.45f).toInt(); c.drawCircle(65f, 32f, 6.5f * 2.3f, fill)
-        fill.alpha = (255 * glow).toInt(); c.drawCircle(65f, 32f, 6.5f * 1.5f, fill)
-        fill.alpha = (255 * eyeAlpha).toInt(); c.drawCircle(65f, 32f, 6.5f, fill)
+        fill.alpha = (255 * eyeAlpha).toInt(); c.drawCircle(InkGlow.X, InkGlow.Y, InkGlow.R, fill)
         c.restore()
     }
+}
+
+/**
+ * The eye's glow (the hold's, and tools/ink-avd.mjs's for the splash and the still mark): light, added to
+ * what is under it, from the eye's edge (R) to nothing at 2.3 times its radius (REACH), falling as the square
+ * of the way out; at its strength g its alpha at the eye's edge is PEAK * g. PEAK gives it the light of the two
+ * discs it replaces (0.45 g to 2.3 R and g to 1.5 R): the same sum over the area.
+ */
+internal object InkGlow {
+    const val X = 65f
+    const val Y = 32f
+    const val R = 6.5f
+    const val REACH = R * 2.3f
+    /** Its strength while the mark holds (the breath scales it: 0.62 to 1). */
+    const val HOLD = 0.18f
+    const val PEAK = 2.68f
+    private const val N = 8
+    /** Where its stops are (0 at the centre, 1 at REACH): one at the eye's edge, then N more out to REACH. */
+    val STOPS: FloatArray = FloatArray(N + 2) { i -> if (i == 0) 0f else (R + (REACH - R) * (i - 1) / N) / REACH }
+    /** Its alpha at a stop of STOPS for strength g. */
+    fun alphaAt(i: Int, g: Float): Float { val s = if (i == 0) 0f else (i - 1) / N.toFloat(); return (PEAK * g * (1 - s) * (1 - s)).coerceIn(0f, 1f) }
+    fun colors(eye: Int, g: Float): IntArray = IntArray(STOPS.size) { ColorUtils.setAlphaComponent(eye, (255 * alphaAt(it, g)).toInt()) }
 }

@@ -4,10 +4,11 @@
 // raven, its eye opens with one ripple, the mark flies to the board's top
 // bar mark while the board washes in from there. In the board's own colours:
 // dark is the board's window (#161618, not the Mac's black), light mixes
-// the glows in rather than adding them (as the Android port does). Its
+// the ink's aura and the eye's ripple in rather than adding them (as the
+// Android port does), the eye's glow added all the same. Its
 // input is a picture of the board taken when the board says where its mark
 // is (ink.ready); until then the ink holds on the formed raven at 2.15 s,
-// with "Reaching your Mac..." under it. Any touch ends it; with Reduce
+// its eye's glow on its own clock, with "Reaching your Mac..." under it. Any touch ends it; with Reduce
 // Motion on there is none.
 
 import UIKit
@@ -57,13 +58,20 @@ final class InkLaunch {
     /// light window, ink and eye with the glows mixed in, in light.
     static func pipeline(_ dev: MTLDevice, dark: Bool) -> MTLRenderPipelineState? {
         var src = ShaderHost.source(.ink)
-        var swaps = [("const vec3 BG  = vec3(0.043, 0.043, 0.047);", "const vec3 BG  = \(rgb("win", dark: dark));")]
+        var swaps = [("const vec3 BG  = vec3(0.043, 0.043, 0.047);", "const vec3 BG  = \(rgb("win", dark: dark));"),
+                     // The eye's own clock runs on while the mark holds for the board (the ms held come in iFrame, which
+                     // the ink does not use), as on Android: on the held clock its one ripple stood still as a ring
+                     // around the head, and its glow at the opening's strength (2026-11-30).
+                     ("float rT = t - 1.85;", "float tE = t + float(iFrame) / 1000.0; float rT = tE - 1.85;"),
+                     ("(0.18 + 0.5 * (1.0 - smoothstep(2.1, 2.9, t)));", "(0.18 + 0.5 * (1.0 - smoothstep(2.1, 2.9, tE)));")]
         if !dark {
             swaps += [
                 ("const vec3 INK = vec3(0.949, 0.949, 0.957);", "const vec3 INK = \(rgb("tx", dark: false));"),
                 ("const vec3 EYE = vec3(0.039, 0.518, 1.000);", "const vec3 EYE = \(rgb("work", dark: false));"),
                 ("col += INK * aura * markA;", "col = mix(col, INK, clamp(aura * markA, 0.0, 1.0));"),
-                ("col += EYE * (eGlow + ripple) * markA * 0.55;", "col = mix(col, EYE, clamp((eGlow + ripple) * markA * 0.55, 0.0, 1.0));"),
+                // The ripple mixed in; the glow is light, added as in dark, around the eye (which keeps its colour):
+                // mixed in, it was a grey ring on the paper.
+                ("col += EYE * (eGlow + ripple) * markA * 0.55;", "col = mix(col, EYE, clamp(ripple * markA * 0.55, 0.0, 1.0)); col += EYE * eGlow * markA * 0.55 * (1.0 - eye);"),
             ]
         }
         for (a, b) in swaps {
@@ -185,7 +193,7 @@ final class InkLaunch {
         pass.colorAttachments[0].loadAction = .dontCare
         pass.colorAttachments[0].storeAction = .store
         guard let enc = cb.makeRenderCommandEncoder(descriptor: pass) else { return }
-        var u = ShaderHost.Uniforms(resolution: SIMD4(Float(target.width), Float(target.height), 1, 0), time: SIMD4(Float(t), 1.0 / 60, 0, 0), mouse: .zero,
+        var u = ShaderHost.Uniforms(resolution: SIMD4(Float(target.width), Float(target.height), 1, 0), time: SIMD4(Float(t), 1.0 / 60, Float((heldFor * 1000).rounded()), 0), mouse: .zero,
                                     layout: (layout[0], layout[1], layout[2], layout[3], layout[4]))
         enc.setRenderPipelineState(pipe)
         enc.setFragmentBytes(&u, length: MemoryLayout<ShaderHost.Uniforms>.stride, index: 0)
