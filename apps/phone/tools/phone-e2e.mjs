@@ -170,6 +170,14 @@ try {
     await until(booted, 240000, 2000);
   }
   if (adb('shell', 'getprop', 'ro.kernel.qemu').trim() !== '1') throw new Error(`${SERIAL} does not say ro.kernel.qemu=1: not an emulator`);
+  // Another build (--apk, a release one): adb's shell as root on this emulator (checked above), so a check can end
+  // the app's process as Android does, where a release build has no run-as.
+  if (args.includes('--apk') && adb('shell', 'id', '-u').trim() !== '0') {
+    try { adbRaw('root'); } catch { /* said below */ }
+    await sleep(2000);
+    execFileSync(ADB, ['-s', SERIAL, 'wait-for-device'], { timeout: 60000 });
+    await until(booted, 60000, 1000);
+  }
   const API = Number(adb('shell', 'getprop', 'ro.build.version.sdk').trim());
   adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP');
   adb('shell', 'wm', 'dismiss-keyguard');
@@ -182,6 +190,9 @@ try {
     adb('install', APK);
   }
   adb('shell', 'pm', 'clear', APP);
+  // A release build (--apk): no run-as and no debug-only test settings (ShaderInk's budget); said where it matters.
+  const DEBUGGABLE = /\bflags=\[[^\]]*\bDEBUGGABLE\b/i.test(adb('shell', 'dumpsys', 'package', APP));
+  console.log(`${APP}: ${DEBUGGABLE ? 'a debug build' : 'a release build'}`);
   if (API >= 33) adb('shell', 'pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS');
   adb('shell', 'pm', 'grant', APP, 'android.permission.CAMERA');
   adb('shell', 'cmd', 'uimode', 'night', 'yes');
@@ -375,7 +386,8 @@ try {
     let still;
     try { still = await launch({ waitFor: /board ready/ }); await sleep(1000); still.log = inkLog(); } finally { for (const k of scales) adb('shell', 'settings', 'put', 'global', k, '1'); }
     check(/animations off/.test(still.log) && /launch path: today's \(animations off\)/.test(still.log) && /board ready/.test(still.log) && !/exit:|shader ink/.test(still.log), 'with the phone\'s animations off: the still mark, then the board at once (no flight, no shader)', last(still.log));
-    if (SHADER) {
+    if (SHADER && !DEBUGGABLE) console.log('SKIP a GPU over the budget: a release build reads no test budget (ShaderInk reads ravenry_ink_budget in a debug build only)');
+    if (SHADER && DEBUGGABLE) {
       // A GPU too slow for the shader (the debug build's budget at 0.5 ms): today's version plays in its place.
       adb('shell', 'settings', 'put', 'global', 'ravenry_ink_budget', '0.5');
       adb('shell', 'am', 'force-stop', APP);
@@ -447,7 +459,12 @@ try {
     adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
     await sleep(1500);
     const pid = adb('shell', 'pidof', APP).trim();
-    if (pid) adb('shell', 'run-as', APP, 'kill', '-9', pid);
+    // Ended as Android ends an app in the background: its process killed. A release build has no run-as, and am kill
+    // spares it (its connection service): killed from adb's shell, root on this emulator (--apk, below).
+    if (pid) {
+      if (DEBUGGABLE) adb('shell', 'run-as', APP, 'kill', '-9', pid);
+      else adb('shell', 'kill', '-9', pid);
+    }
     await until(() => (adb('shell', 'pidof', APP).trim() !== pid ? 1 : null), 10000, 400);
     adb('logcat', '-c');
     front();
