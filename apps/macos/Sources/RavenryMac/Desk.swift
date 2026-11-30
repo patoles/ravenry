@@ -838,8 +838,9 @@ final class DeskView: Box {
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
         signature = sig
-        // The call with the keyboard keeps it when the Desk is drawn again.
-        if let fe = window?.firstResponder as? NSTextView, let f = (fe.delegate as AnyObject?) as? DeskField, let k = fields.first(where: { $0.value === f })?.key { focusedCall = k } else { focusedCall = nil }
+        // The call with the keyboard keeps it when the Desk is drawn again, and its caret where it was.
+        var caret: NSRange?
+        if let fe = window?.firstResponder as? NSTextView, let f = (fe.delegate as AnyObject?) as? DeskField, let k = fields.first(where: { $0.value === f })?.key { focusedCall = k; caret = fe.selectedRange() } else { focusedCall = nil }
         buttons = [:]; rows = [:]; fields = [:]; sendButtons = [:]; tiles = [:]; folds = [:]; detailReply = nil; provenLabels = [:]
         buildTop(st, ws, calls, ds)
         buildTalk(st)
@@ -853,7 +854,11 @@ final class DeskView: Box {
         if detailShown, let d = detailView(st, calls) { detail = d; d.translatesAutoresizingMaskIntoConstraints = true; addSubview(d) }
         needsLayout = true
         layoutSubtreeIfNeeded()
-        if let k = wantFocus ?? focusedCall, let f = fields[k] { window?.makeFirstResponder(f); f.currentEditor()?.selectedRange = NSRange(location: f.stringValue.utf16.count, length: 0) }
+        if let k = wantFocus ?? focusedCall, let f = fields[k] {
+            window?.makeFirstResponder(f)
+            let end = f.stringValue.utf16.count
+            f.currentEditor()?.selectedRange = wantFocus == nil ? caret.map { NSMaxRange($0) <= end ? $0 : NSRange(location: end, length: 0) } ?? NSRange(location: end, length: 0) : NSRange(location: end, length: 0)
+        }
         wantFocus = nil
     }
 

@@ -312,6 +312,20 @@ extension SelfTestBoard {
         check("pick_none_declines", wait(4) { self.lastAnswer(after: n) != nil } && lastAnswer(after: n)?["decline"] as? Bool == true && lastAnswer(after: n)?["reason"] as? String == "Make it from the blue paper", json(lastAnswer(after: n)))
         check("pick_none_posted", landed(after: n, "pick"), "the hub answered \(lastStatus("/api/checkpoints/answer") ?? 0) for \(cardId("pick"))")
         _ = wait(4) { !pk.busy }
+        // Answered in words side by side, nothing picked (a third real pick): typed as a person types, through the
+        // Picker, the board and the hub's state drawn again and the panes' output, the keyboard stays in the field;
+        // Return in it sends the words, as an ask's free text.
+        useCard("pick", real: 2)
+        board.openPicker(cardId("pick"))
+        _ = wait(4) { pk.id == self.cardId("pick") && pk.images.count == 3 }
+        let pickWords = "Flat, but with a deeper keel"
+        let kept = pickerTypeKept(pk, pickWords)
+        check("pick_words_keeps_keyboard", kept.ok, kept.detail)
+        n = board.hub.sentBodies.count
+        pickerReturn(pk)
+        check("pick_words_return_sends", wait(4) { self.lastAnswer(after: n) != nil } && lastAnswer(after: n)?["text"] as? String == pickWords && lastAnswer(after: n)?["pick"] == nil, json(lastAnswer(after: n)))
+        check("pick_words_return_posted", landed(after: n, "pick"), "the hub answered \(lastStatus("/api/checkpoints/answer") ?? 0) for \(cardId("pick"))")
+        _ = wait(4) { !pk.busy }
         // Back on the made-up id, opened from its session's card as before, for Esc, Open and the back link.
         useCard("pick", real: nil)
         board.pickSession(keyOf("pick"), why: "test")

@@ -414,7 +414,14 @@ final class PickerView: Box, BackLinked {
         if abs(band - titleBand) > 0.5 { titleBand = band; if cp["id"] != nil { DispatchQueue.main.async { [weak self] in self?.draw() } } }
     }
 
+    /// Inside draw(): the ring's note built again ends its edit, which is not the person leaving it.
+    private var redrawing = false
+
     func draw() {
+        // The ring's note being typed is built again with the pictures: it keeps the keyboard and its caret.
+        let pinSel = editingPin ? pinField.currentEditor()?.selectedRange : nil
+        redrawing = true
+        defer { redrawing = false }
         let oldBack = buttons["back"]
         buttons = [:]
         images = []
@@ -425,7 +432,7 @@ final class PickerView: Box, BackLinked {
         if let i = viewing {
             drawViewer(i, oldBack: oldBack)
             drawFoot()
-            if editingPin { DispatchQueue.main.async { [weak self] in self.map { $0.window?.makeFirstResponder($0.pinField) } } }
+            pinBack(pinSel)
             return
         }
         vnote?.removeFromSuperview(); vnote = nil
@@ -523,7 +530,21 @@ final class PickerView: Box, BackLinked {
         if let e = error { all.append(vstack([label(e, Fonts.pt(12), "bad", lines: 0)], spacing: 0, insets: NSEdgeInsets(top: 0, left: 22, bottom: 0, right: 22))) }
         scroll.set(all)
         drawFoot()
-        if editingPin { DispatchQueue.main.async { [weak self] in self.map { $0.window?.makeFirstResponder($0.pinField) } } }
+        pinBack(pinSel)
+    }
+
+    /// The ring's note, typed in, has the keyboard again after a draw, its caret where it was (else at its end; a
+    /// field given the keyboard selects all its words, and the next letter would type over them).
+    private func pinBack(_ sel: NSRange?) {
+        guard editingPin else { return }
+        let back = { [weak self] in
+            guard let self, self.editingPin, self.pinField.window != nil else { return }
+            if self.pinField.currentEditor() == nil { self.window?.makeFirstResponder(self.pinField) }
+            let end = NSRange(location: (self.pinField.stringValue as NSString).length, length: 0)
+            self.pinField.currentEditor()?.selectedRange = sel.map { NSMaxRange($0) <= end.location ? $0 : end } ?? end
+        }
+        // Once laid out (as it was given the keyboard before).
+        DispatchQueue.main.async(execute: back)
     }
 
     /// The ring's note, pinned beside it (.note-pin): a field while typed, else its words.
@@ -774,26 +795,54 @@ final class PickerView: Box, BackLinked {
     private func notes() -> Int { region != nil && !pin.trimmingCharacters(in: .whitespaces).isEmpty ? 1 : 0 }
 
     /// The bar at the bottom (.pk-f): Circle a part, anything else, None of these, Send.
-    private func drawFoot() {
-        foot.subviews.forEach { $0.removeFromSuperview() }
+    /// The foot's row, built once and kept: drawn again (a picture, a pick, the board's state, the head's room), its
+    /// pieces change in place and its field never leaves the window. A field taken out and put back loses the
+    /// keyboard to the window, with its caret, a letter being composed (a dead key's accent) and its undo.
+    private var footRow: (circ: RButton, ring: Box, none: RButton, send: RButton)?
+
+    private func makeFoot() -> (circ: RButton, ring: Box, none: RButton, send: RButton) {
         let line = Box(fill: "sep")
         line.frame = NSRect(x: 0, y: 0, width: 4000, height: 1)
         foot.addSubview(line)
-        let circ = RButton(circling ? t("pick.drag") : t("pick.circle"), .normal, small: true) { [weak self] in self?.toggleCircle() }
+        let circ = RButton(t("pick.circle"), .normal, small: true) { [weak self] in self?.toggleCircle() }
         circ.lead = "circle"
         circ.titleColor = "you"
         circ.toolTip = t("pick.circleTip")
-        circ.isEnabled = open
-        circ.on = circling
         circ.refusesFirstResponder = true
-        buttons["circle"] = circ
-        let ring = Box(fill: circling ? "amber-t" : nil, ring: "you", radius: 7)
+        let ring = Box(fill: nil, ring: "you", radius: 7)
         ring.ringWidth = 1.5
         ring.translatesAutoresizingMaskIntoConstraints = false
         ring.addSubview(circ)
         circ.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([circ.leadingAnchor.constraint(equalTo: ring.leadingAnchor, constant: 2), circ.trailingAnchor.constraint(equalTo: ring.trailingAnchor, constant: -2),
                                      circ.topAnchor.constraint(equalTo: ring.topAnchor), circ.bottomAnchor.constraint(equalTo: ring.bottomAnchor)])
+        let fbox = Box(fill: "input", ring: "sep", radius: 7)
+        fbox.translatesAutoresizingMaskIntoConstraints = false
+        extra.translatesAutoresizingMaskIntoConstraints = false
+        fbox.addSubview(extra)
+        NSLayoutConstraint.activate([fbox.heightAnchor.constraint(equalToConstant: 32), extra.leadingAnchor.constraint(equalTo: fbox.leadingAnchor, constant: 10),
+                                     extra.trailingAnchor.constraint(equalTo: fbox.trailingAnchor, constant: -10), extra.centerYAnchor.constraint(equalTo: fbox.centerYAnchor)])
+        fbox.setContentHuggingPriority(.init(1), for: .horizontal)
+        let none = RButton(t("pick.none"), .ghost, small: false) { [weak self] in self?.send(decline: true) }
+        let send = RButton(t("pick.pickFirst"), .primary) { [weak self] in self?.send() }
+        for b in [none, send] { b.refusesFirstResponder = true }
+        let row = hstack([ring, fbox, none, send], spacing: 10, insets: NSEdgeInsets(top: 0, left: 22, bottom: 0, right: 22))
+        row.alignment = .centerY
+        row.translatesAutoresizingMaskIntoConstraints = true
+        row.frame = NSRect(x: 0, y: 1, width: foot.bounds.width, height: 56)
+        row.autoresizingMask = [.width]
+        foot.addSubview(row)
+        return (circ, ring, none, send)
+    }
+
+    private func drawFoot() {
+        let f = footRow ?? makeFoot()
+        footRow = f
+        f.circ.setTitle(circling ? t("pick.drag") : t("pick.circle"))
+        f.circ.isEnabled = open
+        f.circ.on = circling
+        buttons["circle"] = f.circ
+        f.ring.fill = circling ? "amber-t" : nil
         // Mid-sentence: the hub's whoMid ("the agent"), never who ("The agent").
         let who = words["whoMid"] as? String ?? "the agent"
         // Nothing picked: the words answer the pick on their own (the cards' "Or answer in your own words"); a picture
@@ -802,30 +851,10 @@ final class PickerView: Box, BackLinked {
         extra.placeholderAttributedString = NSAttributedString(string: ph, attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx3")])
         extra.setAccessibilityLabel(ph)
         extra.textColor = Design.color("tx")
-        let fbox = Box(fill: "input", ring: "sep", radius: 7)
-        fbox.translatesAutoresizingMaskIntoConstraints = false
-        extra.translatesAutoresizingMaskIntoConstraints = false
-        // Drawn again while its words are typed (a picture arriving, a pick): the keyboard and the caret stay in it.
-        let typing = extra.currentEditor()?.selectedRange
-        extra.removeFromSuperview()
-        fbox.addSubview(extra)
-        NSLayoutConstraint.activate([fbox.heightAnchor.constraint(equalToConstant: 32), extra.leadingAnchor.constraint(equalTo: fbox.leadingAnchor, constant: 10),
-                                     extra.trailingAnchor.constraint(equalTo: fbox.trailingAnchor, constant: -10), extra.centerYAnchor.constraint(equalTo: fbox.centerYAnchor)])
-        fbox.setContentHuggingPriority(.init(1), for: .horizontal)
-        let none = RButton(t("pick.none"), .ghost, small: false) { [weak self] in self?.send(decline: true) }
-        none.isEnabled = open && !busy
-        buttons["none"] = none
-        let send = RButton(t("pick.pickFirst"), .primary) { [weak self] in self?.send() }
-        buttons["send"] = send
+        f.none.isEnabled = open && !busy
+        buttons["none"] = f.none
+        buttons["send"] = f.send
         sendLook()
-        for b in [none, send] { b.refusesFirstResponder = true }
-        let row = hstack([ring, fbox, none, send], spacing: 10, insets: NSEdgeInsets(top: 0, left: 22, bottom: 0, right: 22))
-        row.alignment = .centerY
-        row.translatesAutoresizingMaskIntoConstraints = true
-        row.frame = NSRect(x: 0, y: 1, width: foot.bounds.width, height: 56)
-        row.autoresizingMask = [.width]
-        foot.addSubview(row)
-        if let r = typing, window?.makeFirstResponder(extra) == true { extra.currentEditor()?.selectedRange = r }
     }
 
     /// The words typed with nothing picked: the answer in words (trimmed), else nil.
@@ -944,7 +973,7 @@ final class PickerView: Box, BackLinked {
 
 extension PickerView: NSTextFieldDelegate {
     func controlTextDidChange(_ n: Notification) {
-        // Words with nothing picked make Send answer in words (the foot is not drawn again: the field keeps its keyboard).
+        // Words with nothing picked make Send answer in words.
         if (n.object as? NSTextField) === extra { sendLook() }
         if (n.object as? NSTextField) === pinField {
             pin = pinField.stringValue
@@ -956,7 +985,7 @@ extension PickerView: NSTextFieldDelegate {
         }
     }
     func controlTextDidEndEditing(_ n: Notification) {
-        if (n.object as? NSTextField) === pinField, editingPin { editingPin = false; draw() }
+        if (n.object as? NSTextField) === pinField, editingPin, !redrawing { editingPin = false; draw() }
     }
     func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
         if c === pinField, sel == #selector(NSResponder.insertNewline(_:)) || sel == #selector(NSResponder.cancelOperation(_:)) {

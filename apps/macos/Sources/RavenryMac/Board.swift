@@ -305,6 +305,8 @@ final class Board: NSObject {
             if id.hasPrefix("view:") { self.closeViewTab(id); return }
             prevClose?(id)
         }
+        // Under a page or the Desk no terminal takes the keyboard on its own (a tab shown, a pane ended or made).
+        ws.covered = { [weak self] in self.map { $0.root.middle != nil || $0.deskShown } ?? false }
         ws.bar.onSelect = { [weak self] id in
             guard let self else { return }
             if id.hasPrefix("view:") { self.selectViewTab(id); return }

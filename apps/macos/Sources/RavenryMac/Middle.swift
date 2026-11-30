@@ -126,7 +126,9 @@ final class OutsideView: MiddleView {
                 self.needsLayout = true
                 self.layoutSubtreeIfNeeded()
                 lt.resume()
-                if lt.state == "live", let v = lt.view, !self.isHiddenOrHasHiddenAncestor { self.window?.makeFirstResponder(v) }
+                // Live (again): its terminal takes the keyboard, unless the person types in a field elsewhere.
+                let typing = (self.window?.firstResponder as? NSTextView).map { $0.isEditable && !$0.isDescendant(of: self) } ?? false
+                if lt.state == "live", let v = lt.view, !self.isHiddenOrHasHiddenAncestor, !typing { self.window?.makeFirstResponder(v) }
             }
             lt.open(hub: base, make: make)
         }

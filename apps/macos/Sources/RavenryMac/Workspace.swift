@@ -153,7 +153,22 @@ final class Workspace: NSObject {
     private(set) var boxes: [String: PaneBox] = [:]
     private var shown: NSView?
     private var shownTab: Tab?
-    private var pending: (tab: Tab, view: NSView, timer: DispatchWorkItem)?
+    private var pending: (tab: Tab, view: NSView, timer: DispatchWorkItem, quiet: Bool)?
+    /// Whether the terminals are under a page or the Desk (Board): a terminal then never takes the keyboard (keys
+    /// never act on a tab no one sees); the page's going gives it back (Board.hideMiddle, hideDesk).
+    var covered: (() -> Bool)?
+    /// Set while the tab in front changes with no one asking (a pane that ended, one an agent or another client
+    /// made, the daemon's focus): its terminal does not take the keyboard from a field typed in elsewhere.
+    private var quiet = false
+    private func quietly(_ run: () -> Void) { let was = quiet; quiet = true; run(); quiet = was }
+
+    /// The keyboard to a terminal of the tab in front: never under a page or the Desk, and, with no one asking,
+    /// never out of a field the person types in elsewhere (the panel's card, its words kept where they are).
+    private func termTakesKeyboard(_ v: NSView, quiet q: Bool) {
+        if covered?() == true { return }
+        if q, let ed = window.firstResponder as? NSTextView, ed.isEditable, !ed.isDescendant(of: stage) { return }
+        window.makeFirstResponder(v)
+    }
     private let layout: LayoutStore?
     let scale: CGFloat
     var closing = false
@@ -596,7 +611,7 @@ final class Workspace: NSObject {
         let canWait = fresh && !wait && shownTab !== t && shown?.superview === stage
         if !canWait {
             stage.addSubview(content)
-            swapTo(t, content)
+            swapTo(t, content, quiet: quiet)
             report(t, ids, t0, hadRows: !fresh)
             for id in ids { boxes[id]?.term.resume(wait: wait) }
         } else {
@@ -605,7 +620,7 @@ final class Workspace: NSObject {
             content.layoutSubtreeIfNeeded()
             var left = Set(ids)
             let timer = DispatchWorkItem { [weak self] in self?.finishPending(t) }
-            pending = (t, content, timer)
+            pending = (t, content, timer, quiet)
             for id in ids {
                 guard let v = boxes[id]?.term else { continue }
                 v.onFrame = { [weak self, weak v] in
@@ -630,12 +645,12 @@ final class Workspace: NSObject {
         guard let p = pending, p.tab === t else { return }
         p.timer.cancel()
         pending = nil
-        swapTo(t, p.view)
+        swapTo(t, p.view, quiet: p.quiet)
     }
 
     /// The tab's content in place of the one shown: the old tab's panes
     /// stop their streams, the keyboard goes to the pane that has it.
-    private func swapTo(_ t: Tab, _ content: NSView) {
+    private func swapTo(_ t: Tab, _ content: NSView, quiet q: Bool) {
         if let old = shown, old !== content {
             let keep = Set(panes(of: t, visibleOnly: true))
             if let ot = shownTab { for id in panes(of: ot) where !keep.contains(id) { boxes[id]?.term.pause() } }
@@ -646,7 +661,7 @@ final class Workspace: NSObject {
         shown = content
         shownTab = t
         updateBoxes(t)
-        if let v = boxes[t.focusedPane]?.term { window.makeFirstResponder(v) }
+        if let v = boxes[t.focusedPane]?.term { termTakesKeyboard(v, quiet: q) }
         updateMinSize()
         film.follow(t.focusedPane)
         onFront?()
@@ -1263,6 +1278,11 @@ final class Workspace: NSObject {
 
     /// A pane is gone (closed here, or it ended): out of its tab.
     func removePane(_ id: String) {
+        // Closed here the keyboard was in its terminal; ended on its own, a field typed in elsewhere keeps it.
+        quietly { removePaneNow(id) }
+    }
+
+    private func removePaneNow(_ id: String) {
         guard let i = tabs.firstIndex(where: { $0.has(id) }) else { return }
         let t = tabs[i]
         layout?.forget(["s:" + id])
@@ -1433,7 +1453,7 @@ final class Workspace: NSObject {
                 i.update(p)
                 info[id] = i
                 tabs.append(Tab(host: id))
-                if tabs.count == 1 { show(tabs[0]) } else { save() }
+                if tabs.count == 1 { quietly { show(tabs[0]) } } else { save() }
             }
             else if name == "pane.created", p["creator"] == nil, (p["labels"] as? [String: String])?["ravenry.kind"] != "shell" {
                 // pane.created can come before the daemon recorded who made it: asked once more.
@@ -1479,7 +1499,7 @@ final class Workspace: NSObject {
         case "pane.focus":
             if let t = tabs.first(where: { $0.has(id) }) {
                 t.focused = id
-                show(t)
+                quietly { show(t) }
                 if !options.offscreen { NSApp.activate(ignoringOtherApps: true) }
             }
         default:
@@ -1519,7 +1539,7 @@ final class Workspace: NSObject {
                 shown?.removeFromSuperview()
                 shown = nil
                 shownTab = nil
-                show(host)
+                quietly { show(host) }
             }
         } else {
             var at = -1

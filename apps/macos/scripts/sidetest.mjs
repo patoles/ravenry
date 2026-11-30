@@ -879,7 +879,7 @@ async function realCheckpoints() {
   for (let n = 0; n < 2; n++) make('ask', n, `ravenry ask ${sq('Tilt the hull with the slope too, or keep it level?')} --option ${sq('Tilt it with the slope')} --option ${sq('Keep it level')} --option ${sq('Try both and show me')} --text`);
   for (let n = 0; n < 4; n++) make('approve', n, `ravenry approve --why ${sq('The settings screen is done.')} --warn ${sq('It publishes the beta.')}`, `-- /bin/sh -c ${sq(`echo approved-${n} > ${path.join(CP, `approve-${n}.file`)}`)}`);
   for (let n = 0; n < 3; n++) make('secret', n, `ravenry secret ${sq('Paste the Cloudflare API token for the map tiles')} --env TILES_TOKEN`, `-- /bin/sh -c ${sq(`printf %s "$TILES_TOKEN" > ${path.join(CP, `secret-${n}.file`)}`)}`);
-  for (let n = 0; n < 2; n++) make('pick', n, `ravenry pick ${sq('Which hull shape for the boat?')} ${['Flat hull', 'V hull', 'Round hull'].map((l, i) => `--variant ${sq(`${l}=${pics[i]}`)}`).join(' ')}`);
+  for (let n = 0; n < 3; n++) make('pick', n, `ravenry pick ${sq('Which hull shape for the boat?')} ${['Flat hull', 'V hull', 'Round hull'].map((l, i) => `--variant ${sq(`${l}=${pics[i]}`)}`).join(' ')}`);
   const ids = () => Object.values(AGENTS).flat().map((a) => { try { return fs.readFileSync(a.idFile, 'utf8').trim(); } catch { return ''; } });
   for (let i = 0; i < 100 && !ids().every((x) => /^c[a-z0-9]{6,}$/.test(x)); i++) await sleep(100);
   for (const a of Object.values(AGENTS).flat()) a.id = fs.readFileSync(a.idFile, 'utf8').trim();
@@ -1370,7 +1370,7 @@ if (SCREEN === 'pickvideo' && !process.env.SIDETEST_PICK_CANT && !process.env.SI
 if (SCREEN === 'cards') {
   const out = (a) => a.seen ?? '';
   const file = (a) => { try { return fs.readFileSync(a.file, 'utf8').trim(); } catch { return null; } };
-  const [ask0, ask1] = AGENTS.ask, [ap0, ap1, ap2, ap3] = AGENTS.approve, [se0, se1, se2] = AGENTS.secret, [pk0, pk1] = AGENTS.pick;
+  const [ask0, ask1] = AGENTS.ask, [ap0, ap1, ap2, ap3] = AGENTS.approve, [se0, se1, se2] = AGENTS.secret, [pk0, pk1, pk2] = AGENTS.pick;
   const add = (name, ok, detail) => { r.checks.push({ name, ok, detail }); if (!ok) r.failed++; };
   const say = (...as) => as.map((a) => `${a.name}: ${out(a).replace(/\n/g, ' / ').slice(0, 160)}${file(a) != null ? ` [file: ${file(a)}]` : ''}`).join(' | ');
   add('cards_agent_ask_got_option', /Try both and show me/.test(out(ask0)) && /EXIT 0/.test(out(ask0)), say(ask0));
@@ -1385,6 +1385,8 @@ if (SCREEN === 'cards') {
   add('cards_agent_secret_declined', file(se2) == null && /declined/.test(out(se2)), say(se2));
   add('cards_agent_pick_got_v_hull', /V hull/.test(out(pk0)) && /0\.3/.test(out(pk0)) && /Keep this bow, but rounder/.test(out(pk0)), say(pk0));
   add('cards_agent_pick_declined', !/V hull|Flat hull|Round hull/.test(out(pk1).split('\n')[0] || '') && /blue paper/.test(out(pk1)), say(pk1));
+  // Answered in words in the Picker, with Return: the agent gets the words, as an ask's free text.
+  add('cards_agent_pick_got_words', /Flat, but with a deeper keel/.test(out(pk2)) && !/V hull|Flat hull|Round hull/.test(out(pk2)) && /EXIT 0/.test(out(pk2)), say(pk2));
 }
 // --screen reply: what cmux's prompt boxes got (fake-cmux "sent"), and the dropped file in garden-planner's .inbox.
 if (SCREEN === 'reply') {
