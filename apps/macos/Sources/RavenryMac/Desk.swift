@@ -2320,7 +2320,12 @@ final class DeskView: Box {
         let sep = Box(fill: "sep"); sep.translatesAutoresizingMaskIntoConstraints = false; sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
         let sep2 = Box(fill: "sep"); sep2.translatesAutoresizingMaskIntoConstraints = false; sep2.heightAnchor.constraint(equalToConstant: 1).isActive = true
         c.view.removeFromSuperview()
-        let b = DK.card([hstack(head, spacing: 6), DK.panelTitle(x.projectName, x.title), hstack(nowLine, spacing: 7), tabsRow(x, context: true), sep, c.view, sep2,
+        // Its calls still waiting for the person, at the chat's foot under its last reply, as the Desk draws them and
+        // answered there; once answered the chat has them as "You · on a card" (2026-11-30: "choice cards don't
+        // appear inside chat, need to leave chat and find the card").
+        let waiting = chatCalls(st, x)
+        let b = DK.card([hstack(head, spacing: 6), DK.panelTitle(x.projectName, x.title), hstack(nowLine, spacing: 7), tabsRow(x, context: true), sep, c.view]
+                        + (waiting.isEmpty ? [] : [vstack(waiting, spacing: 10)]) + [sep2,
                          steering ?? vstack([say, hstack(under, spacing: 8)], spacing: 6)], spacing: 10, fill: "sheet", ring: "tx3", radius: 16, pad: 18)
         b.layer?.masksToBounds = false
         b.layer?.shadowColor = NSColor.black.cgColor
@@ -2329,6 +2334,20 @@ final class DeskView: Box {
         b.setAccessibilityLabel(t("desk.sessionDetailA11y"))
         c.view.setAccessibilityLabel(t("desk.chatA11y", ["title": x.title]))
         return b
+    }
+
+    /// A session's calls still waiting for the person, the oldest first: its checkpoints (a pick, an ask, an approve, a
+    /// secret, a worker's own question or request), its piece of work's plan gate, its own question in its chat or tab.
+    func chatCalls(_ st: HubState, _ x: HubDeskSession) -> [NSView] {
+        var list: [(at: Date?, view: NSView)] = []
+        for cp in DeskView.openCalls(st) where cp["projectId"] as? String == x.project && cp["surfaceId"] as? String == x.surfaceId {
+            list.append((When.date(cp["created_at"] as? String), callCard(st, cp)))
+        }
+        for w in st.works where w.gate != nil && w.project == x.project && w.liveSessions.contains(where: { $0["surfaceId"] as? String == x.surfaceId }) {
+            list.append((When.date(((w.raw["plan"] as? [String: Any])?["lastAt"] as? String) ?? w.startedAt), gateCard(w)))
+        }
+        if x.group == "calls" { list.append((When.date(x.since), chatCard(st, x))) }
+        return list.sorted { ($0.at ?? .distantPast) < ($1.at ?? .distantPast) }.map(\.view)
     }
 
     /// Where a session is, in a sentence and how long (its panel's Now): what it asks, waits on, or when it was last at work.

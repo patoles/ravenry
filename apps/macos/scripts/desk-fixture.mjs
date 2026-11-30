@@ -288,6 +288,9 @@ export async function deskStandIn({ hub, sock, rd, env, tmp, hookLine, sleep }) 
     `    ravenry ask 'Which reminder text reads better?' --option 'Short: Sow the carrots today' --option 'Friendly: Your carrots would love to go in today' --no-wait > ${sq(idFile)} 2>&1`,
     `    ravenry checkpoint "$(cat ${sq(idFile)})" --wait > ${sq(out)} 2>&1; echo "EXIT $?" >> ${sq(out)}`,
     `    ${hookLine(rd, S, 'Stop')}`,
+    // Asked from its chat to ask in a card (SelfTestDeskChatCalls.swift): its call, waiting for the person.
+    `    ;; *"Ask me in a card"*)`,
+    `    ravenry ask 'Which seed tray goes in first?' --option 'The carrots' --option 'The beans' --no-wait > /dev/null 2>&1`,
     `    ;; esac`,
     `done`,
     'exec sleep 100000',

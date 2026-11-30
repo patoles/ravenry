@@ -350,6 +350,8 @@ extension SelfTestBoard {
               && findLabel(d) { $0 == t("desk.now").uppercased() } && findLabel(d) { $0 == t("desk.doneWhen").uppercased() })
         deskWorking(d, hub, chord)
         deskChat(d, hub, chord)
+        // A call still waiting, inside its session's chat and answered there (SelfTestDeskChatCalls.swift).
+        deskChatCall(d, hub)
         settle(0.4)
         deskShot("desk-6-sessions.png")
         // The whole length, as desk3-A-full-length.
