@@ -431,12 +431,13 @@ function variantsOf(cp) {
 function cardFromStore(cp) {
   const a = cp.answer || {};
   const declined = cp.state === 'declined' || !!a.declined;
-  let answer = null, note = null;
+  let answer = null, note = null, said = false;
   if (declined) { answer = 'declined'; note = a.reason || cp.reason || null; }
-  else if (cp.kind === 'pick') { answer = a.pick ? one(a.pick.label) : null; note = a.pick && a.pick.note ? a.pick.note : null; }
+  // A pick answered in words instead of a variant (the phone's pick card): the words, said, not picked.
+  else if (cp.kind === 'pick') { answer = a.pick ? one(a.pick.label) : a.text != null ? one(a.text) : null; note = a.pick && a.pick.note ? a.pick.note : null; said = !a.pick && a.text != null; }
   else if (cp.kind === 'approve') answer = a.command ? 'approved with their edit' : 'approved';
   else answer = a.option != null ? one(a.option) : a.text != null ? one(a.text) : null;
-  return { card: cp.kind, title: one(cp.title).slice(0, 300) || null, answer, note: note ? cut(note, 600) : null, declined };
+  return { card: cp.kind, title: one(cp.title).slice(0, 300) || null, answer, note: note ? cut(note, 600) : null, declined, ...(said ? { said: true } : {}) };
 }
 
 function cardItem(e, cards) {
@@ -445,7 +446,7 @@ function cardItem(e, cards) {
   const base = cp && cp.kind !== 'secret' ? { ...p, ...cardFromStore(cp) } : p;
   // The line's own words stand when no checkpoint is matched; a secret's value is never in either.
   return {
-    kind: 'card', at: e.at, card: base.card || (cp ? cp.kind : 'ask'), title: base.title, answer: base.answer, note: base.note, declined: !!base.declined,
+    kind: 'card', at: e.at, card: base.card || (cp ? cp.kind : 'ask'), title: base.title, answer: base.answer, note: base.note, declined: !!base.declined, ...(base.said ? { said: true } : {}),
     checkpoint: cp ? cp.id : p.id, ...(cp && variantsOf(cp) ? { variants: variantsOf(cp) } : {}), from: 'line',
   };
 }

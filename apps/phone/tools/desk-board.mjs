@@ -136,6 +136,8 @@ export async function startDeskBoard(WORK) {
   const proofs = await deskProofs({ hub, sock: null, rd: BIN, env: DENV, tmp: WORK, sleep });
   return {
     hub, url: hub.url, standin, sf, proofs,
+    /** This check's ravenryd's environment, for a `ravenry` command run against it (pick-words-check.mjs). */
+    env: DENV,
     typed: () => deskTyped(hub, sf),
     /** paper-boat's checker fails its test check again, the k-th time (proofs-fixture.mjs deskProofAgain). */
     again: (k) => deskProofAgain({ tmp: WORK, k, sleep }),

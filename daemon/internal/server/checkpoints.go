@@ -648,16 +648,27 @@ func (c *conn) checkpointAnswer(id uint64, data []byte) {
 		s.grantDrive(cp, ans.Allow)
 		reply(s.closeCheckpoint(cp.ID, stOpen, stAnswered, ans, ""))
 	case kindPick:
-		if r.Pick == nil {
-			c.failErr(id, bad("a pick is answered with pick or decline"))
+		switch {
+		case r.Pick != nil:
+			pk, err := checkPick(*r.Pick, cp.Variants)
+			if err != nil {
+				c.failErr(id, err)
+				return
+			}
+			ans.Pick = &pk
+		case r.Text != nil:
+			// The person's words instead of a variant (the phone's pick card): back to the agent as an ask's
+			// free text is.
+			if *r.Text == "" || len(*r.Text) > maxAnswerText || !textOK(*r.Text) {
+				c.failErr(id, bad("text is 1 to %d bytes", maxAnswerText))
+				return
+			}
+			t := *r.Text
+			ans.Text = &t
+		default:
+			c.failErr(id, bad("a pick is answered with pick, text or decline"))
 			return
 		}
-		pk, err := checkPick(*r.Pick, cp.Variants)
-		if err != nil {
-			c.failErr(id, err)
-			return
-		}
-		ans.Pick = &pk
 		reply(s.closeCheckpoint(cp.ID, stOpen, stAnswered, ans, ""))
 	case kindAsk:
 		switch {

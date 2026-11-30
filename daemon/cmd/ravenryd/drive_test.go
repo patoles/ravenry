@@ -206,6 +206,32 @@ func TestDriveAndPickFromTheCommandLine(t *testing.T) {
 	if out, code := done(); code != 0 || !strings.HasSuffix(out, "A\nregion 0.1000 0.2000 0.5000 0.2500 at 3.20\nnote this frame\n") {
 		t.Fatalf("video pick: %d %q", code, out)
 	}
+	// Answered in words instead of a variant (the phone's pick card): the
+	// words come back as an ask's free text does; empty words are refused.
+	done = startCmd(t, e.ravenry("0.2.0", "pick", "Which header?", "--variant", "A="+pic, "--variant", "B="+pic))
+	var wk proto.Checkpoint
+	for wk.ID == "" {
+		var l proto.CheckpointListResult
+		c.Call(ctx, "checkpoint.list", map[string]any{}, &l)
+		for _, x := range l.Checkpoints {
+			if x.Kind == "pick" && x.State == "open" {
+				wk = x
+			}
+		}
+		if ctx.Err() != nil {
+			t.Fatal("no pick checkpoint to answer in words")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := c.Call(ctx, "checkpoint.answer", map[string]any{"checkpoint": wk.ID, "text": ""}, &r); err == nil || !strings.Contains(err.Error(), "text is 1 to") {
+		t.Fatalf("empty words: %v", err)
+	}
+	if err := c.Call(ctx, "checkpoint.answer", map[string]any{"checkpoint": wk.ID, "text": "Neither: keep the old header, only darker"}, &r); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := done(); code != 0 || !strings.HasSuffix(out, "\nNeither: keep the old header, only darker\n") {
+		t.Fatalf("pick in words: %d %q", code, out)
+	}
 }
 
 func TestDecisionsFromTheCommandLine(t *testing.T) {

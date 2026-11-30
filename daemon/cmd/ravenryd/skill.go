@@ -236,7 +236,8 @@ person never needs to come back to your chat.
 - **Pictures, not words, for a look.** ` + "`ravenry pick \"Which header?\" --variant A=a.png --variant B=b.html --variant C=pane:$id`" + `
   shows 2 to 4 variants and waits; it prints the label they picked, then
   ` + "`region x y w h`" + ` (the part they circled, fractions of the picture) and
-  ` + "`note ...`" + ` ("this, but..."). Exit codes as ` + "`ask`" + `. Say what each
+  ` + "`note ...`" + ` ("this, but..."); when they answer in words instead of
+  picking one, their words in its place. Exit codes as ` + "`ask`" + `. Say what each
   one is with ` + "`--describe A=\"The hull stays flat\"`" + `: the label stays its name.
   A variant can be a video (` + "`--variant A=clip.mp4`" + `: .mp4, .mov, .m4v or .webm,
   up to 100 MiB), or a page that holds one: the person plays it, and a

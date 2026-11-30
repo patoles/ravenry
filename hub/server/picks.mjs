@@ -176,6 +176,7 @@ export function closed(cp, home = RAVENRY_HOME) {
   if (!r || r.answer) return r;
   const a = cp.answer || {};
   const answer = a.pick ? { label: a.pick.label, ...(a.pick.region ? { region: a.pick.region } : {}), ...(a.pick.note ? { note: a.pick.note } : {}), ...(a.by ? { by: a.by } : {}), at: a.at || cp.closed_at }
+    : a.text != null ? { text: a.text, ...(a.by ? { by: a.by } : {}), at: a.at || cp.closed_at }
     : a.declined ? { declined: true, ...(a.reason ? { reason: a.reason } : {}), ...(a.by ? { by: a.by } : {}), at: a.at || cp.closed_at }
       : { closed: cp.state, at: cp.closed_at || new Date().toISOString() };
   const { dir, ...rec } = r;

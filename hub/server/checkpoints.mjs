@@ -266,6 +266,8 @@ export async function answer(body, send) {
     if (e && e.code === 'forbidden') return { ok: false, status: 403, error: `${cp.machine ? cp.machine : 'The daemon'} did not take the answer from this hub: ${e.message}` };
     // A daemon older than the field refuses it (Go's decoder: unknown field "command"): nothing ran.
     // Any other refusal is of what was written (a command over 8 KiB, a reason too long), in its own words.
+    // A ravenryd older than a pick answered in words: "a pick is answered with pick or decline".
+    if (e && e.code === 'bad_request' && cp.kind === 'pick' && params.text != null) return { ok: false, status: 400, error: `${cp.machine ? `ravenryd on ${cp.machine}` : 'ravenryd'} did not take the answer: ${e.message}. An older ravenryd takes only a picked variant; pick one, or update it there.` };
     if (e && e.code === 'bad_request' && (params.command || params.reason || params.allow || params.pick)) return { ok: false, status: 400, error: `${cp.machine ? `ravenryd on ${cp.machine}` : 'ravenryd'} did not take the answer, so nothing ran: ${e.message}.${/unknown field/.test(e.message || '') ? ' An older ravenryd cannot take every field of this answer; update it there.' : ''}` };
     const why = e && e.code === 'not_found' ? 'It closed already: answered somewhere else, cancelled or expired.' : `The daemon did not take the answer (${e && e.code ? e.code : 'unreachable'}).`;
     return { ok: false, status: e && e.code === 'not_found' ? 409 : 502, error: why };

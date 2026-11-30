@@ -3129,7 +3129,9 @@ function deskAct(a) {
   if (k === 'pick') {
     const v = (c.cp.variants || [])[n];
     const letter = (((c.cp.words || {}).variants || [])[n] || {}).letter || String.fromCharCode(65 + n);
-    if (v) deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, pick: { label: v.label } }, S('pdesk.sentPick', { letter }));
+    // Words typed in its box first go with the pick as its note ("this, but..."), as on the Mac's Desk.
+    const note = String(dk.drafts[key] || '').trim().slice(0, 4000);
+    if (v) deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, pick: { label: v.label, ...(note ? { note } : {}) } }, S('pdesk.sentPick', { letter }));
     return;
   }
   // Approve: in the Ravenry app the fingerprint (Face ID) comes first, as for Run (apps/phone/src/board.ts).

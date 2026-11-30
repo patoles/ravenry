@@ -37,7 +37,8 @@ export function thenCard(cards, askAt) {
       kind: cp.kind, at, declined,
       label: cp.kind === 'pick' && a.pick ? one(a.pick.label) || null : null,
       note: cp.kind === 'pick' && a.pick && a.pick.note ? cut(a.pick.note, 200) : null,
-      answer: cp.kind === 'ask' ? cut(a.option != null ? a.option : a.text != null ? a.text : '', 200) || null : null,
+      // An ask's answer, or a pick's words when the person answered it in words instead of a variant.
+      answer: cp.kind === 'ask' || (cp.kind === 'pick' && !a.pick) ? cut(a.option != null ? a.option : a.text != null ? a.text : '', 200) || null : null,
     };
   }
   return best;

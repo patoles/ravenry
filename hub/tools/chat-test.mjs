@@ -145,6 +145,19 @@ let picFile, picRefs;
   check('a declined card and an approve line read from their words', dec.declined && dec.answer === 'declined' && dec.note === 'not this week' && appr.card === 'approve' && appr.answer === 'approved; the command exited 0' && appr.id === 'cabcdefg', JSON.stringify({ dec, appr }));
 }
 
+// ------------------------------------------------------------ a pick answered in words
+{
+  // On the phone's pick card, words instead of a picture: the card says them, said and not picked (desk-view.js).
+  const r = mk(SID(13));
+  const said = { id: 'cpickwd1', kind: 'pick', state: 'answered', title: 'Which header reads best?', pane: 'pdeskone', variants: [{ label: 'A', path: '/x/a.png' }, { label: 'B', path: '/x/b.png' }], created_at: '2026-11-20T09:00:00.000Z', answer: { at: null, text: 'Neither: keep the old header, only darker', by: 'phone' } };
+  const recs = [r.you('Show me headers'), r.tool('t1', 'Bash', { command: 'ravenry pick "Which header reads best?" --variant A=a.png --variant B=b.png', description: 'Ask which header' })];
+  said.answer.at = tick(20);
+  recs.push(r.result('t1', 'Neither: keep the old header, only darker'), r.said('Keeping the old one, darker.'), r.end());
+  const p = chat.chatPage(write(13, recs), { running: false, cards: [said] });
+  const c = p && p.items.find((x) => x.kind === 'card');
+  check('a pick answered in words: the words, said, not a label picked', !!c && c.card === 'pick' && c.answer === 'Neither: keep the old header, only darker' && c.said === true && c.note === null && !c.declined, JSON.stringify(c));
+}
+
 // ------------------------------------------------------------ steps, notes, commits, agents
 {
   const r = mk(SID(4));

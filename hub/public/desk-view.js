@@ -459,6 +459,9 @@ export function callCard(x, o) {
       const look = (k) => (o.inApp ? `data-dk="compare" data-dk-cp="${id}"` : `data-pick-view="${id}" data-n="${k}"`);
       const picks = vs.map((v, k) => `<div class="i-pick"><button class="dk-pic" ${look(k)} aria-label="${esc(`${letter(k)}. ${name(k, v)}`)}"><img src="/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}" alt="" loading="lazy"></button>${row(`data-dk="pick" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, name(k, v), { key: esc(letter(k)), sub: v.description || '', chev: false, busy, aria: t('pdesk.pickRow', { letter: letter(k), name: name(k, v) }) })}</div>`);
       body = `<div class="dk-q">${esc(q)}</div>${note}${rows(picks)}`;
+      // The ask card's box under the pictures: Send answers in words instead of a picture (app.js deskSay); words
+      // typed before a row is tapped go with that pick as its note (app.js deskAct), as on the Mac's Desk.
+      say = field(x.key, t('pdesk.sayInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
     } else if (cp.kind === 'ask') {
       const opts = cp.options || [];
       body = `<div class="dk-q">${esc(q)}</div>${note}${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), busy })))}`;
@@ -661,7 +664,7 @@ export function chatHtml(items, o) {
       const pics = (it.images || []).map((p) => `<img src="${esc(img(p.ref))}" alt="${esc(t('desk.chatScreenshot'))}" loading="lazy">`).join('');
       out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))}</div><div class="bb">${pics}${sentFiles(it.files, img, t)}${esc(it.text || '')}</div></div>`);
     } else if (it.kind === 'card') {
-      const what = it.declined ? t('desk.chatDeclined') : it.card === 'pick' && it.answer ? t('desk.chatPicked', { label: it.answer }) : it.card === 'doneWhen' ? t('desk.chatDoneWhenAsked') : it.card === 'plan' ? t('desk.chatPlanSet', { title: it.title || '' }) : it.card === 'secret' ? t('desk.chatSecretGiven') : it.answer || it.title || '';
+      const what = it.declined ? t('desk.chatDeclined') : it.card === 'pick' && it.answer && !it.said ? t('desk.chatPicked', { label: it.answer }) : it.card === 'doneWhen' ? t('desk.chatDoneWhenAsked') : it.card === 'plan' ? t('desk.chatPlanSet', { title: it.title || '' }) : it.card === 'secret' ? t('desk.chatSecretGiven') : it.answer || it.title || '';
       out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))} · ${esc(t(it.card === 'pick' ? 'desk.chatOnPick' : 'desk.chatOnCard'))}</div><div class="bb">${esc(what)}${it.note ? `<div class="ch-note">${esc(it.note)}</div>` : ''}</div></div>`);
     } else if (it.kind === 'steps') {
       const bits = [t(it.count === 1 ? 'desk.chatStepOne' : 'desk.chatSteps', { n: it.count }), it.what, it.commits ? t(it.commits === 1 ? 'desk.chatOneCommit' : 'desk.chatCommits', { n: it.commits }) : null].filter(Boolean);
