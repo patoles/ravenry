@@ -428,10 +428,18 @@ final class CheckpointCard: Box {
     private func header(_ icon: String, short: Bool = false, heading: String? = nil) -> NSView {
         let wl = label(short ? cpWaiting(cp).replacingOccurrences(of: "waiting ", with: "") : cpWaiting(cp), Fonts.pt(12, .medium).withTabularDigits, "tx3")
         waitingLabel = wl
-        let hl = label(heading ?? w["heading"] as? String ?? "", Fonts.pt(12, Fonts.w650), "you")
+        // The heading on two lines when it needs them, never cut ("The agent asks you to pi..."), and the time whole
+        // beside it ("just n..."). The panel lays its cards out once, at its width: the heading's room is the card's
+        // (cardText's) less the icon, the three gaps and the longest the time grows to.
+        let hl = label(heading ?? w["heading"] as? String ?? "", Fonts.pt(12, Fonts.w650), "you", lines: 2)
+        let timeW = [wl.stringValue, short ? "59 min" : t("checkpoint.waitingMin", ["n": "59"])].map { ceil(($0 as NSString).size(withAttributes: [.font: wl.font ?? Fonts.pt(12)]).width) + 4 }.max() ?? 0
+        hl.preferredMaxLayoutWidth = PanelView.width - 56 - 14 - 18 - timeW - 4
         hl.setContentCompressionResistancePriority(.init(700), for: .horizontal)
-        wl.setContentCompressionResistancePriority(.init(700), for: .horizontal)
-        return hstack([Icon(icon, "you", size: 14), hl, spring(), wl], spacing: 6)
+        wl.setContentCompressionResistancePriority(.required, for: .horizontal)
+        wl.setContentHuggingPriority(.required, for: .horizontal)
+        let row = hstack([Icon(icon, "you", size: 14), hl, spring(), wl], spacing: 6)
+        row.alignment = .top
+        return row
     }
 
     private func footer() -> NSView {

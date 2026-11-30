@@ -211,13 +211,48 @@ enum DK {
     }
     /// "waits on <work>": a piece of work that waits on another.
     static func waitsChip(_ title: String) -> NSView {
-        let b = boxed(hstack([Icon("clock", "wait", size: 11), tagWords(t("desk.waitsOn", ["title": title]), Fonts.pt(11.5, .medium), "wait")], spacing: 4),
-                      fill: nil, ring: "wait", radius: 5, insets: NSEdgeInsets(top: 2, left: 6, bottom: 2, right: 7))
+        // Its words wrap onto a second line when its row is short of room, never cut ("waits on Sync settings acr...").
+        let words = WrapTag(t("desk.waitsOn", ["title": title]), Fonts.pt(11.5, .medium), "wait")
+        let row = hstack([Icon("clock", "wait", size: 11), words], spacing: 4)
+        row.alignment = .top
+        let b = boxed(row, fill: nil, ring: "wait", radius: 5, insets: NSEdgeInsets(top: 2, left: 6, bottom: 2, right: 7))
         b.setContentHuggingPriority(.required, for: .horizontal)
         b.setContentCompressionResistancePriority(givesTag, for: .horizontal)
         b.setAccessibilityElement(true)
         b.setAccessibilityLabel(t("desk.waitsOn", ["title": title]))
         return b
+    }
+    /// A tag's words that wrap onto two lines at the width they are given, instead of ending in "...".
+    final class WrapTag: NSTextField {
+        init(_ s: String, _ font: NSFont, _ color: String) {
+            super.init(frame: .zero)
+            stringValue = s
+            self.font = font
+            textColor = Design.color(color)
+            isEditable = false; isSelectable = false; isBordered = false; drawsBackground = false
+            maximumNumberOfLines = 2
+            lineBreakMode = .byWordWrapping
+            cell?.wraps = true
+            cell?.truncatesLastVisibleLine = true
+            translatesAutoresizingMaskIntoConstraints = false
+            setContentHuggingPriority(.required, for: .horizontal)
+            setContentHuggingPriority(.required, for: .vertical)
+            setContentCompressionResistancePriority(givesTag, for: .horizontal)
+            toolTip = s
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        private var laidW: CGFloat = 0
+        /// As wide as its one line (its row squeezes it as a tag), as tall as its lines at the width it was given.
+        override var intrinsicContentSize: NSSize {
+            let one = cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 100000, height: 100000)) ?? .zero
+            guard bounds.width > 1, bounds.width + 0.5 < ceil(one.width) else { return NSSize(width: ceil(one.width), height: ceil(one.height)) }
+            let h = cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: bounds.width, height: 100000)).height ?? one.height
+            return NSSize(width: ceil(one.width), height: ceil(h))
+        }
+        override func layout() {
+            super.layout()
+            if abs(laidW - bounds.width) > 0.5 { laidW = bounds.width; invalidateIntrinsicContentSize() }
+        }
     }
     /// A meter (4 high, rounded).
     final class Meter: NSView {

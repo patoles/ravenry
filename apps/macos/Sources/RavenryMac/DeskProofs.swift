@@ -139,6 +139,8 @@ final class DeskProofTile: Box {
     private let caption: NSTextField
     /// Its big words, when they are words (not the tests or the pictures): fitted to the tile in layout().
     private var bigWords: NSTextField?
+    private var kindWord: DK.WrapTag?
+    private var markView: NSView?
     static let bigSize: CGFloat = 17
     init(_ lk: DeskProofLook, thumbs: [NSView], tall: CGFloat) {
         caption = label(lk.caption, Fonts.pt(12), "tx2", lines: 2)
@@ -163,10 +165,18 @@ final class DeskProofTile: Box {
         } else {
             // Two lines at most: five tiles across a narrow column wrap them, never cut them ("not a failure").
             let l = label(lk.big, Fonts.pt(DeskProofTile.bigSize, .semibold), lk.bigColor, lines: 2)
+            l.setContentCompressionResistancePriority(.init(1), for: .horizontal)
             bigWords = l
             big = l
         }
-        let stack = vstack([hstack([fixedLabel(lk.kind.uppercased(), Fonts.pt(10.5, .semibold), "tx3"), spring(), mark], spacing: 4), big, DK.filler(), caption], spacing: 5,
+        // Its kind in caps beside the state's mark; fitted in layout() (fitKind).
+        let kind = DK.WrapTag(lk.kind.uppercased(), Fonts.pt(10.5, .semibold), "tx3")
+        kind.toolTip = nil
+        // Its width is the tile's (five alike across a row), never its words': they wrap in it.
+        kind.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        kindWord = kind
+        markView = mark
+        let stack = vstack([hstack([kind, spring(), mark], spacing: 4), big, DK.filler(), caption], spacing: 5,
                            insets: NSEdgeInsets(top: 9, left: 10, bottom: 9, right: 10))
         addSubview(stack)
         NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -191,6 +201,20 @@ final class DeskProofTile: Box {
         let w = max(20, bounds.width - 20)
         if caption.preferredMaxLayoutWidth != w { caption.preferredMaxLayoutWidth = w; caption.invalidateIntrinsicContentSize() }
         fitBig(w)
+        fitKind(w)
+    }
+
+    /// The kind in caps whole: beside its mark while the longest kind word and a mark fit in a tile this wide (every
+    /// tile of a row alike); narrower, the marks go (the ring's colour and the big words say the state) and the kind
+    /// has the row, on two lines when it needs them ("DRIVEN / FLOW").
+    private func fitKind(_ w: CGFloat) {
+        guard kindWord != nil else { return }
+        let font = Fonts.pt(10.5, .semibold)
+        let width = { (s: String) in ceil((s.uppercased() as NSString).size(withAttributes: [.font: font]).width) + 4 }
+        let longest = ["picture", "flow", "test", "number", "hand", nil].map { width(DeskProof.kindWord($0)) }.max() ?? 0
+        let markW: CGFloat = 26
+        let withMark = longest + 4 + markW <= w
+        if markView?.isHidden != !withMark { markView?.isHidden = !withMark }
     }
 
     /// The big words whole in a tile this wide: on one line at 17 points when they fit; else wrapped between words on

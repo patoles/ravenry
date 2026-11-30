@@ -65,6 +65,9 @@ extension SelfTestBoard {
                 }
             }
             check("desk_proof_words_whole_\(name.replacingOccurrences(of: "-", with: "_"))", why.isEmpty, "window \(Int(w)), tile \(Int(tileW)): " + why.joined(separator: "; "))
+            // No short label cut anywhere on the Desk or the panel over it (Waiting for you).
+            let cut = cutLabels(d) + (board.panel.isHidden || board.panel.window == nil ? [] : cutLabels(board.panel))
+            check("desk_no_label_cut_\(name.replacingOccurrences(of: "-", with: "_"))", cut.isEmpty, "window \(Int(w)): \(cut.count) cut: " + cut.joined(separator: "; "))
             if let r = d.rows["work:\(wid)"] { r.scrollToVisible(r.bounds) }
             settle(0.3)
             deskShot("desk-15-proof-words-\(name).png")
@@ -73,5 +76,45 @@ extension SelfTestBoard {
         d.select(session: nil)
         size(1440, 900)
         settle(0.4)
+    }
+
+    /// The labels and buttons on screen under `root` cut with "..." (one line given less than its words need, or wrapped
+    /// words past their last line), but a summary's: a tile's caption, a line that yields its room to what is beside it
+    /// (yields(): its whole words in its tooltip).
+    func cutLabels(_ root: NSView) -> [String] {
+        var out: [String] = []
+        func shown(_ v: NSView) -> Bool {
+            // Scrolled out of sight counts too: it is cut when scrolled to.
+            !v.isHiddenOrHasHiddenAncestor && v.window != nil && v.bounds.width > 1 && v.bounds.height > 1
+        }
+        func walk(_ v: NSView) {
+            if let b = v as? RButton {
+                if shown(b), !b.title.isEmpty, !b.showsWholeTitle { out.append("button \"\(b.title)\" \(Int(b.bounds.width)) of \(Int(b.intrinsicContentSize.width))") }
+                return
+            }
+            if let f = v as? NSTextField {
+                guard shown(f), !f.stringValue.isEmpty, !f.isEditable else { return }
+                let summary = f.contentCompressionResistancePriority(for: .horizontal).rawValue <= 250 && f.toolTip == f.stringValue
+                if summary || inCaption(f) { return }
+                if f.maximumNumberOfLines == 1 || f.lineBreakMode == .byTruncatingTail {
+                    if f.bounds.width + 0.5 < f.intrinsicContentSize.width { out.append("\"\(f.stringValue.prefix(50))\" \(Int(f.bounds.width)) of \(Int(f.intrinsicContentSize.width)) in \(type(of: f.superview ?? f))") }
+                } else if f.maximumNumberOfLines > 1, let font = f.font, f.stringValue.count <= 40 {
+                    // Wrapped short words: every line they need shown.
+                    let tall = (f.stringValue as NSString).boundingRect(with: NSSize(width: max(1, f.bounds.width - 4), height: 10000), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]).height
+                    if tall > f.bounds.height + 1.5 { out.append("\"\(f.stringValue.prefix(50))\" wraps past its lines (\(Int(tall)) of \(Int(f.bounds.height)))") }
+                }
+                return
+            }
+            v.subviews.forEach(walk)
+        }
+        walk(root)
+        return out
+    }
+
+    /// A proof tile's caption (the check's words, a summary under its big words).
+    private func inCaption(_ f: NSTextField) -> Bool {
+        var a = f.superview
+        while let s = a { if s is DeskProofTile { return f.font?.pointSize == 12 }; a = s.superview }
+        return false
     }
 }
