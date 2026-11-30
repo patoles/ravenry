@@ -3468,16 +3468,16 @@ function renderDeskChat() {
   renderChatCompose(c);
 }
 // The chat's box (the attach picture A): what was picked over the words, each with its remove mark, the words and
-// Send in one box, the proof note's square photo button beside it. A tap on it opens the phone's own menu (its
-// photos, the camera, a file: an <input type="file"> with no accept). Drawn whole only while nothing in it has the
-// focus, so typing keeps its field; the picks are drawn on their own.
+// Send in one box, the proof note's square photo button left of it (the attach place picture A). A tap on it opens
+// the phone's own menu (its photos, the camera, a file: an <input type="file"> with no accept). Drawn whole only
+// while nothing in it has the focus, so typing keeps its field; the picks are drawn on their own.
 function renderChatCompose(c) {
   const ph = S('pdesk.sayToSession');
   const busy = dk.busy.has('chat');
   const f = $('#dk-ch-foot');
   const picks = c.picks || [];
   if (f && (!f.querySelector('.ch-compose') || !f.contains(document.activeElement))) {
-    setHtml('dk-ch-foot', `<div class="ch-compose"><div class="ch-box"><div class="ch-picks" id="dk-ch-picks"></div><form class="dk-say" data-dk-form="chat" data-dk-key="chat"><textarea name="say" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${busy ? ' disabled' : ''}>${esc(dk.drafts.chat || '')}</textarea><button type="submit" aria-label="${esc(S('desk.draftSend'))}"${busy ? ' disabled' : ''}>${DI.send}</button></form></div><label class="ch-attach">${DI.camera}<input type="file" multiple data-ch-attach aria-label="${esc(S('desk.chatAddFile'))}"></label></div>`);
+    setHtml('dk-ch-foot', `<div class="ch-compose"><label class="ch-attach">${DI.camera}<input type="file" multiple data-ch-attach aria-label="${esc(S('desk.chatAddFile'))}"></label><div class="ch-box"><div class="ch-picks" id="dk-ch-picks"></div><form class="dk-say" data-dk-form="chat" data-dk-key="chat"><textarea name="say" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${busy ? ' disabled' : ''}>${esc(dk.drafts.chat || '')}</textarea><button type="submit" aria-label="${esc(S('desk.draftSend'))}"${busy ? ' disabled' : ''}>${DI.send}</button></form></div></div>`);
   }
   const box = $('#dk-ch-picks');
   if (box) {

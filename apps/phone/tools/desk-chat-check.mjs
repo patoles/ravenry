@@ -20,7 +20,8 @@
 //   step, its tool, since when), gone when the row stops working;
 // - nothing cut at 412 and 360, dark and light: no sideways scroll, every
 //   bubble and the box inside the screen, the bubble's words whole;
-// - the photo button (the attach picture A): beside the box, a file input
+// - the photo button (the attach picture A, left of the box as the attach
+//   place picture A has it): a file input
 //   with no accept (the phone's own menu); two pictures and a PDF picked,
 //   each over the words with its remove mark, one removed, words typed,
 //   Send: his bubble at once with the thumbnail and the file's row; the
@@ -30,7 +31,11 @@
 // - the box: one line empty; typed words wrap and show whole (2 lines and
 //   more), the box growing to four lines then scrolling inside; Send and
 //   the photo button where they were; at 360 and 412, with files picked
-//   and without.
+//   and without;
+// - one centre ("nothing is vertically centered in the bar"): at one line
+//   the photo button, the box, its words and Send share one centre (within
+//   1 px) and the box sits in the middle of the bar; as the box grows the
+//   photo button and Send stay level with its last line.
 //
 //   node tools/desk-chat-check.mjs [OUT]      on its own board
 //   chatChecks({...}) from desk-web-check.mjs  at its end, on its board
@@ -60,14 +65,25 @@ const PROJECT = 'reel-maker';
 
 // The chat's box as typed in (the attach picture A: the words wrap in the box): its words' lines, whether they all
 // show (no scroll inside, nothing past its sides), and Send and the photo button where they sit, at the box's foot.
+// The centres (CSS px, unrounded): the box's, the photo button's, Send's, its last line of words (or the
+// placeholder's), and the box's room in the bar above and under it.
 const wrapLook = (p) => p.evaluate(() => {
-  const ta = document.querySelector('#dk-ch-foot textarea[name=say]'), box = document.querySelector('#dk-ch-foot .ch-box'), send = document.querySelector('#dk-ch-foot .dk-say button'), cam = document.querySelector('#dk-ch-foot .ch-attach');
-  if (!ta || !box || !send || !cam) return null;
-  const t = ta.getBoundingClientRect(), b = box.getBoundingClientRect(), s = send.getBoundingClientRect(), c = cam.getBoundingClientRect();
-  return { lines: Math.round((ta.clientHeight - 14) / 22), h: Math.round(t.height), sh: ta.scrollHeight, ch: ta.clientHeight, sw: ta.scrollWidth, cw: ta.clientWidth, taRight: Math.round(t.right), sendLeft: Math.round(s.left), sendRight: Math.round(s.right), sendBottom: Math.round(s.bottom), boxRight: Math.round(b.right), boxBottom: Math.round(b.bottom), camLeft: Math.round(c.left), camRight: Math.round(c.right), camBottom: Math.round(c.bottom), W: document.documentElement.clientWidth };
+  const ta = document.querySelector('#dk-ch-foot textarea[name=say]'), box = document.querySelector('#dk-ch-foot .ch-box'), send = document.querySelector('#dk-ch-foot .dk-say button'), cam = document.querySelector('#dk-ch-foot .ch-attach'), bar = document.getElementById('dk-ch-foot');
+  if (!ta || !box || !send || !cam || !bar) return null;
+  const t = ta.getBoundingClientRect(), b = box.getBoundingClientRect(), s = send.getBoundingClientRect(), c = cam.getBoundingClientRect(), r = bar.getBoundingClientRect();
+  const cs = getComputedStyle(ta);
+  const mid = (x) => +((x.top + x.bottom) / 2).toFixed(2);
+  return {
+    lines: Math.round((ta.clientHeight - 14) / 22), h: Math.round(t.height), sh: ta.scrollHeight, ch: ta.clientHeight, sw: ta.scrollWidth, cw: ta.clientWidth, taRight: Math.round(t.right), sendLeft: Math.round(s.left), sendRight: Math.round(s.right), sendBottom: Math.round(s.bottom), boxLeft: Math.round(b.left), boxRight: Math.round(b.right), boxBottom: Math.round(b.bottom), camLeft: Math.round(c.left), camRight: Math.round(c.right), camBottom: Math.round(c.bottom), W: document.documentElement.clientWidth,
+    boxCy: mid(b), camCy: mid(c), sendCy: mid(s), lineCy: +(t.bottom - parseFloat(cs.paddingBottom) - parseFloat(cs.lineHeight) / 2).toFixed(2), boxH: +b.height.toFixed(2), camH: +c.height.toFixed(2), above: +(b.top - r.top).toFixed(2), under: +(r.bottom - b.bottom).toFixed(2),
+  };
 });
-// Placed as before: Send inside the box at its right foot, the 46 px photo button beside the box, both at its foot.
-const placedOk = (w) => !!w && w.taRight <= w.sendLeft && w.sendRight <= w.boxRight && w.boxBottom - w.sendBottom >= 4 && w.boxBottom - w.sendBottom <= 8 && w.camLeft >= w.boxRight + 6 && w.camRight <= w.W - 8 && Math.abs(w.camBottom - w.boxBottom) <= 1;
+// Placed as in the attach place picture A: Send inside the box at its right foot, the 46 px photo button left of the
+// box, both at its foot, the photo button and Send level with the box's last line (within 1 px).
+const placedOk = (w) => !!w && w.taRight <= w.sendLeft && w.sendRight <= w.boxRight && w.boxBottom - w.sendBottom >= 4 && w.boxBottom - w.sendBottom <= 8 && w.camRight <= w.boxLeft - 6 && w.camLeft >= 8 && w.boxRight <= w.W - 8 && Math.abs(w.camBottom - w.boxBottom) <= 1 && Math.abs(w.camCy - w.lineCy) <= 1 && Math.abs(w.sendCy - w.lineCy) <= 1;
+// One centre at one line: the photo button, the box, its words and Send within 1 px of one another, the box as tall
+// as the photo button, and the box in the middle of the bar (as much room above as under it, within 1 px).
+const centredOk = (w) => !!w && w.lines === 1 && Math.abs(w.camCy - w.boxCy) <= 1 && Math.abs(w.sendCy - w.boxCy) <= 1 && Math.abs(w.lineCy - w.boxCy) <= 1 && Math.abs(w.boxH - w.camH) <= 1 && Math.abs(w.above - w.under) <= 1;
 // Whole: `n` lines or more, every word showing (no scroll inside the box, nothing past its sides).
 const wrapOk = (w, n) => !!w && w.lines >= n && w.lines <= 4 && w.sh <= w.ch + 1 && w.sw <= w.cw + 1 && placedOk(w);
 
@@ -184,6 +200,7 @@ export async function chatChecks({ board, ctx, url, check, shot }) {
     const { c: cx, p: px } = await open(360, 780);
     const one = await wrapLook(px);
     check('box_one_line_when_empty_360', !!one && one.lines === 1 && one.h === 36 && placedOk(one), JSON.stringify(one));
+    check('box_one_centre_at_one_line_360', centredOk(one), JSON.stringify(one));
     await px.tap('#dk-ch-foot textarea[name=say]');
     await px.keyboard.type('Make the titles fit on a phone, then show me the opening again');
     const w2 = await wrapLook(px);
@@ -197,6 +214,11 @@ export async function chatChecks({ board, ctx, url, check, shot }) {
   }
 
   const { c, p } = await open(412, 915);
+  {
+    const w1 = await wrapLook(p);
+    check('box_one_centre_at_one_line_412', centredOk(w1), JSON.stringify(w1));
+    console.log(`MEASURE  one line at 412: centres box ${w1 && w1.boxCy}, photo button ${w1 && w1.camCy}, words ${w1 && w1.lineCy}, Send ${w1 && w1.sendCy}; the box ${w1 && w1.boxH} px tall, ${w1 && w1.above} above and ${w1 && w1.under} under it in the bar`);
+  }
   // ---- Send: his words and the bubble under them within 1 s.
   const ASK1 = 'Make the titles fit on a phone, then show me the opening again';
   await p.tap('#dk-ch-foot textarea');
@@ -338,9 +360,10 @@ async function attachChecks({ board, check, shot, open, turn, key, fit, fitOk })
     const b = document.querySelector('#dk-ch-foot .ch-attach'), box = document.querySelector('#dk-ch-foot .ch-box'), inp = b && b.querySelector('input[type=file]');
     if (!b || !inp) return null;
     const r = b.getBoundingClientRect(), x = box.getBoundingClientRect();
-    return { w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right), boxRight: Math.round(x.right), multiple: inp.multiple, accept: inp.getAttribute('accept'), capture: inp.getAttribute('capture'), label: inp.getAttribute('aria-label'), W: document.documentElement.clientWidth };
+    return { w: Math.round(r.width), h: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right), boxLeft: Math.round(x.left), boxRight: Math.round(x.right), multiple: inp.multiple, accept: inp.getAttribute('accept'), capture: inp.getAttribute('capture'), label: inp.getAttribute('aria-label'), W: document.documentElement.clientWidth };
   });
-  check('attach_photo_button_beside_the_box', !!btn && btn.w === 46 && btn.h === 46 && btn.right <= btn.W - 8 && btn.boxRight < btn.right - 46 && btn.multiple && btn.accept === null && btn.capture === null && btn.label === T('desk.chatAddFile'), JSON.stringify(btn));
+  // Left of the box (the attach place picture A), Send keeping the box's right end.
+  check('attach_photo_button_left_of_the_box', !!btn && btn.w === 46 && btn.h === 46 && btn.left >= 8 && btn.right <= btn.boxLeft - 6 && btn.boxRight <= btn.W - 8 && btn.multiple && btn.accept === null && btn.capture === null && btn.label === T('desk.chatAddFile'), JSON.stringify(btn));
   // The phone's menu gives the files to the input: two pictures and a PDF.
   const inbox = [];
   p.on('request', (r) => { if (r.method() === 'POST' && /\/api\/inbox\//.test(r.url())) inbox.push(decodeURIComponent(r.headers()['x-filename'] || '')); });
@@ -363,6 +386,7 @@ async function attachChecks({ board, check, shot, open, turn, key, fit, fitOk })
   check('attach_picked_nothing_cut_412', fitOk(f0) && look.picks > 60, JSON.stringify({ f0, look }));
   const wp = await wrapLook(p);
   check('box_words_wrap_whole_with_files_412', wrapOk(wp, 2), JSON.stringify(wp));
+  console.log(`MEASURE  two lines and a picture at 412: last line ${wp && wp.lineCy}, photo button ${wp && wp.camCy}, Send ${wp && wp.sendCy}`);
   await shot(p, 'attach-412-dark-picked');
   {
     // The same box at 360, light.

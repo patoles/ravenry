@@ -1547,14 +1547,16 @@ body.iph-on{overflow:hidden}
 .dk-card .i-back{border-left:3px solid var(--you);padding-left:12px}
 .dk-card .dk-foot{font-size:12.5px}
 /* The reply box D: the page's colour on the card, no ring, no outline; a field that grows one line to four (app.js
-   deskGrow); its arrow faint, blue once there are words; the well a touch lighter while it is typed in. */
-.dk-card .dk-say{background:var(--win);box-shadow:none;-webkit-tap-highlight-color:transparent;align-items:flex-end;gap:8px;padding:5px 5px 5px 14px;border-radius:12px;transition:background .15s}
+   deskGrow); its arrow faint, blue once there are words; the well a touch lighter while it is typed in. 46 px at one
+   line, its words and arrow on its middle, as the chat's box (no min-height: .dk-say's 46 counted under its padding,
+   56 in all, the words at its foot); the arrow on the last line's centre, one line or four. */
+.dk-card .dk-say{background:var(--win);box-shadow:none;-webkit-tap-highlight-color:transparent;align-items:flex-end;gap:8px;padding:5px 5px 5px 14px;border-radius:12px;transition:background .15s;min-height:0}
 .dk-card .dk-say textarea{all:unset;box-sizing:border-box;display:block;flex:1;min-width:0;font-size:16px;line-height:22px;padding:7px 0;color:var(--tx);white-space:pre-wrap;overflow-wrap:anywhere;max-height:102px;overflow-y:auto;resize:none;-webkit-tap-highlight-color:transparent}
 .dk-card .dk-say textarea::placeholder{color:var(--tx3)}
 .dk-card .dk-say textarea:focus,.dk-card .dk-say textarea:focus-visible{outline:none}
 .dk-card .dk-say:focus-within{background:var(--input)}
 .mc.light .dk-card .dk-say:focus-within{background:var(--card2)}
-.dk-card .dk-say button{all:unset;box-sizing:border-box;width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;flex:none;background:transparent;color:var(--tx3);cursor:pointer;transition:background .15s,color .15s}
+.dk-card .dk-say button{all:unset;box-sizing:border-box;width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;flex:none;background:transparent;color:var(--tx3);cursor:pointer;transition:background .15s,color .15s;margin:1px 0}
 .dk-card .dk-say:focus-within textarea::placeholder{color:var(--tx3);opacity:.55}
 .dk-card .dk-say:focus-within button{color:var(--tx2)}
 .dk-card .dk-say.has button{background:var(--work);color:#fff}
@@ -1628,18 +1630,24 @@ body.iph-on{overflow:hidden}
 .ch-think .ch-tool{margin:3px 0 0 15px;font:12.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--tx3);overflow-wrap:anywhere}
 @media (prefers-reduced-motion: reduce){.ch-think .live{animation:none}}
 .ch-older{align-self:center}
-.ch-foot{position:sticky;bottom:0;background:var(--win);padding:8px 12px 10px;box-shadow:0 -1px 0 var(--sep);z-index:13}
+.ch-foot{position:sticky;bottom:0;background:var(--win);padding:8px 12px;box-shadow:0 -1px 0 var(--sep);z-index:13}
 /* The chat's box: filled like a card, no ring around it; on focus no outline and no tap flash (the caret and the
-   placeholder going show where the words go). */
+   placeholder going show where the words go). 46 px at one line, as tall as the photo button: a line of the field
+   (36) and 5 over and under it, so no min-height (.dk-say's 46 counted under its padding, 56 in all, the words and
+   Send at its foot, under its middle). Send, 2 px shorter than a line of the field, a pixel over and under it: it
+   sits on the last line's centre, one line or four. */
 .ch-foot .dk-say{background:var(--card);box-shadow:none;-webkit-tap-highlight-color:transparent}
-.ch-foot .dk-say{align-items:flex-end;padding:5px 6px 5px 14px}
+.ch-foot .dk-say{align-items:flex-end;padding:5px 6px 5px 14px;min-height:0}
+.ch-foot .dk-say button{margin:1px 0}
 .ch-foot .dk-say textarea{all:unset;box-sizing:border-box;display:block;flex:1;min-width:0;font-size:16px;line-height:22px;padding:7px 0;color:var(--tx);white-space:pre-wrap;overflow-wrap:anywhere;max-height:102px;overflow-y:auto;resize:none;-webkit-tap-highlight-color:transparent}
 .ch-foot .dk-say textarea::placeholder{color:var(--tx3)}
 .ch-foot .dk-say textarea:focus,.ch-foot .dk-say textarea:focus-visible{outline:none}
 .ch-foot .dk-say textarea:disabled{opacity:.5}
 .ch-foot .dk-say.has button{background:var(--work);color:#fff}
-/* What he picked over his words, in the same box, and the proof note's square photo button beside it (the attach
-   picture A). The button's file input covers it, so a tap opens the phone's own menu. */
+/* What he picked over his words, in the same box, and the proof note's square photo button left of it (the
+   attach place picture A). The button's file input covers it, so a tap opens the phone's own menu. Both stand on
+   the bar's foot: at one line they share one centre, and as the box grows the button stays level with its last
+   line, as Send does. */
 .ch-compose{display:flex;align-items:flex-end;gap:8px}
 .ch-box{flex:1;min-width:0;border-radius:10px;background:var(--card)}
 .ch-box .dk-say{background:transparent}
