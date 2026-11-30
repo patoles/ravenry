@@ -109,15 +109,28 @@ class MainActivity : FragmentActivity() {
         if (granted) ok?.invoke() else no?.invoke()
     }
 
-    // The board's Attach (an <input type="file"> in the composer and the
-    // plan's boxes): Android's own document picker, which needs no storage
-    // permission (it hands the app only what the person picked). The page
-    // then reads the files and posts them as on the Mac (POST /api/inbox).
+    // The board's file inputs (the chat's photo button, the composer's
+    // Attach, the plan's boxes): the phone's own menu (FileChooser), Android's
+    // document picker with the camera beside it when the input takes
+    // pictures. The page then reads the files and posts them as on the Mac
+    // (POST /api/inbox).
     private var chooser: android.webkit.ValueCallback<Array<Uri>>? = null
+    private var chooserShot: File? = null
     private val pickFiles = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val cb = chooser ?: return@registerForActivityResult
         chooser = null
-        cb.onReceiveValue(if (r.resultCode == RESULT_OK) picked(r.data) else null)
+        val shot = chooserShot
+        chooserShot = null
+        cb.onReceiveValue(FileChooser.chosen(this, r.resultCode == RESULT_OK, r.data, shot))
+    }
+
+    /** Opens the file menu for the page's input; with the camera beside the files when `camera`. */
+    private fun openChooser(types: List<String>, multiple: Boolean, camera: Boolean) {
+        val shot = if (camera) FileChooser.shotFile(this) else null
+        chooserShot = shot
+        try { pickFiles.launch(FileChooser.intent(this, types, multiple, shot)) } catch (e: Exception) {
+            chooser?.onReceiveValue(null); chooser = null; chooserShot = null
+        }
     }
 
     private val speech = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -217,11 +230,12 @@ class MainActivity : FragmentActivity() {
                 chooser?.onReceiveValue(null)
                 chooser = callback
                 val types = params.acceptTypes.orEmpty().map { it.trim() }.filter { it.contains('/') }.distinct()
-                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType(types.singleOrNull() ?: "*/*")
-                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
-                if (types.size > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
-                return try { pickFiles.launch(i); true } catch (e: Exception) { chooser = null; false }
+                val multiple = params.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+                // The camera beside the files when the input takes pictures: it needs the camera allowed (the app
+                // asks for it); refused, the files alone.
+                if (!FileChooser.takesPictures(types) || !packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) openChooser(types, multiple, false)
+                else needPermission(Manifest.permission.CAMERA, { openChooser(types, multiple, true) }, { openChooser(types, multiple, false) })
+                return true
             }
 
             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
@@ -675,12 +689,6 @@ class MainActivity : FragmentActivity() {
     }
 
     /** The documents the picker gave back: one, or several (its clip). */
-    private fun picked(data: Intent?): Array<Uri>? {
-        val clip = data?.clipData
-        val out = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } else listOfNotNull(data?.data)
-        return out.distinct().toTypedArray().takeIf { it.isNotEmpty() }
-    }
-
     /** A small copy of the photo for the page, about 300 px, as a data URL. */
     private fun thumb(f: File): String? = runCatching {
         val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
