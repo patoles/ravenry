@@ -246,11 +246,12 @@ export function assistantFullName(kind: string | null | undefined): string | nul
   return a ? a.name : assistantName(kind);
 }
 
-/** "now", "4 min", "2 h", "3 d". */
+/** "now", "4 min", "2 h", "3 d"; no time, or one that does not parse, is "" (never "now"). */
 export function ago(iso: string | null | undefined, now: number): string {
-  if (!iso) return 'now';
-  const ms = now - Date.parse(iso);
-  if (!(ms >= 60000)) return 'now';
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return '';
+  const ms = now - t;
+  if (ms < 60000) return 'now';
   const m = Math.floor(ms / 60000);
   if (m < 60) return `${m} min`;
   const h = Math.floor(m / 60);
@@ -260,7 +261,7 @@ export function ago(iso: string | null | undefined, now: number): string {
 
 /** The clock time today ("10:51"), or how long ago for an older one. */
 export function clock(iso: string | null | undefined, now: number): string {
-  if (!iso) return 'now';
+  if (!iso || !Number.isFinite(Date.parse(iso))) return '';
   const d = new Date(iso);
   const today = new Date(now);
   if (d.toDateString() !== today.toDateString()) return ago(iso, now);
@@ -285,7 +286,8 @@ export function board(state: HubState | null, now: number): BoardGroup[] {
       const project = projects.get(pr.id) || { id: pr.id, name: pr.name, state: g.group, sessions: [] };
       return {
         project,
-        time: pr.time.style === 'clock' ? clock(pr.time.at, now) : ago(pr.time.at, now),
+        // No time: Working is "now"; any other section says none (never "now", hub/server/sidebar.mjs).
+        time: !pr.time.at ? (g.group === 'work' ? 'now' : '') : pr.time.style === 'clock' ? clock(pr.time.at, now) : ago(pr.time.at, now),
         machine: pr.machine,
         access: pr.access || null,
         rows: pr.rows.map(({ surfaceId, ...r }) => ({ ...r, session: project.sessions.find((x) => x.surfaceId === surfaceId) || { surfaceId, state: 'idle' } })),

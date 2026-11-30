@@ -87,6 +87,9 @@ test('helpers: groups, times, tokens, memory, empty, seams', () => {
   assert.equal(sessionGroup(sess('a', 'working')), 'work');
   assert.equal(sessionGroup(sess('a', 'handed')), 'idle');
   assert.equal(ago(at(0.5), NOW), 'now');
+  assert.equal(ago(null, NOW), ''); // no time, or one that does not parse, is never "now"
+  assert.equal(ago('not a time', NOW), '');
+  assert.equal(clock('not a time', NOW), '');
   assert.equal(ago(at(5), NOW), '5 min');
   assert.equal(ago(at(125), NOW), '2 h');
   assert.match(clock(at(5), NOW), /^\d\d:\d\d$/);

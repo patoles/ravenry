@@ -31,6 +31,7 @@ enum ProgramWords {
     /// Where the state came from: "From the program: it said so 3 min ago".
     static func said(_ since: String?) -> String {
         let a = When.ago(since)
+        if a.isEmpty { return "From the program" }
         return "From the program: it said so \(a == "now" ? "just now" : "\(a) ago")"
     }
 

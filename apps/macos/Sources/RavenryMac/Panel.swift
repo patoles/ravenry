@@ -208,7 +208,7 @@ final class PanelView: Box {
         if let c = looseCp {
             shows = "loose"
             setHead(c["project"] as? String ?? t("panel.waitingForYou"), tag: (c["assistant"] as? String).map(assistantName), machine: c["machine"] as? String, pinKey: nil)
-            rows = DaemonCheckpoints.isOpen(c) ? [stateLine("you", t("panel.needsSince", ["time": When.clock(c["created_at"] as? String)])), card(c)] : [card(c)]
+            rows = DaemonCheckpoints.isOpen(c) ? [stateLine("you", needsSince(c["created_at"] as? String)), card(c)] : [card(c)]
         } else if let k = front, let f = state?.find(k), let pg = f.session.program {
             // A plain program (SESS-056): its command, Shell, and what it said.
             shows = "program"
@@ -300,7 +300,7 @@ final class PanelView: Box {
     /// working", "Claude is done with its turn".
     private func reportLine(_ r: [String: Any]?, cp: [String: Any]?) -> NSView? {
         let g: String, text: String
-        if let c = cp { g = "you"; text = t("panel.needsSince", ["time": When.clock(c["created_at"] as? String)]) }
+        if let c = cp { g = "you"; text = needsSince(c["created_at"] as? String) }
         else {
             guard let r, let state = r["state"] as? String else { return nil }
             let who = (r["assistant"] as? String).map(assistantName) ?? t("report.theAgent")
@@ -325,19 +325,24 @@ final class PanelView: Box {
         return v
     }
 
+    /// "Needs you since 10:51"; with no time, or one that does not parse, "Needs you".
+    private func needsSince(_ at: String?) -> String {
+        When.clock(at).isEmpty ? t("group.you") : t("panel.needsSince", ["time": When.clock(at)])
+    }
+
     /// .st: the state in words and since when.
     private func statusLine(_ p: HubProject, _ s: HubSession, cp: [String: Any]?) -> NSView {
         let g: String
         let text: String
         if let c = cp {
-            g = "you"; text = t("panel.needsSince", ["time": When.clock(c["created_at"] as? String)])
+            g = "you"; text = needsSince(c["created_at"] as? String)
         } else {
             g = s.group
             switch g {
-            case "you": text = t("panel.needsSince", ["time": When.clock(s.since ?? p.since)])
+            case "you": text = needsSince(s.since ?? p.since)
             case "work": text = t("panel.working")
             case "wait": text = p.waitingOn.map { t("panel.waitingOn", ["who": $0]) } ?? t("panel.waitingOthers")
-            default: text = s.since.map { t("panel.idleFor", ["ago": When.ago($0)]) } ?? t("panel.idle")
+            default: text = When.ago(s.since).isEmpty ? t("panel.idle") : t("panel.idleFor", ["ago": When.ago(s.since)])
             }
         }
         let c = g == "idle" ? "tx2" : g

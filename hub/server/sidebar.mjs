@@ -43,8 +43,12 @@
 //
 // `time` is drawn by the client against its own clock: style 'clock' is the
 // time of day today ("10:51"), else how long ago ("4 min", "2 h", "3 d");
-// 'ago' is always how long ago ("now" under a minute). Each session in
-// state.projects also carries `group`, the section of its own state.
+// 'ago' is always how long ago ("now" under a minute). `at` null: no time
+// (none since the hub started, or one that does not parse). Working says
+// "now", every other section says nothing. A project at work sorts as now;
+// any other sorts after every one with a time in its section, by name
+// (2026-11-30: the oldest idle projects read "now" and were listed first). Each session in state.projects
+// also carries `group`, the section of its own state.
 
 import { assistantName, markLabel, markOf } from './cpwords.mjs';
 import { t } from './strings.mjs';
@@ -218,13 +222,15 @@ export function build(projects, { threshold = 50, marks = new Map(), now = Date.
     const add = (k, sessions) => {
       const marked = sessions.map((s) => markOf(s)).filter(Boolean);
       const first = marked.map((m) => Date.parse(m.since)).filter(Number.isFinite).sort((a, b) => a - b)[0];
+      const own = p.since && Number.isFinite(Date.parse(p.since)) ? Date.parse(p.since) : null;
       const time = first !== undefined
         ? { at: new Date(first).toISOString(), style: 'clock' }
-        : { at: p.since || null, style: p.state === 'you' || p.state === 'wait' ? 'clock' : 'ago' };
+        : { at: own === null ? null : p.since, style: p.state === 'you' || p.state === 'wait' ? 'clock' : 'ago' };
       const pr = { id: p.id, name: p.name, machine: machineOf(p), time, rows: sessions.map((s) => row(p, s, threshold, markOf(s))) };
       // A project whose folder macOS has not let the board read: { state, folder, name } (server/access.mjs).
       if (p.access) pr.access = p.access;
-      since.set(pr, first !== undefined ? first : p.since ? Date.parse(p.since) : now);
+      // No time: a project at work is working now (in each of its sections), any other after every one with a time.
+      since.set(pr, first !== undefined ? first : own !== null ? own : p.state === 'work' ? now : -Infinity);
       by.set(k, [...(by.get(k) || []), pr]);
     };
     // An idle project is one line, but for a program of it done or failed
@@ -242,7 +248,7 @@ export function build(projects, { threshold = 50, marks = new Map(), now = Date.
   }
   const counts = { you: 0, work: 0, wait: 0, idle: 0 };
   const sections = ORDER.filter((g) => by.has(g)).map((g) => {
-    const list = by.get(g).sort((a, b) => since.get(b) - since.get(a));
+    const list = by.get(g).sort((a, b) => since.get(b) === since.get(a) ? (since.get(a) === -Infinity ? String(a.name).localeCompare(String(b.name)) : 0) : since.get(b) > since.get(a) ? 1 : -1);
     const count = list.reduce((n, pr) => n + Math.max(pr.rows.length, 1), 0);
     counts[g] = count;
     return { group: g, title: GROUP_TITLES[g], count, projects: list };

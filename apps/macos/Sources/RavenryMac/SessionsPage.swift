@@ -172,7 +172,8 @@ final class SessionsPage: FormPage {
     }
 
     private func leftCards(_ rows: [SessionProc], _ h: String) -> [NSView] {
-        let age = { (r: SessionProc) -> Double in When.date(r.since)?.timeIntervalSince1970 ?? 0 }
+        // The oldest first; no time, or one that does not parse, after every one with a time.
+        let age = { (r: SessionProc) -> Double in When.date(r.since)?.timeIntervalSince1970 ?? .infinity }
         let handed = rows.filter { $0.group == "handed" }.sorted { age($0) != age($1) ? age($0) < age($1) : $0.memKb > $1.memKb }
         let idle = rows.filter { $0.group == "idle" }.sorted { $0.memKb > $1.memKb }
         let left = rows.filter { $0.group == "left" }.sorted { $0.memKb > $1.memKb }
@@ -236,8 +237,8 @@ final class SessionsPage: FormPage {
     }
 
     private func idleWord(_ r: SessionProc) -> String {
-        guard r.since != nil else { return "" }
         let a = When.ago(r.since)
+        guard !a.isEmpty else { return "" }
         return r.group == "handed" ? t("sess.handedAgo", ["ago": a]) : a
     }
 
@@ -312,7 +313,7 @@ final class SessionsPage: FormPage {
         let name = label(c["label"] as? String ?? c["project"] as? String ?? t("sess.session"), Fonts.pt(12.5, .semibold))
         name.setContentCompressionResistancePriority(.init(240), for: .horizontal)
         let at = c["closedAt"] as? String
-        let ago = When.ago(at) == "now" ? t("sess.closedNow") : t("sess.closedAgo", ["ago": When.ago(at)])
+        let ago = When.ago(at).isEmpty ? "" : When.ago(at) == "now" ? t("sess.closedNow") : t("sess.closedAgo", ["ago": When.ago(at)])
         let top = hstack([name, fixedLabel(ago, Fonts.pt(12).withTabularDigits, "tx3"), spring(), fixedLabel(SessionProc.mem((c["memKb"] as? NSNumber)?.doubleValue ?? 0), Fonts.pt(12).withTabularDigits, "tx3")], spacing: 8)
         let col = vstack([top, (c["lastLine"] as? String).map { yields(label($0, Fonts.pt(12), "tx2")) }], spacing: 2)
         col.setHuggingPriority(.init(1), for: .horizontal)

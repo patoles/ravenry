@@ -514,9 +514,10 @@ enum When {
     private static let iso2 = ISO8601DateFormatter()
     static func date(_ s: String?) -> Date? { s.flatMap { iso.date(from: $0) ?? iso2.date(from: $0) } }
     static var now: () -> Date = { Date() }
-    /// "now", "4 min", "2 h", "3 d".
+    /// "now", "4 min", "2 h", "3 d". No time, or one that does not parse: "" (never "now", 2026-11-30: the oldest
+    /// idle projects read "now").
     static func ago(_ s: String?) -> String {
-        guard let d = date(s) else { return "now" }
+        guard let d = date(s) else { return "" }
         let ms = now().timeIntervalSince(d) * 1000
         guard ms >= 60000 else { return "now" }
         let m = Int(ms / 60000)
@@ -524,9 +525,9 @@ enum When {
         let h = m / 60
         return h < 24 ? "\(h) h" : "\(h / 24) d"
     }
-    /// "10:51" today, else how long ago.
+    /// "10:51" today, else how long ago; "" with no time.
     static func clock(_ s: String?) -> String {
-        guard let d = date(s) else { return "now" }
+        guard let d = date(s) else { return "" }
         guard Calendar.current.isDate(d, inSameDayAs: now()) else { return ago(s) }
         let c = Calendar.current.dateComponents([.hour, .minute], from: d)
         return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)

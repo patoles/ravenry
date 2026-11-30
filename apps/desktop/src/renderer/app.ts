@@ -2903,7 +2903,7 @@ function projectFacts(p: HubProject): (HTMLElement | null)[] {
   const t = p.planGate?.question ? `Needs you: ${p.planGate.question}`
     : g === 'wait' ? (p.waitingOn ? `Waiting on ${p.waitingOn}` : 'Waiting on others')
       : g === 'you' ? 'Needs you' : g === 'work' ? 'Working'
-        : `Idle${p.since ? ` for ${ago(p.since, now())}` : ''}`;
+        : `Idle${ago(p.since, now()) ? ` for ${ago(p.since, now())}` : ''}`;
   return [
     h(`div.st.c-${g}`, svg(RING[g]), t),
     p.brief?.goal ? h('div.sec', h('p.t3.small', 'Goal'), h('p', p.brief.goal)) : null,
@@ -3054,13 +3054,19 @@ function panelHead(name: string, tag: string | null, extra?: HTMLElement | null,
     h('button.icon-btn', { title: 'Hide', 'aria-label': 'Hide the panel', on: { click: () => togglePanel() } }, svg(I.CHEVRON)));
 }
 
+/** "Needs you since 10:51"; with no time, or one that does not parse, "Needs you". */
+function needsSince(at: string | null | undefined): string {
+  const c = clock(at || null, now());
+  return c ? `Needs you since ${c}` : 'Needs you';
+}
+
 function statusLine(p: HubProject, s: HubSession, k: Known | null): HTMLElement {
-  if (k && isOpen(k.cp)) return h('div.st.c-you', svg(RING.you), `Needs you since ${clock(k.cp.created_at, now())}`);
+  if (k && isOpen(k.cp)) return h('div.st.c-you', svg(RING.you), needsSince(k.cp.created_at));
   const g = sessionGroup(s);
-  const t = g === 'you' ? `Needs you since ${clock(s.since || p.since, now())}`
+  const t = g === 'you' ? needsSince(s.since || p.since)
     : g === 'work' ? 'Working'
       : g === 'wait' ? (p.waitingOn ? `Waiting on ${p.waitingOn}` : 'Waiting on others')
-        : `Idle${s.since ? ` for ${ago(s.since, now())}` : ''}`;
+        : `Idle${ago(s.since, now()) ? ` for ${ago(s.since, now())}` : ''}`;
   return h(`div.st.c-${g}`, svg(RING[g]), t);
 }
 
@@ -3254,7 +3260,7 @@ function shellPanel(t: ShellTab): [HTMLElement, (HTMLElement | null)[]] {
   const k = S.cps.forPane(t.pane, null, now());
   const who = st ? assistantName(st.assistant) || 'The agent' : null;
   const needs = { permission: 'is asking for permission', question: 'has a question', auth: 'needs you to sign in', other: 'needs you' } as const;
-  const stLine = k && isOpen(k.cp) ? h('div.st.c-you', svg(RING.you), `Needs you since ${clock(k.cp.created_at, now())}`)
+  const stLine = k && isOpen(k.cp) ? h('div.st.c-you', svg(RING.you), needsSince(k.cp.created_at))
     : !st ? null
       : st.state === 'needs_you' ? h('div.st.c-you', svg(RING.you), `${who} ${needs[st.need?.kind || 'other']}${st.since ? ` since ${clock(st.since, now())}` : ''}`)
         : st.state === 'working' ? h('div.st.c-work', svg(RING.work), `${who} is working`)
@@ -3285,7 +3291,7 @@ function shellPanel(t: ShellTab): [HTMLElement, (HTMLElement | null)[]] {
 function loosePanel(k: Known): [HTMLElement, (HTMLElement | null)[]] {
   return [
     panelHead(k.cp.project || 'Waiting for you', assistantName(k.cp.assistant), null, k.cp.machine || null),
-    [isOpen(k.cp) ? h('div.st.c-you', svg(RING.you), `Needs you since ${clock(k.cp.created_at, now())}`) : null, cardFor(k, cardCtx)],
+    [isOpen(k.cp) ? h('div.st.c-you', svg(RING.you), needsSince(k.cp.created_at)) : null, cardFor(k, cardCtx)],
   ];
 }
 

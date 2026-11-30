@@ -1,0 +1,888 @@
+{
+ "note": "A GET /api/state copy, anonymized: the projects and their sessions (ids, states, times), the Desk's project rows and the sidebar the hub built from them. 21 idle projects have no session and no time; one has a session with no time.",
+ "generatedAt": "2026-11-30T15:23:06.077Z",
+ "projects": [
+  {
+   "id": "project-01",
+   "name": "Project 01",
+   "state": "idle",
+   "since": "2026-11-20T17:22:38.854Z",
+   "primary": "ravenry:paaaaaab",
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaab",
+     "topic": "Session 1",
+     "state": "stale",
+     "since": "2026-11-20T17:22:38.854Z",
+     "handed": false,
+     "assistant": "claude"
+    }
+   ]
+  },
+  {
+   "id": "project-02",
+   "name": "Project 02",
+   "state": "wait",
+   "since": "2026-11-20T15:59:15.210Z",
+   "primary": "ravenry:paaaaaac",
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaac",
+     "topic": "Session 1",
+     "state": "stale",
+     "since": "2026-11-20T15:59:15.210Z",
+     "handed": false,
+     "assistant": "claude"
+    }
+   ]
+  },
+  {
+   "id": "project-03",
+   "name": "Project 03",
+   "state": "idle",
+   "since": "2026-11-22T20:48:46.513Z",
+   "primary": "ravenry:paaaaaad",
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaad",
+     "topic": "Session 1",
+     "state": "stale",
+     "since": "2026-11-22T20:48:46.420Z",
+     "handed": false,
+     "assistant": "claude"
+    }
+   ]
+  },
+  {
+   "id": "project-04",
+   "name": "Project 04",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-05",
+   "name": "Project 05",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-06",
+   "name": "Project 06",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-07",
+   "name": "Project 07",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-08",
+   "name": "Project 08",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-09",
+   "name": "Project 09",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-10",
+   "name": "Project 10",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-11",
+   "name": "Project 11",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-12",
+   "name": "Project 12",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-13",
+   "name": "Project 13",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-14",
+   "name": "Project 14",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-15",
+   "name": "Project 15",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-16",
+   "name": "Project 16",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-17",
+   "name": "Project 17",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-18",
+   "name": "Project 18",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-19",
+   "name": "Project 19",
+   "state": "you",
+   "since": "2026-11-30T08:42:58.207Z",
+   "primary": "ravenry:paaaaaae",
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaae",
+     "topic": "Session 1",
+     "state": "handback",
+     "since": "2026-11-30T08:42:58.207Z",
+     "handed": false,
+     "assistant": "claude"
+    }
+   ]
+  },
+  {
+   "id": "project-20",
+   "name": "Project 20",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-21",
+   "name": "Project 21",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-22",
+   "name": "Project 22",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-23",
+   "name": "Project 23",
+   "state": "work",
+   "since": null,
+   "primary": "ravenry:paaaaaaf",
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaag",
+     "topic": "Session 1",
+     "state": "handed",
+     "since": "2026-11-10T03:37:33.808Z",
+     "handed": true,
+     "assistant": "claude"
+    },
+    {
+     "surfaceId": "ravenry:paaaaaaf",
+     "topic": "Session 2",
+     "state": "working",
+     "since": "2026-11-30T15:21:38.331Z",
+     "handed": false,
+     "assistant": "claude"
+    }
+   ]
+  },
+  {
+   "id": "project-24",
+   "name": "Project 24",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-25",
+   "name": "Project 25",
+   "state": "idle",
+   "since": null,
+   "primary": null,
+   "sessions": []
+  },
+  {
+   "id": "project-26",
+   "name": "Project 26",
+   "state": "idle",
+   "since": "2026-11-28T14:07:26.888Z",
+   "primary": "ravenry:paaaaaah",
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaah",
+     "topic": "Session 1",
+     "state": "stale",
+     "since": "2026-11-28T14:07:26.501Z",
+     "handed": false,
+     "assistant": "claude"
+    }
+   ]
+  },
+  {
+   "id": "project-27",
+   "name": "Project 27",
+   "state": "idle",
+   "since": "2026-11-18T15:59:13.280Z",
+   "primary": "ravenry:paaaaaai",
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaai",
+     "topic": "Session 1",
+     "state": "stale",
+     "since": "2026-11-18T15:59:13.280Z",
+     "handed": false,
+     "assistant": "claude"
+    }
+   ]
+  },
+  {
+   "id": "project-28",
+   "name": "Project 28",
+   "state": "idle",
+   "since": "2026-11-18T17:47:29.835Z",
+   "primary": "ravenry:paaaaaaj",
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaaj",
+     "topic": "Session 1",
+     "state": "stale",
+     "since": "2026-11-18T17:47:29.835Z",
+     "handed": false,
+     "assistant": "claude"
+    }
+   ]
+  },
+  {
+   "id": "project-29",
+   "name": "Project 29",
+   "state": "idle",
+   "since": "2026-11-18T19:13:13.721Z",
+   "primary": "ravenry:paaaaaak",
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaak",
+     "topic": "Session 1",
+     "state": "stale",
+     "since": "2026-11-18T19:13:13.629Z",
+     "handed": false,
+     "assistant": "claude"
+    }
+   ]
+  },
+  {
+   "id": "project-30",
+   "name": "Project 30",
+   "state": "idle",
+   "since": null,
+   "primary": "ravenry:paaaaaal",
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaal",
+     "topic": "Session 1",
+     "state": "stale",
+     "since": null,
+     "handed": false,
+     "assistant": "claude"
+    }
+   ]
+  },
+  {
+   "id": "project-31",
+   "name": "Project 31",
+   "state": "you",
+   "since": "2026-11-29T11:00:07.738Z",
+   "primary": "ravenry:paaaaaam",
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaam",
+     "topic": "Session 1",
+     "state": "handback",
+     "since": "2026-11-29T11:00:07.738Z",
+     "handed": false,
+     "assistant": "claude"
+    }
+   ]
+  },
+  {
+   "id": "project-32",
+   "name": "Project 32",
+   "state": "work",
+   "since": null,
+   "primary": "ravenry:paaaaaan",
+   "sessions": [
+    {
+     "surfaceId": "ravenry:paaaaaan",
+     "topic": "Session 1",
+     "state": "working",
+     "since": "2026-11-30T14:37:46.184Z",
+     "handed": false,
+     "assistant": "claude"
+    }
+   ]
+  }
+ ],
+ "deskProjects": [
+  {
+   "id": "project-01",
+   "kind": "idle",
+   "rank": 5,
+   "idleSince": "2026-11-20T17:22:38.854Z",
+   "days": true
+  },
+  {
+   "id": "project-02",
+   "kind": "wait",
+   "rank": 2,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-03",
+   "kind": "idle",
+   "rank": 5,
+   "idleSince": "2026-11-22T20:48:46.420Z",
+   "days": true
+  },
+  {
+   "id": "project-04",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-05",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-06",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-07",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-08",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-09",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-10",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-11",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-12",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-13",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-14",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-15",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-16",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-17",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-18",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-19",
+   "kind": "you",
+   "rank": 0,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-20",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-21",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-22",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-23",
+   "kind": "work",
+   "rank": 1,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-24",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-25",
+   "kind": "quiet",
+   "rank": 6,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-26",
+   "kind": "idle",
+   "rank": 5,
+   "idleSince": "2026-11-28T14:07:26.501Z",
+   "days": true
+  },
+  {
+   "id": "project-27",
+   "kind": "idle",
+   "rank": 5,
+   "idleSince": "2026-11-18T15:59:13.280Z",
+   "days": true
+  },
+  {
+   "id": "project-28",
+   "kind": "idle",
+   "rank": 5,
+   "idleSince": "2026-11-18T17:47:29.835Z",
+   "days": true
+  },
+  {
+   "id": "project-29",
+   "kind": "idle",
+   "rank": 5,
+   "idleSince": "2026-11-18T19:13:13.629Z",
+   "days": true
+  },
+  {
+   "id": "project-30",
+   "kind": "idle",
+   "rank": 5,
+   "idleSince": null,
+   "days": true
+  },
+  {
+   "id": "project-31",
+   "kind": "you",
+   "rank": 0,
+   "idleSince": null,
+   "days": false
+  },
+  {
+   "id": "project-32",
+   "kind": "work",
+   "rank": 1,
+   "idleSince": null,
+   "days": false
+  }
+ ],
+ "sidebar": {
+  "sections": [
+   {
+    "group": "you",
+    "count": 2,
+    "projects": [
+     {
+      "id": "project-19",
+      "time": {
+       "at": "2026-11-30T08:42:56.511Z",
+       "style": "clock"
+      },
+      "rows": 1
+     },
+     {
+      "id": "project-31",
+      "time": {
+       "at": "2026-11-29T11:00:07.738Z",
+       "style": "clock"
+      },
+      "rows": 1
+     }
+    ]
+   },
+   {
+    "group": "work",
+    "count": 2,
+    "projects": [
+     {
+      "id": "project-23",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 1
+     },
+     {
+      "id": "project-32",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 1
+     }
+    ]
+   },
+   {
+    "group": "wait",
+    "count": 1,
+    "projects": [
+     {
+      "id": "project-02",
+      "time": {
+       "at": "2026-11-20T15:59:15.210Z",
+       "style": "clock"
+      },
+      "rows": 1
+     }
+    ]
+   },
+   {
+    "group": "idle",
+    "count": 27,
+    "projects": [
+     {
+      "id": "project-04",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-05",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-06",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-07",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-08",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-09",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-10",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-11",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-12",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-13",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-14",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-15",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-16",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-17",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-18",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-20",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-21",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-22",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-24",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-25",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-30",
+      "time": {
+       "at": null,
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-26",
+      "time": {
+       "at": "2026-11-28T14:07:26.888Z",
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-03",
+      "time": {
+       "at": "2026-11-22T20:48:46.513Z",
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-01",
+      "time": {
+       "at": "2026-11-20T17:22:38.854Z",
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-29",
+      "time": {
+       "at": "2026-11-18T19:13:13.721Z",
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-28",
+      "time": {
+       "at": "2026-11-18T17:47:29.835Z",
+       "style": "ago"
+      },
+      "rows": 0
+     },
+     {
+      "id": "project-27",
+      "time": {
+       "at": "2026-11-18T15:59:13.280Z",
+       "style": "ago"
+      },
+      "rows": 0
+     }
+    ]
+   }
+  ]
+ }
+}

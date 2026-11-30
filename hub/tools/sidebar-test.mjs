@@ -3,6 +3,9 @@
 // sections, rows, order and counts, and the marks open checkpoints and
 // worktree reviews put on rows. Pure functions on crafted state; no hub.
 import './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { build, marksOf, sessionGroup, withGroups, paneOf, busyIn } from '../server/sidebar.mjs';
 
 let failed = 0;
@@ -89,6 +92,22 @@ check('panes', paneOf(sess('ravenry:pk3m7q2x', 'working')) === 'pk3m7q2x' && pan
   check('busyIn: no folder', busyIn(at([sess('s1', 'working')]), null) === null && busyIn(at([sess('s1', 'working')]), '') === null);
 }
 check('an empty board', eq(build([], {}), { sections: [], counts: { you: 0, work: 0, wait: 0, idle: 0 } }));
+
+{
+  // A project with no time (no session since the hub started, or a time that does not parse) sorts last in its
+  // section, after the oldest one with a time, and sends no time: never as "now" on top (2026-11-30: a GET
+  // /api/state copy, anonymized, fixtures/idle-times-state.json: 21 idle projects with no time over the 6 with one).
+  const FIX = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'idle-times-state.json'), 'utf8'));
+  const idle = build(FIX.projects, { now: Date.parse(FIX.generatedAt) }).sections.find((g) => g.group === 'idle');
+  const timed = idle.projects.filter((p) => p.time.at);
+  const first = idle.projects.findIndex((p) => !p.time.at);
+  check('live copy: every idle project with no time after every one with a time', timed.length === 6 && first === timed.length && idle.projects.slice(first).every((p) => !p.time.at),
+    idle.projects.map((p) => `${p.id} ${p.time.at ? p.time.at.slice(5, 10) : '-'}`).join(', '));
+  check('live copy: the ones with a time newest first', eq(timed.map((p) => p.time.at), timed.map((p) => p.time.at).sort().reverse()));
+  check('live copy: the ones with no time by name', eq(idle.projects.slice(first).map((p) => p.name), idle.projects.slice(first).map((p) => p.name).sort((a, b) => a.localeCompare(b))));
+  const b = build([proj('old', 'idle', [sess('a', 'stale')], { since: at(60 * 24 * 12) }), proj('none', 'idle', []), proj('bad', 'idle', [], { since: 'not a time' }), proj('new', 'idle', [sess('b', 'stale')], { since: at(5) })], { now: NOW });
+  check('no time or a time that does not parse: last, no time sent', eq(b.sections[0].projects.map((p) => [p.id, p.time.at]), [['new', at(5)], ['old', at(60 * 24 * 12)], ['bad', null], ['none', null]]));
+}
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);

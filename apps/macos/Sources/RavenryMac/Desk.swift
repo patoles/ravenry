@@ -321,7 +321,7 @@ enum DK {
     /// "22 min ago", "just now".
     static func ago(_ iso: String?) -> String {
         let a = When.ago(iso)
-        return a == "now" ? t("desk.justNow") : t("desk.agoShort", ["time": a])
+        return a.isEmpty ? "" : a == "now" ? t("desk.justNow") : t("desk.agoShort", ["time": a])
     }
     /// "41 min", "3 hours", "2 days": for a sentence.
     static func longAgo(_ iso: String?) -> String {
@@ -1006,7 +1006,8 @@ final class DeskView: Box {
             case "wait": return (t("desk.waitingOnOthersShort"), "wait", 2, nil)
             case "idle":
                 if ready { return (t("desk.readyToAccept").lowercased(), "ok", 5, since) }
-                let w = since.map { t("desk.idleFor", ["time": When.ago($0) == "now" ? t("desk.justNow") : When.ago($0)]) } ?? t("desk.idleShort")
+                let a = When.ago(since)
+                let w = a.isEmpty ? t("desk.idleShort") : t("desk.idleFor", ["time": a == "now" ? t("desk.justNow") : a])
                 return (w, (x["days"] as? Bool ?? true) ? "tx3" : "tx2", 5, since)
             default: return (ready ? t("desk.readyToAccept").lowercased() : "", ready ? "ok" : "tx3", 6, nil)
             }
@@ -1044,7 +1045,9 @@ final class DeskView: Box {
         let active = list.filter { $0.1.rank < 5 }.sorted { a, b in
             a.1.rank != b.1.rank ? a.1.rank < b.1.rank : count(a.0.id) != count(b.0.id) ? count(a.0.id) > count(b.0.id) : a.0.name.localizedStandardCompare(b.0.name) == .orderedAscending
         }
-        let idle = list.filter { $0.1.rank == 5 }.sorted { a, b in (a.1.since ?? "") != (b.1.since ?? "") ? (a.1.since ?? "") > (b.1.since ?? "") : a.0.name < b.0.name }
+        // No time, or one that does not parse: after every one with a time.
+        let idleAt = { (s: String?) in When.date(s)?.timeIntervalSince1970 ?? -.infinity }
+        let idle = list.filter { $0.1.rank == 5 }.sorted { a, b in idleAt(a.1.since) != idleAt(b.1.since) ? idleAt(a.1.since) > idleAt(b.1.since) : a.0.name < b.0.name }
         let quiet = list.filter { $0.1.rank >= 6 }.sorted { $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending }
         func prow(_ p: HubProject, _ s: (words: String, color: String, rank: Int, since: String?)) -> NSView {
             let v: NSView

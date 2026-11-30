@@ -1061,7 +1061,8 @@ function traceState(h, o) {
   const s = (h && h.state) || '';
   if (s === 'working') return { cls: 'work', words: t('ptrace.working'), line: null };
   if (['dialog', 'asked', 'draft', 'you'].includes(s)) return { cls: 'you', words: t('ptrace.needsYou'), line: t('ptrace.needsYouLine') };
-  const since = h && h.since;
+  // A time that does not parse is no time: Idle, never "Idle for " with nothing after it.
+  const since = h && Number.isFinite(ms(h.since)) ? h.since : null;
   const today = since && sameDay(since, o.now || Date.now());
   const words = since ? (today ? t('ptrace.idleSince', { time: clock(since) }) : t('ptrace.idleFor', { time: span(since, o.now) || '' })) : t('ptrace.idle');
   const line = since ? (today ? t('ptrace.idleLine', { time: clock(since) }) : t('ptrace.idleLineFor', { time: span(since, o.now) || '' })) : t('ptrace.idleLineNone');

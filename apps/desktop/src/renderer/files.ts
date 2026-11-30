@@ -72,7 +72,7 @@ export class Files {
       const o = clashFor(f);
       if (o) {
         const who = `${assistantName(o.assistant) || 'Another agent'}${o.topic ? `, in ${o.topic},` : ''}`;
-        const when = o.at ? ` ${ago(o.at, this.host.now()) === 'now' ? 'just now' : `${ago(o.at, this.host.now())} ago`}` : '';
+        const when = ago(o.at, this.host.now()) ? ` ${ago(o.at, this.host.now()) === 'now' ? 'just now' : `${ago(o.at, this.host.now())} ago`}` : '';
         const same = o.same;
         rows.push(h('div.fc-r.clash', svg(I.WARN), h('span.fp', h('bdi', f.path)), counts(f)));
         rows.push(h('div.clash-n',

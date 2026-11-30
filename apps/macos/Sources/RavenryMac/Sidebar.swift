@@ -211,7 +211,7 @@ final class SidebarView: Flipped {
 
     func update(state: HubState?, reachable: Bool, front: String?, pinned: Set<String>, page: String?, alerts: Bool) {
         lastState = state
-        let times = state?.sections.flatMap { $0.projects.map { timeText($0) } }.joined(separator: ",") ?? ""
+        let times = state?.sections.flatMap { s in s.projects.map { timeText($0, s.group) } }.joined(separator: ",") ?? ""
         let sections = state?.sections ?? []
         uses = [:]
         for s in sections { for p in s.projects { for r in p.rows { if let u = useLine?(r.key) { uses[r.key] = u } } } }
@@ -345,7 +345,11 @@ final class SidebarView: Flipped {
         }
     }
 
-    private func timeText(_ p: SideProject) -> String { p.timeStyle == "clock" ? When.clock(p.timeAt) : When.ago(p.timeAt) }
+    /// No time (hub/server/sidebar.mjs): Working is "now", any other section says nothing.
+    private func timeText(_ p: SideProject, _ group: String) -> String {
+        if When.date(p.timeAt) == nil { return group == "work" ? "now" : "" }
+        return p.timeStyle == "clock" ? When.clock(p.timeAt) : When.ago(p.timeAt)
+    }
 
     private func machineTag(_ m: String?) -> NSView? {
         guard let m else { return nil }
@@ -426,7 +430,7 @@ final class SidebarView: Flipped {
                 let r = Row()
                 r.key = pk
                 let line = hstack([yields(label(p.name, idle ? Fonts.pt(12.5) : Fonts.pt(13, Fonts.w650), idle ? "tx2" : "tx"), fill: false), machineTag(p.machine), accessTag(p.access), spring(),
-                                   fixedLabel(timeText(p), Fonts.pt(12.5).withTabularDigits, "tx3")], spacing: 8, insets: NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10))
+                                   fixedLabel(timeText(p, s.group), Fonts.pt(12.5).withTabularDigits, "tx3")], spacing: 8, insets: NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10))
                 r.addSubview(line)
                 pinEdges(line, r)
                 r.selected = psel
@@ -437,7 +441,7 @@ final class SidebarView: Flipped {
                 items.append(r)
                 continue
             }
-            items.append(hstack([yields(label(p.name, Fonts.pt(13, Fonts.w650)), fill: false), machineTag(p.machine), accessTag(p.access), spring(), fixedLabel(timeText(p), Fonts.pt(13).withTabularDigits, "tx3")],
+            items.append(hstack([yields(label(p.name, Fonts.pt(13, Fonts.w650)), fill: false), machineTag(p.machine), accessTag(p.access), spring(), fixedLabel(timeText(p, s.group), Fonts.pt(13).withTabularDigits, "tx3")],
                                 spacing: 8, insets: NSEdgeInsets(top: 6, left: 10, bottom: 2, right: 10)))
             for r in p.rows {
                 items.append(sessionRow(r, selected: front == r.key, pinned: pinned.contains(r.key)))

@@ -179,7 +179,8 @@ final class WorktreeCards {
                 rows.append(hstack([Icon("warn", "you", size: 13), pl, spring(), counts(num(f, "added"), num(f, "removed"))], spacing: 8))
                 let a = c["assistant"] as? String
                 let who = (Assistants.of(a)?.short ?? "Another agent") + ((c["topic"] as? String).map { ", in \($0)," } ?? "")
-                let when = (c["at"] as? String).map { When.ago($0) == "now" ? " just now" : " \(When.ago($0)) ago" } ?? ""
+                let ago = When.ago(c["at"] as? String)
+                let when = ago.isEmpty ? "" : ago == "now" ? " just now" : " \(ago) ago"
                 let same = c["same"] as? Bool ?? false
                 let txt = label("\(who) changed this file too\(when). \(same ? t("files.sameFolder") : t("files.ownCopy"))", Fonts.pt(12.5), "tx", lines: 0, select: true)
                 txt.preferredMaxLayoutWidth = PanelView.width - 56 - 20

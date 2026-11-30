@@ -226,6 +226,44 @@ extension SelfTestBoard {
         idlePatch(nil)
         check("idle_back_folded_with_others", wait(2) { sb.idleFolded && self.idleRowsDrawn().isEmpty && self.othersDrawn().of > 0 }, "folded \(sb.idleFolded), lines \(idleRowsDrawn())")
 
+        // A project with no time (none since the hub started, or one that does not parse) is after every one with a
+        // time and never says "now" (2026-11-30: the oldest idle projects read "now" and were listed first). Idle as
+        // built by this tree's hub from a GET /api/state copy, anonymized (hub/tools/fixtures/idle-times-state.json,
+        // scripts/sidetest.mjs RAVENRY_MAC_IDLE_TIMES), and one more with a time that does not parse, at its end.
+        if let raw = ProcessInfo.processInfo.environment["RAVENRY_MAC_IDLE_TIMES"], let d = raw.data(using: .utf8), let live = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
+            idlePatch { st in
+                var r = st
+                var side = r["sidebar"] as? [String: Any] ?? [:]
+                var secs = side["sections"] as? [[String: Any]] ?? []
+                if let i = secs.firstIndex(where: { $0["group"] as? String == "idle" }) { secs[i] = live } else { secs.append(live) }
+                side["sections"] = secs
+                r["sidebar"] = side
+                return r
+            }
+            if sb.idleFolded, let h = sb.idleHead { click(h) }
+            _ = wait(2) { !sb.idleFolded }
+            func walk(_ v: NSView) -> [NSTextField] { ((v as? NSTextField).map { [$0] } ?? []) + v.subviews.flatMap(walk) }
+            let ps = idleSection?.projects ?? []
+            let rowOf = { (id: String) in sb.rows["project:\(id)"] }
+            let words = { (id: String) in rowOf(id).flatMap { walk($0).last?.stringValue } ?? "-" }
+            let none = ps.filter { When.date($0.timeAt) == nil }
+            check("idle_no_time_never_now", none.count >= 2 && none.contains { $0.timeAt != nil } && none.allSatisfy { rowOf($0.id) != nil && words($0.id).isEmpty },
+                  none.map { "\($0.id) \"\(words($0.id))\"" }.joined(separator: ", "))
+            // As drawn, top to bottom.
+            let drawn = ps.filter { rowOf($0.id) != nil }.sorted { a, b in
+                (rowOf(a.id)?.convert(NSPoint.zero, to: nil).y ?? 0) > (rowOf(b.id)?.convert(NSPoint.zero, to: nil).y ?? 0)
+            }
+            let firstNone = drawn.firstIndex { When.date($0.timeAt) == nil } ?? drawn.count
+            check("idle_no_time_listed_last", drawn.count == ps.count && firstNone < drawn.count && drawn[firstNone...].allSatisfy { When.date($0.timeAt) == nil }
+                  && drawn[..<firstNone].allSatisfy { !words($0.id).isEmpty && words($0.id) != "now" },
+                  drawn.map { "\($0.id) \"\(words($0.id))\"" }.joined(separator: ", "))
+            size(1280, 1500)
+            sidePictures("6-live-times")
+            size(1280, 1100)
+            if let h = sb.idleHead, !sb.idleFolded { click(h) }
+            idlePatch(nil)
+        } else { check("idle_no_time_never_now", false, "no RAVENRY_MAC_IDLE_TIMES") }
+
         // Opened for the relaunch (idlefold2 reads it back).
         if let h = sb.idleHead { click(h) }
         check("idle_opened_for_relaunch", wait(2) { sb.idleHead != nil && !sb.idleFolded }, "head \(sb.idleHead != nil), folded \(sb.idleFolded)")

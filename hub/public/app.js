@@ -199,7 +199,12 @@ document.addEventListener('visibilitychange', () => {
 
 // ------------------------------------------------------------ time words
 
-function parseT(iso) { return iso ? new Date(iso) : null; }
+// A time that does not parse is no time (null), never "now" nor "NaN y".
+function parseT(iso) { if (!iso) return null; const d = new Date(iso); return Number.isFinite(d.getTime()) ? d : null; }
+// The order of two times, the newest first; none, or one that does not parse, after every one with a time.
+function newestFirst(a, b) { const x = parseT(a), y = parseT(b); return x && y ? y.getTime() - x.getTime() : x ? -1 : y ? 1 : 0; }
+// The oldest first, none after every one with a time all the same.
+function oldestFirst(a, b) { const x = parseT(a), y = parseT(b); return x && y ? x.getTime() - y.getTime() : x ? -1 : y ? 1 : 0; }
 function clock(d, ampm) {
   let h = d.getHours();
   const m = String(d.getMinutes()).padStart(2, '0');
@@ -580,11 +585,11 @@ async function post(url, body, headers = {}) {
 // Idle (docs/design/CodexStage2.dc.html, section 1, variant C).
 function groups(ps) {
   const out = {};
-  out.un = ps.filter((p) => p.unowned && p.state !== 'you').sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (Date.parse(b.since || 0) - Date.parse(a.since || 0)) || a.name.localeCompare(b.name));
+  out.un = ps.filter((p) => p.unowned && p.state !== 'you').sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || newestFirst(a.since, b.since) || a.name.localeCompare(b.name));
   for (const k of ORDER) {
     const items = ps.filter((p) => p.state === k && !(p.unowned && k !== 'you'));
     // Needs you: oldest first is not useful; newest ask on top.
-    items.sort((a, b) => k === 'work' ? a.name.localeCompare(b.name) : (Date.parse(b.since || 0) - Date.parse(a.since || 0)) || a.name.localeCompare(b.name));
+    items.sort((a, b) => k === 'work' ? a.name.localeCompare(b.name) : newestFirst(a.since, b.since) || a.name.localeCompare(b.name));
     out[k] = items;
   }
   return out;
@@ -6534,7 +6539,7 @@ function renderSessions() {
 
   setHtml('s-rule', `Listed when there has been no hook activity for ${v.idleHours} h, nothing is mid-turn, and no background task or loop is running. A session that has handed off is listed at any age. Ends Claude in each tab and keeps the transcript. Recently closed can reopen any of them.`);
 
-  const byAge = (a, b) => Date.parse(a.since || 0) - Date.parse(b.since || 0) || b.memKb - a.memKb;
+  const byAge = (a, b) => oldestFirst(a.since, b.since) || b.memKb - a.memKb;
   const handed = rows.filter((r) => r.group === 'handed').sort(byAge);
   const idle = rows.filter((r) => r.group === 'idle').sort((a, b) => b.memKb - a.memKb);
   const left = rows.filter((r) => r.group === 'left').sort((a, b) => b.memKb - a.memKb);
@@ -6642,7 +6647,7 @@ function render() {
   if (!ui.sel || !project(ui.sel)) {
     const ps = ui.snap.projects;
     const first = ORDER.map((k) => ps.filter((p) => p.state === k)).find((a) => a.length);
-    ui.sel = first ? first.slice().sort((a, b) => Date.parse(b.since || 0) - Date.parse(a.since || 0))[0].id : null;
+    ui.sel = first ? first.slice().sort((a, b) => newestFirst(a.since, b.since))[0].id : null;
   }
   renderList();
   renderRestart();

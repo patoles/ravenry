@@ -346,7 +346,7 @@ func projectFacts(_ p: HubProject) -> (group: String, text: String) {
     case "wait": return (g, p.waitingOn.map { t("panel.waitingOn", ["who": $0]) } ?? t("panel.waitingOthers"))
     case "you": return (g, t("group.you"))
     case "work": return (g, t("panel.working"))
-    default: return (g, p.since.map { t("panel.idleFor", ["ago": When.ago($0)]) } ?? t("panel.idle"))
+    default: return (g, When.ago(p.since).isEmpty ? t("panel.idle") : t("panel.idleFor", ["ago": When.ago(p.since)]))
     }
 }
 
