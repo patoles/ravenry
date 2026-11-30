@@ -60,6 +60,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The phone board in one WebView, and the bridge to it (docs/PHONE.md
@@ -370,6 +371,8 @@ class MainActivity : FragmentActivity() {
         if (::web.isInitialized && !demo) conn.start()
         val back = stopped
         stopped = false
+        // The board as it is now, held while in the background (offerState).
+        postState()
         if (boardGone) { boardGone = false; renewBoard() }
         else if (back && ::web.isInitialized && !demo) guardReturn()
     }
@@ -910,7 +913,8 @@ class MainActivity : FragmentActivity() {
         events?.close(); events = null
         if (!eventsWanted) return
         events = hub().events("/api/events", { name, data ->
-            event(JSONObject().put("event", "hub").put("name", name).put("data", parse(data)))
+            if (name == "state") offerState(data)
+            else event(JSONObject().put("event", "hub").put("name", name).put("data", parse(data)))
         }, { up, err ->
             if (up) answered()
             // Never the exception's own words (a host name): the reason.
@@ -918,6 +922,28 @@ class MainActivity : FragmentActivity() {
             event(JSONObject().put("event", "link").put("state", if (up) "up" else "down").put("error", words ?: JSONObject.NULL))
             main.post { if (up) conn.linkUp() else if (err != "signed out") conn.linkDown() }
         })
+    }
+
+    /** The newest state the page has not been handed yet, as the message it goes in. */
+    private val stateNext = AtomicReference<String?>(null)
+
+    /**
+     * A state from the hub's stream, for the page: the whole board each time, so only the newest matters. One post at
+     * a time takes the newest there is, and none while the app is in the background: its page is frozen there, and
+     * every state posted to it was handed over in turn on the way back, each drawn (2026-11-30, the Android app: "seems
+     * to catch up every status changes because it keeps changing what's displayed"). The newest goes as it comes back
+     * (onStart). The hub's JSON goes as it is, never parsed and written again here.
+     */
+    private fun offerState(data: String) {
+        val d = data.trim()
+        val msg = "{\"event\":\"hub\",\"name\":\"state\",\"data\":${if (d.startsWith("{")) d else JSONObject.quote(d)}}"
+        if (stateNext.getAndSet(msg) == null) main.post { postState() }
+    }
+
+    private fun postState() {
+        val o = out ?: return
+        if (stopped) return
+        stateNext.getAndSet(null)?.let { o.postMessage(it) }
     }
 
     private val conn = ConnWatch()

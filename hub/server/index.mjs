@@ -1816,7 +1816,7 @@ async function tick() {
   const j = JSON.stringify(snapshot);
   if (j !== snapshotJson) {
     snapshotJson = j;
-    for (const res of clients) res.write(`event: state\ndata: ${j}\n\n`);
+    sendState(j);
   }
   if (wantTick) { wantTick = false; setTimeout(tick, 50); }
 }
@@ -1863,7 +1863,7 @@ function pushRestart() {
   const j = JSON.stringify(snapshot);
   if (j !== snapshotJson) {
     snapshotJson = j;
-    for (const res of clients) res.write(`event: state\ndata: ${j}\n\n`);
+    sendState(j);
   }
 }
 
@@ -4283,6 +4283,25 @@ desktop.useApp({
     if (r) r.res.write(`event: notify\ndata: ${JSON.stringify(payload)}\n\n`);
   },
 });
+
+// A state to every stream: the whole board each time, so only the newest matters. A stream that does not keep up (a
+// phone whose app Android froze in the background) is never sent one while those before it still wait to be read:
+// they were handed over one by one when it woke, each drawn in turn (2026-11-30, the Android app: "seems to catch up
+// every status changes because it keeps changing what's displayed"). Past STREAM_BEHIND bytes waiting, it gets the
+// newest once they have gone.
+const STREAM_BEHIND = 256 * 1024;
+function sendState(j) {
+  for (const res of clients) {
+    if (res.writableLength > STREAM_BEHIND) {
+      if (!res.mcBehind) {
+        res.mcBehind = true;
+        res.once('drain', () => { res.mcBehind = false; if (clients.has(res)) res.write(`event: state\ndata: ${snapshotJson}\n\n`); });
+      }
+      continue;
+    }
+    res.write(`event: state\ndata: ${j}\n\n`);
+  }
+}
 
 function broadcast(event, obj) {
   const j = JSON.stringify(obj);

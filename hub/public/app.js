@@ -8052,11 +8052,12 @@ async function checkSignedIn() {
   try { const r = await fetch('/api/whoami'); if (r.status === 401) signedOut(); } catch { /* the board is down; EventSource retries */ }
 }
 
+const STATE_OLD_MS = 10000, STATE_SETTLE_MS = 400, DECISION_NEWS_MS = 60000;
 function connect() {
   const es = new EventSource('/api/events');
   ui.es = es;
-  es.addEventListener('state', (ev) => {
-    const snap = JSON.parse(ev.data);
+  es.addEventListener('state', (ev) => takeState(ev.data));
+  function applyState(snap) {
     if (snap.boardBuild) {
       if (!ui.boardBuild) { ui.boardBuild = snap.boardBuild; window.__rvBoardBuild = snap.boardBuild; } else if (snap.boardBuild !== ui.boardBuild) newBoard();
     }
@@ -8070,7 +8071,24 @@ function connect() {
     render();
     if (hs.open && snap.alerts) { pa.status = snap.alerts; paPaintCard(); }
     if (snap.projectsRoot) { pr.view = snap.projectsRoot; if (hs.open && !pr.waiting) prPaint(); prFirstRun(); }
-  });
+  }
+  // Back from a while away (the phone app frozen in the background), the stream hands over the states it held, the
+  // oldest first (2026-11-30, the Android app: "seems to catch up every status changes because it keeps changing
+  // what's displayed"). Each is the whole board: one older than STATE_OLD_MS by the hub's clock is only kept, and the
+  // newest is drawn once the stream has caught up (a state of now, or STATE_SETTLE_MS with no other), never each in turn.
+  let held = null, heldT = 0;
+  function takeState(data) {
+    const m = ui.skew == null ? null : /"generatedAt":"([^"]+)"/.exec(data.slice(0, 200));
+    const at = m ? Date.parse(m[1]) : NaN;
+    clearTimeout(heldT);
+    if (Number.isFinite(at) && Date.now() - ui.skew - at > STATE_OLD_MS) {
+      held = data;
+      heldT = setTimeout(() => { const d = held; held = null; if (d) applyState(JSON.parse(d)); }, STATE_SETTLE_MS);
+      return;
+    }
+    held = null;
+    applyState(JSON.parse(data));
+  }
   es.addEventListener('plan', (ev) => {
     const m = JSON.parse(ev.data);
     if (pl.pid && m.projectId === pl.pid) { pl.draft = m.draft; drawPlanSheet(); }
@@ -8089,6 +8107,9 @@ function connect() {
     let m = null;
     try { m = JSON.parse(ev.data); } catch { return; }
     if (!m || m.type !== 'saved' || !m.decision || m.decision.by === 'person') return;
+    // Said as just saved only in its minute: one saved while the phone was away, handed over on the way back, is not news.
+    const at = Date.parse(m.decision.at || '');
+    if (Number.isFinite(at) && Date.now() - (ui.skew || 0) - at > DECISION_NEWS_MS) return;
     decisionToast(m.decision, m.undo_until || m.decision.undo_until || null, m.group || null);
   });
   // EventSource reconnects by itself; a phone signed out by New key gets 401.
