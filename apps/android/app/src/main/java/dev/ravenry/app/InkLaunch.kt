@@ -93,20 +93,30 @@ class InkLaunch private constructor(
         target = o
         val mark = o.optBoolean("mark", true)
         Log.i(TAG, "board ready at ${SystemClock.uptimeMillis() - start} ms${if (mark) "" else " (its bar has no mark: no flight)"}")
+        endWatch(if (mark) "the board drew" else "the board drew, no mark")
         val sh = shader
         if (sh != null && sh.running) { hold?.settle(); if (mark) landShader(sh, o) else sh.finish("no mark"); return }
         if (splashDone) exit()
     }
 
-    /** When the hold last began to say "Reaching your Mac..." (uptime ms): the watch ends 12 s after it. */
-    private var armedAt = 0L
+    /** The 12 s watch while the hold says "Reaching your Mac..." (armed again on Try again and when the Mac answers again). */
+    private var watch: Runnable? = null
 
     /** The hold says "Reaching your Mac..." from now: 12 s on, the board, or why the Mac did not answer. */
     private fun arm() {
         val h = hold ?: return
-        val at = SystemClock.uptimeMillis()
-        armedAt = at
-        h.postDelayed({ if (armedAt == at) overdue() }, GIVE_UP_MS)
+        watch?.let { h.removeCallbacks(it) }
+        val w = Runnable { if (watch != null) { watch = null; overdue() } }
+        watch = w
+        h.postDelayed(w, GIVE_UP_MS)
+    }
+
+    /** The board said it drew (with its bar's mark or without): the watch ends, never to trip over the board. */
+    private fun endWatch(why: String) {
+        val w = watch ?: return
+        watch = null
+        hold?.removeCallbacks(w)
+        Log.i(TAG, "watch ended at ${SystemClock.uptimeMillis() - start} ms: $why")
     }
 
     /** 12 s of "Reaching your Mac..." with no word from the board. */

@@ -44,7 +44,7 @@
 //     Reaching your Mac... only after 1.4 s with the board stopped.
 //
 //   node build.mjs && (cd ../android && ./gradlew assembleDebug)
-//   node tools/phone-e2e.mjs <outDir> [--port 5584] [--avd ravenry-pixel] [--keep] [--launch-only] [--stuck-only]
+//   node tools/phone-e2e.mjs <outDir> [--port 5584] [--avd ravenry-pixel] [--keep] [--launch-only] [--stuck-only] [--watch-only] [--glow-only]
 //
 // --openon-only: pair with the real link, then where the app opens only
 // (docs/FEATURES.md NAV-009, hub/server/openon.mjs): the first open is the
@@ -87,6 +87,20 @@
 // kill from the recents that starts on the home): the launch ends each time,
 // never "Reaching your Mac..." for good.
 //
+// --watch-only: pair with the real link, then the launch's 12 s watch only
+// (watchSection): it ends once the board has drawn, with its bar's mark
+// (the home) or without (Talk, restored after Android ended the process),
+// and never trips over the board after; with the board stopped it trips at
+// 12 s (why the Mac did not answer, Try again), and the board comes once the
+// Mac answers again.
+//
+// --glow-only: pair with the real link, then the eye's glow in the launch's
+// hold (glowSection), dark and light, with the board stopped: pictures of the
+// shader's hold and of the hold after a touch (the drawing a phone with no
+// shader holds), and along a line up from the eye, never a pixel darker than
+// the window or the ink under it, and no hard edge on the window (the glow
+// was a navy disc there, and a grey ring on the light window).
+//
 // Only an emulator: it starts its own, headless, read-only, names it on
 // every adb command (`-s emulator-<port>`), checks ro.kernel.qemu=1, and
 // stops it at the end (with the board and its daemons). Never a phone.
@@ -96,6 +110,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 guardSpawns();
@@ -112,6 +127,8 @@ const SERIAL = `emulator-${PORT}`;
 const AVD = opt('--avd', 'ravenry-pixel');
 const LAUNCH_ONLY = args.includes('--launch-only');
 const STUCK_ONLY = args.includes('--stuck-only');
+const WATCH_ONLY = args.includes('--watch-only');
+const GLOW_ONLY = args.includes('--glow-only');
 const OPENON_ONLY = args.includes('--openon-only');
 const PRIVACY_ONLY = args.includes('--privacy-only');
 const ATTACH_ONLY = args.includes('--attach-only');
@@ -230,7 +247,7 @@ try {
   const shot = (name) => { const f = path.join(OUT, name); fs.writeFileSync(f, adbBin('exec-out', 'screencap', '-p')); console.log('shot', f); return f; };
   // A fingerprint, enrolled as a person does in Settings after a PIN (as
   // tools/pick-shots.mjs does; the sensor is touched with `adb emu finger touch`).
-  if (!LAUNCH_ONLY && !STUCK_ONLY && !OPENON_ONLY && !PRIVACY_ONLY && !ATTACH_ONLY && !GALLERY_ONLY && !CHOOSER_ONLY) {
+  if (!LAUNCH_ONLY && !STUCK_ONLY && !WATCH_ONLY && !GLOW_ONLY && !OPENON_ONLY && !PRIVACY_ONLY && !ATTACH_ONLY && !GALLERY_ONLY && !CHOOSER_ONLY) {
     const fp = () => screen();
     adb('shell', 'locksettings', 'set-pin', '1234');
     adb('shell', 'am', 'start', '-a', 'android.settings.FINGERPRINT_ENROLL');
@@ -482,6 +499,163 @@ try {
     const w3 = await watch(25000);
     const bar3 = await barText();
     check(w3.ended && !w3.held && /Desk|Ravenry/.test(bar3 || ''), 'killed from the recents and opened again: the board starts on its home and the launch ends (what made the stuck launch look fixed)', `${w3.ended ? `ended ${w3.s} s after the tap` : `still held after ${w3.s} s`}, the bar "${bar3}"`);
+  }
+
+  // The launch's 12 s watch (InkLaunch.kt arm(), overdue()): it ends once the
+  // board has said it drew (ready, with its bar's mark or `mark: false`), so it
+  // never trips over a board that is there; with no board it trips at 12 s
+  // and says why, and the board comes once the Mac answers again.
+  async function watchSection() {
+    const inkLog = () => adb('logcat', '-d', '-s', 'RavenryInk');
+    const front = () => adb('shell', 'am', 'start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10200000', '-n', `${APP}/.MainActivity`);
+    const holdWords = () => screen().filter((n) => n.pkg === APP && /Reaching your Mac|didn.t answer|Try again/.test(n.text || n.desc || '')).map((n) => n.text || n.desc);
+    const tripped = /gave up at|held to \d+ ms/;
+    const barText = () => page('(document.querySelector("#pbar .pn-ttl") || {}).textContent || null');
+    const lastLines = (log, n = 4) => log.trim().split('\n').slice(-n).map((l) => l.replace(/^.*RavenryInk: /, '')).join(' | ');
+    const go = async (hash, want) => {
+      await page(`location.hash = ${JSON.stringify(hash)}; 1`);
+      return until(async () => { const t = await barText(); return t && want.test(t) ? t : null; }, 15000, 400);
+    };
+    await until(() => page('document.querySelector("#pchips .pchip, #pbar .pn-ttl svg") ? 1 : null'), 20000, 500);
+    // A cold start that ends on the board; then on to 12 s and more after the hold began (the watch's time).
+    async function quietAfter(label) {
+      const ready = await until(() => { const l = inkLog(); return /board ready at \d+ ms/.test(l) ? l : null; }, 25000, 300) || inkLog();
+      const begun = /cold start|warm start/.exec(ready);
+      const readyAt = Number((/board ready at (\d+) ms/.exec(ready) || [])[1] || 0);
+      // 12 s from the hold's start, and 2 s more: the watch would have tripped by then.
+      await sleep(Math.max(0, 12000 + 2000 - readyAt));
+      const log = inkLog();
+      const words = holdWords();
+      const ended = /watch ended at (\d+) ms: ([^\n]+)/.exec(log);
+      return { begun: !!begun, readyAt, log, words, ended, tripped: tripped.test(log), label };
+    }
+    // 1. The home (its bar has a mark): a cold start from the launcher.
+    adb('shell', 'am', 'force-stop', APP);
+    await sleep(800);
+    adb('logcat', '-c');
+    front();
+    const a = await quietAfter('home');
+    check(a.readyAt > 0 && a.ended && /the board drew$/.test(a.ended[2]) && !a.tripped && a.words.length === 0, 'the watch ends once the board has drawn, its bar with the mark (the home): 14 s on, it never tripped and the hold is gone', `board ready at ${a.readyAt} ms; ${a.ended ? `watch ended at ${a.ended[1]} ms (${a.ended[2]})` : 'no watch ended'}; ${a.tripped ? 'TRIPPED' : 'never tripped'}; hold's words ${a.words.length ? JSON.stringify(a.words) : 'none'}; ${lastLines(a.log)}`);
+    // 2. Talk (its bar has no mark): the process ended in the background there, the app opened again on it.
+    const onTalk = await go('#/desk/talk', /Talk/);
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
+    await sleep(1500);
+    const pid = adb('shell', 'pidof', APP).trim();
+    if (pid) { if (DEBUGGABLE) adb('shell', 'run-as', APP, 'kill', '-9', pid); else adb('shell', 'kill', '-9', pid); }
+    await until(() => (adb('shell', 'pidof', APP).trim() !== pid ? 1 : null), 10000, 400);
+    adb('logcat', '-c');
+    front();
+    const b = await quietAfter('talk');
+    const bar = await barText();
+    check(onTalk && b.readyAt > 0 && /its bar has no mark/.test(b.log) && b.ended && /no mark$/.test(b.ended[2]) && !b.tripped && b.words.length === 0 && /Talk/.test(bar || ''), 'the watch ends once the board has drawn with no mark (Talk, `mark: false`): 14 s on, it never tripped, the hold is gone and the board stays on Talk', `board ready at ${b.readyAt} ms; ${b.ended ? `watch ended at ${b.ended[1]} ms (${b.ended[2]})` : 'no watch ended'}; ${b.tripped ? 'TRIPPED' : 'never tripped'}; hold's words ${b.words.length ? JSON.stringify(b.words) : 'none'}; the bar "${bar}"`);
+    await go('#/desk', /Desk/);
+    // 3. No board: the Mac stopped. The watch trips at 12 s and says why (Try again); the Mac answering again brings the board.
+    adb('shell', 'am', 'force-stop', APP);
+    await sleep(800);
+    adb('logcat', '-c');
+    process.kill(info.pid, 'SIGSTOP');
+    let trip = null; let shown = [];
+    try {
+      front();
+      trip = await until(() => { const l = inkLog(); return tripped.test(l) ? l : null; }, 20000, 300);
+      shown = await until(() => { const w = holdWords(); return w.some((x) => /Try again/.test(x)) ? w : null; }, 5000, 400) || holdWords();
+      shot('watch-tripped.png');
+    } finally { process.kill(info.pid, 'SIGCONT'); }
+    const at = trip ? Number((/(?:gave up at|held to) (\d+) ms/.exec(trip) || [])[1]) : null;
+    check(trip && at >= 12000 && at < 14500 && !/board ready/.test(trip) && shown.some((x) => /Try again/.test(x)), 'with no board (the Mac stopped) the watch trips 12 s after the hold began: why the Mac did not answer, with Try again', `${trip ? `${(/gave up at|held to/.exec(trip) || [''])[0]} ${at} ms` : 'never tripped'}; on the screen ${JSON.stringify(shown)}`);
+    const back = await until(() => { const l = inkLog(); return /exit done|the board as it is/.test(l) ? l : null; }, 45000, 500) || inkLog();
+    await sleep(1200);
+    const left = holdWords();
+    const bar3 = await barText();
+    check(/board ready/.test(back) && /exit done|the board as it is/.test(back) && left.length === 0 && !!bar3, 'and it recovers: the Mac answering again, the board loads and the hold ends on it', `${lastLines(back, 3)}; hold's words ${left.length ? JSON.stringify(left) : 'none'}; the bar "${bar3}"`);
+    shot('watch-recovered.png');
+  }
+
+  // The eye's glow in the hold, dark and light (2026-11-30: a navy disc past
+  // the head on the dark window, a grey ring on the light one). With the
+  // board stopped: the shader's hold, then a touch ends the shader and the
+  // hold draws the mark itself (what a phone without the shader holds on).
+  async function glowSection() {
+    const inkLog = () => adb('logcat', '-d', '-s', 'RavenryInk');
+    const front = () => adb('shell', 'am', 'start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10200000', '-n', `${APP}/.MainActivity`);
+    const COL = { dark: { win: [0x16, 0x16, 0x18], ink: [0xf2, 0xf2, 0xf4], eye: [0x0a, 0x84, 0xff] }, light: { win: [0xf1, 0xf0, 0xed], ink: [0x1d, 0x1d, 0x1f], eye: [0x2f, 0x6f, 0xeb] } };
+    const raw = () => { const b = adbBin('exec-out', 'screencap'); const w = b.readUInt32LE(0), h = b.readUInt32LE(4); return { w, h, px: b.subarray(b.length - w * h * 4) }; };
+    const png = (img, name) => {
+      const { w, h, px } = img;
+      const rows = Buffer.alloc((w * 3 + 1) * h);
+      for (let y = 0; y < h; y++) { rows[y * (w * 3 + 1)] = 0; for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, o = y * (w * 3 + 1) + 1 + x * 3; rows[o] = px[i]; rows[o + 1] = px[i + 1]; rows[o + 2] = px[i + 2]; } }
+      const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+      const crc = (buf) => { let c = 0xffffffff; for (const v of buf) c = crcT[(c ^ v) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+      const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+      const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 2;
+      const f = path.join(OUT, name);
+      fs.writeFileSync(f, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]));
+      console.log('shot', f);
+    };
+    // The eye: the pixels of its colour (within 12 a channel) near where the mark puts it (centred on the screen,
+    // InkLaunch.S dp a glyph unit, the eye at 65,32 of a glyph centred at 50.5,58.5), their centre and radius.
+    const k = (Number((/(\d+)\s*$/.exec(dens) || [])[1]) / 160) * 1.55;
+    const eyeOf = (img, eye) => {
+      let n = 0, sx = 0, sy = 0;
+      const ex = img.w / 2 + 14.5 * k, ey = img.h / 2 - 26.5 * k, box = 16 * k;
+      for (let y = Math.max(0, Math.round(ey - box)); y < Math.min(img.h, ey + box); y++) for (let x = Math.max(0, Math.round(ex - box)); x < Math.min(img.w, ex + box); x++) { const i = (y * img.w + x) * 4; if (Math.abs(img.px[i] - eye[0]) <= 12 && Math.abs(img.px[i + 1] - eye[1]) <= 12 && Math.abs(img.px[i + 2] - eye[2]) <= 12) { n++; sx += x; sy += y; } }
+      return n > 200 ? { x: sx / n, y: sy / n, r: Math.sqrt(n / Math.PI), n } : null;
+    };
+    // Up from the eye's centre, from its edge to past the glow's reach (2.3 times its radius): each pixel on the
+    // window or on the ink (by its lightness), never darker than that colour; on the window no step between two
+    // pixels over 12 (the three channels' sum): a disc's edge.
+    const judge = (img, e, c) => {
+      const lum = (p) => 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+      const winLight = lum(c.win) > 128;
+      const line = [];
+      for (let d = Math.ceil(e.r + 4); d <= Math.ceil(e.r * 2.3 + 8); d++) { const x = Math.round(e.x), y = Math.round(e.y - d); const i = (y * img.w + x) * 4; const p = [img.px[i], img.px[i + 1], img.px[i + 2]]; line.push({ d, p, onWin: (lum(p) > 128) === winLight }); }
+      let darker = 0, worst = null, step = 0, stepAt = null;
+      for (let k = 0; k < line.length; k++) {
+        const near = line.slice(Math.max(0, k - 3), k + 4);
+        if (near.some((q) => q.onWin !== line[k].onWin)) continue; // an edge's anti-aliasing
+        const under = line[k].onWin ? c.win : c.ink;
+        const dk = Math.max(...under.map((v, j) => v - line[k].p[j]));
+        if (dk > darker) { darker = dk; worst = line[k]; }
+        if (line[k].onWin && k > 0 && line[k - 1].onWin && !near.slice(0, 3).some((q) => !q.onWin)) { const st = line[k].p.reduce((a, v, j) => a + Math.abs(v - line[k - 1].p[j]), 0); if (st > step) { step = st; stepAt = line[k]; } }
+      }
+      return { darker, worst, step, stepAt, onWin: line.filter((q) => q.onWin).length, onInk: line.filter((q) => !q.onWin).length };
+    };
+    for (const theme of ['dark', 'light']) {
+      adb('shell', 'cmd', 'uimode', 'night', theme === 'dark' ? 'yes' : 'no');
+      await sleep(2000);
+      adb('shell', 'am', 'force-stop', APP);
+      await sleep(800);
+      adb('logcat', '-c');
+      process.kill(info.pid, 'SIGSTOP');
+      let best = null; let e = null; let path_ = '';
+      try {
+        front();
+        const shader = await until(() => { const l = inkLog(); return /holding for the board/.test(l) ? 'shader' : /hold words/.test(l) ? 'today' : null; }, 20000, 200);
+        await sleep(900);
+        if (shader === 'shader') {
+          png(raw(), `glow-shader-hold-${theme}.png`);
+          // A touch ends the shader: the hold draws the mark itself, the eye breathing.
+          for (let n = 0; n < 3 && !/today's hold|the board as it is/.test(inkLog()); n++) {
+            adb('shell', 'input', 'tap', '540', '2000');
+            await until(() => (/today's hold|the board as it is/.test(inkLog()) ? 1 : null), 3000, 150);
+          }
+          path_ = /today's hold/.test(inkLog()) ? 'the shader, then the hold after a touch' : 'the shader went on';
+          await sleep(500);
+        }
+        if (shader !== 'shader') path_ = shader || 'none';
+        // Through a breath (1.8 s): the frame where the eye is at its full colour (the most of its pixels).
+        const full = Math.PI * (6.5 * k) ** 2 * 0.97;
+        for (let n = 0; n < 6 && !(e && e.n >= full); n++) { const img = raw(); const f = eyeOf(img, COL[theme].eye); if (f && (!e || f.n > e.n)) { e = f; best = img; } await sleep(150); }
+      } finally { process.kill(info.pid, 'SIGCONT'); }
+      if (best) png(best, `glow-hold-${theme}.png`);
+      const j = best && e ? judge(best, e, COL[theme]) : null;
+      check(j && j.darker <= 3 && j.onWin >= 8 && j.onInk >= 4, `${theme}: the eye's glow in the hold is light, never darker than the window or the ink under it`, j ? `up from the eye (${Math.round(e.x)},${Math.round(e.y)}, r ${e.r.toFixed(1)} px; ${j.onInk} px on the ink, ${j.onWin} on the window): at most ${j.darker} darker${j.worst ? ` (${j.worst.p.join(',')} at ${j.worst.d} px, on the ${j.worst.onWin ? 'window' : 'ink'})` : ''}; ${path_}` : `no eye found (${path_})`);
+      check(j && j.step <= 12, `${theme}: and it fades on the window, no disc's edge`, j ? `the largest step between two pixels on the window ${j.step}${j.stepAt ? ` (to ${j.stepAt.p.join(',')} at ${j.stepAt.d} px)` : ''}` : 'no eye found');
+      await until(() => (/exit done|the board as it is/.test(inkLog()) ? 1 : null), 45000, 500);
+      await sleep(1000);
+    }
+    adb('shell', 'cmd', 'uimode', 'night', 'yes');
+    await sleep(1500);
   }
 
   // Where the app opens (NAV-009): the chip it marks current against the hub's openOn.
@@ -762,7 +936,9 @@ try {
     await tapWhen('Pair', 30000);
     const proj = (((await (await fetch(`${HUB}/api/state`)).json()).projects) || []).find((p) => p.folder === info.wide.folder);
     const shown = (n) => n.pkg === APP && n.b[2] - n.b[0] > 10 && n.b[3] - n.b[1] > 10 && n.b[1] > 0;
-    const attach = async () => { const sc = screen(); return find((n) => shown(n) && /^Attach/.test(n.text || n.desc), sc); };
+    // Above the bottom bar (its tabs): uiautomator lists the page's Attach under it too, where a tap opens a tab.
+    const navTop = () => Math.min(...screen().filter((n) => n.pkg === APP && /^(Desk|Projects|Pages)\b/.test(n.text || n.desc || '') && n.b[1] > 1000).map((n) => n.b[1]), Infinity);
+    const attach = async () => { const sc = screen(); const top = navTop(); return find((n) => shown(n) && /^Attach/.test(n.text || n.desc) && n.b[3] < top, sc); };
     // The board drawn (its project chips), then down the page to its message box, by finger.
     await until(() => find((n) => shown(n) && n.text === 'Projects'), 40000, 1000);
     let at = await attach();
@@ -792,6 +968,17 @@ try {
     await sleep(1500);
     await launchSection();
     await stuckSection();
+    break sections;
+  }
+  if (WATCH_ONLY || GLOW_ONLY) {
+    // Paired with the real link, then the launch's watch, or the eye's glow, only.
+    adb('shell', `am start -a android.intent.action.VIEW -d '${info.phone.link}' ${APP}`);
+    await tapWhen('Pair', 30000);
+    const paired = await until(() => page('document.querySelector("#pchips .pchip") ? location.pathname : null'), 40000, 1000);
+    check(paired === '/', 'the real link pairs, and the home is the board (the project chips)', String(paired));
+    await sleep(1500);
+    if (WATCH_ONLY) await watchSection();
+    if (GLOW_ONLY) await glowSection();
     break sections;
   }
   if (STUCK_ONLY) {

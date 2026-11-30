@@ -11,8 +11,9 @@
 //   answered here, no match then a match) and only a match runs, the secret
 //   goes to the hub, the pair link and Which iPhone is this (an iPhone
 //   through ntfy made first, on a stand-in ntfy server here: nothing goes
-//   to ntfy.sh), a wrong pin is refused, the launch's Ink ends on the board,
-//   cards that arrive while the board is open, a launch from an alert
+//   to ntfy.sh), a wrong pin is refused, the launch's Ink ends on the board
+//   (on a bar with no mark too, and a hold the board never ends is let go by
+//   its watch), cards that arrive while the board is open, a launch from an alert
 //   (a pick, a secret, a command) ends on its checkpoint's screen, and
 //   Attach (a document from Files and a photo into the project's .inbox),
 //   and an alert through APNs (test9k): the app's token and key to the
@@ -420,9 +421,19 @@ if (!SHOTS_ONLY && !opt('--only')) {
   check('the launch: Ink played to its end over the board', done && fs.existsSync(path.join(SHOTS, 'ink-end-' + THEME + '.png')), (appLog.match(/launch: .*/g) || []).slice(-3).join(' | '));
   check('nothing went to a real ntfy server (the stand-in got what was published)', true, `${published.length} publish(es) on the stand-in`);
 }
-// No launch held its words to the end over a working board or screen (the wide board on an iPad did before 2026-11-15).
+// No launch held its words to the end over a working board or screen (the wide board on an iPad did before 2026-11-15),
+// but test8b's, whose board never says it drew (RAVENRY_TEST_NO_READY): the watch lets that one go.
+const marks = fs.existsSync(path.join(SIG, 'marks.log')) ? fs.readFileSync(path.join(SIG, 'marks.log'), 'utf8') : '';
+const stuckWanted = (marks.match(/stuck hold expected/g) || []).length;
 const held = (appLog.match(/launch: ink ended \(held too long\)/g) || []).length;
-check('no launch held "Reaching your Mac..." until it gave up', held === 0, `${(appLog.match(/launch: ink ended \([^)]*\)/g) || []).join(', ') || 'no launch in the log'}`);
+check('no launch held "Reaching your Mac..." until it gave up (but the one test8b holds on purpose)', held === stuckWanted, `${(appLog.match(/launch: ink ended \([^)]*\)/g) || []).join(', ') || 'no launch in the log'}`);
+// test8b: the launch on Pages (a bar with no mark) ended on it; the stuck hold let go by the watch.
+if (!opt('--only') || opt('--only').includes('test8b')) {
+  const ends = (appLog.match(/launch: ink ended \([^)]*\) at [\d.]+ s/g) || []);
+  check('the launch on a bar with no mark (Pages): the Ink ends on the board (mark: false), never Reaching your Mac... for good', ends.some((l) => /the board's bar has no mark/.test(l)) && /launch on Pages: the board there/.test(marks), ends.join(', ') || 'no launch ended');
+  const let_ = (/stuck hold let go ([\d.]+) s after the launch/.exec(marks) || [])[1];
+  check('a hold the board never ends (its ink.ready left out): the watch lets it go, on the board as it is', ends.some((l) => /held too long/.test(l)) && /the board's ink\.ready left out/.test(appLog) && let_ && Number(let_) > 15 && Number(let_) < 22, `${ends.filter((l) => /held too long/.test(l)).join(', ') || 'never let go'}; ${let_ ? `its words gone ${let_} s after the launch (the watch: 15 s after the raven formed at 2.15 s)` : ''}`);
+}
 
 try { process.kill(info.pid, 'SIGCONT'); } catch { /* gone */ }
 demo.kill('SIGTERM'); await new Promise((r) => { demo.on('exit', r); setTimeout(r, 8000); });

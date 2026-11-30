@@ -438,6 +438,33 @@ final class FlowTests: XCTestCase {
         mark("ink: board shown after the ink")
     }
 
+    /// The launch never stays on "Reaching your Mac..." (2026-11-30). A board whose top bar has no mark (Pages
+    /// here; a launch from an alert opens on its card alone) says it has drawn all the same (`mark: false`) and
+    /// the Ink ends on it; a board that never says it drew (RAVENRY_TEST_NO_READY) is let go by the hold's watch,
+    /// 15 s after the raven formed (17 s in), on the board as it is. tools/ios-e2e.mjs reads the app log for how each ended.
+    func test8b_TheLaunchEndsOnABarWithNoMarkAndTheWatchLetsAStuckHoldGo() throws {
+        var a = launch(reset: false, ink: true, ["RAVENRY_TEST_ROUTE": "#/pages"])
+        XCTAssertTrue(until(15) { js("return (document.querySelector('#pbar .pn-ttl') || {}).textContent || null;") == "\"Pages\"" }, "the board opens on Pages, a bar with no mark")
+        mark("launch on Pages: the board there")
+        // Past the raven formed (2.15 s) and the hold's words (0.6 s on): an Ink still waiting would say them by now.
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertFalse(a.staticTexts["Reaching your Mac..."].exists, "no Reaching your Mac... over Pages")
+        shot("ink-nomark-pages")
+        a.terminate()
+        a = launch(reset: false, ink: true, ["RAVENRY_TEST_NO_READY": "1"])
+        let t0 = Date()
+        mark("stuck hold expected: the board's ink.ready left out")
+        // The raven formed (2.15 s), its words 0.6 s on.
+        Thread.sleep(forTimeInterval: 4.5)
+        XCTAssertTrue(a.staticTexts["Reaching your Mac..."].waitForExistence(timeout: 5), "the hold says Reaching your Mac... (the board never said it drew)")
+        shot("ink-hold")
+        XCTAssertTrue(until(25) { !a.staticTexts["Reaching your Mac..."].exists }, "the watch lets the hold go")
+        mark(String(format: "stuck hold let go %.1f s after the launch", Date().timeIntervalSince(t0)))
+        XCTAssertTrue(shows("recipe-box", timeout: 10), "the board as it is after the hold")
+        Thread.sleep(forTimeInterval: 1)
+        shot("ink-after-watch")
+    }
+
     // ------------------------------------------------------------ cards that arrive while the board is open
 
     /// Asks tools/ios-e2e.mjs to open a card on the test hub (as `ravenry approve`, `ask` or `pick` in that project): its id.

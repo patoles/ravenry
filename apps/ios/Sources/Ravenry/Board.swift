@@ -104,7 +104,13 @@ final class BoardController: UIViewController, WKScriptMessageHandler, WKNavigat
         secret.board = self
         NotificationCenter.default.addObserver(self, selector: #selector(keyboard(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboard(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
-        w.load(URLRequest(url: URL(string: "\(Self.origin)/")!))
+        #if DEBUG
+        // For the checks only (Tests/RavenryUITests): the board opened on a screen of its own, as a launch from an alert opens on its card.
+        let route = ProcessInfo.processInfo.environment["RAVENRY_TEST_ROUTE"] ?? ""
+        #else
+        let route = ""
+        #endif
+        w.load(URLRequest(url: URL(string: "\(Self.origin)/\(route)")!))
         #if DEBUG
         TestDrive.start(self)
         #endif
@@ -383,7 +389,12 @@ final class BoardController: UIViewController, WKScriptMessageHandler, WKNavigat
             reply(id)
         case "conn.now": reply(id, demo ? nil : conn.json())
         case "conn.reconnect": conn.reconnect(); reply(id)
-        case "ink.ready": ink?.ready(o, board: self); reply(id)
+        case "ink.ready":
+            #if DEBUG
+            // For the checks only: a board that never says it drew (the launch's watch ends the hold).
+            if ProcessInfo.processInfo.environment["RAVENRY_TEST_NO_READY"] == "1" { Log.say("launch: the board's ink.ready left out (a check)"); reply(id); return }
+            #endif
+            ink?.ready(o, board: self); reply(id)
         case "biometric":
             Biometrics.ask(reason: o["title"] as? String ?? "Run") { ok, err in
                 if ok { self.reply(id, ["ok": true]) } else { self.fail(id, err ?? "Not confirmed.") }
