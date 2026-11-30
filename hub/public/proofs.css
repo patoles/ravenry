@@ -3,9 +3,13 @@
    by-hand call. Its own file beside app.css, in the Desk's tokens. */
 .dk-pf[hidden]{display:none}
 .dk-pf{display:flex;flex-direction:column;min-width:0;padding:4px 4px 0}
-/* A strip of tiles: three across at 412, more scroll sideways. */
+/* A strip of tiles: three across at 412, more scroll sideways. Its own width decides, so a tile always has the room
+   for its words whole (its kind's longest word beside its mark, "unproven" at 19 px: 106 px a tile): under three
+   such tiles' room (360 wide, or a narrow column unfolded) two a row, the rest on the next rows, none hidden. */
+.pf-tw{container-type:inline-size;min-width:0}
 .pf-tiles{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 16px) / 3);gap:8px;overflow-x:auto;scrollbar-width:none;min-width:0}
 .pf-tiles::-webkit-scrollbar{display:none}
+@container (max-width: 333.98px){.pf-tiles{grid-auto-flow:row;grid-template-columns:1fr 1fr;overflow:visible}}
 .pf-tile{all:unset;box-sizing:border-box;position:relative;display:flex;flex-direction:column;gap:4px;min-height:112px;min-width:0;padding:9px 10px;border-radius:10px;background:var(--card);box-shadow:inset 0 0 0 1.5px var(--tx3);cursor:pointer;-webkit-tap-highlight-color:transparent}
 .pf-tile:active{filter:brightness(1.15)}
 .pf-tile.st-proven{box-shadow:inset 0 0 0 1.5px var(--ok)}
@@ -13,10 +17,14 @@
 .pf-tile.st-hand{box-shadow:inset 0 0 0 1.5px var(--you)}
 .pf-tile.st-none,.pf-tile.st-claimed{box-shadow:inset 0 0 0 1px var(--sep)}
 .st-claimed .pf-big{color:var(--tx2)}
-.pf-k{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--tx3);padding-right:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* A kind reads whole: a second line at a space when it has not the room on one (NOT / CHECKED), never an ellipsis. */
+.pf-k{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--tx3);padding-right:22px;line-height:1.25}
+/* The room for the mark only beside a mark: a tile with none (ticked, no proof, unproven, dropped) gives its kind the whole width. */
+.pf-tile .pf-k:not(:has(+ .pf-mk)){padding-right:0}
 .pf-mk{position:absolute;right:8px;top:8px;width:18px;height:18px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--card2);font-size:11px}
 .st-proven .pf-mk{color:var(--ok)}.st-failed .pf-mk{color:var(--bad)}.st-hand .pf-mk{color:var(--you)}.st-stale .pf-mk,.st-unproven .pf-mk{color:var(--tx3)}
-.pf-big{font-size:19px;font-weight:700;line-height:1.2;color:var(--tx3);overflow-wrap:anywhere}
+/* Its words break at a space only (a state word is never cut in two); a long number alone may still break to stay in. */
+.pf-big{font-size:19px;font-weight:700;line-height:1.2;color:var(--tx3);overflow-wrap:break-word}
 .st-proven .pf-big{color:var(--ok)}.st-failed .pf-big{color:var(--bad)}.st-hand .pf-big{color:var(--you)}
 .pf-big .ok{color:var(--ok)}.pf-big .bad{color:var(--bad)}.pf-big .ar{color:var(--tx3);font-weight:400;margin:0 4px;font-size:15px}
 .pf-pics{display:flex;gap:5px;height:34px}

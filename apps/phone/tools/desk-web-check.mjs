@@ -114,6 +114,10 @@
 //   Keep talking about it, Save as a decision, Edit, Strike, Bring it back,
 //   Start it and End talk each posting their route, nothing cut at 412 and
 //   360, each tab's end --dk-end over its box or the bottom bar.
+// - a proof tile's words whole at 412 and 360 (reported: "NOT CHE...", "PICTU..." beside its tick, "droppe / d"): its
+//   kind and its big words, on the Desk's own tiles (the Ready card, Being checked, a dropped one, a worktree's), a
+//   call band's kind, and every kind with every state a tile can say in a Ready card's strips and on its proof's
+//   head: no ellipsis, nothing past its tile or under its mark, no word broken in two, no tile hidden in a strip of 3.
 // Pictures in OUT: the Desk at 412 (its screens, top to bottom), answered,
 // accepted, the chat, unfolded at 750 and 690; Trace at 412: its top, a
 // call opened, its foot; Live screen at 412: a cmux tab's, a long
@@ -132,7 +136,7 @@ import { landing } from '../src/landing.ts';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 import { talkChecks } from './desk-talk-check.mjs';
 import { worktreeWork } from '../../macos/scripts/worktree-fixture.mjs';
-import { countOf } from '../../../hub/public/proof-view.js';
+import { countOf, tileHtml, proofPageHtml } from '../../../hub/public/proof-view.js';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -247,6 +251,81 @@ try {
     for (const el of document.querySelectorAll('#dk .dk-q, #dk .dk-proj, #dk .dk-ttl, #dk .dk-opt, #dk .l1, #dk .l2, #dk .l3')) if (el.scrollWidth > el.clientWidth + 1) bad.push(`overflow ${el.className}: ${el.innerText.slice(0, 40)}`);
     return { scroll: document.documentElement.scrollWidth, W, bad };
   });
+  // A proof tile's words whole (reported at 412 and 360: "NOT CHE...", "PICTU..." beside its tick, "droppe / d"): every
+  // tile's kind and its big words, a proof's state chip and kind (its head on the full screen), a call band's kind;
+  // none cut (no ellipsis, nothing past its box or its tile), none under the tile's mark, no word broken in two (each
+  // letter of a word on its word's line), and with three tiles or fewer none hidden in its strip.
+  const tileWords = (pg) => pg.evaluate(() => {
+    const bad = [];
+    let n = 0;
+    const said = (el) => `${el.className} "${el.textContent.trim()}"`;
+    const broken = (el) => {
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (w.nextNode()) {
+        const tn = w.currentNode, s = tn.textContent;
+        let top = null;
+        for (let i = 0; i < s.length; i++) {
+          if (/\s/.test(s[i])) { top = null; continue; }
+          const r = document.createRange(); r.setStart(tn, i); r.setEnd(tn, i + 1);
+          const b = r.getClientRects()[0];
+          if (!b) continue;
+          if (top != null && Math.abs(b.top - top) > 2) return true;
+          top = b.top;
+        }
+      }
+      return false;
+    };
+    const words = (el) => { const r = document.createRange(); r.selectNodeContents(el); return [...r.getClientRects()].filter((x) => x.width > 0); };
+    for (const el of document.querySelectorAll('.pf-tile .pf-k, .pf-tile .pf-big, .pf-st .pf-chip, .pf-st .pf-k, [data-dk-card] > .i-lead .kd')) {
+      if (!el.textContent.trim() || !el.getClientRects().length) continue;
+      if (el.matches('.pf-big') && el.querySelector('.ar')) continue; // tests, "3 -> 0": numbers, not words
+      n++;
+      const cs = getComputedStyle(el);
+      if (el.scrollWidth > el.clientWidth + 1 && cs.overflowX !== 'visible') bad.push(`cut ${said(el)} ${el.scrollWidth}/${el.clientWidth}${cs.textOverflow === 'ellipsis' ? ' with an ellipsis' : ''}`);
+      if (broken(el)) bad.push(`broken mid-word ${said(el)}`);
+      const box = (el.closest('.pf-tile') || el.closest('.pf-st') || el.closest('.i-lead')).getBoundingClientRect();
+      const tile = el.closest('.pf-tile');
+      const mk = tile && tile.querySelector('.pf-mk');
+      const m = mk && mk.getBoundingClientRect();
+      for (const x of words(el)) {
+        if (x.left < box.left - 0.5 || x.right > box.right + 0.5) { bad.push(`past its ${tile ? 'tile' : 'row'} ${said(el)}`); break; }
+        if (m && el.matches('.pf-k') && x.right > m.left + 0.5 && x.top < m.bottom && x.bottom > m.top) { bad.push(`under its mark ${said(el)}`); break; }
+      }
+    }
+    for (const st of document.querySelectorAll('.pf-tiles')) {
+      const ts = st.querySelectorAll(':scope > .pf-tile');
+      if (!ts.length || ts.length > 3 || !st.getClientRects().length) continue;
+      const r = st.getBoundingClientRect();
+      for (const t of ts) { const b = t.getBoundingClientRect(); if (b.left < r.left - 0.5 || b.right > r.right + 0.5) bad.push(`tile hidden in its strip "${t.querySelector('.pf-k').textContent}" ${Math.round(b.left)}..${Math.round(b.right)} of ${Math.round(r.left)}..${Math.round(r.right)}`); }
+    }
+    return { n, tiles: document.querySelectorAll('.pf-tile').length, bad };
+  });
+  const wordsOk = (x) => x.n > 0 && !x.bad.length;
+  // Every kind a tile can say with every state it can say (proof-view.js proofLook: proven, failed, unproven, needs you,
+  // older commit, not right, not a failure, taking it, dropped; by you, a number, a flow's steps; and with no record,
+  // ticked and no proof), three a strip
+  // as the Ready card draws them; and each one's head as its proof full screen draws it.
+  const SWEEP = (() => {
+    const text = 'The hull tilts with the slope and keeps level';
+    const cs = [];
+    for (const kind of ['picture', 'flow', 'test', 'number', 'hand']) {
+      for (const state of ['proven', 'failed', 'unproven', 'hand', 'stale']) cs.push({ key: `${kind}-${state}`, text, proof: { kind, state } });
+      cs.push({ key: `${kind}-notright`, text, proof: { kind, state: 'failed', person: { verdict: 'failed' } } });
+      cs.push({ key: `${kind}-notreal`, text, proof: { kind, state: 'proven', person: { verdict: 'proven', override: true } } });
+      cs.push({ key: `${kind}-checking`, text, checking: true, proof: { kind, state: 'proven' } });
+      cs.push({ key: `${kind}-dropped`, text, state: 'dropped', proof: { kind, state: 'failed' } });
+    }
+    // What a record shows in place of its state word: by you, a number, a flow's steps.
+    cs.push({ key: 'hand-byyou', text, proof: { kind: 'hand', state: 'proven', person: { verdict: 'proven' } } }, { key: 'number-value', text, proof: { kind: 'number', state: 'proven', number: { value: 9.4, unit: 's', limit: 12, op: '<=' } } },
+      { key: 'flow-steps', text, proof: { kind: 'flow', state: 'proven', flow: { steps: [{ ok: true }, { ok: true }, { ok: true }] } } }, { key: 'flow-step', text, proof: { kind: 'flow', state: 'failed', flow: { failedAt: 2, steps: [{ ok: true }, { ok: false }] } } });
+    cs.push({ key: 'none-claimed', text, state: 'proven' }, { key: 'none-none', text }, { key: 'none-dropped', text, state: 'dropped' }, { key: 'none-checking', text, checking: true });
+    const w = { id: 'sweep', checks: cs };
+    const tiles = cs.map((c, i) => tileHtml(w, c, i, { t: T }));
+    const strips = [];
+    for (let i = 0; i < tiles.length; i += 3) strips.push(`<div class="pf-tw"><div class="pf-tiles" role="list">${tiles.slice(i, i + 3).join('')}</div></div>`);
+    const heads = cs.map((c, i) => (proofPageHtml(w, i, { t: T }).match(/<div class="pf-st [^]*?<\/div>/) || [''])[0]);
+    return { n: cs.length, strips: `<div class="sweep" style="display:flex;flex-direction:column;gap:10px">${strips.join('')}</div>`, heads: heads.join('') };
+  })();
 
   // ---------------------------------------------------------------- 412 x 915, the cover screen
   const { c: c412, p } = await opened(412, 915);
@@ -336,6 +415,29 @@ try {
     const b360 = await bandCut(p360);
     check('band_not_clipped_at_360', b360.filter((x) => x.pg.includes('·') && x.w).length > 0 && b360.every((x) => !x.bad.length), JSON.stringify(b360.filter((x) => x.bad.length || x.pg.includes('·'))));
     await shot(p360, 'desk-360-1');
+    await c.close();
+  }
+  // The proof tiles' words whole at 412 and 360: the Desk's own (the Ready card's tiles, the call bands), then every
+  // kind with every state in a Ready card's strips, and every proof's head on the full screen.
+  for (const [W, H] of [[412, 915], [360, 800]]) {
+    const { c, p: pg } = await opened(W, H, '#/desk');
+    const own = await tileWords(pg);
+    check(`tiles_words_whole_on_the_desk_at_${W}`, wordsOk(own) && own.tiles > 0, JSON.stringify(own));
+    const card = `#dk article.dk-acc[data-dk-work="${readyWork.id}"]`;
+    await pg.evaluate(({ card, html }) => { const e = document.querySelector(card); (e.querySelector('.pf-tw') || e.querySelector('.pf-tiles')).insertAdjacentHTML('afterend', html); e.querySelector('.sweep').scrollIntoView({ block: 'start' }); }, { card, html: SWEEP.strips });
+    await sleep(200);
+    const all = await tileWords(pg);
+    check(`tiles_every_kind_and_state_whole_at_${W}`, wordsOk(all) && all.tiles >= SWEEP.n, JSON.stringify({ tiles: all.tiles, words: all.n, bad: all.bad }));
+    await shot(pg, `tiles-${W}-every-kind`);
+    await pg.evaluate((card) => window.scrollTo(0, document.querySelector(card).getBoundingClientRect().top + window.scrollY + document.querySelector(card).offsetHeight - innerHeight + 90), card);
+    await shot(pg, `tiles-${W}-every-kind-end`);
+    await pg.evaluate((h) => { location.hash = h; }, `#/desk/proof/${encodeURIComponent(readyWork.id)}/0`);
+    const head = await until(() => pg.evaluate(() => !!document.querySelector('#dk-pf:not([hidden]) .pf-page .pf-st')), 8000);
+    await pg.evaluate((html) => document.querySelector('#dk-pf .pf-page .pf-st').insertAdjacentHTML('afterend', html), SWEEP.heads);
+    await sleep(200);
+    const heads = await tileWords(pg);
+    check(`proof_heads_every_kind_and_state_whole_at_${W}`, !!head && wordsOk(heads) && heads.n >= SWEEP.n * 2, JSON.stringify({ words: heads.n, bad: heads.bad }));
+    await shot(pg, `tiles-${W}-proof-heads`);
     await c.close();
   }
   const f412 = await fit(p);
@@ -1368,6 +1470,16 @@ try {
     await pc.evaluate((x) => document.querySelector(x).scrollIntoView({ block: 'center' }), card);
     await sleep(300);
     await shot(pc, 'checker-412-being-checked');
+    const ckw = await tileWords(pc);
+    check('checker_card_tiles_words_whole_at_412', wordsOk(ckw), JSON.stringify(ckw));
+    {
+      const { c: c3, p: p3 } = await opened(360, 800);
+      const at = await until(() => p3.evaluate((x) => { const e = document.querySelector(x); if (!e) return null; e.scrollIntoView({ block: 'center' }); return true; }, card), 8000);
+      const w3 = await tileWords(p3);
+      check('checker_card_tiles_words_whole_at_360', !!at && wordsOk(w3), JSON.stringify(w3));
+      await shot(p3, 'checker-360-being-checked');
+      await c3.close();
+    }
     await pc.evaluate(() => window.scrollTo(0, 0));
     await sleep(200);
     await shot(pc, 'checker-412-chips');
@@ -1470,6 +1582,16 @@ try {
     check('back_drop_this_check_from_the_call', !!dropped && typedIn().includes('The person dropped the done-when check') && dropped.total === 1, JSON.stringify(dropped && { s: dropped.state, t: dropped.total, p: dropped.proven }));
     const tile = dropped && await until(() => pb.evaluate(() => !!document.querySelector('#dk .pf-tile.st-dropped')), 6000);
     check('back_a_dropped_check_drawn_grey', !!tile);
+    {
+      const dw = await tileWords(pb);
+      check('back_dropped_tile_words_whole_at_412', !!tile && wordsOk(dw), JSON.stringify(dw));
+      const { c: c3, p: p3 } = await opened(360, 800);
+      const at = await until(() => p3.evaluate(() => { const e = document.querySelector('#dk .pf-tile.st-dropped'); if (!e) return null; e.scrollIntoView({ block: 'center' }); return true; }), 8000);
+      const w3 = await tileWords(p3);
+      check('back_dropped_tile_words_whole_at_360', !!at && wordsOk(w3), JSON.stringify(w3));
+      await shot(p3, 'back-360-dropped');
+      await c3.close();
+    }
     await post('/api/settings/checker', { on: false });
     await c.close();
   }
@@ -1500,11 +1622,15 @@ try {
     const disagree = counts.filter((x) => { const w = ready.find((r) => r.id === x.id); return w && (x.prov !== countOf(w, T).words || (x.tiles.some((s) => s !== 'proven' && s !== 'dropped') && x.prov === T('desk.proven', { n: w.total, of: w.total }))); });
     check('desk_counts_agree_with_tiles', counts.length > 0 && !disagree.length, JSON.stringify(disagree.length ? disagree : counts));
     await shot(p, 'wt-412-ready');
+    const ww = await tileWords(p);
+    check('wt_tiles_words_whole_at_412', wordsOk(ww), JSON.stringify(ww));
     {
       const { c: c3, p: p3 } = await opened(360, 780);
       const at = await until(() => p3.evaluate((x) => { const e = document.querySelector(x); if (!e) return null; e.scrollIntoView({ block: 'center' }); return true; }, card), 8000);
       const wide3 = await p3.evaluate(() => document.documentElement.scrollWidth);
       check('wt_ready_card_whole_at_360', !!at && wide3 <= 360, `${wide3}`);
+      const w3 = await tileWords(p3);
+      check('wt_tiles_words_whole_at_360', wordsOk(w3), JSON.stringify(w3));
       await shot(p3, 'wt-360-ready');
       await c3.close();
     }
@@ -1535,6 +1661,8 @@ try {
     check('wt_rolled_back_its_card_says_where', !!row && row.startsWith(T('desk.runsIn', { folder: back.worktree.name, branch: back.worktree.branch })) && row.includes('rolled back at') && posts.some((x) => x.path === '/api/works/reopen' && /"rollBack":true/.test(x.body)), row);
     await sleep(200);
     await shot(p, 'wt-412-rolled-back');
+    const wr = await tileWords(p);
+    check('wt_rolled_back_tiles_words_whole_at_412', wordsOk(wr), JSON.stringify(wr));
     // Its proof opened: The worker says holds the worker's own lines only, never what the hub did to the work.
     const mine = (back ? back.checks : []).flatMap((x) => (x.proofs || []).map((y) => y.text));
     await p.evaluate((h) => { location.hash = h; }, `#/desk/proof/${encodeURIComponent(k.id)}/0`);
@@ -1546,6 +1674,8 @@ try {
       const at = await until(() => p3.evaluate((x) => { const e = document.querySelector(x + ' .dk-where'); if (!e) return null; e.closest('article').scrollIntoView({ block: 'center' }); return true; }, card), 8000);
       const wide3 = await p3.evaluate(() => document.documentElement.scrollWidth);
       check('wt_rolled_back_whole_at_360', !!at && wide3 <= 360, `${wide3}`);
+      const w3 = await tileWords(p3);
+      check('wt_rolled_back_tiles_words_whole_at_360', wordsOk(w3), JSON.stringify(w3));
       await shot(p3, 'wt-360-rolled-back');
       await c3.close();
     }

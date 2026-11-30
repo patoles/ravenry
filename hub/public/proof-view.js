@@ -99,11 +99,14 @@ export function tileHtml(w, c, i, o) {
   return `<button class="pf-tile st-${lk.state}" data-dk="proof" data-dk-work="${esc(w.id)}" data-dk-i="${i}" aria-label="${esc(label)}"><span class="pf-k">${esc(lk.kind)}</span>${mark}${big}<span class="pf-cap">${esc(lk.caption)}</span></button>`;
 }
 
-/** The tiles of a piece of work, in a strip that scrolls sideways when they do not fit. */
+/**
+ * The tiles of a piece of work, in a strip that scrolls sideways when they do not fit; its box (pf-tw) is the
+ * width the strip measures itself by (proofs.css: two a row when three would cut their words).
+ */
 export function tilesHtml(w, o) {
   const cs = frozenChecks(w);
   if (!cs.length) return '';
-  return `<div class="pf-tiles" role="list">${cs.map((c, i) => tileHtml(w, c, i, o)).join('')}</div>`;
+  return `<div class="pf-tw"><div class="pf-tiles" role="list">${cs.map((c, i) => tileHtml(w, c, i, o)).join('')}</div></div>`;
 }
 
 /** "By the checker on 8be21d0 at 13:40", once a checker wrote a record (else ''). */
