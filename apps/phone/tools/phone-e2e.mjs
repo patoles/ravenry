@@ -44,7 +44,7 @@
 //     Reaching your Mac... only after 1.4 s with the board stopped.
 //
 //   node build.mjs && (cd ../android && ./gradlew assembleDebug)
-//   node tools/phone-e2e.mjs <outDir> [--port 5584] [--avd ravenry-pixel] [--keep] [--launch-only] [--stuck-only] [--watch-only] [--glow-only] [--first-frame-only] [--renderer-only]
+//   node tools/phone-e2e.mjs <outDir> [--port 5584] [--avd ravenry-pixel] [--keep] [--launch-only] [--stuck-only] [--watch-only] [--glow-only] [--first-frame-only] [--renderer-only] [--resume-only]
 //
 // --openon-only: pair with the real link, then where the app opens only
 // (docs/FEATURES.md NAV-009, hub/server/openon.mjs): the first open is the
@@ -108,6 +108,11 @@
 // colour within 1 s of the tap, a start over it taken again once before it
 // fails (needs ffmpeg). The board's alerts' heads-up is off while filming.
 //
+// --resume-only: pair with the real link, then back from the background with
+// the board's renderer stopped meanwhile while the hub's state changes
+// (resumeSection): the page handed the newest state, none held back, never
+// a run of states at once.
+//
 // --renderer-only: pair with the real link, then the board's renderer ended
 // in the background (rendererSection: the app running, and frozen as a
 // phone's freezer holds it), dark and light, the app brought back as the
@@ -144,6 +149,7 @@ const WATCH_ONLY = args.includes('--watch-only');
 const GLOW_ONLY = args.includes('--glow-only');
 const FIRST_ONLY = args.includes('--first-frame-only');
 const RENDERER_ONLY = args.includes('--renderer-only');
+const RESUME_ONLY = args.includes('--resume-only');
 const OPENON_ONLY = args.includes('--openon-only');
 const PRIVACY_ONLY = args.includes('--privacy-only');
 const ATTACH_ONLY = args.includes('--attach-only');
@@ -262,7 +268,7 @@ try {
   const shot = (name) => { const f = path.join(OUT, name); fs.writeFileSync(f, adbBin('exec-out', 'screencap', '-p')); console.log('shot', f); return f; };
   // A fingerprint, enrolled as a person does in Settings after a PIN (as
   // tools/pick-shots.mjs does; the sensor is touched with `adb emu finger touch`).
-  if (!LAUNCH_ONLY && !STUCK_ONLY && !WATCH_ONLY && !GLOW_ONLY && !FIRST_ONLY && !RENDERER_ONLY && !OPENON_ONLY && !PRIVACY_ONLY && !ATTACH_ONLY && !GALLERY_ONLY && !CHOOSER_ONLY) {
+  if (!LAUNCH_ONLY && !STUCK_ONLY && !WATCH_ONLY && !GLOW_ONLY && !FIRST_ONLY && !RENDERER_ONLY && !RESUME_ONLY && !OPENON_ONLY && !PRIVACY_ONLY && !ATTACH_ONLY && !GALLERY_ONLY && !CHOOSER_ONLY) {
     const fp = () => screen();
     adb('shell', 'locksettings', 'set-pin', '1234');
     adb('shell', 'am', 'start', '-a', 'android.settings.FINGERPRINT_ENROLL');
@@ -855,6 +861,54 @@ try {
     return out;
   }
 
+  // Back from the background with the board's page frozen meanwhile (2026-11-30, the Android app: "seems to catch up
+  // every status changes because it keeps changing what's displayed"). The app in the background, its WebView's
+  // renderer stopped as a phone's freezer holds it, while the hub's state changes every tick; then let go and the app
+  // brought back. What the page was handed meanwhile (the shell's channel, heard beside the board's own listener):
+  // the shell posts no state while the app is in the background and the newest as it comes back, so the page gets
+  // no state held back (each was drawn in turn before), never a run of states at once.
+  async function resumeSection() {
+    const renderers = () => {
+      let app = ''; try { app = adb('shell', 'pidof', APP).trim(); } catch { /* not running */ }
+      const user = app ? adb('shell', 'ps', '-o', 'USER=', '-p', app).trim().replace('_', '') : '';
+      if (!user) return [];
+      const d = adb('shell', 'dumpsys', 'activity', 'processes');
+      return [...new Set([...d.matchAll(new RegExp(`ProcessRecord\\{\\w+ (\\d+):[^/}]*sandboxed_process[^/}]*/${user}i\\d+\\}`, 'g'))].map((m) => m[1]))];
+    };
+    toFront();
+    await sleep(6000);
+    const hooked = await page(`(() => { window.__rs = []; window.__dr = []; ravenryShell.addEventListener('message', (e) => { try { const m = JSON.parse(typeof e.data === 'string' ? e.data : ''); if (m.event === 'hub' && m.name === 'state') window.__rs.push({ t: Date.now(), g: Date.parse(m.data.generatedAt) }); } catch { /* not one */ } }); new MutationObserver(() => window.__dr.push(Date.now())).observe(document.getElementById('mc'), { childList: true, subtree: true, characterData: true }); return true; })()`);
+    await sleep(5000);
+    const before = JSON.parse(await page('JSON.stringify(window.__rs)') || '[]');
+    check(hooked && before.length >= 2, 'in front: the page is handed each state as it comes', `${before.length} states in 5 s`);
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
+    await sleep(1500);
+    const stopped = renderers();
+    for (const pid of stopped) adb('shell', 'kill', '-STOP', pid);
+    const away = 30000;
+    const t0 = Date.now();
+    const st0 = await (await fetch(`${HUB}/api/state`)).json();
+    await sleep(away);
+    const st1 = await (await fetch(`${HUB}/api/state`)).json();
+    for (const pid of stopped) adb('shell', 'kill', '-CONT', pid);
+    toFront();
+    await sleep(5000);
+    shot('resume-back-dark.png');
+    const rs = JSON.parse(await page('JSON.stringify(window.__rs)') || '[]').filter((x) => x.t > t0);
+    const dr = JSON.parse(await page('JSON.stringify(window.__dr)') || '[]').filter((x) => x > t0);
+    const first = rs.length ? rs[0].t : 0;
+    const held = rs.filter((x) => x.t - x.g > 10000);
+    const firstDraws = dr.filter((x) => x - first < 3000).length;
+    console.log(`MEASURE  back after ${away / 1000} s with the renderer stopped: the hub's state changed (${st0.generatedAt} to ${st1.generatedAt}); the page was handed ${rs.length} states since, ${held.length} of them held back over 10 s, the first ${rs.length ? Math.round((rs[0].t - rs[0].g) / 100) / 10 : '-'} s old; ${firstDraws} draws in its first 3 s`);
+    check(stopped.length > 0 && st1.generatedAt !== st0.generatedAt, 'the board\'s renderer stopped in the background while the hub\'s state changed', `renderers ${stopped.join(',') || 'not found'}`);
+    check(rs.length >= 1 && held.length === 0 && rs[0].t - rs[0].g < 5000, 'back in front: the page is handed the newest state, none held back while it was away', JSON.stringify(rs.slice(0, 6).map((x) => Math.round((x.t - x.g) / 100) / 10)));
+    // Then each new one as it comes (one a tick, 2 s; the next tick may follow the held one closely), never a run of
+    // them handed over at once: no three in a second (a page frozen 30 s was handed about 15 at once).
+    const gaps = rs.slice(1).map((x, i) => x.t - rs[i].t);
+    const run = rs.some((x, i) => i >= 2 && x.t - rs[i - 2].t < 1000);
+    check(rs.length >= 1 && !run, 'back in front: the newest state, then each new one as it comes, never a run of states at once', `${rs.length} states, gaps ${JSON.stringify(gaps)} ms`);
+  }
+
   // Where the app opens (NAV-009): the chip it marks current against the hub's openOn.
   async function openOnSection() {
     const openOn = async () => ((await (await fetch(`${HUB}/api/state`)).json()).openOn || null);
@@ -1167,7 +1221,7 @@ try {
     await stuckSection();
     break sections;
   }
-  if (FIRST_ONLY || RENDERER_ONLY) {
+  if (FIRST_ONLY || RENDERER_ONLY || RESUME_ONLY) {
     // Paired with the real link, then the launch's first frame (every kind of start), or the board back after its renderer ended, dark and light.
     adb('shell', `am start -a android.intent.action.VIEW -d '${info.phone.link}' ${APP}`);
     await tapWhen('Pair', 30000);
@@ -1175,6 +1229,7 @@ try {
     check(paired === '/', 'the real link pairs, and the home is the board (the project chips)', String(paired));
     await sleep(1500);
     if (RENDERER_ONLY) await rendererSection();
+    if (RESUME_ONLY) await resumeSection();
     if (FIRST_ONLY) await firstFrameSection();
     break sections;
   }
