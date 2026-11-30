@@ -317,11 +317,12 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
     nextOf: (sf) => (sf === 'ravenry:rv' ? { text: 'Quit Ravenry and reopen it', at: at(30) } : null) });
   const rv = dvw.sessions.find((x) => x.surfaceId === 'ravenry:rv'), q1 = dvw.sessions.find((x) => x.surfaceId === 'cmux:q1');
   check('desk: a working row\'s Now line is what it does, with when and its tool', rv.group === 'moving' && rv.now === 'Packaging 0.1.85.' && rv.nowFrom === 'said' && rv.nowAt === at(6) && rv.nowTool === 'Bump, package, stage and verify 0.1.85', JSON.stringify(rv));
+  check('desk: a working row says when its turn began (its prompt, else when it began working), for the chat\'s "working 40 s"', rv.nowSince === at(106) && q1.nowSince === at(106) && n1.since === at(106) && n4.since === at(60), JSON.stringify({ rv: rv.nowSince, q1: q1.nowSince }));
   check('desk: a working row with nothing to say has no line, never its title', q1.now === '' && q1.now !== q1.title && dvw.sessions.every((x) => x.now !== x.title), JSON.stringify(q1));
   check('desk: a working row carries You asked, Made so far and Needs you next', rv.asked.text === 'Better now, what\'s next?' && rv.made.length === 1 && rv.commits === 1 && rv.next.text === 'Quit Ravenry and reopen it' && q1.asked === null && q1.made.length === 0 && q1.next === null);
   check('desk: Stop it now only for a working session in a Ravenry pane', rv.canStop === true && q1.canStop === false);
   const notMoving = works.deskView([{ id: 'rv', name: 'Ravenry', sessions: [{ ...ws, state: 'handback', working: false, since: at(3) }], brief: null }], [], [], { now: NOW, soFarOf: () => { throw new Error('asked for a row at rest'); } });
-  check('desk: a session at rest is not asked for any of it, and keeps its look', notMoving.sessions[0].group !== 'moving' && notMoving.sessions[0].asked === null && notMoving.sessions[0].canStop === false && notMoving.sessions[0].nowTool === null);
+  check('desk: a session at rest is not asked for any of it, and keeps its look', notMoving.sessions[0].group !== 'moving' && notMoving.sessions[0].asked === null && notMoving.sessions[0].canStop === false && notMoving.sessions[0].nowTool === null && notMoving.sessions[0].nowSince === null);
 
   // You asked: the person's own last message, from the transcript; never a card's answer, the done-when ask or the make line.
   check('hub lines: the done-when ask, the make line and a card\'s answer are Ravenry\'s, the person\'s words are not', nl.isHubLine(checkdrafts.ASK_LINE) && nl.isHubLine(works.makeLine('Chords', 'BRIEF.md')) && nl.isHubLine(cardanswer.lineFor({ id: 'cabcdefg', kind: 'pick', title: 'Which panel?', state: 'answered', answer: { pick: { label: 'A' } } }))

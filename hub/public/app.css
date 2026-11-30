@@ -1619,6 +1619,14 @@ body.iph-on{overflow:hidden}
 .ch-st{font-size:12.5px;color:var(--tx3);padding:0 4px;overflow-wrap:anywhere}
 .ch-live{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--work);padding:0 4px}
 .ch-live .d{width:7px;height:7px;border-radius:50%;background:var(--work);flex:none}
+/* Its bubble while it works on a reply (the think picture A): Talk's breathing dot, what it does, the tool it runs. */
+.ch-think .ch-wk{color:var(--work);font-weight:600}
+.ch-think .bb{min-width:0}
+.ch-think .ch-tl{display:flex;align-items:baseline;gap:8px;color:var(--tx);min-width:0}
+.ch-think .ch-tl .ch-tx{min-width:0;overflow-wrap:anywhere}
+.ch-think .live{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--work);flex:none;align-self:center;animation:breathe 1.6s ease-in-out infinite}
+.ch-think .ch-tool{margin:3px 0 0 15px;font:12.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--tx3);overflow-wrap:anywhere}
+@media (prefers-reduced-motion: reduce){.ch-think .live{animation:none}}
 .ch-older{align-self:center}
 .ch-foot{position:sticky;bottom:0;background:var(--win);padding:8px 12px 10px;box-shadow:0 -1px 0 var(--sep);z-index:13}
 /* The chat's box: filled like a card, no ring around it; on focus no outline and no tap flash (the caret and the
@@ -1626,6 +1634,33 @@ body.iph-on{overflow:hidden}
 .ch-foot .dk-say{background:var(--card);box-shadow:none;-webkit-tap-highlight-color:transparent}
 .ch-foot .dk-say input{-webkit-tap-highlight-color:transparent}
 .ch-foot .dk-say input:focus,.ch-foot .dk-say input:focus-visible{outline:none}
+.ch-foot .dk-say.has button{background:var(--work);color:#fff}
+/* What he picked over his words, in the same box, and the proof note's square photo button beside it (the attach
+   picture A). The button's file input covers it, so a tap opens the phone's own menu. */
+.ch-compose{display:flex;align-items:flex-end;gap:8px}
+.ch-box{flex:1;min-width:0;border-radius:10px;background:var(--card)}
+.ch-box .dk-say{background:transparent}
+.ch-picks{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 12px 2px}
+.ch-picks[hidden]{display:none}
+.ch-pk{position:relative;flex:none;box-sizing:border-box;max-width:100%;min-width:0}
+.ch-pk.img img{display:block;width:68px;height:68px;object-fit:cover;border-radius:9px;background:var(--card2)}
+.ch-pk.file{display:flex;align-items:center;gap:7px;padding:9px 34px 9px 10px;border-radius:9px;background:var(--card2);font-size:13.5px;color:var(--tx)}
+.ch-pk.file .ic{flex:none;color:var(--tx2)}
+.ch-pk.file .nm{min-width:0;overflow-wrap:anywhere}
+.ch-pk.file .sz{flex:none;color:var(--tx3);font-size:12.5px}
+.ch-pk.saving{opacity:.55}
+.ch-pk .x{all:unset;box-sizing:border-box;position:absolute;top:-7px;right:-7px;width:24px;height:24px;border-radius:12px;background:var(--btn);color:var(--btn-tx);display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 0 0 2px var(--card)}
+.ch-pk.file .x{top:50%;right:6px;margin-top:-12px;box-shadow:none;background:transparent;color:var(--tx2)}
+.ch-attach{flex:none;position:relative;width:46px;height:46px;border-radius:10px;background:var(--btn);color:var(--work);display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ch-attach:active{background:var(--work-t)}
+.ch-attach input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.ch-attach:has(input:focus-visible){outline:2px solid var(--work);outline-offset:2px}
+/* What he sent, in his bubble: a picture as a thumbnail, any other file as a row with its name and size. */
+.ch-me .bb img.ch-pic{max-width:200px;max-height:260px;object-fit:cover}
+.ch-file{display:flex;align-items:center;gap:7px;margin-bottom:6px;padding:8px 10px;border-radius:9px;background:color-mix(in srgb,var(--you) 14%,var(--sheet));white-space:normal}
+.ch-file .ic{flex:none;color:var(--tx2)}
+.ch-file .nm{min-width:0;overflow-wrap:anywhere;font-weight:600}
+.ch-file .sz{flex:none;color:var(--tx2);font-size:12.5px}
 .pn-ttl.dk-cht{flex-direction:column;align-items:flex-start;gap:0;line-height:1.2}
 .pn-ttl.dk-cht .a{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .pn-ttl.dk-cht .b{font-size:13.5px;font-weight:500;color:var(--tx2);max-width:100%;overflow:hidden;text-overflow:ellipsis}

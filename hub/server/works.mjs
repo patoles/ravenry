@@ -593,10 +593,11 @@ function nowLine(s) {
   const head = String(w.headline || '').replace(/\s+/g, ' ').trim();
   if (s.state === 'working') {
     const n = w.now;
-    if (n && n.text) return { text: n.text, from: n.from, at: n.at || null, tool: n.tool || null };
+    const since = (n && n.since) || s.since || null;
+    if (n && n.text) return { text: n.text, from: n.from, at: n.at || null, tool: n.tool || null, since };
     // Words from before the Now line was carried: the terminal's line without its timer; "Working" is no line.
     const live = busyWords(head);
-    return { text: live, from: live ? 'live' : '', at: (n && n.at) || null, tool: (n && n.tool) || null };
+    return { text: live, from: live ? 'live' : '', at: (n && n.at) || null, tool: (n && n.tool) || null, since };
   }
   const last = head.replace(/^Last:\s*/, '');
   if (last) return { text: last, from: 'headline' };
@@ -716,6 +717,8 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
         // were written, and the tool it runs now, said under the line.
         nowAt: group === 'moving' ? nl.at || null : null,
         nowTool: group === 'moving' ? nl.tool || null : null,
+        // And when its turn began (its prompt): the phone chat's "working 40 s".
+        nowSince: group === 'moving' ? nl.since || null : null,
         // What the person last asked it (their own words, quoted short) and the
         // card they answered after, and what it made since: only for a working
         // session. What it said the person does next (`ravenry next`): any row.

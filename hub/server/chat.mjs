@@ -9,7 +9,10 @@
 // - you: the person's own message (typed, queued while it worked, or sent
 //   from the Desk or the phone), its words with the "[Image #N]" and
 //   "[Image: source: ...]" marks taken out, and the pictures they pasted
-//   (`ref` for GET /api/desk/chat/image, their media type);
+//   (`ref` for GET /api/desk/chat/image, their media type); the files they
+//   sent from the chat (`files`: the paths into a project's .inbox typed
+//   after their words, taken out of them: each one's name, size, and a
+//   picture's type and `ref`);
 // - card: a line Ravenry typed for the person (server/nowline.mjs
 //   isHubLine): a card's answer (server/cardanswer.mjs: pick, ask, approve,
 //   secret, never a secret's value), the done-when ask (doneWhen) or the
@@ -23,7 +26,8 @@
 //   (each `git commit` in a Bash call that did not fail) and the agents it
 //   started; the session's short notes between tool calls fold in here;
 // - reply: what the session said back, Markdown as written;
-// - live: the step it is on, while its turn runs (server/nowline.mjs nowOf);
+// - live: the step it is on, while its turn runs (server/nowline.mjs nowOf),
+//   the tool it runs and `since`, when the turn began;
 // - earlier: the session began from a hand-off; the session it came from,
 //   when the hand-off markers name it.
 //
@@ -117,6 +121,26 @@ const isToolResults = (c) => Array.isArray(c) && c.some((b) => b && b.type === '
 
 function stripMarks(t) {
   return String(t || '').replace(PICTURE_MARK, ' ').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+// The files the person sent from the chat (the phone's photo button: POST
+// /api/desk/reply `paths`): each one's path typed after their words, a file
+// in a project's .inbox, with a backslash before a space and the like (the
+// hub's withPaths). Their words without the paths, and the paths, in order.
+const INBOX_PATH = /(^|\s)(\/(?:\\.|[^\s\\])*?\/\.inbox\/(?:\\.|[^\s\\/])+)(?=\s|$)/g;
+const IMAGE_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
+function inboxOf(words) {
+  const paths = [];
+  const text = String(words || '').replace(INBOX_PATH, (m, lead, p) => { paths.push(p.replace(/\\(.)/g, '$1')); return lead; });
+  return { text: paths.length ? text.replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').trim() : text, paths };
+}
+// A sent file as a page lists it: its name, its size, a picture's type and ref
+// (GET /api/desk/chat/image), from the file as it is now (gone: no size).
+function inboxFile(p, ref) {
+  let size = null;
+  try { const st = fs.statSync(p); if (st.isFile()) size = st.size; } catch { /* gone */ }
+  const type = IMAGE_EXT[path.extname(p).toLowerCase()] || null;
+  return { name: path.basename(p), size, type, ref: type && size != null && size <= IMAGE_MAX ? ref : null };
 }
 
 // The person's message in a record, or null: their words (marks kept) and pictures.
@@ -221,6 +245,18 @@ function eventsOf(rec, off, results) {
 }
 
 const BOUNDARY = new Set(['you', 'card', 'earlier']);
+const TURN_START = new Set(['you', 'card', 'earlier', 'nudge']);
+
+// When the transcript's last turn began: the prompt that started it, or
+// null when its last turn ended (or none is read yet).
+function turnStart(st) {
+  for (let i = st.events.length - 1; i >= 0; i--) {
+    const e = st.events[i];
+    if (e.k === 'end') return null;
+    if (TURN_START.has(e.k)) return e.at || null;
+  }
+  return null;
+}
 
 // ------------------------------------------------------------ a file's events, read backwards
 
@@ -457,8 +493,9 @@ function build(st, i0, i1, cards) {
     const e = st.events[i];
     if (e.k === 'you') {
       flush();
-      const text = stripMarks(e.text);
-      items.push({ kind: 'you', at: e.at, text: text.length > YOU_MAX ? text.slice(0, YOU_MAX) : text, images: e.pics.map((p) => ({ ...p })) });
+      const sent = inboxOf(stripMarks(e.text));
+      const text = sent.text;
+      items.push({ kind: 'you', at: e.at, text: text.length > YOU_MAX ? text.slice(0, YOU_MAX) : text, images: e.pics.map((p) => ({ ...p })), files: sent.paths.map((p, k) => inboxFile(p, `${e.o}.f${k}`)) });
     } else if (e.k === 'card') { flush(); items.push(cardItem(e, cards)); }
     else if (e.k === 'earlier') { flush(); items.push({ kind: 'earlier', at: e.at, sessionId: null }); }
     else if (e.k === 'end' || e.k === 'nudge') flush();
@@ -477,10 +514,14 @@ function build(st, i0, i1, cards) {
  * page). `cards`: the session's checkpoints (server/checkpoints.mjs, of its
  * pane). `earlierOf(sessionId)`: the session a hand-off came from. `running`:
  * whether its turn runs (else read from the transcript); `live`: the Desk's
- * own Now line for it ({ text, at, tool }), else one read from the
- * transcript. Null when the file cannot be read or the cursor is not one.
+ * own Now line for it ({ text, at, tool, since }), else one read from the
+ * transcript; `since`: when the Desk says its turn began. The live item's
+ * `since` is when the turn began: the prompt that started it (the person's,
+ * a card line, a notification), else the Desk's word. `now`: the hub's
+ * clock, so a client counts "working 40 s" on it. Null when the file cannot
+ * be read or the cursor is not one.
  */
-export function chatPage(file, { before = null, limit = LIMIT, cards = [], earlierOf = null, running = null, live = null, busyLine = '', now = Date.now() } = {}) {
+export function chatPage(file, { before = null, limit = LIMIT, cards = [], earlierOf = null, running = null, live = null, since = null, busyLine = '', now = Date.now() } = {}) {
   let fd;
   try { fd = fs.openSync(file, 'r'); } catch { return null; }
   try {
@@ -533,10 +574,12 @@ export function chatPage(file, { before = null, limit = LIMIT, cards = [], earli
       if (run == null || !live) { t = readTranscript(file); if (run == null) run = !!(t && t.inTurn); }
       if (run) {
         const n = live && live.text ? { text: live.text, at: live.at || null, tool: live.tool || null } : nowOf(t, busyLine, { now });
-        items.push({ kind: 'live', text: n.text || '', at: n.at || null, tool: n.tool || null });
+        // When its turn began: the prompt that started it in the transcript, else what the Desk knows.
+        const began = turnStart(st) || since || (live && live.since) || (n && n.since) || null;
+        items.push({ kind: 'live', text: n.text || '', at: n.at || null, tool: n.tool || null, since: began });
       }
     }
-    return { items, before: lo > 0 ? String(lo) : null, began: st.began, newest };
+    return { items, before: lo > 0 ? String(lo) : null, began: st.began, newest, now };
   } catch {
     return null;
   } finally { fs.closeSync(fd); }
@@ -544,11 +587,17 @@ export function chatPage(file, { before = null, limit = LIMIT, cards = [], earli
 
 // ------------------------------------------------------------ a pasted picture
 
-/** A picture the person pasted, by its ref from a page: { type, bytes } or null (not one of theirs, or too big). */
+/**
+ * A picture the person pasted or sent from the chat, by its ref from a page:
+ * { type, bytes } or null (not one of theirs, or too big). A pasted one is
+ * in their message ("<offset>.<n>"); a sent one is a file in the project's
+ * .inbox their message names ("<offset>.f<n>"), read as it is now, a
+ * picture by its first bytes too.
+ */
 export function chatImage(file, ref) {
-  const m = /^(\d{1,15})\.(\d{1,4})$/.exec(String(ref || ''));
+  const m = /^(\d{1,15})\.(f?)(\d{1,4})$/.exec(String(ref || ''));
   if (!m) return null;
-  const off = Number(m[1]), idx = Number(m[2]);
+  const off = Number(m[1]), sent = m[2] === 'f', idx = Number(m[3]);
   let fd;
   try { fd = fs.openSync(file, 'r'); } catch { return null; }
   try {
@@ -577,6 +626,7 @@ export function chatImage(file, ref) {
     try { rec = JSON.parse(Buffer.concat(parts, len).toString('utf8')); } catch { return null; }
     const ev = eventsOf(rec, off, new Map());
     if (!ev.length || ev[0].k !== 'you') return null;
+    if (sent) return sentImage(inboxOf(stripMarks(ev[0].text)).paths[idx]);
     const c = contentOf(rec);
     const b = Array.isArray(c) ? c[idx] : null;
     if (!b || b.type !== 'image' || !b.source || b.source.type !== 'base64' || !IMAGE_TYPES.has(b.source.media_type)) return null;
@@ -586,6 +636,19 @@ export function chatImage(file, ref) {
     if (!bytes.length || bytes.length > IMAGE_MAX) return null;
     return { type: b.source.media_type, bytes };
   } catch { return null; } finally { fs.closeSync(fd); }
+}
+
+// A sent picture's bytes: a file in a folder named .inbox, a picture by its
+// name and its first bytes, at most IMAGE_MAX.
+function sentImage(p) {
+  if (!p || path.basename(path.dirname(p)) !== '.inbox') return null;
+  const type = IMAGE_EXT[path.extname(p).toLowerCase()];
+  if (!type) return null;
+  let bytes;
+  try { const st = fs.statSync(p); if (!st.isFile() || st.size > IMAGE_MAX || !st.size) return null; bytes = fs.readFileSync(p); } catch { return null; }
+  const head = bytes.subarray(0, 12).toString('latin1');
+  const real = head.startsWith('\x89PNG') ? 'image/png' : bytes[0] === 0xff && bytes[1] === 0xd8 ? 'image/jpeg' : head.startsWith('GIF8') ? 'image/gif' : head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP' ? 'image/webp' : null;
+  return real ? { type: real, bytes } : null;
 }
 
 // For Trace (server/trace.mjs): one record's events as the chat reads

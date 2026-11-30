@@ -3904,6 +3904,26 @@ function withPaths(text, paths) {
   return msg;
 }
 
+// The files a reply carries (POST /api/desk/reply `paths`): each one a file
+// the inbox route saved in the project's own .inbox, at most 10, else the
+// reason. { ok, paths } with each path whole and real.
+const INBOX_MAX = 10;
+function inboxPaths(projectId, list) {
+  if (list == null) return { ok: true, paths: [] };
+  if (!Array.isArray(list) || list.length > INBOX_MAX) return { ok: false, error: `Send at most ${INBOX_MAX} files at once.` };
+  const project = findProject(projectId);
+  let dir = null;
+  try { dir = fs.realpathSync(path.join(project.folder, '.inbox')); } catch { /* none yet */ }
+  const out = [];
+  for (const x of list) {
+    let f = null;
+    try { f = fs.realpathSync(String(x || '')); } catch { /* gone */ }
+    if (!dir || !f || path.dirname(f) !== dir || !fs.statSync(f).isFile()) return { ok: false, error: 'A file is not one this chat saved. Add it again.' };
+    out.push(f);
+  }
+  return { ok: true, paths: [...new Set(out)] };
+}
+
 // Every write into a terminal goes through here.
 // The assistant of the session the board shows in that tab, else the one
 // its screen shows (Claude Code when neither says).
@@ -5417,7 +5437,9 @@ function worksProofRead(req, res, p, url) {
 // never mixed in, a dialog takes only one of its options, picked with the
 // arrow keys and Enter read back from its screen), and the person's own
 // half-typed draft sent (Enter) or cleared (Backspace) where it is.
-//   POST /api/desk/reply  { projectId, surfaceId, text } or { ..., choice: <option number> }
+//   POST /api/desk/reply  { projectId, surfaceId, text, paths } or { ..., choice: <option number> }; `paths`: files
+//     the inbox route saved (POST /api/inbox/<project>) in that project's .inbox, typed after the words as Send types
+//     them (withPaths), so the session reads each one (Claude Code opens a picture by its path)
 //   POST /api/desk/draft  { projectId, surfaceId, act: 'send' | 'clear', draft: <the words the Desk showed> }
 //   POST /api/desk/draft-checks  { projectId, surfaceId } or { ..., act: 'stop' }: Give it a done-when
 //     asks the session for its own checks (server/checkdrafts.mjs ASK_LINE typed into it, as a reply
@@ -5434,8 +5456,11 @@ async function deskWrite(req, res, p) {
     const choice = body.choice == null ? null : Number(body.choice);
     if (choice != null && !(Number.isInteger(choice) && choice > 0 && choice < 100)) return sendJson(res, 400, { error: 'Pick one of its options.' });
     const text = choice == null ? String(body.text == null ? '' : body.text).trim().slice(0, 8000) : null;
-    if (choice == null && !text) return sendJson(res, 400, { error: 'Type something first.' });
-    const r = await sendMessage({ projectId: snapP.id, surfaceId: s.surfaceId, text, choice, by });
+    // Files the person added in the chat: only ones the inbox route saved in this project's .inbox, typed after the words.
+    const paths = choice == null ? inboxPaths(snapP.id, body.paths) : { ok: true, paths: [] };
+    if (!paths.ok) return sendJson(res, 400, { error: paths.error });
+    if (choice == null && !text && !paths.paths.length) return sendJson(res, 400, { error: 'Type something first.' });
+    const r = await sendMessage({ projectId: snapP.id, surfaceId: s.surfaceId, text, paths: paths.paths, choice, by });
     if (!r.ok) return sendJson(res, r.status || 500, { error: r.error });
     console.log(`desk: ${choice != null ? `option ${choice}` : 'a reply'} typed into ${s.surfaceId} of ${snapP.name} (${by}, ${r.delivered})`);
     setTimeout(tick, 200);
@@ -5511,11 +5536,12 @@ function deskChat(req, res, p, url) {
   const cards = pane ? checkpoints.list({ all: true }).filter((c) => c.pane === pane && !c.machine) : [];
   const row = snapshot.desk && Array.isArray(snapshot.desk.sessions) ? snapshot.desk.sessions.find((x) => x.key === key) : null;
   const running = row ? row.group === 'moving' : b.s.state === 'working';
-  const live = row && row.group === 'moving' && row.now ? { text: row.now, at: row.nowAt, tool: row.nowTool } : null;
+  const live = row && row.group === 'moving' && row.now ? { text: row.now, at: row.nowAt, tool: row.nowTool, since: row.nowSince || null } : null;
+  const since = row && row.group === 'moving' ? row.nowSince || null : null;
   let markers = null;
   const earlierOf = (sid) => { if (!markers) markers = handoff.listMarkers(); for (const m of markers.values()) if (m.resumeSessionId === sid) return m.sessionId; return null; };
   const before = url.searchParams.get('before');
-  const page = chat.chatPage(file, { before, limit: url.searchParams.get('limit'), cards, earlierOf, running, live });
+  const page = chat.chatPage(file, { before, limit: url.searchParams.get('limit'), cards, earlierOf, running, live, since });
   if (!page) return sendJson(res, before ? 400 : 404, { error: before ? 'That cursor is not one of this chat\'s.' : 'That session\'s transcript cannot be read.' });
   return sendJson(res, 200, { ok: true, key, sessionId: b.s.sessionId || null, ...page });
 }

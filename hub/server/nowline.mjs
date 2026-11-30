@@ -19,7 +19,9 @@
 // `tool` is the description of the tool that runs now (its call made, no
 // result yet), said under the line when it is not the line itself. `at` is
 // when the line's words were written (the text's time, the tool's call),
-// else when the turn began: "for 6 min".
+// else when the turn began: "for 6 min". `since` is when the turn began
+// (its prompt, else when the session started working): the chat's
+// "working 40 s".
 //
 // What the person asked is their own last message to it: a prompt they
 // typed, one they queued while it worked, or one the Desk typed for them;
@@ -102,7 +104,7 @@ export function runningTool(t) {
 
 /**
  * A working session's Now line from its transcript summary (server/
- * transcript.mjs) and its terminal's busy line: { text, from, at, tool }.
+ * transcript.mjs) and its terminal's busy line: { text, from, at, tool, since }.
  * `from`: live (its terminal's busy line), said, tool, or '' (nothing to say).
  */
 export function nowOf(t, busyLine, { now = Date.now(), since = null } = {}) {
@@ -110,15 +112,15 @@ export function nowOf(t, busyLine, { now = Date.now(), since = null } = {}) {
   const running = runningTool(t);
   const tool = running ? cut(running, 160) : null;
   const busy = busyWords(busyLine);
-  if (busy) return { text: busy, from: 'live', at: turnAt, tool: tool && tool !== busy ? tool : null };
+  if (busy) return { text: busy, from: 'live', at: turnAt, tool: tool && tool !== busy ? tool : null, since: turnAt };
   // What it wrote in this turn: after the last prompt it got.
   const fresh = t && t.lastText && (!t.lastPromptAt || (t.lastTextAt && t.lastTextAt >= t.lastPromptAt));
   const said = fresh ? firstSentence(t.lastText) : '';
-  if (said) return { text: said, from: 'said', at: t.lastTextAt || turnAt, tool };
+  if (said) return { text: said, from: 'said', at: t.lastTextAt || turnAt, tool, since: turnAt };
   const lt = t && t.lastTool;
   const recent = lt && lt.what && (running || (t.lastToolAt && now - Date.parse(t.lastToolAt) < TOOL_FRESH_MS));
-  if (recent) return { text: cut(lt.what, NOW_MAX), from: 'tool', at: t.lastToolAt || turnAt, tool: null };
-  return { text: '', from: '', at: turnAt, tool: null };
+  if (recent) return { text: cut(lt.what, NOW_MAX), from: 'tool', at: t.lastToolAt || turnAt, tool: null, since: turnAt };
+  return { text: '', from: '', at: turnAt, tool: null, since: turnAt };
 }
 
 /** What the person last asked the session, from its transcript summary: { text, at, full } or null. */

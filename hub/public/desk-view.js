@@ -22,7 +22,20 @@ export const DI = {
   chat: svg('<path d="M3.5 4.5h13v9h-7l-4 3v-3h-2z"/>', 16),
   trace: svg('<path d="M4 6l4 4-4 4M10 14h6"/>', 16),
   check: svg('<path d="M5 10.5l3.2 3.2L15 6.8"/>', 13, ' stroke-width="2.4"'),
+  // The proof note's photo mark, for the chat's photo button; a file; a remove mark.
+  camera: svg('<path d="M3 6.5h3l1.5-2h5l1.5 2h3v9.5H3z"/><circle cx="10" cy="11" r="3"/>', 20),
+  file: svg('<path d="M5 2.5h6.8l3.7 3.7v11.3H5z"/><path d="M11.5 2.5v4h4"/>', 16),
+  x: svg('<path d="M6 6l8 8M14 6l-8 8"/>', 11, ' stroke-width="2.2"'),
 };
+
+/** A file's size in the chat's words: "820 B", "48 KB", "3.1 MB". */
+export function fileSize(n) {
+  const x = Number(n);
+  if (!Number.isFinite(x) || x < 0) return '';
+  if (x < 1024) return `${x} B`;
+  if (x < 1024 * 1024) return `${Math.round(x / 1024)} KB`;
+  return `${(x / 1048576).toFixed(1).replace(/\.0$/, '')} MB`;
+}
 
 const pad = (n) => String(n).padStart(2, '0');
 const ms = (iso) => { const t = iso ? Date.parse(iso) : NaN; return Number.isFinite(t) ? t : NaN; };
@@ -646,7 +659,7 @@ export function chatHtml(items, o) {
   for (const it of items || []) {
     if (it.kind === 'you') {
       const pics = (it.images || []).map((p) => `<img src="${esc(img(p.ref))}" alt="${esc(t('desk.chatScreenshot'))}" loading="lazy">`).join('');
-      out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))}</div><div class="bb">${pics}${esc(it.text || '')}</div></div>`);
+      out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))}</div><div class="bb">${pics}${sentFiles(it.files, img, t)}${esc(it.text || '')}</div></div>`);
     } else if (it.kind === 'card') {
       const what = it.declined ? t('desk.chatDeclined') : it.card === 'pick' && it.answer ? t('desk.chatPicked', { label: it.answer }) : it.card === 'doneWhen' ? t('desk.chatDoneWhenAsked') : it.card === 'plan' ? t('desk.chatPlanSet', { title: it.title || '' }) : it.card === 'secret' ? t('desk.chatSecretGiven') : it.answer || it.title || '';
       out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))} · ${esc(t(it.card === 'pick' ? 'desk.chatOnPick' : 'desk.chatOnCard'))}</div><div class="bb">${esc(what)}${it.note ? `<div class="ch-note">${esc(it.note)}</div>` : ''}</div></div>`);
@@ -656,13 +669,67 @@ export function chatHtml(items, o) {
     } else if (it.kind === 'reply') {
       out.push(`<div class="ch-it" data-ch-reply="1"><div class="ch-meta">${esc(t('desk.chatThem'))} ${esc(clock(it.at))}</div><div class="bb md">${md(it.text)}${it.cut ? `<p class="ch-cut">${esc(t('desk.chatReplyCut'))}</p>` : ''}</div></div>`);
     } else if (it.kind === 'live') {
-      out.push(`<div class="ch-live"><span class="d"></span>${esc(it.text || t('desk.nowWorking'))}</div>`);
+      out.push(thinkHtml({ text: it.text, tool: it.tool, since: ms(it.since) }, o));
     } else if (it.kind === 'earlier') {
       out.push(`<div class="ch-st ch-earlier">${esc(t('desk.chatEarlier'))}</div>`);
     }
   }
-  if (!(items || []).length && !o.loading) out.push(`<p class="dk-empty">${esc(t(o.error ? 'desk.chatCantRead' : 'desk.chatNothing'))}</p>`);
+  if (!(items || []).length && !o.loading && !o.think) out.push(`<p class="dk-empty">${esc(t(o.error ? 'desk.chatCantRead' : 'desk.chatNothing'))}</p>`);
+  // Its bubble while it works on a reply (the think picture A): last, under the person's words.
+  if (o.think) out.push(thinkHtml(o.think, o));
   return out.join('');
+}
+
+// The files the person sent from the chat, in their bubble (the attach picture A): a picture as a thumbnail (from
+// the hub by its ref, or on its way, from this phone), any other file as a row with its name and size.
+function sentFiles(files, img, t) {
+  return (files || []).map((f) => {
+    const src = f.src || (f.ref ? img(f.ref) : null);
+    if (src && (f.type || '').startsWith('image/')) return `<img class="ch-pic" src="${esc(src)}" alt="${esc(t('desk.chatPicture', { name: f.name || '' }))}" loading="lazy">`;
+    return `<span class="ch-file">${DI.file}<span class="nm">${esc(f.name || '')}</span>${f.size != null ? `<span class="sz">${esc(fileSize(f.size))}</span>` : ''}</span>`;
+  }).join('');
+}
+
+/**
+ * What the person picked to send, over their words in the chat's box (the attach picture A): a picture as a
+ * thumbnail, any other file as a row with its name and size, each with its remove mark (data-dk="chat-unpick").
+ * `picks`: [{ id, name, size, type, url (this phone's copy of a picture), saving }].
+ */
+export function chatPicksHtml(picks, t) {
+  return (picks || []).map((p) => {
+    const x = `<button type="button" class="x" data-dk="chat-unpick" data-dk-key="${esc(p.id)}" aria-label="${esc(t('desk.chatRemoveFile', { name: p.name }))}">${DI.x}</button>`;
+    const body = p.url ? `<img src="${esc(p.url)}" alt="${esc(p.name)}">` : `${DI.file}<span class="nm">${esc(p.name)}</span><span class="sz">${esc(fileSize(p.size))}</span>`;
+    return `<span class="ch-pk ${p.url ? 'img' : 'file'}${p.saving ? ' saving' : ''}" data-ch-pick="${esc(p.id)}">${body}${x}</span>`;
+  }).join('');
+}
+
+/**
+ * How long a turn has run, as its bubble says it: "just now" for its first
+ * 5 s, then "working 40 s", "working 3 min", "working 1 h 5 min".
+ */
+export function workedFor(msRun, t) {
+  const s = Math.max(0, Math.floor((Number(msRun) || 0) / 1000));
+  if (!Number.isFinite(Number(msRun)) || s < 5) return t('desk.justNow');
+  const m = Math.floor(s / 60), h = Math.floor(m / 60);
+  const time = s < 60 ? `${s} s` : m < 60 ? `${m} min` : `${h} h${m % 60 ? ` ${m % 60} min` : ''}`;
+  return t('desk.chatWorkingFor', { time });
+}
+
+/**
+ * The session's bubble while it works on a reply (the think picture A,
+ * picked 2026-11-30): its name and how long ("just now", "working 40 s"),
+ * then Talk's breathing dot with "Thinking" until it says what it does (its
+ * Now line, server/nowline.mjs), and the tool it runs under that. `b`:
+ * { text, tool, since (ms on this page's clock, or NaN), who }; `o.now`
+ * this page's clock. The reply takes its place (app.js renderDeskChat).
+ */
+export function thinkHtml(b, o) {
+  const { t } = o;
+  const now = o.now || Date.now();
+  const since = Number.isFinite(b.since) ? b.since : NaN;
+  const text = String(b.text || '').trim();
+  const tool = b.tool && String(b.tool).trim() !== text ? String(b.tool).trim() : '';
+  return `<div class="ch-it ch-think" data-ch-think="1" aria-live="polite"><div class="ch-meta">${esc(b.who || t('desk.chatThem'))} <span class="ch-wk"${Number.isFinite(since) ? ` data-ch-since="${since}"` : ''}>${esc(workedFor(Number.isFinite(since) ? now - since : 0, t))}</span></div><div class="bb"><div class="ch-tl"><span class="live"></span><span class="ch-tx">${esc(text || t('talk.thinking'))}</span></div>${tool ? `<div class="ch-tool">${esc(tool)}</div>` : ''}</div></div>`;
 }
 
 // ------------------------------------------------------------ Trace: what a session did

@@ -364,6 +364,24 @@ check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
   // The session's detail: a reply to a session at rest, through the same route.
   const ra = await post('/api/desk/reply', { projectId: 'docs', surfaceId: R.sf, text: 'Also add a table of contents' });
   check('desk reply from the detail: typed into the session at rest, then Enter', ra.status === 200 && !!(await until(async () => R.log().some((x) => x.submitted === 'Also add a table of contents'))), ra.text + ' ' + JSON.stringify(R.log()));
+  // A photo and a file from the phone chat's photo button: saved by the inbox route, then sent with the words; the
+  // session gets the words and each saved path (whole and real, as Send types them), so it reads them.
+  {
+    const up = async (name, bytes) => { const r = await fetch(`${base}/api/inbox/docs`, { method: 'POST', headers: { 'X-Filename': encodeURIComponent(name), 'X-Ravenry': '1' }, body: bytes }); return r.json(); };
+    const shot = await up('IMG 0412.png', Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'));
+    const doc = await up('notes.pdf', Buffer.from('%PDF-1.4\n'));
+    check('chat attach: the inbox route saves each file in the project\'s .inbox', !!shot.path && !!doc.path && path.basename(path.dirname(shot.path)) === '.inbox' && fs.existsSync(shot.path) && fs.existsSync(doc.path), JSON.stringify({ shot, doc }));
+    const at = await post('/api/desk/reply', { projectId: 'docs', surfaceId: R.sf, text: 'The title runs off the edge, see the screenshot', paths: [shot.path, doc.path] });
+    const want = `The title runs off the edge, see the screenshot ${fs.realpathSync(shot.path)} ${fs.realpathSync(doc.path)}`;
+    check('chat attach: the words and the saved paths typed into the session, then Enter', at.status === 200 && !!(await until(async () => R.log().some((x) => x.submitted === want))), at.text + ' ' + JSON.stringify(R.log().slice(-2)));
+    const only = await post('/api/desk/reply', { projectId: 'docs', surfaceId: R.sf, text: '', paths: [shot.path] });
+    check('chat attach: a picture alone, no words, goes too', only.status === 200 && !!(await until(async () => R.log().some((x) => x.submitted === fs.realpathSync(shot.path)))), only.text);
+    const n0 = R.log().length;
+    const stray = await post('/api/desk/reply', { projectId: 'docs', surfaceId: R.sf, text: 'Read this', paths: [path.join(DOCS, 'BRIEF.md')] });
+    const many = await post('/api/desk/reply', { projectId: 'docs', surfaceId: R.sf, text: 'x', paths: Array(11).fill(shot.path) });
+    await sleep(600);
+    check('chat attach: a path not saved in the project\'s .inbox, or more than 10, is refused and nothing typed', stray.status === 400 && /not one this chat saved/.test(stray.text) && many.status === 400 && R.log().length === n0, `${stray.status} ${stray.text} ${many.status}`);
+  }
 
   // Make it a piece of work, and the session told in one line.
   const listed = await until(async () => { const b = (await get('/api/state')).body; return b.desk && b.desk.sessions.find((x) => x.surfaceId === M.sf) ? b : null; }, 15000);

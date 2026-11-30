@@ -4,7 +4,7 @@
 import { KIND, glyphKey, rowModel, flowItems, statusWords, gateTiles } from './plan-view.js';
 import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gallery.js';
 import { fill, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
-import { deskModel, deskHtml, chatHtml, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept } from './desk-view.js';
+import { deskModel, deskHtml, chatHtml, chatPicksHtml, workedFor, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept } from './desk-view.js';
 import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
 import { talkRowHtml, talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab } from './talk-view.js';
 
@@ -3113,6 +3113,7 @@ function deskAct(a) {
   if (k === 'chat') { openDeskChat(key, { last: a.dataset.dkLast === '1' }); return; }
   if (k === 'live') { openDeskLive(key); return; }
   if (k === 'chat-older') { loadDeskChat({ older: true }); return; }
+  if (k === 'chat-unpick') { chatUnpick(key); return; }
   if (k === 'accept' || k === 'reopen' || k === 'rollback' || k === 'wt-remove') { deskWork(k, a.dataset.dkWork); return; }
   if (k === 'rollback-ask' || k === 'wt-remove-ask') { dk.confirm.add(`${k.slice(0, -4)}:${a.dataset.dkWork}`); render(); return; }
   if (k === 'rollback-cancel' || k === 'wt-remove-cancel') { dk.confirm.delete(`${k.slice(0, -7)}:${a.dataset.dkWork}`); render(); return; }
@@ -3154,10 +3155,10 @@ function deskSay(f) {
   if (f.dataset.dkForm === 'proof-note') { const i = f.querySelector('input, textarea'); if (i) i.blur(); return; }
   const input = f.querySelector('input, textarea');
   const text = (input && input.value || '').trim();
-  if (!text) { toaster()(S('pdesk.sayItInWords')); return; }
   const key = f.dataset.dkKey;
   const act = f.dataset.dkForm;
-  if (act === 'chat') { deskChatSend(text); return; }
+  if (act !== 'chat' && !text) { toaster()(S('pdesk.sayItInWords')); return; }
+  if (act === 'chat') { if (text || (dk.chat && (dk.chat.picks || []).length)) deskChatSend(text); else toaster()(S('pdesk.sayItInWords')); return; }
   // A failure's call: Enter sends it back again with the note.
   if (act === 'back-send') { if (input) input.blur(); deskBack(key, 'send'); return; }
   // The keyboard goes, so the Desk draws the answer at once (a focused field holds its draws).
@@ -3358,13 +3359,32 @@ async function loadDeskChat({ older = false } = {}) {
     if (r.status === 401) signedOut();
     j = await r.json();
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-  } catch (e) { if (dk.chat === c) { c.error = e.message; c.loading = false; c.loadingOlder = false; renderDeskChat(); } return; }
+  } catch (e) {
+    if (dk.chat === c) {
+      c.error = e.message; c.loading = false; c.loadingOlder = false;
+      // A chat the hub cannot read (not a Claude Code session on this Mac): its bubble follows the board's row.
+      if (!older) { c.unread = true; c.at = Date.now(); settleChatWait(c, true); }
+      renderDeskChat();
+    }
+    return;
+  }
   if (dk.chat !== c) return;
   const ch = $('#dk-ch');
   const fromBottom = ch ? document.documentElement.scrollHeight - window.scrollY : 0;
   if (older) { c.older = [...(j.items || []), ...c.older]; c.olderBefore = j.before; c.loadingOlder = false; }
-  else { c.items = j.items || []; if (!c.older.length) c.before = j.before; c.pending = (c.pending || []).filter((x) => !c.items.some((it) => it.kind === 'you' && it.text === x.text)); }
+  else {
+    c.items = j.items || []; if (!c.older.length) c.before = j.before;
+    if (Number.isFinite(j.now)) c.skew = j.now - Date.now();
+    // His words on their way are shown until the transcript has them: the same words, said since he sent them, with
+    // as many files (a picture the session took in as its own is one of its images).
+    const skew = c.skew || 0;
+    const left = (c.pending || []).filter((x) => !c.items.some((it) => it.kind === 'you' && it.text === x.text && Date.parse(it.at || '') - skew >= x.at - 5000 && (it.files || []).length + (it.images || []).length === (x.files || []).length));
+    if (c.wait && left.length < (c.pending || []).length) c.wait.recorded = true;
+    c.pending = left;
+    settleChatWait(c, true);
+  }
   c.error = null;
+  c.unread = false;
   c.loading = false;
   c.at = Date.now();
   renderDeskChat();
@@ -3378,35 +3398,169 @@ async function loadDeskChat({ older = false } = {}) {
   });
 }
 function deskScrollChat(el) { window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - 76)); }
+// ---- its bubble while the session works on a reply (the think picture A, picked 2026-11-30: "the phone chat
+// doesn't show when the LLM is thinking before replying"). Shown at once on Send (c.wait, from this page), then
+// from the hub: the chat's live item (its step, its tool, since when), or for a chat the hub cannot read the
+// board's row of the session. The reply takes its place; with no reply it goes once the hub says the turn
+// ended (two reads in a row with no live item) or the session stopped. Read again every 2 s while it shows.
+const CHAT_WAIT_MAX = 60000;
+function chatRow(c) { return (((ui.snap && ui.snap.desk) || {}).sessions || []).find((x) => x.key === c.key) || null; }
+// What the hub says runs now: { text, tool, since (hub clock ms) } or null.
+function chatLive(c) {
+  if (c.unread) {
+    const r = chatRow(c);
+    return r && r.group === 'moving' ? { text: r.now || '', tool: r.nowTool || null, since: Date.parse(r.nowSince || r.nowAt || '') } : null;
+  }
+  const it = c.items.length ? c.items[c.items.length - 1] : null;
+  return it && it.kind === 'live' ? { text: it.text || '', tool: it.tool || null, since: Date.parse(it.since || '') } : null;
+}
+// After a read (`read`), or as the board changes: whether the bubble shown since Send can go.
+function settleChatWait(c, read) {
+  const w = c.wait;
+  if (!w) return;
+  if (chatLive(c)) { w.seen = true; w.quiet = 0; return; }
+  const skew = c.skew || 0;
+  const last = c.items.length ? c.items[c.items.length - 1] : null;
+  const replied = !c.unread && last && last.kind === 'reply' && Date.parse(last.at || '') - skew >= w.at - 2000;
+  if (read && (w.recorded || w.seen)) w.quiet = (w.quiet || 0) + 1;
+  if (replied || (w.quiet || 0) >= 2 || (Date.now() - w.at > CHAT_WAIT_MAX && !w.seen && !w.recorded)) c.wait = null;
+}
+// The bubble to draw, or null.
+function chatThink(c) {
+  const live = chatLive(c);
+  const p = c.sf ? (project(c.pid) || { sessions: [] }).sessions.find((x) => x.surfaceId === c.sf) : null;
+  const who = asShort(p && p.assistant);
+  if (live) return { who, text: live.text, tool: live.tool, since: Number.isFinite(live.since) ? live.since - (c.skew || 0) : c.wait ? c.wait.at : NaN };
+  if (c.wait) return { who, text: '', tool: null, since: c.wait.at };
+  return null;
+}
+// While the bubble shows: its seconds every second, the chat read again every 2 s.
+let chatPulse = null;
+function chatPulseOn(on) {
+  if (!on) { if (chatPulse) { clearInterval(chatPulse); chatPulse = null; } return; }
+  if (chatPulse) return;
+  let n = 0;
+  chatPulse = setInterval(() => {
+    const c = dk.chat;
+    if (!c || ui.view !== 'desk') { chatPulseOn(false); return; }
+    for (const el of document.querySelectorAll('#dk-ch [data-ch-since]')) {
+      const words = workedFor(Date.now() - Number(el.dataset.chSince), S);
+      if (el.textContent !== words) el.textContent = words;
+    }
+    if (++n % 2 || c.loading || c.loadingOlder) return;
+    const atFoot = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40;
+    loadDeskChat().then(() => { if (atFoot && dk.chat === c) requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight)); });
+  }, 1000);
+}
 function renderDeskChat() {
   const c = dk.chat;
-  if (!c) return;
+  if (!c) { chatPulseOn(false); return; }
   const more = !!(c.olderBefore !== undefined ? c.olderBefore : c.before);
-  const items = [...c.older, ...c.items, ...(c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at).toISOString(), text: x.text }))];
+  const think = c.loading ? null : chatThink(c);
+  // The hub's live item is drawn as the bubble, last, under any words still on their way; the running turn's
+  // steps and words so far are the bubble's (its step, its tool), shown once the turn ends.
+  const live = !c.unread && c.items.length && c.items[c.items.length - 1].kind === 'live' ? Date.parse(c.items[c.items.length - 1].since || '') : NaN;
+  const running = (x) => Number.isFinite(live) && (x.kind === 'steps' || x.kind === 'reply') && Date.parse(x.at || '') >= live;
+  const items = [...c.older, ...c.items.filter((x) => x.kind !== 'live' && !running(x)), ...(c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at).toISOString(), text: x.text, files: x.files || [] }))];
+  chatPulseOn(!!think);
   setHtml('dk-ch-head', `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(c.projectName)}</span><span class="dk-ttl">${esc(c.title)}</span><a class="dk-lk" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>`);
-  setHtml('dk-ch', c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error }));
+  setHtml('dk-ch', c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, think, now: Date.now() }));
+  renderChatCompose(c);
+}
+// The chat's box (the attach picture A): what was picked over the words, each with its remove mark, the words and
+// Send in one box, the proof note's square photo button beside it. A tap on it opens the phone's own menu (its
+// photos, the camera, a file: an <input type="file"> with no accept). Drawn whole only while nothing in it has the
+// focus, so typing keeps its field; the picks are drawn on their own.
+function renderChatCompose(c) {
   const ph = S('pdesk.sayToSession');
   const busy = dk.busy.has('chat');
   const f = $('#dk-ch-foot');
-  if (f && !f.contains(document.activeElement)) setHtml('dk-ch-foot', `<form class="dk-say" data-dk-form="chat" data-dk-key="chat"><input type="text" name="say" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}" value="${esc(dk.drafts.chat || '')}"${busy ? ' disabled' : ''}><button type="submit" aria-label="${esc(S('desk.draftSend'))}"${busy ? ' disabled' : ''}>${DI.send}</button></form>`);
+  const picks = c.picks || [];
+  if (f && (!f.querySelector('.ch-compose') || !f.contains(document.activeElement))) {
+    setHtml('dk-ch-foot', `<div class="ch-compose"><div class="ch-box"><div class="ch-picks" id="dk-ch-picks"></div><form class="dk-say" data-dk-form="chat" data-dk-key="chat"><input type="text" name="say" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}" value="${esc(dk.drafts.chat || '')}"${busy ? ' disabled' : ''}><button type="submit" aria-label="${esc(S('desk.draftSend'))}"${busy ? ' disabled' : ''}>${DI.send}</button></form></div><label class="ch-attach">${DI.camera}<input type="file" multiple data-ch-attach aria-label="${esc(S('desk.chatAddFile'))}"></label></div>`);
+  }
+  const box = $('#dk-ch-picks');
+  if (box) {
+    // The box grows over the chat's end: the newest words stay in view over it.
+    const atFoot = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40;
+    const was = box.offsetHeight;
+    setHtml('dk-ch-picks', chatPicksHtml(picks, S));
+    box.hidden = !picks.length;
+    if (atFoot && box.offsetHeight !== was) window.scrollTo(0, document.documentElement.scrollHeight);
+  }
+  const form = f && f.querySelector('form.dk-say');
+  if (form) form.classList.toggle('has', !!(String(dk.drafts.chat || '').trim() || picks.length));
 }
-// Said from the chat: typed into the session (POST /api/desk/reply), shown at once, then read back from its transcript.
+// Picked in the chat: each file saved at once through the composer's route (POST /api/inbox/<project>, the proof
+// note's), shown over the words while it saves; Send waits for them and sends the saved paths with the words.
+let chatPickN = 0;
+function chatPick(files) {
+  const c = dk.chat;
+  if (!c || !files || !files.length) return;
+  c.picks = c.picks || [];
+  for (const file of files) {
+    const img = /^image\/(png|jpeg|gif|webp)$/.test(file.type || '');
+    const p = { id: `p${++chatPickN}`, name: file.name || (img ? 'photo.jpg' : 'file'), size: file.size, type: file.type || '', url: img ? URL.createObjectURL(file) : null, saving: true, path: null };
+    p.saved = post(`/api/inbox/${encodeURIComponent(c.pid)}`, file, { 'X-Filename': encodeURIComponent(p.name) })
+      .then((r) => { p.path = r.path; })
+      .catch((e) => { toaster().error(S('desk.chatSaveFailed', { name: p.name, why: e.message })); if (c.picks) c.picks = c.picks.filter((x) => x !== p); })
+      .finally(() => { p.saving = false; if (dk.chat === c) renderChatCompose(c); });
+    c.picks.push(p);
+  }
+  renderChatCompose(c);
+}
+function chatUnpick(id) {
+  const c = dk.chat;
+  if (!c || !c.picks) return;
+  const p = c.picks.find((x) => x.id === id);
+  c.picks = c.picks.filter((x) => x.id !== id);
+  if (p && p.url) URL.revokeObjectURL(p.url);
+  renderChatCompose(c);
+}
+document.addEventListener('change', (e) => {
+  const inp = e.target.closest && e.target.closest('input[data-ch-attach]');
+  if (!inp) return;
+  chatPick(Array.from(inp.files || []));
+  inp.value = '';
+});
+// Said from the chat: shown at once with the session's bubble under it, typed into the session (POST
+// /api/desk/reply), then read back from its transcript. Refused: the words go back in the box, the bubble goes.
+// What was picked goes with the words: shown in his bubble at once (this phone's copies), sent once saved.
 async function deskChatSend(text) {
   const c = dk.chat;
   if (!c || dk.busy.has('chat')) return;
+  const picks = c.picks || [];
+  if (!text && !picks.length) return;
   dk.busy.add('chat');
   const say = toaster();
-  try {
-    await post('/api/desk/reply', { projectId: c.pid, surfaceId: c.sf, text: text.slice(0, 8000) });
-    c.pending = [...(c.pending || []), { text, at: Date.now() }];
-    delete dk.drafts.chat;
-    const input = $('#dk-ch-foot input');
-    if (input) input.value = '';
-  } catch (e) { say.error(e.message); }
-  finally { dk.busy.delete('chat'); }
+  const mine = { text, at: Date.now(), files: picks.map((p) => ({ name: p.name, size: p.size, type: p.type, src: p.url })) };
+  const wait = { at: mine.at, quiet: 0 };
+  c.pending = [...(c.pending || []), mine];
+  c.picks = [];
+  c.wait = wait;
+  delete dk.drafts.chat;
+  const input = $('#dk-ch-foot input');
+  if (input) input.value = '';
   renderDeskChat();
   requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  setTimeout(() => { if (dk.chat === c) loadDeskChat(); }, 1500);
+  try {
+    await Promise.all(picks.map((p) => p.saved));
+    const paths = picks.map((p) => p.path).filter(Boolean);
+    if (paths.length < picks.length) mine.files = mine.files.filter((f, i) => picks[i].path);
+    if (!text && !paths.length) throw new Error(S('pdesk.sayItInWords'));
+    await post('/api/desk/reply', { projectId: c.pid, surfaceId: c.sf, text: text.slice(0, 8000), ...(paths.length ? { paths } : {}) });
+  } catch (e) {
+    say.error(e.message);
+    c.pending = (c.pending || []).filter((x) => x !== mine);
+    if (c.wait === wait) c.wait = null;
+    // Refused: the words and the files go back in the box.
+    if (dk.chat === c) {
+      if (!(input && input.value)) { dk.drafts.chat = text; if (input) input.value = text; }
+      c.picks = [...picks.filter((p) => p.path), ...(c.picks || [])];
+    }
+  } finally { dk.busy.delete('chat'); }
+  renderDeskChat();
+  setTimeout(() => { if (dk.chat === c) loadDeskChat(); }, 700);
 }
 // While a chat is open, its newest page is read again as the board changes (at most every 4 s).
 function deskChatTick() {
@@ -4030,6 +4184,7 @@ document.addEventListener('input', (e) => {
   }
   dk.drafts[f.dataset.dkKey] = e.target.value;
   if (ta) { deskGrowOne(ta); f.classList.toggle('has', !!ta.value.trim()); }
+  if (f.dataset.dkForm === 'chat') f.classList.toggle('has', !!(e.target.value.trim() || (dk.chat && (dk.chat.picks || []).length)));
 });
 // Enter in a card's box sends what it holds (enterkeyhint="send"), unless a word is still being composed.
 function deskSubmit(f) { if (f.requestSubmit) f.requestSubmit(); else deskSay(f); }

@@ -64,6 +64,12 @@
 //   /api/desk/chat from the phone: the person's), at its last reply, with
 //   the bar on top; a line said there reaches the session; a phone not
 //   signed in gets 401 for the chat;
+// - the chat while its session works (the think picture A;
+//   desk-chat-check.mjs, which runs on its own too): the session's bubble
+//   within 1 s of Send ("Thinking"), then its step, the tool it runs and
+//   "working N s", the reply in its place, gone when the turn ends with no
+//   reply, the same from the board's row for a chat the hub cannot read;
+//   nothing cut at 412 and 360, dark and light;
 // - Trace (the trace picture A, docs/PHONE.md "Trace on the phone"), on
 //   the weather widget's work as its transcript holds it (desk-board.mjs
 //   writeTraceFixture): the Ready card's Trace link and the chat's open
@@ -135,6 +141,7 @@ import { startDeskBoard, writeTraceFixture, writeLongTranscript, PICK, ASK, LIVE
 import { landing } from '../src/landing.ts';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 import { talkChecks } from './desk-talk-check.mjs';
+import { chatChecks } from './desk-chat-check.mjs';
 import { worktreeWork } from '../../macos/scripts/worktree-fixture.mjs';
 import { countOf, tileHtml, proofPageHtml } from '../../../hub/public/proof-view.js';
 
@@ -1052,6 +1059,9 @@ try {
     check('back_closes_the_chat', !!backTo);
     await cc.close();
   }
+  // ---------------------------------------------------------------- the chat while its session works (desk-chat-check.mjs)
+  // Its bubble on Send, its step, tool and seconds, the reply in its place, gone with no reply, at 412 and 360.
+  await chatChecks({ board, ctx: (w, h) => ctx(w, h), url: (hash) => `${PH}/?k=${encodeURIComponent(KEY)}${hash}`, check, shot });
 
   // ---------------------------------------------------------------- Trace (the trace picture A)
   {

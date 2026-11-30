@@ -11,13 +11,17 @@
 // - the steps between messages: one item, the tool descriptions, a step
 //   note folded in, the commits that succeeded counted (a failed one not),
 //   an agent started; the reply only the text after the last tool call;
-// - a running turn's live item; a hand-off's earlier item;
+// - a running turn's live item, with when its turn began (its prompt, a
+//   notification's, else the Desk's); a hand-off's earlier item;
 // - paging backwards across a page boundary, every item once, in order;
 //   a transcript that grew read from where the last read stopped; one that
 //   was replaced read again;
 // - a 20 MB transcript's newest page read in under 200 ms;
 // - a pasted picture's bytes, and nothing for a tool's picture or a ref
-//   that is not a line's.
+//   that is not a line's;
+// - files sent from the chat (paths into a project's .inbox typed after the
+//   words): out of the words, listed with name and size, a picture's bytes
+//   by its ref (and only a real picture's); a path elsewhere stays words.
 import './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
 import fs from 'node:fs';
 import path from 'node:path';
@@ -197,6 +201,23 @@ let picFile, picRefs;
   check('the Desk\'s own Now line, when given, is the live item', !!gl && gl.kind === 'live' && gl.text === 'Testing the header' && gl.tool === 'npm run build');
   const idle = chat.chatPage(f, { running: false });
   check('not running: no live item', !!idle && !idle.items.some((x) => x.kind === 'live'));
+  // When its turn began (the phone chat's "working 40 s"): the prompt that started it, from the transcript.
+  const asked = p && p.items.filter((x) => x.kind === 'you').pop();
+  check('the live item says when its turn began: the person\'s prompt that started it', !!last && !!asked && last.since === asked.at && asked.text === 'Now the header', JSON.stringify({ since: last && last.since, asked: asked && asked.at }));
+  check('the live item\'s start is the transcript\'s, not the Desk\'s Now line time', !!gl && gl.since === asked.at, JSON.stringify(gl));
+  check('a page says the hub\'s clock, for counting on it', !!p && Number.isFinite(p.now) && Math.abs(p.now - Date.now()) < 5000, String(p && p.now));
+  // A turn a task's notification started: since its notification.
+  const r2 = mk(SID(55));
+  const f2 = write(55, [r2.you('Package it'), r2.said('Packaged.'), r2.end(), r2.note('The upload finished'), r2.tool('t1', 'Bash', { command: 'ls', description: 'List the upload' })]);
+  const pn = chat.chatPage(f2, { running: true });
+  const ln = pn && pn.items[pn.items.length - 1];
+  const noteAt = JSON.parse(fs.readFileSync(f2, 'utf8').trim().split('\n')[3]).timestamp;
+  check('a turn a notification started: since the notification', !!ln && ln.kind === 'live' && ln.since === noteAt && ln.tool === 'List the upload', JSON.stringify(ln));
+  // Its last turn ended in the transcript but the Desk says it runs (its prompt not written yet): the Desk's start.
+  const f3 = write(56, [r2.you('Package it'), r2.said('Packaged.'), r2.end()]);
+  const pd = chat.chatPage(f3, { running: true, since: '2026-11-20T11:00:00.000Z', live: { text: 'Reading the brief', at: '2026-11-20T11:00:02.000Z', tool: null } });
+  const ld = pd && pd.items[pd.items.length - 1];
+  check('a turn not in the transcript yet: the Desk\'s start', !!ld && ld.kind === 'live' && ld.since === '2026-11-20T11:00:00.000Z' && ld.text === 'Reading the brief', JSON.stringify(ld));
 }
 
 // ------------------------------------------------------------ paging
@@ -267,6 +288,26 @@ let picFile, picRefs;
   let cur = p.before, pages = 1;
   while (cur) { const q = chat.chatPage(f, { before: cur, limit: 200, running: false }); cur = q.before; pages++; }
   console.log(`MEASURE  the whole 20 MB paged back in ${pages} pages: ${(performance.now() - t2).toFixed(0)} ms`);
+}
+
+// ------------------------------------------------------------ files sent from the chat (the phone's photo button)
+{
+  // The hub types the words, then each saved path, a backslash before a space (server/index.mjs withPaths).
+  const inbox = path.join(T, 'My Projects', 'letter-press', '.inbox');
+  fs.mkdirSync(inbox, { recursive: true });
+  const shot = path.join(inbox, 'IMG-0412.png'), doc = path.join(inbox, 'notes.pdf'), fake = path.join(inbox, 'not-a-picture.png');
+  fs.writeFileSync(shot, PNG); fs.writeFileSync(doc, Buffer.alloc(2048, 1)); fs.writeFileSync(fake, 'just words');
+  const esc = (p) => p.replace(/([\s'"\\()&;|<>$`])/g, '\\$1');
+  const r = mk(SID(8));
+  const f = write(8, [r.you(`The title runs off the edge, see the screenshot ${esc(shot)} ${esc(doc)}`), r.said('I see it.'), r.end(), r.you(esc(fake)), r.said('That is text.'), r.end(), r.you('Keep /work/letter-press/notes/x.png as it is'), r.said('Kept.'), r.end()]);
+  const p = chat.chatPage(f, { running: false });
+  const [a, , b, , c] = p ? p.items : [];
+  check('sent files: the words without the paths, each file listed with its name and size', !!a && a.text === 'The title runs off the edge, see the screenshot' && a.files.length === 2 && a.files[0].name === 'IMG-0412.png' && a.files[0].size === PNG.length && a.files[0].type === 'image/png' && !!a.files[0].ref && a.files[1].name === 'notes.pdf' && a.files[1].size === 2048 && a.files[1].type === null && a.files[1].ref === null, JSON.stringify(a));
+  const pic = a && chat.chatImage(f, a.files[0].ref);
+  check('sent files: a picture\'s bytes by its ref, as the file is', !!pic && pic.type === 'image/png' && pic.bytes.equals(PNG));
+  check('sent files: a file that is not a picture by its first bytes is never served as one', !!b && b.text === '' && b.files.length === 1 && !!b.files[0].ref && chat.chatImage(f, b.files[0].ref) === null, JSON.stringify(b));
+  check('sent files: a path outside an .inbox stays in the words', !!c && c.text === 'Keep /work/letter-press/notes/x.png as it is' && c.files.length === 0, JSON.stringify(c));
+  check('sent files: a ref past the message\'s files, or of no message, is nothing', !!a && chat.chatImage(f, a.files[0].ref.replace(/f0$/, 'f5')) === null && chat.chatImage(f, '0.f0') !== null && chat.chatImage(f, `${Number(a.files[0].ref.split('.')[0]) + 1}.f0`) === null);
 }
 
 check('only Claude Code transcripts under the projects folder are chats', chat.isClaudeTranscript(picFile) && !chat.isClaudeTranscript('/tmp/rollout.jsonl') && !chat.isClaudeTranscript(path.join(DIR, '..', '..', 'x.jsonl')));
