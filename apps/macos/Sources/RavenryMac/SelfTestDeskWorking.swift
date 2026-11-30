@@ -67,6 +67,14 @@ extension SelfTestBoard {
         d.pinned = deskWithRow(hub.state, chord, shot)
         settle(0.3)
         check("desk_working_asked_words_and_screenshots", findLabel(d) { $0 == "\u{201C}how can I work with those info?\u{201D}" } && findLabel(d) { $0 == "With 2 screenshots" })
+        // A pick answered in words (the hub's then card: no label, the words as its answer): said as an ask's answer is.
+        let said = "Neither: keep the chord name as it is, only darker"
+        var inWords = full
+        inWords["asked"] = ["text": "Better now, what's next?", "at": asked, "then": ["kind": "pick", "at": picked, "label": NSNull(), "note": NSNull(), "answer": said, "declined": false]]
+        d.pinned = deskWithRow(hub.state, chord, inWords)
+        settle(0.3)
+        check("desk_working_then_pick_in_words", findLabel(d) { $0 == "Then you answered its card, at \(pickedAt): \(said)" } && !findLabel(d) { $0.hasPrefix("Then you picked") })
+        deskShot("desk-11-working-pick-in-words.png")
         d.pinned = deskWithRow(hub.state, chord, full)
         settle(0.3)
         showRow(d, chord)

@@ -868,7 +868,14 @@ final class CheckpointCard: Box {
         }
         rows.append(vstack(grid, spacing: 8))
         if vs.count % 2 == 0 { rows.append(hstack([open, spring()], spacing: 0)) }
-        rows.append(footer())
+        // Or none of them, in words: the ask card's own field and route (askRows), the words back to the agent in
+        // place of a label, as an ask's free text comes back (ravenryd takes text on a pick).
+        let f = SendField(t("checkpoint.ownWords"), text: u.draft)
+        f.onChange = { [weak self] s in self?.u.draft = s }
+        f.onSend = { [weak self] s in self?.ctx.answer(self?.id ?? "", ["text": String(s.prefix(4096))]) }
+        f.field.isEnabled = !u.busy
+        sendField = f
+        rows += [f, errorLine(), footer()]
         return rows
     }
 
@@ -882,7 +889,14 @@ final class CheckpointCard: Box {
     // MARK: after
 
     private func afterRows() -> [NSView?] {
-        let a = w["after"] as? [String: Any] ?? [:]
+        var a = w["after"] as? [String: Any] ?? [:]
+        // A pick answered in words instead of a picture: its words large, as an ask's own words are ("Answered"); the
+        // hub's words for a pick say "Picked" with no label for it.
+        if kind == "pick", let ans = cp["answer"] as? [String: Any], ans["pick"] == nil || ans["pick"] is NSNull, let said = ans["text"] as? String, !said.isEmpty {
+            a["head"] = "Answered"
+            a["big"] = said
+            a["text"] = (a["text"] as? String ?? "You answered {where}.").replacingOccurrences(of: "You picked", with: "You answered")
+        }
         let ok = a["ok"] as? Bool ?? false
         return [hstack([Icon(ok ? "done" : "ended", ok ? "ok" : "tx2", size: 14), label(cpFill(a["head"] as? String ?? "", w), Fonts.pt(12, Fonts.w650), ok ? "ok" : "tx2"), spring(),
                         label(When.clock(a["at"] as? String), Fonts.pt(12, .medium), "tx3")], spacing: 7),

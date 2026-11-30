@@ -1369,6 +1369,9 @@ final class DeskView: Box {
                 picks.append(DeskPickTile(picture: img, row: row))
             }
             items.append(DeskKeyGrid(picks, maxCols: 3, minW: 300))
+            // The ask card's box under the pictures: Send answers the pick in words, on the ask's route (its free text),
+            // back to the agent in place of a label; words typed before a row is pressed go with that pick as its note.
+            items.append(sayBox(id, t("pdesk.sayInWords")) { [weak self] s in self?.answer(id, ["text": String(s.prefix(4096))], said: s) })
         default:
             // A secret, a drive, anything else: the panel's own card, which answers them as it does there.
             items.append(DeskView.question(headQ))
@@ -2029,6 +2032,8 @@ final class DeskView: Box {
         let time = When.clock(th.at)
         switch th.kind {
         case "pick" where !th.declined:
+            // Answered in words instead of a picture: the hub's then card carries them as its answer, said as an ask's are.
+            if (th.label ?? "").isEmpty, let said = th.answer, !said.isEmpty { return t("desk.thenAnswered", ["time": time, "answer": said]) }
             guard let l = th.label, !l.isEmpty else { return nil }
             return th.note.map { t("desk.thenPickedNote", ["label": l, "time": time, "note": $0]) } ?? t("desk.thenPicked", ["label": l, "time": time])
         case "ask" where !th.declined:

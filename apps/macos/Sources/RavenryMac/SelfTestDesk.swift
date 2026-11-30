@@ -252,6 +252,8 @@ extension SelfTestBoard {
         deskTalk(d, hub)
         // New work in its own worktree (SelfTestDeskWorktree.swift): where it runs, Accept refused then merging, Roll back.
         deskWorktree(d, hub)
+        // A pick answered in words, end to end (SelfTestDeskPickWords.swift).
+        deskPickWords(d, hub)
         // The proof tiles' big words whole, five across (SelfTestDeskProofWords.swift).
         deskProofWordsWhole(d, hub)
 

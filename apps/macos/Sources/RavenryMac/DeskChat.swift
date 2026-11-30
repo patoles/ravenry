@@ -451,9 +451,11 @@ final class DeskChat: NSObject {
         default: labelKey = "desk.chatOnCard"
         }
         var inside: [NSView?] = [hstack([Icon(kind == "pick" ? "pick" : "ask", "you", size: 11), DK.small(t(labelKey), "you", 11.5, .medium)], spacing: 5)]
-        // The pick's chosen picture, when the hub's store still has the card: the words beside it.
+        // The pick's chosen picture, when the hub's store still has the card: the words beside it. A pick answered in
+        // words (the hub's `said`) chose none: its words alone, as an ask's are, even words that match a label.
+        let said = it["said"] as? Bool ?? false
         let picked: (cp: String, n: Int)? = {
-            guard kind == "pick", !declined, let cp = it["checkpoint"] as? String, let vs = it["variants"] as? [[String: Any]], let a = answer,
+            guard kind == "pick", !declined, !said, let cp = it["checkpoint"] as? String, let vs = it["variants"] as? [[String: Any]], let a = answer,
                   let n = vs.firstIndex(where: { ($0["label"] as? String) == a }) else { return nil }
             return (cp, n)
         }()

@@ -36,8 +36,8 @@
 // later, as a Claude would: a call answered leaves Your calls.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { deskChatPrepare } from './deskchat-fixture.mjs';
+import { execFileSync, spawn } from 'node:child_process';
+import { deskChatPrepare, png } from './deskchat-fixture.mjs';
 
 const pad = (x) => String(x).padStart(2, '0');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -363,4 +363,34 @@ setInterval(() => {}, 1e6);
   fs.writeFileSync(sh, `#!/bin/sh\nexec ${sq(process.execPath)} ${sq(js)} "$@"\n`, { mode: 0o755 });
   const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
   return { sh, log, out, starts: () => read(log).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)), answer: () => read(out).trim() };
+}
+
+/**
+ * A real `ravenry pick` against this test's daemon (SelfTestDeskPickWords.swift), waiting for the person: two
+ * pictures, its question PICK_WORDS_Q. start() runs it; result() is what it printed and its exit code once it
+ * ended (null while it waits); stop() ends it if it still waits.
+ */
+export const PICK_WORDS_Q = 'Which header reads best on the Desk?';
+export function deskPickWords({ tmp, rd, sock, env }) {
+  const dir = path.join(tmp, 'pick-words');
+  fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
+  try { fs.symlinkSync(rd, path.join(dir, 'bin', 'ravenry')); } catch { /* there */ }
+  let cli = null, out = '', code = null;
+  return {
+    start() {
+      const pics = [['Dark', [30, 34, 48]], ['Light', [236, 232, 220]]].map(([l, c]) => {
+        const f = path.join(dir, `header-${l}.png`);
+        fs.writeFileSync(f, png(400, 240, (x, y) => (y < 60 ? [240, 140, 70] : c)));
+        return [l, f];
+      });
+      cli = spawn(path.join(dir, 'bin', 'ravenry'), ['pick', PICK_WORDS_Q, '--socket', sock, ...pics.flatMap(([l, f]) => ['--variant', `${l}=${f}`]),
+        '--describe', 'Dark=The orange band over a dark page', '--describe', 'Light=The orange band over a light page'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+      cli.stdout.on('data', (b) => { out += b; });
+      cli.stderr.on('data', (b) => { out += b; });
+      cli.on('exit', (c) => { code = c; });
+      return cli.pid;
+    },
+    result: () => (code == null ? null : { out, code }),
+    stop() { if (cli && code == null) { try { cli.kill(); } catch { /* gone */ } } },
+  };
 }

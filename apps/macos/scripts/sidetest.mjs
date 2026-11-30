@@ -57,7 +57,7 @@ import { galleryPictures } from './gallery-fixture.mjs';
 import { testApp } from './testapp.mjs';
 import { pagesPrepare } from './pages-fixture.mjs';
 import { sessbHub, sessbDriver, sessbSecond, sessbThird } from './sessb-fixture.mjs';
-import { deskPrepare, deskStandIn, deskAgentResult, deskPrompts, deskReact, deskTyped, deskWorker, DESK_QUIET, DESK_SESSIONS } from './desk-fixture.mjs';
+import { deskPrepare, deskStandIn, deskAgentResult, deskPrompts, deskReact, deskTyped, deskWorker, deskPickWords, DESK_QUIET, DESK_SESSIONS } from './desk-fixture.mjs';
 import { writeHub, writeEnv, writeArrive, trafficProxy } from './write-fixture.mjs';
 import { deskProofs, deskProofAgain } from './proofs-fixture.mjs';
 import { checkerStandIn, checkerRepo } from './checker-fixture.mjs';
@@ -573,6 +573,8 @@ const DESK_CK = DESK ? checkerStandIn(tmp, path.join(APP, 'Contents', 'MacOS', '
 const DESK_TALK = DESK ? talkStandIn(tmp) : null;
 // The sessions the board starts (New work and Start it, each in its own worktree): a Claude stand-in (deskWorker).
 const DESK_W = DESK ? deskWorker(tmp, path.join(APP, 'Contents', 'MacOS', 'ravenryd')) : null;
+// A real `ravenry pick` the self-test asks for, answered in words on the Desk (SelfTestDeskPickWords.swift).
+const DESK_PW = DESK ? deskPickWords({ tmp, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), sock, env }) : null;
 if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], settings: { ...(screenHub.settings || {}), launchCommand: DESK_W.sh }, env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ...DESK_CK.env, ...DESK_TALK.env }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); } }); }
 if (DAEMONS) Object.assign(screenHub, { runtime: run, panes: ['recipe-box'], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: NEW }, settings: { launchCommand: NEW_CLAUDE } });
 // --screen write (write-fixture.mjs): the board in Ravenry mode on this test's daemon, the app behind a proxy that logs the hub's answers.
@@ -776,6 +778,10 @@ async function doRequests() {
     ans.surface = id;
   }
   if (req.do === 'checker-fail') ans.out = await deskProofAgain({ tmp, k: Number(req.k) || 1, sleep });
+  // --screen desk, a pick answered in words (SelfTestDeskPickWords.swift): a real `ravenry pick` started, waiting; then
+  // what it printed once it ended, and its exit code (up to 20 s).
+  if (req.do === 'pick-words' && DESK_PW) ans.pid = DESK_PW.start();
+  if (req.do === 'pick-words-out' && DESK_PW) { for (let i = 0; i < 200 && !DESK_PW.result(); i++) await sleep(100); Object.assign(ans, DESK_PW.result() || { out: null, code: null }); }
   // --screen desk, a piece of work in its own worktree (SelfTestDeskWorktree.swift, worktree-fixture.mjs, docs/CHECKER.md
   // step 6): made through Talk's Start it in bike-shop, a repository of its own; changes in the main folder in its
   // Accept's way, and gone; a commit on main after its Accept.
@@ -1121,6 +1127,7 @@ while (!exited && Date.now() - t0 < (SCREEN === 'controls' ? 1200000 : PAGES || 
   await sleep(50);
 }
 for (const s of sleeps) { try { s.kill(); } catch { /* gone */ } }
+DESK_PW?.stop();
 if (!exited) app.kill();
 // --screen daemons: the app again on both daemons (a launch after the
 // update): its report lists every tab of both, in the saved order: the

@@ -230,7 +230,8 @@ stream".
   keys, approve with Edit, the change tinted and the hub's guess rules at
   each keystroke, Refuse with a reason, a secret typed into a secure
   field in the card that is cleared when it loses the keyboard, drive, a
-  pick's pictures small; answers posted to `POST /api/checkpoints/answer`
+  pick's pictures small with a field for words instead, sent as an ask's
+  own words are; answers posted to `POST /api/checkpoints/answer`
   as the desktop posts them; a pick opens side by side in the middle,
   `Picker.swift`, with Pick, a ring dragged on a picture with its note,
   and None of these) or the

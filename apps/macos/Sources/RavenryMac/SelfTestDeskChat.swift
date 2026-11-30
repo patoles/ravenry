@@ -80,6 +80,21 @@ extension SelfTestBoard {
             let th = c.thumbs["\(cid):picked"]
             check("desk_chat_pick_picture_ringed", th?.image != nil && th?.ring == "you" && th?.ringWidth == 1.5, "\(c.thumbs.keys.sorted())")
             deskShot("desk-12-chat-pick-steps-open.png")
+            // Answered in words instead of a picture (the hub's `said`, a pick's text): the words as said, large as an
+            // ask's answer is, on the pick card's label; no "You picked", no picture, even with the store's variants.
+            let words = "Neither: keep the old readout, only darker"
+            let saidItems = zip(c.items, ids).map { it, i -> [String: Any] in
+                guard i == cid else { return it }
+                var x = it; x["checkpoint"] = "cpicka01"; x["variants"] = [["label": "A"], ["label": "B"]]; x["answer"] = words; x["note"] = NSNull(); x["said"] = true; return x
+            }
+            c.pinned = ["items": saidItems, "before": c.oldest as Any? ?? NSNull(), "began": c.began as Any? ?? NSNull()]
+            settle(0.3)
+            if let s = stepsId, let r = c.box(of: s) { c.view.scrollTo(r.maxY + 14 - c.view.scroll.contentView.bounds.height) }
+            settle(0.2)
+            let sb = c.bubbles[cid]
+            check("desk_chat_pick_said_in_words", sb.map { b in findLabel(b) { $0 == t("desk.chatOnPick") } && findLabel(b) { $0 == words } && !findLabel(b) { $0.hasPrefix("You picked") } && !findLabel(b) { $0 == "A" } } == true
+                  && c.thumbs["\(cid):picked"] == nil && sb?.accessibilityLabel() == "\(t("desk.chatOnPick")), \(words)", "\(sb?.accessibilityLabel() ?? "none") thumbs \(c.thumbs.keys.sorted())")
+            deskShot("desk-12-chat-pick-in-words.png")
             c.pinned = nil
             _ = wait(5) { c.log.last?.hasPrefix("read ") == true && !c.items.isEmpty }
             settle(0.3)
