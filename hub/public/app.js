@@ -3430,13 +3430,13 @@ async function loadDeskChat({ older = false } = {}) {
   const n = older ? 0 : (c.reads = (c.reads || 0) + 1);
   let j = null;
   try {
-    j = await chatRead(`/api/desk/chat?key=${encodeURIComponent(c.key)}${before ? `&before=${encodeURIComponent(before)}` : ''}`);
+    j = await hubRead(`/api/desk/chat?key=${encodeURIComponent(c.key)}${before ? `&before=${encodeURIComponent(before)}` : ''}`, S('desk.chatRetrying'));
   } catch (e) {
     if (dk.chat === c && (older || n > (c.got || 0))) {
       c.loading = false; c.loadingOlder = false;
       if (e.again) {
         // Not read this time (no answer in time, the connection, the hub busy): said while nothing shows, read again.
-        if (!older) { c.retry = true; c.retryN = (c.retryN || 0) + 1; clearTimeout(c.retryT); c.retryT = setTimeout(() => { if (dk.chat === c) loadDeskChat(); }, Math.min(10000, 1000 * 2 ** Math.min(c.retryN - 1, 4))); }
+        if (!older) { c.retry = true; readAgainIn(c, () => { if (dk.chat === c) loadDeskChat(); }); }
       } else {
         c.error = e.message;
         // A chat the hub cannot read (not a Claude Code session on this Mac): its bubble follows the board's row.
@@ -3477,25 +3477,31 @@ async function loadDeskChat({ older = false } = {}) {
     }
   });
 }
-// A chat's page from the hub, given up after CHAT_READ_MS (2026-11-30, the Android app: "can't see the chat": its
-// first read waited behind the states the app was handed on the way back, and a read whose answer is lost never came,
-// so it said "Reading its chat" for good). Rejected with `again` when it is worth reading again (no answer in time,
-// the connection, the hub's 5xx); the hub's own refusal (no chat for that session) is final.
-const CHAT_READ_MS = 8000;
-function chatRead(url) {
+// A page of the hub's for the chat, Trace or Live, given up after HUB_READ_MS (2026-11-30, the Android app: "can't see
+// the chat": its first read waited behind the states the app was handed on the way back, and a read whose answer is
+// lost never came, so it said "Reading its chat" for good). Rejected with `again` when it is worth reading again (no
+// answer in time, the connection, the hub's 5xx), its message `words`; the hub's own refusal is final.
+const HUB_READ_MS = 8000;
+function hubRead(url, words) {
   return new Promise((ok, no) => {
-    const again = (msg) => no(Object.assign(new Error(msg), { again: true }));
-    const t = setTimeout(() => again(S('desk.chatRetrying')), CHAT_READ_MS);
+    const again = () => no(Object.assign(new Error(words), { again: true }));
+    const t = setTimeout(again, HUB_READ_MS);
     fetch(url).then(async (r) => {
       if (r.status === 401) signedOut();
       let j = null;
       try { j = await r.json(); } catch { j = null; }
       clearTimeout(t);
       if (r.ok && j) ok(j);
-      else if (r.status >= 500 || !j) again(S('desk.chatRetrying'));
+      else if (r.status >= 500 || !j) again();
       else no(new Error(j.error || `HTTP ${r.status}`));
-    }, () => { clearTimeout(t); again(S('desk.chatRetrying')); });
+    }, () => { clearTimeout(t); again(); });
   });
+}
+// Read again after a read that did not come: 1, 2, 4, 8, then every 10 s.
+function readAgainIn(o, fn) {
+  o.retryN = (o.retryN || 0) + 1;
+  clearTimeout(o.retryT);
+  o.retryT = setTimeout(fn, Math.min(10000, 1000 * 2 ** Math.min(o.retryN - 1, 4)));
 }
 function deskScrollChat(el) { window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - 76)); }
 // ---- its bubble while the session works on a reply (the think picture A, picked 2026-11-30: "the phone chat
@@ -4018,12 +4024,18 @@ async function loadDeskTrace({ older = false } = {}) {
   const before = older ? tr.before : null;
   let j = null;
   try {
-    const r = await fetch(`/api/desk/trace?key=${encodeURIComponent(tr.key)}${before ? `&before=${encodeURIComponent(before)}` : ''}`);
-    if (r.status === 401) signedOut();
-    j = await r.json();
-    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-  } catch (e) { if (dk.trace === tr) { tr.error = e.message; tr.loading = false; tr.loadingOlder = false; tr.at = Date.now(); renderDeskTrace(); } return; }
+    j = await hubRead(`/api/desk/trace?key=${encodeURIComponent(tr.key)}${before ? `&before=${encodeURIComponent(before)}` : ''}`, S('ptrace.retrying'));
+  } catch (e) {
+    if (dk.trace !== tr) return;
+    tr.loading = false; tr.loadingOlder = false; tr.at = Date.now();
+    // Not read this time: said while nothing shows, read again; what shows stays. The hub's refusal is said.
+    if (e.again) { if (!older) { tr.retry = true; readAgainIn(tr, () => { if (dk.trace === tr) loadDeskTrace(); }); } }
+    else { tr.retry = false; tr.error = e.message; }
+    renderDeskTrace();
+    return;
+  }
   if (dk.trace !== tr) return;
+  if (!older) { tr.retry = false; tr.retryN = 0; clearTimeout(tr.retryT); }
   const calls = j.calls || [];
   if (older) {
     // The earlier calls go above: the page keeps what the person was reading where it was.
@@ -4084,7 +4096,7 @@ function renderDeskTrace() {
   if (head.stream) tr.stream = head.stream;
   setHtml('dk-tr-head', `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(tr.projectName)}</span><span class="dk-ttl">${esc(tr.title)}</span><button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`);
   setHtml('dk-tr-st', traceStatus(head, o));
-  setHtml('dk-tr-body', tr.loading ? `<p class="dk-empty">${esc(S('ptrace.loading'))}</p>` : tr.error && !tr.at ? `<p class="dk-empty">${esc(S('ptrace.cantRead'))} ${esc(tr.error)}</p>` : tr.error && !tr.calls.length && !tr.plan ? `<p class="dk-empty">${esc(S('ptrace.cantRead'))} ${esc(tr.error)}</p>` : traceHtml(tr, o));
+  setHtml('dk-tr-body', tr.loading ? `<p class="dk-empty">${esc(S('ptrace.loading'))}</p>` : tr.retry && !tr.calls.length && !tr.plan ? `<p class="dk-empty">${esc(S('ptrace.retrying'))}</p>` : tr.error && !tr.at ? `<p class="dk-empty">${esc(S('ptrace.cantRead'))} ${esc(tr.error)}</p>` : tr.error && !tr.calls.length && !tr.plan ? `<p class="dk-empty">${esc(S('ptrace.cantRead'))} ${esc(tr.error)}</p>` : traceHtml(tr, o));
 }
 // A line's output, whole (GET /api/desk/trace/output).
 async function deskTraceWhole(id) {
@@ -4198,15 +4210,14 @@ async function loadDeskLive() {
   l.reading = true;
   let j = null;
   try {
-    const r = await fetch(`/api/live?surface=${encodeURIComponent(l.sf)}&as=text${l.ver && l.text != null ? `&v=${l.ver}` : ''}`);
-    if (r.status === 401) signedOut();
-    j = await r.json();
-    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    j = await hubRead(`/api/live?surface=${encodeURIComponent(l.sf)}&as=text${l.ver && l.text != null ? `&v=${l.ver}` : ''}`, S('plive.retrying'));
   } catch (e) {
     l.reading = false;
-    if (dk.live === l) { l.error = e.message; l.loading = false; l.polled = Date.now(); renderDeskLive(); }
+    // Not read this time, with nothing shown yet: said, and read again at the next tick (every 1.5 s).
+    if (dk.live === l) { l.retry = !!e.again && l.text == null; l.error = l.retry ? null : e.message; l.loading = false; l.polled = Date.now(); renderDeskLive(); }
     return;
   }
+  l.retry = false;
   l.reading = false;
   if (dk.live !== l) return;
   l.polled = Date.now();
@@ -4235,6 +4246,7 @@ function renderDeskLive() {
   const lines = l.text ? screenHtml(l.text) : '';
   const body = l.none ? empty(l.none)
     : l.loading ? empty(S('plive.loading'))
+      : l.retry ? empty(S('plive.retrying'))
       : l.error && l.text == null ? empty(`${S('plive.cantRead')} ${l.error}`)
         : l.readAt == null && !lines ? empty(S('plive.notRead'))
           : note + (lines || empty(S('plive.nothing')));

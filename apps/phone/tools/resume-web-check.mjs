@@ -22,7 +22,7 @@
 //   behind the states held back;
 // - a chat whose read never comes back (its answer lost on the way) never
 //   stays on "Reading its chat": it says so and reads again, and shows the
-//   chat;
+//   chat; a Trace and a Live screen the same, in their own words;
 // - the hub never queues a stream's states it has not read: a stream that
 //   does not keep up gets the newest once it drains (its queue stays under
 //   1 MB, measured by the hub's own stream size).
@@ -250,6 +250,23 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const again = await until(() => p.evaluate(() => document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me').length > 0), 20000, 100);
     check('chat_lost_read_then_shows_the_chat', !!again, `${Date.now() - t2} ms after it opened`);
     if (again) await shot(p, 'chat-lost-read-then-shown');
+
+    // ---- Trace and Live the same: a first read lost on the way says so and reads again, never "Reading..." for good.
+    for (const [name, dkAct, path, box, loadingKey, againKey] of [['trace', 'trace', '^/api/desk/trace\\?', 'dk-tr-body', 'ptrace.loading', 'ptrace.retrying'], ['live', 'live', '^/api/live\\?', 'dk-ls-body', 'plive.loading', 'plive.retrying']]) {
+      await p.evaluate((x) => { window.__shell.drop = x; }, path);
+      const t3 = Date.now();
+      await p.evaluate(([k, a]) => { const b = document.createElement('button'); b.dataset.dk = a; b.dataset.dkKey = `s:${k}`; document.getElementById('dk').appendChild(b); b.click(); }, [chatKey, dkAct]);
+      const first = await p.evaluate((id) => document.getElementById(id).innerText.trim(), box);
+      check(`${name}_lost_read_shows_reading_first`, first === EN[loadingKey], first);
+      const says = await until(() => p.evaluate(([id, w]) => (document.getElementById(id).innerText.includes(w) ? true : null), [box, EN[againKey]]), 20000, 100);
+      if (says) await shot(p, `${name}-lost-read-says-so`);
+      check(`${name}_lost_read_says_so_and_reads_again`, !!says, `${Date.now() - t3} ms; showing ${JSON.stringify(await p.evaluate((id) => document.getElementById(id).innerText.trim().slice(0, 120), box))}`);
+      const shown = await until(() => p.evaluate(([id, a, b]) => { const x = document.getElementById(id).innerText.trim(); return x && x !== a && x !== b ? x.slice(0, 80) : null; }, [box, EN[loadingKey], EN[againKey]]), 20000, 100);
+      check(`${name}_lost_read_then_shows_it`, !!shown, `${Date.now() - t3} ms after it opened: ${shown}`);
+      if (shown) await shot(p, `${name}-lost-read-then-shown`);
+      await p.evaluate(() => { const b = document.querySelector('[data-act="pn-back"]'); if (b) b.click(); });
+      await sleep(500);
+    }
     turn.reply('The reel is cut into its scenes.');
     await c.close();
   } catch (e) {
