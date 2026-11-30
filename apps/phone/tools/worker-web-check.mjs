@@ -43,6 +43,9 @@
 //     under it; an option tapped, then words for the second, go back
 //     together; Stop beside the box interrupts a turn, and Stop and say this
 //     sends the box's words after it, never steered into the stopped turn.
+// Step 3: its question whose options have previews, as a pick card with its
+// own lead, picked by a tap; "Claude Code workers run on cards" in the
+// phone's Settings, off, then on and off again by taps.
 // Pictures in OUT (412 wide, dark): the permission card, the working line,
 // the line taken over, the calls page, the chat mid-turn, the confirm, the
 // question card, and the pane's log and its terminal (ravenry shot).
@@ -287,6 +290,51 @@ try {
   await p.tap('#dk-ch-foot [data-dk="chat-stopsay"]');
   const pine = await until(() => B.flog().find((x) => x.got && x.got.type === 'user' && x.got.message.content === 'Say pineapple'), 10000);
   check('stop_and_say_this_sends_the_words_after_the_stop', !!pine && !B.flog().some((x) => x.steered === 'Say pineapple'), JSON.stringify(posts.slice(-2)));
+
+  // ------------------------------------------------------------ step 3: a question whose options have previews
+  // A pick card with its own lead ("Claude Code asks" in purple), each option a picture of its preview with what it
+  // means, its own words allowed, "Its own question." under it; a row tapped picks it, and the option goes back.
+  await until(async () => { const w = await B.work(); return w && w.stream && !w.stream.working ? w : null; }, 20000);
+  const pkAsk = await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'ask with previews which readout' });
+  const pkAtHub = await until(async () => (await B.cards()).find((c) => c.kind === 'pick' && c.state === 'open' && c.question) || null, 20000);
+  check('preview_pick_at_the_hub', !!pkAtHub, JSON.stringify(pkAsk) + JSON.stringify((await B.cards()).filter((c) => c.state === 'open').map((c) => [c.kind, c.title])) + JSON.stringify(B.flog().slice(-4)));
+  // The Desk tab in the bottom bar: back to the Desk from its chat.
+  await p.tap('[data-pnav="desk"]');
+  const pkSel = '#dk .dk-card:has([data-dk="pick"])';
+  const pkCard = await until(() => p.$(`${pkSel} .kd.perm`), 20000);
+  const pkText = await p.evaluate((q) => { const a = document.querySelector(q); return a ? a.innerText : ''; }, pkSel);
+  check('preview_pick_card_words', !!pkCard && /Claude Code asks/.test(pkText) && /Chord detection · Claude Code/.test(pkText) && /Which chord readout\?/.test(pkText) && /Letters/.test(pkText) && /Diagram/.test(pkText) && /Six strings, the frets lit/.test(pkText) && /Its own question\./.test(pkText), pkText);
+  const pics = await until(() => p.evaluate((q) => { const im = [...document.querySelectorAll(`${q} .dk-pic img`)]; return im.length === 3 && im.every((i) => i.complete && i.naturalWidth > 0) ? im.length : null; }, pkSel), 30000);
+  check('preview_pick_pictures', pics === 3, await p.evaluate((q) => [...document.querySelectorAll(`${q} .dk-pic img`)].map((i) => `${i.src} ${i.naturalWidth}`).join(' | '), pkSel));
+  const pkLook = await p.evaluate((q) => { const a = document.querySelector(q); const k = a.querySelector('.kd.perm'); const own = a.querySelector('.dk-own'); return { lead: getComputedStyle(k).color, own: own ? getComputedStyle(own).backgroundColor : '' }; }, pkSel);
+  check('preview_pick_look', pkLook.lead === 'rgb(191, 90, 242)' && /rgba\(191, 90, 242/.test(pkLook.own), JSON.stringify(pkLook));
+  check('preview_pick_nothing_cut_412', (await cut()).length === 0, (await cut()).join(' | '));
+  await shot('phone-preview-pick-412.png', pkSel);
+  const n6 = posts.length;
+  await p.tap(`${pkSel} [data-dk="pick"][data-k="1"]`);
+  const pkPost = await until(() => posts.slice(n6).find((x) => x.path === '/api/checkpoints/answer'));
+  const pkAns = await until(() => B.flog().find((x) => x.answered && x.answered['Which chord readout?']), 15000);
+  check('preview_pick_tapped_goes_back', !!pkPost && JSON.parse(pkPost.body).pick && JSON.parse(pkPost.body).pick.label === 'Diagram' && !!pkAns && pkAns.answered['Which chord readout?'] === 'Diagram', JSON.stringify(pkPost) + JSON.stringify(pkAns));
+
+  // ------------------------------------------------------------ step 3: the setting, in the phone's Settings
+  // "Claude Code workers run on cards", in its Assistant section: off by default, turned on and off again by a tap.
+  await p.tap('#pb-more');
+  await until(() => p.evaluate(() => !!document.querySelector('#pmenu [data-act="pn-settings"]')), 4000);
+  await p.tap('#pmenu [data-act="pn-settings"]');
+  const wcRow = await until(() => p.evaluate(() => !!document.getElementById('wc-on')), 6000);
+  await p.evaluate(() => document.getElementById('wc-on').scrollIntoView({ block: 'center' }));
+  const wcWords = wcRow ? await p.evaluate(() => document.getElementById('hs-pop').innerText) : '';
+  const wcOff = await p.evaluate(() => (document.getElementById('wc-on') || {}).getAttribute && document.getElementById('wc-on').getAttribute('aria-checked'));
+  check('setting_row_on_the_phone_off', !!wcRow && wcOff === 'false' && wcWords.includes(T_('wc.label')) && wcWords.includes(T_('wc.offHint')), wcWords.slice(0, 500));
+  await shot('phone-setting-row-off-412.png');
+  await p.tap('#wc-on');
+  const wcOn = await until(async () => { const st = await B.state(); return st.assistants && st.assistants.workerCards && st.assistants.workerCards.claude === true && await p.evaluate(() => document.getElementById('wc-on').getAttribute('aria-checked') === 'true') ? st : null; }, 8000);
+  check('setting_turned_on_from_the_phone', !!wcOn && (await p.evaluate(() => document.getElementById('wc-sub').textContent)) === T_('wc.onHint'));
+  await p.evaluate(() => document.getElementById('wc-on').scrollIntoView({ block: 'center' }));
+  await shot('phone-setting-row-on-412.png');
+  await p.tap('#wc-on');
+  const wcBack = await until(async () => { const st = await B.state(); return st.assistants && st.assistants.workerCards && st.assistants.workerCards.claude === false ? st : null; }, 8000);
+  check('setting_turned_off_again_from_the_phone', !!wcBack);
   check('no_page_errors', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('ran_to_the_end', false, e.stack || e.message);

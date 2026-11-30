@@ -2070,7 +2070,7 @@ function keepField(host, draw) {
 }
 async function loadPsWords() {
   try {
-    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.,plive.,ck.,talk.,ptalk.');
+    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.,plive.,ck.,wc.,talk.,ptalk.');
     if (!r.ok) return;
     Object.assign(PS_WORDS, (await r.json()).strings || {});
     PS_GEN = 1;
@@ -7155,6 +7155,7 @@ function asHtml() {
 <div class="hs-row" style="padding-top: 0"><div class="hs-l"><div id="as-l">Start new sessions with</div><div class="hs-tok">${AS_HINT}</div></div></div>
 <div class="as-sw"><span class="hs-seg" role="group" aria-labelledby="as-l">${asList().map((a) => `<button class="seg" data-as="${escRaw(a.id)}" aria-pressed="false">${esc(a.short)}</button>`).join('')}</span></div>
 <div class="hs-tok as-note" id="as-note" hidden></div>
+<div class="hs-row on-row sep"><div class="hs-l"><div id="wc-on-l">${esc(S('wc.label'))}</div><div class="hs-tok" id="wc-sub"></div></div>${hsSwitch('wc-on')}</div>
 <div class="as-div"></div>`;
 }
 
@@ -7168,6 +7169,30 @@ function asPaint() {
   // The chosen one not installed: the board starts the other, and says so.
   const n = $('#as-note');
   if (n) { n.hidden = !v.fallback; n.textContent = v.fallback ? v.note : ''; }
+  // "Claude Code workers run on cards" (docs/WORKERS.md section 10): off until the person turns it on.
+  const w = $('#wc-on');
+  if (w) {
+    const on = !!(v.workerCards && v.workerCards.claude);
+    w.classList.toggle('on', on);
+    w.setAttribute('aria-checked', String(on));
+    w.disabled = !!hs.wcSaving;
+    $('#wc-sub').textContent = hs.wcErr ? S('wc.failed', { why: hs.wcErr }) : S(on ? 'wc.onHint' : 'wc.offHint');
+  }
+}
+
+// The switch: POST /api/settings/assistant { workerCards: { claude } }, the person's.
+async function wcChange() {
+  if (hs.wcSaving) return;
+  const on = !!(asView().workerCards && asView().workerCards.claude);
+  hs.wcSaving = true;
+  hs.wcErr = '';
+  asPaint();
+  try {
+    const r = await post('/api/settings/assistant', { workerCards: { claude: !on } });
+    if (ui.snap) ui.snap.assistants = { ...(ui.snap.assistants || {}), ...r };
+  } catch (e) { hs.wcErr = /\.$/.test(e.message) ? e.message : e.message + '.'; }
+  hs.wcSaving = false;
+  asPaint();
 }
 
 async function asChange(kind) {
@@ -7456,6 +7481,7 @@ function wireHs() {
     if (b.id === 'pa-on' || b.dataset.pa) return paCardClick(b);
     if (b.dataset.pr) return prChange();
     if (b.dataset.as) return asChange(b.dataset.as);
+    if (b.id === 'wc-on') return wcChange();
     if (b.id === 'ck-on') return ckChange({ on: !((ui.snap && ui.snap.checker) || {}).on });
     if (b.dataset.ck) return ckChange({ model: b.dataset.ck });
     if (b.dataset.cka) return ckChange({ assistant: b.dataset.cka });

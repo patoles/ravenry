@@ -403,7 +403,8 @@ function kindOf(x) {
   // A worker's own request leads with its assistant ("Claude Code asks", cpwords permissionWords), in its purple.
   if (x.type === 'cp' && x.cp.kind === 'permission') return [null, KI.shield, ((x.cp.words || {}).permission || {}).lead || ''];
   // Its own question too: "Claude Code asks", in its purple, with the question's mark (cpwords questionWords).
-  if (x.type === 'cp' && x.cp.kind === 'ask' && x.cp.question) return [null, KI.ask, ((x.cp.words || {}).question || {}).lead || ''];
+  // Its question with previews is a pick, led the same way (docs/WORKERS.md section 3).
+  if (x.type === 'cp' && (x.cp.kind === 'ask' || x.cp.kind === 'pick') && x.cp.question) return [null, x.cp.kind === 'pick' ? KI.pick : KI.ask, ((x.cp.words || {}).question || {}).lead || ''];
   if (x.type === 'cp') return ({ ask: ['pdesk.kindQuestion', KI.ask], pick: ['pdesk.kindPick', KI.pick], approve: ['pdesk.kindApprove', KI.approve] })[x.cp.kind] || ['pdesk.kindNeedsYou', KI.ask];
   if (x.type === 'gate') return ['pdesk.kindGate', KI.gate];
   if (x.type === 'calls') return x.row.ask === 'dialog' ? ['pdesk.kindDialog', KI.dialog] : ['pdesk.kindQuestion', KI.ask];
@@ -472,10 +473,15 @@ export function callCard(x, o) {
       // The picture: a tap opens the phone's own compare (the app's swipe screen) or the board's viewer (gallery.js openPick). The row: a tap picks it.
       const look = (k) => (o.inApp ? `data-dk="compare" data-dk-cp="${id}"` : `data-pick-view="${id}" data-n="${k}"`);
       const picks = vs.map((v, k) => `<div class="i-pick"><button class="dk-pic" ${look(k)} aria-label="${esc(`${letter(k)}. ${name(k, v)}`)}"><img src="/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}" alt="" loading="lazy"></button>${row(`data-dk="pick" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, name(k, v), { key: esc(letter(k)), sub: v.description || '', chev: false, busy, aria: t('pdesk.pickRow', { letter: letter(k), name: name(k, v) }) })}</div>`);
-      body = `<div class="dk-q">${esc(q)}</div>${note}${rows(picks)}`;
+      // A worker's own question with previews (docs/WORKERS.md section 3): which question of how many over it, its
+      // own words allowed, and "Its own question." under it on the purple tint, as its ask card.
+      const qw = cp.question ? w.question || {} : null;
+      const step = qw ? [qw.step, qw.multi].filter(Boolean).join(' · ') : '';
+      body = `${step ? `<div class="dk-note h">${esc(step)}</div>` : ''}<div class="dk-q">${esc(q)}</div>${qw ? '' : note}${rows(picks)}`;
       // The ask card's box under the pictures: Send answers in words instead of a picture (app.js deskSay); words
       // typed before a row is tapped go with that pick as its note (app.js deskAct), as on the Mac's Desk.
-      say = field(x.key, t('pdesk.sayInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
+      say = field(x.key, (qw && qw.say) || t('pdesk.sayInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
+      if (qw) { const own = qw.own || {}; foot = `<div class="dk-own">${KI.ask}<span><b>${esc(own.lead || '')}</b> ${esc(own.text || '')}</span></div>`; }
     } else if (cp.kind === 'ask' && cp.question) {
       // A worker's own question (docs/WORKERS.md section 3): today's ask card, each option with what it means, which
       // question of how many, and "Its own question." under it on the purple tint, as its permission card.
@@ -555,10 +561,11 @@ ${rows([row(`data-dk="draft-send" data-dk-key="${K}"`, t('desk.draftSend'), { ke
   }
   const chat = chatKeyOf(x);
   // A worker's request names who asks after the work: "Chord detection · Claude Code, Opus 5.5".
-  const who = x.type === 'cp' && (x.cp.kind === 'permission' || (x.cp.kind === 'ask' && x.cp.question)) ? workerWho(x) : '';
+  const own = x.type === 'cp' && (x.cp.kind === 'permission' || ((x.cp.kind === 'ask' || x.cp.kind === 'pick') && x.cp.question));
+  const who = own ? workerWho(x) : '';
   const ttl = [x.title, who].filter(Boolean).join(' · ');
   const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}</div>${ttl ? `<div class="dk-ttl">${esc(ttl)}</div>` : ''}</div></div>`;
-  const footer = foot && foot !== '<span></span>' ? `<div class="dk-foot${x.type === 'cp' && (x.cp.kind === 'permission' || (x.cp.kind === 'ask' && x.cp.question)) ? ' own' : ''}">${foot}</div>` : '';
+  const footer = foot && foot !== '<span></span>' ? `<div class="dk-foot${own ? ' own' : ''}">${foot}</div>` : '';
   return `<article class="dk-card" data-dk-card="${K}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${callLead(x, o)}<div class="i-in">${head}${body}${say}${footer}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div></article>`;
 }
 
