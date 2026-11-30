@@ -6,13 +6,14 @@
 // approve, paper-boat's a pick (real calls of this check's ravenryd).
 //
 // It checks, by the person's taps and what lands at the hub:
-// - garden-planner's chat shows its waiting ask and approve at their place
-//   in time, as the Desk draws them (the ask's options, Approve and Deny),
-//   with no link to the chat it is in; paper-boat's shows its pick with its
-//   pictures;
+// - garden-planner's chat shows its waiting ask and approve at its foot,
+//   after everything else, the oldest first, as the Desk draws them (the
+//   ask's options, Approve and Deny), with no link to the chat it is in;
+//   paper-boat's shows its pick with its pictures;
 // - the ask answered in the chat: the hub has it answered, the Desk's calls
 //   no longer list it, and the chat (still open) has it as "You · on a card"
-//   with the answer, the card gone;
+//   with the answer, the card gone, the approve still waiting the last
+//   thing under it;
 // - the pick answered in the chat the same way ("You picked");
 // - nothing cut at 412: no sideways scroll, every card inside the screen.
 //
@@ -87,6 +88,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const at = kids.findIndex((x) => x.contains(card));
       return { text: card.innerText, rows: [...card.querySelectorAll('[data-dk]')].map((b) => b.dataset.dk), pics: [...card.querySelectorAll('img')].length, chatLink: !!card.querySelector('[data-dk="chat"]'), left: Math.round(r.left), right: Math.round(r.right), place: at, of: kids.length };
     }, cardKey);
+    // What the chat ends with: each child's kind ('call' for a waiting call, with its key), the last ones last.
+    const foot = () => p.evaluate(() => [...document.querySelectorAll('#dk-ch > *')].map((e) => (e.classList.contains('ch-call') ? `call ${e.querySelector('[data-dk-card]').dataset.dkCard}` : e.className.split(' ')[0])));
     const fit = () => p.evaluate(() => ({ scroll: document.documentElement.scrollWidth, W: document.documentElement.clientWidth, out: [...document.querySelectorAll('#dk-ch .ch-call .dk-card, #dk-ch .ch-call button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < -0.5 || r.right > document.documentElement.clientWidth + 0.5); }).length }));
 
     // ---- garden-planner's chat: its ask and its approve, waiting, as the Desk draws them.
@@ -95,6 +98,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const ap1 = await inChat(`cp:${approve.id}`);
     check('ask_waiting_shows_in_its_chat', !!a1 && ASK.options.every((o) => a1.text.includes(o)) && a1.text.includes(ASK.question) && a1.rows.filter((x) => x === 'choice').length === ASK.options.length && !a1.chatLink, JSON.stringify(a1));
     check('approve_waiting_shows_in_its_chat', !!ap1 && ap1.rows.includes('approve') && ap1.rows.includes('deny') && !ap1.chatLink, JSON.stringify(ap1));
+    const ft = await foot();
+    check('waiting_calls_at_the_foot_oldest_first', ft.slice(-2).join(',') === `call cp:${ask.id},call cp:${approve.id}` && ft.slice(0, -2).every((x) => !x.startsWith('call')), JSON.stringify(ft));
     const f1 = await fit();
     check('chat_calls_nothing_cut_412', f1.scroll <= f1.W && !f1.out, JSON.stringify(f1));
     await p.evaluate((k) => { const e = document.querySelector(`#dk-ch [data-dk-card="${CSS.escape(k)}"]`); if (e) e.scrollIntoView({ block: 'center' }); }, `cp:${ask.id}`);
@@ -112,6 +117,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       return me && gone && !document.getElementById('dk-chat').hidden ? me.innerText : null;
     }, { id: ask.id, on: T('desk.chatOnCard'), answer: ASK.options[1] }), 10000);
     check('ask_answered_in_chat_becomes_its_line_chat_stays', !!line, line || await p.evaluate(() => document.getElementById('dk-ch').innerText.slice(-400)));
+    // The call still waiting stays the last thing, under the answered one's line.
+    const ft2 = await foot();
+    check('still_waiting_call_stays_at_the_foot_under_the_answered_line', ft2[ft2.length - 1] === `call cp:${approve.id}` && ft2[ft2.length - 2] === 'ch-me' && ft2.filter((x) => x.startsWith('call')).length === 1, JSON.stringify(ft2));
     await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await sleep(300);
     await shot('chat-calls-ask-answered');

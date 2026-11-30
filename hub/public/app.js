@@ -3569,20 +3569,17 @@ function renderDeskChat() {
   const live = !c.unread && c.items.length && c.items[c.items.length - 1].kind === 'live';
   const items = [...c.older, ...c.items.filter((x) => x.kind !== 'live' && !(live && x.running)), ...(c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at).toISOString(), text: x.text, files: x.files || [] }))];
   // Its calls still waiting for the person (a pick, an ask, an approve, a secret, its own question, a plan gate), as
-  // the Desk draws them and answered here, at their place in time: once answered, the hub's chat has them as "You ·
-  // on a card" (2026-11-30: "choice cards don't appear inside chat, need to leave chat and find the card").
+  // the Desk draws them and answered here, at the chat's foot after everything else, the oldest first, so what waits is
+  // the last thing over the box: once answered, "You · on the card" (2026-11-30: "choice cards don't appear inside
+  // chat, need to leave chat and find the card").
+  let calls = [];
   if (!c.loading) {
     // Answered here: its line until the hub's chat has it (10 min at most).
     const skew = c.skew || 0;
     c.answered = (c.answered || []).filter((a) => Date.now() - a.at < 600000 && !c.items.some((it) => (it.kind === 'card' && a.cp && it.checkpoint === a.cp) || (it.kind === 'you' && Date.parse(it.at || '') - skew >= a.at - 5000)));
     for (const a of c.answered) items.push({ kind: 'card', at: new Date(a.at).toISOString(), answer: a.what });
     const o = { ...deskOpts(), inChat: true };
-    for (const x of chatCalls(c)) {
-      const t = Date.parse(x.at || '') || 0;
-      let k = items.length;
-      while (k > 0 && (Date.parse(items[k - 1].at || '') || 0) > t) k--;
-      items.splice(k, 0, { kind: 'call', at: x.at, html: callCard(x, o) });
-    }
+    calls = chatCalls(c).sort((a, b) => (Date.parse(a.at || '') || 0) - (Date.parse(b.at || '') || 0)).map((x) => callCard(x, o));
   }
   chatPulseOn(!!think);
   setHtml('dk-ch-head', `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(c.projectName)}</span><span class="dk-ttl">${esc(c.title)}</span><a class="dk-lk" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>`);
@@ -3590,7 +3587,7 @@ function renderDeskChat() {
   const a = document.activeElement;
   if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.closest && a.closest('#dk-ch')) dk.stale = true;
   else {
-    setHtml('dk-ch', c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, now: Date.now() }));
+    setHtml('dk-ch', c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, calls, now: Date.now() }));
     for (const ta of document.querySelectorAll('#dk-ch .dk-card .dk-say textarea')) deskGrowOne(ta);
   }
   renderChatCompose(c);

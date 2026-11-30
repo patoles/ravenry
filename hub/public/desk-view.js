@@ -789,15 +789,15 @@ export function chatHtml(items, o) {
       out.push(thinkHtml({ text: it.text, tool: it.tool, since: ms(it.since) }, o));
     } else if (it.kind === 'earlier') {
       out.push(`<div class="ch-st ch-earlier">${esc(t('desk.chatEarlier'))}</div>`);
-    } else if (it.kind === 'call') {
-      // A call of its session still waiting, drawn as the Desk draws it (app.js renderDeskChat).
-      out.push(`<div class="ch-call">${it.html}</div>`);
     }
   }
   // Nothing read yet: its first read did not come back and is read again (`retry`), the hub cannot read it, or nothing said.
   if (!(items || []).length && !o.loading && !o.think) out.push(`<p class="dk-empty">${esc(t(o.retry ? 'desk.chatRetrying' : o.error ? 'desk.chatCantRead' : 'desk.chatNothing'))}</p>`);
   // Its bubble while it works on a reply (the think picture A): last, under the person's words.
   if (o.think) out.push(thinkHtml(o.think, o));
+  // Its calls still waiting, drawn as the Desk draws them (app.js renderDeskChat): at the foot after everything else,
+  // the oldest first, what waits the last thing over the box.
+  for (const html of o.calls || []) out.push(`<div class="ch-call">${html}</div>`);
   return out.join('');
 }
 
