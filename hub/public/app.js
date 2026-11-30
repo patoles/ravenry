@@ -3459,11 +3459,12 @@ function renderDeskChat() {
   if (!c) { chatPulseOn(false); return; }
   const more = !!(c.olderBefore !== undefined ? c.olderBefore : c.before);
   const think = c.loading ? null : chatThink(c);
-  // The hub's live item is drawn as the bubble, last, under any words still on their way; the running turn's
-  // steps and words so far are the bubble's (its step, its tool), shown once the turn ends.
-  const live = !c.unread && c.items.length && c.items[c.items.length - 1].kind === 'live' ? Date.parse(c.items[c.items.length - 1].since || '') : NaN;
-  const running = (x) => Number.isFinite(live) && (x.kind === 'steps' || x.kind === 'reply') && Date.parse(x.at || '') >= live;
-  const items = [...c.older, ...c.items.filter((x) => x.kind !== 'live' && !running(x)), ...(c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at).toISOString(), text: x.text, files: x.files || [] }))];
+  // The hub's live item is drawn as the bubble, last, under any words still on their way; the steps of the turn
+  // running in the transcript (the hub marks them `running`) are the bubble's (its step, its tool), shown once the
+  // turn ends. Every reply shows as soon as it is written, also while the session still works (2026-11-30: a reply
+  // written before its background agent finished was hidden behind the bubble).
+  const live = !c.unread && c.items.length && c.items[c.items.length - 1].kind === 'live';
+  const items = [...c.older, ...c.items.filter((x) => x.kind !== 'live' && !(live && x.running)), ...(c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at).toISOString(), text: x.text, files: x.files || [] }))];
   chatPulseOn(!!think);
   setHtml('dk-ch-head', `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(c.projectName)}</span><span class="dk-ttl">${esc(c.title)}</span><a class="dk-lk" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>`);
   setHtml('dk-ch', c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, think, now: Date.now() }));

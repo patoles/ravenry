@@ -35,7 +35,8 @@
 // it to <fixture>.focus.log.
 // A surface listed in "prompts" (and only such a surface) plays Claude
 // Code's prompt box under its "body" text: { body, ghost, typed, bash,
-// noStyle, sent }. "ghost" is Claude's dim suggested reply, shown while
+// noStyle, sent, footer }. "footer": lines under the box, over its mode
+// line (a background agent's row). "ghost" is Claude's dim suggested reply, shown while
 // nothing is typed. `send` types (a "!" on an empty prompt turns on bash
 // mode, as the real one does), `paste-buffer` pastes a `set-buffer` buffer,
 // `send-key backspace` deletes (on an empty bash prompt it leaves bash
@@ -239,7 +240,7 @@ function render(sf) {
   if (pr.shell) { st.screens[sf] = `Last login: Tue Nov  4 09:00:00 on ttys004\nyou@mac paper-boat % ${pr.typed || ''}\n`; return; }
   const rule = '─'.repeat(99);
   const line = pr.bash ? '! ' + (pr.typed || '') : '❯ ' + (pr.typed || pr.ghost || '');
-  st.screens[sf] = `${pr.body || ''}\n${rule}\n${line}\n${rule}\n  ⏵⏵ auto mode on (shift+tab to cycle)\n`;
+  st.screens[sf] = `${pr.body || ''}\n${rule}\n${line}\n${rule}\n${pr.footer ? `${pr.footer}\n` : ''}  ⏵⏵ auto mode on (shift+tab to cycle)\n`;
 }
 // The render grid cmux's terminal.replay returns, for the box only: style 0
 // plain, style 1 faint (the suggestion).

@@ -13,6 +13,11 @@
 //   an agent started; the reply only the text after the last tool call;
 // - a running turn's live item, with when its turn began (its prompt, a
 //   notification's, else the Desk's); a hand-off's earlier item;
+// - a reply written while the session still works (its turn ended with a
+//   background agent running; or not ended yet): shown before the live
+//   item, only the running turn's steps marked running, words leading into
+//   a tool call never a reply (tools/fixtures/chat-reply-while-working.jsonl,
+//   from a real session);
 // - paging backwards across a page boundary, every item once, in order;
 //   a transcript that grew read from where the last read stopped; one that
 //   was replaced read again;
@@ -231,6 +236,48 @@ let picFile, picRefs;
   const pd = chat.chatPage(f3, { running: true, since: '2026-11-20T11:00:00.000Z', live: { text: 'Reading the brief', at: '2026-11-20T11:00:02.000Z', tool: null } });
   const ld = pd && pd.items[pd.items.length - 1];
   check('a turn not in the transcript yet: the Desk\'s start', !!ld && ld.kind === 'live' && ld.since === '2026-11-20T11:00:00.000Z' && ld.text === 'Reading the brief', JSON.stringify(ld));
+}
+
+// ------------------------------------------------------------ a reply written while it still works
+// The real case (2026-11-30, "This is the same moment on trace and on chat"): its turn ended with a reply while a
+// background agent it started still ran, so the Desk said it works ("Waiting for 1 background agent to finish");
+// the chat drew its bubble in place of the reply. tools/fixtures/chat-reply-while-working.jsonl is that turn's
+// records from the session's transcript (thinking, long results and the agent's brief cut short).
+{
+  const FIX = fs.readFileSync(path.join(ROOT, 'tools', 'fixtures', 'chat-reply-while-working.jsonl'), 'utf8').trim().split('\n');
+  const fw = path.join(DIR, SID(110) + '.jsonl');
+  fs.writeFileSync(fw, FIX.join('\n') + '\n');
+  const asked = JSON.parse(FIX[3]).timestamp;
+  const WAIT = 'Waiting for 1 background agent to finish';
+  const p = chat.chatPage(fw, { running: true, since: asked, live: { text: WAIT, at: null, tool: null, since: asked } });
+  const its = p ? p.items : [];
+  const reply = its[its.length - 2];
+  check('reply while it works: the reply after his words, then the live item', kinds(its) === 'reply,you,steps,reply,live' && /^I'm building A, and an agent is now working/.test(reply.text) && its[its.length - 1].text === WAIT, kinds(its));
+  check('reply while it works: its turn ended in the transcript, so nothing is the running turn\'s', !its.some((x) => x.running), JSON.stringify(its.map((x) => [x.kind, !!x.running])));
+  // The Desk's Now line only the reply's first words (no busy line to read): not said twice under it.
+  const echo = chat.chatPage(fw, { running: true, since: asked, live: { text: 'I\'m building A, and an agent is now working on both of these.', at: null, tool: null, since: asked } });
+  const el = echo && echo.items[echo.items.length - 1];
+  check('reply while it works: a Now line that is the reply\'s first words is not repeated in the bubble', !!el && el.kind === 'live' && el.text === '', JSON.stringify(el));
+  // The same reply with its turn not ended yet (its stop hooks still at work, a stalled spinner): shown all the
+  // same; its steps are the running turn's.
+  const fs2 = path.join(DIR, SID(111) + '.jsonl');
+  fs.writeFileSync(fs2, FIX.filter((l) => !/"subtype":"(?:turn_duration|stop_hook_summary)"/.test(l) || JSON.parse(l).timestamp < asked).join('\n') + '\n');
+  const q = chat.chatPage(fs2, { running: true, since: asked, live: { text: WAIT, at: null, tool: null, since: asked } });
+  const qi = q ? q.items : [];
+  check('reply in a turn not ended: shown, its steps marked as the running turn\'s', kinds(qi) === 'reply,you,steps,reply,live' && qi[2].running === true && !qi[3].running && /^I'm building A/.test(qi[3].text), JSON.stringify(qi.map((x) => [x.kind, !!x.running])));
+  check('reply in a turn not ended: an earlier turn\'s items are never the running turn\'s', !qi[0].running && !qi[1].running);
+  // Words that lead into a tool call still to be written (their message's stop_reason is tool_use) are no reply.
+  const r = mk(SID(112));
+  const lead = (text) => { const x = r.said(text); x.message.stop_reason = 'tool_use'; return x; };
+  const recs = [r.you('Fix the bar'), r.tool('t1', 'Bash', { command: 'ls', description: 'List the bar files' }), r.result('t1'), lead('Now the centring.')];
+  const fl = write(112, recs);
+  const l1 = chat.chatPage(fl, { running: true });
+  check('words leading into a step to come: no reply yet, the running steps', !!l1 && kinds(l1.items) === 'you,steps,live' && l1.items[1].running === true, JSON.stringify(l1 && l1.items));
+  fs.appendFileSync(fl, JSON.stringify(r.tool('t2', 'Bash', { command: 'node bar.mjs', description: 'Measure the bar' })) + '\n');
+  const l2 = chat.chatPage(fl, { running: true });
+  check('then its tool call: those words are a note in its steps', !!l2 && kinds(l2.items) === 'you,steps,live' && l2.items[1].lines.some((x) => x.note && x.text === 'Now the centring.'), JSON.stringify(l2 && l2.items[1]));
+  const l3 = chat.chatPage(fl, { running: false });
+  check('not running: no step is marked running', !!l3 && !l3.items.some((x) => x.running));
 }
 
 // ------------------------------------------------------------ paging

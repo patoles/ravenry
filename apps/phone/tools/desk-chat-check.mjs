@@ -15,6 +15,10 @@
 //   transcript (GET /api/desk/chat's live item `since`), N going up;
 // - the reply takes its place: the reply's bubble, no thinking bubble;
 // - a turn that ends with no reply: the bubble goes;
+// - a reply written while the session still works (its turn ended with a
+//   background agent running): the reply at once, under his words, the
+//   bubble under it ("Waiting for 1 background agent to finish"); the
+//   reply stays when the agent is done and the bubble goes;
 // - a chat the hub cannot read (an assistant other than Claude Code): the
 //   bubble on Send all the same, then the board's row of the session (its
 //   step, its tool, since when), gone when the row stops working;
@@ -109,12 +113,14 @@ export function playTurn(board) {
   // Its screen: the body it had, a spinner line naming the step while it works (as the fake cmux draws the box under it).
   const f0 = JSON.parse(fs.readFileSync(hub.fake, 'utf8'));
   const body0 = f0.prompts[sf].body;
-  const screen = (busy) => {
+  // `agent`: a background agent still running after the turn ended (Claude Code's line over the box, the agent's row under it).
+  const screen = (busy, agent = null) => {
     const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8'));
-    const body = busy ? `${body0}\n✻ ${busy}… (12s · esc to interrupt)\n` : body0;
+    const body = agent ? `${body0}\n✶ Waiting for 1 background agent to finish\n` : busy ? `${body0}\n✻ ${busy}… (12s · esc to interrupt)\n` : body0;
     f.prompts[sf].body = body;
+    if (agent) f.prompts[sf].footer = `  ◯ ${agent}`; else delete f.prompts[sf].footer;
     const rule = '─'.repeat(99);
-    f.screens[sf] = `${body}\n${rule}\n❯ ${f.prompts[sf].typed || ''}\n${rule}\n  ${busy ? 'esc to interrupt' : '⏵⏵ auto mode on (shift+tab to cycle)'}\n`;
+    f.screens[sf] = `${body}\n${rule}\n❯ ${f.prompts[sf].typed || ''}\n${rule}\n${agent ? `  ◯ ${agent}\n` : ''}  ${busy ? 'esc to interrupt' : '⏵⏵ auto mode on (shift+tab to cycle)'}\n`;
     const tmp = hub.fake + '.chk';
     fs.writeFileSync(tmp, JSON.stringify(f));
     fs.renameSync(tmp, hub.fake);
@@ -132,6 +138,19 @@ export function playTurn(board) {
     },
     reply(text) { close(); rec('assistant', { message: { model: 'claude-opus-5-5', content: [{ type: 'text', text }], usage } }); end(); },
     silent() { close(); end(); },
+    // A reply that ends the turn with a background agent still running (its Agent call, then its reply): the
+    // session still works, waiting for the agent (Stop with a background task, the screen's waiting line).
+    replyAgentRuns(text, agent) {
+      close();
+      const id = `toolu_chk_${++n}`;
+      rec('assistant', { message: { model: 'claude-opus-5-5', stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name: 'Agent', input: { description: agent, prompt: '(brief)', run_in_background: true } }], usage } });
+      rec('user', { message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Async agent launched successfully.', is_error: false }] } });
+      rec('assistant', { message: { model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage } });
+      rec('system', { subtype: 'turn_duration', durationMs: 9000 });
+      ev('Stop', { ends_on_question: false, background_tasks: 1 });
+      screen(null, agent);
+    },
+    agentDone() { ev('Stop', { ends_on_question: false, background_tasks: 0 }); screen(null); },
   };
 }
 
@@ -299,6 +318,38 @@ export async function chatChecks({ board, ctx, url, check, shot }) {
   check('think_bubble_goes_when_the_turn_ends_without_reply', !!b2 && !!b3 && !!gone && lastMe.includes(ASK2), JSON.stringify({ b2: !!b2, b3, gone, goneMs, lastMe: lastMe.slice(-60) }));
   console.log(`MEASURE  the bubble went ${goneMs} ms after the turn ended with no reply`);
   await shot(p, 'think-412-dark-ended-silent');
+
+  // ---- A reply written while the session still works (2026-11-30: "This is the same moment on trace and on chat",
+  // the chat's bubble standing in for a reply Trace showed): its turn ended with a background agent still running.
+  // The reply shows at once, under his words, and the bubble under it while the agent runs; then the bubble goes.
+  const ASK4 = 'I pick A, and nothing is vertically centred in the bar';
+  await p.tap('#dk-ch-foot textarea');
+  await p.keyboard.type(ASK4);
+  await p.keyboard.press('Enter');
+  await until(() => (typed().includes(ASK4) ? true : null), 10000);
+  turn.start(ASK4);
+  await sleep(1200);
+  turn.step('Checking the bar\'s centre.', 'node tools/bar-check.mjs');
+  await until(async () => { const b = await bubble(p); return b && b.tool ? b : null; }, 10000, 200);
+  const REPLY4 = 'I\'m building A, and an agent is now working on the centring. The photo button, the box and Send will share one centre.';
+  const AGENT = 'Photo button left, centring';
+  turn.replyAgentRuns(REPLY4, AGENT);
+  const order = () => p.evaluate((x) => {
+    const all = [...document.querySelectorAll('#dk-ch > *')];
+    const me = all.filter((e) => e.classList.contains('ch-me') && e.innerText.includes(x.ask)).pop();
+    const rep = all.filter((e) => e.matches('[data-ch-reply]') && e.innerText.includes(x.reply.slice(0, 40))).pop();
+    const th = document.querySelector('#dk-ch [data-ch-think]');
+    return { me: all.indexOf(me), reply: all.indexOf(rep), think: all.indexOf(th), n: all.length, thinkText: th ? th.querySelector('.ch-tx').textContent : null };
+  }, { ask: ASK4, reply: REPLY4 });
+  const o4 = await until(async () => { const o = await order(); return o.reply >= 0 && o.think >= 0 && o.thinkText === 'Waiting for 1 background agent to finish' ? o : null; }, 10000, 200);
+  const o4s = o4 || await order();
+  check('reply_while_working_shows_then_the_bubble', !!o4 && o4.me >= 0 && o4.me < o4.reply && o4.reply < o4.think && o4.think === o4.n - 1, JSON.stringify(o4s));
+  await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await sleep(300);
+  await shot(p, 'think-412-dark-reply-while-agent-runs');
+  turn.agentDone();
+  const o5 = await until(async () => { const o = await order(); return o.reply >= 0 && o.think < 0 ? o : null; }, 12000, 200);
+  check('reply_while_working_stays_when_the_bubble_goes', !!o5 && o5.reply === o5.n - 1, JSON.stringify(o5 || await order()));
   await c.close();
 
   await attachChecks({ board, ctx, url, check, shot, open, turn, key, fit, fitOk });

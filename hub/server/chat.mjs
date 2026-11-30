@@ -211,7 +211,9 @@ function eventsOf(rec, off, results) {
       if (!b) continue;
       if (b.type === 'text' && typeof b.text === 'string') {
         const t = b.text.trim();
-        if (t && !t.startsWith(DEFERRED)) out.push({ o: off, k: 'text', at, text: t });
+        // `lead`: its message goes on to a tool call (Claude Code writes each block as a record of its own, each
+        // with the message's stop_reason), so these words lead into a step and are never a reply.
+        if (t && !t.startsWith(DEFERRED)) out.push({ o: off, k: 'text', at, text: t, ...(rec.message.stop_reason === 'tool_use' ? { lead: true } : {}) });
       } else if (b.type === 'tool_use') {
         out.push({ o: off, k: 'tool', at, id: b.id || null, line: toolLine(b.name, b.input), agent: AGENT_TOOLS.has(b.name), commits: commitsIn(b.name, b.input) });
       }
@@ -256,6 +258,19 @@ function turnStart(st) {
     if (TURN_START.has(e.k)) return e.at || null;
   }
   return null;
+}
+
+// Where the transcript's running turn began: the offset of the prompt that
+// started its last turn, or Infinity when that turn ended (a session the
+// Desk says works with its last turn ended, as when it waits for a
+// background agent, has nothing of its own running in the transcript).
+function runningFrom(st) {
+  for (let i = st.events.length - 1; i >= 0; i--) {
+    const e = st.events[i];
+    if (e.k === 'end') return Infinity;
+    if (TURN_START.has(e.k)) return e.o;
+  }
+  return -Infinity;
 }
 
 // ------------------------------------------------------------ a file's events, read backwards
@@ -453,10 +468,18 @@ function cardItem(e, cards) {
 
 // ------------------------------------------------------------ an exchange's items
 
-function build(st, i0, i1, cards) {
+// `cut`: where the running turn began (runningFrom), Infinity when none
+// runs. Its steps so far are marked `running` (the phone draws them as its
+// bubble until the turn ends); its words after its last step are a reply
+// like any other, shown as soon as they are written, unless they lead into
+// a step still to be written.
+function build(st, i0, i1, cards, cut = Infinity) {
   const items = [];
   let turn = [];
   const flush = () => {
+    if (!turn.length) return;
+    const running = turn[0].o > cut;
+    if (running) while (turn.length && turn[turn.length - 1].k === 'text' && turn[turn.length - 1].lead) turn.pop();
     if (!turn.length) return;
     let lastTool = -1;
     turn.forEach((e, i) => { if (e.k === 'tool') lastTool = i; });
@@ -478,11 +501,11 @@ function build(st, i0, i1, cards) {
     });
     if (lines.length) {
       const prev = items[items.length - 1];
-      if (prev && prev.kind === 'steps') {
+      if (prev && prev.kind === 'steps' && !!prev.running === running) {
         prev.count += count; prev.commits += commits; prev.agents += agents; if (what) prev.what = what;
         prev.lines.push(...lines);
         prev.end = turn[turn.length - 1].at || prev.end;
-      } else items.push({ kind: 'steps', at: first, end: turn[turn.length - 1].at || first, count, what, commits, agents, lines });
+      } else items.push({ kind: 'steps', at: first, end: turn[turn.length - 1].at || first, count, what, commits, agents, lines, ...(running ? { running: true } : {}) });
     }
     if (texts.length) {
       const md = texts.map((x) => x.text).join('\n\n');
@@ -518,9 +541,12 @@ function build(st, i0, i1, cards) {
  * own Now line for it ({ text, at, tool, since }), else one read from the
  * transcript; `since`: when the Desk says its turn began. The live item's
  * `since` is when the turn began: the prompt that started it (the person's,
- * a card line, a notification), else the Desk's word. `now`: the hub's
- * clock, so a client counts "working 40 s" on it. Null when the file cannot
- * be read or the cursor is not one.
+ * a card line, a notification), else the Desk's word. The steps of the
+ * transcript's running turn are marked `running`; every reply is shown as
+ * written, also one written while the Desk still says it works (its turn
+ * ended with a background agent running, a stop hook still at work).
+ * `now`: the hub's clock, so a client counts "working 40 s" on it. Null
+ * when the file cannot be read or the cursor is not one.
  */
 export function chatPage(file, { before = null, limit = LIMIT, cards = [], earlierOf = null, running = null, live = null, since = null, busyLine = '', now = Date.now() } = {}) {
   let fd;
@@ -535,6 +561,11 @@ export function chatPage(file, { before = null, limit = LIMIT, cards = [], earli
       if (hi > st.end) return null;
     }
     const newest = hi === st.end;
+    // Whether its turn runs (else read from the transcript), and where the transcript's running turn began.
+    let run = running;
+    let t = null;
+    if (newest && (run == null || !live)) { t = readTranscript(file); if (run == null) run = !!(t && t.inTurn); }
+    let cut = null;
     let items = [];
     let lo = hi;
     for (;;) {
@@ -545,7 +576,8 @@ export function chatPage(file, { before = null, limit = LIMIT, cards = [], earli
       if (j < 0 && st.from > 0) { scanBack(st, fd); continue; }
       const start = j >= 0 ? st.events[j].o : 0;
       const i0 = j >= 0 ? j : 0;
-      const got = build(st, i0, lowerBound(st.events, lo), cards);
+      if (cut == null) cut = newest && run ? runningFrom(st) : Infinity;
+      const got = build(st, i0, lowerBound(st.events, lo), cards, cut);
       items = got.concat(items);
       lo = start;
       if (items.length >= lim) break;
@@ -569,16 +601,15 @@ export function chatPage(file, { before = null, limit = LIMIT, cards = [], earli
       items.splice(k, 0, item);
     }
     for (const it of items) if (it.kind === 'earlier' && earlierOf) { try { it.sessionId = earlierOf(path.basename(file, '.jsonl')) || null; } catch { /* none */ } }
-    if (newest) {
-      let run = running;
-      let t = null;
-      if (run == null || !live) { t = readTranscript(file); if (run == null) run = !!(t && t.inTurn); }
-      if (run) {
-        const n = live && live.text ? { text: live.text, at: live.at || null, tool: live.tool || null } : nowOf(t, busyLine, { now });
-        // When its turn began: the prompt that started it in the transcript, else what the Desk knows.
-        const began = turnStart(st) || since || (live && live.since) || (n && n.since) || null;
-        items.push({ kind: 'live', text: n.text || '', at: n.at || null, tool: n.tool || null, since: began });
-      }
+    if (newest && run) {
+      const n = live && live.text ? { text: live.text, at: live.at || null, tool: live.tool || null } : nowOf(t, busyLine, { now });
+      // When its turn began: the prompt that started it in the transcript, else what the Desk knows.
+      const began = turnStart(st) || since || (live && live.since) || (n && n.since) || null;
+      // Its Now line when that is only the first words of the reply shown just above it (what it last wrote): not
+      // said twice, the bubble says it works.
+      const last = items[items.length - 1];
+      const echo = last && last.kind === 'reply' && n.text && firstSentence(last.text) === n.text;
+      items.push({ kind: 'live', text: echo ? '' : n.text || '', at: n.at || null, tool: n.tool || null, since: began });
     }
     return { items, before: lo > 0 ? String(lo) : null, began: st.began, newest, now };
   } catch {
