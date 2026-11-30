@@ -21,7 +21,11 @@
 // when the line's words were written (the text's time, the tool's call),
 // else when the turn began: "for 6 min". `since` is when the turn began
 // (its prompt, else when the session started working): the chat's
-// "working 40 s".
+// "working 40 s". A session still working after its turn ended in its
+// transcript (waiting for a background agent it started, a stop hook at
+// work) began that busy state when the turn ended, or later as the hub saw
+// it (busySince): never its prompt, which may be an hour before (the chat
+// said "working 41 min" under a reply written a minute before).
 //
 // What the person asked is their own last message to it: a prompt they
 // typed, one they queued while it worked, or one the Desk typed for them;
@@ -102,13 +106,31 @@ export function runningTool(t) {
   return one(lt.what);
 }
 
+const ms = (iso) => { const v = Date.parse(iso || ''); return Number.isFinite(v) ? v : -Infinity; };
+
+/**
+ * When a working session's busy state began, from its transcript summary
+ * and `since` (when the hub says it began working): its turn's prompt while
+ * that turn runs in the transcript; once the turn ended (after its prompt,
+ * nothing written since), the latest of that end, a message typed after it
+ * and `since`. A background agent is started inside its turn, so waiting
+ * for it begins at the latest when the turn ends (seconds after it was
+ * started, in the 2026-11-30 session). Null when nothing says.
+ */
+export function busySince(t, since = null) {
+  const end = t && t.lastTurnEndAt;
+  const ended = !!end && !t.inTurn && ms(end) >= ms(t.lastPromptAt);
+  if (!ended) return (t && t.lastPromptAt) || since || null;
+  return [end, t.lastQueuedAt, since].filter(Boolean).reduce((a, b) => (ms(b) > ms(a) ? b : a));
+}
+
 /**
  * A working session's Now line from its transcript summary (server/
  * transcript.mjs) and its terminal's busy line: { text, from, at, tool, since }.
  * `from`: live (its terminal's busy line), said, tool, or '' (nothing to say).
  */
 export function nowOf(t, busyLine, { now = Date.now(), since = null } = {}) {
-  const turnAt = (t && t.lastPromptAt) || since || null;
+  const turnAt = busySince(t, since);
   const running = runningTool(t);
   const tool = running ? cut(running, 160) : null;
   const busy = busyWords(busyLine);

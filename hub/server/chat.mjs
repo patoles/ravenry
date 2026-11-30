@@ -249,15 +249,19 @@ function eventsOf(rec, off, results) {
 const BOUNDARY = new Set(['you', 'card', 'earlier']);
 const TURN_START = new Set(['you', 'card', 'earlier', 'nudge']);
 
-// When the transcript's last turn began: the prompt that started it, or
-// null when its last turn ended (or none is read yet).
-function turnStart(st) {
+// When the session's busy state began (the live item's `since`, the chat's
+// "working 40 s"): the prompt that started the transcript's last turn while
+// that turn runs; once it ended, the latest of its end and `desk` (when the
+// Desk says it began working, server/nowline.mjs busySince), never the
+// prompt before: waiting for a background agent it started (inside that
+// turn) or for its stop hooks begins at the latest when the turn ended.
+function busyStart(st, desk) {
   for (let i = st.events.length - 1; i >= 0; i--) {
     const e = st.events[i];
-    if (e.k === 'end') return null;
-    if (TURN_START.has(e.k)) return e.at || null;
+    if (e.k === 'end') return e.at && !(desk && Date.parse(desk) > Date.parse(e.at)) ? e.at : desk || null;
+    if (TURN_START.has(e.k)) return e.at || desk || null;
   }
-  return null;
+  return desk || null;
 }
 
 // Where the transcript's running turn began: the offset of the prompt that
@@ -541,7 +545,9 @@ function build(st, i0, i1, cards, cut = Infinity) {
  * own Now line for it ({ text, at, tool, since }), else one read from the
  * transcript; `since`: when the Desk says its turn began. The live item's
  * `since` is when the turn began: the prompt that started it (the person's,
- * a card line, a notification), else the Desk's word. The steps of the
+ * a card line, a notification), else the Desk's word; once that turn ended
+ * in the transcript while the Desk says it still works (a background agent
+ * running), when it ended or later (busyStart). The steps of the
  * transcript's running turn are marked `running`; every reply is shown as
  * written, also one written while the Desk still says it works (its turn
  * ended with a background agent running, a stop hook still at work).
@@ -603,8 +609,9 @@ export function chatPage(file, { before = null, limit = LIMIT, cards = [], earli
     for (const it of items) if (it.kind === 'earlier' && earlierOf) { try { it.sessionId = earlierOf(path.basename(file, '.jsonl')) || null; } catch { /* none */ } }
     if (newest && run) {
       const n = live && live.text ? { text: live.text, at: live.at || null, tool: live.tool || null } : nowOf(t, busyLine, { now });
-      // When its turn began: the prompt that started it in the transcript, else what the Desk knows.
-      const began = turnStart(st) || since || (live && live.since) || (n && n.since) || null;
+      // When its busy state began: the prompt that started its turn in the transcript, the turn's end once it
+      // ended (busyStart), else what the Desk knows.
+      const began = busyStart(st, since || (live && live.since) || null) || (n && n.since) || null;
       // Its Now line when that is only the first words of the reply shown just above it (what it last wrote): not
       // said twice, the bubble says it works.
       const last = items[items.length - 1];

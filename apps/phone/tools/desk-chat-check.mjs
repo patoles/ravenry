@@ -18,7 +18,9 @@
 // - a reply written while the session still works (its turn ended with a
 //   background agent running): the reply at once, under his words, the
 //   bubble under it ("Waiting for 1 background agent to finish"); the
-//   reply stays when the agent is done and the bubble goes;
+//   reply stays when the agent is done and the bubble goes; its "working N"
+//   counts from when it began waiting (its turn's end, the agent started
+//   just before), not from his words 12 s before;
 // - a chat the hub cannot read (an assistant other than Claude Code): the
 //   bubble on Send all the same, then the board's row of the session (its
 //   step, its tool, since when), gone when the row stops working;
@@ -50,9 +52,9 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
+import { runDir } from './run-dir.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-import { runDir } from './run-dir.mjs';
 const REPO = path.resolve(HERE, '..', '..', '..');
 const EN = JSON.parse(fs.readFileSync(path.join(REPO, 'shared', 'strings', 'en.json'), 'utf8'));
 const T = (k, v = {}) => String(EN[k]).replace(/\{(\w+)\}/g, (m, x) => (x in v ? String(v[x]) : m));
@@ -150,6 +152,7 @@ export function playTurn(board) {
       rec('system', { subtype: 'turn_duration', durationMs: 9000 });
       ev('Stop', { ends_on_question: false, background_tasks: 1 });
       screen(null, agent);
+      return Date.now();
     },
     agentDone() { ev('Stop', { ends_on_question: false, background_tasks: 0 }); screen(null); },
   };
@@ -328,13 +331,15 @@ export async function chatChecks({ board, ctx, url, check, shot }) {
   await p.keyboard.type(ASK4);
   await p.keyboard.press('Enter');
   await until(() => (typed().includes(ASK4) ? true : null), 10000);
-  turn.start(ASK4);
+  const asked4 = turn.start(ASK4);
   await sleep(1200);
   turn.step('Checking the bar\'s centre.', 'node tools/bar-check.mjs');
   await until(async () => { const b = await bubble(p); return b && b.tool ? b : null; }, 10000, 200);
   const REPLY4 = 'I\'m building A, and an agent is now working on the centring. The photo button, the box and Send will share one centre.';
   const AGENT = 'Photo button left, centring';
-  turn.replyAgentRuns(REPLY4, AGENT);
+  // The turn runs 12 s or more, so the bubble's count tells his words from the wait.
+  await sleep(Math.max(0, asked4 + 12000 - Date.now()));
+  const waitFrom = turn.replyAgentRuns(REPLY4, AGENT);
   const order = () => p.evaluate((x) => {
     const all = [...document.querySelectorAll('#dk-ch > *')];
     const me = all.filter((e) => e.classList.contains('ch-me') && e.innerText.includes(x.ask)).pop();
@@ -348,6 +353,20 @@ export async function chatChecks({ board, ctx, url, check, shot }) {
   await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await sleep(300);
   await shot(p, 'think-412-dark-reply-while-agent-runs');
+  // Its "working N" counts from when it began waiting for the agent (the turn's end, as the hub can know it), not
+  // from his words 12 s before (the chat said "working 12 min" under a reply written just now).
+  const since4 = await p.evaluate(() => { const e = document.querySelector('#dk-ch [data-ch-think] .ch-wk'); return e ? { since: Number(e.dataset.chSince), words: e.textContent } : null; });
+  check('reply_while_working_counts_from_the_wait', !!since4 && Math.abs(since4.since - waitFrom) <= 2000 && since4.since - asked4 >= 10000, JSON.stringify({ ...since4, waitFrom, asked4, fromWait: since4 && Math.round((since4.since - waitFrom) / 1000), fromWords: since4 && Math.round((since4.since - asked4) / 1000) }));
+  console.log(`MEASURE  the bubble under a reply while an agent runs: "${since4 && since4.words}", counted from ${since4 && Math.round((since4.since - waitFrom) / 1000)} s from the turn's end, ${since4 && Math.round((since4.since - asked4) / 1000)} s after his words`);
+  {
+    // The same at 412 in light.
+    const { c: cl, p: pl } = await open(412, 915, 'light');
+    await until(() => pl.evaluate(() => !!document.querySelector('#dk-ch [data-ch-think]')), 10000, 200);
+    await pl.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await sleep(300);
+    await shot(pl, 'think-412-light-reply-while-agent-runs');
+    await cl.close();
+  }
   turn.agentDone();
   const o5 = await until(async () => { const o = await order(); return o.reply >= 0 && o.think < 0 ? o : null; }, 12000, 200);
   check('reply_while_working_stays_when_the_bubble_goes', !!o5 && o5.reply === o5.n - 1, JSON.stringify(o5 || await order()));
@@ -532,7 +551,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   console.log(`\n${passed} passed, ${failed} failed. Pictures in ${OUT}:`);
   for (const f of pictures) console.log('  ' + f);
-  process.exit(failed ? 1 : 0);
-}
   // This run's folder: gone when every check passed, kept to look into when one failed.
   if (!failed) { try { fs.rmSync(WORK, { recursive: true, force: true }); } catch { /* left */ } } else console.log(`Its board kept in ${WORK}`);
+  process.exit(failed ? 1 : 0);
+}
