@@ -4,7 +4,7 @@
 import { KIND, glyphKey, rowModel, flowItems, statusWords, gateTiles } from './plan-view.js';
 import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gallery.js';
 import { fill, shown, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
-import { deskModel, deskHtml, chatHtml, chatPicksHtml, workedFor, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept } from './desk-view.js';
+import { deskModel, deskHtml, callCard, chatKeyOf, chatHtml, chatPicksHtml, workedFor, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept } from './desk-view.js';
 import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
 import { talkRowHtml, talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab } from './talk-view.js';
 
@@ -3120,6 +3120,11 @@ async function deskSend(key, url, body, what) {
     delete dk.drafts[key];
     // The call alone: the next call takes its place, so what was sent is said.
     if (what && dk.one) say(what);
+    // Answered in its chat: said there at once as "You · on the card", until the chat read again has it (its card from
+    // the hub's store, or the answer typed into the session).
+    const c = dk.chat;
+    if (c && what && call && chatKeyOf(call) === `s:${c.key}`) c.answered = [...(c.answered || []), { cp: call.cp ? call.cp.id : null, what, at: Date.now() }];
+    if (c) loadDeskChat();
     return true;
   } catch (e) {
     say.error(e.message);
@@ -3547,6 +3552,11 @@ function chatPulseOn(on) {
     loadDeskChat().then(() => { if (atFoot && dk.chat === c) requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight)); });
   }, 1000);
 }
+// The Desk's calls of this chat's session still waiting for the person.
+function chatCalls(c) {
+  if (!ui.snap) return [];
+  return deskNow().calls.filter((x) => (x.type === 'cp' || x.type === 'gate' || x.type === 'calls') && chatKeyOf(x) === `s:${c.key}`);
+}
 function renderDeskChat() {
   const c = dk.chat;
   if (!c) { chatPulseOn(false); return; }
@@ -3558,9 +3568,31 @@ function renderDeskChat() {
   // written before its background agent finished was hidden behind the bubble).
   const live = !c.unread && c.items.length && c.items[c.items.length - 1].kind === 'live';
   const items = [...c.older, ...c.items.filter((x) => x.kind !== 'live' && !(live && x.running)), ...(c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at).toISOString(), text: x.text, files: x.files || [] }))];
+  // Its calls still waiting for the person (a pick, an ask, an approve, a secret, its own question, a plan gate), as
+  // the Desk draws them and answered here, at their place in time: once answered, the hub's chat has them as "You ·
+  // on a card" (2026-11-30: "choice cards don't appear inside chat, need to leave chat and find the card").
+  if (!c.loading) {
+    // Answered here: its line until the hub's chat has it (10 min at most).
+    const skew = c.skew || 0;
+    c.answered = (c.answered || []).filter((a) => Date.now() - a.at < 600000 && !c.items.some((it) => (it.kind === 'card' && a.cp && it.checkpoint === a.cp) || (it.kind === 'you' && Date.parse(it.at || '') - skew >= a.at - 5000)));
+    for (const a of c.answered) items.push({ kind: 'card', at: new Date(a.at).toISOString(), answer: a.what });
+    const o = { ...deskOpts(), inChat: true };
+    for (const x of chatCalls(c)) {
+      const t = Date.parse(x.at || '') || 0;
+      let k = items.length;
+      while (k > 0 && (Date.parse(items[k - 1].at || '') || 0) > t) k--;
+      items.splice(k, 0, { kind: 'call', at: x.at, html: callCard(x, o) });
+    }
+  }
   chatPulseOn(!!think);
   setHtml('dk-ch-head', `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(c.projectName)}</span><span class="dk-ttl">${esc(c.title)}</span><a class="dk-lk" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>`);
-  setHtml('dk-ch', c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, now: Date.now() }));
+  // A card's box being typed in keeps its words, focus and caret: the chat is drawn again once it lets go.
+  const a = document.activeElement;
+  if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.closest && a.closest('#dk-ch')) dk.stale = true;
+  else {
+    setHtml('dk-ch', c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, now: Date.now() }));
+    for (const ta of document.querySelectorAll('#dk-ch .dk-card .dk-say textarea')) deskGrowOne(ta);
+  }
   renderChatCompose(c);
 }
 // The chat's box (the attach picture A): what was picked over the words, each with its remove mark, the words and
@@ -4340,7 +4372,7 @@ document.addEventListener('input', (e) => {
 function deskSubmit(f) { if (f.requestSubmit) f.requestSubmit(); else deskSay(f); }
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.target.tagName !== 'TEXTAREA') return;
-  const f = e.target.closest('#dk [data-dk-form], #dk-ch-foot [data-dk-form]');
+  const f = e.target.closest('#dk [data-dk-form], #dk-ch [data-dk-form], #dk-ch-foot [data-dk-form]');
   if (!f) return;
   e.preventDefault();
   deskSubmit(f);

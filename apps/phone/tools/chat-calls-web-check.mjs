@@ -1,0 +1,154 @@
+#!/usr/bin/env node
+// A session's calls inside its chat on the phone (2026-11-30: "I noticed
+// choice cards don't appear inside chat, need to leave chat and find the
+// card"), on the made-up board of desk-board.mjs, in headless Chromium at
+// 412 x 915, signed in as a phone. garden-planner's pane asks an ask and an
+// approve, paper-boat's a pick (real calls of this check's ravenryd).
+//
+// It checks, by the person's taps and what lands at the hub:
+// - garden-planner's chat shows its waiting ask and approve at their place
+//   in time, as the Desk draws them (the ask's options, Approve and Deny),
+//   with no link to the chat it is in; paper-boat's shows its pick with its
+//   pictures;
+// - the ask answered in the chat: the hub has it answered, the Desk's calls
+//   no longer list it, and the chat (still open) has it as "You · on a card"
+//   with the answer, the card gone;
+// - the pick answered in the chat the same way ("You picked");
+// - nothing cut at 412: no sideways scroll, every card inside the screen.
+//
+//   node tools/chat-calls-web-check.mjs [OUT]
+import { guardSpawns } from '../../../tools/test-env.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { runDir } from './run-dir.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(HERE, '..', '..', '..');
+const APP = path.resolve(HERE, '..');
+const EN = JSON.parse(fs.readFileSync(path.join(REPO, 'shared', 'strings', 'en.json'), 'utf8'));
+const T = (k, v = {}) => String(EN[k]).replace(/\{(\w+)\}/g, (m, x) => (x in v ? String(v[x]) : m));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 15000, every = 150) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await Promise.resolve().then(fn).catch(() => null);
+    if (v || Date.now() > end) return v;
+    await sleep(every);
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  guardSpawns();
+  const { lanAddress, phoneProxy } = await import('../../../hub/tools/as-phone.mjs');
+  const { startDeskBoard, ASK, PICK } = await import('./desk-board.mjs');
+  const OUT = path.resolve(process.argv[2] || path.join(APP, '.tmp', 'chat-calls-web-check'));
+  const WORK = runDir('rvcc-');
+  const pw = process.env.RAVENRY_PLAYWRIGHT ? await import(process.env.RAVENRY_PLAYWRIGHT) : createRequire(path.join(REPO, 'hub', 'package.json'))('playwright');
+  const LAN = lanAddress();
+  if (!LAN) { console.error('This check needs a private Wi-Fi address on this Mac (only named in the Host header).'); process.exit(1); }
+  fs.mkdirSync(OUT, { recursive: true });
+  let failed = 0, passed = 0;
+  const pictures = [];
+  const check = (name, ok, detail = '') => { console.log(`${ok ? 'pass' : 'FAIL'} ${name}${detail ? `: ${String(detail).slice(0, 900)}` : ''}`); if (ok) passed++; else failed++; };
+  let board = null, browser = null;
+  try {
+    board = await startDeskBoard(WORK);
+    const { hub } = board;
+    const base = hub.url;
+    const PH = `http://${LAN}:${new URL(base).port}`;
+    await fetch(base + '/api/phone/access', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify({ on: true }) });
+    await fetch(base + '/api/phone');
+    const KEY = JSON.parse(fs.readFileSync(path.join(hub.home, '.ravenry', 'phone.json'), 'utf8')).key;
+    const st = await hub.state();
+    const open = (kind) => (st.checkpoints || []).find((c) => c.state === 'open' && c.kind === kind && c.surfaceId);
+    const ask = open('ask'), approve = open('approve'), pick = open('pick');
+    const keyOf = (c) => `${c.projectId}/${c.surfaceId}`;
+    check('calls_from_session_panes', !!ask && !!approve && !!pick && keyOf(ask) === keyOf(approve), JSON.stringify([ask, approve, pick].map((c) => c && [c.kind, c.projectId, c.surfaceId])));
+    fs.mkdirSync(path.join(WORK, 'browser-home'), { recursive: true });
+    browser = await pw.chromium.launch({ headless: true, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: path.join(WORK, 'browser-home'), TMPDIR: os.tmpdir(), LANG: 'en_US.UTF-8' } });
+    const c = await browser.newContext({ proxy: phoneProxy(board.standin), viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const p = await c.newPage();
+    p.on('pageerror', (e) => check('no_page_error', false, e.message));
+    const shot = async (name) => { await p.evaluate(() => { for (const t of document.querySelectorAll('#toast')) t.hidden = true; }); await sleep(200); const f = path.join(OUT, name + '.png'); await p.screenshot({ path: f }); pictures.push(f); };
+    await p.goto(`${PH}/?k=${encodeURIComponent(KEY)}#/desk`);
+    await p.waitForSelector('#dk .dk-card', { timeout: 20000 });
+    const openChat = async (key) => {
+      await p.evaluate((k) => { const b = document.createElement('button'); b.dataset.dk = 'chat'; b.dataset.dkKey = `s:${k}`; document.getElementById('dk').appendChild(b); b.click(); }, key);
+      await until(() => p.evaluate(() => !document.getElementById('dk-chat').hidden && !/^Reading/.test(document.getElementById('dk-ch').innerText.trim())), 15000);
+    };
+    const inChat = (cardKey) => p.evaluate((k) => {
+      const card = document.querySelector(`#dk-ch .ch-call [data-dk-card="${CSS.escape(k)}"]`);
+      if (!card) return null;
+      const r = card.getBoundingClientRect();
+      const kids = [...document.querySelectorAll('#dk-ch > *')];
+      const at = kids.findIndex((x) => x.contains(card));
+      return { text: card.innerText, rows: [...card.querySelectorAll('[data-dk]')].map((b) => b.dataset.dk), pics: [...card.querySelectorAll('img')].length, chatLink: !!card.querySelector('[data-dk="chat"]'), left: Math.round(r.left), right: Math.round(r.right), place: at, of: kids.length };
+    }, cardKey);
+    const fit = () => p.evaluate(() => ({ scroll: document.documentElement.scrollWidth, W: document.documentElement.clientWidth, out: [...document.querySelectorAll('#dk-ch .ch-call .dk-card, #dk-ch .ch-call button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < -0.5 || r.right > document.documentElement.clientWidth + 0.5); }).length }));
+
+    // ---- garden-planner's chat: its ask and its approve, waiting, as the Desk draws them.
+    await openChat(keyOf(ask));
+    const a1 = await until(() => inChat(`cp:${ask.id}`), 10000);
+    const ap1 = await inChat(`cp:${approve.id}`);
+    check('ask_waiting_shows_in_its_chat', !!a1 && ASK.options.every((o) => a1.text.includes(o)) && a1.text.includes(ASK.question) && a1.rows.filter((x) => x === 'choice').length === ASK.options.length && !a1.chatLink, JSON.stringify(a1));
+    check('approve_waiting_shows_in_its_chat', !!ap1 && ap1.rows.includes('approve') && ap1.rows.includes('deny') && !ap1.chatLink, JSON.stringify(ap1));
+    const f1 = await fit();
+    check('chat_calls_nothing_cut_412', f1.scroll <= f1.W && !f1.out, JSON.stringify(f1));
+    await p.evaluate((k) => { const e = document.querySelector(`#dk-ch [data-dk-card="${CSS.escape(k)}"]`); if (e) e.scrollIntoView({ block: 'center' }); }, `cp:${ask.id}`);
+    await sleep(300);
+    await shot('chat-calls-ask-waiting');
+    // Answered in the chat: the hub has it, the Desk no longer lists it, the chat has it as "You · on a card".
+    await p.tap(`#dk-ch [data-dk-card="cp:${ask.id}"] [data-dk="choice"][data-k="1"]`);
+    // The hub's state lists the calls still open: an answered one leaves it.
+    const closed = (id) => until(async () => { const s = await hub.state(); const x = (s.checkpoints || []).find((y) => y.id === id); return !x || x.state !== 'open' ? { state: x ? x.state : 'gone from the open calls' } : null; }, 10000);
+    const done = await closed(ask.id);
+    check('ask_answered_in_chat_reaches_hub', !!done, JSON.stringify(done));
+    const line = await until(() => p.evaluate((w) => {
+      const gone = !document.querySelector(`#dk-ch [data-dk-card="cp:${w.id}"]`);
+      const me = [...document.querySelectorAll('#dk-ch .ch-me')].find((m) => m.innerText.includes(w.on) && m.innerText.includes(w.answer));
+      return me && gone && !document.getElementById('dk-chat').hidden ? me.innerText : null;
+    }, { id: ask.id, on: T('desk.chatOnCard'), answer: ASK.options[1] }), 10000);
+    check('ask_answered_in_chat_becomes_its_line_chat_stays', !!line, line || await p.evaluate(() => document.getElementById('dk-ch').innerText.slice(-400)));
+    await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await sleep(300);
+    await shot('chat-calls-ask-answered');
+    // Back on the Desk: its calls no longer list it.
+    await p.evaluate(() => { const b = document.querySelector('[data-act="pn-back"]'); if (b) b.click(); });
+    const off = await until(() => p.evaluate((id) => (!document.getElementById('dk').hidden && document.querySelector('#dk .dk-card') && !document.querySelector(`#dk [data-dk-card="cp:${id}"]`) ? true : null), ask.id), 6000);
+    check('ask_answered_in_chat_leaves_the_desk', !!off);
+
+    // ---- paper-boat's chat: its pick, with its pictures, answered there.
+    await openChat(keyOf(pick));
+    const k1 = await until(() => inChat(`cp:${pick.id}`), 10000);
+    check('pick_waiting_shows_in_its_chat', !!k1 && k1.pics === PICK.labels.length && k1.rows.filter((x) => x === 'pick').length === PICK.labels.length && k1.text.includes(PICK.question), JSON.stringify(k1));
+    await until(() => p.evaluate((id) => [...document.querySelectorAll(`#dk-ch [data-dk-card="cp:${id}"] img`)].every((i) => i.complete && i.naturalWidth > 0), pick.id), 8000);
+    await p.evaluate((k) => { const e = document.querySelector(`#dk-ch [data-dk-card="${CSS.escape(k)}"]`); if (e) e.scrollIntoView({ block: 'start' }); }, `cp:${pick.id}`);
+    await sleep(300);
+    await shot('chat-calls-pick-waiting');
+    await p.tap(`#dk-ch [data-dk-card="cp:${pick.id}"] [data-dk="pick"][data-k="2"]`);
+    const pdone = await closed(pick.id);
+    check('pick_answered_in_chat_reaches_hub', !!pdone, JSON.stringify(pdone));
+    const pline = await until(() => p.evaluate((w) => {
+      const card = document.querySelector(`#dk-ch [data-dk-card="cp:${w.id}"]`);
+      const me = [...document.querySelectorAll('#dk-ch .ch-me')].find((m) => m.innerText.includes(w.picked));
+      return me && !card && !document.getElementById('dk-chat').hidden ? me.innerText : null;
+    }, { id: pick.id, picked: T('pdesk.sentPick', { letter: 'C' }) }), 10000);
+    check('pick_answered_in_chat_becomes_its_line', !!pline, pline || await p.evaluate(() => document.getElementById('dk-ch').innerText.slice(-400)));
+    await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await sleep(300);
+    await shot('chat-calls-pick-answered');
+    await c.close();
+  } catch (e) {
+    check('ran_to_the_end', false, e.stack || e.message);
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    if (board) board.stop();
+  }
+  console.log(`\n${passed} passed, ${failed} failed. Pictures in ${OUT}:`);
+  for (const f of pictures) console.log('  ' + f);
+  if (!failed) { try { fs.rmSync(WORK, { recursive: true, force: true }); } catch { /* left */ } } else console.log(`Its board kept in ${WORK}`);
+  process.exit(failed ? 1 : 0);
+}

@@ -1650,6 +1650,8 @@ body.iph-on{overflow:hidden}
 .ch-me .bb img{display:block;max-width:180px;border-radius:8px;margin-bottom:6px}
 .ch-note{font-size:13px;color:var(--tx2);margin-top:4px}
 .ch-it{align-self:flex-start;max-width:92%;display:flex;flex-direction:column;gap:4px;min-width:0}
+/* A call of its session still waiting, as the Desk draws it, at its place in the chat (app.js renderDeskChat). */
+.ch-call{align-self:stretch;min-width:0;margin:4px 0}
 .ch-it .bb{background:var(--card);border-radius:14px 14px 14px 4px;padding:9px 12px;font-size:14.5px;line-height:1.45;overflow-wrap:anywhere;min-width:0}
 .ch-it .bb > :last-child{margin-bottom:0}
 .ch-cut{color:var(--tx3);font-size:12.5px}

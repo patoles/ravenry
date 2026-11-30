@@ -362,7 +362,8 @@ const headLink = (key, words, o) => (key ? ` role="link" tabindex="0" data-dk-op
 
 const tagOf = (words, cls = '') => `<span class="dk-tag${cls ? ' ' + cls : ''}">${esc(words)}</span>`;
 const forWork = (w, o) => (w ? `<span class="dk-for">${esc(o.t('desk.forWork'))} <button class="dk-lk" data-goto="${esc(w.project)}">${esc(w.title)}</button></span>` : '<span></span>');
-const openChat = (key, o) => `<button class="dk-lk" data-dk="chat" data-dk-key="${esc(key)}">${DI.chat}${esc(o.t('desk.openItsChat'))}</button>`;
+// In its own chat (o.inChat), a card has no link to it.
+const openChat = (key, o) => (o.inChat ? '' : `<button class="dk-lk" data-dk="chat" data-dk-key="${esc(key)}">${DI.chat}${esc(o.t('desk.openItsChat'))}</button>`);
 
 // ------------------------------------------------------------ a call's card
 // The cards picture I with the reply box D (picked 2026-11-29: "This one but
@@ -788,6 +789,9 @@ export function chatHtml(items, o) {
       out.push(thinkHtml({ text: it.text, tool: it.tool, since: ms(it.since) }, o));
     } else if (it.kind === 'earlier') {
       out.push(`<div class="ch-st ch-earlier">${esc(t('desk.chatEarlier'))}</div>`);
+    } else if (it.kind === 'call') {
+      // A call of its session still waiting, drawn as the Desk draws it (app.js renderDeskChat).
+      out.push(`<div class="ch-call">${it.html}</div>`);
     }
   }
   // Nothing read yet: its first read did not come back and is read again (`retry`), the hub cannot read it, or nothing said.
