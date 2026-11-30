@@ -2322,6 +2322,7 @@
   "desk.chatLoading": "Reading its chat",
   "desk.chatLoadingEarlier": "Loading earlier messages",
   "desk.chatCantRead": "Its chat cannot be read.",
+  "desk.chatRetrying": "Its chat did not arrive. Reading it again.",
   "desk.chatNothing": "Nothing said yet.",
   "desk.chatEarlier": "Earlier, in the session before this one",
   "desk.chatStepOne": "1 step",

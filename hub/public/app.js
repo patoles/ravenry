@@ -3422,22 +3422,28 @@ async function loadDeskChat({ older = false } = {}) {
   if (!c || (older && (!c.before || c.loadingOlder))) return;
   if (older) { c.loadingOlder = true; renderDeskChat(); }
   const before = older ? c.olderBefore || c.before : null;
+  const n = older ? 0 : (c.reads = (c.reads || 0) + 1);
   let j = null;
   try {
-    const r = await fetch(`/api/desk/chat?key=${encodeURIComponent(c.key)}${before ? `&before=${encodeURIComponent(before)}` : ''}`);
-    if (r.status === 401) signedOut();
-    j = await r.json();
-    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    j = await chatRead(`/api/desk/chat?key=${encodeURIComponent(c.key)}${before ? `&before=${encodeURIComponent(before)}` : ''}`);
   } catch (e) {
-    if (dk.chat === c) {
-      c.error = e.message; c.loading = false; c.loadingOlder = false;
-      // A chat the hub cannot read (not a Claude Code session on this Mac): its bubble follows the board's row.
-      if (!older) { c.unread = true; c.at = Date.now(); settleChatWait(c, true); }
+    if (dk.chat === c && (older || n > (c.got || 0))) {
+      c.loading = false; c.loadingOlder = false;
+      if (e.again) {
+        // Not read this time (no answer in time, the connection, the hub busy): said while nothing shows, read again.
+        if (!older) { c.retry = true; c.retryN = (c.retryN || 0) + 1; clearTimeout(c.retryT); c.retryT = setTimeout(() => { if (dk.chat === c) loadDeskChat(); }, Math.min(10000, 1000 * 2 ** Math.min(c.retryN - 1, 4))); }
+      } else {
+        c.error = e.message;
+        // A chat the hub cannot read (not a Claude Code session on this Mac): its bubble follows the board's row.
+        if (!older) { c.retry = false; c.unread = true; c.at = Date.now(); settleChatWait(c, true); }
+      }
       renderDeskChat();
     }
     return;
   }
   if (dk.chat !== c) return;
+  // A read that comes back after a newer one (each poll, each read again) changes nothing.
+  if (!older) { if (n < (c.got || 0)) return; c.got = n; c.retry = false; c.retryN = 0; clearTimeout(c.retryT); }
   const ch = $('#dk-ch');
   const fromBottom = ch ? document.documentElement.scrollHeight - window.scrollY : 0;
   if (older) { c.older = [...(j.items || []), ...c.older]; c.olderBefore = j.before; c.loadingOlder = false; }
@@ -3464,6 +3470,26 @@ async function loadDeskChat({ older = false } = {}) {
       const lastReply = c.last ? [...document.querySelectorAll('#dk-ch [data-ch-reply]')].pop() : null;
       if (lastReply) deskScrollChat(lastReply); else window.scrollTo(0, document.documentElement.scrollHeight);
     }
+  });
+}
+// A chat's page from the hub, given up after CHAT_READ_MS (2026-11-30, the Android app: "can't see the chat": its
+// first read waited behind the states the app was handed on the way back, and a read whose answer is lost never came,
+// so it said "Reading its chat" for good). Rejected with `again` when it is worth reading again (no answer in time,
+// the connection, the hub's 5xx); the hub's own refusal (no chat for that session) is final.
+const CHAT_READ_MS = 8000;
+function chatRead(url) {
+  return new Promise((ok, no) => {
+    const again = (msg) => no(Object.assign(new Error(msg), { again: true }));
+    const t = setTimeout(() => again(S('desk.chatRetrying')), CHAT_READ_MS);
+    fetch(url).then(async (r) => {
+      if (r.status === 401) signedOut();
+      let j = null;
+      try { j = await r.json(); } catch { j = null; }
+      clearTimeout(t);
+      if (r.ok && j) ok(j);
+      else if (r.status >= 500 || !j) again(S('desk.chatRetrying'));
+      else no(new Error(j.error || `HTTP ${r.status}`));
+    }, () => { clearTimeout(t); again(S('desk.chatRetrying')); });
   });
 }
 function deskScrollChat(el) { window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - 76)); }
@@ -3534,7 +3560,7 @@ function renderDeskChat() {
   const items = [...c.older, ...c.items.filter((x) => x.kind !== 'live' && !(live && x.running)), ...(c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at).toISOString(), text: x.text, files: x.files || [] }))];
   chatPulseOn(!!think);
   setHtml('dk-ch-head', `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(c.projectName)}</span><span class="dk-ttl">${esc(c.title)}</span><a class="dk-lk" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>`);
-  setHtml('dk-ch', c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, think, now: Date.now() }));
+  setHtml('dk-ch', c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, now: Date.now() }));
   renderChatCompose(c);
 }
 // The chat's box (the attach picture A): what was picked over the words, each with its remove mark, the words and
