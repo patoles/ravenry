@@ -314,7 +314,9 @@ export function overlay(s) {
   if (!alive(rec, st)) return s;
   s.stream = { worker: rec.id, work: rec.work, drive: st.drive, since: st.drive === 'terminal' ? st.takeoverAt : rec.startedAt, model: st.model || null, modelName: (st.model && modelName(st.model)) || null,
     // Mid-turn (the steer picture A): Send becomes Steer, Stop beside the box. Claude Code takes words into its turn.
-    working: !!(st.working || st.state === 'asking'), steer: true, ...(st.request ? { asks: st.request.kind === 'question' ? 'question' : 'permission' } : {}) };
+    working: !!(st.working || st.state === 'asking'), steer: true, ...(st.request ? { asks: st.request.kind === 'question' ? 'question' : 'permission' } : {}),
+    // The line over the box (the steer picture A): "It is running npm test."
+    ...(st.working || st.state === 'asking' ? { line: boxLine(st) } : {}) };
   if (!s.sessionId) s.sessionId = st.session || rec.session;
   if (st.drive !== 'cards') return s;
   s.live = true;
@@ -328,6 +330,17 @@ export function overlay(s) {
     s.st = { ...prev, state: 'handback', since: st.turnEndAt || prev.since || null, reasons: ['its stream says the turn ended'], source: 'stream' };
   }
   return s;
+}
+
+/** What it does now, in a sentence over the message box: "It is running npm test.", "It waits for your answer." */
+export function boxLine(st) {
+  if (st.request) return st.request.kind === 'question' ? 'It waits for your answer.' : 'It waits for you to allow it.';
+  const n = st.now || {};
+  if (n.tool && n.verb && !n.done) {
+    const code = n.tool === 'Bash' ? String(n.code || '').split(/\s+/).filter((w) => w && !w.startsWith('-') && !/[|;&<>]/.test(w)).slice(0, 2).join(' ') : one(n.code, 60);
+    return `It is ${n.verb.charAt(0).toLowerCase()}${n.verb.slice(1)}${code ? ` ${code}` : ''}.`;
+  }
+  return 'It is working.';
 }
 
 /** The Now line words of a stream session, as server/works.mjs nowLine reads them, or null. */
@@ -388,7 +401,9 @@ export function callsOf(rec, { limit = 300 } = {}) {
     } else if (e.k === 'asks') {
       const v = { id: `a${calls.length}`, at: e.at, kind: 'asked', arg: e.tool === 'AskUserQuestion' ? one((e.questions || [])[0] || 'a question', 300) : one(e.code || e.tool, 300), mono: e.tool !== 'AskUserQuestion', res: { asking: true }, cls: 'you', out: null, question: e.tool === 'AskUserQuestion' };
       asks.set(e.request, v);
-      calls.push(v);
+      // Asked before its call ran: its row goes just before that call's.
+      const at = e.call ? calls.indexOf(byId.get(e.call)) : -1;
+      if (at >= 0) calls.splice(at, 0, v); else calls.push(v);
     } else if (e.k === 'answer') {
       const v = asks.get(e.request);
       if (!v) continue;

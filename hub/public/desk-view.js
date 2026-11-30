@@ -27,6 +27,8 @@ export const DI = {
   camera: svg('<path d="M3 6.5h3l1.5-2h5l1.5 2h3v9.5H3z"/><circle cx="10" cy="11" r="3"/>', 20),
   file: svg('<path d="M5 2.5h6.8l3.7 3.7v11.3H5z"/><path d="M11.5 2.5v4h4"/>', 16),
   x: svg('<path d="M6 6l8 8M14 6l-8 8"/>', 11, ' stroke-width="2.2"'),
+  // Steer (the steer picture A): the turn bent where it goes, its words under it.
+  steer: svg('<path d="M4 15c0-4.8 3-8 8.5-8"/><path d="M10 4l3 3-3 3"/><path d="M11.5 15.5h5"/>', 17, ' stroke-width="2"'),
 };
 
 /** A file's size in the chat's words: "820 B", "48 KB", "3.1 MB". */
@@ -400,6 +402,8 @@ const KI = {
 function kindOf(x) {
   // A worker's own request leads with its assistant ("Claude Code asks", cpwords permissionWords), in its purple.
   if (x.type === 'cp' && x.cp.kind === 'permission') return [null, KI.shield, ((x.cp.words || {}).permission || {}).lead || ''];
+  // Its own question too: "Claude Code asks", in its purple, with the question's mark (cpwords questionWords).
+  if (x.type === 'cp' && x.cp.kind === 'ask' && x.cp.question) return [null, KI.ask, ((x.cp.words || {}).question || {}).lead || ''];
   if (x.type === 'cp') return ({ ask: ['pdesk.kindQuestion', KI.ask], pick: ['pdesk.kindPick', KI.pick], approve: ['pdesk.kindApprove', KI.approve] })[x.cp.kind] || ['pdesk.kindNeedsYou', KI.ask];
   if (x.type === 'gate') return ['pdesk.kindGate', KI.gate];
   if (x.type === 'calls') return x.row.ask === 'dialog' ? ['pdesk.kindDialog', KI.dialog] : ['pdesk.kindQuestion', KI.ask];
@@ -472,6 +476,17 @@ export function callCard(x, o) {
       // The ask card's box under the pictures: Send answers in words instead of a picture (app.js deskSay); words
       // typed before a row is tapped go with that pick as its note (app.js deskAct), as on the Mac's Desk.
       say = field(x.key, t('pdesk.sayInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
+    } else if (cp.kind === 'ask' && cp.question) {
+      // A worker's own question (docs/WORKERS.md section 3): today's ask card, each option with what it means, which
+      // question of how many, and "Its own question." under it on the purple tint, as its permission card.
+      const qw = w.question || {};
+      const opts = cp.options || [];
+      const subs = qw.options || [];
+      const step = [qw.step, qw.multi].filter(Boolean).join(' · ');
+      body = `${step ? `<div class="dk-note h">${esc(step)}</div>` : ''}<div class="dk-q">${esc(q)}</div>${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), sub: (subs[k] && subs[k].sub) || '', busy })))}`;
+      say = field(x.key, qw.say || t('pdesk.sayInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
+      const own = qw.own || {};
+      foot = `<div class="dk-own">${KI.ask}<span><b>${esc(own.lead || '')}</b> ${esc(own.text || '')}</span></div>`;
     } else if (cp.kind === 'ask') {
       const opts = cp.options || [];
       body = `<div class="dk-q">${esc(q)}</div>${note}${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), busy })))}`;
@@ -540,18 +555,18 @@ ${rows([row(`data-dk="draft-send" data-dk-key="${K}"`, t('desk.draftSend'), { ke
   }
   const chat = chatKeyOf(x);
   // A worker's request names who asks after the work: "Chord detection · Claude Code, Opus 5.5".
-  const who = x.type === 'cp' && x.cp.kind === 'permission' ? workerWho(x) : '';
+  const who = x.type === 'cp' && (x.cp.kind === 'permission' || (x.cp.kind === 'ask' && x.cp.question)) ? workerWho(x) : '';
   const ttl = [x.title, who].filter(Boolean).join(' · ');
   const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}</div>${ttl ? `<div class="dk-ttl">${esc(ttl)}</div>` : ''}</div></div>`;
-  const footer = foot && foot !== '<span></span>' ? `<div class="dk-foot${x.type === 'cp' && x.cp.kind === 'permission' ? ' own' : ''}">${foot}</div>` : '';
+  const footer = foot && foot !== '<span></span>' ? `<div class="dk-foot${x.type === 'cp' && (x.cp.kind === 'permission' || (x.cp.kind === 'ask' && x.cp.question)) ? ' own' : ''}">${foot}</div>` : '';
   return `<article class="dk-card" data-dk-card="${K}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${callLead(x, o)}<div class="i-in">${head}${body}${say}${footer}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div></article>`;
 }
 
 /** "Claude Code, Opus 5.5": the assistant of a worker's request and its model, as the piece of work names it. */
 function workerWho(x) {
-  const pw = (x.cp.words || {}).permission || {};
+  const pw = (x.cp.words || {}).permission || (x.cp.words || {}).question || {};
   const name = String(pw.lead || '').replace(/ asks$/, '');
-  const m = (x.work && x.work.model && (x.work.model.name || x.work.model.short)) || (x.cp.permission && x.cp.permission.model) || null;
+  const m = (x.work && x.work.model && (x.work.model.name || x.work.model.short)) || ((x.cp.permission || x.cp.question) && (x.cp.permission || x.cp.question).model) || null;
   return [name, m].filter(Boolean).join(', ');
 }
 
@@ -673,7 +688,7 @@ export function movingLine(x, o) {
     const where = whereLine(w, t);
     // A worker on a structured transport (docs/WORKERS.md, the card picture A): a cards or terminal chip, the stream's
     // Now line, and Open in terminal or Back to cards under the row.
-    if (w.stream) return streamLine(w, o, { open });
+    if (w.stream) return streamLine(w, o, { open: ws ? `data-dk="trace" data-dk-key="${esc(`s:${w.project}/${ws.surfaceId}`)}"` : open });
     const line = `<button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${pr}${now}</span>${where ? `<span class="l4">${esc(where)}</span>` : ''}</span></button>`;
     // Stopped: its worktree may be thrown away, said in words before (a confirm here).
     if (wt && wt.removable) {
@@ -716,7 +731,10 @@ export function streamLine(w, o, { open }) {
     ? `<span class="l3 snow">${n.text ? `<span class="dot"></span><span class="nw">${n.verb && n.code ? `${esc(n.verb)} <code>${esc(n.code)}</code>` : esc(n.text)}</span>${secs != null && secs < 3600 ? `<span class="sec">${esc(secs < 60 ? `${secs} s` : `${Math.round(secs / 60)} min`)}</span>` : ''}` : `<span class="nw">${esc(t('desk.nowWorking'))}</span>`}</span>`
     : `<span class="l3 took">${esc(t('desk.tookOver', { time: hhmm(st.since) }))}</span>`;
   const busy = o.busy && o.busy.has(`stream:${w.id}`);
-  const link = `<button class="dk-lk dk-stl" data-dk="${cards ? 'takeover' : 'handback'}" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${cards ? KI.term : KI.cards}${esc(t(cards ? 'desk.openInTerminal' : 'desk.backToCards'))}</button>`;
+  // Open in terminal on a turn that moves stops it: asked first, in the Desk's own confirm (docs/WORKERS.md section 6).
+  const asking = cards && o.confirm && o.confirm.has(`takeover:${w.id}`);
+  const link = asking ? `<div class="dk-mvc">${confirmBox(o, `takeover:${w.id}`, t('desk.takeoverSay'), t('desk.takeoverGo'), 'takeover-go', w.id)}</div>`
+    : `<button class="dk-lk dk-stl" data-dk="${cards ? 'takeover' : 'handback'}" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${cards ? KI.term : KI.cards}${esc(t(cards ? 'desk.openInTerminal' : 'desk.backToCards'))}</button>`;
   return `<div class="dk-mvw dk-stream"><button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${chip}</span>${nowHtml}</span></button>${link}</div>`;
 }
 
@@ -847,6 +865,9 @@ export const TI = {
   shot: tsv('<rect x="2.5" y="4" width="15" height="12" rx="2"/><circle cx="7.5" cy="8.5" r="1.5"/><path d="M17.5 13l-4-4-7 7"/>'),
   agent: tsv('<circle cx="10" cy="7" r="3"/><path d="M4.5 16.5a5.5 5.5 0 0 1 11 0"/>'),
   other: tsv('<circle cx="10" cy="10" r="2.2"/><path d="M10 3.5v2.5M10 14v2.5M3.5 10H6M14 10h2.5"/>'),
+  // A worker's own request among its calls, and what the person steered (the trace picture A).
+  asked: tsv('<path d="M10 2.8l6 2.4v4.3c0 3.8-2.6 6.4-6 7.7-3.4-1.3-6-3.9-6-7.7V5.2z"/>'),
+  steer: tsv('<path d="M4 15c0-4.8 3-8 8.5-8"/><path d="M10 4l3 3-3 3"/><path d="M11.5 15.5h5"/>'),
 };
 
 /** Tokens as people read them: 61k, 1M, 1.5M. */
@@ -959,6 +980,13 @@ function callRes(c, t) {
   const r = c.res || {};
   const n = (one, many, x) => t(x === 1 ? one : many, { n: x });
   if (r.running) return t('ptrace.running');
+  // A worker's own request: what the person said to it.
+  if (r.allowed) return t(r.allowed === 'session' ? 'ptrace.youAllowedSession' : r.allowed === 'edited' ? 'ptrace.youAllowedEdited' : 'ptrace.youAllowed');
+  if (r.answered) return r.answered === true ? t('ptrace.youAnsweredPlain') : t('ptrace.youAnswered', { answer: r.answered });
+  if (r.refused) return t('ptrace.youRefused');
+  if (r.asking) return t('ptrace.waitsForYou');
+  if (r.withdrawn) return t('ptrace.withdrawn');
+  if (r.stopped) return t('ptrace.stopped');
   if (r.looked) return t('ptrace.lookedAt');
   if (r.created) return t('ptrace.newLines', { n: r.lines });
   if (r.add != null) return `+${r.add} -${r.del}`;
@@ -983,10 +1011,12 @@ const AT_WORD = { run: 'ptrace.ranAt', commit: 'ptrace.ranAt', read: 'ptrace.rea
 export function traceCall(c, o) {
   const { t } = o;
   const img = (ref) => `/api/desk/trace/image?key=${encodeURIComponent(o.key)}&ref=${encodeURIComponent(ref)}`;
-  const cls = c.cls === 'ok' || c.cls === 'bad' ? c.cls : '';
+  const cls = c.cls === 'ok' || c.cls === 'bad' || c.cls === 'you' ? c.cls : '';
   const words = callRes(c, t);
-  const res = c.kind === 'commit' ? '' : words ? `<span class="res${cls ? ' ' + cls : ''}${c.kind === 'edit' ? ' diff' : ''}">${esc(words)}</span>` : '';
-  const arg = c.kind === 'commit' ? `<span class="arg cm">${esc(`${c.arg} ${(c.res && c.res.msg) || ''}`.trim())}</span>` : `<span class="arg${c.mono ? '' : ' cm'}">${esc(c.arg)}</span>`;
+  const res = c.kind === 'commit' || c.kind === 'steer' ? '' : words ? `<span class="res${cls ? ' ' + cls : ''}${c.kind === 'edit' ? ' diff' : ''}">${esc(words)}</span>` : '';
+  // A worker's own request ("Asked: npm test") and the person's steer ("You steered: ...") read as words.
+  const argWords = c.kind === 'asked' ? t('ptrace.asked', { what: c.arg }) : c.kind === 'steer' ? t('ptrace.steered', { words: c.arg }) : c.arg;
+  const arg = c.kind === 'commit' ? `<span class="arg cm">${esc(`${c.arg} ${(c.res && c.res.msg) || ''}`.trim())}</span>` : `<span class="arg${c.mono ? '' : ' cm'}">${esc(argWords)}</span>`;
   const can = !!(c.out && c.out.lines && c.out.lines.length);
   const open = can && o.open && o.open.has(c.id);
   const line = `<div class="l"${can ? ` role="button" tabindex="0" aria-expanded="${open ? 'true' : 'false'}"` : ''}><span class="g k-${esc(c.kind)}">${TI[c.kind] || TI.other}</span>${arg}${res}</div>`;
@@ -1055,7 +1085,10 @@ export function traceStatus(h, o, label = null) {
   const st = traceState(h, o);
   const ctx = h && h.tokens ? t('ptrace.context', { used: tokens(h.tokens), window: tokens(h.window) }) : '';
   const bits = [st.words, h && h.model, ctx].filter(Boolean);
-  return `<div class="tr-st"><span class="lbl">${esc(label || t('ptrace.label'))}</span><span class="d ${st.cls}"></span>${bits.map((b, i) => `${i ? '<span class="sep">·</span>' : ''}<span>${esc(b)}</span>`).join('')}</div>`;
+  // A worker on cards or in its terminal: its chip after them (the trace picture A).
+  const sc = h && h.stream ? h.stream.drive !== 'terminal' : null;
+  const chip = sc == null ? '' : `<span class="sep">·</span><span class="dk-chip ${sc ? 'cards' : 'term'}">${sc ? KI.cards : KI.term}${esc(t(sc ? 'desk.chipCards' : 'desk.chipTerminal'))}</span>`;
+  return `<div class="tr-st"><span class="lbl">${esc(label || t('ptrace.label'))}</span><span class="d ${st.cls}"></span>${bits.map((b, i) => `${i ? '<span class="sep">·</span>' : ''}<span>${esc(b)}</span>`).join('')}${chip}</div>`;
 }
 function traceState(h, o) {
   const { t } = o;
@@ -1095,7 +1128,12 @@ export function traceHtml(tr, o) {
   const st = traceState(o.head, o);
   const nowLine = tr.running ? (tr.live ? t('ptrace.workingLine', { now: tr.live }) : t('ptrace.workingNow')) : st.line;
   out.push(`<div class="tr-now"><span class="d ${tr.running ? 'work' : st.cls}"></span>${esc(nowLine || '')}</div>`);
-  out.push(`<div class="tr-foot"><a class="dk-lk" href="${esc(liveHref(tr.pid, tr.sf))}" data-tr-screen="1">${DI.trace}${esc(t('ptrace.liveScreen'))}</a><button class="dk-lk" data-dk="chat" data-dk-key="${esc(`s:${tr.key}`)}">${DI.chat}${esc(t('ptrace.sayInChat'))}</button></div>`);
+  // A worker on cards: Open in terminal in place of its Live screen (its pane is its log); Back to cards once taken over.
+  const sw = tr.stream && tr.work ? tr.stream : null;
+  const left = sw ? `<button class="dk-lk" data-dk="${sw.drive === 'terminal' ? 'handback' : 'takeover'}" data-dk-work="${esc(tr.work.id)}">${sw.drive === 'terminal' ? KI.cards : KI.term}${esc(t(sw.drive === 'terminal' ? 'desk.backToCards' : 'desk.openInTerminal'))}</button>`
+    : `<a class="dk-lk" href="${esc(liveHref(tr.pid, tr.sf))}" data-tr-screen="1">${DI.trace}${esc(t('ptrace.liveScreen'))}</a>`;
+  const asking = sw && o.confirm && o.confirm.has(`takeover:${tr.work.id}`);
+  out.push(`<div class="tr-foot">${left}<button class="dk-lk" data-dk="chat" data-dk-key="${esc(`s:${tr.key}`)}">${DI.chat}${esc(t('ptrace.sayInChat'))}</button></div>${asking ? confirmBox(o, `takeover:${tr.work.id}`, t('desk.takeoverSay'), t('desk.takeoverGo'), 'takeover-go', tr.work.id) : ''}`);
   return out.join('\n');
 }
 

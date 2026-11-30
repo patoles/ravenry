@@ -3150,8 +3150,15 @@ function deskAct(a) {
   if (k === 'prove') { deskProve(key, a.dataset.dkV); return; }
   if (k === 'back') { deskBack(key, a.dataset.dkAct); return; }
   if (k === 'proof-output') { deskProofOutput(a.dataset.dkId); return; }
-  // A worker on cards (docs/WORKERS.md): Open in terminal and Back to cards, under its row.
+  // A worker on cards (docs/WORKERS.md): Open in terminal and Back to cards, under its row. Open in terminal on a turn
+  // that moves stops it, so it asks first (the Desk's own confirm); its calls page from its line.
+  if (k === 'takeover' && streamWorking(a.dataset.dkWork) && !dk.confirm.has(`takeover:${a.dataset.dkWork}`)) { dk.confirm.add(`takeover:${a.dataset.dkWork}`); render(); if (dk.trace) renderDeskTrace(); return; }
+  if (k === 'takeover-go-cancel') { dk.confirm.delete(`takeover:${a.dataset.dkWork}`); render(); if (dk.trace) renderDeskTrace(); return; }
+  if (k === 'takeover-go') { dk.confirm.delete(`takeover:${a.dataset.dkWork}`); deskStream('takeover', a.dataset.dkWork); return; }
   if (k === 'takeover' || k === 'handback') { deskStream(k, a.dataset.dkWork); return; }
+  if (k === 'trace') { openDeskTrace(key); return; }
+  // Its chat while it works (the steer picture A): Stop beside the box, Stop and say this over it.
+  if (k === 'chat-stop' || k === 'chat-stopsay') { deskChatStop(k === 'chat-stopsay'); return; }
   const c = deskCall(key);
   if (!c) return;
   const n = Number(a.dataset.k);
@@ -3211,6 +3218,12 @@ function deskSay(f) {
   else if (act === 'reply') deskSend(key, '/api/desk/reply', { projectId: c.row.project, surfaceId: c.row.surfaceId, text: text.slice(0, 8000) }, what);
 }
 
+// Whether a piece of work's worker is mid-turn on cards (its stream says so).
+function streamWorking(id) {
+  const w = ((ui.snap && ui.snap.works) || []).find((x) => x.id === id);
+  return !!(w && w.stream && w.stream.drive !== 'terminal' && w.stream.working);
+}
+
 // Open in terminal and Back to cards (docs/WORKERS.md section 6): the person's only.
 async function deskStream(act, id) {
   const w = ((ui.snap && ui.snap.works) || []).find((x) => x.id === id);
@@ -3224,7 +3237,7 @@ async function deskStream(act, id) {
     await post(`/api/workers/${act}`, { work: id });
     say(S(act === 'takeover' ? 'desk.tookOverToast' : 'desk.backToCardsToast', { title: w.title }));
   } catch (e) { say.error(e.message); }
-  finally { dk.busy.delete(key); render(); }
+  finally { dk.busy.delete(key); render(); if (dk.trace) renderDeskTrace(); }
 }
 
 // Accept (the hub refuses it, in its words, until every frozen check is proven) and Reopen: the person's only.
@@ -3528,15 +3541,29 @@ function renderDeskChat() {
 // Send in one box, the proof note's square photo button left of it (the attach place picture A). A tap on it opens
 // the phone's own menu (its photos, the camera, a file: an <input type="file"> with no accept). Drawn whole only
 // while nothing in it has the focus, so typing keeps its field; the picks are drawn on their own.
+// A worker on cards mid-turn (the steer picture A): its session row's stream, else null.
+function chatSteer(c) {
+  const r = chatRow(c);
+  const st = r && r.stream;
+  return st && st.drive !== 'terminal' && st.working ? { line: st.line || S('desk.nowWorking'), work: (r.work) || (st.work) || null } : null;
+}
 function renderChatCompose(c) {
   const ph = S('pdesk.sayToSession');
   const busy = dk.busy.has('chat');
   const f = $('#dk-ch-foot');
   const picks = c.picks || [];
+  // Mid-turn on cards: Send becomes Steer, Stop beside the box, and a line over it says what it runs, with Stop and say this.
+  const steer = chatSteer(c);
+  const mode = steer ? `steer:${steer.line}` : 'send';
   // Drawn again with the words once they arrive (wordsOld), the field kept.
-  if (f && (!f.querySelector('.ch-compose') || !f.contains(document.activeElement) || wordsOld(f))) keepField(f, () => {
+  if (f && (!f.querySelector('.ch-compose') || !f.contains(document.activeElement) || wordsOld(f) || f.dataset.mode !== mode)) keepField(f, () => {
     const was = ui.html['dk-ch-foot'];
-    setHtml('dk-ch-foot', `<div class="ch-compose"><label class="ch-attach">${DI.camera}<input type="file" multiple data-ch-attach aria-label="${esc(S('desk.chatAddFile'))}"></label><div class="ch-box"><div class="ch-picks" id="dk-ch-picks"></div><form class="dk-say" data-dk-form="chat" data-dk-key="chat"><textarea name="say" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${busy ? ' disabled' : ''}>${esc(dk.drafts.chat || '')}</textarea><button type="submit" aria-label="${esc(S('desk.draftSend'))}"${busy ? ' disabled' : ''}>${DI.send}</button></form></div></div>`);
+    const sb = busy || dk.busy.has('chat-stop');
+    const over = steer ? `<div class="ch-steer"><span class="dot"></span><span class="w">${esc(steer.line)}</span><button class="dk-lk" data-dk="chat-stopsay"${sb ? ' disabled' : ''}>${esc(S('desk.stopAndSay'))}</button></div>` : '';
+    const send = steer ? `<button type="submit" class="steer" aria-label="${esc(S('desk.steerA11y'))}"${busy ? ' disabled' : ''}>${DI.steer}<span>${esc(S('desk.steer'))}</span></button>` : `<button type="submit" aria-label="${esc(S('desk.draftSend'))}"${busy ? ' disabled' : ''}>${DI.send}</button>`;
+    const stop = steer ? `<button class="ch-stop" data-dk="chat-stop" aria-label="${esc(S('desk.stopTurnA11y'))}" title="${esc(S('desk.stopTurn'))}"${sb ? ' disabled' : ''}><span></span></button>` : '';
+    setHtml('dk-ch-foot', `${over}<div class="ch-compose"><label class="ch-attach">${DI.camera}<input type="file" multiple data-ch-attach aria-label="${esc(S('desk.chatAddFile'))}"></label><div class="ch-box"><div class="ch-picks" id="dk-ch-picks"></div><form class="dk-say${steer ? ' steering' : ''}" data-dk-form="chat" data-dk-key="chat"><textarea name="say" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${busy ? ' disabled' : ''}>${esc(dk.drafts.chat || '')}</textarea>${send}</form></div>${stop}</div>`);
+    f.dataset.mode = mode;
     // A new box holds no picks yet: they are drawn into it below.
     if (ui.html['dk-ch-foot'] !== was) ui.html['dk-ch-picks'] = null;
   });
@@ -3612,7 +3639,9 @@ async function deskChatSend(text) {
     const paths = picks.map((p) => p.path).filter(Boolean);
     if (paths.length < picks.length) mine.files = mine.files.filter((f, i) => picks[i].path);
     if (!text && !paths.length) throw new Error(S('pdesk.sayItInWords'));
-    await post('/api/desk/reply', { projectId: c.pid, surfaceId: c.sf, text: text.slice(0, 8000), ...(paths.length ? { paths } : {}) });
+    const r = await post('/api/desk/reply', { projectId: c.pid, surfaceId: c.sf, text: text.slice(0, 8000), ...(paths.length ? { paths } : {}) });
+    // Steered (a worker on cards mid-turn): it reads the words after the call it is on.
+    if (r && r.steered) say(S('desk.steeredToast', { title: c.title }));
   } catch (e) {
     say.error(e.message);
     c.pending = (c.pending || []).filter((x) => x !== mine);
@@ -3626,6 +3655,31 @@ async function deskChatSend(text) {
   renderDeskChat();
   setTimeout(() => { if (dk.chat === c) loadDeskChat(); }, 700);
 }
+// Stop (beside the box) and Stop and say this (over it): its turn interrupted, and the box's words sent at once after
+// (POST /api/workers/stop, person-only). Stop and say this with nothing in the box says what to write.
+async function deskChatStop(withWords) {
+  const c = dk.chat;
+  const steer = c && chatSteer(c);
+  if (!c || !steer || !steer.work || dk.busy.has('chat-stop')) return;
+  const input = $('#dk-ch-foot textarea');
+  const text = withWords ? String((input && input.value) || dk.drafts.chat || '').trim() : '';
+  const say = toaster();
+  if (withWords && !text) { say(S('desk.stopAndSayEmpty')); return; }
+  dk.busy.add('chat-stop');
+  renderChatCompose(c);
+  const mine = text ? { text, at: Date.now(), files: [] } : null;
+  if (mine) { c.pending = [...(c.pending || []), mine]; c.wait = { at: mine.at, quiet: 0 }; delete dk.drafts.chat; if (input) { input.value = ''; deskGrowOne(input); } renderDeskChat(); }
+  try {
+    await post('/api/workers/stop', { work: steer.work, ...(text ? { text: text.slice(0, 8000) } : {}) });
+    say(text ? S('desk.stoppedSaidToast', { title: c.title, words: text.length > 60 ? text.slice(0, 60) + '...' : text }) : S('desk.stoppedToast', { title: c.title }));
+  } catch (e) {
+    say.error(e.message);
+    if (mine) { c.pending = (c.pending || []).filter((x) => x !== mine); c.wait = null; dk.drafts.chat = text; }
+  } finally { dk.busy.delete('chat-stop'); }
+  renderDeskChat();
+  setTimeout(() => { if (dk.chat === c) loadDeskChat(); }, 700);
+}
+
 // While a chat is open, its newest page is read again as the board changes (at most every 4 s).
 function deskChatTick() {
   const c = dk.chat;
@@ -3935,7 +3989,7 @@ async function loadDeskTrace({ older = false } = {}) {
   const kept = tr.olderLoaded ? tr.calls.filter((c) => !ids.has(c.id) && (Date.parse(c.at || '') || 0) <= oldest) : [];
   tr.calls = [...kept, ...calls];
   if (!tr.olderLoaded) tr.before = j.before;
-  Object.assign(tr, { plan: j.plan || null, work: j.work || null, first: j.first || null, reply: j.reply || null, running: !!j.running, live: j.live || null, local: j.local !== false, machine: j.machine || null, title: j.title || tr.title, projectName: j.projectName || tr.projectName });
+  Object.assign(tr, { stream: j.stream || null, plan: j.plan || null, work: j.work || null, first: j.first || null, reply: j.reply || null, running: !!j.running, live: j.live || null, local: j.local !== false, machine: j.machine || null, title: j.title || tr.title, projectName: j.projectName || tr.projectName });
   tr.more = !!tr.before;
   // Like the chat: it opens at its newest call, and a refresh keeps the foot in view when the person was there.
   const follow = tr.fresh || deskAtFoot();
@@ -3965,13 +4019,14 @@ function deskTraceToFoot(tr) {
 function deskTraceHead(tr) {
   const p = project(tr.pid);
   const s = p && p.sessions.find((x) => x.surfaceId === tr.sf);
-  return { state: s ? s.state : null, since: s ? s.since : null, model: s ? s.modelName || s.modelShort || null : null, tokens: s && s.ctx ? s.ctx.tokens : null, window: s && s.ctx ? s.ctx.window : null };
+  return { state: s ? s.state : null, since: s ? s.since : null, model: s ? s.modelName || s.modelShort || null : null, tokens: s && s.ctx ? s.ctx.tokens : null, window: s && s.ctx ? s.ctx.window : null, stream: (s && s.stream) || tr.stream || null };
 }
 function renderDeskTrace() {
   const tr = dk.trace;
   if (!tr) return;
   const head = deskTraceHead(tr);
-  const o = { t: S, now: Date.now(), head, open: tr.open, whole: tr.whole };
+  const o = { t: S, now: Date.now(), head, open: tr.open, whole: tr.whole, confirm: dk.confirm, busy: dk.busy };
+  if (head.stream) tr.stream = head.stream;
   setHtml('dk-tr-head', `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(tr.projectName)}</span><span class="dk-ttl">${esc(tr.title)}</span><button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`);
   setHtml('dk-tr-st', traceStatus(head, o));
   setHtml('dk-tr-body', tr.loading ? `<p class="dk-empty">${esc(S('ptrace.loading'))}</p>` : tr.error && !tr.at ? `<p class="dk-empty">${esc(S('ptrace.cantRead'))} ${esc(tr.error)}</p>` : tr.error && !tr.calls.length && !tr.plan ? `<p class="dk-empty">${esc(S('ptrace.cantRead'))} ${esc(tr.error)}</p>` : traceHtml(tr, o));

@@ -333,7 +333,7 @@ function onEvent(e) {
       st.now = { text: `Asks: ${r.tool_name} ${k.code}`.trim(), verb: k.verb, code: k.code, tool: r.tool_name, asks: true, at: st.request.at };
       say('Asks', `${r.tool_name} ${k.code}`.trim(), C.asks);
       note('       It waits for you: the card is on your Desk and your phone.');
-      journal({ k: 'asks', request: e.request_id, tool: r.tool_name, code: k.code });
+      journal({ k: 'asks', request: e.request_id, tool: r.tool_name, code: k.code, ...(r.tool_use_id ? { call: r.tool_use_id } : {}) });
       write();
       return;
     }

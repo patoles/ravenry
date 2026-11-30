@@ -27,8 +27,25 @@
 //   - Edit, then allow: its box holds the command; edited and sent, the
 //     edited command is the one that runs; a reason typed in the box
 //     refuses with it.
+// Step 2 (the steer and trace pictures A, the question card):
+//   - its line, tapped, opens its calls page from its stream: the cards
+//     chip in its head, its calls with "Asked: echo ravenry-probe > probe.txt
+//     you allowed" among them, Open in terminal and Say something in its
+//     chat at its foot;
+//   - its chat mid-turn: "It is running npm test." over the box with Stop
+//     and say this, Send become the blue Steer, the red Stop beside the box;
+//     words steered reach the running turn (the stand-in takes them into it);
+//   - Open in terminal mid-turn asks first ("It is working. Stop it and open
+//     its terminal?"), in the Desk's own confirm; Cancel keeps it, the go
+//     opens its terminal;
+//   - its own question: the ask card with "Claude Code asks" in purple,
+//     Question 1 of 2, each option with what it means, "Its own question."
+//     under it; an option tapped, then words for the second, go back
+//     together; Stop beside the box interrupts a turn, and Stop and say this
+//     sends the box's words after it, never steered into the stopped turn.
 // Pictures in OUT (412 wide, dark): the permission card, the working line,
-// the line taken over, and the pane's log and its terminal (ravenry shot).
+// the line taken over, the calls page, the chat mid-turn, the confirm, the
+// question card, and the pane's log and its terminal (ravenry shot).
 //
 //   node tools/worker-web-check.mjs [OUT]
 import { guardSpawns } from '../../../tools/test-env.mjs';
@@ -62,7 +79,7 @@ const T = fs.mkdtempSync(path.join(REPO, 'hub', '.tmp', 'worker-web-'));
 const standin = await freePort();
 let B = null, browser = null;
 try {
-  B = await startWorkerBoard({ T, bin: BIN, phoneStandin: standin, env: { FAKE_STREAM_SLOW_MS: '25000' } });
+  B = await startWorkerBoard({ T, bin: BIN, phoneStandin: standin, env: { FAKE_STREAM_SLOW_MS: '90000' } });
   const PH = `http://${LAN}:${B.port}`;
   const KEY = JSON.parse(fs.readFileSync(path.join(B.mc, 'phone.json'), 'utf8')).key;
   const started = B.cli(['work', 'start', '--stream', 'Chord']);
@@ -160,9 +177,44 @@ try {
   // The pane's live log, as the daemon draws it.
   try { execFileSync(BIN, ['shot', paneId, '--socket', B.sock, '-o', path.join(OUT, 'pane-live-log.png')], { env: B.denv }); } catch (e) { check('pane_log_shot', false, e.message); }
 
+  // ------------------------------------------------------------ step 2: its calls page from its stream
+  await p.tap('#dk .dk-stream .dk-mv');
+  const trText = await until(async () => { const t = await p.$eval('#dk-tr', (d) => d.innerText).catch(() => ''); return /Asked: echo ravenry-probe > probe\.txt/.test(t) && /npm test -- --watch=false/.test(t) ? t : null; }, 15000);
+  check('calls_page_from_its_stream', !!trText && /you allowed/.test(trText) && trText.includes(T_('desk.openInTerminal')) && trText.includes(T_('ptrace.sayInChat')), trText || await p.$eval('#dk-tr', (d) => d.innerText).catch(() => 'no trace'));
+  const trLook = await p.evaluate(() => { const st = document.querySelector('#dk-tr-st .dk-chip'); const a = [...document.querySelectorAll('#dk-tr .tr-c')].find((x) => /Asked:/.test(x.innerText)); return { chip: st ? st.innerText.trim() : '', mark: a ? getComputedStyle(a.querySelector('.g')).color : '', res: a ? getComputedStyle(a.querySelector('.res')).color : '' }; });
+  check('calls_page_chip_and_marks', trLook.chip === T_('desk.chipCards') && trLook.mark === 'rgb(191, 90, 242)' && trLook.res === 'rgb(255, 159, 10)', JSON.stringify(trLook));
+  await shot('phone-calls-page-412.png');
+
+  // ------------------------------------------------------------ step 2: Steer and Stop in its chat, mid-turn
+  await p.tap('#dk-tr .tr-foot [data-dk="chat"]');
+  const steerBox = await until(async () => { const t = await p.$eval('#dk-ch-foot', (d) => d.innerText).catch(() => ''); return /It is running npm test\./.test(t) ? t : null; }, 15000);
+  const sl = await p.evaluate(() => { const f = document.querySelector('#dk-ch-foot'); const st = f.querySelector('button.steer'); const stop = f.querySelector('.ch-stop'); const say = f.querySelector('[data-dk="chat-stopsay"]'); return { steer: st ? st.innerText.trim() : '', steerBg: st ? getComputedStyle(st).backgroundColor : '', stop: !!stop, stopSq: stop ? getComputedStyle(stop.querySelector('span')).backgroundColor : '', say: say ? say.innerText.trim() : '', stopRight: stop ? stop.getBoundingClientRect().right : 0, W: document.documentElement.clientWidth }; });
+  check('chat_mid_turn_steer_stop_and_line', !!steerBox && sl.steer === T_('desk.steer') && sl.steerBg === 'rgb(10, 132, 255)' && sl.stop && sl.stopSq === 'rgb(255, 105, 97)' && sl.say === T_('desk.stopAndSay') && sl.stopRight <= sl.W, JSON.stringify(sl) + (steerBox || ''));
+  await p.fill('#dk-ch-foot textarea', 'Skip the low E strums, that recording clips');
+  await shot('phone-steer-stop-midturn-412.png');
+  const n5 = posts.length;
+  await p.tap('#dk-ch-foot button.steer');
+  const stPost = await until(() => posts.slice(n5).find((x) => x.path === '/api/desk/reply'));
+  const steeredIn = await until(() => B.flog().find((x) => x.steered === 'Skip the low E strums, that recording clips'), 10000);
+  check('steer_tapped_reaches_the_running_turn', !!stPost && !!steeredIn, JSON.stringify(stPost));
+  await p.tap('[data-pnav="desk"]');
+  await until(() => p.$('#dk .dk-stream [data-dk="takeover"]'), 10000);
+
+  // ------------------------------------------------------------ step 2: Open in terminal asks first while it works
+  await p.tap('#dk .dk-stream [data-dk="takeover"]');
+  const ask = await until(async () => { const t = await p.$eval('#dk .dk-stream', (d) => d.innerText).catch(() => ''); return t.includes(T_('desk.takeoverSay')) ? t : null; }, 8000);
+  check('open_in_terminal_mid_turn_asks_first', !!ask && ask.includes(T_('desk.takeoverGo')) && ask.includes(T_('desk.cancel')) && !B.flog().some((x) => x.mode === 'tui') && !posts.some((x) => x.path === '/api/workers/takeover'), ask || '');
+  check('confirm_nothing_cut_412', (await cut()).length === 0, (await cut()).join(' | '));
+  await shot('phone-open-in-terminal-confirm-412.png', '#dk .dk-stream');
+  await p.tap('#dk .dk-stream [data-dk="takeover-go-cancel"]');
+  const kept = await until(async () => { const t = await p.$eval('#dk .dk-stream', (d) => d.innerText).catch(() => ''); return !t.includes(T_('desk.takeoverSay')) && t.includes(T_('desk.openInTerminal')) ? t : null; }, 5000);
+  check('confirm_cancel_keeps_it_on_cards', !!kept && !posts.some((x) => x.path === '/api/workers/takeover'));
+  await p.tap('#dk .dk-stream [data-dk="takeover"]');
+  await until(() => p.$('#dk .dk-stream [data-dk="takeover-go"]'), 5000);
+
   // ------------------------------------------------------------ Open in terminal
   const n1 = posts.length;
-  await p.tap('#dk .dk-stream [data-dk="takeover"]');
+  await p.tap('#dk .dk-stream [data-dk="takeover-go"]');
   const tk = await until(() => posts.slice(n1).find((x) => x.path === '/api/workers/takeover'));
   const tui = await until(() => B.flog().find((x) => x.mode === 'tui'), 15000);
   check('open_in_terminal_tapped_runs_its_tui', !!tk && JSON.parse(tk.body).work === w0.id && !!tui && tui.argv[0] === '--resume', JSON.stringify(tk));
@@ -198,6 +250,43 @@ try {
   if (rbox) { await rbox.fill('not on this branch'); await p.press('#dk .dk-card [data-dk-form="perm-refuse"] textarea', 'Enter'); }
   const refused = await until(() => B.flog().find((x) => x.refused != null && /not on this branch/.test(x.refused)), 15000);
   check('refuse_with_a_reason_reaches_worker', !!refused);
+
+  // ------------------------------------------------------------ step 2: its own question
+  await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'ask me twice which tests' });
+  const qCard = await until(() => p.$('#dk .dk-card:has([data-dk="choice"]) .kd.perm'), 15000);
+  const qText = await p.evaluate(() => { const k = document.querySelector('#dk .dk-card:has([data-dk="choice"]) .kd.perm'); const a = k && k.closest('.dk-card'); return a ? a.innerText : ''; });
+  check('question_card_words', !!qCard && /Claude Code asks/.test(qText) && /Chord detection · Claude Code/.test(qText) && /Question 1 of 2/.test(qText) && /Which tests should run first\?/.test(qText) && /smoke/.test(qText) && /Run the smoke tests first/.test(qText) && /Its own question\. Claude Code reads your answer as if you typed it in its terminal\./.test(qText), qText);
+  const qLook = await p.evaluate(() => { const k = document.querySelector('#dk .dk-card:has([data-dk="choice"]) .kd.perm'); const a = k.closest('.dk-card'); const ph = a.querySelector('[data-dk-form="cp-text"] textarea'); return { lead: getComputedStyle(k).color, own: getComputedStyle(a.querySelector('.dk-own')).backgroundColor, ph: ph ? ph.placeholder : '' }; });
+  check('question_card_look', qLook.lead === 'rgb(191, 90, 242)' && /rgba\(191, 90, 242/.test(qLook.own) && qLook.ph === 'Or answer in your own words', JSON.stringify(qLook));
+  check('question_card_nothing_cut_412', (await cut()).length === 0, (await cut()).join(' | '));
+  await shot('phone-question-card-412.png', '#dk .dk-card:has([data-dk="choice"])');
+  await p.tap('#dk .dk-card:has(.kd.perm) [data-dk="choice"][data-k="2"]');
+  const q2 = await until(async () => { const t = await p.$eval('#dk', (d) => d.innerText).catch(() => ''); return /Question 2 of 2/.test(t) ? t : null; }, 15000);
+  check('question_option_tapped_then_the_second', !!q2, '');
+  const qbox = await until(() => p.$('#dk .dk-card:has(.kd.perm) [data-dk-form="cp-text"] textarea'), 8000);
+  if (qbox) { await qbox.fill('dev'); await p.press('#dk .dk-card:has(.kd.perm) [data-dk-form="cp-text"] textarea', 'Enter'); }
+  const qans = await until(() => B.flog().find((x) => x.answered), 15000);
+  check('question_answers_go_back_together', !!qans && qans.answered['Which tests should run first?'] === 'smoke' && qans.answered['Which branch should they run on?'] === 'dev', JSON.stringify(qans));
+
+  // ------------------------------------------------------------ step 2: Stop, and Stop and say this, from its chat
+  await until(async () => { const w = await B.work(); return w && w.stream && !w.stream.working ? w : null; }, 15000);
+  await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'run the tests slowly again' });
+  await until(async () => { const w = await B.work(); return w && w.stream && w.stream.working && /^Running/.test((w.stream.now || {}).text || '') ? w : null; }, 15000);
+  await p.evaluate((k) => { location.hash = `#/desk/trace/${encodeURIComponent(k)}`; }, `chord-lab/${sf}`);
+  await p.reload();
+  await until(() => p.$('#dk-tr .tr-foot [data-dk="chat"]'), 10000);
+  await p.tap('#dk-tr .tr-foot [data-dk="chat"]');
+  await until(() => p.$('#dk-ch-foot .ch-stop'), 15000);
+  const intr0 = B.flog().filter((x) => x.got && x.got.type === 'control_request' && x.got.request.subtype === 'interrupt').length;
+  await p.tap('#dk-ch-foot .ch-stop');
+  const stoppedT = await until(async () => { const w = await B.work(); return w && w.stream && !w.stream.working && B.flog().filter((x) => x.got && x.got.type === 'control_request' && x.got.request.subtype === 'interrupt').length > intr0 ? w : null; }, 10000);
+  check('stop_tapped_interrupts_the_turn', !!stoppedT && posts.some((x) => x.path === '/api/workers/stop'), JSON.stringify(posts.slice(-3)));
+  await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'run the tests slowly once more' });
+  await until(() => p.$('#dk-ch-foot .ch-stop'), 15000);
+  await p.fill('#dk-ch-foot textarea', 'Say pineapple');
+  await p.tap('#dk-ch-foot [data-dk="chat-stopsay"]');
+  const pine = await until(() => B.flog().find((x) => x.got && x.got.type === 'user' && x.got.message.content === 'Say pineapple'), 10000);
+  check('stop_and_say_this_sends_the_words_after_the_stop', !!pine && !B.flog().some((x) => x.steered === 'Say pineapple'), JSON.stringify(posts.slice(-2)));
   check('no_page_errors', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('ran_to_the_end', false, e.stack || e.message);

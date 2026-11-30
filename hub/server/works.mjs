@@ -709,7 +709,8 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
       const nl = s.program ? { text: String(w.line || w.headline || s.topic || '').replace(/\s+/g, ' ').trim(), from: 'program' } : nowLine(s);
       const row = {
         key, project: p.id, projectName: p.name, surfaceId: s.surfaceId, sessionId: s.sessionId || null,
-        title: s.topic || p.name, state: s.state, board, group, ask, question,
+        // A worker on cards has no screen title of its own: its piece of work's.
+        title: s.topic || (s.stream && work ? ((works.find((w) => w.id === work) || {}).title || null) : null) || p.name, state: s.state, board, group, ask, question,
         // What it asks in words: the question, else the dialog's own question.
         waitsWith: ask === 'question' ? question : dialogQ,
         options: callOptions(ask, w.quick),
