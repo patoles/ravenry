@@ -648,8 +648,8 @@ to AGSL and run as a `RenderEffect` over the app's content, so its input is
 the board itself, live, loading under the ink. The same 3.4 s as the Mac's:
 pale ink gathers into the raven, its eye opens with one ripple, the mark
 flies to the top bar's mark (`ink.ready`) while the board washes in from
-there, in the window's own colours, night and day (in light the glows are
-mixed in, not added). Android's splash is the window's colour only
+there, in the window's own colours, night and day (the eye's glow is light added
+over what is under it in both, never a darker disc or ring). Android's splash is the window's colour only
 (`values-v33`, `ink_none`), gone at the app's first frame, where the ink
 starts from nothing. It never holds the board: the board loads under it from
 the first frame, and any touch ends it at once (the board as it is, or the
@@ -678,7 +678,8 @@ shader, the Mac's Shaders.swift compiled from its source as is, over a
 picture of the board taken when the board says where its mark is
 (`ink.ready`); until then the ink holds at 2.15 s with "Reaching your
 Mac..." under it. Dark uses the board's window (#161618), not the Mac's
-black; light mixes the glows in, as the Android port does. Any touch ends
+black; in light too the eye's glow is added as light, as the Android port
+does. Any touch ends
 it; Reduce Motion: none.
 
 Android 8 to 12 keep the version before it. On a cold start the app draws
