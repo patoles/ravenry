@@ -146,11 +146,13 @@ import { worktreeWork } from '../../macos/scripts/worktree-fixture.mjs';
 import { countOf, tileHtml, proofPageHtml } from '../../../hub/public/proof-view.js';
 
 guardSpawns();
+import { runDir } from './run-dir.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, '..');
 const REPO = path.resolve(APP, '..', '..');
 const OUT = path.resolve(process.argv[2] || path.join(APP, '.tmp', 'desk-web-check'));
-const WORK = path.join(os.tmpdir(), 'ravenry-desk-web');
+// A folder of this run's own, short enough for ravenryd's socket (run-dir.mjs): two runs at once never share a board.
+const WORK = runDir('rvdw-');
 const EN = JSON.parse(fs.readFileSync(path.join(REPO, 'shared', 'strings', 'en.json'), 'utf8'));
 const T = (k, v = {}) => String(EN[k]).replace(/\{(\w+)\}/g, (m, x) => (x in v ? String(v[x]) : m));
 const pw = process.env.RAVENRY_PLAYWRIGHT ? await import(process.env.RAVENRY_PLAYWRIGHT) : createRequire(path.join(REPO, 'hub', 'package.json'))('playwright');
@@ -1705,3 +1707,5 @@ try {
 console.log(`\n${passed} passed, ${failed} failed. Pictures in ${OUT}:`);
 for (const f of pictures) console.log('  ' + f);
 process.exit(failed ? 1 : 0);
+// This run's folder: gone when every check passed, kept to look into when one failed.
+if (!failed) { try { fs.rmSync(WORK, { recursive: true, force: true }); } catch { /* left */ } } else console.log(`Its board kept in ${WORK}`);

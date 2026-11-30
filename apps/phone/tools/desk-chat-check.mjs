@@ -52,6 +52,7 @@ import { fileURLToPath } from 'node:url';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+import { runDir } from './run-dir.mjs';
 const REPO = path.resolve(HERE, '..', '..', '..');
 const EN = JSON.parse(fs.readFileSync(path.join(REPO, 'shared', 'strings', 'en.json'), 'utf8'));
 const T = (k, v = {}) => String(EN[k]).replace(/\{(\w+)\}/g, (m, x) => (x in v ? String(v[x]) : m));
@@ -501,7 +502,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const { startDeskBoard } = await import('./desk-board.mjs');
   const APP = path.resolve(HERE, '..');
   const OUT = path.resolve(process.argv[2] || path.join(APP, '.tmp', 'desk-chat-check'));
-  const WORK = path.join(os.tmpdir(), 'ravenry-desk-chat');
+  // A folder of this run's own, short enough for ravenryd's socket (run-dir.mjs): two runs at once never share a board.
+  const WORK = runDir('rvdc-');
   const pw = process.env.RAVENRY_PLAYWRIGHT ? await import(process.env.RAVENRY_PLAYWRIGHT) : createRequire(path.join(REPO, 'hub', 'package.json'))('playwright');
   const LAN = lanAddress();
   if (!LAN) { console.error('This check needs a private Wi-Fi address on this Mac (only named in the Host header).'); process.exit(1); }
@@ -532,3 +534,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   for (const f of pictures) console.log('  ' + f);
   process.exit(failed ? 1 : 0);
 }
+  // This run's folder: gone when every check passed, kept to look into when one failed.
+  if (!failed) { try { fs.rmSync(WORK, { recursive: true, force: true }); } catch { /* left */ } } else console.log(`Its board kept in ${WORK}`);

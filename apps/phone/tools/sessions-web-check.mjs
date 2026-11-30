@@ -45,6 +45,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { freePort, lanAddress, phoneEnv, phoneProxy } from '../../../hub/tools/as-phone.mjs';
+import { runDir } from './run-dir.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -53,14 +54,14 @@ const REPO = path.resolve(APP, '..', '..');
 const HUBDIR = path.join(REPO, 'hub');
 const T = path.join(HUBDIR, 'tools');
 const OUT = path.resolve(process.argv[2] || path.join(APP, '.tmp', 'sessions-web-check'));
-// In the system's temp folder: a board whose data is there may take the phone stand-in (hub/server/testphone.mjs).
-const WORK = path.join(os.tmpdir(), 'ravenry-sessions-web');
+// In a temp folder: a board whose data is there may take the phone stand-in (hub/server/testphone.mjs). This run's own,
+// short enough for ravenryd's socket (run-dir.mjs): two runs at once never share a board.
+const WORK = runDir('rvsw-');
 const BIN = path.resolve(process.env.RAVENRYD || path.join(REPO, 'daemon', 'ravenryd'));
 if (!fs.existsSync(BIN)) { console.error(`no ravenryd at ${BIN}; build it (daemon/README.md) or set RAVENRYD`); process.exit(1); }
 const pw = process.env.RAVENRY_PLAYWRIGHT ? await import(process.env.RAVENRY_PLAYWRIGHT) : createRequire(path.join(HUBDIR, 'package.json'))('playwright');
 const LAN = lanAddress();
 if (!LAN) { console.error('This check needs a private Wi-Fi address on this Mac (only named in the Host header; nothing listens there).'); process.exit(1); }
-fs.rmSync(WORK, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
@@ -85,10 +86,8 @@ const CLAUDE = path.join(HOME, '.claude', 'projects');
 const STAND = path.join(WORK, 'standin');
 const FAKESSH = path.join(WORK, 'fakessh');
 const DEVBOX_HOME = path.join(WORK, 'devbox-home');
-const SHORT = process.env.RAVENRY_SHORT_TMP || os.tmpdir();
-const tmp = (p) => { const d = fs.mkdtempSync(path.join(SHORT, p)); fs.chmodSync(d, 0o700); return d; };
-const RT = tmp('rvs-');
-const RR = tmp('rvr-');
+const RT = runDir('rvs-');
+const RR = runDir('rvr-');
 for (const d of [ROOT, path.join(MC, 'events'), CLAUDE, STAND, FAKESSH, DEVBOX_HOME, path.join(HOME, '.codex')]) fs.mkdirSync(d, { recursive: true });
 // Signed in, as the Start screen reads it (hub/server/firstlaunch.mjs).
 fs.writeFileSync(path.join(HOME, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'someone@example.com' } }));
@@ -455,4 +454,6 @@ try {
 if (failed) console.log(hubLog.split('\n').filter((l) => /sessions:|refused|error/i.test(l)).slice(-30).join('\n'));
 console.log(`pictures: ${pictures.join(', ')}`);
 console.log(failed ? `\n${failed} failed` : '\nall passed');
+// This run's folder: gone when every check passed, kept to look into when one failed.
+if (!failed) { try { fs.rmSync(WORK, { recursive: true, force: true }); } catch { /* left */ } } else console.log(`Its board kept in ${WORK}`);
 process.exit(failed ? 1 : 0);

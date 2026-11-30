@@ -46,6 +46,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { freePort, lanAddress, phoneEnv, phoneProxy } from '../../../hub/tools/as-phone.mjs';
 import { startDemoHub } from '../../desktop/tools/demo-hub.mjs';
+import { runDir } from './run-dir.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -53,15 +54,14 @@ const APP = path.resolve(HERE, '..');
 const REPO = path.resolve(APP, '..', '..');
 const HUBDIR = path.join(REPO, 'hub');
 const OUT = path.resolve(process.argv[2] || path.join(APP, '.tmp', 'restart-web-check'));
-// In the system's temp folder: a board whose data is there may take the phone stand-in (hub/server/testphone.mjs).
-const WORK = path.join(os.tmpdir(), 'ravenry-restart-web');
+// In a temp folder: a board whose data is there may take the phone stand-in (hub/server/testphone.mjs). This run's own,
+// short enough for ravenryd's socket (run-dir.mjs): two runs at once never share a board.
+const WORK = runDir('rvrw-');
 const BIN = path.resolve(process.env.RAVENRYD || path.join(REPO, 'daemon', 'ravenryd'));
 if (!fs.existsSync(BIN)) { console.error(`no ravenryd at ${BIN}; build it (daemon/README.md) or set RAVENRYD`); process.exit(1); }
 const pw = process.env.RAVENRY_PLAYWRIGHT ? await import(process.env.RAVENRY_PLAYWRIGHT) : createRequire(path.join(HUBDIR, 'package.json'))('playwright');
 const LAN = lanAddress();
 if (!LAN) { console.error('This check needs a private Wi-Fi address on this Mac (only named in the Host header; nothing listens there).'); process.exit(1); }
-fs.rmSync(WORK, { recursive: true, force: true });
-fs.mkdirSync(WORK, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
@@ -77,9 +77,7 @@ async function until(fn, ms = 15000, every = 100) {
 const ago = (m) => new Date(Date.now() - m * 60000).toISOString();
 
 // ---- the daemon and the stand-ins
-const SHORT = process.env.RAVENRY_SHORT_TMP || os.tmpdir();
-const RT = fs.mkdtempSync(path.join(SHORT, 'rvw-'));
-fs.chmodSync(RT, 0o700);
+const RT = runDir('rvw-');
 const DHOME = path.join(WORK, 'daemon-home');
 fs.mkdirSync(DHOME, { recursive: true });
 const DENV = { HOME: DHOME, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', SHELL: '/bin/sh', LANG: 'en_US.UTF-8', TERM: 'xterm-256color', RAVENRY_RUNTIME_DIR: RT, RAVENRY_STATE_DIR: path.join(WORK, 'daemon-state') };
@@ -316,4 +314,6 @@ try {
 }
 console.log(`pictures: ${pictures.join(', ')}`);
 console.log(failed ? `\n${failed} failed` : '\nall passed');
+// This run's folder: gone when every check passed, kept to look into when one failed.
+if (!failed) { try { fs.rmSync(WORK, { recursive: true, force: true }); } catch { /* left */ } } else console.log(`Its board kept in ${WORK}`);
 process.exit(failed ? 1 : 0);

@@ -25,7 +25,6 @@
 //   node tools/pickzoom-check.mjs [OUT]     (after node build.mjs; PICKZOOM_PICTURES=a:b:c:d)
 import { guardSpawns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import zlib from 'node:zlib';
@@ -33,6 +32,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { startDemoHub } from '../../desktop/tools/demo-hub.mjs';
+import { runDir } from './run-dir.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -48,8 +48,7 @@ fs.rmSync(WORK, { recursive: true, force: true });
 fs.mkdirSync(WORK, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const RT = fs.mkdtempSync(path.join(process.env.RAVENRY_SHORT_TMP || os.tmpdir(), 'rvz-'));
-fs.chmodSync(RT, 0o700);
+const RT = runDir('rvz-');
 const freePort = () => new Promise((r) => { const s = http.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 async function until(fn, ms = 15000, every = 200) {
   const end = Date.now() + ms;

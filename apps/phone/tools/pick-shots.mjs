@@ -32,6 +32,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { startDemoHub } from '../../desktop/tools/demo-hub.mjs';
+import { runDir } from './run-dir.mjs';
 
 guardSpawns();
 
@@ -56,9 +57,7 @@ fs.rmSync(WORK, { recursive: true, force: true });
 fs.mkdirSync(WORK, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SHORT = process.env.RAVENRY_SHORT_TMP || os.tmpdir();
-const RT = fs.mkdtempSync(path.join(SHORT, 'rvk-'));
-fs.chmodSync(RT, 0o700);
+const RT = runDir('rvk-');
 const freePort = () => new Promise((r) => { const s = http.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 async function until(fn, ms = 15000, every = 300) {
   const end = Date.now() + ms;

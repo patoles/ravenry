@@ -23,13 +23,15 @@ import { fileURLToPath } from 'node:url';
 import { lanAddress, phoneProxy } from '../../../hub/tools/as-phone.mjs';
 import { startDeskBoard, BIN, PICK } from './desk-board.mjs';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
+import { runDir } from './run-dir.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, '..');
 const REPO = path.resolve(APP, '..', '..');
 const OUT = path.resolve(process.argv[2] || path.join(APP, '.tmp', 'pick-words-check'));
-const WORK = path.join(os.tmpdir(), 'ravenry-pick-words');
+// A folder of this run's own, short enough for ravenryd's socket (run-dir.mjs): two runs at once never share a board.
+const WORK = runDir('rvpw-');
 const EN = JSON.parse(fs.readFileSync(path.join(REPO, 'shared', 'strings', 'en.json'), 'utf8'));
 const T = (k, v = {}) => String(EN[k]).replace(/\{(\w+)\}/g, (m, x) => (x in v ? String(v[x]) : m));
 const pw = process.env.RAVENRY_PLAYWRIGHT ? await import(process.env.RAVENRY_PLAYWRIGHT) : createRequire(path.join(REPO, 'hub', 'package.json'))('playwright');
@@ -159,4 +161,6 @@ try {
 }
 console.log(`\n${passed} passed, ${failed} failed. Pictures in ${OUT}:`);
 for (const f of pictures) console.log('  ' + f);
+// This run's folder: gone when every check passed, kept to look into when one failed.
+if (!failed) { try { fs.rmSync(WORK, { recursive: true, force: true }); } catch { /* left */ } } else console.log(`Its board kept in ${WORK}`);
 process.exit(failed ? 1 : 0);

@@ -18,11 +18,11 @@
 // opens a window.
 import { guardSpawns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { runDir } from './run-dir.mjs';
 import { freePort, phoneEnv } from '../../../hub/tools/as-phone.mjs';
 import { startDemoHub } from '../../desktop/tools/demo-hub.mjs';
 import { deskPrepare, deskPrompts, deskTyped, DESK_SESSIONS } from '../../macos/scripts/desk-fixture.mjs';
@@ -77,8 +77,8 @@ export const APPROVE = { command: 'true', why: 'Check the calendar builds' };
 export async function startDeskBoard(WORK) {
   fs.rmSync(WORK, { recursive: true, force: true });
   fs.mkdirSync(WORK, { recursive: true });
-  const RT = fs.mkdtempSync(path.join(process.env.RAVENRY_SHORT_TMP || os.tmpdir(), 'rvd-'));
-  fs.chmodSync(RT, 0o700);
+  // ravenryd's socket folder: short enough for its socket (run-dir.mjs).
+  const RT = runDir('rvd-');
   const DHOME = path.join(WORK, 'daemon-home');
   fs.mkdirSync(DHOME, { recursive: true });
   const DENV = { HOME: DHOME, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', SHELL: '/bin/sh', LANG: 'en_US.UTF-8', TERM: 'xterm-256color', RAVENRY_RUNTIME_DIR: RT, RAVENRY_STATE_DIR: path.join(WORK, 'daemon-state') };
@@ -336,7 +336,7 @@ export function writeLongTranscript(file, cwd, n = 4000) {
 
 // node tools/desk-board.mjs --hold [seconds]: the board up, its address and a summary of its Desk.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const WORK = path.join(os.tmpdir(), 'ravenry-desk-board');
+  const WORK = runDir('rvdb-');
   const b = await startDeskBoard(WORK);
   const st = await b.hub.state();
   const out = path.join(WORK, 'state.json');

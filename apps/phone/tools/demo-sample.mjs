@@ -16,13 +16,13 @@
 // on 127.0.0.1 and a port of its own.
 import { guardSpawns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { BOAT } from './boat-scene.mjs';
+import { runDir } from './run-dir.mjs';
 
 guardSpawns();
 
@@ -30,7 +30,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, '..');
 const REPO = path.resolve(APP, '..', '..');
 // Outside the repository: a project folder in it would be read as part of its git repository.
-const WORK = fs.mkdtempSync(path.join(process.env.RAVENRY_SHORT_TMP || os.tmpdir(), 'rv-sample-'));
+const WORK = runDir('rv-sample-');
 const OUT = path.join(APP, 'src', 'demo');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise((r) => { const s = http.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });

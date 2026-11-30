@@ -45,12 +45,12 @@
 // .tmp/demo/demo.json (the hub's url, its pid, the link).
 import { guardSpawns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startDemoHub } from '../../desktop/tools/demo-hub.mjs';
+import { runDir } from './run-dir.mjs';
 
 guardSpawns();
 
@@ -68,8 +68,7 @@ const BIN = path.resolve(process.env.RAVENRYD || path.join(REPO, 'daemon', 'rave
 if (!fs.existsSync(BIN)) { console.error(`no ravenryd at ${BIN}; build it (daemon/README.md) or set RAVENRYD`); process.exit(1); }
 fs.rmSync(WORK, { recursive: true, force: true });
 fs.mkdirSync(WORK, { recursive: true });
-const SHORT = process.env.RAVENRY_SHORT_TMP || os.tmpdir();
-const tmp = (p) => { const d = fs.mkdtempSync(path.join(SHORT, p)); fs.chmodSync(d, 0o700); return d; };
+const tmp = (p) => runDir(p);
 const RT = tmp('rvp-');
 const RR = tmp('rvq-');
 const freePort = () => new Promise((r) => { const s = http.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
