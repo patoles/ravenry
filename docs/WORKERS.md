@@ -621,6 +621,98 @@ failure handling (step 6: the stuck watchdog, the usage window, the quota and
 sign-in calls, the stream-changed fallback); Move to cards for a session
 started as a TUI.
 
+## Step 4, as built (2026-11-30)
+
+What step 4 is now, where it differs from the plan above, and why. The
+pictures: card A, permission A, steer A and trace A, the same as Claude
+Code's, with Codex's own words.
+
+- **Recorded first, with the person's own `codex`** (Codex 0.166.0, its own
+  login, three short turns on its default model): a command's approval, a
+  file change's approval and a refusal; words steered into a running turn;
+  a question (requestUserInput, in plan mode). Cleaned into
+  `hub/tools/fixtures/workers/codex-run*.jsonl`; the protocol's own schema
+  (`codex app-server generate-json-schema`, `generate-ts`) is what the
+  stand-in `hub/tools/fake-codex-app-server.mjs` speaks.
+- **The transport** (`hub/server/workercodex.mjs`, run inside the same
+  runner: `workerrun.mjs --assistant codex`): the person's own `codex
+  app-server --listen stdio://`, one per worker, never the shared daemon;
+  initialize, then thread/start in its folder (no approval policy or
+  sandbox of Ravenry's: the person's config decides, as in its terminal) or
+  thread/resume of its thread; the person's words as turn/start, or
+  turn/steer into a running turn with its id. Its items become the same
+  trace.jsonl lines, status.json and pane log as a Claude Code worker's
+  (a command as its shell's own words, `/bin/zsh -lc '...'` unwrapped; a
+  file change as the file it writes), so the Desk, the Trace and the calls
+  page draw it with no change. Its thread is Codex's to name: the hub takes
+  it from the runner's status once started.
+- **Approvals are the permission card A.** "Codex asks", Shell or File
+  change in its folder, the command or the file with its lines. Allow once
+  is accept. Allow for this session only where the request offers it
+  (measured: a command's request under on-request lists accept, a rule
+  for the person's own files and cancel, so no session line; a file
+  change's takes acceptForSession), worded "Allow `the command` for this
+  session" or "Allow its file changes for this session"; the runner keeps
+  it, so a later process of the same work (a takeover, a restart) answers
+  the same request itself. The rule kept in the person's files
+  (acceptWithExecpolicyAmendment) is never offered. No Edit: Codex runs a
+  command as it asked. Refuse is decline, else cancel (which ends the
+  turn); a reason goes to it as words, into the turn after a decline, as
+  the next turn after a cancel. Extra access (item/permissions) is allowed
+  for the turn or the session, or refused.
+- **Its questions** are ask cards, one at a time ("Codex asks", Question 1
+  of 2, each option with what it means, its own words only where it allows
+  them), the answers back together by question id. One that asks for a
+  secret (`isSecret`) is ravenry's secret card ("Codex needs a secret",
+  "Your secret goes to Codex and nowhere else"), typed on the Mac or in the
+  phone's app; its value goes to Codex and is never in status.json,
+  trace.jsonl, events.jsonl, the checkpoints, a log or the board's state
+  (the test greps them). Not answered: empty answers, and its reason as
+  words.
+- **Stop** is turn/interrupt on the running turn; **Stop and say this**
+  sends the words once the stopped turn has ended (Codex takes words sent
+  while a turn is active into that turn).
+- **Its plan's window** (account/rateLimits/read, then its updates; Claude
+  Code's rate_limit_event too) is on its session (`stream.usage`: percent,
+  window, plan, "2% of its 30-day limit") and shows on the Trace's head, on
+  the Mac beside the cards chip and on the phone on a line of its own under
+  the head (412 px is full already). Its context from its token usage.
+- **Open in terminal** runs `codex --no-daemon resume <thread>` in the same
+  pane (measured: `--no-daemon` parses before `resume` and after it), after
+  thread/unsubscribe and its app-server's end; **Back to cards** quits it
+  and resumes the thread on a new app-server.
+- **A model the account refuses** ("The 'gpt-5.4' model is not supported
+  when using Codex with a ChatGPT account.", measured on this Mac's config):
+  the same words again on the codexModel setting, else Codex's own default,
+  as a board call does (server/codexexec.mjs); one the hub knows refused is
+  not tried at all.
+- **Its hooks keep its pane.** The person's Codex hooks fire in its
+  app-server (measured: SessionStart, UserPromptSubmit, Stop, SessionEnd,
+  the thread's id as the session's), and Ravenry's events hook and
+  `ravenryd hook` took any app-server for the shared daemon and dropped the
+  pane. A worker's own (`--listen stdio://`) serves one client in its
+  pane's environment, so both now keep its pane
+  (`assistanthook.mjs` sharedAppServer, `hook.go` sharedAppServer).
+- **The setting** "Codex workers run on cards" (`workerCards.codex`), under
+  Claude Code's on the Mac (Settings, Hand-off, New sessions) and the phone
+  (Settings, Assistant), off until the person turns it on; with no Codex on
+  this Mac it stays off and says so. On, new work for a project that would
+  start Codex starts a Codex worker on cards. `POST /api/workers/start`
+  takes `assistant`.
+- **Tests:** `hub/tools/worker-codex-test.mjs` (the recorded runs replayed
+  through the transport, a refused model, then the board with the
+  stand-in), `apps/phone/tools/worker-codex-web-check.mjs`,
+  `apps/macos/scripts/workercheck.mjs --codex` (`--screen workers-codex`).
+
+Left for step 5 and later: OpenCode on `serve` and Antigravity CLI on ACP;
+Codex's MCP form requests (`mcpServer/elicitation/request`, answered with an
+error today, so Codex goes on without it); failure handling (step 6: the
+tested versions, the stuck watchdog, the usage window as a call when it is
+reached, the sign-in call, the stream-changed fallback); Move to cards for a
+session started as a TUI. A live run of a whole worker on the person's
+Codex through Ravenry's pane (the recordings drove the same app-server
+directly; the board tests use the stand-in).
+
 ## Files
 
 - `hub/server/workerrun.mjs` (new): the runner, one transport module per
