@@ -303,6 +303,13 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   check('now: nothing known: no line, never the title', n4.text === '' && n4.from === '', JSON.stringify(n4));
   const n5 = nl.nowOf(t1, 'Testing the detector on the strums… (41m 12s · esc to interrupt)', { now: NOW });
   check('now: a busy line that names a step, without its timer, its tool still under it', n5.text === 'Testing the detector on the strums' && n5.from === 'live' && n5.tool === 'Bump, package, stage and verify 0.1.85', JSON.stringify(n5));
+  // Its turn ended in the transcript while it still works (waiting for a background agent it started): its busy state
+  // began when the turn ended, not at its prompt 41 min before ("working 41 min" under a reply just written).
+  const tEnded = { ...t1, lastPromptAt: at(41), lastText: 'An agent is now working on the centring.', lastTextAt: at(2), lastTool: { name: 'Agent', what: 'Centring', id: 'a1' }, lastToolAt: at(2), lastToolDoneAt: at(2), lastTurnEndAt: at(2), lastActivityAt: at(2), inTurn: false };
+  const n6 = nl.nowOf(tEnded, 'Waiting for 1 background agent to finish', { now: NOW, since: at(41) });
+  check('now: a turn ended while it still works: since the turn\'s end, not its prompt', n6.since === at(2) && n6.at === at(2) && n6.text === 'Waiting for 1 background agent to finish', JSON.stringify(n6));
+  const n7 = nl.nowOf({ ...tEnded, lastQueuedAt: at(1) }, 'Waiting for 1 background agent to finish', { now: NOW, since: at(41) });
+  check('now: a message typed after that end: since it', n7.since === at(1), JSON.stringify(n7));
   check('now: a version or a file name does not end its sentence', nl.firstSentence('Bumped to 0.1.85 in app.log and **packaged** it. Next the notes.') === 'Bumped to 0.1.85 in app.log and packaged it.');
   // The board's and the phone's line for a working session: the same, never the title.
   const dw = describe({}, { transcript: t1, screen: { busyLine: 'Working' }, st: { state: 'working', since: at(106) } }, 'work', NOW);

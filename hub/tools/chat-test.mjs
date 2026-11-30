@@ -254,6 +254,14 @@ let picFile, picRefs;
   const reply = its[its.length - 2];
   check('reply while it works: the reply after his words, then the live item', kinds(its) === 'reply,you,steps,reply,live' && /^I'm building A, and an agent is now working/.test(reply.text) && its[its.length - 1].text === WAIT, kinds(its));
   check('reply while it works: its turn ended in the transcript, so nothing is the running turn\'s', !its.some((x) => x.running), JSON.stringify(its.map((x) => [x.kind, !!x.running])));
+  // Its bubble's "working N" counts from when it began waiting for the agent it started (the turn's end, 4 s after
+  // the agent's start), not from his words before it, even when the Desk still says so (the chat said "working 12
+  // min" under a reply written a minute before).
+  const ended = JSON.parse(FIX[15]).timestamp;
+  check('reply while it works: the bubble counts from the turn\'s end, not his words', JSON.parse(FIX[15]).subtype === 'turn_duration' && its[its.length - 1].since === ended, JSON.stringify({ since: its[its.length - 1].since, ended, asked }));
+  const later = new Date(Date.parse(ended) + 60000).toISOString();
+  const pl = chat.chatPage(fw, { running: true, since: later, live: { text: WAIT, at: null, tool: null, since: later } });
+  check('reply while it works: the Desk\'s start when it is later than the turn\'s end', !!pl && pl.items[pl.items.length - 1].since === later, JSON.stringify(pl && pl.items[pl.items.length - 1]));
   // The Desk's Now line only the reply's first words (no busy line to read): not said twice under it.
   const echo = chat.chatPage(fw, { running: true, since: asked, live: { text: 'I\'m building A, and an agent is now working on both of these.', at: null, tool: null, since: asked } });
   const el = echo && echo.items[echo.items.length - 1];
@@ -266,6 +274,7 @@ let picFile, picRefs;
   const qi = q ? q.items : [];
   check('reply in a turn not ended: shown, its steps marked as the running turn\'s', kinds(qi) === 'reply,you,steps,reply,live' && qi[2].running === true && !qi[3].running && /^I'm building A/.test(qi[3].text), JSON.stringify(qi.map((x) => [x.kind, !!x.running])));
   check('reply in a turn not ended: an earlier turn\'s items are never the running turn\'s', !qi[0].running && !qi[1].running);
+  check('reply in a turn not ended: the bubble counts from his words that began it', qi[qi.length - 1].since === asked, JSON.stringify(qi[qi.length - 1]));
   // Words that lead into a tool call still to be written (their message's stop_reason is tool_use) are no reply.
   const r = mk(SID(112));
   const lead = (text) => { const x = r.said(text); x.message.stop_reason = 'tool_use'; return x; };
