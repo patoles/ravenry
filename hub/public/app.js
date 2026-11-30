@@ -3,7 +3,7 @@
 
 import { KIND, glyphKey, rowModel, flowItems, statusWords, gateTiles } from './plan-view.js';
 import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gallery.js';
-import { fill, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
+import { fill, shown, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
 import { deskModel, deskHtml, chatHtml, chatPicksHtml, workedFor, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept } from './desk-view.js';
 import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
 import { talkRowHtml, talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab } from './talk-view.js';
@@ -23,8 +23,8 @@ const undash = (s) => (s.includes('\u2014') ? s
   .replace(/([,;:.!?])\uE000/g, '$1 ')
   .replace(/\uE000(?=[,;:.!?)])/g, '')
   .replace(/\uE000/g, ', ') : s);
-const escRaw = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const esc = (s) => escRaw(undash(String(s ?? '')));
+const escRaw = (s) => String(shown(s) ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = (s) => escRaw(undash(String(shown(s) ?? '')));
 // A terminal rule: a line drawn only of dashes or box lines, as wide as the
 // terminal (about 200 columns). It is one row clipped to its card, never
 // wrapped into rows of dashes or run out past the card's edge (a "Do you

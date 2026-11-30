@@ -12,8 +12,9 @@
 // and by apps/phone/tools/desk-web-check.mjs.
 
 import { tilesHtml, byLine, handCalls, sayRow, frozenChecks, checkingCard, backCalls, backLineHtml, countOf } from './proof-view.js';
+import { shown } from './sessions-view.js';
 
-export const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const esc = (s) => String(shown(s) ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const svg = (d, w = 16, extra = '') => `<svg class="ic" width="${w}" height="${w}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra}>${d}</svg>`;
 export const DI = {
@@ -240,7 +241,7 @@ const inline = (s) => esc(s)
  * links are made and no HTML of the text is kept.
  */
 export function md(text) {
-  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  const lines = String(shown(text) || '').replace(/\r\n?/g, '\n').split('\n');
   const out = [];
   let para = [];
   let list = null;
@@ -632,8 +633,11 @@ export function movingLine(x, o) {
   }
   const r = x.row;
   const right = [t('desk.forTime', { time: span(r.nowAt || r.since, o.now) || '' }), r.model && r.model.short].filter(Boolean).join(' · ');
-  return `<button class="dk-mv" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(r.title)}</span><span class="l3">${tagOf(t('desk.sessionTag'), 'dash')}<span class="now work">${esc(r.now || t('desk.nowWorking'))}</span></span>${r.next ? `<span class="l3 you">${esc(t('desk.thenYou', { next: r.next }))}</span>` : ''}</span></button>`;
+  return `<button class="dk-mv" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(r.title)}</span><span class="l3">${tagOf(t('desk.sessionTag'), 'dash')}<span class="now work">${esc(r.now || t('desk.nowWorking'))}</span></span>${nextWords(r.next) ? `<span class="l3 you">${esc(t('desk.thenYou', { next: nextWords(r.next) }))}</span>` : ''}</span></button>`;
 }
+
+/** What a session said the person does next (`ravenry next`): the hub's row carries it as { text, at } (server/sessionnext.mjs view). */
+export const nextWords = (n) => (n && typeof n === 'object' ? n.text || '' : n || '');
 
 /** Waiting on others: the session (or project), since when, what it waits on. */
 export function waitLine(w, o) {

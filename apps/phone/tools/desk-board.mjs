@@ -90,7 +90,7 @@ export async function startDeskBoard(WORK) {
   const tl = talkStandIn(WORK);
   const hub = await startDemoHub({
     dir: path.join(WORK, 'board'), port: await freePort(), runtime: RT,
-    panes: ['paper-boat', 'garden-planner'], more: DESK_SESSIONS, prepare: (a) => { deskPrepare(a); traceLocal(a); },
+    panes: ['paper-boat', 'garden-planner'], more: DESK_SESSIONS, prepare: (a) => { deskPrepare(a); traceLocal(a); nextStep(a); },
     env: { MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: BIN, RAVENRY_STATE_DIR: path.join(WORK, 'hub-state'), RAVENRY_HUB_NAME: 'MacBook Pro', LANG: 'en_US.UTF-8', ...phoneEnv(standin), ...ck.env, ...tl.env },
   });
   // What the board types lands in the fake cmux (deskTyped); the sessions do not answer back, so each call stays as answered.
@@ -167,6 +167,20 @@ export function liveScreenText(rounds = LIVE_SCREEN.rounds) {
     out.push(i === rounds - 1 ? `⏺ ${LIVE_SCREEN.last} Notes at ${LIVE_SCREEN.url}.` : `⏺ Round ${i}: the hull tilts ${(i % 9) + 1} degrees more on the big wave, and the sail stays upright while it leans into the slope of the water.`, '');
   }
   return out.join('\n') + '\n';
+}
+
+// ---------------------------------------------------------------- a next step
+// chord-lab, working, said what the person does next with `ravenry next`
+// (hub/server/sessionnext.mjs, kept in next-steps.json by its surface): the
+// phone Desk's Working card says "Then you: " and these words (reported
+// 2026-11-30: "Then you: [object Object]", no check had set one). Said now,
+// after the last thing the person wrote to it, so the hub keeps it.
+export const NEXT_STEP = 'Play the four test chords into the mic';
+function nextStep({ HOME }) {
+  const s = DESK_SESSIONS.find((x) => x.id === 'chord-lab');
+  const MC = path.join(HOME, '.ravenry');
+  const sf = JSON.parse(fs.readFileSync(path.join(MC, 'events', s.sid + '.jsonl'), 'utf8').split('\n')[0]).surface_id;
+  fs.writeFileSync(path.join(MC, 'next-steps.json'), JSON.stringify({ version: 1, steps: { [sf]: { projectId: s.id, surfaceId: sf, text: NEXT_STEP, at: new Date().toISOString() } } }, null, 2) + '\n', { mode: 0o600 });
 }
 
 // ---------------------------------------------------------------- Trace's fixture

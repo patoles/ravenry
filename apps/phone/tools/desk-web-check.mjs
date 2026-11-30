@@ -145,7 +145,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { lanAddress, phoneProxy, phoneFetch } from '../../../hub/tools/as-phone.mjs';
-import { startDeskBoard, writeTraceFixture, writeLongTranscript, PICK, ASK, LIVE_SCREEN } from './desk-board.mjs';
+import { startDeskBoard, writeTraceFixture, writeLongTranscript, PICK, ASK, LIVE_SCREEN, NEXT_STEP } from './desk-board.mjs';
 import { landing } from '../src/landing.ts';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 import { talkChecks } from './desk-talk-check.mjs';
@@ -207,7 +207,34 @@ try {
 
   fs.mkdirSync(path.join(WORK, 'browser-home'), { recursive: true });
   browser = await pw.chromium.launch({ headless: true, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: path.join(WORK, 'browser-home'), TMPDIR: os.tmpdir(), LANG: 'en_US.UTF-8' }, ...(process.env.RAVENRY_CHROME ? { executablePath: process.env.RAVENRY_CHROME } : {}) });
-  const ctx = (w, h, more = {}) => browser.newContext({ proxy: phoneProxy(board.standin), viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark', ...more });
+  // Every page of every view this check opens (the Desk, a call alone, a chat, a Trace, a Live screen, a proof, Talk,
+  // the sheets) is watched for "[object Object]" in its words or its attributes (reported 2026-11-30: "Then you:
+  // [object Object]" on a Working card), and for the pages' own guard saying a hub object reached a place for words
+  // (sessions-view.js shown). Each is said on the console; `objSeen` keeps them for the check at the end.
+  const objSeen = [];
+  const OBJ_WATCH = () => {
+    let due = 0;
+    const said = new Set();
+    const look = () => {
+      due = 0;
+      const h = document.documentElement ? document.documentElement.innerHTML : '';
+      for (let i = h.indexOf('[object Object]'); i >= 0; i = h.indexOf('[object Object]', i + 1)) {
+        const near = h.slice(Math.max(0, i - 140), i + 15).replace(/\s+/g, ' ');
+        if (said.has(near)) continue;
+        said.add(near);
+        console.warn(`ravenry-check: [object Object] shown at ${location.hash || '/'}: ${near}`);
+      }
+    };
+    new MutationObserver(() => { if (!due) due = setTimeout(look, 120); }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+  };
+  const ctx = async (w, h, more = {}) => {
+    const c = await browser.newContext({ proxy: phoneProxy(board.standin), viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark', ...more });
+    await c.addInitScript(OBJ_WATCH);
+    c.on('console', (m) => { const x = m.text(); if (/^ravenry-check: \[object Object\]|^ravenry: an object where words go/.test(x) && !objSeen.includes(x)) objSeen.push(x); });
+    return c;
+  };
+  // A page's words and attributes now (or one view's, `root`): none says "[object Object]".
+  const noObject = (pg, root = null) => pg.evaluate((root) => { const h = (root ? document.querySelector(root) : document.documentElement).innerHTML; const i = h.indexOf('[object Object]'); return i < 0 ? null : h.slice(Math.max(0, i - 160), i + 15); }, root);
   const posts = [];
   // `ready`: what shows once the page is drawn (the Desk's cards and chips; a call alone: its card).
   const opened = async (w, h, hash = '#/desk', init = null, ready = null) => {
@@ -371,6 +398,30 @@ try {
   check('chips_say_the_counts', JSON.stringify(chips) === JSON.stringify([T('desk.nCalls', { n: nCalls }), T('pdesk.toAccept', { n: 1 }), T('pdesk.moving', { n: nMoving }), T('pdesk.waits', { n: st0.desk.waits.length })]), JSON.stringify(chips));
   const order = await p.evaluate(() => [...document.querySelectorAll('#dk [data-dk-card]')].map((e) => e.dataset.dkCard));
   check('every_call_has_its_card', order.length === nCalls && order.includes(`cp:${cpOf('pick').id}`) && order.includes(`gate:${gateWork.id}`) && order.includes(`s:${row('reel-maker').key}`), order.join(' '));
+  // ---------------------------------------------------------------- a working session's next step
+  // chord-lab said what the person does next (`ravenry next`, desk-board.mjs NEXT_STEP; the hub's row carries it as
+  // { text, at }): its Working card says "Then you: " and those words (reported: "Then you: [object Object]"), and
+  // nothing on the Desk, its chat or its Trace says "[object Object]".
+  {
+    const cl = row('chord-lab');
+    check('next_step_on_its_row', !!cl && cl.group === 'moving' && !!cl.next && cl.next.text === NEXT_STEP && !!Date.parse(cl.next.at), JSON.stringify(cl && { group: cl.group, next: cl.next }));
+    const youLine = await p.evaluate((k) => { const e = document.querySelector(`#dk .dk-mv[data-dk-key="${k}"] .l3.you`); return e ? e.innerText.trim() : null; }, `s:${cl.key}`);
+    check('working_card_then_you_its_words', youLine === T('desk.thenYou', { next: NEXT_STEP }), youLine);
+    const onDesk = await noObject(p);
+    check('desk_says_no_object_object', !onDesk, onDesk);
+    const { c: cn, p: pn } = await opened(412, 915);
+    await pn.evaluate((k) => document.querySelector(`#dk .dk-mv[data-dk-key="${k}"]`).scrollIntoView({ block: 'center' }), `s:${cl.key}`);
+    await sleep(200);
+    await pn.tap(`#dk .dk-mv[data-dk-key="s:${cl.key}"] .l2`);
+    const chatUp = await until(() => pn.evaluate(() => !document.getElementById('dk-chat').hidden && document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me').length > 0), 10000);
+    const inChat = await noObject(pn, '#dk-chat');
+    check('working_chat_says_no_object_object', !!chatUp && !inChat, inChat || `chat open ${!!chatUp}`);
+    await pn.evaluate((k) => { location.hash = `#/desk/trace/${encodeURIComponent(k)}`; }, cl.key);
+    const trUp = await until(() => pn.evaluate(() => !document.getElementById('dk-tr').hidden && document.querySelectorAll('#dk-tr .tr-c').length > 0), 10000);
+    const inTrace = await noObject(pn, '#dk-tr');
+    check('working_trace_says_no_object_object', !!trUp && !inTrace, inTrace || `trace open ${!!trUp}`);
+    await cn.close();
+  }
   // ---------------------------------------------------------------- the cards (the cards picture I, the reply box D)
   // Each call leads with its band: its kind in orange, its piece of work's progress (or "No piece of work"), how long
   // it waited ("new" under a minute), and the plan's steps as a bar, green done, orange the current one.
@@ -1871,6 +1922,9 @@ try {
     await c.close();
   }
   await c412.close();
+  // Every view this run opened, as it was drawn: none said "[object Object]", nor passed a hub object where words go.
+  await sleep(300);
+  check('no_view_says_object_object', !objSeen.length, objSeen.join('\n'));
 } catch (e) {
   check('ran_to_the_end', false, e.stack || e.message);
 } finally {

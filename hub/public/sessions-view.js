@@ -7,9 +7,24 @@
 // `phoneMove`); this only lays them out. Plain ES module, read by app.js and
 // by apps/phone/test/sessions.test.ts.
 
+/**
+ * What a value says where words go: a string or a number as it is; an object
+ * the hub sent ({ text, at } and the like) its `text`, never "[object
+ * Object]" (reported 2026-11-30: "Then you: [object Object]" on the phone
+ * Desk). An object here is a bug at the place that passed it, so it is said
+ * once on the console (apps/phone/tools/desk-web-check.mjs fails on it).
+ */
+const told = new Set();
+export function shown(v) {
+  if (v == null || typeof v !== 'object' || String(v) !== '[object Object]') return v;
+  const keys = Object.keys(v).join(',');
+  if (!told.has(keys)) { told.add(keys); try { console.warn(`ravenry: an object where words go ({${keys}})`); } catch { /* no console */ } }
+  return typeof v.text === 'string' ? v.text : '';
+}
+
 /** A shared string's {name} placeholders filled. */
 export function fill(tpl, vars = {}) {
-  return String(tpl == null ? '' : tpl).replace(/\{(\w+)\}/g, (m, k) => (k in vars && vars[k] != null ? String(vars[k]) : m));
+  return String(shown(tpl) ?? '').replace(/\{(\w+)\}/g, (m, k) => (k in vars && vars[k] != null ? String(shown(vars[k])) : m));
 }
 
 /** How many of the hub's folders New session lists before All projects. */
