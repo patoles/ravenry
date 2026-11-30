@@ -79,6 +79,7 @@ extension SelfTestBoard {
         case "offset": screenOffset()
         case "desk": screenDesk()
         case "workers": screenWorkers()
+        case "workers-codex": screenWorkersCodex()
         default: check("screen_known", false, name)
         }
         finish()

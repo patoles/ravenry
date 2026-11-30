@@ -269,6 +269,13 @@ extension SettingsWindow {
         let cardsBox = CheckRow(t("wc.label"), on: cards) { [weak self] v in self?.assistantChange(["workerCards": ["claude": v]], foot: "saved-cards") }
         controls["ho:cards"] = cardsBox
         out.append(row(t("wc.section"), [cardsBox], hint: cards ? t("wc.onHint") : t("wc.offHint")))
+        // "Codex workers run on cards" (phase 3 step 4), beside Claude Code's: off until the person turns it on; with no
+        // Codex on this Mac it stays off and says so.
+        let codexOn = (a["workerCards"] as? [String: Any])?["codex"] as? Bool ?? false
+        let codexHere = ((a["installed"] as? [String: Any])?["codex"] as? Bool) ?? true
+        let codexBox = CheckRow(t("wc.codexLabel"), on: codexOn, enabled: codexHere || codexOn) { [weak self] v in self?.assistantChange(["workerCards": ["codex": v]], foot: "saved-cards") }
+        controls["ho:cards:codex"] = codexBox
+        out.append(row("", [codexBox], hint: !codexHere && !codexOn ? t("wc.notInstalled", ["name": "Codex"]) : codexOn ? t("wc.onHint") : t("wc.offHint"), join: true))
         out.append(rootRow())
         out += repeatsRows()
 

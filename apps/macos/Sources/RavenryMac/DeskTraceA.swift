@@ -24,6 +24,8 @@ final class DeskTraceA: Box {
     private(set) var terminalTitle: String?
     private(set) var terminalPress: DeskPress?
     private(set) var hidePress: DeskPress?
+    /// Its plan's window in the head ("2% of its 30-day limit"), for the self-test.
+    private(set) var usageLabel: NSTextField?
     private let leftScroll = StackScroll(spacing: 0, insets: NSEdgeInsetsZero)
     private let logScroll = StackScroll(spacing: 3, insets: NSEdgeInsets(top: 16, left: 0, bottom: 16, right: 0))
     private let head = NSStackView()
@@ -61,7 +63,9 @@ final class DeskTraceA: Box {
 
     /// Draws it from the hub's answer (GET /api/desk/trace) and the tabs; `working`: a turn moves (asks before Open in terminal).
     func show(_ j: [String: Any], tabs: [TraceTab], cards: Bool) {
-        drawHead(tabs, cards: cards)
+        // Its plan's window, from its stream (Claude Code's rate limit, Codex's): "2% of its 30-day limit".
+        let usage = ((j["stream"] as? [String: Any])?["usage"] as? [String: Any])?["words"] as? String
+        drawHead(tabs, cards: cards, usage: usage)
         drawLeft(j)
         drawLog(j)
         needsLayout = true
@@ -69,7 +73,7 @@ final class DeskTraceA: Box {
 
     // MARK: the head
 
-    private func drawHead(_ tabs: [TraceTab], cards: Bool) {
+    private func drawHead(_ tabs: [TraceTab], cards: Bool, usage: String? = nil) {
         head.arrangedSubviews.forEach { head.removeArrangedSubview($0); $0.removeFromSuperview() }
         head.orientation = .horizontal
         head.alignment = .centerY
@@ -92,6 +96,12 @@ final class DeskTraceA: Box {
             head.addArrangedSubview(b)
         }
         head.addArrangedSubview(spring())
+        if let usage, !usage.isEmpty {
+            let u = fixedLabel(usage, Fonts.pt(13).withTabularDigits, "tx3")
+            u.setAccessibilityLabel(usage)
+            usageLabel = u
+            head.addArrangedSubview(u)
+        } else { usageLabel = nil }
         if cards {
             let words = fixedLabel(t("desk.traceCardsDrive"), Fonts.pt(13, .bold), "work")
             let chip = boxed(hstack([DeskMark("cards", "work", size: 13), words], spacing: 5), fill: "work-t", radius: 6, insets: NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 9))
@@ -183,6 +193,7 @@ final class DeskTraceA: Box {
             else if res["refused"] != nil { r = t("ptrace.youRefused") }
             else if let a = res["answered"] as? String { r = t("ptrace.youAnswered", ["answer": a]) }
             else if res["answered"] != nil { r = t("ptrace.youAnsweredPlain") }
+            else if res["secret"] != nil { r = t("ptrace.youSentSecret") }
             else if res["withdrawn"] != nil { r = t("ptrace.withdrawn"); col = "tx3" }
             else { r = t("ptrace.waitsForYou") }
             return (q ? "ask" : "shield", "wait", t("ptrace.asked", ["what": arg]), r, col, false)

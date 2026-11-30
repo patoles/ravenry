@@ -1459,7 +1459,8 @@ final class DeskView: Box {
         let pw = w["permission"] as? [String: Any]
         // Its own question too (an ask card it raised, or a pick when its options have previews): the same lead, with
         // the question's mark.
-        let qw = (kind == "ask" || kind == "pick") && cp["question"] is [String: Any] ? w["question"] as? [String: Any] : nil
+        // Codex's question that asks for a secret too: ravenry's secret card with its lead.
+        let qw = (kind == "ask" || kind == "pick" || kind == "secret") && cp["question"] is [String: Any] ? w["question"] as? [String: Any] : nil
         if let lw = kind == "permission" ? pw : qw {
             let lead = lw["lead"] as? String ?? ""
             head.said = lead

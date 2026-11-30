@@ -12,7 +12,12 @@
 // steered words reached the running turn, both answers went back together,
 // Stop interrupted and Stop and say this sent its words after.
 //
-//   node scripts/workercheck.mjs [OUT]       (after scripts/build.sh)
+// --codex (phase 3 step 4): a Codex worker instead, on its app-server (the
+// stand-in hub/tools/fake-codex-app-server.mjs), the self-test --screen
+// workers-codex (SelfTestWorkersCodex.swift): its permission card, its
+// question, Steer and Stop, its Trace with its plan's window, its setting.
+//
+//   node scripts/workercheck.mjs [--codex] [OUT]       (after scripts/build.sh)
 //   SIDETEST_APP=build/package-p3s1/release-test/Ravenry.app node scripts/workercheck.mjs [OUT]
 import { guardSpawns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
@@ -30,13 +35,15 @@ const { app: APP, exe: EXE } = testApp(process.env.SIDETEST_APP || path.join(MAC
 const RAVENRYD = path.join(APP, 'Contents', 'MacOS', 'ravenryd');
 fs.mkdirSync(path.join(REPO, 'hub', '.tmp'), { recursive: true });
 const T = fs.mkdtempSync(path.join(REPO, 'hub', '.tmp', 'workercheck-'));
-const OUT = path.resolve(process.argv[2] || path.join(T, 'out'));
+const CODEX = process.argv.includes('--codex');
+const OUT = path.resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) || path.join(T, 'out'));
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const checks = [];
 const add = (name, ok, detail = '') => checks.push({ name, ok: !!ok, detail });
 
-const B = await startWorkerBoard({ T, bin: RAVENRYD, env: { FAKE_STREAM_SLOW_MS: '90000' } });
+const B = await startWorkerBoard({ T, bin: RAVENRYD, env: { FAKE_STREAM_SLOW_MS: '90000', FAKE_CODEX_SLOW_MS: '90000', ...(CODEX ? { MC_CODEX: '1', MC_CODEX_HOME: path.join(T, 'codex-home'), MC_CODEX_BIN: path.join(T, 'bin', 'codex') } : {}) } });
+if (CODEX) await codexCheck();
 const started = B.cli(['work', 'start', '--stream', 'Chord']);
 add('workercheck_started_on_cards', started.code === 0, started.out);
 const paneId = (started.out.match(/in pane (p\w+)/) || [])[1];
@@ -110,3 +117,56 @@ for (const c of r.checks) console.log(`${c.ok ? 'pass' : 'FAIL'} ${c.name}${c.de
 console.log(`workercheck: ${r.checks.length} checks, ${r.failed} failed; pictures in ${OUT}`);
 if (!r.failed) { try { fs.rmSync(T, { recursive: true, force: true }); } catch { /* kept */ } }
 process.exit(r.failed ? 1 : 0);
+
+// ------------------------------------------------------------ --codex
+
+async function codexCheck() {
+  const w0 = await B.work();
+  const started = await B.post('/api/workers/start', { work: w0 && w0.id, assistant: 'codex' });
+  add('codex_started_on_cards', started.status === 200 && started.body && started.body.assistant === 'codex', JSON.stringify(started));
+  const sf = `ravenry:${started.body && started.body.pane}`;
+  await until(async () => (await B.cards()).some((c) => c.kind === 'permission' && c.state === 'open'), 20000);
+  const user = path.join(T, 'user');
+  fs.mkdirSync(user, { recursive: true });
+  fs.writeFileSync(path.join(user, '.zshrc'), "PROMPT='~ > '\n");
+  const result = path.join(OUT, 'sidetest.json');
+  fs.rmSync(result, { force: true });
+  const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: B.run, RAVENRY_STATE_DIR: path.join(T, 'app-state'), RAVENRY_DESKTOP_DATA: path.join(T, 'desktop'), RAVENRY_HUB_URL: B.base, RAVENRY_MAC_HUB_HOME: B.home };
+  const appRun = spawn(EXE, ['--offscreen', '--socket', B.sock, '--sidetest', result, '--screen', 'workers-codex'], { env, stdio: ['ignore', 'ignore', fs.openSync(path.join(T, 'app.log'), 'w')] });
+  let exited = false;
+  appRun.on('exit', () => { exited = true; });
+  const idle = () => until(async () => { const w = await B.work(); return w && w.stream && !w.stream.working ? w : null; }, 20000);
+  let said = '';
+  const t0 = Date.now();
+  while (!exited && Date.now() - t0 < 600000) {
+    let note = '';
+    try { note = fs.readFileSync(`${result}.workers`, 'utf8'); } catch { /* not yet */ }
+    if (note !== said) {
+      said = note;
+      if (note === 'allowed') { await idle(); await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'ask me twice which tests' }); }
+      // A turn with your answer in it, then the tests slowly: the self-test steers it, reads its Trace, stops it.
+      if (note === 'answered') {
+        await idle();
+        const n0 = (await B.cards()).filter((c) => c.kind === 'permission').length;
+        await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'Check the probe, then run the tests slowly' });
+        const pc = await until(async () => (await B.cards()).filter((c) => c.kind === 'permission').length > n0 && (await B.cards()).find((c) => c.kind === 'permission' && c.state === 'open'), 20000);
+        if (pc) await B.post('/api/checkpoints/answer', { id: pc.id, approve: true, allow: 'once', by: 'phone' });
+      }
+    }
+    await sleep(100);
+  }
+  if (!exited) appRun.kill();
+  let r = null;
+  try { r = JSON.parse(fs.readFileSync(result, 'utf8')); } catch { console.log(`workercheck --codex: no result; see ${path.join(T, 'app.log')}`); B.stop(); process.exit(1); }
+  const clog = B.clog();
+  add('codex_allow_once_reached_codex', clog.some((x) => x.got && x.got.result && x.got.result.decision === 'accept') && fs.readFileSync(path.join(B.proj, 'probe.txt'), 'utf8').trim() === 'ravenry-probe');
+  add('codex_question_answers_went_back_together', clog.some((x) => x.got && x.got.result && x.got.result.answers && JSON.stringify(x.got.result.answers) === JSON.stringify({ suite: { answers: ['e2e'] }, branch: { answers: ['dev'] } })), JSON.stringify(clog.filter((x) => x.got && x.got.result && x.got.result.answers)));
+  add('codex_steer_reached_the_running_turn', clog.some((x) => x.got && x.got.method === 'turn/steer' && x.got.params.input[0].text === 'Skip the low E strums' && x.got.params.expectedTurnId));
+  add('codex_stop_interrupted_its_turn', clog.some((x) => x.got && x.got.method === 'turn/interrupt'));
+  B.stop();
+  for (const c of checks) { r.checks.push(c); if (!c.ok) r.failed++; }
+  for (const c of r.checks) console.log(`${c.ok ? 'pass' : 'FAIL'} ${c.name}${c.detail && !c.ok ? ': ' + String(c.detail).replace(/\n/g, '\\n').slice(0, 600) : ''}`);
+  console.log(`workercheck --codex: ${r.checks.length} checks, ${r.failed} failed; pictures in ${OUT}`);
+  if (!r.failed) { try { fs.rmSync(T, { recursive: true, force: true }); } catch { /* kept */ } }
+  process.exit(r.failed ? 1 : 0);
+}
