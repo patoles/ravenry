@@ -27,6 +27,8 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.PathParser
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import kotlin.math.exp
 import kotlin.math.hypot
@@ -94,9 +96,29 @@ class InkLaunch private constructor(
         val mark = o.optBoolean("mark", true)
         Log.i(TAG, "board ready at ${SystemClock.uptimeMillis() - start} ms${if (mark) "" else " (its bar has no mark: no flight)"}")
         endWatch(if (mark) "the board drew" else "the board drew, no mark")
-        val sh = shader
-        if (sh != null && sh.running) { hold?.settle(); if (mark) landShader(sh, o) else sh.finish("no mark"); return }
-        if (splashDone) exit()
+        hold?.settle()
+        // The page says its bar is laid out; the WebView may not have that frame to draw yet (a new WebView, or one
+        // brought back, composites its first frame well after: 1.6 s of the window's colour on the emulator once the
+        // hold had gone on the page's word). The hold goes when the board's frame is there to draw.
+        whenDrawn {
+            val sh = shader
+            if (sh != null && sh.running) { if (mark) landShader(sh, o) else sh.finish("no mark"); return@whenDrawn }
+            if (splashDone) exit()
+        }
+    }
+
+    /** True while the hold is over the board (the launch, or a return to a board that must load again). */
+    val holding: Boolean get() = hold != null
+
+    /** Runs [go] once the WebView has the page's frame of now to draw (its visual state), or after DRAWN_MS at most. */
+    private fun whenDrawn(go: () -> Unit) {
+        var done = false
+        val asked = SystemClock.uptimeMillis()
+        val once = Runnable { if (!done) { done = true; go() } }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.VISUAL_STATE_CALLBACK)) {
+            WebViewCompat.postVisualStateCallback(web, asked) { if (!done) Log.i(TAG, "the board's frame there to draw ${SystemClock.uptimeMillis() - asked} ms after its word"); once.run() }
+            web.postDelayed({ if (!done) Log.i(TAG, "no frame from the board ${DRAWN_MS} ms after its word: on all the same"); once.run() }, DRAWN_MS)
+        } else once.run()
     }
 
     /** The 12 s watch while the hold says "Reaching your Mac..." (armed again on Try again and when the Mac answers again). */
@@ -236,6 +258,8 @@ class InkLaunch private constructor(
         const val TAG = "RavenryInk"
         /** How long the hold says "Reaching your Mac..." before the board as it is, or why the Mac did not answer. */
         const val GIVE_UP_MS = 12_000L
+        /** The longest the hold waits, once the page said its bar drew, for the WebView to have that frame (whenDrawn). */
+        const val DRAWN_MS = 3_000L
         const val GC_X = 50.5f
         const val GC_Y = 58.5f
         /** dp per mark unit in the 288 dp splash icon (tools/ink-avd.mjs S). */
@@ -265,6 +289,20 @@ class InkLaunch private constructor(
 
         /** Another screen of the app came first (pairing): the board after it is no launch. */
         fun markWarm() { coldDone = true; afterPairing = true }
+
+        /**
+         * Back in front over a board that is not there to draw (its renderer ended in the background, or it gave no
+         * frame on the way back): the still mark from this frame on, as a warm start holds it, "Reaching your Mac..."
+         * after 1.4 s, until the board has drawn (ready: the page's word after a reload, or its frame at last), then
+         * the same 150 ms fade. Never the window's colour alone, or black, in its place.
+         */
+        fun cover(activity: Activity, web: WebView, retry: () -> Unit, why: () -> String, pairAgain: () -> Unit = {}, macUp: () -> Boolean = { false }): InkLaunch {
+            val ink = InkLaunch(activity, web, retry, why, pairAgain, macUp, SystemClock.uptimeMillis(), warm = true)
+            Log.i(TAG, "back to a board that is not there: the still mark until the board has drawn")
+            ink.attach(-1f, -1f, 288 * activity.resources.displayMetrics.density)
+            ink.splashEnded()
+            return ink
+        }
 
         /**
          * Before the activity's first frame. Returns the launch on a cold start,
@@ -378,7 +416,7 @@ private class HoldView(context: Context, var cx: Float, var cy: Float, iconPx: F
     fun holding() { if (!settled && isAttachedToWindow) { words.animate().alpha(1f).setDuration(300).start(); Log.i(InkLaunch.TAG, "hold words at ${SystemClock.uptimeMillis() - start} ms") } }
     fun paintHold() { painting = true; isClickable = true; invalidate() }
     /** The board is there: no "Reaching your Mac..." any more. */
-    fun settle() { settled = true; words.animate().cancel(); words.alpha = 0f }
+    fun settle() { settled = true; words.animate().cancel(); words.animate().alpha(0f).setDuration(120).start() }
     /** Android 13+ with the shader too slow: today's hold from here (the words after 1.4 s from the launch, as today). */
     fun today() {
         painting = true; isClickable = true; wordsOnHold = false; invalidate()

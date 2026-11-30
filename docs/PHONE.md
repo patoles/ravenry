@@ -719,6 +719,39 @@ emulator with 150 ms of network latency: Don't keep activities, 0.1.43 had
 500 ms of empty window, now the mark for 350 ms and the board at 415 ms;
 density and size changes keep the board (no reload).
 
+Coming back to a board whose page is gone is never a black screen either
+(2026-11-30, the Android app from the connection's notification: "Opening
+the mobile app stays on a black screen for around 5 seconds before showing
+the app"). The app's process lived, but Android had ended the WebView's
+renderer in the background; the app heard of it only on the way back (its
+process frozen meanwhile), and the WebView showed no page, with nothing over
+it, until a new renderer had loaded the board. Now, on Android:
+
+- Every way back (the launcher, the recents, a notification) holds the
+  window's frames until the WebView has the board's frame to draw (its
+  visual state, tens of ms when the board is there), so Android's own
+  picture of the app stays on the screen meanwhile. Past 300 ms with no
+  frame, the launch's hold (the still mark, "Reaching your Mac..." after
+  1.4 s) until the board has drawn; 2 s more with nothing, the page is
+  loaded again.
+- A renderer that is gone (`onRenderProcessGone`) puts the hold over the
+  window first, then rebuilds the activity, whose warm start holds the same
+  still mark from its first frame.
+- Any hold (the launch's, a warm start's, a way back's) goes only once the
+  WebView has the board's frame to draw, not on the page's word alone (a new
+  WebView composited its first frame 1.6 s after the page said its bar drew:
+  that long of the window's colour after the hold had gone).
+
+`phone-e2e.mjs --renderer-only` ends the app's renderer in the background
+(the app running, and the app frozen as a phone's freezer holds it), dark
+and light, brings the app back as the notification does and films it: no
+blank window over 0.5 s, the hold, then the board. On 0.1.112 the frozen
+case showed 733 ms of black and the running one 1.6 s of the light window.
+`--first-frame-only` films every kind of start from the launcher's icon (a
+first start after an install over the app, a force-stop, the process ended
+in the background, a warm start), dark and light: the first frame with more
+than the window's colour within 1 s of the tap.
+
 The launch never stays on "Reaching your Mac..." (2026-11-30, the Android
 app: "sometimes when opening it stays stuck on Reaching your mac. Killing
 and reopening loads properly"). Only the home bars (Projects, the Desk) have

@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.util.Log
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
@@ -275,7 +276,20 @@ class MainActivity : FragmentActivity() {
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                recreate(); return true
+                // The page is gone with its renderer (Android ended it in the background, or it crashed): the activity
+                // again, whose warm start holds the still mark until the board has drawn. Heard as the app comes back
+                // (its process was frozen meanwhile), this window would show the page that is gone until then: the
+                // hold over it first, the same still mark in the same place.
+                Log.i(InkLaunch.TAG, "the board's renderer is gone (${if (detail.didCrash()) "it crashed" else "Android ended it"}): the activity again")
+                if (isFinishing || isDestroyed) return true
+                if (!stopped && ink?.holding != true) ink = InkLaunch.cover(this@MainActivity, web, retry = { conn.reconnect() }, why = { Hub.get(this@MainActivity)?.let { reachOf(it.allHosts, null).words } ?: getString(R.string.mac_no_answer) }, pairAgain = { pairAgain() }, macUp = { conn.state == "up" })
+                // The way back's wait for a frame ends here: the hold is what to draw now.
+                if (!stopped) openGate?.invoke()
+                var again = false
+                val go = Runnable { if (!again && !isFinishing && !isDestroyed) { again = true; recreate() } }
+                // Once the hold has drawn (two frames), or at once in the background (no frames there).
+                if (stopped) go.run() else { box.postOnAnimation { box.postOnAnimation(go) }; main.postDelayed(go, 150) }
+                return true
             }
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -360,6 +374,58 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         if (::web.isInitialized && !demo) conn.start()
+        if (stopped && ::web.isInitialized && !demo) guardReturn()
+        stopped = false
+    }
+
+    /** Stopped since its last start: the next start is a way back (from the launcher, the recents, a notification). */
+    private var stopped = false
+    /** Holding this window's frames on the way back until the board has one to draw (guardReturn); called, it lets them go. */
+    private var openGate: (() -> Unit)? = null
+
+    /**
+     * Back in front with the board's page there or not (docs/PHONE.md, The launch). Android may have ended the
+     * WebView's renderer in the background, and the app hears of it only on the way back when its process was
+     * frozen (2026-11-30, the Android app from the connection's notification: "Opening the mobile app stays on a
+     * black screen for around 5 seconds before showing the app": the page gone, nothing over it). This window
+     * draws nothing until the WebView has the board's frame to draw (its visual state: tens of ms when the board
+     * is there), so what is on the screen meanwhile is Android's own picture of the app; past RETURN_MS with no
+     * frame, the launch's hold (the still mark, its words after 1.4 s) until the board has drawn, the page loaded
+     * again when it still gives nothing. A renderer that is gone (onRenderProcessGone) rebuilds the activity,
+     * whose warm start holds the still mark from its first frame.
+     */
+    private fun guardReturn() {
+        if (openGate != null || ink?.holding == true) return
+        val asked = SystemClock.uptimeMillis()
+        var open = false
+        val gate = ViewTreeObserver.OnPreDrawListener { open }
+        box.viewTreeObserver.addOnPreDrawListener(gate)
+        fun release() {
+            if (open) return
+            open = true
+            openGate = null
+            if (box.viewTreeObserver.isAlive) box.viewTreeObserver.removeOnPreDrawListener(gate)
+            box.invalidate()
+        }
+        openGate = { release() }
+        var drawn = false
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.VISUAL_STATE_CALLBACK)) {
+            WebViewCompat.postVisualStateCallback(web, asked) {
+                drawn = true
+                val ms = SystemClock.uptimeMillis() - asked
+                if (!open) { Log.i(InkLaunch.TAG, "back: the board's frame there to draw at $ms ms"); release() }
+                // Late, under the hold: the board is there after all.
+                else ink?.takeIf { it.holding }?.let { Log.i(InkLaunch.TAG, "back: the board's frame at $ms ms, under the hold"); it.ready(JSONObject().put("mark", false)) }
+            }
+        } else { release(); return }
+        main.postDelayed({
+            if (open || drawn || isFinishing || isDestroyed) return@postDelayed
+            Log.i(InkLaunch.TAG, "back: no frame from the board in $RETURN_MS ms: the hold")
+            if (ink?.holding != true) ink = InkLaunch.cover(this, web, retry = { conn.reconnect() }, why = { Hub.get(this)?.let { reachOf(it.allHosts, null).words } ?: getString(R.string.mac_no_answer) }, pairAgain = { pairAgain() }, macUp = { conn.state == "up" })
+            release()
+            // Still nothing a while on (a page that went with its renderer, unheard of): the page loaded again, which says when it drew.
+            main.postDelayed({ if (!drawn && !isFinishing && !isDestroyed && ink?.holding == true) { Log.i(InkLaunch.TAG, "back: still no frame from the board: the page again"); web.reload() } }, RELOAD_MS)
+        }, RETURN_MS)
     }
 
     // Back in front (from Android's notification settings too): the board's
@@ -373,6 +439,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         conn.stop()
+        stopped = true
         super.onStop()
     }
 
@@ -1010,6 +1077,10 @@ class MainActivity : FragmentActivity() {
         const val HOST = "appassets.androidplatform.net"
         /** How long an alert the page was sent stays for a hello (a page loading as it was tapped). */
         private const val PENDING_MS = 30_000L
+        /** On the way back, how long this window waits for the board's frame before the hold covers it (guardReturn). */
+        private const val RETURN_MS = 300L
+        /** Then how long the hold waits for a frame before the page is loaded again. */
+        private const val RELOAD_MS = 2_000L
         /** Opens the demo (PairActivity's "Try the demo"); ignored once a Mac is paired. */
         const val EXTRA_DEMO = "dev.ravenry.app.DEMO"
         const val ORIGIN = "https://$HOST"
