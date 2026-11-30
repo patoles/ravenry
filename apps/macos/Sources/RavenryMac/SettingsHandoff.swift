@@ -263,13 +263,19 @@ extension SettingsWindow {
         }
         controls["ho:model"] = model
         out.append(row(t("ho.codexModel"), [model], hint: t("ho.codexModelHint")))
+        // "Claude Code workers run on cards" (docs/WORKERS.md section 10): off until the person turns it on; on, new work
+        // from the Desk, Talk or a plan starts a worker on cards instead of a terminal session.
+        let cards = (a["workerCards"] as? [String: Any])?["claude"] as? Bool ?? false
+        let cardsBox = CheckRow(t("wc.label"), on: cards) { [weak self] v in self?.assistantChange(["workerCards": ["claude": v]], foot: "saved-cards") }
+        controls["ho:cards"] = cardsBox
+        out.append(row(t("wc.section"), [cardsBox], hint: cards ? t("wc.onHint") : t("wc.offHint")))
         out.append(rootRow())
         out += repeatsRows()
 
         // The foot: what the last change did.
         let foot: NSView
         switch ho.foot {
-        case "saved", "saved-as", "saved-model", "saved-root":
+        case "saved", "saved-as", "saved-model", "saved-root", "saved-cards":
             let words = ho.foot == "saved" ? t("ho.saved") : ho.foot == "saved-as" && fallback == nil ? t("ho.savedAs", ["name": Assistants.name(startWith)]) : t("ho.savedPlain")
             foot = hstack([symbol("checkmark", "ok", 11), label(words, Fonts.pt(12), "ok")], spacing: 6)
         case "error": foot = wrap(t("ho.notSaved", ["why": ho.err]), Fonts.pt(12), "bad")

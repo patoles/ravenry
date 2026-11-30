@@ -54,7 +54,7 @@ let exited = false;
 appRun.on('exit', () => { exited = true; });
 let said = '';
 const t0 = Date.now();
-while (!exited && Date.now() - t0 < 420000) {
+while (!exited && Date.now() - t0 < 600000) {
   let note = '';
   try { note = fs.readFileSync(`${result}.workers`, 'utf8'); } catch { /* not yet */ }
   if (note !== said) {
@@ -65,6 +65,27 @@ while (!exited && Date.now() - t0 < 420000) {
     if (note === 'back to cards') { await until(async () => { const w = await B.work(); return w && w.stream && !w.stream.working ? w : null; }, 20000); await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'ask me twice which tests' }); }
     if (note === 'answered') { await until(async () => { const w = await B.work(); return w && w.stream && !w.stream.working ? w : null; }, 20000); await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'run the tests slowly again' }); }
     if (note === 'stopped') { await until(async () => { const w = await B.work(); return w && w.stream && !w.stream.working ? w : null; }, 20000); await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'run the tests slowly once more' }); }
+    // Step 3: a turn with your answer and a steer in it, for the Mac's Trace: the probe (allowed here), then the tests
+    // slowly, steered; the self-test is told once it runs.
+    if (note === 'stopped and said') {
+      await until(async () => { const w = await B.work(); return w && w.stream && !w.stream.working ? w : null; }, 20000);
+      const n0 = (await B.cards()).filter((c) => c.kind === 'permission').length;
+      await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'Check the probe, then run the tests slowly' });
+      const pc = await until(async () => (await B.cards()).filter((c) => c.kind === 'permission').length > n0 && (await B.cards()).find((c) => c.kind === 'permission' && c.state === 'open'), 20000);
+      if (pc) await B.post('/api/checkpoints/answer', { id: pc.id, approve: true, allow: 'once', by: 'phone' });
+      await until(async () => { const w = await B.work(); return w && w.stream && w.stream.working && /^Running npm test/.test((w.stream.now || {}).text || '') ? w : null; }, 20000);
+      const st = await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'Skip the low E strums, that recording clips' });
+      add('workercheck_trace_turn_steered', st.status === 200 && st.body && st.body.steered === true, JSON.stringify(st));
+      await sleep(4000);
+      fs.writeFileSync(`${result}.script`, 'trace ready');
+    }
+    // Step 3: its question whose options have previews, once its turn is stopped.
+    if (note === 'trace shown') {
+      const w0 = await B.work();
+      await B.post('/api/workers/stop', { work: w0 && w0.id });
+      await until(async () => { const w = await B.work(); return w && w.stream && !w.stream.working ? w : null; }, 30000);
+      await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'ask with previews which readout' });
+    }
   }
   await sleep(100);
 }
@@ -80,6 +101,8 @@ add('workercheck_steer_reached_the_running_turn', flog.some((x) => x.steered ===
 add('workercheck_question_answers_went_back_together', flog.some((x) => x.answered && x.answered['Which tests should run first?'] === 'smoke' && x.answered['Which branch should they run on?'] === 'dev'), JSON.stringify(flog.filter((x) => x.answered)));
 add('workercheck_stop_interrupted_its_turn', flog.filter((x) => x.got && x.got.type === 'control_request' && x.got.request.subtype === 'interrupt').length >= 3);
 add('workercheck_stop_and_say_this_sent_the_words_after', flog.some((x) => x.got && x.got.type === 'user' && x.got.message.content === 'Say pineapple') && !flog.some((x) => x.steered === 'Say pineapple'));
+// Step 3: the preview pick, picked on the Desk, went back as its answer.
+add('workercheck_preview_pick_answer_went_back', flog.some((x) => x.answered && x.answered['Which chord readout?'] === 'Diagram'), JSON.stringify(flog.filter((x) => x.answered)));
 add('workercheck_back_to_cards_resumed_the_stream', flog.filter((x) => x.mode === 'print').length >= 2 && flog.filter((x) => x.mode === 'print')[1].argv.includes('--resume'));
 B.stop();
 for (const c of checks) { r.checks.push(c); if (!c.ok) r.failed++; }

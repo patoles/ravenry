@@ -208,6 +208,62 @@ extension SelfTestBoard {
         check("workers_stop_and_say", wait(15) { d.log.contains("stop and say \(skey): Say pineapple") && d.log.contains("stopped worker \(skey)") }, d.log.suffix(3).joined(separator: " | "))
         note("stopped and said")
         settle(2)
+
+        // Step 3: the Mac's Trace (the trace picture A). The script runs a turn with your answer and a steer in it (the
+        // probe allowed, then the tests slowly, steered) and says so; the folded Trace bar, pressed with its piece of
+        // work selected, opens in place: what it did this turn beside its live log, the cards chip, Open in terminal, Hide.
+        let script = { (try? String(contentsOfFile: self.out + ".script", encoding: .utf8)) ?? "" }
+        say("workers_trace_turn")
+        check("workers_trace_turn", wait(90) { script() == "trace ready" }, script())
+        d.select(work: w?.id)
+        settle(0.6)
+        d.rows["trace"]?.press()
+        say("workers_trace_opens")
+        check("workers_trace_opens", wait(8) { d.traceA != nil && d.traceAWork == w?.id } && d.log.contains("trace open \(w?.id ?? "")"), d.log.suffix(3).joined(separator: " | "))
+        let ta = d.traceA
+        check("workers_trace_this_turn", wait(10) { (ta?.leftRows ?? []).contains { $0.hasPrefix("Asked: echo ravenry-probe") && $0.hasSuffix(t("ptrace.youAllowed")) } && (ta?.leftRows ?? []).contains { $0.hasPrefix("You steered: \"Skip the low E strums") } && (ta?.leftRows ?? []).contains { $0.hasPrefix("npm test -- --watch=false") } }, (ta?.leftRows ?? []).joined(separator: " | "))
+        check("workers_trace_turn_count", (ta?.turnWords ?? "").hasPrefix("this turn · "), ta?.turnWords ?? "-")
+        check("workers_trace_live_log", ["You", "Run", "Said", "Asks"].allSatisfy { k in (ta?.logLines ?? []).contains { $0.contains(" \(k) ") } } && (ta?.logLines ?? []).contains { $0.contains("Steered: \"Skip the low E strums") } && (ta?.logLines ?? []).contains { $0.contains(" Run npm test -- --watch=false  running ") },
+              (ta?.logLines.suffix(6) ?? []).joined(separator: " | "))
+        check("workers_trace_head", ta?.terminalTitle == t("desk.openInTerminal") && ta?.terminalPress != nil && findLabel(ta ?? d) { $0 == t("desk.traceCardsDrive") } && findLabel(ta ?? d) { $0 == "chord-lab" })
+        deskShot("mac-trace.png")
+        ta?.hidePress?.onPress?()
+        check("workers_trace_hide", wait(4) { d.traceA == nil } && d.log.contains("trace hidden"))
+        note("trace shown")
+
+        // Step 3: its question whose options have previews (the script asks it): a pick card with its own lead, the
+        // previews as pictures, picked by its row.
+        let openPick = { hub.state?.checkpoints.first { ($0["kind"] as? String) == "pick" && ($0["state"] as? String) == "open" && $0["question"] != nil } }
+        say("workers_preview_pick_at_hub")
+        check("workers_preview_pick_at_hub", wait(40) { openPick() != nil })
+        let pk = openPick()?["id"] as? String ?? ""
+        board.render(force: true)
+        settle(0.5)
+        check("workers_preview_pick_rows", wait(8) { (0..<3).allSatisfy { d.buttons["call:\(pk):pick:\($0)"] != nil } }, d.buttons.keys.filter { $0.hasPrefix("call:") }.sorted().joined(separator: " "))
+        check("workers_preview_pick_lead_purple", findLabel(d) { $0 == "Claude Code asks" } && labelColor(d, "Claude Code asks") == "wait")
+        check("workers_preview_pick_question_and_own", findLabel(d) { $0 == "Which chord readout?" } && findLabel(d) { $0.hasPrefix("Its own question. Claude Code reads your answer") })
+        check("workers_preview_pick_pictures", wait(20) { (0..<3).allSatisfy { d.tiles["call:\(pk):\($0)"]?.image != nil } }, "\((0..<3).map { d.tiles["call:\(pk):\($0)"]?.image != nil })")
+        if let tl = d.tiles["call:\(pk):0"] { _ = scrollIntoView(tl) }
+        settle(0.5)
+        deskShot("mac-preview-pick.png")
+        if let b = d.buttons["call:\(pk):pick:1"] { pressDesk(b) }
+        say("workers_preview_picked")
+        check("workers_preview_picked", wait(15) { openPick() == nil }, d.log.suffix(3).joined(separator: " | "))
+        note("picked")
+
+        // Step 3: the setting, "Claude Code workers run on cards", in Settings (Hand-off, New sessions): off, then on.
+        let sw = board.settings
+        sw.pick("handoff")
+        settle(0.8)
+        let cardsOn = { ((self.hubGet("/api/settings/assistant")["workerCards"] as? [String: Any])?["claude"] as? Bool) ?? false }
+        say("workers_setting_row")
+        check("workers_setting_row", wait(8) { sw.controls["ho:cards"] != nil } && shows(sw.window.contentView!, t("wc.label")) && shows(sw.window.contentView!, t("wc.offHint")) && !cardsOn(), texts(sw.window.contentView!).suffix(8).joined(separator: " | "))
+        settingsPictures("workers-cards-setting", widths: false)
+        (sw.controls["ho:cards"] as? CheckRow)?.press()
+        check("workers_setting_on", wait(6) { cardsOn() } && wait(4) { shows(sw.window.contentView!, t("wc.onHint")) })
+        settingsPictures("workers-cards-setting-on", widths: false)
+        (sw.controls["ho:cards"] as? CheckRow)?.press()
+        check("workers_setting_off_again", wait(6) { !cardsOn() })
         pictures("workers")
     }
 

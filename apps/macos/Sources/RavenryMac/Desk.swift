@@ -545,6 +545,90 @@ final class DeskView: Box {
     let nav = StackScroll(spacing: 18, insets: NSEdgeInsetsZero)
     let main = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0))
     private let traceBar = DeskPress(fill: "term-bg", ring: "sheet-ring", radius: 16)
+    /// Trace for a worker on cards, opened in place of the folded bar (DeskTraceA.swift, the trace picture A), and the
+    /// piece of work it shows (read by the self-test).
+    private(set) var traceA: DeskTraceA?
+    private(set) var traceAWork: String?
+    private var traceTimer: Timer?
+    private var traceAData: [String: Any]?
+
+    /// Whether a piece of work runs on cards now (its stream says the cards drive it).
+    static func onCards(_ w: HubWork) -> Bool { let s = w.raw["stream"] as? [String: Any]; return (s?["drive"] as? String) == "cards" && !(s?["died"] as? Bool ?? false) }
+
+    /// Trace for a worker on cards (the trace picture A): opened in place of the folded bar, read every 1.5 s.
+    func openTraceA(_ w: HubWork) {
+        traceAWork = w.id
+        // Wide, as the picture has it: the panel beside the column closes, the Trace takes the width under the column.
+        if selected != nil || selectedCall != nil || selectedSession != nil {
+            selected = nil; selectedCall = nil; selectedSession = nil; selectedProof = nil
+            signature = ""
+            update(current)
+        }
+        if traceA == nil {
+            let v = DeskTraceA()
+            v.onHide = { [weak self] in self?.closeTraceA() }
+            v.onTab = { [weak self] id in
+                guard let self, let x = self.current?.work(id) else { return }
+                self.log.append("trace tab \(id)")
+                if DeskView.onCards(x) { self.traceAData = nil; self.openTraceA(x) } else { self.closeTraceA(); self.host?.trace(x) }
+            }
+            v.onTerminal = { [weak self] in
+                guard let self, let id = self.traceAWork, let x = self.current?.work(id) else { return }
+                // A turn that moves: asked first, in the Desk's own confirm on its line (docs/WORKERS.md section 6).
+                if (x.raw["stream"] as? [String: Any])?["working"] as? Bool == true { self.askFirst("takeover:\(x.id)") } else { self.streamAct(x, "takeover") }
+            }
+            v.translatesAutoresizingMaskIntoConstraints = true
+            addSubview(v)
+            traceA = v
+        }
+        traceA?.setAccessibilityLabel(t("desk.traceA11yOpen", ["title": w.title]))
+        traceTimer?.invalidate()
+        traceTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in self?.pollTraceA() }
+        log.append("trace open \(w.id)")
+        drawTraceA()
+        pollTraceA()
+        needsLayout = true
+    }
+
+    /// Hide: the bar folded again.
+    func closeTraceA() {
+        traceTimer?.invalidate()
+        traceTimer = nil
+        traceA?.removeFromSuperview()
+        traceA = nil
+        traceAWork = nil
+        traceAData = nil
+        log.append("trace hidden")
+        needsLayout = true
+    }
+
+    /// Its calls and log from the hub (GET /api/desk/trace: the runner's trace.jsonl).
+    private func pollTraceA() {
+        guard let id = traceAWork, let st = current, let w = st.work(id), let h = host else { return }
+        guard let sf = (w.liveSessions.last ?? w.sessions.last { ($0["shown"] as? Bool) ?? false })?["surfaceId"] as? String else { return }
+        let key = "\(w.project)/\(sf)".addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        h.hub.get("/api/desk/trace?key=\(key)") { [weak self] code, j in
+            guard let self, self.traceAWork == id, code == 200 else { return }
+            self.traceAData = j
+            self.drawTraceA()
+        }
+    }
+
+    /// Its head's tabs (the pieces of work running), the cards chip and its two columns.
+    private func drawTraceA() {
+        guard let v = traceA, let id = traceAWork, let st = current else { return }
+        let running = st.works.filter { $0.state != "accepted" && (!$0.liveSessions.isEmpty || $0.id == id) }
+        var seen = Set<String>()
+        var tabs: [TraceTab] = []
+        for x in running {
+            let twice = running.filter { $0.projectName == x.projectName }.count > 1
+            let name = twice ? "\(x.projectName) · \(x.title)" : x.projectName
+            if seen.insert(name).inserted { tabs.append(TraceTab(id: x.id, name: name, on: x.id == id)) }
+        }
+        let w = st.work(id)
+        v.show(traceAData ?? [:], tabs: tabs, cards: w.map { DeskView.onCards($0) } ?? false)
+        v.layoutSubtreeIfNeeded()
+    }
     let talk = Box()
     /// Talk (DeskTalk.swift, docs/TALK.md): its own Desk page in place of the main column, the projects column kept.
     let talkPage = DeskTalkPage()
@@ -632,9 +716,20 @@ final class DeskView: Box {
         // least width, only for a moment, as it grows to it).
         let mw = max(1, dw > 0 ? W - 24 - dw - 20 - x0 : W - x0 - p - 4)
         traceBar.frame = NSRect(x: x0, y: H - p - 54, width: mw, height: 54)
-        main.frame = NSRect(x: x0, y: y0, width: mw, height: max(10, traceBar.frame.minY - 18 - y0))
+        // Trace open for a worker on cards: its panel where the bar was, taller, the column above it.
+        // It spans the column and the panel beside it (the trace picture A: the calls beside a log that reads whole),
+        // the panel shortened above it.
+        if let ta = traceA {
+            let th = min(480, max(300, (H - y0) * 0.5))
+            let right = dw > 0 ? W - 24 : x0 + mw
+            ta.frame = NSRect(x: x0, y: H - p - th, width: right - x0, height: th)
+            ta.isHidden = talkShown
+            if let d = detail { d.frame.size.height = max(10, ta.frame.minY - 18 - d.frame.minY) }
+        }
+        traceBar.isHidden = traceA != nil
+        main.frame = NSRect(x: x0, y: y0, width: mw, height: max(10, (traceA?.frame.minY ?? traceBar.frame.minY) - 18 - y0))
         // Talk: the page where the main column and Trace were, to the window's right edge.
-        main.isHidden = talkShown; traceBar.isHidden = talkShown; talkPage.isHidden = !talkShown
+        main.isHidden = talkShown; traceBar.isHidden = talkShown || traceA != nil; talkPage.isHidden = !talkShown
         if talkShown { talkPage.frame = NSRect(x: DeskView.navX, y: DeskView.barH, width: max(10, W - DeskView.navX), height: max(10, H - DeskView.barH)) }
     }
 
@@ -1362,13 +1457,14 @@ final class DeskView: Box {
         // A worker's own request (docs/WORKERS.md, the permission picture A): its assistant leads in purple, and who asks
         // follows the work ("Chord detection · Claude Code, Opus 5.5").
         let pw = w["permission"] as? [String: Any]
-        // Its own question too (an ask card it raised): the same lead, with the question's mark.
-        let qw = kind == "ask" && cp["question"] is [String: Any] ? w["question"] as? [String: Any] : nil
+        // Its own question too (an ask card it raised, or a pick when its options have previews): the same lead, with
+        // the question's mark.
+        let qw = (kind == "ask" || kind == "pick") && cp["question"] is [String: Any] ? w["question"] as? [String: Any] : nil
         if let lw = kind == "permission" ? pw : qw {
             let lead = lw["lead"] as? String ?? ""
             head.said = lead
             head.color = "wait"
-            head.mark = kind == "permission" ? "shield" : "ask"
+            head.mark = kind == "permission" ? "shield" : kind == "pick" ? "pick" : "ask"
             let name = lead.hasSuffix(" asks") ? String(lead.dropLast(5)) : lead
             let model = work?.modelShort ?? (cp[kind == "permission" ? "permission" : "question"] as? [String: Any])?["model"] as? String
             head.title = [head.title, [name, model].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
@@ -1406,8 +1502,10 @@ final class DeskView: Box {
         case "permission" where pw != nil:
             items += permissionItems(id, cp, pw ?? [:], headQ: headQ, busy: isBusy)
         case "pick":
+            // A worker's own question with previews: which question of how many over it, its own note under it.
+            if let qw { let step = [qw["step"] as? String, qw["multi"] as? String].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "); if !step.isEmpty { items.append(DeskView.note(step, 12.5, "tx2")) } }
             items.append(DeskView.question(headQ))
-            items.append(note)
+            if qw == nil { items.append(note) }
             let vs = cp["variants"] as? [[String: Any]] ?? []
             let names = w["variants"] as? [[String: Any]] ?? []
             var picks: [NSView] = []
@@ -1436,7 +1534,8 @@ final class DeskView: Box {
             items.append(DeskKeyGrid(picks, maxCols: 3, minW: 300))
             // The ask card's box under the pictures: Send answers the pick in words, on the ask's route (its free text),
             // back to the agent in place of a label; words typed before a row is pressed go with that pick as its note.
-            items.append(sayBox(id, t("pdesk.sayInWords")) { [weak self] s in self?.answer(id, ["text": String(s.prefix(4096))], said: s) })
+            items.append(sayBox(id, (qw?["say"] as? String) ?? t("pdesk.sayInWords")) { [weak self] s in self?.answer(id, ["text": String(s.prefix(4096))], said: s) })
+            if let own = qw?["own"] as? [String: Any] { items.append(ownNote(own, mark: "ask")) }
         default:
             // A secret, a drive, anything else: the panel's own card, which answers them as it does there.
             items.append(DeskView.question(headQ))
@@ -2743,8 +2842,14 @@ final class DeskView: Box {
                                      h.centerYAnchor.constraint(equalTo: traceBar.centerYAnchor)])
         traceBar.key = "trace"
         traceBar.setAccessibilityLabel(t("desk.traceA11y", ["words": words]))
-        traceBar.onPress = { [weak self] in self?.log.append("trace \(target?.id ?? "all")"); self?.host?.trace(target) }
+        // A worker on cards: its Trace opens here (the trace picture A); a terminal session's opens its panes, as today.
+        traceBar.onPress = { [weak self] in
+            guard let self else { return }
+            self.log.append("trace \(target?.id ?? "all")")
+            if let w = target, DeskView.onCards(w) { self.openTraceA(w) } else { self.host?.trace(target) }
+        }
         rows["trace"] = traceBar
+        if traceA != nil { drawTraceA() }
     }
 
     // MARK: what the person did
