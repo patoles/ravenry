@@ -331,7 +331,9 @@ export function checkHandoffPatch(patch, current) {
 // does not have (an assistant this build does not know) is read as unset
 // and never rewritten.
 
-export const ASSISTANT_KEYS = ['startWith', 'codexModel'];
+export const ASSISTANT_KEYS = ['startWith', 'codexModel', 'workerCards'];
+// The assistants whose workers can run on cards (docs/WORKERS.md section 10; phase 3 step 3: Claude Code).
+export const CARD_KINDS = ['claude'];
 export const ASSISTANT_KINDS = assistants.IDS;
 const MODEL_NAME = /^[A-Za-z0-9][\w.:-]{0,79}$/;
 
@@ -344,6 +346,8 @@ export function assistantSettings(settings) {
   return {
     startWith: ASSISTANT_KINDS.includes(s.startWith) ? s.startWith : 'claude',
     codexModel: typeof s.codexModel === 'string' && MODEL_NAME.test(s.codexModel) ? s.codexModel : null,
+    // "Claude Code workers run on cards": off for each until the person turns it on.
+    workerCards: Object.fromEntries(CARD_KINDS.map((k) => [k, !!(s.workerCards && typeof s.workerCards === 'object' && s.workerCards[k] === true)])),
   };
 }
 
@@ -357,6 +361,13 @@ export function checkAssistantPatch(patch) {
   if (unknown.length) return `Not a setting the board changes: ${unknown.join(', ')}.`;
   if ('startWith' in patch && !ASSISTANT_KINDS.includes(patch.startWith)) return `startWith must be ${assistants.idsSaid()}.`;
   if ('codexModel' in patch && patch.codexModel != null && patch.codexModel !== '' && !(typeof patch.codexModel === 'string' && MODEL_NAME.test(patch.codexModel))) return 'codexModel must be a model name like gpt-5.6-luna, or empty.';
+  if ('workerCards' in patch) {
+    const w = patch.workerCards;
+    if (!w || typeof w !== 'object' || Array.isArray(w) || !Object.keys(w).length) return 'workerCards is { claude: true or false }.';
+    const bad = Object.keys(w).filter((k) => !CARD_KINDS.includes(k));
+    if (bad.length) return `Only Claude Code's workers can run on cards for now, not ${bad.join(', ')}.`;
+    if (Object.values(w).some((v) => typeof v !== 'boolean')) return 'workerCards is { claude: true or false }.';
+  }
   return null;
 }
 
@@ -366,6 +377,8 @@ export function saveAssistantSettings(patch) {
   if (why) return { ok: false, status: 400, error: why };
   const p = { ...patch };
   if ('codexModel' in p && (p.codexModel == null || p.codexModel === '')) p.codexModel = undefined;
+  // One assistant's switch at a time: the others' are kept.
+  if ('workerCards' in p) { const cur = (load() || {}).settings || {}; p.workerCards = { ...(cur.workerCards && typeof cur.workerCards === 'object' ? cur.workerCards : {}), ...p.workerCards }; }
   const w = writeSettings(p);
   if (!w.ok) return w;
   return { ok: true, settings: assistantSettings(w.reg && w.reg.settings), backup: w.backup, reg: w.reg };

@@ -40,7 +40,7 @@ const QUIET = ['map-sketch', 'song-book', 'bike-shop', 'tide-tables', 'print-sho
  * Returns { base, port, pport, ptoken, home, mc, proj, run, sock, dc, bin,
  * flog(), screen(pane), panes(), cli(args), log(), restart(), stop() }.
  */
-export async function startWorkerBoard({ T, bin, phoneStandin = null, env: more = {} }) {
+export async function startWorkerBoard({ T, bin, phoneStandin = null, env: more = {}, briefs = [] }) {
   const HOME = path.join(T, 'home');
   const MC = path.join(HOME, '.ravenry');
   const PROJ = path.join(HOME, 'Projects', 'chord-lab');
@@ -49,7 +49,13 @@ export async function startWorkerBoard({ T, bin, phoneStandin = null, env: more 
   fs.writeFileSync(path.join(PROJ, 'BRIEF.md'), ['# Chord lab', '', 'Goal: Detect chords.', '', '## Plan',
     `### ${PLAN_TITLE}`, 'Runs on its own. Started: 2026-11-30 10:00. Not in the plan: stop and ask.', 'Goal: "Chords come out right"', '',
     '- [ ] Do: Write the probe', '- [ ] Done when: The probe file says ravenry-probe', '', '## Next step', 'Go.', ''].join('\n'));
-  const quiet = QUIET.map((id) => { const f = path.join(HOME, 'Projects', id); fs.mkdirSync(f, { recursive: true }); return { id, name: id, folder: f, workspaces: [], brief: null }; });
+  // `briefs`: quiet projects given a brief with no plan yet (where a test starts new work).
+  const quiet = QUIET.map((id) => {
+    const f = path.join(HOME, 'Projects', id);
+    fs.mkdirSync(f, { recursive: true });
+    if (briefs.includes(id)) fs.writeFileSync(path.join(f, 'BRIEF.md'), `# ${id}\n\nGoal: Keep it tidy.\n\n## Next step\nNothing yet.\n`);
+    return { id, name: id, folder: f, workspaces: [], brief: briefs.includes(id) ? 'BRIEF.md' : null };
+  });
   fs.writeFileSync(path.join(MC, 'projects.json'), JSON.stringify({ version: 1, settings: { autoImport: false, repeatsAuto: false }, projects: [{ id: 'chord-lab', name: 'chord-lab', folder: PROJ, workspaces: [], brief: 'BRIEF.md' }, ...quiet] }, null, 2));
   const SETTINGS = path.join(T, 'claude-settings.json');
   fs.writeFileSync(SETTINGS, '{}');
@@ -68,18 +74,36 @@ export async function startWorkerBoard({ T, bin, phoneStandin = null, env: more 
   const D = fs.mkdtempSync(path.join(os.tmpdir(), 'rvwk-'));
   const RUN = path.join(D, 'run');
   const DENV = { HOME, PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, SHELL: '/bin/sh', LANG: 'en_US.UTF-8', TERM: 'xterm-256color', RAVENRY_RUNTIME_DIR: RUN, RAVENRY_STATE_DIR: path.join(D, 'state') };
-  const daemon = spawn(bin, ['serve'], { env: DENV, stdio: 'ignore' });
+  let daemon = spawn(bin, ['serve'], { env: DENV, stdio: 'ignore' });
   const { connectSocket, daemonSockets } = await import('../../packages/node-client/index.mjs');
   let sock = null;
   for (let i = 0; i < 200 && !sock; i++) { try { sock = daemonSockets(RUN)[0]?.socket || null; } catch { /* not yet */ } if (!sock) await sleep(50); }
   if (!sock) throw new Error('the daemon did not start');
-  const dc = await connectSocket(sock, { name: 'worker-fixture' });
+  let dc = await connectSocket(sock, { name: 'worker-fixture' });
+  // The Mac going down and up again, as far as the panes see it: ravenryd ends (SIGTERM, as at a reboot or a logout:
+  // its socket closes, then its panes get SIGHUP), then a new one starts on the same folders.
+  const daemonDown = async () => { try { dc.close(); } catch { /* gone */ } const gone = new Promise((r) => daemon.once('exit', r)); daemon.kill('SIGTERM'); await Promise.race([gone, sleep(15000)]); };
+  // A daemon is up again: the one the hub started itself (as it does when it needs one and none answers), else one
+  // started here.
+  const daemonUp = async () => {
+    for (const x of daemonSockets(RUN)) {
+      try { dc = await connectSocket(x.socket, { name: 'worker-fixture' }); sock = x.socket; return sock; } catch { /* a socket left by the one that ended */ }
+    }
+    daemon = spawn(bin, ['serve'], { env: DENV, stdio: 'ignore' });
+    sock = null;
+    for (let i = 0; i < 200 && !sock; i++) { try { const ss = daemonSockets(RUN); sock = ss.find((x) => fs.existsSync(x.socket))?.socket || null; } catch { /* not yet */ } if (!sock) await sleep(50); }
+    if (!sock) throw new Error('the daemon did not start again');
+    dc = await connectSocket(sock, { name: 'worker-fixture' });
+    return sock;
+  };
 
   // The stand-in claude, in a sh wrapper (a pane's PATH may have no node).
   const FLOG = path.join(T, 'fake-stream.jsonl');
   const CLAUDE_BIN = path.join(T, 'bin', 'claude');
   fs.mkdirSync(path.dirname(CLAUDE_BIN), { recursive: true });
-  fs.writeFileSync(CLAUDE_BIN, `#!/bin/sh\nexport FAKE_STREAM_LOG='${FLOG}' FAKE_STREAM_EVENTS='${path.join(MC, 'events')}' FAKE_STREAM_PROJECTS='${CLAUDE}'${more.FAKE_STREAM_SLOW_MS ? ` FAKE_STREAM_SLOW_MS='${Number(more.FAKE_STREAM_SLOW_MS)}'` : ''}\nexec '${process.execPath}' '${path.join(ROOT, 'tools', 'fake-stream-claude.mjs')}' "$@"\n`, { mode: 0o755 });
+  // The stand-in's own settings (FAKE_STREAM_SLOW_MS, FAKE_STREAM_FIX) reach it through its wrapper: a pane's environment is its own.
+  const own = Object.entries(more).filter(([k]) => /^FAKE_STREAM_[A-Z_]+$/.test(k)).map(([k, v]) => ` ${k}='${String(v).replace(/'/g, '')}'`).join('');
+  fs.writeFileSync(CLAUDE_BIN, `#!/bin/sh\nexport FAKE_STREAM_LOG='${FLOG}' FAKE_STREAM_EVENTS='${path.join(MC, 'events')}' FAKE_STREAM_PROJECTS='${CLAUDE}'${own}\nexec '${process.execPath}' '${path.join(ROOT, 'tools', 'fake-stream-claude.mjs')}' "$@"\n`, { mode: 0o755 });
   const RAVENRY = path.join(T, 'bin', 'ravenry');
   try { fs.symlinkSync(bin, RAVENRY); } catch { /* there */ }
 
@@ -118,15 +142,21 @@ export async function startWorkerBoard({ T, bin, phoneStandin = null, env: more 
   const stop = () => {
     try { board.kill('SIGKILL'); } catch { /* gone */ }
     try { daemon.kill('SIGTERM'); } catch { /* gone */ }
+    // A daemon the hub started itself (after daemonDown) ends too.
+    try { const pid = dc && dc.hello && dc.hello.daemon && dc.hello.daemon.pid; if (pid && pid !== daemon.pid) process.kill(pid, 'SIGTERM'); } catch { /* gone */ }
     try { fs.rmSync(D, { recursive: true, force: true }); } catch { /* gone */ }
   };
   process.on('exit', stop);
   return {
-    base, port, pport, ptoken, home: HOME, mc: MC, proj: PROJ, run: RUN, sock, dc, bin, claudeBin: CLAUDE_BIN, env, denv: DENV,
+    base, port, pport, ptoken, home: HOME, mc: MC, proj: PROJ, run: RUN, bin, claudeBin: CLAUDE_BIN, env, denv: DENV,
+    get sock() { return sock; },
+    get dc() { return dc; },
+    daemonDown, daemonUp,
     get starts() { return starts; },
     log: () => boardLog,
     clearLog: () => { boardLog = ''; },
-    flog: () => { try { return fs.readFileSync(FLOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } },
+    // A line being written as it is read is left for the next read.
+    flog: () => { let t = ''; try { t = fs.readFileSync(FLOG, 'utf8'); } catch { return []; } return t.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); },
     panes: async () => (await dc.request('pane.list', { hidden: true })).panes || [],
     screen: (pane) => { try { return execFileSync(bin, ['capture', pane, '--socket', sock], { env: DENV, encoding: 'utf8' }); } catch (e) { return String(e.stdout || ''); } },
     // `ravenry ...` as the person types it in a terminal (the tree's own ravenry, by that name).

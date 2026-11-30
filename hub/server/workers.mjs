@@ -67,6 +67,10 @@ let deps = {
   labelPane: async () => ({ ok: false }),
   onChange: () => {},
   alert: () => {},
+  // When the oldest ravenryd on this Mac started (its hello's started_at): a worker the Mac ended goes on once one
+  // started after it.
+  daemonSince: async () => null,
+  turnEnded: () => {},
   log: (s) => console.log(s),
 };
 export function init(d) { deps = { ...deps, ...d }; }
@@ -78,6 +82,8 @@ function load() {
   if (data) return data;
   try { data = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { data = null; }
   if (!data || !Array.isArray(data.workers)) data = { v: 1, workers: [] };
+  // What a start under way kept in memory never outlives the hub that started it.
+  for (const w of data.workers) { delete w.reviving; delete w.waking; }
   return data;
 }
 function save() {
@@ -100,10 +106,23 @@ export function byPane(sf) {
   const ws = load().workers.filter((w) => w.pane === p);
   return ws[ws.length - 1] || null;
 }
-/** The live worker of a piece of work, else null. */
+/** The live worker of a piece of work, else null (one that handed off is over, its pane still open or not). */
 export function byWork(work) {
-  const ws = load().workers.filter((w) => w.work === work && !w.endedAt);
+  const ws = load().workers.filter((w) => w.work === work && !w.endedAt && !w.handedOff);
   return ws[ws.length - 1] || null;
+}
+/** The worker on this session (its Claude Code session id), the newest. */
+export function bySession(session) {
+  if (!session) return null;
+  const ws = load().workers.filter((w) => w.session === session);
+  return ws[ws.length - 1] || null;
+}
+/** Ends a worker: its pane closed (the runner ends, as when the person closes it). */
+export async function end(rec, why = 'it ended') {
+  if (!rec) return { ok: false };
+  deps.log(`workers: "${rec.title}" in pane ${rec.pane} ends (${why})`);
+  const r = await deps.closePane(rec.surfaceId || `ravenry:${rec.pane}`).catch((e) => ({ ok: false, err: e.message }));
+  return r || { ok: false };
 }
 
 // ------------------------------------------------------------ its status
@@ -131,8 +150,20 @@ export function alive(rec, st = statusOf(rec)) {
 
 /** Whether its runner died by itself (killed, crashed): not ended by a signal (its pane closed) and its process gone. */
 export function died(rec, st = statusOf(rec)) {
-  if (!rec || !st || rec.endedAt || st.endedAt || st.state === 'ended' || st.state === 'failed') return false;
+  if (!rec || !st || rec.endedAt || rec.handedOff || st.endedAt || st.state === 'ended' || st.state === 'failed') return false;
   return !alive(rec, st);
+}
+
+/**
+ * Whether its runner was ended with the Mac, not by the person: a reboot, a
+ * logout, ravenryd quitting. The runner tells them apart as it ends
+ * (workerrun.mjs end: a SIGTERM that is not its pane closing, or its
+ * daemon's socket gone when its pane's SIGHUP came); a pane the person
+ * closed is `closed` and is never started again.
+ */
+export function systemEnded(rec, st = statusOf(rec)) {
+  if (!rec || !st || rec.endedAt || rec.handedOff) return false;
+  return !!st.endedAt && st.endedBy === 'system';
 }
 
 // ------------------------------------------------------------ the runner's socket
@@ -161,11 +192,13 @@ export async function ask(rec, q, timeoutMs = 5000) {
  * person's claude), env (the pane's PATH) }. Opens its pane; returns the
  * record ({ id, pane, surfaceId, session, ... }) or { ok: false, error }.
  */
-export async function start({ work, project, projectName = null, title, cwd, prompt, bin, env = null }) {
+export async function start({ work, project, projectName = null, title, cwd, prompt, bin, env = null, replaces = null }) {
   if (!bin) return { ok: false, status: 409, error: 'Claude Code is not installed on this Mac, so it has nothing to run.' };
-  // One worker per piece of work: one that runs, or has just started and has not written its status yet.
+  // One worker per piece of work: one that runs, or has just started and has not written its status yet. A
+  // hand-off's fresh worker (`replaces`: the one handing off) is the one exception, and the old one is over.
+  const old = replaces ? get(replaces) : null;
   const live = byWork(work);
-  if (live) {
+  if (live && live !== old) {
     const st = statusOf(live);
     if (alive(live, st) || (!st && Date.now() - Date.parse(live.startedAt) < 60000)) return { ok: false, status: 409, error: 'It runs on cards already.' };
   }
@@ -185,6 +218,7 @@ export async function start({ work, project, projectName = null, title, cwd, pro
   rec.surfaceId = made.surfaceId;
   rec.pane = paneId(made.surfaceId);
   load().workers.push(rec);
+  if (old) { old.handedOff = rec.startedAt; rec.from = old.id; }
   data.workers = data.workers.slice(-50);
   save();
   deps.log(`workers: "${rec.title}" runs on cards in pane ${rec.pane}, session ${session}`);
@@ -232,6 +266,7 @@ export async function revive(rec, { prompt = null, terminal = false, why = 'it h
     rec.surfaceId = made.surfaceId;
     rec.pane = paneId(made.surfaceId);
     rec.died = null;
+    rec.endedBy = null;
     rec.revivedAt = new Date().toISOString();
     statusCache.delete(rec.id);
     lastDrive.delete(rec.id);
@@ -255,6 +290,7 @@ function diedWords(rec) {
  */
 export function streamOfWork(work) {
   const rec = byWork(work);
+  if (rec && rec.endedBy === 'system' && !rec.died) return { worker: rec.id, work: rec.work, drive: 'cards', since: rec.startedAt, died: true, error: 'It stopped with the Mac. It goes on when Ravenry starts again, or when you write to it.', model: null, modelName: null };
   if (!rec || !rec.died) return null;
   return { worker: rec.id, work: rec.work, drive: 'cards', since: rec.startedAt, died: true, error: diedWords(rec), model: null, modelName: null };
 }
@@ -262,25 +298,100 @@ export function streamOfWork(work) {
 // ------------------------------------------------------------ deliver
 
 /**
- * Words meant for a session (Reply, the chat, a card's answer nobody waited
- * on): through the stream when it is a worker on cards, else null (the
- * caller types them as today).
+ * Every line the hub gives a session, by kind (docs/WORKERS.md section 3,
+ * step 3): the person's own words, and each line Ravenry sends for the
+ * person. Each goes through deliver(): a worker on cards gets it through its
+ * stream, any other session has it typed as today.
  */
-export async function deliver(surfaceId, text, { by = null } = {}) {
+export const KINDS = {
+  person: 'the person\'s words',
+  card: 'an answer nobody waited on',
+  checker: 'the checker\'s line',
+  handoff: 'the hand-off request',
+  plan: 'a plan\'s words',
+  talk: 'Talk\'s Start it',
+  review: 'a review note',
+  page: 'a page\'s button',
+  filmstrip: 'a filmstrip',
+  checks: 'where its checks are',
+};
+/** A caller's `by` (who sends it, server/index.mjs sendMessage) as its line kind. */
+export function kindOf(by) {
+  const b = String(by || '');
+  if (b === 'composer' || b === 'phone' || b === 'desk' || !b) return 'person';
+  return KINDS[b] ? b : b === 'hand-off' ? 'handoff' : 'person';
+}
+
+/**
+ * The one way a line reaches a session. A worker on cards: through its
+ * stream (a runner that died is started again, the line its first words);
+ * `fresh` makes it a turn of its own, never steered into a running one (the
+ * hand-off request). Any other session, or a worker whose terminal is open:
+ * `type()`, the caller's typing as today, and its answer; null when no
+ * `type` is given. Each line is logged with its kind and its path.
+ */
+export async function deliver(surfaceId, text, { by = null, kind = null, type = null, fresh = false } = {}) {
+  const k = KINDS[kind] ? kind : kindOf(by);
   const rec = byPane(surfaceId);
-  if (!rec) return null;
+  const r = rec ? await toStream(rec, text, { by, kind: k, fresh }) : null;
+  if (r) {
+    if (r.ok) deps.log(`deliver: ${k} to ${surfaceId} through its stream (${r.delivered})`);
+    return { ...r, kind: k };
+  }
+  if (!type) return null;
+  const t = await type();
+  // A session that was never a worker: its answer exactly as the typed path gives it.
+  if (!rec) return t;
+  if (t && t.ok) deps.log(`deliver: ${k} to ${surfaceId} typed into its terminal`);
+  return t ? { ...t, via: t.via || 'typed', kind: k } : t;
+}
+
+// Through the runner's socket, or null when it is not a worker on cards now (its terminal is open: typed).
+async function toStream(rec, text, { by, kind, fresh }) {
   const st = statusOf(rec);
   // Its runner died: the words start it again on the same session, and go first.
-  if (died(rec, st)) {
-    const r = await revive(rec, { prompt: String(text), why: 'the person wrote to it' });
+  if (died(rec, st) || systemEnded(rec, st)) {
+    const r = await revive(rec, { prompt: String(text), why: kind === 'person' ? 'the person wrote to it' : `${KINDS[kind]} came` });
     return r.ok ? { ok: true, delivered: 'now', via: 'stream', restarted: true, sent: String(text) } : r;
   }
   if (!alive(rec, st)) return { ok: false, status: 409, gone: true, error: 'Its worker is not running, so nothing was sent.' };
   if (st.drive !== 'cards') return null;
-  const r = await ask(rec, { op: 'say', text: String(text), by });
+  const r = await ask(rec, { op: 'say', text: String(text), by: kind === 'person' ? by : kind, kind, ...(fresh ? { fresh: true } : {}) });
   if (!r.ok) return { ok: false, status: 409, error: r.error || 'Its worker did not take it.' };
   return { ok: true, delivered: r.delivered || 'now', via: 'stream', sent: String(text), ...(r.steered ? { steered: true } : {}) };
 }
+
+/**
+ * A line for a piece of work whose worker ran on cards (a plan's words,
+ * Talk's Start it, the checker's line), whether its runner runs, died, or
+ * ended with the Mac (a reboot): through its stream, started again when it
+ * must be. Null when the piece of work has no such worker (the caller goes
+ * on as today), or when its terminal is open (typed there by the caller).
+ */
+export async function deliverToWork(work, text, { by = null, kind = null, fresh = false } = {}) {
+  const rec = lastOfWork(work);
+  if (!rec) return null;
+  const st = statusOf(rec);
+  if (!(alive(rec, st) || died(rec, st) || systemEnded(rec, st))) return null;
+  if (alive(rec, st) && st.drive !== 'cards') return null;
+  return deliver(rec.surfaceId || `ravenry:${rec.pane}`, text, { by, kind, fresh });
+}
+/** The newest worker of a piece of work: its live one, else one a reboot ended (it goes on at the next start). */
+function lastOfWork(work) {
+  const live = byWork(work);
+  if (live) return live;
+  const ws = load().workers.filter((w) => w.work === work && !w.handedOff);
+  const w = ws[ws.length - 1];
+  return w && w.endedBy === 'system' ? w : null;
+}
+
+/** Whether new work for this assistant starts on cards: the person's setting (off until they turn it on). */
+export function onCards(settings, assistant = 'claude') {
+  const s = settings && settings.workerCards;
+  return !!(s && typeof s === 'object' && s[assistant] === true);
+}
+/** The assistants that can run on cards now (step 3: Claude Code), for the setting's rows. */
+export const CARD_ASSISTANTS = ['claude'];
 
 /**
  * Stop (the steer picture A, Stop beside the box): its turn interrupted. With
@@ -289,7 +400,7 @@ export async function deliver(surfaceId, text, { by = null } = {}) {
  */
 export async function stop(rec, { text = null, by = null } = {}) {
   const st = statusOf(rec);
-  if (died(rec, st) && text) return deliverRec(rec, text);
+  if ((died(rec, st) || systemEnded(rec, st)) && text) return deliverRec(rec, text);
   if (!alive(rec, st)) return { ok: false, status: 409, error: 'Its worker is not running.' };
   if (st.drive !== 'cards') return { ok: false, status: 409, error: 'Its terminal is open: stop it there.' };
   const r = await ask(rec, { op: 'stop', ...(text ? { text: String(text) } : {}), by });
@@ -370,6 +481,11 @@ export function callsOf(rec, { limit = 300 } = {}) {
   const byId = new Map();
   const asks = new Map();
   let first = null, reply = null, said = [];
+  // Its live log (the trace picture A, the Mac's right half): one line each, as its pane prints them.
+  const log = [];
+  const logOf = new Map(); // call id -> its log line
+  let turnAt = 0; // where this turn's calls start (the last words that were not steered)
+  const LOGK = { run: 'Run', read: 'Read', edit: 'Edit', search: 'Find', commit: 'Commit', agent: 'Agent', shot: 'Shot' };
   const outOf = (t) => { const ls = String(t || '').replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n'); if (ls.length === 1 && !ls[0]) return null; const cut = (l) => (l.length > 240 ? l.slice(0, 237) + '...' : l); return ls.length <= 10 ? { lines: ls.map(cut), more: false, total: ls.length } : { lines: [...ls.slice(0, 4), '...', ...ls.slice(-5)].map(cut), more: true, total: ls.length }; };
   for (const line of text.split('\n')) {
     if (!line) continue;
@@ -378,12 +494,19 @@ export function callsOf(rec, { limit = 300 } = {}) {
     if (e.k === 'you') {
       if (!first && !e.steer) first = { at: e.at, text: String(e.text || '').slice(0, 4000) };
       if (e.steer) calls.push({ id: `s${calls.length}`, at: e.at, kind: 'steer', arg: one(e.text, 300), mono: false, res: {}, cls: '', out: null });
+      else turnAt = calls.length;
+      // The person's words, or a line Ravenry sent for them (the checker's, a plan's, the hand-off request).
+      const by = e.by && KINDS[e.by] && e.by !== 'person' && e.by !== 'card' ? e.by : null;
+      log.push({ at: e.at, kind: by ? 'Sent' : 'You', text: e.steer ? `Steered: "${one(e.text, 400)}"` : one(e.text, 600), ...(by ? { by: KINDS[by] } : {}), cls: 'you' });
       said = [];
     } else if (e.k === 'call') {
       const c = traceCallOf(e.name, e.input || {}, cwd);
       const v = { id: e.id, at: e.at, kind: c.kind, arg: c.arg, mono: !!c.mono, res: { running: true }, cls: 'run', out: null };
       byId.set(e.id, v);
       calls.push(v);
+      const l = { at: e.at, kind: LOGK[c.kind] || 'Run', text: one(c.arg, 400), mono: true, cls: c.kind === 'run' ? 'run' : 'read', running: true };
+      logOf.set(e.id, l);
+      log.push(l);
       said = [];
     } else if (e.k === 'result') {
       const v = byId.get(e.id);
@@ -398,12 +521,21 @@ export function callsOf(rec, { limit = 300 } = {}) {
       else if (v.kind === 'read') { v.res = { lines: lines.length }; v.cls = ''; }
       else { v.res = {}; v.cls = ''; }
       if (v.kind === 'run' && m && !e.err && Number(m[2]) === 0) { v.res = { passed: Number(m[1]) }; v.cls = 'ok'; }
+      const l = logOf.get(e.id);
+      if (l) {
+        delete l.running;
+        // A run's first line of output under it, green or red ("9 passed, 3 failed").
+        const top = one(lines[0] || '', 300);
+        if (v.kind === 'run' && top && !/^\(Bash completed with no output\)$/.test(top)) log.push({ at: e.at, kind: '', text: top, mono: true, cls: v.cls === 'bad' ? 'bad' : v.cls === 'ok' ? 'ok' : 'dim' });
+        else if (e.err) log.push({ at: e.at, kind: '', text: top || 'it failed', mono: true, cls: 'bad' });
+      }
     } else if (e.k === 'asks') {
       const v = { id: `a${calls.length}`, at: e.at, kind: 'asked', arg: e.tool === 'AskUserQuestion' ? one((e.questions || [])[0] || 'a question', 300) : one(e.code || e.tool, 300), mono: e.tool !== 'AskUserQuestion', res: { asking: true }, cls: 'you', out: null, question: e.tool === 'AskUserQuestion' };
       asks.set(e.request, v);
       // Asked before its call ran: its row goes just before that call's.
       const at = e.call ? calls.indexOf(byId.get(e.call)) : -1;
       if (at >= 0) calls.splice(at, 0, v); else calls.push(v);
+      log.push({ at: e.at, kind: 'Asks', text: v.question ? one(v.arg, 400) : `${e.tool} ${one(e.code || '', 400)}`.trim(), mono: !v.question, cls: 'asks' });
     } else if (e.k === 'answer') {
       const v = asks.get(e.request);
       if (!v) continue;
@@ -411,16 +543,25 @@ export function callsOf(rec, { limit = 300 } = {}) {
       // Its questions' answers one after another ("smoke, dev"); a permission's: allowed (once, for the session, edited) or refused.
       v.res = v.question ? (e.allow === false ? { refused: true } : { answered: [v.res && typeof v.res.answered === 'string' ? v.res.answered : null, e.text ? one(e.text, 120) : null].filter(Boolean).join(', ') || true }) : e.allow ? { allowed: e.scope === 'session' ? 'session' : e.command ? 'edited' : 'once' } : { refused: true };
       v.cls = 'you';
+      const from = e.by === 'phone' ? ', from the phone' : '';
+      log.push({ at: e.at, kind: 'You', cls: 'you', text: v.question ? (e.allow === false ? `Did not answer${from}` : `Answered${from}: ${one(e.text || '', 200)}`)
+        : e.allow ? (e.scope === 'session' ? `Allowed for this session${from}` : e.command ? `Allowed with your edit${from}: ${one(e.command, 200)}` : `Allowed once${from}`) : `Refused${from}${e.reason ? `: ${one(e.reason, 200)}` : ''}` });
     } else if (e.k === 'said') {
       said.push({ at: e.at, text: String(e.text || '') });
+      log.push({ at: e.at, kind: 'Said', text: one(e.text, 600), cls: 'said' });
+    } else if (e.k === 'stop') {
+      log.push({ at: e.at, kind: 'Stop', text: e.then ? `Stopping the turn, then: "${one(e.then, 300)}"` : 'Stopping the turn.', cls: 'dim' });
     } else if (e.k === 'end') {
       for (const v of byId.values()) if (v.res && v.res.running) { v.res = { stopped: true }; v.cls = ''; }
+      for (const l of logOf.values()) delete l.running;
       for (const v of asks.values()) if (v.res && v.res.asking) { v.res = { withdrawn: true }; v.cls = ''; }
       if (said.length) reply = { at: said[said.length - 1].at, text: said.map((x) => x.text).join('\n\n').slice(0, 16 * 1024) };
       said = [];
     }
   }
-  return { calls: calls.slice(-Math.max(1, Math.min(2000, Number(limit) || 300))), first, reply, more: calls.length > limit };
+  // This turn: the calls since its last words that were not steered (the trace picture A, "this turn · 6 calls").
+  const turn = calls.slice(turnAt);
+  return { calls: calls.slice(-Math.max(1, Math.min(2000, Number(limit) || 300))), first, reply, more: calls.length > limit, turn: turn.slice(-200), turnCalls: turn.filter((c) => c.kind !== 'steer' && c.kind !== 'asked').length, log: log.slice(-300) };
 }
 
 // ------------------------------------------------------------ its cards
@@ -451,8 +592,13 @@ export function questionCardOf(rec, st) {
   const i = qs.findIndex((q) => !(r.answers && r.answers[q.question] != null));
   if (i < 0) return null;
   const q = qs[i];
+  const id = cardId(rec.id, `${r.id}#${i}`, r.at);
+  // Options with previews (AskUserQuestion's `preview`): a pick card, each option a variant drawn from its preview
+  // (a picture or a page it names, else its words on a page), as `ravenry pick` shows them.
+  const variants = q.options.some((o) => o.preview) ? previewVariants(rec, id, q) : null;
   return {
-    id: cardId(rec.id, `${r.id}#${i}`, r.at), kind: 'ask', state: 'open',
+    id, kind: variants ? 'pick' : 'ask', state: 'open',
+    ...(variants ? { variants } : {}),
     title: one(q.question, 2000), options: q.options.map((o) => o.label).filter(Boolean), free_text: true,
     pane: rec.pane, assistant: 'claude', created_at: r.at || new Date().toISOString(), cwd: st.cwd || rec.cwd || null,
     question: {
@@ -461,6 +607,45 @@ export function questionCardOf(rec, st) {
       model: (st.model && modelName(st.model)) || st.model || null,
     },
   };
+}
+
+const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
+/**
+ * A question's options as a pick's variants: a preview that names a picture
+ * or a page on this Mac (an absolute path that is there) is that file; any
+ * other preview is its words, set on a page of its own in the worker's
+ * folder (previews/<card>-<n>.html), drawn as the pick draws a page. Two
+ * to four, as a pick shows them.
+ */
+export function previewVariants(rec, cardIdOf, q) {
+  const dir = path.join(dirOf(rec), 'previews');
+  const out = [];
+  for (const [n, o] of q.options.slice(0, 4).entries()) {
+    const pv = typeof o.preview === 'string' ? o.preview.trim() : '';
+    const file = pv && !pv.includes('\n') && path.isAbsolute(pv) && (PICTURE.test(pv) || /\.html?$/i.test(pv)) && fs.existsSync(pv) ? pv : null;
+    let at = file;
+    if (!at) {
+      at = path.join(dir, `${cardIdOf}-${n}.html`);
+      const words = pv || o.description || o.label;
+      try {
+        assertDataWrite(at);
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        if (!fs.existsSync(at)) fs.writeFileSync(at, previewPage(o.label, words), { mode: 0o600 });
+      } catch { /* the pick says it could not be kept */ }
+    }
+    out.push({ label: o.label, path: at, type: file && PICTURE.test(file) ? 'image' : 'html', ...(o.description ? { description: o.description } : {}) });
+  }
+  return out.length >= 2 ? out : null;
+}
+// An option's preview as a page: its words as written (a sketch, a layout, code), light on dark, nothing loaded.
+// Large: a pick draws a page 1024 CSS pixels wide and shows it as a tile (pagepicture.mjs), so it reads there too.
+function previewPage(label, words) {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=1024"><title>${esc(label)}</title>
+<style>html,body{margin:0;background:#16161a;color:#e8e8ea;min-height:640px}body{padding:40px 56px;font:30px/1.4 -apple-system,system-ui,sans-serif}
+h1{font-size:40px;font-weight:600;color:#a0a0a8;margin:0 0 22px}pre{margin:0;font:58px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word}</style></head>
+<body><h1>${esc(label)}</h1><pre>${esc(words)}</pre></body></html>
+`;
 }
 
 /** The card a permission request becomes (kind `permission`, held by the hub). */
@@ -494,6 +679,7 @@ export function cardOf(rec, st) {
 
 const open = new Map(); // worker id -> the card id open for it
 let lastDrive = new Map(); // worker id -> drive seen last
+let lastTurn = new Map(); // worker id -> the end of its turn seen last ('' none yet)
 let cardsSeen = false;
 
 /** Each tick: every worker's status, its card opened or closed, its pane's label. */
@@ -513,11 +699,24 @@ export async function poll() {
     if (rec.endedAt && !open.has(rec.id)) continue;
     const st = statusOf(rec);
     const up = alive(rec, st);
-    if (!up && !rec.endedAt && st && (st.endedAt || st.state === 'ended' || st.state === 'failed')) {
+    if (!up && systemEnded(rec, st)) {
+      // Ended with the Mac (a reboot, a logout, ravenryd quitting): it goes on at the next start, once a daemon
+      // started after it ended answers; never while the Mac is still going down.
+      if (rec.endedBy !== 'system') { rec.endedBy = 'system'; changed = true; deps.log(`workers: "${rec.title}" in pane ${rec.pane} ended with the Mac (${st.endSignal || 'a signal'}); it goes on at the next start`); }
+      if (!rec.reviving && !rec.waking) {
+        const since = await deps.daemonSince().catch(() => null);
+        if (since && Date.parse(since) > Date.parse(st.endedAt)) {
+          rec.waking = true;
+          const mid = !!(st.working || st.request || st.state === 'working' || st.state === 'asking');
+          revive(rec, { prompt: mid ? RESTART_WORDS : null, why: 'the Mac started again' }).catch((e) => console.error('workers: revive:', e.message)).finally(() => { rec.waking = false; });
+        }
+      }
+    } else if (!up && !rec.endedAt && st && (st.endedAt || st.state === 'ended' || st.state === 'failed')) {
       rec.endedAt = st.endedAt || new Date().toISOString();
+      rec.endedBy = st.endedBy || (st.state === 'failed' ? 'failed' : 'closed');
       changed = true;
-      deps.log(`workers: "${rec.title}" in pane ${rec.pane} ended${st.error ? ` (${st.error})` : ''}`);
-    } else if (!up && !rec.endedAt && st && !rec.died && !rec.reviving) {
+      deps.log(`workers: "${rec.title}" in pane ${rec.pane} ended${rec.endedBy === 'closed' ? ', its pane closed' : ''}${st.error ? ` (${st.error})` : ''}`);
+    } else if (!up && !rec.endedAt && st && !rec.died && !rec.reviving && !rec.handedOff) {
       // Its runner died (killed, crashed): started again on its session, unless it keeps dying.
       rec.died = new Date().toISOString();
       rec.deaths = [...recentDeaths(rec), rec.died];
@@ -546,6 +745,16 @@ export async function poll() {
       }
       if (!cur || cur.state === 'open' || cur.state === 'lost') open.set(rec.id, want.id);
     }
+    // A turn on cards that ended (never one ended before the hub saw it): the hub's turn-end work (the hand-off at
+    // the context line, docs/WORKERS.md section 7), as a Stop hook would do it in a terminal.
+    if (up && st.drive === 'cards') {
+      const was = lastTurn.get(rec.id);
+      if (was === undefined) lastTurn.set(rec.id, st.turnEndAt || '');
+      else if (st.turnEndAt && was !== st.turnEndAt && !st.working && !st.request) {
+        lastTurn.set(rec.id, st.turnEndAt);
+        try { deps.turnEnded(rec, st); } catch (e) { console.error('workers: turn ended:', e.message); }
+      }
+    }
     // Who drives, on its pane's label: stream on cards, pty while its terminal runs.
     if (up && lastDrive.get(rec.id) !== st.drive) {
       const transport = st.drive === 'terminal' ? 'pty' : 'stream';
@@ -570,7 +779,7 @@ export async function poll() {
 export async function answer(params) {
   const cp = checkpoints.get(params.checkpoint);
   const fail = (code, message) => { const e = new Error(message); e.code = code; throw e; };
-  if (cp && cp.kind === 'ask' && cp.question) return answerQuestion(cp, params, fail);
+  if (cp && (cp.kind === 'ask' || cp.kind === 'pick') && cp.question) return answerQuestion(cp, params, fail);
   if (!cp || cp.kind !== 'permission' || !cp.permission) fail('not_found', 'No such card.');
   const rec = get(cp.permission.worker);
   const st = statusOf(rec);
@@ -603,7 +812,10 @@ async function answerQuestion(cp, params, fail) {
   let said = null;
   if (params.decline) q = { op: 'answer', request: qd.request, allow: false, ...(params.reason ? { message: String(params.reason).slice(0, 2000) } : {}), by: params.by || null };
   else {
-    said = params.choice != null ? (cp.options || [])[params.choice] : params.text != null ? String(params.text).trim() : null;
+    // A pick's variant is its option (the person's note on it after it), as its terminal takes the option's label.
+    const pk = params.pick && typeof params.pick.label === 'string' ? params.pick : null;
+    said = pk ? (pk.note ? `${pk.label}. ${String(pk.note).trim()}` : pk.label) : params.choice != null ? (cp.options || [])[params.choice] : params.text != null ? String(params.text).trim() : null;
+    if (pk && !(cp.variants || []).some((v) => v.label === pk.label)) fail('bad_request', 'It has no such option.');
     if (said == null || said === '') fail('bad_request', params.choice != null ? 'It has no such option.' : 'Say an answer.');
     q = { op: 'answer', request: qd.request, question: qd.index, answer: said, by: params.by || null };
   }
@@ -615,7 +827,7 @@ async function answerQuestion(cp, params, fail) {
   return {
     checkpoint: {
       ...cp, state: params.decline ? 'declined' : 'answered', closed_at: at,
-      answer: { at, ...(params.decline ? { declined: true } : params.choice != null ? { choice: params.choice, option: said } : { text: said }), ...(params.reason ? { reason: String(params.reason) } : {}), ...(params.by ? { by: params.by } : {}) },
+      answer: { at, ...(params.decline ? { declined: true } : params.pick ? { pick: { label: params.pick.label, ...(params.pick.note ? { note: String(params.pick.note) } : {}) } } : params.choice != null ? { choice: params.choice, option: said } : { text: said }), ...(params.reason ? { reason: String(params.reason) } : {}), ...(params.by ? { by: params.by } : {}) },
     },
   };
 }
@@ -625,8 +837,8 @@ async function answerQuestion(cp, params, fail) {
 /** Open in terminal: the stream process ends, the real claude TUI runs in the same pane on the same session. */
 export async function takeover(rec) {
   const st = statusOf(rec);
-  // Its runner died: it starts again, in its terminal, on the same session.
-  if (died(rec, st)) { const r = await revive(rec, { terminal: true, why: 'Open in terminal' }); return r.ok ? { ok: true } : r; }
+  // Its runner died, or ended with the Mac: it starts again, in its terminal, on the same session.
+  if (died(rec, st) || systemEnded(rec, st)) { const r = await revive(rec, { terminal: true, why: 'Open in terminal' }); return r.ok ? { ok: true } : r; }
   if (!alive(rec, st)) return { ok: false, status: 409, error: 'Its worker is not running.' };
   if (st.drive === 'terminal') return { ok: true, already: true };
   const r = await ask(rec, { op: 'takeover' });
@@ -647,4 +859,4 @@ export async function handback(rec) {
 }
 
 /** For tests. */
-export function _reset() { data = null; statusCache.clear(); open.clear(); lastDrive = new Map(); cardsSeen = false; }
+export function _reset() { data = null; statusCache.clear(); open.clear(); lastDrive = new Map(); lastTurn = new Map(); cardsSeen = false; }

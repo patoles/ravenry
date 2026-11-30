@@ -39,6 +39,8 @@ import { handoffLine } from './handoffline.mjs';
 import { sessionState, eventState, projectState, describe, plain } from './state.mjs';
 import * as handoff from './handoff.mjs';
 import * as handoffnow from './handoffnow.mjs';
+import { decideStop } from './handoffstop.mjs';
+import { PROJECTS_DIR as CLAUDE_PROJECTS } from './transcript.mjs';
 import * as handoffend from './handoffend.mjs';
 import * as suggest from './suggestion.mjs';
 import { config } from './config.mjs';
@@ -96,7 +98,7 @@ import * as worktrees from './worktrees.mjs';
 import { projectFiles } from './filesview.mjs';
 import * as reviewview from './reviewview.mjs';
 import * as reviews from './reviews.mjs';
-import { paneRequest, paneInfo, barKeys, typeLine, hasPrograms, recordOf as daemonRecordOf, openTab as rdOpenTab, close as rdClose } from './ravenryd.mjs';
+import { paneRequest, paneInfo, barKeys, typeLine, hasPrograms, recordOf as daemonRecordOf, openTab as rdOpenTab, close as rdClose, localDaemonSince, skipHandoffFor } from './ravenryd.mjs';
 import * as picks from './picks.mjs';
 import { drawPage } from './pagepicture.mjs';
 import * as pages from './pages.mjs';
@@ -2955,6 +2957,10 @@ async function startFresh(sid, workspaces, { force = false } = {}) {
       ? (wv.plan.state !== 'done' && wv.plan.state !== 'stopped' ? { title: wv.title, refs: ((owner.brief && owner.brief.plan) || []).find((o) => o.plan && o.title === wv.title)?.refs || [] } : null)
       : owner && owner.plan && owner.plan.state !== 'done' && owner.plan.state !== 'stopped' ? owner.plan : null;
     const prompt = resumePrompt(m, cwd) + (runningPlan ? ` The brief has a running plan, "${runningPlan.title.replace(/'/g, '')}", under ## Plan: read it first${(runningPlan.refs || []).length ? ', and the References listed under its Goal' : ''}, and carry on from the first step not ticked, by the rules written in it.` : '');
+    // A worker on cards hands off to a fresh worker on cards on the same piece of work (docs/WORKERS.md section 7),
+    // whatever the setting says now: the work was started on cards.
+    const wrec = workers.bySession(sid);
+    if (wrec && !wrec.endedAt && !wrec.handedOff) return await startFreshWorker(sid, m, wrec, { prompt, cwd, runningPlan, owner, fail });
     const kind = asst.kindOf(ev.all.get(sid) || m);
     const command = asst.launchCommand(kind, settings);
     const pargs = assistantsReg.promptArgs(kind, prompt);
@@ -3005,6 +3011,33 @@ async function startFresh(sid, workspaces, { force = false } = {}) {
   }
 }
 
+// A hand-off's fresh worker on cards: the same piece of work, its folder, the person's own claude on its stream
+// with the hand-off's first words (server/workers.mjs start, `replaces` the one handing off). The old one is over
+// for the board at once and ends once the fresh one has taken its first turn (endOld).
+async function startFreshWorker(sid, m, wrec, { prompt, cwd, runningPlan, owner, fail }) {
+  const bin = wrec.bin || workerClaude();
+  const PATH = wrec.path || assistantPath(path.basename(bin || 'claude')) || assistantPath('claude');
+  const r = await workers.start({ work: wrec.work, project: wrec.project, projectName: wrec.projectName, title: wrec.title, cwd: cwd || wrec.cwd, prompt, bin, env: PATH ? { PATH } : null, replaces: wrec.id });
+  if (!r.ok) return fail(`${r.error} Retry, or open its terminal.`);
+  markers.set(sid, handoff.writeMarker(sid, { resumeLaunchedAt: new Date().toISOString(), resumeHow: 'cards', resumeWorker: r.id, resumeSurfaceId: r.surfaceId, resumeCwd: cwd || wrec.cwd, resumeKind: 'ravenry' }));
+  works.attach(wrec.work, { surfaceId: r.surfaceId, sessionId: r.session, how: 'handoff', from: wrec.surfaceId });
+  // Its worktree follows it, as a worker started again in a new pane (workers.init moved).
+  const wt = wrec.surfaceId ? worktrees.bySurface(wrec.surfaceId) : null;
+  if (wt) worktrees.tag(wrec.surfaceId, { pane: r.pane });
+  if (runningPlan) {
+    try {
+      const proj = findProject(owner.id);
+      const bp = proj && registry.briefPath(proj);
+      const n = bp ? planrun.writePickup(bp, runningPlan.title) : null;
+      if (n) console.log(`plans: "${runningPlan.title}" picked up after a hand-off at step ${n}`);
+    } catch (e) { console.error('plans: pick-up log:', e.message); }
+  }
+  console.log(`hand-off: fresh worker on cards for ${sid} ("${wrec.title}") in pane ${r.pane}, session ${r.session}`);
+  wantTick = true;
+  setTimeout(() => { confirmStarts(); }, 1500);
+  return { ok: true, how: 'cards', surfaceRef: r.surfaceId };
+}
+
 // How long a started fresh session has to show before its hand-off says it
 // did not start.
 const START_CONFIRM_MS = Number(process.env.MC_START_CONFIRM_MS) || 20000;
@@ -3022,6 +3055,17 @@ async function confirmStarts() {
   try {
     for (const [sid, m] of markers) {
       if (m.state !== 'written' || !m.resumeLaunchedAt || m.resumeError) continue;
+      // A fresh worker on cards: running once its runner says so (its stream's own session).
+      if (m.resumeWorker) {
+        const fw = workers.get(m.resumeWorker);
+        const fst = fw ? workers.statusOf(fw) : null;
+        if (fw && fst && workers.alive(fw, fst) && fst.state !== 'starting') {
+          markers.set(sid, handoff.writeMarker(sid, { state: 'resumed', resumedAt: new Date().toISOString(), resumeSessionId: fw.session, resumedBy: 'stream' }));
+          console.log(`hand-off: the fresh worker for ${sid} is running on cards (its session ${fw.session})`);
+          changed = true;
+          continue;
+        }
+      }
       const since = Date.parse(m.resumeLaunchedAt) || 0;
       const fresh = freshSessionFor(sid, m);
       const tab = m.resumeSurfaceId ? { kind: term.kindOf(m.resumeSurfaceId), surfaceId: m.resumeSurfaceId } : null;
@@ -3187,6 +3231,18 @@ async function endOld(sid, projects) {
     console.log(`hand-off: ${sid} stays open: ${d.why}`);
     return true;
   }
+  // A worker on cards that handed off: its pane closed (its runner ends as when the person closes it), never the
+  // fresh worker's. Its pane is the board's own, so a test board ends it too.
+  const oldWorker = workers.bySession(sid);
+  if (oldWorker && oldWorker.handedOff && !oldWorker.endedAt) {
+    m = handoff.writeMarker(sid, { oldEndingAt: iso() });
+    markers.set(sid, m);
+    oldWaits.delete(sid);
+    const c = await workers.end(oldWorker, 'it handed off');
+    markers.set(sid, handoff.writeMarker(sid, { oldEndedAt: iso(), oldEnded: { how: 'ended', pids: [], signals: [], tab: c && c.ok ? 'closed' : `not closed (${(c && (c.err || c.error)) || 'no answer'})`, turn: d.turn.by, turnAt: d.turn.at, fresh: fresh ? fresh.sessionId : m.resumeSessionId || null } }));
+    console.log(`hand-off: ended the worker on cards ${sid} once its fresh worker took its first turn; its pane ${c && c.ok ? 'closed' : 'not closed'}`);
+    return true;
+  }
   const allow = sess.closeAllow();
   if ((allow || process.env.TEST_RAVENRY === '1') && !(allow && allow.has(sid))) return waitFor('test');
   // The fresh session's tab and process are never touched.
@@ -3312,12 +3368,20 @@ async function deliverHandoff(p, s, prev, by) {
     }
     const settings = reg.settings || {};
     const where = term.nameOf(term.kindOf(s.surfaceId));
+    // A worker on cards: no prompt on a screen to read or type at; its request goes as a turn of its own through
+    // its stream (server/workers.mjs deliver, kind handoff), and at rest it is at its prompt by its stream's word.
+    const cards = !!(s.stream && s.stream.drive === 'cards' && workers.byPane(s.surfaceId));
+    const streamPane = cards ? {
+      read: async () => ({ readable: true, claudeLive: true, working: !!s.working, dialog: false, agentsRunning: 0, draft: '' }),
+      suggestion: async () => false,
+      type: (text) => workers.deliver(s.surfaceId, text, { kind: 'handoff', fresh: true }),
+    } : null;
     const r = await handoffnow.request({
-      session: { sessionId: sid, workspaceId: s.workspaceId, surfaceId: s.surfaceId, atRest: rest.atRest, busy: rest.busy, local, pane: !!tab, kind },
+      session: { sessionId: sid, workspaceId: s.workspaceId, surfaceId: s.surfaceId, atRest: rest.atRest, busy: rest.busy, local, pane: !!tab || cards, kind },
       prev, target, cwd, transcriptPath: e.transcriptPath || (prev && prev.transcriptPath) || null,
       ctx: s.ctx || {}, settings, by,
       decisions: (() => { try { return decisions.promptBlock((target && target.projectId) || p.id); } catch { return ''; } })(),
-      pane: tab ? {
+      pane: streamPane || (tab ? {
         read: async () => asst.parseScreen(await term.readScreen(tab, 40), kind),
         // Text in the prompt: the assistant's suggestion (Claude Code's dim
         // one) is typed over, never a half-typed reply. A styled read
@@ -3333,8 +3397,9 @@ async function deliverHandoff(p, s, prev, by) {
           const sure = await asst.surePrompt(kind, tab, screen).catch(() => null);
           return !!(sure && sure.sure && sure.kind === 'suggestion');
         },
-        type: (text) => asst.typeMessage(kind, { ...tab, by: 'hand-off' }, text, { where }),
-      } : null,
+        // The hand-off request through deliver() too: typed into its terminal, as today.
+        type: (text) => workers.deliver(s.surfaceId, text, { kind: 'handoff', type: () => asst.typeMessage(kind, { ...tab, by: 'hand-off' }, text, { where }) }),
+      } : null),
       log: (line) => console.log(line),
     });
     markers.set(sid, handoff.readMarker(sid));
@@ -3343,6 +3408,29 @@ async function deliverHandoff(p, s, prev, by) {
   } finally {
     handingOff.delete(sid);
   }
+}
+
+// A worker on cards at the end of a turn (server/workers.mjs poll): the Stop hook's own decision (server/
+// handoffstop.mjs decideStop, on what a Stop would give it: its session, transcript, folder and last words), and
+// its request sent as a turn of its own through its stream (docs/WORKERS.md section 7). Its pane's Stop hook stands
+// down (RAVENRY_TRANSPORT, ravenryd skipHandoffFor), so it is asked once. A hand-off it wrote is seen here too.
+async function workerTurnEnded(rec, st) {
+  const sid = st.session || rec.session;
+  if (!sid || rec.handedOff) return;
+  const e = ev.all.get(sid) || {};
+  const cwd = st.cwd || rec.cwd;
+  const input = { session_id: sid, cwd, transcript_path: e.transcriptPath || path.join(CLAUDE_PROJECTS, String(cwd || '').replace(/[^A-Za-z0-9-]/g, '-'), `${sid}.jsonl`), last_assistant_message: (st.said && st.said.text) || '', stop_hook_active: false };
+  let out = null;
+  try { out = await decideStop(input, { assistant: 'claude', tab: { surfaceId: rec.surfaceId } }); } catch (err) { console.error(`hand-off: ${sid} on cards:`, err.message); return; }
+  const m = handoff.readMarker(sid);
+  if (m) markers.set(sid, m);
+  wantTick = true;
+  if (!out || out.decision !== 'block' || !out.reason) {
+    if (m && m.state === 'written' && m.writtenSeenBy === 'hook') console.log(`hand-off: "${rec.title}" on cards wrote its hand-off`);
+    return;
+  }
+  const r = await workers.deliver(rec.surfaceId, out.reason, { kind: 'handoff', fresh: true });
+  console.log(`hand-off: "${rec.title}" on cards asked to hand off at the end of its turn${r && r.ok ? ` (${r.delivered})` : `, not delivered: ${(r && r.error) || 'no worker'}`}`);
 }
 
 // A request by hand that waits (handoffnow.waiting) on a session now at
@@ -3356,6 +3444,8 @@ function retryHandoffs(projects) {
   for (const p of projects) {
     for (const s of p.sessions) {
       if (!s.sessionId || !s.live || handingOff.has(s.sessionId)) continue;
+      // A worker on cards is asked at the end of its turn (workerTurnEnded), never by the tick's retry.
+      if (s.stream && s.stream.drive === 'cards') continue;
       // Nowhere the board can type: it waits for its next stop, and says so.
       if (s.machine || p.machine || s.cannotType || String(s.surfaceId || '').startsWith('ev:')) continue;
       const m = markers.get(s.sessionId);
@@ -3479,7 +3569,7 @@ function checkpointsView(projects) {
     if (cp.kind === 'pick' && Array.isArray(rest.variants)) rest.variants = rest.variants.map((v, n) => { const u = picks.videoUrl(cp.id, v, n, kept); const t = u && picks.videoTypeOf(kept, n); return u ? { ...v, video: u, ...(t ? { videoType: t } : {}) } : v; });
     // Keyed to the piece of work its session belongs to (server/works.mjs), null for a session of none. A worker's
     // own request is its piece of work's from the start, before its session's row is read (server/workers.mjs).
-    const wk = !p && ((cp.kind === 'permission' && cp.permission) || (cp.kind === 'ask' && cp.question)) ? workers.get((cp.permission || cp.question).worker) : null;
+    const wk = !p && ((cp.kind === 'permission' && cp.permission) || ((cp.kind === 'ask' || cp.kind === 'pick') && cp.question)) ? workers.get((cp.permission || cp.question).worker) : null;
     const wp = wk ? projects.find((x) => x.id === wk.project) || null : null;
     if (wp) return cpWords({ ...rest, projectId: wp.id, project: wp.name, surfaceId: tab, workId: wk.work }, projects);
     return cpWords({ ...rest, projectId: p ? p.id : null, project: p ? p.name : run && run.project ? run.project : null, surfaceId: tab, workId: p ? works.workOf(p.id, tab) : null, ...(!p && askerPanes.has(cp.id) ? { paneName: askerPanes.get(cp.id) } : {}), ...(ck ? { checked: ck } : {}), ...(run ? { page: { title: run.page, label: run.label } } : {}), ...(kept ? { pick_record: { file: path.join(kept.dir, 'pick.json'), variants: kept.variants.map((v, n) => ({ label: v.label, type: v.type, ...(v.description ? { description: v.description } : {}), url: `/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${n}`, kept: !!v.file, ...(v.video ? { video: `/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${n}?as=video` } : {}) })) } } : {}) }, projects);
@@ -3631,7 +3721,7 @@ async function serveVariant(req, res, id, n, as = null) {
   const cp = checkpoints.get(id);
   let k = picks.keptFile(id, n);
   if (!k && cp && cp.kind === 'pick' && Array.isArray(cp.variants) && cp.variants[n]) {
-    await picks.keep(cp, { projectId: cp.pane ? projectOfPane(cp.pane) : null, machine: cp.machine || null, read: (f) => term.ravenryReadFile(cp.daemon, f, { max: picks.MAX_FILE }) }).catch(() => null);
+    await picks.keep(cp, { projectId: cp.pane ? projectOfPane(cp.pane) : null, machine: cp.machine || null, read: pickReader(cp, cp.daemon) }).catch(() => null);
     k = picks.keptFile(id, n);
   }
   if (!k) {
@@ -3889,11 +3979,20 @@ async function sendFilmstrip(req, res, surfaceId) {
   return sendJson(res, r.ok ? 200 : r.status || 500, r.ok ? { ok: true, path: file, sent: text } : { error: r.error, path: file });
 }
 
+// Where a pick's variants are read from: the daemon that raised it, or for a worker's own question with previews
+// (held by the hub, server/workers.mjs previewVariants) this Mac's files.
+function pickReader(cp, daemon) {
+  if (cp && cp.daemon === checkpoints.HUB_HELD) {
+    return async (f) => { try { const st = fs.statSync(f); if (!st.isFile() || st.size > picks.MAX_FILE) return { ok: false, error: 'too large or not a file' }; return { ok: true, data: fs.readFileSync(f) }; } catch (e) { return { ok: false, error: e.code || e.message }; } };
+  }
+  return (f) => term.ravenryReadFile(daemon, f, { max: picks.MAX_FILE });
+}
+
 function keepPick(cp, where) {
   const kept = picks.record(cp.id);
   const finalState = ['answered', 'declined', 'cancelled', 'expired'].includes(cp.state);
   const go = kept && kept.variants.every((v) => v.file) ? Promise.resolve(kept)
-    : picks.keep(cp, { projectId: cp.pane ? projectOfPane(cp.pane) : null, machine: where.machine || null, read: (f) => term.ravenryReadFile(where.daemon, f, { max: picks.MAX_FILE }) });
+    : picks.keep(cp, { projectId: cp.pane ? projectOfPane(cp.pane) : null, machine: where.machine || null, read: pickReader(cp, where.daemon) });
   // Kept now: the board learns which variants play a video (a page's video is found once it is kept).
   go.then((r) => { if (finalState) picks.closed(cp); if (r && r !== kept && !finalState) { wantTick = true; setTimeout(tick, 30); } }).catch((e) => console.error('picks:', e.message));
 }
@@ -3961,24 +4060,28 @@ function assistantOf(projectId, surfaceId, raw) {
 // comment. Every caller relays a person's own words or answer.
 // Who types the person's own words into a session (sendMessage's `by`).
 const PERSON_WORDS = new Set(['composer', 'phone', 'desk']);
-async function sendMessage({ projectId, surfaceId, text, paths, choice, prefill = false, by = null }) {
-  // A worker on cards (server/workers.mjs deliver): its words go through its stream, never typed into its pane.
-  if (workers.byPane(surfaceId)) {
-    if (choice != null || prefill) { const w = workers.byPane(surfaceId); const st = workers.statusOf(w); if (st && st.drive === 'cards') return { ok: false, status: 409, error: 'It runs on cards: there is no menu in its pane to pick from. Write to it instead.' }; }
-    else {
-      const msg = withPaths(text, paths);
-      if (!msg) return { ok: false, status: 400, error: 'Type something or add a file first.' };
-      const r = await workers.deliver(surfaceId, msg, { by });
-      if (r) {
-        if (r.ok) {
-          if (PERSON_WORDS.has(by) && !isHubLine(msg) && sessionnext.drop(surfaceId)) console.log(`desk: ${surfaceId}'s next step done with, the person wrote to it`);
-          console.log(`workers: ${by || 'a line'} sent to ${surfaceId} through its stream (${r.delivered})`);
-          wantTick = true;
-        }
-        return r;
-      }
-    }
+// `kind`: the line's kind for deliver() (server/workers.mjs KINDS), when `by` does not say it.
+async function sendMessage({ projectId, surfaceId, text, paths, choice, prefill = false, by = null, kind = null }) {
+  const worker = workers.byPane(surfaceId);
+  // A menu pick or a prefill is never a line: a worker on cards has no menu in its pane.
+  if (choice != null || prefill) {
+    if (worker) { const st = workers.statusOf(worker); if (st && st.drive === 'cards') return { ok: false, status: 409, error: 'It runs on cards: there is no menu in its pane to pick from. Write to it instead.' }; }
+    return typeInto({ projectId, surfaceId, text, paths, choice, prefill, by });
   }
+  // Every line goes through deliver() (server/workers.mjs): a worker on cards gets it through its stream, never
+  // typed into its pane; any other session has it typed as today (typeInto, unchanged).
+  const msg = worker ? withPaths(text, paths) : null;
+  if (worker && !msg) return { ok: false, status: 400, error: 'Type something or add a file first.' };
+  const r = await workers.deliver(surfaceId, worker ? msg : text, { by, kind, type: () => typeInto({ projectId, surfaceId, text, paths, choice, prefill, by }) });
+  if (r && r.ok && r.via === 'stream') {
+    if (PERSON_WORDS.has(by) && !isHubLine(msg) && sessionnext.drop(surfaceId)) console.log(`desk: ${surfaceId}'s next step done with, the person wrote to it`);
+    wantTick = true;
+  }
+  return r;
+}
+
+// The typed path: a line typed into a session's terminal, after the checks of its screen.
+async function typeInto({ projectId, surfaceId, text, paths, choice, prefill = false, by = null }) {
   const at = await sessionTab(projectId, surfaceId, by);
   if (!at.ok) return at;
   const { project, tab, where } = at;
@@ -4632,7 +4735,15 @@ function planBrief(project) {
 // live session; with none, to the project's primary unless another running
 // piece of work holds it, else to a new session. `fresh` always starts a new
 // session (a new piece of work beside one that runs).
-async function deliverPlan(project, text, mode, { work = null, fresh = false } = {}) {
+// `kind`: the line's kind for deliver() ('plan', or 'talk' for Talk's Start it). `cardsFor`: { title } of the piece
+// of work a start is for, so a new session for it starts on cards when the person's setting says so.
+async function deliverPlan(project, text, mode, { work = null, fresh = false, kind = 'plan', cardsFor = null } = {}) {
+  // A piece of work whose worker runs on cards (or ran, and died or stopped with the Mac): its words through its
+  // stream, started again when it must be (server/workers.mjs deliverToWork).
+  if (work) {
+    const viaStream = await workers.deliverToWork(work, text, { by: 'plan', kind });
+    if (viaStream) return viaStream.ok ? { ...viaStream, via: 'session', surfaceId: (workers.byWork(work) || {}).surfaceId || null } : viaStream;
+  }
   const p = snapshot.projects.find((x) => x.id === project.id);
   let s = null;
   if (p && !fresh) {
@@ -4641,13 +4752,17 @@ async function deliverPlan(project, text, mode, { work = null, fresh = false } =
     if (!s && !(work && heldByOtherWork(p, work))) s = p.sessions.find((x) => x.surfaceId === p.primary) || p.sessions.find((x) => x.live) || null;
   }
   if (s && s.live && s.terminal !== false) {
-    if (s.dialog) return { ok: false, status: 409, error: 'A choice is open in its tab. Answer it first, then try again.' };
-    if (s.draft) return { ok: false, status: 409, error: `There is half-typed text in its prompt. Finish or clear it in ${s.termName || term.nameOf(term.BOARD)} first.` };
+    // A worker on cards has no screen to read: its pane is its log (server/workers.mjs overlay).
+    const cards = !!(s.stream && s.stream.drive === 'cards');
+    if (!cards && s.dialog) return { ok: false, status: 409, error: 'A choice is open in its tab. Answer it first, then try again.' };
+    if (!cards && s.draft) return { ok: false, status: 409, error: `There is half-typed text in its prompt. Finish or clear it in ${s.termName || term.nameOf(term.BOARD)} first.` };
     if (s.working && mode === 'start') return { ok: false, status: 409, error: 'Its session is working on something else. Start the plan when it is back at its prompt.' };
-    const r = await sendMessage({ projectId: project.id, surfaceId: s.surfaceId, text, by: 'plan' });
+    const r = await sendMessage({ projectId: project.id, surfaceId: s.surfaceId, text, by: 'plan', kind });
     return r.ok ? { ...r, via: 'session', surfaceId: s.surfaceId } : r;
   }
   if (mode === 'note') return { ok: true, via: 'brief' };
+  // New work on cards (the person's setting, docs/WORKERS.md section 10): a worker on its stream, not a terminal.
+  if (cardsFor && cardsOn(project)) return startOnCards({ project, title: cardsFor.title, cwd: project.folder, prompt: text });
   const r = await create.revive(project, { cfg: cfg(), settings: reg.settings, reserve, prompt: text, near: nearTab(project.id), launch: continueLaunch(project), paths: (k) => launchPaths(k) });
   watchOpened(r);
   if (r.ok) afterRegistry(r.reg);
@@ -4690,6 +4805,13 @@ async function startWorkInWorktree(project, title, text) {
   const t0 = Date.now();
   const made = await worktrees.create(project.folder, { name: title });
   if (!made.ok) return { ok: false, status: made.status, error: made.error };
+  // New work on cards (the person's setting): its worker on its stream, in the worktree made for it.
+  if (cardsOn(project)) {
+    const r = await startOnCards({ project, title, cwd: made.cwd, prompt: `${text} ${sessionstart.worktreeNote({ branch: made.branch, folder: made.folder, brief: registry.briefPath(project) })}`, made });
+    if (!r.ok) await worktrees.removeTree(made, { force: true });
+    else console.log(`works: "${title}" in ${project.name} starts on cards in its own worktree ${made.folder} on ${made.branch} (${Date.now() - t0} ms)`);
+    return r;
+  }
   const pl = sessionstart.plan({ projectId: project.id, folder: made.cwd, text }, {
     project,
     launch: (proj, kind) => { const ch = kind ? { kind, note: null } : asst.continueChoice(reg ? reg.settings : {}, proj); return launchFor(ch, proj); },
@@ -4710,6 +4832,36 @@ async function startWorkInWorktree(project, title, text) {
   return { ok: true, via: 'worktree', surfaceId: r.surfaceId, pane: r.pane || null, worktree: { branch: made.branch, folder: made.folder, base: made.base, baseBranch: made.baseBranch } };
 }
 
+// Whether new work in a project starts on cards (docs/WORKERS.md section 10): the person's setting for the
+// assistant it would start with (Claude Code for now), on this Mac. Off, every start is today's.
+function cardsOn(project) {
+  const settings = (reg && reg.settings) || {};
+  if (!project || project.machine || !workers.onCards(settings, 'claude')) return false;
+  return asst.continueChoice(settings, project).kind === 'claude';
+}
+
+// A new piece of work's worker on cards: the person's own claude on its stream (server/workers.mjs start), the
+// piece of work made from its plan first so the worker is its from the first second. `made`: the worktree made for
+// it (kept with its session, as a terminal session's is). { ok, via: 'worktree' | 'cards', surfaceId, pane,
+// session, worker, worktree? } or { ok: false, status, error }.
+async function startOnCards({ project, title, cwd, prompt, made = null }) {
+  const bin = workerClaude();
+  if (!bin) return { ok: false, status: 409, error: 'Claude Code is not installed on this Mac, so a worker on cards has nothing to run.' };
+  const { file } = planBrief(project);
+  const b = file ? readBrief(file) : null;
+  const o = b && b.plan.find((x) => x.plan && x.title === title);
+  if (!o) return { ok: false, status: 409, error: 'Its plan is not in the brief.' };
+  const workId = works.promote(project.id, file, o, { how: 'start' });
+  const PATH = assistantPath(path.basename(bin)) || assistantPath('claude');
+  const r = await workers.start({ work: workId, project: project.id, projectName: project.name, title, cwd, prompt, bin, env: PATH ? { PATH } : null });
+  if (!r.ok) return { ok: false, status: r.status || 500, error: r.error };
+  works.attach(workId, { surfaceId: r.surfaceId, sessionId: r.session, how: 'start' });
+  if (made) worktrees.remember(made, { surfaceId: r.surfaceId, pane: r.pane, projectId: project.id });
+  console.log(`workers: "${title}" in ${project.name} starts on cards in pane ${r.pane} (the setting is on)`);
+  wantTick = true; setTimeout(tick, 30);
+  return { ok: true, via: made ? 'worktree' : 'cards', cards: true, surfaceId: r.surfaceId, pane: r.pane, session: r.session, worker: r.id, workId, ...(made ? { worktree: { branch: made.branch, folder: made.folder, base: made.base, baseBranch: made.baseBranch } } : {}) };
+}
+
 // The project's primary session belongs to a running piece of work other
 // than `work` (server/works.mjs): a new plan's words must not land in it.
 function heldByOtherWork(p, work = null) {
@@ -4723,7 +4875,10 @@ function heldByOtherWork(p, work = null) {
 function preflight(project, mode) {
   const p = snapshot.projects.find((x) => x.id === project.id);
   const s = p ? p.sessions.find((x) => x.surfaceId === p.primary) || null : null;
+  // A worker on cards has no screen to read (its pane is its log): only whether it works counts.
+  const cards = !!(s && s.stream && s.stream.drive === 'cards');
   if (s && s.live && s.terminal !== false) {
+    if (cards) return s.working && mode === 'start' ? 'Its session is working on something else. Start the plan when it is back at its prompt.' : null;
     if (s.dialog) return 'A choice is open in its tab. Answer it first, then start the plan.';
     if (s.draft) return `There is half-typed text in its prompt. Finish or clear it in ${s.termName || term.nameOf(term.BOARD)} first.`;
     if (s.working && mode === 'start') return 'Its session is working on something else. Start the plan when it is back at its prompt.';
@@ -4781,7 +4936,7 @@ async function planWrite(req, res, p) {
       const refs = planrun.draftRefs(d);
       const text = d.mode === 'change' ? planrun.changedPrompt(project, file, title, refs) : planrun.startPrompt(project, file, title, refs);
       const r = tree ? await startWorkInWorktree(project, title, workTreePrompt(project, file, title, refs))
-        : await deliverPlan(project, text, d.mode === 'change' ? 'note' : 'start', { fresh, work: d.mode === 'change' ? works.byPlan(project.id, title) : null });
+        : await deliverPlan(project, text, d.mode === 'change' ? 'note' : 'start', { fresh, work: d.mode === 'change' ? works.byPlan(project.id, title) : null, cardsFor: d.mode === 'change' ? null : { title } });
       // The plan is a piece of work now, with the session its words went to (and its worktree).
       let workId = null;
       try {
@@ -4963,15 +5118,23 @@ workers.init({
     if (wt) worktrees.tag(old, { pane: rec.pane });
   },
   labelPane: async (sf, labels) => paneRequest(sf, 'pane.update', { labels }),
+  // A worker the Mac ended (a reboot, a logout) goes on once a ravenryd started after it answers.
+  daemonSince: () => localDaemonSince(),
+  // Each turn it ends on cards: the hand-off at the context line, as a Stop hook would ask it in a terminal.
+  turnEnded: (rec, st) => { workerTurnEnded(rec, st).catch((e) => console.error('hand-off: on cards:', e.message)); },
   onChange: () => { wantTick = true; setTimeout(tick, 30); },
   // A worker's request alerts as a card that opened does: the phone, the Mac's notification, the app's alert with its answers.
   alert: (cp, rec) => {
     if (!cp) return;
+    // Its question with previews: the pick's pictures kept as a ravenry pick's are (from this Mac's files).
+    if (cp.kind === 'pick') keepPick(cp, { machine: null, daemon: checkpoints.HUB_HELD });
     const tab = cp.pane ? term.tabIdFor('ravenry', cp.pane) : null;
     const p = (tab && snapshot && snapshot.projects ? snapshot.projects.find((x) => x.sessions.some((y) => y.surfaceId === tab)) : null) || (rec && rec.project ? (snapshot.projects || []).find((x) => x.id === rec.project) || findProject(rec.project) : null);
     alerts.checkpointAlert(cp, { project: p || null, machine: null, boardUrl: boardUrl() });
   },
 });
+// A pane whose worker runs on cards: its Stop hook never asks for the hand-off (workerTurnEnded sends it).
+skipHandoffFor((pane) => { const w = workers.byPane(pane); const st = w ? workers.statusOf(w) : null; return !!(st && st.drive === 'cards' && workers.alive(w, st)); });
 sendback.init({
   tell: (id, text) => tellWorker(id, text),
   headOf: (w) => proofs.headOf(workFolder(w)),
@@ -5068,7 +5231,7 @@ async function talkStartWork(wk) {
   const w = planrun.writeTalkStart(file, o.title);
   wantTick = true;
   const r = tree ? await startWorkInWorktree(project, o.title, workTreePrompt(project, file, o.title, o.refs || []))
-    : await deliverPlan(project, planrun.startPrompt(project, file, o.title, o.refs || []), 'start', { fresh, work: wk.id });
+    : await deliverPlan(project, planrun.startPrompt(project, file, o.title, o.refs || []), 'start', { fresh, work: wk.id, kind: 'talk', cardsFor: { title: o.title } });
   if (!r.ok) throw err(r.status || 500, `It is marked started in the brief, but it did not reach a session: ${r.error}`);
   if (r.surfaceId) works.attach(wk.id, { surfaceId: r.surfaceId, sessionId: null, how: 'start' });
   if (r.via === 'worktree') { works.setWorktree(wk.id, r.surfaceId); worktrees.tag(r.surfaceId, { work: wk.id }); }
@@ -5140,6 +5303,10 @@ async function talkNote(req, res) {
 // person's words would be, and never mixed with the person's own draft).
 // { ok, surfaceId, delivered } or { ok: false, error }.
 async function tellWorker(id, text) {
+  // A worker on cards (server/workers.mjs deliverToWork): through its stream, started again first if its runner died
+  // or the Mac ended it; never a checker (a checker is never a worker on cards).
+  const viaStream = await workers.deliverToWork(id, text, { kind: 'checker' });
+  if (viaStream) return viaStream.ok ? { ok: true, surfaceId: (workers.byWork(id) || {}).surfaceId || null, delivered: viaStream.delivered } : { ok: false, error: viaStream.error || 'its worker did not take it' };
   const at = works.where(id);
   const sf = works.liveSession(id);
   if (!at || !sf) return { ok: false, error: 'its worker has no live session' };
@@ -5762,6 +5929,8 @@ function deskTrace(req, res, p, url) {
       title: w ? w.title : (b.s.topic || ''), work: w ? { id: w.id, state: w.state } : null, plan,
       local: true, machine: null, stream: b.s.stream || null,
       calls: page.calls, before: null, first: page.first, reply: page.reply, running, live: running && row && row.now ? row.now : null,
+      // The Mac's Trace (the trace picture A): what it did this turn beside its live log, both from its trace.jsonl.
+      turn: fromStream.turn, turnCalls: fromStream.turnCalls, log: fromStream.log,
     });
   }
   return sendJson(res, 200, {
@@ -5886,7 +6055,7 @@ async function worksMake(req, res, body) {
     // The session is told in one line where its checks are, and to prove
     // each one there (typed as the person's, the composer's way in). The
     // piece of work stands whether or not the line got through.
-    const told = await sendMessage({ projectId: project.id, surfaceId: s.surfaceId, text: works.makeLine(w.title, path.basename(file)), by: 'desk' }).catch((e) => ({ ok: false, error: e.message }));
+    const told = await sendMessage({ projectId: project.id, surfaceId: s.surfaceId, text: works.makeLine(w.title, path.basename(file)), by: 'desk', kind: 'checks' }).catch((e) => ({ ok: false, error: e.message }));
     console.log(`works: ${told.ok ? `told the session where its checks are (${told.delivered})` : `could not tell the session where its checks are: ${told.error}`}`);
     return sendJson(res, 200, { ok: true, workId, title: w.title, checks: checks.length, told: !!told.ok, ...(told.ok ? {} : { toldError: told.error || null }) });
   } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
@@ -6812,6 +6981,7 @@ async function handleRequest(req, res) {
         const r = registry.saveAssistantSettings(body);
         if (!r.ok) return sendJson(res, r.status, { error: r.error });
         afterRegistry(r.reg);
+        if (body && body.workerCards) console.log(`workers: new work runs ${r.settings.workerCards.claude ? 'on cards' : 'in its terminal'} for Claude Code (${req.mcPhone ? 'phone' : 'board'})`);
         return sendJson(res, 200, { ok: true, ...assistantsView(), backup: r.backup ? short(r.backup) : null });
       }
       if (p === '/api/settings/theme-import') {

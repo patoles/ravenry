@@ -116,7 +116,7 @@ export function heading(cp) {
     case 'ask': return cp.question ? `${fullName(cp)} asks` : `${w} asks`;
     case 'approve': return `${w} wants to run`;
     case 'secret': return `${w} needs a secret`;
-    case 'pick': return `${w} asks you to pick`;
+    case 'pick': return cp.question ? `${fullName(cp)} asks` : `${w} asks you to pick`;
     case 'drive': return `${w} ${driveVerb(cp).wants}`;
     case 'permission': return `${fullName(cp)} asks`;
     default: return `${w} is waiting`;
@@ -129,7 +129,7 @@ const fullName = (cp) => (cp && cp.assistant && nameOf(cp.assistant)) || who(cp)
 /** The label at the top of the phone's checkpoint screen. */
 export function topLabel(cp) {
   const w = who(cp);
-  if (cp.kind === 'pick') return `${w} wants you to pick`;
+  if (cp.kind === 'pick') return cp.question ? `${fullName(cp)} asks` : `${w} wants you to pick`;
   if (cp.kind === 'drive') return `${w} is asking first`;
   if (cp.kind === 'permission' || (cp.kind === 'ask' && cp.question)) return `${fullName(cp)} asks`;
   if (cp.page && kindOf(cp) === 'approve') return `${cp.page.title} wants to run a command`;
@@ -498,7 +498,8 @@ export function wordsOf(cp, { platform = process.platform, hubName = null, paneN
     secret: k === 'secret' ? { noun: secretNoun(cp.title), to: (cp.secret && cp.secret.to) || null } : null,
     drive,
     permission: k === 'permission' ? permissionWords(cp) : null,
-    question: k === 'ask' && cp.question ? questionWords(cp) : null,
+    // A worker's own question, as an ask card, or as a pick card when its options have previews.
+    question: (k === 'ask' || k === 'pick') && cp.question ? questionWords(cp) : null,
     variants: k === 'pick' ? variantsOf(cp) : [],
     after: afterOf(cp),
   };

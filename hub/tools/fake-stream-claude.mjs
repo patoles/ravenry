@@ -35,6 +35,19 @@
 //     reply ends with them ("You said: ..."); once a stop came, words wait
 //     for the next turn (Stop and say this: the recorded interrupt, then
 //     the words as a new turn);
+//   - "ask with previews": an AskUserQuestion whose options have previews
+//     (Letters, Diagram, Staff, each a sketch in words), answered as above;
+//   - "probe, then the tests slowly": the permission run, then the slow
+//     tests, in one turn (what a turn with your answer and a steer in it looks
+//     like on the Mac's Trace);
+//   - a line from the checker ("The checker failed ..."): it fixes it, a Bash
+//     call its settings allow (no card) running FAKE_STREAM_FIX (a script the
+//     test writes: the fix and its commit) in its folder, then "Fixed it and
+//     committed: done.";
+//   - the hand-off request (its "## Hand-off" section words): it writes a
+//     dated bullet at the top of that section of the file named, then
+//     "Hand-off written to <file>."; "Read the Hand-off section ..." (a fresh
+//     worker's first words) is heard;
 //   - a message that says "signed out": the words and the error result the
 //     real one gives with no sign-in ("Not logged in · Please run /login");
 //   - "crash now": it exits 3 at once;
@@ -151,7 +164,8 @@ function printMode() {
     for (const e of tail) { out(e); await sleep(5); }
   }
 
-  async function permTurn() {
+  // `more`: the turn goes on after it (no result of its own): "probe, then the tests slowly" in one turn.
+  async function permTurn({ more = false } = {}) {
     const n = ++turn;
     const reqLine = run1.find((e) => e.type === 'control_request');
     const at = run1.indexOf(reqLine);
@@ -176,7 +190,7 @@ function printMode() {
       log({ ran: cmd, covered: !!ans.covered, permissions: ans.updatedPermissions || null });
       for (const p of ans.updatedPermissions || []) if (p.type === 'addRules' && p.destination === 'session') rules.push(...p.rules);
       out({ ...tr, message: { ...tr.message, content: [{ ...tr.message.content[0], content: output.trim() || '(Bash completed with no output)' }] } });
-      for (const e of run1.slice(resultAt + 1)) { out(e); await sleep(5); }
+      for (const e of run1.slice(resultAt + 1)) { if (more && e.type === 'result') continue; out(e); await sleep(5); }
       said('done');
     } else {
       log({ refused: ans.message || '' });
@@ -232,7 +246,13 @@ function printMode() {
     const req = run3.find((e) => e.type === 'control_request' && e.request.tool_name === 'AskUserQuestion');
     const tr = run3.find((e) => e.type === 'user' && e.message && Array.isArray(e.message.content) && e.message.content.some((c) => c.type === 'tool_result' && /questions have been answered/.test(String(c.content))));
     const tu = call.message.content.find((c) => c.type === 'tool_use');
-    const questions = [...req.request.input.questions, ...(/twice/i.test(text) ? [{ question: 'Which branch should they run on?', header: 'Branch', options: [{ label: 'main', description: 'The main branch' }, { label: 'dev', description: 'The dev branch' }], multiSelect: false }] : [])];
+    // With previews (AskUserQuestion's option `preview`): one question, each option a sketch in words.
+    const previews = /with previews/i.test(text) ? [{ question: 'Which chord readout?', header: 'Readout', multiSelect: false, options: [
+      { label: 'Letters', description: 'The chord name in big letters', preview: '+-----------+\n|   C maj   |\n|  C  E  G  |\n+-----------+' },
+      { label: 'Diagram', description: 'Six strings, the frets lit', preview: 'E |---0---\nB |---1---\nG |---0---\nD |---2---\nA |---3---\nE |---x---' },
+      { label: 'Staff', description: 'The notes on a staff', preview: '--o--------\n-----o-----\n--------o--\n  C  E  G' },
+    ] }] : null;
+    const questions = previews || [...req.request.input.questions, ...(/twice/i.test(text) ? [{ question: 'Which branch should they run on?', header: 'Branch', options: [{ label: 'main', description: 'The main branch' }, { label: 'dev', description: 'The dev branch' }], multiSelect: false }] : [])];
     const input = { questions };
     const tid = `${tu.id}-t${n}`;
     out({ ...call, message: { ...call.message, content: [{ ...tu, id: tid, input }] } });
@@ -260,10 +280,46 @@ function printMode() {
     said(reply);
   }
 
-  async function heardTurn(text) {
+  // A Bash call its settings allow (no card), its output the result: the checker's fix (FAKE_STREAM_FIX) or any other.
+  async function bashTurn(cmd, desc, words) {
+    ++turn;
+    const call = run1.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'tool_use'));
+    const tu = call.message.content.find((c) => c.type === 'tool_use');
+    const tid = `${tu.id}-bash${turn}`;
+    out({ ...call, message: { ...call.message, content: [{ ...tu, id: tid, input: { command: cmd, description: desc } }] } });
+    let output = '';
+    let failed = false;
+    try { output = execFileSync('/bin/sh', ['-c', cmd], { cwd: CWD, encoding: 'utf8', timeout: 20000 }); } catch (e) { output = String(e.stdout || '') + String(e.stderr || e.message); failed = true; }
+    log({ ran: cmd, allowed: true, failed });
+    const tr = run1.find((e) => e.type === 'user' && e.message && Array.isArray(e.message.content) && e.message.content.some((c) => c.type === 'tool_result'));
+    out({ ...tr, message: { ...tr.message, content: [{ ...tr.message.content[0], tool_use_id: tid, content: output.trim() || '(Bash completed with no output)', ...(failed ? { is_error: true } : {}) }] } });
+    const m = run1.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'text'));
+    out({ ...m, message: { ...m.message, content: [{ type: 'text', text: words }] } });
+    out({ ...run1[run1.length - 1], result: words });
+    said(words);
+  }
+
+  // The hand-off request: a dated bullet at the top of the "## Hand-off" section of the file it names.
+  async function handoffTurn(text) {
+    const f = (text.match(/In (\/\S+?), add a new bullet/) || text.match(/Create or replace (\/\S+?) with/) || [])[1];
+    const d = new Date();
+    const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const bullet = `- ${stamp} The probe is written; checking it is next\n  - State: probe.txt says ravenry-probe.\n  - Next step: tick the done-when check.\n`;
+    if (f) {
+      let md = '';
+      try { md = fs.readFileSync(f, 'utf8'); } catch { md = ''; }
+      const at = md.indexOf('## Hand-off');
+      md = at >= 0 ? md.slice(0, md.indexOf('\n', at) + 1) + bullet + md.slice(md.indexOf('\n', at) + 1) : `${md.replace(/\n*$/, '\n\n')}## Hand-off\n${bullet}`;
+      fs.writeFileSync(f, md);
+      log({ handoff: f });
+    }
+    await heardTurn(`Hand-off written to ${f || 'nowhere'}`, true);
+  }
+
+  async function heardTurn(text, plain = false) {
     ++turn;
     const m = run1.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'text'));
-    const words = `Heard: ${text.replace(/\s+/g, ' ').trim()}.`;
+    const words = plain ? `${text}.` : `Heard: ${text.replace(/\s+/g, ' ').trim()}.`;
     out({ ...m, message: { ...m.message, content: [{ type: 'text', text: words }] } });
     out({ ...run1[run1.length - 1], result: words });
     said(words);
@@ -276,13 +332,18 @@ function printMode() {
     hook('UserPromptSubmit');
     // "crash now": it ends at once, exit 3, as a crash would.
     if (/crash now/i.test(text)) { log({ crashed: true }); process.exit(3); }
-    const kind = /signed out/i.test(text) ? 'out' : /count slowly/i.test(text) ? 'count' : /tests slowly/i.test(text) ? 'slow' : /ask me/i.test(text) ? 'ask' : (turn === 0 && !RESUMED) || /probe/i.test(text) ? 'perm' : 'heard';
+    const kind = /signed out/i.test(text) ? 'out' : /count slowly/i.test(text) ? 'count' : /probe, then (run )?the tests slowly/i.test(text) ? 'permslow' : /tests slowly/i.test(text) ? 'slow' : /ask me|ask with previews/i.test(text) ? 'ask'
+      : /^The checker failed|^The person sends this failed check back/.test(text) ? 'fix' : /"## Hand-off" section/.test(text) ? 'handoff' : /^Read the Hand-off section/.test(text) ? 'heard'
+        : (turn === 0 && !RESUMED) || /probe/i.test(text) ? 'perm' : 'heard';
     busy = { kind, stop: null, steers: [], stopped: false };
     try {
       if (kind === 'count') await countTurn();
       else if (kind === 'ask') await askTurn(text);
       else if (kind === 'perm') await permTurn();
       else if (kind === 'slow') await slowTurn();
+      else if (kind === 'permslow') { await permTurn({ more: true }); busy.kind = 'slow'; await slowTurn(); }
+      else if (kind === 'fix') await bashTurn(process.env.FAKE_STREAM_FIX ? `sh '${process.env.FAKE_STREAM_FIX}'` : 'true', 'Fix what the checker found, and commit', 'Fixed it and committed: done.');
+      else if (kind === 'handoff') await handoffTurn(text);
       // As the real one answers with no sign-in (measured 2026-11-30 with no USER): its words and an error result.
       else if (kind === 'out') { ++turn; const m = run1.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'text')); out({ ...m, message: { ...m.message, model: '<synthetic>', content: [{ type: 'text', text: 'Not logged in · Please run /login' }] } }); out({ ...run1[run1.length - 1], is_error: true, subtype: 'success', result: 'Not logged in · Please run /login' }); }
       else await heardTurn(text);

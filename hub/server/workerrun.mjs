@@ -85,6 +85,9 @@ const NAME = opts.name || 'Claude Code';
 // else of the environment is changed, and no credential is ever read or passed.
 const ME = (() => { try { return os.userInfo().username; } catch { return null; } })();
 const ENV = { ...process.env, ...(!process.env.USER && ME ? { USER: ME } : {}), ...(!process.env.LOGNAME && ME ? { LOGNAME: ME } : {}) };
+// Its print-mode process is told it runs on cards, so the hand-off's Stop hook stands down there (the hub sends the
+// hand-off as a turn of its own, docs/WORKERS.md section 7); its terminal after a takeover is a terminal, as today.
+const STREAM_ENV = { ...ENV, RAVENRY_TRANSPORT: 'stream' };
 
 // ------------------------------------------------------------ the state
 
@@ -163,6 +166,7 @@ let tui = null;
 let buf = '';
 let started = false;
 const waiting = []; // what the person said while a request was open: sent once it is answered
+const afterTurn = []; // lines that are a turn of their own (the hand-off request): sent once the turn running ends
 let calls = new Map(); // tool_use_id -> the call, while it runs
 
 // The person's "Allow for this session" answers are kept for as long as this
@@ -189,7 +193,7 @@ function startStream({ resume, prompt = null }) {
   st.drive = 'cards';
   st.request = null;
   write();
-  child = spawn(BIN, claudeArgs(resume), { stdio: ['pipe', 'pipe', 'pipe'], env: ENV });
+  child = spawn(BIN, claudeArgs(resume), { stdio: ['pipe', 'pipe', 'pipe'], env: STREAM_ENV });
   st.child = child.pid || null;
   child.stdin.on('error', () => {});
   child.on('error', (e) => { st.state = 'failed'; st.error = `${NAME} did not start: ${e.message}`; say('Error', st.error, C.bad); write(); });
@@ -231,6 +235,9 @@ function startStream({ resume, prompt = null }) {
   if (prompt) sayNow(prompt, 'you');
 }
 
+// Who sent a line Ravenry sent for the person, as its pane's log says it (the person's own words are "You").
+const SENT = { checker: 'the checker', handoff: 'the hand-off', plan: 'its plan', talk: 'Talk', review: 'a review', page: 'a page', filmstrip: 'a filmstrip', checks: 'the Desk' };
+
 // The person's words (or Ravenry's line for them) as the next user message.
 // Said while a turn runs, they go into that turn (Steer): Claude Code reads them after the call it is on.
 function sayNow(text, by, { fresh = false } = {}) {
@@ -240,7 +247,8 @@ function sayNow(text, by, { fresh = false } = {}) {
   st.state = 'working';
   if (!st.now) st.now = { text: 'Working', verb: 'Working', code: '', at: st.turnAt };
   if (steer) st.steeredAt = new Date().toISOString();
-  say('You', steer ? `Steered: "${one(text, 400)}"` : one(text, 400), C.you);
+  if (SENT[by]) say('Sent', `${col(C.dim, `(${SENT[by]})`)} ${one(text, 400)}`, C.you);
+  else say('You', steer ? `Steered: "${one(text, 400)}"` : one(text, 400), C.you);
   journal({ k: 'you', text: String(text).slice(0, 4000), ...(steer ? { steer: true } : {}), ...(by && by !== 'you' ? { by } : {}) });
   send(userMessage(text));
   write();
@@ -308,7 +316,7 @@ function onEvent(e) {
       // Its own question(s): each one a card, one at a time; the answers go back together.
       const qs = (Array.isArray(r.input && r.input.questions) ? r.input.questions : []).slice(0, 8).map((q) => ({
         question: String((q && q.question) || '').slice(0, 2000), header: q && q.header ? String(q.header).slice(0, 60) : null, multi: !!(q && q.multiSelect),
-        options: (Array.isArray(q && q.options) ? q.options : []).slice(0, 8).map((o) => ({ label: String((o && o.label) || '').slice(0, 200), description: o && o.description ? String(o.description).slice(0, 400) : null, preview: !!(o && o.preview) })),
+        options: (Array.isArray(q && q.options) ? q.options : []).slice(0, 8).map((o) => ({ label: String((o && o.label) || '').slice(0, 200), description: o && o.description ? String(o.description).slice(0, 400) : null, preview: o && typeof o.preview === 'string' && o.preview.trim() ? o.preview.slice(0, 20000) : null })),
       }));
       st.request = { id: e.request_id, tool: 'AskUserQuestion', kind: 'question', input: r.input || {}, questions: qs, answers: {}, toolUseId: r.tool_use_id || null, at: new Date().toISOString(), verb: 'Asks', code: '' };
       st.state = 'asking';
@@ -355,6 +363,8 @@ function onEvent(e) {
     st.state = 'idle';
     calls.clear();
     clearStopTimers();
+    // A line that is a turn of its own, held while this one ran, goes now (after this turn's end is written).
+    if (afterTurn.length) setImmediate(() => { if (!st.working && !st.request && child && st.drive === 'cards') { const x = afterTurn.shift(); st.queued = waiting.length + afterTurn.length; sayNow(x.text, x.by, { fresh: true }); } });
     journal({ k: 'end', ok: !e.is_error, ...(typeof e.duration_ms === 'number' ? { ms: e.duration_ms } : {}), ...(e.is_error && e.subtype !== 'error_during_execution' ? { error: one(e.result || e.subtype, 300) } : {}), ...(e.subtype === 'error_during_execution' ? { stopped: true } : {}) });
     if (e.is_error && e.subtype !== 'error_during_execution') { st.error = one(e.result || e.subtype, 300); say('Error', st.error, C.bad); }
     else st.error = null;
@@ -561,6 +571,8 @@ function onRequest(q) {
     // Stopped by itself: the person's words start it again on the same session.
     if (!child) { st.error = null; startStream({ resume: true, prompt: text }); return { ok: true, delivered: 'now', restarted: true }; }
     if (st.request) { waiting.push(text); st.queued = waiting.length; say('You', `${one(text, 300)} ${col(C.dim, '(sent once the card is answered)')}`, C.you); write(); return { ok: true, delivered: 'after the card', queued: true }; }
+    // A turn of its own (the hand-off request): never steered into the turn that runs; it waits for its end.
+    if (q.fresh && st.working) { afterTurn.push({ text, by: q.by || 'you' }); st.queued = waiting.length + afterTurn.length; note(`       ${SENT[q.by] ? `A line from ${SENT[q.by]}` : 'Your words'} wait${SENT[q.by] ? 's' : ''} for this turn to end.`); write(); return { ok: true, delivered: 'after its turn', queued: true }; }
     const steered = sayNow(text, q.by || 'you');
     return { ok: true, delivered: steered ? 'into its turn' : 'now', ...(steered ? { steered: true } : {}) };
   }
@@ -619,11 +631,30 @@ function head() {
   process.stdout.write(`${col(C.dim, 'Press T here, or Open in terminal on the Desk, for its own terminal on the same session.')}\n\n`);
 }
 
-function end(sig) {
+// Who ended it (docs/WORKERS.md section 5): `closed`, its pane closed by the person (ravenryd sends SIGHUP, its
+// daemon still there), or `system`, the Mac ending it (a reboot, a logout, ravenryd quitting: SIGTERM first, or
+// SIGHUP with its daemon's socket already gone, ravenryd closes it before its panes). A worker the Mac ended goes on
+// at the next start; one whose pane the person closed does not.
+function whoEnded(sig) {
+  if (sig === 'SIGTERM') return Promise.resolve('system');
+  const sock = process.env.RAVENRY_SOCKET;
+  if (!sock) return Promise.resolve('closed');
+  return new Promise((resolve) => {
+    const c = net.connect(sock);
+    const t = setTimeout(() => { c.destroy(); resolve('system'); }, 250);
+    c.on('connect', () => { clearTimeout(t); c.destroy(); resolve('closed'); });
+    c.on('error', () => { clearTimeout(t); resolve('system'); });
+  });
+}
+
+async function end(sig) {
   if (ending) return;
   ending = true;
+  const by = await whoEnded(sig).catch(() => 'closed');
   st.state = 'ended';
   st.endedAt = new Date().toISOString();
+  st.endedBy = by;
+  st.endSignal = sig || null;
   write();
   for (const c of [child, tui]) if (c) { try { c.kill('SIGTERM'); } catch { /* gone */ } }
   try { if (SOCK) fs.unlinkSync(SOCK); } catch { /* gone */ }

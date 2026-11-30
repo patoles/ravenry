@@ -144,7 +144,7 @@ check('installed: cmux\'s shims are not the real binary', cx.isShim('/var/folder
 
 check('settings: startWith claude or codex, codexModel a model name or empty', registry.checkAssistantPatch({ startWith: 'codex' }) === null && registry.checkAssistantPatch({ codexModel: 'gpt-5.6-luna' }) === null && registry.checkAssistantPatch({ codexModel: '' }) === null && registry.checkAssistantPatch({ codexModel: null }) === null);
 check('settings: anything else is refused with the reason', /startWith must be/.test(registry.checkAssistantPatch({ startWith: 'gemini' })) && /codexModel must be/.test(registry.checkAssistantPatch({ codexModel: 'x; rm -rf ~' })) && /Not a setting/.test(registry.checkAssistantPatch({ handoffEnabled: false })) && /Nothing/.test(registry.checkAssistantPatch({})));
-check('settings: defaults read as Claude Code with no codexModel', JSON.stringify(registry.assistantSettings({})) === JSON.stringify({ startWith: 'claude', codexModel: null }));
+check('settings: defaults read as Claude Code with no codexModel, its workers in their terminals (not on cards)', JSON.stringify(registry.assistantSettings({})) === JSON.stringify({ startWith: 'claude', codexModel: null, workerCards: { claude: false } }));
 
 // ------------------------------------------------------------ 4. codex exec
 

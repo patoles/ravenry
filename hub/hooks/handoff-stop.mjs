@@ -32,6 +32,8 @@ function done(out) {
 
 async function main() {
   if (process.argv.includes('--ravenryd') && process.env.RAVENRY_PANE && process.env.RAVENRY_SOCKET) return done();
+  // A worker on cards (docs/WORKERS.md section 7): the hub sends its hand-off request as a turn of its own.
+  if (process.env.RAVENRY_TRANSPORT === 'stream') return done();
   let input;
   try { input = JSON.parse(await readStdin()); } catch { return done(); }
   return done(await decideStop(input, { assistant: assistantOf(), codexDaemon }));

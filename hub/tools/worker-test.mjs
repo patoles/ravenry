@@ -56,6 +56,7 @@ import './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 import { startWorkerBoard, until } from './worker-fixture.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -68,7 +69,62 @@ let fails = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || !detail ? '' : '  ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 1500)}`); if (!ok) fails++; };
 process.on('SIGINT', () => process.exit(130));
 
-const B = await startWorkerBoard({ T, bin: BIN });
+// ------------------------------------------------------------ deliver(), every line kind, both paths (step 3)
+// Without a board: server/workers.mjs on scratch data, a worker record whose runner is a stand-in socket here. A
+// line for a worker on cards goes through its stream (the socket gets `say` with its kind); for any other session,
+// and for a worker whose terminal is open, the caller's typing runs, and its answer comes back unchanged for a
+// session that was never a worker.
+{
+  const workers = await import('../server/workers.mjs');
+  const net = await import('node:net');
+  const os = await import('node:os');
+  const SOCK = path.join(os.tmpdir(), `rvwk-unit-${process.pid}.sock`);
+  try { fs.unlinkSync(SOCK); } catch { /* none */ }
+  const said = [];
+  const srv = net.createServer((c) => { let b = ''; c.on('data', (d) => { b += d; const nl = b.indexOf('\n'); if (nl >= 0) { const q = JSON.parse(b.slice(0, nl)); said.push(q); c.write(JSON.stringify({ ok: true, delivered: 'now' }) + '\n'); } }); });
+  await new Promise((r) => srv.listen(SOCK, r));
+  const logs = [];
+  workers.init({ openPane: async () => ({ ok: true, surfaceId: 'ravenry:punit1' }), log: (l) => logs.push(l), onChange: () => {} });
+  const rec = await workers.start({ work: 'wunit', project: 'chord-lab', title: 'Unit', cwd: T, prompt: 'go', bin: '/bin/true' });
+  const status = (drive) => fs.writeFileSync(path.join(workers.DIR, rec.id, 'status.json'), JSON.stringify({ v: 1, pid: process.pid, state: 'idle', drive, sock: SOCK, session: rec.session, updatedAt: new Date().toISOString() }));
+  status('cards');
+  const kinds = Object.keys(workers.KINDS);
+  check('deliver(): the line kinds are the person\'s words, a card nobody waited on, the checker\'s line, the hand-off request, a plan\'s words, Talk\'s Start it, a review note, a page\'s button, a filmstrip, where its checks are',
+    ['person', 'card', 'checker', 'handoff', 'plan', 'talk', 'review', 'page', 'filmstrip', 'checks'].every((k) => kinds.includes(k)), kinds);
+  for (const k of kinds) {
+    let typed = 0;
+    const r = await workers.deliver('ravenry:punit1', `line ${k}`, { kind: k, by: k === 'person' ? 'phone' : null, fresh: k === 'handoff', type: async () => { typed++; return { ok: true, delivered: 'now' }; } });
+    const q = said[said.length - 1];
+    check(`deliver(): ${k}, a worker on cards: through its stream, never typed`, r && r.ok && r.via === 'stream' && r.kind === k && typed === 0 && q && q.op === 'say' && q.text === `line ${k}` && q.kind === k && (k === 'person' ? q.by === 'phone' : q.by === k) && (k === 'handoff' ? q.fresh === true : !q.fresh), { r, q });
+  }
+  status('terminal');
+  for (const k of kinds) {
+    let typed = 0;
+    const n = said.length;
+    const r = await workers.deliver('ravenry:punit1', `line ${k}`, { kind: k, type: async () => { typed++; return { ok: true, delivered: 'now', sent: `line ${k}` }; } });
+    check(`deliver(): ${k}, a worker whose terminal is open: typed into it`, r && r.ok && r.via === 'typed' && typed === 1 && said.length === n, r);
+  }
+  for (const k of kinds) {
+    let typed = 0;
+    const answer = { ok: true, delivered: 'after its current step', sent: `line ${k}` };
+    const r = await workers.deliver('ravenry:pother', `line ${k}`, { kind: k, type: async () => { typed++; return answer; } });
+    check(`deliver(): ${k}, a terminal session: typed as today, its answer unchanged`, r === answer && typed === 1, r);
+  }
+  check('deliver(): with no typing given, a session that is not a worker is the caller\'s (null)', (await workers.deliver('ravenry:pother', 'x', { kind: 'plan' })) === null);
+  check('deliver(): kindOf: the composer, the phone and the Desk are the person; the checker, a card, a plan are their own', workers.kindOf('composer') === 'person' && workers.kindOf('phone') === 'person' && workers.kindOf('desk') === 'person' && workers.kindOf('checker') === 'checker' && workers.kindOf('card') === 'card' && workers.kindOf('plan') === 'plan' && workers.kindOf('hand-off') === 'handoff');
+  check('deliver(): each line logged with its kind and its path', logs.some((l) => /^deliver: checker to ravenry:punit1 through its stream/.test(l)) && logs.some((l) => /^deliver: checker to ravenry:punit1 typed into its terminal/.test(l)) && !logs.some((l) => /pother/.test(l)), logs.slice(-4));
+  // The setting's reading: off unless the person turned it on for that assistant.
+  check('the setting: off by default, on only for the assistant turned on', !workers.onCards({}) && !workers.onCards({ workerCards: { claude: false } }) && workers.onCards({ workerCards: { claude: true } }) && !workers.onCards({ workerCards: { claude: true } }, 'codex'));
+  // A worker ended with the Mac goes on; one whose pane was closed does not.
+  fs.writeFileSync(path.join(workers.DIR, rec.id, 'status.json'), JSON.stringify({ v: 1, pid: 999999, state: 'ended', drive: 'cards', endedAt: new Date().toISOString(), endedBy: 'system', session: rec.session }));
+  check('a runner the Mac ended (endedBy system) is not taken for one that died, nor for a pane closed', workers.systemEnded(rec) && !workers.died(rec));
+  fs.writeFileSync(path.join(workers.DIR, rec.id, 'status.json'), JSON.stringify({ v: 1, pid: 999999, state: 'ended', drive: 'cards', endedAt: new Date().toISOString(), endedBy: 'closed', session: rec.session }));
+  check('a runner whose pane was closed (endedBy closed) is neither', !workers.systemEnded(rec) && !workers.died(rec));
+  srv.close();
+  try { fs.unlinkSync(SOCK); } catch { /* gone */ }
+}
+
+const B = await startWorkerBoard({ T, bin: BIN, briefs: ['song-book', 'bike-shop'], env: { MC_PLAN_COMMAND: JSON.stringify([process.execPath, path.join(ROOT, 'tools', 'stub-plan-claude.mjs')]) } });
 const { base, post, work, cards, flog, panes, cli, answerOnPhone, dc } = B;
 const PROJ = B.proj, MC = B.mc;
 const screen = async (pane) => B.screen(pane);
@@ -364,16 +420,192 @@ check('dead, Open in terminal: its terminal on the same session', tk2.status ===
 const hb2 = await post('/api/workers/handback', { work: w0.id });
 const wc2 = await until(async () => { const w = await work(); return w && w.stream && w.stream.drive === 'cards' ? w : null; }, 20000);
 check('and Back to cards from there', hb2.status === 200 && !!wc2);
-const lastPane = JSON.parse(fs.readFileSync(path.join(MC, 'workers', 'workers.json'), 'utf8')).workers.pop().pane;
+// ------------------------------------------------------------ step 3: a question whose options have previews
+
+const lastW = () => JSON.parse(fs.readFileSync(path.join(MC, 'workers', 'workers.json'), 'utf8')).workers.filter((w) => w.work === w0.id).pop();
+const curSf = () => `ravenry:${lastW().pane}`;
+const workerStatus = () => JSON.parse(fs.readFileSync(path.join(MC, 'workers', lastW().id, 'status.json'), 'utf8'));
+await until(async () => { const w = await work(); return w && w.stream && w.stream.drive === 'cards' && !w.stream.working ? w : null; });
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: curSf(), text: 'ask with previews which readout' });
+const pk = await until(async () => (await cards()).find((c) => c.kind === 'pick' && c.state === 'open' && c.question) || null, 15000);
+const pkw = pk && pk.words;
+check('a question whose options have previews is a pick card, keyed to the piece of work: each option a variant, a page of its preview', !!pk && pk.workId === w0.id && pk.title === 'Which chord readout?' && pk.variants.length === 3 && pk.variants.map((v) => v.label).join() === 'Letters,Diagram,Staff' && pk.variants.every((v) => v.type === 'html'), JSON.stringify(pk));
+check('its words: Claude Code asks, each variant with what it means, its own question', !!pkw && pkw.heading === 'Claude Code asks' && pkw.question && pkw.question.lead === 'Claude Code asks' && pkw.variants[1].name === 'Diagram' && /Six strings/.test(pkw.variants[1].says || ''), JSON.stringify(pkw));
+const v1 = await fetch(`${base}/api/checkpoints/${encodeURIComponent(pk && pk.id)}/variants/1`);
+const v1t = await v1.text();
+check('its preview, as the pick shows a page: the option\'s sketch in words', v1.status === 200 && /E \|---0---/.test(v1t) && /<pre>/.test(v1t) && !/<script/i.test(v1t), `${v1.status} ${v1t.slice(0, 300)}`);
+const pka = await answerOnPhone({ id: pk && pk.id, pick: { label: 'Diagram', note: 'the low strings too' }, by: 'phone' });
+const pkd = await until(async () => flog().find((x) => x.answered && x.answered['Which chord readout?']) || null);
+check('picked on the phone: the card closes picked, and the option goes back as its answer', pka.status === 200 && pka.body.checkpoint.state === 'answered' && pka.body.checkpoint.answer.pick.label === 'Diagram' && !!pkd && pkd.answered['Which chord readout?'] === 'Diagram. the low strings too', pka.text + JSON.stringify(pkd));
+await until(async () => { const w = await work(); return w && w.stream && !w.stream.working ? w : null; });
+
+// ------------------------------------------------------------ step 3: the Mac's Trace from its trace.jsonl
+
+const trA = await get(`/api/desk/trace?key=${encodeURIComponent(`chord-lab/${curSf()}`)}`);
+const logKinds = (trA.log || []).map((l) => l.kind);
+check('Trace for a worker on cards: its live log from its trace.jsonl, one line each (You, Run, Said, Asks, the answers)', Array.isArray(trA.log) && ['You', 'Run', 'Said', 'Asks'].every((k) => logKinds.includes(k)) && trA.log.some((l) => l.kind === 'You' && /^Answered, from the phone: Diagram/.test(l.text)) && trA.log.some((l) => l.kind === 'You' && /^Steered: "Skip the low E strums/.test(l.text)), JSON.stringify((trA.log || []).slice(-12)));
+check('and what it did this turn, the calls with your answers among them', Array.isArray(trA.turn) && trA.turn.some((c) => c.kind === 'asked' && c.res && c.res.answered) && typeof trA.turnCalls === 'number', JSON.stringify(trA.turn));
+check('a run\'s output under it, red when it failed', trA.log.some((l) => l.kind === '' && /9 passed, 3 failed/.test(l.text) && l.cls === 'bad'), JSON.stringify(trA.log.filter((l) => l.kind === '')));
+
+// ------------------------------------------------------------ step 3: the hand-off on cards
+
+// Hand off now: its request goes as a turn of its own through its stream (never typed into its pane); it writes the
+// hand-off; at the end of that turn the hub sees it written; the fresh worker is a worker on cards on the same piece of
+// work, the old one closed once the fresh one has taken its first turn.
+const oldW = lastW();
+const ho = await post('/api/handoff', { projectId: 'chord-lab', surfaceId: curSf() });
+const hoGot = await until(async () => flog().find((x) => x.got && x.got.type === 'user' && /"## Hand-off" section/.test(x.got.message.content)) || null, 15000);
+check('Hand off now on a worker on cards: its request through its stream, now', ho.status === 200 && ho.body.delivered === 'now' && !!hoGot && /The user asked for a hand-off from Ravenry/.test(hoGot.got.message.content), JSON.stringify(ho.body) + B.log().split('\n').filter((l) => /hand-off/.test(l)).slice(-4).join(' | '));
+const hoLine = B.log().split('\n').find((l) => /^deliver: handoff to ravenry:p\w+ through its stream/.test(l));
+check('logged as the hand-off line, through its stream', !!hoLine, B.log().split('\n').filter((l) => /deliver:/.test(l)).slice(-5).join(' | '));
+const mFile = path.join(MC, 'handoffs', `${oldW.session}.json`);
+const readM = () => { try { return JSON.parse(fs.readFileSync(mFile, 'utf8')); } catch { return null; } };
+const hoWritten = await until(async () => { const m = readM(); return m && m.state === 'written' ? m : null; }, 20000);
+check('it wrote its hand-off; the hub saw it at the end of that turn (its Stop hook stands down on cards)', !!hoWritten && /## Hand-off\n- \d{4}-\d\d-\d\d \d\d:\d\d The probe is written/.test(fs.readFileSync(path.join(PROJ, 'BRIEF.md'), 'utf8')), JSON.stringify(readM()));
+const hs = await post('/api/handoff/start', { projectId: 'chord-lab', sessionId: oldW.session });
+const freshW = await until(async () => { const w = lastW(); return w && w.id !== oldW.id && w.from === oldW.id ? w : null; }, 15000);
+const freshPrint = await until(async () => flog().find((x) => x.mode === 'print' && x.argv.includes('--session-id') && freshW && x.argv[x.argv.indexOf('--session-id') + 1] === freshW.session) || null, 15000);
+const freshGot = await until(async () => flog().find((x) => x.got && x.got.type === 'user' && /^Read the Hand-off section of/.test(x.got.message.content)) || null, 15000);
+check('the fresh worker: on cards, on the same piece of work, a new session, the hand-off its first words', hs.status === 200 && !!freshW && !!freshPrint && !!freshGot, JSON.stringify(hs.body) + JSON.stringify(freshW));
+const freshPane = freshW && (await panes()).find((p) => p.id === freshW.pane);
+check('its pane labelled worker, stream, the same piece of work', !!freshPane && freshPane.labels['ravenry.transport'] === 'stream' && freshPane.labels['ravenry.work'] === w0.id, JSON.stringify(freshPane && freshPane.labels));
+const hoDone = await until(async () => { const m = readM(); return m && m.state === 'resumed' && m.oldEndedAt ? m : null; }, 30000);
+check('once the fresh one took its first turn, the old worker\'s pane is closed', !!hoDone && hoDone.resumedBy === 'stream' && !(await panes()).some((p) => p.id === oldW.pane), JSON.stringify(readM()));
+const wf = await until(async () => { const w = await work(); return w && w.stream && w.stream.worker === (freshW && freshW.id) ? w : null; }, 15000);
+check('the piece of work goes on with the fresh worker, on cards', !!wf && wf.stream.drive === 'cards', JSON.stringify((await work() || {}).stream));
+// A line for the piece of work (the checker's, a plan's) goes to the fresh one.
+await until(async () => { const w = await work(); return w && w.stream && !w.stream.working ? w : null; });
+
+// ------------------------------------------------------------ step 3: a reboot, then a closed pane
+
+// The Mac going down: ravenryd ends (its socket first, then SIGHUP to its panes) and the hub with it. The runner says
+// the Mac ended it; at the next start (a hub, then a daemon started after it) it goes on, on the same session.
+const rbW = lastW();
+const printsB4 = flogN((x) => x.mode === 'print');
+const downAt = Date.now();
+await B.daemonDown();
+const rbSt = await until(async () => { const st = workerStatus(); return st.endedAt ? st : null; }, 10000);
+check('a reboot: the runner says the Mac ended it, not the person', !!rbSt && rbSt.endedBy === 'system' && rbSt.endSignal === 'SIGHUP', JSON.stringify(rbSt));
+await sleep(3000);
+const wDown = await work();
+check('while no daemon started after it answers, nothing starts it; its piece of work says it stopped with the Mac', lastW().id === rbW.id && lastW().pane === rbW.pane && flogN((x) => x.mode === 'print') === printsB4 && !!wDown && wDown.stream && /stopped with the Mac/.test(wDown.stream.error || ''), JSON.stringify(wDown && wDown.stream));
+// The next start: the hub (and, as it needs one, a daemon).
+await B.restart();
+// The hub starts a daemon itself when it needs one; else one is started here, as the Mac would at login.
+const resumedPrint = () => flog().filter((x) => x.mode === 'print' && Date.parse(x.at) > downAt && x.argv.includes('--resume') && x.argv[x.argv.indexOf('--resume') + 1] === rbW.session).pop() || null;
+let rbPrint = await until(async () => resumedPrint(), 40000);
+await B.daemonUp();
+if (!rbPrint) rbPrint = await until(async () => resumedPrint(), 40000);
+const rbBack = await until(async () => { const w = lastW(); return w.pane !== rbW.pane ? w : null; }, 5000);
+check('at the next start it goes on by itself: a new pane, the same session (--resume)', !!rbBack && !!rbPrint && rbPrint.argv.includes('--resume') && rbPrint.argv[rbPrint.argv.indexOf('--resume') + 1] === rbW.session, JSON.stringify(flog().filter((x) => x.mode === 'print').slice(printsB4)) + B.log().split('\n').filter((l) => /workers|hand-off/.test(l)).slice(-8).join(' | '));
+const rbP = rbBack && (await B.panes()).find((p) => p.id === rbBack.pane);
+check('its new pane labelled worker, stream', !!rbP && rbP.labels['ravenry.transport'] === 'stream', JSON.stringify(rbP));
+await until(async () => { const w = await work(); return w && w.stream && w.stream.drive === 'cards' && !w.stream.died ? w : null; }, 15000);
+const lastPane = lastW().pane;
 
 // ------------------------------------------------------------ closing its pane
 
-await dc.request('pane.close', { pane: lastPane || paneId, grace_ms: 500 }).catch(() => null);
-const ended = await until(async () => { const w = await work(); return w && !w.stream ? w : null; }, 20000);
-check('closing its pane ends the worker: the piece of work has no stream any more', !!ended, JSON.stringify((await work() || {}).stream));
+await B.dc.request('pane.close', { pane: lastPane || paneId, grace_ms: 500 }).catch(() => null);
+const endedW = await until(async () => { const w = await work(); return w && !w.stream ? w : null; }, 20000);
+check('closing its pane ends the worker: the piece of work has no stream any more', !!endedW, JSON.stringify((await work() || {}).stream));
+const clSt = workerStatus();
+await sleep(4000);
+check('a pane the person closed: the runner says so, and it is not started again', clSt.endedBy === 'closed' && lastW().pane === lastPane && !(await work()).stream, JSON.stringify(clSt));
+// ------------------------------------------------------------ step 3: the setting, both ways
+
+// "Claude Code workers run on cards", per assistant, off by default: off, New work starts as today (a terminal
+// session); on, it starts a worker on cards; a plan's words for that piece of work then go through its stream.
+const planStart = async (pid) => {
+  await post('/api/plan/own', { projectId: pid, text: 'Tidy the readme and add a usage line' });
+  await until(async () => { const r = await get(`/api/plan/draft?projectId=${pid}`); return r.draft && r.draft.steps && r.draft.steps.length && !r.draft.busy ? r : null; }, 20000);
+  return post('/api/plan/start', { projectId: pid, alongside: true });
+};
+const workersOf = (pid) => JSON.parse(fs.readFileSync(path.join(MC, 'workers', 'workers.json'), 'utf8')).workers.filter((w) => w.project === pid);
+const set0 = await get('/api/settings/assistant');
+check('the setting: off by default, in the assistant settings', set0.workerCards && set0.workerCards.claude === false, JSON.stringify(set0));
+const offStart = await planStart('song-book');
+await sleep(1500);
+check('off: New work starts as today, in a terminal session, never a worker on cards', offStart.status === 200 && offStart.body.via !== 'cards' && workersOf('song-book').length === 0 && !(await panes()).some((p) => (p.labels || {})['ravenry.transport'] === 'stream' && (p.labels || {})['ravenry.project'] === 'song-book'), JSON.stringify(offStart.body));
+const bad = await post('/api/settings/assistant', { workerCards: { codex: true } });
+check('the setting is Claude Code\'s only for now', bad.status === 400 && /Only Claude Code/.test(bad.body.error), JSON.stringify(bad.body));
+const on = await post('/api/settings/assistant', { workerCards: { claude: true } });
+const onState = await until(async () => { const st = await B.state(); return st.assistants && st.assistants.workerCards && st.assistants.workerCards.claude === true ? st : null; }, 10000);
+check('the person turns it on', on.status === 200 && on.body.workerCards.claude === true && !!onState, JSON.stringify(on.body).slice(0, 300) + JSON.stringify((await B.state()).assistants).slice(0, 300));
+const printsOn = flogN((x) => x.mode === 'print');
+const onStart = await planStart('bike-shop');
+const onW = await until(async () => workersOf('bike-shop')[0] || null, 15000);
+const onPrint = await until(async () => flogN((x) => x.mode === 'print') > printsOn ? flog().filter((x) => x.mode === 'print').pop() : null, 15000);
+const onFirst = await until(async () => flog().find((x) => x.got && x.got.type === 'user' && /Long notes on the paths/.test(x.got.message.content)) || null, 15000);
+const onPane = onW && (await panes()).find((p) => p.id === onW.pane);
+check('on: New work starts a worker on cards: its stream, its plan as its first words, its pane labelled stream', onStart.status === 200 && onStart.body.via === 'cards' && !!onW && !!onPrint && onPrint.argv[0] === '-p' && !onPrint.argv.includes('--bare') && !!onFirst && !!onPane && onPane.labels['ravenry.transport'] === 'stream', JSON.stringify(onStart.body) + B.log().split('\n').filter((l) => /workers|plans/.test(l)).slice(-4).join(' | '));
+const onWork = await until(async () => { const s2 = await B.state(); const w = (s2.works || []).find((x) => x.project === 'bike-shop'); return w && w.stream && w.stream.drive === 'cards' ? w : null; }, 15000);
+check('its piece of work says cards', !!onWork && onWork.id === onStart.body.workId, JSON.stringify(onWork && onWork.stream));
+// Its first turn asks (the stand-in's permission run): allowed, so it is at rest for its plan's words.
+const onCard = await until(async () => (await cards()).find((c) => c.kind === 'permission' && c.state === 'open' && c.workId === (onWork && onWork.id)) || null, 15000);
+if (onCard) await post('/api/checkpoints/answer', { id: onCard.id, approve: true, allow: 'once' });
+await until(async () => { const s2 = await B.state(); const w = (s2.works || []).find((x) => x.project === 'bike-shop'); return w && w.stream && !w.stream.working ? w : null; }, 15000);
+const nGot = flogN((x) => x.got && x.got.type === 'user');
+const pause = await post('/api/plan/pause', { projectId: 'bike-shop' });
+const pauseGot = await until(async () => flogN((x) => x.got && x.got.type === 'user') > nGot ? flog().filter((x) => x.got && x.got.type === 'user').pop() : null, 15000);
+check('a plan\'s words for a piece of work on cards go through its stream', pause.status === 200 && !!pauseGot && B.log().split('\n').some((l) => /^deliver: plan to ravenry:p\w+ through its stream/.test(l)), JSON.stringify(pause.body) + JSON.stringify(pauseGot));
+const off = await post('/api/settings/assistant', { workerCards: { claude: false } });
+check('and turns it off again', off.status === 200 && off.body.workerCards.claude === false);
 check('no hub error about workers', !/workers: .*(TypeError|ReferenceError)/.test(B.log()), B.log().split('\n').filter((l) => /workers/.test(l)).join('\n'));
+B.stop();
+
+// ------------------------------------------------------------ step 3: the checker against a worker on cards
+
+// A board of its own: chord-lab in git (its worker in a worktree of its own), the checker's stand-in
+// (tools/fake-checker-claude.mjs) that fails check 1 while <fake>/fail is there. The worker on cards does the work,
+// commits and ticks its check; the checker fails it; its line goes back through the worker's stream (never typed);
+// the worker fixes it (FAKE_STREAM_FIX: the fix, its commit, and the checker's failure gone) and says done; the
+// checker runs again and proves it.
+{
+  const T2 = fs.mkdtempSync(path.join(ROOT, '.tmp', 'worker-ck-'));
+  const FAKE = path.join(T2, 'fake');
+  fs.mkdirSync(FAKE, { recursive: true });
+  fs.writeFileSync(path.join(FAKE, 'mode'), 'prove');
+  fs.writeFileSync(path.join(FAKE, 'go'), '1');
+  fs.writeFileSync(path.join(FAKE, 'fail'), '1');
+  const FIX = path.join(T2, 'fix.sh');
+  fs.writeFileSync(FIX, `printf 'ravenry-probe fixed\\n' > probe.txt && git add -A && git -c user.email=t@t -c user.name=t commit -q -m 'Fix the probe' && rm -f '${FAKE}/fail' && echo fixed and committed\n`, { mode: 0o755 });
+  const CK = path.join(T2, 'checker-claude');
+  fs.writeFileSync(CK, `#!/bin/sh\nexport FAKE_DIR='${FAKE}' RAVENRYD='${BIN}'\nexec '${process.execPath}' '${path.join(ROOT, 'tools', 'fake-checker-claude.mjs')}' "$@"\n`, { mode: 0o755 });
+  const C = await startWorkerBoard({ T: T2, bin: BIN, env: { RAVENRY_CHECKER_CLAUDE: CK, FAKE_STREAM_FIX: FIX } });
+  const GENV = { HOME: C.home, PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { env: GENV, encoding: 'utf8' }).trim();
+  execFileSync('git', ['init', '-q', '-b', 'main', C.proj], { env: GENV });
+  git(C.proj, 'add', '-A');
+  git(C.proj, 'commit', '-q', '-m', 'Chord lab');
+  const cw0 = await C.work();
+  const cs = C.cli(['work', 'start', '--stream', 'Chord']);
+  check('checker: the piece of work starts on cards, in a worktree of its own', cs.code === 0 && /in its own worktree|runs on cards/.test(cs.out), cs.out + C.log().slice(-800));
+  const cwk = await until(async () => { const w = await C.work(); return w && w.stream && w.stream.drive === 'cards' ? w : null; }, 15000);
+  const ccard = await until(async () => (await C.cards()).find((c) => c.kind === 'permission' && c.state === 'open') || null, 15000);
+  if (ccard) await C.post('/api/checkpoints/answer', { id: ccard.id, approve: true, allow: 'once' });
+  await until(async () => { const w = await C.work(); return w && w.stream && !w.stream.working && !w.stream.asks ? w : null; }, 15000);
+  const crec = JSON.parse(fs.readFileSync(path.join(C.mc, 'workers', 'workers.json'), 'utf8')).workers.pop();
+  const wt = crec.cwd;
+  // As its worker would: the work committed in its worktree, its check ticked with its proof in the brief.
+  git(wt, 'add', '-A');
+  git(wt, 'commit', '-q', '-m', 'Write the probe');
+  const bf = path.join(C.proj, 'BRIEF.md');
+  fs.writeFileSync(bf, fs.readFileSync(bf, 'utf8').replace('- [ ] Do: Write the probe', '- [x] Do: Write the probe').replace('- [ ] Done when: The probe file says ravenry-probe', '- [x] Done when: The probe file says ravenry-probe\n  - Proof: probe.txt says ravenry-probe (10:10)'));
+  await C.post('/api/settings/checker', { on: true });
+  const r1 = await until(async () => { const w = await C.work(); return w && w.back && w.back.round === 1 && w.back.typed ? w : null; }, 60000);
+  const line = await until(async () => C.flog().find((x) => x.got && x.got.type === 'user' && /^The checker failed/.test(x.got.message.content)) || null, 15000);
+  check('checker: the failure goes back, round 1 of 2, through the worker\'s stream (never typed into its pane)', !!r1 && !!line && /Round 1 of 2\.$/.test(line.got.message.content) && C.log().split('\n').some((l) => /^deliver: checker to ravenry:p\w+ through its stream/.test(l)), JSON.stringify(r1 && r1.back) + C.log().split('\n').filter((l) => /checker|sendback|deliver/.test(l)).slice(-6).join(' | '));
+  const typedIn = await C.dc.request('pane.inputs', { pane: crec.pane }).catch(() => null);
+  check('checker: nothing typed into the worker\'s pane', !((typedIn && typedIn.inputs) || []).some((x) => /checker failed/i.test(JSON.stringify(x))), JSON.stringify(typedIn));
+  const fixed = await until(async () => C.flog().find((x) => x.ran && /fix\.sh/.test(x.ran)) || null, 20000);
+  check('checker: the worker fixes it and commits', !!fixed && !fixed.failed && /Fix the probe/.test(git(wt, 'log', '-1', '--format=%s')), JSON.stringify(fixed));
+  const proven = await until(async () => { const w = await C.work(); return w && w.state === 'ready' && w.checker && w.checker.state === 'done' && w.allProven ? w : null; }, 60000);
+  check('checker: it runs again by itself on the fix and proves it: ready to accept', !!proven && proven.gatedBy === 'checker' && fs.readdirSync(FAKE).filter((f) => /^run-\d+\.json$/.test(f)).length >= 2, JSON.stringify(await C.work()).slice(0, 1500) + C.log().split('\n').filter((l) => /checker/.test(l)).slice(-6).join(' | '));
+  check('checker: no hub error', !/(TypeError|ReferenceError)/.test(C.log()), C.log().split('\n').filter((l) => /Error/.test(l)).slice(-5).join('\n'));
+  C.stop();
+  if (!fails) { try { fs.rmSync(T2, { recursive: true, force: true }); } catch { /* kept */ } }
+}
 
 console.log(fails ? `\n${fails} failed (${T})` : `\nall passed (hub started ${B.starts} times)`);
-B.stop();
 if (!fails) { try { fs.rmSync(T, { recursive: true, force: true }); } catch { /* kept */ } }
 process.exit(fails ? 1 : 0);

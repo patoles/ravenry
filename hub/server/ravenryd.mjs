@@ -116,6 +116,13 @@ async function daemons() {
   return [...socks.map((s) => conns.get(s.socket)).filter(Boolean), ...machines.connected().map(remoteEntry)];
 }
 
+/** When the oldest ravenryd on this Mac that answers now started (its hello's started_at), or null. */
+export async function localDaemonSince() {
+  const ds = (await daemons()).filter((d) => !d.machine);
+  const at = ds.map((d) => Date.parse((d.c && d.c.hello && d.c.hello.daemon && d.c.hello.daemon.started_at) || '')).filter((x) => !isNaN(x));
+  return at.length ? new Date(Math.min(...at)).toISOString() : null;
+}
+
 function remoteEntry(m) {
   let d = remotes.get(m.c);
   if (!d) {
@@ -768,8 +775,14 @@ function recordOfReport(rep, tasks = true) {
 // On a remote machine the transcript and the brief are there, not here:
 // the decision reads them through that daemon (remoteIo), and the hand-off
 // file it names is on that machine too.
+// A pane whose worker runs on cards (server/workers.mjs): its Stop hook never asks for the hand-off; the hub sends
+// the request as a turn of its own at the turn's end (docs/WORKERS.md section 7), so it never comes twice.
+let streamPane = () => false;
+export function skipHandoffFor(fn) { streamPane = fn; }
+
 export async function handoffDecider(rep, { machine = null, client = null } = {}) {
   if (!rep || rep.source !== 'hook' || rep.event !== 'Stop' || !rep.data) return null;
+  if (!machine && rep.pane && streamPane(rep.pane)) return null;
   // Only an assistant whose Stop hook can hold a session (registry caps.handoff).
   if (!assistants.can(rep.assistant, 'handoff')) return null;
   const io = machine && client ? await remoteIo(client, rep.data) : null;
