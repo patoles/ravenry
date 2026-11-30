@@ -367,8 +367,9 @@ setInterval(() => {}, 1e6);
 
 /**
  * A real `ravenry pick` against this test's daemon (SelfTestDeskPickWords.swift), waiting for the person: two
- * pictures, its question PICK_WORDS_Q. start() runs it; result() is what it printed and its exit code once it
- * ended (null while it waits); stop() ends it if it still waits.
+ * pictures, its question PICK_WORDS_Q. start() runs it (again once the last ended: on the Desk's card, then on the
+ * Picker); result() is what it printed and its exit code once it ended (null while it waits); stop() ends it if it
+ * still waits.
  */
 export const PICK_WORDS_Q = 'Which header reads best on the Desk?';
 export function deskPickWords({ tmp, rd, sock, env }) {
@@ -378,6 +379,7 @@ export function deskPickWords({ tmp, rd, sock, env }) {
   let cli = null, out = '', code = null;
   return {
     start() {
+      out = ''; code = null;
       const pics = [['Dark', [30, 34, 48]], ['Light', [236, 232, 220]]].map(([l, c]) => {
         const f = path.join(dir, `header-${l}.png`);
         fs.writeFileSync(f, png(400, 240, (x, y) => (y < 60 ? [240, 140, 70] : c)));

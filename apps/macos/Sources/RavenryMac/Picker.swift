@@ -796,12 +796,17 @@ final class PickerView: Box, BackLinked {
                                      circ.topAnchor.constraint(equalTo: ring.topAnchor), circ.bottomAnchor.constraint(equalTo: ring.bottomAnchor)])
         // Mid-sentence: the hub's whoMid ("the agent"), never who ("The agent").
         let who = words["whoMid"] as? String ?? "the agent"
-        extra.placeholderAttributedString = NSAttributedString(string: t("pick.anythingElse", ["who": who]), attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx3")])
-        extra.setAccessibilityLabel(t("pick.anythingElse", ["who": who]))
+        // Nothing picked: the words answer the pick on their own (the cards' "Or answer in your own words"); a picture
+        // picked: anything else, its note.
+        let ph = picked == nil ? t("checkpoint.ownWords") : t("pick.anythingElse", ["who": who])
+        extra.placeholderAttributedString = NSAttributedString(string: ph, attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx3")])
+        extra.setAccessibilityLabel(ph)
         extra.textColor = Design.color("tx")
         let fbox = Box(fill: "input", ring: "sep", radius: 7)
         fbox.translatesAutoresizingMaskIntoConstraints = false
         extra.translatesAutoresizingMaskIntoConstraints = false
+        // Drawn again while its words are typed (a picture arriving, a pick): the keyboard and the caret stay in it.
+        let typing = extra.currentEditor()?.selectedRange
         extra.removeFromSuperview()
         fbox.addSubview(extra)
         NSLayoutConstraint.activate([fbox.heightAnchor.constraint(equalToConstant: 32), extra.leadingAnchor.constraint(equalTo: fbox.leadingAnchor, constant: 10),
@@ -810,10 +815,9 @@ final class PickerView: Box, BackLinked {
         let none = RButton(t("pick.none"), .ghost, small: false) { [weak self] in self?.send(decline: true) }
         none.isEnabled = open && !busy
         buttons["none"] = none
-        let n = notes()
-        let send = RButton(picked.map { notes() > 0 ? t("pick.sendNote", ["letter": letter($0), "n": "\(n)"]) : t("pick.send", ["letter": letter($0)]) } ?? t("pick.pickFirst"), .primary) { [weak self] in self?.send() }
-        send.isEnabled = open && !busy && picked != nil
+        let send = RButton(t("pick.pickFirst"), .primary) { [weak self] in self?.send() }
         buttons["send"] = send
+        sendLook()
         for b in [none, send] { b.refusesFirstResponder = true }
         let row = hstack([ring, fbox, none, send], spacing: 10, insets: NSEdgeInsets(top: 0, left: 22, bottom: 0, right: 22))
         row.alignment = .centerY
@@ -821,6 +825,21 @@ final class PickerView: Box, BackLinked {
         row.frame = NSRect(x: 0, y: 1, width: foot.bounds.width, height: 56)
         row.autoresizingMask = [.width]
         foot.addSubview(row)
+        if let r = typing, window?.makeFirstResponder(extra) == true { extra.currentEditor()?.selectedRange = r }
+    }
+
+    /// The words typed with nothing picked: the answer in words (trimmed), else nil.
+    private var ownWords: String? {
+        let v = extra.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return picked == nil && !v.isEmpty ? v : nil
+    }
+
+    /// Send as what it sends: Send B (with its note), Send (the words alone, nothing picked), else Pick one first.
+    private func sendLook() {
+        guard let b = buttons["send"] else { return }
+        let n = notes()
+        b.setTitle(picked.map { n > 0 ? t("pick.sendNote", ["letter": letter($0), "n": "\(n)"]) : t("pick.send", ["letter": letter($0)]) } ?? (ownWords != nil ? t("checkpoint.send") : t("pick.pickFirst")))
+        b.isEnabled = open && !busy && (picked != nil || ownWords != nil)
     }
 
     func pickN(_ n: Int) {
@@ -864,10 +883,13 @@ final class PickerView: Box, BackLinked {
 
     func send(decline: Bool = false) {
         guard !busy, let cid = id else { return }
-        if !decline && picked == nil { return }
+        if !decline && picked == nil && ownWords == nil { return }
         let more = extra.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         var reply: [String: Any]
-        if decline {
+        if !decline, picked == nil, let said = ownWords {
+            // None picked, answered in words: back to the agent as an ask's free text is (the cards' route).
+            reply = ["text": String(said.prefix(4096))]
+        } else if decline {
             reply = ["decline": true]
             if !more.isEmpty { reply["reason"] = String(more.prefix(1000)) }
         } else {
@@ -922,6 +944,8 @@ final class PickerView: Box, BackLinked {
 
 extension PickerView: NSTextFieldDelegate {
     func controlTextDidChange(_ n: Notification) {
+        // Words with nothing picked make Send answer in words (the foot is not drawn again: the field keeps its keyboard).
+        if (n.object as? NSTextField) === extra { sendLook() }
         if (n.object as? NSTextField) === pinField {
             pin = pinField.stringValue
             drawFoot()
@@ -938,7 +962,7 @@ extension PickerView: NSTextFieldDelegate {
         if c === pinField, sel == #selector(NSResponder.insertNewline(_:)) || sel == #selector(NSResponder.cancelOperation(_:)) {
             editingPin = false; window?.makeFirstResponder(self); draw(); return true
         }
-        if c === extra, sel == #selector(NSResponder.insertNewline(_:)), picked != nil { send(); return true }
+        if c === extra, sel == #selector(NSResponder.insertNewline(_:)), picked != nil || ownWords != nil { send(); return true }
         return false
     }
 }

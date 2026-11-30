@@ -3,7 +3,9 @@
 //
 // - its call on the Desk has the ask card's own box under its pictures ("Or say it in words");
 // - words typed there and sent (its arrow) go back on the ask's route, as its free text: the call leaves Your
-//   calls, and the waiting `ravenry pick` prints the words and exits 0, as an ask's answer comes back.
+//   calls, and the waiting `ravenry pick` prints the words and exits 0, as an ask's answer comes back;
+// - again side by side (the Picker): nothing picked, its field says "Or answer in your own words", words typed make
+//   Send answer in words, on the same route; the waiting `ravenry pick` prints them.
 
 import AppKit
 
@@ -16,6 +18,7 @@ extension SelfTestBoard {
         settle(0.5)
         let q = "Which header reads best on the Desk?"
         let words = "Neither: keep the old header, only darker, and the title one size up"
+        let pickerWords = "The light one, but with the band a little thinner"
         let started = ask(["do": "pick-words"])
         let call = { hub.state?.checkpoints.first { ($0["state"] as? String) == "open" && $0["kind"] as? String == "pick" && $0["title"] as? String == q } }
         check("desk_pick_words_waits", started?["pid"] != nil && wait(20) { call() != nil }, SelfTestBoard.lastAnswer)
@@ -43,5 +46,47 @@ extension SelfTestBoard {
               after().map { textFields($0).map(\.stringValue).joined(separator: " | ") } ?? "no card for \(cid)")
         settle(0.3)
         deskShot("desk-14-pick-in-words-sent.png", toasts: true)
+        sweepLeast(d, "pick_answered")
+
+        // Side by side (the Picker), nothing picked: its field answers in words on the same route.
+        let again = ask(["do": "pick-words"])
+        check("desk_picker_words_waits", again?["pid"] != nil && wait(20) { call() != nil }, SelfTestBoard.lastAnswer)
+        let pid = call()?["id"] as? String ?? "-"
+        // At the window's least width, Waiting for you over the Desk with the pick's card: nothing cut.
+        _ = wait(6) { d.rows["call:\(pid)"] != nil }
+        settle(0.5)
+        sweepLeast(d, "pick_open")
+        board.openPickerFromDesk(pid, at: nil, why: "test picker words")
+        let pk = board.picker
+        check("desk_picker_words_open", wait(6) { pk.id == pid && pk.buttons["send"] != nil && pk.images.count == 2 && pk.images.allSatisfy { $0.image != nil } })
+        check("desk_picker_words_field_says_it", pk.extra.accessibilityLabel() == t("checkpoint.ownWords") && pk.buttons["send"]?.title == t("pick.pickFirst") && pk.buttons["send"]?.isEnabled == false,
+              "\(pk.extra.accessibilityLabel() ?? "none") send \(pk.buttons["send"]?.title ?? "none")")
+        window.makeFirstResponder(pk.extra)
+        (pk.extra.currentEditor() as? NSTextView)?.insertText(pickerWords, replacementRange: NSRange(location: 0, length: 0))
+        settle(0.3)
+        check("desk_picker_words_send_in_words", pk.extra.stringValue == pickerWords && pk.picked == nil && pk.buttons["send"]?.title == t("checkpoint.send") && pk.buttons["send"]?.isEnabled == true,
+              "\(pk.extra.stringValue) send \(pk.buttons["send"]?.title ?? "none") \(pk.buttons["send"]?.isEnabled ?? false), keyboard in \(window.firstResponder.map { "\(type(of: $0))" } ?? "none")")
+        deskShot("desk-14-picker-in-words.png")
+        if let s = pk.buttons["send"] { s.performClick(nil) }
+        check("desk_picker_words_call_leaves", wait(10) { call() == nil }, SelfTestBoard.lastAnswer)
+        let out2 = ask(["do": "pick-words-out"], timeout: 40)
+        let printed2 = out2?["out"] as? String ?? ""
+        check("desk_picker_words_cli_prints_them", (out2?["code"] as? NSNumber)?.intValue == 0 && printed2.split(separator: "\n").last.map(String.init) == pickerWords, SelfTestBoard.lastAnswer)
+        board.showDesk(why: "test picker words done")
+        settle(0.4)
+    }
+
+    /// At the window's least width: no label cut on the Desk or the panel over it (SelfTestDeskProofWords.swift
+    /// cutLabels), the panel's picture; then 1440 again.
+    private func sweepLeast(_ d: DeskView, _ name: String) {
+        size(window.contentMinSize.width, 900)
+        settle(0.6)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let panelShown = !board.panel.isHiddenOrHasHiddenAncestor && board.panel.window != nil
+        let cut = cutLabels(d) + (panelShown ? cutLabels(board.panel) : [])
+        check("desk_no_label_cut_\(name)_least", cut.isEmpty, "panel \(panelShown): \(cut.count) cut: " + cut.joined(separator: "; "))
+        deskShot("desk-16-least-\(name).png", toasts: true)
+        size(1440, 900)
+        settle(0.4)
     }
 }
