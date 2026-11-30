@@ -314,6 +314,7 @@ export const KINDS = {
   page: 'a page\'s button',
   filmstrip: 'a filmstrip',
   checks: 'where its checks are',
+  program: 'a reply to a program',
 };
 /** A caller's `by` (who sends it, server/index.mjs sendMessage) as its line kind. */
 export function kindOf(by) {
@@ -484,6 +485,7 @@ export function callsOf(rec, { limit = 300 } = {}) {
   // Its live log (the trace picture A, the Mac's right half): one line each, as its pane prints them.
   const log = [];
   const logOf = new Map(); // call id -> its log line
+  const held = new Map(); // request -> the log line of the call it asks for, until it is answered
   let turnAt = 0; // where this turn's calls start (the last words that were not steered)
   const LOGK = { run: 'Run', read: 'Read', edit: 'Edit', search: 'Find', commit: 'Commit', agent: 'Agent', shot: 'Shot' };
   const outOf = (t) => { const ls = String(t || '').replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n'); if (ls.length === 1 && !ls[0]) return null; const cut = (l) => (l.length > 240 ? l.slice(0, 237) + '...' : l); return ls.length <= 10 ? { lines: ls.map(cut), more: false, total: ls.length } : { lines: [...ls.slice(0, 4), '...', ...ls.slice(-5)].map(cut), more: true, total: ls.length }; };
@@ -535,6 +537,9 @@ export function callsOf(rec, { limit = 300 } = {}) {
       // Asked before its call ran: its row goes just before that call's.
       const at = e.call ? calls.indexOf(byId.get(e.call)) : -1;
       if (at >= 0) calls.splice(at, 0, v); else calls.push(v);
+      // In its log as its terminal reads: what it asks, your answer, then the call it asked for.
+      const callLine = e.call ? logOf.get(e.call) : null;
+      if (callLine && log.includes(callLine)) { log.splice(log.indexOf(callLine), 1); held.set(e.request, callLine); }
       log.push({ at: e.at, kind: 'Asks', text: v.question ? one(v.arg, 400) : `${e.tool} ${one(e.code || '', 400)}`.trim(), mono: !v.question, cls: 'asks' });
     } else if (e.k === 'answer') {
       const v = asks.get(e.request);
@@ -546,6 +551,8 @@ export function callsOf(rec, { limit = 300 } = {}) {
       const from = e.by === 'phone' ? ', from the phone' : '';
       log.push({ at: e.at, kind: 'You', cls: 'you', text: v.question ? (e.allow === false ? `Did not answer${from}` : `Answered${from}: ${one(e.text || '', 200)}`)
         : e.allow ? (e.scope === 'session' ? `Allowed for this session${from}` : e.command ? `Allowed with your edit${from}: ${one(e.command, 200)}` : `Allowed once${from}`) : `Refused${from}${e.reason ? `: ${one(e.reason, 200)}` : ''}` });
+      const callLine = held.get(e.request);
+      if (callLine) { held.delete(e.request); log.push(callLine); }
     } else if (e.k === 'said') {
       said.push({ at: e.at, text: String(e.text || '') });
       log.push({ at: e.at, kind: 'Said', text: one(e.text, 600), cls: 'said' });
@@ -554,6 +561,8 @@ export function callsOf(rec, { limit = 300 } = {}) {
     } else if (e.k === 'end') {
       for (const v of byId.values()) if (v.res && v.res.running) { v.res = { stopped: true }; v.cls = ''; }
       for (const l of logOf.values()) delete l.running;
+      for (const l of held.values()) log.push(l);
+      held.clear();
       for (const v of asks.values()) if (v.res && v.res.asking) { v.res = { withdrawn: true }; v.cls = ''; }
       if (said.length) reply = { at: said[said.length - 1].at, text: said.map((x) => x.text).join('\n\n').slice(0, 16 * 1024) };
       said = [];
