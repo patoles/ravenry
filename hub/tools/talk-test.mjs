@@ -231,6 +231,20 @@ const bm2 = fs.readFileSync(path.join(DOCS, 'BRIEF.md'), 'utf8');
 check('live: Start it starts the piece of work: its brief line goes, the Log says so', st1.status === 200 && !!st1.body.item.work.started && !bm2.includes(planfmt.TALK_LINE) && /Started from Talk/.test(bm2) && bm2.includes(`### ${wi.work.title}`), st1.text + boardLog.slice(-800));
 const w2 = await until(async () => { const s = (await call('GET', '/api/state')).body; const x = (s.works || []).find((y) => y.id === wi.work.id); return x && x.sessions.length && !x.fromTalk ? x : null; });
 check('live: the same piece of work, with the session its words went to', !!w2 && w2.id === wi.work.id && w2.how === 'talk' && w2.sessions.some((x) => x.surfaceId === st1.body.item.work.started.surfaceId), JSON.stringify(w2 && w2.sessions) + JSON.stringify(st1.body.item.work.started));
+// Started, its worker not yet at its done-when: nothing frozen; the done-when it writes then is frozen and counts.
+await sleep(1500);
+const w2b = (((await call('GET', '/api/state')).body.works) || []).find((y) => y.id === wi.work.id);
+check('live: started from a talk with no done-when yet: no check frozen while it has none', !!w2b && w2b.total === 0 && w2b.checks.length === 0, JSON.stringify(w2b && { total: w2b.total, checks: w2b.checks }));
+{
+  const bf = path.join(DOCS, 'BRIEF.md');
+  const md = fs.readFileSync(bf, 'utf8');
+  const at = md.indexOf(`### ${wi.work.title}`);
+  const doAt = md.indexOf('- [ ] Do: ', at);
+  const eol = md.indexOf('\n', doAt);
+  fs.writeFileSync(bf, md.slice(0, eol + 1) + '- [ ] Done when: The page reads in one minute\n' + md.slice(eol + 1));
+}
+const w2c = await until(async () => { const s = (await call('GET', '/api/state')).body; const x = (s.works || []).find((y) => y.id === wi.work.id); return x && x.total === 1 ? x : null; });
+check('live: the done-when its worker writes after Start it is frozen and counts', !!w2c && w2c.checks.length === 1 && w2c.checks[0].frozen === true && w2c.checks[0].state === 'open', JSON.stringify(w2c && w2c.checks));
 const st2 = await call('POST', '/api/talk/item', { id: wi.id, action: 'start' });
 check('live: started once', st2.status === 409, st2.text);
 const noProj = await call('POST', '/api/talk/say', { text: 'MARK work: Without a project' });

@@ -274,8 +274,10 @@ export function build(projects, { gatesFor = gates.forPlan, freeze = gates.freez
         dirty = true;
       }
       // Its checks frozen once (a plan started before the ledger kept them).
-      // Made in a talk with no done-when yet: frozen only once its plan has some (docs/TALK.md).
-      if ((!g || !Array.isArray(g.checks)) && !(fromTalk(o) && !checksOf(o).length)) { try { if (freeze(file, o)) dirty = true; } catch (e) { console.error('works: freeze:', e.message); } }
+      // Made in a talk with no done-when yet: frozen only once its plan has some (docs/TALK.md), started or not
+      // (Start it took its "not started" line away before its worker wrote its done-when: frozen with none, the
+      // done-when written then never counted).
+      if ((!g || !Array.isArray(g.checks)) && !((fromTalk(o) || rec.how === 'talk') && !checksOf(o).length)) { try { if (freeze(file, o)) dirty = true; } catch (e) { console.error('works: freeze:', e.message); } }
       const item = { rec, o, g: gatesFor(file, o), pre };
       here.push(item);
       // One made in a talk and not started never takes the project's session.

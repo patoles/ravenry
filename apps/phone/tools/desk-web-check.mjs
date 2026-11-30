@@ -225,7 +225,7 @@ try {
     const last = kids[kids.length - 1].getBoundingClientRect(), box = document.querySelector('#dk-ch-foot .dk-say'), b = box.getBoundingClientRect();
     const top = document.getElementById('pbar').getBoundingClientRect().bottom, nav = document.getElementById('bnav').getBoundingClientRect().top;
     const f = document.getElementById('dk-ch-foot').getBoundingClientRect();
-    return { gap: Math.round(b.top - last.bottom), lastBottom: Math.round(last.bottom), footTop: Math.round(f.top), footBottom: Math.round(f.bottom), barBottom: Math.round(top), nav: Math.round(nav), ring: getComputedStyle(box).boxShadow, outline: getComputedStyle(box.querySelector('input')).outlineStyle };
+    return { gap: Math.round(b.top - last.bottom), lastBottom: Math.round(last.bottom), footTop: Math.round(f.top), footBottom: Math.round(f.bottom), barBottom: Math.round(top), nav: Math.round(nav), ring: getComputedStyle(box).boxShadow, outline: getComputedStyle(box.querySelector('textarea')).outlineStyle };
   }); };
   // The room a page leaves under its last words (app.css --dk-end, 32 px as the eye sees it), give or take 6.
   const END_GAP = [26, 38];
@@ -1045,7 +1045,7 @@ try {
     // no ring around it, nor an outline once tapped.
     const rest = await chatFoot(pc);
     check('chat_newest_just_over_its_box', chatFootOk(rest), JSON.stringify(rest));
-    await pc.tap('#dk-ch-foot input');
+    await pc.tap('#dk-ch-foot textarea');
     const typing = await chatFoot(pc);
     check('chat_box_no_outline_when_tapped', typing.outline === 'none' && typing.ring === 'none' && endGapOk(typing.gap), JSON.stringify(typing));
     await pc.keyboard.type('Fade the music out at the end');
@@ -1072,6 +1072,10 @@ try {
       const x = await hub.state();
       const w = (x.works || []).find((k) => k.id === readyWork.id);
       if (!w || w.state !== 'ready') return null;
+      // Its session read again from the fixture's records (its turn ended minutes ago), not still the demo's
+      // "stale" of days before: the Trace's head says what the board's state says.
+      const ss = ((x.projects || []).find((k) => k.id === readyWork.project) || { sessions: [] }).sessions[0];
+      if (!ss || ss.state === 'stale' || !ss.since || Date.now() - Date.parse(ss.since) > 3 * 3600000) return null;
       const r = await fetch(`${base}/api/desk/trace?key=${encodeURIComponent(trKey)}`);
       const j = await r.json();
       return j.calls && j.calls.length === fx.calls ? j : null;
