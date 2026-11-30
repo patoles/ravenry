@@ -18,9 +18,17 @@
 //   it); End talk drops it, and Claude Code's own transcript of it. The
 //   items stay, listed as past talks' outcomes.
 //
+// - A model is named the same everywhere in a talk (each reply, the switch
+//   line, the chip): its full name ("Fable 5.2") as soon as Ravenry knows it.
+//   A reply starts with the best name known for the model asked (`fullName`);
+//   once a stream names it, every reply and switch line still on that model's
+//   first name takes the full one (`named`), a reply stopped before its first
+//   word too, and `names` keeps it for the next talks.
+//
 // talk.json (mode 0600): { version, lead: { assistant, model }, open: null |
 // { id, startedAt, messages, session: { assistant, id }, switched }, items,
-// talks: [{ id, startedAt, endedAt }] }.
+// talks: [{ id, startedAt, endedAt }], names: { "<assistant>:<model asked>":
+// the name its stream gave } }.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -71,13 +79,13 @@ const iso = () => new Date().toISOString();
 const oneLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const fail = (status, message) => { const e = new Error(message); e.status = status; return e; };
 
-function blank() { return { version: 1, lead: { ...runners.DEFAULT }, open: null, items: [], talks: [] }; }
+function blank() { return { version: 1, lead: { ...runners.DEFAULT }, open: null, items: [], talks: [], names: {} }; }
 
 function load() {
   if (data) return data;
   try {
     const j = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-    data = { ...blank(), ...j, lead: { ...runners.DEFAULT, ...(j.lead || {}) }, items: Array.isArray(j.items) ? j.items : [], talks: Array.isArray(j.talks) ? j.talks : [] };
+    data = { ...blank(), ...j, lead: { ...runners.DEFAULT, ...(j.lead || {}) }, items: Array.isArray(j.items) ? j.items : [], talks: Array.isArray(j.talks) ? j.talks : [], names: j.names && typeof j.names === 'object' && !Array.isArray(j.names) ? j.names : {} };
   } catch { data = blank(); }
   // A reply that was coming when the hub stopped never comes now.
   for (const m of (data.open && data.open.messages) || []) if (m.partial) { m.partial = false; if (!m.text) m.error = 'Ravenry restarted before the reply came.'; }
@@ -109,24 +117,59 @@ function changed(now = false) {
 // A name's version, to pick the newest of a family ("Fable 5.2" over "Fable 4.9").
 const versionOf = (n) => { const m = String(n || '').match(/(\d+)(?:[.-](\d+))?/); return m ? Number(m[1]) * 1000 + Number(m[2] || 0) : -1; };
 
-/** A model as people say it, version and all ("Fable 5.2"): Claude Code's alias as the newest of its family named anywhere (a reply, an item, a session on the board), else its alias's name. */
+// The key a model's learned name is kept under: the assistant and the model asked ('' for its own default).
+const nameKey = (assistant, model) => `${assistant}:${model || ''}`;
+// The model a reply was asked for (an older reply kept only its id, which its stream may have replaced).
+const askedOf = (m) => (m.model && 'asked' in m.model ? m.model.asked : m.model && m.model.id) ?? null;
+// Whether a reply or switch on `assistant` was asked for `model`: the same alias's family on Claude Code, else the same id.
+const sameModel = (a1, m1, a2, m2) => a1 === a2 && (a1 === 'claude' ? runners.familyOf(m1) === runners.familyOf(m2) : (m1 || null) === (m2 || null));
+// A reply still under its model's first name: not named by its stream (an older reply: none with a version).
+const unnamed = (m) => !!m.model && !m.model.named && ('asked' in m.model || versionOf(m.model.name) < 0);
+
+/** A model as people say it, version and all ("Fable 5.2"): the name a stream gave it in this talk or an earlier one, Claude Code's alias as the newest of its family named anywhere (a reply, an item, a session on the board), else its alias's name. */
 export function fullName(assistant, model, d = load()) {
-  if (assistant !== 'claude') return runners.modelSaid(assistant, model);
+  const said = ((d.open && d.open.messages) || []).filter((m) => m.kind === 'reply' && m.model && m.model.named && sameModel(m.assistant, askedOf(m), assistant, model)).pop();
+  const learned = (said && said.model.name) || (d.names || {})[nameKey(assistant, model)] || null;
+  if (assistant !== 'claude') return learned || runners.modelSaid(assistant, model);
   const fam = runners.familyOf(model);
-  const names = [];
+  const names = learned ? [learned] : [];
   for (const m of (d.open && d.open.messages) || []) if (m.kind === 'reply' && m.model && m.model.name) names.push(m.model.name);
   for (const i of d.items) if (i.from && i.from.model) names.push(i.from.model);
+  for (const [k, n] of Object.entries(d.names || {})) if (k.startsWith('claude:')) names.push(n);
   for (const x of safe(() => deps.seenModels(), []) || []) names.push(modelName(x) || x);
   const best = names.filter((n) => n && runners.familyOf(n) === fam && versionOf(n) >= 0).sort((a, b) => versionOf(b) - versionOf(a))[0];
   return best || runners.modelSaid(assistant, model);
 }
 
+/**
+ * A stream named the model a reply was asked for: every reply and switch line
+ * of this talk on that model still under its first name ("Fable", "Codex's
+ * default") takes the full one, with the items of those replies, and the
+ * name is kept for the next talks.
+ */
+function named(d, t, reply) {
+  const { assistant } = reply;
+  const asked = askedOf(reply);
+  const { id, name, family } = reply.model;
+  d.names = { ...(d.names || {}), [nameKey(assistant, asked)]: name };
+  const renamed = new Set();
+  for (const m of t.messages) {
+    if (m.kind === 'reply' && m !== reply && unnamed(m) && m.model.name !== name && sameModel(m.assistant, askedOf(m), assistant, asked)) {
+      m.model = { ...m.model, id, name, family };
+      renamed.add(m.id);
+    } else if (m.kind === 'switch' && m.to && !m.to.named && sameModel(m.assistant, m.to.id, assistant, asked)) {
+      m.to = { ...m.to, name, named: true };
+    }
+  }
+  for (const it of d.items) if (it.from && renamed.has(it.from.reply)) { it.from.model = name; it.from.modelId = id; it.from.family = family; }
+}
+
 /** The model as the chip says it: the last reply's name when it is of the model asked for, else the newest of its family seen. */
 function leadName(d = load()) {
   const { assistant, model } = d.lead;
-  const replies = ((d.open && d.open.messages) || []).filter((m) => m.kind === 'reply' && m.model && m.model.name && m.assistant === assistant);
+  const replies = ((d.open && d.open.messages) || []).filter((m) => m.kind === 'reply' && m.model && m.model.name && sameModel(m.assistant, askedOf(m), assistant, model));
   const last = replies[replies.length - 1];
-  if (last && (assistant !== 'claude' || runners.familyOf(last.model.id || last.model.name) === runners.familyOf(model))) return last.model.name;
+  if (last) return last.model.name;
   const named = d.items.filter((i) => i.from && i.from.assistant === assistant && i.from.model && runners.familyOf(i.from.modelId || i.from.model) === runners.familyOf(model)).pop();
   if (named && assistant === 'claude') return named.from.model;
   return fullName(assistant, model, d);
@@ -188,7 +231,7 @@ function startTurn(t, msg) {
   const d = load();
   const { assistant, model } = d.lead;
   const replyId = newId('m');
-  const reply = { id: replyId, kind: 'reply', text: '', at: iso(), partial: true, assistant, model: { id: model, name: fullName(assistant, model, d), family: runners.familyOf(model) }, ...(t.switched ? { note: 'read the whole talk first' } : {}) };
+  const reply = { id: replyId, kind: 'reply', text: '', at: iso(), partial: true, assistant, model: { id: model, asked: model, name: fullName(assistant, model, d), family: runners.familyOf(model) }, ...(t.switched ? { note: 'read the whole talk first' } : {}) };
   t.messages.push(reply);
   const bin = deps.binOf(assistant);
   if (!bin) {
@@ -242,7 +285,7 @@ function startTurn(t, msg) {
       const said = runners.readLine(c.format, e, acc);
       if (turn !== me) continue;
       // The model as soon as the stream names it (Claude Code's init line), so a note made before the words says it.
-      if (acc.model !== had) { setModel(reply, acc.model); changed(); }
+      if (acc.model !== had && setModel(reply, acc.model)) { named(d, t, reply); changed(); }
       if (said) { reply.text = runners.replyOf(acc); changed(); }
     }
   });
@@ -254,10 +297,13 @@ function startTurn(t, msg) {
 
 function safe(fn, dflt) { try { return fn(); } catch { return dflt; } }
 
+/** The model its stream named (true when it named one): the reply keeps the model it was asked for. */
 function setModel(m, id) {
-  if (!id) return;
+  if (!id) return false;
   const name = modelName(id);
-  if (name) m.model = { id: String(id), name, family: runners.familyOf(id) };
+  if (!name) return false;
+  m.model = { id: String(id), asked: askedOf(m), name, family: runners.familyOf(id), named: true };
+  return true;
 }
 
 function kill(t) {
@@ -277,7 +323,7 @@ function endTurn(me, code, sig) {
   reply.partial = false;
   reply.text = runners.replyOf(me.acc);
   reply.at = iso();
-  setModel(reply, me.acc.model);
+  if (setModel(reply, me.acc.model)) named(d, t, reply);
   if (me.stopped) reply.error = me.stopped;
   else if (!reply.text) reply.error = me.acc.error || 'It said nothing.';
   else if (me.acc.error && code !== 0) reply.error = me.acc.error;
@@ -285,13 +331,6 @@ function endTurn(me, code, sig) {
   const sid = me.acc.session || (me.newSession && reply.text ? me.newSession : null);
   if (sid) t.session = { assistant: me.assistant, id: sid, transcript: me.transcript ? me.transcript(sid) : null };
   if (reply.text) t.switched = false;
-  // The switch before it names the model as the reply does ("Fable 5.2", not the alias's "Fable").
-  const at = t.messages.indexOf(reply);
-  for (let k = at - 1; k >= 0; k--) {
-    const m = t.messages[k];
-    if (m.kind === 'reply') break;
-    if (m.kind === 'switch' && m.assistant === reply.assistant && (m.assistant !== 'claude' || m.to.family === reply.model.family)) { m.to.name = reply.model.name; break; }
-  }
   // Its items say the model that answered.
   for (const it of d.items) if (it.from && it.from.reply === reply.id) { it.from.model = reply.model.name; it.from.modelId = reply.model.id; it.from.family = reply.model.family; }
   deps.log(`${t.id}: ${reply.error ? `no reply (${reply.error})` : `${reply.model.name} answered, ${reply.text.length} characters`}`);

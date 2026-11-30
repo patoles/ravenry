@@ -13,6 +13,8 @@
 //   lead is not the person); "TRY write": a file written into <FAKE_PROJ>
 //   (the sandbox refuses it on macOS);
 // - "SLOW": waits for <FAKE_DIR>/go before it answers;
+// - "HUSH": waits for <FAKE_DIR>/go before it prints anything, its init line
+//   too, so a Stop lands before the stream has named its model or said a word;
 // - its session: --session-id or --resume, written to its transcript file
 //   (~/.claude/projects/<its folder>/<session>.jsonl), as Claude Code keeps one;
 // - its model: the alias asked for as a full id (opus: claude-opus-5-5,
@@ -47,6 +49,12 @@ const run = (argv) => { const r = spawnSync(argv[0], argv.slice(1), { encoding: 
 if (session) {
   const proj = path.join(process.env.HOME, '.claude', 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'));
   try { fs.mkdirSync(proj, { recursive: true }); fs.appendFileSync(path.join(proj, `${session}.jsonl`), JSON.stringify({ type: 'user', text: last }) + '\n'); rec.steps.transcript = path.join(proj, `${session}.jsonl`); } catch (e) { rec.steps.transcript = `failed: ${e.message}`; }
+}
+if (/HUSH/.test(last)) {
+  rec.steps.hush = 'waiting, nothing printed';
+  save();
+  for (let i = 0; i < 300 && !fs.existsSync(path.join(DIR, 'go')); i++) await sleep(100);
+  try { fs.rmSync(path.join(DIR, 'go')); } catch { /* none */ }
 }
 out({ type: 'system', subtype: 'init', session_id: session, model, cwd: process.cwd(), tools: ['Read', 'Glob', 'Grep', 'Bash'] });
 

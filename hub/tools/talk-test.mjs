@@ -93,6 +93,76 @@ const b0 = brief.parseBrief(['# P', '', '## Plan', '### From the talk', 'Runs on
 check('a plan made in a talk is never the project\'s running plan', planfmt.fromTalk(b0.plan[0]) && !planfmt.fromTalk(b0.plan[1]) && planfmt.activePlan(b0.plan).title === 'Running one', JSON.stringify(planfmt.activePlan(b0.plan) && planfmt.activePlan(b0.plan).title));
 void bt;
 
+// ------------------------------------------------------------ a model named the same everywhere, each assistant
+// Each assistant's stand-in prints its own stream (no model runs); "HUSH" in its prompt's last line: nothing at all until it is
+// stopped, so the stream never names its model. A reply stopped before its first word and the switch line before it
+// take the model's full name once a reply of the same model names it; the chip says it; a later talk knows it at once.
+{
+  const SD = path.join(T, 'name-standins');
+  fs.mkdirSync(SD, { recursive: true });
+  const STUB = path.join(SD, 'stub.mjs');
+  fs.writeFileSync(STUB, `import fs from 'node:fs';
+const [kind, ...args] = process.argv.slice(2);
+const prompt = ['opencode', 'antigravity'].includes(kind) ? args[args.length - 1] === '-p' ? fs.readFileSync(0, 'utf8') : args[args.length - 1] : fs.readFileSync(0, 'utf8');
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+if (/HUSH/.test(prompt.trim().split('\\n').pop())) await new Promise((r) => setTimeout(r, 30000));
+const words = 'Said by ' + kind + '.';
+if (kind === 'claude') { out({ type: 'system', subtype: 'init', session_id: 's-claude', model: 'claude-fable-5-2' }); out({ type: 'result', result: words, session_id: 's-claude' }); }
+if (kind === 'codex') { out({ type: 'thread.started', thread_id: 'th-1' }); out({ type: 'turn.started', model: 'gpt-5.4' }); out({ type: 'item.completed', item: { type: 'agent_message', text: words } }); }
+if (kind === 'opencode') { out({ type: 'step_start', sessionID: 'oc-1', part: { modelID: 'deepseek-v4.1-flash-free' } }); out({ type: 'text', part: { text: words } }); }
+if (kind === 'antigravity') { out({ type: 'init', session_id: 'ag-1', model: 'gemini-3.8-flash' }); out({ type: 'result', result: words }); }
+`);
+  const bins = {};
+  for (const k of ['claude', 'codex', 'opencode', 'antigravity']) {
+    bins[k] = path.join(SD, k);
+    fs.writeFileSync(bins[k], `#!/bin/sh\nexec '${process.execPath}' '${STUB}' ${k} "$@"\n`, { mode: 0o755 });
+  }
+  talk.init({ binOf: (k) => bins[k] || null, installed: () => ({ claude: true, codex: true, opencode: true, antigravity: true }), log: () => {}, onChange: () => {}, seenModels: () => [] });
+  const idle = async () => { for (let i = 0; i < 200 && talk.running(); i++) await sleep(50); return !talk.running(); };
+  const lastReply = () => talk.view().talk.messages.filter((m) => m.kind === 'reply').pop();
+  const hushThenSay = async () => {
+    talk.say('HUSH: nothing yet');
+    await sleep(300);
+    talk.stop();
+    await idle();
+    const stopped = lastReply();
+    talk.say('Now say it.');
+    await idle();
+    return { stopped: talk.view().talk.messages.find((m) => m.id === stopped.id), said: lastReply() };
+  };
+  const FULL = { codex: 'gpt-5.4', opencode: 'deepseek-v4.1-flash-free', antigravity: 'gemini-3.8-flash', claude: 'Fable 5.2' };
+  const ASK = { codex: null, opencode: null, antigravity: null, claude: 'fable' };
+  talk.setLead('codex', null);
+  for (const k of ['codex', 'opencode', 'antigravity', 'claude']) {
+    if (k !== 'codex') talk.setLead(k, ASK[k]);
+    const sw0 = talk.view().talk ? talk.view().talk.messages.filter((m) => m.kind === 'switch').pop() : null;
+    const r = await hushThenSay();
+    const v = talk.view();
+    const sw = v.talk.messages.filter((m) => m.kind === 'switch').pop();
+    const ok = !r.stopped.text && /stopped/.test(r.stopped.error || '') && r.said.model.name === FULL[k] && r.stopped.model.name === FULL[k] && v.lead.name === FULL[k] && (k === 'codex' || (sw && sw.to.name === FULL[k]));
+    check(`${k}: a reply stopped before its first word, the switch line and the chip take the full name ("${FULL[k]}") once a reply names it`, ok, JSON.stringify({ first: sw0 && sw0.to.name, stopped: r.stopped.model, said: r.said.model, sw: sw && sw.to.name, chip: v.lead.name }));
+  }
+  // The chip follows a switch of model on the same assistant: Codex's default answered as gpt-5.4, gpt-6-luna is not it.
+  talk.setLead('codex', null);
+  const cxDefault = talk.view().lead.name;
+  talk.setLead('codex', 'gpt-6-luna');
+  const luna = talk.view().lead.name;
+  check('the chip after a switch of model on the same assistant names the model asked, not the last reply\'s', cxDefault === 'gpt-5.4' && luna === 'gpt-6-luna', JSON.stringify({ cxDefault, luna }));
+  // A later talk: a reply stopped before its first word, and the switch line, are named in full at once.
+  talk.end();
+  talk.setLead('opencode', null);
+  talk.say('HUSH: nothing yet');
+  const early = lastReply();
+  await sleep(300);
+  talk.stop();
+  await idle();
+  talk.setLead('codex', null);
+  const sw2 = talk.view().talk.messages.filter((m) => m.kind === 'switch').pop();
+  check('a later talk names a model it learned at once: the reply as it starts, the switch line', early.model.name === 'deepseek-v4.1-flash-free' && sw2 && sw2.to.name === 'gpt-5.4', JSON.stringify({ early: early.model, sw: sw2 && sw2.to }));
+  talk.end();
+  talk._reset();
+}
+
 // ------------------------------------------------------------ live, through a real board and daemon
 const BIN = process.env.RAVENRYD_BIN && path.resolve(process.env.RAVENRYD_BIN);
 if (!BIN) {

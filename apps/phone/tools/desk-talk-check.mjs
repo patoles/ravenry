@@ -13,7 +13,9 @@
 //   model's colours with its model and the marks of what came out of it
 //   (Decided, Became work: <project>, Still open); the model switched from
 //   its sheet (POST /api/talk/model), a divider in the thread; Stop while a
-//   reply comes (POST /api/talk/stop);
+//   reply comes (POST /api/talk/stop); a reply stopped before its first word
+//   (the stand-in's HUSH) named in full, "Fable 5.2", once the next Fable
+//   reply names it: on that reply, the switch line and the chip;
 // - back on the Desk, the row says the last reply with its model, "3 came
 //   out" and "1 still open"; a tap opens Talk on Came out of this (its count
 //   3), the Desk lit in the bottom bar, the bar "Talk" with its subtitle;
@@ -195,6 +197,15 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
   const mp = await posted('/api/talk/model', (b) => b.model === 'fable');
   const fableNext = await until(() => p.evaluate(() => { const m = document.querySelector('#dk-tk-foot .tk-model'); return !document.querySelector('#dk-tk-sheet .tk-sheet') && m && /Fable/.test(m.innerText) ? m.innerText : null; }), 6000);
   check('model_switched_from_its_sheet', !!mp && mp.body.assistant === 'claude' && sheet.opts.includes('Fable') && /Opus/.test(sheet.on || '') && !!fableNext, JSON.stringify({ sheet, fableNext }));
+  // Stopped before its first word, on purpose: the stand-in's HUSH prints nothing (its init line neither) until it is
+  // stopped, so the stream never names its model. Fable's version is learned from the next Fable reply; the stopped
+  // reply, the switch line and the chip then say it too (held after the third reply, below).
+  await p.fill('#tk-in', 'HUSH: say nothing yet');
+  await p.press('#tk-in', 'Enter');
+  const hushStop = await until(() => p.evaluate(() => !!document.querySelector('#dk-tk-foot [data-tk="stop"]')), 10000);
+  if (hushStop) await p.tap('#dk-tk-foot [data-tk="stop"]');
+  const hushed = await until(async () => { const tk = await talkOf(); const last = [...tk.talk.messages].reverse().find((m) => m.kind === 'reply'); return !tk.talk.replying && last && !last.text && /stopped/i.test(last.error || '') ? last : null; }, 10000);
+  await until(() => p.evaluate(() => !!document.querySelector('#dk-tk-foot button[type="submit"]')), 6000);
   // Stop while a reply comes: the send button is Stop until it ends.
   await p.fill('#tk-in', 'SLOW: think it over first');
   await p.press('#tk-in', 'Enter');
@@ -217,8 +228,14 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
   const marksOk = thread.replies.some((r) => r.fam === 'f-opus' && r.model === 'Opus 5.5' && r.marks.includes(T('talk.decided')))
     && thread.replies.some((r) => r.fam === 'f-opus' && r.marks.includes(T('ptalk.workMark', { project: workItem.work.projectName })))
     && thread.replies.some((r) => r.fam === 'f-fable' && r.model === 'Fable 5.2' && r.marks.includes(T('talk.stillOpen')));
-  check('replies_in_their_models_colours_with_their_marks', marksOk && thread.you === 4 && thread.sw.length === 1 && /Fable 5\.2/.test(thread.sw[0]) && new Set(thread.replies.map((r) => r.tint).filter(Boolean)).size >= 2, JSON.stringify(thread));
+  check('replies_in_their_models_colours_with_their_marks', marksOk && thread.you === 5 && thread.sw.length === 1 && /Fable 5\.2/.test(thread.sw[0]) && new Set(thread.replies.map((r) => r.tint).filter(Boolean)).size >= 2, JSON.stringify(thread));
+  // The reply stopped before its first word: its full name, as the switch line and the chip say it.
+  const hushId = hushed && hushed.id;
+  const named = await p.evaluate((id) => { const e = id && document.querySelector(`#dk-tk-ch .ch-it.tk[data-tk-reply="${id}"]`); return { reply: e ? e.querySelector('.ch-meta b').textContent : null, bubble: !!(e && e.querySelector('.bb')), sw: [...document.querySelectorAll('#dk-tk-ch .tk-sw')].map((x) => x.innerText), chip: document.querySelector('#dk-tk-foot .tk-model').innerText }; }, hushId);
+  const hubHushed = hushId ? (await talkOf()).talk.messages.find((m) => m.id === hushId) : null;
+  check('stopped_before_its_first_word_named_in_full', !!hubHushed && !hubHushed.text && !named.bubble && named.reply === 'Fable 5.2' && hubHushed.model.name === 'Fable 5.2' && named.sw.length === 1 && /Fable 5\.2/.test(named.sw[0]) && /Fable 5\.2/.test(named.chip), JSON.stringify({ hushed: hubHushed, named }));
   await shot(p, 'talk-412-talk');
+  if (hushId) { await p.evaluate((id) => document.querySelector(`#dk-tk-ch [data-tk-reply="${id}"]`).scrollIntoView({ block: 'center' }), hushId); await shot(p, 'talk-412-stopped-named'); }
   await c.close();
 
   // ---------------------------------------------------------------- the Desk's row, then Came out of this, at 412 and 360
