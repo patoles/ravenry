@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+// A worker on cards on the Mac Desk (docs/WORKERS.md, phase 3 step 1; the
+// card and permission pictures A), never on screen and never on the
+// person's hub or daemon: hub/tools/worker-fixture.mjs's board (a real hub
+// and this app's own ravenryd, a stand-in claude replaying the streams
+// recorded from Claude Code, never a model run), `ravenry work start
+// --stream Chord` typed as the person types it, then the app with its window
+// off every screen (--screen workers, SelfTestWorkers.swift), which clicks
+// the Desk as the person would. Here: what landed at the worker.
+//
+//   node scripts/workercheck.mjs [OUT]       (after scripts/build.sh)
+//   SIDETEST_APP=build/package-p3s1/release-test/Ravenry.app node scripts/workercheck.mjs [OUT]
+import { guardSpawns } from '../../../tools/test-env.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { testApp } from './testapp.mjs';
+import { startWorkerBoard, until } from '../../../hub/tools/worker-fixture.mjs';
+
+guardSpawns();
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const MAC = path.resolve(HERE, '..');
+const REPO = path.resolve(MAC, '..', '..');
+const { app: APP, exe: EXE } = testApp(process.env.SIDETEST_APP || path.join(MAC, 'build', 'RavenryMac.app'));
+const RAVENRYD = path.join(APP, 'Contents', 'MacOS', 'ravenryd');
+fs.mkdirSync(path.join(REPO, 'hub', '.tmp'), { recursive: true });
+const T = fs.mkdtempSync(path.join(REPO, 'hub', '.tmp', 'workercheck-'));
+const OUT = path.resolve(process.argv[2] || path.join(T, 'out'));
+fs.mkdirSync(OUT, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const checks = [];
+const add = (name, ok, detail = '') => checks.push({ name, ok: !!ok, detail });
+
+const B = await startWorkerBoard({ T, bin: RAVENRYD, env: { FAKE_STREAM_SLOW_MS: '90000' } });
+const started = B.cli(['work', 'start', '--stream', 'Chord']);
+add('workercheck_started_on_cards', started.code === 0, started.out);
+const paneId = (started.out.match(/in pane (p\w+)/) || [])[1];
+const sf = `ravenry:${paneId}`;
+await until(async () => (await B.cards()).some((c) => c.kind === 'permission' && c.state === 'open'), 20000);
+
+const user = path.join(T, 'user');
+fs.mkdirSync(user, { recursive: true });
+fs.writeFileSync(path.join(user, '.zshrc'), "PROMPT='~ > '\n");
+const result = path.join(OUT, 'sidetest.json');
+fs.rmSync(result, { force: true });
+const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: B.run, RAVENRY_STATE_DIR: path.join(T, 'app-state'), RAVENRY_DESKTOP_DATA: path.join(T, 'desktop'), RAVENRY_HUB_URL: B.base, RAVENRY_MAC_HUB_HOME: B.home };
+const appRun = spawn(EXE, ['--offscreen', '--socket', B.sock, '--sidetest', result, '--screen', 'workers'], { env, stdio: ['ignore', 'ignore', fs.openSync(path.join(T, 'app.log'), 'w')] });
+let exited = false;
+appRun.on('exit', () => { exited = true; });
+let said = '';
+const t0 = Date.now();
+while (!exited && Date.now() - t0 < 420000) {
+  let note = '';
+  try { note = fs.readFileSync(`${result}.workers`, 'utf8'); } catch { /* not yet */ }
+  if (note !== said) {
+    said = note;
+    // Allowed on the Desk: the person asks it to run the tests (the Desk's Reply route), so it works while the Desk is looked at.
+    if (/^allowed/.test(note)) { const r = await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'run the tests slowly' }); add('workercheck_reply_through_stream', r.status === 200 && r.body && r.body.via === 'stream', JSON.stringify(r)); }
+  }
+  await sleep(100);
+}
+if (!exited) appRun.kill();
+
+let r = null;
+try { r = JSON.parse(fs.readFileSync(result, 'utf8')); } catch { console.log(`workercheck: no result; see ${path.join(T, 'app.log')}`); B.stop(); process.exit(1); }
+const flog = B.flog();
+add('workercheck_allow_once_reached_the_worker', flog.some((x) => x.ran === 'echo ravenry-probe > probe.txt') && fs.readFileSync(path.join(B.proj, 'probe.txt'), 'utf8').trim() === 'ravenry-probe');
+add('workercheck_open_in_terminal_ran_its_tui', flog.some((x) => x.mode === 'tui' && x.argv[0] === '--resume'));
+add('workercheck_back_to_cards_resumed_the_stream', flog.filter((x) => x.mode === 'print').length >= 2 && flog.filter((x) => x.mode === 'print')[1].argv.includes('--resume'));
+B.stop();
+for (const c of checks) { r.checks.push(c); if (!c.ok) r.failed++; }
+for (const c of r.checks) console.log(`${c.ok ? 'pass' : 'FAIL'} ${c.name}${c.detail && !c.ok ? ': ' + String(c.detail).replace(/\n/g, '\\n').slice(0, 600) : ''}`);
+console.log(`workercheck: ${r.checks.length} checks, ${r.failed} failed; pictures in ${OUT}`);
+if (!r.failed) { try { fs.rmSync(T, { recursive: true, force: true }); } catch { /* kept */ } }
+process.exit(r.failed ? 1 : 0);

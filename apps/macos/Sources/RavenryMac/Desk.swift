@@ -1198,6 +1198,9 @@ final class DeskView: Box {
         var at: String?
         var project: String
         var title: String?
+        /// Its own words in place of the kind's (a worker's request: "Claude Code asks"), and their colour.
+        var said: String? = nil
+        var color: String = "you"
     }
 
     /// The band a call's card leads with (.i-lead): the kind in orange with its mark, the piece of work's step and
@@ -1210,10 +1213,10 @@ final class DeskView: Box {
         if let w = h.work, steps > 0 {
             prog = [t("pdesk.stepOf", ["n": "\(cur)", "of": "\(steps)"]), w.total > 0 ? DeskProof.count(w).words : nil].compactMap { $0 }.joined(separator: " · ")
         } else if h.alone { prog = t("pdesk.noWork") }
-        let kind = fixedLabel(t(h.kind), Fonts.pt(12.5, .bold), "you")
+        let kind = fixedLabel(h.said ?? t(h.kind), Fonts.pt(12.5, .bold), h.color)
         let progL = yields(label(prog, Fonts.pt(12.5, .semibold), "tx2"), fill: false)
         let waited: NSView? = When.date(h.at).map { DeskWaited($0) }
-        let row = hstack([hstack([DeskMark(h.mark, "you", size: 15), kind], spacing: 5), progL, spring(), waited], spacing: 8)
+        let row = hstack([hstack([DeskMark(h.mark, h.color, size: 15), kind], spacing: 5), progL, spring(), waited], spacing: 8)
         let bar: NSView? = h.work != nil && steps > 0 ? DeskStepBar(steps: steps, current: cur) : nil
         let band = boxed(vstack([row, bar], spacing: 7, insets: NSEdgeInsets(top: 10, left: 14, bottom: 9, right: 14)), fill: "card", radius: 0, insets: NSEdgeInsetsZero)
         let line = Box(fill: "sep")
@@ -1223,7 +1226,7 @@ final class DeskView: Box {
                                      line.bottomAnchor.constraint(equalTo: band.bottomAnchor), line.heightAnchor.constraint(equalToConstant: 1)])
         band.setAccessibilityElement(true)
         band.setAccessibilityRole(.staticText)
-        band.setAccessibilityLabel([t(h.kind), prog, (waited as? NSTextField)?.stringValue ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
+        band.setAccessibilityLabel([h.said ?? t(h.kind), prog, (waited as? NSTextField)?.stringValue ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
         return band
     }
 
@@ -1351,7 +1354,19 @@ final class DeskView: Box {
         // Asked by a session of no piece of work: "No piece of work" in its band, the session's topic as its title.
         let session: HubSession? = work == nil ? (cp["projectId"] as? String).flatMap { pid in (cp["surfaceId"] as? String).flatMap { st.find("\(pid)/\($0)")?.session } } : nil
         let km: (String, String) = kind == "ask" ? ("pdesk.kindQuestion", "ask") : kind == "pick" ? ("pdesk.kindPick", "pick") : kind == "approve" ? ("pdesk.kindApprove", "approve") : ("pdesk.kindNeedsYou", "ask")
-        let head = CallHead(kind: km.0, mark: km.1, work: work, alone: work == nil && session != nil, at: cp["created_at"] as? String, project: pname, title: work?.title ?? session?.topic)
+        var head = CallHead(kind: km.0, mark: km.1, work: work, alone: work == nil && session != nil, at: cp["created_at"] as? String, project: pname, title: work?.title ?? session?.topic)
+        // A worker's own request (docs/WORKERS.md, the permission picture A): its assistant leads in purple, and who asks
+        // follows the work ("Chord detection · Claude Code, Opus 5.5").
+        let pw = w["permission"] as? [String: Any]
+        if kind == "permission", let pw {
+            let lead = pw["lead"] as? String ?? ""
+            head.said = lead
+            head.color = "wait"
+            head.mark = "shield"
+            let name = lead.hasSuffix(" asks") ? String(lead.dropLast(5)) : lead
+            let model = work?.modelShort ?? (cp["permission"] as? [String: Any])?["model"] as? String
+            head.title = [head.title, [name, model].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        }
         let note: NSView? = (w["body"] as? String).flatMap { $0.isEmpty ? nil : DeskView.note($0) }
         var items: [NSView?] = []
         let isBusy = busy.contains(id)
@@ -1380,6 +1395,8 @@ final class DeskView: Box {
                 keyRow("call:\(id):approve", t("desk.approve"), look: .pri, mark: "check", busy: isBusy) { [weak self] in self?.answer(id, ["approve": true], said: t("desk.approve")) },
                 keyRow("call:\(id):deny", t("desk.deny"), look: .no, mark: "cross", busy: isBusy) { [weak self] in self?.answer(id, ["decline": true], said: t("desk.deny")) },
             ]))
+        case "permission" where pw != nil:
+            items += permissionItems(id, cp, pw ?? [:], headQ: headQ, busy: isBusy)
         case "pick":
             items.append(DeskView.question(headQ))
             items.append(note)
@@ -1423,11 +1440,69 @@ final class DeskView: Box {
                 items.append(c)
             }
         }
-        if let wk = work { items.append(DeskView.callFoot(forWork(wk), nil)) }
+        // A worker's own request ends on its own note (the permission picture A), with no foot under it.
+        if let wk = work, kind != "permission" { items.append(DeskView.callFoot(forWork(wk), nil)) }
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         return callShell(head, items, key: "call:\(id)") { [weak self] in
             if let wk = work { self?.select(work: wk.id) } else { self?.select(call: id) }
         }
+    }
+
+    /// The words a worker's request is answered with, the edit open: the call's id.
+    var editing: Set<String> = []
+
+    /// A worker's own permission request (docs/WORKERS.md section 3, the permission picture A): what it asks, large;
+    /// the tool and folder over the command on the dark well; Allow once (blue), Allow <rule> for this session (its rule
+    /// in code type, what it means under it), Edit then allow (the command in a box of its own, sent as edited), Refuse;
+    /// the box that refuses with a reason; "Its own request." on a purple tint under it. Claude Code runs it itself.
+    private func permissionItems(_ id: String, _ cp: [String: Any], _ pw: [String: Any], headQ: String, busy isBusy: Bool) -> [NSView?] {
+        var items: [NSView?] = [DeskView.question(headQ)]
+        let command = pw["command"] as? String ?? cp["command"] as? String ?? ""
+        items.append(DeskView.cmdWell(command, runs: pw["where"] as? String, dollar: pw["code"] as? Bool ?? true))
+        var rws: [DeskKeyRow] = [
+            keyRow("call:\(id):once", pw["once"] as? String ?? "", look: .pri, mark: "check", busy: isBusy) { [weak self] in self?.answer(id, ["approve": true, "allow": "once"], said: t("pdesk.sentAllowedOnce")) },
+        ]
+        if let ss = pw["session"] as? [String: Any] {
+            let rule = ss["rule"] as? String
+            let r = keyRow("call:\(id):session", "\(ss["before"] as? String ?? "")\(rule ?? "")\(ss["after"] as? String ?? "")", mark: "loop", sub: ss["sub"] as? String, busy: isBusy) { [weak self] in
+                self?.answer(id, ["approve": true, "allow": "session"], said: t("pdesk.sentAllowedSession"))
+            }
+            r.code = rule
+            rws.append(r)
+        }
+        if let e = pw["edit"] as? String, !editing.contains(id) {
+            rws.append(keyRow("call:\(id):edit", e, mark: "pencil", busy: isBusy) { [weak self] in
+                guard let self else { return }
+                self.editing.insert(id)
+                if self.drafts["edit:\(id)"] == nil { self.drafts["edit:\(id)"] = command }
+                self.log.append("edit \(id)")
+                self.signature = ""
+                self.update(self.current)
+                DispatchQueue.main.async { if let f = self.fields["edit:\(id)"] { f.window?.makeFirstResponder(f) } }
+            })
+        }
+        rws.append(keyRow("call:\(id):refuse", pw["refuse"] as? String ?? "", look: .no, mark: "cross", busy: isBusy) { [weak self] in self?.answer(id, ["decline": true], said: t("pdesk.sentRefused")) })
+        items.append(DeskKeyGrid(rws, maxCols: 1, minW: 230))
+        // Edit, then allow: the command in a box of its own; Enter (or its arrow) allows it as edited.
+        if editing.contains(id) {
+            items.append(sayBox("edit:\(id)", pw["allowEdited"] as? String ?? "") { [weak self] s in
+                self?.editing.remove(id)
+                self?.answer(id, ["approve": true, "command": String(s.prefix(8000))], said: t("pdesk.sentAllowedEdited"))
+            })
+        }
+        items.append(sayBox(id, pw["reason"] as? String ?? "") { [weak self] s in self?.answer(id, ["decline": true, "reason": String(s.prefix(2000))], said: t("pdesk.sentRefusedWhy", ["why": String(s.prefix(80))])) })
+        if let own = pw["own"] as? [String: Any] {
+            let m = NSMutableAttributedString(string: "\(own["lead"] as? String ?? "") ", attributes: [.font: Fonts.pt(12.5, .bold), .foregroundColor: Design.color("wait")])
+            m.append(NSAttributedString(string: own["text"] as? String ?? "", attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx2")]))
+            let l = label(m.string, Fonts.pt(12.5), "tx2", lines: 3)
+            l.attributedStringValue = m
+            let b = boxed(hstack([DeskMark("shield", "wait", size: 14), l, spring()], spacing: 7), fill: "wait-t", radius: 9, insets: NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 10))
+            b.setAccessibilityElement(true)
+            b.setAccessibilityLabel(m.string)
+            rows["own:\(id)"] = nil
+            items.append(b)
+        }
+        return items
     }
 
     /// A piece of work at its plan's gate: its choices and its own words (POST /api/works/answer).
@@ -1501,6 +1576,8 @@ final class DeskView: Box {
 
     /// A piece of work in Moving: its proof so far, its Now line, how long since it started, its model.
     private func movingLine(_ w: HubWork) -> NSView {
+        // A worker on a structured transport (docs/WORKERS.md, the card picture A): its own line.
+        if let st = w.raw["stream"] as? [String: Any] { return streamLine(w, st) }
         var items: [NSView?] = []
         // Green only once every check is proven; until then the second text colour, as the rest of the line.
         if w.total > 0 {
@@ -1518,6 +1595,84 @@ final class DeskView: Box {
         let r = boxed(h, fill: selected == w.id ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6))
         return pressable(r, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
     }
+
+    /// A piece of work whose worker runs on cards, or was taken over in its terminal (docs/WORKERS.md, the card picture
+    /// A): the project and "for 4 min · Opus 5.5" on its first row, the title under it; then the cards chip and the Now
+    /// line from the stream (Running and the command in code type, its seconds), or the terminal chip and "You took it
+    /// over at 14:12. Its cards wait until you give it back."; then Open in terminal or Back to cards, a link.
+    private func streamLine(_ w: HubWork, _ st: [String: Any]) -> NSView {
+        let cards = (st["drive"] as? String) != "terminal"
+        let since = st["since"] as? String
+        let model = w.modelShort ?? st["modelName"] as? String
+        let right = [since.map { cards ? t("desk.forTime", ["time": DK.longAgo($0)]) : DK.longAgo($0) }, model].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let top = DK.leadRow(DK.dot("work"), project: w.projectName, title: w.title, rest: [spring(), DK.when(right, "tx3", 12.5)], titleInset: 18)
+        let chipWords = fixedLabel(t(cards ? "desk.chipCards" : "desk.chipTerminal"), Fonts.pt(12.5, .bold), cards ? "work" : "tx")
+        let chip = boxed(hstack([DeskMark(cards ? "cards" : "term", cards ? "work" : "tx", size: 13), chipWords], spacing: 5), fill: cards ? "work-t" : "card2", radius: 6, insets: NSEdgeInsets(top: 3, left: 7, bottom: 3, right: 8))
+        chip.setContentHuggingPriority(.required, for: .horizontal)
+        chip.setContentCompressionResistancePriority(.required, for: .horizontal)
+        chip.setAccessibilityElement(true)
+        chip.setAccessibilityLabel(chipWords.stringValue)
+        var under: [NSView?] = [chip]
+        if cards, let err = st["error"] as? String, !err.isEmpty {
+            // What went wrong, said by its stream (a sign-in it lacks, a stop by itself), in place of its Now line.
+            let l = yields(label(err, Fonts.pt(13.5, .medium), "bad"))
+            nowLabels[w.id] = l
+            under.append(l)
+        } else if cards {
+            let n = st["now"] as? [String: Any] ?? [:]
+            let verb = n["verb"] as? String ?? "", code = n["code"] as? String ?? "", text = n["text"] as? String ?? ""
+            let m = NSMutableAttributedString()
+            if !verb.isEmpty && !code.isEmpty {
+                m.append(NSAttributedString(string: verb + " ", attributes: [.font: Fonts.pt(13.5, .medium), .foregroundColor: Design.color("work")]))
+                m.append(NSAttributedString(string: code, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 13.5, weight: .regular), .foregroundColor: Design.color("work")]))
+            } else {
+                m.append(NSAttributedString(string: text.isEmpty ? t("desk.nowWorking") : text, attributes: [.font: Fonts.pt(13.5, .medium), .foregroundColor: Design.color(text.isEmpty ? "tx2" : "work")]))
+            }
+            let l = yields(label(m.string, Fonts.pt(13.5, .medium), "work"))
+            l.attributedStringValue = m
+            l.toolTip = m.string
+            nowLabels[w.id] = l
+            under.append(text.isEmpty ? nil : DK.live(7))
+            under.append(l)
+            if let at = n["at"] as? String, n["rest"] as? Bool != true, let d = When.date(at) {
+                let secs = max(0, Int(When.now().timeIntervalSince(d)))
+                if secs < 3600 { under.append(DK.small(secs < 60 ? "\(secs) s" : "\(secs / 60) min", "tx2", 13)) }
+            }
+        } else {
+            let hm = since.flatMap { When.date($0) }.map { d -> String in let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: d) } ?? ""
+            under.append(yields(label(t("desk.tookOver", ["time": hm]), Fonts.pt(13.5), "tx")))
+        }
+        under.append(spring())
+        let link = RButton(t(cards ? "desk.openInTerminal" : "desk.backToCards"), .link) { [weak self] in self?.streamAct(w, cards ? "takeover" : "handback") }.sizedText(14.5)
+        link.isEnabled = !busy.contains("stream:\(w.id)")
+        buttons["stream:\(w.id)"] = link
+        let linkRow = hstack([DeskMark(cards ? "term" : "cards", "link", size: 14), link, spring()], spacing: 6, insets: NSEdgeInsets(top: 0, left: 18, bottom: 0, right: 0))
+        let body = vstack([top, hstack(under, spacing: 7, insets: NSEdgeInsets(top: 4, left: 18, bottom: 0, right: 0)), linkRow], spacing: 6)
+        let r = boxed(body, fill: selected == w.id ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6))
+        let p = pressable(r, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
+        p.setAccessibilityLabel([w.projectName, w.title, chipWords.stringValue].joined(separator: ", "))
+        return p
+    }
+
+    /// Open in terminal or Back to cards (POST /api/workers/takeover or handback, person-only).
+    func streamAct(_ w: HubWork, _ act: String) {
+        let key = "stream:\(w.id)"
+        guard let h = host, !busy.contains(key) else { return }
+        busy.insert(key)
+        log.append("\(act) \(w.id)")
+        signature = ""
+        update(current)
+        h.hub.post("/api/workers/\(act)", ["work": w.id]) { [weak self] code, j in
+            guard let self else { return }
+            self.busy.remove(key)
+            if code == 200 { self.log.append("\(act) done \(w.id)"); self.host?.toast(t(act == "takeover" ? "desk.tookOverToast" : "desk.backToCardsToast", ["title": w.title])) }
+            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("\(act) \(w.id) refused \(code): \(e)"); self.host?.toast(e) }
+            self.signature = ""
+            self.update(self.current)
+        }
+    }
+    /// The Now line shown for each worker on cards (the self-test reads it).
+    var nowLabels: [String: NSTextField] = [:]
 
     /// A live session of no piece of work, as a line (Moving, Idle): its title, project, "no done-when", what it does
     /// or last said, how long, its model.

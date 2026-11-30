@@ -418,6 +418,55 @@ TUI after the takeover.
 Each step: its FEATURES rows, its tests, one picture per screen changed, a
 local install, the person's daily use before the next.
 
+## Step 1, as built (2026-11-30)
+
+What step 1 is now, where it differs from the plan above, and why:
+
+- **Started by** `ravenry work start --stream WORK` (WORK: the piece of work's
+  id, or words of its title; only one with no session running; refused
+  without `--stream`). `POST /api/workers/start` is open to programs: the
+  person types it in their own terminal, which in Ravenry is a pane.
+- **The runner** (`hub/server/workerrun.mjs`, the Claude Code part in
+  `hub/server/workerclaude.mjs`) runs the person's own `claude` found as
+  their terminal finds it, with the hub's session id (`--session-id`, so the
+  hub knows the session from the first second), in a pane labelled
+  `ravenry.role=worker`, `ravenry.work`, `ravenry.worker`,
+  `ravenry.session=claude`, `ravenry.transport=stream`. Its socket is in
+  the worker's folder, or in the user's temporary folder when that path is
+  too long for a unix socket (status.json says where).
+- **The permission card is picture A, not today's approve card** (the
+  picks came before the build): kind `permission`, held by the hub
+  (`checkpoints.takeHub`), its id the same across hub restarts, alerted
+  once, its words from `cpwords.mjs` (permissionWords), answered on the Mac
+  Desk, the phone Desk, the phone's own screen (opened from the alert) and
+  the alert's own buttons (allow:once, allow:session, refuse). Allow for
+  this session sends the request's own rule at the session level, and the
+  runner keeps it (`--allowedTools`) for the later processes of the same
+  work (a takeover, a hand back), so "until this work ends" holds.
+- **Open in terminal and Back to cards are links already** (card A), on the
+  Mac and the phone, as well as T in the pane and quitting the TUI. The
+  confirm before stopping a moving turn ("It is working. Stop it and open
+  its terminal?") is not built: Open in terminal stops the turn.
+- **Words for a worker go through `workers.deliver`**, inside the hub's
+  sendMessage, so the Desk's Reply, the chat, the phone's chat and a card
+  nobody waited on all reach it through its stream; words sent while a card
+  is open wait for its answer. After a takeover it is a terminal again and
+  they are typed as today.
+- **The stream wins** for the session's state and its Now line
+  (`workers.overlay`); the piece of work carries `stream` (drive, since, the
+  Now line, the model).
+- **Tests:** `hub/tools/worker-test.mjs` (the round trip and a hub restart),
+  `apps/phone/tools/worker-web-check.mjs`, `apps/macos/scripts/
+  workercheck.mjs` (`--screen workers`), on `hub/tools/worker-fixture.mjs`
+  and the stand-in `hub/tools/fake-stream-claude.mjs`, which replays
+  `hub/tools/fixtures/workers/` (the recorded runs, cleaned).
+
+Left for step 2 and later: AskUserQuestion as ask and pick cards; Steer,
+Stop and Stop and say this (picture A); the full Trace (picture A); a runner
+or claude that died resumed in its pane; the confirm before Open in terminal
+stops a moving turn; every other hub line through `deliver()` (step 3);
+Codex, OpenCode and Antigravity CLI; failure handling (step 6).
+
 ## Files
 
 - `hub/server/workerrun.mjs` (new): the runner, one transport module per

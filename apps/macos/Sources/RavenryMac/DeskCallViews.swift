@@ -29,6 +29,13 @@ enum DeskMarks {
         "cross": ("<path d=\"M6 6l8 8M14 6l-8 8\"/>", "2.2"),
         "send": ("<path d=\"M10 16V4M5 9l5-5 5 5\"/>", "1.9"),
         "chat": ("<path d=\"M3.5 4.5h13v9h-7l-4 3v-3h-2z\"/>", "1.8"),
+        // A worker's own request and who drives it (the permission and card pictures A): its shield, the session's
+        // loop, the pencil, its terminal, its cards.
+        "shield": ("<path d=\"M10 2.8l6 2.4v4.3c0 3.8-2.6 6.4-6 7.7-3.4-1.3-6-3.9-6-7.7V5.2z\"/>", "1.8"),
+        "loop": ("<path d=\"M15.5 8A5.6 5.6 0 0 0 5 6.6M4.5 12a5.6 5.6 0 0 0 10.5 1.4\"/><path d=\"M5 3.5v3.3h3.3M15 16.5v-3.3h-3.3\"/>", "1.9"),
+        "pencil": ("<path d=\"M13.5 3.5l3 3L7 16H4v-3z\"/>", "1.9"),
+        "term": ("<path d=\"M4 6l4 4-4 4M10 14h6\"/>", "1.9"),
+        "cards": ("<rect x=\"3\" y=\"4\" width=\"14\" height=\"12\" rx=\"2\"/><path d=\"M6.5 8.5h7M6.5 11.5h4\"/>", "1.8"),
     ]
     private static var cache: [String: NSImage] = [:]
 
@@ -163,6 +170,8 @@ final class DeskKeyRow: RButton, DeskGridItem {
     enum Look { case plain, pri, no, bare }
     let look: Look
     let keyText: String?, mark: String?, sub: String?, chev: Bool
+    /// Words of the title drawn in code type (a worker's rule: "Allow `npm test *` for this session").
+    var code: String?
     var minHeight: CGFloat = 50
     private var lit = false { didSet { needsDisplay = true } }
     static let titleFont = Fonts.pt(15, .semibold), subFont = Fonts.pt(12.5, .medium), keyFont = Fonts.pt(14, .heavy)
@@ -188,7 +197,8 @@ final class DeskKeyRow: RButton, DeskGridItem {
         let tc: NSColor = look == .pri ? .white : Design.color("tx")
         let sc: NSColor = look == .pri ? NSColor.white.withAlphaComponent(0.85) : Design.color("tx2")
         let p = NSMutableParagraphStyle(); p.lineBreakMode = .byWordWrapping
-        let a = NSAttributedString(string: title, attributes: [.font: DeskKeyRow.titleFont, .foregroundColor: tc.withAlphaComponent(alpha), .paragraphStyle: p])
+        let a = NSMutableAttributedString(string: title, attributes: [.font: DeskKeyRow.titleFont, .foregroundColor: tc.withAlphaComponent(alpha), .paragraphStyle: p])
+        if let c = code, !c.isEmpty, let r = title.range(of: c) { a.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 15, weight: .semibold), range: NSRange(r, in: title)) }
         let s = sub.map { NSAttributedString(string: $0, attributes: [.font: DeskKeyRow.subFont, .foregroundColor: sc.withAlphaComponent(alpha), .paragraphStyle: p]) }
         return (a, s)
     }
