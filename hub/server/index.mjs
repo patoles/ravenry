@@ -4190,7 +4190,8 @@ async function programWrite(what, body, by) {
   const text = String(body.text == null ? '' : body.text).replace(/[\r\n]+/g, ' ').trim();
   if (!text) return { ok: false, status: 400, error: 'Type something first.' };
   if (text.length > 1000) return { ok: false, status: 400, error: 'At most 1000 characters.' };
-  const r = await typeLine(s.surfaceId.slice('ravenry:'.length), text, by);
+  // Through deliver() as every line is (server/workers.mjs): a program's pane is never a worker on cards, so typed.
+  const r = await workers.deliver(s.surfaceId, text, { kind: 'program', type: () => typeLine(s.surfaceId.slice('ravenry:'.length), text, by) });
   if (!r.ok) return { ok: false, status: 502, error: `It did not reach the pane: ${r.err || 'no answer'}` };
   console.log(`programs: typed a reply into ${s.surfaceId} (${programs.nameOf(rec)}), by ${by}`);
   wantTick = true; setTimeout(tick, 200);
