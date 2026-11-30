@@ -633,7 +633,10 @@ Code's, with Codex's own words.
   a question (requestUserInput, in plan mode). Cleaned into
   `hub/tools/fixtures/workers/codex-run*.jsonl`; the protocol's own schema
   (`codex app-server generate-json-schema`, `generate-ts`) is what the
-  stand-in `hub/tools/fake-codex-app-server.mjs` speaks.
+  stand-in `hub/tools/fake-codex-app-server.mjs` speaks, and its approvals
+  offer what the recordings did: a command's accept, the rule and cancel
+  (never acceptForSession or decline), a file change's the four the schema
+  gives it.
 - **The transport** (`hub/server/workercodex.mjs`, run inside the same
   runner: `workerrun.mjs --assistant codex`): the person's own `codex
   app-server --listen stdio://`, one per worker, never the shared daemon;
@@ -672,6 +675,10 @@ Code's, with Codex's own words.
 - **Stop** is turn/interrupt on the running turn; **Stop and say this**
   sends the words once the stopped turn has ended (Codex takes words sent
   while a turn is active into that turn).
+- **The calls page** (the phone's Trace, every session's) starts its calls
+  right under its head; its foot (Open in terminal, Say something in its
+  chat) stays over the bottom bar. Before, a short page sat at the foot
+  with an empty band under its head.
 - **Its plan's window** (account/rateLimits/read, then its updates; Claude
   Code's rate_limit_event too) is on its session (`stream.usage`: percent,
   window, plan, "2% of its 30-day limit") and shows on the Trace's head, on
