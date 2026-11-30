@@ -477,6 +477,16 @@ struct HubDeskSession {
     var next: String? { ((raw["next"] as? [String: Any])?["text"] as? String).flatMap { $0.isEmpty ? nil : $0 } }
     /// It runs in a Ravenry pane: Esc there stops it (POST /api/keys).
     var canStop: Bool { raw["canStop"] as? Bool ?? false }
+    /// A worker on cards at work, listed inside its piece of work (docs/WORKERS.md): the Desk draws its piece of work,
+    /// never this row; its panel and its chat open from it.
+    var inWork: Bool { raw["inWork"] as? Bool ?? false }
+    /// A worker on a structured transport (server/workers.mjs overlay): who drives, mid-turn, the line over its box.
+    var stream: [String: Any]? { raw["stream"] as? [String: Any] }
+    /// Mid-turn on cards (the steer picture A): Send is Steer, Stop beside the box, its line over it; the piece of work's id.
+    var steer: (line: String, work: String)? {
+        guard let st = stream, (st["drive"] as? String) != "terminal", st["working"] as? Bool == true, let w = (raw["work"] as? String) ?? (st["work"] as? String) else { return nil }
+        return (st["line"] as? String ?? t("desk.nowWorking"), w)
+    }
 }
 
 /// The person's last message to a working session, and the card they answered after it.

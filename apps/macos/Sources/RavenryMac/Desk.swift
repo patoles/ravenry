@@ -883,7 +883,7 @@ final class DeskView: Box {
         var lead: [NSView?] = [Icon("logo", "tx", size: 20), switcher]
         if let goal = (p?.brief?["goal"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) { lead.append(yields(label(goal, Fonts.pt(13.5, .medium), "tx2"))) }
         // The model the moving work runs on, the most of it.
-        let models = ws.filter { $0.state != "accepted" }.compactMap(\.modelShort) + ds.filter { $0.group == "moving" }.compactMap(\.modelName)
+        let models = ws.filter { $0.state != "accepted" }.compactMap(\.modelShort) + ds.filter { $0.group == "moving" && !$0.inWork }.compactMap(\.modelName)
         let model = Dictionary(grouping: models, by: { $0 }).max { $0.value.count < $1.value.count }?.key
         var trail: [NSView?] = []
         if let m = model {
@@ -1133,7 +1133,8 @@ final class DeskView: Box {
         }
         // Moving: the pieces of work, then the sessions at work with no done-when, the newest first.
         let moving = ws.filter { $0.state == "moving" || ($0.state == "you" && $0.callCount == 0) }
-        let busyS = ds.filter { $0.group == "moving" }
+        // A worker on cards at work is drawn as its piece of work, never as a session line of its own.
+        let busyS = ds.filter { $0.group == "moving" && !$0.inWork }
         if !moving.isEmpty || !busyS.isEmpty {
             out.append(DK.head(t("desk.moving"), "work", moving.count + busyS.count))
             out.append(DK.card(moving.map { movingLine($0) } + busyS.map { sessionLine($0) }, spacing: 8, radius: 14, pad: 12))
@@ -1361,19 +1362,23 @@ final class DeskView: Box {
         // A worker's own request (docs/WORKERS.md, the permission picture A): its assistant leads in purple, and who asks
         // follows the work ("Chord detection · Claude Code, Opus 5.5").
         let pw = w["permission"] as? [String: Any]
-        if kind == "permission", let pw {
-            let lead = pw["lead"] as? String ?? ""
+        // Its own question too (an ask card it raised): the same lead, with the question's mark.
+        let qw = kind == "ask" && cp["question"] is [String: Any] ? w["question"] as? [String: Any] : nil
+        if let lw = kind == "permission" ? pw : qw {
+            let lead = lw["lead"] as? String ?? ""
             head.said = lead
             head.color = "wait"
-            head.mark = "shield"
+            head.mark = kind == "permission" ? "shield" : "ask"
             let name = lead.hasSuffix(" asks") ? String(lead.dropLast(5)) : lead
-            let model = work?.modelShort ?? (cp["permission"] as? [String: Any])?["model"] as? String
+            let model = work?.modelShort ?? (cp[kind == "permission" ? "permission" : "question"] as? [String: Any])?["model"] as? String
             head.title = [head.title, [name, model].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         }
         let note: NSView? = (w["body"] as? String).flatMap { $0.isEmpty ? nil : DeskView.note($0) }
         var items: [NSView?] = []
         let isBusy = busy.contains(id)
         switch kind {
+        case "ask" where qw != nil:
+            items += questionItems(id, cp, qw ?? [:], headQ: headQ, busy: isBusy)
         case "ask":
             items.append(DeskView.question(headQ))
             items.append(note)
@@ -1443,8 +1448,8 @@ final class DeskView: Box {
                 items.append(c)
             }
         }
-        // A worker's own request ends on its own note (the permission picture A), with no foot under it.
-        if let wk = work, kind != "permission" { items.append(DeskView.callFoot(forWork(wk), nil)) }
+        // A worker's own request or question ends on its own note (the permission picture A), with no foot under it.
+        if let wk = work, kind != "permission", qw == nil { items.append(DeskView.callFoot(forWork(wk), nil)) }
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         return callShell(head, items, key: "call:\(id)") { [weak self] in
             if let wk = work { self?.select(work: wk.id) } else { self?.select(call: id) }
@@ -1494,17 +1499,37 @@ final class DeskView: Box {
             })
         }
         items.append(sayBox(id, pw["reason"] as? String ?? "") { [weak self] s in self?.answer(id, ["decline": true, "reason": String(s.prefix(2000))], said: t("pdesk.sentRefusedWhy", ["why": String(s.prefix(80))])) })
-        if let own = pw["own"] as? [String: Any] {
-            let m = NSMutableAttributedString(string: "\(own["lead"] as? String ?? "") ", attributes: [.font: Fonts.pt(12.5, .bold), .foregroundColor: Design.color("wait")])
-            m.append(NSAttributedString(string: own["text"] as? String ?? "", attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx2")]))
-            let l = label(m.string, Fonts.pt(12.5), "tx2", lines: 3)
-            l.attributedStringValue = m
-            let b = boxed(hstack([DeskMark("shield", "wait", size: 14), l, spring()], spacing: 7), fill: "wait-t", radius: 9, insets: NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 10))
-            b.setAccessibilityElement(true)
-            b.setAccessibilityLabel(m.string)
-            rows["own:\(id)"] = nil
-            items.append(b)
-        }
+        if let own = pw["own"] as? [String: Any] { items.append(ownNote(own, mark: "shield")) }
+        return items
+    }
+
+    /// "Its own request." / "Its own question." and what it means, on the purple tint under a worker's card.
+    private func ownNote(_ own: [String: Any], mark: String) -> NSView {
+        let m = NSMutableAttributedString(string: "\(own["lead"] as? String ?? "") ", attributes: [.font: Fonts.pt(12.5, .bold), .foregroundColor: Design.color("wait")])
+        m.append(NSAttributedString(string: own["text"] as? String ?? "", attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx2")]))
+        let l = label(m.string, Fonts.pt(12.5), "tx2", lines: 3)
+        l.attributedStringValue = m
+        let b = boxed(hstack([DeskMark(mark, "wait", size: 14), l, spring()], spacing: 7), fill: "wait-t", radius: 9, insets: NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 10))
+        b.setAccessibilityElement(true)
+        b.setAccessibilityLabel(m.string)
+        return b
+    }
+
+    /// A worker's own question (docs/WORKERS.md section 3: its AskUserQuestion, today's ask card with its own lead):
+    /// which question of how many, what it asks large, each option a lettered row with what it means under it, the box
+    /// "Or answer in your own words", and "Its own question." on the purple tint.
+    private func questionItems(_ id: String, _ cp: [String: Any], _ qw: [String: Any], headQ: String, busy isBusy: Bool) -> [NSView?] {
+        var items: [NSView?] = []
+        let step = [qw["step"] as? String, qw["multi"] as? String].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        if !step.isEmpty { items.append(DeskView.note(step, 12.5, "tx2")) }
+        items.append(DeskView.question(headQ))
+        let opts = cp["options"] as? [String] ?? []
+        let subs = qw["options"] as? [[String: Any]] ?? []
+        items.append(DeskKeyGrid(opts.enumerated().map { n, o in
+            keyRow("call:\(id):\(n)", o, key: DeskView.letter(n), sub: n < subs.count ? subs[n]["sub"] as? String : nil, busy: isBusy) { [weak self] in self?.answer(id, ["choice": n], said: o) }
+        }, maxCols: 1, minW: 230))
+        items.append(sayBox(id, qw["say"] as? String ?? t("pdesk.sayInWords")) { [weak self] s in self?.answer(id, ["text": String(s.prefix(4096))], said: s) })
+        if let own = qw["own"] as? [String: Any] { items.append(ownNote(own, mark: "ask")) }
         return items
     }
 
@@ -1646,13 +1671,29 @@ final class DeskView: Box {
             under.append(yields(label(t("desk.tookOver", ["time": hm]), Fonts.pt(13.5), "tx")))
         }
         under.append(spring())
-        let link = RButton(t(cards ? "desk.openInTerminal" : "desk.backToCards"), .link) { [weak self] in self?.streamAct(w, cards ? "takeover" : "handback") }.sizedText(14.5)
+        // Open in terminal on a turn that moves stops it: asked first, in the Desk's own confirm (docs/WORKERS.md section 6).
+        let working = cards && st["working"] as? Bool == true
+        let link = RButton(t(cards ? "desk.openInTerminal" : "desk.backToCards"), .link) { [weak self] in
+            if working { self?.askFirst("takeover:\(w.id)") } else { self?.streamAct(w, cards ? "takeover" : "handback") }
+        }.sizedText(14.5)
         link.isEnabled = !busy.contains("stream:\(w.id)")
         buttons["stream:\(w.id)"] = link
-        let linkRow = hstack([DeskMark(cards ? "term" : "cards", "link", size: 14), link, spring()], spacing: 6, insets: NSEdgeInsets(top: 0, left: 18, bottom: 0, right: 0))
+        let linkRow: NSView
+        if working, confirming.contains("takeover:\(w.id)") {
+            linkRow = vstack([confirmCard(t("desk.takeoverSay"), go: t("desk.takeoverGo"), key: "takeoverGo:\(w.id)", cancel: "takeover:\(w.id)") { [weak self] in
+                self?.confirming.remove("takeover:\(w.id)")
+                self?.streamAct(w, "takeover")
+            }], spacing: 0, insets: NSEdgeInsets(top: 2, left: 18, bottom: 2, right: 8))
+        } else {
+            linkRow = hstack([DeskMark(cards ? "term" : "cards", "link", size: 14), link, spring()], spacing: 6, insets: NSEdgeInsets(top: 0, left: 18, bottom: 0, right: 0))
+        }
         let body = vstack([top, hstack(under, spacing: 7, insets: NSEdgeInsets(top: 4, left: 18, bottom: 0, right: 0)), linkRow], spacing: 6)
-        let r = boxed(body, fill: selected == w.id ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6))
-        let p = pressable(r, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
+        // At work on cards, its session's panel (its Now, the box to Steer it, its chat); else the piece of work's.
+        let sk = (w.sessions.first { ($0["live"] as? Bool) == true }?["surfaceId"] as? String).map { "\(w.project)/\($0)" }
+        let r = boxed(body, fill: selected == w.id || (sk != nil && selectedSession == sk) ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6))
+        let p = pressable(r, key: "work:\(w.id)") { [weak self] in
+            if let k = sk, self?.current?.deskSession(k)?.inWork == true { self?.select(session: k) } else { self?.select(work: w.id) }
+        }
         p.setAccessibilityLabel([w.projectName, w.title, chipWords.stringValue].joined(separator: ", "))
         return p
     }
@@ -2067,7 +2108,8 @@ final class DeskView: Box {
     /// the field to say something to it (read after the step it is on) with Stop it now when the hub can press Esc in
     /// its pane, its done-when as for any session, and its context. A section with nothing in it is not shown.
     private func workingDetail(_ st: HubState, _ x: HubDeskSession, close: RButton) -> Box {
-        var head: [NSView?] = [DK.dashTag(t("desk.sessionTag")), spring()]
+        // A worker on cards is its piece of work's session: its tag, as its chat has it; any other, "session" dashed.
+        var head: [NSView?] = [(x.inWork ? x.work.flatMap { st.work($0) }.map { DK.tag($0.title) } : nil) ?? DK.dashTag(t("desk.sessionTag")), spring()]
         if let m = x.modelName ?? x.modelShort { head.append(hstack([DK.live(7), DK.small(m, "tx2", 12.5, .semibold)], spacing: 5)) }
         head.append(close)
         let writing = doneWhenMode(x) != .none
@@ -2120,8 +2162,9 @@ final class DeskView: Box {
             buttons["stop:\(x.key)"] = stop
             under.append(hstack([Icon("close", "work", size: 10), stop], spacing: 4))
         }
-        items.append(vstack([field(key, t("desk.sayToSession")) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) },
-                             hstack(under, spacing: 8)], spacing: 6))
+        // A worker on cards mid-turn (the steer picture A): its line over the box, Steer, Stop beside it.
+        items.append(steerBox(x) ?? vstack([field(key, t("desk.sayToSession")) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) },
+                                             hstack(under, spacing: 8)], spacing: 6))
         // Its done-when, as for any session.
         items.append(DK.caps(t("desk.doneWhen")))
         items.append(DK.text(t("desk.sessionNoDoneWhen"), 12.5, "tx3"))
@@ -2173,11 +2216,13 @@ final class DeskView: Box {
             self?.chat?.sent(text)
             self?.reply(x, ["text": text], said: s, key: key) { [weak self] ok in if !ok { self?.chat?.unsent(text) } }
         }
+        // A worker on cards mid-turn (the steer picture A): its line, the box with Steer, and Stop, in place of the field.
+        let steering = steerBox(x)
         let sep = Box(fill: "sep"); sep.translatesAutoresizingMaskIntoConstraints = false; sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
         let sep2 = Box(fill: "sep"); sep2.translatesAutoresizingMaskIntoConstraints = false; sep2.heightAnchor.constraint(equalToConstant: 1).isActive = true
         c.view.removeFromSuperview()
         let b = DK.card([hstack(head, spacing: 6), DK.panelTitle(x.projectName, x.title), hstack(nowLine, spacing: 7), tabsRow(x, context: true), sep, c.view, sep2,
-                         vstack([say, hstack(under, spacing: 8)], spacing: 6)], spacing: 10, fill: "sheet", ring: "tx3", radius: 16, pad: 18)
+                         steering ?? vstack([say, hstack(under, spacing: 8)], spacing: 6)], spacing: 10, fill: "sheet", ring: "tx3", radius: 16, pad: 18)
         b.layer?.masksToBounds = false
         b.layer?.shadowColor = NSColor.black.cgColor
         b.layer?.shadowOpacity = 0.45
@@ -2733,14 +2778,92 @@ final class DeskView: Box {
             self.busy.remove(key)
             if code == 200 {
                 self.drafts[key] = nil
-                self.log.append("replied \(x.key)")
-                self.host?.toast(t("desk.sentTo", ["title": x.title]))
+                self.log.append(j["steered"] as? Bool == true ? "steered \(x.key)" : "replied \(x.key)")
+                self.host?.toast(t(j["steered"] as? Bool == true ? "desk.steeredToast" : "desk.sentTo", ["title": x.title]))
             } else {
                 let e = j["error"] as? String ?? "\(code)"
                 self.log.append("reply \(x.key) refused \(code): \(e)")
                 self.host?.toast(e)
             }
             done?(code == 200)
+            self.signature = ""
+            self.update(self.current)
+        }
+    }
+
+    /// A worker on cards mid-turn (docs/WORKERS.md section 4, the steer picture A): over the box, what it runs ("It is
+    /// running npm test.") and Stop and say this; the box with Steer in place of Send (its words go into the running
+    /// turn, POST /api/desk/reply); Stop beside the box (POST /api/workers/stop). Nil when it is not mid-turn on cards.
+    func steerBox(_ x: HubDeskSession) -> NSView? {
+        guard let sv = x.steer else { return nil }
+        let key = "say:\(x.key)"
+        let isBusy = busy.contains(key) || busy.contains("stop:\(x.key)")
+        let f = DeskSayField(t("desk.sayToSession"), value: drafts[key] ?? "")
+        f.onChange = { [weak self] v in self?.drafts[key] = v }
+        let send = { [weak self, weak f] in
+            guard let self, let f else { return }
+            let v = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !v.isEmpty else { return }
+            let text = String(v.prefix(8000))
+            self.chat?.sent(text)
+            self.reply(x, ["text": text], said: v, key: key) { [weak self] ok in if !ok { self?.chat?.unsent(text) } }
+        }
+        f.onSubmit = { _ in send() }
+        f.isEnabled = !isBusy
+        fields[key] = f
+        let steer = DeskSteerButton()
+        steer.onSend = send
+        steer.isEnabled = !isBusy
+        steerButtons[x.key] = steer
+        let stop = DeskStopButton()
+        stop.onStop = { [weak self] in self?.streamStop(x, work: sv.work, text: nil) }
+        stop.isEnabled = !isBusy
+        stopButtons[x.key] = stop
+        let say = RButton(t("desk.stopAndSay"), .link) { [weak self] in
+            guard let self else { return }
+            let v = (self.drafts[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if v.isEmpty { self.host?.toast(t("desk.stopAndSayEmpty")); return }
+            self.chat?.sent(String(v.prefix(8000)))
+            self.streamStop(x, work: sv.work, text: String(v.prefix(8000)))
+        }.sizedText(14.5)
+        say.isEnabled = !isBusy
+        buttons["stopSay:\(x.key)"] = say
+        let line = yields(label(sv.line, Fonts.pt(14, .medium), "tx2"))
+        steerLines[x.key] = line
+        let over = hstack([DK.live(8), line, spring(), say], spacing: 9)
+        let box = DeskSteerBox(field: f, steer: steer)
+        let v = vstack([over, hstack([box, stop], spacing: 8)], spacing: 9)
+        v.setAccessibilityElement(false)
+        return v
+    }
+    /// The line over each steer box, its Steer and its Stop, by session (the self-test reads them).
+    var steerLines: [String: NSTextField] = [:]
+    var steerButtons: [String: DeskSteerButton] = [:]
+    var stopButtons: [String: DeskStopButton] = [:]
+
+    /// Stop (beside the box) and Stop and say this (over it), for a worker on cards: POST /api/workers/stop, person-only.
+    func streamStop(_ x: HubDeskSession, work: String, text: String?) {
+        let key = "stop:\(x.key)"
+        guard let h = host, !busy.contains(key) else { return }
+        busy.insert(key)
+        log.append(text == nil ? "stop worker \(x.key)" : "stop and say \(x.key): \(text!)")
+        signature = ""
+        update(current)
+        var b: [String: Any] = ["work": work]
+        if let text { b["text"] = text }
+        h.hub.post("/api/workers/stop", b) { [weak self] code, j in
+            guard let self else { return }
+            self.busy.remove(key)
+            if code == 200 {
+                if text != nil { self.drafts["say:\(x.key)"] = nil }
+                self.log.append("stopped worker \(x.key)")
+                self.host?.toast(text.map { t("desk.stoppedSaidToast", ["title": x.title, "words": String($0.prefix(60))]) } ?? t("desk.stoppedToast", ["title": x.title]))
+            } else {
+                let e = j["error"] as? String ?? "\(code)"
+                if let text { self.chat?.unsent(text) }
+                self.log.append("stop worker \(x.key) refused \(code): \(e)")
+                self.host?.toast(e)
+            }
             self.signature = ""
             self.update(self.current)
         }

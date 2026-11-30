@@ -102,7 +102,7 @@ extension DeskView {
         return nil
     }
 
-    private func confirmCard(_ say: String, go: String, key: String, cancel: String, run: @escaping () -> Void) -> NSView {
+    func confirmCard(_ say: String, go: String, key: String, cancel: String, run: @escaping () -> Void) -> NSView {
         let no = DK.button(t("desk.cancel"), .normal, big: false) { [weak self] in self?.confirming.remove(cancel); self?.redraw() }
         buttons["\(key)Cancel"] = no
         let yes = DK.button(go, .primary, big: false, run: run)

@@ -6,7 +6,11 @@
 // recorded from Claude Code, never a model run), `ravenry work start
 // --stream Chord` typed as the person types it, then the app with its window
 // off every screen (--screen workers, SelfTestWorkers.swift), which clicks
-// the Desk as the person would. Here: what landed at the worker.
+// the Desk as the person would. Here: what landed at the worker; for step 2
+// (the steer picture A, the question card) the script also starts the turns
+// the self-test steers and stops and asks it its question, and reads that the
+// steered words reached the running turn, both answers went back together,
+// Stop interrupted and Stop and say this sent its words after.
 //
 //   node scripts/workercheck.mjs [OUT]       (after scripts/build.sh)
 //   SIDETEST_APP=build/package-p3s1/release-test/Ravenry.app node scripts/workercheck.mjs [OUT]
@@ -57,6 +61,10 @@ while (!exited && Date.now() - t0 < 420000) {
     said = note;
     // Allowed on the Desk: the person asks it to run the tests (the Desk's Reply route), so it works while the Desk is looked at.
     if (/^allowed/.test(note)) { const r = await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'run the tests slowly' }); add('workercheck_reply_through_stream', r.status === 200 && r.body && r.body.via === 'stream', JSON.stringify(r)); }
+    // Step 2: its own question once it is back on cards; a turn to stop, then one to stop and say this.
+    if (note === 'back to cards') { await until(async () => { const w = await B.work(); return w && w.stream && !w.stream.working ? w : null; }, 20000); await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'ask me twice which tests' }); }
+    if (note === 'answered') { await until(async () => { const w = await B.work(); return w && w.stream && !w.stream.working ? w : null; }, 20000); await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'run the tests slowly again' }); }
+    if (note === 'stopped') { await until(async () => { const w = await B.work(); return w && w.stream && !w.stream.working ? w : null; }, 20000); await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'run the tests slowly once more' }); }
   }
   await sleep(100);
 }
@@ -67,6 +75,11 @@ try { r = JSON.parse(fs.readFileSync(result, 'utf8')); } catch { console.log(`wo
 const flog = B.flog();
 add('workercheck_allow_once_reached_the_worker', flog.some((x) => x.ran === 'echo ravenry-probe > probe.txt') && fs.readFileSync(path.join(B.proj, 'probe.txt'), 'utf8').trim() === 'ravenry-probe');
 add('workercheck_open_in_terminal_ran_its_tui', flog.some((x) => x.mode === 'tui' && x.argv[0] === '--resume'));
+// Step 2: what reached the worker from the Desk's presses.
+add('workercheck_steer_reached_the_running_turn', flog.some((x) => x.steered === 'Skip the low E strums, that recording clips'));
+add('workercheck_question_answers_went_back_together', flog.some((x) => x.answered && x.answered['Which tests should run first?'] === 'smoke' && x.answered['Which branch should they run on?'] === 'dev'), JSON.stringify(flog.filter((x) => x.answered)));
+add('workercheck_stop_interrupted_its_turn', flog.filter((x) => x.got && x.got.type === 'control_request' && x.got.request.subtype === 'interrupt').length >= 3);
+add('workercheck_stop_and_say_this_sent_the_words_after', flog.some((x) => x.got && x.got.type === 'user' && x.got.message.content === 'Say pineapple') && !flog.some((x) => x.steered === 'Say pineapple'));
 add('workercheck_back_to_cards_resumed_the_stream', flog.filter((x) => x.mode === 'print').length >= 2 && flog.filter((x) => x.mode === 'print')[1].argv.includes('--resume'));
 B.stop();
 for (const c of checks) { r.checks.push(c); if (!c.ok) r.failed++; }

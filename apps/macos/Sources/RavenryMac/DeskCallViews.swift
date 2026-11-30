@@ -36,6 +36,8 @@ enum DeskMarks {
         "pencil": ("<path d=\"M13.5 3.5l3 3L7 16H4v-3z\"/>", "1.9"),
         "term": ("<path d=\"M4 6l4 4-4 4M10 14h6\"/>", "1.9"),
         "cards": ("<rect x=\"3\" y=\"4\" width=\"14\" height=\"12\" rx=\"2\"/><path d=\"M6.5 8.5h7M6.5 11.5h4\"/>", "1.8"),
+        // Steer (the steer picture A): the turn bent where it goes, its words under it.
+        "steer": ("<path d=\"M4 15c0-4.8 3-8 8.5-8\"/><path d=\"M10 4l3 3-3 3\"/><path d=\"M11.5 15.5h5\"/>", "2"),
     ]
     private static var cache: [String: NSImage] = [:]
 
@@ -461,6 +463,107 @@ final class DeskSayBox: Box {
         send?.focused = on
     }
     /// A press on the well's padding gives its field the keyboard.
+    override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(field) }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
+}
+
+// MARK: Steer and Stop (the steer picture A)
+
+/// Send become Steer, while a worker on cards is mid-turn: the blue capsule with its mark and its word.
+final class DeskSteerButton: NSButton {
+    var onSend: (() -> Void)?
+    private let words: String
+    init() {
+        words = t("desk.steer")
+        super.init(frame: .zero)
+        isBordered = false
+        title = ""
+        setButtonType(.momentaryChange)
+        target = self
+        action = #selector(fire)
+        translatesAutoresizingMaskIntoConstraints = false
+        let w = ceil((words as NSString).size(withAttributes: [.font: Fonts.pt(15, .bold)]).width) + 52
+        widthAnchor.constraint(equalToConstant: w).isActive = true
+        heightAnchor.constraint(equalToConstant: 34).isActive = true
+        setAccessibilityLabel(t("desk.steerA11y"))
+        toolTip = t("desk.steerA11y")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    @objc private func fire() { onSend?() }
+    override func draw(_ r: NSRect) {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let c = Design.color("work")
+            (isHighlighted ? c.blended(withFraction: 0.15, of: .black) ?? c : c).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+            let f = isEnabled ? 1.0 : 0.5
+            DeskMarks.image("steer", hex: "#FFFFFF", size: 16)?.draw(in: NSRect(x: 14, y: (bounds.height - 16) / 2, width: 16, height: 16), from: .zero, operation: .sourceOver, fraction: f, respectFlipped: true, hints: nil)
+            let a: [NSAttributedString.Key: Any] = [.font: Fonts.pt(15, .bold), .foregroundColor: NSColor.white.withAlphaComponent(f)]
+            let sz = (words as NSString).size(withAttributes: a)
+            (words as NSString).draw(at: NSPoint(x: 37, y: (bounds.height - sz.height) / 2), withAttributes: a)
+        }
+    }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+    override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
+}
+
+/// Stop, beside the box: a red square on a red tint.
+final class DeskStopButton: NSButton {
+    var onStop: (() -> Void)?
+    init() {
+        super.init(frame: .zero)
+        isBordered = false
+        title = ""
+        setButtonType(.momentaryChange)
+        target = self
+        action = #selector(fire)
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 46).isActive = true
+        heightAnchor.constraint(equalToConstant: 46).isActive = true
+        setAccessibilityLabel(t("desk.stopTurnA11y"))
+        toolTip = t("desk.stopTurn")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    @objc private func fire() { onStop?() }
+    override func draw(_ r: NSRect) {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let red = Design.color("bad")
+            let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
+            red.withAlphaComponent(isHighlighted ? 0.26 : 0.16).setFill()
+            p.fill()
+            red.withAlphaComponent(0.35).setStroke()
+            p.lineWidth = 1
+            p.stroke()
+            red.withAlphaComponent(isEnabled ? 1 : 0.5).setFill()
+            NSBezierPath(roundedRect: NSRect(x: (bounds.width - 12) / 2, y: (bounds.height - 12) / 2, width: 12, height: 12), xRadius: 2, yRadius: 2).fill()
+        }
+    }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+    override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
+}
+
+/// The reply box with Steer in place of the arrow: the field growing in its dark well, Steer at its foot on the right.
+final class DeskSteerBox: Box {
+    let field: DeskSayField
+    let steer: DeskSteerButton
+    init(field: DeskSayField, steer: DeskSteerButton) {
+        self.field = field; self.steer = steer
+        super.init(fill: "win", radius: 12)
+        translatesAutoresizingMaskIntoConstraints = false
+        addSubview(field)
+        addSubview(steer)
+        NSLayoutConstraint.activate([field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+                                     field.topAnchor.constraint(equalTo: topAnchor, constant: 13),
+                                     field.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -13),
+                                     heightAnchor.constraint(greaterThanOrEqualToConstant: 46),
+                                     steer.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6), steer.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
+                                     field.trailingAnchor.constraint(equalTo: steer.leadingAnchor, constant: -8)])
+        field.focusChanged = { [weak self] on in self?.fill = on ? (DeskMarks.isDark(self!) ? "input" : "card2") : "win" }
+    }
+    required init?(coder: NSCoder) { fatalError() }
     override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(field) }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
 }
