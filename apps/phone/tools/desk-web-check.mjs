@@ -120,6 +120,10 @@
 //   Keep talking about it, Save as a decision, Edit, Strike, Bring it back,
 //   Start it and End talk each posting their route, nothing cut at 412 and
 //   360, each tab's end --dk-end over its box or the bottom bar.
+// - one centre for each box with a button ("nothing is vertically centered in the bar", the chat's, 2026-11-30): the
+//   by-hand call's note, its words and its photo button on one centre, the note as tall as the button and in the
+//   middle of its row; the planning conversation's box, its words, the clip and the mic on one centre at one line,
+//   the clip and Send level with its last line as it grows; at 412 and 360, dark and light;
 // - a proof tile's words whole at 412 and 360 (reported: "NOT CHE...", "PICTU..." beside its tick, "droppe / d"): its
 //   kind and its big words, on the Desk's own tiles (the Ready card, Being checked, a dropped one, a worktree's), a
 //   call band's kind, and every kind with every state a tile can say in a Ready card's strips and on its proof's
@@ -142,11 +146,11 @@ import { landing } from '../src/landing.ts';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 import { talkChecks } from './desk-talk-check.mjs';
 import { chatChecks } from './desk-chat-check.mjs';
+import { runDir } from './run-dir.mjs';
 import { worktreeWork } from '../../macos/scripts/worktree-fixture.mjs';
 import { countOf, tileHtml, proofPageHtml } from '../../../hub/public/proof-view.js';
 
 guardSpawns();
-import { runDir } from './run-dir.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, '..');
 const REPO = path.resolve(APP, '..', '..');
@@ -232,6 +236,23 @@ try {
   // The room a page leaves under its last words (app.css --dk-end, 32 px as the eye sees it), give or take 6.
   const END_GAP = [26, 38];
   const endGapOk = (g) => g >= END_GAP[0] && g <= END_GAP[1];
+  // A box with a button, its centres (CSS px, unrounded): the box's, its words' (an input: its middle; a textarea: its
+  // last line's), each button's, and the box's room above and under it in its row (`row`, when it has one).
+  const centres = (pg, s) => pg.evaluate((s) => {
+    const box = document.querySelector(s.box), f = document.querySelector(s.field), row = s.row ? document.querySelector(s.row) : null;
+    if (!box || !f) return null;
+    const mid = (r) => +((r.top + r.bottom) / 2).toFixed(2);
+    const b = box.getBoundingClientRect(), r = f.getBoundingClientRect(), cs = getComputedStyle(f);
+    const words = f.tagName === 'TEXTAREA' ? +(r.bottom - parseFloat(cs.paddingBottom) - parseFloat(cs.lineHeight) / 2).toFixed(2) : mid(r);
+    const btns = s.btns.map((x) => document.querySelector(x)).filter(Boolean).map((e) => { const x = e.getBoundingClientRect(); return { cy: mid(x), h: +x.height.toFixed(2) }; });
+    const w = row ? row.getBoundingClientRect() : null;
+    return { boxCy: mid(b), boxH: +b.height.toFixed(2), wordsCy: words, lines: f.tagName === 'TEXTAREA' ? Math.round((f.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight)) : 1, btns, n: s.btns.length, above: w ? +(b.top - w.top).toFixed(2) : 0, under: w ? +(w.bottom - b.bottom).toFixed(2) : 0 };
+  }, s);
+  // One centre at one line: its words and every button within 1 px of the box's middle, the box in the middle of its
+  // row; `tall`: the box as tall as its button. Grown: every button within 1 px of its last line.
+  const oneCentre = (m, tall = false) => !!m && m.btns.length === m.n && Math.abs(m.wordsCy - m.boxCy) <= 1 && m.btns.every((x) => Math.abs(x.cy - m.boxCy) <= 1) && Math.abs(m.above - m.under) <= 1 && (!tall || m.btns.every((x) => Math.abs(x.h - m.boxH) <= 1));
+  const lastLineLevel = (m) => !!m && m.btns.length === m.n && m.lines >= 2 && m.btns.every((x) => Math.abs(x.cy - m.wordsCy) <= 1);
+  const LIGHT = () => { try { localStorage.setItem('mc.theme', '"light"'); } catch { /* none */ } };
   const chatFootOk = (m) => endGapOk(m.gap) && m.lastBottom <= m.footTop && m.lastBottom > m.barBottom && m.footBottom <= m.nav && m.ring === 'none' && m.outline === 'none';
   // A Trace's or a Live screen's end as the eye sees it: from the bottom of its last words (a Range on its last text, not
   // a line's box or a link's row) to the next line under them (the foot's or the bottom bar's separator, 1 px over it);
@@ -940,6 +961,24 @@ try {
   const noNote = await until(() => p.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.innerText : null; }), 4000);
   check('hand_not_right_needs_a_note', (noNote || '').includes(T('desk.proofNeedsNote')) && posts.length === nPosts, JSON.stringify({ noNote, posts: posts.slice(nPosts) }));
   await shot(p, 'desk-412-hand-call');
+  // Its note (by hand) on one centre with its photo button, as tall as it (it was 54 px beside the 46 px button), at
+  // 412 and 360, dark and light.
+  {
+    const card = `#dk [data-dk-card="${handKey}"]`;
+    const S = { box: `${card} .pf-note`, field: `${card} .pf-note input`, btns: [`${card} .pf-photo`], row: `${card} .pf-say` };
+    const h0 = await centres(p, S);
+    check('hand_note_one_centre_412_dark', oneCentre(h0, true), JSON.stringify(h0));
+    console.log(`MEASURE  the by-hand note at 412: centres box ${h0 && h0.boxCy}, words ${h0 && h0.wordsCy}, photo button ${h0 && h0.btns[0] && h0.btns[0].cy}; the box ${h0 && h0.boxH} px tall`);
+    for (const [W, H, theme] of [[360, 800, 'dark'], [412, 915, 'light'], [360, 800, 'light']]) {
+      const { c: ch, p: ph } = await opened(W, H, '#/desk', theme === 'light' ? LIGHT : null);
+      await ph.evaluate((x) => { const e = document.querySelector(x); if (e) e.scrollIntoView({ block: 'center' }); }, S.box);
+      await sleep(200);
+      const h1 = await centres(ph, S);
+      check(`hand_note_one_centre_${W}_${theme}`, oneCentre(h1, true), JSON.stringify(h1));
+      if (W === 412) await shot(ph, `desk-412-${theme}-hand-note`);
+      await ch.close();
+    }
+  }
   await tapIn(handKey, '.pf-note input');
   await p.keyboard.type('Instant on my phone');
   await p.keyboard.press('Enter');
@@ -1400,12 +1439,43 @@ try {
     const pe = up && await planEnd();
     check('plan_chat_last_words_just_over_its_bar', !!pe && planOk(pe) && pe.last === 'wr-rule' && !pe.chips, JSON.stringify(pe));
     await shot(pp, 'plan-412-end');
+    // Its box on one centre ("nothing is vertically centered in the bar"): its words, the clip and the mic at one
+    // line; typed onto two lines, the clip and Send level with the last line (they sat on the box's middle).
+    const PS = { box: '#plan-phone .cv-pbar .cv-chat', field: '#pl-chat', btns: ['#plan-phone .cv-pbar .cv-chat .attach', '#plan-phone .cv-pbar .cv-chat .btn'] };
+    const pc1 = up && await centres(pp, PS);
+    check('plan_box_one_centre_412_dark', oneCentre(pc1) && pc1.lines === 1, JSON.stringify(pc1));
+    if (up) {
+      await pp.tap('#pl-chat');
+      await pp.keyboard.type('Keep the double jump, and make the first one start on touch down please');
+      await sleep(300);
+      const pc2 = await centres(pp, PS);
+      check('plan_box_grown_buttons_on_its_last_line_412', lastLineLevel(pc2), JSON.stringify(pc2));
+      console.log(`MEASURE  the planning box at 412: one line, centres box ${pc1 && pc1.boxCy}, words ${pc1 && pc1.wordsCy}, clip and mic ${pc1 && pc1.btns.map((x) => x.cy).join(' and ')}; two lines, last line ${pc2 && pc2.wordsCy}, clip and Send ${pc2 && pc2.btns.map((x) => x.cy).join(' and ')}`);
+      await shot(pp, 'plan-412-dark-box-grown');
+      await pp.fill('#pl-chat', '');
+      await pp.evaluate(() => document.activeElement && document.activeElement.blur());
+      await sleep(300);
+    }
     if (up) await pp.setInputFiles('#plan-phone input[data-plfile="chat"]', { name: 'snappy-jump.png', mimeType: 'image/png', buffer: fs.readFileSync(path.join(APP, 'tools', 'agent-glyphs.txt')) });
     const chipped = up && await until(() => pp.evaluate(() => document.querySelectorAll('#plan-phone .cv-pbar .pl-chips .chip').length > 0), 8000);
     const pf = chipped && await planEnd();
     check('plan_chat_with_a_file_just_over_its_bar', !!pf && planOk(pf) && pf.chips === 1 && pf.barTop < pe.barTop, JSON.stringify({ pf, pe }));
     await shot(pp, 'plan-412-end-file');
     await c.close();
+    // The same box at one line at 360, and in light.
+    for (const [W, H, theme] of [[360, 800, 'dark'], [412, 915, 'light'], [360, 800, 'light']]) {
+      const { c: cq, p: pq } = await opened(W, H, '#/desk', theme === 'light' ? LIGHT : null);
+      await pq.route('**/api/plan/draft?*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, draft }) }));
+      await pq.evaluate(() => { location.hash = '#/projects'; });
+      await sleep(500);
+      await pq.evaluate(() => { const b = document.createElement('button'); b.dataset.act = 'plan-new'; b.dataset.pid = 'jump-game'; document.body.appendChild(b); b.click(); b.remove(); });
+      const upq = await until(() => pq.evaluate(() => !!document.querySelector('#plan-phone .cv-pbar .cv-chat')), 8000);
+      await sleep(300);
+      const m = upq && await centres(pq, PS);
+      check(`plan_box_one_centre_${W}_${theme}`, oneCentre(m) && m.lines === 1, JSON.stringify(m));
+      if (W === 412) await shot(pq, `plan-412-${theme}-box`);
+      await cq.close();
+    }
   }
   // ---------------------------------------------------------------- The checker (docs/CHECKER.md step 3)
   // Off: nothing of it on the Desk. On from the phone's Settings; Check now on notes-app's piece of work starts its
@@ -1706,6 +1776,6 @@ try {
 }
 console.log(`\n${passed} passed, ${failed} failed. Pictures in ${OUT}:`);
 for (const f of pictures) console.log('  ' + f);
-process.exit(failed ? 1 : 0);
 // This run's folder: gone when every check passed, kept to look into when one failed.
 if (!failed) { try { fs.rmSync(WORK, { recursive: true, force: true }); } catch { /* left */ } } else console.log(`Its board kept in ${WORK}`);
+process.exit(failed ? 1 : 0);

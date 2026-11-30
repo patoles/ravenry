@@ -119,7 +119,11 @@
 .tk-box{display:flex;align-items:center;gap:8px}
 .tk-mic{all:unset;cursor:pointer;-webkit-tap-highlight-color:transparent;box-sizing:border-box;width:46px;height:46px;border-radius:23px;background:var(--card);color:var(--tx);display:flex;align-items:center;justify-content:center;flex:none}
 .tk-mic.on{background:var(--work);color:#fff}
-.tk-box .dk-say{flex:1;min-width:0;background:var(--card);box-shadow:none}
+/* The box as tall as the mic (46), its words and Send (or Stop) on its middle. Its foot is a .ch-foot as the chat's,
+   whose box rules (a 36 px line of a textarea 5 px under and over, Send at its foot) made this box of a 44 px field
+   54 px tall, Send 4 px under its middle: the .dk-say's own here (no padding over and under, all on its middle). */
+.tk-box .dk-say{flex:1;min-width:0;background:var(--card);box-shadow:none;align-items:center;min-height:46px;padding:0 6px 0 14px}
+.tk-box .dk-say button{margin:0}
 .tk-send{display:contents}
 .tk-box .dk-say .tk-stop{background:var(--tx);color:var(--sheet)}
 .tk-new{all:unset;cursor:pointer;position:absolute;right:12px;top:-48px;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px 0 11px;border-radius:17px;background:var(--btn);color:var(--tx);font-size:13.5px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.5),inset 0 0 0 1px var(--sheet-ring)}

@@ -971,8 +971,12 @@ div.mk-tile.working{background:var(--sheet);box-shadow:inset 0 0 0 1px var(--sep
   .cv-n{display:none}
   .cv-cbox{grid-column:3 / 5}
   .cv-pbar{display:flex;flex-direction:column;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:15;padding:10px 12px calc(18px + env(safe-area-inset-bottom, 0px));background:var(--sheet);box-shadow:0 -1px 0 var(--sep)}
-  .cv-pbar .cv-chat{flex-direction:row;align-items:center;padding:6px 6px 6px 12px}
-  .cv-pbar .cv-chat textarea{flex:1;min-width:0}
+  /* One centre: at one line the words, the clip and the mic (or Send) on the box's middle; as the box grows they stay
+     level with its last line. A line of the field is as tall as the buttons (28: its 1.45em and the rest over and
+     under it, border-box as app.js plInput sizes it), all at the box's foot. */
+  .cv-pbar .cv-chat{flex-direction:row;align-items:flex-end;padding:6px 6px 6px 12px}
+  .cv-pbar .cv-chat textarea{flex:1;min-width:0;box-sizing:border-box;padding:calc((28px - 1.45em) / 2) 0}
+  .cv-pbar .cv-chat .attach.icon{box-sizing:border-box;height:28px}
   .cv-pbar .cv-chat .btn{flex:none;min-height:28px;font-size:12px}
   .cv-pbtns{display:flex;align-items:center;gap:10px;justify-content:space-between}
   .cv-pbtns .btn{flex:0 0 auto;min-height:40px;padding:7px 16px}

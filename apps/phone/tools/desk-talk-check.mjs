@@ -26,6 +26,10 @@
 //   the result;
 // - End talk asks once, posts POST /api/talk/end, and the page then shows
 //   what came out of the talk among the past ones;
+// - one centre for its box (as the chat's): the mic, the box, its words and
+//   Send (and Stop while a reply comes) within 1 px of one another, the box
+//   as tall as the mic and in the middle of its row, at 412 and 360, dark
+//   and light;
 // - nothing cut at 412 and 360 (no sideways scroll, every card, line and
 //   button inside the screen, no button's or link's words cut), and each tab
 //   ends --dk-end (32 px, give or take 6) over its box or the bottom bar, as
@@ -41,11 +45,11 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { TALK_SAYS, TALK_SCRIPT } from '../../macos/scripts/talk-fixture.mjs';
+import { runDir } from './run-dir.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..', '..');
 const EN = JSON.parse(fs.readFileSync(path.join(REPO, 'shared', 'strings', 'en.json'), 'utf8'));
-import { runDir } from './run-dir.mjs';
 const T = (k, v = {}) => String(EN[k]).replace(/\{(\w+)\}/g, (m, x) => (x in v ? String(v[x]) : m));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 15000, every = 150) {
@@ -58,6 +62,16 @@ async function until(fn, ms = 15000, every = 150) {
 }
 const END_GAP = [26, 38];
 const endGapOk = (g) => g >= END_GAP[0] && g <= END_GAP[1];
+// The Talk box's centres (CSS px, unrounded): the box's, its words' (the field's middle: one line, an input), its
+// button's (Send or Stop), the mic's; the box's room in its row above and under it.
+const boxLook = (p) => p.evaluate(() => {
+  const box = document.querySelector('#dk-tk-foot .tk-box .dk-say'), inp = document.getElementById('tk-in'), btn = document.querySelector('#dk-tk-send button'), mic = document.querySelector('#dk-tk-foot .tk-mic'), row = document.querySelector('#dk-tk-foot .tk-box');
+  if (!box || !inp || !btn || !mic || !row) return null;
+  const mid = (r) => +((r.top + r.bottom) / 2).toFixed(2);
+  const b = box.getBoundingClientRect(), i = inp.getBoundingClientRect(), s = btn.getBoundingClientRect(), m = mic.getBoundingClientRect(), r = row.getBoundingClientRect();
+  return { boxCy: mid(b), wordsCy: mid(i), btnCy: mid(s), micCy: mid(m), boxH: +b.height.toFixed(2), micH: +m.height.toFixed(2), above: +(b.top - r.top).toFixed(2), under: +(r.bottom - b.bottom).toFixed(2), stop: btn.dataset.tk === 'stop' };
+});
+const centredOk = (w) => !!w && [w.wordsCy, w.btnCy, w.micCy].every((y) => Math.abs(y - w.boxCy) <= 1) && Math.abs(w.boxH - w.micH) <= 1 && Math.abs(w.above - w.under) <= 1;
 
 /**
  * The checks. `ctx(w, h)`: a new phone context (desk-web-check.mjs's: the phone's proxy, dark, touch);
@@ -73,8 +87,10 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
   const posted = (pth, f = () => true) => until(() => posts.find((x) => x.path === pth && f(x.body)) || null, 8000);
   const talkOf = async () => (await hub.state()).talk;
   const deskReady = (p) => p.waitForFunction(() => document.querySelector('#dk .dk-sum') && document.querySelector('#dk .tk-row') && !/ptalk\.|talk\./.test(document.querySelector('#dk .tk-row').innerText), null, { timeout: 15000 });
-  const open = async (w, h = 915, hash = '#/desk') => {
+  const open = async (w, h = 915, hash = '#/desk', theme = 'dark') => {
     const c = await ctx(w, h);
+    // The board's own Light (its menu's choice, kept on the phone).
+    if (theme === 'light') await c.addInitScript(() => { try { localStorage.setItem('mc.theme', '"light"'); } catch { /* none */ } });
     const p = await c.newPage();
     watch(p);
     await p.goto(url(hash));
@@ -138,6 +154,20 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
   await p.waitForSelector('#dk-tk:not([hidden])', { timeout: 6000 });
   const first = await p.evaluate(() => ({ hash: location.hash, tab: document.querySelector('#dk-tk-seg button.on').dataset.tkTab, intro: document.querySelector('#dk-tk-ch').innerText, lit: document.querySelector('#bnav .pn-d.on').dataset.pnav, sub: document.querySelector('#pbar .dk-cht .b').textContent, end: !!document.querySelector('#pbar [data-tk="end"]') }));
   check('talk_with_nothing_yet_opens_on_the_talk', first.hash === '#/desk/talk' && first.tab === 'talk' && first.intro.includes(T('talk.emptyIntro')) && first.lit === 'desk' && first.sub === T('talk.nothingOpen') && !first.end, JSON.stringify(first));
+  // One centre for the box ("nothing is vertically centered in the bar", the chat's, 2026-11-30): its words, Send and
+  // the mic on the box's middle, the box as tall as the mic, at 412 and 360, dark and light.
+  {
+    const w0 = await boxLook(p);
+    check('talk_box_one_centre_412_dark', centredOk(w0), JSON.stringify(w0));
+    console.log(`MEASURE  the Talk box at 412: centres box ${w0 && w0.boxCy}, words ${w0 && w0.wordsCy}, Send ${w0 && w0.btnCy}, mic ${w0 && w0.micCy}; the box ${w0 && w0.boxH} px tall, the mic ${w0 && w0.micH}`);
+    for (const [W, H, theme] of [[360, 800, 'dark'], [412, 915, 'light'], [360, 800, 'light']]) {
+      const { c: cc, p: pc } = await open(W, H, '#/desk/talk', theme);
+      const w1 = await boxLook(pc);
+      check(`talk_box_one_centre_${W}_${theme}`, centredOk(w1), JSON.stringify(w1));
+      if (W === 412) await shot(pc, `talk-412-${theme}-box`);
+      await cc.close();
+    }
+  }
 
   // ---------------------------------------------------------------- the talk, said from the phone
   const sayIt = async (words) => {
@@ -163,6 +193,8 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
   await p.fill('#tk-in', 'SLOW: think it over first');
   await p.press('#tk-in', 'Enter');
   const stopBtn = await until(() => p.evaluate(() => (document.querySelector('#dk-tk-foot [data-tk="stop"]') ? document.querySelector('#dk-tk-foot .tk-model').innerText : null)), 10000);
+  const ws = stopBtn && await boxLook(p);
+  check('talk_box_one_centre_with_stop_412', !!ws && ws.stop && centredOk(ws), JSON.stringify(ws));
   if (stopBtn) await p.tap('#dk-tk-foot [data-tk="stop"]');
   const sp = await posted('/api/talk/stop');
   const stopped = await until(async () => { const tk = await talkOf(); const last = [...tk.talk.messages].reverse().find((m) => m.kind === 'reply'); return !tk.talk.replying && last && /stopped/i.test(`${last.error || ''} ${last.text || ''}`) ? last : null; }, 10000);
@@ -343,7 +375,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   console.log(`\n${passed} passed, ${failed} failed. Pictures in ${OUT}:`);
   for (const f of pictures) console.log('  ' + f);
-  process.exit(failed ? 1 : 0);
-}
   // This run's folder: gone when every check passed, kept to look into when one failed.
   if (!failed) { try { fs.rmSync(WORK, { recursive: true, force: true }); } catch { /* left */ } } else console.log(`Its board kept in ${WORK}`);
+  process.exit(failed ? 1 : 0);
+}

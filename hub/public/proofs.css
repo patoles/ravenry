@@ -31,8 +31,9 @@
 .pf-pics img{height:34px;width:auto;max-width:48%;border-radius:5px;object-fit:cover;background:var(--card2)}
 .pf-cap{font-size:12.5px;line-height:1.3;color:var(--tx2);margin-top:auto;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .pf-by{font-size:13px;color:var(--tx3)}
-/* The by-hand call. */
-.dk-card .pf-note{min-height:44px}
+/* The by-hand call. Its note as tall as the photo button beside it (46) and as on the proof's own page, its 44 px
+   field on its middle: a card's box is 5 px under and over its words, which made it 54. */
+.dk-card .pf-note{min-height:46px;padding-top:0;padding-bottom:0;align-items:center}
 .dk-opt.ok{background:color-mix(in srgb,var(--ok) 18%,var(--btn));color:var(--ok);justify-content:center;text-align:center;box-shadow:none}
 .pf-photo{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--work);min-height:36px;cursor:pointer;align-self:flex-start;position:relative}
 .pf-photo.on{color:var(--ok)}
