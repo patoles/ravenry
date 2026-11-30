@@ -252,6 +252,8 @@ extension SelfTestBoard {
         deskTalk(d, hub)
         // New work in its own worktree (SelfTestDeskWorktree.swift): where it runs, Accept refused then merging, Roll back.
         deskWorktree(d, hub)
+        // The proof tiles' big words whole, five across (SelfTestDeskProofWords.swift).
+        deskProofWordsWhole(d, hub)
 
         // Light, as Ravenry's light theme draws it.
         NSApp.appearance = NSAppearance(named: .aqua)

@@ -137,6 +137,9 @@ enum DeskProof {
 /// One proof tile: its kind's caps and mark, its big words (or the picture, or the tests), its caption in two lines.
 final class DeskProofTile: Box {
     private let caption: NSTextField
+    /// Its big words, when they are words (not the tests or the pictures): fitted to the tile in layout().
+    private var bigWords: NSTextField?
+    static let bigSize: CGFloat = 17
     init(_ lk: DeskProofLook, thumbs: [NSView], tall: CGFloat) {
         caption = label(lk.caption, Fonts.pt(12), "tx2", lines: 2)
         super.init(fill: "card", ring: lk.color, radius: 10)
@@ -158,7 +161,10 @@ final class DeskProofTile: Box {
         } else if !thumbs.isEmpty, lk.big.isEmpty {
             big = hstack(thumbs + [spring()], spacing: 4)
         } else {
-            big = label(lk.big, Fonts.pt(17, .semibold), lk.bigColor)
+            // Two lines at most: five tiles across a narrow column wrap them, never cut them ("not a failure").
+            let l = label(lk.big, Fonts.pt(DeskProofTile.bigSize, .semibold), lk.bigColor, lines: 2)
+            bigWords = l
+            big = l
         }
         let stack = vstack([hstack([fixedLabel(lk.kind.uppercased(), Fonts.pt(10.5, .semibold), "tx3"), spring(), mark], spacing: 4), big, DK.filler(), caption], spacing: 5,
                            insets: NSEdgeInsets(top: 9, left: 10, bottom: 9, right: 10))
@@ -184,6 +190,26 @@ final class DeskProofTile: Box {
         super.layout()
         let w = max(20, bounds.width - 20)
         if caption.preferredMaxLayoutWidth != w { caption.preferredMaxLayoutWidth = w; caption.invalidateIntrinsicContentSize() }
+        fitBig(w)
+    }
+
+    /// The big words whole in a tile this wide: on one line at 17 points when they fit; else wrapped between words on
+    /// two lines, a size smaller only when their longest word needs it (12 at least), the caption then on one line so
+    /// the tile keeps its height beside the others.
+    private func fitBig(_ w: CGFloat) {
+        guard let l = bigWords, !l.stringValue.isEmpty else { return }
+        let room = w - 4
+        let width = { (s: String, pt: CGFloat) in ceil((s as NSString).size(withAttributes: [.font: Fonts.pt(pt, .semibold)]).width) }
+        var pt = DeskProofTile.bigSize
+        let wraps = width(l.stringValue, pt) > room
+        if wraps {
+            let longest = l.stringValue.split(separator: " ").map { width(String($0), pt) }.max() ?? 0
+            if longest > room { pt = max(12, floor(pt * room / longest * 2) / 2) }
+        }
+        if l.font?.pointSize != pt { l.font = Fonts.pt(pt, .semibold) }
+        if l.preferredMaxLayoutWidth != w { l.preferredMaxLayoutWidth = w; l.invalidateIntrinsicContentSize() }
+        let lines = wraps ? 1 : 2
+        if caption.maximumNumberOfLines != lines { caption.maximumNumberOfLines = lines; caption.invalidateIntrinsicContentSize() }
     }
 }
 
