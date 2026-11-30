@@ -49,6 +49,17 @@ import kotlin.math.max
  * closed it in the background, or the page's renderer was killed) loads the
  * board afresh: the still mark holds until the board has drawn (the same
  * words after 1.4 s), then fades in 150 ms over it; never an empty window.
+ *
+ * It never stays on "Reaching your Mac...": a board whose top bar has no
+ * mark (Pages, a page, Search, a session's Trace or Live, Talk, a proof, a
+ * call alone) says it has drawn all the same (ready with `mark: false`) and
+ * the hold fades with no flight; and 12 s after the hold last began to say
+ * "Reaching your Mac..." (the launch, Try again, the Mac answering again)
+ * with no word from the board, it ends on the board as it is when the Mac
+ * answers, or says why with Try again when it does not. It waited for a
+ * mark only the home bars draw, held over a board that was there, and its
+ * one 12 s give-up said "Your Mac didn't answer" over it, then Try again
+ * went back to "Reaching your Mac..." for good (2026-11-30).
  */
 class InkLaunch private constructor(
     private val activity: Activity,
@@ -57,6 +68,8 @@ class InkLaunch private constructor(
     private val why: () -> String,
     /** Scan the code again: the pairing screen over the board, Back to here. */
     private val pairAgain: () -> Unit,
+    /** Whether the Mac answers now (the connection watch is up). */
+    private val macUp: () -> Boolean,
     /** The launch's start: the process's on a cold start (the system shows the splash as it starts it), the activity's on a warm one. */
     private val start: Long,
     /** A warm start: the board was there a moment ago, so it comes back with a short fade, not the mark's flight. */
@@ -72,14 +85,40 @@ class InkLaunch private constructor(
     private var splashDone = false
     private var exiting = false
 
-    /** The board drew its top bar: where its mark is (CSS px in the page, and the page's dpr). */
+    /** The board drew its top bar: where its mark is (CSS px in the page, and the page's dpr), or `mark: false` for a bar with none. */
     fun ready(o: JSONObject) {
         if (target != null) return
         target = o
-        Log.i(TAG, "board ready at ${SystemClock.uptimeMillis() - start} ms")
+        val mark = o.optBoolean("mark", true)
+        Log.i(TAG, "board ready at ${SystemClock.uptimeMillis() - start} ms${if (mark) "" else " (its bar has no mark: no flight)"}")
         val sh = shader
-        if (sh != null && sh.running) { hold?.settle(); landShader(sh, o); return }
+        if (sh != null && sh.running) { hold?.settle(); if (mark) landShader(sh, o) else sh.finish("no mark"); return }
         if (splashDone) exit()
+    }
+
+    /** When the hold last began to say "Reaching your Mac..." (uptime ms): the watch ends 12 s after it. */
+    private var armedAt = 0L
+
+    /** The hold says "Reaching your Mac..." from now: 12 s on, the board, or why the Mac did not answer. */
+    private fun arm() {
+        val h = hold ?: return
+        val at = SystemClock.uptimeMillis()
+        armedAt = at
+        h.postDelayed({ if (armedAt == at) overdue() }, GIVE_UP_MS)
+    }
+
+    /** 12 s of "Reaching your Mac..." with no word from the board. */
+    private fun overdue() {
+        if (exiting || hold == null || target != null) return
+        val ms = SystemClock.uptimeMillis() - start
+        if (!macUp()) { Log.i(TAG, "gave up at $ms ms"); unreached(why()); return }
+        // The Mac answers but the board did not say it drew: the board as it is, never the words over it.
+        Log.i(TAG, "held to $ms ms with the Mac answering and no word from the board: the board as it is")
+        target = JSONObject().put("mark", false)
+        val sh = shader
+        if (sh != null && sh.running) { hold?.settle(); sh.finish("overdue"); return }
+        splashDone = true
+        exit()
     }
 
     /** The Mac did not answer: the reason words and Try again, in place of the hold's words. */
@@ -97,16 +136,17 @@ class InkLaunch private constructor(
         gaveUp = false
         hold?.reaching()
         web.reload()
+        arm()
     }
 
     private fun attach(cx: Float, cy: Float, iconPx: Float) {
         if (hold != null) return
         val decor = activity.window.decorView as ViewGroup
-        val h = HoldView(activity, cx, cy, iconPx, start, pairAgain) { gaveUp = false; retry(); web.reload() }
+        val h = HoldView(activity, cx, cy, iconPx, start, pairAgain) { gaveUp = false; retry(); web.reload(); arm() }
         decor.addView(h, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         hold = h
-        // A Mac that does not answer in 12 s: why, and Try again (the hold stays until the board is there).
-        h.postDelayed({ if (!exiting && hold != null) { Log.i(TAG, "gave up at ${SystemClock.uptimeMillis() - start} ms"); unreached(why()) } }, 12_000)
+        // 12 s with no board: the board as it is when the Mac answers, else why, and Try again.
+        arm()
     }
 
     /** The splash ended (or, on Android 8 to 11, the window's still mark is up): exit now if the board is ready. */
@@ -125,9 +165,13 @@ class InkLaunch private constructor(
         exiting = true
         // Animations off: the board at once, a few frames on (the page's first composite, under the mark).
         if (animationsOff) { h.postOnAnimation { h.postOnAnimation { h.postOnAnimation { remove() } } }; return }
-        if (warm) {
-            Log.i(TAG, "warm exit at ${SystemClock.uptimeMillis() - start} ms")
-            h.fadeOut { remove(); Log.i(TAG, "warm exit done at ${SystemClock.uptimeMillis() - start} ms") }
+        // A warm start, or a bar with no mark to fly to: the hold fades over the board.
+        if (warm || !t.optBoolean("mark", true)) {
+            val how = if (warm) "warm" else "fade (no mark)"
+            // No "Reaching your Mac..." coming up in the fade (its 1.4 s may fall inside it).
+            h.settle()
+            Log.i(TAG, "$how exit at ${SystemClock.uptimeMillis() - start} ms")
+            h.fadeOut { remove(); Log.i(TAG, "$how exit done at ${SystemClock.uptimeMillis() - start} ms") }
             return
         }
         val loc = IntArray(2); web.getLocationInWindow(loc)
@@ -178,6 +222,8 @@ class InkLaunch private constructor(
 
     companion object {
         const val TAG = "RavenryInk"
+        /** How long the hold says "Reaching your Mac..." before the board as it is, or why the Mac did not answer. */
+        const val GIVE_UP_MS = 12_000L
         const val GC_X = 50.5f
         const val GC_Y = 58.5f
         /** dp per mark unit in the 288 dp splash icon (tools/ink-avd.mjs S). */
@@ -212,7 +258,7 @@ class InkLaunch private constructor(
          * Before the activity's first frame. Returns the launch on a cold start,
          * null otherwise (the splash then goes at the first frame).
          */
-        fun begin(activity: Activity, content: View, web: WebView, retry: () -> Unit, why: () -> String, pairAgain: () -> Unit = {}): InkLaunch? {
+        fun begin(activity: Activity, content: View, web: WebView, retry: () -> Unit, why: () -> String, pairAgain: () -> Unit = {}, macUp: () -> Boolean = { false }): InkLaunch? {
             val cold = !coldDone
             coldDone = true
             if (!cold) {
@@ -225,13 +271,13 @@ class InkLaunch private constructor(
                 }
                 // A warm start: the board loads afresh. The still mark (where the
                 // window's own background and the system's splash draw it) until it has drawn.
-                val ink = InkLaunch(activity, web, retry, why, pairAgain, SystemClock.uptimeMillis(), warm = true)
+                val ink = InkLaunch(activity, web, retry, why, pairAgain, macUp, SystemClock.uptimeMillis(), warm = true)
                 Log.i(TAG, "warm start: the still mark until the board has drawn")
                 ink.attach(-1f, -1f, 288 * activity.resources.displayMetrics.density)
                 content.post { ink.splashEnded() }
                 return ink
             }
-            val ink = InkLaunch(activity, web, retry, why, pairAgain, android.os.Process.getStartUptimeMillis())
+            val ink = InkLaunch(activity, web, retry, why, pairAgain, macUp, android.os.Process.getStartUptimeMillis())
             Log.i(TAG, "cold start, api ${Build.VERSION.SDK_INT}, animations ${if (ink.animationsOff) "off" else "on"}")
             val density = activity.resources.displayMetrics.density
             // The hold is there from the app's first frame, under the splash

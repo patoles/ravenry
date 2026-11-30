@@ -718,6 +718,28 @@ emulator with 150 ms of network latency: Don't keep activities, 0.1.43 had
 500 ms of empty window, now the mark for 350 ms and the board at 415 ms;
 density and size changes keep the board (no reload).
 
+The launch never stays on "Reaching your Mac..." (2026-11-30, the Android
+app: "sometimes when opening it stays stuck on Reaching your mac. Killing
+and reopening loads properly"). Only the home bars (Projects, the Desk) have
+a mark to fly to; a board that comes back on another screen (Pages, a page,
+Search, a session's Trace or Live, Talk, a proof, a call alone: a light or
+dark switch rebuilt the activity there, or Android ended the process there
+in the background and the page came back with the activity) never said
+`ink.ready`, so the hold stayed, said "Your Mac didn't answer" at 12 s over
+a board that answered, and Try again went back to "Reaching your Mac..." for
+good; killing the app starts on the home, which is why that seemed to fix
+it. Now a bar with no mark says it has drawn all the same (`ink.ready` with
+`mark: false`): the hold fades, the shader ends on the board as it is, and
+on the iPhone the ink ends. On Android the hold also watches itself: 12 s
+after it last began to say "Reaching your Mac..." (the launch, Try again, the
+Mac answering again) with no word from the board, it ends on the board as
+it is when the Mac answers, or says why with Try again when it does not.
+The app's own page for a board that did not load (`body[data-unreached]`)
+loads the board on its first look too when the Mac already answers (at most
+once in 10 s). `apps/phone/tools/phone-e2e.mjs --stuck-only` (also part of
+`--launch-only` and the full run) drives both ways in and the kill that
+"fixed" it.
+
 ### The demo
 
 For a phone with no Mac yet, a store's reviewer first (2026-11-18: Apple's

@@ -124,7 +124,11 @@ final class InkLaunch {
     }
 
     /// The board drew its top bar: where its mark is (CSS px in the web view), and its picture.
+    /// A bar with no mark (Pages, a page, Search, a session's Trace or Live, Talk, a proof, a call
+    /// alone: `mark: false`) ends the ink now, on the board as it is: it held there 15 s, its words
+    /// over a board that was there, waiting for a mark only the home bars draw (2026-11-30).
     func ready(_ o: [String: Any], board: BoardController) {
+        if o["mark"] as? Bool == false { finish("the board's bar has no mark"); return }
         guard !done, !isReady, let web = board.web else { return }
         let x = (o["x"] as? Double ?? 0) + Double(web.frame.minX), y = (o["y"] as? Double ?? 0) + Double(web.frame.minY)
         let mw = o["w"] as? Double ?? 24, mh = o["h"] as? Double ?? 24

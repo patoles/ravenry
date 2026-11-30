@@ -22,7 +22,9 @@
 // - The launch (docs/PHONE.md, The launch): once the board has drawn its top
 //   bar, the shell learns where the bar's mark is (ink.ready), for the
 //   mark's flight out of the splash: the phone bar's, or the wide board's
-//   (an iPad from 1000 pt, where the phone bar is not shown).
+//   (an iPad from 1000 pt, where the phone bar is not shown). A bar with no
+//   mark (Pages, a page, Search, a session's Trace or Live, Talk, a proof, a
+//   call alone) ends the launch all the same, with no flight (`mark: false`).
 // - An iPad (the iOS app's hello says `form`): the board's words for this
 //   device (window.ravenryApp.words, from shared/strings device.*), and
 //   html[data-form="ipad"] for board.css, which keeps the Mac's own controls
@@ -341,11 +343,23 @@ function goBack(): boolean {
 
 /** The Mac answers again: the bar goes, and a page that is only the bar becomes the board. */
 let reloading = false;
+const UNREACHED_RELOAD = 'rv-unreached-reload';
 function reached(sh: Shell, now = false): void {
   showReach(sh, null);
-  // Not on the page's own first look (`now`): the page was made just after
-  // that failed, so only news of an answer reloads it, never in a loop.
-  if (!now && document.body && document.body.dataset.unreached != null && !reloading) { reloading = true; location.reload(); }
+  if (!document.body || document.body.dataset.unreached == null || reloading) return;
+  // On the page's own first look (`now`) too: the shell's check reached the
+  // Mac between the board's request that failed and this look, and a page
+  // that waited for later news stayed empty under the launch. At most once
+  // in 10 s from there, so a board that keeps failing to load while the
+  // Mac answers its check never reloads in a loop.
+  if (now) {
+    let at = 0;
+    try { at = Number(sessionStorage.getItem(UNREACHED_RELOAD)) || 0; } catch { /* none */ }
+    if (Date.now() - at < 10000) return;
+    try { sessionStorage.setItem(UNREACHED_RELOAD, String(Date.now())); } catch { /* none */ }
+  }
+  reloading = true;
+  location.reload();
 }
 
 function start(sh: Shell): void {
@@ -388,21 +402,32 @@ function start(sh: Shell): void {
   sh.on('conn', (m) => { setConn(m as unknown as Conn, mac); if ((m as unknown as Conn).state === 'up') reached(sh); });
   // The launch: where the top bar's mark is, once the board drew it (its bar
   // is filled from its first state): the phone bar's, or at the board's wide
-  // width (an iPad) the wide top bar's, whichever is on the screen.
+  // width (an iPad) the wide top bar's, whichever is on the screen. Only the
+  // home bars have one: a bar without (Pages, a page, Search, a session's
+  // Trace or Live, Talk, a proof, a call alone) ends the launch all the same,
+  // with no flight. The launch waited for a mark those never draw and held
+  // "Reaching your Mac..." over the board (2026-11-30: a light/dark switch
+  // rebuilt the app on such a screen, or Android ended it in the background
+  // there); a mark gone before it was told (an alert's call drawn over the
+  // home) no longer leaves it untold either.
+  const drawn = (): boolean => !!document.querySelector('#pbar > *');
   const mark = (): SVGElement | null => {
-    if (!document.querySelector('#pbar > *')) return null;
+    if (!drawn()) return null;
     for (const sel of ['#pbar .pn-ttl svg', '.mc-top .mc-mark']) {
       const el = document.querySelector(sel) as SVGElement | null;
       if (el && el.getBoundingClientRect().width) return el;
     }
     return null;
   };
+  let told = false;
   const tellMark = (): boolean => {
+    if (told) return true;
+    if (!drawn()) return false;
+    told = true;
     const el = mark();
-    if (!el) return false;
-    const r = el.getBoundingClientRect();
-    if (!r.width) return false;
-    void sh.call('ink.ready', { x: r.x, y: r.y, w: r.width, h: r.height, dpr: devicePixelRatio, dark: !document.body.classList.contains('light') }).catch(() => {});
+    const r = el ? el.getBoundingClientRect() : null;
+    const how = { dpr: devicePixelRatio, dark: !document.body.classList.contains('light') };
+    void sh.call('ink.ready', r && r.width ? { x: r.x, y: r.y, w: r.width, h: r.height, ...how } : { mark: false, ...how }).catch(() => {});
     return true;
   };
   // Once the page is idle after its first draw (its first layout is the
@@ -414,9 +439,18 @@ function start(sh: Shell): void {
   // frame the page is never idle, so waiting for idle held the board back
   // by up to the 400 ms.
   const warm = sh.hello.launch === 'warm' || sh.hello.launch === 'ink';
-  const tryMark = (): boolean => { if (!mark()) return false; if (warm) requestAnimationFrame(() => { if (!tellMark()) requestAnimationFrame(() => tellMark()); }); else whenIdle(() => { if (!tellMark()) requestAnimationFrame(() => tellMark()); }); return true; };
-  if (!tryMark()) {
-    const mo = new MutationObserver(() => { if (tryMark()) mo.disconnect(); });
+  // Once the bar is drawn: told on the next frame (warm) or once idle, and
+  // looked at again on the board's next change until told.
+  let asking = false;
+  const tryMark = (): void => {
+    if (told || asking || !drawn()) return;
+    asking = true;
+    const go = (): void => { asking = false; tellMark(); };
+    if (warm) requestAnimationFrame(go); else whenIdle(go);
+  };
+  tryMark();
+  if (!told) {
+    const mo = new MutationObserver(() => { if (told) mo.disconnect(); else tryMark(); });
     mo.observe(document.body, { childList: true, subtree: true });
   }
   if (sh.hello.pending) openAlert(sh.hello.pending);

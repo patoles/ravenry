@@ -44,7 +44,7 @@
 //     Reaching your Mac... only after 1.4 s with the board stopped.
 //
 //   node build.mjs && (cd ../android && ./gradlew assembleDebug)
-//   node tools/phone-e2e.mjs <outDir> [--port 5584] [--avd ravenry-pixel] [--keep] [--launch-only]
+//   node tools/phone-e2e.mjs <outDir> [--port 5584] [--avd ravenry-pixel] [--keep] [--launch-only] [--stuck-only]
 //
 // --openon-only: pair with the real link, then where the app opens only
 // (docs/FEATURES.md NAV-009, hub/server/openon.mjs): the first open is the
@@ -77,6 +77,12 @@
 // --launch-only: pair with the real link, then the launch's checks only (an
 // AVD of Android 12 or older for today's version, where the rest is not run).
 //
+// --stuck-only: pair with the real link, then only the launch onto a screen
+// whose top bar has no mark (stuckSection: a light/dark switch in the
+// background on Pages, the process ended in the background on Talk, and the
+// kill from the recents that starts on the home): the launch ends each time,
+// never "Reaching your Mac..." for good.
+//
 // Only an emulator: it starts its own, headless, read-only, names it on
 // every adb command (`-s emulator-<port>`), checks ro.kernel.qemu=1, and
 // stops it at the end (with the board and its daemons). Never a phone.
@@ -101,6 +107,7 @@ const PORT = Number(opt('--port', 5584));
 const SERIAL = `emulator-${PORT}`;
 const AVD = opt('--avd', 'ravenry-pixel');
 const LAUNCH_ONLY = args.includes('--launch-only');
+const STUCK_ONLY = args.includes('--stuck-only');
 const OPENON_ONLY = args.includes('--openon-only');
 const PRIVACY_ONLY = args.includes('--privacy-only');
 const ATTACH_ONLY = args.includes('--attach-only');
@@ -207,7 +214,7 @@ try {
   const shot = (name) => { const f = path.join(OUT, name); fs.writeFileSync(f, adbBin('exec-out', 'screencap', '-p')); console.log('shot', f); return f; };
   // A fingerprint, enrolled as a person does in Settings after a PIN (as
   // tools/pick-shots.mjs does; the sensor is touched with `adb emu finger touch`).
-  if (!LAUNCH_ONLY && !OPENON_ONLY && !PRIVACY_ONLY && !ATTACH_ONLY && !GALLERY_ONLY) {
+  if (!LAUNCH_ONLY && !STUCK_ONLY && !OPENON_ONLY && !PRIVACY_ONLY && !ATTACH_ONLY && !GALLERY_ONLY) {
     const fp = () => screen();
     adb('shell', 'locksettings', 'set-pin', '1234');
     adb('shell', 'am', 'start', '-a', 'android.settings.FINGERPRINT_ENROLL');
@@ -374,6 +381,85 @@ try {
       check(gs && /shader ink: ended \(slow\)/.test(slow.log) && /launch path: today's \(the shader too slow here\)/.test(slow.log) && /vector ink played/.test(slow.log) && exitS && Math.abs(exitS[2] - exitS[5]) < 2 && Math.abs(exitS[3] - exitS[6]) < 2, 'a GPU over the budget: the shader stops after its first frames and today\'s version plays (the vector Ink, the hold, the flight to the bar\'s mark)', gs && exitS ? `${gs[1]} ms a frame over a 0.5 ms budget; ended ${msOf(/shader ink: ended \(slow\) after \d+ frames, (\d+) ms/, slow.log)} ms in; flight landed at ${exitS[2]},${exitS[3]}` : last(slow.log, 4));
     }
     await until(() => page('document.querySelector("#pchips .pchip") ? 1 : null'), 15000, 500);
+  }
+
+  // The launch never stays on "Reaching your Mac..." (2026-11-30, the
+  // Android app on a phone: "sometimes when opening it stays stuck on
+  // Reaching your mac. Killing and reopening loads properly"). The launch's
+  // hold ended only when the board said where its top bar's mark is, and
+  // only the home bars (Projects, the Desk) have one: a board that comes
+  // back on Pages, a page, Search, a session's Trace or Live, Talk or a
+  // proof never said it, so the hold stayed, its 12 s give-up said "Your Mac
+  // didn't answer" over a board that answered, and Try again went back to
+  // "Reaching your Mac..." for good. The board comes back on such a screen
+  // when the activity is rebuilt (a light/dark switch while the app is in
+  // the background) or when Android ended the process in the background
+  // (the page saved with the activity); killing the app from the recents
+  // starts on the home again, which is why that "fixed" it.
+  async function stuckSection() {
+    const inkLog = () => adb('logcat', '-d', '-s', 'RavenryInk');
+    const front = () => adb('shell', 'am', 'start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10200000', '-n', `${APP}/.MainActivity`);
+    // The hold on the screen: its words (alpha or not, they are its own view) while it is there.
+    const holdOn = () => screen().some((n) => n.pkg === APP && /Reaching your Mac|didn.t answer/.test(n.text || ''));
+    const ended = /exit done|the board as it is/;
+    async function watch(ms = 20000) {
+      const at = Date.now();
+      const l = await until(() => { const x = inkLog(); return ended.test(x) ? x : null; }, ms, 400);
+      const s = Math.round((Date.now() - at) / 100) / 10;
+      await sleep(800);
+      return { ended: !!l, s, log: l || inkLog(), held: holdOn() };
+    }
+    const lastLines = (log, n = 3) => log.trim().split('\n').slice(-n).map((l) => l.replace(/^.*RavenryInk: /, '')).join(' | ');
+    const barText = () => page('(document.querySelector("#pbar .pn-ttl") || {}).textContent || null');
+    const go = async (hash, want) => {
+      await page(`location.hash = ${JSON.stringify(hash)}; 1`);
+      return until(async () => { const t = await barText(); return t && want.test(t) ? t : null; }, 15000, 400);
+    };
+    await until(() => page('document.querySelector("#pchips .pchip, #pbar .pn-ttl svg") ? 1 : null'), 20000, 500);
+
+    // 1. A light/dark switch while the app is in the background, on Pages
+    // (its bar has no mark): the activity is rebuilt as it comes back.
+    const onPages = await go('#/pages', /^Pages$/);
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
+    await sleep(1200);
+    adb('logcat', '-c');
+    adb('shell', 'cmd', 'uimode', 'night', 'no');
+    await sleep(1500);
+    front();
+    const w1 = await watch();
+    shot('stuck-1-theme-switch-pages-light.png');
+    const bar1 = await barText();
+    check(onPages && w1.ended && w1.s < 8 && !w1.held && bar1 === 'Pages', 'a light/dark switch in the background on Pages (a bar with no mark): back in front, the launch ends on Pages, never "Reaching your Mac..." for good', `${w1.ended ? `ended ${w1.s} s after the app came back` : `still held after ${w1.s} s`}, the hold's words ${w1.held ? 'on the screen' : 'gone'}, the bar "${bar1}"; ${lastLines(w1.log)}`);
+    adb('shell', 'cmd', 'uimode', 'night', 'yes');
+    await sleep(2500);
+    await go('#/desk', /Desk/);
+    await sleep(1000);
+
+    // 2. Android ends the process in the background with the board on
+    // Talk; the app opened again restores that page (cold start).
+    const onTalk = await go('#/desk/talk', /Talk/);
+    const saved = await page('location.hash');
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
+    await sleep(1500);
+    const pid = adb('shell', 'pidof', APP).trim();
+    if (pid) adb('shell', 'run-as', APP, 'kill', '-9', pid);
+    await until(() => (adb('shell', 'pidof', APP).trim() !== pid ? 1 : null), 10000, 400);
+    adb('logcat', '-c');
+    front();
+    const w2 = await watch(25000);
+    shot('stuck-2-process-ended-talk.png');
+    const bar2 = await barText();
+    check(onTalk && w2.ended && w2.s < 10 && !w2.held && /Talk/.test(bar2 || ''), 'the process ended in the background on Talk (a bar with no mark): opened again on Talk, the launch ends, never "Reaching your Mac..." for good', `left on ${saved}; ${w2.ended ? `ended ${w2.s} s after the tap` : `still held after ${w2.s} s`}, the hold's words ${w2.held ? 'on the screen' : 'gone'}, the bar "${bar2}"; ${lastLines(w2.log)}`);
+
+    // 3. The same board on Talk, the app killed from the recents (a
+    // force-stop): it starts on the Desk's home, as the person saw.
+    adb('shell', 'am', 'force-stop', APP);
+    await sleep(1000);
+    adb('logcat', '-c');
+    front();
+    const w3 = await watch(25000);
+    const bar3 = await barText();
+    check(w3.ended && !w3.held && /Desk|Ravenry/.test(bar3 || ''), 'killed from the recents and opened again: the board starts on its home and the launch ends (what made the stuck launch look fixed)', `${w3.ended ? `ended ${w3.s} s after the tap` : `still held after ${w3.s} s`}, the bar "${bar3}"`);
   }
 
   // Where the app opens (NAV-009): the chip it marks current against the hub's openOn.
@@ -646,6 +732,17 @@ try {
     check(paired === '/', 'the real link pairs, and the home is the board (the project chips)', String(paired));
     await sleep(1500);
     await launchSection();
+    await stuckSection();
+    break sections;
+  }
+  if (STUCK_ONLY) {
+    // Paired with the real link, then the launch onto a screen with no mark only.
+    adb('shell', `am start -a android.intent.action.VIEW -d '${info.phone.link}' ${APP}`);
+    await tapWhen('Pair', 30000);
+    const paired = await until(() => page('document.querySelector("#pchips .pchip") ? location.pathname : null'), 40000, 1000);
+    check(paired === '/', 'the real link pairs, and the home is the board (the project chips)', String(paired));
+    await sleep(1500);
+    await stuckSection();
     break sections;
   }
 
@@ -931,6 +1028,7 @@ try {
 
   // ------------------------------------------------------------ 7c. the launch (docs/PHONE.md, The launch)
   await launchSection();
+  await stuckSection();
 
   // ------------------------------------------------------------ 7d. the connection chip
   const chipWord = () => page('(document.querySelector("#cx-chip .cx-w") || {}).textContent || null');
