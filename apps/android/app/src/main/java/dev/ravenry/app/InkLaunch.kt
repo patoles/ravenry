@@ -107,6 +107,9 @@ class InkLaunch private constructor(
         }
     }
 
+    /** The activity is going (rebuilt over a renderer that is gone, or closed): its watch never trips after it. */
+    fun dispose() { watch?.let { hold?.removeCallbacks(it) }; watch = null }
+
     /** True while the hold is over the board (the launch, or a return to a board that must load again). */
     val holding: Boolean get() = hold != null
 

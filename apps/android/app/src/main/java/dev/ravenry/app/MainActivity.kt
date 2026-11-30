@@ -459,6 +459,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
+        ink?.dispose()
         events?.close(); events = null
         sockets.values.forEach { it.cancel() }; sockets.clear()
         if (::secret.isInitialized) secret.close()

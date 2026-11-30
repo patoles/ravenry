@@ -105,7 +105,8 @@
 // the launcher's icon, filmed (firstFrameSection), dark and light: a first
 // start after an install over the app, a force-stop, the process ended in
 // the background, a warm start; the first frame with more than the window's
-// colour within 1 s of the tap (needs ffmpeg).
+// colour within 1 s of the tap, a start over it taken again once before it
+// fails (needs ffmpeg). The board's alerts' heads-up is off while filming.
 //
 // --renderer-only: pair with the real link, then the board's renderer ended
 // in the background (rendererSection: the app running, and frozen as a
@@ -216,7 +217,7 @@ try {
   // An APK of another key there (a release over a debug build, or the other
   // way): uninstalled first, on this read-only emulator only.
   try { adb('install', '-r', APK); } catch (e) {
-    if (!/INSTALL_FAILED_UPDATE_INCOMPATIBLE/.test(String(e.stderr || e.message))) throw e;
+    if (!/INSTALL_FAILED_UPDATE_INCOMPATIBLE|INSTALL_FAILED_VERSION_DOWNGRADE/.test(String(e.stderr || e.message))) throw e;
     adb('uninstall', APP);
     adb('install', APK);
   }
@@ -716,10 +717,25 @@ try {
     let settled = f.length;
     if (plain(last, win) === null) { settled = f.length - 1; while (settled > tapI && fdiff(f[settled - 1], last) < 2.5) settled--; }
     // After the first thing drawn, a frame not one colour at its corners is the app's (A: the board washing in), no longer the launcher.
-    let seen = false;
-    const kindOf = (i) => { if (i >= settled) return 'B'; const c = plain(f[i], win); const k = c === null ? (seen ? 'A' : 'L') : drawn(f[i], c) ? 'R' : '.'; if (k === 'R') seen = true; return k; };
+    // The app's window: one colour at the corners and its middle no longer the launcher's (a dark app list is
+    // near the dark window's colour at its corners, with icons in its middle). Before it, the launcher (or its animation).
+    const mid = (a, b) => { let d = 0, n = 0; for (let y = 80; y < 160; y += 2) for (let x = 24; x < 84; x += 2) { d += Math.abs(a[y * W + x] - b[y * W + x]); n++; } return d / n; };
+    let up = false, seen = false;
+    const kindOf = (i) => {
+      if (i >= settled) return 'B';
+      const c = plain(f[i], win);
+      if (!up && c !== null && mid(f[i], f[0]) > 6) up = true;
+      const k = !up ? 'L' : c === null ? (seen ? 'A' : 'L') : drawn(f[i], c) ? 'R' : '.';
+      if (k === 'R') seen = true;
+      return k;
+    };
     const kinds = []; for (let i = tapI; i < f.length; i++) kinds.push(kindOf(i));
-    const first = kinds.findIndex((k) => k === 'R' || k === 'B');
+    // The first frame with something drawn once the app's window covers the screen: after its first frame of the
+    // window's colour alone when there is one (a cold start's splash; the launch's zoom from a dark app list can read
+    // as drawn on for a frame or two before it).
+    const blank0 = kinds.indexOf('.');
+    const from = blank0 >= 0 && (kinds.indexOf('B') < 0 || blank0 < kinds.indexOf('B')) ? blank0 : 0;
+    const first = kinds.findIndex((k, i) => i >= from && (k === 'R' || k === 'B'));
     // The longest run of frames with nothing but the window's colour (or black) on the whole screen.
     let blank = 0, run = 0; for (const k of kinds) { run = k === '.' ? run + 1 : 0; blank = Math.max(blank, run); }
     let strip = ''; for (let i = 0; i < Math.min(kinds.length, 12 * 60); i += 15) strip += kinds[i];
@@ -741,7 +757,13 @@ try {
   // over the app (Android empties its code cache, the GPU's shaders with it, as after an update), a force-stop
   // (killed from the recents), the process ended in the background (as Android ends it) and a warm start (in the
   // background). The first frame with more than the window's colour within 1 s of the tap.
+  // The board's own alerts drop down over the top of the screen as heads-up notifications, which a film would read as drawn: off while filming.
+  const headsUp = (on) => adb('shell', 'settings', 'put', 'global', 'heads_up_notifications_enabled', on ? '1' : '0');
   async function firstFrameSection(kinds = ['install', 'force-stop', 'killed', 'warm'], themes = ['dark', 'light']) {
+    headsUp(false);
+    try { return await firstFrames(kinds, themes); } finally { headsUp(true); }
+  }
+  async function firstFrames(kinds, themes) {
     const out = [];
     for (const theme of themes) {
       adb('shell', 'cmd', 'uimode', 'night', theme === 'dark' ? 'yes' : 'no');
@@ -766,7 +788,8 @@ try {
         if (!icon) throw new Error('the launcher shows no Ravenry');
         await sleep(800);
         const r = await filmed(`first-frame-${theme}-${kind}`, theme, () => tap(icon));
-        if (!r.valid && attempt === 0) continue;
+        // Over 1 s once is taken again (the emulator's own launch animation alone has taken 750 ms on a busy host): over it twice fails.
+        if ((!r.valid || r.firstMs === null || r.firstMs > 1000) && attempt === 0) { console.log(`${theme}, ${kind}: again`); continue; }
         out.push({ kind, theme, ...r });
         const what = { install: 'the first start after an install over the app (the GPU\'s shaders gone, as after an update)', killed: 'a cold start after the process ended in the background', 'force-stop': 'a cold start after a force-stop', warm: 'a warm start (the app in the background)' }[kind];
         check(r.valid && r.firstMs !== null && r.firstMs <= 1000, `${theme}, ${what}: the first frame with more than the window's colour within 1 s of the tap`, `${r.firstMs} ms, the board settled at ${r.boardMs} ms; every 250 ms ${r.strip}`);
@@ -783,6 +806,10 @@ try {
   // app's own process lives on, so it is a hot start, as from the connection's notification): never a blank
   // window; the launch's hold (the raven, its words if it takes long) from the first frames, then the board.
   async function rendererSection(themes = ['dark', 'light']) {
+    headsUp(false);
+    try { return await rendererGone(themes); } finally { headsUp(true); }
+  }
+  async function rendererGone(themes) {
     // The renderers of this app: the WebView's sandboxed processes running for its uid (Android's "u0a192i6": the app's u0a192, isolated).
     const renderers = () => {
       let app = ''; try { app = adb('shell', 'pidof', APP).trim(); } catch { /* not running */ }
