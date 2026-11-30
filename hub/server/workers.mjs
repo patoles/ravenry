@@ -647,13 +647,22 @@ export function previewVariants(rec, cardIdOf, q) {
   }
   return out.length >= 2 ? out : null;
 }
-// An option's preview as a page: its words as written (a sketch, a layout, code), light on dark, nothing loaded.
-// Large: a pick draws a page 1024 CSS pixels wide and shows it as a tile (pagepicture.mjs), so it reads there too.
+// An option's preview as a page: its words as written (a sketch, a layout, code), light on dark, nothing loaded. A
+// pick shows a page as a tile, the top 1024 x 640 CSS pixels of it (pagepicture.mjs): the words are set as large as
+// fits that box whole (by their longest line and their number of lines) and centred in it, so the preview fills its
+// tile and reads there, kept clear of the top and bottom a wider tile crops (the Mac's); the option's name is on its
+// row, not on the page.
+export function previewFont(words) {
+  const lines = String(words).replace(/\t/g, '  ').replace(/\n+$/, '').split('\n');
+  const cols = Math.max(1, ...lines.map((l) => [...l].length));
+  return Math.max(16, Math.min(140, Math.floor(Math.min((1024 - 72) / (cols * 0.62), (640 - 136) / (lines.length * 1.25)))));
+}
 function previewPage(label, words) {
+  const text = String(words).replace(/\t/g, '  ').replace(/\n+$/, '');
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=1024"><title>${esc(label)}</title>
-<style>html,body{margin:0;background:#16161a;color:#e8e8ea;min-height:640px}body{padding:40px 56px;font:30px/1.4 -apple-system,system-ui,sans-serif}
-h1{font-size:40px;font-weight:600;color:#a0a0a8;margin:0 0 22px}pre{margin:0;font:58px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word}</style></head>
-<body><h1>${esc(label)}</h1><pre>${esc(words)}</pre></body></html>
+<style>html,body{margin:0;background:#16161a;color:#e8e8ea}body{min-height:640px;display:flex;align-items:center;justify-content:center;padding:68px 36px;box-sizing:border-box}
+pre{margin:0;font:${previewFont(text)}px/1.25 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word}</style></head>
+<body><pre>${esc(text)}</pre></body></html>
 `;
 }
 
