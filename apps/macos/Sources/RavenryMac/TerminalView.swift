@@ -338,6 +338,98 @@ final class TerminalView: NSView, NSTextInputClient {
         }
         onFrame?()
         scheduleDraw()
+        shortFrameSoon()
+    }
+
+    // MARK: a frame that got shorter
+
+    /// The pane runs an assistant's session (its agent reported one; a
+    /// session on another machine): a program that draws in the
+    /// terminal's own screen and draws itself whole after each size it is
+    /// told (Claude Code).
+    var runsSession: () -> Bool = { false }
+    /// A check of the rows under the frame is due (chLock).
+    private var shortCheckDue = false
+    /// The last check saw the frame short (main thread): the next one asks.
+    private var shortSeen = false
+    /// The program was asked to draw itself whole for the rows empty now;
+    /// not again until they are filled (main thread).
+    private var shortAsked = false
+
+    /// Rows that must lie empty under a session's frame before it is asked
+    /// to draw itself again: its own last rows are often one or two empty
+    /// ones, never this many.
+    static func shortRows(_ rows: Int) -> Int { max(4, rows / 8) }
+
+    /// A check half a second after a frame, one at a time (reader thread).
+    private func shortFrameSoon() {
+        chLock.lock()
+        let due = shortCheckDue
+        shortCheckDue = true
+        chLock.unlock()
+        if due { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            self.chLock.lock()
+            self.shortCheckDue = false
+            self.chLock.unlock()
+            self.checkShortFrame()
+        }
+    }
+
+    /// A session's frame got shorter (a tall dialog of Claude Code's
+    /// closed: /usage, a question with its choices): the program erased its
+    /// rows from the bottom up and drew the shorter frame where the tall
+    /// one began, as in any terminal, so its prompt sits in the middle of
+    /// the pane with empty rows under it, what scrolled away above not
+    /// coming back (2026-11-30, "some sessions are offset"). Seen on two
+    /// checks half a second apart, the program is asked to draw itself
+    /// whole: told a size one row shorter, then its own again, after each
+    /// of which Claude Code erases the screen and draws its frame and the
+    /// transcript above it to the last row. On every daemon, older ones
+    /// included: the pane's size is all it takes. Not on the alternate
+    /// screen, a view scrolled back or with a selection, nor with nothing
+    /// in the scrollback (a session just started, drawn from the top), and
+    /// once for each time the rows go empty.
+    private func checkShortFrame() {
+        guard live, channel != 0, let c = conn, !pane.isEmpty else { shortSeen = false; return }
+        screen.lock()
+        let rows = screen.rows, cols = screen.cols, history = screen.history, offset = screen.offset
+        let alt = screen.modes & Screen.modeAltScreen != 0, cur = screen.cursor, selected = screen.selection != nil
+        let last = screen.lastDrawnRow()
+        screen.unlock()
+        let empty = rows - 1 - last
+        let short = offset == 0 && !alt && history > 0 && rows >= 10 && last >= 0 && cur.inView && cur.y <= last
+            && empty >= TerminalView.shortRows(rows) && cols == grid.cols && rows == grid.rows && runsSession()
+        guard short else { shortSeen = false; shortAsked = false; return }
+        if shortAsked || selected { return }
+        // Not during a resize of the view's own, nor right after one: the program is drawing itself at it.
+        let since = CACurrentMediaTime() - askedAt
+        if !shortSeen || resizing || since < 1 {
+            shortSeen = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0.5, 1 - since)) { [weak self] in self?.checkShortFrame() }
+            return
+        }
+        shortSeen = false
+        shortAsked = true
+        askedAt = CACurrentMediaTime()
+        AppLog.write("terminal: pane \(pane): its program's frame ends \(empty) of \(rows) rows above the bottom, \(history) rows in its scrollback; asked it to draw itself whole (\(cols)x\(rows - 1), then \(cols)x\(rows))")
+        c.request("pane.resize", ["pane": pane, "cols": cols, "rows": rows - 1])
+        c.request("pane.resize", ["pane": pane, "cols": cols, "rows": rows])
+    }
+
+    /// The rows from the cursor's down to the last row drawn under it, in
+    /// the view's points: the prompt and the status lines under it of a
+    /// program drawn in the terminal's own screen (Claude Code's), the
+    /// cursor's row alone on the alternate screen (the toasts keep off
+    /// them, Board.swift ToastView).
+    var promptRows: NSRect {
+        screen.lock()
+        let c = screen.cursor, alt = screen.modes & Screen.modeAltScreen != 0
+        let last = alt ? c.y : max(c.y, screen.lastDrawnRow())
+        screen.unlock()
+        let h = renderer.fonts.cellHeight / renderer.fonts.scale
+        return NSRect(x: 0, y: renderer.padding + CGFloat(c.y) * h, width: bounds.width, height: CGFloat(last - c.y + 1) * h)
     }
 
     /// Asked for the kept place and its frame not come yet (at most half a

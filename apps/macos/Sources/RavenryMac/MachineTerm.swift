@@ -177,6 +177,8 @@ extension Board {
         v.apply(ws.look)
         let fps = ws.options.offscreen ? 120 : (NSScreen.main?.maximumFramesPerSecond ?? 60)
         v.refreshInterval = 1.0 / Double(max(fps, 30))
+        // A session on another machine: asked to draw itself whole when its frame got shorter (TerminalView.checkShortFrame).
+        v.runsSession = { true }
         return v
     }
 }

@@ -343,6 +343,16 @@ final class Screen {
         return n
     }
 
+    /// The last row with something drawn on it (a cell neither empty nor a
+    /// space, or one in a colour of its own behind it), -1 for none. The
+    /// caller holds the lock.
+    func lastDrawnRow() -> Int {
+        for y in stride(from: min(rows, lines.count) - 1, through: 0, by: -1) where lines[y].contains(where: { ($0.g != 0 && $0.g != 32) || $0.style.bg != 0 }) {
+            return y
+        }
+        return -1
+    }
+
     /// How many rows end in a lone character: the last column filled, the
     /// two before it empty. A program's redraw laid out for a wider width
     /// (words placed at absolute columns) on a narrower screen puts every

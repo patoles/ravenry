@@ -285,6 +285,8 @@ final class Workspace: NSObject {
         v.onZoom = { [weak self] in self?.toggleZoom(pane: pane) }
         v.onClosePane = { [weak self] in self?.closePaneAsked(pane) }
         v.folderPath = { [weak self] in self?.info[pane].flatMap { $0.cwd.isEmpty ? nil : $0.cwd } }
+        // An assistant's session: asked to draw itself whole when its frame got shorter (TerminalView.checkShortFrame).
+        v.runsSession = { [weak self] in self?.info[pane]?.agent != nil }
         v.onRenderFailed = { [weak self] e in self?.renderFailed(pane, e) }
         let b = PaneBox(term: v)
         // The header's buttons act on their own pane, as Cmd+W on the pane with the keyboard.

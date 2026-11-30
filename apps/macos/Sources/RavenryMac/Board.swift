@@ -2224,7 +2224,9 @@ final class ToastView: Flipped {
     /// its right edge, each toast right-aligned, the newest last; a page in
     /// front, the top right of the page. Its words wrap to the room there
     /// is, and it never reaches that pane's last six rows (the prompt and the
-    /// input line), its cursor's line (a shell's prompt at the top) nor the
+    /// input line), its cursor's line (a shell's prompt at the top) with the
+    /// rows drawn under it (a session's status lines, its frame short of the
+    /// bottom: TerminalView.promptRows) nor the
     /// phone card: the older toasts that do not fit wait hidden, the newest
     /// always shows.
     func place(in root: NSView) {
@@ -2270,8 +2272,9 @@ final class ToastView: Flipped {
                 r = pr
                 top = pr.minY + (b.showsHead ? Design.headHeight : 0) + 10
                 bottom = (ToastView.typing(b, in: root)?.minY ?? pr.maxY) - 8
-                // The line being typed higher up (a shell's prompt at the top): the larger side of it.
-                let cur = b.term.convert(b.term.cursorRow, to: root)
+                // The line being typed higher up (a shell's prompt at the top, a session's frame short
+                // of the bottom, its status lines under it, 2026-11-30): the larger side of it.
+                let cur = b.term.convert(b.term.promptRows, to: root)
                 let lo = cur.minY - 8, hi = cur.maxY + 8
                 if hi > top && lo < bottom {
                     if lo - top >= bottom - hi { bottom = lo } else { top = hi }
