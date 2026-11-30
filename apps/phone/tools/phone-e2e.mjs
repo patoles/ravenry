@@ -74,6 +74,10 @@
 // (the <img> decoded and on top at the viewer's centre, no video player
 // drawn), as a tester's phone did not on 2026-11-17 (a dead video over it).
 //
+// --chooser-only: pair with the real link, then by touch alone (no DevTools,
+// so a release build too) the board's Attach: the phone's own menu shows its
+// photos (Media), the camera and its files; Back closes it, the board again.
+//
 // --launch-only: pair with the real link, then the launch's checks only (an
 // AVD of Android 12 or older for today's version, where the rest is not run).
 //
@@ -111,6 +115,7 @@ const STUCK_ONLY = args.includes('--stuck-only');
 const OPENON_ONLY = args.includes('--openon-only');
 const PRIVACY_ONLY = args.includes('--privacy-only');
 const ATTACH_ONLY = args.includes('--attach-only');
+const CHOOSER_ONLY = args.includes('--chooser-only');
 const GALLERY_ONLY = args.includes('--gallery-only');
 const HUB_DIR = opt('--hub', null);
 // The host's GPU, headless all the same (no window): frame times mean something.
@@ -214,7 +219,7 @@ try {
   const shot = (name) => { const f = path.join(OUT, name); fs.writeFileSync(f, adbBin('exec-out', 'screencap', '-p')); console.log('shot', f); return f; };
   // A fingerprint, enrolled as a person does in Settings after a PIN (as
   // tools/pick-shots.mjs does; the sensor is touched with `adb emu finger touch`).
-  if (!LAUNCH_ONLY && !STUCK_ONLY && !OPENON_ONLY && !PRIVACY_ONLY && !ATTACH_ONLY && !GALLERY_ONLY) {
+  if (!LAUNCH_ONLY && !STUCK_ONLY && !OPENON_ONLY && !PRIVACY_ONLY && !ATTACH_ONLY && !GALLERY_ONLY && !CHOOSER_ONLY) {
     const fp = () => screen();
     adb('shell', 'locksettings', 'set-pin', '1234');
     adb('shell', 'am', 'start', '-a', 'android.settings.FINGERPRINT_ENROLL');
@@ -537,8 +542,16 @@ try {
       tap(r);
       await sleep(1500);
     }
+    // The phone's own menu comes first (its photos, the camera, its files: MainActivity's FileChooser); Files
+    // opens Android's document picker as before.
+    let menu = null;
     async function openPicker(selector) {
       await tapPage(selector);
+      const first = await until(() => picker() || find((n) => n.text === 'Files' && !/documentsui/.test(n.pkg)), 10000, 400);
+      if (first && !/documentsui/.test(first.pkg)) {
+        if (!menu) { menu = screen().filter((n) => n.text && n.pkg === first.pkg).map((n) => n.text); shot('attach-menu.png'); }
+        tap(first);
+      }
       const up = await until(picker, 10000, 400);
       return !!up;
     }
@@ -548,7 +561,8 @@ try {
     const before = inboxNow();
     // 1. A document and a photo together (the picker's own multiple select).
     const shown = await openPicker('#composer label.attach');
-    check(shown, 'Attach in the project\'s message box opens Android\'s document picker', shown ? picker().pkg : 'no picker');
+    check(!!menu && ['Media', 'Camera', 'Files'].every((w) => menu.includes(w)), 'Attach opens the phone\'s own menu: its photos (Media), the camera and its files', JSON.stringify(menu));
+    check(shown, 'Attach in the project\'s message box opens Android\'s document picker (Files in the menu)', shown ? picker().pkg : 'no picker');
     if (!shown) { shot('attach-no-picker.png'); return; }
     shot('attach-picker.png');
     await toRoot('Downloads');
@@ -722,6 +736,34 @@ try {
     check(paired === '/', 'the real link pairs, and the home is the board (the project chips)', String(paired));
     await sleep(1500);
     await attachSection();
+    break sections;
+  }
+  if (CHOOSER_ONLY) {
+    // Paired with the real link, then the file menu by touch alone (uiautomator, no DevTools: a release build too):
+    // the board's Attach opens the phone's own menu, its photos, the camera and its files; Back closes it.
+    adb('shell', `am start -a android.intent.action.VIEW -d '${info.phone.link}' ${APP}`);
+    await tapWhen('Pair', 30000);
+    const proj = (((await (await fetch(`${HUB}/api/state`)).json()).projects) || []).find((p) => p.folder === info.wide.folder);
+    const shown = (n) => n.pkg === APP && n.b[2] - n.b[0] > 10 && n.b[3] - n.b[1] > 10 && n.b[1] > 0;
+    const attach = async () => { const sc = screen(); return find((n) => shown(n) && /^Attach/.test(n.text || n.desc), sc); };
+    // The board drawn (its project chips), then down the page to its message box, by finger.
+    await until(() => find((n) => shown(n) && n.text === 'Projects'), 40000, 1000);
+    let at = await attach();
+    for (let i = 0; i < 8 && !at; i++) { adb('shell', 'input', 'swipe', '540', '1400', '540', '500', '400'); await sleep(900); at = await attach(); }
+    if (!at && proj) { const chip = await until(() => find((n) => shown(n) && (n.text === proj.name || n.text.startsWith(`${proj.name},`))), 20000, 1000); if (chip) tap(chip); at = await until(attach, 15000, 1000); }
+    check(!!at, 'paired with the real link: the board, its message box with Attach', at ? `${at.text || at.desc} at ${at.x},${at.y}` : screen().map((x) => `${x.text || x.desc}@${x.b.join(',')}`).filter((x) => !x.startsWith('@')).join(' | '));
+    if (at) {
+      tap(at);
+      const files = await until(() => find((n) => n.text === 'Files' && n.pkg !== APP), 15000, 500);
+      await sleep(1200);
+      const words = screen().filter((n) => n.text && files && n.pkg === files.pkg).map((n) => n.text);
+      shot('chooser-menu.png');
+      check(!!files && ['Media', 'Camera', 'Files'].every((w) => words.includes(w)), 'Attach opens the phone\'s own menu: its photos (Media), the camera and its files', JSON.stringify(words));
+      adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
+      const gone = await until(() => (!find((n) => n.text === 'Files' && n.pkg !== APP) ? 1 : null), 8000, 500);
+      const again = gone && await until(attach, 8000, 500);
+      check(!!gone && !!again && !!adb('shell', 'pidof', APP).trim(), 'Back closes the menu: the board again, the app running', `${!!gone} ${!!again}`);
+    }
     break sections;
   }
   if (LAUNCH_ONLY) {
