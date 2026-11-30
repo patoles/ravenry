@@ -1632,8 +1632,11 @@ body.iph-on{overflow:hidden}
 /* The chat's box: filled like a card, no ring around it; on focus no outline and no tap flash (the caret and the
    placeholder going show where the words go). */
 .ch-foot .dk-say{background:var(--card);box-shadow:none;-webkit-tap-highlight-color:transparent}
-.ch-foot .dk-say input{-webkit-tap-highlight-color:transparent}
-.ch-foot .dk-say input:focus,.ch-foot .dk-say input:focus-visible{outline:none}
+.ch-foot .dk-say{align-items:flex-end;padding:5px 6px 5px 14px}
+.ch-foot .dk-say textarea{all:unset;box-sizing:border-box;display:block;flex:1;min-width:0;font-size:16px;line-height:22px;padding:7px 0;color:var(--tx);white-space:pre-wrap;overflow-wrap:anywhere;max-height:102px;overflow-y:auto;resize:none;-webkit-tap-highlight-color:transparent}
+.ch-foot .dk-say textarea::placeholder{color:var(--tx3)}
+.ch-foot .dk-say textarea:focus,.ch-foot .dk-say textarea:focus-visible{outline:none}
+.ch-foot .dk-say textarea:disabled{opacity:.5}
 .ch-foot .dk-say.has button{background:var(--work);color:#fff}
 /* What he picked over his words, in the same box, and the proof note's square photo button beside it (the attach
    picture A). The button's file input covers it, so a tap opens the phone's own menu. */

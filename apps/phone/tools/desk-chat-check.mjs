@@ -26,7 +26,11 @@
 //   Send: his bubble at once with the thumbnail and the file's row; the
 //   session gets the words and the saved paths (byte for byte in the
 //   project's .inbox); from its transcript, the hub's thumbnail and row;
-//   nothing cut at 412 and 360.
+//   nothing cut at 412 and 360;
+// - the box: one line empty; typed words wrap and show whole (2 lines and
+//   more), the box growing to four lines then scrolling inside; Send and
+//   the photo button where they were; at 360 and 412, with files picked
+//   and without.
 //
 //   node tools/desk-chat-check.mjs [OUT]      on its own board
 //   chatChecks({...}) from desk-web-check.mjs  at its end, on its board
@@ -53,6 +57,19 @@ async function until(fn, ms = 15000, every = 150) {
 }
 
 const PROJECT = 'reel-maker';
+
+// The chat's box as typed in (the attach picture A: the words wrap in the box): its words' lines, whether they all
+// show (no scroll inside, nothing past its sides), and Send and the photo button where they sit, at the box's foot.
+const wrapLook = (p) => p.evaluate(() => {
+  const ta = document.querySelector('#dk-ch-foot textarea[name=say]'), box = document.querySelector('#dk-ch-foot .ch-box'), send = document.querySelector('#dk-ch-foot .dk-say button'), cam = document.querySelector('#dk-ch-foot .ch-attach');
+  if (!ta || !box || !send || !cam) return null;
+  const t = ta.getBoundingClientRect(), b = box.getBoundingClientRect(), s = send.getBoundingClientRect(), c = cam.getBoundingClientRect();
+  return { lines: Math.round((ta.clientHeight - 14) / 22), h: Math.round(t.height), sh: ta.scrollHeight, ch: ta.clientHeight, sw: ta.scrollWidth, cw: ta.clientWidth, taRight: Math.round(t.right), sendLeft: Math.round(s.left), sendRight: Math.round(s.right), sendBottom: Math.round(s.bottom), boxRight: Math.round(b.right), boxBottom: Math.round(b.bottom), camLeft: Math.round(c.left), camRight: Math.round(c.right), camBottom: Math.round(c.bottom), W: document.documentElement.clientWidth };
+});
+// Placed as before: Send inside the box at its right foot, the 46 px photo button beside the box, both at its foot.
+const placedOk = (w) => !!w && w.taRight <= w.sendLeft && w.sendRight <= w.boxRight && w.boxBottom - w.sendBottom >= 4 && w.boxBottom - w.sendBottom <= 8 && w.camLeft >= w.boxRight + 6 && w.camRight <= w.W - 8 && Math.abs(w.camBottom - w.boxBottom) <= 1;
+// Whole: `n` lines or more, every word showing (no scroll inside the box, nothing past its sides).
+const wrapOk = (w, n) => !!w && w.lines >= n && w.lines <= 4 && w.sh <= w.ch + 1 && w.sw <= w.cw + 1 && placedOk(w);
 
 /**
  * reel-maker's turn, as Claude Code writes one: start(text) its prompt
@@ -161,11 +178,31 @@ export async function chatChecks({ board, ctx, url, check, shot }) {
   const fitOk = (f) => !!f && f.scroll <= f.W && !f.bad.length;
   const typed = () => board.typed()[PROJECT].sent;
 
+  // ---- The box: the words wrap and the box grows with them, one line to four, then they scroll in it; Send and the
+  // photo button stay where they were. At 360, no file picked.
+  {
+    const { c: cx, p: px } = await open(360, 780);
+    const one = await wrapLook(px);
+    check('box_one_line_when_empty_360', !!one && one.lines === 1 && one.h === 36 && placedOk(one), JSON.stringify(one));
+    await px.tap('#dk-ch-foot textarea[name=say]');
+    await px.keyboard.type('Make the titles fit on a phone, then show me the opening again');
+    const w2 = await wrapLook(px);
+    check('box_words_wrap_whole_360', wrapOk(w2, 2), JSON.stringify(w2));
+    await shot(px, 'box-360-dark-words-wrap');
+    await px.keyboard.type(' and after that cut the ending so the contact line holds for three seconds, then check it at 360 and at 412 on both themes');
+    const w5 = await wrapLook(px);
+    check('box_long_words_four_lines_then_scroll_360', !!w5 && w5.ch === 102 && w5.lines === 4 && w5.sh > w5.ch && w5.sw <= w5.cw + 1 && placedOk(w5), JSON.stringify(w5));
+    await shot(px, 'box-360-dark-long-words');
+    await cx.close();
+  }
+
   const { c, p } = await open(412, 915);
   // ---- Send: his words and the bubble under them within 1 s.
   const ASK1 = 'Make the titles fit on a phone, then show me the opening again';
-  await p.tap('#dk-ch-foot input');
+  await p.tap('#dk-ch-foot textarea');
   await p.keyboard.type(ASK1);
+  const wa = await wrapLook(p);
+  check('box_words_wrap_whole_412', wrapOk(wa, 2), JSON.stringify(wa));
   const t0 = Date.now();
   await p.keyboard.press('Enter');
   const b0 = await until(() => bubble(p), 1000, 20);
@@ -223,7 +260,7 @@ export async function chatChecks({ board, ctx, url, check, shot }) {
 
   // ---- A turn that ends with no reply: the bubble goes.
   const ASK2 = 'Check the 360 width too';
-  await p.tap('#dk-ch-foot input');
+  await p.tap('#dk-ch-foot textarea');
   await p.keyboard.type(ASK2);
   await p.keyboard.press('Enter');
   const b2 = await until(() => bubble(p), 1000, 20);
@@ -256,7 +293,7 @@ export async function chatChecks({ board, ctx, url, check, shot }) {
     await px.evaluate((k) => { const b = document.createElement('button'); b.dataset.dk = 'chat'; b.dataset.dkKey = `s:${k}`; document.getElementById('dk').appendChild(b); b.click(); }, key);
     await until(() => px.evaluate(() => /cannot be read/.test(document.getElementById('dk-ch').innerText)), 8000);
     const ASK3 = 'And the 9:16 crop';
-    await px.tap('#dk-ch-foot input');
+    await px.tap('#dk-ch-foot textarea');
     await px.keyboard.type(ASK3);
     await px.keyboard.press('Enter');
     const u0 = await until(() => bubble(px), 1000, 20);
@@ -319,21 +356,25 @@ async function attachChecks({ board, check, shot, open, turn, key, fit, fitOk })
   const left = await until(() => p.evaluate(() => { const k = [...document.querySelectorAll('#dk-ch-picks .ch-pk')]; return k.length === 2 ? k.map((x) => x.innerText || x.querySelector('img').alt) : null; }), 3000);
   check('attach_remove_takes_one_off', !!left && left[0] === 'title-on-phone.png' && /titles\.pdf/.test(left[1]), JSON.stringify(left));
   const WORDS = 'The title runs off the edge on the phone, see the screenshot';
-  await p.tap('#dk-ch-foot input[name=say]');
+  await p.tap('#dk-ch-foot textarea[name=say]');
   await p.keyboard.type(WORDS);
   const look = await p.evaluate(() => { const b = document.querySelector('#dk-ch-foot .dk-say button'); return { blue: getComputedStyle(b).backgroundColor, picks: document.getElementById('dk-ch-picks').getBoundingClientRect().height }; });
   const f0 = await fit(p);
   check('attach_picked_nothing_cut_412', fitOk(f0) && look.picks > 60, JSON.stringify({ f0, look }));
+  const wp = await wrapLook(p);
+  check('box_words_wrap_whole_with_files_412', wrapOk(wp, 2), JSON.stringify(wp));
   await shot(p, 'attach-412-dark-picked');
   {
     // The same box at 360, light.
     const { c: cx, p: px } = await open(360, 780, 'light');
     await px.setInputFiles('#dk-ch-foot input[data-ch-attach]', [{ name: 'title-on-phone.png', mimeType: 'image/png', buffer: PIC }, { name: 'a-long-file-name-for-the-titles-of-the-reel.pdf', mimeType: 'application/pdf', buffer: PDF }]);
     await until(() => px.evaluate(() => document.querySelectorAll('#dk-ch-picks .ch-pk:not(.saving)').length === 2), 8000);
-    await px.tap('#dk-ch-foot input[name=say]');
+    await px.tap('#dk-ch-foot textarea[name=say]');
     await px.keyboard.type(WORDS);
     const fx = await fit(px);
     check('attach_picked_nothing_cut_360_light', fitOk(fx), JSON.stringify(fx));
+    const wx = await wrapLook(px);
+    check('box_words_wrap_whole_with_files_360_light', wrapOk(wx, 2), JSON.stringify(wx));
     await shot(px, 'attach-360-light-picked');
     await cx.close();
   }

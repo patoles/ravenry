@@ -3068,7 +3068,7 @@ function deskGrowOne(ta) {
   ta.style.height = 'auto';
   ta.style.height = Math.min(ta.scrollHeight, DK_SAY_MAX) + 'px';
 }
-function deskGrow() { for (const ta of document.querySelectorAll('#dk .dk-card .dk-say textarea')) deskGrowOne(ta); }
+function deskGrow() { for (const ta of document.querySelectorAll('#dk .dk-card .dk-say textarea, #dk-ch-foot .dk-say textarea')) deskGrowOne(ta); }
 
 // The count chips stay at the top while the list scrolls; a section or a card lands just under them.
 function deskScrollTo(el) {
@@ -3477,7 +3477,7 @@ function renderChatCompose(c) {
   const f = $('#dk-ch-foot');
   const picks = c.picks || [];
   if (f && (!f.querySelector('.ch-compose') || !f.contains(document.activeElement))) {
-    setHtml('dk-ch-foot', `<div class="ch-compose"><div class="ch-box"><div class="ch-picks" id="dk-ch-picks"></div><form class="dk-say" data-dk-form="chat" data-dk-key="chat"><input type="text" name="say" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}" value="${esc(dk.drafts.chat || '')}"${busy ? ' disabled' : ''}><button type="submit" aria-label="${esc(S('desk.draftSend'))}"${busy ? ' disabled' : ''}>${DI.send}</button></form></div><label class="ch-attach">${DI.camera}<input type="file" multiple data-ch-attach aria-label="${esc(S('desk.chatAddFile'))}"></label></div>`);
+    setHtml('dk-ch-foot', `<div class="ch-compose"><div class="ch-box"><div class="ch-picks" id="dk-ch-picks"></div><form class="dk-say" data-dk-form="chat" data-dk-key="chat"><textarea name="say" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${busy ? ' disabled' : ''}>${esc(dk.drafts.chat || '')}</textarea><button type="submit" aria-label="${esc(S('desk.draftSend'))}"${busy ? ' disabled' : ''}>${DI.send}</button></form></div><label class="ch-attach">${DI.camera}<input type="file" multiple data-ch-attach aria-label="${esc(S('desk.chatAddFile'))}"></label></div>`);
   }
   const box = $('#dk-ch-picks');
   if (box) {
@@ -3490,6 +3490,9 @@ function renderChatCompose(c) {
   }
   const form = f && f.querySelector('form.dk-say');
   if (form) form.classList.toggle('has', !!(String(dk.drafts.chat || '').trim() || picks.length));
+  // The words wrap and the box grows with them, one line to four, then they scroll in it (the attach picture A).
+  const ta = form && form.querySelector('textarea');
+  if (ta) deskGrowOne(ta);
 }
 // Picked in the chat: each file saved at once through the composer's route (POST /api/inbox/<project>, the proof
 // note's), shown over the words while it saves; Send waits for them and sends the saved paths with the words.
@@ -3539,8 +3542,8 @@ async function deskChatSend(text) {
   c.picks = [];
   c.wait = wait;
   delete dk.drafts.chat;
-  const input = $('#dk-ch-foot input');
-  if (input) input.value = '';
+  const input = $('#dk-ch-foot textarea');
+  if (input) { input.value = ''; deskGrowOne(input); }
   renderDeskChat();
   requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
   try {
@@ -3555,7 +3558,7 @@ async function deskChatSend(text) {
     if (c.wait === wait) c.wait = null;
     // Refused: the words and the files go back in the box.
     if (dk.chat === c) {
-      if (!(input && input.value)) { dk.drafts.chat = text; if (input) input.value = text; }
+      if (!(input && input.value)) { dk.drafts.chat = text; if (input) { input.value = text; deskGrowOne(input); } }
       c.picks = [...picks.filter((p) => p.path), ...(c.picks || [])];
     }
   } finally { dk.busy.delete('chat'); }
@@ -4183,14 +4186,18 @@ document.addEventListener('input', (e) => {
     if (enter) { deskSubmit(f); return; }
   }
   dk.drafts[f.dataset.dkKey] = e.target.value;
+  // The chat's box grows over the chat's end: the newest words stay in view over it.
+  const chatFoot = f.dataset.dkForm === 'chat' && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40;
+  const was = ta ? ta.offsetHeight : 0;
   if (ta) { deskGrowOne(ta); f.classList.toggle('has', !!ta.value.trim()); }
   if (f.dataset.dkForm === 'chat') f.classList.toggle('has', !!(e.target.value.trim() || (dk.chat && (dk.chat.picks || []).length)));
+  if (chatFoot && ta && ta.offsetHeight !== was) window.scrollTo(0, document.documentElement.scrollHeight);
 });
 // Enter in a card's box sends what it holds (enterkeyhint="send"), unless a word is still being composed.
 function deskSubmit(f) { if (f.requestSubmit) f.requestSubmit(); else deskSay(f); }
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.target.tagName !== 'TEXTAREA') return;
-  const f = e.target.closest('#dk [data-dk-form]');
+  const f = e.target.closest('#dk [data-dk-form], #dk-ch-foot [data-dk-form]');
   if (!f) return;
   e.preventDefault();
   deskSubmit(f);
