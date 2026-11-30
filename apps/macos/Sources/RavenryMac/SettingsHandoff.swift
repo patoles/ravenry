@@ -269,13 +269,15 @@ extension SettingsWindow {
         let cardsBox = CheckRow(t("wc.label"), on: cards) { [weak self] v in self?.assistantChange(["workerCards": ["claude": v]], foot: "saved-cards") }
         controls["ho:cards"] = cardsBox
         out.append(row(t("wc.section"), [cardsBox], hint: cards ? t("wc.onHint") : t("wc.offHint")))
-        // "Codex workers run on cards" (phase 3 step 4), beside Claude Code's: off until the person turns it on; with no
-        // Codex on this Mac it stays off and says so.
-        let codexOn = (a["workerCards"] as? [String: Any])?["codex"] as? Bool ?? false
-        let codexHere = ((a["installed"] as? [String: Any])?["codex"] as? Bool) ?? true
-        let codexBox = CheckRow(t("wc.codexLabel"), on: codexOn, enabled: codexHere || codexOn) { [weak self] v in self?.assistantChange(["workerCards": ["codex": v]], foot: "saved-cards") }
-        controls["ho:cards:codex"] = codexBox
-        out.append(row("", [codexBox], hint: !codexHere && !codexOn ? t("wc.notInstalled", ["name": "Codex"]) : codexOn ? t("wc.onHint") : t("wc.offHint"), join: true))
+        // "Codex workers run on cards" (phase 3 step 4), "OpenCode workers ..." and "Antigravity CLI workers ..." (step 5),
+        // under Claude Code's: each off until the person turns it on; one not on this Mac stays off and says so.
+        for (kind, label, name) in [("codex", "wc.codexLabel", "Codex"), ("opencode", "wc.opencodeLabel", "OpenCode"), ("antigravity", "wc.antigravityLabel", "Antigravity CLI")] {
+            let on = (a["workerCards"] as? [String: Any])?[kind] as? Bool ?? false
+            let here = ((a["installed"] as? [String: Any])?[kind] as? Bool) ?? true
+            let box = CheckRow(t(label), on: on, enabled: here || on) { [weak self] v in self?.assistantChange(["workerCards": [kind: v]], foot: "saved-cards") }
+            controls["ho:cards:\(kind)"] = box
+            out.append(row("", [box], hint: !here && !on ? t("wc.notInstalled", ["name": name]) : on ? t("wc.onHint") : t("wc.offHint"), join: true))
+        }
         out.append(rootRow())
         out += repeatsRows()
 
