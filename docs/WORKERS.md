@@ -536,6 +536,91 @@ Left for step 3 and later: every other hub line through `deliver()`; the
 Mac's Trace A; options with previews as a pick card; a reboot told apart
 from a pane closed; the switch; Codex, OpenCode and Antigravity CLI.
 
+## Step 3, as built (2026-11-30)
+
+What step 3 is now, where it differs from the plan above, and why. The
+pictures: card A, permission A, steer A and trace A (the Mac's half now).
+
+- **One delivery path.** Every line the hub gives a session goes through
+  `workers.deliver(surfaceId, text, { kind, type })`: a worker on cards gets
+  it through its stream; any other session, or a worker whose terminal is
+  open, has it typed by `type()`, the caller's typing as today, its answer
+  returned unchanged for a session that was never a worker. The kinds
+  (`workers.KINDS`): the person's words, an answer nobody waited on, the
+  checker's line (its rounds and the person's notes), the hand-off request,
+  a plan's words (start, answer, pause, stop, resume), Talk's Start it, a
+  review note, a page's button, a filmstrip, where its checks are, and a
+  reply to a program (never a worker, so always typed). sendMessage's typed
+  path is `typeInto` in server/index.mjs, unchanged. A menu pick and a
+  page's prefill are not lines: a worker on cards refuses them, as before.
+  Each line is logged with its kind and its path (`deliver: checker to
+  ravenry:p... through its stream`).
+- **A piece of work started on cards stays on cards.** `deliverToWork`
+  sends a plan's words, Talk's Start it and the checker's line to its
+  worker whether its runner runs, died, or stopped with the Mac (started
+  again first, the line its first words), whatever the setting says now.
+- **The setting** is `workerCards: { claude }` in the assistant settings
+  (`POST /api/settings/assistant`, the person's), off until the person turns
+  it on: on the Mac in Settings, Hand-off, New sessions ("Workers: Claude
+  Code workers run on cards"), on the phone in Settings, Assistant. On, new
+  work from the Desk (New work, in its own worktree when it gets one),
+  Talk's Start it and a plan's start starts a worker on cards
+  (`startOnCards`) for a project that would start Claude Code, on this Mac;
+  New session never does. Off, every start is today's.
+- **The hand-off on cards.** Its pane's Stop hook stands down (the runner
+  gives its print-mode claude `RAVENRY_TRANSPORT=stream`, the standalone
+  hook returns at once, the daemon's hook decider skips a pane on cards). At
+  the end of each of its turns the hub runs the Stop hook's own decision
+  (`decideStop`, on its session, transcript, folder and last words) and
+  sends its request as a turn of its own (`fresh`: never steered into a
+  running turn), and sees the hand-off written there too. Hand off now
+  sends the same request at once when it is at rest. The fresh session is a
+  worker on cards on the same piece of work (`replaces` the old one, which
+  is over for the board at once); once the fresh one took its first turn,
+  the old one's pane is closed.
+- **A question whose options have previews** (AskUserQuestion's `preview`)
+  is a pick card held by the hub, its own lead as the ask card's: each option
+  a variant, the picture or page its preview names when it is a path on this
+  Mac, else a page of its words (`previews/<card>-<n>.html` in the worker's
+  folder, drawn as a pick draws a page). Picked (with or without a note) or
+  answered in words, it goes back as its terminal takes it.
+- **The Mac's Trace** (trace A): on the Desk, the folded Trace bar pressed
+  with a piece of work on cards selected opens in place: its head (Trace,
+  the pieces of work running as tabs, "cards drive", Open in terminal, Hide),
+  what it did this turn on the left (its calls with your answers among them,
+  "Asked: ... you allowed", "You steered: ..."), its live log on the right
+  (the time, You, Run, Read, Said, Asks, a run's output under it in green or
+  red, the call running lit with its seconds). Both from trace.jsonl
+  (`/api/desk/trace`: `turn`, `turnCalls`, `log`), read every 1.5 s while it
+  shows. A terminal session's Trace is today's.
+- **A reboot is told from a closed pane.** The runner says who ended it
+  (`endedBy` in status.json): `closed` when its pane's SIGHUP came with its
+  daemon still answering (the person closed it), `system` on a SIGTERM first
+  or a SIGHUP with its daemon's socket gone (ravenryd closes it before its
+  panes: a reboot, a logout, ravenryd quitting). A worker the Mac ended is
+  not ended for the board: its piece of work says "It stopped with the Mac.
+  It goes on when Ravenry starts again, or when you write to it.", and it
+  starts again on its session (told first when it was mid-turn) once a
+  ravenryd started after it ended answers. One whose pane was closed is
+  ended, as before.
+- **Tests:** `hub/tools/worker-test.mjs` (deliver() for every kind on both
+  paths, the setting both ways from a plan start, a preview pick, the Trace's
+  log, the hand-off on cards, a reboot then a closed pane, and the checker
+  end to end against a worker on cards: it fails, its line goes back through
+  the stream, the worker fixes and commits, the checker proves it),
+  `apps/phone/tools/worker-web-check.mjs` (the preview pick, the setting),
+  `apps/macos/scripts/workercheck.mjs` (the Mac's Trace, the preview pick,
+  the setting). The stand-in claude gained a question with previews, a
+  checker fix, a hand-off and a turn with a permission and a slow run.
+
+Left for step 4 and later: Codex on app-server (approvals with Allow for
+this session, requestUserInput with secrets, `turn/steer`,
+`turn/interrupt`, `thread/resume`, its rate limits, the takeover with
+`codex --no-daemon resume`, its setting); OpenCode and Antigravity CLI;
+failure handling (step 6: the stuck watchdog, the usage window, the quota and
+sign-in calls, the stream-changed fallback); Move to cards for a session
+started as a TUI.
+
 ## Files
 
 - `hub/server/workerrun.mjs` (new): the runner, one transport module per
