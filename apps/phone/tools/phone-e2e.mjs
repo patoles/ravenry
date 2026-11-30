@@ -333,7 +333,7 @@ try {
       await sleep(800);
       adb('shell', 'input', 'swipe', '540', '2000', '540', '600', '300');
       await sleep(1500);
-      const icon = find((n) => n.text === 'Ravenry' && n.pkg !== APP);
+      const icon = await until(() => find((n) => n.text === 'Ravenry' && n.pkg !== APP), 10000, 800); // a busy emulator opens its app list late
       if (!icon) throw new Error('the launcher shows no Ravenry');
       adb('logcat', '-c');
       try { adb('shell', 'dumpsys', 'gfxinfo', APP, 'reset'); } catch { /* not running */ }
@@ -699,10 +699,10 @@ try {
     if (!keepLog) adb('logcat', '-c');
     const vid = path.join(OUT, `${name}.webm`);
     try { fs.rmSync(vid); } catch { /* none */ }
-    adb('emu', 'screenrecord', 'start', '--time-limit', '10', '--fps', '60', vid);
-    await sleep(700);
+    adb('emu', 'screenrecord', 'start', '--time-limit', '14', '--fps', '60', vid);
+    await sleep(1500);
     await go();
-    await sleep(8800);
+    await sleep(12000);
     try { adb('emu', 'screenrecord', 'stop'); } catch { /* done */ }
     await until(() => { try { return fs.statSync(vid).size > 0 && execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', vid], { encoding: 'utf8' }).trim() ? 1 : null; } catch { return null; } }, 10000, 500);
     await sleep(800);
@@ -712,7 +712,9 @@ try {
     // The tap: the first frame that moves well off the screen before (the launch's animation; not a ripple or a blink).
     let tapI = 1; while (tapI < f.length && fdiff(f[tapI], f[0]) < 4) tapI++;
     const last = f[f.length - 1];
-    let settled = f.length - 1; while (settled > tapI && fdiff(f[settled - 1], last) < 2.5) settled--;
+    // The board: the film's last picture when it is not the hold (one colour at its corners), and from where the film stays on it.
+    let settled = f.length;
+    if (plain(last, win) === null) { settled = f.length - 1; while (settled > tapI && fdiff(f[settled - 1], last) < 2.5) settled--; }
     // After the first thing drawn, a frame not one colour at its corners is the app's (A: the board washing in), no longer the launcher.
     let seen = false;
     const kindOf = (i) => { if (i >= settled) return 'B'; const c = plain(f[i], win); const k = c === null ? (seen ? 'A' : 'L') : drawn(f[i], c) ? 'R' : '.'; if (k === 'R') seen = true; return k; };
@@ -720,11 +722,14 @@ try {
     const first = kinds.findIndex((k) => k === 'R' || k === 'B');
     // The longest run of frames with nothing but the window's colour (or black) on the whole screen.
     let blank = 0, run = 0; for (const k of kinds) { run = k === '.' ? run + 1 : 0; blank = Math.max(blank, run); }
-    let strip = ''; for (let i = 0; i < Math.min(kinds.length, 8 * 60); i += 15) strip += kinds[i];
+    let strip = ''; for (let i = 0; i < Math.min(kinds.length, 12 * 60); i += 15) strip += kinds[i];
     const sheet = path.join(OUT, `${name}.png`);
     try { execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', (tapI / 60).toFixed(3), '-i', vid, '-t', '8', '-vf', 'fps=4,scale=180:-1,tile=8x4:padding=4', '-frames:v', '1', sheet]); } catch { /* said below */ }
     const lines = log.split('\n').filter((l) => /RavenryInk|Ravenry +\(|Ravenry\(|Displayed dev\.ravenry/.test(l)).map((l) => l.replace(/^\d+-\d+ (\S+) \w\/(\w+)\(\s*\d+\): /, '$1 $2: '));
-    const r = { name, firstMs: first < 0 ? null : msOf60(first), boardMs: msOf60(settled - tapI), blankMs: msOf60(blank), sawHold: kinds.slice(0, Math.max(0, settled - tapI)).includes('R'), strip, log: lines };
+    // A film that did not start well before the tap (a busy emulator starts its recording late), or a broken one, is no measure.
+    const valid = tapI >= 20 && f.length - tapI >= 6 * 60;
+    const r = { name, valid, firstMs: first < 0 ? null : msOf60(first), boardMs: settled >= f.length ? null : msOf60(settled - tapI), blankMs: msOf60(blank), sawHold: kinds.slice(0, Math.max(0, settled - tapI)).includes('R'), strip, log: lines };
+    if (!valid) console.log(`${name}: no measure (the tap ${tapI} frames into a film of ${f.length})`);
     console.log(`${name}: something drawn ${r.firstMs} ms after the tap, the board settled at ${r.boardMs} ms, the longest blank ${r.blankMs} ms; every 250 ms ${strip}`);
     for (const l of lines) console.log(`    ${l}`);
     return r;
@@ -741,7 +746,7 @@ try {
     for (const theme of themes) {
       adb('shell', 'cmd', 'uimode', 'night', theme === 'dark' ? 'yes' : 'no');
       await sleep(2000);
-      for (const kind of kinds) {
+      for (const kind of kinds) for (let attempt = 0; attempt < 2; attempt++) {
         // The app in front, on its home, settled; then into the background (or ended) as the kind says.
         toFront();
         await sleep(6000);
@@ -757,13 +762,15 @@ try {
         await sleep(1500);
         adb('shell', 'input', 'swipe', '540', '2000', '540', '600', '300');
         await sleep(2500);
-        const icon = find((n) => n.text === 'Ravenry' && n.pkg !== APP);
+        const icon = await until(() => find((n) => n.text === 'Ravenry' && n.pkg !== APP), 10000, 800); // a busy emulator opens its app list late
         if (!icon) throw new Error('the launcher shows no Ravenry');
         await sleep(800);
         const r = await filmed(`first-frame-${theme}-${kind}`, theme, () => tap(icon));
+        if (!r.valid && attempt === 0) continue;
         out.push({ kind, theme, ...r });
         const what = { install: 'the first start after an install over the app (the GPU\'s shaders gone, as after an update)', killed: 'a cold start after the process ended in the background', 'force-stop': 'a cold start after a force-stop', warm: 'a warm start (the app in the background)' }[kind];
-        check(r.firstMs !== null && r.firstMs <= 1000, `${theme}, ${what}: the first frame with more than the window's colour within 1 s of the tap`, `${r.firstMs} ms, the board settled at ${r.boardMs} ms; every 250 ms ${r.strip}`);
+        check(r.valid && r.firstMs !== null && r.firstMs <= 1000, `${theme}, ${what}: the first frame with more than the window's colour within 1 s of the tap`, `${r.firstMs} ms, the board settled at ${r.boardMs} ms; every 250 ms ${r.strip}`);
+        break;
       }
     }
     adb('shell', 'cmd', 'uimode', 'night', 'yes');
@@ -778,7 +785,7 @@ try {
   async function rendererSection(themes = ['dark', 'light']) {
     // The renderers of this app: the WebView's sandboxed processes running for its uid (Android's "u0a192i6": the app's u0a192, isolated).
     const renderers = () => {
-      const app = adb('shell', 'pidof', APP).trim();
+      let app = ''; try { app = adb('shell', 'pidof', APP).trim(); } catch { /* not running */ }
       const user = app ? adb('shell', 'ps', '-o', 'USER=', '-p', app).trim().replace('_', '') : '';
       if (!user) return [];
       const d = adb('shell', 'dumpsys', 'activity', 'processes');
@@ -790,7 +797,7 @@ try {
       await sleep(2000);
       // running: the app's process runs on while its renderer ends (it hears of it at once, in the background);
       // frozen: Android's freezer holds the app's process meanwhile (a phone's, for an app in the background), so it hears of it only as it comes back.
-      for (const how of ['running', 'frozen']) {
+      for (const how of ['running', 'frozen']) for (let attempt = 0; attempt < 2; attempt++) {
         toFront();
         await sleep(7000);
         adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
@@ -799,16 +806,20 @@ try {
         adb('logcat', '-c');
         if (how === 'frozen') { adb('shell', 'am', 'freeze', '--sticky', APP); await sleep(500); }
         const gone = renderers();
+        // Android's freezer may end a frozen app outright (binder calls to it while frozen): no renderer of a live app to end, so again.
+        if (!gone.length && attempt === 0) { try { adb('shell', 'am', 'unfreeze', '--sticky', APP); } catch { /* gone */ } continue; }
         for (const pid of gone) killPid(pid);
         await sleep(2500);
         const left = renderers().filter((p) => gone.includes(p));
         // Back as the connection's notification brings it (its PendingIntent: the activity, no flags of its own).
         const r = await filmed(`renderer-gone-${theme}-${how}`, theme, async () => { adb('shell', `${how === 'frozen' ? `am unfreeze --sticky ${APP}; ` : ''}am start -n ${APP}/.MainActivity`); }, { keepLog: true });
-        const same = adb('shell', 'pidof', APP).trim() === app;
+        if (!r.valid && attempt === 0) continue;
+        let same = false; try { same = adb('shell', 'pidof', APP).trim() === app; } catch { /* gone */ }
         const ready = r.log.some((l) => /board ready|exit done|the board as it is/.test(l));
         out.push({ theme, how, ...r });
         check(gone.length > 0 && left.length === 0 && same, `${theme}, ${how}: the board's renderer ended in the background, the app's process alive`, `renderer ${gone.join(',') || 'not found'} ended, the app ${app} ${same ? 'the same' : 'not the same'} after`);
-        check(r.blankMs <= 500 && r.sawHold && ready, `${theme}, ${how}: back from the notification, no blank window over 0.5 s, the launch's hold, then the board`, `the longest blank ${r.blankMs} ms, the hold ${r.sawHold ? 'seen' : 'never seen'}, something drawn ${r.firstMs} ms after, the board settled at ${r.boardMs} ms; every 250 ms ${r.strip}`);
+        check(r.valid && r.blankMs <= 500 && r.sawHold && ready, `${theme}, ${how}: back from the notification, no blank window over 0.5 s, the launch's hold, then the board`, `the longest blank ${r.blankMs} ms, the hold ${r.sawHold ? 'seen' : 'never seen'}, something drawn ${r.firstMs} ms after, the board settled at ${r.boardMs} ms; every 250 ms ${r.strip}`);
+        break;
       }
     }
     adb('shell', 'cmd', 'uimode', 'night', 'yes');

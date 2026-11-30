@@ -276,19 +276,13 @@ class MainActivity : FragmentActivity() {
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                // The page is gone with its renderer (Android ended it in the background, or it crashed): the activity
-                // again, whose warm start holds the still mark until the board has drawn. Heard as the app comes back
-                // (its process was frozen meanwhile), this window would show the page that is gone until then: the
-                // hold over it first, the same still mark in the same place.
-                Log.i(InkLaunch.TAG, "the board's renderer is gone (${if (detail.didCrash()) "it crashed" else "Android ended it"}): the activity again")
+                Log.i(InkLaunch.TAG, "the board's renderer is gone (${if (detail.didCrash()) "it crashed" else "Android ended it"})${if (stopped) ", in the background: the activity again on the way back" else ""}")
                 if (isFinishing || isDestroyed) return true
-                if (!stopped && ink?.holding != true) ink = InkLaunch.cover(this@MainActivity, web, retry = { conn.reconnect() }, why = { Hub.get(this@MainActivity)?.let { reachOf(it.allHosts, null).words } ?: getString(R.string.mac_no_answer) }, pairAgain = { pairAgain() }, macUp = { conn.state == "up" })
-                // The way back's wait for a frame ends here: the hold is what to draw now.
-                if (!stopped) openGate?.invoke()
-                var again = false
-                val go = Runnable { if (!again && !isFinishing && !isDestroyed) { again = true; recreate() } }
-                // Once the hold has drawn (two frames), or at once in the background (no frames there).
-                if (stopped) go.run() else { box.postOnAnimation { box.postOnAnimation(go) }; main.postDelayed(go, 150) }
+                // In the background: nothing now. Rebuilt there, the activity has no picture of itself for Android to
+                // show on the way back, which then shows its splash (the window's colour alone) until the new one has
+                // drawn: 1.75 s of it on the emulator. Kept, Android shows its last picture, then the hold (onStart).
+                if (stopped) { boardGone = true; return true }
+                renewBoard()
                 return true
             }
         }
@@ -374,8 +368,29 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         if (::web.isInitialized && !demo) conn.start()
-        if (stopped && ::web.isInitialized && !demo) guardReturn()
+        val back = stopped
         stopped = false
+        if (boardGone) { boardGone = false; renewBoard() }
+        else if (back && ::web.isInitialized && !demo) guardReturn()
+    }
+
+    /** The board's renderer ended while the app was in the background: the board is renewed on the way back. */
+    private var boardGone = false
+
+    /**
+     * The board's page is gone with its renderer (Android ended it, or it crashed): the hold over this window
+     * first, the same still mark in the same place (and the way back's wait for a frame let go: the hold is what
+     * to draw), then the activity again once the hold has drawn, whose warm start holds the still mark from its
+     * first frame until the board has drawn.
+     */
+    private fun renewBoard() {
+        if (isFinishing || isDestroyed) return
+        if (ink?.holding != true) ink = InkLaunch.cover(this, web, retry = { conn.reconnect() }, why = { Hub.get(this)?.let { reachOf(it.allHosts, null).words } ?: getString(R.string.mac_no_answer) }, pairAgain = { pairAgain() }, macUp = { conn.state == "up" })
+        openGate?.invoke()
+        var again = false
+        val go = Runnable { if (!again && !isFinishing && !isDestroyed) { again = true; recreate() } }
+        box.postOnAnimation { box.postOnAnimation(go) }
+        main.postDelayed(go, 150)
     }
 
     /** Stopped since its last start: the next start is a way back (from the launcher, the recents, a notification). */

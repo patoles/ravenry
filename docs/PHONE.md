@@ -736,7 +736,11 @@ it, until a new renderer had loaded the board. Now, on Android:
   loaded again.
 - A renderer that is gone (`onRenderProcessGone`) puts the hold over the
   window first, then rebuilds the activity, whose warm start holds the same
-  still mark from its first frame.
+  still mark from its first frame. Heard in the background, it waits for the
+  way back: an activity rebuilt in the background has no picture of itself
+  for Android to show, so Android showed its splash (the window's colour
+  alone) until the new one drew, 1.75 s of it on the emulator; kept, Android
+  shows the app's last picture, then the hold.
 - Any hold (the launch's, a warm start's, a way back's) goes only once the
   WebView has the board's frame to draw, not on the page's word alone (a new
   WebView composited its first frame 1.6 s after the page said its bar drew:
