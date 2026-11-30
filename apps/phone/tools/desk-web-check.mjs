@@ -124,6 +124,9 @@
 //   by-hand call's note, its words and its photo button on one centre, the note as tall as the button and in the
 //   middle of its row; the planning conversation's box, its words, the clip and the mic on one centre at one line,
 //   the clip and Send level with its last line as it grows; at 412 and 360, dark and light;
+// - the words arriving late (GET /api/strings held 4 s): once they are in, no key of theirs shows on the Desk, Talk,
+//   a chat, a proof's page or the New session sheet ("ptalk.placeholder" stayed in Talk's box, drawn once before
+//   they came); Talk's box and the chat's, redrawn with them, keep the words typed in them, the focus and the caret;
 // - a proof tile's words whole at 412 and 360 (reported: "NOT CHE...", "PICTU..." beside its tick, "droppe / d"): its
 //   kind and its big words, on the Desk's own tiles (the Ready card, Being checked, a dropped one, a worktree's), a
 //   call band's kind, and every kind with every state a tile can say in a Ready card's strips and on its proof's
@@ -1484,6 +1487,97 @@ try {
   // unproven with why, a call; off again from Settings.
   {
     const { c, p: pc } = await opened(412, 915);
+  // ---------------------------------------------------------------- The words arriving late
+  // GET /api/strings held 4 s: what a page drew before they came said their keys; a part drawn once and kept (Talk's
+  // box, the chat's box, the New session sheet) kept them ("ptalk.placeholder" in Talk's box). Once they are in, no
+  // key of theirs shows, in words or in a placeholder, label, title or alt of what is on screen; Talk's box keeps
+  // what was typed in it, its focus and its caret.
+  {
+    const KEYS = /\b(?:psess|pstart|desk|pdesk|ptrace|plive|ck|talk|ptalk)\.[a-z][A-Za-z0-9]*\b/;
+    // What shows: a page under another (the Desk under a chat, hidden) is drawn again when it shows.
+    const rawKeys = (pg) => pg.evaluate((src) => {
+      const re = new RegExp(src);
+      const shows = (el) => !el.closest('[hidden]') && el.getClientRects().length > 0;
+      const out = [];
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (w.nextNode()) {
+        const n = w.currentNode, el = n.parentElement;
+        if (!el || /^(SCRIPT|STYLE)$/.test(el.tagName) || !shows(el)) continue;
+        const m = n.textContent.match(re);
+        if (m) out.push(`${el.id || el.className || el.tagName}: ${m[0]}`);
+      }
+      for (const e of document.querySelectorAll('[placeholder],[aria-label],[title],[alt]')) {
+        if (!shows(e)) continue;
+        for (const a of ['placeholder', 'aria-label', 'title', 'alt']) { const m = (e.getAttribute(a) || '').match(re); if (m) out.push(`${e.id || e.className || e.tagName} @${a}: ${m[0]}`); }
+      }
+      return out;
+    }, KEYS.source);
+    const late = async (name, hash, before) => {
+      const c = await ctx(412, 915);
+      const pg = await c.newPage();
+      pg.on('pageerror', (e) => check(`late_words_no_page_error_${name}`, false, e.message));
+      let held = 0;
+      await pg.route('**/api/strings*', async (r) => { held++; await sleep(4000); await r.continue(); });
+      const got = pg.waitForResponse((r) => /\/api\/strings/.test(r.url()), { timeout: 25000 });
+      await pg.goto(`${PH}/?k=${encodeURIComponent(KEY)}${hash}`);
+      const early = await before(pg).catch((e) => ({ error: e.message }));
+      await got;
+      await sleep(800);
+      return { c, pg, held, early, keys: await rawKeys(pg) };
+    };
+    const cardUp = (pg) => pg.waitForSelector('#dk .dk-card', { timeout: 15000 });
+    // The Desk.
+    {
+      const r = await late('desk', '#/desk', async (pg) => { await cardUp(pg); return (await rawKeys(pg)).length; });
+      check('late_words_desk_no_key', r.held === 1 && !r.keys.length, JSON.stringify({ early: r.early, keys: r.keys.slice(0, 8) }));
+      await r.c.close();
+    }
+    // Talk, typed in before they came.
+    {
+      const r = await late('talk', '#/desk/talk', async (pg) => {
+        await pg.waitForSelector('#tk-in', { timeout: 15000 });
+        await pg.tap('#tk-in');
+        await pg.keyboard.type('Hi there');
+        return pg.evaluate(() => document.getElementById('tk-in').placeholder);
+      });
+      const box = await r.pg.evaluate(() => { const i = document.getElementById('tk-in'); return i && { ph: i.placeholder, value: i.value, focused: document.activeElement === i, caret: i.selectionStart }; });
+      check('late_words_talk_box_reads_them', r.early === 'ptalk.placeholder' && !!box && box.ph === T('ptalk.placeholder') && !r.keys.length, JSON.stringify({ early: r.early, box, keys: r.keys.slice(0, 8) }));
+      check('late_words_talk_box_keeps_its_words_focus_caret', !!box && box.value === 'Hi there' && box.focused && box.caret === 8, JSON.stringify(box));
+      await shot(r.pg, 'late-words-412-talk');
+      await r.c.close();
+    }
+    // A chat, opened before they came.
+    {
+      const r = await late('chat', '#/desk', async (pg) => {
+        await cardUp(pg);
+        await pg.evaluate((k) => { const b = document.createElement('button'); b.dataset.dk = 'chat'; b.dataset.dkKey = `s:${k}`; b.dataset.dkLast = '1'; document.getElementById('dk').appendChild(b); b.click(); }, row('reel-maker').key);
+        await pg.waitForSelector('#dk-ch-foot textarea', { timeout: 15000 });
+        await pg.tap('#dk-ch-foot textarea');
+        await pg.keyboard.type('Hi there');
+        return pg.evaluate(() => document.querySelector('#dk-ch-foot textarea').placeholder);
+      });
+      const box = await r.pg.evaluate(() => { const i = document.querySelector('#dk-ch-foot textarea'); return i && { ph: i.placeholder, value: i.value, focused: document.activeElement === i, caret: i.selectionStart }; });
+      check('late_words_chat_box_reads_them_keeps_its_words', r.early === 'pdesk.sayToSession' && !!box && box.ph === T('pdesk.sayToSession') && box.value === 'Hi there' && box.focused && box.caret === 8 && !r.keys.length, JSON.stringify({ early: r.early, box, keys: r.keys.slice(0, 8) }));
+      await r.c.close();
+    }
+    // A proof's page.
+    {
+      const r = await late('proof', `#/desk/proof/${encodeURIComponent(readyWork.id)}/0`, async (pg) => { await pg.waitForSelector('#dk-pf .pf-note', { timeout: 15000 }); return (await rawKeys(pg)).length; });
+      check('late_words_proof_page_no_key', r.held === 1 && !r.keys.length, JSON.stringify({ early: r.early, keys: r.keys.slice(0, 8) }));
+      await r.c.close();
+    }
+    // The New session sheet, opened before they came.
+    {
+      const r = await late('start', '#/desk', async (pg) => {
+        await cardUp(pg);
+        await pg.evaluate(() => { const b = document.createElement('button'); b.dataset.act = 'ps-new'; b.dataset.pid = 'jump-game'; document.body.appendChild(b); b.click(); b.remove(); });
+        await pg.waitForSelector('#ps-go', { timeout: 15000 });
+        return pg.evaluate(() => [document.getElementById('modal-title').textContent, document.getElementById('ps-go').textContent]);
+      });
+      check('late_words_new_session_no_key', r.held === 1 && !r.keys.length, JSON.stringify({ early: r.early, keys: r.keys.slice(0, 8) }));
+      await r.c.close();
+    }
+  }
     const sync = (st0.works || []).find((w) => w.project === 'notes-app' && w.title === 'Sync settings across devices');
     const off = await pc.evaluate(() => ({ chip: !!document.querySelector('#dk .dk-chip.ck'), head: !!document.getElementById('dk-checking'), now: !!document.querySelector('#dk .dk-cknow') }));
     check('checker_off_draws_nothing', !!sync && !off.chip && !off.head && !off.now, JSON.stringify(off));

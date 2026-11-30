@@ -2044,12 +2044,34 @@ document.addEventListener('click', (e) => { if (e.target.closest('[data-lv-close
 // The shared words this part draws itself (shared/strings/en.json psess.*, pstart.*; the Desk's desk.*, pdesk.*, its Trace's ptrace.*, its Live screen's plive.* and its Talk's talk.* and ptalk.*), from the hub once.
 const PS_WORDS = {};
 const S = (k, vars) => fill(PS_WORDS[k] != null ? PS_WORDS[k] : k, vars);
+// Which words a part was drawn with: 0 before the hub's arrive, 1 after. A part drawn once and then kept (a box, so
+// its words, focus and caret live through the board's draws; the New session sheet) said the keys of words that had
+// not arrived yet ("ptalk.placeholder" in Talk's box) and kept them: each marks the words it was drawn with
+// (wordsMark) and is drawn again when they were not the hub's (wordsOld), its field kept (keepField).
+let PS_GEN = 0;
+const wordsMark = (el) => { if (el) el.dataset.words = String(PS_GEN); };
+const wordsOld = (el) => !!el && el.dataset.words !== String(PS_GEN);
+// Draws `host` again by `draw()`, the field that had the focus in it focused again with its caret.
+function keepField(host, draw) {
+  const a = document.activeElement;
+  const was = host && a && host.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') ? { id: a.id, name: a.name, start: a.selectionStart, end: a.selectionEnd } : null;
+  draw();
+  wordsMark(host);
+  if (!was) return;
+  const f = (was.id && document.getElementById(was.id)) || (was.name && host.querySelector(`[name="${was.name}"]`));
+  if (!f) return;
+  f.focus();
+  try { f.setSelectionRange(was.start, was.end); } catch { /* a field without a caret */ }
+}
 async function loadPsWords() {
   try {
     const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.,plive.,ck.,talk.,ptalk.');
     if (!r.ok) return;
     Object.assign(PS_WORDS, (await r.json()).strings || {});
+    PS_GEN = 1;
     if (ui.snap) render();
+    // The New session sheet, open before they came: its words again.
+    if (ui.ps) { psDraw(); psGo(); }
   } catch { /* an older hub: the keys show, the rest works */ }
 }
 const PS_I = {
@@ -2135,7 +2157,7 @@ function psDraw() {
   const ps = ui.ps;
   if (!ps || !$('#ps-top')) return;
   const w = psW();
-  if (w.title) $('#modal-title').textContent = w.title;
+  $('#modal-title').textContent = w.title || S('pstart.menuSession');
   if (!ps.v || !ps.st) {
     $('#ps-top').textContent = ps.err ? fill(w.failed || '{why}', { why: ps.err }) : S('pstart.loading');
     return;
@@ -2180,7 +2202,7 @@ function psGo() {
   const ps = ui.ps;
   const go = $('#ps-go');
   if (!ps || !go) return;
-  if (!ps.st) { go.disabled = true; return; }
+  if (!ps.st) { go.disabled = true; go.textContent = S('pstart.menuSession'); return; }
   const label = ps.busy ? psW().starting : goLabel(ps.v, ps.st, psW());
   if (go.textContent !== label) go.textContent = label;
   go.disabled = ps.busy || !!startBody(ps.v, ps.st).error;
@@ -3479,9 +3501,13 @@ function renderChatCompose(c) {
   const busy = dk.busy.has('chat');
   const f = $('#dk-ch-foot');
   const picks = c.picks || [];
-  if (f && (!f.querySelector('.ch-compose') || !f.contains(document.activeElement))) {
+  // Drawn again with the words once they arrive (wordsOld), the field kept.
+  if (f && (!f.querySelector('.ch-compose') || !f.contains(document.activeElement) || wordsOld(f))) keepField(f, () => {
+    const was = ui.html['dk-ch-foot'];
     setHtml('dk-ch-foot', `<div class="ch-compose"><label class="ch-attach">${DI.camera}<input type="file" multiple data-ch-attach aria-label="${esc(S('desk.chatAddFile'))}"></label><div class="ch-box"><div class="ch-picks" id="dk-ch-picks"></div><form class="dk-say" data-dk-form="chat" data-dk-key="chat"><textarea name="say" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${busy ? ' disabled' : ''}>${esc(dk.drafts.chat || '')}</textarea><button type="submit" aria-label="${esc(S('desk.draftSend'))}"${busy ? ' disabled' : ''}>${DI.send}</button></form></div></div>`);
-  }
+    // A new box holds no picks yet: they are drawn into it below.
+    if (ui.html['dk-ch-foot'] !== was) ui.html['dk-ch-picks'] = null;
+  });
   const box = $('#dk-ch-picks');
   if (box) {
     // The box grows over the chat's end: the newest words stay in view over it.
@@ -3627,7 +3653,8 @@ function renderDeskTalk() {
     const before = document.documentElement.scrollHeight;
     setHtml('dk-tk-ch', talkThreadHtml(tk, { t: S, hit: s.hit }));
     // The box keeps its words, its focus and its caret through the board's draws: only the model row and its button change.
-    if (!$('#tk-in')) { ui.html['dk-tk-foot'] = null; setHtml('dk-tk-foot', talkFootHtml(tk, { t: S, draft: dk.drafts.talk || '', busy: dk.busy.has('talk') })); }
+    // Drawn again with the words once they arrive (wordsOld: its placeholder said "ptalk.placeholder"), the field kept.
+    if (!$('#tk-in') || wordsOld(foot)) keepField(foot, () => { ui.html['dk-tk-foot'] = null; setHtml('dk-tk-foot', talkFootHtml(tk, { t: S, draft: dk.drafts.talk || '', busy: dk.busy.has('talk') })); });
     else { setHtml('dk-tk-mrow', talkModelRowHtml(tk, S)); setHtml('dk-tk-send', talkSendHtml(tk, S, dk.busy.has('talk'))); }
     if (s.fresh) { s.fresh = false; if (!s.hit) requestAnimationFrame(talkToFoot); }
     else if (was && document.documentElement.scrollHeight !== before) requestAnimationFrame(talkToFoot);
