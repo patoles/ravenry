@@ -2130,6 +2130,8 @@
   "wc.failed": "Not saved: {why}",
   "wc.section": "Workers",
   "wc.codexLabel": "Codex workers run on cards",
+  "wc.opencodeLabel": "OpenCode workers run on cards",
+  "wc.antigravityLabel": "Antigravity CLI workers run on cards",
   "wc.notInstalled": "{name} is not installed on this Mac, so this stays off.",
   "ck.title": "Checker",
   "ck.box": "A separate session proves each piece of work's done-when checks",

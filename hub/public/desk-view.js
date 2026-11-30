@@ -1106,12 +1106,12 @@ export function traceStatus(h, o, label = null) {
   const ctx = h && h.tokens ? t('ptrace.context', { used: tokens(h.tokens), window: tokens(h.window) }) : sx && sx.window ? t('ptrace.context', { used: tokens(sx.used), window: tokens(sx.window) }) : '';
   // A worker's plan's window, from its stream (Claude Code's rate limit, Codex's): "2% of its 30-day limit".
   const usage = h && h.stream && h.stream.usage && h.stream.usage.words;
-  const bits = [st.words, h && h.model, ctx].filter(Boolean);
+  const bits = [{ t: st.words }, { t: h && h.model, m: true }, { t: ctx }].filter((b) => b.t);
   // A worker on cards or in its terminal: its chip after them (the trace picture A).
   const sc = h && h.stream ? h.stream.drive !== 'terminal' : null;
   const chip = sc == null ? '' : `<span class="sep">·</span><span class="dk-chip ${sc ? 'cards' : 'term'}">${sc ? KI.cards : KI.term}${esc(t(sc ? 'desk.chipCards' : 'desk.chipTerminal'))}</span>`;
   // Its plan's window on a line of its own under it: the head is full at 412 already.
-  return `<div class="tr-st"><span class="lbl">${esc(label || t('ptrace.label'))}</span><span class="d ${st.cls}"></span>${bits.map((b, i) => `${i ? '<span class="sep">·</span>' : ''}<span>${esc(b)}</span>`).join('')}${chip}</div>${usage ? `<div class="tr-use">${esc(usage)}</div>` : ''}`;
+  return `<div class="tr-st"><span class="lbl">${esc(label || t('ptrace.label'))}</span><span class="d ${st.cls}"></span>${bits.map((b, i) => `${i ? '<span class="sep">·</span>' : ''}<span${b.m ? ' class="m"' : ''}>${esc(b.t)}</span>`).join('')}${chip}</div>${usage ? `<div class="tr-use">${esc(usage)}</div>` : ''}`;
 }
 function traceState(h, o) {
   const { t } = o;

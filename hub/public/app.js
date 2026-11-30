@@ -7224,6 +7224,8 @@ function asHtml() {
 <div class="hs-tok as-note" id="as-note" hidden></div>
 <div class="hs-row on-row sep"><div class="hs-l"><div id="wc-on-l">${esc(S('wc.label'))}</div><div class="hs-tok" id="wc-sub"></div></div>${hsSwitch('wc-on')}</div>
 <div class="hs-row on-row"><div class="hs-l"><div id="wc-codex-l">${esc(S('wc.codexLabel'))}</div><div class="hs-tok" id="wc-codex-sub"></div></div>${hsSwitch('wc-codex')}</div>
+<div class="hs-row on-row"><div class="hs-l"><div id="wc-opencode-l">${esc(S('wc.opencodeLabel'))}</div><div class="hs-tok" id="wc-opencode-sub"></div></div>${hsSwitch('wc-opencode')}</div>
+<div class="hs-row on-row"><div class="hs-l"><div id="wc-antigravity-l">${esc(S('wc.antigravityLabel'))}</div><div class="hs-tok" id="wc-antigravity-sub"></div></div>${hsSwitch('wc-antigravity')}</div>
 <div class="as-div"></div>`;
 }
 
@@ -7237,22 +7239,23 @@ function asPaint() {
   // The chosen one not installed: the board starts the other, and says so.
   const n = $('#as-note');
   if (n) { n.hidden = !v.fallback; n.textContent = v.fallback ? v.note : ''; }
-  // "Claude Code workers run on cards", "Codex workers run on cards" (docs/WORKERS.md section 10, phase 3 step 4):
-  // off until the person turns each on; one not installed on this Mac stays off and says so.
-  for (const [kind, id, sub] of [['claude', '#wc-on', '#wc-sub'], ['codex', '#wc-codex', '#wc-codex-sub']]) {
+  // "Claude Code workers run on cards", Codex's (docs/WORKERS.md section 10, phase 3 step 4), OpenCode's and
+  // Antigravity CLI's (step 5): off until the person turns each on; one not installed on this Mac stays off and says so.
+  for (const [kind, id, sub] of [['claude', '#wc-on', '#wc-sub'], ['codex', '#wc-codex', '#wc-codex-sub'], ['opencode', '#wc-opencode', '#wc-opencode-sub'], ['antigravity', '#wc-antigravity', '#wc-antigravity-sub']]) {
     const w = $(id);
     if (!w) continue;
     const on = !!(v.workerCards && v.workerCards[kind]);
-    const missing = kind === 'codex' && v.installed && v.installed.codex === false && !on;
+    const missing = kind !== 'claude' && v.installed && v.installed[kind] === false && !on;
     w.classList.toggle('on', on);
     w.setAttribute('aria-checked', String(on));
     w.disabled = !!hs.wcSaving || missing;
     const err = hs.wcErr && hs.wcErrKind === kind;
-    $(sub).textContent = err ? S('wc.failed', { why: hs.wcErr }) : missing ? S('wc.notInstalled', { name: 'Codex' }) : S(on ? 'wc.onHint' : 'wc.offHint');
+    $(sub).textContent = err ? S('wc.failed', { why: hs.wcErr }) : missing ? S('wc.notInstalled', { name: WC_NAMES[kind] }) : S(on ? 'wc.onHint' : 'wc.offHint');
   }
 }
 
-// A switch: POST /api/settings/assistant { workerCards: { claude | codex } }, the person's.
+const WC_NAMES = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity CLI' };
+// A switch: POST /api/settings/assistant { workerCards: { claude | codex | opencode | antigravity } }, the person's.
 async function wcChange(kind = 'claude') {
   if (hs.wcSaving) return;
   const on = !!(asView().workerCards && asView().workerCards[kind]);
@@ -7556,6 +7559,8 @@ function wireHs() {
     if (b.dataset.as) return asChange(b.dataset.as);
     if (b.id === 'wc-on') return wcChange('claude');
     if (b.id === 'wc-codex') return wcChange('codex');
+    if (b.id === 'wc-opencode') return wcChange('opencode');
+    if (b.id === 'wc-antigravity') return wcChange('antigravity');
     if (b.id === 'ck-on') return ckChange({ on: !((ui.snap && ui.snap.checker) || {}).on });
     if (b.dataset.ck) return ckChange({ model: b.dataset.ck });
     if (b.dataset.cka) return ckChange({ assistant: b.dataset.cka });
