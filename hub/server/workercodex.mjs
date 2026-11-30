@@ -524,6 +524,8 @@ export function codexTransport(rt, { model = null, fallback = null } = {}) {
     interrupt: () => { if (thread && turn) call('turn/interrupt', { threadId: thread, turnId: turn }); },
     // Before its app-server ends (a takeover): the thread let go of, so its rollout is the TUI's alone.
     unsubscribe: () => (thread ? Promise.race([call('thread/unsubscribe', { threadId: thread }), new Promise((r) => setTimeout(r, 1500))]) : Promise.resolve()),
+    // The runner's name for it (every transport lets its session go before its terminal).
+    release: () => (thread ? Promise.race([call('thread/unsubscribe', { threadId: thread }), new Promise((r) => setTimeout(r, 1500))]) : Promise.resolve()),
     get ready() { return ready; },
     reset: () => { for (const w of waits.values()) w({ error: { message: 'it ended' } }); waits.clear(); ready = false; turn = null; },
   };

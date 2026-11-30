@@ -332,8 +332,9 @@ export function checkHandoffPatch(patch, current) {
 // and never rewritten.
 
 export const ASSISTANT_KEYS = ['startWith', 'codexModel', 'workerCards'];
-// The assistants whose workers can run on cards (docs/WORKERS.md section 10; phase 3 step 3: Claude Code; step 4: Codex).
-export const CARD_KINDS = ['claude', 'codex'];
+// The assistants whose workers can run on cards (docs/WORKERS.md section 10; phase 3 step 3: Claude Code; step 4: Codex;
+// step 5: OpenCode and Antigravity CLI).
+export const CARD_KINDS = ['claude', 'codex', 'opencode', 'antigravity'];
 export const ASSISTANT_KINDS = assistants.IDS;
 const MODEL_NAME = /^[A-Za-z0-9][\w.:-]{0,79}$/;
 
@@ -346,7 +347,8 @@ export function assistantSettings(settings) {
   return {
     startWith: ASSISTANT_KINDS.includes(s.startWith) ? s.startWith : 'claude',
     codexModel: typeof s.codexModel === 'string' && MODEL_NAME.test(s.codexModel) ? s.codexModel : null,
-    // "Claude Code workers run on cards", "Codex workers run on cards": off for each until the person turns it on.
+    // "Claude Code workers run on cards", and Codex's, OpenCode's and Antigravity CLI's: off for each until the person
+    // turns it on.
     workerCards: Object.fromEntries(CARD_KINDS.map((k) => [k, !!(s.workerCards && typeof s.workerCards === 'object' && s.workerCards[k] === true)])),
   };
 }
@@ -363,10 +365,10 @@ export function checkAssistantPatch(patch) {
   if ('codexModel' in patch && patch.codexModel != null && patch.codexModel !== '' && !(typeof patch.codexModel === 'string' && MODEL_NAME.test(patch.codexModel))) return 'codexModel must be a model name like gpt-5.6-luna, or empty.';
   if ('workerCards' in patch) {
     const w = patch.workerCards;
-    if (!w || typeof w !== 'object' || Array.isArray(w) || !Object.keys(w).length) return 'workerCards is { claude, codex: true or false }.';
+    if (!w || typeof w !== 'object' || Array.isArray(w) || !Object.keys(w).length) return 'workerCards is { claude, codex, opencode, antigravity: true or false }.';
     const bad = Object.keys(w).filter((k) => !CARD_KINDS.includes(k));
-    if (bad.length) return `Only Claude Code's and Codex's workers can run on cards for now, not ${bad.join(', ')}.`;
-    if (Object.values(w).some((v) => typeof v !== 'boolean')) return 'workerCards is { claude, codex: true or false }.';
+    if (bad.length) return `Only Claude Code's, Codex's, OpenCode's and Antigravity CLI's workers can run on cards, not ${bad.join(', ')}.`;
+    if (Object.values(w).some((v) => typeof v !== 'boolean')) return 'workerCards is { claude, codex, opencode, antigravity: true or false }.';
   }
   return null;
 }

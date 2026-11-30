@@ -14,6 +14,10 @@
 //                               by the hub) and replies through OpenCode's
 //                               own API, never with keystrokes
 //   a permission replied        working again
+//   inside a worker on cards    (RAVENRY_TRANSPORT=stream: Ravenry's own
+//                               `opencode serve`, docs/WORKERS.md step 5)
+//                               its permissions are the worker's cards,
+//                               answered by its runner: never waited on here
 //   the turn's end              Stop, idle; the hub may answer it with the
 //                               hand-off's reason, sent as the next prompt
 //   a session deleted           ended
@@ -292,6 +296,8 @@ export const RavenryPlugin = async ({ client, directory }) => {
       case 'permission.asked': {
         const s = sessions.get(p.sessionID);
         if (!s) return;
+        // A worker on cards: its runner holds the request as its card and answers it.
+        if (env.RAVENRY_TRANSPORT === 'stream') return;
         const md = p.metadata || {};
         const what = p.permission === 'bash' && md.command ? `Run ${md.command}`
           : `${p.permission || 'A tool'}${Array.isArray(p.patterns) && p.patterns.length ? ': ' + p.patterns.join(' ') : ''}`;

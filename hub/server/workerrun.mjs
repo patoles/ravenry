@@ -57,6 +57,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { callOf as callWords, sessionRulesOf, printArgs, tuiArgs } from './workerclaude.mjs';
 import { codexTransport } from './workercodex.mjs';
+import { opencodeTransport } from './workeropencode.mjs';
+import { acpTransport, ACP_CLIS } from './workeracp.mjs';
 
 const argv = process.argv.slice(2);
 const dash = argv.indexOf('--');
@@ -80,9 +82,14 @@ export function sockPath(dir) {
 }
 const SOCK = DIR ? sockPath(DIR) : null;
 const ROTATE = 20 * 1024 * 1024;
-// Which assistant it runs (phase 3 step 4): Claude Code on stream-json, or Codex on its app-server (server/workercodex.mjs).
-const CODEX = opts.assistant === 'codex';
-const NAME = opts.name || (CODEX ? 'Codex' : 'Claude Code');
+// Which assistant it runs: Claude Code on stream-json; Codex on its app-server (step 4, server/workercodex.mjs);
+// OpenCode on its own `opencode serve` (step 5, server/workeropencode.mjs); Antigravity CLI on ACP (step 5,
+// server/workeracp.mjs).
+const ASSISTANT = opts.assistant || 'claude';
+const CODEX = ASSISTANT === 'codex';
+const OPENCODE = ASSISTANT === 'opencode';
+const ACP = !!ACP_CLIS[ASSISTANT];
+const NAME = opts.name || ({ codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity CLI' }[ASSISTANT] || 'Claude Code');
 // The person's own account names, which their claude needs to find their own sign-in (macOS's keychain item is the
 // account's: with no USER it says "Not logged in"); a pane started with a short environment may lack them. Nothing
 // else of the environment is changed, and no credential is ever read or passed.
@@ -188,16 +195,30 @@ function userMessage(text) {
   return { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: st.session };
 }
 
+let prepared = false;
 function startStream({ resume, prompt = null }) {
-  if (!BIN) { st.state = 'failed'; st.error = `No ${CODEX ? 'codex' : 'claude'} to run.`; write(); return; }
+  if (!BIN) { st.state = 'failed'; st.error = `No ${path.basename(BIN || ASSISTANT)} to run.`; write(); return; }
+  // A server that outlived its terminal (OpenCode, Back to cards): the same server, its events again.
+  if (tp && tp.keepsServer && child) {
+    st.drive = 'cards'; st.state = 'starting'; st.request = null; write();
+    tp.begin({ resume: true, prompt }).catch((e) => { st.state = 'stopped'; st.error = `${NAME} did not start: ${e.message}`; write(); });
+    return;
+  }
+  // OpenCode's server: a port of its own, chosen before each start.
+  if (tp && tp.prepare && !prepared) {
+    prepared = true;
+    tp.prepare().then(() => startStream({ resume, prompt }), (e) => { prepared = false; st.state = 'stopped'; st.error = `${NAME} did not start: ${e.message}`; write(); });
+    return;
+  }
+  prepared = false;
   buf = '';
   calls = new Map();
   st.state = 'starting';
   st.drive = 'cards';
   st.request = null;
   write();
-  if (CODEX) cx.reset();
-  child = spawn(BIN, CODEX ? cx.args() : claudeArgs(resume), { stdio: ['pipe', 'pipe', 'pipe'], env: STREAM_ENV });
+  if (tp) tp.reset();
+  child = spawn(BIN, tp ? tp.args(resume) : claudeArgs(resume), { stdio: ['pipe', 'pipe', 'pipe'], env: tp && tp.env ? tp.env(STREAM_ENV) : STREAM_ENV });
   st.child = child.pid || null;
   child.stdin.on('error', () => {});
   child.on('error', (e) => { st.state = 'failed'; st.error = `${NAME} did not start: ${e.message}`; say('Error', st.error, C.bad); write(); });
@@ -209,9 +230,11 @@ function startStream({ resume, prompt = null }) {
       buf = buf.slice(nl + 1);
       if (!line.trim()) continue;
       record(line);
+      // A server's own words (OpenCode says where it listens): its transport's.
+      if (tp && tp.onText && line[0] !== '{' && tp.onText(line)) continue;
       let e = null;
       try { e = JSON.parse(line); } catch { note(one(line)); continue; }
-      if (e && typeof e === 'object') { if (CODEX) cx.onMessage(e); else onEvent(e); }
+      if (e && typeof e === 'object') { if (tp) tp.onMessage(e); else onEvent(e); }
     }
     write();
   });
@@ -223,7 +246,7 @@ function startStream({ resume, prompt = null }) {
     st.child = null;
     st.working = false;
     calls.clear();
-    if (CODEX) cx.reset();
+    if (tp) { tp.reset(); if (tp.gone) tp.gone(); }
     if (st.request) { st.request = null; }
     if (takingOver) return; // the TUI comes next
     if (ending) return;
@@ -236,8 +259,8 @@ function startStream({ resume, prompt = null }) {
     say('Ended', `${st.error} Write to it on the Desk to start it again, or press T for its terminal.`, C.bad);
     write();
   });
-  // Codex: initialize, then its thread started or resumed, then the first words (server/workercodex.mjs begin).
-  if (CODEX) { cx.begin({ resume, prompt }).catch((e) => { st.state = 'stopped'; st.error = `${NAME} did not start: ${e.message}`; write(); }); return; }
+  // Codex, OpenCode, ACP: its own start (initialize, its session started or resumed), then the first words.
+  if (tp) { tp.begin({ resume, prompt }).catch((e) => { st.state = 'stopped'; st.error = `${NAME} did not start: ${e.message}`; write(); }); return; }
   send({ type: 'control_request', request_id: `init-${Date.now()}`, request: { subtype: 'initialize' } });
   if (prompt) sayNow(prompt, 'you');
 }
@@ -257,8 +280,9 @@ function sayNow(text, by, { fresh = false } = {}) {
   if (SENT[by]) say('Sent', `${col(C.dim, `(${SENT[by]})`)} ${one(text, 400)}`, C.you);
   else say('You', steer ? `Steered: "${one(text, 400)}"` : one(text, 400), C.you);
   journal({ k: 'you', text: String(text).slice(0, 4000), ...(steer ? { steer: true } : {}), ...(by && by !== 'you' ? { by } : {}) });
-  // Codex: turn/steer into the running turn, else turn/start; Claude Code: a user message on its stdin.
-  if (CODEX) cx.say(String(text), steer);
+  // Codex: turn/steer into the running turn, else turn/start; OpenCode: prompt_async (taken in after the call in
+  // flight); ACP: session/prompt (taken in, measured); Claude Code: a user message on its stdin.
+  if (tp) tp.say(String(text), steer);
   else send(userMessage(text));
   write();
   return steer;
@@ -397,7 +421,7 @@ function answerRequest(a) {
   const r = st.request;
   if (!r || !a || a.request !== r.id) return { ok: false, error: 'That request is not open any more.' };
   const by = a.by === 'phone' ? ', from the phone' : '';
-  if (CODEX) return r.kind === 'question' ? cx.answerQuestion(r, a, by) : cx.answerPermission(r, a, by);
+  if (tp) return r.kind === 'question' ? tp.answerQuestion(r, a, by) : tp.answerPermission(r, a, by);
   if (r.kind === 'question') return answerQuestion(r, a, by);
   let response;
   let words;
@@ -447,7 +471,7 @@ function answerQuestion(r, a, by) {
 
 // The answer goes back on its request; what was said while it asked goes after it.
 function closeRequest(r, response, words, rec, journaled = false) {
-  if (CODEX) cx.respond(r, response);
+  if (tp) tp.respond(r, response);
   else send({ type: 'control_response', response: { subtype: 'success', request_id: r.id, response } });
   say('You', words, C.you);
   if (!journaled) journal({ k: 'answer', request: r.id, ...rec });
@@ -474,7 +498,7 @@ function stopTurn(then = null) {
   st.stoppedAt = new Date().toISOString();
   journal({ k: 'stop', ...(then ? { then: String(then).slice(0, 4000) } : {}) });
   say('Stop', then ? `Stopping the turn, then: "${one(then, 300)}"` : 'Stopping the turn.', C.dim);
-  if (CODEX) cx.interrupt();
+  if (tp) tp.interrupt();
   else send({ type: 'control_request', request_id: `stop-${Date.now()}`, request: { subtype: 'interrupt' } });
   clearStopTimers();
   const c = child;
@@ -492,13 +516,15 @@ async function takeover() {
   if (st.drive !== 'cards' || takingOver) return { ok: false, error: 'Its terminal is open already.' };
   takingOver = true;
   if (st.working && child) {
-    if (CODEX) cx.interrupt();
+    if (tp) tp.interrupt();
     else send({ type: 'control_request', request_id: `stop-${Date.now()}`, request: { subtype: 'interrupt' } });
     await waitFor(() => !st.working, 4000);
   }
-  // Codex: its thread let go of first, so the rollout is its terminal's alone.
-  if (child && CODEX) await cx.unsubscribe();
-  if (child) {
+  // Its session let go of first (Codex thread/unsubscribe, ACP session/close, OpenCode its events), so the session
+  // is its terminal's alone.
+  if (child && tp && tp.release) await tp.release();
+  // OpenCode's server stays: its terminal attaches to it.
+  if (child && !(tp && tp.keepsServer)) {
     const c = child;
     try { c.stdin.end(); } catch { /* gone */ }
     const gone = await waitFor(() => child !== c, 5000);
@@ -512,7 +538,7 @@ async function takeover() {
   write();
   process.stdout.write(`\n${col(C.dim, `${clock()}  Its terminal, on the same session. Quit it (or Back to cards on the Desk) to give it back to the cards.`)}\n\n`);
   keys(false);
-  tui = spawn(BIN, CODEX ? (st.session ? cx.tuiArgs(st.session) : ['--no-daemon']) : tuiArgs(st.session), { stdio: 'inherit', env: ENV });
+  tui = spawn(BIN, tp ? (st.session || !CODEX ? tp.tuiArgs(st.session) : ['--no-daemon']) : tuiArgs(st.session), { stdio: 'inherit', env: tp && tp.tuiEnv ? tp.tuiEnv(ENV) : ENV });
   st.child = tui.pid || null;
   write();
   const me = tui;
@@ -578,14 +604,17 @@ function keys(on) {
   } catch { /* not a terminal */ }
 }
 
-// ------------------------------------------------------------ Codex's transport
+// ------------------------------------------------------------ the other transports
 
-// Codex on its app-server (server/workercodex.mjs): the runner's own state, journal and log handed to it, so a
-// Codex worker's status.json, trace.jsonl and pane read as a Claude Code one's.
-const cx = CODEX ? codexTransport({
-  st, NAME, C, one, col, write, journal, say, note, callOf, sayNow, closeRequest, clearStopTimers, turnOver, afterTurn,
+// Codex on its app-server (server/workercodex.mjs), OpenCode on its own server (server/workeropencode.mjs), an
+// ACP CLI (server/workeracp.mjs): the runner's own state, journal and log handed to each, so its status.json,
+// trace.jsonl and pane read as a Claude Code worker's.
+const side = {
+  st, NAME, C, one, col, write, journal, say, note, callOf, sayNow, closeRequest, clearStopTimers, turnOver, afterTurn, record,
   send: (o) => { if (!child || !child.stdin || child.stdin.destroyed) return false; const s = JSON.stringify(o); record(JSON.stringify({ sent: redact(o) })); try { child.stdin.write(s + '\n'); return true; } catch { return false; } },
-}, { model: opts.model || null, fallback: opts.fallback || null }) : null;
+};
+const cx = CODEX ? codexTransport(side, { model: opts.model || null, fallback: opts.fallback || null }) : null;
+const tp = cx || (OPENCODE ? opencodeTransport(side) : ACP ? acpTransport(side, { cli: ASSISTANT }) : null);
 // A line it sent, as events.jsonl keeps it: a secret answer never written down.
 function redact(o) {
   const a = o && o.result && o.result.answers;
@@ -625,8 +654,8 @@ function onRequest(q) {
       if (st.request) { st.request = null; st.state = 'working'; }
       waiting.length = 0;
       st.queued = 0;
-      // Codex takes words sent while a turn is still active into that turn: they wait for its end (turn/completed).
-      if (CODEX && was) { afterTurn.unshift({ text, by: q.by || 'you' }); st.queued = afterTurn.length; write(); }
+      // Codex, OpenCode and ACP take words sent while a turn is still active into that turn: they wait for its end.
+      if (tp && was) { afterTurn.unshift({ text, by: q.by || 'you' }); st.queued = afterTurn.length; write(); }
       else sayNow(text, q.by || 'you', { fresh: true });
     }
     return { ok: true, ...(was ? {} : { idle: true }) };
@@ -702,9 +731,9 @@ for (const s of ['SIGTERM', 'SIGHUP']) process.on(s, () => end(s));
 process.on('exit', () => { for (const c of [child, tui]) if (c) { try { c.kill('SIGTERM'); } catch { /* gone */ } } });
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
-  // A Codex worker's thread is Codex's to name: it has none before its first start.
-  if (!DIR || (!st.session && !CODEX) || !BIN) {
-    process.stderr.write('usage: workerrun.mjs --dir D --session ID [--assistant claude|codex] [--resume] [--prompt FILE] -- CLAUDE|CODEX\n');
+  // A Codex thread, an OpenCode session and an ACP conversation are theirs to name: none before the first start.
+  if (!DIR || (!st.session && !tp) || !BIN) {
+    process.stderr.write('usage: workerrun.mjs --dir D --session ID [--assistant claude|codex|opencode|antigravity] [--resume] [--prompt FILE] -- BIN\n');
     process.exit(2);
   }
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });

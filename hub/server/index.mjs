@@ -29,6 +29,7 @@ import * as term from './terminal.mjs';
 import * as access from './access.mjs';
 import * as asst from './assistant.mjs';
 import * as codexexec from './codexexec.mjs';
+import { findTranscript as agyTranscript } from './antigravity.mjs';
 import * as assistantsReg from './assistants.mjs';
 import { words as regWords } from './assistants.mjs';
 import { markEntries, keepPersonTurns, spansGen } from './codespans.mjs';
@@ -3421,12 +3422,16 @@ async function workerTurnEnded(rec, st) {
   if (!sid || rec.handedOff) return;
   const e = ev.all.get(sid) || {};
   const cwd = st.cwd || rec.cwd;
-  // Its transcript: Claude Code's session file, or Codex's rollout (its thread's path, from its app-server).
-  const codex = rec.assistant === 'codex';
-  const transcript = codex ? st.rollout || e.transcriptPath || null : e.transcriptPath || path.join(CLAUDE_PROJECTS, String(cwd || '').replace(/[^A-Za-z0-9-]/g, '-'), `${sid}.jsonl`);
+  // Its transcript: Claude Code's session file, Codex's rollout (its thread's path, from its app-server), Antigravity
+  // CLI's conversation log, OpenCode's session file from Ravenry's plugin (none without it: no hand-off is asked).
+  const kind = rec.assistant || 'claude';
+  const codex = kind === 'codex';
+  const transcript = codex ? st.rollout || e.transcriptPath || null
+    : kind === 'claude' ? e.transcriptPath || path.join(CLAUDE_PROJECTS, String(cwd || '').replace(/[^A-Za-z0-9-]/g, '-'), `${sid}.jsonl`)
+      : kind === 'antigravity' ? e.transcriptPath || agyTranscript(sid) : e.transcriptPath || null;
   const input = { session_id: sid, cwd, transcript_path: transcript, last_assistant_message: (st.said && st.said.text) || '', stop_hook_active: false };
   let out = null;
-  try { out = await decideStop(input, { assistant: codex ? 'codex' : 'claude', tab: { surfaceId: rec.surfaceId } }); } catch (err) { console.error(`hand-off: ${sid} on cards:`, err.message); return; }
+  try { out = await decideStop(input, { assistant: kind, tab: { surfaceId: rec.surfaceId } }); } catch (err) { console.error(`hand-off: ${sid} on cards:`, err.message); return; }
   const m = handoff.readMarker(sid);
   if (m) markers.set(sid, m);
   wantTick = true;
@@ -5067,7 +5072,16 @@ function workerCodex() {
   if (process.env.TEST_RAVENRY === '1') return null;
   return codexexec.realBin((reg && reg.settings) || {}) || null;
 }
-const workerBin = (assistant) => (assistant === 'codex' ? workerCodex() : workerClaude());
+// The person's own opencode and agy for a worker (phase 3 step 5): a test's stand-in, else the real one their terminal
+// finds (never cmux's shim, never a bundled one).
+function workerOther(assistant) {
+  const env = { opencode: 'RAVENRY_WORKER_OPENCODE', antigravity: 'RAVENRY_WORKER_AGY' }[assistant];
+  if (env && process.env[env]) return process.env[env];
+  if (process.env.TEST_RAVENRY === '1') return null;
+  const a = assistantsReg.get(assistant);
+  return a && a.bin ? binpath.findIn(a.bin, { skip: (x) => /\/cmux-cli-shims(\/|$)/.test(x) }) || null : null;
+}
+const workerBin = (assistant) => (assistant === 'codex' ? workerCodex() : assistant === 'claude' ? workerClaude() : workerOther(assistant));
 // Codex's models for a worker, as a board call picks them (server/codexexec.mjs): the configured one unless it is
 // known refused, and the one to go on with when it is refused (the codexModel setting, else Codex's own default).
 function workerCodexModels() {

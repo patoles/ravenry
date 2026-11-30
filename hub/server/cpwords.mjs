@@ -201,7 +201,9 @@ export function permissionWords(cp) {
   const tool = p.display || p.tool || 'Tool';
   const s = p.session;
   // "npm test *" stops asking for "npm test"; a rule for a whole tool, for that tool.
-  const stem = s && s.rule ? s.rule.replace(/\s*(?::\*|\*)$/, '').trim() : null;
+  // OpenCode's "always" can name several ("sleep *, echo *"): each one's stem ("sleep and echo").
+  const parts = s && s.rule ? s.rule.split(/,\s+/) : [];
+  const stem = !parts.length ? null : parts.length > 1 && parts.every((x) => /\*$/.test(x.trim())) ? parts.map((x) => x.replace(/\s*(?::\*|\*)$/, '').trim()).join(' and ') : s.rule.replace(/\s*(?::\*|\*)$/, '').trim();
   return {
     lead: `${name} asks`,
     // A file change's lines added and taken after where it is (Codex's diff).

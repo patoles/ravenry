@@ -109,6 +109,16 @@ export async function startWorkerBoard({ T, bin, phoneStandin = null, env: more 
   const CODEX_BIN = path.join(T, 'bin', 'codex');
   const ownCodex = Object.entries(more).filter(([k]) => /^FAKE_CODEX_[A-Z_]+$/.test(k)).map(([k, v]) => ` ${k}='${String(v).replace(/'/g, '')}'`).join('');
   fs.writeFileSync(CODEX_BIN, `#!/bin/sh\nexport FAKE_CODEX_LOG='${CLOG}' FAKE_CODEX_HOME='${path.join(T, 'codex-home')}' FAKE_CODEX_EVENTS='${path.join(MC, 'events')}'${ownCodex}\nexec '${process.execPath}' '${path.join(ROOT, 'tools', 'fake-codex-app-server.mjs')}' "$@"\n`, { mode: 0o755 });
+  // The stand-in opencode (tools/fake-opencode.mjs: its server and its terminal) and agy (tools/fake-agy.mjs: ACP and
+  // its terminal), for an OpenCode and an Antigravity CLI worker (phase 3 step 5).
+  const OLOG = path.join(T, 'fake-opencode.jsonl');
+  const OPENCODE_BIN = path.join(T, 'bin', 'opencode');
+  const ownOc = Object.entries(more).filter(([k]) => /^FAKE_OPENCODE_[A-Z_]+$/.test(k)).map(([k, v]) => ` ${k}='${String(v).replace(/'/g, '')}'`).join('');
+  fs.writeFileSync(OPENCODE_BIN, `#!/bin/sh\nexport FAKE_OPENCODE_LOG='${OLOG}' FAKE_OPENCODE_HOME='${path.join(T, 'opencode-home')}'${ownOc}\nexec '${process.execPath}' '${path.join(ROOT, 'tools', 'fake-opencode.mjs')}' "$@"\n`, { mode: 0o755 });
+  const ALOG = path.join(T, 'fake-agy.jsonl');
+  const AGY_BIN = path.join(T, 'bin', 'agy');
+  const ownAgy = Object.entries(more).filter(([k]) => /^FAKE_AGY_[A-Z_]+$/.test(k)).map(([k, v]) => ` ${k}='${String(v).replace(/'/g, '')}'`).join('');
+  fs.writeFileSync(AGY_BIN, `#!/bin/sh\nexport FAKE_AGY_LOG='${ALOG}' FAKE_AGY_HOME='${path.join(T, 'agy-home')}'${ownAgy}\nexec '${process.execPath}' '${path.join(ROOT, 'tools', 'fake-agy.mjs')}' "$@"\n`, { mode: 0o755 });
   const RAVENRY = path.join(T, 'bin', 'ravenry');
   try { fs.symlinkSync(bin, RAVENRY); } catch { /* there */ }
 
@@ -124,7 +134,7 @@ export async function startWorkerBoard({ T, bin, phoneStandin = null, env: more 
     MC_OSASCRIPT_BIN: path.join(ROOT, 'tools', 'stub-osascript.mjs'), ITERM_OSASCRIPT_BIN: path.join(ROOT, 'tools', 'stub-osascript.mjs'), STUB_OSASCRIPT_LOG: path.join(T, 'osascript.jsonl'),
     MC_APPS: 'ravenry', CMUX_SURFACE_ID: '', CMUX_WORKSPACE_ID: '',
     RAVENRY_DAEMON_BIN: bin, RAVENRY_RUNTIME_DIR: RUN, RAVENRY_STATE_DIR: path.join(D, 'state'),
-    RAVENRY_WORKER_CLAUDE: CLAUDE_BIN, RAVENRY_WORKER_CODEX: CODEX_BIN,
+    RAVENRY_WORKER_CLAUDE: CLAUDE_BIN, RAVENRY_WORKER_CODEX: CODEX_BIN, RAVENRY_WORKER_OPENCODE: OPENCODE_BIN, RAVENRY_WORKER_AGY: AGY_BIN,
     ...(phoneStandin ? { MC_TEST_PHONE_PORT: String(phoneStandin) } : {}),
     ...more,
   });
@@ -163,6 +173,9 @@ export async function startWorkerBoard({ T, bin, phoneStandin = null, env: more 
     // A line being written as it is read is left for the next read.
     clog: () => { let t = ''; try { t = fs.readFileSync(CLOG, 'utf8'); } catch { return []; } return t.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); },
     codexBin: CODEX_BIN,
+    olog: () => { let t = ''; try { t = fs.readFileSync(OLOG, 'utf8'); } catch { return []; } return t.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); },
+    alog: () => { let t = ''; try { t = fs.readFileSync(ALOG, 'utf8'); } catch { return []; } return t.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); },
+    opencodeBin: OPENCODE_BIN, agyBin: AGY_BIN,
     flog: () => { let t = ''; try { t = fs.readFileSync(FLOG, 'utf8'); } catch { return []; } return t.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); },
     panes: async () => (await dc.request('pane.list', { hidden: true })).panes || [],
     screen: (pane) => { try { return execFileSync(bin, ['capture', pane, '--socket', sock], { env: DENV, encoding: 'utf8' }); } catch (e) { return String(e.stdout || ''); } },

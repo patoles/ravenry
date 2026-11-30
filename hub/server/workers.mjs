@@ -45,6 +45,7 @@ import { fileURLToPath } from 'node:url';
 import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
 import { callOf as traceCallOf } from './trace.mjs';
 import * as checkpoints from './checkpoints.mjs';
+import * as events from './events.mjs';
 import { callOf, sessionRulesOf } from './workerclaude.mjs';
 import { usageOf } from './workercodex.mjs';
 import { modelName } from './models.mjs';
@@ -80,8 +81,9 @@ let deps = {
 };
 export function init(d) { deps = { ...deps, ...d }; }
 
-/** The assistants that run on cards, by the name people say (docs/WORKERS.md: Claude Code, step 1; Codex, step 4). */
-export const NAMES = { claude: 'Claude Code', codex: 'Codex' };
+/** The assistants that run on cards, by the name people say (docs/WORKERS.md: Claude Code, step 1; Codex, step 4;
+ * OpenCode and Antigravity CLI, step 5). */
+export const NAMES = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity CLI' };
 const nameOf = (rec) => NAMES[(rec && rec.assistant) || 'claude'] || 'Claude Code';
 const binFor = (assistant) => (assistant === 'claude' ? deps.claudeBin() : deps.binOf(assistant));
 
@@ -214,7 +216,8 @@ export async function start({ work, project, projectName = null, title, cwd, pro
     if (alive(live, st) || (!st && Date.now() - Date.parse(live.startedAt) < 60000)) return { ok: false, status: 409, error: 'It runs on cards already.' };
   }
   const id = 'w' + crypto.randomBytes(5).toString('hex');
-  // Claude Code's session id is the hub's to choose; a Codex thread's id is Codex's (its runner writes it once started).
+  // Claude Code's session id is the hub's to choose; a Codex thread's, an OpenCode session's and an ACP
+  // conversation's are the assistant's (its runner writes it once started).
   const session = assistant === 'claude' ? crypto.randomUUID() : null;
   const rec = { id, work, project, projectName, title: String(title || '').slice(0, 200), cwd, session, assistant, bin, path: (env && env.PATH) || null, startedAt: new Date().toISOString(), pane: null, surfaceId: null, endedAt: null };
   const dir = dirOf(rec);
@@ -418,8 +421,9 @@ export function onCards(settings, assistant = 'claude') {
   const s = settings && settings.workerCards;
   return !!(s && typeof s === 'object' && s[assistant] === true);
 }
-/** The assistants that can run on cards now (step 3: Claude Code; step 4: Codex), for the setting's rows. */
-export const CARD_ASSISTANTS = ['claude', 'codex'];
+/** The assistants that can run on cards now (step 3: Claude Code; step 4: Codex; step 5: OpenCode, Antigravity CLI),
+ * for the setting's rows. */
+export const CARD_ASSISTANTS = ['claude', 'codex', 'opencode', 'antigravity'];
 
 /**
  * Stop (the steer picture A, Stop beside the box): its turn interrupted. With
@@ -451,9 +455,9 @@ export function overlay(s) {
   if (!rec) return s;
   const st = statusOf(rec);
   if (!alive(rec, st)) return s;
-  s.stream = { worker: rec.id, work: rec.work, drive: st.drive, since: st.drive === 'terminal' ? st.takeoverAt : rec.startedAt, model: st.model || null, modelName: (st.model && modelName(st.model)) || null,
+  s.stream = { worker: rec.id, work: rec.work, drive: st.drive, since: st.drive === 'terminal' ? st.takeoverAt : rec.startedAt, model: st.model || null, modelName: st.modelLabel || (st.model && modelName(st.model)) || null,
     // Mid-turn (the steer picture A): Send becomes Steer, Stop beside the box. Claude Code takes words into its turn,
-    // Codex too (turn/steer).
+    // Codex too (turn/steer), and OpenCode (prompt_async) and Antigravity CLI (a second session/prompt), measured.
     working: !!(st.working || st.state === 'asking'), steer: true, ...(st.request ? { asks: st.request.kind === 'question' ? 'question' : 'permission' } : {}),
     assistant: rec.assistant || 'claude',
     // Its plan's window, from its stream (Claude Code's rate_limit_event, Codex's rate limits), and its context.
@@ -652,7 +656,7 @@ export function questionCardOf(rec, st) {
     question: {
       request: r.id, worker: rec.id, index: i, count: qs.length, header: q.header || null, multi: !!q.multi,
       options: q.options.map((o) => ({ label: o.label, ...(o.description ? { description: o.description } : {}) })),
-      model: (st.model && modelName(st.model)) || st.model || null,
+      model: st.modelLabel || (st.model && modelName(st.model)) || st.model || null,
     },
   };
 }
@@ -711,7 +715,10 @@ export function cardOf(rec, st) {
   if (r.kind === 'question') return questionCardOf(rec, st);
   const k = callOf(r.tool, r.input, st.cwd || rec.cwd);
   const codex = r.transport === 'codex';
-  const rules = codex ? [] : sessionRulesOf(r);
+  // Codex, OpenCode, ACP: no Edit (each runs a command as it asked), "for this session" only where the request
+  // offers it (the runner names what it covers: `offer`).
+  const other = !!r.transport;
+  const rules = other ? [] : sessionRulesOf(r);
   const rule = rules[0] || null;
   const input = r.input || {};
   const what = r.tool === 'Bash' ? one(input.command, 2000) : r.tool === 'Permissions' ? one(r.reason || 'more access', 300) : k.code || r.tool;
@@ -728,14 +735,14 @@ export function cardOf(rec, st) {
       verb: k.verb, code: k.code,
       ...(r.tool === 'Bash' ? { command: one(input.command, 4000) } : {}),
       ...(input.file_path ? { file: String(input.file_path) } : {}),
-      ...(codex && Number.isFinite(input.plus) ? { plus: input.plus, minus: input.minus || 0 } : {}),
+      ...(other && Number.isFinite(input.plus) ? { plus: input.plus, minus: input.minus || 0 } : {}),
       ...(r.blocked ? { blocked: String(r.blocked) } : {}),
       ...(r.reason ? { reason: one(typeof r.reason === 'string' ? r.reason : JSON.stringify(r.reason), 300) } : {}),
-      session: codex ? codexSession : rule ? { tool: rule.toolName, rule: rule.ruleContent || null } : null,
-      // Edit, then allow: only where the edit is really run (Claude Code's updatedInput), never on Codex.
-      edit: !codex && r.tool === 'Bash',
-      // Its model as people say it ("Opus 5.5"), from its stream.
-      model: (st.model && modelName(st.model)) || st.model || null,
+      session: codex ? codexSession : other ? r.offer || null : rule ? { tool: rule.toolName, rule: rule.ruleContent || null } : null,
+      // Edit, then allow: only where the edit is really run (Claude Code's updatedInput), never on the others.
+      edit: !other && r.tool === 'Bash',
+      // Its model as people say it ("Opus 5.5", "Gemini 4 Hydrogen"), from its stream.
+      model: st.modelLabel || (st.model && modelName(st.model)) || st.model || null,
     },
   };
 }
@@ -743,6 +750,22 @@ export function cardOf(rec, st) {
 const asked = (verb) => String(verb || '').replace(/^Running\b/, 'Run').replace(/^Writing\b/, 'Write').replace(/^Editing\b/, 'Edit').replace(/^Reading\b/, 'Read').replace(/^Searching\b/, 'Search');
 
 const open = new Map(); // worker id -> the card id open for it
+const told = new Set(); // `${worker} ${session} ${pane}` the board was told of
+
+/**
+ * The board learns a session from its hooks' events. A worker's session is
+ * told by its stream instead (its runner names it), so a worker of an
+ * assistant whose Ravenry hooks are not installed (OpenCode's plugin,
+ * Antigravity CLI's hook group) is on the board all the same: its
+ * SessionStart, in its pane, as its hook would have said it.
+ */
+function tellBoard(rec, st) {
+  const sid = st && st.session;
+  if (!sid || !rec.pane || told.has(`${rec.id} ${sid} ${rec.pane}`)) return;
+  const kind = rec.assistant || 'claude';
+  const ok = events.ingest({ at: rec.revivedAt || rec.startedAt || new Date().toISOString(), event: 'SessionStart', session_id: sid, assistant: kind, cwd: st.cwd || rec.cwd || undefined, terminal: 'ravenry', terminal_id: rec.pane, pane: rec.pane, source: 'worker', ...(st.model ? { model: st.model } : {}), ...(kind === 'codex' && st.rollout ? { transcript_path: st.rollout } : {}) });
+  if (ok) told.add(`${rec.id} ${sid} ${rec.pane}`);
+}
 let lastDrive = new Map(); // worker id -> drive seen last
 let lastTurn = new Map(); // worker id -> the end of its turn seen last ('' none yet)
 let cardsSeen = false;
@@ -764,8 +787,9 @@ export async function poll() {
     if (rec.endedAt && !open.has(rec.id)) continue;
     const st = statusOf(rec);
     const up = alive(rec, st);
-    // A Codex thread is named by Codex once started: kept, so a revive and Open in terminal resume it.
-    if (st && st.session && rec.session !== st.session && (rec.assistant === 'codex' || !rec.session)) { rec.session = st.session; changed = true; }
+    // A Codex thread (an OpenCode session, an ACP conversation) is named by its assistant once started: kept, so a
+    // revive and Open in terminal resume it.
+    if (st && st.session && rec.session !== st.session && ((rec.assistant && rec.assistant !== 'claude') || !rec.session)) { rec.session = st.session; changed = true; }
     if (!up && systemEnded(rec, st)) {
       // Ended with the Mac (a reboot, a logout, ravenryd quitting): it goes on at the next start, once a daemon
       // started after it ended answers; never while the Mac is still going down.
@@ -792,6 +816,7 @@ export async function poll() {
       deps.log(`workers: "${rec.title}" in pane ${rec.pane}: its runner died${mid ? ' mid-turn' : ''} (${rec.deaths.length} in ten minutes)`);
       if (rec.deaths.length < DEATHS) revive(rec, { prompt: mid ? RESTART_WORDS : null, why: mid ? 'it died mid-turn' : 'it died' }).catch((e) => console.error('workers: revive:', e.message));
     }
+    if (up) tellBoard(rec, st);
     const want = up && st.drive === 'cards' && st.request ? cardOf(rec, st) : null;
     const had = open.get(rec.id) || null;
     if (had && (!want || want.id !== had)) {
@@ -930,4 +955,4 @@ export async function handback(rec) {
 }
 
 /** For tests. */
-export function _reset() { data = null; statusCache.clear(); open.clear(); lastDrive = new Map(); lastTurn = new Map(); cardsSeen = false; }
+export function _reset() { data = null; statusCache.clear(); open.clear(); told.clear(); lastDrive = new Map(); lastTurn = new Map(); cardsSeen = false; }

@@ -526,8 +526,8 @@ check('the setting: off by default, in the assistant settings', set0.workerCards
 const offStart = await planStart('song-book');
 await sleep(1500);
 check('off: New work starts as today, in a terminal session, never a worker on cards', offStart.status === 200 && offStart.body.via !== 'cards' && workersOf('song-book').length === 0 && !(await panes()).some((p) => (p.labels || {})['ravenry.transport'] === 'stream' && (p.labels || {})['ravenry.project'] === 'song-book'), JSON.stringify(offStart.body));
-const bad = await post('/api/settings/assistant', { workerCards: { opencode: true } });
-check('the setting is Claude Code\'s and Codex\'s only for now (OpenCode is refused)', bad.status === 400 && /Only Claude Code's and Codex's/.test(bad.body.error), JSON.stringify(bad.body));
+const bad = await post('/api/settings/assistant', { workerCards: { gemini: true } });
+check('the setting is for the four that run on cards (another is refused)', bad.status === 400 && /Only Claude Code's, Codex's, OpenCode's and Antigravity CLI's/.test(bad.body.error), JSON.stringify(bad.body));
 const on = await post('/api/settings/assistant', { workerCards: { claude: true } });
 const onState = await until(async () => { const st = await B.state(); return st.assistants && st.assistants.workerCards && st.assistants.workerCards.claude === true ? st : null; }, 10000);
 check('the person turns it on', on.status === 200 && on.body.workerCards.claude === true && !!onState, JSON.stringify(on.body).slice(0, 300) + JSON.stringify((await B.state()).assistants).slice(0, 300));
