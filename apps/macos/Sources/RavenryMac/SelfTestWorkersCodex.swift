@@ -6,9 +6,12 @@
 //
 //   - its command's approval is the permission card A: "Codex asks" in
 //     purple, "Shell · in …/Projects/chord-lab" over the command, Allow once,
-//     Allow `echo ravenry-probe > probe.txt` for this session, no Edit (Codex
-//     runs a command as it asked), Refuse, the reason box, "Its own request.
-//     Codex runs it itself"; Allow once, clicked, closes it;
+//     no "for this session" (no command approval recorded from Codex offers
+//     it), no Edit (Codex runs a command as it asked), Refuse, the reason box,
+//     "Its own request. Codex runs it itself"; Allow once, clicked, closes it;
+//   - its file change's approval: "File change · in …/Projects/chord-lab ·
+//     +1 −0" over the file, Allow once, Allow its file changes for this
+//     session, Refuse; the session row, clicked, closes it;
 //   - its question (requestUserInput): the ask card, "Codex asks", Question 1
 //     of 2, each option with what it means; an option pressed, then words;
 //   - mid-turn: "It is running npm test." over the box, Steer and Stop;
@@ -48,12 +51,10 @@ extension SelfTestBoard {
 
         // The permission card A, Codex's words.
         say("codex_card_rows")
-        check("codex_card_rows", wait(8) { ["once", "session", "refuse"].allSatisfy { d.buttons["call:\(id):\($0)"] != nil } } && d.buttons["call:\(id):edit"] == nil, d.buttons.keys.filter { $0.hasPrefix("call:") }.sorted().joined(separator: " "))
+        check("codex_card_rows", wait(8) { ["once", "refuse"].allSatisfy { d.buttons["call:\(id):\($0)"] != nil } } && d.buttons["call:\(id):session"] == nil && d.buttons["call:\(id):edit"] == nil, d.buttons.keys.filter { $0.hasPrefix("call:") }.sorted().joined(separator: " "))
         check("codex_card_lead_purple", findLabel(d) { $0 == "Codex asks" } && labelColor(d, "Codex asks") == "wait")
         check("codex_card_who_asks", findLabel(d) { $0.hasPrefix("Chord detection · Codex") })
         check("codex_card_where_and_command", findLabel(d) { $0 == "Shell · in …/Projects/chord-lab" } && findLabel(d) { $0.contains("echo ravenry-probe > probe.txt") })
-        let session = d.buttons["call:\(id):session"] as? DeskKeyRow
-        check("codex_card_session_command", session?.title == "Allow echo ravenry-probe > probe.txt for this session" && session?.code == "echo ravenry-probe > probe.txt", "\(session?.title ?? "-") | \(session?.code ?? "-")")
         check("codex_card_reason_box", d.fields[id]?.placeholderString == "Or refuse with a reason", d.fields[id]?.placeholderString ?? "-")
         check("codex_card_own_request", findLabel(d) { $0.hasPrefix("Its own request. Codex runs it itself") })
         if let b = d.buttons["call:\(id):once"] { b.window?.contentView?.layoutSubtreeIfNeeded(); _ = scrollIntoView(b) }
@@ -61,6 +62,23 @@ extension SelfTestBoard {
         if let b = d.buttons["call:\(id):once"] { pressDesk(b) }
         check("codex_allow_once_closes_it", wait(15) { !(hub.state?.checkpoints.contains { ($0["id"] as? String) == id && ($0["state"] as? String) == "open" } ?? true) }, d.log.suffix(3).joined(separator: " | "))
         note("allowed")
+
+        // Its file change (the script asks it "edit notes"): the session row, as its request offers it.
+        let openFile = { hub.state?.checkpoints.first { ($0["kind"] as? String) == "permission" && ($0["state"] as? String) == "open" && (($0["permission"] as? [String: Any])?["tool"] as? String) == "Write" } }
+        say("codex_file_card_at_hub")
+        check("codex_file_card_at_hub", wait(30) { openFile() != nil })
+        let fid = openFile()?["id"] as? String ?? ""
+        board.render(force: true)
+        settle(0.5)
+        check("codex_file_card_rows", wait(8) { ["once", "session", "refuse"].allSatisfy { d.buttons["call:\(fid):\($0)"] != nil } } && d.buttons["call:\(fid):edit"] == nil, d.buttons.keys.filter { $0.hasPrefix("call:") }.sorted().joined(separator: " "))
+        check("codex_file_card_where_and_file", findLabel(d) { $0 == "File change · in …/Projects/chord-lab · +1 \u{2212}0" } && findLabel(d) { $0.contains("notes.txt") })
+        let fsession = d.buttons["call:\(fid):session"] as? DeskKeyRow
+        check("codex_file_card_session_row", fsession?.title == "Allow its file changes for this session" && fsession?.sub == "It stops asking for file changes until this work ends", "\(fsession?.title ?? "-") | \(fsession?.sub ?? "-")")
+        if let b = d.buttons["call:\(fid):once"] { _ = scrollIntoView(b) }
+        deskShot("mac-codex-filechange-card.png")
+        if let b = fsession { pressDesk(b) }
+        check("codex_file_session_closes_it", wait(15) { openFile() == nil }, d.log.suffix(3).joined(separator: " | "))
+        note("files allowed")
 
         // Its question (the script asks it "ask me twice").
         let openQ = { hub.state?.checkpoints.first { ($0["kind"] as? String) == "ask" && ($0["state"] as? String) == "open" && $0["question"] != nil } }

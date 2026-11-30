@@ -143,7 +143,8 @@ async function codexCheck() {
     try { note = fs.readFileSync(`${result}.workers`, 'utf8'); } catch { /* not yet */ }
     if (note !== said) {
       said = note;
-      if (note === 'allowed') { await idle(); await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'ask me twice which tests' }); }
+      if (note === 'allowed') { await idle(); await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'edit notes' }); }
+      if (note === 'files allowed') { await idle(); await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'ask me twice which tests' }); }
       // A turn with your answer in it, then the tests slowly: the self-test steers it, reads its Trace, stops it.
       if (note === 'answered') {
         await idle();
@@ -160,6 +161,7 @@ async function codexCheck() {
   try { r = JSON.parse(fs.readFileSync(result, 'utf8')); } catch { console.log(`workercheck --codex: no result; see ${path.join(T, 'app.log')}`); B.stop(); process.exit(1); }
   const clog = B.clog();
   add('codex_allow_once_reached_codex', clog.some((x) => x.got && x.got.result && x.got.result.decision === 'accept') && fs.readFileSync(path.join(B.proj, 'probe.txt'), 'utf8').trim() === 'ravenry-probe');
+  add('codex_file_change_allowed_for_the_session', clog.some((x) => x.got && x.got.result && x.got.result.decision === 'acceptForSession') && fs.existsSync(path.join(B.proj, 'notes.txt')));
   add('codex_question_answers_went_back_together', clog.some((x) => x.got && x.got.result && x.got.result.answers && JSON.stringify(x.got.result.answers) === JSON.stringify({ suite: { answers: ['e2e'] }, branch: { answers: ['dev'] } })), JSON.stringify(clog.filter((x) => x.got && x.got.result && x.got.result.answers)));
   add('codex_steer_reached_the_running_turn', clog.some((x) => x.got && x.got.method === 'turn/steer' && x.got.params.input[0].text === 'Skip the low E strums' && x.got.params.expectedTurnId));
   add('codex_stop_interrupted_its_turn', clog.some((x) => x.got && x.got.method === 'turn/interrupt'));
