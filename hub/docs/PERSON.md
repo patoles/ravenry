@@ -125,6 +125,7 @@ session's review comments and the agent's replies).
 | `/api/workers/start` | open | It starts a piece of work the person already made, with no session running, as a worker on cards (`ravenry work start --stream`, typed in the person's own terminal, which in Ravenry is a pane): it adds no work and accepts nothing, and the worker asks the person, as cards, for every permission their own settings do not already allow (docs/WORKERS.md). |
 | `/api/workers/takeover` | person | Open in terminal stops a worker's turn and hands its session to its terminal (docs/WORKERS.md section 6); an agent would take another worker over. |
 | `/api/workers/handback` | person | Back to cards quits the terminal the person took over and the session goes on on cards; an agent would end the person's own typing there. |
+| `/api/workers/stop` | person | Stop, and Stop and say this (docs/WORKERS.md section 4), end the turn a worker is on and the card it had open with it; an agent would stop another worker's work. |
 | `/api/works/make` | person | Giving a running session its done-when checks makes it a piece of work held to them; an agent would set its own. |
 | `/api/works/prove` | person | Proven by me and Not right are the person's word on a done-when check (docs/CHECKER.md, by hand); an agent would prove its own work. |
 | `/api/works/check` | person | Check now and Check again start the checker, a model run on the person's machine and account (docs/CHECKER.md step 3), and Stop ends one. An agent would start its own checks or stop the one checking it. |

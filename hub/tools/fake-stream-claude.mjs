@@ -21,6 +21,20 @@
 //   - a message that says "tests slowly": a Bash call of the tests its
 //     settings allow (no card), running FAKE_STREAM_SLOW_MS (20 s) or until
 //     an interrupt, then "Nine of twelve chords come out right so far.";
+//   - a message that says "ask me": the recorded question run
+//     (claude-run3-question-steer-stop.jsonl): its AskUserQuestion call and
+//     can_use_tool request (unit, e2e, smoke), and it waits for the answer,
+//     which goes back in updatedInput's answers as the real one takes it;
+//     then "Your questions have been answered: ..." and the answer as its
+//     reply. "ask me twice": a second question in the same request (main,
+//     dev). Refused: a tool error with the message, and "No answer, so I
+//     stopped.";
+//   - words that come while a "tests slowly" or "ask me" turn runs go into
+//     that turn (as the real one took "Add a third option to your
+//     question: smoke." in the recorded run): logged { steered }, and its
+//     reply ends with them ("You said: ..."); once a stop came, words wait
+//     for the next turn (Stop and say this: the recorded interrupt, then
+//     the words as a new turn);
 //   - a message that says "signed out": the words and the error result the
 //     real one gives with no sign-in ("Not logged in · Please run /login");
 //   - "crash now": it exits 3 at once;
@@ -116,6 +130,7 @@ function printMode() {
     .map((l) => JSON.parse(l.split('{{CWD}}').join(CWD).split(REC_SESSION).join(SID)));
   const run1 = load('claude-run1-perm.jsonl');
   const run2 = load('claude-run2-resume-interrupt.jsonl');
+  const run3 = load('claude-run3-question-steer-stop.jsonl');
   const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
   const init = run1.find((e) => e.type === 'system' && e.subtype === 'init');
   const initAnswer = run1.find((e) => e.type === 'control_response');
@@ -129,6 +144,12 @@ function printMode() {
   hook('SessionStart', { source: RESUMED ? 'resume' : 'startup' });
   const sayInit = () => { if (!inited) { inited = true; out({ ...init, session_id: SID, cwd: CWD }); } };
   const covered = (cmd) => rules.some((r) => r.toolName === 'Bash' && (!r.ruleContent || cmd.startsWith(r.ruleContent.replace(/\s*\*$/, ''))));
+
+  // A turn stopped while it asked (its request withdrawn): the recorded "[Request interrupted by user]" and its result.
+  async function interruptedTail() {
+    const tail = run2.slice(run2.findIndex((e) => e.type === 'user' && e.message && Array.isArray(e.message.content) && e.message.content.some((c) => c.type === 'text' && /interrupted/.test(c.text || ''))));
+    for (const e of tail) { out(e); await sleep(5); }
+  }
 
   async function permTurn() {
     const n = ++turn;
@@ -145,7 +166,7 @@ function printMode() {
       ans = await new Promise((resolve) => { pending = { id, resolve }; });
       pending = null;
     }
-    if (ans === 'interrupted') return;
+    if (ans === 'interrupted') { await interruptedTail(); return; }
     const tr = run1[resultAt];
     const tid = tr.message.content[0].tool_use_id;
     if (ans.behavior === 'allow') {
@@ -197,11 +218,46 @@ function printMode() {
     log({ ran: cmd, slow: true, stopped });
     const tr = run1.find((e) => e.type === 'user' && e.message && Array.isArray(e.message.content) && e.message.content.some((c) => c.type === 'tool_result'));
     out({ ...tr, message: { ...tr.message, content: [{ ...tr.message.content[0], tool_use_id: `${tu.id}-slow${turn}`, content: '9 passed, 3 failed (low-e, low-a, drop-d)' }] } });
-    const words = 'Nine of twelve chords come out right so far.';
+    const words = `Nine of twelve chords come out right so far.${busy.steers.length ? ` You said: ${busy.steers.join('; ')}` : ''}`;
     const m = run1.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'text'));
     out({ ...m, message: { ...m.message, content: [{ type: 'text', text: words }] } });
     out({ ...run1[run1.length - 1], result: words });
     said(words);
+  }
+
+  // Its own question (the recorded AskUserQuestion), and a second one when asked "twice".
+  async function askTurn(text) {
+    const n = ++turn;
+    const call = run3.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'tool_use' && c.name === 'AskUserQuestion'));
+    const req = run3.find((e) => e.type === 'control_request' && e.request.tool_name === 'AskUserQuestion');
+    const tr = run3.find((e) => e.type === 'user' && e.message && Array.isArray(e.message.content) && e.message.content.some((c) => c.type === 'tool_result' && /questions have been answered/.test(String(c.content))));
+    const tu = call.message.content.find((c) => c.type === 'tool_use');
+    const questions = [...req.request.input.questions, ...(/twice/i.test(text) ? [{ question: 'Which branch should they run on?', header: 'Branch', options: [{ label: 'main', description: 'The main branch' }, { label: 'dev', description: 'The dev branch' }], multiSelect: false }] : [])];
+    const input = { questions };
+    const tid = `${tu.id}-t${n}`;
+    out({ ...call, message: { ...call.message, content: [{ ...tu, id: tid, input }] } });
+    const id = `${req.request_id}-${process.pid}-t${n}`;
+    out({ ...req, request_id: id, request: { ...req.request, input, tool_use_id: tid } });
+    const ans = await new Promise((resolve) => { pending = { id, resolve }; });
+    pending = null;
+    if (ans === 'interrupted') { await interruptedTail(); return; }
+    log({ answered: ans.behavior === 'allow' ? (ans.updatedInput && ans.updatedInput.answers) || null : null, refused: ans.behavior === 'allow' ? undefined : ans.message || '' });
+    if (ans.behavior !== 'allow') {
+      out({ type: 'user', message: { role: 'user', content: [{ tool_use_id: tid, type: 'tool_result', content: ans.message || 'Permission denied', is_error: true }] }, parent_tool_use_id: null, session_id: SID });
+      const m = run3.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'text'));
+      out({ ...m, message: { ...m.message, content: [{ type: 'text', text: 'No answer, so I stopped.' }] } });
+      out({ ...run3.find((e) => e.type === 'result'), result: 'No answer, so I stopped.' });
+      said('No answer, so I stopped.');
+      return;
+    }
+    const answers = (ans.updatedInput && ans.updatedInput.answers) || {};
+    const words = `Your questions have been answered: ${Object.entries(answers).map(([q, a]) => `"${q}"="${a}"`).join(', ')}. You can now continue with these answers in mind.`;
+    out({ ...tr, message: { ...tr.message, content: [{ ...tr.message.content[0], tool_use_id: tid, content: words }] } });
+    const reply = [Object.values(answers).join(', '), ...(busy.steers.length ? [`You said: ${busy.steers.join('; ')}`] : [])].join('. ');
+    const m = run3.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'text'));
+    out({ ...m, message: { ...m.message, content: [{ type: 'text', text: reply }] } });
+    out({ ...run3.find((e) => e.type === 'result'), result: reply });
+    said(reply);
   }
 
   async function heardTurn(text) {
@@ -220,10 +276,11 @@ function printMode() {
     hook('UserPromptSubmit');
     // "crash now": it ends at once, exit 3, as a crash would.
     if (/crash now/i.test(text)) { log({ crashed: true }); process.exit(3); }
-    const kind = /signed out/i.test(text) ? 'out' : /count slowly/i.test(text) ? 'count' : /tests slowly/i.test(text) ? 'slow' : (turn === 0 && !RESUMED) || /probe/i.test(text) ? 'perm' : 'heard';
-    busy = { kind, stop: null };
+    const kind = /signed out/i.test(text) ? 'out' : /count slowly/i.test(text) ? 'count' : /tests slowly/i.test(text) ? 'slow' : /ask me/i.test(text) ? 'ask' : (turn === 0 && !RESUMED) || /probe/i.test(text) ? 'perm' : 'heard';
+    busy = { kind, stop: null, steers: [], stopped: false };
     try {
       if (kind === 'count') await countTurn();
+      else if (kind === 'ask') await askTurn(text);
       else if (kind === 'perm') await permTurn();
       else if (kind === 'slow') await slowTurn();
       // As the real one answers with no sign-in (measured 2026-11-30 with no USER): its words and an error result.
@@ -245,6 +302,7 @@ function printMode() {
     if (e.type === 'control_request' && e.request && e.request.subtype === 'initialize') { out({ ...initAnswer, response: { ...initAnswer.response, request_id: e.request_id } }); sayInit(); return; }
     if (e.type === 'control_request' && e.request && e.request.subtype === 'interrupt') {
       out({ type: 'control_response', response: { subtype: 'success', request_id: e.request_id, response: { still_queued: [] } } });
+      if (busy) busy.stopped = true;
       if (busy && busy.stop) busy.stop();
       if (pending) { const p = pending; pending = null; p.resolve('interrupted'); }
       return;
@@ -257,7 +315,10 @@ function printMode() {
     if (e.type === 'user' && e.message) {
       sayInit();
       const c = e.message.content;
-      queue.push(typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => x.text || '').join(' ') : '');
+      const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => x.text || '').join(' ') : '';
+      // Words while a steerable turn runs go into it, as the real one takes them; after a stop they wait.
+      if (busy && !busy.stopped && (busy.kind === 'slow' || busy.kind === 'ask')) { busy.steers.push(text.replace(/\s+/g, ' ').trim()); log({ steered: text }); return; }
+      queue.push(text);
       next();
     }
   });

@@ -31,6 +31,25 @@
 //     the rules allowed for it, the label says stream again, a Reply goes
 //     through the stream;
 //   - closing its pane ends the worker.
+// Step 2 (before the pane closes):
+//   - its own questions (the recorded AskUserQuestion): "ask me twice" is
+//     two ask cards, one at a time ("Claude Code asks", Question 1 of 2,
+//     each option with what it means), the first answered from the phone's
+//     alert, the second in words on the board; both go back together in
+//     updatedInput's answers; one not answered carries its reason; one open
+//     over a hub restart comes back, not alerted again;
+//   - Steer: words sent mid-turn go into the running turn (its reply says
+//     them, no turn of their own); its session row is on the Desk inside its
+//     piece of work (inWork); Stop interrupts the turn; Stop and say this
+//     sends the words as the next turn, never into the stopped one; Stop
+//     with its question open withdraws the card ("the turn was stopped");
+//   - the calls page reads its stream: its calls with the person's answers
+//     (Asked: ... allowed, answered) and what was steered among them;
+//   - its runner killed (SIGKILL): idle, it starts again by itself in a new
+//     pane on the same session with the rules allowed for it; mid-turn, it
+//     is told first that Ravenry restarted while it worked; the third death
+//     in ten minutes is not started again and the piece of work says so; the
+//     next words, and Open in terminal, start it again.
 //
 // Usage: [RAVENRYD_BIN=../daemon/ravenryd] node tools/worker-test.mjs
 import './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
@@ -203,9 +222,153 @@ check('a Reply after it goes through the stream again', !!rb && !!heard2);
 const log3 = await screen(paneId);
 check('its log says it is back on cards', /Back to cards/.test(log3) && /Heard: Hello again/.test(log3), log3);
 
+// ------------------------------------------------------------ step 2: its own questions
+
+const deskRow = async () => ((await B.state()).desk.sessions || []).find((r) => r.surfaceId === sf) || null;
+const flogN = (f) => flog().filter(f).length;
+const askCard = (not = []) => until(async () => (await cards()).find((c) => c.kind === 'ask' && c.state === 'open' && c.question && !not.includes(c.id)) || null, 15000);
+const alertsBeforeQ = alertLines();
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'ask me twice which tests' });
+const q1 = await askCard();
+const qw = q1 && q1.words && q1.words.question;
+check('its own question is an ask card, held by the hub, keyed to the piece of work: the question, its options, its own words allowed', !!q1 && q1.workId === w0.id && q1.title === 'Which tests should run first?' && JSON.stringify(q1.options) === JSON.stringify(['unit', 'e2e', 'smoke']) && q1.free_text === true && q1.question.count === 2 && q1.question.index === 0, JSON.stringify(q1));
+check('its words: Claude Code asks, Question 1 of 2, each option with what it means, its own question', !!qw && qw.lead === 'Claude Code asks' && qw.step === 'Question 1 of 2' && qw.options[2].label === 'smoke' && qw.options[2].sub === 'Run the smoke tests first' && /as if you typed it in its terminal/.test(qw.own.text) && q1.words.heading === 'Claude Code asks', JSON.stringify(q1 && q1.words));
+await until(async () => alertLines() > alertsBeforeQ, 5000);
+check('the question alerted', alertLines() > alertsBeforeQ);
+const wq = await work();
+check('the piece of work says it asks, from its stream', !!wq.stream && wq.stream.asks === 'question' && /^Asks: Which tests/.test((wq.stream.now || {}).text || ''), JSON.stringify(wq.stream));
+const qa1 = await answerOnPhone({ id: q1.id, choice: 2, by: 'phone' });
+check('answered from the phone (its alert\'s button): the card closes answered with the option', qa1.status === 200 && qa1.body.checkpoint.state === 'answered' && qa1.body.checkpoint.answer.option === 'smoke', qa1.text);
+const q2 = await askCard([q1.id]);
+check('then its second question, a card of its own: Question 2 of 2', !!q2 && q2.title === 'Which branch should they run on?' && q2.words.question.step === 'Question 2 of 2' && !(await cards()).some((c) => c.id === q1.id && c.state === 'open'), JSON.stringify(q2));
+const qa2 = await post('/api/checkpoints/answer', { id: q2 && q2.id, text: 'dev, please' });
+const answered = await until(async () => flog().find((x) => x.answered) || null);
+check('in its own words on the board; both answers go back together on the same request, as its terminal sends them', qa2.status === 200 && !!answered && answered.answered['Which tests should run first?'] === 'smoke' && answered.answered['Which branch should they run on?'] === 'dev, please', JSON.stringify(qa2) + JSON.stringify(answered));
+const qr = await until(async () => { const w = await work(); return w && w.stream && /smoke, dev, please/.test((w.stream.now || {}).text || '') ? w : null; });
+check('it went on with the answers: its reply says them', !!qr, JSON.stringify((await work()).stream));
+const logQ = await screen(paneId);
+check('its log: what it asks, and the answers', /Asks\s+Which tests should run first\? \(and 1 more\)/.test(logQ) && /Answered, from the phone: smoke \(1 more to answer\)/.test(logQ) && /Answered: dev, please/.test(logQ), logQ.slice(-1500));
+// Not answered: its reason goes back.
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'ask me once more' });
+const q3 = await askCard([q1.id, q2 && q2.id]);
+const qd = await post('/api/checkpoints/answer', { id: q3 && q3.id, decline: true, reason: 'decide it yourself' });
+const qref = await until(async () => flog().find((x) => x.refused && /decide it yourself/.test(x.refused)) || null);
+check('not answered, with a reason: it is told, in its words', qd.status === 200 && qd.body.checkpoint.state === 'declined' && !!qref, JSON.stringify(qd) + JSON.stringify(qref));
+// A hub restart with a question open: the same card comes back, not alerted again.
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'ask me after a restart' });
+const q4 = await askCard([q1.id, q2 && q2.id, q3 && q3.id]);
+await sleep(1200);
+await B.restart();
+const q4b = await until(async () => (await cards()).find((c) => c.id === (q4 && q4.id) && c.state === 'open') || null, 25000);
+await sleep(1500);
+check('a hub restart with its question open: the same card comes back, not alerted again', !!q4 && !!q4b && alertLines() === 0, `${q4 && q4.id} ${B.log().split('\n').filter((l) => /desktop:/.test(l)).join(' | ')}`);
+await post('/api/checkpoints/answer', { id: q4b && q4b.id, choice: 0 });
+await until(async () => { const w = await work(); return w && w.stream && !w.stream.working ? w : null; });
+
+// ------------------------------------------------------------ step 2: Steer, Stop, Stop and say this
+
+const nTurns = () => flogN((x) => x.got && x.got.type === 'user');
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'run the tests slowly' });
+const ws2 = await until(async () => { const w = await work(); return w && w.stream && w.stream.working && /^Running npm test/.test((w.stream.now || {}).text || '') ? w : null; });
+const row2 = await deskRow();
+check('mid-turn: its piece of work says it works and can be steered; its session is on the Desk inside its piece of work', !!ws2 && ws2.stream.steer === true && !!row2 && row2.inWork === true && row2.group === 'moving' && row2.stream && row2.stream.working === true, JSON.stringify(row2));
+const st1 = await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'Skip the low E strums, that recording clips' });
+const steered = await until(async () => flog().find((x) => x.steered === 'Skip the low E strums, that recording clips') || null);
+check('Steer: the words go into the running turn (taken by it, not queued as a turn of their own)', st1.status === 200 && st1.body.via === 'stream' && st1.body.steered === true && st1.body.delivered === 'into its turn' && !!steered, JSON.stringify(st1));
+const turnsAtSteer = flogN((x) => x.got && x.got.type === 'user');
+const traceKey = `/api/desk/trace?key=${encodeURIComponent(`chord-lab/${sf}`)}`;
+const after = await until(async () => { const w = await work(); const t = w && w.stream && !w.stream.working ? await get(traceKey) : null; return t && t.reply && /You said: Skip the low E strums, that recording clips/.test(t.reply.text) ? t : null; }, 40000);
+check('the running turn read them: its reply says what was steered, and no other turn ran for them', !!after && flogN((x) => x.got && x.got.type === 'user') === turnsAtSteer, `${JSON.stringify((await work()).stream)} ${JSON.stringify(after && after.reply)}`);
+const logS = await screen(paneId);
+check('its log: You Steered: "..."', /You\s+Steered: "Skip the low E strums, that recording clips"/.test(logS), logS.slice(-1200));
+// Stop.
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'run the tests slowly again' });
+await until(async () => { const w = await work(); return w && w.stream && w.stream.working && /^Running npm test/.test((w.stream.now || {}).text || '') ? w : null; });
+const t0 = Date.now();
+const sp = await post('/api/workers/stop', { work: w0.id });
+const stopped = await until(async () => { const w = await work(); return w && w.stream && !w.stream.working ? w : null; }, 10000);
+const intr = flog().filter((x) => x.got && x.got.type === 'control_request' && x.got.request.subtype === 'interrupt');
+check('Stop: its turn is interrupted (its own interrupt), at once', sp.status === 200 && !!stopped && intr.length >= 1 && Date.now() - t0 < 8000 && flog().some((x) => x.ran === 'npm test -- --watch=false' && x.stopped), JSON.stringify(sp));
+// Stop and say this.
+const turnsBefore = nTurns();
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'run the tests slowly once more' });
+await until(async () => { const w = await work(); return w && w.stream && w.stream.working && /^Running npm test/.test((w.stream.now || {}).text || '') ? w : null; });
+const ss = await post('/api/workers/stop', { work: w0.id, text: 'Say pineapple' });
+const pine = await until(async () => { const w = await work(); return w && w.stream && /Heard: Say pineapple/.test((w.stream.now || {}).text || '') ? w : null; }, 15000);
+check('Stop and say this: the turn stops and the words go at once after, as a turn of their own (never steered into the stopped one)', ss.status === 200 && ss.body.via === 'stream' && !!pine && !flog().some((x) => x.steered === 'Say pineapple') && nTurns() === turnsBefore + 2, JSON.stringify(ss) + ` ${nTurns()} ${turnsBefore}`);
+// Stop with a card open: the card is withdrawn with the turn.
+// (Its question: the probe's command is allowed for this session by now, so it asks no permission for it.)
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'ask me, then be stopped' });
+const c5 = await askCard([q1.id, q2 && q2.id, q3 && q3.id, q4 && q4.id]);
+await post('/api/workers/stop', { work: w0.id });
+const gone5 = await until(async () => { const all = await (await fetch(base + '/api/checkpoints?all=1')).json(); const x = (all.checkpoints || []).find((c) => c.id === (c5 && c5.id)); return x && x.state !== 'open' ? x : null; }, 10000);
+check('Stop with its card open: the card is withdrawn, "the turn was stopped"', !!c5 && !!gone5 && gone5.state === 'cancelled' && gone5.reason === 'the turn was stopped', JSON.stringify(gone5) + JSON.stringify(c5 && c5.id) + JSON.stringify(((await (await fetch(base + '/api/checkpoints?all=1')).json()).checkpoints || []).map((c) => [c.id, c.kind, c.state, c.reason])) + B.log().split('\n').filter((l) => /workers|checkpoint/.test(l)).slice(-8).join(' | '));
+await until(async () => { const w = await work(); return w && w.stream && !w.stream.working ? w : null; });
+
+// ------------------------------------------------------------ step 2: the calls page from its stream
+
+const tr = await get(`/api/desk/trace?key=${encodeURIComponent(`chord-lab/${sf}`)}`);
+const kinds = (tr.calls || []).map((c) => c.kind);
+const askedP = (tr.calls || []).find((c) => c.kind === 'asked' && c.arg === 'echo ravenry-probe > probe.txt' && c.res && c.res.allowed === 'once');
+const askedQ = (tr.calls || []).find((c) => c.kind === 'asked' && c.arg === 'Which tests should run first?' && c.res && c.res.answered === 'smoke, dev, please');
+const steerC = (tr.calls || []).find((c) => c.kind === 'steer' && c.arg === 'Skip the low E strums, that recording clips');
+const runC = (tr.calls || []).find((c) => c.kind === 'run' && c.arg === 'npm test -- --watch=false' && c.res && c.res.failed === 3);
+check('the calls page reads its stream: its calls, the person\'s answers among them (Asked: ... you allowed, you answered) and what was steered', tr.ok && tr.local && tr.stream && tr.stream.drive === 'cards' && !!askedP && !!askedQ && !!steerC && !!runC && kinds.includes('run'), JSON.stringify(tr).slice(0, 1500));
+check('its first words and its last reply, from its stream', !!tr.first && /Run the plan "Chord detection"/.test(tr.first.text) && !!tr.reply && !!tr.reply.text, JSON.stringify({ first: tr.first, reply: tr.reply }));
+
+// ------------------------------------------------------------ step 2: a runner that died
+
+const statusFile = () => JSON.parse(fs.readFileSync(path.join(MC, 'workers', fs.readdirSync(path.join(MC, 'workers')).find((d) => d.startsWith('w')), 'status.json'), 'utf8'));
+const printsN = () => flogN((x) => x.mode === 'print');
+let p1 = printsN();
+process.kill(statusFile().pid, 'SIGKILL');
+const rv1 = await until(async () => { const st = statusFile(); return st.pid && st.state !== 'starting' && printsN() > p1 ? st : null; }, 25000);
+const newPrint = flog().filter((x) => x.mode === 'print').pop();
+const na = (newPrint && newPrint.argv) || [];
+const newPane = await until(async () => (await panes()).find((p) => p.labels['ravenry.role'] === 'worker' && p.labels['ravenry.work'] === w0.id && p.id !== paneId) || null);
+check('its runner killed while idle: it starts again by itself, in a new pane labelled as before, on the same session (--resume) with the rule allowed for it', !!rv1 && na.includes('--resume') && na[na.indexOf('--resume') + 1] === sid && na.includes('Bash(echo ravenry-probe *)') && !!newPane && newPane.labels['ravenry.transport'] === 'stream', JSON.stringify(na) + B.log().split('\n').filter((l) => /workers/.test(l)).slice(-5).join(' | '));
+const sf2 = newPane ? `ravenry:${newPane.id}` : sf;
+const wr = await until(async () => { const w = await work(); return w && w.stream && w.stream.drive === 'cards' && (w.sessions || []).some((x) => x.surfaceId === sf2) ? w : null; });
+const rr = await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf2, text: 'Still there?' });
+const heardR = await until(async () => flog().find((x) => x.got && x.got.type === 'user' && x.got.message.content === 'Still there?') || null);
+check('its piece of work follows it; the next Reply reaches it through its stream', !!wr && rr.status === 200 && rr.body.via === 'stream' && !!heardR, JSON.stringify(rr));
+// Killed mid-turn: started again, told so first.
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf2, text: 'run the tests slowly after' });
+await until(async () => { const w = await work(); return w && w.stream && w.stream.working ? w : null; });
+p1 = printsN();
+process.kill(statusFile().pid, 'SIGKILL');
+const told = await until(async () => flog().find((x) => x.got && x.got.type === 'user' && /^Ravenry restarted while you worked\. Look at where you were and go on\.$/.test(x.got.message.content)) || null, 25000);
+check('killed mid-turn: it starts again on its session and is told first that Ravenry restarted while it worked', !!told && printsN() > p1, B.log().split('\n').filter((l) => /workers/.test(l)).slice(-5).join(' | '));
+await until(async () => { const w = await work(); return w && w.stream && w.stream.drive === 'cards' && !w.stream.died ? w : null; });
+await sleep(1500);
+// The third death in ten minutes: not started again; the Desk says so; the next words try again.
+p1 = printsN();
+process.kill(statusFile().pid, 'SIGKILL');
+const wd = await until(async () => { const w = await work(); return w && w.stream && w.stream.died ? w : null; }, 20000);
+await sleep(2500);
+check('a third death in ten minutes: not started again, its piece of work says so on cards', !!wd && wd.stream.drive === 'cards' && /keeps stopping/.test(wd.stream.error || '') && printsN() === p1, JSON.stringify(wd && wd.stream));
+const deadSf = `ravenry:${JSON.parse(fs.readFileSync(path.join(MC, 'workers', 'workers.json'), 'utf8')).workers.pop().pane}`;
+const rt3 = await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: deadSf, text: 'Try again please' });
+const back3 = await until(async () => flog().find((x) => x.got && x.got.type === 'user' && x.got.message.content === 'Try again please') || null, 25000);
+check('the next words sent start it again on its session, and go first', rt3.status === 200 && !!back3 && flog().filter((x) => x.mode === 'print').pop().argv.includes('--resume'), JSON.stringify(rt3));
+// Dead again: Open in terminal starts it in its terminal on the same session.
+await until(async () => { const w = await work(); return w && w.stream && !w.stream.working && !w.stream.died ? w : null; });
+await sleep(1000);
+const tuis = flogN((x) => x.mode === 'tui');
+process.kill(statusFile().pid, 'SIGKILL');
+await until(async () => { const w = await work(); return w && w.stream && w.stream.died ? w : null; }, 20000);
+const tk2 = await post('/api/workers/takeover', { work: w0.id });
+const tui2 = await until(async () => flogN((x) => x.mode === 'tui') > tuis ? flog().filter((x) => x.mode === 'tui').pop() : null, 20000);
+const wt2 = await until(async () => { const w = await work(); return w && w.stream && w.stream.drive === 'terminal' ? w : null; });
+check('dead, Open in terminal: its terminal on the same session', tk2.status === 200 && !!tui2 && tui2.argv.join(' ') === `--resume ${sid}` && !!wt2, JSON.stringify(tk2));
+const hb2 = await post('/api/workers/handback', { work: w0.id });
+const wc2 = await until(async () => { const w = await work(); return w && w.stream && w.stream.drive === 'cards' ? w : null; }, 20000);
+check('and Back to cards from there', hb2.status === 200 && !!wc2);
+const lastPane = JSON.parse(fs.readFileSync(path.join(MC, 'workers', 'workers.json'), 'utf8')).workers.pop().pane;
+
 // ------------------------------------------------------------ closing its pane
 
-await dc.request('pane.close', { pane: paneId, grace_ms: 500 }).catch(() => null);
+await dc.request('pane.close', { pane: lastPane || paneId, grace_ms: 500 }).catch(() => null);
 const ended = await until(async () => { const w = await work(); return w && !w.stream ? w : null; }, 20000);
 check('closing its pane ends the worker: the piece of work has no stream any more', !!ended, JSON.stringify((await work() || {}).stream));
 check('no hub error about workers', !/workers: .*(TypeError|ReferenceError)/.test(B.log()), B.log().split('\n').filter((l) => /workers/.test(l)).join('\n'));

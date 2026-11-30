@@ -61,7 +61,7 @@ function save() {
 // is ever stored or shown.
 // `delivered` is the hub's own (deliver): how a card nobody waited on
 // reached its session.
-const FIELDS = ['id', 'kind', 'state', 'title', 'pane', 'assistant', 'options', 'free_text', 'command', 'cwd', 'why', 'warning', 'env', 'secret', 'drive', 'variants', 'created_at', 'expires_at', 'closed_at', 'reason', 'answered_in', 'nobody_waiting', 'answer', 'run', 'machine', 'daemon', 'delivered', 'permission'];
+const FIELDS = ['id', 'kind', 'state', 'title', 'pane', 'assistant', 'options', 'free_text', 'command', 'cwd', 'why', 'warning', 'env', 'secret', 'drive', 'variants', 'created_at', 'expires_at', 'closed_at', 'reason', 'answered_in', 'nobody_waiting', 'answer', 'run', 'machine', 'daemon', 'delivered', 'permission', 'question'];
 const DELIVERED = new Set(['session', 'ended', 'failed']);
 function clean(cp) {
   const out = {};
@@ -76,6 +76,7 @@ function clean(cp) {
   }
   if (out.variants) out.variants = (Array.isArray(out.variants) ? out.variants : []).slice(0, 4).map((v) => ({ label: String(v && v.label || ''), path: String(v && v.path || ''), type: v && (v.type === 'html' || v.type === 'video') ? v.type : 'image', ...(Number.isFinite(v && v.size) ? { size: v.size } : {}), ...(v && typeof v.pane === 'string' ? { pane: v.pane } : {}), ...(v && typeof v.description === 'string' && v.description ? { description: v.description.slice(0, 200) } : {}) }));
   if (out.permission) out.permission = cleanPermission(out.permission);
+  if (out.question) out.question = cleanQuestion(out.question);
   if (out.drive) { const d = out.drive; out.drive = { pane: String(d.pane || ''), ...(d.agent && typeof d.agent === 'object' ? { agent: cleanSource(d.agent) } : {}), ...(typeof d.input === 'string' ? { input: d.input } : {}), ...(['input', 'close', 'restart', 'override'].includes(d.action) ? { action: d.action } : {}), ...(typeof d.reason === 'string' && d.reason ? { reason: d.reason.slice(0, 1000) } : {}) }; }
   return out;
 }
@@ -87,6 +88,16 @@ function cleanPermission(p) {
   for (const k of PERMISSION) if (p[k] !== undefined && p[k] !== null) out[k] = k === 'edit' ? !!p[k] : String(p[k]).slice(0, 4000);
   out.session = p.session && typeof p.session === 'object' ? { tool: String(p.session.tool || ''), rule: p.session.rule ? String(p.session.rule).slice(0, 500) : null } : null;
   return out;
+}
+
+// A worker's own question (server/workers.mjs questionCardOf): only its own fields.
+function cleanQuestion(q) {
+  const n = (x) => (Number.isInteger(x) && x >= 0 && x < 100 ? x : 0);
+  return {
+    request: String(q.request || '').slice(0, 200), worker: String(q.worker || '').slice(0, 64), index: n(q.index), count: Math.max(1, n(q.count)),
+    header: q.header ? String(q.header).slice(0, 60) : null, multi: !!q.multi, model: q.model ? String(q.model).slice(0, 80) : null,
+    options: (Array.isArray(q.options) ? q.options : []).slice(0, 8).map((o) => ({ label: String((o && o.label) || '').slice(0, 200), ...(o && o.description ? { description: String(o.description).slice(0, 400) } : {}) })),
+  };
 }
 
 // An input source (PROTOCOL.md: person, an agent's pane, an API client).

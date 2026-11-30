@@ -694,7 +694,10 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
       else group = Number.isFinite(sinceMs) && now - sinceMs < idleMs ? 'idle' : 'stale';
       // A session of a piece of work stays inside it, but where the board
       // says it needs the person (no card or gate standing for it) or waits on others.
-      if (work && !['calls', 'draft', 'back', 'wait'].includes(group)) continue;
+      // A worker on cards at work (docs/WORKERS.md, the steer picture A) is listed too, marked `inWork`: the
+      // Desk draws its piece of work in Working, never this row; its chat and its panel open from it.
+      const inWork = !!(work && group === 'moving' && s.stream && s.stream.drive === 'cards');
+      if (work && !inWork && !['calls', 'draft', 'back', 'wait'].includes(group)) continue;
       const w = s.words || {};
       // The hand-off it came from: the handed session whose fresh one it is.
       const prev = all.find((x) => x !== s && (x.handed || x.state === 'handed') && ((x.freshSurface && x.freshSurface === s.surfaceId) || (x.freshSession && s.sessionId && x.freshSession === s.sessionId)));
@@ -741,6 +744,9 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
         cards,
         // The piece of work it belongs to, when it is listed all the same.
         work: work || null,
+        ...(inWork ? { inWork: true } : {}),
+        // A worker on a structured transport (server/workers.mjs overlay): cards or its terminal, mid-turn, its steer.
+        ...(s.stream ? { stream: s.stream } : {}),
         program: !!s.program,
         waitingOn: board === 'wait' ? p.waitingOn || null : null,
         // The done-when the session drafted when the person asked it to

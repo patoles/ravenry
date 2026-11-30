@@ -117,7 +117,8 @@ export function deskModel(snap, { sent = {}, now = Date.now() } = {}) {
   const moving = [
     // A piece of work that needs the person only for a check by hand (the checker on: its asks, in Your calls) still works, as on the Mac.
     ...works.filter((w) => w.state === 'moving' || (w.state === 'you' && !w.gate && !(w.calls || []).length)).map((w) => ({ type: 'work', key: `w:${w.id}`, work: w })),
-    ...rows.filter((r) => r.group === 'moving').map((r) => ({ type: 'session', key: `s:${r.key}`, row: r })),
+    // A worker on cards at work (`inWork`) is drawn as its piece of work, never as a session of its own.
+    ...rows.filter((r) => r.group === 'moving' && !r.inWork).map((r) => ({ type: 'session', key: `s:${r.key}`, row: r })),
   ];
   const waits = Array.isArray(desk.waits) ? desk.waits : [];
   // Being checked (docs/CHECKER.md step 3): its checker runs or waits; the chip and the section only while the

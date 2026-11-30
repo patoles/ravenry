@@ -102,6 +102,7 @@ export const ROUTES = [
   { m: 'POST', p: '/api/workers/start', c: O, why: 'It starts a piece of work the person already made, with no session running, as a worker on cards (`ravenry work start --stream`, typed in the person\'s own terminal, which in Ravenry is a pane): it adds no work and accepts nothing, and the worker asks the person, as cards, for every permission their own settings do not already allow.' },
   { m: 'POST', p: '/api/workers/takeover', c: P, what: 'open a worker\'s terminal', why: 'Open in terminal stops the worker\'s turn and hands its session to its terminal; an agent would take another worker over.' },
   { m: 'POST', p: '/api/workers/handback', c: P, what: 'give a worker back to its cards', why: 'Back to cards quits the terminal the person took over; an agent would end the person\'s own typing there.' },
+  { m: 'POST', p: '/api/workers/stop', c: P, what: 'stop a worker\'s turn', why: 'Stop, and Stop and say this, end the turn a worker is on (and the card it had open with it); an agent would stop another worker\'s work.' },
   { m: 'POST', p: '/api/works/make', c: P, what: 'make a session a piece of work', why: 'The done-when checks it is held to are the person\'s; an agent would set its own.' },
   // Talk (server/talk.mjs, docs/TALK.md)
   { m: 'POST', p: '/api/talk/say', c: P, what: 'talk to the lead', why: 'It starts a model run of the lead on the person\'s machine and account, in the person\'s words.' },

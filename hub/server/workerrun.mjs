@@ -19,10 +19,21 @@
 //   events.jsonl   every line the stream said, raw (0600, rotated at 20 MB)
 //   status.json    the state the hub reads (state, drive, session, model,
 //                  the call it makes now, the request open, the turn)
+//   trace.jsonl    what it did in one shape, each with its time (the calls
+//                  page reads it): you (the person's words, steered or
+//                  not), call, result, said, asks, answer, stop, end
 //   sock           a unix socket for the hub, one JSON line each way:
-//                  status, say, answer, stop, takeover, handback
+//                  status, say, answer, stop (with words: Stop and say
+//                  this), takeover, handback
 // and prints one readable line per thing said and per call in its pane, so
 // the pane is the worker's live log.
+//
+// Its own questions (AskUserQuestion) come as a request too: each question
+// is answered on its own (the hub makes one card at a time), and once every
+// one has an answer they go back together, as its TUI sends them. Words
+// sent while a turn runs go into that turn (Steer: Claude Code reads them
+// after the call it is on); Stop interrupts the turn, and Stop with words
+// sends them at once after (Stop and say this).
 //
 // Take over: T in the pane, or `takeover` on the socket (the Desk's Open in
 // terminal): the turn is stopped, the print-mode process ends (its stdin
@@ -30,7 +41,13 @@
 // the same session. Quitting it, or `handback` (Back to cards), resumes the
 // session in print mode here. One driver at a time, always.
 //
-//   node workerrun.mjs --dir D --session ID [--resume] [--prompt FILE] [--name WORDS] -- CLAUDE
+//   node workerrun.mjs --dir D --session ID [--resume] [--terminal] [--prompt FILE]
+//                      [--allowed JSON] [--name WORDS] -- CLAUDE
+//
+// --resume with --prompt: a runner that died started again on its session
+// (the hub's words for it go first); --terminal: it starts in its terminal
+// (Open in terminal on a worker whose runner had died); --allowed: the rules
+// the person allowed for this session, kept from the runner before.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -45,7 +62,7 @@ const dash = argv.indexOf('--');
 const opts = {};
 for (let i = 0; i < (dash < 0 ? argv.length : dash); i++) {
   const k = argv[i].replace(/^--/, '');
-  if (k === 'resume') { opts.resume = true; continue; }
+  if (k === 'resume' || k === 'terminal') { opts[k] = true; continue; }
   opts[k] = argv[i + 1];
   i++;
 }
@@ -53,6 +70,7 @@ const BIN = dash < 0 ? null : argv[dash + 1];
 const DIR = opts.dir;
 const EVENTS = DIR ? path.join(DIR, 'events.jsonl') : null;
 const STATUS = DIR ? path.join(DIR, 'status.json') : null;
+const TRACE = DIR ? path.join(DIR, 'trace.jsonl') : null;
 // A unix socket's path is short on macOS (104 bytes): a long data folder's
 // socket goes in this user's own temporary folder, and status.json says where.
 export function sockPath(dir) {
@@ -76,7 +94,8 @@ const st = {
   startedAt: new Date().toISOString(), updatedAt: null,
   working: false, turnAt: null, turnEndAt: null,
   now: null, said: null, request: null, answers: [], queued: 0,
-  sessionRules: [], limit: null, error: null,
+  sessionRules: (() => { try { const a = JSON.parse(opts.allowed || '[]'); return Array.isArray(a) ? a.filter((x) => typeof x === 'string').slice(0, 50) : []; } catch { return []; } })(),
+  limit: null, error: null, stoppedAt: null, steeredAt: null,
   takeoverAt: null, handbackAt: null, endedAt: null,
 };
 
@@ -101,6 +120,26 @@ function record(line) {
     fs.appendFileSync(EVENTS, line + '\n', { mode: 0o600 });
     logBytes += Buffer.byteLength(line) + 1;
   } catch { /* the stream goes on */ }
+}
+
+// What it did, in one shape with its time, for the calls page (server/workers.mjs callsOf).
+let traceBytes = 0;
+try { traceBytes = TRACE ? fs.statSync(TRACE).size : 0; } catch { traceBytes = 0; }
+function journal(o) {
+  if (!TRACE) return;
+  try {
+    const line = JSON.stringify({ at: new Date().toISOString(), ...o });
+    if (traceBytes > ROTATE / 4) { fs.renameSync(TRACE, TRACE.replace(/\.jsonl$/, '.1.jsonl')); traceBytes = 0; }
+    fs.appendFileSync(TRACE, line + '\n', { mode: 0o600 });
+    traceBytes += Buffer.byteLength(line) + 1;
+  } catch { /* the stream goes on */ }
+}
+// A call's input as the calls page names it: its own words, never a whole file written.
+function inputOf(i = {}) {
+  const out = {};
+  for (const k of ['command', 'file_path', 'notebook_path', 'path', 'pattern', 'glob', 'url', 'query', 'description', 'run_in_background']) if (i[k] != null) out[k] = typeof i[k] === 'string' ? i[k].slice(0, 2000) : i[k];
+  if (typeof i.prompt === 'string') out.prompt = i.prompt.slice(0, 300);
+  return out;
 }
 
 // ------------------------------------------------------------ the pane's log
@@ -179,6 +218,8 @@ function startStream({ resume, prompt = null }) {
     if (st.request) { st.request = null; }
     if (takingOver) return; // the TUI comes next
     if (ending) return;
+    // A Stop it did not honour (section 4): ended, and the session goes on in a new process.
+    if (forced) { forced = false; const then = forcedSay; forcedSay = null; say('Stop', 'It did not stop, so Ravenry ended it; it goes on on the same session.', C.dim); startStream({ resume: true, prompt: then }); return; }
     // It ended by itself (a sign-in it lacks, a crash): the runner stays, says why on the Desk, and the next words sent
     // start it again on the same session; Open in terminal gives the person its own terminal to put it right.
     st.state = 'stopped';
@@ -191,15 +232,19 @@ function startStream({ resume, prompt = null }) {
 }
 
 // The person's words (or Ravenry's line for them) as the next user message.
-function sayNow(text, by) {
+// Said while a turn runs, they go into that turn (Steer): Claude Code reads them after the call it is on.
+function sayNow(text, by, { fresh = false } = {}) {
+  const steer = !fresh && st.working && st.state !== 'starting';
   st.working = true;
   st.turnAt = st.turnAt && st.state === 'working' ? st.turnAt : new Date().toISOString();
   st.state = 'working';
   if (!st.now) st.now = { text: 'Working', verb: 'Working', code: '', at: st.turnAt };
-  say('You', one(text, 400), C.you);
+  if (steer) st.steeredAt = new Date().toISOString();
+  say('You', steer ? `Steered: "${one(text, 400)}"` : one(text, 400), C.you);
+  journal({ k: 'you', text: String(text).slice(0, 4000), ...(steer ? { steer: true } : {}), ...(by && by !== 'you' ? { by } : {}) });
   send(userMessage(text));
   write();
-  return by;
+  return steer;
 }
 
 function onEvent(e) {
@@ -228,10 +273,13 @@ function onEvent(e) {
         st.said = { text: one(c.text, 600), at: new Date().toISOString() };
         st.now = { text: one(c.text.split(/(?<=[.!?])\s/)[0], 200), verb: '', code: '', at: st.said.at };
         say('Said', one(c.text, 600), C.said);
+        journal({ k: 'said', text: String(c.text).slice(0, 16000) });
       }
       if (c.type === 'tool_use') {
         const k = callOf(c.name, c.input);
         calls.set(c.id, { name: c.name, input: c.input, at: new Date().toISOString(), k });
+        // Its question is said as its request (asks), not as a call.
+        if (c.name !== 'AskUserQuestion') journal({ k: 'call', id: c.id, name: c.name, input: inputOf(c.input) });
         st.now = { text: [k.verb, k.code].filter(Boolean).join(' '), verb: k.verb, code: k.code, tool: c.name, at: new Date().toISOString() };
         say(k.kind, k.code || c.name, k.kind === 'Run' ? C.run : C.read);
       }
@@ -245,16 +293,33 @@ function onEvent(e) {
         calls.delete(c.tool_use_id);
         const text = typeof c.content === 'string' ? c.content : Array.isArray(c.content) ? c.content.map((x) => x.text || '').join(' ') : '';
         const first = one(String(text).split('\n').find((l) => l.trim()) || '', 200);
+        if (!call || call.name !== 'AskUserQuestion') journal({ k: 'result', id: c.tool_use_id, err: !!c.is_error, text: String(text).slice(0, 16000) });
         if (c.is_error) say('', col(C.bad, first || 'it failed'));
         else if (call && call.name === 'Bash' && first && !/^\(Bash completed with no output\)$/.test(first)) say('', col(C.dim, first));
         if (!calls.size && st.now && st.now.tool) st.now = { ...st.now, done: true };
       }
-      if (c.type === 'text' && /^\[Request interrupted/.test(c.text || '')) say('Stop', 'Stopped.', C.dim);
+      if (c.type === 'text' && /^\[Request interrupted/.test(c.text || '')) { say('Stop', 'Stopped.', C.dim); journal({ k: 'stop' }); }
     }
     return;
   }
   if (e.type === 'control_request' && e.request) {
     const r = e.request;
+    if (r.subtype === 'can_use_tool' && r.tool_name === 'AskUserQuestion') {
+      // Its own question(s): each one a card, one at a time; the answers go back together.
+      const qs = (Array.isArray(r.input && r.input.questions) ? r.input.questions : []).slice(0, 8).map((q) => ({
+        question: String((q && q.question) || '').slice(0, 2000), header: q && q.header ? String(q.header).slice(0, 60) : null, multi: !!(q && q.multiSelect),
+        options: (Array.isArray(q && q.options) ? q.options : []).slice(0, 8).map((o) => ({ label: String((o && o.label) || '').slice(0, 200), description: o && o.description ? String(o.description).slice(0, 400) : null, preview: !!(o && o.preview) })),
+      }));
+      st.request = { id: e.request_id, tool: 'AskUserQuestion', kind: 'question', input: r.input || {}, questions: qs, answers: {}, toolUseId: r.tool_use_id || null, at: new Date().toISOString(), verb: 'Asks', code: '' };
+      st.state = 'asking';
+      const q0 = qs[0] ? qs[0].question : 'a question';
+      st.now = { text: `Asks: ${one(q0, 200)}`, verb: '', code: '', tool: 'AskUserQuestion', asks: true, at: st.request.at };
+      say('Asks', qs.length > 1 ? `${one(q0, 300)} (and ${qs.length - 1} more)` : one(q0, 300), C.asks);
+      note('       It waits for you: the question is on your Desk and your phone.');
+      journal({ k: 'asks', request: e.request_id, tool: 'AskUserQuestion', questions: qs.map((q) => q.question) });
+      write();
+      return;
+    }
     if (r.subtype === 'can_use_tool') {
       const k = callOf(r.tool_name, r.input);
       st.request = {
@@ -268,18 +333,29 @@ function onEvent(e) {
       st.now = { text: `Asks: ${r.tool_name} ${k.code}`.trim(), verb: k.verb, code: k.code, tool: r.tool_name, asks: true, at: st.request.at };
       say('Asks', `${r.tool_name} ${k.code}`.trim(), C.asks);
       note('       It waits for you: the card is on your Desk and your phone.');
+      journal({ k: 'asks', request: e.request_id, tool: r.tool_name, code: k.code });
       write();
       return;
     }
     // A request this runner does not know: answered with an error, so the assistant never hangs on it.
+    if (r.subtype === 'interrupt' || r.subtype === 'cancel') return;
     send({ type: 'control_response', response: { subtype: 'error', request_id: e.request_id, error: `Ravenry does not handle ${r.subtype}.` } });
+    return;
+  }
+  // A request the assistant withdrew itself (a stop while it asked): its card closes.
+  if (e.type === 'control_cancel_request') {
+    if (st.request && (!e.request_id || e.request_id === st.request.id)) { st.request = null; st.state = st.working ? 'working' : 'idle'; write(); }
     return;
   }
   if (e.type === 'result') {
     st.working = false;
     st.turnEndAt = new Date().toISOString();
-    if (!st.request) st.state = 'idle';
+    // A turn that ended holds no request open any more (one withdrawn by a stop).
+    st.request = null;
+    st.state = 'idle';
     calls.clear();
+    clearStopTimers();
+    journal({ k: 'end', ok: !e.is_error, ...(typeof e.duration_ms === 'number' ? { ms: e.duration_ms } : {}), ...(e.is_error && e.subtype !== 'error_during_execution' ? { error: one(e.result || e.subtype, 300) } : {}), ...(e.subtype === 'error_during_execution' ? { stopped: true } : {}) });
     if (e.is_error && e.subtype !== 'error_during_execution') { st.error = one(e.result || e.subtype, 300); say('Error', st.error, C.bad); }
     else st.error = null;
     if (st.said) st.now = { text: st.said.text.split(/(?<=[.!?])\s/)[0], verb: '', code: '', at: st.turnEndAt, rest: true };
@@ -291,11 +367,14 @@ function onEvent(e) {
 
 // ------------------------------------------------------------ the person's answers
 
-// `answer`: { request, allow, scope: once|session, command?, message?, by }.
+// `answer`: { request, allow, scope: once|session, command?, message?, by }; for its question:
+// { request, question (its index), answer (an option's label or the person's words), by }, or
+// { request, allow: false, message } to answer none.
 function answerRequest(a) {
   const r = st.request;
   if (!r || !a || a.request !== r.id) return { ok: false, error: 'That request is not open any more.' };
   const by = a.by === 'phone' ? ', from the phone' : '';
+  if (r.kind === 'question') return answerQuestion(r, a, by);
   let response;
   let words;
   if (a.allow) {
@@ -316,9 +395,38 @@ function answerRequest(a) {
     response = { behavior: 'deny', message: why ? `The person refused this. Their reason: ${why}` : 'The person refused this.' };
     words = `Refused${by}${why ? `: ${one(why, 200)}` : ''}`;
   }
+  return closeRequest(r, response, words, { allow: !!a.allow, scope: a.scope || 'once', by: a.by || null, ...(response.updatedInput && response.updatedInput.command !== r.input.command ? { command: response.updatedInput.command } : {}), ...(!a.allow && a.message ? { reason: String(a.message).slice(0, 500) } : {}) });
+}
+
+function answerQuestion(r, a, by) {
+  if (a.allow === false) {
+    const why = typeof a.message === 'string' && a.message.trim() ? a.message.trim() : '';
+    const response = { behavior: 'deny', message: why ? `The person did not answer. Their words: ${why}` : 'The person did not answer the question.' };
+    return closeRequest(r, response, `Did not answer${by}${why ? `: ${one(why, 200)}` : ''}`, { allow: false, by: a.by || null, ...(why ? { reason: why.slice(0, 500) } : {}) });
+  }
+  const q = r.questions[Number(a.question)];
+  const ans = typeof a.answer === 'string' ? a.answer.trim() : '';
+  if (!q) return { ok: false, error: 'It has no such question.' };
+  if (!ans) return { ok: false, error: 'Say an answer.' };
+  r.answers[q.question] = ans.slice(0, 4000);
+  const left = r.questions.filter((x) => r.answers[x.question] == null);
+  journal({ k: 'answer', request: r.id, question: q.question, text: ans.slice(0, 2000), ...(a.by ? { by: a.by } : {}) });
+  if (left.length) {
+    say('You', `Answered${by}: ${one(ans, 200)} (${left.length} more to answer)`, C.you);
+    st.now = { ...st.now, text: `Asks: ${one(left[0].question, 200)}` };
+    write();
+    return { ok: true, more: left.length };
+  }
+  const response = { behavior: 'allow', updatedInput: { ...r.input, answers: { ...r.answers } } };
+  return closeRequest(r, response, `Answered${by}: ${one(ans, 200)}`, { allow: true, answered: true, by: a.by || null }, true);
+}
+
+// The answer goes back on its request; what was said while it asked goes after it.
+function closeRequest(r, response, words, rec, journaled = false) {
   send({ type: 'control_response', response: { subtype: 'success', request_id: r.id, response } });
   say('You', words, C.you);
-  st.answers = [...st.answers, { request: r.id, allow: !!a.allow, scope: a.scope || 'once', at: new Date().toISOString(), by: a.by || null }].slice(-5);
+  if (!journaled) journal({ k: 'answer', request: r.id, ...rec });
+  st.answers = [...st.answers, { request: r.id, ...rec, at: new Date().toISOString() }].slice(-5);
   st.request = null;
   st.state = st.working ? 'working' : 'idle';
   if (st.now && st.now.asks) st.now = { ...st.now, asks: false, text: [st.now.verb, st.now.code].filter(Boolean).join(' ') };
@@ -327,6 +435,26 @@ function answerRequest(a) {
   st.queued = waiting.length;
   write();
   return { ok: true };
+}
+
+// ------------------------------------------------------------ stop
+
+// Stop (section 4): its interrupt; a turn that has not ended 10 s later gets SIGINT, and 10 s after that the
+// process ends and the session goes on in a new one (with the words of Stop and say this, if any).
+let stopTimers = [];
+let forced = false;
+let forcedSay = null;
+function clearStopTimers() { for (const t of stopTimers) clearTimeout(t); stopTimers = []; }
+function stopTurn(then = null) {
+  st.stoppedAt = new Date().toISOString();
+  journal({ k: 'stop', ...(then ? { then: String(then).slice(0, 4000) } : {}) });
+  say('Stop', then ? `Stopping the turn, then: "${one(then, 300)}"` : 'Stopping the turn.', C.dim);
+  send({ type: 'control_request', request_id: `stop-${Date.now()}`, request: { subtype: 'interrupt' } });
+  clearStopTimers();
+  const c = child;
+  stopTimers.push(setTimeout(() => { if (child === c && st.working) { try { c.kill('SIGINT'); } catch { /* gone */ } } }, Number(process.env.RAVENRY_WORKER_STOP_MS || 10000)));
+  stopTimers.push(setTimeout(() => { if (child === c && st.working) { forced = true; forcedSay = then; try { c.kill('SIGTERM'); } catch { /* gone */ } } }, 2 * Number(process.env.RAVENRY_WORKER_STOP_MS || 10000)));
+  write();
 }
 
 // ------------------------------------------------------------ take over, hand back
@@ -407,8 +535,9 @@ function onKey(d) {
   const s = String(d);
   if (st.drive !== 'cards') return;
   if (s === 't' || s === 'T') { takeover(); return; }
-  if (s === '\x03') {
-    if (st.working && child) { send({ type: 'control_request', request_id: `stop-${Date.now()}`, request: { subtype: 'interrupt' } }); note('       Stopping the turn.'); }
+  // Ctrl-C or Esc, as in its terminal: the turn stops.
+  if (s === '\x03' || s === '\x1b') {
+    if (st.working && child) stopTurn();
     else note(`       Nothing runs. Close the pane to end the worker, or press T for its terminal.`);
   }
 }
@@ -432,15 +561,25 @@ function onRequest(q) {
     // Stopped by itself: the person's words start it again on the same session.
     if (!child) { st.error = null; startStream({ resume: true, prompt: text }); return { ok: true, delivered: 'now', restarted: true }; }
     if (st.request) { waiting.push(text); st.queued = waiting.length; say('You', `${one(text, 300)} ${col(C.dim, '(sent once the card is answered)')}`, C.you); write(); return { ok: true, delivered: 'after the card', queued: true }; }
-    const was = st.working;
-    sayNow(text, q.by || 'you');
-    return { ok: true, delivered: was ? 'after its current step' : 'now' };
+    const steered = sayNow(text, q.by || 'you');
+    return { ok: true, delivered: steered ? 'into its turn' : 'now', ...(steered ? { steered: true } : {}) };
   }
   if (op === 'answer') return answerRequest(q);
+  // Stop, and Stop and say this (`text`): the turn is interrupted, the words sent at once after it.
   if (op === 'stop') {
-    if (!st.working || !child) return { ok: true, idle: true };
-    send({ type: 'control_request', request_id: `stop-${Date.now()}`, request: { subtype: 'interrupt' } });
-    return { ok: true };
+    const text = typeof q.text === 'string' && q.text.trim() ? q.text.trim() : null;
+    if (st.drive !== 'cards') return { ok: false, error: 'Its terminal is open: stop it there.' };
+    if (!child) { if (text) { st.error = null; startStream({ resume: true, prompt: text }); return { ok: true, restarted: true }; } return { ok: true, idle: true }; }
+    const was = st.working;
+    if (was) stopTurn(text);
+    if (text) {
+      // Its card, if one was open, is withdrawn with the turn: the words never answer it.
+      if (st.request) { st.request = null; st.state = 'working'; }
+      waiting.length = 0;
+      st.queued = 0;
+      sayNow(text, q.by || 'you', { fresh: true });
+    }
+    return { ok: true, ...(was ? {} : { idle: true }) };
   }
   if (op === 'takeover') { if (st.drive !== 'cards') return { ok: false, error: 'Its terminal is open already.' }; takeover(); return { ok: true }; }
   if (op === 'handback') return handback();
@@ -505,7 +644,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(im
   head();
   listen();
   keys(true);
-  startStream({ resume: !!opts.resume, prompt });
+  if (opts.terminal) { st.drive = 'cards'; takeover(); } else startStream({ resume: !!opts.resume, prompt });
   // A heartbeat, so the hub tells a live runner from one that died without a word.
   setInterval(() => { if (Date.now() - writeAt > 2000) write(); }, 2000);
 }

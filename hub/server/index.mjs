@@ -1678,6 +1678,8 @@ async function tick() {
     let workList = [];
     const ckOn = checker.settingsOf(settings).on;
     try { workList = works.finish(workPass, cpView, { checker: { on: ckOn, viewOf: (id) => checker.viewOf(id, { now }) }, back: (id, checks) => sendback.viewOf(id, checks) }); } catch (e) { console.error('works:', e.message); }
+    // A worker whose runner died and was not started again (server/workers.mjs): its piece of work still says cards, and why.
+    for (const w of workList) if (!w.stream) { const ws = workers.streamOfWork(w.id); if (ws) w.stream = ws; }
     // The checker (server/checker.mjs, docs/CHECKER.md step 3): only while its setting is on does a run start;
     // off, a run left is stopped. It works beside the tick (a clone, a pane), never holding it up.
     if (ckOn || checker.summary(settings).running || checker.summary(settings).queued) checkerTick(workList, settings, projects);
@@ -3477,7 +3479,7 @@ function checkpointsView(projects) {
     if (cp.kind === 'pick' && Array.isArray(rest.variants)) rest.variants = rest.variants.map((v, n) => { const u = picks.videoUrl(cp.id, v, n, kept); const t = u && picks.videoTypeOf(kept, n); return u ? { ...v, video: u, ...(t ? { videoType: t } : {}) } : v; });
     // Keyed to the piece of work its session belongs to (server/works.mjs), null for a session of none. A worker's
     // own request is its piece of work's from the start, before its session's row is read (server/workers.mjs).
-    const wk = !p && cp.kind === 'permission' && cp.permission ? workers.get(cp.permission.worker) : null;
+    const wk = !p && ((cp.kind === 'permission' && cp.permission) || (cp.kind === 'ask' && cp.question)) ? workers.get((cp.permission || cp.question).worker) : null;
     const wp = wk ? projects.find((x) => x.id === wk.project) || null : null;
     if (wp) return cpWords({ ...rest, projectId: wp.id, project: wp.name, surfaceId: tab, workId: wk.work }, projects);
     return cpWords({ ...rest, projectId: p ? p.id : null, project: p ? p.name : run && run.project ? run.project : null, surfaceId: tab, workId: p ? works.workOf(p.id, tab) : null, ...(!p && askerPanes.has(cp.id) ? { paneName: askerPanes.get(cp.id) } : {}), ...(ck ? { checked: ck } : {}), ...(run ? { page: { title: run.page, label: run.label } } : {}), ...(kept ? { pick_record: { file: path.join(kept.dir, 'pick.json'), variants: kept.variants.map((v, n) => ({ label: v.label, type: v.type, ...(v.description ? { description: v.description } : {}), url: `/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${n}`, kept: !!v.file, ...(v.video ? { video: `/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${n}?as=video` } : {}) })) } } : {}) }, projects);
@@ -4844,16 +4846,26 @@ async function planWrite(req, res, p) {
 //   POST /api/workers/start     { work }: its id, or words of its title
 //   POST /api/workers/takeover  { work } or { surfaceId }
 //   POST /api/workers/handback  { work } or { surfaceId }
+//   POST /api/workers/stop      { work } or { surfaceId }, and { text } for Stop and say this
 async function workersWrite(req, res, p) {
   let body;
-  try { body = await jsonBody(req, 1e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  try { body = await jsonBody(req, 1e5); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
   const b = body && typeof body === 'object' ? body : {};
-  const act = p === '/api/workers/takeover' ? 'takeover' : p === '/api/workers/handback' ? 'handback' : null;
+  const act = p === '/api/workers/takeover' ? 'takeover' : p === '/api/workers/handback' ? 'handback' : p === '/api/workers/stop' ? 'stop' : null;
   try {
     if (p === '/api/workers/start') return await workerStart(res, b);
     if (!act) return sendJson(res, 404, { error: 'unknown' });
     const rec = b.work ? workers.byWork(String(b.work)) : b.surfaceId ? workers.byPane(String(b.surfaceId)) : null;
     if (!rec || rec.endedAt) return sendJson(res, 404, { error: 'That piece of work has no worker on cards.' });
+    if (act === 'stop') {
+      const text = typeof b.text === 'string' && b.text.trim() ? b.text.trim().slice(0, 8000) : null;
+      const by = req.mcPhone ? 'phone' : 'desk';
+      const r = await workers.stop(rec, { text, by });
+      console.log(`workers: "${rec.title}": ${text ? 'Stop and say this' : 'Stop'} (${by})${r.ok ? '' : `, refused: ${r.error}`}`);
+      if (r.ok && text && sessionnext.drop(rec.surfaceId)) console.log(`desk: ${rec.surfaceId}'s next step done with, the person wrote to it`);
+      wantTick = true; setTimeout(tick, 30);
+      return sendJson(res, r.ok ? 200 : r.status || 500, r.ok ? { ok: true, worker: rec.id, ...(r.idle ? { idle: true } : {}), ...(text ? { via: 'stream', sent: text } : {}) } : { error: r.error });
+    }
     const r = act === 'takeover' ? await workers.takeover(rec) : await workers.handback(rec);
     console.log(`workers: "${rec.title}": ${act === 'takeover' ? 'Open in terminal' : 'Back to cards'} (${req.mcPhone ? 'phone' : 'board'})${r.ok ? '' : `, refused: ${r.error}`}`);
     wantTick = true; setTimeout(tick, 30);
@@ -4942,6 +4954,14 @@ checker.init({
 // Workers on cards (server/workers.mjs, docs/WORKERS.md step 1): their panes, labels, alerts.
 workers.init({
   openPane: (o) => rdOpenTab(o),
+  closePane: (sf) => rdClose(sf),
+  claudeBin: () => workerClaude(),
+  // A worker started again in a new pane (its runner had died): its piece of work and its worktree follow it.
+  moved: (rec, old) => {
+    works.attach(rec.work, { surfaceId: rec.surfaceId, sessionId: rec.session, how: 'resume' });
+    const wt = old ? worktrees.bySurface(old) : null;
+    if (wt) worktrees.tag(old, { pane: rec.pane });
+  },
   labelPane: async (sf, labels) => paneRequest(sf, 'pane.update', { labels }),
   onChange: () => { wantTick = true; setTimeout(tick, 30); },
   // A worker's request alerts as a card that opened does: the phone, the Mac's notification, the app's alert with its answers.
@@ -5586,7 +5606,9 @@ async function deskWrite(req, res, p) {
   const snapP = snapshot.projects.find((x) => x.id === body.projectId);
   const s = snapP && snapP.sessions.find((x) => x.surfaceId === body.surfaceId);
   if (!s) return sendJson(res, 404, { error: 'That session is no longer on the board.' });
-  if (!works.liveForDesk(s)) return sendJson(res, 409, { error: 'That session has ended or handed off, so nothing was typed.' });
+  // A worker whose runner died (server/workers.mjs): the person's words start it again on its session.
+  const deadWorker = p === '/api/desk/reply' && workers.byPane(s.surfaceId);
+  if (!works.liveForDesk(s) && !(deadWorker && workers.died(deadWorker))) return sendJson(res, 409, { error: 'That session has ended or handed off, so nothing was typed.' });
   if (p === '/api/desk/reply') {
     const choice = body.choice == null ? null : Number(body.choice);
     if (choice != null && !(Number.isInteger(choice) && choice > 0 && choice < 100)) return sendJson(res, 400, { error: 'Pick one of its options.' });
@@ -5599,7 +5621,7 @@ async function deskWrite(req, res, p) {
     if (!r.ok) return sendJson(res, r.status || 500, { error: r.error });
     console.log(`desk: ${choice != null ? `option ${choice}` : 'a reply'} ${r.via === 'stream' ? 'sent through the stream of' : 'typed into'} ${s.surfaceId} of ${snapP.name} (${by}, ${r.delivered})`);
     setTimeout(tick, 200);
-    return sendJson(res, 200, { ok: true, delivered: r.delivered, sent: r.sent, ...(r.via ? { via: r.via } : {}) });
+    return sendJson(res, 200, { ok: true, delivered: r.delivered, sent: r.sent, ...(r.via ? { via: r.via } : {}), ...(r.steered ? { steered: true } : {}), ...(r.restarted ? { restarted: true } : {}) });
   }
   if (p === '/api/desk/draft-checks') {
     if (body.act === 'stop') {
@@ -5727,10 +5749,21 @@ function deskTrace(req, res, p, url) {
     };
   }
   const before = url.searchParams.get('before');
-  const page = local ? trace.tracePage(file, { before, limit: url.searchParams.get('limit') }) : null;
+  // A worker on cards (server/workers.mjs callsOf): its calls from its stream, the person's answers and steers among them.
+  const wrec = workers.byPane(b.s.surfaceId);
+  const fromStream = wrec && !wrec.endedAt ? workers.callsOf(wrec) : null;
+  const page = fromStream ? { calls: fromStream.calls, before: null, first: fromStream.first, reply: fromStream.reply } : local ? trace.tracePage(file, { before, limit: url.searchParams.get('limit') }) : null;
   if (local && !page) return sendJson(res, before ? 400 : 404, { error: before ? 'That cursor is not one of this session\'s.' : 'That session\'s transcript cannot be read.' });
   const row = snapshot.desk && Array.isArray(snapshot.desk.sessions) ? snapshot.desk.sessions.find((x) => x.key === key) : null;
   const running = row ? row.group === 'moving' : b.s.state === 'working';
+  if (fromStream) {
+    return sendJson(res, 200, {
+      ok: true, key, project: pid, projectName: (pr && pr.name) || b.project.name || pid, surfaceId: b.s.surfaceId,
+      title: w ? w.title : (b.s.topic || ''), work: w ? { id: w.id, state: w.state } : null, plan,
+      local: true, machine: null, stream: b.s.stream || null,
+      calls: page.calls, before: null, first: page.first, reply: page.reply, running, live: running && row && row.now ? row.now : null,
+    });
+  }
   return sendJson(res, 200, {
     ok: true, key, project: pid, projectName: (pr && pr.name) || b.project.name || pid, surfaceId: b.s.surfaceId,
     title: w ? w.title : (b.s.topic || ''), work: w ? { id: w.id, state: w.state } : null, plan,

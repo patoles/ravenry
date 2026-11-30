@@ -28,6 +28,8 @@
 //              phone: { title, what, yes: [{ allow, label, sub, said }] } } | null,
 //     permission: { lead, where, command, code, once, session, edit, allowEdited,
 //                   refuse, reason, own } | null,   // a worker's own request
+//     question: { lead, step, options: [{ label, sub }], multi, say, own } | null,
+//                         // a worker's own question (an ask card it raised)
 //     variants: [{ letter, name, says }],   // pick
 //     after: { ok, head, at, small, big, command, edited, text, runPane,
 //              where: { by, mine, other } } | null,  // running or closed
@@ -111,7 +113,7 @@ export function heading(cp) {
   if (pg && kindOf(cp) === 'approve') return `${pg.title}: ${pg.label}`;
   const w = who(cp);
   switch (kindOf(cp)) {
-    case 'ask': return `${w} asks`;
+    case 'ask': return cp.question ? `${fullName(cp)} asks` : `${w} asks`;
     case 'approve': return `${w} wants to run`;
     case 'secret': return `${w} needs a secret`;
     case 'pick': return `${w} asks you to pick`;
@@ -129,7 +131,7 @@ export function topLabel(cp) {
   const w = who(cp);
   if (cp.kind === 'pick') return `${w} wants you to pick`;
   if (cp.kind === 'drive') return `${w} is asking first`;
-  if (cp.kind === 'permission') return `${fullName(cp)} asks`;
+  if (cp.kind === 'permission' || (cp.kind === 'ask' && cp.question)) return `${fullName(cp)} asks`;
   if (cp.page && kindOf(cp) === 'approve') return `${cp.page.title} wants to run a command`;
   switch (kindOf(cp)) {
     case 'ask': return `${w} is waiting for you`;
@@ -214,6 +216,29 @@ export function permissionWords(cp) {
     refuse: 'Refuse',
     reason: 'Or refuse with a reason',
     own: { lead: 'Its own request.', text: `${name} runs it itself, as in its terminal; Ravenry runs nothing.` },
+  };
+}
+
+/**
+ * A worker's own question (docs/WORKERS.md section 3: its AskUserQuestion as
+ * an ask card, today's card with its own lead, as the permission picture A):
+ *   lead      "Claude Code asks"
+ *   step      "Question 1 of 2" | null (one question)
+ *   options   [{ label, sub }]: each option and what it means
+ *   multi     it takes more than one: "Pick one, or name several in your own words"
+ *   say       the box's words
+ *   own       { lead, text }: the note under the card
+ */
+export function questionWords(cp) {
+  const q = cp.question || {};
+  const name = fullName(cp);
+  return {
+    lead: `${name} asks`,
+    step: q.count > 1 ? `Question ${q.index + 1} of ${q.count}` : null,
+    options: (q.options || []).map((o) => ({ label: o.label, sub: o.description || null })),
+    multi: q.multi ? 'Pick one, or name several in your own words' : null,
+    say: 'Or answer in your own words',
+    own: { lead: 'Its own question.', text: `${name} reads your answer as if you typed it in its terminal.` },
   };
 }
 
@@ -473,6 +498,7 @@ export function wordsOf(cp, { platform = process.platform, hubName = null, paneN
     secret: k === 'secret' ? { noun: secretNoun(cp.title), to: (cp.secret && cp.secret.to) || null } : null,
     drive,
     permission: k === 'permission' ? permissionWords(cp) : null,
+    question: k === 'ask' && cp.question ? questionWords(cp) : null,
     variants: k === 'pick' ? variantsOf(cp) : [],
     after: afterOf(cp),
   };

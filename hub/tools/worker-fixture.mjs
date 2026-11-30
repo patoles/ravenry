@@ -79,7 +79,7 @@ export async function startWorkerBoard({ T, bin, phoneStandin = null, env: more 
   const FLOG = path.join(T, 'fake-stream.jsonl');
   const CLAUDE_BIN = path.join(T, 'bin', 'claude');
   fs.mkdirSync(path.dirname(CLAUDE_BIN), { recursive: true });
-  fs.writeFileSync(CLAUDE_BIN, `#!/bin/sh\nexport FAKE_STREAM_LOG='${FLOG}' FAKE_STREAM_EVENTS='${path.join(MC, 'events')}' FAKE_STREAM_PROJECTS='${CLAUDE}'\nexec '${process.execPath}' '${path.join(ROOT, 'tools', 'fake-stream-claude.mjs')}' "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(CLAUDE_BIN, `#!/bin/sh\nexport FAKE_STREAM_LOG='${FLOG}' FAKE_STREAM_EVENTS='${path.join(MC, 'events')}' FAKE_STREAM_PROJECTS='${CLAUDE}'${more.FAKE_STREAM_SLOW_MS ? ` FAKE_STREAM_SLOW_MS='${Number(more.FAKE_STREAM_SLOW_MS)}'` : ''}\nexec '${process.execPath}' '${path.join(ROOT, 'tools', 'fake-stream-claude.mjs')}' "$@"\n`, { mode: 0o755 });
   const RAVENRY = path.join(T, 'bin', 'ravenry');
   try { fs.symlinkSync(bin, RAVENRY); } catch { /* there */ }
 

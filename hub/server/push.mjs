@@ -452,7 +452,8 @@ export function checkpointMessage(cp, { project = null, machine = null, paneName
     actions: [], reply: null,
   };
   if (cp.kind === 'ask') {
-    msg.title = `${name} asks`;
+    // A worker's own question (docs/WORKERS.md section 3) names its assistant in full, as its permission request does.
+    msg.title = cp.question ? `${place ? `${place}: ` : ''}${assistantFull(cp.assistant)} asks` : `${name} asks`;
     msg.detail = more || `${who(cp.assistant)}${until}`;
     const opts = (Array.isArray(cp.options) ? cp.options : []).map((o, i) => ({ id: `choice:${i}`, label: String(o) }));
     msg.actions = fit(opts, cp.free_text ? 2 : 3);

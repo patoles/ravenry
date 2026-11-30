@@ -21,8 +21,18 @@
 //   state (the screen is the readable log, never a TUI) and gives its Now
 //   line, and `stream` ({ drive: cards | terminal, since, now }) for the
 //   Desk's chip and its links.
-// - answer(): a person's answer on a permission card, to the runner.
+// - answer(): a person's answer on a permission card, or on its own
+//   question's card (kind `ask`, one per question, one at a time), to the
+//   runner.
+// - stop(): Stop, and Stop and say this (phase 3 step 2, the steer
+//   picture A); words sent while a turn runs go into it (Steer).
 // - takeover() and handback(): Open in terminal and Back to cards.
+// - revive(): a runner that died (killed, crashed; never one whose pane the
+//   person closed) starts again in a new pane on the same session
+//   (--resume), the rules allowed for the session kept; one that died
+//   mid-turn is told so first. Three deaths in ten minutes stop the
+//   revives; the next words sent, or Open in terminal, try again.
+// - callsOf(): what it did, from its trace.jsonl, for the calls page.
 //
 // Records: <RAVENRY_HOME>/workers/workers.json, one folder per worker
 // beside it (the runner's events.jsonl, status.json and socket).
@@ -33,6 +43,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
+import { callOf as traceCallOf } from './trace.mjs';
 import * as checkpoints from './checkpoints.mjs';
 import { callOf, sessionRulesOf } from './workerclaude.mjs';
 import { modelName } from './models.mjs';
@@ -43,8 +54,16 @@ export const RUNNER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'w
 export const HELD_BY = 'hub:worker';
 const STALE_MS = 15000;
 
+// The words a worker that died mid-turn reads first (docs/WORKERS.md section 5).
+export const RESTART_WORDS = 'Ravenry restarted while you worked. Look at where you were and go on.';
+const DEATHS = 3;
+const DEATHS_MS = 10 * 60000;
+
 let deps = {
   openPane: async () => ({ ok: false, err: 'not wired' }),
+  closePane: async () => ({ ok: false }),
+  claudeBin: () => null,
+  moved: () => {},
   labelPane: async () => ({ ok: false }),
   onChange: () => {},
   alert: () => {},
@@ -103,18 +122,25 @@ export function statusOf(rec) {
   return st;
 }
 
-/** Whether its runner runs: its status not ended, and fresh (it beats every 2 s) or its process alive. */
+/** Whether its runner runs: its status not ended, and its process alive (else, with no pid, fresh: it beats every 2 s). */
 export function alive(rec, st = statusOf(rec)) {
   if (!rec || !st || st.endedAt || st.state === 'ended' || st.state === 'failed') return false;
-  if (Date.now() - Date.parse(st.updatedAt || 0) < STALE_MS) return true;
-  try { process.kill(st.pid, 0); return true; } catch { return false; }
+  if (Number.isInteger(st.pid) && st.pid > 0) { try { process.kill(st.pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
+  return Date.now() - Date.parse(st.updatedAt || 0) < STALE_MS;
+}
+
+/** Whether its runner died by itself (killed, crashed): not ended by a signal (its pane closed) and its process gone. */
+export function died(rec, st = statusOf(rec)) {
+  if (!rec || !st || rec.endedAt || st.endedAt || st.state === 'ended' || st.state === 'failed') return false;
+  return !alive(rec, st);
 }
 
 // ------------------------------------------------------------ the runner's socket
 
-/** One request to a runner: resolves its answer, or { ok: false, error }. */
-export function ask(rec, q, timeoutMs = 5000) {
-  const st = statusOf(rec);
+/** One request to a runner: resolves its answer, or { ok: false, error }. One that is starting is waited for (8 s). */
+export async function ask(rec, q, timeoutMs = 5000) {
+  let st = statusOf(rec);
+  for (let i = 0; i < 80 && st && !st.sock && st.state === 'starting' && !st.pid; i++) { await new Promise((r) => setTimeout(r, 100)); st = statusOf(rec); }
   const sock = st && st.sock;
   if (!sock) return Promise.resolve({ ok: false, error: 'Its worker is not running.' });
   return new Promise((resolve) => {
@@ -145,7 +171,7 @@ export async function start({ work, project, projectName = null, title, cwd, pro
   }
   const id = 'w' + crypto.randomBytes(5).toString('hex');
   const session = crypto.randomUUID();
-  const rec = { id, work, project, projectName, title: String(title || '').slice(0, 200), cwd, session, assistant: 'claude', startedAt: new Date().toISOString(), pane: null, surfaceId: null, endedAt: null };
+  const rec = { id, work, project, projectName, title: String(title || '').slice(0, 200), cwd, session, assistant: 'claude', bin, path: (env && env.PATH) || null, startedAt: new Date().toISOString(), pane: null, surfaceId: null, endedAt: null };
   const dir = dirOf(rec);
   const promptFile = path.join(dir, 'prompt.txt');
   try {
@@ -154,8 +180,7 @@ export async function start({ work, project, projectName = null, title, cwd, pro
     fs.writeFileSync(promptFile, String(prompt || ''), { mode: 0o600 });
   } catch (e) { return { ok: false, status: 500, error: `Its folder could not be written: ${e.message}` }; }
   const command = [process.execPath, RUNNER, '--dir', dir, '--session', session, '--prompt', promptFile, '--', bin];
-  const labels = { 'ravenry.role': 'worker', 'ravenry.work': String(work).slice(0, 256), 'ravenry.session': 'claude', 'ravenry.transport': 'stream', 'ravenry.worker': id, ...(project ? { 'ravenry.project': String(project).slice(0, 256) } : {}) };
-  const made = await deps.openPane({ cwd, label: String(title || 'Worker').slice(0, 60), labels, env, command });
+  const made = await deps.openPane({ cwd, label: String(title || 'Worker').slice(0, 60), labels: labelsOf(rec), env, command });
   if (!made || !made.ok) return { ok: false, status: 502, error: `Its pane did not open: ${(made && (made.err || made.error)) || 'no daemon'}` };
   rec.surfaceId = made.surfaceId;
   rec.pane = paneId(made.surfaceId);
@@ -165,6 +190,73 @@ export async function start({ work, project, projectName = null, title, cwd, pro
   deps.log(`workers: "${rec.title}" runs on cards in pane ${rec.pane}, session ${session}`);
   deps.onChange();
   return { ok: true, ...rec };
+}
+
+const labelsOf = (rec) => ({ 'ravenry.role': 'worker', 'ravenry.work': String(rec.work).slice(0, 256), 'ravenry.session': 'claude', 'ravenry.transport': 'stream', 'ravenry.worker': rec.id, ...(rec.project ? { 'ravenry.project': String(rec.project).slice(0, 256) } : {}) });
+
+// ------------------------------------------------------------ a runner that died
+
+/** Its deaths in the last ten minutes. */
+const recentDeaths = (rec) => (rec.deaths || []).filter((t) => Date.now() - Date.parse(t) < DEATHS_MS);
+
+/**
+ * A runner that died, started again on the same session in a new pane (its
+ * old one closed if it is still there): `prompt` its first words (the
+ * person's, or RESTART_WORDS when it died mid-turn), `terminal` to start in
+ * its terminal (Open in terminal). The rules allowed for the session go with it.
+ */
+export async function revive(rec, { prompt = null, terminal = false, why = 'it had stopped' } = {}) {
+  if (!rec) return { ok: false, status: 404, error: 'No such worker.' };
+  if (rec.reviving) return { ok: false, status: 409, error: 'It is starting again already.' };
+  const old = statusOf(rec);
+  if (alive(rec, old)) return { ok: true, already: true };
+  const bin = rec.bin || deps.claudeBin();
+  if (!bin) return { ok: false, status: 409, error: 'Claude Code is not installed on this Mac, so it has nothing to run.' };
+  rec.reviving = true;
+  try {
+    const dir = dirOf(rec);
+    const args = ['--dir', dir, '--session', rec.session, '--resume'];
+    if (prompt) {
+      const f = path.join(dir, 'prompt.txt');
+      try { assertDataWrite(f); fs.writeFileSync(f, String(prompt), { mode: 0o600 }); args.push('--prompt', f); } catch (e) { return { ok: false, status: 500, error: `Its folder could not be written: ${e.message}` }; }
+    }
+    if (terminal) args.push('--terminal');
+    const allowed = (old && Array.isArray(old.sessionRules) ? old.sessionRules : []).filter((x) => typeof x === 'string');
+    if (allowed.length) args.push('--allowed', JSON.stringify(allowed));
+    const oldSurface = rec.surfaceId;
+    if (oldSurface) await deps.closePane(oldSurface).catch(() => null);
+    // Until the new runner writes its own, its status says it starts (so a tick never takes the old one for a second death).
+    try { const f = path.join(dir, 'status.json'); fs.writeFileSync(f + '.tmp', JSON.stringify({ v: 1, pid: null, state: 'starting', drive: terminal ? 'terminal' : 'cards', session: rec.session, sessionRules: allowed, cwd: rec.cwd, working: false, updatedAt: new Date().toISOString() }) + '\n', { mode: 0o600 }); fs.renameSync(f + '.tmp', f); } catch { /* the runner writes it */ }
+    const made = await deps.openPane({ cwd: rec.cwd, label: String(rec.title || 'Worker').slice(0, 60), labels: { ...labelsOf(rec), 'ravenry.transport': terminal ? 'pty' : 'stream' }, env: rec.path ? { PATH: rec.path } : null, command: [process.execPath, RUNNER, ...args, '--', bin] });
+    if (!made || !made.ok) return { ok: false, status: 502, error: `Its pane did not open: ${(made && (made.err || made.error)) || 'no daemon'}` };
+    rec.surfaceId = made.surfaceId;
+    rec.pane = paneId(made.surfaceId);
+    rec.died = null;
+    rec.revivedAt = new Date().toISOString();
+    statusCache.delete(rec.id);
+    lastDrive.delete(rec.id);
+    save();
+    deps.log(`workers: "${rec.title}" started again in pane ${rec.pane} on session ${rec.session} (${why})`);
+    try { deps.moved(rec, oldSurface); } catch (e) { console.error('workers: moved:', e.message); }
+    deps.onChange();
+    return { ok: true, revived: true, surfaceId: rec.surfaceId, pane: rec.pane };
+  } finally { rec.reviving = false; }
+}
+
+/** What the Desk says of a worker whose runner died and was not started again (three deaths), else null. */
+function diedWords(rec) {
+  if (!rec || !rec.died) return null;
+  return recentDeaths(rec).length >= DEATHS ? 'Claude Code keeps stopping. Write to it to try again, or open its terminal.' : 'Its runner stopped. Write to it to start it again, or open its terminal.';
+}
+
+/**
+ * A piece of work whose worker died and has no pane on the board: its
+ * `stream` for the Desk (cards, the words of what happened), else null.
+ */
+export function streamOfWork(work) {
+  const rec = byWork(work);
+  if (!rec || !rec.died) return null;
+  return { worker: rec.id, work: rec.work, drive: 'cards', since: rec.startedAt, died: true, error: diedWords(rec), model: null, modelName: null };
 }
 
 // ------------------------------------------------------------ deliver
@@ -178,12 +270,34 @@ export async function deliver(surfaceId, text, { by = null } = {}) {
   const rec = byPane(surfaceId);
   if (!rec) return null;
   const st = statusOf(rec);
+  // Its runner died: the words start it again on the same session, and go first.
+  if (died(rec, st)) {
+    const r = await revive(rec, { prompt: String(text), why: 'the person wrote to it' });
+    return r.ok ? { ok: true, delivered: 'now', via: 'stream', restarted: true, sent: String(text) } : r;
+  }
   if (!alive(rec, st)) return { ok: false, status: 409, gone: true, error: 'Its worker is not running, so nothing was sent.' };
   if (st.drive !== 'cards') return null;
   const r = await ask(rec, { op: 'say', text: String(text), by });
   if (!r.ok) return { ok: false, status: 409, error: r.error || 'Its worker did not take it.' };
-  return { ok: true, delivered: r.delivered || 'now', via: 'stream', sent: String(text) };
+  return { ok: true, delivered: r.delivered || 'now', via: 'stream', sent: String(text), ...(r.steered ? { steered: true } : {}) };
 }
+
+/**
+ * Stop (the steer picture A, Stop beside the box): its turn interrupted. With
+ * `text`, Stop and say this: the words go at once after, as a new turn,
+ * and a card it had open is withdrawn with the turn.
+ */
+export async function stop(rec, { text = null, by = null } = {}) {
+  const st = statusOf(rec);
+  if (died(rec, st) && text) return deliverRec(rec, text);
+  if (!alive(rec, st)) return { ok: false, status: 409, error: 'Its worker is not running.' };
+  if (st.drive !== 'cards') return { ok: false, status: 409, error: 'Its terminal is open: stop it there.' };
+  const r = await ask(rec, { op: 'stop', ...(text ? { text: String(text) } : {}), by });
+  if (!r.ok) return { ok: false, status: 409, error: r.error || 'Its worker did not take it.' };
+  deps.log(`workers: "${rec.title}": ${text ? 'Stop and say this' : 'Stop'}${r.idle ? ' (no turn ran)' : ''}`);
+  return { ok: true, ...(r.idle ? { idle: true } : {}), ...(text ? { sent: String(text) } : {}) };
+}
+const deliverRec = (rec, text) => deliver(rec.surfaceId || `ravenry:${rec.pane}`, text);
 
 // ------------------------------------------------------------ the session's state
 
@@ -198,7 +312,9 @@ export function overlay(s) {
   if (!rec) return s;
   const st = statusOf(rec);
   if (!alive(rec, st)) return s;
-  s.stream = { worker: rec.id, work: rec.work, drive: st.drive, since: st.drive === 'terminal' ? st.takeoverAt : rec.startedAt, model: st.model || null, modelName: (st.model && modelName(st.model)) || null };
+  s.stream = { worker: rec.id, work: rec.work, drive: st.drive, since: st.drive === 'terminal' ? st.takeoverAt : rec.startedAt, model: st.model || null, modelName: (st.model && modelName(st.model)) || null,
+    // Mid-turn (the steer picture A): Send becomes Steer, Stop beside the box. Claude Code takes words into its turn.
+    working: !!(st.working || st.state === 'asking'), steer: true, ...(st.request ? { asks: st.request.kind === 'question' ? 'question' : 'permission' } : {}) };
   if (!s.sessionId) s.sessionId = st.session || rec.session;
   if (st.drive !== 'cards') return s;
   s.live = true;
@@ -221,6 +337,77 @@ export function nowWords(s) {
   return { text: n.text, from: 'stream', at: n.at || null, tool: n.tool || null, since: (s.st && s.st.since) || null };
 }
 
+// ------------------------------------------------------------ the calls page
+
+/**
+ * What it did, from its trace.jsonl (the runner's one shape), in the calls
+ * page's shape (server/trace.mjs: { id, at, kind, arg, mono, res, cls, out,
+ * end }), oldest first, and the person's answers and steers among them
+ * (the trace picture A): kind `asked` ("Asked: npm test", res you allowed,
+ * you refused, you answered) and `steer` ("You steered: ..."). Also its last
+ * reply and the person's first words. Null when it has none.
+ */
+export function callsOf(rec, { limit = 300 } = {}) {
+  if (!rec) return null;
+  const f = path.join(dirOf(rec), 'trace.jsonl');
+  let text = '';
+  try { text = fs.readFileSync(f, 'utf8'); } catch { return null; }
+  const cwd = (statusOf(rec) || {}).cwd || rec.cwd;
+  const calls = [];
+  const byId = new Map();
+  const asks = new Map();
+  let first = null, reply = null, said = [];
+  const outOf = (t) => { const ls = String(t || '').replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n'); if (ls.length === 1 && !ls[0]) return null; const cut = (l) => (l.length > 240 ? l.slice(0, 237) + '...' : l); return ls.length <= 10 ? { lines: ls.map(cut), more: false, total: ls.length } : { lines: [...ls.slice(0, 4), '...', ...ls.slice(-5)].map(cut), more: true, total: ls.length }; };
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    if (e.k === 'you') {
+      if (!first && !e.steer) first = { at: e.at, text: String(e.text || '').slice(0, 4000) };
+      if (e.steer) calls.push({ id: `s${calls.length}`, at: e.at, kind: 'steer', arg: one(e.text, 300), mono: false, res: {}, cls: '', out: null });
+      said = [];
+    } else if (e.k === 'call') {
+      const c = traceCallOf(e.name, e.input || {}, cwd);
+      const v = { id: e.id, at: e.at, kind: c.kind, arg: c.arg, mono: !!c.mono, res: { running: true }, cls: 'run', out: null };
+      byId.set(e.id, v);
+      calls.push(v);
+      said = [];
+    } else if (e.k === 'result') {
+      const v = byId.get(e.id);
+      if (!v) continue;
+      v.end = e.at;
+      v.out = outOf(e.text);
+      const lines = String(e.text || '').split('\n').filter((l) => l.trim());
+      const m = /(\d+)\s+passed\b.*?(\d+)\s+failed/i.exec(e.text || '') || null;
+      if (e.err) { v.res = m ? { failed: Number(m[2]) } : { failed: true }; v.cls = 'bad'; }
+      else if (m && Number(m[2]) > 0) { v.res = { failed: Number(m[2]) }; v.cls = 'bad'; }
+      else if (v.kind === 'run') { v.res = { text: 'ok' }; v.cls = 'ok'; }
+      else if (v.kind === 'read') { v.res = { lines: lines.length }; v.cls = ''; }
+      else { v.res = {}; v.cls = ''; }
+      if (v.kind === 'run' && m && !e.err && Number(m[2]) === 0) { v.res = { passed: Number(m[1]) }; v.cls = 'ok'; }
+    } else if (e.k === 'asks') {
+      const v = { id: `a${calls.length}`, at: e.at, kind: 'asked', arg: e.tool === 'AskUserQuestion' ? one((e.questions || [])[0] || 'a question', 300) : one(e.code || e.tool, 300), mono: e.tool !== 'AskUserQuestion', res: { asking: true }, cls: 'you', out: null, question: e.tool === 'AskUserQuestion' };
+      asks.set(e.request, v);
+      calls.push(v);
+    } else if (e.k === 'answer') {
+      const v = asks.get(e.request);
+      if (!v) continue;
+      v.end = e.at;
+      // Its questions' answers one after another ("smoke, dev"); a permission's: allowed (once, for the session, edited) or refused.
+      v.res = v.question ? (e.allow === false ? { refused: true } : { answered: [v.res && typeof v.res.answered === 'string' ? v.res.answered : null, e.text ? one(e.text, 120) : null].filter(Boolean).join(', ') || true }) : e.allow ? { allowed: e.scope === 'session' ? 'session' : e.command ? 'edited' : 'once' } : { refused: true };
+      v.cls = 'you';
+    } else if (e.k === 'said') {
+      said.push({ at: e.at, text: String(e.text || '') });
+    } else if (e.k === 'end') {
+      for (const v of byId.values()) if (v.res && v.res.running) { v.res = { stopped: true }; v.cls = ''; }
+      for (const v of asks.values()) if (v.res && v.res.asking) { v.res = { withdrawn: true }; v.cls = ''; }
+      if (said.length) reply = { at: said[said.length - 1].at, text: said.map((x) => x.text).join('\n\n').slice(0, 16 * 1024) };
+      said = [];
+    }
+  }
+  return { calls: calls.slice(-Math.max(1, Math.min(2000, Number(limit) || 300))), first, reply, more: calls.length > limit };
+}
+
 // ------------------------------------------------------------ its cards
 
 // A card's id from the worker and its request (its id and when the runner
@@ -237,9 +424,34 @@ export function cardId(workerId, requestId, at = '') {
 
 const one = (x, n = 300) => { const v = String(x == null ? '' : x).replace(/\s+/g, ' ').trim(); return v.length > n ? v.slice(0, n - 1) + '…' : v; };
 
+/**
+ * The card its own question becomes (docs/WORKERS.md section 3): kind `ask`,
+ * held by the hub, one per question and one at a time (the first not
+ * answered yet), its options as buttons, its own words allowed (as its
+ * terminal allows them). Null when every question has its answer.
+ */
+export function questionCardOf(rec, st) {
+  const r = st.request;
+  const qs = r.questions || [];
+  const i = qs.findIndex((q) => !(r.answers && r.answers[q.question] != null));
+  if (i < 0) return null;
+  const q = qs[i];
+  return {
+    id: cardId(rec.id, `${r.id}#${i}`, r.at), kind: 'ask', state: 'open',
+    title: one(q.question, 2000), options: q.options.map((o) => o.label).filter(Boolean), free_text: true,
+    pane: rec.pane, assistant: 'claude', created_at: r.at || new Date().toISOString(), cwd: st.cwd || rec.cwd || null,
+    question: {
+      request: r.id, worker: rec.id, index: i, count: qs.length, header: q.header || null, multi: !!q.multi,
+      options: q.options.map((o) => ({ label: o.label, ...(o.description ? { description: o.description } : {}) })),
+      model: (st.model && modelName(st.model)) || st.model || null,
+    },
+  };
+}
+
 /** The card a permission request becomes (kind `permission`, held by the hub). */
 export function cardOf(rec, st) {
   const r = st.request;
+  if (r.kind === 'question') return questionCardOf(rec, st);
   const k = callOf(r.tool, r.input, st.cwd || rec.cwd);
   const rules = sessionRulesOf(r);
   const rule = rules[0] || null;
@@ -276,23 +488,36 @@ export async function poll() {
   // Cards a hub restart left in the store with no runner behind them are found again here.
   if (!cardsSeen) {
     cardsSeen = true;
-    for (const cp of checkpoints.list()) if (cp.kind === 'permission' && cp.daemon === HELD_BY && cp.permission && cp.permission.worker) open.set(cp.permission.worker, cp.id);
+    for (const cp of checkpoints.list()) {
+      if (cp.daemon !== HELD_BY) continue;
+      const w = (cp.permission && cp.permission.worker) || (cp.question && cp.question.worker);
+      if (w) open.set(w, cp.id);
+    }
   }
   for (const rec of ws) {
     if (rec.endedAt && !open.has(rec.id)) continue;
     const st = statusOf(rec);
     const up = alive(rec, st);
-    if (!up && !rec.endedAt && st && (st.endedAt || st.state === 'ended' || st.state === 'failed' || Date.now() - Date.parse(st.updatedAt || 0) > STALE_MS)) {
+    if (!up && !rec.endedAt && st && (st.endedAt || st.state === 'ended' || st.state === 'failed')) {
       rec.endedAt = st.endedAt || new Date().toISOString();
       changed = true;
       deps.log(`workers: "${rec.title}" in pane ${rec.pane} ended${st.error ? ` (${st.error})` : ''}`);
+    } else if (!up && !rec.endedAt && st && !rec.died && !rec.reviving) {
+      // Its runner died (killed, crashed): started again on its session, unless it keeps dying.
+      rec.died = new Date().toISOString();
+      rec.deaths = [...recentDeaths(rec), rec.died];
+      changed = true;
+      const mid = !!(st.working || st.request || st.state === 'working' || st.state === 'asking');
+      deps.log(`workers: "${rec.title}" in pane ${rec.pane}: its runner died${mid ? ' mid-turn' : ''} (${rec.deaths.length} in ten minutes)`);
+      if (rec.deaths.length < DEATHS) revive(rec, { prompt: mid ? RESTART_WORDS : null, why: mid ? 'it died mid-turn' : 'it died' }).catch((e) => console.error('workers: revive:', e.message));
     }
     const want = up && st.drive === 'cards' && st.request ? cardOf(rec, st) : null;
     const had = open.get(rec.id) || null;
     if (had && (!want || want.id !== had)) {
       const cp = checkpoints.get(had);
       if (cp && cp.state === 'open') {
-        const why = !up ? 'its worker stopped' : st.drive === 'terminal' ? 'you took it over in its terminal' : 'it was answered or withdrawn in its terminal';
+        const stopped = st && st.stoppedAt && Date.now() - Date.parse(st.stoppedAt) < 60000;
+        const why = !up ? 'its worker stopped' : st.drive === 'terminal' ? 'you took it over in its terminal' : stopped ? 'the turn was stopped' : 'it was answered or withdrawn in its terminal';
         checkpoints.takeHub({ ...cp, state: 'cancelled', reason: why, closed_at: new Date().toISOString() });
         changed = true;
       }
@@ -330,6 +555,7 @@ export async function poll() {
 export async function answer(params) {
   const cp = checkpoints.get(params.checkpoint);
   const fail = (code, message) => { const e = new Error(message); e.code = code; throw e; };
+  if (cp && cp.kind === 'ask' && cp.question) return answerQuestion(cp, params, fail);
   if (!cp || cp.kind !== 'permission' || !cp.permission) fail('not_found', 'No such card.');
   const rec = get(cp.permission.worker);
   const st = statusOf(rec);
@@ -352,11 +578,40 @@ export async function answer(params) {
   return { checkpoint: closed };
 }
 
+// Its own question's card: an option (choice), the person's words (text), or none (decline, its reason).
+async function answerQuestion(cp, params, fail) {
+  const qd = cp.question;
+  const rec = get(qd.worker);
+  const st = statusOf(rec);
+  if (!rec || !alive(rec, st) || !st.request || st.request.id !== qd.request) fail('not_found', 'It was answered or withdrawn already.');
+  let q;
+  let said = null;
+  if (params.decline) q = { op: 'answer', request: qd.request, allow: false, ...(params.reason ? { message: String(params.reason).slice(0, 2000) } : {}), by: params.by || null };
+  else {
+    said = params.choice != null ? (cp.options || [])[params.choice] : params.text != null ? String(params.text).trim() : null;
+    if (said == null || said === '') fail('bad_request', params.choice != null ? 'It has no such option.' : 'Say an answer.');
+    q = { op: 'answer', request: qd.request, question: qd.index, answer: said, by: params.by || null };
+  }
+  const r = await ask(rec, q);
+  if (!r.ok) fail('not_found', r.error || 'Its worker did not take the answer.');
+  const at = new Date().toISOString();
+  if (!r.more) open.delete(rec.id);
+  deps.log(`workers: "${rec.title}": its question ${params.decline ? 'not answered' : 'answered'} (${params.by || 'someone'})${r.more ? `, ${r.more} more to answer` : ''}`);
+  return {
+    checkpoint: {
+      ...cp, state: params.decline ? 'declined' : 'answered', closed_at: at,
+      answer: { at, ...(params.decline ? { declined: true } : params.choice != null ? { choice: params.choice, option: said } : { text: said }), ...(params.reason ? { reason: String(params.reason) } : {}), ...(params.by ? { by: params.by } : {}) },
+    },
+  };
+}
+
 // ------------------------------------------------------------ Open in terminal, Back to cards
 
 /** Open in terminal: the stream process ends, the real claude TUI runs in the same pane on the same session. */
 export async function takeover(rec) {
   const st = statusOf(rec);
+  // Its runner died: it starts again, in its terminal, on the same session.
+  if (died(rec, st)) { const r = await revive(rec, { terminal: true, why: 'Open in terminal' }); return r.ok ? { ok: true } : r; }
   if (!alive(rec, st)) return { ok: false, status: 409, error: 'Its worker is not running.' };
   if (st.drive === 'terminal') return { ok: true, already: true };
   const r = await ask(rec, { op: 'takeover' });
