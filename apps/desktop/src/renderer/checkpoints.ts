@@ -41,6 +41,12 @@ export interface CheckpointWords {
     action: string; wants: string; once: string; session: string | null; sessionSub: string | null; row: string; title: string; pane: string;
     phone: { title: string; what: string | null; yes: { allow: 'once' | 'session'; label: string; sub: string | null; said: string }[] };
   } | null;
+  /** A worker's own permission request (docs/WORKERS.md, cpwords permissionWords). */
+  permission?: {
+    lead: string; where: string; command: string; code: boolean; once: string;
+    session: { before: string; rule: string | null; after: string; sub: string } | null;
+    edit: string | null; allowEdited: string; refuse: string; reason: string; own: { lead: string; text: string };
+  } | null;
   variants: { letter: string; name: string; says: string | null }[];
   after: After | null;
 }
@@ -55,6 +61,8 @@ export interface HubCheckpoint extends Checkpoint {
   surfaceId?: string | null;
   /** The hub's words for it; a daemon's copy has none, or ones made for an earlier state. */
   words?: CheckpointWords;
+  /** A worker's own permission request (kind permission, held by the hub): what it asks for. */
+  permission?: { tool?: string; command?: string; file?: string; edit?: boolean; session?: { tool: string; rule: string | null } | null } | null;
 }
 
 export type CardKind = 'ask' | 'approve' | 'secret' | 'drive' | 'pick' | 'other';

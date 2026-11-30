@@ -370,3 +370,10 @@ a.setr.link { color: inherit; text-decoration: none; }
 
 /* The open source licences (src/licences.ts): the file as it is */
 .lic { margin: 0; padding: 4px 20px 24px; font: 11.5px/1.45 var(--mono); color: var(--tx2); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A worker's own request (docs/WORKERS.md, the permission picture A): its lead in its purple, the rule in code type,
+   its own request said under it on a purple tint. */
+.pperm .pcp-top .lab { color: var(--wait); }
+.pperm .popt code { font: 600 15px/1.3 var(--mono); }
+.pown { display: flex; gap: 7px; align-items: flex-start; margin: 4px 0 14px; padding: 9px 12px; border-radius: 10px; background: var(--wait-t); color: var(--tx2); font-size: 13px; line-height: 1.4; }
+.pown svg { flex: none; color: var(--wait); margin-top: 1px; }
+.pown b { color: var(--wait); }

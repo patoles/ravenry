@@ -3009,8 +3009,9 @@ const dk = {
   output: {},        // a proof's whole output read: id -> { text, cut, loading }
   talk: null,        // Talk shown (public/talk-view.js): { tab: 'out'|'talk', hit (the reply an item jumped to), more (the item whose ⋯ is open), editing, sheet: null|'model'|'end', fresh }
   confirm: new Set(), // a card's confirm open: 'rollback:<work>' (Roll back), 'wt-remove:<work>' (Remove its worktree)
+  editing: new Set(), // a worker's request whose command is being edited (Edit, then allow): the call's key
 };
-const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, photos: dk.photos, confirm: dk.confirm, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
+const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, photos: dk.photos, confirm: dk.confirm, editing: dk.editing, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
 const deskNow = () => deskModel(ui.snap, { sent: dk.sent });
 function deskCalls() { return ui.snap ? deskNow().counts.calls : 0; }
 
@@ -3144,6 +3145,8 @@ function deskAct(a) {
   if (k === 'prove') { deskProve(key, a.dataset.dkV); return; }
   if (k === 'back') { deskBack(key, a.dataset.dkAct); return; }
   if (k === 'proof-output') { deskProofOutput(a.dataset.dkId); return; }
+  // A worker on cards (docs/WORKERS.md): Open in terminal and Back to cards, under its row.
+  if (k === 'takeover' || k === 'handback') { deskStream(k, a.dataset.dkWork); return; }
   const c = deskCall(key);
   if (!c) return;
   const n = Number(a.dataset.k);
@@ -3159,6 +3162,11 @@ function deskAct(a) {
   // Approve: in the Ravenry app the fingerprint (Face ID) comes first, as for Run (apps/phone/src/board.ts).
   if (k === 'approve') { deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, approve: true }, S('pdesk.sentApproved')); return; }
   if (k === 'deny') { deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, decline: true }, S('pdesk.sentDenied')); return; }
+  // A worker's own request: Allow once, Allow for this session, Edit then allow (its box opens), Refuse.
+  if (k === 'perm-once') { deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, approve: true, allow: 'once' }, S('pdesk.sentAllowedOnce')); return; }
+  if (k === 'perm-session') { deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, approve: true, allow: 'session' }, S('pdesk.sentAllowedSession')); return; }
+  if (k === 'perm-edit') { dk.editing.add(key); render(); const ta = document.querySelector(`#dk [data-dk-form="perm-edit"][data-dk-call="${CSS.escape(key)}"] textarea`); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } return; }
+  if (k === 'perm-refuse') { deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, decline: true }, S('pdesk.sentRefused')); return; }
   if (k === 'gate') { const o = (c.work.gate.choices || [])[n]; if (o != null) deskSend(key, '/api/works/answer', { id: c.work.id, choice: o }, S('pdesk.sent', { what: o })); return; }
   if (k === 'reply') {
     const o = (c.row.options || [])[n];
@@ -3179,7 +3187,8 @@ function deskSay(f) {
   if (f.dataset.dkForm === 'proof-note') { const i = f.querySelector('input, textarea'); if (i) i.blur(); return; }
   const input = f.querySelector('input, textarea');
   const text = (input && input.value || '').trim();
-  const key = f.dataset.dkKey;
+  // Edit, then allow: its box keeps its own words (edit:<call>), and answers the call it edits.
+  const key = f.dataset.dkCall || f.dataset.dkKey;
   const act = f.dataset.dkForm;
   if (act !== 'chat' && !text) { toaster()(S('pdesk.sayItInWords')); return; }
   if (act === 'chat') { if (text || (dk.chat && (dk.chat.picks || []).length)) deskChatSend(text); else toaster()(S('pdesk.sayItInWords')); return; }
@@ -3191,8 +3200,26 @@ function deskSay(f) {
   if (!c) return;
   const what = S('pdesk.sent', { what: text.length > 80 ? text.slice(0, 80) + '...' : text });
   if (act === 'cp-text') deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, text: text.slice(0, 4096) }, what);
+  else if (act === 'perm-refuse') deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, decline: true, reason: text.slice(0, 2000) }, S('pdesk.sentRefusedWhy', { why: text.length > 80 ? text.slice(0, 80) + '...' : text }));
+  else if (act === 'perm-edit') deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, approve: true, command: text.slice(0, 8000) }, S('pdesk.sentAllowedEdited')).then((ok) => { if (ok) { dk.editing.delete(key); delete dk.drafts[`edit:${key}`]; } });
   else if (act === 'gate-text') deskSend(key, '/api/works/answer', { id: c.work.id, text }, what);
   else if (act === 'reply') deskSend(key, '/api/desk/reply', { projectId: c.row.project, surfaceId: c.row.surfaceId, text: text.slice(0, 8000) }, what);
+}
+
+// Open in terminal and Back to cards (docs/WORKERS.md section 6): the person's only.
+async function deskStream(act, id) {
+  const w = ((ui.snap && ui.snap.works) || []).find((x) => x.id === id);
+  if (!w) return;
+  const key = `stream:${id}`;
+  if (dk.busy.has(key)) return;
+  dk.busy.add(key);
+  render();
+  const say = toaster();
+  try {
+    await post(`/api/workers/${act}`, { work: id });
+    say(S(act === 'takeover' ? 'desk.tookOverToast' : 'desk.backToCardsToast', { title: w.title }));
+  } catch (e) { say.error(e.message); }
+  finally { dk.busy.delete(key); render(); }
 }
 
 // Accept (the hub refuses it, in its words, until every frozen check is proven) and Reopen: the person's only.

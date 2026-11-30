@@ -9,6 +9,9 @@
 //            the warnings with whose they are, the agent's words labelled
 //            as its own; Edit, Refuse, and Run, which always asks for a
 //            fingerprint first
+//   permission  a worker's own request (docs/WORKERS.md): Claude Code asks,
+//            the command and its folder, Allow once, Allow for this
+//            session, Edit then allow, Refuse, a reason; Claude Code runs it
 //   secret   what it is for and the command it goes to, the field inside
 //            the card (the shell's private keyboard, so the page never sees
 //            the secret), and Send to the terminal
@@ -285,6 +288,51 @@ function driveView(cp: HubCheckpoint, w: CheckpointWords, ui: UI, repaint: () =>
       h('button.btn.bad-t', { disabled: ui.busy, on: { click: () => void refuse() } }, word('checkpoint.refuse'))));
 }
 
+// ---------------------------------------------------------------- a worker's own request
+
+// A worker's own permission request (docs/WORKERS.md, the permission picture
+// A), opened from its alert: its assistant asks, what it asks to run and
+// where, Allow once and Allow for this session (each after a fingerprint,
+// as Run), Edit then allow (the command in a box, allowed as edited),
+// Refuse, and a reason to refuse with. Claude Code runs it itself.
+function permissionView(cp: HubCheckpoint, w: CheckpointWords, ui: UI, repaint: () => void): HTMLElement {
+  const sh = current();
+  const pw = w.permission!;
+  const allow = async (reply: Record<string, unknown>, said: string, title: string) => {
+    if (ui.busy) return;
+    if (!sh.has('biometric')) { ui.error = word('phone.allowNeedsApp', { bio: bioWord(sh.hello.platform) }); repaint(); return; }
+    try { await sh.call('biometric', { title, subtitle: String(pw.command || '').split('\n')[0].slice(0, 120) }); } catch (e) { ui.error = (e as Error).message; repaint(); return; }
+    ui.busy = true; ui.error = null; repaint();
+    try { await answer(cp, { approve: true, ...reply }); toast(said); back(); } catch (e) { ui.busy = false; ui.error = (e as Error).message; repaint(); }
+  };
+  const refuse = async () => {
+    if (ui.busy) return;
+    ui.busy = true; repaint();
+    try { await answer(cp, ui.reason.trim() ? { decline: true, reason: ui.reason.trim() } : { decline: true }); toast(word('pdesk.sentRefused')); back(); } catch (e) { ui.busy = false; ui.error = (e as Error).message; repaint(); }
+  };
+  const s = pw.session;
+  const cmdEl = ui.editing
+    ? h('textarea.pcmd.edit', { rows: '3', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', on: { input: (e: Event) => { ui.edit = (e.target as HTMLTextAreaElement).value; } } }, ui.edit)
+    : h('pre.pcmd', pw.command);
+  const reasonField = h('input.f', { type: 'text', placeholder: pw.reason, value: ui.reason, on: { input: (e: Event) => { ui.reason = (e.target as HTMLInputElement).value; }, keydown: (e: Event) => { if ((e as KeyboardEvent).key === 'Enter' && ui.reason.trim()) void refuse(); } } });
+  return h('div.pcp.pperm',
+    topBar(cp, I.SHIELD16), ...fromLine(cp),
+    h('h2.sm', w.head),
+    h('div.plbl', pw.where),
+    cmdEl,
+    ui.error ? h('p.err', ui.error) : null,
+    h('div.pcp-b',
+      ui.editing
+        ? [h('button.btn.pri.big', { disabled: ui.busy, on: { click: () => void allow({ allow: 'once', command: ui.edit }, word('pdesk.sentAllowedEdited'), pw.allowEdited) } }, svg(I.FINGER), h('span', pw.allowEdited)),
+          h('button.btn', { on: { click: () => { ui.editing = false; repaint(); } } }, 'Back')]
+        : [h('button.btn.pri.big', { disabled: ui.busy, on: { click: () => void allow({ allow: 'once' }, word('pdesk.sentAllowedOnce'), pw.once) } }, svg(I.FINGER), h('span', pw.once)),
+          s ? h('button.btn.big.popt', { disabled: ui.busy, on: { click: () => void allow({ allow: 'session' }, word('pdesk.sentAllowedSession'), `${s.before}${s.rule || ''}${s.after}`) } }, svg(I.FINGER), h('span.two-l', h('span', s.before, s.rule ? h('code', s.rule) : null, s.after), h('span.s', s.sub))) : null,
+          pw.edit ? h('button.btn.big', { disabled: ui.busy, on: { click: () => { ui.editing = true; if (!ui.edit) ui.edit = pw.command; repaint(); } } }, pw.edit) : null,
+          h('button.btn.bad-t', { disabled: ui.busy, on: { click: () => void refuse() } }, pw.refuse),
+          h('div.pfield', reasonField)]),
+    h('p.pown', svg(I.SHIELD16), h('span', h('b', pw.own.lead), ' ', pw.own.text)));
+}
+
 // ---------------------------------------------------------------- the screen
 
 interface UI { busy: boolean; error: string | null; draft: string; editing: boolean; edit: string; refusing: boolean; reason: string; count: number; reveal: boolean }
@@ -344,6 +392,7 @@ export function checkpointScreen(id: string): Screen {
     const k = kindOf(cp);
     const view = cp.kind === 'pick' ? pickView(cp, w, pkNow, { topBar, fromLine, answer, repaint, done: (said) => { picks.delete(id); toast(said); back(); } })
       : cp.kind === 'drive' && w.drive ? driveView(cp, w, ui, repaint)
+      : cp.kind === 'permission' && w.permission ? permissionView(cp, w, ui, repaint)
       : k === 'ask' ? askView(cp, w, ui, repaint)
       : k === 'approve' ? approveView(cp, w, ui, repaint)
       : k === 'secret' ? secretView(cp, w, ui, repaint, (f) => { secretField = f; }, (on) => { void sh.call('secret.move', { rect: slotRect(), reveal: on }).catch(() => {}); })

@@ -387,10 +387,18 @@ const KI = {
   check: kic('<path d="M5 10.5l3.2 3.2L15 6.8"/>', 15, 2.4),
   cross: kic('<path d="M6 6l8 8M14 6l-8 8"/>', 15, 2.2),
   send: '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5"/></svg>',
+  // A worker's own request (the permission picture A): its shield, the session's loop, the pencil, its terminal, its cards.
+  shield: kic('<path d="M10 2.8l6 2.4v4.3c0 3.8-2.6 6.4-6 7.7-3.4-1.3-6-3.9-6-7.7V5.2z"/>', 15, 1.8),
+  loop: kic('<path d="M15.5 8A5.6 5.6 0 0 0 5 6.6M4.5 12a5.6 5.6 0 0 0 10.5 1.4"/><path d="M5 3.5v3.3h3.3M15 16.5v-3.3h-3.3"/>', 15, 1.9),
+  pencil: kic('<path d="M13.5 3.5l3 3L7 16H4v-3z"/>', 15, 1.9),
+  term: kic('<path d="M4 6l4 4-4 4M10 14h6"/>', 14, 1.9),
+  cards: kic('<rect x="3" y="4" width="14" height="12" rx="2"/><path d="M6.5 8.5h7M6.5 11.5h4"/>', 13, 1.8),
 };
 
 /** The kind of call, in a word, and its mark. */
 function kindOf(x) {
+  // A worker's own request leads with its assistant ("Claude Code asks", cpwords permissionWords), in its purple.
+  if (x.type === 'cp' && x.cp.kind === 'permission') return [null, KI.shield, ((x.cp.words || {}).permission || {}).lead || ''];
   if (x.type === 'cp') return ({ ask: ['pdesk.kindQuestion', KI.ask], pick: ['pdesk.kindPick', KI.pick], approve: ['pdesk.kindApprove', KI.approve] })[x.cp.kind] || ['pdesk.kindNeedsYou', KI.ask];
   if (x.type === 'gate') return ['pdesk.kindGate', KI.gate];
   if (x.type === 'calls') return x.row.ask === 'dialog' ? ['pdesk.kindDialog', KI.dialog] : ['pdesk.kindQuestion', KI.ask];
@@ -403,7 +411,7 @@ function kindOf(x) {
 /** The band a call's card leads with: its kind, its piece of work's progress, how long it has waited, the plan's steps. */
 export function callLead(x, o) {
   const { t } = o;
-  const [kw, mark] = kindOf(x);
+  const [kw, mark, said] = kindOf(x);
   const w = x.work;
   const plan = (w && w.plan) || {};
   const steps = plan.total || 0;
@@ -414,7 +422,7 @@ export function callLead(x, o) {
   const now = o.now || Date.now();
   const waited = Number.isFinite(at) ? (now - at < 60000 ? `<span class="w">${esc(t('pdesk.isNew'))}</span>` : `<span class="w old">${esc(t('pdesk.waitingFor', { time: span(x.at, now) }))}</span>`) : '';
   const bar = w && steps ? `<span class="i-bar" aria-hidden="true">${Array.from({ length: steps }, (_, k) => `<i class="${k + 1 < cur ? 'd' : k + 1 === cur ? 'c' : ''}"></i>`).join('')}</span>` : '';
-  return `<div class="i-lead"><div class="l"><span class="kd">${mark}${esc(t(kw))}</span><span class="i-pg">${esc(prog)}</span>${waited}</div>${bar}</div>`;
+  return `<div class="i-lead"><div class="l"><span class="kd${said ? ' perm' : ''}">${mark}${esc(said || t(kw))}</span><span class="i-pg">${esc(prog)}</span>${waited}</div>${bar}</div>`;
 }
 
 /**
@@ -467,6 +475,11 @@ export function callCard(x, o) {
       const opts = cp.options || [];
       body = `<div class="dk-q">${esc(q)}</div>${note}${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), busy })))}`;
       if (cp.free_text !== false || !opts.length) say = field(x.key, t(opts.length ? 'pdesk.sayInWords' : 'pdesk.sayItInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
+    } else if (cp.kind === 'permission') {
+      body = permissionBody(x, cp, w.permission || {}, o, busy);
+      say = field(x.key, (w.permission || {}).reason || t('pdesk.sayInWords'), o, 'perm-refuse', ` data-dk-cp="${id}"`);
+      const own = (w.permission || {}).own || {};
+      foot = `<div class="dk-own">${KI.shield}<span><b>${esc(own.lead || '')}</b> ${esc(own.text || '')}</span></div>`;
     } else if (cp.kind === 'approve') {
       const runs = cp.cwd ? t('pdesk.runsIn', { folder: cp.cwd.replace(/^.*\/([^/]+\/[^/]+)$/, '…/$1') }) : '';
       body = `<div class="dk-q">${esc(cp.why || q)}</div><div class="g-cmd">${runs ? `<div class="dk-note h">${esc(runs)}</div>` : ''}<pre class="dk-cmd">${esc(cp.command || '')}</pre></div>${(w.warnings || []).map((x2) => `<div class="dk-warn">${esc(`${x2.label || ''} ${x2.text || ''}`.trim())}</div>`).join('')}
@@ -525,9 +538,47 @@ ${rows([row(`data-dk="draft-send" data-dk-key="${K}"`, t('desk.draftSend'), { ke
     }
   }
   const chat = chatKeyOf(x);
-  const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}</div>${x.title ? `<div class="dk-ttl">${esc(x.title)}</div>` : ''}</div></div>`;
-  const footer = foot && foot !== '<span></span>' ? `<div class="dk-foot">${foot}</div>` : '';
+  // A worker's request names who asks after the work: "Chord detection · Claude Code, Opus 5.5".
+  const who = x.type === 'cp' && x.cp.kind === 'permission' ? workerWho(x) : '';
+  const ttl = [x.title, who].filter(Boolean).join(' · ');
+  const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}</div>${ttl ? `<div class="dk-ttl">${esc(ttl)}</div>` : ''}</div></div>`;
+  const footer = foot && foot !== '<span></span>' ? `<div class="dk-foot${x.type === 'cp' && x.cp.kind === 'permission' ? ' own' : ''}">${foot}</div>` : '';
   return `<article class="dk-card" data-dk-card="${K}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${callLead(x, o)}<div class="i-in">${head}${body}${say}${footer}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div></article>`;
+}
+
+/** "Claude Code, Opus 5.5": the assistant of a worker's request and its model, as the piece of work names it. */
+function workerWho(x) {
+  const pw = (x.cp.words || {}).permission || {};
+  const name = String(pw.lead || '').replace(/ asks$/, '');
+  const m = (x.work && x.work.model && (x.work.model.name || x.work.model.short)) || (x.cp.permission && x.cp.permission.model) || null;
+  return [name, m].filter(Boolean).join(', ');
+}
+
+/**
+ * A worker's own permission request (docs/WORKERS.md, the permission picture
+ * A): what it asks, large; the tool and folder over the command on the dark
+ * well; Allow once (blue), Allow <rule> for this session, Edit then allow,
+ * Refuse. Edit opens the command in a box of its own, sent as edited.
+ */
+function permissionBody(x, cp, pw, o, busy) {
+  const { t } = o;
+  const K = esc(x.key);
+  const id = esc(cp.id);
+  const q = (cp.words && cp.words.head) || cp.title || '';
+  const well = `<div class="g-cmd perm"><div class="dk-note h">${esc(pw.where || '')}</div><pre class="dk-cmd${pw.code ? '' : ' plain'}">${esc(pw.command || cp.command || '')}</pre></div>`;
+  const s = pw.session;
+  const sessionLabel = s ? `${esc(s.before)}${s.rule ? `<code>${esc(s.rule)}</code>` : ''}${esc(s.after)}` : '';
+  const rowsOut = [
+    row(`data-dk="perm-once" data-dk-key="${K}" data-dk-cp="${id}"`, pw.once || t('desk.approve'), { key: KI.check, cls: ' pri', busy }),
+    ...(s ? [`<button class="i-row amber" data-dk="perm-session" data-dk-key="${K}" data-dk-cp="${id}"${busy ? ' disabled' : ''}><span class="k">${KI.loop}</span><span class="t"><span>${sessionLabel}</span><small>${esc(s.sub || '')}</small></span><span class="c">${KI.chev}</span></button>`] : []),
+    ...(pw.edit && !(o.editing && o.editing.has(x.key)) ? [`<button class="i-row amber" data-dk="perm-edit" data-dk-key="${K}" data-dk-cp="${id}"${busy ? ' disabled' : ''}><span class="k">${KI.pencil}</span><span class="t">${esc(pw.edit)}</span><span class="c">${KI.chev}</span></button>`] : []),
+    row(`data-dk="perm-refuse" data-dk-key="${K}" data-dk-cp="${id}"`, pw.refuse || t('desk.deny'), { key: KI.cross, cls: ' no', busy }),
+  ];
+  // Edit then allow: the command in a box of its own; Enter (or its arrow) allows it as edited.
+  const editing = pw.edit && o.editing && o.editing.has(x.key)
+    ? `<form class="dk-say dk-edit has" data-dk-form="perm-edit" data-dk-key="edit:${K}" data-dk-call="${K}" data-dk-cp="${id}"><textarea name="say" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="${esc(pw.edit)}">${esc((o.drafts && o.drafts[`edit:${x.key}`]) ?? pw.command ?? '')}</textarea><button type="submit" aria-label="${esc(pw.allowEdited || '')}"${busy ? ' disabled' : ''}>${KI.send}</button></form>`
+    : '';
+  return `<div class="dk-q">${esc(q)}</div>${well}${rows(rowsOut)}${editing}`;
 }
 
 /** A call answered from here: one quiet line, what was sent. */
@@ -619,6 +670,9 @@ export function movingLine(x, o) {
     // Where it runs, in its own worktree (docs/CHECKER.md section 7), and a Roll back that brought it back.
     const wt = ownWt(w);
     const where = whereLine(w, t);
+    // A worker on a structured transport (docs/WORKERS.md, the card picture A): a cards or terminal chip, the stream's
+    // Now line, and Open in terminal or Back to cards under the row.
+    if (w.stream) return streamLine(w, o, { open });
     const line = `<button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${pr}${now}</span>${where ? `<span class="l4">${esc(where)}</span>` : ''}</span></button>`;
     // Stopped: its worktree may be thrown away, said in words before (a confirm here).
     if (wt && wt.removable) {
@@ -634,6 +688,34 @@ export function movingLine(x, o) {
   const r = x.row;
   const right = [t('desk.forTime', { time: span(r.nowAt || r.since, o.now) || '' }), r.model && r.model.short].filter(Boolean).join(' · ');
   return `<button class="dk-mv" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(r.title)}</span><span class="l3">${tagOf(t('desk.sessionTag'), 'dash')}<span class="now work">${esc(r.now || t('desk.nowWorking'))}</span></span>${nextWords(r.next) ? `<span class="l3 you">${esc(t('desk.thenYou', { next: nextWords(r.next) }))}</span>` : ''}</span></button>`;
+}
+
+/** A clock time in the phone's words: "14:12". */
+const hhmm = (iso) => { const d = new Date(iso); return Number.isFinite(d.getTime()) ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : ''; };
+
+/**
+ * A piece of work whose worker runs on cards or was taken over in its
+ * terminal: its chip, its Now line from the stream (the call it makes, the
+ * command in code type, how long), or that the person took it over; then
+ * Open in terminal or Back to cards, a link under the row.
+ */
+export function streamLine(w, o, { open }) {
+  const { t } = o;
+  const st = w.stream || {};
+  const cards = st.drive !== 'terminal';
+  // "for 4 min · Opus 5.5" on cards, since it started; "2 h · gpt-5.4" since its terminal was opened.
+  const since = st.since ? span(st.since, o.now) : '';
+  const model = (w.model && (w.model.name || w.model.short)) || st.modelName || '';
+  const right = [since ? (cards ? t('desk.forTime', { time: since }) : since) : null, model].filter(Boolean).join(' · ');
+  const chip = `<span class="dk-chip ${cards ? 'cards' : 'term'}">${cards ? KI.cards : KI.term}${esc(t(cards ? 'desk.chipCards' : 'desk.chipTerminal'))}</span>`;
+  const n = st.now || {};
+  const secs = n.at && !n.rest ? Math.max(0, Math.round(((o.now || Date.now()) - Date.parse(n.at)) / 1000)) : null;
+  const nowHtml = cards
+    ? `<span class="l3 snow">${n.text ? `<span class="dot"></span><span class="nw">${n.verb && n.code ? `${esc(n.verb)} <code>${esc(n.code)}</code>` : esc(n.text)}</span>${secs != null && secs < 3600 ? `<span class="sec">${esc(secs < 60 ? `${secs} s` : `${Math.round(secs / 60)} min`)}</span>` : ''}` : `<span class="nw">${esc(t('desk.nowWorking'))}</span>`}</span>`
+    : `<span class="l3 took">${esc(t('desk.tookOver', { time: hhmm(st.since) }))}</span>`;
+  const busy = o.busy && o.busy.has(`stream:${w.id}`);
+  const link = `<button class="dk-lk dk-stl" data-dk="${cards ? 'takeover' : 'handback'}" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${cards ? KI.term : KI.cards}${esc(t(cards ? 'desk.openInTerminal' : 'desk.backToCards'))}</button>`;
+  return `<div class="dk-mvw dk-stream"><button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${chip}</span>${nowHtml}</span></button>${link}</div>`;
 }
 
 /** What a session said the person does next (`ravenry next`): the hub's row carries it as { text, at } (server/sessionnext.mjs view). */
