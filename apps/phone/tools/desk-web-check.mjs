@@ -123,7 +123,8 @@
 // - one centre for each box with a button ("nothing is vertically centered in the bar", the chat's, 2026-11-30): the
 //   by-hand call's note, its words and its photo button on one centre, the note as tall as the button and in the
 //   middle of its row; the planning conversation's box, its words, the clip and the mic on one centre at one line,
-//   the clip and Send level with its last line as it grows; at 412 and 360, dark and light;
+//   the clip and Send level with its last line as it grows; at 412 and 360, dark and light; no outline on a box's
+//   field when focused (the by-hand note, a proof's note, the planning box), as the chat's and the cards' boxes;
 // - the words arriving late (GET /api/strings held 4 s): once they are in, no key of theirs shows on the Desk, Talk,
 //   a chat, a proof's page or the New session sheet ("ptalk.placeholder" stayed in Talk's box, drawn once before
 //   they came); Talk's box and the chat's, redrawn with them, keep the words typed in them, the focus and the caret;
@@ -970,6 +971,10 @@ try {
     const card = `#dk [data-dk-card="${handKey}"]`;
     const S = { box: `${card} .pf-note`, field: `${card} .pf-note input`, btns: [`${card} .pf-photo`], row: `${card} .pf-say` };
     const h0 = await centres(p, S);
+    await p.focus(S.field);
+    const ho = await p.evaluate((x) => { const i = document.querySelector(x); return { focused: document.activeElement === i, outline: getComputedStyle(i).outlineStyle }; }, S.field);
+    await p.evaluate(() => document.activeElement && document.activeElement.blur());
+    check('hand_note_no_outline_on_focus', ho.focused && ho.outline === 'none', JSON.stringify(ho));
     check('hand_note_one_centre_412_dark', oneCentre(h0, true), JSON.stringify(h0));
     console.log(`MEASURE  the by-hand note at 412: centres box ${h0 && h0.boxCy}, words ${h0 && h0.wordsCy}, photo button ${h0 && h0.btns[0] && h0.btns[0].cy}; the box ${h0 && h0.boxH} px tall`);
     for (const [W, H, theme] of [[360, 800, 'dark'], [412, 915, 'light'], [360, 800, 'light']]) {
@@ -1451,6 +1456,8 @@ try {
       await pp.tap('#pl-chat');
       await pp.keyboard.type('Keep the double jump, and make the first one start on touch down please');
       await sleep(300);
+      const po = await pp.evaluate(() => { const i = document.getElementById('pl-chat'); return { focused: document.activeElement === i, outline: getComputedStyle(i).outlineStyle }; });
+      check('plan_box_no_outline_on_focus', po.focused && po.outline === 'none', JSON.stringify(po));
       const pc2 = await centres(pp, PS);
       check('plan_box_grown_buttons_on_its_last_line_412', lastLineLevel(pc2), JSON.stringify(pc2));
       console.log(`MEASURE  the planning box at 412: one line, centres box ${pc1 && pc1.boxCy}, words ${pc1 && pc1.wordsCy}, clip and mic ${pc1 && pc1.btns.map((x) => x.cy).join(' and ')}; two lines, last line ${pc2 && pc2.wordsCy}, clip and Send ${pc2 && pc2.btns.map((x) => x.cy).join(' and ')}`);
@@ -1480,13 +1487,6 @@ try {
       await cq.close();
     }
   }
-  // ---------------------------------------------------------------- The checker (docs/CHECKER.md step 3)
-  // Off: nothing of it on the Desk. On from the phone's Settings; Check now on notes-app's piece of work starts its
-  // checker (a stand-in, checker-fixture.mjs: it proves the second check and runs on); Being checked with its tiles
-  // (taking it, proven), "1 checking", its line and budget bar; a tile taken opens full screen; Stop leaves the other
-  // unproven with why, a call; off again from Settings.
-  {
-    const { c, p: pc } = await opened(412, 915);
   // ---------------------------------------------------------------- The words arriving late
   // GET /api/strings held 4 s: what a page drew before they came said their keys; a part drawn once and kept (Talk's
   // box, the chat's box, the New session sheet) kept them ("ptalk.placeholder" in Talk's box). Once they are in, no
@@ -1578,6 +1578,13 @@ try {
       await r.c.close();
     }
   }
+  // ---------------------------------------------------------------- The checker (docs/CHECKER.md step 3)
+  // Off: nothing of it on the Desk. On from the phone's Settings; Check now on notes-app's piece of work starts its
+  // checker (a stand-in, checker-fixture.mjs: it proves the second check and runs on); Being checked with its tiles
+  // (taking it, proven), "1 checking", its line and budget bar; a tile taken opens full screen; Stop leaves the other
+  // unproven with why, a call; off again from Settings.
+  {
+    const { c, p: pc } = await opened(412, 915);
     const sync = (st0.works || []).find((w) => w.project === 'notes-app' && w.title === 'Sync settings across devices');
     const off = await pc.evaluate(() => ({ chip: !!document.querySelector('#dk .dk-chip.ck'), head: !!document.getElementById('dk-checking'), now: !!document.querySelector('#dk .dk-cknow') }));
     check('checker_off_draws_nothing', !!sync && !off.chip && !off.head && !off.now, JSON.stringify(off));
@@ -1728,6 +1735,8 @@ try {
     await shot(pb, 'back-412-proof');
     const nNote = (typedIn().match(/A note from the person/g) || []).length;
     await pb.fill('#dk-pf .pf-note input', 'The drift test runs on the flat-water scene');
+    const no = await pb.evaluate(() => { const i = document.querySelector('#dk-pf .pf-note input'); return { focused: document.activeElement === i, outline: getComputedStyle(i).outlineStyle }; });
+    check('proof_note_no_outline_on_focus', no.focused && no.outline === 'none', JSON.stringify(no));
     await pb.tap('#dk-pf [data-dk="back"][data-dk-act="note"]');
     const noted = await until(() => ((typedIn().match(/A note from the person/g) || []).length > nNote && typedIn().includes('The drift test runs on the flat-water scene') ? true : null), 10000);
     const noteShown = noted && await until(() => pb.evaluate(() => { const e = document.querySelector('#dk-pf .bk-box .bk-n'); return e ? e.textContent : null; }), 6000);

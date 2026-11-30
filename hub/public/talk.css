@@ -80,6 +80,8 @@
 .tk-edit{display:flex;flex-direction:column;gap:8px}
 .tk-edit textarea{all:unset;box-sizing:border-box;display:block;width:100%;min-height:64px;font-size:16px;line-height:22px;padding:9px 12px;border-radius:10px;background:var(--input);color:var(--tx);box-shadow:inset 0 0 0 1px var(--sep);white-space:pre-wrap;overflow-wrap:anywhere;resize:none}
 .tk-edit textarea:focus{box-shadow:inset 0 0 0 2px var(--work)}
+/* Its own ring on focus, not the page's outline too. */
+.tk-edit textarea:focus-visible{outline:none}
 .co-who{display:flex;align-items:center;gap:9px;font-size:14px;line-height:1.3;min-height:26px;min-width:0}
 .co-who span{flex:1;min-width:0;overflow-wrap:anywhere}
 .co-who .tk-d,.co-who .live{flex:none}

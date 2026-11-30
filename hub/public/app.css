@@ -867,6 +867,9 @@ div.mk-tile.working{background:var(--sheet);box-shadow:inset 0 0 0 1px var(--sep
 .cv-goal textarea{all:unset;display:block;min-height:48px;font-size:15px;line-height:1.55;color:var(--tx);white-space:pre-wrap;overflow-wrap:anywhere}
 .cv-goal.own textarea{min-height:150px;font-size:14px}
 .cv-goal textarea::placeholder,.cv-chat textarea::placeholder,.cv-cbox textarea::placeholder{color:var(--tx3)}
+/* The planning conversation's fields: the box around them is the field, so no outline of their own on focus (it
+   drew a blue frame inside the box), as the chat's and the cards' boxes. */
+.cv-goal textarea:focus,.cv-goal textarea:focus-visible,.cv-chat textarea:focus,.cv-chat textarea:focus-visible,.cv-cbox textarea:focus,.cv-cbox textarea:focus-visible{outline:none}
 .cv-own{font-size:12.5px;color:var(--work);font-weight:500}
 .cv-cols{display:flex;gap:20px;padding:6px 24px 18px;flex-wrap:wrap;align-items:flex-start}
 .cv-left{flex:1 1 340px;max-width:380px;display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -1488,6 +1491,8 @@ body.iph-on{overflow:hidden}
 .dk-say{display:flex;align-items:center;gap:8px;min-height:46px;border-radius:10px;background:var(--input);box-shadow:inset 0 0 0 1px var(--sep);padding:0 6px 0 14px;margin:0}
 .dk-say input{all:unset;flex:1;min-width:0;font-size:16px;color:var(--tx);height:44px}
 .dk-say input::placeholder{color:var(--tx3)}
+/* On focus no outline, as the chat's and the cards' boxes (Talk's box, a proof's note): the caret shows where the words go. */
+.dk-say input:focus,.dk-say input:focus-visible{outline:none}
 .dk-say button{all:unset;box-sizing:border-box;width:34px;height:34px;border-radius:17px;background:var(--card2);display:flex;align-items:center;justify-content:center;color:var(--tx2);cursor:pointer;flex:none}
 .dk-say button:disabled{opacity:.5}
 .dk-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--tx2);min-width:0}

@@ -29,7 +29,8 @@
 // - one centre for its box (as the chat's): the mic, the box, its words and
 //   Send (and Stop while a reply comes) within 1 px of one another, the box
 //   as tall as the mic and in the middle of its row, at 412 and 360, dark
-//   and light;
+//   and light; no outline on its field or an item's words being edited when
+//   focused (the chat's and the cards' boxes have none);
 // - nothing cut at 412 and 360 (no sideways scroll, every card, line and
 //   button inside the screen, no button's or link's words cut), and each tab
 //   ends --dk-end (32 px, give or take 6) over its box or the bottom bar, as
@@ -159,6 +160,11 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
   {
     const w0 = await boxLook(p);
     check('talk_box_one_centre_412_dark', centredOk(w0), JSON.stringify(w0));
+    // Focused, no outline (it drew a blue frame inside the box).
+    await p.focus('#tk-in');
+    const ol = await p.evaluate(() => { const i = document.getElementById('tk-in'); return { focused: document.activeElement === i, outline: getComputedStyle(i).outlineStyle }; });
+    await p.evaluate(() => document.activeElement && document.activeElement.blur());
+    check('talk_box_no_outline_on_focus', ol.focused && ol.outline === 'none', JSON.stringify(ol));
     console.log(`MEASURE  the Talk box at 412: centres box ${w0 && w0.boxCy}, words ${w0 && w0.wordsCy}, Send ${w0 && w0.btnCy}, mic ${w0 && w0.micCy}; the box ${w0 && w0.boxH} px tall, the mic ${w0 && w0.micH}`);
     for (const [W, H, theme] of [[360, 800, 'dark'], [412, 915, 'light'], [360, 800, 'light']]) {
       const { c: cc, p: pc } = await open(W, H, '#/desk/talk', theme);
@@ -298,6 +304,8 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
     await tapTk(px, `${sel(it('open'))} [data-tk="edit"]`);
     const words = 'Two pieces of work on the same files: check the second again, or refuse its Accept?';
     await px.fill(`${sel(it('open'))} textarea`, words);
+    const eo = await px.evaluate((s) => { const e = document.querySelector(`${s} textarea`); return { focused: document.activeElement === e, outline: getComputedStyle(e).outlineStyle, ring: getComputedStyle(e).boxShadow }; }, sel(it('open')));
+    check('edit_words_own_ring_no_outline', eo.focused && eo.outline === 'none' && /inset/.test(eo.ring), JSON.stringify(eo));
     await px.press(`${sel(it('open'))} textarea`, 'Enter');
     const ed = await posted('/api/talk/item', (b) => b.action === 'edit' && b.text === words);
     const edited = await until(() => px.evaluate((s) => { const e = document.querySelector(`${s} .co-t`); return e && !document.querySelector(`${s} textarea`) ? e.textContent : null; }, sel(it('open'))), 6000);
