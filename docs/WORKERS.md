@@ -467,6 +467,75 @@ or claude that died resumed in its pane; the confirm before Open in terminal
 stops a moving turn; every other hub line through `deliver()` (step 3);
 Codex, OpenCode and Antigravity CLI; failure handling (step 6).
 
+## Step 2, as built (2026-11-30)
+
+What step 2 is now, where it differs from the plan above, and why. The
+pictures picked: steer A and trace A (the phone's half), with card A and
+permission A from step 1.
+
+- **Recorded first, with the person's own `claude`** (Claude Code 2.1.332,
+  two short prompts): its AskUserQuestion as a `can_use_tool` and the answer
+  it took in `updatedInput.answers`; words sent while its Bash call ran,
+  which it read inside the same turn (it added the option it was told to,
+  no turn of their own); an interrupt with words sent at once after, which
+  it answered as the next turn. Cleaned into
+  `hub/tools/fixtures/workers/claude-run3-question-steer-stop.jsonl`, which
+  the stand-in replays.
+- **Its own questions** are ask cards held by the hub (`questionCardOf`):
+  one card per question and one at a time (the first not answered yet), so
+  "Question 1 of 2" then "Question 2 of 2"; the runner keeps the answers and
+  sends them together once every question has one, as its terminal does.
+  The card is today's ask card with its own lead (as permission A): "Claude
+  Code asks" in purple, each option with what it means, "Or answer in your
+  own words", "Its own question. Claude Code reads your answer as if you
+  typed it in its terminal." The alert's buttons are its options. Not
+  answered (decline), its reason goes back as the deny's message. A
+  question that takes several answers (`multiSelect`) takes one option, or
+  several named in words. Options with previews are not yet a pick card.
+- **Steer and Stop** (picture steer A): words sent while a turn runs go into
+  it (`delivered: 'into its turn'`, `steered`); the hub's state carries
+  `stream.working`, `stream.steer` and `stream.line` ("It is running npm
+  test.") for the box. `POST /api/workers/stop` (person-only) is Stop, and
+  with `text` Stop and say this: the interrupt, then the words at once as
+  the next turn (never steered into the stopped one), and a card it had
+  open is withdrawn with "the turn was stopped". A turn that does not stop
+  gets SIGINT after 10 s, and after 10 s more the process ends and the
+  session goes on in a new one. Esc in its pane stops the turn too. On the
+  Mac the box is in its session's panel (Working) and its chat; on the
+  phone in its chat. The Mac's box has no photo button: the Mac chat has
+  none yet.
+- **A worker at work is listed on the Desk inside its piece of work**
+  (`inWork` on its session's row): the clients draw its piece of work in
+  Working, never this row, and open its panel and chat from it. On the Mac
+  its line, pressed mid-turn, opens its session's panel; on the phone its
+  line opens its calls page.
+- **A runner that died** (killed, crashed, its process gone with no end
+  written) starts again by itself, in a new pane (its old one closed) on
+  the same session with `--resume` and the rules allowed for the session;
+  one that died mid-turn is told first "Ravenry restarted while you worked.
+  Look at where you were and go on." The third death in ten minutes is not
+  started again: its piece of work says "Claude Code keeps stopping. Write
+  to it to try again, or open its terminal." in red, and the next words
+  sent (they go first) or Open in terminal (`--terminal`) start it again.
+  A runner ended by a signal (its pane closed) is ended, as before: a
+  reboot, which signals it too, is not told apart yet.
+- **Open in terminal on a moving turn asks first**, in the Desk's own
+  confirm (the Mac's confirm card, the phone's dk-confirm): "It is working.
+  Stop it and open its terminal?", Cancel, Stop it and open its terminal.
+- **The calls page from the stream** (picture trace A, the phone's half):
+  the runner keeps `trace.jsonl` (what it did in one shape, each with its
+  time: you, call, result, said, asks, answer, stop, end) and
+  `/api/desk/trace` reads it for a worker: its calls, "Asked: ... you
+  allowed" (or answered, refused) just before the call it asked for, "You
+  steered: ..." where it was steered, its first words and last reply; its
+  head has the cards chip, its foot Open in terminal and Say something in
+  its chat. The Mac's Trace A (the calls beside its live log) is its own
+  step.
+
+Left for step 3 and later: every other hub line through `deliver()`; the
+Mac's Trace A; options with previews as a pick card; a reboot told apart
+from a pane closed; the switch; Codex, OpenCode and Antigravity CLI.
+
 ## Files
 
 - `hub/server/workerrun.mjs` (new): the runner, one transport module per
