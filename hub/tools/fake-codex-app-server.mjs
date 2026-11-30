@@ -19,13 +19,14 @@
 //   turn/interrupt           {}; the turn ends interrupted (an approval open is resolved with it)
 //   thread/unsubscribe       {}
 // What a turn does follows its words:
-//   - the first turn of a new thread, or words that say "probe": a commandExecution `echo ravenry-probe > probe.txt` (as /bin/zsh -lc '...') and its approval,
-//     availableDecisions accept, acceptForSession, acceptWithExecpolicyAmendment, decline, cancel ("strict
-//     probe": accept, the amendment and cancel, as measured under on-request and read-only). accept and
-//     acceptForSession run it with sh in its folder (a command allowed for the session is not asked again);
-//     decline: the item declined, "Refused, so I stopped."; cancel: the item declined and the turn interrupted;
-//   - "edit notes": a fileChange item (notes.txt added, "hello") and its approval, which names only the item;
-//     accepted, the file is written;
+//   - the first turn of a new thread, or words that say "probe": a commandExecution `echo ravenry-probe > probe.txt`
+//     (as /bin/zsh -lc '...') and its approval, availableDecisions accept, acceptWithExecpolicyAmendment and
+//     cancel, as every command approval recorded (0.166.0, under on-request and untrusted): no acceptForSession,
+//     no decline. accept runs it with sh in its folder; cancel: the item declined and the turn interrupted;
+//   - "edit notes": a fileChange item (notes.txt added, "hello") and its approval, which names only the item and
+//     takes accept, acceptForSession, decline or cancel (FileChangeApprovalDecision); accepted, the file is written;
+//     allowed for the session, the next file change in this app-server is not asked; declined, "Refused, so I left
+//     notes.txt alone." (words steered in meanwhile after it);
 //   - "ask me": item/tool/requestUserInput, one question (Which tests should run first? unit, e2e; isOther);
 //     "ask me twice": two (and Which branch? main, dev); "ask for a token": one isSecret question. The answers
 //     come back by question id: "You answered: ..." (a secret is never said or logged: its sha256 is);
@@ -114,6 +115,7 @@ function server() {
   let thread = null; // { id, path, model }
   let turn = null; // { id, interrupted, steers, done }
   const sessionAllowed = new Set();
+  let filesAllowed = false;
   const LIMITS = { limitId: 'codex', limitName: null, normalModelSlug: null, primary: { usedPercent: 2, windowDurationMins: 43200, resetsAt: Math.floor(Date.now() / 1000) + 5 * 86400 }, secondary: null, credits: { hasCredits: false, unlimited: false, balance: null }, individualLimit: null, spendControlReached: false, planType: 'free', rateLimitReachedType: null };
 
   function threadOf(id, model) {
@@ -193,9 +195,8 @@ function server() {
     await sleep(60);
     if (first || /probe/i.test(text)) {
       agent('I will run the requested command in the workspace.', 'commentary');
-      const strict = /strict probe/i.test(text);
-      const available = strict ? ['accept', { acceptWithExecpolicyAmendment: { execpolicy_amendment: ['/bin/zsh', '-lc', 'echo ravenry-probe > probe.txt'] } }, 'cancel']
-        : ['accept', 'acceptForSession', { acceptWithExecpolicyAmendment: { execpolicy_amendment: ['/bin/zsh', '-lc', 'echo ravenry-probe > probe.txt'] } }, 'decline', 'cancel'];
+      // As recorded: a command's approval offers accept, a rule kept in the person's files, and cancel.
+      const available = ['accept', { acceptWithExecpolicyAmendment: { execpolicy_amendment: ['/bin/zsh', '-lc', 'echo ravenry-probe > probe.txt'] } }, 'cancel'];
       const r = await command(t, 'echo ravenry-probe > probe.txt', available);
       if (r === 'interrupted' || r === 'cancel') return finish(t, 'interrupted');
       if (/tests slowly/i.test(text) && r === 'ran') { const r2 = await command(t, 'npm test -- --watch=false', null, SLOW); if (r2 === 'interrupted' || t.interrupted) return finish(t, 'interrupted'); }
@@ -209,9 +210,11 @@ function server() {
       const f = path.join(CWD, 'notes.txt');
       const item = { type: 'fileChange', id: `exec-${crypto.randomUUID()}`, changes: [{ path: f, kind: { type: 'add' }, diff: 'hello\n' }], status: 'inProgress' };
       itemEv('item/started', item);
-      const r = await ask('item/fileChange/requestApproval', { threadId: thread.id, turnId: t.id, itemId: item.id, startedAtMs: Date.now(), reason: null, grantRoot: null });
+      // Its file changes allowed for the session: not asked again in this app-server.
+      const r = filesAllowed ? { result: { decision: 'acceptForSession' } } : await ask('item/fileChange/requestApproval', { threadId: thread.id, turnId: t.id, itemId: item.id, startedAtMs: Date.now(), reason: null, grantRoot: null });
       if (r.interrupted) { itemEv('item/completed', { ...item, status: 'declined' }); return finish(t, 'interrupted'); }
       const d = r.result && r.result.decision;
+      if (d === 'acceptForSession') filesAllowed = true;
       if (d === 'accept' || d === 'acceptForSession') { fs.writeFileSync(f, 'hello\n'); itemEv('item/completed', { ...item, status: 'completed' }); notify('turn/diff/updated', { threadId: thread.id, turnId: t.id, diff: 'diff --git a/notes.txt b/notes.txt\nnew file mode 100644\n--- /dev/null\n+++ b/notes.txt\n@@ -0,0 +1 @@\n+hello\n' }); agent('done'); return finish(t, 'completed'); }
       itemEv('item/completed', { ...item, status: 'declined' });
       if (d === 'cancel') return finish(t, 'interrupted');

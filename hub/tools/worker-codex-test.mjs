@@ -16,12 +16,13 @@
 //     stream, codex, running the runner, which starts `codex app-server
 //     --listen stdio://` (never an API key in its environment);
 //   - its command's approval is the permission card A: "Codex asks", Shell in
-//     the folder, Allow once, Allow `<command>` for this session, no Edit,
-//     Refuse, the reason box; Allow once from the phone runs it;
-//   - the measured request (no session, cancel): no "for this session";
-//     refused with a reason: cancel, then the reason as its next turn;
+//     the folder, Allow once, no "for this session" (no command approval
+//     recorded offers it), no Edit, Refuse, the reason box; Allow once from
+//     the phone runs it; refused with a reason: cancel, then the reason as its
+//     next turn;
 //   - a file change: its file and lines, "Allow its file changes for this
-//     session", allowed so: the file is written;
+//     session"; refused with a reason: decline, the reason steered into its
+//     turn; allowed for the session: the file is written;
 //   - its questions (requestUserInput): one card at a time ("Codex asks",
 //     Question 1 of 2), answered from the phone and in words, both back by
 //     question id; a secret: ravenry's secret card, its value to Codex and
@@ -30,10 +31,10 @@
 //     id); Stop (turn/interrupt); Stop and say this (the words as the next
 //     turn, after the stopped one ended);
 //   - its plan's window on its session (stream.usage) and the Trace's calls;
-//   - Allow for this session, then Open in terminal (`codex --no-daemon
-//     resume <thread>` in the same pane, thread/unsubscribe first) and Back to
-//     cards (thread/resume of the same thread): the command allowed for the
-//     session is not asked again in the new app-server;
+//   - Open in terminal (`codex --no-daemon resume <thread>` in the same pane,
+//     thread/unsubscribe first) and Back to cards (thread/resume of the same
+//     thread): its file changes allowed for the session are not asked again
+//     in the new app-server;
 //   - its setting: "Codex workers run on cards", off, on, off.
 //
 // Usage: [RAVENRYD_BIN=../daemon/ravenryd] node tools/worker-codex-test.mjs
@@ -165,7 +166,7 @@ const openCard = (not = [], kind = 'permission') => until(async () => (await car
 const c1 = await openCard();
 const pw = c1 && c1.words && c1.words.permission;
 check('its command\'s approval is a permission card, keyed to the piece of work, the command as its shell runs it', !!c1 && c1.workId === w0.id && c1.assistant === 'codex' && c1.permission.tool === 'Bash' && c1.permission.command === 'echo ravenry-probe > probe.txt' && c1.pane === paneId, JSON.stringify(c1) + B.log().slice(-1200));
-check('its words: Codex asks, Shell in the folder, Allow once, Allow `the command` for this session, no Edit, Refuse, the reason box', !!pw && pw.lead === 'Codex asks' && pw.where === 'Shell · in …/Projects/chord-lab' && pw.once === 'Allow once' && pw.session && pw.session.rule === 'echo ravenry-probe > probe.txt' && pw.edit === null && pw.refuse === 'Refuse' && pw.reason === 'Or refuse with a reason' && /Codex runs it itself/.test(pw.own.text), JSON.stringify(pw));
+check('its words: Codex asks, Shell in the folder, Allow once, no "for this session" (no command approval recorded offers it), no Edit, Refuse, the reason box', !!pw && pw.lead === 'Codex asks' && pw.where === 'Shell · in …/Projects/chord-lab' && pw.once === 'Allow once' && pw.session === null && pw.edit === null && pw.refuse === 'Refuse' && pw.reason === 'Or refuse with a reason' && /Codex runs it itself/.test(pw.own.text), JSON.stringify(pw));
 const ws1 = await until(async () => { const w = await work(); return w && w.stream && w.stream.asks === 'permission' ? w : null; });
 check('the piece of work says cards, asking, its Now line from the stream', !!ws1 && ws1.stream.drive === 'cards' && /echo ravenry-probe/.test((ws1.stream.now && ws1.stream.now.text) || ''), JSON.stringify(ws1 && ws1.stream));
 const editTry = await post('/api/checkpoints/answer', { id: c1.id, approve: true, command: 'echo other > probe.txt' });
@@ -186,12 +187,12 @@ const rp = await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf
 const heard = await until(async () => clog().find((x) => x.got && x.got.method === 'turn/start' && x.got.params.input[0].text === 'Also say hi') || null);
 check('Reply on the Desk reaches it as a turn (turn/start on its thread), never typed', rp.status === 200 && rp.body.via === 'stream' && !!heard && heard.got.params.threadId === sid, JSON.stringify(rp));
 
-// ------------------------------------------------------------ the measured request: no session, refused with a reason
+// ------------------------------------------------------------ a command refused with a reason
 
 await until(async () => { const w = await work(); return w && w.stream && !w.stream.working && /Heard: Also say hi/.test((w.stream.now || {}).text || '') ? w : null; });
-await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'strict probe' });
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'probe again' });
 const c2 = await openCard([c1.id]);
-check('a request that offers no "for this session" (as measured): its card has none', !!c2 && c2.words.permission.session === null, JSON.stringify(c2 && c2.words.permission));
+check('the next command asks again (allowed once): its card, again with no "for this session"', !!c2 && c2.words.permission.session === null, JSON.stringify(c2 && c2.words.permission));
 const sess2 = await post('/api/checkpoints/answer', { id: c2 && c2.id, approve: true, allow: 'session' });
 check('and Allow for this session is refused on it', sess2.status >= 400, JSON.stringify(sess2));
 const r2 = await post('/api/checkpoints/answer', { id: c2 && c2.id, decline: true, reason: 'not on this branch' });
@@ -201,11 +202,20 @@ check('refused with a reason: cancel (its turn ends), then the reason as its nex
 
 // ------------------------------------------------------------ a file change
 
+await until(async () => { const w = await work(); return w && w.stream && !w.stream.working && /Heard: The person refused that/.test((w.stream.now || {}).text || '') ? w : null; }, 15000);
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'edit notes' });
+const c3r = await openCard([c1.id, c2 && c2.id]);
+check('its file change offers "for this session" (FileChangeApprovalDecision)', !!c3r && c3r.permission.tool === 'Write' && !!c3r.words.permission.session, JSON.stringify(c3r && c3r.words.permission));
+const r3r = await post('/api/checkpoints/answer', { id: c3r && c3r.id, decline: true, reason: 'not yet' });
+const dec3r = await until(async () => clog().find((x) => x.got && x.got.result && x.got.result.decision === 'decline') || null);
+const steer3r = await until(async () => clog().find((x) => x.got && x.got.method === 'turn/steer' && /The person refused that\. Their reason: not yet/.test(x.got.params.input[0].text)) || null, 10000);
+const said3r = await until(async () => { const t = await (await fetch(`${base}/api/desk/trace?key=${encodeURIComponent(`chord-lab/${sf}`)}`)).json(); return t.reply && /Refused, so I left notes\.txt alone\. You said: The person refused that\. Their reason: not yet/.test(t.reply.text) ? t : null; }, 15000);
+check('a file change refused with a reason: decline (its turn goes on), the reason steered into it', r3r.status === 200 && !!dec3r && !!steer3r && !!said3r && !fs.existsSync(path.join(PROJ, 'notes.txt')), JSON.stringify(r3r) + JSON.stringify((await work()).stream));
 await until(async () => { const w = await work(); return w && w.stream && !w.stream.working ? w : null; });
 await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'edit notes' });
-const c3 = await openCard([c1.id, c2 && c2.id]);
+const c3 = await openCard([c1.id, c2 && c2.id, c3r && c3r.id]);
 const fw = c3 && c3.words && c3.words.permission;
-check('its file change: a permission card with the file, its lines, "Allow its file changes for this session"', !!c3 && c3.permission.tool === 'Write' && /notes\.txt$/.test(c3.permission.file) && c3.permission.plus === 1 && !!fw && fw.where === 'File change · in …/Projects/chord-lab' && fw.session && fw.session.before === 'Allow its file changes' && fw.edit === null, JSON.stringify(c3));
+check('its file change: a permission card with the file, its lines, "Allow its file changes for this session"', !!c3 && c3.permission.tool === 'Write' && /notes\.txt$/.test(c3.permission.file) && c3.permission.plus === 1 && !!fw && fw.where === 'File change · in …/Projects/chord-lab · +1 \u22120' && fw.command === 'notes.txt' && fw.session && fw.session.before === 'Allow its file changes' && fw.edit === null, JSON.stringify(c3));
 const r3 = await post('/api/checkpoints/answer', { id: c3 && c3.id, approve: true, allow: 'session' });
 const dec3 = await until(async () => clog().find((x) => x.got && x.got.result && x.got.result.decision === 'acceptForSession') || null);
 const wrote = await until(async () => (fs.existsSync(path.join(PROJ, 'notes.txt')) ? fs.readFileSync(path.join(PROJ, 'notes.txt'), 'utf8') : null));
@@ -247,7 +257,7 @@ await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'ru
 const ws2 = await until(async () => { const w = await work(); return w && w.stream && w.stream.working && /^Running npm test/.test((w.stream.now || {}).text || '') ? w : null; });
 check('mid-turn: it can be steered', !!ws2 && ws2.stream.steer === true, JSON.stringify(ws2 && ws2.stream));
 const st1 = await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'Skip the low E strums' });
-const steer = await until(async () => clog().find((x) => x.got && x.got.method === 'turn/steer') || null);
+const steer = await until(async () => clog().find((x) => x.got && x.got.method === 'turn/steer' && x.got.params.input[0].text === 'Skip the low E strums') || null);
 check('Steer: turn/steer into the running turn, with its id', st1.status === 200 && st1.body.steered === true && st1.body.delivered === 'into its turn' && !!steer && steer.got.params.input[0].text === 'Skip the low E strums' && !!steer.got.params.expectedTurnId, JSON.stringify(st1) + JSON.stringify(steer));
 const after = await until(async () => { const w = await work(); return w && w.stream && !w.stream.working && /You said: Skip the low E strums/.test(((await get(`/api/desk/trace?key=${encodeURIComponent(`chord-lab/${sf}`)}`)).reply || {}).text || '') ? w : null; }, 40000);
 check('the running turn read them: its reply says them', !!after);
@@ -276,11 +286,8 @@ const runC = (tr.calls || []).find((c) => c.kind === 'run' && c.arg === 'npm tes
 const steerC = (tr.calls || []).find((c) => c.kind === 'steer' && c.arg === 'Skip the low E strums');
 check('its Trace reads its stream as a Claude Code worker\'s: its calls, your answers among them, what you steered, its live log', tr.ok && tr.stream && tr.stream.drive === 'cards' && !!askedP && !!editC && !!runC && !!steerC && (tr.log || []).some((l) => l.kind === 'Asks') && (tr.log || []).some((l) => l.kind === 'Said'), JSON.stringify(tr).slice(0, 1500));
 
-// ------------------------------------------------------------ Allow for this session, Open in terminal, Back to cards
+// ------------------------------------------------------------ Open in terminal, Back to cards (its file changes allowed for the session)
 
-await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'probe once more' });
-const c4 = await openCard([c1.id, c2 && c2.id, c3 && c3.id]);
-await post('/api/checkpoints/answer', { id: c4 && c4.id, approve: true, allow: 'session' });
 await until(async () => { const w = await work(); return w && w.stream && !w.stream.working ? w : null; });
 const servers0 = clog().filter((x) => x.mode === 'app-server').length;
 const tk = await post('/api/workers/takeover', { work: w0.id });
@@ -300,10 +307,10 @@ check('Back to cards: its terminal quits, a new app-server resumes the same thre
 await until(async () => { const w = await work(); return w && w.stream && w.stream.drive === 'cards' ? w : null; });
 const cardsBefore = (await cards()).length;
 const decBefore = clog().filter((x) => x.got && x.got.result && x.got.result.decision === 'acceptForSession').length;
-await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'probe after the terminal' });
+await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'edit notes after the terminal' });
 const auto = await until(async () => clog().filter((x) => x.got && x.got.result && x.got.result.decision === 'acceptForSession').length > decBefore ? true : null, 10000);
 await sleep(600);
-check('the command allowed for this session is not asked again in the new app-server: no card, it runs', !!auto && !(await cards()).some((c) => c.kind === 'permission' && c.state === 'open') && (await cards()).length === cardsBefore, B.screen(paneId).slice(-800));
+check('its file changes, allowed for this session before its terminal, are not asked again in the new app-server: no card, the runner answers', !!auto && !(await cards()).some((c) => c.kind === 'permission' && c.state === 'open') && (await cards()).length === cardsBefore, B.screen(paneId).slice(-800));
 
 // ------------------------------------------------------------ the pane closed
 

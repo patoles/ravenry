@@ -204,8 +204,10 @@ export function permissionWords(cp) {
   const stem = s && s.rule ? s.rule.replace(/\s*(?::\*|\*)$/, '').trim() : null;
   return {
     lead: `${name} asks`,
-    where: [tool, inF].filter(Boolean).join(' · '),
-    command: p.command || p.file || p.code || cp.command || '',
+    // A file change's lines added and taken after where it is (Codex's diff).
+    where: [tool, inF, Number.isInteger(p.plus) ? `+${p.plus} \u2212${p.minus || 0}` : null].filter(Boolean).join(' · '),
+    // The file as its folder names it (its code), else its whole path.
+    command: p.command || p.code || p.file || cp.command || '',
     code: !!p.command,
     once: 'Allow once',
     session: s ? (s.rule
