@@ -85,11 +85,16 @@ export function hookParent(ppid = process.ppid, env = process.env) {
 // session's tab (measured on 0.166.0: a second session in a new cmux tab
 // reported the first tab's surface). Inside cmux, cmux's wrapper starts
 // Codex with its hooks in the session's own process, which is not the
-// daemon. `ps` costs about 10 ms; only Codex's hooks ask.
+// daemon. A worker's own app-server (`codex app-server --listen stdio://`,
+// Ravenry's worker on cards, docs/WORKERS.md step 4) is not the daemon: it
+// serves one client and runs in its pane's own environment. `ps` costs about
+// 10 ms; only Codex's hooks ask.
 export async function codexDaemon(ppid = hookParent()) {
   try {
     const { execFileSync } = await import('node:child_process');
     const cmd = execFileSync('/bin/ps', ['-o', 'command=', '-p', String(ppid)], { encoding: 'utf8', timeout: 500, stdio: ['ignore', 'pipe', 'ignore'] });
-    return /\sapp-server(\s|$)/.test(cmd);
+    return sharedAppServer(cmd);
   } catch { return false; }
 }
+/** An app-server's command line: shared unless it listens on its own stdio. */
+export const sharedAppServer = (cmd) => /\sapp-server(\s|$)/.test(cmd) && !/\s(--stdio|--listen[ =]stdio:\/\/)(\s|$)/.test(cmd);

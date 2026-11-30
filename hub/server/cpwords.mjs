@@ -210,7 +210,8 @@ export function permissionWords(cp) {
     once: 'Allow once',
     session: s ? (s.rule
       ? { before: 'Allow ', rule: s.rule, after: ' for this session', sub: `It stops asking for ${stem || s.rule} until this work ends` }
-      : { before: `Allow every ${s.tool || tool}`, rule: null, after: ' for this session', sub: `It stops asking for ${s.tool || tool} until this work ends` }) : null,
+      : s.what ? { before: `Allow its ${s.what}`, rule: null, after: ' for this session', sub: `It stops asking for ${s.what} until this work ends` }
+        : { before: `Allow every ${s.tool || tool}`, rule: null, after: ' for this session', sub: `It stops asking for ${s.tool || tool} until this work ends` }) : null,
     edit: p.edit ? 'Edit, then allow' : null,
     allowEdited: 'Allow it as edited',
     refuse: 'Refuse',
@@ -238,7 +239,9 @@ export function questionWords(cp) {
     options: (q.options || []).map((o) => ({ label: o.label, sub: o.description || null })),
     multi: q.multi ? 'Pick one, or name several in your own words' : null,
     say: 'Or answer in your own words',
-    own: { lead: 'Its own question.', text: `${name} reads your answer as if you typed it in its terminal.` },
+    own: cp.kind === 'secret'
+      ? { lead: 'Its own question.', text: `Your secret goes to ${name} and nowhere else; Ravenry keeps no copy.` }
+      : { lead: 'Its own question.', text: `${name} reads your answer as if you typed it in its terminal.` },
   };
 }
 
@@ -442,14 +445,14 @@ export function afterOf(cp) {
     return { ...base, ok: !!exit && exit.code === 0, head: 'Ran on {ranOn}', command: ran(), edited, text: pg ? `${how} ${approved}.` : untold ? `${how} ${approved}. ${untold}` : `${how} ${approved}; ${whoMid(cp)} has the output${edited ? ' and knows you changed it' : ''}.`, runPane };
   }
   if (k === 'secret') {
-    const to = cp.secret && cp.secret.to === 'input' ? 'the program in its pane' : shortCommand(cp.command) || 'its command';
+    const to = cp.secret && cp.secret.to === 'input' ? 'the program in its pane' : cp.secret && cp.secret.to === 'worker' ? fullName(cp) : shortCommand(cp.command) || 'its command';
     return { ...base, ok: true, head: 'Secret sent', big: head0, text: `Sent to ${to}. Ravenry didn't keep a copy, so it can't be shown again. To change it, ${whoMid(cp)} has to ask again.${untold ? ` ${untold}` : ''}` };
   }
   if (k === 'permission') {
     const edited = !!(a && a.command);
     const session = a && a.allow === 'session';
     const ps = cp.permission && cp.permission.session;
-    const rule = ps ? ps.rule || ps.tool : null;
+    const rule = ps ? ps.rule || (ps.what ? `its ${ps.what}` : ps.tool) : null;
     return { ...base, ok: true, head: edited ? 'Allowed as edited' : session ? 'Allowed for this session' : 'Allowed once', command: edited ? a.command : (cp.permission && cp.permission.command) || cp.command || null, edited,
       text: edited ? `You edited it and allowed it {where}; ${fullName(cp)} ran your version.` : session ? `You allowed ${rule || 'it'} {where} until this work ends.` : `You allowed it once {where}.` };
   }
@@ -499,7 +502,7 @@ export function wordsOf(cp, { platform = process.platform, hubName = null, paneN
     drive,
     permission: k === 'permission' ? permissionWords(cp) : null,
     // A worker's own question, as an ask card, or as a pick card when its options have previews.
-    question: (k === 'ask' || k === 'pick') && cp.question ? questionWords(cp) : null,
+    question: (k === 'ask' || k === 'pick' || k === 'secret') && cp.question ? questionWords(cp) : null,
     variants: k === 'pick' ? variantsOf(cp) : [],
     after: afterOf(cp),
   };

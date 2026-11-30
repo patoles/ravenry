@@ -104,6 +104,11 @@ export async function startWorkerBoard({ T, bin, phoneStandin = null, env: more 
   // The stand-in's own settings (FAKE_STREAM_SLOW_MS, FAKE_STREAM_FIX) reach it through its wrapper: a pane's environment is its own.
   const own = Object.entries(more).filter(([k]) => /^FAKE_STREAM_[A-Z_]+$/.test(k)).map(([k, v]) => ` ${k}='${String(v).replace(/'/g, '')}'`).join('');
   fs.writeFileSync(CLAUDE_BIN, `#!/bin/sh\nexport FAKE_STREAM_LOG='${FLOG}' FAKE_STREAM_EVENTS='${path.join(MC, 'events')}' FAKE_STREAM_PROJECTS='${CLAUDE}'${own}\nexec '${process.execPath}' '${path.join(ROOT, 'tools', 'fake-stream-claude.mjs')}' "$@"\n`, { mode: 0o755 });
+  // The stand-in codex (tools/fake-codex-app-server.mjs: its app-server and its TUI), for a Codex worker.
+  const CLOG = path.join(T, 'fake-codex.jsonl');
+  const CODEX_BIN = path.join(T, 'bin', 'codex');
+  const ownCodex = Object.entries(more).filter(([k]) => /^FAKE_CODEX_[A-Z_]+$/.test(k)).map(([k, v]) => ` ${k}='${String(v).replace(/'/g, '')}'`).join('');
+  fs.writeFileSync(CODEX_BIN, `#!/bin/sh\nexport FAKE_CODEX_LOG='${CLOG}' FAKE_CODEX_HOME='${path.join(T, 'codex-home')}' FAKE_CODEX_EVENTS='${path.join(MC, 'events')}'${ownCodex}\nexec '${process.execPath}' '${path.join(ROOT, 'tools', 'fake-codex-app-server.mjs')}' "$@"\n`, { mode: 0o755 });
   const RAVENRY = path.join(T, 'bin', 'ravenry');
   try { fs.symlinkSync(bin, RAVENRY); } catch { /* there */ }
 
@@ -119,7 +124,7 @@ export async function startWorkerBoard({ T, bin, phoneStandin = null, env: more 
     MC_OSASCRIPT_BIN: path.join(ROOT, 'tools', 'stub-osascript.mjs'), ITERM_OSASCRIPT_BIN: path.join(ROOT, 'tools', 'stub-osascript.mjs'), STUB_OSASCRIPT_LOG: path.join(T, 'osascript.jsonl'),
     MC_APPS: 'ravenry', CMUX_SURFACE_ID: '', CMUX_WORKSPACE_ID: '',
     RAVENRY_DAEMON_BIN: bin, RAVENRY_RUNTIME_DIR: RUN, RAVENRY_STATE_DIR: path.join(D, 'state'),
-    RAVENRY_WORKER_CLAUDE: CLAUDE_BIN,
+    RAVENRY_WORKER_CLAUDE: CLAUDE_BIN, RAVENRY_WORKER_CODEX: CODEX_BIN,
     ...(phoneStandin ? { MC_TEST_PHONE_PORT: String(phoneStandin) } : {}),
     ...more,
   });
@@ -156,6 +161,8 @@ export async function startWorkerBoard({ T, bin, phoneStandin = null, env: more 
     log: () => boardLog,
     clearLog: () => { boardLog = ''; },
     // A line being written as it is read is left for the next read.
+    clog: () => { let t = ''; try { t = fs.readFileSync(CLOG, 'utf8'); } catch { return []; } return t.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); },
+    codexBin: CODEX_BIN,
     flog: () => { let t = ''; try { t = fs.readFileSync(FLOG, 'utf8'); } catch { return []; } return t.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); },
     panes: async () => (await dc.request('pane.list', { hidden: true })).panes || [],
     screen: (pane) => { try { return execFileSync(bin, ['capture', pane, '--socket', sock], { env: DENV, encoding: 'utf8' }); } catch (e) { return String(e.stdout || ''); } },

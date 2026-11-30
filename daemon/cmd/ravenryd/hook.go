@@ -261,16 +261,29 @@ func clipString(s string, n int) string {
 	return s[:n]
 }
 
-// codexAppServer reports whether pid is Codex's shared app-server.
+// codexAppServer reports whether pid is Codex's shared app-server. A
+// worker's own app-server (`codex app-server --listen stdio://`, Ravenry's
+// worker on cards, docs/WORKERS.md step 4) is not: it serves one client
+// and runs in its pane's own environment, so its hooks keep their pane.
 func codexAppServer(pid int) bool {
 	pr, err := pane.ProcessInfo(pid)
 	if err != nil {
 		return false
 	}
-	for _, a := range pr.Argv[min(1, len(pr.Argv)):] {
-		if a == "app-server" {
-			return true
+	return sharedAppServer(pr.Argv[min(1, len(pr.Argv)):])
+}
+
+// sharedAppServer reads an app-server's words: shared unless it listens on
+// its own stdio.
+func sharedAppServer(args []string) bool {
+	server := false
+	for i, a := range args {
+		switch {
+		case a == "app-server":
+			server = true
+		case a == "--stdio", a == "--listen=stdio://", a == "--listen" && i+1 < len(args) && args[i+1] == "stdio://":
+			return false
 		}
 	}
-	return false
+	return server
 }

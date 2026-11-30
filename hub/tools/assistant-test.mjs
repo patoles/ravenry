@@ -214,6 +214,11 @@ if (inputs.length) {
   await new Promise((r) => setTimeout(r, 200));
   check('a parent that is `codex app-server` is the daemon; this test is not', (await codexDaemon(d.pid)) && !(await codexDaemon(process.pid)));
   d.kill();
+  // A worker's own app-server (docs/WORKERS.md step 4): one client, its pane's environment, so not the daemon.
+  const own = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 4000)', 'app-server', '--listen', 'stdio://'], { stdio: 'ignore' });
+  await new Promise((r) => setTimeout(r, 200));
+  check('a parent that is a worker\'s own `codex app-server --listen stdio://` is not the daemon', !(await codexDaemon(own.pid)));
+  own.kill();
 }
 
 // ------------------------------------------------------------ 5. a rollout

@@ -337,3 +337,23 @@ func TestHookKeepsNoPromptText(t *testing.T) {
 		t.Fatalf("agent.events: %s", b)
 	}
 }
+
+func TestSharedAppServer(t *testing.T) {
+	cases := []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"app-server", "--listen", "unix://"}, true},
+		{[]string{"app-server", "daemon", "pid-update"}, true},
+		{[]string{"app-server"}, true},
+		{[]string{"app-server", "--listen", "stdio://"}, false},
+		{[]string{"app-server", "--listen=stdio://"}, false},
+		{[]string{"app-server", "--stdio"}, false},
+		{[]string{"resume", "abc"}, false},
+	}
+	for _, c := range cases {
+		if got := sharedAppServer(c.args); got != c.want {
+			t.Errorf("sharedAppServer(%v) = %v, want %v", c.args, got, c.want)
+		}
+	}
+}

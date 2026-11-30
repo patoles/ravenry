@@ -56,6 +56,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { callOf as callWords, sessionRulesOf, printArgs, tuiArgs } from './workerclaude.mjs';
+import { codexTransport } from './workercodex.mjs';
 
 const argv = process.argv.slice(2);
 const dash = argv.indexOf('--');
@@ -79,7 +80,9 @@ export function sockPath(dir) {
 }
 const SOCK = DIR ? sockPath(DIR) : null;
 const ROTATE = 20 * 1024 * 1024;
-const NAME = opts.name || 'Claude Code';
+// Which assistant it runs (phase 3 step 4): Claude Code on stream-json, or Codex on its app-server (server/workercodex.mjs).
+const CODEX = opts.assistant === 'codex';
+const NAME = opts.name || (CODEX ? 'Codex' : 'Claude Code');
 // The person's own account names, which their claude needs to find their own sign-in (macOS's keychain item is the
 // account's: with no USER it says "Not logged in"); a pane started with a short environment may lack them. Nothing
 // else of the environment is changed, and no credential is ever read or passed.
@@ -186,14 +189,15 @@ function userMessage(text) {
 }
 
 function startStream({ resume, prompt = null }) {
-  if (!BIN) { st.state = 'failed'; st.error = 'No claude to run.'; write(); return; }
+  if (!BIN) { st.state = 'failed'; st.error = `No ${CODEX ? 'codex' : 'claude'} to run.`; write(); return; }
   buf = '';
   calls = new Map();
   st.state = 'starting';
   st.drive = 'cards';
   st.request = null;
   write();
-  child = spawn(BIN, claudeArgs(resume), { stdio: ['pipe', 'pipe', 'pipe'], env: STREAM_ENV });
+  if (CODEX) cx.reset();
+  child = spawn(BIN, CODEX ? cx.args() : claudeArgs(resume), { stdio: ['pipe', 'pipe', 'pipe'], env: STREAM_ENV });
   st.child = child.pid || null;
   child.stdin.on('error', () => {});
   child.on('error', (e) => { st.state = 'failed'; st.error = `${NAME} did not start: ${e.message}`; say('Error', st.error, C.bad); write(); });
@@ -207,7 +211,7 @@ function startStream({ resume, prompt = null }) {
       record(line);
       let e = null;
       try { e = JSON.parse(line); } catch { note(one(line)); continue; }
-      if (e && typeof e === 'object') onEvent(e);
+      if (e && typeof e === 'object') { if (CODEX) cx.onMessage(e); else onEvent(e); }
     }
     write();
   });
@@ -219,6 +223,7 @@ function startStream({ resume, prompt = null }) {
     st.child = null;
     st.working = false;
     calls.clear();
+    if (CODEX) cx.reset();
     if (st.request) { st.request = null; }
     if (takingOver) return; // the TUI comes next
     if (ending) return;
@@ -231,6 +236,8 @@ function startStream({ resume, prompt = null }) {
     say('Ended', `${st.error} Write to it on the Desk to start it again, or press T for its terminal.`, C.bad);
     write();
   });
+  // Codex: initialize, then its thread started or resumed, then the first words (server/workercodex.mjs begin).
+  if (CODEX) { cx.begin({ resume, prompt }).catch((e) => { st.state = 'stopped'; st.error = `${NAME} did not start: ${e.message}`; write(); }); return; }
   send({ type: 'control_request', request_id: `init-${Date.now()}`, request: { subtype: 'initialize' } });
   if (prompt) sayNow(prompt, 'you');
 }
@@ -250,7 +257,9 @@ function sayNow(text, by, { fresh = false } = {}) {
   if (SENT[by]) say('Sent', `${col(C.dim, `(${SENT[by]})`)} ${one(text, 400)}`, C.you);
   else say('You', steer ? `Steered: "${one(text, 400)}"` : one(text, 400), C.you);
   journal({ k: 'you', text: String(text).slice(0, 4000), ...(steer ? { steer: true } : {}), ...(by && by !== 'you' ? { by } : {}) });
-  send(userMessage(text));
+  // Codex: turn/steer into the running turn, else turn/start; Claude Code: a user message on its stdin.
+  if (CODEX) cx.say(String(text), steer);
+  else send(userMessage(text));
   write();
   return steer;
 }
@@ -363,8 +372,7 @@ function onEvent(e) {
     st.state = 'idle';
     calls.clear();
     clearStopTimers();
-    // A line that is a turn of its own, held while this one ran, goes now (after this turn's end is written).
-    if (afterTurn.length) setImmediate(() => { if (!st.working && !st.request && child && st.drive === 'cards') { const x = afterTurn.shift(); st.queued = waiting.length + afterTurn.length; sayNow(x.text, x.by, { fresh: true }); } });
+    turnOver();
     journal({ k: 'end', ok: !e.is_error, ...(typeof e.duration_ms === 'number' ? { ms: e.duration_ms } : {}), ...(e.is_error && e.subtype !== 'error_during_execution' ? { error: one(e.result || e.subtype, 300) } : {}), ...(e.subtype === 'error_during_execution' ? { stopped: true } : {}) });
     if (e.is_error && e.subtype !== 'error_during_execution') { st.error = one(e.result || e.subtype, 300); say('Error', st.error, C.bad); }
     else st.error = null;
@@ -373,6 +381,11 @@ function onEvent(e) {
     write();
   }
   // Anything else (stream deltas, status) is in events.jsonl and changes nothing here.
+}
+
+// A line that is a turn of its own, held while a turn ran, goes once it ended (after that turn's end is written).
+function turnOver() {
+  if (afterTurn.length) setImmediate(() => { if (!st.working && !st.request && child && st.drive === 'cards') { const x = afterTurn.shift(); st.queued = waiting.length + afterTurn.length; sayNow(x.text, x.by, { fresh: true }); } });
 }
 
 // ------------------------------------------------------------ the person's answers
@@ -384,6 +397,7 @@ function answerRequest(a) {
   const r = st.request;
   if (!r || !a || a.request !== r.id) return { ok: false, error: 'That request is not open any more.' };
   const by = a.by === 'phone' ? ', from the phone' : '';
+  if (CODEX) return r.kind === 'question' ? cx.answerQuestion(r, a, by) : cx.answerPermission(r, a, by);
   if (r.kind === 'question') return answerQuestion(r, a, by);
   let response;
   let words;
@@ -433,7 +447,8 @@ function answerQuestion(r, a, by) {
 
 // The answer goes back on its request; what was said while it asked goes after it.
 function closeRequest(r, response, words, rec, journaled = false) {
-  send({ type: 'control_response', response: { subtype: 'success', request_id: r.id, response } });
+  if (CODEX) cx.respond(r, response);
+  else send({ type: 'control_response', response: { subtype: 'success', request_id: r.id, response } });
   say('You', words, C.you);
   if (!journaled) journal({ k: 'answer', request: r.id, ...rec });
   st.answers = [...st.answers, { request: r.id, ...rec, at: new Date().toISOString() }].slice(-5);
@@ -459,7 +474,8 @@ function stopTurn(then = null) {
   st.stoppedAt = new Date().toISOString();
   journal({ k: 'stop', ...(then ? { then: String(then).slice(0, 4000) } : {}) });
   say('Stop', then ? `Stopping the turn, then: "${one(then, 300)}"` : 'Stopping the turn.', C.dim);
-  send({ type: 'control_request', request_id: `stop-${Date.now()}`, request: { subtype: 'interrupt' } });
+  if (CODEX) cx.interrupt();
+  else send({ type: 'control_request', request_id: `stop-${Date.now()}`, request: { subtype: 'interrupt' } });
   clearStopTimers();
   const c = child;
   stopTimers.push(setTimeout(() => { if (child === c && st.working) { try { c.kill('SIGINT'); } catch { /* gone */ } } }, Number(process.env.RAVENRY_WORKER_STOP_MS || 10000)));
@@ -476,9 +492,12 @@ async function takeover() {
   if (st.drive !== 'cards' || takingOver) return { ok: false, error: 'Its terminal is open already.' };
   takingOver = true;
   if (st.working && child) {
-    send({ type: 'control_request', request_id: `stop-${Date.now()}`, request: { subtype: 'interrupt' } });
+    if (CODEX) cx.interrupt();
+    else send({ type: 'control_request', request_id: `stop-${Date.now()}`, request: { subtype: 'interrupt' } });
     await waitFor(() => !st.working, 4000);
   }
+  // Codex: its thread let go of first, so the rollout is its terminal's alone.
+  if (child && CODEX) await cx.unsubscribe();
   if (child) {
     const c = child;
     try { c.stdin.end(); } catch { /* gone */ }
@@ -493,7 +512,7 @@ async function takeover() {
   write();
   process.stdout.write(`\n${col(C.dim, `${clock()}  Its terminal, on the same session. Quit it (or Back to cards on the Desk) to give it back to the cards.`)}\n\n`);
   keys(false);
-  tui = spawn(BIN, tuiArgs(st.session), { stdio: 'inherit', env: ENV });
+  tui = spawn(BIN, CODEX ? (st.session ? cx.tuiArgs(st.session) : ['--no-daemon']) : tuiArgs(st.session), { stdio: 'inherit', env: ENV });
   st.child = tui.pid || null;
   write();
   const me = tui;
@@ -559,6 +578,23 @@ function keys(on) {
   } catch { /* not a terminal */ }
 }
 
+// ------------------------------------------------------------ Codex's transport
+
+// Codex on its app-server (server/workercodex.mjs): the runner's own state, journal and log handed to it, so a
+// Codex worker's status.json, trace.jsonl and pane read as a Claude Code one's.
+const cx = CODEX ? codexTransport({
+  st, NAME, C, one, col, write, journal, say, note, callOf, sayNow, closeRequest, clearStopTimers, turnOver, afterTurn,
+  send: (o) => { if (!child || !child.stdin || child.stdin.destroyed) return false; const s = JSON.stringify(o); record(JSON.stringify({ sent: redact(o) })); try { child.stdin.write(s + '\n'); return true; } catch { return false; } },
+}, { model: opts.model || null, fallback: opts.fallback || null }) : null;
+// A line it sent, as events.jsonl keeps it: a secret answer never written down.
+function redact(o) {
+  const a = o && o.result && o.result.answers;
+  if (!a || typeof a !== 'object' || !st.request || st.request.kind !== 'question' || !(st.request.questions || []).some((q) => q.secret)) return o;
+  const out = {};
+  for (const [k, v] of Object.entries(a)) out[k] = (st.request.questions.find((q) => q.key === k) || {}).secret ? { answers: ['(a secret)'] } : v;
+  return { ...o, result: { ...o.result, answers: out } };
+}
+
 // ------------------------------------------------------------ the hub's socket
 
 function onRequest(q) {
@@ -589,7 +625,9 @@ function onRequest(q) {
       if (st.request) { st.request = null; st.state = 'working'; }
       waiting.length = 0;
       st.queued = 0;
-      sayNow(text, q.by || 'you', { fresh: true });
+      // Codex takes words sent while a turn is still active into that turn: they wait for its end (turn/completed).
+      if (CODEX && was) { afterTurn.unshift({ text, by: q.by || 'you' }); st.queued = afterTurn.length; write(); }
+      else sayNow(text, q.by || 'you', { fresh: true });
     }
     return { ok: true, ...(was ? {} : { idle: true }) };
   }
@@ -664,8 +702,9 @@ for (const s of ['SIGTERM', 'SIGHUP']) process.on(s, () => end(s));
 process.on('exit', () => { for (const c of [child, tui]) if (c) { try { c.kill('SIGTERM'); } catch { /* gone */ } } });
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
-  if (!DIR || !st.session || !BIN) {
-    process.stderr.write('usage: workerrun.mjs --dir D --session ID [--resume] [--prompt FILE] -- CLAUDE\n');
+  // A Codex worker's thread is Codex's to name: it has none before its first start.
+  if (!DIR || (!st.session && !CODEX) || !BIN) {
+    process.stderr.write('usage: workerrun.mjs --dir D --session ID [--assistant claude|codex] [--resume] [--prompt FILE] -- CLAUDE|CODEX\n');
     process.exit(2);
   }
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });

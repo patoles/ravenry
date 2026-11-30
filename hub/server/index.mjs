@@ -28,6 +28,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import * as term from './terminal.mjs';
 import * as access from './access.mjs';
 import * as asst from './assistant.mjs';
+import * as codexexec from './codexexec.mjs';
 import * as assistantsReg from './assistants.mjs';
 import { words as regWords } from './assistants.mjs';
 import { markEntries, keepPersonTurns, spansGen } from './codespans.mjs';
@@ -3015,9 +3016,10 @@ async function startFresh(sid, workspaces, { force = false } = {}) {
 // with the hand-off's first words (server/workers.mjs start, `replaces` the one handing off). The old one is over
 // for the board at once and ends once the fresh one has taken its first turn (endOld).
 async function startFreshWorker(sid, m, wrec, { prompt, cwd, runningPlan, owner, fail }) {
-  const bin = wrec.bin || workerClaude();
-  const PATH = wrec.path || assistantPath(path.basename(bin || 'claude')) || assistantPath('claude');
-  const r = await workers.start({ work: wrec.work, project: wrec.project, projectName: wrec.projectName, title: wrec.title, cwd: cwd || wrec.cwd, prompt, bin, env: PATH ? { PATH } : null, replaces: wrec.id });
+  const kind = wrec.assistant || 'claude';
+  const bin = wrec.bin || workerBin(kind);
+  const PATH = wrec.path || assistantPath(path.basename(bin || kind)) || assistantPath(kind);
+  const r = await workers.start({ work: wrec.work, project: wrec.project, projectName: wrec.projectName, title: wrec.title, cwd: cwd || wrec.cwd, prompt, bin, env: PATH ? { PATH } : null, replaces: wrec.id, assistant: kind });
   if (!r.ok) return fail(`${r.error} Retry, or open its terminal.`);
   markers.set(sid, handoff.writeMarker(sid, { resumeLaunchedAt: new Date().toISOString(), resumeHow: 'cards', resumeWorker: r.id, resumeSurfaceId: r.surfaceId, resumeCwd: cwd || wrec.cwd, resumeKind: 'ravenry' }));
   works.attach(wrec.work, { surfaceId: r.surfaceId, sessionId: r.session, how: 'handoff', from: wrec.surfaceId });
@@ -3419,9 +3421,12 @@ async function workerTurnEnded(rec, st) {
   if (!sid || rec.handedOff) return;
   const e = ev.all.get(sid) || {};
   const cwd = st.cwd || rec.cwd;
-  const input = { session_id: sid, cwd, transcript_path: e.transcriptPath || path.join(CLAUDE_PROJECTS, String(cwd || '').replace(/[^A-Za-z0-9-]/g, '-'), `${sid}.jsonl`), last_assistant_message: (st.said && st.said.text) || '', stop_hook_active: false };
+  // Its transcript: Claude Code's session file, or Codex's rollout (its thread's path, from its app-server).
+  const codex = rec.assistant === 'codex';
+  const transcript = codex ? st.rollout || e.transcriptPath || null : e.transcriptPath || path.join(CLAUDE_PROJECTS, String(cwd || '').replace(/[^A-Za-z0-9-]/g, '-'), `${sid}.jsonl`);
+  const input = { session_id: sid, cwd, transcript_path: transcript, last_assistant_message: (st.said && st.said.text) || '', stop_hook_active: false };
   let out = null;
-  try { out = await decideStop(input, { assistant: 'claude', tab: { surfaceId: rec.surfaceId } }); } catch (err) { console.error(`hand-off: ${sid} on cards:`, err.message); return; }
+  try { out = await decideStop(input, { assistant: codex ? 'codex' : 'claude', tab: { surfaceId: rec.surfaceId } }); } catch (err) { console.error(`hand-off: ${sid} on cards:`, err.message); return; }
   const m = handoff.readMarker(sid);
   if (m) markers.set(sid, m);
   wantTick = true;
@@ -3569,7 +3574,7 @@ function checkpointsView(projects) {
     if (cp.kind === 'pick' && Array.isArray(rest.variants)) rest.variants = rest.variants.map((v, n) => { const u = picks.videoUrl(cp.id, v, n, kept); const t = u && picks.videoTypeOf(kept, n); return u ? { ...v, video: u, ...(t ? { videoType: t } : {}) } : v; });
     // Keyed to the piece of work its session belongs to (server/works.mjs), null for a session of none. A worker's
     // own request is its piece of work's from the start, before its session's row is read (server/workers.mjs).
-    const wk = !p && ((cp.kind === 'permission' && cp.permission) || ((cp.kind === 'ask' || cp.kind === 'pick') && cp.question)) ? workers.get((cp.permission || cp.question).worker) : null;
+    const wk = !p && ((cp.kind === 'permission' && cp.permission) || ((cp.kind === 'ask' || cp.kind === 'pick' || cp.kind === 'secret') && cp.question)) ? workers.get((cp.permission || cp.question).worker) : null;
     const wp = wk ? projects.find((x) => x.id === wk.project) || null : null;
     if (wp) return cpWords({ ...rest, projectId: wp.id, project: wp.name, surfaceId: tab, workId: wk.work }, projects);
     return cpWords({ ...rest, projectId: p ? p.id : null, project: p ? p.name : run && run.project ? run.project : null, surfaceId: tab, workId: p ? works.workOf(p.id, tab) : null, ...(!p && askerPanes.has(cp.id) ? { paneName: askerPanes.get(cp.id) } : {}), ...(ck ? { checked: ck } : {}), ...(run ? { page: { title: run.page, label: run.label } } : {}), ...(kept ? { pick_record: { file: path.join(kept.dir, 'pick.json'), variants: kept.variants.map((v, n) => ({ label: v.label, type: v.type, ...(v.description ? { description: v.description } : {}), url: `/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${n}`, kept: !!v.file, ...(v.video ? { video: `/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${n}?as=video` } : {}) })) } } : {}) }, projects);
@@ -4782,7 +4787,7 @@ async function deliverPlan(project, text, mode, { work = null, fresh = false, ki
   }
   if (mode === 'note') return { ok: true, via: 'brief' };
   // New work on cards (the person's setting, docs/WORKERS.md section 10): a worker on its stream, not a terminal.
-  if (cardsFor && cardsOn(project)) return startOnCards({ project, title: cardsFor.title, cwd: project.folder, prompt: text });
+  if (cardsFor && cardsOn(project)) return startOnCards({ project, title: cardsFor.title, cwd: project.folder, prompt: text, assistant: cardsOn(project) });
   const r = await create.revive(project, { cfg: cfg(), settings: reg.settings, reserve, prompt: text, near: nearTab(project.id), launch: continueLaunch(project), paths: (k) => launchPaths(k) });
   watchOpened(r);
   if (r.ok) afterRegistry(r.reg);
@@ -4827,7 +4832,7 @@ async function startWorkInWorktree(project, title, text) {
   if (!made.ok) return { ok: false, status: made.status, error: made.error };
   // New work on cards (the person's setting): its worker on its stream, in the worktree made for it.
   if (cardsOn(project)) {
-    const r = await startOnCards({ project, title, cwd: made.cwd, prompt: `${text} ${sessionstart.worktreeNote({ branch: made.branch, folder: made.folder, brief: registry.briefPath(project) })}`, made });
+    const r = await startOnCards({ project, title, cwd: made.cwd, prompt: `${text} ${sessionstart.worktreeNote({ branch: made.branch, folder: made.folder, brief: registry.briefPath(project) })}`, made, assistant: cardsOn(project) });
     if (!r.ok) await worktrees.removeTree(made, { force: true });
     else console.log(`works: "${title}" in ${project.name} starts on cards in its own worktree ${made.folder} on ${made.branch} (${Date.now() - t0} ms)`);
     return r;
@@ -4853,31 +4858,33 @@ async function startWorkInWorktree(project, title, text) {
 }
 
 // Whether new work in a project starts on cards (docs/WORKERS.md section 10): the person's setting for the
-// assistant it would start with (Claude Code for now), on this Mac. Off, every start is today's.
+// assistant it would start with (Claude Code or Codex), on this Mac: that assistant's id, else false. Off, every
+// start is today's.
 function cardsOn(project) {
   const settings = (reg && reg.settings) || {};
-  if (!project || project.machine || !workers.onCards(settings, 'claude')) return false;
-  return asst.continueChoice(settings, project).kind === 'claude';
+  if (!project || project.machine) return false;
+  const kind = asst.continueChoice(settings, project).kind;
+  return workers.CARD_ASSISTANTS.includes(kind) && workers.onCards(settings, kind) ? kind : false;
 }
 
 // A new piece of work's worker on cards: the person's own claude on its stream (server/workers.mjs start), the
 // piece of work made from its plan first so the worker is its from the first second. `made`: the worktree made for
 // it (kept with its session, as a terminal session's is). { ok, via: 'worktree' | 'cards', surfaceId, pane,
 // session, worker, worktree? } or { ok: false, status, error }.
-async function startOnCards({ project, title, cwd, prompt, made = null }) {
-  const bin = workerClaude();
-  if (!bin) return { ok: false, status: 409, error: 'Claude Code is not installed on this Mac, so a worker on cards has nothing to run.' };
+async function startOnCards({ project, title, cwd, prompt, made = null, assistant = 'claude' }) {
+  const bin = workerBin(assistant);
+  if (!bin) return { ok: false, status: 409, error: `${workers.NAMES[assistant] || assistant} is not installed on this Mac, so a worker on cards has nothing to run.` };
   const { file } = planBrief(project);
   const b = file ? readBrief(file) : null;
   const o = b && b.plan.find((x) => x.plan && x.title === title);
   if (!o) return { ok: false, status: 409, error: 'Its plan is not in the brief.' };
   const workId = works.promote(project.id, file, o, { how: 'start' });
-  const PATH = assistantPath(path.basename(bin)) || assistantPath('claude');
-  const r = await workers.start({ work: workId, project: project.id, projectName: project.name, title, cwd, prompt, bin, env: PATH ? { PATH } : null });
+  const PATH = assistantPath(path.basename(bin)) || assistantPath(assistant);
+  const r = await workers.start({ work: workId, project: project.id, projectName: project.name, title, cwd, prompt, bin, env: PATH ? { PATH } : null, assistant });
   if (!r.ok) return { ok: false, status: r.status || 500, error: r.error };
   works.attach(workId, { surfaceId: r.surfaceId, sessionId: r.session, how: 'start' });
   if (made) worktrees.remember(made, { surfaceId: r.surfaceId, pane: r.pane, projectId: project.id });
-  console.log(`workers: "${title}" in ${project.name} starts on cards in pane ${r.pane} (the setting is on)`);
+  console.log(`workers: "${title}" in ${project.name} starts on cards in pane ${r.pane}, ${workers.NAMES[assistant]} (the setting is on)`);
   wantTick = true; setTimeout(tick, 30);
   return { ok: true, via: made ? 'worktree' : 'cards', cards: true, surfaceId: r.surfaceId, pane: r.pane, session: r.session, worker: r.id, workId, ...(made ? { worktree: { branch: made.branch, folder: made.folder, base: made.base, baseBranch: made.baseBranch } } : {}) };
 }
@@ -5053,6 +5060,23 @@ function workerClaude() {
   if (process.env.RAVENRY_WORKER_CLAUDE) return process.env.RAVENRY_WORKER_CLAUDE;
   return binpath.findIn('claude', { skip: (x) => /\/cmux-cli-shims(\/|$)/.test(x) }) || null;
 }
+// The person's own codex for a worker (phase 3 step 4): a test's stand-in, else the real one their terminal finds
+// (the codexBin setting first; never cmux's shim, never a bundled one).
+function workerCodex() {
+  if (process.env.RAVENRY_WORKER_CODEX) return process.env.RAVENRY_WORKER_CODEX;
+  if (process.env.TEST_RAVENRY === '1') return null;
+  return codexexec.realBin((reg && reg.settings) || {}) || null;
+}
+const workerBin = (assistant) => (assistant === 'codex' ? workerCodex() : workerClaude());
+// Codex's models for a worker, as a board call picks them (server/codexexec.mjs): the configured one unless it is
+// known refused, and the one to go on with when it is refused (the codexModel setting, else Codex's own default).
+function workerCodexModels() {
+  const settings = (reg && reg.settings) || {};
+  const model = codexexec.startModel(settings);
+  let fallback = settings.codexModel && codexexec.MODEL_RE.test(settings.codexModel) ? settings.codexModel : null;
+  if (!fallback && !process.env.RAVENRY_WORKER_CODEX) { const bin = workerCodex(); fallback = bin ? codexexec.defaultModel(bin) : null; }
+  return { model, fallback: fallback && fallback !== model ? fallback : null };
+}
 
 async function workerStart(res, b) {
   const want = String(b.work || '').trim();
@@ -5076,8 +5100,14 @@ async function workerStart(res, b) {
   const brief = file ? readBrief(file) : null;
   const o = brief && brief.plan.find((x) => x.plan && works.idOf(file, x) === w.id);
   if (!o) return sendJson(res, 409, { error: 'Its plan is no longer in the brief.' });
-  const bin = workerClaude();
-  if (!bin) return sendJson(res, 409, { error: 'Claude Code is not installed on this Mac, so a worker on cards has nothing to run.' });
+  // Its assistant: the one asked for, else the one the project would start (Claude Code or Codex), else Claude Code.
+  const settingsNow = (reg && reg.settings) || {};
+  const asked = typeof b.assistant === 'string' ? b.assistant : null;
+  if (asked && !workers.CARD_ASSISTANTS.includes(asked)) return sendJson(res, 400, { error: `${asked} does not run on cards. It is ${workers.CARD_ASSISTANTS.join(' or ')}.` });
+  const would = asst.continueChoice(settingsNow, project).kind;
+  const assistant = asked || (workers.CARD_ASSISTANTS.includes(would) ? would : 'claude');
+  const bin = workerBin(assistant);
+  if (!bin) return sendJson(res, 409, { error: `${workers.NAMES[assistant]} is not installed on this Mac, so a worker on cards has nothing to run.` });
   // Where it works: its own worktree when it has one, else a new one as New work makes (docs/CHECKER.md section 7),
   // else the project's folder.
   let cwd = project.folder;
@@ -5097,8 +5127,8 @@ async function workerStart(res, b) {
   const refs = o.refs || [];
   const prompt = made ? `${workTreePrompt(project, file, o.title, refs)} ${sessionstart.worktreeNote({ branch: made.branch, folder: made.folder, brief: registry.briefPath(project) })}`
     : ownFolder && cwd === ownFolder ? workTreePrompt(project, file, o.title, refs) : planrun.startPrompt(project, file, o.title, refs);
-  const PATH = assistantPath(path.basename(bin)) || assistantPath('claude');
-  const r = await workers.start({ work: w.id, project: project.id, projectName: project.name, title: o.title, cwd, prompt, bin, env: PATH ? { PATH } : null });
+  const PATH = assistantPath(path.basename(bin)) || assistantPath(assistant);
+  const r = await workers.start({ work: w.id, project: project.id, projectName: project.name, title: o.title, cwd, prompt, bin, env: PATH ? { PATH } : null, assistant });
   if (!r.ok) { if (made) await worktrees.removeTree(made, { force: true }); return sendJson(res, r.status || 500, { error: r.error }); }
   works.attach(w.id, { surfaceId: r.surfaceId, sessionId: r.session, how: 'start' });
   if (made) {
@@ -5106,9 +5136,9 @@ async function workerStart(res, b) {
     works.setWorktree(w.id, r.surfaceId);
     worktrees.tag(r.surfaceId, { work: w.id });
   }
-  console.log(`workers: "${o.title}" in ${project.name} starts on cards in pane ${r.pane}${made ? `, in its own worktree ${made.folder}` : ''}`);
+  console.log(`workers: "${o.title}" in ${project.name} starts on cards in pane ${r.pane}, ${workers.NAMES[assistant]}${made ? `, in its own worktree ${made.folder}` : ''}`);
   wantTick = true; setTimeout(tick, 30);
-  return sendJson(res, 200, { ok: true, worker: r.id, work: w.id, title: o.title, project: project.name, pane: r.pane, surfaceId: r.surfaceId, session: r.session, cwd });
+  return sendJson(res, 200, { ok: true, worker: r.id, work: w.id, title: o.title, project: project.name, pane: r.pane, surfaceId: r.surfaceId, session: r.session, assistant, cwd });
 }
 
 // ------------------------------------------------------------ the checker
@@ -5131,6 +5161,8 @@ workers.init({
   openPane: (o) => rdOpenTab(o),
   closePane: (sf) => rdClose(sf),
   claudeBin: () => workerClaude(),
+  binOf: (assistant) => workerBin(assistant),
+  codexModels: () => workerCodexModels(),
   // A worker started again in a new pane (its runner had died): its piece of work and its worktree follow it.
   moved: (rec, old) => {
     works.attach(rec.work, { surfaceId: rec.surfaceId, sessionId: rec.session, how: 'resume' });
@@ -7001,7 +7033,7 @@ async function handleRequest(req, res) {
         const r = registry.saveAssistantSettings(body);
         if (!r.ok) return sendJson(res, r.status, { error: r.error });
         afterRegistry(r.reg);
-        if (body && body.workerCards) console.log(`workers: new work runs ${r.settings.workerCards.claude ? 'on cards' : 'in its terminal'} for Claude Code (${req.mcPhone ? 'phone' : 'board'})`);
+        if (body && body.workerCards) for (const k of Object.keys(body.workerCards)) console.log(`workers: new work runs ${r.settings.workerCards[k] ? 'on cards' : 'in its terminal'} for ${workers.NAMES[k] || k} (${req.mcPhone ? 'phone' : 'board'})`);
         return sendJson(res, 200, { ok: true, ...assistantsView(), backup: r.backup ? short(r.backup) : null });
       }
       if (p === '/api/settings/theme-import') {

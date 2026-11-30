@@ -46,6 +46,7 @@ import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
 import { callOf as traceCallOf } from './trace.mjs';
 import * as checkpoints from './checkpoints.mjs';
 import { callOf, sessionRulesOf } from './workerclaude.mjs';
+import { usageOf } from './workercodex.mjs';
 import { modelName } from './models.mjs';
 
 export const DIR = path.join(RAVENRY_HOME, 'workers');
@@ -63,6 +64,10 @@ let deps = {
   openPane: async () => ({ ok: false, err: 'not wired' }),
   closePane: async () => ({ ok: false }),
   claudeBin: () => null,
+  // The person's own binary for an assistant on cards (claude, codex), as their terminal finds it.
+  binOf: (assistant) => (assistant === 'claude' ? deps.claudeBin() : null),
+  // Codex's model when the one its config names is known refused, and the one to go on with if it is refused now.
+  codexModels: () => ({ model: null, fallback: null }),
   moved: () => {},
   labelPane: async () => ({ ok: false }),
   onChange: () => {},
@@ -74,6 +79,11 @@ let deps = {
   log: (s) => console.log(s),
 };
 export function init(d) { deps = { ...deps, ...d }; }
+
+/** The assistants that run on cards, by the name people say (docs/WORKERS.md: Claude Code, step 1; Codex, step 4). */
+export const NAMES = { claude: 'Claude Code', codex: 'Codex' };
+const nameOf = (rec) => NAMES[(rec && rec.assistant) || 'claude'] || 'Claude Code';
+const binFor = (assistant) => (assistant === 'claude' ? deps.claudeBin() : deps.binOf(assistant));
 
 // ------------------------------------------------------------ records
 
@@ -111,7 +121,7 @@ export function byWork(work) {
   const ws = load().workers.filter((w) => w.work === work && !w.endedAt && !w.handedOff);
   return ws[ws.length - 1] || null;
 }
-/** The worker on this session (its Claude Code session id), the newest. */
+/** The worker on this session (its Claude Code session id, its Codex thread), the newest. */
 export function bySession(session) {
   if (!session) return null;
   const ws = load().workers.filter((w) => w.session === session);
@@ -192,8 +202,9 @@ export async function ask(rec, q, timeoutMs = 5000) {
  * person's claude), env (the pane's PATH) }. Opens its pane; returns the
  * record ({ id, pane, surfaceId, session, ... }) or { ok: false, error }.
  */
-export async function start({ work, project, projectName = null, title, cwd, prompt, bin, env = null, replaces = null }) {
-  if (!bin) return { ok: false, status: 409, error: 'Claude Code is not installed on this Mac, so it has nothing to run.' };
+export async function start({ work, project, projectName = null, title, cwd, prompt, bin, env = null, replaces = null, assistant = 'claude' }) {
+  if (!NAMES[assistant]) return { ok: false, status: 400, error: `${assistant} does not run on cards.` };
+  if (!bin) return { ok: false, status: 409, error: `${NAMES[assistant]} is not installed on this Mac, so it has nothing to run.` };
   // One worker per piece of work: one that runs, or has just started and has not written its status yet. A
   // hand-off's fresh worker (`replaces`: the one handing off) is the one exception, and the old one is over.
   const old = replaces ? get(replaces) : null;
@@ -203,8 +214,9 @@ export async function start({ work, project, projectName = null, title, cwd, pro
     if (alive(live, st) || (!st && Date.now() - Date.parse(live.startedAt) < 60000)) return { ok: false, status: 409, error: 'It runs on cards already.' };
   }
   const id = 'w' + crypto.randomBytes(5).toString('hex');
-  const session = crypto.randomUUID();
-  const rec = { id, work, project, projectName, title: String(title || '').slice(0, 200), cwd, session, assistant: 'claude', bin, path: (env && env.PATH) || null, startedAt: new Date().toISOString(), pane: null, surfaceId: null, endedAt: null };
+  // Claude Code's session id is the hub's to choose; a Codex thread's id is Codex's (its runner writes it once started).
+  const session = assistant === 'claude' ? crypto.randomUUID() : null;
+  const rec = { id, work, project, projectName, title: String(title || '').slice(0, 200), cwd, session, assistant, bin, path: (env && env.PATH) || null, startedAt: new Date().toISOString(), pane: null, surfaceId: null, endedAt: null };
   const dir = dirOf(rec);
   const promptFile = path.join(dir, 'prompt.txt');
   try {
@@ -212,7 +224,7 @@ export async function start({ work, project, projectName = null, title, cwd, pro
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(promptFile, String(prompt || ''), { mode: 0o600 });
   } catch (e) { return { ok: false, status: 500, error: `Its folder could not be written: ${e.message}` }; }
-  const command = [process.execPath, RUNNER, '--dir', dir, '--session', session, '--prompt', promptFile, '--', bin];
+  const command = [process.execPath, RUNNER, '--dir', dir, ...(session ? ['--session', session] : []), ...assistantArgs(rec), '--prompt', promptFile, '--', bin];
   const made = await deps.openPane({ cwd, label: String(title || 'Worker').slice(0, 60), labels: labelsOf(rec), env, command });
   if (!made || !made.ok) return { ok: false, status: 502, error: `Its pane did not open: ${(made && (made.err || made.error)) || 'no daemon'}` };
   rec.surfaceId = made.surfaceId;
@@ -221,12 +233,24 @@ export async function start({ work, project, projectName = null, title, cwd, pro
   if (old) { old.handedOff = rec.startedAt; rec.from = old.id; }
   data.workers = data.workers.slice(-50);
   save();
-  deps.log(`workers: "${rec.title}" runs on cards in pane ${rec.pane}, session ${session}`);
+  deps.log(`workers: "${rec.title}" runs on cards in pane ${rec.pane}${assistant === 'claude' ? `, session ${session}` : `, ${NAMES[assistant]}`}`);
   deps.onChange();
   return { ok: true, ...rec };
 }
 
-const labelsOf = (rec) => ({ 'ravenry.role': 'worker', 'ravenry.work': String(rec.work).slice(0, 256), 'ravenry.session': 'claude', 'ravenry.transport': 'stream', 'ravenry.worker': rec.id, ...(rec.project ? { 'ravenry.project': String(rec.project).slice(0, 256) } : {}) });
+// The runner's words for its assistant: Codex's name, and its models (the configured one known refused, the fallback).
+function assistantArgs(rec) {
+  if (!rec.assistant || rec.assistant === 'claude') return [];
+  const out = ['--assistant', rec.assistant];
+  if (rec.assistant === 'codex') {
+    const m = deps.codexModels() || {};
+    if (m.model) out.push('--model', m.model);
+    if (m.fallback) out.push('--fallback', m.fallback);
+  }
+  return out;
+}
+
+const labelsOf = (rec) => ({ 'ravenry.role': 'worker', 'ravenry.work': String(rec.work).slice(0, 256), 'ravenry.session': rec.assistant || 'claude', 'ravenry.transport': 'stream', 'ravenry.worker': rec.id, ...(rec.project ? { 'ravenry.project': String(rec.project).slice(0, 256) } : {}) });
 
 // ------------------------------------------------------------ a runner that died
 
@@ -244,12 +268,15 @@ export async function revive(rec, { prompt = null, terminal = false, why = 'it h
   if (rec.reviving) return { ok: false, status: 409, error: 'It is starting again already.' };
   const old = statusOf(rec);
   if (alive(rec, old)) return { ok: true, already: true };
-  const bin = rec.bin || deps.claudeBin();
-  if (!bin) return { ok: false, status: 409, error: 'Claude Code is not installed on this Mac, so it has nothing to run.' };
+  const bin = rec.bin || binFor(rec.assistant || 'claude');
+  if (!bin) return { ok: false, status: 409, error: `${nameOf(rec)} is not installed on this Mac, so it has nothing to run.` };
   rec.reviving = true;
   try {
     const dir = dirOf(rec);
-    const args = ['--dir', dir, '--session', rec.session, '--resume'];
+    // Its session (a Codex thread once Codex named it): resumed; a Codex worker that died before it had one starts a new one.
+    const session = rec.session || (old && old.session) || null;
+    if (session) rec.session = session;
+    const args = ['--dir', dir, ...(session ? ['--session', session, '--resume'] : []), ...assistantArgs(rec)];
     if (prompt) {
       const f = path.join(dir, 'prompt.txt');
       try { assertDataWrite(f); fs.writeFileSync(f, String(prompt), { mode: 0o600 }); args.push('--prompt', f); } catch (e) { return { ok: false, status: 500, error: `Its folder could not be written: ${e.message}` }; }
@@ -281,7 +308,7 @@ export async function revive(rec, { prompt = null, terminal = false, why = 'it h
 /** What the Desk says of a worker whose runner died and was not started again (three deaths), else null. */
 function diedWords(rec) {
   if (!rec || !rec.died) return null;
-  return recentDeaths(rec).length >= DEATHS ? 'Claude Code keeps stopping. Write to it to try again, or open its terminal.' : 'Its runner stopped. Write to it to start it again, or open its terminal.';
+  return recentDeaths(rec).length >= DEATHS ? `${nameOf(rec)} keeps stopping. Write to it to try again, or open its terminal.` : 'Its runner stopped. Write to it to start it again, or open its terminal.';
 }
 
 /**
@@ -391,8 +418,8 @@ export function onCards(settings, assistant = 'claude') {
   const s = settings && settings.workerCards;
   return !!(s && typeof s === 'object' && s[assistant] === true);
 }
-/** The assistants that can run on cards now (step 3: Claude Code), for the setting's rows. */
-export const CARD_ASSISTANTS = ['claude'];
+/** The assistants that can run on cards now (step 3: Claude Code; step 4: Codex), for the setting's rows. */
+export const CARD_ASSISTANTS = ['claude', 'codex'];
 
 /**
  * Stop (the steer picture A, Stop beside the box): its turn interrupted. With
@@ -425,8 +452,13 @@ export function overlay(s) {
   const st = statusOf(rec);
   if (!alive(rec, st)) return s;
   s.stream = { worker: rec.id, work: rec.work, drive: st.drive, since: st.drive === 'terminal' ? st.takeoverAt : rec.startedAt, model: st.model || null, modelName: (st.model && modelName(st.model)) || null,
-    // Mid-turn (the steer picture A): Send becomes Steer, Stop beside the box. Claude Code takes words into its turn.
+    // Mid-turn (the steer picture A): Send becomes Steer, Stop beside the box. Claude Code takes words into its turn,
+    // Codex too (turn/steer).
     working: !!(st.working || st.state === 'asking'), steer: true, ...(st.request ? { asks: st.request.kind === 'question' ? 'question' : 'permission' } : {}),
+    assistant: rec.assistant || 'claude',
+    // Its plan's window, from its stream (Claude Code's rate_limit_event, Codex's rate limits), and its context.
+    ...(usageOf(st.limit) ? { usage: usageOf(st.limit) } : {}),
+    ...(st.context && st.context.window ? { context: { used: st.context.used || 0, window: st.context.window } } : {}),
     // The line over the box (the steer picture A): "It is running npm test."
     ...(st.working || st.state === 'asking' ? { line: boxLine(st) } : {}) };
   if (!s.sessionId) s.sessionId = st.session || rec.session;
@@ -434,7 +466,9 @@ export function overlay(s) {
   s.live = true;
   // What it said went wrong (a sign-in it lacks, a stop by itself), for the Desk to say in place of its Now line.
   if (st.error) s.stream.error = String(st.error).slice(0, 300);
-  if (st.now && st.now.text) s.stream.now = { text: st.now.text, verb: st.now.verb || '', code: st.now.code || '', tool: st.now.tool || null, at: st.now.at || null, asks: !!st.now.asks, rest: !!st.now.rest };
+  // Its tool by the name its assistant gives it: Codex runs a shell, not Bash (the runner keeps Claude Code's names).
+  const tool = st.now && st.now.tool && rec.assistant === 'codex' ? CODEX_TOOLS[st.now.tool] || st.now.tool : st.now && st.now.tool;
+  if (st.now && st.now.text) s.stream.now = { text: st.now.text, verb: st.now.verb || '', code: st.now.code || '', tool: tool || null, at: st.now.at || null, asks: !!st.now.asks, rest: !!st.now.rest };
   const prev = s.st || {};
   if (st.working || st.state === 'starting' || st.state === 'asking') {
     s.st = { ...prev, state: 'working', since: st.turnAt || prev.since || null, reasons: ['its stream says it works'], source: 'stream' };
@@ -443,6 +477,8 @@ export function overlay(s) {
   }
   return s;
 }
+
+const CODEX_TOOLS = { Bash: 'Shell', Read: 'Shell', Grep: 'Shell', Glob: 'Shell', Edit: 'File change', Write: 'File change', requestUserInput: 'Question' };
 
 /** What it does now, in a sentence over the message box: "It is running npm test.", "It waits for your answer." */
 export function boxLine(st) {
@@ -546,10 +582,10 @@ export function callsOf(rec, { limit = 300 } = {}) {
       if (!v) continue;
       v.end = e.at;
       // Its questions' answers one after another ("smoke, dev"); a permission's: allowed (once, for the session, edited) or refused.
-      v.res = v.question ? (e.allow === false ? { refused: true } : { answered: [v.res && typeof v.res.answered === 'string' ? v.res.answered : null, e.text ? one(e.text, 120) : null].filter(Boolean).join(', ') || true }) : e.allow ? { allowed: e.scope === 'session' ? 'session' : e.command ? 'edited' : 'once' } : { refused: true };
+      v.res = v.question && e.secret ? { secret: true } : v.question ? (e.allow === false ? { refused: true } : { answered: [v.res && typeof v.res.answered === 'string' ? v.res.answered : null, e.text ? one(e.text, 120) : null].filter(Boolean).join(', ') || true }) : e.allow ? { allowed: e.scope === 'session' ? 'session' : e.command ? 'edited' : 'once' } : { refused: true };
       v.cls = 'you';
       const from = e.by === 'phone' ? ', from the phone' : '';
-      log.push({ at: e.at, kind: 'You', cls: 'you', text: v.question ? (e.allow === false ? `Did not answer${from}` : `Answered${from}: ${one(e.text || '', 200)}`)
+      log.push({ at: e.at, kind: 'You', cls: 'you', text: v.question ? (e.allow === false ? `Did not answer${from}` : e.secret ? `Sent the secret${from}` : `Answered${from}: ${one(e.text || '', 200)}`)
         : e.allow ? (e.scope === 'session' ? `Allowed for this session${from}` : e.command ? `Allowed with your edit${from}: ${one(e.command, 200)}` : `Allowed once${from}`) : `Refused${from}${e.reason ? `: ${one(e.reason, 200)}` : ''}` });
       const callLine = held.get(e.request);
       if (callLine) { held.delete(e.request); log.push(callLine); }
@@ -598,18 +634,21 @@ const one = (x, n = 300) => { const v = String(x == null ? '' : x).replace(/\s+/
 export function questionCardOf(rec, st) {
   const r = st.request;
   const qs = r.questions || [];
-  const i = qs.findIndex((q) => !(r.answers && r.answers[q.question] != null));
+  const i = qs.findIndex((q) => !(r.answers && r.answers[q.key || q.question] != null));
   if (i < 0) return null;
   const q = qs[i];
   const id = cardId(rec.id, `${r.id}#${i}`, r.at);
   // Options with previews (AskUserQuestion's `preview`): a pick card, each option a variant drawn from its preview
   // (a picture or a page it names, else its words on a page), as `ravenry pick` shows them.
   const variants = q.options.some((o) => o.preview) ? previewVariants(rec, id, q) : null;
+  // Codex's question that asks for a secret (isSecret): ravenry's secret card, its value to Codex and nowhere else.
+  const secret = !!q.secret;
   return {
-    id, kind: variants ? 'pick' : 'ask', state: 'open',
-    ...(variants ? { variants } : {}),
-    title: one(q.question, 2000), options: q.options.map((o) => o.label).filter(Boolean), free_text: true,
-    pane: rec.pane, assistant: 'claude', created_at: r.at || new Date().toISOString(), cwd: st.cwd || rec.cwd || null,
+    id, kind: secret ? 'secret' : variants ? 'pick' : 'ask', state: 'open',
+    ...(variants && !secret ? { variants } : {}),
+    ...(secret ? { secret: { to: 'worker' } } : {}),
+    title: one(q.question, 2000), ...(secret ? {} : { options: q.options.map((o) => o.label).filter(Boolean), free_text: q.other !== false }),
+    pane: rec.pane, assistant: rec.assistant || 'claude', created_at: r.at || new Date().toISOString(), cwd: st.cwd || rec.cwd || null,
     question: {
       request: r.id, worker: rec.id, index: i, count: qs.length, header: q.header || null, multi: !!q.multi,
       options: q.options.map((o) => ({ label: o.label, ...(o.description ? { description: o.description } : {}) })),
@@ -671,29 +710,37 @@ export function cardOf(rec, st) {
   const r = st.request;
   if (r.kind === 'question') return questionCardOf(rec, st);
   const k = callOf(r.tool, r.input, st.cwd || rec.cwd);
-  const rules = sessionRulesOf(r);
+  const codex = r.transport === 'codex';
+  const rules = codex ? [] : sessionRulesOf(r);
   const rule = rules[0] || null;
   const input = r.input || {};
-  const what = r.tool === 'Bash' ? one(input.command, 2000) : k.code || r.tool;
+  const what = r.tool === 'Bash' ? one(input.command, 2000) : r.tool === 'Permissions' ? one(r.reason || 'more access', 300) : k.code || r.tool;
+  // Codex's "for this session" (acceptForSession) only when its request offers it: this command, or its file changes.
+  const codexSession = codex && r.decisions && r.decisions.session ? (r.tool === 'Bash' ? { tool: 'Bash', rule: one(input.command, 400) } : r.tool === 'Permissions' ? { tool: 'Permissions', rule: null, what: 'extra access' } : { tool: 'Edit', rule: null, what: 'file changes' }) : null;
   return {
     id: cardId(rec.id, r.id, r.at), kind: 'permission', state: 'open',
-    title: one(r.description || `${k.verb} ${k.code}`, 200),
-    pane: rec.pane, assistant: 'claude', created_at: r.at || new Date().toISOString(),
+    // With no words of its own, what it asks for as a request says it ("Run npm test", "Write notes.txt"), never as if it ran.
+    title: one(r.description || (r.tool === 'Permissions' ? what : `${asked(k.verb)} ${k.code}`), 200),
+    pane: rec.pane, assistant: rec.assistant || 'claude', created_at: r.at || new Date().toISOString(),
     cwd: st.cwd || rec.cwd || null, command: what,
     permission: {
       request: r.id, worker: rec.id, tool: r.tool, display: r.display || r.tool,
       verb: k.verb, code: k.code,
       ...(r.tool === 'Bash' ? { command: one(input.command, 4000) } : {}),
       ...(input.file_path ? { file: String(input.file_path) } : {}),
+      ...(codex && Number.isFinite(input.plus) ? { plus: input.plus, minus: input.minus || 0 } : {}),
       ...(r.blocked ? { blocked: String(r.blocked) } : {}),
       ...(r.reason ? { reason: one(typeof r.reason === 'string' ? r.reason : JSON.stringify(r.reason), 300) } : {}),
-      session: rule ? { tool: rule.toolName, rule: rule.ruleContent || null } : null,
-      edit: r.tool === 'Bash',
+      session: codex ? codexSession : rule ? { tool: rule.toolName, rule: rule.ruleContent || null } : null,
+      // Edit, then allow: only where the edit is really run (Claude Code's updatedInput), never on Codex.
+      edit: !codex && r.tool === 'Bash',
       // Its model as people say it ("Opus 5.5"), from its stream.
       model: (st.model && modelName(st.model)) || st.model || null,
     },
   };
 }
+
+const asked = (verb) => String(verb || '').replace(/^Running\b/, 'Run').replace(/^Writing\b/, 'Write').replace(/^Editing\b/, 'Edit').replace(/^Reading\b/, 'Read').replace(/^Searching\b/, 'Search');
 
 const open = new Map(); // worker id -> the card id open for it
 let lastDrive = new Map(); // worker id -> drive seen last
@@ -717,6 +764,8 @@ export async function poll() {
     if (rec.endedAt && !open.has(rec.id)) continue;
     const st = statusOf(rec);
     const up = alive(rec, st);
+    // A Codex thread is named by Codex once started: kept, so a revive and Open in terminal resume it.
+    if (st && st.session && rec.session !== st.session && (rec.assistant === 'codex' || !rec.session)) { rec.session = st.session; changed = true; }
     if (!up && systemEnded(rec, st)) {
       // Ended with the Mac (a reboot, a logout, ravenryd quitting): it goes on at the next start, once a daemon
       // started after it ended answers; never while the Mac is still going down.
@@ -797,7 +846,7 @@ export async function poll() {
 export async function answer(params) {
   const cp = checkpoints.get(params.checkpoint);
   const fail = (code, message) => { const e = new Error(message); e.code = code; throw e; };
-  if (cp && (cp.kind === 'ask' || cp.kind === 'pick') && cp.question) return answerQuestion(cp, params, fail);
+  if (cp && (cp.kind === 'ask' || cp.kind === 'pick' || cp.kind === 'secret') && cp.question) return answerQuestion(cp, params, fail);
   if (!cp || cp.kind !== 'permission' || !cp.permission) fail('not_found', 'No such card.');
   const rec = get(cp.permission.worker);
   const st = statusOf(rec);
@@ -829,7 +878,11 @@ async function answerQuestion(cp, params, fail) {
   let q;
   let said = null;
   if (params.decline) q = { op: 'answer', request: qd.request, allow: false, ...(params.reason ? { message: String(params.reason).slice(0, 2000) } : {}), by: params.by || null };
-  else {
+  else if (cp.kind === 'secret') {
+    // Its secret: to its worker, and nowhere else (never logged, never in the card's answer).
+    if (typeof params.secret !== 'string' || !params.secret) fail('bad_request', 'Type the secret.');
+    q = { op: 'answer', request: qd.request, question: qd.index, answer: params.secret, by: params.by || null };
+  } else {
     // A pick's variant is its option (the person's note on it after it), as its terminal takes the option's label.
     const pk = params.pick && typeof params.pick.label === 'string' ? params.pick : null;
     said = pk ? (pk.note ? `${pk.label}. ${String(pk.note).trim()}` : pk.label) : params.choice != null ? (cp.options || [])[params.choice] : params.text != null ? String(params.text).trim() : null;
@@ -845,7 +898,7 @@ async function answerQuestion(cp, params, fail) {
   return {
     checkpoint: {
       ...cp, state: params.decline ? 'declined' : 'answered', closed_at: at,
-      answer: { at, ...(params.decline ? { declined: true } : params.pick ? { pick: { label: params.pick.label, ...(params.pick.note ? { note: String(params.pick.note) } : {}) } } : params.choice != null ? { choice: params.choice, option: said } : { text: said }), ...(params.reason ? { reason: String(params.reason) } : {}), ...(params.by ? { by: params.by } : {}) },
+      answer: { at, ...(params.decline ? { declined: true } : cp.kind === 'secret' ? { delivered: true } : params.pick ? { pick: { label: params.pick.label, ...(params.pick.note ? { note: String(params.pick.note) } : {}) } } : params.choice != null ? { choice: params.choice, option: said } : { text: said }), ...(params.reason ? { reason: String(params.reason) } : {}), ...(params.by ? { by: params.by } : {}) },
     },
   };
 }

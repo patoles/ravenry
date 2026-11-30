@@ -114,7 +114,7 @@ process.on('SIGINT', () => process.exit(130));
   check('deliver(): kindOf: the composer, the phone and the Desk are the person; the checker, a card, a plan are their own', workers.kindOf('composer') === 'person' && workers.kindOf('phone') === 'person' && workers.kindOf('desk') === 'person' && workers.kindOf('checker') === 'checker' && workers.kindOf('card') === 'card' && workers.kindOf('plan') === 'plan' && workers.kindOf('hand-off') === 'handoff');
   check('deliver(): each line logged with its kind and its path', logs.some((l) => /^deliver: checker to ravenry:punit1 through its stream/.test(l)) && logs.some((l) => /^deliver: checker to ravenry:punit1 typed into its terminal/.test(l)) && !logs.some((l) => /pother/.test(l)), logs.slice(-4));
   // The setting's reading: off unless the person turned it on for that assistant.
-  check('the setting: off by default, on only for the assistant turned on', !workers.onCards({}) && !workers.onCards({ workerCards: { claude: false } }) && workers.onCards({ workerCards: { claude: true } }) && !workers.onCards({ workerCards: { claude: true } }, 'codex'));
+  check('the setting: off by default, on only for the assistant turned on', !workers.onCards({}) && !workers.onCards({ workerCards: { claude: false } }) && workers.onCards({ workerCards: { claude: true } }) && !workers.onCards({ workerCards: { claude: true } }, 'codex') && workers.onCards({ workerCards: { codex: true } }, 'codex') && !workers.onCards({ workerCards: { codex: true } }));
   // A worker ended with the Mac goes on; one whose pane was closed does not.
   fs.writeFileSync(path.join(workers.DIR, rec.id, 'status.json'), JSON.stringify({ v: 1, pid: 999999, state: 'ended', drive: 'cards', endedAt: new Date().toISOString(), endedBy: 'system', session: rec.session }));
   check('a runner the Mac ended (endedBy system) is not taken for one that died, nor for a pane closed', workers.systemEnded(rec) && !workers.died(rec));
@@ -526,8 +526,8 @@ check('the setting: off by default, in the assistant settings', set0.workerCards
 const offStart = await planStart('song-book');
 await sleep(1500);
 check('off: New work starts as today, in a terminal session, never a worker on cards', offStart.status === 200 && offStart.body.via !== 'cards' && workersOf('song-book').length === 0 && !(await panes()).some((p) => (p.labels || {})['ravenry.transport'] === 'stream' && (p.labels || {})['ravenry.project'] === 'song-book'), JSON.stringify(offStart.body));
-const bad = await post('/api/settings/assistant', { workerCards: { codex: true } });
-check('the setting is Claude Code\'s only for now', bad.status === 400 && /Only Claude Code/.test(bad.body.error), JSON.stringify(bad.body));
+const bad = await post('/api/settings/assistant', { workerCards: { opencode: true } });
+check('the setting is Claude Code\'s and Codex\'s only for now (OpenCode is refused)', bad.status === 400 && /Only Claude Code's and Codex's/.test(bad.body.error), JSON.stringify(bad.body));
 const on = await post('/api/settings/assistant', { workerCards: { claude: true } });
 const onState = await until(async () => { const st = await B.state(); return st.assistants && st.assistants.workerCards && st.assistants.workerCards.claude === true ? st : null; }, 10000);
 check('the person turns it on', on.status === 200 && on.body.workerCards.claude === true && !!onState, JSON.stringify(on.body).slice(0, 300) + JSON.stringify((await B.state()).assistants).slice(0, 300));

@@ -86,7 +86,10 @@ const PERMISSION = ['request', 'worker', 'tool', 'display', 'verb', 'code', 'com
 function cleanPermission(p) {
   const out = {};
   for (const k of PERMISSION) if (p[k] !== undefined && p[k] !== null) out[k] = k === 'edit' ? !!p[k] : String(p[k]).slice(0, 4000);
-  out.session = p.session && typeof p.session === 'object' ? { tool: String(p.session.tool || ''), rule: p.session.rule ? String(p.session.rule).slice(0, 500) : null } : null;
+  // A file change's lines added and taken (Codex's diff).
+  for (const k of ['plus', 'minus']) if (Number.isInteger(p[k]) && p[k] >= 0) out[k] = p[k];
+  // `what`: what "for this session" covers when it is no rule (Codex: its file changes).
+  out.session = p.session && typeof p.session === 'object' ? { tool: String(p.session.tool || ''), rule: p.session.rule ? String(p.session.rule).slice(0, 500) : null, ...(p.session.what ? { what: String(p.session.what).slice(0, 60) } : {}) } : null;
   return out;
 }
 
