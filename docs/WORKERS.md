@@ -94,7 +94,7 @@ second resumed the same session and was interrupted mid-reply.
   speaks it (the registry gets a `transport` field), not for the two that
   have a richer native one.
 
-**Billing, the rule [mine].** Every worker runs the person's own unmodified
+**Billing, the rule (Simon decided 2026-11-30: "Same as today: your claude, your login").** Every worker runs the person's own unmodified
 assistant binary, signed in by the person through that assistant's own flow,
 exactly as the TUI does today. Ravenry never reads, stores or passes a
 credential, never uses `--bare`, never sets an API key, and never bundles an
