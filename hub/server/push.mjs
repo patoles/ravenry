@@ -388,6 +388,8 @@ export const ready = () => phone.alertRecords().length > 0;
 // ------------------------------------------------------------ messages (section 5)
 
 const who = (a) => assistants.chipOf(String(a || '').toLowerCase()) || 'The agent';
+// Its full name ("Claude Code"), for a worker's own request.
+const assistantFull = (a) => assistants.nameOf(String(a || '').toLowerCase()) || who(a);
 // A message's session with its assistant's word from the registry
 // (`assistantName`: "Claude"), so an app draws it without a list of its own.
 const withName = (x) => { const n = assistants.chipOf(String(x.assistant || '').toLowerCase()); return n ? { ...x, assistantName: n } : x; };
@@ -495,6 +497,18 @@ export function checkpointMessage(cp, { project = null, machine = null, paneName
     msg.detail = reason && typed ? `It would type: ${typed}` : `on ${mac}`;
     msg.checkpoint.drive = { pane: d.pane || null, action: d.action || 'input', name: pn, session: place, ...(reason ? { reason } : {}), ...(input ? { keys: keyParts(input) } : {}) };
     msg.actions = [{ id: 'allow:once', label: 'Allow once', biometric: true }, { id: 'allow:session', label: 'This session', biometric: true }, { id: 'refuse', label: 'Refuse' }];
+  } else if (cp.kind === 'permission') {
+    // A worker's own permission request (docs/WORKERS.md section 3): the
+    // assistant runs it itself, as in its terminal, once allowed. Allow once
+    // and Allow for this session take a fingerprint, as Run does.
+    const p = cp.permission || {};
+    msg.title = `${place ? `${place}: ` : ''}${assistantFull(cp.assistant)} asks`;
+    msg.line = CHECKPOINT_LINES.answer;
+    msg.body = head || '';
+    msg.detail = p.command ? `$ ${clip(p.command, 300)}` : [p.display || p.tool, p.code].filter(Boolean).join(' ');
+    msg.checkpoint.command = String(cp.command || '');
+    msg.checkpoint.cwd = cp.cwd || null;
+    msg.actions = [{ id: 'allow:once', label: 'Allow once', biometric: true }, ...(p.session ? [{ id: 'allow:session', label: 'For this session', biometric: true }] : []), { id: 'refuse', label: 'Refuse' }];
   } else if (cp.kind === 'pick') {
     // Pictures to choose from. The shade picks a variant by its label; the
     // region and the note ("this, but...") are in the app. Each variant's

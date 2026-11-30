@@ -298,6 +298,9 @@ func init() {
 		{name: "review", group: "Decisions", args: "reply ID TEXT", summary: "answer the person's review comment on your work (the id is in the comment, rc...): your words join its thread, where they read them; prints the reply's id", run: cmdReview},
 		// Agents
 		{name: "agents", group: "Agents", summary: "the agent state of every pane", run: cmdAgents},
+		{name: "work", group: "Agents", args: "start --stream WORK", summary: "the person's: start a piece of work (its id, or words of its title) with no session running as a worker on cards: the person's own claude in print mode in a pane of its own, its permission requests as cards on the Desk and the phone, the Desk's Reply through its stream, its own terminal one click away (Open in terminal, or T in its pane)", flags: []flagDoc{
+			{"stream", boolFlag, "", "on Claude Code's stream-json (the only way for now)"},
+		}, run: cmdWork},
 		{name: "reports", group: "Agents", args: "[PANE]", summary: "what agents reported, oldest first", flags: []flagDoc{
 			{"since", valueFlag, "SEQ", "after this report"},
 			{"limit", valueFlag, "N", "at most this many"},

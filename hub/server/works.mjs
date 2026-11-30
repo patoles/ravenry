@@ -441,6 +441,9 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
       context: top && top.ctx ? { pct: Math.round(top.ctx.pct), tokens: top.ctx.tokens, window: top.ctx.window } : null,
       waitsOn: w ? { id: waitsId, title: w } : null,
       accepted: g && g.accepted ? g.accepted : null,
+      // Its worker on a structured transport (server/workers.mjs): who drives (cards or its terminal), since when,
+      // and its Now line from the stream; null for a session in a terminal, as every session before phase 3.
+      stream: top && top.stream ? top.stream : null,
     });
   }
   // Needs you, ready, moving, then accepted, each newest first.

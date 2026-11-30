@@ -36,6 +36,14 @@ import * as assistants from './assistants.mjs';
 // piece of work's (its plan stays in the project's brief). decisions: one
 // line pointing at the project's decisions on record (server/decisions.mjs
 // promptLine), added to the brief's prompt.
+// What a session in a piece of work's own worktree is told first (docs/CHECKER.md section 7): its plan stays in the
+// project's brief, outside it. worktree: { branch, folder, brief? }.
+export function worktreeNote(worktree) {
+  return worktree.brief
+    ? `You work in your own git worktree, ${worktree.folder}, on the branch ${worktree.branch}: commit your work there. The plan stays in ${worktree.brief}: tick it there. When the user accepts the work, Ravenry merges the commit its checks proved.`
+    : `You work in your own git worktree, ${worktree.folder}, on the branch ${worktree.branch}: commit your work there. The user reviews the branch and merges it.`;
+}
+
 export function plan(body, { project = null, launch, briefPath = () => null, briefExists = () => false, machines = [], binPath = () => null, worktree = null, decisions = '' }) {
   const b = body && typeof body === 'object' ? body : {};
   if (b.projectId != null && !project) return { ok: false, status: 404, error: 'No such project.' };
@@ -58,10 +66,7 @@ export function plan(body, { project = null, launch, briefPath = () => null, bri
     }
   }
   if (worktree && !b.resume) {
-    // A piece of work's own worktree (docs/CHECKER.md section 7): its plan stays in the project's brief, outside it.
-    const note = worktree.brief
-      ? `You work in your own git worktree, ${worktree.folder}, on the branch ${worktree.branch}: commit your work there. The plan stays in ${worktree.brief}: tick it there. When the user accepts the work, Ravenry merges the commit its checks proved.`
-      : `You work in your own git worktree, ${worktree.folder}, on the branch ${worktree.branch}: commit your work there. The user reviews the branch and merges it.`;
+    const note = worktreeNote(worktree);
     prompt = prompt ? `${prompt} ${note}` : note;
   }
   const resume = b.resume ? assistants.sessionIdOf(b.resume) : null;

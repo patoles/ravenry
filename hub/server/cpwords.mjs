@@ -12,7 +12,7 @@
 //     v: 1,
 //     state,              // the checkpoint state these words describe; a
 //                         // client holding a copy in another state asks again
-//     kind,               // ask | approve | secret | drive | pick | other
+//     kind,               // ask | approve | secret | drive | pick | permission | other
 //     who, whoMid,        // "Claude", "Codex", else "The agent" / "the agent"
 //     head, body,         // the title's first line, and the rest or null
 //     checks: { text, checks },   // body as prose and its numbered checks (2+)
@@ -26,6 +26,8 @@
 //     secret: { noun, to } | null,
 //     drive: { action, wants, once, session, sessionSub, row, title, pane,
 //              phone: { title, what, yes: [{ allow, label, sub, said }] } } | null,
+//     permission: { lead, where, command, code, once, session, edit, allowEdited,
+//                   refuse, reason, own } | null,   // a worker's own request
 //     variants: [{ letter, name, says }],   // pick
 //     after: { ok, head, at, small, big, command, edited, text, runPane,
 //              where: { by, mine, other } } | null,  // running or closed
@@ -47,7 +49,7 @@
 //   {pane}     (drive) the name this client shows for that pane (its tab's),
 //              else words.drive.pane.
 
-import { chipOf } from './assistants.mjs';
+import { chipOf, nameOf } from './assistants.mjs';
 
 /** The registry's chip word ("Claude", "Codex", server/assistants.mjs), else the kind with a capital, else null. */
 export function assistantName(kind) {
@@ -55,9 +57,9 @@ export function assistantName(kind) {
   return chipOf(kind) || kind[0].toUpperCase() + kind.slice(1);
 }
 
-const KINDS = new Set(['ask', 'approve', 'secret', 'drive', 'pick']);
+const KINDS = new Set(['ask', 'approve', 'secret', 'drive', 'pick', 'permission']);
 
-/** ask, approve, secret, drive, pick, else other. */
+/** ask, approve, secret, drive, pick, permission (a worker's own request, docs/WORKERS.md), else other. */
 export const kindOf = (cp) => (KINDS.has(cp && cp.kind) ? cp.kind : 'other');
 
 /** Who waits: "Claude", "Codex", else "The agent". */
@@ -114,15 +116,20 @@ export function heading(cp) {
     case 'secret': return `${w} needs a secret`;
     case 'pick': return `${w} asks you to pick`;
     case 'drive': return `${w} ${driveVerb(cp).wants}`;
+    case 'permission': return `${fullName(cp)} asks`;
     default: return `${w} is waiting`;
   }
 }
+
+/** The assistant's full name ("Claude Code"), for a worker's own request. */
+const fullName = (cp) => (cp && cp.assistant && nameOf(cp.assistant)) || who(cp);
 
 /** The label at the top of the phone's checkpoint screen. */
 export function topLabel(cp) {
   const w = who(cp);
   if (cp.kind === 'pick') return `${w} wants you to pick`;
   if (cp.kind === 'drive') return `${w} is asking first`;
+  if (cp.kind === 'permission') return `${fullName(cp)} asks`;
   if (cp.page && kindOf(cp) === 'approve') return `${cp.page.title} wants to run a command`;
   switch (kindOf(cp)) {
     case 'ask': return `${w} is waiting for you`;
@@ -139,6 +146,7 @@ export function markLabel(kind) {
     case 'secret': return 'Needs a secret:';
     case 'pick': return 'Pick one:';
     case 'drive': return 'Asks first:';
+    case 'permission': return 'Asks:';
     default: return 'Checkpoint:';
   }
 }
@@ -164,7 +172,49 @@ export function markOf(cp, paneName = null) {
   if (k === 'secret') return m(wantsLine(cp.title));
   if (k === 'pick') return m(`Pick one of ${(cp.variants && cp.variants.length) || 'the'}: ${splitTitle(cp.title).head}`);
   if (k === 'drive' && cp.drive) return m(`${driveVerb(cp).row} ${paneName || 'a pane'}`);
+  if (k === 'permission') return m(String((cp.permission && cp.permission.command) || cp.command || '').split('\n')[0], true);
   return m(splitTitle(cp.title).head);
+}
+
+/**
+ * A worker's own permission request (docs/WORKERS.md section 3, the
+ * permission picture A): what it asks to run and where, and its answers.
+ *   lead      "Claude Code asks"
+ *   where     "Bash · in …/Projects/chord-lab"
+ *   command   the command, or the file, it asks for
+ *   once      "Allow once"
+ *   session   { before, rule, after, sub } | null: "Allow `npm test *` for
+ *             this session" and what it means
+ *   edit      "Edit, then allow" | null (only a command is edited)
+ *   allowEdited  the edited command's button
+ *   refuse    "Refuse"
+ *   reason    the box's words: "Or refuse with a reason"
+ *   own       { lead, text }: the note under the card
+ */
+export function permissionWords(cp) {
+  const p = cp.permission || {};
+  const name = fullName(cp);
+  const folder = cp.cwd ? String(cp.cwd).replace(/\/+$/, '').split('/').filter(Boolean) : [];
+  const inF = folder.length ? `in ${folder.length > 2 ? '…/' + folder.slice(-2).join('/') : '/' + folder.join('/')}` : null;
+  const tool = p.display || p.tool || 'Tool';
+  const s = p.session;
+  // "npm test *" stops asking for "npm test"; a rule for a whole tool, for that tool.
+  const stem = s && s.rule ? s.rule.replace(/\s*(?::\*|\*)$/, '').trim() : null;
+  return {
+    lead: `${name} asks`,
+    where: [tool, inF].filter(Boolean).join(' · '),
+    command: p.command || p.file || p.code || cp.command || '',
+    code: !!p.command,
+    once: 'Allow once',
+    session: s ? (s.rule
+      ? { before: 'Allow ', rule: s.rule, after: ' for this session', sub: `It stops asking for ${stem || s.rule} until this work ends` }
+      : { before: `Allow every ${s.tool || tool}`, rule: null, after: ' for this session', sub: `It stops asking for ${s.tool || tool} until this work ends` }) : null,
+    edit: p.edit ? 'Edit, then allow' : null,
+    allowEdited: 'Allow it as edited',
+    refuse: 'Refuse',
+    reason: 'Or refuse with a reason',
+    own: { lead: 'Its own request.', text: `${name} runs it itself, as in its terminal; Ravenry runs nothing.` },
+  };
 }
 
 // What can't be taken back once it ran. Only the clear cases: a warning on
@@ -345,7 +395,7 @@ export function afterOf(cp) {
   const untold = untoldOf(cp);
   if (cp.state === 'declined' || (a && a.declined)) {
     const why = a && a.reason ? `: "${a.reason}"` : '';
-    return { ...base, head: 'Refused', small: k === 'ask' ? head0 : null, command: k === 'approve' ? cp.command || null : null, text: pg ? `You said no {where}${why}. Nothing ran.` : `You said no {where}${why}. ${untold || `${w} was told.`}` };
+    return { ...base, head: 'Refused', small: k === 'ask' ? head0 : null, command: k === 'approve' || k === 'permission' ? cp.command || null : null, text: pg ? `You said no {where}${why}. Nothing ran.` : `You said no {where}${why}. ${untold || `${w} was told.`}` };
   }
   if (k === 'ask') {
     const answer = a ? a.option ?? a.text ?? (a.choice != null && cp.options ? cp.options[a.choice] : null) : null;
@@ -369,6 +419,14 @@ export function afterOf(cp) {
   if (k === 'secret') {
     const to = cp.secret && cp.secret.to === 'input' ? 'the program in its pane' : shortCommand(cp.command) || 'its command';
     return { ...base, ok: true, head: 'Secret sent', big: head0, text: `Sent to ${to}. Ravenry didn't keep a copy, so it can't be shown again. To change it, ${whoMid(cp)} has to ask again.${untold ? ` ${untold}` : ''}` };
+  }
+  if (k === 'permission') {
+    const edited = !!(a && a.command);
+    const session = a && a.allow === 'session';
+    const ps = cp.permission && cp.permission.session;
+    const rule = ps ? ps.rule || ps.tool : null;
+    return { ...base, ok: true, head: edited ? 'Allowed as edited' : session ? 'Allowed for this session' : 'Allowed once', command: edited ? a.command : (cp.permission && cp.permission.command) || cp.command || null, edited,
+      text: edited ? `You edited it and allowed it {where}; ${fullName(cp)} ran your version.` : session ? `You allowed ${rule || 'it'} {where} until this work ends.` : `You allowed it once {where}.` };
   }
   if (k === 'drive') {
     const v = driveVerb(cp);
@@ -414,6 +472,7 @@ export function wordsOf(cp, { platform = process.platform, hubName = null, paneN
     guess: k === 'approve' ? { label: GUESS_LABEL, rules: guessRules() } : null,
     secret: k === 'secret' ? { noun: secretNoun(cp.title), to: (cp.secret && cp.secret.to) || null } : null,
     drive,
+    permission: k === 'permission' ? permissionWords(cp) : null,
     variants: k === 'pick' ? variantsOf(cp) : [],
     after: afterOf(cp),
   };

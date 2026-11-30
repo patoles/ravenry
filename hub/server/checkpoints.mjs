@@ -22,7 +22,9 @@ export const FILE = path.join(RAVENRY_HOME, 'checkpoints.json');
 const KEEP_CLOSED = 100;
 // lost: the daemon that held it went away while it was open (dropDaemon); it opens again if that daemon lists it again.
 const FINAL = new Set(['answered', 'declined', 'cancelled', 'expired', 'lost']);
-const KINDS = new Set(['ask', 'approve', 'secret', 'drive', 'pick']);
+// permission: a worker's own permission request (docs/WORKERS.md section 3),
+// held by the hub, never a daemon (takeHub, server/workers.mjs).
+const KINDS = new Set(['ask', 'approve', 'secret', 'drive', 'pick', 'permission']);
 // How long a drive grant lasts (checkpoint.answer `allow`): this input,
 // or the rest of the asking agent's session.
 const ALLOW = new Set(['once', 'session']);
@@ -59,7 +61,7 @@ function save() {
 // is ever stored or shown.
 // `delivered` is the hub's own (deliver): how a card nobody waited on
 // reached its session.
-const FIELDS = ['id', 'kind', 'state', 'title', 'pane', 'assistant', 'options', 'free_text', 'command', 'cwd', 'why', 'warning', 'env', 'secret', 'drive', 'variants', 'created_at', 'expires_at', 'closed_at', 'reason', 'answered_in', 'nobody_waiting', 'answer', 'run', 'machine', 'daemon', 'delivered'];
+const FIELDS = ['id', 'kind', 'state', 'title', 'pane', 'assistant', 'options', 'free_text', 'command', 'cwd', 'why', 'warning', 'env', 'secret', 'drive', 'variants', 'created_at', 'expires_at', 'closed_at', 'reason', 'answered_in', 'nobody_waiting', 'answer', 'run', 'machine', 'daemon', 'delivered', 'permission'];
 const DELIVERED = new Set(['session', 'ended', 'failed']);
 function clean(cp) {
   const out = {};
@@ -73,7 +75,17 @@ function clean(cp) {
     out.answer = { at: a.at, ...(a.choice != null ? { choice: a.choice, option: a.option } : {}), ...(a.text != null ? { text: a.text } : {}), ...(a.approved ? { approved: true } : {}), ...(typeof a.command === 'string' && a.command ? { command: a.command } : {}), ...(a.delivered ? { delivered: true } : {}), ...(a.declined ? { declined: true } : {}), ...(typeof a.allow === 'string' && a.allow ? { allow: a.allow } : {}), ...(a.pick && typeof a.pick === 'object' ? { pick: cleanPick(a.pick) } : {}), ...(typeof a.reason === 'string' && a.reason ? { reason: a.reason } : {}), ...(a.by ? { by: a.by } : {}) };
   }
   if (out.variants) out.variants = (Array.isArray(out.variants) ? out.variants : []).slice(0, 4).map((v) => ({ label: String(v && v.label || ''), path: String(v && v.path || ''), type: v && (v.type === 'html' || v.type === 'video') ? v.type : 'image', ...(Number.isFinite(v && v.size) ? { size: v.size } : {}), ...(v && typeof v.pane === 'string' ? { pane: v.pane } : {}), ...(v && typeof v.description === 'string' && v.description ? { description: v.description.slice(0, 200) } : {}) }));
+  if (out.permission) out.permission = cleanPermission(out.permission);
   if (out.drive) { const d = out.drive; out.drive = { pane: String(d.pane || ''), ...(d.agent && typeof d.agent === 'object' ? { agent: cleanSource(d.agent) } : {}), ...(typeof d.input === 'string' ? { input: d.input } : {}), ...(['input', 'close', 'restart', 'override'].includes(d.action) ? { action: d.action } : {}), ...(typeof d.reason === 'string' && d.reason ? { reason: d.reason.slice(0, 1000) } : {}) }; }
+  return out;
+}
+
+// A worker's permission request (server/workers.mjs cardOf): only its own fields.
+const PERMISSION = ['request', 'worker', 'tool', 'display', 'verb', 'code', 'command', 'file', 'blocked', 'reason', 'edit', 'model'];
+function cleanPermission(p) {
+  const out = {};
+  for (const k of PERMISSION) if (p[k] !== undefined && p[k] !== null) out[k] = k === 'edit' ? !!p[k] : String(p[k]).slice(0, 4000);
+  out.session = p.session && typeof p.session === 'object' ? { tool: String(p.session.tool || ''), rule: p.session.rule ? String(p.session.rule).slice(0, 500) : null } : null;
   return out;
 }
 
@@ -134,6 +146,15 @@ export function take(cp, { machine = null, daemon = null } = {}) {
   if (closed && had) for (const fn of closedListeners) { try { fn(next); } catch (e) { console.error('checkpoints:', e.message); } }
   return fresh;
 }
+
+/**
+ * A card the hub holds itself (a worker's permission request,
+ * server/workers.mjs): taken as a daemon's would be, its `daemon` the
+ * hub's mark, so an answer goes back to the worker (server/index.mjs).
+ * Returns true when it opened and nobody was told yet.
+ */
+export const HUB_HELD = 'hub:worker';
+export function takeHub(cp) { return take(cp, { machine: null, daemon: HUB_HELD }); }
 
 const closedListeners = [];
 /** `fn(cp)` once each card the hub knew open closes (answered, declined, cancelled, expired or lost). */
@@ -228,9 +249,11 @@ export async function answer(body, send) {
   if (hasCommand && (typeof b.command !== 'string' || !b.command.trim())) return { ok: false, status: 400, error: 'The edited command is empty.' };
   if (hasReason && typeof b.reason !== 'string') return { ok: false, status: 400, error: 'The reason is text.' };
   const hasAllow = b.allow !== undefined && b.allow !== null;
-  if (hasAllow && (k !== 'approve' || cp.kind !== 'drive')) return { ok: false, status: 400, error: 'allow goes with approve, on a request to type into a pane.' };
+  if (hasAllow && (k !== 'approve' || (cp.kind !== 'drive' && cp.kind !== 'permission'))) return { ok: false, status: 400, error: 'allow goes with approve, on a request to type into a pane or a worker\'s request.' };
+  // A worker's request is allowed (once, for the session, edited) or refused, nothing else.
+  if (cp.kind === 'permission' && k !== 'approve' && k !== 'decline') return { ok: false, status: 400, error: 'Allow it or refuse it.' };
   if (hasAllow && !ALLOW.has(b.allow)) return { ok: false, status: 400, error: 'allow is once or session.' };
-  if (hasCommand && cp.kind !== 'approve') return { ok: false, status: 400, error: 'Only a command to approve can be edited.' };
+  if (hasCommand && cp.kind !== 'approve' && !(cp.kind === 'permission' && cp.permission && cp.permission.edit)) return { ok: false, status: 400, error: 'Only a command to approve can be edited.' };
   const params = { checkpoint: cp.id, ...(typeof b.by === 'string' && b.by ? { by: b.by.slice(0, 64) } : {}) };
   if (k === 'choice') {
     if (!Number.isInteger(b.choice)) return { ok: false, status: 400, error: 'choice is a number.' };

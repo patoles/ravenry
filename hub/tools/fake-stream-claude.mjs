@@ -1,0 +1,234 @@
+#!/usr/bin/env node
+// A stand-in for the person's `claude`, for the worker tests (docs/WORKERS.md
+// step 1, hub/tools/worker-test.mjs): never a model run. It replays the
+// streams recorded from the real Claude Code 2.1.332 on 2026-11-30
+// (hub/tools/fixtures/workers/, cleaned: made-up ids, the folder as {{CWD}}).
+//
+// In print mode (`-p --input-format stream-json ...`), as the runner starts it:
+//   - initialize: the recorded answer; then the recorded system/init, with
+//     this run's session id and folder;
+//   - the first message of a new session, or one that names "probe": the
+//     recorded permission run (claude-run1-perm.jsonl): a Bash call, its
+//     can_use_tool request, and it waits for the answer. Allowed: the command
+//     it was allowed (edited or not) runs with sh in its folder, then the
+//     recorded result and "done". Refused: a tool error with the message, and
+//     "Refused, so I stopped." Allow for this session: the rules are kept, and
+//     the next request a rule covers is not asked;
+//   - a message that says "count slowly": the recorded interrupt run
+//     (claude-run2-resume-interrupt.jsonl), its numbers one every 400 ms until
+//     an interrupt comes, then the recorded "[Request interrupted by user]"
+//     and its error_during_execution result;
+//   - any other message: "Heard: <the words>.", a result;
+//   - stdin closed: it exits 0.
+// Run as a TUI (`--resume <id>` with no -p): a prompt box the screen readers
+// know, each line typed logged; /exit, Ctrl-C (SIGINT) or EOF quits.
+//
+// What it does, for the test to read, in FAKE_STREAM_LOG (one JSON line each):
+// { mode, argv } at start, { got } for each line read, { tui } for a line
+// typed into the TUI, { ran } for a command run. As Claude Code's hooks
+// would, it writes the session's events (FAKE_STREAM_EVENTS: SessionStart,
+// UserPromptSubmit, Stop, with RAVENRY_PANE) and its transcript
+// (FAKE_STREAM_PROJECTS/<folder slug>/<id>.jsonl).
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const FIX = process.env.FAKE_STREAM_FIXTURES || path.join(HERE, 'fixtures', 'workers');
+const LOG = process.env.FAKE_STREAM_LOG || '';
+const EVENTS = process.env.FAKE_STREAM_EVENTS || '';
+const PROJECTS = process.env.FAKE_STREAM_PROJECTS || '';
+const REC_SESSION = '7e57c1a0-0000-4000-8000-000000000001';
+const argv = process.argv.slice(2);
+const flag = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : null; };
+const PRINT = argv.includes('-p');
+const SID = flag('--session-id') || flag('--resume') || crypto.randomUUID();
+const RESUMED = !!flag('--resume');
+const CWD = process.cwd();
+const PANE = process.env.RAVENRY_PANE || null;
+const log = (o) => { if (LOG) fs.appendFileSync(LOG, JSON.stringify({ at: new Date().toISOString(), pid: process.pid, ...o }) + '\n'); };
+const iso = () => new Date().toISOString();
+
+function hook(event, extra = {}) {
+  if (!EVENTS) return;
+  fs.mkdirSync(EVENTS, { recursive: true });
+  const tp = transcriptPath();
+  fs.appendFileSync(path.join(EVENTS, `${SID}.jsonl`), JSON.stringify({ at: iso(), event, session_id: SID, assistant: 'claude', cwd: CWD, ...(PANE ? { terminal: 'ravenry', terminal_id: PANE, pane: PANE } : {}), ...(tp ? { transcript_path: tp } : {}), ...extra }) + '\n');
+}
+function transcriptPath() { return PROJECTS ? path.join(PROJECTS, CWD.replace(/[^A-Za-z0-9-]/g, '-'), `${SID}.jsonl`) : null; }
+function transcript(rec) {
+  const tp = transcriptPath();
+  if (!tp) return;
+  fs.mkdirSync(path.dirname(tp), { recursive: true });
+  fs.appendFileSync(tp, JSON.stringify({ sessionId: SID, cwd: CWD, timestamp: iso(), uuid: crypto.randomUUID(), ...rec }) + '\n');
+}
+const said = (text) => transcript({ type: 'assistant', message: { role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text }], usage: { input_tokens: 10, output_tokens: 5 } } });
+
+log({ mode: PRINT ? 'print' : 'tui', argv });
+
+// ------------------------------------------------------------ the TUI
+
+if (!PRINT) {
+  const W = Math.max(40, Math.min(process.stdout.columns || 100, 140));
+  const RULE = '─'.repeat(W);
+  const got = [];
+  const draw = () => {
+    process.stdout.write('\x1b[2J\x1b[H');
+    process.stdout.write(`Claude Code stand-in (ravenry test), resumed ${SID}\n\n`);
+    for (const l of got.slice(-10)) process.stdout.write(`⏺ received: ${l}\n`);
+    process.stdout.write(`\n${RULE}\n❯ \n${RULE}\n  ⏵⏵ stand-in prompt (ravenry test)\x1b[2A\x1b[3G`);
+  };
+  hook('SessionStart', { source: 'resume' });
+  draw();
+  const quit = (why) => { log({ tui: null, quit: why }); hook('SessionEnd', { reason: why }); process.stdout.write('\x1b[2J\x1b[H'); process.exit(0); };
+  process.on('SIGINT', () => quit('sigint'));
+  process.on('SIGTERM', () => quit('sigterm'));
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on('line', (line) => {
+    log({ tui: line });
+    if (line.trim() === '/exit') return quit('exit');
+    got.push(line);
+    transcript({ type: 'user', message: { role: 'user', content: line } });
+    hook('UserPromptSubmit');
+    said(`Heard in the terminal: ${line}`);
+    hook('Stop');
+    draw();
+  });
+  rl.on('close', () => quit('eof'));
+} else {
+  printMode();
+}
+
+// ------------------------------------------------------------ print mode
+
+function printMode() {
+  const load = (f) => fs.readFileSync(path.join(FIX, f), 'utf8').split('\n')
+    .filter((l) => l && !l.startsWith('>> ') && !/^(EXIT|ERR|TIMEOUT)/.test(l))
+    .map((l) => JSON.parse(l.split('{{CWD}}').join(CWD).split(REC_SESSION).join(SID)));
+  const run1 = load('claude-run1-perm.jsonl');
+  const run2 = load('claude-run2-resume-interrupt.jsonl');
+  const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+  const init = run1.find((e) => e.type === 'system' && e.subtype === 'init');
+  const initAnswer = run1.find((e) => e.type === 'control_response');
+  let inited = false;
+  let turn = 0;
+  let busy = null;       // the turn running: { kind, stop() }
+  const queue = [];
+  const rules = [];      // "Allow for this session" rules: [{ toolName, ruleContent }]
+  for (let i = 0; i < argv.length; i++) if (argv[i] === '--allowedTools') for (let k = i + 1; k < argv.length && !argv[k].startsWith('--'); k++) { const m = argv[k].match(/^(\w+)(?:\((.*)\))?$/); if (m) rules.push({ toolName: m[1], ruleContent: m[2] || null }); }
+  let pending = null;    // the open can_use_tool: { id, resolve }
+  hook('SessionStart', { source: RESUMED ? 'resume' : 'startup' });
+  const sayInit = () => { if (!inited) { inited = true; out({ ...init, session_id: SID, cwd: CWD }); } };
+  const covered = (cmd) => rules.some((r) => r.toolName === 'Bash' && (!r.ruleContent || cmd.startsWith(r.ruleContent.replace(/\s*\*$/, ''))));
+
+  async function permTurn() {
+    const n = ++turn;
+    const reqLine = run1.find((e) => e.type === 'control_request');
+    const at = run1.indexOf(reqLine);
+    const resultAt = run1.findIndex((e) => e.type === 'user' && e.message && Array.isArray(e.message.content) && e.message.content.some((c) => c.type === 'tool_result'));
+    for (const e of run1.slice(0, at)) if (e.type !== 'control_response' && !(e.type === 'system' && e.subtype === 'init')) { out(e); await sleep(5); }
+    const input = reqLine.request.input;
+    let ans;
+    if (covered(input.command)) ans = { behavior: 'allow', updatedInput: input, covered: true };
+    else {
+      const id = `${reqLine.request_id}-t${n}`;
+      out({ ...reqLine, request_id: id });
+      ans = await new Promise((resolve) => { pending = { id, resolve }; });
+      pending = null;
+    }
+    if (ans === 'interrupted') return;
+    const tr = run1[resultAt];
+    const tid = tr.message.content[0].tool_use_id;
+    if (ans.behavior === 'allow') {
+      const cmd = String((ans.updatedInput && ans.updatedInput.command) || input.command);
+      let output = '';
+      try { output = execFileSync('/bin/sh', ['-c', cmd], { cwd: CWD, encoding: 'utf8', timeout: 10000 }); } catch (e) { output = String(e.stdout || e.message); }
+      log({ ran: cmd, covered: !!ans.covered, permissions: ans.updatedPermissions || null });
+      for (const p of ans.updatedPermissions || []) if (p.type === 'addRules' && p.destination === 'session') rules.push(...p.rules);
+      out({ ...tr, message: { ...tr.message, content: [{ ...tr.message.content[0], content: output.trim() || '(Bash completed with no output)' }] } });
+      for (const e of run1.slice(resultAt + 1)) { out(e); await sleep(5); }
+      said('done');
+    } else {
+      log({ refused: ans.message || '' });
+      out({ type: 'user', message: { role: 'user', content: [{ tool_use_id: tid, type: 'tool_result', content: ans.message || 'Permission denied', is_error: true }] }, parent_tool_use_id: null, session_id: SID });
+      out({ type: 'assistant', message: { model: 'claude-haiku-5-5', id: 'msg_refused', type: 'message', role: 'assistant', content: [{ type: 'text', text: 'Refused, so I stopped.' }] }, parent_tool_use_id: null, session_id: SID });
+      const res = run1[run1.length - 1];
+      out({ ...res, result: 'Refused, so I stopped.' });
+      said('Refused, so I stopped.');
+    }
+  }
+
+  async function countTurn() {
+    ++turn;
+    const msgs = run2.filter((e) => e.type === 'assistant');
+    const tail = run2.slice(run2.findIndex((e) => e.type === 'user' && e.message && Array.isArray(e.message.content) && e.message.content.some((c) => c.type === 'text' && /interrupted/.test(c.text || ''))));
+    let stopped = false;
+    busy.stop = () => { stopped = true; };
+    for (let k = 1; k <= 200 && !stopped; k++) {
+      const m = msgs[0] || { type: 'assistant', message: { content: [] } };
+      out({ ...m, message: { ...m.message, content: [{ type: 'text', text: String(k) }] } });
+      await sleep(400);
+    }
+    if (stopped) for (const e of tail) { out(e); await sleep(5); }
+    else out({ ...run1[run1.length - 1], result: '200' });
+  }
+
+  async function heardTurn(text) {
+    ++turn;
+    const m = run1.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'text'));
+    const words = `Heard: ${text.replace(/\s+/g, ' ').trim()}.`;
+    out({ ...m, message: { ...m.message, content: [{ type: 'text', text: words }] } });
+    out({ ...run1[run1.length - 1], result: words });
+    said(words);
+  }
+
+  async function next() {
+    if (busy || !queue.length) return;
+    const text = queue.shift();
+    transcript({ type: 'user', message: { role: 'user', content: text } });
+    hook('UserPromptSubmit');
+    const kind = /count slowly/i.test(text) ? 'count' : (turn === 0 && !RESUMED) || /probe/i.test(text) ? 'perm' : 'heard';
+    busy = { kind, stop: null };
+    try {
+      if (kind === 'count') await countTurn();
+      else if (kind === 'perm') await permTurn();
+      else await heardTurn(text);
+    } finally {
+      busy = null;
+      hook('Stop');
+    }
+    next();
+  }
+
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on('line', (line) => {
+    if (!line.trim()) return;
+    let e;
+    try { e = JSON.parse(line); } catch { return; }
+    log({ got: e });
+    if (e.type === 'control_request' && e.request && e.request.subtype === 'initialize') { out({ ...initAnswer, response: { ...initAnswer.response, request_id: e.request_id } }); sayInit(); return; }
+    if (e.type === 'control_request' && e.request && e.request.subtype === 'interrupt') {
+      out({ type: 'control_response', response: { subtype: 'success', request_id: e.request_id, response: { still_queued: [] } } });
+      if (busy && busy.stop) busy.stop();
+      if (pending) { const p = pending; pending = null; p.resolve('interrupted'); }
+      return;
+    }
+    if (e.type === 'control_response' && pending && e.response && e.response.request_id === pending.id) {
+      const p = pending;
+      p.resolve(e.response.response || { behavior: 'deny', message: 'no answer' });
+      return;
+    }
+    if (e.type === 'user' && e.message) {
+      sayInit();
+      const c = e.message.content;
+      queue.push(typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => x.text || '').join(' ') : '');
+      next();
+    }
+  });
+  rl.on('close', () => { hook('SessionEnd', { reason: 'other' }); setTimeout(() => process.exit(0), 50); });
+}
+
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }

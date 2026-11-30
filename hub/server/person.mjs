@@ -98,6 +98,10 @@ export const ROUTES = [
   { m: 'POST', p: '/api/works/accept', c: P, what: 'accept a piece of work', why: 'Accepting says the work is done as the person asked; an agent would accept its own work.' },
   { m: 'POST', p: '/api/works/reopen', c: P, what: 'reopen a piece of work', why: 'Taking an Accept back is the person\'s call; for work in its own worktree it unmerges the branch or, with rollBack, makes a revert commit on the base branch.' },
   { m: 'POST', p: '/api/works/worktree', c: P, what: 'remove a piece of work\'s worktree', why: 'It throws away a stopped piece of work\'s folder and branch, with what they held; an agent would throw away work it was asked to keep.' },
+  // Workers on cards (server/workers.mjs, docs/WORKERS.md)
+  { m: 'POST', p: '/api/workers/start', c: O, why: 'It starts a piece of work the person already made, with no session running, as a worker on cards (`ravenry work start --stream`, typed in the person\'s own terminal, which in Ravenry is a pane): it adds no work and accepts nothing, and the worker asks the person, as cards, for every permission their own settings do not already allow.' },
+  { m: 'POST', p: '/api/workers/takeover', c: P, what: 'open a worker\'s terminal', why: 'Open in terminal stops the worker\'s turn and hands its session to its terminal; an agent would take another worker over.' },
+  { m: 'POST', p: '/api/workers/handback', c: P, what: 'give a worker back to its cards', why: 'Back to cards quits the terminal the person took over; an agent would end the person\'s own typing there.' },
   { m: 'POST', p: '/api/works/make', c: P, what: 'make a session a piece of work', why: 'The done-when checks it is held to are the person\'s; an agent would set its own.' },
   // Talk (server/talk.mjs, docs/TALK.md)
   { m: 'POST', p: '/api/talk/say', c: P, what: 'talk to the lead', why: 'It starts a model run of the lead on the person\'s machine and account, in the person\'s words.' },

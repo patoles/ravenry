@@ -70,6 +70,7 @@ import * as works from './works.mjs';
 import * as sessTopic from './sessiontopic.mjs';
 import * as proofs from './proofs.mjs';
 import * as checker from './checker.mjs';
+import * as workers from './workers.mjs';
 import * as checkerRunners from './checkerrunners.mjs';
 import * as talk from './talk.mjs';
 import * as talkRunners from './talkrunners.mjs';
@@ -1180,6 +1181,8 @@ function buildProject(project, wsById, hooks, settings, now) {
   }
   const brief = briefFor(project);
   const waitingOn = project.waitingOn || (brief && brief.waitingOn) || null;
+  // A worker on cards (server/workers.mjs, docs/WORKERS.md): its stream says its state and its Now line, never its pane's screen.
+  for (const s of sessions) workers.overlay(s);
   for (const s of sessions) tabsNext.push({ project, s, waitingOn });
   const ps = projectState(sessions, waitingOn);
   const primary = ps.primary;
@@ -1302,7 +1305,9 @@ function buildProject(project, wsById, hooks, settings, now) {
       sidebarStatus: s.sidebarStatus, hookLifecycle: s.hook ? s.hook.lifecycle : null,
       ctx: ctx(s), draft: !!s.screen.draft, dialog: !!s.screen.dialog || s.st.state === 'dialog', working: s.st.state === 'working',
       notificationType: s.st.ntype || null,
-      words: s === primary ? words : sessionWords(project, waitingOn, s, now),
+      words: streamWords(s, s === primary ? words : sessionWords(project, waitingOn, s, now)),
+      // A worker on a structured transport (server/workers.mjs): who drives it (cards or its terminal), since when, its Now line.
+      ...(s.stream ? { stream: s.stream } : {}),
       screen: s.screen.body.slice(-10),
       screenAt: s.terminal !== false ? screens.get(s.surfaceId)?.okAt ?? null : null,
       handoff: s.handoff,
@@ -1435,6 +1440,12 @@ function sessionWords(project, waitingOn, s, now) {
   if (s.program) { const w = programs.words(s.program); return { state: st, line: w.line, headline: w.headline, quick: [], question: null, dialog: null, draft: null }; }
   const w = describe({ ...project, waitingOn }, s, st, now);
   return { state: st, line: w.line, headline: w.headline, quick: w.quick, question: w.question, dialog: w.dialog || null, draft: w.draft || null, ...(w.now ? { now: w.now } : {}) };
+}
+
+// A worker on cards says what it does from its stream: its Now line on its words (server/works.mjs nowLine reads it).
+function streamWords(s, w) {
+  const n = workers.nowWords(s);
+  return n && w ? { ...w, now: n } : w;
 }
 
 function age(now, iso) {
@@ -1570,6 +1581,8 @@ async function tick() {
     ev = { all: evAll, paneOnly, bySurface, claimed, live, cmuxOk: driven && cmuxOk, tabs: otherTabs };
     // A Move here that waited for a turn to end (moveSession).
     if (moves.size) runMoves();
+    // Workers on cards (server/workers.mjs): their status, their permission requests as cards, before the projects read them.
+    try { await workers.poll(); } catch (e) { console.error('workers:', e.message); }
     tp.mark('outside alive');
     await refreshOutsideAlive(evAll);
     tp.mark('markers');
@@ -3507,7 +3520,8 @@ function withdrawAnswered(projects) {
   };
   const now = Date.now();
   for (const [id, at] of withdrawing) if (now - at > 10 * 60000) withdrawing.delete(id);
-  for (const { cp, session } of terminalanswer.answeredInTerminal(checkpoints.list(), sessionOf)) {
+  // A worker's own request (server/workers.mjs) is the worker's to withdraw: never by the person's words in its chat.
+  for (const { cp, session } of terminalanswer.answeredInTerminal(checkpoints.list().filter((c) => c.daemon !== checkpoints.HUB_HELD), sessionOf)) {
     const tried = withdrawing.get(cp.id);
     if (tried && now - tried < 60000) continue;
     withdrawing.set(cp.id, now);
@@ -3942,6 +3956,23 @@ function assistantOf(projectId, surfaceId, raw) {
 // Who types the person's own words into a session (sendMessage's `by`).
 const PERSON_WORDS = new Set(['composer', 'phone', 'desk']);
 async function sendMessage({ projectId, surfaceId, text, paths, choice, prefill = false, by = null }) {
+  // A worker on cards (server/workers.mjs deliver): its words go through its stream, never typed into its pane.
+  if (workers.byPane(surfaceId)) {
+    if (choice != null || prefill) { const w = workers.byPane(surfaceId); const st = workers.statusOf(w); if (st && st.drive === 'cards') return { ok: false, status: 409, error: 'It runs on cards: there is no menu in its pane to pick from. Write to it instead.' }; }
+    else {
+      const msg = withPaths(text, paths);
+      if (!msg) return { ok: false, status: 400, error: 'Type something or add a file first.' };
+      const r = await workers.deliver(surfaceId, msg, { by });
+      if (r) {
+        if (r.ok) {
+          if (PERSON_WORDS.has(by) && !isHubLine(msg) && sessionnext.drop(surfaceId)) console.log(`desk: ${surfaceId}'s next step done with, the person wrote to it`);
+          console.log(`workers: ${by || 'a line'} sent to ${surfaceId} through its stream (${r.delivered})`);
+          wantTick = true;
+        }
+        return r;
+      }
+    }
+  }
   const at = await sessionTab(projectId, surfaceId, by);
   if (!at.ok) return at;
   const { project, tab, where } = at;
@@ -4802,6 +4833,93 @@ async function planWrite(req, res, p) {
   } catch (e) { return fail(e); }
 }
 
+// ------------------------------------------------------------ workers on cards
+// server/workers.mjs (docs/WORKERS.md, phase 3 step 1): a piece of work's
+// worker on Claude Code's stream-json, started only by the person's
+// `ravenry work start --stream <work>`; Open in terminal and Back to cards.
+//   POST /api/workers/start     { work }: its id, or words of its title
+//   POST /api/workers/takeover  { work } or { surfaceId }
+//   POST /api/workers/handback  { work } or { surfaceId }
+async function workersWrite(req, res, p) {
+  let body;
+  try { body = await jsonBody(req, 1e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  const b = body && typeof body === 'object' ? body : {};
+  const act = p === '/api/workers/takeover' ? 'takeover' : p === '/api/workers/handback' ? 'handback' : null;
+  try {
+    if (p === '/api/workers/start') return await workerStart(res, b);
+    if (!act) return sendJson(res, 404, { error: 'unknown' });
+    const rec = b.work ? workers.byWork(String(b.work)) : b.surfaceId ? workers.byPane(String(b.surfaceId)) : null;
+    if (!rec || rec.endedAt) return sendJson(res, 404, { error: 'That piece of work has no worker on cards.' });
+    const r = act === 'takeover' ? await workers.takeover(rec) : await workers.handback(rec);
+    console.log(`workers: "${rec.title}": ${act === 'takeover' ? 'Open in terminal' : 'Back to cards'} (${req.mcPhone ? 'phone' : 'board'})${r.ok ? '' : `, refused: ${r.error}`}`);
+    wantTick = true; setTimeout(tick, 30);
+    return sendJson(res, r.ok ? 200 : r.status || 500, r.ok ? { ok: true, worker: rec.id, ...(r.already ? { already: true } : {}) } : { error: r.error });
+  } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
+}
+
+// The person's own claude for a worker: a test's stand-in, else the one their terminal finds (never a bundled one).
+function workerClaude() {
+  if (process.env.RAVENRY_WORKER_CLAUDE) return process.env.RAVENRY_WORKER_CLAUDE;
+  return binpath.findIn('claude', { skip: (x) => /\/cmux-cli-shims(\/|$)/.test(x) }) || null;
+}
+
+async function workerStart(res, b) {
+  const want = String(b.work || '').trim();
+  if (!want) return sendJson(res, 400, { error: 'Name the piece of work: its id, or words of its title.' });
+  const open = (snapshot.works || []).filter((x) => x.state !== 'accepted');
+  const said = (xs) => xs.map((x) => `"${x.title}" (${x.id})`).join(', ');
+  let w = open.find((x) => x.id === want) || null;
+  if (!w) {
+    const low = want.toLowerCase();
+    const m = open.filter((x) => String(x.title || '').toLowerCase().includes(low));
+    if (m.length > 1) return sendJson(res, 409, { error: `${m.length} pieces of work match "${want}": ${said(m)}. Give its id.` });
+    w = m[0] || null;
+  }
+  if (!w) return sendJson(res, 404, { error: `No open piece of work matches "${want}".${open.length ? ` Open: ${said(open)}.` : ' None is open.'}` });
+  if ((w.sessions || []).some((x) => x.live && x.mine)) return sendJson(res, 409, { error: `"${w.title}" has a session running already. A worker on cards starts only for a piece of work with none.` });
+  const at = works.where(w.id);
+  const project = findProject((at && at.projectId) || w.project);
+  if (!project) return sendJson(res, 404, { error: 'Its project is no longer on the board.' });
+  if (project.machine) return sendJson(res, 409, { error: `It is on ${project.machine}: a worker on cards runs on this Mac only for now.` });
+  const { file } = planBrief(project);
+  const brief = file ? readBrief(file) : null;
+  const o = brief && brief.plan.find((x) => x.plan && works.idOf(file, x) === w.id);
+  if (!o) return sendJson(res, 409, { error: 'Its plan is no longer in the brief.' });
+  const bin = workerClaude();
+  if (!bin) return sendJson(res, 409, { error: 'Claude Code is not installed on this Mac, so a worker on cards has nothing to run.' });
+  // Where it works: its own worktree when it has one, else a new one as New work makes (docs/CHECKER.md section 7),
+  // else the project's folder.
+  let cwd = project.folder;
+  let made = null;
+  const own = works.ownWorktree(w.id);
+  const ownFolder = own && (own.folder || (w.worktree && w.worktree.folder));
+  if (ownFolder && fs.existsSync(ownFolder)) cwd = ownFolder;
+  else {
+    const tree = await workTree(project);
+    if (tree) {
+      made = await worktrees.create(project.folder, { name: o.title });
+      if (!made.ok) return sendJson(res, made.status || 409, { error: made.error });
+      cwd = made.cwd;
+    }
+  }
+  if (talk.fromTalk(o)) planrun.writeTalkStart(file, o.title);
+  const refs = o.refs || [];
+  const prompt = made ? `${workTreePrompt(project, file, o.title, refs)} ${sessionstart.worktreeNote({ branch: made.branch, folder: made.folder, brief: registry.briefPath(project) })}`
+    : ownFolder && cwd === ownFolder ? workTreePrompt(project, file, o.title, refs) : planrun.startPrompt(project, file, o.title, refs);
+  const PATH = assistantPath(path.basename(bin)) || assistantPath('claude');
+  const r = await workers.start({ work: w.id, project: project.id, projectName: project.name, title: o.title, cwd, prompt, bin, env: PATH ? { PATH } : null });
+  if (!r.ok) { if (made) await worktrees.removeTree(made, { force: true }); return sendJson(res, r.status || 500, { error: r.error }); }
+  works.attach(w.id, { surfaceId: r.surfaceId, sessionId: r.session, how: 'start' });
+  if (made) {
+    worktrees.remember(made, { surfaceId: r.surfaceId, pane: r.pane, projectId: project.id });
+    works.setWorktree(w.id, r.surfaceId);
+    worktrees.tag(r.surfaceId, { work: w.id });
+  }
+  console.log(`workers: "${o.title}" in ${project.name} starts on cards in pane ${r.pane}${made ? `, in its own worktree ${made.folder}` : ''}`);
+  wantTick = true; setTimeout(tick, 30);
+  return sendJson(res, 200, { ok: true, worker: r.id, work: w.id, title: o.title, project: project.name, pane: r.pane, surfaceId: r.surfaceId, session: r.session, cwd });
+}
+
 // ------------------------------------------------------------ the checker
 // server/checker.mjs (docs/CHECKER.md step 3): its ways into the board, and
 // its turn beside each tick.
@@ -4816,6 +4934,19 @@ checker.init({
   attach: (id, x) => works.attach(id, x),
   // One line typed into the worker's live session (the composer's way in).
   tell: (id, text) => tellWorker(id, text),
+});
+// Workers on cards (server/workers.mjs, docs/WORKERS.md step 1): their panes, labels, alerts.
+workers.init({
+  openPane: (o) => rdOpenTab(o),
+  labelPane: async (sf, labels) => paneRequest(sf, 'pane.update', { labels }),
+  onChange: () => { wantTick = true; setTimeout(tick, 30); },
+  // A worker's request alerts as a card that opened does: the phone, the Mac's notification, the app's alert with its answers.
+  alert: (cp, rec) => {
+    if (!cp) return;
+    const tab = cp.pane ? term.tabIdFor('ravenry', cp.pane) : null;
+    const p = (tab && snapshot && snapshot.projects ? snapshot.projects.find((x) => x.sessions.some((y) => y.surfaceId === tab)) : null) || (rec && rec.project ? (snapshot.projects || []).find((x) => x.id === rec.project) || findProject(rec.project) : null);
+    alerts.checkpointAlert(cp, { project: p || null, machine: null, boardUrl: boardUrl() });
+  },
 });
 sendback.init({
   tell: (id, text) => tellWorker(id, text),
@@ -5462,9 +5593,9 @@ async function deskWrite(req, res, p) {
     if (choice == null && !text && !paths.paths.length) return sendJson(res, 400, { error: 'Type something first.' });
     const r = await sendMessage({ projectId: snapP.id, surfaceId: s.surfaceId, text, paths: paths.paths, choice, by });
     if (!r.ok) return sendJson(res, r.status || 500, { error: r.error });
-    console.log(`desk: ${choice != null ? `option ${choice}` : 'a reply'} typed into ${s.surfaceId} of ${snapP.name} (${by}, ${r.delivered})`);
+    console.log(`desk: ${choice != null ? `option ${choice}` : 'a reply'} ${r.via === 'stream' ? 'sent through the stream of' : 'typed into'} ${s.surfaceId} of ${snapP.name} (${by}, ${r.delivered})`);
     setTimeout(tick, 200);
-    return sendJson(res, 200, { ok: true, delivered: r.delivered, sent: r.sent });
+    return sendJson(res, 200, { ok: true, delivered: r.delivered, sent: r.sent, ...(r.via ? { via: r.via } : {}) });
   }
   if (p === '/api/desk/draft-checks') {
     if (body.act === 'stop') {
@@ -6321,6 +6452,7 @@ async function handleRequest(req, res) {
       if (p.startsWith('/api/talk/')) return talkWrite(req, res, p);
       if (p === '/api/works/proof') return worksProof(req, res);
       if (p.startsWith('/api/works/')) return worksWrite(req, res, p);
+      if (p.startsWith('/api/workers/')) return workersWrite(req, res, p);
       if (p === '/api/desk/checks') return deskChecks(req, res);
       if (p === '/api/desk/next') return deskNext(req, res);
       if (p.startsWith('/api/desk/')) return deskWrite(req, res, p);
@@ -6435,7 +6567,8 @@ async function handleRequest(req, res) {
         let body = null;
         try { body = JSON.parse((await readBody(req, 64 * 1024)).toString('utf8') || '{}'); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
         const by = typeof body.by === 'string' && body.by ? body.by : req.mcPhone ? 'phone' : 'desktop';
-        const r = await checkpoints.answer({ ...body, by }, term.ravenryAnswer);
+        // A worker's own request (server/workers.mjs) is held by the hub and answered to its worker; any other, at its daemon.
+        const r = await checkpoints.answer({ ...body, by }, (daemon, params) => (daemon === checkpoints.HUB_HELD ? workers.answer(params) : term.ravenryAnswer(daemon, params)));
         body = null;
         if (r.ok) { wantTick = true; setTimeout(tick, 30); }
         return sendJson(res, r.ok ? 200 : r.status || 500, r.ok ? { ok: true, checkpoint: (({ daemon: _d, ...c }) => cpWords(withPageRun(c)))(r.checkpoint) } : { error: r.error });

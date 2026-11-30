@@ -15,7 +15,7 @@ export const KINDS = { question: 'Asked you a question', handback: 'Handed back'
 export const PROGRAM_KINDS = { auth: 'Needs you to sign in', permission: 'Waiting for permission', question: 'Asked you a question', other: 'Waits for you' };
 
 // What a checkpoint asks, for the channels and the Mac's notifications.
-export const CHECKPOINT_KINDS = { ask: 'Asks you something', approve: 'Wants to run a command', secret: 'Needs you to type a secret', drive: 'Wants to type into another tab', pick: 'Wants you to pick a variant' };
+export const CHECKPOINT_KINDS = { ask: 'Asks you something', approve: 'Wants to run a command', secret: 'Needs you to type a secret', drive: 'Wants to type into another tab', pick: 'Wants you to pick a variant', permission: 'Asks to run something' };
 
 // What a drive asks to do to a tab (its drive.action; absent: type).
 export const DRIVE_ACTIONS = { input: 'Wants to type into another tab', close: 'Wants to close another tab', restart: 'Wants to restart another tab', override: 'Wants to change how another tab runs' };

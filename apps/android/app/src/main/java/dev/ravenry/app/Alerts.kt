@@ -191,7 +191,7 @@ object Actions {
             }
             id.startsWith("choice:") -> { val i = id.substring(7).toIntOrNull(); if (cp == null || i == null) null else answer(cp, "\"choice\":$i") }
             id == "run" -> if (cp == null) null else ActionCall.Run(answer(cp, "\"approve\":true"))
-            id == "allow:once" || id == "allow:session" -> if (cp == null || a.kind != "drive") null else ActionCall.Run(answer(cp, "\"approve\":true,\"allow\":${q(id.substring(6))}"))
+            id == "allow:once" || id == "allow:session" -> if (cp == null || (a.kind != "drive" && a.kind != "permission")) null else ActionCall.Run(answer(cp, "\"approve\":true,\"allow\":${q(id.substring(6))}"))
             id.startsWith("pick:") -> {
                 val i = id.substring(5).toIntOrNull()
                 val v = if (i == null) null else a.variants.getOrNull(i)
