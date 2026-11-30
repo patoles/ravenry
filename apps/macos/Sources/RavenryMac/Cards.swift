@@ -889,14 +889,7 @@ final class CheckpointCard: Box {
     // MARK: after
 
     private func afterRows() -> [NSView?] {
-        var a = w["after"] as? [String: Any] ?? [:]
-        // A pick answered in words instead of a picture: its words large, as an ask's own words are ("Answered"); the
-        // hub's words for a pick say "Picked" with no label for it.
-        if kind == "pick", let ans = cp["answer"] as? [String: Any], ans["pick"] == nil || ans["pick"] is NSNull, let said = ans["text"] as? String, !said.isEmpty {
-            a["head"] = "Answered"
-            a["big"] = said
-            a["text"] = (a["text"] as? String ?? "You answered {where}.").replacingOccurrences(of: "You picked", with: "You answered")
-        }
+        let a = w["after"] as? [String: Any] ?? [:]
         let ok = a["ok"] as? Bool ?? false
         return [hstack([Icon(ok ? "done" : "ended", ok ? "ok" : "tx2", size: 14), label(cpFill(a["head"] as? String ?? "", w), Fonts.pt(12, Fonts.w650), ok ? "ok" : "tx2"), spring(),
                         label(When.clock(a["at"] as? String), Fonts.pt(12, .medium), "tx3")], spacing: 7),

@@ -378,6 +378,8 @@ export function afterOf(cp) {
   }
   if (k === 'pick') {
     const pk = a && a.pick;
+    // Answered in words instead of a variant (a pick's text): said as an ask's own words are.
+    if (!pk && a && a.text != null) return { ...base, ok: true, head: 'Answered', small: head0, big: a.text, text: `You answered {where}.${untold ? ` ${untold}` : ''}` };
     return { ...base, ok: true, head: 'Picked', small: head0, big: pk && pk.label ? `${pk.label}${pk.note ? `, with a note: "${pk.note}"` : ''}` : null, text: `You picked {where}.${untold ? ` ${untold}` : ''}` };
   }
   return { ...base, ok: true, head: 'Answered', small: head0, text: 'You answered {where}.' };

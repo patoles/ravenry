@@ -175,6 +175,9 @@ is('mark labels', ['ask', 'approve', 'secret', 'pick', 'drive', 'review'].map(ma
     { letter: 'C', name: 'Half. The slope', says: null },
   ]);
   is('picked, with a note', said({ ...pick, state: 'answered', closed_at: at(0), answer: { pick: { label: 'B', note: 'less' }, by: 'phone', at: at(0) } }).a.big, 'B, with a note: "less"');
+  // Answered in words instead of a variant: the ask's wording, the words large.
+  const inWords = said({ ...pick, state: 'answered', closed_at: at(0), answer: { text: 'Neither, keep it level', by: 'desktop', at: at(0) } }).a;
+  is('a pick answered in words, here', [inWords.head, inWords.big, inWords.text, inWords.small], ['Answered', 'Neither, keep it level', 'You answered here.', 'Which tilt reads best?']);
 }
 
 // ------------------------------------------------ the phone's top label and checks
