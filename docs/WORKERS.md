@@ -720,6 +720,124 @@ session started as a TUI. A live run of a whole worker on the person's
 Codex through Ravenry's pane (the recordings drove the same app-server
 directly; the board tests use the stand-in).
 
+## Step 5, as built (2026-11-30)
+
+What step 5 is now, where it differs from the plan above, and why. The
+pictures: card A, permission A, steer A and trace A, the same as Claude
+Code's and Codex's, with each assistant's own words and only what it offers.
+
+- **Recorded first, live, with the person's own CLIs** (OpenCode 1.19.6 and
+  Antigravity CLI 1.5.20, on this Mac, short turns): OpenCode on a server of
+  its own with its config, data and state in scratch folders (no plugin of
+  the person's, no credential: its free model needs none), Antigravity CLI
+  with its files in a scratch `--gemini-dir` (so the person's hook groups
+  never ran; its Google login is the person's, found by the CLI itself in
+  the keychain, never read by Ravenry). Cleaned (ids and times as
+  placeholders) into `hub/tools/fixtures/workers/opencode-run*.jsonl` and
+  `antigravity-run*.jsonl`. Two measurements differ from the plan above:
+  - **OpenCode steers.** Words sent with `prompt_async` while a bash call
+    ran were read after that call, in the same run (its reply took them, no
+    idle between), so OpenCode gets Steer, as Claude Code does.
+  - **Antigravity CLI steers too.** A second `session/prompt` while one ran
+    was taken in: the first prompt was answered `end_turn` at once, the call
+    in flight went on, and the second's reply took both. So it gets Steer,
+    and its turn ends when no prompt is open any more. Stop and say this is
+    offered on all four, as planned.
+  - Antigravity CLI offers only Allow (`allow_once`) and Deny
+    (`reject_once`), for a command, a file written and a file edited alike:
+    no "always", so its card has no session row. A Deny ends its turn.
+  - OpenCode's `always` covers the patterns its request names (`echo *`;
+    `*` for edits) and holds for that server only (a new server asked
+    again); its `reject` takes the person's words in its own `message`
+    field, and its turn goes on.
+  - Antigravity CLI's own question (`ask_question`) comes as an ACP
+    `elicitation/create` form when the client declares elicitation: one
+    property per question, its options as `oneOf` (`const`, `title`), its
+    own words in a `<key>_other` property.
+- **OpenCode** (`hub/server/workeropencode.mjs`, in the same runner:
+  `workerrun.mjs --assistant opencode`): the person's own `opencode serve
+  --port <a free one> --hostname 127.0.0.1`, one per worker, never a server
+  of the person's (OpenCode's own pick would take 4096, its default), with a
+  password of its own (`OPENCODE_SERVER_PASSWORD`, in the runner's memory
+  and its children only; every request carries it). A session made with
+  `POST /session`, or the worker's own on a new server (its store is
+  OpenCode's); the person's words as `prompt_async`; its events (`GET
+  /event`) into the same trace.jsonl, status.json and pane log. Its
+  permissions are the permission card A ("OpenCode asks", Bash or Edit in
+  its folder, the command or the file with its lines): Allow once (`once`),
+  "Allow `echo *` for this session" or "Allow its edits for this session"
+  (`always`, what it covers from its own patterns; kept by the runner, so a
+  new server is answered the same without a card), no Edit, Refuse
+  (`reject`, the person's reason in its `message`). Its questions (its
+  question tool) are ask cards one at a time, the answers back together in
+  its questions' order; not answered is its `reject` (its turn ends), the
+  person's words then as the next turn. Stop is `abort`. Its model by its
+  own name ("DeepSeek V4.1 Flash Free") and its window from its providers'
+  list, read at its start.
+- **Antigravity CLI** (`hub/server/workeracp.mjs`, `--assistant
+  antigravity`): the person's own `agy acp`, one per worker: `initialize`
+  (elicitation declared; no file system or terminal of the client's),
+  `session/new` in its folder or `session/load` of its conversation (the
+  replay is never written down again), `session/prompt`, its updates into
+  the same files. Its permissions are the permission card A ("Antigravity
+  CLI asks", Run command or Write file in its folder): Allow once and Refuse,
+  the options it sent, back by option id; a reason goes as its next turn. An
+  "always" option, when an ACP assistant sends one, is the session row.
+  Its questions are ask cards, back as one form (an option as its value,
+  words in its "other" field). Stop is `session/cancel`, and a request open
+  then is answered cancelled. Its model by its own name ("Gemini 4
+  Hydrogen", its model option, as its terminal's footer says it) and its
+  context from `usage_update`. `ACP_CLIS` holds each ACP CLI's words, so an
+  assistant added later that speaks ACP is one entry.
+- **Open in terminal**: OpenCode's server stays and `opencode attach <its
+  server> --session <id> --dir <folder>` runs in the same pane with its
+  password, so what was allowed for the session holds there; Back to cards
+  is the same server, its events again (a permission or a question asked
+  meanwhile comes back as a card). Antigravity CLI: `session/close`, its
+  process ends, `agy --conversation <id>` in the same pane; Back to cards is
+  `session/load` on a new `agy acp`.
+- **On the board without hooks.** A session reached the board from its
+  hooks' events; neither Ravenry's OpenCode plugin nor its Antigravity hook
+  group is installed on the person's Mac. The hub now tells itself a
+  worker's session as soon as its runner names it (`workers.tellBoard`: its
+  SessionStart in its pane, as its hook would say it), for every assistant.
+  Ravenry's OpenCode plugin, where installed, stands down on a permission
+  inside a worker's server (`RAVENRY_TRANSPORT=stream`): its runner holds
+  it.
+- **The setting** "OpenCode workers run on cards" and "Antigravity CLI
+  workers run on cards" (`workerCards.opencode`, `workerCards.antigravity`),
+  under Codex's on the Mac (Settings, Hand-off, New sessions) and the phone
+  (Settings, Assistant), off until the person turns it on, "not installed on
+  this Mac" when absent. `POST /api/workers/start` takes them.
+- **The calls page's head** keeps its cards chip whole: a long model name
+  gives way with an ellipsis (it cut the chip at 412).
+- **Tests:** `hub/tools/worker-opencode-test.mjs` and
+  `worker-antigravity-test.mjs` (the recorded runs replayed through each
+  transport, then the board with the stand-ins `hub/tools/fake-opencode.mjs`
+  and `fake-agy.mjs`, which offer only what the real ones offered: every
+  line kind delivered, the cards, Steer, Stop, Stop and say this, the Trace,
+  Open in terminal and Back to cards, the setting),
+  `apps/phone/tools/worker-more-web-check.mjs`, `apps/macos/scripts/
+  workercheck.mjs --opencode` and `--antigravity` (`--screen
+  workers-opencode`, `workers-antigravity`).
+
+Not run live: a whole worker through Ravenry's pane on the person's own
+OpenCode and agy (the recordings drove the same servers directly; the board
+tests use the stand-ins), `opencode attach` and `agy --conversation` on a
+conversation made over ACP (the stand-ins' terminals stand in; the
+conversation's id is its file's name in Antigravity CLI's store, measured).
+Found on this Mac: the person's cmux hook group in `~/.gemini/config/
+hooks.json` refuses every Antigravity CLI tool outside cmux (its PreToolUse
+answers `{}`, measured in the research run), so an Antigravity CLI worker
+in a Ravenry pane meets that refusal until the group allows it there;
+Ravenry does not touch another tool's group.
+
+Left for step 6 and later: failure handling (the tested versions with
+OpenCode's `/doc` and ACP's `protocolVersion`, the stuck watchdog, the usage
+window as a call, the sign-in calls, the stream-changed fallback); Codex's
+MCP form requests; Move to cards for a session started as a TUI; OpenCode's
+other permissions (web fetch, outside its folder) seen live.
+
 ## Files
 
 - `hub/server/workerrun.mjs` (new): the runner, one transport module per
