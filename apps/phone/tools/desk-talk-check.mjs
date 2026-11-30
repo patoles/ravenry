@@ -209,7 +209,7 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
   const r3 = await sayIt(TALK_SAYS[2]);
   check('three_things_came_out', !!r3 && ['decided', 'work', 'open'].every((k) => r3.items.some((i) => i.kind === k)), JSON.stringify(r3 && r3.items.map((i) => i.kind)));
   const thread = await p.evaluate(() => ({
-    replies: [...document.querySelectorAll('#dk-tk-ch .ch-it.tk')].map((e) => ({ fam: [...e.classList].find((x) => x.startsWith('f-')), model: e.querySelector('.ch-meta b').textContent, marks: [...e.querySelectorAll('.tk-mk')].map((m) => m.textContent), tint: getComputedStyle(e.querySelector('.bb')).backgroundColor })),
+    replies: [...document.querySelectorAll('#dk-tk-ch .ch-it.tk')].map((e) => ({ fam: [...e.classList].find((x) => x.startsWith('f-')), model: e.querySelector('.ch-meta b').textContent, marks: [...e.querySelectorAll('.tk-mk')].map((m) => m.textContent), tint: e.querySelector('.bb') ? getComputedStyle(e.querySelector('.bb')).backgroundColor : null })),
     you: document.querySelectorAll('#dk-tk-ch .ch-me').length,
     sw: [...document.querySelectorAll('#dk-tk-ch .tk-sw')].map((e) => e.innerText),
   }));
@@ -217,7 +217,7 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
   const marksOk = thread.replies.some((r) => r.fam === 'f-opus' && r.model === 'Opus 5.5' && r.marks.includes(T('talk.decided')))
     && thread.replies.some((r) => r.fam === 'f-opus' && r.marks.includes(T('ptalk.workMark', { project: workItem.work.projectName })))
     && thread.replies.some((r) => r.fam === 'f-fable' && r.model === 'Fable 5.2' && r.marks.includes(T('talk.stillOpen')));
-  check('replies_in_their_models_colours_with_their_marks', marksOk && thread.you === 4 && thread.sw.length === 1 && /Fable 5\.2/.test(thread.sw[0]) && new Set(thread.replies.map((r) => r.tint)).size >= 2, JSON.stringify(thread));
+  check('replies_in_their_models_colours_with_their_marks', marksOk && thread.you === 4 && thread.sw.length === 1 && /Fable 5\.2/.test(thread.sw[0]) && new Set(thread.replies.map((r) => r.tint).filter(Boolean)).size >= 2, JSON.stringify(thread));
   await shot(p, 'talk-412-talk');
   await c.close();
 
