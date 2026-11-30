@@ -197,6 +197,7 @@
   "panel.handOffQueued": "Hand-off queued",
   "panel.handOffQueuedTip": "Asked for. It hands off at its next stop. Send it any message to get there sooner.",
   "panel.reasonEvents": "From hook events: {why}",
+  "panel.reasonStream": "From its stream: {why}",
   "panel.reasonScreen": "Read from the screen: {why}",
   "panel.reasonGate": "From the plan: step {n} is a gate, \"{text}\"",
   "panel.reasonGateFile": "From the plan: step {n} is a gate marked passed in the file, not by you",

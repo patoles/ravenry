@@ -28,7 +28,9 @@ func stateReason(_ p: HubProject, _ s: HubSession) -> String? {
     let reasons = (s.raw["reasons"] as? [Any] ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
     guard !reasons.isEmpty else { return nil }
     let why = reasons.joined(separator: "; ")
-    return (s.raw["source"] as? String) == "events" ? t("panel.reasonEvents", ["why": why]) : t("panel.reasonScreen", ["why": why])
+    // A worker on cards (docs/WORKERS.md): its stream says its state.
+    let src = s.raw["source"] as? String
+    return src == "events" ? t("panel.reasonEvents", ["why": why]) : src == "stream" ? t("panel.reasonStream", ["why": why]) : t("panel.reasonScreen", ["why": why])
 }
 
 /// The reason's line, small, under the state line.

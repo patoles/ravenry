@@ -989,7 +989,7 @@ ${openButton(p, s)}`);
   else statusLine = 'Idle' + (since ? ', last touched ' + rel(since) + ' ago' : '');
   // The reason line names where the state came from: Ravenry's hook
   // events first, the screen when a session has none (docs/STATE-RULES.md).
-  const SOURCE = { events: 'From hook events', screen: 'Read from the screen', program: 'From the program', shell: 'From the shell' };
+  const SOURCE = { events: 'From hook events', stream: 'From its stream', screen: 'Read from the screen', program: 'From the program', shell: 'From the shell' };
   const gateHere = !!(p.planGate && p.plan && (!s || s.surfaceId === p.primary));
   const why = gateHere ? p.planGate.fileOnly === 'removed' ? 'From the plan: a gate you set was taken out of the file, not by you' : `From the plan: step ${p.planGate.n} is ${p.planGate.fileOnly ? 'a gate marked passed in the file, not by you' : p.planGate.unforeseen ? 'not in the plan, so it stopped to ask' : `a gate, "${p.planGate.text.charAt(0).toLowerCase() + p.planGate.text.slice(1)}"`}`
     : s ? `${SOURCE[s.source] || SOURCE.screen}: ${s.reasons.join('; ')}` : `No ${projWho(p)} session in this project`;
