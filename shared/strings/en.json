@@ -1927,7 +1927,7 @@
   "ptrace.asked": "Asked: {what}",
   "ptrace.steered": "You steered: \"{words}\"",
   "ptrace.youAllowed": "you allowed",
-  "ptrace.youAllowedSession": "you allowed it for this session",
+  "ptrace.youAllowedSession": "you allowed all session",
   "ptrace.youAllowedEdited": "you allowed it edited",
   "ptrace.youRefused": "you refused",
   "ptrace.youAnswered": "you answered {answer}",

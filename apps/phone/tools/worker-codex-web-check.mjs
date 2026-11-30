@@ -8,9 +8,14 @@
 //
 //   - its command's approval: the permission card A, "Codex asks" in purple,
 //     "Chord detection · Codex", "Shell · in …/Projects/chord-lab", the
-//     command, Allow once, Allow `the command` for this session, no Edit,
-//     Refuse, the reason box, "Its own request. Codex runs it itself";
-//     Allow once tapped reaches Codex (accept);
+//     command, Allow once, no "for this session" (no command approval
+//     recorded from Codex offers it), no Edit, Refuse, the reason box, "Its
+//     own request. Codex runs it itself"; Allow once tapped reaches Codex
+//     (accept);
+//   - its file change's approval: "File change · in …/Projects/chord-lab ·
+//     +1 −0" over the file, Allow once, Allow its file changes for this
+//     session, Refuse; the session row tapped reaches Codex
+//     (acceptForSession);
 //   - its question (requestUserInput): the ask card, Question 1 of 2, each
 //     option with what it means; an option tapped, then words; both go back
 //     to Codex together, by question id;
@@ -103,9 +108,9 @@ try {
   check('codex_permission_card_shown', !!card, B.log().slice(-800));
   const cardText = await p.evaluate(() => { const k = document.querySelector('#dk .dk-card .kd.perm'); const a = k && k.closest('.dk-card'); return a ? a.innerText : ''; });
   check('codex_permission_card_words', /Codex asks/.test(cardText) && /Chord detection · Codex/.test(cardText) && /Shell · in …\/Projects\/chord-lab/.test(cardText) && /echo ravenry-probe > probe\.txt/.test(cardText)
-    && /Allow once/.test(cardText) && /Allow echo ravenry-probe > probe\.txt for this session/.test(cardText) && !/Edit, then allow/.test(cardText) && /Refuse/.test(cardText) && /Its own request\. Codex runs it itself, as in its terminal; Ravenry runs nothing\./.test(cardText), cardText);
+    && /Allow once/.test(cardText) && !/for this session/.test(cardText) && !/Edit, then allow/.test(cardText) && /Refuse/.test(cardText) && /Its own request\. Codex runs it itself, as in its terminal; Ravenry runs nothing\./.test(cardText), cardText);
   const look = await p.evaluate(() => { const k = document.querySelector('#dk .dk-card .kd.perm'); const a = k.closest('.dk-card'); const ph = a.querySelector('[data-dk-form="perm-refuse"] textarea'); return { lead: getComputedStyle(k).color, once: getComputedStyle(a.querySelector('[data-dk="perm-once"]')).backgroundColor, ph: ph ? ph.placeholder : '', edit: !!a.querySelector('[data-dk="perm-edit"]') }; });
-  check('codex_permission_card_look', look.lead === 'rgb(191, 90, 242)' && look.once === 'rgb(10, 132, 255)' && look.ph === 'Or refuse with a reason' && !look.edit, JSON.stringify(look));
+  check('codex_permission_card_look', look.lead === 'rgb(191, 90, 242)' && look.once === 'rgb(10, 132, 255)' && look.ph === 'Or refuse with a reason' && !look.edit && !(await p.$('#dk .dk-card [data-dk="perm-session"]')), JSON.stringify(look));
   check('codex_permission_card_nothing_cut_412', (await cut()).length === 0, (await cut()).join(' | '));
   await shot('phone-codex-permission-card-412.png', '#dk .dk-card:has(.kd.perm)');
   const n0 = posts.length;
@@ -114,6 +119,20 @@ try {
   const accepted = await until(() => clog().find((x) => x.got && x.got.result && x.got.result.decision === 'accept'), 10000);
   const ranIt = await until(() => clog().find((x) => x.ran === 'echo ravenry-probe > probe.txt'), 10000);
   check('codex_allow_once_tapped_reaches_codex', !!posted && !!accepted && !!ranIt && fs.readFileSync(path.join(B.proj, 'probe.txt'), 'utf8').trim() === 'ravenry-probe', JSON.stringify(posted));
+
+  // ------------------------------------------------------------ its file change
+  await idle();
+  await B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'edit notes' });
+  const fSel = '#dk .dk-card:has([data-dk="perm-session"])';
+  const fCard = await until(() => p.$(fSel), 15000);
+  const fText = fCard ? await p.evaluate((q) => document.querySelector(q).innerText, fSel) : '';
+  check('codex_file_change_card_words', !!fCard && /Codex asks/.test(fText) && /Write notes\.txt/.test(fText) && /File change · in …\/Projects\/chord-lab · \+1 \u22120/.test(fText) && /notes\.txt/.test(fText) && /Allow once/.test(fText) && /Allow its file changes for this session/.test(fText) && /It stops asking for file changes until this work ends/.test(fText) && /Refuse/.test(fText) && !/Edit, then allow/.test(fText), fText);
+  check('codex_file_change_card_nothing_cut_412', (await cut()).length === 0, (await cut()).join(' | '));
+  await shot('phone-codex-filechange-card-412.png', fSel);
+  await p.tap(`${fSel} [data-dk="perm-session"]`);
+  const forSession = await until(() => clog().find((x) => x.got && x.got.result && x.got.result.decision === 'acceptForSession'), 10000);
+  const wroteIt = await until(() => fs.existsSync(path.join(B.proj, 'notes.txt')), 10000);
+  check('codex_file_change_session_tapped_reaches_codex', !!forSession && !!wroteIt);
 
   // ------------------------------------------------------------ its question
   await idle();

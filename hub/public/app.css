@@ -1742,7 +1742,9 @@ body.iph-on{overflow:hidden}
 .dk-tr .d.you{background:var(--you)}
 /* Its end (the foot's links) --dk-end over the bottom bar, less the 6 px their 32 px row already holds under their
    words; a Trace shorter than the screen keeps its steps at the foot. */
-.tr-scroll{padding:12px 12px calc(var(--dk-end) - 6px);display:flex;flex-direction:column;justify-content:flex-end;flex:1 0 auto;gap:12px;min-width:0}
+.tr-scroll{padding:12px 12px calc(var(--dk-end) - 6px);display:flex;flex-direction:column;justify-content:flex-start;flex:1 0 auto;gap:12px;min-width:0}
+/* A short page's calls start under its head; its foot (Open in terminal, Say something) stays over the bottom bar. */
+.tr-scroll>.tr-foot{margin-top:auto}
 .tr-you .bb,.tr-end .bb{background:var(--card);border-radius:12px;padding:10px 12px;font-size:14.5px;line-height:1.4;margin-top:4px;overflow-wrap:anywhere}
 .tr-you .bb{background:color-mix(in srgb,var(--you) 16%,var(--sheet));white-space:pre-wrap}
 .tr-end .bb > :last-child{margin-bottom:0}
