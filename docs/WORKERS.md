@@ -3,8 +3,8 @@
 The person's direction, verbatim: "Phase 3: workers on print mode or ACP".
 docs/DIRECTION.md in the ravenry repo, phase 3: "Workers on a structured
 transport (print mode, ACP) beside the PTY, instead of typing into the TUI."
-And from the same doc: "Simon's daily flow must keep working at every
-commit."
+And from the same doc: the person's daily flow must keep working at
+every commit.
 
 Measure: the person uses it daily. Every call a worker raises is answerable
 in place on the Mac and the phone, the terminal stays one click away, and
@@ -94,7 +94,7 @@ second resumed the same session and was interrupted mid-reply.
   speaks it (the registry gets a `transport` field), not for the two that
   have a richer native one.
 
-**Billing, the rule (Simon decided 2026-11-30: "Same as today: your claude, your login").** Every worker runs the person's own unmodified
+**Billing, the rule (the person decided 2026-11-30: "Same as today: your claude, your login").** Every worker runs the person's own unmodified
 assistant binary, signed in by the person through that assistant's own flow,
 exactly as the TUI does today. Ravenry never reads, stores or passes a
 credential, never uses `--bare`, never sets an API key, and never bundles an
