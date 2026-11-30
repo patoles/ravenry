@@ -3475,7 +3475,11 @@ function checkpointsView(projects) {
     // The video each variant plays (a video, a page that holds one): its URL.
     // Its type (videoType: a client that cannot decode it shows a still that says so).
     if (cp.kind === 'pick' && Array.isArray(rest.variants)) rest.variants = rest.variants.map((v, n) => { const u = picks.videoUrl(cp.id, v, n, kept); const t = u && picks.videoTypeOf(kept, n); return u ? { ...v, video: u, ...(t ? { videoType: t } : {}) } : v; });
-    // Keyed to the piece of work its session belongs to (server/works.mjs), null for a session of none.
+    // Keyed to the piece of work its session belongs to (server/works.mjs), null for a session of none. A worker's
+    // own request is its piece of work's from the start, before its session's row is read (server/workers.mjs).
+    const wk = !p && cp.kind === 'permission' && cp.permission ? workers.get(cp.permission.worker) : null;
+    const wp = wk ? projects.find((x) => x.id === wk.project) || null : null;
+    if (wp) return cpWords({ ...rest, projectId: wp.id, project: wp.name, surfaceId: tab, workId: wk.work }, projects);
     return cpWords({ ...rest, projectId: p ? p.id : null, project: p ? p.name : run && run.project ? run.project : null, surfaceId: tab, workId: p ? works.workOf(p.id, tab) : null, ...(!p && askerPanes.has(cp.id) ? { paneName: askerPanes.get(cp.id) } : {}), ...(ck ? { checked: ck } : {}), ...(run ? { page: { title: run.page, label: run.label } } : {}), ...(kept ? { pick_record: { file: path.join(kept.dir, 'pick.json'), variants: kept.variants.map((v, n) => ({ label: v.label, type: v.type, ...(v.description ? { description: v.description } : {}), url: `/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${n}`, kept: !!v.file, ...(v.video ? { video: `/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${n}?as=video` } : {}) })) } } : {}) }, projects);
   });
 }

@@ -35,6 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
 import * as checkpoints from './checkpoints.mjs';
 import { callOf, sessionRulesOf } from './workerclaude.mjs';
+import { modelName } from './models.mjs';
 
 export const DIR = path.join(RAVENRY_HOME, 'workers');
 const FILE = path.join(DIR, 'workers.json');
@@ -197,7 +198,7 @@ export function overlay(s) {
   if (!rec) return s;
   const st = statusOf(rec);
   if (!alive(rec, st)) return s;
-  s.stream = { worker: rec.id, work: rec.work, drive: st.drive, since: st.drive === 'terminal' ? st.takeoverAt : rec.startedAt, model: st.model || null };
+  s.stream = { worker: rec.id, work: rec.work, drive: st.drive, since: st.drive === 'terminal' ? st.takeoverAt : rec.startedAt, model: st.model || null, modelName: (st.model && modelName(st.model)) || null };
   if (!s.sessionId) s.sessionId = st.session || rec.session;
   if (st.drive !== 'cards') return s;
   s.live = true;
@@ -220,11 +221,12 @@ export function nowWords(s) {
 
 // ------------------------------------------------------------ its cards
 
-// A card's id from the worker and its request: the same across hub restarts
-// (so a card that comes back is the card that was there, never alerted
-// twice), in the daemons' shape (c + 7 of base32).
-export function cardId(workerId, requestId) {
-  const h = crypto.createHash('sha256').update(`${workerId}\0${requestId}`).digest();
+// A card's id from the worker and its request (its id and when the runner
+// saw it, so a request id an assistant gives again later is a new card): the
+// same across hub restarts (so a card that comes back is the card that was
+// there, never alerted twice), in the daemons' shape (c + 7 of base32).
+export function cardId(workerId, requestId, at = '') {
+  const h = crypto.createHash('sha256').update(`${workerId}\0${requestId}\0${at}`).digest();
   const A = 'abcdefghijklmnopqrstuvwxyz234567';
   let s = 'c';
   for (let i = 0; i < 7; i++) s += A[h[i] % 32];
@@ -242,7 +244,7 @@ export function cardOf(rec, st) {
   const input = r.input || {};
   const what = r.tool === 'Bash' ? one(input.command, 2000) : k.code || r.tool;
   return {
-    id: cardId(rec.id, r.id), kind: 'permission', state: 'open',
+    id: cardId(rec.id, r.id, r.at), kind: 'permission', state: 'open',
     title: one(r.description || `${k.verb} ${k.code}`, 200),
     pane: rec.pane, assistant: 'claude', created_at: r.at || new Date().toISOString(),
     cwd: st.cwd || rec.cwd || null, command: what,
@@ -255,7 +257,8 @@ export function cardOf(rec, st) {
       ...(r.reason ? { reason: one(typeof r.reason === 'string' ? r.reason : JSON.stringify(r.reason), 300) } : {}),
       session: rule ? { tool: rule.toolName, rule: rule.ruleContent || null } : null,
       edit: r.tool === 'Bash',
-      model: st.model || null,
+      // Its model as people say it ("Opus 5.5"), from its stream.
+      model: (st.model && modelName(st.model)) || st.model || null,
     },
   };
 }

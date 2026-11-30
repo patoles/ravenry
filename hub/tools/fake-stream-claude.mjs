@@ -18,6 +18,9 @@
 //     (claude-run2-resume-interrupt.jsonl), its numbers one every 400 ms until
 //     an interrupt comes, then the recorded "[Request interrupted by user]"
 //     and its error_during_execution result;
+//   - a message that says "tests slowly": a Bash call of the tests its
+//     settings allow (no card), running FAKE_STREAM_SLOW_MS (20 s) or until
+//     an interrupt, then "Nine of twelve chords come out right so far.";
 //   - any other message: "Heard: <the words>.", a result;
 //   - stdin closed: it exits 0.
 // Run as a TUI (`--resume <id>` with no -p): a prompt box the screen readers
@@ -134,7 +137,7 @@ function printMode() {
     let ans;
     if (covered(input.command)) ans = { behavior: 'allow', updatedInput: input, covered: true };
     else {
-      const id = `${reqLine.request_id}-t${n}`;
+      const id = `${reqLine.request_id}-${process.pid}-t${n}`;
       out({ ...reqLine, request_id: id });
       ans = await new Promise((resolve) => { pending = { id, resolve }; });
       pending = null;
@@ -176,6 +179,28 @@ function printMode() {
     else out({ ...run1[run1.length - 1], result: '200' });
   }
 
+  // A long Bash call its settings allow (no card): the recorded call, its command the tests', running until it ends
+  // (FAKE_STREAM_SLOW_MS, 20 s by default) or an interrupt comes.
+  async function slowTurn() {
+    ++turn;
+    const call = run1.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'tool_use'));
+    const tu = call.message.content.find((c) => c.type === 'tool_use');
+    const cmd = 'npm test -- --watch=false';
+    out({ ...call, message: { ...call.message, content: [{ ...tu, id: `${tu.id}-slow${turn}`, input: { command: cmd, description: 'Run the tests after the pitch fix' } }] } });
+    let stopped = false;
+    busy.stop = () => { stopped = true; };
+    const end = Date.now() + Number(process.env.FAKE_STREAM_SLOW_MS || 20000);
+    while (!stopped && Date.now() < end) await sleep(100);
+    log({ ran: cmd, slow: true, stopped });
+    const tr = run1.find((e) => e.type === 'user' && e.message && Array.isArray(e.message.content) && e.message.content.some((c) => c.type === 'tool_result'));
+    out({ ...tr, message: { ...tr.message, content: [{ ...tr.message.content[0], tool_use_id: `${tu.id}-slow${turn}`, content: '9 passed, 3 failed (low-e, low-a, drop-d)' }] } });
+    const words = 'Nine of twelve chords come out right so far.';
+    const m = run1.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'text'));
+    out({ ...m, message: { ...m.message, content: [{ type: 'text', text: words }] } });
+    out({ ...run1[run1.length - 1], result: words });
+    said(words);
+  }
+
   async function heardTurn(text) {
     ++turn;
     const m = run1.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'text'));
@@ -190,11 +215,12 @@ function printMode() {
     const text = queue.shift();
     transcript({ type: 'user', message: { role: 'user', content: text } });
     hook('UserPromptSubmit');
-    const kind = /count slowly/i.test(text) ? 'count' : (turn === 0 && !RESUMED) || /probe/i.test(text) ? 'perm' : 'heard';
+    const kind = /count slowly/i.test(text) ? 'count' : /tests slowly/i.test(text) ? 'slow' : (turn === 0 && !RESUMED) || /probe/i.test(text) ? 'perm' : 'heard';
     busy = { kind, stop: null };
     try {
       if (kind === 'count') await countTurn();
       else if (kind === 'perm') await permTurn();
+      else if (kind === 'slow') await slowTurn();
       else await heardTurn(text);
     } finally {
       busy = null;

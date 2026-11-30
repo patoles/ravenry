@@ -33,144 +33,37 @@
 //   - closing its pane ends the worker.
 //
 // Usage: [RAVENRYD_BIN=../daemon/ravenryd] node tools/worker-test.mjs
-import { withStubMachine } from './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
-import crypto from 'node:crypto';
+import './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
 import fs from 'node:fs';
-import http from 'node:http';
-import https from 'node:https';
-import os from 'node:os';
 import path from 'node:path';
-import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { startWorkerBoard, until } from './worker-fixture.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const BIN = path.resolve(process.env.RAVENRYD_BIN || path.join(ROOT, '..', 'daemon', 'ravenryd'));
 if (!fs.existsSync(BIN)) { console.log(`SKIP  worker-test: no ravenryd at ${BIN} (set RAVENRYD_BIN)`); process.exit(0); }
-
 fs.mkdirSync(path.join(ROOT, '.tmp'), { recursive: true });
 const T = fs.mkdtempSync(path.join(ROOT, '.tmp', 'worker-'));
-const HOME = path.join(T, 'home');
-const MC = path.join(HOME, '.ravenry');
-const PROJ = path.join(HOME, 'Projects', 'chord-lab');
-const CLAUDE = path.join(HOME, '.claude', 'projects');
-for (const d of [path.join(MC, 'events'), PROJ, CLAUDE]) fs.mkdirSync(d, { recursive: true });
-fs.writeFileSync(path.join(PROJ, 'BRIEF.md'), ['# Chord lab', '', 'Goal: Detect chords.', '', '## Plan',
-  '### Chord detection', 'Runs on its own. Started: 2026-11-30 10:00. Not in the plan: stop and ask.', 'Goal: "Chords come out right"', '',
-  '- [ ] Do: Write the probe', '- [ ] Done when: The probe file says ravenry-probe', '', '## Next step', 'Go.', ''].join('\n'));
-fs.writeFileSync(path.join(MC, 'projects.json'), JSON.stringify({ version: 1, settings: { autoImport: false, repeatsAuto: false }, projects: [{ id: 'chord-lab', name: 'chord-lab', folder: PROJ, workspaces: [], brief: 'BRIEF.md' }] }, null, 2));
-const SETTINGS = path.join(T, 'claude-settings.json');
-fs.writeFileSync(SETTINGS, '{}');
-const PS = path.join(T, 'stub-ps.json');
-fs.writeFileSync(PS, '[]');
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || !detail ? '' : '  ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 1500)}`); if (!ok) fails++; };
-const freePort = () => new Promise((r) => { const s = http.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
-async function until(fn, ms = 15000) {
-  const end = Date.now() + ms;
-  for (;;) {
-    const v = await fn().catch(() => null);
-    if (v || Date.now() > end) return v;
-    await sleep(120);
-  }
-}
-
-// ------------------------------------------------------------ a paired phone
-
-const PTOKEN = crypto.randomBytes(32).toString('base64url');
-const b64u = (b) => Buffer.from(b).toString('base64url');
-fs.writeFileSync(path.join(MC, 'phone.json'), JSON.stringify({
-  key: b64u(crypto.randomBytes(32)), access: true, away: false,
-  tokens: [{ hash: crypto.createHash('sha256').update(PTOKEN).digest('hex'), id: 'dpixel01', name: 'Pixel', platform: 'android', app: '0.1.0', created: new Date().toISOString(), lastSeen: new Date().toISOString(), push: null }],
-}), { mode: 0o600 });
-
-// ------------------------------------------------------------ the daemon
-
-const D = fs.mkdtempSync(path.join(os.tmpdir(), 'rvwk-'));
-const RUN = path.join(D, 'run');
-const STATE = path.join(D, 'state');
-const DENV = { HOME, PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, SHELL: '/bin/sh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: RUN, RAVENRY_STATE_DIR: STATE };
-const daemon = spawn(BIN, ['serve'], { env: DENV, stdio: 'ignore' });
-let board = null;
-let boardLog = '';
-process.on('exit', () => {
-  if (board) board.kill('SIGKILL');
-  daemon.kill('SIGTERM');
-  try { fs.rmSync(D, { recursive: true, force: true }); } catch { /* gone */ }
-});
 process.on('SIGINT', () => process.exit(130));
-const { connectSocket, daemonSockets } = await import('../../packages/node-client/index.mjs');
-let sock = null;
-for (let i = 0; i < 100 && !sock; i++) { try { sock = daemonSockets(RUN)[0]?.socket || null; } catch { /* not yet */ } if (!sock) await sleep(50); }
-check('the daemon is up', !!sock);
-if (!sock) process.exit(1);
-const dc = await connectSocket(sock, { name: 'worker-test' });
-const panes = async () => (await dc.request('pane.list', { hidden: true })).panes || [];
-const screen = async (pane) => { try { return execFileSync(BIN, ['capture', pane, '--socket', sock], { env: DENV, encoding: 'utf8' }); } catch (e) { return String(e.stdout || ''); } };
 
-// ------------------------------------------------------------ the stand-in claude
-
-const FLOG = path.join(T, 'fake-stream.jsonl');
-const CLAUDE_BIN = path.join(T, 'bin', 'claude');
-fs.mkdirSync(path.dirname(CLAUDE_BIN), { recursive: true });
-fs.writeFileSync(CLAUDE_BIN, `#!/bin/sh\nexport FAKE_STREAM_LOG='${FLOG}' FAKE_STREAM_EVENTS='${path.join(MC, 'events')}' FAKE_STREAM_PROJECTS='${CLAUDE}'\nexec '${process.execPath}' '${path.join(ROOT, 'tools', 'fake-stream-claude.mjs')}' "$@"\n`, { mode: 0o755 });
-const flog = () => { try { return fs.readFileSync(FLOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
-
-// ------------------------------------------------------------ the board
-
-const PORT = await freePort();
-const PPORT = await freePort();
-const env = withStubMachine({
-  PATH: process.env.PATH, HOME, LANG: 'en_US.UTF-8', RAVENRY_HOME: MC, PORT: String(PORT), RAVENRY_TERMINAL: 'ravenry',
-  RAVENRY_PHONE_PORT: String(PPORT), RAVENRY_PHONE_HOSTS: '10.0.2.2', RAVENRY_HUB_BIND: '127.0.0.1',
-  CMUX_BIN: path.join(ROOT, 'tools', 'fake-cmux.mjs'), FAKE_CMUX_STATE: path.join(T, 'fake-cmux.json'),
-  MC_PS_BIN: path.join(ROOT, 'tools', 'stub-ps.mjs'), MC_LSOF_BIN: path.join(ROOT, 'tools', 'stub-ps.mjs'), STUB_PS_STATE: PS,
-  MC_CLAUDE_PROJECTS: CLAUDE, MC_CLAUDE_SETTINGS: SETTINGS, MC_CODEX: '0', MC_NO_AUTOSTART: '1', MC_REPEATS_AUTO: '0', MC_ALERT_PRIME_MS: '0', TEST_RAVENRY: '1', MC_TEST: '1',
-  MC_OPEN_COMMAND: JSON.stringify([process.execPath, path.join(ROOT, 'tools', 'stub-open.mjs')]), STUB_OPEN_LOG: path.join(T, 'open.jsonl'),
-  MC_OSASCRIPT_BIN: path.join(ROOT, 'tools', 'stub-osascript.mjs'), ITERM_OSASCRIPT_BIN: path.join(ROOT, 'tools', 'stub-osascript.mjs'), STUB_OSASCRIPT_LOG: path.join(T, 'osascript.jsonl'),
-  MC_APPS: 'ravenry', CMUX_SURFACE_ID: '', CMUX_WORKSPACE_ID: '',
-  RAVENRY_DAEMON_BIN: BIN, RAVENRY_RUNTIME_DIR: RUN, RAVENRY_STATE_DIR: STATE,
-  RAVENRY_WORKER_CLAUDE: CLAUDE_BIN,
-});
-fs.writeFileSync(env.FAKE_CMUX_STATE, JSON.stringify({ workspaces: [] }));
-let hubStarts = 0;
-function startBoard() {
-  hubStarts++;
-  const b = spawn(process.execPath, [path.join(ROOT, 'server', 'index.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  b.stdout.on('data', (d) => { boardLog += d; });
-  b.stderr.on('data', (d) => { boardLog += d; });
-  return b;
-}
-board = startBoard();
-const base = `http://127.0.0.1:${PORT}`;
+const B = await startWorkerBoard({ T, bin: BIN });
+const { base, post, work, cards, flog, panes, cli, answerOnPhone, dc } = B;
+const PROJ = B.proj, MC = B.mc;
+const screen = async (pane) => B.screen(pane);
 const get = async (p) => (await fetch(base + p)).json();
-const post = async (p, body) => { const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
-const answerOnPhone = (body) => new Promise((resolve, reject) => {
-  const data = JSON.stringify(body);
-  const q = https.request({ host: '127.0.0.1', port: PPORT, method: 'POST', path: '/api/checkpoints/answer', rejectUnauthorized: false, agent: false,
-    headers: { Host: `10.0.2.2:${PPORT}`, Authorization: `Bearer ${PTOKEN}`, 'Content-Type': 'application/json', 'X-Ravenry': '1', 'Content-Length': Buffer.byteLength(data) } }, (res) => {
-    let b = '';
-    res.on('data', (d) => { b += d; });
-    res.on('end', () => { let j = null; try { j = JSON.parse(b); } catch { /* not JSON */ } resolve({ status: res.statusCode, body: j, text: b }); });
-  });
-  q.on('error', reject);
-  q.end(data);
-});
-const work = async () => ((await get('/api/state')).works || []).find((w) => w.project === 'chord-lab') || null;
-const w0 = await until(async () => { const w = await work(); return w ? w : null; }, 25000);
-check('the piece of work is on the board, no session', !!w0 && !(w0.sessions || []).some((s) => s.live), boardLog.slice(-1500));
+const w0 = await work();
+check('the piece of work is on the board, no session', !!w0 && !(w0.sessions || []).some((s) => s.live), B.log().slice(-1500));
 if (!w0) process.exit(1);
 
 // ------------------------------------------------------------ ravenry work start --stream
 
-const RAVENRY = path.join(T, 'bin', 'ravenry');
-fs.symlinkSync(BIN, RAVENRY);
-const cli = (args) => { try { return { code: 0, out: execFileSync(RAVENRY, args, { env: { ...DENV, RAVENRY_HUB_URL: base }, encoding: 'utf8' }) }; } catch (e) { return { code: e.status, out: String(e.stdout || '') + String(e.stderr || '') }; } };
 const refused = cli(['work', 'start', 'Chord']);
 check('ravenry work start without --stream starts nothing and says why', refused.code !== 0 && /needs --stream/.test(refused.out), refused.out);
 const started = cli(['work', 'start', '--stream', 'Chord']);
-check('ravenry work start --stream "Chord": it runs on cards, in a pane of its own', started.code === 0 && /"Chord detection" in chord-lab runs on cards, in pane p/.test(started.out), started.out + boardLog.slice(-1500));
+check('ravenry work start --stream "Chord": it runs on cards, in a pane of its own', started.code === 0 && /"Chord detection" in chord-lab runs on cards, in pane p/.test(started.out), started.out + B.log().slice(-1500));
 const again = cli(['work', 'start', '--stream', 'Chord']);
 check('a second start of the same piece of work is refused', again.code !== 0, again.out);
 const paneId = (started.out.match(/in pane (p\w+)/) || [])[1];
@@ -184,21 +77,20 @@ check('the runner started claude in print mode on stream-json, permissions over 
 
 // ------------------------------------------------------------ the permission card
 
-const cards = async () => (await get('/api/checkpoints')).checkpoints || [];
 const openCard = () => until(async () => (await cards()).find((c) => c.kind === 'permission' && c.state === 'open') || null, 15000);
 const c1 = await openCard();
 const pw = c1 && c1.words && c1.words.permission;
-check('its Bash request is a permission card, keyed to the piece of work, with the command and its folder', !!c1 && c1.workId === w0.id && c1.permission.tool === 'Bash' && c1.permission.command === 'echo ravenry-probe > probe.txt' && c1.pane === paneId, JSON.stringify(c1) + boardLog.slice(-1500));
+check('its Bash request is a permission card, keyed to the piece of work, with the command and its folder', !!c1 && c1.workId === w0.id && c1.permission.tool === 'Bash' && c1.permission.command === 'echo ravenry-probe > probe.txt' && c1.pane === paneId, JSON.stringify(c1) + B.log().slice(-1500));
 check('its words: Claude Code asks, Bash in the folder, Allow once, for this session with its rule, Edit then allow, Refuse, the reason box, its own request', !!pw && pw.lead === 'Claude Code asks' && pw.where === 'Bash · in …/Projects/chord-lab' && pw.once === 'Allow once' && pw.session && pw.session.rule === 'echo ravenry-probe *' && pw.edit === 'Edit, then allow' && pw.refuse === 'Refuse' && pw.reason === 'Or refuse with a reason' && /Ravenry runs nothing/.test(pw.own.text), JSON.stringify(pw));
 const ws1 = await until(async () => { const w = await work(); return w && w.stream ? w : null; });
 check('the piece of work says cards, and its Now line from the stream', !!ws1 && ws1.stream.drive === 'cards' && /echo ravenry-probe/.test((ws1.stream.now && ws1.stream.now.text) || ''), JSON.stringify(ws1 && ws1.stream));
 const log1 = await until(async () => { const s = await screen(paneId); return /Asks\s+Bash echo ravenry-probe/.test(s) ? s : null; });
 check('its pane is its live log: the call it asks for, in words', !!log1 && /You\s+Run the plan "Chord detection"/.test(log1) && /It waits for you/.test(log1), await screen(paneId));
 // A card that opens alerts (server/alerts.mjs checkpointAlert): the Mac's notification is logged as the checkpoint's.
-const alertLines = () => (boardLog.match(/desktop: chord-lab needs you \(checkpoint\)/g) || []).length;
+const alertLines = () => (B.log().match(/desktop: chord-lab needs you \(checkpoint\)/g) || []).length;
 await until(async () => alertLines() >= 1, 5000);
 await sleep(1500);
-check('the card alerted, once', alertLines() === 1, boardLog.split('\n').filter((l) => /desktop:|push:/.test(l)).join('\n'));
+check('the card alerted, once', alertLines() === 1, B.log().split('\n').filter((l) => /desktop:|push:/.test(l)).join('\n'));
 
 // ------------------------------------------------------------ Allow once, from the phone
 
@@ -216,7 +108,7 @@ check('the card is closed on the board', !(await cards()).some((c) => c.id === c
 
 const sf = `ravenry:${paneId}`;
 const rp = await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'Also say hi' });
-check('Reply on the Desk is taken', rp.status === 200 && rp.body && rp.body.via === 'stream', JSON.stringify(rp) + boardLog.slice(-800));
+check('Reply on the Desk is taken', rp.status === 200 && rp.body && rp.body.via === 'stream', JSON.stringify(rp) + B.log().slice(-800));
 const heard = await until(async () => flog().find((x) => x.got && x.got.type === 'user' && x.got.message.content === 'Also say hi') || null);
 check('it reached the worker as a user message on its stream', !!heard);
 const typedInPane = await dc.request('pane.inputs', { pane: paneId }).catch(() => null);
@@ -244,16 +136,13 @@ const c4 = await until(async () => (await cards()).find((c) => c.kind === 'permi
 const runnerPid = JSON.parse(fs.readFileSync(path.join(MC, 'workers', fs.readdirSync(path.join(MC, 'workers')).find((d) => d.startsWith('w')), 'status.json'), 'utf8')).pid;
 await until(async () => alertLines() >= 4, 5000);
 const alertsBefore = alertLines();
-board.kill('SIGTERM');
-await new Promise((r) => board.once('exit', r));
-boardLog = '';
-board = startBoard();
+await B.restart();
 const back4 = await until(async () => (await cards()).find((c) => c.id === (c4 && c4.id) && c.state === 'open') || null, 25000);
 let runnerAlive = false;
 try { process.kill(runnerPid, 0); runnerAlive = true; } catch { /* gone */ }
-check('a hub restart: the runner and its pane go on, its open card comes back with the same id', !!c4 && !!back4 && runnerAlive && (await panes()).some((p) => p.id === paneId), boardLog.slice(-1500));
+check('a hub restart: the runner and its pane go on, its open card comes back with the same id', !!c4 && !!back4 && runnerAlive && (await panes()).some((p) => p.id === paneId), B.log().slice(-1500));
 await sleep(1500);
-check('the card that came back was not alerted again', alertLines() === 0 && alertsBefore === 4, `${alertsBefore} before; after: ${boardLog.split('\n').filter((l) => /desktop:/.test(l)).join(' | ')}`);
+check('the card that came back was not alerted again', alertLines() === 0 && alertsBefore === 4, `${alertsBefore} before; after: ${B.log().split('\n').filter((l) => /desktop:/.test(l)).join(' | ')}`);
 const r4 = await post('/api/checkpoints/answer', { id: back4 && back4.id, approve: true, allow: 'session' });
 const ran4 = await until(async () => flog().filter((x) => x.ran === 'echo ravenry-probe > probe.txt').length >= 2 ? flog().filter((x) => x.ran).pop() : null);
 check('Allow for this session, after the restart: it runs, and the rule goes with the answer at the session level', r4.status === 200 && r4.body.checkpoint.words.after.head === 'Allowed for this session' && !!ran4 && JSON.stringify(ran4.permissions) === JSON.stringify([{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'echo ravenry-probe *' }], behavior: 'allow', destination: 'session' }]), JSON.stringify(r4) + JSON.stringify(ran4));
@@ -278,7 +167,7 @@ const printEnded = flog().filter((x) => x.mode === 'print').length === 1;
 check('the print-mode process ended first: one driver at a time', printEnded);
 const rt = await until(async () => { const r = await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'typed in the terminal' }); return r.status === 200 ? r : null; }, 15000);
 const typedTui = await until(async () => flog().find((x) => x.tui === 'typed in the terminal') || null);
-check('a Reply while it is taken over is typed into its terminal', !!rt && rt.body.via !== 'stream' && !!typedTui, JSON.stringify(rt) + boardLog.slice(-600));
+check('a Reply while it is taken over is typed into its terminal', !!rt && rt.body.via !== 'stream' && !!typedTui, JSON.stringify(rt) + B.log().slice(-600));
 
 // ------------------------------------------------------------ Back to cards
 
@@ -300,8 +189,9 @@ check('its log says it is back on cards', /Back to cards/.test(log3) && /Heard: 
 await dc.request('pane.close', { pane: paneId, grace_ms: 500 }).catch(() => null);
 const ended = await until(async () => { const w = await work(); return w && !w.stream ? w : null; }, 20000);
 check('closing its pane ends the worker: the piece of work has no stream any more', !!ended, JSON.stringify((await work() || {}).stream));
-check('no hub error about workers', !/workers: .*(TypeError|ReferenceError)/.test(boardLog), boardLog.split('\n').filter((l) => /workers/.test(l)).join('\n'));
+check('no hub error about workers', !/workers: .*(TypeError|ReferenceError)/.test(B.log()), B.log().split('\n').filter((l) => /workers/.test(l)).join('\n'));
 
-console.log(fails ? `\n${fails} failed (${T})` : `\nall passed (hub started ${hubStarts} times)`);
+console.log(fails ? `\n${fails} failed (${T})` : `\nall passed (hub started ${B.starts} times)`);
+B.stop();
 if (!fails) { try { fs.rmSync(T, { recursive: true, force: true }); } catch { /* kept */ } }
 process.exit(fails ? 1 : 0);
