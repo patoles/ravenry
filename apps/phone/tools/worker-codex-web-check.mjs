@@ -112,7 +112,8 @@ try {
   await p.tap('#dk .dk-card [data-dk="perm-once"]');
   const posted = await until(() => posts.slice(n0).find((x) => x.path === '/api/checkpoints/answer'));
   const accepted = await until(() => clog().find((x) => x.got && x.got.result && x.got.result.decision === 'accept'), 10000);
-  check('codex_allow_once_tapped_reaches_codex', !!posted && !!accepted && fs.readFileSync(path.join(B.proj, 'probe.txt'), 'utf8').trim() === 'ravenry-probe', JSON.stringify(posted));
+  const ranIt = await until(() => clog().find((x) => x.ran === 'echo ravenry-probe > probe.txt'), 10000);
+  check('codex_allow_once_tapped_reaches_codex', !!posted && !!accepted && !!ranIt && fs.readFileSync(path.join(B.proj, 'probe.txt'), 'utf8').trim() === 'ravenry-probe', JSON.stringify(posted));
 
   // ------------------------------------------------------------ its question
   await idle();
