@@ -120,7 +120,7 @@ extension SelfTestBoard {
         // The Claude Code worker before it ended with its pane closed: nothing of it is counted. The projects column,
         // the header and Your calls all say the one call shown.
         board.render(force: true)
-        check("fail_counts_are_the_calls_shown", wait(10) { findLabel(d) { $0 == t("desk.oneWaits") } && findLabel(d) { $0 == t("desk.oneCall") } && findLabel(d) { $0 == t("desk.nWaitShort", ["n": "1"]) } && !findLabel(d) { $0 == t("desk.nCalls", ["n": "2"]) || $0 == t("desk.nWait", ["n": "2"]) } && self.board.sidebar.deskCalls == 1 }, "sidebar deskCalls \(self.board.sidebar.deskCalls)")
+        check("fail_counts_are_the_calls_shown", wait(10) { findLabel(d) { $0 == t("desk.callWaits") } && d.rows["desk"].map { r in self.findLabel(r) { $0 == "1" } } == true && d.rows["desk"]?.accessibilityLabel() == t("nav.deskA11y", ["n": "1"]) && !findLabel(d) { $0 == t("desk.callsWait", ["n": "2"]) } && self.board.sidebar.deskCalls == 1 }, "sidebar deskCalls \(self.board.sidebar.deskCalls)")
         if let b = d.buttons["call:\(q1):0"] { _ = scrollIntoView(b) }
         deskShot("mac-codex-mcp-form.png")
         if let b = d.buttons["call:\(q1):1"] { pressDesk(b) }

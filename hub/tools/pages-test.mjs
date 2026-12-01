@@ -148,7 +148,7 @@ check('repeats and sessions', items.repeats.length === 2 && items.repeats[0].ses
 const defaults = Object.fromEntries(fs.readdirSync(path.join(ROOT, 'pages', 'defaults')).map((f) => [f.replace('.page.yaml', ''), pf.checkPage(fs.readFileSync(path.join(ROOT, 'pages', 'defaults', f), 'utf8'), { fileName: f }).page]));
 check('the shipped pages check', Object.values(defaults).every(Boolean) && Object.keys(defaults).length === 5);
 check('the shipped Ship page shows the status line under each repo\'s name', defaults.ship.tabs[0].sections[1].item.subtitle === 'status_text');
-check('their numbers: Plans "1 running", Rules 2, Ship 1, Objectives none', pf.navNumber(items.plans, defaults.plans.nav) === 1 && defaults.plans.nav.countLabel === 'running' && pf.navNumber(items.repeats, defaults.rules.nav) === 2 && pf.navNumber(items.git, defaults.ship.nav) === 1 && pf.navNumber(items.projects, defaults.objectives.nav) === null);
+check('their numbers: Plans "1 running", Rules 2, Ship "3 to push" (the commits not pushed, docs/NAVIGATION.md), Objectives none', pf.navNumber(items.plans, defaults.plans.nav) === 1 && defaults.plans.nav.countLabel === 'running' && pf.navNumber(items.repeats, defaults.rules.nav) === 2 && pf.navNumber(items.git, defaults.ship.nav) === 3 && defaults.ship.nav.countLabel === 'to push' && pf.navNumber(items.projects, defaults.objectives.nav) === null);
 
 // ------------------------------------------------------------ the move off ideas.json
 const FIX = path.join(ROOT, 'tools', 'fixtures', 'ideas');

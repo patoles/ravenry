@@ -1,0 +1,224 @@
+// The Desk's sidebar (docs/NAVIGATION.md, the navigation picture A): the
+// pages at the top (Desk, Talk, Ideas, Rules, Ship, Pages, each with its
+// small count), then the projects grouped Needs you, Working, Waiting on
+// others and Idle, New project, and at the foot Settings with where the
+// window opens ("Open on: Desk"). The same on every page the Desk shows; the
+// page shown is lit and named in the top bar.
+//
+// What it draws comes from the hub's state: the projects' status is the
+// board's own (state.desk, DeskView.status), the counts are Your calls, the
+// lead's model, the pages' own counts (state.pages) and the pages beside the
+// shipped ones.
+
+import AppKit
+
+extension DeskView {
+    /// The page shown, by the sidebar's key: "desk", "talk", "project:<id>", "page:<key>" (a page file, or "pages").
+    var sideKey: String {
+        if talkShown { return "talk" }
+        if let p = page { return "page:\(p)" }
+        if let s = scope { return "project:\(s)" }
+        return "desk"
+    }
+
+    /// The page's name in the top bar, and the grey words after it ("a project").
+    func topTitle(_ st: HubState) -> (String, String?) {
+        if talkShown { return (t("nav.talk"), nil) }
+        if let p = page {
+            if p == "pages" { return (t("nav.pages"), nil) }
+            return (st.pages.first { $0.key == p }?.label ?? p, nil)
+        }
+        if let s = scope { return (st.project(s)?.name ?? s, t("nav.aProject")) }
+        return (t("nav.desk"), nil)
+    }
+
+    /// A page's count as the sidebar says it: "3", "1 new", "3 to push"; nil at 0.
+    static func countWords(_ p: NavPage) -> String? {
+        guard let n = p.number, n > 0 else { return nil }
+        guard let l = p.countLabel, !l.isEmpty else { return "\(n)" }
+        return t("nav.pageCount", ["n": "\(n)", "what": l])
+    }
+
+    /// The pages besides the shipped ones (Ideas, Objectives, Plans, Rules, Ship): the ones Pages lists.
+    static func addedPages(_ st: HubState) -> [NavPage] {
+        st.pages.filter { !($0.slot != nil && $0.origin != "project") }
+    }
+
+    /// A row of the sidebar: its icon or dot, its name, its count at the right.
+    private func sideRow(_ key: String, _ name: String, icon: String? = nil, dot: String? = nil, count: [NSView?], a11y: String) -> DeskPress {
+        let on = sideKey == key
+        let r = DeskPress(fill: on ? "card" : nil, radius: 8)
+        let mark: NSView? = icon.map { Icon($0, on ? "tx" : "tx2", size: 15) } ?? dot.map { DK.dot($0, 7) }
+        let name = yields(label(name, Fonts.pt(14, on ? .semibold : .regular), "tx"))
+        let line = hstack([mark, name, spring()] + count, spacing: icon != nil ? 11 : 10, insets: NSEdgeInsets(top: 0, left: icon != nil ? 10 : 11, bottom: 0, right: 10))
+        r.addSubview(line)
+        line.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([line.leadingAnchor.constraint(equalTo: r.leadingAnchor), line.trailingAnchor.constraint(equalTo: r.trailingAnchor),
+                                     line.centerYAnchor.constraint(equalTo: r.centerYAnchor)])
+        // One height for every row, with a count or without (the picture's 34).
+        r.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        r.key = key
+        r.setAccessibilityRole(.button)
+        r.setAccessibilityLabel(a11y)
+        r.toolTip = nil
+        rows[key] = r
+        return r
+    }
+
+    private func count(_ s: String, _ color: String = "tx3", bold: Bool = false) -> NSTextField {
+        fixedLabel(s, Fonts.pt(12.5, bold ? .semibold : .medium).withTabularDigits, color)
+    }
+
+    /// The sidebar, top to bottom: the pages, then the projects in their groups, then New project.
+    func sideAll(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> [NSView] {
+        var pages: [NSView] = []
+        // Desk: the calls that wait (Your calls).
+        let n = shownCalls(st, nil)
+        let desk = sideRow("desk", t("nav.desk"), icon: "nav-desk", count: [n > 0 ? count("\(n)", "you", bold: true) : nil], a11y: t("nav.deskA11y", ["n": "\(n)"]))
+        desk.onPress = { [weak self] in self?.show(project: nil) }
+        pages.append(desk)
+        // Talk: the lead's model with its family's dot.
+        let lead = (st.raw["talk"] as? [String: Any])?["lead"] as? [String: Any]
+        let talk = sideRow("talk", t("nav.talk"), icon: "ask",
+                           count: [lead.map { DeskTalkPage.dot(TalkColor.of($0["family"] as? String), 7) }, lead.map { count($0["name"] as? String ?? "") }],
+                           a11y: t("talk.rowA11y", ["model": lead?["name"] as? String ?? ""]))
+        talk.toolTip = t("talk.rowTip")
+        talk.onPress = { [weak self] in self?.showTalk() }
+        pages.append(talk)
+        // Ideas, Rules, Ship: their pages' own counts ("1 new", "3 to push").
+        for (key, icon) in [("ideas", "nav-ideas"), ("rules", "nav-rules"), ("ship", "nav-ship")] {
+            let row = st.pages.first { $0.key == key }
+            let words = row.flatMap { DeskView.countWords($0) }
+            let r = sideRow("page:\(key)", row?.label ?? t("nav.\(key)"), icon: icon, count: [words.map { count($0) }], a11y: [row?.label ?? t("nav.\(key)"), words].compactMap { $0 }.joined(separator: ", "))
+            r.onPress = { [weak self] in self?.showPage(key) }
+            pages.append(r)
+        }
+        // Pages: the ones beside the shipped pages.
+        let added = DeskView.addedPages(st).count
+        let pr = sideRow("page:pages", t("nav.pages"), icon: "nav-pages", count: [added > 0 ? count("\(added)") : nil], a11y: "\(t("nav.pages")), \(added)")
+        pr.onPress = { [weak self] in self?.showPage("pages") }
+        pages.append(pr)
+        var out: [NSView] = [vstack(pages, spacing: 2)]
+
+        // The projects, as the board's sidebar puts them (state.desk): Needs you, Working, Waiting on others, then Idle
+        // (the most recent first, then the ones where nothing runs at all).
+        let list = st.projects.map { p in (p, status(st, p.id, ws, calls)) }
+        let many = { (id: String) in (st.deskStatus[id]?["n"] as? NSNumber)?.intValue ?? 0 }
+        let order = { (a: (HubProject, ProjectStatus), b: (HubProject, ProjectStatus)) -> Bool in
+            many(a.0.id) != many(b.0.id) ? many(a.0.id) > many(b.0.id) : a.0.name.localizedStandardCompare(b.0.name) == .orderedAscending
+        }
+        let you = list.filter { $0.1.rank == 0 || $0.1.rank == 4 }.sorted { a, b in
+            let x = shownCalls(st, a.0.id), y = shownCalls(st, b.0.id)
+            return x != y ? x > y : order(a, b)
+        }
+        let work = list.filter { $0.1.rank == 1 }.sorted(by: order)
+        let wait = list.filter { $0.1.rank == 2 }.sorted(by: order)
+        let idleAt = { (s: String?) in When.date(s)?.timeIntervalSince1970 ?? -.infinity }
+        let idle = list.filter { $0.1.rank == 5 }.sorted { a, b in idleAt(a.1.since) != idleAt(b.1.since) ? idleAt(a.1.since) > idleAt(b.1.since) : a.0.name < b.0.name }
+        let quiet = list.filter { $0.1.rank >= 6 }.sorted { $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending }
+        func prow(_ p: HubProject, _ s: ProjectStatus) -> NSView {
+            // What the row says at its right: a project that needs you its calls ("2"), one at work "working", one idle
+            // how long ("3 d"); the words the Desk said before stay its accessibility label.
+            var words = s.words, color = s.color, dot: String? = s.color
+            switch s.rank {
+            case 0: words = "\(max(1, shownCalls(st, p.id)))"; color = "you"; dot = "you"
+            case 5:
+                dot = "idle"
+                if s.color != "ok" { let a = When.ago(s.since); words = a.isEmpty ? "" : a == "now" ? t("desk.justNow") : a; color = "tx3" } else { words = t("nav.ready") }
+            case 2: words = t("nav.waitingShort")
+            case 6...: dot = "idle"
+            default: break
+            }
+            let r = sideRow("project:\(p.id)", p.name, dot: dot, count: [words.isEmpty ? nil : count(words, color, bold: s.rank == 0)],
+                            a11y: "\(p.name), \(s.words.isEmpty ? t("desk.quiet") : s.words)")
+            r.onPress = { [weak self] in self?.show(project: p.id) }
+            return r
+        }
+        var groups: [(String, [(HubProject, ProjectStatus)])] = []
+        if !you.isEmpty { groups.append((t("nav.needsYou"), you)) }
+        if !work.isEmpty { groups.append((t("nav.working"), work)) }
+        if !wait.isEmpty { groups.append((t("nav.waiting"), wait)) }
+        if !idle.isEmpty || !quiet.isEmpty { groups.append((t("nav.idle"), idle + quiet)) }
+        for (i, g) in groups.enumerated() {
+            // The first group's head says these are the projects ("Projects · needs you").
+            let head = i == 0 && g.0 != t("nav.needsYou") ? "\(t("nav.projects")) · \(g.0)" : g.0
+            let h = DK.caps(head, "tx3")
+            let hh = hstack([h, spring()], spacing: 0, insets: NSEdgeInsets(top: 0, left: 11, bottom: 2, right: 0))
+            out.append(vstack([hh] + g.1.map { prow($0.0, $0.1) }, spacing: 1))
+        }
+        // New project, the list's last row.
+        let np = DeskPress(radius: 8)
+        let nl = hstack([Icon("plus", "tx3", size: 14), label(t("nav.newProject"), Fonts.pt(14), "tx3"), spring()], spacing: 11, insets: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10))
+        np.addSubview(nl)
+        nl.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([nl.leadingAnchor.constraint(equalTo: np.leadingAnchor), nl.trailingAnchor.constraint(equalTo: np.trailingAnchor),
+                                     nl.topAnchor.constraint(equalTo: np.topAnchor), nl.bottomAnchor.constraint(equalTo: np.bottomAnchor)])
+        np.key = "newProject"
+        np.setAccessibilityRole(.button)
+        np.setAccessibilityLabel(t("nav.newProject"))
+        np.toolTip = t("side.newProjectTip")
+        np.onPress = { [weak self] in self?.host?.newProject() }
+        rows["newProject"] = np
+        out.append(np)
+        return out
+    }
+
+    /// The sidebar's foot: Settings, and where the window opens ("Open on: Desk"); a press opens Settings on Behavior.
+    func buildFoot() {
+        foot.subviews.forEach { $0.removeFromSuperview() }
+        let line = Box(fill: "sep")
+        line.frame = NSRect(x: 0, y: 0, width: foot.bounds.width, height: 1)
+        line.autoresizingMask = [.width]
+        foot.addSubview(line)
+        let projects = host?.openOn() == "projects"
+        let where_ = t(projects ? "set.openOnProjects" : "set.openOnDesk")
+        let b = DeskPress(radius: 8)
+        let l = hstack([Icon("settings", "tx2", size: 15), label(t("nav.settings"), Fonts.pt(14), "tx"), spring(), fixedLabel(t("nav.openOn", ["where": where_]), Fonts.pt(12.5, .medium), "tx3")],
+                       spacing: 11, insets: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10))
+        b.addSubview(l)
+        l.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: b.leadingAnchor), l.trailingAnchor.constraint(equalTo: b.trailingAnchor),
+                                     l.topAnchor.constraint(equalTo: b.topAnchor), l.bottomAnchor.constraint(equalTo: b.bottomAnchor)])
+        b.key = "settings"
+        b.toolTip = t("nav.openOnTip")
+        b.setAccessibilityRole(.button)
+        b.setAccessibilityLabel("\(t("nav.settings")), \(t("nav.openOn", ["where": where_]))")
+        b.onPress = { [weak self] in self?.host?.openSettings("behavior") }
+        rows["settings"] = b
+        foot.addSubview(b)
+        b.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([b.leadingAnchor.constraint(equalTo: foot.leadingAnchor), b.trailingAnchor.constraint(equalTo: foot.trailingAnchor),
+                                     b.bottomAnchor.constraint(equalTo: foot.bottomAnchor, constant: -2)])
+    }
+
+    /// Pages: the pages besides Ideas, Rules and Ship, each opening under the sidebar.
+    func pagesList(_ st: HubState) -> [NSView] {
+        let rowsOf = DeskView.addedPages(st)
+        var out: [NSView] = [vstack([label(t("nav.pages"), Fonts.pt(26, .bold)), DK.text(t("nav.pagesSub"), 13.5, "tx2")], spacing: 4)]
+        if rowsOf.isEmpty { out.append(DK.text(t("nav.noPages"), 14, "tx2")); return out }
+        var lines: [NSView] = []
+        let icons = ["target": "nav-objectives", "plans": "nav-plans", "idea": "nav-ideas", "rules": "nav-rules", "ship": "nav-ship"]
+        for (i, p) in rowsOf.enumerated() {
+            let r = DeskPress(radius: 0)
+            let n = DeskView.countWords(p)
+            let sub = p.project.flatMap { pid in st.project(pid)?.name ?? pid }
+            let words = vstack([label(p.label, Fonts.pt(14.5, .semibold)), sub.map { label($0, Fonts.pt(12.5), "tx3") }], spacing: 2)
+            let l = hstack([Icon(icons[p.icon] ?? "nav-pages", "tx2", size: 15), words, spring(), n.map { count($0) }, Icon("chevron", "tx3", size: 11)], spacing: 12,
+                           insets: NSEdgeInsets(top: 12, left: 16, bottom: 12, right: 16))
+            r.addSubview(l)
+            l.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: r.leadingAnchor), l.trailingAnchor.constraint(equalTo: r.trailingAnchor),
+                                         l.topAnchor.constraint(equalTo: r.topAnchor), l.bottomAnchor.constraint(equalTo: r.bottomAnchor)])
+            r.key = "pages:\(p.key)"
+            r.setAccessibilityRole(.button)
+            r.setAccessibilityLabel([p.label, n, sub].compactMap { $0 }.joined(separator: ", "))
+            r.onPress = { [weak self] in self?.showPage(p.key) }
+            rows["pages:\(p.key)"] = r
+            if i > 0 { let s = Box(fill: "sep"); s.translatesAutoresizingMaskIntoConstraints = false; s.heightAnchor.constraint(equalToConstant: 1).isActive = true; lines.append(s) }
+            lines.append(r)
+        }
+        let card = boxed(vstack(lines, spacing: 0), fill: "sheet", ring: "sheet-ring", radius: 14, insets: NSEdgeInsetsZero)
+        out.append(card)
+        return out
+    }
+}

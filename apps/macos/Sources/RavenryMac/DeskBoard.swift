@@ -1,8 +1,10 @@
 // The Desk on the board (Desk.swift): shown over the whole window and taken
 // away, with one key (View, Show the Desk: Shift+Cmd+E) or one click (the
-// sidebar's Desk row; the Desk's Board button). Today's board stays under
+// board's sidebar's Desk row; the Desk's Trace). Today's board stays under
 // it exactly as it was: its tabs, panes, sidebar and panel keep running,
-// and a session that belongs to no piece of work is shown as before.
+// and a session that belongs to no piece of work is shown as before. The
+// window opens on the Desk unless Settings, Behavior, Open on says Projects
+// (docs/NAVIGATION.md).
 //
 // Trace opens a piece of work's real panes: the Desk goes, the work's
 // session comes to the front as a click in the sidebar brings it (its tab,
@@ -41,9 +43,41 @@ extension Board {
                                paneName: { [weak self] id in self.flatMap { $0.ws.paneInfo(id) != nil ? $0.ws.label(id).name : nil } })
             },
             newWork: { [weak self] pid in self?.openNewWork(pid) },
-            openSettings: { [weak self] tab in self?.openSettings(tab) })
-        // Shown at the last quit: shown again (the person's own choice; a first launch opens the board as before).
-        if prefs?.bool(forKey: "deskShown") == true { DispatchQueue.main.async { [weak self] in self?.showDesk(why: "as at the last quit") } }
+            openSettings: { [weak self] tab in self?.openSettings(tab) },
+            newProject: { [weak self] in self?.fromDesk { $0.openNewProject(nil) } },
+            openOn: { [weak self] in self?.openOnWhere ?? "desk" },
+            filePage: { [weak self] key in
+                guard let self, self.hub.state?.pages.contains(where: { $0.key == key }) == true else { return nil }
+                self.deskFiles.backLink = nil
+                self.deskFiles.show(key)
+                return self.deskFiles
+            })
+        // Open on (Settings, Behavior; docs/NAVIGATION.md): the Desk, or the projects as before. A change shows at the
+        // sidebar's foot at once.
+        ws.settings.observe { [weak self] in
+            guard let self, self.deskShown else { return }
+            self.desk.signature = ""
+            self.desk.update(self.hub.state)
+        }
+        if openOnWhere == "desk" { DispatchQueue.main.async { [weak self] in self?.showDesk(why: "open on the Desk") } }
+    }
+
+    /// Where the window opens: the setting (Settings, Behavior, Open on), the Desk by default. Off every screen (a
+    /// self-test) the board, as its checks were written, unless its settings file says otherwise.
+    var openOnWhere: String {
+        let s = ws.settings
+        if s.given.contains("openOn") { return s.string("openOn") == "projects" ? "projects" : "desk" }
+        return keep ? "desk" : "projects"
+    }
+
+    /// Something the Desk opens that is the board's (a session, a plan, an idea, the brief, New project): the Desk goes,
+    /// with Back to the Desk under the tabs, as Trace does.
+    func fromDesk(_ run: (Board) -> Void) {
+        if deskShown {
+            hideDesk(why: "opened from the desk")
+            root.traceBack = TraceBackBar(title: nil) { [weak self] in self?.backToWork() }
+        }
+        topLevel(run)
     }
 
     func showDesk(why: String) {
@@ -87,6 +121,7 @@ extension Board {
     func deskEscape() -> Bool {
         let w = ws.window
         if let s = newWorkSheet { s.cancel(); return true }
+        if desk.pageView === deskFiles, deskFiles.sheetView != nil { deskFiles.closeSheet(); note("desk: esc, page sheet"); return true }
         if let tv = w.firstResponder as? NSTextView, tv.isFieldEditor, let f = tv.delegate as? NSView, f.isDescendant(of: desk) {
             w.makeFirstResponder(desk)
             note("desk: esc, field")

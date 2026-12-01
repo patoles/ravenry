@@ -59,7 +59,7 @@ extension SelfTestBoard {
         check("desk_moving_lines", d.rows["work:\(moving?.id ?? "")"] != nil && d.rows["work:\(waiting?.id ?? "")"] != nil)
         check("desk_gate_is_a_call", d.rows["gate:\(gated?.id ?? "")"] != nil && d.buttons["gate:\(gated?.id ?? ""):0"] != nil)
         check("desk_waits_chip_shown", findLabel(d) { $0.hasPrefix("waits on Sync settings") })
-        check("desk_projects_filters", d.rows["project:weather-widget"] != nil && d.rows["project:recipe-box"] != nil && d.rows["project:all"] != nil)
+        check("desk_projects_filters", d.rows["project:weather-widget"] != nil && d.rows["project:recipe-box"] != nil && d.rows["desk"] != nil)
         // Every project the hub knows is listed, the quiet ones too: work can start in any.
         let projects = hub.state?.projects ?? []
         let missing = projects.filter { d.rows["project:\($0.id)"] == nil }.map(\.id)
@@ -77,15 +77,17 @@ extension SelfTestBoard {
               && activeYs.last == "print-shop" && y("reel-maker") < y("print-shop")
               && y("bike-shop") < (quietYs.first ?? 0) && quietYs == quietYs.sorted() && !quietYs.contains(-1) && quietIds.contains("tide-tables") && !quietIds.contains("chord-lab"),
               "\(activeYs) | \(idleIds.map(y)) | \(quietIds.prefix(3)) \(quietYs.prefix(3))")
-        check("desk_quiet_label", findLabel(d.nav) { $0 == t("desk.quiet").uppercased() })
-        // 32 projects: the column scrolls, in its place, above Talk and beside the main column.
+        // The sidebar (the navigation picture A): the pages on top, in order, then the projects; quiet ones under Idle.
+        let pageKeys = ["desk", "talk", "page:ideas", "page:rules", "page:ship", "page:pages"]
+        let pageYs = pageKeys.map { k in d.rows[k].map { $0.convert($0.bounds, to: d.nav.documentView).minY } ?? -1 }
+        check("desk_side_pages_on_top", !pageYs.contains(-1) && pageYs == pageYs.sorted() && (pageYs.last ?? 0) < (activeYs.first.map(y) ?? 0) && !findLabel(d.nav) { $0 == t("desk.quiet").uppercased() },
+              "\(zip(pageKeys, pageYs).map { "\($0)=\(Int($1))" })")
+        check("desk_side_groups", findLabel(d.nav) { $0 == t("nav.needsYou").uppercased() } && findLabel(d.nav) { $0 == t("nav.working").uppercased() } && findLabel(d.nav) { $0 == t("nav.idle").uppercased() })
+        // 32 projects: the sidebar scrolls, in its place, above its foot and beside the main column.
         let docH = d.nav.documentView?.frame.height ?? 0, visH = d.nav.contentView.bounds.height
-        check("desk_projects_column_scrolls", docH > visH + 200 && d.nav.frame.maxY <= d.talk.frame.minY - 12 && d.main.frame.minX >= d.nav.frame.maxX && d.nav.frame.minY == DeskView.barH + 24,
-              "doc \(Int(docH)) view \(Int(visH)) nav \(d.nav.frame) talk \(d.talk.frame) main \(d.main.frame)")
-        if let st = hub.state {
-            let items = d.switcherMenu(st).items.filter { !$0.isSeparatorItem }.map(\.title)
-            check("desk_switcher_lists_all", items.count == projects.count + 1 && items.contains("tide-tables") && items.first == t("desk.allProjects"), "\(items.count) items")
-        }
+        check("desk_projects_column_scrolls", docH > visH + 200 && d.nav.frame.maxY <= d.foot.frame.minY && d.main.frame.minX >= d.nav.frame.maxX && d.nav.frame.minY == DeskView.barH + 16,
+              "doc \(Int(docH)) view \(Int(visH)) nav \(d.nav.frame) foot \(d.foot.frame) main \(d.main.frame)")
+        check("desk_title_is_desk", findLabel(d.top) { $0 == t("nav.desk") } && d.buttons["board"] == nil && findLabel(d.foot) { $0 == t("nav.openOn", ["where": t("set.openOnProjects")]) })
         deskShot("desk-0-all-projects.png")
         // Scrolled to its end: the last quiet one and the note, Talk still below.
         d.nav.contentView.scroll(to: NSPoint(x: 0, y: max(0, docH - visH)))
@@ -252,10 +254,10 @@ extension SelfTestBoard {
 
         // One project, picked from the column: the same column, its row lit, the main column filtered to it.
         deskOneProject(d, hub, moving)
-        check("desk_esc_all_projects", escKey() && d.scope == nil && d.rows["project:all"]?.fill == "card")
+        check("desk_esc_all_projects", escKey() && d.scope == nil && d.rows["desk"]?.fill == "card")
 
-        // The board and back: the Board button, Shift+Cmd+E both ways, the sidebar row.
-        if let b = d.buttons["board"] { pressDesk(b) }
+        // The board and back: Trace with nothing selected (the board as it is), Shift+Cmd+E both ways, the sidebar row.
+        if let b = d.rows["trace"] { b.press() }
         check("desk_board_button", wait(3) { !self.board.deskShown && d.isHidden })
         check("desk_key_shows", key("E", [.command, .shift]) && wait(3) { self.board.deskShown })
         check("desk_key_hides", key("E", [.command, .shift]) && wait(3) { !self.board.deskShown })
@@ -330,9 +332,9 @@ extension SelfTestBoard {
         // The header and All projects say the calls Your calls shows (its cards and the checks by hand), the board's
         // Needs you its sessions (the two agree on the cards).
         let nShown = nCards + nAsks
-        check("desk_needs_you_count_is_the_boards", nWait >= 5 && hub.state?.deskCounts == hub.state?.counts && findLabel(d) { $0 == t(nShown == 1 ? "desk.oneWaits" : "desk.nWait", ["n": "\(nShown)"]) }
-              && d.rows["project:all"]?.accessibilityLabel() == "\(t("desk.allProjects")), \(nShown) wait" && findLabel(d.main) { $0 == "· \(nShown)" } && nCards == nWait,
-              "sidebar \(hub.state?.counts ?? [:]) desk \(hub.state?.deskCounts ?? [:]) cards \(nCards) | \(d.rows["project:all"]?.accessibilityLabel() ?? "")")
+        check("desk_needs_you_count_is_the_boards", nWait >= 5 && hub.state?.deskCounts == hub.state?.counts && findLabel(d) { $0 == t(nShown == 1 ? "desk.callWaits" : "desk.callsWait", ["n": "\(nShown)"]) }
+              && d.rows["desk"]?.accessibilityLabel() == t("nav.deskA11y", ["n": "\(nShown)"]) && findLabel(d.main) { $0 == "· \(nShown)" } && nCards == nWait,
+              "sidebar \(hub.state?.counts ?? [:]) desk \(hub.state?.deskCounts ?? [:]) cards \(nCards) | \(d.rows["desk"]?.accessibilityLabel() ?? "")")
         let nWorking = sideCount("work")
         check("desk_top_bar_working", nWorking >= 3 && findLabel(d) { $0 == t("desk.nWorking", ["n": "\(nWorking)"]) }, "\(nWorking)")
         check("desk_idle_section", d.rows["session:\(reel)"] == nil && d.rows["back:\(reel)"] != nil && findLabel(d.main) { $0 == t("desk.idle") } && stale.allSatisfy { d.rows["session:\($0)"] == nil }
@@ -545,12 +547,12 @@ extension SelfTestBoard {
         d.select(session: nil)
         // One project picked: its Back to you card; another: Waiting on others, in the board's purple.
         d.show(project: "reel-maker")
-        check("desk_one_project_back", wait(3) { d.rows["back:\(reel)"] != nil && d.rows["project:reel-maker"]?.fill == "card" } && findLabel(d) { $0 == t("desk.oneWaits") })
+        check("desk_one_project_back", wait(3) { d.rows["back:\(reel)"] != nil && d.rows["project:reel-maker"]?.fill == "card" } && findLabel(d) { $0 == t("desk.callWaits") })
         settle(0.3)
         deskShot("desk-10-one-project-back.png")
         let print = hub.state?.deskSessions.first { $0.project == "print-shop" }?.key ?? ""
         d.show(project: "print-shop")
-        check("desk_one_project_waiting", wait(3) { d.rows["wait:\(print)"] != nil && d.rows["back:\(reel)"] == nil } && !findLabel(d) { $0 == t("desk.oneWaits") })
+        check("desk_one_project_waiting", wait(3) { d.rows["wait:\(print)"] != nil && d.rows["back:\(reel)"] == nil } && !findLabel(d) { $0 == t("desk.callWaits") })
         settle(0.3)
         deskShot("desk-10-one-project-waiting.png")
         d.show(project: nil)
@@ -581,8 +583,8 @@ extension SelfTestBoard {
         settle(0.5)
         let after = columnRows(d)
         check("desk_one_project_same_column", before == after && before.count >= 32, "before \(before.count) after \(after.count): \(zip(before, after).first { $0 != $1 }.map { "\($0.0) vs \($0.1)" } ?? "same rows")")
-        check("desk_one_project_row_lit", d.rows["project:paper-boat"]?.fill == "card" && d.rows["project:all"]?.fill == nil && d.talk.isHidden == false && d.nav.frame.width == 260)
-        check("desk_one_project_switcher", findLabel(d) { $0 == "paper-boat" } && d.rows["switcher"]?.accessibilityLabel() == t("desk.switcherA11y", ["name": "paper-boat"]))
+        check("desk_one_project_row_lit", d.rows["project:paper-boat"]?.fill == "card" && d.rows["desk"]?.fill == nil && d.foot.isHidden == false && d.nav.frame.width == DeskView.sideW - 25)
+        check("desk_one_project_title", findLabel(d.top) { $0 == "paper-boat" } && findLabel(d.top) { $0 == t("nav.aProject") })
         let st = hub.state
         let inMain = d.rows.keys.filter { $0.hasPrefix("work:") || $0.hasPrefix("session:") || $0.hasPrefix("chat:") || $0.hasPrefix("call:") || $0.hasPrefix("gate:") }
         let theirs = inMain.allSatisfy { k in
@@ -601,8 +603,8 @@ extension SelfTestBoard {
         settle(0.4)
         deskShot("desk-5-one-project-detail.png")
         check("desk_one_project_esc_detail", escKey() && d.selected == nil && d.scope == "paper-boat")
-        // The All projects row: everything again.
-        if let r = d.rows["project:all"] { click(r) }
+        // The Desk row: everything again.
+        if let r = d.rows["desk"] { click(r) }
         check("desk_all_projects_row", wait(3) { d.scope == nil } && columnRows(d) == before)
         if let r = d.rows["project:paper-boat"] { click(r) }
         _ = wait(3) { d.scope == "paper-boat" }

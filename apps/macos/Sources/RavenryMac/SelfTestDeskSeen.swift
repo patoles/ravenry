@@ -55,7 +55,7 @@ extension SelfTestBoard {
         let tags = (0..<3).compactMap { d.seenStripTags["\(pick):\($0)"] }
         check("seen_folded_pick_strip_b_blue", tags.map(\.0) == ["A", "B", "C"] && tags.map(\.1) == [false, true, false], "\(tags)")
         // The counts count them still.
-        if let st = hub.state { check("seen_counts_still_five", d.shownCalls(st, nil) == 5 && findLabel(d) { $0 == t("desk.nWait", ["n": "5"]) }, "\(d.shownCalls(st, nil))") }
+        if let st = hub.state { check("seen_counts_still_five", d.shownCalls(st, nil) == 5 && findLabel(d) { $0 == t("desk.callsWait", ["n": "5"]) }, "\(d.shownCalls(st, nil))") }
         d.main.contentView.scroll(to: .zero)
         d.main.reflectScrolledClipView(d.main.contentView)
         deskShot("mac-desk-seen.png")

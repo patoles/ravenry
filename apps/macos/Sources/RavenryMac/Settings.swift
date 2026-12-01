@@ -37,6 +37,8 @@ final class SettingsStore {
     let file: URL?
     let themesDir: URL?
     private(set) var values: [String: Any] = [:]
+    /// The keys the file itself holds (a right value), not filled in from their default.
+    private(set) var given: Set<String> = []
     /// What the file held besides the settings (kept on writing).
     private var other: [String: Any] = [:]
     private(set) var userThemes: [ThemeInfo] = []
@@ -115,6 +117,7 @@ final class SettingsStore {
         values = [:]
         other = raw.filter { Self.keys[$0.key] == nil }
         for (k, f) in Self.keys { values[k] = Self.ok(k, raw[k], themes: nil) ? raw[k] : f["default"] }
+        given = Set(Self.keys.keys.filter { raw[$0] != nil && Self.ok($0, raw[$0], themes: nil) })
         if migrated { write() }
         for p in problems { NSLog("settings: \(p)") }
     }
@@ -210,7 +213,7 @@ final class SettingsStore {
             guard Self.keys[k] != nil else { return "\(k) is not a setting" }
             guard Self.ok(k, v, themes: themes) else { return "\(k): \(v) is not right" }
         }
-        for (k, v) in patch { values[k] = (k == "fontFamily" ? (v as? String)?.trimmingCharacters(in: .whitespaces) : nil) ?? v }
+        for (k, v) in patch { values[k] = (k == "fontFamily" ? (v as? String)?.trimmingCharacters(in: .whitespaces) : nil) ?? v; given.insert(k) }
         write()
         changed()
         return nil

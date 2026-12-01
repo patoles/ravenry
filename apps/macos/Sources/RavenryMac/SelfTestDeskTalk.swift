@@ -25,9 +25,9 @@ extension SelfTestBoard {
         settle(0.4)
         // The row: the lead's model, before any talk.
         let row = d.rows["talk"]
-        check("talk_row_says_lead_model", row != nil && findLabel(d.talk) { $0.hasPrefix("Opus") } && !findLabel(d.talk) { $0 == "later" }, row.map { textFields($0).map(\.stringValue).joined(separator: "|") } ?? "no row")
+        check("talk_row_says_lead_model", row != nil && findLabel(row ?? d.foot) { $0.hasPrefix("Opus") } && !findLabel(row ?? d.foot) { $0 == "later" }, row.map { textFields($0).map(\.stringValue).joined(separator: "|") } ?? "no row")
         if let r = row { click(r) }
-        check("talk_opens_from_row", wait(3) { d.talkShown && !page.isHidden && d.main.isHidden && !d.nav.isHidden } && page.frame.minX >= d.nav.frame.maxX && d.rows["project:all"]?.fill != "card",
+        check("talk_opens_from_row", wait(3) { d.talkShown && !page.isHidden && d.main.isHidden && !d.nav.isHidden } && page.frame.minX >= d.nav.frame.maxX && d.rows["desk"]?.fill != "card" && d.rows["talk"]?.fill == "card" && findLabel(d.top) { $0 == t("nav.talk") },
               "shown \(d.talkShown) page \(page.frame) nav \(d.nav.frame)")
         check("talk_empty_state", findLabel(page) { $0 == t("talk.emptyIntro") } && page.buttons["end"] == nil && page.buttons["send"] != nil)
 
@@ -63,7 +63,7 @@ extension SelfTestBoard {
         say(says[2])
         check("talk_third_reply_fable", wait(15) { done(3) } && wait(3) { self.findLabel(page.thread) { $0 == "Fable 5.2" } && self.findLabel(page.thread) { $0 == "read the whole talk first" } })
         settle(0.6)
-        check("talk_chip_says_model", findLabel(page) { $0 == "\(t("talk.chipTalkingWith")) Fable 5.2" } && findLabel(d.talk) { $0 == "Fable 5.2" }, textFields(page.rows["chip"] ?? page).map(\.stringValue).joined(separator: "|"))
+        check("talk_chip_says_model", findLabel(page) { $0 == "\(t("talk.chipTalkingWith")) Fable 5.2" } && findLabel(d.rows["talk"] ?? d.foot) { $0 == "Fable 5.2" }, textFields(page.rows["chip"] ?? page).map(\.stringValue).joined(separator: "|"))
         let wk = (hub.state?.raw["talk"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
         let workId = (wk.first { $0["kind"] as? String == "work" }?["work"] as? [String: Any])?["id"] as? String
         check("talk_items_came_out", page.rows["card:decided"] != nil && page.rows["card:work"] != nil && page.rows["card:open"] != nil && findLabel(page.side) { $0 == "reel-maker" } && findLabel(page.side) { $0 == "New work starts in its own worktree" }
@@ -72,7 +72,7 @@ extension SelfTestBoard {
         check("talk_who_is_on_what", page.rows["who"] != nil && findLabel(page.rows["who"]!) { $0 == t("talk.talkingWithYou") } && findLabel(page.rows["who"]!) { $0 == "Fable 5.2" })
         check("talk_no_plan_meter", !findLabel(page) { $0.lowercased().contains("plan this week") })
         // The full model name everywhere, as in the picture A: the divider too, once Fable named itself.
-        check("talk_divider_full_name", findLabel(page.thread) { $0.hasPrefix("\(t("talk.youSwitchedTo")) Fable 5.2") } && findLabel(d.talk) { $0 == "Fable 5.2" }, textFields(page.thread).map(\.stringValue).filter { $0.hasPrefix(t("talk.youSwitchedTo")) }.joined(separator: "|"))
+        check("talk_divider_full_name", findLabel(page.thread) { $0.hasPrefix("\(t("talk.youSwitchedTo")) Fable 5.2") } && findLabel(d.rows["talk"] ?? d.foot) { $0 == "Fable 5.2" }, textFields(page.thread).map(\.stringValue).filter { $0.hasPrefix(t("talk.youSwitchedTo")) }.joined(separator: "|"))
         // Start it: the piece of work starts as New work starts one, in its own worktree (a new session there).
         let workItem = wk.first { $0["kind"] as? String == "work" }?["id"] as? String ?? ""
         check("talk_start_it_shown", page.buttons["start:\(workItem)"] != nil && findLabel(page.side) { $0 == t("talk.notStarted") })
@@ -126,7 +126,7 @@ extension SelfTestBoard {
         check("talk_esc_leaves", !d.talkShown && !d.main.isHidden && page.isHidden, d.log.suffix(3).joined(separator: " | "))
         if let r = d.rows["talk"] { click(r) }
         check("talk_row_again", wait(3) { d.talkShown })
-        if let a = d.rows["project:all"] { click(a) }
-        check("talk_all_projects_leaves", wait(3) { !d.talkShown && d.rows["project:all"]?.fill == "card" })
+        if let a = d.rows["desk"] { click(a) }
+        check("talk_all_projects_leaves", wait(3) { !d.talkShown && d.rows["desk"]?.fill == "card" })
     }
 }

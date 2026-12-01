@@ -108,17 +108,17 @@ Projects) works at every commit.
    becomes the sidebar (pages, projects grouped, New project, Settings and
    Open on); Ideas, Rules, Ship and Pages open under it; the top bar names
    the page; the window opens on the Desk unless Open on says Projects.
-   Checks: `sidetest --screen nav`.
+   Checks: `sidetest --screen home`.
 2. **The project page, Mac and phone.** The hub's project page view; the
    Mac draws it under the sidebar, the phone as a page of its own; chat
-   first on both. Checks: `sidetest --screen nav` (project), the phone's
+   first on both. Checks: `sidetest --screen home` (project), the phone's
    `project-web-check`.
 3. **The phone's bottom bar and More.** Desk, Talk, Ideas, More; the
    projects strip with All N. Checks: `nav-web-check`.
-4. **Ideas tied to Talk.** Mac and phone. Checks: `sidetest --screen nav`
+4. **Ideas tied to Talk.** Mac and phone. Checks: `sidetest --screen home`
    (ideas), `nav-web-check` (ideas).
 5. **Rules with the decisions.** Mac and phone; Undo through the decisions
-   ledger (`ravenry decisions`). Checks: `sidetest --screen nav` (rules),
+   ledger (`ravenry decisions`). Checks: `sidetest --screen home` (rules),
    `nav-web-check` (rules).
 6. **Plans and Objectives retired.** Their rows and tabs go, the routes
    above redirect. Checks: the redirects on both.

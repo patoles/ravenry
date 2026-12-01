@@ -17,6 +17,7 @@
     "bell": { "kind": "oneOf", "values": ["visual", "sound", "off"], "default": "visual" },
     "bellBounceDock": { "kind": "bool", "default": true },
     "confirmCloseBusy": { "kind": "bool", "default": true },
+    "openOn": { "kind": "oneOf", "values": ["desk", "projects"], "default": "desk" },
     "launchInk": { "kind": "bool", "default": true },
     "paneEffect": { "kind": "oneOf", "values": ["off", "bloom", "crt"], "default": "off" },
     "keys": { "kind": "keymap", "default": {}, "want": "an object of action ids and keys, such as {\"newShell\": \"shift+cmd+t\"}, \"\" for none" }

@@ -484,8 +484,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         controls["scrollback"] = sb
         controls["scrollbackRange"] = range
         let bellRow = vstack([hstack([segm("bell", s.string("bell"), [("visual", "set.visual"), ("sound", "set.sound"), ("off", "set.off")], key: "bell"), spring()], spacing: 0), hstack([bounce, spring()], spacing: 0)], spacing: 10)
+        // Where the window opens (docs/NAVIGATION.md, Open on): the Desk, or the projects with their terminals as before.
+        let openOn = s.string("openOn") == "projects" ? "projects" : "desk"
         return [
-            sec(t("set.keyboard"), after: false),
+            sec(t("set.window"), after: false),
+            row(t("set.openOn"), [segm("openOn", openOn, [("desk", "set.openOnDesk"), ("projects", "set.openOnProjects")], key: "openOn")],
+                hint: t(openOn == "desk" ? "set.openOnHintDesk" : "set.openOnHintProjects"), first: true),
+            sec(t("set.keyboard"), after: true),
             row(t("set.optionMeta"), [segm("meta", meta, [("off", "set.off"), ("left", "set.left"), ("right", "set.right"), ("both", "set.both")], key: "optionAsMeta")], hint: metaHint, first: true),
             row(t("set.copyOnSelect"), [copy]),
             row(t("set.links"), [links], hint: s.bool("openLinksSingleClick") ? t("set.linksOn") : t("set.linksOff")),

@@ -55,6 +55,8 @@ final class Board: NSObject {
     private var decTimer: Timer?
     /// The sidebar's pages from page files (Objectives, Plans, Ideas, Rules, Ship and added ones).
     let files = FilePage()
+    /// The same pages under the Desk's sidebar (docs/NAVIGATION.md): Ideas, Rules, Ship and the ones Pages lists.
+    let deskFiles = FilePage()
     /// Learn Ravenry (the foot's ?, Help), Machines (the foot's server mark) and the phone card (the foot's phone).
     let learn = LearnPage()
     let machines = MachinesPage()
@@ -127,7 +129,7 @@ final class Board: NSObject {
     private var lastOpen = Set<String>()
     private var lastYou = Set<String>()
     private var timer: Timer?
-    private let keep: Bool
+    let keep: Bool
     /// Where the sidebar's width, its fold and Idle's are kept: the person's defaults;
     /// off every screen only a test's data folder (RAVENRY_DESKTOP_DATA),
     /// so a relaunch check reads them back (NAV-007), else nowhere.
@@ -177,6 +179,10 @@ final class Board: NSObject {
         gallery.isHidden = true
         gallery.hub = hub
         gallery.toast = toaster(gallery)
+        deskFiles.isHidden = true
+        deskFiles.hub = hub
+        deskFiles.toast = { [weak self] m in self?.toast(m) }
+        deskFiles.onClose = { [weak self] in self?.desk.show(project: nil) }
         for f in [plan, idea, alerts, files, decisions, learn, machines, sessionsPage, newProject] as [FormPage] {
             f.isHidden = true
             f.hub = hub
@@ -216,6 +222,27 @@ final class Board: NSObject {
                 if a == nil, self.root.middle !== self.files { self.keep(s, for: self.files); return }
                 self.toast(s, action: a)
             })
+        // The Desk's page view: what it opens that is not a page under the sidebar leaves the Desk, with Back to the Desk.
+        deskFiles.host = FilePage.Host(
+            rows: { [weak self] in self?.hub.state?.pages ?? [] },
+            pickSession: { [weak self] k in self?.fromDesk { $0.pickSession(k, why: "page") } },
+            pickProject: { [weak self] name in
+                guard let self, let st = self.hub.state else { return false }
+                let n = name.lowercased()
+                guard let p = st.projects.first(where: { $0.id.lowercased() == n || $0.name.lowercased() == n }) else { return false }
+                self.desk.show(project: p.id)
+                return true
+            },
+            openPage: { [weak self] k in
+                guard let self else { return }
+                if self.hub.state?.pages.contains(where: { $0.key == k }) == true { self.desk.showPage(k); return }
+                self.fromDesk { $0.openPage(k, k) }
+            },
+            openPlan: { [weak self] pid, title in self?.fromDesk { $0.openPlan(pid, title: title) } },
+            openIdea: { [weak self] id in self?.fromDesk { $0.openIdea(id) } },
+            openBrief: { [weak self] pid, at in self?.fromDesk { $0.openBrief(pid); $0.brief.focus(at) } },
+            lastProject: { [weak self] in self?.lastProject },
+            toast: { [weak self] s, a in self?.toast(s, action: a) })
         // Mac notifications the hub sends this app (Notifier.swift): posted, and macOS's answer sent back.
         hub.onNotify = { [weak self] j in
             guard let self, let q = Notifier.request(j) else { return }
@@ -1847,6 +1874,7 @@ final class Board: NSObject {
         if case .page(let k, _) = front, k.hasPrefix("gallery:") { gallery.refresh(st) }
         if case .page(let k, _) = front, k.hasPrefix("plan:") || k.hasPrefix("newplan:") { plan.refresh(st) }
         if case .page(let k, _) = front, k == files.key { files.refresh() }
+        if deskShown, desk.pageView === deskFiles { deskFiles.refresh() }
         if case .page(let k, _) = front, k.hasPrefix("pick:") { picker.refresh(st) }
         if case .page(let k, _) = front, k.hasPrefix("review:"), let f = st?.find(String(k.dropFirst(7))) { review.show(String(k.dropFirst(7)), f.project, f.session) }
         root.sideWidth = sideHidden ? 0 : sideWidth

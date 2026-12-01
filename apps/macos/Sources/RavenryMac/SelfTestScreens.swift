@@ -78,6 +78,7 @@ extension SelfTestBoard {
         case "toasts": screenToasts()
         case "offset": screenOffset()
         case "desk": screenDesk()
+        case "home": screenHome()
         case "workers": screenWorkers()
         case "workers-codex": screenWorkersCodex()
         case "workers-opencode": screenWorkersMore("opencode")

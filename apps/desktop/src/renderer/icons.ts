@@ -26,6 +26,9 @@ export const NAV: Record<string, string> = {
   Ideas: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 1.5a4 4 0 0 1 2.3 7.3V10.5H4.7V8.8A4 4 0 0 1 7 1.5Z"/><path d="M5 12.5h4" stroke-linecap="round"/></svg>',
   Rules: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.5" y="1.5" width="9" height="11" rx="1.5"/><path d="M5 5h4M5 7.5h4M5 10h2" stroke-linecap="round"/></svg>',
   Ship: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 9.5h10l-1.5 3h-7Z"/><path d="M7 1.5v8M7 2.5l3.5 5H7"/></svg>',
+  // The native Mac app's sidebar (docs/NAVIGATION.md): the Desk and the list of Pages.
+  Desk: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="2" width="11" height="10" rx="1.6"/><path d="M4.2 5.2h5.6M4.2 7.4h5.6M4.2 9.6h3.4" stroke-linecap="round"/></svg>',
+  Pages: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 1.5h5.3L11 4.2v8.3H3z"/><path d="M8.2 1.5v2.8H11"/></svg>',
 };
 
 export const SETTINGS = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M12.78 6.55L14.53 7.03L14.53 8.97L12.78 9.45L12.41 10.36L13.30 11.93L11.93 13.30L10.36 12.41L9.45 12.78L8.97 14.53L7.03 14.53L6.55 12.78L5.64 12.41L4.07 13.30L2.70 11.93L3.59 10.36L3.22 9.45L1.47 8.97L1.47 7.03L3.22 6.55L3.59 5.64L2.70 4.07L4.07 2.70L5.64 3.59L6.55 3.22L7.03 1.47L8.97 1.47L9.45 3.22L10.36 3.59L11.93 2.70L13.30 4.07L12.41 5.64Z"/><circle cx="8" cy="8" r="2.1"/></svg>';
