@@ -3407,6 +3407,7 @@ function deskAct(a) {
   if (k === 'pp-open') { openDeskProject(key); return; }
   if (k === 'live') { openDeskLive(key); return; }
   if (k === 'chat-older') { loadDeskChat({ older: true }); return; }
+  if (k === 'chat-retry') { chatRetry(Number(key)); return; }
   if (k === 'chat-unpick') { chatUnpick(key); return; }
   // A command's whole output opened in place, or folded again.
   if (k === 'chat-run') { const c = dk.chat; if (c) { c.openRuns = c.openRuns || new Set(); if (c.openRuns.has(key)) c.openRuns.delete(key); else c.openRuns.add(key); renderDeskChat(); } return; }
@@ -3717,8 +3718,12 @@ function openDeskChat(key, { last = false, after = null } = {}) {
   if (!dk.trace && !dk.live) dk.scrollY = window.scrollY;
   if (dk.trace || dk.live) { dk.trace = null; dk.live = null; history.replaceState(null, '', '#/desk'); }
   dk.chat = { key: k, pid, sf, projectName: (row && row.projectName) || (p && p.name) || pid, title: (row && row.title) || (s && s.topic) || '', work: row ? row.work : null, trace: traceHref(pid, sf), older: [], items: [], before: null, loading: true, error: null, last, after, at: 0, fresh: true };
+  // Opened before: its last items at once, from what this page kept of it, then what is new.
+  const kept = chatKept.get(k);
+  if (kept) Object.assign(dk.chat, kept, { loading: false });
   window.scrollTo(0, 0);
   render();
+  if (kept && !last && !after) { dk.chat.fresh = false; window.scrollTo(0, document.documentElement.scrollHeight); }
   loadDeskChat();
 }
 function closeDeskChat() {
@@ -3765,16 +3770,21 @@ function chatInTime(items, more) {
 }
 // An answered pick's picture the hub no longer keeps: its row says its words alone, no broken picture.
 document.addEventListener('error', (e) => { const i = e.target; if (i && i.tagName === 'IMG' && i.classList.contains('th') && i.closest('.ch-cd')) i.hidden = true; }, true);
-async function loadDeskChat({ older = false } = {}) {
+async function loadDeskChat({ older = false, full = false } = {}) {
   const c = dk.chat;
   if (!c || (older && (!c.before || c.loadingOlder))) return;
   if (older) { c.loadingOlder = true; renderDeskChat(); }
   const before = older ? c.olderBefore || c.before : null;
+  // Once read, only what is new: the newest exchanges from the one it read last (the hub's `next`), as the events
+  // stream says its session writes (chatwatch, event chat).
+  const from = !older && !full && !c.loading && c.next ? c.next : null;
   const n = older ? 0 : (c.reads = (c.reads || 0) + 1);
   let j = null;
   try {
-    j = await hubRead(`/api/desk/chat?key=${encodeURIComponent(c.key)}${before ? `&before=${encodeURIComponent(before)}` : ''}`, S('desk.chatRetrying'));
+    j = await hubRead(`/api/desk/chat?key=${encodeURIComponent(c.key)}${before ? `&before=${encodeURIComponent(before)}` : ''}${from ? `&tail=${encodeURIComponent(from)}` : ''}`, S('desk.chatRetrying'));
   } catch (e) {
+    // Its place no longer one of its transcript's (replaced): read whole again.
+    if (from && !e.again && dk.chat === c) { c.next = null; loadDeskChat({ full: true }); return; }
     if (dk.chat === c && (older || n > (c.got || 0))) {
       c.loading = false; c.loadingOlder = false;
       if (e.again) {
@@ -3796,7 +3806,10 @@ async function loadDeskChat({ older = false } = {}) {
   const fromBottom = ch ? document.documentElement.scrollHeight - window.scrollY : 0;
   if (older) { c.older = [...(j.items || []), ...c.older]; c.olderBefore = j.before; c.loadingOlder = false; }
   else {
-    c.items = j.items || []; if (!c.older.length) c.before = j.before;
+    // What is new joined to what it has (a tail), else the newest page (a tail too far back is one, `reset`).
+    if (from && j.tail && !j.reset) c.items = chatJoin(c.items, j);
+    else { c.items = j.items || []; if (j.reset) { c.older = []; c.olderBefore = undefined; } if (!c.older.length) c.before = j.before; }
+    c.next = j.next || null;
     if (Number.isFinite(j.now)) c.skew = j.now - Date.now();
     // His words on their way are shown until the transcript has them: the same words (chatSameWords), said since he
     // sent them, with as many files (a picture the session took in as its own is one of its images), each message of
@@ -3804,6 +3817,7 @@ async function loadDeskChat({ older = false } = {}) {
     const skew = c.skew || 0;
     const taken = new Set();
     const left = (c.pending || []).filter((x) => {
+      if (x.state === 'failed') return true;
       const it = c.items.find((y) => !taken.has(y) && y.kind === 'you' && Date.parse(y.at || '') - skew >= x.at - 5000 && (y.files || []).length + (y.images || []).length === (x.files || []).length && chatSameWords(y.text, x.text));
       if (it) taken.add(it);
       return !it;
@@ -3816,6 +3830,7 @@ async function loadDeskChat({ older = false } = {}) {
   c.unread = false;
   c.loading = false;
   c.at = Date.now();
+  chatKeep(c);
   renderDeskChat();
   requestAnimationFrame(() => {
     if (older) { window.scrollTo(0, document.documentElement.scrollHeight - fromBottom); return; }
@@ -3828,6 +3843,22 @@ async function loadDeskChat({ older = false } = {}) {
       if (atAfter) deskScrollChat(atAfter); else if (lastReply) deskScrollChat(lastReply); else window.scrollTo(0, document.documentElement.scrollHeight);
     }
   });
+}
+// A tail read joined to what the chat has (server/chat.mjs `tail`): its items from before where the tail starts (each
+// item's `x`, where its exchange starts), the tail's after them; a card answered on the board the tail has again, once.
+function chatJoin(items, j) {
+  const lo = Number(j.before || 0);
+  const keep = items.filter((x) => !(x.x != null && x.x >= lo));
+  while (keep.length && keep[keep.length - 1].x == null) keep.pop();
+  const had = new Set(keep.filter((x) => x.checkpoint).map((x) => x.checkpoint));
+  return keep.concat((j.items || []).filter((x) => !(x.from === 'board' && x.checkpoint && had.has(x.checkpoint))));
+}
+// The chats read last (six), kept on this page: one opened again shows its last items at once.
+const chatKept = new Map();
+function chatKeep(c) {
+  chatKept.delete(c.key);
+  chatKept.set(c.key, { items: c.items, older: c.older, before: c.before, olderBefore: c.olderBefore, next: c.next, skew: c.skew, pending: (c.pending || []).filter((x) => x.state !== 'failed') });
+  while (chatKept.size > 6) chatKept.delete(chatKept.keys().next().value);
 }
 // A page of the hub's for the chat, Trace or Live, given up after HUB_READ_MS (2026-11-30, the Android app: "can't see
 // the chat": its first read waited behind the states the app was handed on the way back, and a read whose answer is
@@ -3934,7 +3965,7 @@ function renderDeskChat() {
   const live = !c.unread && c.items.length && c.items[c.items.length - 1].kind === 'live';
   // His words on their way, in time order on the hub's clock (chatInTime).
   const skew = c.skew || 0;
-  let items = chatInTime([...c.older, ...c.items.filter((x) => x.kind !== 'live' && !(live && x.running))], (c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at + skew).toISOString(), text: x.text, files: x.files || [], ...chatCommand(x.text) })));
+  let items = chatInTime([...c.older, ...c.items.filter((x) => x.kind !== 'live' && !(live && x.running))], (c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at + skew).toISOString(), text: x.text, files: x.files || [], ...chatCommand(x.text), sending: x.state === 'sending' || x.state === 'failed' ? x.state : null, why: x.why || null, pid: x.at })));
   // Its calls still waiting for the person (a pick, an ask, an approve, a secret, its own question, a plan gate), as
   // the Desk draws them and answered here, at the chat's foot after everything else, the oldest first, so what waits is
   // the last thing over the box: once answered, "You · on the card" (2026-11-30: "choice cards don't appear inside
@@ -3954,10 +3985,51 @@ function renderDeskChat() {
   const a = document.activeElement;
   if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.closest && a.closest('#dk-ch')) dk.stale = true;
   else {
-    setHtml('dk-ch', c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, calls, now: Date.now() + skew, openRuns: c.openRuns }));
+    chatPatch(document.getElementById('dk-ch'), c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, calls, now: Date.now() + skew, openRuns: c.openRuns }), !c.loading && !!c.drawn);
+    if (!c.loading) c.drawn = true;
     for (const ta of document.querySelectorAll('#dk-ch .dk-card .dk-say textarea')) deskGrowOne(ta);
   }
   renderChatCompose(c);
+}
+// The chat drawn again as a chat app draws it (2026-12-01: "it should feel like a real chat app"): only the blocks
+// whose words changed go in or out, the others stay the very elements they were (no redraw, no flicker, no picture
+// read again); at its foot it stays at its foot, else the block at the top of the screen stays where it is; a block new
+// under what was shown fades in (`anim`). A block's words are told the same without its running seconds (the pulse
+// counts them in place).
+const chatSame = (h) => h.replace(/(data-ch-(?:since|run)="[^"]*"[^>]*>)[^<]*/g, '$1');
+function chatPatch(el, html, anim) {
+  if (!el || ui.html[el.id] === html) return;
+  // Words selected in it hold it still: drawn once the selection goes (setHtml).
+  if (HOLD_PHONE.matches && selectedIn(el)) { setHtml(el.id, html); return; }
+  heldHtml.delete(el.id);
+  const doc = document.documentElement;
+  const atFoot = window.innerHeight + window.scrollY >= doc.scrollHeight - 40;
+  const top = atFoot ? null : [...el.children].find((x) => !x.classList.contains('ch-older') && x.getBoundingClientRect().bottom > 60);
+  const topY = top ? top.getBoundingClientRect().top : 0;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const old = [...el.children];
+  const pool = new Map();
+  old.forEach((x, i) => { if (x.__ch == null) return; const k = chatSame(x.__ch); if (!pool.has(k)) pool.set(k, []); pool.get(k).push(i); });
+  const used = new Set();
+  let last = -1;
+  const out = [...tpl.content.children].map((n) => {
+    const i = (pool.get(chatSame(n.outerHTML)) || []).find((x) => x > last && !used.has(x));
+    if (i != null) { used.add(i); last = i; return old[i]; }
+    n.__ch = n.outerHTML;
+    return n;
+  });
+  // New under the last block kept, past those that took the place of a block gone there (the reply in its bubble's).
+  const gone = old.filter((x, i) => i > last && !used.has(i)).length;
+  const lastKept = out.reduce((m, x, i) => (old.includes(x) ? i : m), -1);
+  const fade = out.filter((x, i) => i > lastKept && !old.includes(x)).slice(gone);
+  old.forEach((x, i) => { if (!used.has(i)) x.remove(); });
+  let prev = null;
+  for (const x of out) { const at = prev ? prev.nextSibling : el.firstChild; if (at !== x) el.insertBefore(x, at); prev = x; }
+  ui.html[el.id] = html;
+  if (anim) for (const x of fade) { x.classList.add('ch-new'); x.addEventListener('animationend', () => x.classList.remove('ch-new'), { once: true }); }
+  if (atFoot) window.scrollTo(0, doc.scrollHeight);
+  else if (top && top.isConnected) { const d = top.getBoundingClientRect().top - topY; if (Math.abs(d) >= 0.5) window.scrollBy(0, d); }
 }
 // The chat's box (the attach picture A): what was picked over the words, each with its remove mark, the words and
 // Send in one box, the proof note's square photo button left of it (the attach place picture A). A tap on it opens
@@ -4041,42 +4113,54 @@ document.addEventListener('change', (e) => {
 // What was picked goes with the words: shown in his bubble at once (this phone's copies), sent once saved.
 async function deskChatSend(text) {
   const c = dk.chat;
-  if (!c || dk.busy.has('chat')) return;
+  if (!c) return;
   const picks = c.picks || [];
   if (!text && !picks.length) return;
-  dk.busy.add('chat');
-  const say = toaster();
-  const mine = { text, at: Date.now(), files: picks.map((p) => ({ name: p.name, size: p.size, type: p.type, src: p.url })) };
-  const wait = { at: mine.at, quiet: 0 };
+  const mine = { text, at: Date.now(), files: picks.map((p) => ({ name: p.name, size: p.size, type: p.type, src: p.url })), picks };
   c.pending = [...(c.pending || []), mine];
   c.picks = [];
-  // His command runs in its shell or in Claude Code: its own bubble says it runs, not Claude's thinking one.
-  if (!(chatCommand(text).run && !picks.length)) c.wait = wait;
   delete dk.drafts.chat;
   const input = $('#dk-ch-foot textarea');
   if (input) { input.value = ''; deskGrowOne(input); }
+  chatPost(c, mine);
+}
+// His message typed into the session (POST /api/desk/reply), as a chat app sends (2026-12-01: "when sending a message
+// there's a delay before it appears"): his bubble in this frame with Sending under it, the box empty and still his
+// (another can follow at once), the chat at its foot; the mark goes once the hub typed it. Refused: why under his
+// bubble with Try again (chatRetry), his words kept there, not back in the box.
+async function chatPost(c, mine) {
+  const say = toaster();
+  const wait = { at: Date.now(), quiet: 0 };
+  // His command runs in its shell or in Claude Code: its own bubble says it runs, not Claude's thinking one.
+  if (!(chatCommand(mine.text).run && !mine.files.length)) c.wait = wait;
+  mine.state = 'sending';
+  mine.why = null;
   renderDeskChat();
-  requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  window.scrollTo(0, document.documentElement.scrollHeight);
   try {
+    const picks = mine.picks || [];
     await Promise.all(picks.map((p) => p.saved));
     const paths = picks.map((p) => p.path).filter(Boolean);
     if (paths.length < picks.length) mine.files = mine.files.filter((f, i) => picks[i].path);
-    if (!text && !paths.length) throw new Error(S('pdesk.sayItInWords'));
-    const r = await post('/api/desk/reply', { projectId: c.pid, surfaceId: c.sf, text: text.slice(0, 8000), ...(paths.length ? { paths } : {}) });
+    if (!mine.text && !paths.length) throw new Error(S('pdesk.sayItInWords'));
+    const r = await post('/api/desk/reply', { projectId: c.pid, surfaceId: c.sf, text: mine.text.slice(0, 8000), ...(paths.length ? { paths } : {}) });
+    mine.state = 'typed';
     // Steered (a worker on cards mid-turn): it reads the words after the call it is on.
     if (r && r.steered) say(S('desk.steeredToast', { title: c.title }));
   } catch (e) {
-    say.error(e.message);
-    c.pending = (c.pending || []).filter((x) => x !== mine);
+    mine.state = 'failed';
+    mine.why = e.message;
     if (c.wait === wait) c.wait = null;
-    // Refused: the words and the files go back in the box.
-    if (dk.chat === c) {
-      if (!(input && input.value)) { dk.drafts.chat = text; if (input) { input.value = text; deskGrowOne(input); } }
-      c.picks = [...picks.filter((p) => p.path), ...(c.picks || [])];
-    }
-  } finally { dk.busy.delete('chat'); }
+  }
+  if (dk.chat !== c) return;
   renderDeskChat();
   setTimeout(() => { if (dk.chat === c) loadDeskChat(); }, 700);
+}
+// Try again under a message the hub refused.
+function chatRetry(at) {
+  const c = dk.chat;
+  const mine = c && (c.pending || []).find((x) => x.at === at && x.state === 'failed');
+  if (mine) chatPost(c, mine);
 }
 // Stop (beside the box) and Stop and say this (over it): its turn interrupted, and the box's words sent at once after
 // (POST /api/workers/stop, person-only). Stop and say this with nothing in the box says what to write.
@@ -8523,6 +8607,13 @@ function connect() {
   const es = new EventSource('/api/events');
   ui.es = es;
   es.addEventListener('state', (ev) => takeState(ev.data));
+  // The chat open here: its session wrote (the hub's chatwatch), what is new read at once.
+  es.addEventListener('chat', (ev) => {
+    let j = null;
+    try { j = JSON.parse(ev.data); } catch { /* none */ }
+    const c = dk.chat;
+    if (c && j && j.key === c.key && !c.loading && ui.view === 'desk') loadDeskChat();
+  });
   function applyState(snap) {
     if (snap.boardBuild) {
       if (!ui.boardBuild) { ui.boardBuild = snap.boardBuild; window.__rvBoardBuild = snap.boardBuild; } else if (snap.boardBuild !== ui.boardBuild) newBoard();

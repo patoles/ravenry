@@ -980,7 +980,7 @@ export function chatHtml(items, o) {
   for (const it of items || []) {
     if (it.kind === 'you') {
       const pics = (it.images || []).map((p) => `<img src="${esc(img(p.ref))}" alt="${esc(t('desk.chatScreenshot'))}" loading="lazy">`).join('');
-      out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))}</div><div class="bb${it.shell || it.slash ? ' sh' : ''}">${pics}${sentFiles(it.files, img, t)}${esc(it.text || '')}</div>${runHtml(it, o)}</div>`);
+      out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))}</div><div class="bb${it.shell || it.slash ? ' sh' : ''}">${pics}${sentFiles(it.files, img, t)}${esc(it.text || '')}</div>${runHtml(it, o)}${sendMark(it, o)}</div>`);
     } else if (it.kind === 'card' && answeredCard(it, o)) {
       out.push(answeredCard(it, o));
     } else if (it.kind === 'card') {
@@ -1053,6 +1053,14 @@ function sentFiles(files, img, t) {
     if (src && (f.type || '').startsWith('image/')) return `<img class="ch-pic" src="${esc(src)}" alt="${esc(t('desk.chatPicture', { name: f.name || '' }))}" loading="lazy">`;
     return `<span class="ch-file">${DI.file}<span class="nm">${esc(f.name || '')}</span>${f.size != null ? `<span class="sz">${esc(fileSize(f.size))}</span>` : ''}</span>`;
   }).join('');
+}
+
+// His message on its way (app.js chatPost): "Sending" under his bubble until the hub says it was typed; refused, why
+// in the failure colour and Try again.
+function sendMark(it, o) {
+  if (it.sending === 'sending') return `<div class="ch-sending">${esc(o.t('desk.chatSending'))}</div>`;
+  if (it.sending === 'failed') return `<div class="ch-failed" role="alert">${KI.cross}<span>${esc(o.t('desk.chatNotSent', { why: it.why || '' }))}</span><button class="dk-lk" data-dk="chat-retry" data-dk-key="${esc(String(it.pid))}">${esc(o.t('notice.tryAgain'))}</button></div>`;
+  return '';
 }
 
 /** The lines a command's output shows folded, before Show all. */

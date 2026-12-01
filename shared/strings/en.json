@@ -2454,6 +2454,8 @@
   "desk.chatCantRead": "Its chat cannot be read.",
   "desk.chatRetrying": "Its chat did not arrive. Reading it again.",
   "desk.chatNothing": "Nothing said yet.",
+  "desk.chatSending": "Sending",
+  "desk.chatNotSent": "Not sent: {why}",
   "desk.chatEarlier": "Earlier, in the session before this one",
   "desk.chatStepOne": "1 step",
   "desk.chatSteps": "{n} steps",
