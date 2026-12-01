@@ -40,37 +40,47 @@ import { execFileSync, spawn } from 'node:child_process';
 import { deskChatPrepare, png } from './deskchat-fixture.mjs';
 
 const pad = (x) => String(x).padStart(2, '0');
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-/** A time earlier today, never before midnight (a run just after it). */
-const at = (minAgo) => { const d = new Date(Math.max(Date.now() - minAgo * 60000, new Date().setHours(0, 1, 0, 0))); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const head = (title, minAgo, goal, more = []) => [`### ${title}`, `Runs on its own. Started: ${today()} ${at(minAgo)}. Not in the plan: stop and ask.`, `Goal: "${goal}"`, ...more, ''];
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+/**
+ * A plan's times on the true clock, at any hour of the run: Started on its own day and minute, and each later time
+ * `minAgo` minutes back, "HH:MM" on the Started day, else with its date (server/planfmt.mjs reads "14:40" and
+ * "2026-11-03 14:40"). Never clamped to the day's first minute: just after midnight two Proofs of a plan would share
+ * it, and a plan started yesterday would read as started today.
+ */
+const clockOf = (startMin) => {
+  const s = new Date(Date.now() - startMin * 60000);
+  return { started: `${ymd(s)} ${hm(s)}`, at: (minAgo) => { const d = new Date(Date.now() - minAgo * 60000); return ymd(d) === ymd(s) ? hm(d) : `${ymd(d)} ${hm(d)}`; } };
+};
+const CLOCK = { notes: clockOf(150), screen: clockOf(100), boat: clockOf(70), recipe: clockOf(200), weather: clockOf(60) };
+const head = (title, c, goal, more = []) => [`### ${title}`, `Runs on its own. Started: ${c.started}. Not in the plan: stop and ask.`, `Goal: "${goal}"`, ...more, ''];
 
 export const DESK_PLANS = {
   // Its session works; a second piece of work in the same project waits on the first.
-  'notes-app': [...head('Sync settings across devices', 150, 'Settings changed on one device show on the others within a minute', ['Limits: Keep the settings file format; No new dependency']),
-    `- [x] Do: Add a sync queue for the settings`, `  - Proof: committed 5c1e2a9 (${at(120)})`,
-    `- [x] Done when: A setting changed on the phone shows on the laptop within a minute`, `  - Proof: 20 changes, slowest 38 s, shots/sync-two-devices.png looked at (${at(90)})`,
+  'notes-app': [...head('Sync settings across devices', CLOCK.notes, 'Settings changed on one device show on the others within a minute', ['Limits: Keep the settings file format; No new dependency']),
+    `- [x] Do: Add a sync queue for the settings`, `  - Proof: committed 5c1e2a9 (${CLOCK.notes.at(120)})`,
+    `- [x] Done when: A setting changed on the phone shows on the laptop within a minute`, `  - Proof: 20 changes, slowest 38 s, shots/sync-two-devices.png looked at (${CLOCK.notes.at(90)})`,
     `- [ ] Done when: The settings tests pass, before and after`,
     '',
-    ...head('Settings screen on the phone', 100, 'The phone has a settings screen that edits the synced settings', ['Waits on: Sync settings across devices']),
+    ...head('Settings screen on the phone', CLOCK.screen, 'The phone has a settings screen that edits the synced settings', ['Waits on: Sync settings across devices']),
     `- [ ] Do: Draw the settings screen`,
     `- [ ] Done when: A setting changed on the phone screen reaches the laptop`].join('\n'),
-  'paper-boat': [...head('Tilt the hull on slopes', 70, 'The hull tilts with the slope it sails on, and flat water plays as today', ['Limits: Leave the flat-water physics alone']),
-    `- [x] Do: Read the slope under the hull each frame`, `  - Proof: committed 9a7f310 (${at(50)})`,
-    `- [x] Done when: The hull tilts with the slope in the test scene`, `  - Proof: shots/tilt-slope.png looked at, 12 degrees on a 12 degree slope (${at(40)})`,
+  'paper-boat': [...head('Tilt the hull on slopes', CLOCK.boat, 'The hull tilts with the slope it sails on, and flat water plays as today', ['Limits: Leave the flat-water physics alone']),
+    `- [x] Do: Read the slope under the hull each frame`, `  - Proof: committed 9a7f310 (${CLOCK.boat.at(50)})`,
+    `- [x] Done when: The hull tilts with the slope in the test scene`, `  - Proof: shots/tilt-slope.png looked at, 12 degrees on a 12 degree slope (${CLOCK.boat.at(40)})`,
     `- [ ] Done when: The physics tests pass, before and after`,
     `- [ ] Do: Smooth the tilt over a quarter second`].join('\n'),
-  'recipe-box': [...head('Import the old recipes', 200, 'Every recipe from the old export is in the box, with its units'),
-    `- [x] Do: Read the old export format`, `  - Proof: 220 recipes found in export-2019.json (${at(180)})`,
-    `- [x] Done when: 214 of 220 recipes import with their units`, `  - Proof: 214 imported, 6 flagged (${at(150)})`,
+  'recipe-box': [...head('Import the old recipes', CLOCK.recipe, 'Every recipe from the old export is in the box, with its units'),
+    `- [x] Do: Read the old export format`, `  - Proof: 220 recipes found in export-2019.json (${CLOCK.recipe.at(180)})`,
+    `- [x] Done when: 214 of 220 recipes import with their units`, `  - Proof: 214 imported, 6 flagged (${CLOCK.recipe.at(150)})`,
     `- [?] Gate: Keep the old import format working?`, `  - Choices: Keep it working | Drop it`, `  - Question: Six recipes use the old format with no units. Keep the old import format working?`,
     `- [ ] Done when: The six old-format recipes import with a note`].join('\n'),
   // Its session is quiet and every check is proven: ready to accept.
-  'weather-widget': [...head('Show the units you picked', 60, 'The widget shows Celsius or Fahrenheit as set in the app', ['Limits: No new permission']),
-    `- [x] Do: Read the units setting`, `  - Proof: committed 0b2c4d1 (${at(50)})`,
-    `- [x] Done when: Switching units in the app changes the widget within a minute`, `  - Proof: switched 10 times, slowest 41 s, shots/widget-units.png looked at (${at(35)})`,
+  'weather-widget': [...head('Show the units you picked', CLOCK.weather, 'The widget shows Celsius or Fahrenheit as set in the app', ['Limits: No new permission']),
+    `- [x] Do: Read the units setting`, `  - Proof: committed 0b2c4d1 (${CLOCK.weather.at(50)})`,
+    `- [x] Done when: Switching units in the app changes the widget within a minute`, `  - Proof: switched 10 times, slowest 41 s, shots/widget-units.png looked at (${CLOCK.weather.at(35)})`,
     `- [ ] Do: Tell the testers once you accept it`,
-    '', 'Log:', `- ${at(60)} Started from your words, after you checked the steps`, `- ${at(35)} Every done-when check proven`].join('\n'),
+    '', 'Log:', `- ${CLOCK.weather.at(60)} Started from your words, after you checked the steps`, `- ${CLOCK.weather.at(35)} Every done-when check proven`].join('\n'),
 };
 
 const W = 100;
