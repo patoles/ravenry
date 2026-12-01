@@ -12,8 +12,9 @@
 // app-server generate-json-schema`), OpenCode's OpenAPI document (GET /doc),
 // ACP's protocolVersion. A gap there moves the work to its terminal.
 //
-// Measured on this Mac (the person's own CLIs, never a model run for these):
-//   Claude Code 2.1.332   stream-json; system/init names its session, its
+// Measured on this Mac (the person's own CLIs; a model ran only for 2.1.333's live check, on haiku):
+//   Claude Code 2.1.332   (and 2.1.333, live on 2026-12-01: a permission, Steer, Stop, --resume, its hooks)
+//                         stream-json; system/init names its session, its
 //                         version and its capabilities (interrupt_send_now_v1)
 //   Codex 0.166.0         app-server; its schema: 106 client requests, 10 server
 //                         requests, 85 notifications (hub/tools/fixtures/
@@ -24,7 +25,7 @@
 
 /** Each assistant's tested CLI versions and its protocol, as people read the table. */
 export const TESTED = {
-  claude: { name: 'Claude Code', cli: ['2.1.332'], protocol: 'stream-json, system/init with its session, version and capabilities' },
+  claude: { name: 'Claude Code', cli: ['2.1.332', '2.1.333'], protocol: 'stream-json, system/init with its session, version and capabilities' },
   codex: { name: 'Codex', cli: ['0.166.0'], protocol: 'app-server, the schema of 0.166.0 (106 client requests, 10 server requests, 85 notifications)' },
   opencode: { name: 'OpenCode', cli: ['1.19.6'], protocol: 'serve, its OpenAPI document (GET /doc) 3.1.0, version 1.0.0', doc: '1.0.0' },
   antigravity: { name: 'Antigravity CLI', cli: ['1.5.20'], protocol: 'ACP, protocolVersion 1', acp: 1 },
