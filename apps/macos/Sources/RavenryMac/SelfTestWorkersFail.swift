@@ -10,7 +10,7 @@
 //     in terminal; Stop pressed ends the turn;
 //   - its stream changed: moved to its terminal, the row says why; Try cards
 //     again pressed hands it back;
-//   - signed out: Sign in in its terminal pressed runs its own sign-in in its
+//   - signed out: Open its terminal to sign in pressed runs its own sign-in in its
 //     pane (the row says so), and it comes back to cards;
 //   - its plan's limit: until its reset, as this Mac says the time; Go on at
 //     that time pressed;
@@ -57,7 +57,25 @@ extension SelfTestBoard {
             return id
         }
 
-        // Its version, not tried: said once.
+        // Its version, not tried: said once. First at a narrow window: its band's step and proofs give way whole, from
+        // the right, never cut inside ("0 o...").
+        check("fail_untested_at_hub_first", wait(40) { openCall("untested") != nil })
+        size(900, 900)
+        board.render(force: true)
+        settle(0.8)
+        let partsOk = { () -> (Bool, String) in
+            let ls = self.views(of: DeskPartsLabel.self, in: d)
+            let ok = !ls.isEmpty && ls.allSatisfy { l in (0...l.parts.count).map { l.parts.prefix($0).joined(separator: " · ") }.contains(l.stringValue) }
+            return (ok, ls.map { "\($0.stringValue)|\($0.parts.joined(separator: " · "))" }.joined(separator: " ; "))
+        }
+        let (pOk, pWhy) = partsOk()
+        let narrow = self.views(of: DeskPartsLabel.self, in: d).contains { $0.stringValue != $0.parts.joined(separator: " · ") }
+        check("fail_band_parts_whole_when_narrow", pOk, "\(pWhy) (a part given way: \(narrow))")
+        NSLog("workers-failures self-test: band at 900: %@ (a part given way: %@)", pWhy, narrow ? "yes" : "no")
+        deskShot("mac-untested-call-900.png")
+        size(1440, 900)
+        board.render(force: true)
+        settle(0.5)
         _ = call("untested", lead: "Claude Code is a newer version", title: "Claude Code 2.1.400 runs on cards untested", rows: ["dismiss", "terminal"], press: "dismiss", shot: "mac-untested-call.png")
         note("untested")
 
@@ -99,6 +117,10 @@ extension SelfTestBoard {
         settle(0.5)
         check("fail_mcp_form_rows", wait(8) { d.buttons["call:\(q1):0"] != nil && d.buttons["call:\(q1):1"] != nil })
         check("fail_mcp_form_lead", findLabel(d) { $0 == "Codex asks" } && findLabel(d) { $0 == "Which team should the issue go to?" } && findLabel(d) { $0.hasPrefix("Its MCP server asks. linear asks through Codex") })
+        // The Claude Code worker before it ended with its pane closed: nothing of it is counted. The projects column,
+        // the header and Your calls all say the one call shown.
+        board.render(force: true)
+        check("fail_counts_are_the_calls_shown", wait(10) { findLabel(d) { $0 == t("desk.oneWaits") } && findLabel(d) { $0 == t("desk.oneCall") } && findLabel(d) { $0 == t("desk.nWaitShort", ["n": "1"]) } && !findLabel(d) { $0 == t("desk.nCalls", ["n": "2"]) || $0 == t("desk.nWait", ["n": "2"]) } && self.board.sidebar.deskCalls == 1 }, "sidebar deskCalls \(self.board.sidebar.deskCalls)")
         if let b = d.buttons["call:\(q1):0"] { _ = scrollIntoView(b) }
         deskShot("mac-codex-mcp-form.png")
         if let b = d.buttons["call:\(q1):1"] { pressDesk(b) }
@@ -113,4 +135,7 @@ extension SelfTestBoard {
         _ = call("mcp", lead: "Codex asks", title: "Sign in to GitHub so its MCP server can read your repositories.", rows: ["terminal", "decline"], press: "decline", shot: "mac-codex-mcp-link.png")
         note("mcp link")
     }
+
+    /// Every view of a kind under a view.
+    func views<T: NSView>(of type: T.Type, in v: NSView) -> [T] { ((v as? T).map { [$0] } ?? []) + v.subviews.flatMap { views(of: type, in: $0) } }
 }

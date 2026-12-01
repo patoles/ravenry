@@ -1874,7 +1874,8 @@ final class Board: NSObject {
         askForFolders(st)
         sidebar.newButton.on = front == .start
         sidebar.hasTabs = !ws.tabs.isEmpty
-        if let st { sidebar.deskCalls = DeskView.openCalls(st).count + st.works.filter { $0.gate != nil }.count }
+        // The Desk's row says the calls Your calls shows (its cards, its gates, the sessions it lists, the checks by hand).
+        if let st { sidebar.deskCalls = st.desk ? desk.shownCalls(st, nil) : DeskView.openCalls(st).count + st.works.filter { $0.gate != nil }.count }
         if !sideHidden { sidebar.update(state: st, reachable: hub.reachable, front: fk, pinned: Set(pinned), page: page, alerts: (st?.counts["you"] ?? 0) > 0) }
         if panelVisible {
             var pane: (id: String, name: String, cwd: String, command: [String])? = nil

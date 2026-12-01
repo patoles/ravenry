@@ -1033,8 +1033,19 @@ final class DeskView: Box {
     /// What waits for the person in a project (nil: all): the board's Needs you count (the sidebar's rows there).
     /// An older hub sends no desk: open calls, plan gates and questions asked in a session's chat.
     private func waitCount(_ st: HubState, _ pid: String?, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> Int {
-        if st.desk { return st.deskCount("you", pid) }
+        // The calls Your calls shows, never the board's rows (a session with two cards is two calls; one the Desk does not
+        // list is none), so the header, the projects column and Your calls always say the same number.
+        if st.desk { return shownCalls(st, pid) }
         return calls.count + ws.filter { $0.gate != nil }.count + ds.filter { $0.group == "calls" }.count
+    }
+
+    /// The calls the Desk shows under Your calls, of one project or all: its open cards, the pieces of work at their
+    /// gate, the sessions it lists as needing you, the checks only you can prove, the failures back with you.
+    func shownCalls(_ st: HubState, _ pid: String?) -> Int {
+        let ws = shown(st, pid)
+        let cps = DeskView.openCalls(st).filter { pid == nil || $0["projectId"] as? String == pid }.count
+        let chat = st.deskSessions.filter { (pid == nil || $0.project == pid) && ["calls", "back", "draft"].contains($0.group) }.count
+        return cps + ws.filter { $0.gate != nil }.count + chat + ws.reduce(0) { $0 + $1.asks.count + $1.backCalls.count }
     }
 
     /// What works now, in the projects shown: the board's Working count (an older hub: the sessions working).
@@ -1096,7 +1107,10 @@ final class DeskView: Box {
             // A piece of work of it sent back to its worker (docs/CHECKER.md step 5), its worker at rest: said so.
             if x["back"] as? Bool == true, ["idle", "quiet"].contains(x["kind"] as? String ?? "quiet") { return (t("desk.sentBack").lowercased(), "you", 4, nil) }
             switch x["kind"] as? String ?? "quiet" {
-            case "you": return (t(n == 1 ? "desk.oneCall" : "desk.nCalls", ["n": "\(n)"]), "you", 0, nil)
+            case "you":
+                // Its calls as Your calls shows them (the board's rows are sessions, not calls).
+                let k = shownCalls(st, pid)
+                return k > 0 ? (t(k == 1 ? "desk.oneCall" : "desk.nCalls", ["n": "\(k)"]), "you", 0, nil) : ("", "tx3", 6, nil)
             case "work": return (n > 1 ? t("desk.nWorking", ["n": "\(n)"]) : t("desk.working"), "work", 1, nil)
             case "wait": return (t("desk.waitingOnOthersShort"), "wait", 2, nil)
             case "idle":
@@ -1308,12 +1322,15 @@ final class DeskView: Box {
     func callLead(_ h: CallHead) -> NSView {
         let plan = h.work?.raw["plan"] as? [String: Any]
         let steps = (plan?["total"] as? NSNumber)?.intValue ?? 0, cur = (plan?["current"] as? NSNumber)?.intValue ?? 0
-        var prog = ""
+        var parts: [String] = []
         if let w = h.work, steps > 0 {
-            prog = [t("pdesk.stepOf", ["n": "\(cur)", "of": "\(steps)"]), w.total > 0 ? DeskProof.count(w).words : nil].compactMap { $0 }.joined(separator: " · ")
-        } else if h.alone { prog = t("pdesk.noWork") }
+            parts = [t("pdesk.stepOf", ["n": "\(cur)", "of": "\(steps)"]), w.total > 0 ? DeskProof.count(w).words : nil].compactMap { $0 }
+        } else if h.alone { parts = [t("pdesk.noWork")] }
+        let prog = parts.joined(separator: " · ")
         let kind = fixedLabel(h.said ?? t(h.kind), Fonts.pt(12.5, .bold), h.color)
-        let progL = yields(label(prog, Fonts.pt(12.5, .semibold), "tx2"), fill: false)
+        // Beside a long lead, whole parts give way from the right ("· 0 of 1 proven", then "Step 1 of 2"), never a
+        // part cut inside.
+        let progL = DeskPartsLabel.make(parts, Fonts.pt(12.5, .semibold), "tx2")
         let waited: NSView? = When.date(h.at).map { DeskWaited($0) }
         let row = hstack([hstack([DeskMark(h.mark, h.color, size: 15), kind], spacing: 5), progL, spring(), waited], spacing: 8)
         let bar: NSView? = h.work != nil && steps > 0 ? DeskStepBar(steps: steps, current: cur) : nil

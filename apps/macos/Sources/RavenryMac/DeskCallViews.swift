@@ -575,3 +575,36 @@ final class DeskSteerBox: Box {
     override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(field) }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
 }
+
+/// The lead band's step and proofs: the whole parts from the left that fit ("Step 1 of 2 · 0 of 1 proven", then
+/// "Step 1 of 2", then nothing), never a part cut inside. It asks for the room of all of them and gives way first.
+final class DeskPartsLabel: NSTextField {
+    private(set) var parts: [String] = []
+    private var full = ""
+    static func make(_ parts: [String], _ font: NSFont, _ color: String) -> DeskPartsLabel {
+        let f = DeskPartsLabel(labelWithString: parts.joined(separator: " · "))
+        f.font = font
+        f.textColor = Design.color(color)
+        f.isSelectable = false
+        f.lineBreakMode = .byClipping
+        f.backgroundColor = .clear
+        f.drawsBackground = false
+        f.parts = parts
+        f.full = parts.joined(separator: " · ")
+        f.toolTip = f.full.isEmpty ? nil : f.full
+        f.setContentCompressionResistancePriority(.init(200), for: .horizontal)
+        f.heightAnchor.constraint(greaterThanOrEqualToConstant: ceil(font.pointSize * 1.4)).isActive = true
+        return f
+    }
+    private func width(_ s: String) -> CGFloat { ceil((s as NSString).size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 12.5)]).width) + 4 }
+    override var intrinsicContentSize: NSSize { NSSize(width: full.isEmpty ? 0 : width(full), height: super.intrinsicContentSize.height) }
+    override func layout() {
+        super.layout()
+        var shown = ""
+        for k in stride(from: parts.count, through: 1, by: -1) {
+            let s = parts.prefix(k).joined(separator: " · ")
+            if width(s) <= bounds.width + 0.5 { shown = s; break }
+        }
+        if stringValue != shown { stringValue = shown }
+    }
+}
