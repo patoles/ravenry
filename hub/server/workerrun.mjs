@@ -319,7 +319,12 @@ function onEvent(e) {
   }
   if (e.type === 'system' && e.subtype === 'api_retry') { say('Retry', one(e.error || 'the API asked to wait'), C.bad); return; }
   if (e.type === 'rate_limit_event' && e.rate_limit_info) {
-    st.limit = e.rate_limit_info;
+    // Every window it has named kept (the plan usage meter, server/planusage.mjs): an event may name only one.
+    const prevW = st.limit && st.limit.unifiedWindows && typeof st.limit.unifiedWindows === 'object' ? st.limit.unifiedWindows : {};
+    const info = e.rate_limit_info;
+    const ownW = info.unifiedWindows && typeof info.unifiedWindows === 'object' ? info.unifiedWindows : (info.rateLimitType && Number.isFinite(info.utilization) ? { [info.rateLimitType]: { utilization: info.utilization, resetsAt: info.resetsAt, status: info.status } } : {});
+    st.limit = { ...info, unifiedWindows: { ...prevW, ...ownW } };
+    st.limitAt = new Date().toISOString();
     // Its plan's window refused the request (status rejected): its own reset time, kept for the words that follow.
     if (e.rate_limit_info.status === 'rejected') limitSeen = { resetsAt: Number.isFinite(e.rate_limit_info.resetsAt) ? new Date(e.rate_limit_info.resetsAt * 1000).toISOString() : null, window: e.rate_limit_info.rateLimitType || null };
     return;

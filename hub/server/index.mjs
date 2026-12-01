@@ -75,6 +75,7 @@ import * as sessTopic from './sessiontopic.mjs';
 import * as proofs from './proofs.mjs';
 import * as checker from './checker.mjs';
 import * as workers from './workers.mjs';
+import * as planUsage from './planusage.mjs';
 import * as checkerRunners from './checkerrunners.mjs';
 import * as talk from './talk.mjs';
 import * as talkRunners from './talkrunners.mjs';
@@ -1587,6 +1588,8 @@ async function tick() {
     if (moves.size) runMoves();
     // Workers on cards (server/workers.mjs): their status, their permission requests as cards, before the projects read them.
     try { await workers.poll(); } catch (e) { console.error('workers:', e.message); }
+    // The plan usage meter (server/planusage.mjs): what each worker's stream said of its plan, and the newest Codex rollout's.
+    try { planUsageCollect(); } catch (e) { console.error('usage:', e.message); }
     tp.mark('outside alive');
     await refreshOutsideAlive(evAll);
     tp.mark('markers');
@@ -1753,7 +1756,7 @@ async function tick() {
     try { keepCardRows(deskList, cpView); } catch (e) { console.error('desk: cards:', e.message); }
     tp.mark('snapshot');
     if (!snapshot.generatedAt) console.log(`start: first state built, ${Date.now() - startlog.T0} ms after start`);
-    snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, checker: checker.summary(settings, { installed: checkerInstalled() }), talk: talk.view({ who: talkWho(workList, settings) }), desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal) };
+    snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, checker: checker.summary(settings, { installed: checkerInstalled() }), talk: talk.view({ who: talkWho(workList, settings) }), desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal), usage: planUsageView(projects) };
     // Session names (server/sessionnames.mjs): the Mac app reads the table
     // again (GET /api/session-names) when the rev changes.
     try {
@@ -5060,6 +5063,27 @@ async function workersWrite(req, res, p) {
   } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
 }
 
+// The plan usage meter (server/planusage.mjs, the plan usage picture A): readings from the live workers' streams
+// and the newest Codex rollout, each tick; Claude Code's own get_usage on its slow schedule while a client is open.
+let usageProjects = [];
+function planUsageCollect() {
+  const recs = workers.list().filter((r) => workers.alive(r));
+  const nameOf = (id) => { const p = usageProjects.find((x) => x.id === id); return (p && p.name) || null; };
+  const projectOf = (cwd) => {
+    if (!cwd) return null;
+    const p = usageProjects.filter((x) => x.folder && (cwd === x.folder || cwd.startsWith(x.folder + '/'))).sort((a, b) => b.folder.length - a.folder.length)[0];
+    return p ? p.name : null;
+  };
+  if (planUsage.collect({ workers: recs.map((r) => ({ assistant: r.assistant || 'claude', st: workers.statusOf(r), project: r.projectName || nameOf(r.project) || projectOf(r.cwd) })), projectOf })) wantTick = true;
+}
+function planUsageView(projects) {
+  usageProjects = (projects || []).map((p) => ({ id: p.id, name: p.name, folder: p.folder || null }));
+  const inUse = new Set((projects || []).flatMap((p) => (p.sessions || []).map((s) => s.assistant)).filter(Boolean));
+  for (const r of workers.list()) if (workers.alive(r)) inUse.add(r.assistant || 'claude');
+  try { return planUsage.view({ inUse: [...inUse] }); } catch (e) { console.error('usage:', e.message); return null; }
+}
+planUsage.start({ bin: () => workerClaude(), active: () => clients.size > 0, changed: () => { wantTick = true; setTimeout(tick, 30); } });
+
 // The person's own claude for a worker: a test's stand-in, else the one their terminal finds (never a bundled one).
 function workerClaude() {
   if (process.env.RAVENRY_WORKER_CLAUDE) return process.env.RAVENRY_WORKER_CLAUDE;
@@ -5187,7 +5211,11 @@ workers.init({
   // A worker the Mac ended (a reboot, a logout) goes on once a ravenryd started after it answers.
   daemonSince: () => localDaemonSince(),
   // Each turn it ends on cards: the hand-off at the context line, as a Stop hook would ask it in a terminal.
-  turnEnded: (rec, st) => { workerTurnEnded(rec, st).catch((e) => console.error('hand-off: on cards:', e.message)); },
+  turnEnded: (rec, st) => {
+    workerTurnEnded(rec, st).catch((e) => console.error('hand-off: on cards:', e.message));
+    // Its plan's numbers read again soon after (Claude Code's get_usage, server/planusage.mjs).
+    if ((rec.assistant || 'claude') === 'claude') planUsage.afterTurn();
+  },
   onChange: () => { wantTick = true; setTimeout(tick, 30); },
   // A worker's request alerts as a card that opened does: the phone, the Mac's notification, the app's alert with its answers.
   alert: (cp, rec) => {

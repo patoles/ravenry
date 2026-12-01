@@ -302,6 +302,7 @@ export function codexTransport(rt, { model = null, fallback = null } = {}) {
       planType: s.planType || prev.planType || null,
       reached: s.rateLimitReachedType != null ? !!s.rateLimitReachedType : !!prev.reached,
     };
+    st.limitAt = new Date().toISOString();
   }
 
   // ---------------------------------------------------------------- its lines
