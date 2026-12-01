@@ -112,6 +112,7 @@ import * as chat from './chat.mjs';
 import * as trace from './trace.mjs';
 import * as feed from './feed.mjs';
 import * as openon from './openon.mjs';
+import * as seenCards from './seen.mjs';
 import * as cpwords from './cpwords.mjs';
 import * as models from './models.mjs';
 import * as modellists from './modellists.mjs';
@@ -1808,6 +1809,8 @@ async function tick() {
         opened: openon.lastOpened(),
       });
     } catch (e) { console.error('open on:', e.message); snapshot.openOn = null; }
+    // The calls the person saw and left unanswered (server/seen.mjs, the seen-cards picture B): each client folds them.
+    try { snapshot.deskSeen = seenCards.view(seenCards.liveKeys(snapshot)); } catch (e) { console.error('seen:', e.message); snapshot.deskSeen = {}; }
     if (process.env.MC_NO_AUTOSTART !== '1') autoStarts(workspaces, cmuxOk);
     retryHandoffs(projects);
     endOldSessions(projects).catch((e) => console.error('hand-off end:', e.message));
@@ -5913,6 +5916,17 @@ async function deskWrite(req, res, p) {
   return sendJson(res, 404, { error: 'unknown' });
 }
 
+// A client says the person saw a call and left it unanswered (server/seen.mjs, the
+// seen-cards picture B): every client folds it until it is answered or changes.
+//   POST /api/desk/seen  { key, mark, device? }
+async function deskSeen(req, res) {
+  let body;
+  try { body = await jsonBody(req, 1e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  const r = seenCards.noteSeen(body);
+  if (r.ok && r.changed) { wantTick = true; setTimeout(tick, 30); }
+  return sendJson(res, r.ok ? 200 : r.status || 500, r.ok ? { ok: true, changed: r.changed } : { error: r.error });
+}
+
 // A session's own done-when, drafted when the person asked it
 // (`ravenry checks --outcome "..." "check" ...`, server/checkdrafts.mjs). Open
 // to programs, but only from the pane of the session that was asked: the
@@ -6755,6 +6769,7 @@ async function handleRequest(req, res) {
       if (p.startsWith('/api/workers/')) return workersWrite(req, res, p);
       if (p === '/api/desk/checks') return deskChecks(req, res);
       if (p === '/api/desk/next') return deskNext(req, res);
+      if (p === '/api/desk/seen') return deskSeen(req, res);
       if (p.startsWith('/api/desk/')) return deskWrite(req, res, p);
       if (p.startsWith('/api/pages/')) return pagesWrite(req, res, p);
       if (await phaseD(req, res, p) !== false) return;

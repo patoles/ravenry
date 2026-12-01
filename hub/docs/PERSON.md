@@ -137,6 +137,7 @@ session's review comments and the agent's replies).
 | `/api/desk/reply` | person | The Desk types the person's words, or the option they picked, into a session; an agent would answer its own prompts. |
 | `/api/desk/draft-checks` | person | Give it a done-when types one line into a session asking it to draft its checks, as a reply from the Desk does; stopping the ask is the person's too. An agent would ask itself. |
 | `/api/desk/draft` | person | Sending or clearing the half-typed reply in a session's prompt is the person's; an agent would send or wipe it. |
+| `/api/desk/seen` | person | A call the person saw and left unanswered folds to two lines on every client (server/seen.mjs); an agent would fold a call the person has not read. |
 | `GET /api/desk/chat` | person | It reads the person's whole conversation with a session (their messages, its replies, their answers on cards); an agent has no need of another session's words. |
 | `GET /api/desk/chat/image` | person | It serves the screenshots the person pasted into a session, which can show anything on their screen. |
 | `GET /api/desk/trace` | person | It reads a session's work call by call (the files it read and changed, the commands it ran and their output) and the person's first words to it; an agent has no need of another session's work. |
