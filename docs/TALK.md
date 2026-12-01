@@ -176,7 +176,25 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
 
 ## 6. What is left out **[mine]**
 
-- Plan usage: the hub has no real number for it, so no meter is drawn.
+- Plan usage is not in Talk: it is the Desk's (the plan usage picture A,
+  picked 2026-12-01; docs/FEATURES.md DESK-032). A chip in the Mac Desk's
+  header beside Workers on shows the tightest window across assistants
+  ("62% Claude Code, week"); a press opens each assistant's windows with
+  their resets and when each was read. On the phone, a line under the
+  Desk's chips opens the same as a sheet. Real numbers only
+  (hub/server/planusage.mjs): Claude Code's rate_limit_event from its
+  workers, and, with no worker, its stream-json control request get_usage,
+  which the hub asks every 10 minutes while a client is open and soon after
+  a worker's turn, from a short-lived `claude -p --input-format
+  stream-json` that sends only initialize and get_usage (the person's own
+  claude and login, never --bare, no key given, only local settings in an
+  empty folder, no session kept). Tried live on 2.1.333 (2026-12-01): no
+  model turn, cost 0, about 3 s, its answer kept as
+  hub/tools/fixtures/usage/claude-get-usage-2.1.333.json. Codex's from its
+  workers' account/rateLimits and its newest rollout's
+  token_count.rate_limits. OpenCode and Antigravity CLI give no number and
+  their rows say so; with only them in use nothing is drawn. Never a
+  statusline command.
 - The phone: built on the API below (2026-11-29, the person's phone picture
   C): docs/PHONE.md "Talk on the phone". Pictures stay the Mac's for now: the
   hub takes a picture by its path on the Mac.
