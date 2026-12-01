@@ -82,6 +82,7 @@ extension SelfTestBoard {
         case "workers-codex": screenWorkersCodex()
         case "workers-opencode": screenWorkersMore("opencode")
         case "workers-antigravity": screenWorkersMore("antigravity")
+        case "workers-failures": screenWorkersFailures()
         default: check("screen_known", false, name)
         }
         finish()

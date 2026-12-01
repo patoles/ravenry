@@ -23,7 +23,14 @@
 // workers-antigravity (SelfTestWorkersMore.swift): its permission card (only
 // what it offers), its question, Steer and Stop, its Trace, its setting.
 //
-//   node scripts/workercheck.mjs [--codex | --opencode | --antigravity] [OUT]       (after scripts/build.sh)
+// --failures (phase 3 step 6): a Claude Code worker on a version newer than the
+// one tried, then a Codex one, their stand-ins failing as the real CLIs say
+// it, the self-test --screen workers-failures (SelfTestWorkersFail.swift):
+// the untested note, a turn gone quiet, its stream changed (moved to its
+// terminal), signed out (its own sign-in in its pane), its plan's limit, and
+// Codex's MCP forms, each the call card A with its assistant's lead.
+//
+//   node scripts/workercheck.mjs [--codex | --opencode | --antigravity | --failures] [OUT]       (after scripts/build.sh)
 //   SIDETEST_APP=build/package-p3s1/release-test/Ravenry.app node scripts/workercheck.mjs [OUT]
 import { guardSpawns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
@@ -43,13 +50,17 @@ fs.mkdirSync(path.join(REPO, 'hub', '.tmp'), { recursive: true });
 const T = fs.mkdtempSync(path.join(REPO, 'hub', '.tmp', 'workercheck-'));
 const CODEX = process.argv.includes('--codex');
 const MORE = process.argv.includes('--opencode') ? 'opencode' : process.argv.includes('--antigravity') ? 'antigravity' : null;
+const FAILURES = process.argv.includes('--failures');
 const OUT = path.resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) || path.join(T, 'out'));
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const checks = [];
 const add = (name, ok, detail = '') => checks.push({ name, ok: !!ok, detail });
 
-const B = await startWorkerBoard({ T, bin: RAVENRYD, env: { FAKE_STREAM_SLOW_MS: '90000', FAKE_CODEX_SLOW_MS: '90000', FAKE_OPENCODE_SLOW_MS: '90000', FAKE_AGY_SLOW_MS: '90000', ...(MORE === 'opencode' ? { MC_OPENCODE: '1' } : {}), ...(MORE === 'antigravity' ? { MC_ANTIGRAVITY: '1', MC_ANTIGRAVITY_HOME: path.join(T, 'gemini') } : {}), ...(CODEX ? { MC_CODEX: '1', MC_CODEX_HOME: path.join(T, 'codex-home'), MC_CODEX_BIN: path.join(T, 'bin', 'codex') } : {}) } });
+const AUTH = path.join(T, 'auth-claude');
+fs.writeFileSync(AUTH, 'in');
+const B = await startWorkerBoard({ T, bin: RAVENRYD, env: { ...(FAILURES ? { RAVENRY_WORKER_STUCK_MS: '3000', FAKE_STREAM_VERSION: '2.1.400', FAKE_STREAM_AUTH: AUTH, FAKE_STREAM_RESET_S: '5400', MC_CODEX: '1', MC_CODEX_HOME: path.join(T, 'codex-home'), MC_CODEX_BIN: path.join(T, 'bin', 'codex') } : {}), FAKE_STREAM_SLOW_MS: '90000', FAKE_CODEX_SLOW_MS: '90000', FAKE_OPENCODE_SLOW_MS: '90000', FAKE_AGY_SLOW_MS: '90000', ...(MORE === 'opencode' ? { MC_OPENCODE: '1' } : {}), ...(MORE === 'antigravity' ? { MC_ANTIGRAVITY: '1', MC_ANTIGRAVITY_HOME: path.join(T, 'gemini') } : {}), ...(CODEX ? { MC_CODEX: '1', MC_CODEX_HOME: path.join(T, 'codex-home'), MC_CODEX_BIN: path.join(T, 'bin', 'codex') } : {}) } });
+if (FAILURES) await failuresCheck();
 if (CODEX) await codexCheck();
 if (MORE) await moreCheck(MORE);
 const started = B.cli(['work', 'start', '--stream', 'Chord']);
@@ -238,6 +249,81 @@ async function moreCheck(kind) {
   for (const c of checks) { r.checks.push(c); if (!c.ok) r.failed++; }
   for (const c of r.checks) console.log(`${c.ok ? 'pass' : 'FAIL'} ${c.name}${c.detail && !c.ok ? ': ' + String(c.detail).replace(/\n/g, '\\n').slice(0, 600) : ''}`);
   console.log(`workercheck --${kind}: ${r.checks.length} checks, ${r.failed} failed; pictures in ${OUT}`);
+  if (!r.failed) { try { fs.rmSync(T, { recursive: true, force: true }); } catch { /* kept */ } }
+  process.exit(r.failed ? 1 : 0);
+}
+
+// ------------------------------------------------------------ --failures
+
+async function failuresCheck() {
+  const w0 = await B.work();
+  const started = await B.post('/api/workers/start', { work: w0 && w0.id, assistant: 'claude' });
+  add('failures_started_on_cards', started.status === 200, JSON.stringify(started));
+  let paneId = started.body && started.body.pane;
+  let sf = `ravenry:${paneId}`;
+  // Its first turn (the probe), allowed: then the Desk has only its calls.
+  const p0 = await until(async () => (await B.cards()).find((c) => c.kind === 'permission' && c.state === 'open'), 20000);
+  if (p0) await B.post('/api/checkpoints/answer', { id: p0.id, approve: true, allow: 'once' });
+  const idle = () => until(async () => { const w = await B.work(); return w && w.stream && w.stream.drive === 'cards' && !w.stream.working ? w : null; }, 30000);
+  await idle();
+  const user = path.join(T, 'user');
+  fs.mkdirSync(user, { recursive: true });
+  fs.writeFileSync(path.join(user, '.zshrc'), "PROMPT='~ > '\n");
+  const result = path.join(OUT, 'sidetest.json');
+  fs.rmSync(result, { force: true });
+  const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: B.run, RAVENRY_STATE_DIR: path.join(T, 'app-state'), RAVENRY_DESKTOP_DATA: path.join(T, 'desktop'), RAVENRY_HUB_URL: B.base, RAVENRY_MAC_HUB_HOME: B.home };
+  const appRun = spawn(EXE, ['--offscreen', '--socket', B.sock, '--sidetest', result, '--screen', 'workers-failures'], { env, stdio: ['ignore', 'ignore', fs.openSync(path.join(T, 'app.log'), 'w')] });
+  let exited = false;
+  appRun.on('exit', () => { exited = true; });
+  const reply = (text) => B.post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text });
+  let said = '';
+  const t0 = Date.now();
+  while (!exited && Date.now() - t0 < 600000) {
+    let note = '';
+    try { note = fs.readFileSync(`${result}.workers`, 'utf8'); } catch { /* not yet */ }
+    if (note !== said) {
+      said = note;
+      if (note === 'untested') { await idle(); await reply('go quiet now'); }
+      if (note === 'stuck') { await idle(); await reply('new protocol, please'); }
+      if (note === 'fallback') { await idle(); fs.writeFileSync(AUTH, 'out'); await reply('Say hi'); }
+      // Signing in, in its pane: the person types there (through the pane's daemon).
+      if (note === 'signing in') {
+        await until(() => /Paste the code/.test(B.screen(paneId)) || null, 10000);
+        await B.dc.request('pane.send', { pane: paneId, input: [{ text: 'signed in', mode: 'typed' }, { key: 'Enter' }] }).catch(() => null);
+      }
+      if (note === 'signed in') { await idle(); await reply('hit the limit'); }
+      // Codex next, for its MCP forms: the Claude Code worker's pane closed, a Codex one started on the same work.
+      if (note === 'limit') {
+        await B.dc.request('pane.close', { pane: paneId }).catch(() => null);
+        await until(async () => { const w = await B.work(); return w && !(w.stream && w.stream.drive === 'cards' && !w.stream.died) ? w : null; }, 20000);
+        await sleep(1500);
+        const cx = await B.post('/api/workers/start', { work: w0 && w0.id, assistant: 'codex' });
+        add('failures_codex_started', cx.status === 200, JSON.stringify(cx));
+        paneId = cx.body && cx.body.pane;
+        sf = `ravenry:${paneId}`;
+        const pc = await until(async () => (await B.cards()).find((c) => c.kind === 'permission' && c.state === 'open'), 20000);
+        if (pc) await B.post('/api/checkpoints/answer', { id: pc.id, approve: true, allow: 'once' });
+        await idle();
+        await reply('mcp form');
+      }
+      if (note === 'mcp form') { await idle(); await reply('mcp link'); }
+    }
+    await sleep(100);
+  }
+  if (!exited) appRun.kill();
+  let r = null;
+  try { r = JSON.parse(fs.readFileSync(result, 'utf8')); } catch { console.log(`workercheck --failures: no result; see ${path.join(T, 'app.log')}`); B.stop(); process.exit(1); }
+  const flog = B.flog();
+  const clog = B.clog();
+  add('failures_stop_interrupted_the_quiet_turn', flog.some((x) => x.quiet && x.stopped));
+  add('failures_signin_ran_its_own_login_in_its_pane', flog.some((x) => x.mode === 'login' && x.argv.join(' ') === 'auth login') && flog.some((x) => x.login === 'done') && fs.readFileSync(AUTH, 'utf8') === 'in');
+  add('failures_fallback_ran_its_terminal', flog.some((x) => x.mode === 'tui'));
+  add('failures_mcp_form_content_went_back', clog.some((x) => x.mcp === 'form' && JSON.stringify(x.content) === JSON.stringify({ team: 'design', urgent: true })), JSON.stringify(clog.filter((x) => x.mcp)));
+  add('failures_mcp_link_declined', clog.some((x) => x.mcp === 'link' && x.action === 'decline'));
+  B.stop();
+  for (const c of checks) { r.checks.push(c); if (!c.ok) r.failed++; }
+  for (const c of r.checks) console.log(`${c.ok ? 'pass' : 'FAIL'} ${c.name}${c.detail && !c.ok ? ': ' + String(c.detail).replace(/\n/g, '\\n').slice(0, 600) : ''}`);
+  console.log(`workercheck --failures: ${r.checks.length} checks, ${r.failed} failed; pictures in ${OUT}`);
   if (!r.failed) { try { fs.rmSync(T, { recursive: true, force: true }); } catch { /* kept */ } }
   process.exit(r.failed ? 1 : 0);
 }

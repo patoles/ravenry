@@ -1396,12 +1396,28 @@ final class DeskView: Box {
         return DeskSayBox(field: f, send: s)
     }
 
+    /// A failure call's {reset} as this Mac says a time: "18:30", "tomorrow 09:00", "Fri 09:00".
+    static func resetTime(_ iso: String?, now: Date = When.now()) -> String {
+        guard let iso, let d = When.date(iso) else { return "" }
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        let hm = f.string(from: d)
+        let cal = Calendar.current
+        let gap = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day ?? 0
+        if gap <= 0 { return hm }
+        if gap == 1 { return t("desk.resetTomorrow", ["time": hm]) }
+        f.dateFormat = "EEE"
+        return "\(f.string(from: d)) \(hm)"
+    }
+
     /// A command, a dialog's lines: on the dark well (.g-cmd), "Runs in" over it; `dollar`: a command's "$ ".
-    static func cmdWell(_ s: String, runs: String?, dollar: Bool) -> NSView {
+    static func cmdWell(_ s: String, runs: String?, dollar: Bool, plain: Bool = false) -> NSView {
         let m = NSMutableAttributedString()
+        // `plain`: words (what it said, its own message), in the text face, not code type.
+        let font = plain ? Fonts.pt(14) : Fonts.mono(13)
         if dollar { m.append(NSAttributedString(string: "$ ", attributes: [.font: Fonts.mono(13), .foregroundColor: NSColor(red: 0x6E / 255, green: 0x6E / 255, blue: 0x75 / 255, alpha: 1)])) }
-        m.append(NSAttributedString(string: s, attributes: [.font: Fonts.mono(13), .foregroundColor: NSColor(red: 0xF2 / 255, green: 0xF2 / 255, blue: 0xF4 / 255, alpha: 1)]))
-        let l = label(s, Fonts.mono(13), "tx", lines: 8, select: true)
+        m.append(NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: NSColor(red: 0xF2 / 255, green: 0xF2 / 255, blue: 0xF4 / 255, alpha: 1)]))
+        let l = label(s, font, "tx", lines: 8, select: true)
         l.attributedStringValue = m
         var items: [NSView?] = []
         if let r = runs {
@@ -1461,6 +1477,18 @@ final class DeskView: Box {
         // the question's mark.
         // Codex's question that asks for a secret too: ravenry's secret card with its lead.
         let qw = (kind == "ask" || kind == "pick" || kind == "secret") && cp["question"] is [String: Any] ? w["question"] as? [String: Any] : nil
+        // A worker's failure call (docs/WORKERS.md section 8): its assistant leads with what happened, in its purple, with
+        // its mark; who it is follows the work ("Chord detection · Claude Code, Opus 5.5").
+        let cw = kind == "call" ? w["call"] as? [String: Any] : nil
+        if let cw {
+            let lead = cw["lead"] as? String ?? ""
+            head.said = lead
+            head.color = "wait"
+            head.mark = cw["mark"] as? String ?? "ask"
+            let name = lead.replacingOccurrences(of: #" (is |seems |moved |asks|needs ).*$"#, with: "", options: .regularExpression)
+            let model = work?.modelShort ?? (cp["call"] as? [String: Any])?["model"] as? String
+            head.title = [head.title, [name, model].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        }
         if let lw = kind == "permission" ? pw : qw {
             let lead = lw["lead"] as? String ?? ""
             head.said = lead
@@ -1502,6 +1530,8 @@ final class DeskView: Box {
             ]))
         case "permission" where pw != nil:
             items += permissionItems(id, cp, pw ?? [:], headQ: headQ, busy: isBusy)
+        case "call" where cw != nil:
+            items += callItems(id, cp, cw ?? [:], headQ: headQ, busy: isBusy)
         case "pick":
             // A worker's own question with previews: which question of how many over it, its own note under it.
             if let qw { let step = [qw["step"] as? String, qw["multi"] as? String].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "); if !step.isEmpty { items.append(DeskView.note(step, 12.5, "tx2")) } }
@@ -1549,7 +1579,7 @@ final class DeskView: Box {
             }
         }
         // A worker's own request or question ends on its own note (the permission picture A), with no foot under it.
-        if let wk = work, kind != "permission", qw == nil { items.append(DeskView.callFoot(forWork(wk), nil)) }
+        if let wk = work, kind != "permission", kind != "call", qw == nil { items.append(DeskView.callFoot(forWork(wk), nil)) }
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         return callShell(head, items, key: "call:\(id)") { [weak self] in
             if let wk = work { self?.select(work: wk.id) } else { self?.select(call: id) }
@@ -1603,6 +1633,33 @@ final class DeskView: Box {
         return items
     }
 
+    /// A worker's failure call (docs/WORKERS.md section 8, in the permission picture A's shape): what happened, large;
+    /// its own words (or what it last did) on the dark well under where they come from; its answers as rows, the first
+    /// blue, each with its mark and what it does; its note on the purple tint. {reset} is said as this Mac says a time.
+    private func callItems(_ id: String, _ cp: [String: Any], _ cw: [String: Any], headQ: String, busy isBusy: Bool) -> [NSView?] {
+        let reset = { (s: String?) -> String in
+            guard let s else { return "" }
+            guard s.contains("{reset}") else { return s }
+            return s.replacingOccurrences(of: "{reset}", with: DeskView.resetTime(cw["resetsAt"] as? String))
+        }
+        var items: [NSView?] = [DeskView.question(reset((cw["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? headQ))]
+        // Its own words in the text face; a link (code) in code type, never a command's "$ ".
+        if let c = cw["command"] as? String, !c.isEmpty { items.append(DeskView.cmdWell(c, runs: cw["where"] as? String, dollar: false, plain: !(cw["code"] as? Bool ?? false))) }
+        let rws: [DeskKeyRow] = (cw["options"] as? [[String: Any]] ?? []).map { op in
+            let act = op["act"] as? String ?? ""
+            let label = reset(op["label"] as? String)
+            let look: DeskKeyRow.Look = (op["look"] as? String) == "pri" ? .pri : (op["look"] as? String) == "no" ? .no : .plain
+            return keyRow("call:\(id):\(act)", label, look: look, mark: op["mark"] as? String, sub: reset(op["sub"] as? String), busy: isBusy) { [weak self] in
+                self?.answer(id, ["act": act], said: reset(op["said"] as? String ?? label))
+                // Open its terminal: the work goes on there now, so its pane comes up as well.
+                if act == "show", let pid = cp["projectId"] as? String, let sf = cp["surfaceId"] as? String { self?.host?.openSession("\(pid)/\(sf)") }
+            }
+        }
+        items.append(DeskKeyGrid(rws, maxCols: 1, minW: 230))
+        if let own = cw["own"] as? [String: Any] { items.append(ownNote(own, mark: cw["mark"] as? String ?? "shield")) }
+        return items
+    }
+
     /// "Its own request." / "Its own question." and what it means, on the purple tint under a worker's card.
     private func ownNote(_ own: [String: Any], mark: String) -> NSView {
         let m = NSMutableAttributedString(string: "\(own["lead"] as? String ?? "") ", attributes: [.font: Fonts.pt(12.5, .bold), .foregroundColor: Design.color("wait")])
@@ -1628,7 +1685,8 @@ final class DeskView: Box {
         items.append(DeskKeyGrid(opts.enumerated().map { n, o in
             keyRow("call:\(id):\(n)", o, key: DeskView.letter(n), sub: n < subs.count ? subs[n]["sub"] as? String : nil, busy: isBusy) { [weak self] in self?.answer(id, ["choice": n], said: o) }
         }, maxCols: 1, minW: 230))
-        items.append(sayBox(id, qw["say"] as? String ?? t("pdesk.sayInWords")) { [weak self] s in self?.answer(id, ["text": String(s.prefix(4096))], said: s) })
+        // Its own words only where it takes them (a question that takes only its options has no box).
+        if cp["free_text"] as? Bool ?? true { items.append(sayBox(id, qw["say"] as? String ?? t("pdesk.sayInWords")) { [weak self] s in self?.answer(id, ["text": String(s.prefix(4096))], said: s) }) }
         if let own = qw["own"] as? [String: Any] { items.append(ownNote(own, mark: "ask")) }
         return items
     }
@@ -1767,8 +1825,13 @@ final class DeskView: Box {
                 if secs < 3600 { under.append(DK.small(secs < 60 ? "\(secs) s" : "\(secs / 60) min", "tx2", 13)) }
             }
         } else {
-            let hm = since.flatMap { When.date($0) }.map { d -> String in let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: d) } ?? ""
-            under.append(yields(label(t("desk.tookOver", ["time": hm]), Fonts.pt(13.5), "tx")))
+            let hhmm = { (s: String?) -> String in s.flatMap { When.date($0) }.map { d -> String in let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: d) } ?? "" }
+            // In its own sign-in, or moved there because its stream changed (docs/WORKERS.md section 8): said so.
+            let moved = st["moved"] as? [String: Any]
+            let words = st["signingIn"] as? Bool == true ? t("desk.signingIn")
+                : moved != nil ? t("desk.movedOver", ["time": hhmm(moved?["at"] as? String), "what": moved?["what"] as? String ?? ""])
+                : t("desk.tookOver", ["time": hhmm(since)])
+            under.append(yields(label(words, Fonts.pt(13.5), "tx")))
         }
         under.append(spring())
         // Open in terminal on a turn that moves stops it: asked first, in the Desk's own confirm (docs/WORKERS.md section 6).

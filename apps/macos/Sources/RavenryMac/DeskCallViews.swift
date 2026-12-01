@@ -38,6 +38,14 @@ enum DeskMarks {
         "cards": ("<rect x=\"3\" y=\"4\" width=\"14\" height=\"12\" rx=\"2\"/><path d=\"M6.5 8.5h7M6.5 11.5h4\"/>", "1.8"),
         // Steer (the steer picture A): the turn bent where it goes, its words under it.
         "steer": ("<path d=\"M4 15c0-4.8 3-8 8.5-8\"/><path d=\"M10 4l3 3-3 3\"/><path d=\"M11.5 15.5h5\"/>", "2"),
+        // A worker's failure calls (docs/WORKERS.md section 8): quiet (a clock), its limit (an hourglass), its sign-in
+        // (a key), moved to its terminal (out of its box), said once (an i), Stop (a square).
+        "clock": ("<circle cx=\"10\" cy=\"10\" r=\"7\"/><path d=\"M10 6v4l2.8 1.8\"/>", "1.8"),
+        "hourglass": ("<path d=\"M5.5 3h9M5.5 17h9\"/><path d=\"M6.5 3.5c0 3.5 7 3.5 7 6.5s-7 3-7 6.5M13.5 3.5c0 3.5-7 3.5-7 6.5s7 3 7 6.5\"/>", "1.8"),
+        "key": ("<circle cx=\"7\" cy=\"12.5\" r=\"3.2\"/><path d=\"M9.4 10.3L16 3.8M13.6 6.2l2 2M11.8 8l1.6 1.6\"/>", "1.8"),
+        "moved": ("<path d=\"M11 4H4.5v11.5H16V9\"/><path d=\"M10 10l6.5-6.5M12 3.5h4.5V8\"/>", "1.8"),
+        "info": ("<circle cx=\"10\" cy=\"10\" r=\"7\"/><path d=\"M10 9v4.5M10 6.5v.1\"/>", "1.9"),
+        "stop": ("<rect x=\"5.5\" y=\"5.5\" width=\"9\" height=\"9\" rx=\"1.5\"/>", "1.9"),
     ]
     private static var cache: [String: NSImage] = [:]
 
