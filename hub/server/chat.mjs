@@ -12,12 +12,15 @@
 //   (`ref` for GET /api/desk/chat/image, their media type); the files they
 //   sent from the chat (`files`: the paths into a project's .inbox typed
 //   after their words, taken out of them: each one's name, size, and a
-//   picture's type and `ref`);
+//   picture's type and `ref`); a command they ran at its prompt ("! ...",
+//   `shell`), never its output;
 // - card: a line Ravenry typed for the person (server/nowline.mjs
 //   isHubLine): a card's answer (server/cardanswer.mjs: pick, ask, approve,
 //   secret, never a secret's value), the done-when ask (doneWhen) or the
 //   make line (plan); with the checkpoint it answers when the hub's store
-//   still has it. A card the person answered while the session waited on it
+//   still has it, and from it the card as it was asked: an ask's `options`,
+//   a pick's `variants`, the one `chosen`, an approve's `command` and `why`. A card the
+//   person answered while the session waited on it
 //   (no line was typed: the command printed the answer) is a card item too,
 //   from the store, placed at its answer's time (from: 'board');
 // - steps: the work between two things said, as one quiet line: how many
@@ -39,7 +42,11 @@
 // last tool call are its reply, merged into one (blank line between).
 // While a turn still runs, the text after its last tool call is shown as
 // its reply until a tool call follows it. Steps of turns with no reply
-// between them merge into one item.
+// between them merge into one item. Claude Code's updates to the person as
+// it works (a thinking block it shows as words, thinkingDisplay "updates")
+// are words too: a step note before a tool call, and its reply when it wrote
+// nothing else after its last step (a reply cut short when the person's next
+// message came in keeps only its update).
 //
 // Paging. A page holds whole exchanges (a person's message or a card line
 // and everything after it until the next one), newest first, until it holds
@@ -82,6 +89,7 @@ const PICTURE_MARK = /\[Image #\d+\]|\[Image: source: [^\]]*\]/g;
 const DONE_WHEN = 'Draft a done-when for your current work: ';
 const PLAN_LINE = /^Your done-when checks are now in the plan "(.*)" in [^\s]+\. /;
 const ANSWER = 'Answer to your card "';
+const SHELL = /^<bash-input>([\s\S]*?)<\/bash-input>/;
 const SECRET = /^Your secret for "(.*)" is ready: run ravenry checkpoint (c[a-z2-7]{7}) --wait to read it\.$/;
 const AGENT_TOOLS = new Set(['Agent', 'Task']);
 const COMMIT = /\bgit\b(?:\s+-[cC]\s+(?:"[^"]*"|'[^']*'|\S+))*\s+commit\b/g;
@@ -214,6 +222,11 @@ function eventsOf(rec, off, results) {
         // `lead`: its message goes on to a tool call (Claude Code writes each block as a record of its own, each
         // with the message's stop_reason), so these words lead into a step and are never a reply.
         if (t && !t.startsWith(DEFERRED)) out.push({ o: off, k: 'text', at, text: t, ...(rec.message.stop_reason === 'tool_use' ? { lead: true } : {}) });
+      } else if (b.type === 'thinking' && rec.thinkingDisplay === 'updates' && typeof b.thinking === 'string' && b.thinking.trim()) {
+        // Its update to the person (Claude Code shows these words in the terminal as it works): words like a text
+        // block's, a step note before a tool call, and its reply when the turn has no other words after its last
+        // step (a reply cut short when the person's next message came in keeps only this update).
+        out.push({ o: off, k: 'text', at, text: b.thinking.trim(), update: true, lead: true });
       } else if (b.type === 'tool_use') {
         out.push({ o: off, k: 'tool', at, id: b.id || null, line: toolLine(b.name, b.input), agent: AGENT_TOOLS.has(b.name), commits: commitsIn(b.name, b.input) });
       }
@@ -240,13 +253,17 @@ function eventsOf(rec, off, results) {
   if (rec.type !== 'user') return out;
   const text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b && b.type === 'text').map((b) => b.text || '').join('\n') : '';
   const t = text.trim();
+  // A command the person ran at its prompt ("! cf zones ..." typed, or sent from the Desk or the phone): theirs, as
+  // they typed it, never its output (the <bash-stdout> record after it).
+  const sh = !rec.isMeta && SHELL.exec(t);
+  if (sh && sh[1].trim()) return [{ o: off, k: 'shell', at, text: `! ${sh[1].trim()}` }];
   if (/^\[Request interrupted by user/.test(t)) return [{ o: off, k: 'end', at }];
   // A turn not the person's: a task's notification, another session's message.
   if (/^<task-notification/.test(t) || (rec.origin && rec.origin.kind === 'peer') || /^Another Claude session sent a message/.test(t)) return [{ o: off, k: 'nudge', at }];
   return out;
 }
 
-const BOUNDARY = new Set(['you', 'card', 'earlier']);
+const BOUNDARY = new Set(['you', 'shell', 'card', 'earlier']);
 const TURN_START = new Set(['you', 'card', 'earlier', 'nudge']);
 
 // When the session's busy state began (the live item's `since`, the chat's
@@ -456,7 +473,16 @@ function cardFromStore(cp) {
   else if (cp.kind === 'pick') { answer = a.pick ? one(a.pick.label) : a.text != null ? one(a.text) : null; note = a.pick && a.pick.note ? a.pick.note : null; said = !a.pick && a.text != null; }
   else if (cp.kind === 'approve') answer = a.command ? 'approved with their edit' : 'approved';
   else answer = a.option != null ? one(a.option) : a.text != null ? one(a.text) : null;
-  return { card: cp.kind, title: one(cp.title).slice(0, 300) || null, answer, note: note ? cut(note, 600) : null, declined, ...(said ? { said: true } : {}) };
+  // The card as it was asked (the Desk's card, drawn small in the chat): its options and the one chosen, the
+  // command an approve ran.
+  const options = cp.kind === 'ask' && Array.isArray(cp.options) ? cp.options.slice(0, 12).map((x) => cut(one(x), 200)) : null;
+  let chosen = null;
+  if (!declined && cp.kind === 'ask' && options && Number.isInteger(a.choice) && a.choice >= 0 && a.choice < options.length) chosen = a.choice;
+  else if (!declined && cp.kind === 'pick' && a.pick && Array.isArray(cp.variants)) { const k = cp.variants.findIndex((v) => v && v.label === a.pick.label); if (k >= 0) chosen = k; }
+  return {
+    card: cp.kind, title: one(cp.title).slice(0, 300) || null, answer, note: note ? cut(note, 600) : null, declined, ...(said ? { said: true } : {}),
+    ...(options && options.length ? { options } : {}), ...(chosen != null ? { chosen } : {}), ...(cp.kind === 'approve' && cp.command ? { command: cut(String(cp.command), 600) } : {}), ...(cp.kind === 'approve' && cp.why ? { why: cut(one(cp.why), 300) } : {}),
+  };
 }
 
 function cardItem(e, cards) {
@@ -466,6 +492,7 @@ function cardItem(e, cards) {
   // The line's own words stand when no checkpoint is matched; a secret's value is never in either.
   return {
     kind: 'card', at: e.at, card: base.card || (cp ? cp.kind : 'ask'), title: base.title, answer: base.answer, note: base.note, declined: !!base.declined, ...(base.said ? { said: true } : {}),
+    ...(base.options ? { options: base.options } : {}), ...(base.chosen != null ? { chosen: base.chosen } : {}), ...(base.command ? { command: base.command } : {}), ...(base.why ? { why: base.why } : {}),
     checkpoint: cp ? cp.id : p.id, ...(cp && variantsOf(cp) ? { variants: variantsOf(cp) } : {}), from: 'line',
   };
 }
@@ -503,6 +530,8 @@ function build(st, i0, i1, cards, cut = Infinity) {
         else texts.push(e);
       }
     });
+    // Its own words after its last step are its reply; its updates there only when it wrote none (cut short).
+    if (texts.some((x) => !x.update)) for (let k = texts.length - 1; k >= 0; k--) if (texts[k].update) texts.splice(k, 1);
     if (lines.length) {
       const prev = items[items.length - 1];
       if (prev && prev.kind === 'steps' && !!prev.running === running) {
@@ -524,6 +553,9 @@ function build(st, i0, i1, cards, cut = Infinity) {
       const sent = inboxOf(stripMarks(e.text));
       const text = sent.text;
       items.push({ kind: 'you', at: e.at, text: text.length > YOU_MAX ? text.slice(0, YOU_MAX) : text, images: e.pics.map((p) => ({ ...p })), files: sent.paths.map((p, k) => inboxFile(p, `${e.o}.f${k}`)) });
+    } else if (e.k === 'shell') {
+      flush();
+      items.push({ kind: 'you', at: e.at, text: e.text.length > YOU_MAX ? e.text.slice(0, YOU_MAX) : e.text, shell: true, images: [], files: [] });
     } else if (e.k === 'card') { flush(); items.push(cardItem(e, cards)); }
     else if (e.k === 'earlier') { flush(); items.push({ kind: 'earlier', at: e.at, sessionId: null }); }
     else if (e.k === 'end' || e.k === 'nudge') flush();

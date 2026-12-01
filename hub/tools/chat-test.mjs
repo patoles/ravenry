@@ -379,6 +379,60 @@ let picFile, picRefs;
   check('sent files: a ref past the message\'s files, or of no message, is nothing', !!a && chat.chatImage(f, a.files[0].ref.replace(/f0$/, 'f5')) === null && chat.chatImage(f, '0.f0') !== null && chat.chatImage(f, `${Number(a.files[0].ref.split('.')[0]) + 1}.f0`) === null);
 }
 
+// ------------------------------------------------------------ a command he ran, an update cut short, a card asked
+{
+  // His "! command" (typed at its prompt, or sent from the Desk or the phone): his words in their place, never the output.
+  const r = mk(SID(21));
+  const bash = (text) => ({ ...base(SID(21)), type: 'user', uuid: `b${++n}`, timestamp: tick(), message: { role: 'user', content: text } });
+  // Claude Code's update while it works (a thinking block it shows as words), with or without words after it.
+  const upd = (text, stop = 'tool_use') => ({ ...base(SID(21)), type: 'assistant', uuid: `a${++n}`, timestamp: tick(), thinkingDisplay: 'updates', message: { model: 'claude-opus-5-5', stop_reason: stop, content: [{ type: 'thinking', thinking: text, signature: 'x' }] } });
+  const hidden = () => ({ ...base(SID(21)), type: 'assistant', uuid: `a${++n}`, timestamp: tick(), thinkingDisplay: 'updates', message: { model: 'claude-opus-5-5', stop_reason: 'tool_use', content: [{ type: 'thinking', thinking: '', signature: 'x' }] } });
+  const ask = { id: 'caskopt1', kind: 'ask', state: 'answered', title: 'Turn the integrity check off?', pane: 'pdeskone', options: ['Yes, do it (recommended)', 'Only the integrity check', 'Leave it'], created_at: '2026-11-20T09:00:00.000Z', answer: { at: null, choice: 0, option: 'Yes, do it (recommended)', by: 'phone' } };
+  const pick = { id: 'cpickopt', kind: 'pick', state: 'answered', title: 'Which landing reads best?', pane: 'pdeskone', variants: [{ label: 'A', path: '/x/a.png', description: 'Direct' }, { label: 'B', path: '/x/b.png', description: 'Warm' }], created_at: '2026-11-20T09:00:00.000Z', answer: { at: null, pick: { label: 'B' } } };
+  const recs = [
+    r.you('Check why the review failed'),
+    upd('The review failed again, so I am looking at the firewall log next.'),
+    r.tool('t1', 'Bash', { command: 'ravenry ask "Turn the integrity check off?"', description: 'Ask about the integrity check' }),
+  ];
+  ask.answer.at = tick(10);
+  recs.push(r.result('t1', 'Yes, do it (recommended)'), r.said('Run this line yourself: ! cf zones settings edit browser_check off'), r.end());
+  recs.push(bash("<bash-input>cf zones settings edit browser_check -z example.com --body '{\"value\":\"off\"}'</bash-input>"), bash('<bash-stdout>{"value":"off"}</bash-stdout><bash-stderr></bash-stderr>'));
+  recs.push(r.tool('t2', 'Bash', { command: 'curl -s example.com', description: 'Check the page' }), r.result('t2', '200'), r.said('The change worked.'), r.end());
+  // His next message came in while it wrote its reply: the reply was cut, only its update stayed.
+  recs.push(r.you('The chat order is wrong'), hidden(), r.tool('t3', 'Bash', { command: 'ls', description: 'Look' }), r.result('t3', ''), hidden(), upd('The Mac reads the chat in the right order; I am handing both bugs to an agent.', null));
+  recs.push(r.you('I mean on the phone'), r.tool('t4', 'Agent', { description: 'Fix the phone chat', prompt: 'x' }), r.result('t4', 'launched'), r.said('Got it, the phone.'), r.end());
+  recs.push(r.you('Pick a landing'), r.tool('t5', 'Bash', { command: 'ravenry pick "Which landing reads best?"', description: 'Send the landing pick' }));
+  pick.answer.at = tick(10);
+  recs.push(r.result('t5', 'B'), upd('B it is; I am writing it now.'), r.said('Using B.'), r.end());
+  const p = chat.chatPage(write(21, recs), { running: false, cards: [ask, pick] });
+  const items = p ? p.items : [];
+  const shell = items.find((x) => x.kind === 'you' && x.shell);
+  check('his "! command": his words, as typed, in their place (after the reply that gave it, before its steps)', !!shell && shell.text === "! cf zones settings edit browser_check -z example.com --body '{\"value\":\"off\"}'" && items[items.indexOf(shell) - 1].kind === 'reply' && items[items.indexOf(shell) + 1].kind === 'steps' && !items.some((x) => /bash-stdout|"value":"off"\}$/.test(x.text || '')), kinds(items));
+  const cutReply = items.find((x) => x.kind === 'reply' && /^The Mac reads/.test(x.text));
+  const ci = items.indexOf(cutReply);
+  check('a reply cut short by his next message: its update shows as the reply, between his two messages', !!cutReply && items[ci - 1].kind === 'steps' && items[ci + 1].kind === 'you' && items[ci + 1].text === 'I mean on the phone', kinds(items));
+  check('an update before a step is a step note, never a reply', !items.some((x) => x.kind === 'reply' && /^The review failed again/.test(x.text)) && items.some((x) => x.kind === 'steps' && x.lines.some((l) => l.note && /^The review failed again/.test(l.text))), kinds(items));
+  const used = items.find((x) => x.kind === 'reply' && /Using B/.test(x.text));
+  check('an update after its last step with words after it: the words alone are the reply', !!used && used.text === 'Using B.', JSON.stringify(used));
+  const a = items.find((x) => x.kind === 'card' && x.checkpoint === 'caskopt1');
+  check('an ask card in the chat: its question, its options and the one chosen', !!a && a.title === 'Turn the integrity check off?' && JSON.stringify(a.options) === JSON.stringify(ask.options) && a.chosen === 0 && a.answer === 'Yes, do it (recommended)', JSON.stringify(a));
+  const k = items.find((x) => x.kind === 'card' && x.checkpoint === 'cpickopt');
+  check('a pick card in the chat: its variants and the one picked', !!k && k.chosen === 1 && k.variants.length === 2 && k.variants[1].description === 'Warm' && k.answer === 'B', JSON.stringify(k));
+  check('the turn order holds: his messages, cards and replies in time order', items.every((x, i) => i === 0 || !x.at || !items[i - 1].at || Date.parse(items[i - 1].at) <= Date.parse(x.at)), items.map((x) => `${x.kind}@${x.at}`).join(' '));
+}
+
+// ------------------------------------------------------------ an approve answered while it waited
+{
+  const r = mk(SID(22));
+  const ap = { id: 'capprov1', kind: 'approve', state: 'answered', title: 'Run kill 29441', command: 'kill 29441', why: 'The old dev server uses four cores', pane: 'pdeskone', created_at: '2026-11-20T09:00:00.000Z', answer: { at: null, approved: true, by: 'phone' } };
+  const recs = [r.you('Stop the old server'), r.tool('t1', 'Bash', { command: 'ravenry approve "kill 29441"', description: 'Ask to stop it' })];
+  ap.answer.at = tick(10);
+  recs.push(r.result('t1', 'approved'), r.said('Stopped.'), r.end());
+  const p = chat.chatPage(write(22, recs), { running: false, cards: [ap] });
+  const c = p && p.items.find((x) => x.kind === 'card');
+  check('an approve card in the chat: why it asked, its command, approved', !!c && c.card === 'approve' && c.why === ap.why && c.command === 'kill 29441' && c.answer === 'approved' && !c.options, JSON.stringify(c));
+}
+
 check('only Claude Code transcripts under the projects folder are chats', chat.isClaudeTranscript(picFile) && !chat.isClaudeTranscript('/tmp/rollout.jsonl') && !chat.isClaudeTranscript(path.join(DIR, '..', '..', 'x.jsonl')));
 
 console.log(failed ? `\n${failed} failed, ${passed} passed  (scratch: ${T})` : `\nall ${passed} passed  (scratch: ${T})`);

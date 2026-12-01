@@ -835,7 +835,9 @@ export function chatHtml(items, o) {
   for (const it of items || []) {
     if (it.kind === 'you') {
       const pics = (it.images || []).map((p) => `<img src="${esc(img(p.ref))}" alt="${esc(t('desk.chatScreenshot'))}" loading="lazy">`).join('');
-      out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))}</div><div class="bb">${pics}${sentFiles(it.files, img, t)}${esc(it.text || '')}</div></div>`);
+      out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))}</div><div class="bb${it.shell ? ' sh' : ''}">${pics}${sentFiles(it.files, img, t)}${esc(it.text || '')}</div></div>`);
+    } else if (it.kind === 'card' && answeredCard(it, o)) {
+      out.push(answeredCard(it, o));
     } else if (it.kind === 'card') {
       const what = it.declined ? t('desk.chatDeclined') : it.card === 'pick' && it.answer && !it.said ? t('desk.chatPicked', { label: it.answer }) : it.card === 'doneWhen' ? t('desk.chatDoneWhenAsked') : it.card === 'plan' ? t('desk.chatPlanSet', { title: it.title || '' }) : it.card === 'secret' ? t('desk.chatSecretGiven') : it.answer || it.title || '';
       out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))} · ${esc(t(it.card === 'pick' ? 'desk.chatOnPick' : 'desk.chatOnCard'))}</div><div class="bb">${esc(what)}${it.note ? `<div class="ch-note">${esc(it.note)}</div>` : ''}</div></div>`);
@@ -858,6 +860,33 @@ export function chatHtml(items, o) {
   // the oldest first, what waits the last thing over the box.
   for (const html of o.calls || []) out.push(`<div class="ch-call">${html}</div>`);
   return out.join('');
+}
+
+/**
+ * A card the person answered, in its place in the chat, as the Desk drew it and small (2026-12-01: "the cards and
+ * card choices are not visible in chat"): the kind's mark and word in orange as the Desk's band has them, the
+ * question, each option with its key letter and the one chosen in his tint with a check, his words when he answered
+ * in words, his no, the command an approve ran. Null for a card with no question known (a line read alone, the
+ * done-when ask, a secret): its answer's own bubble then.
+ */
+function answeredCard(it, o) {
+  const { t } = o;
+  const kinds = { ask: ['pdesk.kindQuestion', KI.ask], pick: ['pdesk.kindPick', KI.pick], approve: ['pdesk.kindApprove', KI.approve] };
+  if (!it.title || !kinds[it.card]) return null;
+  const [kw, mark] = kinds[it.card];
+  const opts = it.card === 'pick'
+    ? (it.variants || []).map((v, k) => { const l = String(v.label || ''); return { key: l.length <= 2 ? l : letterOf(k), text: l.length <= 2 ? v.description || l : l, sub: l.length <= 2 ? '' : v.description || '' }; })
+    : (it.options || []).map((x, k) => ({ key: letterOf(k), text: x, sub: '' }));
+  const chosen = it.declined ? -1 : Number.isInteger(it.chosen) ? it.chosen : opts.findIndex((x) => x.text === it.answer);
+  const row = (x, on) => `<div class="cd-o${on ? ' on' : ''}"><span class="k">${on ? KI.check : esc(x.key)}</span><span class="t">${esc(x.text)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span></div>`;
+  const rowsHtml = opts.map((x, k) => row(x, k === chosen));
+  // His answer that is none of its options: his words, or the approve's yes; his no.
+  if (it.declined) rowsHtml.push(`<div class="cd-o no"><span class="k">${KI.cross}</span><span class="t">${esc(t('desk.chatDeclined'))}</span></div>`);
+  else if (it.card === 'approve') rowsHtml.push(row({ text: t(/edit/.test(it.answer || '') ? 'desk.chatApprovedEdited' : 'desk.chatApproved') }, true));
+  else if (chosen < 0 && it.answer) rowsHtml.push(row({ text: it.answer }, true));
+  const cmd = it.card === 'approve' && it.command ? `<pre class="cd-cmd">${esc(it.command)}</pre>` : '';
+  const id = it.checkpoint ? ` data-ch-card="${esc(it.checkpoint)}"` : '';
+  return `<div class="ch-me ch-cd"${id}><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))} · ${esc(t(it.card === 'pick' ? 'desk.chatOnPick' : 'desk.chatOnCard'))}</div><div class="cd"><div class="cd-l">${mark}${esc(t(kw))}</div><div class="cd-q">${esc((it.card === 'approve' && it.why) || it.title)}</div>${cmd}<div class="cd-rows">${rowsHtml.join('')}</div>${it.note ? `<div class="ch-note">${esc(it.note)}</div>` : ''}</div></div>`;
 }
 
 // The files the person sent from the chat, in their bubble (the attach picture A): a picture as a thumbnail (from

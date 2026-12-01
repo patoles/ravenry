@@ -3107,6 +3107,26 @@ function deskScrollTo(el) {
 }
 function deskJump(to) { deskScrollTo(document.getElementById(`dk-${to}`)); }
 
+// A card answered here as its chat draws it (desk-view.js answeredCard): its question, its options and the one chosen,
+// as the hub's chat gives it once read (server/chat.mjs cardFromStore). Null for a call it does not draw so.
+function chatCardOf(cp, body) {
+  if (!cp || !body || !['ask', 'pick', 'approve'].includes(cp.kind)) return null;
+  const title = String(cp.title || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const card = { card: cp.kind, title, checkpoint: cp.id, declined: !!body.decline, note: null, answer: null };
+  if (cp.kind === 'ask') {
+    card.options = (cp.options || []).map(String);
+    if (Number.isInteger(body.choice)) { card.chosen = body.choice; card.answer = card.options[body.choice] || null; } else if (body.text != null) card.answer = String(body.text);
+  } else if (cp.kind === 'pick') {
+    card.variants = (cp.variants || []).map((v) => ({ label: String(v.label || ''), ...(v.description ? { description: v.description } : {}) }));
+    if (body.pick) { card.chosen = card.variants.findIndex((v) => v.label === body.pick.label); card.answer = body.pick.label; card.note = body.pick.note || null; } else if (body.text != null) { card.answer = String(body.text); card.said = true; }
+  } else {
+    if (cp.command) card.command = String(cp.command);
+    if (cp.why) card.why = String(cp.why).replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (body.approve) card.answer = body.command ? 'approved with their edit' : 'approved';
+  }
+  if (card.declined) { card.answer = 'declined'; card.note = body.reason || null; }
+  return card;
+}
 // One answer: sent, then the call goes to one line (`what`), or the hub's refusal said.
 async function deskSend(key, url, body, what) {
   if (dk.busy.has(key)) return false;
@@ -3123,7 +3143,7 @@ async function deskSend(key, url, body, what) {
     // Answered in its chat: said there at once as "You · on the card", until the chat read again has it (its card from
     // the hub's store, or the answer typed into the session).
     const c = dk.chat;
-    if (c && what && call && chatKeyOf(call) === `s:${c.key}`) c.answered = [...(c.answered || []), { cp: call.cp ? call.cp.id : null, what, at: Date.now() }];
+    if (c && what && call && chatKeyOf(call) === `s:${c.key}`) c.answered = [...(c.answered || []), { cp: call.cp ? call.cp.id : null, what, at: Date.now(), card: chatCardOf(call.cp, body) }];
     if (c) loadDeskChat();
     return true;
   } catch (e) {
@@ -3429,6 +3449,30 @@ function closeDeskChat() {
   render();
   requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
 }
+// His words as sent and as the transcript keeps them, told the same (2026-12-01, firefret: a "! command" sent from
+// the phone stayed on its way for good under the replies written after it): spaces and line breaks as one space (a
+// paste's breaks, a queued message's), dashes and quotes plain (a command is typed plain, claude.mjs plainCommand),
+// "!" with one space after it; a long message the same when one is cut where the other goes on (the hub types 8000
+// characters, a page keeps 16 KB).
+const chatWords = (s) => String(s || '').replace(/\u2014/g, '--').replace(/\u2013/g, '-').replace(/[\u201C\u201D\u201E\u00AB\u00BB]/g, '"').replace(/[\u2018\u2019\u201A]/g, "'").replace(/\s+/g, ' ').trim().replace(/^!\s*/, '! ');
+function chatSameWords(a, b) {
+  const x = chatWords(a), y = chatWords(b);
+  if (x === y) return true;
+  const [s, l] = x.length < y.length ? [x, y] : [y, x];
+  return s.length >= 4000 && l.startsWith(s);
+}
+// What is shown before the transcript has it (his words on their way, a card answered here), in time order among
+// what it has: never under what was written after it. `at`: the hub's clock (ISO).
+function chatInTime(items, more) {
+  const out = items.slice();
+  for (const it of more) {
+    const t = Date.parse(it.at || '') || 0;
+    let k = out.length;
+    while (k > 0 && (Date.parse(out[k - 1].at || '') || 0) > t) k--;
+    out.splice(k, 0, it);
+  }
+  return out;
+}
 async function loadDeskChat({ older = false } = {}) {
   const c = dk.chat;
   if (!c || (older && (!c.before || c.loadingOlder))) return;
@@ -3462,10 +3506,16 @@ async function loadDeskChat({ older = false } = {}) {
   else {
     c.items = j.items || []; if (!c.older.length) c.before = j.before;
     if (Number.isFinite(j.now)) c.skew = j.now - Date.now();
-    // His words on their way are shown until the transcript has them: the same words, said since he sent them, with
-    // as many files (a picture the session took in as its own is one of its images).
+    // His words on their way are shown until the transcript has them: the same words (chatSameWords), said since he
+    // sent them, with as many files (a picture the session took in as its own is one of its images), each message of
+    // the transcript his once.
     const skew = c.skew || 0;
-    const left = (c.pending || []).filter((x) => !c.items.some((it) => it.kind === 'you' && it.text === x.text && Date.parse(it.at || '') - skew >= x.at - 5000 && (it.files || []).length + (it.images || []).length === (x.files || []).length));
+    const taken = new Set();
+    const left = (c.pending || []).filter((x) => {
+      const it = c.items.find((y) => !taken.has(y) && y.kind === 'you' && Date.parse(y.at || '') - skew >= x.at - 5000 && (y.files || []).length + (y.images || []).length === (x.files || []).length && chatSameWords(y.text, x.text));
+      if (it) taken.add(it);
+      return !it;
+    });
     if (c.wait && left.length < (c.pending || []).length) c.wait.recorded = true;
     c.pending = left;
     settleChatWait(c, true);
@@ -3580,17 +3630,19 @@ function renderDeskChat() {
   // turn ends. Every reply shows as soon as it is written, also while the session still works (2026-11-30: a reply
   // written before its background agent finished was hidden behind the bubble).
   const live = !c.unread && c.items.length && c.items[c.items.length - 1].kind === 'live';
-  const items = [...c.older, ...c.items.filter((x) => x.kind !== 'live' && !(live && x.running)), ...(c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at).toISOString(), text: x.text, files: x.files || [] }))];
+  // His words on their way, in time order on the hub's clock (chatInTime).
+  const skew = c.skew || 0;
+  let items = chatInTime([...c.older, ...c.items.filter((x) => x.kind !== 'live' && !(live && x.running))], (c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at + skew).toISOString(), text: x.text, files: x.files || [] })));
   // Its calls still waiting for the person (a pick, an ask, an approve, a secret, its own question, a plan gate), as
   // the Desk draws them and answered here, at the chat's foot after everything else, the oldest first, so what waits is
   // the last thing over the box: once answered, "You · on the card" (2026-11-30: "choice cards don't appear inside
   // chat, need to leave chat and find the card").
   let calls = [];
   if (!c.loading) {
-    // Answered here: its line until the hub's chat has it (10 min at most).
-    const skew = c.skew || 0;
+    // Answered here: the card as it was asked with what he chose (else its line) until the hub's chat has it (10 min
+    // at most), in time order.
     c.answered = (c.answered || []).filter((a) => Date.now() - a.at < 600000 && !c.items.some((it) => (it.kind === 'card' && a.cp && it.checkpoint === a.cp) || (it.kind === 'you' && Date.parse(it.at || '') - skew >= a.at - 5000)));
-    for (const a of c.answered) items.push({ kind: 'card', at: new Date(a.at).toISOString(), answer: a.what });
+    items = chatInTime(items, c.answered.map((a) => ({ ...(a.card || {}), kind: 'card', at: new Date(a.at + skew).toISOString(), answer: (a.card && a.card.answer) || a.what })));
     const o = { ...deskOpts(), inChat: true };
     calls = chatCalls(c).sort((a, b) => (Date.parse(a.at || '') || 0) - (Date.parse(b.at || '') || 0)).map((x) => callCard(x, o));
   }

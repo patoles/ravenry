@@ -2347,6 +2347,8 @@
   "desk.chatDoneWhenAsk": "the done-when ask",
   "desk.chatPlanCard": "its done-when, set",
   "desk.chatDeclined": "You said no",
+  "desk.chatApproved": "Approved",
+  "desk.chatApprovedEdited": "Approved as you edited it",
   "desk.chatSecretGiven": "You gave the secret it asked for",
   "desk.chatDoneWhenAsked": "You asked it to draft a done-when.",
   "desk.chatPlanSet": "Its checks are now in the plan “{title}”.",
