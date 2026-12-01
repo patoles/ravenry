@@ -599,7 +599,7 @@ export function nowLine(s) {
   if (s.state === 'working') {
     const n = w.now;
     const since = (n && n.since) || s.since || null;
-    if (n && n.text) return { text: n.text, from: n.from, at: n.at || null, tool: n.tool || null, since };
+    if (n && n.text) return { text: n.text, from: n.from, at: n.at || null, tool: n.tool || null, since, bg: n.bg || null };
     // Words from before the Now line was carried: the terminal's line without its timer; "Working" is no line.
     const live = busyWords(head);
     return { text: live, from: live ? 'live' : '', at: (n && n.at) || null, tool: (n && n.tool) || null, since };
@@ -736,6 +736,9 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
         // were written, and the tool it runs now, said under the line.
         nowAt: group === 'moving' ? nl.at || null : null,
         nowTool: group === 'moving' ? nl.tool || null : null,
+        // The background work it waits on (server/nowline.mjs bgOf): each agent or command, what it does and how
+        // far along, for the list its Now line opens.
+        nowBg: group === 'moving' ? nl.bg || null : null,
         // And when its turn began (its prompt): the phone chat's "working 40 s".
         nowSince: group === 'moving' ? nl.since || null : null,
         // What the person last asked it (their own words, quoted short) and the

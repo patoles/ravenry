@@ -645,15 +645,17 @@ export function chatPage(file, { before = null, limit = LIMIT, cards = [], earli
     }
     for (const it of items) if (it.kind === 'earlier' && earlierOf) { try { it.sessionId = earlierOf(path.basename(file, '.jsonl')) || null; } catch { /* none */ } }
     if (newest && run) {
-      const n = live && live.text ? { text: live.text, at: live.at || null, tool: live.tool || null } : nowOf(t, busyLine, { now });
+      const n = live && live.text ? { text: live.text, at: live.at || null, tool: live.tool || null, from: live.from || null, bg: live.bg || null } : nowOf(t, busyLine, { now });
       // When its busy state began: the prompt that started its turn in the transcript, the turn's end once it
       // ended (busyStart), else what the Desk knows.
       const began = busyStart(st, since || (live && live.since) || null) || (n && n.since) || null;
       // Its Now line when that is only the first words of the reply shown just above it (what it last wrote): not
       // said twice, the bubble says it works.
       const last = items[items.length - 1];
-      const echo = last && last.kind === 'reply' && n.text && firstSentence(last.text) === n.text;
-      items.push({ kind: 'live', text: echo ? '' : n.text || '', at: n.at || null, tool: n.tool || null, since: began });
+      // Nor the person's own message it is thinking about, shown just above it.
+      const echo = (last && last.kind === 'reply' && n.text && firstSentence(last.text) === n.text) || n.from === 'ask';
+      // The background work it waits on (server/nowline.mjs bgOf): the bubble's line opens their list.
+      items.push({ kind: 'live', text: echo ? '' : n.text || '', at: n.at || null, tool: n.tool || null, since: began, ...(n.bg ? { bg: n.bg } : {}) });
     }
     return { items, before: lo > 0 ? String(lo) : null, began: st.began, newest, now };
   } catch {

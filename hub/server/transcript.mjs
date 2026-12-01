@@ -131,7 +131,136 @@ function fresh() {
     turns: [],
     pendingText: null,
     turnAsk: null, // the prompt the turn under way answers
+    // The background work it started (an Agent call, a Bash command with
+    // run_in_background) and what became of each (bgFeed): the newest BG_KEEP.
+    bg: [],
+    // The last task notification that started a turn (an agent or a command
+    // it left running reported back): { id, what, kind, at }.
+    lastNotice: null,
+    // Notifications and reports of calls made before what was read: kept by
+    // the call's id (an agent's report by `agent:<its id>`), for when the
+    // earlier part is read (bgBackfill, mergeBg).
+    bgLate: {},
   };
+}
+
+// ------------------------------------------------------------ background work
+//
+// A session that started agents or commands in the background keeps working
+// until they finish: Claude Code's spinner says only "Waiting for 5
+// background agents to finish" (2026-12-01: "this bring no useful info").
+// The transcript knows each one: the call's `description` ("Fix image paste
+// on the Mac"), and the task notification each sends when it stops
+// (<status> completed, killed or failed; an agent that stopped with work of
+// its own still running says "is waiting on its own background work" and
+// runs on), and an agent's report handed back as another session's message
+// (origin.kind peer, handback).
+
+const BG_KEEP = 40;
+const AGENT_TOOLS = new Set(['Agent', 'Task']);
+const tagOf = (s, tag) => { const m = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(s); return m ? m[1].trim() : null; };
+const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+
+// A background call it made: an agent, or a command left running.
+function bgStart(r, c, at) {
+  const i = c.input || {};
+  const bgOn = i.run_in_background === true || i.run_in_background === 'true';
+  if (!bgOn || !c.id) return;
+  let kind = null, what = '';
+  if (AGENT_TOOLS.has(c.name)) { kind = 'agent'; what = oneLine(i.description) || oneLine(String(i.prompt || '').split('\n')[0]); }
+  else if (c.name === 'Bash') { kind = 'command'; what = oneLine(i.description) || oneLine(String(i.command || '').split('\n')[0]); }
+  if (!kind) return;
+  r.bg = r.bg.filter((x) => x.id !== c.id);
+  r.bg.push({ id: c.id, kind, what: what.slice(0, 200) || (kind === 'agent' ? 'An agent' : 'A command'), at, state: 'running', endAt: null, resultAt: null, agentId: null });
+  if (r.bg.length > BG_KEEP) r.bg = r.bg.slice(-BG_KEEP);
+}
+
+// A task notification's words: what it says of which call, or null.
+function noticeOf(text) {
+  const s = String(text || '');
+  const at = s.indexOf('<task-notification>');
+  if (at < 0) return null;
+  const body = s.slice(at);
+  const id = tagOf(body, 'tool-use-id');
+  if (!id) return null;
+  return { id, status: (tagOf(body, 'status') || '').toLowerCase(), summary: tagOf(body, 'summary') || '' };
+}
+
+// What a notification says of a background call: still at work (an agent
+// waiting on its own background work), else done, stopped or failed.
+function bgNotice(r, n, at) {
+  const x = r.bg.find((b) => b.id === n.id);
+  if (!x) { lateKeep(r, n.id, { n, at }); return null; }
+  if (/is waiting on its own background work/.test(n.summary)) { x.state = 'waiting'; x.endAt = null; return x; }
+  const state = n.status === 'killed' || /was stopped/.test(n.summary) ? 'stopped' : n.status === 'failed' ? 'failed' : n.status === 'completed' ? 'done' : null;
+  if (!state) return x;
+  // The same stop read twice (queued, then delivered): its first time stands.
+  if (x.state !== state || !x.endAt) { x.state = state; x.endAt = at; }
+  return x;
+}
+
+function lateKeep(r, key, v) {
+  if (r.bgLate[key]) { if (v.n) r.bgLate[key] = v; return; }
+  r.bgLate[key] = v;
+  const keys = Object.keys(r.bgLate);
+  if (keys.length > 80) delete r.bgLate[keys[0]];
+}
+
+/**
+ * The background calls read before `into`'s (an earlier part of the file,
+ * or the state a tail re-read replaced) put under its own, oldest first:
+ * a call it has stands as it has it; an earlier one takes the notification
+ * and report `into` read for it when it did not know the call.
+ */
+export function mergeBg(into, earlier) {
+  if (!into || !earlier || !Array.isArray(earlier.bg) || !earlier.bg.length) return into;
+  const have = new Set(into.bg.map((x) => x.id));
+  const add = [];
+  for (const b0 of earlier.bg) {
+    if (have.has(b0.id)) continue;
+    const b = { ...b0 };
+    const late = into.bgLate[b.id];
+    if (late) { const tmp = { bg: [b], bgLate: {} }; bgNotice(tmp, late.n, late.at); }
+    const rep = b.agentId && into.bgLate[`agent:${b.agentId}`];
+    if (rep && !b.resultAt) b.resultAt = rep.at;
+    add.push(b);
+  }
+  into.bg = add.concat(into.bg).slice(-BG_KEEP);
+  return into;
+}
+
+// A tool's call in a few words, when it gives no description of its own:
+// "Edit server/chat.mjs", "Search for \"busyLine\"", the to-do it works on.
+function shortPath(f) {
+  const parts = String(f || '').split('/').filter(Boolean);
+  return parts.slice(-2).join('/');
+}
+export function toolWhat(name, input) {
+  const i = input && typeof input === 'object' ? input : {};
+  const d = i.description || (i.prompt && String(i.prompt).split('\n')[0]) || i.command;
+  if (d) return oneLine(d).slice(0, 200);
+  const file = i.file_path || i.notebook_path || '';
+  const q = (s, n = 60) => { const t = oneLine(s); return t.length > n ? t.slice(0, n - 3) + '...' : t; };
+  switch (name) {
+    case 'Read': return file ? `Read ${shortPath(file)}` : null;
+    case 'Edit': case 'MultiEdit': case 'NotebookEdit': return file ? `Edit ${shortPath(file)}` : null;
+    case 'Write': return file ? `Write ${shortPath(file)}` : null;
+    case 'Grep': return i.pattern ? `Search for "${q(i.pattern)}"${i.path ? ` in ${shortPath(i.path)}` : ''}` : null;
+    case 'Glob': return i.pattern ? `Find ${q(i.pattern)}` : null;
+    case 'WebFetch': { try { return `Fetch a page on ${new URL(i.url).host}`; } catch { return null; } }
+    case 'WebSearch': return i.query ? `Search the web for "${q(i.query)}"` : null;
+    case 'Skill': return i.skill || i.command ? `Use the ${q(i.skill || i.command, 40)} skill` : null;
+    case 'TodoWrite': {
+      // The to-do it is on, in its own words ("Running the tests"), as Claude Code's spinner says it.
+      const on = Array.isArray(i.todos) ? i.todos.find((x) => x && x.status === 'in_progress') : null;
+      return on ? q(on.activeForm || on.content, 120) : null;
+    }
+    case 'SendMessage': return i.summary ? q(i.summary, 120) : null;
+    default: {
+      const m = /^mcp__(.+?)__(.+)$/.exec(String(name || ''));
+      return m ? `${m[2].replace(/_/g, ' ')} (${m[1].replace(/_/g, ' ')})` : null;
+    }
+  }
 }
 
 function parse(text) {
@@ -154,6 +283,13 @@ function feed(r, text) {
     if (rec.type === 'last-prompt' && rec.lastPrompt) r.lastPrompt = rec.lastPrompt;
     // The person typed while the agent worked: queued, read once the turn
     // can take it. A task's notification queues the same way, as a tag.
+    // A background call's notification or an agent's report, queued while a turn ran: when it came.
+    if (rec.type === 'queue-operation' && rec.operation === 'enqueue' && at && typeof rec.content === 'string') {
+      const n = noticeOf(rec.content);
+      if (n) bgNotice(r, n, at);
+      const hb = /^<agent-message from="([^"]+)">\s*\[Subagent hand-back\]/.exec(rec.content);
+      if (hb) { const x = r.bg.find((b) => b.agentId === hb[1]); if (x && !x.resultAt) x.resultAt = at; else if (!x) lateKeep(r, `agent:${hb[1]}`, { at }); }
+    }
     if (rec.type === 'queue-operation' && rec.operation === 'enqueue' && at && typeof rec.content === 'string' && rec.content.trim() && !/^\s*</.test(rec.content) && !hasTag(rec.content) && !isCardLine(rec.content)) {
       r.lastQueuedAt = at;
       if (!isHubLine(rec.content)) r.lastAsk = { text: rec.content.trim().slice(0, 4000), at };
@@ -182,10 +318,16 @@ function feed(r, text) {
           if (c.type === 'tool_use') {
             // Words before a tool call are not its last reply.
             r.reply = null; r.replyOpen = false;
-            const d = c.input && (c.input.description || c.input.prompt && String(c.input.prompt).split('\n')[0] || c.input.command);
+            const d = toolWhat(c.name, c.input);
             r.lastTool = { name: c.name, what: d ? String(d).slice(0, 200) : null, id: c.id || null };
             r.lastToolAt = at;
             r.lastToolDoneAt = null;
+            bgStart(r, c, at);
+            // An agent that had stopped, sent another message: at work again.
+            if (c.name === 'SendMessage' && c.input && c.input.to) {
+              const x = r.bg.find((b) => b.agentId && b.agentId === c.input.to);
+              if (x && x.state !== 'running' && x.state !== 'waiting') Object.assign(x, { state: 'running', at, endAt: null, resultAt: null });
+            }
           }
         }
       }
@@ -196,6 +338,25 @@ function feed(r, text) {
       const isToolResult = Array.isArray(c) && c.some((x) => x.type === 'tool_result');
       if (at && (isToolResult || isRealPrompt(rec))) r.lastActivityAt = at;
       if (!rec.isMeta) r.replyOpen = false;
+      // A background call launched (an agent's id, to know its report and its messages by), or refused.
+      if (isToolResult) {
+        for (const x of c) {
+          if (!x || x.type !== 'tool_result') continue;
+          const b = r.bg.find((y) => y.id === x.tool_use_id);
+          if (!b) continue;
+          const tur = rec.toolUseResult && typeof rec.toolUseResult === 'object' ? rec.toolUseResult : null;
+          if (tur && tur.agentId) b.agentId = String(tur.agentId);
+          if (x.is_error) r.bg = r.bg.filter((y) => y !== b);
+        }
+      }
+      // A notification delivered as a turn's start, or an agent's report as another session's message (a meta record).
+      if (!isToolResult) {
+        const n = rec.isMeta ? null : noticeOf(textOf(c));
+        const x = n ? bgNotice(r, n, at) : null;
+        if (x && at) r.lastNotice = { id: x.id, what: x.what, kind: x.kind, at };
+        const o = rec.origin;
+        if (o && o.kind === 'peer' && o.handback && o.from) { const b = r.bg.find((y) => y.agentId === o.from); if (b && !b.resultAt) b.resultAt = at; else if (!b) lateKeep(r, `agent:${o.from}`, { at }); }
+      }
       // The last tool call's result: it no longer runs.
       if (isToolResult && r.lastTool && !r.lastToolDoneAt && c.some((x) => x.type === 'tool_result' && (!r.lastTool.id || x.tool_use_id === r.lastTool.id))) r.lastToolDoneAt = at || r.lastActivityAt || 'done';
       // Esc mid-turn writes this and no Stop hook runs (docs/STATE-RULES.md).
@@ -242,8 +403,12 @@ export function readTranscript(file) {
       // First read, rewritten, or grown by more than a tail: its tail.
       const t = readTail(file, TAIL);
       state = parse(t.text);
+      // Grown by more than a tail: the background calls it knew stay known.
+      if (hit && hit.state && st.size >= hit.offset) mergeBg(state, hit.state);
       // No usage in its tail: the last 6 MB are read after, in pieces (deeper).
       if (!state.usage && !t.whole) void deeper(file);
+      // The background calls made before its tail: read after, from the part before it (bgBackfill).
+      if (!t.whole && !hit) void bgBackfill(file, st.size - TAIL);
       offset = t.end;
     }
     value = summary(state);
@@ -293,6 +458,7 @@ async function deeper(file) {
     }
     const hit = cache.get(file);
     if (!hit || hit.size !== st.size || hit.mtimeMs !== st.mtimeMs) return; // changed meanwhile: read again as usual
+    if (hit.state) mergeBg(state, hit.state);
     const value = summary(state);
     value.path = file;
     value.mtimeMs = st.mtimeMs;
@@ -300,8 +466,48 @@ async function deeper(file) {
   } catch { /* the tail's reading stands */ } finally { deep.delete(file); }
 }
 
+// The background calls a session made before the part of its transcript the
+// board read (a 164 MB transcript's last 768 KB hold a few minutes; its
+// agents were started an hour before): the BG_BACK bytes before `upto` read
+// once per file, after, in pieces, and only the lines that start, report or
+// resume one parsed (the api-request records that quote them skipped by
+// their first bytes). What it finds goes under what the board read (mergeBg).
+const BG_BACK = 48 * 1024 * 1024;
+const BG_LINE = /run_in_background|<task-notification>|\[Subagent hand-back\]|async_launched|"SendMessage"/;
+const backfilled = new Set();
+async function bgBackfill(file, upto) {
+  if (backfilled.has(file) || upto <= 0) return;
+  backfilled.add(file);
+  try {
+    const from = Math.max(0, upto - BG_BACK);
+    const fh = await fs.promises.open(file, 'r');
+    const state = fresh();
+    try {
+      const CH = 2 * 1024 * 1024;
+      let rest = '';
+      let first = from > 0;
+      for (let pos = from; pos < upto; pos += CH) {
+        const n = Math.min(CH, upto - pos);
+        const buf = Buffer.alloc(n);
+        await fh.read(buf, 0, n, pos);
+        const lines = (rest + buf.toString('utf8')).split('\n');
+        rest = lines.pop();
+        if (first) { lines.shift(); first = false; }
+        const keep = lines.filter((l) => !l.startsWith('{"type":"api-request') && BG_LINE.test(l));
+        if (keep.length) feed(state, keep.join('\n'));
+        await breathe();
+      }
+    } finally { await fh.close(); }
+    if (!state.bg.length) return;
+    const hit = cache.get(file);
+    if (!hit || !hit.state) return;
+    mergeBg(hit.state, state);
+    if (hit.value) hit.value.bg = hit.state.bg;
+  } catch { /* the part read stands */ }
+}
+
 function summary(state) {
-  const { pendingText, turnAsk, replyOpen, ...value } = state;
+  const { pendingText, turnAsk, replyOpen, bgLate, ...value } = state;
   const u = value.usage;
   value.contextTokens = u ? (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) : null;
   // A turn is in flight when activity came after the last turn end.

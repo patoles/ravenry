@@ -60,6 +60,8 @@ export function lineOf(s) {
   if (s.state === 'working') {
     const tool = one(nl.tool);
     const m = /^([A-Z][a-z]+):?\s+(.+)$/.exec(tool);
+    // Waiting on its background work: what that does (server/nowline.mjs bgOf), the list it opens with it.
+    if (nl.bg && nl.text) return { verb: '', text: one(nl.text), at: nl.at || s.since || null, bg: nl.bg };
     if (m) return { verb: m[1], text: m[2], at: nl.at || s.since || null };
     return { verb: '', text: one(nl.text) || tool, at: nl.at || s.since || null };
   }
@@ -116,7 +118,7 @@ function workRow(w, sessionsByKey) {
     since: w.startedAt || null,
     step: plan.current || (m ? Number(m[1]) : null), steps: plan.total || (m ? Number(m[2]) : null),
     stepText: m ? m[3] : null, line: w.line || null,
-    now: line && line.text ? { verb: line.verb, text: line.text } : null,
+    now: line && line.text ? { verb: line.verb, text: line.text, ...(line.bg ? { bg: line.bg } : {}) } : null,
     proven: w.proven || 0, total: w.total || 0,
     session: key,
   };
@@ -145,13 +147,13 @@ export function view(state, id, { now = Date.now(), read } = {}) {
     return {
       key: `${p.id}/${s.surfaceId}`, name: s.topic || p.name, assistant: assistantName(s.assistant), model: s.modelName || s.modelShort || null,
       state: s.state === 'working' ? 'working' : rank(s) === 1 ? 'you' : 'idle', idle: idle && idle !== 'now' ? idle : null,
-      at: clock(l.at), verb: l.verb, text: l.text, work: workOf.get(`${p.id}/${s.surfaceId}`) || null, since: s.since || null,
+      at: clock(l.at), verb: l.verb, text: l.text, ...(l.bg ? { bg: l.bg } : {}), work: workOf.get(`${p.id}/${s.surfaceId}`) || null, since: s.since || null,
       // The session as the Desk lists one (server/works.mjs deskView), for its chat beside the page: any session of the
       // project, a piece of work's too, opens there.
       desk: {
         key: `${p.id}/${s.surfaceId}`, project: p.id, projectName: p.name, surfaceId: s.surfaceId, sessionId: s.sessionId || null,
         title: s.topic || p.name, state: s.state, group: s.state === 'working' ? 'moving' : rank(s) === 1 ? 'calls' : 'idle',
-        question: one((s.words || {}).question) || null, now: nl.text || '', nowAt: s.state === 'working' ? nl.at || null : null, since: s.since || null,
+        question: one((s.words || {}).question) || null, now: nl.text || '', nowAt: s.state === 'working' ? nl.at || null : null, nowBg: s.state === 'working' ? nl.bg || null : null, since: s.since || null,
         model: s.modelName || s.modelShort ? { name: s.modelName || null, short: s.modelShort || null } : null,
         work: workOf.get(`${p.id}/${s.surfaceId}`) || null, canStop: s.state === 'working' && String(s.surfaceId || '').startsWith('ravenry:'), cards: [],
       },

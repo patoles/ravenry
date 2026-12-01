@@ -5969,7 +5969,7 @@ function deskChat(req, res, p, url) {
   const cards = pane ? checkpoints.list({ all: true }).filter((c) => c.pane === pane && !c.machine) : [];
   const row = snapshot.desk && Array.isArray(snapshot.desk.sessions) ? snapshot.desk.sessions.find((x) => x.key === key) : null;
   const running = row ? row.group === 'moving' : b.s.state === 'working';
-  const live = row && row.group === 'moving' && row.now ? { text: row.now, at: row.nowAt, tool: row.nowTool, since: row.nowSince || null } : null;
+  const live = row && row.group === 'moving' && row.now ? { text: row.now, at: row.nowAt, tool: row.nowTool, since: row.nowSince || null, from: row.nowFrom || null, bg: row.nowBg || null } : null;
   const since = row && row.group === 'moving' ? row.nowSince || null : null;
   let markers = null;
   const earlierOf = (sid) => { if (!markers) markers = handoff.listMarkers(); for (const m of markers.values()) if (m.resumeSessionId === sid) return m.sessionId; return null; };
@@ -6037,7 +6037,7 @@ function deskTrace(req, res, p, url) {
       ok: true, key, project: pid, projectName: (pr && pr.name) || b.project.name || pid, surfaceId: b.s.surfaceId,
       title: w ? w.title : (b.s.topic || ''), work: w ? { id: w.id, state: w.state } : null, plan,
       local: true, machine: null, stream: b.s.stream || null,
-      calls: page.calls, before: null, first: page.first, reply: page.reply, running, live: running && row && row.now ? row.now : null,
+      calls: page.calls, before: null, first: page.first, reply: page.reply, running, live: running && row && row.now ? row.now : null, liveBg: running && row ? row.nowBg || null : null,
       // The Mac's Trace (the trace picture A): what it did this turn beside its live log, both from its trace.jsonl.
       turn: fromStream.turn, turnCalls: fromStream.turnCalls, log: fromStream.log,
     });
@@ -6047,7 +6047,7 @@ function deskTrace(req, res, p, url) {
     title: w ? w.title : (b.s.topic || ''), work: w ? { id: w.id, state: w.state } : null, plan,
     local, machine: sessionMachine(b.s) || null,
     calls: page ? page.calls : [], before: page ? page.before : null, first: page ? page.first : null,
-    reply: page ? page.reply : null, running, live: running && row && row.now ? row.now : null,
+    reply: page ? page.reply : null, running, live: running && row && row.now ? row.now : null, liveBg: running && row ? row.nowBg || null : null,
   });
 }
 
