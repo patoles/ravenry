@@ -43,8 +43,8 @@ export const WORDS = {
   title: 'Plan usage',
   sub: "Each assistant's own numbers, as it last said them",
   empty: 'Plan usage',
-  emptyLine: "Plan usage: no number yet. Claude Code says it on a worker's first reply.",
-  emptyWhy: "No assistant has said one yet (Claude Code says it on a worker's first reply, Codex when its worker starts).",
+  emptyLine: "Plan usage: no number yet. Ravenry reads it from Claude Code every 10 minutes.",
+  emptyWhy: "No assistant has said one yet (Ravenry reads Claude Code's every 10 minutes, Codex's when its worker starts or a Codex session answers).",
   read: 'read {time}', readIn: 'read {time}, {project}', resets: 'resets {when}',
 };
 

@@ -69,7 +69,7 @@ extension SelfTestBoard {
 
         // Nothing known: "Plan usage", its bar dashed.
         raw["usage"] = ["title": "Plan usage", "sub": "Each assistant's own numbers, as it last said them", "tightest": NSNull(), "assistants": [] as [Any],
-                        "empty": ["chip": "Plan usage", "line": "Plan usage: no number yet. Claude Code says it on a worker's first reply.", "why": "No assistant has said one yet (Claude Code says it on a worker's first reply, Codex when its worker starts)."]]
+                        "empty": ["chip": "Plan usage", "line": "Plan usage: no number yet. Ravenry reads it from Claude Code every 10 minutes.", "why": "No assistant has said one yet (Ravenry reads Claude Code's every 10 minutes, Codex's when its worker starts or a Codex session answers)."]]
         d.pinned = HubState(raw)
         settle(0.5)
         let none = d.rows["usageChip"]

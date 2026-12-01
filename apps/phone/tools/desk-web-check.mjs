@@ -578,10 +578,10 @@ try {
       const m = await import('/desk-view.js');
       const u = document.querySelector('#dk .dk-usage');
       window.__usageWas = u.outerHTML;
-      u.outerHTML = m.usageRowHtml({ title: 'Plan usage', assistants: [], tightest: null, empty: { chip: 'Plan usage', line: "Plan usage: no number yet. Claude Code says it on a worker's first reply.", why: '' } });
+      u.outerHTML = m.usageRowHtml({ title: 'Plan usage', assistants: [], tightest: null, empty: { chip: 'Plan usage', line: "Plan usage: no number yet. Ravenry reads it from Claude Code every 10 minutes.", why: '' } });
     });
     const none = await p.evaluate(() => { const u = document.querySelector('#dk .dk-usage.none'); return u ? { t: u.innerText.trim(), gauge: !!u.querySelector('svg.ug') } : null; });
-    check('usage_line_no_number', !!none && none.gauge && none.t === "Plan usage: no number yet. Claude Code says it on a worker's first reply.", JSON.stringify(none));
+    check('usage_line_no_number', !!none && none.gauge && none.t === "Plan usage: no number yet. Ravenry reads it from Claude Code every 10 minutes.", JSON.stringify(none));
     await ush('usage-412-no-number');
     await p.evaluate(() => { const u = document.querySelector('#dk .dk-usage'); if (u && window.__usageWas) u.outerHTML = window.__usageWas; });
   }
