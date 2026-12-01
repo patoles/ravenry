@@ -461,7 +461,7 @@ function matchCard(line, parsed, at, cards) {
 }
 
 function variantsOf(cp) {
-  return cp && cp.kind === 'pick' && Array.isArray(cp.variants) ? cp.variants.map((v) => ({ label: String(v.label || ''), ...(v.description ? { description: v.description } : {}) })) : null;
+  return cp && cp.kind === 'pick' && Array.isArray(cp.variants) ? cp.variants.map((v) => ({ label: String(v.label || ''), ...(v.description ? { description: v.description } : {}), ...(v.type ? { type: String(v.type) } : {}) })) : null;
 }
 
 function cardFromStore(cp) {

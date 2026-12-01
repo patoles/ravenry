@@ -16,7 +16,7 @@
 //   thing under it;
 // - the pick answered in the chat the same way;
 // - each card answered shows in its place as the Desk drew it, small: its
-//   question, its options (a pick's pictures by name), the one chosen with
+//   question, its options (a pick's pictures small, with their names), the one chosen with
 //   its check, also once the hub's chat has it (read again);
 // - his session's shape (2026-12-01, firefret on the phone: "last Claude
 //   reply appears above my previous message. Also the cards and card choices
@@ -253,6 +253,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       return { q: me.querySelector('.cd-q').innerText, opts: [...me.querySelectorAll('.cd-o')].map((o) => o.innerText.replace(/\s+/g, ' ').trim()), on: [...me.querySelectorAll('.cd-o.on')].map((o) => o.innerText.replace(/\s+/g, ' ').trim()) };
     }, { id: pick.id }), 10000);
     check('pick_answered_in_chat_shows_its_question_pictures_and_pick', !!pline && pline.q === PICK.question && pline.opts.length === PICK.labels.length && PICK.labels.every((l, k) => pline.opts[k].includes(l)) && pline.on.length === 1 && pline.on[0].startsWith(PICK.labels[2]), JSON.stringify(pline) || await p.evaluate(() => document.getElementById('dk-ch').innerText.slice(-400)));
+    // Each picture small beside its letter, drawn (from the hub), the picked one's ringed in his tint; each row no taller
+    // than about three rows of an ask card.
+    const thumbs = await until(() => p.evaluate((id) => {
+      const me = document.querySelector(`#dk-ch .ch-cd[data-ch-card="${CSS.escape(id)}"]`);
+      if (!me) return null;
+      const rows = [...me.querySelectorAll('.cd-o')].map((o) => { const i = o.querySelector('img.th'); const r = o.getBoundingClientRect(); return { h: Math.round(r.height), on: o.classList.contains('on'), w: i && i.complete ? i.naturalWidth : 0, shown: !!i && !i.hidden, ring: i ? getComputedStyle(i).boxShadow : '' }; });
+      return rows.length && rows.every((r) => r.w > 0) ? rows : null;
+    }, pick.id), 10000);
+    check('pick_answered_shows_each_picture_small_beside_its_letter', !!thumbs && thumbs.length === PICK.labels.length && thumbs.every((r) => r.shown && r.h <= 110) && thumbs.filter((r) => r.on).length === 1 && thumbs[2].on && thumbs[2].ring !== 'none', JSON.stringify(thumbs));
     await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await sleep(300);
     await shot('chat-calls-pick-answered');

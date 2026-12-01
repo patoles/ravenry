@@ -866,7 +866,7 @@ export function chatHtml(items, o) {
  * A card the person answered, in its place in the chat, as the Desk drew it and small (2026-12-01: "the cards and
  * card choices are not visible in chat"): the kind's mark and word in orange as the Desk's band has them, the
  * question, each option with its key letter and the one chosen in his tint with a check, his words when he answered
- * in words, his no, the command an approve ran. Null for a card with no question known (a line read alone, the
+ * in words, his no, the command an approve ran, a pick's pictures small beside their letters. Null for a card with no question known (a line read alone, the
  * done-when ask, a secret): its answer's own bubble then.
  */
 function answeredCard(it, o) {
@@ -875,10 +875,15 @@ function answeredCard(it, o) {
   if (!it.title || !kinds[it.card]) return null;
   const [kw, mark] = kinds[it.card];
   const opts = it.card === 'pick'
-    ? (it.variants || []).map((v, k) => { const l = String(v.label || ''); return { key: l.length <= 2 ? l : letterOf(k), text: l.length <= 2 ? v.description || l : l, sub: l.length <= 2 ? '' : v.description || '' }; })
+    ? (it.variants || []).map((v, k) => {
+      const l = String(v.label || '');
+      // Its picture small beside its letter (the Desk's pick card's, from the hub; a page as its picture), a video's none.
+      const pic = it.checkpoint && v.type !== 'video' ? `/api/checkpoints/${encodeURIComponent(it.checkpoint)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}` : null;
+      return { key: l.length <= 2 ? l : letterOf(k), text: l.length <= 2 ? v.description || l : l, sub: l.length <= 2 ? '' : v.description || '', pic };
+    })
     : (it.options || []).map((x, k) => ({ key: letterOf(k), text: x, sub: '' }));
   const chosen = it.declined ? -1 : Number.isInteger(it.chosen) ? it.chosen : opts.findIndex((x) => x.text === it.answer);
-  const row = (x, on) => `<div class="cd-o${on ? ' on' : ''}"><span class="k">${on ? KI.check : esc(x.key)}</span><span class="t">${esc(x.text)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span></div>`;
+  const row = (x, on) => `<div class="cd-o${on ? ' on' : ''}${x.pic ? ' has-th' : ''}"><span class="k">${on ? KI.check : esc(x.key)}</span>${x.pic ? `<img class="th" src="${esc(x.pic)}" alt="" loading="lazy">` : ''}<span class="t">${esc(x.text)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span></div>`;
   const rowsHtml = opts.map((x, k) => row(x, k === chosen));
   // His answer that is none of its options: his words, or the approve's yes; his no.
   if (it.declined) rowsHtml.push(`<div class="cd-o no"><span class="k">${KI.cross}</span><span class="t">${esc(t('desk.chatDeclined'))}</span></div>`);

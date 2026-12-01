@@ -1743,6 +1743,9 @@ body.iph-on{overflow:hidden}
 .ch-cd .cd-o.no{color:var(--tx);font-weight:600}
 .ch-cd .cd-o.no .k{background:rgba(255,105,97,.16);color:var(--bad)}
 .ch-cd .ch-note{margin-top:0}
+.ch-cd .cd-o .th{flex:none;width:76px;height:50px;object-fit:cover;border-radius:7px;background:var(--card2)}
+.ch-cd .cd-o .th[hidden]{display:none}
+.ch-cd .cd-o.on .th{box-shadow:0 0 0 2px var(--you)}
 /* What he sent, in his bubble: a picture as a thumbnail, any other file as a row with its name and size. */
 .ch-me .bb img.ch-pic{max-width:200px;max-height:260px;object-fit:cover}
 .ch-file{display:flex;align-items:center;gap:7px;margin-bottom:6px;padding:8px 10px;border-radius:9px;background:color-mix(in srgb,var(--you) 14%,var(--sheet));white-space:normal}

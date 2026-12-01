@@ -3117,7 +3117,7 @@ function chatCardOf(cp, body) {
     card.options = (cp.options || []).map(String);
     if (Number.isInteger(body.choice)) { card.chosen = body.choice; card.answer = card.options[body.choice] || null; } else if (body.text != null) card.answer = String(body.text);
   } else if (cp.kind === 'pick') {
-    card.variants = (cp.variants || []).map((v) => ({ label: String(v.label || ''), ...(v.description ? { description: v.description } : {}) }));
+    card.variants = (cp.variants || []).map((v) => ({ label: String(v.label || ''), ...(v.description ? { description: v.description } : {}), ...(v.type ? { type: String(v.type) } : {}) }));
     if (body.pick) { card.chosen = card.variants.findIndex((v) => v.label === body.pick.label); card.answer = body.pick.label; card.note = body.pick.note || null; } else if (body.text != null) { card.answer = String(body.text); card.said = true; }
   } else {
     if (cp.command) card.command = String(cp.command);
@@ -3473,6 +3473,8 @@ function chatInTime(items, more) {
   }
   return out;
 }
+// An answered pick's picture the hub no longer keeps: its row says its words alone, no broken picture.
+document.addEventListener('error', (e) => { const i = e.target; if (i && i.tagName === 'IMG' && i.classList.contains('th') && i.closest('.ch-cd')) i.hidden = true; }, true);
 async function loadDeskChat({ older = false } = {}) {
   const c = dk.chat;
   if (!c || (older && (!c.before || c.loadingOlder))) return;
