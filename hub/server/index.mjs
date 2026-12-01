@@ -110,6 +110,7 @@ import { sayPath } from '../public/homepath.mjs';
 import * as homes from './homes.mjs';
 import * as sidebar from './sidebar.mjs';
 import * as chat from './chat.mjs';
+import * as chatwatch from './chatwatch.mjs';
 import * as trace from './trace.mjs';
 import * as feed from './feed.mjs';
 import * as openon from './openon.mjs';
@@ -4326,6 +4327,9 @@ function broadcast(event, obj) {
 }
 
 ideas.onChange(() => { broadcast('ideas', ideas.view()); wantTick = true; });
+// A chat open on a client whose session wrote to its transcript (server/chatwatch.mjs): its key and the file's size,
+// never its words (the chat route is the person's only); the client reads what is new from it.
+chatwatch.onChange((key, size) => broadcast('chat', { key, size }));
 alerts.onChange(() => { wantTick = true; setTimeout(tick, 30); });
 
 // Where an alert's tap opens the board: the Mac's Wi-Fi address, where the
@@ -5974,8 +5978,12 @@ function deskChat(req, res, p, url) {
   let markers = null;
   const earlierOf = (sid) => { if (!markers) markers = handoff.listMarkers(); for (const m of markers.values()) if (m.resumeSessionId === sid) return m.sessionId; return null; };
   const before = url.searchParams.get('before');
-  const page = chat.chatPage(file, { before, limit: url.searchParams.get('limit'), cards, earlierOf, running, live, since });
-  if (!page) return sendJson(res, before ? 400 : 404, { error: before ? 'That cursor is not one of this chat\'s.' : 'That session\'s transcript cannot be read.' });
+  // What is new since the client's last read (`tail`, the `next` it gave): a chat open while its session writes.
+  const tail = url.searchParams.get('tail');
+  const page = chat.chatPage(file, { before, limit: url.searchParams.get('limit'), cards, earlierOf, running, live, since, tail });
+  if (!page) return sendJson(res, before || tail ? 400 : 404, { error: before || tail ? 'That cursor is not one of this chat\'s.' : 'That session\'s transcript cannot be read.' });
+  // Read: its transcript's writes told on every stream for a while (event chat), so it reads them as they come.
+  chatwatch.watch(key, file);
   return sendJson(res, 200, { ok: true, key, sessionId: b.s.sessionId || null, ...page });
 }
 
@@ -6429,6 +6437,7 @@ async function handleRequest(req, res) {
     // pages, newest first; and a picture the person pasted in it. The
     // person's only (server/person.mjs): it reads their conversation.
     //   GET /api/desk/chat?key=<project id>/<surface id>&before=<cursor>&limit=<n>
+    //   GET /api/desk/chat?key=...&tail=<next>: what is new since a read, told by the events stream's `chat`
     //   GET /api/desk/chat/image?key=...&ref=<a picture's ref from a page>
     if (req.method === 'GET' && (p === '/api/desk/chat' || p === '/api/desk/chat/image')) {
       if (await refusedAsPerson(req, res, p)) return;

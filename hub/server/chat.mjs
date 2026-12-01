@@ -673,8 +673,20 @@ function build(st, i0, i1, cards, cut = Infinity) {
  * ended with a background agent running, a stop hook still at work).
  * `now`: the hub's clock, so a client counts "working 40 s" on it. Null
  * when the file cannot be read or the cursor is not one.
+ *
+ * `tail`: what is new since a client's last read, in place of a page (a chat
+ * open while its session writes, server/chatwatch.mjs): the newest
+ * exchanges back to the one holding that offset (the `next` its last read
+ * gave), whatever their count; `before` is where they start, and the client
+ * keeps what it has from before that and takes these for the rest. Each
+ * item's `x` is where its exchange starts (a card answered on the board,
+ * placed by its time, has none). `next`: the offset to send as `tail` next
+ * time, the start of the newest exchange (or of the turn still running,
+ * when it began earlier). A tail further back than LIMIT_MAX items reads
+ * the newest page instead, `reset` (the client takes it whole). A tail past
+ * the file's end (a transcript replaced) is null, as a bad cursor is.
  */
-export function chatPage(file, { before = null, limit = LIMIT, cards = [], earlierOf = null, running = null, live = null, since = null, busyLine = '', now = Date.now() } = {}) {
+export function chatPage(file, { before = null, limit = LIMIT, cards = [], earlierOf = null, running = null, live = null, since = null, busyLine = '', now = Date.now(), tail = null } = {}) {
   let fd;
   try { fd = fs.openSync(file, 'r'); } catch { return null; }
   try {
@@ -686,6 +698,13 @@ export function chatPage(file, { before = null, limit = LIMIT, cards = [], earli
       hi = Number(before);
       if (hi > st.end) return null;
     }
+    let tailAt = null;
+    if (tail != null && tail !== '') {
+      if (!/^\d+$/.test(String(tail)) || before != null && before !== '') return null;
+      tailAt = Number(tail);
+      if (tailAt > st.end) return null;
+    }
+    let reset = false;
     const newest = hi === st.end;
     // Whether its turn runs (else read from the transcript), and where the transcript's running turn began.
     let run = running;
@@ -704,9 +723,12 @@ export function chatPage(file, { before = null, limit = LIMIT, cards = [], earli
       const i0 = j >= 0 ? j : 0;
       if (cut == null) cut = newest && run ? runningFrom(st) : Infinity;
       const got = build(st, i0, lowerBound(st.events, lo), cards, cut);
+      for (const it of got) it.x = start;
       items = got.concat(items);
       lo = start;
-      if (items.length >= lim) break;
+      if (tailAt == null ? items.length >= lim : lo <= tailAt) break;
+      // A tail too far back: the newest page, taken whole.
+      if (items.length >= LIMIT_MAX) { reset = true; if (items.length >= lim) break; }
     }
     // The page's time span, for the cards answered while the session waited.
     const firstEv = st.events[lowerBound(st.events, lo)];
@@ -740,7 +762,15 @@ export function chatPage(file, { before = null, limit = LIMIT, cards = [], earli
       // The background work it waits on (server/nowline.mjs bgOf): the bubble's line opens their list.
       items.push({ kind: 'live', text: echo ? '' : n.text || '', at: n.at || null, tool: n.tool || null, since: began, ...(n.bg ? { bg: n.bg } : {}) });
     }
-    return { items, before: lo > 0 ? String(lo) : null, began: st.began, newest, now };
+    // Where the next tail starts: the newest exchange, or the turn still running when it began before it.
+    let next = null;
+    for (let k = items.length - 1; k >= 0; k--) if (items[k].x != null) { next = items[k].x; break; }
+    if (next != null && newest && run && cut != null && Number.isFinite(cut) && cut < next) {
+      let j = lowerBound(st.events, cut + 1) - 1;
+      while (j >= 0 && !BOUNDARY.has(st.events[j].k)) j--;
+      next = j >= 0 ? st.events[j].o : 0;
+    }
+    return { items, before: lo > 0 ? String(lo) : null, began: st.began, newest, now, ...(newest ? { next: next == null ? String(lo) : String(next) } : {}), ...(tailAt != null ? { tail: true, ...(reset ? { reset: true } : {}) } : {}) };
   } catch {
     return null;
   } finally { fs.closeSync(fd); }
