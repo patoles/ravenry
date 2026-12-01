@@ -469,7 +469,7 @@ try {
     check('pick_rows_picture_beside_its_words', pkRows.length === PICK.labels.length && pkRows.every((r, k) => r.inPick && r.dk === 'pick' && r.key === String.fromCharCode(65 + k) && r.t === PICK.labels[k] && r.small === PICK.says[k] && !r.chev) && pkGeo.length === PICK.labels.length && pkGeo.every((g, k) => g.picRight <= g.rowLeft + 1 && Math.abs(g.top) <= 1 && Math.abs(g.h) <= 1 && g.w >= 100 && g.n === String(k) && g.img), JSON.stringify({ pkRows, pkGeo }));
   }
   // The band's words, nothing cut (reported at 412: "tep 3 of 4 · 1 of 2 prove", cut at both ends): the kind and the
-  // wait whole, the progress from its first letter, ending in an ellipsis only when it has not the room.
+  // wait whole, the progress from its first letter, its parts each whole: a part with no room goes out of sight whole.
   const bandCut = (pg) => pg.evaluate(() => [...document.querySelectorAll('#dk [data-dk-card] > .i-lead')].map((l) => {
     const card = l.closest('[data-dk-card]').dataset.dkCard;
     const kd = l.querySelector('.kd'), g = l.querySelector('.i-pg'), w = l.querySelector('.w');
@@ -488,7 +488,9 @@ try {
       if (first < r(g).left - 0.5 || g.scrollLeft !== 0) bad.push('progress cut at its start');
       if (r(g).left < r(kd).right || (w && r(g).right > r(w).left)) bad.push('progress over its neighbours');
       if (g.scrollWidth > g.clientWidth + 1 && cs.textOverflow !== 'ellipsis') bad.push('progress cut with no ellipsis');
-      out.cut = g.scrollWidth > g.clientWidth + 1;
+      // Each part whole or out of sight (wrapped under the band's one line), never cut inside ("0 o...").
+      for (const s of g.children) { const sr = r(s); if (sr.top < r(g).bottom - 0.5 && sr.right > r(g).right + 0.5) bad.push(`part cut inside: ${s.textContent}`); }
+      out.cut = [...g.children].some((s) => r(s).top >= r(g).bottom - 0.5);
     }
     out.bad = bad;
     return out;

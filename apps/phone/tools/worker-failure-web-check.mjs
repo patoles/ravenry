@@ -12,7 +12,7 @@
 //     terminal; Wait tapped, then Stop tapped ends the turn;
 //   - its stream changed: moved to its terminal, its row says why; Try cards
 //     again tapped hands it back;
-//   - signed out: Sign in in its terminal tapped runs its own sign-in in its
+//   - signed out: Open its terminal to sign in tapped runs its own sign-in in its
 //     pane, its row says so; signed in there, it is back on cards;
 //   - its plan's limit: until its reset, as this phone says the time; Go on at
 //     that time tapped;
@@ -110,6 +110,9 @@ try {
     const look = await p.evaluate((s) => { const a = document.querySelector(s); const k = a.querySelector('.kd.perm'); const first = a.querySelector('[data-dk="call-act"]'); return { lead: getComputedStyle(k).color, first: getComputedStyle(first).backgroundColor }; }, q);
     check(`${type}_card_look_purple_lead_blue_first`, look.lead === 'rgb(191, 90, 242)' && look.first === 'rgb(10, 132, 255)', JSON.stringify(look));
     check(`${type}_card_nothing_cut_412`, (await cut()).length === 0, (await cut()).join(' | '));
+    // Its band: the lead whole, the step and proofs each whole or out of sight, never cut inside ("0 o...").
+    const band = await p.evaluate((s) => { const a = document.querySelector(s); const g = a.querySelector('.i-lead .i-pg'); const gr = g.getBoundingClientRect(); const kd = a.querySelector('.i-lead .kd'); return { kdWhole: kd.scrollWidth <= kd.clientWidth + 1, parts: [...g.children].map((x) => { const r = x.getBoundingClientRect(); return { t: x.textContent, shown: r.top < gr.bottom - 0.5, whole: r.right <= gr.right + 0.5 }; }) }; }, q);
+    check(`${type}_card_band_parts_whole_412`, band.kdWhole && band.parts.every((x) => !x.shown || x.whole) && band.parts.length > 0, JSON.stringify(band));
     await shot(shotName, q);
     if (tap) {
       await p.tap(`${q} [data-dk="call-act"][data-dk-act="${tap}"]`);
@@ -120,7 +123,7 @@ try {
   }
 
   // Its untested version.
-  await call('untested', { lead: 'Claude Code is a newer version', has: ['Claude Code 2.1.400 runs on cards untested', 'Ravenry was tried on', 'Claude Code 2.1.332', 'Said once.'], rows: ['dismiss', 'terminal'], tap: 'dismiss', shotName: 'phone-untested-call-412.png' });
+  await call('untested', { lead: 'Claude Code is a newer version', has: ['Claude Code 2.1.400 runs on cards untested', 'Ravenry was tried on', 'Claude Code 2.1.333', 'Said once.'], rows: ['dismiss', 'terminal'], tap: 'dismiss', shotName: 'phone-untested-call-412.png' });
 
   // A turn gone quiet: Wait, then Stop.
   await idle();
@@ -142,7 +145,7 @@ try {
   await call('fallback', { lead: 'Claude Code moved to its terminal', has: ['Claude Code 2.1.400 changed how it talks to Ravenry', 'What Ravenry did not understand', 'a request it calls review_plan_v9', 'Nothing was lost.'], rows: ['show', 'cards', 'dismiss'], tap: 'cards', shotName: 'phone-fallback-call-412.png' });
   check('fallback_try_cards_again_hands_it_back', !!(await until(async () => { const w = await B.work(); return w && w.stream && w.stream.drive === 'cards' && !w.stream.moved ? w : null; }, 20000)));
 
-  // Signed out: Sign in in its terminal; its row says so; signed in there, back on cards.
+  // Signed out: Open its terminal to sign in; its row says so; signed in there, back on cards.
   await idle();
   fs.writeFileSync(AUTH, 'out');
   await reply('Say hi');
@@ -180,6 +183,19 @@ try {
   const qText = await p.evaluate((q) => { const a = document.querySelector(q); return a ? a.innerText : ''; }, qSel);
   check('mcp_form_question_card', qText.includes('Codex asks') && /Question 1 of 2/.test(qText) && /Which team should the issue go to\?/.test(qText) && /Engineering/.test(qText) && /Design/.test(qText) && qText.includes('Its MCP server asks. linear asks through Codex'), qText);
   check('mcp_form_nothing_cut_412', (await cut()).length === 0, (await cut()).join(' | '));
+  // The worker before (its pane closed) left nothing counted: the Desk's badge, its calls chip and Your calls' count
+  // are the calls it shows.
+  const counts = await until(() => p.evaluate(() => {
+    const shown = document.querySelectorAll('#dk [data-dk-card]').length;
+    const head = (document.querySelector('#dk-calls .n') || {}).textContent || '';
+    const chip = (document.querySelector('#dk .dk-sum [data-dk-jump="calls"]') || {}).textContent || '';
+    const badge = (document.querySelector('#bnav [data-pnav="desk"] .pn-badge') || {}).textContent || '';
+    const n = (x) => Number((String(x).match(/\d+/) || ['0'])[0]);
+    return shown > 0 && n(head) === shown && n(chip) === shown && n(badge) === shown ? { shown, head, chip, badge } : null;
+  }), 8000);
+  const st = await B.state();
+  const side = ((((st.sidebar || {}).sections || []).find((x) => x.group === 'you') || { projects: [] }).projects.find((x) => x.id === 'chord-lab') || { rows: [] }).rows;
+  check('counts_are_the_calls_shown_after_a_worker_ended', !!counts && !side.some((r) => /\/ev:/.test(r.key)), JSON.stringify({ counts, side: side.map((r) => r.key) }));
   await shot('phone-codex-mcp-form-412.png', qSel);
   await p.tap(`${qSel} [data-dk="choice"][data-k="1"]`);
   await until(async () => { const t = await p.$eval('#dk', (d) => d.innerText).catch(() => ''); return /Mark it urgent\?/.test(t) ? t : null; }, 15000);

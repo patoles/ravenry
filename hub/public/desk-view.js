@@ -449,12 +449,15 @@ export function callLead(x, o) {
   const steps = plan.total || 0;
   const cur = plan.current || 0;
   const alone = x.type === 'cp' ? !w && !!x.session : x.row ? !x.row.work : false;
-  const prog = w && steps ? [t('pdesk.stepOf', { n: cur, of: steps }), w.total ? countOf(w, t).words : ''].filter(Boolean).join(' · ') : alone ? t('pdesk.noWork') : '';
+  // Its step and its proofs as parts: beside a long lead, whole parts give way from the right (the band's CSS wraps a
+  // part that does not fit out of sight), never a part cut inside ("0 o...").
+  const parts = w && steps ? [t('pdesk.stepOf', { n: cur, of: steps }), w.total ? countOf(w, t).words : ''].filter(Boolean) : alone ? [t('pdesk.noWork')] : [];
+  const prog = parts.map((p, k) => `<span>${k ? '· ' : ''}${esc(p)}</span>`).join(' ');
   const at = ms(x.at);
   const now = o.now || Date.now();
   const waited = Number.isFinite(at) ? (now - at < 60000 ? `<span class="w">${esc(t('pdesk.isNew'))}</span>` : `<span class="w old">${esc(t('pdesk.waitingFor', { time: span(x.at, now) }))}</span>`) : '';
   const bar = w && steps ? `<span class="i-bar" aria-hidden="true">${Array.from({ length: steps }, (_, k) => `<i class="${k + 1 < cur ? 'd' : k + 1 === cur ? 'c' : ''}"></i>`).join('')}</span>` : '';
-  return `<div class="i-lead"><div class="l"><span class="kd${said ? ' perm' : ''}">${mark}${esc(said || t(kw))}</span><span class="i-pg">${esc(prog)}</span>${waited}</div>${bar}</div>`;
+  return `<div class="i-lead"><div class="l"><span class="kd${said ? ' perm' : ''}">${mark}${esc(said || t(kw))}</span><span class="i-pg" title="${esc(parts.join(' · '))}">${prog}</span>${waited}</div>${bar}</div>`;
 }
 
 /**
