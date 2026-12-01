@@ -58,6 +58,13 @@ export function readMark(cp) {
 }
 
 const letterOf = (i) => String.fromCharCode(65 + i);
+// In the line, an option that reads as a phrase goes on in lower case ("Recommended: the notes it hears."): its first
+// word capitalised and no other; a name (one word, or a second capital, as in a product's name) stays as written.
+const inLine = (s) => {
+  const w = s.split(/\s+/);
+  if (w.length < 2 || !/^[A-Z][a-z']*,?$/.test(w[0]) || w.slice(1).some((x) => /^[A-Z]/.test(x))) return s;
+  return s.charAt(0).toLowerCase() + s.slice(1);
+};
 const endStop = (s) => (/[.!?…]$/.test(s) ? s : `${s}.`);
 
 /**
@@ -72,7 +79,9 @@ export function recommendedWords(cp) {
   const name = cutLabel(labels[i]).trim();
   if (!name) return null;
   const because = typeof cp.because === 'string' && cp.because.trim() ? endStop(cp.because.trim()) : null;
-  return { index: i, letter: letterOf(i), name, line: `Recommended: ${endStop(name)}`, because };
+  // Once answered (recommendedAfter, and a client that answered it before the hub says so): "Recommended B", then
+  // "you took it", or "you chose {letter}" with the letter chosen.
+  return { index: i, letter: letterOf(i), name, line: `Recommended: ${endStop(inLine(name))}`, because, lead: `Recommended ${letterOf(i)}`, took: 'you took it', chose: 'you chose {letter}' };
 }
 
 /** The index the person chose on an answered card, or null (declined, or answered in words). */
@@ -97,6 +106,6 @@ export function recommendedAfter(cp) {
   const r = recommendedWords(cp);
   if (!r) return null;
   const k = chosenIndex(cp);
-  const you = k == null ? null : k === r.index ? 'you took it' : `you chose ${letterOf(k)}`;
-  return { index: r.index, letter: r.letter, lead: `Recommended ${r.letter}`, you, took: k === r.index, chosen: k };
+  const you = k == null ? null : k === r.index ? r.took : r.chose.replace('{letter}', letterOf(k));
+  return { index: r.index, letter: r.letter, lead: r.lead, you, took: k === r.index, chosen: k };
 }

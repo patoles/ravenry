@@ -473,11 +473,19 @@ function field(key, ph, o, act, extra = '') {
 }
 
 /** An answer as a row: its key (a letter, or a mark), its words, what it does under them, a chevron. `cls`: ' pri' blue, ' no' quiet. */
-function row(attrs, label, { key, cls = '', sub = '', chev = true, busy = false, aria = '' }) {
-  return `<button class="i-row${cls}" ${attrs}${aria ? ` aria-label="${esc(aria)}"` : ''}${busy ? ' disabled' : ''}><span class="k">${key}</span><span class="t">${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${chev ? `<span class="c">${KI.chev}</span>` : ''}</button>`;
+function row(attrs, label, { key, cls = '', sub = '', chev = true, busy = false, aria = '', rec = false }) {
+  return `<button class="i-row${cls}" ${attrs}${aria ? ` aria-label="${esc(aria)}"` : ''}${busy ? ' disabled' : ''}><span class="k${rec ? ' rk' : ''}">${key}</span><span class="t">${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${chev ? `<span class="c">${KI.chev}</span>` : ''}</button>`;
 }
 const letterOf = (k) => String.fromCharCode(65 + k);
 const rows = (items) => (items.length ? `<div class="i-rows">${items.join('')}</div>` : '');
+/** The option the agent recommends (the recommended mark picture B): its index, from the card's words, or -1. */
+const recOf = (w) => (w && w.recommended && Number.isInteger(w.recommended.index) ? w.recommended.index : -1);
+/** The line under the question: its letter on a blue tile, "Recommended: the notes it hears." and why. */
+export function recLine(w) {
+  const r = w && w.recommended;
+  if (!r || !r.line) return '';
+  return `<div class="rline"><span class="mk">${esc(r.letter || '')}</span><span><b>${esc(r.line)}</b>${r.because ? ` ${esc(r.because)}` : ''}</span></div>`;
+}
 
 /** One call, answered in place. */
 export function callCard(x, o) {
@@ -501,12 +509,12 @@ export function callCard(x, o) {
       const name = (k, v) => (names[k] && names[k].name) || v.label || '';
       // The picture: a tap opens the phone's own compare (the app's swipe screen) or the board's viewer (gallery.js openPick). The row: a tap picks it.
       const look = (k) => (o.inApp ? `data-dk="compare" data-dk-cp="${id}"` : `data-pick-view="${id}" data-n="${k}"`);
-      const picks = vs.map((v, k) => `<div class="i-pick"><button class="dk-pic" ${look(k)} aria-label="${esc(`${letter(k)}. ${name(k, v)}`)}"><img src="/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}" alt="" loading="lazy"></button>${row(`data-dk="pick" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, name(k, v), { key: esc(letter(k)), sub: v.description || '', chev: false, busy, aria: t('pdesk.pickRow', { letter: letter(k), name: name(k, v) }) })}</div>`);
+      const picks = vs.map((v, k) => `<div class="i-pick"><button class="dk-pic" ${look(k)} aria-label="${esc(`${letter(k)}. ${name(k, v)}`)}"><img src="/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}" alt="" loading="lazy"></button>${row(`data-dk="pick" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, name(k, v), { key: esc(letter(k)), sub: v.description || '', chev: false, busy, rec: k === recOf(w), aria: t('pdesk.pickRow', { letter: letter(k), name: name(k, v) }) })}</div>`);
       // A worker's own question with previews (docs/WORKERS.md section 3): which question of how many over it, its
       // own words allowed, and "Its own question." under it on the purple tint, as its ask card.
       const qw = cp.question ? w.question || {} : null;
       const step = qw ? [qw.step, qw.multi].filter(Boolean).join(' · ') : '';
-      body = `${step ? `<div class="dk-note h">${esc(step)}</div>` : ''}<div class="dk-q">${esc(q)}</div>${qw ? '' : note}${rows(picks)}`;
+      body = `${step ? `<div class="dk-note h">${esc(step)}</div>` : ''}<div class="dk-q">${esc(q)}</div>${qw ? '' : note}${recLine(w)}${rows(picks)}`;
       // The ask card's box under the pictures: Send answers in words instead of a picture (app.js deskSay); words
       // typed before a row is tapped go with that pick as its note (app.js deskAct), as on the Mac's Desk.
       say = field(x.key, (qw && qw.say) || t('pdesk.sayInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
@@ -518,14 +526,14 @@ export function callCard(x, o) {
       const opts = cp.options || [];
       const subs = qw.options || [];
       const step = [qw.step, qw.multi].filter(Boolean).join(' · ');
-      body = `${step ? `<div class="dk-note h">${esc(step)}</div>` : ''}<div class="dk-q">${esc(q)}</div>${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), sub: (subs[k] && subs[k].sub) || '', busy })))}`;
+      body = `${step ? `<div class="dk-note h">${esc(step)}</div>` : ''}<div class="dk-q">${esc(q)}</div>${recLine(w)}${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), sub: (subs[k] && subs[k].sub) || '', busy, rec: k === recOf(w) })))}`;
       // Its own words only where it takes them (a question that takes only its options has no box).
       if (cp.free_text !== false) say = field(x.key, qw.say || t('pdesk.sayInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
       const own = qw.own || {};
       foot = `<div class="dk-own">${KI.ask}<span><b>${esc(own.lead || '')}</b> ${esc(own.text || '')}</span></div>`;
     } else if (cp.kind === 'ask') {
       const opts = cp.options || [];
-      body = `<div class="dk-q">${esc(q)}</div>${note}${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), busy })))}`;
+      body = `<div class="dk-q">${esc(q)}</div>${note}${recLine(w)}${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), busy, rec: k === recOf(w) })))}`;
       if (cp.free_text !== false || !opts.length) say = field(x.key, t(opts.length ? 'pdesk.sayInWords' : 'pdesk.sayItInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
     } else if (cp.kind === 'permission') {
       body = permissionBody(x, cp, w.permission || {}, o, busy);
@@ -876,22 +884,26 @@ function answeredCard(it, o) {
   const [kw, mark] = kinds[it.card];
   const opts = it.card === 'pick'
     ? (it.variants || []).map((v, k) => {
-      const l = String(v.label || '');
+      const l = String(v.name || v.label || '');
       // Its picture small beside its letter (the Desk's pick card's, from the hub; a page as its picture), a video's none.
       const pic = it.checkpoint && v.type !== 'video' ? `/api/checkpoints/${encodeURIComponent(it.checkpoint)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}` : null;
       return { key: l.length <= 2 ? l : letterOf(k), text: l.length <= 2 ? v.description || l : l, sub: l.length <= 2 ? '' : v.description || '', pic };
     })
     : (it.options || []).map((x, k) => ({ key: letterOf(k), text: x, sub: '' }));
   const chosen = it.declined ? -1 : Number.isInteger(it.chosen) ? it.chosen : opts.findIndex((x) => x.text === it.answer);
-  const row = (x, on) => `<div class="cd-o${on ? ' on' : ''}${x.pic ? ' has-th' : ''}"><span class="k">${on ? KI.check : esc(x.key)}</span>${x.pic ? `<img class="th" src="${esc(x.pic)}" alt="" loading="lazy">` : ''}<span class="t">${esc(x.text)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span></div>`;
-  const rowsHtml = opts.map((x, k) => row(x, k === chosen));
+  // The option the agent recommended (the recommended mark picture B): its letter blue unless chosen, and the line
+  // under the question, "Recommended B, you took it" or "you chose C".
+  const rec = it.recommended && Number.isInteger(it.recommended.index) ? it.recommended : null;
+  const row = (x, on, k = -1) => `<div class="cd-o${on ? ' on' : ''}${x.pic ? ' has-th' : ''}"><span class="k${!on && rec && k === rec.index ? ' rk' : ''}">${on ? KI.check : esc(x.key)}</span>${x.pic ? `<img class="th" src="${esc(x.pic)}" alt="" loading="lazy">` : ''}<span class="t">${esc(x.text)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span></div>`;
+  const rowsHtml = opts.map((x, k) => row(x, k === chosen, k));
+  const recHtml = rec ? `<div class="rline"><span class="mk">${esc(rec.letter || '')}</span><span>${esc(rec.lead || '')}${rec.you ? `, <b>${esc(rec.you)}</b>` : ''}</span></div>` : '';
   // His answer that is none of its options: his words, or the approve's yes; his no.
   if (it.declined) rowsHtml.push(`<div class="cd-o no"><span class="k">${KI.cross}</span><span class="t">${esc(t('desk.chatDeclined'))}</span></div>`);
   else if (it.card === 'approve') rowsHtml.push(row({ text: t(/edit/.test(it.answer || '') ? 'desk.chatApprovedEdited' : 'desk.chatApproved') }, true));
   else if (chosen < 0 && it.answer) rowsHtml.push(row({ text: it.answer }, true));
   const cmd = it.card === 'approve' && it.command ? `<pre class="cd-cmd">${esc(it.command)}</pre>` : '';
   const id = it.checkpoint ? ` data-ch-card="${esc(it.checkpoint)}"` : '';
-  return `<div class="ch-me ch-cd"${id}><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))} · ${esc(t(it.card === 'pick' ? 'desk.chatOnPick' : 'desk.chatOnCard'))}</div><div class="cd"><div class="cd-l">${mark}${esc(t(kw))}</div><div class="cd-q">${esc((it.card === 'approve' && it.why) || it.title)}</div>${cmd}<div class="cd-rows">${rowsHtml.join('')}</div>${it.note ? `<div class="ch-note">${esc(it.note)}</div>` : ''}</div></div>`;
+  return `<div class="ch-me ch-cd"${id}><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))} · ${esc(t(it.card === 'pick' ? 'desk.chatOnPick' : 'desk.chatOnCard'))}</div><div class="cd"><div class="cd-l">${mark}${esc(t(kw))}</div><div class="cd-q">${esc((it.card === 'approve' && it.why) || it.title)}</div>${recHtml}${cmd}<div class="cd-rows">${rowsHtml.join('')}</div>${it.note ? `<div class="ch-note">${esc(it.note)}</div>` : ''}</div></div>`;
 }
 
 // The files the person sent from the chat, in their bubble (the attach picture A): a picture as a thumbnail (from

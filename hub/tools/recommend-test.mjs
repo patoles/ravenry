@@ -23,7 +23,8 @@ is('cutMark: a label that is only the mark stays', cutMark('(recommended)'), { l
 is('cutMark: "Recommended" inside the words is no mark', cutMark('Recommended settings'), { label: 'Recommended settings', marked: false });
 
 const ask = { id: 'c1', kind: 'ask', state: 'open', title: 'A chord it cannot name: what should the readout show?', options: ['The closest chord, greyed', 'The notes it hears', 'Nothing until it is sure'], recommended: 1, because: 'It never names a chord wrong, and you still see what it heard' };
-is('ask: its words', wordsOf(ask).recommended, { index: 1, letter: 'B', name: 'The notes it hears', line: 'Recommended: The notes it hears.', because: 'It never names a chord wrong, and you still see what it heard.' });
+is('ask: its words', wordsOf(ask).recommended, { index: 1, letter: 'B', name: 'The notes it hears', line: 'Recommended: the notes it hears.', because: 'It never names a chord wrong, and you still see what it heard.', lead: 'Recommended B', took: 'you took it', chose: 'you chose {letter}' });
+is('the line: a name stays as written', recommendedWords({ ...ask, options: ['A', 'Claude Code worker'], recommended: 1 }).line, 'Recommended: Claude Code worker.');
 is('ask: open, nothing answered yet', wordsOf(ask).answered, null);
 is('ask: none recommended, no words', wordsOf({ ...ask, recommended: undefined, because: undefined }).recommended, null);
 is('ask: an index out of range is dropped', readMark({ ...ask, recommended: 7 }).recommended, undefined);
@@ -35,7 +36,7 @@ is('ask: the older words, its line', wordsOf(old).recommended.line, 'Recommended
 is('ask: given and in a label, the given one wins', readMark({ ...old, recommended: 0 }).recommended, 0);
 
 const pick = { id: 'c3', kind: 'pick', state: 'open', title: 'Which chord readout?', variants: [{ label: 'Letters', path: '/a.png' }, { label: 'Diagram', path: '/b.png' }, { label: 'Staff', path: '/c.png' }], recommended: 1, because: 'Six strings read at a glance with a guitar in your hands.' };
-is('pick: its words', wordsOf(pick).recommended, { index: 1, letter: 'B', name: 'Diagram', line: 'Recommended: Diagram.', because: 'Six strings read at a glance with a guitar in your hands.' });
+is('pick: its words', wordsOf(pick).recommended, { index: 1, letter: 'B', name: 'Diagram', line: 'Recommended: Diagram.', because: 'Six strings read at a glance with a guitar in your hands.', lead: 'Recommended B', took: 'you took it', chose: 'you chose {letter}' });
 const oldPick = { ...pick, recommended: undefined, because: undefined, variants: [{ label: 'Letters', path: '/a.png' }, { label: 'Diagram (Recommended)', path: '/b.png' }] };
 const pw = wordsOf(oldPick);
 is('pick: a variant label\'s words read as the mark, its name cut', [pw.recommended && pw.recommended.letter, pw.variants[1].name], ['B', 'Diagram']);

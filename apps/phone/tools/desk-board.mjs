@@ -68,8 +68,9 @@ function boatPng(w, h, tilt) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-export const PICK = { question: 'Which tilt reads best on the big wave?', labels: ['Level', 'Gentle', 'Steep'], tilts: [0, 8, 18], says: ['The hull stays level on the slope.', 'The hull follows half the slope.', 'The hull follows the whole slope.'] };
-export const ASK = { question: 'Should the first reminder go out a week before sowing, or on the first frost-free day?', options: ['A week before sowing', 'On the first frost-free day'] };
+// Each with the option the agent recommends and why (the recommended mark picture B): its letter blue, a line under the question.
+export const PICK = { question: 'Which tilt reads best on the big wave?', labels: ['Level', 'Gentle', 'Steep'], tilts: [0, 8, 18], says: ['The hull stays level on the slope.', 'The hull follows half the slope.', 'The hull follows the whole slope.'], rec: 'Gentle', because: 'It reads as a boat riding the wave, and the deck stays in sight' };
+export const ASK = { question: 'Should the first reminder go out a week before sowing, or on the first frost-free day?', options: ['A week before sowing', 'On the first frost-free day'], rec: 'B', because: 'Frost dates move every year; a fixed week often lands too early' };
 export const APPROVE = { command: 'true', why: 'Check the calendar builds' };
 
 /**
@@ -111,7 +112,7 @@ export async function startDeskBoard(WORK) {
     const j = JSON.parse(execFileSync(BIN, ['new', '--cwd', s.folder, '--name', name, '--size', '90x30', '--label', 'ravenry.session=claude', '--json', '--', '/bin/sh', script], { env: DENV }).toString());
     return j.id || (j.pane && j.pane.id);
   };
-  const variants = PICK.labels.map((l, i) => `--variant ${q(`${l}=${pics[i]}`)} --describe ${q(`${l}=${PICK.says[i]}`)}`).join(' ');
+  const variants = PICK.labels.map((l, i) => `--variant ${q(`${l}=${pics[i]}`)} --describe ${q(`${l}=${PICK.says[i]}`)}`).join(' ') + ` --recommended ${q(PICK.rec)} --because ${q(PICK.because)}`;
   // Its screen: a long session's scrollback (the Live screen page's fixture, LIVE_SCREEN), then the pick.
   const scr = path.join(WORK, 'paper-boat-screen.txt');
   fs.writeFileSync(scr, liveScreenText());
@@ -124,7 +125,7 @@ export async function startDeskBoard(WORK) {
   pane('paper-boat', 'Tilting the hull', [`cat ${q(scr)}`, `${q(BIN)} pick ${q(PICK.question)} ${variants} --no-wait > ${q(path.join(WORK, 'pick.id'))} 2>&1`,
     `while [ ! -f ${q(ON)} ]; do sleep 0.2; done`, `exec ${q(process.execPath)} ${q(path.join(REPO, 'hub', 'tools', 'fake-desk-claude.mjs'))} ${q(BSTATE)} ${q(BLOG)}`]);
   pane('garden-planner', 'Planting reminders', [
-    `${q(BIN)} ask ${q(ASK.question)} ${ASK.options.map((o) => `--option ${q(o)}`).join(' ')} --no-wait > ${q(path.join(WORK, 'ask.id'))} 2>&1`,
+    `${q(BIN)} ask ${q(ASK.question)} ${ASK.options.map((o) => `--option ${q(o)}`).join(' ')} --recommended ${q(ASK.rec)} --because ${q(ASK.because)} --no-wait > ${q(path.join(WORK, 'ask.id'))} 2>&1`,
     `${q(BIN)} approve ${q(APPROVE.command)} --why ${q(APPROVE.why)} --no-wait > ${q(path.join(WORK, 'approve.id'))} 2>&1`,
   ]);
   const want = (st) => {

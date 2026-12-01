@@ -144,6 +144,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const askDrawn = (d) => !!d && d.q === ASK.question && d.opts.length === ASK.options.length && ASK.options.every((o, k) => d.opts[k].endsWith(o)) && d.on.length === 1 && d.on[0] === ASK.options[1] && d.kind === T('pdesk.kindQuestion') && d.left >= 0 && d.right <= 412;
     const ad = await drawn(ask.id);
     check('ask_answered_in_chat_shows_its_question_options_and_choice', askDrawn(ad), JSON.stringify(ad));
+    // The recommended mark (picture B): "Recommended B, you took it" under its question, B chosen (its check, no blue).
+    const recDrawn = (id) => p.evaluate((i) => {
+      const e = document.querySelector(`#dk-ch .ch-cd[data-ch-card="${CSS.escape(i)}"]`);
+      const l = e && e.querySelector('.rline');
+      return e ? { line: l ? l.innerText.replace(/\s+/g, ' ').trim() : null, bold: l && l.querySelector('b') ? l.querySelector('b').innerText : null, blue: [...e.querySelectorAll('.cd-o .k')].map((k) => k.classList.contains('rk')), afterQ: !!(l && l.previousElementSibling && l.previousElementSibling.classList.contains('cd-q')) } : null;
+    }, id);
+    const recShot = async (id, name) => { const el = await p.$(`#dk-ch .ch-cd[data-ch-card="${id}"]`); if (el) { await el.scrollIntoViewIfNeeded(); await sleep(250); const f = path.join(OUT, `${name}.png`); await el.screenshot({ path: f }); pictures.push(f); } };
+    const ra = await recDrawn(ask.id);
+    check('recommended_mark_ask_answered_you_took_it', !!ra && ra.line === 'B Recommended B, you took it' && ra.bold === 'you took it' && ra.afterQ && ra.blue.every((b) => !b), JSON.stringify(ra));
+    await recShot(ask.id, 'rec-chat-took-it');
 
     // ---- His session's shape (2026-12-01, firefret on the phone: "last Claude reply appears above my previous message.
     // Also the cards and card choices are not visible in chat"): a Ravenry pane's session, a long pasted message sent
@@ -252,6 +262,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (!me || card || document.getElementById('dk-chat').hidden) return null;
       return { q: me.querySelector('.cd-q').innerText, opts: [...me.querySelectorAll('.cd-o')].map((o) => o.innerText.replace(/\s+/g, ' ').trim()), on: [...me.querySelectorAll('.cd-o.on')].map((o) => o.innerText.replace(/\s+/g, ' ').trim()) };
     }, { id: pick.id }), 10000);
+    // The recommended mark: "Recommended B, you chose C", B's letter still blue, C checked.
+    const rp = await recDrawn(pick.id);
+    check('recommended_mark_pick_answered_you_chose_another', !!rp && rp.line === 'B Recommended B, you chose C' && rp.bold === 'you chose C' && rp.afterQ && rp.blue.join() === 'false,true,false', JSON.stringify(rp));
+    await recShot(pick.id, 'rec-chat-chose-c');
     check('pick_answered_in_chat_shows_its_question_pictures_and_pick', !!pline && pline.q === PICK.question && pline.opts.length === PICK.labels.length && PICK.labels.every((l, k) => pline.opts[k].includes(l)) && pline.on.length === 1 && pline.on[0].startsWith(PICK.labels[2]), JSON.stringify(pline) || await p.evaluate(() => document.getElementById('dk-ch').innerText.slice(-400)));
     // Each picture small beside its letter, drawn (from the hub), the picked one's ringed in his tint; each row no taller
     // than about three rows of an ask card.

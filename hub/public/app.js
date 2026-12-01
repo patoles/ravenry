@@ -3125,6 +3125,12 @@ function chatCardOf(cp, body) {
     if (body.approve) card.answer = body.command ? 'approved with their edit' : 'approved';
   }
   if (card.declined) { card.answer = 'declined'; card.note = body.reason || null; }
+  // The option the agent recommended (the recommended mark picture B), as the hub says it once it has the answer.
+  const r = (cp.kind === 'ask' || cp.kind === 'pick') && cp.words && cp.words.recommended;
+  if (r && Number.isInteger(r.index)) {
+    const k = !card.declined && Number.isInteger(card.chosen) && card.chosen >= 0 ? card.chosen : null;
+    card.recommended = { index: r.index, letter: r.letter, lead: r.lead, you: k == null ? null : k === r.index ? r.took : String(r.chose || '').replace('{letter}', String.fromCharCode(65 + k)), took: k === r.index, chosen: k };
+  }
   return card;
 }
 // One answer: sent, then the call goes to one line (`what`), or the hub's refusal said.

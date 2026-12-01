@@ -466,6 +466,23 @@ try {
     // A pick: each picture beside its row (letter, name, what it does); the picture compares, the row picks.
     const pkRows = await rowsOf(`cp:${cpOf('pick').id}`);
     const pkGeo = await p.evaluate((k) => [...document.querySelectorAll(`[data-dk-card="${k}"] .i-pick`)].map((e) => { const a = e.querySelector('.dk-pic').getBoundingClientRect(), b = e.querySelector('.i-row').getBoundingClientRect(), im = e.querySelector('.dk-pic img'); return { picRight: Math.round(a.right), rowLeft: Math.round(b.left), top: Math.round(a.top - b.top), h: Math.round(a.height - b.height), w: Math.round(a.width), n: e.querySelector('.dk-pic').dataset.n, img: im.complete && im.naturalWidth > 0 }; }), `cp:${cpOf('pick').id}`);
+    // The recommended mark (picture B): the recommended row's letter on a blue tile, ringed, the others orange; a line
+    // under the question with its letter, "Recommended: <option>." and why.
+    const recOf = (key) => p.evaluate((k) => {
+      const c = document.querySelector(`[data-dk-card="${k}"]`);
+      const l = c && c.querySelector('.rline');
+      const q = c && c.querySelector('.dk-q');
+      return { tiles: [...c.querySelectorAll('.i-row .k')].map((x) => ({ rk: x.classList.contains('rk'), bg: getComputedStyle(x).backgroundColor, ring: getComputedStyle(x).boxShadow })), line: l ? l.innerText.replace(/\s+/g, ' ').trim() : null, mk: l ? getComputedStyle(l.querySelector('.mk')).backgroundColor : null, bold: l && l.querySelector('b') ? l.querySelector('b').innerText : null, under: !!(l && q && (q.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING) && l.getBoundingClientRect().top >= q.getBoundingClientRect().bottom - 1) };
+    }, key);
+    const recAsk = await recOf(`cp:${cpOf('ask').id}`);
+    const recPick = await recOf(`cp:${cpOf('pick').id}`);
+    const blueAt = (r, k) => r.tiles.length > k && r.tiles.every((x, i) => x.rk === (i === k)) && r.tiles[k].bg === 'rgb(10, 132, 255)' && /rgba\(10, 132, 255, 0\.22\)/.test(r.tiles[k].ring) && r.tiles.filter((x, i) => i !== k).every((x) => x.bg !== 'rgb(10, 132, 255)');
+    check('recommended_mark_ask_and_pick', blueAt(recAsk, 1) && recAsk.under && recAsk.mk === 'rgb(10, 132, 255)' && recAsk.line === `B Recommended: on the first frost-free day. ${ASK.because}.` && recAsk.bold === 'Recommended: on the first frost-free day.'
+      && blueAt(recPick, 1) && recPick.under && recPick.line === `B Recommended: Gentle. ${PICK.because}.`, JSON.stringify({ recAsk, recPick }));
+    for (const [k, name] of [[`cp:${cpOf('ask').id}`, 'rec-412-ask'], [`cp:${cpOf('pick').id}`, 'rec-412-pick']]) {
+      const el = await p.$(`[data-dk-card="${k}"]`);
+      if (el) { await p.evaluate(() => { for (const t of document.querySelectorAll('#toast')) t.hidden = true; }); await el.scrollIntoViewIfNeeded(); await sleep(250); const f = path.join(OUT, `${name}.png`); await el.screenshot({ path: f }); pictures.push(f); }
+    }
     check('pick_rows_picture_beside_its_words', pkRows.length === PICK.labels.length && pkRows.every((r, k) => r.inPick && r.dk === 'pick' && r.key === String.fromCharCode(65 + k) && r.t === PICK.labels[k] && r.small === PICK.says[k] && !r.chev) && pkGeo.length === PICK.labels.length && pkGeo.every((g, k) => g.picRight <= g.rowLeft + 1 && Math.abs(g.top) <= 1 && Math.abs(g.h) <= 1 && g.w >= 100 && g.n === String(k) && g.img), JSON.stringify({ pkRows, pkGeo }));
   }
   // The band's words, nothing cut (reported at 412: "tep 3 of 4 · 1 of 2 prove", cut at both ends): the kind and the

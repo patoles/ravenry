@@ -1550,6 +1550,13 @@ body.iph-on{overflow:hidden}
 .dk-card .i-pick .dk-pic img{height:100%;aspect-ratio:auto;min-height:74px}
 .dk-card .i-pick .i-row{flex:1;border-radius:0;background:none;padding:9px 10px 9px 12px;min-height:74px}
 .dk-card .i-pick .i-row .k{width:30px;height:30px}
+/* The option the agent recommends (the recommended mark picture B): its letter's tile blue, ringed; the line under the question. */
+.dk-card .i-row .k.rk,.ch-cd .cd-o .k.rk{background:var(--work);color:#fff;box-shadow:0 0 0 3px rgba(10,132,255,.22)}
+.rline{display:flex;align-items:flex-start;gap:9px;font-size:14.5px;line-height:1.4;color:var(--tx2);margin-top:-4px;overflow-wrap:anywhere}
+.rline .mk{flex:none;width:22px;height:22px;border-radius:7px;background:var(--work);color:#fff;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;margin-top:-1px}
+.rline b{color:var(--tx);font-weight:650}
+.ch-cd .rline{font-size:12.5px;gap:7px;margin-top:0;align-items:center}
+.ch-cd .rline .mk{width:18px;height:18px;font-size:10.5px;border-radius:5px;margin-top:0}
 .dk-card .i-pick .i-row:active{background:var(--sel)}
 /* A command: where it runs over it, in the same dark box. */
 .dk-card .g-cmd{border-radius:12px;background:#0B0B0C;overflow:hidden}
