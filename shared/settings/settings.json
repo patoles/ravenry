@@ -11,7 +11,7 @@
     "cursorStyle": { "kind": "oneOf", "values": ["block", "bar", "underline"], "default": "block" },
     "cursorBlink": { "kind": "bool", "default": false },
     "optionAsMeta": { "kind": "oneOf", "values": ["off", "left", "right", "both"], "default": "off" },
-    "copyOnSelect": { "kind": "bool", "default": true },
+    "copyOnSelect": { "kind": "bool", "default": false },
     "openLinksSingleClick": { "kind": "bool", "default": false },
     "scrollback": { "kind": "int", "min": 100, "max": 100000, "default": 10000 },
     "bell": { "kind": "oneOf", "values": ["visual", "sound", "off"], "default": "visual" },

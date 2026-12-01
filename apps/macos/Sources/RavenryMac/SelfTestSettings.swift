@@ -80,7 +80,7 @@ extension SelfTestBoard {
         check("set_meta_saved", saved()["optionAsMeta"] as? String == "left" && shows(root, t("set.metaSide")))
         press(sw.controls["copy"])
         press(sw.controls["links"])
-        check("set_copy_links_saved", saved()["copyOnSelect"] as? Bool == false && saved()["openLinksSingleClick"] as? Bool == true && shows(root, t("set.linksOn")))
+        check("set_copy_links_saved", saved()["copyOnSelect"] as? Bool == true && saved()["openLinksSingleClick"] as? Bool == true && shows(root, t("set.linksOn")))
         if let sb = sw.controls["scrollback"] as? ScrollbackField {
             check("set_scrollback_shown", sb.field.stringValue == "10,000", sb.field.stringValue)
             sw.commitScrollback("20,000")
