@@ -51,12 +51,13 @@ extension SelfTestBoard {
         d.show(project: nil)
         settle(0.6)
         check("desk_checker_chip_says_sonnet", wait(5) { d.rows["checkerChip"]?.accessibilityLabel() == t("desk.checkerOnA11y", ["model": "Sonnet"]) }, d.rows["checkerChip"]?.accessibilityLabel() ?? "none")
-        check("desk_being_checked_head", findLabel(d.main) { $0 == t("desk.beingChecked") })
         // On: a piece of work ready by its worker's lines but not by the checker's records (notes-app's phone screen,
         // proven in its brief above) is checked at once, by itself.
         let autoW = { hub.state?.works.first { ($0.checker?["why"] as? String) == "ready" && ($0.checker?["state"] as? String) == "running" } }
         check("desk_checker_starts_by_itself", wait(20) { autoW() != nil && autoW()?.checking == true }, "\(hub.state?.works.compactMap { $0.checker.map { "\($0)" } } ?? [])")
         let autoId = autoW()?.id ?? ""
+        // Being checked is drawn with its first piece of work being checked, never empty.
+        check("desk_being_checked_head", wait(5) { findLabel(d.main) { $0 == t("desk.beingChecked") } })
 
         // Check now from the work's detail: one checker at a time, so it waits.
         d.select(work: id)

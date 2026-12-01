@@ -386,7 +386,8 @@ picture C; docs/FEATURES.md DESK-016 and DESK-017).
   Opus, Haiku); on, the line says the model and the budget. POST
   /api/settings/checker, the person's (a paired phone is the person). A
   project's own model is set from the Mac Desk's head.
-- On, the count chips add "N checking" (blue) after "N to accept", and a
+- On, the count chips add "N checking" (blue) after "N to accept" once one
+  is being checked, and a
   Being checked section follows Ready to accept: a card per piece of work
   whose checker runs or waits, its project and title, "N of M proven", its
   tiles ("taking it" in blue with a turning ring for a check it has not

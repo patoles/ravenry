@@ -107,6 +107,9 @@ enum DeskUsage {
             let w = wrap(why, Fonts.pt(13), "tx3"); w.widthAnchor.constraint(equalToConstant: inner).isActive = true
             rows.append(w)
         }
+        // The windows' words in one column as wide as the widest ("Weekly, Fable", a model's own week), never cut.
+        let allWins = (u["assistants"] as? [[String: Any]] ?? []).flatMap { $0["windows"] as? [[String: Any]] ?? [] }
+        let labW = min(inner - 44 - 20 - 60, max(118, allWins.map { ceil(fixedLabel($0["label"] as? String ?? "", Fonts.pt(13), "tx2").fittingSize.width) }.max() ?? 0))
         for a in u["assistants"] as? [[String: Any]] ?? [] {
             rows.append(rule(inner))
             let name = a["name"] as? String ?? ""
@@ -126,16 +129,16 @@ enum DeskUsage {
             for w in a["windows"] as? [[String: Any]] ?? [] {
                 let p = w["percent"] as? Int ?? 0
                 let lab = fixedLabel(w["label"] as? String ?? "", Fonts.pt(13), "tx2")
-                lab.widthAnchor.constraint(equalToConstant: 118).isActive = true
+                lab.widthAnchor.constraint(equalToConstant: labW).isActive = true
                 let pc = fixedLabel("\(p)%", NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold), "tx")
                 pc.alignment = .right
                 pc.widthAnchor.constraint(equalToConstant: 44).isActive = true
-                let line = hstack([lab, DeskUsageBar(p, width: inner - 118 - 44 - 20), pc], spacing: 10)
+                let line = hstack([lab, DeskUsageBar(p, width: inner - labW - 44 - 20), pc], spacing: 10)
                 line.widthAnchor.constraint(equalToConstant: inner).isActive = true
                 rows.append(line)
                 if let r = when(w["resetsAt"] as? String) {
                     let rs = fixedLabel((u["resets"] as? String ?? "resets {when}").replacingOccurrences(of: "{when}", with: r), Fonts.pt(12), "tx3")
-                    rows.append(hstack([NSView.fixed(118 + 10), rs], spacing: 0))
+                    rows.append(hstack([NSView.fixed(labW + 10), rs], spacing: 0))
                 }
             }
         }

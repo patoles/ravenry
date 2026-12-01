@@ -1321,10 +1321,10 @@ final class DeskView: Box {
             // Each card the column's width, its proofs as tiles under its title (the checker picture C).
             for w in ready { out.append(readyCard(w)) }
         }
-        // Being checked (docs/CHECKER.md step 3, the checker picture C): its checker runs or waits. Only while the checker
-        // is on or a run is left, so with it off the Desk is as it was.
+        // Being checked (docs/CHECKER.md step 3, the checker picture C): its checker runs or waits. Only while one is
+        // being checked: a section with nothing in it is not drawn, here as everywhere on the Desk.
         let checking = ws.filter { $0.checking }
-        if st.checkerOn || !checking.isEmpty {
+        if !checking.isEmpty {
             out.append(DK.head(t("desk.beingChecked"), "work", checking.count))
             for w in checking { out.append(checkingCard(w)) }
         }

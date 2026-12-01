@@ -330,10 +330,12 @@ const n1 = (t, n, one, many) => t(n === 1 ? one : many, { n });
 export function deskHtml(m, o) {
   const { t } = o;
   const c = m.counts;
-  const chip = (to, cls, dot, words) => `<button class="dk-chip ${cls}" data-dk-jump="${to}"><i style="background:var(${dot})"></i>${esc(words)}</button>`;
-  const ck = m.checker ? chip('checking', 'ck', '--work', t('desk.nChecking', { n: c.checking || 0 })) : '';
-  const bk = c.back ? chip('back', 'bk', '--you', t('desk.nBack', { n: c.back })) : '';
-  const chips = `<div class="dk-sum" role="navigation" aria-label="${esc(t('desk.title'))}">${chip('calls', 'you', '--you', n1(t, c.calls, 'desk.oneCall', 'desk.nCalls'))}${chip('accept', 'ok', '--ok', t('pdesk.toAccept', { n: c.accept }))}${ck}${bk}${chip('moving', 'work', '--work', t('pdesk.moving', { n: c.moving }))}${chip('waits', 'wait', '--wait', t('pdesk.waits', { n: c.waits }))}</div>`;
+  // A count chip at 0 is not drawn, nor a section with nothing in it: each appears with its first. Your calls always
+  // stays, its "Nothing waits for you" when empty. No chip at all: the row is empty and takes no room (app.css).
+  const chip = (to, cls, dot, n, words) => (n > 0 ? `<button class="dk-chip ${cls}" data-dk-jump="${to}"><i style="background:var(${dot})"></i>${esc(words)}</button>` : '');
+  const ck = m.checker ? chip('checking', 'ck', '--work', c.checking || 0, t('desk.nChecking', { n: c.checking || 0 })) : '';
+  const bk = chip('back', 'bk', '--you', c.back || 0, t('desk.nBack', { n: c.back }));
+  const chips = `<div class="dk-sum" role="navigation" aria-label="${esc(t('desk.title'))}">${chip('calls', 'you', '--you', c.calls, n1(t, c.calls, 'desk.oneCall', 'desk.nCalls'))}${chip('accept', 'ok', '--ok', c.accept, t('pdesk.toAccept', { n: c.accept }))}${ck}${bk}${chip('moving', 'work', '--work', c.moving, t('pdesk.moving', { n: c.moving }))}${chip('waits', 'wait', '--wait', c.waits, t('pdesk.waits', { n: c.waits }))}</div>`;
   const head = (id, words, n, cls) => `<h2 class="dk-h" id="dk-${id}">${esc(words)}<span class="n ${cls}">· ${n}</span></h2>`;
   const left = [head('calls', t('desk.yourCalls'), c.calls, 'you')];
   for (const s of m.sent) left.push(sentLine(s, o));
@@ -345,23 +347,29 @@ export function deskHtml(m, o) {
     for (const x of m.later) left.push(x.folded ? foldedCard(x, o) : callCard(x, { ...o, foldable: true }));
   }
   if (!m.calls.length && !m.sent.length) left.push(`<p class="dk-empty">${esc(t('desk.noCalls'))}</p>`);
-  const right = [head('accept', t('desk.readyToAccept'), c.accept, 'ok')];
+  const right = [];
+  // Ready to accept, today's accepted ones under it; nothing ready, the accepted ones alone under "Accepted today".
+  if (m.ready.length) right.push(head('accept', t('desk.readyToAccept'), c.accept, 'ok'));
+  else if (m.accepted.length) right.push(head('accept', t('desk.acceptedToday'), m.accepted.length, 'ok'));
   for (const w of m.ready) right.push(readyCard(w, o));
   for (const w of m.accepted) right.push(acceptedLine(w, o));
-  if (!m.ready.length && !m.accepted.length) right.push(`<p class="dk-empty">${esc(t('pdesk.noReady'))}</p>`);
-  if (m.checker || (m.checking || []).length) {
+  if ((m.checking || []).length) {
     right.push(head('checking', t('desk.beingChecked'), c.checking || 0, 'work'));
-    for (const w of m.checking || []) right.push(checkingCard(w, { ...o, checkerOn: !!m.checker }));
+    for (const w of m.checking) right.push(checkingCard(w, { ...o, checkerOn: !!m.checker }));
   }
   // Sent back (docs/CHECKER.md step 5, the checker picture C): one line each, a tap opens its failed proof.
   if ((m.back || []).length) {
     right.push(head('back', t('desk.sentBack'), c.back, 'you'));
     right.push(`<div class="dk-list">${m.back.map((w) => backLineHtml(w, o)).join('')}</div>`);
   }
-  right.push(head('moving', t('desk.moving'), c.moving, 'work'));
-  right.push(m.moving.length ? `<div class="dk-list">${m.moving.map((x) => movingLine(x, { ...o, checkerOn: !!(m.checker && m.checker.on) })).join('')}</div>` : `<p class="dk-empty">${esc(t('pdesk.noMoving'))}</p>`);
-  right.push(`<h3 class="dk-sub" id="dk-waits">${esc(t('desk.waitingOnOthers'))}<span>· ${c.waits}</span></h3>`);
-  right.push(m.waits.length ? `<div class="dk-list">${m.waits.map((w) => waitLine(w, o)).join('')}</div>` : `<p class="dk-empty">${esc(t('pdesk.noWaits'))}</p>`);
+  if (m.moving.length) {
+    right.push(head('moving', t('desk.moving'), c.moving, 'work'));
+    right.push(`<div class="dk-list">${m.moving.map((x) => movingLine(x, { ...o, checkerOn: !!(m.checker && m.checker.on) })).join('')}</div>`);
+  }
+  if (m.waits.length) {
+    right.push(`<h3 class="dk-sub" id="dk-waits">${esc(t('desk.waitingOnOthers'))}<span>· ${c.waits}</span></h3>`);
+    right.push(`<div class="dk-list">${m.waits.map((w) => waitLine(w, o)).join('')}</div>`);
+  }
   return `${chips}${o.usageRow || ''}${o.talkRow || ''}<div class="dk-cols"><div class="dk-col" data-dk-col="calls">${left.join('')}</div><div class="dk-col" data-dk-col="rest">${right.join('')}</div></div>`;
 }
 
@@ -382,13 +390,14 @@ export function usageWhen(iso, now = Date.now()) {
 }
 /**
  * The line under the Desk's chips: each assistant with numbers, its windows short ("5 h", "week") with their bars
- * and percents, a chevron; a tap opens the sheet. Nothing known: "Plan usage: no number yet..." Nothing sent: none.
+ * and percents, wrapping under one another when they do not fit, never cut; a chevron; a tap opens the sheet. Nothing known: "Plan usage: no number yet..." Nothing sent: none.
  */
 export function usageRowHtml(u) {
   if (!u) return '';
   const rows = (u.assistants || []).filter((a) => (a.windows || []).length);
   if (!rows.length) return `<button class="dk-usage none" data-usage-open aria-haspopup="dialog">${GAUGE}<span class="ut">${esc((u.empty && u.empty.line) || 'Plan usage')}</span></button>`;
-  const line = (a) => `<span class="ur"><b class="an">${esc(a.name)}</b>${a.windows.map((w) => `<span class="uw"><span>${esc(w.short)}</span>${ubar(w.percent)}<b>${w.percent}%</b></span>`).join('')}</span>`;
+  // Each window whole: the ones that do not fit beside the others go under them, in line with the first.
+  const line = (a) => `<span class="ur"><b class="an">${esc(a.name)}</b><span class="uws">${a.windows.map((w) => `<span class="uw"><span class="ul">${esc(w.short)}</span>${ubar(w.percent)}<b>${w.percent}%</b></span>`).join('')}</span></span>`;
   const aria = rows.map((a) => `${a.name}: ${a.windows.map((w) => `${w.short} ${w.percent}%`).join(', ')}`).join('; ');
   return `<button class="dk-usage" data-usage-open aria-haspopup="dialog" aria-label="${esc(`${u.title || 'Plan usage'}. ${aria}`)}"><span class="urs">${rows.map(line).join('')}</span><span class="c">${CHEV}</span></button>`;
 }

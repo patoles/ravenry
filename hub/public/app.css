@@ -1430,6 +1430,8 @@ body.iph-on{overflow:hidden}
 .dk{display:flex;flex-direction:column;min-width:0;font-size:14px;padding:0 0 24px}
 .dk[hidden],.dk-chat[hidden]{display:none}
 .dk-sum{position:sticky;top:0;z-index:12;display:flex;gap:6px;padding:4px 12px 10px;flex-wrap:wrap;background:var(--win)}
+/* No count above 0: no chips, no row. */
+.dk-sum:empty{display:none}
 .dk-chip{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:15px;font-size:13px;font-weight:600;background:var(--card);color:var(--tx2);cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent}
 .dk-chip i{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
 .dk-chip.you{background:var(--you-t);color:var(--you)}
@@ -1438,6 +1440,7 @@ body.iph-on{overflow:hidden}
 .dk-chip:active{filter:brightness(1.25)}
 .dk-cols{display:flex;flex-direction:column;gap:10px;padding:0 12px;min-width:0}
 .dk-col{display:flex;flex-direction:column;gap:10px;min-width:0}
+@media (max-width: 599px){ .dk-col:empty{display:none} }
 .dk-h{font-size:17px;font-weight:700;margin:8px 4px 0;display:flex;align-items:baseline;gap:6px;color:var(--tx)}
 .dk-h .n.you{color:var(--you)}.dk-h .n.ok{color:var(--ok)}.dk-h .n.work{color:var(--work)}
 .dk-sub{font-size:14px;font-weight:700;margin:6px 4px 0;display:flex;gap:6px;color:var(--tx)}.dk-sub span{color:var(--wait)}
@@ -1944,9 +1947,12 @@ body.iph-on{overflow:hidden}
 /* The plan usage line under the Desk's chips and its sheet (the plan usage picture A). */
 .dk-usage{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:calc(100% - 24px);margin:2px 12px 4px;padding:9px 12px;border-radius:12px;background:var(--sheet);box-shadow:inset 0 0 0 1px var(--sheet-ring);font-size:12.5px;color:var(--tx2);cursor:pointer}
 .dk-usage .urs{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
-.dk-usage .ur{display:flex;align-items:center;gap:6px;white-space:nowrap;min-width:0;overflow:hidden}
-.dk-usage .an{width:92px;flex:none;color:var(--tx);overflow:hidden;text-overflow:ellipsis}
-.dk-usage .uw{display:inline-flex;align-items:center;gap:6px;margin-right:4px}
+.dk-usage .ur{display:flex;align-items:flex-start;gap:6px;min-width:0;line-height:18px}
+.dk-usage .an{width:92px;flex:none;color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Every window whole: one that does not fit beside the others goes under them, in line with the first. */
+.dk-usage .uws{display:flex;flex-wrap:wrap;column-gap:10px;row-gap:6px;flex:1;min-width:0}
+.dk-usage .uw{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.dk-usage .uw .ul{min-width:0}
 .dk-usage .uw b{color:var(--tx);font-variant-numeric:tabular-nums}
 .dk-usage .ubar{width:36px}
 .dk-usage .c{margin-left:auto;color:var(--tx3);display:flex}

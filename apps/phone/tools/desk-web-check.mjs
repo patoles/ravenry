@@ -14,6 +14,10 @@
 // It checks, by the person's taps and what lands at the hub:
 // - the Desk is the bottom bar's first destination, its calls the orange
 //   badge (Projects without one); the count chips say the Desk's numbers;
+//   a section with nothing in it and a chip at 0 are not drawn, each
+//   appears with its first, Your calls stays, no chip row with every count
+//   at 0; the plan usage line keeps every window whole at 412 and 360, a
+//   model's own week too;
 // - each chip jumps to its section, its head just under the chips that
 //   stay at the top;
 // - nothing is cut at 412 wide, at 750 (two columns: calls on the left,
@@ -585,6 +589,105 @@ try {
     await ush('usage-412-no-number');
     await p.evaluate(() => { const u = document.querySelector('#dk .dk-usage'); if (u && window.__usageWas) u.outerHTML = window.__usageWas; });
   }
+  // A section with nothing in it is not drawn, nor a count chip at 0; each appears with its first. Your calls stays,
+  // "Nothing waits for you." under it when empty; every count at 0, no chip row at all. The plan usage line with a
+  // model's own weekly window ("week, Fable") keeps every window whole at 412 and 360: one that does not fit goes
+  // under the others. The board shaped by the page's own handler of the hub's state: "his" (nothing ready, checked or
+  // sent back, the checker on, one waits), "one" (one ready, one at work, one waits), "none" (nothing at all).
+  {
+    const shapeInit = () => {
+      const ES = window.EventSource;
+      window.__shape = 'his';
+      const usage = { title: 'Plan usage', sub: '', tightest: { assistant: 'claude', name: 'Claude Code', short: 'week', label: 'Weekly', percent: 82 }, assistants: [
+        { id: 'claude', name: 'Claude Code', plan: 'Max plan', at: new Date().toISOString(), windows: [{ key: 'seven_day', label: 'Weekly', short: 'week', percent: 82, resetsAt: null }, { key: 'seven_day:Fable', label: 'Weekly, Fable', short: 'week, Fable', percent: 31, resetsAt: null }] },
+        { id: 'codex', name: 'Codex', plan: 'Free plan', at: new Date().toISOString(), windows: [{ key: 'w43200', label: '30-day', short: '30 d', percent: 2, resetsAt: null }] }] };
+      const shape = (data) => {
+        const st = JSON.parse(data);
+        const m = window.__shape;
+        st.usage = usage;
+        st.desk = st.desk || {};
+        if (m === 'his') {
+          st.works = (st.works || []).filter((w) => !['ready', 'accepted', 'checking', 'back'].includes(w.state));
+          st.checker = { ...(st.checker || {}), on: true };
+          st.desk.waits = (st.desk.waits || []).slice(0, 1);
+        } else if (m === 'one') {
+          const ws = st.works || [];
+          const ready = ws.find((w) => w.state === 'ready'), moving = ws.find((w) => w.state === 'moving');
+          st.works = [ready, moving].filter(Boolean);
+          st.checker = { ...(st.checker || {}), on: false };
+          st.desk.waits = (st.desk.waits || []).slice(0, 1);
+          st.desk.sessions = (st.desk.sessions || []).filter((r) => r.group !== 'moving');
+        } else if (m === 'none') {
+          st.works = []; st.checkpoints = []; st.desk.waits = []; st.desk.sessions = [];
+          st.checker = { ...(st.checker || {}), on: false };
+        }
+        return JSON.stringify(st);
+      };
+      window.EventSource = class extends ES {
+        addEventListener(type, fn, o) {
+          if (type !== 'state') return super.addEventListener(type, fn, o);
+          window.__reshape = (m) => { window.__shape = m; fn({ data: shape(window.__snap) }); };
+          return super.addEventListener(type, (ev) => { window.__snap = ev.data; fn({ data: shape(ev.data) }); }, o);
+        }
+      };
+    };
+    const look = (pg) => pg.evaluate(() => {
+      const sum = document.querySelector('#dk .dk-sum');
+      const has = (id) => !!document.getElementById(`dk-${id}`);
+      return {
+        chips: [...document.querySelectorAll('#dk .dk-chip')].map((c) => c.innerText.trim()),
+        sumShown: !!sum && getComputedStyle(sum).display !== 'none' && sum.getBoundingClientRect().height > 0,
+        heads: { calls: has('calls'), accept: has('accept'), checking: has('checking'), back: has('back'), moving: has('moving'), waits: has('waits') },
+        acceptHead: (document.getElementById('dk-accept') || {}).innerText || '',
+        empties: [...document.querySelectorAll('#dk .dk-empty')].map((e) => e.innerText.trim()),
+        zeroHeads: [...document.querySelectorAll('#dk .dk-h, #dk .dk-sub')].map((h) => h.innerText.replace(/\s+/g, ' ').trim()).filter((x) => /· 0$/.test(x)),
+        firstGap: (() => { const dk = document.getElementById('dk').getBoundingClientRect(); const u = document.querySelector('#dk .dk-usage'); return u ? Math.round(u.getBoundingClientRect().top - dk.top) : -1; })(),
+      };
+    });
+    // Every window of the usage line whole: inside the line, none over another, its words on one line, the model's
+    // window there with its percent.
+    const usageWhole = (pg) => pg.evaluate(() => {
+      const u = document.querySelector('#dk .dk-usage');
+      if (!u) return null;
+      const box = u.querySelector('.urs').getBoundingClientRect();
+      const ws = [...u.querySelectorAll('.uw')].map((w) => { const r = w.getBoundingClientRect(), l = w.querySelector('.ul'); const lr = l.getBoundingClientRect(); return { t: w.innerText.replace(/\s+/g, ' ').trim(), l: Math.round(r.left), r: Math.round(r.right), top: Math.round(r.top), b: Math.round(r.bottom), oneLine: lr.height < 24 && l.scrollWidth <= l.clientWidth + 1 }; });
+      const over = ws.some((a, i) => ws.some((b, j) => i < j && a.l < b.r && b.l < a.r && a.top < b.b && b.top < a.b));
+      return { W: innerWidth, right: Math.round(u.getBoundingClientRect().right), boxL: Math.round(box.left), boxR: Math.round(box.right), ws, over, rows: [...u.querySelectorAll('.ur')].map((x) => x.innerText.replace(/\s+/g, ' ').trim()) };
+    });
+    const wholeOk = (x) => !!x && x.right <= x.W && !x.over && x.ws.length === 3 && x.ws.every((w) => w.l >= x.boxL - 1 && w.r <= x.boxR + 1 && w.oneLine)
+      && x.ws.map((w) => w.t).join('|') === 'week 82%|week, Fable 31%|30 d 2%' && x.rows[0] === 'Claude Code week 82% week, Fable 31%';
+    const { c, p: pz } = await opened(412, 915, '#/desk', shapeInit);
+    await pz.evaluate(() => window.scrollTo(0, 0));
+    const his = await look(pz);
+    check('zero_sections_and_chips_not_drawn', !his.heads.accept && !his.heads.checking && !his.heads.back && his.heads.moving && his.heads.waits && his.heads.calls
+      && !his.chips.some((x) => /^0 /.test(x)) && !his.chips.includes(T('pdesk.toAccept', { n: 0 })) && !his.chips.includes(T('desk.nChecking', { n: 0 })) && his.chips.includes(T('pdesk.waits', { n: 1 }))
+      && !his.empties.includes(T('pdesk.noReady')) && !his.zeroHeads.length, JSON.stringify(his));
+    const u412 = await usageWhole(pz);
+    check('usage_model_window_whole_at_412', wholeOk(u412), JSON.stringify(u412));
+    await shot(pz, 'zero-412-desk');
+    // Where Ready to accept and Being checked were: the end of the calls, then Working.
+    await pz.evaluate(() => { const h = document.getElementById('dk-moving'); const s = document.querySelector('#dk .dk-sum'); window.scrollTo(0, h.getBoundingClientRect().top + window.scrollY - (s ? s.getBoundingClientRect().height : 0) - 260); });
+    await shot(pz, 'zero-412-desk-working');
+    await pz.evaluate(() => window.__reshape('one'));
+    await sleep(400);
+    const one = await look(pz);
+    check('sections_and_chips_appear_at_one', one.heads.accept && one.heads.moving && one.heads.waits && !one.heads.checking && one.acceptHead.replace(/\s+/g, ' ').trim() === `${T('desk.readyToAccept')} · 1`
+      && one.chips.includes(T('pdesk.toAccept', { n: 1 })) && one.chips.includes(T('pdesk.moving', { n: 1 })) && one.chips.includes(T('pdesk.waits', { n: 1 })) && !one.chips.some((x) => /^0 /.test(x)), JSON.stringify(one));
+    await pz.evaluate(() => window.__reshape('none'));
+    await sleep(400);
+    await pz.evaluate(() => window.scrollTo(0, 0));
+    const none = await look(pz);
+    check('every_count_zero_no_chip_row_your_calls_stays', !none.chips.length && !none.sumShown && none.heads.calls && !none.heads.accept && !none.heads.moving && !none.heads.waits && !none.heads.checking
+      && none.empties.length === 1 && none.empties[0] === T('desk.noCalls') && none.firstGap >= 0 && none.firstGap <= 12, JSON.stringify(none));
+    await shot(pz, 'zero-412-nothing');
+    await c.close();
+    const { c: c3, p: p3 } = await opened(360, 800, '#/desk', shapeInit);
+    await p3.evaluate(() => window.scrollTo(0, 0));
+    const u360 = await usageWhole(p3);
+    check('usage_model_window_whole_at_360', wholeOk(u360), JSON.stringify(u360));
+    await shot(p3, 'zero-360-desk');
+    await c3.close();
+  }
   // The screens, top to bottom, as the person scrolls.
   await shot(p, 'desk-412-1');
   const H = await p.evaluate(() => document.documentElement.scrollHeight);
@@ -1129,8 +1232,10 @@ try {
   const acc = await until(async () => ((await hub.state()).works || []).find((w) => w.id === readyWork.id && w.state === 'accepted'), 10000);
   check('accept_reaches_the_hub', !!acc && acc.accepted && acc.accepted.by === 'phone', JSON.stringify(acc && acc.accepted));
   const accLine = await until(() => p.evaluate((id) => { const e = document.querySelector(`[data-dk-accepted="${id}"]`); return e ? e.innerText.replace(/\s+/g, ' ') : null; }, readyWork.id), 10000);
-  check('accepted_line_with_reopen', !!accLine && /Accepted at \d\d:\d\d · Reopen/.test(accLine) && !(await p.$(`.dk-acc[data-dk-work="${readyWork.id}"]`)), accLine);
-  await p.tap('#dk [data-dk-jump="accept"]');
+  // Nothing ready now: no "0 to accept" chip, the accepted line under "Accepted today · 1" in its place.
+  const accHead = await p.evaluate(() => ({ head: ((document.getElementById('dk-accept') || {}).innerText || '').replace(/\s+/g, ' ').trim(), chip: !!document.querySelector('#dk [data-dk-jump="accept"]') }));
+  check('accepted_line_with_reopen', !!accLine && /Accepted at \d\d:\d\d · Reopen/.test(accLine) && !(await p.$(`.dk-acc[data-dk-work="${readyWork.id}"]`)) && accHead.head === `${T('desk.acceptedToday')} · 1` && !accHead.chip, JSON.stringify({ accLine, accHead }));
+  await p.evaluate(() => { const h = document.getElementById('dk-accept'); const s = document.querySelector('#dk .dk-sum'); window.scrollTo(0, h.getBoundingClientRect().top + window.scrollY - (s ? s.getBoundingClientRect().height + 10 : 10)); });
   await shot(p, 'desk-412-accepted');
   await p.tap(`[data-dk="reopen"][data-dk-work="${readyWork.id}"]`);
   const re = await until(async () => ((await hub.state()).works || []).find((w) => w.id === readyWork.id && w.state === 'ready'), 10000);

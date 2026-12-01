@@ -67,6 +67,33 @@ extension SelfTestBoard {
         d.usagePop?.performClose(nil)
         settle(0.3)
 
+        // A model's own weekly window (get_usage's model_scoped, "Weekly, Fable"), the tightest: the chip says it whole,
+        // "91%" and "Claude Code, week, Fable"; the popover's row says "Weekly, Fable" whole, its bar and percent beside it.
+        var fu = u
+        fu["tightest"] = ["assistant": "claude", "name": "Claude Code", "short": "week, Fable", "label": "Weekly, Fable", "percent": 91]
+        fu["assistants"] = [["id": "claude", "name": "Claude Code", "plan": "Max plan", "at": ISO8601DateFormatter().string(from: Date()),
+                             "windows": [["key": "seven_day", "label": "Weekly", "short": "week", "percent": 82] as [String: Any],
+                                         ["key": "seven_day:Fable", "label": "Weekly, Fable", "short": "week, Fable", "percent": 91]]] as [String: Any],
+                            ["id": "codex", "name": "Codex", "plan": "Free plan", "windows": [["key": "w43200", "label": "30-day", "short": "30 d", "percent": 2] as [String: Any]]]]
+        raw["usage"] = fu
+        d.pinned = HubState(raw)
+        settle(0.5)
+        func whole(_ f: NSTextField) -> Bool { f.frame.width + 0.5 >= ceil(f.intrinsicContentSize.width) - 0.5 }
+        let fchip = d.rows["usageChip"]
+        let fchipWords = fchip.map { textFields($0).filter { $0.stringValue == "Claude Code, week, Fable" } } ?? []
+        check("desk_usage_chip_model_window_whole", fchip.map { c in findLabel(c) { $0 == "91%" } } == true && fchipWords.count == 1 && fchipWords.allSatisfy(whole) && !(fchip?.isHiddenOrHasHiddenAncestor ?? true),
+              fchip.map { textFields($0).map { "\($0.stringValue) \(Int($0.frame.width))/\(Int($0.intrinsicContentSize.width))" }.joined(separator: " | ") } ?? "no chip")
+        deskShot("usage-mac-chip-fable.png")
+        if let c = d.rows["usageChip"] as? DeskPress { c.onPress?() }
+        settle(0.5)
+        let fl = d.usageView.map { textFields($0) } ?? []
+        let fable = fl.filter { $0.stringValue == "Weekly, Fable" }
+        check("desk_usage_popover_model_window_whole", fable.count == 1 && fable.allSatisfy(whole) && fl.contains { $0.stringValue == "91%" } && fl.contains { $0.stringValue == "82%" },
+              fl.map { "\($0.stringValue) \(Int($0.frame.width))/\(Int($0.intrinsicContentSize.width))" }.joined(separator: " | "))
+        deskShot("usage-mac-popover-fable.png")
+        d.usagePop?.performClose(nil)
+        settle(0.3)
+
         // Nothing known: "Plan usage", its bar dashed.
         raw["usage"] = ["title": "Plan usage", "sub": "Each assistant's own numbers, as it last said them", "tightest": NSNull(), "assistants": [] as [Any],
                         "empty": ["chip": "Plan usage", "line": "Plan usage: no number yet. Ravenry reads it from Claude Code every 10 minutes.", "why": "No assistant has said one yet (Ravenry reads Claude Code's every 10 minutes, Codex's when its worker starts or a Codex session answers)."]]

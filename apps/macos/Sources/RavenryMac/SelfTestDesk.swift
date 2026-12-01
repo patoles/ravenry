@@ -96,6 +96,23 @@ extension SelfTestBoard {
         d.nav.contentView.scroll(to: .zero)
         d.nav.reflectScrolledClipView(d.nav.contentView)
 
+        // A section with nothing in it is not drawn, nor a count at 0; each appears with its first. Your calls stays,
+        // "Nothing waits for you" under it. All projects: one ready, one waiting on others, the checker off.
+        let heads = { (k: String) in self.findLabel(d.main) { $0 == t(k) } }
+        check("desk_sections_with_items_drawn", heads("desk.readyToAccept") && heads("desk.waitingOnOthers") && heads("desk.moving") && !heads("desk.beingChecked"),
+              "ready \(heads("desk.readyToAccept")) waits \(heads("desk.waitingOnOthers")) moving \(heads("desk.moving")) checked \(heads("desk.beingChecked"))")
+        // A quiet project: nothing ready, checked, at work, waited on or idle, so none of those sections and no count chip.
+        d.show(project: "tide-tables")
+        settle(0.6)
+        let zeroChip = findLabel(d) { $0.range(of: #"^0 "#, options: .regularExpression) != nil }
+        check("desk_empty_sections_not_drawn", d.scope == "tide-tables" && !heads("desk.readyToAccept") && !heads("desk.beingChecked") && !heads("desk.moving") && !heads("desk.waitingOnOthers")
+              && !heads("desk.idle") && !heads("desk.acceptedToday") && !heads("desk.sentBack") && !zeroChip,
+              "scope \(d.scope ?? "all") ready \(heads("desk.readyToAccept")) moving \(heads("desk.moving")) waits \(heads("desk.waitingOnOthers")) idle \(heads("desk.idle")) zero chip \(zeroChip)")
+        check("desk_your_calls_stays_empty", heads("desk.yourCalls") && findLabel(d.main) { $0 == t("desk.noCalls") })
+        deskShot("desk-0-quiet-project-empty-sections.png")
+        d.show(project: nil)
+        settle(0.6)
+
         deskSessions(d, hub)
 
         // The project the headline, the title the grey line under it (the person, 2026-11-28, the desk9 picture A): on a
