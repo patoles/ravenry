@@ -35,6 +35,8 @@ guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..', '..');
 export const BIN = path.resolve(process.env.RAVENRYD || path.join(REPO, 'daemon', 'ravenryd'));
+/** The board's time zone: this process's (its TZ when set, else the Mac's), for the hub, its daemon and the phone's pages. */
+export const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const q = (x) => `'${String(x).replace(/'/g, "'\\''")}'`;
 
@@ -81,7 +83,10 @@ export async function startDeskBoard(WORK) {
   const RT = runDir('rvd-');
   const DHOME = path.join(WORK, 'daemon-home');
   fs.mkdirSync(DHOME, { recursive: true });
-  const DENV = { HOME: DHOME, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', SHELL: '/bin/sh', LANG: 'en_US.UTF-8', TERM: 'xterm-256color', RAVENRY_RUNTIME_DIR: RT, RAVENRY_STATE_DIR: path.join(WORK, 'daemon-state') };
+  // One time zone for every part of the board: this process's (its TZ when set, else the Mac's). The fixtures write
+  // local times in it (weatherTimes, writeTraceFixture), so the hub reads them in it too; a hub left on the Mac's zone
+  // under another TZ put the Trace's steps hours away from their calls.
+  const DENV = { HOME: DHOME, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', SHELL: '/bin/sh', LANG: 'en_US.UTF-8', TERM: 'xterm-256color', TZ: ZONE, RAVENRY_RUNTIME_DIR: RT, RAVENRY_STATE_DIR: path.join(WORK, 'daemon-state') };
   execFileSync(BIN, ['serve', '--detach'], { env: DENV });
   const standin = await freePort();
   // The checker's Claude Code (checker-fixture.mjs): a stand-in that never calls a model.
@@ -90,8 +95,8 @@ export async function startDeskBoard(WORK) {
   const tl = talkStandIn(WORK);
   const hub = await startDemoHub({
     dir: path.join(WORK, 'board'), port: await freePort(), runtime: RT,
-    panes: ['paper-boat', 'garden-planner'], more: DESK_SESSIONS, prepare: (a) => { deskPrepare(a); traceLocal(a); nextStep(a); },
-    env: { MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: BIN, RAVENRY_STATE_DIR: path.join(WORK, 'hub-state'), RAVENRY_HUB_NAME: 'MacBook Pro', LANG: 'en_US.UTF-8', ...phoneEnv(standin), ...ck.env, ...tl.env },
+    panes: ['paper-boat', 'garden-planner'], more: DESK_SESSIONS, prepare: (a) => { deskPrepare(a); weatherTimes(a); traceLocal(a); nextStep(a); },
+    env: { MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: BIN, RAVENRY_STATE_DIR: path.join(WORK, 'hub-state'), RAVENRY_HUB_NAME: 'MacBook Pro', LANG: 'en_US.UTF-8', TZ: ZONE, ...phoneEnv(standin), ...ck.env, ...tl.env },
   });
   // What the board types lands in the fake cmux (deskTyped); the sessions do not answer back, so each call stays as answered.
   const sf = deskPrompts(hub);
@@ -190,6 +195,40 @@ function nextStep({ HOME }) {
 // reads its transcript: its records lose the demo's other machine before
 // the board starts.
 const WEATHER = 'weather-widget';
+
+/**
+ * The weather widget plan's times on the true clock, at any hour and in any
+ * time zone. The Mac Desk's fixture writes them as "minutes ago, earlier
+ * today, never before 00:01", so in a day's first hour its two Proofs share
+ * 00:01 and the Trace's steps lose their edges. Here they are written again
+ * as they happened: Started 60 minutes before the board, the Proofs 50 and 35
+ * minutes before it, the log's lines with them; the Started line carries the
+ * day of its own minute (yesterday, just after midnight), and a later time
+ * on another day carries its date too, as the brief's format allows
+ * (server/planfmt.mjs timeline reads "14:40" or "2026-11-03 14:40"). `now`
+ * is the board's start; the clock is the process's own (its TZ).
+ */
+export function weatherTimes({ ROOT }, now = Date.now()) {
+  const f = path.join(ROOT, WEATHER, 'BRIEF.md');
+  const md = fs.readFileSync(f, 'utf8');
+  const at = md.indexOf('### Show the units you picked');
+  if (at < 0) throw new Error('the weather widget brief has no "Show the units you picked" plan');
+  const pad = (x) => String(x).padStart(2, '0');
+  const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const started = new Date(now - 60 * 60000);
+  // A time on its own minute, said "HH:MM" on the Started day, else with its date.
+  const when = (m) => { const d = new Date(now - m * 60000); return ymd(d) === ymd(started) ? hm(d) : `${ymd(d)} ${hm(d)}`; };
+  let proof = 0;
+  const block = md.slice(at)
+    .replace(/Started: \d{4}-\d{2}-\d{2} \d{1,2}:\d{2}\./, `Started: ${ymd(started)} ${hm(started)}.`)
+    .replace(/^(\s+- Proof: .*\()[^()]*(\)\s*)$/gm, (_m, a, b) => `${a}${when([50, 35][proof++] ?? 35)}${b}`)
+    .replace(/^- [\d: -]+ Started from your words/m, `- ${when(60)} Started from your words`)
+    .replace(/^- [\d: -]+ Every done-when check proven/m, `- ${when(35)} Every done-when check proven`);
+  if (proof !== 2) throw new Error(`the weather widget brief has ${proof} Proof lines, not 2`);
+  fs.writeFileSync(f, md.slice(0, at) + block);
+}
+
 function traceLocal({ HOME }) {
   const dir = path.join(HOME, '.ravenry', 'events');
   for (const f of fs.readdirSync(dir)) {
@@ -224,8 +263,9 @@ function widgetPng() {
  * Desk's other checks are done (its turn ends now, so the board lists it as
  * back to the person). Made-up words only.
  *
- * Its times hang on the minutes of the brief's two Proof lines (the Mac
- * Desk's fixture writes them, 50 and 35 minutes before the board started),
+ * Its times hang on the minutes of the brief's two Proof lines (weatherTimes
+ * writes them, 50 and 35 minutes before the board started, dated when they
+ * fall on another day than its start),
  * so the steps' rule (docs/PHONE.md) meets the same edges whatever the
  * clock: the first step's commit 63 s after the start of its Proof's
  * minute, in the next minute; the picture the second step's Proof names
@@ -245,15 +285,17 @@ export function writeTraceFixture(hub) {
   const block = brief.slice(brief.indexOf('### Show the units you picked'));
   const day = /Started: (\d{4}-\d{2}-\d{2}) (\d{1,2}:\d{2})/.exec(block);
   let cur = new Date(`${day[1]}T${day[2].padStart(5, '0')}`);
-  const proofMin = [...block.matchAll(/^\s+- Proof: .*\((\d{1,2}):(\d{2})\)\s*$/gm)].slice(0, 2).map((m) => {
+  // A Proof's time is "HH:MM" on the day of the time before it (the next day when the clock went back), or dated.
+  const proofMin = [...block.matchAll(/^\s+- Proof: .*\((?:(\d{4}-\d{2}-\d{2}) )?(\d{1,2}):(\d{2})\)\s*$/gm)].slice(0, 2).map((m) => {
+    if (m[1]) { cur = new Date(`${m[1]}T${m[2].padStart(2, '0')}:${m[3]}`); return cur.getTime(); }
     const d = new Date(cur);
-    d.setHours(Number(m[1]), Number(m[2]), 0, 0);
+    d.setHours(Number(m[2]), Number(m[3]), 0, 0);
     if (d < cur && cur - d > 60000) d.setDate(d.getDate() + 1);
     cur = d;
     return d.getTime();
   });
-  // The Mac fixture writes no time before 00:01: in the board's first hour of a day its two Proofs share that minute.
-  if (proofMin.length !== 2 || proofMin[1] - proofMin[0] !== 15 * MIN) throw new Error(`the weather widget brief's Proof lines are not 15 minutes apart (a board started before 01:00?): ${proofMin.map((t) => new Date(t).toISOString())}`);
+  // weatherTimes wrote them 15 minutes apart on the true clock, whatever the hour and the zone.
+  if (proofMin.length !== 2 || proofMin[1] - proofMin[0] !== 15 * MIN) throw new Error(`the weather widget brief's Proof lines are not 15 minutes apart: ${proofMin.map((t) => new Date(t).toISOString())}`);
   // "now" for the times below: the first Proof's minute was 50 minutes before it.
   const now = proofMin[0] + 50 * MIN;
   const ago = (m) => new Date(Math.round(now - m * MIN)).toISOString();

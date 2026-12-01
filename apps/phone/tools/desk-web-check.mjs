@@ -145,7 +145,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { lanAddress, phoneProxy, phoneFetch } from '../../../hub/tools/as-phone.mjs';
-import { startDeskBoard, writeTraceFixture, writeLongTranscript, PICK, ASK, LIVE_SCREEN, NEXT_STEP } from './desk-board.mjs';
+import { startDeskBoard, writeTraceFixture, ZONE, writeLongTranscript, PICK, ASK, LIVE_SCREEN, NEXT_STEP } from './desk-board.mjs';
 import { landing } from '../src/landing.ts';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 import { talkChecks } from './desk-talk-check.mjs';
@@ -227,8 +227,10 @@ try {
     };
     new MutationObserver(() => { if (!due) due = setTimeout(look, 120); }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
   };
+  // The phone keeps the board's time zone (desk-board.mjs ZONE: this check's TZ when set): the board writes its times
+  // in it and the pages say them back in it. Chromium takes the system's zone otherwise, never TZ.
   const ctx = async (w, h, more = {}) => {
-    const c = await browser.newContext({ proxy: phoneProxy(board.standin), viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark', ...more });
+    const c = await browser.newContext({ proxy: phoneProxy(board.standin), viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark', timezoneId: ZONE, ...more });
     await c.addInitScript(OBJ_WATCH);
     c.on('console', (m) => { const x = m.text(); if (/^ravenry-check: \[object Object\]|^ravenry: an object where words go/.test(x) && !objSeen.includes(x)) objSeen.push(x); });
     return c;
@@ -1223,7 +1225,11 @@ try {
       end: (document.querySelector('#dk-tr .tr-end') || {}).innerText || '', now: (document.querySelector('#dk-tr .tr-now') || {}).innerText || '',
       foot: [...document.querySelectorAll('#dk-tr .tr-foot .dk-lk')].map((e) => e.innerText.trim()),
     }));
-    check('trace_starts_with_the_ask_ends_with_the_reply', rest.you.includes(T('ptrace.startedIt')) && rest.end.startsWith(T('ptrace.lastReply')) && rest.end.includes('Two commits on this Mac') && /^Idle since \d\d:\d\d\. Nothing is running\.$/.test(rest.now.trim()) && JSON.stringify(rest.foot) === JSON.stringify([T('ptrace.liveScreen'), T('ptrace.sayInChat')]) && JSON.stringify(rest.why) === JSON.stringify(['Refresh the widget when the setting changes, not on the hourly tick']), JSON.stringify(rest));
+    // Idle since its time of day when that was today, else for how long (desk-view.js traceState): its turn ended about
+    // 35 minutes before the board started, yesterday on a board started in a day's first half hour.
+    const restSince = Date.parse((((await hub.state()).projects || []).find((k) => k.id === readyWork.project) || { sessions: [] }).sessions[0]?.since || '');
+    const idleWords = Number.isFinite(restSince) && new Date(restSince).toDateString() !== new Date().toDateString() ? /^Idle for \d[^.]*\. Nothing is running\.$/ : /^Idle since \d\d:\d\d\. Nothing is running\.$/;
+    check('trace_starts_with_the_ask_ends_with_the_reply', rest.you.includes(T('ptrace.startedIt')) && rest.end.startsWith(T('ptrace.lastReply')) && rest.end.includes('Two commits on this Mac') && idleWords.test(rest.now.trim()) && JSON.stringify(rest.foot) === JSON.stringify([T('ptrace.liveScreen'), T('ptrace.sayInChat')]) && JSON.stringify(rest.why) === JSON.stringify(['Refresh the widget when the setting changes, not on the hourly tick']), JSON.stringify(rest));
     await until(() => pt.evaluate(() => { const i = document.querySelector('#dk-tr img.tr-pic'); return i && i.complete && i.naturalWidth > 0; }), 5000);
     check('trace_shows_the_picture_it_looked_at', !!(await pt.evaluate(() => { const i = document.querySelector('#dk-tr img.tr-pic'); return i && i.complete && i.naturalWidth > 0; })), JSON.stringify(rest.pic));
     // Like the chat, it opens at the newest: the foot in view, its picture loaded and all.
