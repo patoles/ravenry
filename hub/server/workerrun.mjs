@@ -606,6 +606,8 @@ function limitHit({ resetsAt = null, window = null, words = null, retrying = fal
   const prev = st.limitHit;
   if (prev && !prev.chosen && prev.resetsAt === resetsAt) { if (words) prev.words = one(words, 400); write(); return; }
   if (prev && prev.chosen === 'goon' && st.goOnAt) return; // waiting for its reset already
+  // OpenCode trying again by itself, the person let it wait: its next try is no new call.
+  if (prev && prev.retrying && retrying && prev.chosen === 'dismiss') { prev.resetsAt = resetsAt; write(); return; }
   st.limitHit = { at: new Date().toISOString(), resetsAt, window, words: words ? one(words, 400) : null, retrying: !!retrying, chosen: null };
   journal({ k: 'limit', ...(resetsAt ? { resetsAt } : {}), ...(words ? { text: one(words, 400) } : {}) });
   say('Limit', `${one(words || `${NAME} is out of usage.`, 300)}${resetsAt ? ` (its reset: ${new Date(resetsAt).toTimeString().slice(0, 5)})` : ''} The Desk asks you what to do.`, C.bad);

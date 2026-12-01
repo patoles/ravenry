@@ -1035,9 +1035,13 @@ async function answerCall(cp, params, fail) {
   if (!act || !callActs(cp).includes(act)) fail('bad_request', 'It has no such answer.');
   if (!rec) fail('not_found', 'Its worker is gone.');
   let r = { ok: true };
-  if (act === 'dismiss' && c.type === 'untested') {
+  // The untested note, answered either way, is said: never again for that version.
+  if (c.type === 'untested') {
     const k = `${rec.assistant || 'claude'}@${c.version}`;
     if (!load().told.includes(k)) { data.told = [...data.told, k].slice(-100); save(); }
+  }
+  if (act === 'dismiss' && c.type === 'untested') {
+    // said, above
   } else if (!alive(rec, st) && act !== 'terminal' && act !== 'show' && act !== 'dismiss') fail('not_found', 'Its worker is not running.');
   else if (c.request) {
     // A request it holds open (Codex's MCP form): answered on it, then its terminal when asked.
