@@ -457,8 +457,10 @@ export function checkpointMessage(cp, { project = null, machine = null, paneName
     msg.title = cp.question ? `${place ? `${place}: ` : ''}${assistantFull(cp.assistant)} asks` : `${name} asks`;
     msg.detail = more || `${who(cp.assistant)}${until}`;
     const opts = (Array.isArray(cp.options) ? cp.options : []).map((o, i) => ({ id: `choice:${i}`, label: String(o) }));
-    msg.actions = fit(opts, cp.free_text ? 2 : 3);
-    if (cp.free_text) msg.reply = { action: 'text', label: 'Answer', hint: 'Answer in your own words' };
+    // Words are always an answer to a daemon's ask (its card's box); a worker's own question only when it takes them.
+    const words = cp.question ? !!cp.free_text : true;
+    msg.actions = fit(opts, words ? 2 : 3);
+    if (words) msg.reply = { action: 'text', label: 'Answer', hint: 'Answer in your own words' };
     if (!msg.actions.length && !msg.reply) msg.actions = [{ id: 'open', label: 'Open' }];
   } else if (cp.kind === 'approve') {
     msg.title = `${name} wants to run a command`;

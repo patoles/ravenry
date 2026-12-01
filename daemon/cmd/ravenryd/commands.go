@@ -219,7 +219,7 @@ func init() {
 		// Checkpoints
 		{name: "ask", group: "Checkpoints", args: "TITLE", summary: "ask a person, with buttons, and wait for the answer; prints it", flags: append([]flagDoc{
 			{"option", listFlag, "TEXT", "a button (repeatable; default: one Done button)"},
-			{"text", boolFlag, "", "the person may type an answer instead"},
+			{"text", boolFlag, "", "words are the answer you ask for (with no --option, the only one); the person may always answer in their own words, and you get them as typed"},
 			{"recommended", valueFlag, "LETTER", "the option you recommend, by its letter (A is the first --option), number or text: its letter turns blue on the card"},
 			{"because", valueFlag, "TEXT", "with --recommended: why, in one line, shown under the question"},
 		}, wait...), run: cmdAsk},

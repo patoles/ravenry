@@ -603,10 +603,9 @@ func answerCheckpoint(ctx context.Context, c *client.Client, a *args, id string)
 			params["choice"] = k
 		} else if c, _ := server.CutMark(v); slices.Index(cp.Options, c) >= 0 {
 			params["choice"] = slices.Index(cp.Options, c)
-		} else if cp.FreeText {
-			params["text"] = v
 		} else {
-			return fmt.Errorf("%q is not one of the options of %s: %s", v, id, strings.Join(cp.Options, ", "))
+			// Any other words are the person's own answer: an ask always takes them.
+			params["text"] = v
 		}
 	}
 	var r proto.CheckpointResult

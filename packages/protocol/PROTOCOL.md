@@ -822,8 +822,9 @@ to that daemon.
 
 Five kinds (`drive` and `pick` added after the first draft, section 10):
 
-- **`ask`**: a question with buttons (`options`) and, with `free_text`,
-  room to type an answer.
+- **`ask`**: a question with buttons (`options`), and room to type an
+  answer: the person may always answer in their own words (`free_text`
+  says words are the answer asked for).
 - **`approve`**: a `command` (and `why`, and the agent's own `warning`)
   that runs only once a person approves it. The person sees the exact
   text that runs, and may edit it first: then their text runs instead,
@@ -910,7 +911,7 @@ below). An agent opens, lists, waits on and cancels them.
 | `title` | string | What the person reads first, 1 to 1000 bytes; newlines allowed. |
 | `pane` | id, optional | The pane the asking agent runs in (`RAVENRY_PANE`). |
 | `options` | array, optional | ask: 1 to 8 buttons, each 1 to 100 bytes. |
-| `free_text` | boolean, optional | ask: the person may type an answer. An ask needs `options`, `free_text` or both. |
+| `free_text` | boolean, optional | ask: words are the answer it asks for (with no `options`, its only answer). An ask needs `options`, `free_text` or both. Every ask takes the person's own words as an answer (`text`), `free_text` or not: each card has a box for them. |
 | `command` | string, optional | approve, and secret with `to` `run` or `env`: the exact command line, 1 to 8 KiB. |
 | `cwd` | string, optional | With `command`: where it runs. Default: the asking pane's `cwd`, else the home directory. |
 | `why` | string, optional | approve: why it should run, at most 1000 bytes. |
@@ -951,7 +952,7 @@ A person's answer: exactly one of
 | Field | | |
 | --- | --- | --- |
 | `choice` | integer | ask: an index into `options`. |
-| `text` | string | ask with `free_text`: at most 4 KiB. |
+| `text` | string | ask (any ask, with `free_text` or not): the person's own words, at most 4 KiB. |
 | `approve` | `true` | approve: run it. |
 | `secret` | string | secret: 4 to 4096 bytes on one line. Given, it is delivered (and for `run` and `env`, the command runs). |
 | `pick` | object | pick: `label` (one of the variants'), and optionally `region` (`x`, `y`, `w`, `h`, each 0 to 1, inside the variant; on a video `t`, the frame's second, 0 to 86400) and `note` (at most 4000 bytes). |

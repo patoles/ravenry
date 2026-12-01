@@ -110,7 +110,13 @@ const auth = crypto.randomBytes(16);
   const ask = checkpointMessage({ id: 'c1234567', kind: 'ask', title: 'Ship the beta to the testers?', options: ['Ship it', 'Not yet', 'Wait', 'Never'], free_text: true, pane: 'pabcdefg', assistant: 'claude', created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 3600e3).toISOString() }, { project: proj });
   check('an ask: its options as choice buttons (two with a free answer, the rest behind Open) and the Answer reply line', ask.id === 'cp:c1234567' && ask.kind === 'ask' && JSON.stringify(ask.actions.map((a) => a.id)) === '["choice:0","open"]' && ask.reply && ask.reply.label === 'Answer' && ask.body === 'Ship the beta to the testers?' && ask.session.topic === 'Tilting the hull', JSON.stringify(ask));
   const ask3 = checkpointMessage({ id: 'c2', kind: 'ask', title: 'Pick', options: ['A', 'B', 'C'], free_text: false });
-  check('an ask without a free answer: up to three options, no reply line', JSON.stringify(ask3.actions.map((a) => a.label)) === '["A","B","C"]' && ask3.reply === null);
+  // Every daemon ask takes the person's own words (its card's box), free_text or not: the Answer line, two answers.
+  check('an ask without free_text: its own words all the same (the Answer line), its first answer and Open', JSON.stringify(ask3.actions.map((a) => a.label)) === '["A","Open"]' && ask3.reply && ask3.reply.label === 'Answer', JSON.stringify(ask3));
+  const ask2 = checkpointMessage({ id: 'c2b', kind: 'ask', title: 'Pick', options: ['A', 'B'] });
+  check('an ask of two options: both, and the Answer line', JSON.stringify(ask2.actions.map((a) => a.label)) === '["A","B"]' && ask2.reply && ask2.reply.label === 'Answer', JSON.stringify(ask2));
+  // A worker's own question that takes no words (Codex's isOther false): up to three, no reply line.
+  const wq = checkpointMessage({ id: 'c2c', kind: 'ask', title: 'Pick', options: ['A', 'B', 'C'], free_text: false, question: { request: 'r', worker: 'w', index: 0, count: 1, options: [] } });
+  check('a worker question that takes no words: up to three options, no reply line', JSON.stringify(wq.actions.map((a) => a.label)) === '["A","B","C"]' && wq.reply === null, JSON.stringify(wq));
   const ap = checkpointMessage({ id: 'c3', kind: 'approve', title: 'Publish', command: 'git push origin main && npm publish', cwd: '/x/recipe-box', assistant: 'codex' }, { machine: 'devbox' });
   check('an approve: Run (fingerprint), Refuse, Open, and the command', JSON.stringify(ap.actions.map((a) => a.id)) === '["run","refuse","open"]' && ap.actions[0].biometric === true && ap.body === 'git push origin main && npm publish' && ap.reply === null && /devbox/.test(ap.detail));
   const se = checkpointMessage({ id: 'c4', kind: 'secret', title: 'Mail service API key', command: 'npx wrangler secret put MAIL_API_KEY', secret: { to: 'run' }, assistant: 'claude' });

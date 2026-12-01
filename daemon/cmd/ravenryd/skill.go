@@ -144,8 +144,10 @@ person never needs to come back to your chat.
 
       ravenry ask --wait "Put on the headset and open the game" --option Done --option "Didn't work" --timeout 20m
 
-  It prints the button they pressed (or the text they typed, with
-  ` + "`--text`" + `). Branch on that output.
+  It prints the button they pressed, or the words they typed: every
+  card has a box for their own words, so an answer may be words you did
+  not offer (` + "`--text`" + ` asks for words). Branch on that output, and
+  read words as their answer.
 - **Say which you recommend.** When you have a view, mark it, with why in
   one line: ` + "`--recommended B --because \"It never names a chord wrong\"`" + `
   (B is the second ` + "`--option`" + `; a number or the option's text works too).

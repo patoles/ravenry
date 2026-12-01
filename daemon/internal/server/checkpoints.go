@@ -710,10 +710,9 @@ func (c *conn) checkpointAnswer(id uint64, data []byte) {
 			ch := *r.Choice
 			ans.Choice, ans.Option = &ch, cp.Options[ch]
 		case r.Text != nil:
-			if !cp.FreeText {
-				c.failErr(id, bad("this ask takes one of its options, not text"))
-				return
-			}
+			// The person may always answer in their own words: every card
+			// has a box for them, free_text or not (free_text says only
+			// that an ask with no options takes words).
 			if len(*r.Text) > maxAnswerText || !textOK(*r.Text) {
 				c.failErr(id, bad("text is at most %d bytes", maxAnswerText))
 				return
