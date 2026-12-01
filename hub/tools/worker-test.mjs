@@ -226,7 +226,8 @@ check('Edit then allow: the edited command is the one that runs', r3.status === 
 await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'probe again' });
 const c4 = await until(async () => (await cards()).find((c) => c.kind === 'permission' && c.state === 'open' && ![c2, c3].some((x) => x && x.id === c.id)) || null);
 const runnerPid = JSON.parse(fs.readFileSync(path.join(MC, 'workers', fs.readdirSync(path.join(MC, 'workers')).find((d) => d.startsWith('w')), 'status.json'), 'utf8')).pid;
-await until(async () => alertLines() >= 4, 5000);
+// Four permission cards and the sign-in call ("act as if signed out", docs/WORKERS.md step 6).
+await until(async () => alertLines() >= 5, 5000);
 const alertsBefore = alertLines();
 await B.restart();
 const back4 = await until(async () => (await cards()).find((c) => c.id === (c4 && c4.id) && c.state === 'open') || null, 25000);
@@ -234,7 +235,7 @@ let runnerAlive = false;
 try { process.kill(runnerPid, 0); runnerAlive = true; } catch { /* gone */ }
 check('a hub restart: the runner and its pane go on, its open card comes back with the same id', !!c4 && !!back4 && runnerAlive && (await panes()).some((p) => p.id === paneId), B.log().slice(-1500));
 await sleep(1500);
-check('the card that came back was not alerted again', alertLines() === 0 && alertsBefore === 4, `${alertsBefore} before; after: ${B.log().split('\n').filter((l) => /desktop:/.test(l)).join(' | ')}`);
+check('the card that came back was not alerted again', alertLines() === 0 && alertsBefore === 5, `${alertsBefore} before; after: ${B.log().split('\n').filter((l) => /desktop:/.test(l)).join(' | ')}`);
 const r4 = await post('/api/checkpoints/answer', { id: back4 && back4.id, approve: true, allow: 'session' });
 const ran4 = await until(async () => flog().filter((x) => x.ran === 'echo ravenry-probe > probe.txt').length >= 2 ? flog().filter((x) => x.ran).pop() : null);
 check('Allow for this session, after the restart: it runs, and the rule goes with the answer at the session level', r4.status === 200 && r4.body.checkpoint.words.after.head === 'Allowed for this session' && !!ran4 && JSON.stringify(ran4.permissions) === JSON.stringify([{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'echo ravenry-probe *' }], behavior: 'allow', destination: 'session' }]), JSON.stringify(r4) + JSON.stringify(ran4));
