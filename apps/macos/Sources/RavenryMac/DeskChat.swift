@@ -262,7 +262,7 @@ final class DeskChat: NSObject {
             // An item's row (a day's line or the loading line moves or goes when a page comes above).
             for id in order where id.contains("@") || id.hasPrefix("pending#") { if let r = box(of: id), r.maxY > top { anchor = (id, r.minY - top); break } }
         }
-        rows = [:]; order = []; bubbles = [:]; stepLines = [:]; traceLinks = [:]; thumbs = [:]; earlierLink = nil
+        rows = [:]; order = []; bubbles = [:]; stepLines = [:]; traceLinks = [:]; thumbs = [:]; recLines = [:]; earlierLink = nil
         var views: [NSView] = []
         func add(_ id: String, _ v: NSView) { rows[id] = v; order.append(id); views.append(v) }
         if let e = error, !loaded {
@@ -437,6 +437,9 @@ final class DeskChat: NSObject {
         return vstack([head(his: true, at: it["at"] as? String), hstack([spring(), b], spacing: 0)], spacing: 4)
     }
 
+    /// The recommended lines of the answered cards shown, by item, for the self-test.
+    var recLines: [String: NSView] = [:]
+
     /// A card the person answered (a line Ravenry typed for them, or answered on the board): their side, labelled.
     private func cardRow(_ id: String, _ it: [String: Any]) -> NSView {
         let kind = it["card"] as? String ?? "ask"
@@ -474,6 +477,23 @@ final class DeskChat: NSObject {
             words.append(para(a, "tx", big ? 17 : 13.5, big ? .bold : .regular, maxW: textW))
         }
         if let n = note, kind != "secret" { words.append(para(n, "tx2", 12.5, maxW: textW)) }
+        // The option the agent recommended (the recommended mark picture B): "Recommended B, you took it" or "you chose C",
+        // its letter on a blue tile.
+        if let rec = it["recommended"] as? [String: Any], let lead = rec["lead"] as? String {
+            let s = NSMutableAttributedString(string: lead, attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx2")])
+            if let you = rec["you"] as? String, !you.isEmpty { s.append(NSAttributedString(string: ", " + you, attributes: [.font: Fonts.pt(12.5, .semibold), .foregroundColor: Design.color("tx")])) }
+            // Its words whole, wrapping at the bubble's width, never cut: the bubble grows to them.
+            let l = para(s.string, "tx2", 12.5, maxW: textW - 25)
+            l.attributedStringValue = s
+            l.setContentCompressionResistancePriority(.init(751), for: .horizontal)
+            let line = hstack([DeskRecTile(rec["letter"] as? String ?? "", side: 18), l], spacing: 7)
+            line.alignment = .top
+            line.setContentCompressionResistancePriority(.init(751), for: .horizontal)
+            line.setAccessibilityElement(true)
+            line.setAccessibilityLabel(s.string)
+            recLines[id] = line
+            words.append(line)
+        }
         // The pick's chosen picture, ringed, when the hub's store still has the card.
         var thumb: DeskThumb?
         if let (cp, n) = picked, let a = answer {

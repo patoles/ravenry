@@ -159,6 +159,28 @@ final class SelfTestBoard {
                 ctx.draw(img, in: CGRect(x: r.minX * s, y: CGFloat(h) - r.maxY * s, width: r.width * s, height: r.height * s))
             }
         }
+        // The Desk's plan usage popover (DeskUsage.swift): a window of its own (off every screen here), drawn under its
+        // chip as it shows, its arrow's room above it.
+        if board.deskShown, let pop = board.desk.usagePop, pop.isShown, let pv = pop.contentViewController?.view, let chip = board.desk.rows["usageChip"],
+           let r2 = pv.bitmapImageRepForCachingDisplay(in: pv.bounds) {
+            pv.cacheDisplay(in: pv.bounds, to: r2)
+            let cf = chip.convert(chip.bounds, to: root)
+            let pw = pv.bounds.width, ph = pv.bounds.height
+            let x = min(max(8, cf.midX - pw / 2), root.bounds.width - pw - 8)
+            // The window's content is flipped (y from the top), as the overlays above it are drawn.
+            let flipped = root.isFlipped
+            let r = NSRect(x: x, y: flipped ? cf.maxY + 14 : cf.minY - 14 - ph, width: pw, height: ph)
+            if let img = r2.cgImage {
+                let rr = CGRect(x: r.minX * s, y: flipped ? CGFloat(h) - r.maxY * s : r.minY * s, width: r.width * s, height: r.height * s)
+                ctx.saveGState()
+                ctx.setShadow(offset: CGSize(width: 0, height: -12 * s), blur: 30 * s, color: CGColor(gray: 0, alpha: 0.5))
+                ctx.setFillColor(CGColor(gray: 0.12, alpha: 1))
+                ctx.addPath(CGPath(roundedRect: rr, cornerWidth: 14 * s, cornerHeight: 14 * s, transform: nil))
+                ctx.fillPath()
+                ctx.restoreGState()
+                ctx.draw(img, in: rr)
+            }
+        }
         guard let img = ctx.makeImage() else { return }
         try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(name))
     }

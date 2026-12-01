@@ -40,6 +40,9 @@ targets:
       # The assistant registry cpwords.mjs names assistants by.
       - path: ../../hub/server/assistants.mjs
         buildPhase: resources
+      # The recommended mark cpwords.mjs reads (recommended, answered).
+      - path: ../../hub/server/recommend.mjs
+        buildPhase: resources
       - path: ../../hub/server/cpwords.mjs
         buildPhase: resources
       - path: ../../hub/server/briefnext.mjs

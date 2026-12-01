@@ -182,6 +182,8 @@ final class DeskKeyRow: RButton, DeskGridItem {
     let keyText: String?, mark: String?, sub: String?, chev: Bool
     /// Words of the title drawn in code type (a worker's rule: "Allow `npm test *` for this session").
     var code: String?
+    /// The option the agent recommends (the recommended mark picture B): its letter's tile in blue, ringed.
+    var recommended = false { didSet { needsDisplay = true } }
     var minHeight: CGFloat = 50
     private var lit = false { didSet { needsDisplay = true } }
     static let titleFont = Fonts.pt(15, .semibold), subFont = Fonts.pt(12.5, .medium), keyFont = Fonts.pt(14, .heavy)
@@ -248,10 +250,16 @@ final class DeskKeyRow: RButton, DeskGridItem {
             }
             // The key's tile.
             let kr = NSRect(x: keyX, y: ((bounds.height - 30) / 2).rounded(), width: 30, height: 30)
-            let kf: NSColor = look == .pri ? NSColor.white.withAlphaComponent(0.2) : look == .no ? Design.color("card2") : Design.color("you-t")
+            let rec = recommended && look != .pri && look != .no
+            if rec {
+                // Its ring, a soft blue round the tile (.k.rk: 0 0 0 3px work at 22%).
+                Design.color("work").withAlphaComponent(0.22 * alpha).setFill()
+                NSBezierPath(roundedRect: kr.insetBy(dx: -3, dy: -3), xRadius: 12, yRadius: 12).fill()
+            }
+            let kf: NSColor = rec ? Design.color("work") : look == .pri ? NSColor.white.withAlphaComponent(0.2) : look == .no ? Design.color("card2") : Design.color("you-t")
             kf.withAlphaComponent(kf.alphaComponent * alpha).setFill()
             NSBezierPath(roundedRect: kr, xRadius: 9, yRadius: 9).fill()
-            let kc: NSColor = look == .pri ? .white : look == .no ? Design.color("tx2") : Design.color("you")
+            let kc: NSColor = rec ? .white : look == .pri ? .white : look == .no ? Design.color("tx2") : Design.color("you")
             if let m = mark, let img = DeskMarks.image(m, hex: DeskMarks.hex(kc), size: 15) {
                 img.draw(in: NSRect(x: kr.midX - 7.5, y: kr.midY - 7.5, width: 15, height: 15), from: .zero, operation: .sourceOver, fraction: alpha, respectFlipped: true, hints: nil)
             } else if let k = keyText {
@@ -607,4 +615,31 @@ final class DeskPartsLabel: NSTextField {
         }
         if stringValue != shown { stringValue = shown }
     }
+}
+
+/// The recommended option's letter on a blue tile (the line under the question, the recommended mark picture B).
+final class DeskRecTile: NSView {
+    let letter: String
+    let side: CGFloat
+    init(_ letter: String, side: CGFloat = 22) {
+        self.letter = letter; self.side = side
+        super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override var intrinsicContentSize: NSSize { NSSize(width: side, height: side) }
+    override func draw(_ r: NSRect) {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            Design.color("work").setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: side * 0.32, yRadius: side * 0.32).fill()
+            let s = NSAttributedString(string: letter, attributes: [.font: Fonts.pt(side * 0.55, .heavy), .foregroundColor: NSColor.white])
+            let sz = s.size()
+            s.draw(at: NSPoint(x: (bounds.width - sz.width) / 2, y: (bounds.height - sz.height) / 2))
+        }
+    }
+    override func hitTest(_ p: NSPoint) -> NSView? { nil }
+    override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
 }

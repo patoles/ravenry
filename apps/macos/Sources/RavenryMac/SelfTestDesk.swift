@@ -254,6 +254,10 @@ extension SelfTestBoard {
         deskWorktree(d, hub)
         // A pick answered in words, end to end (SelfTestDeskPickWords.swift).
         deskPickWords(d, hub)
+        // The recommended mark on an ask and a pick, end to end (SelfTestDeskRecommended.swift).
+        deskRecommended(d, hub)
+        // The plan usage meter: its chip, its popover, nothing known (SelfTestDeskUsage.swift).
+        deskUsage(d, hub)
         // The proof tiles' big words whole, five across (SelfTestDeskProofWords.swift).
         deskProofWordsWhole(d, hub)
 

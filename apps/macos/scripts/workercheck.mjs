@@ -124,7 +124,7 @@ add('workercheck_allow_once_reached_the_worker', flog.some((x) => x.ran === 'ech
 add('workercheck_open_in_terminal_ran_its_tui', flog.some((x) => x.mode === 'tui' && x.argv[0] === '--resume'));
 // Step 2: what reached the worker from the Desk's presses.
 add('workercheck_steer_reached_the_running_turn', flog.some((x) => x.steered === 'Skip the low E strums, that recording clips'));
-add('workercheck_question_answers_went_back_together', flog.some((x) => x.answered && x.answered['Which tests should run first?'] === 'smoke' && x.answered['Which branch should they run on?'] === 'dev'), JSON.stringify(flog.filter((x) => x.answered)));
+add('workercheck_question_answers_went_back_together', flog.some((x) => x.answered && x.answered['Which tests should run first?'] === 'smoke (Recommended)' && x.answered['Which branch should they run on?'] === 'dev'), JSON.stringify(flog.filter((x) => x.answered)));
 add('workercheck_stop_interrupted_its_turn', flog.filter((x) => x.got && x.got.type === 'control_request' && x.got.request.subtype === 'interrupt').length >= 3);
 add('workercheck_stop_and_say_this_sent_the_words_after', flog.some((x) => x.got && x.got.type === 'user' && x.got.message.content === 'Say pineapple') && !flog.some((x) => x.steered === 'Say pineapple'));
 // Step 3: the preview pick, picked on the Desk, went back as its answer.

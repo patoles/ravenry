@@ -95,6 +95,25 @@ extension SelfTestBoard {
             check("desk_chat_pick_said_in_words", sb.map { b in findLabel(b) { $0 == t("desk.chatOnPick") } && findLabel(b) { $0 == words } && !findLabel(b) { $0.hasPrefix("You picked") } && !findLabel(b) { $0 == "A" } } == true
                   && c.thumbs["\(cid):picked"] == nil && sb?.accessibilityLabel() == "\(t("desk.chatOnPick")), \(words)", "\(sb?.accessibilityLabel() ?? "none") thumbs \(c.thumbs.keys.sorted())")
             deskShot("desk-12-chat-pick-in-words.png")
+            // The recommended mark (picture B): the hub's "Recommended B" and "you took it" or "you chose C", its letter on
+            // a blue tile, in the card's bubble.
+            for (rec, picked, want, shot) in [(["index": 1, "letter": "B", "lead": "Recommended B", "you": "you took it"], "B", "Recommended B, you took it", "rec-mac-chat-took-it.png"),
+                                              (["index": 1, "letter": "B", "lead": "Recommended B", "you": "you chose C"], "C", "Recommended B, you chose C", "rec-mac-chat-chose-c.png")] as [([String: Any], String, String, String)] {
+                let recItems = zip(c.items, ids).map { it, i -> [String: Any] in
+                    guard i == cid else { return it }
+                    var x = it; x["checkpoint"] = NSNull(); x["variants"] = [["label": "A"], ["label": "B"], ["label": "C"]]; x["answer"] = picked; x["note"] = NSNull(); x["said"] = false; x["recommended"] = rec; return x
+                }
+                c.pinned = ["items": recItems, "before": c.oldest as Any? ?? NSNull(), "began": c.began as Any? ?? NSNull()]
+                settle(0.3)
+                if let s = stepsId, let r = c.box(of: s) { c.view.scrollTo(r.maxY + 14 - c.view.scroll.contentView.bounds.height) }
+                settle(0.2)
+                let line = c.recLines[cid]
+                // Its words whole: the label as wide as they need, never cut to "...".
+                let whole = line.map { v in textFields(v).allSatisfy { f in f.stringValue != want || f.bounds.width + 1 >= f.intrinsicContentSize.width || f.bounds.height > (f.font?.pointSize ?? 12.5) * 1.8 } } ?? false
+                check("desk_chat_recommended_\(want.hasSuffix("took it") ? "took" : "chose")", line.map { findLabel($0) { $0 == want } && $0.accessibilityLabel() == want } == true && line.map { v in v.subviews.contains { $0 is DeskRecTile } } == true && whole,
+                      line.map { textFields($0).map(\.stringValue).joined(separator: " | ") } ?? "no line")
+                deskShot(shot)
+            }
             c.pinned = nil
             _ = wait(5) { c.log.last?.hasPrefix("read ") == true && !c.items.isEmpty }
             settle(0.3)

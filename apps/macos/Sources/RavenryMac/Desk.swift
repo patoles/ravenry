@@ -540,7 +540,7 @@ final class DeskView: Box {
     /// The detail's width: a session's last reply wider, so it reads well (the desk4 picture D), and wider again
     /// while its done-when is written (the desk5 picture A).
     var detailW: CGFloat = 356
-    private let top = Box(fill: "sheet")
+    let top = Box(fill: "sheet")
     /// The projects column, the main column and Talk below the column (read by the self-test).
     let nav = StackScroll(spacing: 18, insets: NSEdgeInsetsZero)
     let main = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0))
@@ -926,10 +926,10 @@ final class DeskView: Box {
         // The selected one may have left (accepted yesterday, its plan gone): the first, in one project.
         if let s = selected, st.work(s) == nil { selected = nil }
         if let c = selectedCall, !calls.contains(where: { $0["id"] as? String == c }) { selectedCall = nil }
-        let sigObj: [String: Any] = ["w": allWs.map(\.raw), "c": allCalls.map { ["id": $0["id"] ?? "", "s": $0["state"] ?? "", "w": $0["workId"] ?? "", "v": (($0["variants"] as? [Any]) ?? []).count, "h": ($0["words"] as? [String: Any])?["head"] ?? ""] },
+        let sigObj: [String: Any] = ["w": allWs.map(\.raw), "c": allCalls.map { ["id": $0["id"] ?? "", "s": $0["state"] ?? "", "w": $0["workId"] ?? "", "v": (($0["variants"] as? [Any]) ?? []).count, "h": ($0["words"] as? [String: Any])?["head"] ?? "", "r": DeskView.recommended($0) ?? -1] },
                                       "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
                                       "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
-                                      "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? "", "tk": st.raw["talk"] ?? NSNull(), "ts": talkShown]
+                                      "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? "", "tk": st.raw["talk"] ?? NSNull(), "ts": talkShown, "us": st.raw["usage"] ?? NSNull(), "uo": usagePop?.isShown == true]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
         signature = sig
@@ -981,6 +981,10 @@ final class DeskView: Box {
         let models = ws.filter { $0.state != "accepted" }.compactMap(\.modelShort) + ds.filter { $0.group == "moving" && !$0.inWork }.compactMap(\.modelName)
         let model = Dictionary(grouping: models, by: { $0 }).max { $0.value.count < $1.value.count }?.key
         var trail: [NSView?] = []
+        // The plan usage meter (the plan usage picture A): its chip beside Workers on, the tightest window; a press opens
+        // each assistant's windows. Not drawn when the hub sends none.
+        // It gives way whole, first, in a narrow window.
+        if let u = st.raw["usage"] as? [String: Any] { trail.append(DeskGiveWay(usageChip(u))) }
         if let m = model {
             let w = NSMutableAttributedString(string: t("desk.workersOn") + " ", attributes: [.font: Fonts.pt(13), .foregroundColor: Design.color("tx2")])
             w.append(NSAttributedString(string: m, attributes: [.font: Fonts.pt(13, .semibold), .foregroundColor: Design.color("tx")]))
@@ -1029,6 +1033,61 @@ final class DeskView: Box {
         top.addSubview(h)
         NSLayoutConstraint.activate([h.leadingAnchor.constraint(equalTo: top.leadingAnchor), h.trailingAnchor.constraint(equalTo: top.trailingAnchor), h.centerYAnchor.constraint(equalTo: top.centerYAnchor)])
     }
+
+    /// The plan usage chip: the gauge, the tightest window's bar, its percent and "Claude Code, week"; dashed and "Plan
+    /// usage" when nothing is known. Ringed in blue while its popover is open.
+    private func usageChip(_ u: [String: Any]) -> NSView {
+        let (p, words) = DeskUsage.chipWords(u)
+        var parts: [NSView?] = [DeskGauge(), DeskUsageBar(p, width: 46)]
+        if let p { parts.append(fixedLabel("\(p)%", NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold), "tx")) }
+        parts.append(fixedLabel(words, Fonts.pt(13, p == nil ? .semibold : .medium), p == nil ? "tx" : "tx2"))
+        let open = usagePop?.isShown == true
+        let pill = DK.pill(parts, fill: "card", ring: open ? "work" : "sep")
+        let press = DeskPress(radius: 17)
+        press.addSubview(pill)
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([pill.leadingAnchor.constraint(equalTo: press.leadingAnchor), pill.trailingAnchor.constraint(equalTo: press.trailingAnchor), pill.topAnchor.constraint(equalTo: press.topAnchor), pill.bottomAnchor.constraint(equalTo: press.bottomAnchor)])
+        press.onPress = { [weak self, weak press] in if let press { self?.openUsage(from: press) } }
+        press.setAccessibilityRole(.button)
+        press.setAccessibilityLabel(p.map { "Plan usage: \($0)% \(words)" } ?? words)
+        press.toolTip = (u["empty"] as? [String: Any])?["why"] as? String
+        rows["usageChip"] = press
+        return press
+    }
+
+    /// The popover with each assistant's windows (the hub's `usage` as it is now), under the chip.
+    var usagePop: NSPopover?
+    func openUsage(from anchor: NSView) {
+        if let p = usagePop, p.isShown { p.performClose(nil); return }
+        guard let u = current?.raw["usage"] as? [String: Any] else { return }
+        let vc = NSViewController()
+        let v = DeskUsage.page(u)
+        let host = Box(fill: "sheet", ring: "sheet-ring", radius: 14)
+        host.addSubview(v)
+        v.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: host.leadingAnchor), v.trailingAnchor.constraint(equalTo: host.trailingAnchor), v.topAnchor.constraint(equalTo: host.topAnchor), v.bottomAnchor.constraint(equalTo: host.bottomAnchor)])
+        host.frame = NSRect(origin: .zero, size: v.fittingSize)
+        vc.view = host
+        let pop = NSPopover()
+        pop.contentViewController = vc
+        pop.behavior = .transient
+        pop.animates = false
+        usagePop = pop
+        usageView = v
+        log.append("usage open")
+        // Shown from the top bar (which stays), at the chip: the chip itself is drawn again with the bar.
+        NotificationCenter.default.addObserver(forName: NSPopover.didCloseNotification, object: pop, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.log.append("usage closed")
+            self.signature = ""
+            self.update(self.current)
+        }
+        pop.show(relativeTo: anchor.convert(anchor.bounds, to: top), of: top, preferredEdge: .maxY)
+        signature = ""
+        update(current)
+    }
+    /// The popover's page while it shows, for the self-test.
+    var usageView: NSView?
 
     /// What waits for the person in a project (nil: all): the board's Needs you count (the sidebar's rows there).
     /// An older hub sends no desk: open calls, plan gates and questions asked in a session's chat.
@@ -1393,6 +1452,33 @@ final class DeskView: Box {
     /// A letter for the n-th answer: A, B, C...
     static func letter(_ n: Int) -> String { String(UnicodeScalar(UInt8(65 + min(n, 25)))) }
 
+    /// The option the agent recommends, by its index (the card's words), or nil.
+    static func recommended(_ cp: [String: Any]) -> Int? {
+        ((cp["words"] as? [String: Any])?["recommended"] as? [String: Any])?["index"] as? Int
+    }
+
+    /// The line under the question (the recommended mark picture B): its letter on a blue tile, "Recommended: the notes
+    /// it hears." in bold, why after it in the quieter grey.
+    static func recLine(_ cp: [String: Any], size: CGFloat = 14, key: String? = nil) -> NSView? {
+        guard let r = (cp["words"] as? [String: Any])?["recommended"] as? [String: Any], let line = r["line"] as? String else { return nil }
+        let s = NSMutableAttributedString(string: line, attributes: [.font: Fonts.pt(size, .semibold), .foregroundColor: Design.color("tx")])
+        if let why = r["because"] as? String, !why.isEmpty { s.append(NSAttributedString(string: " " + why, attributes: [.font: Fonts.pt(size), .foregroundColor: Design.color("tx2")])) }
+        let words = wrap(s.string, Fonts.pt(size), "tx2")
+        let p = NSMutableParagraphStyle(); p.lineBreakMode = .byWordWrapping; p.lineSpacing = size * 0.25
+        s.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: s.length))
+        words.text.attributedStringValue = s
+        words.text.isSelectable = false
+        words.text.invalidateIntrinsicContentSize()
+        // Its key as the card shows it: the letter, or the panel card's number.
+        let tile = DeskRecTile(key ?? r["letter"] as? String ?? "", side: ceil(size * 1.5))
+        let row = hstack([tile, words], spacing: 9)
+        row.alignment = .top
+        row.setAccessibilityElement(true)
+        row.setAccessibilityRole(.staticText)
+        row.setAccessibilityLabel(s.string)
+        return row
+    }
+
     /// The reply box D (DeskSayBox): the person's words kept by `key`, Enter (or the arrow) sends them through
     /// `submit`; with no `submit`, no arrow (a note the rows send).
     func sayBox(_ key: String, _ placeholder: String, submit: ((String) -> Void)?) -> NSView {
@@ -1524,9 +1610,13 @@ final class DeskView: Box {
         case "ask":
             items.append(DeskView.question(headQ))
             items.append(note)
+            items.append(DeskView.recLine(cp))
             let opts = cp["options"] as? [String] ?? []
+            let rec = DeskView.recommended(cp)
             items.append(keyRows(opts.enumerated().map { n, o in
-                keyRow("call:\(id):\(n)", o, key: DeskView.letter(n), busy: isBusy) { [weak self] in self?.answer(id, ["choice": n], said: o) }
+                let r = keyRow("call:\(id):\(n)", o, key: DeskView.letter(n), busy: isBusy) { [weak self] in self?.answer(id, ["choice": n], said: o) }
+                r.recommended = n == rec
+                return r
             }))
             if (cp["free_text"] as? Bool ?? true) || opts.isEmpty {
                 items.append(sayBox(id, t(opts.isEmpty ? "pdesk.sayItInWords" : "pdesk.sayInWords")) { [weak self] s in self?.answer(id, ["text": String(s.prefix(4096))], said: s) })
@@ -1554,6 +1644,8 @@ final class DeskView: Box {
             if let qw { let step = [qw["step"] as? String, qw["multi"] as? String].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "); if !step.isEmpty { items.append(DeskView.note(step, 12.5, "tx2")) } }
             items.append(DeskView.question(headQ))
             if qw == nil { items.append(note) }
+            items.append(DeskView.recLine(cp))
+            let rec = DeskView.recommended(cp)
             let vs = cp["variants"] as? [[String: Any]] ?? []
             let names = w["variants"] as? [[String: Any]] ?? []
             var picks: [NSView] = []
@@ -1577,6 +1669,7 @@ final class DeskView: Box {
                     self?.answer(id, ["pick": p], said: "\(letter) · \(name)")
                 }
                 row.setAccessibilityLabel(t("pdesk.pickRow", ["letter": letter, "name": name]))
+                row.recommended = n == rec
                 picks.append(DeskPickTile(picture: img, row: row))
             }
             items.append(DeskKeyGrid(picks, maxCols: 3, minW: 300))
@@ -1697,10 +1790,14 @@ final class DeskView: Box {
         let step = [qw["step"] as? String, qw["multi"] as? String].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         if !step.isEmpty { items.append(DeskView.note(step, 12.5, "tx2")) }
         items.append(DeskView.question(headQ))
+        items.append(DeskView.recLine(cp))
         let opts = cp["options"] as? [String] ?? []
         let subs = qw["options"] as? [[String: Any]] ?? []
+        let rec = DeskView.recommended(cp)
         items.append(DeskKeyGrid(opts.enumerated().map { n, o in
-            keyRow("call:\(id):\(n)", o, key: DeskView.letter(n), sub: n < subs.count ? subs[n]["sub"] as? String : nil, busy: isBusy) { [weak self] in self?.answer(id, ["choice": n], said: o) }
+            let r = keyRow("call:\(id):\(n)", o, key: DeskView.letter(n), sub: n < subs.count ? subs[n]["sub"] as? String : nil, busy: isBusy) { [weak self] in self?.answer(id, ["choice": n], said: o) }
+            r.recommended = n == rec
+            return r
         }, maxCols: 1, minW: 230))
         // Its own words only where it takes them (a question that takes only its options has no box).
         if cp["free_text"] as? Bool ?? true { items.append(sayBox(id, qw["say"] as? String ?? t("pdesk.sayInWords")) { [weak self] s in self?.answer(id, ["text": String(s.prefix(4096))], said: s) }) }

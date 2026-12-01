@@ -174,6 +174,8 @@ extension SelfTestBoard {
         check("workers_question_step", findLabel(d) { $0 == "Question 1 of 2" } && findLabel(d) { $0 == "Which tests should run first?" })
         let smoke = d.buttons["call:\(q1):2"] as? DeskKeyRow
         check("workers_question_option_sub", smoke?.title == "smoke" && smoke?.sub == "Run the smoke tests first", "\(smoke?.title ?? "-") | \(smoke?.sub ?? "-")")
+        // Its option marked "(Recommended)" (Claude Code's way): the words cut, its letter blue (the recommended mark B).
+        check("workers_question_recommended_mark", smoke?.recommended == true && smoke?.keyText == "C", "\(smoke?.recommended ?? false)")
         check("workers_question_box_and_own", d.fields[q1]?.placeholderString == "Or answer in your own words" && findLabel(d) { $0.hasPrefix("Its own question. Claude Code reads your answer") })
         if let b = d.buttons["call:\(q1):0"] { _ = scrollIntoView(b) }
         deskShot("mac-question-card.png")

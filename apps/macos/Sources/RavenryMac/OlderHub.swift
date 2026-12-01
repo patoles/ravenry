@@ -3,7 +3,7 @@
 // its checkpoints no `words`, its briefs no `nextParts`, its hand-off
 // entries no `full` (their text the whole entry). The window then
 // runs the hub's own code for them, the same files the hub runs
-// (hub/server/sidebar.mjs, cpwords.mjs with the assistant registry it reads,
+// (hub/server/sidebar.mjs, cpwords.mjs with the assistant registry and recommend.mjs it reads,
 // assistants.mjs, briefnext.mjs, handoffline.mjs,
 // bundled with the app), in JavaScriptCore (no web view): withGroups, marksOf
 // and build for the sidebar, wordsOf for each checkpoint, nextParts for each
@@ -18,7 +18,8 @@ final class OlderHub {
     private let ctx: JSContext?
 
     init() {
-        let names = ["assistants", "cpwords", "sidebar", "briefnext", "handoffline"]
+        // recommend.mjs before cpwords.mjs, which reads the recommended mark with it.
+        let names = ["assistants", "recommend", "cpwords", "sidebar", "briefnext", "handoffline"]
         var src = "var process = { platform: 'darwin', env: {} };\n"
         // The hub's own name for its computer (phone.mjs hubName: the host name's first part), for words.machine.away.
         var host = [CChar](repeating: 0, count: 256)

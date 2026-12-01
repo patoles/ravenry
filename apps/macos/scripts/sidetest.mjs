@@ -57,7 +57,7 @@ import { galleryPictures } from './gallery-fixture.mjs';
 import { testApp } from './testapp.mjs';
 import { pagesPrepare } from './pages-fixture.mjs';
 import { sessbHub, sessbDriver, sessbSecond, sessbThird } from './sessb-fixture.mjs';
-import { deskPrepare, deskStandIn, deskAgentResult, deskPrompts, deskReact, deskTyped, deskWorker, deskPickWords, DESK_QUIET, DESK_SESSIONS } from './desk-fixture.mjs';
+import { deskPrepare, deskStandIn, deskAgentResult, deskPrompts, deskReact, deskTyped, deskWorker, deskPickWords, deskRecommended, deskUsage, DESK_QUIET, DESK_SESSIONS } from './desk-fixture.mjs';
 import { writeHub, writeEnv, writeArrive, trafficProxy } from './write-fixture.mjs';
 import { deskProofs, deskProofAgain } from './proofs-fixture.mjs';
 import { checkerStandIn, checkerRepo } from './checker-fixture.mjs';
@@ -575,7 +575,11 @@ const DESK_TALK = DESK ? talkStandIn(tmp) : null;
 const DESK_W = DESK ? deskWorker(tmp, path.join(APP, 'Contents', 'MacOS', 'ravenryd')) : null;
 // A real `ravenry pick` the self-test asks for, answered in words on the Desk (SelfTestDeskPickWords.swift).
 const DESK_PW = DESK ? deskPickWords({ tmp, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), sock, env }) : null;
-if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], settings: { ...(screenHub.settings || {}), launchCommand: DESK_W.sh }, env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ...DESK_CK.env, ...DESK_TALK.env }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); } }); }
+// The recommended mark (SelfTestDeskRecommended.swift): a real ask and pick with --recommended.
+const DESK_REC = DESK ? deskRecommended({ tmp, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), sock, env }) : null;
+// The plan usage meter (SelfTestDeskUsage.swift): a stand-in for Claude Code's get_usage and a Codex rollout's limits.
+const DESK_USE = DESK ? deskUsage(tmp) : null;
+if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], settings: { ...(screenHub.settings || {}), launchCommand: DESK_W.sh }, env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ...DESK_CK.env, ...DESK_TALK.env, ...DESK_USE.env }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); DESK_USE.prepare(a); } }); }
 if (DAEMONS) Object.assign(screenHub, { runtime: run, panes: ['recipe-box'], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: NEW }, settings: { launchCommand: NEW_CLAUDE } });
 // --screen write (write-fixture.mjs): the board in Ravenry mode on this test's daemon, the app behind a proxy that logs the hub's answers.
 const WRITE = SCREEN === 'write';
@@ -780,6 +784,9 @@ async function doRequests() {
   if (req.do === 'checker-fail') ans.out = await deskProofAgain({ tmp, k: Number(req.k) || 1, sleep });
   // --screen desk, a pick answered in words (SelfTestDeskPickWords.swift): a real `ravenry pick` started, waiting; then
   // what it printed once it ended, and its exit code (up to 20 s).
+  if (req.do === 'usage-asked' && DESK_USE) ans.asked = (() => { try { return fs.readFileSync(DESK_USE.log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } })();
+  if (req.do === 'rec-start' && DESK_REC) ans.pid = DESK_REC.start(req.kind);
+  if (req.do === 'rec-out' && DESK_REC) { for (let i = 0; i < 200 && !DESK_REC.result(req.kind); i++) await sleep(100); Object.assign(ans, DESK_REC.result(req.kind) || { out: null, code: null }); }
   if (req.do === 'pick-words' && DESK_PW) ans.pid = DESK_PW.start();
   if (req.do === 'pick-words-out' && DESK_PW) { for (let i = 0; i < 200 && !DESK_PW.result(); i++) await sleep(100); Object.assign(ans, DESK_PW.result() || { out: null, code: null }); }
   // --screen desk, a piece of work in its own worktree (SelfTestDeskWorktree.swift, worktree-fixture.mjs, docs/CHECKER.md

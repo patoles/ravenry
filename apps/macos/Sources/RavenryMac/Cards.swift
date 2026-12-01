@@ -131,16 +131,18 @@ final class OptRow: Box {
     var run: (() -> Void)?
     var enabled = true { didSet { alphaValue = enabled ? 1 : 0.5 } }
     let text: String
-    init(_ n: Int?, _ text: String, sub: String? = nil, no: Bool = false, run: @escaping () -> Void) {
+    init(_ n: Int?, _ text: String, sub: String? = nil, no: Bool = false, recommended: Bool = false, run: @escaping () -> Void) {
         self.text = text
         self.run = run
         super.init(fill: "btn", radius: 7)
         translatesAutoresizingMaskIntoConstraints = false
         var items: [NSView?] = []
         if let k = n, k <= 9 {
-            let kb = Box(ring: "sep", radius: 4)
+            // The option the agent recommends (the recommended mark picture B): its key on blue.
+            let kb = recommended ? Box(fill: "work", radius: 4) : Box(ring: "sep", radius: 4)
             kb.translatesAutoresizingMaskIntoConstraints = false
             let kl = label("\(k)", Fonts.pt(10.5, Fonts.w650), "tx3")
+            if recommended { kl.textColor = .white }
             kl.translatesAutoresizingMaskIntoConstraints = false
             kb.addSubview(kl)
             NSLayoutConstraint.activate([kb.widthAnchor.constraint(equalToConstant: 17), kb.heightAnchor.constraint(equalToConstant: 17),
@@ -481,17 +483,19 @@ final class CheckpointCard: Box {
     }
 
     private func askRows() -> [NSView?] {
-        var rows: [NSView?] = [header("ask"), question(), body(), checkedBox()]
+        let rec = DeskView.recommended(cp)
+        var rows: [NSView?] = [header("ask"), question(), rec.flatMap { DeskView.recLine(cp, size: 12.5, key: "\($0 + 1)") }, body(), checkedBox()]
         let options = cp["options"] as? [String] ?? []
         if !options.isEmpty {
             rows.append(vstack(options.enumerated().map { i, o -> NSView in
-                let r = OptRow(i + 1, o) { [weak self] in self?.ctx.answer(self?.id ?? "", ["choice": i]) }
+                let r = OptRow(i + 1, o, recommended: i == rec) { [weak self] in self?.ctx.answer(self?.id ?? "", ["choice": i]) }
                 r.enabled = !u.busy
                 opts["\(i + 1)"] = r
                 return r
             }, spacing: 6))
         }
-        if cp["free_text"] as? Bool ?? false {
+        // Every daemon's ask takes the person's own words (free_text or not); a worker's own question only when it does.
+        if cp["question"] == nil || cp["question"] is NSNull || (cp["free_text"] as? Bool ?? false) {
             let f = SendField(t("checkpoint.ownWords"), text: u.draft)
             f.onChange = { [weak self] s in self?.u.draft = s }
             f.onSend = { [weak self] s in self?.ctx.answer(self?.id ?? "", ["text": String(s.prefix(4096))]) }
@@ -820,11 +824,12 @@ final class CheckpointCard: Box {
     private func pickRows() -> [NSView?] {
         let vs = cp["variants"] as? [[String: Any]] ?? []
         let names = w["variants"] as? [[String: Any]] ?? []
-        var rows: [NSView?] = [header("pick", short: true), question()]
+        let rec = DeskView.recommended(cp)
+        var rows: [NSView?] = [header("pick", short: true), question(), DeskView.recLine(cp, size: 12.5)]
         var cells: [NSView] = []
         for (n, v) in vs.enumerated() {
             let letter = n < names.count ? names[n]["letter"] as? String ?? "\(n + 1)" : "\(n + 1)"
-            let name = v["label"] as? String ?? ""
+            let name = (n < names.count ? names[n]["name"] as? String : nil) ?? v["label"] as? String ?? ""
             let img = CoverImage()
             img.radius = 6
             img.fillColor = Design.color("card2")
@@ -849,7 +854,8 @@ final class CheckpointCard: Box {
             frame.translatesAutoresizingMaskIntoConstraints = false
             frame.addSubview(img)
             let badge = boxed(label(letter, Fonts.pt(10.5, .bold), ""), fill: nil, radius: 5, insets: NSEdgeInsets(top: 1, left: 5, bottom: 1, right: 5))
-            badge.rawFill = NSColor(srgbRed: 20 / 255, green: 20 / 255, blue: 22 / 255, alpha: 0.82)
+            // The variant the agent recommends: its letter on blue.
+            badge.rawFill = n == rec ? Design.color("work") : NSColor(srgbRed: 20 / 255, green: 20 / 255, blue: 22 / 255, alpha: 0.82)
             (badge.subviews.first as? NSTextField)?.textColor = .white
             frame.addSubview(badge)
             NSLayoutConstraint.activate([img.leadingAnchor.constraint(equalTo: frame.leadingAnchor), img.trailingAnchor.constraint(equalTo: frame.trailingAnchor),
