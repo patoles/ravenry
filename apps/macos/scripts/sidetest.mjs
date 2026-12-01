@@ -584,9 +584,12 @@ const DESK_PW = DESK ? deskPickWords({ tmp, rd: path.join(APP, 'Contents', 'MacO
 const DESK_REC = DESK ? deskRecommended({ tmp, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), sock, env }) : null;
 // The plan usage meter (SelfTestDeskUsage.swift): a stand-in for Claude Code's get_usage and a Codex rollout's limits.
 const DESK_USE = DESK ? deskUsage(tmp) : null;
-if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], settings: { ...(screenHub.settings || {}), launchCommand: DESK_W.sh }, env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ...DESK_CK.env, ...DESK_TALK.env, ...DESK_USE.env }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); DESK_USE.prepare(a); if (HOME) homePages(a.MC); } }); }
+if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], settings: { ...(screenHub.settings || {}), launchCommand: DESK_W.sh }, env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ...DESK_CK.env, ...DESK_TALK.env, ...DESK_USE.env }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); DESK_USE.prepare(a); if (HOME) homePages(a.MC, a.ROOT); } }); }
 // --screen home: a page of the person's own beside the shipped ones, for Pages to list.
-function homePages(MC) {
+function homePages(MC, ROOT) {
+  // paper-boat's plan files, for its project page's Objectives (done of total).
+  fs.writeFileSync(path.join(ROOT, 'paper-boat', 'TODO.md'), '# Launch day\n\n- [x] Store page\n- [x] Screenshots\n- [ ] Press kit\n');
+  fs.writeFileSync(path.join(ROOT, 'paper-boat', 'ROADMAP.md'), '# After launch: sharing, sounds\n\n- [x] Share a boat\n- [ ] Sounds\n- [ ] Rain\n- [ ] Night\n');
   fs.mkdirSync(path.join(MC, 'pages', 'reading'), { recursive: true });
   fs.writeFileSync(path.join(MC, 'pages', 'reading.page.yaml'), 'version: 1\nid: reading\ntitle: Reading list\nnav: { icon: doc, count: true }\nsource:\n  folder: reading/\n  fields:\n    author: { type: string }\nsections:\n  - view: list\n    item: { title: title, subtitle: author }\n');
   fs.writeFileSync(path.join(MC, 'pages', 'reading', 'dune.md'), '---\ntitle: Dune\nauthor: Frank Herbert\n---\n');

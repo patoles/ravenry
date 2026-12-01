@@ -115,6 +115,8 @@ extension SelfTestBoard {
         board.backToWork()
         check("home_back_to_desk", wait(3) { self.board.deskShown && d.sideKey == "desk" })
 
+        homeProject(d, hub)
+
         // Light, as the picture's twin, the sidebar at its top.
         d.nav.contentView.scroll(to: .zero)
         d.nav.reflectScrolledClipView(d.nav.contentView)
@@ -127,6 +129,79 @@ extension SelfTestBoard {
         homeShot("home-desk-light.png")
         NSApp.appearance = NSAppearance(named: .darkAqua)
         settle(0.5)
+    }
+
+    /// A project's page (DeskProject.swift, the picture's A-project-mac.png): its head, Waiting on you, Moving, the
+    /// brief and objectives, Sessions as Trace, Done; chat first: a session's or a piece of work's row opens its chat
+    /// beside the page; Open in terminal leaves for the board and Back to the Desk comes back to the page.
+    func homeProject(_ d: DeskView, _ hub: HubClient) {
+        d.show(project: nil)
+        if let r = d.rows["project:paper-boat"] { click(r) }
+        check("pp_opens_from_row", wait(8) { d.scope == "paper-boat" && d.projectData != nil && d.rows["pp:work:" + ((d.projectData?["moving"] as? [[String: Any]])?.first?["id"] as? String ?? "-")] != nil },
+              "scope \(d.scope ?? "-") data \(d.projectData != nil)")
+        settle(0.6)
+        guard let st = hub.state, let data = d.projectData else { return }
+        let calls = d.projectCalls(st, "paper-boat")
+        let moving = data["moving"] as? [[String: Any]] ?? []
+        let sessions = data["sessions"] as? [[String: Any]] ?? []
+        check("pp_head", findLabel(d.main) { $0 == "paper-boat" } && findLabel(d.main) { $0 == (data["folder"] as? String) } && d.rows["pp:terminal"] != nil && d.buttons["pp:newWork"]?.title == "+  " + t("pp.newWorkIn", ["name": "paper-boat"])
+              && findLabel(d.main) { $0 == t("pp.moving", ["n": "\(moving.count)"]) } && findLabel(d.main) { $0 == t("pp.movingHead") } && !findLabel(d.top) { $0.hasPrefix("A calm little game") } && (calls.isEmpty || findLabel(d.main) { $0 == t("pp.needsYou", ["n": "\(calls.count)"]) }) && d.traceBar.isHidden,
+              "\(calls.count) calls, \(moving.count) moving")
+        check("pp_waiting_rows", calls.allSatisfy { d.rows["pp:call:\($0.key)"] != nil && d.buttons["pp:answer:\($0.key)"] != nil }, calls.map(\.key).joined(separator: ","))
+        let m0 = moving.first ?? [:]
+        let mid = m0["id"] as? String ?? "-"
+        check("pp_moving_card", moving.allSatisfy { d.rows["pp:work:\($0["id"] as? String ?? "")"] != nil && d.buttons["pp:trace:\($0["id"] as? String ?? "")"] != nil }
+              && (m0["session"] == nil || (d.buttons["pp:chat:\(mid)"] != nil && d.buttons["pp:steer:\(mid)"] != nil)) && findLabel(d.main) { $0 == t("pp.nOfNProven", ["n": "\((m0["proven"] as? NSNumber)?.intValue ?? 0)", "of": "\((m0["total"] as? NSNumber)?.intValue ?? 0)"]) },
+              "\(moving.map { "\($0["id"] ?? "")|\($0["session"] ?? "no session")|\($0["stepText"] ?? "-")" })")
+        let objs = data["objectives"] as? [[String: Any]] ?? []
+        check("pp_brief_and_objectives", findLabel(d.main) { $0 == t("pp.brief") } && d.buttons["pp:brief"] != nil && objs.count >= 2
+              && findLabel(d.main) { $0 == "TODO.md" } && findLabel(d.main) { $0 == "ROADMAP.md" }, "\(objs.map { $0["source"] ?? "" })")
+        check("pp_sessions_as_trace", !sessions.isEmpty && sessions.allSatisfy { x in let k = x["key"] as? String ?? ""; return d.rows["pp:session:\(k)"] != nil && d.rows["pp:schat:\(k)"] != nil && d.rows["pp:sterm:\(k)"] != nil }
+              && findLabel(d.main) { $0 == t("pp.sessionsAsTrace") }, sessions.map { "\($0["key"] ?? "")" }.joined(separator: ","))
+        homeShot("pp-mac-paper-boat.png")
+
+        // Chat first: a session's row opens its chat beside the page, on Chat.
+        if let k = sessions.first?["key"] as? String, let r = d.rows["pp:session:\(k)"] {
+            r.press()
+            check("pp_session_row_opens_chat", wait(5) { d.selectedSession == k && d.panelTab == .chat && d.chat?.key == k && d.detailFrame != nil && d.scope == "paper-boat" },
+                  "selected \(d.selectedSession ?? "-") tab \(d.panelTab == .chat) chat \(d.chat?.key ?? "-") detail \(d.detailFrame.map { "\($0)" } ?? "none")")
+            settle(1)
+            homeShot("pp-mac-chat.png")
+            check("pp_chat_panel_beside_page", (d.detailFrame?.minX ?? 0) >= d.main.frame.maxX && !d.main.isHidden)
+            _ = escKey()
+            _ = wait(3) { d.selectedSession == nil }
+        }
+        // The piece of work's card opens its chat too (its session), else its detail.
+        if let r = d.rows["pp:work:\(mid)"] {
+            r.press()
+            let k = m0["session"] as? String
+            check("pp_work_row_opens_chat", wait(5) { k != nil ? (d.selectedSession == k && d.panelTab == .chat) : d.selected == mid }, "session \(k ?? "none") selected \(d.selectedSession ?? d.selected ?? "-")")
+            _ = escKey()
+            _ = wait(3) { d.selectedSession == nil && d.selected == nil }
+        }
+        // Open in terminal: the session's tab on the board, Back to the Desk under it; back on the page.
+        if let k = sessions.first?["key"] as? String, let b = d.rows["pp:sterm:\(k)"] {
+            b.press()
+            check("pp_open_in_terminal", wait(6) { !self.board.deskShown && self.board.frontKey == k && self.board.root.traceBack != nil }, "front \(board.frontKey ?? "-")")
+            board.backToWork()
+            check("pp_back_to_the_page", wait(4) { self.board.deskShown && d.scope == "paper-boat" })
+        }
+
+        // weather-widget: its piece of work ready, accepted here, then in Done; its row opens it in the panel.
+        if let r = d.rows["project:weather-widget"] { click(r) }
+        let ready = hub.state?.works.first { $0.project == "weather-widget" && $0.state == "ready" }
+        check("pp_ready_section", wait(6) { d.scope == "weather-widget" && d.rows["pp:ready:\(ready?.id ?? "-")"] != nil }, "\(ready?.id ?? "no ready work")")
+        if let id = ready?.id, let b = d.buttons["accept:\(id)"] { pressDesk(b) }
+        check("pp_done_after_accept", wait(12) { d.rows["pp:done:\(ready?.id ?? "-")"] != nil } && findLabel(d.main) { $0 == t("pp.accepted") } && findLabel(d.main) { $0 == t("pp.done", ["n": "1"]) },
+              d.log.suffix(3).joined(separator: " | "))
+        settle(0.6)
+        homeShot("pp-mac-done.png")
+        if let r = d.rows["pp:done:\(ready?.id ?? "-")"] { r.press() }
+        check("pp_done_row_opens_its_work", wait(4) { d.selected == ready?.id && d.detailFrame != nil })
+        _ = escKey()
+        // Reopen, so the board is as it was.
+        if let id = ready?.id { hub.post("/api/works/reopen", ["id": id]) { _, _ in } }
+        d.show(project: nil)
     }
 
     func homeShot(_ name: String) {

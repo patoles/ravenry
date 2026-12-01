@@ -71,6 +71,7 @@ import { activePlan, planPages, proofKind, oneLine, derive } from './planfmt.mjs
 import * as planner from './planner.mjs';
 import * as planrun from './planrun.mjs';
 import * as works from './works.mjs';
+import * as projectpage from './projectpage.mjs';
 import * as sessTopic from './sessiontopic.mjs';
 import * as proofs from './proofs.mjs';
 import * as checker from './checker.mjs';
@@ -6459,6 +6460,13 @@ async function handleRequest(req, res) {
     if (req.method === 'GET' && p === '/api/talk/desk') return sendJson(res, 200, { ok: true, text: talkDeskText() });
     if (req.method === 'GET' && p === '/api/state') return snapshot.generatedAt ? sendJson(res, 200, snapshot) : sendJson(res, 503, { ...snapshot, starting: true, waitingFor: null, folder: null, error: 'Ravenry is starting: reading your projects.' });
     if (req.method === 'GET' && p === '/api/sidebar') return snapshot.generatedAt ? sendJson(res, 200, { ok: true, ...snapshot.sidebar }) : sendJson(res, 503, { error: 'Ravenry is starting: reading your projects.' });
+    // A project's page (server/projectpage.mjs, docs/NAVIGATION.md): its moving and ready work, its sessions with
+    // their newest line, its brief's first lines, its objectives and the work accepted. id: a project's id.
+    if (req.method === 'GET' && p === '/api/project/page') {
+      if (!snapshot.generatedAt) return sendJson(res, 503, { error: 'Ravenry is starting: reading your projects.' });
+      const page = projectpage.view(snapshot, url.searchParams.get('id') || '');
+      return page ? sendJson(res, 200, { ok: true, page }) : sendJson(res, 404, { error: 'No such project.' });
+    }
     if (req.method === 'GET' && p === '/api/brief') {
       // A project's brief as written, for the app's Brief tab: its text,
       // when it last changed, and the assistant of the project's session

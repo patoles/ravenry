@@ -75,6 +75,9 @@ struct DeskHost {
     /// A page file shown under the sidebar (Ideas, Rules, Ship, a page Pages lists): the board's page view for the Desk,
     /// showing that page, else nil.
     var filePage: (String) -> NSView? = { _ in nil }
+    /// A project's brief (its page's Open the brief), and the project on the board (Open in terminal with no session).
+    var openBrief: (String) -> Void = { _ in }
+    var openProject: (String) -> Void = { _ in }
 }
 
 /// A project's status on the Desk (DeskView.status).
@@ -571,7 +574,7 @@ final class DeskView: Box {
     /// The projects column, the main column and Talk below the column (read by the self-test).
     let nav = StackScroll(spacing: 18, insets: NSEdgeInsetsZero)
     let main = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0))
-    private let traceBar = DeskPress(fill: "term-bg", ring: "sheet-ring", radius: 16)
+    let traceBar = DeskPress(fill: "term-bg", ring: "sheet-ring", radius: 16)
     /// Trace for a worker on cards, opened in place of the folded bar (DeskTraceA.swift, the trace picture A), and the
     /// piece of work it shows (read by the self-test).
     private(set) var traceA: DeskTraceA?
@@ -664,6 +667,14 @@ final class DeskView: Box {
     private(set) var page: String?
     /// The page file's view shown under the sidebar (the board's page view for the Desk).
     private(set) var pageView: NSView?
+    /// The project page's data (DeskProject.swift, GET /api/project/page): its project, the page, its signature; when
+    /// it was asked last; Done showing every piece of work accepted.
+    var projectPageData: (project: String, page: [String: Any], sig: String)?
+    var projectAsked = Date.distantPast
+    var doneAll = false
+    var projectAgain = false
+    /// The project page's column narrow (its chat open beside it) when last laid out: its head drawn again when that changes.
+    private var ppNarrow: Bool?
     /// Talk (DeskTalk.swift, docs/TALK.md): its own Desk page in place of the main column, the projects column kept.
     let talkPage = DeskTalkPage()
     private(set) var talkShown = false
@@ -770,8 +781,14 @@ final class DeskView: Box {
         if talkShown { talkPage.frame = NSRect(x: DeskView.navX, y: DeskView.barH, width: max(10, W - DeskView.navX), height: max(10, H - DeskView.barH)) }
         // A page file under the sidebar: from the sidebar's edge to the window's.
         if let pv = pageView { let x = cols.nav ? DeskView.sideW : 0; pv.frame = NSRect(x: x, y: DeskView.barH, width: max(10, W - x), height: max(10, H - DeskView.barH)) }
-        // The list of pages: the column to the bottom, no Trace under it.
-        if page == "pages" { main.frame.size.height = max(10, H - p - y0) }
+        // The list of pages and a project's page: the column to the bottom, no Trace under it (the project page has its
+        // sessions as Trace).
+        if page == "pages" || scope != nil { traceBar.isHidden = true; if traceA == nil { main.frame.size.height = max(10, H - p - y0) } }
+        if scope != nil {
+            let n = main.frame.width < 780
+            if ppNarrow != nil, n != ppNarrow { DispatchQueue.main.async { [weak self] in guard let self else { return }; self.signature = ""; self.update(self.current) } }
+            ppNarrow = n
+        }
     }
 
     /// The columns at a width: the panel at its own width while the column keeps its least beside it, else narrowed
@@ -802,6 +819,7 @@ final class DeskView: Box {
     func show(project: String?, work: String? = nil) {
         leavePage()
         talkShown = false
+        if project != scope { doneAll = false }
         scope = project
         selected = work
         selectedProof = nil
@@ -980,12 +998,13 @@ final class DeskView: Box {
         let ds = allDs.filter { scope == nil || $0.project == scope }
         // A session just made a piece of work: that work selected once the hub lists it.
         if let pw = pendingWork, st.work(pw) != nil { selected = pw; selectedSession = nil; selectedCall = nil; pendingWork = nil; log.append("made \(pw): selected") }
-        if let k = selectedSession, st.deskSession(k) == nil, pendingWork == nil { selectedSession = nil }
+        // A session the page lists (a project's page not read yet keeps it until it is).
+        if let k = selectedSession, anySession(st, k) == nil, pendingWork == nil, !(scope != nil && projectData == nil) { selectedSession = nil }
         // The chat shown: its newest pages read again when its session's row changed (and every few seconds while it works).
         if let c = chat {
             let on = panelTab == .chat && selectedSession == c.key
             c.active = on
-            if on, let x = st.deskSession(c.key) {
+            if on, let x = anySession(st, c.key) {
                 let rs = (try? JSONSerialization.data(withJSONObject: x.raw, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? ""
                 c.stateChanged(rs, working: x.group == "moving")
             }
@@ -999,7 +1018,7 @@ final class DeskView: Box {
                                       "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
                                       "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
                                       "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? "", "tk": st.raw["talk"] ?? NSNull(), "sn": st.raw["deskSeen"] ?? NSNull(), "so": seenOpened.sorted(), "ts": talkShown, "us": st.raw["usage"] ?? NSNull(), "uo": usagePop?.isShown == true,
-                                      "pg": page ?? "", "pgs": st.pages.map { "\($0.key)|\($0.label)|\($0.number ?? -1)|\($0.countLabel ?? "")|\($0.project ?? "")" }, "oo": host?.openOn() ?? ""]
+                                      "pg": page ?? "", "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "pgs": st.pages.map { "\($0.key)|\($0.label)|\($0.number ?? -1)|\($0.countLabel ?? "")|\($0.project ?? "")" }, "oo": host?.openOn() ?? ""]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
         signature = sig
@@ -1013,7 +1032,7 @@ final class DeskView: Box {
         buildFoot()
         if talkShown { talkPage.update(st) }
         nav.set(sideAll(st, allWs, allCalls, allDs))
-        main.set(page == "pages" ? pagesList(st) : mainAll(st, ws, calls, ds))
+        if let pid = scope { fetchProject() ; main.set(projectPage(st, pid)) } else { main.set(page == "pages" ? pagesList(st) : mainAll(st, ws, calls, ds)) }
         buildTrace(st, ws)
         detail?.removeFromSuperview()
         detail = nil
@@ -1036,13 +1055,11 @@ final class DeskView: Box {
 
     private func buildTop(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) {
         top.subviews.filter { !($0 is Box && $0.frame.height == 1) }.forEach { $0.removeFromSuperview() }
-        let p = scope.flatMap { st.project($0) }
         // The page's name (the navigation picture A): Desk, Talk, Ideas, a project with "a project" after it.
         let (title, sub) = topTitle(st)
         let tl = fixedLabel(title, Fonts.pt(18, .bold))
         tl.setAccessibilityRole(.staticText)
         var lead: [NSView?] = [Icon("logo", "tx", size: 20), tl, sub.map { fixedLabel($0, Fonts.pt(13.5), "tx3") }]
-        if let goal = (p?.brief?["goal"] as? String).flatMap({ $0.isEmpty ? nil : $0 }), page == nil, !talkShown { lead.append(yields(label(goal, Fonts.pt(13.5, .medium), "tx2"))) }
         // The model the moving work runs on, the most of it.
         let models = ws.filter { $0.state != "accepted" }.compactMap(\.modelShort) + ds.filter { $0.group == "moving" && !$0.inWork }.compactMap(\.modelName)
         let model = Dictionary(grouping: models, by: { $0 }).max { $0.value.count < $1.value.count }?.key
@@ -1086,9 +1103,9 @@ final class DeskView: Box {
         }
         // The board's Working, then its Needs you: the same numbers as the board's sidebar, on every page the Desk shows
         // (the navigation picture A: the working pill blue, the calls that wait orange).
-        let working = workingCount(st)
+        let working = workingCount(st, nil)
         if working > 0 { trail.append(DK.pill([DK.dot("work", 9), fixedLabel(t("desk.nWorking", ["n": "\(working)"]), Fonts.pt(13, .semibold), "work")], fill: "work-t")) }
-        let n = waitCount(st, scope, ws, calls, ds)
+        let n = shownCalls(st, nil)
         if n > 0 { trail.append(DK.pill([DK.dot("you"), fixedLabel(t(n == 1 ? "desk.callWaits" : "desk.callsWait", ["n": "\(n)"]), Fonts.pt(13, .semibold), "you")], fill: "you-t")) }
         let new = DK.button("+  " + t("desk.newWork"), .primary) { [weak self] in self?.host?.newWork(self?.scope) }
         buttons["newWork"] = new
@@ -1173,7 +1190,7 @@ final class DeskView: Box {
     }
 
     /// What works now, in the projects shown: the board's Working count (an older hub: the sessions working).
-    private func workingCount(_ st: HubState) -> Int {
+    private func workingCount(_ st: HubState, _ scope: String?) -> Int {
         if st.desk { return st.deskCount("work", scope) }
         return st.projects.filter { scope == nil || $0.id == scope }.flatMap(\.sessions).filter { $0.state == "working" && $0.program == nil && !$0.handed }.count
     }
@@ -2318,7 +2335,7 @@ final class DeskView: Box {
             }
             foot += [spring(), fixedLabel(t(w.sessions.count == 1 ? "desk.traceOne" : "desk.traceN", ["n": "\(w.sessions.count)"]), Fonts.pt(12), "tx3")]
             items.append(hstack(foot, spacing: 8))
-        } else if let x = st.deskSession(selectedSession) {
+        } else if let x = anySession(st, selectedSession) {
             if panelTab == .chat, !x.program { return chatDetail(st, x, close: close) }
             if x.group == "back", x.reply != nil { return replyDetail(st, x, close: close) }
             return sessionDetail(st, x, close: close)

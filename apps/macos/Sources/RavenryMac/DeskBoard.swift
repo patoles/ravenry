@@ -51,7 +51,9 @@ extension Board {
                 self.deskFiles.backLink = nil
                 self.deskFiles.show(key)
                 return self.deskFiles
-            })
+            },
+            openBrief: { [weak self] pid in self?.fromDesk { $0.openBrief(pid) } },
+            openProject: { [weak self] pid in self?.fromDesk { $0.pickProject(pid) } })
         // Open on (Settings, Behavior; docs/NAVIGATION.md): the Desk, or the projects as before. A change shows at the
         // sidebar's foot at once.
         ws.settings.observe { [weak self] in
@@ -172,7 +174,8 @@ extension Board {
         s.onStarted = { [weak self] pid, workId in
             guard let self else { return }
             self.closeNewWork()
-            self.desk.show(project: pid, work: workId)
+            // Where it was asked: the Desk, or the project's page (New work in <project>), the new work selected there.
+            self.desk.show(project: self.desk.scope, work: workId)
         }
         s.onOpenPlan = { [weak self] pid in
             guard let self else { return }

@@ -593,7 +593,7 @@ export function liveForDesk(s) {
 // the tool it runs; never its title (2026-11-27: the Desk said the title
 // again while the session packaged a release). Nothing known: empty, and the
 // client says it works. A session at rest: its last message, else its topic.
-function nowLine(s) {
+export function nowLine(s) {
   const w = s.words || {};
   const head = String(w.headline || '').replace(/\s+/g, ' ').trim();
   if (s.state === 'working') {

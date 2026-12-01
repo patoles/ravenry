@@ -1448,3 +1448,84 @@ export function screenHtml(text) {
 
 /** The Keys sheet's keys, in its order: what /api/keys takes, what the button says, what it is called. */
 export const LIVE_KEYS = [['1', '1', '1'], ['2', '2', '2'], ['3', '3', '3'], ['enter', 'Enter', 'Enter'], ['esc', 'Esc', 'Escape'], ['up', 'Up', 'Up'], ['down', 'Down', 'Down'], ['ctrl-c', 'Ctrl C', 'Control C']];
+
+// ---------------------------------------------------------------- a project's page
+// docs/NAVIGATION.md, the navigation picture A (A-project-phone.png): opened from the Desk's strip of projects or
+// a project's row; its counts, Waiting on you (the Desk's calls of the project, one line each), Moving (each piece
+// of work with its step bars, its step, its current line, Trace and Steer), Sessions as Trace (each session's newest
+// line, Terminal: its Live screen), Objectives, Brief, Done. Chat first: a session's or a piece of work's row opens
+// its chat. The hub composes the page (GET /api/project/page, server/projectpage.mjs).
+
+/** "1 Dec": a day as Done says it. */
+export function dayWords(iso) {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return '';
+  return `${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}`;
+}
+
+const TERM = '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4-4 4M10 15h6"/></svg>';
+
+function ppWaiting(x, o) {
+  const { t } = o;
+  const [kw, mark, said] = kindOf(x);
+  const kind = said || t(kw);
+  const q = callQuestion(x, t);
+  const waited = Number.isFinite(ms(x.at)) ? span(x.at, o.now || Date.now()) : '';
+  // Where it is answered: its session's chat (its calls at the chat's foot), else the call alone.
+  const sk = x.type === 'cp' && x.cp.projectId && x.cp.surfaceId ? `s:${x.cp.projectId}/${x.cp.surfaceId}` : x.row ? `s:${x.row.key}` : null;
+  const act = sk ? `data-dk="chat" data-dk-key="${esc(sk)}"` : `data-dk="pp-call" data-dk-key="${esc(x.key)}"`;
+  return `<button class="pp-call" ${act} data-pp-call="${esc(x.key)}" aria-label="${esc([kind, x.title || x.projectName, waited, q].filter(Boolean).join(', '))}"><span class="l1"><span class="kd${said ? ' perm' : ''}">${mark}${esc(kind)}</span><span class="pp-d">·</span><span class="pp-t">${esc(x.title || x.projectName)}</span>${waited ? `<span class="pp-w">${esc(waited)}</span>` : ''}</span><span class="pp-q">${esc(q)}</span></button>`;
+}
+
+function ppBars(step, steps) {
+  if (!steps) return '';
+  let out = '';
+  for (let i = 0; i < steps; i++) out += `<span class="${i < step - 1 ? 'ok' : i === step - 1 ? 'on' : ''}"></span>`;
+  return `<span class="pp-bars" aria-hidden="true">${out}</span>`;
+}
+
+const nowHtml = (verb, text, cls = 'work') => `<span class="pp-now ${cls}">${verb ? `<b>${esc(verb)}</b> ` : ''}${esc(text || '')}</span>`;
+
+function ppMoving(m, o) {
+  const { t } = o;
+  const sk = m.session ? `s:${m.session}` : null;
+  const [pid, sf] = m.session ? [m.session.slice(0, m.session.indexOf('/')), m.session.slice(m.session.indexOf('/') + 1)] : [null, null];
+  const meta = [m.model, m.since ? t('desk.forTime', { time: span(m.since, o.now || Date.now()) }) : ''].filter(Boolean).join(' · ');
+  const step = m.stepText ? `<span class="pp-step">${esc(t('pp.stepOf', { n: m.step, of: m.steps }))} <b>${esc(m.stepText)}</b></span>` : m.line ? `<span class="pp-step">${esc(m.line)}</span>` : '';
+  const links = `${sk ? `<a class="dk-lk" href="#/desk/trace/${esc(pid)}/${esc(sf)}">${TERM}${esc(t('desk.trace'))}</a><button class="dk-lk" data-dk="chat" data-dk-key="${esc(sk)}" data-pp-steer="${esc(m.id)}">${esc(t('pp.steer'))}</button>` : ''}`;
+  const open = sk ? `data-dk="chat" data-dk-key="${esc(sk)}"` : `data-dk="pp-work" data-dk-key="${esc(m.id)}"`;
+  return `<article class="pp-mv" data-pp-work="${esc(m.id)}"><button class="pp-mv-b" ${open} aria-label="${esc(m.title)}"><span class="l1"><span class="d"></span><span class="tt">${esc(m.title)}</span></span>${meta ? `<span class="pp-meta">${esc(meta)}</span>` : ''}${ppBars(m.step, m.steps)}${step}${m.now ? nowHtml(m.now.verb, m.now.text) : ''}</button><span class="pp-ft"><span class="t3">${esc(t('pp.nOfNProven', { n: m.proven, of: m.total }))}</span><span class="sp"></span>${links}</span></article>`;
+}
+
+function ppSession(x, o) {
+  const { t } = o;
+  const who = [x.assistant, x.idle ? t('pp.idleFor', { time: x.idle }) : x.model].filter(Boolean).join(' · ');
+  const vc = x.verb === 'Asks' ? 'you' : x.verb === 'Said' ? 'tx' : 'work';
+  const [pid, sf] = [x.key.slice(0, x.key.indexOf('/')), x.key.slice(x.key.indexOf('/') + 1)];
+  return `<div class="pp-ses" data-pp-session="${esc(x.key)}"><button class="pp-ses-b" data-dk="chat" data-dk-key="s:${esc(x.key)}" aria-label="${esc(`${x.name}, ${who}`)}"><span class="l1"><span class="d ${x.state === 'working' ? 'work' : x.state === 'you' ? 'you' : 'idle'}"></span><span class="nm">${esc(x.name)}</span><span class="who">${esc(who)}</span></span><span class="ln">${x.at ? `<span class="at">${esc(x.at.slice(0, 5))}</span> ` : ''}${x.verb ? `<b class="${vc}">${esc(x.verb)}</b> ` : ''}${esc(x.text || '')}</span></button><a class="pp-term" href="#/desk/live/${esc(pid)}/${esc(sf)}" aria-label="${esc(t('pp.terminalOf', { name: x.name }))}">${TERM}${esc(t('pp.terminal'))}</a></div>`;
+}
+
+/** The page of the project `p` (the hub's), with its calls from the Desk's model `m`. */
+export function projectPageHtml(m, p, o) {
+  const { t } = o;
+  if (!p) return `<div class="pp"><p class="pp-empty">${esc(t('pp.loading'))}</p></div>`;
+  const calls = (m.calls || []).filter((x) => x.project === p.id);
+  const c = p.counts || {};
+  const pills = [calls.length ? `<span class="pp-pill you">${esc(t('pp.needsYou', { n: calls.length }))}</span>` : '', c.moving ? `<span class="pp-pill work">${esc(t('pp.moving', { n: c.moving }))}</span>` : '', c.done ? `<span class="pp-pill">${esc(t('pp.done', { n: c.done }))}</span>` : ''].join('');
+  const head = (title, n, cls) => `<h2 class="pp-h">${esc(title)}${n != null ? ` <span class="${cls}">· ${n}</span>` : ''}</h2>`;
+  const out = [`<div class="pp" data-pp="${esc(p.id)}">`, pills ? `<div class="pp-pills">${pills}</div>` : ''];
+  if (calls.length) out.push(head(t('pp.waitingOnYou'), calls.length, 'you'), `<div class="pp-calls">${calls.map((x) => ppWaiting(x, o)).join('')}</div>`);
+  if ((p.ready || []).length) out.push(head(t('desk.readyToAccept'), p.ready.length, 'ok'), (p.ready || []).map((w) => `<a class="pp-done-r ready" href="#/desk/proof/${esc(encodeURIComponent(w.id))}/0"><span class="tt">${esc(w.title)}</span><span class="ok">${esc(t('pp.nOfNProven', { n: w.proven, of: w.total }))}</span></a>`).join(''));
+  if ((p.moving || []).length) out.push(head(t('pp.movingHead'), p.moving.length, 'work'), p.moving.map((x) => ppMoving(x, o)).join(''));
+  if ((p.sessions || []).length) out.push(head(t('pp.sessions'), p.sessions.length, 't3'), `<div class="pp-trace"><div class="pp-trace-h">${TERM}<b>${esc(t('pp.sessionsAsTrace'))}</b><span class="t3">· ${p.sessions.length}</span></div>${p.sessions.map((x) => ppSession(x, o)).join('')}</div>`);
+  if ((p.objectives || []).length) out.push(head(t('pp.objectives')), `<p class="pp-sub">${esc(t('pp.objectivesSubPhone'))}</p><div class="pp-card pp-objs">${p.objectives.map((x) => `<div class="pp-obj"><span class="w"><b>${esc(x.source || '')}</b><span class="t3">${esc(x.title || '')}</span></span><span class="pp-meter"><span style="width:${x.total ? Math.round(100 * x.done / x.total) : 0}%"></span></span><span class="n"><b>${x.done}</b> ${esc(t('pp.ofTotal', { n: x.total }))}</span></div>`).join('')}</div>`);
+  if (p.brief) out.push(head(t('pp.brief')), `<div class="pp-card pp-brief"><p>${p.brief.lead ? `<b>${esc(p.brief.lead)}</b> ` : ''}${esc(p.brief.text || '')}</p><button class="dk-lk" data-dk="pp-brief" data-dk-key="${esc(p.id)}">${esc(t('pp.openBrief'))}</button></div>`);
+  const done = (p.done || {}).rows || [];
+  if (done.length) {
+    const shown = o.doneAll ? done : done.slice(0, 3);
+    out.push(head(t('pp.doneHead'), done.length, 'ok'), `<div class="pp-card pp-done">${shown.map((x) => `<a class="pp-done-r" href="#/desk/proof/${esc(encodeURIComponent(x.id))}/0" data-pp-done="${esc(x.id)}"><span class="dt">${esc(dayWords(x.at))}</span><span class="tt">${esc(x.title)}</span><span class="ok">${esc(t('pp.nOfNProven', { n: x.proven, of: x.total }))}</span></a>`).join('')}${done.length > shown.length || o.doneAll ? `<button class="dk-lk pp-all" data-dk="pp-done-all">${esc(o.doneAll ? t('pp.doneFewer') : t('pp.doneAll', { n: done.length }))}</button>` : ''}</div>`);
+  }
+  if (!calls.length && !(p.moving || []).length && !(p.sessions || []).length) out.push(`<p class="pp-empty">${esc(t('pp.nothingMoves'))}</p>`);
+  out.push('</div>');
+  return out.join('');
+}

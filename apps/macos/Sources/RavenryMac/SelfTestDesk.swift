@@ -103,14 +103,14 @@ extension SelfTestBoard {
         let heads = { (k: String) in self.findLabel(d.main) { $0 == t(k) } }
         check("desk_sections_with_items_drawn", heads("desk.readyToAccept") && heads("desk.waitingOnOthers") && heads("desk.moving") && !heads("desk.beingChecked"),
               "ready \(heads("desk.readyToAccept")) waits \(heads("desk.waitingOnOthers")) moving \(heads("desk.moving")) checked \(heads("desk.beingChecked"))")
-        // A quiet project: nothing ready, checked, at work, waited on or idle, so none of those sections and no count chip.
+        // A quiet project's page (docs/NAVIGATION.md): nothing waits, nothing moves, so none of those sections and no count.
         d.show(project: "tide-tables")
+        _ = wait(6) { d.projectData != nil }
         settle(0.6)
         let zeroChip = findLabel(d) { $0.range(of: #"^0 "#, options: .regularExpression) != nil }
-        check("desk_empty_sections_not_drawn", d.scope == "tide-tables" && !heads("desk.readyToAccept") && !heads("desk.beingChecked") && !heads("desk.moving") && !heads("desk.waitingOnOthers")
-              && !heads("desk.idle") && !heads("desk.acceptedToday") && !heads("desk.sentBack") && !zeroChip,
-              "scope \(d.scope ?? "all") ready \(heads("desk.readyToAccept")) moving \(heads("desk.moving")) waits \(heads("desk.waitingOnOthers")) idle \(heads("desk.idle")) zero chip \(zeroChip)")
-        check("desk_your_calls_stays_empty", heads("desk.yourCalls") && findLabel(d.main) { $0 == t("desk.noCalls") })
+        check("desk_empty_sections_not_drawn", d.scope == "tide-tables" && !heads("pp.waitingOnYou") && !heads("desk.readyToAccept") && !heads("desk.moving") && !heads("pp.sessions") && !zeroChip
+              && findLabel(d.main) { $0 == t("pp.nothingMoves") },
+              "scope \(d.scope ?? "all") moving \(heads("desk.moving")) zero chip \(zeroChip)")
         deskShot("desk-0-quiet-project-empty-sections.png")
         d.show(project: nil)
         settle(0.6)
@@ -150,7 +150,7 @@ extension SelfTestBoard {
         }
         check("desk_new_work_can_start", wait(10) { sheet.buttons["start"]?.isEnabled == true }, sheet.log.joined(separator: " | "))
         if let b = sheet.buttons["start"] { pressDesk(b) }
-        check("desk_new_work_started", wait(20) { self.board.newWorkSheet == nil && d.scope == "garden-planner" }, sheet.log.joined(separator: " | ") + " | " + board.log.suffix(3).joined(separator: " | "))
+        check("desk_new_work_started", wait(20) { self.board.newWorkSheet == nil && d.scope == nil }, sheet.log.joined(separator: " | ") + " | " + board.log.suffix(3).joined(separator: " | "))
         let made = { hub.state?.works.first { $0.project == "garden-planner" } }
         check("desk_plan_became_work", wait(15) { made() != nil && (made()?.sessions.count ?? 0) >= 1 }, "\(made()?.sessions ?? [])")
         let wid = made()?.id ?? ""
@@ -189,7 +189,7 @@ extension SelfTestBoard {
         settle(1.0)
         deskShot("desk-3-trace-open.png")
         if let bar = board.root.traceBack as? TraceBackBar { pressDesk(bar.back) }
-        check("desk_back_to_the_work", wait(3) { self.board.deskShown && d.scope == "garden-planner" && d.selected == wid && self.board.root.traceBack == nil })
+        check("desk_back_to_the_work", wait(3) { self.board.deskShown && d.scope == nil && d.selected == wid && self.board.root.traceBack == nil })
 
         // A page over the whole sheet from the Desk (Open plan): one head, Back to the Desk its own link, the
         // Desk's bar hidden under it (it lay on the page's head); the link and Close both go back to the Desk.
@@ -545,14 +545,15 @@ extension SelfTestBoard {
         if let b = d.buttons["replyShow:\(reel)"] { pressDesk(b) }
         check("desk_reply_shown_again", wait(5) { d.detailReply != nil && d.rows["doneWhen:\(reel)"] != nil && d.fields["check:\(reel):0"] == nil }, d.log.suffix(3).joined(separator: " | "))
         d.select(session: nil)
-        // One project picked: its Back to you card; another: Waiting on others, in the board's purple.
+        // One project's page: its Back to you is its call, one line under Waiting on you; another: its session waiting
+        // on others among its sessions, no call.
         d.show(project: "reel-maker")
-        check("desk_one_project_back", wait(3) { d.rows["back:\(reel)"] != nil && d.rows["project:reel-maker"]?.fill == "card" } && findLabel(d) { $0 == t("desk.callWaits") })
+        check("desk_one_project_back", wait(6) { d.rows["pp:call:s:\(reel)"] != nil && d.rows["project:reel-maker"]?.fill == "card" } && findLabel(d) { $0 == t("pp.needsYou", ["n": "1"]) })
         settle(0.3)
         deskShot("desk-10-one-project-back.png")
         let print = hub.state?.deskSessions.first { $0.project == "print-shop" }?.key ?? ""
         d.show(project: "print-shop")
-        check("desk_one_project_waiting", wait(3) { d.rows["wait:\(print)"] != nil && d.rows["back:\(reel)"] == nil } && !findLabel(d) { $0 == t("desk.callWaits") })
+        check("desk_one_project_waiting", wait(6) { d.rows["pp:session:\(print)"] != nil && d.rows["pp:call:s:\(reel)"] == nil } && !findLabel(d.main) { $0 == t("pp.waitingOnYou") })
         settle(0.3)
         deskShot("desk-10-one-project-waiting.png")
         d.show(project: nil)
@@ -570,9 +571,9 @@ extension SelfTestBoard {
             .sorted { $0.y < $1.y }.map { "\($0.k)=\($0.a)" }
     }
 
-    /// A project picked in the column: the column stays as it is (the same rows, in the same order, with the same
-    /// words), only its row lit; the switcher names it; the main column holds only its calls, work and sessions, in
-    /// the same sections; the All projects row and Esc show everything again.
+    /// A project picked in the sidebar: the sidebar stays as it is (the same rows, in the same order, with the same
+    /// words), only its row lit; the top bar names it; the main column is its page, only its calls, work and sessions;
+    /// the Desk row and Esc show everything again.
     private func deskOneProject(_ d: DeskView, _ hub: HubClient, _ moving: HubWork?) {
         d.show(project: nil)
         settle(0.4)
@@ -585,24 +586,27 @@ extension SelfTestBoard {
         check("desk_one_project_same_column", before == after && before.count >= 32, "before \(before.count) after \(after.count): \(zip(before, after).first { $0 != $1 }.map { "\($0.0) vs \($0.1)" } ?? "same rows")")
         check("desk_one_project_row_lit", d.rows["project:paper-boat"]?.fill == "card" && d.rows["desk"]?.fill == nil && d.foot.isHidden == false && d.nav.frame.width == DeskView.sideW - 25)
         check("desk_one_project_title", findLabel(d.top) { $0 == "paper-boat" } && findLabel(d.top) { $0 == t("nav.aProject") })
+        // Its page (docs/NAVIGATION.md): only its own work, its calls and sessions; Moving with its piece of work.
+        _ = wait(6) { d.projectData != nil }
+        settle(0.4)
         let st = hub.state
-        let inMain = d.rows.keys.filter { $0.hasPrefix("work:") || $0.hasPrefix("session:") || $0.hasPrefix("chat:") || $0.hasPrefix("call:") || $0.hasPrefix("gate:") }
+        let inMain = d.rows.keys.filter { $0.hasPrefix("pp:work:") || $0.hasPrefix("pp:call:") || $0.hasPrefix("pp:session:") || $0.hasPrefix("pp:ready:") }
         let theirs = inMain.allSatisfy { k in
-            if k.hasPrefix("work:") { return st?.work(String(k.dropFirst(5)))?.project == "paper-boat" }
-            if k.hasPrefix("session:") || k.hasPrefix("chat:") { return k.split(separator: ":", maxSplits: 1).last.map { $0.hasPrefix("paper-boat/") } ?? false }
-            if k.hasPrefix("gate:") { return st?.work(String(k.dropFirst(5)))?.project == "paper-boat" }
+            if k.hasPrefix("pp:work:") || k.hasPrefix("pp:ready:") { return st?.work(String(k.split(separator: ":").last ?? ""))?.project == "paper-boat" }
+            if k.hasPrefix("pp:session:") { return k.dropFirst(11).hasPrefix("paper-boat/") }
             return true
         }
-        check("desk_one_project_main_filtered", theirs && inMain.contains("work:\(moving?.id ?? "-")") && inMain.count < mainAll.count && d.rows["chat:\(st?.deskSessions.first { $0.project == "jump-game" }?.key ?? "-")"] == nil,
+        check("desk_one_project_main_filtered", theirs && inMain.contains("pp:work:\(moving?.id ?? "-")") && mainAll.count > 0,
               "\(inMain.sorted()) of \(mainAll.count)")
-        check("desk_one_project_same_sections", findLabel(d.main) { $0 == t("desk.yourCalls") } && findLabel(d.main) { $0 == t("desk.moving") })
+        check("desk_one_project_same_sections", findLabel(d.main) { $0 == t("pp.movingHead") } && findLabel(d.main) { $0 == t("pp.sessions") })
         deskShot("desk-5-one-project.png")
-        // A piece of work picked there: its detail beside the list, the column unchanged.
-        if let r = d.rows["work:\(moving?.id ?? "")"] { click(r) }
-        check("desk_one_project_detail", wait(3) { d.selected == moving?.id && d.buttons["detailClose"] != nil } && columnRows(d) == before)
+        // A piece of work picked there: its chat beside the page when it has a session (chat first), else its detail; the
+        // column unchanged.
+        if let r = d.rows["pp:work:\(moving?.id ?? "")"] { r.press() }
+        check("desk_one_project_detail", wait(4) { (d.selected == moving?.id || d.panelTab == .chat) && d.buttons["detailClose"] != nil } && columnRows(d) == before)
         settle(0.4)
         deskShot("desk-5-one-project-detail.png")
-        check("desk_one_project_esc_detail", escKey() && d.selected == nil && d.scope == "paper-boat")
+        check("desk_one_project_esc_detail", escKey() && d.selected == nil && d.selectedSession == nil && d.scope == "paper-boat")
         // The Desk row: everything again.
         if let r = d.rows["desk"] { click(r) }
         check("desk_all_projects_row", wait(3) { d.scope == nil } && columnRows(d) == before)

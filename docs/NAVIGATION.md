@@ -124,3 +124,15 @@ Projects) works at every commit.
    above redirect. Checks: the redirects on both.
 
 The existing checks follow the map as each step moves a page.
+
+## Where it stands
+
+- Step 1 done: the Mac's Desk home, sidebar and Open on (`sidetest --screen home`).
+- Step 2 done: the project page on the Mac and the phone, chat first
+  (`hub/tools/projectpage-test.mjs`, `sidetest --screen home` pp_*,
+  `apps/phone/tools/project-web-check.mjs`). The phone reaches it by
+  `#/desk/project/<id>` until step 3 gives the Desk its strip of projects.
+- Steps 3 to 6 are next, in that order. The Desk on the phone still has its
+  Talk row and the old bottom bar (Desk, Projects, Ideas, Rules, Ship,
+  Pages) until step 3; the Mac's Ideas and Rules are their page files until
+  steps 4 and 5; Plans and Objectives keep their pages until step 6.
