@@ -2087,7 +2087,8 @@ final class DeskView: Box {
         if let d = askingDraft(x) {
             under = [yields(label(t("desk.draftingAsked", ["ago": DK.ago(d.askedAt)]), Fonts.pt(13, .medium), "work"))]
         } else {
-            under = [Icon("run", "work", size: 11), yields(label(nowWords(x), Fonts.pt(13, .medium), x.now.isEmpty ? "tx2" : "tx"))]
+            // Waiting on its background work: what each does, its list opening under the row (DeskBgWork.swift).
+            under = [Icon("run", "work", size: 11), x.nowBg.map { bgLine($0, x) } ?? yields(label(nowWords(x), Fonts.pt(13, .medium), x.now.isEmpty ? "tx2" : "tx"))]
             if let at = x.nowAt ?? x.since { under.append(DK.small(t("desk.forTime", ["time": DK.longAgo(at)]), "work", 12, .medium)) }
             if x.commits > 0 {
                 under += [DK.small("\u{00B7}", "tx3"), DK.small(t(x.commits == 1 ? "desk.oneCommitSince" : "desk.nCommitsSince", ["n": "\(x.commits)"]), "tx2", 12)]
@@ -2095,6 +2096,7 @@ final class DeskView: Box {
         }
         under.append(spring())
         var lines: [NSView?] = [top, hstack(under, spacing: 7, insets: NSEdgeInsets(top: 0, left: 24, bottom: 0, right: 0))]
+        if askingDraft(x) == nil, let list = bgList(x) { lines.append(vstack([list], insets: NSEdgeInsets(top: 0, left: 24, bottom: 0, right: 0))) }
         if let n = x.next {
             lines.append(hstack([Icon("ring-you", "you", size: 11), yields(label(t("desk.thenYou", ["next": n]), Fonts.pt(12), "you")), spring()], spacing: 6,
                                 insets: NSEdgeInsets(top: 0, left: 24, bottom: 0, right: 0)))
@@ -2467,7 +2469,8 @@ final class DeskView: Box {
         }
         // Now: what it does, for how long, and the command it runs under it.
         let at = x.nowAt ?? x.since
-        var nowBody: [NSView?] = [hstack([DK.live(8), DK.text(nowWords(x), 15, x.now.isEmpty ? "tx2" : "tx", .semibold)], spacing: 8)]
+        var nowBody: [NSView?] = [hstack([DK.live(8), x.nowBg.map { bgLine($0, x, size: 15, weight: .semibold, place: "panel:") } ?? DK.text(nowWords(x), 15, x.now.isEmpty ? "tx2" : "tx", .semibold)], spacing: 8)]
+        if let list = bgList(x, place: "panel:") { nowBody.append(list) }
         if let tool = x.nowTool { nowBody.append(hstack([Icon("shell", "tx3", size: 11), DK.text(tool, 12, "tx2")], spacing: 6)) }
         items.append(section(t("desk.now"), "work", right: at.map { DK.small(t("desk.forTime", ["time": DK.longAgo($0)]), "work", 11.5, .medium) }, nowBody))
         // Made so far: since the person asked.
@@ -2526,7 +2529,7 @@ final class DeskView: Box {
         var nowLine: [NSView?]
         switch x.group {
         case "moving":
-            nowLine = [Icon("run", "work", size: 11), yields(label(nowWords(x), Fonts.pt(13, .medium), x.now.isEmpty ? "tx2" : "tx"))]
+            nowLine = [Icon("run", "work", size: 11), x.nowBg.map { bgLine($0, x, place: "chat:") } ?? yields(label(nowWords(x), Fonts.pt(13, .medium), x.now.isEmpty ? "tx2" : "tx"))]
             if let at = x.nowAt ?? x.since { nowLine.append(DK.small(t("desk.forTime", ["time": DK.longAgo(at)]), "work", 12, .medium)) }
         case "back":
             nowLine = [fixedLabel(t("desk.backToYou"), Fonts.pt(12.5, .semibold), "you"), yields(label(t("desk.finishedTurn", ["ago": DK.ago(x.since)]), Fonts.pt(12.5), "tx2"))]
@@ -2562,7 +2565,7 @@ final class DeskView: Box {
         // answered there; once answered the chat has them as "You · on a card" (2026-11-30: "choice cards don't
         // appear inside chat, need to leave chat and find the card").
         let waiting = chatCalls(st, x)
-        let b = DK.card([hstack(head, spacing: 6), DK.panelTitle(x.projectName, x.title), hstack(nowLine, spacing: 7), tabsRow(x, context: true), sep, c.view]
+        let b = DK.card([hstack(head, spacing: 6), DK.panelTitle(x.projectName, x.title), hstack(nowLine, spacing: 7), working ? bgList(x, place: "chat:") : nil, tabsRow(x, context: true), sep, c.view]
                         + (waiting.isEmpty ? [] : [vstack(waiting, spacing: 10)]) + [sep2,
                          steering ?? vstack([say, hstack(under, spacing: 8)], spacing: 10)], spacing: 10, fill: "sheet", ring: "tx3", radius: 16, pad: 18)
         b.layer?.masksToBounds = false

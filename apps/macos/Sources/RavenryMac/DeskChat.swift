@@ -87,6 +87,17 @@ final class DeskChat: NSObject {
 
     deinit { timer?.invalidate() }
 
+    /// The background work's line and rows drawn in its bubble, by key (DeskBgWork.swift), for the self-test.
+    private(set) var bgPresses: [String: DeskPress] = [:]
+    /// A first reply written after this time (an agent's result) to scroll to, once.
+    private var scrollAfter: String?
+    /// Scrolled to the first reply written at or after `iso` (a background agent's result), else to the last one.
+    func showAfter(_ iso: String) {
+        scrollAfter = iso
+        firstScroll = .lastReply
+        if loaded { applyFirstScroll() }
+    }
+
     /// Open again (its panel opened once more): to the foot, or to the last reply.
     func reopen(lastReply: Bool) {
         firstScroll = lastReply ? .lastReply : .foot
@@ -316,7 +327,13 @@ final class DeskChat: NSObject {
 
     private func applyFirstScroll() {
         view.scroll.documentView?.layoutSubtreeIfNeeded()
-        if firstScroll == .lastReply, let id = lastReplyId, let r = box(of: id) {
+        // An agent's result asked for: the first reply written once it reported.
+        if let a = scrollAfter.flatMap({ When.date($0) }), let id = zip(items, DeskChat.ids(items)).first(where: { ($0.0["kind"] as? String) == "reply" && (When.date($0.0["at"] as? String) ?? .distantPast) >= a.addingTimeInterval(-1) })?.1, let r = box(of: id) {
+            scrollAfter = nil
+            view.scrollTo(r.minY - 4)
+            let clip = view.scroll.contentView
+            view.stick = clip.bounds.maxY >= (view.scroll.documentView?.frame.height ?? 0) - 24
+        } else if firstScroll == .lastReply, let id = lastReplyId, let r = box(of: id) {
             view.scrollTo(r.minY - 4)
             let clip = view.scroll.contentView
             view.stick = clip.bounds.maxY >= (view.scroll.documentView?.frame.height ?? 0) - 24
@@ -605,6 +622,18 @@ final class DeskChat: NSObject {
     private func liveRow(_ it: [String: Any]) -> NSView {
         let words = (it["text"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? t("desk.nowWorking")
         let at = it["at"] as? String
+        // Waiting on its background work (DeskBgWork.swift): what each does; pressed, the list opens in the chat.
+        if let bg = BgWork(it["bg"]) {
+            let k = "bubble:\(key)"
+            let line = BgWorkView.line(bg, key: k) { [weak self] in self?.log.append("bg \(BgWorkView.open.contains(k) ? "open" : "close")"); self?.render(force: true) }
+            bgPresses[line.key] = line
+            let r = hstack([DK.live(7), line, at.map { DK.small(t("desk.forTime", ["time": DK.longAgo($0)]), "work", 12, .medium) }, spring()], spacing: 7)
+            guard BgWorkView.open.contains(k) else { return r }
+            var got: [String: DeskPress] = [:]
+            let list = BgWorkView.list(bg, key: k, rows: &got) { [weak self] item in self?.log.append("bg result \(item.id)"); if let a = item.resultAt ?? item.endAt { self?.showAfter(a) } }
+            for (kk, p) in got { bgPresses[kk] = p }
+            return vstack([r, vstack([list], insets: NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 0))], spacing: 6)
+        }
         let r = hstack([DK.live(7), yields(label(words, Fonts.pt(13, .medium), "tx"), fill: false), at.map { DK.small(t("desk.forTime", ["time": DK.longAgo($0)]), "work", 12, .medium) }, spring()], spacing: 7)
         r.setAccessibilityElement(true)
         r.setAccessibilityLabel(words)

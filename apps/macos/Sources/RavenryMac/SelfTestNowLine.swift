@@ -1,0 +1,83 @@
+// --screen nowline (scripts/sidetest.mjs, the home screen's board): a session waiting on the agents it started in the
+// background (2026-12-01: its Now line said only "Waiting for 5 background agents to finish", "this bring no useful
+// info"). chord-lab's working row is drawn with the background work the hub reads from a transcript
+// (hub/server/nowline.mjs bgOf, its shape in hub/tools/fixtures/bg-agents.mjs): five agents, one finished with its
+// report, one stopped, one waiting on its own work, two running.
+//
+// - Its Desk row says what they do and how far along: "2 of 5 agents done ·" and the names of the ones at work, cut by
+//   whole names to the row's room ("+N" for the rest), never the count alone.
+// - A press on that line opens the list in the row itself (no pop-up, the chat not opened): each one's words with
+//   "running for N min", "waiting on its own work", "stopped", "done N min ago" and Result; a press again closes it.
+// - Narrow, the line says fewer names, never only the count.
+// - The session's chat panel says the same line at its head and opens the same list there.
+
+import AppKit
+
+extension SelfTestBoard {
+    func screenNowLine() {
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        size(1440, 900)
+        let d = board.desk
+        let hub = board.hub
+        check("nowline_state", wait(20) { hub.state?.deskSessions.contains { $0.project == "chord-lab" && $0.group == "moving" } == true }, "\(hub.state?.deskSessions.map { "\($0.project):\($0.group)" } ?? [])")
+        _ = wait(5) { self.board.deskShown && !d.isHidden }
+        guard let chord = hub.state?.deskSessions.first(where: { $0.project == "chord-lab" })?.key else { return }
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let ago = { (m: Double) in f.string(from: Date().addingTimeInterval(-m * 60)) }
+        let item = { (id: String, what: String, state: String, at: Double, end: Double?) -> [String: Any] in
+            ["id": id, "what": what, "state": state, "at": ago(at), "endAt": end.map { ago($0) } ?? NSNull(), "resultAt": state == "done" ? ago(end ?? 0) : NSNull()]
+        }
+        let names = ["Make the chat feel instant", "Desk-first full gap sweep", "Build notifications A in place"]
+        let bg: [String: Any] = [
+            "kind": "agent", "running": 3, "done": 2, "total": 5, "head": "2 of 5 agents done · ", "short": "2 of 5 done · ", "names": names,
+            "items": [item("toolu_bg_5", names[0], "running", 9, nil), item("toolu_bg_4", names[1], "running", 22, nil), item("toolu_bg_3", names[2], "waiting", 30, nil),
+                      item("toolu_bg_2", "Pictures: notifications in the design", "stopped", 38, 20), item("toolu_bg_1", "Fix image paste on the Mac", "done", 41, 12)],
+        ]
+        let line = "2 of 5 agents done · " + names.joined(separator: ", ")
+        d.pinned = deskWithRow(hub.state, chord, ["now": line, "nowFrom": "bg", "nowAt": ago(6), "nowSince": ago(6), "nowBg": bg, "nowTool": NSNull(), "next": NSNull()])
+        settle(0.6)
+        let shownLine = { () -> String in
+            guard let p = d.rows["bg:\(chord)"] else { return "" }
+            return self.textFields(p).first { $0 is BgFitLabel }?.stringValue ?? ""
+        }
+        check("nowline_row_says_what_they_do", wait(3) { shownLine().hasPrefix("2 of 5 agents done · Make the chat feel instant") }, shownLine())
+        check("nowline_row_never_the_count_alone", !shownLine().contains("background agents") && names.contains { shownLine().contains($0) }, shownLine())
+        if let p = d.rows["bg:\(chord)"] { p.scrollToVisible(p.bounds) }
+        settle(0.3)
+        picture("nowline-mac-row-1440.png")
+        // A press on the line: the list in the row, the chat not opened.
+        if let p = d.rows["bg:\(chord)"] { click(p) }
+        let listed = wait(3) { d.rows["bgResult:\(chord):toolu_bg_1"] != nil }
+        check("nowline_press_opens_the_list_in_place", listed && BgWorkView.open.contains(chord) && d.chat == nil
+              && ["Make the chat feel instant", "Desk-first full gap sweep", "Build notifications A in place", "Pictures: notifications in the design", "Fix image paste on the Mac"].allSatisfy { w in self.findLabel(d.main) { $0 == w } },
+              "listed \(listed), chat \(d.chat?.key ?? "none"), log \(d.log.suffix(3))")
+        check("nowline_list_says_how_each_one_is_doing", findLabel(d.main) { $0.hasPrefix("running for ") } && findLabel(d.main) { $0.hasPrefix("waiting on its own work, ") }
+              && findLabel(d.main) { $0 == t("desk.bgStopped") } && findLabel(d.main) { $0.hasPrefix("done ") && $0.hasSuffix(" ago") } && findLabel(d.main) { $0 == t("desk.bgResult") })
+        if let p = d.rows["bgResult:\(chord):toolu_bg_1"] { p.scrollToVisible(p.bounds) }
+        settle(0.3)
+        picture("nowline-mac-row-list-1440.png")
+        if let p = d.rows["bg:\(chord)"] { click(p) }
+        check("nowline_press_again_closes_it", wait(3) { !BgWorkView.open.contains(chord) && !self.findLabel(d.main) { $0 == "Pictures: notifications in the design" } })
+        // Narrow: fewer names, never only the count.
+        size(980, 820)
+        settle(0.5)
+        let narrow = shownLine()
+        check("nowline_narrow_fewer_names", narrow.hasPrefix("2 of 5") && names.contains { narrow.contains($0) } && (narrow.contains(", +") || narrow == line), narrow)
+        picture("nowline-mac-row-980.png")
+        size(1440, 900)
+        settle(0.4)
+        // Its chat panel: the line at its head, its list there.
+        d.openChat(chord)
+        settle(0.8)
+        let head = d.rows["bg:chat:\(chord)"]
+        check("nowline_chat_head_says_it", head != nil && textFields(head ?? d).contains { $0 is BgFitLabel && $0.stringValue.hasPrefix("2 of 5") })
+        if let h = head { click(h) }
+        check("nowline_chat_head_opens_the_list", wait(3) { d.rows["bgResult:chat:\(chord):toolu_bg_1"] != nil })
+        settle(0.3)
+        picture("nowline-mac-chat-1440.png")
+        // Result on the finished one: its chat, at the reply after it reported.
+        if let r = d.rows["bgResult:chat:\(chord):toolu_bg_1"] { click(r) }
+        check("nowline_result_opens_the_chat", wait(3) { d.chat?.key == chord && d.log.contains { $0.hasPrefix("bg result \(chord) toolu_bg_1") } }, "\(d.log.suffix(3))")
+        d.pinned = nil
+    }
+}

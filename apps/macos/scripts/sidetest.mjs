@@ -567,7 +567,8 @@ if (SCREEN === 'programs') Object.assign(screenHub, { runtime: run, extra: [...(
 // garden-planner's session in a pane of this test's daemon, which the board follows.
 // --screen home (SelfTestHome.swift, docs/NAVIGATION.md): the same board, the window opening on the Desk (its
 // settings file says Open on: Desk) with the sidebar of the navigation picture A.
-const HOME = SCREEN === 'home';
+// --screen nowline (SelfTestNowLine.swift): the home screen's board, the Desk on launch.
+const HOME = SCREEN === 'home' || SCREEN === 'nowline';
 const DESK = SCREEN === 'desk' || HOME;
 if (HOME) { fs.mkdirSync(env.RAVENRY_DESKTOP_DATA, { recursive: true }); fs.writeFileSync(path.join(env.RAVENRY_DESKTOP_DATA, 'settings.json'), JSON.stringify({ version: 1, openOn: 'desk' })); }
 // Beside them, quiet projects (no work, no call): 32 projects in all, as a real hub holds.

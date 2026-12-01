@@ -259,7 +259,13 @@ extension DeskView {
             let l = wrap("", Fonts.pt(13.5), "tx"); l.text.attributedStringValue = a
             items.append(l)
         } else if let line = m["line"] as? String { items.append(DK.text(line, 13.5, "tx2")) }
-        if let now = m["now"] as? [String: Any] { items.append(nowWords(now["verb"] as? String ?? "", now["text"] as? String ?? "", color: "work")) }
+        if let now = m["now"] as? [String: Any] {
+            // Waiting on its background work (DeskBgWork.swift): what each does, its list opening in the card.
+            if let bg = BgWork(now["bg"]), let k = session {
+                items.append(ppBgLine(bg, key: "pp:\(k)"))
+                if let l = ppBgList(bg, key: "pp:\(k)", session: k) { items.append(l) }
+            } else { items.append(nowWords(now["verb"] as? String ?? "", now["text"] as? String ?? "", color: "work")) }
+        }
         var foot: [NSView?] = [DK.small(t("pp.nOfNProven", ["n": "\((m["proven"] as? NSNumber)?.intValue ?? 0)", "of": "\((m["total"] as? NSNumber)?.intValue ?? 0)"]), "tx3", 13), spring()]
         if let k = session {
             foot.append(link(t("pp.chat"), "ask", key: "pp:chat:\(id)") { [weak self] in self?.openChat(k) })
@@ -374,7 +380,9 @@ extension DeskView {
             line.setContentCompressionResistancePriority(.init(100), for: .horizontal)
             let chat = textButton(t("pp.chat"), "ask", key: "pp:schat:\(key)", small: true) { [weak self] in self?.openChat(key) }
             let term = textButton(t("pp.openInTerminal"), "shell", key: "pp:sterm:\(key)", small: true) { [weak self] in self?.log.append("pp terminal \(key)"); self?.host?.openSession(key) }
-            let r = hstack([DK.dot(color, 8), name, narrow ? nil : whoL, line, spring(), chat, term], spacing: 12)
+            // Waiting on its background work (DeskBgWork.swift): what each does, its list opening under the row.
+            let bg = BgWork(x["bg"])
+            let r = hstack([DK.dot(color, 8), name, narrow ? nil : whoL, bg.map { ppBgLine($0, key: "pps:\(key)", color: "work") } ?? line, spring(), chat, term], spacing: 12)
             r.alignment = .centerY
             let row = DeskPress(radius: 0)
             row.addSubview(r)
@@ -388,6 +396,7 @@ extension DeskView {
             rows["pp:session:\(key)"] = row
             items.append(rule())
             items.append(row)
+            if let bg, let l = ppBgList(bg, key: "pps:\(key)", session: key) { items.append(pad(l, 4, 18)) }
         }
         let card = boxed(vstack(items, spacing: 0), fill: "term-bg", ring: "sheet-ring", radius: 14, insets: NSEdgeInsetsZero)
         card.appearance = NSAppearance(named: .darkAqua)
