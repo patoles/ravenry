@@ -1525,10 +1525,11 @@ final class DeskView: Box {
     }
 
     /// The reply box D (DeskSayBox): the person's words kept by `key`, Enter (or the arrow) sends them through
-    /// `submit`; with no `submit`, no arrow (a note the rows send).
-    func sayBox(_ key: String, _ placeholder: String, submit: ((String) -> Void)?) -> NSView {
+    /// `submit`; with no `submit`, no arrow (a note the rows send). `arrow: false`: Return alone sends (a session
+    /// panel's reply box, its hint under it saying so).
+    func sayBox(_ key: String, _ placeholder: String, arrow: Bool = true, submit: ((String) -> Void)?) -> NSView {
         let f = DeskSayField(placeholder, value: drafts[key] ?? "")
-        let s: DeskSendButton? = submit == nil ? nil : DeskSendButton()
+        let s: DeskSendButton? = submit == nil || !arrow ? nil : DeskSendButton()
         let has = { (v: String) in !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         s?.has = has(f.stringValue)
         f.onChange = { [weak self, weak s] v in self?.drafts[key] = v; s?.has = has(v) }
@@ -2147,7 +2148,7 @@ final class DeskView: Box {
         }
         if x.ask != "dialog" || opts.isEmpty {
             let ph = placeholder ?? t(opts.isEmpty ? "desk.sayItInWords" : "desk.sayInWords")
-            out.append(field(key, ph) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) })
+            out.append(sayBox(key, ph, arrow: false) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) })
         }
         if isBusy { out.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         return out
@@ -2498,8 +2499,8 @@ final class DeskView: Box {
             under.append(hstack([Icon("close", "work", size: 10), stop], spacing: 4))
         }
         // A worker on cards mid-turn (the steer picture A): its line over the box, Steer, Stop beside it.
-        items.append(steerBox(x) ?? vstack([field(key, t("desk.sayToSession")) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) },
-                                             hstack(under, spacing: 8)], spacing: 6))
+        items.append(steerBox(x) ?? vstack([sayBox(key, t("desk.sayToSession"), arrow: false) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) },
+                                             hstack(under, spacing: 8)], spacing: 10))
         // Its done-when, as for any session.
         items.append(DK.caps(t("desk.doneWhen")))
         items.append(DK.text(t("desk.sessionNoDoneWhen"), 12.5, "tx3"))
@@ -2546,7 +2547,8 @@ final class DeskView: Box {
             buttons["stop:\(x.key)"] = stop
             under.append(hstack([Icon("close", "work", size: 10), stop], spacing: 4))
         }
-        let say = field(key, t("desk.sayToSession")) { [weak self] s in
+        // The Desk's card box (DeskSayBox, no ring on focus), Return sends (2026-12-01: "the padding seems off").
+        let say = sayBox(key, t("desk.sayToSession"), arrow: false) { [weak self] s in
             let text = String(s.prefix(8000))
             self?.chat?.sent(text)
             self?.reply(x, ["text": text], said: s, key: key) { [weak self] ok in if !ok { self?.chat?.unsent(text) } }
@@ -2562,7 +2564,7 @@ final class DeskView: Box {
         let waiting = chatCalls(st, x)
         let b = DK.card([hstack(head, spacing: 6), DK.panelTitle(x.projectName, x.title), hstack(nowLine, spacing: 7), tabsRow(x, context: true), sep, c.view]
                         + (waiting.isEmpty ? [] : [vstack(waiting, spacing: 10)]) + [sep2,
-                         steering ?? vstack([say, hstack(under, spacing: 8)], spacing: 6)], spacing: 10, fill: "sheet", ring: "tx3", radius: 16, pad: 18)
+                         steering ?? vstack([say, hstack(under, spacing: 8)], spacing: 10)], spacing: 10, fill: "sheet", ring: "tx3", radius: 16, pad: 18)
         b.layer?.masksToBounds = false
         b.layer?.shadowColor = NSColor.black.cgColor
         b.layer?.shadowOpacity = 0.45
@@ -2703,14 +2705,14 @@ final class DeskView: Box {
             }.sizedText(12.5)
             buttons["replyShow:\(x.key)"] = more
             items.append(hstack([fixedLabel(t("desk.backToYou"), Fonts.pt(12.5, .semibold), "you"), yields(label(t("desk.replyOnCard", ["ago": DK.ago(x.since)]), Fonts.pt(12.5), "tx2")), spring(), more], spacing: 6))
-            items.append(field(key, t("desk.sayWhatsNext")) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) })
+            items.append(sayBox(key, t("desk.sayWhatsNext"), arrow: false) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) })
             if isBusy { items.append(DK.small(t("desk.sending"), "tx3", 12)) }
         } else {
             let well = DeskWell(DocView(x.reply ?? "", dir: NSHomeDirectory(), canTick: false, size: 13, outline: false), note: x.replyCut ? t("desk.replyCutNote") : nil)
             detailReply = well
             items += [hstack([fixedLabel(t("desk.backToYou"), Fonts.pt(12.5, .semibold), "you"), yields(label(t("desk.finishedTurnReply", ["ago": DK.ago(x.since)]), Fonts.pt(12.5), "tx2")), spring()], spacing: 6),
                       well,
-                      field(key, t("desk.sayWhatsNext")) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) },
+                      sayBox(key, t("desk.sayWhatsNext"), arrow: false) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) },
                       hstack([DK.small(isBusy ? t("desk.sending") : t("desk.returnSends"), "tx3", 12), spring(), chat.view], spacing: 8)]
         }
         items.append(doneWhenSection(x))

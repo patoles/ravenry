@@ -49,6 +49,7 @@ extension SelfTestBoard {
               && c.order.last == "live", c.order.suffix(3).joined(separator: " "))
         check("desk_chat_no_output", !findLabel(c.view) { $0.contains("[main ") } && !c.items.contains { ($0["text"] as? String ?? "").contains("[main ") })
         deskShot("desk-12-chat-latest.png")
+        deskChatFoot(d, chord, "desk")
 
         // A steps line opened: its one-line steps, and the way to Trace.
         let stepsId = id { $0["kind"] as? String == "steps" && ($0["agents"] as? NSNumber)?.intValue == 1 }
@@ -218,8 +219,48 @@ extension SelfTestBoard {
         d.rows["tabChat"]?.press()
         settle(0.3)
         check("desk_chat_tab_again_same_chat", d.panelTab == .chat && d.chat === c && c.view.window != nil && c.loaded)
+        // The same panel over its project's page: the same reply box.
+        if let proj = d.current?.deskSession(chord)?.project {
+            d.show(project: proj)
+            d.openChat(chord)
+            _ = wait(5) { d.chat?.loaded == true }
+            deskChatFoot(d, chord, "project")
+            d.show(project: nil)
+            d.select(session: chord)
+            settle(0.3)
+        } else { check("desk_chat_foot_project_found", false, "no project for \(chord)") }
         d.rows["tabOther"]?.press()
         settle(0.3)
+    }
+
+    /// The reply box at the chat panel's foot (2026-12-01, "the padding seems off"): the Desk's card box (DeskSayBox:
+    /// 46 high, radius 12, the well's fill, its words centred in it), its hint row 10 under it (the panel's spacing),
+    /// the panel's margin under that row as at its sides, and no ring while it has the keyboard. Pictures of the
+    /// window unfocused and focused.
+    func deskChatFoot(_ d: DeskView, _ key: String, _ name: String) {
+        window.makeFirstResponder(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
+        settle(0.3)
+        guard let p = chatPanel(d), let f = d.fields["say:\(key)"] else { check("desk_chat_foot_\(name)", false, "no panel or field"); return }
+        let box = f.superview as? Box
+        let hint = (box?.superview as? NSStackView)?.arrangedSubviews.last
+        func r(_ v: NSView?) -> NSRect { v.map { $0.convert($0.bounds, to: nil) } ?? .zero }
+        let pr = r(p), br = r(box), hr = r(hint), fr = r(f)
+        let left = br.minX - pr.minX, right = pr.maxX - br.maxX, bottom = hr.minY - pr.minY, gap = br.minY - hr.maxY
+        let words = "left \(left) right \(right) bottom \(bottom) box-to-hint \(gap) box \(br.width)x\(br.height) radius \(box?.radius ?? -1) fill \(box?.fill ?? "none") field \(fr.height) centred \(fr.midY - br.midY) panel \(pr) hint \(hr)"
+        check("desk_chat_foot_margins_\(name)", hint != nil && abs(bottom - left) <= 1 && abs(left - right) <= 1 && abs(gap - 10) <= 1, words)
+        check("desk_chat_foot_box_\(name)", box is DeskSayBox && br.height >= 46 && box?.radius == 12 && box?.fill == "win" && abs(fr.midY - br.midY) <= 1, words)
+        deskShot("desk-12-chatfoot-\(name).png")
+        window.makeFirstResponder(f)
+        settle(0.4)
+        var ringed: [String] = []
+        var v: NSView? = f
+        while let s = v, s !== d { if let b = s as? Box, b.ring == "work" { ringed.append(String(describing: type(of: b))) }; v = s.superview }
+        check("desk_chat_foot_no_focus_ring_\(name)", f.currentEditor() != nil && ringed.isEmpty && f.focusRingType == .none && box?.ringsOnFocus == false,
+              "editing \(f.currentEditor() != nil) ringed \(ringed) fill \(box?.fill ?? "none")")
+        deskShot("desk-12-chatfoot-\(name)-focused.png")
+        window.makeFirstResponder(nil)
+        settle(0.2)
     }
 
     /// From reel-maker's panel on Chat (it answers what it gets): the message at once, then the transcript's copy.
