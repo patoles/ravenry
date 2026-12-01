@@ -306,8 +306,11 @@ extension SelfTestBoard {
         // Your calls also lists the checks a checker says only the person can prove (SelfTestDeskProofs.swift), which the
         // board's sidebar does not: its head counts the cards it shows.
         let nAsks = hub.state?.works.reduce(0) { $0 + $1.asks.count } ?? 0
-        check("desk_needs_you_count_is_the_boards", nWait >= 5 && hub.state?.deskCounts == hub.state?.counts && findLabel(d) { $0 == t(nWait == 1 ? "desk.oneWaits" : "desk.nWait", ["n": "\(nWait)"]) }
-              && d.rows["project:all"]?.accessibilityLabel() == "\(t("desk.allProjects")), \(nWait) wait" && findLabel(d.main) { $0 == "· \(nCards + nAsks)" } && nCards == nWait,
+        // The header and All projects say the calls Your calls shows (its cards and the checks by hand), the board's
+        // Needs you its sessions (the two agree on the cards).
+        let nShown = nCards + nAsks
+        check("desk_needs_you_count_is_the_boards", nWait >= 5 && hub.state?.deskCounts == hub.state?.counts && findLabel(d) { $0 == t(nShown == 1 ? "desk.oneWaits" : "desk.nWait", ["n": "\(nShown)"]) }
+              && d.rows["project:all"]?.accessibilityLabel() == "\(t("desk.allProjects")), \(nShown) wait" && findLabel(d.main) { $0 == "· \(nShown)" } && nCards == nWait,
               "sidebar \(hub.state?.counts ?? [:]) desk \(hub.state?.deskCounts ?? [:]) cards \(nCards) | \(d.rows["project:all"]?.accessibilityLabel() ?? "")")
         let nWorking = sideCount("work")
         check("desk_top_bar_working", nWorking >= 3 && findLabel(d) { $0 == t("desk.nWorking", ["n": "\(nWorking)"]) }, "\(nWorking)")

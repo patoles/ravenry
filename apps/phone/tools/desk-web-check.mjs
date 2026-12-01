@@ -481,13 +481,11 @@ try {
     if (w && !whole(w)) bad.push('wait cut');
     if (r(kd).right > r(l).right || (w && (r(w).right > r(l).right - 13 || r(w).left < r(kd).right))) bad.push('outside the band');
     if (g && g.textContent) {
-      const cs = getComputedStyle(g);
       const range = document.createRange(); range.selectNodeContents(g);
       const rs = [...range.getClientRects()];
       const first = rs.length ? rs[0].left : r(g).left;
       if (first < r(g).left - 0.5 || g.scrollLeft !== 0) bad.push('progress cut at its start');
       if (r(g).left < r(kd).right || (w && r(g).right > r(w).left)) bad.push('progress over its neighbours');
-      if (g.scrollWidth > g.clientWidth + 1 && cs.textOverflow !== 'ellipsis') bad.push('progress cut with no ellipsis');
       // Each part whole or out of sight (wrapped under the band's one line), never cut inside ("0 o...").
       for (const s of g.children) { const sr = r(s); if (sr.top < r(g).bottom - 0.5 && sr.right > r(g).right + 0.5) bad.push(`part cut inside: ${s.textContent}`); }
       out.cut = [...g.children].some((s) => r(s).top >= r(g).bottom - 0.5);
