@@ -17,7 +17,8 @@
 // - a turn that ends with no reply: the bubble goes;
 // - a reply written while the session still works (its turn ended with a
 //   background agent running): the reply at once, under his words, the
-//   bubble under it ("Waiting for 1 background agent to finish"); the
+//   bubble under it saying what the agent does ("Agent working: Photo
+//   button left, centring", never Claude Code's count alone); the
 //   reply stays when the agent is done and the bubble goes; its "working N"
 //   counts from when it began waiting (its turn's end, the agent started
 //   just before), not from his words 12 s before;
@@ -347,7 +348,7 @@ export async function chatChecks({ board, ctx, url, check, shot }) {
     const th = document.querySelector('#dk-ch [data-ch-think]');
     return { me: all.indexOf(me), reply: all.indexOf(rep), think: all.indexOf(th), n: all.length, thinkText: th ? th.querySelector('.ch-tx').textContent : null };
   }, { ask: ASK4, reply: REPLY4 });
-  const o4 = await until(async () => { const o = await order(); return o.reply >= 0 && o.think >= 0 && o.thinkText === 'Waiting for 1 background agent to finish' ? o : null; }, 10000, 200);
+  const o4 = await until(async () => { const o = await order(); return o.reply >= 0 && o.think >= 0 && o.thinkText === `Agent working: ${AGENT}` ? o : null; }, 10000, 200);
   const o4s = o4 || await order();
   check('reply_while_working_shows_then_the_bubble', !!o4 && o4.me >= 0 && o4.me < o4.reply && o4.reply < o4.think && o4.think === o4.n - 1, JSON.stringify(o4s));
   await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));

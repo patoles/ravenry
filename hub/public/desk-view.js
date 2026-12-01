@@ -908,7 +908,11 @@ export function movingLine(x, o) {
   }
   const r = x.row;
   const right = [t('desk.forTime', { time: span(r.nowAt || r.since, o.now) || '' }), r.model && r.model.short].filter(Boolean).join(' · ');
-  return `<button class="dk-mv" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(r.title)}</span><span class="l3">${tagOf(t('desk.sessionTag'), 'dash')}<span class="now work">${esc(r.now || t('desk.nowWorking'))}</span></span>${nextWords(r.next) ? `<span class="l3 you">${esc(t('desk.thenYou', { next: nextWords(r.next) }))}</span>` : ''}</span></button>`;
+  // Waiting on its background work: what each does, the list opening under the row (bgLineHtml).
+  const bg = hasBg(r.nowBg) ? r.nowBg : null;
+  const now = bg ? bgLineHtml(bg, r.now, x.key, o, 'now work') : `<span class="now work">${esc(r.now || t('desk.nowWorking'))}</span>`;
+  const row = `<button class="dk-mv" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(r.title)}</span><span class="l3${bg ? ' bgl' : ''}">${tagOf(t('desk.sessionTag'), 'dash')}${now}</span>${nextWords(r.next) ? `<span class="l3 you">${esc(t('desk.thenYou', { next: nextWords(r.next) }))}</span>` : ''}</span></button>`;
+  return bg ? `<div class="dk-mvw dk-bgw">${row}${bgListHtml(bg, x.key, o)}</div>` : row;
 }
 
 /** A clock time in the phone's words: "14:12". */
@@ -986,7 +990,7 @@ export function chatHtml(items, o) {
       const bits = [t(it.count === 1 ? 'desk.chatStepOne' : 'desk.chatSteps', { n: it.count }), it.what, it.commits ? t(it.commits === 1 ? 'desk.chatOneCommit' : 'desk.chatCommits', { n: it.commits }) : null].filter(Boolean);
       out.push(`<div class="ch-st">› ${esc(bits.join(' · '))}</div>`);
     } else if (it.kind === 'reply') {
-      out.push(`<div class="ch-it" data-ch-reply="1"><div class="ch-meta">${esc(t('desk.chatThem'))} ${esc(clock(it.at))}</div><div class="bb md">${md(it.text)}${it.cut ? `<p class="ch-cut">${esc(t('desk.chatReplyCut'))}</p>` : ''}</div></div>`);
+      out.push(`<div class="ch-it" data-ch-reply="1"${it.at ? ` data-ch-at="${esc(it.at)}"` : ''}><div class="ch-meta">${esc(t('desk.chatThem'))} ${esc(clock(it.at))}</div><div class="bb md">${md(it.text)}${it.cut ? `<p class="ch-cut">${esc(t('desk.chatReplyCut'))}</p>` : ''}</div></div>`);
     } else if (it.kind === 'live') {
       out.push(thinkHtml({ text: it.text, tool: it.tool, since: ms(it.since) }, o));
     } else if (it.kind === 'earlier') {
@@ -1088,7 +1092,10 @@ export function thinkHtml(b, o) {
   const since = Number.isFinite(b.since) ? b.since : NaN;
   const text = String(b.text || '').trim();
   const tool = b.tool && String(b.tool).trim() !== text ? String(b.tool).trim() : '';
-  return `<div class="ch-it ch-think" data-ch-think="1" aria-live="polite"><div class="ch-meta">${esc(b.who || t('desk.chatThem'))} <span class="ch-wk"${Number.isFinite(since) ? ` data-ch-since="${since}"` : ''}>${esc(workedFor(Number.isFinite(since) ? now - since : 0, t))}</span></div><div class="bb"><div class="ch-tl"><span class="live"></span><span class="ch-tx">${esc(text || t('talk.thinking'))}</span></div>${tool ? `<div class="ch-tool">${esc(tool)}</div>` : ''}</div></div>`;
+  // Waiting on its background work: what each does, the list opening in the bubble (bgLineHtml).
+  const bg = hasBg(b.bg) && b.key ? b.bg : null;
+  const line = bg ? bgLineHtml(bg, text, b.key, o, 'ch-tx') : `<span class="ch-tx">${esc(text || t('talk.thinking'))}</span>`;
+  return `<div class="ch-it ch-think" data-ch-think="1" aria-live="polite"><div class="ch-meta">${esc(b.who || t('desk.chatThem'))} <span class="ch-wk"${Number.isFinite(since) ? ` data-ch-since="${since}"` : ''}>${esc(workedFor(Number.isFinite(since) ? now - since : 0, t))}</span></div><div class="bb"><div class="ch-tl"><span class="live"></span>${line}</div>${bg ? bgListHtml(bg, b.key, o) : ''}${tool ? `<div class="ch-tool">${esc(tool)}</div>` : ''}</div></div>`;
 }
 
 // ------------------------------------------------------------ Trace: what a session did
@@ -1383,7 +1390,10 @@ export function traceHtml(tr, o) {
   if (tr.reply && tr.reply.text) out.push(`<div class="tr-end"><div class="ch-meta">${esc([t('ptrace.lastReply'), tr.reply.at ? clock(tr.reply.at) : ''].filter(Boolean).join(' · '))}</div><div class="bb md">${md(tr.reply.text)}</div></div>`);
   const st = traceState(o.head, o);
   const nowLine = tr.running ? (tr.live ? t('ptrace.workingLine', { now: tr.live }) : t('ptrace.workingNow')) : st.line;
-  out.push(`<div class="tr-now"><span class="d ${tr.running ? 'work' : st.cls}"></span>${esc(nowLine || '')}</div>`);
+  // Waiting on its background work: what each does, the list opening under the line (bgLineHtml).
+  const bg = tr.running && hasBg(tr.liveBg) ? tr.liveBg : null;
+  if (bg) out.push(`<div class="tr-now"><span class="d work"></span>${bgLineHtml(bg, tr.live, tr.key, o)}</div>${bgListHtml(bg, tr.key, o)}`);
+  else out.push(`<div class="tr-now"><span class="d ${tr.running ? 'work' : st.cls}"></span>${esc(nowLine || '')}</div>`);
   // A worker on cards: Open in terminal in place of its Live screen (its pane is its log); Back to cards once taken over.
   const sw = tr.stream && tr.work ? tr.stream : null;
   const left = sw ? `<button class="dk-lk" data-dk="${sw.drive === 'terminal' ? 'handback' : 'takeover'}" data-dk-work="${esc(tr.work.id)}">${sw.drive === 'terminal' ? KI.cards : KI.term}${esc(t(sw.drive === 'terminal' ? 'desk.backToCards' : 'desk.openInTerminal'))}</button>`
@@ -1495,7 +1505,7 @@ function ppMoving(m, o) {
   // Chat first, as on the Mac: its chat, then its Trace, then Steer (its chat's box).
   const links = `${sk ? `<button class="dk-lk" data-dk="chat" data-dk-key="${esc(sk)}" data-pp-chat="${esc(m.id)}">${DI.chat}${esc(t('pp.chat'))}</button><a class="dk-lk" href="#/desk/trace/${esc(pid)}/${esc(sf)}">${TERM}${esc(t('desk.trace'))}</a><button class="dk-lk" data-dk="chat" data-dk-key="${esc(sk)}" data-pp-steer="${esc(m.id)}">${esc(t('pp.steer'))}</button>` : ''}`;
   const open = sk ? `data-dk="chat" data-dk-key="${esc(sk)}"` : `data-dk="pp-work" data-dk-key="${esc(m.id)}"`;
-  return `<article class="pp-mv" data-pp-work="${esc(m.id)}"><button class="pp-mv-b" ${open} aria-label="${esc(m.title)}"><span class="l1"><span class="d"></span><span class="tt">${esc(m.title)}</span></span>${meta ? `<span class="pp-meta">${esc(meta)}</span>` : ''}${ppBars(m.step, m.steps)}${step}${m.now ? nowHtml(m.now.verb, m.now.text) : ''}</button><span class="pp-ft"><span class="t3">${esc(t('pp.nOfNProven', { n: m.proven, of: m.total }))}</span><span class="sp"></span>${links}</span></article>`;
+  return `<article class="pp-mv" data-pp-work="${esc(m.id)}"><button class="pp-mv-b" ${open} aria-label="${esc(m.title)}"><span class="l1"><span class="d"></span><span class="tt">${esc(m.title)}</span></span>${meta ? `<span class="pp-meta">${esc(meta)}</span>` : ''}${ppBars(m.step, m.steps)}${step}${m.now ? (hasBg(m.now.bg) && m.session ? `<span class="pp-now work">${bgLineHtml(m.now.bg, m.now.text, m.session, o)}</span>` : nowHtml(m.now.verb, m.now.text)) : ''}</button>${m.now && hasBg(m.now.bg) && m.session ? bgListHtml(m.now.bg, m.session, o) : ''}<span class="pp-ft"><span class="t3">${esc(t('pp.nOfNProven', { n: m.proven, of: m.total }))}</span><span class="sp"></span>${links}</span></article>`;
 }
 
 function ppSession(x, o) {
@@ -1503,7 +1513,7 @@ function ppSession(x, o) {
   const who = [x.assistant, x.idle ? t('pp.idleFor', { time: x.idle }) : x.model].filter(Boolean).join(' · ');
   const vc = x.verb === 'Asks' ? 'you' : x.verb === 'Said' ? 'tx' : 'work';
   const [pid, sf] = [x.key.slice(0, x.key.indexOf('/')), x.key.slice(x.key.indexOf('/') + 1)];
-  return `<div class="pp-ses" data-pp-session="${esc(x.key)}"><button class="pp-ses-b" data-dk="chat" data-dk-key="s:${esc(x.key)}" aria-label="${esc(`${x.name}, ${who}`)}"><span class="l1"><span class="d ${x.state === 'working' ? 'work' : x.state === 'you' ? 'you' : 'idle'}"></span><span class="nm">${esc(x.name)}</span><span class="who">${esc(who)}</span></span><span class="ln">${x.at ? `<span class="at">${esc(x.at.slice(0, 5))}</span> ` : ''}${x.verb ? `<b class="${vc}">${esc(x.verb)}</b> ` : ''}${esc(x.text || '')}</span></button><span class="pp-acts"><button class="pp-term pp-chat" data-dk="chat" data-dk-key="s:${esc(x.key)}" aria-label="${esc(t('pp.chatOf', { name: x.name }))}">${DI.chat}${esc(t('pp.chat'))}</button><a class="pp-term" href="#/desk/live/${esc(pid)}/${esc(sf)}" aria-label="${esc(t('pp.terminalOf', { name: x.name }))}">${TERM}${esc(t('pp.terminal'))}</a></span></div>`;
+  return `<div class="pp-ses" data-pp-session="${esc(x.key)}"><button class="pp-ses-b" data-dk="chat" data-dk-key="s:${esc(x.key)}" aria-label="${esc(`${x.name}, ${who}`)}"><span class="l1"><span class="d ${x.state === 'working' ? 'work' : x.state === 'you' ? 'you' : 'idle'}"></span><span class="nm">${esc(x.name)}</span><span class="who">${esc(who)}</span></span><span class="ln">${x.at ? `<span class="at">${esc(x.at.slice(0, 5))}</span> ` : ''}${hasBg(x.bg) ? bgLineHtml(x.bg, x.text, x.key, o) : `${x.verb ? `<b class="${vc}">${esc(x.verb)}</b> ` : ''}${esc(x.text || '')}`}</span></button><span class="pp-acts"><button class="pp-term pp-chat" data-dk="chat" data-dk-key="s:${esc(x.key)}" aria-label="${esc(t('pp.chatOf', { name: x.name }))}">${DI.chat}${esc(t('pp.chat'))}</button><a class="pp-term" href="#/desk/live/${esc(pid)}/${esc(sf)}" aria-label="${esc(t('pp.terminalOf', { name: x.name }))}">${TERM}${esc(t('pp.terminal'))}</a></span>${hasBg(x.bg) ? bgListHtml(x.bg, x.key, o) : ''}</div>`;
 }
 
 /** The page of the project `p` (the hub's), with its calls from the Desk's model `m`. */
@@ -1529,4 +1539,82 @@ export function projectPageHtml(m, p, o) {
   if (!calls.length && !(p.moving || []).length && !(p.sessions || []).length) out.push(`<p class="pp-empty">${esc(t('pp.nothingMoves'))}</p>`);
   out.push('</div>');
   return out.join('');
+}
+// ------------------------------------------------------------ background work
+//
+// A session waiting on the agents or commands it started in the background
+// (server/nowline.mjs bgOf, the row's `nowBg`, the chat's live item's `bg`,
+// Trace's `liveBg`, the project page's `bg`): its line says what they do and
+// how far along ("5 agents working: Fix image paste on the Mac, +4", "3 of 5
+// agents done · ..."), its words cut by whole names to the room (fitBg).
+// Pressed (or its chevron), the list opens in place under it: each one's
+// words, running for N min, done N min ago, stopped; a done one opens its
+// result in the chat (the session's reply after it reported).
+
+/** The lines whose list is open, by the session's key ("pid/sf"). */
+export const bgOpen = new Set();
+const BG_CHEV = svg('<path d="M6.5 8l3.5 3.5L13.5 8"/>', 12, ' stroke-width="2.2"');
+const bgKey = (k) => String(k || '').replace(/^s:/, '');
+/** Whether `bg` has something to say: at least one at work, named. */
+export const hasBg = (bg) => !!(bg && Array.isArray(bg.names) && bg.names.length && typeof bg.head === 'string');
+
+/** How one is doing, in words: "running for 12 min", "done 3 min ago", "stopped". */
+export function bgStatus(x, t, now = Date.now()) {
+  if (x.state === 'running') return now - ms(x.at) < 60000 ? t('desk.bgRunningNow') : t('desk.bgRunning', { time: span(x.at, now) || '' });
+  if (x.state === 'waiting') return t('desk.bgWaiting', { time: span(x.at, now) || '' });
+  if (x.state === 'done') return now - ms(x.endAt) < 60000 ? t('desk.bgDoneNow') : t('desk.bgDone', { time: span(x.endAt, now) || '' });
+  if (x.state === 'stopped') return t('desk.bgStopped');
+  if (x.state === 'failed') return t('desk.bgFailed');
+  return '';
+}
+
+/**
+ * The line (`text`, the hub's words) with its chevron, a button even inside a
+ * row's own button (the row opens its chat, the line its list). `cls`: the
+ * line's own class where it stands ("now work").
+ */
+export function bgLineHtml(bg, text, key, o, cls = '') {
+  const k = bgKey(key);
+  const open = bgOpen.has(k);
+  const fit = JSON.stringify({ head: bg.head, short: bg.short || bg.head, names: bg.names });
+  return `<span class="bg-line${open ? ' open' : ''}${cls ? ` ${cls}` : ''}" role="button" tabindex="0" data-dk="bg" data-dk-key="${esc(k)}" aria-expanded="${open}" title="${esc(o.t(open ? 'desk.bgHideA11y' : 'desk.bgShowA11y'))}"><span class="tx" data-bg-fit="${esc(fit)}">${esc(text || bg.head + bg.names.join(', '))}</span><span class="cv">${BG_CHEV}</span></span>`;
+}
+
+/** The list under the line, when open: the newest first, a done one a button to its result in the chat. */
+export function bgListHtml(bg, key, o) {
+  const k = bgKey(key);
+  if (!bgOpen.has(k)) return '';
+  const now = o.now || Date.now();
+  const rows = (bg.items || []).map((x) => {
+    const body = `<span class="d ${esc(x.state)}"></span><span class="w">${esc(x.what)}</span><span class="s">${esc(bgStatus(x, o.t, now))}</span>`;
+    if (x.state !== 'done') return `<div class="bg-it ${esc(x.state)}">${body}</div>`;
+    return `<button class="bg-it done" data-dk="bg-result" data-dk-key="${esc(k)}" data-dk-at="${esc(x.resultAt || x.endAt || '')}" aria-label="${esc(o.t('desk.bgResultA11y', { what: x.what }))}">${body}<span class="r">${esc(o.t('desk.bgResult'))}</span></button>`;
+  });
+  return `<div class="bg-list" data-bg-list="${esc(k)}">${rows.join('')}</div>`;
+}
+
+/**
+ * Each line's words cut by whole names to its room (two lines at most): its
+ * head, as many of the names as fit, then "+N" for the rest; short of room,
+ * the short head ("2 of 5 done · "); one name at the least (cut short by its
+ * ellipsis), never only the count. Run after the page is drawn.
+ */
+export function fitBg(root) {
+  const r = root || (typeof document !== 'undefined' ? document : null);
+  if (!r) return;
+  for (const el of r.querySelectorAll('[data-bg-fit]')) {
+    // Fitted at this width already (a redraw puts a new element in its place).
+    if (!el.clientWidth || el.dataset.bgW === String(el.clientWidth)) continue;
+    let f;
+    try { f = JSON.parse(el.dataset.bgFit); } catch { continue; }
+    const n = (f.names || []).length;
+    const tries = [];
+    for (const head of f.short && f.short !== f.head ? [f.head, f.short] : [f.head]) for (let k = n; k >= 1; k--) tries.push(head + f.names.slice(0, k).join(', ') + (k < n ? `, +${n - k}` : ''));
+    // The head's long form with one name before the short form with more: "2 of 5 agents done" says the most.
+    for (const s of tries) {
+      if (el.textContent !== s) el.textContent = s;
+      if (el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1) break;
+    }
+    el.dataset.bgW = String(el.clientWidth);
+  }
 }

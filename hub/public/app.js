@@ -6,6 +6,7 @@ import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gall
 import { fill, shown, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
 import { projectPageHtml, deskModel, deskHtml, callCard, chatKeyOf, chatHtml, chatPicksHtml, workedFor, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept, usageRowHtml, usageSheetHtml } from './desk-view.js';
 import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
+import { bgOpen, fitBg } from './desk-view.js';
 import { talkRowHtml, talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab } from './talk-view.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -3393,6 +3394,10 @@ function deskAct(a) {
   if (k === 'fold') { dk.opened.delete(key); dk.held.delete(key); deskRefold(); return; }
   if (k === 'one-desk') { closeDeskOne(); return; }
   if (k === 'chat') { openDeskChat(key, { last: a.dataset.dkLast === '1' }); return; }
+  // A session's background work (desk-view.js bgLineHtml): its list opened or closed in place; a done one's result in
+  // its chat, at the reply it wrote after that one reported.
+  if (k === 'bg') { if (bgOpen.has(key)) bgOpen.delete(key); else bgOpen.add(key); if (dk.chat) renderDeskChat(); if (dk.trace) renderDeskTrace(); render(); return; }
+  if (k === 'bg-result') { openDeskChat(key, { after: a.dataset.dkAt || null }); return; }
   // A project's page (docs/NAVIGATION.md): a call with no session alone, a piece of work with none its proofs, the brief, every Done.
   if (k === 'pp-call') { location.hash = `#/desk/${key}`; return; }
   if (k === 'pp-work') { location.hash = `#/desk/proof/${encodeURIComponent(key)}/0`; return; }
@@ -3698,7 +3703,7 @@ function renderDeskProject() {
   setHtml('dk', projectPageHtml(deskNow(), pr.page, { ...deskOpts(), doneAll: pr.doneAll }));
 }
 
-function openDeskChat(key, { last = false } = {}) {
+function openDeskChat(key, { last = false, after = null } = {}) {
   const k = key.startsWith('s:') ? key.slice(2) : key;
   const i = k.indexOf('/');
   const pid = k.slice(0, i), sf = k.slice(i + 1);
@@ -3708,7 +3713,7 @@ function openDeskChat(key, { last = false } = {}) {
   // Opened from a Trace or a Live screen: Back still lands where the Desk was.
   if (!dk.trace && !dk.live) dk.scrollY = window.scrollY;
   if (dk.trace || dk.live) { dk.trace = null; dk.live = null; history.replaceState(null, '', '#/desk'); }
-  dk.chat = { key: k, pid, sf, projectName: (row && row.projectName) || (p && p.name) || pid, title: (row && row.title) || (s && s.topic) || '', work: row ? row.work : null, trace: traceHref(pid, sf), older: [], items: [], before: null, loading: true, error: null, last, at: 0, fresh: true };
+  dk.chat = { key: k, pid, sf, projectName: (row && row.projectName) || (p && p.name) || pid, title: (row && row.title) || (s && s.topic) || '', work: row ? row.work : null, trace: traceHref(pid, sf), older: [], items: [], before: null, loading: true, error: null, last, after, at: 0, fresh: true };
   window.scrollTo(0, 0);
   render();
   loadDeskChat();
@@ -3801,7 +3806,10 @@ async function loadDeskChat({ older = false } = {}) {
     if (c.fresh) {
       c.fresh = false;
       const lastReply = c.last ? [...document.querySelectorAll('#dk-ch [data-ch-reply]')].pop() : null;
-      if (lastReply) deskScrollChat(lastReply); else window.scrollTo(0, document.documentElement.scrollHeight);
+      // Opened at an agent's result: the first reply written once it reported (desk-view.js bgListHtml).
+      const after = Date.parse(c.after || '');
+      const atAfter = Number.isFinite(after) ? [...document.querySelectorAll('#dk-ch [data-ch-reply][data-ch-at]')].find((el) => Date.parse(el.dataset.chAt) >= after - 1000) : null;
+      if (atAfter) deskScrollChat(atAfter); else if (lastReply) deskScrollChat(lastReply); else window.scrollTo(0, document.documentElement.scrollHeight);
     }
   });
 }
@@ -3843,10 +3851,10 @@ function chatRow(c) { return (((ui.snap && ui.snap.desk) || {}).sessions || []).
 function chatLive(c) {
   if (c.unread) {
     const r = chatRow(c);
-    return r && r.group === 'moving' ? { text: r.now || '', tool: r.nowTool || null, since: Date.parse(r.nowSince || r.nowAt || '') } : null;
+    return r && r.group === 'moving' ? { text: r.now || '', tool: r.nowTool || null, since: Date.parse(r.nowSince || r.nowAt || ''), bg: r.nowBg || null } : null;
   }
   const it = c.items.length ? c.items[c.items.length - 1] : null;
-  return it && it.kind === 'live' ? { text: it.text || '', tool: it.tool || null, since: Date.parse(it.since || '') } : null;
+  return it && it.kind === 'live' ? { text: it.text || '', tool: it.tool || null, since: Date.parse(it.since || ''), bg: it.bg || null } : null;
 }
 // After a read (`read`), or as the board changes: whether the bubble shown since Send can go.
 function settleChatWait(c, read) {
@@ -3864,7 +3872,7 @@ function chatThink(c) {
   const live = chatLive(c);
   const p = c.sf ? (project(c.pid) || { sessions: [] }).sessions.find((x) => x.surfaceId === c.sf) : null;
   const who = asShort(p && p.assistant);
-  if (live) return { who, text: live.text, tool: live.tool, since: Number.isFinite(live.since) ? live.since - (c.skew || 0) : c.wait ? c.wait.at : NaN };
+  if (live) return { who, text: live.text, tool: live.tool, since: Number.isFinite(live.since) ? live.since - (c.skew || 0) : c.wait ? c.wait.at : NaN, bg: live.bg || null, key: c.key };
   if (c.wait) return { who, text: '', tool: null, since: c.wait.at };
   return null;
 }
@@ -4386,7 +4394,7 @@ async function loadDeskTrace({ older = false } = {}) {
   const kept = tr.olderLoaded ? tr.calls.filter((c) => !ids.has(c.id) && (Date.parse(c.at || '') || 0) <= oldest) : [];
   tr.calls = [...kept, ...calls];
   if (!tr.olderLoaded) tr.before = j.before;
-  Object.assign(tr, { stream: j.stream || null, plan: j.plan || null, work: j.work || null, first: j.first || null, reply: j.reply || null, running: !!j.running, live: j.live || null, local: j.local !== false, machine: j.machine || null, title: j.title || tr.title, projectName: j.projectName || tr.projectName });
+  Object.assign(tr, { stream: j.stream || null, plan: j.plan || null, work: j.work || null, first: j.first || null, reply: j.reply || null, running: !!j.running, live: j.live || null, liveBg: j.liveBg || null, local: j.local !== false, machine: j.machine || null, title: j.title || tr.title, projectName: j.projectName || tr.projectName });
   tr.more = !!tr.before;
   // Like the chat: it opens at its newest call, and a refresh keeps the foot in view when the person was there.
   const follow = tr.fresh || deskAtFoot();
@@ -4672,6 +4680,18 @@ document.addEventListener('click', (e) => {
   if (a && !a.disabled) { deskAct(a); return; }
   if (!a) deskTextTap(e);
 });
+// Background work's lines fitted to their room by whole names (desk-view.js fitBg), whenever one is drawn or the
+// window changes; Enter or Space on one opens its list, as a press does.
+let bgFitQueued = false;
+const bgFitSoon = () => { if (bgFitQueued) return; bgFitQueued = true; requestAnimationFrame(() => { bgFitQueued = false; fitBg(document); }); };
+new MutationObserver((list) => {
+  if (list.some((m) => !(m.target.dataset && m.target.dataset.bgFit != null) && [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches('[data-bg-fit]') || n.querySelector('[data-bg-fit]'))))) bgFitSoon();
+}).observe(document.body, { childList: true, subtree: true });
+window.addEventListener('resize', () => { for (const el of document.querySelectorAll('[data-bg-fit]')) delete el.dataset.bgW; bgFitSoon(); });
+document.addEventListener('keydown', (e) => {
+  const b = (e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('[data-dk="bg"]');
+  if (b && e.target === b) { e.preventDefault(); e.stopPropagation(); deskAct(b); }
+}, true);
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.defaultPrevented) return;
   const h = e.target.closest && e.target.closest('#dk [data-dk-open]');

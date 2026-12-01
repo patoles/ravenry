@@ -2047,3 +2047,34 @@ body.iph-on{overflow:hidden}
 .pp-done-r.ready{border-radius:14px;background:var(--sheet);border:1px solid var(--sheet-ring)}
 .pp-all{padding:6px 16px 10px;border-top:1px solid var(--sep);width:100%}
 .pp-term:focus:not(:focus-visible){outline:none}
+
+/* Background work (desk-view.js bgLineHtml): the line that says what a session's agents do, its chevron, and the list
+   it opens in place: each one's words, how long or since when, a done one opening its result in the chat. */
+.bg-line{display:inline-flex;align-items:flex-end;gap:4px;min-width:0;max-width:100%;cursor:pointer;border-radius:6px;-webkit-tap-highlight-color:transparent}
+.bg-line .tx{min-width:0;flex:0 1 auto;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.bg-line .cv{flex:none;display:inline-flex;transition:transform .15s ease;opacity:.85}
+.bg-line.open .cv{transform:rotate(180deg)}
+.bg-line:focus-visible{outline:2px solid var(--work);outline-offset:2px}
+.dk-mv .l3.bgl{flex-wrap:nowrap}
+.dk-mv .l3.bgl .bg-line{flex:1 1 auto}
+.ch-think .ch-tl .bg-line{flex:1 1 auto;color:var(--tx)}
+.tr-now .bg-line{flex:1 1 auto;color:var(--tx)}
+.pp-ses .ln .bg-line,.pp-now .bg-line{color:var(--work)}
+.pp-ses .ln:has(.bg-line){display:flex;min-width:0}
+.bg-list{display:flex;flex-direction:column;gap:2px;margin:6px 0 2px;padding:6px 0;border-top:1px solid var(--sep, rgba(127,127,127,.25));min-width:0;flex:1 1 100%}
+.dk-bgw > .bg-list{margin:0 12px 6px 34px}
+.ch-think .bg-list{margin:8px 0 2px 15px}
+.bg-list .bg-it{all:unset;box-sizing:border-box;display:flex;align-items:baseline;gap:8px;padding:4px 2px;font-size:13px;line-height:1.35;color:var(--tx);min-width:0}
+.bg-list .bg-it .d{flex:none;width:7px;height:7px;border-radius:50%;background:var(--work);align-self:center;box-shadow:none}
+.bg-list .bg-it .d.waiting{background:transparent;border:1.5px solid var(--work);width:5px;height:5px}
+.bg-list .bg-it .d.done{background:var(--ok)}
+.bg-list .bg-it .d.stopped,.bg-list .bg-it .d.failed{background:var(--tx3)}
+.bg-list .bg-it .d.failed{background:var(--bad)}
+.bg-list .bg-it .w{flex:1 1 58%;min-width:0;overflow-wrap:anywhere}
+.bg-list .bg-it .s{flex:0 1 auto;max-width:42%;text-align:right;color:var(--tx2);font-size:12.5px}
+.bg-list .bg-it.running .s,.bg-list .bg-it.waiting .s{color:var(--work)}
+.bg-list .bg-it.done .s,.bg-list .bg-it.stopped .s,.bg-list .bg-it.failed .s{white-space:nowrap;max-width:none}
+.bg-list .bg-it.stopped .w,.bg-list .bg-it.failed .w{color:var(--tx2)}
+.bg-list button.bg-it{cursor:pointer;border-radius:6px;-webkit-tap-highlight-color:transparent}
+.bg-list button.bg-it .r{flex:none;color:var(--work);font-size:12.5px;font-weight:600}
+.bg-list button.bg-it:focus-visible{outline:2px solid var(--work)}
