@@ -3184,6 +3184,13 @@ function deskAct(a) {
   if (k === 'perm-session') { deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, approve: true, allow: 'session' }, S('pdesk.sentAllowedSession')); return; }
   if (k === 'perm-edit') { dk.editing.add(key); render(); const ta = document.querySelector(`#dk [data-dk-form="perm-edit"][data-dk-call="${CSS.escape(key)}"] textarea`); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } return; }
   if (k === 'perm-refuse') { deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, decline: true }, S('pdesk.sentRefused')); return; }
+  // A worker's failure call (docs/WORKERS.md section 8): one of its own answers. Open its terminal opens its Live
+  // screen as well (the work goes on there now).
+  if (k === 'call-act') {
+    const act = a.dataset.dkAct;
+    deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, act }, S('pdesk.sentCall', { what: a.dataset.dkSaid || act })).then((ok) => { if (ok && act === 'show' && c.cp.projectId && c.cp.surfaceId) openDeskLive(`${c.cp.projectId}/${c.cp.surfaceId}`); });
+    return;
+  }
   if (k === 'gate') { const o = (c.work.gate.choices || [])[n]; if (o != null) deskSend(key, '/api/works/answer', { id: c.work.id, choice: o }, S('pdesk.sent', { what: o })); return; }
   if (k === 'reply') {
     const o = (c.row.options || [])[n];

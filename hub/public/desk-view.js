@@ -397,7 +397,28 @@ const KI = {
   pencil: kic('<path d="M13.5 3.5l3 3L7 16H4v-3z"/>', 15, 1.9),
   term: kic('<path d="M4 6l4 4-4 4M10 14h6"/>', 14, 1.9),
   cards: kic('<rect x="3" y="4" width="14" height="12" rx="2"/><path d="M6.5 8.5h7M6.5 11.5h4"/>', 13, 1.8),
+  // A worker's failure calls (docs/WORKERS.md section 8): quiet (a clock), its limit (an hourglass), its sign-in (a
+  // key), moved to its terminal (out of its box), said once (an i), Stop (a square).
+  clock: kic('<circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.8 1.8"/>', 15, 1.8),
+  hourglass: kic('<path d="M5.5 3h9M5.5 17h9"/><path d="M6.5 3.5c0 3.5 7 3.5 7 6.5s-7 3-7 6.5M13.5 3.5c0 3.5-7 3.5-7 6.5s7 3 7 6.5"/>', 15, 1.8),
+  key: kic('<circle cx="7" cy="12.5" r="3.2"/><path d="M9.4 10.3L16 3.8M13.6 6.2l2 2M11.8 8l1.6 1.6"/>', 15, 1.8),
+  moved: kic('<path d="M11 4H4.5v11.5H16V9"/><path d="M10 10l6.5-6.5M12 3.5h4.5V8"/>', 15, 1.8),
+  info: kic('<circle cx="10" cy="10" r="7"/><path d="M10 9v4.5M10 6.5v.1"/>', 15, 1.9),
+  stop: kic('<rect x="5.5" y="5.5" width="9" height="9" rx="1.5"/>', 15, 1.9),
 };
+
+/** A failure call's {reset} as this phone says a time: "18:30", "tomorrow 09:00", "Fri 09:00". */
+export function resetTime(iso, t, now = Date.now()) {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return '';
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const n = new Date(now);
+  const gap = Math.round((day(d) - day(n)) / 86400000);
+  if (gap <= 0) return hm;
+  if (gap === 1) return t('desk.resetTomorrow', { time: hm });
+  return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${hm}`;
+}
 
 /** The kind of call, in a word, and its mark. */
 function kindOf(x) {
@@ -408,6 +429,8 @@ function kindOf(x) {
   if (x.type === 'cp' && (x.cp.kind === 'ask' || x.cp.kind === 'pick') && x.cp.question) return [null, x.cp.kind === 'pick' ? KI.pick : KI.ask, ((x.cp.words || {}).question || {}).lead || ''];
   // Its question that asks for a secret (Codex's isSecret): ravenry's secret card, led the same way.
   if (x.type === 'cp' && x.cp.kind === 'secret' && x.cp.question) return [null, KI.ask, ((x.cp.words || {}).question || {}).lead || ''];
+  // A failure call (docs/WORKERS.md section 8): its assistant leads too ("Claude Code is out of usage"), with its mark.
+  if (x.type === 'cp' && x.cp.kind === 'call') { const cw = (x.cp.words || {}).call || {}; return [null, KI[cw.mark] || KI.ask, cw.lead || '']; }
   if (x.type === 'cp') return ({ ask: ['pdesk.kindQuestion', KI.ask], pick: ['pdesk.kindPick', KI.pick], approve: ['pdesk.kindApprove', KI.approve] })[x.cp.kind] || ['pdesk.kindNeedsYou', KI.ask];
   if (x.type === 'gate') return ['pdesk.kindGate', KI.gate];
   if (x.type === 'calls') return x.row.ask === 'dialog' ? ['pdesk.kindDialog', KI.dialog] : ['pdesk.kindQuestion', KI.ask];
@@ -493,7 +516,8 @@ export function callCard(x, o) {
       const subs = qw.options || [];
       const step = [qw.step, qw.multi].filter(Boolean).join(' · ');
       body = `${step ? `<div class="dk-note h">${esc(step)}</div>` : ''}<div class="dk-q">${esc(q)}</div>${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), sub: (subs[k] && subs[k].sub) || '', busy })))}`;
-      say = field(x.key, qw.say || t('pdesk.sayInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
+      // Its own words only where it takes them (a question that takes only its options has no box).
+      if (cp.free_text !== false) say = field(x.key, qw.say || t('pdesk.sayInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
       const own = qw.own || {};
       foot = `<div class="dk-own">${KI.ask}<span><b>${esc(own.lead || '')}</b> ${esc(own.text || '')}</span></div>`;
     } else if (cp.kind === 'ask') {
@@ -505,6 +529,10 @@ export function callCard(x, o) {
       say = field(x.key, (w.permission || {}).reason || t('pdesk.sayInWords'), o, 'perm-refuse', ` data-dk-cp="${id}"`);
       const own = (w.permission || {}).own || {};
       foot = `<div class="dk-own">${KI.shield}<span><b>${esc(own.lead || '')}</b> ${esc(own.text || '')}</span></div>`;
+    } else if (cp.kind === 'call') {
+      body = callBody(x, cp, w.call || {}, o, busy);
+      const own = (w.call || {}).own;
+      foot = own ? `<div class="dk-own">${KI[(w.call || {}).mark] || KI.shield}<span><b>${esc(own.lead || '')}</b> ${esc(own.text || '')}</span></div>` : '';
     } else if (cp.kind === 'approve') {
       const runs = cp.cwd ? t('pdesk.runsIn', { folder: cp.cwd.replace(/^.*\/([^/]+\/[^/]+)$/, '…/$1') }) : '';
       body = `<div class="dk-q">${esc(cp.why || q)}</div><div class="g-cmd">${runs ? `<div class="dk-note h">${esc(runs)}</div>` : ''}<pre class="dk-cmd">${esc(cp.command || '')}</pre></div>${(w.warnings || []).map((x2) => `<div class="dk-warn">${esc(`${x2.label || ''} ${x2.text || ''}`.trim())}</div>`).join('')}
@@ -567,7 +595,7 @@ ${rows([row(`data-dk="draft-send" data-dk-key="${K}"`, t('desk.draftSend'), { ke
   }
   const chat = chatKeyOf(x);
   // A worker's request names who asks after the work: "Chord detection · Claude Code, Opus 5.5".
-  const own = x.type === 'cp' && (x.cp.kind === 'permission' || ((x.cp.kind === 'ask' || x.cp.kind === 'pick' || x.cp.kind === 'secret') && x.cp.question));
+  const own = x.type === 'cp' && (x.cp.kind === 'permission' || x.cp.kind === 'call' || ((x.cp.kind === 'ask' || x.cp.kind === 'pick' || x.cp.kind === 'secret') && x.cp.question));
   const who = own ? workerWho(x) : '';
   const ttl = [x.title, who].filter(Boolean).join(' · ');
   const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}</div>${ttl ? `<div class="dk-ttl">${esc(ttl)}</div>` : ''}</div></div>`;
@@ -578,9 +606,29 @@ ${rows([row(`data-dk="draft-send" data-dk-key="${K}"`, t('desk.draftSend'), { ke
 /** "Claude Code, Opus 5.5": the assistant of a worker's request and its model, as the piece of work names it. */
 function workerWho(x) {
   const pw = (x.cp.words || {}).permission || (x.cp.words || {}).question || {};
-  const name = String(pw.lead || '').replace(/ asks$/, '');
-  const m = (x.work && x.work.model && (x.work.model.name || x.work.model.short)) || ((x.cp.permission || x.cp.question) && (x.cp.permission || x.cp.question).model) || null;
+  // A failure call names its assistant by itself (its lead says what happened to it).
+  const name = x.cp.kind === 'call' ? assistantOf(x.cp) : String(pw.lead || '').replace(/ asks$/, '');
+  const m = (x.work && x.work.model && (x.work.model.name || x.work.model.short)) || ((x.cp.permission || x.cp.question || x.cp.call) && (x.cp.permission || x.cp.question || x.cp.call).model) || null;
   return [name, m].filter(Boolean).join(', ');
+}
+
+/** A failure call's assistant by its full name: its lead without what happened ("Claude Code is out of usage"). */
+const assistantOf = (cp) => String(((cp.words || {}).call || {}).lead || '').replace(/ (is |seems |moved |asks|needs ).*$/, '');
+
+/**
+ * A worker's failure call (docs/WORKERS.md section 8, in the permission
+ * picture A's shape): what happened, large; its own words (or what it last
+ * did) on the dark well under where they come from; its answers as rows,
+ * the first blue; {reset} as this phone says the time.
+ */
+function callBody(x, cp, cw, o, busy) {
+  const { t } = o;
+  const K = esc(x.key);
+  const id = esc(cp.id);
+  const reset = (s) => String(s || '').replace(/\{reset\}/g, cw.resetsAt ? resetTime(cw.resetsAt, t, o.now) : '');
+  const well = cw.command ? `<div class="g-cmd perm"><div class="dk-note h">${esc(cw.where || '')}</div><pre class="dk-cmd plain${cw.code ? '' : ' words'}">${esc(cw.command)}</pre></div>` : '';
+  const rowsOut = (cw.options || []).map((op) => row(`data-dk="call-act" data-dk-key="${K}" data-dk-cp="${id}" data-dk-act="${esc(op.act)}" data-dk-said="${esc(reset(op.said))}"`, reset(op.label), { key: KI[op.mark] || KI.chev, cls: op.look === 'pri' ? ' pri' : op.look === 'no' ? ' no' : ' amber', sub: reset(op.sub || ''), busy }));
+  return `<div class="dk-q">${esc(reset(cw.title || (cp.words && cp.words.head) || cp.title || ''))}</div>${well}${rows(rowsOut)}`;
 }
 
 /**
@@ -742,7 +790,10 @@ export function streamLine(w, o, { open }) {
   // What went wrong, said by its stream (a sign-in it lacks, a stop by itself), in place of its Now line.
   const nowHtml = cards && st.error ? `<span class="l3 serr">${esc(st.error)}</span>` : cards
     ? `<span class="l3 snow">${n.text ? `<span class="dot"></span><span class="nw">${n.verb && n.code ? `${esc(n.verb)} <code>${esc(n.code)}</code>` : esc(n.text)}</span>${secs != null && secs < 3600 ? `<span class="sec">${esc(secs < 60 ? `${secs} s` : `${Math.round(secs / 60)} min`)}</span>` : ''}` : `<span class="nw">${esc(t('desk.nowWorking'))}</span>`}</span>`
-    : `<span class="l3 took">${esc(t('desk.tookOver', { time: hhmm(st.since) }))}</span>`;
+    : st.signingIn ? `<span class="l3 took">${esc(t('desk.signingIn'))}</span>`
+      // Moved there because its stream changed (docs/WORKERS.md section 8): when, and why.
+      : st.moved ? `<span class="l3 took">${esc(t('desk.movedOver', { time: hhmm(st.moved.at), what: st.moved.what || '' }))}</span>`
+        : `<span class="l3 took">${esc(t('desk.tookOver', { time: hhmm(st.since) }))}</span>`;
   const busy = o.busy && o.busy.has(`stream:${w.id}`);
   // Open in terminal on a turn that moves stops it: asked first, in the Desk's own confirm (docs/WORKERS.md section 6).
   const asking = cards && o.confirm && o.confirm.has(`takeover:${w.id}`);
