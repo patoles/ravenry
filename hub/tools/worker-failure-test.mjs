@@ -93,7 +93,7 @@ const NEWER = { claude: '2.1.400', codex: '0.170.0', opencode: '1.20.0', antigra
   const f1 = cw({ type: 'fallback', version: '0.170.0', what: 'a request it calls item/tool/requestHumanReview' }, 'codex');
   check('fallback: "Codex moved to its terminal", Codex 0.170.0 changed how it talks to Ravenry, what it did not understand, Open its terminal, Try cards again, OK', f1.lead === 'Codex moved to its terminal' && f1.title === 'Codex 0.170.0 changed how it talks to Ravenry' && f1.options.map((o) => o.act).join() === 'show,cards,dismiss', JSON.stringify(f1));
   const u1 = cw({ type: 'untested', version: '1.6.0', tested: '1.5.20' }, 'antigravity');
-  check('untested: "Antigravity CLI is newer than Ravenry knows", runs on cards untested, the version tried, OK (not said again for it)', u1.lead === 'Antigravity CLI is newer than Ravenry knows' && u1.title === 'Antigravity CLI 1.6.0 runs on cards untested' && u1.command === 'Antigravity CLI 1.5.20' && u1.options[0].sub === 'Not said again for 1.6.0', JSON.stringify(u1));
+  check('untested: "Antigravity CLI is a newer version", runs on cards untested, the version tried, OK (not said again for it)', u1.lead === 'Antigravity CLI is a newer version' && u1.title === 'Antigravity CLI 1.6.0 runs on cards untested' && u1.command === 'Antigravity CLI 1.5.20' && u1.options[0].sub === 'Not said again for 1.6.0', JSON.stringify(u1));
   const after = wordsOf({ kind: 'call', state: 'answered', assistant: 'claude', title: 'x', call: { type: 'stuck' }, answer: { act: 'wait', at: '2026-12-01T10:00:00Z', by: 'phone' } }).after;
   check('a call answered says what was chosen', after.head === 'Waiting' && after.text === 'You chose it {where}.', JSON.stringify(after));
 }
@@ -180,7 +180,7 @@ async function failures(kind) {
   // ---- its version, not tried: said once, quietly
   const un = await openCall('untested');
   const uw = un && un.words && un.words.call;
-  check(`${kind}: ${NAME} ${NEWER[kind]} is a call on the Desk, once: newer than Ravenry knows, the version tried, OK, Run it in its terminal instead`, !!uw && uw.lead === `${NAME} is newer than Ravenry knows` && uw.title === `${NAME} ${NEWER[kind]} runs on cards untested` && uw.command === `${NAME} ${TESTED[kind].cli[0]}` && uw.options.map((o) => o.act).join() === 'dismiss,terminal' && un.workId === w0.id, JSON.stringify(un));
+  check(`${kind}: ${NAME} ${NEWER[kind]} is a call on the Desk, once: a newer version, the version tried, OK, Run it in its terminal instead`, !!uw && uw.lead === `${NAME} is a newer version` && uw.title === `${NAME} ${NEWER[kind]} runs on cards untested` && uw.command === `${NAME} ${TESTED[kind].cli[0]}` && uw.options.map((o) => o.act).join() === 'dismiss,terminal' && un.workId === w0.id, JSON.stringify(un));
   check(`${kind}: the untested note is never an alert`, !/alerts?: .*untested/i.test(B.log()) && new RegExp(`a call, untested \\(${NAME} ${NEWER[kind].replace(/\./g, '\\.')}\\)`).test(B.log()), B.log().slice(-600));
   const ua = await answer(un && un.id, { act: 'dismiss' });
   check(`${kind}: OK closes it, and the board keeps that it said it`, ua.status === 200 && ua.body.checkpoint.state === 'answered' && ua.body.checkpoint.words.after.head === 'Seen' && JSON.parse(fs.readFileSync(path.join(B.mc, 'workers', 'workers.json'), 'utf8')).told.includes(`${kind}@${NEWER[kind]}`), JSON.stringify(ua));

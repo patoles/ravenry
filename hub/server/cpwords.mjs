@@ -295,7 +295,7 @@ export function callWords(cp) {
         { act: 'dismiss', label: 'OK', sub: null, mark: 'check', look: 'no', said: 'Seen' },
       ],
       own: { lead: 'Nothing was lost.', text: 'It goes on in its own terminal until Ravenry understands it again.' } };
-    case 'untested': return { ...base, lead: `${name} is ${c.older ? 'older' : 'newer'} than Ravenry knows`, mark: 'info', title: `${name} ${c.version || ''} runs on cards untested`.replace(/\s+/g, ' '), where: 'Ravenry was tried on', command: `${name} ${c.tested || ''}`.trim(),
+    case 'untested': return { ...base, lead: `${name} is ${c.older ? 'an older' : 'a newer'} version`, mark: 'info', title: `${name} ${c.version || ''} runs on cards untested`.replace(/\s+/g, ' '), where: 'Ravenry was tried on', command: `${name} ${c.tested || ''}`.trim(),
       options: [
         { act: 'dismiss', label: 'OK', sub: c.version ? `Not said again for ${c.version}` : null, mark: 'check', look: 'pri', said: 'Seen' },
         { act: 'terminal', label: 'Run it in its terminal instead', sub: 'This work goes on there, on the same session', mark: 'term', look: '', said: 'Opened in its terminal' },

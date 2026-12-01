@@ -480,7 +480,12 @@ export function overlay(s) {
   // Moved to its terminal because its stream changed (docs/WORKERS.md section 8): why, for the terminal row's words.
   if (st.drive === 'terminal' && st.fallback) s.stream.moved = { at: st.fallback.at, what: st.fallback.what, version: st.fallback.version || null };
   // In its own sign-in, in its pane: its session lives on (no screen of its own to read there), the Desk says so.
-  if (st.drive === 'terminal' && st.signingIn) { s.stream.signingIn = true; s.live = true; }
+  if (st.drive === 'terminal' && st.signingIn) {
+    s.stream.signingIn = true;
+    s.live = true;
+    // It is not back to the person with its last words: it waits on its sign-in, which its row says.
+    s.st = { ...(s.st || {}), state: 'working', since: st.takeoverAt || null, reasons: ['its own sign-in runs in its pane'], source: 'stream' };
+  }
   if (st.drive !== 'cards') return s;
   s.live = true;
   // What it said went wrong (a sign-in it lacks, a stop by itself), for the Desk to say in place of its Now line.
