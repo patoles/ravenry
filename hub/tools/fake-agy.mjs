@@ -27,7 +27,18 @@
 //   - "ask me": ask_question (Which tests should run first? unit, e2e, and its Other); "ask me twice": two;
 //   - "tests slowly": run_command `npm test -- --watch=false` (asked), running FAKE_AGY_SLOW_MS (20 s) or until
 //     a cancel;
+//   - "hit the limit": its quota spent, as Antigravity CLI says it (its own pattern: RESOURCE_EXHAUSTED, "exhausted
+//     your capacity"): session/prompt answered with an error, "RESOURCE_EXHAUSTED: You have exhausted your capacity
+//     on this model. Your quota will reset after 2h0m0s."; every turn so until that reset has passed
+//     (FAKE_AGY_RESET_S, 7200);
+//   - FAKE_AGY_AUTH (a file) saying "out": session/new and session/prompt answered ACP's auth_required (-32000,
+//     "Authentication required"), until `agy acp --login` (below) writes "in" there;
+//   - "go quiet": its words begun, then nothing until a cancel;
+//   - "new protocol": a request no agy sent so far (session/request_review); "garble": six lines not JSON;
 //   - any other words: "Heard: <the words>."
+// FAKE_AGY_VERSION: its agentInfo.version (1.5.20); FAKE_AGY_PROTOCOL: the protocolVersion it answers (1).
+// Run as `acp --login`: its own Google sign-in in a terminal, its words as its binary has them; a line typed
+// writes "in" to FAKE_AGY_AUTH.
 // Run as `--conversation <id>` (its terminal on the same conversation): an Antigravity-like screen, each line
 // typed logged; /exit, Ctrl-C (SIGINT) or EOF quits.
 // For the test, in FAKE_AGY_LOG (one JSON line each): { mode, argv } at start, { got } for each message read,
@@ -45,14 +56,24 @@ const CWD = process.cwd();
 const HOME = process.env.FAKE_AGY_HOME || path.join(CWD, '.fake-agy');
 const log = (o) => { if (LOG) fs.appendFileSync(LOG, JSON.stringify({ at: new Date().toISOString(), pid: process.pid, ...o }) + '\n'); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ACP = argv[0] === 'acp';
-log({ mode: ACP ? 'acp' : 'tui', argv });
+const LOGIN = argv[0] === 'acp' && argv.includes('--login');
+const ACP = argv[0] === 'acp' && !LOGIN;
+log({ mode: LOGIN ? 'login' : ACP ? 'acp' : 'tui', argv });
+const AUTH = process.env.FAKE_AGY_AUTH || '';
+const signedOutNow = () => { if (!AUTH) return false; try { return fs.readFileSync(AUTH, 'utf8').trim() === 'out'; } catch { return false; } };
 fs.mkdirSync(path.join(HOME, 'conversations'), { recursive: true });
 const convFile = (id) => path.join(HOME, 'conversations', `${String(id).replace(/[^\w-]/g, '')}.json`);
 const loadConv = (id) => { try { return JSON.parse(fs.readFileSync(convFile(id), 'utf8')); } catch { return null; } };
 const saveConv = (c) => fs.writeFileSync(convFile(c.id), JSON.stringify(c));
 
-if (!ACP) {
+if (LOGIN) {
+  process.stdout.write('Authentication required. Please visit the URL to log in:\n\n  https://accounts.google.com/o/oauth2/auth?client=stand-in (ravenry test)\n\nWaiting for authentication (timeout 60s)... press Enter once you are signed in\n');
+  const rl = readline.createInterface({ input: process.stdin });
+  const quit = (ok) => { log({ login: ok ? 'done' : 'quit' }); if (ok && AUTH) fs.writeFileSync(AUTH, 'in'); process.stdout.write(ok ? 'Signed in.\n' : 'Sign-in cancelled.\n'); process.exit(ok ? 0 : 1); };
+  rl.on('line', () => quit(true));
+  rl.on('close', () => quit(false));
+  process.on('SIGINT', () => quit(false));
+} else if (!ACP) {
   const ci = Math.max(argv.indexOf('--conversation'), argv.indexOf('-r'), argv.indexOf('--resume'));
   const conv = ci >= 0 ? argv[ci + 1] : null;
   const got = [];
@@ -82,6 +103,7 @@ function acp() {
   let rid = 0;
   const request = (method, params) => { const id = String(++rid); send({ id, method, params }); return new Promise((r) => pending.set(id, { r, method, sessionId: params.sessionId })); };
   let elicit = false;
+  let limitUntil = 0; // its quota spent until then (ms)
   let conv = null; // { id, history: [{ user, said }], turns }
   let turn = null; // { id (the prompt's request id), steers, cancelled, done, sid }
   const usage = (n) => ({ inputTokens: 10529 + n, outputTokens: 25, cachedReadTokens: 0, cachedWriteTokens: 0, thoughtTokens: 23, totalTokens: 10554 + n });
@@ -131,6 +153,17 @@ function acp() {
   const you = (t) => (t.steers.length ? ` You said: ${t.steers.join(' ')}` : '');
 
   async function run(t, text) {
+    if (signedOutNow()) { t.done = true; send({ id: t.id, error: { code: -32000, message: 'Authentication required' } }); if (turn === t) turn = null; return; }
+    if (/hit the limit/i.test(text) || Date.now() < limitUntil) {
+      if (Date.now() >= limitUntil) limitUntil = Date.now() + Number(process.env.FAKE_AGY_RESET_S || 7200) * 1000;
+      const left = Math.max(0, Math.round((limitUntil - Date.now()) / 1000));
+      const message = `RESOURCE_EXHAUSTED: You have exhausted your capacity on this model. Your quota will reset after ${Math.floor(left / 3600)}h${Math.floor((left % 3600) / 60)}m${left % 60}s.`;
+      log({ limit: message });
+      t.done = true;
+      send({ id: t.id, error: { code: -32603, message } });
+      if (turn === t) turn = null;
+      return;
+    }
     conv.turns = (conv.turns || 0) + 1;
     conv.history.push({ user: text });
     update(conv.id, { sessionUpdate: 'usage_update', used: 10654, size: 1048576 });
@@ -172,6 +205,24 @@ function acp() {
       say(t, `You answered: ${['q1', 'q2'].filter((k) => props[k]).map(pick).join('; ')}.${you(t)}`);
       return end(t);
     }
+    if (/go quiet/i.test(text)) {
+      say(t, 'Looking at the chords first.');
+      while (!t.cancelled) await sleep(100);
+      log({ quiet: true, stopped: true });
+      return end(t, 'cancelled');
+    }
+    if (/new protocol/i.test(text)) {
+      const r = await request('session/request_review', { sessionId: conv.id, plan: 'Check the chords' });
+      log({ proto: 'session/request_review', answered: r.error ? 'error' : 'result' });
+      while (!t.cancelled) await sleep(100);
+      return end(t, 'cancelled');
+    }
+    if (/garble/i.test(text)) {
+      for (let i = 0; i < 6; i++) process.stdout.write(`<<chunk ${i} of a stream Ravenry does not know>>\n`);
+      log({ garbled: 6 });
+      while (!t.cancelled) await sleep(100);
+      return end(t, 'cancelled');
+    }
     if (/tests slowly/i.test(text)) {
       say(t, 'Running the tests.');
       const cmd = 'npm test -- --watch=false';
@@ -197,8 +248,9 @@ function acp() {
     switch (m.method) {
       case 'initialize':
         elicit = !!(p.clientCapabilities && p.clientCapabilities.elicitation);
-        return ok({ protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true, audio: false, embeddedContext: true }, sessionCapabilities: { resume: {}, close: {}, load: {}, list: {}, additionalDirectories: {} }, auth: { logout: {} } }, agentInfo: { name: 'Antigravity ACP Server', version: '1.5.20' }, authMethods: [{ id: 'oauth-personal', name: 'Log in with Google', description: 'Log in with your Google account' }] });
+        return ok({ protocolVersion: process.env.FAKE_AGY_PROTOCOL ? Number(process.env.FAKE_AGY_PROTOCOL) : 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true, audio: false, embeddedContext: true }, sessionCapabilities: { resume: {}, close: {}, load: {}, list: {}, additionalDirectories: {} }, auth: { logout: {} } }, agentInfo: { name: 'Antigravity ACP Server', version: process.env.FAKE_AGY_VERSION || '1.5.20' }, authMethods: [{ id: 'oauth-personal', name: 'Log in with Google', description: 'Log in with your Google account' }] });
       case 'session/new':
+        if (signedOutNow()) return err(-32000, 'Authentication required');
         conv = { id: crypto.randomUUID(), cwd: p.cwd || CWD, history: [], turns: 0 };
         saveConv(conv);
         return ok({ sessionId: conv.id, models, modes, configOptions });

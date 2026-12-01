@@ -43,7 +43,31 @@
 //     answered cancelled, the prompt answered stopReason cancelled;
 //   - session/close { sessionId } answers {}.
 
+import { ACP_PROTOCOL } from './workercompat.mjs';
+
 const one = (s, n = 200) => { const x = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1) + '…' : x; };
+
+/** Its quota spent, in its own words (Antigravity CLI's own pattern for it: RESOURCE_EXHAUSTED, quota, 429, ...). */
+export const QUOTA_RE = /RESOURCE_EXHAUSTED|quota|\b429\b|exhausted your capacity|rate.?limit|usage limit/i;
+/** Signed out, in its own words (ACP's auth_required, "Authentication required", "not signed in", "not logged in"). */
+export const AUTH_RE = /auth_required|authentication required|not signed in|not logged in|sign ?in again|log ?in again|unauthenticated|credentials/i;
+
+/**
+ * When its quota comes back, from its own words: "reset after 1h2m3s", "retry in 23.4s", "resets in 2 hours",
+ * as an ISO time from `now`; null when it does not say.
+ */
+export function resetFrom(text, now = Date.now()) {
+  const s = String(text || '');
+  const m = /(?:reset|retry|try again)\w*\s+(?:after|in)\s+((?:\d+(?:\.\d+)?\s*(?:h|hours?|m|min|minutes?|s|sec|seconds?)\s*)+)/i.exec(s);
+  if (!m) return null;
+  let ms = 0;
+  for (const x of m[1].matchAll(/(\d+(?:\.\d+)?)\s*(h|hours?|m|min|minutes?|s|sec|seconds?)/gi)) {
+    const n = Number(x[1]);
+    const u = x[2].toLowerCase();
+    ms += n * (u.startsWith('h') ? 3600000 : u.startsWith('m') ? 60000 : 1000);
+  }
+  return ms > 0 ? new Date(now + Math.round(ms)).toISOString() : null;
+}
 
 /** Each CLI on ACP: its words for the protocol and for its own terminal on a session. */
 export const ACP_CLIS = {
@@ -164,6 +188,8 @@ export function formQuestions(params = {}) {
  * send (a raw line to it), afterTurn, clearStopTimers, turnOver }.
  */
 export function acpTransport(rt, { cli = 'antigravity' } = {}) {
+  // What went wrong is said through the runner (step 6); a side without those (the replays) hears nothing of it.
+  rt = { beat() {}, badLine() {}, limitHit() {}, signedOut() {}, streamChanged() {}, turnEnded() {}, ...rt };
   const { st } = rt;
   const me = ACP_CLIS[cli] || ACP_CLIS.antigravity;
   let nextId = 1;
@@ -195,6 +221,8 @@ export function acpTransport(rt, { cli = 'antigravity' } = {}) {
     const r0 = init.result || {};
     caps = r0.agentCapabilities || {};
     st.version = (r0.agentInfo && r0.agentInfo.version) || st.version;
+    // The protocol it answered with: another version than the runner's moves the work to its terminal.
+    if (r0.protocolVersion !== ACP_PROTOCOL) { rt.streamChanged(`it speaks ACP version ${one(JSON.stringify(r0.protocolVersion ?? 'none'), 20)}, Ravenry speaks ${ACP_PROTOCOL}`); return; }
     let r = null;
     const canLoad = !!(caps.loadSession || (caps.sessionCapabilities && caps.sessionCapabilities.load));
     if (resume && st.session && canLoad) {
@@ -205,7 +233,7 @@ export function acpTransport(rt, { cli = 'antigravity' } = {}) {
     }
     if (!r) {
       r = await call('session/new', { cwd: st.cwd, mcpServers: [] });
-      if (r.error || !r.result || !r.result.sessionId) { fail(signInWords(r.error) || `${rt.NAME} could not start a session: ${(r.error && r.error.message) || 'no session'}`); return; }
+      if (r.error || !r.result || !r.result.sessionId) { trouble(r.error); fail(signInWords(r.error) || `${rt.NAME} could not start a session: ${(r.error && r.error.message) || 'no session'}`); return; }
       st.session = r.result.sessionId;
     }
     const res = r.result || {};
@@ -222,7 +250,14 @@ export function acpTransport(rt, { cli = 'antigravity' } = {}) {
   // Signed out: it says so, and its own terminal is where the person signs in (Ravenry never sees the login).
   function signInWords(err) {
     if (!err) return null;
-    return /auth|sign ?in|log ?in|credential/i.test(String(err.message || '')) ? `${rt.NAME} is not signed in. Open its terminal and sign in there.` : null;
+    return err.code === -32000 || AUTH_RE.test(String(err.message || '')) ? `${rt.NAME} is not signed in. Sign it in, in its own terminal.` : null;
+  }
+  // An error it answered with, as a call: its sign-in gone (ACP's auth_required, -32000), its quota spent.
+  function trouble(err) {
+    if (!err) return;
+    const m = String(err.message || '');
+    if (err.code === -32000 || AUTH_RE.test(m)) rt.signedOut(m || `${rt.NAME} is not signed in.`);
+    else if (QUOTA_RE.test(m)) rt.limitHit({ resetsAt: resetFrom(m), words: m });
   }
 
   function fail(why) {
@@ -244,6 +279,7 @@ export function acpTransport(rt, { cli = 'antigravity' } = {}) {
     if (r.error) {
       st.error = signInWords(r.error) || one(`${rt.NAME} did not take it: ${r.error.message || 'refused'}`, 300);
       rt.say('Error', st.error, rt.C.bad);
+      trouble(r.error);
     }
     if (prompts === 0) turnCompleted((r.result && r.result.stopReason) || (r.error ? 'error' : 'end_turn'));
   }
@@ -330,6 +366,7 @@ export function acpTransport(rt, { cli = 'antigravity' } = {}) {
     if (wasStopped) { rt.say('Stop', 'Stopped.', rt.C.dim); rt.journal({ k: 'stop' }); }
     rt.journal({ k: 'end', ok: !wasStopped && !error, ...(ms != null && ms >= 0 ? { ms } : {}), ...(error ? { error: one(error, 300) } : {}), ...(wasStopped ? { stopped: true } : {}) });
     if (error) { st.error = one(error, 300); if (reason !== 'error') rt.say('Error', st.error, rt.C.bad); } else st.error = null;
+    rt.turnEnded(!wasStopped && !error);
     if (st.said) st.now = { text: st.said.text.split(/(?<=[.!?])\s/)[0], verb: '', code: '', at: st.turnEndAt, rest: true };
     rt.note(`       Turn over${ms != null && ms >= 0 ? ` (${Math.round(ms / 1000)} s)` : ''}. Waiting for you.`);
     rt.write();
@@ -342,8 +379,9 @@ export function acpTransport(rt, { cli = 'antigravity' } = {}) {
     if (e.method === 'session/request_permission') return permission(e);
     if (e.method === 'elicitation/create') return elicitation(e);
     // Its files and its terminals are its own (the client declared neither); anything else is answered with an
-    // error, so it never waits on it.
+    // error, so it never waits on it, and one the runner does not know at all moves the work to its terminal.
     replyError(e.id, `Ravenry does not handle ${e.method}.`);
+    if (!/^(fs|terminal)\//.test(String(e.method || ''))) rt.streamChanged(`a request it calls ${one(e.method, 80)}`);
   }
 
   function permission(e) {
@@ -465,6 +503,10 @@ export function acpTransport(rt, { cli = 'antigravity' } = {}) {
     respond: (r, result) => reply(r.rpc, result),
     answerPermission,
     answerQuestion,
+    // The words it is saying now, not whole yet (what a quiet turn last said).
+    partial: () => (text.trim() ? text : null),
+    // Its calls running now (a long command is not stuck).
+    running: () => [...calls.values()].filter((c) => !c.question && !c.done).length,
     // Stop: session/cancel; a request it has open is answered cancelled, as the protocol asks.
     interrupt: () => {
       if (!st.session) return;

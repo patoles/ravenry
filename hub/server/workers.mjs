@@ -49,6 +49,7 @@ import * as events from './events.mjs';
 import { callOf, sessionRulesOf } from './workerclaude.mjs';
 import { usageOf } from './workercodex.mjs';
 import { modelName } from './models.mjs';
+import { callWords, callActs } from './cpwords.mjs';
 
 export const DIR = path.join(RAVENRY_HOME, 'workers');
 const FILE = path.join(DIR, 'workers.json');
@@ -94,6 +95,8 @@ function load() {
   if (data) return data;
   try { data = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { data = null; }
   if (!data || !Array.isArray(data.workers)) data = { v: 1, workers: [] };
+  // The untested versions the board said once (`claude@2.1.333`), never said again.
+  if (!Array.isArray(data.told)) data.told = [];
   // What a start under way kept in memory never outlives the hub that started it.
   for (const w of data.workers) { delete w.reviving; delete w.waking; }
   return data;
@@ -228,7 +231,7 @@ export async function start({ work, project, projectName = null, title, cwd, pro
     fs.writeFileSync(promptFile, String(prompt || ''), { mode: 0o600 });
   } catch (e) { return { ok: false, status: 500, error: `Its folder could not be written: ${e.message}` }; }
   const command = [process.execPath, RUNNER, '--dir', dir, ...(session ? ['--session', session] : []), ...assistantArgs(rec), '--prompt', promptFile, '--', bin];
-  const made = await deps.openPane({ cwd, label: String(title || 'Worker').slice(0, 60), labels: labelsOf(rec), env, command });
+  const made = await deps.openPane({ cwd, label: String(title || 'Worker').slice(0, 60), labels: labelsOf(rec), env: withKnobs(env), command });
   if (!made || !made.ok) return { ok: false, status: 502, error: `Its pane did not open: ${(made && (made.err || made.error)) || 'no daemon'}` };
   rec.surfaceId = made.surfaceId;
   rec.pane = paneId(made.surfaceId);
@@ -251,6 +254,14 @@ function assistantArgs(rec) {
     if (m.fallback) out.push('--fallback', m.fallback);
   }
   return out;
+}
+
+// The runner's own timings, when the hub was started with them (the tests: a turn quiet for seconds, not minutes):
+// handed to its pane, whose environment is its daemon's.
+const KNOBS = ['RAVENRY_WORKER_STUCK_MS', 'RAVENRY_WORKER_GOON_GRACE_MS', 'RAVENRY_WORKER_STOP_MS'];
+function withKnobs(env) {
+  const k = Object.fromEntries(KNOBS.filter((x) => process.env[x]).map((x) => [x, process.env[x]]));
+  return Object.keys(k).length ? { ...(env || {}), ...k } : env;
 }
 
 const labelsOf = (rec) => ({ 'ravenry.role': 'worker', 'ravenry.work': String(rec.work).slice(0, 256), 'ravenry.session': rec.assistant || 'claude', 'ravenry.transport': 'stream', 'ravenry.worker': rec.id, ...(rec.project ? { 'ravenry.project': String(rec.project).slice(0, 256) } : {}) });
@@ -291,7 +302,7 @@ export async function revive(rec, { prompt = null, terminal = false, why = 'it h
     if (oldSurface) await deps.closePane(oldSurface).catch(() => null);
     // Until the new runner writes its own, its status says it starts (so a tick never takes the old one for a second death).
     try { const f = path.join(dir, 'status.json'); fs.writeFileSync(f + '.tmp', JSON.stringify({ v: 1, pid: null, state: 'starting', drive: terminal ? 'terminal' : 'cards', session: rec.session, sessionRules: allowed, cwd: rec.cwd, working: false, updatedAt: new Date().toISOString() }) + '\n', { mode: 0o600 }); fs.renameSync(f + '.tmp', f); } catch { /* the runner writes it */ }
-    const made = await deps.openPane({ cwd: rec.cwd, label: String(rec.title || 'Worker').slice(0, 60), labels: { ...labelsOf(rec), 'ravenry.transport': terminal ? 'pty' : 'stream' }, env: rec.path ? { PATH: rec.path } : null, command: [process.execPath, RUNNER, ...args, '--', bin] });
+    const made = await deps.openPane({ cwd: rec.cwd, label: String(rec.title || 'Worker').slice(0, 60), labels: { ...labelsOf(rec), 'ravenry.transport': terminal ? 'pty' : 'stream' }, env: withKnobs(rec.path ? { PATH: rec.path } : null), command: [process.execPath, RUNNER, ...args, '--', bin] });
     if (!made || !made.ok) return { ok: false, status: 502, error: `Its pane did not open: ${(made && (made.err || made.error)) || 'no daemon'}` };
     rec.surfaceId = made.surfaceId;
     rec.pane = paneId(made.surfaceId);
@@ -466,6 +477,10 @@ export function overlay(s) {
     // The line over the box (the steer picture A): "It is running npm test."
     ...(st.working || st.state === 'asking' ? { line: boxLine(st) } : {}) };
   if (!s.sessionId) s.sessionId = st.session || rec.session;
+  // Moved to its terminal because its stream changed (docs/WORKERS.md section 8): why, for the terminal row's words.
+  if (st.drive === 'terminal' && st.fallback) s.stream.moved = { at: st.fallback.at, what: st.fallback.what, version: st.fallback.version || null };
+  // In its own sign-in, in its pane: its session lives on (no screen of its own to read there), the Desk says so.
+  if (st.drive === 'terminal' && st.signingIn) { s.stream.signingIn = true; s.live = true; }
   if (st.drive !== 'cards') return s;
   s.live = true;
   // What it said went wrong (a sign-in it lacks, a stop by itself), for the Desk to say in place of its Now line.
@@ -657,6 +672,8 @@ export function questionCardOf(rec, st) {
       request: r.id, worker: rec.id, index: i, count: qs.length, header: q.header || null, multi: !!q.multi,
       options: q.options.map((o) => ({ label: o.label, ...(o.description ? { description: o.description } : {}) })),
       model: st.modelLabel || (st.model && modelName(st.model)) || st.model || null,
+      // Codex's MCP server that asks through it (mcpServer/elicitation/request).
+      ...(r.mcp && r.mcp.server ? { from: r.mcp.server } : {}),
     },
   };
 }
@@ -713,6 +730,8 @@ pre{margin:0;font:${previewFont(text)}px/1.25 ui-monospace,Menlo,monospace;white
 export function cardOf(rec, st) {
   const r = st.request;
   if (r.kind === 'question') return questionCardOf(rec, st);
+  // A request Ravenry cannot show (Codex's MCP form it cannot map): a call to answer it in its terminal, or decline.
+  if (r.kind === 'call') return callCard(rec, st, { type: 'mcp', at: r.at, key: r.id, request: r.id, ...(r.call || {}) });
   const k = callOf(r.tool, r.input, st.cwd || rec.cwd);
   const codex = r.transport === 'codex';
   // Codex, OpenCode, ACP: no Edit (each runs a command as it asked), "for this session" only where the request
@@ -747,9 +766,47 @@ export function cardOf(rec, st) {
   };
 }
 
+// ------------------------------------------------------------ its failure calls (docs/WORKERS.md section 8)
+
+/** A failure call's card (kind `call`, held by the hub): its words from cpwords callWords, its id from what and when. */
+function callCard(rec, st, { type, at, key = null, ...data }) {
+  const cp = {
+    id: cardId(rec.id, key || `call:${type}`, at), kind: 'call', state: 'open', title: '', pane: rec.pane, assistant: rec.assistant || 'claude',
+    created_at: at || new Date().toISOString(), cwd: st.cwd || rec.cwd || null,
+    call: { type, worker: rec.id, at, version: st.version || null, model: st.modelLabel || (st.model && modelName(st.model)) || st.model || null, ...data },
+  };
+  // Its title as the board, the sidebar and the alert say it: the call's own, its reset as a time left out.
+  cp.title = one(callWords(cp).title.replace(/ until \{reset\}/, '').replace(/\{reset\}/g, 'its reset'), 200);
+  return cp;
+}
+
+/** Whether the board said this untested version once already. */
+const toldOf = (assistant, version) => load().told.includes(`${assistant}@${version}`);
+
+/**
+ * The failure calls a worker's status asks for now (docs/WORKERS.md section 8, phase 3 step 6), each a card:
+ * a turn gone quiet (stuck), its plan's limit reached, its sign-in gone, its stream changed (it moved to its
+ * terminal), its version not tried (said once).
+ */
+export function troubleOf(rec, st) {
+  if (!rec || !st) return [];
+  const out = [];
+  const cards = st.drive === 'cards';
+  if (cards && st.stuck) out.push(callCard(rec, st, { type: 'stuck', at: st.stuck.at, since: st.stuck.since, mins: st.stuck.mins, waitMins: st.stuck.waitMins || null, last: st.stuck.last ? st.stuck.last.text : null }));
+  if (st.limitHit && !st.limitHit.chosen) out.push(callCard(rec, st, { type: 'limit', at: st.limitHit.at, resetsAt: st.limitHit.resetsAt || null, window: st.limitHit.window || null, words: st.limitHit.words || null, retrying: !!st.limitHit.retrying }));
+  if (st.signIn && !st.signIn.chosen && !st.signingIn) out.push(callCard(rec, st, { type: 'signin', at: st.signIn.at, words: st.signIn.words || null, command: st.signIn.command || null }));
+  if (st.drive === 'terminal' && st.fallback && !st.fallback.seen) out.push(callCard(rec, st, { type: 'fallback', at: st.fallback.at, what: st.fallback.what, version: st.fallback.version || st.version || null }));
+  const c = st.compat;
+  if (c && c.status === 'untested' && c.version && !toldOf(rec.assistant || 'claude', c.version)) out.push(callCard(rec, st, { type: 'untested', at: rec.startedAt, key: `call:untested:${c.version}`, version: c.version, tested: c.tested || null, older: c.newer === false }));
+  return out;
+}
+
+const WHY_OVER = { stuck: 'it is moving again', limit: 'its limit is over', signin: 'it is signed in again', fallback: 'it is back on cards', untested: 'it was said', mcp: 'it was answered or withdrawn in its terminal' };
+
 const asked = (verb) => String(verb || '').replace(/^Running\b/, 'Run').replace(/^Writing\b/, 'Write').replace(/^Editing\b/, 'Edit').replace(/^Reading\b/, 'Read').replace(/^Searching\b/, 'Search');
 
 const open = new Map(); // worker id -> the card id open for it
+const openCalls = new Map(); // worker id -> Map(card id -> its type), its failure calls open
 const told = new Set(); // `${worker} ${session} ${pane}` the board was told of
 
 /**
@@ -761,14 +818,45 @@ const told = new Set(); // `${worker} ${session} ${pane}` the board was told of
  */
 function tellBoard(rec, st) {
   const sid = st && st.session;
-  if (!sid || !rec.pane || told.has(`${rec.id} ${sid} ${rec.pane}`)) return;
+  // In its own sign-in (docs/WORKERS.md section 8) its process ended (its hooks said SessionEnd) and none of its
+  // own runs in the pane: the board is told again that the session is there, once per sign-in.
+  const again = st && st.signingIn ? ` signin ${st.takeoverAt || ''}` : '';
+  const key = `${rec.id} ${sid} ${rec.pane}${again}`;
+  if (!sid || !rec.pane || told.has(key)) return;
   const kind = rec.assistant || 'claude';
-  const ok = events.ingest({ at: rec.revivedAt || rec.startedAt || new Date().toISOString(), event: 'SessionStart', session_id: sid, assistant: kind, cwd: st.cwd || rec.cwd || undefined, terminal: 'ravenry', terminal_id: rec.pane, pane: rec.pane, source: 'worker', ...(st.model ? { model: st.model } : {}), ...(kind === 'codex' && st.rollout ? { transcript_path: st.rollout } : {}) });
-  if (ok) told.add(`${rec.id} ${sid} ${rec.pane}`);
+  const ok = events.ingest({ at: again ? new Date().toISOString() : rec.revivedAt || rec.startedAt || new Date().toISOString(), event: 'SessionStart', session_id: sid, assistant: kind, cwd: st.cwd || rec.cwd || undefined, terminal: 'ravenry', terminal_id: rec.pane, pane: rec.pane, source: 'worker', ...(st.model ? { model: st.model } : {}), ...(kind === 'codex' && st.rollout ? { transcript_path: st.rollout } : {}) });
+  if (ok) told.add(key);
 }
 let lastDrive = new Map(); // worker id -> drive seen last
 let lastTurn = new Map(); // worker id -> the end of its turn seen last ('' none yet)
 let cardsSeen = false;
+
+/** A worker's failure calls made to match `want` (cards), the others closed with `why` (or the type's own reason). */
+function syncCalls(rec, want, why = null) {
+  let changed = false;
+  const had = openCalls.get(rec.id) || new Map();
+  const ids = new Set(want.map((c) => c.id));
+  for (const [id, type] of had) {
+    if (ids.has(id)) continue;
+    const cp = checkpoints.get(id);
+    if (cp && cp.state === 'open') { checkpoints.takeHub({ ...cp, state: 'cancelled', reason: why || WHY_OVER[type] || 'it is over', closed_at: new Date().toISOString() }); changed = true; }
+    had.delete(id);
+  }
+  for (const c of want) {
+    const cur = checkpoints.get(c.id);
+    if (!cur || cur.state === 'lost') {
+      if (checkpoints.takeHub(c)) {
+        deps.log(`workers: "${rec.title}": a call, ${c.call.type}${c.call.type === 'untested' ? ` (${nameOf(rec)} ${c.call.version})` : ''}`);
+        // The untested note is said on the board, quietly: never an alert.
+        if (c.call.type !== 'untested') { try { deps.alert(checkpoints.get(c.id), rec); } catch (e) { console.error('workers: alert:', e.message); } }
+      }
+      changed = true;
+    }
+    if (!cur || cur.state === 'open' || cur.state === 'lost') had.set(c.id, c.call.type);
+  }
+  if (had.size) openCalls.set(rec.id, had); else openCalls.delete(rec.id);
+  return changed;
+}
 
 /** Each tick: every worker's status, its card opened or closed, its pane's label. */
 export async function poll() {
@@ -779,12 +867,14 @@ export async function poll() {
     cardsSeen = true;
     for (const cp of checkpoints.list()) {
       if (cp.daemon !== HELD_BY) continue;
-      const w = (cp.permission && cp.permission.worker) || (cp.question && cp.question.worker);
+      // A failure call (not a request's): kept with the worker's others.
+      if (cp.kind === 'call' && cp.call && cp.call.worker && !cp.call.request) { if (!openCalls.has(cp.call.worker)) openCalls.set(cp.call.worker, new Map()); openCalls.get(cp.call.worker).set(cp.id, cp.call.type); continue; }
+      const w = (cp.permission && cp.permission.worker) || (cp.question && cp.question.worker) || (cp.call && cp.call.worker);
       if (w) open.set(w, cp.id);
     }
   }
   for (const rec of ws) {
-    if (rec.endedAt && !open.has(rec.id)) continue;
+    if (rec.endedAt && !open.has(rec.id) && !openCalls.has(rec.id)) continue;
     const st = statusOf(rec);
     const up = alive(rec, st);
     // A Codex thread (an OpenCode session, an ACP conversation) is named by its assistant once started: kept, so a
@@ -837,6 +927,9 @@ export async function poll() {
       }
       if (!cur || cur.state === 'open' || cur.state === 'lost') open.set(rec.id, want.id);
     }
+    // Its failure calls: each one the status asks for is a card (alerted once, but the untested note), each one it
+    // no longer asks for is withdrawn with why.
+    if (syncCalls(rec, up ? troubleOf(rec, st) : [], up ? null : 'its worker stopped')) changed = true;
     // A turn on cards that ended (never one ended before the hub saw it): the hub's turn-end work (the hand-off at
     // the context line, docs/WORKERS.md section 7), as a Stop hook would do it in a terminal.
     if (up && st.drive === 'cards') {
@@ -872,6 +965,7 @@ export async function answer(params) {
   const cp = checkpoints.get(params.checkpoint);
   const fail = (code, message) => { const e = new Error(message); e.code = code; throw e; };
   if (cp && (cp.kind === 'ask' || cp.kind === 'pick' || cp.kind === 'secret') && cp.question) return answerQuestion(cp, params, fail);
+  if (cp && cp.kind === 'call' && cp.call) return answerCall(cp, params, fail);
   if (!cp || cp.kind !== 'permission' || !cp.permission) fail('not_found', 'No such card.');
   const rec = get(cp.permission.worker);
   const st = statusOf(rec);
@@ -928,6 +1022,41 @@ async function answerQuestion(cp, params, fail) {
   };
 }
 
+/**
+ * A person's answer to a failure call (`act`, one of its own answers): Stop, Wait, Open in terminal (and Open its
+ * terminal), Go on at its reset, Try again, Sign in in its terminal, Try cards again, Decline, OK. The card closes
+ * with what was chosen; the runner (or the hub, for the untested note) does it.
+ */
+async function answerCall(cp, params, fail) {
+  const c = cp.call;
+  const rec = get(c.worker);
+  const st = statusOf(rec);
+  const act = params.act;
+  if (!act || !callActs(cp).includes(act)) fail('bad_request', 'It has no such answer.');
+  if (!rec) fail('not_found', 'Its worker is gone.');
+  let r = { ok: true };
+  if (act === 'dismiss' && c.type === 'untested') {
+    const k = `${rec.assistant || 'claude'}@${c.version}`;
+    if (!load().told.includes(k)) { data.told = [...data.told, k].slice(-100); save(); }
+  } else if (!alive(rec, st) && act !== 'terminal' && act !== 'show' && act !== 'dismiss') fail('not_found', 'Its worker is not running.');
+  else if (c.request) {
+    // A request it holds open (Codex's MCP form): answered on it, then its terminal when asked.
+    if (!st.request || st.request.id !== c.request) fail('not_found', 'It was answered or withdrawn already.');
+    r = await ask(rec, { op: 'answer', request: c.request, act, by: params.by || null });
+  } else if (act === 'stop') r = await stop(rec, { by: params.by || null });
+  else if (act === 'terminal') r = await takeover(rec);
+  else if (act === 'cards') r = await handback(rec);
+  else if (act === 'wait' || act === 'goon' || act === 'retry' || act === 'signin') r = await ask(rec, { op: act });
+  else if (act === 'dismiss' || act === 'show') r = alive(rec, st) ? await ask(rec, { op: 'dismiss', type: c.type }) : { ok: true };
+  if (!r || !r.ok) fail(r && r.status === 409 ? 'not_found' : 'bad_request', (r && r.error) || 'Its worker did not take it.');
+  const at = new Date().toISOString();
+  const had = openCalls.get(rec.id);
+  if (had) had.delete(cp.id);
+  if (c.request) open.delete(rec.id);
+  deps.log(`workers: "${rec.title}": its ${c.type} call answered: ${act} (${params.by || 'someone'})`);
+  return { checkpoint: { ...cp, state: 'answered', closed_at: at, answer: { at, act, ...(params.by ? { by: params.by } : {}) } } };
+}
+
 // ------------------------------------------------------------ Open in terminal, Back to cards
 
 /** Open in terminal: the stream process ends, the real claude TUI runs in the same pane on the same session. */
@@ -955,4 +1084,4 @@ export async function handback(rec) {
 }
 
 /** For tests. */
-export function _reset() { data = null; statusCache.clear(); open.clear(); told.clear(); lastDrive = new Map(); lastTurn = new Map(); cardsSeen = false; }
+export function _reset() { data = null; statusCache.clear(); open.clear(); openCalls.clear(); told.clear(); lastDrive = new Map(); lastTurn = new Map(); cardsSeen = false; }

@@ -59,6 +59,7 @@ import { callOf as callWords, sessionRulesOf, printArgs, tuiArgs } from './worke
 import { codexTransport } from './workercodex.mjs';
 import { opencodeTransport } from './workeropencode.mjs';
 import { acpTransport, ACP_CLIS } from './workeracp.mjs';
+import { compatOf, untestedWords, schemaMethods, codexGaps } from './workercompat.mjs';
 
 const argv = process.argv.slice(2);
 const dash = argv.indexOf('--');
@@ -110,12 +111,16 @@ const st = {
   sessionRules: (() => { try { const a = JSON.parse(opts.allowed || '[]'); return Array.isArray(a) ? a.filter((x) => typeof x === 'string').slice(0, 50) : []; } catch { return []; } })(),
   limit: null, error: null, stoppedAt: null, steeredAt: null,
   takeoverAt: null, handbackAt: null, endedAt: null,
+  // What went wrong, for the hub's calls (docs/WORKERS.md section 8, phase 3 step 6): a turn gone quiet, its plan's
+  // limit reached, its sign-in gone, its stream changed (it moved to its terminal), its version not tried.
+  stuck: null, limitHit: null, signIn: null, fallback: null, compat: null, goOnAt: null, signingIn: false, turns: 0,
 };
 
 let writeAt = 0;
 function write() {
   st.updatedAt = new Date().toISOString();
   writeAt = Date.now();
+  if (st.version && st.version !== checkedVersion) setImmediate(checkVersion);
   if (!STATUS) return;
   try {
     const tmp = STATUS + '.tmp';
@@ -218,6 +223,9 @@ function startStream({ resume, prompt = null }) {
   st.request = null;
   write();
   if (tp) tp.reset();
+  badRun = 0;
+  errTail = '';
+  lastStart = { resume, prompt };
   child = spawn(BIN, tp ? tp.args(resume) : claudeArgs(resume), { stdio: ['pipe', 'pipe', 'pipe'], env: tp && tp.env ? tp.env(STREAM_ENV) : STREAM_ENV });
   st.child = child.pid || null;
   child.stdin.on('error', () => {});
@@ -233,12 +241,14 @@ function startStream({ resume, prompt = null }) {
       // A server's own words (OpenCode says where it listens): its transport's.
       if (tp && tp.onText && line[0] !== '{' && tp.onText(line)) continue;
       let e = null;
-      try { e = JSON.parse(line); } catch { note(one(line)); continue; }
+      try { e = JSON.parse(line); } catch { note(one(line)); badLine(); continue; }
+      badRun = 0;
+      beat();
       if (e && typeof e === 'object') { if (tp) tp.onMessage(e); else onEvent(e); }
     }
     write();
   });
-  child.stderr.on('data', (d) => { const s = one(d, 300); if (s) note(`! ${s}`); });
+  child.stderr.on('data', (d) => { errTail = (errTail + String(d)).slice(-2000); const s = one(d, 300); if (s) note(`! ${s}`); });
   const me = child;
   child.on('close', (code, sig) => {
     if (child !== me) return;
@@ -248,8 +258,11 @@ function startStream({ resume, prompt = null }) {
     calls.clear();
     if (tp) { tp.reset(); if (tp.gone) tp.gone(); }
     if (st.request) { st.request = null; }
-    if (takingOver) return; // the TUI comes next
+    if (takingOver || signing) return; // the TUI, or its own sign-in, comes next
     if (ending) return;
+    // Claude Code resumed a session that has nothing written yet (its first turn never ran: a sign-in it lacked):
+    // the same session again, started fresh.
+    if (!tp && lastStart && lastStart.resume && /No conversation found/i.test(errTail) && !freshTried) { freshTried = true; startStream({ resume: false, prompt: lastStart.prompt }); return; }
     // A Stop it did not honour (section 4): ended, and the session goes on in a new process.
     if (forced) { forced = false; const then = forcedSay; forcedSay = null; say('Stop', 'It did not stop, so Ravenry ended it; it goes on on the same session.', C.dim); startStream({ resume: true, prompt: then }); return; }
     // It ended by itself (a sign-in it lacks, a crash): the runner stays, says why on the Desk, and the next words sent
@@ -266,12 +279,14 @@ function startStream({ resume, prompt = null }) {
 }
 
 // Who sent a line Ravenry sent for the person, as its pane's log says it (the person's own words are "You").
-const SENT = { checker: 'the checker', handoff: 'the hand-off', plan: 'its plan', talk: 'Talk', review: 'a review', page: 'a page', filmstrip: 'a filmstrip', checks: 'the Desk' };
+const SENT = { checker: 'the checker', handoff: 'the hand-off', plan: 'its plan', talk: 'Talk', review: 'a review', page: 'a page', filmstrip: 'a filmstrip', checks: 'the Desk', limit: 'Ravenry, its limit reset', retry: 'Ravenry, trying again' };
 
 // The person's words (or Ravenry's line for them) as the next user message.
 // Said while a turn runs, they go into that turn (Steer): Claude Code reads them after the call it is on.
 function sayNow(text, by, { fresh = false } = {}) {
   const steer = !fresh && st.working && st.state !== 'starting';
+  // A turn of its own starts the stuck watch afresh; its words are what a sign-in or a reset sends again.
+  if (!steer) { lastTurnWords = String(text); lastEventAt = Date.now(); quietUntil = 0; }
   st.working = true;
   st.turnAt = st.turnAt && st.state === 'working' ? st.turnAt : new Date().toISOString();
   st.state = 'working';
@@ -303,12 +318,19 @@ function onEvent(e) {
     return;
   }
   if (e.type === 'system' && e.subtype === 'api_retry') { say('Retry', one(e.error || 'the API asked to wait'), C.bad); return; }
-  if (e.type === 'rate_limit_event' && e.rate_limit_info) { st.limit = e.rate_limit_info; return; }
+  if (e.type === 'rate_limit_event' && e.rate_limit_info) {
+    st.limit = e.rate_limit_info;
+    // Its plan's window refused the request (status rejected): its own reset time, kept for the words that follow.
+    if (e.rate_limit_info.status === 'rejected') limitSeen = { resetsAt: Number.isFinite(e.rate_limit_info.resetsAt) ? new Date(e.rate_limit_info.resetsAt * 1000).toISOString() : null, window: e.rate_limit_info.rateLimitType || null };
+    return;
+  }
   if (e.type === 'assistant' && e.message) {
     if (!st.working) { st.working = true; st.turnAt = new Date().toISOString(); }
     st.state = st.request ? 'asking' : 'working';
     // A message the CLI made itself (an error it says) names a model of its own ("<synthetic>"): not the worker's.
     if (e.message.model && !String(e.message.model).startsWith('<')) st.model = e.message.model;
+    // What it says went wrong (its message's `error`, or the words it makes itself): its plan's limit, its sign-in.
+    claudeTrouble(e);
     for (const c of e.message.content || []) {
       if (c.type === 'text' && c.text && c.text.trim()) {
         st.said = { text: one(c.text, 600), at: new Date().toISOString() };
@@ -378,9 +400,11 @@ function onEvent(e) {
       write();
       return;
     }
-    // A request this runner does not know: answered with an error, so the assistant never hangs on it.
+    // A request this runner does not know: answered with an error, so the assistant never hangs on it, and the work
+    // goes on in its terminal, where the person can answer it (docs/WORKERS.md section 8).
     if (r.subtype === 'interrupt' || r.subtype === 'cancel') return;
     send({ type: 'control_response', response: { subtype: 'error', request_id: e.request_id, error: `Ravenry does not handle ${r.subtype}.` } });
+    streamChanged(`a request it calls ${one(r.subtype, 80)}`);
     return;
   }
   // A request the assistant withdrew itself (a stop while it asked): its card closes.
@@ -400,6 +424,7 @@ function onEvent(e) {
     journal({ k: 'end', ok: !e.is_error, ...(typeof e.duration_ms === 'number' ? { ms: e.duration_ms } : {}), ...(e.is_error && e.subtype !== 'error_during_execution' ? { error: one(e.result || e.subtype, 300) } : {}), ...(e.subtype === 'error_during_execution' ? { stopped: true } : {}) });
     if (e.is_error && e.subtype !== 'error_during_execution') { st.error = one(e.result || e.subtype, 300); say('Error', st.error, C.bad); }
     else st.error = null;
+    turnEnded(!e.is_error);
     if (st.said) st.now = { text: st.said.text.split(/(?<=[.!?])\s/)[0], verb: '', code: '', at: st.turnEndAt, rest: true };
     note(`       Turn over${typeof e.duration_ms === 'number' ? ` (${Math.round(e.duration_ms / 1000)} s)` : ''}. Waiting for you.`);
     write();
@@ -421,6 +446,13 @@ function answerRequest(a) {
   const r = st.request;
   if (!r || !a || a.request !== r.id) return { ok: false, error: 'That request is not open any more.' };
   const by = a.by === 'phone' ? ', from the phone' : '';
+  // A request Ravenry cannot show as a card (Codex's MCP form it cannot map): declined, or answered in its terminal.
+  if (r.kind === 'call') {
+    if (!tp || !tp.answerCall) return { ok: false, error: 'It cannot be answered here.' };
+    const out = tp.answerCall(r, a, by);
+    if (out.ok && a.act === 'terminal') setImmediate(() => takeover());
+    return out;
+  }
   if (tp) return r.kind === 'question' ? tp.answerQuestion(r, a, by) : tp.answerPermission(r, a, by);
   if (r.kind === 'question') return answerQuestion(r, a, by);
   let response;
@@ -507,6 +539,274 @@ function stopTurn(then = null) {
   write();
 }
 
+// ------------------------------------------------------------ what went wrong (docs/WORKERS.md section 8, step 6)
+
+// A turn with no word for this long, no card open and no call running, is a call on the Desk: Stop, Wait, Open in
+// terminal. Claude Code's stream says a reply only once it is whole (a long file written comes as one message after
+// minutes), so it gets longer; the others say their words and their thoughts in pieces as they come.
+const STUCK_MS = { claude: 10 * 60000, codex: 6 * 60000, opencode: 6 * 60000, antigravity: 6 * 60000 };
+const stuckMs = () => Number(process.env.RAVENRY_WORKER_STUCK_MS) || STUCK_MS[ASSISTANT] || 6 * 60000;
+// After its plan's reset, the words that pick it up go this long after the time it said (its clock and ours).
+const GO_ON_GRACE_MS = () => (process.env.RAVENRY_WORKER_GOON_GRACE_MS != null ? Number(process.env.RAVENRY_WORKER_GOON_GRACE_MS) : 30000);
+export const GO_ON_WORDS = 'Your usage limit has reset. Go on where you stopped.';
+// Its own sign-in, run in its pane when the person asks (never a credential read: the CLI asks them itself).
+const LOGIN = { claude: ['auth', 'login'], codex: ['login'], opencode: ['providers', 'login'], antigravity: ['acp', '--login'] };
+// Lines that are not its protocol: this many in a row, or this many in all, and its stream changed.
+const BAD_RUN = 5;
+const BAD_ALL = 20;
+
+let lastEventAt = Date.now();
+let quietUntil = 0;
+let lastTurnWords = null;
+let limitSeen = null; // Claude Code's rate_limit_event that refused (its reset), for the words that follow it
+let badRun = 0;
+let badAll = 0;
+let errTail = '';
+let lastStart = null;
+let freshTried = false;
+let checkedVersion = null;
+let signing = false;
+let goOnTimer = null;
+
+/** Something came from it: it is not stuck, and a call that said so is withdrawn. */
+function beat() {
+  lastEventAt = Date.now();
+  if (st.stuck) { st.stuck = null; note('       It is moving again.'); }
+}
+// OpenCode's server prints its own words on stdout; its events come on their own stream.
+function badLine(sse = false) {
+  if (OPENCODE && !sse) return;
+  badRun++;
+  badAll++;
+  if (badRun >= BAD_RUN || badAll >= BAD_ALL) streamChanged(badRun >= BAD_RUN ? `${badRun} lines in a row that are not its protocol` : `${badAll} lines that are not its protocol`);
+}
+/** The calls it has running (a long command is not stuck). */
+function running() {
+  if (tp) return tp.running ? tp.running() : 0;
+  return calls.size;
+}
+
+function watch() {
+  // Waiting on its plan's limit (OpenCode tries again by itself) is not stuck: that call says so already.
+  if (st.drive !== 'cards' || !child || !st.working || st.request || st.stuck || st.limitHit || st.state === 'starting') return;
+  if (running() > 0) { lastEventAt = Math.max(lastEventAt, Date.now() - 1000); return; }
+  const quiet = Date.now() - lastEventAt;
+  if (quiet < stuckMs() || Date.now() < quietUntil) return;
+  // What it last did: the words it is saying (not whole yet), else its Now line of this turn.
+  const partial = tp && tp.partial ? tp.partial() : null;
+  const n = st.now && st.now.text && !(st.turnAt && st.now.at && Date.parse(st.now.at) < Date.parse(st.turnAt)) ? st.now : null;
+  st.stuck = { at: new Date().toISOString(), since: new Date(lastEventAt).toISOString(), mins: Math.max(1, Math.round(quiet / 60000)), waitMins: Math.max(1, Math.round(stuckMs() / 60000)), last: partial ? { text: one(partial, 300) } : n ? { text: one(n.text, 300), verb: n.verb || '', code: n.code || '', tool: n.tool || null, at: n.at || null } : null };
+  journal({ k: 'stuck', since: st.stuck.since });
+  say('Quiet', `No word from ${NAME} for ${st.stuck.mins} min. The Desk asks you what to do.`, C.bad);
+  write();
+}
+
+/** Its plan's limit is reached: { resetsAt (ISO, its own), window, words (its own), retrying (it tries again itself) }. */
+function limitHit({ resetsAt = null, window = null, words = null, retrying = false } = {}) {
+  const prev = st.limitHit;
+  if (prev && !prev.chosen && prev.resetsAt === resetsAt) { if (words) prev.words = one(words, 400); write(); return; }
+  if (prev && prev.chosen === 'goon' && st.goOnAt) return; // waiting for its reset already
+  st.limitHit = { at: new Date().toISOString(), resetsAt, window, words: words ? one(words, 400) : null, retrying: !!retrying, chosen: null };
+  journal({ k: 'limit', ...(resetsAt ? { resetsAt } : {}), ...(words ? { text: one(words, 400) } : {}) });
+  say('Limit', `${one(words || `${NAME} is out of usage.`, 300)}${resetsAt ? ` (its reset: ${new Date(resetsAt).toTimeString().slice(0, 5)})` : ''} The Desk asks you what to do.`, C.bad);
+  write();
+}
+
+/** It says it is signed out, or its login expired: { words (its own) }. Ravenry never handles the login. */
+function signedOut(words) {
+  if (st.signIn && !st.signIn.chosen) { st.signIn.words = one(words || st.signIn.words, 300); write(); return; }
+  st.signIn = { at: new Date().toISOString(), words: one(words || `${NAME} is not signed in.`, 300), command: [path.basename(BIN || ASSISTANT), ...(LOGIN[ASSISTANT] || [])].join(' '), chosen: null };
+  journal({ k: 'signin', text: st.signIn.words });
+  say('Sign in', `${st.signIn.words} The Desk asks you to sign in, in its own terminal.`, C.bad);
+  write();
+}
+
+/**
+ * Its stream no longer matches what the runner understands (a request it does not know, a protocol version it
+ * does not speak, lines that are not its protocol): the work goes on in its terminal, on the same session, and the
+ * Desk says why. Work never stops because of a stream change.
+ */
+function streamChanged(what) {
+  if (st.drive !== 'cards' || takingOver || (st.fallback && !st.fallback.seen && st.drive === 'terminal')) return;
+  st.fallback = { at: new Date().toISOString(), what: one(what, 300), version: st.version || null, seen: false };
+  journal({ k: 'fallback', text: st.fallback.what });
+  say('Moved', `${NAME}${st.version ? ` ${st.version}` : ''} changed its messages (${st.fallback.what}). This work goes on in its terminal, on the same session, until Ravenry is updated.`, C.bad);
+  write();
+  takeover();
+}
+
+// Its version against the tested ones (server/workercompat.mjs): untested runs and is said once; broken goes to its
+// terminal. Codex says what its app-server offers (its schema): checked for a version not tried.
+function checkVersion() {
+  if (!st.version || st.version === checkedVersion) return;
+  checkedVersion = st.version;
+  st.compat = compatOf(ASSISTANT, st.version);
+  if (st.compat.status === 'broken') { streamChanged(`version ${st.compat.version} does not work on cards: ${st.compat.why}`); return; }
+  if (st.compat.status === 'untested') {
+    note(`       ${untestedWords(NAME, st.compat.version, st.compat.tested)} It runs on cards as usual.`);
+    if (CODEX) codexSchema(st.compat.version);
+  }
+  write();
+}
+function codexSchema(version) {
+  if (!DIR || !BIN) return;
+  const out = path.join(DIR, `codex-schema-${version.replace(/[^\w.]/g, '')}`);
+  const read = () => {
+    const files = {};
+    for (const k of ['ClientRequest', 'ServerRequest', 'ServerNotification']) { try { files[k] = JSON.parse(fs.readFileSync(path.join(out, `${k}.json`), 'utf8')); } catch { files[k] = null; } }
+    return files;
+  };
+  const judge = () => {
+    const files = read();
+    if (Object.values(files).some((x) => !x)) { note('       Codex did not say what its app-server offers; it runs on cards as usual.'); return; }
+    const gaps = codexGaps(schemaMethods(files));
+    if (gaps.length) streamChanged(`its app-server no longer offers ${gaps.slice(0, 3).join(', ')}${gaps.length > 3 ? ` and ${gaps.length - 3} more` : ''}`);
+  };
+  if (fs.existsSync(path.join(out, 'ClientRequest.json'))) { judge(); return; }
+  const p = spawn(BIN, ['app-server', 'generate-json-schema', '--out', out], { stdio: 'ignore', env: ENV });
+  const t = setTimeout(() => { try { p.kill('SIGTERM'); } catch { /* gone */ } }, 30000);
+  p.on('error', () => clearTimeout(t));
+  p.on('exit', () => { clearTimeout(t); judge(); });
+}
+
+/** A turn ended: ok, and what it had said went wrong is over (its limit came back, it is signed in). */
+function turnEnded(ok) {
+  st.turns++;
+  st.stuck = null;
+  if (ok) { if (st.limitHit && !st.goOnAt) st.limitHit = null; st.signIn = null; limitSeen = null; }
+}
+
+// Claude Code says what went wrong on its message (`error`: rate_limit, billing_error, authentication_failed,
+// oauth_org_not_allowed), or in words it makes itself ("<synthetic>": "Not logged in · Please run /login", "You've hit
+// your session limit · resets 6:30pm"), measured and read in its own code (2.1.332, 2.1.333).
+function claudeTrouble(e) {
+  const synthetic = String(e.message.model || '').startsWith('<');
+  const text = (e.message.content || []).filter((c) => c && c.type === 'text').map((c) => c.text || '').join(' ').trim();
+  const err = typeof e.error === 'string' ? e.error : null;
+  if (err === 'authentication_failed' || err === 'oauth_org_not_allowed' || (synthetic && /Not logged in|Please run \/login|OAuth token has expired|Session expired|Invalid API key/i.test(text))) { signedOut(text || `${NAME} is not signed in.`); return; }
+  if (err === 'rate_limit' || err === 'billing_error' || (synthetic && /You've hit your|You're out of|usage limit|out of usage/i.test(text))) {
+    limitHit({ resetsAt: (limitSeen && limitSeen.resetsAt) || null, window: (limitSeen && limitSeen.window) || null, words: text || null });
+  }
+}
+
+/** Go on once its plan's window is back: its own reset time, a little after. */
+function scheduleGoOn() {
+  const lh = st.limitHit;
+  if (!lh || !lh.resetsAt) return { ok: false, error: 'It did not say when its limit resets.' };
+  clearTimeout(goOnTimer);
+  const ms = Math.max(0, Date.parse(lh.resetsAt) - Date.now()) + GO_ON_GRACE_MS();
+  st.goOnAt = new Date(Date.now() + ms).toISOString();
+  lh.chosen = 'goon';
+  goOnTimer = setTimeout(goOnNow, ms);
+  say('Wait', `It goes on at ${new Date(st.goOnAt).toTimeString().slice(0, 5)}, once its limit has reset.`, C.dim);
+  write();
+  return { ok: true, at: st.goOnAt };
+}
+function goOnNow() {
+  goOnTimer = null;
+  st.goOnAt = null;
+  st.limitHit = null;
+  write();
+  if (st.drive !== 'cards') return;
+  if (!child) { startStream({ resume: true, prompt: GO_ON_WORDS }); return; }
+  if (st.request) { waiting.push(GO_ON_WORDS); st.queued = waiting.length; return; }
+  if (st.working) { afterTurn.push({ text: GO_ON_WORDS, by: 'limit' }); return; }
+  sayNow(GO_ON_WORDS, 'limit');
+}
+
+/** Its process started again on the same session (it reads its login again), `prompt` its first words. */
+async function restartStream(prompt) {
+  if (child) {
+    const c = child;
+    signing = true;
+    try { c.stdin.end(); } catch { /* gone */ }
+    try { c.kill('SIGTERM'); } catch { /* gone */ }
+    await waitFor(() => child !== c, 5000);
+    signing = false;
+  }
+  st.error = null;
+  startStream({ resume: !!(st.turns || tp || opts.resume), prompt });
+}
+
+/** Try again (after a sign-in elsewhere, or a limit that came back): its last words again, as a turn of its own. */
+function retry() {
+  if (st.drive !== 'cards') return { ok: false, error: 'Its terminal is open: try there.' };
+  const text = lastTurnWords || 'Go on where you stopped.';
+  if (st.signIn) st.signIn.chosen = 'retry';
+  if (st.limitHit) st.limitHit.chosen = 'retry';
+  if (!child) { st.error = null; startStream({ resume: true, prompt: text }); return { ok: true, restarted: true }; }
+  // One that never got going (its session refused for want of a sign-in), or a sign-in it read at its start: a new
+  // process reads the person's login again.
+  if ((tp && !tp.ready) || st.signIn) { restartStream(text); return { ok: true, restarted: true }; }
+  if (st.working) { afterTurn.push({ text, by: 'retry' }); write(); return { ok: true, queued: true }; }
+  st.error = null;
+  sayNow(text, 'retry', { fresh: true });
+  return { ok: true };
+}
+
+/** A call the person saw and set aside: not raised again for the same thing. */
+function dismiss(type) {
+  if (type === 'limit' && st.limitHit) st.limitHit.chosen = 'dismiss';
+  if (type === 'signin' && st.signIn) st.signIn.chosen = 'dismiss';
+  if (type === 'fallback' && st.fallback) st.fallback.seen = true;
+  write();
+  return { ok: true };
+}
+
+/**
+ * Its own sign-in, in its pane (Sign in in its terminal): the stream process ends, `claude auth login` (`codex
+ * login`, `opencode providers login`, `agy acp --login`) runs with the pane's terminal, the person signs in there
+ * as they always do, and once it ends the work goes back to cards on the same session, its last words sent again.
+ */
+async function signIn() {
+  if (signing || tui) return { ok: false, error: 'Its terminal is open already.' };
+  if (!LOGIN[ASSISTANT]) return { ok: false, error: `${NAME} has no sign-in Ravenry knows.` };
+  signing = true;
+  if (st.signIn) st.signIn.chosen = 'signin';
+  if (st.working && child) { if (tp) tp.interrupt(); else send({ type: 'control_request', request_id: `stop-${Date.now()}`, request: { subtype: 'interrupt' } }); await waitFor(() => !st.working, 4000); }
+  if (child && tp && tp.release) await tp.release();
+  if (child) {
+    const c = child;
+    try { c.stdin.end(); } catch { /* gone */ }
+    if (tp && tp.keepsServer) { try { c.kill('SIGTERM'); } catch { /* gone */ } }
+    const gone = await waitFor(() => child !== c, 5000);
+    if (!gone) { try { c.kill('SIGTERM'); } catch { /* gone */ } await waitFor(() => child !== c, 3000); }
+  }
+  st.request = null;
+  st.working = false;
+  st.drive = 'terminal';
+  st.state = 'terminal';
+  st.signingIn = true;
+  st.takeoverAt = new Date().toISOString();
+  write();
+  process.stdout.write(`\n${col(C.dim, `${clock()}  ${NAME}'s own sign-in, in this pane: Ravenry never sees it. Once you are signed in, it goes back to cards.`)}\n\n`);
+  keys(false);
+  const retryWith = lastTurnWords;
+  tui = spawn(BIN, LOGIN[ASSISTANT], { stdio: 'inherit', env: ENV });
+  st.child = tui.pid || null;
+  write();
+  const me = tui;
+  tui.on('error', (e) => { process.stdout.write(`${NAME} did not start its sign-in: ${e.message}\n`); });
+  tui.on('exit', () => {
+    if (tui !== me) return;
+    tui = null;
+    signing = false;
+    st.signingIn = false;
+    if (ending) return;
+    st.handbackAt = new Date().toISOString();
+    st.signIn = null;
+    process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
+    head();
+    st.drive = 'cards';
+    keys(true);
+    say('Back', `Back to cards: ${NAME} goes on, on the same session${retryWith ? ', your last words sent again' : ''}.`, C.ok);
+    startStream({ resume: !!(st.turns || tp), prompt: retryWith });
+  });
+  return { ok: true };
+}
+
+setInterval(watch, Math.max(250, Math.min(5000, Math.floor(stuckMs() / 4)))).unref();
+
 // ------------------------------------------------------------ take over, hand back
 
 let takingOver = false;
@@ -538,7 +838,8 @@ async function takeover() {
   write();
   process.stdout.write(`\n${col(C.dim, `${clock()}  Its terminal, on the same session. Quit it (or Back to cards on the Desk) to give it back to the cards.`)}\n\n`);
   keys(false);
-  tui = spawn(BIN, tp ? (st.session || !CODEX ? tp.tuiArgs(st.session) : ['--no-daemon']) : tuiArgs(st.session), { stdio: 'inherit', env: tp && tp.tuiEnv ? tp.tuiEnv(ENV) : ENV });
+  // Claude Code's session before its first turn has nothing to resume: its terminal starts it under the same id.
+  tui = spawn(BIN, tp ? (st.session || !CODEX ? tp.tuiArgs(st.session) : ['--no-daemon']) : (st.turns || opts.resume ? tuiArgs(st.session) : ['--session-id', st.session]), { stdio: 'inherit', env: tp && tp.tuiEnv ? tp.tuiEnv(ENV) : ENV });
   st.child = tui.pid || null;
   write();
   const me = tui;
@@ -549,6 +850,8 @@ async function takeover() {
     takingOver = false;
     if (ending) return;
     st.handbackAt = new Date().toISOString();
+    // Back on cards: a stream change that moved it is over (if it is still there, it moves it again).
+    st.fallback = null;
     // Its terminal's screen goes; the log starts again under its head.
     process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
     head();
@@ -611,6 +914,8 @@ function keys(on) {
 // trace.jsonl and pane read as a Claude Code worker's.
 const side = {
   st, NAME, C, one, col, write, journal, say, note, callOf, sayNow, closeRequest, clearStopTimers, turnOver, afterTurn, record,
+  // What went wrong, said by each transport the same way (step 6).
+  beat: () => beat(), badLine: () => badLine(true), limitHit: (o) => limitHit(o), signedOut: (w) => signedOut(w), streamChanged: (w) => streamChanged(w), turnEnded: (ok) => turnEnded(ok),
   send: (o) => { if (!child || !child.stdin || child.stdin.destroyed) return false; const s = JSON.stringify(o); record(JSON.stringify({ sent: redact(o) })); try { child.stdin.write(s + '\n'); return true; } catch { return false; } },
 };
 const cx = CODEX ? codexTransport(side, { model: opts.model || null, fallback: opts.fallback || null }) : null;
@@ -662,6 +967,13 @@ function onRequest(q) {
   }
   if (op === 'takeover') { if (st.drive !== 'cards') return { ok: false, error: 'Its terminal is open already.' }; takeover(); return { ok: true }; }
   if (op === 'handback') return handback();
+  // The Desk's answers to its calls (docs/WORKERS.md section 8): Wait (a quiet turn asked again later), Go on at its
+  // reset, Try again, Sign in in its terminal, a call set aside.
+  if (op === 'wait') { st.stuck = null; quietUntil = Date.now() + stuckMs(); lastEventAt = Date.now(); say('Wait', `You chose to wait. Ravenry asks again if it stays quiet ${Math.round(stuckMs() / 60000) || 1} min more.`, C.dim); write(); return { ok: true }; }
+  if (op === 'goon') return scheduleGoOn();
+  if (op === 'retry') return retry();
+  if (op === 'dismiss') return dismiss(String(q.type || ''));
+  if (op === 'signin') { signIn(); return { ok: true }; }
   return { ok: false, error: `Unknown: ${op}` };
 }
 

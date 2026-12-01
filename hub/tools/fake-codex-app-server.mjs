@@ -33,7 +33,23 @@
 //   - "tests slowly": a commandExecution `npm test -- --watch=false` running FAKE_CODEX_SLOW_MS (20 s) or
 //     until an interrupt; words steered in meanwhile end its reply ("You said: ...");
 //   - "crash now": it exits 3;
+//   - "hit the limit": its usage limit, as Codex 0.166.0 says it (its schema, the words in its binary):
+//     account/rateLimits/updated at 100% with its reset (FAKE_CODEX_RESET_S from now, 7200 by default) and
+//     rateLimitReachedType, an error { codexErrorInfo usageLimitExceeded, "You've hit your usage limit. ...
+//     try again at 6:12 PM." }, the turn failed; every turn fails so until that reset has passed;
+//   - FAKE_CODEX_AUTH (a file) saying "out": account/read answers no account (requiresOpenaiAuth), and every
+//     turn fails unauthorized ("Your access token could not be refreshed. Please log out and sign in again."),
+//     until `codex login` (below) writes "in" there;
+//   - "go quiet": its commentary, then nothing until an interrupt (FAKE_CODEX_QUIET_MS);
+//   - "new protocol": a server request no Codex sent so far (item/tool/requestHumanReview); the turn waits;
+//   - "mcp form": mcpServer/elicitation/request from its MCP server "linear", a form (a choice of team, a yes or
+//     no), answered with its content: "Filed it for <team>, urgent: <yes|no>."; "mcp link": one in url mode
+//     (a sign-in page to open), which Ravenry cannot show: declined, "Went on without github.";
 //   - any other words: "Heard: <the words>."
+// FAKE_CODEX_VERSION: the version its initialize says (0.166.0). `app-server generate-json-schema --out DIR`:
+// the method names of 0.166.0's schema (hub/tools/fixtures/workers/codex-schema-methods.json), less those
+// FAKE_CODEX_SCHEMA_DROP names (comma-separated). `login`: its own sign-in in a terminal; a line typed writes
+// "in" to FAKE_CODEX_AUTH and it ends.
 // FAKE_CODEX_REFUSE=<model>: a turn on that model fails at once as the real one does ("The '<model>' model is
 // not supported when using Codex with a ChatGPT account."), unless the turn names another model.
 // Run as its TUI (`--no-daemon resume <thread>`): a Codex-like composer, each line typed logged; /exit,
@@ -72,12 +88,35 @@ if (argv[0] === 'debug' && argv[1] === 'models') {
   process.stdout.write(JSON.stringify({ models: [{ slug: 'gpt-6-luna', visibility: 'list', priority: 5 }, { slug: 'gpt-5.6-luna', visibility: 'list', priority: 9 }] }));
   process.exit(0);
 }
+const VERSION = process.env.FAKE_CODEX_VERSION || '0.166.0';
+const AUTH = process.env.FAKE_CODEX_AUTH || '';
+const signedOutNow = () => { if (!AUTH) return false; try { return fs.readFileSync(AUTH, 'utf8').trim() === 'out'; } catch { return false; } };
+if (argv[0] === 'app-server' && argv[1] === 'generate-json-schema') {
+  const out = argv[argv.indexOf('--out') + 1];
+  const m = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'fixtures', 'workers', 'codex-schema-methods.json'), 'utf8'));
+  const drop = new Set(String(process.env.FAKE_CODEX_SCHEMA_DROP || '').split(',').filter(Boolean));
+  fs.mkdirSync(out, { recursive: true });
+  for (const k of ['ClientRequest', 'ServerRequest', 'ServerNotification']) fs.writeFileSync(path.join(out, `${k}.json`), JSON.stringify({ title: k, oneOf: m[k].filter((x) => !drop.has(x)).map((x) => ({ type: 'object', properties: { method: { type: 'string', enum: [x] } } })) }));
+  log({ mode: 'schema', argv });
+  process.exit(0);
+}
+if (argv[0] === 'login') {
+  log({ mode: 'login', argv });
+  process.stdout.write('Starting local login server on http://localhost:1455. If your browser did not open, navigate to this URL to authenticate:\n\nhttps://auth.openai.com/oauth/authorize?client_id=stand-in (ravenry test)\n\nOn a remote or headless machine? Use `codex login --device-auth` instead.\n');
+  const rl0 = readline.createInterface({ input: process.stdin });
+  const quit = (ok) => { log({ login: ok ? 'done' : 'quit' }); if (ok && AUTH) fs.writeFileSync(AUTH, 'in'); process.stdout.write(ok ? 'Successfully logged in\n' : 'Login cancelled\n'); process.exit(ok ? 0 : 1); };
+  rl0.on('line', () => quit(true));
+  rl0.on('close', () => quit(false));
+  process.on('SIGINT', () => quit(false));
+}
 const SERVER = argv[0] === 'app-server';
-log({ mode: SERVER ? 'app-server' : 'tui', argv });
+if (argv[0] !== 'login') log({ mode: SERVER ? 'app-server' : 'tui', argv });
 
 // ------------------------------------------------------------ the TUI
 
-if (!SERVER) {
+if (argv[0] === 'login') {
+  // its own sign-in, above
+} else if (!SERVER) {
   const ri = argv.indexOf('resume');
   const thread = ri >= 0 ? argv.filter((a, i) => i > ri && !a.startsWith('-') && argv[i - 1] !== '-m').pop() || null : null;
   const W = Math.max(40, Math.min(process.stdout.columns || 100, 140));
@@ -116,6 +155,9 @@ function server() {
   let turn = null; // { id, interrupted, steers, done }
   const sessionAllowed = new Set();
   let filesAllowed = false;
+  let limitUntil = 0; // its usage limit reached until then (ms)
+  // Its windows while the limit holds: the 5-hour one full, until its reset.
+  const limited = () => ({ primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: Math.floor(limitUntil / 1000) }, secondary: { usedPercent: 34, windowDurationMins: 10080, resetsAt: Math.floor(limitUntil / 1000) + 5 * 86400 }, planType: 'plus', rateLimitReachedType: 'rate_limit_reached' });
   const LIMITS = { limitId: 'codex', limitName: null, normalModelSlug: null, primary: { usedPercent: 2, windowDurationMins: 43200, resetsAt: Math.floor(Date.now() / 1000) + 5 * 86400 }, secondary: null, credits: { hasCredits: false, unlimited: false, balance: null }, individualLimit: null, spendControlReached: false, planType: 'free', rateLimitReachedType: null };
 
   function threadOf(id, model) {
@@ -135,7 +177,7 @@ function server() {
     if (t.done) return;
     t.done = true;
     notify('thread/tokenUsage/updated', { threadId: thread.id, turnId: t.id, tokenUsage: { total: { totalTokens: 28355, inputTokens: 28236, cachedInputTokens: 21760, cacheWriteInputTokens: 0, outputTokens: 119, reasoningOutputTokens: 0 }, last: { totalTokens: 14192, inputTokens: 14187, cachedInputTokens: 10880, cacheWriteInputTokens: 0, outputTokens: 5, reasoningOutputTokens: 0 }, modelContextWindow: 258400 } });
-    notify('account/rateLimits/updated', { rateLimits: { ...LIMITS, spendControlReached: null } });
+    notify('account/rateLimits/updated', { rateLimits: { ...LIMITS, spendControlReached: null, ...(Date.now() < limitUntil ? limited() : {}) } });
     status({ type: 'idle' });
     notify('turn/completed', { threadId: thread.id, turn: turnJson(t, st, error) });
     hook('Stop', thread);
@@ -192,7 +234,54 @@ function server() {
       return finish(t, 'failed', error);
     }
     if (/crash now/i.test(text)) process.exit(3);
+    // Signed out: the turn fails as Codex says it (unauthorized).
+    if (signedOutNow()) {
+      const error = { message: 'Your access token could not be refreshed. Please log out and sign in again.', codexErrorInfo: 'unauthorized', additionalDetails: null, misalignment: null };
+      notify('error', { error, willRetry: false, threadId: thread.id, turnId: t.id });
+      return finish(t, 'failed', error);
+    }
+    // Its usage limit: its rate limits at 100% with their reset, then the turn fails usageLimitExceeded.
+    if (/hit the limit/i.test(text) || Date.now() < limitUntil) {
+      if (Date.now() >= limitUntil) limitUntil = Math.floor((Date.now() + Number(process.env.FAKE_CODEX_RESET_S || 7200) * 1000) / 1000) * 1000;
+      const d = new Date(limitUntil);
+      const at = `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+      notify('account/rateLimits/updated', { rateLimits: { ...LIMITS, ...limited() } });
+      const error = { message: `You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at ${at}.`, codexErrorInfo: 'usageLimitExceeded', additionalDetails: null, misalignment: null };
+      notify('error', { error, willRetry: false, threadId: thread.id, turnId: t.id });
+      log({ limit: error.message });
+      return finish(t, 'failed', error);
+    }
     await sleep(60);
+    if (/go quiet/i.test(text)) {
+      agent('Looking at the chords first.', 'commentary');
+      const end = Date.now() + Number(process.env.FAKE_CODEX_QUIET_MS || 3600000);
+      while (Date.now() < end && !t.interrupted) await sleep(100);
+      log({ quiet: true, stopped: t.interrupted });
+      if (t.interrupted) return finish(t, 'interrupted');
+      agent('Done looking.');
+      return finish(t, 'completed');
+    }
+    if (/new protocol/i.test(text)) {
+      const r = await request('item/tool/requestHumanReview', { threadId: thread.id, turnId: t.id, itemId: `call_${crypto.randomBytes(6).toString('hex')}`, plan: 'Check the chords' });
+      log({ proto: 'item/tool/requestHumanReview', answered: r.error ? 'error' : 'result' });
+      while (!t.interrupted) await sleep(100);
+      return finish(t, 'interrupted');
+    }
+    if (/mcp form|mcp link/i.test(text)) {
+      const link = /mcp link/i.test(text);
+      const params = link
+        ? { threadId: thread.id, turnId: t.id, serverName: 'github', mode: 'url', elicitationId: `el_${crypto.randomBytes(6).toString('hex')}`, message: 'Sign in to GitHub so its MCP server can read your repositories.', url: 'https://github.com/login/device' }
+        : { threadId: thread.id, turnId: t.id, serverName: 'linear', mode: 'form', message: 'Which team should the issue go to?', requestedSchema: { type: 'object', properties: { team: { type: 'string', title: 'Which team should the issue go to?', oneOf: [{ const: 'eng', title: 'Engineering' }, { const: 'design', title: 'Design' }] }, urgent: { type: 'boolean', title: 'Mark it urgent?' } }, required: ['team'] } };
+      const r = await ask('mcpServer/elicitation/request', params);
+      if (r.interrupted) return finish(t, 'interrupted');
+      const res = r.result || {};
+      log({ mcp: link ? 'link' : 'form', action: res.action || null, content: res.content || null });
+      if (res.action === 'cancel') return finish(t, 'interrupted');
+      if (res.action !== 'accept') { agent(`Went on without ${params.serverName}.`); return finish(t, 'completed'); }
+      const team = (params.requestedSchema.properties.team.oneOf.find((o) => o.const === res.content.team) || {}).title || res.content.team;
+      agent(`Filed it for ${team}, urgent: ${res.content.urgent === true ? 'yes' : 'no'}.`);
+      return finish(t, 'completed');
+    }
     if (first || /probe/i.test(text)) {
       agent('I will run the requested command in the workspace.', 'commentary');
       // As recorded: a command's approval offers accept, a rule kept in the person's files, and cancel.
@@ -252,7 +341,9 @@ function server() {
     const ok = (result) => send({ id: m.id, result });
     const err = (code, message) => send({ id: m.id, error: { code, message } });
     switch (m.method) {
-      case 'initialize': return ok({ userAgent: `${(p.clientInfo && p.clientInfo.name) || 'client'}/0.166.0 (Mac OS 26.6.2; arm64) stand-in`, codexHome: HOME, platformFamily: 'unix', platformOs: 'macos' });
+      case 'initialize': return ok({ userAgent: `${(p.clientInfo && p.clientInfo.name) || 'client'}/${VERSION} (Mac OS 26.6.2; arm64) stand-in`, codexHome: HOME, platformFamily: 'unix', platformOs: 'macos' });
+      // Its account (GetAccountResponse): none, and one needed, when signed out.
+      case 'account/read': return ok(signedOutNow() ? { account: null, requiresOpenaiAuth: true } : { account: { type: 'chatgpt', planType: 'plus' }, requiresOpenaiAuth: true });
       case 'account/rateLimits/read': return ok({ ordinaryUsageAllowed: true, rateLimits: LIMITS, rateLimitsByLimitId: { codex: LIMITS }, rateLimitResetCredits: { availableCount: 0, credits: [] } });
       case 'thread/start': case 'thread/resume': {
         if (m.method === 'thread/resume' && !p.threadId) return err(-32602, 'threadId is required');

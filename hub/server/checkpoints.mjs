@@ -23,8 +23,10 @@ const KEEP_CLOSED = 100;
 // lost: the daemon that held it went away while it was open (dropDaemon); it opens again if that daemon lists it again.
 const FINAL = new Set(['answered', 'declined', 'cancelled', 'expired', 'lost']);
 // permission: a worker's own permission request (docs/WORKERS.md section 3),
-// held by the hub, never a daemon (takeHub, server/workers.mjs).
-const KINDS = new Set(['ask', 'approve', 'secret', 'drive', 'pick', 'permission']);
+// held by the hub, never a daemon (takeHub, server/workers.mjs); call: a
+// worker's failure (section 8: stuck, its limit, its sign-in, its stream
+// changed, its version untested, a form it cannot show), answered by `act`.
+const KINDS = new Set(['ask', 'approve', 'secret', 'drive', 'pick', 'permission', 'call']);
 // How long a drive grant lasts (checkpoint.answer `allow`): this input,
 // or the rest of the asking agent's session.
 const ALLOW = new Set(['once', 'session']);
@@ -61,7 +63,7 @@ function save() {
 // is ever stored or shown.
 // `delivered` is the hub's own (deliver): how a card nobody waited on
 // reached its session.
-const FIELDS = ['id', 'kind', 'state', 'title', 'pane', 'assistant', 'options', 'free_text', 'command', 'cwd', 'why', 'warning', 'env', 'secret', 'drive', 'variants', 'created_at', 'expires_at', 'closed_at', 'reason', 'answered_in', 'nobody_waiting', 'answer', 'run', 'machine', 'daemon', 'delivered', 'permission', 'question'];
+const FIELDS = ['id', 'kind', 'state', 'title', 'pane', 'assistant', 'options', 'free_text', 'command', 'cwd', 'why', 'warning', 'env', 'secret', 'drive', 'variants', 'created_at', 'expires_at', 'closed_at', 'reason', 'answered_in', 'nobody_waiting', 'answer', 'run', 'machine', 'daemon', 'delivered', 'permission', 'question', 'call'];
 const DELIVERED = new Set(['session', 'ended', 'failed']);
 function clean(cp) {
   const out = {};
@@ -72,10 +74,11 @@ function clean(cp) {
   if (out.secret) out.secret = { to: out.secret.to, ...(out.secret.pane ? { pane: out.secret.pane } : {}), ...(out.secret.env ? { env: out.secret.env } : {}), ...(out.secret.enter === false ? { enter: false } : {}) };
   if (out.answer) {
     const a = out.answer;
-    out.answer = { at: a.at, ...(a.choice != null ? { choice: a.choice, option: a.option } : {}), ...(a.text != null ? { text: a.text } : {}), ...(a.approved ? { approved: true } : {}), ...(typeof a.command === 'string' && a.command ? { command: a.command } : {}), ...(a.delivered ? { delivered: true } : {}), ...(a.declined ? { declined: true } : {}), ...(typeof a.allow === 'string' && a.allow ? { allow: a.allow } : {}), ...(a.pick && typeof a.pick === 'object' ? { pick: cleanPick(a.pick) } : {}), ...(typeof a.reason === 'string' && a.reason ? { reason: a.reason } : {}), ...(a.by ? { by: a.by } : {}) };
+    out.answer = { at: a.at, ...(a.choice != null ? { choice: a.choice, option: a.option } : {}), ...(a.text != null ? { text: a.text } : {}), ...(a.approved ? { approved: true } : {}), ...(typeof a.command === 'string' && a.command ? { command: a.command } : {}), ...(a.delivered ? { delivered: true } : {}), ...(a.declined ? { declined: true } : {}), ...(typeof a.allow === 'string' && a.allow ? { allow: a.allow } : {}), ...(a.pick && typeof a.pick === 'object' ? { pick: cleanPick(a.pick) } : {}), ...(typeof a.reason === 'string' && a.reason ? { reason: a.reason } : {}), ...(typeof a.act === 'string' && a.act ? { act: a.act.slice(0, 20) } : {}), ...(a.by ? { by: a.by } : {}) };
   }
   if (out.variants) out.variants = (Array.isArray(out.variants) ? out.variants : []).slice(0, 4).map((v) => ({ label: String(v && v.label || ''), path: String(v && v.path || ''), type: v && (v.type === 'html' || v.type === 'video') ? v.type : 'image', ...(Number.isFinite(v && v.size) ? { size: v.size } : {}), ...(v && typeof v.pane === 'string' ? { pane: v.pane } : {}), ...(v && typeof v.description === 'string' && v.description ? { description: v.description.slice(0, 200) } : {}) }));
   if (out.permission) out.permission = cleanPermission(out.permission);
+  if (out.call) out.call = cleanCall(out.call);
   if (out.question) out.question = cleanQuestion(out.question);
   if (out.drive) { const d = out.drive; out.drive = { pane: String(d.pane || ''), ...(d.agent && typeof d.agent === 'object' ? { agent: cleanSource(d.agent) } : {}), ...(typeof d.input === 'string' ? { input: d.input } : {}), ...(['input', 'close', 'restart', 'override'].includes(d.action) ? { action: d.action } : {}), ...(typeof d.reason === 'string' && d.reason ? { reason: d.reason.slice(0, 1000) } : {}) }; }
   return out;
@@ -93,12 +96,22 @@ function cleanPermission(p) {
   return out;
 }
 
+// A worker's failure call (server/workers.mjs troubleOf): only its own fields.
+const CALL_STR = ['type', 'worker', 'request', 'at', 'version', 'tested', 'since', 'last', 'resetsAt', 'window', 'words', 'command', 'what', 'server', 'message', 'url', 'model'];
+function cleanCall(c) {
+  const out = {};
+  for (const k of CALL_STR) if (c[k] !== undefined && c[k] !== null) out[k] = String(c[k]).slice(0, k === 'url' ? 2000 : 600);
+  for (const k of ['mins', 'waitMins']) if (Number.isInteger(c[k]) && c[k] >= 0 && c[k] < 100000) out[k] = c[k];
+  for (const k of ['retrying', 'older']) if (c[k]) out[k] = true;
+  return out;
+}
+
 // A worker's own question (server/workers.mjs questionCardOf): only its own fields.
 function cleanQuestion(q) {
   const n = (x) => (Number.isInteger(x) && x >= 0 && x < 100 ? x : 0);
   return {
     request: String(q.request || '').slice(0, 200), worker: String(q.worker || '').slice(0, 64), index: n(q.index), count: Math.max(1, n(q.count)),
-    header: q.header ? String(q.header).slice(0, 60) : null, multi: !!q.multi, model: q.model ? String(q.model).slice(0, 80) : null,
+    header: q.header ? String(q.header).slice(0, 60) : null, multi: !!q.multi, model: q.model ? String(q.model).slice(0, 80) : null, ...(q.from ? { from: String(q.from).slice(0, 80) } : {}),
     options: (Array.isArray(q.options) ? q.options : []).slice(0, 8).map((o) => ({ label: String((o && o.label) || '').slice(0, 200), ...(o && o.description ? { description: String(o.description).slice(0, 400) } : {}) })),
   };
 }
@@ -249,11 +262,15 @@ export async function answer(body, send) {
   if (!cp) return { ok: false, status: 404, error: 'No such checkpoint. It may have closed already.' };
   if (cp.state === 'lost') return { ok: false, status: 409, error: `${cp.machine ? `ravenryd on ${cp.machine}` : 'The daemon that asked'} is not reachable any more, so nothing was answered.` };
   if (cp.state !== 'open') return { ok: false, status: 409, error: `It was ${cp.state === 'running' ? 'approved already and is running' : cp.state} already.` };
-  const keys = ['choice', 'text', 'approve', 'secret', 'pick', 'decline'].filter((k) => b[k] !== undefined && b[k] !== null && b[k] !== false);
-  if (keys.length !== 1) return { ok: false, status: 400, error: 'Answer with exactly one of choice, text, approve, secret, pick or decline.' };
+  const keys = ['choice', 'text', 'approve', 'secret', 'pick', 'decline', 'act'].filter((k) => b[k] !== undefined && b[k] !== null && b[k] !== false);
+  if (keys.length !== 1) return { ok: false, status: 400, error: 'Answer with exactly one of choice, text, approve, secret, pick, decline or act.' };
   const k = keys[0];
+  // A worker's failure call is answered with one of its own answers (act), nothing else; act answers nothing else.
+  if (cp.kind === 'call' && k !== 'act') return { ok: false, status: 400, error: 'Answer it with one of its own answers (act).' };
+  if (k === 'act' && cp.kind !== 'call') return { ok: false, status: 400, error: 'act answers a worker\'s call only.' };
+  if (k === 'act' && (typeof b.act !== 'string' || !/^[a-z]{2,20}$/.test(b.act))) return { ok: false, status: 400, error: 'act is one of its answers, a word.' };
   // Fields this board does not know are refused, not dropped.
-  const known = new Set(['id', 'by', 'choice', 'text', 'approve', 'secret', 'pick', 'decline', 'command', 'reason', 'allow']);
+  const known = new Set(['id', 'by', 'choice', 'text', 'approve', 'secret', 'pick', 'decline', 'command', 'reason', 'allow', 'act']);
   const unknown = Object.keys(b).filter((x) => !known.has(x));
   if (unknown.length) return { ok: false, status: 400, error: `This board does not know ${unknown.join(', ')}, so it did not pass the answer on.` };
   const hasCommand = b.command !== undefined && b.command !== null;
@@ -273,6 +290,7 @@ export async function answer(body, send) {
     if (!Number.isInteger(b.choice)) return { ok: false, status: 400, error: 'choice is a number.' };
     params.choice = b.choice;
   } else if (k === 'text') params.text = String(b.text);
+  else if (k === 'act') params.act = b.act;
   else if (k === 'secret') {
     if (typeof b.secret !== 'string' || b.secret.length < 4) return { ok: false, status: 400, error: 'Type the whole secret (at least 4 characters).' };
     params.secret = b.secret;

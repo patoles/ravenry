@@ -43,6 +43,7 @@
 import crypto from 'node:crypto';
 import net from 'node:net';
 import { diffCounts } from './workercodex.mjs';
+import { opencodeGaps } from './workercompat.mjs';
 
 const one = (s, n = 200) => { const x = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1) + '…' : x; };
 const arr = (x) => (Array.isArray(x) ? x.filter((v) => typeof v === 'string') : []);
@@ -155,6 +156,8 @@ export function questionsOf(p = {}) {
  * afterTurn, clearStopTimers, turnOver, record (an event into events.jsonl) }.
  */
 export function opencodeTransport(rt) {
+  // What went wrong is said through the runner (step 6); a side without those (the replays) hears nothing of it.
+  rt = { beat() {}, badLine() {}, limitHit() {}, signedOut() {}, streamChanged() {}, turnEnded() {}, ...rt };
   const { st } = rt;
   const pw = crypto.randomBytes(18).toString('hex'); // its server's password: in this process and its children only
   let port = null;
@@ -196,6 +199,11 @@ export function opencodeTransport(rt) {
       const t = await Promise.race([listening, new Promise((r) => setTimeout(() => r(false), 30000))]);
       if (!t || !url) { fail(`${rt.NAME} did not start its server.`); return; }
     }
+    // What its server offers (its OpenAPI document): a route the runner calls that is gone moves the work to its
+    // terminal before anything is sent.
+    const doc = await http('GET', '/doc');
+    const gaps = doc.status === 200 ? opencodeGaps(doc.body) : ['its OpenAPI document (GET /doc)'];
+    if (gaps.length) { rt.streamChanged(`its server no longer offers ${gaps.slice(0, 2).join(', ')}${gaps.length > 2 ? ` and ${gaps.length - 2} more` : ''}`); return; }
     openEvents();
     await readProviders();
     let s = null;
@@ -260,8 +268,10 @@ export function opencodeTransport(rt) {
             const data = block.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).replace(/^ /, '')).join('\n');
             if (!data) continue;
             let e = null;
-            try { e = JSON.parse(data); } catch { continue; }
+            try { e = JSON.parse(data); } catch { rt.badLine(); continue; }
             if (!e || typeof e !== 'object') continue;
+            // Its server's heartbeat says the server lives, not the turn; anything else says the turn moves.
+            if (e.type !== 'server.heartbeat') rt.beat();
             // Its pieces of words and its heartbeat change nothing here, and are not kept.
             if (e.type === 'message.part.delta' || e.type === 'server.heartbeat') continue;
             rt.record(data);
@@ -301,7 +311,14 @@ export function opencodeTransport(rt) {
       case 'session.status': {
         const s = p.status || {};
         if (s.type === 'busy' && !st.working) { st.working = true; st.turnAt = new Date().toISOString(); st.state = st.request ? 'asking' : 'working'; }
-        if (s.type === 'retry') rt.say('Retry', one(s.message || 'its provider asked to wait'), rt.C.bad);
+        if (s.type === 'retry') {
+          // Its plan's limit (OpenCode's own action: account_rate_limit, "Usage limit reached. It will reset in ..."):
+          // it tries again by itself at `next`; the Desk says so with that time, never a silent wait.
+          const act = s.action && typeof s.action === 'object' ? s.action : null;
+          if ((act && /rate_limit|limit/i.test(String(act.reason || ''))) || /usage limit|rate limit|\b429\b|quota/i.test(String(s.message || ''))) {
+            rt.limitHit({ resetsAt: Number.isFinite(s.next) ? new Date(s.next).toISOString() : null, words: (act && act.message) || s.message || null, retrying: true });
+          } else rt.say('Retry', one(s.message || 'its provider asked to wait'), rt.C.bad);
+        }
         return;
       }
       case 'message.updated': return messageUpdated(p.info || {});
@@ -316,10 +333,17 @@ export function opencodeTransport(rt) {
         const m = (er.data && er.data.message) || er.message || er.name || 'an error';
         st.error = one(`${rt.NAME}: ${m}`, 300);
         rt.say('Error', st.error, rt.C.bad);
+        // Its provider's sign-in gone (ProviderAuthError, a 401), its limit reached (a 429): calls on the Desk.
+        const code = er.data && Number(er.data.statusCode);
+        if (er.name === 'ProviderAuthError' || code === 401 || code === 403) rt.signedOut(er.data && er.data.providerID ? `${er.data.providerID}: ${m}` : m);
+        else if (code === 429 || /usage limit/i.test(m)) rt.limitHit({ words: m });
         return;
       }
       case 'session.idle': return turnCompleted();
-      default: return; // deltas, diffs, status: in events.jsonl, nothing changes here
+      default:
+        // A request of a kind the runner does not know (it waits for an answer Ravenry cannot give): its terminal.
+        if (/\.asked$/.test(String(e.type || ''))) rt.streamChanged(`a request it calls ${one(e.type, 80)}`);
+        return; // deltas, diffs, status: in events.jsonl, nothing changes here
     }
   }
 
@@ -424,6 +448,7 @@ export function opencodeTransport(rt) {
     const error = !stopped && st.error ? st.error : null;
     rt.journal({ k: 'end', ok: !stopped && !error, ...(ms != null && ms >= 0 ? { ms } : {}), ...(error ? { error: one(error, 300) } : {}), ...(stopped ? { stopped: true } : {}) });
     if (!error) st.error = null;
+    rt.turnEnded(!stopped && !error);
     if (st.said) st.now = { text: st.said.text.split(/(?<=[.!?])\s/)[0], verb: '', code: '', at: st.turnEndAt, rest: true };
     rt.note(`       Turn over${ms != null && ms >= 0 ? ` (${Math.round(ms / 1000)} s)` : ''}. Waiting for you.`);
     rt.write();
@@ -554,6 +579,10 @@ export function opencodeTransport(rt) {
     respond,
     answerPermission,
     answerQuestion,
+    // The words it is saying now, not whole yet (what a quiet turn last said).
+    partial: () => { const t = [...texts.values()].filter((x) => !x.said && String(x.text || '').trim()).pop(); return t ? String(t.text) : null; },
+    // Its calls running now (a long command is not stuck).
+    running: () => [...calls.values()].filter((c) => c.started && !c.done).length,
     interrupt: () => { if (st.session && url) { aborted = true; http('POST', `/session/${encodeURIComponent(st.session)}/abort`, {}); } },
     // Before its terminal: the events let go of (its terminal drives), its server kept.
     release: async () => { closeEvents(); ready = false; },

@@ -36,6 +36,7 @@ import { keyLine, keyParts } from '../public/keys.mjs';
 import { CHANNELS } from './channels.mjs';
 import { KINDS as WORDS, CHECKPOINT_LINES } from './alertwords.mjs';
 import * as assistants from './assistants.mjs';
+import { callWords } from './cpwords.mjs';
 
 const env = process.env;
 const num = (v, d) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
@@ -510,6 +511,15 @@ export function checkpointMessage(cp, { project = null, machine = null, paneName
     msg.checkpoint.command = String(cp.command || '');
     msg.checkpoint.cwd = cp.cwd || null;
     msg.actions = [{ id: 'allow:once', label: 'Allow once', biometric: true }, ...(p.session ? [{ id: 'allow:session', label: 'For this session', biometric: true }] : []), { id: 'refuse', label: 'Refuse' }];
+  } else if (cp.kind === 'call') {
+    // A worker's failure call (docs/WORKERS.md section 8): stuck, its limit, its sign-in, moved to its terminal, a
+    // form it cannot show. Its lead as the Desk's ("Claude Code is out of usage"), its words with its reset as this
+    // Mac says the time; answered on the Desk, which the alert opens.
+    const cw = callWords(cp);
+    msg.title = `${place ? `${place}: ` : ''}${cw.lead}`;
+    msg.body = clip(String(cw.title || head || '').replace(/\{reset\}/g, cw.resetsAt ? hhmm(cw.resetsAt) : 'its reset'), 300);
+    msg.detail = cw.command ? clip(cw.command, 300) : null;
+    msg.actions = [{ id: 'open', label: 'Open' }];
   } else if (cp.kind === 'pick') {
     // Pictures to choose from. The shade picks a variant by its label; the
     // region and the note ("this, but...") are in the app. Each variant's

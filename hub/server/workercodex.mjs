@@ -36,7 +36,45 @@
 // fallback the hub names (the codexModel setting, else Codex's own default,
 // as server/codexexec.mjs does), the same words go again on that model.
 
+import { CODEX_KNOWN_REQUESTS } from './workercompat.mjs';
+import { formQuestions } from './workeracp.mjs';
+
 const one = (s, n = 200) => { const x = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1) + '…' : x; };
+
+/**
+ * Where its plan's window that ran out resets, from its own rate limits (account/rateLimits): { resetsAt (ISO),
+ * window ("5 h") } of the window at its limit, else of the fullest, else nulls.
+ */
+export function limitReset(limit) {
+  const ws = limit && limit.kind === 'codex' ? [limit.primary, limit.secondary].filter((w) => w && Number.isFinite(w.resetsAt)) : [];
+  if (!ws.length) return { resetsAt: null, window: null };
+  const full = ws.filter((w) => Number(w.usedPercent) >= 100);
+  const w = (full.length ? full : ws).sort((a, b) => (full.length ? b.resetsAt - a.resetsAt : (b.usedPercent || 0) - (a.usedPercent || 0)))[0];
+  const m = Number(w.windowDurationMins);
+  return { resetsAt: new Date(w.resetsAt * 1000).toISOString(), window: !Number.isFinite(m) ? null : m % 1440 === 0 ? `${m / 1440} days` : m % 60 === 0 ? `${m / 60} h` : `${m} min` };
+}
+
+/**
+ * An MCP server's form (mcpServer/elicitation/request) as questions, when it maps to cards: mode form, every field
+ * a choice, a yes or no, or words (formQuestions, as ACP's elicitation), none nested. Null when it does not (a link
+ * to open, a form of its own kind): then the Desk asks the person to answer it in its terminal.
+ */
+export function mcpQuestions(p = {}) {
+  if (p.mode !== 'form' || !p.requestedSchema || typeof p.requestedSchema !== 'object') return null;
+  const props = p.requestedSchema.properties && typeof p.requestedSchema.properties === 'object' ? p.requestedSchema.properties : null;
+  if (!props || !Object.keys(props).length) return null;
+  for (const v of Object.values(props)) {
+    if (!v || typeof v !== 'object') return null;
+    const t = v.type;
+    if (!['string', 'number', 'integer', 'boolean', 'array'].includes(t)) return null;
+    if (t === 'array' && !(v.items && (Array.isArray(v.items.enum) || Array.isArray(v.items.oneOf) || Array.isArray(v.items.anyOf)))) return null;
+  }
+  const qs = formQuestions({ ...p, message: p.message });
+  if (!qs.length) return null;
+  // One field with no words of its own: the form's message is its question.
+  if (qs.length === 1 && !(props[qs[0].key].title || props[qs[0].key].description)) qs[0].question = String(p.message || qs[0].question).slice(0, 2000);
+  return qs;
+}
 
 /** The app-server's words: stdio, the model when the hub names one (the configured one known refused). */
 export function serverArgs({ model = null } = {}) {
@@ -178,6 +216,8 @@ const text = (t) => [{ type: 'text', text: String(t), text_elements: [] }];
  * end), clearStopTimers, ended (the process ended by itself) }.
  */
 export function codexTransport(rt, { model = null, fallback = null } = {}) {
+  // What went wrong is said through the runner (step 6); a side without those (the replays) hears nothing of it.
+  rt = { beat() {}, badLine() {}, limitHit() {}, signedOut() {}, streamChanged() {}, turnEnded() {}, ...rt };
   const { st } = rt;
   let nextId = 1;
   const waits = new Map(); // id -> resolve
@@ -213,6 +253,8 @@ export function codexTransport(rt, { model = null, fallback = null } = {}) {
     rt.send({ method: 'initialized', params: {} });
     // Its plan's window, read once now and kept as it moves (account/rateLimits/updated).
     call('account/rateLimits/read').then((r) => { if (r.result && r.result.rateLimits) setLimit(r.result.rateLimits); });
+    // Signed out (no account, and its provider needs one): said now, before a turn fails on it.
+    call('account/read', { refreshToken: false }).then((r) => { const a = r.result; if (a && a.account == null && a.requiresOpenaiAuth) rt.signedOut('No account is signed in to Codex.'); });
     const params = { cwd: st.cwd, ...(useModel ? { model: useModel } : {}) };
     const r = resume && st.session ? await call('thread/resume', { threadId: st.session, excludeTurns: true, ...params }) : await call('thread/start', params);
     if (r.error || !r.result || !r.result.thread) { fail(`${rt.NAME} could not ${resume ? 'resume its thread' : 'start a thread'}: ${(r.error && r.error.message) || 'no thread'}`); return; }
@@ -361,6 +403,11 @@ export function codexTransport(rt, { model = null, fallback = null } = {}) {
     if (status === 'interrupted') { rt.say('Stop', 'Stopped.', rt.C.dim); rt.journal({ k: 'stop' }); }
     rt.journal({ k: 'end', ok: status === 'completed', ...(ms != null ? { ms } : {}), ...(status === 'failed' ? { error: one(err || 'it failed', 300) } : {}), ...(status === 'interrupted' ? { stopped: true } : {}) });
     if (status === 'failed') { st.error = one(err || 'The turn failed.', 300); rt.say('Error', st.error, rt.C.bad); } else st.error = null;
+    // Its usage limit (usageLimitExceeded, "You've hit your usage limit ..."), its sign-in gone (unauthorized): calls.
+    const info = t.error && t.error.codexErrorInfo;
+    if (status === 'failed' && (info === 'usageLimitExceeded' || /hit your usage limit/i.test(err || ''))) rt.limitHit({ ...limitReset(st.limit), words: err });
+    if (status === 'failed' && (info === 'unauthorized' || /sign in again|log out and sign in|codex login/i.test(err || ''))) rt.signedOut(err);
+    rt.turnEnded(status === 'completed');
     if (st.said) st.now = { text: st.said.text.split(/(?<=[.!?])\s/)[0], verb: '', code: '', at: st.turnEndAt, rest: true };
     rt.note(`       Turn over${ms != null ? ` (${Math.round(ms / 1000)} s)` : ''}. Waiting for you.`);
     rt.write();
@@ -374,9 +421,43 @@ export function codexTransport(rt, { model = null, fallback = null } = {}) {
     const m = e.method;
     if (m === 'item/commandExecution/requestApproval' || m === 'item/fileChange/requestApproval' || m === 'item/permissions/requestApproval') return permission(e);
     if (m === 'item/tool/requestUserInput') return question(e);
-    // Never answered for the person: a login refresh, an attestation, a tool of the client's, an MCP form.
+    if (m === 'mcpServer/elicitation/request') return mcpForm(e);
+    // Never answered for the person: a login refresh, an attestation, a tool of the client's.
     replyError(e.id, `Ravenry does not handle ${m}.`);
+    // One the runner does not know at all: its stream changed; the work goes on in its terminal.
+    if (!CODEX_KNOWN_REQUESTS.has(m)) rt.streamChanged(`a request it calls ${one(m, 80)}`);
     void p;
+  }
+
+  // An MCP server's form: its questions as cards when they map, else a call to answer it in its terminal.
+  function mcpForm(e) {
+    const p = e.params || {};
+    const server = one(p.serverName || 'an MCP server', 60);
+    const qs = mcpQuestions(p);
+    if (qs) {
+      st.request = { id: String(e.id), rpc: e.id, transport: 'codex', tool: 'mcpElicitation', kind: 'question', mcp: { server }, input: {}, questions: qs.map(({ type, ...q }) => ({ ...q, header: q.header || null, secret: false, options: q.options.map(({ value, ...o }) => o) })), answers: {}, types: Object.fromEntries(qs.map((q) => [q.key, { type: q.type, multi: q.multi, otherKey: q.otherKey, values: Object.fromEntries(q.options.map((o) => [o.label, o.value])) }])), toolUseId: null, at: new Date().toISOString(), verb: 'Asks', code: '' };
+      st.state = 'asking';
+      st.now = { text: `Asks: ${one(qs[0].question, 200)}`, verb: '', code: '', tool: 'mcpElicitation', asks: true, at: st.request.at };
+      rt.say('Asks', `${server}: ${one(qs[0].question, 300)}${qs.length > 1 ? ` (and ${qs.length - 1} more)` : ''}`, rt.C.asks);
+      rt.note('       It waits for you: the question is on your Desk and your phone.');
+      rt.journal({ k: 'asks', request: String(e.id), tool: 'AskUserQuestion', questions: qs.map((x) => x.question) });
+      rt.write();
+      return;
+    }
+    st.request = { id: String(e.id), rpc: e.id, transport: 'codex', tool: 'mcpElicitation', kind: 'call', call: { type: 'mcp', server, message: one(p.message || '', 600), url: p.mode === 'url' && p.url ? String(p.url).slice(0, 2000) : null, mode: String(p.mode || '') }, input: {}, at: new Date().toISOString(), verb: 'Asks', code: '' };
+    st.state = 'asking';
+    st.now = { text: `Asks: ${one(p.message || server, 200)}`, verb: '', code: '', tool: 'mcpElicitation', asks: true, at: st.request.at };
+    rt.say('Asks', `${server}: ${one(p.message || 'a form', 300)}`, rt.C.asks);
+    rt.note('       Ravenry cannot show this as a card: the Desk asks you to answer it in its terminal, or decline it.');
+    rt.journal({ k: 'asks', request: String(e.id), tool: 'AskUserQuestion', questions: [one(p.message || `${server} asks`, 300)] });
+    rt.write();
+  }
+
+  /** An MCP form Ravenry cannot show: declined (Codex goes on without it), or cancelled before its terminal opens. */
+  function answerCall(r, a, by) {
+    if (a.act === 'decline') return rt.closeRequest(r, { action: 'decline', content: null }, `Declined${by}`, { allow: false, by: a.by || null });
+    if (a.act === 'terminal') return rt.closeRequest(r, { action: 'cancel', content: null }, `To its terminal${by}`, { allow: false, by: a.by || null });
+    return { ok: false, error: 'It has no such answer.' };
   }
 
   function permission(e) {
@@ -481,6 +562,7 @@ export function codexTransport(rt, { model = null, fallback = null } = {}) {
   /** Its question's answer: one question's (`question` its index, `answer`), or none (allow false). */
   function answerQuestion(r, a, by) {
     const why = typeof a.message === 'string' && a.message.trim() ? a.message.trim() : '';
+    if (a.allow === false && r.tool === 'mcpElicitation') return rt.closeRequest(r, { action: 'decline', content: null }, `Did not answer${by}${why ? `: ${one(why, 200)}` : ''}`, { allow: false, by: a.by || null, ...(why ? { reason: why.slice(0, 500) } : {}) });
     if (a.allow === false) {
       const answers = {};
       for (const q of r.questions) answers[q.key] = { answers: [] };
@@ -505,6 +587,18 @@ export function codexTransport(rt, { model = null, fallback = null } = {}) {
       rt.write();
       return { ok: true, more: left.length };
     }
+    // An MCP server's form: its content back as its schema takes it (an option as its value, a number, a yes or no).
+    if (r.tool === 'mcpElicitation') {
+      const content = {};
+      for (const x of r.questions) {
+        const ty = (r.types || {})[x.key] || {};
+        const v = r.answers[x.key];
+        const val = ty.values && Object.prototype.hasOwnProperty.call(ty.values, v) ? ty.values[v] : v;
+        if (ty.values && !Object.prototype.hasOwnProperty.call(ty.values, v) && ty.otherKey) content[ty.otherKey] = v;
+        else content[x.key] = ty.type === 'number' || ty.type === 'integer' ? Number(val) : ty.multi ? [val] : val;
+      }
+      return rt.closeRequest(r, { action: 'accept', content }, `Answered${by}: ${said}`, { allow: true, answered: true, by: a.by || null }, true);
+    }
     const answers = {};
     for (const x of r.questions) answers[x.key] = { answers: [x.secret ? secrets.get(x.key) || '' : r.answers[x.key]] };
     const out = rt.closeRequest(r, { answers }, `Answered${by}: ${said}`, { allow: true, answered: true, by: a.by || null }, true);
@@ -521,6 +615,9 @@ export function codexTransport(rt, { model = null, fallback = null } = {}) {
     respond: (r, result) => reply(r.rpc, result),
     answerPermission,
     answerQuestion,
+    answerCall,
+    // Its calls running now (a long command is not stuck).
+    running: () => [...items.values()].filter((it) => itemCall(it)).length,
     interrupt: () => { if (thread && turn) call('turn/interrupt', { threadId: thread, turnId: turn }); },
     // Before its app-server ends (a takeover): the thread let go of, so its rollout is the TUI's alone.
     unsubscribe: () => (thread ? Promise.race([call('thread/unsubscribe', { threadId: thread }), new Promise((r) => setTimeout(r, 1500))]) : Promise.resolve()),

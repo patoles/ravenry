@@ -29,7 +29,21 @@
 //     (and Which branch? main, dev);
 //   - "tests slowly": bash `npm test -- --watch=false`, asked, then running FAKE_OPENCODE_SLOW_MS (20 s) or until
 //     an abort;
+//   - "hit the limit": its plan's limit, as OpenCode 1.19.6 says it (read in its own code): session.status retry
+//     { action: { reason account_rate_limit, title "Go limit reached", message "Usage limit reached. It will reset
+//     in 2 hours. ..." }, next } and it tries again by itself at next (FAKE_OPENCODE_RESET_S from now, 7200), or
+//     until an abort; then it goes on;
+//   - FAKE_OPENCODE_AUTH (a file) saying "out": every turn fails with its provider's ProviderAuthError, until
+//     `opencode providers login` (below) writes "in" there;
+//   - "go quiet": its words begun, then nothing until an abort (its server's heartbeat goes on meanwhile:
+//     server.heartbeat every FAKE_OPENCODE_HEARTBEAT_MS, 30 s by default);
+//   - "new protocol": an event no OpenCode sent so far, review.asked (a request it waits on); "garble": six
+//     events whose data is not JSON;
 //   - any other words: "Heard: <the words>."
+// GET /doc: its OpenAPI document as 1.19.6 serves it (hub/tools/fixtures/workers/opencode-doc.json, version and
+// paths), less the paths FAKE_OPENCODE_DOC_DROP names (comma-separated). FAKE_OPENCODE_VERSION: the version its
+// sessions say (1.19.6).
+// Run as `providers login`: its own sign-in in a terminal; a line typed writes "in" to FAKE_OPENCODE_AUTH.
 // Run as `attach <url> --session <id> --dir <folder>` (its terminal on the worker's server): an OpenCode-like
 // screen, each line typed logged; /exit, Ctrl-C (SIGINT) or EOF quits.
 // For the test, in FAKE_OPENCODE_LOG (one JSON line each): { mode, argv, auth } at start, { got: { method, path,
@@ -51,8 +65,11 @@ const log = (o) => { if (LOG) fs.appendFileSync(LOG, JSON.stringify({ at: new Da
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const id = (p) => `${p}_${Date.now().toString(16)}${crypto.randomBytes(8).toString('base64url').replace(/[-_]/g, 'x').slice(0, 14)}`;
 const MODEL = { providerID: 'opencode', modelID: 'deepseek-v4.1-flash-free' };
-const mode = argv[0] === 'serve' ? 'serve' : argv[0] === 'attach' ? 'attach' : 'other';
+const mode = argv[0] === 'serve' ? 'serve' : argv[0] === 'attach' ? 'attach' : argv[0] === 'providers' && argv[1] === 'login' ? 'login' : 'other';
 log({ mode, argv, auth: !!PW });
+const VERSION = process.env.FAKE_OPENCODE_VERSION || '1.19.6';
+const AUTH = process.env.FAKE_OPENCODE_AUTH || '';
+const signedOutNow = () => { if (!AUTH) return false; try { return fs.readFileSync(AUTH, 'utf8').trim() === 'out'; } catch { return false; } };
 
 // ------------------------------------------------------------ its terminal (attach)
 
@@ -77,6 +94,13 @@ if (mode === 'attach') {
   rl.on('close', () => quit('eof'));
 } else if (mode === 'serve') {
   serve();
+} else if (mode === 'login') {
+  process.stdout.write('\u250c  Add credential\n\u2502\n\u25c6  Select provider\n\u2502  \u25cf OpenCode Zen (stand-in, ravenry test)\n\u2502\n\u2502  Press Enter once you have signed in\n');
+  const rl = readline.createInterface({ input: process.stdin });
+  const quit = (ok) => { log({ login: ok ? 'done' : 'quit' }); if (ok && AUTH) fs.writeFileSync(AUTH, 'in'); process.stdout.write(ok ? '\u2514  Login successful\n' : '\u2514  Cancelled\n'); process.exit(ok ? 0 : 1); };
+  rl.on('line', () => quit(true));
+  rl.on('close', () => quit(false));
+  process.on('SIGINT', () => quit(false));
 } else {
   process.stdout.write('opencode stand-in: serve or attach\n');
   process.exit(argv[0] === '--version' ? 0 : 2);
@@ -101,7 +125,7 @@ function serve() {
   const wild = (s, p) => new RegExp('^' + String(p).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 's').test(s);
 
   function sessionJson(s) {
-    return { id: s.id, slug: 'quiet-moon', projectID: 'global', directory: s.directory, path: '', cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, title: s.title || 'New session', version: '1.19.6', time: { created: s.created, updated: Date.now() } };
+    return { id: s.id, slug: 'quiet-moon', projectID: 'global', directory: s.directory, path: '', cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, title: s.title || 'New session', version: VERSION, time: { created: s.created, updated: Date.now() } };
   }
 
   // ---------------------------------------------------------------- a turn
@@ -156,6 +180,42 @@ function serve() {
     const you = () => (t.steers.length ? ` You said: ${t.steers.join(' ')}` : '');
     try {
       await sleep(60);
+      // Signed out of its provider: the turn fails with ProviderAuthError, as OpenCode says it.
+      if (signedOutNow()) {
+        emit('session.error', { sessionID: s.id, error: { name: 'ProviderAuthError', data: { providerID: 'opencode', message: 'No credentials for OpenCode Zen. Run opencode providers login.' } } });
+        return finish();
+      }
+      // Its plan's limit: it says so with its own action and when it tries again, and waits for it (or an abort).
+      if (/hit the limit/i.test(text)) {
+        const next = Date.now() + Number(process.env.FAKE_OPENCODE_RESET_S || 7200) * 1000;
+        const words = 'Usage limit reached. It will reset in 2 hours. To continue using this model now, enable usage from your available balance';
+        emit('session.status', { sessionID: s.id, status: { type: 'retry', attempt: 1, message: `${words} - https://opencode.ai/workspace/stand-in/go`, action: { reason: 'account_rate_limit', provider: 'opencode', title: 'Go limit reached', message: words, label: 'Enable usage' }, next } });
+        log({ limit: words, next });
+        while (Date.now() < next && !t.aborted) await sleep(100);
+        if (t.aborted) return finish();
+        emit('session.status', { sessionID: s.id, status: { type: 'busy' } });
+        await said(`Heard: ${text.replace(/\s+/g, ' ').slice(0, 300)}.${you()}`);
+        return finish();
+      }
+      if (/go quiet/i.test(text)) {
+        const pid = id('prt');
+        emit('message.part.updated', { sessionID: s.id, part: { id: pid, messageID: t.msg, sessionID: s.id, type: 'text', text: 'Looking at the chords first.', time: { start: Date.now() } }, time: Date.now() });
+        while (!t.aborted) await sleep(100);
+        log({ quiet: true, stopped: true });
+        return finish();
+      }
+      if (/new protocol/i.test(text)) {
+        emit('review.asked', { id: id('rev'), sessionID: s.id, plan: 'Check the chords' });
+        log({ proto: 'review.asked' });
+        while (!t.aborted) await sleep(100);
+        return finish();
+      }
+      if (/garble/i.test(text)) {
+        for (let i = 0; i < 6; i++) for (const c of clients) { try { c.write(`data: <<chunk ${i} of a stream Ravenry does not know>>\n\n`); } catch { /* gone */ } }
+        log({ garbled: 6 });
+        while (!t.aborted) await sleep(100);
+        return finish();
+      }
       const first = s.turns === 1;
       if (first || /probe/i.test(text)) {
         const cmd = 'echo ravenry-probe > probe.txt';
@@ -292,10 +352,19 @@ function serve() {
         w.resolve({ answers });
         return send(200, true);
       }
+      if (req.method === 'GET' && u.pathname === '/doc') {
+        const doc = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'fixtures', 'workers', 'opencode-doc.json'), 'utf8'));
+        const drop = new Set(String(process.env.FAKE_OPENCODE_DOC_DROP || '').split(',').filter(Boolean));
+        const paths = {};
+        for (const [k, ms] of Object.entries(doc.paths)) if (!drop.has(k)) paths[k] = Object.fromEntries(ms.map((x) => [x, { operationId: `${k}.${x}` }]));
+        return send(200, { openapi: doc.openapi, info: doc.info, paths });
+      }
       if (req.method === 'GET' && u.pathname === '/config/providers') return send(200, { providers: [{ id: 'opencode', name: 'OpenCode Zen', models: { [MODEL.modelID]: { id: MODEL.modelID, name: 'DeepSeek V4.1 Flash Free', limit: { context: 200000, output: 32000 } } } }], default: { opencode: MODEL.modelID } });
       return send(404, { error: `no route ${req.method} ${u.pathname}` });
     });
   });
+  // Its server's heartbeat, while it lives (never a sign the turn moves).
+  setInterval(() => emit('server.heartbeat', {}), Number(process.env.FAKE_OPENCODE_HEARTBEAT_MS || 30000)).unref();
   server.listen(want || 4096, '127.0.0.1', () => {
     if (!PW) process.stdout.write('Warning: OPENCODE_SERVER_PASSWORD is not set; server is unsecured.\n');
     process.stdout.write(`opencode server listening on http://127.0.0.1:${server.address().port}\n`);

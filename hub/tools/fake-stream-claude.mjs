@@ -50,11 +50,29 @@
 //     worker's first words) is heard;
 //   - a message that says "signed out": the words and the error result the
 //     real one gives with no sign-in ("Not logged in · Please run /login");
+//     with FAKE_STREAM_AUTH (a file) saying "out", every turn says so, until
+//     `claude auth login` (below) writes "in" there;
+//   - "hit the limit": its plan's window refused, as Claude Code 2.1.333 says it
+//     (read in its own code): a rate_limit_event with status rejected, its
+//     reset (FAKE_STREAM_RESET_S from now, 7200 by default) and rateLimitType
+//     five_hour, then its own message with error rate_limit, "You've hit your
+//     session limit · resets 6:30pm", and an error result; every turn says
+//     so until that reset has passed;
+//   - "go quiet": "Looking at the chords first." then nothing (a turn gone
+//     quiet) until an interrupt, or FAKE_STREAM_QUIET_MS;
+//   - "new protocol": a control_request of a kind no Claude Code sent so far
+//     (review_plan_v9), as a later version could; "garble": six lines that
+//     are not JSON;
+//   - FAKE_STREAM_VERSION: the version its system/init says (2.1.332 by
+//     default, the recorded one);
 //   - "crash now": it exits 3 at once;
 //   - any other message: "Heard: <the words>.", a result;
 //   - stdin closed: it exits 0.
 // Run as a TUI (`--resume <id>` with no -p): a prompt box the screen readers
 // know, each line typed logged; /exit, Ctrl-C (SIGINT) or EOF quits.
+// Run as `auth login`: its own sign-in in a terminal, as the person sees it
+// (a browser to sign in with); a line typed (the person, back from the
+// browser) writes "in" to FAKE_STREAM_AUTH and it ends. Logged { login }.
 //
 // What it does, for the test to read, in FAKE_STREAM_LOG (one JSON line each):
 // { mode, argv } at start, { got } for each line read, { tui } for a line
@@ -100,11 +118,20 @@ function transcript(rec) {
 }
 const said = (text) => transcript({ type: 'assistant', message: { role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text }], usage: { input_tokens: 10, output_tokens: 5 } } });
 
-log({ mode: PRINT ? 'print' : 'tui', argv });
+log({ mode: PRINT ? 'print' : argv[0] === 'auth' ? 'login' : 'tui', argv });
+const AUTH = process.env.FAKE_STREAM_AUTH || '';
+const signedOutNow = () => { if (!AUTH) return false; try { return fs.readFileSync(AUTH, 'utf8').trim() === 'out'; } catch { return false; } };
 
-// ------------------------------------------------------------ the TUI
+// ------------------------------------------------------------ its sign-in
 
-if (!PRINT) {
+if (argv[0] === 'auth') {
+  process.stdout.write('Opening your browser to sign in to your Anthropic account...\nIf it did not open, visit: https://claude.ai/oauth/authorize?code=true (stand-in, ravenry test)\n\nPaste the code here once you are signed in, or press Enter: ');
+  const rl = readline.createInterface({ input: process.stdin });
+  const quit = (ok) => { log({ login: ok ? 'done' : 'quit' }); if (ok && AUTH) fs.writeFileSync(AUTH, 'in'); process.stdout.write(ok ? '\nLogin successful.\n' : '\nLogin cancelled.\n'); process.exit(ok ? 0 : 1); };
+  rl.on('line', () => quit(true));
+  rl.on('close', () => quit(false));
+  process.on('SIGINT', () => quit(false));
+} else if (!PRINT) {
   const W = Math.max(40, Math.min(process.stdout.columns || 100, 140));
   const RULE = '─'.repeat(W);
   const got = [];
@@ -131,7 +158,7 @@ if (!PRINT) {
     draw();
   });
   rl.on('close', () => quit('eof'));
-} else {
+} else if (PRINT) {
   printMode();
 }
 
@@ -145,7 +172,9 @@ function printMode() {
   const run2 = load('claude-run2-resume-interrupt.jsonl');
   const run3 = load('claude-run3-question-steer-stop.jsonl');
   const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
-  const init = run1.find((e) => e.type === 'system' && e.subtype === 'init');
+  const init0 = run1.find((e) => e.type === 'system' && e.subtype === 'init');
+  const init = process.env.FAKE_STREAM_VERSION ? { ...init0, claude_code_version: process.env.FAKE_STREAM_VERSION } : init0;
+  let limitUntil = 0; // its plan's window refused until then (ms)
   const initAnswer = run1.find((e) => e.type === 'control_response');
   let inited = false;
   let turn = 0;
@@ -299,6 +328,38 @@ function printMode() {
     said(words);
   }
 
+  // Its plan's window refused, as Claude Code says it: the rate_limit_event (rejected, its reset), its own message
+  // with error rate_limit, an error result.
+  async function limitTurn() {
+    ++turn;
+    if (Date.now() >= limitUntil) limitUntil = Math.floor((Date.now() + Number(process.env.FAKE_STREAM_RESET_S || 7200) * 1000) / 1000) * 1000;
+    const resetsAt = Math.floor(limitUntil / 1000);
+    const d = new Date(limitUntil);
+    const h = d.getHours() % 12 || 12;
+    const words = `You've hit your session limit · resets ${h}${d.getMinutes() ? `:${String(d.getMinutes()).padStart(2, '0')}` : ''}${d.getHours() < 12 ? 'am' : 'pm'}`;
+    const rl0 = run1.find((e) => e.type === 'rate_limit_event');
+    out({ ...rl0, rate_limit_info: { status: 'rejected', resetsAt, rateLimitType: 'five_hour', utilization: 1, overageStatus: 'rejected', overageDisabledReason: 'org_level_disabled', isUsingOverage: false, unifiedWindows: { five_hour: { utilization: 1, resetsAt, status: 'rejected' }, seven_day: { utilization: 0.61, resetsAt: resetsAt + 4 * 86400, status: 'allowed' } } } });
+    const m = run1.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'text'));
+    out({ ...m, error: 'rate_limit', message: { ...m.message, model: '<synthetic>', content: [{ type: 'text', text: words }] } });
+    out({ ...run1[run1.length - 1], is_error: true, subtype: 'success', result: words });
+    log({ limit: words, resetsAt });
+  }
+
+  // A turn that goes quiet: its first words, then nothing until an interrupt (or FAKE_STREAM_QUIET_MS).
+  async function quietTurn() {
+    ++turn;
+    const m = run1.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'text'));
+    out({ ...m, message: { ...m.message, content: [{ type: 'text', text: 'Looking at the chords first.' }] } });
+    let stopped = false;
+    busy.stop = () => { stopped = true; };
+    const end = Date.now() + Number(process.env.FAKE_STREAM_QUIET_MS || 3600000);
+    while (!stopped && Date.now() < end) await sleep(100);
+    log({ quiet: true, stopped });
+    if (stopped) { await interruptedTail(); return; }
+    out({ ...m, message: { ...m.message, content: [{ type: 'text', text: 'Done looking.' }] } });
+    out({ ...run1[run1.length - 1], result: 'Done looking.' });
+  }
+
   // The hand-off request: a dated bullet at the top of the "## Hand-off" section of the file it names.
   async function handoffTurn(text) {
     const f = (text.match(/In (\/\S+?), add a new bullet/) || text.match(/Create or replace (\/\S+?) with/) || [])[1];
@@ -332,7 +393,7 @@ function printMode() {
     hook('UserPromptSubmit');
     // "crash now": it ends at once, exit 3, as a crash would.
     if (/crash now/i.test(text)) { log({ crashed: true }); process.exit(3); }
-    const kind = /signed out/i.test(text) ? 'out' : /count slowly/i.test(text) ? 'count' : /probe, then (run )?the tests slowly/i.test(text) ? 'permslow' : /tests slowly/i.test(text) ? 'slow' : /ask me|ask with previews/i.test(text) ? 'ask'
+    const kind = /signed out/i.test(text) || signedOutNow() ? 'out' : /hit the limit/i.test(text) || Date.now() < limitUntil ? 'limit' : /go quiet/i.test(text) ? 'quiet' : /new protocol/i.test(text) ? 'proto' : /garble/i.test(text) ? 'garble' : /count slowly/i.test(text) ? 'count' : /probe, then (run )?the tests slowly/i.test(text) ? 'permslow' : /tests slowly/i.test(text) ? 'slow' : /ask me|ask with previews/i.test(text) ? 'ask'
       : /^The checker failed|^The person sends this failed check back/.test(text) ? 'fix' : /"## Hand-off" section/.test(text) ? 'handoff' : /^Read the Hand-off section/.test(text) ? 'heard'
         : (turn === 0 && !RESUMED) || /probe/i.test(text) ? 'perm' : 'heard';
     busy = { kind, stop: null, steers: [], stopped: false };
@@ -345,6 +406,10 @@ function printMode() {
       else if (kind === 'fix') await bashTurn(process.env.FAKE_STREAM_FIX ? `sh '${process.env.FAKE_STREAM_FIX}'` : 'true', 'Fix what the checker found, and commit', 'Fixed it and committed: done.');
       else if (kind === 'handoff') await handoffTurn(text);
       // As the real one answers with no sign-in (measured 2026-11-30 with no USER): its words and an error result.
+      else if (kind === 'limit') await limitTurn();
+      else if (kind === 'quiet') await quietTurn();
+      else if (kind === 'proto') { ++turn; out({ type: 'control_request', request_id: `rv9-${process.pid}-${turn}`, request: { subtype: 'review_plan_v9', plan: 'Check the chords', tool_use_id: null } }); log({ proto: 'review_plan_v9' }); await new Promise((r) => { busy.stop = r; }); }
+      else if (kind === 'garble') { ++turn; for (let i = 0; i < 6; i++) process.stdout.write(`<<chunk ${i} of a stream Ravenry does not know>>\n`); log({ garbled: 6 }); await new Promise((r) => { busy.stop = r; }); }
       else if (kind === 'out') { ++turn; const m = run1.find((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'text')); out({ ...m, message: { ...m.message, model: '<synthetic>', content: [{ type: 'text', text: 'Not logged in · Please run /login' }] } }); out({ ...run1[run1.length - 1], is_error: true, subtype: 'success', result: 'Not logged in · Please run /login' }); }
       else await heardTurn(text);
     } finally {

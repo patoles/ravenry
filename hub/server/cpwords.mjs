@@ -12,7 +12,7 @@
 //     v: 1,
 //     state,              // the checkpoint state these words describe; a
 //                         // client holding a copy in another state asks again
-//     kind,               // ask | approve | secret | drive | pick | permission | other
+//     kind,               // ask | approve | secret | drive | pick | permission | call | other
 //     who, whoMid,        // "Claude", "Codex", else "The agent" / "the agent"
 //     head, body,         // the title's first line, and the rest or null
 //     checks: { text, checks },   // body as prose and its numbered checks (2+)
@@ -28,6 +28,11 @@
 //              phone: { title, what, yes: [{ allow, label, sub, said }] } } | null,
 //     permission: { lead, where, command, code, once, session, edit, allowEdited,
 //                   refuse, reason, own } | null,   // a worker's own request
+//     call: { type, lead, mark, title, where, command, code, resetsAt,
+//             options: [{ act, label, sub, mark, look, said }], own } | null,
+//                         // a worker's failure call (docs/WORKERS.md section 8):
+//                         // stuck, limit, signin, fallback, untested, mcp; {reset}
+//                         // in its words is resetsAt as the client says a time
 //     question: { lead, step, options: [{ label, sub }], multi, say, own } | null,
 //                         // a worker's own question (an ask card it raised)
 //     variants: [{ letter, name, says }],   // pick
@@ -59,9 +64,9 @@ export function assistantName(kind) {
   return chipOf(kind) || kind[0].toUpperCase() + kind.slice(1);
 }
 
-const KINDS = new Set(['ask', 'approve', 'secret', 'drive', 'pick', 'permission']);
+const KINDS = new Set(['ask', 'approve', 'secret', 'drive', 'pick', 'permission', 'call']);
 
-/** ask, approve, secret, drive, pick, permission (a worker's own request, docs/WORKERS.md), else other. */
+/** ask, approve, secret, drive, pick, permission (a worker's own request, docs/WORKERS.md), call (a worker's failure), else other. */
 export const kindOf = (cp) => (KINDS.has(cp && cp.kind) ? cp.kind : 'other');
 
 /** Who waits: "Claude", "Codex", else "The agent". */
@@ -119,6 +124,7 @@ export function heading(cp) {
     case 'pick': return cp.question ? `${fullName(cp)} asks` : `${w} asks you to pick`;
     case 'drive': return `${w} ${driveVerb(cp).wants}`;
     case 'permission': return `${fullName(cp)} asks`;
+    case 'call': return callWords(cp).lead;
     default: return `${w} is waiting`;
   }
 }
@@ -132,6 +138,7 @@ export function topLabel(cp) {
   if (cp.kind === 'pick') return cp.question ? `${fullName(cp)} asks` : `${w} wants you to pick`;
   if (cp.kind === 'drive') return `${w} is asking first`;
   if (cp.kind === 'permission' || (cp.kind === 'ask' && cp.question)) return `${fullName(cp)} asks`;
+  if (cp.kind === 'call') return callWords(cp).lead;
   if (cp.page && kindOf(cp) === 'approve') return `${cp.page.title} wants to run a command`;
   switch (kindOf(cp)) {
     case 'ask': return `${w} is waiting for you`;
@@ -149,6 +156,7 @@ export function markLabel(kind) {
     case 'pick': return 'Pick one:';
     case 'drive': return 'Asks first:';
     case 'permission': return 'Asks:';
+    case 'call': return 'Needs you:';
     default: return 'Checkpoint:';
   }
 }
@@ -224,6 +232,88 @@ export function permissionWords(cp) {
   };
 }
 
+// The marks a failure call leads with and its rows carry (hub/public/desk-view.js KI, the Mac's DeskMarks).
+const WINDOW = { five_hour: '5-hour', seven_day: 'weekly', seven_day_opus: 'weekly', seven_day_sonnet: 'weekly', seven_day_overage_included: 'weekly', overage: 'extra usage' };
+const windowWords = (w) => (!w ? null : WINDOW[w] || String(w).replace(/^(\d+) days?$/, '$1-day').replace(/^(\d+) h$/, '$1-hour').replace(/^(\d+) min$/, '$1-minute'));
+
+/**
+ * A worker's failure call (docs/WORKERS.md section 8, phase 3 step 6), in the
+ * permission card A's shape with its own lead: what happened, large; its own
+ * words (or what it last did) on the dark well; its answers as rows, the
+ * first blue; a note under it. cp.call: { type, version, tested, mins,
+ * waitMins, last, resetsAt, window, words, retrying, command, what, server,
+ * message, url }. `{reset}` stands for resetsAt as the client says a time
+ * ("18:30", "tomorrow 09:00").
+ *   stuck     a turn with no word for a long time: Stop, Wait, Open in terminal
+ *   limit     its plan's limit reached: Go on at its reset, Open in terminal, Leave it stopped
+ *   signin    signed out: Sign in in its terminal (its own sign-in), Try again
+ *   fallback  its stream changed: it moved to its terminal; Open its terminal, Try cards again, OK
+ *   untested  its version was not tried (said once): OK, Run it in its terminal instead
+ *   mcp       Codex's MCP form Ravenry cannot show: Answer in its terminal, Decline
+ */
+export function callWords(cp) {
+  const c = (cp && cp.call) || {};
+  const name = fullName(cp);
+  const term = { act: 'terminal', label: 'Open in terminal', sub: 'Its own screen, on the same session', mark: 'term', look: '', said: 'Opened in its terminal' };
+  const base = { type: c.type || 'other', resetsAt: c.resetsAt || null, code: false };
+  switch (c.type) {
+    case 'stuck': return { ...base, lead: `${name} seems stuck`, mark: 'clock', title: `No word from it for ${c.mins || 1} min`, where: 'The last thing it did', command: c.last || 'It had just started its turn.',
+      options: [
+        { act: 'stop', label: 'Stop the turn', sub: 'Its session stays; write to it to go on', mark: 'stop', look: 'pri', said: 'Stopped' },
+        { act: 'wait', label: `Wait ${c.waitMins || 5} more minute${(c.waitMins || 5) === 1 ? '' : 's'}`, sub: 'Ravenry asks again if it stays quiet', mark: 'clock', look: '', said: 'Waiting' },
+        term,
+      ],
+      own: { lead: 'Ravenry noticed.', text: 'A command that is still running never counts as stuck; nothing was stopped.' } };
+    case 'limit': {
+      const w = windowWords(c.window);
+      const at = !!c.resetsAt;
+      const options = c.retrying
+        ? [
+          { act: 'dismiss', label: 'Let it wait', sub: at ? 'It tries again by itself at {reset}' : 'It tries again by itself', mark: 'clock', look: 'pri', said: 'Waiting' },
+          { act: 'stop', label: 'Stop the turn', sub: 'Write to it later to go on', mark: 'stop', look: '', said: 'Stopped' },
+          term,
+        ]
+        : [
+          at ? { act: 'goon', label: 'Go on at {reset}', sub: 'It picks up where it stopped, on the same session', mark: 'clock', look: 'pri', said: 'Goes on at its reset' }
+            : { act: 'retry', label: 'Try again now', sub: 'If its limit has come back, it goes on', mark: 'loop', look: 'pri', said: 'Trying again' },
+          term,
+          { act: 'dismiss', label: 'Leave it stopped', sub: 'Write to it when you want it to go on', mark: 'cross', look: 'no', said: 'Left stopped' },
+        ];
+      return { ...base, lead: `${name} is out of usage`, mark: 'hourglass', title: at ? `Out of ${name} usage until {reset}` : `Out of ${name} usage`, where: w ? `Its own words · its ${w} limit` : 'Its own words', command: c.words || `${name} says its usage limit is reached.`, options,
+        own: { lead: 'Its own limit.', text: 'Ravenry never switches it to an API key or another plan.' } };
+    }
+    case 'signin': return { ...base, lead: `${name} is signed out`, mark: 'key', title: `Sign ${name} in again`, where: 'Its own words', command: c.words || `${name} is not signed in.`,
+      options: [
+        { act: 'signin', label: 'Sign in in its terminal', sub: `Runs ${c.command || 'its own sign-in'} in its pane; it goes on once you are signed in`, mark: 'term', look: 'pri', said: 'Signing in, in its terminal' },
+        { act: 'retry', label: 'Try again', sub: 'If you signed in somewhere else', mark: 'loop', look: '', said: 'Trying again' },
+      ],
+      own: { lead: 'Your login stays yours.', text: `You sign in in ${name}'s own terminal, as always; Ravenry never sees it.` } };
+    case 'fallback': return { ...base, lead: `${name} moved to its terminal`, mark: 'moved', title: `${name}${c.version ? ` ${c.version}` : ''} changed how it talks to Ravenry`, where: 'What Ravenry did not understand', command: c.what || 'its messages',
+      options: [
+        { act: 'show', label: 'Open its terminal', sub: 'This work goes on there, on the same session', mark: 'term', look: 'pri', said: 'Opened its terminal' },
+        { act: 'cards', label: 'Try cards again', sub: 'Once Ravenry is updated', mark: 'cards', look: '', said: 'Back on cards' },
+        { act: 'dismiss', label: 'OK', sub: null, mark: 'check', look: 'no', said: 'Seen' },
+      ],
+      own: { lead: 'Nothing was lost.', text: 'It goes on in its own terminal until Ravenry understands it again.' } };
+    case 'untested': return { ...base, lead: `${name} is ${c.older ? 'older' : 'newer'} than Ravenry knows`, mark: 'info', title: `${name} ${c.version || ''} runs on cards untested`.replace(/\s+/g, ' '), where: 'Ravenry was tried on', command: `${name} ${c.tested || ''}`.trim(),
+      options: [
+        { act: 'dismiss', label: 'OK', sub: c.version ? `Not said again for ${c.version}` : null, mark: 'check', look: 'pri', said: 'Seen' },
+        { act: 'terminal', label: 'Run it in its terminal instead', sub: 'This work goes on there, on the same session', mark: 'term', look: '', said: 'Opened in its terminal' },
+      ],
+      own: { lead: 'Said once.', text: 'If a card ever looks wrong, Open in terminal goes on there; nothing is lost.' } };
+    case 'mcp': return { ...base, lead: `${name} asks`, mark: 'ask', title: c.message || `${c.server || 'Its MCP server'} asks for something`, where: `${c.server || 'Its MCP server'} · ${c.url ? 'a link to open' : 'a form Ravenry cannot show'}`, command: c.url || 'A form of its own kind', code: !!c.url,
+      options: [
+        { act: 'terminal', label: 'Answer in its terminal', sub: `${name} asks again there when you tell it to go on`, mark: 'term', look: 'pri', said: 'Opened in its terminal' },
+        { act: 'decline', label: 'Decline', sub: `${name} goes on without it`, mark: 'cross', look: 'no', said: 'Declined' },
+      ],
+      own: { lead: 'Its own request.', text: 'Ravenry cannot show this one as a card.' } };
+    default: return { ...base, lead: `${name} needs you`, mark: 'ask', title: (cp && cp.title) || '', where: '', command: '', options: [{ act: 'dismiss', label: 'OK', sub: null, mark: 'check', look: 'pri', said: 'Seen' }], own: null };
+  }
+}
+
+/** The answers a call takes: its options' acts. */
+export const callActs = (cp) => callWords(cp).options.map((o) => o.act);
+
 /**
  * A worker's own question (docs/WORKERS.md section 3: its AskUserQuestion as
  * an ask card, today's card with its own lead, as the permission picture A):
@@ -245,7 +335,8 @@ export function questionWords(cp) {
     say: 'Or answer in your own words',
     own: cp.kind === 'secret'
       ? { lead: 'Its own question.', text: `Your secret goes to ${name} and nowhere else; Ravenry keeps no copy.` }
-      : { lead: 'Its own question.', text: `${name} reads your answer as if you typed it in its terminal.` },
+      : q.from ? { lead: 'Its MCP server asks.', text: `${q.from} asks through ${name}; your answer goes back to it as its form takes it.` }
+        : { lead: 'Its own question.', text: `${name} reads your answer as if you typed it in its terminal.` },
   };
 }
 
@@ -421,6 +512,7 @@ export function afterOf(cp) {
   if (cp.state === 'lost') return { ...base, head: 'Not reachable', small: head0, text: `${cp.machine ? `ravenryd on ${cp.machine}` : 'The daemon that asked'} is not reachable any more, so this cannot be answered. If it comes back, so does the question.` };
   // The person wrote to the session instead (server/terminalanswer.mjs): their words stay there.
   if (cp.state === 'cancelled' && cp.answered_in === 'terminal') return { ...base, head: 'Answered in the terminal', small: k === 'ask' || k === 'pick' ? head0 : null, command: k === 'approve' ? cp.command || null : null, text: `You answered ${whoMid(cp)} in the terminal, so this card was withdrawn.` };
+  if (cp.state === 'cancelled' && k === 'call') return { ...base, head: 'Withdrawn', text: cp.reason ? `${cap(cp.reason)}.` : 'It is over.' };
   if (cp.state === 'cancelled') return { ...base, head: 'Withdrawn', text: `${w} withdrew it${cp.reason ? `: ${cp.reason}` : '.'}` };
   if (cp.state === 'expired') return { ...base, at: base.at || cp.expires_at || null, head: 'Nobody answered', text: `${w} gave up waiting at {time}.` };
   // A card nobody waited on whose session was gone (server/cardanswer.mjs): the agent was not told.
@@ -459,6 +551,10 @@ export function afterOf(cp) {
     const rule = ps ? ps.rule || (ps.what ? `its ${ps.what}` : ps.tool) : null;
     return { ...base, ok: true, head: edited ? 'Allowed as edited' : session ? 'Allowed for this session' : 'Allowed once', command: edited ? a.command : (cp.permission && cp.permission.command) || cp.command || null, edited,
       text: edited ? `You edited it and allowed it {where}; ${fullName(cp)} ran your version.` : session ? `You allowed ${rule || 'it'} {where} until this work ends.` : `You allowed it once {where}.` };
+  }
+  if (k === 'call') {
+    const o = callWords(cp).options.find((x) => a && x.act === a.act);
+    return { ...base, ok: true, head: (o && o.said) || 'Answered', text: 'You chose it {where}.' };
   }
   if (k === 'drive') {
     const v = driveVerb(cp);
@@ -505,6 +601,7 @@ export function wordsOf(cp, { platform = process.platform, hubName = null, paneN
     secret: k === 'secret' ? { noun: secretNoun(cp.title), to: (cp.secret && cp.secret.to) || null } : null,
     drive,
     permission: k === 'permission' ? permissionWords(cp) : null,
+    call: k === 'call' ? callWords(cp) : null,
     // A worker's own question, as an ask card, or as a pick card when its options have previews.
     question: (k === 'ask' || k === 'pick' || k === 'secret') && cp.question ? questionWords(cp) : null,
     variants: k === 'pick' ? variantsOf(cp) : [],
