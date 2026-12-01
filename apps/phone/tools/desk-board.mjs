@@ -75,9 +75,10 @@ export const APPROVE = { command: 'true', why: 'Check the calendar builds' };
 
 /**
  * The board, its daemon and the three calls. Returns { hub, url, standin,
- * sf (the fake cmux surfaces by project), stop(), typed() }.
+ * sf (the fake cmux surfaces by project), stop(), typed() }. `env`: more of
+ * the hub's environment (an emulator's phone hosts and port, tapcopy-android.mjs).
  */
-export async function startDeskBoard(WORK) {
+export async function startDeskBoard(WORK, { env: moreEnv = {} } = {}) {
   fs.rmSync(WORK, { recursive: true, force: true });
   fs.mkdirSync(WORK, { recursive: true });
   // ravenryd's socket folder: short enough for its socket (run-dir.mjs).
@@ -99,7 +100,7 @@ export async function startDeskBoard(WORK) {
   const hub = await startDemoHub({
     dir: path.join(WORK, 'board'), port: await freePort(), runtime: RT,
     panes: ['paper-boat', 'garden-planner'], more: DESK_SESSIONS, prepare: (a) => { deskPrepare(a); weatherTimes(a); traceLocal(a); nextStep(a); use.prepare(a); },
-    env: { MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: BIN, RAVENRY_STATE_DIR: path.join(WORK, 'hub-state'), RAVENRY_HUB_NAME: 'MacBook Pro', LANG: 'en_US.UTF-8', TZ: ZONE, ...phoneEnv(standin), ...ck.env, ...tl.env, ...use.env },
+    env: { MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: BIN, RAVENRY_STATE_DIR: path.join(WORK, 'hub-state'), RAVENRY_HUB_NAME: 'MacBook Pro', LANG: 'en_US.UTF-8', TZ: ZONE, ...phoneEnv(standin), ...ck.env, ...tl.env, ...use.env, ...moreEnv },
   });
   // What the board types lands in the fake cmux (deskTyped); the sessions do not answer back, so each call stays as answered.
   const sf = deskPrompts(hub);

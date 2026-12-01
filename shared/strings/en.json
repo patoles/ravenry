@@ -1944,6 +1944,8 @@
   "pdesk.sentAllowedSession": "Allowed for this session",
   "pdesk.sentAllowedEdited": "Allowed as edited",
   "pdesk.sentRefused": "Refused",
+  "pdesk.copied": "Copied",
+  "pdesk.copyFailed": "Copy did not work. Use the phone's own Copy.",
   "pdesk.sentRefusedWhy": "Refused: {why}",
   "desk.sending": "Sending...",
   "desk.notSent": "It was not sent.",

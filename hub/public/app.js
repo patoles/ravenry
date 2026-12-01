@@ -456,13 +456,36 @@ function cutAtWords(root) {
   }
 }
 
+// The draws that wait for a selection to go (setHtml), by element id; at a phone's width (LV_PHONE's, set before it).
+const heldHtml = new Map();
+const HOLD_PHONE = window.matchMedia('(max-width: 700px)');
 function setHtml(id, html) {
   const el = document.getElementById(id);
   if (!el) return;
-  if (ui.html[id] === html) return;
+  if (ui.html[id] === html) { heldHtml.delete(id); return; }
+  // On a phone, words selected in it hold it still: a chat, a card or Trace drawn again under the selection would
+  // let it go before the tap that copies it. It is drawn once the selection goes (copied or let go).
+  if (HOLD_PHONE.matches && selectedIn(el)) { heldHtml.set(id, html); return; }
+  heldHtml.delete(id);
   ui.html[id] = html;
   el.innerHTML = html;
 }
+function selectedIn(el) {
+  const sel = window.getSelection && window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount || !String(sel).trim()) return false;
+  // Words selected in a field are the field's: its box is drawn as ever.
+  const a = document.activeElement;
+  if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return false;
+  for (let i = 0; i < sel.rangeCount; i++) if (sel.getRangeAt(i).intersectsNode(el)) return true;
+  return false;
+}
+document.addEventListener('selectionchange', () => {
+  for (const [id, html] of heldHtml) {
+    const el = document.getElementById(id);
+    if (!el) heldHtml.delete(id);
+    else if (!selectedIn(el)) setHtml(id, html);
+  }
+});
 
 // A toast belongs to the view it was said on: setView, openPlanPage and
 // select (another project) take it away, so it never follows the person. A toast that
@@ -547,10 +570,20 @@ function toast(msg, ms = 3200, wide = false) {
   clearTimeout(toast._t);
   toast._t = setTimeout(() => { t.hidden = true; }, ms);
 }
-// "Copied", with its check, for 1.5 s.
-function toastCopied() {
+// "Copied", with its check, for 1.5 s. `lifted` (a tap that copied selected words, on a phone): over the
+// screen's foot (a reply box, the bottom bar) and at least 120 px up, clear of Android's own clipboard
+// preview, which shows at the screen's foot after a copy (Android 13 and later).
+function toastCopied(lifted) {
   toast('', 1500);
-  $('#toast').innerHTML = `<span class="tk">${LV_CHECK}</span>Copied`;
+  const t = $('#toast');
+  t.innerHTML = `<span class="tk">${LV_CHECK}</span>${esc(PS_WORDS['pdesk.copied'] || 'Copied')}`;
+  if (!lifted || t.style.bottom) return;
+  let top = window.innerHeight;
+  for (const f of document.querySelectorAll('#dk-ch-foot, #dk-tk-foot, #dk-ls-foot, #bnav')) {
+    const r = f.getBoundingClientRect();
+    if (r.height && r.top < top && r.bottom > window.innerHeight - 200) top = r.top;
+  }
+  t.style.bottom = `${Math.round(Math.max(120, window.innerHeight - top + 12))}px`;
 }
 // A toast said while the Live screen is full screen on a phone sits over
 // the screen's text, at its foot, so it never covers the key bar, the
@@ -1690,6 +1723,58 @@ document.addEventListener('copy', () => {
     lvHold();
   }, 0);
 });
+
+// On a touch screen, a tap on text the person selected copies it (as a tap
+// on the Live screen's code and paths does): a short "Copied", and the
+// selection let go. Anywhere in the board, the chat, the Desk's cards,
+// Trace, the Live screen and pages alike. A tap off the selection lets it
+// go as it always did, a tap with nothing selected copies nothing, a drag
+// or a hold is not a tap, and text selected in a field is the field's. The
+// selection is read as the finger lands, before the tap's own press lets it
+// go; the tap that copies goes no further (no link, option or chat opens).
+const selTap = { text: null, x: 0, y: 0, at: 0 };
+// The selected text when (x, y) is on its highlight, else null.
+function selTapText(x, y) {
+  const sel = window.getSelection && window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const a = document.activeElement;
+  if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return null;
+  const text = String(sel);
+  if (!text.trim()) return null;
+  // A finger is wider than a letter: a few pixels round the highlight count.
+  const pad = 6;
+  for (let i = 0; i < sel.rangeCount; i++) {
+    for (const r of sel.getRangeAt(i).getClientRects()) {
+      if (r.width && x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) return text;
+    }
+  }
+  return null;
+}
+document.addEventListener('touchstart', (e) => {
+  selTap.text = null;
+  if (e.touches.length !== 1 || (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]'))) return;
+  const t = e.touches[0];
+  const text = selTapText(t.clientX, t.clientY);
+  if (text) Object.assign(selTap, { text, x: t.clientX, y: t.clientY, at: Date.now() });
+}, { capture: true, passive: true });
+document.addEventListener('touchmove', (e) => {
+  const t = e.touches[0];
+  if (selTap.text && (!t || Math.hypot(t.clientX - selTap.x, t.clientY - selTap.y) > 10)) selTap.text = null;
+}, { capture: true, passive: true });
+document.addEventListener('touchcancel', () => { selTap.text = null; }, true);
+document.addEventListener('touchend', (e) => {
+  const text = selTap.text;
+  selTap.text = null;
+  if (!text || e.touches.length || Date.now() - selTap.at > 500) return;
+  // The tap's own press, click and the system's menu for it: none.
+  e.preventDefault();
+  lvCopyText(text).then((ok) => {
+    if (ok) toastCopied(true); else toast(S('pdesk.copyFailed'));
+  });
+  const sel = window.getSelection();
+  if (sel) sel.removeAllRanges();
+  if (lv.held) lvHold();
+}, { capture: true, passive: false });
 
 // Puts new entries on screen. Entries that scrolled off the top go, a last
 // entry that grew is replaced, new ones are appended; while the user reads
