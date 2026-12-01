@@ -546,6 +546,43 @@ try {
   }
   const f412 = await fit(p);
   check('nothing_cut_at_412', f412.scroll <= f412.W && !f412.bad.length, JSON.stringify(f412));
+  // The plan usage line under the chips (the plan usage picture A), from the hub's readings (desk-board.mjs: a stand-in
+  // for Claude Code's get_usage, a Codex rollout): each assistant's windows short, a tap opens its sheet.
+  {
+    await p.evaluate(() => window.scrollTo(0, 0));
+    const ul = await until(() => p.evaluate(() => {
+      const u = document.querySelector('#dk .dk-usage');
+      const sum = document.querySelector('#dk .dk-sum');
+      if (!u || u.classList.contains('none')) return null;
+      const r = u.getBoundingClientRect(), s = sum.getBoundingClientRect();
+      return { rows: [...u.querySelectorAll('.ur')].map((x) => x.innerText.replace(/\s+/g, ' ').trim()), under: r.top >= s.bottom - 1 && u.previousElementSibling === sum, right: Math.round(r.right), W: innerWidth, bars: [...u.querySelectorAll('.ubar i')].map((i) => i.style.width) };
+    }), 20000);
+    check('usage_line_under_the_chips', !!ul && ul.under && ul.right <= ul.W && ul.rows.length === 2 && ul.rows[0] === 'Claude Code 5 h 34% week 62%' && ul.rows[1] === 'Codex 30 d 2%' && ul.bars.join() === '34%,62%,6%', JSON.stringify(ul));
+    const ush = async (name) => { await p.evaluate(() => { for (const t of document.querySelectorAll('#toast')) t.hidden = true; }); await sleep(200); const f = path.join(OUT, `${name}.png`); await p.screenshot({ path: f }); pictures.push(f); };
+    await ush('usage-412-line');
+    await p.tap('#dk .dk-usage');
+    const sh = await until(() => p.evaluate(() => {
+      const s = document.querySelector('#usage-sheet .bsheet');
+      if (!s) return null;
+      return { title: s.querySelector('.bs-title').innerText, sub: s.querySelector('.us-sub').innerText, heads: [...s.querySelectorAll('.us-hd')].map((h) => h.innerText.replace(/\s+/g, ' ').trim()), wins: [...s.querySelectorAll('.us-win')].map((w) => w.innerText.replace(/\s+/g, ' ').trim()), resets: [...s.querySelectorAll('.us-rs')].map((x) => x.innerText) };
+    }), 8000);
+    check('usage_sheet_each_assistant', !!sh && sh.title === 'Plan usage' && sh.sub === "Each assistant's own numbers, as it last said them" && sh.heads.length === 2 && /^Claude Code Max plan read \d\d:\d\d$/.test(sh.heads[0]) && /^Codex Free plan read \d\d:\d\d, notes-app$/.test(sh.heads[1])
+      && sh.wins.join('|') === '5-hour 34%|Weekly 62%|30-day 2%' && sh.resets.length === 3 && /^resets \d\d:\d\d$/.test(sh.resets[0]) && sh.resets.every((r) => /^resets /.test(r)), JSON.stringify(sh));
+    await ush('usage-412-sheet');
+    await p.tap('#usage-sheet .bs-done');
+    check('usage_sheet_closes', !!(await until(() => p.evaluate(() => !document.querySelector('#usage-sheet .bsheet')), 4000)));
+    // Nothing known (the same code, the hub's words for none): the gauge and "Plan usage: no number yet...".
+    await p.evaluate(async () => {
+      const m = await import('/desk-view.js');
+      const u = document.querySelector('#dk .dk-usage');
+      window.__usageWas = u.outerHTML;
+      u.outerHTML = m.usageRowHtml({ title: 'Plan usage', assistants: [], tightest: null, empty: { chip: 'Plan usage', line: "Plan usage: no number yet. Claude Code says it on a worker's first reply.", why: '' } });
+    });
+    const none = await p.evaluate(() => { const u = document.querySelector('#dk .dk-usage.none'); return u ? { t: u.innerText.trim(), gauge: !!u.querySelector('svg.ug') } : null; });
+    check('usage_line_no_number', !!none && none.gauge && none.t === "Plan usage: no number yet. Claude Code says it on a worker's first reply.", JSON.stringify(none));
+    await ush('usage-412-no-number');
+    await p.evaluate(() => { const u = document.querySelector('#dk .dk-usage'); if (u && window.__usageWas) u.outerHTML = window.__usageWas; });
+  }
   // The screens, top to bottom, as the person scrolls.
   await shot(p, 'desk-412-1');
   const H = await p.evaluate(() => document.documentElement.scrollHeight);

@@ -329,7 +329,45 @@ export function deskHtml(m, o) {
   right.push(m.moving.length ? `<div class="dk-list">${m.moving.map((x) => movingLine(x, { ...o, checkerOn: !!(m.checker && m.checker.on) })).join('')}</div>` : `<p class="dk-empty">${esc(t('pdesk.noMoving'))}</p>`);
   right.push(`<h3 class="dk-sub" id="dk-waits">${esc(t('desk.waitingOnOthers'))}<span>· ${c.waits}</span></h3>`);
   right.push(m.waits.length ? `<div class="dk-list">${m.waits.map((w) => waitLine(w, o)).join('')}</div>` : `<p class="dk-empty">${esc(t('pdesk.noWaits'))}</p>`);
-  return `${chips}${o.talkRow || ''}<div class="dk-cols"><div class="dk-col" data-dk-col="calls">${left.join('')}</div><div class="dk-col" data-dk-col="rest">${right.join('')}</div></div>`;
+  return `${chips}${o.usageRow || ''}${o.talkRow || ''}<div class="dk-cols"><div class="dk-col" data-dk-col="calls">${left.join('')}</div><div class="dk-col" data-dk-col="rest">${right.join('')}</div></div>`;
+}
+
+// ------------------------------------------------------------ plan usage (the plan usage picture A)
+
+const GAUGE = '<svg class="ug" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M3.5 14a6.5 6.5 0 1 1 13 0"/><path d="M10 14l3-4"/></svg>';
+const CHEV = '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>';
+const ubar = (p) => `<span class="ubar${p >= 80 ? ' hi' : ''}"><i style="width:${Math.max(p > 0 ? 6 : 0, Math.min(100, p))}%"></i></span>`;
+/** A time in this device's clock: "14:40" today, "Wed 05:00" within the week, else "12 Dec". */
+export function usageWhen(iso, now = Date.now()) {
+  const t = Date.parse(iso || '');
+  if (!Number.isFinite(t)) return '';
+  const d = new Date(t), n = new Date(now);
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (d.toDateString() === n.toDateString()) return hm;
+  if (Math.abs(t - now) < 6.5 * 86400000) return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]} ${hm}`;
+  return `${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}`;
+}
+/**
+ * The line under the Desk's chips: each assistant with numbers, its windows short ("5 h", "week") with their bars
+ * and percents, a chevron; a tap opens the sheet. Nothing known: "Plan usage: no number yet..." Nothing sent: none.
+ */
+export function usageRowHtml(u) {
+  if (!u) return '';
+  const rows = (u.assistants || []).filter((a) => (a.windows || []).length);
+  if (!rows.length) return `<button class="dk-usage none" data-usage-open aria-haspopup="dialog">${GAUGE}<span class="ut">${esc((u.empty && u.empty.line) || 'Plan usage')}</span></button>`;
+  const line = (a) => `<span class="ur"><b class="an">${esc(a.name)}</b>${a.windows.map((w) => `<span class="uw"><span>${esc(w.short)}</span>${ubar(w.percent)}<b>${w.percent}%</b></span>`).join('')}</span>`;
+  const aria = rows.map((a) => `${a.name}: ${a.windows.map((w) => `${w.short} ${w.percent}%`).join(', ')}`).join('; ');
+  return `<button class="dk-usage" data-usage-open aria-haspopup="dialog" aria-label="${esc(`${u.title || 'Plan usage'}. ${aria}`)}"><span class="urs">${rows.map(line).join('')}</span><span class="c">${CHEV}</span></button>`;
+}
+/** Its sheet: "Plan usage", each assistant's windows with their resets and when read, the ones that give no number. */
+export function usageSheetHtml(u, now = Date.now()) {
+  if (!u) return '';
+  const read = (a) => { const at = usageWhen(a.at, now); if (!at) return ''; return (a.project ? u.readIn || 'read {time}, {project}' : u.read || 'read {time}').replace('{time}', at).replace('{project}', a.project || ''); };
+  const block = (a) => (a.none
+    ? `<div class="us-as"><div class="us-hd"><b>${esc(a.name)}</b></div><div class="us-nn">${esc(a.none)}</div></div>`
+    : `<div class="us-as"><div class="us-hd"><b>${esc(a.name)}</b>${a.plan ? `<small>${esc(a.plan)}</small>` : ''}<span class="r">${esc(read(a))}</span></div>${(a.windows || []).map((w) => `<div class="us-win"><span>${esc(w.label)}</span>${ubar(w.percent)}<b>${w.percent}%</b></div>${w.resetsAt ? `<div class="us-rs">${esc((u.resets || 'resets {when}').replace('{when}', usageWhen(w.resetsAt, now)))}</div>` : ''}`).join('')}</div>`);
+  const why = u.empty && u.empty.why ? `<div class="us-as"><div class="us-nn">${esc(u.empty.why)}</div></div>` : '';
+  return `<div class="scrim" data-usage-close></div><div class="bsheet us-sheet" role="dialog" aria-modal="true" aria-label="${esc(u.title || 'Plan usage')}"><div class="grab"></div><div class="bs-head"><span class="bs-title">${esc(u.title || 'Plan usage')}</span><span style="flex: 1"></span><button class="bs-done" data-usage-close>Done</button></div><div class="us-sub">${esc(u.sub || '')}</div><div class="bs-list us-list">${why}${(u.assistants || []).map(block).join('')}</div></div>`;
 }
 
 // ------------------------------------------------------------ a card's text opens its chat

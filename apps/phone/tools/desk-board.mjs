@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { runDir } from './run-dir.mjs';
 import { freePort, phoneEnv } from '../../../hub/tools/as-phone.mjs';
 import { startDemoHub } from '../../desktop/tools/demo-hub.mjs';
-import { deskPrepare, deskPrompts, deskTyped, DESK_SESSIONS } from '../../macos/scripts/desk-fixture.mjs';
+import { deskPrepare, deskPrompts, deskTyped, deskUsage, DESK_SESSIONS } from '../../macos/scripts/desk-fixture.mjs';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 import { deskProofs, deskProofAgain } from '../../macos/scripts/proofs-fixture.mjs';
 import { checkerStandIn, checkerRepo } from '../../macos/scripts/checker-fixture.mjs';
@@ -94,10 +94,12 @@ export async function startDeskBoard(WORK) {
   const ck = checkerStandIn(WORK, BIN);
   // Talk's lead (docs/TALK.md): the Mac's scripted stand-in for Claude Code (talk-fixture.mjs), never a model.
   const tl = talkStandIn(WORK);
+  // The plan usage meter (the plan usage picture A): a stand-in for Claude Code's get_usage, a Codex rollout's limits.
+  const use = deskUsage(WORK);
   const hub = await startDemoHub({
     dir: path.join(WORK, 'board'), port: await freePort(), runtime: RT,
-    panes: ['paper-boat', 'garden-planner'], more: DESK_SESSIONS, prepare: (a) => { deskPrepare(a); weatherTimes(a); traceLocal(a); nextStep(a); },
-    env: { MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: BIN, RAVENRY_STATE_DIR: path.join(WORK, 'hub-state'), RAVENRY_HUB_NAME: 'MacBook Pro', LANG: 'en_US.UTF-8', TZ: ZONE, ...phoneEnv(standin), ...ck.env, ...tl.env },
+    panes: ['paper-boat', 'garden-planner'], more: DESK_SESSIONS, prepare: (a) => { deskPrepare(a); weatherTimes(a); traceLocal(a); nextStep(a); use.prepare(a); },
+    env: { MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: BIN, RAVENRY_STATE_DIR: path.join(WORK, 'hub-state'), RAVENRY_HUB_NAME: 'MacBook Pro', LANG: 'en_US.UTF-8', TZ: ZONE, ...phoneEnv(standin), ...ck.env, ...tl.env, ...use.env },
   });
   // What the board types lands in the fake cmux (deskTyped); the sessions do not answer back, so each call stays as answered.
   const sf = deskPrompts(hub);

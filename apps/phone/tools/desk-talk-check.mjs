@@ -148,7 +148,9 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
   const { c, p } = await open(412);
   const row0 = await p.evaluate(() => {
     const r = document.querySelector('#dk .tk-row');
-    const prev = r.closest('.tk-desk').previousElementSibling;
+    // Under the chips: right after them, or after the plan usage line that sits under them (the plan usage picture A).
+    let prev = r.closest('.tk-desk').previousElementSibling;
+    if (prev && prev.classList.contains('dk-usage')) prev = prev.previousElementSibling;
     return { under: prev && prev.classList.contains('dk-sum'), text: r.innerText, href: r.getAttribute('href'), before: !!r.closest('.tk-desk').nextElementSibling.classList.contains('dk-cols') };
   });
   const t0 = await talkOf();

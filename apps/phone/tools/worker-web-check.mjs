@@ -259,6 +259,9 @@ try {
   const qCard = await until(() => p.$('#dk .dk-card:has([data-dk="choice"]) .kd.perm'), 15000);
   const qText = await p.evaluate(() => { const k = document.querySelector('#dk .dk-card:has([data-dk="choice"]) .kd.perm'); const a = k && k.closest('.dk-card'); return a ? a.innerText : ''; });
   check('question_card_words', !!qCard && /Claude Code asks/.test(qText) && /Chord detection · Claude Code/.test(qText) && /Question 1 of 2/.test(qText) && /Which tests should run first\?/.test(qText) && /smoke/.test(qText) && /Run the smoke tests first/.test(qText) && /Its own question\. Claude Code reads your answer as if you typed it in its terminal\./.test(qText), qText);
+  // Its option Claude Code marked "(Recommended)": the words cut, its letter blue and the line under the question.
+  const qRec = await p.evaluate(() => { const k = document.querySelector('#dk .dk-card:has([data-dk="choice"]) .kd.perm'); const a = k && k.closest('.dk-card'); const l = a && a.querySelector('.rline'); return a ? { line: l ? l.innerText.replace(/\s+/g, ' ').trim() : null, blue: [...a.querySelectorAll('[data-dk="choice"] .k')].map((x) => x.classList.contains('rk')), words: [...a.querySelectorAll('[data-dk="choice"] .t')].map((x) => x.childNodes[0].textContent.trim()) } : null; });
+  check('question_recommended_mark', !!qRec && qRec.line === 'C Recommended: smoke.' && qRec.blue.join() === 'false,false,true' && qRec.words[2] === 'smoke', JSON.stringify(qRec));
   const qLook = await p.evaluate(() => { const k = document.querySelector('#dk .dk-card:has([data-dk="choice"]) .kd.perm'); const a = k.closest('.dk-card'); const ph = a.querySelector('[data-dk-form="cp-text"] textarea'); return { lead: getComputedStyle(k).color, own: getComputedStyle(a.querySelector('.dk-own')).backgroundColor, ph: ph ? ph.placeholder : '' }; });
   check('question_card_look', qLook.lead === 'rgb(191, 90, 242)' && /rgba\(191, 90, 242/.test(qLook.own) && qLook.ph === 'Or answer in your own words', JSON.stringify(qLook));
   check('question_card_nothing_cut_412', (await cut()).length === 0, (await cut()).join(' | '));
@@ -269,7 +272,7 @@ try {
   const qbox = await until(() => p.$('#dk .dk-card:has(.kd.perm) [data-dk-form="cp-text"] textarea'), 8000);
   if (qbox) { await qbox.fill('dev'); await p.press('#dk .dk-card:has(.kd.perm) [data-dk-form="cp-text"] textarea', 'Enter'); }
   const qans = await until(() => B.flog().find((x) => x.answered), 15000);
-  check('question_answers_go_back_together', !!qans && qans.answered['Which tests should run first?'] === 'smoke' && qans.answered['Which branch should they run on?'] === 'dev', JSON.stringify(qans));
+  check('question_answers_go_back_together', !!qans && qans.answered['Which tests should run first?'] === 'smoke (Recommended)' && qans.answered['Which branch should they run on?'] === 'dev', JSON.stringify(qans));
 
   // ------------------------------------------------------------ step 2: Stop, and Stop and say this, from its chat
   await until(async () => { const w = await B.work(); return w && w.stream && !w.stream.working ? w : null; }, 15000);

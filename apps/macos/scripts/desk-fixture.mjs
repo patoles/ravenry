@@ -384,6 +384,78 @@ setInterval(() => {}, 1e6);
  * Picker); result() is what it printed and its exit code once it ended (null while it waits); stop() ends it if it
  * still waits.
  */
+/**
+ * The recommended mark (picture B), end to end (SelfTestDeskRecommended.swift): a real `ravenry ask` and a real
+ * `ravenry pick` against this test's daemon, each with --recommended and --because, waiting for the person.
+ * start(kind) runs one; result(kind) is what it printed and its exit code once it ended (null while it waits).
+ */
+export const REC_ASK = { q: 'A chord it cannot name: what should the readout show?', options: ['The closest chord, greyed', 'The notes it hears', 'Nothing until it is sure'], rec: 'B', because: 'It never names a chord wrong, and you still see what it heard' };
+export const REC_PICK = { q: 'Which chord readout?', labels: ['Letters', 'Diagram', 'Staff'], says: ['The chord name in big letters', 'Six strings, the frets lit', 'The notes on a staff'], rec: 'Diagram', because: 'Six strings read at a glance with a guitar in your hands' };
+export function deskRecommended({ tmp, rd, sock, env }) {
+  const dir = path.join(tmp, 'recommended');
+  fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
+  try { fs.symlinkSync(rd, path.join(dir, 'bin', 'ravenry')); } catch { /* there */ }
+  const runs = {};
+  const run = (kind, args) => {
+    const r = { out: '', code: null };
+    const cli = spawn(path.join(dir, 'bin', 'ravenry'), [...args, '--socket', sock], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    cli.stdout.on('data', (b) => { r.out += b; });
+    cli.stderr.on('data', (b) => { r.out += b; });
+    cli.on('exit', (c) => { r.code = c; });
+    runs[kind] = { cli, r };
+    return cli.pid;
+  };
+  return {
+    start(kind) {
+      if (kind === 'ask') return run('ask', ['ask', REC_ASK.q, ...REC_ASK.options.flatMap((o) => ['--option', o]), '--recommended', REC_ASK.rec, '--because', REC_ASK.because]);
+      const pics = REC_PICK.labels.map((l, i) => {
+        const f = path.join(dir, `readout-${l}.png`);
+        fs.writeFileSync(f, png(400, 240, (x, y) => (y < 40 ? [60, 60, 66] : [[34, 36, 44], [26, 30, 40], [40, 34, 30]][i])));
+        return [l, f];
+      });
+      return run('pick', ['pick', REC_PICK.q, ...pics.flatMap(([l, f], i) => ['--variant', `${l}=${f}`, '--describe', `${l}=${REC_PICK.says[i]}`]), '--recommended', REC_PICK.rec, '--because', REC_PICK.because]);
+    },
+    result: (kind) => (runs[kind] && runs[kind].r.code != null ? runs[kind].r : null),
+    stop() { for (const k of Object.keys(runs)) { const x = runs[k]; if (x.r.code == null) { try { x.cli.kill(); } catch { /* gone */ } } } },
+  };
+}
+
+/**
+ * The plan usage meter (SelfTestDeskUsage.swift, the plan usage picture A): the hub asks a stand-in for Claude Code's
+ * get_usage (hub/tools/fake-usage-claude.mjs, never a model: Max plan, 5-hour 34% resetting in 3 h 40, Weekly 62%
+ * in 2 days) and reads a Codex rollout's rate limits (Free plan, 30-day 2%, notes-app, 21 min ago) from the demo
+ * HOME. Returns { env, prepare(a) } for the demo hub.
+ */
+export function deskUsage(tmp) {
+  const dir = path.join(tmp, 'usage');
+  fs.mkdirSync(dir, { recursive: true });
+  const now = Date.now();
+  const answer = path.join(dir, 'get-usage.json');
+  fs.writeFileSync(answer, JSON.stringify({ subscription_type: 'max', rate_limits_available: true, rate_limits: {
+    five_hour: { utilization: 34, resets_at: new Date(now + (3 * 60 + 40) * 60000).toISOString() },
+    seven_day: { utilization: 62, resets_at: new Date(now + 2 * 86400000).toISOString() },
+  } }));
+  // The hub spawns it by path with its own PATH: a wrapper that names node.
+  const bin = path.join(dir, 'claude-usage.sh');
+  fs.writeFileSync(bin, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(decodeURIComponent(new URL('../../../', import.meta.url).pathname), 'hub', 'tools', 'fake-usage-claude.mjs'))} "$@"\n`, { mode: 0o755 });
+  return {
+    env: { RAVENRY_USAGE_CLAUDE: bin, FAKE_USAGE_ANSWER: answer, FAKE_USAGE_LOG: path.join(dir, 'asked.jsonl') },
+    log: path.join(dir, 'asked.jsonl'),
+    prepare({ HOME }) {
+      const d = new Date(now);
+      const day = path.join(HOME, '.codex', 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
+      fs.mkdirSync(day, { recursive: true });
+      const at = new Date(now - 21 * 60000).toISOString();
+      const id = ['0193a1b2', 'c3d4', '7e5f', '8a9b', String(now).slice(-12).padStart(12, '0')].join('-');
+      fs.writeFileSync(path.join(day, `rollout-${at.slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`), [
+        { timestamp: at, type: 'session_meta', payload: { id, cwd: path.join(HOME, 'Projects', 'notes-app') } },
+        { timestamp: at, type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { total_tokens: 14327 }, model_context_window: 258400 },
+          rate_limits: { limit_id: 'codex', primary: { used_percent: 2.0, window_minutes: 43200, resets_at: Math.round(now / 1000) + 3 * 86400 }, secondary: null, plan_type: 'free' } } },
+      ].map((x) => JSON.stringify(x)).join('\n') + '\n');
+    },
+  };
+}
+
 export const PICK_WORDS_Q = 'Which header reads best on the Desk?';
 export function deskPickWords({ tmp, rd, sock, env }) {
   const dir = path.join(tmp, 'pick-words');

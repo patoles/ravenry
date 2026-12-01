@@ -4,7 +4,7 @@
 import { KIND, glyphKey, rowModel, flowItems, statusWords, gateTiles } from './plan-view.js';
 import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gallery.js';
 import { fill, shown, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
-import { deskModel, deskHtml, callCard, chatKeyOf, chatHtml, chatPicksHtml, workedFor, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept } from './desk-view.js';
+import { deskModel, deskHtml, callCard, chatKeyOf, chatHtml, chatPicksHtml, workedFor, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept, usageRowHtml, usageSheetHtml } from './desk-view.js';
 import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
 import { talkRowHtml, talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab } from './talk-view.js';
 
@@ -809,6 +809,16 @@ document.addEventListener('click', (e) => {
   const sh = e.target.closest('[data-rs-show]');
   if (sh) restartShow(sh.dataset.rsShow);
 });
+
+// The plan usage sheet (the plan usage picture A): opened from the line under the Desk's chips.
+function renderUsageSheet() {
+  const u = ui.snap && ui.snap.usage;
+  if (ui.usageOpen && (!u || ui.view !== 'desk')) ui.usageOpen = false;
+  setHtml('usage-sheet', ui.usageOpen ? usageSheetHtml(u) : '');
+}
+function openUsageSheet() { ui.usageOpen = true; renderUsageSheet(); const d = $('#usage-sheet .bs-done'); if (d) d.focus(); }
+function closeUsageSheet() { if (!ui.usageOpen) return; ui.usageOpen = false; renderUsageSheet(); const c = $('#dk [data-usage-open]'); if (c) c.focus(); }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.usageOpen) { e.preventDefault(); closeUsageSheet(); } });
 
 function renderIdleSheet(idle) {
   if (ui.idleOpen && (!idle.length || ui.view !== 'projects')) ui.idleOpen = false;
@@ -3066,7 +3076,8 @@ function renderDesk() {
     return;
   }
   const o = deskOpts();
-  setHtml('dk', deskHtml(m, { ...o, talkRow: talkRowHtml(ui.snap.talk, o) }));
+  setHtml('dk', deskHtml(m, { ...o, usageRow: usageRowHtml(ui.snap.usage), talkRow: talkRowHtml(ui.snap.talk, o) }));
+  renderUsageSheet();
   deskGrow();
   if (moved) renderPhoneNav();
 }
@@ -6907,6 +6918,8 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { i
 document.addEventListener('click', (e) => {
   const row = e.target.closest('.row[data-id], .pchip[data-id]');
   if (row) { if (row.closest('#idle-sheet')) closeIdleSheet({ focus: false }); select(row.dataset.id); return; }
+  if (e.target.closest('[data-usage-open]')) { openUsageSheet(); return; }
+  if (e.target.closest('[data-usage-close]')) { closeUsageSheet(); return; }
   if (e.target.closest('[data-idle-open]')) { if (ui.idleOpen) closeIdleSheet(); else openIdleSheet(); return; }
   if (e.target.closest('[data-idle-close]')) { closeIdleSheet(); return; }
   const v = e.target.closest('[data-view]');
