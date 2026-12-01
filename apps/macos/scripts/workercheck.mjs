@@ -74,7 +74,7 @@ fs.mkdirSync(user, { recursive: true });
 fs.writeFileSync(path.join(user, '.zshrc'), "PROMPT='~ > '\n");
 const result = path.join(OUT, 'sidetest.json');
 fs.rmSync(result, { force: true });
-const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: B.run, RAVENRY_STATE_DIR: path.join(T, 'app-state'), RAVENRY_DESKTOP_DATA: path.join(T, 'desktop'), RAVENRY_HUB_URL: B.base, RAVENRY_MAC_HUB_HOME: B.home };
+const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: B.run, RAVENRY_STATE_DIR: path.join(T, 'app-state'), RAVENRY_DESKTOP_DATA: path.join(T, 'desktop'), RAVENRY_HUB_URL: B.base, RAVENRY_MAC_HUB_HOME: B.home, RAVENRY_MAC_SEEN_OFF: '1' };
 const appRun = spawn(EXE, ['--offscreen', '--socket', B.sock, '--sidetest', result, '--screen', 'workers'], { env, stdio: ['ignore', 'ignore', fs.openSync(path.join(T, 'app.log'), 'w')] });
 let exited = false;
 appRun.on('exit', () => { exited = true; });
@@ -150,7 +150,7 @@ async function codexCheck() {
   fs.writeFileSync(path.join(user, '.zshrc'), "PROMPT='~ > '\n");
   const result = path.join(OUT, 'sidetest.json');
   fs.rmSync(result, { force: true });
-  const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: B.run, RAVENRY_STATE_DIR: path.join(T, 'app-state'), RAVENRY_DESKTOP_DATA: path.join(T, 'desktop'), RAVENRY_HUB_URL: B.base, RAVENRY_MAC_HUB_HOME: B.home };
+  const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: B.run, RAVENRY_STATE_DIR: path.join(T, 'app-state'), RAVENRY_DESKTOP_DATA: path.join(T, 'desktop'), RAVENRY_HUB_URL: B.base, RAVENRY_MAC_HUB_HOME: B.home, RAVENRY_MAC_SEEN_OFF: '1' };
   const appRun = spawn(EXE, ['--offscreen', '--socket', B.sock, '--sidetest', result, '--screen', 'workers-codex'], { env, stdio: ['ignore', 'ignore', fs.openSync(path.join(T, 'app.log'), 'w')] });
   let exited = false;
   appRun.on('exit', () => { exited = true; });
@@ -205,7 +205,7 @@ async function moreCheck(kind) {
   fs.writeFileSync(path.join(user, '.zshrc'), "PROMPT='~ > '\n");
   const result = path.join(OUT, 'sidetest.json');
   fs.rmSync(result, { force: true });
-  const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: B.run, RAVENRY_STATE_DIR: path.join(T, 'app-state'), RAVENRY_DESKTOP_DATA: path.join(T, 'desktop'), RAVENRY_HUB_URL: B.base, RAVENRY_MAC_HUB_HOME: B.home };
+  const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: B.run, RAVENRY_STATE_DIR: path.join(T, 'app-state'), RAVENRY_DESKTOP_DATA: path.join(T, 'desktop'), RAVENRY_HUB_URL: B.base, RAVENRY_MAC_HUB_HOME: B.home, RAVENRY_MAC_SEEN_OFF: '1' };
   const appRun = spawn(EXE, ['--offscreen', '--socket', B.sock, '--sidetest', result, '--screen', `workers-${kind}`], { env, stdio: ['ignore', 'ignore', fs.openSync(path.join(T, 'app.log'), 'w')] });
   let exited = false;
   appRun.on('exit', () => { exited = true; });
@@ -271,7 +271,7 @@ async function failuresCheck() {
   fs.writeFileSync(path.join(user, '.zshrc'), "PROMPT='~ > '\n");
   const result = path.join(OUT, 'sidetest.json');
   fs.rmSync(result, { force: true });
-  const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: B.run, RAVENRY_STATE_DIR: path.join(T, 'app-state'), RAVENRY_DESKTOP_DATA: path.join(T, 'desktop'), RAVENRY_HUB_URL: B.base, RAVENRY_MAC_HUB_HOME: B.home };
+  const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: B.run, RAVENRY_STATE_DIR: path.join(T, 'app-state'), RAVENRY_DESKTOP_DATA: path.join(T, 'desktop'), RAVENRY_HUB_URL: B.base, RAVENRY_MAC_HUB_HOME: B.home, RAVENRY_MAC_SEEN_OFF: '1' };
   const appRun = spawn(EXE, ['--offscreen', '--socket', B.sock, '--sidetest', result, '--screen', 'workers-failures'], { env, stdio: ['ignore', 'ignore', fs.openSync(path.join(T, 'app.log'), 'w')] });
   let exited = false;
   appRun.on('exit', () => { exited = true; });

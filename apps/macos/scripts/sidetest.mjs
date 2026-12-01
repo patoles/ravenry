@@ -83,7 +83,8 @@ const user = path.join(tmp, 'user'), run = path.join(tmp, 'run'), state = path.j
 for (const d of [user, run, state]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
 fs.writeFileSync(path.join(user, '.zshrc'), "PROMPT='~ > '\n");
 fs.writeFileSync(path.join(user, '.zshenv'), 'skip_global_compinit=1\n');
-const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: run, RAVENRY_STATE_DIR: state, RAVENRY_DESKTOP_DATA: path.join(tmp, 'desktop') };
+// Every Desk card full, as these screens were written: Seen, still waiting has its own check (seencheck.mjs).
+const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: run, RAVENRY_STATE_DIR: state, RAVENRY_DESKTOP_DATA: path.join(tmp, 'desktop'), RAVENRY_MAC_SEEN_OFF: '1' };
 
 // --screen daemons: an older daemon first, a newer one at arrival 1 (below).
 const DAEMONS = SCREEN === 'daemons';

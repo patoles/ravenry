@@ -506,6 +506,20 @@ final class DeskView: Box {
     private(set) var selectedSession: String?
     /// The sessions idle for days, shown (else one line).
     private(set) var showStale = false
+    /// Seen, still waiting (DeskSeen.swift): the calls seen here and looked at still (the Desk's keys), the ones opened
+    /// again, the marks told to the hub, the full cards drawn now and the ones opened again (by this Desk's keys), when
+    /// each card came mostly into sight, and what the Desk shows ("list", else "").
+    var seenHeld: Set<String> = []
+    var seenOpened: Set<String> = []
+    var seenSent: [String: String] = [:]
+    var seenCalls: [String: DeskSeenCall] = [:]
+    var seenOpenMac: Set<String> = []
+    var seenDwell: [String: Date] = [:]
+    var seenWhere = ""
+    var seenTimer: Timer?
+    /// What the seen calls drew last (read by the self-test): the rule's words, each strip tile's letter and blue.
+    var seenRuleLabel: String?
+    var seenStripTags: [String: (String, Bool)] = [:]
     /// The done-when checks the person writes for a session, by session (kept across a new state).
     private var checkDrafts: [String: [String]] = [:]
     /// The sessions whose checks are being edited.
@@ -929,7 +943,7 @@ final class DeskView: Box {
         let sigObj: [String: Any] = ["w": allWs.map(\.raw), "c": allCalls.map { ["id": $0["id"] ?? "", "s": $0["state"] ?? "", "w": $0["workId"] ?? "", "v": (($0["variants"] as? [Any]) ?? []).count, "h": ($0["words"] as? [String: Any])?["head"] ?? "", "r": DeskView.recommended($0) ?? -1] },
                                       "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
                                       "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
-                                      "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? "", "tk": st.raw["talk"] ?? NSNull(), "ts": talkShown, "us": st.raw["usage"] ?? NSNull(), "uo": usagePop?.isShown == true]
+                                      "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? "", "tk": st.raw["talk"] ?? NSNull(), "sn": st.raw["deskSeen"] ?? NSNull(), "so": seenOpened.sorted(), "ts": talkShown, "us": st.raw["usage"] ?? NSNull(), "uo": usagePop?.isShown == true]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
         signature = sig
@@ -937,6 +951,8 @@ final class DeskView: Box {
         var caret: NSRange?
         if let fe = window?.firstResponder as? NSTextView, let f = (fe.delegate as AnyObject?) as? DeskField, let k = fields.first(where: { $0.value === f })?.key { focusedCall = k; caret = fe.selectedRange() } else { focusedCall = nil }
         buttons = [:]; rows = [:]; fields = [:]; sendButtons = [:]; tiles = [:]; folds = [:]; detailReply = nil; provenLabels = [:]
+        seenRuleLabel = nil; seenStripTags = [:]
+        seenWatchStart()
         buildTop(st, ws, calls, ds)
         buildTalk(st)
         if talkShown { talkPage.update(st) }
@@ -1259,12 +1275,23 @@ final class DeskView: Box {
             // One column of cards the column's width, the newest first whatever its kind (the maccards picture B); a
             // call with no time last, in the order below.
             var list: [(at: Date?, i: Int, view: NSView)] = []
-            func add(_ at: String?, _ v: NSView) { list.append((When.date(at), list.count, v)) }
-            for cp in calls { add(cp["created_at"] as? String, callCard(st, cp)) }
-            for g in gates { add(((g.raw["plan"] as? [String: Any])?["lastAt"] as? String) ?? g.startedAt, gateCard(g)) }
-            for (w, a) in asks { add(a["at"] as? String, handCard(w, a)) }
-            for (w, x) in backCalls { add(x["at"] as? String, backCallCard(w, x)) }
-            for c in chat { add(c.since, c.group == "back" ? backCard(st, c) : c.group == "draft" ? draftCard(st, c) : chatCard(st, c)) }
+            // Seen, still waiting (DeskSeen.swift, the seen-cards picture B): a call seen and left unanswered goes under
+            // the new ones, folded to two lines, the oldest first; one opened again is its card there, full.
+            var later: [(at: Date?, i: Int, view: NSView)] = []
+            seenCalls = [:]
+            seenOpenMac = []
+            func add(_ s: DeskSeenCall, _ build: () -> NSView) {
+                let place = seenPlace(s, st)
+                seenCalls[s.mac] = s
+                if place == .fresh { list.append((When.date(s.at), list.count, build())); return }
+                if place == .opened { seenOpenMac.insert(s.mac) }
+                later.append((When.date(s.at), later.count, place == .folded ? foldedRow(s) : build()))
+            }
+            for cp in calls { add(seenCall(st, cp)) { callCard(st, cp) } }
+            for g in gates { add(seenCall(gate: g)) { gateCard(g) } }
+            for (w, a) in asks { add(seenCall(hand: w, a)) { handCard(w, a) } }
+            for (w, x) in backCalls { add(seenCall(back: w, x)) { backCallCard(w, x) } }
+            for c in chat { add(seenCall(st, session: c)) { c.group == "back" ? backCard(st, c) : c.group == "draft" ? draftCard(st, c) : chatCard(st, c) } }
             list.sort { a, b in
                 switch (a.at, b.at) {
                 case let (x?, y?): return x != y ? x > y : a.i < b.i
@@ -1273,8 +1300,16 @@ final class DeskView: Box {
                 default: return a.i < b.i
                 }
             }
-            callOrder = list.map { (($0.view as? DeskPress)?.key ?? "", $0.at) }
-            out.append(vstack(list.map(\.view), spacing: 12))
+            later.sort { a, b in
+                switch (a.at, b.at) {
+                case let (x?, y?): return x != y ? x < y : a.i < b.i
+                case (.some, nil): return true
+                case (nil, .some): return false
+                default: return a.i < b.i
+                }
+            }
+            callOrder = (list + later).map { (($0.view as? DeskPress)?.key ?? "", $0.at) }
+            out.append(vstack(list.map(\.view) + (later.isEmpty ? [] : [seenRule(later.count)] + later.map(\.view)), spacing: 12))
         } else {
             callOrder = []
             out.append(DK.head(t("desk.yourCalls"), "tx3", 0))
@@ -1378,7 +1413,7 @@ final class DeskView: Box {
     /// The band a call's card leads with (.i-lead): the kind in orange with its mark, the piece of work's step and
     /// proofs (cut at its end when the band is narrow; the kind and the wait stay whole), how long it waited, and the
     /// plan's steps as a bar.
-    func callLead(_ h: CallHead) -> NSView {
+    func callLead(_ h: CallHead, fold: (() -> Void)? = nil, key: String = "") -> NSView {
         let plan = h.work?.raw["plan"] as? [String: Any]
         let steps = (plan?["total"] as? NSNumber)?.intValue ?? 0, cur = (plan?["current"] as? NSNumber)?.intValue ?? 0
         var parts: [String] = []
@@ -1390,8 +1425,10 @@ final class DeskView: Box {
         // Beside a long lead, whole parts give way from the right ("· 0 of 1 proven", then "Step 1 of 2"), never a
         // part cut inside.
         let progL = DeskPartsLabel.make(parts, Fonts.pt(12.5, .semibold), "tx2")
-        let waited: NSView? = When.date(h.at).map { DeskWaited($0) }
-        let row = hstack([hstack([DeskMark(h.mark, h.color, size: 15), kind], spacing: 5), progL, spring(), waited], spacing: 8)
+        // Opened again among the seen ones: never "new", how long it has waited; its fold button last.
+        let waited: NSView? = When.date(h.at).map { DeskWaited($0, seen: fold != nil) }
+        let foldB: NSView? = fold.map { seenFoldButton(key, $0) }
+        let row = hstack([hstack([DeskMark(h.mark, h.color, size: 15), kind], spacing: 5), progL, spring(), waited, foldB], spacing: 8)
         let bar: NSView? = h.work != nil && steps > 0 ? DeskStepBar(steps: steps, current: cur) : nil
         let band = boxed(vstack([row, bar], spacing: 7, insets: NSEdgeInsets(top: 10, left: 14, bottom: 9, right: 14)), fill: "card", radius: 0, insets: NSEdgeInsetsZero)
         let line = Box(fill: "sep")
@@ -1411,10 +1448,13 @@ final class DeskView: Box {
         var head: [NSView?] = [DK.headline(h.project, 15)]
         if let tt = h.title, !tt.isEmpty { head.append(yields(label(tt, Fonts.pt(13), "tx2"), fill: false)) }
         let inner = vstack([vstack(head, spacing: 2)] + body, spacing: 11, insets: NSEdgeInsets(top: 12, left: 14, bottom: 14, right: 14))
-        let b = boxed(vstack([callLead(h), inner], spacing: 0), fill: "sheet", ring: "sheet-ring", radius: 14, insets: NSEdgeInsetsZero)
+        // Opened again among the seen ones (DeskSeen.swift): a button at its band's end folds it back.
+        let fold: (() -> Void)? = seenOpenMac.contains(key) ? { [weak self] in self?.seenFold(key) } : nil
+        let b = boxed(vstack([callLead(h, fold: fold, key: key), inner], spacing: 0), fill: "sheet", ring: "sheet-ring", radius: 14, insets: NSEdgeInsetsZero)
         b.layer?.masksToBounds = true
         b.setAccessibilityElement(false)
-        let p = pressable(b, key: key, press)
+        // A press on it is a look at it: seen at once.
+        let p = pressable(b, key: key) { [weak self] in self?.seenTouched(key); press() }
         p.setAccessibilityLabel([h.project, h.title ?? ""].filter { !$0.isEmpty }.joined(separator: ": "))
         return p
     }
@@ -1561,13 +1601,13 @@ final class DeskView: Box {
     }
 
     /// One call, answered here: an ask, an approval or a pick in the Desk's words; a secret or a drive as the panel's card draws it.
-    private func callCard(_ st: HubState, _ cp: [String: Any]) -> NSView {
-        let id = cp["id"] as? String ?? ""
+    /// The band and head of a checkpoint's card (its kind, mark and colour, its piece of work, when it was asked, its
+    /// project and title): the card's own, and its folded row's among the seen ones (DeskSeen.swift).
+    func callHead(_ st: HubState, _ cp: [String: Any]) -> CallHead {
         let w = cp["words"] as? [String: Any] ?? [:]
         let kind = cp["kind"] as? String ?? "ask"
         let workId = cp["workId"] as? String
         let work = st.work(workId)
-        let headQ = (w["head"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? cp["title"] as? String ?? ""
         let pname = projectName(st, cp["projectId"] as? String) ?? (cp["paneName"] as? String) ?? t("desk.noProject")
         // Asked by a session of no piece of work: "No piece of work" in its band, the session's topic as its title.
         let session: HubSession? = work == nil ? (cp["projectId"] as? String).flatMap { pid in (cp["surfaceId"] as? String).flatMap { st.find("\(pid)/\($0)")?.session } } : nil
@@ -1601,6 +1641,19 @@ final class DeskView: Box {
             let model = work?.modelShort ?? (cp[kind == "permission" ? "permission" : "question"] as? [String: Any])?["model"] as? String
             head.title = [head.title, [name, model].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         }
+        return head
+    }
+
+    private func callCard(_ st: HubState, _ cp: [String: Any]) -> NSView {
+        let id = cp["id"] as? String ?? ""
+        let w = cp["words"] as? [String: Any] ?? [:]
+        let kind = cp["kind"] as? String ?? "ask"
+        let work = st.work(cp["workId"] as? String)
+        let headQ = (w["head"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? cp["title"] as? String ?? ""
+        let head = callHead(st, cp)
+        let pw = w["permission"] as? [String: Any]
+        let qw = (kind == "ask" || kind == "pick" || kind == "secret") && cp["question"] is [String: Any] ? w["question"] as? [String: Any] : nil
+        let cw = kind == "call" ? w["call"] as? [String: Any] : nil
         let note: NSView? = (w["body"] as? String).flatMap { $0.isEmpty ? nil : DeskView.note($0) }
         var items: [NSView?] = []
         let isBusy = busy.contains(id)

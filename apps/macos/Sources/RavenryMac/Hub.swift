@@ -1259,6 +1259,25 @@ final class HubClient: NSObject, URLSessionDataDelegate {
     /// Every open told to the hub (postOpened), for the self-test.
     private(set) var opened: [[String: Any]] = []
 
+    /// POST a call the person saw and left unanswered (POST /api/desk/seen, hub/server/seen.mjs): bookkeeping that
+    /// answers no agent, kept out of `sent`, which lists what the person's clicks asked for.
+    func postSeen(_ body: [String: Any], _ done: @escaping (Int) -> Void) {
+        seenSaid.append(body)
+        guard !readOnly, let b = base, let u = URL(string: b.absoluteString + "/api/desk/seen") else { done(0); return }
+        var r = URLRequest(url: u)
+        r.httpMethod = "POST"
+        r.timeoutInterval = 20
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue("1", forHTTPHeaderField: "X-Ravenry")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        session.dataTask(with: r) { _, resp, _ in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            DispatchQueue.main.async { done(code) }
+        }.resume()
+    }
+    /// Every call told to the hub as seen (postSeen), for the self-test.
+    private(set) var seenSaid: [[String: Any]] = []
+
     /// POST what the person clicked, as the board's page does.
     func post(_ path: String, _ body: [String: Any], _ done: @escaping (Int, [String: Any]) -> Void) {
         sent.append("POST \(path)")

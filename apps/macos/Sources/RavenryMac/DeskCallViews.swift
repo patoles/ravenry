@@ -25,6 +25,9 @@ enum DeskMarks {
         "dialog": ("<rect x=\"3\" y=\"4\" width=\"14\" height=\"12\" rx=\"2\"/><path d=\"M6.5 9h7M6.5 12h4\"/>", "1.8"),
         "doc": ("<path d=\"M5 2.5h6.8l3.7 3.7v11.3H5z\"/><path d=\"M11.5 2.5v4h4\"/>", "1.8"),
         "chev": ("<path d=\"M8 5l5 5-5 5\"/>", "2"),
+        // A call folded among the seen ones (DeskSeen.swift): down to open it again, up to fold it back.
+        "down": ("<path d=\"M5 7.5l5 5 5-5\"/>", "2"),
+        "up": ("<path d=\"M5 12.5l5-5 5 5\"/>", "2.2"),
         "check": ("<path d=\"M5 10.5l3.2 3.2L15 6.8\"/>", "2.4"),
         "cross": ("<path d=\"M6 6l8 8M14 6l-8 8\"/>", "2.2"),
         "send": ("<path d=\"M10 16V4M5 9l5-5 5 5\"/>", "1.9"),
@@ -128,28 +131,31 @@ final class DeskStepBar: NSView {
 /// How long a call has waited, kept whole: "new" in orange under a minute, then "waiting 4 min" (the phone's span).
 final class DeskWaited: NSTextField {
     let at: Date
+    /// Seen already (DeskSeen.swift): never "new", how long it has waited, a minute at the least.
+    let seen: Bool
     private var timer: Timer?
-    init(_ at: Date) {
+    init(_ at: Date, seen: Bool = false, size: CGFloat = 12.5) {
         self.at = at
+        self.seen = seen
         super.init(frame: .zero)
         isBordered = false; drawsBackground = false; isEditable = false; isSelectable = false
-        font = Fonts.pt(12.5, .bold)
+        font = Fonts.pt(size, .bold)
         translatesAutoresizingMaskIntoConstraints = false
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
         tick()
     }
     required init?(coder: NSCoder) { fatalError() }
-    static func words(_ at: Date, now: Date = When.now()) -> (words: String, fresh: Bool) {
+    static func words(_ at: Date, now: Date = When.now(), seen: Bool = false) -> (words: String, fresh: Bool) {
         let s = now.timeIntervalSince(at)
-        if s < 60 { return (t("pdesk.isNew"), true) }
+        if s < 60 && !seen { return (t("pdesk.isNew"), true) }
         let m = max(1, Int(s / 60))
         let time: String
         if m < 60 { time = "\(m) min" } else if m / 60 < 24 { time = "\(m / 60) h" } else { time = m / 1440 == 1 ? "1 day" : "\(m / 1440) days" }
         return (t("pdesk.waitingFor", ["time": time]), false)
     }
     private func tick() {
-        let w = DeskWaited.words(at)
+        let w = DeskWaited.words(at, seen: seen)
         if stringValue != w.words { stringValue = w.words }
         textColor = Design.color(w.fresh ? "you" : "tx")
     }
