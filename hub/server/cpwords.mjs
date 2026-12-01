@@ -36,6 +36,11 @@
 //     question: { lead, step, options: [{ label, sub }], multi, say, own } | null,
 //                         // a worker's own question (an ask card it raised)
 //     variants: [{ letter, name, says }],   // pick
+//     recommended: { index, letter, name, line, because } | null,
+//                         // ask and pick: the option the agent recommends
+//                         // (its letter in blue, the line under the question)
+//     answered: { index, letter, lead, you, took, chosen } | null,
+//                         // closed: "Recommended B", "you took it" | "you chose C" | null
 //     after: { ok, head, at, small, big, command, edited, text, runPane,
 //              where: { by, mine, other } } | null,  // running or closed
 //   }
@@ -57,6 +62,7 @@
 //              else words.drive.pane.
 
 import { chipOf, nameOf } from './assistants.mjs';
+import { readMark, recommendedWords, recommendedAfter, cutLabel } from './recommend.mjs';
 
 /** The registry's chip word ("Claude", "Codex", server/assistants.mjs), else the kind with a capital, else null. */
 export function assistantName(kind) {
@@ -472,7 +478,7 @@ export function driveWords(cp, paneName = null) {
 export function variantsOf(cp) {
   const w = who(cp);
   return (Array.isArray(cp.variants) ? cp.variants : []).map((v, i) => {
-    const name = String((v && v.label) || '').trim();
+    const name = cutLabel(String((v && v.label) || '').trim());
     const d = String((v && v.description) || '').trim();
     return { letter: String.fromCharCode(65 + i), name, says: d ? `${w}: ${d}` : null };
   });
@@ -566,7 +572,7 @@ export function afterOf(cp) {
     const pk = a && a.pick;
     // Answered in words instead of a variant (a pick's text): said as an ask's own words are.
     if (!pk && a && a.text != null) return { ...base, ok: true, head: 'Answered', small: head0, big: a.text, text: `You answered {where}.${untold ? ` ${untold}` : ''}` };
-    return { ...base, ok: true, head: 'Picked', small: head0, big: pk && pk.label ? `${pk.label}${pk.note ? `, with a note: "${pk.note}"` : ''}` : null, text: `You picked {where}.${untold ? ` ${untold}` : ''}` };
+    return { ...base, ok: true, head: 'Picked', small: head0, big: pk && pk.label ? `${cutLabel(pk.label)}${pk.note ? `, with a note: "${pk.note}"` : ''}` : null, text: `You picked {where}.${untold ? ` ${untold}` : ''}` };
   }
   return { ...base, ok: true, head: 'Answered', small: head0, text: 'You answered {where}.' };
 }
@@ -576,7 +582,9 @@ export function afterOf(cp) {
  * `platform` and `hubName` (for {machine}), and `paneName(pane)`, the
  * name the sidebar gives a pane (a drive's).
  */
-export function wordsOf(cp, { platform = process.platform, hubName = null, paneName = () => null } = {}) {
+export function wordsOf(cp0, { platform = process.platform, hubName = null, paneName = () => null } = {}) {
+  // Its mark read on a copy (a client's own copy from its daemon may still say "(recommended)" in a label).
+  const cp = readMark({ ...cp0 });
   const k = kindOf(cp);
   const { head, body } = splitTitle(cp.title);
   // A drive's pane by the sidebar's name for it (the row's mark says it as the sidebar does).
@@ -605,6 +613,8 @@ export function wordsOf(cp, { platform = process.platform, hubName = null, paneN
     // A worker's own question, as an ask card, or as a pick card when its options have previews.
     question: (k === 'ask' || k === 'pick' || k === 'secret') && cp.question ? questionWords(cp) : null,
     variants: k === 'pick' ? variantsOf(cp) : [],
+    recommended: k === 'ask' || k === 'pick' ? recommendedWords(cp) : null,
+    answered: (k === 'ask' || k === 'pick') && cp.state !== 'open' ? recommendedAfter(cp) : null,
     after: afterOf(cp),
   };
 }

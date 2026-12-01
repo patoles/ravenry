@@ -1014,7 +1014,10 @@ async function answerQuestion(cp, params, fail) {
   } else {
     // A pick's variant is its option (the person's note on it after it), as its terminal takes the option's label.
     const pk = params.pick && typeof params.pick.label === 'string' ? params.pick : null;
-    said = pk ? (pk.note ? `${pk.label}. ${String(pk.note).trim()}` : pk.label) : params.choice != null ? (cp.options || [])[params.choice] : params.text != null ? String(params.text).trim() : null;
+    // An option by its own words, as the worker gave them (the card shows them without "(Recommended)").
+    const own = (st.request.questions || [])[qd.index];
+    const ownLabel = params.choice != null && own && Array.isArray(own.options) && own.options[params.choice] ? own.options[params.choice].label : null;
+    said = pk ? (pk.note ? `${pk.label}. ${String(pk.note).trim()}` : pk.label) : params.choice != null ? ownLabel || (cp.options || [])[params.choice] : params.text != null ? String(params.text).trim() : null;
     if (pk && !(cp.variants || []).some((v) => v.label === pk.label)) fail('bad_request', 'It has no such option.');
     if (said == null || said === '') fail('bad_request', params.choice != null ? 'It has no such option.' : 'Say an answer.');
     q = { op: 'answer', request: qd.request, question: qd.index, answer: said, by: params.by || null };

@@ -289,6 +289,8 @@ await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'as
 const q1 = await askCard();
 const qw = q1 && q1.words && q1.words.question;
 check('its own question is an ask card, held by the hub, keyed to the piece of work: the question, its options, its own words allowed', !!q1 && q1.workId === w0.id && q1.title === 'Which tests should run first?' && JSON.stringify(q1.options) === JSON.stringify(['unit', 'e2e', 'smoke']) && q1.free_text === true && q1.question.count === 2 && q1.question.index === 0, JSON.stringify(q1));
+// Its option marked "(Recommended)" is the recommended mark (picture B): the words cut, its letter and line in the words.
+check('its option marked "(Recommended)": the mark, C, the words cut from the option', !!q1 && q1.recommended === 2 && q1.words.recommended && q1.words.recommended.letter === 'C' && q1.words.recommended.line === 'Recommended: smoke.', JSON.stringify(q1 && [q1.recommended, q1.words.recommended]));
 check('its words: Claude Code asks, Question 1 of 2, each option with what it means, its own question', !!qw && qw.lead === 'Claude Code asks' && qw.step === 'Question 1 of 2' && qw.options[2].label === 'smoke' && qw.options[2].sub === 'Run the smoke tests first' && /as if you typed it in its terminal/.test(qw.own.text) && q1.words.heading === 'Claude Code asks', JSON.stringify(q1 && q1.words));
 await until(async () => alertLines() > alertsBeforeQ, 5000);
 check('the question alerted', alertLines() > alertsBeforeQ);
@@ -300,11 +302,11 @@ const q2 = await askCard([q1.id]);
 check('then its second question, a card of its own: Question 2 of 2', !!q2 && q2.title === 'Which branch should they run on?' && q2.words.question.step === 'Question 2 of 2' && !(await cards()).some((c) => c.id === q1.id && c.state === 'open'), JSON.stringify(q2));
 const qa2 = await post('/api/checkpoints/answer', { id: q2 && q2.id, text: 'dev, please' });
 const answered = await until(async () => flog().find((x) => x.answered) || null);
-check('in its own words on the board; both answers go back together on the same request, as its terminal sends them', qa2.status === 200 && !!answered && answered.answered['Which tests should run first?'] === 'smoke' && answered.answered['Which branch should they run on?'] === 'dev, please', JSON.stringify(qa2) + JSON.stringify(answered));
-const qr = await until(async () => { const w = await work(); return w && w.stream && /smoke, dev, please/.test((w.stream.now || {}).text || '') ? w : null; });
+check('in its own words on the board; both answers go back together on the same request, as its terminal sends them (an option in its own words, "(Recommended)" with it)', qa2.status === 200 && !!answered && answered.answered['Which tests should run first?'] === 'smoke (Recommended)' && answered.answered['Which branch should they run on?'] === 'dev, please', JSON.stringify(qa2) + JSON.stringify(answered));
+const qr = await until(async () => { const w = await work(); return w && w.stream && /smoke \(Recommended\), dev, please/.test((w.stream.now || {}).text || '') ? w : null; });
 check('it went on with the answers: its reply says them', !!qr, JSON.stringify((await work()).stream));
 const logQ = await screen(paneId);
-check('its log: what it asks, and the answers', /Asks\s+Which tests should run first\? \(and 1 more\)/.test(logQ) && /Answered, from the phone: smoke \(1 more to answer\)/.test(logQ) && /Answered: dev, please/.test(logQ), logQ.slice(-1500));
+check('its log: what it asks, and the answers', /Asks\s+Which tests should run first\? \(and 1 more\)/.test(logQ) && /Answered, from the phone: smoke \(Recommended\) \(1 more to answer\)/.test(logQ) && /Answered: dev, please/.test(logQ), logQ.slice(-1500));
 // Not answered: its reason goes back.
 await post('/api/desk/reply', { projectId: 'chord-lab', surfaceId: sf, text: 'ask me once more' });
 const q3 = await askCard([q1.id, q2 && q2.id]);
@@ -367,7 +369,7 @@ await until(async () => { const w = await work(); return w && w.stream && !w.str
 const tr = await get(`/api/desk/trace?key=${encodeURIComponent(`chord-lab/${sf}`)}`);
 const kinds = (tr.calls || []).map((c) => c.kind);
 const askedP = (tr.calls || []).find((c) => c.kind === 'asked' && c.arg === 'echo ravenry-probe > probe.txt' && c.res && c.res.allowed === 'once');
-const askedQ = (tr.calls || []).find((c) => c.kind === 'asked' && c.arg === 'Which tests should run first?' && c.res && c.res.answered === 'smoke, dev, please');
+const askedQ = (tr.calls || []).find((c) => c.kind === 'asked' && c.arg === 'Which tests should run first?' && c.res && c.res.answered === 'smoke (Recommended), dev, please');
 const steerC = (tr.calls || []).find((c) => c.kind === 'steer' && c.arg === 'Skip the low E strums, that recording clips');
 const runC = (tr.calls || []).find((c) => c.kind === 'run' && c.arg === 'npm test -- --watch=false' && c.res && c.res.failed === 3);
 check('the calls page reads its stream: its calls, the person\'s answers among them (Asked: ... you allowed, you answered) and what was steered', tr.ok && tr.local && tr.stream && tr.stream.drive === 'cards' && !!askedP && !!askedQ && !!steerC && !!runC && kinds.includes('run'), JSON.stringify(tr).slice(0, 1500));

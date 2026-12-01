@@ -67,6 +67,7 @@ import { personText } from './codespans.mjs';
 import { isCardLine, lineFor } from './cardanswer.mjs';
 import { isHubLine, nowOf, firstSentence, cut } from './nowline.mjs';
 import { readTranscript, PROJECTS_DIR } from './transcript.mjs';
+import { readMark, recommendedAfter, cutLabel } from './recommend.mjs';
 
 /** Items a page holds at least (whole exchanges, so a page may hold more). */
 export const LIMIT = 40;
@@ -461,7 +462,7 @@ function matchCard(line, parsed, at, cards) {
 }
 
 function variantsOf(cp) {
-  return cp && cp.kind === 'pick' && Array.isArray(cp.variants) ? cp.variants.map((v) => ({ label: String(v.label || ''), ...(v.description ? { description: v.description } : {}), ...(v.type ? { type: String(v.type) } : {}) })) : null;
+  return cp && cp.kind === 'pick' && Array.isArray(cp.variants) ? cp.variants.map((v) => ({ label: String(v.label || ''), ...(cutLabel(v.label) !== String(v.label || '') ? { name: cutLabel(v.label) } : {}), ...(v.description ? { description: v.description } : {}), ...(v.type ? { type: String(v.type) } : {}) })) : null;
 }
 
 function cardFromStore(cp) {
@@ -470,17 +471,20 @@ function cardFromStore(cp) {
   let answer = null, note = null, said = false;
   if (declined) { answer = 'declined'; note = a.reason || cp.reason || null; }
   // A pick answered in words instead of a variant (the phone's pick card): the words, said, not picked.
-  else if (cp.kind === 'pick') { answer = a.pick ? one(a.pick.label) : a.text != null ? one(a.text) : null; note = a.pick && a.pick.note ? a.pick.note : null; said = !a.pick && a.text != null; }
+  else if (cp.kind === 'pick') { answer = a.pick ? one(cutLabel(a.pick.label)) : a.text != null ? one(a.text) : null; note = a.pick && a.pick.note ? a.pick.note : null; said = !a.pick && a.text != null; }
   else if (cp.kind === 'approve') answer = a.command ? 'approved with their edit' : 'approved';
-  else answer = a.option != null ? one(a.option) : a.text != null ? one(a.text) : null;
+  else answer = a.option != null ? one(cutLabel(a.option)) : a.text != null ? one(a.text) : null;
   // The card as it was asked (the Desk's card, drawn small in the chat): its options and the one chosen, the
   // command an approve ran.
-  const options = cp.kind === 'ask' && Array.isArray(cp.options) ? cp.options.slice(0, 12).map((x) => cut(one(x), 200)) : null;
+  const options = cp.kind === 'ask' && Array.isArray(cp.options) ? cp.options.slice(0, 12).map((x) => cut(one(cutLabel(x)), 200)) : null;
   let chosen = null;
   if (!declined && cp.kind === 'ask' && options && Number.isInteger(a.choice) && a.choice >= 0 && a.choice < options.length) chosen = a.choice;
   else if (!declined && cp.kind === 'pick' && a.pick && Array.isArray(cp.variants)) { const k = cp.variants.findIndex((v) => v && v.label === a.pick.label); if (k >= 0) chosen = k; }
+  // The option the agent recommended (the recommended mark picture B): "Recommended B, you took it" or "you chose C".
+  const rec = cp.kind === 'ask' || cp.kind === 'pick' ? recommendedAfter(readMark({ ...cp })) : null;
   return {
     card: cp.kind, title: one(cp.title).slice(0, 300) || null, answer, note: note ? cut(note, 600) : null, declined, ...(said ? { said: true } : {}),
+    ...(rec ? { recommended: rec } : {}),
     ...(options && options.length ? { options } : {}), ...(chosen != null ? { chosen } : {}), ...(cp.kind === 'approve' && cp.command ? { command: cut(String(cp.command), 600) } : {}), ...(cp.kind === 'approve' && cp.why ? { why: cut(one(cp.why), 300) } : {}),
   };
 }
@@ -493,6 +497,7 @@ function cardItem(e, cards) {
   return {
     kind: 'card', at: e.at, card: base.card || (cp ? cp.kind : 'ask'), title: base.title, answer: base.answer, note: base.note, declined: !!base.declined, ...(base.said ? { said: true } : {}),
     ...(base.options ? { options: base.options } : {}), ...(base.chosen != null ? { chosen: base.chosen } : {}), ...(base.command ? { command: base.command } : {}), ...(base.why ? { why: base.why } : {}),
+    ...(base.recommended ? { recommended: base.recommended } : {}),
     checkpoint: cp ? cp.id : p.id, ...(cp && variantsOf(cp) ? { variants: variantsOf(cp) } : {}), from: 'line',
   };
 }

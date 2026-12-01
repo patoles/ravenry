@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
+import { readMark } from './recommend.mjs';
 
 export const FILE = path.join(RAVENRY_HOME, 'checkpoints.json');
 const KEEP_CLOSED = 100;
@@ -63,7 +64,7 @@ function save() {
 // is ever stored or shown.
 // `delivered` is the hub's own (deliver): how a card nobody waited on
 // reached its session.
-const FIELDS = ['id', 'kind', 'state', 'title', 'pane', 'assistant', 'options', 'free_text', 'command', 'cwd', 'why', 'warning', 'env', 'secret', 'drive', 'variants', 'created_at', 'expires_at', 'closed_at', 'reason', 'answered_in', 'nobody_waiting', 'answer', 'run', 'machine', 'daemon', 'delivered', 'permission', 'question', 'call'];
+const FIELDS = ['id', 'kind', 'state', 'title', 'pane', 'assistant', 'options', 'free_text', 'command', 'cwd', 'why', 'warning', 'env', 'secret', 'drive', 'variants', 'created_at', 'expires_at', 'closed_at', 'reason', 'answered_in', 'nobody_waiting', 'answer', 'run', 'machine', 'daemon', 'delivered', 'permission', 'question', 'call', 'recommended', 'because'];
 const DELIVERED = new Set(['session', 'ended', 'failed']);
 function clean(cp) {
   const out = {};
@@ -81,6 +82,8 @@ function clean(cp) {
   if (out.call) out.call = cleanCall(out.call);
   if (out.question) out.question = cleanQuestion(out.question);
   if (out.drive) { const d = out.drive; out.drive = { pane: String(d.pane || ''), ...(d.agent && typeof d.agent === 'object' ? { agent: cleanSource(d.agent) } : {}), ...(typeof d.input === 'string' ? { input: d.input } : {}), ...(['input', 'close', 'restart', 'override'].includes(d.action) ? { action: d.action } : {}), ...(typeof d.reason === 'string' && d.reason ? { reason: d.reason.slice(0, 1000) } : {}) }; }
+  // The option or variant the agent recommends (an index, why with it): read from a label's "(recommended)" too.
+  readMark(out);
   return out;
 }
 

@@ -281,7 +281,9 @@ function printMode() {
       { label: 'Diagram', description: 'Six strings, the frets lit', preview: 'E |---0---\nB |---1---\nG |---0---\nD |---2---\nA |---3---\nE |---x---' },
       { label: 'Staff', description: 'The notes on a staff', preview: '--o--------\n-----o-----\n--------o--\n  C  E  G' },
     ] }] : null;
-    const questions = previews || [...req.request.input.questions, ...(/twice/i.test(text) ? [{ question: 'Which branch should they run on?', header: 'Branch', options: [{ label: 'main', description: 'The main branch' }, { label: 'dev', description: 'The dev branch' }], multiSelect: false }] : [])];
+    // "ask me twice": its first question marks smoke "(Recommended)", as Claude Code marks the option it recommends.
+    const own = /twice/i.test(text) ? req.request.input.questions.map((q, i) => (i ? q : { ...q, options: q.options.map((o) => (o.label === 'smoke' ? { ...o, label: 'smoke (Recommended)' } : o)) })) : req.request.input.questions;
+    const questions = previews || [...own, ...(/twice/i.test(text) ? [{ question: 'Which branch should they run on?', header: 'Branch', options: [{ label: 'main', description: 'The main branch' }, { label: 'dev', description: 'The dev branch' }], multiSelect: false }] : [])];
     const input = { questions };
     const tid = `${tu.id}-t${n}`;
     out({ ...call, message: { ...call.message, content: [{ ...tu, id: tid, input }] } });

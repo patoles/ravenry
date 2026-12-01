@@ -110,9 +110,9 @@ let picFile, picRefs;
 // ------------------------------------------------------------ cards
 {
   const r = mk(SID(3));
-  const pick = { id: 'cpicka2b', kind: 'pick', state: 'answered', title: 'Which footer reads best?', pane: 'pdeskone', variants: [{ label: 'A', path: '/x/a.png', description: 'Small' }, { label: 'B', path: '/x/b.png' }], nobody_waiting: true, created_at: '2026-11-20T09:01:00.000Z', closed_at: '2026-11-20T09:01:40.000Z', answer: { at: '2026-11-20T09:01:40.000Z', pick: { label: 'B', note: 'but with a bigger page number' } } };
+  const pick = { id: 'cpicka2b', kind: 'pick', state: 'answered', title: 'Which footer reads best?', pane: 'pdeskone', variants: [{ label: 'A', path: '/x/a.png', description: 'Small' }, { label: 'B', path: '/x/b.png' }], recommended: 1, nobody_waiting: true, created_at: '2026-11-20T09:01:00.000Z', closed_at: '2026-11-20T09:01:40.000Z', answer: { at: '2026-11-20T09:01:40.000Z', pick: { label: 'B', note: 'but with a bigger page number' } } };
   const secret = { id: 'csecrt23', kind: 'secret', state: 'answered', title: 'The print shop login', pane: 'pdeskone', nobody_waiting: true, answer: { at: '2026-11-20T09:01:50.000Z', delivered: true } };
-  const waited = { id: 'cwaitd45', kind: 'ask', state: 'answered', title: 'Ship the letters today?', pane: 'pdeskone', options: ['Yes', 'Tomorrow'], created_at: '2026-11-20T09:00:00.000Z', answer: { at: null, choice: 1, option: 'Tomorrow' } };
+  const waited = { id: 'cwaitd45', kind: 'ask', state: 'answered', title: 'Ship the letters today?', pane: 'pdeskone', options: ['Yes (recommended)', 'Tomorrow'], created_at: '2026-11-20T09:00:00.000Z', answer: { at: null, choice: 1, option: 'Tomorrow' } };
   const recs = [
     r.you('Show me footers to pick from'),
     r.tool('t1', 'Bash', { command: 'ravenry pick "Which footer reads best?" --variant A=a.png --variant B=b.png --no-wait', description: 'Send the footer pick card' }), r.result('t1', 'cpicka2b'),
@@ -140,6 +140,10 @@ let picFile, picRefs;
   const w = cards[3];
   const wi = p ? p.items.indexOf(w) : -1;
   check('a card answered on the board while the session waited: placed at its answer, before the reply', !!w && w.from === 'board' && w.card === 'ask' && w.answer === 'Tomorrow' && w.checkpoint === 'cwaitd45' && p.items[wi - 1].kind === 'steps' && p.items[wi + 1].kind === 'reply' && p.items[wi + 1].text === 'Tomorrow then.', kinds(p ? p.items : []));
+  // The recommended mark (picture B): "Recommended B, you took it" on the pick; "Recommended A, you chose B" on the ask
+  // whose option said "(recommended)", its words cut.
+  check('the mark on an answered pick: Recommended B, you took it', !!c && !!c.recommended && c.recommended.lead === 'Recommended B' && c.recommended.you === 'you took it', JSON.stringify(c && c.recommended));
+  check('the mark from an option\'s "(recommended)": Recommended A, you chose B, the option cut', !!w && !!w.recommended && w.recommended.lead === 'Recommended A' && w.recommended.you === 'you chose B' && w.options[0] === 'Yes', JSON.stringify(w && [w.recommended, w.options]));
   check('a card delivered as a line is not shown twice from the store', cards.filter((x) => x.checkpoint === 'cpicka2b').length === 1 && cards.length === 4, JSON.stringify(cards.map((x) => x.checkpoint)));
   const bare = chat.chatPage(f, { running: false });
   const bc = bare && bare.items.find((x) => x.kind === 'card');
@@ -415,7 +419,8 @@ let picFile, picRefs;
   const used = items.find((x) => x.kind === 'reply' && /Using B/.test(x.text));
   check('an update after its last step with words after it: the words alone are the reply', !!used && used.text === 'Using B.', JSON.stringify(used));
   const a = items.find((x) => x.kind === 'card' && x.checkpoint === 'caskopt1');
-  check('an ask card in the chat: its question, its options and the one chosen', !!a && a.title === 'Turn the integrity check off?' && JSON.stringify(a.options) === JSON.stringify(ask.options) && a.chosen === 0 && a.answer === 'Yes, do it (recommended)', JSON.stringify(a));
+  // An option that said "(recommended)" is the mark (picture B): the words cut, "Recommended A, you took it".
+  check('an ask card in the chat: its question, its options and the one chosen', !!a && a.title === 'Turn the integrity check off?' && JSON.stringify(a.options) === JSON.stringify(['Yes, do it', 'Only the integrity check', 'Leave it']) && a.chosen === 0 && a.answer === 'Yes, do it' && a.recommended && a.recommended.you === 'you took it', JSON.stringify(a));
   const k = items.find((x) => x.kind === 'card' && x.checkpoint === 'cpickopt');
   check('a pick card in the chat: its variants and the one picked', !!k && k.chosen === 1 && k.variants.length === 2 && k.variants[1].description === 'Warm' && k.answer === 'B', JSON.stringify(k));
   check('the turn order holds: his messages, cards and replies in time order', items.every((x, i) => i === 0 || !x.at || !items[i - 1].at || Date.parse(items[i - 1].at) <= Date.parse(x.at)), items.map((x) => `${x.kind}@${x.at}`).join(' '));
