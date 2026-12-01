@@ -720,6 +720,17 @@
           "items": {
             "$ref": "#/$defs/Variant"
           }
+        },
+        "recommended": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7,
+          "description": "ask or pick: the option or variant the agent recommends, by its index. An option or variant label ending in \"(recommended)\" or \"(my pick)\", in any case, is read as this and cut from the label."
+        },
+        "because": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "With recommended: why, in the agent's words, on one line."
         }
       },
       "required": [
@@ -2111,6 +2122,17 @@
             "additionalProperties": false,
             "description": "A file, or a pane to take a shot of now."
           }
+        },
+        "recommended": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7,
+          "description": "ask or pick: the option or variant the agent recommends, by its index. An option or variant label ending in \"(recommended)\" or \"(my pick)\", in any case, is read as this and cut from the label."
+        },
+        "because": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "With recommended: why, in the agent's words, on one line."
         }
       },
       "required": [

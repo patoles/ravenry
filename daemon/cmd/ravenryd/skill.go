@@ -146,6 +146,12 @@ person never needs to come back to your chat.
 
   It prints the button they pressed (or the text they typed, with
   ` + "`--text`" + `). Branch on that output.
+- **Say which you recommend.** When you have a view, mark it, with why in
+  one line: ` + "`--recommended B --because \"It never names a chord wrong\"`" + `
+  (B is the second ` + "`--option`" + `; a number or the option's text works too).
+  Its letter turns blue on the card and the line under the question says
+  "Recommended: <option>." and why. Never write "(recommended)" into an
+  option's words: say it with the flag.
 - **Approve and run.** For a command you must not run yourself (a push, a
   publish, anything the person keeps for themselves):
 
@@ -239,6 +245,8 @@ person never needs to come back to your chat.
   ` + "`note ...`" + ` ("this, but..."); when they answer in words instead of
   picking one, their words in its place. Exit codes as ` + "`ask`" + `. Say what each
   one is with ` + "`--describe A=\"The hull stays flat\"`" + `: the label stays its name.
+  The one you recommend: ` + "`--recommended B --because \"WHY, IN ONE LINE\"`" + `, by
+  its label, as on ` + "`ask`" + `.
   A variant can be a video (` + "`--variant A=clip.mp4`" + `: .mp4, .mov, .m4v or .webm,
   up to 100 MiB), or a page that holds one: the person plays it, and a
   region they circle on a paused frame comes as ` + "`region x y w h at T`" + `, T the

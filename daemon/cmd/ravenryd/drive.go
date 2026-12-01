@@ -797,6 +797,13 @@ func cmdPick(in []string) error {
 		return errors.New("a pick shows 2 to 4 variants: --variant LABEL=FILE (an image or an .html page) or LABEL=pane:PANE")
 	}
 	p["variants"] = vs
+	labels := make([]string, len(vs))
+	for i, v := range vs {
+		labels[i], _ = v["label"].(string)
+	}
+	if err := recommendParams(a, p, labels, true); err != nil {
+		return err
+	}
 	// A video that will not play on every client: said once the card is made.
 	return openCheckpoint(a, p, pickVideoNotes(vs)...)
 }

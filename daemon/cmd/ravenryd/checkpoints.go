@@ -17,6 +17,7 @@ import (
 	"ravenryd/internal/pane"
 	"ravenryd/internal/paths"
 	"ravenryd/internal/proto"
+	"ravenryd/internal/server"
 )
 
 // Checkpoints: an agent waits for a person (PROTOCOL.md section 4,
@@ -270,7 +271,70 @@ func cmdAsk(in []string) error {
 	if a.bools["text"] {
 		p["free_text"] = true
 	}
+	if err := recommendParams(a, p, opts, false); err != nil {
+		return err
+	}
 	return openCheckpoint(a, p)
+}
+
+// recommendParams puts --recommended (as an index into labels) and
+// --because into a checkpoint's params. On an ask it names an option by its
+// letter (A, B...), its number or its text; on a pick (byLabel) a variant
+// by its label first. A label ending in "(recommended)" or "(my pick)" is
+// the daemon's to read (it cuts the words and keeps the mark).
+func recommendParams(a *args, p map[string]any, labels []string, byLabel bool) error {
+	rec, because := strings.TrimSpace(a.values["recommended"]), strings.TrimSpace(a.values["because"])
+	if rec == "" {
+		if because != "" {
+			return errors.New("--because says why the option you recommend is: give --recommended with it")
+		}
+		return nil
+	}
+	k := recommendedIndex(rec, labels, byLabel)
+	if k < 0 {
+		what := "an option's letter (A is the first --option), number or text"
+		if byLabel {
+			what = "a --variant's label"
+		}
+		return fmt.Errorf("--recommended %q: %s", rec, what)
+	}
+	p["recommended"] = k
+	if because != "" {
+		p["because"] = because
+	}
+	return nil
+}
+
+func recommendedIndex(rec string, labels []string, byLabel bool) int {
+	cut := func(s string) string { c, _ := server.CutMark(s); return c }
+	exact := func() int {
+		for i, l := range labels {
+			if l == rec || cut(l) == rec {
+				return i
+			}
+		}
+		for i, l := range labels {
+			if strings.EqualFold(cut(l), rec) {
+				return i
+			}
+		}
+		return -1
+	}
+	if byLabel {
+		if k := exact(); k >= 0 {
+			return k
+		}
+	}
+	if len(rec) == 1 {
+		c := rec[0] | 0x20
+		if c >= 'a' && int(c-'a') < len(labels) {
+			return int(c - 'a')
+		}
+	}
+	if n, err := strconv.Atoi(rec); err == nil && n >= 1 && n <= len(labels) {
+		return n - 1
+	}
+	return exact()
 }
 
 func cmdApprove(in []string) error {
@@ -537,6 +601,8 @@ func answerCheckpoint(ctx context.Context, c *client.Client, a *args, id string)
 			params["choice"] = k - 1
 		} else if k := slices.Index(cp.Options, v); k >= 0 {
 			params["choice"] = k
+		} else if c, _ := server.CutMark(v); slices.Index(cp.Options, c) >= 0 {
+			params["choice"] = slices.Index(cp.Options, c)
 		} else if cp.FreeText {
 			params["text"] = v
 		} else {

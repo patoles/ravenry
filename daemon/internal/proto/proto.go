@@ -811,11 +811,15 @@ type Checkpoint struct {
 	// Drive: an agent asks to type into a pane it did not create.
 	Drive *Drive `json:"drive,omitempty"`
 	// Variants: a pick's pictures or pages.
-	Variants  []Variant `json:"variants,omitempty"`
-	CreatedAt string    `json:"created_at"`
-	ExpiresAt string    `json:"expires_at"`
-	ClosedAt  string    `json:"closed_at,omitempty"`
-	Reason    string    `json:"reason,omitempty"`
+	Variants []Variant `json:"variants,omitempty"`
+	// Recommended: the option (an ask) or variant (a pick) the agent
+	// recommends, by its index; Because: why, in its words.
+	Recommended *int   `json:"recommended,omitempty"`
+	Because     string `json:"because,omitempty"`
+	CreatedAt   string `json:"created_at"`
+	ExpiresAt   string `json:"expires_at"`
+	ClosedAt    string `json:"closed_at,omitempty"`
+	Reason      string `json:"reason,omitempty"`
 	// AnsweredIn: a cancelled one the person answered another way
 	// instead (terminal: they wrote to the agent in its own terminal).
 	AnsweredIn string            `json:"answered_in,omitempty"`
@@ -829,20 +833,25 @@ type Checkpoint struct {
 
 type CheckpointNewRequest struct {
 	Envelope
-	Kind      string            `json:"kind"`
-	Title     string            `json:"title"`
-	Pane      string            `json:"pane,omitempty"`
-	Options   []string          `json:"options,omitempty"`
-	FreeText  bool              `json:"free_text,omitempty"`
-	Command   string            `json:"command,omitempty"`
-	Cwd       string            `json:"cwd,omitempty"`
-	Why       string            `json:"why,omitempty"`
-	Warning   string            `json:"warning,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
-	Secret    *SecretTarget     `json:"secret,omitempty"`
-	Drive     *DriveRequest     `json:"drive,omitempty"`
-	Variants  []VariantRequest  `json:"variants,omitempty"`
-	TimeoutMs *int64            `json:"timeout_ms,omitempty"`
+	Kind     string            `json:"kind"`
+	Title    string            `json:"title"`
+	Pane     string            `json:"pane,omitempty"`
+	Options  []string          `json:"options,omitempty"`
+	FreeText bool              `json:"free_text,omitempty"`
+	Command  string            `json:"command,omitempty"`
+	Cwd      string            `json:"cwd,omitempty"`
+	Why      string            `json:"why,omitempty"`
+	Warning  string            `json:"warning,omitempty"`
+	Env      map[string]string `json:"env,omitempty"`
+	Secret   *SecretTarget     `json:"secret,omitempty"`
+	Drive    *DriveRequest     `json:"drive,omitempty"`
+	Variants []VariantRequest  `json:"variants,omitempty"`
+	// Recommended: an index into options (an ask) or variants (a pick).
+	// An option or variant label ending in "(recommended)" or "(my pick)"
+	// is read as the mark and cut from the label.
+	Recommended *int   `json:"recommended,omitempty"`
+	Because     string `json:"because,omitempty"`
+	TimeoutMs   *int64 `json:"timeout_ms,omitempty"`
 }
 
 type CheckpointResult struct {

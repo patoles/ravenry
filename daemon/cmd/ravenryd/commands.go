@@ -220,6 +220,8 @@ func init() {
 		{name: "ask", group: "Checkpoints", args: "TITLE", summary: "ask a person, with buttons, and wait for the answer; prints it", flags: append([]flagDoc{
 			{"option", listFlag, "TEXT", "a button (repeatable; default: one Done button)"},
 			{"text", boolFlag, "", "the person may type an answer instead"},
+			{"recommended", valueFlag, "LETTER", "the option you recommend, by its letter (A is the first --option), number or text: its letter turns blue on the card"},
+			{"because", valueFlag, "TEXT", "with --recommended: why, in one line, shown under the question"},
 		}, wait...), run: cmdAsk},
 		{name: "approve", group: "Checkpoints", args: "COMMAND | -- PROGRAM ARGS...", summary: "propose a command that runs only once a person approves it, in a new pane; prints its output and exits with its status", flags: append([]flagDoc{
 			{"why", valueFlag, "TEXT", "why it should run, shown with it"},
@@ -235,6 +237,8 @@ func init() {
 		{name: "pick", group: "Checkpoints", args: "TITLE", summary: "show the person 2 to 4 variants (pictures, HTML pages, videos, or a shot of a pane) and wait for their pick; prints its label, then the region they circled (x y w h, fractions; on a video \"at T\", the second of the frame) and their note (\"this, but...\"); or, when they answer in words instead of picking, their words", flags: append([]flagDoc{
 			{"variant", listFlag, "LABEL=FILE", "a variant: an image, an .html file or a video (.mp4, .mov, .m4v, .webm; up to 100 MiB; H.264 or VP8 plays on every client, VP9, AV1 and HEVC only where the device decodes them, and pick says so), or LABEL=pane:PANE for a shot of that pane now (repeat 2 to 4 times)"},
 			{"describe", listFlag, "LABEL=TEXT", "what a variant is, in your words, under its picture (at most 200 bytes; repeatable)"},
+			{"recommended", valueFlag, "LABEL", "the variant you recommend, by its label: its letter turns blue on the card"},
+			{"because", valueFlag, "TEXT", "with --recommended: why, in one line, shown under the question"},
 		}, wait...), run: cmdPick},
 		{name: "checkpoints", group: "Checkpoints", summary: "list open checkpoints", flags: []flagDoc{
 			{"all", boolFlag, "", "with the closed ones the daemon still holds"},

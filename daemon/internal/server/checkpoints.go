@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -141,6 +142,9 @@ func (c *conn) checkNew(r proto.CheckpointNewRequest) (proto.Checkpoint, time.Du
 	if r.Kind == kindPick && (noAsk || noRun || r.Secret != nil || r.Warning != "" || len(r.Env) > 0) {
 		return zero, 0, bad("a pick takes a title and variants only")
 	}
+	if (r.Recommended != nil || r.Because != "") && r.Kind != kindAsk && r.Kind != kindPick {
+		return zero, 0, bad("recommended and because are for an ask's options or a pick's variants")
+	}
 	if r.Warning != "" && r.Kind != kindApprove {
 		return zero, 0, bad("warning is for an approve: what the person should know before the command runs")
 	}
@@ -158,12 +162,21 @@ func (c *conn) checkNew(r proto.CheckpointNewRequest) (proto.Checkpoint, time.Du
 		if len(r.Options) > maxOptions {
 			return zero, 0, bad("at most %d options", maxOptions)
 		}
-		for i, o := range r.Options {
+		opts := slices.Clone(r.Options)
+		marked := markLabels(opts)
+		for i, o := range opts {
 			if o == "" || len(o) > maxOption || !plainText(o) {
 				return zero, 0, bad("option %d is 1 to %d bytes with no control characters", i, maxOption)
 			}
 		}
-		cp.Options, cp.FreeText = r.Options, r.FreeText
+		rec, err := checkRecommended(r.Recommended, r.Because, len(opts), marked)
+		if err != nil {
+			return zero, 0, err
+		}
+		cp.Options, cp.FreeText, cp.Recommended = opts, r.FreeText, rec
+		if rec != nil {
+			cp.Because = r.Because
+		}
 	case kindApprove:
 		if noAsk || r.Secret != nil {
 			return zero, 0, bad("an approve takes command, cwd and why, not options, free_text or secret")
@@ -232,11 +245,28 @@ func (c *conn) checkNew(r proto.CheckpointNewRequest) (proto.Checkpoint, time.Du
 		st := *t
 		cp.Secret = &st
 	case kindPick:
-		vs, err := c.s.checkVariants(r.Variants)
+		in := slices.Clone(r.Variants)
+		labels := make([]string, len(in))
+		for i, v := range in {
+			labels[i] = v.Label
+		}
+		marked := markLabels(labels)
+		for i := range in {
+			in[i].Label = labels[i]
+		}
+		// Checked before the variants are (a pane's shot is taken there).
+		rec, err := checkRecommended(r.Recommended, r.Because, len(in), marked)
 		if err != nil {
 			return zero, 0, err
 		}
-		cp.Variants = vs
+		vs, err := c.s.checkVariants(in)
+		if err != nil {
+			return zero, 0, err
+		}
+		cp.Variants, cp.Recommended = vs, rec
+		if rec != nil {
+			cp.Because = r.Because
+		}
 	case kindDrive:
 		// checkpointNew handles a drive itself (askToDrive).
 		return zero, 0, bad("a drive checkpoint is opened by the daemon")

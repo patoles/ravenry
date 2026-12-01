@@ -388,6 +388,10 @@ export interface Checkpoint {
   secret?: SecretTarget;
   drive?: Drive;
   variants?: Variant[];
+  /** ask or pick: the option or variant the agent recommends, by its index (its letter is drawn in blue). */
+  recommended?: number;
+  /** With recommended: why, in the agent's words. */
+  because?: string;
   created_at: string;
   expires_at: string;
   closed_at?: string;
@@ -670,6 +674,8 @@ export interface Methods {
       secret?: SecretTarget;
       drive?: { pane: PaneId; action?: DriveAction; reason?: string };
       variants?: { label: string; description?: string; path?: string; pane?: PaneId }[];
+      recommended?: number;
+      because?: string;
       timeout_ms?: number;
     };
     result: { checkpoint: Checkpoint };
