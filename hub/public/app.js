@@ -6,6 +6,7 @@ import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gall
 import { fill, shown, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
 import { projectPageHtml, deskModel, deskHtml, callCard, chatKeyOf, chatHtml, chatPicksHtml, workedFor, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept, usageRowHtml, usageSheetHtml } from './desk-view.js';
 import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
+import { runFor } from './desk-view.js';
 import { bgOpen, fitBg } from './desk-view.js';
 import { talkRowHtml, talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab } from './talk-view.js';
 
@@ -3407,6 +3408,8 @@ function deskAct(a) {
   if (k === 'live') { openDeskLive(key); return; }
   if (k === 'chat-older') { loadDeskChat({ older: true }); return; }
   if (k === 'chat-unpick') { chatUnpick(key); return; }
+  // A command's whole output opened in place, or folded again.
+  if (k === 'chat-run') { const c = dk.chat; if (c) { c.openRuns = c.openRuns || new Set(); if (c.openRuns.has(key)) c.openRuns.delete(key); else c.openRuns.add(key); renderDeskChat(); } return; }
   if (k === 'accept' || k === 'reopen' || k === 'rollback' || k === 'wt-remove') { deskWork(k, a.dataset.dkWork); return; }
   if (k === 'rollback-ask' || k === 'wt-remove-ask') { dk.confirm.add(`${k.slice(0, -4)}:${a.dataset.dkWork}`); render(); return; }
   if (k === 'rollback-cancel' || k === 'wt-remove-cancel') { dk.confirm.delete(`${k.slice(0, -7)}:${a.dataset.dkWork}`); render(); return; }
@@ -3735,6 +3738,19 @@ function chatSameWords(a, b) {
   const [s, l] = x.length < y.length ? [x, y] : [y, x];
   return s.length >= 4000 && l.startsWith(s);
 }
+// His own command on its way ("! npm test" runs in its shell, "/compact" in Claude Code): drawn as the transcript
+// will have it, monospace, running until what it gave back comes (2026-12-01: "Sending a ! has no feedback in the new
+// chat"). {} for words.
+function chatCommand(text) {
+  const w = String(text || '').trim();
+  if (/^!\s*\S/.test(w)) return { text: w.replace(/^!\s*/, '! '), shell: true, run: { state: 'running' } };
+  if (/^\/[^\s/]+/.test(w)) return { slash: true, run: { state: 'running' } };
+  return {};
+}
+// Whether one of his commands is on its way or still running: the chat read again every 2 s while it is.
+function chatRunning(c) {
+  return !c.loading && ((c.pending || []).some((x) => chatCommand(x.text).run) || c.items.some((x) => x.run && x.run.state === 'running'));
+}
 // What is shown before the transcript has it (his words on their way, a card answered here), in time order among
 // what it has: never under what was written after it. `at`: the hub's clock (ISO).
 function chatInTime(items, more) {
@@ -3863,7 +3879,8 @@ function settleChatWait(c, read) {
   if (chatLive(c)) { w.seen = true; w.quiet = 0; return; }
   const skew = c.skew || 0;
   const last = c.items.length ? c.items[c.items.length - 1] : null;
-  const replied = !c.unread && last && last.kind === 'reply' && Date.parse(last.at || '') - skew >= w.at - 2000;
+  // Its reply, or its turn stopped by him (Esc, Stop): the bubble goes.
+  const replied = !c.unread && last && (last.kind === 'reply' || last.kind === 'stopped') && Date.parse(last.at || '') - skew >= w.at - 2000;
   if (read && (w.recorded || w.seen)) w.quiet = (w.quiet || 0) + 1;
   if (replied || (w.quiet || 0) >= 2 || (Date.now() - w.at > CHAT_WAIT_MAX && !w.seen && !w.recorded)) c.wait = null;
 }
@@ -3889,6 +3906,12 @@ function chatPulseOn(on) {
       const words = workedFor(Date.now() - Number(el.dataset.chSince), S);
       if (el.textContent !== words) el.textContent = words;
     }
+    // A command still running: for how long, on the hub's clock.
+    for (const el of document.querySelectorAll('#dk-ch [data-ch-run]')) {
+      const s = Math.floor((Date.now() + (c.skew || 0) - Number(el.dataset.chRun)) / 1000);
+      const words = s >= 5 ? S('desk.chatRunRunningFor', { time: runFor(s) }) : S('desk.chatRunRunning');
+      if (el.textContent !== words) el.textContent = words;
+    }
     if (++n % 2 || c.loading || c.loadingOlder) return;
     const atFoot = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40;
     loadDeskChat().then(() => { if (atFoot && dk.chat === c) requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight)); });
@@ -3911,7 +3934,7 @@ function renderDeskChat() {
   const live = !c.unread && c.items.length && c.items[c.items.length - 1].kind === 'live';
   // His words on their way, in time order on the hub's clock (chatInTime).
   const skew = c.skew || 0;
-  let items = chatInTime([...c.older, ...c.items.filter((x) => x.kind !== 'live' && !(live && x.running))], (c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at + skew).toISOString(), text: x.text, files: x.files || [] })));
+  let items = chatInTime([...c.older, ...c.items.filter((x) => x.kind !== 'live' && !(live && x.running))], (c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at + skew).toISOString(), text: x.text, files: x.files || [], ...chatCommand(x.text) })));
   // Its calls still waiting for the person (a pick, an ask, an approve, a secret, its own question, a plan gate), as
   // the Desk draws them and answered here, at the chat's foot after everything else, the oldest first, so what waits is
   // the last thing over the box: once answered, "You · on the card" (2026-11-30: "choice cards don't appear inside
@@ -3925,13 +3948,13 @@ function renderDeskChat() {
     const o = { ...deskOpts(), inChat: true };
     calls = chatCalls(c).sort((a, b) => (Date.parse(a.at || '') || 0) - (Date.parse(b.at || '') || 0)).map((x) => callCard(x, o));
   }
-  chatPulseOn(!!think);
+  chatPulseOn(!!think || chatRunning(c));
   setHtml('dk-ch-head', `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(c.projectName)}</span><span class="dk-ttl">${esc(c.title)}</span><a class="dk-lk" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>`);
   // A card's box being typed in keeps its words, focus and caret: the chat is drawn again once it lets go.
   const a = document.activeElement;
   if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.closest && a.closest('#dk-ch')) dk.stale = true;
   else {
-    setHtml('dk-ch', c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, calls, now: Date.now() }));
+    setHtml('dk-ch', c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, calls, now: Date.now() + skew, openRuns: c.openRuns }));
     for (const ta of document.querySelectorAll('#dk-ch .dk-card .dk-say textarea')) deskGrowOne(ta);
   }
   renderChatCompose(c);
@@ -4027,7 +4050,8 @@ async function deskChatSend(text) {
   const wait = { at: mine.at, quiet: 0 };
   c.pending = [...(c.pending || []), mine];
   c.picks = [];
-  c.wait = wait;
+  // His command runs in its shell or in Claude Code: its own bubble says it runs, not Claude's thinking one.
+  if (!(chatCommand(text).run && !picks.length)) c.wait = wait;
   delete dk.drafts.chat;
   const input = $('#dk-ch-foot textarea');
   if (input) { input.value = ''; deskGrowOne(input); }

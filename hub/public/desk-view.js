@@ -980,7 +980,7 @@ export function chatHtml(items, o) {
   for (const it of items || []) {
     if (it.kind === 'you') {
       const pics = (it.images || []).map((p) => `<img src="${esc(img(p.ref))}" alt="${esc(t('desk.chatScreenshot'))}" loading="lazy">`).join('');
-      out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))}</div><div class="bb${it.shell ? ' sh' : ''}">${pics}${sentFiles(it.files, img, t)}${esc(it.text || '')}</div></div>`);
+      out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))}</div><div class="bb${it.shell || it.slash ? ' sh' : ''}">${pics}${sentFiles(it.files, img, t)}${esc(it.text || '')}</div>${runHtml(it, o)}</div>`);
     } else if (it.kind === 'card' && answeredCard(it, o)) {
       out.push(answeredCard(it, o));
     } else if (it.kind === 'card') {
@@ -995,6 +995,8 @@ export function chatHtml(items, o) {
       out.push(thinkHtml({ text: it.text, tool: it.tool, since: ms(it.since) }, o));
     } else if (it.kind === 'earlier') {
       out.push(`<div class="ch-st ch-earlier">${esc(t('desk.chatEarlier'))}</div>`);
+    } else if (it.kind === 'stopped') {
+      out.push(`<div class="ch-st ch-stopped">${KI.cross}${esc(t('desk.chatStopped'))} ${esc(clock(it.at))}</div>`);
     }
   }
   // Nothing read yet: its first read did not come back and is read again (`retry`), the hub cannot read it, or nothing said.
@@ -1052,6 +1054,53 @@ function sentFiles(files, img, t) {
     return `<span class="ch-file">${DI.file}<span class="nm">${esc(f.name || '')}</span>${f.size != null ? `<span class="sz">${esc(fileSize(f.size))}</span>` : ''}</span>`;
   }).join('');
 }
+
+/** The lines a command's output shows folded, before Show all. */
+export const RUN_LINES = 8;
+/** A command's item's key, for its output opened (Show all): its time and words. */
+export const runKey = (it) => `${it.at || ''}|${it.text || ''}`;
+
+/**
+ * What the person's own command gave back, under their "! command" or "/command" bubble (2026-12-01: "Sending a !
+ * has no feedback in the new chat"): one compact monospace block, its state first (running with its dot, ok, ok with
+ * no output, failed with its exit code when known; a slash command's "/compact ran"), then its output's first
+ * RUN_LINES lines, its errors in the failure colour, and "Show all N lines" opening the rest in place
+ * (`o.openRuns`, by runKey). `o.now`: this page's clock, for how long it has run.
+ */
+export function runHtml(it, o) {
+  const r = it.run;
+  if (!r || !(it.shell || it.slash)) return '';
+  const { t } = o;
+  const name = it.slash ? String(it.text || '').split(/\s/)[0] : '';
+  let word, cls = r.state, mark;
+  if (r.state === 'running') {
+    const since = Date.parse(it.at || '');
+    const s = Number.isFinite(since) ? Math.floor(((o.now || Date.now()) - since) / 1000) : 0;
+    word = it.slash ? t('desk.chatSlashRunning', { name }) : s >= 5 ? t('desk.chatRunRunningFor', { time: runFor(s) }) : t('desk.chatRunRunning');
+    mark = '<span class="live"></span>';
+  } else if (r.state === 'failed') {
+    word = it.slash ? t('desk.chatSlashFailed', { name }) : r.code != null ? t('desk.chatRunFailedCode', { code: r.code }) : t('desk.chatRunFailed');
+    mark = KI.cross;
+  } else {
+    word = it.slash ? t('desk.chatSlashRan', { name }) : r.lines ? t('desk.chatRunOk') : t('desk.chatRunOkEmpty');
+    mark = KI.check;
+  }
+  const since = r.state === 'running' && !it.slash && Number.isFinite(Date.parse(it.at || '')) ? ` data-ch-run="${Date.parse(it.at)}"` : '';
+  const lines = [...(r.out ? r.out.split('\n').map((l) => ['o', l]) : []), ...(r.err ? r.err.split('\n').map((l) => ['e', l]) : [])];
+  const key = runKey(it);
+  const open = !!(o.openRuns && o.openRuns.has(key));
+  const shown = open ? lines : lines.slice(0, RUN_LINES);
+  const body = shown.length ? `<div class="rb">${shown.map(([k, l]) => `<span class="${k}">${esc(l) || ' '}</span>`).join('')}</div>` : '';
+  const more = lines.length > RUN_LINES ? `<button class="dk-lk rm" data-dk="chat-run" data-dk-key="${esc(key)}">${esc(open ? t('desk.chatRunShowLess') : t('desk.chatRunShowAll', { n: r.lines || lines.length }))}</button>` : '';
+  const cut = open && r.cut ? `<div class="rc">${esc(t('desk.chatRunCut'))}</div>` : '';
+  return `<div class="ch-run ${cls}" aria-label="${esc(t('desk.chatRunA11y', { cmd: it.text || '', state: word }))}"><div class="rh">${mark}<span${since}>${esc(word)}</span></div>${body}${cut}${more}</div>`;
+}
+// How long a command has run: "40 s", "3 min", "1 h 5 min".
+function runFor(s) {
+  const m = Math.floor(s / 60), h = Math.floor(m / 60);
+  return s < 60 ? `${s} s` : m < 60 ? `${m} min` : `${h} h${m % 60 ? ` ${m % 60} min` : ''}`;
+}
+export { runFor };
 
 /**
  * What the person picked to send, over their words in the chat's box (the attach picture A): a picture as a

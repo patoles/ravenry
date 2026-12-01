@@ -1692,6 +1692,23 @@ body.iph-on{overflow:hidden}
 .ch-me .bb img{display:block;max-width:180px;border-radius:8px;margin-bottom:6px}
 /* A command he ran at its prompt ("! ..."), as he typed it. */
 .ch-me .bb.sh{font:13px/1.45 ui-monospace,'SF Mono',Menlo,monospace}
+/* What his own command gave back, under it (desk-view.js runHtml): its state, its first lines, its errors in the
+   failure colour, Show all N lines. */
+.ch-run{align-self:stretch;max-width:100%;min-width:0;background:var(--card);border:1px solid var(--sep);border-radius:10px;padding:7px 10px 8px;font:12.5px/1.45 ui-monospace,'SF Mono',Menlo,monospace;color:var(--tx);text-align:left}
+.ch-run .rh{display:flex;align-items:center;gap:6px;font-weight:600;color:var(--ok)}
+.ch-run .rh svg{flex:none}
+.ch-run.failed .rh{color:var(--bad)}
+.ch-run.running .rh{color:var(--work)}
+.ch-run .live{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--work);flex:none;margin:0 3px;animation:breathe 1.6s ease-in-out infinite}
+.ch-run .rb{margin-top:5px}
+.ch-run .rb span{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.ch-run .rb .e{color:var(--bad)}
+.ch-run .rc{margin-top:4px;color:var(--tx3);font-family:inherit}
+.ch-run .rm{margin-top:5px;font:600 12.5px/1.3 -apple-system,system-ui,sans-serif;padding:0}
+@media (prefers-reduced-motion: reduce){.ch-run .live{animation:none}}
+/* A turn he stopped (Esc, Stop): one quiet line. */
+.ch-stopped{display:flex;align-items:center;gap:5px}
+.ch-stopped svg{flex:none;width:12px;height:12px}
 .ch-note{font-size:13px;color:var(--tx2);margin-top:4px}
 .ch-it{align-self:flex-start;max-width:92%;display:flex;flex-direction:column;gap:4px;min-width:0}
 /* A call of its session still waiting, as the Desk draws it, at its place in the chat (app.js renderDeskChat). */

@@ -27,6 +27,12 @@
 // - files sent from the chat (paths into a project's .inbox typed after the
 //   words): out of the words, listed with name and size, a picture's bytes
 //   by its ref (and only a real picture's); a path elsewhere stays words.
+// - the person's own commands and what they gave back: a "! command" with
+//   its output, one that failed (its output all under its errors), one with
+//   no output, a long one, one still running, the shell's escaped < > &
+//   and Claude Code's cwd note; a slash command (/compact, its printed words
+//   without the terminal's colours or keys; /model as a system record); a
+//   turn the person stopped (Esc, Stop): one stopped item after its steps.
 import './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
 import fs from 'node:fs';
 import path from 'node:path';
@@ -436,6 +442,60 @@ let picFile, picRefs;
   const p = chat.chatPage(write(22, recs), { running: false, cards: [ap] });
   const c = p && p.items.find((x) => x.kind === 'card');
   check('an approve card in the chat: why it asked, its command, approved', !!c && c.card === 'approve' && c.why === ap.why && c.command === 'kill 29441' && c.answer === 'approved' && !c.options, JSON.stringify(c));
+}
+
+// ------------------------------------------------------------ his commands and what they gave back
+{
+  const sid = SID(23);
+  const r = mk(sid);
+  const u = (content, extra = {}) => ({ ...base(sid), type: 'user', uuid: `b${++n}`, timestamp: tick(), message: { role: 'user', content }, ...extra });
+  const sys = (content) => ({ ...base(sid), type: 'system', subtype: 'local_command', content, level: 'info', isMeta: false, timestamp: tick() });
+  const cmd = (name, args = '') => `<command-name>${name}</command-name>\n            <command-message>${name.slice(1)}</command-message>\n            <command-args>${args}</command-args>`;
+  const long = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n');
+  const recs = [
+    r.you('Set the shop up'), r.said('Done.'), r.end(),
+    u('<bash-input>echo hi</bash-input>'), u('<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>'),
+    u('<bash-input>ls /nowhere</bash-input>'), u('<bash-stdout></bash-stdout><bash-stderr>ls: /nowhere: No such file or directory\n</bash-stderr>'),
+    u('<bash-input>true</bash-input>'), u('<bash-stdout>(Bash completed with no output)</bash-stdout><bash-stderr></bash-stderr>'),
+    u('<bash-input>seq 1 30</bash-input>'), u(`<bash-stdout>${long}</bash-stdout><bash-stderr></bash-stderr>`),
+    u('<bash-input>cd site && git push</bash-input>'), u('<bash-stdout>   e166373..b6b81a2  main -&gt; main</bash-stdout><bash-stderr>\nShell cwd was reset to /work/letter-press</bash-stderr>'),
+    u('<bash-input>make</bash-input>'), u('<bash-stdout></bash-stdout><bash-stderr>make: *** No targets.  Stop.\nExit code 2</bash-stderr>'),
+    u('<local-command-caveat>The command below was run directly in Claude Code.</local-command-caveat>', { isMeta: true }),
+    u(cmd('/compact')), u('<local-command-stdout>\u001b[2mCompacted (ctrl+o to see full summary)\u001b[22m</local-command-stdout>'),
+    sys(cmd('/model', 'haiku')), sys('<local-command-stdout>Set model to Haiku 5.5</local-command-stdout>'),
+    r.you('Rebuild the whole site'), r.tool('t1', 'Bash', { command: 'npm run build', description: 'Build the site' }), u('[Request interrupted by user for tool use]'),
+    r.you('Run the tests instead'), r.said('All 12 pass.'), r.end(),
+    u('<bash-input>sleep 30; echo late</bash-input>'),
+  ];
+  const f = write(23, recs);
+  const p = chat.chatPage(f, { running: false });
+  const items = p ? p.items : [];
+  const mine = (text) => items.find((x) => x.kind === 'you' && x.text === text);
+  const hi = mine('! echo hi'), no = mine('! ls /nowhere'), quiet = mine('! true'), lng = mine('! seq 1 30'), push = mine('! cd site && git push'), mk2 = mine('! make');
+  check('a "! command" with output: his words, then what it printed, ok', !!hi && hi.shell && hi.run && hi.run.state === 'ok' && hi.run.out === 'hi' && hi.run.err === '' && hi.run.lines === 1 && hi.run.code === null, JSON.stringify(hi));
+  check('one that failed: its errors, failed (no code kept)', !!no && no.run.state === 'failed' && no.run.out === '' && no.run.err === 'ls: /nowhere: No such file or directory' && no.run.lines === 1, JSON.stringify(no));
+  check('one with no output: ok and nothing printed', !!quiet && quiet.run.state === 'ok' && quiet.run.out === '' && quiet.run.err === '' && quiet.run.lines === 0, JSON.stringify(quiet));
+  check('a long output: all of it, its line count', !!lng && lng.run.state === 'ok' && lng.run.lines === 30 && lng.run.out === long && !lng.run.cut, JSON.stringify(lng && lng.run.lines));
+  check('the shell\'s escaped < > & read back, Claude Code\'s cwd note left out', !!push && push.run.out === '   e166373..b6b81a2  main -> main' && push.run.err === '' && push.run.state === 'ok', JSON.stringify(push));
+  check('an "Exit code N" at the end of its errors: failed with that code', !!mk2 && mk2.run.state === 'failed' && mk2.run.code === 2 && mk2.run.err === 'make: *** No targets.  Stop.', JSON.stringify(mk2));
+  const cp = mine('/compact'), md = mine('/model haiku');
+  check('a slash command: his words, then what Claude Code printed, its colours and keys out', !!cp && cp.slash && !cp.shell && cp.run && cp.run.state === 'ok' && cp.run.out === 'Compacted', JSON.stringify(cp));
+  check('a slash command kept as a system record: the same', !!md && md.slash && md.run && md.run.out === 'Set model to Haiku 5.5', JSON.stringify(md));
+  check('the caveat Claude Code writes before a slash command is not his', !items.some((x) => /caveat|run directly/.test(x.text || '')), kinds(items));
+  const st = items.findIndex((x) => x.kind === 'stopped');
+  check('a turn he stopped: one stopped item, after its steps, before his next words', st > 0 && items[st - 1].kind === 'steps' && items[st + 1].kind === 'you' && items[st + 1].text === 'Run the tests instead' && items.filter((x) => x.kind === 'stopped').length === 1, kinds(items));
+  const late = items[items.length - 1];
+  check('a command with nothing after it yet: running', late.kind === 'you' && late.text === '! sleep 30; echo late' && late.run && late.run.state === 'running', JSON.stringify(late));
+  check('every command once, in time order, no output as words', items.filter((x) => x.shell).length === 7 && items.filter((x) => x.slash).length === 2 && !items.some((x) => /bash-|local-command|command-name/.test(x.text || '')), kinds(items));
+  // Its output comes: the same page read again has it, done.
+  fs.appendFileSync(f, JSON.stringify(u('<bash-stdout>late</bash-stdout><bash-stderr></bash-stderr>')) + '\n');
+  const p2 = chat.chatPage(f, { running: false });
+  const late2 = p2 && p2.items[p2.items.length - 1];
+  check('its output written: the running command done, under it', !!late2 && late2.text === '! sleep 30; echo late' && late2.run.state === 'ok' && late2.run.out === 'late', JSON.stringify(late2));
+  // A huge output: cut at OUT_MAX, its lines all counted.
+  const huge = Array.from({ length: 20000 }, (_, i) => `row ${i}`).join('\n');
+  const g = chat.runOf(huge, '');
+  check('an output past OUT_MAX: cut, its whole line count kept', g.cut === true && g.out.length === chat.OUT_MAX && g.lines === 20000, JSON.stringify({ cut: g.cut, len: g.out.length, lines: g.lines }));
 }
 
 check('only Claude Code transcripts under the projects folder are chats', chat.isClaudeTranscript(picFile) && !chat.isClaudeTranscript('/tmp/rollout.jsonl') && !chat.isClaudeTranscript(path.join(DIR, '..', '..', 'x.jsonl')));

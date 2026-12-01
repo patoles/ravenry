@@ -13,7 +13,13 @@
 //   sent from the chat (`files`: the paths into a project's .inbox typed
 //   after their words, taken out of them: each one's name, size, and a
 //   picture's type and `ref`); a command they ran at its prompt ("! ...",
-//   `shell`), never its output;
+//   `shell`) and a slash command they gave Claude Code ("/compact",
+//   `slash`), each with `run`, what it gave back (runOf): `state` running
+//   while the transcript has its words and nothing after them yet, then ok
+//   or failed, its exit `code` when the output says it, its output (`out`)
+//   and errors (`err`) as the terminal showed them, plain text, how many
+//   `lines` in all, `cut` past OUT_MAX. Their own command's output, the one
+//   output a chat shows (a tool's stays in Trace);
 // - card: a line Ravenry typed for the person (server/nowline.mjs
 //   isHubLine): a card's answer (server/cardanswer.mjs: pick, ask, approve,
 //   secret, never a secret's value), the done-when ask (doneWhen) or the
@@ -28,6 +34,8 @@
 //   the tool and its file), the last one as `what`, the commits it made
 //   (each `git commit` in a Bash call that did not fail) and the agents it
 //   started; the session's short notes between tool calls fold in here;
+// - stopped: the person stopped its turn (Esc in its terminal, Stop on the
+//   Desk or the phone: Claude Code's "[Request interrupted by user]");
 // - reply: what the session said back, Markdown as written;
 // - live: the step it is on, while its turn runs (server/nowline.mjs nowOf),
 //   the tool it runs and `since`, when the turn began;
@@ -80,6 +88,8 @@ export const YOU_MAX = 16 * 1024;
 export const STEP_LINES = 200;
 /** The largest pasted picture GET /api/desk/chat/image serves, in bytes. */
 export const IMAGE_MAX = 15 * 1024 * 1024;
+/** The most of a command's output (and of its errors) a page carries, in characters (its run `cut`). */
+export const OUT_MAX = 64 * 1024;
 
 const CHUNK = 512 * 1024;
 const LINE_MAX = 64 * 1024 * 1024;
@@ -91,11 +101,54 @@ const DONE_WHEN = 'Draft a done-when for your current work: ';
 const PLAN_LINE = /^Your done-when checks are now in the plan "(.*)" in [^\s]+\. /;
 const ANSWER = 'Answer to your card "';
 const SHELL = /^<bash-input>([\s\S]*?)<\/bash-input>/;
+const SHELL_OUT = /^<bash-(?:stdout|stderr)>/;
+const SLASH = /<command-name>\s*(\/?[^<\s]+)\s*<\/command-name>/;
+const SLASH_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
+const SLASH_OUT = /^<local-command-(?:stdout|stderr)>/;
+const STOPPED = /^\[Request interrupted by user/;
 const SECRET = /^Your secret for "(.*)" is ready: run ravenry checkpoint (c[a-z2-7]{7}) --wait to read it\.$/;
 const AGENT_TOOLS = new Set(['Agent', 'Task']);
 const COMMIT = /\bgit\b(?:\s+-[cC]\s+(?:"[^"]*"|'[^']*'|\S+))*\s+commit\b/g;
 
 const one = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+
+// ------------------------------------------------------------ what a command gave back
+
+const tagged = (t, tag) => { const m = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(t); return m ? m[1] : ''; };
+// The terminal's colours and cursor moves out, the shell's escaped < > & back (Claude Code keeps a command's
+// output with them escaped), its carriage-return redraws as their last state.
+const plainOut = (s, unescape) => {
+  let t = String(s || '').replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\x1b[()][A-Z0-9]|\x1b[=>]/g, '');
+  t = t.replace(/\r\n/g, '\n').split('\n').map((l) => l.slice(l.lastIndexOf('\r') + 1)).join('\n');
+  if (unescape) t = t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&');
+  return t.replace(/^\s*\n/, '').replace(/\s+$/, '');
+};
+const lineCount = (s) => (s ? s.split('\n').length : 0);
+
+/**
+ * What a command the person ran gave back, as its chat item's `run`: its
+ * output and errors (Claude Code's <bash-stdout> and <bash-stderr>, or a
+ * slash command's <local-command-stdout> and <local-command-stderr>) as
+ * plain text, at most OUT_MAX each. Claude Code keeps no exit code: a "! ..."
+ * that failed has its whole output under its errors and none under its
+ * output, so that is failed; an "Exit code N" line at its errors' end is its
+ * code. Its "(Bash completed with no output)" is no output; its "Shell cwd
+ * was reset" note is its own, not the command's.
+ */
+export function runOf(out, err, { slash = false } = {}) {
+  let o = plainOut(out, !slash), e = plainOut(err, !slash);
+  if (!slash && o === '(Bash completed with no output)') o = '';
+  if (!slash) e = e.replace(/(^|\n)Shell cwd was reset to [^\n]*/g, '').replace(/^\s*\n/, '').replace(/\s+$/, '');
+  // A slash command's hint about the terminal's keys (ctrl+o): no such key in a chat.
+  if (slash) o = o.replace(/\s*\((?:ctrl|shift|esc|tab)\+?[^)]*\)/gi, '').replace(/\s+$/, '');
+  let code = null;
+  const cm = /(?:^|\n)Exit code (\d{1,3})$/.exec(e);
+  if (cm) { code = Number(cm[1]); e = e.slice(0, cm.index).replace(/\s+$/, ''); }
+  const failed = code != null ? code !== 0 : !!e && !o;
+  const lines = lineCount(o) + lineCount(e);
+  const cut = o.length > OUT_MAX || e.length > OUT_MAX;
+  return { state: failed ? 'failed' : 'ok', code, out: o.slice(0, OUT_MAX), err: e.slice(0, OUT_MAX), lines, ...(cut ? { cut: true } : {}) };
+}
 
 /** Whether a file is a Claude Code transcript (the only kind read as a chat). */
 export function isClaudeTranscript(file) {
@@ -208,6 +261,17 @@ function commitsIn(name, input) {
   return (input.command.match(COMMIT) || []).length;
 }
 
+// A slash command's record (a user record, or a system local_command one):
+// the command as typed ("/compact", "/model haiku"), or what it printed.
+function slashEvents(t, off, at) {
+  if (SLASH_OUT.test(t)) return [{ o: off, k: 'slashout', at, out: tagged(t, 'local-command-stdout').slice(0, OUT_MAX * 2), err: tagged(t, 'local-command-stderr').slice(0, OUT_MAX * 2) }];
+  const m = SLASH.exec(t);
+  if (!m || !/^\s*<command-(?:name|message)>/.test(t)) return [];
+  const name = m[1].startsWith('/') ? m[1] : `/${m[1]}`;
+  const args = one(tagged(t, 'command-args') || (SLASH_ARGS.exec(t) || [])[1] || '');
+  return [{ o: off, k: 'slash', at, text: args ? `${name} ${args}` : name }];
+}
+
 // A record's events, each { o: its line's offset, k, at, ... }; tool
 // results go to `results` (tool id -> failed).
 function eventsOf(rec, off, results) {
@@ -215,6 +279,8 @@ function eventsOf(rec, off, results) {
   const at = rec.timestamp || null;
   const out = [];
   if (rec.type === 'system' && rec.subtype === 'turn_duration') return [{ o: off, k: 'end', at }];
+  // A slash command the person gave Claude Code ("/context", "/model"), and what it printed: a system record of its own.
+  if (rec.type === 'system' && rec.subtype === 'local_command' && typeof rec.content === 'string' && !rec.isMeta) return slashEvents(rec.content.trim(), off, at);
   if (rec.type === 'assistant' && rec.message && Array.isArray(rec.message.content)) {
     for (const b of rec.message.content) {
       if (!b) continue;
@@ -248,7 +314,7 @@ function eventsOf(rec, off, results) {
     if (hasTag(t)) return [{ o: off, k: 'nudge', at }];
     if (isResumePrompt(t)) return [{ o: off, k: 'earlier', at }];
     if (isHubLine(t)) return [{ o: off, k: 'card', at, line: t }];
-    if (/^\[Request interrupted by user/.test(t)) return [{ o: off, k: 'end', at }];
+    if (STOPPED.test(t)) return [{ o: off, k: 'end', at, stop: true }];
     return [{ o: off, k: 'you', at, text: t, pics: p.pics }];
   }
   if (rec.type !== 'user') return out;
@@ -258,14 +324,17 @@ function eventsOf(rec, off, results) {
   // they typed it, never its output (the <bash-stdout> record after it).
   const sh = !rec.isMeta && SHELL.exec(t);
   if (sh && sh[1].trim()) return [{ o: off, k: 'shell', at, text: `! ${sh[1].trim()}` }];
-  if (/^\[Request interrupted by user/.test(t)) return [{ o: off, k: 'end', at }];
+  // What it gave back (the record after it): shown under it (runOf).
+  if (!rec.isMeta && SHELL_OUT.test(t)) return [{ o: off, k: 'shellout', at, out: tagged(t, 'bash-stdout').slice(0, OUT_MAX * 2), err: tagged(t, 'bash-stderr').slice(0, OUT_MAX * 2) }];
+  if (!rec.isMeta) { const sl = slashEvents(t, off, at); if (sl.length) return sl; }
+  if (STOPPED.test(t)) return [{ o: off, k: 'end', at, stop: true }];
   // A turn not the person's: a task's notification, another session's message.
   if (/^<task-notification/.test(t) || (rec.origin && rec.origin.kind === 'peer') || /^Another Claude session sent a message/.test(t)) return [{ o: off, k: 'nudge', at }];
   return out;
 }
 
-const BOUNDARY = new Set(['you', 'shell', 'card', 'earlier']);
-const TURN_START = new Set(['you', 'card', 'earlier', 'nudge']);
+const BOUNDARY = new Set(['you', 'shell', 'slash', 'card', 'earlier']);
+const TURN_START = new Set(['you', 'slash', 'card', 'earlier', 'nudge']);
 
 // When the session's busy state began (the live item's `since`, the chat's
 // "working 40 s"): the prompt that started the transcript's last turn while
@@ -512,6 +581,8 @@ function cardItem(e, cards) {
 function build(st, i0, i1, cards, cut = Infinity) {
   const items = [];
   let turn = [];
+  // The person's commands still waiting for what they gave back, and each one's event.
+  const runs = [];
   const flush = () => {
     if (!turn.length) return;
     const running = turn[0].o > cut;
@@ -558,15 +629,27 @@ function build(st, i0, i1, cards, cut = Infinity) {
       const sent = inboxOf(stripMarks(e.text));
       const text = sent.text;
       items.push({ kind: 'you', at: e.at, text: text.length > YOU_MAX ? text.slice(0, YOU_MAX) : text, images: e.pics.map((p) => ({ ...p })), files: sent.paths.map((p, k) => inboxFile(p, `${e.o}.f${k}`)) });
-    } else if (e.k === 'shell') {
+    } else if (e.k === 'shell' || e.k === 'slash') {
       flush();
-      items.push({ kind: 'you', at: e.at, text: e.text.length > YOU_MAX ? e.text.slice(0, YOU_MAX) : e.text, shell: true, images: [], files: [] });
+      const it = { kind: 'you', at: e.at, text: e.text.length > YOU_MAX ? e.text.slice(0, YOU_MAX) : e.text, [e.k]: true, images: [], files: [] };
+      items.push(it);
+      runs.push({ it, i });
+    } else if (e.k === 'shellout' || e.k === 'slashout') {
+      // Under the newest command of its kind that has nothing back yet.
+      const r = [...runs].reverse().find((x) => !x.it.run && !!x.it.shell === (e.k === 'shellout'));
+      if (r) r.it.run = runOf(e.out, e.err, { slash: e.k === 'slashout' });
     } else if (e.k === 'card') { flush(); items.push(cardItem(e, cards)); }
     else if (e.k === 'earlier') { flush(); items.push({ kind: 'earlier', at: e.at, sessionId: null }); }
-    else if (e.k === 'end' || e.k === 'nudge') flush();
-    else turn.push(e);
+    else if (e.k === 'end' || e.k === 'nudge') {
+      flush();
+      // Its turn stopped by the person: said, once, after what it did.
+      if (e.stop && !(items.length && items[items.length - 1].kind === 'stopped')) items.push({ kind: 'stopped', at: e.at });
+    } else turn.push(e);
   }
   flush();
+  // A command with nothing after it in the transcript yet runs still; one with more after it and nothing back gave
+  // nothing the transcript kept.
+  for (const r of runs) if (!r.it.run && r.i === st.events.length - 1 && i1 === st.events.length) r.it.run = { state: 'running' };
   for (const it of items) if (it.kind === 'steps' && it.lines.length > STEP_LINES) { it.more = it.lines.length - STEP_LINES; it.lines = it.lines.slice(-STEP_LINES); }
   return items;
 }
