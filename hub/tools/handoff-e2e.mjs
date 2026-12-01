@@ -130,8 +130,9 @@ try {
   await page.screenshot({ path: path.join(SHOTS, 'queued-sheet.png') });
   console.log('card:', (await page.textContent('#d-handoff')).replace(/\s+/g, ' ').trim());
   await page.click('[data-act="handoff"]');
-  await page.waitForSelector('#toast:not([hidden])');
-  console.log('toast:', await page.textContent('#toast'));
+  // Said by the button pressed and the day's Activity (docs/NOTIFICATIONS.md: nothing floats).
+  await page.waitForFunction(() => (window.__notices || []).length > 0);
+  console.log('said:', await page.evaluate(() => (window.__notices || []).slice(-1).map((n) => n.text)[0] || ''));
   check('"Hand off now" writes the request marker', marker() && marker().state === 'queued' && !!marker().manualAt && marker().workspaceId === WS);
 
   // The agent commits its work: the check turns green.

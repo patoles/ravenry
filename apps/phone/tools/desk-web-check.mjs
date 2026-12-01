@@ -843,10 +843,11 @@ try {
     await pw2.evaluate(() => window.ravenryBack());
     const backOne = await until(async () => { const x = await oneAt(pw2); return x && x.key === walk[0] ? x : null; }, 5000);
     check('text_tap_chat_back_returns_to_the_call_alone', !!inChat && !!backOne && backOne.n === nOf(1, nCalls) && backOne.cards === 1, JSON.stringify(backOne));
-    // Answered: the next call opens in its place, the count one less, what was sent said.
+    // Answered: the next call opens in its place, the count one less, what was sent said over it (its answered line,
+    // docs/NOTIFICATIONS.md: nothing floats).
     await pw2.tap('#dk .dk1 .i-row[data-dk="choice"][data-k="1"]');
     const nextUp = await until(async () => { const x = await oneAt(pw2); return x && x.key === walk[1] ? x : null; }, 6000);
-    const toastSaid = await pw2.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.innerText : ''; });
+    const toastSaid = await pw2.evaluate(() => { const t = document.querySelector('#dk .dk1 [data-dk-sent]'); return t ? t.innerText : ''; });
     check('answering_opens_the_next_call', !!nextUp && nextUp.n === nOf(1, nCalls - 1) && nextUp.cards === 1 && !nextUp.said && nextUp.badge === String(nCalls - 1) && toastSaid.includes(T('pdesk.sent', { what: ASK.options[1] })), JSON.stringify({ nextUp, toastSaid }));
     await shot(pw2, 'one-412-next-after-answer');
     // A notification for that call now (answered here; its close missed): "Already answered", the next call under it.
@@ -1157,10 +1158,11 @@ try {
   const brief = fs.readFileSync(path.join(hub.root, gateWork.project, 'BRIEF.md'), 'utf8');
   check('gate_answered_in_the_brief', !!gateGone && brief.includes(gateWork.gate.choices[0]) && /\[x\] Gate: Keep the old import format working\?/.test(brief), brief.split('\n').filter((l) => /Gate|Answer|chose/.test(l)).join(' | '));
   // Its session answers it as delivered (a line), or the hub says it is in the brief but did not reach the session (in the
-  // demo it runs on a machine this check does not reach): the hub's words in the toast, the card gone with its gate.
+  // demo it runs on a machine this check does not reach): the hub's words in a red band on the Desk (its card gone
+  // with its gate, at the Desk's head), the card gone.
   if (ga && ga.status === 200) check('gate_card_one_line', ((await sentLine(`gate:${gateWork.id}`)) || '').includes(T('pdesk.sent', { what: gateWork.gate.choices[0] })));
   else {
-    const toastText = await until(() => p.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.innerText : null; }), 5000);
+    const toastText = await until(() => p.evaluate(() => { const t = document.querySelector('#dk .nt-band'); return t ? t.innerText : null; }), 5000);
     const gone = await until(() => p.evaluate((k) => !document.querySelector(`[data-dk-card="${k}"]`), `gate:${gateWork.id}`), 8000);
     check('gate_not_delivered_said', !!ga && /written in the brief/.test(ga.body.error || '') && (toastText || '').includes('written in the brief') && gone, JSON.stringify({ ga, toastText }));
   }
@@ -1192,7 +1194,8 @@ try {
   const handKey = `hand:${handWork.id}:0`;
   const nPosts = posts.length;
   await tapIn(handKey, '[data-dk="prove"][data-dk-v="failed"]');
-  const noNote = await until(() => p.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.innerText : null; }), 4000);
+  // Said under the box it is about, in red (docs/NOTIFICATIONS.md, a nudge).
+  const noNote = await until(() => p.evaluate(() => { const t = document.querySelector('#dk .nt-under.bad, #dk .nt-band.nudge'); return t ? t.innerText : null; }), 4000);
   check('hand_not_right_needs_a_note', (noNote || '').includes(T('desk.proofNeedsNote')) && posts.length === nPosts, JSON.stringify({ noNote, posts: posts.slice(nPosts) }));
   await shot(p, 'desk-412-hand-call');
   // Its note (by hand) on one centre with its photo button, as tall as it (it was 54 px beside the 46 px button), at

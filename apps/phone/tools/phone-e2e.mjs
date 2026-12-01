@@ -1066,7 +1066,7 @@ try {
       let said = '';
       const end = await until(async () => {
         const c = await chips();
-        const t = await page('document.querySelector("#toast") ? document.querySelector("#toast").textContent : ""');
+        const t = await page('((window.__notices || []).filter((n) => n.kind === "error").pop() || {}).text || ""');
         if (t && /Could not save/.test(t)) said = t;
         return c.some((x) => x.includes(name) && !x.startsWith('Saving ')) || said ? c : null;
       }, 240000, 1000);

@@ -299,8 +299,10 @@ try {
   await ph.goto(want);
   await ph.waitForSelector('#pchips .pchip', { timeout: 10000 });
   check('the phone lands on / with the key gone from the address bar', ph.url() === `${PH}/`, ph.url().replace(KEY, '<key>'));
-  await ph.waitForSelector('#toast:not([hidden])');
-  check('the phone sees the one-time toast', (await ph.textContent('#toast')) === 'Signed in. This phone stays signed in until you press New key on the Mac.');
+  // Said once, kept in the day's Activity (docs/NOTIFICATIONS.md: nothing floats).
+  const SIGNED = 'Signed in. This phone stays signed in until you press New key on the Mac.';
+  await ph.waitForFunction((w) => (window.__notices || []).some((n) => n.text === w), SIGNED);
+  check('the phone sees the one-time toast', await ph.evaluate((w) => (window.__notices || []).filter((n) => n.text === w).length === 1, SIGNED));
   await ph.waitForTimeout(300);
   check('the phone button is hidden on the phone', !(await ph.isVisible('#phone')));
   if (SHOTS) await ph.screenshot({ path: path.join(SHOTS, 'phone-390-signed-in.png') });
@@ -308,7 +310,7 @@ try {
   await ph2.goto(`${PH}/`);
   await ph2.waitForSelector('#pchips .pchip');
   await ph2.waitForTimeout(400);
-  check('the toast shows only once', await ph2.isHidden('#toast'));
+  check('the toast shows only once', await ph2.evaluate((w) => !(window.__notices || []).some((n) => n.text === w), SIGNED));
   await ph2.close();
 
   // ------------------------------------------------------------ New key

@@ -15,8 +15,8 @@
 //   5. a hold, then the system's own Copy in its menu: the clipboard has the
 //      word (read the same way).
 //
-// Pictures in OUT: the word selected in the reply, the Copied toast after
-// the tap.
+// Pictures in OUT: the word selected in the reply, the words copied
+// flashing green after the tap.
 //
 //   (cd ../android && ./gradlew assembleDebug)
 //   node tools/tapcopy-android.mjs <outDir> [--port 5596] [--avd ravenry-pixel]
@@ -169,8 +169,9 @@ try {
   const chatUp = await openChat();
   check('chat_with_a_reply_open', !!chatUp);
   if (!chatUp) throw new Error('no reply in the chat');
-  // What the page shows as a toast, recorded as it shows (it goes after 1.5 s).
-  await page(`(() => { window.__toasts = []; const t = document.getElementById('toast'); new MutationObserver(() => { if (!t.hidden) window.__toasts.push(t.textContent); }).observe(t, { attributes: true, childList: true, subtree: true, characterData: true }); return true; })()`);
+  // What the page says, recorded as it says it (public/notices.js keeps each in window.__notices; "Copied" is said by
+  // the words copied, which flash green in place: docs/NOTIFICATIONS.md, nothing floats).
+  await page(`(() => { window.__toasts = []; const n = window.__notices || (window.__notices = []); const push = n.push.bind(n); n.push = (...x) => { for (const y of x) window.__toasts.push(y.text); return push(...x); }; return true; })()`);
   // A word of the reply, at least six letters, in the screen's middle.
   const target = await until(() => page(`(() => {
     const bb = [...document.querySelectorAll('#dk-ch .ch-it[data-ch-reply] .bb')].pop();
@@ -204,9 +205,9 @@ try {
   adb('shell', 'input', 'tap', String(at.x), String(at.y));
   await sleep(700); // the system's menu gone, the toast still up (1.5 s)
   shot('2-copied-toast.png');
-  const after = await until(() => page(`(() => window.__toasts.length ? { toasts: window.__toasts.slice(), sel: String(getSelection()), chat: !document.getElementById('dk-chat').hidden, hash: location.hash, check: !!document.querySelector('#toast .tk svg'), toastBottom: document.getElementById('toast').getBoundingClientRect().bottom, boxTop: document.getElementById('dk-ch-foot').getBoundingClientRect().top } : null)()`), 4000, 150);
+  const after = await until(() => page(`(() => window.__toasts.length ? { toasts: window.__toasts.slice(), sel: String(getSelection()), chat: !document.getElementById('dk-chat').hidden, hash: location.hash, check: !!document.querySelector('.nt-copied'), toastBottom: (document.querySelector('.nt-copied') || document.body).getBoundingClientRect().bottom, boxTop: document.getElementById('dk-ch-foot').getBoundingClientRect().top } : null)()`), 4000, 150);
   check('a_tap_on_the_highlight_says_copied', !!after && after.toasts.includes('Copied') && after.check, JSON.stringify(after));
-  check('the_toast_sits_over_the_reply_box', !!after && after.toastBottom <= after.boxTop - 8 && after.toastBottom > after.boxTop - 40, JSON.stringify(after));
+  check('the_copied_words_flash_over_the_reply_box', !!after && after.toastBottom <= after.boxTop, JSON.stringify(after));
   check('the_selection_goes_after_the_copy', !!after && !after.sel.trim(), JSON.stringify(after && after.sel));
   check('the_chat_stays_open_nothing_else_opens', !!after && after.chat && after.hash === hash0, JSON.stringify({ after, hash0 }));
   await sleep(1500);

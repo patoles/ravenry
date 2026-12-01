@@ -213,7 +213,7 @@ export function frameTag(url, escRaw, type) {
 }
 
 export function createGallery(d) {
-  // d: { $, esc, escRaw, post, toast, project, ui, serverNow, phone (a MediaQueryList), checkpoint (id -> the open checkpoint) }
+  // d: { $, esc, escRaw, post, toast (a failure, said on what was tapped: app.js failed), project, ui, serverNow, phone (a MediaQueryList), checkpoint (id -> the open checkpoint) }
   const g = { pid: null, key: null, list: [], phone: null, strip: '', back: null, touch: null, pick: null };
   let layer = null;
 

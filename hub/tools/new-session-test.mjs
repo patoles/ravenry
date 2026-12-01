@@ -198,7 +198,7 @@ try {
       sel: (document.querySelector('#d-sessions .sess.sel') || {}).dataset?.surface || null,
       rows: [...document.querySelectorAll('#d-sessions .sess')].map((x) => ({ surface: x.dataset.surface || null, text: x.textContent.replace(/\s+/g, ' ').trim(), button: x.tagName === 'BUTTON' })),
       dashed: [...document.querySelectorAll('#d-sessions .sess circle')].some((c) => c.getAttribute('stroke-dasharray') === '2.2 2'),
-      toast: document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent,
+      toast: (((window.__notices || []).slice(-1)[0] || {}).text || ''),
       askTop: document.querySelector('#d-ask-top').textContent.replace(/\s+/g, ' ').trim(),
     };
   });
@@ -214,7 +214,7 @@ try {
     // Off: Send goes to the running session.
     await pg.fill('#compose', 'hello from the board');
     await pg.click('#send');
-    await pg.waitForFunction(() => !document.querySelector('#toast').hidden);
+    await pg.waitForFunction(() => (window.__notices || []).length > 0);
     await sleep(300);
     check('page: switch off, Send types into the running session and opens no tab', sentIn(S1)[0] === 'hello from the board' && newTabs().length === before, JSON.stringify({ sent: sentIn(S1), tabs: newTabs().length - before }));
     await sleep(1200);
@@ -233,7 +233,7 @@ try {
     await pg.fill('#compose', 'Fix the end screen on small phones');
     const n0 = newTabs().length;
     await pg.click('#send');
-    await pg.waitForFunction(() => /Started a new session/.test(document.querySelector('#toast').textContent) && !document.querySelector('#toast').hidden);
+    await pg.waitForFunction(() => /Started a new session/.test((((window.__notices || []).slice(-1)[0] || {}).text || '')));
     x = await box(pg);
     const tab = newTabs()[n0];
     const newId = fst().workspaces[0].surfaces[1] && fst().workspaces[0].surfaces[1].id;
@@ -272,7 +272,7 @@ try {
     await pg.click('#ns');
     const n1 = newTabs().length;
     await pg.click('#send');
-    await pg.waitForFunction(() => /reading the brief/.test(document.querySelector('#toast').textContent));
+    await pg.waitForFunction(() => /reading the brief/.test((((window.__notices || []).slice(-1)[0] || {}).text || '')));
     x = await box(pg);
     const id2 = fst().workspaces[0].surfaces[2] && fst().workspaces[0].surfaces[2].id;
     check('page: empty, Start session starts the way Revive does', newTabs().length === n1 + 1 && id2 && sentIn(id2)[0] === "claude 'Read BRIEF.md (Hand-off section first) and continue.'" && x.toast === 'Started a new session in Paper Boat reading the brief' && x.checked === 'false', JSON.stringify({ sent: id2 && sentIn(id2), toast: x.toast }));
@@ -290,7 +290,7 @@ try {
     const reviveBtn = await pg.$('#d-ask-top [data-act="revive"]');
     if (reviveBtn) {
       await reviveBtn.click();
-      await pg.waitForFunction(() => /reads the brief first/.test(document.querySelector('#toast').textContent));
+      await pg.waitForFunction(() => /reads the brief first/.test((((window.__notices || []).slice(-1)[0] || {}).text || '')));
       x = await box(pg);
       const id3 = fst().workspaces[0].surfaces[3] && fst().workspaces[0].surfaces[3].id;
       check('page: Revive from the brief waits on the session being watched, saying it is starting', !!id3 && x.sel === S1 && x.askTop.includes(PENDING), JSON.stringify({ id3, sel: x.sel, askTop: x.askTop }));
@@ -352,7 +352,7 @@ try {
       await pg.fill('#compose', 'Tilt the hull again');
       const n0 = newTabs().length;
       await pg.click('#send');
-      await pg.waitForFunction(() => /Started a new session/.test(document.querySelector('#toast').textContent));
+      await pg.waitForFunction(() => /Started a new session/.test((((window.__notices || []).slice(-1)[0] || {}).text || '')));
       const late = fst().workspaces[0].surfaces.find((q) => q.id !== S1 && sentIn(q.id).length && /Tilt the hull again/.test(sentIn(q.id)[0]));
       let x = await box(pg);
       check(`timeout ${tag}: Start session opened a tab and says it is starting, still on the watched session`, newTabs().length === n0 + 1 && !!late && x.askTop.includes(PENDING) && x.sel !== late.id, JSON.stringify({ sel: x.sel, askTop: x.askTop }));
@@ -434,7 +434,7 @@ try {
         await at();
         await pg.screenshot({ path: path.join(SHOTS, `${tag}-${theme}-2b-files.png`) });
         await pg.click('#send');
-        await pg.waitForFunction(() => /Started a new session/.test(document.querySelector('#toast').textContent) && !document.querySelector('#toast').hidden);
+        await pg.waitForFunction(() => /Started a new session/.test((((window.__notices || []).slice(-1)[0] || {}).text || '')));
         await pg.waitForFunction(() => document.querySelectorAll('#d-sessions .sess').length === 2, null, { timeout: 8000 }).catch(() => {});
         await pg.mouse.move(0, 0);
         await pg.evaluate((o) => { const el = document.querySelector('#d-ask'); scrollTo(0, Math.max(0, el.getBoundingClientRect().top + scrollY - o)); }, off);
@@ -543,8 +543,8 @@ if (ri >= 0) {
     await pg.click('#ns');
     await pg.fill('#compose', 'Say hi in one word');
     await pg.click('#send');
-    await pg.waitForFunction(() => /Started a new session|could not|did not/i.test(document.querySelector('#toast').textContent), null, { timeout: 15000 });
-    const toastText = await pg.textContent('#toast');
+    await pg.waitForFunction(() => /Started a new session|could not|did not/i.test((((window.__notices || []).slice(-1)[0] || {}).text || '')), null, { timeout: 15000 });
+    const toastText = await pg.evaluate(() => (((window.__notices || []).slice(-1)[0] || {}).text || ''));
     check('real: the toast says the session started with the first message', toastText === 'Started a new session in Scratch with your first message', toastText);
     const after = tree().find((w) => w.id === ws.id);
     const tabs = after.panes.flatMap((p) => p.surfaces).filter((x) => x.id !== sf.id);

@@ -301,23 +301,25 @@ await page.screenshot({ path: path.join(SHOTS, '2-hold-to-select.png') });
 // After Copy: the system's Copy (execCommand fires its copy event).
 await page.evaluate(() => { window.__copied.length = 0; document.execCommand('copy'); });
 await page.waitForTimeout(150);
+// "Copied" is said by the words copied: they flash green in place, on the screen's text (docs/NOTIFICATIONS.md:
+// nothing floats over the full-screen layer).
 const after = await page.evaluate(() => {
-  const t = document.querySelector('#toast');
+  const t = document.querySelector('#lv-fs .nt-copied') || document.createElement('i');
   const r = t.getBoundingClientRect();
   const keys = document.querySelector('#lv-keys').getBoundingClientRect();
   const screenBox = document.querySelector('#lv-scroll').getBoundingClientRect();
-  const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  return { copied: window.__copied.slice(), hidden: t.hidden, text: t.textContent, check: !!t.querySelector('.tk svg'), onTop: !!(top && top.closest('#toast')), aboveKeys: r.bottom <= keys.top, overScreen: r.top >= screenBox.top && r.bottom <= screenBox.bottom, sel: String(getSelection()), z: [getComputedStyle(t).zIndex, getComputedStyle(document.querySelector('#lv-fs')).zIndex] };
+  const n = (window.__notices || []).filter((x) => x.text === 'Copied').pop();
+  return { copied: window.__copied.slice(), hidden: !t.isConnected, text: n ? n.text : '', check: t.isConnected, onTop: t.isConnected && !!t.closest('#lv-scroll'), aboveKeys: r.bottom <= keys.top, overScreen: r.top >= screenBox.top - 1 && r.bottom <= screenBox.bottom + 1, sel: String(getSelection()), z: [getComputedStyle(t).zIndex, getComputedStyle(document.querySelector('#lv-fs')).zIndex] };
 });
 check('phone: Copy copies the selected text', JSON.stringify(after.copied) === JSON.stringify(['It now drops ']), JSON.stringify(after.copied));
-check('phone: a "Copied" toast with its check shows', !after.hidden && after.text === 'Copied' && after.check, JSON.stringify(after));
-check('phone: the toast is over the full-screen layer, over the screen\'s text, above the key bar', after.onTop && after.aboveKeys && after.overScreen, JSON.stringify(after));
+check('phone: "Copied" is said, the words copied flashing in place', !after.hidden && after.text === 'Copied' && after.check, JSON.stringify(after));
+check('phone: the flash is on the screen\'s text, above the key bar', after.onTop && after.aboveKeys && after.overScreen, JSON.stringify(after));
 check('phone: after Copy the selection goes', after.sel === '', JSON.stringify(after.sel));
 const caught = await waitFor(() => document.querySelector('#lv-lines').textContent.includes('One more line'), null, 3000);
 check('phone: the screen catches up and the bar is back to Live', caught && /^Live/.test((await bar()).text), JSON.stringify(await bar()));
 await page.screenshot({ path: path.join(SHOTS, '3-after-copy.png') });
 await page.waitForTimeout(1600);
-check('phone: the toast goes after 1.5 s', await page.evaluate(() => document.querySelector('#toast').hidden));
+check('phone: the flash goes after a moment', await page.evaluate(() => !document.querySelector('.nt-copied')));
 
 // Select All selects only the screen.
 await page.evaluate(() => document.execCommand('selectAll'));
@@ -330,18 +332,19 @@ check('phone: Select All holds the screen too', (await bar()).text === 'Held');
 await page.evaluate(() => getSelection().removeAllRanges());
 await page.waitForTimeout(100);
 
-// Every toast is over the full-screen layer (any message, not only Copied).
-const anyToast = await page.evaluate(() => {
-  const t = document.querySelector('#toast');
-  t.textContent = 'A toast said in full screen'; t.hidden = false;
+// A failure said in full screen is seen there: a band at the layer's head, in its flow, never over the screen's text.
+const anyToast = await page.evaluate(async () => {
+  window.__nt.band('A failure said in full screen', null);
+  await new Promise((r) => setTimeout(r, 100));
+  const t = document.querySelector('#lv-fs .nt-band');
+  if (!t) return { shown: false };
   const r = t.getBoundingClientRect();
   const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  const ps = document.createElement('div'); ps.className = 'ps-toast'; document.querySelector('#mc').append(ps);
-  const z = [getComputedStyle(t).zIndex, getComputedStyle(ps).zIndex, getComputedStyle(document.querySelector('#lv-fs')).zIndex];
-  ps.remove(); t.hidden = true;
-  return { onTop: !!(top && top.closest('#toast')), z };
+  const out = { shown: true, inLayer: !!top && !!top.closest('#lv-fs .nt-band'), position: getComputedStyle(t).position, overText: r.bottom > document.querySelector('#lv-scroll').getBoundingClientRect().top + 1 };
+  t.querySelector('[data-nt-drop]').click();
+  return out;
 });
-check('phone: any toast is seen over the full-screen layer (toast, session toast over every layer)', anyToast.onTop && Number(anyToast.z[0]) > Number(anyToast.z[2]) && Number(anyToast.z[1]) > Number(anyToast.z[2]), JSON.stringify(anyToast));
+check('phone: a failure in full screen is said in the layer, in its flow (nothing floats)', anyToast.shown && anyToast.inLayer && anyToast.position === 'static' && !anyToast.overText, JSON.stringify(anyToast));
 await page.tap('#lv-fs [data-lv-close]');
 await page.waitForTimeout(300);
 check('phone: no page errors', errs.length === 0, errs.join(' | '));

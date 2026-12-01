@@ -106,12 +106,15 @@ try {
     }
     return null;
   }, { sel, n, min });
+  // "Copied" is said where the words are (docs/NOTIFICATIONS.md: nothing floats): the words copied flash green in
+  // place, over the screen's foot, and the notice is kept (window.__notices, since the last reset).
   const state = () => p.evaluate(() => {
-    const t = document.getElementById('toast');
+    const n = (window.__notices || []).slice(window.__noticesAt || 0).filter((x) => x.text === 'Copied').pop();
+    const fl = document.querySelector('.nt-copied');
     const foot = [...document.querySelectorAll('#dk-ch-foot, #dk-tk-foot, #dk-ls-foot, #bnav')].map((e) => e.getBoundingClientRect()).filter((r) => r.height && r.bottom > innerHeight - 200).reduce((m, r) => Math.min(m, r.top), innerHeight);
-    return { copied: window.__copied.slice(), toast: t.hidden ? null : t.textContent, tick: !t.hidden && !!t.querySelector('.tk svg'), over: t.hidden ? null : Math.round(foot - t.getBoundingClientRect().bottom), sel: String(getSelection()), chat: !document.getElementById('dk-chat').hidden, desk: !document.getElementById('dk').hidden, hash: location.hash };
+    return { copied: window.__copied.slice(), toast: n ? n.text : null, tick: !!fl, over: fl ? Math.round(foot - fl.getBoundingClientRect().bottom) : null, sel: String(getSelection()), chat: !document.getElementById('dk-chat').hidden, desk: !document.getElementById('dk').hidden, hash: location.hash };
   });
-  const reset = () => p.evaluate(() => { window.__copied.length = 0; getSelection().removeAllRanges(); const t = document.getElementById('toast'); t.hidden = true; });
+  const reset = () => p.evaluate(() => { window.__copied.length = 0; getSelection().removeAllRanges(); window.__noticesAt = (window.__notices || []).length; });
   const copiedBy = async (name, sel, extra = () => true, n = 0) => {
     await reset();
     const s = await select(sel, n);

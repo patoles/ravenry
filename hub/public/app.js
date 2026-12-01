@@ -9,6 +9,8 @@ import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
 import { runFor } from './desk-view.js';
 import { bgOpen, fitBg } from './desk-view.js';
 import { talkRowHtml, talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab } from './talk-view.js';
+import { createNotices } from './notices.js';
+import { sentLine, sentKeep } from './desk-view.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 let gallery = null; // the picture gallery (public/gallery.js), made once the page's helpers exist
@@ -185,7 +187,6 @@ function openAgain() {
   const t = openOnTarget();
   if (!t || t.at <= (ui.openSeen || 0)) return;
   if (t.pid === ui.sel) { ui.openSeen = t.at; return; }
-  hideToast();
   applyOpenOn();
   render();
 }
@@ -489,111 +490,141 @@ document.addEventListener('selectionchange', () => {
   }
 });
 
-// A toast belongs to the view it was said on: setView, openPlanPage and
-// select (another project) take it away, so it never follows the person. A toast that
-// tells what a move did is said after the move.
-function hideToast() {
-  clearTimeout(toast._t);
-  $('#toast').hidden = true;
-}
-// A toast said when an action ends belongs to the view the action started
-// on: `const say = toaster()` first, then say(...) shows only if the person
-// is still there and drops the news otherwise. say.error(...) keeps an error
-// for that view instead: it shows when they come back, with OK, and stays
-// until they press it, so a failed write is never lost.
-const toastKept = new Map();
-// Each project is its own page on Projects.
-function viewKey() { return ui.view === 'plan' ? 'plan/' + ui.planFor : ui.view === 'projects' ? 'projects/' + (ui.sel || '') : ui.view; }
+// Notices (docs/NOTIFICATIONS.md, the notifications picture A; public/notices.js): nothing floats over the page.
+// `const say = toaster()` first, at the tap: say(...) is what the person did, said by the button or box he used
+// (and a line of the day's Activity); say.nudge(...) a red line under the box it is about; say.error(...) a red band
+// on the card or row he tapped (else at the view's head), with Try again pressing the same thing again, kept until
+// it works or he dismisses it.
+const nt = createNotices({
+  esc, t: (k, v) => S(k, v),
+  changed: () => { if (ui.snap && ui.view === 'desk') render(); },
+  viewHead: () => {
+    if (lv.full) return '#lv-fs';
+    if (ui.view === 'desk') { for (const id of ['dk-pf', 'dk-tk', 'dk-ls', 'dk-tr', 'dk-chat']) { const e = document.getElementById(id); if (e && !e.hidden) return '#' + id; } return '#dk'; }
+    return '#sheet';
+  },
+  viewKey: () => (ui.view === 'desk' ? `desk/${dk.activity ? 'activity' : dk.chat ? 'chat' : dk.trace ? 'trace' : dk.live ? 'live' : dk.talk ? 'talk' : dk.proof ? 'proof' : ''}` : ui.view === 'projects' ? `projects/${ui.sel || ''}` : ui.view === 'plan' ? `plan/${ui.planFor || ''}` : ui.view),
+  run: (act, arg, entry) => noticeRun(act, arg, entry),
+  openActivity: () => { dk.activity = true; nt.seenAll(); if (ui.view !== 'desk') setView('desk'); render(); window.scrollTo(0, 0); },
+  closeActivity: () => { dk.activity = false; render(); window.scrollTo(0, 0); },
+});
+// For the checks (hub/tools/phone-links-test.mjs): the notices, as the page says them.
+window.__nt = nt;
+// The notices' own words (shared/strings/en.json), beside the board's (loadPsWords).
+fetch('/api/strings?prefix=notice.,activity.,dec.,toast.').then((r) => (r.ok ? r.json() : null)).then((j) => { if (!j) return; Object.assign(PS_WORDS, j.strings || {}); if (ui.snap) render(); }).catch(() => {});
 function toaster() {
-  const at = viewKey();
-  const say = (msg, ms, wide) => { if (viewKey() === at) toast(msg, ms, wide); };
-  say.error = (msg, ms, wide) => {
-    if (viewKey() === at) { toast(msg, ms, wide); return; }
-    const text = undash(String(msg ?? ''));
-    const kept = toastKept.get(at) || [];
-    if (!kept.includes(text)) kept.push(text);
-    toastKept.set(at, kept);
-  };
+  const at = nt.taken();
+  const say = (msg) => nt.mine(undash(String(msg ?? '')), at);
+  say.error = (msg) => nt.band(undash(String(msg ?? '')), at);
+  say.nudge = (msg, box) => nt.nudge(undash(String(msg ?? '')), at, { box });
   return say;
 }
-function showKept() {
-  const at = viewKey();
-  const kept = toastKept.get(at);
-  if (!kept || !kept.length) return;
-  const t = $('#toast');
-  clearTimeout(toast._t);
-  t.textContent = kept.join(' ');
-  const ok = document.createElement('button');
-  ok.className = 'btn sm';
-  ok.style.marginLeft = '10px';
-  ok.textContent = 'OK';
-  ok.addEventListener('click', () => { toastKept.delete(at); t.hidden = true; });
-  t.append(ok);
-  t.classList.add('wide');
-  toastPlace(t);
-  t.hidden = false;
-}
-// "Decision replaced: the hull tilt." or "Saved your decision: ...", the
-// hub's words (`words`, server/decisions.mjs toastWords()), with Undo until
-// its minute is over (POST /api/decisions/undo, the person's). Several
-// saved close together are one notice (`group`, server/push.mjs
-// groupDecision): this one toast says "Saved 3 decisions, the latest on
-// ...", and its Undo takes them all back.
-function decisionToast(d, undoUntil, group = null) {
-  const t = $('#toast');
-  const many = !!(group && Array.isArray(group.ids) && group.ids.length > 1);
-  t.textContent = undash((many ? group.words : d.words) || '');
-  const left = undoUntil ? Date.parse(undoUntil) - Date.now() : 0;
-  if (left > 0) {
-    const u = document.createElement('button');
-    u.style.cssText = 'margin-left:12px;color:var(--work);font:inherit;background:none;border:0;padding:0;cursor:pointer';
-    u.textContent = 'Undo';
-    u.addEventListener('click', async () => {
-      try {
-        await post('/api/decisions/undo', many ? { ids: group.ids } : { id: d.id });
-        toast(many ? `Undone, all ${group.ids.length}.` : 'Undone. The decision before it holds again.');
-      } catch (e) { toast(e.message, 5000, true); }
-    });
-    t.append(u);
-  }
-  t.classList.remove('wide');
-  toastPlace(t);
-  t.hidden = false;
-  clearTimeout(toast._t);
-  toast._t = setTimeout(() => { t.hidden = true; }, Math.max(6000, Math.min(left, 60000)));
+// The same at once, with no wait in between: what the person just did (toast), a nudge (nudge), an error (failed).
+function toast(msg) { toaster()(msg); }
+function nudge(msg, box) { toaster().nudge(msg, box); }
+function failed(msg) { toaster().error(msg); }
+// "Copied": the copy button says it with its check; words copied by a tap on them flash where they are.
+function toastCopied() {
+  const at = nt.taken();
+  const el = at && at.el;
+  if (el && el.isConnected && el.matches('button, [role="button"]')) { nt.mine(S('notice.copied'), at, { short: S('notice.copied') }); return; }
+  nt.mine(S('notice.copied'), null, { quiet: true });
+  const sel = window.getSelection && window.getSelection();
+  const node = sel && sel.rangeCount ? sel.getRangeAt(0).commonAncestorContainer : el;
+  const box = node && (node.nodeType === 1 ? node : node.parentElement);
+  if (box) { box.classList.add('nt-copied'); setTimeout(() => box.classList.remove('nt-copied'), 900); }
 }
 
-function toast(msg, ms = 3200, wide = false) {
-  const t = $('#toast');
-  t.textContent = undash(String(msg ?? ''));
-  t.classList.toggle('wide', wide);
-  toastPlace(t);
-  t.hidden = false;
-  clearTimeout(toast._t);
-  toast._t = setTimeout(() => { t.hidden = true; }, ms);
-}
-// "Copied", with its check, for 1.5 s. `lifted` (a tap that copied selected words, on a phone): over the
-// screen's foot (a reply box, the bottom bar) and at least 120 px up, clear of Android's own clipboard
-// preview, which shows at the screen's foot after a copy (Android 13 and later).
-function toastCopied(lifted) {
-  toast('', 1500);
-  const t = $('#toast');
-  t.innerHTML = `<span class="tk">${LV_CHECK}</span>${esc(PS_WORDS['pdesk.copied'] || 'Copied')}`;
-  if (!lifted || t.style.bottom) return;
-  let top = window.innerHeight;
-  for (const f of document.querySelectorAll('#dk-ch-foot, #dk-tk-foot, #dk-ls-foot, #bnav')) {
-    const r = f.getBoundingClientRect();
-    if (r.height && r.top < top && r.bottom > window.innerHeight - 200) top = r.top;
+// What a notice's button does (Activity's lines, the answered line's Undo, a band's Open it).
+async function noticeRun(act, arg, entry) {
+  if (act === 'undo-decision') {
+    const ids = (arg && arg.ids) || [];
+    try {
+      await post('/api/decisions/undo', ids.length > 1 ? { ids } : { id: ids[0] });
+      const now = Date.now();
+      if (entry) nt.patch(entry.key, { undone: now });
+      for (const s of Object.values(dk.sent)) if (s.decision && s.decision.ids.join() === ids.join()) s.decision.undone = now;
+      nt.mine(ids.length > 1 ? `Undone, all ${ids.length}.` : S('dec.undone'), null, { quiet: true });
+      render();
+    } catch (e) { nt.band(e.message, null, { sel: entry ? `[data-nt-row="${CSS.escape(entry.key)}"]` : null, retry: () => noticeRun(act, arg, entry) }); }
+    return;
   }
-  t.style.bottom = `${Math.round(Math.max(120, window.innerHeight - top + 12))}px`;
+  if (act === 'rules') { dk.activity = false; setView('rules'); return; }
+  if (act === 'work') { dk.activity = false; if (ui.view !== 'desk') setView('desk'); render(); const el = document.querySelector(`#dk [data-dk-work="${CSS.escape(arg)}"]`); if (el) el.scrollIntoView({ block: 'center' }); return; }
+  if (act === 'call') { dk.activity = false; location.hash = `#/desk/${arg}`; return; }
+  if (act === 'chat') { dk.activity = false; openDeskChat(arg); return; }
+  if (act === 'machines') { dk.activity = false; setView('more'); return; }
 }
-// A toast said while the Live screen is full screen on a phone sits over
-// the screen's text, at its foot, so it never covers the key bar, the
-// status row or the message box under it.
-function toastPlace(t) {
-  let sc = null;
-  try { sc = lv.full && LV_PHONE.matches ? $('#lv-fs #lv-scroll') : null; } catch { /* the page is still loading */ }
-  t.style.bottom = sc ? `${Math.round(window.innerHeight - sc.getBoundingClientRect().bottom + 12)}px` : '';
+
+// An agent saved one of the person's decisions (DEC-003; several close together are one, the hub's `group`). After
+// a card answered here in the last 10 min, of its project: on that card's answered line, Undo for its minute. Else
+// from elsewhere: Updates, with Undo and Show. Both are a line of the day's Activity.
+const DECISION_LINK_MS = 10 * 60000;
+function noticeDecision(d, undoUntil, group = null) {
+  const ids = group && Array.isArray(group.ids) && group.ids.length > 1 ? group.ids : [d.id];
+  const words = undash((ids.length > 1 ? group.words : d.words) || '');
+  const scope = String(d.scope || '').replace(/^the /i, '');
+  const until = undoUntil || null;
+  const now = Date.now();
+  const near = Object.entries(dk.sent).filter(([, x]) => x && now - x.at < DECISION_LINK_MS && (d.project ? x.pid === d.project : now - x.at < 120000)).sort((a, b) => b[1].at - a[1].at)[0];
+  const key = `decision:${ids[0]}`;
+  const actions = [...(until ? [{ label: S('notice.undo'), act: 'undo-decision', arg: { ids }, undo: true }] : []), { label: S('dec.show'), act: 'rules' }];
+  if (near) {
+    near[1].decision = { ids, words: ids.length > 1 ? words : scope ? S('notice.decisionOn', { scope }) : S('notice.decisionQuote', { quote: String(d.quote || '').slice(0, 80) }), kept: scope ? S('notice.decisionKept', { scope }) : words, until, from: now, entry: key };
+    nt.elsewhere({ key, text: words, mark: 'ok', isNew: false, undo: until ? { until, ids } : null, actions });
+  } else nt.elsewhere({ key, text: words, sub: d.quote ? `"${String(d.quote).slice(0, 120)}"` : '', mark: 'ok', undo: until ? { until, ids } : null, actions });
+  render();
+}
+// The answered line's Undo.
+document.addEventListener('click', (e) => {
+  const u = e.target.closest('[data-nt-undo]');
+  if (!u) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const s = dk.sent[u.dataset.ntUndo];
+  if (!s || !s.decision) return;
+  u.disabled = true;
+  noticeRun('undo-decision', { ids: s.decision.ids }, nt.day.find((x) => x.key === s.decision.entry) || null);
+}, true);
+// The answered lines leave after their minute; a draw every 5 s while one shows.
+setInterval(() => { if (ui.snap && ui.view === 'desk' && !dk.activity && !dk.stale && Object.values(dk.sent).some((x) => x && Date.now() - x.at < sentKeep(x) + 6000)) render(); }, 5000);
+
+// What changed on the board since the last state that the person did not do here: a piece of work finished (Updates,
+// and "finished N min ago" on its Ready to accept row for 15 min), a card answered on another screen or in its
+// terminal (Updates).
+const readySince = {};
+const FINISHED_MS = 15 * 60000;
+function finishedWords(id) {
+  const at = readySince[id];
+  if (!at || Date.now() - at > FINISHED_MS) return '';
+  return S('notice.finishedAgo', { ago: Date.now() - at < 60000 ? S('notice.justNow') : `${Math.round((Date.now() - at) / 60000)} min ago` });
+}
+function noticeState(was, snap) {
+  if (!was) return;
+  const ready0 = new Set((was.works || []).filter((w) => w.state === 'ready').map((w) => w.id));
+  for (const w of snap.works || []) {
+    if (w.state !== 'ready' || ready0.has(w.id) || !(was.works || []).some((x) => x.id === w.id)) continue;
+    readySince[w.id] = Date.now();
+    nt.elsewhere({ key: `ready:${w.id}`, text: S('notice.workFinished', { project: w.projectName || '', title: w.title || '' }), sub: w.line ? S('notice.workFinishedSub', { line: w.line }) : '', mark: 'work', actions: [{ label: S('dec.show'), act: 'work', arg: w.id }] });
+  }
+  for (const w of snap.works || []) if (w.state !== 'ready' && readySince[w.id]) { delete readySince[w.id]; nt.resolve(`ready:${w.id}`); }
+  const open = new Set((snap.checkpoints || []).filter((c) => c && c.state === 'open').map((c) => c.id));
+  const gone = (was.checkpoints || []).filter((c) => c && c.state === 'open' && !open.has(c.id) && !dk.sent[`cp:${c.id}`] && !dk.busy.has(`cp:${c.id}`));
+  // The hub's closed cards say how each went; one not closed there yet is asked again a moment later.
+  const ask = (list, n) => fetch('/api/checkpoints?all=1').then((r) => r.json()).then((j) => {
+      const later = [];
+      for (const c of list) {
+        const now = ((j && j.checkpoints) || []).find((x) => x.id === c.id);
+        if (!now || now.state === 'open' || now.state === 'running') { later.push(c); continue; }
+        if (!['answered', 'declined', 'cancelled'].includes(now.state)) continue;
+        const inTerm = now.answered_in === 'terminal';
+        if (now.state === 'cancelled' && !inTerm) continue;
+        const title = ((c.words || {}).head || c.title || '').slice(0, 120);
+        nt.elsewhere({ key: `answered:${c.id}`, text: S(inTerm ? 'notice.answeredInTerminal' : 'notice.answeredElsewhere', { title }), mark: 'tx3', isNew: true });
+      }
+      if (later.length && n < 4) setTimeout(() => ask(later, n + 1), 1500);
+    }).catch(() => {});
+  if (gone.length) ask(gone, 0);
 }
 
 // X-Mission-Control is the guard header's name from before the rename, sent
@@ -809,20 +840,18 @@ function restartCard() {
 
 function renderRestart() {
   const c = ui.snap && ui.snap.restart;
-  // All back: the hub's toast, once for this restart (its id).
+  // All back: the hub's words, once for this restart (its id), in Updates (the card itself goes).
   if (c && c.phase === 'done' && c.toast && ui.rsToasted !== c.id && store.get('restartToast', null) !== c.id) {
     ui.rsToasted = c.id;
     store.set('restartToast', c.id);
-    toast(c.toast, 5000);
-    // The check before the words, as the Mac's (mac-B-back).
-    $('#toast').insertAdjacentHTML('afterbegin', `<span class="rs-ti">${RS_CHECK}</span>`);
+    nt.elsewhere({ key: `restart:${c.id}`, text: c.toast, mark: 'ok' });
   }
   const card = restartCard();
   setHtml('restart', card ? restartHtml(card, 'p') : '');
 }
 
 async function restartPost(url, body) {
-  try { await post(url, body); } catch (e) { toast(e.message, 5000, true); }
+  try { await post(url, body); } catch (e) { failed(e.message); }
 }
 
 // Show on a row that is back: its project, the session picked, its Live screen (as psLanded).
@@ -1666,7 +1695,7 @@ document.addEventListener('click', (e) => {
   e.stopPropagation();
   const text = b.dataset.lvCopy != null ? b.dataset.lvCopy : b.dataset.lvChip;
   lvCopyText(text).then((ok) => {
-    if (!ok) { toast(`Copy did not work; select the ${text.startsWith('! ') ? 'command' : 'text'} instead`); return; }
+    if (!ok) { failed(`Copy did not work; select the ${text.startsWith('! ') ? 'command' : 'text'} instead`); return; }
     lvCopied.text = text;
     lvCopied.until = Date.now() + 1500;
     lvShowCopied();
@@ -1771,7 +1800,7 @@ document.addEventListener('touchend', (e) => {
   // The tap's own press, click and the system's menu for it: none.
   e.preventDefault();
   lvCopyText(text).then((ok) => {
-    if (ok) toastCopied(true); else toast(S('pdesk.copyFailed'));
+    if (ok) toastCopied(true); else failed(S('pdesk.copyFailed'));
   });
   const sel = window.getSelection();
   if (sel) sel.removeAllRanges();
@@ -2375,15 +2404,8 @@ function psAfterRender() {
   if (!shown && Date.now() - a.at < 30000) return;
   ui.psAfter = null;
   if (shown && LV_PHONE.matches && !lv.full) openFull();
-  if (a.say) psToast(a.say);
-}
-function psToast(msg) {
-  let t = $('#ps-toast');
-  if (!t) { t = document.createElement('div'); t.id = 'ps-toast'; t.className = 'ps-toast'; t.setAttribute('role', 'status'); ($('#mc') || document.body).append(t); }
-  t.innerHTML = `<span class="ps-dot work"></span><span>${esc(msg)}</span>`;
-  t.hidden = false;
-  clearTimeout(psToast._t);
-  psToast._t = setTimeout(() => { t.hidden = true; }, 6000);
+  // What the move did: the Live screen it opened says it (it is in front now), and the day's Activity keeps its words.
+  if (a.say) nt.mine(a.say, null);
 }
 
 // 04, 05: an idle project with no session shows its last conversation
@@ -2579,7 +2601,7 @@ async function handoffCopy() {
   const s = p && view(p).s;
   const cmd = s && s.handoff && s.handoff.resumeCommand;
   if (!cmd) return;
-  say((await lvCopyText(cmd)) ? 'Command copied. Paste it in a terminal to start the fresh session.' : 'Could not copy the command.');
+  if (await lvCopyText(cmd)) say('Command copied. Paste it in a terminal to start the fresh session.'); else say.error('Could not copy the command.');
 }
 
 function joinNames(a) {
@@ -2679,14 +2701,14 @@ async function sendCompose() {
   // the file alone passed: that one is confirmed or reopened first).
   if (p.planGate && !p.planGate.fileOnly && (!s || s.surfaceId === p.primary) && !(ui.files[p.id] || []).length) {
     const text = ($('#compose').value || '').trim();
-    if (!text) { say('Write your answer first, or pick a choice'); return; }
+    if (!text) { say.nudge('Write your answer first, or pick a choice'); return; }
     if (await planAnswer({ text })) { ui.drafts[p.id] = ''; $('#compose').value = ''; }
     return;
   }
   const fs = ui.files[p.id] || [];
-  if (fs.some((f) => f.pending)) { say('Still saving a file, one moment'); return; }
+  if (fs.some((f) => f.pending)) { say.nudge('Still saving a file, one moment'); return; }
   const text = ($('#compose').value || '').trim();
-  if (!text && !fs.length) { say('Type something or add a file first'); return; }
+  if (!text && !fs.length) { say.nudge('Type something or add a file first'); return; }
   // An ask that takes words: the box's words (and files' paths) are its answer.
   if (ui.cpText) {
     const answer = [text, ...fs.map((f) => f.path)].filter(Boolean).join(' ');
@@ -2696,7 +2718,7 @@ async function sendCompose() {
   if (!s) return;
   // A program in its pane (SESS-056): the words typed into the pane, then Enter.
   if (s.program) {
-    if (!text) { say('Type something first'); return; }
+    if (!text) { say.nudge('Type something first'); return; }
     const btn = $('#send');
     btn.disabled = true;
     try {
@@ -2740,9 +2762,9 @@ async function startSession() {
   const p = project(ui.sel);
   if (!p) return;
   const fs = ui.files[p.id] || [];
-  if (fs.some((f) => f.pending)) { say('Still saving a file, one moment'); return; }
+  if (fs.some((f) => f.pending)) { say.nudge('Still saving a file, one moment'); return; }
   const text = ($('#compose').value || '').trim();
-  if (!text && !fs.length && !p.brief) { say('Type the first message, or write the brief first so the new session has something to read'); return; }
+  if (!text && !fs.length && !p.brief) { say.nudge('Type the first message, or write the brief first so the new session has something to read'); return; }
   const { s } = view(p);
   const before = p.sessions.map((x) => x.surfaceId);
   const btn = $('#send');
@@ -2857,7 +2879,7 @@ async function addNote() {
   const p = project(ui.sel);
   if (!p) return;
   const text = ($('#compose').value || '').trim();
-  if (!text) { say('Type the note first'); return; }
+  if (!text) { say.nudge('Type the note first'); return; }
   try {
     await post('/api/note', { projectId: p.id, text });
     ui.drafts[p.id] = '';
@@ -3122,7 +3144,7 @@ const dk = {
   where: '',          // what the Desk shows ('list', 'one:<key>', else another page): a change leaves every call looked at
   project: null,      // a project's page shown (docs/NAVIGATION.md): { id, page (GET /api/project/page), at, doneAll }
 };
-const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, photos: dk.photos, confirm: dk.confirm, editing: dk.editing, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
+const deskOpts = () => ({ t: S, now: Date.now(), updates: nt.chipHtml(dk.activity), finished: finishedWords, inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, photos: dk.photos, confirm: dk.confirm, editing: dk.editing, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
 const deskNow = () => deskModel(ui.snap, { sent: dk.sent, held: dk.held, opened: dk.opened });
 function deskCalls() { return ui.snap ? deskNow().counts.calls : 0; }
 
@@ -3168,10 +3190,15 @@ function renderDesk() {
     dk.one = { key: st.key, walk: st.walk, note: st.note, i: st.i };
     if (st.moved || was !== st.key) moved = true;
     deskWhere(`one:${dk.one.key || ''}`);
-    setHtml('dk', oneHtml(m, dk.one, deskOpts()));
+    const o1 = deskOpts();
+    // What was just answered here says so over the next call (its answered line), its minute.
+    const js = dk.oneSaid && dk.sent[dk.oneSaid];
+    setHtml('dk', oneHtml(m, dk.one, { ...o1, said: js && Date.now() - js.at < sentKeep(js) ? sentLine({ key: dk.oneSaid, ...js }, o1) : '' }));
     deskGrow();
     deskSeenWatch();
     // The bar is drawn before the Desk (render): its counter and arrow again, for the call now shown.
+  // Updates opened: the day's Activity in the Desk's place (the notifications picture A, C's timeline).
+  if (dk.activity) { deskWhere(''); setHtml('dk', nt.activityHtml()); return; }
     renderPhoneNav();
     if (moved) window.scrollTo(0, 0);
     return;
@@ -3357,18 +3384,20 @@ function chatCardOf(cp, body) {
   return card;
 }
 // One answer: sent, then the call goes to one line (`what`), or the hub's refusal said.
-async function deskSend(key, url, body, what) {
+async function deskSend(key, url, body, what, big) {
   if (dk.busy.has(key)) return false;
   const call = deskNow().calls.find((c) => c.key === key);
   dk.busy.add(key);
   render();
-  const say = toaster();
   try {
     await post(url, body);
-    if (what && call) dk.sent[key] = { mark: call.mark, project: call.projectName, title: call.title, what, at: Date.now() };
+    nt.dropBand(`call:${key}`);
+    if (what && call) dk.sent[key] = { mark: call.mark, pid: call.project || null, project: call.projectName, title: call.title, what, big: big || '', at: Date.now() };
     delete dk.drafts[key];
-    // The call alone: the next call takes its place, so what was sent is said.
-    if (what && dk.one) say(what);
+    // Said by its answered line, and a line of the day's Activity.
+    if (what) nt.mine(`${call ? `${call.projectName}: ` : ''}${big || what}`, null);
+    // The call alone: the next call takes its place, so what was sent is said over it.
+    if (what && dk.one) dk.oneSaid = key;
     // Answered in its chat: said there at once as "You · on the card", until the chat read again has it (its card from
     // the hub's store, or the answer typed into the session).
     const c = dk.chat;
@@ -3376,7 +3405,9 @@ async function deskSend(key, url, body, what) {
     if (c) loadDeskChat();
     return true;
   } catch (e) {
-    say.error(e.message);
+    // On its card: what did not reach it, the why, Try again (the same answer) and Open it (its chat).
+    const card = `[data-dk-card="${CSS.escape(key)}"]`;
+    nt.band(e.message, at && at.cardSel ? at : { ...(at || {}), cardSel: card }, { key: `call:${key}`, head: what ? S('notice.didNotReach', { said: String(big || what).replace(/^Sent: /, '') }) : '', retry: () => deskSend(key, url, body, what, big), open: call && chatKeyOf(call) ? { act: 'chat', arg: key } : null });
     return false;
   } finally {
     dk.busy.delete(key);
@@ -3389,6 +3420,7 @@ function deskCall(key) { return deskNow().calls.find((c) => c.key === key) || nu
 function deskAct(a) {
   const k = a.dataset.dk;
   const key = a.dataset.dkKey;
+  const at = nt.taken();
   if (k === 'compare') { if (window.ravenryApp) window.ravenryApp.openCheckpoint(a.dataset.dkCp); return; }
   if (k === 'one-next') { deskOneNext(); return; }
   if (k === 'unfold') { deskUnfold(key); return; }
@@ -3437,7 +3469,8 @@ function deskAct(a) {
     const letter = (((c.cp.words || {}).variants || [])[n] || {}).letter || String.fromCharCode(65 + n);
     // Words typed in its box first go with the pick as its note ("this, but..."), as on the Mac's Desk.
     const note = String(dk.drafts[key] || '').trim().slice(0, 4000);
-    if (v) deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, pick: { label: v.label, ...(note ? { note } : {}) } }, S('pdesk.sentPick', { letter }));
+    const name = (((c.cp.words || {}).variants || [])[n] || {}).name || v && v.label || '';
+    if (v) deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, pick: { label: v.label, ...(note ? { note } : {}) } }, S('pdesk.sentPick', { letter }), S('notice.youPicked', { said: name ? `${letter}: ${name}` : letter }));
     return;
   }
   // Approve: in the Ravenry app the fingerprint (Face ID) comes first, as for Run (apps/phone/src/board.ts).
@@ -3478,8 +3511,8 @@ function deskSay(f) {
   // Edit, then allow: its box keeps its own words (edit:<call>), and answers the call it edits.
   const key = f.dataset.dkCall || f.dataset.dkKey;
   const act = f.dataset.dkForm;
-  if (act !== 'chat' && !text) { toaster()(S('pdesk.sayItInWords')); return; }
-  if (act === 'chat') { if (text || (dk.chat && (dk.chat.picks || []).length)) deskChatSend(text); else toaster()(S('pdesk.sayItInWords')); return; }
+  if (act !== 'chat' && !text) { nudge(S('pdesk.sayItInWords')); return; }
+  if (act === 'chat') { if (text || (dk.chat && (dk.chat.picks || []).length)) deskChatSend(text); else nudge(S('pdesk.sayItInWords')); return; }
   // A failure's call: Enter sends it back again with the note.
   if (act === 'back-send') { if (input) input.blur(); deskBack(key, 'send'); return; }
   // The keyboard goes, so the Desk draws the answer at once (a focused field holds its draws).
@@ -3592,7 +3625,7 @@ async function deskProve(key, verdict) {
   const note = String(dk.drafts[key] || '').trim();
   const ph = dk.photos[key];
   if (ph && ph.saving) return;
-  if (verdict === 'failed' && !note && !ph) { toaster()(S('desk.proofNeedsNote')); return; }
+  if (verdict === 'failed' && !note && !ph) { nudge(S('desk.proofNeedsNote')); return; }
   const body = { id: w.id, check: c.key, verdict, ...(note ? { note: note.slice(0, 1000) } : {}), ...(ph ? { photo: ph.path } : {}) };
   const said = S(verdict === 'proven' ? 'desk.proofProvenToast' : 'desk.proofNotRightToast', { text: c.text });
   if (await deskSend(key, '/api/works/prove', body, said)) { delete dk.photos[key]; toaster()(said); }
@@ -3608,7 +3641,7 @@ async function deskBack(key, act) {
   const c = w && frozenChecks(w)[Number(m[3])];
   if (!c) return;
   const note = String(dk.drafts[key] || '').trim();
-  if (act === 'note' && !note) { toaster()(S('desk.backNeedsNote')); const f = document.querySelector(`[data-dk-key="${CSS.escape(key)}"] input, [data-dk-key="${CSS.escape(key)}"] textarea`); if (f) f.focus(); return; }
+  if (act === 'note' && !note) { nudge(S('desk.backNeedsNote')); const f = document.querySelector(`[data-dk-key="${CSS.escape(key)}"] input, [data-dk-key="${CSS.escape(key)}"] textarea`); if (f) f.focus(); return; }
   if (dk.busy.has(key)) return;
   // The call as it is now: once the hub has it, the next state can drop it before the answer comes back here (a race
   // that left Send back again with no line saying what was sent).
@@ -4171,7 +4204,7 @@ async function deskChatStop(withWords) {
   const input = $('#dk-ch-foot textarea');
   const text = withWords ? String((input && input.value) || dk.drafts.chat || '').trim() : '';
   const say = toaster();
-  if (withWords && !text) { say(S('desk.stopAndSayEmpty')); return; }
+  if (withWords && !text) { say.nudge(S('desk.stopAndSayEmpty')); return; }
   dk.busy.add('chat-stop');
   renderChatCompose(c);
   const mine = text ? { text, at: Date.now(), files: [] } : null;
@@ -4314,7 +4347,7 @@ async function talkItem(id, action, text) {
 // Said in the box: the lead answers (a talk opens when none is). While it answers, the hub refuses another.
 async function talkSay(text) {
   const tk = talkNow();
-  if (tk && tk.talk && tk.talk.replying) { toaster()(S('talk.waitForReply')); return; }
+  if (tk && tk.talk && tk.talk.replying) { nudge(S('talk.waitForReply')); return; }
   const j = await talkPost('/api/talk/say', { text: text.slice(0, 8000) }, 'talk');
   if (!j) return;
   delete dk.drafts.talk;
@@ -4351,7 +4384,7 @@ function talkDictate() {
   if (tkRec) { talkDictateStop(); return; }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const input = $('#tk-in');
-  if (!SR) { if (input) input.focus(); toaster()(S('ptalk.micKeyboard')); return; }
+  if (!SR) { if (input) input.focus(); nudge(S('ptalk.micKeyboard')); return; }
   const r = new SR();
   r.lang = navigator.language || 'en-US';
   r.interimResults = false;
@@ -4365,8 +4398,8 @@ function talkDictate() {
     dk.drafts.talk = el.value;
   };
   r.onend = () => { if (tkRec === r) talkDictateStop(); };
-  r.onerror = () => { talkDictateStop(); if (input) input.focus(); toaster()(S('ptalk.micKeyboard')); };
-  try { r.start(); tkRec = r; const m = $('#dk-tk-foot .tk-mic'); if (m) m.classList.add('on'); } catch { if (input) input.focus(); toaster()(S('ptalk.micKeyboard')); }
+  r.onerror = () => { talkDictateStop(); if (input) input.focus(); nudge(S('ptalk.micKeyboard')); };
+  try { r.start(); tkRec = r; const m = $('#dk-tk-foot .tk-mic'); if (m) m.classList.add('on'); } catch { if (input) input.focus(); nudge(S('ptalk.micKeyboard')); }
 }
 function talkAct(a) {
   const k = a.dataset.tk;
@@ -4403,7 +4436,7 @@ document.addEventListener('submit', (e) => {
   const f = e.target.closest && e.target.closest('[data-tk-form]');
   if (!f) return;
   e.preventDefault();
-  if (f.dataset.tkForm === 'say') { const v = ($('#tk-in') || {}).value || ''; if (v.trim()) talkSay(v.trim()); else toaster()(S('pdesk.sayItInWords')); return; }
+  if (f.dataset.tkForm === 'say') { const v = ($('#tk-in') || {}).value || ''; if (v.trim()) talkSay(v.trim()); else nudge(S('pdesk.sayItInWords')); return; }
   if (f.dataset.tkForm === 'edit') { const ta = f.querySelector('textarea'); const v = (ta && ta.value || '').replace(/\s+/g, ' ').trim(); if (v) talkItem(f.dataset.tkId, 'edit', v); }
 });
 document.addEventListener('input', (e) => {
@@ -5210,9 +5243,8 @@ function setView(v, { push = true } = {}) {
   if (ui.view === v && v === 'desk' && dk.live) { deskLiveToDesk(); return; }
   if (ui.view === v && v === 'desk' && dk.trace) { closeDeskTrace(); return; }
   if (ui.view === v) return;
-  hideToast();
+  dk.activity = false;
   ui.view = v;
-  showKept();
   ui.built = null;
   ui.idleOpen = false;
   store.set('view', v);
@@ -5246,6 +5278,8 @@ function objRow(o) {
 <span class="obj-title" style="flex: 0 0 240px; min-width: 0">${o.plan ? '<span class="pl-label sm">Plan</span>' : ''}${esc(o.title)}</span>
 <div style="display: flex; gap: 4px; flex: 1 1 180px; flex-wrap: wrap" role="img" aria-label="${esc(`${done} of ${n} done`)}">${cells}</div>
 <span class="num" style="flex: 0 0 auto; min-width: 56px; white-space: nowrap; text-align: right; font-weight: 600">${done} of ${n}</span>
+  // The Desk's tab while Activity is in its place: the Desk again.
+  if (ui.view === v && v === 'desk' && dk.activity) { dk.activity = false; render(); return; }
 <span class="t2 obj-next" style="flex: 0 0 170px; font-size: 12px; min-width: 0; overflow-wrap: anywhere">${esc(next)}</span></div>`;
   }
   if (o.progress) {
@@ -5756,7 +5790,7 @@ function clearSeedIf(text) {
 async function brainstorm() {
   const say = toaster();
   const seed = $('#seed').value.trim();
-  if (!seed) { say('Write a seed first, e.g. a cosy co-op game for the TV'); $('#seed').focus(); return; }
+  if (!seed) { say.nudge('Write a seed first, e.g. a cosy co-op game for the TV'); $('#seed').focus(); return; }
   seedActs++;
   try {
     await post('/api/ideas/brainstorm', { seed });
@@ -5770,7 +5804,7 @@ async function brainstorm() {
 async function addIdea() {
   const say = toaster();
   const text = $('#seed').value.trim();
-  if (!text) { say('Type the idea in the box first'); $('#seed').focus(); return; }
+  if (!text) { say.nudge('Type the idea in the box first'); $('#seed').focus(); return; }
   const act = ++seedActs;
   // Where the focus was when Add was pressed: the new idea's pitch takes it
   // only if it is still there (typing a new seed while the answer was on its
@@ -5972,7 +6006,7 @@ async function sayIdea(id, chip) {
   const msg = $('#idea-msg');
   const text = chip || (msg ? msg.value.trim() : '');
   const refs = chip ? [] : (ui.ideaRefs[id] || []);
-  if (!text && !refs.length) { say('Type a message first'); return; }
+  if (!text && !refs.length) { say.nudge('Type a message first'); return; }
   try {
     await post(`/api/ideas/${encodeURIComponent(id)}/say`, { text, images: refs.map((r) => r.file) });
     if (!chip) { msg.value = ''; ui.ideaDrafts[id] = ''; ui.ideaRefs[id] = []; }
@@ -6263,7 +6297,7 @@ async function submitModal() {
       notePick(r.id);
       setView('projects');
       history.replaceState(null, '', '#' + encodeURIComponent(r.id));
-      toast(r.partial ? r.error : r.message || `${v.name.trim()} is in ${r.folder}. ${asShort(r.assistant)} is reading the brief in cmux ${r.workspaceRef}.`);
+      (r.partial ? failed : toast)(r.partial ? r.error : r.message || `${v.name.trim()} is in ${r.folder}. ${asShort(r.assistant)} is reading the brief in cmux ${r.workspaceRef}.`);
     } else {
       const r = await post('/api/project/brief', { ...v, projectId: m.projectId, kind: m.kind });
       closeModal();
@@ -6584,12 +6618,10 @@ ${(plan.refs || []).length ? `<div class="card pl-refs-ph">${planRefsHtml(plan)}
 }
 
 function openPlanPage(pid) {
-  if (ui.view !== 'plan' || ui.planFor !== pid) hideToast();
   ui.planFor = pid;
   ui.sel = pid;
   notePick(pid);
   ui.view = 'plan';
-  showKept();
   ui.built = null;
   history.replaceState(null, '', '#/plan/' + encodeURIComponent(pid));
   $('#mc').classList.remove('not-projects');
@@ -6642,7 +6674,7 @@ const plChips = (box) => {
 // toast) while one is still saving.
 function plFilesFor(box) {
   const fs = pl.files[box];
-  if (fs.some((f) => f.pending)) { toast('Still saving a file, one moment'); return null; }
+  if (fs.some((f) => f.pending)) { nudge('Still saving a file, one moment'); return null; }
   return fs.map((f) => f.path);
 }
 
@@ -6829,7 +6861,7 @@ async function plClick(e) {
   if (a === 'unfile') { pl.files[b.dataset.box].splice(Number(b.dataset.k), 1); drawPlanSheet(); return; }
   if (a === 'draft' || a === 'own') {
     const text = ($('#pl-goal').value || '').trim();
-    if (!text) { say(a === 'own' ? 'Write the plan first' : 'Say what you want done first'); return; }
+    if (!text) { say.nudge(a === 'own' ? 'Write the plan first' : 'Say what you want done first'); return; }
     const files = plFilesFor('goal');
     if (!files) return;
     const r = await plPost(a, a === 'own' ? { text, files } : { goal: text, files });
@@ -6842,7 +6874,7 @@ async function plClick(e) {
   if (a === 'comment-cancel') { pl.cFor = null; pl.cText = ''; pl.files.comment = []; drawPlanSheet(); return; }
   if (a === 'comment-add') {
     const text = ($('#pl-ctext').value || '').trim();
-    if (!text) { say(pl.files.comment.length ? 'Say what the file is for, like "I like this style"' : 'Write the comment first'); return; }
+    if (!text) { say.nudge(pl.files.comment.length ? 'Say what the file is for, like "I like this style"' : 'Write the comment first'); return; }
     const files = plFilesFor('comment');
     if (!files) return;
     const step = pl.cFor;
@@ -6854,7 +6886,7 @@ async function plClick(e) {
   }
   if (a === 'chat') {
     const text = ($('#pl-chat').value || '').trim();
-    if (!text) { say(pl.files.chat.length ? 'Say what the file is for, like "I like this style"' : 'Say what to change first'); return; }
+    if (!text) { say.nudge(pl.files.chat.length ? 'Say what the file is for, like "I like this style"' : 'Say what to change first'); return; }
     const files = plFilesFor('chat');
     if (!files) return;
     const keep = pl.files.chat;
@@ -6904,7 +6936,7 @@ function plKey(e) {
 function dictate(target) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (pl.rec) { const same = pl.rec.target === target; try { pl.rec.stop(); } catch { /* gone */ } pl.rec = null; drawPlanSheet(); if (same) return; }
-  if (!SR) { toast('This browser has no dictation here. Use the keyboard\'s own dictation key instead.', 4500, true); return; }
+  if (!SR) { nudge('This browser has no dictation here. Use the keyboard\'s own dictation key instead.'); return; }
   const r = new SR();
   r.lang = navigator.language || 'en-US';
   r.interimResults = false;
@@ -6919,8 +6951,8 @@ function dictate(target) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
   };
   r.onend = () => { if (pl.rec === r) { pl.rec = null; if (pl.pid) drawPlanSheet(); } };
-  r.onerror = (ev) => { toast(ev.error === 'not-allowed' ? 'The microphone is blocked for this page.' : 'Dictation stopped.'); };
-  try { r.start(); pl.rec = r; drawPlanSheet(); } catch (e) { toast('Dictation did not start: ' + e.message); }
+  r.onerror = (ev) => { nudge(ev.error === 'not-allowed' ? 'The microphone is blocked for this page.' : 'Dictation stopped.'); };
+  try { r.start(); pl.rec = r; drawPlanSheet(); } catch (e) { failed('Dictation did not start: ' + e.message); }
 }
 
 // Drag a step by its handle (pointer events, so it works with a finger too).
@@ -7284,9 +7316,7 @@ function select(id) {
   notePick(id);
   if (ui.view !== 'projects') { ui.sel = id; setView('projects'); return; }
   if (ui.sel === id) return;
-  hideToast();
   ui.sel = id;
-  showKept();
   history.replaceState(null, '', '#' + encodeURIComponent(id));
   render();
   // At phone width the detail sits right under the chips and replaces the
@@ -7324,7 +7354,7 @@ document.addEventListener('click', (e) => {
   const rp = e.target.closest('[data-rep]');
   if (rp) { repeatAction(rp.dataset.rep, rp.dataset.repAct); return; }
   const cp = e.target.closest('[data-copy]');
-  if (cp) { lvCopyText(cp.dataset.copy).then((ok) => { if (!ok) throw new Error('copy'); }).then(() => toast(cp.dataset.copyMsg || `Copied. Paste it into a session's prompt in ${boardTerm()} when you decide.`), () => toast(cp.dataset.copyMsg ? 'Copy did not work. The path is ' + cp.dataset.copy : 'Copy did not work; select the line instead')); return; }
+  if (cp) { lvCopyText(cp.dataset.copy).then((ok) => { if (!ok) throw new Error('copy'); }).then(() => toast(cp.dataset.copyMsg || `Copied. Paste it into a session's prompt in ${boardTerm()} when you decide.`), () => failed(cp.dataset.copyMsg ? 'Copy did not work. The path is ' + cp.dataset.copy : 'Copy did not work; select the line instead')); return; }
   if (e.target.closest('#memchip, #memchip-m')) { if (ui.view !== 'sessions') ui.pnBack = ui.view; setView('sessions'); return; }
   const ro = e.target.closest('[data-reopen]');
   if (ro) { reopenClosed(ro.dataset.reopen, ro); return; }
@@ -7375,7 +7405,7 @@ async function openFolder(pid) {
   try { await post('/api/project/open-folder', { projectId: pid }); } catch (e) { say.error(e.message, 4500); }
 }
 
-gallery = createGallery({ $, esc, escRaw, post, toast, project, ui, serverNow, phone: LV_PHONE, checkpoint: (id) => ((ui.snap && ui.snap.checkpoints) || []).find((c) => c && c.id === id) || null });
+gallery = createGallery({ $, esc, escRaw, post, toast: failed, project, ui, serverNow, phone: LV_PHONE, checkpoint: (id) => ((ui.snap && ui.snap.checkpoints) || []).find((c) => c && c.id === id) || null });
 
 // Sessions page: a tick changed.
 document.addEventListener('change', (e) => {
@@ -8655,10 +8685,12 @@ function connect() {
     ui.ideas = JSON.parse(ev.data);
     // Open the first of 3 new directions when they land.
     const lb = ui.ideas.lastBrainstorm;
-    if (ui.wantBrainstorm && lb && (!prev || !prev.lastBrainstorm || prev.lastBrainstorm.at !== lb.at)) { ui.wantBrainstorm = false; ui.selIdea = lb.ids[0]; toast('3 directions in Spark'); }
+    if (ui.wantBrainstorm && lb && (!prev || !prev.lastBrainstorm || prev.lastBrainstorm.at !== lb.at)) { ui.wantBrainstorm = false; ui.selIdea = lb.ids[0]; nt.mine('3 directions in Spark', null); }
     if (ui.view === 'ideas') render();
   });
+    const wasSnap = ui.snap;
   // An agent saved the person's words in the decision ledger
+    noticeState(wasSnap, snap);
   // (docs/DECISIONS.md): said at once, with Undo while its minute lasts.
   es.addEventListener('decision', (ev) => {
     let m = null;
@@ -8667,7 +8699,7 @@ function connect() {
     // Said as just saved only in its minute: one saved while the phone was away, handed over on the way back, is not news.
     const at = Date.parse(m.decision.at || '');
     if (Number.isFinite(at) && Date.now() - (ui.skew || 0) - at > DECISION_NEWS_MS) return;
-    decisionToast(m.decision, m.undo_until || m.decision.undo_until || null, m.group || null);
+    noticeDecision(m.decision, m.undo_until || m.decision.undo_until || null, m.group || null);
   });
   // EventSource reconnects by itself; a phone signed out by New key gets 401.
   es.onerror = () => { checkSignedIn(); browserConn(es.readyState === EventSource.CLOSED ? 'offline' : 'reconnecting'); };
@@ -8744,7 +8776,7 @@ document.addEventListener('click', async (e) => {
     const ok = await iphCopy();
     iph.copied = ok;
     iphPaint();
-    toast(ok ? 'Copied. In ntfy, tap +, paste it and tap Subscribe.' : 'Copy did not work. Press and hold the code to copy it.');
+    if (ok) toast('Copied. In ntfy, tap +, paste it and tap Subscribe.'); else failed('Copy did not work. Press and hold the code to copy it.');
     return;
   }
   if (a === 'test') {
@@ -8822,7 +8854,7 @@ loadPsWords();
 fetch('/api/whoami').then((r) => r.json()).then((w) => { ui.local = !!w.local; $('#phone-anchor').hidden = !w.local; if (ui.modal && ui.modal.mode === 'new') renderFolder(); prFirstRun(); if (ui.snap) render(); }).catch(() => {});
 if (/(?:^|;\s*)mc_new=1/.test(document.cookie)) {
   document.cookie = 'mc_new=; Max-Age=0; Path=/; SameSite=Strict';
-  toast('Signed in. This phone stays signed in until you press New key on the Mac.', 7000, true);
+  nt.mine('Signed in. This phone stays signed in until you press New key on the Mac.', null);
 }
 
 // A typed or linked #/view or #project switches without a reload.

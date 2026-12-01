@@ -73,7 +73,7 @@ try {
   await p.keyboard.press('Enter');
   const done = await until(async () => { const r = await fetch(base + '/api/checkpoints?all=1'); const j = await r.json(); const x = (j.checkpoints || []).find((y) => y.id === ask.id); return x && x.state !== 'open' ? x : null; }, 10000);
   check('taken_by_the_daemon_answered_in_words', !!done && done.state === 'answered' && done.answer && done.answer.text === 'Show me', JSON.stringify(done && { state: done.state, answer: done.answer }));
-  const toast = await p.evaluate(() => [...document.querySelectorAll('#toast')].map((t) => t.innerText).join(' | '));
+  const toast = await p.evaluate(() => [...document.querySelectorAll('.nt-band')].map((t) => t.innerText).concat((window.__notices || []).filter((n) => n.kind === 'error').map((n) => n.text)).join(' | '));
   check('no_refusal_said', !/did not take/i.test(toast), toast);
   check('the_card_leaves_the_calls', !!(await until(() => p.evaluate((id) => !document.querySelector(`#dk [data-dk-card="cp:${id}"] [data-dk-form="cp-text"]`), ask.id), 8000)));
   const f = path.join(OUT, 'ask-words-sent.png');

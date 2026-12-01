@@ -111,15 +111,11 @@ a{color:#0A84FF}a:hover{color:#409CFF}
   .ns-tg~span[style*="flex: 1"]{flex:1 1 40px !important}
   .composer:has(.ns-tg) #note{margin-left:auto}
 }
-/* A toast is over every layer (a page, a sheet, the full-screen Live
-   screen, a menu), so one said while any of them is open is seen. Every
-   toast takes this one value; no layer goes above it. */
+/* Nothing floats over the page to say something (docs/NOTIFICATIONS.md): a notice is said by the element it is
+   about, the .nt-* rules at this file's end. --z-toast stays the top layer's value for the layers that name it. */
 /* --dk-end: the room a phone page leaves under its last words, to its box, its foot or the bottom bar (a chat, a
    Trace, a Live screen), measured as the eye sees it: from the letters to the next edge. */
 :root{--z-toast:100;--dk-end:32px}
-.toast{z-index:var(--z-toast);position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--card2);color:var(--tx);padding:10px 16px;border-radius:10px;font-size:13.5px;font-weight:500;box-shadow:0 12px 32px rgba(0,0,0,.4);max-width:calc(100vw - 32px);box-sizing:border-box}
-.toast .tk{display:inline-flex;vertical-align:-2px;margin-right:8px;color:var(--ok)}
-.toast .tk svg{width:15px;height:15px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .sess{all:unset;box-sizing:border-box;cursor:pointer;width:100%;display:flex;align-items:center;gap:10px;padding:9px 16px;border-top:1px solid var(--sep);color:var(--tx)}
 .sess:hover{background:var(--sel)}
@@ -316,10 +312,6 @@ a{color:#0A84FF}a:hover{color:#409CFF}
 .qr-foot-r{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--tx2)}
 .qr-hint{font-size:11.5px;color:var(--tx3)}
 .mc.light .qr-foot .btn{box-shadow:0 0 0 1px var(--sep)}
-/* The sign-in toast spans the phone's width, as in the design's phone frame. */
-@media (max-width: 700px){
-  .toast.wide{left:16px;right:16px;bottom:18px;transform:none;max-width:none;font-size:13px;line-height:1.4}
-}
 /* A phone whose key was replaced on the Mac. */
 .signed-out{flex:1 1 100%;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;text-align:center;font-size:15px;line-height:1.45;color:var(--tx2)}
 .signed-out p{margin:0;max-width:320px}
@@ -1416,8 +1408,6 @@ body.iph-on{overflow:hidden}
 .ps-spin{width:14px;height:14px;border-radius:50%;box-sizing:border-box;border:2px solid var(--sep);border-top-color:var(--work);flex:none;animation:psSpin 1s linear infinite}
 @keyframes psSpin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion: reduce){.ps-spin{animation:none}}
-.ps-toast{z-index:var(--z-toast);position:fixed;left:16px;right:16px;bottom:calc(290px + env(safe-area-inset-bottom, 0px));background:var(--card2);color:var(--tx);padding:12px 14px;border-radius:12px;font-size:14px;font-weight:500;box-shadow:0 12px 32px rgba(0,0,0,.4);display:flex;gap:10px;align-items:center;line-height:1.35}
-.ps-toast[hidden]{display:none}
 .mc.light .ps-ac,.mc.light .ps-rows{box-shadow:inset 0 0 0 1px var(--sep)}
 .mc.light .ps-ac.on{box-shadow:inset 0 0 0 2px var(--work)}
 /* The Desk (public/desk-view.js, DESK-011; the phone1 picture A): one
@@ -2102,3 +2092,77 @@ body.iph-on{overflow:hidden}
 .bg-list button.bg-it{cursor:pointer;border-radius:6px;-webkit-tap-highlight-color:transparent}
 .bg-list button.bg-it .r{flex:none;color:var(--work);font-size:12.5px;font-weight:600}
 .bg-list button.bg-it:focus-visible{outline:2px solid var(--work)}
+
+/* ---- Notices said by the thing they are about (docs/NOTIFICATIONS.md, the notifications picture A; public/notices.js).
+   Nothing here is fixed or floats: each sits in the flow of the card, row, box or view it is about. */
+.nt-ok{display:inline-flex;color:var(--ok);flex:none}
+.nt-ok svg{width:14px;height:14px}
+.nt-flash{color:var(--ok) !important;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.nt-copied{background:rgba(48,209,88,.16);border-radius:4px;transition:background .3s}
+/* Under a box: "Sent" in green for a moment, a nudge in red until he types. */
+.nt-under{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:550;line-height:1.4;padding:5px 4px 0;color:var(--tx2)}
+.nt-under.ok{color:var(--ok)}
+.nt-under.bad{color:var(--bad)}
+/* An error on its card, row or view: a red band in it, its words, Try again and Open it. */
+.nt-band{display:flex;align-items:flex-start;gap:10px;padding:11px 14px;background:rgba(255,105,97,.10);box-shadow:inset 0 1px 0 rgba(255,105,97,.35);color:var(--tx);font-size:13.5px;line-height:1.4;flex-wrap:wrap}
+.mc.light .nt-band{background:rgba(208,58,47,.07)}
+.nt-band .nt-w{flex:none;color:var(--bad);display:inline-flex;padding-top:1px}
+.nt-band .nt-x{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+.nt-band .nt-x b{color:var(--bad);font-weight:650}
+.nt-band .nt-acts{display:flex;gap:8px;margin-left:auto;align-items:center}
+.nt-band.nudge{background:transparent;box-shadow:none;color:var(--bad);padding:8px 4px}
+#dk>.nt-band,#sheet>.nt-band,#lv-fs>.nt-band,.dk-chat>.nt-band,.dk-tr>.nt-band,.dk-ls>.nt-band,.dk-tk>.nt-band{border-radius:12px;margin:6px 12px 8px;box-shadow:inset 0 0 0 1px rgba(255,105,97,.4)}
+.dk-acc>.nt-band,.dk-mv>.nt-band,.dk-sent>.nt-band{margin:4px -14px -14px;border-radius:0 0 14px 14px}
+.nt-act{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:8px;background:var(--btn);color:var(--tx);font-size:13.5px;font-weight:650;cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.nt-act.bad{background:rgba(255,105,97,.16);color:var(--bad)}
+.nt-act.x{background:transparent;color:var(--tx3);padding:0 6px;min-height:28px}
+.nt-act.undo{background:var(--card2)}
+.nt-act .t3{color:var(--tx3);font-weight:500;font-variant-numeric:tabular-nums}
+.nt-act:disabled{opacity:.5}
+/* A call answered here: its answered line, green-ringed, Undo for its minute over a draining green edge. */
+.dk-sent.nt-ans{position:relative;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px 14px;border-radius:14px;box-shadow:inset 0 0 0 1px rgba(48,209,88,.45);overflow:hidden}
+.dk-sent.nt-ans.und{box-shadow:inset 0 0 0 1px var(--sheet-ring)}
+.nt-ans .nt-al{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.nt-ans .nt-ld{font-size:13px;color:var(--tx2);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.nt-ans .nt-ld b{color:var(--tx);font-weight:650}
+.nt-ans .nt-ld .sep{color:var(--tx3)}
+.nt-ans .nt-lk{display:inline-flex;align-items:center;gap:5px;color:var(--ok);font-weight:650}
+.nt-ans .nt-lk.und{color:var(--tx2)}
+.nt-ans .nt-lk svg{width:14px;height:14px}
+.nt-ans .nt-big{font-size:15.5px;font-weight:650;color:var(--tx);margin-top:3px;line-height:1.3}
+.nt-ans .nt-sb{font-size:13px;color:var(--tx2);margin-top:3px;line-height:1.4}
+.nt-ans .nt-act.undo{margin-left:auto}
+.nt-drain{position:absolute;left:0;bottom:0;height:3px;background:var(--ok);border-radius:0 2px 2px 0;transition:width 1s linear}
+/* A piece of work that just finished: ringed blue, "finished 1 min ago". */
+.dk-acc.nt-new{box-shadow:inset 0 0 0 1.5px var(--work)}
+.nt-fin{flex:none;font-size:12px;font-weight:650;color:var(--work);background:var(--work-t);border-radius:6px;padding:2px 8px;white-space:nowrap;align-self:center}
+/* Updates N in the Desk's chips. */
+.dk-chip.nt-up{background:transparent;box-shadow:inset 0 0 0 1px var(--sep);color:var(--tx)}
+.dk-chip.nt-up b{font-weight:700}
+.dk-chip.nt-up svg{width:13px;height:13px;color:var(--tx2)}
+/* The day's Activity, in the Desk's place (picture C's timeline). */
+.nt-page{display:flex;flex-direction:column;gap:12px;padding:6px 14px 24px;min-width:0}
+.nt-hw{display:flex;align-items:center;gap:8px}
+.nt-back{all:unset;box-sizing:border-box;width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;color:var(--tx);cursor:pointer}
+.nt-back svg{width:20px;height:20px}
+.nt-h{font-size:22px;font-weight:700;margin:0;color:var(--tx);line-height:1.15}
+.nt-hs{font-size:13px;color:var(--tx2)}
+.nt-sub{margin:0;font-size:13.5px;color:var(--tx2);line-height:1.45}
+.nt-segs{display:flex;gap:8px;flex-wrap:wrap}
+.nt-seg{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:9px;background:var(--card);color:var(--tx2);font-size:13.5px;font-weight:600;cursor:pointer}
+.nt-seg span{color:var(--tx3);font-weight:500}
+.nt-seg.on{background:var(--card2);color:var(--tx)}
+.nt-tl{background:var(--sheet);border-radius:16px;box-shadow:inset 0 0 0 1px var(--sheet-ring);padding:8px 14px 12px}
+.nt-grp{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--tx3);padding:10px 0 4px}
+.nt-list{list-style:none;margin:0;padding:0 0 0 0;position:relative}
+.nt-list::before{content:"";position:absolute;left:4px;top:12px;bottom:12px;width:1px;background:var(--sep)}
+.nt-row{display:flex;gap:10px;align-items:flex-start;padding:9px 0;position:relative}
+.nt-dot{flex:none;width:9px;height:9px;border-radius:50%;margin-top:6px;position:relative;background:var(--tx3)}
+.nt-dot.ok{background:var(--ok)}.nt-dot.work{background:var(--work)}.nt-dot.bad{background:var(--bad)}.nt-dot.you{background:var(--you)}
+.nt-tm{flex:none;width:42px;font-size:13px;color:var(--tx3);font-variant-numeric:tabular-nums;padding-top:2px}
+.nt-tx{flex:1;min-width:0;overflow-wrap:anywhere}
+.nt-tt{font-size:15px;font-weight:650;color:var(--tx);line-height:1.3}
+.nt-sb{font-size:13px;color:var(--tx2);line-height:1.4;margin-top:2px}
+.nt-row.undone .nt-tt{text-decoration:line-through;color:var(--tx3)}
+.nt-as{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.nt-empty{color:var(--tx3);font-size:14px;margin:14px 0}

@@ -28,13 +28,13 @@
 //   screen (on a second phone);
 // - the stand-ins ran with their assistant and model, in their folders, in
 //   the card's order;
-// - once all are back the card goes and the toast says "All 4 sessions are
-//   back.".
+// - once all are back the card goes and Updates says "All 4 sessions are
+//   back." (docs/NOTIFICATIONS.md: from elsewhere, nothing floats), once.
 // - a wide board on the Mac itself shows it at the top of the list, with
 //   the Mac's words (body, dismissNote).
 // - at an iPad's width (768 and 1024) every project name is whole on one
 //   line (scrollWidth <= clientWidth), the Mid-turn tag beside or under it;
-// - the all-back toast has its check.
+// - the all-back line in the day's Activity has its green mark.
 // Pictures at 390 x 844 in OUT: the card dark and light, mid-resume, Show's
 // Live screen and all back; and the wide board.
 import { guardSpawns } from '../../../tools/test-env.mjs';
@@ -275,10 +275,11 @@ try {
   check('show_opens_the_session', !!shown, JSON.stringify(shown || await pl.evaluate(() => ({ h1: (document.querySelector('#d-head h1') || {}).textContent, full: !document.querySelector('#lv-fs').hidden }))));
   if (shown) await shot('04-show-live-light', pl);
 
-  // ---- 05: all back: the card goes, the toast shows
-  const toastSeen = await until(() => p.evaluate(() => { const t = document.querySelector('#toast'); return !document.querySelector('#restart .rs-card') && t && !t.hidden ? t.textContent : null; }), 60000, 50);
+  // ---- 05: all back: the card goes, Updates says it (the day's Activity keeps it)
+  const backSaid = () => p.evaluate(() => (window.__notices || []).filter((n) => n.kind === 'elsewhere' && /sessions? (are|is) back/.test(n.text)).map((n) => n.text));
+  const toastSeen = await until(async () => { const said = await backSaid(); return !(await p.evaluate(() => !!document.querySelector('#restart .rs-card'))) && said.length ? said[0] : null; }, 60000, 50);
   check('card_goes_and_toast', toastSeen === 'All 4 sessions are back.', String(toastSeen));
-  check('toast_check_icon', await p.evaluate(() => !!document.querySelector('#toast .rs-ti svg')));
+  check('toast_check_icon', await p.evaluate(() => { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!/^nt\.day\./.test(k)) continue; const d = JSON.parse(localStorage.getItem(k) || '[]'); if (d.some((x) => x.text === 'All 4 sessions are back.' && x.mark === 'ok')) return true; } return false; }));
   if (toastSeen) await shot('05-all-back-dark', p, { toast: true });
   const seen = (await p.evaluate(() => { clearInterval(window.__rsT); return window.__rs; })).map((k) => JSON.parse(k));
   const states = seen.map((x) => x[0]).filter((s) => s.length === 4);
@@ -299,9 +300,8 @@ try {
   const got = lines.map((l) => l.split('|'));
   check('stand_ins_ran_in_order', got.length === 4 && want.every(([a, f, args], i) => got[i][0] === a && got[i][1].endsWith(`/Projects/${f}`) && got[i][2] === args), lines.join(' / '));
   // Once: a later snapshot does not say it again.
-  await p.evaluate(() => { document.querySelector('#toast').hidden = true; });
   await sleep(2500);
-  check('toast_once', await p.evaluate(() => document.querySelector('#toast').hidden));
+  check('toast_once', (await backSaid()).length === 1, JSON.stringify(await backSaid()));
   await cl.close();
   await c.close();
 } catch (e) {

@@ -294,7 +294,8 @@ try {
   check('start_answered', !!st0 && st0.status === 200 && /^ravenry:/.test(st0.body.surfaceId || '') && st0.body.say === 'Started Claude Code in paper-boat, on its own branch.' && !!st0.body.worktree, JSON.stringify(st0 && brief(st0.body)));
   const runLine = await until(() => ran().find((l) => l.startsWith('claude|') && l.includes('Make the rain fall on the street')), 15000);
   check('stand_in_ran_in_its_worktree', !!runLine && !runLine.split('|')[1].endsWith('/paper-boat') && /--model opus/.test(runLine), (runLine || ran().join(' / ')).slice(0, 160));
-  const opened = await until(() => p.evaluate(() => !document.querySelector('#lv-fs').hidden && document.querySelector('#ps-toast') && !document.querySelector('#ps-toast').hidden ? document.querySelector('#ps-toast').innerText.trim() : null), 25000);
+  // What it did is said by the Live screen it opened, and kept in the day's Activity (docs/NOTIFICATIONS.md: nothing floats).
+  const opened = await until(() => p.evaluate(() => { const n = (window.__notices || []).filter((x) => x.kind === 'mine').pop(); return !document.querySelector('#lv-fs').hidden && n ? n.text : null; }), 25000);
   check('live_screen_and_toast', opened === 'Started Claude Code in paper-boat, on its own branch.', String(opened));
   const shows = await until(() => p.evaluate(() => /claude stand-in: .*Make the rain fall on the street/.test(document.querySelector('#lv-lines') ? document.querySelector('#lv-lines').innerText : '')), 15000);
   check('live_screen_is_the_new_session', !!shows);
@@ -397,7 +398,7 @@ try {
   await p.tap('#ps-band [data-act="ps-move"]');
   const mv7 = await until(() => answers.filter((a) => a.path === '/api/sessions/move')[2], 20000);
   check('move_at_rest', !!mv7 && mv7.status === 200 && /^ravenry:/.test(mv7.body.surfaceId || '') && mv7.body.say === 'Moved it to a Ravenry pane on your Mac.' && !alive(files['notes-app'].h.pid), JSON.stringify(mv7 && brief(mv7.body)));
-  const live7 = await until(() => p.evaluate(() => !document.querySelector('#lv-fs').hidden && /Moved it/.test((document.querySelector('#ps-toast') || {}).innerText || '')), 25000);
+  const live7 = await until(() => p.evaluate(() => !document.querySelector('#lv-fs').hidden && (window.__notices || []).some((x) => x.kind === 'mine' && /Moved it/.test(x.text))), 25000);
   check('move_opens_live_screen_with_toast', !!live7);
   await closeFull();
 

@@ -105,7 +105,7 @@ const SHELL = `(() => {
   window.__draws = [];
   const look = () => { const d = document.getElementById('dk'); const m = d && /Cutting scene (\\d+)/.exec(d.innerText || ''); return m ? Number(m[1]) : null; };
   document.addEventListener('DOMContentLoaded', () => {
-    new MutationObserver(() => window.__draws.push({ at: performance.now(), scene: look(), toast: (document.getElementById('toast') || {}).hidden === false ? document.getElementById('toast').textContent : '' })).observe(document.body, { childList: true, subtree: true, characterData: true });
+    new MutationObserver(() => window.__draws.push({ at: performance.now(), scene: look(), toast: ((window.__notices || []).slice(-1)[0] || {}).text || '' })).observe(document.body, { childList: true, subtree: true, characterData: true });
   });
 })();`;
 

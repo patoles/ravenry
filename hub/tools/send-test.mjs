@@ -20,8 +20,9 @@ await page.waitForFunction(() => !document.querySelector('#send').disabled);
 // 1. A typed message.
 await page.fill('#compose', 'hello from ravenry');
 await page.click('#send');
-await page.waitForSelector('#toast:not([hidden])');
-console.log('toast 1:', await page.textContent('#toast'));
+// Said under the box and in the day's Activity (docs/NOTIFICATIONS.md: nothing floats).
+await page.waitForFunction(() => (window.__notices || []).length > 0);
+console.log('said 1:', await page.evaluate(() => (window.__notices || []).slice(-1).map((n) => n.text)[0] || ''));
 
 // 2. A file through Attach: saved to .inbox, its path appended.
 const tmp = path.join(out, 'drop test.txt');
@@ -34,7 +35,7 @@ await page.fill('#compose', 'here is the file');
 await page.screenshot({ path: path.join(out, 'composer-with-file.png') });
 await page.click('#send');
 await page.waitForTimeout(400);
-console.log('toast 2:', await page.textContent('#toast'));
+console.log('said 2:', await page.evaluate(() => (window.__notices || []).slice(-1).map((n) => n.text)[0] || ''));
 
 // 3. A pasted path goes through untouched.
 await page.waitForTimeout(800);
@@ -47,7 +48,7 @@ await page.waitForTimeout(800);
 await page.fill('#compose', 'the end screen still clips on my phone');
 await page.click('#note');
 await page.waitForTimeout(400);
-console.log('toast 4:', await page.textContent('#toast'));
+console.log('said 4:', await page.evaluate(() => (window.__notices || []).slice(-1).map((n) => n.text)[0] || ''));
 await page.waitForTimeout(2500);
 await page.screenshot({ path: path.join(out, 'after-send.png') });
 await browser.close();

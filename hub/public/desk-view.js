@@ -112,7 +112,8 @@ export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(),
   // An answer sent from here: the call goes to one line while the hub still lists it as it was.
   const done = [];
   const live = calls.filter((c) => { const s = sent[c.key]; return !(s && s.mark === c.mark); });
-  for (const [key, s] of Object.entries(sent)) if (s && now - (s.at || 0) < 30 * 60000) done.push({ key, ...s });
+  // Its answered line (the notifications picture A) stays its minute, or while a decision saved from it can be undone.
+  for (const [key, s] of Object.entries(sent)) if (s && now - (s.at || 0) < sentKeep(s)) done.push({ key, ...s });
   // Seen, still waiting (the seen-cards picture B): a call the person saw and left unanswered (state.deskSeen, kept
   // by the hub for every client) goes under the new ones, folded, the oldest first; while it is looked at here
   // (`held`) it stays full where it is, and one opened again (`opened`) stays full in its place among them.
@@ -254,7 +255,7 @@ export function oneHtml(m, one, o) {
   const body = x
     ? `${callCard(x, o)}<p class="dk1-hint">${esc(t('pdesk.oneHint'))}</p>`
     : `<div class="dk1-end"><span class="m">${DI.check}</span><p class="h">${esc(t('pdesk.oneDone'))}</p><button class="dk1-desk" data-dk="one-desk">${esc(t('desk.backToDesk'))}</button></div>`;
-  return `<div class="dk1" data-dk1="${esc(one.key || '')}"><div class="dk1-hw">${oneBarHtml(one, o)}</div>${said}${body}</div>`;
+  return `<div class="dk1" data-dk1="${esc(one.key || '')}"><div class="dk1-hw">${oneBarHtml(one, o)}</div>${said}${o.said || ''}${body}</div>`;
 }
 
 // ------------------------------------------------------------ Markdown
@@ -335,7 +336,7 @@ export function deskHtml(m, o) {
   const chip = (to, cls, dot, n, words) => (n > 0 ? `<button class="dk-chip ${cls}" data-dk-jump="${to}"><i style="background:var(${dot})"></i>${esc(words)}</button>` : '');
   const ck = m.checker ? chip('checking', 'ck', '--work', c.checking || 0, t('desk.nChecking', { n: c.checking || 0 })) : '';
   const bk = chip('back', 'bk', '--you', c.back || 0, t('desk.nBack', { n: c.back }));
-  const chips = `<div class="dk-sum" role="navigation" aria-label="${esc(t('desk.title'))}">${chip('calls', 'you', '--you', c.calls, n1(t, c.calls, 'desk.oneCall', 'desk.nCalls'))}${chip('accept', 'ok', '--ok', c.accept, t('pdesk.toAccept', { n: c.accept }))}${ck}${bk}${chip('moving', 'work', '--work', c.moving, t('pdesk.moving', { n: c.moving }))}${chip('waits', 'wait', '--wait', c.waits, t('pdesk.waits', { n: c.waits }))}</div>`;
+  const chips = `<div class="dk-sum" role="navigation" aria-label="${esc(t('desk.title'))}">${chip('calls', 'you', '--you', c.calls, n1(t, c.calls, 'desk.oneCall', 'desk.nCalls'))}${chip('accept', 'ok', '--ok', c.accept, t('pdesk.toAccept', { n: c.accept }))}${ck}${bk}${chip('moving', 'work', '--work', c.moving, t('pdesk.moving', { n: c.moving }))}${chip('waits', 'wait', '--wait', c.waits, t('pdesk.waits', { n: c.waits }))}${o.updates || ''}</div>`;
   const head = (id, words, n, cls) => `<h2 class="dk-h" id="dk-${id}">${esc(words)}<span class="n ${cls}">· ${n}</span></h2>`;
   const left = [head('calls', t('desk.yourCalls'), c.calls, 'you')];
   for (const s of m.sent) left.push(sentLine(s, o));
@@ -802,9 +803,31 @@ function permissionBody(x, cp, pw, o, busy) {
   return `<div class="dk-q">${esc(q)}</div>${well}${rows(rowsOut)}${editing}`;
 }
 
-/** A call answered from here: one quiet line, what was sent. */
+/** How long a call answered from here keeps its answered line: its minute, or its decision's minute to undo and 5 s. */
+export function sentKeep(s) {
+  const u = s && s.decision && !s.decision.undone ? Date.parse(s.decision.until || '') : NaN;
+  return Number.isFinite(u) ? Math.max(60000, u - (s.at || 0) + 5000) : s && s.decision && s.decision.undone ? Math.max(60000, s.decision.undone - (s.at || 0) + 8000) : 60000;
+}
+const UNDO_IC = '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 5.5L4 9l3.5 3.5"/><path d="M4.5 9H12a4 4 0 0 1 0 8h-2"/></svg>';
+const mss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+/**
+ * A call answered from here: its answered line (the notifications picture A). "Answered · project title · just
+ * now", what was chosen, and a decision an agent saved from it with Undo for its minute, a green edge draining
+ * under the line; undone, it says so.
+ */
 export function sentLine(s, o) {
-  return `<div class="dk-sent" data-dk-sent="${esc(s.key)}"><span class="m">${DI.check}</span><div class="x"><b>${esc(s.project)}</b> <span class="t2">${esc(s.title || '')}</span><div>${esc(s.what)}</div></div></div>`;
+  const { t } = o;
+  const now = o.now || Date.now();
+  const d = s.decision || null;
+  const until = d && !d.undone ? Date.parse(d.until || '') : NaN;
+  const undo = Number.isFinite(until) && until > now;
+  const when = now - (s.at || 0) < 60000 ? t('notice.justNow') : ago(new Date(s.at).toISOString(), t, now);
+  const lead = d && d.undone ? `<span class="nt-lk und">${UNDO_IC}${esc(t('notice.undone'))}</span>` : `<span class="nt-lk">${DI.check}${esc(t('notice.answered'))}</span>`;
+  const sub = d ? (d.undone ? t('dec.undone') : undo ? d.words : d.kept || d.words) : s.sub || '';
+  const from = d && d.from ? d.from : s.at || now;
+  const left = undo ? `<button class="nt-act undo" data-nt-undo="${esc(s.key)}">${UNDO_IC}${esc(t('notice.undo'))} <span class="t3" data-nt-until="${until}">${mss(until - now)}</span></button>` : '';
+  const drain = undo ? `<i class="nt-drain" data-nt-until="${until}" data-nt-from="${from}" style="width:${Math.round((100 * (until - now)) / Math.max(1, until - from))}%"></i>` : '';
+  return `<div class="dk-sent nt-ans${d && !d.undone ? ' dec' : ''}${d && d.undone ? ' und' : ''}" data-dk-sent="${esc(s.key)}"><div class="nt-al"><div class="nt-ld">${lead}<span class="sep">·</span><b>${esc(s.project)}</b> <span class="t2">${esc([s.title, when].filter(Boolean).join(' · '))}</span></div><div class="nt-big">${esc(s.big || s.what)}</div>${sub ? `<div class="nt-sb">${esc(sub)}</div>` : ''}</div>${left}${drain}</div>`;
 }
 
 // A piece of work in its own worktree (docs/CHECKER.md section 7): where it runs, what its Accept merged, what was
@@ -854,7 +877,7 @@ export function readyCard(w, o) {
   const n = countOf(w, t);
   const proven = w.total ? n.words : t('desk.stepsDone');
   const chat = workChatKey(w);
-  return `<article class="dk-acc" data-dk-work="${esc(w.id)}"${chat ? ` data-dk-chat="${esc(chat)}"` : ''}><div class="dk-hd"${headLink(chat, [w.projectName, w.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov${w.total && !n.all ? ' tk' : ''}">${esc(proven)}</span></div>
+  return `<article class="dk-acc${o.finished && o.finished(w.id) ? ' nt-new' : ''}" data-dk-work="${esc(w.id)}"${chat ? ` data-dk-chat="${esc(chat)}"` : ''}><div class="dk-hd"${headLink(chat, [w.projectName, w.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div>${o.finished && o.finished(w.id) ? `<span class="nt-fin">${esc(o.finished(w.id))}</span>` : ''}<span class="dk-prov${w.total && !n.all ? ' tk' : ''}">${esc(proven)}</span></div>
 ${checks}${w.waitsOn ? `<div class="dk-wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</div>` : ''}${whereLine(w, t) ? `<div class="dk-where">${esc(whereLine(w, t))}</div>` : ''}
 <button class="dk-opt pri" data-dk="accept" data-dk-work="${esc(w.id)}"${ok && !busy ? '' : ' disabled'}>${esc(t('desk.accept'))}</button>${refusedWords(w, t, ['accept']) ? `<div class="dk-refused" role="alert">${esc(refusedWords(w, t, ['accept']))}</div>` : ok ? '' : `<div class="dk-note">${esc(notYet(w, t))}</div>`}
 <div class="dk-foot"><span>${last ? esc(t('pdesk.lastProof', { ago: ago(last, t, o.now) })) : ''}</span>${trace}</div></article>`;

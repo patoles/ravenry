@@ -504,14 +504,14 @@ async function menuChecks(page, tag, phone) {
   check(`${tag}: menu: fake cmux got Down, Down, Enter`, fakeKeys().join(' ') === 'down down enter', fakeKeys().join(' '));
   check(`${tag}: menu: when the read shows the menu gone, the box comes back with its draft`, back && (await page.inputValue('#compose')) === 'bump the changelog first, then');
   await page.screenshot({ path: path.join(SHOTS, `menu-closed-${w}.png`) });
-  // A send that fails shows today's toast and leaves the panel open.
+  // A send that fails says so in a red band where it was asked (docs/NOTIFICATIONS.md) and leaves the panel open.
   setSteps(2, [], { menu: screenText(2, []) });
   await waitFor(page, () => document.querySelector('#lv-menu .lvm-o button'), null, 12000);
   await page.route('**/api/send', (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'The menu changed before the choice was taken.' }) }));
   await page.click('#lv-menu .lvm-o button:nth-child(1)');
   const err = await waitFor(page, () => /The menu changed before the choice was taken/.test(document.body.textContent), null, 4000);
   const still = await page.evaluate(() => { const m = document.querySelector('#lv-menu'); return !!m && !m.querySelector('.chosen') && Array.from(m.querySelectorAll('button')).every((b) => !b.disabled); });
-  check(`${tag}: menu: a failed send shows the toast and the options stay open`, err && still, String(still));
+  check(`${tag}: menu: a failed send says why and the options stay open`, err && still, String(still));
   await page.unroute('**/api/send');
   if (!phone) {
     await page.evaluate(() => document.querySelector('#theme').click());
