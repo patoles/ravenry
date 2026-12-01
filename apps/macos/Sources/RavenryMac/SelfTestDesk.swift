@@ -79,13 +79,13 @@ extension SelfTestBoard {
               "\(activeYs) | \(idleIds.map(y)) | \(quietIds.prefix(3)) \(quietYs.prefix(3))")
         // The sidebar (the navigation picture A): the pages on top, in order, then the projects; quiet ones under Idle.
         let pageKeys = ["desk", "talk", "page:ideas", "page:rules", "page:ship", "page:pages"]
-        let pageYs = pageKeys.map { k in d.rows[k].map { $0.convert($0.bounds, to: d.nav.documentView).minY } ?? -1 }
-        check("desk_side_pages_on_top", !pageYs.contains(-1) && pageYs == pageYs.sorted() && (pageYs.last ?? 0) < (activeYs.first.map(y) ?? 0) && !findLabel(d.nav) { $0 == t("desk.quiet").uppercased() },
+        let pageYs = pageKeys.map { k in d.rows[k].map { $0.convert($0.bounds, to: d).minY } ?? -1 }
+        check("desk_side_pages_on_top", !pageYs.contains(-1) && pageYs == pageYs.sorted() && d.sidePages.frame.maxY <= d.nav.frame.minY && !findLabel(d.nav) { $0 == t("desk.quiet").uppercased() },
               "\(zip(pageKeys, pageYs).map { "\($0)=\(Int($1))" })")
         check("desk_side_groups", findLabel(d.nav) { $0 == t("nav.needsYou").uppercased() } && findLabel(d.nav) { $0 == t("nav.working").uppercased() } && findLabel(d.nav) { $0 == t("nav.idle").uppercased() })
         // 32 projects: the sidebar scrolls, in its place, above its foot and beside the main column.
         let docH = d.nav.documentView?.frame.height ?? 0, visH = d.nav.contentView.bounds.height
-        check("desk_projects_column_scrolls", docH > visH + 200 && d.nav.frame.maxY <= d.foot.frame.minY && d.main.frame.minX >= d.nav.frame.maxX && d.nav.frame.minY == DeskView.barH + 16,
+        check("desk_projects_column_scrolls", docH > visH + 200 && d.nav.frame.maxY <= d.foot.frame.minY && d.main.frame.minX >= d.nav.frame.maxX && d.nav.frame.minY == d.sidePages.frame.maxY + 14,
               "doc \(Int(docH)) view \(Int(visH)) nav \(d.nav.frame) foot \(d.foot.frame) main \(d.main.frame)")
         check("desk_title_is_desk", findLabel(d.top) { $0 == t("nav.desk") } && d.buttons["board"] == nil && findLabel(d.foot) { $0 == t("nav.openOn", ["where": t("set.openOnProjects")]) })
         deskShot("desk-0-all-projects.png")
@@ -149,9 +149,12 @@ extension SelfTestBoard {
             settle(0.3)
         }
         check("desk_new_work_can_start", wait(10) { sheet.buttons["start"]?.isEnabled == true }, sheet.log.joined(separator: " | "))
+        // The pieces of work before Start: the new one is the one not among them (garden-planner has others, whose order
+        // in the list moves with their state, so "the first of garden-planner" was another one now and then).
+        let worksBefore = Set(hub.state?.works.map(\.id) ?? [])
         if let b = sheet.buttons["start"] { pressDesk(b) }
         check("desk_new_work_started", wait(20) { self.board.newWorkSheet == nil && d.scope == nil }, sheet.log.joined(separator: " | ") + " | " + board.log.suffix(3).joined(separator: " | "))
-        let made = { hub.state?.works.first { $0.project == "garden-planner" } }
+        let made = { hub.state?.works.first { $0.project == "garden-planner" && !worksBefore.contains($0.id) } }
         check("desk_plan_became_work", wait(15) { made() != nil && (made()?.sessions.count ?? 0) >= 1 }, "\(made()?.sessions ?? [])")
         let wid = made()?.id ?? ""
         check("desk_new_work_selected", wait(5) { d.selected == wid })

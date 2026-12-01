@@ -53,7 +53,9 @@ extension Board {
                 return self.deskFiles
             },
             openBrief: { [weak self] pid in self?.fromDesk { $0.openBrief(pid) } },
-            openProject: { [weak self] pid in self?.fromDesk { $0.pickProject(pid) } })
+            openProject: { [weak self] pid in self?.fromDesk { $0.pickProject(pid) } },
+            boardPage: { [weak self] key in self?.fromDesk { $0.openPage(key, t(key)) } },
+            machinesDot: { [weak self] in self?.sidebar.machinesDot ?? false })
         // Open on (Settings, Behavior; docs/NAVIGATION.md): the Desk, or the projects as before. A change shows at the
         // sidebar's foot at once.
         ws.settings.observe { [weak self] in

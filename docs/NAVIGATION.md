@@ -132,6 +132,20 @@ The existing checks follow the map as each step moves a page.
   (`hub/tools/projectpage-test.mjs`, `sidetest --screen home` pp_*,
   `apps/phone/tools/project-web-check.mjs`). The phone reaches it by
   `#/desk/project/<id>` until step 3 gives the Desk its strip of projects.
+- Review fixes done: the Mac sidebar's pages and foot pinned (only the
+  projects scroll), the foot's menu (Learn Ravenry, Machines, Open on your
+  phone, Alerts), Objectives on whole lines with aligned bars (Mac and
+  phone), Chat on every session and piece of work on the phone.
+- Step 3's map for the phone (not started): the bottom bar Desk, Talk,
+  Ideas, More (`renderPhoneNav`, `navSpot`); More a list of Rules, Ship,
+  Pages, then the theme, This phone and Settings (the menu's items); Rules,
+  Ship and Pages with a back arrow to More; Back from More, Projects and
+  every top view lands on the Desk; the Desk's bar Search and +; the Desk's
+  strip of projects (needs you with their calls, then working) with All N
+  (`#/projects`) in place of its Talk row, Talk being the bar's. Its checks
+  to move: `desk-talk-check` (the Talk row's checks become the Talk page's),
+  `seen-web-check`, `demo-check`, `demo-sample`, `phone-e2e` (they tap
+  `[data-pnav="projects"]`).
 - Steps 3 to 6 are next, in that order. The Desk on the phone still has its
   Talk row and the old bottom bar (Desk, Projects, Ideas, Rules, Ship,
   Pages) until step 3; the Mac's Ideas and Rules are their page files until

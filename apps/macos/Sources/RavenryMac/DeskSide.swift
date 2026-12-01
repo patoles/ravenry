@@ -69,8 +69,9 @@ extension DeskView {
         fixedLabel(s, Fonts.pt(12.5, bold ? .semibold : .medium).withTabularDigits, color)
     }
 
-    /// The sidebar, top to bottom: the pages, then the projects in their groups, then New project.
-    func sideAll(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> [NSView] {
+    /// The sidebar, top to bottom: the pages (pinned at its top, never scrolled away), then the projects in their groups
+    /// and New project (the list that scrolls between the pages and the foot).
+    func sideAll(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> (pages: NSView, list: [NSView]) {
         var pages: [NSView] = []
         // Desk: the calls that wait (Your calls).
         let n = shownCalls(st, nil)
@@ -98,7 +99,8 @@ extension DeskView {
         let pr = sideRow("page:pages", t("nav.pages"), icon: "nav-pages", count: [added > 0 ? count("\(added)") : nil], a11y: "\(t("nav.pages")), \(added)")
         pr.onPress = { [weak self] in self?.showPage("pages") }
         pages.append(pr)
-        var out: [NSView] = [vstack(pages, spacing: 2)]
+        let pagesView = vstack(pages, spacing: 2)
+        var out: [NSView] = []
 
         // The projects, as the board's sidebar puts them (state.desk): Needs you, Working, Waiting on others, then Idle
         // (the most recent first, then the ones where nothing runs at all).
@@ -160,7 +162,7 @@ extension DeskView {
         np.onPress = { [weak self] in self?.host?.newProject() }
         rows["newProject"] = np
         out.append(np)
-        return out
+        return (pagesView, out)
     }
 
     /// The sidebar's foot: Settings, and where the window opens ("Open on: Desk"); a press opens Settings on Behavior.
@@ -173,8 +175,8 @@ extension DeskView {
         let projects = host?.openOn() == "projects"
         let where_ = t(projects ? "set.openOnProjects" : "set.openOnDesk")
         let b = DeskPress(radius: 8)
-        let l = hstack([Icon("settings", "tx2", size: 15), label(t("nav.settings"), Fonts.pt(14), "tx"), spring(), fixedLabel(t("nav.openOn", ["where": where_]), Fonts.pt(12.5, .medium), "tx3")],
-                       spacing: 11, insets: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10))
+        let l = hstack([Icon("settings", "tx2", size: 15), fixedLabel(t("nav.settings"), Fonts.pt(14), "tx"), spring(), fixedLabel(t("nav.openOn", ["where": where_]), Fonts.pt(12.5, .medium), "tx3")],
+                       spacing: 8, insets: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 4))
         b.addSubview(l)
         l.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: b.leadingAnchor), l.trailingAnchor.constraint(equalTo: b.trailingAnchor),
@@ -185,10 +187,43 @@ extension DeskView {
         b.setAccessibilityLabel("\(t("nav.settings")), \(t("nav.openOn", ["where": where_]))")
         b.onPress = { [weak self] in self?.host?.openSettings("behavior") }
         rows["settings"] = b
-        foot.addSubview(b)
-        b.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([b.leadingAnchor.constraint(equalTo: foot.leadingAnchor), b.trailingAnchor.constraint(equalTo: foot.trailingAnchor),
-                                     b.bottomAnchor.constraint(equalTo: foot.bottomAnchor, constant: -2)])
+        // Beside it, the board's own pages that were at its sidebar's foot (Learn, Machines, the phone, Alerts): a menu,
+        // a dot on it while a machine needs the person.
+        let more = DeskPress(radius: 8)
+        let dots = hstack([fixedLabel("···", Fonts.pt(16, .bold), "tx2")], spacing: 0, insets: NSEdgeInsets(top: 4, left: 5, bottom: 6, right: 5))
+        more.addSubview(dots)
+        dots.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([dots.leadingAnchor.constraint(equalTo: more.leadingAnchor), dots.trailingAnchor.constraint(equalTo: more.trailingAnchor),
+                                     dots.topAnchor.constraint(equalTo: more.topAnchor), dots.bottomAnchor.constraint(equalTo: more.bottomAnchor)])
+        if host?.machinesDot() == true {
+            let d = Box(fill: "you", radius: 3.5)
+            d.frame = NSRect(x: 20, y: 4, width: 7, height: 7)
+            more.addSubview(d)
+        }
+        more.key = "footMenu"
+        more.toolTip = t("nav.moreTip")
+        more.setAccessibilityRole(.popUpButton)
+        more.setAccessibilityLabel(t("nav.moreTip"))
+        more.onPress = { [weak self, weak more] in
+            guard let self, let more else { return }
+            self.footMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.height + 4), in: more)
+        }
+        rows["footMenu"] = more
+        let line2 = hstack([b, more], spacing: 0)
+        foot.addSubview(line2)
+        line2.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([line2.leadingAnchor.constraint(equalTo: foot.leadingAnchor), line2.trailingAnchor.constraint(equalTo: foot.trailingAnchor),
+                                     line2.bottomAnchor.constraint(equalTo: foot.bottomAnchor, constant: -2)])
+    }
+
+    /// The foot's menu: Learn Ravenry, Machines, Open on your phone, Alerts, as the board's sidebar foot has them.
+    func footMenu() -> NSMenu {
+        let m = NSMenu()
+        for key in ["side.learn", "side.machines", "side.phone", "side.alerts"] {
+            let title = t(key) + (key == "side.machines" && host?.machinesDot() == true ? "  ●" : "")
+            m.addItem(MenuAction.item(title) { [weak self] in self?.log.append("foot \(key)"); self?.host?.boardPage(key) })
+        }
+        return m
     }
 
     /// Pages: the pages besides Ideas, Rules and Ship, each opening under the sidebar.

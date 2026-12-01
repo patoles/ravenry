@@ -78,6 +78,10 @@ struct DeskHost {
     /// A project's brief (its page's Open the brief), and the project on the board (Open in terminal with no session).
     var openBrief: (String) -> Void = { _ in }
     var openProject: (String) -> Void = { _ in }
+    /// A page of the board's own (Learn, Machines, the phone card, Alerts), from the sidebar's foot menu; whether a
+    /// machine needs the person (its dot).
+    var boardPage: (String) -> Void = { _ in }
+    var machinesDot: () -> Bool = { false }
 }
 
 /// A project's status on the Desk (DeskView.status).
@@ -662,6 +666,8 @@ final class DeskView: Box {
     /// The sidebar's foot: Settings and Open on (DeskSide.swift), and the sidebar's edge.
     let foot = Box()
     let sideLine = Box(fill: "sep")
+    /// The sidebar's pages, pinned at its top (the projects scroll under them, in `nav`).
+    let sidePages = Flipped()
     /// A page under the sidebar (docs/NAVIGATION.md): a page file's key ("ideas", "rules", "ship", one Pages lists), or
     /// "pages" (the list of them); nil: the Desk, Talk or a project.
     private(set) var page: String?
@@ -673,6 +679,8 @@ final class DeskView: Box {
     var projectAsked = Date.distantPast
     var doneAll = false
     var projectAgain = false
+    /// The project whose row was last brought into sight in the projects' list.
+    private var scrolledTo: String?
     /// The project page's column narrow (its chat open beside it) when last laid out: its head drawn again when that changes.
     private var ppNarrow: Bool?
     /// Talk (DeskTalk.swift, docs/TALK.md): its own Desk page in place of the main column, the projects column kept.
@@ -724,7 +732,7 @@ final class DeskView: Box {
 
     init() {
         super.init(fill: "win")
-        for v in [top, nav, main, traceBar, foot, sideLine, talkPage] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = true; addSubview(v) }
+        for v in [top, sidePages, nav, main, traceBar, foot, sideLine, talkPage] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = true; addSubview(v) }
         talkPage.desk = self
         talkPage.isHidden = true
         for sc in [nav, main] { sc.hasVerticalScroller = true }
@@ -749,10 +757,14 @@ final class DeskView: Box {
         // The sidebar (DeskSide.swift): its rows 12 in from its edges, its foot at the bottom, a line at its right edge.
         let sw = DeskView.sideW, footH: CGFloat = 56
         let cols = columns(W)
-        nav.isHidden = !cols.nav; foot.isHidden = !cols.nav; sideLine.isHidden = !cols.nav
+        nav.isHidden = !cols.nav; foot.isHidden = !cols.nav; sideLine.isHidden = !cols.nav; sidePages.isHidden = !cols.nav
         sideLine.frame = NSRect(x: sw - 1, y: DeskView.barH, width: 1, height: max(1, H - DeskView.barH))
         foot.frame = NSRect(x: 12, y: H - footH - 8, width: sw - 25, height: footH)
-        nav.frame = NSRect(x: 12, y: DeskView.barH + 16, width: sw - 25, height: max(10, foot.frame.minY - 6 - DeskView.barH - 16))
+        // The pages pinned at the top, the projects' list scrolling between them and the foot.
+        let ph = ceil(sidePages.subviews.first?.fittingSize.height ?? 0)
+        sidePages.frame = NSRect(x: 12, y: DeskView.barH + 16, width: sw - 25, height: ph)
+        sidePages.subviews.first?.frame = sidePages.bounds
+        nav.frame = NSRect(x: 12, y: sidePages.frame.maxY + 14, width: sw - 25, height: max(10, foot.frame.minY - 6 - sidePages.frame.maxY - 14))
         let dw = cols.dw
         if let d = detail { d.frame = NSRect(x: W - dw - 24, y: DeskView.barH + 20, width: dw, height: max(10, H - DeskView.barH - 44)) }
         // The chat drawn at the panel's width, as narrowed.
@@ -1031,7 +1043,11 @@ final class DeskView: Box {
         buildTop(st, ws, calls, ds)
         buildFoot()
         if talkShown { talkPage.update(st) }
-        nav.set(sideAll(st, allWs, allCalls, allDs))
+        let side = sideAll(st, allWs, allCalls, allDs)
+        sidePages.subviews.forEach { $0.removeFromSuperview() }
+        side.pages.translatesAutoresizingMaskIntoConstraints = true
+        sidePages.addSubview(side.pages)
+        nav.set(side.list)
         if let pid = scope { fetchProject() ; main.set(projectPage(st, pid)) } else { main.set(page == "pages" ? pagesList(st) : mainAll(st, ws, calls, ds)) }
         buildTrace(st, ws)
         detail?.removeFromSuperview()
@@ -1040,6 +1056,14 @@ final class DeskView: Box {
         if detailShown, let d = detailView(st, calls) { detail = d; d.translatesAutoresizingMaskIntoConstraints = true; addSubview(d) }
         needsLayout = true
         layoutSubtreeIfNeeded()
+        // A project just picked: its row in sight in the projects' list (the pages above it never move).
+        if scope != scrolledTo {
+            scrolledTo = scope
+            if let s = scope, let r = rows["project:\(s)"], let doc = nav.documentView {
+                let rr = r.convert(r.bounds, to: doc)
+                if !nav.documentVisibleRect.contains(rr) { nav.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(rr.midY - nav.contentView.bounds.height / 2, doc.frame.height - nav.contentView.bounds.height)))); nav.reflectScrolledClipView(nav.contentView) }
+            }
+        }
         if let k = wantFocus ?? focusedCall, let f = fields[k] {
             window?.makeFirstResponder(f)
             let end = f.stringValue.utf16.count

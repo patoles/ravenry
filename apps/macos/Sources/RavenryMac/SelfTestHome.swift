@@ -33,9 +33,15 @@ extension SelfTestBoard {
 
         // The pages on top, in the picture's order, the Desk lit.
         let keys = ["desk", "talk", "page:ideas", "page:rules", "page:ship", "page:pages"]
-        let ys = keys.map { k in d.rows[k].map { $0.convert($0.bounds, to: d.nav.documentView).minY } ?? -1 }
-        let firstProject = d.rows.filter { $0.key.hasPrefix("project:") }.map { $0.value.convert($0.value.bounds, to: d.nav.documentView).minY }.min() ?? 0
-        check("home_side_pages", !ys.contains(-1) && ys == ys.sorted() && (ys.last ?? 0) < firstProject && d.rows["desk"]?.fill == "card", "\(zip(keys, ys).map { "\($0)=\(Int($1))" })")
+        let ys = keys.map { k in d.rows[k].map { $0.convert($0.bounds, to: d).minY } ?? -1 }
+        check("home_side_pages", !ys.contains(-1) && ys == ys.sorted() && keys.allSatisfy { d.rows[$0]?.isDescendant(of: d.sidePages) == true } && d.sidePages.frame.maxY <= d.nav.frame.minY
+              && d.rows["desk"]?.fill == "card", "\(zip(keys, ys).map { "\($0)=\(Int($1))" })")
+        // The pages never scroll away: the projects' list scrolled to its end, every page row still whole in sight.
+        if let doc = d.nav.documentView { d.nav.contentView.scroll(to: NSPoint(x: 0, y: max(0, doc.frame.height - d.nav.contentView.bounds.height))); d.nav.reflectScrolledClipView(d.nav.contentView) }
+        settle(0.3)
+        check("home_side_pages_pinned", keys.allSatisfy { k in d.rows[k].map { r in d.sidePages.bounds.contains(r.convert(r.bounds, to: d.sidePages)) && !r.isHiddenOrHasHiddenAncestor } ?? false }
+              && d.nav.contentView.bounds.minY > 0, "list at \(d.nav.contentView.bounds.minY)")
+        d.nav.contentView.scroll(to: .zero); d.nav.reflectScrolledClipView(d.nav.contentView)
         // Their counts: the calls Your calls shows, the lead's model, the pages' own words, the other pages.
         let calls = d.shownCalls(st, nil)
         let lead = ((st.raw["talk"] as? [String: Any])?["lead"] as? [String: Any])?["name"] as? String ?? "-"
@@ -59,6 +65,14 @@ extension SelfTestBoard {
               && working.map { p in self.findLabel(d.rows["project:\(p)"]!) { $0.hasSuffix(t("desk.working")) } } ?? false
               && findLabel(d.rows["project:map-sketch"] ?? d) { $0 == "2 d" }, "\(you ?? "-") \(working ?? "-")")
         check("home_side_new_project", d.rows["newProject"] != nil && y("bike-routes") < (d.rows["newProject"].map { $0.convert($0.bounds, to: d.nav.documentView).minY } ?? 0))
+        // The board's own pages that were at its sidebar's foot: a menu beside Settings, each opening on the board with Back
+        // to the Desk.
+        let fm = d.footMenu().items.map(\.title)
+        check("home_foot_menu", d.rows["footMenu"] != nil && fm.count == 4 && fm[0] == t("side.learn") && fm[1].hasPrefix(t("side.machines")) && fm[2] == t("side.phone") && fm[3] == t("side.alerts"), fm.joined(separator: "|"))
+        d.host?.boardPage("side.learn")
+        check("home_foot_menu_learn", wait(4) { !self.board.deskShown && self.board.root.middle === self.board.learn && self.board.root.traceBack != nil })
+        board.backToWork()
+        _ = wait(3) { self.board.deskShown }
         check("home_foot_open_on", findLabel(d.foot) { $0 == t("nav.settings") } && findLabel(d.foot) { $0 == t("nav.openOn", ["where": t("set.openOnDesk")]) } && d.foot.frame.maxY <= d.bounds.height)
         homeShot("home-desk.png")
 
@@ -156,6 +170,11 @@ extension SelfTestBoard {
         let objs = data["objectives"] as? [[String: Any]] ?? []
         check("pp_brief_and_objectives", findLabel(d.main) { $0 == t("pp.brief") } && d.buttons["pp:brief"] != nil && objs.count >= 2
               && findLabel(d.main) { $0 == "TODO.md" } && findLabel(d.main) { $0 == "ROADMAP.md" }, "\(objs.map { $0["source"] ?? "" })")
+        // Each objective's title whole (wrapped, never cut), every bar the same width at the same x.
+        let meters = allViews(d.main).compactMap { $0 as? DK.Meter }.filter { $0.color == "ok" && $0.frame.width > 20 }
+        let mx = Set(meters.map { Int($0.convert($0.bounds, to: d).minX) }), mw = Set(meters.map { Int($0.frame.width) })
+        check("pp_objectives_whole_and_aligned", objs.allSatisfy { o in (o["title"] as? String).map { t in self.textFields(d.main).contains { $0.stringValue == t } } ?? true } && meters.count == objs.count && mx.count == 1 && mw.count == 1,
+              "meters \(meters.count) x \(mx) w \(mw)")
         check("pp_sessions_as_trace", !sessions.isEmpty && sessions.allSatisfy { x in let k = x["key"] as? String ?? ""; return d.rows["pp:session:\(k)"] != nil && d.rows["pp:schat:\(k)"] != nil && d.rows["pp:sterm:\(k)"] != nil }
               && findLabel(d.main) { $0 == t("pp.sessionsAsTrace") }, sessions.map { "\($0["key"] ?? "")" }.joined(separator: ","))
         homeShot("pp-mac-paper-boat.png")
@@ -203,6 +222,8 @@ extension SelfTestBoard {
         if let id = ready?.id { hub.post("/api/works/reopen", ["id": id]) { _, _ in } }
         d.show(project: nil)
     }
+
+    func allViews(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap { allViews($0) } }
 
     func homeShot(_ name: String) {
         board.toastStack.clear()

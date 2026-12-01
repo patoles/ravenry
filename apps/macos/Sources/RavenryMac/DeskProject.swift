@@ -328,22 +328,23 @@ extension DeskView {
         let head = hstack([label(t("pp.objectives"), Fonts.pt(15, .bold)), DK.small(t("pp.objectivesSub"), "tx3", 12.5), spring()], spacing: 8)
         head.alignment = .firstBaseline
         var rowsV: [NSView?] = [head]
-        for (i, o) in objs.enumerated() {
+        // Each: its file and its title on their own lines at full width (the title wraps, never cut), then its bar and
+        // "1 of 4" with its age at the right; every bar the same width at the same x (the numbers' column one width).
+        for o in objs {
             let done = (o["done"] as? NSNumber)?.intValue ?? 0, total = (o["total"] as? NSNumber)?.intValue ?? 0
             let sep = Box(fill: "sep"); sep.translatesAutoresizingMaskIntoConstraints = false; sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
-            if i >= 0 { rowsV.append(sep) }
-            let words = vstack([label(o["source"] as? String ?? "", Fonts.pt(14, .semibold)), (o["title"] as? String).map { yields(label($0, Fonts.pt(12.5), "tx3")) }], spacing: 1)
+            rowsV.append(sep)
             let n = NSMutableAttributedString(string: "\(done)", attributes: [.font: Fonts.pt(14, .bold), .foregroundColor: Design.color("tx")])
             n.append(NSAttributedString(string: " " + t("pp.ofTotal", ["n": "\(total)"]), attributes: [.font: Fonts.pt(13.5), .foregroundColor: Design.color("tx2")]))
             let nl = label("", Fonts.pt(14)); nl.attributedStringValue = n; nl.alignment = .right
-            let right = vstack([nl, (o["ago"] as? String).map { DK.small($0 == "now" ? t("desk.justNow") : $0, "tx3", 11.5) }], spacing: 1)
-            right.alignment = .trailing
-            let meter = DK.Meter(total > 0 ? CGFloat(done) * 100 / CGFloat(total) : 0, "ok", width: 96)
-            words.setHuggingPriority(.init(1), for: .horizontal)
-            let r = hstack([words, meter, right], spacing: 14)
-            r.alignment = .centerY
-            right.widthAnchor.constraint(greaterThanOrEqualToConstant: 62).isActive = true
-            rowsV.append(r)
+            nl.widthAnchor.constraint(equalToConstant: 84).isActive = true
+            let meter = DK.Meter(total > 0 ? CGFloat(done) * 100 / CGFloat(total) : 0, "ok")
+            meter.setContentHuggingPriority(.init(1), for: .horizontal)
+            let bar = hstack([meter, nl], spacing: 14)
+            bar.alignment = .centerY
+            // Its age under its count, at the right.
+            let age = (o["ago"] as? String).map { a -> NSView in hstack([spring(), DK.small(a == "now" ? t("desk.justNow") : a, "tx3", 11.5)], spacing: 0) }
+            rowsV.append(vstack([label(o["source"] as? String ?? "", Fonts.pt(14, .semibold)), (o["title"] as? String).flatMap { $0.isEmpty ? nil : DK.text($0, 12.5, "tx3") }, bar, age], spacing: 4))
         }
         return sideCard(rowsV)
     }
