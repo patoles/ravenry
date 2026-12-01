@@ -52,9 +52,12 @@ try {
   B = await startWorkerBoard({ T, bin: BIN, phoneStandin: standin, env: { FAKE_STREAM_SLOW_MS: '90000' } });
   const PH = `http://${LAN}:${B.port}`;
   const KEY = JSON.parse(fs.readFileSync(path.join(B.mc, 'phone.json'), 'utf8')).key;
+  // chord-lab's plan files, for Objectives: a long title that wraps at 360, never cut.
+  fs.writeFileSync(path.join(B.proj, 'TODO.md'), '# Launch day\n\n- [x] Store page\n- [ ] Press kit\n');
+  fs.writeFileSync(path.join(B.proj, 'ROADMAP.md'), '# After launch: sharing a chord sheet, the metronome, and a practice log\n\n- [x] Share\n- [ ] Metronome\n- [ ] Log\n');
   const calls = await seenBoardCalls(B, T);
   check('calls_at_the_hub', !!calls.permission && calls.permission.projectId === 'chord-lab' && !!calls.pick && !!calls.ask, JSON.stringify(calls.permission && { p: calls.permission.projectId, s: calls.permission.surfaceId }));
-  const page = await until(async () => { const r = await fetch(`${B.base}/api/project/page?id=chord-lab`).catch(() => null); const j = r && r.ok ? await r.json() : null; return j && j.page && j.page.moving.length && j.page.sessions.length ? j.page : null; }, 20000);
+  const page = await until(async () => { const r = await fetch(`${B.base}/api/project/page?id=chord-lab`).catch(() => null); const j = r && r.ok ? await r.json() : null; return j && j.page && j.page.moving.length && j.page.sessions.length && j.page.objectives.length >= 2 ? j.page : null; }, 80000); // the hub looks at a folder's plan files again each minute (server/plans.mjs RESCAN_MS)
 
   fs.mkdirSync(path.join(T, 'browser-home'), { recursive: true });
   browser = await pw.chromium.launch({ headless: true, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: path.join(T, 'browser-home'), TMPDIR: os.tmpdir(), LANG: 'en_US.UTF-8' }, ...(process.env.RAVENRY_CHROME ? { executablePath: process.env.RAVENRY_CHROME } : {}) });
@@ -67,6 +70,7 @@ try {
     const W = document.documentElement.clientWidth;
     const out = [];
     if (document.documentElement.scrollWidth > W + 1) out.push(`page ${document.documentElement.scrollWidth}`);
+    for (const el of document.querySelectorAll('#dk .pp-ses .nm, #dk .pp-ses .who')) if (el.scrollWidth > el.clientWidth + 1 && el.innerText.length < 24) out.push(`cut ${el.className}: ${el.innerText}`);
     for (const el of document.querySelectorAll('#dk .pp, #dk .pp-call, #dk .pp-mv, #dk .pp-ses, #dk .pp-term, #dk .pp-card, #dk .pp-trace, #dk .dk-lk')) {
       const r = el.getBoundingClientRect();
       if (r.width && (r.right > W + 1 || r.left < -1)) out.push(`${el.className} ${Math.round(r.left)}..${Math.round(r.right)}`);
@@ -81,7 +85,8 @@ try {
       calls: [...pp.querySelectorAll('[data-pp-call]')].map((e) => e.dataset.ppCall),
       works: [...pp.querySelectorAll('[data-pp-work]')].map((e) => e.dataset.ppWork),
       sessions: [...pp.querySelectorAll('[data-pp-session]')].map((e) => e.dataset.ppSession),
-      terms: pp.querySelectorAll('.pp-term').length, bars: pp.querySelectorAll('.pp-bars span').length, steer: pp.querySelectorAll('[data-pp-steer]').length,
+      terms: pp.querySelectorAll('a.pp-term').length, chats: pp.querySelectorAll('.pp-ses .pp-chat').length, workChats: pp.querySelectorAll('[data-pp-chat]').length,
+      objs: [...pp.querySelectorAll('.pp-obj')].map((o) => { const m = o.querySelector('.pp-meter').getBoundingClientRect(); const tl = o.querySelector('.tl'); return { x: Math.round(m.left), w: Math.round(m.width), cut: !!tl && tl.scrollWidth > tl.clientWidth + 1 }; }), bars: pp.querySelectorAll('.pp-bars span').length, steer: pp.querySelectorAll('[data-pp-steer]').length,
       trace: [...pp.querySelectorAll('.pp-mv a.dk-lk')].map((a) => a.getAttribute('href')),
     };
   });
@@ -90,9 +95,11 @@ try {
   check('page_opens_on_the_desk', !!d0 && d0.id === 'chord-lab' && d0.lit === 'desk' && /chord-lab/.test(d0.bar) && d0.bar.includes(T_('desk.backToDesk')), JSON.stringify(d0 && { bar: d0.bar, lit: d0.lit }));
   check('page_counts', !!d0 && d0.text.includes(T_('pp.needsYou', { n: 1 })) && d0.text.includes(T_('pp.moving', { n: 1 })), d0 && d0.text.slice(0, 200));
   check('page_waiting_on_you', !!d0 && d0.calls.length === 1 && d0.calls[0] === `cp:${calls.permission.id}` && d0.text.includes(T_('pp.waitingOnYou')), JSON.stringify(d0 && d0.calls));
+  check('page_chat_on_every_row', !!d0 && d0.chats === page.sessions.length && d0.workChats === page.moving.filter((m) => m.session).length, JSON.stringify(d0 && { chats: d0.chats, work: d0.workChats }));
   check('page_moving_with_trace_and_steer', !!d0 && d0.works.length === 1 && d0.works[0] === page.moving[0].id && d0.steer === 1 && d0.trace.every((h) => /^#\/desk\/trace\/chord-lab\//.test(h)) && (page.moving[0].steps ? d0.bars === page.moving[0].steps : true),
     JSON.stringify(d0 && { works: d0.works, trace: d0.trace, bars: d0.bars, steps: page.moving[0].steps }));
   check('page_sessions_as_trace', !!d0 && d0.sessions.length === page.sessions.length && d0.terms === page.sessions.length && d0.text.includes(T_('pp.sessionsAsTrace')), JSON.stringify(d0 && d0.sessions));
+  check('page_objectives_whole_and_aligned', !!d0 && d0.objs.length === 2 && d0.objs.every((o) => !o.cut && o.x === d0.objs[0].x && o.w === d0.objs[0].w && o.w > 100), JSON.stringify(d0 && d0.objs));
   check('page_nothing_cut_412', (await cut()).length === 0, JSON.stringify(await cut()));
   await p.screenshot({ path: path.join(OUT, 'pp-phone-412.png'), fullPage: true });
 
@@ -105,6 +112,12 @@ try {
   await p.tap('#pbar [data-act="pn-back"]');
   const back1 = await until(drawn, 5000);
   check('back_from_chat_to_the_page', !!back1 && back1.id === 'chord-lab');
+  // A session's Chat button opens its chat too.
+  await p.tap(`[data-pp-session="${sKey}"] .pp-chat`);
+  const chat4 = await until(() => p.evaluate(() => { const ch = document.querySelector('#dk-chat'); return ch && !ch.hidden; }), 6000);
+  check('session_chat_button_opens_its_chat', !!chat4);
+  await p.tap('#pbar [data-act="pn-back"]');
+  await until(drawn, 5000);
   // The piece of work's card opens its chat.
   await p.tap(`[data-pp-work="${page.moving[0].id}"] .pp-mv-b`);
   const chat2 = await until(() => p.evaluate(() => { const ch = document.querySelector('#dk-chat'); return ch && !ch.hidden; }), 6000);
