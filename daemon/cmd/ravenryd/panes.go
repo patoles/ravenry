@@ -501,6 +501,9 @@ func cmdClear(in []string) error {
 		return err
 	}
 	defer c.Close()
+	if !knowsMethod(c, "pane.clear") {
+		return olderThan(c, "ravenry clear", "0.1.12")
+	}
 	var r proto.ClearResult
 	if err := c.Call(ctx, "pane.clear", map[string]any{"pane": id}, &r); err != nil {
 		return err

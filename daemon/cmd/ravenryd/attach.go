@@ -89,7 +89,7 @@ func cmdAttach(in []string) error {
 	}
 	defer c.Close()
 
-	st, err := c.Subscribe(cctx, pane, client.SubscribeOptions{KittyKeyboard: true})
+	st, err := c.Subscribe(cctx, pane, client.SubscribeOptions{KittyKeyboard: kittyKeyboard(c)})
 	if err != nil {
 		return err
 	}

@@ -164,7 +164,8 @@ func withReason(a *args, params map[string]any) map[string]any {
 
 func callAsking(ctx context.Context, c *client.Client, method string, params map[string]any, out any, noWait bool) error {
 	params["no_wait"] = true
-	err := c.Call(ctx, method, params, out)
+	notes, err := callFitted(ctx, c, method, params, out)
+	sayNotes(notes)
 	var ce *client.Error
 	if !errors.As(err, &ce) {
 		return err

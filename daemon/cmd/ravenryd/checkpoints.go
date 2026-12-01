@@ -96,12 +96,14 @@ func openCheckpoint(a *args, params map[string]any, notes ...string) error {
 	}
 	defer c.Close()
 	var r proto.CheckpointResult
-	if err := c.Call(cctx, "checkpoint.new", params, &r); err != nil {
+	// A session's daemon may be older than this CLI: what it does not take
+	// is carried another way, and said (compat.go).
+	fitted, err := callFitted(cctx, c, "checkpoint.new", params, &r)
+	if err != nil {
 		return olderDaemonVideo(err, params, c.Hello.Daemon.Version, version)
 	}
-	for _, n := range notes {
-		fmt.Fprintln(os.Stderr, n)
-	}
+	sayNotes(fitted)
+	sayNotes(notes)
 	if a.bools["no-wait"] {
 		if a.g.json {
 			return printJSON(r)
@@ -208,7 +210,8 @@ func waitCheckpoint(ctx context.Context, c *client.Client, a *args, id string, t
 	if !a.g.json && ans != nil {
 		switch {
 		case ans.Pick != nil:
-			fmt.Println(ans.Pick.Label)
+			// An older ravenryd keeps the mark's words in the label.
+			fmt.Println(cutMark(ans.Pick.Label))
 			if r := ans.Pick.Region; r != nil {
 				if r.T != nil {
 					fmt.Printf("region %.4f %.4f %.4f %.4f at %.2f\n", r.X, r.Y, r.W, r.H, *r.T)
@@ -222,7 +225,7 @@ func waitCheckpoint(ctx context.Context, c *client.Client, a *args, id string, t
 		case ans.Text != nil:
 			fmt.Println(*ans.Text)
 		case ans.Option != "":
-			fmt.Println(ans.Option)
+			fmt.Println(cutMark(ans.Option))
 		}
 	}
 	return nil
@@ -599,10 +602,11 @@ func answerCheckpoint(ctx context.Context, c *client.Client, a *args, id string)
 	default:
 		if k, err := strconv.Atoi(v); err == nil && k >= 1 && k <= len(cp.Options) {
 			params["choice"] = k - 1
-		} else if k := slices.Index(cp.Options, v); k >= 0 {
+		} else if k := matchOption(cp.Options, v); k >= 0 {
 			params["choice"] = k
-		} else if c, _ := server.CutMark(v); slices.Index(cp.Options, c) >= 0 {
-			params["choice"] = slices.Index(cp.Options, c)
+		} else if !cp.FreeText && daemonBefore(c.Hello.Daemon.Version, "0.1.120") {
+			// Before 0.1.120 a ravenryd took words only on an ask that asked for them.
+			return fmt.Errorf("%q is not one of the options of %s, and %s takes words only where the agent asked for them: %s", v, id, daemonName(c.Hello.Daemon.Version), strings.Join(cp.Options, ", "))
 		} else {
 			// Any other words are the person's own answer: an ask always takes them.
 			params["text"] = v
