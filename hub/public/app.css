@@ -1946,15 +1946,16 @@ body.iph-on{overflow:hidden}
 
 /* The plan usage line under the Desk's chips and its sheet (the plan usage picture A). */
 .dk-usage{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:calc(100% - 24px);margin:2px 12px 4px;padding:9px 12px;border-radius:12px;background:var(--sheet);box-shadow:inset 0 0 0 1px var(--sheet-ring);font-size:12.5px;color:var(--tx2);cursor:pointer}
-.dk-usage .urs{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
-.dk-usage .ur{display:flex;align-items:flex-start;gap:6px;min-width:0;line-height:18px}
-.dk-usage .an{width:92px;flex:none;color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* Every window whole: one that does not fit beside the others goes under them, in line with the first. */
-.dk-usage .uws{display:flex;flex-wrap:wrap;column-gap:10px;row-gap:6px;flex:1;min-width:0}
-.dk-usage .uw{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+/* One table for the whole line: the assistant, the window (as wide as the widest, a long one wraps in its column),
+   the bar (one width, one x for every row: the room the words leave, 36 px at least), the percent (right aligned);
+   each window its own row. */
+.dk-usage .urs{display:grid;grid-template-columns:fit-content(96px) fit-content(112px) minmax(36px,1fr) max-content;max-width:400px;column-gap:10px;row-gap:6px;flex:1;min-width:0;line-height:18px}
+.dk-usage .ur{display:grid;grid-column:1/-1;grid-template-columns:subgrid;row-gap:6px;align-items:center;min-width:0}
+.dk-usage .an{grid-column:1;color:var(--tx);min-width:0}
+.dk-usage .uw{display:grid;grid-column:2/-1;grid-template-columns:subgrid;align-items:center;min-width:0}
 .dk-usage .uw .ul{min-width:0}
-.dk-usage .uw b{color:var(--tx);font-variant-numeric:tabular-nums}
-.dk-usage .ubar{width:36px}
+.dk-usage .uw b{color:var(--tx);font-variant-numeric:tabular-nums;text-align:right}
+.dk-usage .ubar{width:100%}
 .dk-usage .c{margin-left:auto;color:var(--tx3);display:flex}
 .dk-usage.none{color:var(--tx3)}
 .dk-usage.none .ut{flex:1;min-width:0;line-height:1.35}

@@ -389,15 +389,16 @@ export function usageWhen(iso, now = Date.now()) {
   return `${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}`;
 }
 /**
- * The line under the Desk's chips: each assistant with numbers, its windows short ("5 h", "week") with their bars
- * and percents, wrapping under one another when they do not fit, never cut; a chevron; a tap opens the sheet. Nothing known: "Plan usage: no number yet..." Nothing sent: none.
+ * The line under the Desk's chips: a table of each assistant with numbers, one row per window: its name on its first
+ * row, the window short ("5 h", "week"), its bar and its percent, every bar the same width at the same x, never cut;
+ * a chevron; a tap opens the sheet. Nothing known: "Plan usage: no number yet..." Nothing sent: none.
  */
 export function usageRowHtml(u) {
   if (!u) return '';
   const rows = (u.assistants || []).filter((a) => (a.windows || []).length);
   if (!rows.length) return `<button class="dk-usage none" data-usage-open aria-haspopup="dialog">${GAUGE}<span class="ut">${esc((u.empty && u.empty.line) || 'Plan usage')}</span></button>`;
-  // Each window whole: the ones that do not fit beside the others go under them, in line with the first.
-  const line = (a) => `<span class="ur"><b class="an">${esc(a.name)}</b><span class="uws">${a.windows.map((w) => `<span class="uw"><span class="ul">${esc(w.short)}</span>${ubar(w.percent)}<b>${w.percent}%</b></span>`).join('')}</span></span>`;
+  // One grid for the whole line (app.css): name, window, bar and percent columns shared by every row.
+  const line = (a) => `<span class="ur"><b class="an">${esc(a.name)}</b>${a.windows.map((w) => `<span class="uw"><span class="ul">${esc(w.short)}</span>${ubar(w.percent)}<b>${w.percent}%</b></span>`).join('')}</span>`;
   const aria = rows.map((a) => `${a.name}: ${a.windows.map((w) => `${w.short} ${w.percent}%`).join(', ')}`).join('; ');
   return `<button class="dk-usage" data-usage-open aria-haspopup="dialog" aria-label="${esc(`${u.title || 'Plan usage'}. ${aria}`)}"><span class="urs">${rows.map(line).join('')}</span><span class="c">${CHEV}</span></button>`;
 }

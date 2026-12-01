@@ -17,7 +17,8 @@
 //   a section with nothing in it and a chip at 0 are not drawn, each
 //   appears with its first, Your calls stays, no chip row with every count
 //   at 0; the plan usage line keeps every window whole at 412 and 360, a
-//   model's own week too;
+//   model's own week too, one row per window, every bar the same width at
+//   the same x and every percent ending at the same x;
 // - each chip jumps to its section, its head just under the chips that
 //   stay at the top;
 // - nothing is cut at 412 wide, at 750 (two columns: calls on the left,
@@ -598,8 +599,8 @@ try {
     const shapeInit = () => {
       const ES = window.EventSource;
       window.__shape = 'his';
-      const usage = { title: 'Plan usage', sub: '', tightest: { assistant: 'claude', name: 'Claude Code', short: 'week', label: 'Weekly', percent: 82 }, assistants: [
-        { id: 'claude', name: 'Claude Code', plan: 'Max plan', at: new Date().toISOString(), windows: [{ key: 'seven_day', label: 'Weekly', short: 'week', percent: 82, resetsAt: null }, { key: 'seven_day:Fable', label: 'Weekly, Fable', short: 'week, Fable', percent: 31, resetsAt: null }] },
+      const usage = { title: 'Plan usage', sub: '', tightest: { assistant: 'claude', name: 'Claude Code', short: 'week', label: 'Weekly', percent: 84 }, assistants: [
+        { id: 'claude', name: 'Claude Code', plan: 'Max plan', at: new Date().toISOString(), windows: [{ key: 'seven_day', label: 'Weekly', short: 'week', percent: 84, resetsAt: null }, { key: 'seven_day:Fable', label: 'Weekly, Fable', short: 'week, Fable', percent: 8, resetsAt: null }] },
         { id: 'codex', name: 'Codex', plan: 'Free plan', at: new Date().toISOString(), windows: [{ key: 'w43200', label: '30-day', short: '30 d', percent: 2, resetsAt: null }] }] };
       const shape = (data) => {
         const st = JSON.parse(data);
@@ -652,10 +653,23 @@ try {
       const box = u.querySelector('.urs').getBoundingClientRect();
       const ws = [...u.querySelectorAll('.uw')].map((w) => { const r = w.getBoundingClientRect(), l = w.querySelector('.ul'); const lr = l.getBoundingClientRect(); return { t: w.innerText.replace(/\s+/g, ' ').trim(), l: Math.round(r.left), r: Math.round(r.right), top: Math.round(r.top), b: Math.round(r.bottom), oneLine: lr.height < 24 && l.scrollWidth <= l.clientWidth + 1 }; });
       const over = ws.some((a, i) => ws.some((b, j) => i < j && a.l < b.r && b.l < a.r && a.top < b.b && b.top < a.b));
-      return { W: innerWidth, right: Math.round(u.getBoundingClientRect().right), boxL: Math.round(box.left), boxR: Math.round(box.right), ws, over, rows: [...u.querySelectorAll('.ur')].map((x) => x.innerText.replace(/\s+/g, ' ').trim()) };
+      // The table: each window its own row, its bar and percent where every other row has them.
+      const bars = [...u.querySelectorAll('.ubar')].map((b) => { const r = b.getBoundingClientRect(); return { l: Math.round(r.left * 10) / 10, w: Math.round(r.width * 10) / 10, top: Math.round(r.top) }; });
+      const pcts = [...u.querySelectorAll('.uw > b')].map((b) => Math.round(b.getBoundingClientRect().right * 10) / 10);
+      const labsEnd = [...u.querySelectorAll('.uw .ul')].map((l) => Math.round(l.getBoundingClientRect().right));
+      const names = [...u.querySelectorAll('.an')].map((n) => ({ r: Math.round(n.getBoundingClientRect().right), cut: n.scrollWidth > n.clientWidth + 1 }));
+      return { W: innerWidth, right: Math.round(u.getBoundingClientRect().right), boxL: Math.round(box.left), boxR: Math.round(box.right), ws, over, bars, pcts, labsEnd, names, rows: [...u.querySelectorAll('.ur')].map((x) => x.innerText.replace(/\s+/g, ' ').trim()) };
     });
     const wholeOk = (x) => !!x && x.right <= x.W && !x.over && x.ws.length === 3 && x.ws.every((w) => w.l >= x.boxL - 1 && w.r <= x.boxR + 1 && w.oneLine)
-      && x.ws.map((w) => w.t).join('|') === 'week 82%|week, Fable 31%|30 d 2%' && x.rows[0] === 'Claude Code week 82% week, Fable 31%';
+      && x.ws.map((w) => w.t).join('|') === 'week 84%|week, Fable 8%|30 d 2%' && x.rows[0] === 'Claude Code week 84% week, Fable 8%';
+    // Three windows of three label lengths: three rows, every bar at one left x and one width (at least 36), every
+    // percent ending at one x, every bar after the widest label and after every name, no name cut.
+    const alignedOk = (x) => !!x && x.bars.length === 3 && new Set(x.bars.map((b) => b.top)).size === 3
+      && x.bars.every((b) => Math.abs(b.l - x.bars[0].l) < 0.5 && Math.abs(b.w - x.bars[0].w) < 0.5) && x.bars[0].w >= 36
+      && x.pcts.length === 3 && x.pcts.every((r) => Math.abs(r - x.pcts[0]) < 0.5) && x.pcts[0] <= x.boxR + 1
+      && x.labsEnd.every((r) => r <= x.bars[0].l) && x.names.every((n) => n.r <= x.bars[0].l && !n.cut);
+    // The line alone, close up, as the person sees it.
+    const usageShot = async (pg, name) => { const u = pg.locator('#dk .dk-usage'); const f = path.join(OUT, `${name}.png`); await u.screenshot({ path: f }); pictures.push(f); };
     const { c, p: pz } = await opened(412, 915, '#/desk', shapeInit);
     await pz.evaluate(() => window.scrollTo(0, 0));
     const his = await look(pz);
@@ -664,6 +678,8 @@ try {
       && !his.empties.includes(T('pdesk.noReady')) && !his.zeroHeads.length, JSON.stringify(his));
     const u412 = await usageWhole(pz);
     check('usage_model_window_whole_at_412', wholeOk(u412), JSON.stringify(u412));
+    check('usage_bars_aligned_at_412', alignedOk(u412), JSON.stringify(u412));
+    await usageShot(pz, 'usage-align-412-line');
     await shot(pz, 'zero-412-desk');
     // Where Ready to accept and Being checked were: the end of the calls, then Working.
     await pz.evaluate(() => { const h = document.getElementById('dk-moving'); const s = document.querySelector('#dk .dk-sum'); window.scrollTo(0, h.getBoundingClientRect().top + window.scrollY - (s ? s.getBoundingClientRect().height : 0) - 260); });
@@ -685,6 +701,8 @@ try {
     await p3.evaluate(() => window.scrollTo(0, 0));
     const u360 = await usageWhole(p3);
     check('usage_model_window_whole_at_360', wholeOk(u360), JSON.stringify(u360));
+    check('usage_bars_aligned_at_360', alignedOk(u360), JSON.stringify(u360));
+    await usageShot(p3, 'usage-align-360-line');
     await shot(p3, 'zero-360-desk');
     await c3.close();
   }
