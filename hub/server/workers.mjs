@@ -901,6 +901,11 @@ export async function poll() {
       rec.endedAt = st.endedAt || new Date().toISOString();
       rec.endedBy = st.endedBy || (st.state === 'failed' ? 'failed' : 'closed');
       changed = true;
+      // Its stream told the board the session started (tellBoard); its end is said the same way, so a session whose
+      // worker is gone is never left on the board as one back to the person (its pane closed, its process killed
+      // before its own hook could say so).
+      const sid = rec.session || st.session;
+      if (sid) events.ingest({ at: rec.endedAt, event: 'SessionEnd', session_id: sid, assistant: rec.assistant || 'claude', terminal: 'ravenry', terminal_id: rec.pane, pane: rec.pane, reason: 'its worker ended', source: 'worker' });
       deps.log(`workers: "${rec.title}" in pane ${rec.pane} ended${rec.endedBy === 'closed' ? ', its pane closed' : ''}${st.error ? ` (${st.error})` : ''}`);
     } else if (!up && !rec.endedAt && st && !rec.died && !rec.reviving && !rec.handedOff) {
       // Its runner died (killed, crashed): started again on its session, unless it keeps dying.
@@ -1029,7 +1034,7 @@ async function answerQuestion(cp, params, fail) {
 
 /**
  * A person's answer to a failure call (`act`, one of its own answers): Stop, Wait, Open in terminal (and Open its
- * terminal), Go on at its reset, Try again, Sign in in its terminal, Try cards again, Decline, OK. The card closes
+ * terminal), Go on at its reset, Try again, Open its terminal to sign in, Try cards again, Decline, OK. The card closes
  * with what was chosen; the runner (or the hub, for the untested note) does it.
  */
 async function answerCall(cp, params, fail) {

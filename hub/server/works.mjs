@@ -656,11 +656,21 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
   // first section it sits in, and its rows in each.
   const boardOf = new Map();
   const projOf = new Map();
+  // The sessions by the board's key: a row of Needs you the Desk does not list (a session gone from every terminal,
+  // known only from its events) is not counted either, so every count says what the Desk shows.
+  const byKey = new Map();
+  for (const p of projects || []) for (const s of p.sessions || []) byKey.set(side.sessionKey(p.id, s), s);
+  const listed = (sec, r) => { if (sec.group !== 'you' || (r.mark && r.mark.kind)) return true; const s = byKey.get(r.key); return !s || (s.program ? !s.handed : liveForDesk(s)); };
+  let unlisted = 0;
   for (const sec of sb.sections || []) for (const pr of sec.projects || []) {
+    const rows = pr.rows.filter((r) => listed(sec, r));
+    unlisted += pr.rows.length - rows.length;
+    // A project whose only rows there the Desk does not list is not in that section for the Desk.
+    if (pr.rows.length && !rows.length) continue;
     const e = projOf.get(pr.id) || { group: sec.group, counts: { you: 0, work: 0, wait: 0, idle: 0 } };
-    e.counts[sec.group] += Math.max(pr.rows.length, 1);
+    e.counts[sec.group] += Math.max(rows.length, 1);
     projOf.set(pr.id, e);
-    for (const r of pr.rows) if (!boardOf.has(r.key)) boardOf.set(r.key, sec.group);
+    for (const r of rows) if (!boardOf.has(r.key)) boardOf.set(r.key, sec.group);
   }
   const sessions = [];
   const status = [];
@@ -779,7 +789,9 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
     if (!pr.rows.length) waits.push({ ...base, key: null, surfaceId: null, title: pr.name, work: null });
     for (const r of pr.rows) waits.push({ ...base, key: r.key, surfaceId: r.surfaceId, title: r.name, work: workOf(pr.id, r.surfaceId) });
   }
-  return { sessions, projects: status, waits, counts: { you: 0, work: 0, wait: 0, idle: 0, ...(sb.counts || {}) } };
+  const counts = { you: 0, work: 0, wait: 0, idle: 0, ...(sb.counts || {}) };
+  counts.you = Math.max(0, counts.you - unlisted);
+  return { sessions, projects: status, waits, counts };
 }
 
 // ------------------------------------------------------------ the person's Accept

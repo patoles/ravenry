@@ -22,7 +22,7 @@
 //       its plan's limit is a call with its own reset time; Go on at that
 //       time sends the words that pick it up once it has passed (OpenCode,
 //       which tries again by itself: Let it wait, and it goes on);
-//       signed out, a call: Sign in in its terminal runs its own sign-in in
+//       signed out, a call: Open its terminal to sign in runs its own sign-in in
 //       its pane (claude auth login, codex login, opencode providers login,
 //       agy acp --login), the person signs in there, and it goes back to
 //       cards with their last words sent again;
@@ -65,9 +65,9 @@ const NEWER = { claude: '2.1.400', codex: '0.170.0', opencode: '1.20.0', antigra
 
 {
   check('tested versions: the table names each CLI as measured', TESTED.claude.cli.includes('2.1.332') && TESTED.codex.cli.includes('0.166.0') && TESTED.opencode.cli.includes('1.19.6') && TESTED.antigravity.cli.includes('1.5.20') && TESTED.antigravity.acp === 1 && TESTED.opencode.doc === '1.0.0');
-  const a = compatOf('claude', '2.1.333 (Claude Code)');
+  const a = compatOf('claude', '2.1.334 (Claude Code)');
   const b = compatOf('codex', 'codex-cli 0.166.0');
-  check('a version not in the table runs, untested, newer than the one tried; one in it is tested; none said is unknown', a.status === 'untested' && a.version === '2.1.333' && a.tested === '2.1.332' && a.newer && b.status === 'tested' && compatOf('opencode', null).status === 'unknown', JSON.stringify({ a, b }));
+  check('a version not in the table runs, untested, newer than the one tried; one in it is tested; none said is unknown', a.status === 'untested' && a.version === '2.1.334' && a.tested === '2.1.333' && compatOf('claude', '2.1.333').status === 'tested' && a.newer && b.status === 'tested' && compatOf('opencode', null).status === 'unknown', JSON.stringify({ a, b }));
   check('versions compare part by part', compareVersions('0.166.0', '0.170.0') < 0 && compareVersions('2.1.333', '2.1.332') > 0 && compareVersions('1.5.20', '1.5.20') === 0 && compareVersions('1.10.0', '1.9.9') > 0);
   const cm = JSON.parse(fs.readFileSync(path.join(FIX, 'codex-schema-methods.json'), 'utf8'));
   check('Codex 0.166.0\'s schema (as recorded) offers all the runner needs', codexGaps(cm).length === 0 && cm.ClientRequest.length === 106 && cm.ServerRequest.length === 10 && cm.ServerNotification.length === 85, codexGaps(cm));
@@ -89,7 +89,7 @@ const NEWER = { claude: '2.1.400', codex: '0.170.0', opencode: '1.20.0', antigra
   check('limit: "Claude Code is out of usage", until its reset, its own words, Go on at its reset (blue), Open in terminal, Leave it stopped', l1.lead === 'Claude Code is out of usage' && l1.title === 'Out of Claude Code usage until {reset}' && l1.where === 'Its own words · its 5-hour limit' && l1.options.map((o) => o.act).join() === 'goon,terminal,dismiss' && l1.options[0].label === 'Go on at {reset}' && l1.resetsAt === '2026-12-01T17:30:00Z', JSON.stringify(l1));
   check('limit with no reset said: Try again now; OpenCode trying again by itself: Let it wait', cw({ type: 'limit' }).options[0].act === 'retry' && cw({ type: 'limit', retrying: true, resetsAt: 'x' }, 'opencode').options.map((o) => o.act).join() === 'dismiss,stop,terminal');
   const g1 = cw({ type: 'signin', words: 'Not logged in · Please run /login', command: 'claude auth login' });
-  check('sign-in: "Claude Code is signed out", Sign Claude Code in again, Sign in in its terminal (its own command named), Try again; Ravenry never sees it', g1.lead === 'Claude Code is signed out' && g1.title === 'Sign Claude Code in again' && /Runs claude auth login in its pane/.test(g1.options[0].sub) && g1.options.map((o) => o.act).join() === 'signin,retry' && /never sees it/.test(g1.own.text), JSON.stringify(g1));
+  check('sign-in: "Claude Code is signed out", Sign Claude Code in again, Open its terminal to sign in (its own command named), Try again; Ravenry never sees it', g1.lead === 'Claude Code is signed out' && g1.title === 'Sign Claude Code in again' && /Runs claude auth login in its pane/.test(g1.options[0].sub) && g1.options.map((o) => o.act).join() === 'signin,retry' && /never sees it/.test(g1.own.text), JSON.stringify(g1));
   const f1 = cw({ type: 'fallback', version: '0.170.0', what: 'a request it calls item/tool/requestHumanReview' }, 'codex');
   check('fallback: "Codex moved to its terminal", Codex 0.170.0 changed how it talks to Ravenry, what it did not understand, Open its terminal, Try cards again, OK', f1.lead === 'Codex moved to its terminal' && f1.title === 'Codex 0.170.0 changed how it talks to Ravenry' && f1.options.map((o) => o.act).join() === 'show,cards,dismiss', JSON.stringify(f1));
   const u1 = cw({ type: 'untested', version: '1.6.0', tested: '1.5.20' }, 'antigravity');
@@ -159,6 +159,19 @@ const openCard = (pred, ms = 20000) => until(async () => (await cards()).find((c
 const openCall = (type, not = [], ms = 20000) => openCard((c) => c.kind === 'call' && c.call && c.call.type === type && !not.includes(c.id), ms);
 const answer = (id, body) => post('/api/checkpoints/answer', { id, ...body });
 const idle = (ms = 20000) => until(async () => { const w = await work(); return w && w.stream && w.stream.drive === 'cards' && !w.stream.working ? w : null; }, ms);
+// Nothing of a worker that ended (its pane closed) is still on the board: every row the board's sidebar puts in Needs
+// you for chord-lab is one the Desk lists (a session it shows, or one a card stands for), so no count can say more
+// than the Desk shows (the Mac and the phone count the calls Your calls shows; their checks compare them).
+async function countsAgree() {
+  const st = await B.state();
+  const d = st.desk || {};
+  const listed = new Set((d.sessions || []).map((r) => r.key));
+  const carded = new Set((st.checkpoints || []).filter((c) => c.state === 'open').map((c) => `${c.projectId}/${c.surfaceId}`));
+  const rows = ((((st.sidebar || {}).sections || []).find((x) => x.group === 'you') || { projects: [] }).projects.find((x) => x.id === 'chord-lab') || { rows: [] }).rows;
+  const stale = rows.filter((r) => !listed.has(r.key) && !carded.has(r.key)).map((r) => r.key);
+  const pr = (d.projects || []).find((x) => x.id === 'chord-lab') || {};
+  return { ok: !stale.length && ((pr.counts || {}).you || 0) === rows.length, stale, rows: rows.length, you: (pr.counts || {}).you || 0 };
+}
 const nowIs = (re, ms = 20000) => until(async () => { const w = await work(); return w && w.stream && re.test((w.stream.now || {}).text || '') ? w : null; }, ms);
 
 for (const kind of ['claude', 'codex', 'opencode', 'antigravity']) {
@@ -180,8 +193,11 @@ async function failures(kind) {
   // ---- its version, not tried: said once, quietly
   const un = await openCall('untested');
   const uw = un && un.words && un.words.call;
-  check(`${kind}: ${NAME} ${NEWER[kind]} is a call on the Desk, once: a newer version, the version tried, OK, Run it in its terminal instead`, !!uw && uw.lead === `${NAME} is a newer version` && uw.title === `${NAME} ${NEWER[kind]} runs on cards untested` && uw.command === `${NAME} ${TESTED[kind].cli[0]}` && uw.options.map((o) => o.act).join() === 'dismiss,terminal' && un.workId === w0.id, JSON.stringify(un));
+  check(`${kind}: ${NAME} ${NEWER[kind]} is a call on the Desk, once: a newer version, the version tried, OK, Run it in its terminal instead`, !!uw && uw.lead === `${NAME} is a newer version` && uw.title === `${NAME} ${NEWER[kind]} runs on cards untested` && uw.command === `${NAME} ${TESTED[kind].cli[TESTED[kind].cli.length - 1]}` && uw.options.map((o) => o.act).join() === 'dismiss,terminal' && un.workId === w0.id, JSON.stringify(un));
   check(`${kind}: the untested note is never an alert`, !/alerts?: .*untested/i.test(B.log()) && new RegExp(`a call, untested \\(${NAME} ${NEWER[kind].replace(/\./g, '\\.')}\\)`).test(B.log()), B.log().slice(-600));
+  // The worker before this one ended with its pane closed: nothing of it is still counted.
+  const agree = await until(async () => { const c = await countsAgree(); return c.ok ? c : null; }, 8000);
+  check(`${kind}: no row of a worker that ended stays in Needs you (the board's sidebar lists only what the Desk shows; its counts with it)`, !!agree, JSON.stringify(await countsAgree()));
   const ua = await answer(un && un.id, { act: 'dismiss' });
   check(`${kind}: OK closes it, and the board keeps that it said it`, ua.status === 200 && ua.body.checkpoint.state === 'answered' && ua.body.checkpoint.words.after.head === 'Seen' && JSON.parse(fs.readFileSync(path.join(B.mc, 'workers', 'workers.json'), 'utf8')).told.includes(`${kind}@${NEWER[kind]}`), JSON.stringify(ua));
   const wrong = await answer((await openCall('untested', [], 300)) ? 'x' : 'nothing', { act: 'stop' });
@@ -244,11 +260,11 @@ async function failures(kind) {
   const gc = await openCall('signin');
   const gw = gc && gc.words && gc.words.call;
   const cmd = { claude: 'claude auth login', codex: 'codex login', opencode: 'opencode providers login', antigravity: 'agy acp --login' }[kind];
-  check(`${kind}: signed out is a call: ${NAME} is signed out, its own words, Sign in in its terminal (${cmd}), Try again`, !!gw && gw.lead === `${NAME} is signed out` && gw.title === `Sign ${NAME} in again` && gw.options.map((o) => o.act).join() === 'signin,retry' && gw.options[0].sub.includes(`Runs ${cmd} in its pane`), JSON.stringify(gc));
+  check(`${kind}: signed out is a call: ${NAME} is signed out, its own words, Open its terminal to sign in (${cmd}), Try again`, !!gw && gw.lead === `${NAME} is signed out` && gw.title === `Sign ${NAME} in again` && gw.options.map((o) => o.act).join() === 'signin,retry' && gw.options[0].sub.includes(`Runs ${cmd} in its pane`), JSON.stringify(gc));
   const ga = await answer(gc && gc.id, { act: 'signin' });
   const signing = await until(async () => { const w = await work(); return w && w.stream && w.stream.drive === 'terminal' && w.stream.signingIn ? w : null; }, 15000);
   const loginRan = await until(() => log(kind).find((x) => x.mode === 'login') || null, 10000);
-  check(`${kind}: Sign in in its terminal: its own sign-in runs in its pane (${cmd}), the piece of work says so`, ga.status === 200 && !!signing && !!loginRan && loginRan.argv.join(' ') === cmd.split(' ').slice(1).join(' '), JSON.stringify({ stream: (await work()).stream, login: loginRan, sessions: ((await B.state()).projects.find((x) => x.id === 'chord-lab') || {}).sessions, status: JSON.parse(fs.readFileSync(path.join(B.mc, 'workers', JSON.parse(fs.readFileSync(path.join(B.mc, 'workers', 'workers.json'), 'utf8')).workers.find((x) => x.pane === paneId).id, 'status.json'), 'utf8')) }));
+  check(`${kind}: Open its terminal to sign in: its own sign-in runs in its pane (${cmd}), the piece of work says so`, ga.status === 200 && !!signing && !!loginRan && loginRan.argv.join(' ') === cmd.split(' ').slice(1).join(' '), JSON.stringify({ stream: (await work()).stream, login: loginRan, sessions: ((await B.state()).projects.find((x) => x.id === 'chord-lab') || {}).sessions, status: JSON.parse(fs.readFileSync(path.join(B.mc, 'workers', JSON.parse(fs.readFileSync(path.join(B.mc, 'workers', 'workers.json'), 'utf8')).workers.find((x) => x.pane === paneId).id, 'status.json'), 'utf8')) }));
   // The person signs in there, in its pane (here: what they type at its prompt, through the pane's daemon).
   await until(() => /Enter|Paste the code|Select provider|Waiting for authentication/.test(B.screen(paneId)) || null, 10000);
   const typed = await B.dc.request('pane.send', { pane: paneId, input: [{ text: 'signed in', mode: 'typed' }, { key: 'Enter' }] }).then(() => true, (e) => e.message);

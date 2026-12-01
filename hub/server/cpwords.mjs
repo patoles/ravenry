@@ -246,7 +246,7 @@ const windowWords = (w) => (!w ? null : WINDOW[w] || String(w).replace(/^(\d+) d
  * ("18:30", "tomorrow 09:00").
  *   stuck     a turn with no word for a long time: Stop, Wait, Open in terminal
  *   limit     its plan's limit reached: Go on at its reset, Open in terminal, Leave it stopped
- *   signin    signed out: Sign in in its terminal (its own sign-in), Try again
+ *   signin    signed out: Open its terminal to sign in (its own sign-in), Try again
  *   fallback  its stream changed: it moved to its terminal; Open its terminal, Try cards again, OK
  *   untested  its version was not tried (said once): OK, Run it in its terminal instead
  *   mcp       Codex's MCP form Ravenry cannot show: Answer in its terminal, Decline
@@ -284,7 +284,7 @@ export function callWords(cp) {
     }
     case 'signin': return { ...base, lead: `${name} is signed out`, mark: 'key', title: `Sign ${name} in again`, where: 'Its own words', command: c.words || `${name} is not signed in.`,
       options: [
-        { act: 'signin', label: 'Sign in in its terminal', sub: `Runs ${c.command || 'its own sign-in'} in its pane; it goes on once you are signed in`, mark: 'term', look: 'pri', said: 'Signing in, in its terminal' },
+        { act: 'signin', label: 'Open its terminal to sign in', sub: `Runs ${c.command || 'its own sign-in'} in its pane; it goes on once you are signed in`, mark: 'term', look: 'pri', said: 'Signing in, in its terminal' },
         { act: 'retry', label: 'Try again', sub: 'If you signed in somewhere else', mark: 'loop', look: '', said: 'Trying again' },
       ],
       own: { lead: 'Your login stays yours.', text: `You sign in in ${name}'s own terminal, as always; Ravenry never sees it.` } };

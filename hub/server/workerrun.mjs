@@ -756,7 +756,7 @@ function dismiss(type) {
 }
 
 /**
- * Its own sign-in, in its pane (Sign in in its terminal): the stream process ends, `claude auth login` (`codex
+ * Its own sign-in, in its pane (Open its terminal to sign in): the stream process ends, `claude auth login` (`codex
  * login`, `opencode providers login`, `agy acp --login`) runs with the pane's terminal, the person signs in there
  * as they always do, and once it ends the work goes back to cards on the same session, its last words sent again.
  */
@@ -970,7 +970,7 @@ function onRequest(q) {
   if (op === 'takeover') { if (st.drive !== 'cards') return { ok: false, error: 'Its terminal is open already.' }; takeover(); return { ok: true }; }
   if (op === 'handback') return handback();
   // The Desk's answers to its calls (docs/WORKERS.md section 8): Wait (a quiet turn asked again later), Go on at its
-  // reset, Try again, Sign in in its terminal, a call set aside.
+  // reset, Try again, Open its terminal to sign in, a call set aside.
   if (op === 'wait') { st.stuck = null; quietUntil = Date.now() + stuckMs(); lastEventAt = Date.now(); say('Wait', `You chose to wait. Ravenry asks again if it stays quiet ${Math.round(stuckMs() / 60000) || 1} min more.`, C.dim); write(); return { ok: true }; }
   if (op === 'goon') return scheduleGoOn();
   if (op === 'retry') return retry();
