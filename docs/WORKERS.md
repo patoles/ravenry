@@ -838,6 +838,133 @@ window as a call, the sign-in calls, the stream-changed fallback); Codex's
 MCP form requests; Move to cards for a session started as a TUI; OpenCode's
 other permissions (web fetch, outside its folder) seen live.
 
+## Step 6, as built (2026-12-01)
+
+What step 6 is now, where it differs from the plan above, and why. The
+pictures: every failure call is the permission card A (step 0's pick) with
+its assistant's lead in purple and a mark of its own (a clock, an
+hourglass, a key, a box it left, an i), its answers as the card's rows, the
+first blue, and a note on the purple tint under it.
+
+- **The tested versions** (`hub/server/workercompat.mjs`), measured on this
+  Mac, never a model run for these:
+
+  | Assistant | CLI tried | Its protocol, as it says it |
+  | --- | --- | --- |
+  | Claude Code | 2.1.332 | stream-json; system/init names its session, its version and its capabilities |
+  | Codex | 0.166.0 | app-server; its schema (`codex app-server generate-json-schema`): 106 client requests, 10 server requests, 85 notifications (`hub/tools/fixtures/workers/codex-schema-methods.json`, method names only) |
+  | OpenCode | 1.19.6 | `opencode serve`; GET /doc is OpenAPI 3.1.0, info.version 1.0.0, 162 paths (`fixtures/workers/opencode-doc.json`, paths only), read from a server with scratch config and data |
+  | Antigravity CLI | 1.5.20 | `agy acp`; initialize answers protocolVersion 1 |
+
+  A version not in the table runs on cards and the board says so once,
+  quietly (never an alert): "Claude Code is a newer version",
+  "Claude Code 2.1.400 runs on cards untested", the version tried, OK (kept
+  in workers.json `told`, never said again for that version) and Run it in
+  its terminal instead. This Mac's own Claude Code is 2.1.333 today, so the
+  person meets this note at the first worker until 2.1.333 is tried. A
+  version listed broken (`BROKEN`, none found) starts in its terminal.
+  Where the assistant says what it offers, that is read: Codex on a version
+  not tried has its schema generated once (`--out` in the worker's folder)
+  and checked for the requests and notifications the runner uses; OpenCode's
+  /doc is read at every start for the routes it calls; ACP's protocolVersion
+  at initialize. A gap moves the work to its terminal before anything is
+  sent (below).
+- **Stuck.** A turn with no word from it for 10 min (Claude Code: its
+  stream says a reply only once whole, and a long file written comes as one
+  message after minutes) or 6 min (Codex, OpenCode, Antigravity CLI say
+  their words and thoughts in pieces as they come), with no card open, no
+  limit said and no call running (a command running long is never stuck;
+  OpenCode's server heartbeat never counts as a word): "Claude Code seems
+  stuck", "No word from it for 10 min", the last thing it did (the words it
+  was saying, else its Now line of this turn), Stop the turn, Wait 10 more
+  minutes (asked again if it stays quiet), Open in terminal. Any word from
+  it withdraws the call ("it is moving again").
+- **Its plan's limit**, from its own data, never guessed: Claude Code's
+  rate_limit_event with status rejected (its resetsAt, its rateLimitType)
+  and its message's `error: rate_limit` ("You've hit your session limit ·
+  resets 6:30pm", read in its own code); Codex's turn failed with
+  codexErrorInfo usageLimitExceeded and its rate limits (the window at its
+  limit, its resetsAt); OpenCode's session.status retry with its own action
+  (account_rate_limit) and `next`; Antigravity CLI's error words (its own
+  pattern: RESOURCE_EXHAUSTED, "exhausted your capacity", "reset after
+  2h0m0s"). The call: "Claude Code is out of usage", "Out of Claude Code
+  usage until 18:30" (`{reset}` in the hub's words, said by each client in
+  its own time: today's time, "tomorrow 09:00", a weekday), its own words,
+  Go on at 18:30 (the runner sends "Your usage limit has reset. Go on where
+  you stopped." 30 s after its reset), Open in terminal, Leave it stopped.
+  With no reset said: Try again now. OpenCode tries again by itself: Let it
+  wait, Stop the turn, Open in terminal. Ravenry never switches it to an API
+  key or another plan. Not built: "Hand it to another assistant" (section 8):
+  a fresh worker of another assistant given the hand-off is its own piece of
+  work.
+- **Signed out**, in its own words: Claude Code's `error:
+  authentication_failed` or its own "Not logged in · Please run /login"
+  (measured); Codex's account/read with no account (requiresOpenaiAuth) and
+  a turn failed unauthorized ("Your access token could not be refreshed.
+  Please log out and sign in again."); OpenCode's ProviderAuthError (a 401);
+  ACP's auth_required (-32000, "Authentication required"). The call: "Claude
+  Code is signed out", "Sign Claude Code in again", Sign in in its terminal
+  (its own sign-in run in its pane: `claude auth login`, `codex login`,
+  `opencode providers login`, `agy acp --login`, read in each one's own help
+  and code; the stream process ends first, so the next one reads the new
+  login), Try again (signed in somewhere else: a new process, its last words
+  again). Once its sign-in ends the work is back on cards on the same
+  session and the person's last words go again. The Desk row says "Its own
+  sign-in is open in its terminal." meanwhile. Ravenry never reads, stores
+  or passes a credential: the CLI asks the person in its own terminal.
+- **Its stream changed**: a request the runner does not know (answered with
+  an error, so it never hangs; Codex's and ACP's own known ones it does not
+  serve are only answered), a protocol version it does not speak, a schema
+  or /doc gap, five lines in a row (or twenty in all) that are not its
+  protocol. The work moves to its terminal on the same session (Open in
+  terminal's own flow; Claude Code before its first turn starts its terminal
+  under the same session id), the row says "It moved to its terminal at
+  14:12: a request it calls review_plan_v9. Back to cards once Ravenry is
+  updated.", and the call: "Codex moved to its terminal", "Codex 0.170.0
+  changed how it talks to Ravenry", what Ravenry did not understand, Open its
+  terminal (the Mac opens its pane, the phone its Live screen), Try cards
+  again, OK. Work never stops because of a stream change.
+- **Codex's MCP forms** (mcpServer/elicitation/request): a form whose
+  fields are choices, a yes or no, numbers or words is its question cards,
+  one at a time ("Codex asks", "Its MCP server asks. linear asks through
+  Codex; your answer goes back to it as its form takes it."), its content
+  back as the schema takes it (an option's value, a boolean). Any other (a
+  link to open, a form of its own kind) is a call: the link on the well,
+  Answer in its terminal (the request cancelled, its terminal opened: Codex
+  asks again there when told to go on), Decline (it goes on without it).
+- **Calls on the board**: kind `call`, held by the hub
+  (`workers.troubleOf`, `syncCalls`), its id from the worker, what and when,
+  so a hub restart finds the same card; answered with `act` (one of its own
+  answers, checked by the hub); withdrawn with why when the status no
+  longer asks for it; alerted to the phone (its lead, its words, its reset
+  as this Mac says the time), the untested note never. The phone's alert
+  opens its card on the Desk.
+- **The stand-ins** say each failure as the real CLI does: `fake-stream-
+  claude.mjs` ("hit the limit", "go quiet", "new protocol", "garble",
+  FAKE_STREAM_AUTH and `claude auth login`, FAKE_STREAM_VERSION),
+  `fake-codex-app-server.mjs` (the same, account/read, `codex login`, its
+  schema with FAKE_CODEX_SCHEMA_DROP, "mcp form", "mcp link"),
+  `fake-opencode.mjs` (its retry with `next`, ProviderAuthError, `providers
+  login`, /doc with FAKE_OPENCODE_DOC_DROP, review.asked, its heartbeat),
+  `fake-agy.mjs` (RESOURCE_EXHAUSTED, auth_required and `acp --login`,
+  session/request_review, FAKE_AGY_PROTOCOL).
+- **Tests:** `hub/tools/worker-failure-test.mjs` (the table, the words,
+  the runner alone on each gap, then the board for all four),
+  `apps/phone/tools/worker-failure-web-check.mjs`,
+  `apps/macos/scripts/workercheck.mjs --failures` (`--screen
+  workers-failures`).
+
+Not run live: a real limit, a real signed-out CLI and a real sign-in (the
+person's own logins are never touched; the messages are read in each CLI's
+own code, help and schema, and Claude Code's "Not logged in" was measured
+in step 1), and a CLI version that really changed its stream.
+
+Left for step 7 (the person's go, per assistant): a real week on each
+assistant on cards, then its setting on by default; 2.1.333 (this Mac's
+Claude Code now) and later versions tried and added to the table; Hand it to
+another assistant; Move to cards for a session started as a TUI; OpenCode's
+other permissions (web fetch, outside its folder) seen live.
+
 ## Files
 
 - `hub/server/workerrun.mjs` (new): the runner, one transport module per
