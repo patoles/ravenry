@@ -80,6 +80,8 @@ try {
   browser = await pw.chromium.launch({ headless: true, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: path.join(WORK, 'browser-home'), TMPDIR: os.tmpdir(), LANG: 'en_US.UTF-8' } });
   const open = async (theme) => {
     const c = await browser.newContext({ proxy: phoneProxy(board.standin), viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, colorScheme: theme });
+    // Every card full here, as these checks were written: Seen, still waiting has its own check (seen-web-check.mjs).
+    await c.addInitScript(() => { try { localStorage.setItem('ravenry.seenOff', '1'); } catch { /* none */ } });
     if (theme === 'light') await c.addInitScript(() => { try { localStorage.setItem('mc.theme', '"light"'); } catch { /* none */ } });
     const p = await c.newPage();
     p.on('pageerror', (e) => check(`no_page_error_${theme}`, false, e.message));

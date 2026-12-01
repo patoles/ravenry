@@ -145,6 +145,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     fs.mkdirSync(path.join(WORK, 'browser-home'), { recursive: true });
     browser = await pw.chromium.launch({ headless: true, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: path.join(WORK, 'browser-home'), TMPDIR: os.tmpdir(), LANG: 'en_US.UTF-8' } });
     const c = await browser.newContext({ proxy: phoneProxy(board.standin), viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    // Every card full here, as these checks were written: Seen, still waiting has its own check (seen-web-check.mjs).
+    await c.addInitScript(() => { try { localStorage.setItem('ravenry.seenOff', '1'); } catch { /* none */ } });
     const shot = async (p, name) => { const f = path.join(OUT, name + '.png'); await p.screenshot({ path: f }); pictures.push(f); };
     const p = await c.newPage();
     p.on('pageerror', (e) => check('no_page_error', false, e.message));

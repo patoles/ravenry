@@ -540,7 +540,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const KEY = JSON.parse(fs.readFileSync(path.join(board.hub.home, '.ravenry', 'phone.json'), 'utf8')).key;
     fs.mkdirSync(path.join(WORK, 'browser-home'), { recursive: true });
     browser = await pw.chromium.launch({ headless: true, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: path.join(WORK, 'browser-home'), TMPDIR: os.tmpdir(), LANG: 'en_US.UTF-8' } });
-    const ctx = (w, h) => browser.newContext({ proxy: phoneProxy(board.standin), viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    // Every card full here, as these checks were written: Seen, still waiting has its own check (seen-web-check.mjs).
+    const ctx = (w, h) => browser.newContext({ proxy: phoneProxy(board.standin), viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' }).then(async (c) => { await c.addInitScript(() => { try { localStorage.setItem('ravenry.seenOff', '1'); } catch { /* none */ } }); return c; });
     const shot = async (p, name) => { await p.evaluate(() => { for (const t of document.querySelectorAll('#toast')) t.hidden = true; }); await sleep(200); const f = path.join(OUT, name + '.png'); await p.screenshot({ path: f }); pictures.push(f); };
     await chatChecks({ board, ctx, url: (hash) => `${PH}/?k=${encodeURIComponent(KEY)}${hash}`, check, shot });
   } catch (e) {

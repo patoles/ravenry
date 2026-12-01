@@ -78,7 +78,7 @@ const sameDay = (iso, now) => { const t = ms(iso); if (!Number.isFinite(t)) retu
  * (a question in its chat or a dialog in its tab, the person's draft in its
  * prompt, back to them after its turn), all together the newest first.
  */
-export function deskModel(snap, { sent = {}, now = Date.now() } = {}) {
+export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(), opened = new Set() } = {}) {
   const st = snap || {};
   const projects = st.projects || [];
   const nameOf = (id) => { const p = projects.find((x) => x.id === id); return p ? p.name : id || ''; };
@@ -113,6 +113,16 @@ export function deskModel(snap, { sent = {}, now = Date.now() } = {}) {
   const done = [];
   const live = calls.filter((c) => { const s = sent[c.key]; return !(s && s.mark === c.mark); });
   for (const [key, s] of Object.entries(sent)) if (s && now - (s.at || 0) < 30 * 60000) done.push({ key, ...s });
+  // Seen, still waiting (the seen-cards picture B): a call the person saw and left unanswered (state.deskSeen, kept
+  // by the hub for every client) goes under the new ones, folded, the oldest first; while it is looked at here
+  // (`held`) it stays full where it is, and one opened again (`opened`) stays full in its place among them.
+  const seenBy = (st.deskSeen && typeof st.deskSeen === 'object') ? st.deskSeen : {};
+  for (const c of live) { c.seenMark = seenMark(c); c.seen = seenBy[c.key] === c.seenMark; }
+  const later = live.filter((c) => c.seen && (opened.has(c.key) || !held.has(c.key)));
+  const fresh = live.filter((c) => !later.includes(c));
+  // The oldest first; one with no time last, as the Mac's.
+  later.sort((a, b) => { const x = ms(a.at), y = ms(b.at); return x && y ? x - y : x ? -1 : y ? 1 : 0; });
+  for (const c of later) c.folded = !opened.has(c.key);
   done.sort((a, b) => (b.at || 0) - (a.at || 0));
   const ready = works.filter((w) => w.state === 'ready');
   const accepted = works.filter((w) => w.state === 'accepted' && w.accepted && sameDay(w.accepted.at, now));
@@ -129,7 +139,24 @@ export function deskModel(snap, { sent = {}, now = Date.now() } = {}) {
   const checker = st.checker && (st.checker.on || checking.length) ? st.checker : null;
   // Sent back (docs/CHECKER.md step 5): a failed check back with its worker, one line each.
   const back = works.filter((w) => w.state === 'back');
-  return { calls: live, sent: done, ready, accepted, moving, waits, checking, checker, back, counts: { calls: live.length, accept: ready.length, moving: moving.length, waits: waits.length, checking: checking.length, back: back.length } };
+  return { calls: live, fresh, later, sent: done, ready, accepted, moving, waits, checking, checker, back, counts: { calls: live.length, accept: ready.length, moving: moving.length, waits: waits.length, checking: checking.length, back: back.length } };
+}
+
+/**
+ * What a call says now, as the hub keeps it seen (server/seen.mjs): its own
+ * mark (a checkpoint's id with its question, a gate's step and question, the
+ * time a session's ask began, a check's proof) and its piece of work's
+ * step, so a card that changes (another question of the same worker, a new
+ * step) counts as new again. The Mac's DeskSeen.swift says it the same way.
+ */
+export function seenMark(x) {
+  const step = x.work && x.work.plan && Number.isFinite(x.work.plan.current) ? String(x.work.plan.current) : '';
+  const g = x.type === 'gate' ? x.work.gate || {} : null;
+  const base = x.type === 'cp' ? `${x.cp.id}|${(x.cp.words && x.cp.words.head) || x.cp.title || ''}`
+    : g ? `${g.n == null ? '' : g.n}|${g.question || ''}`
+    : x.row ? String(x.row.since || '')
+    : String(x.mark == null ? '' : x.mark);
+  return `${base}|${step}`;
 }
 
 /** Whether Accept is live: every frozen done-when check proven and no session of it working (the hub refuses it otherwise all the same). */
@@ -310,7 +337,13 @@ export function deskHtml(m, o) {
   const head = (id, words, n, cls) => `<h2 class="dk-h" id="dk-${id}">${esc(words)}<span class="n ${cls}">· ${n}</span></h2>`;
   const left = [head('calls', t('desk.yourCalls'), c.calls, 'you')];
   for (const s of m.sent) left.push(sentLine(s, o));
-  for (const x of m.calls) left.push(callCard(x, o));
+  for (const x of m.fresh || m.calls) left.push(callCard(x, o));
+  // Seen, still waiting (the seen-cards picture B): a rule with their count, then each folded to two lines, the oldest
+  // first; one opened again is its card, full, in its place, a fold button in its band.
+  if ((m.later || []).length) {
+    left.push(`<div class="dk-seen" id="dk-seen"><span>${esc(t('desk.seenWaiting'))} · ${m.later.length}</span><i></i></div>`);
+    for (const x of m.later) left.push(x.folded ? foldedCard(x, o) : callCard(x, { ...o, foldable: true }));
+  }
   if (!m.calls.length && !m.sent.length) left.push(`<p class="dk-empty">${esc(t('desk.noCalls'))}</p>`);
   const right = [head('accept', t('desk.readyToAccept'), c.accept, 'ok')];
   for (const w of m.ready) right.push(readyCard(w, o));
@@ -493,9 +526,12 @@ export function callLead(x, o) {
   const prog = parts.map((p, k) => `<span>${k ? '· ' : ''}${esc(p)}</span>`).join(' ');
   const at = ms(x.at);
   const now = o.now || Date.now();
-  const waited = Number.isFinite(at) ? (now - at < 60000 ? `<span class="w">${esc(t('pdesk.isNew'))}</span>` : `<span class="w old">${esc(t('pdesk.waitingFor', { time: span(x.at, now) }))}</span>`) : '';
+  // Opened again among the seen ones (o.foldable): never "new", how long it has waited.
+  const waited = Number.isFinite(at) ? (now - at < 60000 && !o.foldable ? `<span class="w">${esc(t('pdesk.isNew'))}</span>` : `<span class="w old">${esc(t('pdesk.waitingFor', { time: span(x.at, now) }))}</span>`) : '';
   const bar = w && steps ? `<span class="i-bar" aria-hidden="true">${Array.from({ length: steps }, (_, k) => `<i class="${k + 1 < cur ? 'd' : k + 1 === cur ? 'c' : ''}"></i>`).join('')}</span>` : '';
-  return `<div class="i-lead"><div class="l"><span class="kd${said ? ' perm' : ''}">${mark}${esc(said || t(kw))}</span><span class="i-pg" title="${esc(parts.join(' · '))}">${prog}</span>${waited}</div>${bar}</div>`;
+  // Opened again among the seen ones: a button at the band's end folds it back.
+  const fold = o.foldable ? `<button class="i-fold" data-dk="fold" data-dk-key="${esc(x.key)}" aria-label="${esc(t('desk.foldCall'))}">${CHEV_UP}</button>` : '';
+  return `<div class="i-lead"><div class="l"><span class="kd${said ? ' perm' : ''}">${mark}${esc(said || t(kw))}</span><span class="i-pg" title="${esc(parts.join(' · '))}">${prog}</span>${waited}${fold}</div>${bar}</div>`;
 }
 
 /**
@@ -650,6 +686,55 @@ ${rows([row(`data-dk="draft-send" data-dk-key="${K}"`, t('desk.draftSend'), { ke
   const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}</div>${ttl ? `<div class="dk-ttl">${esc(ttl)}</div>` : ''}</div></div>`;
   const footer = foot && foot !== '<span></span>' ? `<div class="dk-foot${own ? ' own' : ''}">${foot}</div>` : '';
   return `<article class="dk-card" data-dk-card="${K}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${callLead(x, o)}<div class="i-in">${head}${body}${say}${footer}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div></article>`;
+}
+
+const CHEV_UP = '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l5-5 5 5"/></svg>';
+const CHEV_DOWN = '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg>';
+
+/** What a call asks, in one line: its question, the command's why, what a session asked, a check to prove. */
+export function callQuestion(x, t) {
+  if (x.type === 'cp') {
+    const cp = x.cp;
+    const w = cp.words || {};
+    if (cp.kind === 'call') return (w.call && w.call.title) || w.head || cp.title || '';
+    if (cp.kind === 'approve') return cp.why || w.head || cp.title || '';
+    return w.head || cp.title || '';
+  }
+  if (x.type === 'gate') return x.work.gate.question || '';
+  if (x.type === 'hand') return x.ask || x.text || '';
+  if (x.type === 'sentback') return x.rounds === 1 ? t('desk.backCallOne', { text: x.text }) : t('desk.backCall', { n: x.rounds, text: x.text });
+  const r = x.row || {};
+  if (x.type === 'calls') return r.question || r.waitsWith || t('desk.choiceOpen');
+  if (x.type === 'draft') return r.draft || t('pdesk.draftInPrompt');
+  const said = String(r.recap || r.reply || '').replace(/[#*_`>|-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return said || x.title || '';
+}
+
+/**
+ * A call seen and left unanswered, folded (the seen-cards picture B): its own
+ * band's words over its whole question in bold, cut only at the line's end
+ * (the kind in its colour with its mark, its project, how long it has
+ * waited); a pick keeps a strip of its pictures, the recommended one's
+ * letter blue; a chevron down. A tap opens it again in place, full.
+ */
+export function foldedCard(x, o) {
+  const { t } = o;
+  const [kw, mark, said] = kindOf(x);
+  const kind = said || t(kw);
+  const q = callQuestion(x, t);
+  const at = ms(x.at);
+  const now = o.now || Date.now();
+  // Seen already, so never "new": how long it has waited, a minute at the least.
+  const waited = Number.isFinite(at) ? t('pdesk.waitingFor', { time: span(x.at, now) }) : '';
+  let strip = '';
+  if (x.type === 'cp' && x.cp.kind === 'pick') {
+    const cp = x.cp;
+    const names = (cp.words || {}).variants || [];
+    const rec = recOf(cp.words || {});
+    strip = `<span class="fd-s" aria-hidden="true">${(cp.variants || []).map((v, k) => `<span class="fd-t"><img src="/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}" alt="" loading="lazy"><b${k === rec ? ' class="rk"' : ''}>${esc((names[k] && names[k].letter) || letterOf(k))}</b></span>`).join('')}</span>`;
+  }
+  const words = [kind, x.projectName, waited, q].filter(Boolean).join(', ');
+  return `<article class="dk-card dk-fold" data-dk-card="${esc(x.key)}" data-dk-folded="1"><button class="fd" data-dk="unfold" data-dk-key="${esc(x.key)}" aria-label="${esc(t('desk.openFolded', { what: words }))}"><span class="fd-l"><span class="kd${said ? ' perm' : ''}">${mark}${esc(kind)}</span><span class="fd-p"><span class="fd-d">·</span>${esc(x.projectName)}</span>${waited ? `<span class="fd-w">${esc(waited)}</span>` : ''}</span><span class="fd-q">${esc(q)}</span>${strip}<span class="fd-c">${CHEV_DOWN}</span></button></article>`;
 }
 
 /** "Claude Code, Opus 5.5": the assistant of a worker's request and its model, as the piece of work names it. */

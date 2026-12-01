@@ -1649,6 +1649,31 @@ body.iph-on{overflow:hidden}
 .dk-sent .x .t2{color:var(--tx2)}
 .dk-sent .x div{color:var(--tx2);font-size:13px;margin-top:1px}
 .dk-sent .dk-lk{display:inline;min-height:0;font-size:13px}
+/* Seen, still waiting (the seen-cards picture B): a rule with their count under the new calls, then each call seen
+   and left unanswered folded to two lines: its band's words (the kind in its colour with its mark, its project, how
+   long it has waited) over its whole question in bold, cut only at the line's end; a pick's pictures as a small strip,
+   the recommended letter blue; a chevron down. Opened again: its card, a fold button at its band's end. */
+.dk-seen{display:flex;align-items:center;gap:10px;margin:10px 4px 0;font-size:14px;font-weight:600;color:var(--tx2);white-space:nowrap}
+.dk-seen i{flex:1;height:1px;background:var(--sep)}
+.dk-fold .fd{all:unset;box-sizing:border-box;position:relative;display:flex;flex-direction:column;gap:3px;width:100%;min-width:0;padding:9px 36px 10px 14px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.dk-fold .fd:active{background:var(--sel)}
+.dk-fold .fd:focus-visible{outline:2px solid var(--work);outline-offset:-2px;border-radius:16px}
+.dk-fold .fd-l{display:flex;align-items:center;gap:5px;min-width:0;font-size:13px;line-height:17px;font-weight:700;color:var(--tx)}
+.dk-fold .fd-l .kd{display:inline-flex;align-items:center;gap:5px;color:var(--you);white-space:nowrap;flex:none}
+.dk-fold .fd-l .kd.perm{color:var(--wait)}
+.dk-fold .fd-p{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-fold .fd-d{color:var(--tx2);margin-right:5px}
+.dk-fold .fd-w{margin-left:auto;padding-left:8px;white-space:nowrap;flex:none}
+.dk-fold .fd-q{display:block;min-width:0;font-size:16.5px;line-height:22px;font-weight:700;letter-spacing:-.01em;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dk-fold .fd-s{display:flex;gap:7px;margin-top:5px;min-width:0;overflow:hidden}
+.dk-fold .fd-t{position:relative;flex:none;width:66px;height:44px;border-radius:6px;overflow:hidden;background:var(--card2);box-shadow:inset 0 0 0 1px var(--sep)}
+.dk-fold .fd-t img{display:block;width:100%;height:100%;object-fit:cover}
+.dk-fold .fd-t b{position:absolute;left:3px;top:3px;min-width:15px;height:15px;padding:0 2px;box-sizing:border-box;border-radius:4px;background:#3A2A12;color:var(--you);font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.mc.light .dk-fold .fd-t b{background:#FBEBD3}
+.dk-fold .fd-t b.rk{background:var(--work);color:#fff}
+.dk-fold .fd-c{position:absolute;right:11px;top:50%;margin-top:-9px;color:var(--tx2);display:flex}
+.dk-card .i-lead .l .i-fold{all:unset;box-sizing:border-box;flex:none;width:26px;height:26px;margin:-5px -4px -5px 2px;border-radius:8px;background:var(--card2);color:var(--tx);display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.dk-card .i-lead .l .i-fold:active{background:var(--sel)}
 /* A session's chat, as on the Mac (DESK-010): the person's words on the right in their tint, the session's on the left in grey. */
 .dk-chat{display:flex;flex-direction:column;min-width:0}
 .ch-hw{display:flex;align-items:center;gap:10px;padding:10px 14px;flex-wrap:wrap}

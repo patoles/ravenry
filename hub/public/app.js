@@ -3110,9 +3110,13 @@ const dk = {
   talk: null,        // Talk shown (public/talk-view.js): { tab: 'out'|'talk', hit (the reply an item jumped to), more (the item whose ⋯ is open), editing, sheet: null|'model'|'end', fresh }
   confirm: new Set(), // a card's confirm open: 'rollback:<work>' (Roll back), 'wt-remove:<work>' (Remove its worktree)
   editing: new Set(), // a worker's request whose command is being edited (Edit, then allow): the call's key
+  held: new Set(),    // calls seen here and looked at still (deskSeenWatch): full where they are until left
+  opened: new Set(),  // calls seen before, opened again here: full among the seen ones until left or folded
+  seenSent: {},       // a call's key -> the mark told to the hub as seen from here
+  where: '',          // what the Desk shows ('list', 'one:<key>', else another page): a change leaves every call looked at
 };
 const deskOpts = () => ({ t: S, now: Date.now(), inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, photos: dk.photos, confirm: dk.confirm, editing: dk.editing, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
-const deskNow = () => deskModel(ui.snap, { sent: dk.sent });
+const deskNow = () => deskModel(ui.snap, { sent: dk.sent, held: dk.held, opened: dk.opened });
 function deskCalls() { return ui.snap ? deskNow().counts.calls : 0; }
 
 function renderDesk() {
@@ -3126,6 +3130,8 @@ function renderDesk() {
   $('#dk-tr').hidden = !dk.trace;
   $('#dk-ls').hidden = !dk.live;
   $('#dk-tk').hidden = !dk.talk;
+  // Another page over the Desk (a chat, Trace, a proof, Talk): every call looked at is left.
+  if (dk.proof || dk.talk || dk.live || dk.trace || dk.chat) deskWhere('');
   if (dk.proof) { renderDeskProof(); return; }
   if (dk.talk) { renderDeskTalk(); return; }
   if (dk.live) { renderDeskLive(); return; }
@@ -3153,19 +3159,132 @@ function renderDesk() {
     const st = oneStep(m, dk.one, dk.sent);
     dk.one = { key: st.key, walk: st.walk, note: st.note, i: st.i };
     if (st.moved || was !== st.key) moved = true;
+    deskWhere(`one:${dk.one.key || ''}`);
     setHtml('dk', oneHtml(m, dk.one, deskOpts()));
     deskGrow();
+    deskSeenWatch();
     // The bar is drawn before the Desk (render): its counter and arrow again, for the call now shown.
     renderPhoneNav();
     if (moved) window.scrollTo(0, 0);
     return;
   }
+  if (deskWhere('list')) { renderDesk(); return; }
   const o = deskOpts();
   setHtml('dk', deskHtml(m, { ...o, usageRow: usageRowHtml(ui.snap.usage), talkRow: talkRowHtml(ui.snap.talk, o) }));
   renderUsageSheet();
   deskGrow();
+  deskSeenWatch();
   if (moved) renderPhoneNav();
 }
+
+// ---- Seen, still waiting (the seen-cards picture B; server/seen.mjs). A call
+// counts as seen once most of its card (60% of it, or of the screen for a
+// card taller than the screen) has been on the screen for 2 s, or at once
+// when the person touches it or types in it (its pictures, its box, its
+// head). It is told to the hub with its mark (desk-view.js seenMark), so the
+// Mac and every other client fold it too; here it stays full where it is
+// while it is looked at (dk.held). Left without an answer (scrolled out of
+// sight, another page opened, the app closed or put away), it folds under
+// "Seen, still waiting". One opened again (a tap on its folded row) is full
+// in its place until it is left the same way or folded with its band's
+// chevron. A call answered goes as it always did.
+const SEEN_MS = 2000;
+const SEEN_MOST = 0.6;
+// A check of something else on the Desk (apps/phone/tools/desk-web-check.mjs) keeps every card full: no look is watched.
+const SEEN_OFF = (() => { try { return localStorage.getItem('ravenry.seenOff') === '1'; } catch { return false; } })();
+const seenWatch = { io: null, timers: new Map(), els: new Map() };
+// What the Desk shows now: true when it changed and calls looked at were left (their cards fold at the next draw).
+function deskWhere(w) {
+  if (dk.where === w) return false;
+  dk.where = w;
+  for (const t of seenWatch.timers.values()) clearTimeout(t);
+  seenWatch.timers.clear();
+  const had = dk.held.size + dk.opened.size;
+  dk.held.clear();
+  dk.opened.clear();
+  return had > 0;
+}
+// A call seen here: told to the hub (once per mark), and held full while it is looked at.
+function deskSeenNow(key) {
+  if (SEEN_OFF) return;
+  const c = deskCall(key);
+  if (!c || !c.seenMark) return;
+  dk.held.add(key);
+  if (c.seen || dk.seenSent[key] === c.seenMark) return;
+  dk.seenSent[key] = c.seenMark;
+  post('/api/desk/seen', { key, mark: c.seenMark, device: window.ravenryApp ? 'phone' : 'browser' }).catch(() => { if (dk.seenSent[key] === c.seenMark) delete dk.seenSent[key]; });
+}
+// A call left (out of sight, or folded by hand): its card folds, the cards in sight staying where they are on the screen.
+function deskRefold(left = new Set()) {
+  const top = (() => { const s = document.querySelector('#dk .dk-sum'); return s ? s.getBoundingClientRect().bottom : 0; })();
+  const anchor = [...document.querySelectorAll('#dk [data-dk-card]')].find((el) => { const r = el.getBoundingClientRect(); return !left.has(el.dataset.dkCard) && r.bottom > top + 1 && r.top < window.innerHeight; });
+  const key = anchor && anchor.dataset.dkCard;
+  const y = anchor ? anchor.getBoundingClientRect().top : 0;
+  dk.stale = false;
+  render();
+  if (!key) return;
+  const b = document.querySelector(`#dk [data-dk-card="${CSS.escape(key)}"]`);
+  if (b) window.scrollBy(0, b.getBoundingClientRect().top - y);
+}
+// A folded call tapped: open again, full, in its place.
+function deskUnfold(key) {
+  dk.opened.add(key);
+  dk.held.add(key);
+  render();
+}
+// Each full card on the Desk watched for the person's eyes: 2 s mostly in sight is seen; out of sight once seen is left.
+function deskSeenWatch() {
+  if (SEEN_OFF || !('IntersectionObserver' in window)) return;
+  // What covers the page's edges (the count chips held at the top, the bottom bar): a card under them is out of sight.
+  const sum = document.querySelector('#dk .dk-sum');
+  const nav = document.getElementById('bnav');
+  const over = Math.max(0, Math.round(sum ? sum.getBoundingClientRect().height : 0));
+  const under = Math.max(0, Math.round(nav && nav.offsetParent ? window.innerHeight - nav.getBoundingClientRect().top : 0));
+  const margin = `-${over}px 0px -${under}px 0px`;
+  if (seenWatch.io && seenWatch.margin !== margin) { seenWatch.io.disconnect(); seenWatch.io = null; }
+  seenWatch.margin = margin;
+  if (!seenWatch.io) {
+    seenWatch.io = new IntersectionObserver((entries) => {
+      const left = new Set();
+      for (const e of entries) {
+        const key = e.target.dataset.dkCard;
+        if (!key) continue;
+        const shown = e.intersectionRect.height;
+        const most = shown > 0 && shown >= SEEN_MOST * Math.min(e.boundingClientRect.height, e.rootBounds ? e.rootBounds.height : window.innerHeight);
+        if (!e.isIntersecting || shown <= 0) {
+          clearTimeout(seenWatch.timers.get(key)); seenWatch.timers.delete(key);
+          if (dk.held.has(key) || dk.opened.has(key)) { dk.held.delete(key); dk.opened.delete(key); left.add(key); }
+          continue;
+        }
+        if (most && !dk.held.has(key) && !seenWatch.timers.has(key) && !document.hidden) {
+          seenWatch.timers.set(key, setTimeout(() => { seenWatch.timers.delete(key); if (!document.hidden && document.querySelector(`#dk .dk-card[data-dk-card="${CSS.escape(key)}"]:not(.dk-fold)`)) deskSeenNow(key); }, SEEN_MS));
+        } else if (!most && seenWatch.timers.has(key)) { clearTimeout(seenWatch.timers.get(key)); seenWatch.timers.delete(key); }
+      }
+      // Left while the person reads on (a field typed in holds every draw): folded at the next draw.
+      if (left.size && dk.where === 'list') deskRefold(left);
+    }, { rootMargin: margin, threshold: [0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] });
+  }
+  // The cards drawn now (a draw makes new elements): watched afresh, a dwell under way kept by its key.
+  seenWatch.io.disconnect();
+  const keys = new Set();
+  for (const el of document.querySelectorAll('#dk .dk-card[data-dk-card]:not(.dk-fold)')) { keys.add(el.dataset.dkCard); seenWatch.io.observe(el); }
+  for (const [k, t] of seenWatch.timers) if (!keys.has(k)) { clearTimeout(t); seenWatch.timers.delete(k); }
+}
+// Touched or typed in: seen at once.
+for (const ev of ['pointerdown', 'focusin']) {
+  document.addEventListener(ev, (e) => {
+    const card = e.target && e.target.closest && e.target.closest('#dk .dk-card[data-dk-card]:not(.dk-fold)');
+    if (card) deskSeenNow(card.dataset.dkCard);
+  }, true);
+}
+// The app put away or closed: every call looked at is left, folded when the person is back.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  const was = dk.where;
+  const left = deskWhere('');
+  dk.where = was;
+  if (left && ui.snap && ui.view === 'desk') { dk.stale = false; render(); }
+});
 
 // The call alone: the next of the walk (round to the first), its place at the top.
 function deskOneNext() {
@@ -3264,6 +3383,8 @@ function deskAct(a) {
   const key = a.dataset.dkKey;
   if (k === 'compare') { if (window.ravenryApp) window.ravenryApp.openCheckpoint(a.dataset.dkCp); return; }
   if (k === 'one-next') { deskOneNext(); return; }
+  if (k === 'unfold') { deskUnfold(key); return; }
+  if (k === 'fold') { dk.opened.delete(key); dk.held.delete(key); deskRefold(); return; }
   if (k === 'one-desk') { closeDeskOne(); return; }
   if (k === 'chat') { openDeskChat(key, { last: a.dataset.dkLast === '1' }); return; }
   if (k === 'live') { openDeskLive(key); return; }
@@ -6945,6 +7066,7 @@ function render() {
   else if (ui.view.startsWith('page/')) renderPageView();
   else if (ui.view === 'pages') renderPagesList();
   else if (ui.view === 'search') renderSearch();
+  if (ui.view !== 'desk') deskWhere('');
   else if (ui.view === 'desk') { renderDesk(); deskChatTick(); deskTraceTick(); deskLiveTick(); }
   else if (ui.view === 'plan') renderPlanPage();
   else renderSheet();

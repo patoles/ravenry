@@ -231,6 +231,8 @@ try {
   // in it and the pages say them back in it. Chromium takes the system's zone otherwise, never TZ.
   const ctx = async (w, h, more = {}) => {
     const c = await browser.newContext({ proxy: phoneProxy(board.standin), viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark', timezoneId: ZONE, ...more });
+    // Every card full here, as these checks were written: Seen, still waiting has its own check (seen-web-check.mjs).
+    await c.addInitScript(() => { try { localStorage.setItem('ravenry.seenOff', '1'); } catch { /* none */ } });
     await c.addInitScript(OBJ_WATCH);
     c.on('console', (m) => { const x = m.text(); if (/^ravenry-check: \[object Object\]|^ravenry: an object where words go/.test(x) && !objSeen.includes(x)) objSeen.push(x); });
     return c;
