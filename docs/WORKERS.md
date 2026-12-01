@@ -851,7 +851,7 @@ first blue, and a note on the purple tint under it.
 
   | Assistant | CLI tried | Its protocol, as it says it |
   | --- | --- | --- |
-  | Claude Code | 2.1.332 | stream-json; system/init names its session, its version and its capabilities |
+  | Claude Code | 2.1.332, 2.1.333 | stream-json; system/init names its session, its version and its capabilities |
   | Codex | 0.166.0 | app-server; its schema (`codex app-server generate-json-schema`): 106 client requests, 10 server requests, 85 notifications (`hub/tools/fixtures/workers/codex-schema-methods.json`, method names only) |
   | OpenCode | 1.19.6 | `opencode serve`; GET /doc is OpenAPI 3.1.0, info.version 1.0.0, 162 paths (`fixtures/workers/opencode-doc.json`, paths only), read from a server with scratch config and data |
   | Antigravity CLI | 1.5.20 | `agy acp`; initialize answers protocolVersion 1 |
@@ -860,8 +860,17 @@ first blue, and a note on the purple tint under it.
   quietly (never an alert): "Claude Code is a newer version",
   "Claude Code 2.1.400 runs on cards untested", the version tried, OK (kept
   in workers.json `told`, never said again for that version) and Run it in
-  its terminal instead. This Mac's own Claude Code is 2.1.333 today, so the
-  person meets this note at the first worker until 2.1.333 is tried. A
+  its terminal instead. 2.1.333 (this Mac's own Claude Code on 2026-12-01)
+  was tried live the step 1 way, through Ravenry's runner outside any
+  board: the person's own `claude` on their own login, on haiku, with only
+  Ravenry's events hook and that writing to a scratch folder (`--setting-
+  sources local`, `--settings`): its system/init (its session, 2.1.333, its
+  capabilities with interrupt_send_now_v1), a Bash permission request
+  allowed once and run, words steered into a running `sleep` (read in the
+  same turn), Stop (its interrupt, the process kept), `--resume` with the
+  earlier turns in context, its hooks firing in print mode, no line that is
+  not JSON. It is in the table, so the person does not meet the note for
+  it. A
   version listed broken (`BROKEN`, none found) starts in its terminal.
   Where the assistant says what it offers, that is read: Codex on a version
   not tried has its schema generated once (`--out` in the worker's folder)
@@ -903,7 +912,7 @@ first blue, and a note on the purple tint under it.
   a turn failed unauthorized ("Your access token could not be refreshed.
   Please log out and sign in again."); OpenCode's ProviderAuthError (a 401);
   ACP's auth_required (-32000, "Authentication required"). The call: "Claude
-  Code is signed out", "Sign Claude Code in again", Sign in in its terminal
+  Code is signed out", "Sign Claude Code in again", Open its terminal to sign in
   (its own sign-in run in its pane: `claude auth login`, `codex login`,
   `opencode providers login`, `agy acp --login`, read in each one's own help
   and code; the stream process ends first, so the next one reads the new
@@ -932,6 +941,16 @@ first blue, and a note on the purple tint under it.
   link to open, a form of its own kind) is a call: the link on the well,
   Answer in its terminal (the request cancelled, its terminal opened: Codex
   asks again there when told to go on), Decline (it goes on without it).
+- **Counts**: a worker whose pane was closed tells the board its session
+  ended (`SessionEnd`, as its start was told), so it is never left on the
+  board as a session back to the person (a killed process cannot say so
+  itself); the Desk counts only the rows it lists; and the Mac's projects
+  column, its header and the Desk's row in its sidebar count the calls Your
+  calls shows (a session with two cards is two calls), as the phone's badge
+  and chips already did.
+- **The card's band** at 412 (and a narrow Mac window): beside a long lead,
+  the step and the proofs give way whole from the right ("· 0 of 1
+  proven", then "Step 1 of 2"), never cut inside.
 - **Calls on the board**: kind `call`, held by the hub
   (`workers.troubleOf`, `syncCalls`), its id from the worker, what and when,
   so a hub restart finds the same card; answered with `act` (one of its own
@@ -960,8 +979,8 @@ own code, help and schema, and Claude Code's "Not logged in" was measured
 in step 1), and a CLI version that really changed its stream.
 
 Left for step 7 (the person's go, per assistant): a real week on each
-assistant on cards, then its setting on by default; 2.1.333 (this Mac's
-Claude Code now) and later versions tried and added to the table; Hand it to
+assistant on cards, then its setting on by default; later versions tried and
+added to the table, as 2.1.333 was; Hand it to
 another assistant; Move to cards for a session started as a TUI; OpenCode's
 other permissions (web fetch, outside its folder) seen live.
 
