@@ -111,6 +111,13 @@ final class DeskChat: NSObject {
     private(set) var stepLines: [String: DeskPress] = [:]
     private(set) var traceLinks: [String: RButton] = [:]
     private(set) var thumbs: [String: DeskThumb] = [:]
+    /// The machine the session runs on, nil on this Mac (the hub's page says it, docs/REMOTE.md).
+    private(set) var machine: String?
+    /// The files a reply carries (a session on another machine): their cards and Open and Download, by "<item>:<n>".
+    private(set) var fileCards: [String: Box] = [:]
+    private(set) var fileOpen: [String: RButton] = [:]
+    private(set) var fileSave: [String: RButton] = [:]
+    private(set) var fileSub: [String: NSTextField] = [:]
     private(set) var earlierLink: RButton?
     private(set) var log: [String] = []
     private(set) var reads: [String] = []
@@ -240,6 +247,7 @@ final class DeskChat: NSObject {
         oldest = p["before"] as? String
         reachedStart = oldest == nil
         began = p["began"] as? String ?? began
+        machine = (p["machine"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? machine
         loaded = true
         error = nil
     }
@@ -531,6 +539,7 @@ final class DeskChat: NSObject {
     /// A tail read joined to what is shown: the items from before where it starts kept, its own after them.
     private func take(tail its: [[String: Any]], _ j: [String: Any]) {
         if let s = j["began"] as? String { began = s }
+        if let m = j["machine"] as? String, !m.isEmpty { machine = m }
         if j["reset"] as? Bool == true {
             items = its
             oldest = j["before"] as? String
@@ -839,6 +848,10 @@ final class DeskChat: NSObject {
             if cmd != nil { w.font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular) }
             inside.append(w)
         }
+        // Sent to a session on another machine: his pictures and files went there, beside its work (the files picture A).
+        if let m = machine, !files.isEmpty, !pend {
+            inside.append(hstack([Icon("check", "tx3", size: 11), DK.small(t("desk.sentToMachine", ["machine": m]), "tx3", 11.5)], spacing: 5))
+        }
         let b = bubble(DeskChat.loose(inside, spacing: 7), his: true)
         b.setContentHuggingPriority(.required, for: .horizontal)
         b.widthAnchor.constraint(lessThanOrEqualToConstant: youMax).isActive = true
@@ -1031,8 +1044,102 @@ final class DeskChat: NSObject {
         b.setAccessibilityElement(true)
         b.setAccessibilityLabel("\(t("desk.chatThem")): \(doc.text.string)")
         bubbles[id] = b
-        return vstack([head(his: false, at: it["at"] as? String), vstack([b], insets: NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 28))], spacing: 4)
+        // The files it made on its machine (docs/REMOTE.md, the files picture A): under the reply, a picture drawn, any
+        // file with Open and Download.
+        let files = (it["files"] as? [[String: Any]] ?? []).enumerated().map { n, f in fileCard("\(id):\(n)", f) }
+        return vstack([head(his: false, at: it["at"] as? String), vstack([b] + files, spacing: 8, insets: NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 28))], spacing: 4)
     }
+
+    /// The widest a reply's file card is drawn.
+    private var fileMax: CGFloat { min(width - 28, 560) }
+
+    /// A file a reply made there: a picture drawn whole with its name, size and machine under it, Open (shown larger
+    /// over the Desk) and Download; any other file its kind's mark, name, size and machine, Open (its own app) and
+    /// Download (to Downloads). The bytes come through the hub (GET /api/desk/file), fetched there by its daemon.
+    private func fileCard(_ k: String, _ f: [String: Any]) -> NSView {
+        let name = f["name"] as? String ?? ""
+        let url = f["url"] as? String ?? ""
+        let picture = f["picture"] as? Bool == true
+        let m = f["machine"] as? String ?? machine ?? ""
+        let size = (f["size"] as? NSNumber).map { ByteCountFormatter.string(fromByteCount: $0.int64Value, countStyle: .file) }
+        let sub = label([size, m.isEmpty ? nil : t("desk.fileOnMachine", ["machine": m])].compactMap { $0 }.joined(separator: " \u{00B7} "), Fonts.pt(12), "tx3")
+        fileSub[k] = sub
+        let nameL = label(name, Fonts.pt(13.5, .semibold), "tx")
+        nameL.lineBreakMode = .byTruncatingMiddle
+        nameL.toolTip = f["short"] as? String ?? name
+        let open = RButton(t("desk.fileOpen"), .normal, small: true) { [weak self] in self?.openFile(k, url: url, name: name, picture: picture) }
+        open.lead = "act-window"
+        open.setAccessibilityLabel(t("desk.fileOpenA11y", ["name": name]))
+        let save = RButton(t("desk.fileDownload"), .ghost, small: true) { [weak self] in self?.saveFile(k, url: url, name: name) }
+        save.lead = "download"
+        save.setAccessibilityLabel(t("desk.fileDownloadA11y", ["name": name]))
+        // Their words whole: the name gives way, never a button.
+        for b in [open, save] { b.setContentCompressionResistancePriority(.required, for: .horizontal); b.setContentHuggingPriority(.required, for: .horizontal) }
+        // Its name and what it is keep their width while the card has the room (cut before the buttons, never before the spring).
+        nameL.setContentCompressionResistancePriority(.init(690), for: .horizontal)
+        sub.setContentCompressionResistancePriority(.init(700), for: .horizontal)
+        fileOpen[k] = open
+        fileSave[k] = save
+        let words = vstack([nameL, sub], spacing: 2)
+        let card: Box
+        if picture {
+            // The card's whole width, its height from the picture's shape (at most 380).
+            let th = DeskThumb(height: 380, maxWidth: fileMax - 4, ring: "sep", ringWidth: 0)
+            th.setAccessibilityLabel(t("desk.chatPicture", ["name": name]))
+            th.toolTip = t("desk.chatShowLarger")
+            thumbs[k] = th
+            th.onPress = { [weak self] in self?.openFile(k, url: url, name: name, picture: true) }
+            if let hub, let img = hub.picture(url, side: 900, { [weak self, weak th] img in
+                guard let th else { return }
+                if let img { th.image = img } else { th.failed = true }
+                self?.view.keep()
+            }) { th.image = img }
+            reads.append(url)
+            let foot = hstack([words, spring(), open, save], spacing: 8, insets: NSEdgeInsets(top: 8, left: 12, bottom: 10, right: 10))
+            card = boxed(vstack([th, foot], spacing: 0), fill: "card2", ring: "sep", radius: 12, insets: NSEdgeInsetsZero)
+            card.layer?.masksToBounds = true
+        } else {
+            let ext = RemoteFiles.badge(name)
+            let badge = boxed(fixedLabel(ext, Fonts.pt(10.5, .bold), ext == "PDF" ? "bad" : "tx2"), fill: "card", radius: 7, insets: NSEdgeInsets(top: 11, left: 8, bottom: 11, right: 8))
+            card = boxed(hstack([badge, words, spring(), open, save], spacing: 10), fill: "card2", ring: "sep", radius: 12, insets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10))
+        }
+        card.ringWidth = 1
+        card.widthAnchor.constraint(lessThanOrEqualToConstant: fileMax).isActive = true
+        card.setAccessibilityElement(true)
+        card.setAccessibilityRole(.group)
+        card.setAccessibilityLabel([name, sub.stringValue].joined(separator: ", "))
+        fileCards[k] = card
+        return card
+    }
+
+    /// Open: a picture shown larger over the Desk (its whole copy); any other file read through the hub into a folder
+    /// of this Mac's temporary files and opened in its own app (RemoteFiles.swift).
+    func openFile(_ k: String, url: String, name: String, picture: Bool) {
+        log.append("open file \(k)")
+        if picture, let th = thumbs[k], let img = th.image { onPicture?(img, url); return }
+        RemoteFiles.open(hub, url: url, name: name) { [weak self] p in if let p { self?.log.append("opened \(p)") } else { self?.noFile(k) } }
+    }
+
+    /// Download: the file read through the hub and saved in Downloads (a name taken there gets " 2"); the button says
+    /// it was saved for a moment.
+    func saveFile(_ k: String, url: String, name: String) {
+        log.append("download file \(k)")
+        RemoteFiles.save(hub, url: url, name: name) { [weak self] p in
+            guard let self else { return }
+            guard let p else { self.noFile(k); return }
+            self.log.append("saved \(p)")
+            guard let b = self.fileSave[k] else { return }
+            b.setTitle(t("desk.fileSaved"))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak b] in b?.setTitle(t("desk.fileDownload")) }
+        }
+    }
+
+    private func noFile(_ k: String) {
+        log.append("no file \(k)")
+        fileSub[k]?.stringValue = t("desk.fileNotFetched", ["machine": machine ?? ""])
+        fileSub[k]?.textColor = Design.color("bad")
+    }
+
 
     /// "12 steps · Run the tests · 2 commits": the work between two things said, one quiet line; open, its steps.
     static func stepsWords(_ it: [String: Any]) -> String {

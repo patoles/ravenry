@@ -398,6 +398,8 @@ struct HubDeskSession {
     var key: String { s("key") ?? "" }
     var project: String { s("project") ?? "" }
     var projectName: String { s("projectName") ?? project }
+    /// The machine it runs on, nil on this Mac (docs/REMOTE.md).
+    var machine: String? { s("machine").flatMap { $0.isEmpty ? nil : $0 } }
     var surfaceId: String { s("surfaceId") ?? "" }
     var title: String { s("title") ?? "" }
     var state: String { s("state") ?? "" }

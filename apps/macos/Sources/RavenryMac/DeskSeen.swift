@@ -115,16 +115,16 @@ extension DeskView {
             mac = "back:\(x.key)"
             let said = (x.recap ?? x.reply ?? "").replacingOccurrences(of: #"[#*_`>|-]+"#, with: " ", options: .regularExpression).split(whereSeparator: \.isWhitespace).joined(separator: " ")
             q = said.isEmpty ? x.title : said
-            head = CallHead(kind: "desk.backToYou", mark: "back", work: work, alone: x.work == nil, at: x.since, project: x.projectName, title: x.title)
+            head = CallHead(kind: "desk.backToYou", mark: "back", work: work, alone: x.work == nil, at: x.since, project: x.projectName, title: x.title, machine: x.machine)
         case "draft":
             mac = "draftcard:\(x.key)"
             q = x.draft?.replacingOccurrences(of: "\n", with: " ") ?? t("pdesk.draftInPrompt")
-            head = CallHead(kind: "pdesk.kindDraft", mark: "draft", work: work, alone: x.work == nil, at: x.since, project: x.projectName, title: x.title)
+            head = CallHead(kind: "pdesk.kindDraft", mark: "draft", work: work, alone: x.work == nil, at: x.since, project: x.projectName, title: x.title, machine: x.machine)
         default:
             mac = "chat:\(x.key)"
             q = x.question ?? x.waitsWith ?? t("desk.choiceOpen")
             let dialog = x.ask == "dialog"
-            head = CallHead(kind: dialog ? "pdesk.kindDialog" : "pdesk.kindQuestion", mark: dialog ? "dialog" : "ask", work: work, alone: x.work == nil, at: x.since, project: x.projectName, title: x.title)
+            head = CallHead(kind: dialog ? "pdesk.kindDialog" : "pdesk.kindQuestion", mark: dialog ? "dialog" : "ask", work: work, alone: x.work == nil, at: x.since, project: x.projectName, title: x.title, machine: x.machine)
         }
         return DeskSeenCall(mac: mac, key: "s:\(x.key)", mark: "\(x.since ?? "")|\(DeskView.seenStep(work))", at: x.since, head: head, question: q, pick: nil,
                             chat: x.program ? nil : x.key)

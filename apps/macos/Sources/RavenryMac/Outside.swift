@@ -28,6 +28,24 @@ enum Outside {
         NSWorkspace.shared.open(URL(fileURLWithPath: path))
     }
 
+    /// A file saved in Downloads (a file a session made on another machine): its path, a name taken there getting
+    /// " 2", " 3". Off every screen: recorded, and saved only in the test's own home (HOME set to a test folder).
+    static func save(_ data: Data, name: String) -> String? {
+        let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
+        let dir = (home as NSString).appendingPathComponent("Downloads")
+        if record != nil {
+            record?.append("save \(name) \(data.count)")
+            // Never the person's own Downloads from a test.
+            if home == (NSHomeDirectoryForUser(NSUserName()) ?? "") { return (dir as NSString).appendingPathComponent(name) }
+        }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let ext = (name as NSString).pathExtension, stem = (name as NSString).deletingPathExtension
+        var p = (dir as NSString).appendingPathComponent(name)
+        var k = 2
+        while FileManager.default.fileExists(atPath: p) && k < 1000 { p = (dir as NSString).appendingPathComponent(ext.isEmpty ? "\(stem) \(k)" : "\(stem) \(k).\(ext)"); k += 1 }
+        return FileManager.default.createFile(atPath: p, contents: data) ? p : nil
+    }
+
     static func reveal(_ path: String) {
         if record != nil { record?.append("reveal \(path)"); return }
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])

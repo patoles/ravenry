@@ -36,6 +36,7 @@ extension SelfTestBoard {
         case "terminal": screenTerminal()
         case "cards": screenCards()
         case "remote": screenRemote()
+        case "remoteparity": screenRemoteParity()
         case "panes": screenPanes()
         case "panebuttons": screenPaneButtons()
         case "strip": screenStrip()

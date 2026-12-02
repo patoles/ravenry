@@ -82,6 +82,8 @@ final class OutsideView: MiddleView {
     /// A session on a machine, live (MACH-006), and how its terminal view is made (Board.machineTermView).
     private(set) var live: MachineTerm?
     var makeTerm: (() -> TerminalView?)?
+    /// Its files there, beside its terminal (docs/REMOTE.md, the files picture A): what it made, changed and was sent.
+    private(set) var filesColumn: RemoteFilesColumn?
 
     /// Shows the session; `why` says why its pane is not drawn here (another ravenryd).
     func show(_ p: HubProject, _ s: HubSession, why: String?) {
@@ -132,10 +134,17 @@ final class OutsideView: MiddleView {
             }
             lt.open(hub: base, make: make)
         }
+        let col = filesColumn ?? RemoteFilesColumn()
+        if filesColumn == nil { filesColumn = col; col.translatesAutoresizingMaskIntoConstraints = true; addSubview(col) }
+        col.hub = hub
+        col.follow(key: "\(p.id)/\(s.surfaceId)", machine: m)
         drawLive()
     }
 
     private func closeLive() {
+        filesColumn?.stop()
+        filesColumn?.removeFromSuperview()
+        filesColumn = nil
         guard let lt = live else { return }
         live = nil
         lt.close()
@@ -186,7 +195,11 @@ final class OutsideView: MiddleView {
         let top = content.frame.minY
         let headH = min(140, ceil(content.stack.fittingSize.height) + 28)
         content.frame = NSRect(x: 0, y: top, width: bounds.width, height: headH)
-        let r = NSRect(x: 8, y: top + headH, width: max(0, bounds.width - 16), height: max(0, bounds.height - top - headH - 8))
+        // Its files beside the terminal on a wide enough window (RemoteFilesColumn.width, the terminal keeps the rest).
+        let colW: CGFloat = filesColumn != nil && bounds.width >= 900 ? RemoteFilesColumn.width : 0
+        filesColumn?.isHidden = colW == 0
+        filesColumn?.frame = NSRect(x: bounds.width - colW - 8, y: top + headH, width: colW, height: max(0, bounds.height - top - headH - 8))
+        let r = NSRect(x: 8, y: top + headH, width: max(0, bounds.width - 16 - (colW > 0 ? colW + 8 : 0)), height: max(0, bounds.height - top - headH - 8))
         if v.frame != r { v.frame = r }
     }
 

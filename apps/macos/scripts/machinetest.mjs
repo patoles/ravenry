@@ -11,10 +11,20 @@
 // screen, on both; it prints a line a check and leaves pictures in OUT.
 //
 //   node scripts/machinetest.mjs [OUT]      (after scripts/build.sh)
+//   node scripts/machinetest.mjs --parity [OUT]
+//
+// --parity (docs/REMOTE.md, the parity gate; SelfTestRemoteParity.swift):
+// a Claude Code shaped session in far-garden on testbox (the hook's start,
+// prompt and stop with a real transcript there, then the stand-in
+// hub/tools/fake-desk-claude.mjs), whose last turn made a picture and a PDF
+// there and asks a question; this Mac's board also has a far-garden of the
+// very same path. The app's Desk, the session's chat with its files, Open
+// and Download, the machine tag.
 //
 // MACHINETEST_APP names another build (default build/RavenryMac.app).
 import { guardSpawns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
@@ -31,7 +41,8 @@ const RD = path.join(APP, 'Contents', 'MacOS', 'ravenryd');
 if (!EXE || !fs.existsSync(RD)) { console.log(`machinetest: no app at ${APP}`); process.exit(1); }
 fs.mkdirSync(path.join(REPO, '.tmp'), { recursive: true });
 const tmp = fs.mkdtempSync(path.join(REPO, '.tmp', 'macos-machinetest.'));
-const OUT = path.resolve(process.argv[2] || tmp);
+const PARITY = process.argv.includes('--parity');
+const OUT = path.resolve(process.argv.filter((a) => a !== '--parity')[2] || tmp);
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const result = path.join(OUT, 'machinetest.json');
@@ -87,6 +98,57 @@ fs.writeFileSync(path.join(RPROJ, 'BRIEF.md'), '# Remote lab\n\nGoal: Launch the
 fs.writeFileSync(path.join(RPROJ, 'ask.sh'), "ravenry ask 'Launch the boat from testbox?' --option 'Launch' --option 'Wait' > ans.txt 2>&1\n");
 const REMOTE_ENV = { HOME: R.home, PATH: `${FAKE}:/usr/bin:/bin`, SHELL: '/bin/sh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: R.run, RAVENRY_STATE_DIR: R.state };
 
+// A PNG made here, no file of this Mac's read: a dark warm gradient, and six strings across it.
+function heroPng(w, h) {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 3 + 1)] = 0;
+    for (let x = 0; x < w; x++) {
+      const o = y * (w * 3 + 1) + 1 + x * 3;
+      const k = x / w, string = [0, 1, 2, 3, 4, 5].some((i) => Math.abs(y - (h * 0.45 + i * 18 - x * 0.12)) < 1.2 && x > w * 0.35);
+      raw[o] = string ? 235 : Math.round(60 + 90 * k); raw[o + 1] = string ? 225 : Math.round(22 + 30 * k); raw[o + 2] = string ? 200 : 14;
+    }
+  }
+  const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return ~c >>> 0; };
+  const chunk = (type, data) => { const t = Buffer.from(type); const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const c = Buffer.alloc(4); c.writeUInt32BE(crc(Buffer.concat([t, data]))); return Buffer.concat([len, t, data, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+// --parity: far-garden on testbox, a session there that made a picture and a PDF.
+const FAR = fs.realpathSync(R.home) + '/code/far-garden';
+const SID = 'd0d0d0d0-0000-4000-8000-0000000000bb';
+if (PARITY) {
+  fs.mkdirSync(path.join(FAR, 'design'), { recursive: true });
+  fs.writeFileSync(path.join(FAR, 'BRIEF.md'), '# far-garden\n\nGoal: Grow things far away.\n');
+  // A picture drawn there (the test's own hero, 640 x 400: a warm gradient with a neck of strings) and a PDF beside it.
+  fs.writeFileSync(path.join(FAR, 'design', 'hero-v3.png'), heroPng(640, 400));
+  fs.writeFileSync(path.join(FAR, 'design', 'hero-v3-proof.pdf'), '%PDF-1.4\n% far-garden proof\n');
+  const TDIR = path.join(R.home, '.claude', 'projects', FAR.replace(/[/.]/g, '-'));
+  fs.mkdirSync(TDIR, { recursive: true });
+  const TP = path.join(TDIR, SID + '.jsonl');
+  const iso = (d) => new Date(Date.now() - d).toISOString();
+  const SAID = 'Here is the hero, full size: design/hero-v3.png. The print proof is design/hero-v3-proof.pdf. Do you want tomatoes too?';
+  const line = (x) => JSON.stringify({ sessionId: SID, cwd: FAR, ...x });
+  const HERO = path.join(FAR, 'design', 'hero-v3.png');
+  fs.writeFileSync(TP, [
+    line({ type: 'user', uuid: 'u1', timestamp: iso(60000), message: { role: 'user', content: 'Draw the hero for the garden page' } }),
+    line({ type: 'assistant', uuid: 'a1', timestamp: iso(50000), message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: 't1', name: 'Write', input: { file_path: HERO, content: '(png)' } }], usage: { input_tokens: 1000, output_tokens: 10 } } }),
+    line({ type: 'user', uuid: 'u2', timestamp: iso(49000), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: `File created successfully at: ${HERO}` }] }, toolUseResult: { type: 'create', filePath: HERO, content: '(png)' } }),
+    line({ type: 'assistant', uuid: 'a2', timestamp: iso(40000), message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: SAID }], usage: { input_tokens: 120000, output_tokens: 20 } } }),
+    line({ type: 'system', subtype: 'turn_duration', timestamp: iso(39000), durationMs: 21000 }),
+  ].join('\n') + '\n');
+  fs.symlinkSync(process.execPath, path.join(FAKE, 'node'));
+  const STATE = path.join(D, 'fake-state.json');
+  fs.writeFileSync(STATE, JSON.stringify({ said: SAID }));
+  fs.writeFileSync(path.join(FAKE, 'fakesess'), `#!/bin/sh
+printf '{"hook_event_name":"SessionStart","session_id":"${SID}","cwd":"%s","transcript_path":"${TP}","source":"startup","model":"claude-opus-5-5"}' "$PWD" | ravenryd hook --assistant claude >/dev/null 2>&1
+printf '{"hook_event_name":"UserPromptSubmit","session_id":"${SID}","cwd":"%s","transcript_path":"${TP}","prompt":"Draw the hero for the garden page"}' "$PWD" | ravenryd hook --assistant claude >/dev/null 2>&1
+printf '{"hook_event_name":"Stop","session_id":"${SID}","cwd":"%s","transcript_path":"${TP}","last_assistant_message":"Do you want tomatoes too?","stop_hook_active":false}' "$PWD" | ravenryd hook --assistant claude >/dev/null 2>&1
+exec node '${path.join(REPO, 'hub', 'tools', 'fake-desk-claude.mjs')}' '${STATE}' '${path.join(D, 'fake-log.jsonl')}'
+`, { mode: 0o755 });
+}
+
 const DEPLOYS = `version: 1
 id: deploys
 title: Deploys
@@ -120,10 +182,20 @@ const hub = await startDemoHub({
     const f = path.join(MC, 'projects.json');
     const reg = JSON.parse(fs.readFileSync(f, 'utf8'));
     reg.projects.push({ id: 'remote-lab', name: 'remote-lab', folder: RPROJ, machine: 'testbox', brief: 'BRIEF.md', workspaces: [] });
+    // --parity: this Mac's far-garden at the very same path as testbox's (one folder layout on two Macs).
+    // And testbox's own far-garden (the demo board is cmux-driven, where a folder is not made a project by itself).
+    if (PARITY) reg.projects.push({ id: 'far-garden', name: 'far-garden', folder: FAR, brief: 'BRIEF.md', workspaces: [] }, { id: 'far-garden-testbox', name: 'far-garden', folder: FAR, machine: 'testbox', brief: 'BRIEF.md', workspaces: [] });
     fs.writeFileSync(f, JSON.stringify(reg, null, 2));
   },
 });
-const app = spawn(EXE, ['--offscreen', '--socket', sock, '--sidetest', result, '--screen', 'remote'], {
+// --parity: the session on testbox, once the hub's link started testbox's daemon.
+if (PARITY) {
+  let rs = null;
+  for (let i = 0; i < 600 && !rs; i++) { const f = fs.existsSync(R.run) && fs.readdirSync(R.run).find((n) => /^ravenryd-.+\.sock$/.test(n)); if (f) rs = path.join(R.run, f); else await sleep(50); }
+  if (!rs) { console.log('machinetest: testbox\'s daemon did not start'); process.exit(1); }
+  execFileSync(RD, ['new', '--socket', rs, '--label', 'ravenry.session=claude', '--cwd', FAR, '--name', 'far-garden', '--json', '--', path.join(FAKE, 'fakesess')], { env: REMOTE_ENV });
+}
+const app = spawn(EXE, ['--offscreen', '--socket', sock, '--sidetest', result, '--screen', PARITY ? 'remoteparity' : 'remote'], {
   env: { ...env, RAVENRY_HUB_URL: hub.url, RAVENRY_MAC_EVENTS_LOG: path.join(tmp, 'events.log'),
     RAVENRY_MAC_REMOTE: JSON.stringify({ rd: RD, env: REMOTE_ENV, rproj: RPROJ, out: OUT, runFile: RUNFILE }) },
   stdio: ['ignore', 'ignore', fs.openSync(path.join(tmp, 'app.log'), 'w')],
