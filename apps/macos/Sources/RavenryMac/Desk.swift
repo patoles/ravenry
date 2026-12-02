@@ -1239,7 +1239,38 @@ final class DeskView: Box {
     /// built by `make`.
     func part(_ key: String, _ sig: String, _ make: () -> NSView) -> NSView {
         partsUsed.insert(key)
+        // Its times said in words ("3 min ago", "2 h"): built again at least once a minute, each part at its own second
+        // so a draw never builds them all at once.
+        let sig = sig + "|m\(Int((When.now().timeIntervalSince1970 + Double(UInt(bitPattern: key.hashValue) % 60)) / 60))"
         if let p = parts[key], p.sig == sig {
+            if DeskView.partsCheck {
+                // Built again beside it, its registrations put back as they were.
+                let keep = (rows, buttons, fields, sendButtons, tiles, folds, provenLabels, seenStripTags, detailReply, detailW, nowLabels, steerLines, steerButtons, stopButtons, DeskAttach.photoButtons)
+                // The chat a panel holds goes into the one built beside it: put back where it was after.
+                let cv = chat?.view, host = cv?.superview as? NSStackView
+                let at = host.flatMap { h in cv.flatMap { h.arrangedSubviews.firstIndex(of: $0) } }
+                let fresh = make()
+                (rows, buttons, fields, sendButtons, tiles, folds, provenLabels, seenStripTags, detailReply, detailW, nowLabels, steerLines, steerButtons, stopButtons, DeskAttach.photoButtons) = keep
+                // Laid out at the width the one shown has (words that give way to the width are set at layout).
+                let hold = NSView(frame: NSRect(origin: .zero, size: p.view.frame.size))
+                fresh.translatesAutoresizingMaskIntoConstraints = false
+                hold.addSubview(fresh)
+                NSLayoutConstraint.activate([fresh.leadingAnchor.constraint(equalTo: hold.leadingAnchor), fresh.topAnchor.constraint(equalTo: hold.topAnchor),
+                                             fresh.widthAnchor.constraint(equalToConstant: max(1, p.view.frame.width))])
+                hold.layoutSubtreeIfNeeded()
+                let a = DeskView.partFace(p.view).components(separatedBy: "\n"), b = DeskView.partFace(fresh).components(separatedBy: "\n")
+                if a != b {
+                    let i = (0..<min(a.count, b.count)).first { a[$0] != b[$0] } ?? min(a.count, b.count)
+                    staleParts.append("\(key) [\(i < a.count ? a[i] : "-") / \(i < b.count ? b[i] : "-")]")
+                    log.append("part stale: \(key)")
+                }
+                if let cv, let host, let at, cv.superview !== host {
+                    cv.removeFromSuperview()
+                    host.insertArrangedSubview(cv, at: min(at, host.arrangedSubviews.count))
+                    cv.translatesAutoresizingMaskIntoConstraints = false
+                    cv.widthAnchor.constraint(equalTo: host.widthAnchor, constant: -(host.edgeInsets.left + host.edgeInsets.right)).isActive = true
+                }
+            }
             let r = p.regs
             rows.merge(r.rows) { $1 }; buttons.merge(r.buttons) { $1 }; fields.merge(r.fields) { $1 }
             sendButtons.merge(r.sendButtons) { $1 }; tiles.merge(r.tiles) { $1 }; folds.merge(r.folds) { $1 }
@@ -1269,30 +1300,69 @@ final class DeskView: Box {
         return String(decoding: d, as: UTF8.self)
     }
 
-    /// The Desk's own state on the items a part shows, by their ids (a call's id, a work's, a session's key, the card's
-    /// key): being answered, its draft, a confirm or an edit open, its notice band, selected (and the panel's tab).
+    /// Every piece of state a part draws besides the hub's data, by name, each by the ids it is about (a call's id, a
+    /// work's, a session's key, a card's key): being answered, its draft, an edit or a confirm open, a list opened,
+    /// what its box holds, its notice band, how long ago it finished. The Desk's signature carries all of it; a part's,
+    /// what is about its own ids. scripts/partkeys-audit.mjs keeps it whole: every collection the Desk keeps, and
+    /// every one of Notices', BgWorkView's and DeskAttach's it reads, is named here or said why it is not drawn.
+    func viewState() -> [(String, [String: String])] {
+        func set(_ s: Set<String>) -> [String: String] { Dictionary(s.map { ($0, "1") }, uniquingKeysWith: { a, _ in a }) }
+        let n = Notices.shared
+        return [
+            ("busy", set(busy)), ("editingChecks", set(editingChecks)), ("making", set(making)), ("askPosting", set(askPosting)),
+            ("writeOwn", set(writeOwn)), ("replyShown", set(replyShown)), ("seenOpened", set(seenOpened)), ("seenOpenMac", set(seenOpenMac)),
+            ("confirming", set(confirming)), ("editing", set(editing)), ("doneWhenOpen", set(doneWhenOpen)),
+            ("checkDrafts", checkDrafts.mapValues { $0.joined(separator: "\n") }), ("localAsk", localAsk.mapValues { "\($0.askedAt)" }),
+            ("stoppedAsk", stoppedAsk), ("drafts", drafts), ("outcomeDrafts", outcomeDrafts), ("addDrafts", addDrafts),
+            ("proofOutput", proofOutput.mapValues { "\($0.count)" }),
+            ("BgWorkView.open", set(BgWorkView.open)),
+            ("DeskAttach.picks", DeskAttach.picks.mapValues { $0.map { "\($0.id)|\($0.saving)|\($0.path ?? "")" }.joined(separator: ",") }),
+            ("Notices.failures", n.failures.mapValues { "\($0.head)|\($0.text)" }), ("Notices.bands", n.bands.mapValues { "\($0.head)|\($0.text)" }),
+            ("Notices.readySince", Dictionary(n.readySinceKeys.map { ($0, n.finishedWords($0) ?? "") }, uniquingKeysWith: { a, _ in a })),
+        ]
+    }
+
+    /// The Desk's own state on the items a part shows, by their ids, and their selection (and the panel's tab).
     func partCtx(_ ids: [String]) -> String {
         let ids = ids.filter { !$0.isEmpty }
         let on = { (k: String) in ids.contains { k.contains($0) } }
         var p: [String] = []
-        for (tag, set) in [("b", busy), ("ec", editingChecks), ("mk", making), ("ap", askPosting), ("wo", writeOwn), ("rs", replyShown), ("so", seenOpened),
-                           ("sm", seenOpenMac), ("cf", confirming), ("ed", editing), ("dw", doneWhenOpen)] {
-            let hit = set.filter(on)
-            if !hit.isEmpty { p.append("\(tag)\(hit.sorted())") }
+        for (name, m) in viewState() {
+            for (k, v) in m where on(k) { p.append("\(name):\(k)=\(v)") }
         }
-        for (k, v) in checkDrafts where on(k) { p.append("cd\(k)=\(v)") }
-        for (k, v) in localAsk where on(k) { p.append("la\(k)=\(v.askedAt)") }
-        for (k, v) in stoppedAsk where on(k) { p.append("sa\(k)=\(v)") }
-        for (k, v) in drafts where on(k) { p.append("dr\(k)=\(v)") }
-        for (k, v) in outcomeDrafts where on(k) { p.append("od\(k)=\(v)") }
-        for (k, v) in addDrafts where on(k) { p.append("ad\(k)=\(v)") }
-        let n = Notices.shared
-        for k in n.failures.keys where on(k) { p.append("f\(k)") }
-        for k in n.bands.keys where on(k) { p.append("nb\(k)") }
         if let x = selected, ids.contains(x) { p.append("sel\(selectedProof ?? "")") }
         if let x = selectedCall, ids.contains(x) { p.append("selc") }
         if let x = selectedSession, ids.contains(x) { p.append("sels\(panelTab == .chat)") }
         return p.sorted().joined(separator: ";")
+    }
+
+    /// Self-tests (RAVENRY_MAC_PARTS_CHECK=1): each part used again is built again beside it and the two compared, word
+    /// for word, control for control; a part shown stale is named here (SelfTestScreens.swift parts_never_stale).
+    static let partsCheck = ProcessInfo.processInfo.environment["RAVENRY_MAC_PARTS_CHECK"] == "1"
+    private(set) var staleParts: [String] = []
+
+    /// What a part shows, as the person reads it: its words, its controls' titles and whether they can be pressed,
+    /// what is hidden. Lines that tick by themselves (a time waited) are left out.
+    /// Words with their times said in words masked ("3 min ago", "2 h", "just now"): a minute passing is not a stale part.
+    static func timeless(_ s: String) -> String {
+        s.replacingOccurrences(of: #"\b(\d+ ?(s|sec|min|mins|minutes?|h|hours?|d|days?|w)\b( ago)?|[Jj]ust now|\bnow\b)"#, with: "#", options: .regularExpression)
+    }
+
+    static func partFace(_ v: NSView) -> String {
+        var out: [String] = []
+        func walk(_ x: NSView, _ hidden: Bool) {
+            // Its own hiding is the Desk's (a kept chat's panel), never what it shows.
+            let h = hidden || (x !== v && x.isHidden)
+            // Lines that tick by themselves, and a chat (it draws itself, never part of a part's key).
+            if x is DeskSince || x is DeskWaited || x is DeskChatView { return }
+            if let b = x as? NSButton { out.append("b\(h ? "-" : "")\(b.title)|\(b.isEnabled)") }
+            else if let f = x as? NSTextField { out.append("t\(h ? "-" : "")\(DeskView.timeless(f.stringValue))") }
+            else if let d = x as? DocView { out.append("d\(h ? "-" : "")\(DeskView.timeless(d.text.string))") }
+            if let p = x as? DeskPress { out.append("p\(p.key)|\(p.fill ?? "")") }
+            for c in x.subviews { walk(c, h) }
+        }
+        walk(v, false)
+        return out.joined(separator: "\n")
     }
 
     func update(_ st: HubState?) {
@@ -1343,7 +1413,7 @@ final class DeskView: Box {
                                       "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
                                       "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
                                       "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? "", "tk": st.raw["talk"] ?? NSNull(), "sn": st.raw["deskSeen"] ?? NSNull(), "so": seenOpened.sorted(), "ts": talkShown, "us": st.raw["usage"] ?? NSNull(), "uo": usagePop?.isShown == true,
-                                      "pg": page ?? "", "fr": framed, "fw": framedWhat ?? "", "io": host?.idleOpen() ?? false, "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "nt": noticeSig, "pgs": st.pages.map { "\($0.key)|\($0.label)|\($0.number ?? -1)|\($0.countLabel ?? "")|\($0.project ?? "")" }, "oo": host?.openOn() ?? ""]
+                                      "pg": page ?? "", "fr": framed, "fw": framedWhat ?? "", "io": host?.idleOpen() ?? false, "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "nt": noticeSig, "pgs": st.pages.map { "\($0.key)|\($0.label)|\($0.number ?? -1)|\($0.countLabel ?? "")|\($0.project ?? "")" }, "oo": host?.openOn() ?? "", "vs": viewState().map { "\($0.0)=\($0.1.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" })" }]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
         signature = sig
@@ -2792,7 +2862,8 @@ final class DeskView: Box {
     /// state, the calls (a session's chat ends on its own) and the pieces of work.
     private func detailPart(_ st: HubState, _ calls: [[String: Any]], _ allCalls: [[String: Any]], _ allWs: [HubWork]) -> Box? {
         let x = anySession(st, selectedSession)
-        let ids = [selected, selectedCall, selectedSession, selectedProof, x?.key].compactMap { $0 }
+        // The calls it shows (a chat's waiting ones at its foot, a work's) are its ids too: one being answered is drawn so.
+        let ids = [selected, selectedCall, selectedSession, selectedProof, x?.key].compactMap { $0 } + allCalls.compactMap { $0["id"] as? String }
         let sigObj: [String: Any] = ["sel": selected ?? "", "pf": selectedProof ?? "", "call": selectedCall ?? "", "ss": selectedSession ?? "", "tab": panelTab == .chat,
                                      "x": x?.raw ?? NSNull(), "gone": heldGoneSince != nil, "c": allCalls, "w": allWs.map(\.raw), "ctx": partCtx(ids), "chat": chat?.key ?? "",
                                      "out": proofOutput.keys.sorted()]

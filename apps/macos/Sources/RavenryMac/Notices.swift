@@ -276,6 +276,8 @@ final class Notices {
         for id in readySince.keys where !ids.contains(id) { readySince[id] = nil }
         return fresh
     }
+    /// The pieces of work seen ready (their rows may say "finished N min ago").
+    var readySinceKeys: [String] { Array(readySince.keys) }
     /// "finished 1 min ago" while it is fresh (15 minutes).
     func finishedWords(_ id: String) -> String? {
         guard let d = readySince[id], d != .distantPast else { return nil }

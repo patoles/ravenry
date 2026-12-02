@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+// The Desk's parts' keys against what they read (DeskView.part, Desk.swift):
+// a part is drawn again only when its key changes, so every piece of state a
+// part draws must be in DeskView.viewState() (its ids' share goes in each
+// part's key, all of it in the Desk's signature). This lists every collection
+// the Desk keeps (DeskView's stored sets and dictionaries), every static one
+// of the Desk's files (BgWorkView.open, DeskAttach.picks...) and every stored
+// one of Notices, and fails on any that is neither named in viewState() nor
+// below with why it is not drawn by a part. A new one must be decided here.
+//
+//   node scripts/partkeys-audit.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'Sources', 'RavenryMac');
+const read = (f) => fs.readFileSync(path.join(SRC, f), 'utf8');
+
+// Not drawn by a part, or drawn from its own key: why.
+const NOT_DRAWN = {
+  buttons: 'a register filled while drawing, put back with a part used again',
+  rows: 'a register filled while drawing, put back with a part used again',
+  fields: 'a register filled while drawing, put back with a part used again',
+  sendButtons: 'a register filled while drawing, put back with a part used again',
+  tiles: 'a register filled while drawing, put back with a part used again',
+  provenLabels: 'a register filled while drawing, put back with a part used again',
+  folds: 'a register filled while drawing, put back with a part used again',
+  seenStripTags: 'a register filled while drawing, put back with a part used again',
+  nowLabels: 'a register filled while drawing, kept across draws',
+  steerLines: 'a register filled while drawing, kept across draws',
+  steerButtons: 'a register filled while drawing, kept across draws',
+  stopButtons: 'a register filled while drawing, kept across draws',
+  'DeskAttach.photoButtons': 'a register filled while drawing, kept across draws',
+  seenHeld: 'chooses which part shows a call (its card or its folded row), each under its own key',
+  seenSent: 'what was told to the hub, never drawn',
+  seenDwell: 'how long a card was looked at, never drawn',
+  seenCalls: 'filled while drawing Your calls',
+  draftLoaded: 'which drafted done-when was loaded into its fields, never drawn',
+  traceAData: 'the Trace panel draws it itself, not a part',
+  log: 'the self-tests\' record, never drawn',
+  cardUI: 'a secret\'s or a drive\'s card keeps its own state; those cards are never kept as parts',
+  parts: 'the parts themselves',
+  partsUsed: 'the parts themselves',
+  'DeskMarks.cache': 'the marks\' pictures, the same for every draw',
+  'DeskView.sayQueue': 'messages waiting to be sent; the chat draws them itself',
+  'DeskView.saying': 'messages being sent; the chat draws them itself',
+  staleParts: 'the self-test\'s record of stale parts, never drawn',
+  'DeskAttach.waiting': 'a send waiting for a picture to be saved, never drawn',
+  'Notices.lines': 'Activity\'s page and the Updates count (Your calls\' head is keyed by the count), not a part',
+  'Notices.nudges': 'placed under their element after the parts are drawn, taken out at the next draw',
+  'Notices.flashes': 'placed under their element after the parts are drawn, taken out at the next draw',
+  'Notices.answered': 'the answered lines are drawn anew at every draw, never kept as parts',
+};
+
+const desk = read('Desk.swift');
+const start = desk.indexOf('final class DeskView');
+const end = desk.indexOf('\n}\n', start);
+const body = desk.slice(start, end);
+const vsAt = desk.indexOf('func viewState()');
+const vs = desk.slice(vsAt, desk.indexOf('\n    }\n', vsAt));
+const named = new Set([...vs.matchAll(/\("([A-Za-z.]+)"/g)].map((m) => m[1]));
+
+const found = [];
+// A stored one (given a value), never a computed one.
+const STORED = /^    (?:private\(set\) |private |fileprivate )?var (\w+): (?:Set<|\[String)[^{\n]*=/gm;
+// DeskView's stored sets and dictionaries.
+for (const m of body.matchAll(STORED)) found.push(m[1]);
+// The statics of the Desk's files.
+for (const f of fs.readdirSync(SRC).filter((x) => /^(Desk\w*|Attach)\.swift$/.test(x))) {
+  // Each top-level declaration (a type or an extension of one) and its statics.
+  let owner = '';
+  for (const line of read(f).split('\n')) {
+    const d = line.match(/^(?:final class|class|enum|struct|extension) (\w+)/);
+    if (d) { owner = d[1]; continue; }
+    const st = line.match(/^    (?:private |fileprivate )?static var (\w+)(?:: (?:Set<|\[String)[^{]*=|\s*=\s*(?:Set<|\[String))/);
+    if (st && owner) found.push(`${owner}.${st[1]}`);
+  }
+}
+// Notices' stored collections (its class alone).
+const nsrc = read('Notices.swift');
+const nAt = nsrc.indexOf('final class Notices');
+for (const m of nsrc.slice(nAt, nsrc.indexOf('\n}\n', nAt)).matchAll(STORED)) found.push(`Notices.${m[1]}`);
+
+let bad = 0;
+for (const name of [...new Set(found)].sort()) {
+  if (named.has(name)) { console.log(`KEYED    ${name}`); continue; }
+  if (NOT_DRAWN[name]) { console.log(`NOT DRAWN ${name}: ${NOT_DRAWN[name]}`); continue; }
+  console.log(`MISSING  ${name}: not in DeskView.viewState() and not said why it is not drawn`);
+  bad++;
+}
+for (const name of named) if (!found.includes(name)) { console.log(`UNKNOWN  ${name}: in viewState() but no such collection found`); bad++; }
+console.log(bad ? `partkeys-audit: ${bad} to decide` : `partkeys-audit: CLEAN (${new Set(found).size} collections)`);
+process.exit(bad ? 1 : 0);

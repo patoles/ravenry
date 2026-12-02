@@ -94,6 +94,8 @@ extension SelfTestBoard {
         case "bang": screenBang()
         default: check("screen_known", false, name)
         }
+        // Every Desk part used again showed what a part built anew would (DeskView.part, RAVENRY_MAC_PARTS_CHECK).
+        if DeskView.partsCheck { check("parts_never_stale", board.desk.staleParts.isEmpty, Array(Set(board.desk.staleParts)).sorted().prefix(12).joined(separator: "; ")) }
         finish()
     }
 
