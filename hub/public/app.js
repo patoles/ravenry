@@ -4160,7 +4160,7 @@ async function deskChatSend(text) {
 // His message typed into the session (POST /api/desk/reply), as a chat app sends (2026-12-01: "when sending a message
 // there's a delay before it appears"): his bubble in this frame with Sending under it, the box empty and still his
 // (another can follow at once), the chat at its foot; the mark goes once the hub typed it. Refused: why under his
-// bubble with Try again (chatRetry), his words kept there, not back in the box.
+// bubble with Try again (chatRetry), and his words back in the box when it is empty.
 async function chatPost(c, mine) {
   const say = toaster();
   const wait = { at: Date.now(), quiet: 0 };
@@ -4184,6 +4184,8 @@ async function chatPost(c, mine) {
     mine.state = 'failed';
     mine.why = e.message;
     if (c.wait === wait) c.wait = null;
+    const input = $('#dk-ch-foot textarea');
+    if (dk.chat === c && mine.text && !String((input && input.value) || dk.drafts.chat || '').trim()) { dk.drafts.chat = mine.text; if (input) { input.value = mine.text; deskGrowOne(input); } }
   }
   if (dk.chat !== c) return;
   renderDeskChat();
@@ -4193,7 +4195,11 @@ async function chatPost(c, mine) {
 function chatRetry(at) {
   const c = dk.chat;
   const mine = c && (c.pending || []).find((x) => x.at === at && x.state === 'failed');
-  if (mine) chatPost(c, mine);
+  if (!mine) return;
+  // The words put back in the box go with it, unless he has changed them since.
+  const input = $('#dk-ch-foot textarea');
+  if (input && input.value.trim() === mine.text) { input.value = ''; delete dk.drafts.chat; deskGrowOne(input); }
+  chatPost(c, mine);
 }
 // Stop (beside the box) and Stop and say this (over it): its turn interrupted, and the box's words sent at once after
 // (POST /api/workers/stop, person-only). Stop and say this with nothing in the box says what to write.

@@ -8,9 +8,11 @@
 // targets:
 //
 // - Send: his bubble on screen (the frame after the tap) under 50 ms, with its
-//   quiet sending mark; the box empty and still focused; the view at its foot.
-//   The mark goes when the hub says it was typed; refused, the bubble says so
-//   with Retry, and Retry sends it again.
+//   quiet sending mark; the box empty while his bubble shows, still focused
+//   (0.1.123: "When sending a message the message stays in the input while it
+//   already appeared in the feed"); the view at its foot. The mark goes when
+//   the hub says it was typed; refused, the bubble says so with Try again and
+//   his words come back into the box; Try again sends it, the box empty again.
 // - A reply written to the transcript: its bubble on screen under 500 ms (five
 //   writes, the slowest counted), its steps and the working bubble too.
 // - No full redraw: the items already shown are the same elements after an
@@ -20,6 +22,8 @@
 // - Opened again: its last items at once, from what this page kept.
 //
 //   node tools/chat-fast-check.mjs [OUT]
+//   CHAT_FAST_PUBLIC=DIR node tools/chat-fast-check.mjs [OUT]   the page's app.js, desk-view.js and app.css from DIR
+//                                                                 (an earlier version, to measure it the same way)
 import { guardSpawns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -93,6 +97,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const c = await browser.newContext({ proxy: phoneProxy(board.standin), viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' });
     const p = await c.newPage();
     p.on('pageerror', (e) => check('no_page_error', false, e.message));
+    if (process.env.CHAT_FAST_PUBLIC) {
+      for (const f of ['app.js', 'desk-view.js', 'app.css']) {
+        const body = fs.readFileSync(path.join(process.env.CHAT_FAST_PUBLIC, f), 'utf8');
+        await p.route(new RegExp(`/${f.replace('.', '\\.')}(\\?.*)?$`), (r) => r.fulfill({ status: 200, contentType: f.endsWith('.css') ? 'text/css' : 'text/javascript', body }));
+      }
+    }
     const shot = async (name) => { await p.evaluate(() => { for (const t of document.querySelectorAll('#toast')) t.hidden = true; }); await sleep(250); const f = path.join(OUT, name + '.png'); await p.screenshot({ path: f }); pictures.push(f); };
     await p.goto(`${PH}/?k=${encodeURIComponent(KEY)}#/desk`);
     await p.waitForSelector('#dk .dk-card', { timeout: 20000 });
@@ -176,12 +186,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     await sendTimed(bad);
     const err = await until(() => p.evaluate((w) => { const me = [...document.querySelectorAll('#dk-ch .ch-me')].filter((m) => (m.querySelector('.bb') || {}).innerText === w).pop(); const e = me && me.querySelector('.ch-failed'); return e ? { text: e.innerText, retry: !!e.querySelector('[data-dk="chat-retry"]') } : null; }, bad), 4000);
     check('refused_says_so_with_retry', !!err && err.retry && /ended or handed off/.test(err.text), JSON.stringify(err));
+    const back = await p.evaluate(() => (document.querySelector('#dk-ch-foot textarea') || {}).value);
+    check('refused_words_back_in_the_box', back === bad, JSON.stringify(back));
     await shot('chatfast-phone-refused');
     refuse = false;
     const n0 = replies.filter((x) => x.text === bad).length;
     if (err) await p.tap('#dk-ch .ch-failed [data-dk="chat-retry"]');
     const again = await until(() => replies.filter((x) => x.text === bad).length > n0 && p.evaluate(() => !document.querySelector('#dk-ch .ch-failed') && !document.querySelector('#dk-ch .ch-sending')), 4000);
     check('retry_sends_it_again', !!again);
+    const after = await p.evaluate(() => (document.querySelector('#dk-ch-foot textarea') || {}).value);
+    check('retry_takes_the_words_from_the_box', after === '', JSON.stringify(after));
 
     // ---- A reply written to its transcript: on screen within 500 ms.
     await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
