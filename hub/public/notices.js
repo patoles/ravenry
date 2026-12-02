@@ -255,7 +255,7 @@ export function createNotices(env) {
   function chipHtml(open) {
     if (!day.length) return '';
     const n = fresh().length;
-    return `<button class="dk-chip nt-up${n ? ' on' : ''}" data-nt-updates="1" aria-label="${esc(n ? t('notice.updatesA11y', { n }) : t('notice.updates'))}">${n ? '<i style="background:var(--work)"></i>' : ''}${esc(t('notice.updates'))}${n ? ` <b>${n}</b>` : ''}${open ? NI.chevUp : NI.chev}</button>`;
+    return `<button class="dk-chip nt-up${n ? ' on' : ''}" data-nt-updates="1"${n ? ' data-nt-new="1"' : ''} aria-label="${esc(n ? t('notice.updatesA11y', { n }) : t('notice.updates'))}">${n ? '<i style="background:var(--work)"></i>' : ''}${esc(t('notice.updates'))}${n ? ` <b>${n}</b>` : ''}${open ? NI.chevUp : NI.chev}</button>`;
   }
 
   const hm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };

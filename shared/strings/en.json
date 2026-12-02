@@ -181,6 +181,7 @@
   "activity.byYou": "by you",
   "activity.undoneAt": "Undone at {time}. The decision before it holds again.",
   "panel.pick": "Pick a session on the left to see its context, hand-off and brief here.",
+  "pnotice.needsYou": "{project} needs you: {question}",
   "panel.needsSince": "Needs you since {time}",
   "panel.working": "Working",
   "panel.waitingOn": "Waiting on {who}",

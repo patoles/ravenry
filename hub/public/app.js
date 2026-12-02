@@ -510,8 +510,6 @@ const nt = createNotices({
 });
 // For the checks (hub/tools/phone-links-test.mjs): the notices, as the page says them.
 window.__nt = nt;
-// The notices' own words (shared/strings/en.json), beside the board's (loadPsWords).
-fetch('/api/strings?prefix=notice.,activity.,dec.,toast.').then((r) => (r.ok ? r.json() : null)).then((j) => { if (!j) return; Object.assign(PS_WORDS, j.strings || {}); if (ui.snap) render(); }).catch(() => {});
 function toaster() {
   const at = nt.taken();
   const say = (msg) => nt.mine(undash(String(msg ?? '')), at);
@@ -524,13 +522,15 @@ function toast(msg) { toaster()(msg); }
 function nudge(msg, box) { toaster().nudge(msg, box); }
 function failed(msg) { toaster().error(msg); }
 // "Copied": the copy button says it with its check; words copied by a tap on them flash where they are.
-function toastCopied() {
+function toastCopied(lifted = false) {
   const at = nt.taken();
   const el = at && at.el;
-  if (el && el.isConnected && el.matches('button, [role="button"]')) { nt.mine(S('notice.copied'), at, { short: S('notice.copied') }); return; }
+  // A copy button says it itself; words selected (in a reply, a question, an option's row) flash where they are.
+  const sel0 = window.getSelection && window.getSelection();
+  const picked = sel0 && !sel0.isCollapsed && String(sel0).trim();
+  if (!lifted && !picked && el && el.isConnected && el.matches('button, [role="button"]')) { nt.mine(S('notice.copied'), at, { short: S('notice.copied') }); return; }
   nt.mine(S('notice.copied'), null, { quiet: true });
-  const sel = window.getSelection && window.getSelection();
-  const node = sel && sel.rangeCount ? sel.getRangeAt(0).commonAncestorContainer : el;
+  const node = picked ? sel0.getRangeAt(0).commonAncestorContainer : el;
   const box = node && (node.nodeType === 1 ? node : node.parentElement);
   if (box) { box.classList.add('nt-copied'); setTimeout(() => box.classList.remove('nt-copied'), 900); }
 }
@@ -552,6 +552,15 @@ async function noticeRun(act, arg, entry) {
   if (act === 'rules') { dk.activity = false; setView('rules'); return; }
   if (act === 'work') { dk.activity = false; if (ui.view !== 'desk') setView('desk'); render(); const el = document.querySelector(`#dk [data-dk-work="${CSS.escape(arg)}"]`); if (el) el.scrollIntoView({ block: 'center' }); return; }
   if (act === 'call') { dk.activity = false; location.hash = `#/desk/${arg}`; return; }
+  // A call the Desk shows: the Desk at that card (its Updates line's Show).
+  if (act === 'card') {
+    dk.activity = false;
+    if (ui.view !== 'desk') setView('desk');
+    render();
+    const el = document.querySelector(`#dk [data-dk-card="${CSS.escape(arg)}"]`);
+    if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('nt-lit'); setTimeout(() => el.classList.remove('nt-lit'), 1600); }
+    return;
+  }
   if (act === 'chat') { dk.activity = false; openDeskChat(arg); return; }
   if (act === 'machines') { dk.activity = false; setView('more'); return; }
 }
@@ -609,6 +618,15 @@ function noticeState(was, snap) {
   }
   for (const w of snap.works || []) if (w.state !== 'ready' && readySince[w.id]) { delete readySince[w.id]; nt.resolve(`ready:${w.id}`); }
   const open = new Set((snap.checkpoints || []).filter((c) => c && c.state === 'open').map((c) => c.id));
+  // A call that came: its card is on the Desk already, so it is only its Updates line, Show opening that card. Gone
+  // (answered here or elsewhere), its line is no longer new.
+  const was0 = new Set((was.checkpoints || []).filter((c) => c && c.state === 'open').map((c) => c.id));
+  for (const c of snap.checkpoints || []) {
+    if (!c || c.state !== 'open' || was0.has(c.id)) continue;
+    const pname = ((snap.projects || []).find((p) => p.id === c.projectId) || {}).name || c.paneName || '';
+    nt.elsewhere({ key: `needs:${c.id}`, text: S('pnotice.needsYou', { project: pname, question: ((c.words || {}).head || c.title || '').slice(0, 140) }), mark: 'you', actions: [{ label: S('dec.show'), act: 'card', arg: `cp:${c.id}` }] });
+  }
+  for (const id of was0) if (!open.has(id)) nt.resolve(`needs:${id}`);
   const gone = (was.checkpoints || []).filter((c) => c && c.state === 'open' && !open.has(c.id) && !dk.sent[`cp:${c.id}`] && !dk.busy.has(`cp:${c.id}`));
   // The hub's closed cards say how each went; one not closed there yet is asked again a moment later.
   const ask = (list, n) => fetch('/api/checkpoints?all=1').then((r) => r.json()).then((j) => {
@@ -2196,7 +2214,7 @@ function keepField(host, draw) {
 }
 async function loadPsWords() {
   try {
-    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.,plive.,ck.,wc.,talk.,ptalk.,pp.,nav.');
+    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.,plive.,ck.,wc.,talk.,ptalk.,pp.,nav.,notice.,pnotice.,activity.,dec.,toast.');
     if (!r.ok) return;
     Object.assign(PS_WORDS, (await r.json()).strings || {});
     PS_GEN = 1;

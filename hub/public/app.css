@@ -2166,3 +2166,5 @@ body.iph-on{overflow:hidden}
 .nt-row.undone .nt-tt{text-decoration:line-through;color:var(--tx3)}
 .nt-as{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .nt-empty{color:var(--tx3);font-size:14px;margin:14px 0}
+.dk-card.nt-lit{box-shadow:inset 0 0 0 1.5px var(--you);transition:box-shadow .4s}
+.dk-lk.nt-day{align-self:flex-start;margin:2px 4px 0}

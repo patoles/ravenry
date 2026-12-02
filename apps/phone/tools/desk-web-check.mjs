@@ -402,7 +402,7 @@ try {
   const bar = await p.evaluate(() => [...document.querySelectorAll('#bnav .pn-d')].map((d) => ({ k: d.dataset.pnav, on: d.classList.contains('on'), badge: (d.querySelector('.pn-badge') || {}).textContent || '', you: !!d.querySelector('.pn-badge.you'), label: d.innerText.trim() })));
   check('desk_first_with_its_badge', bar[0] && bar[0].k === 'desk' && bar[0].on && bar[0].you && bar[0].badge === String(nCalls) && bar[0].label.endsWith('Desk'), JSON.stringify(bar[0]));
   check('bar_keeps_the_rest', bar.map((b) => b.k).join(',') === 'desk,projects,ideas,rules,ship,pages' && !bar[1].badge, bar.map((b) => `${b.k}:${b.badge}`).join(' '));
-  const chips = await p.evaluate(() => [...document.querySelectorAll('#dk .dk-chip')].map((c) => c.innerText.trim()));
+  const chips = await p.evaluate(() => [...document.querySelectorAll('#dk .dk-chip:not(.nt-up)')].map((c) => c.innerText.trim()));
   const nMoving = st0.works.filter((w) => w.state === 'moving').length + st0.desk.sessions.filter((s) => s.group === 'moving').length;
   check('chips_say_the_counts', JSON.stringify(chips) === JSON.stringify([T('desk.nCalls', { n: nCalls }), T('pdesk.toAccept', { n: 1 }), T('pdesk.moving', { n: nMoving }), T('pdesk.waits', { n: st0.desk.waits.length })]), JSON.stringify(chips));
   const order = await p.evaluate(() => [...document.querySelectorAll('#dk [data-dk-card]')].map((e) => e.dataset.dkCard));
@@ -636,7 +636,7 @@ try {
       const sum = document.querySelector('#dk .dk-sum');
       const has = (id) => !!document.getElementById(`dk-${id}`);
       return {
-        chips: [...document.querySelectorAll('#dk .dk-chip')].map((c) => c.innerText.trim()),
+        chips: [...document.querySelectorAll('#dk .dk-chip:not(.nt-up)')].map((c) => c.innerText.trim()),
         sumShown: !!sum && getComputedStyle(sum).display !== 'none' && sum.getBoundingClientRect().height > 0,
         heads: { calls: has('calls'), accept: has('accept'), checking: has('checking'), back: has('back'), moving: has('moving'), waits: has('waits') },
         acceptHead: (document.getElementById('dk-accept') || {}).innerText || '',
@@ -1137,7 +1137,7 @@ try {
   const pk = await cpDone(pick.id);
   const pkLine = await sentLine(`cp:${pick.id}`);
   check('pick_answered_at_the_hub', !!pk && pk.state === 'answered' && pk.answer && pk.answer.pick && pk.answer.pick.label === PICK.labels[1], JSON.stringify(pk && { state: pk.state, answer: pk.answer, by: pk.answered_by }));
-  check('pick_card_one_line', !!pkLine && pkLine.includes(T('pdesk.sentPick', { letter: 'B' })) && pkLine.includes('paper-boat'), pkLine);
+  check('pick_card_one_line', !!pkLine && pkLine.includes(T('notice.answered')) && pkLine.includes(T('notice.youPicked', { said: 'B' })) && pkLine.includes('paper-boat'), pkLine);
   // An ask: its second option.
   const ask = cpOf('ask');
   await tapIn(`cp:${ask.id}`, '.i-row[data-dk="choice"][data-k="1"]');

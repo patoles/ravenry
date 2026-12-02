@@ -336,7 +336,12 @@ export function deskHtml(m, o) {
   const chip = (to, cls, dot, n, words) => (n > 0 ? `<button class="dk-chip ${cls}" data-dk-jump="${to}"><i style="background:var(${dot})"></i>${esc(words)}</button>` : '');
   const ck = m.checker ? chip('checking', 'ck', '--work', c.checking || 0, t('desk.nChecking', { n: c.checking || 0 })) : '';
   const bk = chip('back', 'bk', '--you', c.back || 0, t('desk.nBack', { n: c.back }));
-  const chips = `<div class="dk-sum" role="navigation" aria-label="${esc(t('desk.title'))}">${chip('calls', 'you', '--you', c.calls, n1(t, c.calls, 'desk.oneCall', 'desk.nCalls'))}${chip('accept', 'ok', '--ok', c.accept, t('pdesk.toAccept', { n: c.accept }))}${ck}${bk}${chip('moving', 'work', '--work', c.moving, t('pdesk.moving', { n: c.moving }))}${chip('waits', 'wait', '--wait', c.waits, t('pdesk.waits', { n: c.waits }))}${o.updates || ''}</div>`;
+  const chips = `<div class="dk-sum" role="navigation" aria-label="${esc(t('desk.title'))}">${chip('calls', 'you', '--you', c.calls, n1(t, c.calls, 'desk.oneCall', 'desk.nCalls'))}${chip('accept', 'ok', '--ok', c.accept, t('pdesk.toAccept', { n: c.accept }))}${ck}${bk}${chip('moving', 'work', '--work', c.moving, t('pdesk.moving', { n: c.moving }))}${chip('waits', 'wait', '--wait', c.waits, t('pdesk.waits', { n: c.waits }))}</div>`;
+  // Updates (the notifications picture A): last in the chips, once a count shows or something new came; with every
+  // count at 0 and nothing new, the day's Activity is a link under "Nothing waits for you".
+  const counted = chips.includes('dk-chip');
+  const up = o.updates && (counted || /data-nt-new/.test(o.updates)) ? o.updates : '';
+  const sum = up ? chips.replace(/<\/div>$/, `${up}</div>`) : chips;
   const head = (id, words, n, cls) => `<h2 class="dk-h" id="dk-${id}">${esc(words)}<span class="n ${cls}">· ${n}</span></h2>`;
   const left = [head('calls', t('desk.yourCalls'), c.calls, 'you')];
   for (const s of m.sent) left.push(sentLine(s, o));
@@ -347,7 +352,7 @@ export function deskHtml(m, o) {
     left.push(`<div class="dk-seen" id="dk-seen"><span>${esc(t('desk.seenWaiting'))} · ${m.later.length}</span><i></i></div>`);
     for (const x of m.later) left.push(x.folded ? foldedCard(x, o) : callCard(x, { ...o, foldable: true }));
   }
-  if (!m.calls.length && !m.sent.length) left.push(`<p class="dk-empty">${esc(t('desk.noCalls'))}</p>`);
+  if (!m.calls.length && !m.sent.length) left.push(`<p class="dk-empty">${esc(t('desk.noCalls'))}</p>${o.updates && !up ? `<button class="dk-lk nt-day" data-nt-updates="1">${esc(t('activity.title'))}</button>` : ''}`);
   const right = [];
   // Ready to accept, today's accepted ones under it; nothing ready, the accepted ones alone under "Accepted today".
   if (m.ready.length) right.push(head('accept', t('desk.readyToAccept'), c.accept, 'ok'));
@@ -371,7 +376,7 @@ export function deskHtml(m, o) {
     right.push(`<h3 class="dk-sub" id="dk-waits">${esc(t('desk.waitingOnOthers'))}<span>· ${c.waits}</span></h3>`);
     right.push(`<div class="dk-list">${m.waits.map((w) => waitLine(w, o)).join('')}</div>`);
   }
-  return `${chips}${o.usageRow || ''}${o.talkRow || ''}<div class="dk-cols"><div class="dk-col" data-dk-col="calls">${left.join('')}</div><div class="dk-col" data-dk-col="rest">${right.join('')}</div></div>`;
+  return `${sum}${o.strip || ''}${o.usageRow || ''}${o.talkRow || ''}<div class="dk-cols"><div class="dk-col" data-dk-col="calls">${left.join('')}</div><div class="dk-col" data-dk-col="rest">${right.join('')}</div></div>`;
 }
 
 // ------------------------------------------------------------ plan usage (the plan usage picture A)

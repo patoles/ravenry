@@ -24,9 +24,13 @@
 //     line says Undone;
 //   - a card answered on another screen (the phone's alert): "Answered
 //     elsewhere" in Updates and Activity;
+//   - a call that comes while the Desk is open: its card on the Desk and only
+//     its Updates line ("tide-tables needs you: ..."), whose Show brings
+//     the Desk to that card; nothing floats for it;
 //   - a nudge: Send with an empty box says it under the box, in red;
 //   - nothing floats: no #toast, no .toast, no notice with position fixed or
-//     absolute over the page (the draining edge, inside its line, aside),
+//     absolute over the page (the draining edge, inside its line, aside), no
+//     sheet or menu left open over the Desk,
 //     every notice inside its card or view, nothing past the screen's width.
 // Pictures in OUT (phone-A.png: the picture A's three at once).
 //
@@ -39,7 +43,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { lanAddress, phoneProxy, freePort } from '../../../hub/tools/as-phone.mjs';
 import { startWorkerBoard, until } from '../../../hub/tools/worker-fixture.mjs';
-import { seenBoardCalls, ASK } from '../../../hub/tools/seen-fixture.mjs';
+import { seenBoardCalls, ASK, NEW_CALLS } from '../../../hub/tools/seen-fixture.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -64,6 +68,11 @@ const FLOATING = () => {
   for (const el of document.querySelectorAll('.nt-band, .nt-under, .nt-ans, .nt-page, .nt-row, .nt-fin, .nt-up, [role="status"]:not(.sr-only):not(#announce)')) {
     const st = getComputedStyle(el);
     if (st.position === 'fixed' || st.position === 'absolute') out.push(`${el.className} is ${st.position}`);
+  }
+  // No sheet or menu left over the Desk (the usage sheet, the idle projects' sheet, a menu, a modal).
+  for (const el of document.querySelectorAll('#usage-sheet, #idle-sheet, #pmenu, #cx, #modal')) {
+    const r = el.getBoundingClientRect();
+    if (r.width && r.height && getComputedStyle(el).visibility !== 'hidden' && (el.innerText || '').trim()) out.push(`leftover ${el.id}: ${(el.innerText || '').trim().slice(0, 40)}`);
   }
   // Anything fixed with words in it, over the Desk, that is not one of the app's own bars and sheets.
   for (const el of document.querySelectorAll('body *')) {
@@ -192,6 +201,28 @@ try {
   await shot(p, 'phone-activity-day.png');
   await p.tap('#dk [data-nt-back]');
   await sleep(500);
+
+  // ------------------------------------------------------------ a call that comes: its card, and only its Updates line
+  const made = await NEW_CALLS.make(B, T);
+  const tide = made.find((x) => x.kind === 'ask');
+  check('new_call_at_the_hub', !!tide, JSON.stringify(made.map((x) => x && x.kind)));
+  if (tide) {
+    const tk = `cp:${tide.id}`;
+    const said = await until(() => p.evaluate((k) => { const n = (window.__notices || []).find((x) => x.kind === 'elsewhere' && x.where === `needs:${k.slice(3)}`); return n && document.querySelector(`#dk [data-dk-card="${k}"]`) ? n.text : null; }, tk), 15000);
+    check('new_call_its_card_and_its_updates_line', !!said && said.startsWith('tide-tables needs you: ') && said.includes(NEW_CALLS.ask.question.slice(0, 20)), String(said));
+    check('new_call_said_nowhere_else', await p.evaluate(() => !document.querySelector('.nt-band, .nt-under') && (window.__notices || []).filter((n) => /needs you/.test(n.text)).every((n) => n.kind === 'elsewhere')));
+    await noFloat('a call came');
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await p.tap('#dk .dk-sum .nt-up');
+    await until(() => p.evaluate(() => !!document.querySelector('#dk .nt-page')), 5000);
+    const showAt = await p.evaluate((k) => { const row = document.querySelector(`#dk .nt-row[data-nt-row="needs:${k.slice(3)}"]`); const b = row && [...row.querySelectorAll('[data-nt-act]')].find((x) => x.innerText.trim() === 'Show'); if (b) b.setAttribute('data-test-show', '1'); return !!b; }, tk);
+    check('its_activity_line_has_show', showAt);
+    await shot(p, 'phone-activity-needs.png');
+    if (showAt) await p.tap('#dk [data-test-show]');
+    const onCard = await until(() => p.evaluate((k) => { const el = document.querySelector(`#dk [data-dk-card="${k}"]`); if (!el || document.querySelector('#dk .nt-page')) return null; const r = el.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0 ? { top: Math.round(r.top), lit: el.classList.contains('nt-lit') } : null; }, tk), 5000);
+    check('show_brings_the_desk_to_that_card', !!onCard, JSON.stringify(onCard));
+    await noFloat('show a call');
+  }
 
   // ------------------------------------------------------------ a nudge under its box
   const box = await p.evaluate(() => { const f = document.querySelector('#dk form.dk-say'); if (!f) return null; f.scrollIntoView({ block: 'center' }); return f.dataset.dkKey || 'form'; });
