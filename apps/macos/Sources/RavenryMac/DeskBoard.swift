@@ -58,6 +58,11 @@ extension Board {
             openProject: { [weak self] pid in self?.fromDesk { $0.pickProject(pid) } },
             boardPage: { [weak self] key in self?.fromDesk { $0.openPage(key, t(key)) } },
             machinesDot: { [weak self] in self?.sidebar.machinesDot ?? false },
+            phone: { [weak self] in
+                guard let self else { return }
+                if self.phoneCard.isOpen { self.phoneCard.close() } else { self.openPhone() }
+            },
+            phoneOpen: { [weak self] in self?.phoneCard.isOpen ?? false },
             idleOpen: { [weak self] in self?.sidebar.idleOpen ?? false },
             setIdleOpen: { [weak self] open in
                 guard let self else { return }

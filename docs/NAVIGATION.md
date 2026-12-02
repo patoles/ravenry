@@ -155,7 +155,7 @@ the counts, the sidebar, nothing leaving the Desk) is kept as it was.
 | The list's last row is New project (SESS-033) | keep | New project, the list's last row | the + on the Desk's bar | `--screen home` home_side_new_project |
 | Empty state with New project (SESS-032) | keep | the board's words over New project | the Desk's own | by reading DeskSide.swift |
 | The memory line opens Sessions (SESS-027) | keep as a budget (the direction keeps budgets visible) | the foot's menu, "Sessions and memory · Claude 2.8 GB" | More, the old list's chip | `--screen home` home_foot_menu |
-| Settings, the phone, Alerts, Learn, Machines at the foot | keep | the foot: Settings and Open on, the menu with the rest, Machines' dot | More | `--screen home` home_foot_menu, home_foot_menu_learn; `nav-web-check` more_* |
+| Settings, the phone, Alerts, Learn, Machines at the foot | keep | the foot: Settings, the phone (its card over the Desk above it, lit while open), the menu with the rest, Machines' dot | More | `--screen home` home_foot_three_controls, home_foot_phone_opens_card, home_foot_menu, home_foot_menu_learn; `nav-web-check` more_* |
 | Decisions (the sidebar's row) | translate: the decisions are Rules' (step 5); the foot's menu until then | the foot's menu | Rules, step 5 | `--screen home` home_foot_menu |
 | Plans and Objectives (the sidebar's rows) | translate: a plan is a piece of work (Moving, its steps), an objective a project's (the project page); the foot's menu until step 6 retires the pages | the foot's menu | More until step 6 | `--screen home` home_foot_menu |
 | The pages never scroll away | keep | pinned; only the projects scroll | the bottom bar | `--screen home` home_side_pages_pinned |

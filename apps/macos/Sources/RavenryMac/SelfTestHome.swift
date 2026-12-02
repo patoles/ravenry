@@ -7,8 +7,9 @@
 // - The sidebar: Desk, Talk, Ideas, Rules, Ship, Pages on top with their
 //   counts (the calls, the lead's model, the pages' own), the projects under
 //   them grouped Needs you, Working, Waiting on others, Idle, New project,
-//   and at its foot two controls only, Settings and the menu (···), each with
-//   its own edges on hover.
+//   and at its foot three controls apart, Settings, the phone and the menu
+//   (···), each with its own edges on hover; the phone opens its card over the
+//   Desk above it, a press again or Esc closing it, the Desk as it was.
 // - The launch with a session typed to just before in its terminal tab (the
 //   hub's openOn): the Desk in front, that session's chat open beside it,
 //   never its tab.
@@ -106,8 +107,8 @@ extension SelfTestBoard {
         // Plans and Objectives after them until step 6 (the sweep's notes: no way in from the Desk).
         let planObj = (hub.state?.pages ?? []).filter { $0.slot != nil && $0.origin != "project" && ($0.icon == "plans" || $0.icon == "target") }.map(\.label)
         check("home_foot_menu_plans_objectives", planObj.count == 2 && planObj.allSatisfy { fm.contains($0) }, "\(planObj) in \(fm)")
-        check("home_foot_menu", d.rows["footMenu"] != nil && fm.count == 6 + planObj.count && fm[0] == t("side.learn") && fm[1].hasPrefix(t("side.machines")) && fm[2] == t("side.phone") && fm[3] == t("side.alerts")
-              && fm[4].hasPrefix(t("sess.manage")) && fm[5] == t("side.decisions"), fm.joined(separator: "|"))
+        check("home_foot_menu", d.rows["footMenu"] != nil && fm.count == 5 + planObj.count && fm[0] == t("side.learn") && fm[1].hasPrefix(t("side.machines")) && fm[2] == t("side.alerts")
+              && fm[3].hasPrefix(t("sess.manage")) && fm[4] == t("side.decisions") && !fm.contains(t("side.phone")), fm.joined(separator: "|"))
         // A project's row has the board's project menu (SESS-030).
         let pm = d.projectMenu("paper-boat").items.filter { !$0.isSeparatorItem }.map(\.title)
         check("home_project_row_menu", d.rows["project:paper-boat"]?.menuItems != nil && pm.contains(t("sess.open")) && pm.contains(t("pp.openInTerminal")) && pm.contains(t("pp.newWorkIn", ["name": "paper-boat"])) && pm.contains(t("sess.manage")),
@@ -161,7 +162,7 @@ extension SelfTestBoard {
         if let r = d.rows["settings"] { click(r) }
         check("home_foot_opens_behavior", wait(3) { self.board.log.last == "settings behavior" }, board.log.suffix(2).joined(separator: " | "))
         board.ws.settings.set(["openOn": "projects"])
-        check("home_open_on_projects_set", wait(4) { self.board.openOnWhere == "projects" } && d.foot.subviews.flatMap { self.presses($0) }.count == 2
+        check("home_open_on_projects_set", wait(4) { self.board.openOnWhere == "projects" } && d.foot.subviews.flatMap { self.presses($0) }.count == 3
               && !findLabel(d.foot) { $0.hasPrefix(t("nav.openOn", ["where": ""])) })
         board.ws.settings.set(["openOn": "desk"])
         _ = wait(4) { self.board.openOnWhere == "desk" }
@@ -194,32 +195,72 @@ extension SelfTestBoard {
     /// The controls inside a view (the foot's: DeskPress).
     func presses(_ v: NSView) -> [DeskPress] { (v as? DeskPress).map { [$0] } ?? v.subviews.flatMap { presses($0) } }
 
-    /// The sidebar's foot (2026-12-02, "Are those 3 buttons or bad design?"): exactly two controls, Settings (its icon
-    /// and word) and the menu (···), apart, each lit on hover (its own edges) with the pointing hand; no Open on words.
+    /// The sidebar's foot (2026-12-02, "Are those 3 buttons or bad design?", then "there's no phone button on the new
+    /// version, its an important feature"): exactly three controls, Settings (its icon and word), the phone (its icon,
+    /// "Open on your phone" its tooltip) and the menu (···), apart, each lit on hover (its own edges) with the pointing
+    /// hand; no Open on words.
     func homeFoot(_ d: DeskView) {
         d.layoutSubtreeIfNeeded()
         let ps = presses(d.foot)
-        let set = d.rows["settings"], more = d.rows["footMenu"]
+        let set = d.rows["settings"], phone = d.rows["phone"], more = d.rows["footMenu"]
         let fr = { (p: DeskPress?) in p.map { $0.convert($0.bounds, to: d.foot) } ?? .zero }
-        check("home_foot_two_controls", ps.count == 2 && set != nil && more != nil && ps.contains { $0 === set } && ps.contains { $0 === more }
-              && fr(set).maxX + 8 < fr(more).minX && fr(set).width < d.foot.bounds.width / 2 && d.foot.frame.maxY <= d.bounds.height,
-              "\(ps.map(\.key)) settings \(fr(set)) menu \(fr(more)) foot \(d.foot.bounds.width)")
+        check("home_foot_three_controls", ps.count == 3 && set != nil && phone != nil && more != nil && [set, phone, more].allSatisfy { p in ps.contains { $0 === p } }
+              && fr(set).maxX + 8 < fr(phone).minX && fr(phone).maxX + 4 <= fr(more).minX && fr(set).width < d.foot.bounds.width / 2
+              && fr(phone).width >= 28 && fr(phone).height >= 28 && d.foot.frame.maxY <= d.bounds.height,
+              "\(ps.map(\.key)) settings \(fr(set)) phone \(fr(phone)) menu \(fr(more)) foot \(d.foot.bounds.width)")
         let words = textFields(d.foot).map(\.stringValue)
-        check("home_foot_words", words.contains(t("nav.settings")) && words.contains("···") && words.count == 2 && set?.accessibilityLabel() == t("nav.settings"), words.joined(separator: "|"))
+        check("home_foot_words", words.contains(t("nav.settings")) && words.contains("···") && words.count == 2 && set?.accessibilityLabel() == t("nav.settings")
+              && phone?.accessibilityLabel() == t("side.phone") && phone?.toolTip == t("side.phone") && phone?.accessibilityRole() == .button,
+              "\(words.joined(separator: "|")) phone \(phone?.toolTip ?? "-")")
         var lit: [String] = []
-        for p in [set, more].compactMap({ $0 }) {
+        for p in [set, phone, more].compactMap({ $0 }) {
             let e = { (type: NSEvent.EventType) in NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) }
             if let en = e(.mouseEntered) { p.mouseEntered(with: en) }
             let on = p.fill
             if let ex = e(.mouseExited) { p.mouseExited(with: ex) }
             lit.append("\(p.key) \(on ?? "none")/\(p.fill ?? "none") tracked \(p.trackingAreas.contains { $0.owner === p })")
         }
-        check("home_foot_each_lit_on_hover", lit.count == 2 && lit.allSatisfy { $0.contains(" sel/none tracked true") }, lit.joined(separator: "; "))
+        check("home_foot_each_lit_on_hover", lit.count == 3 && lit.allSatisfy { $0.contains(" sel/none tracked true") }, lit.joined(separator: "; "))
         // The foot as it shows, one control lit (its edges), for the picture.
         if let s = set, let en = NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) { s.mouseEntered(with: en) }
         settle(0.3)
         homeShot("home-foot-settings-hover.png")
         if let s = set, let ex = NSEvent.enterExitEvent(with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) { s.mouseExited(with: ex) }
+        settle(0.2)
+        homeShot("home-foot-rest.png")
+        if let p = phone, let en = NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) { p.mouseEntered(with: en) }
+        settle(0.3)
+        homeShot("home-foot-phone-hover.png")
+        if let p = phone, let ex = NSEvent.enterExitEvent(with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) { p.mouseExited(with: ex) }
+        homePhone(d)
+    }
+
+    /// The foot's phone button opens what the board's foot's phone mark opened: the phone card, over the Desk (its
+    /// sidebar and page staying as they were), its foot just above the button, the button lit while it is open; a press
+    /// on the button again closes it, as does Esc, back on the Desk as it was. Nothing of the board framed.
+    func homePhone(_ d: DeskView) {
+        let pc = board.phoneCard
+        let sideKey = d.sideKey, page = d.page
+        guard let p = d.rows["phone"] else { check("home_foot_phone_opens_card", false, "no phone button"); return }
+        click(p)
+        let open = wait(3) { pc.isOpen }
+        settle(0.6)
+        let bt = d.rows["phone"].map { $0.convert($0.bounds, to: board.root) } ?? .zero
+        let cf = pc.frame
+        let above = board.root.isFlipped ? cf.maxY <= bt.minY && cf.maxY >= bt.minY - 20 : cf.minY >= bt.maxY && cf.minY <= bt.maxY + 20
+        check("home_foot_phone_opens_card", open && board.deskShown && !board.deskFrame && board.root.traceBack == nil && d.sideKey == sideKey && d.page == page
+              && pc.superview === board.root && above && d.rows["phone"]?.held == true && d.rows["phone"]?.fill == "sel",
+              "open \(open) desk \(board.deskShown) framed \(board.deskFrame) card \(cf) button \(bt) lit \(d.rows["phone"]?.fill ?? "none") \(board.log.suffix(3).joined(separator: " | "))")
+        homeShot("home-phone-card.png")
+        // A press on the button again closes it (the outside-press watch leaves the button its own press).
+        if let p = d.rows["phone"] { board.pressOutsideCheck(at: p.convert(NSPoint(x: p.bounds.midX, y: p.bounds.midY), to: nil)); click(p) }
+        check("home_foot_phone_press_again_closes", wait(3) { !pc.isOpen } && board.deskShown && d.rows["phone"]?.held == false && d.rows["phone"]?.fill == nil,
+              "open \(pc.isOpen) lit \(d.rows["phone"]?.fill ?? "none")")
+        // Esc closes it too: the Desk as it was.
+        if let p = d.rows["phone"] { click(p) }
+        _ = wait(3) { pc.isOpen }
+        check("home_foot_phone_esc_back", pc.isOpen && escKey() && wait(3) { !pc.isOpen } && board.deskShown && !board.deskFrame && d.sideKey == sideKey && d.page == page
+              && d.rows["phone"]?.held == false, "open \(pc.isOpen) side \(d.sideKey ?? "-")")
     }
 
     /// A project's page (DeskProject.swift, the picture's A-project-mac.png): its head, Waiting on you, Moving, the

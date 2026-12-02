@@ -217,9 +217,9 @@ final class Board: NSObject {
         machines.onList = { [weak self] in self?.render() }
         ws.onLook = { [weak self] in self?.render() }
         phoneCard.hub = hub
-        phoneCard.anchorOf = { [weak self] in self?.sidebar.footButtons["side.phone"] }
+        phoneCard.anchorOf = { [weak self] in self?.phoneMark }
         phoneCard.toast = { [weak self] s in self?.said(s) }
-        phoneCard.onClose = { [weak self] in self?.render() }
+        phoneCard.onClose = { [weak self] in self?.desk.rows["phone"]?.held = false; self?.render() }
         files.host = FilePage.Host(
             rows: { [weak self] in self?.hub.state?.pages ?? [] },
             pickSession: { [weak self] k in self?.pickSession(k, why: "page") },
@@ -1287,12 +1287,15 @@ final class Board: NSObject {
         render()
     }
 
-    /// The phone card over the sidebar's phone mark (the sidebar shown first).
+    /// The phone card over its mark: the Desk's foot's phone button while the Desk shows (lit while the card is open),
+    /// else the sidebar's phone mark (the sidebar shown first).
     func openPhone() {
-        if sideHidden { sideHidden = false; render(force: true) }
-        guard let mark = sidebar.footButtons["side.phone"] else { return }
+        let onDesk = deskShown || deskFrame
+        if !onDesk, sideHidden { sideHidden = false; render(force: true) }
+        guard let mark = phoneMark else { return }
         markUsed("phone")
         phoneCard.open(in: root, above: mark)
+        desk.rows["phone"]?.held = onDesk
         ws.window.makeFirstResponder(phoneCard)
         log.append("phone card")
         render()
@@ -1648,8 +1651,14 @@ final class Board: NSObject {
         }) { monitors.append(m) }
     }
 
+    /// The mark the phone card sits over: the Desk's foot's phone button while the Desk shows, else the sidebar's.
+    var phoneMark: NSView? {
+        if deskShown || deskFrame, let p = desk.rows["phone"], p.window != nil, !p.isHiddenOrHasHiddenAncestor { return p }
+        return sidebar.footButtons["side.phone"]
+    }
+
     private func onPhoneMark(_ p: NSPoint) -> Bool {
-        guard let m = sidebar.footButtons["side.phone"] else { return false }
+        guard let m = phoneMark else { return false }
         return m.bounds.contains(m.convert(p, from: nil))
     }
 
@@ -1669,6 +1678,8 @@ final class Board: NSObject {
         let w = ws.window
         if w.attachedSheet != nil { return false }
         if palette.isOpen { palette.close(); log.append("esc: palette"); return true }
+        // The phone card over the Desk (its foot's phone button) goes first, the Desk as it was.
+        if phoneCard.isOpen, deskShown || deskFrame { phoneCard.cancelOperation(nil); log.append("esc: phone card"); render(); return true }
         if deskShown { return deskEscape() }
         if let tv = w.firstResponder as? NSTextView, tv.isEditable {
             // A one-line field of the page in front (New project's name): Esc lets go of it,

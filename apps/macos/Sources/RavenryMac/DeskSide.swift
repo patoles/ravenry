@@ -207,9 +207,9 @@ extension DeskView {
         return (pagesView, out)
     }
 
-    /// The sidebar's foot: two controls, each with its own edges on hover and the pointing hand: Settings (its icon
-    /// and word; a press opens Settings on Behavior, where Open on is) and the menu (···). Nothing else on the line, so
-    /// it never reads as three things.
+    /// The sidebar's foot: three controls apart, each with its own edges on hover and the pointing hand: Settings (its
+    /// icon and word; a press opens Settings on Behavior, where Open on is), the phone (the board's foot's phone mark:
+    /// its card over the Desk above it, lit while open, a press again closing it) and the menu (···).
     func buildFoot() {
         foot.subviews.forEach { $0.removeFromSuperview() }
         let line = Box(fill: "sep")
@@ -229,8 +229,23 @@ extension DeskView {
         b.setAccessibilityLabel(t("nav.settings"))
         b.onPress = { [weak self] in self?.host?.openSettings("behavior") }
         rows["settings"] = b
-        // Beside it, the board's own pages that were at its sidebar's foot (Learn, Machines, the phone, Alerts): a menu,
-        // a dot on it while a machine needs the person.
+        // The phone: the board's foot's mark, its icon and tooltip; its card opens over the Desk above it.
+        let phone = DeskPress(radius: 8)
+        let pl = hstack([Icon("phone", "tx2", size: 15)], spacing: 0, insets: NSEdgeInsets(top: 8, left: 9, bottom: 8, right: 9))
+        phone.addSubview(pl)
+        pl.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([pl.leadingAnchor.constraint(equalTo: phone.leadingAnchor), pl.trailingAnchor.constraint(equalTo: phone.trailingAnchor),
+                                     pl.topAnchor.constraint(equalTo: phone.topAnchor), pl.bottomAnchor.constraint(equalTo: phone.bottomAnchor)])
+        phone.key = "phone"
+        phone.hoverFill = "sel"
+        phone.held = host?.phoneOpen() ?? false
+        phone.toolTip = t("side.phone")
+        phone.setAccessibilityRole(.button)
+        phone.setAccessibilityLabel(t("side.phone"))
+        phone.onPress = { [weak self] in self?.log.append("foot phone"); self?.host?.phone() }
+        rows["phone"] = phone
+        // Beside it, the board's own pages that were at its sidebar's foot (Learn, Machines, Alerts): a menu, a dot on it
+        // while a machine needs the person.
         let more = DeskPress(radius: 8)
         let dots = hstack([fixedLabel("···", Fonts.pt(16, .bold), "tx2")], spacing: 0, insets: NSEdgeInsets(top: 6, left: 10, bottom: 8, right: 10))
         more.addSubview(dots)
@@ -252,7 +267,7 @@ extension DeskView {
             self.footMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.height + 4), in: more)
         }
         rows["footMenu"] = more
-        let line2 = hstack([b, spring(), more], spacing: 0)
+        let line2 = hstack([b, spring(), phone, more], spacing: 6)
         foot.addSubview(line2)
         line2.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([line2.leadingAnchor.constraint(equalTo: foot.leadingAnchor), line2.trailingAnchor.constraint(equalTo: foot.trailingAnchor),
@@ -260,11 +275,11 @@ extension DeskView {
     }
 
     /// The foot's menu: what the board's sidebar foot and pages had that the Desk's sidebar shows nowhere else: Learn
-    /// Ravenry, Machines, Open on your phone, Alerts, Sessions and memory (its memory line), Decisions (until Rules holds
+    /// Ravenry, Machines, Alerts, Sessions and memory (its memory line), Decisions (until Rules holds
     /// them, docs/NAVIGATION.md step 5).
     func footMenu() -> NSMenu {
         let m = NSMenu()
-        for key in ["side.learn", "side.machines", "side.phone", "side.alerts"] {
+        for key in ["side.learn", "side.machines", "side.alerts"] {
             let title = t(key) + (key == "side.machines" && host?.machinesDot() == true ? "  ●" : "")
             m.addItem(MenuAction.item(title) { [weak self] in self?.log.append("foot \(key)"); self?.host?.boardPage(key) })
         }

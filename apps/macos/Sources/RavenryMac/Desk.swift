@@ -82,6 +82,10 @@ struct DeskHost {
     /// machine needs the person (its dot).
     var boardPage: (String) -> Void = { _ in }
     var machinesDot: () -> Bool = { false }
+    /// The phone card (the board's foot had it as its own mark): opened over the Desk above the foot's phone button, a
+    /// press again closing it; whether it is open (the button lit while it is).
+    var phone: () -> Void = {}
+    var phoneOpen: () -> Bool = { false }
     /// Idle opened (SESS-049): the board's own choice, kept beside the sidebar's width, the same in both sidebars.
     var idleOpen: () -> Bool = { false }
     var setIdleOpen: (Bool) -> Void = { _ in }
@@ -507,6 +511,8 @@ final class DeskPress: Box {
     /// A control that shows its edges: this fill while the pointer is over it (the sidebar's foot: Settings, the menu).
     var hoverFill: String? { didSet { updateTrackingAreas() } }
     private(set) var hovering = false
+    /// Lit while what it opens is open (the foot's phone button and its card), the pointer over it or not.
+    var held = false { didSet { fill = held || hovering ? hoverFill : nil } }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         for t in trackingAreas where t.owner === self { removeTrackingArea(t) }
@@ -520,7 +526,7 @@ final class DeskPress: Box {
     override func mouseExited(with e: NSEvent) {
         guard hoverFill != nil else { return super.mouseExited(with: e) }
         hovering = false
-        fill = nil
+        fill = held ? hoverFill : nil
     }
     override func mouseDown(with e: NSEvent) {}
     override func mouseUp(with e: NSEvent) {
@@ -528,10 +534,11 @@ final class DeskPress: Box {
     }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
     /// A press between its words (the room between a line's project and its title, a stack's spacing, a spring that
-    /// pushes its right-hand words to the edge) is the row's own, so it opens on the first click as on its words.
+    /// pushes its right-hand words to the edge) is the row's own, so it opens on the first click as on its words. Its
+    /// icon too (an image view keeps the press it tracks, so a press on the foot's phone icon never opened its card).
     override func hitTest(_ p: NSPoint) -> NSView? {
         guard let v = super.hitTest(p) else { return nil }
-        return type(of: v) == NSStackView.self || type(of: v) == Box.self || v is Spring ? self : v
+        return type(of: v) == NSStackView.self || type(of: v) == Box.self || v is Spring || v is Icon ? self : v
     }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func accessibilityPerformPress() -> Bool { onPress?(); return true }
