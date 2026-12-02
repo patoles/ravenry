@@ -3831,7 +3831,10 @@ function openDeskChat(key, { last = false, after = null } = {}) {
   dk.chat = { key: k, pid, sf, projectName: (row && row.projectName) || (p && p.name) || pid, title: (row && row.title) || (s && s.topic) || '', work: row ? row.work : null, trace: traceHref(pid, sf), older: [], items: [], before: null, loading: true, error: null, last, after, at: 0, fresh: true };
   // Opened before: its last items at once, from what this page kept of it, then what is new.
   const kept = chatKept.get(k);
-  if (kept) Object.assign(dk.chat, kept, { loading: false });
+  // Read just below, so marked read now: render() (and each state after it for 4 s) does not read it a second time
+  // (deskChatTick). A chat kept from before is not loading, and its read time was 0, so the render here read it at
+  // once beside the read below: two reads for each open of a chat opened before.
+  if (kept) Object.assign(dk.chat, kept, { loading: false, at: Date.now() });
   window.scrollTo(0, 0);
   render();
   if (kept && !last && !after) { dk.chat.fresh = false; window.scrollTo(0, document.documentElement.scrollHeight); }

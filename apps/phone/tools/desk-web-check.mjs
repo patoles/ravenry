@@ -158,6 +158,7 @@ import { chatChecks } from './desk-chat-check.mjs';
 import { runDir } from './run-dir.mjs';
 import { worktreeWork } from '../../macos/scripts/worktree-fixture.mjs';
 import { countOf, tileHtml, proofPageHtml } from '../../../hub/public/proof-view.js';
+import { usageWhen } from '../../../hub/public/desk-view.js';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -575,8 +576,13 @@ try {
       if (!s) return null;
       return { title: s.querySelector('.bs-title').innerText, sub: s.querySelector('.us-sub').innerText, heads: [...s.querySelectorAll('.us-hd')].map((h) => h.innerText.replace(/\s+/g, ' ').trim()), wins: [...s.querySelectorAll('.us-win')].map((w) => w.innerText.replace(/\s+/g, ' ').trim()), resets: [...s.querySelectorAll('.us-rs')].map((x) => x.innerText) };
     }), 8000);
-    check('usage_sheet_each_assistant', !!sh && sh.title === 'Plan usage' && sh.sub === "Each assistant's own numbers, as it last said them" && sh.heads.length === 2 && /^Claude Code Max plan read \d\d:\d\d$/.test(sh.heads[0]) && /^Codex Free plan read \d\d:\d\d, notes-app$/.test(sh.heads[1])
-      && sh.wins.join('|') === '5-hour 34%|Weekly 62%|30-day 2%' && sh.resets.length === 3 && /^resets \d\d:\d\d$/.test(sh.resets[0]) && sh.resets.every((r) => /^resets /.test(r)), JSON.stringify(sh));
+    // Each reset in the words the page gives it for the time it is (usageWhen: a time today, the day and time this
+    // week, else the date): late in the day the 5-hour window resets tomorrow, so its words are worked out from the
+    // hub's reading, never assumed to be today's.
+    const us = await p.evaluate(() => fetch('/api/state').then((r) => r.json()).then((j) => j.usage));
+    const wantResets = ((us && us.assistants) || []).flatMap((a) => (a.windows || []).filter((w) => w.resetsAt).map((w) => (us.resets || 'resets {when}').replace('{when}', usageWhen(w.resetsAt))));
+    check('usage_sheet_each_assistant', !!sh && sh.title === 'Plan usage' && sh.sub === "Each assistant's own numbers, as it last said them" && sh.heads.length === 2 && /^Claude Code Max plan read (?:[A-Z][a-z]{2} )?\d\d:\d\d$/.test(sh.heads[0]) && /^Codex Free plan read (?:[A-Z][a-z]{2} )?\d\d:\d\d, notes-app$/.test(sh.heads[1])
+      && sh.wins.join('|') === '5-hour 34%|Weekly 62%|30-day 2%' && sh.resets.length === 3 && sh.resets.join('|') === wantResets.join('|'), JSON.stringify({ sh, wantResets }));
     await ush('usage-412-sheet');
     await p.tap('#usage-sheet .bs-done');
     check('usage_sheet_closes', !!(await until(() => p.evaluate(() => !document.querySelector('#usage-sheet .bsheet')), 4000)));
@@ -948,16 +954,25 @@ try {
     // The same chat as the card's own Open its chat link.
     {
       const k = `s:${row('jump-game').key}`;
-      gets.length = 0;
+      // The reads each open makes, counted until its chat has come (and a moment after): one each. An open chat is read
+      // again every 4 s while the board changes (app.js deskChatTick), on a loaded Mac between the two taps too; that
+      // is not the tap's, so each tap's reads are counted on their own. (A chat opened again from what the page kept
+      // was read twice for each open: openDeskChat read it, and its own render read it again at once, deskChatTick.)
+      const opens = [];
+      const openBy = async (sel) => {
+        gets.length = 0;
+        await pt.tap(sel);
+        await until(chatOpen, 5000);
+        await until(() => pt.evaluate(() => !!document.querySelector('#dk-ch .ch-it, #dk-ch .ch-me')), 5000);
+        await sleep(600);
+        opens.push(gets.slice());
+        return pt.evaluate(() => document.getElementById('dk-ch-head').innerText);
+      };
       await at(`[data-dk-card="${k}"] [data-dk="chat"]`);
-      await pt.tap(`[data-dk-card="${k}"] [data-dk="chat"]`);
-      await until(chatOpen, 5000);
-      const viaLink = await pt.evaluate(() => document.getElementById('dk-ch-head').innerText);
+      const viaLink = await openBy(`[data-dk-card="${k}"] [data-dk="chat"]`);
       await backToDesk();
-      await pt.tap(`[data-dk-card="${k}"] .dk-q`);
-      await until(chatOpen, 5000);
-      const viaText = await pt.evaluate(() => document.getElementById('dk-ch-head').innerText);
-      check('text_tap_same_chat_as_its_link', viaLink === viaText && gets.length === 2 && gets[0] === gets[1], JSON.stringify({ viaLink, viaText, gets }));
+      const viaText = await openBy(`[data-dk-card="${k}"] .dk-q`);
+      check('text_tap_same_chat_as_its_link', viaLink === viaText && opens.length === 2 && opens.every((g) => g.length === 1 && g[0] === k.slice(2)), JSON.stringify({ viaLink, viaText, opens }));
       await backToDesk();
     }
     // The keyboard: the card's head is a link with a name, Enter opens the chat.
