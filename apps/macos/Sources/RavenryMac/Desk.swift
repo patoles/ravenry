@@ -392,6 +392,11 @@ final class DeskDashTag: NSView {
 class DeskField: NSTextField, NSTextFieldDelegate {
     var onChange: ((String) -> Void)?
     var onSubmit: ((String) -> Void)?
+    /// A box that takes pictures (Attach.swift): Cmd+V or a drop of pictures or files in it adds them, and Return
+    /// sends with no words while `sendEmpty` says something was added.
+    var onPictures: (([(String, () -> Data?)]) -> Void)?
+    var sendEmpty: (() -> Bool)?
+    override class var cellClass: AnyClass? { get { DeskFieldCell.self } set { super.cellClass = newValue } }
     init(_ placeholder: String, value: String = "") {
         super.init(frame: .zero)
         placeholderString = placeholder
@@ -411,7 +416,7 @@ class DeskField: NSTextField, NSTextFieldDelegate {
     func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
         if sel == #selector(NSResponder.insertNewline(_:)) {
             let v = stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !v.isEmpty { onSubmit?(v) }
+            if !v.isEmpty || sendEmpty?() == true { onSubmit?(v) }
             return true
         }
         return false
@@ -2531,7 +2536,7 @@ final class DeskView: Box {
             under.append(hstack([Icon("close", "work", size: 10), stop], spacing: 4))
         }
         // A worker on cards mid-turn (the steer picture A): its line over the box, Steer, Stop beside it.
-        items.append(steerBox(x) ?? vstack([sayBox(key, t("desk.sayToSession"), arrow: false) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) },
+        items.append(steerBox(x) ?? vstack([attachRow(x, box: sayBox(key, t("desk.sayToSession"), arrow: false) { [weak self] s in self?.sayTo(x, key: key, s) }),
                                              hstack(under, spacing: 8)], spacing: 10))
         // Its done-when, as for any session.
         items.append(DK.caps(t("desk.doneWhen")))
@@ -2580,11 +2585,8 @@ final class DeskView: Box {
             under.append(hstack([Icon("close", "work", size: 10), stop], spacing: 4))
         }
         // The Desk's card box (DeskSayBox, no ring on focus), Return sends (2026-12-01: "the padding seems off").
-        let say = sayBox(key, t("desk.sayToSession"), arrow: false) { [weak self] s in
-            let text = String(s.prefix(8000))
-            self?.chat?.sent(text)
-            self?.reply(x, ["text": text], said: s, key: key) { [weak self] ok in if !ok { self?.chat?.unsent(text) } }
-        }
+        // Pictures and files go with the words (Attach.swift, the attach picture A): the photo button at its left.
+        let say = attachRow(x, box: sayBox(key, t("desk.sayToSession"), arrow: false) { [weak self] s in self?.sayTo(x, key: key, s) })
         // A worker on cards mid-turn (the steer picture A): its line, the box with Steer, and Stop, in place of the field.
         let steering = steerBox(x)
         let sep = Box(fill: "sep"); sep.translatesAutoresizingMaskIntoConstraints = false; sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
@@ -3195,11 +3197,8 @@ final class DeskView: Box {
         f.onChange = { [weak self] v in self?.drafts[key] = v }
         let send = { [weak self, weak f] in
             guard let self, let f else { return }
-            let v = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !v.isEmpty else { return }
-            let text = String(v.prefix(8000))
-            self.chat?.sent(text)
-            self.reply(x, ["text": text], said: v, key: key) { [weak self] ok in if !ok { self?.chat?.unsent(text) } }
+            // With what was added to the box (Attach.swift).
+            self.sayTo(x, key: key, f.stringValue)
         }
         f.onSubmit = { _ in send() }
         f.isEnabled = !isBusy
@@ -3225,7 +3224,7 @@ final class DeskView: Box {
         steerLines[x.key] = line
         let over = hstack([DK.live(8), line, spring(), say], spacing: 9)
         let box = DeskSteerBox(field: f, steer: steer)
-        let v = vstack([over, hstack([box, stop], spacing: 8)], spacing: 9)
+        let v = vstack([over, attachRow(x, box: box, trailing: stop)], spacing: 9)
         v.setAccessibilityElement(false)
         return v
     }

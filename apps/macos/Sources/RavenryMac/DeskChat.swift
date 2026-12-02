@@ -38,8 +38,9 @@ final class DeskChat: NSObject {
     private(set) var error: String?
     private(set) var olderLoading = false
     private var fetching = false, again = false
-    /// What the person sent from here, shown at once until the transcript holds it.
-    private(set) var pending: [(text: String, at: Date)] = []
+    /// What the person sent from here, shown at once until the transcript holds it: their words and what they added
+    /// (each file's name, size and type, a picture's own copy as `local`).
+    private(set) var pending: [(text: String, at: Date, files: [[String: Any]])] = []
     /// The steps lines opened, by item id.
     private(set) var openSteps: Set<String> = []
     let view = DeskChatView()
@@ -51,7 +52,7 @@ final class DeskChat: NSObject {
     var keyOf: ((String) -> String?)?
     var onEarlier: ((String) -> Void)?
     /// A screenshot pressed: its copy as drawn here, and its URL (the whole picture, read for the larger view).
-    var onPicture: ((NSImage, String) -> Void)?
+    var onPicture: ((NSImage, String?) -> Void)?
     /// Read again every few seconds while the session works and the chat is shown.
     var working = false { didSet { if working != oldValue { retime() } } }
     var active = false { didSet { if active != oldValue { retime() } } }
@@ -198,8 +199,8 @@ final class DeskChat: NSObject {
     // MARK: sending
 
     /// What the person sent from the panel: shown at once, until the transcript holds it.
-    func sent(_ text: String) {
-        pending.append((text.trimmingCharacters(in: .whitespacesAndNewlines), Date()))
+    func sent(_ text: String, files: [[String: Any]] = []) {
+        pending.append((text.trimmingCharacters(in: .whitespacesAndNewlines), Date(), files))
         view.stick = true
         log.append("pending \(text)")
         render()
@@ -219,6 +220,7 @@ final class DeskChat: NSObject {
             // The transcript's own copy: the same words, said since a minute before it was sent; or sent long ago.
             if Date().timeIntervalSince(p.at) > 600 { return true }
             return items.contains { ($0["kind"] as? String) == "you" && (($0["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == p.text
+                && (p.files.isEmpty || (($0["files"] as? [Any])?.count ?? 0) + (($0["images"] as? [Any])?.count ?? 0) >= p.files.count)
                 && (When.date($0["at"] as? String).map { $0.timeIntervalSince(p.at) > -60 } ?? false) }
         }
     }
@@ -259,7 +261,7 @@ final class DeskChat: NSObject {
     }
 
     func render(force: Bool = false) {
-        let sigObj: [String: Any] = ["i": items, "p": pending.map { "\($0.text)|\($0.at.timeIntervalSince1970)" }, "o": openSteps.sorted(), "s": reachedStart, "l": olderLoading,
+        let sigObj: [String: Any] = ["i": items, "p": pending.map { "\($0.text)|\($0.at.timeIntervalSince1970)|\($0.files.count)" }, "o": openSteps.sorted(), "s": reachedStart, "l": olderLoading,
                                      "e": error ?? "", "b": began ?? "", "w": width, "ld": loaded]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard force || sig != signature else { return }
@@ -308,7 +310,7 @@ final class DeskChat: NSObject {
             }
             for (n, p) in pending.enumerated() {
                 dayMark(ISO8601DateFormatter().string(from: p.at))
-                add("pending#\(n)", youRow("pending#\(n)", ["kind": "you", "text": p.text, "at": ISO8601DateFormatter().string(from: p.at), "images": []]))
+                add("pending#\(n)", youRow("pending#\(n)", ["kind": "you", "text": p.text, "at": ISO8601DateFormatter().string(from: p.at), "images": [], "files": p.files]))
             }
             if items.isEmpty && pending.isEmpty { add("empty", hstack([spring(), DK.small(t("desk.chatNothing"), "tx3", 12), spring()], spacing: 0)) }
             if let live = items.last(where: { ($0["kind"] as? String) == "live" }) { add("live", liveRow(live)) }
@@ -423,33 +425,49 @@ final class DeskChat: NSObject {
         return s
     }
 
-    /// The person's message: their words and screenshots in their bubble, on the right.
+    /// The person's message: their words, screenshots and the files they sent from a chat in their bubble, on the
+    /// right: a picture small and whole (from the hub by its ref, or its own copy while on its way), any other file
+    /// its mark, name and size (the attach picture A).
     private func youRow(_ id: String, _ it: [String: Any]) -> NSView {
         let text = (it["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let pics = it["images"] as? [[String: Any]] ?? []
+        let files = it["files"] as? [[String: Any]] ?? []
+        let isPic = { (f: [String: Any]) in (f["type"] as? String ?? "").hasPrefix("image/") && (f["ref"] is String || f["local"] is NSImage) }
+        let pics = (it["images"] as? [[String: Any]] ?? []).map { p -> [String: Any] in var q = p; q["shot"] = true; return q } + files.filter(isPic)
+        let others = files.filter { !isPic($0) }
         var inside: [NSView?] = []
         if !pics.isEmpty {
             let h: CGFloat = pics.count == 1 ? 150 : 112
             let each = pics.count == 1 ? youMax - 26 : (youMax - 26 - CGFloat(pics.count - 1) * 6) / CGFloat(pics.count)
             let ts = pics.enumerated().map { n, p -> NSView? in
-                let ref = p["ref"] as? String ?? ""
                 let th = DeskThumb(height: h, maxWidth: max(60, each), ring: "sep", ringWidth: 1)
-                th.setAccessibilityLabel(t("desk.chatScreenshot"))
+                th.setAccessibilityLabel(p["shot"] as? Bool == true ? t("desk.chatScreenshot") : t("desk.chatPicture", ["name": p["name"] as? String ?? ""]))
                 th.toolTip = t("desk.chatShowLarger")
                 thumbs["\(id):\(n)"] = th
-                let u = "/api/desk/chat/image?key=\(DeskChat.q(key))&ref=\(DeskChat.q(ref))"
-                th.onPress = { [weak self, weak th] in if let img = th?.image { self?.log.append("picture \(id):\(n)"); self?.onPicture?(img, u) } }
-                load(th, u)
+                if let img = p["local"] as? NSImage {
+                    th.image = img
+                    th.onPress = { [weak self] in self?.log.append("picture \(id):\(n)"); self?.onPicture?(img, nil) }
+                } else {
+                    let u = "/api/desk/chat/image?key=\(DeskChat.q(key))&ref=\(DeskChat.q(p["ref"] as? String ?? ""))"
+                    th.onPress = { [weak self, weak th] in if let img = th?.image { self?.log.append("picture \(id):\(n)"); self?.onPicture?(img, u) } }
+                    load(th, u)
+                }
                 return th
             }
             inside.append(hstack(ts, spacing: 6))
+        }
+        for f in others {
+            let size = (f["size"] as? NSNumber).map { ByteCountFormatter.string(fromByteCount: $0.int64Value, countStyle: .file) }
+            let name = label(f["name"] as? String ?? "", Fonts.pt(12.5, .medium), "tx")
+            name.lineBreakMode = .byTruncatingMiddle
+            name.widthAnchor.constraint(lessThanOrEqualToConstant: youMax - 110).isActive = true
+            inside.append(hstack([DeskMark("doc", "tx2", size: 14), name, size.map { DK.small($0, "tx3", 11.5) }], spacing: 6))
         }
         if !text.isEmpty { inside.append(para(text, "tx", 13.5, maxW: youMax - 26)) }
         let b = bubble(DeskChat.loose(inside, spacing: 7), his: true)
         b.setContentHuggingPriority(.required, for: .horizontal)
         b.widthAnchor.constraint(lessThanOrEqualToConstant: youMax).isActive = true
         b.setAccessibilityElement(true)
-        b.setAccessibilityLabel("\(t("desk.chatYou")): \(text.isEmpty ? t("desk.chatScreenshot") : text)")
+        b.setAccessibilityLabel("\(t("desk.chatYou")): \(text.isEmpty ? (pics.first?["shot"] as? Bool == true ? t("desk.chatScreenshot") : files.compactMap { $0["name"] as? String }.joined(separator: ", ")) : text)")
         bubbles[id] = b
         return vstack([head(his: true, at: it["at"] as? String), hstack([spring(), b], spacing: 0)], spacing: 4)
     }

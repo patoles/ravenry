@@ -86,6 +86,7 @@ extension SelfTestBoard {
         case "workers-antigravity": screenWorkersMore("antigravity")
         case "workers-failures": screenWorkersFailures()
         case "seen": screenSeen()
+        case "paste": screenPaste()
         default: check("screen_known", false, name)
         }
         finish()

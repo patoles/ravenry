@@ -151,7 +151,7 @@ final class TerminalView: NSView, NSTextInputClient {
         // at the new size, in the same transaction.
         metalLayer.contentsGravity = .topLeft
         metalLayer.needsDisplayOnBoundsChange = false
-        registerForDraggedTypes([.fileURL, .string])
+        registerForDraggedTypes([.fileURL, .string, .png, .tiff])
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
         // The words that are session links changed: drawn again.
         NotificationCenter.default.addObserver(self, selector: #selector(sessionLinksChanged), name: SessionLinks.changed, object: nil)
@@ -1194,15 +1194,24 @@ final class TerminalView: NSView, NSTextInputClient {
     }
 
     /// Files (their paths, which the daemon quotes) or text from a
-    /// pasteboard: a paste, or a drop.
+    /// pasteboard: a paste, or a drop. A picture's own data and no words
+    /// (a screenshot copied with Ctrl+Shift+Cmd+4, a picture copied in an
+    /// app) is saved as a PNG in Ravenry's cache and its path pasted as a
+    /// dropped file's: the coding assistants take a pasted picture's path as
+    /// the picture. (Ctrl+V goes to the program as a key: an assistant reads
+    /// the clipboard's picture itself on it.)
     func paste(from pb: NSPasteboard) -> Bool {
         let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         if !urls.isEmpty {
             sendEvents([["paths": urls.map { $0.path }]])
             return true
         }
-        guard let s = pb.string(forType: .string), !s.isEmpty else { return false }
-        pasteText(s)
+        if let s = pb.string(forType: .string), !s.isEmpty {
+            pasteText(s)
+            return true
+        }
+        guard let (_, data) = IdeaPage.pictures(pb).first, let png = data(), let file = PastedPictures.save(png) else { return false }
+        sendEvents([["paths": [file.path]]])
         return true
     }
 
@@ -1214,7 +1223,7 @@ final class TerminalView: NSView, NSTextInputClient {
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         let pb = sender.draggingPasteboard
-        let ok = pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) || pb.string(forType: .string) != nil
+        let ok = pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) || pb.string(forType: .string) != nil || pb.availableType(from: [.png, .tiff]) != nil
         return ok ? .copy : []
     }
 

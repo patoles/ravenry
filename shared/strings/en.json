@@ -2451,6 +2451,7 @@
   "desk.chatAddFile": "Add a photo or file",
   "desk.chatRemoveFile": "Remove {name}",
   "desk.chatSaveFailed": "Could not save {name}: {why}",
+  "desk.chatNotRead": "it could not be read",
   "desk.chatToday": "Today",
   "desk.chatYesterday": "Yesterday",
   "desk.chatBegan": "This session began on {date}.",

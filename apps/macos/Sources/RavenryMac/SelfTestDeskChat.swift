@@ -244,10 +244,12 @@ extension SelfTestBoard {
         settle(0.3)
         guard let p = chatPanel(d), let f = d.fields["say:\(key)"] else { check("desk_chat_foot_\(name)", false, "no panel or field"); return }
         let box = f.superview as? Box
-        let hint = (box?.superview as? NSStackView)?.arrangedSubviews.last
+        // The box's row, the photo button at its left (Attach.swift, the attach picture A): its left edge is the margin.
+        let row = sequence(first: f as NSView, next: { $0.superview }).first { $0 is DeskDropRow } ?? box
+        let hint = (row?.superview as? NSStackView)?.arrangedSubviews.last
         func r(_ v: NSView?) -> NSRect { v.map { $0.convert($0.bounds, to: nil) } ?? .zero }
         let pr = r(p), br = r(box), hr = r(hint), fr = r(f)
-        let left = br.minX - pr.minX, right = pr.maxX - br.maxX, bottom = hr.minY - pr.minY, gap = br.minY - hr.maxY
+        let left = r(row).minX - pr.minX, right = pr.maxX - br.maxX, bottom = hr.minY - pr.minY, gap = br.minY - hr.maxY
         let words = "left \(left) right \(right) bottom \(bottom) box-to-hint \(gap) box \(br.width)x\(br.height) radius \(box?.radius ?? -1) fill \(box?.fill ?? "none") field \(fr.height) centred \(fr.midY - br.midY) panel \(pr) hint \(hr)"
         check("desk_chat_foot_margins_\(name)", hint != nil && abs(bottom - left) <= 1 && abs(left - right) <= 1 && abs(gap - 10) <= 1, words)
         check("desk_chat_foot_box_\(name)", box is DeskSayBox && br.height >= 46 && box?.radius == 12 && box?.fill == "win" && abs(fr.midY - br.midY) <= 1, words)
