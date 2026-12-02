@@ -89,7 +89,8 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
   };
   const posted = (pth, f = () => true) => until(() => posts.find((x) => x.path === pth && f(x.body)) || null, 8000);
   const talkOf = async () => (await hub.state()).talk;
-  const deskReady = (p) => p.waitForFunction(() => document.querySelector('#dk .dk-sum') && document.querySelector('#dk .tk-row') && !/ptalk\.|talk\./.test(document.querySelector('#dk .tk-row').innerText), null, { timeout: 15000 });
+  // Talk is the bottom bar's own spot (docs/NAVIGATION.md, the navigation picture A), no longer a row on the Desk.
+  const deskReady = (p) => p.waitForFunction(() => document.querySelector('#dk .dk-sum') && document.querySelector('#bnav [data-pnav="talk"]') && !/nav\.|ptalk\.|talk\./.test(document.querySelector('#bnav').innerText), null, { timeout: 15000 });
   const open = async (w, h = 915, hash = '#/desk', theme = 'dark') => {
     const c = await ctx(w, h);
     // The board's own Light (its menu's choice, kept on the phone).
@@ -146,19 +147,12 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
 
   // ---------------------------------------------------------------- before any talk
   const { c, p } = await open(412);
-  const row0 = await p.evaluate(() => {
-    const r = document.querySelector('#dk .tk-row');
-    // Under the chips: right after them, or after the plan usage line that sits under them (the plan usage picture A).
-    let prev = r.closest('.tk-desk').previousElementSibling;
-    if (prev && prev.classList.contains('dk-usage')) prev = prev.previousElementSibling;
-    return { under: prev && prev.classList.contains('dk-sum'), text: r.innerText, href: r.getAttribute('href'), before: !!r.closest('.tk-desk').nextElementSibling.classList.contains('dk-cols') };
-  });
-  const t0 = await talkOf();
-  check('talk_row_under_the_chips', row0.under && row0.before && row0.href === '#/desk/talk' && row0.text.includes(T('talk.title')) && row0.text.includes(t0.lead.name) && row0.text.includes(T('ptalk.rowIdle')), JSON.stringify(row0));
-  await p.tap('#dk .tk-row');
+  const row0 = await p.evaluate(() => ({ bar: [...document.querySelectorAll('#bnav .pn-d')].map((b) => b.dataset.pnav), row: !!document.querySelector('#dk .tk-row') }));
+  check('talk_in_the_bottom_bar', JSON.stringify(row0.bar) === JSON.stringify(['desk', 'talk', 'ideas', 'more']) && !row0.row, JSON.stringify(row0));
+  await p.tap('#bnav [data-pnav="talk"]');
   await p.waitForSelector('#dk-tk:not([hidden])', { timeout: 6000 });
   const first = await p.evaluate(() => ({ hash: location.hash, tab: document.querySelector('#dk-tk-seg button.on').dataset.tkTab, intro: document.querySelector('#dk-tk-ch').innerText, lit: document.querySelector('#bnav .pn-d.on').dataset.pnav, sub: document.querySelector('#pbar .dk-cht .b').textContent, end: !!document.querySelector('#pbar [data-tk="end"]') }));
-  check('talk_with_nothing_yet_opens_on_the_talk', first.hash === '#/desk/talk' && first.tab === 'talk' && first.intro.includes(T('talk.emptyIntro')) && first.lit === 'desk' && first.sub === T('talk.nothingOpen') && !first.end, JSON.stringify(first));
+  check('talk_with_nothing_yet_opens_on_the_talk', first.hash === '#/desk/talk' && first.tab === 'talk' && first.intro.includes(T('talk.emptyIntro')) && first.lit === 'talk' && first.sub === T('talk.nothingOpen') && !first.end, JSON.stringify(first));
   // One centre for the box ("nothing is vertically centered in the bar", the chat's, 2026-11-30): its words, Send and
   // the mic on the box's middle, the box as tall as the mic, at 412 and 360, dark and light.
   {
@@ -243,12 +237,11 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
   // ---------------------------------------------------------------- the Desk's row, then Came out of this, at 412 and 360
   for (const W of [412, 360]) {
     const { c: cw, p: pw } = await open(W);
-    const row = await pw.evaluate(() => { const r = document.querySelector('#dk .tk-row'); return { text: r.innerText, last: r.querySelector('.last').innerText, k: [...r.querySelectorAll('.out .k')].map((x) => x.innerText.trim()), model: r.querySelector('.a .m').innerText }; });
-    check(`talk_row_says_what_came_out_${W}`, row.model === 'Fable 5.2' && row.last.startsWith('Fable 5.2: ' + TALK_SCRIPT[2].reply.slice(0, 12)) && JSON.stringify(row.k) === JSON.stringify([T('ptalk.cameOutN', { n: 3 }), T('ptalk.stillOpenN', { n: 1 })]), JSON.stringify(row));
+    // What came out is said on Talk's own page now (its head and its Came out of this tab), not on a Desk row.
     const fd = await fit(pw);
-    check(`talk_row_not_cut_${W}`, fitOk(fd), JSON.stringify(fd));
+    check(`talk_desk_not_cut_${W}`, fitOk(fd), JSON.stringify(fd));
     await shot(pw, `talk-${W}-desk`);
-    await pw.tap('#dk .tk-row');
+    await pw.tap('#bnav [data-pnav="talk"]');
     await pw.waitForSelector('#dk-tk:not([hidden]) #dk-tk-out:not([hidden]) .co', { timeout: 6000 });
     await sleep(300);
     const o = await pw.evaluate(() => ({
@@ -256,7 +249,7 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
       kinds: [...document.querySelectorAll('#dk-tk-out .co .co-k')].map((k) => k.textContent), lit: document.querySelector('#bnav .pn-d.on').dataset.pnav,
       bar: document.querySelector('#pbar .dk-cht').innerText, foot: document.getElementById('dk-tk-foot').hidden, links: [...document.querySelectorAll('#dk-tk-out .co-from.lk')].map((l) => l.innerText.trim()),
     }));
-    check(`talk_opens_on_came_out_of_this_${W}`, o.tab === 'out' && o.count === '3' && o.lit === 'desk' && o.foot && o.bar.includes(T('talk.title')) && o.bar.includes(T('talk.madeOne'))
+    check(`talk_opens_on_came_out_of_this_${W}`, o.tab === 'out' && o.count === '3' && o.lit === 'talk' && o.foot && o.bar.includes(T('talk.title')) && o.bar.includes(T('talk.madeOne'))
       && JSON.stringify(o.kinds) === JSON.stringify([`${T('talk.decided')} · 1`, `${T('talk.becameWork')} · 1`, `${T('talk.stillOpen')} · 1`, T('talk.whoIsOnWhat')]) && o.links.length === 3 && /^Opus 5\.5's reply at \d\d:\d\d$/.test(o.links[0]) && /^Fable 5\.2's reply at/.test(o.links[2]), JSON.stringify(o));
     await shot(pw, `talk-${W}-came-out`);
     const fo = await fit(pw);

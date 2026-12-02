@@ -422,7 +422,7 @@ if (pw) {
   await page.goto(base + '/#/objectives');
   await page.waitForFunction(() => document.querySelectorAll('#views .seg').length >= 6, null, { timeout: 15000 });
   const tabs = await page.$$eval('#views .seg', (xs) => xs.map((x) => x.textContent));
-  check('the web board\'s tabs come from the page files: Projects, the shipped four it draws itself (a copy\'s label), then the added and project pages', tabs.join('|') === 'Projects|Objectives|Ideas|Rules|Ship|Playtest notes5|Reading list1|Map tiles', tabs.join('|'));
+  check('the web board\'s tabs come from the page files: the Desk and Projects, the shipped four it draws itself (a copy\'s label), then the added and project pages', tabs.join('|') === 'Desk|Projects|Objectives|Ideas|Rules|Ship|Playtest notes5|Reading list1|Map tiles', tabs.join('|'));
   // (A first-run card covers the page on a board with no projects root: the tab by its address.)
   await page.evaluate(() => { location.hash = '#/page/playtest'; });
   await page.waitForFunction(() => document.querySelectorAll('#pv-b .card').length === 3, null, { timeout: 10000 });

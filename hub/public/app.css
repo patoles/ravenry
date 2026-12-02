@@ -2060,7 +2060,18 @@ body.iph-on{overflow:hidden}
 .pp-done-r .ok{flex:none;font-size:13.5px;font-weight:600;color:var(--ok)}
 .pp-done-r.ready{border-radius:14px;background:var(--sheet);border:1px solid var(--sheet-ring)}
 .pp-all{padding:6px 16px 10px;border-top:1px solid var(--sep);width:100%}
-.pp-term:focus:not(:focus-visible){outline:none}
+/* The Desk's strip of projects (docs/NAVIGATION.md). */
+.dk-pjs-h{display:flex;align-items:center;justify-content:space-between;margin:6px 12px 0 16px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--tx3)}
+.dk-pjs-h .dk-lk{letter-spacing:0;text-transform:none;font-size:14px;min-height:28px}
+.dk-pjs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 12px 6px}
+.dk-pjs::-webkit-scrollbar{display:none}
+.dk-pj{all:unset;box-sizing:border-box;flex:none;display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:16px;border:1px solid var(--sep);font-size:14px;font-weight:600;color:var(--tx);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.dk-pj i{width:8px;height:8px;border-radius:50%;background:var(--work)}
+.dk-pj i.you{background:var(--you)}
+.dk-pj b{color:var(--you)}
+.pn-more-seg{padding:10px}
+/* After a touch, no button keeps the focus ring; the keyboard's stays (:focus-visible). */
+button:focus:not(:focus-visible),a:focus:not(:focus-visible),[role="button"]:focus:not(:focus-visible){outline:none}
 
 /* Background work (desk-view.js bgLineHtml): the line that says what a session's agents do, its chevron, and the list
    it opens in place: each one's words, how long or since when, a done one opening its result in the chat. */

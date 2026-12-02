@@ -315,6 +315,8 @@ try {
     for (const el of document.querySelectorAll('#dk .dk-card, #dk .dk-acc, #dk .dk-mv, #dk .dk-sent, #dk .dk-chip, #dk button, #dk .dk-say, #bnav .pn-d, #pbar > *')) {
       const r = el.getBoundingClientRect();
       if (!r.width) continue;
+      // The strip of projects scrolls sideways in its own row (docs/NAVIGATION.md): its chips past the screen are its own.
+      if (el.closest('.dk-pjs')) continue;
       if (r.left < -0.5 || r.right > W + 0.5) bad.push(`${el.className || el.tagName} ${Math.round(r.left)}..${Math.round(r.right)}`);
       if ((el.tagName === 'BUTTON' || el.classList.contains('dk-chip')) && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow !== 'visible') bad.push(`words past ${el.className}: ${el.innerText.slice(0, 40)}`);
     }
@@ -401,7 +403,7 @@ try {
   const { c: c412, p } = await opened(412, 915);
   const bar = await p.evaluate(() => [...document.querySelectorAll('#bnav .pn-d')].map((d) => ({ k: d.dataset.pnav, on: d.classList.contains('on'), badge: (d.querySelector('.pn-badge') || {}).textContent || '', you: !!d.querySelector('.pn-badge.you'), label: d.innerText.trim() })));
   check('desk_first_with_its_badge', bar[0] && bar[0].k === 'desk' && bar[0].on && bar[0].you && bar[0].badge === String(nCalls) && bar[0].label.endsWith('Desk'), JSON.stringify(bar[0]));
-  check('bar_keeps_the_rest', bar.map((b) => b.k).join(',') === 'desk,projects,ideas,rules,ship,pages' && !bar[1].badge, bar.map((b) => `${b.k}:${b.badge}`).join(' '));
+  check('bar_keeps_the_rest', bar.map((b) => b.k).join(',') === 'desk,talk,ideas,more' && !bar[1].badge, bar.map((b) => `${b.k}:${b.badge}`).join(' '));
   const chips = await p.evaluate(() => [...document.querySelectorAll('#dk .dk-chip:not(.nt-up)')].map((c) => c.innerText.trim()));
   const nMoving = st0.works.filter((w) => w.state === 'moving').length + st0.desk.sessions.filter((s) => s.group === 'moving').length;
   check('chips_say_the_counts', JSON.stringify(chips) === JSON.stringify([T('desk.nCalls', { n: nCalls }), T('pdesk.toAccept', { n: 1 }), T('pdesk.moving', { n: nMoving }), T('pdesk.waits', { n: st0.desk.waits.length })]), JSON.stringify(chips));
@@ -562,7 +564,7 @@ try {
       const sum = document.querySelector('#dk .dk-sum');
       if (!u || u.classList.contains('none')) return null;
       const r = u.getBoundingClientRect(), s = sum.getBoundingClientRect();
-      return { rows: [...u.querySelectorAll('.ur')].map((x) => x.innerText.replace(/\s+/g, ' ').trim()), under: r.top >= s.bottom - 1 && u.previousElementSibling === sum, right: Math.round(r.right), W: innerWidth, bars: [...u.querySelectorAll('.ubar i')].map((i) => i.style.width) };
+      return { rows: [...u.querySelectorAll('.ur')].map((x) => x.innerText.replace(/\s+/g, ' ').trim()), under: r.top >= s.bottom - 1 && (u.previousElementSibling === sum || u.previousElementSibling.classList.contains('dk-pjs')), right: Math.round(r.right), W: innerWidth, bars: [...u.querySelectorAll('.ubar i')].map((i) => i.style.width) };
     }), 20000);
     check('usage_line_under_the_chips', !!ul && ul.under && ul.right <= ul.W && ul.rows.length === 2 && ul.rows[0] === 'Claude Code 5 h 34% week 62%' && ul.rows[1] === 'Codex 30 d 2%' && ul.bars.join() === '34%,62%,6%', JSON.stringify(ul));
     const ush = async (name) => { await p.evaluate(() => { for (const t of document.querySelectorAll('#toast')) t.hidden = true; }); await sleep(200); const f = path.join(OUT, `${name}.png`); await p.screenshot({ path: f }); pictures.push(f); };
@@ -642,7 +644,7 @@ try {
         acceptHead: (document.getElementById('dk-accept') || {}).innerText || '',
         empties: [...document.querySelectorAll('#dk .dk-empty')].map((e) => e.innerText.trim()),
         zeroHeads: [...document.querySelectorAll('#dk .dk-h, #dk .dk-sub')].map((h) => h.innerText.replace(/\s+/g, ' ').trim()).filter((x) => /· 0$/.test(x)),
-        firstGap: (() => { const dk = document.getElementById('dk').getBoundingClientRect(); const u = document.querySelector('#dk .dk-usage'); return u ? Math.round(u.getBoundingClientRect().top - dk.top) : -1; })(),
+        firstGap: (() => { const dk = document.getElementById('dk').getBoundingClientRect(); const u = document.querySelector('#dk .dk-pjs-h') || document.querySelector('#dk .dk-usage'); return u ? Math.round(u.getBoundingClientRect().top - dk.top) : -1; })(),
       };
     });
     // Every window of the usage line whole: inside the line, none over another, its words on one line, the model's
@@ -1585,6 +1587,8 @@ try {
       for (const el of document.querySelectorAll('#dk-ls-body .tl, #dk-ls-body .tb, #dk-ls-foot button, #dk-ls-foot .hint, #pbar > *, #dk-ls-st .tr-st > span')) {
         const r = el.getBoundingClientRect();
         if (!r.width) continue;
+      // The strip of projects scrolls sideways in its own row (docs/NAVIGATION.md): its chips past the screen are its own.
+      if (el.closest('.dk-pjs')) continue;
         if (r.left < -0.5 || r.right > W + 0.5) bad.push(`${el.className} ${Math.round(r.left)}..${Math.round(r.right)}`);
         if (el.scrollWidth > el.clientWidth + 1) bad.push(`past ${el.className}: ${el.innerText.slice(0, 40)}`);
       }
@@ -1828,9 +1832,10 @@ try {
     const off = await pc.evaluate(() => ({ chip: !!document.querySelector('#dk .dk-chip.ck'), head: !!document.getElementById('dk-checking'), now: !!document.querySelector('#dk .dk-cknow') }));
     check('checker_off_draws_nothing', !!sync && !off.chip && !off.head && !off.now, JSON.stringify(off));
     const settings = async () => {
-      await pc.tap('#pb-more');
-      await until(() => pc.evaluate(() => !!document.querySelector('#pmenu [data-act="pn-settings"]')), 4000);
-      await pc.tap('#pmenu [data-act="pn-settings"]');
+      // Settings: More's (docs/NAVIGATION.md).
+      await pc.tap('#bnav [data-pnav="more"]');
+      await until(() => pc.evaluate(() => !!document.querySelector('#pn-more [data-act="pn-settings"]')), 4000);
+      await pc.tap('#pn-more [data-act="pn-settings"]');
       return until(() => pc.evaluate(() => !!document.getElementById('ck-on')), 6000);
     };
     const opened1 = await settings();
@@ -1869,6 +1874,9 @@ try {
     check('checker_back_to_claude_on_the_phone', !!back);
     await pc.tap('#hs-pop [data-close]');
     await until(() => pc.evaluate(() => !document.getElementById('hs-pop')), 4000);
+    // Settings was More's (docs/NAVIGATION.md): back to the Desk.
+    await pc.tap('#bnav [data-pnav="desk"]');
+    await until(() => pc.evaluate(() => !!document.querySelector('#dk .dk-sum, #dk .dk-h')), 4000);
     // On: the piece of work ready by its worker's lines but not by the checker's records (weather-widget, its picture
     // said not right above) is checked at once, by itself.
     const auto = await until(async () => { const st = await hub.state(); return (st.works || []).find((w) => w.checker && w.checker.why === 'ready' && w.checker.state === 'running' && w.state === 'checking') || null; }, 20000);
@@ -1933,6 +1941,8 @@ try {
     await pc.tap('#ck-on');
     const offAgain = await until(async () => { const st = await hub.state(); return st.checker && !st.checker.on ? st : null; }, 8000);
     await pc.tap('#hs-pop [data-close]');
+    await pc.tap('#bnav [data-pnav="desk"]');
+    await until(() => pc.evaluate(() => !!document.querySelector('#dk .dk-h')), 4000);
     const gone = offAgain && await until(() => pc.evaluate(() => !document.querySelector('#dk .dk-chip.ck') && !document.getElementById('dk-checking') && !document.querySelector('#dk .dk-cknow')), 8000);
     check('checker_off_again_from_the_phone', !!gone);
     await c.close();

@@ -113,14 +113,16 @@ try {
   await page.waitForTimeout(1500);
   await tap('[data-act="pn-search"]', 1200);
   await page.evaluate(() => window.ravenryBack && window.ravenryBack());
-  await tap('#bnav [data-pnav="projects"]', 1200);
-  await tap('#pb-more', 800);
-  const menu = await page.evaluate(() => [...document.querySelectorAll('#pmenu [data-act]')].map((e) => e.dataset.act));
+  await tap('#bnav [data-pnav="desk"]', 600);
+  await tap('#dk [data-dk-all]', 1200); // the projects' list: the Desk's All N (docs/NAVIGATION.md)
+  await tap('#bnav [data-pnav="more"]', 800);
+  // More's rows (what the menu held): each opened, then back to More.
+  const menu = await page.evaluate(() => [...document.querySelectorAll('#pn-more [data-act]')].map((e) => e.dataset.act));
   for (const act of menu.filter((a) => /settings|search|sessions/i.test(a))) {
-    await tap(`#pmenu [data-act="${act}"]`, 1500);
+    await tap(`#pn-more [data-act="${act}"]`, 1500);
     await page.evaluate(() => window.ravenryBack && window.ravenryBack());
     await page.waitForTimeout(500);
-    await tap('#pb-more', 600);
+    await tap('#bnav [data-pnav="more"]', 600);
   }
   await page.evaluate(() => window.ravenryBack && window.ravenryBack());
   await browser.close();

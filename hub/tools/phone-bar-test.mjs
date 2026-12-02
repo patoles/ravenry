@@ -52,7 +52,7 @@ for (const scheme of ['dark', 'light']) {
     for (const [k, conn] of Object.entries(STATES)) {
       const page = await b.newPage({ viewport: { width: w, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: scheme });
       await page.addInitScript((c) => { window.ravenryApp = { openCheckpoint() {}, openSettings() {}, openTailscale() { window.__ts = 1; }, reconnect() { window.__re = 1; }, platform: 'android', conn: c }; }, conn);
-      await page.goto(base + '/#portfolio');
+      await page.goto(base + '/#/desk');
       await page.waitForSelector('#cx-chip');
       await page.evaluate((s) => { localStorage.setItem('mc.theme', JSON.stringify(s)); }, scheme);
       await page.reload(); await page.waitForSelector('#cx-chip'); await page.waitForTimeout(500);
@@ -79,17 +79,17 @@ for (const scheme of ['dark', 'light']) {
   }
 }
 
-// Narrower than any phone the bar was drawn for (300 px): the word gives way
-// to the mark, and still nothing overlaps or is cut.
+// Narrower than any phone the bar was drawn for (300 px): nothing overlaps or
+// is cut (the Desk's bar, docs/NAVIGATION.md: "Desk" beside the mark fits).
 {
   const page = await b.newPage({ viewport: { width: 300, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' });
   await page.addInitScript((c) => { window.ravenryApp = { openCheckpoint() {}, openSettings() {}, openTailscale() {}, reconnect() {}, platform: 'android', conn: c }; }, STATES.reconnecting);
-  await page.goto(base + '/#portfolio');
+  await page.goto(base + '/#/desk');
   await page.waitForSelector('#cx-chip'); await page.waitForTimeout(500);
   const m = await measure(page);
-  const good = !m.out.length && !m.over.length && !m.cut && !m.scroll && !m.ravenry && m.chip === 'Reconnecting';
+  const good = !m.out.length && !m.over.length && !m.cut && !m.scroll && m.chip === 'Reconnecting';
   ok(good, `300 reconnecting: ${JSON.stringify(m)}`);
-  console.log(`${good ? 'ok  ' : 'FAIL'} 300 px, Reconnecting: the word gives way to the mark alone, nothing cut`);
+  console.log(`${good ? 'ok  ' : 'FAIL'} 300 px, Reconnecting: nothing cut`);
   if (shots) await page.screenshot({ path: `${shots}/bar-dark-300-reconnecting.png`, clip: { x: 0, y: 0, width: 300, height: 72 } });
   await page.close();
 }
@@ -100,7 +100,7 @@ for (const scheme of ['dark', 'light']) {
 {
   const page = await b.newPage({ viewport: { width: 393, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' });
   await page.route('**/api/whoami', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ local: false }) }));
-  await page.goto(base + '/#portfolio');
+  await page.goto(base + '/#/desk');
   await page.waitForSelector('#cx-chip', { timeout: 15000 }).catch(() => {});
   const chip = await page.evaluate(() => { const e = document.querySelector('#cx-chip .cx-w'); return e ? e.textContent : null; });
   ok(chip === 'Wi-Fi', `browser at a Wi-Fi address: ${chip}`);
@@ -115,7 +115,7 @@ for (const scheme of ['dark', 'light']) {
 }
 {
   const page = await b.newPage({ viewport: { width: 393, height: 800 }, isMobile: true, hasTouch: true });
-  await page.goto(base + '/#portfolio'); await page.waitForSelector('#pbar .pn-ttl'); await page.waitForTimeout(1200);
+  await page.goto(base + '/#/desk'); await page.waitForSelector('#pbar .pn-ttl'); await page.waitForTimeout(1200);
   const chip = await page.$('#cx-chip');
   ok(!chip, 'the Mac\'s own board at phone width: no chip');
   console.log(`${!chip ? 'ok  ' : 'FAIL'} the board on the Mac itself: no chip`);

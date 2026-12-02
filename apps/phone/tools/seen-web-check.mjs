@@ -131,7 +131,7 @@ try {
   const all3 = await until(async () => { const s = await seenAt(); return [K.perm, K.pick, K.ask].every((k) => s[k]) ? s : null; }, 6000);
   check('all_three_seen_at_the_hub', !!all3, JSON.stringify(await seenAt()));
   // Another page, then the Desk again.
-  await p.tap('[data-pnav="projects"]');
+  await p.tap('[data-pnav="more"]');
   await sleep(500);
   await p.tap('[data-pnav="desk"]');
   const d1 = await until(async () => { const d = await desk(); return d && d.order.length === 3 && d.order.every((x) => x.folded) ? d : null; }, 8000);

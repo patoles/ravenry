@@ -80,7 +80,8 @@ async function visit(scheme) {
     await p.evaluate(() => window.ravenryBack && window.ravenryBack());
     await sleep(500);
   }
-  await click('#bnav [data-pnav="projects"]', 1000);
+  await click('#bnav [data-pnav="desk"]', 600);
+  await click('#dk [data-dk-all]', 1000); // the projects' list: the Desk's All N (docs/NAVIGATION.md)
 
   // The live screen, full.
   await click('#pchips .pchip[data-id="paper-boat"]', 1200);

@@ -1440,7 +1440,8 @@ try {
   check(sizeOf(WIDE) === '140x40', 'the wide pane is still 140x40 after all of it', sizeOf(WIDE));
 
   // ------------------------------------------------------------ 7. the menu (PhoneMenu A)
-  const navOn = () => page('(document.querySelector("#bnav .pn-d.on") || {}).dataset?.pnav || null');
+  // The view the bar shows: the projects' list is under the Desk's spot now (its All N, docs/NAVIGATION.md), told by its hash.
+  const navOn = () => page('location.hash === "#/projects" || /^#[^/]/.test(location.hash) ? "projects" : (document.querySelector("#bnav .pn-d.on") || {}).dataset?.pnav || null');
   const seen = [];
   for (const [k, ok] of [['ideas', 'location.hash === "#/ideas"'], ['rules', 'location.hash === "#/rules"'], ['ship', 'location.hash === "#/ship"'], ['pages', '!!document.querySelector("#pn-pages .pn-li")'], ['projects', '!!document.querySelector("#pchips .pchip") && !!document.querySelector("#d-head h1")']]) {
     const v = await tapUntil(`#bnav [data-pnav="${k}"]`, async () => ((await navOn()) === k && (await page(ok)) ? k : null));
@@ -1458,7 +1459,7 @@ try {
   await tapUntil('#pn-pages [data-view^="page/"]', () => page('document.querySelector("#pv-t") ? 1 : null'));
   const backBtn = await tapUntil('#pbar [data-act="pn-back"]', () => page('document.querySelector("#pn-pages .pn-li") ? 1 : null'));
   check(pageName && opened && backList && backBtn, 'Pages opens one of the sidebar\'s pages with Pages still lit; Back (the phone\'s and the arrow) returns to the list', String(pageName));
-  await tapUntil('#bnav [data-pnav="projects"]', async () => ((await navOn()) === 'projects' ? 1 : null));
+  await tapUntil('#bnav [data-pnav="desk"]', async () => ((await navOn()) === 'desk' ? 1 : null)).then(() => tapUntil('#dk [data-dk-all]', async () => ((await navOn()) === 'projects' ? 1 : null)));
   await tapUntil('#pb-more', () => page('document.querySelector("#pmenu .pn-menu") ? 1 : null'));
   await sleep(400);
   shot('menu-more-dark.png');
@@ -1479,7 +1480,7 @@ try {
     const done = [...document.querySelectorAll('.bs-done, [aria-label="Close"], [data-act="pn-menu-close"], [data-lv-close]')].filter(vis);
     return { layers: layers.length, way: tl.length > 0 ? 'arrow' : done.length ? 'done' : 'none', lvFull: !!(history.state && history.state.lvFull), pnav: (document.querySelector('#bnav .pn-d.on') || {}).dataset?.pnav || null, title: ((document.querySelector('#pbar .pn-ttl') || {}).textContent || '').trim(), sug: !!document.querySelector('[data-rtab="sug"].on, [data-rtab="sug"][aria-selected="true"]'), stuck: window.ravenryBackStuck || 0 };
   })())`) || 'null');
-  const toProjects = async () => { if ((await navOn()) !== 'projects') await tapUntil('#bnav [data-pnav="projects"]', async () => ((await navOn()) === 'projects' ? 1 : null)); };
+  const toProjects = async () => { if ((await navOn()) !== 'projects') await tapUntil('#bnav [data-pnav="desk"]', async () => ((await navOn()) === 'desk' ? 1 : null)).then(() => tapUntil('#dk [data-dk-all]', async () => ((await navOn()) === 'projects' ? 1 : null))); };
   const nav = (k) => tapUntil(`#bnav [data-pnav="${k}"]`, async () => ((await navOn()) === k ? 1 : null));
   const home = (t) => t && !t.layers && t.pnav === 'projects' && /Ravenry/.test(t.title);
   const atPages = (t) => t && !t.layers && t.pnav === 'pages' && t.title === 'Pages';
@@ -1613,7 +1614,7 @@ try {
   await tapUntil('#pn-pages [data-view^="page/"]', () => page('document.querySelector("#pv-t") ? 1 : null'));
   await sleep(1500);
   shot('menu-page-light.png');
-  await tapUntil('#bnav [data-pnav="projects"]', async () => ((await navOn()) === 'projects' ? 1 : null));
+  await tapUntil('#bnav [data-pnav="desk"]', async () => ((await navOn()) === 'desk' ? 1 : null)).then(() => tapUntil('#dk [data-dk-all]', async () => ((await navOn()) === 'projects' ? 1 : null)));
   await tapUntil('#pb-more', () => page('document.querySelector("#pmenu .pn-menu") ? 1 : null'));
   await sleep(400);
   shot('menu-more-light.png');

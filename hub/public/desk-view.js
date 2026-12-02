@@ -1585,7 +1585,7 @@ function ppMoving(m, o) {
   const { t } = o;
   const sk = m.session ? `s:${m.session}` : null;
   const [pid, sf] = m.session ? [m.session.slice(0, m.session.indexOf('/')), m.session.slice(m.session.indexOf('/') + 1)] : [null, null];
-  const meta = [m.model, m.since ? t('desk.forTime', { time: span(m.since, o.now || Date.now()) }) : ''].filter(Boolean).join(' · ');
+  const meta = [m.since ? t('desk.forTime', { time: span(m.since, o.now || Date.now()) }) : '', m.model].filter(Boolean).join(' · ');
   const step = m.stepText ? `<span class="pp-step">${esc(t('pp.stepOf', { n: m.step, of: m.steps }))} <b>${esc(m.stepText)}</b></span>` : m.line ? `<span class="pp-step">${esc(m.line)}</span>` : '';
   // Chat first, as on the Mac: its chat, then its Trace, then Steer (its chat's box).
   const links = `${sk ? `<button class="dk-lk" data-dk="chat" data-dk-key="${esc(sk)}" data-pp-chat="${esc(m.id)}">${DI.chat}${esc(t('pp.chat'))}</button><a class="dk-lk" href="#/desk/trace/${esc(pid)}/${esc(sf)}">${TERM}${esc(t('desk.trace'))}</a><button class="dk-lk" data-dk="chat" data-dk-key="${esc(sk)}" data-pp-steer="${esc(m.id)}">${esc(t('pp.steer'))}</button>` : ''}`;
@@ -1625,6 +1625,23 @@ export function projectPageHtml(m, p, o) {
   out.push('</div>');
   return out.join('');
 }
+
+/**
+ * The Desk's strip of projects (docs/NAVIGATION.md, the navigation picture A's A-home-phone.png): the projects that need
+ * you, with their calls, then the ones at work; a chip opens the project's page; All N, every project.
+ */
+export function projectStripHtml(snap, m, o) {
+  const { t } = o;
+  const ps = ((snap && snap.projects) || []).filter((p) => !p.loose && !p.unowned);
+  if (!ps.length) return '';
+  const n = new Map();
+  for (const c of m.calls || []) if (c.project) n.set(c.project, (n.get(c.project) || 0) + 1);
+  const you = ps.filter((p) => n.get(p.id)).sort((a, b) => n.get(b.id) - n.get(a.id) || a.name.localeCompare(b.name));
+  const work = ps.filter((p) => !n.get(p.id) && p.state === 'work').sort((a, b) => a.name.localeCompare(b.name));
+  const chip = (p, k) => `<button class="dk-pj" data-dk="pp-open" data-dk-key="${esc(p.id)}" aria-label="${esc(k ? `${p.name}, ${k}` : p.name)}"><i class="${k ? 'you' : 'work'}"></i><span>${esc(p.name)}</span>${k ? `<b>${k}</b>` : ''}</button>`;
+  return `<div class="dk-pjs-h"><span>${esc(t('nav.projects'))}</span><a class="dk-lk" href="#/projects" data-dk-all="1">${esc(t('nav.allN', { n: ps.length }))}${CHEV}</a></div><div class="dk-pjs" role="list">${you.map((p) => chip(p, n.get(p.id))).join('')}${work.map((p) => chip(p, 0)).join('')}</div>`;
+}
+
 // ------------------------------------------------------------ background work
 //
 // A session waiting on the agents or commands it started in the background

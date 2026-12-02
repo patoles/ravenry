@@ -4,7 +4,7 @@
 import { KIND, glyphKey, rowModel, flowItems, statusWords, gateTiles } from './plan-view.js';
 import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gallery.js';
 import { fill, shown, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
-import { projectPageHtml, deskModel, deskHtml, callCard, chatKeyOf, chatHtml, chatPicksHtml, workedFor, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept, usageRowHtml, usageSheetHtml } from './desk-view.js';
+import { projectPageHtml, projectStripHtml, deskModel, deskHtml, callCard, chatKeyOf, chatHtml, chatPicksHtml, workedFor, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept, usageRowHtml, usageSheetHtml } from './desk-view.js';
 import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
 import { runFor } from './desk-view.js';
 import { bgOpen, fitBg } from './desk-view.js';
@@ -2998,6 +2998,8 @@ const PI = {
   sun: pv20('<circle cx="10" cy="10" r="3.4"/><path d="M10 2.5v1.8M10 15.7v1.8M2.5 10h1.8M15.7 10h1.8M4.7 4.7l1.3 1.3M14 14l1.3 1.3M4.7 15.3L6 14M14 6l1.3-1.3"/>'),
   moon: pv20('<path d="M15.5 12.3A6.5 6.5 0 0 1 7.7 4.5a6.5 6.5 0 1 0 7.8 7.8z"/>'),
   auto: pv20('<rect x="2.5" y="4" width="15" height="10" rx="1.8"/><path d="M7 17h6M10 14v3"/>'),
+  talk: pv20('<path d="M3.5 4.5h13v9h-7l-4 3v-3h-2z"/>'),
+  dots: '<svg class="ic" width="22" height="22" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4.2" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="15.8" cy="10" r="1.6"/></svg>',
 };
 // A page's icon by the name its file gives (docs/PAGES.md, nav.icon).
 const PAGE_ICON = { plans: PI.plans, target: PI.objectives, idea: PI.ideas, rules: PI.rules, ship: PI.ship, check: PI.check, checklist: PI.check, notes: PI.notes, note: PI.notes, bug: PI.notes };
@@ -3008,11 +3010,14 @@ function ownPages() {
   return ((ui.snap && ui.snap.pages) || []).filter((r) => !(OWN_VIEWS.has(r.id) && r.origin !== 'project') && r.id !== 'plans');
 }
 // Where a view sits in the bottom bar: the five destinations; a page, Objectives and Search under Pages.
+// The bottom bar (docs/NAVIGATION.md, the navigation picture A): Desk, Talk, Ideas, More. A project's page, the
+// projects' list and a session's views sit under the Desk; Talk is its own spot; Rules, Ship, Pages, a page and Search
+// under More.
 function navSpot(v) {
-  if (v === 'desk') return 'desk';
-  if (v === 'projects' || v === 'plan' || v === 'sessions') return 'projects';
-  if (v === 'ideas' || v === 'rules' || v === 'ship') return v;
-  return 'pages';
+  if (v === 'desk') return dk.talk ? 'talk' : 'desk';
+  if (v === 'projects' || v === 'plan' || v === 'sessions') return 'desk';
+  if (v === 'ideas') return 'ideas';
+  return 'more';
 }
 const pnBadge = (you, n) => (you ? `<span class="pn-badge you">${you}</span>` : n ? `<span class="pn-badge">${n}</span>` : '');
 function pageWhen(iso) {
@@ -3029,7 +3034,7 @@ function renderPhoneNav() {
   const n = ui.snap.views || {};
   // The Desk first, its calls as the orange badge (the phone1 picture A: the
   // count moved from Projects to the Desk, which lists every call).
-  const ds = [['desk', 'Desk', DI.desk, pnBadge(deskCalls(), 0)], ['projects', 'Projects', PI.projects, ''], ['ideas', 'Ideas', PI.ideas, pnBadge(0, n.ideas)], ['rules', 'Rules', PI.rules, pnBadge(0, n.rules)], ['ship', 'Ship', PI.ship, pnBadge(0, n.ship)], ['pages', 'Pages', PI.pages, '']];
+  const ds = [['desk', 'Desk', DI.desk, pnBadge(deskCalls(), 0)], ['talk', 'Talk', PI.talk, ''], ['ideas', 'Ideas', PI.ideas, pnBadge(0, n.ideas)], ['more', 'More', PI.dots, '']];
   setHtml('bnav', ds.map(([k, label, ic, b]) => `<button class="pn-d${spot === k ? ' on' : ''}" data-pnav="${k}" ${spot === k ? 'aria-current="page"' : ''} aria-label="${esc(label)}"><span class="pn-pill">${ic}${b}</span><span>${esc(label)}</span></button>`).join(''));
   // The top bar: the home's, a page's (back to Pages), the Pages list's, Search's.
   const ib = (id, ic, label, cls = '', attrs = '') => `<button class="pn-ib ${cls}" ${id ? `id="${id}"` : ''} aria-label="${esc(label)}" ${attrs}>${ic}</button>`;
@@ -3071,9 +3076,12 @@ function renderPhoneNav() {
   } else if (v === 'desk' && dk.one) {
     // A notification's call alone (the notification picture A): "< Desk", "1 of 9 calls", the next call's arrow.
     bar = oneBarHtml(dk.one, deskOpts(), 'data-act="pn-back"');
-  } else if (v === 'desk') bar = `<span class="pn-ttl">${PN_LOGO}<span class="pn-word">Desk</span></span>${connChip()}${more}${np(S('pstart.plus'))}`;
+  } else if (v === 'desk') bar = `<span class="pn-ttl">${PN_LOGO}<span class="pn-word">Desk</span></span>${connChip()}${ib('', PI.search, 'Search', '', 'data-act="pn-search"')}${np(S('pstart.plus'))}`;
+  else if (v === 'more') bar = `<span class="pn-ttl">${esc('More')}</span>`;
+  else if (v === 'rules' || v === 'ship') bar = `${ib('', PI.back, 'Back to More', 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm">${esc(v === 'rules' ? 'Rules' : 'Ship')}</span>`;
+  else if (v === 'projects') bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm">${esc('Projects')}</span>${np(S('pstart.plus'))}`;
   else if (v === 'search') bar = `${ib('', PI.back, 'Back', 'fg', 'data-act="pn-back"')}<input id="pn-q" class="pn-q" type="search" placeholder="Search projects and pages" autocomplete="off" value="${escRaw(ui.pnq || '')}">`;
-  else if (v === 'pages') bar = `<span class="pn-ttl">Pages</span>${ib('', PI.search, 'Search', '', 'data-act="pn-search"')}${more}`;
+  else if (v === 'pages') bar = `${ib('', PI.back, 'Back to More', 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm">${esc('Pages')}</span>${ib('', PI.search, 'Search', '', 'data-act="pn-search"')}`;
   else if (v.startsWith('page/') || v === 'objectives') {
     const row = ((ui.snap.pages) || []).find((r) => 'page/' + r.key === v);
     bar = `${ib('', PI.back, 'Back to Pages', 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm">${esc(v === 'objectives' ? 'Objectives' : row ? row.label : 'Page')}</span>${more}`;
@@ -3088,7 +3096,7 @@ function renderPhoneNav() {
   // The home's bar (B, picked 2026-11-12): its sizes make room for the word beside the chip at 360 px.
   $('#pbar').classList.toggle('home', !!$('#pbar .pn-word'));
   fitBar();
-  $('#mc').classList.toggle('pn-sub', v === 'pages' || v === 'search' || v.startsWith('page/') || v === 'objectives' || v === 'sessions' || v === 'plan' || !!idea || (v === 'desk' && (!!dk.chat || !!dk.trace || !!dk.live || !!dk.proof || !!dk.one || !!dk.talk || !!dk.project)));
+  $('#mc').classList.toggle('pn-sub', v === 'pages' || v === 'more' || v === 'rules' || v === 'ship' || v === 'search' || v.startsWith('page/') || v === 'objectives' || v === 'sessions' || v === 'plan' || !!idea || (v === 'desk' && (!!dk.chat || !!dk.trace || !!dk.live || !!dk.proof || !!dk.one || !!dk.talk || !!dk.project)));
   $('#pbar').classList.toggle('one', v === 'desk' && !!dk.one && !dk.chat && !dk.trace && !dk.live && !dk.proof && !dk.talk);
   $('#mc').classList.toggle('dk-on', v === 'desk');
   $('#mc').classList.toggle('pn-idea', !!idea);
@@ -3121,6 +3129,26 @@ function renderPagesList() {
   // Settings is the menu's alone (docs/PHONE.md, The way back), not a page.
   setHtml('pn-pages', `<div class="pn-h">Your pages</div><div class="pn-card">${own || '<div class="pn-empty">No pages yet. An agent or you can add one: docs/PAGES.md.</div>'}</div>
 <div class="pn-h">Board</div><div class="pn-card">${li('data-view="objectives"', PI.objectives, 'Objectives', objs ? `${objs} across projects` : 'Across projects', '')}</div>`);
+}
+
+// More (docs/NAVIGATION.md, the navigation picture A): Rules, Ship and Pages, then what the menu held: Open on your
+// phone and Alerts (the Mac's board), the theme, This phone and Settings.
+function renderMore() {
+  buildView('more', '<div class="pn-scr" id="pn-more"></div>');
+  const n = ui.snap.views || {};
+  const li = (attrs, ic, t1, t2, right) => `<button class="pn-li" ${attrs}><span class="pn-lic">${ic}</span><span class="pn-tx"><span class="pn-t1">${esc(t1)}</span>${t2 ? `<span class="pn-t2">${esc(t2)}</span>` : ''}</span><span class="pn-tm">${right || ''}</span>${PI.chev.replace('class="ic"', 'class="ic pn-chev"')}</button>`;
+  const pageRow = (key) => (ui.snap.pages || []).find((r) => r.key === key);
+  const sub = (key) => { const r = pageRow(key); return r && r.number ? `${r.number}${r.countLabel ? ` ${r.countLabel}` : ''}` : ''; };
+  const pages = ownPages().length;
+  const app = !!window.ravenryApp;
+  const local = ui.local === true;
+  const alertsOn = $('#alerts') && $('#alerts').getAttribute('aria-pressed') === 'true';
+  const ch = ui.themeChoice || ui.theme;
+  const seg = [['light', 'Light', PI.sun], ['dark', 'Dark', PI.moon], ['auto', 'Auto', PI.auto]].map(([k, l, ic]) => `<button class="pn-seg${ch === k ? ' on' : ''}" data-theme-pick="${k}" aria-pressed="${ch === k}">${ic}${l}</button>`).join('');
+  setHtml('pn-more', `<div class="pn-card">${li('data-view="rules" data-more="rules"', PI.rules, 'Rules', sub('rules'), n.rules ? `<span class="pn-badge">${n.rules}</span>` : '')}${li('data-view="ship" data-more="ship"', PI.ship, 'Ship', sub('ship'), '')}${li('data-view="pages" data-more="pages"', PI.pages, 'Pages', pages ? S('nav.morePages', { n: pages }) : '', '')}</div>
+${local ? `<div class="pn-card"><button class="pn-li" data-act="pn-phone" data-more="phone"><span class="pn-lic">${PI.phone}</span><span class="pn-tx"><span class="pn-t1">Open on your phone</span></span></button><button class="pn-li" data-act="pn-alerts" data-more="alerts" aria-pressed="${alertsOn}"><span class="pn-lic">${PI.bell}</span><span class="pn-tx"><span class="pn-t1">Alerts</span></span><span class="pn-tg${alertsOn ? ' on' : ''}"></span></button></div>` : ''}
+<div class="pn-h">Theme</div><div class="pn-card pn-more-seg"><div class="pn-seg3" role="group" aria-label="Theme">${seg}</div></div>
+<div class="pn-card">${app ? `<button class="pn-li" data-act="pn-app" data-more="app"><span class="pn-lic">${PI.phone}</span><span class="pn-tx"><span class="pn-t1">${esc(thisDevice())}</span></span>${PI.chev.replace('class="ic"', 'class="ic pn-chev"')}</button>` : ''}<button class="pn-li" data-act="pn-settings" data-more="settings"><span class="pn-lic">${PI.gear}</span><span class="pn-tx"><span class="pn-t1">${esc('Settings')}</span></span>${PI.chev.replace('class="ic"', 'class="ic pn-chev"')}</button></div>`);
 }
 
 function renderSearch() {
@@ -3230,7 +3258,7 @@ function renderDesk() {
   }
   if (deskWhere('list')) { renderDesk(); return; }
   const o = deskOpts();
-  setHtml('dk', deskHtml(m, { ...o, usageRow: usageRowHtml(ui.snap.usage), talkRow: talkRowHtml(ui.snap.talk, o) }));
+  setHtml('dk', deskHtml(m, { ...o, usageRow: usageRowHtml(ui.snap.usage), strip: projectStripHtml(ui.snap, m, o) }));
   renderUsageSheet();
   deskGrow();
   deskSeenWatch();
@@ -4963,9 +4991,10 @@ function phoneBack() {
 window.ravenryBack = phoneBack;
 function viewBack() {
   const v = ui.view;
-  if (v === 'search') { setView(ui.pnBack && ui.pnBack !== 'search' ? ui.pnBack : 'projects'); }
+  if (v === 'search') { setView(ui.pnBack && ui.pnBack !== 'search' ? ui.pnBack : 'desk'); }
+  else if (v === 'rules' || v === 'ship' || v === 'pages') setView('more');
   else if (v.startsWith('page/') || v === 'objectives') setView('pages');
-  else if (v === 'sessions') setView(ui.pnBack && ui.pnBack !== 'sessions' ? ui.pnBack : 'projects');
+  else if (v === 'sessions') setView(ui.pnBack && ui.pnBack !== 'sessions' ? ui.pnBack : 'desk');
   else if (v === 'plan') { const pid = ui.planFor; setView('projects'); if (pid) select(pid); }
   else if (v === 'ideas' && ui.selIdea) { ui.selIdea = null; store.set('selIdea', null); render(); }
   else if (v === 'rules' && ui.rulesTab === 'sug') { ui.rulesTab = 'mine'; render(); }
@@ -4976,7 +5005,8 @@ function viewBack() {
   else if (v === 'desk' && dk.chat) closeDeskChat();
   else if (v === 'desk' && dk.one) closeDeskOne();
   else if (v === 'desk' && dk.project) closeDeskProject();
-  else if (v !== 'projects') setView('projects');
+  // Every other view goes back to the Desk, the home (docs/NAVIGATION.md); at the Desk the app leaves.
+  else if (v !== 'desk') setView('desk');
   else return false;
   renderPhoneNav();
   return true;
@@ -5084,11 +5114,18 @@ async function measureBrowser() {
 setInterval(measureBrowser, 30000);
 document.addEventListener('click', (e) => {
   const d = e.target.closest('[data-pnav]');
-  if (d) { ui.pmenu = false; const k = d.dataset.pnav; if (k === 'projects' && ui.view === 'projects') window.scrollTo(0, 0); if (k === 'desk' && ui.view === 'desk') { if (dk.one) closeDeskOne(); else if (dk.talk) closeDeskTalk(); else if (dk.live) deskLiveToDesk(); else if (dk.trace) closeDeskTrace(); else if (dk.chat) closeDeskChat(); else window.scrollTo(0, 0); } setView(k); renderPhoneNav(); return; }
+  if (d) {
+    ui.pmenu = false;
+    const k = d.dataset.pnav;
+    // Talk: its own spot, the page it always was on the Desk.
+    if (k === 'talk') { if (ui.view !== 'desk') setView('desk', { push: false }); dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null; if (!dk.talk) openDeskTalk(); renderPhoneNav(); return; }
+    if (k === 'desk' && ui.view === 'desk') { if (dk.one) closeDeskOne(); else if (dk.talk) closeDeskTalk(); else if (dk.live) deskLiveToDesk(); else if (dk.trace) closeDeskTrace(); else if (dk.chat) closeDeskChat(); else if (dk.project) closeDeskProject(); else window.scrollTo(0, 0); }
+    setView(k); renderPhoneNav(); return;
+  }
   const pp = e.target.closest('[data-pn-project]');
   if (pp) { select(pp.dataset.pnProject); return; }
   const th = e.target.closest('[data-theme-pick]');
-  if (th) { applyTheme(th.dataset.themePick); store.set('theme', th.dataset.themePick); renderPhoneMenu(); return; }
+  if (th) { applyTheme(th.dataset.themePick); store.set('theme', th.dataset.themePick); renderPhoneMenu(); if (ui.view === 'more') renderMore(); return; }
   const a = e.target.closest('[data-act^="pn-"]');
   if (!a) return;
   const act = a.dataset.act;
@@ -5099,7 +5136,7 @@ document.addEventListener('click', (e) => {
   else if (act === 'pn-new-project') { ui.pnew = false; renderPhoneNav(); openModal({ mode: 'new' }); }
   else if (act === 'pn-menu-close') { ui.pmenu = false; ui.pnew = false; renderPhoneNav(); }
   else if (act === 'pn-phone') { ui.pmenu = false; renderPhoneNav(); setTimeout(() => $('#phone').click(), 0); }
-  else if (act === 'pn-alerts') { $('#alerts').click(); setTimeout(renderPhoneMenu, 300); }
+  else if (act === 'pn-alerts') { $('#alerts').click(); setTimeout(() => { renderPhoneMenu(); if (ui.view === 'more') renderMore(); }, 300); }
   else if (act === 'pn-app') { ui.pmenu = false; renderPhoneNav(); if (window.ravenryApp && window.ravenryApp.openSettings) window.ravenryApp.openSettings(); }
   else if (act === 'pn-settings') { ui.pmenu = false; renderPhoneNav(); setTimeout(() => { if (!hs.open) openHs(); }, 0); }
 });
@@ -5111,7 +5148,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (ui.pmen
 const VIEWS = [['projects', 'Projects'], ['objectives', 'Objectives'], ['ideas', 'Ideas'], ['rules', 'Rules'], ['ship', 'Ship']];
 // Pages the URL can name: the five tabs, and Sessions, which the top-bar
 // memory readout opens (it has no tab of its own).
-const PAGES = [['desk', 'Desk'], ...VIEWS, ['sessions', 'Sessions'], ['pages', 'Pages'], ['search', 'Search']];
+const PAGES = [['desk', 'Desk'], ...VIEWS, ['sessions', 'Sessions'], ['pages', 'Pages'], ['search', 'Search'], ['more', 'More']];
 const IDEA_COLS = [['spark', 'Spark', 'var(--tx2)', 'var(--idle-t)'], ['mock', 'Mockup', 'var(--work)', 'var(--work-t)'], ['green', 'Greenlit', 'var(--ok)', 'rgba(48,209,88,.09)'], ['park', 'Parked', 'var(--idle)', 'var(--idle-t)']];
 const STAGE_NAME = { spark: 'Spark', mock: 'Mockup', green: 'Greenlit', park: 'Parked' };
 const CHIPS = {
@@ -7327,6 +7364,7 @@ function render() {
   else if (ui.view === 'sessions') renderSessions();
   else if (ui.view.startsWith('page/')) renderPageView();
   else if (ui.view === 'pages') renderPagesList();
+  else if (ui.view === 'more') renderMore();
   else if (ui.view === 'search') renderSearch();
   else if (ui.view === 'desk') { renderDesk(); deskChatTick(); deskTraceTick(); deskLiveTick(); }
   else if (ui.view === 'plan') renderPlanPage();

@@ -235,16 +235,16 @@ the phone's `nav-web-check` model_label_not_styled_as_a_control.
   projects scroll), the foot's menu (Learn Ravenry, Machines, Open on your
   phone, Alerts), Objectives on whole lines with aligned bars (Mac and
   phone), Chat on every session and piece of work on the phone.
-- Step 3's map for the phone (not started): the bottom bar Desk, Talk,
+- Step 3 done, the phone (`nav-web-check`, `desk-talk-check`, `seen-web-check`,
+  `phone-back-test`, `phone-bar-test`, `desk-web-check`): the bottom bar Desk, Talk,
   Ideas, More (`renderPhoneNav`, `navSpot`); More a list of Rules, Ship,
   Pages, then the theme, This phone and Settings (the menu's items); Rules,
   Ship and Pages with a back arrow to More; Back from More, Projects and
   every top view lands on the Desk; the Desk's bar Search and +; the Desk's
   strip of projects (needs you with their calls, then working) with All N
-  (`#/projects`) in place of its Talk row, Talk being the bar's. Its checks
-  to move: `desk-talk-check` (the Talk row's checks become the Talk page's),
-  `seen-web-check`, `demo-check`, `demo-sample`, `phone-e2e` (they tap
-  `[data-pnav="projects"]`).
+  (`#/projects`) in place of its Talk row, Talk being the bar's; no focus
+  ring after a touch, the keyboard's kept. The checks that tapped
+  `[data-pnav="projects"]` or the Talk row moved with it.
 - Done before step 3 (the maintainer's notes of 2026-12-01): idle projects
   folded under Idle on the Desk's sidebar, Mac and phone (`sidetest --screen
   idlefold`), the carried-over table above, every route from the Desk inside
@@ -263,7 +263,5 @@ the phone's `nav-web-check` model_label_not_styled_as_a_control.
   home` gap_*, pp_*, home_*). Left to the agents on them: the chat box's
   lines (6), the needs-you notice (9), and a file page's chrome under the
   sidebar (20, being reworked in FilePage.swift).
-- Steps 3 to 6 are next, in that order. The Desk on the phone still has its
-  Talk row and the old bottom bar (Desk, Projects, Ideas, Rules, Ship,
-  Pages) until step 3; the Mac's Ideas and Rules are their page files until
-  steps 4 and 5; Plans and Objectives keep their pages until step 6.
+- Steps 4 to 6 are next, in that order. The Mac's Ideas and Rules are their
+  page files until steps 4 and 5; Plans and Objectives keep their pages until step 6.

@@ -4,7 +4,9 @@
 //     a sheet its Done or close;
 //   - Android's Back (the app calls window.ravenryBack, as apps/phone/src/
 //     board.ts does) goes exactly one level up: the layer closes, the screen
-//     goes back to its destination, a destination to Projects;
+//     goes back to its destination, a destination to the Desk, the home
+//     (docs/NAVIGATION.md: the bottom bar Desk, Talk, Ideas, More; Rules,
+//     Ship and Pages under More; the projects' list under the Desk);
 //   - at home, Back leaves the app (ravenryBack says false).
 // Then a dialog the board does not know yet: one with a close control closes
 // on Back, one without fails (so a new modal with no way back fails here).
@@ -59,37 +61,41 @@ async function row(name, open, { way, after }) {
   console.log(`${good ? 'ok  ' : 'FAIL'} ${name}: ${way}, Back to ${t.layers.length ? 'layer ' + t.layers.join('|') : t.title || t.hash}`);
 }
 const noLayer = (t) => t.layers.length === 0;
-const atProjects = (t) => noLayer(t) && t.pnav === 'projects' && /Ravenry/.test(t.title);
-const atPages = (t) => noLayer(t) && t.pnav === 'pages' && t.title === 'Pages';
+const atDesk = (t) => noLayer(t) && t.pnav === 'desk' && /Desk/.test(t.title) && /^#\/desk/.test(t.hash);
+// The projects' list (the Desk's All N): under the Desk's spot, its bar "Projects".
+const atList = (t) => noLayer(t) && t.pnav === 'desk' && t.title === 'Projects';
+const atMore = (t) => noLayer(t) && t.pnav === 'more' && t.title === 'More';
+const atPages = (t) => noLayer(t) && t.pnav === 'more' && t.title === 'Pages';
 
-// home: Back leaves
-await go('#portfolio');
-ok((await p.evaluate(() => window.ravenryBack())) === false, 'Projects (home): Back leaves the app');
-console.log('ok   Projects (home): Back leaves the app');
+// home, the Desk: Back leaves
+await go('#/desk');
+ok((await p.evaluate(() => window.ravenryBack())) === false, 'Desk (home): Back leaves the app');
+console.log('ok   Desk (home): Back leaves the app');
+await row('Projects, the list', async () => { await go('#portfolio'); }, { way: 'arrow', after: (t) => atDesk(t) });
 
-await row('Idle sheet', async () => { await go('#portfolio'); await click('#pchips [data-idle-open]'); }, { way: 'done', after: (t) => atProjects(t) });
-await row('Live screen, full screen', async () => { await go('#portfolio'); await click('#lv-tap'); }, { way: 'arrow', after: (t, s) => s.lvFull && !t.lvFull && atProjects(t) });
-await row('Menu', async () => { await go('#portfolio'); await click('#pb-more'); }, { way: 'any', after: (t) => atProjects(t) });
-await row('Settings (menu)', async () => { await go('#portfolio'); await click('#pb-more'); await click('#pmenu [data-act="pn-settings"]'); await p.waitForSelector('#hs-pop'); }, { way: 'arrow', after: (t) => atProjects(t) });
+await row('Idle sheet', async () => { await go('#portfolio'); await click('#pchips [data-idle-open]'); }, { way: 'done', after: (t) => atList(t) });
+await row('Live screen, full screen', async () => { await go('#portfolio'); await click('#lv-tap'); }, { way: 'arrow', after: (t, s) => s.lvFull && !t.lvFull && atList(t) });
+await row('More', async () => { await go('#/more'); }, { way: 'any', after: (t) => atDesk(t) });
+await row('Settings (More)', async () => { await go('#/more'); await click('#pn-more [data-act="pn-settings"]'); await p.waitForSelector('#hs-pop'); }, { way: 'arrow', after: (t) => atMore(t) });
 ok(await (async () => { await go('#/pages'); return (await p.$('#pn-pages [data-act="pn-settings"]')) === null; })(), 'Settings is not in Pages');
-await row('Sessions', async () => { await go('#portfolio'); await click('#memchip-m'); }, { way: 'arrow', after: (t) => atProjects(t) });
-await row('Search', async () => { await go('#portfolio'); await click('[data-act="pn-search"]'); }, { way: 'arrow', after: (t) => atProjects(t) });
-await row('Pages', async () => { await go('#/pages'); }, { way: 'any', after: (t) => atProjects(t) });
+await row('Sessions', async () => { await go('#portfolio'); await click('#memchip-m'); }, { way: 'arrow', after: (t) => atList(t) || atDesk(t) });
+await row('Search', async () => { await go('#/desk'); await click('[data-act="pn-search"]'); }, { way: 'arrow', after: (t) => atDesk(t) });
+await row('Pages', async () => { await go('#/pages'); }, { way: 'arrow', after: (t) => atMore(t) });
 await row('A page', async () => { await go('#/pages'); await click('#pn-pages [data-view^="page/"]'); }, { way: 'arrow', after: (t) => atPages(t) });
 await row('Objectives', async () => { await go('#/pages'); await click('#pn-pages [data-view="objectives"]'); }, { way: 'arrow', after: (t) => atPages(t) });
-await row('Ideas', async () => { await go('#/ideas'); }, { way: 'any', after: (t) => atProjects(t) });
+await row('Ideas', async () => { await go('#/ideas'); }, { way: 'any', after: (t) => atDesk(t) });
 await row('An idea, open', async () => { await go('#/ideas'); await click('.idea'); }, { way: 'arrow', after: (t) => noLayer(t) && t.pnav === 'ideas' && /Ravenry/.test(t.title) });
-await row('Rules', async () => { await go('#/rules'); }, { way: 'any', after: (t) => atProjects(t) });
-await row('Rules, Suggested', async () => { await go('#/rules'); await click('[data-rtab="sug"]'); }, { way: 'any', after: async (t) => noLayer(t) && t.pnav === 'rules' && (await p.evaluate(() => !document.querySelector('[data-rtab="sug"].on, [data-rtab="sug"][aria-selected="true"]'))) });
-await row('Ship', async () => { await go('#/ship'); }, { way: 'any', after: (t) => atProjects(t) });
+await row('Rules', async () => { await go('#/rules'); }, { way: 'arrow', after: (t) => atMore(t) });
+await row('Rules, Suggested', async () => { await go('#/rules'); await click('[data-rtab="sug"]'); }, { way: 'arrow', after: async (t) => noLayer(t) && t.pnav === 'more' && (await p.evaluate(() => !document.querySelector('[data-rtab="sug"].on, [data-rtab="sug"][aria-selected="true"]'))) });
+await row('Ship', async () => { await go('#/ship'); }, { way: 'arrow', after: (t) => atMore(t) });
 // The top bar's +: a menu, then New project or New session, each a full screen.
-await row('New menu (+)', async () => { await go('#portfolio'); await click('#pbar [data-act="pn-new"]'); }, { way: 'any', after: (t) => atProjects(t) });
-await row('New project', async () => { await go('#portfolio'); await click('#pbar [data-act="pn-new"]'); await click('#pmenu [data-act="pn-new-project"]'); }, { way: 'arrow', after: (t) => atProjects(t) });
-await row('New session', async () => { await go('#portfolio'); await click('#pbar [data-act="pn-new"]'); await click('#pmenu [data-act="pn-new-session"]'); }, { way: 'arrow', after: (t) => atProjects(t) });
-await row('New session (project page)', async () => { await go('#portfolio'); await click('.ps-nsbtn'); }, { way: 'arrow', after: (t) => atProjects(t) });
-await row('Write the brief', async () => { await go('#portfolio'); await click('[data-act="write-brief"]'); }, { way: 'arrow', after: (t) => atProjects(t) });
-await row('A plan, full page', async () => { await go('#/plan/garden-planner'); }, { way: 'arrow', after: (t) => atProjects(t) });
-await row('New plan', async () => { await go('#garden-planner'); await click('[data-act="plan-new"]'); await p.waitForTimeout(600); }, { way: 'arrow', after: (t) => atProjects(t) });
+await row('New menu (+)', async () => { await go('#/desk'); await click('#pbar [data-act="pn-new"]'); }, { way: 'any', after: (t) => atDesk(t) });
+await row('New project', async () => { await go('#/desk'); await click('#pbar [data-act="pn-new"]'); await click('#pmenu [data-act="pn-new-project"]'); }, { way: 'arrow', after: (t) => atDesk(t) });
+await row('New session', async () => { await go('#/desk'); await click('#pbar [data-act="pn-new"]'); await click('#pmenu [data-act="pn-new-session"]'); }, { way: 'arrow', after: (t) => atDesk(t) });
+await row('New session (project page)', async () => { await go('#portfolio'); await click('.ps-nsbtn'); }, { way: 'arrow', after: (t) => atList(t) });
+await row('Write the brief', async () => { await go('#portfolio'); await click('[data-act="write-brief"]'); }, { way: 'arrow', after: (t) => atList(t) });
+await row('A plan, full page', async () => { await go('#/plan/garden-planner'); }, { way: 'arrow', after: (t) => atList(t) });
+await row('New plan', async () => { await go('#garden-planner'); await click('[data-act="plan-new"]'); await p.waitForTimeout(600); }, { way: 'arrow', after: (t) => atList(t) });
 
 // A dialog the board does not know yet.
 await go('#portfolio');
