@@ -63,19 +63,28 @@ function show(): void {
     : kind === 'fb' ? feedbackScreen(arg)
     : kind === 'licences' ? licencesScreen()
     : settingsScreen();
-  replace(root, screen.el, toastEl);
+  replace(root, screen.el);
   window.scrollTo(0, 0);
 }
 
 // ---------------------------------------------------------------- the toast
 
+// What a screen says (docs/NOTIFICATIONS.md): a line in the screen's flow under its top bar, never over it; an error in
+// red that stays until the next one or the screen goes. Said just before the screen closes ("Sent: B" then back to the
+// board), it is handed to the board's notices (toBoard).
 const toastEl = h('div.toast', { role: 'status', hidden: true });
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
-export function toast(text: string, undo?: { label: string; run: () => void }): void {
+export function toast(text: string, undo?: { label: string; run: () => void }, kind?: 'error'): void {
   replace(toastEl, h('span', text), undo ? h('button.undo', { on: { click: () => { toastEl.hidden = true; undo.run(); } } }, undo.label) : null);
+  toastEl.classList.toggle('bad', kind === 'error');
+  toastEl.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+  // Under the screen's top bar, in its flow.
+  const el = screen?.el;
+  const bar = el?.firstElementChild;
+  if (bar && bar.nextSibling !== toastEl) bar.after(toastEl); else if (!bar && el && el.firstChild !== toastEl) el.prepend(toastEl);
   toastEl.hidden = false;
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toastEl.hidden = true; }, undo ? 6000 : 3500);
+  toastTimer = kind === 'error' ? null : setTimeout(() => { toastEl.hidden = true; }, undo ? 6000 : 3500);
 }
 
 // ---------------------------------------------------------------- a sheet
@@ -105,7 +114,7 @@ async function main(): Promise<void> {
   document.documentElement.dataset.platform = sh.hello.platform;
   // The demo's bar (src/demo.ts) on the app's own screens too: a pick, the settings.
   if (sh.hello.demo) demoBar(() => { void sh.call('demo.leave').catch(() => {}); }, () => matchMedia('(prefers-color-scheme: light)').matches, sh.hello.form);
-  hub.onSignedOutDo(() => { void sh.call('pair.reset').catch(() => toast('Signed out. Scan the code on the computer again.')); });
+  hub.onSignedOutDo(() => { void sh.call('pair.reset').catch(() => toast('Signed out. Scan the code on the computer again.', undefined, 'error')); });
   hub.watch(() => screen?.update());
   sh.on('open', (m) => openAlert(m.alert as Alert));
   sh.on('back', () => {

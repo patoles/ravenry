@@ -38,14 +38,14 @@ export function settingsScreen(): Screen {
 
   async function setPush(on: boolean): Promise<void> {
     st.busy = true; paint();
-    try { st.push = await sh.call<PushStatus>('push.set', { on }); } catch (e) { toast((e as Error).message); }
+    try { st.push = await sh.call<PushStatus>('push.set', { on }); } catch (e) { toast((e as Error).message, undefined, 'error'); }
     st.busy = false;
     await load();
   }
 
   async function setConn(on: boolean): Promise<void> {
     st.busy = true; paint();
-    try { st.conn = (await sh.call<{ on: boolean }>('connection.set', { on })).on; } catch (e) { toast((e as Error).message); }
+    try { st.conn = (await sh.call<{ on: boolean }>('connection.set', { on })).on; } catch (e) { toast((e as Error).message, undefined, 'error'); }
     st.busy = false; paint();
   }
 
@@ -53,7 +53,7 @@ export function settingsScreen(): Screen {
     const me = deviceWord(sh.hello.form);
     const i = await sheet(`Sign out of ${name}? ${t('device.this', { device: me })} forgets the computer, and the computer forgets this ${me}.`, [{ label: `Sign out of ${name}`, danger: true }, { label: 'Keep it' }]);
     if (i !== 0) return;
-    try { await sh.call('pair.reset'); } catch (e) { toast((e as Error).message); }
+    try { await sh.call('pair.reset'); } catch (e) { toast((e as Error).message, undefined, 'error'); }
   }
 
   function paint(): void {

@@ -510,6 +510,11 @@ const nt = createNotices({
 });
 // For the checks (hub/tools/phone-links-test.mjs): the notices, as the page says them.
 window.__nt = nt;
+// What the phone app's own screens said as they closed (apps/phone/src/board.ts, a call answered from its alert):
+// lines of the day's Activity, never over the board.
+const shellSaid = () => { for (const s of (window.__ravenrySaid || []).splice(0)) nt.mine(String(s), null, { quiet: true }); };
+shellSaid();
+window.addEventListener('ravenry:said', shellSaid);
 function toaster() {
   const at = nt.taken();
   const say = (msg) => nt.mine(undash(String(msg ?? '')), at);

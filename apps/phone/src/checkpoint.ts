@@ -123,7 +123,7 @@ function askView(cp: HubCheckpoint, w: CheckpointWords, ui: UI, repaint: () => v
   };
   mic.addEventListener('click', async () => {
     if (field.value.trim() || !sh.has('speech')) { void sendText(); return; }
-    try { const r = await sh.call<{ text: string }>('speech'); if (r && r.text) { field.value = r.text; ui.draft = r.text; paintMic(); } } catch (e) { toast((e as Error).message); }
+    try { const r = await sh.call<{ text: string }>('speech'); if (r && r.text) { field.value = r.text; ui.draft = r.text; paintMic(); } } catch (e) { toast((e as Error).message, undefined, 'error'); }
   });
   paintMic();
   const drops = sh.has('photo') || sh.has('voice')
@@ -397,7 +397,7 @@ export function checkpointScreen(id: string): Screen {
       : k === 'approve' ? approveView(cp, w, ui, repaint)
       : k === 'secret' ? secretView(cp, w, ui, repaint, (f) => { secretField = f; }, (on) => { void sh.call('secret.move', { rect: slotRect(), reveal: on }).catch(() => {}); })
       : h('div.pcp', topBar(cp, DI.ASK), ...fromLine(cp), h('h2.sm', w.head),
-        h('div.pcp-b', h('button.btn.big', { on: { click: () => void answer(cp, { decline: true }).then(back, (e) => toast((e as Error).message)) } }, 'Decline')));
+        h('div.pcp-b', h('button.btn.big', { on: { click: () => void answer(cp, { decline: true }).then(back, (e) => toast((e as Error).message, undefined, 'error')) } }, 'Decline')));
     const focusDraft = document.activeElement && (document.activeElement as HTMLElement).tagName === 'TEXTAREA';
     replace(el, view);
     if (focusDraft) (el.querySelector('textarea') as HTMLTextAreaElement | null)?.focus();

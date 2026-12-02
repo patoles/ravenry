@@ -303,13 +303,14 @@ function showReach(sh: Shell, r: Reach | null): void {
   reachBar.hidden = false;
 }
 
+/**
+ * What a screen of the app said as it closed (a call answered from its alert: "Sent: B"): handed to the board's
+ * notices (hub/public/notices.js, docs/NOTIFICATIONS.md), a line of the day's Activity; nothing floats over the board.
+ */
 function toast(text: string): void {
-  const t = document.createElement('div');
-  t.className = 'rv-toast';
-  t.setAttribute('role', 'status');
-  t.textContent = text;
-  document.body.appendChild(t);
-  setTimeout(() => t.remove(), 3500);
+  const w = window as unknown as { __ravenrySaid?: string[] };
+  (w.__ravenrySaid ||= []).push(text);
+  window.dispatchEvent(new Event('ravenry:said'));
 }
 
 /**

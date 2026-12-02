@@ -28,5 +28,24 @@ check('no em dash in the words', dashes.length === 0, dashes.map(([k]) => k).joi
 const homes = Object.entries(raw).filter(([k, v]) => k.startsWith('phone.') && /\bhome\b/i.test(v));
 check('no "home" in the phone card\'s connection words', homes.length === 0, homes.map(([k]) => k).join(', '));
 
+// A board that keeps running while its words grow serves the new ones (strings() reads the file again once it
+// changed, looked at every 2 s at most): a copy of strings.mjs over a throwaway words file.
+{
+  const os = await import('node:os'), path = await import('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'strings-test-'));
+  fs.mkdirSync(path.join(root, 'hub', 'server'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'shared', 'strings'), { recursive: true });
+  fs.copyFileSync(new URL('../server/strings.mjs', import.meta.url), path.join(root, 'hub', 'server', 'strings.mjs'));
+  const f = path.join(root, 'shared', 'strings', 'en.json');
+  fs.writeFileSync(f, JSON.stringify({ 'a.one': 'one' }));
+  const m = await import(path.join(root, 'hub', 'server', 'strings.mjs'));
+  const before = m.t('a.two');
+  await new Promise((r) => setTimeout(r, 50));
+  fs.writeFileSync(f, JSON.stringify({ 'a.one': 'one', 'a.two': 'two' }));
+  await new Promise((r) => setTimeout(r, 2100));
+  check('a word added while the board runs is served', before === 'a.two' && m.t('a.two') === 'two', `${before} then ${m.t('a.two')}`);
+  fs.rmSync(root, { recursive: true, force: true });
+}
+
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }
 console.log('\nall passed');

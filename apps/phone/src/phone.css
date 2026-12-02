@@ -258,7 +258,9 @@ textarea.pcmd.edit { width: 100%; resize: vertical; background: var(--input); co
 .ftext .n { display: inline-block; width: 34px; padding-right: 10px; text-align: right; color: #4E4E55; }
 
 /* The toast */
-.toast { position: fixed; left: 16px; right: 16px; bottom: 18px; z-index: 40; background: #2C2C30; color: #F2F2F4; border-radius: 12px; padding: 12px 16px; font-size: 14px; display: flex; align-items: center; gap: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+/* What a screen says: a line in its flow under its top bar (docs/NOTIFICATIONS.md), never over it. */
+.toast { position: static; margin: 8px 16px 0; background: rgba(52,199,89,.12); color: #F2F2F4; border-radius: 10px; padding: 10px 14px; font-size: 14px; display: flex; align-items: center; gap: 12px; }
+.toast.bad { background: rgba(255,69,58,.14); color: #FF8A80; }
 .toast span { flex: 1; }
 .toast .undo { color: #6BB5FF; font-weight: 650; }
 .fatal { padding: 40px 24px; font-size: 15px; }

@@ -20,13 +20,33 @@ const CANDIDATES = [
 ];
 
 let table = null;
+let from = null;
+let mtime = 0;
+let looked = 0;
 
-/** The words, key to text. */
+/**
+ * The words, key to text. Read again when the file changed (looked at once
+ * every 2 s at most): a board that keeps running while its words grow
+ * serves the new ones, so a client never shows a key's name in their place.
+ */
 export function strings() {
-  if (table) return table;
+  const now = Date.now();
+  if (table && now - looked < 2000) return table;
+  looked = now;
+  if (table && from) {
+    try {
+      const m = fs.statSync(from).mtimeMs;
+      if (m === mtime) return table;
+      table = JSON.parse(fs.readFileSync(from, 'utf8'));
+      mtime = m;
+    } catch { /* mid-write or gone: the words read before */ }
+    return table;
+  }
   for (const u of CANDIDATES) {
     if (!fs.existsSync(u)) continue;
     table = JSON.parse(fs.readFileSync(u, 'utf8'));
+    from = u;
+    try { mtime = fs.statSync(u).mtimeMs; } catch { mtime = 0; }
     return table;
   }
   throw new Error('shared/strings/en.json was not found beside the hub');
