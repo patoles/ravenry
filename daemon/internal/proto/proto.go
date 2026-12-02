@@ -55,6 +55,8 @@ var Methods = []string{
 	// The render stream (docs/RENDERING.md): a pane's screen as frames,
 	// for a client that draws it itself, and that client's input.
 	"pane.render", "render.scroll", "render.input", "render.text",
+	// A file the person sends to a session here, into a .inbox (docs/REMOTE.md).
+	"file.put",
 }
 
 // Envelope is what every JSON message starts with.
@@ -743,6 +745,20 @@ type FileReadResult struct {
 	To         int64   `json:"to"`
 	Text       *string `json:"text,omitempty"`
 	Data       *string `json:"data,omitempty"`
+}
+
+// FilePutRequest writes a file the person sends into a folder named
+// .inbox: created, never replaced; Data is the file, base64.
+type FilePutRequest struct {
+	Envelope
+	Path string `json:"path"`
+	Data string `json:"data"`
+}
+
+type FilePutResult struct {
+	Path       string `json:"path"`
+	Size       int64  `json:"size"`
+	ModifiedAt string `json:"modified_at,omitempty"`
 }
 
 // ------------------------------------------------------------ checkpoints

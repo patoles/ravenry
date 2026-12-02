@@ -41,6 +41,9 @@
           "$ref": "#/$defs/request.events.subscribe"
         },
         {
+          "$ref": "#/$defs/request.file.put"
+        },
+        {
           "$ref": "#/$defs/request.file.read"
         },
         {
@@ -188,6 +191,9 @@
         },
         {
           "$ref": "#/$defs/result.events.subscribe"
+        },
+        {
+          "$ref": "#/$defs/result.file.put"
         },
         {
           "$ref": "#/$defs/result.file.read"
@@ -2204,6 +2210,38 @@
       "additionalProperties": false,
       "description": "Turns on pane.* and daemon.* events for this connection."
     },
+    "request.file.put": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "$ref": "#/$defs/Version"
+        },
+        "type": {
+          "const": "file.put"
+        },
+        "id": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "path": {
+          "$ref": "#/$defs/AbsPath",
+          "description": "<folder>/.inbox/<name>: the name plain, no slash, not starting with a dot."
+        },
+        "data": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "description": "The file, 1 byte to 32 MiB."
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "id",
+        "path",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "Writes a file the person sends into a folder named .inbox (made when missing): created, never replaced. Only from the person's connection."
+    },
     "request.file.read": {
       "type": "object",
       "properties": {
@@ -3432,6 +3470,51 @@
         },
         "result": {
           "$ref": "#/$defs/Empty"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "id",
+        "method",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    "result.file.put": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "$ref": "#/$defs/Version"
+        },
+        "type": {
+          "const": "result"
+        },
+        "id": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "method": {
+          "const": "file.put"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "modified_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "path",
+            "size"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [

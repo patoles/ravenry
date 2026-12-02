@@ -204,6 +204,43 @@ func TestFileStatAndRead(t *testing.T) {
 	}
 }
 
+// file.put (docs/REMOTE.md): the person's file into a folder's .inbox,
+// made when missing; created, never replaced; nowhere but an .inbox.
+func TestFilePut(t *testing.T) {
+	d := startDaemon(t)
+	c := d.dial(client.Options{Name: "app"})
+	dir := t.TempDir()
+	p := filepath.Join(dir, ".inbox", "shot.png")
+	data := base64.StdEncoding.EncodeToString([]byte("picture"))
+	r := call[proto.FilePutResult](t, c, "file.put", map[string]any{"path": p, "data": data})
+	if r.Path != p || r.Size != 7 {
+		t.Fatalf("put %+v", r)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "picture" {
+		t.Fatalf("written %q", b)
+	}
+	if st, _ := os.Stat(filepath.Dir(p)); st == nil || st.Mode().Perm() != 0o700 {
+		t.Fatalf(".inbox mode %v", st)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, ".inbox", ".gitignore")); !strings.Contains(string(b), "*") {
+		t.Fatalf(".gitignore %q", b)
+	}
+	if e := callErr(t, c, "file.put", map[string]any{"path": p, "data": data}); e.Code != proto.CodeBadRequest {
+		t.Fatalf("again: %s", e.Code)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "picture" {
+		t.Fatalf("replaced %q", b)
+	}
+	for _, bad := range []string{filepath.Join(dir, "shot.png"), filepath.Join(dir, ".inbox", ".hidden"), filepath.Join(dir, "none", ".inbox", "a.png")} {
+		if e := callErr(t, c, "file.put", map[string]any{"path": bad, "data": data}); e.Code != proto.CodeBadRequest && e.Code != proto.CodeNotFound {
+			t.Fatalf("%s: %s", bad, e.Code)
+		}
+		if _, err := os.Stat(bad); err == nil {
+			t.Fatalf("%s written", bad)
+		}
+	}
+}
+
 // A bell in a pane a window does not show: pane.bell, for its tab (the
 // terminal-basics picture, F4). A BEL that ends an OSC sequence (a title)
 // is not a bell; a program ringing in a loop gives one a second.

@@ -809,6 +809,23 @@ Result: `path`, `size` and `modified_at` (the file now), `from` and `to`
 (the byte range read), and `text` or `data`. Fails with `not_found` when
 there is no such file, `failed` for a directory or a file it cannot read.
 
+#### file.put
+
+A file the person sends to a session on this machine (a picture pasted
+into its chat, a file dropped on it), written where the session can open
+it (added after the first draft, section 10; docs/REMOTE.md in the
+repository).
+
+| Field | | |
+| --- | --- | --- |
+| `path` | string | `<folder>/.inbox/<name>`: the folder exists, `.inbox` is made in it when missing (mode 0700); the name has no slash and does not start with a dot. |
+| `data` | string | The file, base64: 1 byte to 32 MiB. |
+
+Only the person's connection writes (the one that gave the answer key over
+ssh, or the person's own on this machine): `forbidden` for any other. A
+file is created, never replaced: `bad_request` when one is there, or for a
+path that is not in an `.inbox`. Result: `path`, `size`, `modified_at`.
+
 ### Checkpoints
 
 A checkpoint is a point where an agent waits for a person. The agent

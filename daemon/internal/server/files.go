@@ -156,3 +156,89 @@ func (c *conn) fileRead(id uint64, data []byte) {
 	}
 	c.reply(id, "file.read", res)
 }
+
+// file.put: a file the person sends to a session on this machine (a
+// picture pasted into its chat, a file dropped on it), written where the
+// session can open it: a folder named .inbox, made when missing inside a
+// folder that exists. Only the person's connection (the hub, with the
+// answer key over ssh) may write (personOnly, peer.go); a file is created, never replaced; the
+// name is plain (no slash, no leading dot); at most 32 MiB.
+
+const maxPutBytes = 32 << 20
+
+func (c *conn) filePut(id uint64, data []byte) {
+	var r proto.FilePutRequest
+	if err := decode(data, &r); err != nil {
+		c.failErr(id, err)
+		return
+	}
+	if err := checkPath(r.Path); err != nil {
+		c.failErr(id, err)
+		return
+	}
+	p := filepath.Clean(r.Path)
+	name := filepath.Base(p)
+	dir := filepath.Dir(p)
+	if filepath.Base(dir) != ".inbox" || name == "" || strings.HasPrefix(name, ".") || strings.ContainsAny(name, "/\\") || len(name) > 255 {
+		c.failErr(id, bad("a file is put only in a folder named .inbox, with a plain name"))
+		return
+	}
+	body, err := base64.StdEncoding.DecodeString(r.Data)
+	if err != nil {
+		c.failErr(id, bad("data is base64"))
+		return
+	}
+	if len(body) == 0 || len(body) > maxPutBytes {
+		c.failErr(id, bad("a file holds 1 byte to %d MiB", maxPutBytes>>20))
+		return
+	}
+	parent := filepath.Dir(dir)
+	if st, err := os.Stat(parent); err != nil || !st.IsDir() {
+		c.failErr(id, notFound("no folder %s", parent))
+		return
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		c.failErr(id, err)
+		return
+	}
+	// .inbox itself must be a folder, not a link to one elsewhere.
+	if st, err := os.Lstat(dir); err != nil || !st.IsDir() {
+		c.failErr(id, bad("%s is not a folder", dir))
+		return
+	}
+	// Kept out of git, as the hub's own .inbox on its machine is.
+	if gi := filepath.Join(dir, ".gitignore"); !exists(gi) {
+		os.WriteFile(gi, []byte("# Files sent from Ravenry. Kept out of git.\n*\n"), 0o600)
+	}
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			c.failErr(id, bad("%s is there already: a file is never replaced", name))
+		} else {
+			c.failErr(id, err)
+		}
+		return
+	}
+	if _, err := f.Write(body); err != nil {
+		f.Close()
+		os.Remove(p)
+		c.failErr(id, err)
+		return
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(p)
+		c.failErr(id, err)
+		return
+	}
+	st, _ := os.Stat(p)
+	res := proto.FilePutResult{Path: p, Size: int64(len(body))}
+	if st != nil {
+		res.ModifiedAt = stamp(st.ModTime())
+	}
+	c.reply(id, "file.put", res)
+}
+
+func exists(p string) bool {
+	_, err := os.Lstat(p)
+	return err == nil
+}

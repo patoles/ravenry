@@ -750,6 +750,7 @@ func init() {
 		"pane.update":       (*conn).paneUpdate,
 		"file.stat":         (*conn).fileStat,
 		"file.read":         (*conn).fileRead,
+		"file.put":          (*conn).filePut,
 		"checkpoint.new":    (*conn).checkpointNew,
 		"checkpoint.list":   (*conn).checkpointList,
 		"checkpoint.wait":   (*conn).checkpointWait,
