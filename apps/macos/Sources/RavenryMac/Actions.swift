@@ -269,6 +269,8 @@ enum Actions {
             AppAction(id: "togglePanel", title: t("panel.hideMenu"), menu: "View", group: 2, key: "opt+cmd+b", selector: #selector(AppDelegate.menuTogglePanel(_:)), icon: "panel"),
             // The Desk (Desk.swift): the pieces of work over the window, and back to the board.
             AppAction(id: "toggleDesk", title: t("desk.menuShow"), menu: "View", group: 2, key: "shift+cmd+e", selector: #selector(AppDelegate.menuToggleDesk(_:)), icon: "nav-plans"),
+            // Cmd+[: back to where the Desk opened it from (docs/NAVIGATION.md, Routes from the Desk), a page's way back.
+            AppAction(id: "goBack", title: t("desk.menuBack"), menu: "View", group: 2, key: "cmd+[", selector: #selector(AppDelegate.menuGoBack(_:)), icon: "nav-plans"),
 
             // The Window menu, as a Mac app's (the Electron app's windowMenu role): AppKit lists the windows under it.
             AppAction(id: "minimize", title: "Minimize", menu: "Window", key: "cmd+m", selector: #selector(NSWindow.performMiniaturize(_:)), target: .chain, icon: "down"),

@@ -59,6 +59,9 @@ extension SelfTestBoard {
         check("desk_moving_lines", d.rows["work:\(moving?.id ?? "")"] != nil && d.rows["work:\(waiting?.id ?? "")"] != nil)
         check("desk_gate_is_a_call", d.rows["gate:\(gated?.id ?? "")"] != nil && d.buttons["gate:\(gated?.id ?? ""):0"] != nil)
         check("desk_waits_chip_shown", findLabel(d) { $0.hasPrefix("waits on Sync settings") })
+        // Idle opened (it folds as the board's sidebar does, SelfTestIdleFold.swift deskIdleFold): every project listed.
+        d.host?.setIdleOpen(true)
+        _ = wait(3) { d.rows["project:map-sketch"] != nil }
         check("desk_projects_filters", d.rows["project:weather-widget"] != nil && d.rows["project:recipe-box"] != nil && d.rows["desk"] != nil)
         // Every project the hub knows is listed, the quiet ones too: work can start in any.
         let projects = hub.state?.projects ?? []
@@ -261,7 +264,7 @@ extension SelfTestBoard {
 
         // The board and back: Trace with nothing selected (the board as it is), Shift+Cmd+E both ways, the sidebar row.
         if let b = d.rows["trace"] { b.press() }
-        check("desk_board_button", wait(3) { !self.board.deskShown && d.isHidden })
+        check("desk_board_button", wait(3) { !self.board.deskShown && self.board.deskFrame && !d.isHidden && self.board.root.deskHole != nil })
         check("desk_key_shows", key("E", [.command, .shift]) && wait(3) { self.board.deskShown })
         check("desk_key_hides", key("E", [.command, .shift]) && wait(3) { !self.board.deskShown })
         check("desk_board_untouched", board.sidebar.rows.keys.contains { $0.hasPrefix("page:") } && board.ws.tabs.count >= 1)

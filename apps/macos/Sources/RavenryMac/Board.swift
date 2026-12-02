@@ -67,6 +67,9 @@ final class Board: NSObject {
     let desk = DeskView()
     /// The Desk is in front (the board is under it, as it was).
     var deskShown = false
+    /// The Desk frames what it opened (docs/NAVIGATION.md, Routes from the Desk): its top bar and sidebar stay, the board's
+    /// tabs and pages show in its main area; the board's own sidebar and panel are not shown.
+    var deskFrame = false
     /// The piece of work whose panes Trace opened ("Back to the work").
     var traceWork: String?
     /// New work's sheet over the Desk (NewWork.swift).
@@ -863,6 +866,7 @@ final class Board: NSObject {
     func note(_ line: String) { log.append(line); AppLog.window(line) }
 
     func pickSession(_ key: String, why: String) {
+        if deskShown { openFramed(why: "session \(why)", session: key) }
         guard let st = hub.state, let f = st.find(key) else { note("session \(why) \(key): not on the board"); return }
         // Asked for before the window's first state (a link, an alert): where it opens.
         if !Board.quietPicks.contains(why) { openOnDone = true }
@@ -1482,6 +1486,9 @@ final class Board: NSObject {
     }
 
     private func showMiddle(_ v: NSView) {
+        // From anywhere while the Desk is in front (a toast's Show, a notification, a link): inside the Desk, never the
+        // board's own window (docs/NAVIGATION.md, Routes from the Desk).
+        if deskShown { openFramed(why: "a page") }
         for m in middles where m !== v { m.isHidden = true }
         if v !== outside { outside.stop() }
         v.isHidden = false
@@ -1592,7 +1599,7 @@ final class Board: NSObject {
     /// the front first, so the command is seen (the Electron app's setView).
     func tabCommand(_ what: String, _ run: (Workspace) -> Void) {
         // On the Desk: the board comes back first, so the command is seen.
-        if deskShown { hideDesk(why: what) }
+        if deskShown { openFramed(why: what) }
         let was = showingMiddle
         if was { front = .tab; hideMiddle() }
         run(ws)
@@ -1832,7 +1839,7 @@ final class Board: NSObject {
 
     func render(force: Bool = false) {
         let st = hub.state
-        if deskShown { desk.update(st) }
+        if deskShown || deskFrame { desk.update(st) }
         followProgramSeen(st)
         // A pane a move or Continue started, once this window has it.
         if let a = awaitTab {

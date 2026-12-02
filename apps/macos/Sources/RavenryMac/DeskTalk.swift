@@ -600,7 +600,7 @@ final class DeskTalkPage: Box {
 
     private func whoCard() -> NSView {
         func row(_ dot: NSView, _ what: String, _ model: String?) -> NSView {
-            hstack([dot, yields(label(what, Fonts.pt(13.5), "tx")), model.map { fixedLabel($0, Fonts.pt(13, .semibold), "tx") }], spacing: 10)
+            hstack([dot, yields(label(what, Fonts.pt(13.5), "tx")), model.map { fixedLabel($0, Fonts.pt(13), "tx3") }], spacing: 10)
         }
         var parts: [NSView?] = [DK.caps(t("talk.whoIsOnWhat"), "tx2")]
         for w in talk["who"] as? [[String: Any]] ?? [] {

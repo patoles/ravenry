@@ -2017,6 +2017,14 @@ final class RootView: NSView {
     /// The Desk over the whole window (Desk.swift): above the sidebar, the
     /// sheet and the panel, under the toasts and the palette.
     weak var desk: NSView?
+    /// The Desk's main area when what the Desk opened shows in it (docs/NAVIGATION.md, Routes from the Desk): the sheet
+    /// (the tabs, their panes, a page) is laid out there, above the Desk, whose top bar and sidebar stay around it; the
+    /// board's own sidebar and panel are not shown. Nil: the board as it is (Open on: Projects).
+    var deskHole: NSRect? {
+        didSet { if oldValue != deskHole { placedFor = nil; needsLayout = true; place() } }
+    }
+    /// The bar across the sheet's top while the Desk frames it (its head: back to where it came from, Chat, Working, Steer).
+    private var traceBackH: CGFloat { (traceBack as? TraceBackBar)?.barHeight ?? TraceBackBar.height }
     /// "Back to the work" across the sheet under the tabs while Trace shows a piece of work's panes (Desk.swift);
     /// hidden under a page over the whole sheet, whose head carries the link instead.
     var traceBack: NSView? {
@@ -2029,7 +2037,7 @@ final class RootView: NSView {
     }
     /// Where the middle goes (not wide): under the strip, the notice and Back to the work.
     private var middleRect: NSRect {
-        let top = Design.stripHeight + (notice != nil ? NpmBar.height : 0) + (traceBack != nil ? TraceBackBar.height : 0)
+        let top = Design.stripHeight + (notice != nil ? NpmBar.height : 0) + (traceBack != nil ? traceBackH : 0)
         return NSRect(x: 0, y: top, width: sheet.bounds.width, height: max(1, sheet.bounds.height - top))
     }
     /// The middle over the whole sheet, the strip too (the Electron app's
@@ -2061,6 +2069,13 @@ final class RootView: NSView {
     private func raiseDesk() {
         guard let d = desk, !d.isHidden else { return }
         d.setIf(bounds)
+        // Framed by the Desk: the sheet above it, in its main area.
+        if deskHole != nil {
+            if sheet.superview !== self { addSubview(sheet) }
+            if let di = subviews.firstIndex(where: { $0 === d }), let si = subviews.firstIndex(where: { $0 === sheet }), si > di { return }
+            addSubview(sheet, positioned: .above, relativeTo: d)
+            return
+        }
         let base = [sheet, sidebar, panel].compactMap { $0 }.filter { $0.superview === self }
         let top = base.compactMap { v in subviews.firstIndex(where: { $0 === v }) }.max() ?? 0
         if let di = subviews.firstIndex(where: { $0 === d }), di > top { return }
@@ -2074,30 +2089,40 @@ final class RootView: NSView {
         // The strip's fold buttons say what shows.
         bar?.sidebarShown = sidebar != nil && sideWidth > 0
         bar?.panelShown = panelMode != .hidden
+        // Framed by the Desk: the board's sidebar and panel are not shown, nor their fold buttons.
+        bar?.sideButton.isHidden = deskHole != nil
+        bar?.panelButton.isHidden = deskHole != nil
         // Nothing moved: nothing to lay out (Board draws at every state).
         let key = (bounds.size, sideWidth, panelMode, middle != nil && !wideMiddle ? 1 : middle != nil ? 2 : 0, fullScreen, filmHeight)
         if let k = placedFor, k.0 == key.0, k.1 == key.1, k.2 == key.2, k.3 == key.3, k.4 == key.4, k.5 == key.5, middle == nil || middle?.frame == (wideMiddle ? sheet.bounds : middleRect) { return }
         placedFor = key
-        let side = sidebar != nil && sideWidth > 0
+        let hole = deskHole
+        let side = sidebar != nil && sideWidth > 0 && hole == nil
         sidebar?.isHidden = !side
         if side { sidebar?.setIf(NSRect(x: 0, y: 0, width: sideWidth, height: h)) }
         let pw = PanelView.width
+        if hole != nil { panelMode = .hidden }
         panel?.isHidden = panelMode == .hidden
         // .tsheet and .panel: margin 8 8 8 0, radius 11, beside the sidebar.
         let m: CGFloat = side ? 8 : 0
         let right = panelMode == .docked ? pw + 8 : 0
         if sheet.superview == nil { addSubview(sheet, positioned: .below, relativeTo: nil) }
-        sheet.round = side
-        sheet.setIf(NSRect(x: side ? sideWidth : 0, y: m, width: max(1, w - (side ? sideWidth : 0) - right - m), height: max(1, h - 2 * m)))
+        sheet.round = side || hole != nil
+        if let r = hole { sheet.setIf(r) } else {
+            sheet.setIf(NSRect(x: side ? sideWidth : 0, y: m, width: max(1, w - (side ? sideWidth : 0) - right - m), height: max(1, h - 2 * m)))
+        }
         if let b = bar, b.superview !== sheet { sheet.addSubview(b) }
         if let s = stage, s.superview !== sheet { sheet.addSubview(s, positioned: .below, relativeTo: bar) }
-        bar?.lead = side || key.4 ? 8 : Design.stripLead
-        bar?.setIf(NSRect(x: 0, y: 0, width: sheet.bounds.width, height: Design.stripHeight))
-        var sh: CGFloat = 0
+        bar?.lead = side || key.4 || hole != nil ? 8 : Design.stripLead
+        // Framed by the Desk: its head first, the tabs under it.
+        let headH: CGFloat = hole != nil && traceBack != nil ? traceBackH : 0
+        bar?.setIf(NSRect(x: 0, y: headH, width: sheet.bounds.width, height: Design.stripHeight))
+        var sh: CGFloat = headH
         if let st = strip {
             if st.superview !== sheet { sheet.addSubview(st) }
-            sh = st.height(for: sheet.bounds.width)
-            st.setIf(NSRect(x: 0, y: Design.stripHeight, width: sheet.bounds.width, height: sh))
+            let lh = st.height(for: sheet.bounds.width)
+            st.setIf(NSRect(x: 0, y: Design.stripHeight + headH, width: sheet.bounds.width, height: lh))
+            sh = headH + lh
         }
         if let n = notice {
             if n.superview !== sheet { sheet.addSubview(n) }
@@ -2109,8 +2134,10 @@ final class RootView: NSView {
             // A page over the whole sheet (a pick, a plan) has its head where the bar lies: the bar
             // would be drawn on it. There the page's own head carries Back to the Desk (Board.showMiddle).
             tb.isHidden = middle != nil && wideMiddle
-            tb.setIf(NSRect(x: 0, y: Design.stripHeight + sh, width: sheet.bounds.width, height: TraceBackBar.height))
-            sh += TraceBackBar.height
+            if hole != nil { tb.setIf(NSRect(x: 0, y: 0, width: sheet.bounds.width, height: traceBackH)) } else {
+                tb.setIf(NSRect(x: 0, y: Design.stripHeight + sh, width: sheet.bounds.width, height: traceBackH))
+                sh += traceBackH
+            }
         }
         let fh = film != nil ? filmHeight : 0
         stage?.setIf(NSRect(x: 0, y: Design.stripHeight + sh, width: sheet.bounds.width, height: max(1, sheet.bounds.height - Design.stripHeight - sh - fh)))

@@ -30,6 +30,16 @@ extension SelfTestBoard {
         settle(1)
         guard let st = hub.state else { return }
         check("home_title_desk", findLabel(d.top) { $0 == t("nav.desk") } && d.buttons["board"] == nil && d.rows["switcher"] == nil)
+        // A control and a label never share a style (the maintainer, 2026-12-01: "Is it a button or not?"): a working line's
+        // Open its chat is the blue link, its model plain grey metadata, regular weight, after a dot.
+        if let (k, b) = d.buttons.first(where: { $0.key.hasPrefix("movingChat:") }) {
+            let key = String(k.dropFirst("movingChat:".count))
+            let model = st.deskSession(key)?.modelShort ?? "-"
+            let lbl = d.rows["session:\(key)"].flatMap { r in textFields(r).first { $0.stringValue == model } }
+            let w = (lbl?.font?.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])?[.weight] as? CGFloat ?? 1
+            check("home_model_label_not_a_control", b.titleColor == "work" && lbl != nil && w < 0.1 && lbl?.textColor == Design.color("tx3"),
+                  "chat \(b.titleColor ?? "-"), model \(model) found \(lbl != nil) weight \(w)")
+        } else { check("home_model_label_not_a_control", false, "no working line") }
 
         // The pages on top, in the picture's order, the Desk lit.
         let keys = ["desk", "talk", "page:ideas", "page:rules", "page:ship", "page:pages"]
@@ -50,6 +60,10 @@ extension SelfTestBoard {
         check("home_side_counts", calls > 0 && findLabel(d.rows["desk"]!) { $0 == "\(calls)" } && findLabel(d.rows["talk"]!) { $0 == lead }
               && (ship.map { s in self.findLabel(d.rows["page:ship"]!) { $0 == s } } ?? true) && (added == 0 || findLabel(d.rows["page:pages"]!) { $0 == "\(added)" }),
               "calls \(calls), lead \(lead), ship \(ship ?? "none"), pages \(added)")
+        // Idle folded at first (SESS-049, as the board's sidebar): its head with its count; opened to look at its lines.
+        check("home_idle_folded_first", d.rows["fold:idle"] != nil && d.rows["project:map-sketch"] == nil, d.rows["fold:idle"]?.accessibilityLabel() ?? "no head")
+        d.host?.setIdleOpen(true)
+        _ = wait(3) { d.rows["project:map-sketch"] != nil }
         // The projects grouped as the board's sidebar puts them, each group's head in caps, the first "Projects · needs you".
         let heads = textFields(d.nav).map(\.stringValue).filter { $0 == $0.uppercased() && $0.count > 3 && !$0.contains(where: \.isNumber) }
         check("home_side_groups", heads.first == t("nav.needsYou").uppercased() && heads.contains(t("nav.working").uppercased()) && heads.last == t("nav.idle").uppercased(), heads.joined(separator: " | "))
@@ -67,8 +81,13 @@ extension SelfTestBoard {
         check("home_side_new_project", d.rows["newProject"] != nil && y("bike-routes") < (d.rows["newProject"].map { $0.convert($0.bounds, to: d.nav.documentView).minY } ?? 0))
         // The board's own pages that were at its sidebar's foot: a menu beside Settings, each opening on the board with Back
         // to the Desk.
-        let fm = d.footMenu().items.map(\.title)
-        check("home_foot_menu", d.rows["footMenu"] != nil && fm.count == 4 && fm[0] == t("side.learn") && fm[1].hasPrefix(t("side.machines")) && fm[2] == t("side.phone") && fm[3] == t("side.alerts"), fm.joined(separator: "|"))
+        let fm = d.footMenu().items.filter { !$0.isSeparatorItem }.map(\.title)
+        check("home_foot_menu", d.rows["footMenu"] != nil && fm.count == 6 && fm[0] == t("side.learn") && fm[1].hasPrefix(t("side.machines")) && fm[2] == t("side.phone") && fm[3] == t("side.alerts")
+              && fm[4].hasPrefix(t("sess.manage")) && fm[5] == t("side.decisions"), fm.joined(separator: "|"))
+        // A project's row has the board's project menu (SESS-030).
+        let pm = d.projectMenu("paper-boat").items.filter { !$0.isSeparatorItem }.map(\.title)
+        check("home_project_row_menu", d.rows["project:paper-boat"]?.menuItems != nil && pm.contains(t("sess.open")) && pm.contains(t("pp.openInTerminal")) && pm.contains(t("pp.newWorkIn", ["name": "paper-boat"])) && pm.contains(t("sess.manage")),
+              pm.joined(separator: "|"))
         d.host?.boardPage("side.learn")
         check("home_foot_menu_learn", wait(4) { !self.board.deskShown && self.board.root.middle === self.board.learn && self.board.root.traceBack != nil })
         board.backToWork()
@@ -130,6 +149,7 @@ extension SelfTestBoard {
         check("home_back_to_desk", wait(3) { self.board.deskShown && d.sideKey == "desk" })
 
         homeProject(d, hub)
+        homeRoutes(d, hub)
 
         // Light, as the picture's twin, the sidebar at its top.
         d.nav.contentView.scroll(to: .zero)
@@ -171,7 +191,7 @@ extension SelfTestBoard {
         check("pp_brief_and_objectives", findLabel(d.main) { $0 == t("pp.brief") } && d.buttons["pp:brief"] != nil && objs.count >= 2
               && findLabel(d.main) { $0 == "TODO.md" } && findLabel(d.main) { $0 == "ROADMAP.md" }, "\(objs.map { $0["source"] ?? "" })")
         // Each objective's title whole (wrapped, never cut), every bar the same width at the same x.
-        let meters = allViews(d.main).compactMap { $0 as? DK.Meter }.filter { $0.color == "ok" && $0.frame.width > 20 }
+        let meters = homeAllViews(d.main).compactMap { $0 as? DK.Meter }.filter { $0.color == "ok" && $0.frame.width > 20 }
         let mx = Set(meters.map { Int($0.convert($0.bounds, to: d).minX) }), mw = Set(meters.map { Int($0.frame.width) })
         check("pp_objectives_whole_and_aligned", objs.allSatisfy { o in (o["title"] as? String).map { t in self.textFields(d.main).contains { $0.stringValue == t } } ?? true } && meters.count == objs.count && mx.count == 1 && mw.count == 1,
               "meters \(meters.count) x \(mx) w \(mw)")
@@ -223,7 +243,68 @@ extension SelfTestBoard {
         d.show(project: nil)
     }
 
-    func allViews(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap { allViews($0) } }
+    /// Routes from the Desk (docs/NAVIGATION.md): everything the Desk opens shows in its main area, its top bar and
+    /// sidebar staying, the board's own sidebar and panel never shown while Open on is Desk; the head's back (or Cmd+[)
+    /// returns where it came from.
+    func homeRoutes(_ d: DeskView, _ hub: HubClient) {
+        let b = board
+        func inside() -> Bool {
+            b.deskFrame && !b.deskShown && !d.isHidden && !d.nav.isHidden && !d.sidePages.isHidden && b.sidebar.isHidden && b.panel.isHidden
+                && b.root.deskHole != nil && b.root.sheet.frame.minX >= DeskView.sideW - 1 && b.root.sheet.frame.minY >= DeskView.barH - 1
+        }
+        func said() -> String { "framed \(b.deskFrame) shown \(b.deskShown) old sidebar hidden \(b.sidebar.isHidden) panel hidden \(b.panel.isHidden) sheet \(b.root.sheet.frame) log \(b.log.suffix(2))" }
+        func route(_ name: String, from: String?, picture: String? = nil, viaKey: Bool = false, _ open: () -> Void) {
+            d.show(project: from)
+            _ = wait(3) { self.board.deskShown && d.scope == from }
+            let place = d.sideKey
+            open()
+            check("route_\(name)_inside_the_desk", wait(6) { inside() }, said())
+            if let picture { settle(0.8); homeShot(picture) }
+            if viaKey {
+                // View, Back (Cmd+[): the menu's own item, its key Cmd+[.
+                let item = NSApp.mainMenu?.items.flatMap { $0.submenu?.items ?? [] }.first { $0.action == #selector(AppDelegate.menuGoBack(_:)) }
+                check("route_back_menu_item_cmd_bracket", item?.keyEquivalent == "[" && item?.keyEquivalentModifierMask == .command, "\(item?.keyEquivalent ?? "none") \(item?.keyEquivalentModifierMask.rawValue ?? 0)")
+                NSApp.sendAction(#selector(AppDelegate.menuGoBack(_:)), to: NSApp.delegate, from: nil)
+            } else if let bar = b.root.traceBack as? TraceBackBar, !bar.isHiddenOrHasHiddenAncestor { pressDesk(bar.back) } else { b.back() }
+            check("route_\(name)_back_where_it_came_from", wait(4) { self.board.deskShown && !self.board.deskFrame && d.sideKey == place }, "\(d.sideKey) vs \(place), \(said())")
+        }
+        let st = hub.state
+        let wk = st?.works.first { $0.project == "paper-boat" && $0.state != "accepted" }
+        let sess = st?.projects.first { $0.id == "paper-boat" }?.sessions.first.map { "paper-boat/\($0.surfaceId)" }
+        // Trace from the Desk's bar and from a piece of work: the terminal in the Desk's main area, "‹ paper-boat" at its head.
+        route("trace_bar", from: nil) { if let r = d.rows["trace"] { r.press() } }
+        route("trace_work", from: "paper-boat", picture: "route-trace.png") { d.host?.trace(wk) }
+        route("trace_cmd_bracket", from: "paper-boat", viaKey: true) { d.host?.trace(wk) }
+        if let k = sess { route("open_in_terminal", from: "paper-boat") { d.host?.openSession(k) } }
+        // The pick viewer, a brief, a plan, the board's own pages, New project, a session picked from anywhere.
+        // A real `ravenry pick` waiting for the person (desk-fixture.mjs deskRecommended), for its viewer.
+        _ = ask(["do": "rec-start", "kind": "pick"])
+        _ = wait(15) { hub.state?.checkpoints.contains { $0["kind"] as? String == "pick" && $0["state"] as? String == "open" } == true }
+        let pick = hub.state?.checkpoints.first(where: { $0["kind"] as? String == "pick" && $0["state"] as? String == "open" })?["id"] as? String
+        check("route_pick_viewer_has_a_pick", pick != nil, "\(hub.state?.checkpoints.map { "\($0["kind"] ?? "")/\($0["state"] ?? "")" } ?? [])")
+        if let pick { route("pick_viewer", from: nil, picture: "route-pick.png") { d.host?.openPicker(pick) } }
+        route("brief", from: "paper-boat") { d.host?.openBrief("paper-boat") }
+        route("plan", from: "paper-boat") { d.host?.openSession("plan:paper-boat") }
+        for key in ["side.learn", "side.machines", "side.alerts", "sessions", "decisions"] {
+            route("board_page_\(key.replacingOccurrences(of: ".", with: "_"))", from: nil) { d.host?.boardPage(key) }
+        }
+        route("new_project", from: nil) { d.host?.newProject() }
+        if let k = sess { route("pick_session_anywhere", from: nil) { self.board.pickSession(k, why: "notification") } }
+        // Shift+Cmd+E with Open on: Desk: between the Desk and Trace, never the board's own window.
+        d.show(project: nil)
+        _ = key("E", [.command, .shift])
+        check("route_shift_cmd_e_frames", wait(4) { inside() }, said())
+        _ = key("E", [.command, .shift])
+        check("route_shift_cmd_e_back", wait(4) { self.board.deskShown && !self.board.deskFrame })
+        // A press in the sidebar while it frames: the Desk's own page again.
+        d.host?.trace(wk)
+        _ = wait(4) { inside() }
+        if let r = d.rows["project:paper-boat"] { r.press() }
+        check("route_sidebar_press_unframes", wait(4) { self.board.deskShown && !self.board.deskFrame && d.scope == "paper-boat" })
+        d.show(project: nil)
+    }
+
+    func homeAllViews(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap { homeAllViews($0) } }
 
     func homeShot(_ name: String) {
         board.toastStack.clear()

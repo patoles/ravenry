@@ -24,7 +24,7 @@ extension SelfTestBoard {
         settle(0.3)
         if let r = d.rows["session:\(chord)"] { r.scrollToVisible(r.bounds) }
         let open = d.buttons["movingChat:\(chord)"]
-        check("desk_chat_link_on_moving_line", open?.title == t("desk.openItsChat") && open?.window != nil && open?.titleColor == "tx3")
+        check("desk_chat_link_on_moving_line", open?.title == t("desk.openItsChat") && open?.window != nil && open?.titleColor == "work") // a control in the control style (blue), never a label's grey
         if let b = open { pressDesk(b) }
         check("desk_chat_opens_from_moving_line", wait(3) { d.panelTab == .chat && d.selectedSession == chord && d.chat?.key == chord }, d.log.suffix(3).joined(separator: " | "))
         guard let c = d.chat else { return }

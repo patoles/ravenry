@@ -234,8 +234,10 @@ extension DeskView {
         let w = st.work(id)
         let session = m["session"] as? String
         let step = (m["step"] as? NSNumber)?.intValue ?? 0, steps = (m["steps"] as? NSNumber)?.intValue ?? 0
-        var meta = [m["model"] as? String].compactMap { $0 }
+        // Its time, then its model, plain metadata as on every Desk row ("for 1 min · Opus").
+        var meta: [String] = []
         if let since = m["since"] as? String, !DK.longAgo(since).isEmpty { meta.append(t("desk.forTime", ["time": DK.longAgo(since)])) }
+        if let model = m["model"] as? String { meta.append(model) }
         // Its title wraps; its assistant, model and time at the right, on its first line.
         let dotCol = vstack([DK.dot(w?.working == false ? "tx3" : "work", 9)], spacing: 0, insets: NSEdgeInsets(top: 6, left: 0, bottom: 0, right: 0))
         let metaCol = vstack([DK.small(meta.joined(separator: " · "), "tx3", 12.5)], spacing: 0, insets: NSEdgeInsets(top: 3, left: 0, bottom: 0, right: 0))

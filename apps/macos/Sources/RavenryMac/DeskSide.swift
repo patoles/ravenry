@@ -23,6 +23,7 @@ extension DeskView {
 
     /// The page's name in the top bar, and the grey words after it ("a project").
     func topTitle(_ st: HubState) -> (String, String?) {
+        if framed { return (scope.flatMap { st.project($0)?.name } ?? t("nav.desk"), framedWhat) }
         if talkShown { return (t("nav.talk"), nil) }
         if let p = page {
             if p == "pages" { return (t("nav.pages"), nil) }
@@ -134,20 +135,56 @@ extension DeskView {
             let r = sideRow("project:\(p.id)", p.name, dot: dot, count: [words.isEmpty ? nil : count(words, color, bold: s.rank == 0)],
                             a11y: "\(p.name), \(s.words.isEmpty ? t("desk.quiet") : s.words)")
             r.onPress = { [weak self] in self?.show(project: p.id) }
+            // As the board's sidebar: a project on another machine says where it runs; its right-click menu (SESS-030).
+            if let m = st.project(p.id)?.machine { r.toolTip = t("start.onMachine", ["machine": m]) }
+            r.menuItems = { [weak self] in self?.projectMenu(p.id) }
             return r
         }
         var groups: [(String, [(HubProject, ProjectStatus)])] = []
         if !you.isEmpty { groups.append((t("nav.needsYou"), you)) }
         if !work.isEmpty { groups.append((t("nav.working"), work)) }
         if !wait.isEmpty { groups.append((t("nav.waiting"), wait)) }
-        if !idle.isEmpty || !quiet.isEmpty { groups.append((t("nav.idle"), idle + quiet)) }
+        let idleAll = idle + quiet
+        if !idleAll.isEmpty { groups.append((t("nav.idle"), idleAll)) }
+        // Idle folds (SESS-049, as the board's sidebar): folded by default, its head "Idle ›" with its count a button that
+        // opens it (the chevron turns down) and folds it back, kept for the next launch; open with no chevron when every
+        // project is idle; folded, the idle project shown keeps its line under the head. The others never fold.
+        let idleFolds = !idleAll.isEmpty && groups.count > 1
+        let idleIsOpen = host?.idleOpen() ?? false
         for (i, g) in groups.enumerated() {
             // The first group's head says these are the projects ("Projects · needs you").
             let head = i == 0 && g.0 != t("nav.needsYou") ? "\(t("nav.projects")) · \(g.0)" : g.0
+            let isIdle = g.0 == t("nav.idle")
+            if isIdle && idleFolds {
+                let folded = !idleIsOpen
+                let h = DK.caps(head, "tx3")
+                let chev = Icon(folded ? "chevron" : "down", "tx3", size: 11)
+                let n = fixedLabel("\(g.1.count)", Fonts.pt(12.5, .medium).withTabularDigits, "tx3")
+                let hl = hstack([h, chev, spring(), n], spacing: 6, insets: NSEdgeInsets(top: 4, left: 11, bottom: 4, right: 10))
+                let hr = DeskPress(radius: 8)
+                hr.addSubview(hl)
+                hl.translatesAutoresizingMaskIntoConstraints = false
+                NSLayoutConstraint.activate([hl.leadingAnchor.constraint(equalTo: hr.leadingAnchor), hl.trailingAnchor.constraint(equalTo: hr.trailingAnchor),
+                                             hl.topAnchor.constraint(equalTo: hr.topAnchor), hl.bottomAnchor.constraint(equalTo: hr.bottomAnchor)])
+                hr.key = "fold:idle"
+                hr.setAccessibilityRole(.button)
+                hr.setAccessibilityLabel(t(folded ? "side.idleFolded" : "side.idleOpen", ["title": t("nav.idle"), "count": "\(g.1.count)"]))
+                hr.onPress = { [weak self] in
+                    guard let self else { return }
+                    self.log.append("idle \(folded ? "opened" : "folded")")
+                    self.host?.setIdleOpen(folded)
+                }
+                rows["fold:idle"] = hr
+                let shown = folded ? g.1.filter { $0.0.id == scope } : g.1
+                out.append(vstack([hr] + shown.map { prow($0.0, $0.1) }, spacing: 1))
+                continue
+            }
             let h = DK.caps(head, "tx3")
             let hh = hstack([h, spring()], spacing: 0, insets: NSEdgeInsets(top: 0, left: 11, bottom: 2, right: 0))
             out.append(vstack([hh] + g.1.map { prow($0.0, $0.1) }, spacing: 1))
         }
+        // No project yet: what the list is for, as the board's sidebar says it (SESS-032), New project under it.
+        if groups.isEmpty { out.append(DK.text(t("side.empty"), 12.5, "tx3")) }
         // New project, the list's last row.
         let np = DeskPress(radius: 8)
         let nl = hstack([Icon("plus", "tx3", size: 14), label(t("nav.newProject"), Fonts.pt(14), "tx3"), spring()], spacing: 11, insets: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10))
@@ -216,13 +253,33 @@ extension DeskView {
                                      line2.bottomAnchor.constraint(equalTo: foot.bottomAnchor, constant: -2)])
     }
 
-    /// The foot's menu: Learn Ravenry, Machines, Open on your phone, Alerts, as the board's sidebar foot has them.
+    /// The foot's menu: what the board's sidebar foot and pages had that the Desk's sidebar shows nowhere else: Learn
+    /// Ravenry, Machines, Open on your phone, Alerts, Sessions and memory (its memory line), Decisions (until Rules holds
+    /// them, docs/NAVIGATION.md step 5).
     func footMenu() -> NSMenu {
         let m = NSMenu()
         for key in ["side.learn", "side.machines", "side.phone", "side.alerts"] {
             let title = t(key) + (key == "side.machines" && host?.machinesDot() == true ? "  ●" : "")
             m.addItem(MenuAction.item(title) { [weak self] in self?.log.append("foot \(key)"); self?.host?.boardPage(key) })
         }
+        m.addItem(.separator())
+        let mem = current?.memoryLine.map { " · " + t("side.memory", ["mem": $0]) } ?? ""
+        m.addItem(MenuAction.item(t("sess.manage") + mem) { [weak self] in self?.log.append("foot sessions"); self?.host?.boardPage("sessions") })
+        m.addItem(MenuAction.item(t("side.decisions")) { [weak self] in self?.log.append("foot decisions"); self?.host?.boardPage("decisions") })
+        return m
+    }
+
+    /// A project's right-click menu in the Desk's sidebar (the board's own, SESS-030): Open, Open the brief, Open in
+    /// terminal, New work in it, Sessions and memory, New project.
+    func projectMenu(_ pid: String) -> NSMenu {
+        let m = NSMenu()
+        m.addItem(MenuAction.item(t("sess.open")) { [weak self] in self?.show(project: pid) })
+        if current?.project(pid)?.brief != nil { m.addItem(MenuAction.item(t("panel.openBrief")) { [weak self] in self?.host?.openBrief(pid) }) }
+        m.addItem(MenuAction.item(t("pp.openInTerminal")) { [weak self] in self?.show(project: pid); self?.openInTerminal(pid) })
+        m.addItem(MenuAction.item(t("pp.newWorkIn", ["name": current?.project(pid)?.name ?? pid])) { [weak self] in self?.host?.newWork(pid) })
+        m.addItem(.separator())
+        m.addItem(MenuAction.item(t("sess.manage")) { [weak self] in self?.host?.boardPage("sessions") })
+        m.addItem(MenuAction.item(t("side.newProjectDots")) { [weak self] in self?.host?.newProject() })
         return m
     }
 

@@ -264,9 +264,40 @@ extension SelfTestBoard {
             idlePatch(nil)
         } else { check("idle_no_time_never_now", false, "no RAVENRY_MAC_IDLE_TIMES") }
 
+        deskIdleFold()
+
         // Opened for the relaunch (idlefold2 reads it back).
         if let h = sb.idleHead { click(h) }
         check("idle_opened_for_relaunch", wait(2) { sb.idleHead != nil && !sb.idleFolded }, "head \(sb.idleHead != nil), folded \(sb.idleFolded)")
+    }
+
+    /// The Desk's sidebar (docs/NAVIGATION.md, Carried over from the old view): Idle folds there as here (SESS-049), the
+    /// same choice: folded, its head "Idle ›" with its count, no idle line; a press opens it (every idle line, the chevron
+    /// down, the board's sidebar open too) and folds it; folded, the idle project shown keeps its line; nothing else folds.
+    func deskIdleFold() {
+        let d = board.desk, sb = board.sidebar
+        board.showDesk(why: "idlefold")
+        settle(0.6)
+        guard let st = board.hub.state else { return check("desk_idle_state", false) }
+        let idleIds = st.projects.map(\.id).filter { d.status(st, $0, st.works, DeskView.openCalls(st)).rank >= 5 }
+        let n = idleIds.count
+        let drawn = { idleIds.filter { d.rows["project:\($0)"] != nil } }
+        check("desk_idle_folded", n >= 2 && sb.idleFolded && d.rows["fold:idle"] != nil && drawn().isEmpty && d.rows["fold:idle"]?.accessibilityLabel() == "Idle, \(n), folded"
+              && d.rows.keys.filter { $0.hasPrefix("fold:") }.count == 1, "idle \(n), drawn \(drawn()), head \(d.rows["fold:idle"]?.accessibilityLabel() ?? "none")")
+        sidePictures("7-desk-folded")
+        d.rows["fold:idle"]?.press()
+        check("desk_idle_press_opens", wait(3) { drawn().count == n && d.rows["fold:idle"]?.accessibilityLabel() == "Idle, \(n), open" && sb.idleOpen }, "drawn \(drawn().count) of \(n), open \(sb.idleOpen)")
+        sidePictures("8-desk-open")
+        d.rows["fold:idle"]?.press()
+        check("desk_idle_press_folds", wait(3) { drawn().isEmpty && !sb.idleOpen })
+        if let first = idleIds.first {
+            d.show(project: first)
+            check("desk_idle_shown_project_keeps_its_line", wait(3) { drawn() == [first] && d.rows["project:\(first)"]?.fill == "card" }, "drawn \(drawn())")
+            d.show(project: nil)
+            check("desk_idle_line_folds_away_after", wait(3) { drawn().isEmpty })
+        }
+        board.hideDesk(why: "idlefold")
+        settle(0.4)
     }
 
     /// The app again on the same data folder: Idle as the person left it (open), then folded again and kept.

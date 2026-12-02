@@ -18,14 +18,14 @@ extension Board {
         desk.isHidden = true
         desk.host = DeskHost(
             hub: hub,
-            toBoard: { [weak self] in self?.hideDesk(why: "board button") },
+            toBoard: { [weak self] in self?.openFramed(why: "board button") },
             trace: { [weak self] w in self?.openTrace(w) },
             openPicker: { [weak self] id in self?.openPickerFromDesk(id, at: nil, why: "pick side by side") },
             openSession: { [weak self] key in
                 guard let self else { return }
-                self.hideDesk(why: "open \(key)")
-                self.root.traceBack = TraceBackBar(title: nil) { [weak self] in self?.backToWork() }
-                if key.hasPrefix("plan:") { self.topLevel { $0.openPlan(String(key.dropFirst(5)), title: nil) } } else { self.topLevel { $0.pickSession(key, why: "desk") } }
+                if key.hasPrefix("plan:") { self.fromDesk { $0.openPlan(String(key.dropFirst(5)), title: nil) }; return }
+                self.openFramed(why: "open \(key)", session: key)
+                self.topLevel { $0.pickSession(key, why: "desk") }
             },
             toast: { [weak self] s in self?.toast(s) },
             cardCtx: { [weak self] in
@@ -55,7 +55,19 @@ extension Board {
             openBrief: { [weak self] pid in self?.fromDesk { $0.openBrief(pid) } },
             openProject: { [weak self] pid in self?.fromDesk { $0.pickProject(pid) } },
             boardPage: { [weak self] key in self?.fromDesk { $0.openPage(key, t(key)) } },
-            machinesDot: { [weak self] in self?.sidebar.machinesDot ?? false })
+            machinesDot: { [weak self] in self?.sidebar.machinesDot ?? false },
+            idleOpen: { [weak self] in self?.sidebar.idleOpen ?? false },
+            setIdleOpen: { [weak self] open in
+                guard let self else { return }
+                self.sidebar.idleOpen = open
+                self.prefs?.set(open, forKey: "sidebarIdleOpen")
+                self.desk.signature = ""
+                self.desk.update(self.hub.state)
+                self.render()
+            },
+            unframe: { [weak self] in self?.showDesk(why: "the Desk's sidebar") })
+        // Cmd+[ while the Desk frames what it opened: back to where it came from (the trace picture A).
+        monitorFrameBack()
         // Open on (Settings, Behavior; docs/NAVIGATION.md): the Desk, or the projects as before. A change shows at the
         // sidebar's foot at once.
         ws.settings.observe { [weak self] in
@@ -74,17 +86,66 @@ extension Board {
         return keep ? "desk" : "projects"
     }
 
-    /// Something the Desk opens that is the board's (a session, a plan, an idea, the brief, New project): the Desk goes,
-    /// with Back to the Desk under the tabs, as Trace does.
+    /// Something the Desk opens that is the board's (a session, a plan, an idea, the brief, a page, New project): it
+    /// opens in the Desk's main area, the Desk's top bar and sidebar staying, "‹ <where it came from>" at its head.
     func fromDesk(_ run: (Board) -> Void) {
-        if deskShown {
-            hideDesk(why: "opened from the desk")
-            root.traceBack = TraceBackBar(title: nil) { [weak self] in self?.backToWork() }
-        }
+        if deskShown { openFramed(why: "opened from the desk") }
         topLevel(run)
     }
 
+    /// The Desk frames the board's sheet (Trace, a page, the pick viewer): it stays shown, its main area the sheet's.
+    /// `session`, `work`: what Trace shows, for its head's title, Chat, Working and Steer.
+    func openFramed(why: String, session: String? = nil, work: HubWork? = nil) {
+        guard deskShown || deskFrame else { return }
+        closeNewWork()
+        deskShown = false
+        deskFrame = true
+        desk.isHidden = false
+        desk.framed = true
+        desk.framedWhat = session != nil || work != nil ? t("desk.traceWord") : nil
+        let st = hub.state
+        let from = desk.scope.flatMap { st?.project($0)?.name } ?? t("nav.desk")
+        let key = session ?? work.flatMap { w in (w.liveSessions.last ?? w.sessions.last).flatMap { $0["surfaceId"] as? String }.map { "\(w.project)/\($0)" } }
+        let x = key.flatMap { st?.find($0) }
+        let title = work?.title ?? x.map { $0.session.topic ?? $0.project.name }
+        let sub = work.map { $0.line } ?? x.map { [$0.project.name, $0.session.modelTitle].compactMap { $0 }.joined(separator: " · ") }
+        root.traceBack = TraceBackBar(head: from, title: title, sub: sub, onBack: { [weak self] in self?.backToWork() },
+                                      chat: key.map { k in { [weak self] in self?.backToWork(); self?.desk.openChat(k) } },
+                                      working: key.map { k in { [weak self] in
+                                          guard let self else { return }
+                                          self.backToWork()
+                                          if let w = work { self.desk.select(work: w.id) } else { self.desk.select(session: k) }
+                                      } },
+                                      steer: key.map { k in { [weak self] in self?.backToWork(); self?.desk.openChat(k) } })
+        desk.onHole = { [weak self] r in if self?.deskFrame == true, self?.root.deskHole != r { self?.root.deskHole = r } }
+        desk.needsLayout = true
+        desk.layoutSubtreeIfNeeded()
+        root.deskHole = desk.holeRect
+        desk.update(st)
+        note("desk: framed (\(why))")
+        render(force: true)
+    }
+
+    private func monitorFrameBack() {}
+
+    /// Cmd+[ (View, Back): framed by the Desk, back to where it was opened from; a page in front, its way back.
+    func goBack() {
+        if deskFrame { note("desk: cmd-[ back"); backToWork(); return }
+        if deskShown { _ = deskEscape(); return }
+        if showingMiddleNow { back() }
+    }
+
+    /// The Desk no longer frames the board's sheet.
+    func leaveFrame() {
+        guard deskFrame else { return }
+        deskFrame = false
+        desk.framed = false
+        desk.framedWhat = nil
+        root.deskHole = nil
+    }
+
     func showDesk(why: String) {
+        leaveFrame()
         deskShown = true
         prefs?.set(true, forKey: "deskShown")
         root.traceBack = nil
@@ -105,7 +166,8 @@ extension Board {
     }
 
     func hideDesk(why: String) {
-        guard deskShown else { return }
+        guard deskShown || deskFrame else { return }
+        leaveFrame()
         deskShown = false
         prefs?.set(false, forKey: "deskShown")
         closeNewWork()
@@ -116,7 +178,15 @@ extension Board {
         render(force: true)
     }
 
-    func toggleDesk() { if deskShown { hideDesk(why: "key") } else { showDesk(why: "key") } }
+    /// Shift+Cmd+E: with Open on: Desk, between the Desk and what it frames (Trace), never the board's own window;
+    /// with Open on: Projects, between the Desk and the board as before.
+    func toggleDesk() {
+        if openOnWhere == "desk" {
+            if deskShown { openFramed(why: "key") } else { showDesk(why: "key") }
+            return
+        }
+        if deskFrame { showDesk(why: "key") } else if deskShown { hideDesk(why: "key") } else { showDesk(why: "key") }
+    }
 
     /// The middle shows a page, not a terminal.
     var showingMiddleNow: Bool { root.middle != nil }
@@ -138,9 +208,8 @@ extension Board {
 
     /// Trace: the piece of work's real panes, the board as it is, with Back to the work.
     func openTrace(_ w: HubWork?) {
-        hideDesk(why: "trace")
+        openFramed(why: "trace", work: w)
         traceWork = w?.id
-        root.traceBack = TraceBackBar(title: w?.title) { [weak self] in self?.backToWork() }
         guard let w else { note("desk: trace, the board as it is"); return }
         // Its newest live session, else the newest the board still shows.
         let s = w.liveSessions.last ?? w.sessions.last { $0["shown"] as? Bool ?? false }
@@ -156,8 +225,7 @@ extension Board {
     /// A pick from the Desk (a tile, Side by side, a card's picture): Back to the Desk in its head, and
     /// a fresh back stack, so its head names the Desk, not a page from before the Desk was shown.
     func openPickerFromDesk(_ id: String, at n: Int?, why: String) {
-        hideDesk(why: why)
-        root.traceBack = TraceBackBar(title: nil) { [weak self] in self?.backToWork() }
+        openFramed(why: why)
         topLevel { $0.openPicker(id, at: n) }
     }
 
@@ -171,6 +239,8 @@ extension Board {
 
     func openNewWork(_ project: String?) {
         guard newWorkSheet == nil else { return }
+        // Over the Desk's own pages: from what it frames, the Desk first.
+        if deskFrame { showDesk(why: "new work") }
         let s = NewWorkSheet(hub: hub, project: project)
         s.onClose = { [weak self] in self?.closeNewWork() }
         s.onStarted = { [weak self] pid, workId in
@@ -182,8 +252,7 @@ extension Board {
         s.onOpenPlan = { [weak self] pid in
             guard let self else { return }
             self.closeNewWork()
-            self.hideDesk(why: "new work: the plan page")
-            self.root.traceBack = TraceBackBar(title: nil) { [weak self] in self?.backToWork() }
+            self.openFramed(why: "new work: the plan page")
             self.topLevel { $0.openNewPlan(pid) }
         }
         s.toast = { [weak self] m in self?.toast(m) }

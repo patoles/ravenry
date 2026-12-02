@@ -82,6 +82,11 @@ struct DeskHost {
     /// machine needs the person (its dot).
     var boardPage: (String) -> Void = { _ in }
     var machinesDot: () -> Bool = { false }
+    /// Idle opened (SESS-049): the board's own choice, kept beside the sidebar's width, the same in both sidebars.
+    var idleOpen: () -> Bool = { false }
+    var setIdleOpen: (Bool) -> Void = { _ in }
+    /// The Desk again in its main area (it framed what it opened): a press in its sidebar goes back to its own pages.
+    var unframe: () -> Void = {}
 }
 
 /// A project's status on the Desk (DeskView.status).
@@ -486,6 +491,13 @@ final class DeskSince: NSTextField {
 /// A row that opens what it stands for on a press (a piece of work, a project, a call).
 final class DeskPress: Box {
     var onPress: (() -> Void)?
+    /// Its right-click menu, when it has one (a project's row in the Desk's sidebar, SESS-030's project menu).
+    var menuItems: (() -> NSMenu?)?
+    override func rightMouseDown(with e: NSEvent) {
+        guard let m = menuItems?() else { return super.rightMouseDown(with: e) }
+        NSMenu.popUpContextMenu(m, with: e, for: self)
+    }
+    override func menu(for event: NSEvent) -> NSMenu? { menuItems?() ?? super.menu(for: event) }
     var key = ""
     override func mouseDown(with e: NSEvent) {}
     override func mouseUp(with e: NSEvent) {
@@ -675,6 +687,16 @@ final class DeskView: Box {
     var projectAsked = Date.distantPast
     var doneAll = false
     var projectAgain = false
+    /// Framing what it opened (docs/NAVIGATION.md, Routes from the Desk): only the top bar and the sidebar are the Desk's,
+    /// the board's sheet (the tabs and their panes, a page) lies in the main area (`holeRect`), above the Desk; the top
+    /// bar says what is shown ("Trace", a page's name). `onHole`: the main area moved (the window resized).
+    var framed = false { didSet { if framed != oldValue { signature = ""; needsLayout = true } } }
+    var framedWhat: String?
+    var onHole: ((NSRect) -> Void)?
+    var holeRect: NSRect {
+        let x = nav.isHidden ? 0 : DeskView.sideW
+        return NSRect(x: x, y: DeskView.barH, width: max(10, bounds.width - x), height: max(10, bounds.height - DeskView.barH))
+    }
     /// The project whose row was last brought into sight in the projects' list.
     private var scrolledTo: String?
     /// The project page's column narrow (its chat open beside it) when last laid out: its head drawn again when that changes.
@@ -789,6 +811,12 @@ final class DeskView: Box {
         if talkShown { talkPage.frame = NSRect(x: DeskView.navX, y: DeskView.barH, width: max(10, W - DeskView.navX), height: max(10, H - DeskView.barH)) }
         // A page file under the sidebar: from the sidebar's edge to the window's.
         if let pv = pageView { let x = cols.nav ? DeskView.sideW : 0; pv.frame = NSRect(x: x, y: DeskView.barH, width: max(10, W - x), height: max(10, H - DeskView.barH)) }
+        // Framing what it opened: nothing of its own in the main area.
+        if framed {
+            for v in [main, traceBar, talkPage] as [NSView] { v.isHidden = true }
+            pageView?.isHidden = true; detail?.isHidden = true; traceA?.isHidden = true; picture?.isHidden = true
+            onHole?(holeRect)
+        } else { pageView?.isHidden = false; detail?.isHidden = false }
         // The list of pages and a project's page: the column to the bottom, no Trace under it (the project page has its
         // sessions as Trace).
         if page == "pages" || scope != nil { traceBar.isHidden = true; if traceA == nil { main.frame.size.height = max(10, H - p - y0) } }
@@ -815,6 +843,7 @@ final class DeskView: Box {
 
     /// Talk, from its row at the foot of the projects column.
     func showTalk() {
+        if framed { host?.unframe() }
         leavePage()
         talkShown = true
         selected = nil; selectedCall = nil; selectedSession = nil; selectedProof = nil
@@ -825,6 +854,7 @@ final class DeskView: Box {
     }
 
     func show(project: String?, work: String? = nil) {
+        if framed { host?.unframe() }
         leavePage()
         talkShown = false
         if project != scope { doneAll = false }
@@ -842,6 +872,7 @@ final class DeskView: Box {
 
     /// A page under the sidebar (docs/NAVIGATION.md): Ideas, Rules, Ship, a page Pages lists, or "pages", the list.
     func showPage(_ key: String) {
+        if framed { host?.unframe() }
         leavePage()
         talkShown = false
         scope = nil
@@ -1026,7 +1057,7 @@ final class DeskView: Box {
                                       "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
                                       "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
                                       "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? "", "tk": st.raw["talk"] ?? NSNull(), "sn": st.raw["deskSeen"] ?? NSNull(), "so": seenOpened.sorted(), "ts": talkShown, "us": st.raw["usage"] ?? NSNull(), "uo": usagePop?.isShown == true,
-                                      "pg": page ?? "", "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "pgs": st.pages.map { "\($0.key)|\($0.label)|\($0.number ?? -1)|\($0.countLabel ?? "")|\($0.project ?? "")" }, "oo": host?.openOn() ?? ""]
+                                      "pg": page ?? "", "fr": framed, "fw": framedWhat ?? "", "io": host?.idleOpen() ?? false, "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "pgs": st.pages.map { "\($0.key)|\($0.label)|\($0.number ?? -1)|\($0.countLabel ?? "")|\($0.project ?? "")" }, "oo": host?.openOn() ?? ""]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
         signature = sig
@@ -1945,7 +1976,7 @@ final class DeskView: Box {
         if let wo = w.waitsOn { items.append(DK.waitsChip(wo.title)); items.append(spring()) } else { items.append(yields(label(w.line, Fonts.pt(13), "tx2"))) }
         if let at = w.startedAt { items.append(DK.small(When.ago(at), "tx3", 12)) }
         let m = w.raw["model"] as? [String: Any]
-        items.append(fixedLabel((m?["short"] as? String) ?? w.modelShort ?? "", Fonts.pt(12, .semibold), "tx3"))
+        items.append(fixedLabel((m?["short"] as? String) ?? w.modelShort ?? "", Fonts.pt(12), "tx3"))
         let h = DK.leadRow(DK.dot(w.state == "you" ? "you" : "work"), project: w.projectName, title: w.title, rest: items)
         let r = boxed(h, fill: selected == w.id ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6))
         return pressable(r, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
@@ -2059,7 +2090,7 @@ final class DeskView: Box {
         // Asked for its done-when and not answered yet: it says so, in place of what it does.
         if let d = askingDraft(x) { items.append(yields(label(t("desk.draftingAsked", ["ago": DK.ago(d.askedAt)]), Fonts.pt(13, .medium), "work"))) } else { items.append(yields(label(x.now, Fonts.pt(13), busy ? "tx2" : "tx3"))) }
         if x.since != nil { items.append(DK.small(busy ? When.ago(x.since) : DK.ago(x.since), "tx3", 12)) }
-        if busy { items.append(fixedLabel(x.modelShort ?? "", Fonts.pt(12, .semibold), "tx3")) }
+        if busy { items.append(fixedLabel(x.modelShort ?? "", Fonts.pt(12), "tx3")) }
         let h = DK.leadRow(DK.dot(busy ? "work" : "idle"), project: x.projectName, title: x.title, rest: items)
         // The person's own reply half typed in its prompt: under its line, with Send and Clear.
         let body: NSView = x.draft.map { vstack([h, draftLine(x, $0, key: "draft:\(x.key)")], spacing: 6) } ?? h
@@ -2077,7 +2108,7 @@ final class DeskView: Box {
         let open = quietChat(x)
         buttons["movingChat:\(x.key)"] = open.button
         let top = DK.leadRow(DK.live(7), project: x.projectName, title: x.title, rest: [DK.dashTag(t("desk.noDoneWhen")), spring(),
-                          open.view, fixedLabel(x.modelShort ?? "", Fonts.pt(12, .semibold), "tx3")], spacing: 9, titleInset: 24)
+                          open.view, DK.small("\u{00B7}", "tx3"), fixedLabel(x.modelShort ?? "", Fonts.pt(12), "tx3")], spacing: 9, titleInset: 24)
         var under: [NSView?]
         // Asked for its done-when and not answered yet: it says so, in place of what it does.
         if let d = askingDraft(x) {
@@ -2085,7 +2116,7 @@ final class DeskView: Box {
         } else {
             // Waiting on its background work: what each does, its list opening under the row (DeskBgWork.swift).
             under = [Icon("run", "work", size: 11), x.nowBg.map { bgLine($0, x) } ?? yields(label(nowWords(x), Fonts.pt(13, .medium), x.now.isEmpty ? "tx2" : "tx"))]
-            if let at = x.nowAt ?? x.since { under.append(DK.small(t("desk.forTime", ["time": DK.longAgo(at)]), "work", 12, .medium)) }
+            if let at = x.nowAt ?? x.since { under.append(DK.small(t("desk.forTime", ["time": DK.longAgo(at)]), "tx3", 12)) }
             if x.commits > 0 {
                 under += [DK.small("\u{00B7}", "tx3"), DK.small(t(x.commits == 1 ? "desk.oneCommitSince" : "desk.nCommitsSince", ["n": "\(x.commits)"]), "tx2", 12)]
             }
@@ -2161,9 +2192,11 @@ final class DeskView: Box {
     /// Open its chat, quiet: the speech bubble and the words in the third text colour, a link all the same. It opens
     /// the session's panel on Chat (the terminal is in Trace).
     private func quietChat(_ x: HubDeskSession) -> (view: NSView, button: RButton) {
+        // A control in the Desk's control style (the blue link with its pointer), never the grey of the labels beside it
+        // (the maintainer, 2026-12-01: "Is it a button or not? If not why use the same style as the button next to it?").
         let b = RButton(t("desk.openItsChat"), .link) { [weak self] in self?.log.append("open chat \(x.key)"); self?.openChat(x.key) }.sizedText(12)
-        b.titleColor = "tx3"
-        return (hstack([Icon("ask", "tx3", size: 12), b], spacing: 5), b)
+        b.titleColor = "work"
+        return (hstack([Icon("ask", "work", size: 12), b], spacing: 5), b)
     }
 
     /// The reply's preview on a Back to you card: about four lines of its Markdown, cut by height (any width).
@@ -2299,7 +2332,7 @@ final class DeskView: Box {
         } else if let w = st.work(selected) {
             detailW = 440
             var head: [NSView?] = [w.startedAt.map { DK.small(t("desk.started", ["time": When.clock($0)]), "tx3", 12) }, spring()]
-            if let m = w.modelShort { head.append(hstack([DK.dot(w.working ? "work" : "tx3"), fixedLabel(m, Fonts.pt(12.5, .semibold), "tx2")], spacing: 6)) }
+            if let m = w.modelShort { head.append(hstack([DK.dot(w.working ? "work" : "tx3"), fixedLabel(m, Fonts.pt(12.5), "tx3")], spacing: 6)) }
             head.append(close)
             items.append(hstack(head, spacing: 6))
             items.append(DK.panelTitle(w.projectName, w.title))
@@ -2391,7 +2424,7 @@ final class DeskView: Box {
         var items: [NSView?] = []
         let busy = x.group == "moving"
         var head: [NSView?] = [DK.dashTag(t("desk.sessionTag")), spring()]
-        if let m = x.modelName ?? x.modelShort { head.append(hstack([DK.dot(busy ? "work" : "tx3"), DK.small(m, "tx2", 12.5, .semibold)], spacing: 6)) }
+        if let m = x.modelName ?? x.modelShort { head.append(hstack([DK.dot(busy ? "work" : "tx3"), DK.small(m, "tx3", 12.5)], spacing: 6)) }
         head.append(close)
         let top = hstack(head, spacing: 6)
         items.append(DK.panelTitle(x.projectName, x.title))
@@ -2444,7 +2477,7 @@ final class DeskView: Box {
     private func workingDetail(_ st: HubState, _ x: HubDeskSession, close: RButton) -> Box {
         // A worker on cards is its piece of work's session: its tag, as its chat has it; any other, "session" dashed.
         var head: [NSView?] = [(x.inWork ? x.work.flatMap { st.work($0) }.map { DK.tag($0.title) } : nil) ?? DK.dashTag(t("desk.sessionTag")), spring()]
-        if let m = x.modelName ?? x.modelShort { head.append(hstack([DK.live(7), DK.small(m, "tx2", 12.5, .semibold)], spacing: 5)) }
+        if let m = x.modelName ?? x.modelShort { head.append(hstack([DK.live(7), DK.small(m, "tx3", 12.5)], spacing: 5)) }
         head.append(close)
         let writing = doneWhenMode(x) != .none
         detailW = writing ? 560 : 440
@@ -2468,7 +2501,7 @@ final class DeskView: Box {
         var nowBody: [NSView?] = [hstack([DK.live(8), x.nowBg.map { bgLine($0, x, size: 15, weight: .semibold, place: "panel:") } ?? DK.text(nowWords(x), 15, x.now.isEmpty ? "tx2" : "tx", .semibold)], spacing: 8)]
         if let list = bgList(x, place: "panel:") { nowBody.append(list) }
         if let tool = x.nowTool { nowBody.append(hstack([Icon("shell", "tx3", size: 11), DK.text(tool, 12, "tx2")], spacing: 6)) }
-        items.append(section(t("desk.now"), "work", right: at.map { DK.small(t("desk.forTime", ["time": DK.longAgo($0)]), "work", 11.5, .medium) }, nowBody))
+        items.append(section(t("desk.now"), "work", right: at.map { DK.small(t("desk.forTime", ["time": DK.longAgo($0)]), "tx3", 11.5) }, nowBody))
         // Made so far: since the person asked.
         if !x.made.isEmpty {
             var rows: [NSView?] = x.made.map { madeRow($0) }
@@ -2519,14 +2552,14 @@ final class DeskView: Box {
         detailW = 560
         let working = x.group == "moving"
         var head: [NSView?] = [x.work.flatMap { st.work($0) }.map { DK.tag($0.title) } ?? DK.dashTag(t("desk.sessionTag")), spring()]
-        if let m = x.modelName ?? x.modelShort { head.append(hstack([working ? DK.live(7) : DK.dot("tx3"), DK.small(m, "tx2", 12.5, .semibold)], spacing: 5)) }
+        if let m = x.modelName ?? x.modelShort { head.append(hstack([working ? DK.live(7) : DK.dot("tx3"), DK.small(m, "tx3", 12.5)], spacing: 5)) }
         head.append(close)
         // Its Now line: what it does and for how long; else where it is (back to you, asking, waiting, idle).
         var nowLine: [NSView?]
         switch x.group {
         case "moving":
             nowLine = [Icon("run", "work", size: 11), x.nowBg.map { bgLine($0, x, place: "chat:") } ?? yields(label(nowWords(x), Fonts.pt(13, .medium), x.now.isEmpty ? "tx2" : "tx"))]
-            if let at = x.nowAt ?? x.since { nowLine.append(DK.small(t("desk.forTime", ["time": DK.longAgo(at)]), "work", 12, .medium)) }
+            if let at = x.nowAt ?? x.since { nowLine.append(DK.small(t("desk.forTime", ["time": DK.longAgo(at)]), "tx3", 12)) }
         case "back":
             nowLine = [fixedLabel(t("desk.backToYou"), Fonts.pt(12.5, .semibold), "you"), yields(label(t("desk.finishedTurn", ["ago": DK.ago(x.since)]), Fonts.pt(12.5), "tx2"))]
         default:
@@ -2688,7 +2721,7 @@ final class DeskView: Box {
     /// and Read it all brings it back.
     private func replyDetail(_ st: HubState, _ x: HubDeskSession, close: RButton) -> Box {
         var head: [NSView?] = [x.work.flatMap { st.work($0) }.map { DK.tag($0.title) } ?? DK.dashTag(t("desk.sessionTag")), spring()]
-        if let m = x.modelName ?? x.modelShort { head.append(hstack([DK.dot("tx3"), DK.small(m, "tx2", 12.5, .semibold)], spacing: 6)) }
+        if let m = x.modelName ?? x.modelShort { head.append(hstack([DK.dot("tx3"), DK.small(m, "tx3", 12.5)], spacing: 6)) }
         head.append(close)
         let key = "say:\(x.key)"
         let isBusy = busy.contains(key)
@@ -3349,6 +3382,38 @@ extension RButton {
 final class TraceBackBar: Box {
     static let height: CGFloat = 36
     let back: RButton
+    /// Its height: the board's thin bar, or the Desk's head over what it opened (64).
+    private(set) var barHeight: CGFloat = TraceBackBar.height
+    /// The head's buttons by name ("chat", "working", "steer"), for the self-test.
+    private(set) var buttons: [String: RButton] = [:]
+    /// The Desk's head over what it opened in its main area (docs/NAVIGATION.md, the trace picture A): "‹ <where it came
+    /// from>" (back there, Cmd+[ too), the piece of work or session with its line under it, and Chat, Working, Steer.
+    init(head from: String, title: String?, sub: String?, onBack: @escaping () -> Void, chat: (() -> Void)?, working: (() -> Void)?, steer: (() -> Void)?) {
+        back = RButton("‹  " + from, .normal, run: onBack)
+        super.init(fill: "sheet")
+        barHeight = 64
+        back.toolTip = t("desk.backTo", ["name": from]) + "  ⌘["
+        var words: [NSView?] = []
+        if let title { words.append(label(title, Fonts.pt(15.5, .bold))) }
+        if let sub, !sub.isEmpty { words.append(yields(label(sub, Fonts.pt(12.5), "tx3"))) }
+        var acts: [NSView?] = []
+        for (k, word, run) in [("chat", t("pp.chat"), chat), ("working", t("desk.tabWorking"), working), ("steer", t("pp.steer"), steer)] {
+            guard let run else { continue }
+            let b = RButton(word, .normal, run: run)
+            buttons[k] = b
+            acts.append(b)
+        }
+        let h = hstack([back, vstack(words, spacing: 2), spring()] + acts, spacing: 12, insets: NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14))
+        h.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(h)
+        let line = Box(fill: "sep")
+        line.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(line)
+        NSLayoutConstraint.activate([h.leadingAnchor.constraint(equalTo: leadingAnchor), h.trailingAnchor.constraint(equalTo: trailingAnchor), h.centerYAnchor.constraint(equalTo: centerYAnchor),
+                                     line.leadingAnchor.constraint(equalTo: leadingAnchor), line.trailingAnchor.constraint(equalTo: trailingAnchor), line.bottomAnchor.constraint(equalTo: bottomAnchor), line.heightAnchor.constraint(equalToConstant: 1)])
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(t("desk.backTo", ["name": from]))
+    }
     init(title: String?, onBack: @escaping () -> Void) {
         back = RButton(title == nil ? t("desk.backToDesk") : t("desk.backToWork"), .link, run: onBack)
         super.init(fill: "work-t")

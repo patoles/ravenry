@@ -276,7 +276,13 @@ extension AppDelegate {
     @objc func menuOwnTab(_ sender: Any?) { current?.board.tabCommand("own tab") { ws in ws.active.map { ws.moveToOwnTab($0.focusedPane) } } }
     @objc func menuEqualize(_ sender: Any?) { current?.board.tabCommand("equalize") { $0.equalize() } }
     @objc func menuNextTab(_ sender: Any?) { current?.board.stepTab(1) }
-    @objc func menuPreviousTab(_ sender: Any?) { current?.board.stepTab(-1) }
+    @objc func menuPreviousTab(_ sender: Any?) {
+        // Cmd+[ with no Shift is Back (View, Back), which the menu may match here first: the Desk's way back.
+        if let e = NSApp.currentEvent, e.type == .keyDown, e.charactersIgnoringModifiers == "[", e.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+            current?.board.goBack(); return
+        }
+        current?.board.stepTab(-1)
+    }
     @objc func menuSelectTab(_ sender: NSMenuItem) { current?.board.tabCommand("tab \(sender.tag + 1)") { $0.select(index: sender.tag) } }
     /// Cmd+W: Settings (or another window that is not a terminal's) closes; else what is in front.
     @objc func menuClose(_ sender: Any?) {
@@ -308,6 +314,8 @@ extension AppDelegate {
     @objc func menuTogglePanel(_ sender: Any?) { current?.board.togglePanel() }
     /// Shift+Cmd+E (or the key the person gave it): the Desk, or back to the board (Desk.swift).
     @objc func menuToggleDesk(_ sender: Any?) { current?.board.toggleDesk() }
+    /// Cmd+[: back to where it was opened from (the Desk's head, a page's back link).
+    @objc func menuGoBack(_ sender: Any?) { current?.board.goBack() }
     /// Shift+Cmd+P (or the key the person gave it): the command palette over the window in front (Palette.swift).
     @objc func menuPalette(_ sender: Any?) { current?.board.togglePalette() }
     /// A board action's key (Actions.swift, menu "Board"): its item names it.
