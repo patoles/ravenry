@@ -6,7 +6,7 @@ import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gall
 import { fill, shown, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
 import { projectPageHtml, projectStripHtml, deskModel, deskHtml, callCard, chatKeyOf, chatHtml, chatPicksHtml, workedFor, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept, usageRowHtml, usageSheetHtml } from './desk-view.js';
 import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
-import { runFor } from './desk-view.js';
+import { runFor, machineTag } from './desk-view.js';
 import { bgOpen, fitBg } from './desk-view.js';
 import { talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab } from './talk-view.js';
 import { createNotices } from './notices.js';
@@ -3056,11 +3056,11 @@ function renderPhoneNav() {
   } else if (v === 'desk' && dk.trace) {
     // A session's Trace (the trace picture A): back to the Desk, the project bold and the title grey under it, its chat.
     const tr = dk.trace;
-    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(tr.projectName)}</span><span class="b">${esc(tr.title)}</span></span><button class="dk-lk dk-trace" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`;
+    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(tr.projectName)}${machineTag(tr.machine, S)}</span><span class="b">${esc(tr.title)}</span></span><button class="dk-lk dk-trace" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`;
   } else if (v === 'desk' && dk.chat) {
     // A session's chat (the phone1 picture A, its third frame): back to the Desk, the session, Trace.
     const c = dk.chat;
-    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(c.projectName)}${c.work ? '' : `<span class="dk-tag dash">${esc(S('desk.sessionTag'))}</span>`}</span><span class="b">${esc(c.title)}</span></span>${c.trace ? `<a class="dk-lk dk-trace" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>` : ''}`;
+    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(c.projectName)}${machineTag(c.machine || (chatRow(c) || {}).machine, S)}${c.work ? '' : `<span class="dk-tag dash">${esc(S('desk.sessionTag'))}</span>`}</span><span class="b">${esc(c.title)}</span></span>${c.trace ? `<a class="dk-lk dk-trace" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>` : ''}`;
   } else if (v === 'desk' && dk.proof) {
     // A proof full screen (the checker picture C): back to the Desk, the project bold and "Proof 1 of 3" under it, Trace.
     const w = deskProofWork();
@@ -3907,6 +3907,8 @@ async function loadDeskChat({ older = false, full = false } = {}) {
     if (from && j.tail && !j.reset) c.items = chatJoin(c.items, j);
     else { c.items = j.items || []; if (j.reset) { c.older = []; c.olderBefore = undefined; } if (!c.older.length) c.before = j.before; }
     c.next = j.next || null;
+    // On another machine (docs/REMOTE.md): his files went there, its replies carry what it made there.
+    if (j.machine) c.machine = j.machine;
     if (Number.isFinite(j.now)) c.skew = j.now - Date.now();
     // His words on their way are shown until the transcript has them: the same words (chatSameWords), said since he
     // sent them, with as many files (a picture the session took in as its own is one of its images), each message of
@@ -4082,7 +4084,7 @@ function renderDeskChat() {
   const a = document.activeElement;
   if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.closest && a.closest('#dk-ch')) dk.stale = true;
   else {
-    chatPatch(document.getElementById('dk-ch'), c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, calls, now: Date.now() + skew, openRuns: c.openRuns }), !c.loading && !!c.drawn);
+    chatPatch(document.getElementById('dk-ch'), c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, calls, now: Date.now() + skew, openRuns: c.openRuns, machine: c.machine || (chatRow(c) || {}).machine || null }), !c.loading && !!c.drawn);
     if (!c.loading) c.drawn = true;
     for (const ta of document.querySelectorAll('#dk-ch .dk-card .dk-say textarea')) deskGrowOne(ta);
   }
@@ -4145,7 +4147,9 @@ function renderChatCompose(c) {
   const picks = c.picks || [];
   // Mid-turn on cards: Send becomes Steer, Stop beside the box, and a line over it says what it runs, with Stop and say this.
   const steer = chatSteer(c);
-  const mode = steer ? `steer:${steer.line}` : 'send';
+  // On another machine: what he adds goes there, said under the box (the files picture A).
+  const there = (chatRow(c) || {}).machine || c.machine || null;
+  const mode = `${steer ? `steer:${steer.line}` : 'send'}|${there || ''}`;
   // Drawn again with the words once they arrive (wordsOld), the field kept.
   if (f && (!f.querySelector('.ch-compose') || !f.contains(document.activeElement) || wordsOld(f) || f.dataset.mode !== mode)) keepField(f, () => {
     const was = ui.html['dk-ch-foot'];
@@ -4153,7 +4157,7 @@ function renderChatCompose(c) {
     const over = steer ? `<div class="ch-steer"><span class="dot"></span><span class="w">${esc(steer.line)}</span><button class="dk-lk" data-dk="chat-stopsay"${sb ? ' disabled' : ''}>${esc(S('desk.stopAndSay'))}</button></div>` : '';
     const send = steer ? `<button type="submit" class="steer" aria-label="${esc(S('desk.steerA11y'))}"${busy ? ' disabled' : ''}>${DI.steer}<span>${esc(S('desk.steer'))}</span></button>` : `<button type="submit" aria-label="${esc(S('desk.draftSend'))}"${busy ? ' disabled' : ''}>${DI.send}</button>`;
     const stop = steer ? `<button class="ch-stop" data-dk="chat-stop" aria-label="${esc(S('desk.stopTurnA11y'))}" title="${esc(S('desk.stopTurn'))}"${sb ? ' disabled' : ''}><span></span></button>` : '';
-    setHtml('dk-ch-foot', `${over}<div class="ch-compose"><label class="ch-attach">${DI.camera}<input type="file" multiple data-ch-attach aria-label="${esc(S('desk.chatAddFile'))}"></label><div class="ch-box"><div class="ch-picks" id="dk-ch-picks"></div><form class="dk-say${steer ? ' steering' : ''}" data-dk-form="chat" data-dk-key="chat"><textarea name="say" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${busy ? ' disabled' : ''}>${esc(dk.drafts.chat || '')}</textarea>${send}</form></div>${stop}</div>`);
+    setHtml('dk-ch-foot', `${over}<div class="ch-compose"><label class="ch-attach">${DI.camera}<input type="file" multiple data-ch-attach aria-label="${esc(S('desk.chatAddFile'))}"></label><div class="ch-box"><div class="ch-picks" id="dk-ch-picks"></div><form class="dk-say${steer ? ' steering' : ''}" data-dk-form="chat" data-dk-key="chat"><textarea name="say" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${busy ? ' disabled' : ''}>${esc(dk.drafts.chat || '')}</textarea>${send}</form></div>${stop}</div>${there ? `<p class="ch-there">${esc(S('desk.picturesGoTo', { machine: there }))}</p>` : ''}`);
     f.dataset.mode = mode;
     // A new box holds no picks yet: they are drawn into it below.
     if (ui.html['dk-ch-foot'] !== was) ui.html['dk-ch-picks'] = null;
@@ -4656,7 +4660,7 @@ async function loadDeskTrace({ older = false } = {}) {
   const kept = tr.olderLoaded ? tr.calls.filter((c) => !ids.has(c.id) && (Date.parse(c.at || '') || 0) <= oldest) : [];
   tr.calls = [...kept, ...calls];
   if (!tr.olderLoaded) tr.before = j.before;
-  Object.assign(tr, { stream: j.stream || null, plan: j.plan || null, work: j.work || null, first: j.first || null, reply: j.reply || null, running: !!j.running, live: j.live || null, liveBg: j.liveBg || null, local: j.local !== false, machine: j.machine || null, title: j.title || tr.title, projectName: j.projectName || tr.projectName });
+  Object.assign(tr, { stream: j.stream || null, plan: j.plan || null, work: j.work || null, first: j.first || null, reply: j.reply || null, running: !!j.running, live: j.live || null, liveBg: j.liveBg || null, local: j.local !== false, machine: j.machine || null, files: j.files || null, title: j.title || tr.title, projectName: j.projectName || tr.projectName });
   tr.more = !!tr.before;
   // Like the chat: it opens at its newest call, and a refresh keeps the foot in view when the person was there.
   const follow = tr.fresh || deskAtFoot();

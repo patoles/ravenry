@@ -26,6 +26,10 @@ export const DI = {
   // The proof note's photo mark, for the chat's photo button; a file; a remove mark.
   camera: svg('<path d="M3 6.5h3l1.5-2h5l1.5 2h3v9.5H3z"/><circle cx="10" cy="11" r="3"/>', 20),
   file: svg('<path d="M5 2.5h6.8l3.7 3.7v11.3H5z"/><path d="M11.5 2.5v4h4"/>', 16),
+  // A machine (its quiet tag, docs/REMOTE.md), open a file, save it.
+  machine: svg('<rect x="2.5" y="3" width="15" height="5.5" rx="1.5"/><rect x="2.5" y="11.5" width="15" height="5.5" rx="1.5"/><path d="M5.5 5.75h.1M5.5 14.25h.1"/>', 13),
+  open: svg('<path d="M11 3.5h5.5V9M16.5 3.5L9 11"/><path d="M14 12v4.5H3.5V6H8"/>', 14),
+  save: svg('<path d="M10 3v9M6 8.5l4 4 4-4M3.5 16.5h13"/>', 14),
   x: svg('<path d="M6 6l8 8M14 6l-8 8"/>', 11, ' stroke-width="2.2"'),
   // Steer (the steer picture A): the turn bent where it goes, its words under it.
   steer: svg('<path d="M4 15c0-4.8 3-8 8.5-8"/><path d="M10 4l3 3-3 3"/><path d="M11.5 15.5h5"/>', 17, ' stroke-width="2"'),
@@ -699,7 +703,8 @@ ${rows([row(`data-dk="draft-send" data-dk-key="${K}"`, t('desk.draftSend'), { ke
   const own = x.type === 'cp' && (x.cp.kind === 'permission' || x.cp.kind === 'call' || ((x.cp.kind === 'ask' || x.cp.kind === 'pick' || x.cp.kind === 'secret') && x.cp.question));
   const who = own ? workerWho(x) : '';
   const ttl = [x.title, who].filter(Boolean).join(' · ');
-  const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}</div>${ttl ? `<div class="dk-ttl">${esc(ttl)}</div>` : ''}</div></div>`;
+  const mach = (x.row && x.row.machine) || (x.cp && x.cp.machine) || null;
+  const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}${machineTag(mach, t)}</div>${ttl ? `<div class="dk-ttl">${esc(ttl)}</div>` : ''}</div></div>`;
   const footer = foot && foot !== '<span></span>' ? `<div class="dk-foot${own ? ' own' : ''}">${foot}</div>` : '';
   return `<article class="dk-card" data-dk-card="${K}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${callLead(x, o)}<div class="i-in">${head}${body}${say}${footer}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div></article>`;
 }
@@ -939,7 +944,7 @@ export function movingLine(x, o) {
   // Waiting on its background work: what each does, the list opening under the row (bgLineHtml).
   const bg = hasBg(r.nowBg) ? r.nowBg : null;
   const now = bg ? bgLineHtml(bg, r.now, x.key, o, 'now work') : `<span class="now work">${esc(r.now || t('desk.nowWorking'))}</span>`;
-  const row = `<button class="dk-mv" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(r.title)}</span><span class="l3${bg ? ' bgl' : ''}">${tagOf(t('desk.sessionTag'), 'dash')}${now}</span>${nextWords(r.next) ? `<span class="l3 you">${esc(t('desk.thenYou', { next: nextWords(r.next) }))}</span>` : ''}</span></button>`;
+  const row = `<button class="dk-mv" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}${machineTag(r.machine, t)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(r.title)}</span><span class="l3${bg ? ' bgl' : ''}">${tagOf(t('desk.sessionTag'), 'dash')}${now}</span>${nextWords(r.next) ? `<span class="l3 you">${esc(t('desk.thenYou', { next: nextWords(r.next) }))}</span>` : ''}</span></button>`;
   return bg ? `<div class="dk-mvw dk-bgw">${row}${bgListHtml(bg, x.key, o)}</div>` : row;
 }
 
@@ -1008,7 +1013,9 @@ export function chatHtml(items, o) {
   for (const it of items || []) {
     if (it.kind === 'you') {
       const pics = (it.images || []).map((p) => `<img src="${esc(img(p.ref))}" alt="${esc(t('desk.chatScreenshot'))}" loading="lazy">`).join('');
-      out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))}</div><div class="bb${it.shell || it.slash ? ' sh' : ''}">${pics}${sentFiles(it.files, img, t)}${esc(it.text || '')}</div>${runHtml(it, o)}${sendMark(it, o)}</div>`);
+      // Sent to a session on another machine: it went there, beside its work (the files picture A).
+      const there = o.machine && (it.files || []).length && !it.pending ? `<span class="ch-sent">${DI.check}${esc(t('desk.sentToMachine', { machine: o.machine }))}</span>` : '';
+      out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))}</div><div class="bb${it.shell || it.slash ? ' sh' : ''}">${pics}${sentFiles(it.files, img, t)}${esc(it.text || '')}${there}</div>${runHtml(it, o)}${sendMark(it, o)}</div>`);
     } else if (it.kind === 'card' && answeredCard(it, o)) {
       out.push(answeredCard(it, o));
     } else if (it.kind === 'card') {
@@ -1018,7 +1025,7 @@ export function chatHtml(items, o) {
       const bits = [t(it.count === 1 ? 'desk.chatStepOne' : 'desk.chatSteps', { n: it.count }), it.what, it.commits ? t(it.commits === 1 ? 'desk.chatOneCommit' : 'desk.chatCommits', { n: it.commits }) : null].filter(Boolean);
       out.push(`<div class="ch-st">› ${esc(bits.join(' · '))}</div>`);
     } else if (it.kind === 'reply') {
-      out.push(`<div class="ch-it" data-ch-reply="1"${it.at ? ` data-ch-at="${esc(it.at)}"` : ''}><div class="ch-meta">${esc(t('desk.chatThem'))} ${esc(clock(it.at))}</div><div class="bb md">${md(it.text)}${it.cut ? `<p class="ch-cut">${esc(t('desk.chatReplyCut'))}</p>` : ''}</div></div>`);
+      out.push(`<div class="ch-it" data-ch-reply="1"${it.at ? ` data-ch-at="${esc(it.at)}"` : ''}><div class="ch-meta">${esc(t('desk.chatThem'))} ${esc(clock(it.at))}</div><div class="bb md">${md(it.text)}${it.cut ? `<p class="ch-cut">${esc(t('desk.chatReplyCut'))}</p>` : ''}</div>${(it.files || []).map((f) => madeFileHtml(f, t)).join('')}</div>`);
     } else if (it.kind === 'live') {
       out.push(thinkHtml({ text: it.text, tool: it.tool, since: ms(it.since) }, o));
     } else if (it.kind === 'earlier') {
@@ -1137,6 +1144,26 @@ function answeredCard(it, o) {
 
 // The files the person sent from the chat, in their bubble (the attach picture A): a picture as a thumbnail (from
 // the hub by its ref, or on its way, from this phone), any other file as a row with its name and size.
+/** The machine a session runs on, beside its project's name, only when not this Mac (docs/REMOTE.md, the row picture A). */
+export function machineTag(m, t) {
+  return m ? `<span class="mtag" title="${esc(t('desk.runsOnMachine', { machine: m }))}" aria-label="${esc(t('desk.runsOnMachine', { machine: m }))}">${DI.machine}${esc(m)}</span>` : '';
+}
+
+/**
+ * A file a session made on another machine, under its reply (the files picture A): a picture drawn whole with its
+ * name, size and machine under it; any other file its kind's mark; each with Open (the file itself, full screen)
+ * and Download (saved to the phone). Its bytes come through the hub (GET /api/desk/file).
+ */
+export function madeFileHtml(f, t) {
+  const sub = [f.size != null ? fileSize(f.size) : null, f.machine ? t('desk.fileOnMachine', { machine: f.machine }) : null].filter(Boolean).join(' · ');
+  const dl = `${f.url}${f.url.includes('?') ? '&' : '?'}download=1`;
+  const acts = `<span class="acts"><a class="mf-b" href="${esc(f.url)}" target="_blank" rel="noopener" data-file-open="1" aria-label="${esc(t('desk.fileOpenA11y', { name: f.name }))}">${DI.open}${esc(t('desk.fileOpen'))}</a><a class="mf-b gh" href="${esc(dl)}" download="${esc(f.name)}" data-file-save="1" aria-label="${esc(t('desk.fileDownloadA11y', { name: f.name }))}">${DI.save}${esc(t('desk.fileDownload'))}</a></span>`;
+  const words = `<span class="w"><b>${esc(f.name)}</b><span>${esc(sub)}</span></span>`;
+  if (f.picture) return `<div class="ch-made mpic"><a href="${esc(f.url)}" target="_blank" rel="noopener" class="im"><img src="${esc(f.url)}" alt="${esc(t('desk.chatPicture', { name: f.name }))}" loading="lazy"></a><div class="ft">${words}${acts}</div></div>`;
+  const ext = (f.name.split('.').pop() || '').toUpperCase().slice(0, 4);
+  return `<div class="ch-made mdoc"><span class="bd${ext === 'PDF' ? ' pdf' : ''}">${esc(ext || 'FILE')}</span>${words}${acts}</div>`;
+}
+
 function sentFiles(files, img, t) {
   return (files || []).map((f) => {
     const src = f.src || (f.ref ? img(f.ref) : null);
@@ -1466,6 +1493,23 @@ function traceState(h, o) {
  * live, local, machine, more, loadingOlder }); `o`: { t, now, head, open,
  * whole }.
  */
+// Its files on another machine (the files picture A, the phone's): what it made, changed and was sent there, newest
+// first, each with its mark (a picture's own small copy), its path in its folder, its size and its state; the first
+// picture shown under the list with Open and Download.
+const FILE_STATE = { new: 'desk.traceFileNew', changed: 'desk.traceFileChanged', yours: 'desk.traceFileYours' };
+export function traceFilesHtml(tr, o) {
+  const { t } = o;
+  const rows = tr.files.map((f) => {
+    const ext = (f.name.split('.').pop() || '').toUpperCase().slice(0, 4);
+    const mark = f.picture ? `<img src="${esc(f.url)}" alt="" loading="lazy">` : `<span class="bd${ext === 'PDF' ? ' pdf' : ''}">${esc(ext || 'FILE')}</span>`;
+    const sub = f.state === 'yours' && f.at ? t('desk.traceFileFromYou', { time: clock(f.at) }) : f.add != null ? `+${f.add} \u2212${f.del || 0}` : f.size != null ? fileSize(f.size) : '';
+    return `<a class="tf-row" href="${esc(f.url)}" target="_blank" rel="noopener"><span class="mk">${mark}</span><span class="w"><b>${esc(f.short ? f.short.replace(/^.*?\/(?=[^/]+\/[^/]+$)/, '') : f.name)}</b><span>${esc(sub)}</span></span><span class="st ${esc(f.state || '')}">${esc(t(FILE_STATE[f.state] || 'desk.traceFileNew'))}</span></a>`;
+  }).join('');
+  // What it made first (a picture he sent is his own).
+  const pic = tr.files.find((f) => f.picture && f.state !== 'yours') || tr.files.find((f) => f.picture);
+  return `<section class="tr-files"><div class="tf-hd"><b>${esc(t('desk.traceFiles'))}</b> ${esc(t('desk.traceFilesOn', { machine: tr.machine || '' }))}</div>${rows}${pic ? madeFileHtml(pic, t) : ''}</section>`;
+}
+
 export function traceHtml(tr, o) {
   const { t } = o;
   const out = [];
@@ -1479,6 +1523,7 @@ export function traceHtml(tr, o) {
     if (g.step) out.push(traceStep(g, oo));
     else if (g.key === 'before' || tr.local) out.push(traceGroupHead(g, oo));
   }
+  if (tr.files && tr.files.length) out.push(traceFilesHtml(tr, o));
   if (tr.reply && tr.reply.text) out.push(`<div class="tr-end"><div class="ch-meta">${esc([t('ptrace.lastReply'), tr.reply.at ? clock(tr.reply.at) : ''].filter(Boolean).join(' · '))}</div><div class="bb md">${md(tr.reply.text)}</div></div>`);
   const st = traceState(o.head, o);
   const nowLine = tr.running ? (tr.live ? t('ptrace.workingLine', { now: tr.live }) : t('ptrace.workingNow')) : st.line;

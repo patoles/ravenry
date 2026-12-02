@@ -2180,3 +2180,42 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible),[role="button"]:foc
 .nt-empty{color:var(--tx3);font-size:14px;margin:14px 0}
 .dk-card.nt-lit{box-shadow:inset 0 0 0 1.5px var(--you);transition:box-shadow .4s}
 .dk-lk.nt-day{align-self:flex-start;margin:2px 4px 0}
+/* Work on other machines (docs/REMOTE.md): the quiet machine tag beside a project's name, the files a reply made
+   there under it (the files picture A), the line on his bubble that it went there, the note under the box, and
+   Trace's files. */
+.mtag{display:inline-flex;align-items:center;gap:4px;margin-left:8px;padding:1px 7px 1px 6px;border-radius:6px;box-shadow:inset 0 0 0 1px var(--sep);color:var(--tx2);font-size:12px;font-weight:550;line-height:18px;vertical-align:2px;white-space:nowrap}
+.mtag svg{flex:none;width:12px;height:12px}
+.dk-proj .mtag{margin-left:0;vertical-align:0}
+.ch-made{flex:none;display:flex;flex-direction:column;margin-top:8px;border-radius:12px;background:var(--card);box-shadow:inset 0 0 0 1px var(--sep);overflow:hidden;max-width:100%}
+.ch-made .im{display:block;line-height:0;background:var(--card2)}
+.ch-made .im img{display:block;width:100%;max-height:360px;object-fit:contain}
+.ch-made .ft{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 12px 12px}
+.ch-made .w{display:flex;flex-direction:column;min-width:0;flex:1 1 160px}
+.ch-made .w b{font-size:14.5px;font-weight:650;color:var(--tx);overflow-wrap:anywhere}
+.ch-made .w span{font-size:12.5px;color:var(--tx3);margin-top:1px}
+.ch-made .acts{display:flex;gap:8px;margin-left:auto}
+.ch-made.mdoc{flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 12px}
+.ch-made .bd,.tf-row .bd{flex:none;display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:8px;background:var(--card2);color:var(--tx2);font-size:11px;font-weight:750;letter-spacing:.03em}
+.ch-made .bd.pdf,.tf-row .bd.pdf{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,var(--card2))}
+.mf-b{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 14px;border-radius:9px;background:var(--btn);color:var(--btn-tx);font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap}
+.mf-b.gh{background:none;color:var(--tx2);box-shadow:inset 0 0 0 1px var(--sep)}
+.mf-b svg{flex:none}
+.ch-sent{display:flex;align-items:center;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--you) 25%,transparent);color:var(--tx2);font-size:12.5px;white-space:normal}
+.ch-sent svg{flex:none;color:var(--tx3)}
+.ch-there{margin:6px 2px 0;color:var(--tx3);font-size:12.5px}
+.tr-files{margin:14px 0;border-radius:12px;background:var(--card);box-shadow:inset 0 0 0 1px var(--sep);overflow:hidden}
+.tf-hd{padding:11px 14px;font-size:13px;color:var(--tx3);border-bottom:1px solid var(--sep)}
+.tf-hd b{color:var(--tx);font-size:14px;margin-right:4px}
+.tf-row{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--sep);color:var(--tx);text-decoration:none}
+.tf-row .mk{flex:none;width:44px;height:44px;border-radius:8px;overflow:hidden;background:var(--card2);display:flex}
+.tf-row .mk img{width:100%;height:100%;object-fit:cover}
+.tf-row .w{display:flex;flex-direction:column;min-width:0;flex:1}
+.tf-row .w b{font-size:14.5px;font-weight:550;overflow-wrap:anywhere}
+.tf-row .w span{font-size:12.5px;color:var(--tx3)}
+.tf-row .st{flex:none;font-size:12.5px;font-weight:650;padding:2px 8px;border-radius:6px}
+.tf-row .st.new{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.tf-row .st.changed{color:var(--you);background:color-mix(in srgb,var(--you) 14%,transparent)}
+.tf-row .st.yours{color:var(--work);background:color-mix(in srgb,var(--work) 14%,transparent)}
+.tr-files .ch-made{margin:12px 14px 14px;box-shadow:none;background:none}
+.tr-files .ch-made .ft{padding:10px 0 0}
+.dk-cht .a .mtag{margin-left:0;vertical-align:0;font-weight:550}

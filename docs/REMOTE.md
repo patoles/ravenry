@@ -48,10 +48,10 @@ What a session on another machine gets, and how.
 | Chat, Now line, Back to you reply, model and context, background agents, `!` and slash command output, compaction, Trace's calls (F1) | The hub mirrors the session's transcript into `<RAVENRY_HOME>/mirror/<machine>/<the remote path>`, appended through the daemon's `file.read` with an offset: about once a second while the session works or its chat is open, every 5 s otherwise, and no more once it ended. `transcriptOf` gives the mirror for a session on a machine, so every reader is unchanged. A transcript that shrank or was replaced is read again from its start. |
 | Pictures and files the person adds (F2) | `POST /api/inbox/<project>` takes the session; for a session on a machine the hub writes the file into the `.inbox` of the session's folder there with the daemon's new `file.put` and keeps a copy in the mirror, so the chat shows it without reading it back. The session gets the path on its own machine. His bubble says "Sent to devbox, beside its work"; the box says "Pictures you add go to devbox". |
 | Files the work makes (F2) | Each reply of a session on a machine lists the pictures and documents its turn wrote (Write and NotebookEdit, and the paths its reply names), each with its size and machine. A picture is drawn in the chat; every file has Open (Mac: the default app; phone: full screen) and Download (Mac: Downloads; phone: saved to the phone). The bytes come through `GET /api/desk/file` (the daemon's `file.read`), at most 32 MiB, cached in the mirror. |
-| Trace's files (F2) | Beside the screen, "Its files on devbox": what the session made (new), changed and was given (yours), newest first, a picture with its preview, each with Open and Download. |
+| Trace's files (F2) | Mac: a column beside the session's live terminal there (`RemoteFilesColumn`, at 900 pt and wider), "Its files on devbox": what the session made (new), changed (+added -removed) and was given (yours), newest first, the picked one previewed with Open and Download, Download all at the foot. Phone: the same list on its Trace page, the first picture it made under it. |
 | Answered cards in its chat (F3) | Cards are matched on their machine and pane, so a remote session's answered cards land in its chat as a local one's. |
 | The machine tag | The Desk row and the panel head (Mac), the Desk row and the chat head (phone). Never for this Mac. |
-| Asleep or not answering (F4) | Its row keeps its group with a purple dot. Where the Now line is: "devbox is asleep since 14:02" or "No answer from devbox since 14:20", then "Last seen: <its Now line then>". The chat ends with the same state, and words sent meanwhile wait ("Waits for devbox, goes when it is back"). Wait (an alert when it is back) and Try again now. Move here and Keep it awake come with phase 3. |
+| Asleep or not answering (F4, not built yet) | Its row keeps its group with a purple dot. Where the Now line is: "devbox is asleep since 14:02" or "No answer from devbox since 14:20", then "Last seen: <its Now line then>". The chat ends with the same state, and words sent meanwhile wait ("Waits for devbox, goes when it is back"). Wait (an alert when it is back) and Try again now. Move here and Keep it awake come with phase 3. |
 
 The daemon's new verb, `file.put` (protocol v1, section 10):
 
@@ -82,9 +82,11 @@ are made unreadable from the hub once it started (the fixture shares this
 Mac's disk; a real other machine does not). It drives every Desk surface
 through the hub (rows, chat, Trace, files in both directions, cards, the
 machine tag, asleep) and then the phone's pages in headless Chromium; the
-Mac's are driven by `apps/macos/scripts/machinetest.mjs` (`--parity`). A
-new Desk feature that reads a session's files on this Mac's disk fails it.
-It is part of the release check.
+Mac's are driven by `apps/macos/scripts/machinetest.mjs --parity`
+(`SelfTestRemoteParity.swift`). A new Desk feature that reads a session's
+files on this Mac's disk fails it. It is step 28 of the release check
+(`apps/desktop/tools/release-check.mjs`, RC-28, docs/FEATURES.md MACH-012
+to MACH-016).
 
 ## Phase 2: work and evidence there
 
@@ -99,6 +101,10 @@ It is part of the release check.
   daemon.
 - Worktrees there (`exec` for git).
 - A pushed `file.follow` for the mirror.
+- The files a local session makes, shown the same way (today only a session
+  on another machine lists them under its replies).
+- "cd there in a new tab" in Trace's files column (a shell pane on that
+  machine in the file's folder).
 
 ## Phase 3: moving and staying awake
 

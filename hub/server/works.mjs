@@ -719,6 +719,8 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
       const nl = s.program ? { text: String(w.line || w.headline || s.topic || '').replace(/\s+/g, ' ').trim(), from: 'program' } : nowLine(s);
       const row = {
         key, project: p.id, projectName: p.name, surfaceId: s.surfaceId, sessionId: s.sessionId || null,
+        // The machine it runs on, null on this Mac (docs/REMOTE.md: the quiet machine tag, only when not here).
+        machine: s.machine || null,
         // A worker on cards has no screen title (its pane's is its log's): its piece of work's.
         title: (s.stream && work ? ((works.find((w) => w.id === work) || {}).title || null) : null) || s.topic || p.name, state: s.state, board, group, ask, question,
         // What it asks in words: the question, else the dialog's own question.

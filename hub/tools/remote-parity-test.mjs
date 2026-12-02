@@ -38,11 +38,13 @@
 // RAVENRYD_BIN names the ravenryd (default ../daemon/ravenryd).
 import { withTestHome, TEST_HOME } from './test-guard.mjs';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { freePort } from './as-phone.mjs';
+import { createRequire } from 'node:module';
+import { freePort, phoneEnv, phoneProxy, lanAddress } from './as-phone.mjs';
 import { connectSocket } from '../../packages/node-client/index.mjs';
 
 const HUBDIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -95,8 +97,16 @@ const SID = 'd0d0d0d0-0000-4000-8000-0000000000aa';
 const PROJ = path.join(R.home, 'code', 'far-garden');
 fs.mkdirSync(path.join(PROJ, 'design'), { recursive: true });
 fs.writeFileSync(path.join(PROJ, 'BRIEF.md'), '# far-garden\n\nGoal: Grow things far away.\n');
-// A picture the session made on devbox (a 2x2 PNG) and a PDF beside it.
-const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000002000000020806000000f478d4fa0000001549444154789c63f8cfc0f01f0418c0c0f09f81010031f005fb7c6d5b7a0000000049454e44ae426082', 'hex');
+// A picture the session made on devbox (a 64 x 40 PNG made here) and a PDF beside it.
+function png(w, h) {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw.set([60 + Math.round(150 * x / w), 30, 14], y * (w * 3 + 1) + 1 + x * 3);
+  const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return ~c >>> 0; };
+  const chunk = (type, data) => { const t = Buffer.from(type); const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const c = Buffer.alloc(4); c.writeUInt32BE(crc(Buffer.concat([t, data]))); return Buffer.concat([len, t, data, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const PNG = png(64, 40);
 fs.writeFileSync(path.join(PROJ, 'design', 'hero-v3.png'), PNG);
 fs.writeFileSync(path.join(PROJ, 'design', 'hero-v3-proof.pdf'), '%PDF-1.4\n% far-garden proof\n');
 // Its transcript on devbox, as Claude Code writes one.
@@ -133,7 +143,11 @@ const PS = path.join(W, 'stub-ps.json');
 fs.writeFileSync(PS, '[]');
 fs.mkdirSync(TEST_HOME, { recursive: true });
 const PORT = await freePort();
+// A phone on this Mac's Wi-Fi, through the board's stand-in (as-phone.mjs).
+const STANDIN = await freePort();
+const LAN = lanAddress();
 const hubEnv = withTestHome({
+  ...phoneEnv(STANDIN),
   PATH: process.env.PATH, HOME: TEST_HOME, RAVENRY_HOME: MC, PORT: String(PORT), MC_NO_EVENTS: '0', MC_REPEATS_AUTO: '0', MC_NO_AUTOSTART: '1',
   RAVENRY_TERMINAL: 'ravenry', MC_APPS: 'cmux,ravenry', RAVENRY_RUNTIME_DIR: L.run, RAVENRY_STATE_DIR: L.state,
   RAVENRY_SSH: path.join(FAKE, 'ssh'), RAVENRY_DAEMON_BIN: BIN,
@@ -169,6 +183,52 @@ const base = `http://127.0.0.1:${PORT}`;
 const getJson = async (p) => { const r = await fetch(base + p); return { status: r.status, body: await r.json().catch(() => null) }; };
 const post = async (p, body) => { const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
 const state = async () => (await getJson('/api/state')).body;
+
+// The phone's Desk, the session's chat with its files, and its Trace's files, in headless Chromium at 412 x 915.
+async function phone() {
+  const pw = createRequire(path.join(HUBDIR, 'package.json'))('playwright');
+  await post('/api/phone/access', { on: true });
+  await fetch(base + '/api/phone');
+  const PKEY = JSON.parse(fs.readFileSync(path.join(MC, 'phone.json'), 'utf8')).key;
+  const PH = `http://${LAN}:${PORT}`;
+  fs.mkdirSync(path.join(W, 'browser-home'), { recursive: true });
+  const browser = await pw.chromium.launch({ headless: true, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: path.join(W, 'browser-home'), TMPDIR: os.tmpdir(), LANG: 'en_US.UTF-8' } });
+  try {
+    const c = await browser.newContext({ proxy: phoneProxy(STANDIN), viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const p = await c.newPage();
+    const errs = [];
+    p.on('pageerror', (e) => errs.push(e.message));
+    await p.goto(`${PH}/?k=${encodeURIComponent(PKEY)}#/desk`);
+    await p.waitForSelector('#dk .dk-card, #dk .dk-mv', { timeout: 20000 }).catch(() => null);
+    const tag = await until(() => p.evaluate(() => [...document.querySelectorAll('#dk .mtag')].map((x) => x.textContent.trim())), 15000, 300);
+    check('phone_row_machine_tag', Array.isArray(tag) && tag.includes('devbox'), tag);
+    await p.screenshot({ path: path.join(OUT, 'phone-1-desk.png') });
+    await p.evaluate((k) => { const b = document.createElement('button'); b.dataset.dk = 'chat'; b.dataset.dkKey = `s:${k}`; document.getElementById('dk').appendChild(b); b.click(); b.remove(); }, KEY);
+    const made = await until(() => p.evaluate(() => { const el = document.getElementById('dk-ch'); return el && el.querySelectorAll('.ch-made').length >= 2 ? [...el.querySelectorAll('.ch-made')].map((x) => x.className + ' ' + (x.querySelector('.w b') || {}).textContent) : null; }), 20000, 300);
+    check('phone_chat_files', !!made && made.some((x) => /pic hero-v3\.png/.test(x)) && made.some((x) => /doc hero-v3-proof\.pdf/.test(x)), made);
+    const pic = await p.evaluate(() => { const im = document.querySelector('#dk-ch .ch-made.mpic img'); return im ? { w: im.naturalWidth, done: im.complete } : null; });
+    check('phone_chat_picture_drawn', !!pic && pic.done && pic.w === 64, pic);
+    const acts = await p.evaluate(() => [...document.querySelectorAll('#dk-ch .ch-made a.mf-b')].map((a) => [a.textContent.trim(), a.getAttribute('href'), a.getAttribute('download')]));
+    check('phone_chat_open_download', acts.some((a) => a[0] === 'Open' && /\/api\/desk\/file\?/.test(a[1]) && a[2] == null) && acts.some((a) => a[0] === 'Download' && /download=1/.test(a[1]) && a[2] === 'hero-v3.png'), acts);
+    const dl = acts.find((a) => a[0] === 'Download');
+    if (dl) { const r = await p.evaluate(async (u) => { const x = await fetch(u); return [x.status, x.headers.get('content-disposition'), (await x.arrayBuffer()).byteLength]; }, dl[1]); check('phone_download_answered', r[0] === 200 && /attachment/.test(r[1] || '') && r[2] === PNG.length, r); }
+    const sent = await p.evaluate(() => [...document.querySelectorAll('#dk-ch .ch-sent')].map((x) => x.textContent.trim()));
+    check('phone_sent_to_devbox', sent.includes('Sent to devbox, beside its work'), sent);
+    const there = await until(() => p.evaluate(() => (document.querySelector('#dk-ch-foot .ch-there') || {}).textContent || null), 5000, 200);
+    check('phone_box_says_where_pictures_go', there === 'Pictures you add go to devbox.', there);
+    await p.evaluate(() => { const el = document.querySelector('#dk-ch .ch-made.mpic'); if (el) el.scrollIntoView({ block: 'center' }); });
+    await sleep(500);
+    await p.screenshot({ path: path.join(OUT, 'phone-2-chat-files.png') });
+    // Trace: its files there.
+    await p.evaluate((k) => { const b = document.createElement('button'); b.dataset.dk = 'trace'; b.dataset.dkKey = `s:${k}`; document.getElementById('dk').appendChild(b); b.click(); b.remove(); }, KEY);
+    const rows = await until(() => p.evaluate(() => { const r = [...document.querySelectorAll('.tr-files .tf-row')]; return r.length ? r.map((x) => [(x.querySelector('.w b') || {}).textContent, (x.querySelector('.st') || {}).textContent]) : null; }), 15000, 300);
+    check('phone_trace_files', !!rows && rows.some((r) => r[0] === 'design/hero-v3.png' && r[1] === 'new') && rows.some((r) => r[0] === '.inbox/neck-photo.png' && r[1] === 'yours'), rows);
+    await p.evaluate(() => { const el = document.querySelector('.tr-files'); if (el) el.scrollIntoView({ block: 'start' }); });
+    await sleep(400);
+    await p.screenshot({ path: path.join(OUT, 'phone-3-trace-files.png') });
+    check('phone_no_page_error', !errs.length, errs);
+  } finally { await browser.close(); }
+}
 
 let SURFACE = null;
 let KEY = null;
@@ -278,6 +338,10 @@ try {
     const inChat = await until(async () => { const c = await getJson(`/api/desk/chat?key=${encodeURIComponent(KEY)}`); return ((c.body && c.body.items) || []).find((x) => x.kind === 'card' && x.checkpoint === card.id) || null; }, 10000, 300);
     check('f3_answered_card_in_chat', !!inChat, inChat && { kind: inChat.kind, chosen: inChat.chosen, from: inChat.from });
   }
+
+  // ---------------------------------------------------------------- the phone
+  if (!LAN) check('phone_needs_a_wifi_address', false, 'no private Wi-Fi address on this Mac (only named in the Host header)');
+  else await phone();
 
   rc.close();
 } catch (e) {

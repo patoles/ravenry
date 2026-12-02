@@ -878,6 +878,30 @@ try {
       } finally { removeTree(k); }
     });
   }
+  // ------------------------------------------------------------ 28: remote parity (docs/REMOTE.md, the parity gate)
+  // A session on another machine gets every Desk surface one on this Mac gets: hub/tools/remote-parity-test.mjs (a
+  // second throwaway ravenryd as devbox behind a fake ssh, the hub in a sandbox that cannot read devbox's files; the
+  // rows, the chat, ! output, files both ways, Trace's files, cards, the machine tag, then the phone's pages in
+  // headless Chromium), with the twin's own ravenryd; and the Mac's (scripts/machinetest.mjs --parity) on a copy of
+  // the twin when it is the native app.
+  await guarded('28 remote', async () => {
+    const k = track(fs.mkdtempSync(path.join(os.tmpdir(), 'rvrp-')));
+    try {
+      const app = path.join(k, 'Ravenry.app');
+      execFileSync('/usr/bin/ditto', [DRIVEN, app]);
+      const rd = [path.join(app, 'Contents', 'Resources', 'ravenryd'), path.join(app, 'Contents', 'MacOS', 'ravenryd')].find((f) => fs.existsSync(f));
+      const r = spawnSync(process.execPath, [path.join(HUB, 'tools', 'remote-parity-test.mjs'), path.join(OUT, 'remote')], { encoding: 'utf8', timeout: 600000, env: { ...process.env, ...(rd ? { RAVENRYD_BIN: rd } : {}) } });
+      const lines = (r.stdout || '').split('\n').filter((l) => /^(PASS|FAIL)/.test(l));
+      if (!lines.length) step('28 remote: hub/tools/remote-parity-test.mjs ran', false, { status: r.status, tail: ((r.stdout || '') + (r.stderr || '')).trim().split('\n').slice(-8) });
+      for (const l of lines) { const ok = l.startsWith('PASS'); const [name, ...rest] = l.slice(6).split('  '); step(`28 remote: ${name.trim()}`, ok, ok ? {} : { detail: rest.join('  ').slice(0, 1500) }); }
+      if (fs.existsSync(path.join(app, 'Contents', 'MacOS', 'ravenryd'))) {
+        const m = spawnSync(process.execPath, [path.join(HERE, '..', '..', 'macos', 'scripts', 'machinetest.mjs'), '--parity', path.join(OUT, 'remote-mac')], { encoding: 'utf8', timeout: 600000, env: { ...process.env, MACHINETEST_APP: app } });
+        const ml = (m.stdout || '').split('\n').filter((l) => /^(pass|FAIL) /.test(l));
+        if (!ml.length) step('28 remote: scripts/machinetest.mjs --parity ran', false, { status: m.status, tail: ((m.stdout || '') + (m.stderr || '')).trim().split('\n').slice(-8) });
+        for (const l of ml) { const ok = l.startsWith('pass'); const [name, ...rest] = l.slice(5).split(': '); step(`28 remote mac: ${name.trim()}`, ok, ok ? {} : { detail: rest.join(': ').slice(0, 1500) }); }
+      }
+    } finally { removeTree(k); }
+  });
   // ------------------------------------------------------------ 21: the first launch's onboarding (0.1.21)
   // On a fresh account with the person's own Claude Code settings and a
   // skill of theirs already there: the one-time hints (F), step 2 after
