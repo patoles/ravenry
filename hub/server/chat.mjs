@@ -754,13 +754,10 @@ export function chatPage(file, { before = null, limit = LIMIT, cards = [], earli
       // When its busy state began: the prompt that started its turn in the transcript, the turn's end once it
       // ended (busyStart), else what the Desk knows.
       const began = busyStart(st, since || (live && live.since) || null) || (n && n.since) || null;
-      // Its Now line when that is only the first words of the reply shown just above it (what it last wrote): not
-      // said twice, the bubble says it works.
-      const last = items[items.length - 1];
-      // Nor the person's own message it is thinking about, shown just above it.
-      const echo = (last && last.kind === 'reply' && n.text && firstSentence(last.text) === n.text) || n.from === 'ask';
-      // The background work it waits on (server/nowline.mjs bgOf): the bubble's line opens their list.
-      items.push({ kind: 'live', text: echo ? '' : n.text || '', at: n.at || null, tool: n.tool || null, since: began, ...(n.bg ? { bg: n.bg } : {}) });
+      // Its Now line, the same words the Desk's row and the chat's head say (2026-12-02: the head said "Thinking about
+      // ..." while the bubble said "Working, nothing said yet"): one line, never blanked into a vaguer one. The
+      // background work it waits on (server/nowline.mjs bgOf): the bubble's line opens their list.
+      items.push({ kind: 'live', text: n.text || '', at: n.at || null, tool: n.tool || null, since: began, ...(n.bg ? { bg: n.bg } : {}) });
     }
     // Where the next tail starts: the newest exchange, or the turn still running when it began before it.
     let next = null;

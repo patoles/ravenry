@@ -5044,7 +5044,8 @@ async function planWrite(req, res, p) {
 //   POST /api/workers/start     { work }: its id, or words of its title
 //   POST /api/workers/takeover  { work } or { surfaceId }
 //   POST /api/workers/handback  { work } or { surfaceId }
-//   POST /api/workers/stop      { work } or { surfaceId }, and { text } for Stop and say this
+//   POST /api/workers/stop      { work } or { surfaceId }, and { text, paths } for Stop and say this (`paths`: files
+//     the inbox route saved, typed after the words as Send types them)
 async function workersWrite(req, res, p) {
   let body;
   try { body = await jsonBody(req, 1e5); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
@@ -5056,7 +5057,10 @@ async function workersWrite(req, res, p) {
     const rec = b.work ? workers.byWork(String(b.work)) : b.surfaceId ? workers.byPane(String(b.surfaceId)) : null;
     if (!rec || rec.endedAt) return sendJson(res, 404, { error: 'That piece of work has no worker on cards.' });
     if (act === 'stop') {
-      const text = typeof b.text === 'string' && b.text.trim() ? b.text.trim().slice(0, 8000) : null;
+      // What was added to the box goes with the words, as Return sends it (inboxPaths, withPaths).
+      const files = b.paths == null ? { ok: true, paths: [] } : rec.project && findProject(rec.project) ? inboxPaths(rec.project, b.paths) : { ok: false, error: 'A file is not one this chat saved. Add it again.' };
+      if (!files.ok) return sendJson(res, 400, { error: files.error });
+      const text = withPaths(typeof b.text === 'string' ? b.text.trim().slice(0, 8000) : '', files.paths) || null;
       const by = req.mcPhone ? 'phone' : 'desk';
       const r = await workers.stop(rec, { text, by });
       console.log(`workers: "${rec.title}": ${text ? 'Stop and say this' : 'Stop'} (${by})${r.ok ? '' : `, refused: ${r.error}`}`);

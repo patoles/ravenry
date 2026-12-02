@@ -272,10 +272,10 @@ let picFile, picRefs;
   const later = new Date(Date.parse(ended) + 60000).toISOString();
   const pl = chat.chatPage(fw, { running: true, since: later, live: { text: WAIT, at: null, tool: null, since: later } });
   check('reply while it works: the Desk\'s start when it is later than the turn\'s end', !!pl && pl.items[pl.items.length - 1].since === later, JSON.stringify(pl && pl.items[pl.items.length - 1]));
-  // The Desk's Now line only the reply's first words (no busy line to read): not said twice under it.
+  // The Desk's Now line, whatever it says (the reply's first words here): the bubble says the same, never a vaguer line.
   const echo = chat.chatPage(fw, { running: true, since: asked, live: { text: 'I\'m building A, and an agent is now working on both of these.', at: null, tool: null, since: asked } });
   const el = echo && echo.items[echo.items.length - 1];
-  check('reply while it works: a Now line that is the reply\'s first words is not repeated in the bubble', !!el && el.kind === 'live' && el.text === '', JSON.stringify(el));
+  check('reply while it works: the bubble says the Desk\'s own Now line', !!el && el.kind === 'live' && el.text === 'I\'m building A, and an agent is now working on both of these.', JSON.stringify(el));
   // The same reply with its turn not ended yet (its stop hooks still at work, a stalled spinner): shown all the
   // same; its steps are the running turn's.
   const fs2 = path.join(DIR, SID(111) + '.jsonl');

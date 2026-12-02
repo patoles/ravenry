@@ -4238,18 +4238,23 @@ async function deskChatStop(withWords) {
   if (!c || !steer || !steer.work || dk.busy.has('chat-stop')) return;
   const input = $('#dk-ch-foot textarea');
   const text = withWords ? String((input && input.value) || dk.drafts.chat || '').trim() : '';
+  // What was added to the box goes with the words, as Send sends it (chatPost).
+  const picks = withWords ? c.picks || [] : [];
   const say = toaster();
-  if (withWords && !text) { say.nudge(S('desk.stopAndSayEmpty')); return; }
+  if (withWords && !text && !picks.length) { say.nudge(S('desk.stopAndSayEmpty')); return; }
   dk.busy.add('chat-stop');
   renderChatCompose(c);
-  const mine = text ? { text, at: Date.now(), files: [] } : null;
-  if (mine) { c.pending = [...(c.pending || []), mine]; c.wait = { at: mine.at, quiet: 0 }; delete dk.drafts.chat; if (input) { input.value = ''; deskGrowOne(input); } renderDeskChat(); }
+  const mine = text || picks.length ? { text, at: Date.now(), files: picks.map((p) => ({ name: p.name, size: p.size, type: p.type, src: p.url })) } : null;
+  if (mine) { c.pending = [...(c.pending || []), mine]; c.wait = { at: mine.at, quiet: 0 }; c.picks = []; delete dk.drafts.chat; if (input) { input.value = ''; deskGrowOne(input); } renderDeskChat(); }
   try {
-    await post('/api/workers/stop', { work: steer.work, ...(text ? { text: text.slice(0, 8000) } : {}) });
+    await Promise.all(picks.map((p) => p.saved));
+    const paths = picks.map((p) => p.path).filter(Boolean);
+    if (mine && paths.length < picks.length) mine.files = mine.files.filter((f, i) => picks[i].path);
+    await post('/api/workers/stop', { work: steer.work, ...(text ? { text: text.slice(0, 8000) } : {}), ...(paths.length ? { paths } : {}) });
     say(text ? S('desk.stoppedSaidToast', { title: c.title, words: text.length > 60 ? text.slice(0, 60) + '...' : text }) : S('desk.stoppedToast', { title: c.title }));
   } catch (e) {
     say.error(e.message);
-    if (mine) { c.pending = (c.pending || []).filter((x) => x !== mine); c.wait = null; dk.drafts.chat = text; }
+    if (mine) { c.pending = (c.pending || []).filter((x) => x !== mine); c.wait = null; dk.drafts.chat = text; c.picks = [...picks.filter((p) => p.path), ...(c.picks || [])]; }
   } finally { dk.busy.delete('chat-stop'); }
   renderDeskChat();
   setTimeout(() => { if (dk.chat === c) loadDeskChat(); }, 700);
