@@ -55,3 +55,37 @@ export function resolveNamed(p, cwd, home = null) {
   if (path.posix.isAbsolute(p)) return path.posix.normalize(p);
   return cwd ? path.posix.join(cwd, p) : null;
 }
+
+/**
+ * A picture's size in pixels from its first bytes (PNG, JPEG, GIF, WebP): { width, height }, or null when the bytes
+ * do not say (another format, or a JPEG whose frame header comes later than the bytes read).
+ */
+export function pixelSize(b) {
+  if (!b || b.length < 24) return null;
+  const ok = (w, h) => (w > 0 && h > 0 && w < 1e6 && h < 1e6 ? { width: w, height: h } : null);
+  // PNG: the IHDR chunk first.
+  if (b.readUInt32BE(0) === 0x89504e47 && b.toString('latin1', 12, 16) === 'IHDR') return ok(b.readUInt32BE(16), b.readUInt32BE(20));
+  // GIF: the logical screen.
+  if (b.toString('latin1', 0, 4) === 'GIF8') return ok(b.readUInt16LE(6), b.readUInt16LE(8));
+  // WebP: VP8 (lossy), VP8L (lossless), VP8X (extended).
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' && b.length >= 30) {
+    const kind = b.toString('latin1', 12, 16);
+    if (kind === 'VP8 ') return ok(b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff);
+    if (kind === 'VP8L') { const x = b.readUInt32LE(21); return ok((x & 0x3fff) + 1, ((x >> 14) & 0x3fff) + 1); }
+    if (kind === 'VP8X') return ok(1 + (b[24] | (b[25] << 8) | (b[26] << 16)), 1 + (b[27] | (b[28] << 8) | (b[29] << 16)));
+    return null;
+  }
+  // JPEG: the first start-of-frame marker.
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i++; continue; }
+      const m = b[i + 1];
+      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7) || m === 0xff) { i += m === 0xff ? 1 : 2; continue; }
+      const len = b.readUInt16BE(i + 2);
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return ok(b.readUInt16BE(i + 7), b.readUInt16BE(i + 5));
+      i += 2 + len;
+    }
+  }
+  return null;
+}

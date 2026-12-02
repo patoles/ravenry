@@ -170,6 +170,15 @@ export async function fetchFile(machine, remote, { max = FILE_MAX } = {}) {
   return { ok: true, local, size: off, modifiedAt: st.modified_at || null };
 }
 
+/** The first `limit` bytes of a file on `machine` (a picture's header, for its size in pixels), or null. */
+export async function headOf(machine, remote, limit = 65536) {
+  if (!request) return null;
+  try {
+    const r = await request(machine, 'file.read', { path: remote, offset: 0, limit, format: 'raw' }, { timeoutMs: 10000 });
+    return Buffer.from(r.data || '', 'base64');
+  } catch { return null; }
+}
+
 /** What is known of files on `machine` without fetching them: [{ path, type, size, modifiedAt }]. */
 export async function statFiles(machine, paths) {
   if (!request || !paths.length) return [];

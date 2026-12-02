@@ -6286,6 +6286,26 @@ function placeOfSession(b) {
   const cwd = (t && t.cwd) || b.s.cwd || b.project.folder || null;
   return { machine, cwd, home: machine ? homes.allHomes()[machine] || null : null, roots: [cwd, b.project.folder].filter((x) => typeof x === 'string' && path.posix.isAbsolute(x)) };
 }
+// "cd there in a new tab" in Trace's files column (docs/REMOTE.md, the files picture A): a shell in a new pane on the
+// machine a session runs on, in the folder of one of its files (its own folder, its project's, or one inside them).
+//   POST /api/desk/shell  { key, folder }  ->  { ok, surfaceId, pane, machine, folder }
+async function deskShell(req, res) {
+  let body;
+  try { body = await jsonBody(req, 1e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  const key = String((body && body.key) || '');
+  const b = key ? boardTabs.find((x) => sidebar.sessionKey(x.project.id, x.s) === key) : null;
+  if (!b) return sendJson(res, 404, { error: 'No such session on the board.' });
+  const pl = placeOfSession(b);
+  if (!pl.machine) return sendJson(res, 409, { error: 'It runs on this Mac: open its folder in a tab here.' });
+  const folder = typeof body.folder === 'string' ? path.posix.normalize(body.folder) : '';
+  const bare = (x) => String(x || '').replace(/\/+$/, '').replace(/^\/private(?=\/var\/|\/tmp\/)/, '');
+  if (!path.posix.isAbsolute(folder) || !pl.roots.some((r) => bare(folder) === bare(r) || bare(folder).startsWith(bare(r) + '/'))) return sendJson(res, 403, { error: 'Only a folder of its work there.' });
+  const r = await rdOpenTab({ machine: pl.machine, cwd: folder, label: path.posix.basename(folder) || pl.machine });
+  if (!r.ok) return sendJson(res, 502, { error: r.err || `${pl.machine} did not open a tab.` });
+  console.log(`desk: a shell opened on ${pl.machine} in a folder of ${key}'s work`);
+  return sendJson(res, 200, { ok: true, surfaceId: r.surfaceId, pane: r.pane && r.pane.id, machine: pl.machine, folder });
+}
+
 // What is known of files there, kept 5 s (a chat read again as its session writes asks again).
 const madeStats = new Map(); // machine + path -> { at, v }
 async function statThere(machine, paths) {
@@ -6319,10 +6339,27 @@ async function madeFilesOf(items, machine, b) {
   for (const it of items || []) if (it.kind === 'reply' && it.made) { it.made = [...new Set(it.made.map((x) => madefiles.resolveNamed(x, pl.cwd, pl.home)).filter(Boolean))]; all.push(...it.made); }
   if (!all.length) return;
   const st = await statThere(machine, [...new Set(all)]);
+  // A picture's size in pixels, under it (the files inline picture A: "2880 x 1800 · 2.1 MB"), from its header there.
+  const px = await pixelsThere(machine, [...new Set(all)].filter((p) => st.get(p) && st.get(p).type === 'file' && madefiles.isPicture(madefiles.typeOf(p))), st);
   for (const it of items) if (it.kind === 'reply' && it.made) {
-    it.files = it.made.filter((p) => st.get(p) && st.get(p).type === 'file').map((p) => fileView(key, machine, p, st.get(p), { root: [b.project.folder, pl.cwd] }));
+    it.files = it.made.filter((p) => st.get(p) && st.get(p).type === 'file').map((p) => fileView(key, machine, p, st.get(p), { root: [b.project.folder, pl.cwd], ...(px.get(p) || {}) }));
     delete it.made;
   }
+}
+// Each picture's { width, height }, read from its first 64 KiB through that machine's daemon once per version of it.
+const madePixels = new Map(); // machine + path -> { stamp, v }
+async function pixelsThere(machine, paths, st) {
+  const out = new Map();
+  for (const p of paths.slice(0, 24)) {
+    const s = st.get(p);
+    const stamp = `${s.size}|${s.modifiedAt || ''}`;
+    const k = machine + '\0' + p;
+    let c = madePixels.get(k);
+    if (!c || c.stamp !== stamp) { c = { stamp, v: madefiles.pixelSize(await places.headOf(machine, p)) }; madePixels.set(k, c); }
+    if (c.v) out.set(p, c.v);
+  }
+  if (madePixels.size > 1000) for (const k of [...madePixels.keys()].slice(0, 250)) madePixels.delete(k);
+  return out;
 }
 
 // Trace's files for a session on another machine, newest first: each file
@@ -6351,7 +6388,9 @@ async function traceFiles(b, page) {
   }
   const list = [...seen.entries()].sort((a, b2) => (Date.parse(b2[1].at || '') || 0) - (Date.parse(a[1].at || '') || 0)).slice(0, 60);
   const st = await statThere(pl.machine, list.map(([p]) => p));
-  return list.filter(([p]) => st.get(p) && st.get(p).type === 'file').map(([p, x]) => fileView(key, pl.machine, p, st.get(p), { ...x, root: [b.project.folder, pl.cwd] }));
+  const there = list.filter(([p]) => st.get(p) && st.get(p).type === 'file');
+  const px = await pixelsThere(pl.machine, there.map(([p]) => p).filter((p) => madefiles.isPicture(madefiles.typeOf(p))), st);
+  return there.map(([p, x]) => fileView(key, pl.machine, p, st.get(p), { ...x, root: [b.project.folder, pl.cwd], ...(px.get(p) || {}) }));
 }
 
 // A file a session on another machine made, named or was sent, served
@@ -7188,6 +7227,7 @@ async function handleRequest(req, res) {
       if (p === '/api/desk/next') return deskNext(req, res);
       if (p === '/api/desk/seen') return deskSeen(req, res);
       if (p === '/api/desk/away') return deskAway(req, res);
+      if (p === '/api/desk/shell') return deskShell(req, res);
       if (p.startsWith('/api/desk/')) return deskWrite(req, res, p);
       if (p.startsWith('/api/pages/')) return pagesWrite(req, res, p);
       if (await phaseD(req, res, p) !== false) return;

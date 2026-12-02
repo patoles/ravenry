@@ -125,6 +125,7 @@ export const ROUTES = [
   { m: 'POST', p: '/api/desk/reply', c: P, what: 'reply to a session from the Desk', why: 'The Desk types the person\'s words or pick into a session; an agent would answer its own prompts.' },
   { m: 'POST', p: '/api/desk/draft-checks', c: P, what: 'ask a session to draft its done-when', why: 'It types into a session from the Desk, as a reply does; an agent would ask itself, or stop the person\'s ask.' },
   { m: 'POST', p: '/api/desk/away', c: P, what: 'wait for a machine or try it again', why: 'Wait asks for an alert when a machine that is away is back, Try again now dials it; an agent would ask for alerts the person did not want.' },
+  { m: 'POST', p: '/api/desk/shell', c: P, what: 'open a shell on the machine a session runs on', why: 'A shell in a new tab on another machine, in a folder of the work there; an agent would open terminals the person did not ask for.' },
   { m: 'POST', p: '/api/desk/seen', c: P, what: 'fold a call they saw', why: 'A call the person saw and left unanswered folds to two lines on every client; an agent would fold a call the person has not read.' },
   { m: 'POST', p: '/api/desk/draft', c: P, what: 'send or clear a draft from the Desk', why: 'The draft in a session\'s prompt is the person\'s half-typed reply; an agent would send or wipe it.' },
   { m: 'GET', p: '/api/desk/chat', c: P, what: 'read a session\'s chat', why: 'It reads the person\'s whole conversation with a session (their messages, its replies, their answers on cards); an agent has no need of another session\'s words.' },

@@ -1172,7 +1172,9 @@ final class DeskChat: NSObject {
         let picture = f["picture"] as? Bool == true
         let m = f["machine"] as? String ?? machine ?? ""
         let size = (f["size"] as? NSNumber).map { ByteCountFormatter.string(fromByteCount: $0.int64Value, countStyle: .file) }
-        let sub = label([size, m.isEmpty ? nil : t("desk.fileOnMachine", ["machine": m])].compactMap { $0 }.joined(separator: " \u{00B7} "), Fonts.pt(12), "tx3")
+        // A picture's size in pixels first (the files inline picture A: "2880 × 1800 · 2.1 MB · on studio Mac").
+        let px: String? = { guard let w = (f["width"] as? NSNumber)?.intValue, let h = (f["height"] as? NSNumber)?.intValue else { return nil }; return t("desk.filePixels", ["w": "\(w)", "h": "\(h)"]) }()
+        let sub = label([px, size, m.isEmpty ? nil : t("desk.fileOnMachine", ["machine": m])].compactMap { $0 }.joined(separator: " \u{00B7} "), Fonts.pt(12), "tx3")
         fileSub[k] = sub
         let nameL = label(name, Fonts.pt(13.5, .semibold), "tx")
         nameL.lineBreakMode = .byTruncatingMiddle

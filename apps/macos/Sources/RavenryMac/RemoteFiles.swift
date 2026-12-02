@@ -64,6 +64,9 @@ final class RemoteFilesColumn: Box {
     private(set) var openButton: RButton?
     private(set) var saveButton: RButton?
     private(set) var allButton: RButton?
+    private(set) var cdButton: RButton?
+    /// cd there in a new tab: the picked file's folder there and that folder in its project ("design").
+    var onShell: ((String, String) -> Void)?
     private(set) var log: [String] = []
     private var sig = ""
 
@@ -127,7 +130,15 @@ final class RemoteFilesColumn: Box {
             let all = RButton(t("desk.traceDownloadAll", ["n": "\(files.count)"]), .ghost, small: true) { [weak self] in self?.saveAll() }
             all.lead = "download"
             allButton = all
-            items.append(hstack([all, spring()], spacing: 8, insets: NSEdgeInsets(top: 12, left: 16, bottom: 0, right: 16)))
+            // cd there in a new tab (the files picture A): a shell on that machine in the picked file's folder.
+            let f = pick ?? files[0]
+            let dir = (path(f) as NSString).deletingLastPathComponent
+            let relDir = ((f["rel"] as? String ?? "") as NSString).deletingLastPathComponent
+            let cd = RButton(t("desk.traceCdThere"), .ghost, small: true) { [weak self] in self?.log.append("cd \(dir)"); self?.onShell?(dir, relDir.isEmpty ? (dir as NSString).lastPathComponent : relDir) }
+            cd.lead = "shell"
+            cd.toolTip = t("desk.traceCdThereTip", ["folder": relDir.isEmpty ? dir : relDir, "machine": machine])
+            cdButton = cd
+            items.append(hstack([all, cd, spring()], spacing: 8, insets: NSEdgeInsets(top: 12, left: 16, bottom: 0, right: 16)))
         }
         scroll.set(items.compactMap { $0 })
     }
@@ -161,7 +172,11 @@ final class RemoteFilesColumn: Box {
         let sub: String
         if state == "yours", let at = f["at"] as? String { sub = t("desk.traceFileFromYou", ["time": When.clock(at)]) }
         else if let a = (f["add"] as? NSNumber)?.intValue { sub = "+\(a) \u{2212}\((f["del"] as? NSNumber)?.intValue ?? 0)" }
-        else { sub = size ?? "" }
+        else {
+            // A picture's size in pixels first (the files picture A: "2880 × 1800 · 2.1 MB").
+            let px: String? = { guard let w = (f["width"] as? NSNumber)?.intValue, let h = (f["height"] as? NSNumber)?.intValue else { return nil }; return t("desk.filePixels", ["w": "\(w)", "h": "\(h)"]) }()
+            sub = [px, size].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        }
         let mark: NSView
         if f["picture"] as? Bool == true, let url = f["url"] as? String {
             let th = DeskThumb(height: 34, maxWidth: 48, ring: "sep", ringWidth: 0)

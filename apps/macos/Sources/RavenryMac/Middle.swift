@@ -84,6 +84,11 @@ final class OutsideView: MiddleView {
     var makeTerm: (() -> TerminalView?)?
     /// Its files there, beside its terminal (docs/REMOTE.md, the files picture A): what it made, changed and was sent.
     private(set) var filesColumn: RemoteFilesColumn?
+    /// Shells opened from its files column ("cd there in a new tab"): a pane each on its machine, in a file's folder, a
+    /// tab beside the session's own over the terminal; `shownShell` the one in front (nil: the session's own pane).
+    private(set) var shells: [(pane: String, title: String)] = []
+    private(set) var shownShell: String?
+    private(set) var shellLog: [String] = []
 
     /// Shows the session; `why` says why its pane is not drawn here (another ravenryd).
     func show(_ p: HubProject, _ s: HubSession, why: String?) {
@@ -113,10 +118,13 @@ final class OutsideView: MiddleView {
 
     // MARK: a session on a machine, live
 
-    private func showLive(_ p: HubProject, _ s: HubSession, machine m: String, pane: String, base: URL, make: @escaping () -> TerminalView?) {
+    private func showLive(_ p: HubProject, _ s: HubSession, machine m: String, pane own: String, base: URL, make: @escaping () -> TerminalView?) {
         timer?.invalidate(); timer = nil
+        // Another session: its own tabs only.
+        if surface != s.surfaceId { shells = []; shownShell = nil }
         surface = s.surfaceId
         last = (p, s, nil)
+        let pane = shownShell ?? own
         if live?.pane != pane || live?.machine != m {
             closeLive()
             let lt = MachineTerm(pane: pane, machine: m)
@@ -138,7 +146,29 @@ final class OutsideView: MiddleView {
         if filesColumn == nil { filesColumn = col; col.translatesAutoresizingMaskIntoConstraints = true; addSubview(col) }
         col.hub = hub
         col.follow(key: "\(p.id)/\(s.surfaceId)", machine: m)
+        col.onShell = { [weak self] folder, rel in self?.openShell(folder, rel: rel) }
         drawLive()
+    }
+
+    /// cd there in a new tab: a shell on the session's machine in that folder (POST /api/desk/shell), in front as a tab
+    /// beside the session's own.
+    func openShell(_ folder: String, rel: String) {
+        guard let (p, s, _) = last, let h = hub else { return }
+        shellLog.append("open \(folder)")
+        h.post("/api/desk/shell", ["key": "\(p.id)/\(s.surfaceId)", "folder": folder]) { [weak self] code, j in
+            guard let self else { return }
+            guard code == 200, let pane = j["pane"] as? String else { self.shellLog.append("refused \(code): \(j["error"] as? String ?? "")"); return }
+            self.shellLog.append("opened \(pane)")
+            self.shells.append((pane, rel))
+            self.showTab(pane)
+        }
+    }
+
+    /// A tab in front: a shell (its pane) or the session's own (nil).
+    func showTab(_ pane: String?) {
+        guard let (p, s, _) = last else { return }
+        shownShell = pane
+        show(p, s, why: nil)
     }
 
     private func closeLive() {
@@ -167,6 +197,19 @@ final class OutsideView: MiddleView {
         let folder = p.folderShort.map { ", in \($0)" } ?? ""
         let sub = label(t("mach.liveSub", ["machine": lt.machine, "folder": folder]), Fonts.pt(13), "tx2"); sub.textColor = termTx2
         var rows: [NSView] = [vstack([title, sub], spacing: 3)]
+        // Its shells opened from the files column: a tab each beside the session's own.
+        if !shells.isEmpty {
+            let own = RButton(s.topic ?? p.name, shownShell == nil ? .normal : .ghost, small: true) { [weak self] in self?.showTab(nil) }
+            buttons["tab:session"] = own
+            var tabs: [NSView?] = [own]
+            for sh in shells {
+                let b = RButton(t("desk.traceShellTab", ["folder": sh.title, "machine": lt.machine]), shownShell == sh.pane ? .normal : .ghost, small: true) { [weak self] in self?.showTab(sh.pane) }
+                b.lead = "shell"
+                buttons["tab:\(sh.pane)"] = b
+                tabs.append(b)
+            }
+            rows.append(hstack(tabs + [spring()], spacing: 6))
+        }
         switch lt.state {
         case "connecting":
             let l = label(t("mach.liveConnecting", ["machine": lt.machine]), Fonts.pt(12.5), "tx3"); l.textColor = termTx3

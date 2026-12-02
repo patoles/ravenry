@@ -1223,7 +1223,9 @@ export function machineTag(m, t, kind = null, away = null) {
  * and Download (saved to the phone). Its bytes come through the hub (GET /api/desk/file).
  */
 export function madeFileHtml(f, t) {
-  const sub = [f.size != null ? fileSize(f.size) : null, f.machine ? t('desk.fileOnMachine', { machine: f.machine }) : null].filter(Boolean).join(' · ');
+  // A picture's size in pixels first (the files inline picture A: "2880 × 1800 · 2.1 MB · on devbox").
+  const px = f.width && f.height ? t('desk.filePixels', { w: f.width, h: f.height }) : null;
+  const sub = [px, f.size != null ? fileSize(f.size) : null, f.machine ? t('desk.fileOnMachine', { machine: f.machine }) : null].filter(Boolean).join(' · ');
   const dl = `${f.url}${f.url.includes('?') ? '&' : '?'}download=1`;
   const acts = `<span class="acts"><a class="mf-b" href="${esc(f.url)}" target="_blank" rel="noopener" data-file-open="1" aria-label="${esc(t('desk.fileOpenA11y', { name: f.name }))}">${DI.open}${esc(t('desk.fileOpen'))}</a><a class="mf-b gh" href="${esc(dl)}" download="${esc(f.name)}" data-file-save="1" aria-label="${esc(t('desk.fileDownloadA11y', { name: f.name }))}">${DI.save}${esc(t('desk.fileDownload'))}</a></span>`;
   const words = `<span class="w"><b>${esc(f.name)}</b><span>${esc(sub)}</span></span>`;
@@ -1570,7 +1572,8 @@ export function traceFilesHtml(tr, o) {
   const rows = tr.files.map((f) => {
     const ext = (f.name.split('.').pop() || '').toUpperCase().slice(0, 4);
     const mark = f.picture ? `<img src="${esc(f.url)}" alt="" loading="lazy">` : `<span class="bd${ext === 'PDF' ? ' pdf' : ''}">${esc(ext || 'FILE')}</span>`;
-    const sub = f.state === 'yours' && f.at ? t('desk.traceFileFromYou', { time: clock(f.at) }) : f.add != null ? `+${f.add} \u2212${f.del || 0}` : f.size != null ? fileSize(f.size) : '';
+    const px = f.width && f.height ? t('desk.filePixels', { w: f.width, h: f.height }) : null;
+    const sub = f.state === 'yours' && f.at ? t('desk.traceFileFromYou', { time: clock(f.at) }) : f.add != null ? `+${f.add} \u2212${f.del || 0}` : [px, f.size != null ? fileSize(f.size) : null].filter(Boolean).join(' · ');
     return `<a class="tf-row" href="${esc(f.url)}" target="_blank" rel="noopener"><span class="mk">${mark}</span><span class="w"><b>${esc(f.rel || f.name)}</b><span>${esc(sub)}</span></span><span class="st ${esc(f.state || '')}">${esc(t(FILE_STATE[f.state] || 'desk.traceFileNew'))}</span></a>`;
   }).join('');
   // What it made first (a picture he sent is his own).
