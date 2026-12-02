@@ -38,6 +38,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { deskChatPrepare, png } from './deskchat-fixture.mjs';
+import { oneAgentLines, ONE_AGENT } from '../../../hub/tools/fixtures/bg-agents.mjs';
 
 const pad = (x) => String(x).padStart(2, '0');
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -212,6 +213,29 @@ export function deskPrompts(hub) {
   }
   fs.writeFileSync(hub.fake, JSON.stringify(f));
   return sf;
+}
+
+/**
+ * A session whose turn ended with one agent still at work in the background (2026-12-02: the Desk said it worked,
+ * its chat showed nothing at work): its transcript gets the turn that started it and ended (bg-agents.mjs
+ * oneAgentLines), its hook a Stop with one background task, its screen Claude Code at its prompt with the agent's row
+ * under the box, no "Waiting for" line. Returns { what }.
+ */
+export function deskOneAgent(hub, id) {
+  const p = DESK_SESSIONS.find((x) => x.id === id);
+  const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8'));
+  const sf = surfaceOf(f, p);
+  const cwd = path.join(hub.root, id);
+  fs.appendFileSync(hub.transcript(id), oneAgentLines({ cwd, sessionId: p.sid, now: Date.now() }).join('\n') + '\n');
+  const evf = path.join(hub.home, '.ravenry', 'events', `${p.sid}.jsonl`);
+  const { ends_on_question: _q, background_tasks: _b, question: _w, message: _m, ...last } = JSON.parse(fs.readFileSync(evf, 'utf8').trim().split('\n').pop());
+  fs.appendFileSync(evf, JSON.stringify({ ...last, at: new Date(Date.now() - (ONE_AGENT.startMin - 1) * 60000).toISOString(), event: 'Stop', ends_on_question: false, background_tasks: 1 }) + '\n');
+  const row = `  ◯ general-purpose  ${ONE_AGENT.what}   ${ONE_AGENT.startMin}m 4s · ↓ 180.2k tokens`;
+  if (f.prompts && f.prompts[sf]) { f.prompts[sf].footer = row; f.prompts[sf].typed = ''; }
+  if (f.screens && f.screens[sf]) f.screens[sf] = f.screens[sf].replace(/\n*$/, '\n') + row + '\n';
+  fs.writeFileSync(hub.fake + '.chk', JSON.stringify(f));
+  fs.renameSync(hub.fake + '.chk', hub.fake);
+  return { what: ONE_AGENT.what };
 }
 
 /**

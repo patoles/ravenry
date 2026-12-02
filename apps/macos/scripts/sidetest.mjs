@@ -57,7 +57,7 @@ import { galleryPictures } from './gallery-fixture.mjs';
 import { testApp } from './testapp.mjs';
 import { pagesPrepare } from './pages-fixture.mjs';
 import { sessbHub, sessbDriver, sessbSecond, sessbThird } from './sessb-fixture.mjs';
-import { deskPrepare, deskStandIn, deskAgentResult, deskPrompts, deskReact, deskTyped, deskWorker, deskPickWords, deskRecommended, deskUsage, DESK_QUIET, DESK_SESSIONS } from './desk-fixture.mjs';
+import { deskPrepare, deskStandIn, deskAgentResult, deskOneAgent, deskPrompts, deskReact, deskTyped, deskWorker, deskPickWords, deskRecommended, deskUsage, DESK_QUIET, DESK_SESSIONS } from './desk-fixture.mjs';
 import { writeHub, writeEnv, writeArrive, trafficProxy } from './write-fixture.mjs';
 import { deskProofs, deskProofAgain } from './proofs-fixture.mjs';
 import { checkerStandIn, checkerRepo } from './checker-fixture.mjs';
@@ -795,6 +795,8 @@ async function doRequests() {
   // --screen desk, back to the worker (SelfTestDeskSendBack.swift, docs/CHECKER.md step 5): paper-boat's session plays
   // Claude Code's prompt box (what the board types into it kept in its "sent"); its checker pane fails its test check
   // again, the k-th time (proofs-fixture.mjs deskProofAgain); what was typed into it.
+  // --screen nowline: letter-press's turn ends with one agent still at work (desk-fixture.mjs deskOneAgent).
+  if (req.do === 'one-agent') Object.assign(ans, deskOneAgent(hub, 'letter-press'));
   if (req.do === 'boat-prompt') {
     const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8'));
     const id = DEMO_SESSIONS['paper-boat'][2];

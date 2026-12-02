@@ -18,7 +18,11 @@
 //   closes it;
 // - Result on the finished one opens its chat at the reply written after
 //   it reported;
-// - the chat's bubble says the same line, and opens the same list in it.
+// - the chat's bubble says the same line, and opens the same list in it;
+// - a turn that ended with one agent still at work (letter-press, 2026-12-02:
+//   the Desk said it worked, its chat showed nothing at work): the Desk row
+//   says "Agent working: ..." and its chat's foot, under the reply, the same
+//   line with how long, a tap opening "running for N min".
 //
 //   node tools/nowline-web-check.mjs [OUT]
 import { guardSpawns } from '../../../tools/test-env.mjs';
@@ -29,6 +33,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { runDir } from './run-dir.mjs';
 import { bgAgentsLines } from '../../../hub/tools/fixtures/bg-agents.mjs';
+import { deskOneAgent } from '../../macos/scripts/desk-fixture.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -155,6 +160,34 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     check('chat_bubble_opens_the_list_in_it', bList === 5, String(bList));
     await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await shot('nowline-412-chat-bubble');
+
+    // A turn that ended with one agent still at work: whenever the Desk says it works, its chat says what at its foot.
+    const one = deskOneAgent(board.hub, 'letter-press');
+    const oneRow = await until(async () => { const st = await board.hub.state(); const r = st.desk.sessions.find((s) => s.project === 'letter-press'); return r && r.group === 'moving' && r.nowBg && r.nowBg.running === 1 ? r : null; }, 30000, 300);
+    check('one_agent_desk_says_it_works', !!oneRow && oneRow.now === `Agent working: ${one.what}`, oneRow ? oneRow.now : 'no moving row with one agent');
+    const oneKey = oneRow ? oneRow.key : 'letter-press/?';
+    await p.goto(`${PH}/?k=${encodeURIComponent(KEY)}#/desk`);
+    const oneSel = `#dk .bg-line[data-dk-key="${oneKey}"]`;
+    const oneOn = await until(() => p.$(oneSel), 15000, 200);
+    check('one_agent_desk_row_says_it', !!oneOn && (await p.$eval(oneSel, (e) => e.querySelector('.tx').textContent)) === `Agent working: ${one.what}`,
+      oneOn ? '' : JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('#dk [data-dk-key]')].map((e) => `${e.className} ${e.dataset.dkKey}`).slice(0, 40))));
+    await p.$eval(oneSel, (e) => e.scrollIntoView({ block: 'center' }));
+    await p.tap(`#dk .dk-mv[data-dk-key="s:${oneKey}"] .l1`);
+    const oneFoot = await until(() => p.evaluate(() => {
+      const ch = document.getElementById('dk-chat');
+      if (!ch || ch.hidden) return null;
+      const all = [...document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me')];
+      const b = document.querySelector('#dk-ch [data-ch-think]');
+      if (!b) return null;
+      const tx = b.querySelector('.bg-line .tx');
+      return { last: all[all.length - 1] === b, live: !!b.querySelector('.live'), text: tx ? tx.textContent : b.innerText, wk: (b.querySelector('.ch-wk') || {}).textContent || '', reply: all.some((e) => e.innerText.includes('Phase 5 is running')) };
+    }), 15000, 200);
+    check('one_agent_chat_foot_says_it', !!oneFoot && oneFoot.last && oneFoot.live && oneFoot.reply && oneFoot.text === `Agent working: ${one.what}` && /\d/.test(oneFoot.wk), JSON.stringify(oneFoot));
+    await p.tap('#dk-ch [data-ch-think] .bg-line');
+    const oneList = await until(() => p.evaluate(() => { const l = document.querySelector('#dk-ch [data-ch-think] .bg-list'); return l ? [...l.querySelectorAll('.bg-it')].map((x) => `${x.querySelector('.w').textContent} | ${x.querySelector('.s').textContent}`) : null; }), 5000, 100);
+    check('one_agent_chat_foot_opens_its_list', !!oneList && oneList.length === 1 && new RegExp(`^${one.what} \\| running for \\d+ min$`).test(oneList[0]), JSON.stringify(oneList));
+    await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await shot('nowline-412-one-agent-chat');
     await c.close();
   } catch (e) {
     check('ran_to_the_end', false, e.stack || e.message);

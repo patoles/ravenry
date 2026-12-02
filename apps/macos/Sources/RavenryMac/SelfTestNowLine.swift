@@ -10,6 +10,8 @@
 //   "running for N min", "waiting on its own work", "stopped", "done N min ago" and Result; a press again closes it.
 // - Narrow, the line says fewer names, never only the count.
 // - The session's chat panel says the same line at its head and opens the same list there.
+// - A turn that ended with one agent still at work (letter-press, from the hub): its Desk row works on it and its chat
+//   panel's foot says "Agent working: ..." for how long, pressed opening its list.
 
 import AppKit
 
@@ -79,5 +81,33 @@ extension SelfTestBoard {
         if let r = d.rows["bgResult:chat:\(chord):toolu_bg_1"] { click(r) }
         check("nowline_result_opens_the_chat", wait(3) { d.chat?.key == chord && d.log.contains { $0.hasPrefix("bg result \(chord) toolu_bg_1") } }, "\(d.log.suffix(3))")
         d.pinned = nil
+        d.select(session: nil)
+        settle(0.4)
+        nowLineOneAgent(d, hub)
+    }
+
+    /// A turn that ended with one agent still at work (2026-12-02: "this session seems to say its still working but
+    /// visually nothing seems active"): letter-press from the hub (scripts/desk-fixture.mjs deskOneAgent), its Desk row
+    /// working on it, and its chat panel's foot, under the reply, the same line with how long; pressed, its list.
+    func nowLineOneAgent(_ d: DeskView, _ hub: HubClient) {
+        let one = ask(["do": "one-agent"])?["what"] as? String ?? "?"
+        let said = "Agent working: \(one)"
+        let row = { hub.state?.deskSessions.first { $0.project == "letter-press" } }
+        check("nowline_one_agent_desk_says_it_works", wait(30) { row()?.group == "moving" && row()?.now == said }, "\(row()?.group ?? "none"): \(row()?.now ?? "")")
+        guard let k = row()?.key else { return }
+        d.openChat(k)
+        let foot = { () -> String in
+            guard let c = d.chat, c.key == k, c.order.last == "live", let r = c.rows["live"] else { return "" }
+            return self.textFields(r).first { $0 is BgFitLabel }?.stringValue ?? ""
+        }
+        check("nowline_one_agent_chat_foot_says_it", wait(10) { foot().hasPrefix("Agent working: Android P5") && self.findLabel(d.chat?.rows["live"] ?? d) { $0.hasPrefix("for ") } },
+              "\(d.chat?.key ?? "no chat") \(d.chat?.order.suffix(3) ?? []) \"\(foot())\"")
+        settle(0.4)
+        picture("nowline-mac-one-agent-chat.png")
+        if let p = d.chat?.bgPresses["bg:bubble:\(k)"] { click(p) }
+        check("nowline_one_agent_chat_foot_opens_its_list", wait(3) { self.findLabel(d.chat?.view ?? d) { $0.hasPrefix("running for ") } && self.findLabel(d.chat?.view ?? d) { $0 == one } }, "\(d.chat?.bgPresses.keys.sorted() ?? [])")
+        settle(0.3)
+        picture("nowline-mac-one-agent-list.png")
+        d.select(session: nil)
     }
 }

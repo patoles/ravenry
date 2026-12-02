@@ -67,3 +67,25 @@ export function bgAgentsLines({ cwd, sessionId, now = Date.now(), pad = 0 } = {}
   push({ type: 'queue-operation', operation: 'enqueue', timestamp: at(30), sessionId, content: cmdNotice });
   return out;
 }
+
+// A turn that ended with one agent still at work in the background (2026-12-02: the session's turn ended with "started
+// an agent", the Desk said it was working, its chat showed nothing at work): his message, the Agent call with
+// run_in_background and its launch, the reply, the turn's end. No notification yet: the agent runs.
+//
+//   oneAgentLines({ cwd, sessionId, now, what, startMin }) -> [JSON lines]
+export const ONE_AGENT = { id: 'toolu_bg_one', agent: 'a6666666666666666', what: 'Android P5 onboarding, ranking, You', startMin: 46 };
+
+export function oneAgentLines({ cwd, sessionId, now = Date.now(), what = ONE_AGENT.what, startMin = ONE_AGENT.startMin } = {}) {
+  const at = (m) => new Date(now - m * 60000).toISOString();
+  let n = 0;
+  const base = (timestamp) => ({ parentUuid: null, isSidechain: false, userType: 'external', entrypoint: 'cli', cwd, sessionId, version: '2.1.332', gitBranch: 'main', uuid: `one-agent-${++n}`, timestamp });
+  const usage = { input_tokens: 8, cache_creation_input_tokens: 3000, cache_read_input_tokens: 120000, output_tokens: 60 };
+  const a = ONE_AGENT;
+  return [
+    { ...base(at(startMin + 4)), type: 'user', message: { role: 'user', content: 'Merge phase 4, then start phase 5 on Android.' } },
+    { ...base(at(startMin)), type: 'assistant', message: { model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'tool_use', id: a.id, name: 'Agent', input: { description: what, model: 'opus', prompt: `${what}. The brief follows.`, run_in_background: true } }], usage } },
+    { ...base(at(startMin)), type: 'user', message: { role: 'user', content: [{ tool_use_id: a.id, type: 'tool_result', content: [{ type: 'text', text: `Async agent launched successfully.\nagentId: ${a.agent} (internal ID)\nThe agent is working in the background.` }] }] }, toolUseResult: { isAsync: true, status: 'async_launched', agentId: a.agent, description: what } },
+    { ...base(at(startMin - 1)), type: 'assistant', message: { model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'Phase 5 is running: onboarding, rankings, streak and the You tab. It follows the pictures you approved.' }], usage } },
+    { ...base(at(startMin - 1)), type: 'system', subtype: 'turn_duration', durationMs: 300000 },
+  ].map((r) => JSON.stringify(r));
+}
