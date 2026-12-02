@@ -62,11 +62,14 @@ process.stdin.on('data', (b) => {
       if (dialog) { log({ picked: dialog.options[dialog.at], n: dialog.at + 1 }); dialog = null; } else {
         log({ submitted: typed });
         const run = (Array.isArray(st.run) ? st.run : st.run ? [st.run] : []).find((x) => new RegExp(x.when).test(typed));
+        // As Claude Code does: the prompt lets the line go at once (drawn empty), then the command runs. Run first,
+        // the line stayed in the prompt for the whole command, and the hub's send check pressed Enter again on it.
+        typed = '';
         if (run) {
+          draw();
           const r = spawnSync(run.argv[0], run.argv.slice(1), { env: { ...process.env, ...(run.env || {}) }, encoding: 'utf8', timeout: 20000 });
           log({ ran: r.status, out: String(r.stdout || '') + String(r.stderr || ''), when: run.when });
         }
-        typed = '';
       }
     } else if (c === '\x7f' || c === '\b') {
       typed = typed.slice(0, -1);
