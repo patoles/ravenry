@@ -53,7 +53,13 @@ const SESSION_STATE = { dialog: 'you', asked: 'you', blocked: 'you', draft: 'you
 // A plain program in its pane (SESS-056): done and failed in their own colour and word.
 const PROG_END = { done: { c: 'var(--ok)', word: 'Done', dash: '', dot: 2.6 }, failed: { c: 'var(--bad)', word: 'Failed', dash: '', dot: 2.6 } };
 const progEnd = (x) => (x && x.program && PROG_END[x.program.state]) || null;
-const sessWord = (x) => (progEnd(x) ? progEnd(x).word : SESSION_WORD[x.state]);
+const sessWord = (x) => (progEnd(x) ? progEnd(x).word : x.away && x.away.how ? AWAY_ST[x.away.how].word : SESSION_WORD[x.state]);
+// Its machine away (docs/REMOTE.md, F4): asleep in the waiting purple, not answering in red, where it says working.
+const AWAY_ST = {
+  asleep: { c: 'var(--wait)', tint: 'var(--wait-t)', word: 'Asleep', card: 'Its machine is asleep', dash: '', dot: 0, cnt: 'background:var(--wait);color:#FFFFFF' },
+  silent: { c: 'var(--bad)', tint: 'color-mix(in srgb,var(--bad) 10%,transparent)', word: 'No answer', card: 'Its machine does not answer', dash: '', dot: 0, cnt: 'background:var(--bad);color:#FFFFFF' },
+};
+const stOf = (p, k) => (p && p.away && p.away.how && k === 'work' ? AWAY_ST[p.away.how] : ST[k]);
 const CHECK = 'M2 5.2l2 2 4-4.4';
 // Containers outside #sheet whose last html survives a sheet rebuild.
 const KEEP_HTML = ['list', 'views', 'pchips', 'idle-sheet', 'restart'];
@@ -624,6 +630,12 @@ function noticeState(was, snap) {
     nt.elsewhere({ key: `ready:${w.id}`, text: S('notice.workFinished', { project: w.projectName || '', title: w.title || '' }), sub: w.line ? S('notice.workFinishedSub', { line: w.line }) : '', mark: 'work', actions: [{ label: S('dec.show'), act: 'work', arg: w.id }] });
   }
   for (const w of snap.works || []) if (w.state !== 'ready' && readySince[w.id]) { delete readySince[w.id]; nt.resolve(`ready:${w.id}`); }
+  // A machine back that work of the Desk was waiting on (docs/REMOTE.md, F4): its line in Updates, Show opening its chat.
+  const backs0 = new Set((((was.desk || {}).backs) || []).map((b) => b.id));
+  for (const b of ((snap.desk || {}).backs) || []) {
+    if (backs0.has(b.id)) continue;
+    nt.elsewhere({ key: `back:${b.id}`, text: S(b.sent ? 'desk.awayBackLineSent' : 'desk.awayBackLine', { machine: b.machine, project: b.projectName || '' }), mark: 'ok', actions: [{ label: S('dec.show'), act: 'chat', arg: `s:${b.key}` }] });
+  }
   const open = new Set((snap.checkpoints || []).filter((c) => c && c.state === 'open').map((c) => c.id));
   // A call that came: its card is on the Desk already, so it is only its Updates line, Show opening that card. Gone
   // (answered here or elsewhere), its line is no longer new.
@@ -723,6 +735,7 @@ function rowHtml(p, k) {
 <span style="flex: 1; min-width: 0; font-weight: ${sel ? 650 : idle ? 400 : 550}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ${idle && !sel ? 'var(--tx2)' : 'var(--tx)'}">${esc(p.name)}</span>
 ${p.flags.map((f) => `<span title="${esc(f.title)}" style="width: 6px; height: 6px; border-radius: 50%; background: ${FL[f.kind] || 'var(--tx)'}; flex: none"></span>`).join('')}
 ${accessTag(p)}
+${p.away && k === 'work' ? `<span style="font-size: 11.5px; font-weight: 600; color: ${stOf(p, k).c}">${esc(stOf(p, k).word)}</span>` : ''}
 <span class="num t3" style="font-size: 11.5px">${esc(since)}</span>
 </span>
 ${!idle && p.line ? `<span class="t2" style="font-size: 12px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%">${esc(p.line)}</span>` : ''}
@@ -784,7 +797,7 @@ function renderList() {
 const CHEV_DOWN = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5"></path></svg>';
 
 function pchipHtml(p, k) {
-  const t = ST[k];
+  const t = stOf(p, k);
   const sel = ui.sel === p.id;
   // Not in a project: a dashed chip with the folder glyph, in its state's place.
   if (p.unowned) return `<button class="pchip un ${sel ? 'on' : ''}" data-id="${escRaw(p.id)}" style="--c: ${t.c}; --t: var(--card)" ${sel ? 'aria-current="true"' : ''} aria-label="${esc(`${p.name}, not in a project, ${t.word.toLowerCase()}`)}">${k === 'idle' ? '' : stateIcon(t)}${UN_ICON}<span>${esc(p.name)}</span></button>`;
@@ -1246,7 +1259,7 @@ ${psHeadTitle(p, `<h1 style="margin: 0; font-size: 28px; font-weight: 700; lette
 <span class="num" style="font-size: 11.5px; flex: 0 0 52px; text-align: right"></span>`;
     setHtml('d-sessions', `<div class="card" style="overflow: hidden"><h2 class="card-h"><span style="flex: 1">Sessions</span><span class="t2" style="font-weight: 500; font-size: 12px">${many.length + (pending ? 1 : 0)} in ${p.workspaces.length > 1 ? p.workspaces.length + ' workspaces' : 'this workspace'}${memSum ? ', ' + esc(fmtMem(memSum)) : ''}</span></h2>
 ${many.map((x) => {
-  const xs = progEnd(x) || ST[SESSION_STATE[x.state] || 'idle'];
+  const xs = progEnd(x) || (x.away && x.away.how ? AWAY_ST[x.away.how] : ST[SESSION_STATE[x.state] || 'idle']);
   const on = s && x.surfaceId === s.surfaceId;
   if (x.surfaceId === startingId) return `<button class="sess card-r ${on ? 'sel' : ''}" data-act="session" data-surface="${escRaw(x.surfaceId)}" ${on ? 'aria-current="true"' : ''} aria-label="${esc(`${go.topic}, Starting`)}">${startRow(on)}</button>`;
   return `<button class="sess card-r ${on ? 'sel' : ''}" data-act="session" data-surface="${escRaw(x.surfaceId)}" ${on ? 'aria-current="true"' : ''} aria-label="${esc(`${x.topic}, ${sessWord(x)}${x.program ? '' : `, context ${ctxLabel(x.ctx)}`}${x.memKb != null ? ', memory ' + fmtMem(x.memKb) : ''}`)}">
@@ -3480,6 +3493,31 @@ async function deskSend(key, url, body, what, big) {
 }
 
 function deskCall(key) { return deskNow().calls.find((c) => c.key === key) || null; }
+// cd there in a new tab (POST /api/desk/shell): a shell on the session's machine in a folder of its files there, its
+// Live screen opened with Back to this Trace.
+async function deskCdThere(folder) {
+  const tr = dk.trace;
+  if (!tr) return;
+  const b = `cd:${tr.key}`;
+  if (dk.busy.has(b)) return;
+  dk.busy.add(b);
+  try {
+    const r = await post('/api/desk/shell', { key: tr.key, folder });
+    const y = window.scrollY;
+    openDeskLive(`${tr.pid}/${r.surfaceId}`);
+    if (dk.live) { Object.assign(dk.live, { shell: true, from: { trace: tr, y }, projectName: tr.projectName, title: S('desk.traceShellTab', { folder: folder.split('/').pop() || folder, machine: r.machine || '' }) }); render(); }
+  } catch (e) { toaster()(e.message); } finally { dk.busy.delete(b); }
+}
+// A line typed into a shell opened from a session's files, then Enter; the screen read again a moment after.
+async function deskShellLine(text, input) {
+  const l = dk.live;
+  if (!l || !l.shell) return;
+  try {
+    await post('/api/desk/shell', { surfaceId: l.sf, text });
+    if (input) { input.value = ''; deskGrowOne(input); }
+    setTimeout(() => { if (dk.live === l) loadDeskLive(); }, 400);
+  } catch (e) { toaster()(e.message); }
+}
 // Wait, stop waiting or Try again now on work whose machine is away (POST /api/desk/away): the button says Trying
 // while the hub dials it; refused, the why in a toast.
 async function deskAway(key, act) {
@@ -3514,6 +3552,8 @@ function deskAct(a) {
   if (k === 'live') { openDeskLive(key); return; }
   if (k === 'chat-older') { loadDeskChat({ older: true }); return; }
   if (k === 'chat-retry') { chatRetry(Number(key)); return; }
+  // cd there in a new tab, from its Trace's files (docs/REMOTE.md): a shell on that machine in that folder, its Live screen.
+  if (k === 'trace-cd') { deskCdThere(key); return; }
   // Its machine away (docs/REMOTE.md, F4): Wait (an alert when it is back), stop waiting, Try again now.
   if (k === 'away-wait' || k === 'away-unwait' || k === 'away-retry') { deskAway(key, k.slice(5)); return; }
   if (k === 'chat-dismiss') { chatDismiss(Number(key)); return; }
@@ -3589,6 +3629,8 @@ function deskSay(f) {
   // Edit, then allow: its box keeps its own words (edit:<call>), and answers the call it edits.
   const key = f.dataset.dkCall || f.dataset.dkKey;
   const act = f.dataset.dkForm;
+  // A shell opened from a session's files: the line typed there, then Enter (POST /api/desk/shell).
+  if (act === 'shell') { if (text) deskShellLine(text, input); return; }
   if (act !== 'chat' && !text) { nudge(S('pdesk.sayItInWords')); return; }
   if (act === 'chat') { if (text || (dk.chat && (dk.chat.picks || []).length)) deskChatSend(text); else nudge(S('pdesk.sayItInWords')); return; }
   // A failure's call: Enter sends it back again with the note.
@@ -4023,7 +4065,7 @@ function chatAway(c) {
   const away = r ? r.away || null : c.away || null;
   // His words the hub keeps for it, and those it just took (until the next read has them).
   const kept = c.waiting || [];
-  const just = (c.pending || []).filter((x) => x.state === 'waits' && !kept.some((w) => chatSameWords(w.text, x.text))).map((x) => ({ text: x.text, at: new Date(x.at).toISOString() }));
+  const just = (c.pending || []).filter((x) => x.state === 'waits' && !kept.some((w) => chatSameWords(w.text, x.text))).map((x) => ({ text: x.text, at: new Date(x.at).toISOString(), files: x.files || [] }));
   return { away, waiting: [...kept, ...just], rowKey: c.key, working: !!(r ? r.group === 'moving' : c.items.some((x) => x.running)), busy: dk.busy };
 }
 // What the hub says runs now: { text, tool, since (hub clock ms) } or null.
@@ -4884,7 +4926,7 @@ function renderDeskLive() {
   if (deskLiveNames(l)) renderPhoneNav();
   const head = deskTraceHead(l);
   const o = { t: S, now: Date.now(), head };
-  setHtml('dk-ls-head', `<button class="dk-lk" data-act="pn-back">${esc(S(l.from ? 'plive.backToTrace' : 'desk.backToDesk'))}</button><span class="dk-proj">${esc(l.projectName)}</span><span class="dk-ttl">${esc(l.title)}</span><button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${l.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`);
+  setHtml('dk-ls-head', `<button class="dk-lk" data-act="pn-back">${esc(S(l.from ? 'plive.backToTrace' : 'desk.backToDesk'))}</button><span class="dk-proj">${esc(l.projectName)}</span><span class="dk-ttl">${esc(l.title)}</span>${l.shell ? '' : `<button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${l.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`}`);
   setHtml('dk-ls-st', traceStatus(head, o, S('plive.label')));
   const empty = (words) => `<p class="ls-empty">${esc(words)}</p>`;
   const note = l.away ? `<p class="ls-note">${esc(l.away.words)}</p>` : l.error && l.text != null ? `<p class="ls-note">${esc(S('plive.notUpdating', { why: l.error }))}</p>` : '';
@@ -4900,7 +4942,9 @@ function renderDeskLive() {
   document.getElementById('dk-ls-body')?.setAttribute('aria-label', S('plive.screenOf', { project: l.projectName }));
   // Keys for a session in a Ravenry pane (the hub sends keys only there).
   const keys = String(l.sf).startsWith('ravenry:') && !l.none;
-  setHtml('dk-ls-foot', `<button class="ls-now" data-ls="now" hidden>${LS_ICON.down}${esc(S('plive.backToNow'))}</button><div class="ls-bar">${keys ? `<button class="ls-kb" data-ls="keys" aria-haspopup="dialog">${LS_ICON.keys}${esc(S('plive.keys'))}</button>` : ''}<span class="hint">${esc(S('plive.readOnly'))}</span></div>`);
+  // A shell opened from a session's files: a box that types a line into it, beside Keys.
+  const shellBox = l.shell ? `<form class="dk-say ls-cmd" data-dk-form="shell"><textarea name="say" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="${esc(S('plive.shellBox'))}" aria-label="${esc(S('plive.shellBox'))}"></textarea><button type="submit" aria-label="${esc(S('desk.draftSend'))}">${DI.send}</button></form>` : '';
+  if (!l.shell || !document.querySelector('#dk-ls-foot .ls-cmd') || !document.getElementById('dk-ls-foot').contains(document.activeElement)) setHtml('dk-ls-foot', `<button class="ls-now" data-ls="now" hidden>${LS_ICON.down}${esc(S('plive.backToNow'))}</button><div class="ls-bar">${keys ? `<button class="ls-kb" data-ls="keys" aria-haspopup="dialog">${LS_ICON.keys}${esc(S('plive.keys'))}</button>` : ''}${shellBox || `<span class="hint">${esc(S('plive.readOnly'))}</span>`}</div>`);
   renderDeskLiveSheet();
   if (was !== body && l.follow) { l.follow = false; requestAnimationFrame(() => { if (dk.live === l) { window.scrollTo(0, document.documentElement.scrollHeight); deskLiveNow(); } }); }
   else deskLiveNow();
@@ -5038,7 +5082,7 @@ document.addEventListener('input', (e) => {
 function deskSubmit(f) { if (f.requestSubmit) f.requestSubmit(); else deskSay(f); }
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.target.tagName !== 'TEXTAREA') return;
-  const f = e.target.closest('#dk [data-dk-form], #dk-ch [data-dk-form], #dk-ch-foot [data-dk-form]');
+  const f = e.target.closest('#dk [data-dk-form], #dk-ch [data-dk-form], #dk-ch-foot [data-dk-form], #dk-ls-foot [data-dk-form]');
   if (!f) return;
   e.preventDefault();
   deskSubmit(f);

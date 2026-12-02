@@ -111,6 +111,12 @@ extension DeskView {
             left.append(DK.head(t("pp.movingHead"), "work", moving.count))
             left.append(vstack(moving.map { movingCard(st, $0) }, spacing: 12))
         }
+        // A session of it on a machine that is away (docs/REMOTE.md, F4): said at the head, as its Desk row says it.
+        let sessionsNow = d?["sessions"] as? [[String: Any]] ?? []
+        if let a = sessionsNow.compactMap({ ($0["away"] as? [String: Any]).flatMap(DeskAway.init) }).first {
+            let line = hstack([Icon(a.mark, a.tint, size: 13), yields(label(DK.awayHead(a), Fonts.pt(14, .semibold), a.tint)), spring()], spacing: 6)
+            left.append(vstack([line, DK.awayLast(a).map { DK.text($0, 13, "tx2") }], spacing: 3))
+        }
         if left.isEmpty {
             // An idle project (translated from the old Continue and Revive, docs/NAVIGATION.md Carried over): new work,
             // or Talk about where it goes next; never an empty page.
@@ -400,7 +406,9 @@ extension DeskView {
         for x in list {
             let key = x["key"] as? String ?? ""
             let st = x["state"] as? String ?? "idle"
-            let color = st == "you" || (x["verb"] as? String) == "Asks" ? "you" : st == "working" ? "work" : "tx3"
+            // Its machine away (docs/REMOTE.md, F4): its dot and words in that state's colour.
+            let awayHow = st == "away" ? (x["away"] as? [String: Any])?["how"] as? String : nil
+            let color = awayHow.map { $0 == "asleep" ? "wait" : "bad" } ?? (st == "you" || (x["verb"] as? String) == "Asks" ? "you" : st == "working" ? "work" : "tx3")
             let name = label(x["name"] as? String ?? "", Fonts.pt(14, .semibold))
             name.lineBreakMode = .byTruncatingTail
             name.widthAnchor.constraint(equalToConstant: narrow ? 120 : 150).isActive = true
@@ -408,11 +416,12 @@ extension DeskView {
             let whoL = DK.small(who, "tx3", 12.5)
             whoL.lineBreakMode = .byTruncatingTail
             whoL.widthAnchor.constraint(equalToConstant: 170).isActive = true
-            let verb = x["verb"] as? String ?? ""
-            let vc = verb == "Asks" ? "you" : verb == "Said" ? "tx" : "work"
+            let awayM = (x["away"] as? [String: Any])?["machine"] as? String ?? ""
+            let verb = awayHow.map { t($0 == "asleep" ? "desk.awayAsleepVerb" : "desk.awaySilentVerb", ["machine": awayM]) } ?? x["verb"] as? String ?? ""
+            let vc = awayHow != nil ? color : verb == "Asks" ? "you" : verb == "Said" ? "tx" : "work"
             let a = NSMutableAttributedString(string: (x["at"] as? String).map { "\($0)  " } ?? "", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular), .foregroundColor: Design.color("tx3")])
             if !verb.isEmpty { a.append(NSAttributedString(string: verb + " ", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12.5, weight: .bold), .foregroundColor: Design.color(vc)])) }
-            a.append(NSAttributedString(string: x["text"] as? String ?? "", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular), .foregroundColor: Design.color("tx")]))
+            a.append(NSAttributedString(string: awayHow != nil ? (x["text"] as? String).map { t("desk.awayLastSeen", ["now": $0]) } ?? "" : x["text"] as? String ?? "", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular), .foregroundColor: Design.color("tx")]))
             let line = label("", Fonts.mono(12.5)); line.attributedStringValue = a
             line.lineBreakMode = .byTruncatingTail
             line.setContentCompressionResistancePriority(.init(100), for: .horizontal)

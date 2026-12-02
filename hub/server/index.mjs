@@ -1328,9 +1328,18 @@ function buildProject(project, wsById, hooks, settings, now) {
   // session's folder goes with the session's machine.
   const where = project.machine || null;
   const shownPlan = plan ? planView(project, plan) : null;
+  // At work, and every session of it that works runs on a machine that is away (docs/REMOTE.md, F4): its project says
+  // so where it says working (the Desk's projects, the phone's strip and list, the board's sidebar), its line too.
+  const projAway = (() => {
+    const busy = sessions.filter((s) => !s.program && s.st.state === 'working');
+    return pstate === 'work' && busy.length && busy.every((s) => s.away && s.away.how) ? { machine: busy[0].away.machine, how: busy.some((s) => s.away.how === 'asleep') ? 'asleep' : 'silent', since: busy[0].away.since || null } : null;
+  })();
+  const hm = (iso) => { const d = new Date(iso || ''); return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const awayLine = projAway ? word(projAway.how === 'asleep' ? 'desk.awayAsleep' : 'desk.awaySilent', { machine: projAway.machine, time: hm(projAway.since) }) : null;
 
   return {
     id: project.id, name: project.name, state: pstate, since, loose: !!project.loose,
+    away: projAway,
     unowned: !!project.unowned, workspaceTitle: project.unowned ? project.workspaceTitle : undefined,
     plan: shownPlan, planGate,
     planPages: planPages(shownPlan, brief ? brief.plan : []),
@@ -1340,7 +1349,7 @@ function buildProject(project, wsById, hooks, settings, now) {
     // plan and pictures wait for that (server/access.mjs); { state, folder, name }.
     access: where || !project.folder ? null : access.folderView(project.folder, homes.sayLocal),
     waitingOn, flags,
-    line: words.line, headline: words.headline, quick: words.quick, question: words.question, dialog: words.dialog || null, draft: words.draft || null,
+    line: awayLine || words.line, headline: awayLine || words.headline, quick: words.quick, question: words.question, dialog: words.dialog || null, draft: words.draft || null,
     brief: brief ? { path: homes.sayFolder(brief.path, where), file: brief.path, draft: brief.draft, status: brief.status, goal: brief.goal, doneMeans: brief.doneMeans, kind: brief.kind, stage: brief.stage, plan: brief.plan, next: brief.next, nextParts: nextParts(brief.next), notes: brief.notes, pictures: brief.pictures, gallery: pictures.galleryList(brief.pictures), parked: brief.parked, rules: brief.rules, ship: brief.ship, waitingOn: brief.waitingOn } : null,
     briefExpected: registry.briefPath(project) ? homes.sayFolder(registry.briefPath(project), where) : null,
     plans: project.unowned ? [] : plansFor(project, reg.projects, now),
@@ -3631,9 +3640,15 @@ function awayRows(desk, cpView, fullRead) {
   for (const c of cpView || []) if (c.machine) c.machineKind = machines.kindOf(c.machine);
   for (const b of awaywork.note(desk.sessions)) {
     const sent = awaywork.queued(b.key).length;
+    // Updates' line on every client (things from elsewhere): kept 10 minutes, each once by its id.
+    awayBacks.push({ id: `${b.key}@${b.since || ''}`, key: b.key, machine: b.machine, project: b.project, projectName: b.projectName, since: b.since, at: new Date().toISOString(), sent });
+    if (!b.waited) { console.log(`desk: ${b.machine} is back for ${b.key}`); continue; }
     console.log(`desk: ${b.machine} is back for ${b.key}, the person waited for it`);
     try { alerts.machineBackAlert({ machine: b.machine, projectId: b.project, projectName: b.projectName, sent, boardUrl: boardUrl() }); } catch (e) { console.error('alerts:', e.message); }
   }
+  while (awayBacks.length && Date.now() - Date.parse(awayBacks[0].at) > 600000) awayBacks.shift();
+  // Machines back in the last 10 minutes, for Updates (docs/REMOTE.md, F4): { id, key, machine, projectName, at, sent }.
+  desk.backs = awayBacks.slice(-20);
   const rows = new Map(desk.sessions.map((r) => [r.key, r]));
   if (fullRead) {
     // A machine away, or back less than two minutes ago (its panes listed again a moment after it connects): kept.
@@ -3642,6 +3657,8 @@ function awayRows(desk, cpView, fullRead) {
   }
   if (awaywork.queuedKeys().some((k) => rows.has(k) && !rows.get(k).away)) void awayFlush();
 }
+
+const awayBacks = [];
 
 // The words that waited for a machine, sent once it is back: one at a time per session, oldest first, as the
 // person's own (typed through sendMessage as a reply is). Not sent (its prompt holds the person's own words, a
@@ -3658,7 +3675,14 @@ async function awayFlush() {
       const held = awayHeld.get(key);
       if (held && Date.now() < held.until) continue;
       for (let x = awaywork.first(key); x; x = awaywork.first(key)) {
-        const res = await sendMessage({ projectId: r.project, surfaceId: r.surfaceId, text: x.text, paths: [], choice: null, by: x.by || 'desk' });
+        // Its files held here go there first, under the names they get there.
+        let sendPaths = x.paths || [];
+        if (sendPaths.length) {
+          const ph = await putHeld(findProject(r.project), sendPaths);
+          if (!ph.ok) { awayHeld.set(key, { until: Date.now() + 15000, why: ph.error }); console.log(`desk: a file that waited for ${r.machine} not sent yet: ${ph.error}`); break; }
+          sendPaths = ph.paths;
+        }
+        const res = await sendMessage({ projectId: r.project, surfaceId: r.surfaceId, text: x.text, paths: sendPaths, choice: null, by: x.by || 'desk' });
         if (!res.ok) {
           awayHeld.set(key, { until: Date.now() + 15000, why: res.error || 'Not sent.' });
           console.log(`desk: a message that waited for ${r.machine} not sent to ${r.surfaceId} yet: ${res.error}`);
@@ -3680,7 +3704,14 @@ async function awayFlush() {
 function awayChat(key, machine) {
   const r = (snapshot.desk && snapshot.desk.sessions || []).find((x) => x.key === key);
   const held = awayHeld.get(key);
-  return { machineKind: machines.kindOf(machine), away: (r && r.away) || null, waiting: awaywork.queued(key).map((x, i) => (i === 0 && held ? { ...x, why: held.why } : x)) };
+  const fileOf = (p) => {
+    const local = places.localPath(machine, p);
+    let size = null;
+    try { size = fs.statSync(local).size; } catch { /* gone */ }
+    const type = madefiles.serveType(p);
+    return { name: path.posix.basename(p), path: p, size, type, picture: madefiles.isPicture(madefiles.typeOf(p)), url: `/api/desk/file?key=${encodeURIComponent(key)}&path=${encodeURIComponent(p)}` };
+  };
+  return { machineKind: machines.kindOf(machine), away: (r && r.away) || null, waiting: awaywork.queued(key).map((x, i) => ({ text: x.text, at: x.at, files: (x.paths || []).map(fileOf), ...(i === 0 && held ? { why: held.why } : {}) })) };
 }
 
 // Wait (an alert when its machine is back) and Try again now (the hub dials that machine at once, or pings a
@@ -4497,6 +4528,51 @@ async function sendToInbox(project, name, buf) {
     if (r.ok || !/is there already/.test(r.error || '')) return r;
   }
   return { ok: false, status: 409, error: 'Too many files of that name there already.' };
+}
+
+// A file the person adds for a session whose machine is away (docs/REMOTE.md, F4): held in the hub's copy of that
+// folder's .inbox (the mirror), marked held, at the path it will have there; sent with file.put once the machine is
+// back, before the words it goes with (putHeld). A name taken by a file sent or held before gets -2, -3.
+function holdForInbox(project, name, buf) {
+  if (!project.folder || !path.posix.isAbsolute(project.folder)) return { ok: false, status: 409, error: `${project.name} has no folder on ${project.machine}.` };
+  if (!buf.length) return { ok: false, status: 400, error: 'The file is empty.' };
+  if (buf.length > 32 * 1024 * 1024) return { ok: false, status: 413, error: 'At most 32 MB goes to another machine at once.' };
+  const base = safeName(name);
+  const ext = path.extname(base);
+  const stem = base.slice(0, base.length - ext.length);
+  for (let k = 1; k <= 20; k++) {
+    const remote = path.posix.join(project.folder, '.inbox', k === 1 ? base : `${stem}-${k}${ext}`);
+    const local = places.localPath(project.machine, remote);
+    if (!local) return { ok: false, status: 400, error: 'Not a folder Ravenry can send to.' };
+    if (fs.existsSync(local)) continue;
+    fs.mkdirSync(path.dirname(local), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(local, buf, { mode: 0o600 });
+    fs.writeFileSync(local + '.held', new Date().toISOString(), { mode: 0o600 });
+    console.log(`inbox: a file held for ${project.machine}, away (${buf.length} bytes)`);
+    return { ok: true, path: remote, held: true };
+  }
+  return { ok: false, status: 409, error: 'Too many files of that name there already.' };
+}
+// The hub's copy of a file held for a machine (its local path), or null when it is not held.
+function heldOf(machine, remote) {
+  const local = places.localPath(machine, remote);
+  return local && fs.existsSync(local + '.held') && fs.existsSync(local) ? local : null;
+}
+// The files held for a project's machine, sent there now (file.put, create only): the paths as they are there, in
+// order; { ok: false, error } when one did not go (it stays held).
+async function putHeld(project, paths) {
+  const out = [];
+  for (const p of paths || []) {
+    const local = project.machine ? heldOf(project.machine, p) : null;
+    if (!local) { out.push(p); continue; }
+    const r = await sendToInbox(project, path.posix.basename(p), fs.readFileSync(local));
+    if (!r.ok) return { ok: false, error: r.error };
+    fs.rmSync(local + '.held', { force: true });
+    if (r.path !== p) fs.rmSync(local, { force: true });
+    console.log(`inbox: a held file sent to ${project.machine}`);
+    out.push(r.path);
+  }
+  return { ok: true, paths: out };
 }
 
 // ------------------------------------------------------------ http
@@ -6158,12 +6234,18 @@ async function deskWrite(req, res, p) {
     // A pick or a file goes only to a machine that answers.
     const awayRow = s.machine && s.away && s.away.how ? (snapshot.desk && snapshot.desk.sessions || []).find((x) => x.project === snapP.id && x.surfaceId === s.surfaceId) : null;
     if (awayRow && awayRow.away) {
-      if (choice != null || paths.paths.length) return sendJson(res, 409, { error: `${s.machine} is ${awayRow.away.how === 'asleep' ? 'asleep' : 'not answering'}; answer once it is back.` });
+      if (choice != null) return sendJson(res, 409, { error: `${s.machine} is ${awayRow.away.how === 'asleep' ? 'asleep' : 'not answering'}; answer once it is back.` });
       let q;
-      try { q = awaywork.queue(awayRow.key, { text, by, machine: s.machine }); } catch (e) { return sendJson(res, e.status || 409, { error: e.message }); }
+      try { q = awaywork.queue(awayRow.key, { text, paths: paths.paths, by, machine: s.machine }); } catch (e) { return sendJson(res, e.status || 409, { error: e.message }); }
       console.log(`desk: a reply for ${s.surfaceId} of ${snapP.name} waits for ${s.machine} (${by})`);
       wantTick = true; setTimeout(tick, 30);
       return sendJson(res, 200, { ok: true, queued: true, delivered: 'waits', at: q.at, machine: s.machine });
+    }
+    // Files held while its machine was away go there first (putHeld).
+    if (paths.paths.length && s.machine) {
+      const ph = await putHeld(findProject(snapP.id), paths.paths);
+      if (!ph.ok) return sendJson(res, 502, { error: ph.error });
+      paths.paths = ph.paths;
     }
     const r = await sendMessage({ projectId: snapP.id, surfaceId: s.surfaceId, text, paths: paths.paths, choice, by });
     // Not sent: why, and when the person's own half-typed words were the cause, those words (the chat offers to clear them).
@@ -6289,9 +6371,19 @@ function placeOfSession(b) {
 // "cd there in a new tab" in Trace's files column (docs/REMOTE.md, the files picture A): a shell in a new pane on the
 // machine a session runs on, in the folder of one of its files (its own folder, its project's, or one inside them).
 //   POST /api/desk/shell  { key, folder }  ->  { ok, surfaceId, pane, machine, folder }
+//   POST /api/desk/shell  { surfaceId, text }: a line typed into a shell opened so (the phone's Live screen box)
+const deskShells = new Map(); // surfaceId -> { key, machine, folder }
 async function deskShell(req, res) {
   let body;
   try { body = await jsonBody(req, 1e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  if (body && body.surfaceId != null) {
+    const sh = deskShells.get(String(body.surfaceId));
+    if (!sh) return sendJson(res, 404, { error: 'That is not a shell opened from a session\'s files.' });
+    const text = String(body.text == null ? '' : body.text).replace(/[\r\n]+/g, ' ').slice(0, 4000);
+    const r = await typeLine(String(body.surfaceId).slice('ravenry:'.length), text, req.mcPhone ? 'phone' : 'desk');
+    if (!r.ok) return sendJson(res, 502, { error: r.err || `${sh.machine} did not take it.` });
+    return sendJson(res, 200, { ok: true });
+  }
   const key = String((body && body.key) || '');
   const b = key ? boardTabs.find((x) => sidebar.sessionKey(x.project.id, x.s) === key) : null;
   if (!b) return sendJson(res, 404, { error: 'No such session on the board.' });
@@ -6303,6 +6395,7 @@ async function deskShell(req, res) {
   const r = await rdOpenTab({ machine: pl.machine, cwd: folder, label: path.posix.basename(folder) || pl.machine });
   if (!r.ok) return sendJson(res, 502, { error: r.err || `${pl.machine} did not open a tab.` });
   console.log(`desk: a shell opened on ${pl.machine} in a folder of ${key}'s work`);
+  deskShells.set(r.surfaceId, { key, machine: pl.machine, folder });
   return sendJson(res, 200, { ok: true, surfaceId: r.surfaceId, pane: r.pane && r.pane.id, machine: pl.machine, folder });
 }
 
@@ -6383,7 +6476,7 @@ async function traceFiles(b, page) {
   const kept = inboxThere ? places.localPath(pl.machine, inboxThere) : null;
   if (kept) {
     let names = [];
-    try { names = fs.readdirSync(kept).filter((n) => !n.startsWith('.') && !n.endsWith('.stamp')); } catch { /* none sent */ }
+    try { names = fs.readdirSync(kept).filter((n) => !n.startsWith('.') && !n.endsWith('.stamp') && !n.endsWith('.held')); } catch { /* none sent */ }
     for (const n of names) { let at = null; try { at = fs.statSync(path.join(kept, n)).mtime.toISOString(); } catch { /* gone */ } add(path.posix.join(inboxThere, n), { state: 'yours', at }); }
   }
   const list = [...seen.entries()].sort((a, b2) => (Date.parse(b2[1].at || '') || 0) - (Date.parse(a[1].at || '') || 0)).slice(0, 60);
@@ -6405,7 +6498,9 @@ async function deskFile(req, res, url) {
   const p = path.posix.normalize(String(url.searchParams.get('path') || ''));
   if (!pl.machine) return sendJson(res, 404, { error: 'Its files are on this Mac: open them in Finder.' });
   if (!path.posix.isAbsolute(p) || !pl.roots.some((r) => p.startsWith(r.replace(/\/+$/, '') + '/'))) return sendJson(res, 403, { error: 'Only a file in its folder is served.' });
-  const got = await places.fetchFile(pl.machine, p);
+  // A file the person added while its machine was away: held here until it goes (heldOf), served from here.
+  const held = heldOf(pl.machine, p);
+  const got = held ? { ok: true, local: held, size: fs.statSync(held).size } : await places.fetchFile(pl.machine, p);
   if (!got.ok) return sendJson(res, got.status || 502, { error: got.error });
   const type = madefiles.serveType(p);
   const download = url.searchParams.get('download') === '1' || !madefiles.servesInline(type);
@@ -7252,7 +7347,8 @@ async function handleRequest(req, res) {
         let body = null;
         try { body = JSON.parse((await readBody(req, 1e4)).toString('utf8') || '{}'); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
         const proj = snapshot.projects.find((x) => x.id === body.projectId);
-        const s = proj && proj.sessions.find((x) => x.surfaceId === body.surfaceId);
+        // A shell opened from a session's files (POST /api/desk/shell): keys go there too.
+        const s = (proj && proj.sessions.find((x) => x.surfaceId === body.surfaceId)) || (deskShells.has(String(body.surfaceId)) ? { surfaceId: String(body.surfaceId) } : null);
         if (!s) return sendJson(res, 404, { error: 'That session is not on the board.' });
         if (term.kindOf(s.surfaceId) !== 'ravenry') return sendJson(res, 409, { error: 'Keys go only to a session in a Ravenry pane.' });
         const r = await barKeys(s.surfaceId, body.keys, req.mcPhone ? 'phone' : 'composer');
@@ -7274,8 +7370,10 @@ async function handleRequest(req, res) {
         // A project on another machine: the file goes to its folder's .inbox there,
         // where its sessions can open it (docs/REMOTE.md), never this Mac's disk.
         if (project.machine) {
-          const r = await sendToInbox(project, decodeURIComponent(req.headers['x-filename'] || 'file'), buf);
-          return r.ok ? sendJson(res, 200, { ok: true, path: r.path, short: homes.sayFolder(r.path, project.machine), machine: project.machine }) : sendJson(res, r.status || 502, { error: r.error, machine: project.machine });
+          // Its machine away (docs/REMOTE.md, F4): held here, and sent there with the words that wait for it.
+          const away = machineAway(project.machine);
+          const r = away ? holdForInbox(project, decodeURIComponent(req.headers['x-filename'] || 'file'), buf) : await sendToInbox(project, decodeURIComponent(req.headers['x-filename'] || 'file'), buf);
+          return r.ok ? sendJson(res, 200, { ok: true, path: r.path, short: homes.sayFolder(r.path, project.machine), machine: project.machine, ...(r.held ? { held: true } : {}) }) : sendJson(res, r.status || 502, { error: r.error, machine: project.machine });
         }
         const file = saveToInbox(project, decodeURIComponent(req.headers['x-filename'] || 'file'), buf);
         return sendJson(res, 200, { ok: true, path: file, short: short(file) });

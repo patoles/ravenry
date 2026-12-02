@@ -30,6 +30,8 @@
 //                                          // label: the word before it ("Wants to run:")
 //           group,                         // its dot's colour
 //           machine: string | null,
+//           away: { how: 'asleep' | 'silent', since } | null,  // its machine away
+//                                          // (docs/REMOTE.md, F4): said in place of working
 //           program: { state, progress } | null,  // a plain program (SESS-056):
 //                                          // state 'working' | 'blocked' | 'done' | 'failed',
 //                                          // progress 0 to 100 or null; its row says
@@ -193,6 +195,8 @@ function row(p, s, threshold, mark) {
     mark,
     group: g,
     machine: machineOf(p, s),
+    // Its machine asleep or not answering (docs/REMOTE.md, F4): its dot and words say so, in its section.
+    away: s.away && s.away.how ? { how: s.away.how, since: s.away.since || null } : null,
     program: null,
   };
 }

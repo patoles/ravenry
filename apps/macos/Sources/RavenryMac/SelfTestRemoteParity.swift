@@ -125,6 +125,20 @@ extension SelfTestBoard {
         awayRound(x.key)
     }
 
+    /// The project of a Desk key ("<project>/<surface>").
+    private func x0Project(_ key: String) -> String { String(key.split(separator: "/").first ?? "") }
+
+    /// A small PNG made here (`w` x `h` pixels, an orange gradient).
+    static func tinyPng(_ w: Int, _ h: Int) -> Data {
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let g = NSGraphicsContext(bitmapImageRep: rep) else { return Data() }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = g
+        NSGradient(starting: NSColor(calibratedRed: 1, green: 0.6, blue: 0.1, alpha: 1), ending: NSColor(calibratedRed: 0.75, green: 0.2, blue: 0.1, alpha: 1))?.draw(in: NSRect(x: 0, y: 0, width: w, height: h), angle: 0)
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:]) ?? Data()
+    }
+
     /// testbox's own ravenry command line, with its environment (never this Mac's daemon).
     private func runThere(_ args: [String]) -> String {
         let p = Process()
@@ -177,7 +191,23 @@ extension SelfTestBoard {
         rp("rp_away_row_actions", wait1?.title == t("desk.awayWaitAsleep") && retry1?.title == t("desk.awayRetry") && wait1?.window != nil,
            "\(wait1?.title ?? "none") | \(retry1?.title ?? "none")")
         rp("rp_away_no_phase3_controls", !findLabel(d.main) { $0 == "Move here" || $0.hasPrefix("Keep it awake") })
+        // Every place that says its state says it the same way: the sidebar's project row, the Working chip (it is not
+        // counted as working), Trace's bar, the project page.
+        let pid = x0Project(key)
+        rp("rp_away_sidebar_says_asleep", wait(10) { d.rows["project:\(pid)"].map { self.findLabel($0) { $0 == t("desk.awayAsleepShort") } } == true },
+           d.rows["project:\(pid)"].map { textFields($0).map(\.stringValue).joined(separator: " | ") } ?? "no row")
+        let away = hub.state?.deskCounts["away"] ?? 0, working = hub.state?.deskCount("work", nil) ?? -1
+        rp("rp_away_not_counted_working", away == 1 && (working == 0 || findLabel(d) { $0 == t("desk.nWorking", ["n": "\(working)"]) }), "away \(away) working \(working)")
+        rp("rp_away_trace_bar", findLabel(d.traceBar) { $0.contains(t("desk.nAway", ["n": "1"])) }, textFields(d.traceBar).map(\.stringValue).joined(separator: " | "))
         deskShot("rp-5-away-row.png")
+        d.show(project: pid)
+        rp("rp_away_project_page", wait(10) { self.findLabel(d.main) { $0.contains(t("desk.awayAsleepVerb", ["machine": "testbox"])) && $0.contains("hero-v3@2x") } },
+           textFields(d.main).map(\.stringValue).filter { $0.contains("testbox") || $0.contains("hero") }.prefix(6).joined(separator: " | "))
+        rp("rp_away_project_head", findLabel(d.main) { $0 == DK.awayHead(a) } && !findLabel(d.main) { $0 == t("pp.nothingMoves") })
+        settle(0.5)
+        deskShot("rp-5b-away-project.png")
+        d.show(project: nil)
+        settle(0.5)
 
         // Its panel on Chat: the head says it, the chat ends with the state; words said now wait for testbox.
         d.openChat(key)
@@ -192,6 +222,22 @@ extension SelfTestBoard {
         c.sent(say)
         d.chatSay(x, ["text": say], key: "say:\(key)", in: c, done: nil)
         rp("rp_away_words_wait", wait(10) { c.waitRows.count == 1 && (hub.state?.deskSession(key)?.away?.queued ?? 0) == 1 }, "\(c.waitRows.count) rows, \(c.log.suffix(3))")
+        // A picture added now: held in the hub, shown with its words at the chat's end, sent with them once it is back.
+        let png = SelfTestBoard.tinyPng(48, 30)
+        d.attach(x, [("button-left.png", { png })])
+        _ = wait(10) { !(DeskAttach.picks[key] ?? []).contains { $0.saving } }
+        d.sayTo(x, key: "say:\(key)", "Like this one")
+        rp("rp_away_picture_waits", wait(10) { c.waitRows.count == 2 && c.thumbs["waits#1:0"]?.image != nil }, "\(c.waitRows.count) rows \(c.thumbs.keys.filter { $0.hasPrefix("waits") }) \(d.log.suffix(4))")
+        // Drawn from the hub's held copy once the hub has it (this Mac's own copy only a moment before).
+        // Its shape the picture's (48 x 30), at whatever scale the hub's copy was decoded.
+        let heldShape = { () -> Bool in
+            guard let r = c.thumbs["waits#1:0"]?.image?.representations.first else { return false }
+            let w: Int = r.pixelsWide, h: Int = r.pixelsHigh
+            return w > 0 && w * 30 == h * 48
+        }
+        let heldLoaded = { () -> Bool in c.log.contains { (l: String) -> Bool in l.hasPrefix("loaded /api/desk/file") && l.contains("button-left.png") } }
+        rp("rp_away_picture_from_the_hub", wait(10) { c.waiting.count == 2 && heldLoaded() && heldShape() },
+           "\(c.waiting.count) \(c.log.filter { $0.contains("button-left") }.suffix(3)) \(c.thumbs["waits#1:0"]?.image?.representations.first?.pixelsWide ?? -1)")
         // Wait, pressed in its chat: kept by the hub, the button says so.
         if let b = c.awayButtons["wait"] { pressDesk(b) }
         rp("rp_away_wait_kept", wait(10) { row()?.away?.waiting == true && c.awayButtons["wait"]?.title == t("desk.awayWaiting") }, "\(row()?.away?.waiting ?? false) \(c.awayButtons["wait"]?.title ?? "-")")
@@ -207,7 +253,13 @@ extension SelfTestBoard {
         if let b = c.awayButtons["retry"] { pressDesk(b) }
         rp("rp_away_back", wait(25) { row() != nil && row()?.away == nil }, "\(row()?.raw["away"] ?? "none")")
         rp("rp_away_words_went", wait(15) { ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").contains("\"submitted\":\"\(say)\"") })
+        rp("rp_away_picture_went", wait(15) { ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").contains("Like this one") && ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").contains(".inbox/button-left.png") })
         rp("rp_away_chat_back", wait(10) { c.awayCard == nil && c.waitRows.isEmpty }, "\(c.awayCard != nil) \(c.waitRows.count)")
+        // Updates: testbox is back, once, with Show.
+        rp("rp_back_in_updates", wait(10) { Notices.shared.lines.filter { $0.kind == .elsewhere && $0.text.hasPrefix(t("desk.awayBackLineSent", ["machine": "testbox", "project": "far-garden"])) }.count == 1 },
+           Notices.shared.lines.prefix(4).map(\.text).joined(separator: " | "))
+        rp("rp_back_sidebar_working", wait(10) { d.rows["project:\(pid)"].map { self.findLabel($0) { $0 == t("desk.working") } } == true },
+           d.rows["project:\(pid)"].map { textFields($0).map(\.stringValue).joined(separator: " | ") } ?? "no row")
         deskShot("rp-7-back.png")
     }
 }

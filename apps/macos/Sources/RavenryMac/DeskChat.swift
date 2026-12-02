@@ -208,7 +208,13 @@ final class DeskChat: NSObject {
                     if self.again { self.again = false; self.refresh() }
                     return
                 }
-                if before == nil { newest = j["next"] as? String; self.next = newest }
+                if before == nil {
+                    newest = j["next"] as? String; self.next = newest
+                    // Its machine, and while it is away the state and the words that wait (docs/REMOTE.md): a read
+                    // again says them as the first read does (they came only with the first read and what is new).
+                    if let m = j["machine"] as? String, !m.isEmpty { self.machine = m }
+                    self.takeAway(j)
+                }
                 acc = its + acc
                 let b = j["before"] as? String
                 if let s = j["began"] as? String { self.began = s }
@@ -369,7 +375,7 @@ final class DeskChat: NSObject {
         let sigObj: [String: Any] = ["i": items, "p": pending.map { "\($0.text)|\($0.at.timeIntervalSince1970)|\($0.files.count)" }, "o": openSteps.sorted(), "s": reachedStart, "l": olderLoading,
                                      "e": error ?? "", "b": began ?? "", "w": width, "ld": loaded,
                                      "aw": away.map { "\($0.machine)|\($0.asleep)|\($0.since ?? "")|\($0.lastNow ?? "")|\($0.waiting)|\(awayWorking)|\(awayBusy)" } ?? "",
-                                     "ws": waitingAll.map { "\($0.text)|\($0.why ?? "")" }]
+                                     "ws": waitingAll.map { "\($0.text)|\($0.why ?? "")|\($0.files.count)" }]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard force || sig != signature else { return }
         signature = sig
@@ -465,7 +471,7 @@ final class DeskChat: NSObject {
             // Its machine away (docs/REMOTE.md, F4): the chat ends with that state, then his words that wait for it.
             awayCard = nil; awayButtons = [:]; waitRows = []
             if let a = away { add("away", awayRow(a)) }
-            for (n, w) in waitingAll.enumerated() { let r = waitRow(w.text, why: w.why); waitRows.append(r); add("waits#\(n)", r) }
+            for (n, w) in waitingAll.enumerated() { let r = waitRow(w.text, why: w.why, files: w.files, id: "waits#\(n)"); waitRows.append(r); add("waits#\(n)", r) }
             // Its live step (or Thinking, from Send until its step or its reply comes); none while its machine is away.
             if away == nil, let live = items.last(where: { ($0["kind"] as? String) == "live" }) ?? thinkingItem, !reuse("live", live) { add("live", liveRow(live)) }
         }
@@ -723,10 +729,10 @@ final class DeskChat: NSObject {
     }
 
     /// His words that wait for its machine: the hub's, then those it took a moment ago and the page has not yet.
-    var waitingAll: [(text: String, at: String?, why: String?)] {
-        let kept = waiting.map { (text: $0["text"] as? String ?? "", at: $0["at"] as? String, why: $0["why"] as? String) }
+    var waitingAll: [(text: String, at: String?, why: String?, files: [[String: Any]])] {
+        let kept = waiting.map { (text: $0["text"] as? String ?? "", at: $0["at"] as? String, why: $0["why"] as? String, files: $0["files"] as? [[String: Any]] ?? []) }
         let just = pending.filter { p in marks[p.at]?.state == .waits && !kept.contains { DeskChat.sameWords($0.text) == DeskChat.sameWords(p.text) } }
-            .map { (text: $0.text, at: Optional(ISO8601DateFormatter().string(from: $0.at)), why: Optional<String>.none) }
+            .map { (text: $0.text, at: Optional(ISO8601DateFormatter().string(from: $0.at)), why: Optional<String>.none, files: $0.files) }
         return kept + just
     }
 
@@ -832,9 +838,27 @@ final class DeskChat: NSObject {
 
     /// His words that wait for its machine, at the chat's end: "Waits for studio Mac, goes when it is back" (or why it was
     /// not sent yet) over his bubble, ringed in his colour.
-    private func waitRow(_ text: String, why: String?) -> NSView {
+    private func waitRow(_ text: String, why: String?, files: [[String: Any]] = [], id: String = "waits") -> NSView {
         let line = hstack([spring(), Icon("clock", "tx3", size: 11), DK.small(why.map { t("desk.awayNotYet", ["why": $0]) } ?? t("desk.awayWaits", ["machine": away?.machine ?? machine ?? ""]), "tx3", 11.5)], spacing: 5)
-        let b = bubble(DeskChat.loose([para(text, "tx", 13.5, maxW: youMax - 26)], spacing: 0), his: true)
+        // The pictures held with them (the hub's copy, or this Mac's own a moment before the hub has them); any other
+        // file its name.
+        var inside: [NSView?] = []
+        for (n, f) in files.enumerated() {
+            let name = f["name"] as? String ?? ""
+            let local = f["local"] as? NSImage
+            let url = f["url"] as? String
+            if local != nil || (f["picture"] as? Bool == true && url != nil) {
+                let th = DeskThumb(height: 120, maxWidth: max(60, youMax - 26), ring: "sep", ringWidth: 1)
+                th.setAccessibilityLabel(t("desk.chatPicture", ["name": name]))
+                thumbs["\(id):\(n)"] = th
+                if let img = local { th.image = img } else if let u = url { load(th, u) }
+                inside.append(th)
+            } else {
+                inside.append(hstack([DeskMark("doc", "tx2", size: 14), DK.small(name, "tx", 12.5)], spacing: 6))
+            }
+        }
+        if !text.isEmpty { inside.append(para(text, "tx", 13.5, maxW: youMax - 26)) }
+        let b = bubble(DeskChat.loose(inside, spacing: 7), his: true)
         b.ring = "you"; b.ringWidth = 1
         b.rawFill = Design.color("you").withAlphaComponent(0.1)
         b.setContentHuggingPriority(.required, for: .horizontal)

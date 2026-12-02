@@ -1770,7 +1770,12 @@ final class DeskView: Box {
                 // Its calls as Your calls shows them (the board's rows are sessions, not calls).
                 let k = shownCalls(st, pid)
                 return k > 0 ? (t(k == 1 ? "desk.oneCall" : "desk.nCalls", ["n": "\(k)"]), "you", 0, nil) : ("", "tx3", 6, nil)
-            case "work": return (n > 1 ? t("desk.nWorking", ["n": "\(n)"]) : t("desk.working"), "work", 1, nil)
+            case "work":
+                // At work only on a machine that is away (docs/REMOTE.md, F4): asleep or no answer, in that state's colour.
+                if let a = x["away"] as? [String: Any], let how = a["how"] as? String {
+                    return (t(how == "asleep" ? "desk.awayAsleepShort" : "desk.awaySilentShort"), how == "asleep" ? "wait" : "bad", 1, nil)
+                }
+                return (n > 1 ? t("desk.nWorking", ["n": "\(n)"]) : t("desk.working"), "work", 1, nil)
             case "wait": return (t("desk.waitingOnOthersShort"), "wait", 2, nil)
             case "idle":
                 if ready { return (t("desk.readyToAccept").lowercased(), "ok", 5, since) }
@@ -3853,12 +3858,14 @@ final class DeskView: Box {
             words = parts.joined(separator: " · ")
         } else {
             let live = st.projects.flatMap(\.sessions).filter { $0.state != "handed" && $0.program == nil }
-            let working = live.filter { $0.state == "working" }.count
+            let working = live.filter { $0.state == "working" && !$0.isAway }.count
+            // Its machine away (docs/REMOTE.md, F4): counted as away, never as working.
+            let away = live.filter { $0.state == "working" && $0.isAway }.count
             let projects = Set(st.projects.filter { p in p.sessions.contains { $0.state != "handed" } }.map(\.id)).count
             // The terminal's tabs (shells, pinned sessions, splits): counted here, all of them behind Trace (the sweep's
             // notes, 2026-12-01: they showed nowhere on the Desk).
             let tabs = terminalTabs()
-            words = [t("desk.nWorking", ["n": "\(working)"]), t(live.count == 1 ? "desk.oneSession" : "desk.nSessions", ["n": "\(live.count)"]), t(projects == 1 ? "desk.oneProject" : "desk.nProjects", ["n": "\(projects)"]),
+            words = [t("desk.nWorking", ["n": "\(working)"]), away > 0 ? t("desk.nAway", ["n": "\(away)"]) : nil, t(live.count == 1 ? "desk.oneSession" : "desk.nSessions", ["n": "\(live.count)"]), t(projects == 1 ? "desk.oneProject" : "desk.nProjects", ["n": "\(projects)"]),
                      tabs > 0 ? t(tabs == 1 ? "desk.oneTab" : "desk.nTabs", ["n": "\(tabs)"]) : nil].compactMap { $0 }.joined(separator: " · ")
         }
         let h = hstack([Icon("shell", "tx2", size: 17), label(t("desk.trace"), Fonts.pt(14, .semibold)), yields(label(words, Fonts.pt(13.5), "tx2")),

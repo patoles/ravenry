@@ -2023,6 +2023,17 @@ final class Board: NSObject {
         sidebar.machinesDot = machines.attention(in: st)
         // MACH-008: an older or unreachable ravenryd said once, with Update it (none while Machines is in front).
         for said in machinesSaid.newly(in: st?.raw["machines"] as? [[String: Any]]) where page != "side.machines" { fromElsewhere(said, acts: [(t("mach.updateIt"), { [weak self] in self?.openMachines() })], key: "machine:\(said)", mark: "tx3") }
+        // A machine back that work of the Desk waited on (docs/REMOTE.md, F4): its line in Updates, once, Show opening
+        // its chat (the hub keeps each 10 minutes, `desk.backs`).
+        for b in (st?.raw["desk"] as? [String: Any])?["backs"] as? [[String: Any]] ?? [] {
+            guard let id = b["id"] as? String, !Board.backsSaid.contains(id), let key = b["key"] as? String else { continue }
+            Board.backsSaid.insert(id)
+            // One that came back before this window first heard of it is not news.
+            if !Board.backsPrimed { continue }
+            let words = t((b["sent"] as? NSNumber)?.intValue ?? 0 > 0 ? "desk.awayBackLineSent" : "desk.awayBackLine", ["machine": b["machine"] as? String ?? "", "project": b["projectName"] as? String ?? ""])
+            fromElsewhere(words, acts: [(t("dec.show"), { [weak self] in self?.showDesk(why: "back"); self?.desk.openChat(key) })], key: "back:\(id)", mark: "ok")
+        }
+        if st != nil { Board.backsPrimed = true }
         var on = Set<String>()
         if phoneCard.isOpen { on.insert("side.phone") }
         if case .page(let k, _) = front, k == "side.learn" || k == "side.machines" { on.insert(k) }
@@ -2194,4 +2205,10 @@ final class Board: NSObject {
         if case .tab = front { return "tab:\(ws.active?.id ?? "")" }
         return "\(front)"
     }
+}
+
+extension Board {
+    /// The machines back already said in Updates (by the hub's id), and whether the first state was seen.
+    static var backsSaid = Set<String>()
+    static var backsPrimed = false
 }

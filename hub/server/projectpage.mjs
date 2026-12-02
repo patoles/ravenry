@@ -139,15 +139,20 @@ export function view(state, id, { now = Date.now(), read } = {}) {
   const workOf = new Map();
   for (const w of works) for (const x of w.sessions || []) if (x.mine) workOf.set(`${p.id}/${x.surfaceId}`, w.id);
   // Working first, then the ones asking, then at rest, the most recent first.
-  const rank = (s) => (s.state === 'working' ? 0 : s.state === 'you' || s.state === 'dialog' || s.state === 'question' ? 1 : 2);
+  const rank = (s) => (s.state === 'working' || s.state === 'away' ? 0 : s.state === 'you' || s.state === 'dialog' || s.state === 'question' ? 1 : 2);
+  const deskRows = new Map((((state.desk || {}).sessions) || []).map((r) => [r.key, r]));
   const rows = sessions.filter((s) => !s.program).map((s) => {
     const l = lineOf(s);
+    // Its machine asleep or not answering (docs/REMOTE.md, F4): said so, with what it was doing last (the Desk's row).
+    const dr = deskRows.get(`${p.id}/${s.surfaceId}`) || null;
+    const away = dr && dr.away ? dr.away : s.away && s.away.how ? { machine: s.away.machine, how: s.away.how, since: s.away.since || null } : null;
     const idle = rank(s) === 2 ? ago(s.since, now) : null;
     const nl = nowLine(s);
     return {
       key: `${p.id}/${s.surfaceId}`, name: s.topic || p.name, assistant: assistantName(s.assistant), model: s.modelName || s.modelShort || null,
-      state: s.state === 'working' ? 'working' : rank(s) === 1 ? 'you' : 'idle', idle: idle && idle !== 'now' ? idle : null,
-      at: clock(l.at), verb: l.verb, text: l.text, ...(l.bg ? { bg: l.bg } : {}), work: workOf.get(`${p.id}/${s.surfaceId}`) || null, since: s.since || null,
+      state: away ? 'away' : s.state === 'working' ? 'working' : rank(s) === 1 ? 'you' : 'idle', idle: idle && idle !== 'now' && !away ? idle : null,
+      ...(away ? { away } : {}),
+      at: clock(away ? away.since : l.at), verb: away ? '' : l.verb, text: away ? away.lastNow || l.text : l.text, ...(l.bg ? { bg: l.bg } : {}), work: workOf.get(`${p.id}/${s.surfaceId}`) || null, since: s.since || null,
       // The session as the Desk lists one (server/works.mjs deskView), for its chat beside the page: any session of the
       // project, a piece of work's too, opens there.
       desk: {
@@ -155,7 +160,8 @@ export function view(state, id, { now = Date.now(), read } = {}) {
         title: s.topic || p.name, state: s.state, group: s.state === 'working' ? 'moving' : rank(s) === 1 ? 'calls' : 'idle',
         question: one((s.words || {}).question) || null, now: nl.text || '', nowAt: s.state === 'working' ? nl.at || null : null, nowBg: s.state === 'working' ? nl.bg || null : null, since: s.since || null,
         model: s.modelName || s.modelShort ? { name: s.modelName || null, short: s.modelShort || null } : null,
-        work: workOf.get(`${p.id}/${s.surfaceId}`) || null, canStop: s.state === 'working' && String(s.surfaceId || '').startsWith('ravenry:'), cards: [],
+        work: workOf.get(`${p.id}/${s.surfaceId}`) || null, canStop: s.state === 'working' && !away && String(s.surfaceId || '').startsWith('ravenry:'), cards: [],
+        machine: s.machine || null, ...(dr && dr.machineKind ? { machineKind: dr.machineKind } : {}), away,
       },
     };
   }).sort((a, b) => (rank({ state: a.state === 'you' ? 'you' : a.state }) - rank({ state: b.state === 'you' ? 'you' : b.state })) || String(b.since || '').localeCompare(String(a.since || '')));

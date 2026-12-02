@@ -153,7 +153,7 @@ export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(),
   const checker = st.checker && (st.checker.on || checking.length) ? st.checker : null;
   // Sent back (docs/CHECKER.md step 5): a failed check back with its worker, one line each.
   const back = works.filter((w) => w.state === 'back');
-  return { calls: live, fresh, later, sent: done, ready, accepted, moving, waits, checking, checker, back, counts: { calls: live.length, accept: ready.length, moving: moving.length, waits: waits.length, checking: checking.length, back: back.length } };
+  return { calls: live, fresh, later, sent: done, ready, accepted, moving, waits, checking, checker, back, counts: { calls: live.length, accept: ready.length, moving: moving.length, working: moving.filter((x) => !(x.row && x.row.away)).length, waits: waits.length, checking: checking.length, back: back.length } };
 }
 
 /**
@@ -349,7 +349,7 @@ export function deskHtml(m, o) {
   const chip = (to, cls, dot, n, words) => (n > 0 ? `<button class="dk-chip ${cls}" data-dk-jump="${to}"><i style="background:var(${dot})"></i>${esc(words)}</button>` : '');
   const ck = m.checker ? chip('checking', 'ck', '--work', c.checking || 0, t('desk.nChecking', { n: c.checking || 0 })) : '';
   const bk = chip('back', 'bk', '--you', c.back || 0, t('desk.nBack', { n: c.back }));
-  const chips = `<div class="dk-sum" role="navigation" aria-label="${esc(t('desk.title'))}">${chip('calls', 'you', '--you', c.calls, n1(t, c.calls, 'desk.oneCall', 'desk.nCalls'))}${chip('accept', 'ok', '--ok', c.accept, t('pdesk.toAccept', { n: c.accept }))}${ck}${bk}${chip('moving', 'work', '--work', c.moving, t('pdesk.moving', { n: c.moving }))}${chip('waits', 'wait', '--wait', c.waits, t('pdesk.waits', { n: c.waits }))}</div>`;
+  const chips = `<div class="dk-sum" role="navigation" aria-label="${esc(t('desk.title'))}">${chip('calls', 'you', '--you', c.calls, n1(t, c.calls, 'desk.oneCall', 'desk.nCalls'))}${chip('accept', 'ok', '--ok', c.accept, t('pdesk.toAccept', { n: c.accept }))}${ck}${bk}${chip('moving', 'work', '--work', c.working ?? c.moving, t('pdesk.moving', { n: c.working ?? c.moving }))}${chip('waits', 'wait', '--wait', c.waits, t('pdesk.waits', { n: c.waits }))}</div>`;
   // Updates (the notifications picture A): last in the chips, once a count shows or something new came; with every
   // count at 0 and nothing new, the day's Activity is a link under "Nothing waits for you".
   const counted = chips.includes('dk-chip');
@@ -1009,7 +1009,9 @@ export function awayChatHtml(a, waiting, o) {
     out.push(`<div class="ch-away ${a.how}" role="status">${a.how === 'asleep' ? DI.moon : DI.unlinked}<div class="w"><p><b>${esc(head)}</b> ${esc(rest)}</p>${o.rowKey ? awayActs(o.rowKey, a, o) : ''}</div></div>`);
   }
   for (const w of waiting || []) {
-    out.push(`<div class="ch-me ch-waits"><div class="ch-wait-l">${DI.clock}${esc(w.why ? t('desk.awayNotYet', { why: w.why }) : t('desk.awayWaits', { machine: (a && a.machine) || o.machine || '' }))}</div><div class="bb">${esc(w.text)}</div></div>`);
+    // The pictures and files held with them, from the hub's copy (or this phone's, a moment before the hub has them).
+    const files = (w.files || []).map((f) => ({ ...f, src: f.src || (f.picture ? f.url : null), type: f.type || '' }));
+    out.push(`<div class="ch-me ch-waits"><div class="ch-wait-l">${DI.clock}${esc(w.why ? t('desk.awayNotYet', { why: w.why }) : t('desk.awayWaits', { machine: (a && a.machine) || o.machine || '' }))}</div><div class="bb">${sentFiles(files, () => '', t)}${esc(w.text || '')}</div></div>`);
   }
   return out.join('');
 }
@@ -1578,7 +1580,12 @@ export function traceFilesHtml(tr, o) {
   }).join('');
   // What it made first (a picture he sent is his own).
   const pic = tr.files.find((f) => f.picture && f.state !== 'yours') || tr.files.find((f) => f.picture);
-  return `<section class="tr-files"><div class="tf-hd"><b>${esc(t('desk.traceFiles'))}</b> ${esc(t('desk.traceFilesOn', { machine: tr.machine || '' }))}</div>${rows}${pic ? madeFileHtml(pic, t) : ''}</section>`;
+  // cd there in a new tab (the files picture A): a shell on that machine in the folder of the file shown (its first
+  // picture, else its first file), its Live screen opened from here.
+  const at = pic || tr.files[0];
+  const dir = at && at.path ? at.path.replace(/\/[^/]*$/, '') : null;
+  const cd = dir ? `<button class="dk-lk tf-cd" data-dk="trace-cd" data-dk-key="${esc(dir)}">${DI.trace}${esc(t('desk.traceCdThere'))}</button>` : '';
+  return `<section class="tr-files"><div class="tf-hd"><b>${esc(t('desk.traceFiles'))}</b> ${esc(t('desk.traceFilesOn', { machine: tr.machine || '' }))}</div>${rows}${pic ? madeFileHtml(pic, t) : ''}${cd ? `<div class="tf-ft">${cd}</div>` : ''}</section>`;
 }
 
 export function traceHtml(tr, o) {
@@ -1721,7 +1728,7 @@ function ppSession(x, o) {
   const who = [x.assistant, x.idle ? t('pp.idleFor', { time: x.idle }) : x.model].filter(Boolean).join(' · ');
   const vc = x.verb === 'Asks' ? 'you' : x.verb === 'Said' ? 'tx' : 'work';
   const [pid, sf] = [x.key.slice(0, x.key.indexOf('/')), x.key.slice(x.key.indexOf('/') + 1)];
-  return `<div class="pp-ses" data-pp-session="${esc(x.key)}"><button class="pp-ses-b" data-dk="chat" data-dk-key="s:${esc(x.key)}" aria-label="${esc(`${x.name}, ${who}`)}"><span class="l1"><span class="d ${x.state === 'working' ? 'work' : x.state === 'you' ? 'you' : 'idle'}"></span><span class="nm">${esc(x.name)}</span><span class="who">${esc(who)}</span></span><span class="ln">${x.at ? `<span class="at">${esc(x.at.slice(0, 5))}</span> ` : ''}${hasBg(x.bg) ? bgLineHtml(x.bg, x.text, x.key, o) : `${x.verb ? `<b class="${vc}">${esc(x.verb)}</b> ` : ''}${esc(x.text || '')}`}</span></button><span class="pp-acts"><button class="pp-term pp-chat" data-dk="chat" data-dk-key="s:${esc(x.key)}" aria-label="${esc(t('pp.chatOf', { name: x.name }))}">${DI.chat}${esc(t('pp.chat'))}</button><a class="pp-term" href="#/desk/live/${esc(pid)}/${esc(sf)}" aria-label="${esc(t('pp.terminalOf', { name: x.name }))}">${TERM}${esc(t('pp.terminal'))}</a></span>${hasBg(x.bg) ? bgListHtml(x.bg, x.key, o) : ''}</div>`;
+  return `<div class="pp-ses" data-pp-session="${esc(x.key)}"><button class="pp-ses-b" data-dk="chat" data-dk-key="s:${esc(x.key)}" aria-label="${esc(`${x.name}, ${who}`)}"><span class="l1"><span class="d ${x.state === 'away' && x.away ? x.away.how : x.state === 'working' ? 'work' : x.state === 'you' ? 'you' : 'idle'}"></span><span class="nm">${esc(x.name)}</span><span class="who">${esc(who)}</span></span><span class="ln">${x.at ? `<span class="at">${esc(x.at.slice(0, 5))}</span> ` : ''}${x.state === 'away' && x.away ? `<b class="${esc(x.away.how)}">${esc(t(x.away.how === 'asleep' ? 'desk.awayAsleepVerb' : 'desk.awaySilentVerb', { machine: x.away.machine || '' }))}</b> ${esc(x.text ? t('desk.awayLastSeen', { now: x.text }) : '')}` : hasBg(x.bg) ? bgLineHtml(x.bg, x.text, x.key, o) : `${x.verb ? `<b class="${vc}">${esc(x.verb)}</b> ` : ''}${esc(x.text || '')}`}</span></button><span class="pp-acts"><button class="pp-term pp-chat" data-dk="chat" data-dk-key="s:${esc(x.key)}" aria-label="${esc(t('pp.chatOf', { name: x.name }))}">${DI.chat}${esc(t('pp.chat'))}</button><a class="pp-term" href="#/desk/live/${esc(pid)}/${esc(sf)}" aria-label="${esc(t('pp.terminalOf', { name: x.name }))}">${TERM}${esc(t('pp.terminal'))}</a></span>${hasBg(x.bg) ? bgListHtml(x.bg, x.key, o) : ''}</div>`;
 }
 
 /** The page of the project `p` (the hub's), with its calls from the Desk's model `m`. */
@@ -1761,7 +1768,9 @@ export function projectStripHtml(snap, m, o) {
   for (const c of m.calls || []) if (c.project) n.set(c.project, (n.get(c.project) || 0) + 1);
   const you = ps.filter((p) => n.get(p.id)).sort((a, b) => n.get(b.id) - n.get(a.id) || a.name.localeCompare(b.name));
   const work = ps.filter((p) => !n.get(p.id) && p.state === 'work').sort((a, b) => a.name.localeCompare(b.name));
-  const chip = (p, k) => `<button class="dk-pj" data-dk="pp-open" data-dk-key="${esc(p.id)}" aria-label="${esc(k ? `${p.name}, ${k}` : p.name)}"><i class="${k ? 'you' : 'work'}"></i><span>${esc(p.name)}</span>${k ? `<b>${k}</b>` : ''}</button>`;
+  // At work only on a machine that is away (docs/REMOTE.md, F4): its dot in the state's colour, the state said.
+  const awayW = (p) => (p.away && p.away.how ? t(p.away.how === 'asleep' ? 'desk.awayAsleepShort' : 'desk.awaySilentShort') : '');
+  const chip = (p, k) => `<button class="dk-pj${!k && awayW(p) ? ` away ${p.away.how}` : ''}" data-dk="pp-open" data-dk-key="${esc(p.id)}" aria-label="${esc(k ? `${p.name}, ${k}` : awayW(p) ? `${p.name}, ${awayW(p)}` : p.name)}"><i class="${k ? 'you' : awayW(p) ? p.away.how : 'work'}"></i><span>${esc(p.name)}</span>${k ? `<b>${k}</b>` : awayW(p) ? `<em>${esc(awayW(p))}</em>` : ''}</button>`;
   return `<div class="dk-pjs-h"><span>${esc(t('nav.projects'))}</span><a class="dk-lk" href="#/projects" data-dk-all="1">${esc(t('nav.allN', { n: ps.length }))}${CHEV}</a></div><div class="dk-pjs" role="list">${you.map((p) => chip(p, n.get(p.id))).join('')}${work.map((p) => chip(p, 0)).join('')}</div>`;
 }
 

@@ -6,8 +6,10 @@
 //     says "Last seen: <it>" once the machine is gone;
 //   - Wait: the sessions whose machine the person waits for (an alert when
 //     it is back), until it is back;
-//   - the words the person sent meanwhile, in order, each sent once the
-//     machine is back ("Waits for devbox, goes when it is back").
+//   - the words the person sent meanwhile, in order, with the files added to
+//     them (held in the hub's copy of the .inbox there, index.mjs
+//     holdForInbox), each sent once the machine is back ("Waits for devbox,
+//     goes when it is back").
 // Waits and words are kept in <RAVENRY_HOME>/away-work.json (mode 0600): a
 // hub restarted while the machine sleeps still sends them. Nothing is sent
 // from here; the hub's tick does that (index.mjs, awayTick).
@@ -48,9 +50,12 @@ function save() {
 /**
  * After the Desk's rows are built: a row whose machine answers keeps its Now
  * line as the last seen one; a row whose machine is away gets the rest of its
- * state: { machine, how, since, lastNow, waiting, queued }. Returns the keys
- * waited for whose machine is back (each once), for the alert.
+ * state: { machine, how, since, lastNow, waiting, queued }. Returns the rows
+ * whose machine is back since the last look (each once): { key, machine,
+ * project, projectName, since (when it went), waited (Wait was on) }, for
+ * Updates' line and, when waited for, the alert.
  */
+const awaySince = new Map(); // key -> when its machine went (rows seen away)
 export function note(rows, now = Date.now()) {
   const d = load();
   const back = [];
@@ -58,13 +63,17 @@ export function note(rows, now = Date.now()) {
     if (!r || !r.machine) continue;
     if (!r.away) {
       if (r.now) lastNow.set(r.key, { text: r.now, at: now });
-      if (d.waits[r.key]) { back.push({ key: r.key, machine: r.machine, project: r.project, projectName: r.projectName, since: d.waits[r.key].since || null }); delete d.waits[r.key]; }
+      const waited = !!d.waits[r.key];
+      if (awaySince.has(r.key) || waited) back.push({ key: r.key, machine: r.machine, project: r.project, projectName: r.projectName, since: awaySince.get(r.key) || (waited && d.waits[r.key].since) || null, waited });
+      awaySince.delete(r.key);
+      if (waited) delete d.waits[r.key];
       continue;
     }
+    awaySince.set(r.key, r.away.since || null);
     const seen = lastNow.get(r.key);
     r.away = { ...r.away, lastNow: (seen && seen.text) || r.now || null, waiting: !!d.waits[r.key], queued: (d.words[r.key] || []).length };
   }
-  if (back.length) save();
+  if (back.some((b) => b.waited)) save();
   return back;
 }
 
@@ -81,18 +90,18 @@ export function wait(key, on, { machine = null, since = null } = {}) {
 export const waiting = (key) => !!load().waits[key];
 
 /** Words for a session that wait for its machine: kept in order. Throws with a status when too many wait. */
-export function queue(key, { text, by = null, machine = null }) {
+export function queue(key, { text, paths = [], by = null, machine = null }) {
   const d = load();
   const list = d.words[key] || (d.words[key] = []);
   if (list.length >= MAX_WAITING) { const e = new Error(`${MAX_WAITING} messages wait for it already; send more once ${machine || 'its machine'} is back.`); e.status = 409; throw e; }
-  const item = { text, by, machine, at: new Date().toISOString() };
+  const item = { text, paths: paths || [], by, machine, at: new Date().toISOString() };
   list.push(item);
   save();
   return item;
 }
 
-/** The words waiting for a session ({ text, at }), oldest first. */
-export function queued(key) { return (load().words[key] || []).map((x) => ({ text: x.text, at: x.at })); }
+/** The words waiting for a session ({ text, paths, at }), oldest first; `paths`: the files held with them. */
+export function queued(key) { return (load().words[key] || []).map((x) => ({ text: x.text, paths: x.paths || [], at: x.at })); }
 
 /** The sessions with words waiting. */
 export function queuedKeys() { return Object.keys(load().words).filter((k) => (load().words[k] || []).length); }
@@ -126,9 +135,10 @@ export function prune(keep) {
     n++;
   }
   for (const k of lastNow.keys()) if (!keep(k, null)) lastNow.delete(k);
+  for (const k of awaySince.keys()) if (!keep(k, null)) awaySince.delete(k);
   if (n) save();
   return dropped;
 }
 
 // For tests.
-export function _reset() { data = null; lastNow.clear(); }
+export function _reset() { data = null; lastNow.clear(); awaySince.clear(); }

@@ -119,6 +119,9 @@ final class HubSession {
     var sessionId: String? { s("sessionId") }
     var group: String { s("group") ?? "idle" }
     var machine: String? { s("machine") }
+    /// Its machine asleep or not answering (docs/REMOTE.md, F4): it works there as far as anyone knows, but is not
+    /// counted as working here.
+    var isAway: Bool { ((raw["away"] as? [String: Any])?["how"] as? String) != nil }
     var handed: Bool { raw["handed"] as? Bool ?? false }
     var words: [String: Any] { raw["words"] as? [String: Any] ?? [:] }
     var ctx: (tokens: Double, window: Double, pct: Double)? {

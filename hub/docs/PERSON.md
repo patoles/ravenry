@@ -138,7 +138,7 @@ session's review comments and the agent's replies).
 | `/api/desk/draft-checks` | person | Give it a done-when types one line into a session asking it to draft its checks, as a reply from the Desk does; stopping the ask is the person's too. An agent would ask itself. |
 | `/api/desk/draft` | person | Sending or clearing the half-typed reply in a session's prompt is the person's; an agent would send or wipe it. |
 | `/api/desk/away` | person | Wait asks for an alert when a machine that is asleep or not answering is back, Try again now dials it (docs/REMOTE.md, F4); an agent would ask for alerts the person did not want. |
-| `/api/desk/shell` | person | cd there in a new tab, from Trace's files column: a shell on the machine a session runs on, in a folder of its work there (docs/REMOTE.md); an agent would open terminals the person did not ask for. |
+| `/api/desk/shell` | person | cd there in a new tab, from Trace's files: a shell on the machine a session runs on, in a folder of its work there, and the lines the person types into it (docs/REMOTE.md); an agent would open terminals and run commands the person did not ask for. |
 | `/api/desk/seen` | person | A call the person saw and left unanswered folds to two lines on every client (server/seen.mjs); an agent would fold a call the person has not read. |
 | `GET /api/desk/chat` | person | It reads the person's whole conversation with a session (their messages, its replies, their answers on cards); an agent has no need of another session's words. |
 | `GET /api/desk/chat/image` | person | It serves the screenshots the person pasted into a session, which can show anything on their screen. |

@@ -782,7 +782,11 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
     const rest = live.filter((s) => s.state !== 'working').map((s) => s.since).filter(Boolean).sort();
     const idleSince = kind === 'idle' ? rest[rest.length - 1] || null : null;
     status.push({
-      id: p.id, group: e.group, kind, n: e.group === 'idle' ? 0 : e.counts[e.group], counts: e.counts, rank: RANK[kind],
+      id: p.id, group: e.group, kind, n: e.group === 'idle' ? 0 : e.counts[e.group],
+      // Its Working count leaves out its sessions on a machine that is away (docs/REMOTE.md, F4).
+      counts: (() => { const a = sessions.filter((r) => r.project === p.id && r.board === 'work' && r.away).length; return a ? { ...e.counts, work: Math.max(0, e.counts.work - a), away: a } : e.counts; })(), rank: RANK[kind],
+      // At work only on a machine that is away (docs/REMOTE.md, F4): "asleep" or "no answer" where it would say working.
+      away: kind === 'work' && p.away ? p.away : null,
       ready: works.some((w) => w.state === 'ready'), back: works.some((w) => w.state === 'back'), idleSince, days: kind === 'idle' && (!idleSince || now - Date.parse(idleSince) >= idleMs),
     });
   }
@@ -799,6 +803,10 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
   }
   const counts = { you: 0, work: 0, wait: 0, idle: 0, ...(sb.counts || {}) };
   counts.you = Math.max(0, counts.you - unlisted);
+  // Working counts what works: a session on a machine that is away is counted as away (docs/REMOTE.md, F4), its row
+  // still in its group.
+  const away = sessions.filter((r) => r.board === 'work' && r.away).length;
+  if (away) { counts.away = away; counts.work = Math.max(0, counts.work - away); }
   return { sessions, projects: status, waits, counts };
 }
 
