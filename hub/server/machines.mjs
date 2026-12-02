@@ -291,8 +291,11 @@ function dial(l) {
     l.since = new Date().toISOString();
     l.lostWhy = null;
     l.downSince = null;
+    l.lostAt = null;
     l.version = c.hello && c.hello.daemon ? c.hello.daemon.version : l.version || null;
     l.os = c.hello && c.hello.daemon ? c.hello.daemon.os || null : null;
+    // Kept once known, while it is away too: what kind of machine it is (its mark on the Desk, asleep or not answering).
+    if (l.os) l.lastOs = l.os;
     l.arch = c.hello && c.hello.daemon ? c.hello.daemon.arch || null : null;
     l.protocol = c.hello ? c.hello.protocol : null;
     // Whether that machine takes this hub's answers (PROTOCOL.md section
@@ -442,6 +445,9 @@ function down(l, why) {
   l.state = l.removed ? 'removed' : 'down';
   l.error = why;
   l.since = new Date().toISOString();
+  // When it was lost: the work there is "asleep since" or "not answering since" that moment, however often the
+  // dial fails after it (docs/REMOTE.md, F4).
+  if (was === 'connected') l.lostAt = l.since;
   if (was === 'connected') {
     if (opts && opts.onDown) opts.onDown(l);
     for (const fn of downListeners) { try { fn(l.m.name, l.version || null); } catch { /* a listener's own trouble */ } }
@@ -485,8 +491,51 @@ export function status() {
       version: on ? l.version : null, answers: on ? l.person : null, os: on ? l.os || null : null, arch: on ? l.arch || null : null, protocol: on ? l.protocol ?? null : null,
       older: on ? [...l.subs.values()].filter((s) => s.state === 'connected').map((s) => s.version) : [],
       missing: !!(l && !on && l.missing), remote: l && !on ? l.remote || null : null,
+      // Its mark on the Desk: 'mac' or 'server', kept while it is away (kindOf).
+      kind: kindOf(m.name),
     };
   });
+}
+
+// What kind of machine it is, from the os its daemon last said: 'mac' (a screen mark on the Desk, and a link that
+// goes quiet is said asleep) or 'server' (every other); null before it was ever reached. MC_MACHINE_OS (a test
+// board's, JSON { name: os }) names it for a test machine that runs on this Mac.
+export function kindOf(name) {
+  let os = null;
+  try { os = JSON.parse(process.env.MC_MACHINE_OS || '{}')[name] || null; } catch { /* none */ }
+  if (!os) { const l = links.get(name); os = l ? l.lastOs || l.os || null : null; }
+  return os ? (os === 'darwin' ? 'mac' : 'server') : null;
+}
+
+// A link that went quiet (no error from the other side: a ping that never came back, a connect that timed out, a
+// host that is down or has no route, ssh gone without a word): what a Mac that went to sleep looks like from here. Refused, a login that
+// failed, a command that is not there: the machine is awake and says no.
+const QUIET = /stopped answering|timed out|not responding|Host is down|No route to host|Network is unreachable|the connection dropped|ssh closed the connection|Broken pipe|Connection reset/i;
+
+// A machine the hub does not reach now: { since, how } where `how` is 'asleep' (a Mac whose link went quiet) or
+// 'silent' (no answer); null while it is connected, or for a machine this hub does not have. `since`: when its
+// connection was lost (its first try when it was never reached).
+export function lostOf(name) {
+  const l = links.get(name);
+  if (!l || l.held || (l.state === 'connected' && l.c && !l.c.closed)) return null;
+  const how = kindOf(name) === 'mac' && QUIET.test(String(l.lostWhy || l.error || 'the connection dropped')) ? 'asleep' : 'silent';
+  return { since: l.lostAt || l.since, how };
+}
+
+// How long ago a machine's connection came up (ms), null while it is not connected: its panes are listed again a
+// moment after, so what waits for its sessions is kept meanwhile.
+export function upFor(name) {
+  const l = links.get(name);
+  return l && l.state === 'connected' && l.since ? Date.now() - Date.parse(l.since) : null;
+}
+
+// Pings one machine's connection now (Try again now on a machine whose listing stopped answering): one that does
+// not answer is closed and dialed again.
+export function pingNow(name) {
+  const l = links.get(name);
+  if (!l || l.state !== 'connected') return false;
+  pingLink(l, Math.min(PING_WAIT_MS, 3000));
+  return true;
 }
 
 // Tries again now (the board's Retry), instead of at the next backoff.

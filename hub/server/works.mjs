@@ -721,6 +721,9 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
         key, project: p.id, projectName: p.name, surfaceId: s.surfaceId, sessionId: s.sessionId || null,
         // The machine it runs on, null on this Mac (docs/REMOTE.md: the quiet machine tag, only when not here).
         machine: s.machine || null,
+        // Its machine asleep or not answering (docs/REMOTE.md, F4): how and since when; the hub adds what it last
+        // said, Wait and the words waiting (server/awaywork.mjs note).
+        away: s.machine && s.away && s.away.how ? { machine: s.away.machine || s.machine, how: s.away.how, since: s.away.since || null } : null,
         // A worker on cards has no screen title (its pane's is its log's): its piece of work's.
         title: (s.stream && work ? ((works.find((w) => w.id === work) || {}).title || null) : null) || s.topic || p.name, state: s.state, board, group, ask, question,
         // What it asks in words: the question, else the dialog's own question.

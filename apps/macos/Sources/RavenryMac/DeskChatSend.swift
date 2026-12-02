@@ -47,6 +47,8 @@ extension DeskView {
             }
             guard let self else { return }
             if code == 200 {
+                // Its machine away (docs/REMOTE.md, F4): the hub keeps his words and sends them once it is back.
+                if j["queued"] as? Bool == true { self.log.append("waits \(x.key)"); c?.waits(text); done?(true); return }
                 self.log.append(j["steered"] as? Bool == true ? "steered \(x.key)" : "replied \(x.key)")
                 c?.typed(text)
                 done?(true)

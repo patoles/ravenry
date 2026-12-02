@@ -83,6 +83,7 @@ import * as talkRunners from './talkrunners.mjs';
 import * as sendback from './sendback.mjs';
 import * as checkdrafts from './checkdrafts.mjs';
 import * as sessionnext from './sessionnext.mjs';
+import * as awaywork from './awaywork.mjs';
 import * as sofar from './sessionsofar.mjs';
 import { askOf, isHubLine } from './nowline.mjs';
 import { HOME_OVERRIDE, SCRATCH_DATA, repoTmpPaths, inRepoTmp, hubBind, testData } from './home.mjs';
@@ -103,7 +104,7 @@ import * as worktrees from './worktrees.mjs';
 import { projectFiles } from './filesview.mjs';
 import * as reviewview from './reviewview.mjs';
 import * as reviews from './reviews.mjs';
-import { paneRequest, paneInfo, barKeys, typeLine, hasPrograms, recordOf as daemonRecordOf, openTab as rdOpenTab, close as rdClose, localDaemonSince, skipHandoffFor, machineRequest, machineHas } from './ravenryd.mjs';
+import { paneRequest, paneInfo, barKeys, typeLine, hasPrograms, recordOf as daemonRecordOf, openTab as rdOpenTab, close as rdClose, localDaemonSince, skipHandoffFor, machineRequest, machineHas, machineAway } from './ravenryd.mjs';
 import * as picks from './picks.mjs';
 import { drawPage } from './pagepicture.mjs';
 import * as pages from './pages.mjs';
@@ -1222,14 +1223,17 @@ function buildProject(project, wsById, hooks, settings, now) {
     sessions.push({
       marker, paneId: null, cwd: e.cwd || (t && t.cwd) || project.folder, terminal: !!tab, term: tkind, assistant: kind,
       // Its pane is on a machine the hub does not reach now (MACH-011): kept, with the words.
-      away: tab && tab.away && tab.machine ? { machine: tab.machine, words: word('mach.liveAway', { machine: tab.machine }) } : null,
+      // Asleep or not answering, since when (docs/REMOTE.md, F4: a state of the work there, on its Desk row).
+      away: tab && tab.away && tab.machine ? { machine: tab.machine, words: word('mach.liveAway', { machine: tab.machine }), ...(machineAway(tab.machine) || { since: new Date(now).toISOString(), how: 'silent' }) } : null,
       // A cmux tab followed from Ravenry mode is shown, never typed into.
       cannot: tab ? (tkind === 'cmux' && !term.canDrive('cmux') ? { why: null, short: term.cannotType('cmux') } : null) : cannotFor(tkind),
       surfaceId: tab ? tab.id : 'ev:' + e.sessionId, surfaceRef: tab ? term.nameOf(tkind) + ' tab' : null, workspaceId: (tab && tab.workspaceId) || e.workspaceId, workspaceRef: (tab && tab.workspaceRef) || null,
       // Never named after a too-broad folder ("projects" for the projects root).
       topic: sessionTopic({ kind, sessionId: e.anon ? null : e.sessionId, tp, t, tabTopic: title.topic, cwd: e.cwd || (t && t.cwd) || project.folder, project, surfaceId: tab ? tab.id : 'ev:' + e.sessionId, handed: st.state === 'handed', machine: (tab && tab.machine) || e.machine || null,
         usual: () => title.topic || (t && t.title) || worktreeName(e.cwd) || [e.cwd, project.folder].filter((f) => f && !isBroadFolder(f, reg.projects, rootFolder())).map((f) => path.basename(f))[0] || 'Session' }),
-      live: screen.claudeLive,
+      // Its pane on a machine that is away is kept there (MACH-011): the session goes on there as far as anyone
+      // knows, so it stays on the Desk, said asleep or not answering (docs/REMOTE.md, F4), never ended.
+      live: screen.claudeLive || !!(tab && tab.away && tab.machine),
       sessionId: e.anon ? null : e.sessionId, method: e.fromPane ? `its process in a Ravenry pane (${e.anon ? 'no session id yet' : 'launch argument'})` : tab ? `hook events (${term.nameOf(tkind)} session id)` : 'hook events, no terminal tab', transcript: t, screen, st, hook: null, real, sidebarStatus: null,
     });
   }
@@ -1809,6 +1813,7 @@ async function tick() {
     };
     try { deskList = works.deskView(projects, workList, cpView, { now, sidebar: sidebarView, marks, replyOf, draftOf: checkdrafts.view, soFarOf, nextOf: sessionnext.view, settings: { handbackHours: settings.handbackHours, ...registry.handoffSettings(settings) } }); } catch (e) { console.error('desk:', e.message); }
     try { keepCardRows(deskList, cpView); } catch (e) { console.error('desk: cards:', e.message); }
+    try { awayRows(deskList, cpView, fullRead); } catch (e) { console.error('desk: away:', e.message); }
     tp.mark('snapshot');
     if (!snapshot.generatedAt) console.log(`start: first state built, ${Date.now() - startlog.T0} ms after start`);
     snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, checker: checker.summary(settings, { installed: checkerInstalled() }), talk: talk.view({ who: talkWho(workList, settings) }), desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal), usage: planUsageView(projects) };
@@ -3614,6 +3619,96 @@ function keepCardRows(desk, cpView) {
   else if (!kept) keptSaid = false;
 }
 let keptSaid = false;
+
+// Work on a machine that is away (docs/REMOTE.md, F4, the asleep picture A; server/awaywork.mjs): each row and card
+// of another machine says what kind of machine it is (its mark); a row whose machine is asleep or not answering gets
+// what it said last, Wait and the words waiting. A machine the person waited for that is back: one alert. Words that
+// waited for a machine now back: sent in order (awayFlush). Forgotten once their session left the Desk while its
+// machine answers (only on a tick that read every tab).
+function awayRows(desk, cpView, fullRead) {
+  if (!desk) return;
+  for (const r of desk.sessions) if (r.machine) r.machineKind = machines.kindOf(r.machine);
+  for (const c of cpView || []) if (c.machine) c.machineKind = machines.kindOf(c.machine);
+  for (const b of awaywork.note(desk.sessions)) {
+    const sent = awaywork.queued(b.key).length;
+    console.log(`desk: ${b.machine} is back for ${b.key}, the person waited for it`);
+    try { alerts.machineBackAlert({ machine: b.machine, projectId: b.project, projectName: b.projectName, sent, boardUrl: boardUrl() }); } catch (e) { console.error('alerts:', e.message); }
+  }
+  const rows = new Map(desk.sessions.map((r) => [r.key, r]));
+  if (fullRead) {
+    // A machine away, or back less than two minutes ago (its panes listed again a moment after it connects): kept.
+    const dropped = awaywork.prune((k, machine) => rows.has(k) || (!!machine && (!!machineAway(machine) || (machines.upFor(machine) ?? Infinity) < 120000)));
+    for (const x of dropped) console.log(`desk: a message that waited for ${x.machine || 'a machine'} dropped, its session ${x.key} left the Desk`);
+  }
+  if (awaywork.queuedKeys().some((k) => rows.has(k) && !rows.get(k).away)) void awayFlush();
+}
+
+// The words that waited for a machine, sent once it is back: one at a time per session, oldest first, as the
+// person's own (typed through sendMessage as a reply is). Not sent (its prompt holds the person's own words, a
+// dialog is open): it stays first, tried again in 15 s, the reason on it for the chat.
+let awayFlushing = false;
+const awayHeld = new Map(); // key -> { until, why }
+async function awayFlush() {
+  if (awayFlushing) return;
+  awayFlushing = true;
+  try {
+    for (const key of awaywork.queuedKeys()) {
+      const r = (snapshot.desk && snapshot.desk.sessions || []).find((x) => x.key === key);
+      if (!r || r.away) continue;
+      const held = awayHeld.get(key);
+      if (held && Date.now() < held.until) continue;
+      for (let x = awaywork.first(key); x; x = awaywork.first(key)) {
+        const res = await sendMessage({ projectId: r.project, surfaceId: r.surfaceId, text: x.text, paths: [], choice: null, by: x.by || 'desk' });
+        if (!res.ok) {
+          awayHeld.set(key, { until: Date.now() + 15000, why: res.error || 'Not sent.' });
+          console.log(`desk: a message that waited for ${r.machine} not sent to ${r.surfaceId} yet: ${res.error}`);
+          break;
+        }
+        awaywork.shift(key);
+        awayHeld.delete(key);
+        console.log(`desk: a message that waited for ${r.machine} typed into ${r.surfaceId} (${res.delivered})`);
+      }
+    }
+  } finally {
+    awayFlushing = false;
+  }
+  wantTick = true; setTimeout(tick, 200);
+}
+
+// A chat of a session on another machine: its machine's kind, and while it is away (docs/REMOTE.md, F4) the state its
+// chat ends with (the row's away) and the person's words waiting for it, each with why it was not sent yet.
+function awayChat(key, machine) {
+  const r = (snapshot.desk && snapshot.desk.sessions || []).find((x) => x.key === key);
+  const held = awayHeld.get(key);
+  return { machineKind: machines.kindOf(machine), away: (r && r.away) || null, waiting: awaywork.queued(key).map((x, i) => (i === 0 && held ? { ...x, why: held.why } : x)) };
+}
+
+// Wait (an alert when its machine is back) and Try again now (the hub dials that machine at once, or pings a
+// connection whose listing stopped answering) on work whose machine is away (docs/REMOTE.md, F4).
+//   POST /api/desk/away  { key, act: 'wait' | 'unwait' | 'retry' }
+async function deskAway(req, res) {
+  let body;
+  try { body = await jsonBody(req, 1e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  const key = String(body.key || '');
+  const r = (snapshot.desk && snapshot.desk.sessions || []).find((x) => x.key === key);
+  if (!r || !r.machine) return sendJson(res, 404, { error: 'That session is not on the Desk, or it runs on this Mac.' });
+  const act = String(body.act || '');
+  if (act === 'wait' || act === 'unwait') {
+    if (act === 'wait' && !r.away) return sendJson(res, 409, { error: `${r.machine} answers now.` });
+    const on = awaywork.wait(key, act === 'wait', { machine: r.machine, since: r.away ? r.away.since : null });
+    console.log(`desk: ${on ? 'waiting' : 'no longer waiting'} for ${r.machine} for ${key}`);
+    wantTick = true; setTimeout(tick, 30);
+    return sendJson(res, 200, { ok: true, waiting: on });
+  }
+  if (act === 'retry') {
+    const lost = machines.lostOf(r.machine);
+    const did = lost ? machines.retry(r.machine) : machines.pingNow(r.machine);
+    console.log(`desk: try again now on ${r.machine} for ${key} (${lost ? (did ? 'dialing' : 'already dialing') : did ? 'pinged' : 'not connected'})`);
+    wantTick = true; setTimeout(tick, 1500);
+    return sendJson(res, 200, { ok: true, trying: true });
+  }
+  return sendJson(res, 400, { error: 'Wait, stop waiting, or try again.' });
+}
 
 function checkpointsView(projects) {
   const open = checkpoints.list();
@@ -6059,6 +6154,17 @@ async function deskWrite(req, res, p) {
     const paths = choice == null ? inboxPaths(snapP.id, body.paths) : { ok: true, paths: [] };
     if (!paths.ok) return sendJson(res, 400, { error: paths.error });
     if (choice == null && !text && !paths.paths.length) return sendJson(res, 400, { error: 'Type something first.' });
+    // Its machine asleep or not answering (docs/REMOTE.md, F4): his words wait here and go, in order, once it is back.
+    // A pick or a file goes only to a machine that answers.
+    const awayRow = s.machine && s.away && s.away.how ? (snapshot.desk && snapshot.desk.sessions || []).find((x) => x.project === snapP.id && x.surfaceId === s.surfaceId) : null;
+    if (awayRow && awayRow.away) {
+      if (choice != null || paths.paths.length) return sendJson(res, 409, { error: `${s.machine} is ${awayRow.away.how === 'asleep' ? 'asleep' : 'not answering'}; answer once it is back.` });
+      let q;
+      try { q = awaywork.queue(awayRow.key, { text, by, machine: s.machine }); } catch (e) { return sendJson(res, e.status || 409, { error: e.message }); }
+      console.log(`desk: a reply for ${s.surfaceId} of ${snapP.name} waits for ${s.machine} (${by})`);
+      wantTick = true; setTimeout(tick, 30);
+      return sendJson(res, 200, { ok: true, queued: true, delivered: 'waits', at: q.at, machine: s.machine });
+    }
     const r = await sendMessage({ projectId: snapP.id, surfaceId: s.surfaceId, text, paths: paths.paths, choice, by });
     // Not sent: why, and when the person's own half-typed words were the cause, those words (the chat offers to clear them).
     if (!r.ok) {
@@ -6155,7 +6261,8 @@ async function deskChat(req, res, p, url) {
   const cards = pane ? checkpoints.list({ all: true }).filter((c) => c.pane === pane && (c.machine || null) === machine) : [];
   const row = snapshot.desk && Array.isArray(snapshot.desk.sessions) ? snapshot.desk.sessions.find((x) => x.key === key) : null;
   const running = row ? row.group === 'moving' : b.s.state === 'working';
-  const live = row && row.group === 'moving' && row.now ? { text: row.now, at: row.nowAt, tool: row.nowTool, since: row.nowSince || null, from: row.nowFrom || null, bg: row.nowBg || null } : null;
+  // Its machine away: the chat ends with that state (awayChat), never a live step that is not moving.
+  const live = row && row.group === 'moving' && row.now && !row.away ? { text: row.now, at: row.nowAt, tool: row.nowTool, since: row.nowSince || null, from: row.nowFrom || null, bg: row.nowBg || null } : null;
   const since = row && row.group === 'moving' ? row.nowSince || null : null;
   let markers = null;
   const earlierOf = (sid) => { if (!markers) markers = handoff.listMarkers(); for (const m of markers.values()) if (m.resumeSessionId === sid) return m.sessionId; return null; };
@@ -6168,7 +6275,7 @@ async function deskChat(req, res, p, url) {
   chatwatch.watch(key, file);
   // On another machine: each reply's files, looked up there (docs/REMOTE.md, the files inline picture A).
   if (machine) await madeFilesOf(page.items, machine, b);
-  return sendJson(res, 200, { ok: true, key, sessionId: b.s.sessionId || null, ...(machine ? { machine } : {}), ...page });
+  return sendJson(res, 200, { ok: true, key, sessionId: b.s.sessionId || null, ...(machine ? { machine, ...awayChat(key, machine) } : {}), ...page });
 }
 
 // A remote session's folder there, its home there and its project's folder:
@@ -6340,7 +6447,7 @@ async function deskTrace(req, res, p, url) {
   return sendJson(res, 200, {
     ok: true, key, project: pid, projectName: (pr && pr.name) || b.project.name || pid, surfaceId: b.s.surfaceId,
     title: w ? w.title : (b.s.topic || ''), work: w ? { id: w.id, state: w.state } : null, plan,
-    local, machine: sessionMachine(b.s) || null, ...(files ? { files } : {}),
+    local, machine: sessionMachine(b.s) || null, ...(sessionMachine(b.s) ? { machineKind: machines.kindOf(sessionMachine(b.s)) } : {}), ...(files ? { files } : {}),
     calls: page ? page.calls : [], before: page ? page.before : null, first: page ? page.first : null,
     reply: page ? page.reply : null, running, live: running && row && row.now ? row.now : null, liveBg: running && row ? row.nowBg || null : null,
   });
@@ -7080,6 +7187,7 @@ async function handleRequest(req, res) {
       if (p === '/api/desk/checks') return deskChecks(req, res);
       if (p === '/api/desk/next') return deskNext(req, res);
       if (p === '/api/desk/seen') return deskSeen(req, res);
+      if (p === '/api/desk/away') return deskAway(req, res);
       if (p.startsWith('/api/desk/')) return deskWrite(req, res, p);
       if (p.startsWith('/api/pages/')) return pagesWrite(req, res, p);
       if (await phaseD(req, res, p) !== false) return;

@@ -3056,11 +3056,11 @@ function renderPhoneNav() {
   } else if (v === 'desk' && dk.trace) {
     // A session's Trace (the trace picture A): back to the Desk, the project bold and the title grey under it, its chat.
     const tr = dk.trace;
-    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(tr.projectName)}${machineTag(tr.machine, S)}</span><span class="b">${esc(tr.title)}</span></span><button class="dk-lk dk-trace" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`;
+    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(tr.projectName)}${machineTag(tr.machine, S, tr.machineKind)}</span><span class="b">${esc(tr.title)}</span></span><button class="dk-lk dk-trace" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`;
   } else if (v === 'desk' && dk.chat) {
     // A session's chat (the phone1 picture A, its third frame): back to the Desk, the session, Trace.
     const c = dk.chat;
-    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(c.projectName)}${machineTag(c.machine || (chatRow(c) || {}).machine, S)}${c.work ? '' : `<span class="dk-tag dash">${esc(S('desk.sessionTag'))}</span>`}</span><span class="b">${esc(c.title)}</span></span>${c.trace ? `<a class="dk-lk dk-trace" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>` : ''}`;
+    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(c.projectName)}${machineTag(c.machine || (chatRow(c) || {}).machine, S, c.machineKind || (chatRow(c) || {}).machineKind, (chatRow(c) || {}).away || c.away || null)}${c.work ? '' : `<span class="dk-tag dash">${esc(S('desk.sessionTag'))}</span>`}</span><span class="b">${esc(c.title)}</span></span>${c.trace ? `<a class="dk-lk dk-trace" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>` : ''}`;
   } else if (v === 'desk' && dk.proof) {
     // A proof full screen (the checker picture C): back to the Desk, the project bold and "Proof 1 of 3" under it, Trace.
     const w = deskProofWork();
@@ -3480,6 +3480,18 @@ async function deskSend(key, url, body, what, big) {
 }
 
 function deskCall(key) { return deskNow().calls.find((c) => c.key === key) || null; }
+// Wait, stop waiting or Try again now on work whose machine is away (POST /api/desk/away): the button says Trying
+// while the hub dials it; refused, the why in a toast.
+async function deskAway(key, act) {
+  const b = `away:${key}`;
+  if (dk.busy.has(b)) return;
+  dk.busy.add(b);
+  render();
+  if (dk.chat) renderDeskChat();
+  try { await post('/api/desk/away', { key, act }); } catch (e) { toaster()(e.message); }
+  // Trying shows a moment (the hub dials it now; the row says when it is back).
+  setTimeout(() => { dk.busy.delete(b); render(); if (dk.chat) { renderDeskChat(); loadDeskChat(); } }, act === 'retry' ? 2500 : 0);
+}
 function deskAct(a) {
   const k = a.dataset.dk;
   const key = a.dataset.dkKey;
@@ -3502,6 +3514,8 @@ function deskAct(a) {
   if (k === 'live') { openDeskLive(key); return; }
   if (k === 'chat-older') { loadDeskChat({ older: true }); return; }
   if (k === 'chat-retry') { chatRetry(Number(key)); return; }
+  // Its machine away (docs/REMOTE.md, F4): Wait (an alert when it is back), stop waiting, Try again now.
+  if (k === 'away-wait' || k === 'away-unwait' || k === 'away-retry') { deskAway(key, k.slice(5)); return; }
   if (k === 'chat-dismiss') { chatDismiss(Number(key)); return; }
   if (k === 'chat-clear-send') { chatClearSend(Number(key)); return; }
   if (k === 'chat-unpick') { chatUnpick(key); return; }
@@ -3909,6 +3923,10 @@ async function loadDeskChat({ older = false, full = false } = {}) {
     c.next = j.next || null;
     // On another machine (docs/REMOTE.md): his files went there, its replies carry what it made there.
     if (j.machine) c.machine = j.machine;
+    if (j.machineKind) c.machineKind = j.machineKind;
+    // Its machine asleep or not answering (docs/REMOTE.md, F4): the state its chat ends with, his words that wait.
+    c.away = j.machine ? j.away || null : null;
+    c.waiting = j.machine ? j.waiting || [] : [];
     if (Number.isFinite(j.now)) c.skew = j.now - Date.now();
     // His words on their way are shown until the transcript has them: the same words (chatSameWords), said since he
     // sent them, with as many files (a picture the session took in as its own is one of its images), each message of
@@ -3917,6 +3935,8 @@ async function loadDeskChat({ older = false, full = false } = {}) {
     const taken = new Set();
     const left = (c.pending || []).filter((x) => {
       if (x.state === 'failed') return true;
+      // Waiting for its machine: the hub has it now (c.waiting draws it).
+      if (x.state === 'waits' && (c.waiting || []).some((w) => chatSameWords(w.text, x.text))) return false;
       const it = c.items.find((y) => !taken.has(y) && y.kind === 'you' && Date.parse(y.at || '') - skew >= x.at - 5000 && (y.files || []).length + (y.images || []).length === (x.files || []).length && chatSameWords(y.text, x.text));
       if (it) taken.add(it);
       return !it;
@@ -3993,6 +4013,16 @@ function deskScrollChat(el) { window.scrollTo(0, Math.max(0, el.getBoundingClien
 // ended (two reads in a row with no live item) or the session stopped. Read again every 2 s while it shows.
 const CHAT_WAIT_MAX = 60000;
 function chatRow(c) { return (((ui.snap && ui.snap.desk) || {}).sessions || []).find((x) => x.key === c.key) || null; }
+// Its machine away (docs/REMOTE.md, F4): the state its chat ends with (the Desk's row is newer than the chat's read),
+// the words that wait for it, the row's key for Wait and Try again, and whether a turn was running.
+function chatAway(c) {
+  const r = chatRow(c);
+  const away = r ? r.away || null : c.away || null;
+  // His words the hub keeps for it, and those it just took (until the next read has them).
+  const kept = c.waiting || [];
+  const just = (c.pending || []).filter((x) => x.state === 'waits' && !kept.some((w) => chatSameWords(w.text, x.text))).map((x) => ({ text: x.text, at: new Date(x.at).toISOString() }));
+  return { away, waiting: [...kept, ...just], rowKey: c.key, working: !!(r ? r.group === 'moving' : c.items.some((x) => x.running)), busy: dk.busy };
+}
 // What the hub says runs now: { text, tool, since (hub clock ms) } or null.
 function chatLive(c) {
   if (c.unread) {
@@ -4064,7 +4094,7 @@ function renderDeskChat() {
   const live = !c.unread && c.items.length && c.items[c.items.length - 1].kind === 'live';
   // His words on their way, in time order on the hub's clock (chatInTime).
   const skew = c.skew || 0;
-  let items = chatInTime([...c.older, ...c.items.filter((x) => x.kind !== 'live' && !(live && x.running))], (c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at + skew).toISOString(), text: x.text, files: x.files || [], ...chatCommand(x.text), sending: x.state === 'sending' || x.state === 'failed' ? x.state : null, why: x.why || null, draft: x.state === 'failed' && x.draft ? 1 : 0, pid: x.at })));
+  let items = chatInTime([...c.older, ...c.items.filter((x) => x.kind !== 'live' && !(live && x.running))], (c.pending || []).filter((x) => x.state !== 'waits').map((x) => ({ kind: 'you', at: new Date(x.at + skew).toISOString(), text: x.text, files: x.files || [], ...chatCommand(x.text), sending: x.state === 'sending' || x.state === 'failed' ? x.state : null, why: x.why || null, draft: x.state === 'failed' && x.draft ? 1 : 0, pid: x.at })));
   // Its calls still waiting for the person (a pick, an ask, an approve, a secret, its own question, a plan gate), as
   // the Desk draws them and answered here, at the chat's foot after everything else, the oldest first, so what waits is
   // the last thing over the box: once answered, "You · on the card" (2026-11-30: "choice cards don't appear inside
@@ -4084,7 +4114,7 @@ function renderDeskChat() {
   const a = document.activeElement;
   if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.closest && a.closest('#dk-ch')) dk.stale = true;
   else {
-    chatPatch(document.getElementById('dk-ch'), c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, calls, now: Date.now() + skew, openRuns: c.openRuns, machine: c.machine || (chatRow(c) || {}).machine || null }), !c.loading && !!c.drawn);
+    chatPatch(document.getElementById('dk-ch'), c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, calls, now: Date.now() + skew, openRuns: c.openRuns, machine: c.machine || (chatRow(c) || {}).machine || null, ...chatAway(c) }), !c.loading && !!c.drawn);
     if (!c.loading) c.drawn = true;
     for (const ta of document.querySelectorAll('#dk-ch .dk-card .dk-say textarea')) deskGrowOne(ta);
   }
@@ -4141,7 +4171,6 @@ function chatSteer(c) {
   return st && st.drive !== 'terminal' && st.working ? { line: st.line || S('desk.nowWorking'), work: (r.work) || (st.work) || null } : null;
 }
 function renderChatCompose(c) {
-  const ph = S('pdesk.sayToSession');
   const busy = dk.busy.has('chat');
   const f = $('#dk-ch-foot');
   const picks = c.picks || [];
@@ -4149,7 +4178,10 @@ function renderChatCompose(c) {
   const steer = chatSteer(c);
   // On another machine: what he adds goes there, said under the box (the files picture A).
   const there = (chatRow(c) || {}).machine || c.machine || null;
-  const mode = `${steer ? `steer:${steer.line}` : 'send'}|${there || ''}`;
+  // Its machine away (docs/REMOTE.md, F4): what he says goes when it is back, said in the box and under it.
+  const away = (chatRow(c) || {}).away || c.away || null;
+  const ph = away ? S('desk.awayBoxPhone', { machine: away.machine }) : S('pdesk.sayToSession');
+  const mode = `${steer ? `steer:${steer.line}` : 'send'}|${there || ''}|${away ? 'away' : ''}`;
   // Drawn again with the words once they arrive (wordsOld), the field kept.
   if (f && (!f.querySelector('.ch-compose') || !f.contains(document.activeElement) || wordsOld(f) || f.dataset.mode !== mode)) keepField(f, () => {
     const was = ui.html['dk-ch-foot'];
@@ -4157,7 +4189,7 @@ function renderChatCompose(c) {
     const over = steer ? `<div class="ch-steer"><span class="dot"></span><span class="w">${esc(steer.line)}</span><button class="dk-lk" data-dk="chat-stopsay"${sb ? ' disabled' : ''}>${esc(S('desk.stopAndSay'))}</button></div>` : '';
     const send = steer ? `<button type="submit" class="steer" aria-label="${esc(S('desk.steerA11y'))}"${busy ? ' disabled' : ''}>${DI.steer}<span>${esc(S('desk.steer'))}</span></button>` : `<button type="submit" aria-label="${esc(S('desk.draftSend'))}"${busy ? ' disabled' : ''}>${DI.send}</button>`;
     const stop = steer ? `<button class="ch-stop" data-dk="chat-stop" aria-label="${esc(S('desk.stopTurnA11y'))}" title="${esc(S('desk.stopTurn'))}"${sb ? ' disabled' : ''}><span></span></button>` : '';
-    setHtml('dk-ch-foot', `${over}<div class="ch-compose"><label class="ch-attach">${DI.camera}<input type="file" multiple data-ch-attach aria-label="${esc(S('desk.chatAddFile'))}"></label><div class="ch-box"><div class="ch-picks" id="dk-ch-picks"></div><form class="dk-say${steer ? ' steering' : ''}" data-dk-form="chat" data-dk-key="chat"><textarea name="say" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${busy ? ' disabled' : ''}>${esc(dk.drafts.chat || '')}</textarea>${send}</form></div>${stop}</div>${there ? `<p class="ch-there">${esc(S('desk.picturesGoTo', { machine: there }))}</p>` : ''}`);
+    setHtml('dk-ch-foot', `${over}<div class="ch-compose"><label class="ch-attach">${DI.camera}<input type="file" multiple data-ch-attach aria-label="${esc(S('desk.chatAddFile'))}"></label><div class="ch-box"><div class="ch-picks" id="dk-ch-picks"></div><form class="dk-say${steer ? ' steering' : ''}" data-dk-form="chat" data-dk-key="chat"><textarea name="say" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${busy ? ' disabled' : ''}>${esc(dk.drafts.chat || '')}</textarea>${send}</form></div>${stop}</div>${there ? `<p class="ch-there">${esc(away ? S('desk.awayBoxUnder', { machine: there }) : S('desk.picturesGoTo', { machine: there }))}</p>` : ''}`);
     f.dataset.mode = mode;
     // A new box holds no picks yet: they are drawn into it below.
     if (ui.html['dk-ch-foot'] !== was) ui.html['dk-ch-picks'] = null;
@@ -4262,7 +4294,9 @@ async function chatPost(c, mine) {
     if (paths.length < picks.length) mine.files = mine.files.filter((f, i) => picks[i].path);
     if (!mine.text && !paths.length) throw new Error(S('pdesk.sayItInWords'));
     const r = await post('/api/desk/reply', { projectId: c.pid, surfaceId: c.sf, text: mine.text.slice(0, 8000), ...(paths.length ? { paths } : {}) });
-    mine.state = 'typed';
+    // Its machine away: the hub keeps his words and sends them once it is back (they show under the chat's end).
+    mine.state = r && r.queued ? 'waits' : 'typed';
+    if (r && r.queued && c.wait === wait) c.wait = null;
     // Steered (a worker on cards mid-turn): it reads the words after the call it is on.
     if (r && r.steered) say(S('desk.steeredToast', { title: c.title }));
   } catch (e) {
@@ -4660,7 +4694,7 @@ async function loadDeskTrace({ older = false } = {}) {
   const kept = tr.olderLoaded ? tr.calls.filter((c) => !ids.has(c.id) && (Date.parse(c.at || '') || 0) <= oldest) : [];
   tr.calls = [...kept, ...calls];
   if (!tr.olderLoaded) tr.before = j.before;
-  Object.assign(tr, { stream: j.stream || null, plan: j.plan || null, work: j.work || null, first: j.first || null, reply: j.reply || null, running: !!j.running, live: j.live || null, liveBg: j.liveBg || null, local: j.local !== false, machine: j.machine || null, files: j.files || null, title: j.title || tr.title, projectName: j.projectName || tr.projectName });
+  Object.assign(tr, { stream: j.stream || null, plan: j.plan || null, work: j.work || null, first: j.first || null, reply: j.reply || null, running: !!j.running, live: j.live || null, liveBg: j.liveBg || null, local: j.local !== false, machine: j.machine || null, machineKind: j.machineKind || null, files: j.files || null, title: j.title || tr.title, projectName: j.projectName || tr.projectName });
   tr.more = !!tr.before;
   // Like the chat: it opens at its newest call, and a refresh keeps the foot in view when the person was there.
   const follow = tr.fresh || deskAtFoot();

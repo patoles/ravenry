@@ -2219,3 +2219,35 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible),[role="button"]:foc
 .tr-files .ch-made{margin:12px 14px 14px;box-shadow:none;background:none}
 .tr-files .ch-made .ft{padding:10px 0 0}
 .dk-cht .a .mtag{margin-left:0;vertical-align:0;font-weight:550}
+/* Work on a machine that is away (docs/REMOTE.md, F4, the asleep picture A): its tag and dot in the state's colour
+   (asleep purple, no answer red), the state where the Now line is with what it did last, Wait and Try again now;
+   its chat ends with the state in a card, then his words that wait for it. */
+.mtag.asleep{color:var(--wait);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wait) 55%,transparent);background:var(--wait-t)}
+.mtag.silent{color:var(--bad);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bad) 55%,transparent);background:color-mix(in srgb,var(--bad) 10%,transparent)}
+.dk-mv.away .d{background:var(--wait)}
+.dk-mv.away.silent .d{background:var(--bad)}
+.dk-awayw{border-top:1px solid var(--sep)}
+.dk-awayw:first-child{border-top:0}
+.dk-awayw .dk-mv{border-top:0;padding-bottom:2px}
+.dk-away{padding:0 14px 12px 33px}
+.aw-l{display:flex;align-items:center;gap:6px;font-size:14px;line-height:1.35;margin-top:4px;color:var(--wait)}
+.aw-l.silent{color:var(--bad)}
+.aw-l svg{flex:none}
+.aw-l b{font-weight:650;overflow-wrap:anywhere;min-width:0}
+.aw-s{font-size:13px;color:var(--tx2);margin-top:3px;overflow-wrap:anywhere}
+.aw-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.aw-b{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 13px;border-radius:9px;background:var(--btn);color:var(--btn-tx);font-size:14.5px;font-weight:600;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.aw-b:active{filter:brightness(1.15)}
+.aw-b[disabled]{opacity:.55;cursor:default}
+.aw-b.wait.asleep{background:color-mix(in srgb,var(--wait) 24%,var(--sheet));color:color-mix(in srgb,var(--wait) 65%,var(--tx))}
+.aw-b.on{background:none;color:var(--tx2);box-shadow:inset 0 0 0 1px var(--sep)}
+.dk-card .aw-l{margin-top:6px}
+.ch-away{display:flex;gap:10px;align-items:flex-start;margin:4px 0;padding:13px 14px;border-radius:14px;background:var(--wait-t);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wait) 45%,transparent);color:var(--tx2);font-size:14.5px;line-height:1.45}
+.ch-away.silent{background:color-mix(in srgb,var(--bad) 8%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bad) 40%,transparent)}
+.ch-away > svg{flex:none;margin-top:3px;color:var(--wait)}
+.ch-away.silent > svg{color:var(--bad)}
+.ch-away .w{flex:1;min-width:0}
+.ch-away p{margin:0;overflow-wrap:anywhere}
+.ch-away b{color:var(--tx);font-weight:650}
+.ch-waits .ch-wait-l{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--tx3);padding:0 4px}
+.ch-waits .bb{background:var(--you-t);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--you) 50%,transparent)}

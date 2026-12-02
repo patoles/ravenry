@@ -223,6 +223,18 @@ export async function check() {
 // from that listing, not closed.
 const unlisted = new Set();
 export const machineUnlisted = (name) => unlisted.has(name);
+// When each first did not answer its listing (cleared once it answers again).
+const unlistedAt = new Map();
+
+// A machine whose work the Desk says is away (docs/REMOTE.md, F4): its connection lost (machines.lostOf: asleep or
+// not answering, since when), or open but its listing not answering (not answering, since its first miss). null
+// while it answers.
+export function machineAway(name) {
+  const lost = machines.lostOf(name);
+  if (lost) return lost;
+  if (unlisted.has(name)) return { since: unlistedAt.get(name) || new Date().toISOString(), how: 'silent' };
+  return null;
+}
 
 // A machine's panes as its daemons last listed them (daemon id -> { machine,
 // tabs }). While the hub does not reach that machine (down, or its listing
@@ -254,12 +266,12 @@ export async function listTabs() {
   for (const [i, d] of live.entries()) {
     const panes = answers[i];
     if (!panes) {
-      if (d.machine) { unlisted.add(d.machine); continue; }
+      if (d.machine) { unlisted.add(d.machine); if (!unlistedAt.has(d.machine)) unlistedAt.set(d.machine, new Date().toISOString()); continue; }
       const kept = localTabs.get(d.id);
       if (kept && Date.now() - kept.at < LOCAL_KEEP_MS) tabs.push(...kept.tabs.filter((t) => !tabs.some((y) => y.id === t.id)));
       continue;
     }
-    if (d.machine) unlisted.delete(d.machine);
+    if (d.machine) { unlisted.delete(d.machine); unlistedAt.delete(d.machine); }
     const mine = [];
     for (const p of panes) {
       where.set(p.id, d.id);

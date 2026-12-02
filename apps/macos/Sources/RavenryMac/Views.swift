@@ -335,6 +335,9 @@ class RButton: NSButton, Hovers {
     var onFill = false { didSet { needsDisplay = true } }
     /// Its words in this token's colour instead of its kind's (a name to click, .phc-nm).
     var titleColor: String? { didSet { setTitle(title) } }
+    /// Filled with this token's colour on the sheet (a normal button's grey otherwise): Wait on work whose machine is
+    /// asleep, in its purple (docs/REMOTE.md, F4).
+    var fillToken: String? { didSet { needsDisplay = true } }
     var titleSize: CGFloat? { didSet { setTitle(title) } }
     var iconView: Icon?
     /// An icon of shared/icons before the title (.btn svg), in the title's colour.
@@ -469,7 +472,7 @@ class RButton: NSButton, Hovers {
             var bg: NSColor? = nil
             switch kind {
             case .primary: bg = Design.color("work")
-            case .normal, .no: bg = Design.color("btn")
+            case .normal, .no: bg = fillToken.map { Design.color($0).withAlphaComponent(0.26) } ?? Design.color("btn")
             case .icon: bg = hover || on ? (hover ? Design.color("sel") : nil) : nil
             case .ghost, .link, .quiet: bg = nil
             }

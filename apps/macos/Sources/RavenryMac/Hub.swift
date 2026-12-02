@@ -389,6 +389,24 @@ struct HubWork {
     var backCalls: [[String: Any]] { back?["calls"] as? [[String: Any]] ?? [] }
 }
 
+/// Work whose machine is away (hub/server/awaywork.mjs note): asleep (a Mac whose link went quiet) or not answering.
+struct DeskAway: Equatable {
+    let machine: String
+    let asleep: Bool
+    let since: String?
+    let lastNow: String?
+    let waiting: Bool
+    let queued: Int
+    init?(_ d: [String: Any]) {
+        guard let m = d["machine"] as? String, let how = d["how"] as? String else { return nil }
+        machine = m; asleep = how == "asleep"; since = d["since"] as? String; lastNow = (d["lastNow"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        waiting = d["waiting"] as? Bool ?? false; queued = (d["queued"] as? NSNumber)?.intValue ?? 0
+    }
+    /// Its colour: asleep purple (the waiting token), not answering red.
+    var tint: String { asleep ? "wait" : "bad" }
+    var mark: String { asleep ? "moon" : "unlinked" }
+}
+
 /// A live session of no piece of work, as the Desk shows it (hub/server/works.mjs deskView).
 struct HubDeskSession {
     let raw: [String: Any]
@@ -400,6 +418,11 @@ struct HubDeskSession {
     var projectName: String { s("projectName") ?? project }
     /// The machine it runs on, nil on this Mac (docs/REMOTE.md).
     var machine: String? { s("machine").flatMap { $0.isEmpty ? nil : $0 } }
+    /// What kind of machine: "mac" (a screen mark on its tag) or "server" (the server mark).
+    var machineKind: String? { s("machineKind") }
+    /// Its machine asleep or not answering (docs/REMOTE.md, F4): how, since when, what it said last, Wait, the words
+    /// waiting for it. Nil while its machine answers.
+    var away: DeskAway? { (raw["away"] as? [String: Any]).flatMap(DeskAway.init) }
     var surfaceId: String { s("surfaceId") ?? "" }
     var title: String { s("title") ?? "" }
     var state: String { s("state") ?? "" }

@@ -623,3 +623,19 @@ export function checkpointAlert(cp, { project = null, machine = null, boardUrl =
   try { push.fromCheckpoint(cp, { project, machine, paneName, askerName, click: alert.url }); } catch (e) { console.error('push:', e.message); }
   return alert;
 }
+
+// ------------------------------------------------------------ a machine back
+
+// A machine the person waited for is back (docs/REMOTE.md, F4: Wait on work
+// there while it was asleep or not answering): one alert, through the same
+// channel and the Mac's notifications. It says which machine and which
+// project, and how many of the person's messages go to it now; never what the
+// work said.
+export function machineBackAlert({ machine, projectId = null, projectName = null, sent = 0, boardUrl = null } = {}) {
+  const went = sent ? ` ${sent === 1 ? 'Your message goes' : `Your ${sent} messages go`} to it now.` : '';
+  const alert = { test: false, kind: 'back', projectId, project: projectName, title: `${machine} is back`, body: `${projectName ? `${projectName} goes on there.` : 'Its work goes on there.'}${went}`, url: boardUrl };
+  const d = load();
+  if (d.enabled && ready(d, d.channel)) deliver(alert).catch((e) => console.error('alerts:', e.message));
+  if (d.desktop.enabled !== false) deliverDesktop({ kind: 'back', projectId, title: alert.title, body: alert.body, surfaceId: null }).catch((e) => console.error('desktop:', e.message));
+  return alert;
+}

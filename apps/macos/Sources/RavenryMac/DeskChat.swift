@@ -91,7 +91,7 @@ final class DeskChat: NSObject {
     private var marks: [Date: (state: SendState, why: String?, retry: (() -> Void)?)] = [:]
     /// Refused for his own half-typed words in its prompt: those words cleared, then this sent (Clear it and send).
     private var clears: [Date: () -> Void] = [:]
-    enum SendState { case sending, typed, failed }
+    enum SendState { case sending, typed, failed, waits }
     /// Since Send, until its live step or its reply comes: its live row says Thinking.
     private(set) var thinkingSince: Date?
     private var thinkQuiet = 0
@@ -113,6 +113,17 @@ final class DeskChat: NSObject {
     private(set) var thumbs: [String: DeskThumb] = [:]
     /// The machine the session runs on, nil on this Mac (the hub's page says it, docs/REMOTE.md).
     private(set) var machine: String?
+    /// Its machine asleep or not answering (docs/REMOTE.md, F4): the state the chat ends with (the Desk's row, newer
+    /// than the page), whether a turn ran when it went, and his words that wait for it (the hub's, each { text, at,
+    /// why }). Wait and Try again now there go to `onAway` ("wait", "unwait", "retry").
+    private(set) var away: DeskAway?
+    private var awayWorking = false, awayBusy = false
+    private(set) var waiting: [[String: Any]] = []
+    var onAway: ((String) -> Void)?
+    /// For the self-test: the state's card and its buttons, his words that wait.
+    private(set) var awayCard: Box?
+    private(set) var awayButtons: [String: RButton] = [:]
+    private(set) var waitRows: [NSView] = []
     /// The files a reply carries (a session on another machine): their cards and Open and Download, by "<item>:<n>".
     private(set) var fileCards: [String: Box] = [:]
     private(set) var fileOpen: [String: RButton] = [:]
@@ -248,8 +259,26 @@ final class DeskChat: NSObject {
         reachedStart = oldest == nil
         began = p["began"] as? String ?? began
         machine = (p["machine"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? machine
+        takeAway(p)
         loaded = true
         error = nil
+    }
+
+    /// The page's away and the words that wait (a session on another machine; docs/REMOTE.md, F4).
+    private func takeAway(_ p: [String: Any]) {
+        guard p["machine"] is String else { return }
+        waiting = p["waiting"] as? [[String: Any]] ?? []
+        if let a = (p["away"] as? [String: Any]).flatMap(DeskAway.init) { away = a } else if p["away"] is NSNull || p["away"] == nil { away = nil }
+    }
+
+    /// The Desk's row says its machine is away (or back): drawn at the chat's end at once, never only at the next read.
+    func setAway(_ a: DeskAway?, working: Bool, busy: Bool) {
+        guard a != away || working != awayWorking || busy != awayBusy else { return }
+        let back = away != nil && a == nil
+        away = a; awayWorking = working; awayBusy = busy
+        render()
+        // Back: what waited goes now; the chat reads what it writes.
+        if back { refresh() }
     }
 
     // MARK: sending
@@ -283,6 +312,8 @@ final class DeskChat: NSObject {
 
     private func dropPending() {
         pending.removeAll { p in
+            // Kept by the hub for its machine: the page's waiting words have it (or should, a few seconds on).
+            if marks[p.at]?.state == .waits { return waiting.contains { DeskChat.sameWords($0["text"] as? String ?? "") == DeskChat.sameWords(p.text) } || Date().timeIntervalSince(p.at) > 8 }
             // The transcript's own copy: the same words (DeskChat.sameWords: a command's "!" with one space after it,
             // its dashes and quotes plain), said since a minute before it was sent; or sent long ago (one not sent stays
             // until it is sent or dismissed).
@@ -336,7 +367,9 @@ final class DeskChat: NSObject {
 
     func render(force: Bool = false) {
         let sigObj: [String: Any] = ["i": items, "p": pending.map { "\($0.text)|\($0.at.timeIntervalSince1970)|\($0.files.count)" }, "o": openSteps.sorted(), "s": reachedStart, "l": olderLoading,
-                                     "e": error ?? "", "b": began ?? "", "w": width, "ld": loaded]
+                                     "e": error ?? "", "b": began ?? "", "w": width, "ld": loaded,
+                                     "aw": away.map { "\($0.machine)|\($0.asleep)|\($0.since ?? "")|\($0.lastNow ?? "")|\($0.waiting)|\(awayWorking)|\(awayBusy)" } ?? "",
+                                     "ws": waitingAll.map { "\($0.text)|\($0.why ?? "")" }]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard force || sig != signature else { return }
         signature = sig
@@ -400,7 +433,7 @@ final class DeskChat: NSObject {
             }
             // His messages not in the transcript yet (on their way, or not sent) at their place in time: when he sent
             // each, before what the session wrote after it, never below its later replies.
-            let waiting = pending.enumerated().sorted { $0.element.at < $1.element.at }
+            let waiting = pending.enumerated().filter { marks[$0.element.at]?.state != .waits }.sorted { $0.element.at < $1.element.at }
             var wi = 0
             func pendingUntil(_ d: Date?) {
                 while wi < waiting.count, d.map({ waiting[wi].element.at < $0 }) ?? false {
@@ -429,8 +462,12 @@ final class DeskChat: NSObject {
             }
             pendingUntil(.distantFuture)
             if items.isEmpty && pending.isEmpty { add("empty", hstack([spring(), DK.small(t("desk.chatNothing"), "tx3", 12), spring()], spacing: 0)) }
-            // Its live step (or Thinking, from Send until its step or its reply comes).
-            if let live = items.last(where: { ($0["kind"] as? String) == "live" }) ?? thinkingItem, !reuse("live", live) { add("live", liveRow(live)) }
+            // Its machine away (docs/REMOTE.md, F4): the chat ends with that state, then his words that wait for it.
+            awayCard = nil; awayButtons = [:]; waitRows = []
+            if let a = away { add("away", awayRow(a)) }
+            for (n, w) in waitingAll.enumerated() { let r = waitRow(w.text, why: w.why); waitRows.append(r); add("waits#\(n)", r) }
+            // Its live step (or Thinking, from Send until its step or its reply comes); none while its machine is away.
+            if away == nil, let live = items.last(where: { ($0["kind"] as? String) == "live" }) ?? thinkingItem, !reuse("live", live) { add("live", liveRow(live)) }
         }
         drawing = nil
         place(views, kept: kept)
@@ -540,6 +577,7 @@ final class DeskChat: NSObject {
     private func take(tail its: [[String: Any]], _ j: [String: Any]) {
         if let s = j["began"] as? String { began = s }
         if let m = j["machine"] as? String, !m.isEmpty { machine = m }
+        takeAway(j)
         if j["reset"] as? Bool == true {
             items = its
             oldest = j["before"] as? String
@@ -672,6 +710,26 @@ final class DeskChat: NSObject {
         render()
     }
 
+    /// The hub keeps it for its machine (away, docs/REMOTE.md F4): drawn with the words that wait at the chat's end.
+    func waits(_ text: String) {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let p = pending.last(where: { $0.text == s && marks[$0.at]?.state == .sending }) else { return }
+        marks[p.at] = (.waits, nil, nil)
+        thinkingSince = nil
+        log.append("waits \(s)")
+        signature = ""
+        render()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.refresh() }
+    }
+
+    /// His words that wait for its machine: the hub's, then those it took a moment ago and the page has not yet.
+    var waitingAll: [(text: String, at: String?, why: String?)] {
+        let kept = waiting.map { (text: $0["text"] as? String ?? "", at: $0["at"] as? String, why: $0["why"] as? String) }
+        let just = pending.filter { p in marks[p.at]?.state == .waits && !kept.contains { DeskChat.sameWords($0.text) == DeskChat.sameWords(p.text) } }
+            .map { (text: $0.text, at: Optional(ISO8601DateFormatter().string(from: $0.at)), why: Optional<String>.none) }
+        return kept + just
+    }
+
     /// The hub refused it: under his bubble, why, and Try again (`retry`); when his own half-typed words in its
     /// prompt were why, Clear it and send (`clear`).
     func refused(_ text: String, why: String, clear: (() -> Void)? = nil, retry: @escaping () -> Void) {
@@ -732,6 +790,58 @@ final class DeskChat: NSObject {
         line.setAccessibilityElement(true)
         line.setAccessibilityLabel(m.state == .failed ? t("desk.chatNotSent", ["why": m.why ?? ""]) : t("desk.chatSending"))
         return vstack([v, line], spacing: 3)
+    }
+
+    // MARK: its machine away
+
+    /// The state at the chat's end (the asleep picture A): its mark, "studio Mac went to sleep at 14:02, during a turn."
+    /// bold, then what it did last and what happens now; Wait and Try again now under it. Purple when asleep, red when
+    /// it does not answer.
+    private func awayRow(_ a: DeskAway) -> NSView {
+        let head = a.asleep ? t(awayWorking ? "desk.awayChatAsleepTurn" : "desk.awayChatAsleep", ["machine": a.machine, "time": When.clock(a.since)])
+                            : t("desk.awayChatSilent", ["machine": a.machine, "time": When.clock(a.since)])
+        let rest = [a.asleep ? nil : t("desk.awayChatMayWork"), a.lastNow.map { t("desk.awayChatLastSeen", ["now": $0]) },
+                    a.asleep && awayWorking ? t("desk.awayChatTurnGoesOn") : t("desk.awayChatWordsWait")].compactMap { $0 }.joined(separator: " ")
+        let words = NSMutableAttributedString(string: head + " ", attributes: [.font: Fonts.pt(13.5, .semibold), .foregroundColor: Design.color("tx")])
+        words.append(NSAttributedString(string: rest, attributes: [.font: Fonts.pt(13.5), .foregroundColor: Design.color("tx2")]))
+        let l = label("", Fonts.pt(13.5), "tx2", lines: 0, select: true)
+        l.attributedStringValue = words
+        l.preferredMaxLayoutWidth = width - 70
+        l.setContentCompressionResistancePriority(.required, for: .vertical)
+        let wait = RButton(t(a.waiting ? "desk.awayWaiting" : a.asleep ? "desk.awayWaitAsleep" : "desk.awayWait"), a.waiting ? .quiet : .normal, small: true) { [weak self] in
+            self?.log.append("away \(a.waiting ? "unwait" : "wait")"); self?.onAway?(a.waiting ? "unwait" : "wait")
+        }
+        wait.lead = a.waiting ? "check" : "bell"
+        if a.waiting { wait.toolTip = t("desk.awayWaitingTip") } else if a.asleep { wait.fillToken = "wait"; wait.titleColor = "wait" }
+        let retry = RButton(t(awayBusy ? "desk.awayTrying" : "desk.awayRetry"), .normal, small: true) { [weak self] in self?.log.append("away retry"); self?.onAway?("retry") }
+        retry.lead = "again"
+        retry.isEnabled = !awayBusy
+        for b in [wait, retry] { b.setContentCompressionResistancePriority(.required, for: .horizontal); b.setContentHuggingPriority(.required, for: .horizontal) }
+        awayButtons = ["wait": wait, "retry": retry]
+        let body = vstack([l, hstack([wait, retry, spring()], spacing: 8)], spacing: 10)
+        let row = hstack([vstack([Icon(a.mark, a.tint, size: 15), spring()], spacing: 0), body], spacing: 10)
+        row.alignment = .top
+        let b = boxed(row, fill: a.asleep ? "wait-t" : "bad-t", ring: a.tint, radius: 14, insets: NSEdgeInsets(top: 13, left: 14, bottom: 14, right: 14))
+        b.ringWidth = 1
+        b.setAccessibilityElement(true)
+        b.setAccessibilityRole(.group)
+        b.setAccessibilityLabel("\(head) \(rest)")
+        awayCard = b
+        return b
+    }
+
+    /// His words that wait for its machine, at the chat's end: "Waits for studio Mac, goes when it is back" (or why it was
+    /// not sent yet) over his bubble, ringed in his colour.
+    private func waitRow(_ text: String, why: String?) -> NSView {
+        let line = hstack([spring(), Icon("clock", "tx3", size: 11), DK.small(why.map { t("desk.awayNotYet", ["why": $0]) } ?? t("desk.awayWaits", ["machine": away?.machine ?? machine ?? ""]), "tx3", 11.5)], spacing: 5)
+        let b = bubble(DeskChat.loose([para(text, "tx", 13.5, maxW: youMax - 26)], spacing: 0), his: true)
+        b.ring = "you"; b.ringWidth = 1
+        b.rawFill = Design.color("you").withAlphaComponent(0.1)
+        b.setContentHuggingPriority(.required, for: .horizontal)
+        b.widthAnchor.constraint(lessThanOrEqualToConstant: youMax).isActive = true
+        b.setAccessibilityElement(true)
+        b.setAccessibilityLabel("\(t("desk.chatYou")): \(text). \(t("desk.awayWaits", ["machine": away?.machine ?? machine ?? ""]))")
+        return vstack([line, hstack([spring(), b], spacing: 0)], spacing: 4)
     }
 
     // MARK: pieces

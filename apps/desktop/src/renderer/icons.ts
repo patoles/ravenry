@@ -12,6 +12,12 @@ export const RING_WAIT = '<svg class="ring" viewBox="0 0 14 14" aria-hidden="tru
 export const RING_IDLE = '<svg class="ring" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
 
 export const MACHINE = '<svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2" width="11" height="4" rx="1.2"/><rect x="1.5" y="8" width="11" height="4" rx="1.2"/><circle cx="4" cy="4" r=".6" fill="currentColor"/><circle cx="4" cy="10" r=".6" fill="currentColor"/></svg>';
+// A Mac's mark on a machine tag (a screen), beside MACHINE's server (docs/REMOTE.md, the row pictures A).
+export const SCREEN = '<svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="2" width="11" height="7.5" rx="1.2"/><path d="M5 12.2h4M7 9.5v2.7"/></svg>';
+// Work whose machine is away (docs/REMOTE.md, F4, the asleep picture A): asleep, not answering, Try again now.
+export const MOON = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.8 8.6A5 5 0 0 1 5.4 2.2a5 5 0 1 0 6.4 6.4z"/></svg>';
+export const UNLINKED = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4.4l.8-.8a2.4 2.4 0 0 1 3.4 3.4l-.8.8M8 9.6l-.8.8a2.4 2.4 0 0 1-3.4-3.4l.8-.8M2.5 2.5l9 9"/></svg>';
+export const AGAIN = '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.4 7A4.4 4.4 0 1 1 10.1 3.9"/><path d="M11.4 2v2.8H8.6"/></svg>';
 
 export const PANEL = '<svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1" y="1" width="14" height="12" rx="2.5"/><path d="M10.5 1v12"/></svg>';
 export const CHEVRON = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2l4 4-4 4"/></svg>';

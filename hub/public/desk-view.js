@@ -28,6 +28,15 @@ export const DI = {
   file: svg('<path d="M5 2.5h6.8l3.7 3.7v11.3H5z"/><path d="M11.5 2.5v4h4"/>', 16),
   // A machine (its quiet tag, docs/REMOTE.md), open a file, save it.
   machine: svg('<rect x="2.5" y="3" width="15" height="5.5" rx="1.5"/><rect x="2.5" y="11.5" width="15" height="5.5" rx="1.5"/><path d="M5.5 5.75h.1M5.5 14.25h.1"/>', 13),
+  // A Mac's mark on its tag (a screen), the server's above (the row pictures A).
+  screen: svg('<rect x="2.5" y="3.5" width="15" height="10" rx="1.5"/><path d="M7.5 17h5M10 13.5V17"/>', 13),
+  // Its machine away (docs/REMOTE.md, F4, the asleep picture A): asleep (a moon), not answering (a broken link), Wait
+  // (a bell), Try again now, a word that waits (a clock).
+  moon: svg('<path d="M15.5 12.5A6.5 6.5 0 0 1 7.5 4.5a6.5 6.5 0 1 0 8 8z"/>', 14),
+  unlinked: svg('<path d="M8.5 6.5l1-1a3.2 3.2 0 0 1 4.5 4.5l-1 1M11.5 13.5l-1 1A3.2 3.2 0 0 1 6 10l1-1M4 4l12 12"/>', 14),
+  bell: svg('<path d="M5.5 13.5V9a4.5 4.5 0 0 1 9 0v4.5l1.5 1.5h-12z"/><path d="M8.5 17.5h3"/>', 14),
+  again: svg('<path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9"/><path d="M15.5 3.5v3h-3"/>', 14),
+  clock: svg('<circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.5 2"/>', 13),
   open: svg('<path d="M11 3.5h5.5V9M16.5 3.5L9 11"/><path d="M14 12v4.5H3.5V6H8"/>', 14),
   save: svg('<path d="M10 3v9M6 8.5l4 4 4-4M3.5 16.5h13"/>', 14),
   x: svg('<path d="M6 6l8 8M14 6l-8 8"/>', 11, ' stroke-width="2.2"'),
@@ -704,7 +713,9 @@ ${rows([row(`data-dk="draft-send" data-dk-key="${K}"`, t('desk.draftSend'), { ke
   const who = own ? workerWho(x) : '';
   const ttl = [x.title, who].filter(Boolean).join(' · ');
   const mach = (x.row && x.row.machine) || (x.cp && x.cp.machine) || null;
-  const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}${machineTag(mach, t)}</div>${ttl ? `<div class="dk-ttl">${esc(ttl)}</div>` : ''}</div></div>`;
+  const kind = (x.row && x.row.machineKind) || (x.cp && x.cp.machineKind) || null;
+  const away = (x.row && x.row.away) || null;
+  const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}${machineTag(mach, t, kind, away)}</div>${ttl ? `<div class="dk-ttl">${esc(ttl)}</div>` : ''}${away ? awayLines(away, o) : ''}</div></div>`;
   const footer = foot && foot !== '<span></span>' ? `<div class="dk-foot${own ? ' own' : ''}">${foot}</div>` : '';
   return `<article class="dk-card" data-dk-card="${K}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${callLead(x, o)}<div class="i-in">${head}${body}${say}${footer}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div></article>`;
 }
@@ -940,12 +951,67 @@ export function movingLine(x, o) {
     return `<div class="dk-mvw">${line}<button class="dk-lk dk-cknow" data-dk="check" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${esc(t('desk.checkNow'))}</button></div>`;
   }
   const r = x.row;
+  // Its machine asleep or not answering (docs/REMOTE.md, F4, the asleep picture A): the row stays here, its dot
+  // purple (asleep) or red (no answer), and says so where the Now line is, since when and what it was doing last,
+  // with Wait and Try again now under it.
+  if (r.away) return awayRow(x, o);
   const right = [t('desk.forTime', { time: span(r.nowAt || r.since, o.now) || '' }), r.model && r.model.short].filter(Boolean).join(' · ');
   // Waiting on its background work: what each does, the list opening under the row (bgLineHtml).
   const bg = hasBg(r.nowBg) ? r.nowBg : null;
   const now = bg ? bgLineHtml(bg, r.now, x.key, o, 'now work') : `<span class="now work">${esc(r.now || t('desk.nowWorking'))}</span>`;
-  const row = `<button class="dk-mv" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}${machineTag(r.machine, t)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(r.title)}</span><span class="l3${bg ? ' bgl' : ''}">${tagOf(t('desk.sessionTag'), 'dash')}${now}</span>${nextWords(r.next) ? `<span class="l3 you">${esc(t('desk.thenYou', { next: nextWords(r.next) }))}</span>` : ''}</span></button>`;
+  const row = `<button class="dk-mv" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}${machineTag(r.machine, t, r.machineKind)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(r.title)}</span><span class="l3${bg ? ' bgl' : ''}">${tagOf(t('desk.sessionTag'), 'dash')}${now}</span>${nextWords(r.next) ? `<span class="l3 you">${esc(t('desk.thenYou', { next: nextWords(r.next) }))}</span>` : ''}</span></button>`;
   return bg ? `<div class="dk-mvw dk-bgw">${row}${bgListHtml(bg, x.key, o)}</div>` : row;
+}
+
+/** A Moving row whose machine is away: its line (a button to its chat), then the away state and its actions. */
+function awayRow(x, o) {
+  const { t } = o;
+  const r = x.row;
+  const a = r.away;
+  const right = [r.model && r.model.short, t(a.how === 'asleep' ? 'desk.awayAsleepFor' : 'desk.awaySilentFor', { time: span(a.since, o.now) || '' })].filter(Boolean).join(' · ');
+  const row = `<button class="dk-mv away ${a.how}" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}${machineTag(r.machine, t, r.machineKind, a)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(r.title)}</span></span></button>`;
+  return `<div class="dk-mvw dk-awayw ${a.how}">${row}<div class="dk-away">${awayLines(a, o)}${awayActs(r.key, a, o)}</div></div>`;
+}
+
+/**
+ * Its machine away, in words (docs/REMOTE.md, F4): "devbox is asleep since 14:02" or "No answer from devbox since
+ * 14:20", then what it was doing last ("Last seen: ...", for no answer "It may still be working. Last seen: ...").
+ */
+export function awayLines(a, o) {
+  const { t } = o;
+  const head = t(a.how === 'asleep' ? 'desk.awayAsleep' : 'desk.awaySilent', { machine: a.machine, time: clock(a.since) });
+  const last = a.lastNow ? t(a.how === 'asleep' ? 'desk.awayLastSeen' : 'desk.awayMayWork', { now: a.lastNow }) : a.how === 'asleep' ? '' : t('desk.awayMayWorkAlone');
+  return `<div class="aw-l ${a.how}">${a.how === 'asleep' ? DI.moon : DI.unlinked}<b>${esc(head)}</b></div>${last ? `<div class="aw-s">${esc(last)}</div>` : ''}`;
+}
+
+/** Wait (an alert when it is back; pressed again, no alert) and Try again now, on work whose machine is away. */
+export function awayActs(key, a, o) {
+  const { t } = o;
+  const busy = o.busy && o.busy.has(`away:${key}`);
+  const wait = a.waiting
+    ? `<button class="aw-b on" data-dk="away-unwait" data-dk-key="${esc(key)}" aria-pressed="true" title="${esc(t('desk.awayWaitingTip'))}">${DI.check}${esc(t('desk.awayWaiting'))}</button>`
+    : `<button class="aw-b wait ${a.how}" data-dk="away-wait" data-dk-key="${esc(key)}" aria-pressed="false">${DI.bell}${esc(t(a.how === 'asleep' ? 'desk.awayWaitAsleep' : 'desk.awayWait'))}</button>`;
+  return `<div class="aw-acts">${wait}<button class="aw-b" data-dk="away-retry" data-dk-key="${esc(key)}"${busy ? ' disabled' : ''}>${DI.again}${esc(t(busy ? 'desk.awayTrying' : 'desk.awayRetry'))}</button></div>`;
+}
+
+/**
+ * The end of its chat while its machine is away (the asleep picture A, the phone's chat): the state in a card, with
+ * what it was doing and Wait and Try again now; then his words that wait for it, each "Waits for devbox, goes when it
+ * is back" (or why it was not sent yet).
+ */
+export function awayChatHtml(a, waiting, o) {
+  const { t } = o;
+  const out = [];
+  if (a) {
+    const turn = o.working;
+    const head = a.how === 'asleep' ? t(turn ? 'desk.awayChatAsleepTurn' : 'desk.awayChatAsleep', { machine: a.machine, time: clock(a.since) }) : t('desk.awayChatSilent', { machine: a.machine, time: clock(a.since) });
+    const rest = [a.how === 'asleep' ? null : t('desk.awayChatMayWork'), a.lastNow ? t('desk.awayChatLastSeen', { now: a.lastNow }) : null, a.how === 'asleep' && turn ? t('desk.awayChatTurnGoesOn') : t('desk.awayChatWordsWait')].filter(Boolean).join(' ');
+    out.push(`<div class="ch-away ${a.how}" role="status">${a.how === 'asleep' ? DI.moon : DI.unlinked}<div class="w"><p><b>${esc(head)}</b> ${esc(rest)}</p>${o.rowKey ? awayActs(o.rowKey, a, o) : ''}</div></div>`);
+  }
+  for (const w of waiting || []) {
+    out.push(`<div class="ch-me ch-waits"><div class="ch-wait-l">${DI.clock}${esc(w.why ? t('desk.awayNotYet', { why: w.why }) : t('desk.awayWaits', { machine: (a && a.machine) || o.machine || '' }))}</div><div class="bb">${esc(w.text)}</div></div>`);
+  }
+  return out.join('');
 }
 
 /** A clock time in the phone's words: "14:12". */
@@ -1042,8 +1108,10 @@ export function chatHtml(items, o) {
   // A chat shown from what this page kept (or read before) whose read of what is new did not come back: said under its
   // last items while it is read again, so what shows is never taken for all there is.
   else if (o.retry && (items || []).length) out.push(`<p class="ch-st ch-retry">${esc(t('desk.chatRetrying'))}</p>`);
+  // Its machine away (docs/REMOTE.md, F4): the chat ends with that state, then his words that wait for it.
+  if (o.away || (o.waiting || []).length) out.push(awayChatHtml(o.away, o.waiting, o));
   // Its bubble while it works on a reply (the think picture A): last, under the person's words.
-  if (o.think) out.push(thinkHtml(o.think, o));
+  if (o.think && !o.away) out.push(thinkHtml(o.think, o));
   // Its calls still waiting, drawn as the Desk draws them (app.js renderDeskChat): at the foot after everything else,
   // the oldest first, what waits the last thing over the box.
   for (const html of o.calls || []) out.push(`<div class="ch-call">${html}</div>`);
@@ -1145,8 +1213,8 @@ function answeredCard(it, o) {
 // The files the person sent from the chat, in their bubble (the attach picture A): a picture as a thumbnail (from
 // the hub by its ref, or on its way, from this phone), any other file as a row with its name and size.
 /** The machine a session runs on, beside its project's name, only when not this Mac (docs/REMOTE.md, the row picture A). */
-export function machineTag(m, t) {
-  return m ? `<span class="mtag" title="${esc(t('desk.runsOnMachine', { machine: m }))}" aria-label="${esc(t('desk.runsOnMachine', { machine: m }))}">${DI.machine}${esc(m)}</span>` : '';
+export function machineTag(m, t, kind = null, away = null) {
+  return m ? `<span class="mtag${away ? ` ${away.how}` : ''}" title="${esc(t('desk.runsOnMachine', { machine: m }))}" aria-label="${esc(t('desk.runsOnMachine', { machine: m }))}">${kind === 'mac' ? DI.screen : DI.machine}${esc(m)}</span>` : '';
 }
 
 /**
