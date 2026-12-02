@@ -583,6 +583,20 @@ export async function readDaemonFile(daemon, file, { max = 32 << 20 } = {}) {
   }
 }
 
+// A request to a machine's newest daemon, by the machine's name
+// (server/places.mjs reads and writes a remote session's files with it).
+export async function machineRequest(machine, method, params, { timeoutMs = 10000 } = {}) {
+  const m = machines.connected().find((x) => x.name === machine);
+  if (!m) { const e = new Error(`${machine} is not connected${machineError(machine)}.`); e.code = 'away'; throw e; }
+  if (!m.c.has(method)) { const e = new Error(`${machine} runs an older Ravenry, without ${method}.`); e.code = 'older'; throw e; }
+  return m.c.request(method, params, { timeoutMs });
+}
+/** Whether a machine's newest daemon is connected and takes `method`. */
+export function machineHas(machine, method) {
+  const m = machines.connected().find((x) => x.name === machine);
+  return !!(m && m.c.has(method));
+}
+
 function machineError(name) {
   const m = machines.status().find((x) => x.name === name);
   return m && m.error ? ` (${m.error})` : '';

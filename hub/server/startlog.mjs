@@ -87,6 +87,10 @@ export function watchAnswer(req, res, route) {
 // stall lines' "it ran X ms of Y" showed it). Only the hub's own process.
 export function sayPriority() {
   if (process.platform !== 'darwin') return;
+  // A spawn refused at once (EPERM in a sandbox, EAGAIN with no processes left) throws: only a log line is lost.
+  try { askPriority(); } catch (e) { console.log(`start: scheduling priority not read (${e.code || e.message})`); }
+}
+function askPriority() {
   execFile('/bin/ps', ['-o', 'pri=', '-p', String(process.pid)], { timeout: 5000 }, (err, out) => {
     const n = Number(String(out || '').trim());
     if (err || !Number.isFinite(n) || n <= 0) return;

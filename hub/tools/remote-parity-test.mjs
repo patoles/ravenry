@@ -11,11 +11,12 @@
 // screen. This Mac's board also has a project far-garden of the very same
 // path, as two Macs with one folder layout have.
 //
-// The fixture's "other machine" shares this Mac's disk, so once the
-// session started devbox's transcript folder and project folder are made
-// unreadable to this process and the hub: the hub sees what it would see
-// on a real other machine, and a reader that went to this Mac's disk
-// fails here.
+// The fixture's "other machine" shares this Mac's disk, so the hub runs in a
+// sandbox (sandbox-exec) that cannot read devbox's project folder or its
+// ~/.claude: the hub sees what it would see on a real other machine, and a
+// reader that went to this Mac's disk fails here. devbox's daemon runs
+// outside it (started by this test), and the fake ssh's `ravenryd proxy`
+// only carries bytes to its socket.
 //
 // It asserts, through the hub's routes (each check prints PASS or FAIL):
 //   F6  the session joins devbox's project of that folder (made for it),
@@ -39,7 +40,7 @@ import { withTestHome, TEST_HOME } from './test-guard.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { freePort } from './as-phone.mjs';
 import { connectSocket } from '../../packages/node-client/index.mjs';
@@ -109,7 +110,7 @@ const line = (x) => JSON.stringify({ sessionId: SID, cwd: PROJ, ...x });
 fs.writeFileSync(TP, [
   line({ type: 'user', uuid: 'u1', timestamp: iso(60000), message: { role: 'user', content: 'Draw the hero for the garden page' } }),
   line({ type: 'assistant', uuid: 'a1', timestamp: iso(50000), message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: 't1', name: 'Write', input: { file_path: path.join(PROJ, 'design', 'hero-v3.png'), content: '(png)' } }], usage: { input_tokens: 1000, output_tokens: 10 } } }),
-  line({ type: 'user', uuid: 'u2', timestamp: iso(49000), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'File created' }] } }),
+  line({ type: 'user', uuid: 'u2', timestamp: iso(49000), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: `File created successfully at: ${path.join(PROJ, 'design', 'hero-v3.png')}` }] }, toolUseResult: { type: 'create', filePath: path.join(PROJ, 'design', 'hero-v3.png'), content: '(png)' } }),
   line({ type: 'assistant', uuid: 'a2', timestamp: iso(40000), message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: SAID }], usage: { input_tokens: 120000, output_tokens: 20 } } }),
   line({ type: 'system', subtype: 'turn_duration', timestamp: iso(39000), durationMs: 21000 }),
 ].join('\n') + '\n');
@@ -145,17 +146,24 @@ const hubEnv = withTestHome({
   MC_REPEATS_COMMAND: JSON.stringify(['/usr/bin/false']), MC_COPY_COMMAND: JSON.stringify(['/usr/bin/true']), LANG: 'en_US.UTF-8', TEST_RAVENRY: '1', MC_TEST: '1',
 });
 function cleanup() {
-  try { fs.chmodSync(TDIR, 0o700); fs.chmodSync(PROJ, 0o700); } catch {}
   for (const e of [REMOTE_ENV, { ...REMOTE_ENV, HOME: TEST_HOME, RAVENRY_RUNTIME_DIR: L.run, RAVENRY_STATE_DIR: L.state }]) {
     try { const ds = JSON.parse(execFileSync(BIN, ['daemons', '--json', '--no-start'], { env: e, encoding: 'utf8' }) || '[]'); for (const d of ds) { try { process.kill(d.pid, 'SIGTERM'); } catch {} } } catch {}
   }
   try { fs.rmSync(D, { recursive: true, force: true }); } catch {}
 }
+// devbox's daemon, outside the hub's sandbox: it reads devbox's files.
+const remoteDaemon = spawn(BIN, ['serve'], { env: REMOTE_ENV, stdio: ['ignore', 'ignore', fs.openSync(path.join(D, 'devbox-daemon.log'), 'w')] });
+for (let i = 0; !fs.readdirSync(R.run).some((n) => /^ravenryd-.+\.sock$/.test(n)); i++) { if (i > 200) throw new Error('devbox\'s daemon did not start'); await sleep(50); }
+// The hub cannot read devbox's project folder or its ~/.claude.
+const HIDDEN = [PROJ, path.join(R.home, '.claude')];
+const SANDBOX = `(version 1)(allow default)(deny file-read* file-write* ${HIDDEN.map((p) => `(subpath ${JSON.stringify(p)})`).join(' ')})`;
+const peek = spawnSync('/usr/bin/sandbox-exec', ['-p', SANDBOX, '/bin/cat', TP], { encoding: 'utf8' });
+check('hub_cannot_read_devbox', peek.status !== 0 && !peek.stdout, { status: peek.status, err: (peek.stderr || '').trim() });
 let hubLog = '';
-const hub = spawn(process.execPath, [path.join(HUBDIR, 'server', 'index.mjs')], { cwd: TEST_HOME, env: hubEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+const hub = spawn('/usr/bin/sandbox-exec', ['-p', SANDBOX, process.execPath, path.join(HUBDIR, 'server', 'index.mjs')], { cwd: TEST_HOME, env: hubEnv, stdio: ['ignore', 'pipe', 'pipe'] });
 hub.stdout.on('data', (d) => { hubLog += d; });
 hub.stderr.on('data', (d) => { hubLog += d; });
-process.on('exit', () => { try { hub.kill('SIGTERM'); } catch {} cleanup(); });
+process.on('exit', () => { try { hub.kill('SIGTERM'); } catch {} try { remoteDaemon.kill('SIGTERM'); } catch {} cleanup(); });
 process.on('SIGINT', () => process.exit(130));
 const base = `http://127.0.0.1:${PORT}`;
 const getJson = async (p) => { const r = await fetch(base + p); return { status: r.status, body: await r.json().catch(() => null) }; };
@@ -173,9 +181,7 @@ try {
   const rc = await connectSocket(path.join(R.run, `ravenryd-${version}.sock`), { name: 'remote-parity-test' });
   const { pane } = await rc.request('pane.new', { cwd: PROJ, name: 'far-garden', command: [path.join(FAKE, 'fakesess')], cols: 100, rows: 30, labels: { 'ravenry.session': 'claude' } });
   SURFACE = `ravenry:${pane.id}`;
-  // Listed and at rest, then devbox's files out of this Mac's reach.
-  await until(async () => { const r = rowOf(await state()); return r && r.group !== 'moving'; }, 25000, 400);
-  fs.chmodSync(TDIR, 0); fs.chmodSync(PROJ, 0);
+  // Listed and at rest.
   let st = await until(async () => { const s = await state(); const r = rowOf(s); return r && r.group !== 'moving' ? s : null; }, 25000, 400);
   if (!st) st = await state();
   const row = rowOf(st);
@@ -189,6 +195,89 @@ try {
   check('f6_registry_place', reg.projects.some((p) => p.machine === 'devbox' && p.folder === PROJ && p.name === 'far-garden') && reg.projects.some((p) => p.id === 'far-garden' && !p.machine), reg.projects.map((p) => [p.id, p.machine || null]));
   KEY = remoteProj ? `${remoteProj.id}/${SURFACE}` : null;
   check('f6_row_listed', !!row, row && { group: row.group, project: row.project });
+
+  // ---------------------------------------------------------------- F1
+  // Its transcript is on devbox only: everything it gives comes through devbox's daemon.
+  const r1 = await until(async () => { const r = rowOf(await state()); return r && r.model && r.context && r.reply ? r : null; }, 15000) || rowOf(await state()) || {};
+  check('f1_row_question', r1.group === 'calls' && /tomatoes/.test(r1.question || ''), { question: r1.question, group: r1.group });
+  check('f1_row_model_context', !!(r1.model && r1.model.name) && !!(r1.context && r1.context.pct > 0), { model: r1.model, context: r1.context });
+  check('f1_mirror_not_this_disk', !!r1.key && fs.existsSync(path.join(MC, 'mirror', 'devbox')) , { mirror: fs.existsSync(path.join(MC, 'mirror', 'devbox')) });
+  const chat1 = await getJson(`/api/desk/chat?key=${encodeURIComponent(KEY)}`);
+  const items1 = (chat1.body && chat1.body.items) || [];
+  check('f1_chat_reads', chat1.status === 200 && items1.some((x) => x.kind === 'you' && /Draw the hero/.test(x.text || '')) && items1.some((x) => x.kind === 'reply' && /print proof/.test(x.text || '')), [chat1.status, chat1.body && (chat1.body.error || items1.map((x) => x.kind))]);
+  const tr1 = await getJson(`/api/desk/trace?key=${encodeURIComponent(KEY)}`);
+  check('f1_trace_calls', tr1.status === 200 && tr1.body.local === true && tr1.body.machine === 'devbox' && (tr1.body.calls || []).length >= 1, [tr1.status, tr1.body && { local: tr1.body.local, machine: tr1.body.machine, calls: (tr1.body.calls || []).length, err: tr1.body.error }]);
+  // A `!` command and its output, written there later: the chat has it within a few seconds.
+  fs.appendFileSync(TP, [
+    line({ type: 'user', uuid: 'u3', timestamp: new Date().toISOString(), message: { role: 'user', content: '<bash-input>ls beds</bash-input>' } }),
+    line({ type: 'user', uuid: 'u4', timestamp: new Date().toISOString(), message: { role: 'user', content: '<bash-stdout>bed1 bed2 bed3</bash-stdout><bash-stderr></bash-stderr>' } }),
+  ].join('\n') + '\n');
+  const t0 = Date.now();
+  const bang = await until(async () => { const c = await getJson(`/api/desk/chat?key=${encodeURIComponent(KEY)}`); return ((c.body && c.body.items) || []).find((x) => x.shell && /ls beds/.test(x.text || '')) || null; }, 15000, 250);
+  check('f1_bang_output', !!bang && bang.run && /bed1 bed2 bed3/.test(bang.run.out || ''), { ms: Date.now() - t0, bang });
+  check('f1_written_there_reaches_chat_fast', !!bang && Date.now() - t0 < 8000, { ms: Date.now() - t0 });
+
+  // ---------------------------------------------------------------- F2
+  // A picture pasted in its chat: to devbox's .inbox through its daemon (the hub cannot write there).
+  const remoteId = KEY.split('/')[0];
+  const ib = await fetch(base + `/api/inbox/${encodeURIComponent(remoteId)}`, { method: 'POST', headers: { 'x-filename': 'neck-photo.png', 'X-Ravenry': '1' }, body: PNG });
+  const ibBody = await ib.json().catch(() => null);
+  const SENT = path.join(PROJ, '.inbox', 'neck-photo.png');
+  check('f2_inbox_to_devbox', ib.status === 200 && ibBody.path === SENT && ibBody.machine === 'devbox' && fs.existsSync(SENT) && fs.readFileSync(SENT).equals(PNG), [ib.status, ibBody]);
+  check('f2_inbox_kept_out_of_git_there', /\*/.test((() => { try { return fs.readFileSync(path.join(PROJ, '.inbox', '.gitignore'), 'utf8'); } catch { return ''; } })()));
+  const again = await fetch(base + `/api/inbox/${encodeURIComponent(remoteId)}`, { method: 'POST', headers: { 'x-filename': 'neck-photo.png', 'X-Ravenry': '1' }, body: PNG });
+  const againBody = await again.json().catch(() => null);
+  check('f2_inbox_same_name_kept_both', again.status === 200 && againBody.path === path.join(PROJ, '.inbox', 'neck-photo-2.png'), [again.status, againBody]);
+  const said = 'Ember, but the neck less tilted, like my photo';
+  const rp = await post('/api/desk/reply', { projectId: remoteId, surfaceId: SURFACE, text: said, paths: [SENT] });
+  check('f2_reply_with_file_accepted', rp.status === 200, [rp.status, rp.body]);
+  const typed = await until(() => { const l = fs.existsSync(LOGF) ? fs.readFileSync(LOGF, 'utf8') : ''; return l.split('\n').find((x) => x.includes('less tilted')) || null; }, 10000);
+  check('f2_session_gets_its_path_there', !!typed && typed.includes(SENT), typed);
+  // Claude Code writes the message it got; the chat shows his picture from the hub's copy.
+  fs.appendFileSync(TP, line({ type: 'user', uuid: 'u5', timestamp: new Date().toISOString(), message: { role: 'user', content: `${said} ${SENT}` } }) + '\n');
+  const you = await until(async () => { const c = await getJson(`/api/desk/chat?key=${encodeURIComponent(KEY)}`); return ((c.body && c.body.items) || []).find((x) => x.kind === 'you' && /less tilted/.test(x.text || '')) || null; }, 10000, 250);
+  const yf = you && you.files && you.files[0];
+  check('f2_sent_picture_in_chat', !!yf && yf.name === 'neck-photo.png' && yf.size === PNG.length && !!yf.ref, you && { text: you.text, files: you.files });
+  if (yf && yf.ref) {
+    const img = await fetch(base + `/api/desk/chat/image?key=${encodeURIComponent(KEY)}&ref=${encodeURIComponent(yf.ref)}`);
+    const bytes = Buffer.from(await img.arrayBuffer());
+    check('f2_sent_picture_bytes', img.status === 200 && bytes.equals(PNG), [img.status, bytes.length]);
+  }
+  // The files its reply made there, listed under the reply with what they are.
+  const chat2 = await getJson(`/api/desk/chat?key=${encodeURIComponent(KEY)}`);
+  const reply = ((chat2.body && chat2.body.items) || []).find((x) => x.kind === 'reply' && /print proof/.test(x.text || ''));
+  const rf = (reply && reply.files) || [];
+  const hero = rf.find((x) => x.name === 'hero-v3.png');
+  const proof = rf.find((x) => x.name === 'hero-v3-proof.pdf');
+  check('f2_reply_files_listed', rf.length === 2 && !!hero && hero.picture === true && hero.size === PNG.length && hero.machine === 'devbox' && !!proof && proof.picture === false && proof.type === 'application/pdf', rf);
+  if (hero) {
+    const g = await fetch(base + hero.url);
+    const bytes = Buffer.from(await g.arrayBuffer());
+    check('f2_made_file_fetched_through_daemon', g.status === 200 && bytes.equals(PNG) && g.headers.get('content-type') === 'image/png', [g.status, g.headers.get('content-type'), bytes.length]);
+    const dl = await fetch(base + hero.url + '&download=1');
+    await dl.arrayBuffer();
+    check('f2_download_is_attachment', dl.status === 200 && /^attachment; filename="hero-v3.png"/.test(dl.headers.get('content-disposition') || ''), dl.headers.get('content-disposition'));
+  }
+  const outside = await fetch(base + `/api/desk/file?key=${encodeURIComponent(KEY)}&path=${encodeURIComponent(path.join(R.home, '.ssh', 'id_ed25519'))}`);
+  check('f2_file_outside_its_folder_refused', outside.status === 403, outside.status);
+  const tr2 = await getJson(`/api/desk/trace?key=${encodeURIComponent(KEY)}`);
+  const tf = (tr2.body && tr2.body.files) || [];
+  check('f2_trace_files', tf.some((x) => x.name === 'hero-v3.png' && x.state === 'new') && tf.some((x) => x.name === 'neck-photo.png' && x.state === 'yours'), tf.map((x) => [x.name, x.state, x.size]));
+
+  // ---------------------------------------------------------------- F3
+  // A card opened on devbox, as `ravenry ask` there opens one, answered from the hub: its chat has it.
+  let cpId = null;
+  try { const cp = await rc.request('checkpoint.new', { pane: pane.id, kind: 'ask', title: 'Tomatoes or peppers?', options: ['Tomatoes', 'Peppers'], recommended: 0, because: 'They like the sun there' }); cpId = cp && (cp.id || (cp.checkpoint && cp.checkpoint.id));
+    // Waited on, as `ravenry ask` there waits.
+    rc.request('checkpoint.wait', { checkpoint: cpId, timeout_ms: 60000 }, { timeoutMs: 65000 }).catch(() => {}); } catch (e) { check('f3_card_opened', false, e.message); }
+  const card = await until(async () => { const s2 = await state(); return (s2.checkpoints || []).find((x) => x.machine === 'devbox' && x.state === 'open') || null; }, 10000);
+  check('f3_card_on_desk', !!card && card.recommended === 0 && /sun/.test(card.because || ''), card && { machine: card.machine, recommended: card.recommended, because: card.because });
+  if (card) {
+    const ans = await post('/api/checkpoints/answer', { id: card.id, choice: 1 });
+    check('f3_answered', ans.status === 200, [ans.status, ans.body && ans.body.error]);
+    const inChat = await until(async () => { const c = await getJson(`/api/desk/chat?key=${encodeURIComponent(KEY)}`); return ((c.body && c.body.items) || []).find((x) => x.kind === 'card' && x.checkpoint === card.id) || null; }, 10000, 300);
+    check('f3_answered_card_in_chat', !!inChat, inChat && { kind: inChat.kind, chosen: inChat.chosen, from: inChat.from });
+  }
 
   rc.close();
 } catch (e) {

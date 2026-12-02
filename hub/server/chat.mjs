@@ -78,6 +78,8 @@ import { hasTag, DEFERRED, isResumePrompt } from './handoff.mjs';
 import { isCompactBoundary, isCompactSummary, isIdleCompactNote, compactTrigger } from './compaction.mjs';
 import { personText } from './codespans.mjs';
 import { isCardLine, lineFor } from './cardanswer.mjs';
+import { placeOf, localPath } from './places.mjs';
+import { typeOf, namedIn } from './madefiles.mjs';
 import { isHubLine, nowOf, firstSentence, cut } from './nowline.mjs';
 import { readTranscript, PROJECTS_DIR } from './transcript.mjs';
 import { readMark, recommendedAfter, cutLabel } from './recommend.mjs';
@@ -203,9 +205,11 @@ function inboxOf(words) {
 }
 // A sent file as a page lists it: its name, its size, a picture's type and ref
 // (GET /api/desk/chat/image), from the file as it is now (gone: no size).
-function inboxFile(p, ref) {
+function inboxFile(p, ref, machine = null) {
   let size = null;
-  try { const st = fs.statSync(p); if (st.isFile()) size = st.size; } catch { /* gone */ }
+  // On another machine: the copy the hub kept when it sent it there (server/places.mjs).
+  const here = machine ? localPath(machine, p) : p;
+  try { const st = fs.statSync(here); if (st.isFile()) size = st.size; } catch { /* gone */ }
   const type = IMAGE_EXT[path.extname(p).toLowerCase()] || null;
   return { name: path.basename(p), size, type, ref: type && size != null && size <= IMAGE_MAX ? ref : null };
 }
@@ -230,6 +234,13 @@ function personOf(rec, off) {
     t = '';
   }
   return { text: t, pics };
+}
+
+// A picture or document a tool call wrote (Write, NotebookEdit): { made: <its path> }.
+function madeBy(name, input) {
+  if (name !== 'Write' && name !== 'NotebookEdit') return {};
+  const f = input && typeof input === 'object' ? input.file_path || input.notebook_path : null;
+  return typeof f === 'string' && typeOf(f) ? { made: f } : {};
 }
 
 function toolLine(name, input) {
@@ -303,7 +314,7 @@ function eventsOf(rec, off, results) {
         // step (a reply cut short when the person's next message came in keeps only this update).
         out.push({ o: off, k: 'text', at, text: b.thinking.trim(), update: true, lead: true });
       } else if (b.type === 'tool_use') {
-        out.push({ o: off, k: 'tool', at, id: b.id || null, line: toolLine(b.name, b.input), agent: AGENT_TOOLS.has(b.name), commits: commitsIn(b.name, b.input) });
+        out.push({ o: off, k: 'tool', at, id: b.id || null, line: toolLine(b.name, b.input), agent: AGENT_TOOLS.has(b.name), commits: commitsIn(b.name, b.input), ...madeBy(b.name, b.input) });
       }
     }
     return out;
@@ -588,7 +599,9 @@ function cardItem(e, cards) {
 // bubble until the turn ends); its words after its last step are a reply
 // like any other, shown as soon as they are written, unless they lead into
 // a step still to be written.
-function build(st, i0, i1, cards, cut = Infinity) {
+// `machine`: the machine the session runs on (null on this Mac); there its
+// replies carry the files they made (`made`: the paths, docs/REMOTE.md).
+function build(st, i0, i1, cards, cut = Infinity, machine = null) {
   const items = [];
   let turn = [];
   // The person's commands still waiting for what they gave back, and each one's event.
@@ -603,7 +616,9 @@ function build(st, i0, i1, cards, cut = Infinity) {
     const lines = [];
     const texts = [];
     let count = 0, commits = 0, agents = 0, what = null, first = null;
+    const made = [];
     turn.forEach((e, i) => {
+      if (e.made && !made.includes(e.made)) made.push(e.made);
       if (e.k === 'tool') {
         count++;
         if (!first) first = e.at;
@@ -628,7 +643,10 @@ function build(st, i0, i1, cards, cut = Infinity) {
     }
     if (texts.length) {
       const md = texts.map((x) => x.text).join('\n\n');
-      items.push({ kind: 'reply', at: texts[0].at, text: md.length > REPLY_MAX ? md.slice(0, REPLY_MAX) : md, cut: md.length > REPLY_MAX });
+      const it = { kind: 'reply', at: texts[0].at, text: md.length > REPLY_MAX ? md.slice(0, REPLY_MAX) : md, cut: md.length > REPLY_MAX };
+      // The files it made there and the ones its words name: the hub looks them up on that machine (index.mjs deskChat).
+      if (machine) { const named = [...made, ...namedIn(md)].filter((p, k, a) => a.indexOf(p) === k).slice(0, 20); if (named.length) it.made = named; }
+      items.push(it);
     }
     turn = [];
   };
@@ -638,7 +656,7 @@ function build(st, i0, i1, cards, cut = Infinity) {
       flush();
       const sent = inboxOf(stripMarks(e.text));
       const text = sent.text;
-      items.push({ kind: 'you', at: e.at, text: text.length > YOU_MAX ? text.slice(0, YOU_MAX) : text, images: e.pics.map((p) => ({ ...p })), files: sent.paths.map((p, k) => inboxFile(p, `${e.o}.f${k}`)) });
+      items.push({ kind: 'you', at: e.at, text: text.length > YOU_MAX ? text.slice(0, YOU_MAX) : text, images: e.pics.map((p) => ({ ...p })), files: sent.paths.map((p, k) => inboxFile(p, `${e.o}.f${k}`, machine)) });
     } else if (e.k === 'shell' || e.k === 'slash') {
       flush();
       const it = { kind: 'you', at: e.at, text: e.text.length > YOU_MAX ? e.text.slice(0, YOU_MAX) : e.text, [e.k]: true, images: [], files: [] };
@@ -705,6 +723,8 @@ function build(st, i0, i1, cards, cut = Infinity) {
 export function chatPage(file, { before = null, limit = LIMIT, cards = [], earlierOf = null, running = null, live = null, since = null, busyLine = '', now = Date.now(), tail = null } = {}) {
   let fd;
   try { fd = fs.openSync(file, 'r'); } catch { return null; }
+  // A mirror of a session on another machine (server/places.mjs): its sent files and made files are there.
+  const where = placeOf(file);
   try {
     const st = stateOf(file, fd);
     const lim = Math.max(1, Math.min(LIMIT_MAX, Number(limit) || LIMIT));
@@ -738,7 +758,7 @@ export function chatPage(file, { before = null, limit = LIMIT, cards = [], earli
       const start = j >= 0 ? st.events[j].o : 0;
       const i0 = j >= 0 ? j : 0;
       if (cut == null) cut = newest && run ? runningFrom(st) : Infinity;
-      const got = build(st, i0, lowerBound(st.events, lo), cards, cut);
+      const got = build(st, i0, lowerBound(st.events, lo), cards, cut, where ? where.machine : null);
       for (const it of got) it.x = start;
       items = got.concat(items);
       lo = start;
@@ -830,7 +850,7 @@ export function chatImage(file, ref) {
     try { rec = JSON.parse(Buffer.concat(parts, len).toString('utf8')); } catch { return null; }
     const ev = eventsOf(rec, off, new Map());
     if (!ev.length || ev[0].k !== 'you') return null;
-    if (sent) return sentImage(inboxOf(stripMarks(ev[0].text)).paths[idx]);
+    if (sent) { const p = inboxOf(stripMarks(ev[0].text)).paths[idx]; const where = placeOf(file); return sentImage(p, where ? localPath(where.machine, p) : p); }
     const c = contentOf(rec);
     const b = Array.isArray(c) ? c[idx] : null;
     if (!b || b.type !== 'image' || !b.source || b.source.type !== 'base64' || !IMAGE_TYPES.has(b.source.media_type)) return null;
@@ -844,12 +864,12 @@ export function chatImage(file, ref) {
 
 // A sent picture's bytes: a file in a folder named .inbox, a picture by its
 // name and its first bytes, at most IMAGE_MAX.
-function sentImage(p) {
-  if (!p || path.basename(path.dirname(p)) !== '.inbox') return null;
+function sentImage(p, here = p) {
+  if (!p || !here || path.basename(path.dirname(p)) !== '.inbox') return null;
   const type = IMAGE_EXT[path.extname(p).toLowerCase()];
   if (!type) return null;
   let bytes;
-  try { const st = fs.statSync(p); if (!st.isFile() || st.size > IMAGE_MAX || !st.size) return null; bytes = fs.readFileSync(p); } catch { return null; }
+  try { const st = fs.statSync(here); if (!st.isFile() || st.size > IMAGE_MAX || !st.size) return null; bytes = fs.readFileSync(here); } catch { return null; }
   const head = bytes.subarray(0, 12).toString('latin1');
   const real = head.startsWith('\x89PNG') ? 'image/png' : bytes[0] === 0xff && bytes[1] === 0xd8 ? 'image/jpeg' : head.startsWith('GIF8') ? 'image/gif' : head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP' ? 'image/webp' : null;
   return real ? { type: real, bytes } : null;

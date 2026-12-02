@@ -103,12 +103,14 @@ import * as worktrees from './worktrees.mjs';
 import { projectFiles } from './filesview.mjs';
 import * as reviewview from './reviewview.mjs';
 import * as reviews from './reviews.mjs';
-import { paneRequest, paneInfo, barKeys, typeLine, hasPrograms, recordOf as daemonRecordOf, openTab as rdOpenTab, close as rdClose, localDaemonSince, skipHandoffFor } from './ravenryd.mjs';
+import { paneRequest, paneInfo, barKeys, typeLine, hasPrograms, recordOf as daemonRecordOf, openTab as rdOpenTab, close as rdClose, localDaemonSince, skipHandoffFor, machineRequest, machineHas } from './ravenryd.mjs';
 import * as picks from './picks.mjs';
 import { drawPage } from './pagepicture.mjs';
 import * as pages from './pages.mjs';
 import { sayPath } from '../public/homepath.mjs';
 import * as homes from './homes.mjs';
+import * as places from './places.mjs';
+import * as madefiles from './madefiles.mjs';
 import * as sidebar from './sidebar.mjs';
 import * as chat from './chat.mjs';
 import * as chatwatch from './chatwatch.mjs';
@@ -601,6 +603,9 @@ function restartWaits(st, sid, e, t) {
 // The transcript a hook event names, else the one found by session id.
 function transcriptOf(e) {
   if (e.anon) return null; // a pane session with no session id yet (paneSessions)
+  // On another machine: its mirror, followed through that machine's daemon
+  // (server/places.mjs), never a file of the same path on this disk.
+  if (e.machine) return e.transcriptPath ? places.transcript(e.machine, e.transcriptPath, { hot: !e.endedAt && ((e.last && e.last.event !== 'Stop') || Date.now() - Date.parse(e.lastEventAt || 0) < 120000) }) : null;
   if (e.transcriptPath && fs.existsSync(e.transcriptPath)) return e.transcriptPath;
   return asst.findTranscript(asst.kindOf(e), e.sessionId, e.cwd);
 }
@@ -1789,9 +1794,10 @@ async function tick() {
       const ask = askOf(t);
       if (!ask) return { asked: null, made: [], commits: 0 };
       const machine = b ? sessionMachine(b.s) : null;
-      const pane = machine ? null : paneOfSurface(sf);
+      const pane = paneOfSurface(sf);
       if (!cardsAll) cardsAll = checkpoints.list({ all: true });
-      const cards = pane ? cardsAll.filter((c) => c.pane === pane && !c.machine) : [];
+      // A pane is named on its own machine: a card is this session's by both (docs/REMOTE.md, F3).
+      const cards = pane ? cardsAll.filter((c) => c.pane === pane && (c.machine || null) === machine) : [];
       if (!ledger) ledger = decisions.load();
       const wt = worktrees.bySurface(sf);
       const folder = machine ? null : (t && t.cwd) || (wt && wt.folder) || (b && b.project.folder) || null;
@@ -4093,6 +4099,18 @@ function inboxPaths(projectId, list) {
   if (list == null) return { ok: true, paths: [] };
   if (!Array.isArray(list) || list.length > INBOX_MAX) return { ok: false, error: `Send at most ${INBOX_MAX} files at once.` };
   const project = findProject(projectId);
+  // On another machine: a file the hub sent to its folder's .inbox there (its copy is kept here).
+  if (project && project.machine) {
+    const dirThere = path.posix.join(project.folder || '', '.inbox');
+    const out = [];
+    for (const x of list) {
+      const f = path.posix.normalize(String(x || ''));
+      const kept = places.localPath(project.machine, f);
+      if (path.posix.dirname(f) !== dirThere || !kept || !fs.existsSync(kept)) return { ok: false, error: 'A file is not one this chat saved. Add it again.' };
+      out.push(f);
+    }
+    return { ok: true, paths: [...new Set(out)] };
+  }
   let dir = null;
   try { dir = fs.realpathSync(path.join(project.folder, '.inbox')); } catch { /* none yet */ }
   const out = [];
@@ -4365,6 +4383,25 @@ function saveToInbox(project, name, buf) {
   return file;
 }
 
+// A file the person sends to a project on another machine: into its
+// folder's .inbox there (the daemon's file.put, create only), a name taken
+// there getting -2, -3; the hub keeps its copy (server/places.mjs).
+async function sendToInbox(project, name, buf) {
+  if (!project.folder || !path.posix.isAbsolute(project.folder)) return { ok: false, status: 409, error: `${project.name} has no folder on ${project.machine}.` };
+  if (!buf.length) return { ok: false, status: 400, error: 'The file is empty.' };
+  if (buf.length > 32 * 1024 * 1024) return { ok: false, status: 413, error: 'At most 32 MB goes to another machine at once.' };
+  const supports = machineHas(project.machine, 'file.put');
+  if (!supports && !machines.connected().some((m) => m.name === project.machine)) return { ok: false, status: 503, error: `${project.machine} is not answering; add it again when it is back.` };
+  const base = safeName(name);
+  const ext = path.extname(base);
+  const stem = base.slice(0, base.length - ext.length);
+  for (let k = 1; k <= 20; k++) {
+    const r = await places.putInbox(project.machine, project.folder, k === 1 ? base : `${stem}-${k}${ext}`, buf, { supports });
+    if (r.ok || !/is there already/.test(r.error || '')) return r;
+  }
+  return { ok: false, status: 409, error: 'Too many files of that name there already.' };
+}
+
 // ------------------------------------------------------------ http
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif' };
@@ -4454,6 +4491,12 @@ ideas.onChange(() => { broadcast('ideas', ideas.view()); wantTick = true; });
 // A chat open on a client whose session wrote to its transcript (server/chatwatch.mjs): its key and the file's size,
 // never its words (the chat route is the person's only); the client reads what is new from it.
 chatwatch.onChange((key, size) => broadcast('chat', { key, size }));
+// A session on another machine: its files through that machine's daemon (docs/REMOTE.md).
+places.setRequest(machineRequest);
+// Its transcript's mirror grew: the board reads it again soon (one tick for a burst).
+let mirrorGrew = null;
+places.onGrow(() => { if (mirrorGrew) return; mirrorGrew = setTimeout(() => { mirrorGrew = null; wantTick = true; void tick(); }, 150); });
+try { places.prune(); } catch (e) { console.error('places:', e.message); }
 alerts.onChange(() => { wantTick = true; setTimeout(tick, 30); });
 
 // Where an alert's tap opens the board: the Mac's Wi-Fi address, where the
@@ -6092,11 +6135,11 @@ async function deskChecks(req, res) {
 // tick read (a Claude Code transcript on this Mac only), its pane's cards
 // from the checkpoints store, the session a hand-off came from in the
 // hand-off markers, and while it works the Desk's own Now line as the live step.
-function deskChat(req, res, p, url) {
+async function deskChat(req, res, p, url) {
   const key = String(url.searchParams.get('key') || '');
   const b = key ? boardTabs.find((x) => sidebar.sessionKey(x.project.id, x.s) === key) : null;
   const file = b && b.s.transcript && b.s.transcript.path;
-  if (!file || sessionMachine(b.s) || !chat.isClaudeTranscript(file)) return sendJson(res, 404, { error: 'No chat for that session: Ravenry reads the chats of Claude Code sessions on this Mac.' });
+  if (!file || !(chat.isClaudeTranscript(file) || places.isMirroredTranscript(file))) return sendJson(res, 404, { error: b && sessionMachine(b.s) ? `Its chat is on its way from ${sessionMachine(b.s)}.` : 'No chat for that session: Ravenry reads the chats of Claude Code sessions.' });
   if (p === '/api/desk/chat/image') {
     const pic = chat.chatImage(file, url.searchParams.get('ref') || '');
     if (!pic) return sendJson(res, 404, { error: 'Not a picture of this session\'s chat.' });
@@ -6104,7 +6147,10 @@ function deskChat(req, res, p, url) {
     return res.end(pic.bytes);
   }
   const pane = paneOfSurface(b.s.surfaceId);
-  const cards = pane ? checkpoints.list({ all: true }).filter((c) => c.pane === pane && !c.machine) : [];
+  // Its cards by pane and machine (a pane is named on its own machine, docs/REMOTE.md F3).
+  const machine = sessionMachine(b.s) || null;
+  if (machine && !places.isMirroredTranscript(file)) return sendJson(res, 404, { error: `Its chat is on its way from ${machine}.` });
+  const cards = pane ? checkpoints.list({ all: true }).filter((c) => c.pane === pane && (c.machine || null) === machine) : [];
   const row = snapshot.desk && Array.isArray(snapshot.desk.sessions) ? snapshot.desk.sessions.find((x) => x.key === key) : null;
   const running = row ? row.group === 'moving' : b.s.state === 'working';
   const live = row && row.group === 'moving' && row.now ? { text: row.now, at: row.nowAt, tool: row.nowTool, since: row.nowSince || null, from: row.nowFrom || null, bg: row.nowBg || null } : null;
@@ -6118,7 +6164,103 @@ function deskChat(req, res, p, url) {
   if (!page) return sendJson(res, before || tail ? 400 : 404, { error: before || tail ? 'That cursor is not one of this chat\'s.' : 'That session\'s transcript cannot be read.' });
   // Read: its transcript's writes told on every stream for a while (event chat), so it reads them as they come.
   chatwatch.watch(key, file);
-  return sendJson(res, 200, { ok: true, key, sessionId: b.s.sessionId || null, ...page });
+  // On another machine: each reply's files, looked up there (docs/REMOTE.md, the files inline picture A).
+  if (machine) await madeFilesOf(page.items, machine, b);
+  return sendJson(res, 200, { ok: true, key, sessionId: b.s.sessionId || null, ...(machine ? { machine } : {}), ...page });
+}
+
+// A remote session's folder there, its home there and its project's folder:
+// where its named files are resolved and what GET /api/desk/file serves.
+function placeOfSession(b) {
+  const machine = sessionMachine(b.s) || null;
+  const t = b.s.transcript;
+  const cwd = (t && t.cwd) || b.s.cwd || b.project.folder || null;
+  return { machine, cwd, home: machine ? homes.allHomes()[machine] || null : null, roots: [cwd, b.project.folder].filter((x) => typeof x === 'string' && path.posix.isAbsolute(x)) };
+}
+// What is known of files there, kept 5 s (a chat read again as its session writes asks again).
+const madeStats = new Map(); // machine + path -> { at, v }
+async function statThere(machine, paths) {
+  const now = Date.now();
+  const want = paths.filter((p) => { const c = madeStats.get(machine + '\0' + p); return !c || now - c.at > 5000; });
+  if (want.length) for (const x of await places.statFiles(machine, want)) madeStats.set(machine + '\0' + x.path, { at: now, v: x });
+  if (madeStats.size > 2000) for (const k of [...madeStats.keys()].slice(0, 500)) madeStats.delete(k);
+  return new Map(paths.map((p) => [p, (madeStats.get(machine + '\0' + p) || {}).v || null]));
+}
+// The file a reply or Trace names, as a client draws it: its name, its path
+// there and said against that machine's home, its size and type, whether it
+// is a picture, and the URL that fetches it.
+function fileView(key, machine, p, st, extra = {}) {
+  const type = madefiles.typeOf(p);
+  return {
+    name: path.posix.basename(p), path: p, short: homes.sayFolder(p, machine), machine, size: st && st.size != null ? st.size : null, modifiedAt: (st && st.modifiedAt) || null,
+    type, picture: madefiles.isPicture(type), url: `/api/desk/file?key=${encodeURIComponent(key)}&path=${encodeURIComponent(p)}`, ...extra,
+  };
+}
+// Replaces each reply's `made` (the paths it names) with the files that are there, in order.
+async function madeFilesOf(items, machine, b) {
+  const pl = placeOfSession(b);
+  const key = sidebar.sessionKey(b.project.id, b.s);
+  const all = [];
+  for (const it of items || []) if (it.kind === 'reply' && it.made) { it.made = [...new Set(it.made.map((x) => madefiles.resolveNamed(x, pl.cwd, pl.home)).filter(Boolean))]; all.push(...it.made); }
+  if (!all.length) return;
+  const st = await statThere(machine, [...new Set(all)]);
+  for (const it of items) if (it.kind === 'reply' && it.made) {
+    it.files = it.made.filter((p) => st.get(p) && st.get(p).type === 'file').map((p) => fileView(key, machine, p, st.get(p)));
+    delete it.made;
+  }
+}
+
+// Trace's files for a session on another machine, newest first: each file
+// its calls wrote (new) or edited (changed, with the lines added and taken
+// out), the files its last reply names, and the ones the person sent to its
+// project's .inbox there (yours); each as it is there now (a gone one left
+// out), at most 60.
+async function traceFiles(b, page) {
+  const pl = placeOfSession(b);
+  const key = sidebar.sessionKey(b.project.id, b.s);
+  const seen = new Map();
+  const add = (p, x) => { if (p && !seen.has(p)) seen.set(p, x); };
+  for (const c of [...(page.calls || [])].reverse()) {
+    if (c.kind !== 'edit' || !c.arg || c.cls === 'bad') continue;
+    const p = madefiles.resolveNamed(c.arg, pl.cwd, pl.home);
+    add(p, c.res && c.res.created ? { state: 'new', at: c.at || null } : { state: 'changed', at: c.at || null, ...(c.res && c.res.add != null ? { add: c.res.add, del: c.res.del || 0 } : {}) });
+  }
+  if (page.reply) for (const n of madefiles.namedIn(page.reply.text)) add(madefiles.resolveNamed(n, pl.cwd, pl.home), { state: 'new', at: page.reply.at || null });
+  // What the person sent: the hub's copies of its project's .inbox there.
+  const inboxThere = b.project.folder ? path.posix.join(b.project.folder, '.inbox') : null;
+  const kept = inboxThere ? places.localPath(pl.machine, inboxThere) : null;
+  if (kept) {
+    let names = [];
+    try { names = fs.readdirSync(kept).filter((n) => !n.startsWith('.') && !n.endsWith('.stamp')); } catch { /* none sent */ }
+    for (const n of names) { let at = null; try { at = fs.statSync(path.join(kept, n)).mtime.toISOString(); } catch { /* gone */ } add(path.posix.join(inboxThere, n), { state: 'yours', at }); }
+  }
+  const list = [...seen.entries()].sort((a, b2) => (Date.parse(b2[1].at || '') || 0) - (Date.parse(a[1].at || '') || 0)).slice(0, 60);
+  const st = await statThere(pl.machine, list.map(([p]) => p));
+  return list.filter(([p]) => st.get(p) && st.get(p).type === 'file').map(([p, x]) => fileView(key, pl.machine, p, st.get(p), x));
+}
+
+// A file a session on another machine made, named or was sent, served
+// through that machine's daemon (server/places.mjs fetches it once into the
+// mirror): GET /api/desk/file?key=<session>&path=<its path there>[&download=1].
+// Only a file in its folder or its project's (or their .inbox).
+async function deskFile(req, res, url) {
+  const key = String(url.searchParams.get('key') || '');
+  const b = key ? boardTabs.find((x) => sidebar.sessionKey(x.project.id, x.s) === key) : null;
+  if (!b) return sendJson(res, 404, { error: 'No such session on the board.' });
+  const pl = placeOfSession(b);
+  const p = path.posix.normalize(String(url.searchParams.get('path') || ''));
+  if (!pl.machine) return sendJson(res, 404, { error: 'Its files are on this Mac: open them in Finder.' });
+  if (!path.posix.isAbsolute(p) || !pl.roots.some((r) => p.startsWith(r.replace(/\/+$/, '') + '/'))) return sendJson(res, 403, { error: 'Only a file in its folder is served.' });
+  const got = await places.fetchFile(pl.machine, p);
+  if (!got.ok) return sendJson(res, got.status || 502, { error: got.error });
+  const type = madefiles.serveType(p);
+  const download = url.searchParams.get('download') === '1' || !madefiles.servesInline(type);
+  const name = path.posix.basename(p);
+  res.writeHead(200, {
+    'Content-Type': download && !madefiles.servesInline(type) ? 'application/octet-stream' : type, 'Content-Length': got.size, 'Cache-Control': 'private, max-age=60', 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox", 'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="${name.replace(/[^\w.@+-]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+  });
+  fs.createReadStream(got.local).pipe(res);
 }
 
 // What a session did, for the phone's Trace page: GET /api/desk/trace,
@@ -6129,12 +6271,13 @@ function deskChat(req, res, p, url) {
 // person passed), each with its done time (its last Proof line's), so the
 // page puts each call under the step that was open then (public/desk-view.js
 // traceGroups); its last reply, and while it works the Desk's own Now line.
-function deskTrace(req, res, p, url) {
+async function deskTrace(req, res, p, url) {
   const key = String(url.searchParams.get('key') || '');
   const b = key ? boardTabs.find((x) => sidebar.sessionKey(x.project.id, x.s) === key) : null;
   if (!b) return sendJson(res, 404, { error: 'No such session on the board.' });
   const file = b.s.transcript && b.s.transcript.path;
-  const local = !!file && !sessionMachine(b.s) && chat.isClaudeTranscript(file);
+  // A session on another machine reads its transcript's mirror (server/places.mjs) as a local one reads its own.
+  const local = !!file && (chat.isClaudeTranscript(file) || places.isMirroredTranscript(file));
   if (p !== '/api/desk/trace') {
     const ref = url.searchParams.get('ref') || '';
     if (!local) return sendJson(res, 404, { error: 'Ravenry reads what a session did from its Claude Code transcript on this Mac.' });
@@ -6184,10 +6327,12 @@ function deskTrace(req, res, p, url) {
       turn: fromStream.turn, turnCalls: fromStream.turnCalls, log: fromStream.log,
     });
   }
+  // On another machine: Trace's files column (the files picture A), what it made, changed and was sent there.
+  const files = sessionMachine(b.s) && page ? await traceFiles(b, page) : null;
   return sendJson(res, 200, {
     ok: true, key, project: pid, projectName: (pr && pr.name) || b.project.name || pid, surfaceId: b.s.surfaceId,
     title: w ? w.title : (b.s.topic || ''), work: w ? { id: w.id, state: w.state } : null, plan,
-    local, machine: sessionMachine(b.s) || null,
+    local, machine: sessionMachine(b.s) || null, ...(files ? { files } : {}),
     calls: page ? page.calls : [], before: page ? page.before : null, first: page ? page.first : null,
     reply: page ? page.reply : null, running, live: running && row && row.now ? row.now : null, liveBg: running && row ? row.nowBg || null : null,
   });
@@ -6584,6 +6729,12 @@ async function handleRequest(req, res) {
     //   GET /api/desk/trace?key=<project id>/<surface id>&before=<cursor>&limit=<n>
     //   GET /api/desk/trace/output?key=...&ref=<a call's ref from a page>
     //   GET /api/desk/trace/image?key=...&ref=<a call's picture ref>
+    // A file a session on another machine made or was sent (docs/REMOTE.md): the person's only.
+    //   GET /api/desk/file?key=<project id>/<surface id>&path=<its path there>[&download=1]
+    if (req.method === 'GET' && p === '/api/desk/file') {
+      if (await refusedAsPerson(req, res, p)) return;
+      return deskFile(req, res, url);
+    }
     if (req.method === 'GET' && (p === '/api/desk/trace' || p === '/api/desk/trace/output' || p === '/api/desk/trace/image')) {
       if (await refusedAsPerson(req, res, p)) return;
       return deskTrace(req, res, p, url);
@@ -6964,6 +7115,12 @@ async function handleRequest(req, res) {
         const project = findProject(decodeURIComponent(p.slice(11)));
         if (!project) return sendJson(res, 404, { error: 'No such project.' });
         const buf = await readBody(req, 64 * 1024 * 1024);
+        // A project on another machine: the file goes to its folder's .inbox there,
+        // where its sessions can open it (docs/REMOTE.md), never this Mac's disk.
+        if (project.machine) {
+          const r = await sendToInbox(project, decodeURIComponent(req.headers['x-filename'] || 'file'), buf);
+          return r.ok ? sendJson(res, 200, { ok: true, path: r.path, short: homes.sayFolder(r.path, project.machine), machine: project.machine }) : sendJson(res, r.status || 502, { error: r.error, machine: project.machine });
+        }
         const file = saveToInbox(project, decodeURIComponent(req.headers['x-filename'] || 'file'), buf);
         return sendJson(res, 200, { ok: true, path: file, short: short(file) });
       }
