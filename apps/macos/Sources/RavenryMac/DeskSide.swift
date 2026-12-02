@@ -151,42 +151,51 @@ extension DeskView {
         if !wait.isEmpty { groups.append((t("nav.waiting"), wait)) }
         let idleAll = idle + quiet
         if !idleAll.isEmpty { groups.append((t("nav.idle"), idleAll)) }
-        // Idle folds (SESS-049, as the board's sidebar): folded by default, its head "Idle ›" with its count a button that
-        // opens it (the chevron turns down) and folds it back, kept for the next launch; open with no chevron when every
-        // project is idle; folded, the idle project shown keeps its line under the head. The others never fold.
+        // Idle folds (SESS-049, as the board's sidebar): folded at every launch, its head "Idle ›" with its count a button
+        // that opens it (the chevron turns down) and folds it back, for this launch only; open with no chevron when every
+        // project is idle; folded, the idle project shown keeps its line under the head (showing it never opens Idle).
+        // The others never fold.
         let idleFolds = !idleAll.isEmpty && groups.count > 1
         let idleIsOpen = host?.idleOpen() ?? false
+        // Each group built again only when what its rows say changed (Idle folded or opened builds Idle alone).
+        let rowSig = { (ps: [(HubProject, ProjectStatus)]) -> String in
+            DeskView.sigOf(ps.map { p, s in [p.id, p.name, s.words, s.color, s.rank, When.ago(s.since), self.shownCalls(st, p.id), st.project(p.id)?.machine ?? "", self.sideKey == "project:\(p.id)"] as [Any] })
+        }
         for (i, g) in groups.enumerated() {
             // The first group's head says these are the projects ("Projects · needs you").
             let head = i == 0 && g.0 != t("nav.needsYou") ? "\(t("nav.projects")) · \(g.0)" : g.0
             let isIdle = g.0 == t("nav.idle")
             if isIdle && idleFolds {
                 let folded = !idleIsOpen
-                let h = DK.caps(head, "tx3")
-                let chev = Icon(folded ? "chevron" : "down", "tx3", size: 11)
-                let n = fixedLabel("\(g.1.count)", Fonts.pt(12.5, .medium).withTabularDigits, "tx3")
-                let hl = hstack([h, chev, spring(), n], spacing: 6, insets: NSEdgeInsets(top: 4, left: 11, bottom: 4, right: 10))
-                let hr = DeskPress(radius: 8)
-                hr.addSubview(hl)
-                hl.translatesAutoresizingMaskIntoConstraints = false
-                NSLayoutConstraint.activate([hl.leadingAnchor.constraint(equalTo: hr.leadingAnchor), hl.trailingAnchor.constraint(equalTo: hr.trailingAnchor),
-                                             hl.topAnchor.constraint(equalTo: hr.topAnchor), hl.bottomAnchor.constraint(equalTo: hr.bottomAnchor)])
-                hr.key = "fold:idle"
-                hr.setAccessibilityRole(.button)
-                hr.setAccessibilityLabel(t(folded ? "side.idleFolded" : "side.idleOpen", ["title": t("nav.idle"), "count": "\(g.1.count)"]))
-                hr.onPress = { [weak self] in
-                    guard let self else { return }
-                    self.log.append("idle \(folded ? "opened" : "folded")")
-                    self.host?.setIdleOpen(folded)
-                }
-                rows["fold:idle"] = hr
-                let shown = folded ? g.1.filter { $0.0.id == scope } : g.1
-                out.append(vstack([hr] + shown.map { prow($0.0, $0.1) }, spacing: 1))
+                out.append(part("side:idle", "\(head)|\(folded)|\(scope ?? "")|" + rowSig(g.1)) {
+                    let h = DK.caps(head, "tx3")
+                    let chev = Icon(folded ? "chevron" : "down", "tx3", size: 11)
+                    let n = fixedLabel("\(g.1.count)", Fonts.pt(12.5, .medium).withTabularDigits, "tx3")
+                    let hl = hstack([h, chev, spring(), n], spacing: 6, insets: NSEdgeInsets(top: 4, left: 11, bottom: 4, right: 10))
+                    let hr = DeskPress(radius: 8)
+                    hr.addSubview(hl)
+                    hl.translatesAutoresizingMaskIntoConstraints = false
+                    NSLayoutConstraint.activate([hl.leadingAnchor.constraint(equalTo: hr.leadingAnchor), hl.trailingAnchor.constraint(equalTo: hr.trailingAnchor),
+                                                 hl.topAnchor.constraint(equalTo: hr.topAnchor), hl.bottomAnchor.constraint(equalTo: hr.bottomAnchor)])
+                    hr.key = "fold:idle"
+                    hr.setAccessibilityRole(.button)
+                    hr.setAccessibilityLabel(t(folded ? "side.idleFolded" : "side.idleOpen", ["title": t("nav.idle"), "count": "\(g.1.count)"]))
+                    hr.onPress = { [weak self] in
+                        guard let self else { return }
+                        self.log.append("idle \(folded ? "opened" : "folded")")
+                        self.host?.setIdleOpen(folded)
+                    }
+                    rows["fold:idle"] = hr
+                    let shown = folded ? g.1.filter { $0.0.id == scope } : g.1
+                    return vstack([hr] + shown.map { prow($0.0, $0.1) }, spacing: 1)
+                })
                 continue
             }
-            let h = DK.caps(head, "tx3")
-            let hh = hstack([h, spring()], spacing: 0, insets: NSEdgeInsets(top: 0, left: 11, bottom: 2, right: 0))
-            out.append(vstack([hh] + g.1.map { prow($0.0, $0.1) }, spacing: 1))
+            out.append(part("side:\(g.0)", "\(head)|" + rowSig(g.1)) {
+                let h = DK.caps(head, "tx3")
+                let hh = hstack([h, spring()], spacing: 0, insets: NSEdgeInsets(top: 0, left: 11, bottom: 2, right: 0))
+                return vstack([hh] + g.1.map { prow($0.0, $0.1) }, spacing: 1)
+            })
         }
         // No project yet: what the list is for, as the board's sidebar says it (SESS-032), New project under it.
         if groups.isEmpty { out.append(DK.text(t("side.empty"), 12.5, "tx3")) }

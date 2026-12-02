@@ -175,6 +175,92 @@ export const DESK_SESSIONS = [
   idle('bike-shop', 'Price list', 6, 60 * 24 * 6, 'Update the price list', 'The price list is updated for the spring.'),
 ];
 
+// --screen perf (SelfTestPerf.swift): the board at the person's scale (2026-12-02: about 45 projects, 31 idle, 20 and
+// more sessions, one 140 MB transcript, 7 calls): six more sessions beside the Desk's, two of them working; ledger-sync's
+// transcript is the big one (perfPrepare), its last turn 2 hours ago so the Desk lists it.
+const working = (id, title, n, minAgo, ask, doing) => ({
+  id, name: id, title: `⠂ ${title}`, sid: sid(n), ctx: 120000 + n * 9000,
+  brief: `# ${id}\n\nGoal: ${title}.\n`,
+  screen: banner(id) + `❯ ${ask}\n\n⏺ ${doing}\n\n✻ Working… (${minAgo}m · esc to interrupt)\n\n` + prompt('  esc to interrupt'),
+  events: [['SessionStart', minAgo + 20], ['UserPromptSubmit', minAgo]],
+  turn: [ask, doing, 0.5], working: true,
+});
+export const PERF_SESSIONS = [
+  idle('ledger-sync', 'Ledger import', 20, 120, 'Import last year\'s ledger', 'The ledger is imported: 4,812 lines, 3 flagged for a look.'),
+  working('photo-sorter', 'Sorting by date', 21, 12, 'Sort the photos by the day they were taken', 'Reading the dates from 2,300 photos.'),
+  idle('hike-planner', 'Elevation chart', 22, 35, 'Draw the elevation chart', 'The chart is drawn under the map.'),
+  idle('budget-sheet', 'Monthly totals', 23, 200, 'Add the monthly totals', 'Each month has its total, and the year its sum.'),
+  idle('synth-patch', 'Filter sweep', 24, 60 * 50, 'Save the filter sweep patch', 'The patch is saved as sweep-2.'),
+  working('quiz-night', 'Round three', 25, 6, 'Write round three', 'Writing ten questions on rivers.'),
+];
+
+/**
+ * --screen perf: ledger-sync's transcript grown to about 140 MB before the board starts (earlier turns, each a
+ * question, an answer with a tool call, and a long tool result), its last turn kept at its end.
+ */
+export function perfPrepare({ HOME, ROOT }) {
+  const p = PERF_SESSIONS[0];
+  const folder = path.join(ROOT, p.id);
+  const f = path.join(HOME, '.claude', 'projects', folder.replace(/[^A-Za-z0-9-]/g, '-'), `${p.sid}.jsonl`);
+  const last = fs.readFileSync(f, 'utf8');
+  const fd = fs.openSync(f, 'w');
+  const out = 'ledger line '.repeat(600);
+  const start = Date.now() - 30 * 24 * 3600000;
+  let size = 0, n = 0;
+  while (size < 140 * 1024 * 1024) {
+    const at = new Date(start + n * 60000).toISOString();
+    const base = { cwd: folder, sessionId: p.sid, isSidechain: false };
+    const lines = [
+      { ...base, type: 'user', uuid: `pu${n}`, timestamp: at, message: { role: 'user', content: `Check the ledger's month ${n % 12 + 1} against the bank export, batch ${n}` } },
+      { ...base, type: 'assistant', uuid: `pa${n}`, timestamp: at, message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: `Batch ${n}: reading the export.` }, { type: 'tool_use', id: `tu${n}`, name: 'Bash', input: { command: `node tools/check-month.mjs ${n}` } }] } },
+      { ...base, type: 'user', uuid: `pr${n}`, timestamp: at, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `tu${n}`, content: out }] } },
+      { ...base, type: 'assistant', uuid: `pb${n}`, timestamp: at, message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: `Batch ${n} matches the bank export.` }] } },
+    ].map((l) => JSON.stringify(l)).join('\n') + '\n';
+    fs.writeSync(fd, lines);
+    size += Buffer.byteLength(lines);
+    n++;
+  }
+  fs.writeSync(fd, last);
+  fs.closeSync(fd);
+}
+
+/**
+ * --screen perf: the two working sessions write as Claude Code does while it works (a step every second), so the
+ * board's state changes under the Desk as a real board's does while sessions work.
+ */
+export function perfTick(hub, n) {
+  for (const id of ['photo-sorter', 'quiz-night']) {
+    const f = hub.transcript(id);
+    if (!f) continue;
+    const head = JSON.parse(fs.readFileSync(f, 'utf8').split('\n')[0]);
+    const at = new Date().toISOString();
+    const base = { cwd: head.cwd, sessionId: head.sessionId, isSidechain: false, timestamp: at };
+    fs.appendFileSync(f, [
+      { ...base, type: 'assistant', uuid: `tk${id}${n}`, message: { model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: `tt${id}${n}`, name: 'Bash', input: { command: `node step.mjs ${n}` } }] } },
+      { ...base, type: 'user', uuid: `tr${id}${n}`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `tt${id}${n}`, content: `step ${n} done` }] } },
+    ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  }
+}
+
+/** --screen perf: seven calls waiting (real `ravenry ask`s in this test's daemon, each from a project's folder). */
+export function perfCalls({ tmp, rd, sock, env, root }) {
+  const dir = path.join(tmp, 'perf-calls');
+  fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
+  try { fs.symlinkSync(rd, path.join(dir, 'bin', 'ravenry')); } catch { /* there */ }
+  const asks = [
+    ['tide-tables', 'Show the tides as a curve or as a table?', ['A curve', 'A table']],
+    ['kite-designer', 'Keep the tail ribbons or drop them?', ['Keep them', 'Drop them']],
+    ['bird-log', 'Sort the sightings by date or by bird?', ['By date', 'By bird']],
+    ['pantry-list', 'Group the shelf by aisle or by meal?', ['By aisle', 'By meal']],
+    ['star-chart', 'Label every star or only the bright ones?', ['Every star', 'Only the bright ones']],
+    ['tea-timer', 'Ring once or ring until stopped?', ['Once', 'Until stopped']],
+    ['chess-clock', 'Add a delay mode or keep increment only?', ['Add a delay mode', 'Increment only']],
+  ];
+  const kids = asks.map(([id, q, opts]) => spawn(path.join(dir, 'bin', 'ravenry'), ['ask', q, ...opts.flatMap((o) => ['--option', o]), '--socket', sock],
+    { cwd: fs.existsSync(path.join(root, id)) ? path.join(root, id) : root, env, stdio: 'ignore' }));
+  return { stop() { for (const k of kids) { try { k.kill(); } catch { /* gone */ } } } };
+}
+
 // Projects with no piece of work and no call: the Desk lists them as quiet,
 // so work can start in any. With the demo's eight, 33 projects, as a real
 // hub holds: the projects column scrolls. tide-tables is the one the self-test names.

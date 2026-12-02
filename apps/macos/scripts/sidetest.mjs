@@ -57,7 +57,7 @@ import { galleryPictures } from './gallery-fixture.mjs';
 import { testApp } from './testapp.mjs';
 import { pagesPrepare } from './pages-fixture.mjs';
 import { sessbHub, sessbDriver, sessbSecond, sessbThird } from './sessb-fixture.mjs';
-import { deskPrepare, deskStandIn, deskAgentResult, deskOneAgent, deskPrompts, deskReact, deskTyped, deskWorker, deskPickWords, deskRecommended, deskUsage, DESK_QUIET, DESK_SESSIONS } from './desk-fixture.mjs';
+import { deskPrepare, deskStandIn, deskAgentResult, deskOneAgent, deskPrompts, deskReact, deskTyped, deskWorker, deskPickWords, deskRecommended, deskUsage, DESK_QUIET, DESK_SESSIONS, PERF_SESSIONS, perfPrepare, perfCalls, perfTick } from './desk-fixture.mjs';
 import { writeHub, writeEnv, writeArrive, trafficProxy } from './write-fixture.mjs';
 import { deskProofs, deskProofAgain } from './proofs-fixture.mjs';
 import { checkerStandIn, checkerRepo } from './checker-fixture.mjs';
@@ -568,7 +568,11 @@ if (SCREEN === 'programs') Object.assign(screenHub, { runtime: run, extra: [...(
 // --screen home (SelfTestHome.swift, docs/NAVIGATION.md): the same board, the window opening on the Desk (its
 // settings file says Open on: Desk) with the sidebar of the navigation picture A.
 // --screen nowline (SelfTestNowLine.swift): the home screen's board, the Desk on launch.
-const HOME = SCREEN === 'home' || SCREEN === 'nowline';
+// --screen perf (SelfTestPerf.swift): the home screen's board at the person's scale (desk-fixture.mjs PERF_SESSIONS:
+// 46 projects, 21 sessions, ledger-sync's 140 MB transcript, 7 calls), each press timed; then --screen perf2, the app
+// again on the same data folder.
+const PERF = SCREEN === 'perf';
+const HOME = SCREEN === 'home' || SCREEN === 'nowline' || PERF;
 // --screen paste (SelfTestPaste.swift): the same board, pictures pasted, dropped and chosen in reel-maker's chat box and
 // pasted into a terminal pane; reel-maker answers what it gets, as on --screen desk.
 const PASTE = SCREEN === 'paste';
@@ -594,7 +598,7 @@ const DESK_PW = DESK ? deskPickWords({ tmp, rd: path.join(APP, 'Contents', 'MacO
 const DESK_REC = DESK ? deskRecommended({ tmp, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), sock, env }) : null;
 // The plan usage meter (SelfTestDeskUsage.swift): a stand-in for Claude Code's get_usage and a Codex rollout's limits.
 const DESK_USE = DESK ? deskUsage(tmp) : null;
-if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], settings: { ...(screenHub.settings || {}), launchCommand: DESK_W.sh }, env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ...DESK_CK.env, ...DESK_TALK.env, ...DESK_USE.env }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); DESK_USE.prepare(a); if (HOME) homePages(a.MC, a.ROOT); } }); }
+if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: PERF ? [...DESK_SESSIONS, ...PERF_SESSIONS] : DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], settings: { ...(screenHub.settings || {}), launchCommand: DESK_W.sh }, env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ...DESK_CK.env, ...DESK_TALK.env, ...DESK_USE.env }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); DESK_USE.prepare(a); if (HOME) homePages(a.MC, a.ROOT); if (PERF) perfPrepare(a); } }); }
 // --screen home: a page of the person's own beside the shipped ones, for Pages to list.
 function homePages(MC, ROOT) {
   // paper-boat's plan files, for its project page's Objectives (done of total).
@@ -894,6 +898,8 @@ const DESK_R = DESK ? await deskStandIn({ hub, sock, rd: path.join(APP, 'Content
 // --screen desk: notes-app in git, for its checker (SelfTestDeskChecker.swift); before its proofs, which name its commit.
 if (DESK) { const st = await hub.state(); const f = ((st.projects || []).find((x) => x.id === 'notes-app') || {}).folder; if (f) checkerRepo(f, user); }
 const DESK_P = DESK ? await deskProofs({ hub, sock, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), env, tmp, sleep }) : null;
+// --screen perf: seven calls waiting.
+const PERF_CALLS = PERF ? perfCalls({ tmp, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), sock, env, root: hub.root }) : null;
 const result = path.join(OUT, 'sidetest.json');
 // --screen chatfast: reel-maker's transcript, for the app to write into as Claude Code does.
 if (CHATFAST) fs.writeFileSync(result + '.transcript', hub.transcript('reel-maker'));
@@ -1169,6 +1175,7 @@ app.on('exit', () => { exited = true; });
 const arrivals = [['paper-boat', 'Tilt the hull with the slope too, or keep it level?'], ['notes-app', 'The settings screen is done. Ship the beta to the testers?']];
 const t0 = Date.now();
 let n = 1;
+let perfAt = 0, perfN = 0;
 // --screen settings turns each of its switches by a click and by Space (SelfTestSwitches.swift): 420 s too.
 while (!exited && Date.now() - t0 < (SCREEN === 'controls' ? 1200000 : PAGES || WRITE || SESSB || AWAY || DESK || SCREEN === 'settings' ? 420000 : 240000)) {
   if (n <= 2 && fs.existsSync(`${result}.arrive-${n}`)) {
@@ -1179,11 +1186,14 @@ while (!exited && Date.now() - t0 < (SCREEN === 'controls' ? 1200000 : PAGES || 
   }
   if (DAEMONS) listResumed();
   if (SESSIONS_SCREEN || DESK) await doRequests();
+  // --screen perf: the working sessions write a step every second.
+  if (PERF && Date.now() - perfAt >= 1000) { perfAt = Date.now(); perfTick(hub, perfN++); }
   if (sbDrive) await sbDrive(result);
   await sleep(50);
 }
 for (const s of sleeps) { try { s.kill(); } catch { /* gone */ } }
 DESK_PW?.stop();
+PERF_CALLS?.stop();
 if (!exited) app.kill();
 // --screen daemons: the app again on both daemons (a launch after the
 // update): its report lists every tab of both, in the saved order: the
@@ -1272,11 +1282,12 @@ if (OPENON) {
   try { openon3 = JSON.parse(fs.readFileSync(r3, 'utf8')); } catch { /* none */ }
 }
 let idlefold2 = null;
-if (SCREEN === 'idlefold') {
+// --screen perf: the same, at the person's scale (--screen perf2).
+if (SCREEN === 'idlefold' || PERF) {
   await sleep(1500);
-  const r2 = path.join(OUT, 'sidetest-idlefold2.json');
+  const r2 = path.join(OUT, `sidetest-${SCREEN}2.json`);
   fs.rmSync(r2, { force: true });
-  const a5 = spawn(EXE, ['--offscreen', '--socket', sock, '--sidetest', r2, '--screen', 'idlefold2'], { env: { ...env, RAVENRY_HUB_URL: hub.url, RAVENRY_MAC_EVENTS_LOG: path.join(tmp, 'events-idlefold2.log') }, stdio: ['ignore', 'ignore', fs.openSync(path.join(tmp, 'app-idlefold2.log'), 'w')] });
+  const a5 = spawn(EXE, ['--offscreen', '--socket', sock, '--sidetest', r2, '--screen', `${SCREEN}2`], { env: { ...env, RAVENRY_HUB_URL: hub.url, RAVENRY_MAC_EVENTS_LOG: path.join(tmp, `events-${SCREEN}2.log`) }, stdio: ['ignore', 'ignore', fs.openSync(path.join(tmp, `app-${SCREEN}2.log`), 'w')] });
   let done5 = false;
   a5.on('exit', () => { done5 = true; });
   for (let i = 0; i < 1200 && !done5; i++) await sleep(100);
@@ -1387,7 +1398,7 @@ if (PROOFS) {
   if (!ok) r.failed++;
 }
 if (SCREEN === 'palette') for (const c of palette2?.checks || [{ name: 'palette2_ran', ok: false, detail: 'no result' }]) { if (c.name === 'hub_state') continue; r.checks.push(c); if (!c.ok) r.failed++; }
-if (SCREEN === 'idlefold') for (const c of idlefold2?.checks || [{ name: 'idlefold2_ran', ok: false, detail: 'no result' }]) { if (c.name === 'hub_state') continue; r.checks.push(c); if (!c.ok) r.failed++; }
+if (SCREEN === 'idlefold' || PERF) for (const c of idlefold2?.checks || [{ name: `${SCREEN}2_ran`, ok: false, detail: 'no result' }]) { if (c.name === 'hub_state') continue; r.checks.push(c); if (!c.ok) r.failed++; }
 if (OPENON) for (const c of openon2?.checks || [{ name: 'openon2_ran', ok: false, detail: 'no result' }]) { if (c.name === 'hub_state') continue; r.checks.push(c); if (!c.ok) r.failed++; }
 if (OPENON) for (const c of openon3?.checks || [{ name: 'openon3_ran', ok: false, detail: 'no result' }]) { if (c.name === 'hub_state') continue; r.checks.push(c); if (!c.ok) r.failed++; }
 if (SCREEN === 'termnav') for (const c of termnav2?.checks || [{ name: 'termnav2_ran', ok: false, detail: 'no result' }]) { if (c.name === 'hub_state') continue; r.checks.push(c); if (!c.ok) r.failed++; }

@@ -138,12 +138,16 @@ final class DeskChat: NSObject {
         if loaded { applyFirstScroll() }
     }
 
-    /// Open again (its panel opened once more): to the foot, or to the last reply.
+    /// Open again (its panel opened once more): to the foot, or to the last reply. Not in a window (its panel about to
+    /// be drawn again): scrolled once it is placed and laid out (`placed`), never laid out here first at its old place.
     func reopen(lastReply: Bool) {
         firstScroll = lastReply ? .lastReply : .foot
-        if loaded { applyFirstScroll() }
+        if loaded, view.window != nil { applyFirstScroll() }
         refresh()
     }
+
+    /// In its panel, laid out: its first scroll if it is still to do.
+    func placed() { if loaded, firstScroll != .done { applyFirstScroll() } }
 
     // MARK: reading
 

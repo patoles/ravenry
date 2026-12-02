@@ -21,7 +21,7 @@ extension SelfTestBoard {
         let call = { hub.state?.checkpoints.first { ($0["state"] as? String) == "open" && $0["surfaceId"] as? String == x.surfaceId && $0["title"] as? String == "Which seed tray goes in first?" } }
         check("desk_chat_call_asked_from_its_pane", wait(20) { call() != nil }, hub.state?.checkpoints.filter { ($0["state"] as? String) == "open" }.map { "\($0["kind"] ?? "") \($0["surfaceId"] ?? "-") \($0["title"] ?? "")" }.joined(separator: " | ") ?? "")
         let cid = call()?["id"] as? String ?? "-"
-        let panel = { d.subviews.first { $0.accessibilityLabel() == t("desk.sessionDetailA11y") } }
+        let panel = { d.subviews.first { !$0.isHidden && $0.accessibilityLabel() == t("desk.sessionDetailA11y") } }
         func inPanel(_ v: NSView?) -> Bool { guard let v, let p = panel() else { return false }; return v.isDescendant(of: p) }
         check("desk_chat_call_in_its_chat", wait(8) { inPanel(d.buttons["call:\(cid):0"]) && inPanel(d.buttons["call:\(cid):1"]) && d.buttons["call:\(cid):0"]?.title == "The carrots" },
               "panel \(panel() != nil) \(d.log.suffix(2).joined(separator: " | "))")

@@ -657,19 +657,41 @@ final class StackScroll: NSScrollView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Its rows replaced, the place it was scrolled to kept.
-    func set(_ views: [NSView]) {
+    /// Each row's width constraint, kept while the row stays.
+    private var widths: [ObjectIdentifier: NSLayoutConstraint] = [:]
+
+    /// Its rows replaced, the place it was scrolled to kept. A row given again (the same view) stays where it is, laid
+    /// out as it was: only the rows that changed are added, moved or taken out. `spacing`: the room after a row when
+    /// it is not the stack's own.
+    /// `layout`: false when the caller lays it out once it is placed (then `keep` the place it was scrolled to).
+    func set(_ views: [NSView], spacing: [ObjectIdentifier: CGFloat] = [:], layout: Bool = true) {
         let y = contentView.bounds.origin.y
-        for v in stack.arrangedSubviews { stack.removeArrangedSubview(v); v.removeFromSuperview() }
+        let kept = Set(views.map(ObjectIdentifier.init))
+        for v in stack.arrangedSubviews where !kept.contains(ObjectIdentifier(v)) { stack.removeArrangedSubview(v); v.removeFromSuperview(); widths[ObjectIdentifier(v)] = nil }
         let ins = stack.edgeInsets
-        for v in views {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            stack.addArrangedSubview(v)
-            v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -(ins.left + ins.right)).isActive = true
+        for (i, v) in views.enumerated() {
+            let id = ObjectIdentifier(v)
+            if i >= stack.arrangedSubviews.count || stack.arrangedSubviews[i] !== v {
+                if v.superview !== stack { v.removeFromSuperview(); v.translatesAutoresizingMaskIntoConstraints = false }
+                stack.insertArrangedSubview(v, at: i)
+            }
+            if widths[id]?.isActive != true {
+                let c = v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -(ins.left + ins.right))
+                c.isActive = true
+                widths[id] = c
+            }
+            let gap = spacing[id] ?? NSStackView.useDefaultSpacing
+            if stack.customSpacing(after: v) != gap { stack.setCustomSpacing(gap, after: v) }
         }
+        guard layout else { return }
         stack.layoutSubtreeIfNeeded()
-        contentView.scroll(to: NSPoint(x: 0, y: min(y, max(0, (documentView?.frame.height ?? 0) - contentView.bounds.height))))
-        reflectScrolledClipView(contentView)
+        self.keep(y)
+    }
+
+    /// Scrolled back to `y` (as far as its rows now reach), once laid out.
+    func keep(_ y: CGFloat) {
+        let to = min(y, max(0, (documentView?.frame.height ?? 0) - contentView.bounds.height))
+        if contentView.bounds.origin.y != to { contentView.scroll(to: NSPoint(x: 0, y: to)); reflectScrolledClipView(contentView) }
         // New rows under a still pointer: the one under it lit, as after a scroll.
         Hover.recheck(in: contentView)
     }

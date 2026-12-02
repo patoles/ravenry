@@ -49,6 +49,7 @@
 // replies, Accept, Reopen, the ask for a done-when and Set these checks.
 
 import AppKit
+import QuartzCore
 
 /// What the Desk needs from the board.
 struct DeskHost {
@@ -590,6 +591,10 @@ final class DeskView: Box {
     /// What the seen calls drew last (read by the self-test): the rule's words, each strip tile's letter and blue.
     var seenRuleLabel: String?
     var seenStripTags: [String: (String, Bool)] = [:]
+    /// The notices placed in the column at the last build (DeskNotices.swift placeNotices), taken out at the next.
+    var placedNotices: [NSView] = []
+    /// The room after a row of the main column when it is not the column's own (the cards of Your calls, 12 apart).
+    private var mainGaps: [ObjectIdentifier: CGFloat] = [:]
     /// The done-when checks the person writes for a session, by session (kept across a new state).
     private var checkDrafts: [String: [String]] = [:]
     /// The sessions whose checks are being edited.
@@ -1056,13 +1061,18 @@ final class DeskView: Box {
     }
 
     func select(work: String?) {
+        workChosen(work)
+        update(current)
+    }
+
+    /// A piece of work chosen for the panel, drawn at the next build.
+    func workChosen(_ work: String?) {
         selected = work
         selectedProof = nil
         selectedCall = nil
         selectedSession = nil
         signature = ""
         log.append("select \(work ?? "none")")
-        update(current)
     }
 
     /// A proof opened large (DeskProofs.swift): its piece of work selected, the proof in the panel.
@@ -1103,6 +1113,12 @@ final class DeskView: Box {
 
     /// Open its chat: the session's panel on Chat, at its foot, or at its last reply (Read it all).
     func openChat(_ key: String, lastReply: Bool = false) {
+        chatChosen(key, lastReply: lastReply)
+        update(current)
+    }
+
+    /// Its chat chosen for the panel, drawn at the next build (a folded call pressed: unfolded and its chat in one build).
+    func chatChosen(_ key: String, lastReply: Bool = false) {
         selectedSession = key
         selected = nil
         selectedCall = nil
@@ -1110,7 +1126,6 @@ final class DeskView: Box {
         attachChat(key, lastReply: lastReply)
         signature = ""
         log.append("chat \(key)\(lastReply ? " at its last reply" : "")")
-        update(current)
     }
 
     /// The panel's Chat / Working switch.
@@ -1191,7 +1206,102 @@ final class DeskView: Box {
         st.works.filter { w in (pid == nil || w.project == pid) && (w.state != "accepted" || When.date(w.acceptedAt).map { Calendar.current.isDateInToday($0) } ?? false) }
     }
 
+    /// Each update's time on the main thread (ms) and whether it built the Desk again, the last 400 (SelfTestPerf.swift).
+    private(set) var updates: [(ms: Double, built: Bool)] = []
+    /// Where the last build's time went, by step (ms; SelfTestPerf.swift).
+    private(set) var buildSteps: [(String, Double)] = []
+    private var stepAt = 0.0
+    private func step(_ name: String) { let n = CACurrentMediaTime(); buildSteps.append((name, (n - stepAt) * 1000)); stepAt = n }
+    private var updateBuilt = false
+
+    // MARK: parts drawn again only when what they show changed (2026-12-02, 0.1.124: "most clicks have at least 1
+    // second delay (collapsing idle, tapping a card or session)": every press and every hub state built the whole Desk
+    // again, each card, each row and the panel, and laid them all out, half a second at 45 projects and 12 calls)
+
+    /// What a part registered while it was built (the rows, buttons and fields the presses, the notices and the
+    /// self-tests find by name), put back each time it is used again.
+    struct PartRegs {
+        var rows: [String: DeskPress] = [:], buttons: [String: RButton] = [:], fields: [String: DeskField] = [:]
+        var sendButtons: [String: DeskSendButton] = [:], tiles: [String: CoverImage] = [:], folds: [String: DeskFold] = [:]
+        var proven: [String: NSTextField] = [:], strip: [String: (String, Bool)] = [:]
+        var reply: DeskWell?, detailW: CGFloat?
+    }
+    /// A part as last built: its view, what it was built from, what it registered.
+    struct Part { let view: NSView; let sig: String; let regs: PartRegs }
+    private var parts: [String: Part] = [:]
+    private var partsUsed: Set<String> = []
+    /// What every part reads besides its own: a change draws everything again.
+    private var partsEpoch = ""
+    /// The parts built and the ones used again at the last build (SelfTestPerf.swift).
+    private(set) var partsLast = (built: 0, reused: 0)
+
+    /// The part named `key`: the view built last time while `sig` is the same (what it registered put back), else
+    /// built by `make`.
+    func part(_ key: String, _ sig: String, _ make: () -> NSView) -> NSView {
+        partsUsed.insert(key)
+        if let p = parts[key], p.sig == sig {
+            let r = p.regs
+            rows.merge(r.rows) { $1 }; buttons.merge(r.buttons) { $1 }; fields.merge(r.fields) { $1 }
+            sendButtons.merge(r.sendButtons) { $1 }; tiles.merge(r.tiles) { $1 }; folds.merge(r.folds) { $1 }
+            provenLabels.merge(r.proven) { $1 }; seenStripTags.merge(r.strip) { $1 }
+            if let w = r.reply { detailReply = w }
+            if let w = r.detailW { detailW = w }
+            partsLast.reused += 1
+            return p.view
+        }
+        let b = (rows, buttons, fields, sendButtons, tiles, folds, provenLabels, seenStripTags.keys, detailReply, detailW)
+        let v = make()
+        func added<V: AnyObject>(_ now: [String: V], _ was: [String: V]) -> [String: V] { now.filter { was[$0.key] !== $0.value } }
+        var r = PartRegs()
+        r.rows = added(rows, b.0); r.buttons = added(buttons, b.1); r.fields = added(fields, b.2); r.sendButtons = added(sendButtons, b.3)
+        r.tiles = added(tiles, b.4); r.folds = added(folds, b.5); r.proven = added(provenLabels, b.6)
+        r.strip = seenStripTags.filter { !b.7.contains($0.key) }
+        if detailReply !== b.8 { r.reply = detailReply }
+        if detailW != b.9 { r.detailW = detailW }
+        parts[key] = Part(view: v, sig: sig, regs: r)
+        partsLast.built += 1
+        return v
+    }
+
+    /// JSON of `x`, keys sorted: a part's signature.
+    static func sigOf(_ x: Any) -> String {
+        guard JSONSerialization.isValidJSONObject([x]), let d = try? JSONSerialization.data(withJSONObject: [x], options: [.sortedKeys]) else { return "\(x)" }
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    /// The Desk's own state on the items a part shows, by their ids (a call's id, a work's, a session's key, the card's
+    /// key): being answered, its draft, a confirm or an edit open, its notice band, selected (and the panel's tab).
+    func partCtx(_ ids: [String]) -> String {
+        let ids = ids.filter { !$0.isEmpty }
+        let on = { (k: String) in ids.contains { k.contains($0) } }
+        var p: [String] = []
+        for (tag, set) in [("b", busy), ("ec", editingChecks), ("mk", making), ("ap", askPosting), ("wo", writeOwn), ("rs", replyShown), ("so", seenOpened),
+                           ("sm", seenOpenMac), ("cf", confirming), ("ed", editing), ("dw", doneWhenOpen)] {
+            let hit = set.filter(on)
+            if !hit.isEmpty { p.append("\(tag)\(hit.sorted())") }
+        }
+        for (k, v) in checkDrafts where on(k) { p.append("cd\(k)=\(v)") }
+        for (k, v) in localAsk where on(k) { p.append("la\(k)=\(v.askedAt)") }
+        for (k, v) in stoppedAsk where on(k) { p.append("sa\(k)=\(v)") }
+        for (k, v) in drafts where on(k) { p.append("dr\(k)=\(v)") }
+        for (k, v) in outcomeDrafts where on(k) { p.append("od\(k)=\(v)") }
+        for (k, v) in addDrafts where on(k) { p.append("ad\(k)=\(v)") }
+        let n = Notices.shared
+        for k in n.failures.keys where on(k) { p.append("f\(k)") }
+        for k in n.bands.keys where on(k) { p.append("nb\(k)") }
+        if let x = selected, ids.contains(x) { p.append("sel\(selectedProof ?? "")") }
+        if let x = selectedCall, ids.contains(x) { p.append("selc") }
+        if let x = selectedSession, ids.contains(x) { p.append("sels\(panelTab == .chat)") }
+        return p.sorted().joined(separator: ";")
+    }
+
     func update(_ st: HubState?) {
+        let t0 = CACurrentMediaTime()
+        updateBuilt = false
+        defer {
+            updates.append(((CACurrentMediaTime() - t0) * 1000, updateBuilt))
+            if updates.count > 400 { updates.removeFirst(updates.count - 400) }
+        }
         guard let st = pinned ?? st else { return }
         // Everything, for the projects column (the same on every Desk page); the main column's, filtered to the project picked.
         let allCalls = DeskView.openCalls(st), allWs = shown(st, nil), allDs = st.deskSessions
@@ -1237,28 +1347,69 @@ final class DeskView: Box {
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
         signature = sig
+        updateBuilt = true
         // The call with the keyboard keeps it when the Desk is drawn again, and its caret where it was.
         var caret: NSRange?
         if let fe = window?.firstResponder as? NSTextView, let f = (fe.delegate as AnyObject?) as? DeskField, let k = fields.first(where: { $0.value === f })?.key { focusedCall = k; caret = fe.selectedRange() } else { focusedCall = nil }
         buttons = [:]; rows = [:]; fields = [:]; sendButtons = [:]; tiles = [:]; folds = [:]; detailReply = nil; provenLabels = [:]
         seenRuleLabel = nil; seenStripTags = [:]
+        // What every part reads: changed, every part is built again.
+        let epochObj: [String: Any] = ["s": scope ?? "", "p": st.projects.map { "\($0.id)|\($0.name)|\($0.raw["machine"] ?? "")" }, "st": showStale, "pg": page ?? "", "fr": framed, "fw": framedWhat ?? "",
+                                       "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "ts": talkShown, "pgs": sigObj["pgs"] ?? [], "ck": st.checkerOn]
+        let epoch = DeskView.sigOf(epochObj)
+        if epoch != partsEpoch {
+            for (k, p) in parts where k.hasPrefix("detail:") && p.view !== detail { p.view.removeFromSuperview() }
+            parts = [:]
+            partsEpoch = epoch
+        }
+        partsUsed = []
+        partsLast = (0, 0)
+        // The notices placed in the parts at the last build go: placed again below.
+        for v in placedNotices { v.removeFromSuperview() }
+        placedNotices = []
+        buildSteps = []
+        stepAt = t0
+        step("state")
         seenWatchStart()
         buildTop(st, ws, calls, ds)
         buildFoot()
         if talkShown { talkPage.update(st) }
+        step("top")
         let side = sideAll(st, allWs, allCalls, allDs)
         sidePages.subviews.forEach { $0.removeFromSuperview() }
         side.pages.translatesAutoresizingMaskIntoConstraints = true
         sidePages.addSubview(side.pages)
-        nav.set(side.list)
-        if let pid = scope { fetchProject() ; main.set(projectPage(st, pid)) } else { main.set(page == "pages" ? pagesList(st) : page == "activity" ? activityPage(st) : mainAll(st, ws, calls, ds)) }
+        step("side")
+        // Laid out once below, at the widths the panel leaves them (each laid out here first, then again beside a panel
+        // that opened or closed).
+        let navY = nav.contentView.bounds.origin.y, mainY = main.contentView.bounds.origin.y
+        nav.set(side.list, layout: false)
+        step("sideSet")
+        mainGaps = [:]
+        if let pid = scope { fetchProject() ; main.set(projectPage(st, pid), layout: false) } else {
+            let v = page == "pages" ? pagesList(st) : page == "activity" ? activityPage(st) : mainAll(st, ws, calls, ds)
+            step("main")
+            main.set(v, spacing: mainGaps, layout: false)
+        }
+        step("mainSet")
         buildTrace(st, ws)
         // The panel beside it (a proof opened large, a session's panel) before the notices: a nudge or a failure on its
         // note box or its buttons is said under them too, never lost or sent to the head.
-        detail?.removeFromSuperview()
+        let was = detail
         detail = nil
         detailW = 356
-        if detailShown, let d = detailView(st, calls) { detail = d; d.translatesAutoresizingMaskIntoConstraints = true; addSubview(d) }
+        let d = detailShown ? detailPart(st, calls, allCalls, allWs) : nil
+        // The same panel as before stays where it is (built again only when what it shows changed). A kept chat's panel
+        // left for another stays in the window, hidden, laid out: shown again at once when its session is picked again.
+        if was !== d {
+            if let w = was { if parts.contains(where: { $0.value.view === w && keptPanel($0.key) }) { w.isHidden = true } else { w.removeFromSuperview() } }
+            if let d { if d.superview !== self { d.translatesAutoresizingMaskIntoConstraints = true; addSubview(d) }; d.isHidden = false }
+        }
+        detail = d
+        step("detail")
+        // The parts not shown any more go (and a kept chat's panel no longer kept).
+        for (k, p) in parts where !partsUsed.contains(k) && !keptPanel(k) && p.view !== detail && k.hasPrefix("detail:") { p.view.removeFromSuperview() }
+        parts = parts.filter { partsUsed.contains($0.key) || keptPanel($0.key) }
         // The notices on its elements, under each in the flow; one with no element left, and the page's own, at its head
         // (Notices.swift).
         let orphans = placeNotices()
@@ -1271,8 +1422,13 @@ final class DeskView: Box {
                 b.widthAnchor.constraint(equalTo: main.stack.widthAnchor, constant: -(ins.left + ins.right)).isActive = true
             }
         }
+        step("notices")
         needsLayout = true
         layoutSubtreeIfNeeded()
+        nav.keep(navY)
+        main.keep(mainY)
+        if let c = chat, c.view.window != nil { c.placed() }
+        step("layout")
         // A project just picked: its row in sight in the projects' list (the pages above it never move).
         if scope != scrolledTo {
             scrolledTo = scope
@@ -1493,8 +1649,12 @@ final class DeskView: Box {
         let backCalls = ws.flatMap { w in w.backCalls.map { (w, $0) } }
         let nCalls = calls.count + gates.count + chat.count + asks.count + backCalls.count
         let answeredV = answeredLines(st)
+        mainGaps = [:]
+        /// A section's head, built again only when its count changes.
+        func head(_ key: String, _ color: String, _ n: Int) -> NSView { part("head:\(key):\(color)", "\(n)") { DK.head(t(key), color, n) } }
+        let updates = "\(Notices.shared.waitingCount)|\(Notices.shared.newCount > 0)"
         if nCalls > 0 {
-            out.append(callsHead(DK.head(t("desk.yourCalls"), "you", nCalls)))
+            out.append(part("callsHead", "\(nCalls)|\(updates)") { callsHead(DK.head(t("desk.yourCalls"), "you", nCalls)) })
             // One column of cards the column's width, the newest first whatever its kind (the maccards picture B); a
             // call with no time last, in the order below.
             var list: [(at: Date?, i: Int, view: NSView)] = []
@@ -1503,18 +1663,33 @@ final class DeskView: Box {
             var later: [(at: Date?, i: Int, view: NSView)] = []
             seenCalls = [:]
             seenOpenMac = []
-            func add(_ s: DeskSeenCall, _ build: () -> NSView) {
+            // Each card built again only when what it shows changed (`data`, and the Desk's own state on its `ids`); nil
+            // data: built each time (a secret's or a drive's card, the panel's own, keeps its own state).
+            func add(_ s: DeskSeenCall, _ data: Any?, _ ids: [String], _ build: () -> NSView) {
                 let place = seenPlace(s, st)
                 seenCalls[s.mac] = s
-                if place == .fresh { list.append((When.date(s.at), list.count, build())); return }
                 if place == .opened { seenOpenMac.insert(s.mac) }
-                later.append((When.date(s.at), later.count, place == .folded ? foldedRow(s) : build()))
+                let ids = ids + [s.mac, s.key]
+                let made: NSView
+                if place == .folded { made = part("folded:\(s.mac)", DeskView.sigOf([s.mark, s.question, s.at ?? "", data ?? NSNull()]) + partCtx(ids)) { foldedRow(s) } }
+                else if let data { made = part("card:\(s.mac)", DeskView.sigOf(data) + partCtx(ids), build) }
+                else { made = build() }
+                if place == .fresh { list.append((When.date(s.at), list.count, made)) } else { later.append((When.date(s.at), later.count, made)) }
             }
-            for cp in calls { add(seenCall(st, cp)) { callCard(st, cp) } }
-            for g in gates { add(seenCall(gate: g)) { gateCard(g) } }
-            for (w, a) in asks { add(seenCall(hand: w, a)) { handCard(w, a) } }
-            for (w, x) in backCalls { add(seenCall(back: w, x)) { backCallCard(w, x) } }
-            for c in chat { add(seenCall(st, session: c)) { c.group == "back" ? backCard(st, c) : c.group == "draft" ? draftCard(st, c) : chatCard(st, c) } }
+            let raw = { (w: HubWork?) -> Any in w?.raw ?? NSNull() }
+            for cp in calls {
+                let id = cp["id"] as? String ?? ""
+                let sk = (cp["projectId"] as? String).flatMap { p in (cp["surfaceId"] as? String).map { "\(p)/\($0)" } }
+                let plain = ["ask", "approve", "permission", "call", "pick"].contains(cp["kind"] as? String ?? "")
+                add(seenCall(st, cp), plain ? [cp, raw(st.work(cp["workId"] as? String)), (sk.flatMap { st.find($0)?.session.raw } as Any?) ?? NSNull()] : nil, [id, sk ?? ""]) { callCard(st, cp) }
+            }
+            for g in gates { add(seenCall(gate: g), [g.raw], [g.id]) { gateCard(g) } }
+            for (w, a) in asks { add(seenCall(hand: w, a), [w.raw, a], [w.id]) { handCard(w, a) } }
+            for (w, x) in backCalls { add(seenCall(back: w, x), [w.raw, x], [w.id]) { backCallCard(w, x) } }
+            for c in chat {
+                let mine = calls.filter { $0["projectId"] as? String == c.project && $0["surfaceId"] as? String == c.surfaceId }
+                add(seenCall(st, session: c), [c.raw, raw(c.work.flatMap { st.work($0) }), mine], [c.key, c.work ?? ""]) { c.group == "back" ? backCard(st, c) : c.group == "draft" ? draftCard(st, c) : chatCard(st, c) }
+            }
             list.sort { a, b in
                 switch (a.at, b.at) {
                 case let (x?, y?): return x != y ? x > y : a.i < b.i
@@ -1532,50 +1707,57 @@ final class DeskView: Box {
                 }
             }
             callOrder = (list + later).map { (($0.view as? DeskPress)?.key ?? "", $0.at) }
-            // A call answered here: its answered line at the top for its minute (the picture A).
-            out.append(vstack(answeredV + list.map(\.view) + (later.isEmpty ? [] : [seenRule(later.count)] + later.map(\.view)), spacing: 12))
+            // A call answered here: its answered line at the top for its minute (the picture A). Each card a row of the
+            // column of its own (12 apart), so a card that did not change stays where it is.
+            let cards = answeredV + list.map(\.view) + (later.isEmpty ? [] : [seenRule(later.count)] + later.map(\.view))
+            for v in cards.dropLast() { mainGaps[ObjectIdentifier(v)] = 12 }
+            out += cards
         } else {
             callOrder = []
-            out.append(callsHead(DK.head(t("desk.yourCalls"), "tx3", 0)))
+            out.append(part("callsHead:none", updates) { callsHead(DK.head(t("desk.yourCalls"), "tx3", 0)) })
             out.append(answeredV.isEmpty ? DK.text(t("desk.noCalls"), 13.5, "tx3") : vstack(answeredV, spacing: 12))
         }
         let ready = ws.filter { $0.state == "ready" }
         if !ready.isEmpty {
-            out.append(DK.head(t("desk.readyToAccept"), "ok", ready.count))
+            out.append(head("desk.readyToAccept", "ok", ready.count))
             // Each card the column's width, its proofs as tiles under its title (the checker picture C).
-            for w in ready { out.append(readyCard(w)) }
+            for w in ready { out.append(part("ready:\(w.id)", DeskView.sigOf([w.raw]) + partCtx([w.id])) { readyCard(w) }) }
         }
         // Being checked (docs/CHECKER.md step 3, the checker picture C): its checker runs or waits. Only while one is
         // being checked: a section with nothing in it is not drawn, here as everywhere on the Desk.
         let checking = ws.filter { $0.checking }
         if !checking.isEmpty {
-            out.append(DK.head(t("desk.beingChecked"), "work", checking.count))
-            for w in checking { out.append(checkingCard(w)) }
+            out.append(head("desk.beingChecked", "work", checking.count))
+            for w in checking { out.append(part("checking:\(w.id)", DeskView.sigOf([w.raw]) + partCtx([w.id])) { checkingCard(w) }) }
         }
         // Sent back (docs/CHECKER.md step 5, the checker picture C): a failed check back with its worker, one line each.
         let back = ws.filter { $0.sentBack }
         if !back.isEmpty {
-            out.append(DK.head(t("desk.sentBack"), "you", back.count))
-            out.append(vstack(back.map { sentBackLine($0) }, spacing: 8))
+            out.append(head("desk.sentBack", "you", back.count))
+            out.append(part("sentBack", DeskView.sigOf(back.map(\.raw)) + partCtx(back.map(\.id))) { vstack(back.map { sentBackLine($0) }, spacing: 8) })
         }
         // Moving: the pieces of work, then the sessions at work with no done-when, the newest first.
         let moving = ws.filter { $0.state == "moving" || ($0.state == "you" && $0.callCount == 0) }
         // A worker on cards at work is drawn as its piece of work, never as a session line of its own.
         let busyS = ds.filter { $0.group == "moving" && !$0.inWork }
         if !moving.isEmpty || !busyS.isEmpty {
-            out.append(DK.head(t("desk.moving"), "work", moving.count + busyS.count))
-            out.append(DK.card(moving.map { movingLine($0) } + busyS.map { sessionLine($0) }, spacing: 8, radius: 14, pad: 12))
+            out.append(head("desk.moving", "work", moving.count + busyS.count))
+            let ids = moving.flatMap { w in [w.id] + w.sessions.compactMap { ($0["surfaceId"] as? String).map { "\(w.project)/\($0)" } } } + busyS.map(\.key)
+            out.append(part("moving", DeskView.sigOf([moving.map(\.raw), busyS.map(\.raw)]) + partCtx(ids)) {
+                DK.card(moving.map { movingLine($0) } + busyS.map { sessionLine($0) }, spacing: 8, radius: 14, pad: 12)
+            })
         }
         // Waiting on others: the board's section, each with what it waits on.
         let waits = st.deskWaits.filter { scope == nil || $0["project"] as? String == scope }
         if !waits.isEmpty {
-            out.append(DK.head(t("desk.waitingOnOthers"), "wait", waits.count))
-            out.append(DK.card(waits.map { waitLine(st, $0) }, spacing: 8, fill: nil, ring: "sheet-ring", radius: 14, pad: 12))
+            out.append(head("desk.waitingOnOthers", "wait", waits.count))
+            let wkeys = waits.compactMap { $0["key"] as? String } + waits.compactMap { $0["project"] as? String }
+            out.append(part("waits", DeskView.sigOf(waits) + partCtx(wkeys)) { DK.card(waits.map { waitLine(st, $0) }, spacing: 8, fill: nil, ring: "sheet-ring", radius: 14, pad: 12) })
         }
         let acc = ws.filter { $0.state == "accepted" }
         if !acc.isEmpty {
-            out.append(DK.head(t("desk.acceptedToday"), "ok", acc.count))
-            out.append(buttonRow(acc.map { w in
+            out.append(head("desk.acceptedToday", "ok", acc.count))
+            out.append(part("accepted", DeskView.sigOf(acc.map(\.raw)) + partCtx(acc.map(\.id))) { buttonRow(acc.map { w in
                 let r = DeskPress()
                 let h = DK.leadRow(fixedLabel("✓", Fonts.pt(13, .bold), "ok"), project: w.projectName, title: w.title, rest: [], spacing: 7)
                 r.addSubview(h)
@@ -1586,12 +1768,13 @@ final class DeskView: Box {
                 r.setAccessibilityLabel(t("desk.acceptedA11y", ["title": w.title]))
                 rows["accepted:\(w.id)"] = r
                 return r
-            }, spacing: 20))
+            }, spacing: 20) })
         }
         // Idle: the sessions that finished a turn lately, then the ones idle for days in one line (Show lists them).
         let idle = ds.filter { $0.group == "idle" }, stale = ds.filter { $0.group == "stale" }
         if !idle.isEmpty || !stale.isEmpty {
-            out.append(DK.head(t("desk.idle"), "tx3", idle.isEmpty ? stale.count : idle.count))
+            out.append(head("desk.idle", "tx3", idle.isEmpty ? stale.count : idle.count))
+            out.append(part("idleCard", DeskView.sigOf([idle.map(\.raw), stale.map(\.raw), showStale, idle.map { When.ago($0.since) }]) + partCtx((idle + stale).map(\.key))) {
             var lines: [NSView?] = idle.map { sessionLine($0) }
             if !stale.isEmpty {
                 var names: [String] = []
@@ -1608,7 +1791,8 @@ final class DeskView: Box {
                 if showStale { lines += stale.map { sessionLine($0) } }
                 lines.append(fold)
             }
-            out.append(DK.card(lines, spacing: 8, fill: nil, ring: "sheet-ring", radius: 14, pad: 12))
+            return DK.card(lines, spacing: 8, fill: nil, ring: "sheet-ring", radius: 14, pad: 12)
+            })
         }
         if ws.isEmpty && calls.isEmpty && ds.isEmpty && waits.isEmpty {
             out.append(DK.card([label(t(scope == nil ? "desk.emptyHead" : "desk.projectNoWork"), Fonts.pt(16, .semibold)), DK.text(t("desk.emptyText"), 13.5, "tx2"),
@@ -1875,11 +2059,26 @@ final class DeskView: Box {
 
     private func callCard(_ st: HubState, _ cp: [String: Any]) -> NSView {
         let id = cp["id"] as? String ?? ""
+        let work = st.work(cp["workId"] as? String)
+        let sk = (cp["projectId"] as? String).flatMap { p in (cp["surfaceId"] as? String).map { "\(p)/\($0)" } }
+        // A press on it (not on an answer or its box): its session's chat, the call at its foot, answered there (2026-12-02:
+        // "When tapping a card while there's a choice it will not open the right pannel but just show an empty pannel");
+        // else its piece of work's panel (a worker the Desk draws as its work); else the call alone, whole, answerable.
+        return callShell(callHead(st, cp), callBody(st, cp), key: "call:\(id)") { [weak self] in
+            guard let self else { return }
+            if let k = sk, let st = self.current, self.anySession(st, k) != nil { self.openChat(k) }
+            else if let wk = work { self.select(work: wk.id) } else { self.select(call: id) }
+        }
+    }
+
+    /// A call's card, under its band: what it asks and its answers (ask, approve, a worker's permission or failure,
+    /// pick), its box, its own note; drawn on its card and, for a call of no session, in the panel.
+    private func callBody(_ st: HubState, _ cp: [String: Any]) -> [NSView?] {
+        let id = cp["id"] as? String ?? ""
         let w = cp["words"] as? [String: Any] ?? [:]
         let kind = cp["kind"] as? String ?? "ask"
         let work = st.work(cp["workId"] as? String)
         let headQ = (w["head"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? cp["title"] as? String ?? ""
-        let head = callHead(st, cp)
         let pw = w["permission"] as? [String: Any]
         let qw = (kind == "ask" || kind == "pick" || kind == "secret") && cp["question"] is [String: Any] ? w["question"] as? [String: Any] : nil
         let cw = kind == "call" ? w["call"] as? [String: Any] : nil
@@ -1973,9 +2172,7 @@ final class DeskView: Box {
         // A worker's own request or question ends on its own note (the permission picture A), with no foot under it.
         if let wk = work, kind != "permission", kind != "call", qw == nil { items.append(DeskView.callFoot(forWork(wk), nil)) }
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
-        return callShell(head, items, key: "call:\(id)") { [weak self] in
-            if let wk = work { self?.select(work: wk.id) } else { self?.select(call: id) }
-        }
+        return items
     }
 
     /// The words a worker's request is answered with, the edit open: the call's id.
@@ -2591,6 +2788,32 @@ final class DeskView: Box {
 
     // MARK: the detail beside the list
 
+    /// The panel, built again only when what it shows changed: what is selected and its tab, the selected item's own
+    /// state, the calls (a session's chat ends on its own) and the pieces of work.
+    private func detailPart(_ st: HubState, _ calls: [[String: Any]], _ allCalls: [[String: Any]], _ allWs: [HubWork]) -> Box? {
+        let x = anySession(st, selectedSession)
+        let ids = [selected, selectedCall, selectedSession, selectedProof, x?.key].compactMap { $0 }
+        let sigObj: [String: Any] = ["sel": selected ?? "", "pf": selectedProof ?? "", "call": selectedCall ?? "", "ss": selectedSession ?? "", "tab": panelTab == .chat,
+                                     "x": x?.raw ?? NSNull(), "gone": heldGoneSince != nil, "c": allCalls, "w": allWs.map(\.raw), "ctx": partCtx(ids), "chat": chat?.key ?? "",
+                                     "out": proofOutput.keys.sorted()]
+        // A chat's panel by its session (kept, hidden, while its chat is kept), else the one panel.
+        let key = panelTab == .chat && x != nil && x?.program == false && selected == nil && selectedProof == nil ? "detail:chat:\(x?.key ?? "")" : "detail:"
+        let old = parts[key]?.view
+        var none = false
+        defer { if let o = old, o !== parts[key]?.view, o !== detail { o.removeFromSuperview() } }
+        let v = part(key, DeskView.sigOf(sigObj)) {
+            if let d = detailView(st, calls) { return d }
+            none = true
+            return NSView()
+        }
+        return none ? nil : v as? Box
+    }
+
+    /// A kept chat's panel: kept (hidden) while its chat is kept.
+    private func keptPanel(_ key: String) -> Bool {
+        key.hasPrefix("detail:chat:") && chatsKept.contains { "detail:chat:\($0.key)" == key }
+    }
+
     private func detailView(_ st: HubState, _ calls: [[String: Any]]) -> Box? {
         let close = RButton(t("desk.closeDetail"), .icon, small: true, icon: "close") { [weak self] in self?.select(work: nil) }
         buttons["detailClose"] = close
@@ -2666,7 +2889,8 @@ final class DeskView: Box {
         } else if let id = selectedCall, let cp = calls.first(where: { $0["id"] as? String == id }) {
             // Its project the panel's headline, as on its card; the question under it.
             items.append(hstack([yields(label(projectName(st, cp["projectId"] as? String) ?? (cp["paneName"] as? String) ?? t("desk.noProject"), Fonts.pt(19, .bold), "tx")), spring(), close], spacing: 6))
-            items.append(DK.text((cp["words"] as? [String: Any])?["head"] as? String ?? cp["title"] as? String ?? "", 16, "tx", .bold))
+            // The call whole, answerable here: what it asks, its answers, its box (never only its question again).
+            items += callBody(st, cp)
             items.append(DK.text(t("desk.callNoWork"), 13, "tx2"))
             items.append(DK.filler())
             if let pid = cp["projectId"] as? String, let sf = cp["surfaceId"] as? String {

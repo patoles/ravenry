@@ -115,7 +115,7 @@ extension SelfTestBoard {
     }
 
     /// The detail beside the list (the session's panel), or nil.
-    private func panelOf(_ d: DeskView) -> NSView? { d.subviews.first { $0.accessibilityLabel() == t("desk.sessionDetailA11y") } }
+    private func panelOf(_ d: DeskView) -> NSView? { d.subviews.first { !$0.isHidden && $0.accessibilityLabel() == t("desk.sessionDetailA11y") } }
 
     /// The caps heads of the detail, top to bottom (YOU ASKED, NOW, ...): the panel's sections in their order.
     private func sectionsOrder(_ d: DeskView) -> [String] {

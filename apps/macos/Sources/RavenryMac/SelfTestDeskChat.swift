@@ -223,7 +223,7 @@ extension SelfTestBoard {
         settle(0.3)
         check("desk_chat_working_tab_unchanged", d.panelTab == .other && abs((chatPanel(d)?.frame.width ?? 0) - 440) < 1 && d.fields["say:\(chord)"]?.placeholderString == t("desk.sayToSession")
               && findLabel(d) { $0 == t("desk.now").uppercased() } && findLabel(d) { $0 == t("desk.doneWhen").uppercased() } && d.rows["doneWhen:\(chord)"] != nil
-              && findLabel(d) { $0 == "Context 58%, hands off at 50%" } && findLabel(d) { $0 == "Testing the detector on the strums" } && c.view.window == nil, "\(chatPanel(d)?.frame ?? .zero)")
+              && findLabel(d) { $0 == "Context 58%, hands off at 50%" } && findLabel(d) { $0 == "Testing the detector on the strums" } && (c.view.window == nil || c.view.isHiddenOrHasHiddenAncestor), "\(chatPanel(d)?.frame ?? .zero)")
         deskShot("desk-12-chat-working-tab.png")
         d.rows["tabChat"]?.press()
         settle(0.3)
@@ -351,7 +351,8 @@ extension SelfTestBoard {
     }
 
     /// The session's panel (the detail beside the list).
-    private func chatPanel(_ d: DeskView) -> NSView? { d.subviews.first { $0.accessibilityLabel() == t("desk.sessionDetailA11y") } }
+    /// The panel shown (a kept chat's panel waits hidden beside it).
+    private func chatPanel(_ d: DeskView) -> NSView? { d.subviews.first { !$0.isHidden && $0.accessibilityLabel() == t("desk.sessionDetailA11y") } }
 
     private func frameIn(_ c: DeskChat, _ v: NSView) -> NSRect { v.convert(v.bounds, to: c.view.scroll.documentView) }
 

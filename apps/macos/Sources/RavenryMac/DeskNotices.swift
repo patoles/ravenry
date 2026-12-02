@@ -109,6 +109,7 @@ extension DeskView {
         while let s = child.superview {
             if let st = s as? NSStackView, let i = st.arrangedSubviews.firstIndex(of: child) {
                 st.insertArrangedSubview(v, at: i + 1)
+                placedNotices.append(v)
                 if st.orientation == .vertical { v.widthAnchor.constraint(equalTo: st.widthAnchor, constant: -(st.edgeInsets.left + st.edgeInsets.right)).isActive = true }
                 return
             }
