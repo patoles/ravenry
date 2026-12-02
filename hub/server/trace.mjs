@@ -419,6 +419,8 @@ function lastReply(events) {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     if (e.k === 'end' || e.k === 'nudge') { if (texts.length) break; continue; }
+    // A compaction after it (server/compaction.mjs) said nothing: the reply before it stands.
+    if (e.k === 'compact' || e.k === 'compactidle') continue;
     if (e.k === 'text') { texts.unshift(e); continue; }
     break;
   }

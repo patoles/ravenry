@@ -31,6 +31,7 @@ import { breatheLow as breathe } from './slice.mjs'; // behind the tick (server/
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
+import { isCompactSummary } from './compaction.mjs';
 
 import { RAVENRY_HOME } from './registry.mjs';
 import * as registry from './registry.mjs';
@@ -81,7 +82,7 @@ export function typedText(d) {
   if (!d || d.type !== 'user') return null;
   if (d.isSidechain || d.isMeta) return null;
   if (d.toolUseResult != null || d.sourceToolAssistantUUID) return null;
-  if (d.isCompactSummary || d.isVisibleInTranscriptOnly) return null;
+  if (d.isVisibleInTranscriptOnly || isCompactSummary(d)) return null;
   const o = d.origin;
   if (o && o.kind != null && o.kind !== 'human') return null;
   const c = d.message && d.message.content;

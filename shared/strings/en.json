@@ -2520,6 +2520,8 @@
   "desk.chatRunCut": "The rest is in its terminal.",
   "desk.chatRunA11y": "What {cmd} gave back: {state}",
   "desk.chatStopped": "You stopped it here",
+  "desk.chatCompacted": "Context compacted",
+  "desk.chatCompactedIdle": "Compacted while idle",
   "pdesk.toAccept": "{n} to accept",
   "pdesk.moving": "{n} working",
   "pdesk.waits": "{n} waits",

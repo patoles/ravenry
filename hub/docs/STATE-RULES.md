@@ -85,6 +85,15 @@ Events decide; these only fill what the hooks cannot see:
   Stop or a needs-you notification means Claude is working again: a stop
   hook continued the turn, or the permission was answered. (10 s, because
   the last message can land in the transcript just after Stop.)
+  A compaction is never activity: Claude Code's compact boundary, the
+  summary it writes as a user record ("This session is being continued
+  from a previous conversation", `isCompactSummary`) and its "Compacted
+  while idle" note neither move the transcript on nor start a turn, so a
+  session compacted at rest stays at rest (server/compaction.mjs,
+  `node tools/compaction-test.mjs`). The summary is never the person's
+  words: not their last prompt, not the Now line's "Thinking about", not
+  the hand-off hook's next message, not a "You" item in the chat (which
+  shows one quiet "Compacted while idle" or "Context compacted" line).
 - **Esc.** An interrupted turn runs no Stop hook. The transcript records
   `[Request interrupted by user]`; after a prompt event that means at rest.
 - **A dialog on screen** counts at once; its Notification comes about 6 s

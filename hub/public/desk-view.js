@@ -1025,6 +1025,9 @@ export function chatHtml(items, o) {
       out.push(`<div class="ch-st ch-earlier">${esc(t('desk.chatEarlier'))}</div>`);
     } else if (it.kind === 'stopped') {
       out.push(`<div class="ch-st ch-stopped">${KI.cross}${esc(t('desk.chatStopped'))} ${esc(clock(it.at))}</div>`);
+    } else if (it.kind === 'compacted') {
+      // Claude Code compacted its context here: a quiet line at its time, never the person's bubble.
+      out.push(`<div class="ch-st ch-compacted">${esc(t(it.idle ? 'desk.chatCompactedIdle' : 'desk.chatCompacted'))} ${esc(clock(it.at))}</div>`);
     }
   }
   // Nothing read yet: its first read did not come back and is read again (`retry`), the hub cannot read it, or nothing said.

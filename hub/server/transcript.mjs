@@ -13,6 +13,7 @@ import os from 'node:os';
 import { hasTag, DEFERRED } from './handoff.mjs';
 import { isCardLine } from './cardanswer.mjs';
 import { isHubLine } from './nowline.mjs';
+import { isCompactBoundary, isCompactSummary } from './compaction.mjs';
 
 // MC_CLAUDE_PROJECTS points a test server at fake transcripts.
 export const PROJECTS_DIR = process.env.MC_CLAUDE_PROJECTS || path.join(os.homedir(), '.claude', 'projects');
@@ -88,6 +89,8 @@ function textOf(content) {
 
 function isRealPrompt(rec) {
   if (rec.type !== 'user' || rec.isMeta || rec.isSidechain) return false;
+  // A compaction's summary (server/compaction.mjs) is not the person talking.
+  if (isCompactSummary(rec)) return false;
   const c = rec.message && rec.message.content;
   // The hand-off hook's request is not the user talking.
   if (hasTag(textOf(c))) return false;
@@ -141,6 +144,9 @@ function fresh() {
     // the call's id (an agent's report by `agent:<its id>`), for when the
     // earlier part is read (bgBackfill, mergeBg).
     bgLate: {},
+    // A compaction's boundary was read and its summary not yet: the next
+    // user record of words is that summary (server/compaction.mjs).
+    compactPending: false,
   };
 }
 
@@ -295,6 +301,7 @@ function feed(r, text) {
       if (!isHubLine(rec.content)) r.lastAsk = { text: rec.content.trim().slice(0, 4000), at };
     }
     if (rec.type === 'system' && rec.subtype === 'away_summary' && rec.content) { r.recap = String(rec.content); r.recapAt = at; }
+    if (isCompactBoundary(rec)) r.compactPending = true;
     if (rec.type === 'system' && rec.subtype === 'turn_duration') {
       r.lastTurnEndAt = at;
       r.turns.push({ at, text: pendingText, ask: turnAsk });
@@ -336,6 +343,12 @@ function feed(r, text) {
     if (rec.type === 'user') {
       const c = rec.message && rec.message.content;
       const isToolResult = Array.isArray(c) && c.some((x) => x.type === 'tool_result');
+      // A compaction's summary: never a prompt, never activity, never a
+      // turn's start (an idle compaction leaves the session at rest), and
+      // the notifications it quotes are not news.
+      const summary = isCompactSummary(rec, r.compactPending);
+      if (!isToolResult && !rec.isMeta) r.compactPending = false;
+      if (summary) continue;
       if (at && (isToolResult || isRealPrompt(rec))) r.lastActivityAt = at;
       if (!rec.isMeta) r.replyOpen = false;
       // A background call launched (an agent's id, to know its report and its messages by), or refused.
@@ -507,7 +520,7 @@ async function bgBackfill(file, upto) {
 }
 
 function summary(state) {
-  const { pendingText, turnAsk, replyOpen, bgLate, ...value } = state;
+  const { pendingText, turnAsk, replyOpen, bgLate, compactPending, ...value } = state;
   const u = value.usage;
   value.contextTokens = u ? (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) : null;
   // A turn is in flight when activity came after the last turn end.

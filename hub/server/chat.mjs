@@ -40,7 +40,11 @@
 // - live: the step it is on, while its turn runs (server/nowline.mjs nowOf),
 //   the tool it runs and `since`, when the turn began;
 // - earlier: the session began from a hand-off; the session it came from,
-//   when the hand-off markers name it.
+//   when the hand-off markers name it;
+// - compacted: Claude Code compacted its context here (server/compaction.mjs),
+//   a quiet line at its time; `idle` when it compacted a session at rest
+//   ("Compacted while idle"). Its summary is never the person's message and
+//   starts no turn; a compaction inside a running turn leaves it running.
 //
 // The step-note rule. A turn runs from a prompt (the person's, a card
 // line, a task's notification, another session's message) to its end
@@ -71,6 +75,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { hasTag, DEFERRED, isResumePrompt } from './handoff.mjs';
+import { isCompactBoundary, isCompactSummary, isIdleCompactNote, compactTrigger } from './compaction.mjs';
 import { personText } from './codespans.mjs';
 import { isCardLine, lineFor } from './cardanswer.mjs';
 import { isHubLine, nowOf, firstSentence, cut } from './nowline.mjs';
@@ -207,7 +212,7 @@ function inboxFile(p, ref) {
 
 // The person's message in a record, or null: their words (marks kept) and pictures.
 function personOf(rec, off) {
-  if (!rec || rec.isSidechain || rec.isMeta || rec.isCompactSummary) return null;
+  if (!rec || rec.isSidechain || rec.isMeta || isCompactSummary(rec)) return null;
   const c = contentOf(rec);
   if (c == null || isToolResults(c)) return null;
   if (rec.type === 'attachment') {
@@ -279,6 +284,9 @@ function eventsOf(rec, off, results) {
   const at = rec.timestamp || null;
   const out = [];
   if (rec.type === 'system' && rec.subtype === 'turn_duration') return [{ o: off, k: 'end', at }];
+  // Its context compacted (server/compaction.mjs): a quiet line, never a turn's start or end.
+  if (isCompactBoundary(rec)) return [{ o: off, k: 'compact', at, trigger: compactTrigger(rec) }];
+  if (isIdleCompactNote(rec)) return [{ o: off, k: 'compactidle', at }];
   // A slash command the person gave Claude Code ("/context", "/model"), and what it printed: a system record of its own.
   if (rec.type === 'system' && rec.subtype === 'local_command' && typeof rec.content === 'string' && !rec.isMeta) return slashEvents(rec.content.trim(), off, at);
   if (rec.type === 'assistant' && rec.message && Array.isArray(rec.message.content)) {
@@ -307,6 +315,8 @@ function eventsOf(rec, off, results) {
     for (const b of c) if (b && b.type === 'tool_result' && b.tool_use_id) results.set(b.tool_use_id, b.is_error === true);
     return out;
   }
+  // A compaction's summary: not the person's words, nothing the chat shows (the boundary's line says it).
+  if (isCompactSummary(rec)) return out;
   const p = personOf(rec, off);
   if (p) {
     const t = p.text.trim();
@@ -640,6 +650,12 @@ function build(st, i0, i1, cards, cut = Infinity) {
       if (r) r.it.run = runOf(e.out, e.err, { slash: e.k === 'slashout' });
     } else if (e.k === 'card') { flush(); items.push(cardItem(e, cards)); }
     else if (e.k === 'earlier') { flush(); items.push({ kind: 'earlier', at: e.at, sessionId: null }); }
+    else if (e.k === 'compact') { flush(); items.push({ kind: 'compacted', at: e.at, idle: false, ...(e.trigger === 'manual' ? { manual: true } : {}) }); }
+    else if (e.k === 'compactidle') {
+      // Claude Code's note after it compacted a session at rest: its line says so.
+      const c = items.length && items[items.length - 1].kind === 'compacted' ? items[items.length - 1] : null;
+      if (c) c.idle = true;
+    }
     else if (e.k === 'end' || e.k === 'nudge') {
       flush();
       // Its turn stopped by the person: said, once, after what it did.

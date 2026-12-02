@@ -17,6 +17,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { RAVENRY_HOME, REGISTRY_PATH, DEFAULT_SETTINGS } from './registry.mjs';
 import { sessionFolderNow as sessionFolder, ownerOf, isBroadFolder } from './folders.mjs';
+import { isCompactSummary } from './compaction.mjs';
 
 export const HANDOFF_DIR = path.join(RAVENRY_HOME, 'handoffs');
 // Starts every reason the hook gives Claude, so the board can tell the
@@ -292,7 +293,7 @@ export function firstPrompt(transcriptPath) {
       if (!line.includes('"user"')) continue;
       let rec;
       try { rec = JSON.parse(line); } catch { continue; }
-      if (rec.type !== 'user' || rec.isMeta || rec.isSidechain || !rec.message) continue;
+      if (rec.type !== 'user' || rec.isMeta || rec.isSidechain || !rec.message || isCompactSummary(rec)) continue;
       const c = rec.message.content;
       const t = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x) => x && x.type === 'text').map((x) => x.text).join('\n') : '';
       if (t && !t.startsWith('<')) return t;
@@ -396,9 +397,10 @@ function promptText(content) {
 // A prompt the user typed, in a Claude Code transcript: a user record that
 // is not meta, not a subagent's, not a tool result, not Claude Code's own
 // wrapped text (a task notification, a command, a system reminder), not an
-// interrupt, and not the hook's own reason fed back.
+// interrupt, not the hook's own reason fed back, and not a compaction's
+// summary (server/compaction.mjs: an idle compaction is no message of theirs).
 export function isUserPrompt(rec) {
-  if (!rec || rec.type !== 'user' || rec.isMeta || rec.isSidechain || !rec.message) return false;
+  if (!rec || rec.type !== 'user' || rec.isMeta || rec.isSidechain || !rec.message || isCompactSummary(rec)) return false;
   const c = rec.message.content;
   if (Array.isArray(c) && c.some((x) => x && x.type === 'tool_result')) return false;
   const t = promptText(c).trim();

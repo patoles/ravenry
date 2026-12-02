@@ -38,6 +38,7 @@
 // missing between two things the screen still shows goes back between them.
 
 import fs from 'node:fs';
+import { isCompactSummary } from './compaction.mjs';
 
 const TAIL = 512 * 1024;   // the first read of a transcript: its recent part only
 const KEEP = 60;           // recent text blocks kept per transcript
@@ -180,7 +181,7 @@ function textBlocks(rec) {
 // "[Request interrupted by user]": none of them are the person's words as
 // typed.
 export function personText(rec) {
-  if (!rec || rec.isSidechain || rec.isMeta || rec.isCompactSummary) return null;
+  if (!rec || rec.isSidechain || rec.isMeta || isCompactSummary(rec)) return null;
   let c;
   if (rec.type === 'user' && rec.message) c = rec.message.content;
   else if (rec.type === 'attachment' && rec.attachment && rec.attachment.type === 'queued_command') {
