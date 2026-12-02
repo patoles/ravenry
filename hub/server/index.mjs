@@ -746,6 +746,8 @@ function eventsInFolder(folder, taken, kind = 'claude') {
 function realFolder(tp, e, kind = asst.kindOf(e)) {
   const real = tp ? asst.workFolder(kind, tp) : null;
   if (real && real.folder) return real;
+  // On another machine its folder is not on this disk: the hook's cwd as it is.
+  if (e && e.machine) return e.cwd ? { folder: e.cwd, share: null, hits: real ? real.hits : 0, repos: real ? real.repos : [], from: 'hook cwd' } : real;
   const r = e && e.cwd ? repoRoot(e.cwd) : null;
   return r ? { folder: r, share: null, hits: real ? real.hits : 0, repos: real ? real.repos : [], from: 'hook cwd' } : real;
 }
@@ -845,7 +847,7 @@ const ownerMemo = { tick: -1, reg: null, map: new Map() };
 function eventOwner(e, real) {
   if (!reg || !e) return null;
   if (ownerMemo.tick !== tickNo || ownerMemo.reg !== reg) { ownerMemo.tick = tickNo; ownerMemo.reg = reg; ownerMemo.map = new Map(); }
-  const key = `${e.cwd || ''}\0${(real && real.folder) || ''}\0${e.workspaceId || ''}\0${e.surfaceId || ''}`;
+  const key = `${e.machine || ''}\0${e.cwd || ''}\0${(real && real.folder) || ''}\0${e.workspaceId || ''}\0${e.surfaceId || ''}`;
   if (ownerMemo.map.has(key)) return ownerMemo.map.get(key);
   const own = eventOwnerOf(e, real);
   ownerMemo.map.set(key, own);
@@ -853,7 +855,12 @@ function eventOwner(e, real) {
 }
 function eventOwnerOf(e, real) {
   const root = rootFolder();
-  const live = reg.projects.filter((p) => !p.hidden);
+  // A project lives in one place, a machine and a folder (docs/REMOTE.md):
+  // a session joins only a project of its own machine, never this Mac's
+  // project of the same path (the same folder layout on two Macs).
+  const machine = e.machine || null;
+  const live = reg.projects.filter((p) => !p.hidden && (p.machine || null) === machine);
+  if (machine) return remoteOwnerOf(e, real, live);
   // A session in one of a project's worktrees (server/worktrees.mjs) is
   // that project's, though its folder is a sibling of the project's.
   const where = [e.cwd, real && real.folder].filter(Boolean).map(realOr);
@@ -890,6 +897,28 @@ function eventOwnerOf(e, real) {
   return b || a;
 }
 
+// The project of a session on another machine: the closest project of that
+// machine around its folder (as written: its folders are not on this Mac's
+// disk, so no real path and no worktree or checker copy here).
+function remoteOwnerOf(e, real, live) {
+  const near = (where) => {
+    if (!where) return null;
+    const hits = live.filter((p) => p.folder && !remoteBroad(p.folder, e.machine) && inside(path.resolve(where), path.resolve(p.folder))).sort((a, b) => b.folder.length - a.folder.length);
+    return hits[0] || null;
+  };
+  return near(real && real.folder) || near(e.cwd);
+}
+
+// A folder on another machine too broad to be one project's: its root, its
+// home or any folder above it, and its home's usual folders.
+function remoteBroad(folder, machine) {
+  const f = path.resolve(folder);
+  const home = homes.allHomes()[machine] || null;
+  if (f === '/' || ['/Users', '/home', '/Volumes', '/private', '/tmp', '/private/tmp', '/root'].includes(f)) return true;
+  if (!home) return false;
+  return inside(path.resolve(home), f) || ['Documents', 'Desktop', 'Downloads', 'Library', 'Developer'].some((d) => f === path.join(home, d));
+}
+
 // iTerm2 mode has no workspaces to import: a Claude session open in an
 // iTerm2 tab whose folder no project holds becomes a project of its repo
 // folder, as a new cmux workspace does in cmux mode. A folder some project
@@ -912,28 +941,42 @@ function watchedLive(e) {
 function importFolders(evAll) {
   const add = [];
   const root = rootFolder();
+  const remote = [];
   for (const e of evAll.values()) {
     if (!watchedLive(e)) continue;
     const real = realFolder(transcriptOf(e), e);
     const folder = (real && real.folder) || e.cwd;
+    // On another machine: a project of that folder there (docs/REMOTE.md), never
+    // this Mac's of the same path, and its folder is never looked for on this disk.
+    if (e.machine) {
+      if (!folder || !path.isAbsolute(folder) || remoteBroad(folder, e.machine) || remote.some((x) => x.machine === e.machine && x.folder === folder)) continue;
+      if (eventOwner(e, real) || reg.projects.some((p) => p.machine === e.machine && p.folder && path.resolve(p.folder) === path.resolve(folder))) continue;
+      remote.push({ machine: e.machine, folder });
+      continue;
+    }
     if (!folder || path.resolve(folder) === HOME || !fs.existsSync(folder) || add.includes(folder)) continue;
     // A test's scratch folder is never a real board's project.
     if (!SCRATCH_DATA && inRepoTmp(folder)) continue;
     // A checker's copy of a commit (server/checker.mjs) is its piece of work's project's, never a project of its own.
     if (checker.isCopy(folder) || checker.isCopy(e.cwd)) continue;
     if (isBroadFolder(folder, reg.projects, root)) continue;
-    if (eventOwner(e, real) || reg.projects.some((p) => p.folder && path.resolve(p.folder) === path.resolve(folder))) continue;
+    if (eventOwner(e, real) || reg.projects.some((p) => p.folder && !p.machine && path.resolve(p.folder) === path.resolve(folder))) continue;
     add.push(folder);
   }
-  if (!add.length) return;
+  if (!add.length && !remote.length) return;
   reg = registry.update((r) => {
     for (const folder of add) {
-      if (r.projects.some((p) => p.folder && path.resolve(p.folder) === path.resolve(folder))) continue;
+      if (r.projects.some((p) => p.folder && !p.machine && path.resolve(p.folder) === path.resolve(folder))) continue;
       const name = path.basename(folder);
       r.projects.push({ id: registry.uniqueId(r, name), name, folder, workspaces: [], brief: 'BRIEF.md', waitingOn: null, imported: new Date().toISOString() });
     }
+    for (const x of remote) {
+      if (r.projects.some((p) => p.machine === x.machine && p.folder && path.resolve(p.folder) === path.resolve(x.folder))) continue;
+      const name = path.basename(x.folder);
+      r.projects.push({ id: registry.uniqueId(r, name), name, folder: x.folder, machine: x.machine, workspaces: [], brief: 'BRIEF.md', waitingOn: null, imported: new Date().toISOString() });
+    }
   });
-  console.log('registry: added', add.map((f) => path.basename(f)).join(', '));
+  console.log('registry: added', [...add.map((f) => path.basename(f)), ...remote.map((x) => `${path.basename(x.folder)} on ${x.machine}`)].join(', '));
 }
 
 // The sessions importFolders would make a project of, but whose folder is
@@ -951,7 +994,7 @@ function looseSessions(evAll) {
     const tp = transcriptOf(e);
     const real = realFolder(tp, e);
     const folder = (real && real.folder) || e.cwd;
-    if (!folder || !isBroadFolder(folder, reg.projects, root) || eventOwner(e, real)) continue;
+    if (!folder || !(e.machine ? remoteBroad(folder, e.machine) : isBroadFolder(folder, reg.projects, root)) || eventOwner(e, real)) continue;
     const kind = asst.kindOf(e);
     const t = tp ? asst.readTranscript(kind, tp) : null;
     const tabTopic = asst.parseTitle(tab.title || '', kind).topic;
@@ -7066,7 +7109,15 @@ async function handleRequest(req, res) {
         if (body && body.resume) noteResumed(pl.kind, assistantsReg.sessionIdOf(body.resume), pl.cwd, r);
         // How long each part took (a slow start shows where in the log).
         console.log(`sessions: started ${r.surfaceId} in ${Date.now() - t0} ms${made ? ` (worktree in ${made.ms} ms)` : ''}: ${Object.entries(r.timing || {}).map(([k, v]) => `${k} ${v}`).join(', ')}`);
-        if (project && pl.machine && project.machine !== pl.machine) afterRegistry(registry.update((rg) => { const x = rg.projects.find((y) => y.id === project.id); if (x) x.machine = pl.machine; }));
+        // A project lives in one place (docs/REMOTE.md): started on another
+        // machine, its session belongs to that machine's project of the folder
+        // (made here when missing), never this Mac's. A project with no folder
+        // on this disk yet (made for that machine) takes the machine.
+        if (project && pl.machine && (project.machine || null) !== pl.machine) {
+          const folder = pl.cwd || project.folder;
+          if (!project.machine && !(project.folder && fs.existsSync(project.folder))) afterRegistry(registry.update((rg) => { const x = rg.projects.find((y) => y.id === project.id); if (x) x.machine = pl.machine; }));
+          else if (folder && !reg.projects.some((y) => y.machine === pl.machine && y.folder === folder)) afterRegistry(registry.update((rg) => { rg.projects.push({ id: registry.uniqueId(rg, project.name), name: project.name, folder, machine: pl.machine, workspaces: [], brief: project.brief || 'BRIEF.md', waitingOn: null, imported: new Date().toISOString() }); }));
+        }
         // The Model picked, remembered for this project and assistant (only when it changed).
         if (own && body && 'model' in body && !body.resume) {
           const mr = registry.saveProjectModel(own.id, pl.kind, body.model || null);
