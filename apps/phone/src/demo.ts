@@ -168,6 +168,18 @@ export class Demo {
     return out;
   }
 
+  /** Every card (GET /api/checkpoints?all=1): the open ones, and each answered one as it went, for the board's notices. */
+  allCheckpoints(): Json[] {
+    const open = this.openCheckpoints();
+    const out = [...open];
+    for (const c of this.sample.open.state.checkpoints || []) {
+      const a = this.visit.answers[c.id];
+      if (!a || open.some((x: Json) => x.id === c.id)) continue;
+      out.push({ ...(this.sample.after[c.id]?.first || c), state: a.reply.decline ? 'declined' : 'answered', answered_at: new Date(a.at).toISOString(), answered_in: 'board' });
+    }
+    return out;
+  }
+
   /** The board's state now (GET /api/state and the live stream's `state`). */
   state(): Json {
     const st = JSON.parse(JSON.stringify(this.sample.open.state));
@@ -234,6 +246,8 @@ export class Demo {
         const pre = (u.searchParams.get('prefix') || '').split(',').map((x) => x.trim()).filter(Boolean);
         return json(200, { ok: true, strings: Object.fromEntries(Object.entries(en as Record<string, string>).filter(([k]) => k !== '$comment' && pre.some((x) => k.startsWith(x)))) });
       }
+      // Every card, closed ones too: how each answered one went (the board asks once an answer leaves the Desk).
+      if (p === '/api/checkpoints' && u.searchParams.get('all') === '1') return json(200, { ok: true, checkpoints: this.allCheckpoints() });
       const got = this.sample.get[keyOf(pathAndQuery)];
       if (got) return got.file ? { status: got.status, type: got.type || 'application/octet-stream', file: got.file } : got.text != null ? { status: got.status, type: got.type || 'text/plain', text: got.text } : json(got.status, got.json);
       this.misses.push(`GET ${keyOf(pathAndQuery)}`);
@@ -241,6 +255,8 @@ export class Demo {
     }
     if (p === '/api/checkpoints/answer') return this.answer(body);
     if (p === '/api/opened') return json(200, { ok: true });
+    // An assistant's model menu (the Desk's Workers on): the sample's own, kept (an empty menu leaves the board's as it is).
+    if (p === '/api/assistant/models') return json(200, { ok: true, menu: [] });
     if (p === '/api/send' && body && typeof body.surfaceId === 'string') {
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (text) {

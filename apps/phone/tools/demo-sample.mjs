@@ -100,15 +100,17 @@ try {
   await page.evaluate(() => { location.hash = ''; });
   await tap('#pchips [data-idle-open]');
   await tap('#idle-sheet [data-idle-close]', 600);
+  // Ideas in the bottom bar, Rules, Ship and Pages under its More (navigation step 3).
+  const openPage = async (k, wait) => { if (k === 'ideas') return tap('#bnav [data-pnav="ideas"]', wait); await tap('#bnav [data-pnav="more"]', 600); return tap(`#pn-more [data-more="${k}"]`, wait); };
   for (const k of ['ideas', 'rules', 'ship', 'pages']) {
-    await tap(`#bnav [data-pnav="${k}"]`, 1500);
+    await openPage(k, 1500);
     // One more screen of each: its first card.
     const first = { ideas: '#sheet [data-idea]', rules: '#sheet [data-rtab="sug"]', ship: '#sheet [data-goto]', pages: '#sheet button' }[k];
     await tap(first, 1500);
     await page.evaluate(() => window.ravenryBack && window.ravenryBack());
     await page.waitForTimeout(800);
   }
-  await tap('#bnav [data-pnav="pages"]', 1200);
+  await openPage('pages', 1200);
   await page.evaluate(() => { const b = document.querySelectorAll('#sheet button')[1]; if (b) b.click(); });
   await page.waitForTimeout(1500);
   await tap('[data-act="pn-search"]', 1200);
