@@ -8,6 +8,9 @@
 //   counts (the calls, the lead's model, the pages' own), the projects under
 //   them grouped Needs you, Working, Waiting on others, Idle, New project,
 //   and Settings with "Open on: Desk" at its foot.
+// - The launch with a session typed to just before in its terminal tab (the
+//   hub's openOn): the Desk in front, that session's chat open beside it,
+//   never its tab.
 // - Ideas, Rules and Ship open under the sidebar (the board's page view for
 //   the Desk), named in the top bar; Pages lists the other pages, each
 //   opening there too; Esc comes back to the Desk.
@@ -29,6 +32,20 @@ extension SelfTestBoard {
               "shown \(board.deskShown), open on \(board.openOnWhere), log \(board.log.filter { $0.hasPrefix("desk:") }.suffix(2))")
         settle(1)
         guard let st = hub.state else { return }
+        // The launch (2026-12-02, "Reopening opening on the console view"): garden-planner, typed to in its terminal tab
+        // just before, is the hub's openOn; the Desk stays in front with its chat open beside it, never its tab.
+        let oo = st.openOn, ok = oo?.key ?? "-"
+        check("home_launch_typed_in_its_tab", oo?.why == "typed" && oo?.projectId == "garden-planner" && st.find(ok)?.session.pane != nil,
+              "openOn \(oo.map { "\($0.key ?? $0.projectId) (\($0.why))" } ?? "none") pane \(st.find(ok)?.session.pane ?? "none")")
+        check("home_launch_desk_in_front", board.deskShown && !board.deskFrame && !d.isHidden && board.root.traceBack == nil
+              && !board.log.contains { $0.hasPrefix("desk: framed") } && !board.log.contains { $0.hasPrefix("session open on") },
+              "framed \(board.deskFrame), log \(board.log.filter { $0.hasPrefix("desk:") || $0.hasPrefix("open on") || $0.hasPrefix("session ") }.prefix(6))")
+        let inWork = st.deskSession(ok) == nil ? st.works.first { w in w.id == d.selected && w.sessions.contains { "garden-planner/\($0["surfaceId"] as? String ?? "")" == ok } } : nil
+        check("home_launch_chat_beside_desk", (d.selectedSession == ok && d.panelTab == .chat && d.chat?.key == ok) || inWork != nil,
+              "selected \(d.selectedSession ?? d.selected ?? "none"), tab \(d.panelTab == .chat ? "chat" : "other"), log \(board.log.filter { $0.hasPrefix("open on") }.prefix(3))")
+        homeShot("home-launch-chat.png")
+        d.show(project: nil)
+        settle(0.5)
         check("home_title_desk", findLabel(d.top) { $0 == t("nav.desk") } && d.buttons["board"] == nil && d.rows["switcher"] == nil)
         // A control and a label never share a style (the maintainer, 2026-12-01: "Is it a button or not?"): a working line's
         // Open its chat is the blue link, its model plain grey metadata, regular weight, after a dot.

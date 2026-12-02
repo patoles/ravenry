@@ -9,6 +9,14 @@
 // when the app is still running 8 seconds after launch, with its tabs and
 // the hub's sidebar drawn (it says so in its log).
 //
+// With Open on: Desk (the default; its settings file says so off every
+// screen) and garden-planner's session typed to just before: the window shows
+// the Desk and keeps it in front, that session's chat open beside it, never
+// its terminal tab or its view (app.log: "desk: shown", "open on
+// garden-planner/sf-1 (typed): its chat beside the Desk", no "desk: framed").
+// Then the app again on the same data (a relaunch, as after an update's
+// swap), paper-boat typed to meanwhile: the same, with paper-boat's chat.
+//
 //   node scripts/launchcheck.mjs [APP]     (default build/RavenryMac.app)
 import { guardSpawns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
@@ -47,21 +55,52 @@ fs.writeFileSync(path.join(data, `window-${id}.json`), JSON.stringify({
   active: 's:pgonegone', pinned: ['nowhere/sf-9'], hintsDone: { pick: true },
 }, null, 2));
 
+fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ version: 1, openOn: 'desk' }));
 const hub = await startDemoHub({ dir: path.join(tmp, 'hub'), port: await freePort(), extra: [{ id: 'old-notes', name: 'old-notes' }] });
-const log = path.join(tmp, 'app.log');
-const app = spawn(EXE, ['--offscreen', '--socket', sock], {
-  env: { ...env, RAVENRY_HUB_URL: hub.url, RAVENRY_MAC_EVENTS_LOG: path.join(tmp, 'events.log') },
-  stdio: ['ignore', 'ignore', fs.openSync(log, 'w')],
-});
-let exit = null;
-app.on('exit', (code, sig) => { exit = sig || code; });
-await sleep(8000);
-const alive = exit === null;
-if (alive) app.kill();
-hub.stop();
-daemon.kill();
+// The person types to a demo session in its terminal: its transcript and its hook event (sidetest.mjs typeTo).
+const DEMO = { 'garden-planner': ['a1a1a1a1-0000-4000-8000-000000000001', 'ws-1', 'sf-1'], 'paper-boat': ['b2b2b2b2-0000-4000-8000-000000000002', 'ws-3', 'sf-3'] };
+async function typeTo(pid) {
+  const [sid, ws, sf] = DEMO[pid];
+  const at = new Date().toISOString(), cwd = path.join(hub.root, pid), tr = hub.transcript(pid);
+  fs.appendFileSync(tr, JSON.stringify({ type: 'user', cwd, sessionId: sid, timestamp: at, message: { role: 'user', content: 'Go on.' } }) + '\n');
+  fs.appendFileSync(path.join(hub.home, '.ravenry', 'events', sid + '.jsonl'), JSON.stringify({ at, event: 'UserPromptSubmit', session_id: sid, cwd, transcript_path: tr, workspace_id: ws, surface_id: sf }) + '\n');
+  for (let i = 0; i < 100 && (await hub.state()).openOn?.key !== `${pid}/${sf}`; i++) await sleep(150);
+  return (await hub.state()).openOn;
+}
+const appLog = path.join(user, 'Library', 'Logs', 'Ravenry', 'app.log');
+const logLines = () => { try { return fs.readFileSync(appLog, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
+const results = [];
+const say = (name, ok, detail) => { results.push(ok); console.log(`${ok ? 'pass' : 'FAIL'} ${name}: ${detail}`); };
+// One start: alive for 8 s, the Desk in front with the typed session's chat; its own lines of app.log.
+async function start(n, pid) {
+  const oo = await typeTo(pid);
+  const from = logLines().length;
+  const log = path.join(tmp, `app-${n}.log`);
+  const app = spawn(EXE, ['--offscreen', '--socket', sock], {
+    env: { ...env, RAVENRY_HUB_URL: hub.url, RAVENRY_MAC_EVENTS_LOG: path.join(tmp, `events-${n}.log`) },
+    stdio: ['ignore', 'ignore', fs.openSync(log, 'w')],
+  });
+  let exit = null;
+  app.on('exit', (code, sig) => { exit = sig || code; });
+  await sleep(8000);
+  const alive = exit === null;
+  const lines = logLines().slice(from).filter((l) => l.includes(' window: '));
+  if (alive) { app.kill(); for (let i = 0; i < 50 && exit === null; i++) await sleep(100); }
+  const key = `${pid}/${DEMO[pid][2]}`;
+  const shown = lines.some((l) => l.includes('window: desk: shown (open on the Desk)'));
+  const chat = lines.find((l) => l.includes(`window: open on ${key} (typed): its `));
+  const left = lines.filter((l) => /window: desk: (framed|board in front)|window: session open on/.test(l));
+  say(`${n}_alive_8s`, alive, alive ? 'running' : `exited ${exit}; see ${log}`);
+  say(`${n}_typed_is_open_on`, oo?.key === key && oo?.why === 'typed', JSON.stringify(oo));
+  say(`${n}_desk_in_front`, shown && left.length === 0, left.length ? left.join(' | ') : (shown ? 'desk: shown, nothing framed over it' : `no "desk: shown" in ${appLog}`));
+  say(`${n}_chat_beside_desk`, !!chat && /its (chat beside the Desk|piece of work|chat beside its project)/.test(chat), chat || lines.slice(0, 8).join(' | '));
+}
+await start('launch', 'garden-planner');
 const saved = JSON.parse(fs.readFileSync(path.join(data, `window-${id}.json`), 'utf8'));
 const tabs = (saved.order || []).filter((x) => panes.some((p) => x === `s:${p}`)).length;
-console.log(`${alive ? 'pass' : 'FAIL'} launch_alive_8s: ${alive ? 'running' : `exited ${exit}; see ${log}`}`);
-console.log(`${tabs === 3 ? 'pass' : 'FAIL'} launch_tabs_kept: ${tabs} of 3 shells in the saved order (${(saved.order || []).join(', ')})`);
-process.exit(alive && tabs === 3 ? 0 : 1);
+say('launch_tabs_kept', tabs === 3, `${tabs} of 3 shells in the saved order (${(saved.order || []).join(', ')})`);
+// The app again, as after an update's swap: the same data folder and daemon, paper-boat typed to meanwhile.
+await start('relaunch', 'paper-boat');
+hub.stop();
+daemon.kill();
+process.exit(results.every(Boolean) ? 0 : 1);

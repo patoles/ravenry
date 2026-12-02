@@ -69,7 +69,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             content.title = q.title
             content.body = q.body
             content.sound = .default
-            content.userInfo = ["id": q.id]
+            // What it is about, so a click that launches the app (a notice of an earlier run) still opens it.
+            var info: [String: String] = ["id": q.id]
+            if let pid = q.projectId { info["projectId"] = pid }
+            if let sf = q.surfaceId { info["surfaceId"] = sf }
+            content.userInfo = info
             c.add(UNNotificationRequest(identifier: q.id, content: content, trigger: nil)) { err in
                 if let e = err as NSError? {
                     let msg = e.localizedDescription
@@ -140,16 +144,21 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// The stand-in's click, as the person's on the real one.
-    func click(_ id: String) { if let q = live[id] { onOpen?(q) } }
+    /// A notice of an earlier run (the app launched by its click): what it is about, from its userInfo.
+    func click(_ id: String, info: [AnyHashable: Any] = [:]) {
+        if let q = live[id] { onOpen?(q); return }
+        guard let pid = info["projectId"] as? String else { return }
+        onOpen?(Request(id: id, title: "", body: "", kind: nil, projectId: pid, surfaceId: info["surfaceId"] as? String))
+    }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent n: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
         done([.banner, .sound, .list])
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
-        let id = r.notification.request.identifier
+        let id = r.notification.request.identifier, info = r.notification.request.content.userInfo
         DispatchQueue.main.async {
             NSApp.activate(ignoringOtherApps: true)
-            self.click(id)
+            self.click(id, info: info)
         }
         done()
     }

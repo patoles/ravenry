@@ -733,6 +733,13 @@ exec cat
   });
 }
 const hub = await startDemoHub({ dir: PAGES ? path.join(PD, 'hub') : path.join(tmp, 'hub'), port, ...screenHub, ...(process.env.SIDETEST_HUB_DIR ? { hubDir: path.resolve(process.env.SIDETEST_HUB_DIR) } : {}) });
+// --screen home: the person typed to garden-planner's session in its terminal tab just before the launch (the
+// relaunch of 2026-12-02 opened on that tab): the hub's openOn, which the Desk shows as that session's chat.
+if (SCREEN === 'home') {
+  const g = hub.sessions?.['garden-planner'];
+  if (g?.transcript) fs.appendFileSync(g.transcript, JSON.stringify({ type: 'user', cwd: g.folder, sessionId: g.sid, timestamp: new Date().toISOString(), message: { role: 'user', content: 'Go on.' } }) + '\n');
+  for (let i = 0; i < 100 && (await hub.state()).openOn?.projectId !== 'garden-planner'; i++) await sleep(150);
+}
 const sbDrive = SB ? sessbDriver({ hub: { current: hub }, sb: SB, sock, APP, env }) : null;
 if (SB) { const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); fs.writeFileSync(hub.fake, JSON.stringify({ ...f, closeSurfaces: true, newSurfaces: true })); }
 const proxy = WRITE ? await trafficProxy(hub.url, path.join(OUT, 'hub-traffic.jsonl')) : null;
@@ -1239,6 +1246,31 @@ if (OPENON) {
   if (!done6) a6.kill();
   try { openon2 = JSON.parse(fs.readFileSync(r2, 'utf8')); } catch { /* none */ }
 }
+// --screen openon (SelfTestOpenOn.swift): Open on: Desk now; the person types to
+// paper-boat while Ravenry is not running, then the app again (--screen
+// openon3): the Desk in front with that session's chat; at its arrival 1 they
+// type to garden-planner (a session of a piece of work).
+let openon3 = null;
+if (OPENON) {
+  const sf = path.join(env.RAVENRY_DESKTOP_DATA, 'settings.json');
+  let was = {};
+  try { was = JSON.parse(fs.readFileSync(sf, 'utf8')); } catch { /* none */ }
+  fs.writeFileSync(sf, JSON.stringify({ version: 1, ...was, openOn: 'desk' }));
+  await sleep(1100);
+  typeTo('paper-boat');
+  for (let i = 0; i < 100 && (await hub.state()).openOn?.projectId !== 'paper-boat'; i++) await sleep(150);
+  const r3 = path.join(OUT, 'sidetest-openon3.json');
+  for (const f of [r3, `${r3}.arrive-1`, `${r3}.go-1`]) fs.rmSync(f, { force: true });
+  const a7 = spawn(EXE, ['--offscreen', '--socket', sock, '--sidetest', r3, '--screen', 'openon3'], { env: { ...env, RAVENRY_HUB_URL: hub.url, RAVENRY_MAC_EVENTS_LOG: path.join(tmp, 'events-openon3.log') }, stdio: ['ignore', 'ignore', fs.openSync(path.join(tmp, 'app-openon3.log'), 'w')] });
+  let done7 = false;
+  a7.on('exit', () => { done7 = true; });
+  for (let i = 0; i < 2400 && !done7; i++) {
+    if (fs.existsSync(`${r3}.arrive-1`) && !fs.existsSync(`${r3}.go-1`)) { typeTo('garden-planner'); fs.writeFileSync(`${r3}.go-1`, '1'); }
+    await sleep(50);
+  }
+  if (!done7) a7.kill();
+  try { openon3 = JSON.parse(fs.readFileSync(r3, 'utf8')); } catch { /* none */ }
+}
 let idlefold2 = null;
 if (SCREEN === 'idlefold') {
   await sleep(1500);
@@ -1357,6 +1389,7 @@ if (PROOFS) {
 if (SCREEN === 'palette') for (const c of palette2?.checks || [{ name: 'palette2_ran', ok: false, detail: 'no result' }]) { if (c.name === 'hub_state') continue; r.checks.push(c); if (!c.ok) r.failed++; }
 if (SCREEN === 'idlefold') for (const c of idlefold2?.checks || [{ name: 'idlefold2_ran', ok: false, detail: 'no result' }]) { if (c.name === 'hub_state') continue; r.checks.push(c); if (!c.ok) r.failed++; }
 if (OPENON) for (const c of openon2?.checks || [{ name: 'openon2_ran', ok: false, detail: 'no result' }]) { if (c.name === 'hub_state') continue; r.checks.push(c); if (!c.ok) r.failed++; }
+if (OPENON) for (const c of openon3?.checks || [{ name: 'openon3_ran', ok: false, detail: 'no result' }]) { if (c.name === 'hub_state') continue; r.checks.push(c); if (!c.ok) r.failed++; }
 if (SCREEN === 'termnav') for (const c of termnav2?.checks || [{ name: 'termnav2_ran', ok: false, detail: 'no result' }]) { if (c.name === 'hub_state') continue; r.checks.push(c); if (!c.ok) r.failed++; }
 // The layout file is kept by daemon: this test's daemon is not the Electron
 // app's, so the window writes window-<daemon>.json, never window.json.

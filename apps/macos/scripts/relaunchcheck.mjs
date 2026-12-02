@@ -26,6 +26,10 @@
 //   5. opened with `open -n -a` and the pane's variables (LaunchServices
 //      hands them on, the route of 2026-11-10 11:53), it relaunches clean
 //      too; and the starts reuse the daemon the first one started.
+//   7. with a board (the demo hub) and Open on: Desk, garden-planner's
+//      session typed to just before: the app relaunched clean from a pane
+//      shows the Desk and keeps it in front, that session's chat open
+//      beside it, never its terminal tab or its view (2026-12-02).
 //
 // Everything runs in a throwaway HOME, data, runtime and state folder, off
 // every screen (RAVENRY_OFFSCREEN=1), with no hub service, no updates and
@@ -43,6 +47,7 @@ import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { testApp } from './testapp.mjs';
+import { startDemoHub, freePort } from '../../desktop/tools/demo-hub.mjs';
 
 guardSpawns();
 // This tool starts the app with a pane's variables on purpose.
@@ -207,6 +212,30 @@ try {
   step('6 started from a pane, the hub service the clean app writes carries none of the pane\'s variables', !!relaunched6 && !!written && penv && leaked.length === 0,
     { relaunched: !!relaunched6, file: written ? plist : null, variables: penv ? Object.keys(penv).sort() : null, leaked, service: serviceLine, first: six.exitCode });
   for (const p of mains()) await stop(p);
+
+  // 7. Open on: Desk with a board and a session typed to just before: the relaunched app shows the Desk, the
+  //    session's chat beside it, nothing framed over it.
+  const hub = await startDemoHub({ dir: path.join(root, 'hub'), port: await freePort() });
+  try {
+    fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ version: 1, openOn: 'desk' }));
+    const sid = 'a1a1a1a1-0000-4000-8000-000000000001', at = new Date().toISOString(), cwd = path.join(hub.root, 'garden-planner'), tr = hub.transcript('garden-planner');
+    fs.appendFileSync(tr, JSON.stringify({ type: 'user', cwd, sessionId: sid, timestamp: at, message: { role: 'user', content: 'Go on.' } }) + '\n');
+    fs.appendFileSync(path.join(hub.home, '.ravenry', 'events', sid + '.jsonl'), JSON.stringify({ at, event: 'UserPromptSubmit', session_id: sid, cwd, transcript_path: tr, workspace_id: 'ws-1', surface_id: 'sf-1' }) + '\n');
+    let oo = null;
+    for (let i = 0; i < 100 && oo?.key !== 'garden-planner/sf-1'; i++) { oo = (await hub.state()).openOn; await sleep(150); }
+    const from = logText().split('\n').filter(Boolean).length;
+    const lines7 = relaunchLines();
+    const seven = spawn(exe, ARGS, { env: { ...env, RAVENRY_HUB_URL: hub.url }, stdio: 'ignore' });
+    const relaunched7 = await until(() => relaunchLines() > lines7, 15000);
+    const opened = await until(() => logText().split('\n').filter(Boolean).slice(from).find((l) => l.includes('window: open on garden-planner/sf-1 (typed): its ')), 20000);
+    await sleep(3000);
+    const win = logText().split('\n').filter(Boolean).slice(from).filter((l) => l.includes(' window: '));
+    const left = win.filter((l) => /window: desk: (framed|board in front)|window: session open on/.test(l));
+    step('7 relaunched clean with Open on: Desk and a session typed to: the Desk in front, its chat beside it, nothing framed over it',
+      oo?.key === 'garden-planner/sf-1' && !!relaunched7 && win.some((l) => l.includes('window: desk: shown (open on the Desk)')) && !!opened && /its (chat beside the Desk|piece of work|chat beside its project)/.test(opened) && left.length === 0,
+      { openOn: oo, relaunched: !!relaunched7, opened, left, window: win.slice(0, 10), first: seven.exitCode });
+    for (const p of mains()) await stop(p);
+  } finally { hub.stop(); }
 } finally {
   for (const p of mains()) { try { process.kill(p, 'SIGTERM'); } catch { /* gone */ } }
   await sleep(500);

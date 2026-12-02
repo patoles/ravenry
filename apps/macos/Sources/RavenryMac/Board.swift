@@ -119,6 +119,8 @@ final class Board: NSObject {
     /// One Settings window and one notifier for every window of the app.
     private static var sharedSettings: SettingsWindow?
     private static var sharedNotifier: Notifier?
+    /// A notification clicked before any window had the hub's state (the click launched the app).
+    static var notifiedEarly: Notifier.Request?
     /// The board of the window the person used last (a notification's click opens there).
     static weak var lastFront: Board?
     private(set) var front: Front = .tab
@@ -170,7 +172,9 @@ final class Board: NSObject {
         if let d = prefs {
             if let w = d.object(forKey: "sidebarWidth") as? Double { sideWidth = min(SidebarView.maxWidth, max(SidebarView.minWidth, CGFloat(w))) }
             sideHidden = d.bool(forKey: "sidebarHidden")
-            sidebar.idleOpen = d.bool(forKey: "sidebarIdleOpen")
+            // Idle folded at every launch (2026-12-02, 0.1.124: "Idle is still not collapsed by default"): opened only by
+            // a press, never kept for the next launch; the choice an older version kept is dropped.
+            d.removeObject(forKey: "sidebarIdleOpen")
         }
         // Measuring the terminal (the bench, its self-test): the sidebar and the panel start folded.
         if !sidebarOn { sideHidden = true; panelClosed = true }
@@ -273,10 +277,11 @@ final class Board: NSObject {
         }
         // One notifier for the app: its click opens in the window used last.
         if firstBoard {
+            // A click that launched the app comes before the window has the hub's state: kept until it does.
             notifier.onOpen = { q in
-                guard let b = Board.lastFront, let pid = q.projectId else { return }
-                if let sf = q.surfaceId, b.hub.state?.find("\(pid)/\(sf)") != nil { b.pickSession("\(pid)/\(sf)", why: "notification") } else if b.hub.state?.project(pid) != nil { b.pickProject(pid) }
-                b.ws.window.makeKeyAndOrderFront(nil)
+                guard q.projectId != nil else { return }
+                guard let b = Board.lastFront, b.hub.state != nil else { Board.notifiedEarly = q; AppLog.window("notification \(q.projectId ?? "")/\(q.surfaceId ?? ""): opened once the hub's state comes"); return }
+                b.openNotified(q)
             }
         }
         // The session names that are links changed: the labels that show them drawn again (the brief and documents redraw themselves).
@@ -409,12 +414,8 @@ final class Board: NSObject {
             self.sidebar.layoutSubtreeIfNeeded()
             if self.sidebar.narrowChips != narrow { self.render() }
         }
-        // Idle folded or opened: kept beside the width, the list drawn again.
-        sidebar.onIdleFold = { [weak self] open in
-            guard let self else { return }
-            self.prefs?.set(open, forKey: "sidebarIdleOpen")
-            self.render()
-        }
+        // Idle folded or opened (for this launch only): the list drawn again.
+        sidebar.onIdleFold = { [weak self] _ in self?.render() }
         panel.host = PanelView.Host(
             hub: hub,
             pinned: { [weak self] k in self?.pinned.contains(k) ?? false },
@@ -673,7 +674,11 @@ final class Board: NSObject {
         // comes back in front, as the Electron app's `selected` (TERM-069); a tab's comes back with its tab.
         if !frontRestored {
             frontRestored = true
+            let early = Board.notifiedEarly
+            Board.notifiedEarly = nil
+            if early != nil { openOnDone = true }
             openOn(st)
+            if let q = early { openNotified(q) }
         }
         // A session in front that handed off: its fresh session in front instead, before the arrivals below.
         followHandOffs(st)
@@ -975,6 +980,7 @@ final class Board: NSObject {
     private func openOn(_ st: HubState) {
         let asked = openOnDone
         openOnDone = true
+        if openOnWhere == "desk" { openOnDesk(st, asked: asked); return }
         let lastSession = { [self] in
             if let k = prefs?.string(forKey: "frontSession"), let f = st.find(k), f.session.pane == nil, front == .tab { pickSession(k, why: "relaunch") }
         }
@@ -989,6 +995,56 @@ final class Board: NSObject {
             if frontKey == "project:\(o.projectId)" || frontKey?.hasPrefix("\(o.projectId)/") == true { note("open on \(o.projectId) (\(o.why)): in front already"); return }
             note("open on \(o.projectId) (\(o.why))")
             pickProject(o.projectId, why: "open on")
+        }
+    }
+
+    /// A notification's click: the session or project it is about, inside the Desk when it shows (pickSession frames it).
+    func openNotified(_ q: Notifier.Request) {
+        guard let pid = q.projectId else { return }
+        if let sf = q.surfaceId, hub.state?.find("\(pid)/\(sf)") != nil { pickSession("\(pid)/\(sf)", why: "notification") } else if hub.state?.project(pid) != nil { pickProject(pid, why: "notification") }
+        ws.window.makeKeyAndOrderFront(nil)
+    }
+
+    /// With Open on: Desk, a launch (the first, a relaunch after an update, the Dock's click with no window, a window
+    /// restored) shows the Desk and nothing at it leaves the Desk: the session used last (the hub's openOn, or this
+    /// Mac's own pick when it is newer) has its chat open beside the Desk, never its terminal tab; a project, its page
+    /// on the Desk. Something asked for before the first state (a link, an alert) opens inside the Desk on its own.
+    private func openOnDesk(_ st: HubState, asked: Bool) {
+        if asked {
+            if !deskShown && !deskFrame { showDesk(why: "open on the Desk") }
+            note("open on: the Desk, what was asked opens in it")
+            return
+        }
+        if !deskShown || deskFrame { showDesk(why: "open on the Desk") }
+        guard ws.restored else { note("open on: the Desk (a window not opened as at a launch)"); return }
+        let mine = (prefs?.string(forKey: "frontSession")).flatMap { $0.isEmpty || st.find($0) == nil ? nil : $0 }
+        if let o = st.openOn, !(frontAt.map { $0 > o.at } ?? false) {
+            if let k = o.key, st.find(k) != nil { chatOnDesk(k, st, why: "open on \(k) (\(o.why))") }
+            else if st.project(o.projectId) != nil {
+                desk.show(project: o.projectId)
+                note("open on \(o.projectId) (\(o.why)): its page on the Desk")
+            }
+        } else if let k = mine {
+            chatOnDesk(k, st, why: "open on: this Mac's own pick, \(k)")
+        } else {
+            note("open on: the Desk\(st.openOn == nil ? ", the board says nothing" : ", this Mac's own pick is newer")")
+        }
+    }
+
+    /// A session the Desk's way: its chat open beside the Desk (it selected, the Chat tab); a session of a piece of
+    /// work, that work selected; one the Desk lists nowhere, its chat beside its project's page.
+    private func chatOnDesk(_ k: String, _ st: HubState, why: String) {
+        guard let f = st.find(k) else { return }
+        if st.deskSession(k) != nil {
+            desk.openChat(k)
+            note("\(why): its chat beside the Desk")
+        } else if let w = st.works.first(where: { w in w.project == f.project.id && w.sessions.contains { $0["surfaceId"] as? String == f.session.surfaceId } }) {
+            desk.select(work: w.id)
+            note("\(why): its piece of work \(w.id) on the Desk")
+        } else {
+            desk.show(project: f.project.id)
+            desk.openChat(k)
+            note("\(why): its chat beside its project's page on the Desk")
         }
     }
 
@@ -1970,7 +2026,9 @@ final class Board: NSObject {
         sidebar.hasTabs = !ws.tabs.isEmpty
         // The Desk's row says the calls Your calls shows (its cards, its gates, the sessions it lists, the checks by hand).
         if let st { sidebar.deskCalls = st.desk ? desk.shownCalls(st, nil) : DeskView.openCalls(st).count + st.works.filter { $0.gate != nil }.count }
-        if !sideHidden { sidebar.update(state: st, reachable: hub.reachable, front: fk, pinned: Set(pinned), page: page, alerts: (st?.counts["you"] ?? 0) > 0) }
+        // Under the Desk (shown, or framing what it opened) the board's own sidebar is not seen: drawn when the Desk goes
+        // (hideDesk renders), never on each state and press while it is hidden.
+        if !sideHidden, !(deskShown || deskFrame) { sidebar.update(state: st, reachable: hub.reachable, front: fk, pinned: Set(pinned), page: page, alerts: (st?.counts["you"] ?? 0) > 0) }
         if panelVisible {
             var pane: (id: String, name: String, cwd: String, command: [String])? = nil
             if case .tab = front, let t = ws.active, let i = ws.paneInfo(t.focusedPane) {

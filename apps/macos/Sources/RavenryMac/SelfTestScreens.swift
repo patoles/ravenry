@@ -67,6 +67,7 @@ extension SelfTestBoard {
         case "hoverscroll": screenHoverScroll()
         case "openon": screenOpenOn()
         case "openon2": screenOpenOn2()
+        case "openon3": screenOpenOn3()
         case "answers": screenAnswers()
         case "pickzoom": screenPickZoom()
         case "pickvideo": screenPickVideo()
