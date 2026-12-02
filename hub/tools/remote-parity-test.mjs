@@ -206,7 +206,10 @@ async function phone() {
     await p.evaluate((k) => { const b = document.createElement('button'); b.dataset.dk = 'chat'; b.dataset.dkKey = `s:${k}`; document.getElementById('dk').appendChild(b); b.click(); b.remove(); }, KEY);
     const made = await until(() => p.evaluate(() => { const el = document.getElementById('dk-ch'); return el && el.querySelectorAll('.ch-made').length >= 2 ? [...el.querySelectorAll('.ch-made')].map((x) => x.className + ' ' + (x.querySelector('.w b') || {}).textContent) : null; }), 20000, 300);
     check('phone_chat_files', !!made && made.some((x) => /pic hero-v3\.png/.test(x)) && made.some((x) => /doc hero-v3-proof\.pdf/.test(x)), made);
-    const pic = await p.evaluate(() => { const im = document.querySelector('#dk-ch .ch-made.mpic img'); return im ? { w: im.naturalWidth, done: im.complete } : null; });
+    // Drawn once in view (it loads lazily, as every picture of the chat).
+    await p.evaluate(() => { const el = document.querySelector('#dk-ch .ch-made.mpic'); if (el) el.scrollIntoView({ block: 'center' }); });
+    const pic = await until(() => p.evaluate(() => { const im = document.querySelector('#dk-ch .ch-made.mpic img'); return im && im.complete && im.naturalWidth ? { w: im.naturalWidth, done: im.complete } : null; }), 10000, 200)
+      || await p.evaluate(() => { const im = document.querySelector('#dk-ch .ch-made.mpic img'); return im ? { w: im.naturalWidth, done: im.complete } : null; });
     check('phone_chat_picture_drawn', !!pic && pic.done && pic.w === 64, pic);
     const acts = await p.evaluate(() => [...document.querySelectorAll('#dk-ch .ch-made a.mf-b')].map((a) => [a.textContent.trim(), a.getAttribute('href'), a.getAttribute('download')]));
     check('phone_chat_open_download', acts.some((a) => a[0] === 'Open' && /\/api\/desk\/file\?/.test(a[1]) && a[2] == null) && acts.some((a) => a[0] === 'Download' && /download=1/.test(a[1]) && a[2] === 'hero-v3.png'), acts);

@@ -905,10 +905,12 @@ function eventOwnerOf(e, real) {
 // The project of a session on another machine: the closest project of that
 // machine around its folder (as written: its folders are not on this Mac's
 // disk, so no real path and no worktree or checker copy here).
+// A folder there as macOS names it either way (/var and /private/var, /tmp and /private/tmp are one folder on a Mac).
+const thereAs = (p) => path.resolve(String(p)).replace(/^\/private(?=\/(?:var|tmp|etc)(?:\/|$))/, '');
 function remoteOwnerOf(e, real, live) {
   const near = (where) => {
     if (!where) return null;
-    const hits = live.filter((p) => p.folder && !remoteBroad(p.folder, e.machine) && inside(path.resolve(where), path.resolve(p.folder))).sort((a, b) => b.folder.length - a.folder.length);
+    const hits = live.filter((p) => p.folder && !remoteBroad(p.folder, e.machine) && inside(thereAs(where), thereAs(p.folder))).sort((a, b) => b.folder.length - a.folder.length);
     return hits[0] || null;
   };
   return near(real && real.folder) || near(e.cwd);
@@ -917,11 +919,11 @@ function remoteOwnerOf(e, real, live) {
 // A folder on another machine too broad to be one project's: its root, its
 // home or any folder above it, and its home's usual folders.
 function remoteBroad(folder, machine) {
-  const f = path.resolve(folder);
-  const home = homes.allHomes()[machine] || null;
-  if (f === '/' || ['/Users', '/home', '/Volumes', '/private', '/tmp', '/private/tmp', '/root'].includes(f)) return true;
+  const f = thereAs(folder);
+  const home = homes.allHomes()[machine] ? thereAs(homes.allHomes()[machine]) : null;
+  if (f === '/' || ['/Users', '/home', '/Volumes', '/private', '/tmp', '/var', '/root'].includes(f)) return true;
   if (!home) return false;
-  return inside(path.resolve(home), f) || ['Documents', 'Desktop', 'Downloads', 'Library', 'Developer'].some((d) => f === path.join(home, d));
+  return inside(home, f) || ['Documents', 'Desktop', 'Downloads', 'Library', 'Developer'].some((d) => f === path.join(home, d));
 }
 
 // iTerm2 mode has no workspaces to import: a Claude session open in an
@@ -955,7 +957,7 @@ function importFolders(evAll) {
     // this Mac's of the same path, and its folder is never looked for on this disk.
     if (e.machine) {
       if (!folder || !path.isAbsolute(folder) || remoteBroad(folder, e.machine) || remote.some((x) => x.machine === e.machine && x.folder === folder)) continue;
-      if (eventOwner(e, real) || reg.projects.some((p) => p.machine === e.machine && p.folder && path.resolve(p.folder) === path.resolve(folder))) continue;
+      if (eventOwner(e, real) || reg.projects.some((p) => p.machine === e.machine && p.folder && thereAs(p.folder) === thereAs(folder))) continue;
       remote.push({ machine: e.machine, folder });
       continue;
     }
@@ -976,7 +978,7 @@ function importFolders(evAll) {
       r.projects.push({ id: registry.uniqueId(r, name), name, folder, workspaces: [], brief: 'BRIEF.md', waitingOn: null, imported: new Date().toISOString() });
     }
     for (const x of remote) {
-      if (r.projects.some((p) => p.machine === x.machine && p.folder && path.resolve(p.folder) === path.resolve(x.folder))) continue;
+      if (r.projects.some((p) => p.machine === x.machine && p.folder && thereAs(p.folder) === thereAs(x.folder))) continue;
       const name = path.basename(x.folder);
       r.projects.push({ id: registry.uniqueId(r, name), name, folder: x.folder, machine: x.machine, workspaces: [], brief: 'BRIEF.md', waitingOn: null, imported: new Date().toISOString() });
     }
@@ -7279,7 +7281,7 @@ async function handleRequest(req, res) {
         if (project && pl.machine && (project.machine || null) !== pl.machine) {
           const folder = pl.cwd || project.folder;
           if (!project.machine && !(project.folder && fs.existsSync(project.folder))) afterRegistry(registry.update((rg) => { const x = rg.projects.find((y) => y.id === project.id); if (x) x.machine = pl.machine; }));
-          else if (folder && !reg.projects.some((y) => y.machine === pl.machine && y.folder === folder)) afterRegistry(registry.update((rg) => { rg.projects.push({ id: registry.uniqueId(rg, project.name), name: project.name, folder, machine: pl.machine, workspaces: [], brief: project.brief || 'BRIEF.md', waitingOn: null, imported: new Date().toISOString() }); }));
+          else if (folder && !reg.projects.some((y) => y.machine === pl.machine && y.folder && thereAs(y.folder) === thereAs(folder))) afterRegistry(registry.update((rg) => { rg.projects.push({ id: registry.uniqueId(rg, project.name), name: project.name, folder, machine: pl.machine, workspaces: [], brief: project.brief || 'BRIEF.md', waitingOn: null, imported: new Date().toISOString() }); }));
         }
         // The Model picked, remembered for this project and assistant (only when it changed).
         if (own && body && 'model' in body && !body.resume) {
