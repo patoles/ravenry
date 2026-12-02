@@ -1503,7 +1503,7 @@ export function traceFilesHtml(tr, o) {
     const ext = (f.name.split('.').pop() || '').toUpperCase().slice(0, 4);
     const mark = f.picture ? `<img src="${esc(f.url)}" alt="" loading="lazy">` : `<span class="bd${ext === 'PDF' ? ' pdf' : ''}">${esc(ext || 'FILE')}</span>`;
     const sub = f.state === 'yours' && f.at ? t('desk.traceFileFromYou', { time: clock(f.at) }) : f.add != null ? `+${f.add} \u2212${f.del || 0}` : f.size != null ? fileSize(f.size) : '';
-    return `<a class="tf-row" href="${esc(f.url)}" target="_blank" rel="noopener"><span class="mk">${mark}</span><span class="w"><b>${esc(f.short ? f.short.replace(/^.*?\/(?=[^/]+\/[^/]+$)/, '') : f.name)}</b><span>${esc(sub)}</span></span><span class="st ${esc(f.state || '')}">${esc(t(FILE_STATE[f.state] || 'desk.traceFileNew'))}</span></a>`;
+    return `<a class="tf-row" href="${esc(f.url)}" target="_blank" rel="noopener"><span class="mk">${mark}</span><span class="w"><b>${esc(f.rel || f.name)}</b><span>${esc(sub)}</span></span><span class="st ${esc(f.state || '')}">${esc(t(FILE_STATE[f.state] || 'desk.traceFileNew'))}</span></a>`;
   }).join('');
   // What it made first (a picture he sent is his own).
   const pic = tr.files.find((f) => f.picture && f.state !== 'yours') || tr.files.find((f) => f.picture);

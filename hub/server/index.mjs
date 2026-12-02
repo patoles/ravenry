@@ -6189,11 +6189,16 @@ async function statThere(machine, paths) {
 // The file a reply or Trace names, as a client draws it: its name, its path
 // there and said against that machine's home, its size and type, whether it
 // is a picture, and the URL that fetches it.
-const relIn = (p, root) => (root && p.startsWith(root.replace(/\/+$/, '') + '/') ? p.slice(root.replace(/\/+$/, '').length + 1) : path.posix.basename(p));
+// A file's path in its project (or its session's folder), as written there; its name when it is elsewhere.
+const relIn = (p, roots) => {
+  const bare = (x) => String(x || '').replace(/\/+$/, '').replace(/^\/private(?=\/var\/|\/tmp\/)/, '');
+  for (const r of [].concat(roots || []).filter(Boolean)) if (bare(p).startsWith(bare(r) + '/')) return bare(p).slice(bare(r).length + 1);
+  return path.posix.basename(p);
+};
 function fileView(key, machine, p, st, { root = null, ...extra } = {}) {
   const type = madefiles.typeOf(p);
   return {
-    name: path.posix.basename(p), path: p, short: homes.sayFolder(p, machine), machine, rel: relIn(p, extra.root), size: st && st.size != null ? st.size : null, modifiedAt: (st && st.modifiedAt) || null,
+    name: path.posix.basename(p), path: p, short: homes.sayFolder(p, machine), machine, rel: relIn(p, root), size: st && st.size != null ? st.size : null, modifiedAt: (st && st.modifiedAt) || null,
     type, picture: madefiles.isPicture(type), url: `/api/desk/file?key=${encodeURIComponent(key)}&path=${encodeURIComponent(p)}`, ...extra,
   };
 }
@@ -6206,7 +6211,7 @@ async function madeFilesOf(items, machine, b) {
   if (!all.length) return;
   const st = await statThere(machine, [...new Set(all)]);
   for (const it of items) if (it.kind === 'reply' && it.made) {
-    it.files = it.made.filter((p) => st.get(p) && st.get(p).type === 'file').map((p) => fileView(key, machine, p, st.get(p), { root: b.project.folder || pl.cwd }));
+    it.files = it.made.filter((p) => st.get(p) && st.get(p).type === 'file').map((p) => fileView(key, machine, p, st.get(p), { root: [b.project.folder, pl.cwd] }));
     delete it.made;
   }
 }
@@ -6237,7 +6242,7 @@ async function traceFiles(b, page) {
   }
   const list = [...seen.entries()].sort((a, b2) => (Date.parse(b2[1].at || '') || 0) - (Date.parse(a[1].at || '') || 0)).slice(0, 60);
   const st = await statThere(pl.machine, list.map(([p]) => p));
-  return list.filter(([p]) => st.get(p) && st.get(p).type === 'file').map(([p, x]) => fileView(key, pl.machine, p, st.get(p), { ...x, root: b.project.folder || pl.cwd }));
+  return list.filter(([p]) => st.get(p) && st.get(p).type === 'file').map(([p, x]) => fileView(key, pl.machine, p, st.get(p), { ...x, root: [b.project.folder, pl.cwd] }));
 }
 
 // A file a session on another machine made, named or was sent, served
