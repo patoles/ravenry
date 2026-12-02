@@ -8,7 +8,8 @@
 // between (tool calls with one-line descriptions, two commits, an agent), the
 // replies in Markdown; yesterday a pasted screenshot with words and one with
 // none, a pick sent and answered on its card with a note (the line Ravenry
-// types, server/cardanswer.mjs); today a few short exchanges.
+// types, server/cardanswer.mjs); today a few short exchanges. Between day one
+// and yesterday, Claude Code compacted it at rest (hub/server/compaction.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -127,6 +128,11 @@ export function deskChatHistory({ file, sid, cwd }) {
     done();
     clock += (i === 5 ? 60 : 12) * MIN;
   });
+  // Overnight Claude Code compacted it at rest, before its prompt cache expired (hub/server/compaction.mjs): the
+  // boundary, the summary as a user record, the note. Its chat says so in one quiet line, never as his words.
+  recs.push({ ...base(), type: 'system', subtype: 'compact_boundary', timestamp: at(40), content: 'Conversation compacted', isMeta: false, level: 'info', compactMetadata: { trigger: 'auto', preTokens: 180000 } });
+  recs.push({ ...base(), type: 'user', timestamp: at(0), isVisibleInTranscriptOnly: true, isCompactSummary: true, message: { role: 'user', content: 'This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nSummary:\n1. Primary Request and Intent: a chord detector from the microphone.' } });
+  recs.push({ ...base(), type: 'system', subtype: 'informational', timestamp: at(0.01), isMeta: false, level: 'notice', content: 'Compacted while idle, before the prompt cache expired' });
 
   // Yesterday.
   clock = Math.max(clock, Date.now() - (24 * 60 + 5 * 60) * MIN);

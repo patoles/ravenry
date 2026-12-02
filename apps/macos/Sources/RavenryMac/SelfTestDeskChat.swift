@@ -10,6 +10,7 @@
 // - The pick answered on its card, on the person's side: labelled, the answer large, the note under it; with the
 //   hub's pick in its store (drawn from a page of the test's own), the chosen picture ringed.
 // - Scrolled to the top: the page before loads above, the place kept, "This session began on" at the start; the
+//   night it was compacted at rest, one quiet "Compacted while idle" line, never his bubble; the
 //   screenshot pasted yesterday loads from the image route and shows larger on a press, Esc closes it.
 // - Read again: at the foot it stays there; scrolled up, it stays where it was.
 // - Working: the panel as 0.1.87 drew it, the switch above it; back on Chat, the same chat.
@@ -161,6 +162,13 @@ extension SelfTestBoard {
         sv.contentView.scroll(to: .zero); sv.reflectScrolledClipView(sv.contentView)
         settle(0.2)
         check("desk_chat_began_line", c.rows["began"].map { findLabel($0) { $0.hasPrefix("This session began on ") && $0.hasSuffix(".") } } == true && c.order.first == "began", c.order.prefix(3).joined(separator: " "))
+
+        // Compacted at rest overnight (deskchat-fixture.mjs): one quiet line at its time, never his bubble.
+        let cmp = zip(c.items, DeskChat.ids(c.items)).first { $0.0["kind"] as? String == "compacted" }
+        let cmpRow = cmp.flatMap { c.rows[$0.1] }
+        check("desk_chat_compacted_quiet_line", cmp?.0["idle"] as? Bool == true && cmpRow.map { r in findLabel(r) { $0 == t("desk.chatCompactedIdle") } && findLabel(r) { $0.contains(":") } && r.accessibilityLabel() == t("desk.chatCompactedIdle") } == true
+              && !c.items.contains { $0["kind"] as? String == "you" && ($0["text"] as? String ?? "").contains("continued from a previous") } && !findLabel(c.view) { $0.contains("continued from a previous") },
+              cmp.map { "\($0.1) row \(cmpRow != nil)" } ?? "no compacted item")
 
         // Yesterday's screenshot: a thumbnail read from the image route, larger on a press.
         let ids2 = DeskChat.ids(c.items)

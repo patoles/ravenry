@@ -16,6 +16,8 @@
 //   "/compact ran"; its first 8 lines, its errors in the failure colour,
 //   "Show all N lines" opening the rest in place. Read again every 2 s
 //   while one runs. A turn the person stopped (Esc, Stop): a quiet line.
+//   Its context compacted ("Compacted while idle", "Context compacted"): a
+//   quiet line at its time, never the person's bubble.
 // - The session's replies on the left in a raised grey, nearly the whole
 //   width, as Markdown (DocView).
 // - The work between two things said, outside the bubbles: one quiet line
@@ -408,6 +410,7 @@ final class DeskChat: NSObject {
                 case "steps": add(id, stepsRow(id, it))
                 case "earlier": add(id, earlierRow(it))
                 case "stopped": add(id, stoppedRow(it))
+                case "compacted": add(id, compactedRow(it))
                 case "live": continue
                 default: continue
                 }
@@ -907,6 +910,16 @@ final class DeskChat: NSObject {
         if openRuns.contains(id) { openRuns.remove(id) } else { openRuns.insert(id) }
         log.append("run \(openRuns.contains(id) ? "open" : "folded") \(id)")
         render(force: true)
+    }
+
+    /// Claude Code compacted its context here (at rest: "Compacted while idle"): one quiet line at its time.
+    private func compactedRow(_ it: [String: Any]) -> NSView {
+        let words = t((it["idle"] as? Bool ?? false) ? "desk.chatCompactedIdle" : "desk.chatCompacted")
+        let time = When.date(it["at"] as? String).map { DeskChat.clock($0) }
+        let r = hstack([DK.small(words, "tx3", 12), time.map { DK.small($0, "tx3", 12) }, spring()], spacing: 5)
+        r.setAccessibilityElement(true)
+        r.setAccessibilityLabel(words)
+        return r
     }
 
     /// A turn the person stopped (Esc in its terminal, Stop here): one quiet line, after what it did.
