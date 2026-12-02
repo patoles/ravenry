@@ -10,7 +10,8 @@
 // - the new ones, looked at here for 2 s, are told to the hub as seen (device mac) and stay full while looked at;
 // - the board in front, then the Desk again: they are left, folded under the rule (5);
 // - the pick pressed opens again in place, full, between its folded neighbours, its band's fold button; that button
-//   folds it back; opened again and Diagram pressed, it is answered (the script reads its `ravenry pick`).
+//   folds it back; opened again and Diagram pressed, it is answered (the script reads its `ravenry pick`);
+// - a folded call of a session (the permission) pressed: open and its chat beside it, on Chat, in one press.
 // Pictures: the Desk with 2 new and 3 folded, the pick opened again, at 1440 wide, dark.
 
 import AppKit
@@ -75,7 +76,8 @@ extension SelfTestBoard {
 
         // Opened again in place.
         if let r = d.rows["folded:call:\(pick)"] { click(r) }
-        check("seen_pressed_opens_in_place", wait(5) { d.rows["call:\(pick)"] != nil && d.rows["fold:call:\(pick)"] != nil })
+        // A call of no session (the pick, from a quiet project's pane): it only opens, no chat beside it.
+        check("seen_pressed_opens_in_place", wait(5) { d.rows["call:\(pick)"] != nil && d.rows["fold:call:\(pick)"] != nil } && d.selectedSession == nil, "session \(d.selectedSession ?? "none")")
         let o2 = d.callOrder.map(\.key)
         if let i = o2.firstIndex(of: "call:\(pick)") { check("seen_opened_between_neighbours", i > 0 && i < o2.count - 1 && o2[i - 1] == "call:\(perm)" && o2[i + 1] == "call:\(ask)", o2.joined(separator: " ")) }
         if let r = d.rows["call:\(pick)"], let doc = d.main.documentView {
@@ -94,6 +96,23 @@ extension SelfTestBoard {
         if let b = d.buttons["call:\(pick):pick:1"] { pressDesk(b) }
         check("seen_answered_from_opened_again", wait(15) { open("pick", pq) == nil })
         check("seen_answered_goes_rule_follows", wait(5) { d.seenRuleLabel == "\(t("desk.seenWaiting")) · 4" }, d.seenRuleLabel ?? "no rule")
+        // A folded call of a session (the permission, chord-lab's worker's): one press opens it and its chat beside it, on
+        // Chat, in the same build (2026-12-02: "tapping a collapsed card should already open the working/chat part").
+        let pcp = open("permission", nil)
+        let permChat = (pcp?["projectId"] as? String).flatMap { p in (pcp?["surfaceId"] as? String).map { "\(p)/\($0)" } }
+        let wasFolded = folded(perm)
+        let b0 = d.updates.filter(\.built).count
+        if let r = d.rows["folded:call:\(perm)"] { click(r) }
+        // Its session's chat when the Desk lists the session, else (a worker the Desk draws as its piece of work) that
+        // work's panel, as a press on the opened card opens.
+        let permWork = pcp?["workId"] as? String
+        let listed = permChat.flatMap { k in hub.state?.deskSessions.first { $0.key == k } } != nil
+        let both = wait(5) {
+            d.rows["call:\(perm)"] != nil && d.detail?.window != nil
+                && (listed ? d.selectedSession == permChat && d.chat?.key == permChat && d.panelTab == .chat : permWork != nil && d.selected == permWork)
+        }
+        check("seen_folded_session_call_opens_its_chat", wasFolded && both, "folded before \(wasFolded), its chat \(permChat ?? "none") listed \(listed), its work \(permWork ?? "none"); selected session \(d.selectedSession ?? "none"), work \(d.selected ?? "none"), tab chat \(d.panelTab == .chat), builds \(d.updates.filter(\.built).count - b0)")
+        deskShot("mac-folded-opens-chat.png")
         note("done")
     }
 }

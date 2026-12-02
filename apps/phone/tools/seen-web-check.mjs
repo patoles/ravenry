@@ -21,9 +21,12 @@
 //   - two new calls: full, above the rule;
 //   - the counts still count the folded ones: the badge, the calls chip and
 //     Your calls say 5;
-//   - the pick tapped: open again in place, full, between its folded
-//     neighbours, an up chevron in its band; that chevron folds it back;
-//     opened again and B tapped: its waiting `ravenry pick` gets "Gentle";
+//   - the pick tapped once: its chat at once, the pick at its foot with its
+//     three pictures; B tapped there: its waiting `ravenry pick` gets it;
+//   - a folded call of a session (the permission) tapped: its chat opens at
+//     once, the call at its foot with its answers;
+//   - an open call card of a session tapped on its words: its chat, the call
+//     at its foot with its answers;
 //   - a card that changes counts as new again (a seen mark with another
 //     question is not this card's);
 //   - the app put away: a card looked at folds.
@@ -180,29 +183,29 @@ try {
   await sleep(300);
   await p.screenshot({ path: path.join(OUT, 'phone-seen-rule.png') });
 
-  // ------------------------------------------------------------ opened again in place
+  // ------------------------------------------------------------ one tap: its chat, the call at its foot
+  // A folded call of a session (the pick, from song-book's pane) tapped once: its chat opens at once (what its full
+  // card's tap opens), the call waiting at the chat's foot with its answers (2026-12-02: "tapping a collapsed card
+  // should already open the working/chat part, no need to tap a second time on the uncollapsed card").
+  const inChatCard = (k) => p.evaluate((key) => {
+    const c = document.getElementById('dk-chat');
+    const card = c && !c.hidden ? document.querySelector(`#dk-ch .ch-call [data-dk-card="${CSS.escape(key)}"]`) : null;
+    return card && card.offsetParent ? { picks: card.querySelectorAll('[data-dk="pick"]').length, text: card.innerText.slice(0, 120) } : null;
+  }, k);
   await p.tap(`${cardSel(K.pick)} .fd`);
-  const d3 = await until(async () => { const d = await desk(); const x = d && d.order.find((o) => o.key === K.pick); return x && !x.folded ? d : null; }, 5000);
-  const i3 = d3 ? d3.order.findIndex((o) => o.key === K.pick) : -1;
-  check('tapped_opens_in_place_between_its_neighbours', !!d3 && i3 === 3 && d3.order[2].key === K.perm && d3.order[2].folded && d3.order[4].key === K.ask && d3.order[4].folded && d3.order[i3].fold, JSON.stringify(d3 && d3.order.map((x) => [x.key, x.folded, x.fold])));
-  check('opened_again_full_card', !!d3 && /Which chord readout\?/.test(d3.order[i3].text) && /Recommended: Diagram/.test(d3.order[i3].text) && (await p.$$(`${cardSel(K.pick)} [data-dk="pick"]`)).length === 3, d3 && d3.order[i3].text);
-  check('nothing_cut_412_opened', (await cut()).length === 0, (await cut()).join(' | '));
-  await p.evaluate((sel) => { const el = document.querySelector(sel); const prev = el.previousElementSibling; const sum = document.querySelector('#dk .dk-sum'); window.scrollBy(0, (prev || el).getBoundingClientRect().top - (sum ? sum.getBoundingClientRect().bottom : 0) - 8); }, cardSel(K.pick));
-  await sleep(400);
-  await p.screenshot({ path: path.join(OUT, 'phone-opened-again.png') });
-  // Its band's chevron folds it back.
-  await p.tap(`${cardSel(K.pick)} .i-fold`);
-  const d4 = await until(async () => { const d = await desk(); const x = d && d.order.find((o) => o.key === K.pick); return x && x.folded ? d : null; }, 5000);
-  check('band_chevron_folds_it_back', !!d4);
-  // Opened again and answered: B.
-  await p.tap(`${cardSel(K.pick)} .fd`);
-  await until(() => p.$(`${cardSel(K.pick)} [data-dk="pick"][data-k="1"]`), 5000);
+  const pc = await until(() => inChatCard(K.pick), 5000);
+  check('folded_tap_opens_its_chat_at_once', !!pc && pc.picks === 3 && /Which chord readout\?/.test(pc.text), JSON.stringify(pc));
+  check('nothing_cut_412_chat', (await cut()).length === 0, (await cut()).join(' | '));
+  await p.screenshot({ path: path.join(OUT, 'phone-folded-pick-chat.png') });
+  // Answered there: B.
   const n0 = posts.length;
-  await p.tap(`${cardSel(K.pick)} [data-dk="pick"][data-k="1"]`);
+  await p.evaluate((key) => document.querySelector(`#dk-ch .ch-call [data-dk-card="${CSS.escape(key)}"] [data-dk="pick"][data-k="1"]`)?.click(), K.pick);
   const ans = await until(() => posts.slice(n0).find((x) => x.path === '/api/checkpoints/answer'), 8000);
-  check('answered_from_opened_again', !!ans && JSON.parse(ans.body).pick && JSON.parse(ans.body).pick.label === 'Diagram', JSON.stringify(ans));
+  check('answered_from_its_chat', !!ans && JSON.parse(ans.body).pick && JSON.parse(ans.body).pick.label === 'Diagram', JSON.stringify(ans));
   const got = await until(() => { try { const t = fs.readFileSync(calls.pickOut, 'utf8').trim(); return t && !/^waiting/.test(t.split('\n').pop()) ? t : null; } catch { return null; } }, 15000);
   check('its_ravenry_pick_got_the_answer', !!got && got.split('\n').pop().trim() === 'Diagram', `${got} ${JSON.stringify(answers)}`);
+  await p.evaluate(() => [...document.querySelectorAll('[data-act="pn-back"]')].find((b) => b.offsetParent)?.click());
+  await until(() => p.evaluate(() => (document.getElementById('dk-chat').hidden ? true : null)), 4000);
   const d5 = await until(async () => { const d = await desk(); return d && !d.order.some((o) => o.key === K.pick) ? d : null; }, 10000);
   check('answered_goes_counts_follow', !!d5 && d5.rule && d5.rule.text === `${T_('desk.seenWaiting')} · 2` && d5.order.length === 4, JSON.stringify(d5 && { rule: d5.rule, n: d5.order.length }));
 
@@ -229,6 +232,32 @@ try {
   await p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
   const d7 = await until(async () => { const d = await desk(); const x = d && d.order.find((o) => o.key === heldKey); return x && x.folded ? d : null; }, 5000);
   check('app_put_away_folds_the_card_looked_at', !!d7, JSON.stringify((await desk()).order.map((x) => [x.key, x.folded])));
+
+  // ------------------------------------------------------------ a folded call of a session: one tap opens its chat
+  // The permission is chord-lab's worker's: its chat opens at once, the call waiting at its foot, answerable there.
+  const dP = await until(async () => { const d = await desk(); const x = d && d.order.find((o) => o.key === K.perm); return x && x.folded ? d : null; }, 5000);
+  if (dP) await p.tap(`${cardSel(K.perm)} .fd`);
+  const inChat = await until(() => p.evaluate((k) => {
+    const card = document.querySelector(`#dk-ch .ch-call [data-dk-card="${CSS.escape(k)}"]`);
+    // At the foot: nothing of the chat drawn after its calls.
+    const kids = [...document.querySelectorAll('#dk-ch > *')];
+    const at = kids.findIndex((e) => e.contains(card));
+    const after = at < 0 ? [] : kids.slice(at + 1).filter((e) => !e.classList.contains('ch-call') && (e.matches('.ch-it, .ch-me, .ch-st') || e.querySelector('.ch-it, .ch-me')));
+    return card && card.offsetParent && at >= 0 && !after.length ? { buttons: card.querySelectorAll('button').length, text: card.innerText.slice(0, 80) } : null;
+  }, K.perm), 8000);
+  const was = await p.evaluate(() => ({ chat: !!document.querySelector('#dk-ch'), calls: document.querySelectorAll('#dk-ch .ch-call').length, hash: location.hash }));
+  check('folded_session_call_tap_opens_its_chat', !!dP && !!inChat && inChat.buttons > 0, `folded before ${!!dP}; ${JSON.stringify(inChat)} ${JSON.stringify(was)}`);
+  if (inChat) await p.screenshot({ path: path.join(OUT, 'phone-folded-opens-chat.png') });
+
+  // ------------------------------------------------------------ an open call card tapped: its session's chat
+  // A call of a session (no piece of work: a pane's own ask) open on the Desk, its words tapped (not an answer): its
+  // chat, the call at its foot answerable there, never a panel that only repeats the question (2026-12-02).
+  await p.evaluate(() => [...document.querySelectorAll('[data-act="pn-back"]')].find((b) => b.offsetParent)?.click());
+  await until(() => p.evaluate(() => (document.getElementById('dk-chat').hidden ? true : null)), 4000);
+  const openKey = await p.evaluate(() => { const c = [...document.querySelectorAll('#dk article.dk-card[data-dk-chat]')].find((a) => a.dataset.dkFolded !== '1' && a.querySelector('.dk-q')); if (!c) return null; c.scrollIntoView({ block: 'center' }); return c.dataset.dkCard; });
+  if (openKey) await p.tap(`${cardSel(openKey)} .dk-q`);
+  const openChat = openKey ? await until(() => inChatCard(openKey), 6000) : null;
+  check('open_call_card_tap_opens_its_chat', !!openChat && openChat.text.length > 0 && (await p.evaluate((k) => document.querySelectorAll(`#dk-ch .ch-call [data-dk-card="${CSS.escape(k)}"] button`).length, openKey)) > 0, `${openKey} ${JSON.stringify(openChat)}`);
   check('no_page_errors', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('ran', false, e.stack || e.message);

@@ -37,6 +37,10 @@ struct DeskSeenCall {
     let question: String
     /// A pick's checkpoint, for its strip of pictures.
     let pick: [String: Any]?
+    /// The session whose chat it is answered in ("<project>/<surface>", desk-view.js chatKeyOf), nil with none: a press
+    /// on it folded opens it and that chat at once (2026-12-02: "tapping a collapsed card should already open the
+    /// working/chat part, no need to tap a second time on the uncollapsed card").
+    var chat: String? = nil
 }
 
 extension DeskView {
@@ -48,6 +52,13 @@ extension DeskView {
     static let seenMost: CGFloat = 0.6
 
     // MARK: each call's key and mark (desk-view.js seenMark)
+
+    /// A piece of work's session, as desk-view.js workSession picks it: its own shown one, else any shown.
+    static func seenWorkChat(_ w: HubWork) -> String? {
+        let ss = w.sessions
+        let s = ss.first { ($0["mine"] as? Bool ?? false) && ($0["shown"] as? Bool ?? false) } ?? ss.first { $0["shown"] as? Bool ?? false }
+        return (s?["surfaceId"] as? String).map { "\(w.project)/\($0)" }
+    }
 
     /// Its piece of work's step, as the phone writes it ("" with none).
     static func seenStep(_ w: HubWork?) -> String {
@@ -63,7 +74,8 @@ extension DeskView {
         let nonEmpty = { (s: String?) in s.flatMap { $0.isEmpty ? nil : $0 } }
         let q = kind == "call" ? nonEmpty((w["call"] as? [String: Any])?["title"] as? String) ?? head : kind == "approve" ? nonEmpty(cp["why"] as? String) ?? head : head
         return DeskSeenCall(mac: "call:\(id)", key: "cp:\(id)", mark: "\(id)|\(head)|\(DeskView.seenStep(st.work(cp["workId"] as? String)))", at: cp["created_at"] as? String,
-                            head: callHead(st, cp), question: q, pick: kind == "pick" ? cp : nil)
+                            head: callHead(st, cp), question: q, pick: kind == "pick" ? cp : nil,
+                            chat: (cp["projectId"] as? String).flatMap { p in (cp["surfaceId"] as? String).map { "\(p)/\($0)" } })
     }
 
     func seenCall(gate wk: HubWork) -> DeskSeenCall {
@@ -72,7 +84,8 @@ extension DeskView {
         let q = g["question"] as? String ?? ""
         let at = ((wk.raw["plan"] as? [String: Any])?["lastAt"] as? String) ?? wk.startedAt
         return DeskSeenCall(mac: "gate:\(wk.id)", key: "gate:\(wk.id)", mark: "\(n)|\(q)|\(DeskView.seenStep(wk))", at: at,
-                            head: CallHead(kind: "pdesk.kindGate", mark: "gate", work: wk, alone: false, at: at, project: wk.projectName, title: wk.title), question: q, pick: nil)
+                            head: CallHead(kind: "pdesk.kindGate", mark: "gate", work: wk, alone: false, at: at, project: wk.projectName, title: wk.title), question: q, pick: nil,
+                            chat: DeskView.seenWorkChat(wk))
     }
 
     func seenCall(hand w: HubWork, _ a: [String: Any]) -> DeskSeenCall {
@@ -81,7 +94,8 @@ extension DeskView {
         let ask = (a["ask"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let words = unproven ? (a["text"] as? String ?? "") : ask ?? (a["text"] as? String ?? "")
         return DeskSeenCall(mac: "hand:\(w.id):\(i)", key: "hand:\(w.id):\(i)", mark: "\(a["proof"] as? String ?? "")|\(DeskView.seenStep(w))", at: a["at"] as? String,
-                            head: CallHead(kind: unproven ? "pdesk.kindUnproven" : "pdesk.kindHand", mark: "check", work: w, alone: false, at: a["at"] as? String, project: w.projectName, title: w.title), question: words, pick: nil)
+                            head: CallHead(kind: unproven ? "pdesk.kindUnproven" : "pdesk.kindHand", mark: "check", work: w, alone: false, at: a["at"] as? String, project: w.projectName, title: w.title), question: words, pick: nil,
+                            chat: DeskView.seenWorkChat(w))
     }
 
     func seenCall(back w: HubWork, _ x: [String: Any]) -> DeskSeenCall {
@@ -112,7 +126,8 @@ extension DeskView {
             let dialog = x.ask == "dialog"
             head = CallHead(kind: dialog ? "pdesk.kindDialog" : "pdesk.kindQuestion", mark: dialog ? "dialog" : "ask", work: work, alone: x.work == nil, at: x.since, project: x.projectName, title: x.title)
         }
-        return DeskSeenCall(mac: mac, key: "s:\(x.key)", mark: "\(x.since ?? "")|\(DeskView.seenStep(work))", at: x.since, head: head, question: q, pick: nil)
+        return DeskSeenCall(mac: mac, key: "s:\(x.key)", mark: "\(x.since ?? "")|\(DeskView.seenStep(work))", at: x.since, head: head, question: q, pick: nil,
+                            chat: x.program ? nil : x.key)
     }
 
     /// Where a call goes: with the new ones, folded among the seen ones, or opened again there.
@@ -250,12 +265,16 @@ extension DeskView {
         }
     }
 
-    /// A folded call pressed: open again, full, in its place.
+    /// A folded call pressed: open again, full, in its place, and in the same press what its opened card's press opens
+    /// beside it: its session's chat (the Chat tab, the call at its foot), else its piece of work's panel (a worker the
+    /// Desk draws as its work); a call of neither only opens. One build for both.
     func seenUnfold(_ s: DeskSeenCall) {
         log.append("unfold \(s.key)")
         seenOpened.insert(s.key)
         seenHeld.insert(s.key)
         seenDwell[s.mac] = nil
+        if let k = s.chat, let st = current, anySession(st, k) != nil { chatChosen(k) }
+        else if let w = s.head.work { workChosen(w.id) }
         seenRefold([])
     }
 

@@ -3315,10 +3315,15 @@ function deskRefold(left = new Set()) {
   const b = document.querySelector(`#dk [data-dk-card="${CSS.escape(key)}"]`);
   if (b) window.scrollBy(0, b.getBoundingClientRect().top - y);
 }
-// A folded call tapped: open again, full, in its place.
+// A folded call tapped: open again, and with a chat its chat at once, where the call waits at the foot answerable
+// (2026-12-02: "tapping a collapsed card should already open the working/chat part, no need to tap a second time on
+// the uncollapsed card"); a call with no chat only opens in place.
 function deskUnfold(key) {
   dk.opened.add(key);
   dk.held.add(key);
+  // The chat its full card's tap opens (desk-view.js callCard's data-dk-chat).
+  const ck = chatKeyOf(deskCall(key));
+  if (ck) { openDeskChat(ck); return; }
   render();
 }
 // Each full card on the Desk watched for the person's eyes: 2 s mostly in sight is seen; out of sight once seen is left.
