@@ -58,7 +58,9 @@ extension SelfTestBoard {
         deskShot("desk-15-sent-back-proof.png")
         let n0 = d.log.count
         if let b = d.buttons["back:\(id):1:note"] { pressDesk(b) }
-        check("desk_back_note_needs_words", d.log.dropFirst(n0).contains { $0.hasPrefix("back note \(id) 1: no note") } && noticeSays(t("desk.backNeedsNote")))
+        // Said under its note field, in place (the notices picture A), once the Desk draws again.
+        check("desk_back_note_needs_words", wait(3) { d.log.dropFirst(n0).contains { $0.hasPrefix("back note \(id) 1: no note") } && self.noticeSays(t("desk.backNeedsNote")) },
+              "log \(Array(d.log.dropFirst(n0).suffix(4))), nudges \(Notices.shared.nudges), field \(d.fields["proofnote:\(id):1"] != nil), button \(d.buttons["back:\(id):1:note"] != nil)")
         if let f = d.fields["proofnote:\(id):1"] { f.stringValue = "The drift test runs on the flat-water scene"; f.onChange?(f.stringValue) }
         if let b = d.buttons["back:\(id):1:note"] { pressDesk(b) }
         check("desk_back_note_reaches_its_worker", wait(10) { typed().contains("A note from the person on the failed check \"The physics tests pass, before and after\": The drift test runs on the flat-water scene") })

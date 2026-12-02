@@ -159,6 +159,9 @@ extension DeskView {
         else if d != nil { sub = scope.map { t("notice.decisionKept", ["scope": $0]) } ?? t("dec.undoOver") }
         else { sub = t("notice.sentOn") }
         let body = vstack([lead, label(said, Fonts.pt(15, .semibold), undone ? "tx2" : "tx", lines: 2), label(sub, Fonts.pt(13), "tx2", lines: 2)], spacing: 4)
+        // Its lead line as wide as the words under it (the same: a leading column leaves it at its fitting width).
+        lead.translatesAutoresizingMaskIntoConstraints = false
+        lead.widthAnchor.constraint(equalTo: body.widthAnchor, constant: -(body.edgeInsets.left + body.edgeInsets.right)).isActive = true
         var right: NSView? = nil
         if let d, live, !undone, let u = d.until, let run = d.undo {
             let b = UndoButton(until: u) { run() }
@@ -169,12 +172,21 @@ extension DeskView {
             buttons["inRules:\(a.id)"] = b
             right = b
         }
-        let row = hstack([body, spring(), right], spacing: 14, insets: NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16))
+        // The words take the row's free width (Undo or In Rules at its right), not a spring beside them.
+        body.setContentHuggingPriority(.init(1), for: .horizontal)
+        let row = hstack([body, right], spacing: 14, insets: NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16))
+        // Filled, not by gravity: the words stretch to the room the button leaves (a gravity row kept them at their
+        // fitting width, which its hug narrowed past the title's yield).
+        row.distribution = .fill
         row.alignment = .centerY
         var parts: [NSView] = [row]
         if let f = Notices.shared.failures["answered:\(a.id)"] { parts.append(NoticeBand(kind: .failed, head: f.head, text: f.text, acts: [])) }
         if let d, live, !undone, let u = d.until { parts.append(DrainEdge(from: a.at, until: u)) }
-        let b = boxed(vstack(parts, spacing: 0), fill: "sheet", ring: undone ? "sheet-ring" : "ok", radius: 14, insets: NSEdgeInsetsZero)
+        let col = vstack(parts, spacing: 0)
+        // The row as wide as its box: a leading column leaves it at its fitting width, where the stack's hug outranks
+        // the title's yield ("Claude Code, Opus 5.5 · just now" squeezed to 4 pt beside the box's empty room).
+        row.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true
+        let b = boxed(col, fill: "sheet", ring: undone ? "sheet-ring" : "ok", radius: 14, insets: NSEdgeInsetsZero)
         b.layer?.masksToBounds = true
         b.setAccessibilityElement(true)
         b.setAccessibilityRole(.group)

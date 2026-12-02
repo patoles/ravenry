@@ -445,6 +445,10 @@ extension SelfTestBoard {
         // 15. A Back to you card shows the pictures its reply names, not their paths.
         if let x = hub.state?.deskSessions.first(where: { $0.group == "back" && !DeskView.shotPaths($0.reply ?? "").isEmpty }) {
             check("home_back_card_picture", wait(3) { d.rows["back:\(x.key):shot:0"] != nil }, x.key)
+            // The picture shown, its path leaves the words above it.
+            let shown = DeskView.shotPaths(x.reply ?? "")
+            let words = d.folds["back:\(x.key)"]?.doc.text.string ?? ""
+            check("home_back_card_no_path_over_its_picture", !words.isEmpty && !shown.contains { words.contains(($0 as NSString).lastPathComponent) }, words)
         } else { check("home_back_card_picture", false, "no Back to you reply naming a picture on this Mac: \(hub.state?.deskSessions.filter { $0.group == "back" }.map { String(($0.reply ?? "").prefix(80)) } ?? [])") }
         // 14. A session asking, in its own chat: its question said once (its card), no "asked in its chat", no link to itself.
         if let x = hub.state?.deskSessions.first(where: { $0.group == "calls" && !$0.program }) {

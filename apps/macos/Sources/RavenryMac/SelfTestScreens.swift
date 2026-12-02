@@ -152,7 +152,11 @@ extension SelfTestBoard {
             if let f = x as? NSTextField, !f.isEditable, f.stringValue.count > 10, f.frame.width < 80,
                let one = f.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)), one.width > f.frame.width + 2,
                squeezedWords(f, lineHeight: one.height) {
-                out.append("\(f.stringValue.prefix(30)) (\(Int(f.frame.width)) pt)")
+                // Where its room went: the widths of what holds it, nearest first.
+                var up: [String] = []
+                var a = f.superview
+                while let v = a, up.count < 7 { up.append("\(type(of: v)) \(Int(v.frame.width))"); a = v.superview }
+                out.append("\(f.stringValue.prefix(30)) (\(Int(f.frame.width)) pt; in \(up.joined(separator: " < ")))")
             }
             for s in x.subviews { walk(s) }
         }

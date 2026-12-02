@@ -79,6 +79,9 @@ extension SelfTestBoard {
     /// tall as the next whatever its reply's length, two whole on screen with the third starting under them.
     func deskReplyLayout(_ d: DeskView, long: String) {
         size(1440, 900)
+        // The cards' own room: what earlier steps left said in place over them (a failure band, an answered line, the
+        // notices picture A) is not part of this measure.
+        Notices.shared.clear()
         d.select(session: nil)
         d.pinned = DeskReplyFixture.state(long: long)
         settle(0.6)

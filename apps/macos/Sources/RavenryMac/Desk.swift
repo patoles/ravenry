@@ -1227,6 +1227,13 @@ final class DeskView: Box {
         sidePages.addSubview(side.pages)
         nav.set(side.list)
         if let pid = scope { fetchProject() ; main.set(projectPage(st, pid)) } else { main.set(page == "pages" ? pagesList(st) : page == "activity" ? activityPage(st) : mainAll(st, ws, calls, ds)) }
+        buildTrace(st, ws)
+        // The panel beside it (a proof opened large, a session's panel) before the notices: a nudge or a failure on its
+        // note box or its buttons is said under them too, never lost or sent to the head.
+        detail?.removeFromSuperview()
+        detail = nil
+        detailW = 356
+        if detailShown, let d = detailView(st, calls) { detail = d; d.translatesAutoresizingMaskIntoConstraints = true; addSubview(d) }
         // The notices on its elements, under each in the flow; one with no element left, and the page's own, at its head
         // (Notices.swift).
         let orphans = placeNotices()
@@ -1239,11 +1246,6 @@ final class DeskView: Box {
                 b.widthAnchor.constraint(equalTo: main.stack.widthAnchor, constant: -(ins.left + ins.right)).isActive = true
             }
         }
-        buildTrace(st, ws)
-        detail?.removeFromSuperview()
-        detail = nil
-        detailW = 356
-        if detailShown, let d = detailView(st, calls) { detail = d; d.translatesAutoresizingMaskIntoConstraints = true; addSubview(d) }
         needsLayout = true
         layoutSubtreeIfNeeded()
         // A project just picked: its row in sight in the projects' list (the pages above it never move).
@@ -2382,8 +2384,12 @@ final class DeskView: Box {
     private func backCard(_ st: HubState, _ x: HubDeskSession) -> NSView {
         let key = "back:\(x.key)"
         var items: [NSView?] = [drafting(x)]
+        // The pictures its reply names, shown at its foot: their paths leave the words above (a line that only named
+        // one, "The screen: /.../calendar.png", goes whole). A program's card shows no pictures, so it keeps them.
+        let shots = x.program ? [] : DeskView.shotImages(x.reply ?? "")
         if let r = x.reply {
-            let fold = DeskFold(DocView(r, dir: NSHomeDirectory(), canTick: false, size: DeskView.previewSize, outline: false), cap: DeskView.previewCap, fill: "sheet")
+            let words = DeskView.withoutShots(r, shown: shots.map(\.path))
+            let fold = DeskFold(DocView(words, dir: NSHomeDirectory(), canTick: false, size: DeskView.previewSize, outline: false), cap: DeskView.previewCap, fill: "sheet")
             fold.setAccessibilityElement(true)
             fold.setAccessibilityRole(.staticText)
             fold.setAccessibilityLabel(fold.doc.text.string)
@@ -2400,7 +2406,7 @@ final class DeskView: Box {
             if busy.contains(key) { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
             // The pictures its reply names, small at the card's foot, each opening large (the sweep's notes, 2026-12-01: a
             // screenshot showed as its path).
-            items.append(DeskView.callFoot(x.reply.flatMap { shotsRow($0, key: key) }, footLink("readAll:\(x.key)", t("pdesk.readInChat")) { [weak self] in self?.log.append("read it all \(x.key)"); self?.openChat(x.key, lastReply: true) }))
+            items.append(DeskView.callFoot(shotsRow(shots, key: key), footLink("readAll:\(x.key)", t("pdesk.readInChat")) { [weak self] in self?.log.append("read it all \(x.key)"); self?.openChat(x.key, lastReply: true) }))
         }
         let head = CallHead(kind: "desk.backToYou", mark: "back", work: x.work.flatMap { st.work($0) }, alone: x.work == nil, at: x.since, project: x.projectName, title: x.title)
         return callShell(head, items, key: key) { [weak self] in self?.select(session: x.key) }
@@ -2418,11 +2424,36 @@ final class DeskView: Box {
         }
         return out
     }
-    private func shotsRow(_ text: String, key: String) -> NSView? {
-        let paths = DeskView.shotPaths(text)
-        guard !paths.isEmpty else { return nil }
-        let views: [NSView] = paths.enumerated().compactMap { n, p in
-            guard let img = NSImage(contentsOfFile: p) else { return nil }
+    /// The pictures a reply names that open on this Mac: the ones its card shows.
+    static func shotImages(_ text: String) -> [(path: String, image: NSImage)] {
+        shotPaths(text).compactMap { p in NSImage(contentsOfFile: p).map { (p, $0) } }
+    }
+    /// A reply's words without the paths of the pictures shown under them: each path goes (with the backticks round
+    /// it), and a line left with no words, or with only its label ("The screen:"), goes whole.
+    static func withoutShots(_ text: String, shown: [String]) -> String {
+        guard !shown.isEmpty, let re = try? NSRegularExpression(pattern: "`?((?:~|/)[^\\s`'\"()<>]+\\.(?:png|jpe?g|gif|webp|heic))`?", options: [.caseInsensitive]) else { return text }
+        let label = try? NSRegularExpression(pattern: "^[\\s>*_-]*(?:[^.!?:]{0,40}:)?[\\s.,;:*_-]*$", options: [.caseInsensitive])
+        var out: [String] = []
+        for line in text.components(separatedBy: "\n") {
+            let ns = line as NSString
+            var cut = line
+            for m in re.matches(in: line, range: NSRange(location: 0, length: ns.length)).reversed() {
+                let p = (ns.substring(with: m.range(at: 1)) as NSString).expandingTildeInPath
+                guard shown.contains(p) else { continue }
+                cut = (cut as NSString).replacingCharacters(in: m.range, with: "")
+            }
+            if cut == line { out.append(line); continue }
+            let left = cut.trimmingCharacters(in: .whitespaces)
+            let c = left as NSString
+            if left.isEmpty || label?.firstMatch(in: left, range: NSRange(location: 0, length: c.length)) != nil { continue }
+            out.append(cut.replacingOccurrences(of: "  ", with: " "))
+        }
+        return out.joined(separator: "\n")
+    }
+    private func shotsRow(_ shots: [(path: String, image: NSImage)], key: String) -> NSView? {
+        guard !shots.isEmpty else { return nil }
+        let views: [NSView] = shots.enumerated().map { n, s in
+            let (p, img) = s
             let iv = NSImageView(image: img)
             iv.imageScaling = .scaleProportionallyUpOrDown
             iv.wantsLayer = true
