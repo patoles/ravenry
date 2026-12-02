@@ -64,6 +64,7 @@ extension SelfTestBoard {
         check("desk_proof_opens_large", wait(4) { d.selectedProof != nil && d.buttons["notright:\(bid):1"] != nil && d.buttons["prove:\(bid):1"] != nil }, d.log.suffix(2).joined(separator: " | "))
         check("desk_proof_tests_before_after", findLabel(d) { $0 == "Before the change: 45 passed, 3 failed" } && findLabel(d) { $0 == "After it: 47 passed, 1 failed" })
         check("desk_proof_worker_says", findLabel(d) { $0 == t("desk.proofWorkerCaps").uppercased() } && findLabel(d) { $0 == t("desk.proofWorkerNone") })
+        wellSweep(d, "desk_proof")
         if let b = d.buttons["proofOutput"] { pressDesk(b) }
         check("desk_proof_whole_output", wait(5) { findLabel(d) { $0.contains("not ok 48 test_flat_water_drift") } }, d.log.suffix(2).joined(separator: " | "))
         settle(0.3)

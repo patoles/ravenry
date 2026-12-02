@@ -50,6 +50,7 @@ extension SelfTestBoard {
         check("desk_chat_no_output", !findLabel(c.view) { $0.contains("[main ") } && !c.items.contains { ($0["text"] as? String ?? "").contains("[main ") })
         deskShot("desk-12-chat-latest.png")
         deskChatFoot(d, chord, "desk")
+        if let p = chatPanel(d) { wellSweep(p, "desk_chat") }
 
         // A steps line opened: its one-line steps, and the way to Trace.
         let stepsId = id { $0["kind"] as? String == "steps" && ($0["agents"] as? NSNumber)?.intValue == 1 }
@@ -261,6 +262,54 @@ extension SelfTestBoard {
         deskShot("desk-12-chatfoot-\(name)-focused.png")
         window.makeFirstResponder(nil)
         settle(0.2)
+    }
+
+    /// Every box words are typed in under `root` is the Desk's one box (Well, 2026-12-01): its nearest box radius 12,
+    /// no ring, the window's fill, 46 high at least, a one-line field centred in it (an area's words at its top); given
+    /// the keyboard, lighter and no box over it ringed; after, its fill back. A secret's box is looked at only (leaving
+    /// it clears what was typed). The keyboard goes back where it was. A picture of the window with the first box lit:
+    /// well-<place>.png.
+    func wellSweep(_ root: NSView, _ place: String, min: Int = 1) {
+        window.contentView?.layoutSubtreeIfNeeded()
+        settle(0.2)
+        func fields(_ v: NSView) -> [NSTextField] {
+            if v.isHiddenOrHasHiddenAncestor || v.visibleRect.isEmpty { return [] }
+            if let f = v as? NSTextField, f.isEditable, f.isEnabled { return [f] }
+            return v.subviews.flatMap(fields)
+        }
+        let was = ((window.firstResponder as? NSTextView)?.delegate as? NSView) ?? (window.firstResponder as? NSView)
+        window.makeFirstResponder(nil)
+        settle(0.15)
+        let all = fields(root)
+        var bad: [String] = [], shot = false
+        for f in all {
+            let name = (f.placeholderString ?? f.accessibilityLabel() ?? "?").prefix(32)
+            var p = f.superview
+            while let s = p, !(s is Box) { p = s.superview }
+            guard let box = p as? Box else { bad.append("\(name): in no box"); continue }
+            let br = box.convert(box.bounds, to: nil), fr = f.convert(f.bounds, to: nil)
+            // An area (a page's several lines) starts its words at its top, 13 in, as the well does past one line.
+            let oneLine = fr.height < 30 && (box as? FieldBox)?.area != true
+            if box.radius != 12 || box.ring != nil || box.fill != "win" || br.height < 45.5 || (oneLine && abs(fr.midY - br.midY) > 1.5) {
+                bad.append("\(name): \(type(of: box)) radius \(box.radius) ring \(box.ring ?? "none") fill \(box.fill ?? "none") \(Int(br.width))x\(br.height) off-centre \(fr.midY - br.midY)")
+                continue
+            }
+            if box is SecretBox { continue }
+            window.makeFirstResponder(f)
+            settle(0.15)
+            var ringed: [String] = []
+            var v: NSView? = f
+            while let s = v, s !== root.superview { if let b = s as? Box, b.ring == "work" { ringed.append("\(type(of: b))") }; v = s.superview }
+            let lit = box.fill != "win"
+            if !shot { picture("well-\(place).png"); shot = true }
+            window.makeFirstResponder(nil)
+            settle(0.15)
+            if !ringed.isEmpty || !lit || f.focusRingType != .none || box.fill != "win" {
+                bad.append("\(name): focused ringed \(ringed) lit \(lit) focusRing \(f.focusRingType.rawValue) after \(box.fill ?? "none")")
+            }
+        }
+        if let w = was { window.makeFirstResponder(w); settle(0.1) }
+        check("well_\(place)", all.count >= min && bad.isEmpty, "\(all.count) boxes; " + bad.joined(separator: " | "))
     }
 
     /// From reel-maker's panel on Chat (it answers what it gets): the message at once, then the transcript's copy.

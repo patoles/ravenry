@@ -26,11 +26,13 @@ class Box: Flipped {
     /// field has the keyboard, from the moment it gets it (Tab, a click), not
     /// only once something is typed (.field:focus; A11Y-004). FocusRings.
     var ringsOnFocus = false { didSet { if ringsOnFocus, let w = window { FocusRings.watch(w) } } }
+    /// The Desk's one text box (Well): no ring, its fill lighter while the field in it has the keyboard. FocusRings.
+    var wellOnFocus = false { didSet { if wellOnFocus, let w = window { FocusRings.watch(w) } } }
     /// The ring and width before the keyboard came (put back when it goes).
     fileprivate var beforeFocus: (String?, CGFloat)?
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if ringsOnFocus, let w = window { FocusRings.watch(w) }
+        if ringsOnFocus || wellOnFocus, let w = window { FocusRings.watch(w) }
     }
 
     init(fill: String? = nil, ring: String? = nil, radius: CGFloat = 0) {
@@ -75,13 +77,16 @@ enum FocusRings {
         let id = ObjectIdentifier(w)
         var box: Box? = nil
         if let ed = w.firstResponder as? NSTextView, ed.isFieldEditor, var v = ed.delegate as? NSView {
-            while let s = v.superview { if let b = s as? Box, b.ringsOnFocus { box = b; break }; v = s }
+            while let s = v.superview { if let b = s as? Box, b.ringsOnFocus || b.wellOnFocus { box = b; break }; v = s }
         }
         if let old = lit[id], old !== box {
-            if let (r, wd) = old.beforeFocus, old.ring == "work" { old.ring = r; old.ringWidth = wd }
+            if old.wellOnFocus { old.fill = Well.fill }
+            else if let (r, wd) = old.beforeFocus, old.ring == "work" { old.ring = r; old.ringWidth = wd }
             old.beforeFocus = nil
             lit[id] = nil
         }
+        // A well: lighter while its field has the keyboard, never a ring.
+        if let b = box, b.wellOnFocus { lit[id] = b; b.fill = Well.lit(b); return }
         if let b = box {
             if lit[id] !== b { b.beforeFocus = (b.ring == "work" ? "sep" : b.ring, b.ring == "work" ? 1 : b.ringWidth); lit[id] = b }
             // A field given the keyboard again ends its editing first, which a box may answer by putting its ring back.
@@ -571,6 +576,38 @@ func spring() -> NSView {
 }
 
 /// A view inside a box with padding (a .sec, a .grp).
+/// The Desk's one text box, every box words are typed in (the cards' well, DeskSayBox; 2026-12-01): radius 12, the
+/// window's colour, lighter while it has the keyboard (the caret says where words go, no ring), 46 high on one line,
+/// its words centred, 14 in from its sides.
+enum Well {
+    static let radius: CGFloat = 12
+    static let height: CGFloat = 46
+    static let side: CGFloat = 14
+    static let fill = "win"
+    /// Its fill while it has the keyboard.
+    static func lit(_ v: NSView) -> String { v.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "input" : "card2" }
+}
+
+/// `content` (a field, or a field with what goes beside it) in the well: centred in it, 13 over and under it at least,
+/// the well growing with it (a field that wraps).
+func wellBox(_ content: NSView, minHeight: CGFloat = Well.height, trailing: CGFloat = Well.side) -> Box {
+    let b = Box(fill: Well.fill, radius: Well.radius)
+    b.wellOnFocus = true
+    b.translatesAutoresizingMaskIntoConstraints = false
+    content.translatesAutoresizingMaskIntoConstraints = false
+    b.addSubview(content)
+    let fit = b.heightAnchor.constraint(equalTo: content.heightAnchor, constant: 26)
+    fit.priority = .defaultHigh
+    NSLayoutConstraint.activate([
+        content.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: Well.side),
+        content.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -trailing),
+        content.centerYAnchor.constraint(equalTo: b.centerYAnchor),
+        content.topAnchor.constraint(greaterThanOrEqualTo: b.topAnchor, constant: 13),
+        b.heightAnchor.constraint(greaterThanOrEqualToConstant: minHeight), fit,
+    ])
+    return b
+}
+
 func boxed(_ content: NSView, fill: String?, ring: String? = nil, radius: CGFloat, insets: NSEdgeInsets) -> Box {
     let b = Box(fill: fill, ring: ring, radius: radius)
     b.translatesAutoresizingMaskIntoConstraints = false

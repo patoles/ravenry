@@ -426,6 +426,7 @@ extension SelfTestBoard {
         let setLines = ["The detector names all 12 test chords right", drafted[1], drafted[3], "Under 10 ms a strum on the Mac"]
         settle(0.3)
         deskShot("desk-6-done-when-edited.png")
+        wellSweep(d, "desk_done_when", min: 6)
         // Set these checks: posted with the edited lines and the outcome, "Setting the checks..." while it goes.
         let n0 = d.log.count
         if let b = d.buttons["make:\(chord)"] { window.contentView?.layoutSubtreeIfNeeded(); b.performClick(nil) }

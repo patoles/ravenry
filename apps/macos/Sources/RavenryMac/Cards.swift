@@ -201,8 +201,8 @@ final class SendField: Box, NSTextFieldDelegate {
     var allowEmpty = false
     init(_ placeholder: String, text: String, button: Bool = true) {
         go = RButton(t("checkpoint.send"), .icon, small: true, icon: "send")
-        super.init(fill: "input", ring: "sep", radius: 7)
-        ringsOnFocus = true
+        super.init(fill: Well.fill, radius: Well.radius)
+        wellOnFocus = true
         translatesAutoresizingMaskIntoConstraints = false
         field.stringValue = text
         field.isBordered = false
@@ -217,12 +217,12 @@ final class SendField: Box, NSTextFieldDelegate {
         field.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         go.refusesFirstResponder = true
         go.run = { [weak self] in self?.send() }
-        let s = hstack([field, button ? go : nil], spacing: 6, insets: NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 4))
+        let s = hstack([field, button ? go : nil], spacing: 6, insets: NSEdgeInsets(top: 4, left: Well.side, bottom: 4, right: button ? 7 : Well.side))
         s.alignment = .centerY
         s.translatesAutoresizingMaskIntoConstraints = false
         addSubview(s)
         NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: leadingAnchor), s.trailingAnchor.constraint(equalTo: trailingAnchor),
-                                     s.centerYAnchor.constraint(equalTo: centerYAnchor), heightAnchor.constraint(equalToConstant: 34)])
+                                     s.centerYAnchor.constraint(equalTo: centerYAnchor), heightAnchor.constraint(equalToConstant: Well.height)])
     }
     required init?(coder: NSCoder) { fatalError() }
     func send() {
@@ -230,8 +230,6 @@ final class SendField: Box, NSTextFieldDelegate {
         if v.isEmpty && !allowEmpty { if field.currentEditor() == nil { window?.makeFirstResponder(field) }; return }
         onSend?(v)
     }
-    func controlTextDidBeginEditing(_ n: Notification) { ring = "work"; ringWidth = 1.5 }
-    func controlTextDidEndEditing(_ n: Notification) { ring = "sep"; ringWidth = 1 }
     func controlTextDidChange(_ n: Notification) { onChange?(field.stringValue) }
     func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
         if sel == #selector(NSResponder.insertNewline(_:)) { send(); return true }
@@ -256,8 +254,8 @@ final class SecretBox: Box, NSTextFieldDelegate {
     init(_ placeholder: String, reveal: Bool) {
         self.reveal = reveal
         eye = RButton(reveal ? t("checkpoint.secretHide") : t("checkpoint.secretShow"), .icon, small: true, icon: reveal ? "eye-off" : "eye")
-        super.init(fill: "input", ring: "sep", radius: 7)
-        ringsOnFocus = true
+        super.init(fill: Well.fill, radius: Well.radius)
+        wellOnFocus = true
         translatesAutoresizingMaskIntoConstraints = false
         for f in [secure, shown] as [NSTextField] {
             f.isBordered = false
@@ -275,12 +273,12 @@ final class SecretBox: Box, NSTextFieldDelegate {
         shown.isHidden = !reveal
         eye.refusesFirstResponder = true
         eye.run = { [weak self] in self?.toggle() }
-        let s = hstack([secure, shown, count, eye], spacing: 6, insets: NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 4))
+        let s = hstack([secure, shown, count, eye], spacing: 6, insets: NSEdgeInsets(top: 0, left: Well.side, bottom: 0, right: 7))
         s.alignment = .centerY
         s.translatesAutoresizingMaskIntoConstraints = false
         addSubview(s)
         NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: leadingAnchor), s.trailingAnchor.constraint(equalTo: trailingAnchor),
-                                     s.centerYAnchor.constraint(equalTo: centerYAnchor), heightAnchor.constraint(equalToConstant: 36)])
+                                     s.centerYAnchor.constraint(equalTo: centerYAnchor), heightAnchor.constraint(equalToConstant: Well.height)])
     }
     required init?(coder: NSCoder) { fatalError() }
     var field: NSTextField { reveal ? shown : secure }
@@ -320,10 +318,8 @@ final class SecretBox: Box, NSTextFieldDelegate {
         eye.toolTip = reveal ? t("checkpoint.secretHide") : t("checkpoint.secretShow")
         eye.iconView?.name = reveal ? "eye-off" : "eye"
     }
-    func controlTextDidBeginEditing(_ n: Notification) { ring = "work"; ringWidth = 1.5 }
     /// Focus left the field (another part of the window, another app): what was typed goes.
     func controlTextDidEndEditing(_ n: Notification) {
-        ring = "sep"; ringWidth = 1
         if !swapping { clear() }
     }
     func controlTextDidChange(_ n: Notification) {

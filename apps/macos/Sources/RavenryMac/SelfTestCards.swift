@@ -44,6 +44,7 @@ extension SelfTestBoard {
                 picture("native-\(name)-\(Int(w))-\(dark ? "dark" : "light").png")
                 let sq = squeezed(window.contentView!)
                 check("\(name)_no_squeezed_text_\(Int(w))_\(dark ? "dark" : "light")", sq.isEmpty, sq.prefix(4).joined(separator: " | "))
+                if w == 1280 && dark { wellSweep(window.contentView!, name, min: 0) }
             }
         }
         NSApp.appearance = NSAppearance(named: .darkAqua)

@@ -816,12 +816,13 @@ final class PickerView: Box, BackLinked {
         circ.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([circ.leadingAnchor.constraint(equalTo: ring.leadingAnchor, constant: 2), circ.trailingAnchor.constraint(equalTo: ring.trailingAnchor, constant: -2),
                                      circ.topAnchor.constraint(equalTo: ring.topAnchor), circ.bottomAnchor.constraint(equalTo: ring.bottomAnchor)])
-        let fbox = Box(fill: "input", ring: "sep", radius: 7)
+        let fbox = Box(fill: Well.fill, radius: Well.radius)
+        fbox.wellOnFocus = true
         fbox.translatesAutoresizingMaskIntoConstraints = false
         extra.translatesAutoresizingMaskIntoConstraints = false
         fbox.addSubview(extra)
-        NSLayoutConstraint.activate([fbox.heightAnchor.constraint(equalToConstant: 32), extra.leadingAnchor.constraint(equalTo: fbox.leadingAnchor, constant: 10),
-                                     extra.trailingAnchor.constraint(equalTo: fbox.trailingAnchor, constant: -10), extra.centerYAnchor.constraint(equalTo: fbox.centerYAnchor)])
+        NSLayoutConstraint.activate([fbox.heightAnchor.constraint(equalToConstant: Well.height), extra.leadingAnchor.constraint(equalTo: fbox.leadingAnchor, constant: Well.side),
+                                     extra.trailingAnchor.constraint(equalTo: fbox.trailingAnchor, constant: -Well.side), extra.centerYAnchor.constraint(equalTo: fbox.centerYAnchor)])
         fbox.setContentHuggingPriority(.init(1), for: .horizontal)
         let none = RButton(t("pick.none"), .ghost, small: false) { [weak self] in self?.send(decline: true) }
         let send = RButton(t("pick.pickFirst"), .primary) { [weak self] in self?.send() }

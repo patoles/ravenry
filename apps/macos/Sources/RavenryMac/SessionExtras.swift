@@ -130,14 +130,15 @@ final class ReplyBox: Box, NSTextFieldDelegate {
         field.placeholderString = t("panel.replyPlaceholder", ["who": Assistants.short(session.assistant)])
         field.stringValue = ReplyBox.drafts[key] ?? ""
         field.font = Fonts.pt(12.5)
-        field.isBordered = true
-        field.bezelStyle = .roundedBezel
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
         field.usesSingleLineMode = false
         field.cell?.wraps = true
         field.cell?.isScrollable = false
         field.maximumNumberOfLines = 5
         field.lineBreakMode = .byWordWrapping
-        field.preferredMaxLayoutWidth = width - 28
+        field.preferredMaxLayoutWidth = width - 28 - 2 * Well.side
         field.delegate = self
         field.toolTip = t("panel.replyTip")
         field.setAccessibilityLabel(t("panel.reply"))
@@ -152,12 +153,13 @@ final class ReplyBox: Box, NSTextFieldDelegate {
         chips.spacing = 4
         err.preferredMaxLayoutWidth = width - 28
         let title = label(t("panel.reply"), Fonts.pt(12, Fonts.w650), "tx2")
-        let st = vstack([title, field, chips, err, hstack([attach, spring(), send], spacing: 6)], spacing: 8, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
+        let well = wellBox(field)
+        let st = vstack([title, well, chips, err, hstack([attach, spring(), send], spacing: 6)], spacing: 8, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
         addSubview(st)
         st.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([st.leadingAnchor.constraint(equalTo: leadingAnchor), st.trailingAnchor.constraint(equalTo: trailingAnchor),
                                      st.topAnchor.constraint(equalTo: topAnchor), st.bottomAnchor.constraint(equalTo: bottomAnchor),
-                                     field.widthAnchor.constraint(equalTo: st.widthAnchor, constant: -28)])
+                                     well.widthAnchor.constraint(equalTo: st.widthAnchor, constant: -28)])
         registerForDraggedTypes([.fileURL])
         identifier = NSUserInterfaceItemIdentifier("reply-box")
         ReplyBox.live[key] = self

@@ -411,12 +411,8 @@ class DeskField: NSTextField, NSTextFieldDelegate {
         }
         return false
     }
-    /// In its ringed box, as the board's fields are.
-    func boxedField() -> Box {
-        let b = boxed(self, fill: "input", ring: "sep", radius: 8, insets: NSEdgeInsets(top: 8, left: 11, bottom: 8, right: 11))
-        b.ringsOnFocus = true
-        return b
-    }
+    /// In the Desk's one box (Well): no ring, lighter while it has the keyboard.
+    func boxedField() -> Box { wellBox(self) }
 }
 
 /// A field whose words wrap at its width and grow it, line by line (a drafted check, an outcome): Return still
@@ -2839,8 +2835,7 @@ final class DeskView: Box {
         of.onChange = { [weak self] v in self?.outcomeDrafts[key] = v }
         of.onSubmit = { [weak self] _ in self?.wantFocus = "dcheck:\(key):0"; self?.signature = ""; self?.update(self?.current) }
         fields["outcome:\(key)"] = of
-        let obox = boxed(hstack([of, outcome == (d.outcome ?? "") && !outcome.isEmpty ? DK.srcTag(t("desk.draftedTag")) : nil], spacing: 8), fill: "input", ring: "sep", radius: 8, insets: NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 8))
-        obox.ringsOnFocus = true
+        let obox = wellBox(hstack([of, outcome == (d.outcome ?? "") && !outcome.isEmpty ? DK.srcTag(t("desk.draftedTag")) : nil], spacing: 8), trailing: 10)
         box.append(vstack([DK.caps(t("desk.outcomeCaps"), "tx3"), obox], spacing: 6))
         let n = lines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
         box.append(hstack([DK.caps(t("desk.doneWhen"), "tx3"), spring(), DK.small(t(n == 1 ? "desk.oneCheckFrozen" : "desk.nChecksFrozen", ["n": "\(n)"]), "tx3", 11.5)], spacing: 6))

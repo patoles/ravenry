@@ -462,13 +462,13 @@ final class DeskSayBox: Box {
     let send: DeskSendButton?
     init(field: DeskSayField, send: DeskSendButton?) {
         self.field = field; self.send = send
-        super.init(fill: "win", radius: 12)
+        super.init(fill: Well.fill, radius: Well.radius)
         translatesAutoresizingMaskIntoConstraints = false
         addSubview(field)
         var cs = [field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
                   field.topAnchor.constraint(equalTo: topAnchor, constant: 13),
                   field.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -13),
-                  heightAnchor.constraint(greaterThanOrEqualToConstant: 46)]
+                  heightAnchor.constraint(greaterThanOrEqualToConstant: Well.height)]
         if let s = send {
             addSubview(s)
             cs += [s.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7), s.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
@@ -481,7 +481,7 @@ final class DeskSayBox: Box {
     }
     required init?(coder: NSCoder) { fatalError() }
     private func focused(_ on: Bool) {
-        fill = on ? (DeskMarks.isDark(self) ? "input" : "card2") : "win"
+        fill = on ? Well.lit(self) : Well.fill
         send?.focused = on
     }
     /// A press on the well's padding gives its field the keyboard.
@@ -573,17 +573,17 @@ final class DeskSteerBox: Box {
     let steer: DeskSteerButton
     init(field: DeskSayField, steer: DeskSteerButton) {
         self.field = field; self.steer = steer
-        super.init(fill: "win", radius: 12)
+        super.init(fill: Well.fill, radius: Well.radius)
         translatesAutoresizingMaskIntoConstraints = false
         addSubview(field)
         addSubview(steer)
         NSLayoutConstraint.activate([field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
                                      field.topAnchor.constraint(equalTo: topAnchor, constant: 13),
                                      field.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -13),
-                                     heightAnchor.constraint(greaterThanOrEqualToConstant: 46),
+                                     heightAnchor.constraint(greaterThanOrEqualToConstant: Well.height),
                                      steer.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6), steer.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
                                      field.trailingAnchor.constraint(equalTo: steer.leadingAnchor, constant: -8)])
-        field.focusChanged = { [weak self] on in self?.fill = on ? (DeskMarks.isDark(self!) ? "input" : "card2") : "win" }
+        field.focusChanged = { [weak self] on in guard let self else { return }; self.fill = on ? Well.lit(self) : Well.fill }
     }
     required init?(coder: NSCoder) { fatalError() }
     override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(field) }

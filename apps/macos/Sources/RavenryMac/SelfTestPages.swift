@@ -177,6 +177,7 @@ extension SelfTestBoard {
         check("idea_drawn", wait(3) { self.shows(pg, "A tide pool you look after") } && shows(pg, "Spark") && shows(pg, "A small screen of rock pool") && shows(pg, "Would this work as a phone widget?") && shows(pg, "It stays calm because nothing is urgent."), texts(pg).prefix(8).joined(separator: " | "))
         check("idea_who_and_when", texts(pg).contains { $0.hasPrefix("You, today, ") } && texts(pg).contains { $0.hasPrefix("Claude, today, ") }, texts(pg).filter { $0.contains("today") }.joined(separator: ","))
         pictures("idea")
+        wellSweep(pg, "idea")
         let L = board.log.count
         pg.buttons["send"]?.performClick(nil)
         check("idea_send_needs_words", toasts(since: L).last == t("idea.typeReply"))

@@ -103,8 +103,7 @@ final class DeskTalkPage: Box {
         field.font = Fonts.pt(14)
         field.onSubmit = { [weak self] v in self?.send(v) }
         field.setAccessibilityLabel(t("talk.placeholder"))
-        let fieldBox = boxed(field, fill: "input", ring: "sep", radius: 10, insets: NSEdgeInsets(top: 11, left: 12, bottom: 22, right: 12))
-        fieldBox.ringsOnFocus = true
+        let fieldBox = wellBox(field)
         let note = label(t("talk.workKeepsRunning"), Fonts.pt(12.5), "tx3")
         note.setContentCompressionResistancePriority(.init(200), for: .horizontal)
         let foot = hstack([mic(), note, spring(), sendSlot], spacing: 12)
@@ -516,8 +515,7 @@ final class DeskTalkPage: Box {
             f.font = Fonts.pt(14)
             f.onSubmit = { [weak self] s in self?.itemAct(id, "edit", text: s) }
             editField = f
-            let box = boxed(f, fill: "input", ring: "sep", radius: 8, insets: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10))
-            box.ringsOnFocus = true
+            let box = wellBox(f)
             let save = DK.button(t("talk.save"), .primary, big: false) { [weak self, weak f] in self?.itemAct(id, "edit", text: f?.stringValue ?? "") }
             let cancel = DK.button(t("talk.cancel"), .normal, big: false) { [weak self] in self?.editing = nil; self?.rebuild() }
             buttons["editSave:\(id)"] = save

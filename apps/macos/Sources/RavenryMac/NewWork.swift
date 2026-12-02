@@ -83,7 +83,7 @@ final class NewWorkSheet: Box {
     private func draw() {
         buttons = [:]
         var rows: [NSView] = [vstack([label(t("newWork.head"), Fonts.pt(24, .bold)),
-                                      { let b = boxed(sentence, fill: "input", ring: "work", radius: 12, insets: NSEdgeInsets(top: 14, left: 16, bottom: 22, right: 16)); b.ringWidth = 1.5; return b }()], spacing: 10),
+                                      wellBox(sentence)], spacing: 10),
                               hstack([fixedLabel(t("newWork.project"), Fonts.pt(13.5), "tx2"), projects, spring()], spacing: 10)]
         sentence.isEditable = phase == "write"
         projects.isEnabled = phase == "write"

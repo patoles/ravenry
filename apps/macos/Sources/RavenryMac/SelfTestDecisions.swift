@@ -78,6 +78,7 @@ extension SelfTestBoard {
         check("dec_toast_show_lights_it", !liveId.isEmpty && pg.lit == liveId && board.root.middle === pg, board.log.suffix(3).joined(separator: ","))
         check("dec_live_card", wait(5) { pg.undos[liveId] != nil && self.shows(pg.cards[liveId] ?? pg, t("dec.justNow")) && pg.cards[liveId]?.ring == "work" }, texts(pg.cards[liveId] ?? pg).joined(separator: " | "))
         picture("native-decisions-live-1280-dark.png")
+        wellSweep(pg, "decisions")
         n = board.log.count
         var s = board.hub.sent.count
         pg.undos[liveId]?.performClick(nil)

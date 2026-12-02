@@ -30,6 +30,7 @@ extension SelfTestBoard {
         check("talk_opens_from_row", wait(3) { d.talkShown && !page.isHidden && d.main.isHidden && !d.nav.isHidden } && page.frame.minX >= d.nav.frame.maxX && d.rows["desk"]?.fill != "card" && d.rows["talk"]?.fill == "card" && findLabel(d.top) { $0 == t("nav.talk") },
               "shown \(d.talkShown) page \(page.frame) nav \(d.nav.frame)")
         check("talk_empty_state", findLabel(page) { $0 == t("talk.emptyIntro") } && page.buttons["end"] == nil && page.buttons["send"] != nil)
+        wellSweep(page, "talk")
 
         // The first message: a reply from Opus 5.5, its Decided item.
         let says = ["Next is checker step 6, Accept merges the proven commit. What should it do when main has changes in the way?",

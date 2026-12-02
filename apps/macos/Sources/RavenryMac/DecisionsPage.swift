@@ -114,7 +114,6 @@ final class DecisionsPage: FormPage {
         let search = field("search", t("dec.search"), icon: "search")
         if first {
             // .dsearch: 330 wide, narrower when the row is short of room.
-            search.ringOnFocus = false
             search.onChange = { [weak self] in self?.searchTyped() }
             let w = search.widthAnchor.constraint(equalToConstant: 330)
             w.priority = .init(200)

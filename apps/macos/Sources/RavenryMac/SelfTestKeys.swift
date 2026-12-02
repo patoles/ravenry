@@ -133,7 +133,7 @@ extension SelfTestBoard {
                 settle(0.05)
                 var lit = f.focusRingType != .none
                 var p = f.superview
-                while let s = p, !lit { if let b = s as? Box, b.ring == "work" { lit = true }; p = s.superview }
+                while let s = p, !lit { if let b = s as? Box, b.ring == "work" || ((b.wellOnFocus || b is DeskSayBox || b is DeskSteerBox) && b.fill != Well.fill) { lit = true }; p = s.superview }
                 if !lit { bad.append(name(f)) }
                 return
             }

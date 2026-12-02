@@ -170,15 +170,13 @@ final class FieldBox: Box, NSTextFieldDelegate {
     let field: NSTextField
     let area: Bool
     var onChange: (() -> Void)?
-    /// Its ring turns --work while it has the keyboard (.field:focus); off for .dsearch.
-    var ringOnFocus = true { didSet { ringsOnFocus = ringOnFocus } }
     /// `icon`: drawn before the words, in tx3 (.dsearch's search glass).
     init(_ placeholder: String, area: Bool, height: CGFloat? = nil, icon: String? = nil) {
         self.area = area
         let f = area ? UndoField(wrappingLabelWithString: "") : UndoField(string: "")
         field = f
-        super.init(fill: "input", ring: "sep", radius: 7)
-        ringsOnFocus = true
+        super.init(fill: Well.fill, radius: Well.radius)
+        wellOnFocus = true
         translatesAutoresizingMaskIntoConstraints = false
         field.isEditable = true
         field.isSelectable = true
@@ -195,29 +193,28 @@ final class FieldBox: Box, NSTextFieldDelegate {
         if area { field.cell?.wraps = true; field.cell?.isScrollable = false; field.usesSingleLineMode = false }
         else { field.cell?.wraps = false; field.cell?.isScrollable = true; field.usesSingleLineMode = true }
         addSubview(field)
-        var lead: CGFloat = 10
+        var lead = Well.side
         if let name = icon {
             let ic = Icon(name, "tx3", size: 14)
             ic.translatesAutoresizingMaskIntoConstraints = false
             addSubview(ic)
-            NSLayoutConstraint.activate([ic.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10), ic.centerYAnchor.constraint(equalTo: centerYAnchor)])
-            lead = 32
+            NSLayoutConstraint.activate([ic.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Well.side), ic.centerYAnchor.constraint(equalTo: centerYAnchor)])
+            lead = Well.side + 22
         }
-        let h = height ?? (area ? 90 : 32)
+        // The well's height (46) on one line; an area as tall as it asks, never less.
+        let h = max(Well.height, height ?? (area ? 90 : Well.height))
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: h),
             field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: lead),
-            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            area ? field.topAnchor.constraint(equalTo: topAnchor, constant: 8) : field.centerYAnchor.constraint(equalTo: centerYAnchor),
-            area ? field.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -8) : field.heightAnchor.constraint(greaterThanOrEqualToConstant: 18),
+            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Well.side),
+            area ? field.topAnchor.constraint(equalTo: topAnchor, constant: 13) : field.centerYAnchor.constraint(equalTo: centerYAnchor),
+            area ? field.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -13) : field.heightAnchor.constraint(greaterThanOrEqualToConstant: 18),
         ])
         field.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         setContentHuggingPriority(.init(1), for: .horizontal)
     }
     required init?(coder: NSCoder) { fatalError() }
     var text: String { get { field.stringValue } set { field.stringValue = newValue } }
-    func controlTextDidBeginEditing(_ n: Notification) { if ringOnFocus { ring = "work"; ringWidth = 1.5 } }
-    func controlTextDidEndEditing(_ n: Notification) { ring = "sep"; ringWidth = 1 }
     func controlTextDidChange(_ n: Notification) { onChange?() }
     /// Return in an area is a new line (a textarea's); in a field, what Send does.
     var onReturn: (() -> Void)?
