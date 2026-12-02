@@ -1,14 +1,21 @@
 // A session's chat on the Desk (DESK-010, the desk8 picture 1, its layout
 // the desk7 picture A): the Chat tab of a session's panel. What the person
 // and the session said to each other, read from its transcript by the hub
-// in pages (GET /api/desk/chat, hub/server/chat.mjs), never a command's
-// output or a file's contents.
+// in pages (GET /api/desk/chat, hub/server/chat.mjs), never a tool's
+// output or a file's contents (the person's own commands' output aside).
 //
 // - The person's messages on the right, in their "you" tint, at most 80% of
 //   the chat's width, their pasted screenshots small inside (a press shows
 //   one larger, over the Desk); a card answered (a pick, an ask, the
 //   done-when ask) on their side too, labelled, the pick's chosen picture
 //   ringed, the answer large, their note under it; a secret only as given.
+// - A command the person ran ("! npm test", "/compact"): their bubble in
+//   monospace, and under it what it gave back (the hub's `run`): running
+//   with the live dot and for how long from Send on, then ok (or "ok, no
+//   output"), failed (its exit code when known), a slash command's
+//   "/compact ran"; its first 8 lines, its errors in the failure colour,
+//   "Show all N lines" opening the rest in place. Read again every 2 s
+//   while one runs. A turn the person stopped (Esc, Stop): a quiet line.
 // - The session's replies on the left in a raised grey, nearly the whole
 //   width, as Markdown (DocView).
 // - The work between two things said, outside the bubbles: one quiet line
@@ -43,6 +50,13 @@ final class DeskChat: NSObject {
     private(set) var pending: [(text: String, at: Date, files: [[String: Any]])] = []
     /// The steps lines opened, by item id.
     private(set) var openSteps: Set<String> = []
+    /// The commands' outputs opened whole (Show all), by item id.
+    private(set) var openRuns: Set<String> = []
+    /// For the self-test: each command's block and its Show all, by item id.
+    private(set) var runBlocks: [String: Box] = [:]
+    private(set) var runMore: [String: RButton] = [:]
+    /// The running commands' state words, with when each began: their time kept current while they run.
+    private var runningWords: [(NSTextField, Date)] = []
     let view = DeskChatView()
     /// The chat's width in the panel (its rows'): the panel's 560 less its padding and the scroller's room.
     var width: CGFloat = 512
@@ -217,9 +231,10 @@ final class DeskChat: NSObject {
 
     private func dropPending() {
         pending.removeAll { p in
-            // The transcript's own copy: the same words, said since a minute before it was sent; or sent long ago.
+            // The transcript's own copy: the same words (DeskChat.sameWords: a command's "!" with one space after it,
+            // its dashes and quotes plain), said since a minute before it was sent; or sent long ago.
             if Date().timeIntervalSince(p.at) > 600 { return true }
-            return items.contains { ($0["kind"] as? String) == "you" && (($0["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == p.text
+            return items.contains { ($0["kind"] as? String) == "you" && DeskChat.sameWords(($0["text"] as? String) ?? "") == DeskChat.sameWords(p.text)
                 && (p.files.isEmpty || (($0["files"] as? [Any])?.count ?? 0) + (($0["images"] as? [Any])?.count ?? 0) >= p.files.count)
                 && (When.date($0["at"] as? String).map { $0.timeIntervalSince(p.at) > -60 } ?? false) }
         }
@@ -227,11 +242,17 @@ final class DeskChat: NSObject {
 
     // MARK: live
 
+    /// His own command on its way or still running: read again every 2 s until what it gave back comes.
+    private var commandRunning: Bool {
+        pending.contains { DeskChat.command($0.text) != nil } || items.contains { ($0["run"] as? [String: Any])?["state"] as? String == "running" }
+    }
+    private var wasRunning = false
+
     private func retime() {
         timer?.invalidate()
         timer = nil
-        guard active, working else { return }
-        let tm = Timer(timeInterval: 4, repeats: true) { [weak self] _ in self?.refresh() }
+        guard active, working || commandRunning else { return }
+        let tm = Timer(timeInterval: commandRunning ? 2 : 4, repeats: true) { [weak self] _ in self?.tickRunning(); self?.refresh() }
         RunLoop.main.add(tm, forMode: .common)
         timer = tm
     }
@@ -276,6 +297,7 @@ final class DeskChat: NSObject {
             for id in order where id.contains("@") || id.hasPrefix("pending#") { if let r = box(of: id), r.maxY > top { anchor = (id, r.minY - top); break } }
         }
         rows = [:]; order = []; bubbles = [:]; stepLines = [:]; traceLinks = [:]; thumbs = [:]; recLines = [:]; earlierLink = nil
+        runBlocks = [:]; runMore = [:]; runningWords = []
         var views: [NSView] = []
         func add(_ id: String, _ v: NSView) { rows[id] = v; order.append(id); views.append(v) }
         if let e = error, !loaded {
@@ -304,6 +326,7 @@ final class DeskChat: NSObject {
                 case "reply": add(id, replyRow(id, it))
                 case "steps": add(id, stepsRow(id, it))
                 case "earlier": add(id, earlierRow(it))
+                case "stopped": add(id, stoppedRow(it))
                 case "live": continue
                 default: continue
                 }
@@ -325,6 +348,41 @@ final class DeskChat: NSObject {
             view.scrollTo(r.minY - off)
         }
         view.setAccessibilityLabel(t("desk.chatA11y"))
+        if commandRunning != wasRunning { wasRunning = commandRunning; retime() }
+    }
+
+    /// The running commands' "running, 40 s", kept current.
+    private func tickRunning() {
+        for (l, at) in runningWords {
+            let s = Int(When.now().timeIntervalSince(at))
+            let w = s >= 5 ? t("desk.chatRunRunningFor", ["time": DeskChat.runFor(s)]) : t("desk.chatRunRunning")
+            if l.stringValue != w { l.stringValue = w }
+        }
+    }
+
+    /// His own command ("! npm test" runs in its shell, "/compact" in Claude Code): "shell", "slash", or nil for words.
+    static func command(_ text: String) -> String? {
+        let w = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if w.hasPrefix("!"), w.dropFirst().contains(where: { !$0.isWhitespace }) { return "shell" }
+        if w.hasPrefix("/"), let c = w.dropFirst().first, !c.isWhitespace, c != "/" { return "slash" }
+        return nil
+    }
+
+    /// His words as sent and as the transcript keeps them, told the same: spaces and line breaks as one space, dashes and
+    /// quotes plain (a command is typed plain, the hub's plainCommand), "!" with one space after it.
+    static func sameWords(_ s: String) -> String {
+        var t = s.replacingOccurrences(of: "\u{2014}", with: "--").replacingOccurrences(of: "\u{2013}", with: "-")
+        for q in ["\u{201C}", "\u{201D}", "\u{201E}", "\u{00AB}", "\u{00BB}"] { t = t.replacingOccurrences(of: q, with: "\"") }
+        for q in ["\u{2018}", "\u{2019}", "\u{201A}"] { t = t.replacingOccurrences(of: q, with: "'") }
+        t = t.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+        if t.hasPrefix("!") { t = "! " + t.dropFirst().trimmingCharacters(in: .whitespaces) }
+        return t
+    }
+
+    /// How long a command has run: "40 s", "3 min", "1 h 5 min".
+    static func runFor(_ s: Int) -> String {
+        let m = s / 60, h = m / 60
+        return s < 60 ? "\(s) s" : m < 60 ? "\(m) min" : "\(h) h" + (m % 60 > 0 ? " \(m % 60) min" : "")
     }
 
     private func applyFirstScroll() {
@@ -462,14 +520,99 @@ final class DeskChat: NSObject {
             name.widthAnchor.constraint(lessThanOrEqualToConstant: youMax - 110).isActive = true
             inside.append(hstack([DeskMark("doc", "tx2", size: 14), name, size.map { DK.small($0, "tx3", 11.5) }], spacing: 6))
         }
-        if !text.isEmpty { inside.append(para(text, "tx", 13.5, maxW: youMax - 26)) }
+        // His own command, monospace as he typed it; on its way (pending) it runs from Send on.
+        let pend = id.hasPrefix("pending#")
+        let cmd = it["shell"] as? Bool == true ? "shell" : it["slash"] as? Bool == true ? "slash" : pend ? DeskChat.command(text) : nil
+        let run = it["run"] as? [String: Any] ?? (pend && cmd != nil ? ["state": "running"] : nil)
+        if !text.isEmpty {
+            let w = para(cmd == "shell" && pend ? "! " + text.dropFirst().trimmingCharacters(in: .whitespaces) : text, "tx", 13.5, maxW: youMax - 26)
+            if cmd != nil { w.font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular) }
+            inside.append(w)
+        }
         let b = bubble(DeskChat.loose(inside, spacing: 7), his: true)
         b.setContentHuggingPriority(.required, for: .horizontal)
         b.widthAnchor.constraint(lessThanOrEqualToConstant: youMax).isActive = true
         b.setAccessibilityElement(true)
         b.setAccessibilityLabel("\(t("desk.chatYou")): \(text.isEmpty ? (pics.first?["shot"] as? Bool == true ? t("desk.chatScreenshot") : files.compactMap { $0["name"] as? String }.joined(separator: ", ")) : text)")
         bubbles[id] = b
-        return vstack([head(his: true, at: it["at"] as? String), hstack([spring(), b], spacing: 0)], spacing: 4)
+        let under = cmd != nil && run != nil ? hstack([spring(), runRow(id, it, run!, slash: cmd == "slash", text: text)], spacing: 0) : nil
+        return vstack([head(his: true, at: it["at"] as? String), hstack([spring(), b], spacing: 0), under], spacing: 4)
+    }
+
+    /// The lines a command's output shows folded, before Show all.
+    static let runLines = 8
+
+    /// What his own command gave back, under his "! command" or "/command" (2026-12-01: "Sending a ! has no feedback in
+    /// the new chat"): one compact monospace block, its state first (running with the live dot and for how long, ok,
+    /// "ok, no output", failed with its exit code when known; a slash command's "/compact ran"), then its first lines,
+    /// its errors in the failure colour, "Show all N lines" opening the rest in place.
+    private func runRow(_ id: String, _ it: [String: Any], _ run: [String: Any], slash: Bool, text: String) -> NSView {
+        let state = run["state"] as? String ?? "ok"
+        let name = slash ? String(text.split(separator: " ").first ?? "") : ""
+        let split = { (s: String?, err: Bool) -> [(String, Bool)] in (s ?? "").isEmpty ? [] : s!.components(separatedBy: "\n").map { ($0, err) } }
+        let lines = split(run["out"] as? String, false) + split(run["err"] as? String, true)
+        let n = (run["lines"] as? NSNumber)?.intValue ?? lines.count
+        let word: String, color: String, mark: NSView
+        switch state {
+        case "running":
+            let since = When.date(it["at"] as? String) ?? When.now()
+            let s = Int(When.now().timeIntervalSince(since))
+            word = slash ? t("desk.chatSlashRunning", ["name": name]) : s >= 5 ? t("desk.chatRunRunningFor", ["time": DeskChat.runFor(s)]) : t("desk.chatRunRunning")
+            color = "work"; mark = DK.live(6)
+        case "failed":
+            let code = (run["code"] as? NSNumber)?.intValue
+            word = slash ? t("desk.chatSlashFailed", ["name": name]) : code.map { t("desk.chatRunFailedCode", ["code": "\($0)"]) } ?? t("desk.chatRunFailed")
+            color = "bad"; mark = Icon("close", "bad", size: 10)
+        default:
+            word = slash ? t("desk.chatSlashRan", ["name": name]) : n > 0 ? t("desk.chatRunOk") : t("desk.chatRunOkEmpty")
+            color = "ok"; mark = fixedLabel("\u{2713}", NSFont.monospacedSystemFont(ofSize: 12, weight: .bold), "ok")
+        }
+        let maxW = youMax - 22
+        let headL = fixedLabel(word, NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold), color)
+        if state == "running", !slash { runningWords.append((headL, When.date(it["at"] as? String) ?? When.now())) }
+        var rows: [NSView?] = [hstack([mark, headL], spacing: 6)]
+        let open = openRuns.contains(id)
+        let shown = open ? lines : Array(lines.prefix(DeskChat.runLines))
+        if !shown.isEmpty {
+            let mono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+            let ps = NSMutableParagraphStyle(); ps.lineSpacing = 2; ps.lineBreakMode = .byCharWrapping
+            let s = NSMutableAttributedString()
+            for (k, l) in shown.enumerated() {
+                s.append(NSAttributedString(string: (k > 0 ? "\n" : "") + l.0, attributes: [.font: mono, .foregroundColor: Design.color(l.1 ? "bad" : "tx"), .paragraphStyle: ps]))
+            }
+            let body = para(" ", "tx", 12, maxW: maxW)
+            body.attributedStringValue = s
+            body.lineBreakMode = .byCharWrapping
+            rows.append(body)
+        }
+        if open, run["cut"] as? Bool == true { rows.append(DK.small(t("desk.chatRunCut"), "tx3", 11.5)) }
+        if lines.count > DeskChat.runLines {
+            let more = RButton(open ? t("desk.chatRunShowLess") : t("desk.chatRunShowAll", ["n": "\(max(n, lines.count))"]), .link) { [weak self] in self?.toggleRun(id) }.sizedText(12)
+            runMore[id] = more
+            rows.append(more)
+        }
+        let b = boxed(DeskChat.loose(rows, spacing: 5), fill: "card", ring: "sep", radius: 10, insets: NSEdgeInsets(top: 7, left: 10, bottom: 8, right: 10))
+        b.setContentHuggingPriority(.required, for: .horizontal)
+        b.widthAnchor.constraint(lessThanOrEqualToConstant: youMax).isActive = true
+        b.setAccessibilityElement(true)
+        b.setAccessibilityLabel(t("desk.chatRunA11y", ["cmd": text, "state": word]))
+        runBlocks[id] = b
+        return b
+    }
+
+    func toggleRun(_ id: String) {
+        if openRuns.contains(id) { openRuns.remove(id) } else { openRuns.insert(id) }
+        log.append("run \(openRuns.contains(id) ? "open" : "folded") \(id)")
+        render(force: true)
+    }
+
+    /// A turn the person stopped (Esc in its terminal, Stop here): one quiet line, after what it did.
+    private func stoppedRow(_ it: [String: Any]) -> NSView {
+        let time = When.date(it["at"] as? String).map { DeskChat.clock($0) }
+        let r = hstack([Icon("close", "tx3", size: 9), DK.small(t("desk.chatStopped"), "tx3", 12), time.map { DK.small($0, "tx3", 12) }, spring()], spacing: 5)
+        r.setAccessibilityElement(true)
+        r.setAccessibilityLabel(t("desk.chatStopped"))
+        return r
     }
 
     /// The recommended lines of the answered cards shown, by item, for the self-test.

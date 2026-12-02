@@ -572,7 +572,10 @@ const HOME = SCREEN === 'home' || SCREEN === 'nowline';
 // --screen paste (SelfTestPaste.swift): the same board, pictures pasted, dropped and chosen in reel-maker's chat box and
 // pasted into a terminal pane; reel-maker answers what it gets, as on --screen desk.
 const PASTE = SCREEN === 'paste';
-const DESK = SCREEN === 'desk' || HOME || PASTE;
+// --screen bang (SelfTestBang.swift): the same board, "! command"s and a "/compact" sent from reel-maker's chat; reel-maker
+// writes each into its transcript as Claude Code does, then what it printed (desk-fixture.mjs deskReact).
+const BANG = SCREEN === 'bang';
+const DESK = SCREEN === 'desk' || HOME || PASTE || BANG;
 if (HOME) { fs.mkdirSync(env.RAVENRY_DESKTOP_DATA, { recursive: true }); fs.writeFileSync(path.join(env.RAVENRY_DESKTOP_DATA, 'settings.json'), JSON.stringify({ version: 1, openOn: 'desk' })); }
 // Beside them, quiet projects (no work, no call): 32 projects in all, as a real hub holds.
 // And the person's ordinary sessions, of no piece of work, one in each state (DESK_SESSIONS).
@@ -738,8 +741,8 @@ if (SCREEN === 'plan' || SCREEN === 'review' || SCREEN === 'controls' || SCREEN 
 if (SESSIONS_SCREEN || !SCREEN) { const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); fs.writeFileSync(hub.fake, JSON.stringify({ ...f, closeSurfaces: true, newSurfaces: true, ...(SESSIONS_SCREEN ? { focusLog: true } : {}) })); }
 // --screen desk: the sessions the Desk types into play Claude's prompt box (a draft typed in letter-press's),
 // site-builder's tab its permission dialog, and the ones asked answer with a turn of their own (desk-fixture.mjs).
-const DESK_SF = SCREEN === 'desk' || PASTE ? deskPrompts(hub) : null;
-const deskReactStop = SCREEN === 'desk' || PASTE ? deskReact(hub) : null;
+const DESK_SF = SCREEN === 'desk' || PASTE || BANG ? deskPrompts(hub) : null;
+const deskReactStop = SCREEN === 'desk' || PASTE || BANG ? deskReact(hub) : null;
 // --screen sessions: a project with a brief and no earlier conversation (the project page's New session here and Open brief).
 if (SESSIONS_SCREEN) { fs.mkdirSync(path.join(hub.root, 'old-notes'), { recursive: true }); fs.writeFileSync(path.join(hub.root, 'old-notes', 'BRIEF.md'), '# Old notes\n\nGoal: Keep the notes from before the app.\n'); }
 // --screen sessions: what the app asks the driver for (<result>.do-N, answered in <result>.done-N):
@@ -1277,7 +1280,7 @@ try { fs.writeFileSync(path.join(tmp, 'hub.log'), hub.log()); } catch { /* none 
 if (SCREEN === 'pickzoom' || SCREEN === 'pickbig') { try { PZ.seen = fs.readFileSync(PZ.out, 'utf8').trim(); } catch { PZ.seen = ''; } }
 if (SCREEN === 'pickvideo') { for (let i = 0; i < 30 && !/EXIT/.test((() => { try { return fs.readFileSync(PV.out, 'utf8'); } catch { return ''; } })()); i++) await sleep(100); try { PV.seen = fs.readFileSync(PV.out, 'utf8').trim(); } catch { PV.seen = ''; } }
 if (SCREEN === 'cards') for (const a of Object.values(AGENTS).flat()) { try { a.seen = fs.readFileSync(a.out, 'utf8').trim(); } catch { a.seen = ''; } }
-const deskAgent = DESK && !HOME && !PASTE ? deskAgentResult(DESK_R) : null;
+const deskAgent = DESK && !HOME && !PASTE && !BANG ? deskAgentResult(DESK_R) : null;
 const deskSent = DESK && !HOME ? deskTyped(hub, DESK_SF) : null;
 // The line Give it a done-when types into a session (hub/server/checkdrafts.mjs ASK_LINE).
 const DESK_ASK = /^Draft a done-when for your current work: the outcome in one sentence, and 3 to 6 checks .* ravenry checks --outcome /;
@@ -1304,7 +1307,14 @@ if (PASTE) {
     { name: 'paste_hub_saved_each_file', ok: paths.length === 4 && paths.every((p) => real(p).startsWith(real(inbox)) && fs.statSync(p).size > 0) && fs.readFileSync(paths[0]).subarray(1, 4).toString() === 'PNG' && /harbour first/.test(fs.readFileSync(paths[3], 'utf8')), detail: JSON.stringify(paths.map((p) => { try { return [path.basename(p), fs.statSync(p).size]; } catch { return [p, 'gone']; } })) },
   ]) { r.checks.push(c); if (!c.ok) r.failed++; }
 }
-if (DESK && !HOME && !PASTE) {
+// --screen bang: each command reached reel-maker's prompt as Claude Code's bash mode takes it (the "!" typed, then the
+// command), the slash command as typed.
+if (BANG) {
+  const got = deskSent['reel-maker']?.sent || [];
+  const c = { name: 'bang_commands_reached_reel_maker', ok: JSON.stringify(got) === JSON.stringify(['!echo hi', '!ls /nowhere', '!seq 1 30', '/compact']), detail: JSON.stringify(got) };
+  r.checks.push(c); if (!c.ok) r.failed++;
+}
+if (DESK && !HOME && !PASTE && !BANG) {
   for (const c of [
     { name: 'desk_pane_session_on_board', ok: !!DESK_R.seen, detail: DESK_R.pane },
     // New work starts in its own worktree (docs/CHECKER.md section 7): a new session there, its words its plan's.

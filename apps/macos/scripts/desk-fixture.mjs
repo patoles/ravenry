@@ -238,6 +238,8 @@ export function deskReact(hub) {
       const ev = path.join(hub.home, '.ravenry', 'events', p.sid + '.jsonl');
       const line = (event, extra = {}) => JSON.stringify({ at: at(), event, session_id: p.sid, cwd, transcript_path: tr, workspace_id: ws, surface_id: id, ...extra }) + '\n';
       const rec = (type, extra) => JSON.stringify({ type, cwd, sessionId: p.sid, timestamp: at(), ...extra }) + '\n';
+      // A "! command" (Claude Code's bash mode) or a slash command: written as Claude Code writes them, no turn.
+      if (deskCommand(tr, rec, text)) continue;
       fs.appendFileSync(tr, rec('user', { message: { role: 'user', content: text } }));
       fs.appendFileSync(ev, line('UserPromptSubmit'));
       setTimeout(() => {
@@ -247,6 +249,35 @@ export function deskReact(hub) {
     }
   }, 250);
   return () => clearInterval(t);
+}
+
+// What a command sent to a session that answers prints (--screen bang, SelfTestBang.swift): [stdout, stderr].
+const BANG_OUT = {
+  'echo hi': ['hi', ''],
+  'ls /nowhere': ['', 'ls: /nowhere: No such file or directory\n'],
+  'seq 1 30': [Array.from({ length: 30 }, (_, i) => i + 1).join('\n'), ''],
+};
+
+// A "! command" typed into a session (the prompt's "!" then the command): its words in the transcript at once, as
+// Claude Code writes them when it starts, what it printed 1.5 s later. "/compact": the command and what it printed,
+// written once it is done, as Claude Code does. True when the text was one.
+function deskCommand(tr, rec, text) {
+  const user = (content, extra = {}) => rec('user', { message: { role: 'user', content }, ...extra });
+  if (/^!\s*\S/.test(text)) {
+    const cmd = text.replace(/^!\s*/, '');
+    fs.appendFileSync(tr, user(`<bash-input>${cmd}</bash-input>`));
+    const [out, err] = BANG_OUT[cmd] || ['', ''];
+    setTimeout(() => fs.appendFileSync(tr, user(`<bash-stdout>${out.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</bash-stdout><bash-stderr>${err}</bash-stderr>`)), 1500);
+    return true;
+  }
+  if (text === '/compact') {
+    setTimeout(() => fs.appendFileSync(tr, rec('system', { subtype: 'compact_boundary', content: 'Conversation compacted', compactMetadata: { trigger: 'manual' } })
+      + user('<local-command-caveat>The command below was run directly in Claude Code.</local-command-caveat>', { isMeta: true })
+      + user('<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>')
+      + user('<local-command-stdout>\u001b[2mCompacted (ctrl+o to see full summary)\u001b[22m</local-command-stdout>')), 1500);
+    return true;
+  }
+  return false;
 }
 
 /** What the board typed into each session and pressed in the dialog, after the run. */
