@@ -428,6 +428,17 @@ final class DeskDashTag: NSView {
     }
 }
 
+/// When a key was last typed in one of the Desk's boxes (DeskField): while the person types (and for a moment after,
+/// or while a word is being composed), a new hub state never draws the Desk again under the box (2026-12-03: "The app
+/// seems very slowed down, typing is lagging"); it is drawn once the typing pauses.
+enum Typing {
+    static var lastKey: CFTimeInterval = 0
+    static let pause: CFTimeInterval = 1.2
+    /// The perf self-test's "before" (RAVENRY_MAC_TYPING_BEFORE=1, never in use): typed words in the parts' keys and no
+    /// hold while typing, as 0.1.125 drew it, to measure both on one build.
+    static let before = ProcessInfo.processInfo.environment["RAVENRY_MAC_TYPING_BEFORE"] == "1"
+}
+
 /// A one-line field that tells each change and its Return (a call's own words).
 class DeskField: NSTextField, NSTextFieldDelegate {
     var onChange: ((String) -> Void)?
@@ -452,9 +463,11 @@ class DeskField: NSTextField, NSTextFieldDelegate {
         cell?.isScrollable = true
     }
     required init?(coder: NSCoder) { fatalError() }
-    func controlTextDidChange(_ n: Notification) { onChange?(stringValue) }
+    func controlTextDidChange(_ n: Notification) { Typing.lastKey = CACurrentMediaTime(); onChange?(stringValue) }
     func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
         if sel == #selector(NSResponder.insertNewline(_:)) {
+            // Return sends: the typing is over (what it does is drawn at once).
+            Typing.lastKey = 0
             let v = stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if !v.isEmpty || sendEmpty?() == true { onSubmit?(v) }
             return true
@@ -631,7 +644,7 @@ final class DeskView: Box {
     /// The room after a row of the main column when it is not the column's own (the cards of Your calls, 12 apart).
     private var mainGaps: [ObjectIdentifier: CGFloat] = [:]
     /// The done-when checks the person writes for a session, by session (kept across a new state).
-    private var checkDrafts: [String: [String]] = [:]
+    private var checkDrafts: [String: [String]] = [:] { didSet { draftsChanged(oldValue, checkDrafts) } }
     /// The sessions whose checks are being edited.
     private var editingChecks: Set<String> = []
     /// Sessions being made pieces of work now, and the piece of work made, to select once the hub lists it.
@@ -645,8 +658,8 @@ final class DeskView: Box {
     private var localAsk: [String: DeskDraft] = [:]
     private var stoppedAsk: [String: String] = [:]
     private var draftLoaded: [String: String] = [:]
-    private var outcomeDrafts: [String: String] = [:]
-    private var addDrafts: [String: String] = [:]
+    private var outcomeDrafts: [String: String] = [:] { didSet { draftsChanged(oldValue, outcomeDrafts) } }
+    private var addDrafts: [String: String] = [:] { didSet { draftsChanged(oldValue, addDrafts) } }
     private var writeOwn: Set<String> = []
     private var replyShown: Set<String> = []
     /// The session panel's tab: its chat (DESK-010, the desk8 picture 1), or what it showed before (Working, its last
@@ -796,7 +809,24 @@ final class DeskView: Box {
     var detailFrame: NSRect? { detail?.frame }
     var signature = ""
     /// What the person typed in a call's field, by call (kept across a new state).
-    var drafts: [String: String] = [:]
+    var drafts: [String: String] = [:] { didSet { draftsChanged(oldValue, drafts) } }
+    /// Words being typed (a box's own change): written without the box drawn again, the box owns its words.
+    private var typingWrite = false
+    func typed(_ f: () -> Void) { typingWrite = true; f(); typingWrite = false }
+    /// Bumped for a box when the Desk itself changes what it holds (emptied after a send, a draft loaded, a line
+    /// added): its part drawn again then, never for the words typed in it.
+    private(set) var draftGen: [String: Int] = [:]
+    private func draftsChanged<V: Equatable>(_ old: [String: V], _ new: [String: V]) {
+        guard !typingWrite else { return }
+        for k in Set(old.keys).union(new.keys) where old[k] != new[k] { draftGen[k, default: 0] += 1 }
+    }
+    /// A hub state that came while the person types, drawn once the typing pauses.
+    private var typingHeld = false
+    /// The keyboard in one of the Desk's boxes, typed in a moment ago or composing a word.
+    private var typingHere: Bool {
+        guard !Typing.before, let tv = window?.firstResponder as? NSTextView, tv.isFieldEditor, let f = tv.delegate as? DeskField, f.isDescendant(of: self) else { return false }
+        return tv.hasMarkedText() || CACurrentMediaTime() - Typing.lastKey < Typing.pause
+    }
     /// The calls being answered now.
     var busy: Set<String> = []
     /// A confirm open in place (DeskWorktree.swift): "rollback:<work>" (Roll back), "wt-remove:<work>" (Remove its worktree).
@@ -1347,8 +1377,11 @@ final class DeskView: Box {
             ("busy", set(busy)), ("editingChecks", set(editingChecks)), ("making", set(making)), ("askPosting", set(askPosting)),
             ("writeOwn", set(writeOwn)), ("replyShown", set(replyShown)), ("seenOpened", set(seenOpened)), ("seenOpenMac", set(seenOpenMac)),
             ("confirming", set(confirming)), ("editing", set(editing)), ("doneWhenOpen", set(doneWhenOpen)),
-            ("checkDrafts", checkDrafts.mapValues { $0.joined(separator: "\n") }), ("localAsk", localAsk.mapValues { "\($0.askedAt)" }),
-            ("stoppedAsk", stoppedAsk), ("drafts", drafts), ("outcomeDrafts", outcomeDrafts), ("addDrafts", addDrafts),
+            // A box's words are its own (typing never draws its part again): only the Desk's own changes to them
+            // (draftGen) and how many check lines there are.
+            ("checkDrafts", checkDrafts.mapValues { "\($0.count)" }), ("localAsk", localAsk.mapValues { "\($0.askedAt)" }),
+            ("stoppedAsk", stoppedAsk), ("draftGen", draftGen.mapValues { "\($0)" }),
+        ] + (Typing.before ? [("checkDrafts", checkDrafts.mapValues { $0.joined(separator: "\n") }), ("drafts", drafts), ("outcomeDrafts", outcomeDrafts), ("addDrafts", addDrafts)] : []) + [
             ("proofOutput", proofOutput.mapValues { "\($0.count)" }),
             ("BgWorkView.open", set(BgWorkView.open)),
             ("DeskAttach.picks", DeskAttach.picks.mapValues { $0.map { "\($0.id)|\($0.saving)|\($0.path ?? "")" }.joined(separator: ",") }),
@@ -1414,6 +1447,15 @@ final class DeskView: Box {
             if updates.count > 400 { updates.removeFirst(updates.count - 400) }
         }
         guard let st = pinned ?? st else { return }
+        // A hub state while the person types in a box (never a press, which sets the signature to draw): held until
+        // the typing pauses, so no keystroke waits for a draw and the box is never drawn again under the caret.
+        if !signature.isEmpty, typingHere {
+            if !typingHeld {
+                typingHeld = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in guard let self else { return }; self.typingHeld = false; self.update(self.current) }
+            }
+            return
+        }
         // Everything, for the projects column (the same on every Desk page); the main column's, filtered to the project picked.
         let allCalls = DeskView.openCalls(st), allWs = shown(st, nil), allDs = st.deskSessions
         let calls = allCalls.filter { scope == nil || $0["projectId"] as? String == scope }
@@ -2058,7 +2100,7 @@ final class DeskView: Box {
         let s: DeskSendButton? = submit == nil || !arrow ? nil : DeskSendButton()
         let has = { (v: String) in !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         s?.has = has(f.stringValue)
-        f.onChange = { [weak self, weak s] v in self?.drafts[key] = v; s?.has = has(v) }
+        f.onChange = { [weak self, weak s] v in self?.typed { self?.drafts[key] = v }; s?.has = has(v) }
         f.onSubmit = submit
         s?.onSend = { [weak f] in
             guard let f else { return }
@@ -2436,7 +2478,7 @@ final class DeskView: Box {
 
     func field(_ key: String, _ placeholder: String, submit: ((String) -> Void)?) -> NSView {
         let f = DeskField(placeholder, value: drafts[key] ?? "")
-        f.onChange = { [weak self] s in self?.drafts[key] = s }
+        f.onChange = { [weak self] s in self?.typed { self?.drafts[key] = s } }
         f.onSubmit = submit
         fields[key] = f
         return f.boxedField()
@@ -3558,7 +3600,7 @@ final class DeskView: Box {
         let outcome = outcomeDrafts[key] ?? d.outcome ?? ""
         let of = DeskWrapField(t("desk.outcomePlaceholder"), value: outcome)
         of.font = Fonts.pt(13, .semibold)
-        of.onChange = { [weak self] v in self?.outcomeDrafts[key] = v }
+        of.onChange = { [weak self] v in self?.typed { self?.outcomeDrafts[key] = v } }
         of.onSubmit = { [weak self] _ in self?.wantFocus = "dcheck:\(key):0"; self?.signature = ""; self?.update(self?.current) }
         fields["outcome:\(key)"] = of
         let obox = wellBox(hstack([of, outcome == (d.outcome ?? "") && !outcome.isEmpty ? DK.srcTag(t("desk.draftedTag")) : nil], spacing: 8), trailing: 10)
@@ -3568,7 +3610,7 @@ final class DeskView: Box {
         for (i, l) in lines.enumerated() {
             let f = DeskWrapField(t("desk.checkPlaceholder"), value: l)
             f.font = Fonts.pt(12.5)
-            f.onChange = { [weak self] v in self?.setCheck(key, i, v) }
+            f.onChange = { [weak self] v in self?.typed { self?.setCheck(key, i, v) } }
             f.onSubmit = { [weak self] v in
                 guard let self else { return }
                 self.setCheck(key, i, v)
@@ -3588,7 +3630,7 @@ final class DeskView: Box {
         // A line to add one: Return adds it, and the keyboard stays on the next empty line.
         let add = DeskField(t("desk.addCheck"), value: addDrafts[key] ?? "")
         add.font = Fonts.pt(12.5)
-        add.onChange = { [weak self] v in self?.addDrafts[key] = v; self?.buttons["make:\(key)"]?.isEnabled = !(self?.checksToSet(key).isEmpty ?? true) }
+        add.onChange = { [weak self] v in self?.typed { self?.addDrafts[key] = v }; self?.buttons["make:\(key)"]?.isEnabled = !(self?.checksToSet(key).isEmpty ?? true) }
         add.onSubmit = { [weak self] v in self?.addCheck(key, v) }
         fields["addCheck:\(key)"] = add
         let spacer = NSView()
@@ -3707,7 +3749,7 @@ final class DeskView: Box {
                 let fk = "check:\(key):\(i)"
                 let f = DeskField(t(i == 0 ? "desk.checkPlaceholder" : "desk.anotherCheck"), value: l)
                 f.font = Fonts.pt(12.5)
-                f.onChange = { [weak self] v in self?.setCheck(key, i, v) }
+                f.onChange = { [weak self] v in self?.typed { self?.setCheck(key, i, v) } }
                 f.onSubmit = { [weak self] v in
                     guard let self else { return }
                     self.setCheck(key, i, v)
@@ -3841,6 +3883,7 @@ final class DeskView: Box {
 
     private func answer(_ id: String, _ reply: [String: Any], said: String) {
         guard let h = host, !busy.contains(id) else { return }
+        Typing.lastKey = 0
         busy.insert(id)
         log.append("answer \(id): \(said)")
         update(current)
@@ -3869,6 +3912,7 @@ final class DeskView: Box {
         // Said in its open chat: there as in a chat app (DeskChatSend.swift).
         if key.hasPrefix("say:"), let c = chat, c.key == x.key, c.active { chatSay(x, body, key: key, in: c, done: done); return }
         guard let h = host, !busy.contains(key) else { return }
+        Typing.lastKey = 0
         busy.insert(key)
         log.append("reply \(x.key): \(said)")
         signature = ""
@@ -3903,7 +3947,7 @@ final class DeskView: Box {
         let key = "say:\(x.key)"
         let isBusy = busy.contains(key) || busy.contains("stop:\(x.key)")
         let f = DeskSayField(t("desk.sayToSession"), value: drafts[key] ?? "", multiline: true)
-        f.onChange = { [weak self] v in self?.drafts[key] = v }
+        f.onChange = { [weak self] v in self?.typed { self?.drafts[key] = v } }
         let send = { [weak self, weak f] in
             guard let self, let f else { return }
             // With what was added to the box (Attach.swift).

@@ -96,7 +96,8 @@ extension DeskView {
 
     /// The chat's box holding `words` (its draft and its field, the field keeping the keyboard).
     private func setBox(_ key: String, _ words: String) {
-        drafts[key] = words.isEmpty ? nil : words
+        // Set in the field itself below: never its part drawn again for it.
+        typed { drafts[key] = words.isEmpty ? nil : words }
         guard let f = fields[key] else { return }
         f.stringValue = words
         (f.currentEditor() as? NSTextView)?.string = words

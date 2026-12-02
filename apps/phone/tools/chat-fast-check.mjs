@@ -20,6 +20,8 @@
 // - Reading older items (scrolled up): an update under the view moves nothing
 //   (the item at the top stays where it was, to the pixel).
 // - Opened again: its last items at once, from what this page kept.
+// - Typing while the session writes: each key in the box under 16 ms (median), 33 ms at worst, the box the same
+//   element, focused, its caret where it was; a word being composed kept.
 //
 //   node tools/chat-fast-check.mjs [OUT]
 //   CHAT_FAST_PUBLIC=DIR node tools/chat-fast-check.mjs [OUT]   the page's app.js, desk-view.js and app.css from DIR
@@ -289,6 +291,34 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     numbers.elementsReplacedFor5Updates = goneAfter - goneBefore;
     check('no_full_redraw_per_update', keptWorst >= 0.8, `kept at worst ${numbers.keptOnUpdate} of the items shown, ${goneAfter - goneBefore} elements left the chat over 5 updates`);
     await shot('chatfast-phone-replies');
+
+    // ---- Typing while the session writes (2026-12-03: "The app seems very slowed down, typing is lagging"): 40 keys in
+    // the box while a step is written every 250 ms; each key timed from its event to its words in the box, laid out;
+    // the box the same element all along, focused, its words whole, its caret at the end; then a word being composed
+    // (an input method's marked text) kept across the steps.
+    await p.evaluate(() => {
+      const ta = document.querySelector('#dk-ch-foot textarea');
+      ta.value = ''; ta.dispatchEvent(new Event('input', { bubbles: true })); ta.focus(); ta.__mine = true;
+      window.__keyMs = [];
+      document.addEventListener('keydown', (e) => { const t = e.timeStamp; document.addEventListener('input', () => { void document.body.offsetHeight; window.__keyMs.push(performance.now() - t); }, { once: true, capture: true }); }, true);
+    });
+    let step = 0;
+    const steps = setInterval(() => { tool(`cf-type${step}`, 'date', `Check step ${step}`); result(`cf-type${step}`); step++; }, 250);
+    const typedWords = 'the peppers go out after the last frost.'.slice(0, 40);
+    for (const ch of typedWords) { await p.keyboard.type(ch); await sleep(90); }
+    const typed = await p.evaluate(() => { const ta = document.querySelector('#dk-ch-foot textarea'); return { same: !!ta && ta.__mine === true, focused: document.activeElement === ta, value: ta && ta.value, caret: ta && ta.selectionStart, ms: window.__keyMs }; });
+    const cdp = await p.context().newCDPSession(p);
+    await cdp.send('Input.imeSetComposition', { text: 'ka', selectionStart: 2, selectionEnd: 2 });
+    await sleep(1500);
+    const ime = await p.evaluate(() => { const ta = document.querySelector('#dk-ch-foot textarea'); return { same: !!ta && ta.__mine === true, focused: document.activeElement === ta, value: ta && ta.value }; });
+    await cdp.send('Input.insertText', { text: '' });
+    clearInterval(steps);
+    const kms = typed.ms || [];
+    numbers.typingKeyMs = { median: median(kms), max: Math.max(...kms), n: kms.length, steps: step };
+    check('typing_box_kept_while_steps_come', typed.same && typed.focused && typed.value === typedWords && typed.caret === typedWords.length, JSON.stringify({ ...typed, ms: undefined }));
+    check('typing_key_under_16ms_median_33_worst', kms.length === 40 && median(kms) < 16 && Math.max(...kms) < 33, JSON.stringify(numbers.typingKeyMs));
+    check('typing_composed_word_kept', ime.same && ime.focused && /ka$/.test(ime.value || ''), JSON.stringify(ime));
+    await p.evaluate(() => { const ta = document.querySelector('#dk-ch-foot textarea'); ta.value = ''; ta.dispatchEvent(new Event('input', { bubbles: true })); ta.blur(); });
 
     // ---- Reading older items: an update under the view moves nothing.
     await p.evaluate(() => window.scrollTo(0, Math.max(0, document.documentElement.scrollHeight * 0.35)));

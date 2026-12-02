@@ -239,6 +239,73 @@ extension SelfTestBoard {
         } else { check("perf_call_alone_whole", false, "no call left") }
         perfSay(numbers)
 
+        // 7. Typing (2026-12-03: "The app seems very slowed down, typing is lagging"): 40 keys into each kind of box while
+        // two sessions write a step a second, each key timed from its press to the window drawn with it; the box the
+        // same view all along, with the keyboard, nothing of the Desk built again while it is typed in; a selection
+        // and a word being composed (marked text) kept across the hub's states.
+        SelfTestBoard.perfNow = "typing"
+        var boxes: [(String, String)] = []
+        if let id = DeskView.openCalls(hub.state ?? st).compactMap({ $0["id"] as? String }).first(where: { $0 != "perf-session-call" && d.fields[$0] != nil }) { boxes.append(("call", id)) }
+        if let k = d.fields.keys.sorted().first(where: { $0.hasPrefix("back:") }) { boxes.append(("backToYou", k)) }
+        if let x = (hub.state?.deskSessions ?? []).first(where: { $0.project == "photo-sorter" }) ?? hub.state?.deskSessions.first {
+            d.openChat(x.key)
+            _ = wait(5) { d.fields["say:\(x.key)"] != nil }
+            boxes.append(("chatPanel", "say:\(x.key)"))
+        }
+        for (name, key) in boxes {
+            guard let f = d.fields[key] else { check("perf_typing_\(name)", false, "no box \(key)"); continue }
+            f.scrollToVisible(f.bounds)
+            window.makeFirstResponder(f)
+            settle(0.2)
+            guard let tv = f.currentEditor() as? NSTextView else { check("perf_typing_\(name)", false, "no editor"); continue }
+            let b0 = d.updates.filter(\.built).count
+            var keys: [Double] = [], lost = 0
+            let words = "the peppers go out after the last frost"
+            for (i, ch) in "\(words) .".prefix(40).enumerated() {
+                let c = String(ch)
+                guard let down = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                  context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: 0) else { continue }
+                let before = tv.string.count
+                let t0 = CACurrentMediaTime()
+                // Queued as the person's key is: whatever the main thread has to do first, it waits for.
+                NSApp.postEvent(down, atStart: false)
+                let end = Date().addingTimeInterval(2)
+                while tv.string.count == before, Date() < end {
+                    if let ev = NSApp.nextEvent(matching: .keyDown, until: Date().addingTimeInterval(0.001), inMode: .default, dequeue: true) { window.sendEvent(ev) }
+                    else { _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.001)) }
+                }
+                window.displayIfNeeded()
+                CATransaction.flush()
+                keys.append((CACurrentMediaTime() - t0) * 1000)
+                if d.fields[key] !== f || window.firstResponder !== tv { lost += 1 }
+                // The person's pace, the hub's states coming between the keys (every fifth key a longer pause).
+                settle(i % 5 == 4 ? 0.35 : 0.09)
+            }
+            let builtWhileTyping = d.updates.filter(\.built).count - b0
+            let same = d.fields[key] === f && window.firstResponder === tv && tv.string.hasPrefix(String(words.prefix(10)))
+            // A selection in its words, then a word being composed, each across 1.5 s of the hub's states.
+            tv.setSelectedRange(NSRange(location: 4, length: 7))
+            Typing.lastKey = CACurrentMediaTime()
+            settle(1.5)
+            let caretKept = d.fields[key] === f && window.firstResponder === tv && tv.selectedRange() == NSRange(location: 4, length: 7)
+            tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
+            tv.setMarkedText("\u{304B}", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+            settle(2.5)
+            let imeKept = d.fields[key] === f && window.firstResponder === tv && tv.hasMarkedText()
+            tv.unmarkText()
+            numbers["typing_\(name)"] = "\(ms(keys)); Desk builds while typed in \(builtWhileTyping), box replaced or keyboard lost \(lost)"
+            check("perf_typing_\(name)", keys.count == 40 && median(keys) <= 16 && (keys.max() ?? .infinity) <= 33 && builtWhileTyping == 0 && lost == 0 && same && caretKept && imeKept,
+                  "\(ms(keys)); builds \(builtWhileTyping), lost \(lost), same box \(same), selection kept \(caretKept), marked text kept \(imeKept)")
+            // Its words cleared, the keyboard let go.
+            f.stringValue = ""
+            f.onChange?("")
+            window.makeFirstResponder(nil)
+            settle(0.4)
+        }
+        perfSay(numbers)
+        _ = d.escape()
+        settle(0.3)
+
         // The steady state again after the presses.
         let u1 = d.updates.count
         settle(6)

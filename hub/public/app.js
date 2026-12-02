@@ -4184,7 +4184,9 @@ function renderChatCompose(c) {
   // Its machine away (docs/REMOTE.md, F4): what he says goes when it is back, said in the box and under it.
   const away = (chatRow(c) || {}).away || c.away || null;
   const ph = away ? S('desk.awayBoxPhone', { machine: away.machine }) : S('pdesk.sayToSession');
-  const mode = `${steer ? `steer:${steer.line}` : 'send'}|${there || ''}|${away ? 'away' : ''}`;
+  // What changes the box (Steer or Send, where it goes); the line over it (what the turn runs, a new one each step) is
+  // written in place below, never the box drawn again under the person's typing (2026-12-03: "typing is lagging").
+  const mode = `${steer ? 'steer' : 'send'}|${there || ''}|${away ? 'away' : ''}`;
   // Drawn again with the words once they arrive (wordsOld), the field kept.
   if (f && (!f.querySelector('.ch-compose') || !f.contains(document.activeElement) || wordsOld(f) || f.dataset.mode !== mode)) keepField(f, () => {
     const was = ui.html['dk-ch-foot'];
@@ -4197,6 +4199,8 @@ function renderChatCompose(c) {
     // A new box holds no picks yet: they are drawn into it below.
     if (ui.html['dk-ch-foot'] !== was) ui.html['dk-ch-picks'] = null;
   });
+  const sl = steer && f ? f.querySelector('.ch-steer .w') : null;
+  if (sl && sl.textContent !== steer.line) sl.textContent = steer.line;
   const box = $('#dk-ch-picks');
   if (box) {
     // The box grows over the chat's end: the newest words stay in view over it.

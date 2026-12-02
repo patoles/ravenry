@@ -45,6 +45,9 @@ const NOT_DRAWN = {
   'DeskView.sayQueue': 'messages waiting to be sent; the chat draws them itself',
   'DeskView.saying': 'messages being sent; the chat draws them itself',
   staleParts: 'the self-test\'s record of stale parts, never drawn',
+  drafts: 'the words typed in a box: the box owns them (typing never draws its part again); the Desk\'s own changes to them are keyed as draftGen',
+  outcomeDrafts: 'the words typed in a box: the box owns them; the Desk\'s own changes are keyed as draftGen',
+  addDrafts: 'the words typed in a box: the box owns them; the Desk\'s own changes are keyed as draftGen',
   'DeskAttach.waiting': 'a send waiting for a picture to be saved, never drawn',
   'Notices.lines': 'Activity\'s page and the Updates count (Your calls\' head is keyed by the count), not a part',
   'Notices.nudges': 'placed under their element after the parts are drawn, taken out at the next draw',
@@ -97,6 +100,8 @@ const SCALAR_NOT_DRAWN = {
   stepAt: 'the build\'s timing (the perf self-test)',
   updateBuilt: 'the build\'s timing (the perf self-test)',
   partsEpoch: 'the keys themselves',
+  typingWrite: 'marks a write as typed words, never drawn',
+  typingHeld: 'a hub state held while the person types, drawn when the typing pauses',
 };
 const keysAt = (needle) => { const i = desk.indexOf(needle); return i < 0 ? '' : desk.slice(i, desk.indexOf('\n    }\n', i)); };
 const keyText = [desk.slice(desk.indexOf('let epochObj'), desk.indexOf('let epoch = ')), keysAt('func partCtx('), keysAt('private func detailPart(')].join('\n');
