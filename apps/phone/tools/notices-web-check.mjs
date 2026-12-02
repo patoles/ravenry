@@ -132,10 +132,14 @@ try {
   const up = await until(() => p.evaluate(() => { const b = document.querySelector('#dk .dk-sum .nt-up'); return b && b.querySelector('b') ? b.innerText.replace(/\s+/g, ' ').trim() : null; }), 8000);
   check('elsewhere_raises_updates_1', up === `${T_('notice.updates')} 1`, String(up));
   await noFloat('updates raised');
+  // The same thing said twice in a row is one line of Activity, "x2", at the newest time.
+  await p.evaluate(() => { window.__nt.mine('Copied the same twice.', null); window.__nt.mine('Copied the same twice.', null); });
+  check('repeat_merged_x2', await p.evaluate(() => { const l = window.__nt.day.filter((d) => d.text === 'Copied the same twice.'); return l.length === 1 && l[0].times === 2; }));
   await p.tap('#dk .dk-sum .nt-up');
   const act = await until(() => p.evaluate(() => { const pg = document.querySelector('#dk .nt-page'); return pg ? { rows: [...pg.querySelectorAll('.nt-row')].map((r) => r.innerText.replace(/\s+/g, ' ').trim()), cards: document.querySelectorAll('#dk [data-dk-card]').length } : null; }), 5000);
   check('updates_opens_activity_in_the_desks_place', !!act && act.cards === 0, JSON.stringify(act));
   check('activity_has_the_decision_with_undo_and_show', !!act && act.rows.some((r) => r.includes('Saved your decision: the sketch colour.') && r.includes(T_('notice.undo')) && r.includes(T_('dec.show'))), JSON.stringify(act));
+  check('activity_repeat_says_x2', !!act && act.rows.some((r) => r.includes('Copied the same twice.') && /x2/.test(r)), JSON.stringify(act && act.rows));
   await shot(p, 'phone-activity.png');
   check('activity_nothing_past_412', !(await wide(p)).length, JSON.stringify(await wide(p)));
   await noFloat('activity');
@@ -169,7 +173,9 @@ try {
   const decId = r2.body && r2.body.decision && r2.body.decision.id;
   const undoLine = await until(() => p.evaluate((k) => { const e = document.querySelector(`#dk [data-dk-sent="${k}"]`); const u = e && e.querySelector('[data-nt-undo]'); const d = e && e.querySelector('.nt-drain'); return u && d ? { text: e.innerText.replace(/\s+/g, ' ').trim(), undo: u.innerText.trim(), drain: parseFloat(d.style.width) } : null; }, K.pick), 8000);
   check('decision_shows_undo_on_the_answered_line', !!undoLine && undoLine.text.includes(T_('notice.decisionOn', { scope: 'chord readout' })) && /^Undo\s+(1:00|0:[0-5]\d)$/.test(undoLine.undo) && undoLine.drain > 50, JSON.stringify(undoLine));
-  check('decision_not_in_updates_as_new', await p.evaluate(() => !/\b2\b/.test((document.querySelector('#dk .nt-up b') || {}).innerText || '')));
+  check('decision_not_in_updates_as_new', await p.evaluate((id) => !window.__nt.fresh().some((d) => d.key === `decision:${id}`), decId));
+  // Updates counts what waits there: the new ones and the error still on its card.
+  check('updates_counts_waiting', await p.evaluate(() => { const b = document.querySelector('#dk .nt-up b'); const fr = window.__nt.fresh().length; const er = window.__nt.day.filter((d) => d.kind === 'error' && d.needs && !d.resolved).length; return !!b && Number(b.innerText) === fr + er && er >= 1; }));
   await noFloat('undo line');
   // The picture A: the answered line with Undo, the band on its card, the next call.
   await shot(p, 'phone-A.png', { full: true });

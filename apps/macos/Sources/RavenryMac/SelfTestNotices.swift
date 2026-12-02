@@ -29,8 +29,9 @@ extension SelfTestBoard {
         let now = iso.string(from: Date())
         let boatSf = base.project("paper-boat")?.sessions.first?.surfaceId ?? ""
         let notesSf = base.project("notes-app")?.sessions.first?.surfaceId ?? ""
-        let sync: [String: Any] = ["id": "cpnotice1", "kind": "ask", "state": "open", "title": "Sync settings", "options": ["Settings anywhere, files on Wi-Fi", "Everything everywhere"], "free_text": false,
-                                   "created_at": now, "projectId": "paper-boat", "surfaceId": boatSf, "words": ["head": "Sync the settings everywhere, and the files on Wi-Fi only?"]]
+        // paper-boat's question on its sail, which the decision of arrival 1 answers ("The sail stays white, whatever the theme.").
+        let sync: [String: Any] = ["id": "cpnotice1", "kind": "ask", "state": "open", "title": "Sail colour", "options": ["White, whatever the theme, in light and dark mode alike", "Follow the theme"], "free_text": false,
+                                   "created_at": now, "projectId": "paper-boat", "surfaceId": boatSf, "words": ["head": "Keep the sail white, or let it follow the theme?"]]
         let tests: [String: Any] = ["id": "cpnotice2", "kind": "ask", "state": "open", "title": "Run the tests after the pitch fix", "options": ["Run them now", "After the next step"], "free_text": false,
                                     "created_at": iso.string(from: Date().addingTimeInterval(-65 * 60)), "projectId": "notes-app", "surfaceId": notesSf, "words": ["head": "Run the tests after the pitch fix?"]]
         func pin(_ cps: [[String: Any]], ready: [String: Any]? = nil) -> HubState? {
@@ -67,11 +68,22 @@ extension SelfTestBoard {
         check("notices_try_again_answers_again", wait(10) { self.sentSince(sent).contains { $0.contains("/api/checkpoints/answer") } } && wait(10) { d.buttons[tryKey] != nil },
               sentSince(sent).joined(separator: ","))
 
+        // The same failure again is one line of Activity, counted ("x2"), at the newest time.
+        let again = Notices.shared.lines.filter { $0.kind == .failed && $0.text == t("notice.didNotReach", ["said": "Run them now"]) }
+        check("notices_repeat_merged", again.count == 1 && again.first?.times == 2, again.map { "\($0.times)" }.joined(separator: ","))
+        // Updates says what waits there (the error needs an action): "Updates · 1", clear of the column's scroller.
+        if let b = d.buttons["updates"] {
+            let r = b.convert(b.bounds, to: d.main)
+            let scroller = d.main.verticalScroller.map { $0.isHidden ? 0 : $0.frame.width } ?? 0
+            check("notices_updates_counts_waiting", b.title.contains("· \(Notices.shared.waitingCount)") && Notices.shared.waitingCount >= 1, b.title)
+            check("notices_updates_clear_of_scroller", r.maxX <= d.main.bounds.width - max(scroller, 12) + 0.5, "button \(r) column \(d.main.bounds.width) scroller \(scroller)")
+        }
+
         // 2. A call answered here, then the decision an agent saves from it: Undo on the answered line.
-        d.noteAnswered("cpnotice1", said: "B · Settings anywhere, files on Wi-Fi", picked: true)
+        d.noteAnswered("cpnotice1", said: "A · White, whatever the theme, in light and dark mode alike", picked: true)
         _ = pin([tests])
         settle(0.4)
-        check("notices_answered_line", d.rows["answered:cpnotice1"] != nil && findLabel(d) { $0 == t("notice.youPicked", ["said": "B: Settings anywhere, files on Wi-Fi"]) })
+        check("notices_answered_line", d.rows["answered:cpnotice1"] != nil && findLabel(d) { $0 == t("notice.youPicked", ["said": "A: White, whatever the theme, in light and dark mode alike"]) })
         let before = board.sidebar.decisions
         let L = board.log.count
         check("notices_agent_saves", arrival(1))
@@ -102,7 +114,7 @@ extension SelfTestBoard {
         let finishedShown = findLabel(d) { $0 == t("notice.finishedAgo", ["ago": t("notice.justNow")]) }
         if d.rows["work:wnotice1"] != nil { scrollDesk(to: "work:wnotice1"); picture("notices-finished-row.png"); scrollDesk(to: nil) }
         let upd = d.buttons["updates"]
-        check("notices_updates_raised", Notices.shared.newCount == 1 && upd?.accessibilityLabel() == t("notice.updatesA11y", ["n": "1"]), "\(Notices.shared.newCount) \(upd?.accessibilityLabel() ?? "-")")
+        check("notices_updates_raised", Notices.shared.newCount == 1 && upd?.accessibilityLabel() == t("notice.updatesA11y", ["n": "\(Notices.shared.waitingCount)"]), "\(Notices.shared.newCount) \(upd?.accessibilityLabel() ?? "-")")
         check("notices_finished_on_its_row", finishedShown)
         noFloating("updates")
         picture("notices-updates.png")
@@ -111,7 +123,14 @@ extension SelfTestBoard {
         check("notices_activity_in_desk_place", d.page == "activity" && findLabel(d.main) { $0 == t("activity.title") } && findLabel(d.main) { $0 == t("notice.workFinished", ["project": "paper-boat", "title": "The project page from the Desk"]) },
               "page \(d.page ?? "-")")
         check("notices_activity_seen", Notices.shared.newCount == 0)
-        check("notices_activity_has_mine_and_failed", findLabel(d.main) { $0 == t("notice.youPicked", ["said": "B: Settings anywhere, files on Wi-Fi"]) } && Notices.shared.lines.contains { $0.kind == .failed })
+        check("notices_activity_has_mine_and_failed", findLabel(d.main) { $0 == t("notice.youPicked", ["said": "A: White, whatever the theme, in light and dark mode alike"]) } && Notices.shared.lines.contains { $0.kind == .failed })
+        // Every line whole: a title that is longer than its room wraps, never cut.
+        let cut = allLabels(d.main).filter { f in
+            guard !f.stringValue.isEmpty, f.frame.width > 0, let c = f.cell else { return false }
+            return c.cellSize(forBounds: NSRect(x: 0, y: 0, width: f.frame.width, height: .greatestFiniteMagnitude)).height > f.frame.height + 1
+        }
+        check("notices_activity_lines_whole", cut.isEmpty, cut.map(\.stringValue).joined(separator: " | "))
+        check("notices_activity_repeat_counted", findLabel(d.main) { $0.hasSuffix("x2") })
         noFloating("activity")
         picture("notices-activity.png")
         let show = d.buttons["activity:\(Notices.shared.line(key: "ready:wnotice1")?.id ?? ""):\(t("dec.show"))"]
@@ -156,6 +175,8 @@ extension SelfTestBoard {
         d.pinned = nil
         n.clear()
     }
+
+    private func allLabels(_ v: NSView) -> [NSTextField] { ((v as? NSTextField).map { [$0] } ?? []) + v.subviews.flatMap { allLabels($0) } }
 
     /// The Desk's column scrolled to a row (its middle in sight), or to its top.
     private func scrollDesk(to key: String?) {

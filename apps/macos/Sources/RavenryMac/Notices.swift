@@ -44,6 +44,8 @@ final class Notices {
         var undoneAt: Date?
         /// Its dot: "bad", "ok", "work", "tx3".
         var mark: String
+        /// The same thing said again within ten minutes: one line, "x2", at the latest time.
+        var times = 1
         init(id: String, at: Date, kind: Kind, text: String, detail: String?, acts: [Act], key: String?, seen: Bool, mark: String) {
             self.id = id; self.at = at; self.kind = kind; self.text = text; self.detail = detail; self.acts = acts; self.key = key; self.seen = seen; self.mark = mark
         }
@@ -161,6 +163,19 @@ final class Notices {
 
     @discardableResult
     func add(_ kind: Kind, _ text: String, detail: String? = nil, acts: [Act] = [], key: String? = nil, mark: String? = nil, undoUntil: Date? = nil, seen: Bool? = nil) -> Line {
+        // The same again (an error after Try again, the same reply sent twice): its line counts it, at the newest time.
+        if let i = lines.firstIndex(where: { $0.kind == kind && $0.text == text && $0.detail == detail && When.now().timeIntervalSince($0.at) < 600 && $0.undoneAt == nil }) {
+            let l = lines.remove(at: i)
+            l.times += 1
+            l.at = When.now()
+            l.resolved = false
+            if !acts.isEmpty { l.acts = acts }
+            if let k = key { l.key = k }
+            if kind == .elsewhere { l.seen = false }
+            lines.insert(l, at: 0)
+            changed()
+            return l
+        }
         n += 1
         let l = Line(id: "n\(Int(When.now().timeIntervalSince1970))-\(n)", at: When.now(), kind: kind, text: text, detail: detail, acts: acts, key: key,
                      seen: seen ?? (kind != .elsewhere && kind != .failed), mark: mark ?? (kind == .failed ? "bad" : kind == .mine ? "ok" : kind == .undo ? "ok" : "work"))
@@ -178,7 +193,10 @@ final class Notices {
         if any { changed() }
     }
     func line(key: String) -> Line? { lines.first { $0.key == key && !$0.resolved } }
-    /// The new ones from elsewhere (Updates · N).
+    /// What waits in Updates (its "· N"): the new ones from elsewhere, and what still needs an action (an error, a
+    /// question, an update to restart into).
+    var waitingCount: Int { lines.filter { !$0.resolved && (($0.kind == .elsewhere && (!$0.seen || $0.needsAction)) || $0.kind == .failed) }.count }
+    /// The new ones from elsewhere (Updates' blue dot).
     var newCount: Int { lines.filter { ($0.kind == .elsewhere || ($0.kind == .failed && $0.key?.hasPrefix("x:") == true)) && !$0.seen && !$0.resolved }.count }
     /// Activity opened: every line seen.
     func markSeen() {
@@ -224,9 +242,10 @@ final class Notices {
     func unanswer(_ id: String) { if answered.removeValue(forKey: id) != nil { changed() } }
     /// The answered line a decision an agent saved belongs to: the newest answered here within 10 minutes, of its
     /// session, else of its project.
+    /// A decision that names its session goes only on a card of that session (never on another question of its project).
     func answeredFor(project: String?, session: String?) -> String? {
         let recent = answered.values.filter { When.now().timeIntervalSince($0.at) < 600 }.sorted { $0.at > $1.at }
-        if let s = session, let a = recent.first(where: { $0.session == s }) { return a.id }
+        if let s = session { return recent.first(where: { $0.session == s })?.id }
         if let p = project, let a = recent.first(where: { $0.projectId == p }) { return a.id }
         return nil
     }
@@ -248,7 +267,7 @@ final class Notices {
         bands[key] = b
         changed()
     }
-    func clearBand(_ key: String) { if bands.removeValue(forKey: key) != nil { changed() } }
+    func clearBand(_ key: String) { if bands.removeValue(forKey: key) != nil { resolve(key: "f:\(key)"); changed() } }
 
     /// A piece of work seen ready now (or no longer).
     func ready(_ ids: Set<String>, first: Bool) -> [String] {

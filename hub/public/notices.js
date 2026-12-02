@@ -97,6 +97,17 @@ export function createNotices(env) {
 
   const said = (kind, text, where) => { log.push({ kind, text: String(text || ''), at: Date.now(), where: where || '' }); if (log.length > 400) log.splice(0, log.length - 400); };
   const add = (e) => {
+    // The same thing again within ten minutes (an error after Try again, the same reply twice): one line, "x2", at the
+    // newest time.
+    const now = Date.now();
+    const same = day.find((d) => d.kind === e.kind && d.text === e.text && (d.sub || '') === (e.sub || '') && now - d.at < 600000 && !d.undone);
+    if (same) {
+      Object.assign(same, e, { id: same.id, at: now, times: (same.times || 1) + 1, resolved: 0 });
+      day = [same, ...day.filter((d) => d !== same && !(same.key && d.key === same.key))];
+      keep();
+      env.changed();
+      return same;
+    }
     const x = { id: e.id || `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: e.at || Date.now(), ...e };
     if (x.key) day = day.filter((d) => d.key !== x.key);
     day.unshift(x);
@@ -251,11 +262,14 @@ export function createNotices(env) {
   function resolve(key) { const d = day.find((x) => x.key === key); if (d && !d.resolved) { d.resolved = Date.now(); d.isNew = false; keep(); env.changed(); } }
   function patch(key, p) { const d = day.find((x) => x.key === key); if (d) { Object.assign(d, p); keep(); env.changed(); } return d; }
 
-  /** "Updates N" for the Desk's chip row. */
+  /** "Updates N" for the Desk's chip row: N what waits there (the new ones from elsewhere and what still needs an
+   *  action, an error), its blue dot while something in it is new. */
   function chipHtml(open) {
     if (!day.length) return '';
-    const n = fresh().length;
-    return `<button class="dk-chip nt-up${n ? ' on' : ''}" data-nt-updates="1"${n ? ' data-nt-new="1"' : ''} aria-label="${esc(n ? t('notice.updatesA11y', { n }) : t('notice.updates'))}">${n ? '<i style="background:var(--work)"></i>' : ''}${esc(t('notice.updates'))}${n ? ` <b>${n}</b>` : ''}${open ? NI.chevUp : NI.chev}</button>`;
+    const fr = fresh().length;
+    const n = fr + day.filter((d) => d.kind === 'error' && d.needs && !d.resolved).length;
+    const label = fr ? t('notice.updatesA11y', { n }) : n ? `${t('notice.updates')} · ${n}` : t('notice.updates');
+    return `<button class="dk-chip nt-up${fr ? ' on' : ''}" data-nt-updates="1"${fr ? ' data-nt-new="1"' : ''} aria-label="${esc(label)}">${fr ? '<i style="background:var(--work)"></i>' : ''}${esc(t('notice.updates'))}${n ? ` <b>${n}</b>` : ''}${open ? NI.chevUp : NI.chev}</button>`;
   }
 
   const hm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -270,7 +284,7 @@ export function createNotices(env) {
     const errActs = d.kind === 'error' && d.needs && bands.has(d.band) ? `<button class="nt-act bad" data-nt-retry="${esc(d.band)}">${esc(t('notice.tryAgain'))}</button>` : '';
     const dot = d.kind === 'error' ? (d.needs ? 'bad' : 'tx3') : d.mark || 'tx3';
     const sub = d.undone ? t('activity.undoneAt', { time: hm(d.undone) }) : d.by ? t('activity.byYou') : d.sub || '';
-    return `<li class="nt-row${d.undone ? ' undone' : ''}" data-nt-row="${esc(d.key || d.id)}"><i class="nt-dot ${dot}"></i><span class="nt-tm">${hm(d.at)}</span><div class="nt-tx"><div class="nt-tt">${esc(d.text)}</div>${sub ? `<div class="nt-sb">${esc(sub)}</div>` : ''}${acts || errActs ? `<div class="nt-as">${errActs}${acts}</div>` : ''}</div></li>`;
+    return `<li class="nt-row${d.undone ? ' undone' : ''}" data-nt-row="${esc(d.key || d.id)}"><i class="nt-dot ${dot}"></i><span class="nt-tm">${hm(d.at)}</span><div class="nt-tx"><div class="nt-tt">${esc(d.text)}${d.times > 1 ? ` <span class="t3">x${d.times}</span>` : ''}</div>${sub ? `<div class="nt-sb">${esc(sub)}</div>` : ''}${acts || errActs ? `<div class="nt-as">${errActs}${acts}</div>` : ''}</div></li>`;
   }
 
   /** The day's Activity, in the Desk's place (picture C's timeline). */

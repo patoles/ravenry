@@ -512,7 +512,7 @@ const nt = createNotices({
 window.__nt = nt;
 // What the phone app's own screens said as they closed (apps/phone/src/board.ts, a call answered from its alert):
 // lines of the day's Activity, never over the board.
-const shellSaid = () => { for (const s of (window.__ravenrySaid || []).splice(0)) nt.mine(String(s), null, { quiet: true }); };
+const shellSaid = () => { for (const s of (window.__ravenrySaid || []).splice(0)) nt.mine(String(s), null); };
 shellSaid();
 window.addEventListener('ravenry:said', shellSaid);
 function toaster() {
@@ -580,7 +580,9 @@ function noticeDecision(d, undoUntil, group = null) {
   const scope = String(d.scope || '').replace(/^the /i, '');
   const until = undoUntil || null;
   const now = Date.now();
-  const near = Object.entries(dk.sent).filter(([, x]) => x && now - x.at < DECISION_LINK_MS && (d.project ? x.pid === d.project : now - x.at < 120000)).sort((a, b) => b[1].at - a[1].at)[0];
+  // A decision that names its session goes only on a card of that session, never on another question of its project.
+  const rs = d.recorded_by && d.recorded_by.session;
+  const near = Object.entries(dk.sent).filter(([, x]) => x && now - x.at < DECISION_LINK_MS && (rs ? x.sid === rs : d.project ? x.pid === d.project : now - x.at < 120000)).sort((a, b) => b[1].at - a[1].at)[0];
   const key = `decision:${ids[0]}`;
   const actions = [...(until ? [{ label: S('notice.undo'), act: 'undo-decision', arg: { ids }, undo: true }] : []), { label: S('dec.show'), act: 'rules' }];
   if (near) {
@@ -3415,7 +3417,10 @@ async function deskSend(key, url, body, what, big) {
   try {
     await post(url, body);
     nt.dropBand(`call:${key}`);
-    if (what && call) dk.sent[key] = { mark: call.mark, pid: call.project || null, project: call.projectName, title: call.title, what, big: big || '', at: Date.now() };
+    // Its session (a decision saved from it names it): the decision goes on this answered line only from that session.
+    const sp = call && call.cp && ((ui.snap && ui.snap.projects) || []).find((p) => p.id === call.cp.projectId);
+    const ss = sp && (sp.sessions || []).find((x) => x.surfaceId === call.cp.surfaceId);
+    if (what && call) dk.sent[key] = { mark: call.mark, pid: call.project || null, sid: (ss && ss.sessionId) || null, project: call.projectName, title: call.title, what, big: big || '', at: Date.now() };
     delete dk.drafts[key];
     // Said by its answered line, and a line of the day's Activity.
     if (what) nt.mine(`${call ? `${call.projectName}: ` : ''}${big || what}`, null);

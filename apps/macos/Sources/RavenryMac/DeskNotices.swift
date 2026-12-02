@@ -44,7 +44,7 @@ extension DeskView {
         parts += n.flashes.keys.sorted().map { "s\($0)" }
         parts += n.answered.values.sorted { $0.at < $1.at }.map { "a\($0.id)|\($0.decision?.ids.count ?? -1)|\($0.decision?.undoneAt != nil)|\(($0.decision?.until ?? .distantPast) > When.now())" }
         parts += n.bands.keys.sorted().map { "b\($0)" }
-        parts.append("u\(n.newCount)")
+        parts.append("u\(n.newCount)|\(n.waitingCount)")
         parts += n.readySince.keys.sorted().map { "r\($0)|\(n.finishedWords($0) != nil)" }
         if page == "activity" { parts.append("l\(n.lines.count)|\(n.lines.filter { $0.undoneAt != nil || $0.resolved }.count)|\(n.filter)|\(n.rev)") }
         return parts.joined(separator: ",")
@@ -120,10 +120,10 @@ extension DeskView {
 
     /// "Your calls · 4" with "Updates · 2" at its right (the picture A); Updates opens Activity in the Desk's place.
     func callsHead(_ head: NSView) -> NSView {
-        let n = Notices.shared.newCount
-        let b = DeskUpdatesButton(n: n) { [weak self] in self?.showActivity() }
+        let b = DeskUpdatesButton(n: Notices.shared.waitingCount, new: Notices.shared.newCount > 0) { [weak self] in self?.showActivity() }
         buttons["updates"] = b
-        let row = hstack([head, b], spacing: 12)
+        // Clear of the column's scroller at its right edge, at every width.
+        let row = hstack([head, b], spacing: 12, insets: NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 18))
         row.alignment = .centerY
         return row
     }
@@ -262,12 +262,15 @@ extension DeskView {
 
     private func activityRow(_ l: Notices.Line) -> NSView {
         let undone = l.undoneAt != nil
-        let titleAttr = NSAttributedString(string: l.text, attributes: [.font: Fonts.pt(14, .semibold), .foregroundColor: Design.color(undone || l.resolved && l.kind != .mine ? "tx3" : "tx"),
-                                                                         .strikethroughStyle: undone ? NSUnderlineStyle.single.rawValue : 0])
+        let titleAttr = NSMutableAttributedString(string: l.text, attributes: [.font: Fonts.pt(14, .semibold), .foregroundColor: Design.color(undone || l.resolved && l.kind != .mine ? "tx3" : "tx"),
+                                                                                .strikethroughStyle: undone ? NSUnderlineStyle.single.rawValue : 0])
+        if l.times > 1 { titleAttr.append(NSAttributedString(string: "  x\(l.times)", attributes: [.font: Fonts.pt(13, .medium), .foregroundColor: Design.color("tx3")])) }
         let tl = NSTextField(labelWithAttributedString: titleAttr)
         tl.lineBreakMode = .byWordWrapping
-        tl.maximumNumberOfLines = 2
-        tl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        tl.maximumNumberOfLines = 0
+        tl.cell?.wraps = true
+        // Whole, wrapped past its width: never cut.
+        tl.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         let detail = l.detail.flatMap { $0.isEmpty ? nil : label($0, Fonts.pt(12.5), "tx2", lines: 2) }
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
@@ -286,11 +289,9 @@ extension DeskView {
                 acts.append(b)
             }
         }
-        tl.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let words = vstack([tl, detail], spacing: 2)
         words.alignment = .leading
         words.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        words.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         tl.preferredMaxLayoutWidth = 720
         let row = hstack([DK.dot(l.mark), fixedLabel(f.string(from: l.at), NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular), "tx3"), words, spring()] + acts, spacing: 12)
         row.alignment = .top
@@ -300,13 +301,13 @@ extension DeskView {
     }
 }
 
-/// "Updates · 2" with its blue dot and chevron (the picture A); no count and no dot when nothing is new.
+/// "Updates · 2" with its chevron (the picture A): N what waits there; its blue dot while something in it is new.
 final class DeskUpdatesButton: RButton {
-    init(n: Int, run: @escaping () -> Void) {
+    init(n: Int, new: Bool, run: @escaping () -> Void) {
         super.init(n > 0 ? "\(t("notice.updates"))  · \(n)" : t("notice.updates"), .normal, small: true, run: run)
-        setAccessibilityLabel(n > 0 ? t("notice.updatesA11y", ["n": "\(n)"]) : t("notice.updates"))
+        setAccessibilityLabel(new ? t("notice.updatesA11y", ["n": "\(n)"]) : n > 0 ? "\(t("notice.updates")) · \(n)" : t("notice.updates"))
         let a = NSMutableAttributedString()
-        if n > 0 { a.append(NSAttributedString(string: "●  ", attributes: [.font: Fonts.pt(9), .foregroundColor: Design.color("work"), .baselineOffset: 1.5])) }
+        if new { a.append(NSAttributedString(string: "●  ", attributes: [.font: Fonts.pt(9), .foregroundColor: Design.color("work"), .baselineOffset: 1.5])) }
         a.append(NSAttributedString(string: t("notice.updates"), attributes: [.font: Fonts.pt(13, .medium), .foregroundColor: Design.color("tx")]))
         if n > 0 { a.append(NSAttributedString(string: "  · \(n)", attributes: [.font: Fonts.pt(13, .bold), .foregroundColor: Design.color("tx")])) }
         a.append(NSAttributedString(string: "  ⌄", attributes: [.font: Fonts.pt(12), .foregroundColor: Design.color("tx2")]))
