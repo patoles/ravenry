@@ -16,6 +16,8 @@ import AppKit
 extension Board {
     func wireDesk() {
         desk.isHidden = true
+        desk.sideHidden = prefs?.bool(forKey: "deskSideHidden") ?? false
+        desk.terminalTabs = { [weak self] in self?.ws.tabs.count ?? 0 }
         desk.host = DeskHost(
             hub: hub,
             toBoard: { [weak self] in self?.openFramed(why: "board button") },

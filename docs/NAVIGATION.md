@@ -128,35 +128,55 @@ The existing checks follow the map as each step moves a page.
 ## Carried over from the old view
 
 The maintainer, 2026-12-01: "Idle projects should be collapse. Dont make me
-give all the same feedbacks I already gave on the old version". Every
-behaviour of the board's sidebar and its project view that the Desk's
-sidebar and the project page replace, with where it lives now and how it is
-checked. The board itself (Open on: Projects, Open in terminal, Trace) keeps
-all of them as they were.
+give all the same feedbacks I already gave on the old version", then on the
+sweep's list: ""New session" "Write the brief" don't forget the reason why we
+made a new version". The Desk exists for the direction (the main repo's
+docs/DIRECTION.md): the person manages pieces of work, not sessions
+(sessions, tabs and hand-offs are allocated behind a piece of work); intent
+is an outcome, done-when and limits; decisions are a queue; evidence comes
+from the checker; the terminal is Trace, the black box; Talk is where
+exploration happens. So the old view's behaviours are not ported one for
+one. Each is kept where it still serves that model, translated into it, or
+retired to Trace. Keyboard and behaviour parity (Cmd+W, Esc, the idle fold,
+the counts, the sidebar, nothing leaving the Desk) is kept as it was.
 
-| Behaviour (row, decision) | Mac, the Desk | Phone | Check |
-|---|---|---|---|
-| Idle folds: folded by default, "Idle ›" with its count, a press opens and folds, kept for the next launch, open with no chevron when all are idle, the project shown keeps its line (SESS-049) | ported: the sidebar's Idle head, the same choice as the board's sidebar (`sidebarIdleOpen`) | the strip shows only the projects with calls and at work; All N is the old list with its own idle sheet | `sidetest --screen idlefold` deskIdleFold (desk_idle_*), `--screen home` home_idle_folded_first; `phone-back-test` Idle sheet |
-| Undated idle projects listed last, never "now" (2026-11-30) | the Idle group sorts an unknown time last and says nothing for it (DeskSide.swift) | the old list | `--screen idlefold` idle_no_time_* (the board's sidebar); the Desk's order: `--screen desk` desk_projects_order |
-| Needs you, Working, Waiting on others, Idle, the most first (SESS-001, SESS-002) | the sidebar's groups, Waiting on others its own | the strip: needs you, then working | `--screen desk` desk_projects_order, desk_project_groups_are_the_sidebars; `nav-web-check` desk_strip_of_projects |
-| Empty sections not drawn, no count at 0 (DESK, 2026-11-30) | a group with nothing in it is not drawn | the strip with nothing in it shows only All N | `--screen desk` desk_empty_sections_not_drawn; `desk-web-check` zero_sections_and_chips_not_drawn |
-| Counts are the calls shown (DESK-006) | the Desk row's count, a project's count and the top bar's are `shownCalls` | the strip's count is the Desk's calls of that project | `--screen desk` desk_needs_you_count_is_the_boards; `nav-web-check` desk_strip_of_projects |
-| The project name is the headline, the title grey under it (decision 2026-11-28) | the project page's head is the project; its Moving cards and rows the work and session under it | the same | `--screen desk` desk_project_leads_*; `project-web-check` |
-| One press opens what a row stands for (SESS-005) | a project row opens its page; a session row its chat (chat first) | a chip opens the page; a session row its chat | `--screen home` pp_*; `project-web-check` |
-| An idle project on one line (SESS-004) | one line with how long | the old list | `--screen home` home_side_project_words |
-| A row's right-click menu (SESS-030) | ported: a project row's menu (Open, Open the brief, Open in terminal, New work in it, Sessions and memory, New project) | n/a | `--screen home` home_project_row_menu |
-| A project on another machine says where it runs (SESS-034) | ported: its row's tooltip "Runs on <machine>" | the old list | by reading DeskSide.swift (no remote project in the fixtures) |
-| The list's last row is New project (SESS-033) | New project, the list's last row | the + on the Desk's bar | `--screen home` home_side_new_project |
-| Empty state with New project (SESS-032) | ported: the board's words over New project | the Desk's own | by reading DeskSide.swift |
-| The memory line opens Sessions (SESS-027) | ported: the foot's menu, "Sessions and memory · Claude 2.8 GB" | More, the old list's chip | `--screen home` home_foot_menu |
-| Settings, the phone, Alerts, Learn, Machines at the foot | the foot: Settings and Open on, the menu with the rest, Machines' dot | More | `--screen home` home_foot_menu, home_foot_menu_learn; `nav-web-check` more_* |
-| Decisions (the sidebar's row) | ported for now: the foot's menu; step 5 merges them into Rules | Rules, step 5 | `--screen home` home_foot_menu |
-| The pages never scroll away | pinned; only the projects scroll | the bottom bar | `--screen home` home_side_pages_pinned |
-| Pin, Hand off now, Close session (SESS-012, 025, 020) | on the board (Open in terminal) and the project page's chat panel | the old project view | `--screen desk` (the board's) |
-| The latest picture and Gallery (PANEL-007) | on the board's project panel (Open in terminal) | the old project view | `--screen gallery` |
-| A plan's card, gate and New plan (PANEL-008) | Moving with its steps; New work; the gate is a call on the page | the same | `--screen home` pp_moving_card |
-| Talk from a row at the top of the phone Desk (decision 2026-11-29) | Talk in the sidebar | replaced by picture A (2026-12-01): Talk is the bottom bar's spot | `desk-talk-check` talk_in_the_bottom_bar |
-| The sidebar folds (Cmd+Ctrl+S) and its width drags (NAV-007) | not ported: the Desk's sidebar folds by itself when the chat panel needs the room; the board's sidebar keeps both | n/a | `--screen desk` desk_fit_* |
+| Behaviour (row, decision) | Keep, translate, retire: why | Mac, the Desk | Phone | Check |
+|---|---|---|---|---|
+| Idle folds: folded by default, "Idle ›" with its count, a press opens and folds, kept for the next launch, open with no chevron when all are idle, the project shown keeps its line (SESS-049) | keep: how the list reads, not the session model | the sidebar's Idle head, the same choice as the board's sidebar (`sidebarIdleOpen`) | the strip shows only the projects with calls and at work; All N is the old list with its own idle sheet | `sidetest --screen idlefold` deskIdleFold (desk_idle_*), `--screen home` home_idle_folded_first; `phone-back-test` Idle sheet |
+| Undated idle projects listed last, never "now" (2026-11-30) | keep | the Idle group sorts an unknown time last and says nothing for it (DeskSide.swift) | the old list | `--screen idlefold` idle_no_time_*; `--screen desk` desk_projects_order |
+| Needs you, Working, Waiting on others, Idle, the most first (SESS-001, SESS-002) | keep | the sidebar's groups, Waiting on others its own | the strip: needs you, then working | `--screen desk` desk_projects_order, desk_project_groups_are_the_sidebars; `nav-web-check` desk_strip_of_projects |
+| Empty sections not drawn, no count at 0 (DESK, 2026-11-30) | keep | a group with nothing in it is not drawn | the strip with nothing in it shows only All N | `--screen desk` desk_empty_sections_not_drawn; `desk-web-check` zero_sections_and_chips_not_drawn |
+| Counts are the calls shown (DESK-006) | keep: decisions are one queue, counted once | the Desk row's count, a project's count and the top bar's are `shownCalls` | the strip's count is the Desk's calls of that project | `--screen desk` desk_needs_you_count_is_the_boards; `nav-web-check` desk_strip_of_projects |
+| The project name is the headline, the title grey under it (decision 2026-11-28) | keep | the project page's head is the project; its Moving cards and rows the work and session under it | the same | `--screen desk` desk_project_leads_*; `project-web-check` |
+| One press opens what a row stands for (SESS-005) | keep | a project row opens its page; a session row its chat (chat first) | a chip opens the page; a session row its chat | `--screen home` pp_*; `project-web-check` |
+| An idle project on one line (SESS-004) | keep | one line with how long | the old list | `--screen home` home_side_project_words |
+| A row's right-click menu (SESS-030) | keep, its items translated: Open, Open the brief, New work in it, Open in terminal (Trace) | a project row's menu | n/a | `--screen home` home_project_row_menu |
+| A project on another machine says where it runs (SESS-034) | keep | its row's tooltip "Runs on <machine>" | the old list | by reading DeskSide.swift (no remote project in the fixtures) |
+| The list's last row is New project (SESS-033) | keep | New project, the list's last row | the + on the Desk's bar | `--screen home` home_side_new_project |
+| Empty state with New project (SESS-032) | keep | the board's words over New project | the Desk's own | by reading DeskSide.swift |
+| The memory line opens Sessions (SESS-027) | keep as a budget (the direction keeps budgets visible) | the foot's menu, "Sessions and memory · Claude 2.8 GB" | More, the old list's chip | `--screen home` home_foot_menu |
+| Settings, the phone, Alerts, Learn, Machines at the foot | keep | the foot: Settings and Open on, the menu with the rest, Machines' dot | More | `--screen home` home_foot_menu, home_foot_menu_learn; `nav-web-check` more_* |
+| Decisions (the sidebar's row) | translate: the decisions are Rules' (step 5); the foot's menu until then | the foot's menu | Rules, step 5 | `--screen home` home_foot_menu |
+| Plans and Objectives (the sidebar's rows) | translate: a plan is a piece of work (Moving, its steps), an objective a project's (the project page); the foot's menu until step 6 retires the pages | the foot's menu | More until step 6 | `--screen home` home_foot_menu |
+| The pages never scroll away | keep | pinned; only the projects scroll | the bottom bar | `--screen home` home_side_pages_pinned |
+| The sidebar folds (Cmd+Ctrl+S) and its width drags (NAV-007) | keep the fold (Ctrl+Cmd+S folds the Desk's own sidebar); its width stays fixed. Never folded by itself: a panel too wide for the window lies over the main column | Ctrl+Cmd+S | n/a | `--screen home` gap_ctrl_cmd_s_*, gap_900_panel_keeps_the_sidebar |
+| Talk from a row at the top of the phone Desk (decision 2026-11-29) | translate: Talk is a page of its own (picture A) | Talk in the sidebar | the bottom bar's Talk | `desk-talk-check` talk_in_the_bottom_bar |
+| **The old project view** | | | | |
+| New session here | translate: New work in <project> (an outcome and its done-when; its session is started behind it) | the project page's head: New work | the same | `--screen home` pp_head |
+| Continue the last conversation, Revive from the brief | translate: a piece of work continues from its own card (Continue, Steer in its chat); a session that is no piece of work answers in its chat; to think about where the project goes next, Talk about it | the project page: each session's Chat, each work's Steer; Talk about <project> on an idle page | the same | `--screen home` pp_talk_about_it |
+| Write the brief (no brief yet) | translate: the project's intent is drafted with the Talk lead (Talk about <project>, asked to draft the brief), or comes from New work's outcome; never a prompt typed into a session | the brief card says it has none, with Draft it in Talk | the same | `--screen home` pp_no_brief_draft_in_talk |
+| The folder over the name opens in Finder (SESS-046) | keep: the project's files, not session plumbing | the folder under the name is a link | n/a | `--screen home` pp_folder_opens_finder |
+| An idle project's page | translate: what was accepted, its sessions and Talk about it, never empty | the done work, the sessions, New work and Talk about it | the same | `--screen home` pp_idle_page |
+| **The old session panel** (beside a session on the board) | | | | |
+| Hand off now, Close session (SESS-025, SESS-020) | keep: allocating the session behind a piece of work is still the person's call when it is stuck or done | the session panel's Working tab foot | the old project view | `--screen home` pp_panel_hand_off_close |
+| The latest picture and Gallery (PANEL-007) | keep as evidence: what the work shows, opened large | Back to you cards show the pictures a reply names; the panel's Working tab its latest picture | the old project view | `--screen home` home_back_card_picture |
+| Files changed, Review and Merge (worktree) | translate: accepting a piece of work (Ready's Accept with its proofs and changes) | Ready on the Desk and the project page | Accept | `--screen desk` (Accept) |
+| Open the plan | translate: the piece of work is the plan (its card, its steps) | Moving's card and its panel | the same | `--screen home` pp_moving_card |
+| A plan's card, gate and New plan (PANEL-008) | translate: Moving with its steps; New work; the gate is a call on the page | the same | the same | `--screen home` pp_moving_card |
+| Pin a session to the tabs (SESS-012) | retire: session plumbing; Trace keeps it | Trace (Open in terminal) | n/a | n/a |
+| This session (hooks, skill: Set up, Install) | retire to Settings and Trace: set once, not per piece of work | Settings; Trace | n/a | n/a |
+| Who can type here, Typed here | retire to Trace: who types into a pane is the black box's | Trace | n/a | n/a |
+| Move here | retire to Trace: moving a session between hosts is plumbing | Trace | n/a | n/a |
 
 ## Routes from the Desk
 
@@ -230,6 +250,19 @@ the phone's `nav-web-check` model_label_not_styled_as_a_control.
   idlefold`), the carried-over table above, every route from the Desk inside
   its window with Trace as in the trace picture A (`sidetest --screen home`
   route_*), and labels never styled as controls (the section above).
+- The sweep of 2026-12-01 (22 gaps, its own pictures): every key and way in
+  acts on the Desk (Cmd+W, Esc, a notification, the palette, Shift+Cmd+N,
+  Show on Mac, Cmd+T, Cmd+1..9, Cmd+D, the tab keys), the sidebar stays at
+  every width and folds only on Ctrl+Cmd+S, one count for the Desk and the
+  Dock, the Trace bar counts the terminal's tabs, Plans and Objectives in the
+  foot's menu until step 6, the session panel's "···" (Hand off now, Close
+  session, Open in terminal), the project page's folder, Talk about it and
+  Draft it in Talk, a Back to you card's pictures, the chat saying its
+  question once, the sidebar's edge and fade, Answer at the row's edge, the
+  asking dots, a page of your own going back to Pages (`sidetest --screen
+  home` gap_*, pp_*, home_*). Left to the agents on them: the chat box's
+  lines (6), the needs-you notice (9), and a file page's chrome under the
+  sidebar (20, being reworked in FilePage.swift).
 - Steps 3 to 6 are next, in that order. The Desk on the phone still has its
   Talk row and the old bottom bar (Desk, Projects, Ideas, Rules, Ship,
   Pages) until step 3; the Mac's Ideas and Rules are their page files until

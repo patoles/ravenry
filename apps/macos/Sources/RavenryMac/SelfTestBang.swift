@@ -25,17 +25,15 @@ extension SelfTestBoard {
         d.show(project: nil)
         d.openChat(reel)
         settle(0.5)
-        guard var c = d.chat, c.key == reel else { check("bang_chat_opens", false, d.log.suffix(3).joined(separator: " | ")); return }
+        guard let c = d.chat, c.key == reel else { check("bang_chat_opens", false, d.log.suffix(3).joined(separator: " | ")); return }
         check("bang_chat_opens", wait(10) { c.loaded })
 
-        // The Desk's panel closed by itself since (seen on this board a while after a send): opened again on the chat, and said.
+        // The Desk's panel never closes by itself (it did a while after a send, 2026-12-02; the Desk keeps a selected
+        // session's panel across the hub's states now): where it would have, said, never opened again here.
         var closed: [String] = []
         func reopen(_ at: String) {
             guard d.selectedSession != reel || d.chat !== c else { return }
             closed.append(at)
-            let open = c.openRuns
-            d.openChat(reel); settle(0.5); c = d.chat ?? c; _ = wait(8) { c.loaded }
-            for id in open where !c.openRuns.contains(id) { c.toggleRun(id) }
         }
         func shot(_ name: String) { reopen(name); deskShot(name) }
         func send(_ words: String) -> Bool {
@@ -113,8 +111,7 @@ extension SelfTestBoard {
         let cb = item("/compact").flatMap { c.runBlocks[$0.id] }
         check("bang_slash_ran_with_what_it_printed", ran && texts(cb).contains(t("desk.chatSlashRan", ["name": "/compact"])) && texts(cb).contains("Compacted"), texts(cb).joined(separator: " | "))
         shot("bang-mac-slash.png")
-        // Not a check of this screen: where the Desk had closed the panel by itself.
-        NSLog("self-test: bang: the panel was closed by itself before: \(closed.isEmpty ? "never" : closed.joined(separator: ", "))")
+        check("bang_panel_never_closed_by_itself", closed.isEmpty, closed.joined(separator: ", "))
         d.select(session: nil)
         settle(0.3)
     }

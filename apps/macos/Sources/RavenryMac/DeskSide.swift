@@ -16,10 +16,14 @@ extension DeskView {
     /// The page shown, by the sidebar's key: "desk", "talk", "project:<id>", "page:<key>" (a page file, or "pages").
     var sideKey: String {
         if talkShown { return "talk" }
-        if let p = page { return "page:\(p)" }
+        // A page of your own (from Pages) lights Pages, its way back (the sweep's notes, 2026-12-01).
+        if let p = page { return DeskView.pinnedPages.contains(p) ? "page:\(p)" : "page:pages" }
         if let s = scope { return "project:\(s)" }
         return "desk"
     }
+
+    /// The pages with a row of their own in the sidebar.
+    static let pinnedPages: Set<String> = ["ideas", "rules", "ship", "pages"]
 
     /// The page's name in the top bar, and the grey words after it ("a project").
     func topTitle(_ st: HubState) -> (String, String?) {
@@ -267,6 +271,11 @@ extension DeskView {
         let mem = current?.memoryLine.map { " · " + t("side.memory", ["mem": $0]) } ?? ""
         m.addItem(MenuAction.item(t("sess.manage") + mem) { [weak self] in self?.log.append("foot sessions"); self?.host?.boardPage("sessions") })
         m.addItem(MenuAction.item(t("side.decisions")) { [weak self] in self?.log.append("foot decisions"); self?.host?.boardPage("decisions") })
+        // Plans and Objectives (all projects) until step 6 retires their pages: a plan is a piece of work, an objective
+        // a project's (docs/NAVIGATION.md, Carried over).
+        for p in current?.pages ?? [] where p.slot != nil && p.origin != "project" && (p.icon == "plans" || p.icon == "target") {
+            m.addItem(MenuAction.item(p.label) { [weak self] in self?.log.append("foot \(p.key)"); self?.host?.boardPage(p.key) })
+        }
         return m
     }
 

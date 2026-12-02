@@ -196,7 +196,11 @@ final class Board: NSObject {
         deskFiles.isHidden = true
         deskFiles.hub = hub
         deskFiles.toast = { [weak self] m in self?.said(m) }
-        deskFiles.onClose = { [weak self] in self?.desk.show(project: nil) }
+        // Closed: a page of your own back to Pages, where it was opened from; else the Desk.
+        deskFiles.onClose = { [weak self] in
+            guard let self else { return }
+            if let p = self.desk.page, !DeskView.pinnedPages.contains(p) { self.desk.showPage("pages") } else { self.desk.show(project: nil) }
+        }
         for f in [plan, idea, alerts, files, decisions, learn, machines, sessionsPage, newProject] as [FormPage] {
             f.isHidden = true
             f.hub = hub
@@ -644,8 +648,9 @@ final class Board: NSObject {
         // card's line made the first state look like a later one, and every Needs you toasted).
         let first = lastOpen.isEmpty && lastYou.isEmpty && log.isEmpty
         SessionLinks.shared.stateArrived(st, hub: hub, board: self)
-        // The Dock icon's badge: the hub's Needs you count, as it came (ALERT-018).
-        DockBadge.set(st.counts["you"], from: hub)
+        // The Dock icon's badge: the calls the Desk shows when it is the window's home (the sweep's notes, 2026-12-01:
+        // the Desk said 7, the Dock 6), else the hub's Needs you count, as it came (ALERT-018).
+        DockBadge.set(openOnWhere == "desk" ? desk.shownCalls(st, nil) : st.counts["you"], from: hub)
         if !pinsPlaced {
             pinsPlaced = true
             for k in pinned where st.find(k) != nil { pinTab(k) }
@@ -842,6 +847,8 @@ final class Board: NSObject {
     }
 
     func toggleSidebar() {
+        // On the Desk: the Desk's own sidebar (Ctrl+Cmd+S), never the hidden board's.
+        if deskShown || deskFrame { desk.toggleSide(); prefs?.set(desk.sideHidden, forKey: "deskSideHidden"); log.append("desk sidebar \(desk.sideHidden ? "hidden" : "shown")"); return }
         sideHidden.toggle()
         prefs?.set(sideHidden, forKey: "sidebarHidden")
         log.append("sidebar \(sideHidden ? "hidden" : "shown")")
@@ -927,6 +934,14 @@ final class Board: NSObject {
 
     func pickProject(_ id: String, why: String = "project") {
         guard let p = hub.state?.project(id) else { return }
+        // On the Desk (a notification, the palette, a link): the project's own page on the Desk, never the board's.
+        if deskShown || deskFrame {
+            if deskFrame { showDesk(why: "project \(why)") }
+            desk.show(project: id)
+            note("project \(id) (\(why)): its page on the Desk")
+            if !Board.quietPicks.contains(why) { openOnDone = true; personPicked(why) }
+            return
+        }
         if let s = p.mainSession { pickSession("\(p.id)/\(s.surfaceId)", why: why); return }
         if !Board.quietPicks.contains(why) { openOnDone = true }
         overlay = false
@@ -1495,8 +1510,8 @@ final class Board: NSObject {
             goingBack = false
             return
         }
-        // A page over the whole sheet opened from the Desk: its head's link was Back to the Desk, and Close goes there too.
-        if root.traceBack != nil, root.middle != nil, root.wideMiddle {
+        // A page or view opened from the Desk (framed, or over the whole sheet): Close, Esc and Cmd+W go back to it.
+        if deskFrame || (root.traceBack != nil && root.middle != nil && root.wideMiddle) {
             log.append("back to the Desk")
             backToWork()
             return
@@ -1648,6 +1663,7 @@ final class Board: NSObject {
 
     /// Ctrl+Tab and back: from the view's tab (the strip's last), the first tab or the last.
     func stepTab(_ d: Int) {
+        if deskShown { openFramed(why: d > 0 ? "next tab" : "previous tab") }
         if showingMiddle { tabCommand(d > 0 ? "next tab" : "previous tab") { $0.select(index: d > 0 ? 0 : $0.tabs.count - 1) } } else { ws.step(d); render(); personPicked(d > 0 ? "next tab" : "previous tab") }
     }
 
@@ -1655,12 +1671,18 @@ final class Board: NSObject {
     /// project or Start goes back where it was opened from; on a terminal,
     /// the pane with the keyboard (never a shell hidden behind a page).
     func closeCommand() {
+        // On the Desk: what the Desk has open closes (its panel, a picture, a page), never a pane hidden behind it.
+        if deskShown { let c = desk.closeFront(); log.append("command close: the desk's \(c ?? "nothing")"); return }
         if showingMiddle { log.append("command close: back"); back(); return }
         ws.closeFocused()
+        // Framed by the Desk, its last tab closed: back to the Desk.
+        if deskFrame && ws.tabs.isEmpty { showDesk(why: "its last tab closed") }
     }
 
     /// ravenryd focus (pane.focus): the terminal comes to the front for the pane the daemon names.
     func toTerminal() {
+        // On the Desk: the terminal framed in its main area (the phone's Show on Mac, ravenryd's focus).
+        if deskShown { openFramed(why: "terminal") }
         guard showingMiddle else { return }
         front = .tab
         hideMiddle()

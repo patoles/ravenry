@@ -328,7 +328,8 @@ final class DeskKeyGrid: Flipped {
     override func layout() {
         super.layout()
         let h = place(bounds.width, apply: true)
-        if abs(h - height) > 0.5 { height = h; invalidateIntrinsicContentSize() }
+        // Taller at a narrower width (one column): the stack around it lays out again, so what follows never touches it.
+        if abs(h - height) > 0.5 { height = h; invalidateIntrinsicContentSize(); superview?.needsLayout = true }
     }
 }
 

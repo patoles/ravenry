@@ -13,7 +13,9 @@ extension SelfTestBoard {
         var you: Int?
         hub.get("/api/sidebar") { _, j in you = ((j["counts"] as? [String: Any])?["you"] as? NSNumber)?.intValue ?? -1 }
         _ = wait(5) { you != nil }
-        let n = you ?? -1
+        // With the Desk as the window's home, the badge is the Desk's calls (one count with the Desk); else the hub's.
+        let onDesk = board.openOnWhere == "desk"
+        let n = onDesk ? board.hub.state.map { board.desk.shownCalls($0, nil) } ?? -1 : you ?? -1
         check("dock_badge_hub_count", wait(5) { NSApp.dockTile.badgeLabel == String(n) } && n > 0,
               "hub \(n), state \(hub.state?.counts["you"] ?? -1), badge \(NSApp.dockTile.badgeLabel ?? "none")")
         // A second window on its own stream: still one badge, the same number; closing it keeps the first's.
@@ -26,7 +28,9 @@ extension SelfTestBoard {
         } else {
             check("dock_badge_two_windows", false, "no second window")
         }
-        // The hub's next state with nobody in Needs you: the badge goes.
+        // The hub's next state with nobody in Needs you: the badge goes (the board's count; the Desk's is checked in
+        // `--screen home` home_dock_badge_is_the_desks_count).
+        if onDesk { check("dock_badge_label_words", DockBadge.label(0) == nil && DockBadge.label(3) == "3" && DockBadge.label(12) == "12"); return }
         hub.testPatch = { st in
             var st = st
             var sb = st["sidebar"] as? [String: Any] ?? [:]

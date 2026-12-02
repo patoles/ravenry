@@ -1065,7 +1065,8 @@ final class DeskChat: NSObject {
 
 /// The chat's scroll view in the panel: kept at its foot while it was there, whatever comes in.
 final class DeskChatView: Flipped {
-    let scroll = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 4, left: 0, bottom: 10, right: 12))
+    // 12 over its first line: never cut by the rule above the chat (the sweep's notes, 2026-12-01).
+    let scroll = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 12, left: 0, bottom: 10, right: 12))
     /// At the foot: new rows keep it there.
     var stick = true
     var onScrolled: (() -> Void)?

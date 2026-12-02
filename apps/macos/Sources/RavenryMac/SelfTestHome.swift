@@ -82,7 +82,13 @@ extension SelfTestBoard {
         // The board's own pages that were at its sidebar's foot: a menu beside Settings, each opening on the board with Back
         // to the Desk.
         let fm = d.footMenu().items.filter { !$0.isSeparatorItem }.map(\.title)
-        check("home_foot_menu", d.rows["footMenu"] != nil && fm.count == 6 && fm[0] == t("side.learn") && fm[1].hasPrefix(t("side.machines")) && fm[2] == t("side.phone") && fm[3] == t("side.alerts")
+        // One count: the Dock's badge is the Desk's calls (the sweep's notes: the Desk said 7, the Dock 6).
+        check("home_dock_badge_is_the_desks_count", wait(5) { NSApp.dockTile.badgeLabel == DockBadge.label(d.shownCalls(hub.state!, nil)) },
+              "badge \(NSApp.dockTile.badgeLabel ?? "none") desk \(d.shownCalls(hub.state!, nil)) hub \(hub.state?.counts["you"] ?? -1)")
+        // Plans and Objectives after them until step 6 (the sweep's notes: no way in from the Desk).
+        let planObj = (hub.state?.pages ?? []).filter { $0.slot != nil && $0.origin != "project" && ($0.icon == "plans" || $0.icon == "target") }.map(\.label)
+        check("home_foot_menu_plans_objectives", planObj.count == 2 && planObj.allSatisfy { fm.contains($0) }, "\(planObj) in \(fm)")
+        check("home_foot_menu", d.rows["footMenu"] != nil && fm.count == 6 + planObj.count && fm[0] == t("side.learn") && fm[1].hasPrefix(t("side.machines")) && fm[2] == t("side.phone") && fm[3] == t("side.alerts")
               && fm[4].hasPrefix(t("sess.manage")) && fm[5] == t("side.decisions"), fm.joined(separator: "|"))
         // A project's row has the board's project menu (SESS-030).
         let pm = d.projectMenu("paper-boat").items.filter { !$0.isSeparatorItem }.map(\.title)
@@ -150,6 +156,7 @@ extension SelfTestBoard {
 
         homeProject(d, hub)
         homeRoutes(d, hub)
+        homeGaps(d, hub)
 
         // Light, as the picture's twin, the sidebar at its top.
         d.nav.contentView.scroll(to: .zero)
@@ -178,9 +185,15 @@ extension SelfTestBoard {
         let calls = d.projectCalls(st, "paper-boat")
         let moving = data["moving"] as? [[String: Any]] ?? []
         let sessions = data["sessions"] as? [[String: Any]] ?? []
-        check("pp_head", findLabel(d.main) { $0 == "paper-boat" } && findLabel(d.main) { $0 == (data["folder"] as? String) } && d.rows["pp:terminal"] != nil && d.buttons["pp:newWork"]?.title == "+  " + t("pp.newWorkIn", ["name": "paper-boat"])
+        check("pp_head", findLabel(d.main) { $0 == "paper-boat" } && (findLabel(d.main) { $0 == (data["folder"] as? String) } || d.buttons["pp:folder"]?.title == (data["folder"] as? String)) && d.rows["pp:terminal"] != nil && d.buttons["pp:newWork"]?.title == "+  " + t("pp.newWorkIn", ["name": "paper-boat"])
               && findLabel(d.main) { $0 == t("pp.moving", ["n": "\(moving.count)"]) } && findLabel(d.main) { $0 == t("pp.movingHead") } && !findLabel(d.top) { $0.hasPrefix("A calm little game") } && (calls.isEmpty || findLabel(d.main) { $0 == t("pp.needsYou", ["n": "\(calls.count)"]) }) && d.traceBar.isHidden,
               "\(calls.count) calls, \(moving.count) moving")
+        // Answer at the card's right edge (the sweep's notes, 2026-12-01: it floated mid-row).
+        d.layoutSubtreeIfNeeded()
+        check("pp_answer_at_the_right_edge", calls.allSatisfy { c in
+            guard let card = d.rows["pp:call:\(c.key)"], let b = d.buttons["pp:answer:\(c.key)"] else { return false }
+            return card.bounds.maxX - b.convert(b.bounds, to: card).maxX <= 16
+        }, calls.map(\.key).joined(separator: ","))
         check("pp_waiting_rows", calls.allSatisfy { d.rows["pp:call:\($0.key)"] != nil && d.buttons["pp:answer:\($0.key)"] != nil }, calls.map(\.key).joined(separator: ","))
         let m0 = moving.first ?? [:]
         let mid = m0["id"] as? String ?? "-"
@@ -207,6 +220,11 @@ extension SelfTestBoard {
             settle(1)
             homeShot("pp-mac-chat.png")
             check("pp_chat_panel_beside_page", (d.detailFrame?.minX ?? 0) >= d.main.frame.maxX && !d.main.isHidden)
+            // Kept from the old panel (docs/NAVIGATION.md Carried over): Hand off now and Close session in its "···".
+            let sm = d.current.flatMap { st in d.anySession(st, k) }.map { d.sessionMenu(d.current!, $0).items.filter { !$0.isSeparatorItem }.map(\.title) } ?? []
+            check("pp_panel_hand_off_close", d.rows["sessionMenu:\(k)"] != nil && sm.contains(t("desk.handOffNow")) && sm.contains(t("pp.openInTerminal")), sm.joined(separator: "|"))
+            // The folder opens in Finder (kept, SESS-046): a link in the control style (not pressed here: no Finder window).
+            check("pp_folder_opens_finder", d.buttons["pp:folder"]?.titleColor == "work" && d.buttons["pp:folder"]?.toolTip == t("project.openFolder"), d.buttons["pp:folder"]?.title ?? "none")
             _ = escKey()
             _ = wait(3) { d.selectedSession == nil }
         }
@@ -240,6 +258,26 @@ extension SelfTestBoard {
         _ = escKey()
         // Reopen, so the board is as it was.
         if let id = ready?.id { hub.post("/api/works/reopen", ["id": id]) { _, _ in } }
+        // An idle project's page is never empty: Talk about it fills Talk's box for the person to finish (translated from
+        // the old Continue and Revive).
+        if let idle = hub.state?.projects.first(where: { p in !(hub.state?.works.contains { $0.project == p.id && $0.state != "accepted" } ?? false) && d.shownCalls(hub.state!, p.id) == 0 && p.machine == nil }) {
+            d.show(project: idle.id)
+            _ = wait(8) { d.projectData != nil && d.scope == idle.id && d.rows["pp:talkAbout"] != nil }
+            settle(0.4)
+            homeShot("pp-mac-idle.png")
+            check("pp_idle_page", d.rows["pp:talkAbout"] != nil, idle.id)
+            d.rows["pp:talkAbout"]?.press()
+            check("pp_talk_about_it", wait(3) { d.talkShown && d.talkPage.field.stringValue.contains(idle.name) }, d.talkPage.field.stringValue)
+            d.talkPage.field.stringValue = ""
+            // No brief: Draft it in Talk (translated from Write the brief).
+            if d.projectData?["brief"] == nil || d.projectData?["brief"] is NSNull {
+                d.show(project: idle.id)
+                _ = wait(8) { d.buttons["pp:draftBrief"] != nil }
+                if let b = d.buttons["pp:draftBrief"] { pressDesk(b) }
+                check("pp_no_brief_draft_in_talk", wait(3) { d.talkShown && d.talkPage.field.stringValue.contains(idle.name) }, d.talkPage.field.stringValue)
+                d.talkPage.field.stringValue = ""
+            }
+        } else { check("pp_idle_page", false, "no idle project in the fixture") }
         d.show(project: nil)
     }
 
@@ -302,6 +340,128 @@ extension SelfTestBoard {
         if let r = d.rows["project:paper-boat"] { r.press() }
         check("route_sidebar_press_unframes", wait(4) { self.board.deskShown && !self.board.deskFrame && d.scope == "paper-boat" })
         d.show(project: nil)
+    }
+
+    /// The sweep's gaps (scratchpad sweep GAPS.md, 2026-12-01): every key and every way in from outside the Desk acts
+    /// on the Desk, never on the board hidden behind it.
+    func homeGaps(_ d: DeskView, _ hub: HubClient) {
+        let b = board
+        func inside() -> Bool { b.deskFrame && !b.deskShown && !d.isHidden && !d.nav.isHidden && b.sidebar.isHidden && b.panel.isHidden && b.root.deskHole != nil }
+        func atDesk() -> Bool { b.deskShown && !b.deskFrame }
+        func said() -> String { "framed \(b.deskFrame) shown \(b.deskShown) scope \(d.scope ?? "-") log \(b.log.suffix(3))" }
+        func terminals() -> Int { homeAllViews(b.root).filter { $0 is TerminalView }.count }
+        func home() { b.showDesk(why: "test"); d.show(project: nil); _ = wait(3) { atDesk() } }
+        let sess = hub.state?.projects.first { $0.id == "paper-boat" }?.sessions.first.map { "paper-boat/\($0.surfaceId)" }
+        // 1. Cmd+W on the Desk: the Desk's panel closes, never a pane hidden behind it; with nothing open, nothing.
+        home()
+        let t0 = terminals(), tabs0 = b.ws.tabs.count
+        _ = key("w", [.command])
+        check("gap_cmd_w_bare_desk_closes_nothing", atDesk() && terminals() == t0 && b.ws.tabs.count == tabs0, "\(t0) -> \(terminals()), tabs \(tabs0) -> \(b.ws.tabs.count), \(said())")
+        if let k = sess {
+            d.select(session: k)
+            _ = wait(3) { d.selectedSession == k }
+            _ = key("w", [.command])
+            check("gap_cmd_w_closes_the_desk_panel", wait(3) { d.selectedSession == nil } && terminals() == t0 && atDesk(), "\(said())")
+        }
+        // 2. From outside: a project picked (a notification, the palette, a link) opens its page on the Desk.
+        home()
+        b.topLevel { $0.pickProject("paper-boat", why: "notification") }
+        check("gap_project_from_outside_opens_its_desk_page", wait(3) { atDesk() && d.scope == "paper-boat" }, said())
+        home()
+        if let k = sess { b.pickSession(k, why: "notification") }
+        check("gap_session_from_outside_inside_the_desk", wait(4) { inside() }, said())
+        home()
+        _ = key("N", [.command, .shift])
+        check("gap_new_session_key_inside_the_desk", wait(4) { inside() }, said())
+        home()
+        b.toTerminal()
+        check("gap_show_on_mac_inside_the_desk", wait(4) { inside() }, said())
+        // 3. Back from what the Desk opened: Esc and Cmd+W return to the Desk, never the old terminal.
+        home()
+        d.show(project: "paper-boat")
+        d.host?.openBrief("paper-boat")
+        _ = wait(4) { inside() }
+        b.back()
+        check("gap_esc_from_the_brief_back_to_the_desk", wait(4) { atDesk() && d.scope == "paper-boat" }, said())
+        d.host?.openBrief("paper-boat")
+        _ = wait(4) { inside() }
+        _ = key("w", [.command])
+        check("gap_cmd_w_from_the_brief_back_to_the_desk", wait(4) { atDesk() && d.scope == "paper-boat" }, said())
+        // 4. The terminal keys on the Desk: inside it, the way back at the head.
+        for (name, k, m) in [("cmd_t", "t", NSEvent.ModifierFlags.command), ("cmd_1", "1", .command), ("cmd_d", "d", .command), ("next_tab", "]", [.command, .shift])] {
+            home()
+            _ = key(k, m)
+            check("gap_\(name)_inside_the_desk", wait(4) { inside() } && (b.root.traceBack as? TraceBackBar) != nil, said())
+        }
+        // 11. Ctrl+Cmd+S folds the Desk's own sidebar; at 900 pt a panel open keeps it.
+        home()
+        _ = key("s", [.command, .control])
+        check("gap_ctrl_cmd_s_folds_the_desk_sidebar", wait(2) { d.sideHidden && d.nav.isHidden }, said())
+        _ = key("s", [.command, .control])
+        check("gap_ctrl_cmd_s_brings_it_back", wait(2) { !d.sideHidden && !d.nav.isHidden }, said())
+        let was = window.frame
+        window.setFrame(NSRect(x: was.minX, y: was.minY, width: 900, height: was.height), display: true)
+        settle(0.5)
+        if let k = hub.state?.deskSessions.first(where: { $0.group == "calls" })?.key ?? hub.state?.deskSessions.first?.key {
+            d.openChat(k)
+            _ = wait(3) { d.selectedSession == k && d.detailFrame != nil }
+            settle(0.6)
+            check("gap_900_panel_keeps_the_sidebar", !d.nav.isHidden && !d.sidePages.isHidden && !d.foot.isHidden && d.detailFrame != nil
+                  && (d.detailFrame?.minX ?? 0) >= DeskView.sideW && d.main.isHidden, "width \(window.frame.width) panel \(d.detailFrame.map { "\($0)" } ?? "none") main hidden \(d.main.isHidden)")
+            homeShot("gap-900-panel.png")
+            d.select(session: nil)
+        }
+        window.setFrame(was, display: true)
+        settle(0.4)
+        home()
+        // A Back to you session's panel stays open through its turn (2026-12-02: it closed by itself a few seconds after a
+        // send): sent from its panel, then left out of the hub's Desk list for a while, as a session going to work can be.
+        if let x = hub.state?.deskSessions.first(where: { $0.group == "back" && !$0.program }) {
+            d.openChat(x.key)
+            _ = wait(4) { d.selectedSession == x.key && d.detailFrame != nil }
+            let box = homeAllViews(d).compactMap { $0 as? DeskSayField }.first { f in d.detailFrame.map { $0.contains(f.convert(f.bounds, to: d).insetBy(dx: 2, dy: 2)) } ?? false }
+            box?.stringValue = "Go on with the next step"
+            box?.onSubmit?(box?.stringValue ?? "")
+            hub.testPatch = { st in
+                var st = st
+                var dk = st["desk"] as? [String: Any] ?? [:]
+                dk["sessions"] = (dk["sessions"] as? [[String: Any]] ?? []).filter { "\($0["project"] ?? "")/\($0["surfaceId"] ?? "")" != x.key }
+                st["desk"] = dk
+                return st
+            }
+            _ = wait(6) { hub.state?.deskSession(x.key) == nil }
+            settle(2)
+            let kept = d.selectedSession == x.key && d.detailFrame != nil && d.chat?.key == x.key
+            hub.testPatch = nil
+            _ = wait(6) { hub.state?.deskSession(x.key) != nil }
+            check("gap_back_to_you_panel_stays_through_its_turn", kept && d.selectedSession == x.key && d.detailFrame != nil, "box \(box != nil) kept \(kept), \(d.log.suffix(3))")
+            d.select(session: nil)
+        } else { check("gap_back_to_you_panel_stays_through_its_turn", false, "no Back to you session") }
+        // 12. The terminal's tabs counted on the Desk's Trace bar, all of them behind it.
+        d.update(hub.state)
+        let nt = b.ws.tabs.count
+        let tabsWords = t(nt == 1 ? "desk.oneTab" : "desk.nTabs", ["n": "\(nt)"])
+        check("gap_trace_counts_the_terminal_tabs", nt > 0 && wait(3) { (d.rows["trace"]?.accessibilityLabel() ?? "").contains(tabsWords) }, "\(nt) tabs, \(d.rows["trace"]?.accessibilityLabel() ?? "none")")
+        // 15. A Back to you card shows the pictures its reply names, not their paths.
+        if let x = hub.state?.deskSessions.first(where: { $0.group == "back" && !DeskView.shotPaths($0.reply ?? "").isEmpty }) {
+            check("home_back_card_picture", wait(3) { d.rows["back:\(x.key):shot:0"] != nil }, x.key)
+        } else { check("home_back_card_picture", false, "no Back to you reply naming a picture on this Mac: \(hub.state?.deskSessions.filter { $0.group == "back" }.map { String(($0.reply ?? "").prefix(80)) } ?? [])") }
+        // 14. A session asking, in its own chat: its question said once (its card), no "asked in its chat", no link to itself.
+        if let x = hub.state?.deskSessions.first(where: { $0.group == "calls" && !$0.program }) {
+            d.openChat(x.key)
+            _ = wait(4) { d.selectedSession == x.key && d.chat?.key == x.key }
+            settle(0.6)
+            // In the panel only (the Desk's own list keeps its card, with its link to this chat).
+            let panel = d.detailFrame ?? .zero
+            func inPanel(_ v: NSView) -> Bool { panel.contains(v.convert(v.bounds, to: d).insetBy(dx: 1, dy: 1)) }
+            let said = textFields(d).filter { inPanel($0) }.map(\.stringValue)
+            let link = d.buttons["chat:\(x.key)"].map { $0.window != nil && inPanel($0) } ?? false
+            check("gap_chat_says_its_question_once", !said.contains(t("pdesk.askedInChat")) && !link && said.contains { $0.hasPrefix(t("desk.asksBelow", ["ago": "#"]).components(separatedBy: "#").first ?? "-") },
+                  "\(x.key): \(said.prefix(6))")
+            homeShot("gap-chat-asking.png")
+            d.select(session: nil)
+        }
+        home()
     }
 
     func homeAllViews(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap { homeAllViews($0) } }

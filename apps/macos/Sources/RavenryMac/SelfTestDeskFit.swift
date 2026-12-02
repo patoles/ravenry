@@ -25,6 +25,14 @@ extension SelfTestBoard {
             window.contentView?.layoutSubtreeIfNeeded()
             let n = "desk_fit_\(c.name.replacingOccurrences(of: "-", with: "_"))"
             let main = d.main.frame, panel = d.detailFrame
+            // Too narrow for the column beside the panel: the sidebar stays and the panel lies over the column (the sweep's
+            // notes, 2026-12-01: the sidebar never goes with nothing in its place).
+            if c.chat, d.main.isHidden, let p = panel {
+                check("\(n)_panel_over_the_column_sidebar_kept", !d.nav.isHidden && p.minX >= DeskView.sideW && p.maxX <= d.bounds.width + 0.5,
+                      "window \(Int(window.contentView?.bounds.width ?? 0)), panel \(p)")
+                deskShot("desk-fit-\(c.name).png")
+                continue
+            }
             check("\(n)_column_placed", main.minX >= 0 && main.maxX <= d.bounds.width + 0.5 && (panel.map { main.maxX <= $0.minX + 0.5 && $0.maxX <= d.bounds.width + 0.5 } ?? true) && (!c.chat || panel != nil),
                   "window \(Int(window.contentView?.bounds.width ?? 0)) (least \(Int(least))), column \(main), panel \(panel.map { "\($0)" } ?? "none")")
             let docW = d.main.documentView?.frame.width ?? 0, clipW = d.main.contentView.bounds.width

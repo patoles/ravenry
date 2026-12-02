@@ -46,7 +46,9 @@ extension DeskView {
     }
 
     /// A session the Desk lists, else one of the project page's.
-    func anySession(_ st: HubState, _ key: String?) -> HubDeskSession? { st.deskSession(key) ?? pageSession(key) }
+    func anySession(_ st: HubState, _ key: String?) -> HubDeskSession? {
+        st.deskSession(key) ?? pageSession(key) ?? (key != nil && heldSession?.key == key ? heldSession : nil)
+    }
 
     // MARK: the page
 
@@ -70,7 +72,18 @@ extension DeskView {
         let term = textButton(t("pp.openInTerminal"), "shell", key: "pp:terminal") { [weak self] in self?.openInTerminal(pid) }
         let new = DK.button("+  " + t("pp.newWorkIn", ["name": p.name]), .primary, big: false) { [weak self] in self?.host?.newWork(pid) }
         buttons["pp:newWork"] = new
-        let folder = DK.small((d?["folder"] as? String) ?? p.folderShort ?? "", "tx3", 12.5)
+        // The folder over the name opens in Finder (SESS-046, kept: the project's files, not session plumbing).
+        let folderWords = (d?["folder"] as? String) ?? p.folderShort ?? ""
+        let folderLink = RButton(folderWords, .link) { [weak self] in
+            self?.log.append("pp folder \(pid)")
+            self?.host?.hub.post("/api/project/open-folder", ["projectId": pid]) { [weak self] code, j in
+                if code != 200 { self?.host?.toast(j["error"] as? String ?? "\(code)") }
+            }
+        }.sizedText(12.5)
+        folderLink.titleColor = "work"
+        folderLink.toolTip = t("project.openFolder")
+        buttons["pp:folder"] = folderLink
+        let folder: NSView = p.folder == nil || p.machine != nil ? DK.small(folderWords, "tx3", 12.5) : folderLink
         // Its buttons beside its name, or under it when the column is narrow (its chat open beside the page).
         if narrow {
             let nameRow = hstack([name, hstack(pills, spacing: 8), spring()], spacing: 14)
@@ -98,9 +111,24 @@ extension DeskView {
             left.append(DK.head(t("pp.movingHead"), "work", moving.count))
             left.append(vstack(moving.map { movingCard(st, $0) }, spacing: 12))
         }
-        if left.isEmpty { left.append(DK.text(t("pp.nothingMoves"), 14, "tx2")) }
+        if left.isEmpty {
+            // An idle project (translated from the old Continue and Revive, docs/NAVIGATION.md Carried over): new work,
+            // or Talk about where it goes next; never an empty page.
+            left.append(DK.text(t("pp.nothingMoves"), 14, "tx2"))
+            let talk = textButton(t("pp.talkAbout"), "ask", key: "pp:talkAbout") { [weak self] in self?.talkAbout(t("pp.talkAboutSeed", ["name": p.name])) }
+            left.append(hstack([talk, spring()], spacing: 10))
+        }
         var right: [NSView] = []
         if let b = d?["brief"] as? [String: Any] { right.append(briefCard(pid, b)) }
+        else if d != nil {
+            // No brief yet (translated from Write the brief): its intent drafted with the Talk lead, never a session prompt.
+            let draft = RButton(t("pp.draftInTalk"), .link) { [weak self] in self?.talkAbout(t("pp.draftBriefSeed", ["name": p.name])) }.sizedText(13.5)
+            draft.titleColor = "work"
+            buttons["pp:draftBrief"] = draft
+            let head = hstack([label(t("pp.brief"), Fonts.pt(15, .bold)), spring(), draft], spacing: 8)
+            head.alignment = .firstBaseline
+            right.append(DK.card([head, DK.text(t("pp.noBrief"), 13.5, "tx2")], spacing: 10, fill: "card", radius: 14, pad: 18))
+        }
         if let objs = d?["objectives"] as? [[String: Any]], !objs.isEmpty { right.append(objectivesCard(objs)) }
         let lc = vstack(left + [DK.filler()], spacing: 12)
         if right.isEmpty || narrow { out.append(lc); out += right } else {
@@ -183,7 +211,13 @@ extension DeskView {
         q.lineBreakMode = .byTruncatingTail
         q.toolTip = s.question
         q.setContentCompressionResistancePriority(.init(100), for: .horizontal)
-        let row = hstack([vstack([line1, q], spacing: 4), answer], spacing: 14)
+        // The words take the row's room, Answer at its right edge (the picture; the sweep's notes: it floated mid-row).
+        let words = vstack([line1, q], spacing: 4)
+        words.setContentHuggingPriority(.init(1), for: .horizontal)
+        answer.setContentHuggingPriority(.required, for: .horizontal)
+        answer.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let row = hstack([words, answer], spacing: 14)
+        row.distribution = .fill
         row.alignment = NSLayoutConstraint.Attribute.centerY
         let card = DeskPress(fill: "card", ring: "you", radius: 12)
         card.ringWidth = 1
@@ -239,7 +273,9 @@ extension DeskView {
         if let since = m["since"] as? String, !DK.longAgo(since).isEmpty { meta.append(t("desk.forTime", ["time": DK.longAgo(since)])) }
         if let model = m["model"] as? String { meta.append(model) }
         // Its title wraps; its assistant, model and time at the right, on its first line.
-        let dotCol = vstack([DK.dot(w?.working == false ? "tx3" : "work", 9)], spacing: 0, insets: NSEdgeInsets(top: 6, left: 0, bottom: 0, right: 0))
+        // Asking: orange, as its row in the sidebar (the sweep's notes, 2026-12-01: grey beside "Asks").
+        let asks = w?.state == "you" || ((m["now"] as? [String: Any])?["verb"] as? String) == "Asks"
+        let dotCol = vstack([DK.dot(asks ? "you" : w?.working == false ? "tx3" : "work", 9)], spacing: 0, insets: NSEdgeInsets(top: 6, left: 0, bottom: 0, right: 0))
         let metaCol = vstack([DK.small(meta.joined(separator: " · "), "tx3", 12.5)], spacing: 0, insets: NSEdgeInsets(top: 3, left: 0, bottom: 0, right: 0))
         let line1 = hstack([dotCol, DK.text(m["title"] as? String ?? "", 16, "tx", .semibold), spring(), metaCol], spacing: 10)
         line1.alignment = .top
@@ -364,7 +400,7 @@ extension DeskView {
         for x in list {
             let key = x["key"] as? String ?? ""
             let st = x["state"] as? String ?? "idle"
-            let color = st == "working" ? "work" : st == "you" ? "you" : "tx3"
+            let color = st == "you" || (x["verb"] as? String) == "Asks" ? "you" : st == "working" ? "work" : "tx3"
             let name = label(x["name"] as? String ?? "", Fonts.pt(14, .semibold))
             name.lineBreakMode = .byTruncatingTail
             name.widthAnchor.constraint(equalToConstant: narrow ? 120 : 150).isActive = true
