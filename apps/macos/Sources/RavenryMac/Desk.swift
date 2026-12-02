@@ -3262,9 +3262,9 @@ final class DeskView: Box {
         let say = RButton(t("desk.stopAndSay"), .link) { [weak self] in
             guard let self else { return }
             let v = (self.drafts[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if v.isEmpty { self.nudge(key, t("desk.stopAndSayEmpty")); return }
-            self.chat?.sent(String(v.prefix(8000)))
-            self.streamStop(x, work: sv.work, text: String(v.prefix(8000)))
+            // What was added to the box goes with the words, as Return sends it (DeskChatSend.swift stopAndSay).
+            if v.isEmpty && (DeskAttach.picks[x.key] ?? []).isEmpty { self.nudge(key, t("desk.stopAndSayEmpty")); return }
+            self.stopAndSay(x, work: sv.work, words: String(v.prefix(8000)))
         }.sizedText(14.5)
         say.isEnabled = !isBusy
         buttons["stopSay:\(x.key)"] = say
@@ -3282,7 +3282,7 @@ final class DeskView: Box {
     var stopButtons: [String: DeskStopButton] = [:]
 
     /// Stop (beside the box) and Stop and say this (over it), for a worker on cards: POST /api/workers/stop, person-only.
-    func streamStop(_ x: HubDeskSession, work: String, text: String?) {
+    func streamStop(_ x: HubDeskSession, work: String, text: String?, picks: [DeskPick] = []) {
         let key = "stop:\(x.key)"
         guard let h = host, !busy.contains(key) else { return }
         busy.insert(key)
@@ -3291,6 +3291,8 @@ final class DeskView: Box {
         update(current)
         var b: [String: Any] = ["work": work]
         if let text { b["text"] = text }
+        let paths = picks.compactMap(\.path)
+        if !paths.isEmpty { b["paths"] = paths }
         h.hub.post("/api/workers/stop", b) { [weak self] code, j in
             guard let self else { return }
             self.busy.remove(key)
@@ -3301,9 +3303,11 @@ final class DeskView: Box {
                 self.said(text.map { t("desk.stoppedSaidToast", ["title": x.title, "words": String($0.prefix(60))]) } ?? t("desk.stoppedToast", ["title": x.title]), flash: "say:\(x.key)", word: t("notice.stopped"))
             } else {
                 let e = j["error"] as? String ?? "\(code)"
-                if let text { self.chat?.unsent(text) }
+                if text != nil || !picks.isEmpty { self.chat?.unsent(text ?? "") }
+                // What was added goes back in the box, as Return does when refused.
+                if !picks.isEmpty { DeskAttach.picks[x.key] = picks + (DeskAttach.picks[x.key] ?? []) }
                 self.log.append("stop worker \(x.key) refused \(code): \(e)")
-                self.failed("say:\(x.key)", e, retry: { [weak self] in self?.streamStop(x, work: work, text: text) })
+                self.failed("say:\(x.key)", e, retry: { [weak self] in picks.isEmpty ? self?.streamStop(x, work: work, text: text) : self?.stopAndSay(x, work: work, words: text ?? "") })
             }
             self.signature = ""
             self.update(self.current)

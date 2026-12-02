@@ -121,9 +121,14 @@ extension SelfTestBoard {
         check("chatfast_send_box_empty_focused_in_view", first.map { $0.empty && $0.focused && $0.inView } == true, "\(String(describing: first))")
         check("chatfast_send_sending_mark", first?.mark == true, "\(String(describing: first))")
         check("chatfast_sending_mark_goes", wait(8) { !findLabel(c.view) { $0 == t("desk.chatSending") } })
-        // While it works on what he sent: its live row at the foot (Thinking from Send, then its step).
-        let workingNow = hub.state?.deskSessions.first { $0.key == reel }?.group == "moving"
-        check("chatfast_live_row_while_working", !workingNow || c.order.last == "live", "working \(workingNow), last \(c.order.last ?? "-"), \(c.log.suffix(6).joined(separator: " | "))")
+        // While it works on what he sent: its live row at the foot (Thinking from Send, then its step), saying the very
+        // line the panel's head says (2026-12-02: the head said "Thinking about ..." while it said "Working, nothing
+        // said yet").
+        let row = { hub.state?.deskSessions.first { $0.key == reel } }
+        let workingNow = row()?.group == "moving"
+        let sameLine = wait(4) { row()?.group != "moving" || (row()?.now ?? "").isEmpty || (c.rows["live"].map { r in self.findLabel(r) { $0 == row()?.now } } ?? false) }
+        check("chatfast_live_row_while_working", !workingNow || (c.order.last == "live" && sameLine),
+              "working \(workingNow), now \"\(row()?.now ?? "")\", last \(c.order.last ?? "-"), \(c.log.suffix(6).joined(separator: " | "))")
         deskShot("chatfast-mac-sent.png")
         // Refused: the bubble says so with Retry; Retry sends it again.
         hub.testPostAnswers["/api/desk/reply"] = (409, ["error": "That session has ended or handed off, so nothing was typed."])
@@ -175,6 +180,21 @@ extension SelfTestBoard {
                   d.log.suffix(6).joined(separator: " | "))
         }
         settle(2.5)
+
+        // ---- Stop and say this (a worker on cards mid-turn): the words and what was added go together, as Return sends.
+        let pic = dir.appendingPathComponent("stop-say.png")
+        try? (NSImage(size: NSSize(width: 40, height: 30), flipped: false) { r in NSColor.systemTeal.setFill(); r.fill(); return true }.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) })?.write(to: pic)
+        let pk = DeskPick(id: 9901, name: "stop-say.png", size: 120, image: NSImage(contentsOf: pic))
+        pk.path = pic.path; pk.saving = false
+        DeskAttach.picks[reel] = [pk]
+        hub.testPostAnswers["/api/workers/stop"] = (200, ["ok": true, "worker": "w-test", "via": "stream"])
+        if let x = hub.state?.deskSessions.first(where: { $0.key == reel }) { d.stopAndSay(x, work: "w-test", words: "Stop, and use this frame instead") }
+        let stopBody = { hub.sentBodies.last { $0.path == "/api/workers/stop" }?.body }
+        let carried = wait(4) { (stopBody()?["paths"] as? [String]) == [pic.path] && stopBody()?["text"] as? String == "Stop, and use this frame instead" }
+        let shown = c.pending.last.map { $0.text == "Stop, and use this frame instead" && $0.files.count == 1 } ?? false
+        check("chatfast_stop_and_say_sends_what_was_added", carried && shown && (DeskAttach.picks[reel] ?? []).isEmpty, "\(stopBody() ?? [:]) shown \(shown)")
+        hub.testPostAnswers.removeValue(forKey: "/api/workers/stop")
+        settle(0.5)
 
         // ---- A reply written to its transcript: in the chat within 500 ms; the rows shown kept.
         c.view.toFoot()

@@ -62,6 +62,23 @@ extension DeskView {
         }
     }
 
+    /// Stop and say this (the steer picture A): the turn stopped, then the box's words and what was added to it sent at
+    /// once after, as Return sends them (Attach.swift sayTo): shown in its chat at once with the pictures; while one
+    /// still saves it goes once saved.
+    func stopAndSay(_ x: HubDeskSession, work: String, words: String) {
+        let k = x.key
+        let picks = DeskAttach.picks[k] ?? []
+        if picks.contains(where: { $0.saving }) {
+            DeskAttach.waiting[k] = { [weak self] in self?.stopAndSay(x, work: work, words: words) }
+            log.append("attach stop and say waits \(k)")
+            return
+        }
+        DeskAttach.picks[k] = nil
+        let files: [[String: Any]] = picks.map { p in ["name": p.name, "size": p.size, "type": p.image != nil ? "image/png" : "", "local": p.image as Any] }
+        if let c = chat, c.key == k { c.sent(words, files: files) }
+        streamStop(x, work: work, text: words.isEmpty ? nil : words, picks: picks)
+    }
+
     /// The chat's box holding `words` (its draft and its field, the field keeping the keyboard).
     private func setBox(_ key: String, _ words: String) {
         drafts[key] = words.isEmpty ? nil : words
