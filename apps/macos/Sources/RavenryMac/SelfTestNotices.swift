@@ -136,6 +136,8 @@ extension SelfTestBoard {
         Notices.shared.lines.first { $0.key == "needs:notes-app/\(notesSf)" }?.acts.first { $0.title == t("dec.show") }?.run()
         check("notices_needs_you_show_opens_card", wait(4) { d.scope == nil && d.selectedCall == "cpnotice2" && d.page == nil }, "scope \(d.scope ?? "-") call \(d.selectedCall ?? "-") page \(d.page ?? "-")")
         noFloating("needs_you_shown")
+        settle(0.6)
+        check("notices_needs_you_card_drawn", d.rows["call:cpnotice2"] != nil && d.detail != nil, "card \(d.rows["call:cpnotice2"] != nil) detail \(d.detail != nil)")
         picture("notices-needs-you-shown.png")
 
         // 4. A page's error, from a page under the board: its band at the page's head, in the flow, the page under it.
