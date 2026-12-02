@@ -81,7 +81,34 @@ const nsrc = read('Notices.swift');
 const nAt = nsrc.indexOf('final class Notices');
 for (const m of nsrc.slice(nAt, nsrc.indexOf('\n}\n', nAt)).matchAll(STORED)) found.push(`Notices.${m[1]}`);
 
+// The Desk's own single values a press changes (a selection, a page, a tab, a list shown): each must be read where
+// the keys are made (the epoch every part reads, partCtx, the panel's key) or said why no part draws it.
+const SCALAR_NOT_DRAWN = {
+  seenWhere: 'where the seen watch looked last, never drawn',
+  seenRuleLabel: 'a register filled while drawing (the self-test reads it)',
+  pendingWork: 'a work asked for and not listed yet; selected (keyed) once it is',
+  detailW: 'the panel\'s width, put back with the panel used again',
+  projectAgain: 'a timer\'s guard, never drawn',
+  scrolledTo: 'where the sidebar was scrolled, never drawn',
+  ppNarrow: 'the project page, built each time, never kept as a part',
+  signature: 'the Desk\'s signature itself',
+  focusedCall: 'the keyboard\'s place, given back after a draw',
+  wantFocus: 'the keyboard\'s place, given back after a draw',
+  stepAt: 'the build\'s timing (the perf self-test)',
+  updateBuilt: 'the build\'s timing (the perf self-test)',
+  partsEpoch: 'the keys themselves',
+};
+const keysAt = (needle) => { const i = desk.indexOf(needle); return i < 0 ? '' : desk.slice(i, desk.indexOf('\n    }\n', i)); };
+const keyText = [desk.slice(desk.indexOf('let epochObj'), desk.indexOf('let epoch = ')), keysAt('func partCtx('), keysAt('private func detailPart(')].join('\n');
+const scalars = [...body.matchAll(/^    (?:private\(set\) |private |fileprivate )?var (\w+)(?:: (?:Bool|String\??|Int|PanelTab|Date\??|CGFloat)\b[^{\n]*|\s*=\s*(?:false|true|0|""|nil)[^{\n]*)$/gm)].map((m) => m[1]);
+
 let bad = 0;
+for (const name of [...new Set(scalars)].sort()) {
+  if (new RegExp(`\\b${name}\\b`).test(keyText)) { console.log(`KEYED    ${name}`); continue; }
+  if (SCALAR_NOT_DRAWN[name]) { console.log(`NOT DRAWN ${name}: ${SCALAR_NOT_DRAWN[name]}`); continue; }
+  console.log(`MISSING  ${name}: a value the Desk keeps, not read where the parts' keys are made and not said why it is not drawn`);
+  bad++;
+}
 for (const name of [...new Set(found)].sort()) {
   if (named.has(name)) { console.log(`KEYED    ${name}`); continue; }
   if (NOT_DRAWN[name]) { console.log(`NOT DRAWN ${name}: ${NOT_DRAWN[name]}`); continue; }
@@ -89,5 +116,5 @@ for (const name of [...new Set(found)].sort()) {
   bad++;
 }
 for (const name of named) if (!found.includes(name)) { console.log(`UNKNOWN  ${name}: in viewState() but no such collection found`); bad++; }
-console.log(bad ? `partkeys-audit: ${bad} to decide` : `partkeys-audit: CLEAN (${new Set(found).size} collections)`);
+console.log(bad ? `partkeys-audit: ${bad} to decide` : `partkeys-audit: CLEAN (${new Set(found).size} collections, ${new Set(scalars).size} values)`);
 process.exit(bad ? 1 : 0);

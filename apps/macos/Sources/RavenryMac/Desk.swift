@@ -1365,9 +1365,12 @@ final class DeskView: Box {
         for (name, m) in viewState() {
             for (k, v) in m where on(k) { p.append("\(name):\(k)=\(v)") }
         }
-        if let x = selected, ids.contains(x) { p.append("sel\(selectedProof ?? "")") }
-        if let x = selectedCall, ids.contains(x) { p.append("selc") }
-        if let x = selectedSession, ids.contains(x) { p.append("sels\(panelTab == .chat)") }
+        // Which one is selected, by its id, never only that one of its ids is: a part showing two rows draws its ring
+        // again when the selection moves from one to the other (2026-12-02: "selected working card highlight doesnt
+        // change when I select an other card").
+        if let x = selected, ids.contains(x) { p.append("sel:\(x)|\(selectedProof ?? "")") }
+        if let x = selectedCall, ids.contains(x) { p.append("selc:\(x)") }
+        if let x = selectedSession, ids.contains(x) { p.append("sels:\(x)|\(panelTab == .chat)") }
         return p.sorted().joined(separator: ";")
     }
 
@@ -1394,6 +1397,9 @@ final class DeskView: Box {
             else if let f = x as? NSTextField { out.append("t\(h ? "-" : "")\(DeskView.timeless(f.stringValue))") }
             else if let d = x as? DocView { out.append("d\(h ? "-" : "")\(DeskView.timeless(d.text.string))") }
             if let p = x as? DeskPress { out.append("p\(p.key)|\(p.fill ?? "")") }
+            // A selection's ring or fill, a band's colour: what marks a row, never only its words.
+            // (A box words are typed in is lit while it has the keyboard: the keyboard's, never the part's.)
+            else if let b = x as? Box { out.append("x\(h ? "-" : "")\(b.wellOnFocus || b is DeskSayBox || b is DeskSteerBox ? "well" : b.fill ?? "")|\(b.ring ?? "")") }
             for c in x.subviews { walk(c, h) }
         }
         walk(v, false)
@@ -1460,7 +1466,8 @@ final class DeskView: Box {
         seenRuleLabel = nil; seenStripTags = [:]
         // What every part reads: changed, every part is built again.
         let epochObj: [String: Any] = ["s": scope ?? "", "p": st.projects.map { "\($0.id)|\($0.name)|\($0.raw["machine"] ?? "")" }, "st": showStale, "pg": page ?? "", "fr": framed, "fw": framedWhat ?? "",
-                                       "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "ts": talkShown, "pgs": sigObj["pgs"] ?? [], "ck": st.checkerOn]
+                                       "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "ts": talkShown, "pgs": sigObj["pgs"] ?? [], "ck": st.checkerOn,
+                                       "ta": traceAWork ?? ""]
         let epoch = DeskView.sigOf(epochObj)
         if epoch != partsEpoch {
             for (k, p) in parts where k.hasPrefix("detail:") && p.view !== detail { p.view.removeFromSuperview() }
