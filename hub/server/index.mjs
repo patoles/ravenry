@@ -7189,6 +7189,11 @@ async function handleRequest(req, res) {
 
 function makeServer() {
   const s = http.createServer(handleRequest);
+  // A connection kept two minutes when idle (Node's own is 5 s): the person's routes judge who sent a request once per
+  // connection (server/person.mjs, a ravenryd peer of 0.15 to 1 s), so an app's read after a pause (a chat's new
+  // reply, 2026-12-01: "it should feel like a real chat app") reuses its judged connection instead of paying again.
+  s.keepAliveTimeout = 120000;
+  s.headersTimeout = 125000;
   s.on('upgrade', handleUpgrade);
   return s;
 }

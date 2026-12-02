@@ -4188,7 +4188,13 @@ async function chatPost(c, mine) {
   mine.why = null;
   renderDeskChat();
   window.scrollTo(0, document.documentElement.scrollHeight);
+  // One at a time, in order: the hub types one message at once (a second typed while the first still is would be
+  // refused as half-typed words), so each goes once the one before it was typed.
+  const turn = c.sendChain || Promise.resolve();
+  let free;
+  c.sendChain = turn.then(() => new Promise((r) => { free = r; }));
   try {
+    await turn;
     const picks = mine.picks || [];
     await Promise.all(picks.map((p) => p.saved));
     const paths = picks.map((p) => p.path).filter(Boolean);
@@ -4204,7 +4210,7 @@ async function chatPost(c, mine) {
     if (c.wait === wait) c.wait = null;
     const input = $('#dk-ch-foot textarea');
     if (dk.chat === c && mine.text && !String((input && input.value) || dk.drafts.chat || '').trim()) { dk.drafts.chat = mine.text; if (input) { input.value = mine.text; deskGrowOne(input); } }
-  }
+  } finally { if (free) free(); else Promise.resolve().then(() => free && free()); }
   if (dk.chat !== c) return;
   renderDeskChat();
   setTimeout(() => { if (dk.chat === c) loadDeskChat(); }, 700);

@@ -135,7 +135,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       let b = {};
       try { b = JSON.parse(route.request().postData() || '{}'); } catch { /* none */ }
       replies.push(b);
+      b.got = Date.now();
       await sleep(hold);
+      b.answered = Date.now();
       if (refuse) await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'That session has ended or handed off, so nothing was typed.' }) });
       else await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, delivered: 'now', sent: '' }) });
     });
@@ -196,6 +198,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     check('retry_sends_it_again', !!again);
     const after = await p.evaluate(() => (document.querySelector('#dk-ch-foot textarea') || {}).value);
     check('retry_takes_the_words_from_the_box', after === '', JSON.stringify(after));
+    // Two sent back to back: the second goes once the first was typed (the hub types one at a time), in order.
+    hold = 300;
+    const q1 = 'Quick one: thin the carrots', q2 = 'Quick two: net the berries';
+    await p.evaluate(([a, b]) => {
+      const ta = document.querySelector('#dk-ch-foot textarea'), btn = () => document.querySelector('#dk-ch-foot button[type=submit]');
+      for (const w of [a, b]) { ta.value = w; ta.dispatchEvent(new Event('input', { bubbles: true })); btn().click(); }
+    }, [q1, q2]);
+    await until(() => replies.some((x) => x.text === q2 && x.answered), 6000);
+    const r1 = replies.find((x) => x.text === q1), r2 = replies.find((x) => x.text === q2);
+    check('back_to_back_typed_in_turn', !!r1 && !!r2 && r2.got >= r1.answered && replies.indexOf(r1) < replies.indexOf(r2), JSON.stringify({ r1, r2 }));
 
     // ---- A reply written to its transcript: on screen within 500 ms.
     await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
