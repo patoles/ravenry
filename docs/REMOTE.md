@@ -47,11 +47,11 @@ What a session on another machine gets, and how.
 | Which project it joins (F6) | `eventOwnerOf` matches only projects of the session's machine. A remote session in a folder no project there holds becomes a project of that folder on that machine (as a local one does), its name the folder's. |
 | Chat, Now line, Back to you reply, model and context, background agents, `!` and slash command output, compaction, Trace's calls (F1) | The hub mirrors the session's transcript into `<RAVENRY_HOME>/mirror/<machine>/<the remote path>`, appended through the daemon's `file.read` with an offset: about once a second while the session works or its chat is open, every 5 s otherwise, and no more once it ended. `transcriptOf` gives the mirror for a session on a machine, so every reader is unchanged. A transcript that shrank or was replaced is read again from its start. |
 | Pictures and files the person adds (F2) | `POST /api/inbox/<project>` takes the session; for a session on a machine the hub writes the file into the `.inbox` of the session's folder there with the daemon's new `file.put` and keeps a copy in the mirror, so the chat shows it without reading it back. The session gets the path on its own machine. His bubble says "Sent to devbox, beside its work"; the box says "Pictures you add go to devbox". |
-| Files the work makes (F2) | Each reply of a session on a machine lists the pictures and documents its turn wrote (Write and NotebookEdit, and the paths its reply names), each with its size and machine. A picture is drawn in the chat; every file has Open (Mac: the default app; phone: full screen) and Download (Mac: Downloads; phone: saved to the phone). The bytes come through `GET /api/desk/file` (the daemon's `file.read`), at most 32 MiB, cached in the mirror. |
-| Trace's files (F2) | Mac: a column beside the session's live terminal there (`RemoteFilesColumn`, at 900 pt and wider), "Its files on devbox": what the session made (new), changed (+added -removed) and was given (yours), newest first, the picked one previewed with Open and Download, Download all at the foot. Phone: the same list on its Trace page, the first picture it made under it. |
+| Files the work makes (F2) | Each reply of a session on a machine lists the pictures and documents its turn wrote (Write and NotebookEdit, and the paths its reply names), each with its size and machine; a picture also its size in pixels ("2880 × 1800 · 2.1 MB · on studio Mac"), read from its first 64 KiB through the daemon once per version of it. A picture is drawn in the chat; every file has Open (Mac: the default app; phone: full screen) and Download (Mac: Downloads; phone: saved to the phone). The bytes come through `GET /api/desk/file` (the daemon's `file.read`), at most 32 MiB, cached in the mirror. |
+| Trace's files (F2) | Mac: a column beside the session's live terminal there (`RemoteFilesColumn`, at 900 pt and wider), "Its files on devbox": what the session made (new), changed (+added -removed) and was given (yours), newest first, the picked one previewed with Open and Download, Download all and cd there in a new tab at the foot (a shell on that machine in the picked file's folder, `POST /api/desk/shell`, a tab beside the session's own over its terminal). Phone: the same list on its Trace page, the first picture it made under it. |
 | Answered cards in its chat (F3) | Cards are matched on their machine and pane, so a remote session's answered cards land in its chat as a local one's. |
-| The machine tag | The Desk row and the panel head (Mac), the Desk row and the chat head (phone). Never for this Mac. |
-| Asleep or not answering (F4, not built yet) | Its row keeps its group with a purple dot. Where the Now line is: "devbox is asleep since 14:02" or "No answer from devbox since 14:20", then "Last seen: <its Now line then>". The chat ends with the same state, and words sent meanwhile wait ("Waits for devbox, goes when it is back"). Wait (an alert when it is back) and Try again now. Move here and Keep it awake come with phase 3. |
+| The machine tag | The Desk row and the panel head (Mac), the Desk row and the chat head (phone). Never for this Mac. Its mark by kind: a screen for a Mac, the server mark for any other (the os its daemon last said, kept while it is away; `machines.kindOf`). |
+| Asleep or not answering (F4) | The hub keeps a remote session's pane while its machine is away (MACH-011) and the session stays live. Its Desk row keeps its group; `away` on the row says how and since when: asleep (a Mac whose link went quiet: a ping that never came back, a connect that timed out, a host down or with no route) or not answering (any other machine, or a refusal), from `machines.lostOf` and a listing that stopped answering. The hub keeps each session's last Now line while its machine answers, so the row says "studio Mac is asleep since 14:02" (purple dot and tag) or "No answer from devbox since 14:20" (red), then "Last seen: <its Now line then>" ("It may still be working." first when it does not answer). The panel's head says it; the chat ends with the state in a card and has no live step. Wait (`POST /api/desk/away`): one alert when it is back (the phone channel and the Mac's notifications, never what the work said). Try again now: the hub dials it at once (or pings a link whose listing stopped answering). Words sent meanwhile wait in the hub (`<RAVENRY_HOME>/away-work.json`, mode 0600, kept across a restart): "Waits for devbox, goes when it is back" at the chat's end, sent in order once it is back; a pick or a file is refused until then. Move here and Keep it awake come with phase 3. |
 
 The daemon's new verb, `file.put` (protocol v1, section 10):
 
@@ -81,12 +81,14 @@ Code shaped session runs there with a real transcript, and devbox's files
 are made unreadable from the hub once it started (the fixture shares this
 Mac's disk; a real other machine does not). It drives every Desk surface
 through the hub (rows, chat, Trace, files in both directions, cards, the
-machine tag, asleep) and then the phone's pages in headless Chromium; the
+machine tag and its mark, asleep: devbox dropped off the network mid-turn,
+the row and the chat say so, words wait and go once Try again now brings it
+back) and then the phone's pages in headless Chromium; the
 Mac's are driven by `apps/macos/scripts/machinetest.mjs --parity`
 (`SelfTestRemoteParity.swift`). A new Desk feature that reads a session's
 files on this Mac's disk fails it. It is step 28 of the release check
 (`apps/desktop/tools/release-check.mjs`, RC-28, docs/FEATURES.md MACH-012
-to MACH-016).
+to MACH-018).
 
 ## Phase 2: work and evidence there
 
@@ -103,8 +105,9 @@ to MACH-016).
 - A pushed `file.follow` for the mirror.
 - The files a local session makes, shown the same way (today only a session
   on another machine lists them under its replies).
-- "cd there in a new tab" in Trace's files column (a shell pane on that
-  machine in the file's folder).
+- Pictures added while its machine is away, kept here and sent with the
+  words that wait (today the box says they go once it answers).
+- "cd there in a new tab" on the phone's Trace (the Mac has it).
 
 ## Phase 3: moving and staying awake
 

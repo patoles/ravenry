@@ -30,7 +30,9 @@
 //       a file the session made there is listed on its reply and in
 //       Trace's files, and its bytes come through GET /api/desk/file;
 //   F3  a card answered on devbox lands in its chat;
-//   F4  devbox gone: the row says it is not answering, with when.
+//   F4  devbox gone mid-turn: the row stays in Moving and says it is not
+//       answering, since when and what it did last; words wait and go once
+//       Try again now brings it back; Wait gives one alert; the phone too.
 // Then the phone's Desk and chat in headless Chromium (pictures in OUT).
 //
 //   node tools/remote-parity-test.mjs [OUT]
@@ -77,10 +79,11 @@ fs.symlinkSync(BIN, path.join(FAKE, 'ravenryd'));
 fs.symlinkSync(process.execPath, path.join(FAKE, 'node'));
 const REMOTE_ENV = { HOME: R.home, PATH: `${FAKE}:/usr/bin:/bin`, SHELL: '/bin/sh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: R.run, RAVENRY_STATE_DIR: R.state };
 // The fake ssh: devbox's environment, a `ravenryd proxy` here. A stop file
-// makes every new one fail, as a machine asleep does (F4).
+// drops every link that is open and makes every new one fail, as a machine
+// gone to sleep or off the network does (F4); its panes go on there.
 const DOWN = path.join(D, 'devbox-down');
 fs.writeFileSync(path.join(FAKE, 'ssh'), `#!/bin/sh
-[ -e '${DOWN}' ] && { echo "ssh: connect to host devbox port 22: Operation timed out" >&2; exit 255; }
+[ -e '${DOWN}' ] && { sleep 1; echo "ssh: connect to host devbox port 22: Operation timed out" >&2; exit 255; }
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) shift 2 ;;
@@ -90,7 +93,10 @@ while [ $# -gt 0 ]; do
     *) host=$1; shift; [ "$1" = "--" ] && shift; break ;;
   esac
 done
-exec env -i ${Object.entries(REMOTE_ENV).map(([k, v]) => `${k}='${v}'`).join(' ')} SSH_CONNECTION='127.0.0.1 50022 127.0.0.1 22' SSH_CLIENT='127.0.0.1 50022 22' /bin/sh -c "$*"
+env -i ${Object.entries(REMOTE_ENV).map(([k, v]) => `${k}='${v}'`).join(' ')} SSH_CONNECTION='127.0.0.1 50022 127.0.0.1 22' SSH_CLIENT='127.0.0.1 50022 22' /bin/sh -c "$*" 0<&0 | cat &
+P=$!
+while kill -0 $P 2>/dev/null; do [ -e '${DOWN}' ] && { kill -9 $P; exit 255; }; sleep 0.2; done
+wait $P
 `, { mode: 0o755 });
 
 const SID = 'd0d0d0d0-0000-4000-8000-0000000000aa';
@@ -150,7 +156,10 @@ const hubEnv = withTestHome({
   ...phoneEnv(STANDIN),
   PATH: process.env.PATH, HOME: TEST_HOME, RAVENRY_HOME: MC, PORT: String(PORT), MC_NO_EVENTS: '0', MC_REPEATS_AUTO: '0', MC_NO_AUTOSTART: '1',
   RAVENRY_TERMINAL: 'ravenry', MC_APPS: 'cmux,ravenry', RAVENRY_RUNTIME_DIR: L.run, RAVENRY_STATE_DIR: L.state,
-  RAVENRY_SSH: path.join(FAKE, 'ssh'), RAVENRY_DAEMON_BIN: BIN,
+  RAVENRY_SSH: path.join(FAKE, 'ssh'), RAVENRY_DAEMON_BIN: BIN, RAVENRY_MACHINE_RETRY_MS: '60000',
+  // Dialed again only after a minute: Try again now (F4) is what brings devbox back within the check's time.
+  // devbox is a server (the Mac's round has testbox as a Mac): its mark, and "No answer" rather than asleep (F4).
+  MC_MACHINE_OS: JSON.stringify({ devbox: 'linux' }),
   CMUX_BIN: path.join(T, 'fake-cmux.mjs'), FAKE_CMUX_STATE: FAKECMUX, MC_CLAUDE_PROJECTS: path.join(W, 'claude-projects'), MC_CODEX_HOME: path.join(W, 'codex'),
   MC_PROJECTS_ROOT: path.join(W, 'projects'), MC_GLOBAL_CLAUDE_MD: path.join(W, 'CLAUDE.md'), MC_BACKUP_DIR: path.join(W, 'backups'), MC_SCRATCH_ROOT: path.join(W, 'scratch'),
   MC_OPEN_COMMAND: JSON.stringify([process.execPath, path.join(T, 'stub-open.mjs')]), STUB_OPEN_LOG: path.join(W, 'open.jsonl'), CMUX_SURFACE_ID: '', CMUX_WORKSPACE_ID: '',
@@ -211,6 +220,8 @@ async function phone() {
     const pic = await until(() => p.evaluate(() => { const im = document.querySelector('#dk-ch .ch-made.mpic img'); return im && im.complete && im.naturalWidth ? { w: im.naturalWidth, done: im.complete } : null; }), 10000, 200)
       || await p.evaluate(() => { const im = document.querySelector('#dk-ch .ch-made.mpic img'); return im ? { w: im.naturalWidth, done: im.complete } : null; });
     check('phone_chat_picture_drawn', !!pic && pic.done && pic.w === 64, pic);
+    const picSub = await p.evaluate(() => (document.querySelector('#dk-ch .ch-made.mpic .w span') || {}).textContent || null);
+    check('phone_chat_picture_pixels', /^64 × 40 · \d+ B · on devbox$/.test(picSub || ''), picSub);
     const acts = await p.evaluate(() => [...document.querySelectorAll('#dk-ch .ch-made a.mf-b')].map((a) => [a.textContent.trim(), a.getAttribute('href'), a.getAttribute('download')]));
     check('phone_chat_open_download', acts.some((a) => a[0] === 'Open' && /\/api\/desk\/file\?/.test(a[1]) && a[2] == null) && acts.some((a) => a[0] === 'Download' && /download=1/.test(a[1]) && a[2] === 'hero-v3.png'), acts);
     const dl = acts.find((a) => a[0] === 'Download');
@@ -230,6 +241,50 @@ async function phone() {
     await sleep(400);
     await p.screenshot({ path: path.join(OUT, 'phone-3-trace-files.png') });
     check('phone_no_page_error', !errs.length, errs);
+  } finally { await browser.close(); }
+}
+
+// The phone while devbox is away (F4, the asleep picture A, the phone's): its Moving row says so with when and what
+// it did last, Wait pressed there is kept by the hub; its chat ends with the state, then the words that wait.
+async function phoneAway() {
+  const pw = createRequire(path.join(HUBDIR, 'package.json'))('playwright');
+  const PKEY = JSON.parse(fs.readFileSync(path.join(MC, 'phone.json'), 'utf8')).key;
+  const PH = `http://${LAN}:${PORT}`;
+  const browser = await pw.chromium.launch({ headless: true, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: path.join(W, 'browser-home'), TMPDIR: os.tmpdir(), LANG: 'en_US.UTF-8' } });
+  try {
+    for (const scheme of ['dark', 'light']) {
+      const c = await browser.newContext({ proxy: phoneProxy(STANDIN), viewport: { width: scheme === 'dark' ? 412 : 360, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: scheme });
+      if (scheme === 'light') await c.addInitScript(() => { try { localStorage.setItem('mc.theme', '"light"'); } catch { /* none */ } });
+      const p = await c.newPage();
+      const errs = [];
+      p.on('pageerror', (e) => errs.push(e.message));
+      await p.goto(`${PH}/?k=${encodeURIComponent(PKEY)}#/desk`);
+      const row = await until(() => p.evaluate(() => { const el = document.querySelector('#dk .dk-awayw'); return el ? { cls: el.className, line: (el.querySelector('.aw-l') || {}).textContent, seen: (el.querySelector('.aw-s') || {}).textContent, tag: (el.querySelector('.mtag') || {}).className, mark: !!el.querySelector('.mtag svg rect + rect'), dot: getComputedStyle(el.querySelector('.dk-mv .d')).backgroundColor, acts: [...el.querySelectorAll('.aw-b')].map((b) => b.textContent.trim()), right: (el.querySelector('.l1 .r') || {}).textContent } : null; }), 15000, 300);
+      if (scheme === 'dark') {
+        check('phone_away_row', !!row && /silent/.test(row.cls) && /^No answer from devbox since \d\d:\d\d$/.test(row.line || '') && /^It may still be working\. Last seen: Write design\/hero-v3@2x\.png$/.test(row.seen || '') && /no answer/.test(row.right || ''), row);
+        check('phone_away_tag_server_mark', !!row && /silent/.test(row.tag || '') && row.mark, row && [row.tag, row.mark]);
+        check('phone_away_actions', !!row && row.acts.join('|') === 'Wait|Try again now', row && row.acts);
+        await p.screenshot({ path: path.join(OUT, 'phone-4-away-row.png') });
+        // Wait, pressed on the phone: the hub keeps it, the button says so.
+        await p.click('#dk .dk-awayw [data-dk="away-wait"]');
+        const kept = await until(async () => { const r = rowOf(await state()); return r && r.away && r.away.waiting ? r : null; }, 5000, 200);
+        const pressed = await until(() => p.evaluate(() => { const b = document.querySelector('#dk .dk-awayw [data-dk="away-unwait"]'); return b ? b.textContent.trim() : null; }), 5000, 200);
+        check('phone_away_wait_kept', !!kept && pressed === 'You hear when it is back', [kept && kept.away, pressed]);
+      } else check('phone_away_row_light', !!row && /silent/.test(row.cls) && row.acts.length === 2, row);
+      // Its chat: the state at its end, then his words that wait for devbox.
+      await p.evaluate((k) => { const b = document.createElement('button'); b.dataset.dk = 'chat'; b.dataset.dkKey = `s:${k}`; document.getElementById('dk').appendChild(b); b.click(); b.remove(); }, KEY);
+      const end = await until(() => p.evaluate(() => { const a = document.querySelector('#dk-ch .ch-away'); const w = [...document.querySelectorAll('#dk-ch .ch-waits')]; const ph = (document.querySelector('#dk-ch-foot textarea') || {}).placeholder; return a && w.length ? { card: a.className, words: a.querySelector('p').textContent, acts: [...a.querySelectorAll('.aw-b')].map((b) => b.textContent.trim()), waits: w.map((x) => [x.querySelector('.ch-wait-l').textContent, x.querySelector('.bb').textContent]), last: (document.querySelector('#dk-ch > :last-child') || {}).className, box: ph, under: (document.querySelector('#dk-ch-foot .ch-there') || {}).textContent, think: !!document.querySelector('#dk-ch .ch-think, #dk-ch [data-ch-since]') } : null; }), 15000, 300);
+      if (scheme === 'dark') {
+        check('phone_away_chat_end', !!end && /silent/.test(end.card) && /^No answer from devbox since \d\d:\d\d\. It may still be working\. Last seen: Write design\/hero-v3@2x\.png\./.test(end.words) && !end.think, end);
+        check('phone_away_chat_words_wait', !!end && end.waits.length === 1 && end.waits[0][0] === 'Waits for devbox, goes when it is back' && end.waits[0][1] === 'Also one with the button on the left' && /ch-waits/.test(end.last || ''), end && [end.waits, end.last]);
+        check('phone_away_box_says_so', !!end && end.box === 'Goes when devbox is back' && /^Your words wait here and go to devbox/.test(end.under || ''), end && [end.box, end.under]);
+      } else check('phone_away_chat_light', !!end && end.waits.length === 1, end && end.waits);
+      await p.evaluate(() => { const el = document.querySelector('#dk-ch .ch-away'); if (el) el.scrollIntoView({ block: 'center' }); });
+      await sleep(400);
+      await p.screenshot({ path: path.join(OUT, `phone-5-away-chat-${scheme}.png`) });
+      check(`phone_away_no_page_error_${scheme}`, !errs.length, errs);
+      await c.close();
+    }
   } finally { await browser.close(); }
 }
 
@@ -313,6 +368,7 @@ try {
   const hero = rf.find((x) => x.name === 'hero-v3.png');
   const proof = rf.find((x) => x.name === 'hero-v3-proof.pdf');
   check('f2_reply_files_listed', rf.length === 2 && !!hero && hero.picture === true && hero.size === PNG.length && hero.machine === 'devbox' && !!proof && proof.picture === false && proof.type === 'application/pdf', rf);
+  check('f2_picture_pixels', !!hero && hero.width === 64 && hero.height === 40, hero && [hero.width, hero.height]);
   if (hero) {
     const g = await fetch(base + hero.url);
     const bytes = Buffer.from(await g.arrayBuffer());
@@ -345,6 +401,60 @@ try {
   // ---------------------------------------------------------------- the phone
   if (!LAN) check('phone_needs_a_wifi_address', false, 'no private Wi-Fi address on this Mac (only named in the Host header)');
   else await phone();
+
+  // ---------------------------------------------------------------- F4
+  // It works again (a prompt, then a Write it runs), then devbox drops off the network mid-turn: the row stays in
+  // Moving and says so with when, what it was doing last, Wait and Try again now; words sent meanwhile wait; back,
+  // they go in order and the wait is over.
+  const hook = (x) => execFileSync(BIN, ['hook', '--assistant', 'claude'], { env: REMOTE_ENV, input: JSON.stringify({ session_id: SID, cwd: PROJ, transcript_path: TP, ...x }) });
+  hook({ hook_event_name: 'UserPromptSubmit', prompt: 'Render it at 2x too' });
+  fs.appendFileSync(TP, [
+    line({ type: 'user', uuid: 'u6', timestamp: new Date().toISOString(), message: { role: 'user', content: 'Render it at 2x too' } }),
+    line({ type: 'assistant', uuid: 'a6', timestamp: new Date().toISOString(), message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: 't6', name: 'Write', input: { file_path: path.join(PROJ, 'design', 'hero-v3@2x.png'), content: '(png)' } }], usage: { input_tokens: 121000, output_tokens: 10 } } }),
+  ].join('\n') + '\n');
+  hook({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: path.join(PROJ, 'design', 'hero-v3@2x.png') } });
+  const moving = await until(async () => { const r = rowOf(await state()); return r && r.group === 'moving' && /hero-v3@2x/.test(r.now || '') ? r : null; }, 20000, 300);
+  check('f4_working_first', !!moving && !moving.away && moving.machineKind === 'server', (() => { const r = moving; return r && { group: r.group, now: r.now, away: r.away, kind: r.machineKind }; })());
+  const lostAt = Date.now();
+  fs.writeFileSync(DOWN, '');
+  const gone = await until(async () => { const r = rowOf(await state()); return r && r.away ? r : null; }, 20000, 250);
+  check('f4_row_says_away', !!gone && gone.away.how === 'silent' && gone.away.machine === 'devbox' && Math.abs(Date.parse(gone.away.since) - lostAt) < 10000, gone && gone.away);
+  const lostState = ((await state()).machines || []).find((m) => m.name === 'devbox');
+  check('f4_link_lost', !!lostState && lostState.state !== 'connected' && lostState.kind === 'server', lostState && [lostState.state, lostState.error, lostState.kind]);
+  check('f4_row_stays_in_its_group', !!gone && gone.group === 'moving', gone && gone.group);
+  check('f4_last_seen_is_its_now_line', !!gone && /hero-v3@2x/.test(gone.away.lastNow || ''), gone && gone.away.lastNow);
+  check('f4_machine_kind_on_row', !!gone && gone.machineKind === 'server', gone && gone.machineKind);
+  const SAY = 'Also one with the button on the left';
+  const q = await post('/api/desk/reply', { projectId: remoteId, surfaceId: SURFACE, text: SAY });
+  check('f4_words_wait_for_it', q.status === 200 && q.body.queued === true && q.body.machine === 'devbox', [q.status, q.body]);
+  const pick = await post('/api/desk/reply', { projectId: remoteId, surfaceId: SURFACE, choice: 1 });
+  check('f4_a_pick_waits_for_no_one', pick.status === 409 && /not answering/.test(pick.body.error || ''), [pick.status, pick.body]);
+  const ch4 = await getJson(`/api/desk/chat?key=${encodeURIComponent(KEY)}`);
+  check('f4_chat_ends_with_the_state', ch4.status === 200 && ch4.body.away && ch4.body.away.how === 'silent' && ch4.body.machineKind === 'server' && (ch4.body.waiting || []).map((x) => x.text).join('|') === SAY, [ch4.status, ch4.body && { away: ch4.body.away, waiting: ch4.body.waiting, kind: ch4.body.machineKind }]);
+  // The phone's Desk and chat while devbox is away (the asleep picture A, the phone's); it presses Wait there.
+  if (LAN) await phoneAway();
+  const w1 = await post('/api/desk/away', { key: KEY, act: 'wait' });
+  const rw = await until(async () => { const r = rowOf(await state()); return r && r.away && r.away.waiting ? r : null; }, 5000, 200);
+  check('f4_wait_kept', w1.status === 200 && w1.body.waiting === true && !!rw && rw.away.queued === 1, [w1.status, w1.body, rw && rw.away]);
+  const nosay = await until(() => (fs.readFileSync(LOGF, 'utf8').includes(SAY) ? 'typed' : null), 2500, 250);
+  check('f4_nothing_typed_while_away', !nosay);
+  // Try again now while it is still gone: still away, nothing lost.
+  const t1 = await post('/api/desk/away', { key: KEY, act: 'retry' });
+  await sleep(2500);
+  const still = rowOf(await state());
+  check('f4_try_again_while_gone', t1.status === 200 && !!still && !!still.away && still.away.waiting && still.away.queued === 1, [t1.status, still && still.away]);
+  // Back: Try again now dials it at once (the retry is a minute away otherwise).
+  fs.rmSync(DOWN, { force: true });
+  const t2 = await post('/api/desk/away', { key: KEY, act: 'retry' });
+  const back = await until(async () => { const r = rowOf(await state()); return r && !r.away ? r : null; }, 20000, 250);
+  check('f4_try_again_brings_it_back', t2.status === 200 && !!back, back && { group: back.group, away: back.away });
+  const went = await until(() => (fs.readFileSync(LOGF, 'utf8').split('\n').find((x) => x.includes(SAY)) || null), 15000, 250);
+  check('f4_words_go_when_back', !!went && JSON.parse(went).submitted === SAY, went);
+  const ch5 = await until(async () => { const c = await getJson(`/api/desk/chat?key=${encodeURIComponent(KEY)}`); return c.body && !c.body.away && !(c.body.waiting || []).length ? c.body : null; }, 10000, 300);
+  check('f4_chat_waits_no_more', !!ch5, ch5 && { away: ch5.away, waiting: ch5.waiting });
+  check('f4_back_alert_once', /desk: devbox is back for .*, the person waited for it/.test(hubLog) && hubLog.split('the person waited for it').length === 2, hubLog.split('\n').filter((l) => /waited|is back|waits for/.test(l)));
+  const kept = (() => { try { return JSON.parse(fs.readFileSync(path.join(MC, 'away-work.json'), 'utf8')); } catch { return null; } })();
+  check('f4_nothing_left_waiting', !!kept && !Object.keys(kept.waits || {}).length && !Object.keys(kept.words || {}).length, kept);
 
   rc.close();
 } catch (e) {

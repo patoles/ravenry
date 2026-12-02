@@ -78,7 +78,11 @@ done
 echo 'stand-in ready'
 PS1='testbox$ ' exec /bin/sh
 `, { mode: 0o755 });
+// --parity: a stop file drops every link to testbox that is open and makes every new one fail, as a Mac gone to sleep
+// does (docs/REMOTE.md, F4); its panes go on there.
+const DOWN = path.join(D, 'testbox-down');
 fs.writeFileSync(path.join(FAKE, 'ssh'), `#!/bin/sh
+[ -e '${DOWN}' ] && { sleep 1; echo "ssh: connect to host testbox port 22: Operation timed out" >&2; exit 255; }
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) shift 2 ;;
@@ -89,7 +93,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$host" = testbox ] || { echo "ssh: Could not resolve hostname $host" >&2; exit 255; }
-exec env -i HOME='${R.home}' PATH='${FAKE}:/usr/bin:/bin' SHELL=/bin/sh LANG=en_US.UTF-8 RAVENRY_RUNTIME_DIR='${R.run}' RAVENRY_STATE_DIR='${R.state}' SSH_CONNECTION='127.0.0.1 50022 127.0.0.1 22' SSH_CLIENT='127.0.0.1 50022 22' /bin/sh -c "$*"
+env -i HOME='${R.home}' PATH='${FAKE}:/usr/bin:/bin' SHELL=/bin/sh LANG=en_US.UTF-8 RAVENRY_RUNTIME_DIR='${R.run}' RAVENRY_STATE_DIR='${R.state}' SSH_CONNECTION='127.0.0.1 50022 127.0.0.1 22' SSH_CLIENT='127.0.0.1 50022 22' /bin/sh -c "$*" 0<&0 | cat &
+P=$!
+while kill -0 $P 2>/dev/null; do [ -e '${DOWN}' ] && { kill -9 $P; exit 255; }; sleep 0.2; done
+wait $P
 `, { mode: 0o755 });
 const RPROJ = path.join(R.home, 'remote-lab');
 fs.mkdirSync(path.join(RPROJ, '.git'), { recursive: true });
@@ -147,6 +154,18 @@ printf '{"hook_event_name":"UserPromptSubmit","session_id":"${SID}","cwd":"%s","
 printf '{"hook_event_name":"Stop","session_id":"${SID}","cwd":"%s","transcript_path":"${TP}","last_assistant_message":"Do you want tomatoes too?","stop_hook_active":false}' "$PWD" | ravenryd hook --assistant claude >/dev/null 2>&1
 exec node '${path.join(REPO, 'hub', 'tools', 'fake-desk-claude.mjs')}' '${STATE}' '${path.join(D, 'fake-log.jsonl')}'
 `, { mode: 0o755 });
+  // It works again (F4): a prompt, then the Write it runs, as its hooks and transcript say there; the self-test runs it.
+  const HERO2 = path.join(FAR, 'design', 'hero-v3@2x.png');
+  fs.writeFileSync(path.join(FAKE, 'gowork'), `#!${process.execPath}
+const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
+const hook = (x) => execFileSync(${JSON.stringify(RD)}, ['hook', '--assistant', 'claude'], { env: ${JSON.stringify(REMOTE_ENV)}, input: JSON.stringify({ session_id: ${JSON.stringify(SID)}, cwd: ${JSON.stringify(FAR)}, transcript_path: ${JSON.stringify(TP)}, ...x }) });
+const line = (x) => JSON.stringify({ sessionId: ${JSON.stringify(SID)}, cwd: ${JSON.stringify(FAR)}, timestamp: new Date().toISOString(), ...x });
+hook({ hook_event_name: 'UserPromptSubmit', prompt: 'Render it at 2x too' });
+fs.appendFileSync(${JSON.stringify(TP)}, line({ type: 'user', uuid: 'u6', message: { role: 'user', content: 'Render it at 2x too' } }) + '\\n'
+  + line({ type: 'assistant', uuid: 'a6', message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: 't6', name: 'Write', input: { file_path: ${JSON.stringify(HERO2)}, content: '(png)' } }], usage: { input_tokens: 121000, output_tokens: 10 } } }) + '\\n');
+hook({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: ${JSON.stringify(HERO2)} } });
+`, { mode: 0o755 });
 }
 
 const DEPLOYS = `version: 1
@@ -172,7 +191,8 @@ const hub = await startDemoHub({
   // Phone alerts on (ntfy on this Mac, which takes nothing), so a card says On your phone too (PANEL-025).
   alerts: true,
   // An HTML variant drawn as a picture (PANEL-030): Playwright's Chromium where this Mac keeps it (the test's HOME has none).
-  env: { RAVENRY_DAEMON_BIN: RD, RAVENRY_SSH: path.join(FAKE, 'ssh'), MC_NO_EVENTS: '0', MC_PHONE_LAN: 'none', RAVENRY_MACHINE_RETRY_MS: '500', PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright') },
+  // --parity: testbox dialed again only after 30 s, so Try again now (F4) is what brings it back within the check's time.
+  env: { RAVENRY_DAEMON_BIN: RD, RAVENRY_SSH: path.join(FAKE, 'ssh'), MC_NO_EVENTS: '0', MC_PHONE_LAN: 'none', RAVENRY_MACHINE_RETRY_MS: PARITY ? '30000' : '500', PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright') },
   prepare: ({ ROOT, MC }) => {
     const d = path.join(ROOT, 'garden-planner', '.ravenry', 'pages');
     fs.mkdirSync(path.join(d, 'deploys'), { recursive: true });
@@ -197,7 +217,7 @@ if (PARITY) {
 }
 const app = spawn(EXE, ['--offscreen', '--socket', sock, '--sidetest', result, '--screen', PARITY ? 'remoteparity' : 'remote'], {
   env: { ...env, RAVENRY_HUB_URL: hub.url, RAVENRY_MAC_EVENTS_LOG: path.join(tmp, 'events.log'),
-    RAVENRY_MAC_REMOTE: JSON.stringify({ rd: RD, env: REMOTE_ENV, rproj: RPROJ, out: OUT, runFile: RUNFILE }) },
+    RAVENRY_MAC_REMOTE: JSON.stringify({ rd: RD, env: REMOTE_ENV, rproj: RPROJ, out: OUT, runFile: RUNFILE, down: DOWN, gowork: path.join(FAKE, 'gowork'), fakeLog: path.join(D, 'fake-log.jsonl') }) },
   stdio: ['ignore', 'ignore', fs.openSync(path.join(tmp, 'app.log'), 'w')],
 });
 let exited = false;

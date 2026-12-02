@@ -57,6 +57,8 @@ extension SelfTestBoard {
         let bw = { (b: RButton?) in b.map { "\($0.title) \(Int($0.frame.width))/\(Int($0.intrinsicContentSize.width))" } ?? "none" }
         rp("rp_reply_file_words", doc.map { c.fileSub[$0]?.stringValue.contains("on testbox") == true } == true && pic.map { c.fileOpen[$0]?.title == t("desk.fileOpen") && c.fileSave[$0]?.title == t("desk.fileDownload") } == true,
            "\(doc.flatMap { c.fileSub[$0]?.stringValue } ?? "none") | \(bw(pic.flatMap { c.fileOpen[$0] })) | \(bw(pic.flatMap { c.fileSave[$0] }))")
+        // A picture's size in pixels first under it (the files picture A: "640 × 400 · 4 KB · on testbox").
+        rp("rp_reply_picture_pixels", pic.map { c.fileSub[$0]?.stringValue.hasPrefix(t("desk.filePixels", ["w": "640", "h": "400"]) + " \u{00B7} ") == true } == true, pic.flatMap { c.fileSub[$0]?.stringValue } ?? "none")
         // The buttons' words whole (never only their marks).
         rp("rp_file_buttons_whole", c.fileOpen.values.allSatisfy { $0.window == nil || $0.frame.width + 0.5 >= $0.intrinsicContentSize.width } && c.fileSave.values.allSatisfy { $0.window == nil || $0.frame.width + 0.5 >= $0.intrinsicContentSize.width },
            c.fileOpen.keys.sorted().map { "\(bw(c.fileOpen[$0])) \(bw(c.fileSave[$0]))" }.joined(separator: "; "))
@@ -101,5 +103,111 @@ extension SelfTestBoard {
         settle(1.5)
         window.contentView?.layoutSubtreeIfNeeded()
         picture("rp-4-trace-files.png")
+        // Each picture's size in pixels under it (the files picture A: "640 × 400 · ...").
+        let heroRow = col()?.rows.first { $0.key.hasSuffix("/design/hero-v3.png") }?.value
+        rp("rp_trace_picture_pixels", heroRow.map { textFields($0).contains { $0.stringValue.hasPrefix(t("desk.filePixels", ["w": "640", "h": "400"])) } } == true,
+           heroRow.map { textFields($0).map(\.stringValue).joined(separator: " | ") } ?? "no row")
+        // cd there in a new tab: a shell on testbox in the picked file's folder, a tab beside the session's own.
+        let out = board.outside
+        rp("rp_trace_cd_button", col()?.cdButton?.title == t("desk.traceCdThere") && col()?.cdButton?.window != nil, col()?.cdButton?.title ?? "none")
+        if let b = col()?.cdButton { pressDesk(b) }
+        rp("rp_trace_cd_opens_tab", wait(15) { out.shells.count == 1 && out.live?.pane == out.shells.first?.pane && out.live?.state == "live" && out.buttons["tab:session"] != nil },
+           "\(out.shellLog) \(out.live?.pane ?? "-") \(out.live?.state ?? "-")")
+        let panes = runThere(["ls", "--json"])
+        let shellPane = out.shells.first?.pane ?? "?"
+        let shellThere = ((try? JSONSerialization.jsonObject(with: Data(panes.utf8))) as? [[String: Any]] ?? []).first { $0["id"] as? String == shellPane }
+        rp("rp_trace_cd_in_its_folder", (shellThere?["cwd"] as? String).map { ($0 as NSString).resolvingSymlinksInPath.hasSuffix("/code/far-garden/design") } == true, "\(shellThere?["cwd"] ?? "none") of \(panes.prefix(300))")
+        settle(1.0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        picture("rp-4b-cd-there.png")
+        if let b = out.buttons["tab:session"] { pressDesk(b) }
+        rp("rp_trace_back_to_its_own_tab", wait(10) { out.shownShell == nil && out.live?.pane != shellPane && out.live?.state == "live" }, out.live?.pane ?? "-")
+        awayRound(x.key)
+    }
+
+    /// testbox's own ravenry command line, with its environment (never this Mac's daemon).
+    private func runThere(_ args: [String]) -> String {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: parityPaths["rd"] as? String ?? "/usr/bin/false")
+        p.arguments = args
+        p.environment = parityPaths["env"] as? [String: String] ?? [:]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = Pipe()
+        try? p.run()
+        let d = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    /// The machinetest's paths for this round (RAVENRY_MAC_REMOTE): the stop file, the script that makes the session
+    /// work again, the stand-in's log.
+    private var parityPaths: [String: Any] {
+        guard let s = ProcessInfo.processInfo.environment["RAVENRY_MAC_REMOTE"], let j = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any] else { return [:] }
+        return j
+    }
+
+    /// F4 (docs/REMOTE.md, the asleep picture A): testbox, a Mac, goes to sleep while far-garden's session works there.
+    /// Its Moving row stays, its dot and tag purple, "testbox is asleep since 14:02" and what it was doing last where its
+    /// Now line was, Wait and Try again now under it; the panel's head says it; its chat ends with the state; words sent
+    /// meanwhile wait there; Wait is kept; back (Try again now), the words go and the state goes.
+    private func awayRound(_ key: String) {
+        let d = board.desk, hub = board.hub
+        let row = { hub.state?.deskSession(key) }
+        let paths = parityPaths
+        let go = Process()
+        go.executableURL = URL(fileURLWithPath: paths["gowork"] as? String ?? "/usr/bin/false")
+        try? go.run(); go.waitUntilExit()
+        if let r = board.sidebar.rows["page:desk"] { click(r) }
+        _ = wait(5) { self.board.deskShown && !d.isHidden }
+        rp("rp_away_works_first", wait(20) { row()?.group == "moving" && row()?.now.contains("hero-v3@2x") == true && row()?.away == nil }, "\(row()?.group ?? "-") \(row()?.now ?? "-")")
+        let down = paths["down"] as? String ?? ""
+        FileManager.default.createFile(atPath: down, contents: Data())
+        rp("rp_away_row_asleep", wait(25) { row()?.away?.asleep == true }, "\(row()?.raw["away"] ?? "none") \(row()?.machineKind ?? "-")")
+        guard let a = row()?.away else { try? FileManager.default.removeItem(atPath: down); return }
+        rp("rp_away_stays_in_moving", row()?.group == "moving", row()?.group ?? "-")
+        rp("rp_away_last_seen", a.lastNow?.contains("hero-v3@2x") == true, a.lastNow ?? "none")
+        _ = escKey()
+        board.render(force: true)
+        settle(0.8)
+        rp("rp_away_row_drawn", wait(10) { self.findLabel(d.main) { $0 == DK.awayHead(a) } } && findLabel(d.main) { $0 == DK.awayLast(a) ?? "" },
+           "\(DK.awayHead(a)) | \(DK.awayLast(a) ?? "")")
+        rp("rp_away_mac_mark", row()?.machineKind == "mac", row()?.machineKind ?? "-")
+        let wait1 = d.buttons["row:awayWait:\(key)"], retry1 = d.buttons["row:awayRetry:\(key)"]
+        rp("rp_away_row_actions", wait1?.title == t("desk.awayWaitAsleep") && retry1?.title == t("desk.awayRetry") && wait1?.window != nil,
+           "\(wait1?.title ?? "none") | \(retry1?.title ?? "none")")
+        rp("rp_away_no_phase3_controls", !findLabel(d.main) { $0 == "Move here" || $0.hasPrefix("Keep it awake") })
+        deskShot("rp-5-away-row.png")
+
+        // Its panel on Chat: the head says it, the chat ends with the state; words said now wait for testbox.
+        d.openChat(key)
+        _ = wait(5) { d.panelTab == .chat && d.chat?.key == key }
+        guard let c = d.chat, let x = row() else { return }
+        let panel = d.subviews.first { !$0.isHidden && $0.accessibilityLabel() == t("desk.sessionDetailA11y") } ?? d
+        rp("rp_away_panel_head", findLabel(panel) { $0 == DK.awayHead(a) })
+        rp("rp_away_chat_end", wait(10) { c.awayCard != nil && c.awayButtons["wait"]?.title == t("desk.awayWaitAsleep") }, "\(c.awayCard?.accessibilityLabel() ?? "none")")
+        rp("rp_away_chat_says_turn", (c.awayCard?.accessibilityLabel() ?? "").hasPrefix(t("desk.awayChatAsleepTurn", ["machine": "testbox", "time": When.clock(a.since)])), c.awayCard?.accessibilityLabel() ?? "")
+        rp("rp_away_box_says_so", findLabel(panel) { $0 == t("desk.awayBoxUnder", ["machine": "testbox"]) })
+        let say = "Also one with the button on the left"
+        c.sent(say)
+        d.chatSay(x, ["text": say], key: "say:\(key)", in: c, done: nil)
+        rp("rp_away_words_wait", wait(10) { c.waitRows.count == 1 && (hub.state?.deskSession(key)?.away?.queued ?? 0) == 1 }, "\(c.waitRows.count) rows, \(c.log.suffix(3))")
+        // Wait, pressed in its chat: kept by the hub, the button says so.
+        if let b = c.awayButtons["wait"] { pressDesk(b) }
+        rp("rp_away_wait_kept", wait(10) { row()?.away?.waiting == true && c.awayButtons["wait"]?.title == t("desk.awayWaiting") }, "\(row()?.away?.waiting ?? false) \(c.awayButtons["wait"]?.title ?? "-")")
+        settle(0.8)
+        if let card = c.awayCard { card.scrollToVisible(card.bounds) }
+        settle(0.4)
+        deskShot("rp-6-away-chat.png")
+        let log = paths["fakeLog"] as? String ?? ""
+        rp("rp_away_nothing_typed", !((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").contains(say))
+
+        // Back: Try again now dials it at once; the words go, the state goes.
+        try? FileManager.default.removeItem(atPath: down)
+        if let b = c.awayButtons["retry"] { pressDesk(b) }
+        rp("rp_away_back", wait(25) { row() != nil && row()?.away == nil }, "\(row()?.raw["away"] ?? "none")")
+        rp("rp_away_words_went", wait(15) { ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").contains("\"submitted\":\"\(say)\"") })
+        rp("rp_away_chat_back", wait(10) { c.awayCard == nil && c.waitRows.isEmpty }, "\(c.awayCard != nil) \(c.waitRows.count)")
+        deskShot("rp-7-back.png")
     }
 }
