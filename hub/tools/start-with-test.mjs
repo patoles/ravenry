@@ -144,7 +144,7 @@ check('installed: cmux\'s shims are not the real binary', cx.isShim('/var/folder
 
 check('settings: startWith claude or codex, codexModel a model name or empty', registry.checkAssistantPatch({ startWith: 'codex' }) === null && registry.checkAssistantPatch({ codexModel: 'gpt-5.6-luna' }) === null && registry.checkAssistantPatch({ codexModel: '' }) === null && registry.checkAssistantPatch({ codexModel: null }) === null);
 check('settings: anything else is refused with the reason', /startWith must be/.test(registry.checkAssistantPatch({ startWith: 'gemini' })) && /codexModel must be/.test(registry.checkAssistantPatch({ codexModel: 'x; rm -rf ~' })) && /Not a setting/.test(registry.checkAssistantPatch({ handoffEnabled: false })) && /Nothing/.test(registry.checkAssistantPatch({})));
-check('settings: defaults read as Claude Code with no codexModel, its workers in their terminals (not on cards)', JSON.stringify(registry.assistantSettings({})) === JSON.stringify({ startWith: 'claude', codexModel: null, workerCards: { claude: false, codex: false } }));
+check('settings: defaults read as Claude Code with no codexModel, its workers in their terminals (not on cards)', JSON.stringify(registry.assistantSettings({})) === JSON.stringify({ startWith: 'claude', codexModel: null, workerCards: { claude: false, codex: false, opencode: false, antigravity: false } }));
 
 // ------------------------------------------------------------ 4. codex exec
 
@@ -722,9 +722,9 @@ async function pageChecks() {
         const { ctx, pg, errs } = await open(vp, theme);
         // ---- Settings
         await pb.post('/api/settings/assistant', { startWith: 'claude' });
-        // At phone width the gear is in the top bar's menu (Settings).
+        // At phone width the gear is under More in the bottom bar (Settings), since navigation step 3.
         if (await pg.isVisible('#gear')) await pg.click('#gear');
-        else { await pg.click('#pb-more'); await pg.click('#pmenu [data-act="pn-settings"]'); }
+        else { await pg.click('#bnav [data-pnav="more"]'); await pg.click('#pn-more [data-act="pn-settings"]'); }
         await pg.waitForSelector('#hs-pop [data-as]');
         await pg.waitForFunction(() => document.querySelector('#hs-pop [data-as="claude"]').classList.contains('on'));
         const card = await pg.evaluate(() => {
@@ -732,7 +732,7 @@ async function pageChecks() {
           return { first: body.querySelector('.hs-sec').textContent, label: document.querySelector('#as-l').textContent, btns: [...body.querySelectorAll('[data-as]')].map((b) => b.textContent + (b.classList.contains('on') ? '*' : '')), secs: [...body.querySelectorAll('.hs-sec')].map((x) => x.firstChild.textContent) };
         });
         if (first) {
-          check('page: the Settings card opens on its Assistant section, before Hand-off', card.first.startsWith('Assistant') && card.secs[0] === 'Assistant' && card.secs[1] === 'Hand-off', JSON.stringify(card));
+          check('page: the Settings card opens on its Assistant section, before Hand-off', card.first.startsWith('Assistant') && card.secs[0] === 'Assistant' && card.secs.indexOf('Hand-off') > 0, JSON.stringify(card));
           check('page: "Start new sessions with" and a two-way switch, Claude (on, the default) and Codex', card.label === 'Start new sessions with' && card.btns.join(',') === 'Claude*,Codex,Antigravity,OpenCode', JSON.stringify(card.btns));
         }
         if (SH) await pg.screenshot({ path: path.join(SH, `settings-${tag}-${theme}.png`) });

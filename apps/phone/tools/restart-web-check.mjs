@@ -204,15 +204,18 @@ try {
   check('no_mac_words_no_doing_no_dashes', !text0.includes(card0.body) && !text0.includes(card0.dismissNote) && !/Was working|At its prompt/.test(text0) && !/\u2014/.test(text0), text0.slice(0, 300));
   await shot('01-card-dark');
 
-  // ---- 01b: light, on a second phone (from the menu's Theme, as a person picks it)
+  // ---- 01b: light, on a second phone (from More's Theme, as a person picks it)
   const cl = await ctx('light');
   const pl = await cl.newPage();
   pl.on('pageerror', (e) => check('no_page_error_light', false, e.message));
   await pl.goto(`${PH}/?k=${encodeURIComponent(KEY)}`);
   await pl.waitForSelector('#restart .rs-card', { timeout: 20000 });
-  await pl.tap('#pb-more');
-  await pl.tap('[data-theme-pick="light"]');
-  await pl.tap('[data-act="pn-menu-close"]');
+  // The theme sits under More in the bottom bar (navigation step 3), then back to the page it opened on, with its card.
+  const startAt = await pl.evaluate(() => location.hash);
+  await pl.tap('#bnav [data-pnav="more"]');
+  await pl.tap('#pn-more [data-theme-pick="light"]');
+  await pl.evaluate((h) => { location.hash = h && h !== '#' ? h : '#/projects'; }, startAt);
+  await pl.waitForSelector('#restart .rs-card', { state: 'visible', timeout: 10000 });
   check('light_theme', await pl.evaluate(() => document.querySelector('#mc').classList.contains('light')));
   await shot('02-card-light', pl);
 

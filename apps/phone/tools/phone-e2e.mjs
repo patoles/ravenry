@@ -1127,8 +1127,8 @@ try {
     const paired = await until(() => page('document.querySelector("#pchips .pchip") ? location.pathname : null'), 40000, 1000);
     check(paired === '/', 'the real link pairs, and the home is the board (the project chips)', String(paired));
     await sleep(1500);
-    await tapUntil('#pb-more', () => page('document.querySelector("#pmenu .pn-menu") ? 1 : null'));
-    await tapPage('#pmenu [data-act="pn-app"]');
+    await tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null'));
+    await tapPage('#pn-more [data-act="pn-app"]');
     const row = await until(() => page('location.hash === "#/settings" && document.querySelector(\'a.setr[data-k="privacy"]\') ? 1 : null'), 10000);
     await sleep(1500);
     await page('document.querySelector(\'a.setr[data-k="privacy"]\').scrollIntoView({ block: "center" })');
@@ -1449,7 +1449,7 @@ try {
     if (k === 'pages') { await sleep(500); shot('menu-pages-dark.png'); }
   }
   check(seen.every((x) => x.endsWith(':ok')), 'each item of the bottom bar shows its view, lit (Ideas, Rules, Ship, Pages, Projects)', seen.join(' '));
-  await tapUntil('#bnav [data-pnav="pages"]', () => page('document.querySelector("#pn-pages .pn-li") ? 1 : null'));
+  await tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null')).then(() => tapUntil('#pn-more [data-more="pages"]', () => page('document.querySelector("#pn-pages .pn-li") ? 1 : null')));
   const pageName = await page('(document.querySelector("#pn-pages [data-view^=\'page/\'] .pn-t1") || {}).textContent || null');
   const opened = await tapUntil('#pn-pages [data-view^="page/"]', async () => ((await page('(document.querySelector("#pv-t") || {}).textContent || null')) === pageName && (await navOn()) === 'pages' && (await page('!!document.querySelector("#pbar [data-act=pn-back]")')) ? 1 : null), 6000);
   await sleep(1500);
@@ -1460,7 +1460,7 @@ try {
   const backBtn = await tapUntil('#pbar [data-act="pn-back"]', () => page('document.querySelector("#pn-pages .pn-li") ? 1 : null'));
   check(pageName && opened && backList && backBtn, 'Pages opens one of the sidebar\'s pages with Pages still lit; Back (the phone\'s and the arrow) returns to the list', String(pageName));
   await tapUntil('#bnav [data-pnav="desk"]', async () => ((await navOn()) === 'desk' ? 1 : null)).then(() => tapUntil('#dk [data-dk-all]', async () => ((await navOn()) === 'projects' ? 1 : null)));
-  await tapUntil('#pb-more', () => page('document.querySelector("#pmenu .pn-menu") ? 1 : null'));
+  await tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null'));
   await sleep(400);
   shot('menu-more-dark.png');
   await tapPage('[data-theme-pick="light"]');
@@ -1469,7 +1469,8 @@ try {
   const dark = await until(() => page('!document.body.classList.contains("light") ? 1 : null'), 4000);
   const saved = await page('localStorage.getItem("mc.theme")');
   check(lit && dark && saved === '"dark"', 'the menu\'s theme switch changes the theme (Light, then Dark), and keeps it', String(saved));
-  await tapPage('#pmenu [data-act="pn-menu-close"]');
+  // More is a page of the bottom bar (navigation step 3): the Desk again, nothing to close.
+  await tapPage('#bnav [data-pnav="desk"]');
 
   // ------------------------------------------------------------ 7b. the way back (Android's Back on every row)
   const back = () => adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
@@ -1501,8 +1502,8 @@ try {
   await toProjects();
   await backRow('idle sheet', () => tapPage('#pchips [data-idle-open]'), home, 'done');
   await backRow('live screen, full screen', () => tapUntil('#lv-tap', async () => ((await look()).lvFull ? 1 : null)), (t, b) => b.lvFull && !t.lvFull && home(t), 'arrow');
-  await backRow('menu', () => tapUntil('#pb-more', () => page('document.querySelector("#pmenu .pn-menu") ? 1 : null')), home, 'any');
-  await backRow('Settings', async () => { await tapUntil('#pb-more', () => page('document.querySelector("#pmenu .pn-menu") ? 1 : null')); await tapUntil('#pmenu [data-act="pn-settings"]', () => page('document.querySelector("#hs-pop") ? 1 : null')); }, home, 'arrow');
+  await backRow('menu', () => tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null')), home, 'any');
+  await backRow('Settings', async () => { await tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null')); await tapUntil('#pn-more [data-act="pn-settings"]', () => page('document.querySelector("#hs-pop") ? 1 : null')); }, home, 'arrow');
   await backRow('Sessions', () => tapUntil('#memchip-m', async () => ((await look()).title === 'Sessions' ? 1 : null)), home, 'arrow');
   await backRow('Search', () => tapUntil('[data-act="pn-search"]', () => page('document.querySelector("#pn-q") ? 1 : null')), home, 'arrow');
   await backRow('Pages', () => nav('pages'), home, 'any');
@@ -1608,19 +1609,19 @@ try {
   await sleep(500);
   shot('newsession-on-light.png');
   await tapPage('#ns');
-  await tapUntil('#bnav [data-pnav="pages"]', () => page('document.querySelector("#pn-pages .pn-li") ? 1 : null'));
+  await tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null')).then(() => tapUntil('#pn-more [data-more="pages"]', () => page('document.querySelector("#pn-pages .pn-li") ? 1 : null')));
   await sleep(500);
   shot('menu-pages-light.png');
   await tapUntil('#pn-pages [data-view^="page/"]', () => page('document.querySelector("#pv-t") ? 1 : null'));
   await sleep(1500);
   shot('menu-page-light.png');
   await tapUntil('#bnav [data-pnav="desk"]', async () => ((await navOn()) === 'desk' ? 1 : null)).then(() => tapUntil('#dk [data-dk-all]', async () => ((await navOn()) === 'projects' ? 1 : null)));
-  await tapUntil('#pb-more', () => page('document.querySelector("#pmenu .pn-menu") ? 1 : null'));
+  await tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null'));
   await sleep(400);
   shot('menu-more-light.png');
 
   // ------------------------------------------------------------ 9. settings and Sign out
-  await tapPage('#pmenu [data-act="pn-app"]');
+  await tapPage('#pn-more [data-act="pn-app"]');
   await until(() => page('location.hash === "#/settings" && document.querySelector(".setr.red") ? 1 : null'), 10000);
   await sleep(1200);
   shot('settings-light.png');

@@ -194,10 +194,10 @@ try {
   check('codex_stop_tapped_interrupts_the_turn', !!stopped && posts.some((x) => x.path === '/api/workers/stop'));
 
   // ------------------------------------------------------------ the setting
-  await p.tap('[data-pnav="desk"]').catch(() => {});
-  await p.tap('#pb-more');
-  await until(() => p.evaluate(() => !!document.querySelector('#pmenu [data-act="pn-settings"]')), 4000);
-  await p.tap('#pmenu [data-act="pn-settings"]');
+  // Settings sit under More in the bottom bar (navigation step 3: the Desk's top bar has no menu).
+  await p.tap('#bnav [data-pnav="more"]');
+  await until(() => p.evaluate(() => !!document.querySelector('#pn-more [data-act="pn-settings"]')), 4000);
+  await p.tap('#pn-more [data-act="pn-settings"]');
   const row = await until(() => p.evaluate(() => !!document.getElementById('wc-codex')), 6000);
   await p.evaluate(() => document.getElementById('wc-codex').scrollIntoView({ block: 'center' }));
   const words = row ? await p.evaluate(() => document.getElementById('hs-pop').innerText) : '';

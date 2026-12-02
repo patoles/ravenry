@@ -64,7 +64,8 @@ try {
   }
   const seen = await until(async () => { const s = (await B.state()).deskSeen || {}; return keys.every((k) => s[k]) ? s : null; }, 8000);
   add('seencheck_phone_saw_the_three', !!seen, JSON.stringify((await B.state()).deskSeen));
-  await p.tap('[data-pnav="projects"]');
+  // Elsewhere: More in the bottom bar (navigation step 3; Projects left the bar).
+  await p.tap('[data-pnav="more"]');
   await sleep(400);
 } finally { await browser.close().catch(() => {}); }
 

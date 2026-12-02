@@ -323,9 +323,10 @@ try {
 
   // ------------------------------------------------------------ step 3: the setting, in the phone's Settings
   // "Claude Code workers run on cards", in its Assistant section: off by default, turned on and off again by a tap.
-  await p.tap('#pb-more');
-  await until(() => p.evaluate(() => !!document.querySelector('#pmenu [data-act="pn-settings"]')), 4000);
-  await p.tap('#pmenu [data-act="pn-settings"]');
+  // Settings sit under More in the bottom bar (navigation step 3: the Desk's top bar has no menu).
+  await p.tap('#bnav [data-pnav="more"]');
+  await until(() => p.evaluate(() => !!document.querySelector('#pn-more [data-act="pn-settings"]')), 4000);
+  await p.tap('#pn-more [data-act="pn-settings"]');
   const wcRow = await until(() => p.evaluate(() => !!document.getElementById('wc-on')), 6000);
   await p.evaluate(() => document.getElementById('wc-on').scrollIntoView({ block: 'center' }));
   const wcWords = wcRow ? await p.evaluate(() => document.getElementById('hs-pop').innerText) : '';

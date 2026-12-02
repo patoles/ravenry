@@ -70,11 +70,11 @@ const click = (sel, wait) => async (page) => {
   await page.click(sel);
   if (wait) await page.waitForSelector(wait, { timeout: 15000 });
 };
-// The Settings card: the gear on a desktop; at phone width the top bar's
-// menu has it (Settings), as the phone's menu A draws it.
+// The Settings card: the gear on a desktop; at phone width More in the
+// bottom bar has it (Settings), since navigation step 3.
 const gear = (wait) => async (page) => {
   if (await page.isVisible('#gear')) await page.click('#gear');
-  else { await page.click('#pb-more'); await page.click('#pmenu [data-act="pn-settings"]'); }
+  else { await page.click('#bnav [data-pnav="more"]'); await page.click('#pn-more [data-act="pn-settings"]'); }
   if (wait) await page.waitForSelector(wait, { timeout: 15000 });
 };
 const VIEWS = [
@@ -82,9 +82,9 @@ const VIEWS = [
   // The Live screen full screen, from the card's "Tap to expand".
   { name: 'projects-live-full', q: `#${pid}`, wait: '#lv-lines > *', steps: [click('#lv-tap', '#lv-fs .fs-bar .lv-back')] },
   // The phone's "N idle" chip opens the idle projects in a bottom sheet.
-  // The phone's menu (A): the bottom bar's Pages list, the top bar's menu, Search.
+  // The phone's menu (A): Pages, More in the bottom bar (navigation step 3), Search.
   { name: 'pages', q: '#/pages', wait: '#pn-pages .pn-li' },
-  { name: 'menu', q: `#${pid}`, wait: '#pchips .pchip', steps: [click('#pb-more', '#pmenu .pn-menu')] },
+  { name: 'more', q: `#${pid}`, wait: '#pchips .pchip', steps: [click('#bnav [data-pnav="more"]', '#pn-more .pn-li')] },
   { name: 'search', q: '#/search', wait: '#pn-res .pn-li' },
   { name: 'projects-idle-sheet', q: `#${pid}`, wait: '#pchips [data-idle-open]', steps: [click('#pchips [data-idle-open]', '#idle-sheet .bsheet .row')] },
   { name: 'objectives', q: '#/objectives', wait: '#o-rows .card' },

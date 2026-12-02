@@ -65,10 +65,11 @@ async function visit(scheme) {
   check(`opens_on_paper_boat_${scheme}`, await p.evaluate(() => document.querySelector('#pchips .pchip.on')?.dataset.id === 'paper-boat'));
   await shot('01-board');
 
-  // Each bottom bar item, then one more screen behind it.
+  // Ideas in the bottom bar, Rules, Ship and Pages under its More (navigation step 3), then one more screen behind each.
   const more = { ideas: '#sheet [data-idea]', rules: '#sheet [data-rtab="sug"]', ship: '#sheet [data-goto]', pages: '#sheet button' };
   for (const k of ['ideas', 'rules', 'ship', 'pages']) {
-    await click(`#bnav [data-pnav="${k}"]`, 1200);
+    if (k === 'ideas') await click('#bnav [data-pnav="ideas"]', 1200);
+    else { await click('#bnav [data-pnav="more"]', 800); await click(`#pn-more [data-more="${k}"]`, 1200); }
     await barOk(k);
     await shot(`02-${k}`);
     const before = await p.evaluate(() => document.querySelector('#sheet')?.innerText.slice(0, 400));
@@ -149,9 +150,9 @@ async function visit(scheme) {
   check(`pick_card_closes_${scheme}`, await p.evaluate(() => !document.querySelector('[data-act="cp-open"]') && !(window.ravenryDemo?.openCheckpoints() || []).length));
   await shot('11-after-answers');
 
-  // The settings (This phone, in the menu): a sample Mac, Leave the demo.
-  await click('#pb-more', 600);
-  await click('#pmenu [data-act="pn-app"]', 1500);
+  // The settings (This phone, under More in the bottom bar since navigation step 3): a sample Mac, Leave the demo.
+  await click('#bnav [data-pnav="more"]', 600);
+  await click('#pn-more [data-act="pn-app"]', 1500);
   await until(() => p.evaluate(() => location.hash === '#/settings' && /Leave the demo/.test(document.body.innerText)), 5000);
   check(`settings_say_demo_${scheme}`, await p.evaluate(() => /A sample Mac, for the demo/.test(document.body.innerText) && !/Sign out|Paired as/.test(document.body.innerText)));
   await barOk('settings');

@@ -430,10 +430,11 @@ try {
   const pl = await cl.newPage();
   await pl.goto(`${PH}/?k=${encodeURIComponent(KEY)}`);
   await pl.waitForSelector('#pchips .pchip', { timeout: 20000 });
-  // Light, from the menu's Theme, as a person picks it.
-  await pl.tap('#pb-more');
-  await pl.tap('[data-theme-pick="light"]');
-  await pl.tap('[data-act="pn-menu-close"]');
+  // Light, from More's Theme, as a person picks it.
+  // The theme sits under More in the bottom bar (navigation step 3), then back to the Desk.
+  await pl.tap('#bnav [data-pnav="more"]');
+  await pl.tap('#pn-more [data-theme-pick="light"]');
+  await pl.tap('#bnav [data-pnav="desk"]');
   check('light_theme', await pl.evaluate(() => document.querySelector('#mc').classList.contains('light')));
   await pl.tap('[data-act="pn-new"]');
   await pl.tap('[data-act="pn-new-session"]');

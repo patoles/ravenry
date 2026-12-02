@@ -1466,7 +1466,8 @@ try {
     await viaCard();
     gets.length = 0;
     await pt.tap('#pbar [data-dk="chat"]');
-    const chatUp = await until(() => pt.evaluate(() => !document.getElementById('dk-chat').hidden && document.getElementById('dk-tr').hidden && document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me').length > 0), 8000);
+    // A chat opened before shows its kept items at once, then reads what is new: both are waited for.
+    const chatUp = await until(async () => (await pt.evaluate(() => !document.getElementById('dk-chat').hidden && document.getElementById('dk-tr').hidden && document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me').length > 0)) && gets.some((g) => g.startsWith(`/api/desk/chat ${trKey} 200`)), 8000);
     check('trace_chat_opens_its_chat', !!chatUp && gets.some((g) => g.startsWith(`/api/desk/chat ${trKey} 200`)), JSON.stringify(gets));
     // This chat too: its newest message just over its box.
     await sleep(600);
@@ -1517,7 +1518,8 @@ try {
     await until(lsOpen, 8000);
     gets.length = 0;
     await pt.tap('#pbar [data-dk="chat"]');
-    const lsChat = await until(() => pt.evaluate(() => !document.getElementById('dk-chat').hidden && document.getElementById('dk-ls').hidden && document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me').length > 0), 8000);
+    // Opened before here, so its kept items show at once and its read follows: both are waited for.
+    const lsChat = await until(async () => (await pt.evaluate(() => !document.getElementById('dk-chat').hidden && document.getElementById('dk-ls').hidden && document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me').length > 0)) && gets.some((g) => g.startsWith(`/api/desk/chat ${trKey} 200`)), 8000);
     check('live_screen_chat_opens_its_chat', !!lsChat && gets.some((g) => g.startsWith(`/api/desk/chat ${trKey} 200`)), JSON.stringify(gets));
     await pt.evaluate(() => window.ravenryBack());
     await until(() => pt.evaluate(() => !document.getElementById('dk').hidden), 5000);

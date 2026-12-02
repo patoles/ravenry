@@ -279,9 +279,9 @@ try {
     check(sent && /B/.test(sent), `${scheme}: B sent with its circle`, String(sent));
     check(await until(() => page('location.pathname === "/" && !!document.querySelector("#pchips .pchip") && !(window.ravenryDemo.openCheckpoints() || []).length'), 10000, 500), `${scheme}: back on the board, every card answered and closed`);
     shot(`a13-answered-${scheme}.png`);
-    // The settings.
-    await tapPage('#pb-more');
-    await tapPage('#pmenu [data-act="pn-app"]');
+    // The settings, under More in the bottom bar (navigation step 3).
+    await tapPage('#bnav [data-pnav="more"]');
+    await tapPage('#pn-more [data-act="pn-app"]');
     check(await until(() => page('location.hash === "#/settings" && /A sample Mac, for the demo/.test(document.body.innerText) && /Leave the demo/.test(document.body.innerText)'), 8000, 400), `${scheme}: This phone's settings say it is the demo, with Leave the demo`);
     await barOk('the settings', scheme);
     shot(`a14-settings-${scheme}.png`);
