@@ -67,10 +67,8 @@ extension Board {
             setIdleOpen: { [weak self] open in
                 guard let self else { return }
                 self.sidebar.idleOpen = open
-                self.prefs?.set(open, forKey: "sidebarIdleOpen")
                 self.desk.signature = ""
                 self.desk.update(self.hub.state)
-                self.render()
             },
             unframe: { [weak self] in self?.showDesk(why: "the Desk's sidebar") })
         // Cmd+[ while the Desk frames what it opened: back to where it came from (the trace picture A).

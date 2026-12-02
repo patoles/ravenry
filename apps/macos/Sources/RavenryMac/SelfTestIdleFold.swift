@@ -1,8 +1,8 @@
 // Idle folded in the sidebar (scripts/sidetest.mjs --screen idlefold, then
 // --screen idlefold2 on the same data folder): folded at the first launch,
 // a press on its head opens it and folds it again, Return and Space on the
-// head do the same with the keyboard kept there, the choice kept for the
-// next launch (idlefold2 reads it back), open with no chevron when every
+// head do the same with the keyboard kept there, folded again at the next
+// launch though it was left open (idlefold2), open with no chevron when every
 // session is idle, the idle project in front keeps its line under the
 // folded head, a session gone idle drops into the fold, and Needs you,
 // Working and Waiting never fold. Pictures of the sidebar alone at 284 and
@@ -266,7 +266,7 @@ extension SelfTestBoard {
 
         deskIdleFold()
 
-        // Opened for the relaunch (idlefold2 reads it back).
+        // Left open for the relaunch (idlefold2: folded all the same).
         if let h = sb.idleHead { click(h) }
         check("idle_opened_for_relaunch", wait(2) { sb.idleHead != nil && !sb.idleFolded }, "head \(sb.idleHead != nil), folded \(sb.idleFolded)")
     }
@@ -300,15 +300,24 @@ extension SelfTestBoard {
         settle(0.4)
     }
 
-    /// The app again on the same data folder: Idle as the person left it (open), then folded again and kept.
+    /// The app again on the same data folder, Idle left open at the quit: folded at the launch all the same (2026-12-02:
+    /// "Idle is still not collapsed by default"), on the board's sidebar and the Desk's; a press opens it.
     func screenIdleFold2() {
         let sb = board.sidebar
         board.toTerminal()
         settle(0.4)
         guard let idle = idleSection else { return check("idle_section", false) }
-        check("idle_choice_kept_relaunch", sb.idleHead != nil && !sb.idleFolded && sb.idleOpen && idleRowsDrawn().count == idle.projects.count && chevronName() == "down",
-              "folded \(sb.idleFolded), lines \(idleRowsDrawn().count) of \(idle.projects.count), chevron \(chevronName() ?? "none")")
+        // Folded: no idle line but the one of the project in front (the session the launch opened), selected.
+        let lines = idleRowsDrawn()
+        check("idle_folded_after_relaunch", sb.idleHead != nil && sb.idleFolded && !sb.idleOpen && lines.count <= 1 && lines.allSatisfy { sb.rows[$0]?.selected == true } && chevronName() == "chevron",
+              "folded \(sb.idleFolded), lines \(lines) of \(idle.projects.count), chevron \(chevronName() ?? "none")")
+        board.showDesk(why: "idlefold2")
+        settle(0.6)
+        let d = board.desk
+        check("desk_idle_folded_after_relaunch", d.rows["fold:idle"]?.accessibilityLabel()?.hasSuffix("folded") == true, d.rows["fold:idle"]?.accessibilityLabel() ?? "no head")
+        board.hideDesk(why: "idlefold2")
+        settle(0.4)
         if let h = sb.idleHead { click(h) }
-        check("idle_folds_after_relaunch", wait(2) { sb.idleFolded && self.idleRowsDrawn().isEmpty })
+        check("idle_press_opens_after_relaunch", wait(2) { !sb.idleFolded && self.idleRowsDrawn().count == idle.projects.count })
     }
 }
