@@ -58,10 +58,10 @@ const AWAY2_S = 30;
 // gives the page (WebMessageListener), answering `hello`, `http` (the board's fetch, done here and answered with its
 // bytes), `hub.events` (the live stream, each event posted as `hub`) and the rest with nothing. Every message to the
 // page goes one way, in the order it was posted, as the shell's main thread posts them. `__shell.drop`: the next
-// answer to a path it matches is lost on the way.
+// answer to a path it matches is lost on the way; `__shell.lose`: every answer to one, while it is set.
 const SHELL = `(() => {
   const F = window.fetch.bind(window), ES = window.EventSource;
-  const sh = window.__shell = { drop: null, dropped: [], states: [], frozenAt: 0 };
+  const sh = window.__shell = { drop: null, lose: null, dropped: [], states: [], frozenAt: 0 };
   let onmsg = null;
   const ls = [];
   const deliver = (o) => {
@@ -85,6 +85,7 @@ const SHELL = `(() => {
         F(m.path, init).then(async (r) => {
           const buf = await r.arrayBuffer();
           if (sh.drop && new RegExp(sh.drop).test(m.path)) { sh.drop = null; sh.dropped.push(m.path); return; }
+          if (sh.lose && new RegExp(sh.lose).test(m.path)) { sh.dropped.push(m.path); return; }
           reply(id, true, { status: r.status, type: r.headers.get('Content-Type') || 'application/octet-stream', b64: b64(buf) });
         }, () => reply(id, false, null, 'The computer did not answer.'));
         return;
@@ -238,18 +239,23 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     await p.evaluate(() => { const b = document.querySelector('[data-act="pn-back"]'); if (b) b.click(); });
     await sleep(500);
 
-    // ---- A chat whose first read is lost on the way: never "Reading its chat" for good.
-    await p.evaluate(() => { window.__shell.drop = '^/api/desk/chat\\?'; });
+    // ---- A chat whose read is lost on the way: never "Reading its chat" for good, never its old items as all there is.
+    // Opened again, it shows its last items at once (the instant chat keeps the six read last), then reads what is new
+    // (a tail read). Its reads are lost while the connection loses them (reel-maker writes on: a single lost read is
+    // made good by the next one its writing starts, so all are lost here until the line shows).
+    await p.evaluate(() => { window.__shell.lose = '^/api/desk/chat\\?'; });
     const t2 = Date.now();
     await p.evaluate((k) => { const b = document.createElement('button'); b.dataset.dk = 'chat'; b.dataset.dkKey = `s:${k}`; document.getElementById('dk').appendChild(b); b.click(); }, chatKey);
-    const loading = await p.evaluate(() => document.getElementById('dk-ch').innerText.trim());
-    check('chat_lost_read_shows_reading_first', loading === EN['desk.chatLoading'], loading);
+    const kept = await p.evaluate(() => document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me').length);
+    check('chat_lost_read_shows_its_kept_items_first', kept > 0, `${kept} items`);
     const said = await until(() => p.evaluate((w) => (document.getElementById('dk-ch').innerText.includes(w) ? true : null), EN['desk.chatRetrying'] || '\u0000'), 20000, 100);
     const saidMs = Date.now() - t2;
+    await p.evaluate(() => { window.__shell.lose = null; });
     if (said) await shot(p, 'chat-lost-read-says-so');
     else await shot(p, 'chat-lost-read-after-20s');
     check('chat_lost_read_says_so_and_reads_again', !!said, `${saidMs} ms; dropped ${JSON.stringify(await p.evaluate(() => window.__shell.dropped))}; showing ${JSON.stringify(await p.evaluate(() => document.getElementById('dk-ch').innerText.trim().slice(0, 120)))}`);
-    const again = await until(() => p.evaluate(() => document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me').length > 0), 20000, 100);
+    // Read again: the line goes once what is new arrived, the chat shown.
+    const again = await until(() => p.evaluate((w) => document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me').length > 0 && !document.getElementById('dk-ch').innerText.includes(w), EN['desk.chatRetrying']), 20000, 100);
     check('chat_lost_read_then_shows_the_chat', !!again, `${Date.now() - t2} ms after it opened`);
     if (again) await shot(p, 'chat-lost-read-then-shown');
 

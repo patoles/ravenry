@@ -141,6 +141,15 @@ try {
   await p.tap('#pbar [data-act="pn-back"]');
   const desk = await until(() => p.evaluate(() => (document.querySelector('#dk .pp') ? null : !!document.querySelector('#dk [data-dk-col="calls"]') || !!document.querySelector('#dk .dk-h'))), 5000);
   check('back_from_page_to_desk', !!desk && (await p.evaluate(() => location.hash)) === '#/desk');
+  // Left for another page of the bottom bar, the Desk's tab lands on the Desk (as its address says), not the page left.
+  await p.evaluate(() => { location.hash = '#/desk/project/chord-lab'; });
+  await until(() => p.evaluate(() => !!document.querySelector('#dk .pp')), 5000);
+  await p.tap('#bnav [data-pnav="ideas"]');
+  await until(() => p.evaluate(() => location.hash === '#/ideas'), 5000);
+  await p.tap('#bnav [data-pnav="desk"]');
+  const desk2 = await until(() => p.evaluate(() => (document.getElementById('dk').hidden || document.querySelector('#dk .pp') ? null : { hash: location.hash, bar: document.getElementById('pbar').innerText })), 5000);
+  check('desk_tab_after_another_page_lands_on_the_desk', !!desk2 && desk2.hash === '#/desk' && !desk2.bar.includes(T_('desk.backToDesk')),
+    JSON.stringify(desk2 || await p.evaluate(() => ({ hash: location.hash, page: !!document.querySelector('#dk .pp') }))));
   check('no_page_errors', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('ran', false, e.stack || e.message);

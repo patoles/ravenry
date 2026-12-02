@@ -8,7 +8,7 @@ import { projectPageHtml, projectStripHtml, deskModel, deskHtml, callCard, chatK
 import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
 import { runFor } from './desk-view.js';
 import { bgOpen, fitBg } from './desk-view.js';
-import { talkRowHtml, talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab } from './talk-view.js';
+import { talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab } from './talk-view.js';
 import { createNotices } from './notices.js';
 import { sentLine, sentKeep } from './desk-view.js';
 
@@ -5262,7 +5262,7 @@ function setView(v, { push = true } = {}) {
   if (v.startsWith('desk/live/')) {
     const key = v.slice('desk/live/'.length);
     if (dk.talk) { talkDictateStop(); dk.talk = null; }
-    if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.scrollY = 0; setView('desk', { push: false }); }
+    if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.project = null; dk.scrollY = 0; setView('desk', { push: false }); }
     openDeskLive(key);
     return;
   }
@@ -5272,7 +5272,7 @@ function setView(v, { push = true } = {}) {
     if (dk.talk) { talkDictateStop(); dk.talk = null; }
     // The browser's Back from a Live screen opened from this Trace: the Trace as it was.
     if (dk.live && dk.live.from && dk.live.from.trace && dk.live.from.trace.key === key && ui.view === 'desk') { closeDeskLive(); return; }
-    if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.scrollY = 0; setView('desk', { push: false }); }
+    if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.project = null; dk.scrollY = 0; setView('desk', { push: false }); }
     openDeskTrace(key);
     return;
   }
@@ -5280,7 +5280,7 @@ function setView(v, { push = true } = {}) {
   if (v.startsWith('desk/proof/')) {
     const [work, n] = v.slice('desk/proof/'.length).split('/');
     if (dk.talk) { talkDictateStop(); dk.talk = null; }
-    if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.scrollY = 0; setView('desk', { push: false }); }
+    if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.project = null; dk.scrollY = 0; setView('desk', { push: false }); }
     openDeskProof(decodeURIComponent(work || ''), Number(n));
     return;
   }
@@ -5294,7 +5294,7 @@ function setView(v, { push = true } = {}) {
   }
   // #/desk/talk: Talk (docs/PHONE.md "Talk on the phone"), on the Desk (its bottom bar's place stays lit).
   if (v === 'desk/talk') {
-    if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null; dk.talk = null; dk.scrollY = 0; setView('desk', { push: false }); }
+    if (ui.view !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null; dk.talk = null; dk.project = null; dk.scrollY = 0; setView('desk', { push: false }); }
     if (dk.talk) { history.replaceState(null, '', '#/desk/talk'); render(); return; }
     openDeskTalk();
     return;
@@ -5307,6 +5307,8 @@ function setView(v, { push = true } = {}) {
     dk.trace = null;
     dk.live = null;
     dk.proof = null;
+    // The call alone is the Desk's own: a project's page shown would draw over it.
+    dk.project = null;
     // A field left typed in would hold the Desk's draws: the call opens now.
     const f = document.activeElement;
     if (f && f.closest && f.closest('#dk') && f.blur) f.blur();
@@ -5314,7 +5316,8 @@ function setView(v, { push = true } = {}) {
     v = 'desk';
     push = true;
   }
-  if (v !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null; if (dk.talk) { talkDictateStop(); dk.talk = null; } }
+  // Leaving the Desk leaves every page over it, a project's page too: the Desk's tab lands on the Desk, as its address says.
+  if (v !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null; dk.project = null; if (dk.talk) { talkDictateStop(); dk.talk = null; } }
   if (ui.view === v && v === 'desk' && dk.proof) { closeDeskProof(); return; }
   // The Desk's tab (the wide board's too) while a call is shown alone: the Desk at its top.
   if (ui.view === v && v === 'desk' && dk.one && !dk.chat && !dk.trace && !dk.live && !dk.talk) { closeDeskOne(); return; }

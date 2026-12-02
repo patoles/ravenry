@@ -1029,6 +1029,9 @@ export function chatHtml(items, o) {
   }
   // Nothing read yet: its first read did not come back and is read again (`retry`), the hub cannot read it, or nothing said.
   if (!(items || []).length && !o.loading && !o.think) out.push(`<p class="dk-empty">${esc(t(o.retry ? 'desk.chatRetrying' : o.error ? 'desk.chatCantRead' : 'desk.chatNothing'))}</p>`);
+  // A chat shown from what this page kept (or read before) whose read of what is new did not come back: said under its
+  // last items while it is read again, so what shows is never taken for all there is.
+  else if (o.retry && (items || []).length) out.push(`<p class="ch-st ch-retry">${esc(t('desk.chatRetrying'))}</p>`);
   // Its bubble while it works on a reply (the think picture A): last, under the person's words.
   if (o.think) out.push(thinkHtml(o.think, o));
   // Its calls still waiting, drawn as the Desk draws them (app.js renderDeskChat): at the foot after everything else,
