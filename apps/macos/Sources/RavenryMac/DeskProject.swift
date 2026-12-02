@@ -77,7 +77,7 @@ extension DeskView {
         let folderLink = RButton(folderWords, .link) { [weak self] in
             self?.log.append("pp folder \(pid)")
             self?.host?.hub.post("/api/project/open-folder", ["projectId": pid]) { [weak self] code, j in
-                if code != 200 { self?.host?.toast(j["error"] as? String ?? "\(code)") }
+                if code != 200 { self?.failed("pp:folder", j["error"] as? String ?? "\(code)") }
             }
         }.sizedText(12.5)
         folderLink.titleColor = "work"

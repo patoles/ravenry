@@ -1037,52 +1037,6 @@ export function chatHtml(items, o) {
   return out.join('');
 }
 
-/**
- * A card the person answered, in its place in the chat, as the Desk drew it and small (2026-12-01: "the cards and
- * card choices are not visible in chat"): the kind's mark and word in orange as the Desk's band has them, the
- * question, each option with its key letter and the one chosen in his tint with a check, his words when he answered
- * in words, his no, the command an approve ran, a pick's pictures small beside their letters. Null for a card with no question known (a line read alone, the
- * done-when ask, a secret): its answer's own bubble then.
- */
-function answeredCard(it, o) {
-  const { t } = o;
-  const kinds = { ask: ['pdesk.kindQuestion', KI.ask], pick: ['pdesk.kindPick', KI.pick], approve: ['pdesk.kindApprove', KI.approve] };
-  if (!it.title || !kinds[it.card]) return null;
-  const [kw, mark] = kinds[it.card];
-  const opts = it.card === 'pick'
-    ? (it.variants || []).map((v, k) => {
-      const l = String(v.name || v.label || '');
-      // Its picture small beside its letter (the Desk's pick card's, from the hub; a page as its picture), a video's none.
-      const pic = it.checkpoint && v.type !== 'video' ? `/api/checkpoints/${encodeURIComponent(it.checkpoint)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}` : null;
-      return { key: l.length <= 2 ? l : letterOf(k), text: l.length <= 2 ? v.description || l : l, sub: l.length <= 2 ? '' : v.description || '', pic };
-    })
-    : (it.options || []).map((x, k) => ({ key: letterOf(k), text: x, sub: '' }));
-  const chosen = it.declined ? -1 : Number.isInteger(it.chosen) ? it.chosen : opts.findIndex((x) => x.text === it.answer);
-  // The option the agent recommended (the recommended mark picture B): its letter blue unless chosen, and the line
-  // under the question, "Recommended B, you took it" or "you chose C".
-  const rec = it.recommended && Number.isInteger(it.recommended.index) ? it.recommended : null;
-  const row = (x, on, k = -1) => `<div class="cd-o${on ? ' on' : ''}${x.pic ? ' has-th' : ''}"><span class="k${!on && rec && k === rec.index ? ' rk' : ''}">${on ? KI.check : esc(x.key)}</span>${x.pic ? `<img class="th" src="${esc(x.pic)}" alt="" loading="lazy">` : ''}<span class="t">${esc(x.text)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span></div>`;
-  const rowsHtml = opts.map((x, k) => row(x, k === chosen, k));
-  const recHtml = rec ? `<div class="rline"><span class="mk">${esc(rec.letter || '')}</span><span>${esc(rec.lead || '')}${rec.you ? `, <b>${esc(rec.you)}</b>` : ''}</span></div>` : '';
-  // His answer that is none of its options: his words, or the approve's yes; his no.
-  if (it.declined) rowsHtml.push(`<div class="cd-o no"><span class="k">${KI.cross}</span><span class="t">${esc(t('desk.chatDeclined'))}</span></div>`);
-  else if (it.card === 'approve') rowsHtml.push(row({ text: t(/edit/.test(it.answer || '') ? 'desk.chatApprovedEdited' : 'desk.chatApproved') }, true));
-  else if (chosen < 0 && it.answer) rowsHtml.push(row({ text: it.answer }, true));
-  const cmd = it.card === 'approve' && it.command ? `<pre class="cd-cmd">${esc(it.command)}</pre>` : '';
-  const id = it.checkpoint ? ` data-ch-card="${esc(it.checkpoint)}"` : '';
-  return `<div class="ch-me ch-cd"${id}><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))} · ${esc(t(it.card === 'pick' ? 'desk.chatOnPick' : 'desk.chatOnCard'))}</div><div class="cd"><div class="cd-l">${mark}${esc(t(kw))}</div><div class="cd-q">${esc((it.card === 'approve' && it.why) || it.title)}</div>${recHtml}${cmd}<div class="cd-rows">${rowsHtml.join('')}</div>${it.note ? `<div class="ch-note">${esc(it.note)}</div>` : ''}</div></div>`;
-}
-
-// The files the person sent from the chat, in their bubble (the attach picture A): a picture as a thumbnail (from
-// the hub by its ref, or on its way, from this phone), any other file as a row with its name and size.
-function sentFiles(files, img, t) {
-  return (files || []).map((f) => {
-    const src = f.src || (f.ref ? img(f.ref) : null);
-    if (src && (f.type || '').startsWith('image/')) return `<img class="ch-pic" src="${esc(src)}" alt="${esc(t('desk.chatPicture', { name: f.name || '' }))}" loading="lazy">`;
-    return `<span class="ch-file">${DI.file}<span class="nm">${esc(f.name || '')}</span>${f.size != null ? `<span class="sz">${esc(fileSize(f.size))}</span>` : ''}</span>`;
-  }).join('');
-}
-
 // His message on its way (app.js chatPost): "Sending" under his bubble until the hub says it was typed; refused, why
 // in the failure colour and Try again.
 function sendMark(it, o) {
@@ -1137,6 +1091,52 @@ function runFor(s) {
   return s < 60 ? `${s} s` : m < 60 ? `${m} min` : `${h} h${m % 60 ? ` ${m % 60} min` : ''}`;
 }
 export { runFor };
+
+/**
+ * A card the person answered, in its place in the chat, as the Desk drew it and small (2026-12-01: "the cards and
+ * card choices are not visible in chat"): the kind's mark and word in orange as the Desk's band has them, the
+ * question, each option with its key letter and the one chosen in his tint with a check, his words when he answered
+ * in words, his no, the command an approve ran, a pick's pictures small beside their letters. Null for a card with no question known (a line read alone, the
+ * done-when ask, a secret): its answer's own bubble then.
+ */
+function answeredCard(it, o) {
+  const { t } = o;
+  const kinds = { ask: ['pdesk.kindQuestion', KI.ask], pick: ['pdesk.kindPick', KI.pick], approve: ['pdesk.kindApprove', KI.approve] };
+  if (!it.title || !kinds[it.card]) return null;
+  const [kw, mark] = kinds[it.card];
+  const opts = it.card === 'pick'
+    ? (it.variants || []).map((v, k) => {
+      const l = String(v.name || v.label || '');
+      // Its picture small beside its letter (the Desk's pick card's, from the hub; a page as its picture), a video's none.
+      const pic = it.checkpoint && v.type !== 'video' ? `/api/checkpoints/${encodeURIComponent(it.checkpoint)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}` : null;
+      return { key: l.length <= 2 ? l : letterOf(k), text: l.length <= 2 ? v.description || l : l, sub: l.length <= 2 ? '' : v.description || '', pic };
+    })
+    : (it.options || []).map((x, k) => ({ key: letterOf(k), text: x, sub: '' }));
+  const chosen = it.declined ? -1 : Number.isInteger(it.chosen) ? it.chosen : opts.findIndex((x) => x.text === it.answer);
+  // The option the agent recommended (the recommended mark picture B): its letter blue unless chosen, and the line
+  // under the question, "Recommended B, you took it" or "you chose C".
+  const rec = it.recommended && Number.isInteger(it.recommended.index) ? it.recommended : null;
+  const row = (x, on, k = -1) => `<div class="cd-o${on ? ' on' : ''}${x.pic ? ' has-th' : ''}"><span class="k${!on && rec && k === rec.index ? ' rk' : ''}">${on ? KI.check : esc(x.key)}</span>${x.pic ? `<img class="th" src="${esc(x.pic)}" alt="" loading="lazy">` : ''}<span class="t">${esc(x.text)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span></div>`;
+  const rowsHtml = opts.map((x, k) => row(x, k === chosen, k));
+  const recHtml = rec ? `<div class="rline"><span class="mk">${esc(rec.letter || '')}</span><span>${esc(rec.lead || '')}${rec.you ? `, <b>${esc(rec.you)}</b>` : ''}</span></div>` : '';
+  // His answer that is none of its options: his words, or the approve's yes; his no.
+  if (it.declined) rowsHtml.push(`<div class="cd-o no"><span class="k">${KI.cross}</span><span class="t">${esc(t('desk.chatDeclined'))}</span></div>`);
+  else if (it.card === 'approve') rowsHtml.push(row({ text: t(/edit/.test(it.answer || '') ? 'desk.chatApprovedEdited' : 'desk.chatApproved') }, true));
+  else if (chosen < 0 && it.answer) rowsHtml.push(row({ text: it.answer }, true));
+  const cmd = it.card === 'approve' && it.command ? `<pre class="cd-cmd">${esc(it.command)}</pre>` : '';
+  const id = it.checkpoint ? ` data-ch-card="${esc(it.checkpoint)}"` : '';
+  return `<div class="ch-me ch-cd"${id}><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))} · ${esc(t(it.card === 'pick' ? 'desk.chatOnPick' : 'desk.chatOnCard'))}</div><div class="cd"><div class="cd-l">${mark}${esc(t(kw))}</div><div class="cd-q">${esc((it.card === 'approve' && it.why) || it.title)}</div>${recHtml}${cmd}<div class="cd-rows">${rowsHtml.join('')}</div>${it.note ? `<div class="ch-note">${esc(it.note)}</div>` : ''}</div></div>`;
+}
+
+// The files the person sent from the chat, in their bubble (the attach picture A): a picture as a thumbnail (from
+// the hub by its ref, or on its way, from this phone), any other file as a row with its name and size.
+function sentFiles(files, img, t) {
+  return (files || []).map((f) => {
+    const src = f.src || (f.ref ? img(f.ref) : null);
+    if (src && (f.type || '').startsWith('image/')) return `<img class="ch-pic" src="${esc(src)}" alt="${esc(t('desk.chatPicture', { name: f.name || '' }))}" loading="lazy">`;
+    return `<span class="ch-file">${DI.file}<span class="nm">${esc(f.name || '')}</span>${f.size != null ? `<span class="sz">${esc(fileSize(f.size))}</span>` : ''}</span>`;
+  }).join('');
+}
 
 /**
  * What the person picked to send, over their words in the chat's box (the attach picture A): a picture as a

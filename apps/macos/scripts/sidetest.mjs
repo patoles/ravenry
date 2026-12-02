@@ -576,7 +576,7 @@ const PASTE = SCREEN === 'paste';
 // writes each into its transcript as Claude Code does, then what it printed (desk-fixture.mjs deskReact).
 const BANG = SCREEN === 'bang';
 // --screen chatfast (SelfTestChatFast.swift): the same board, reel-maker's chat measured as a chat app (Send to his
-// bubble, a transcript write to its bubble, no redraw, no scroll jump, its box's lines); reel-maker answers what it gets.
+// bubble, a transcript write to its bubble, no redraw, no scroll jump); reel-maker answers what it gets.
 const CHATFAST = SCREEN === 'chatfast';
 const DESK = SCREEN === 'desk' || HOME || PASTE || BANG || CHATFAST;
 if (HOME) { fs.mkdirSync(env.RAVENRY_DESKTOP_DATA, { recursive: true }); fs.writeFileSync(path.join(env.RAVENRY_DESKTOP_DATA, 'settings.json'), JSON.stringify({ version: 1, openOn: 'desk' })); }

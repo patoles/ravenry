@@ -868,6 +868,7 @@ final class DeskView: Box {
         if talkShown { talkPage.frame = NSRect(x: DeskView.navX, y: DeskView.barH, width: max(10, W - DeskView.navX), height: max(10, H - DeskView.barH)) }
         // A page file under the sidebar: from the sidebar's edge to the window's.
         if let pv = pageView {
+            // Its content on the Desk's column (the file page has its own 17 in; the column starts pad in).
             let x = cols.nav ? DeskView.sideW : 0
             let bh: CGFloat = headBand.map { $0.superview === self ? ceil($0.fittingSize.height) + 16 : 0 } ?? 0
             if let b = headBand, b.superview === self { b.frame = NSRect(x: x + 24, y: DeskView.barH + 12, width: max(10, W - x - 48), height: bh - 16) }
@@ -944,14 +945,14 @@ final class DeskView: Box {
         m.addItem(MenuAction.item(t("desk.handOffNow")) { [weak self] in
             self?.log.append("hand off \(x.key)")
             self?.host?.hub.post("/api/handoff", ["projectId": x.project, "surfaceId": x.surfaceId]) { [weak self] code, j in
-                self?.host?.toast(code == 200 ? (j["say"] as? String ?? t("session.handOffQueued")) : (j["error"] as? String ?? "\(code)"))
+                if code == 200 { self?.said(j["say"] as? String ?? t("session.handOffQueued")) } else { self?.failed("session:\(x.key)", j["error"] as? String ?? "\(code)") }
             }
         })
         if let sid = st.find(x.key)?.session.sessionId {
             m.addItem(MenuAction.item(t("desk.closeSession")) { [weak self] in
                 self?.log.append("close session \(x.key)")
                 self?.host?.hub.post("/api/sessions/close", ["ids": [sid]]) { [weak self] code, j in
-                    if code != 200 { self?.host?.toast(j["error"] as? String ?? "\(code)") } else { self?.select(session: nil) }
+                    if code != 200 { self?.failed("session:\(x.key)", j["error"] as? String ?? "\(code)") } else { self?.select(session: nil) }
                 }
             })
         }

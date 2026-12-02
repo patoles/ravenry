@@ -3219,6 +3219,8 @@ function renderDesk() {
   if (dk.live) { renderDeskLive(); return; }
   if (dk.trace) { renderDeskTrace(); return; }
   if (dk.chat) { renderDeskChat(); return; }
+  // Updates opened: the day's Activity in the Desk's place (the notifications picture A, C's timeline).
+  if (dk.activity) { deskWhere(''); setHtml('dk', nt.activityHtml()); return; }
   if (dk.project) { deskWhere(''); renderDeskProject(); return; }
   // A field being typed in keeps its place (its words, the focus, the caret): the next draw waits until it lets go.
   const a = document.activeElement;
@@ -3250,8 +3252,6 @@ function renderDesk() {
     deskGrow();
     deskSeenWatch();
     // The bar is drawn before the Desk (render): its counter and arrow again, for the call now shown.
-  // Updates opened: the day's Activity in the Desk's place (the notifications picture A, C's timeline).
-  if (dk.activity) { deskWhere(''); setHtml('dk', nt.activityHtml()); return; }
     renderPhoneNav();
     if (moved) window.scrollTo(0, 0);
     return;
@@ -3441,6 +3441,7 @@ async function deskSend(key, url, body, what, big) {
   if (dk.busy.has(key)) return false;
   const call = deskNow().calls.find((c) => c.key === key);
   dk.busy.add(key);
+  const at = nt.taken();
   render();
   try {
     await post(url, body);
@@ -3476,7 +3477,6 @@ function deskCall(key) { return deskNow().calls.find((c) => c.key === key) || nu
 function deskAct(a) {
   const k = a.dataset.dk;
   const key = a.dataset.dkKey;
-  const at = nt.taken();
   if (k === 'compare') { if (window.ravenryApp) window.ravenryApp.openCheckpoint(a.dataset.dkCp); return; }
   if (k === 'one-next') { deskOneNext(); return; }
   if (k === 'unfold') { deskUnfold(key); return; }
@@ -5324,6 +5324,8 @@ function setView(v, { push = true } = {}) {
   // #/desk while a Trace is open (the browser's Back, a link): the Desk itself.
   if (ui.view === v && v === 'desk' && dk.live) { deskLiveToDesk(); return; }
   if (ui.view === v && v === 'desk' && dk.trace) { closeDeskTrace(); return; }
+  // The Desk's tab while Activity is in its place: the Desk again.
+  if (ui.view === v && v === 'desk' && dk.activity) { dk.activity = false; render(); return; }
   if (ui.view === v) return;
   dk.activity = false;
   ui.view = v;
@@ -5360,8 +5362,6 @@ function objRow(o) {
 <span class="obj-title" style="flex: 0 0 240px; min-width: 0">${o.plan ? '<span class="pl-label sm">Plan</span>' : ''}${esc(o.title)}</span>
 <div style="display: flex; gap: 4px; flex: 1 1 180px; flex-wrap: wrap" role="img" aria-label="${esc(`${done} of ${n} done`)}">${cells}</div>
 <span class="num" style="flex: 0 0 auto; min-width: 56px; white-space: nowrap; text-align: right; font-weight: 600">${done} of ${n}</span>
-  // The Desk's tab while Activity is in its place: the Desk again.
-  if (ui.view === v && v === 'desk' && dk.activity) { dk.activity = false; render(); return; }
 <span class="t2 obj-next" style="flex: 0 0 170px; font-size: 12px; min-width: 0; overflow-wrap: anywhere">${esc(next)}</span></div>`;
   }
   if (o.progress) {
@@ -8733,7 +8733,9 @@ function connect() {
     }
     withCheckpoints(snap);
     const prev = ui.lastStates;
+    const wasSnap = ui.snap;
     ui.snap = snap;
+    noticeState(wasSnap, snap);
     if (snap.generatedAt && ui.skew == null) ui.skew = Date.now() - Date.parse(snap.generatedAt);
     ui.lastStates = Object.fromEntries(snap.projects.map((p) => [p.id, p.state]));
     if (Object.keys(prev).length) announce(prev, snap);
@@ -8771,9 +8773,7 @@ function connect() {
     if (ui.wantBrainstorm && lb && (!prev || !prev.lastBrainstorm || prev.lastBrainstorm.at !== lb.at)) { ui.wantBrainstorm = false; ui.selIdea = lb.ids[0]; nt.mine('3 directions in Spark', null); }
     if (ui.view === 'ideas') render();
   });
-    const wasSnap = ui.snap;
   // An agent saved the person's words in the decision ledger
-    noticeState(wasSnap, snap);
   // (docs/DECISIONS.md): said at once, with Undo while its minute lasts.
   es.addEventListener('decision', (ev) => {
     let m = null;
