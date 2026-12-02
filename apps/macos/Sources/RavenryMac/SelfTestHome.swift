@@ -7,7 +7,8 @@
 // - The sidebar: Desk, Talk, Ideas, Rules, Ship, Pages on top with their
 //   counts (the calls, the lead's model, the pages' own), the projects under
 //   them grouped Needs you, Working, Waiting on others, Idle, New project,
-//   and Settings with "Open on: Desk" at its foot.
+//   and at its foot two controls only, Settings and the menu (···), each with
+//   its own edges on hover.
 // - The launch with a session typed to just before in its terminal tab (the
 //   hub's openOn): the Desk in front, that session's chat open beside it,
 //   never its tab.
@@ -15,8 +16,8 @@
 //   the Desk), named in the top bar; Pages lists the other pages, each
 //   opening there too; Esc comes back to the Desk.
 // - A project's row lights it and names it ("a project").
-// - The foot opens Settings on Behavior; Open on: Projects is said there at
-//   once and is where the next window opens.
+// - The foot opens Settings on Behavior, where Open on: Projects is where
+//   the next window opens.
 // - New project and Trace leave the Desk for the board, with Back to the Desk.
 
 import AppKit
@@ -115,7 +116,7 @@ extension SelfTestBoard {
         check("home_foot_menu_learn", wait(4) { !self.board.deskShown && self.board.root.middle === self.board.learn && self.board.root.traceBack != nil })
         board.backToWork()
         _ = wait(3) { self.board.deskShown }
-        check("home_foot_open_on", findLabel(d.foot) { $0 == t("nav.settings") } && findLabel(d.foot) { $0 == t("nav.openOn", ["where": t("set.openOnDesk")]) } && d.foot.frame.maxY <= d.bounds.height)
+        homeFoot(d)
         homeShot("home-desk.png")
 
         // Ideas, Rules, Ship: under the sidebar, named in the top bar.
@@ -160,9 +161,10 @@ extension SelfTestBoard {
         if let r = d.rows["settings"] { click(r) }
         check("home_foot_opens_behavior", wait(3) { self.board.log.last == "settings behavior" }, board.log.suffix(2).joined(separator: " | "))
         board.ws.settings.set(["openOn": "projects"])
-        check("home_open_on_projects_said", wait(4) { self.findLabel(d.foot) { $0 == t("nav.openOn", ["where": t("set.openOnProjects")]) } } && board.openOnWhere == "projects")
+        check("home_open_on_projects_set", wait(4) { self.board.openOnWhere == "projects" } && d.foot.subviews.flatMap { self.presses($0) }.count == 2
+              && !findLabel(d.foot) { $0.hasPrefix(t("nav.openOn", ["where": ""])) })
         board.ws.settings.set(["openOn": "desk"])
-        _ = wait(4) { self.findLabel(d.foot) { $0 == t("nav.openOn", ["where": t("set.openOnDesk")]) } }
+        _ = wait(4) { self.board.openOnWhere == "desk" }
         board.settings.window.orderOut(nil)
 
         // New project leaves the Desk for the board's page, with Back to the Desk; it brings the Desk back.
@@ -187,6 +189,37 @@ extension SelfTestBoard {
         homeShot("home-desk-light.png")
         NSApp.appearance = NSAppearance(named: .darkAqua)
         settle(0.5)
+    }
+
+    /// The controls inside a view (the foot's: DeskPress).
+    func presses(_ v: NSView) -> [DeskPress] { (v as? DeskPress).map { [$0] } ?? v.subviews.flatMap { presses($0) } }
+
+    /// The sidebar's foot (2026-12-02, "Are those 3 buttons or bad design?"): exactly two controls, Settings (its icon
+    /// and word) and the menu (···), apart, each lit on hover (its own edges) with the pointing hand; no Open on words.
+    func homeFoot(_ d: DeskView) {
+        d.layoutSubtreeIfNeeded()
+        let ps = presses(d.foot)
+        let set = d.rows["settings"], more = d.rows["footMenu"]
+        let fr = { (p: DeskPress?) in p.map { $0.convert($0.bounds, to: d.foot) } ?? .zero }
+        check("home_foot_two_controls", ps.count == 2 && set != nil && more != nil && ps.contains { $0 === set } && ps.contains { $0 === more }
+              && fr(set).maxX + 8 < fr(more).minX && fr(set).width < d.foot.bounds.width / 2 && d.foot.frame.maxY <= d.bounds.height,
+              "\(ps.map(\.key)) settings \(fr(set)) menu \(fr(more)) foot \(d.foot.bounds.width)")
+        let words = textFields(d.foot).map(\.stringValue)
+        check("home_foot_words", words.contains(t("nav.settings")) && words.contains("···") && words.count == 2 && set?.accessibilityLabel() == t("nav.settings"), words.joined(separator: "|"))
+        var lit: [String] = []
+        for p in [set, more].compactMap({ $0 }) {
+            let e = { (type: NSEvent.EventType) in NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) }
+            if let en = e(.mouseEntered) { p.mouseEntered(with: en) }
+            let on = p.fill
+            if let ex = e(.mouseExited) { p.mouseExited(with: ex) }
+            lit.append("\(p.key) \(on ?? "none")/\(p.fill ?? "none") tracked \(p.trackingAreas.contains { $0.owner === p })")
+        }
+        check("home_foot_each_lit_on_hover", lit.count == 2 && lit.allSatisfy { $0.contains(" sel/none tracked true") }, lit.joined(separator: "; "))
+        // The foot as it shows, one control lit (its edges), for the picture.
+        if let s = set, let en = NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) { s.mouseEntered(with: en) }
+        settle(0.3)
+        homeShot("home-foot-settings-hover.png")
+        if let s = set, let ex = NSEvent.enterExitEvent(with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) { s.mouseExited(with: ex) }
     }
 
     /// A project's page (DeskProject.swift, the picture's A-project-mac.png): its head, Waiting on you, Moving, the

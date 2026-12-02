@@ -207,42 +207,43 @@ extension DeskView {
         return (pagesView, out)
     }
 
-    /// The sidebar's foot: Settings, and where the window opens ("Open on: Desk"); a press opens Settings on Behavior.
+    /// The sidebar's foot: two controls, each with its own edges on hover and the pointing hand: Settings (its icon
+    /// and word; a press opens Settings on Behavior, where Open on is) and the menu (···). Nothing else on the line, so
+    /// it never reads as three things.
     func buildFoot() {
         foot.subviews.forEach { $0.removeFromSuperview() }
         let line = Box(fill: "sep")
         line.frame = NSRect(x: 0, y: 0, width: foot.bounds.width, height: 1)
         line.autoresizingMask = [.width]
         foot.addSubview(line)
-        let projects = host?.openOn() == "projects"
-        let where_ = t(projects ? "set.openOnProjects" : "set.openOnDesk")
         let b = DeskPress(radius: 8)
-        let l = hstack([Icon("settings", "tx2", size: 15), fixedLabel(t("nav.settings"), Fonts.pt(14), "tx"), spring(), fixedLabel(t("nav.openOn", ["where": where_]), Fonts.pt(12.5, .medium), "tx3")],
-                       spacing: 8, insets: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 4))
+        let l = hstack([Icon("settings", "tx2", size: 15), fixedLabel(t("nav.settings"), Fonts.pt(14), "tx")],
+                       spacing: 8, insets: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 12))
         b.addSubview(l)
         l.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: b.leadingAnchor), l.trailingAnchor.constraint(equalTo: b.trailingAnchor),
                                      l.topAnchor.constraint(equalTo: b.topAnchor), l.bottomAnchor.constraint(equalTo: b.bottomAnchor)])
         b.key = "settings"
-        b.toolTip = t("nav.openOnTip")
+        b.hoverFill = "sel"
         b.setAccessibilityRole(.button)
-        b.setAccessibilityLabel("\(t("nav.settings")), \(t("nav.openOn", ["where": where_]))")
+        b.setAccessibilityLabel(t("nav.settings"))
         b.onPress = { [weak self] in self?.host?.openSettings("behavior") }
         rows["settings"] = b
         // Beside it, the board's own pages that were at its sidebar's foot (Learn, Machines, the phone, Alerts): a menu,
         // a dot on it while a machine needs the person.
         let more = DeskPress(radius: 8)
-        let dots = hstack([fixedLabel("···", Fonts.pt(16, .bold), "tx2")], spacing: 0, insets: NSEdgeInsets(top: 4, left: 5, bottom: 6, right: 5))
+        let dots = hstack([fixedLabel("···", Fonts.pt(16, .bold), "tx2")], spacing: 0, insets: NSEdgeInsets(top: 6, left: 10, bottom: 8, right: 10))
         more.addSubview(dots)
         dots.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([dots.leadingAnchor.constraint(equalTo: more.leadingAnchor), dots.trailingAnchor.constraint(equalTo: more.trailingAnchor),
                                      dots.topAnchor.constraint(equalTo: more.topAnchor), dots.bottomAnchor.constraint(equalTo: more.bottomAnchor)])
         if host?.machinesDot() == true {
             let d = Box(fill: "you", radius: 3.5)
-            d.frame = NSRect(x: 20, y: 4, width: 7, height: 7)
+            d.frame = NSRect(x: 26, y: 5, width: 7, height: 7)
             more.addSubview(d)
         }
         more.key = "footMenu"
+        more.hoverFill = "sel"
         more.toolTip = t("nav.moreTip")
         more.setAccessibilityRole(.popUpButton)
         more.setAccessibilityLabel(t("nav.moreTip"))
@@ -251,7 +252,7 @@ extension DeskView {
             self.footMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.height + 4), in: more)
         }
         rows["footMenu"] = more
-        let line2 = hstack([b, more], spacing: 0)
+        let line2 = hstack([b, spring(), more], spacing: 0)
         foot.addSubview(line2)
         line2.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([line2.leadingAnchor.constraint(equalTo: foot.leadingAnchor), line2.trailingAnchor.constraint(equalTo: foot.trailingAnchor),

@@ -504,6 +504,24 @@ final class DeskPress: Box {
     }
     override func menu(for event: NSEvent) -> NSMenu? { menuItems?() ?? super.menu(for: event) }
     var key = ""
+    /// A control that shows its edges: this fill while the pointer is over it (the sidebar's foot: Settings, the menu).
+    var hoverFill: String? { didSet { updateTrackingAreas() } }
+    private(set) var hovering = false
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for t in trackingAreas where t.owner === self { removeTrackingArea(t) }
+        if hoverFill != nil { addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)) }
+    }
+    override func mouseEntered(with e: NSEvent) {
+        guard let h = hoverFill else { return super.mouseEntered(with: e) }
+        hovering = true
+        fill = h
+    }
+    override func mouseExited(with e: NSEvent) {
+        guard hoverFill != nil else { return super.mouseExited(with: e) }
+        hovering = false
+        fill = nil
+    }
     override func mouseDown(with e: NSEvent) {}
     override func mouseUp(with e: NSEvent) {
         if bounds.contains(convert(e.locationInWindow, from: nil)) { onPress?() }

@@ -90,7 +90,7 @@ extension SelfTestBoard {
         let docH = d.nav.documentView?.frame.height ?? 0, visH = d.nav.contentView.bounds.height
         check("desk_projects_column_scrolls", docH > visH + 200 && d.nav.frame.maxY <= d.foot.frame.minY && d.main.frame.minX >= d.nav.frame.maxX && d.nav.frame.minY == d.sidePages.frame.maxY + 14,
               "doc \(Int(docH)) view \(Int(visH)) nav \(d.nav.frame) foot \(d.foot.frame) main \(d.main.frame)")
-        check("desk_title_is_desk", findLabel(d.top) { $0 == t("nav.desk") } && d.buttons["board"] == nil && findLabel(d.foot) { $0 == t("nav.openOn", ["where": t("set.openOnProjects")]) })
+        check("desk_title_is_desk", findLabel(d.top) { $0 == t("nav.desk") } && d.buttons["board"] == nil && findLabel(d.foot) { $0 == t("nav.settings") } && !findLabel(d.foot) { $0.hasPrefix(t("nav.openOn", ["where": ""])) })
         deskShot("desk-0-all-projects.png")
         // Scrolled to its end: the last quiet one and the note, Talk still below.
         d.nav.contentView.scroll(to: NSPoint(x: 0, y: max(0, docH - visH)))
