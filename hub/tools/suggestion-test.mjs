@@ -308,7 +308,7 @@ try {
   check('send over a suggestion (no styled read): the probe, then sent', res.status === 200 && f.prompts['sf-ghost-plain'].sent[0] === 'no, a haiku' && f.keys['sf-ghost-plain'].join(' ') === 'text:1 backspace paste:no, a haiku enter', `${res.status} ${JSON.stringify(res.j)} keys ${f.keys['sf-ghost-plain']}`);
   res = await fb.post('/api/send', { projectId: 'typed', surfaceId: 'sf-typed', text: 'no, a haiku' });
   f = fst();
-  check('send over typed text (styled read): refused with the old words, nothing typed', res.status === 409 && /There is half-typed text in its prompt\. Finish it in cmux so it is not mixed in\./.test(res.j.error) && !(f.keys && f.keys['sf-typed']) && f.prompts['sf-typed'].typed === 'my half reply', `${res.status} ${JSON.stringify(res.j)}`);
+  check('send over typed text (styled read): refused with the old words, nothing typed', res.status === 409 && /There is half-typed text in its prompt, typed in its terminal\. Finish it in cmux, or clear it, so it is not mixed in\./.test(res.j.error) && !(f.keys && f.keys['sf-typed']) && f.prompts['sf-typed'].typed === 'my half reply', `${res.status} ${JSON.stringify(res.j)}`);
   res = await fb.post('/api/send', { projectId: 'typed-plain', surfaceId: 'sf-typed-plain', text: 'no, a haiku' });
   f = fst();
   check('send over typed text (no styled read): refused, the probe\'s digit taken back, text intact', res.status === 409 && /half-typed text/.test(res.j.error) && f.keys['sf-typed-plain'].join(' ') === 'text:1 backspace' && f.prompts['sf-typed-plain'].typed === 'my half reply' && !f.prompts['sf-typed-plain'].sent, `${res.status} keys ${f.keys['sf-typed-plain']} typed "${f.prompts['sf-typed-plain'].typed}"`);

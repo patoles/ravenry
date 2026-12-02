@@ -1,0 +1,142 @@
+// A stand-in for Claude Code's prompt in a Ravenry pane, for tools/send-busy-test.mjs:
+// what it does with a line typed into it while it works. Never a real
+// assistant: nothing here calls a model.
+//
+// Like Claude Code (measured on 2.1.332 in a Ravenry pane):
+//   - its prompt box "────\n❯ <words>\n────"; a bracketed paste of several
+//     lines or over 800 characters shows as "[Pasted text #1 +N lines]",
+//     Backspace takes such a paste out whole;
+//   - Enter at rest: the words are a prompt (a `user` record in its
+//     transcript), a short turn runs, its reply is recorded;
+//   - Enter while it works (a long command running, FAKE_QUEUE_CTL's
+//     `busy`, or its own turn): the words are queued (a `queue-operation`
+//     enqueue record), the prompt empties, and they are read when the work
+//     ends (a `user` record), in the order they came;
+//   - the footer says "esc to interrupt" while it works; while messages wait in
+//     its queue, its empty prompt shows "Press up to edit queued messages",
+//     dim but for the cursor on its first letter.
+// And the loss measured on 2026-12-02 (a busy session that kept a pasted
+// message in its prompt, its Enter gone): with `loseEnterMs` in the control
+// file, an Enter that comes that soon after a paste does nothing; with
+// `loseAll`, no Enter does anything.
+//
+// Env: FAKE_QUEUE_CTL (a JSON file it reads every 100 ms: { busy, loseEnterMs,
+// loseAll }), FAKE_QUEUE_LOG (JSON lines: submit, queued, read, enter-lost),
+// FAKE_QUEUE_TRANSCRIPT, FAKE_QUEUE_SESSION, FAKE_QUEUE_CWD.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+
+const CTL = process.env.FAKE_QUEUE_CTL || '';
+const LOG = process.env.FAKE_QUEUE_LOG || '';
+const TRANSCRIPT = process.env.FAKE_QUEUE_TRANSCRIPT || '';
+const SID = process.env.FAKE_QUEUE_SESSION || '';
+const CWD = process.env.FAKE_QUEUE_CWD || process.cwd();
+const W = Math.max(40, Math.min(process.stdout.columns || 100, 140));
+const RULE = '─'.repeat(W);
+
+let ctl = { busy: false, loseEnterMs: 0, loseAll: false };
+let parts = []; // the prompt: strings typed, or { ref, text } for a paste shown as a reference
+let pastes = 0;
+let pasteEndAt = 0;
+let turnUntil = 0;
+const queue = [];
+const said = [];
+
+const log = (o) => { if (LOG) fs.appendFileSync(LOG, JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n'); };
+const rec = (o) => { if (TRANSCRIPT) fs.appendFileSync(TRANSCRIPT, JSON.stringify({ sessionId: SID, cwd: CWD, timestamp: new Date().toISOString(), uuid: crypto.randomUUID(), ...o }) + '\n'); };
+const working = () => !!ctl.busy || Date.now() < turnUntil;
+const words = () => parts.map((p) => (typeof p === 'string' ? p : p.text)).join('');
+const shown = () => parts.map((p) => (typeof p === 'string' ? p : p.ref)).join('');
+
+function draw() {
+  let out = '\x1b[2J\x1b[H';
+  out += 'stand-in claude (queue) for ravenry tests\r\n\r\n';
+  for (const l of said.slice(-10)) out += l + '\r\n';
+  if (queue.length) out += `\r\n  ${queue.length} queued\r\n`;
+  if (working()) out += `\r\n✽ ${ctl.busy ? 'Running a long command' : 'Thinking'}… (esc to interrupt)\r\n`;
+  const lines = shown().split('\n');
+  // Claude Code's placeholder while messages wait in its queue: dim, the cursor on its first letter.
+  if (!parts.length && queue.length) lines[0] = '\x1b[7mP\x1b[27m\x1b[2mress up to edit queued messages\x1b[22m';
+  out += `\r\n${RULE}\r\n❯ ${lines[0]}\r\n${lines.slice(1).map((l) => '  ' + l + '\r\n').join('')}${RULE}\r\n`;
+  out += `  ⏵⏵ stand-in prompt (ravenry test)${working() ? ' · esc to interrupt' : ''}`;
+  process.stdout.write(out);
+}
+
+function prompt(text) {
+  rec({ type: 'user', message: { role: 'user', content: text } });
+  said.push(`❯ ${text.split('\n')[0].slice(0, 80)}`);
+  turnUntil = Date.now() + 400;
+  setTimeout(() => {
+    rec({ type: 'assistant', message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: `Read: ${text.split('\n')[0].slice(0, 40)}` }], usage: { input_tokens: 1, output_tokens: 1 } } });
+    rec({ type: 'system', subtype: 'turn_duration' });
+    said.push(`⏺ Read: ${text.split('\n')[0].slice(0, 40)}`);
+    draw();
+  }, 420);
+}
+
+function enter() {
+  const text = words().trim();
+  if (ctl.loseAll || (ctl.loseEnterMs && Date.now() - pasteEndAt < ctl.loseEnterMs)) { log({ event: 'enter-lost', text }); return; }
+  if (!text) return;
+  parts = [];
+  if (working()) {
+    queue.push(text);
+    rec({ type: 'queue-operation', operation: 'enqueue', content: text });
+    log({ event: 'queued', text });
+  } else {
+    log({ event: 'submit', text });
+    prompt(text);
+  }
+}
+
+// Read the queue when the work ends, one prompt per message, in order.
+setInterval(() => {
+  let next = ctl;
+  try { next = { ...ctl, ...JSON.parse(fs.readFileSync(CTL, 'utf8')) }; } catch { /* none yet */ }
+  const was = working();
+  ctl = next;
+  if (!working() && queue.length) {
+    const text = queue.shift();
+    rec({ type: 'queue-operation', operation: 'dequeue' });
+    log({ event: 'read', text });
+    prompt(text);
+  }
+  if (was !== working() || queue.length) draw();
+}, 100);
+
+let pasting = null;
+process.stdin.setRawMode?.(true);
+// Bracketed paste on, as Claude Code asks for it: a paste arrives between \x1b[200~ and \x1b[201~.
+process.stdout.write('\x1b[?2004h');
+process.stdin.on('data', (buf) => {
+  let s = buf.toString('utf8');
+  while (s.length) {
+    if (pasting != null) {
+      const end = s.indexOf('\x1b[201~');
+      if (end < 0) { pasting += s; s = ''; break; }
+      pasting += s.slice(0, end);
+      s = s.slice(end + 6);
+      const text = pasting.replace(/\r\n?/g, '\n');
+      pasting = null;
+      const n = text.split('\n').length;
+      if (n > 2 || text.length > 800) parts.push({ ref: `[Pasted text #${++pastes}${n > 1 ? ` +${n} lines` : ''}]`, text });
+      else parts.push(text);
+      pasteEndAt = Date.now();
+      continue;
+    }
+    if (s.startsWith('\x1b[200~')) { pasting = ''; s = s.slice(6); continue; }
+    const c = s[0];
+    s = s.slice(1);
+    if (c === '\r' || c === '\n') enter();
+    else if (c === '\x7f' || c === '\b') {
+      const last = parts[parts.length - 1];
+      if (typeof last === 'string' && last.length > 1) parts[parts.length - 1] = last.slice(0, -1);
+      else parts.pop();
+    } else if (c === '\x15') parts = []; // Ctrl+U
+    else if (c === '\x1b') { const m = /^\[[0-9;]*[A-Za-z~]/.exec(s); if (m) s = s.slice(m[0].length); }
+    else if (c >= ' ') parts.push(c);
+  }
+  draw();
+});
+for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(sig, () => process.exit(0));
+draw();

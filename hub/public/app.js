@@ -663,7 +663,8 @@ async function post(url, body, headers = {}) {
   let j = {};
   try { j = await res.json(); } catch { /* empty */ }
   if (res.status === 401) signedOut();
-  if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+  // What else the refusal says (the chat's half-typed words, `draft`) goes with the error, as `body`.
+  if (!res.ok) throw Object.assign(new Error(j.error || `HTTP ${res.status}`), { body: j });
   return j;
 }
 
@@ -3496,6 +3497,8 @@ function deskAct(a) {
   if (k === 'live') { openDeskLive(key); return; }
   if (k === 'chat-older') { loadDeskChat({ older: true }); return; }
   if (k === 'chat-retry') { chatRetry(Number(key)); return; }
+  if (k === 'chat-dismiss') { chatDismiss(Number(key)); return; }
+  if (k === 'chat-clear-send') { chatClearSend(Number(key)); return; }
   if (k === 'chat-unpick') { chatUnpick(key); return; }
   // A command's whole output opened in place, or folded again.
   if (k === 'chat-run') { const c = dk.chat; if (c) { c.openRuns = c.openRuns || new Set(); if (c.openRuns.has(key)) c.openRuns.delete(key); else c.openRuns.add(key); renderDeskChat(); } return; }
@@ -4054,7 +4057,7 @@ function renderDeskChat() {
   const live = !c.unread && c.items.length && c.items[c.items.length - 1].kind === 'live';
   // His words on their way, in time order on the hub's clock (chatInTime).
   const skew = c.skew || 0;
-  let items = chatInTime([...c.older, ...c.items.filter((x) => x.kind !== 'live' && !(live && x.running))], (c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at + skew).toISOString(), text: x.text, files: x.files || [], ...chatCommand(x.text), sending: x.state === 'sending' || x.state === 'failed' ? x.state : null, why: x.why || null, pid: x.at })));
+  let items = chatInTime([...c.older, ...c.items.filter((x) => x.kind !== 'live' && !(live && x.running))], (c.pending || []).map((x) => ({ kind: 'you', at: new Date(x.at + skew).toISOString(), text: x.text, files: x.files || [], ...chatCommand(x.text), sending: x.state === 'sending' || x.state === 'failed' ? x.state : null, why: x.why || null, draft: x.state === 'failed' && x.draft ? 1 : 0, pid: x.at })));
   // Its calls still waiting for the person (a pick, an ask, an approve, a secret, its own question, a plan gate), as
   // the Desk draws them and answered here, at the chat's foot after everything else, the oldest first, so what waits is
   // the last thing over the box: once answered, "You · on the card" (2026-11-30: "choice cards don't appear inside
@@ -4205,6 +4208,16 @@ async function deskChatSend(text) {
   if (!c) return;
   const picks = c.picks || [];
   if (!text && !picks.length) return;
+  // The same words sent again after they were not sent (nothing added): that bubble again, at its place in time,
+  // never a second copy under the later replies.
+  const was = !picks.length && (c.pending || []).find((x) => x.state === 'failed' && x.text === text && !(x.files || []).length);
+  if (was) {
+    delete dk.drafts.chat;
+    const input = $('#dk-ch-foot textarea');
+    if (input) { input.value = ''; deskGrowOne(input); }
+    chatPost(c, was);
+    return;
+  }
   const mine = { text, at: Date.now(), files: picks.map((p) => ({ name: p.name, size: p.size, type: p.type, src: p.url })), picks };
   c.pending = [...(c.pending || []), mine];
   c.picks = [];
@@ -4224,6 +4237,7 @@ async function chatPost(c, mine) {
   if (!(chatCommand(mine.text).run && !mine.files.length)) c.wait = wait;
   mine.state = 'sending';
   mine.why = null;
+  mine.draft = null;
   renderDeskChat();
   window.scrollTo(0, document.documentElement.scrollHeight);
   // One at a time, in order: the hub types one message at once (a second typed while the first still is would be
@@ -4245,6 +4259,8 @@ async function chatPost(c, mine) {
   } catch (e) {
     mine.state = 'failed';
     mine.why = e.message;
+    // His own half-typed words in its prompt were why: the bubble offers to clear them and send (chatClearSend).
+    mine.draft = (e.body && typeof e.body.draft === 'string' && e.body.draft) || null;
     if (c.wait === wait) c.wait = null;
     const input = $('#dk-ch-foot textarea');
     if (dk.chat === c && mine.text && !String((input && input.value) || dk.drafts.chat || '').trim()) { dk.drafts.chat = mine.text; if (input) { input.value = mine.text; deskGrowOne(input); } }
@@ -4262,6 +4278,33 @@ function chatRetry(at) {
   const input = $('#dk-ch-foot textarea');
   if (input && input.value.trim() === mine.text) { input.value = ''; delete dk.drafts.chat; deskGrowOne(input); }
   chatPost(c, mine);
+}
+// A message not sent, dismissed (its x): gone from the chat.
+function chatDismiss(at) {
+  const c = dk.chat;
+  if (!c || !(c.pending || []).some((x) => x.at === at && x.state === 'failed')) return;
+  c.pending = c.pending.filter((x) => !(x.at === at && x.state === 'failed'));
+  renderDeskChat();
+}
+// Not sent for his own half-typed words in its prompt: those words cleared (POST /api/desk/draft, left alone if they
+// changed since the hub named them), then the message sent as Try again sends it.
+async function chatClearSend(at) {
+  const c = dk.chat;
+  const mine = c && (c.pending || []).find((x) => x.at === at && x.state === 'failed' && x.draft);
+  if (!mine) return;
+  mine.state = 'sending';
+  renderDeskChat();
+  try {
+    await post('/api/desk/draft', { projectId: c.pid, surfaceId: c.sf, act: 'clear', draft: mine.draft });
+  } catch (e) {
+    mine.state = 'failed';
+    mine.why = e.message;
+    mine.draft = null;
+    renderDeskChat();
+    return;
+  }
+  mine.state = 'failed';
+  chatRetry(at);
 }
 // Stop (beside the box) and Stop and say this (over it): its turn interrupted, and the box's words sent at once after
 // (POST /api/workers/stop, person-only). Stop and say this with nothing in the box says what to write.

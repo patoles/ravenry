@@ -330,7 +330,7 @@ export const withPrompt = (screen) => screen;
 // Text in the composer before a send is typed text: never mixed in.
 export async function checkPrompt(tab, screen, { choice, where }) {
   if (choice != null && !screen.dialog) return { ok: false, status: 409, error: 'No choice is open on screen any more, so nothing was pressed.' };
-  return { ok: false, status: 409, error: `There is half-typed text in its prompt. Finish it in ${where} so it is not mixed in.` };
+  return { ok: false, status: 409, half: true, error: `There is half-typed text in its prompt, typed in its terminal. Finish it in ${where}, or clear it, so it is not mixed in.` };
 }
 
 // Smart punctuation back to what a shell expects (as for Claude Code).

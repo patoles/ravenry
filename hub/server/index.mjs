@@ -94,6 +94,7 @@ import * as remoteinstall from './remoteinstall.mjs';
 import * as checkpoints from './checkpoints.mjs';
 import * as terminalanswer from './terminalanswer.mjs';
 import * as cardanswer from './cardanswer.mjs';
+import * as sendconfirm from './sendconfirm.mjs';
 import * as gates from './gates.mjs';
 import * as person from './person.mjs';
 import * as sessionstart from './sessionstart.mjs';
@@ -4099,7 +4100,55 @@ async function sendMessage({ projectId, surfaceId, text, paths, choice, prefill 
 }
 
 // The typed path: a line typed into a session's terminal, after the checks of its screen.
-async function typeInto({ projectId, surfaceId, text, paths, choice, prefill = false, by = null }) {
+// One at a time into a tab: a second line waits until the first was taken
+// (or not), so it is never pasted into a prompt that still holds the first.
+const typingIn = new Map();
+async function typeInto(o) {
+  const key = String(o.surfaceId || '');
+  const before = typingIn.get(key) || Promise.resolve();
+  let free;
+  const chain = before.then(() => new Promise((r) => { free = r; }));
+  typingIn.set(key, chain);
+  try {
+    await before;
+    return await typeIntoNow(o);
+  } finally {
+    // `free` is set once `before` settled, which the await above waited for.
+    if (free) free();
+    if (typingIn.get(key) === chain) typingIn.delete(key);
+  }
+}
+
+// The assistants whose prompt the board reads well enough to see a line it
+// typed still sitting there (server/sendconfirm.mjs).
+const CONFIRMS_SEND = new Set(['claude', 'codex']);
+
+// Ravenry's own earlier line still in a prompt (one it typed that was not
+// taken, server/sendconfirm.mjs): from this run's record, else from a
+// Ravenry pane's input log. { by } or null; the person's own typing is never one.
+async function ownLeftover(tab, draft) {
+  if (sendconfirm.leftIn(tab.surfaceId, draft)) return { by: 'this run' };
+  const inputs = await term.recentInputs(tab, 8).catch(() => null);
+  return inputs && sendconfirm.leftInLog(inputs, draft, term.HUB_CLIENT) ? { by: 'its input log' } : null;
+}
+
+// Backspace over what a prompt holds (the cursor sits at its end), read
+// again, twice at most. { ok } or { ok: false, error }.
+async function clearPrompt(tab, kind, draft) {
+  let left = draft;
+  for (let round = 0; round < 2 && left; round++) {
+    // A paste Claude Code shows as "[Pasted text #1 +7 lines]" goes with one Backspace; the count is what shows.
+    for (let i = 0; i < Math.min(left.length, 4000); i++) {
+      const k = await term.pressKey(tab, 'backspace');
+      if (!k.ok) return { ok: false, error: `it refused Backspace: ${k.err || 'no answer'}` };
+    }
+    await new Promise((r) => setTimeout(r, 150));
+    left = asst.parseScreen(await term.readScreen(tab, 40), kind).draft;
+  }
+  return left ? { ok: false, error: `"${String(left).replace(/\s+/g, ' ').slice(0, 60)}" is still there` } : { ok: true };
+}
+
+async function typeIntoNow({ projectId, surfaceId, text, paths, choice, prefill = false, by = null }) {
   const at = await sessionTab(projectId, surfaceId, by);
   if (!at.ok) return at;
   const { project, tab, where } = at;
@@ -4107,16 +4156,30 @@ async function typeInto({ projectId, surfaceId, text, paths, choice, prefill = f
   // assistant (else as the screen shows).
   const raw = await term.readScreen(tab, 40);
   const kind = assistantOf(projectId, surfaceId, raw);
-  const screen = asst.parseScreen(raw, kind);
+  let screen = asst.parseScreen(raw, kind);
   const anySurface = project.sendToAnySurface === true; // test registry only
   if (!screen.claudeLive && !anySurface) return { ok: false, status: 409, gone: true, error: `No ${asst.of(kind).SHORT} session is running in that tab, so nothing was typed.` };
+  // Ravenry's own earlier line left in the prompt (typed, never taken) is
+  // not the person's half-typed reply: it is taken out, then this one typed.
+  // The person was told that one was not sent, and has its words.
+  if (screen.draft && !anySurface && !screen.dialog && choice == null && !prefill) {
+    const own = await ownLeftover(tab, screen.draft);
+    if (own) {
+      const c = await clearPrompt(tab, kind, screen.draft);
+      console.log(`send: Ravenry's own earlier line was still in the prompt in ${project.id} (${own.by}): ${c.ok ? 'taken out before typing' : `not taken out (${c.error})`}`);
+      if (!c.ok) return { ok: false, status: 409, notSent: true, error: `A message Ravenry typed earlier is still in its prompt and could not be taken out (${c.error}). Clear it in ${where}.` };
+      sendconfirm.forget(tab.surfaceId);
+      screen = asst.parseScreen(await term.readScreen(tab, 40), kind);
+    }
+  }
   // Text in the prompt: a half-typed reply is never mixed in; what else it
   // can be is the assistant's to say (Claude Code's suggested reply,
   // server/suggestion.mjs).
   let bashOn = false;
   if (screen.draft && !anySurface) {
     const v = await asst.checkPrompt(kind, tab, screen, { text, choice, where, project: project.id });
-    if (!v.ok) return v;
+    // The person's own half-typed words: the chat offers to clear them (POST /api/desk/draft) and send.
+    if (!v.ok) return v.half ? { ...v, draft: screen.draft } : v;
     bashOn = !!v.bashOn;
   }
   if (screen.dialog && !anySurface) {
@@ -4152,6 +4215,24 @@ async function typeInto({ projectId, surfaceId, text, paths, choice, prefill = f
   const asked = msg;
   const typed = await asst.typeMessage(kind, tab, msg, { bashOn, where });
   if (!typed.ok) return typed;
+  // Sent only once its prompt let it go: taken now, or queued while it works
+  // (server/sendconfirm.mjs). Still there: Enter again; still there after
+  // that, it was not sent: its words are taken back out and the person told.
+  if (!anySurface && CONFIRMS_SEND.has(kind)) {
+    const c = await sendconfirm.confirmTaken({
+      read: async () => asst.parseScreen(await term.readScreen(tab, 40), kind),
+      enter: () => term.pressKey(tab, 'enter'),
+      msg: asked,
+    });
+    if (c.enters) console.log(`send: the prompt in ${project.id} still held the line after Enter, Enter pressed again (${c.enters}): ${c.taken ? 'taken' : 'still there'}`);
+    if (!c.taken) {
+      sendconfirm.remember(tab.surfaceId, asked);
+      const cl = await clearPrompt(tab, kind, c.draft);
+      if (cl.ok) sendconfirm.forget(tab.surfaceId);
+      console.log(`send: ${project.id} did not take the line, its prompt kept it: ${cl.ok ? 'taken back out' : `left there (${cl.error}), the next send takes it out`}`);
+      return { ok: false, status: 409, notSent: true, error: `${asst.of(kind).SHORT} did not take it: it stayed in its prompt${cl.ok ? ', so Ravenry took it back out' : ''}. Try again.` };
+    }
+  }
   // The person wrote to it: what it said they do next is done with
   // (server/sessionnext.mjs). Not for a line Ravenry types for them.
   if (PERSON_WORDS.has(by) && !isHubLine(msg) && sessionnext.drop(surfaceId)) console.log(`desk: ${surfaceId}'s next step done with, the person wrote to it`);
@@ -5891,7 +5972,11 @@ async function deskWrite(req, res, p) {
     if (!paths.ok) return sendJson(res, 400, { error: paths.error });
     if (choice == null && !text && !paths.paths.length) return sendJson(res, 400, { error: 'Type something first.' });
     const r = await sendMessage({ projectId: snapP.id, surfaceId: s.surfaceId, text, paths: paths.paths, choice, by });
-    if (!r.ok) return sendJson(res, r.status || 500, { error: r.error });
+    // Not sent: why, and when the person's own half-typed words were the cause, those words (the chat offers to clear them).
+    if (!r.ok) {
+      console.log(`desk: ${choice != null ? `option ${choice}` : 'a reply'} not sent to ${s.surfaceId} of ${snapP.name} (${by}): ${r.error}`);
+      return sendJson(res, r.status || 500, { error: r.error, ...(r.half && r.draft ? { draft: r.draft } : {}), ...(r.notSent ? { notSent: true } : {}) });
+    }
     console.log(`desk: ${choice != null ? `option ${choice}` : 'a reply'} ${r.via === 'stream' ? 'sent through the stream of' : 'typed into'} ${s.surfaceId} of ${snapP.name} (${by}, ${r.delivered})`);
     setTimeout(tick, 200);
     return sendJson(res, 200, { ok: true, delivered: r.delivered, sent: r.sent, ...(r.via ? { via: r.via } : {}), ...(r.steered ? { steered: true } : {}), ...(r.restarted ? { restarted: true } : {}) });
@@ -5906,9 +5991,11 @@ async function deskWrite(req, res, p) {
     if (body.act != null && body.act !== 'ask') return sendJson(res, 400, { error: 'Ask, or stop asking.' });
     if (works.workOf(snapP.id, s.surfaceId)) return sendJson(res, 409, { error: 'That session is part of a piece of work already, so its checks are set.' });
     const line = checkdrafts.ASK_LINE;
-    const r = await sendMessage({ projectId: snapP.id, surfaceId: s.surfaceId, text: line, by });
-    if (!r.ok) return sendJson(res, r.status || 500, { error: r.error });
+    // Asked before it is typed: the session may send its checks back the moment it reads the line, before the
+    // send has seen its prompt let the line go (server/sendconfirm.mjs). Not sent: the ask is forgotten again.
     const d = checkdrafts.asked(snapP.id, s.surfaceId, { line });
+    const r = await sendMessage({ projectId: snapP.id, surfaceId: s.surfaceId, text: line, by });
+    if (!r.ok) { checkdrafts.drop(s.surfaceId); return sendJson(res, r.status || 500, { error: r.error }); }
     console.log(`desk: asked ${s.surfaceId} of ${snapP.name} to draft its done-when (${by}, ${r.delivered})`);
     wantTick = true; setTimeout(tick, 30);
     return sendJson(res, 200, { ok: true, delivered: r.delivered, drafted: d, working: s.state === 'working' });

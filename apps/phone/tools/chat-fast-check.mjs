@@ -130,7 +130,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
     // ---- Send: his bubble in the frame after the tap, its sending mark until the hub says it was typed.
     const replies = [];
-    let hold = 400, refuse = false;
+    let hold = 400, refuse = false, refuseBody = null;
+    const drafts = [];
+    await p.route('**/api/desk/draft', async (route) => {
+      let b = {};
+      try { b = JSON.parse(route.request().postData() || '{}'); } catch { /* none */ }
+      drafts.push(b);
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, cleared: String(b.draft || '').length }) });
+    });
     await p.route('**/api/desk/reply', async (route) => {
       let b = {};
       try { b = JSON.parse(route.request().postData() || '{}'); } catch { /* none */ }
@@ -138,7 +145,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       b.got = Date.now();
       await sleep(hold);
       b.answered = Date.now();
-      if (refuse) await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'That session has ended or handed off, so nothing was typed.' }) });
+      if (refuse) await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify(refuseBody || { error: 'That session has ended or handed off, so nothing was typed.' }) });
       else await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, delivered: 'now', sent: '' }) });
     });
     // Typed, then Send pressed: the time from the press to his bubble painted (a frame after it is in the page).
@@ -198,6 +205,47 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     check('retry_sends_it_again', !!again);
     const after = await p.evaluate(() => (document.querySelector('#dk-ch-foot textarea') || {}).value);
     check('retry_takes_the_words_from_the_box', after === '', JSON.stringify(after));
+    // Not sent (2026-12-02: "Unsent or failed messages keep accumulating as most recent message so they hide our
+    // conversation"): it stays where it was sent, above what the session wrote after it; the same words not sent
+    // again are that one bubble with the newest why, never a second copy; its x dismisses it.
+    const bubbles = (w) => p.evaluate((x) => [...document.querySelectorAll('#dk-ch .ch-me')].filter((m) => (m.querySelector('.bb') || {}).innerText === x).length, w);
+    const failedWhy = (w) => p.evaluate((x) => { const me = [...document.querySelectorAll('#dk-ch .ch-me')].filter((m) => (m.querySelector('.bb') || {}).innerText === x).pop(); const e = me && me.querySelector('.ch-failed'); return e ? e.innerText : null; }, w);
+    refuse = true; hold = 50;
+    refuseBody = { error: 'Claude did not take it: it stayed in its prompt, so Ravenry took it back out. Try again.', notSent: true };
+    const lost = 'Cover the seedlings tonight, frost is coming';
+    await sendTimed(lost);
+    await until(() => failedWhy(lost), 4000);
+    await sleep(300);
+    said('The frost cover is on the list for this evening.');
+    end();
+    const later = await until(() => p.evaluate((x) => {
+      const all = [...document.querySelectorAll('#dk-ch .ch-me, #dk-ch .ch-it')];
+      const me = all.findIndex((m) => m.classList.contains('ch-me') && (m.querySelector('.bb') || {}).innerText === x);
+      const reply = all.findIndex((m) => /frost cover is on the list/.test(m.innerText));
+      return me >= 0 && reply >= 0 ? { me, reply, last: all.length - 1 } : null;
+    }, lost), 6000);
+    check('not_sent_stays_at_its_place_in_time', !!later && later.me < later.reply, JSON.stringify(later));
+    refuseBody = { error: 'Claude did not take it again.', notSent: true };
+    await sendTimed(lost);
+    await until(async () => /again/.test((await failedWhy(lost)) || ''), 4000);
+    check('same_words_not_sent_again_one_bubble_newest_why', (await bubbles(lost)) === 1 && /did not take it again/.test((await failedWhy(lost)) || ''), JSON.stringify({ n: await bubbles(lost), why: await failedWhy(lost) }));
+    await shot('chatfast-phone-not-sent-in-place');
+    await p.tap('#dk-ch .ch-failed [data-dk="chat-dismiss"]');
+    check('not_sent_dismissed_by_its_x', !!(await until(async () => (await bubbles(lost)) === 0, 3000)));
+    await p.evaluate(() => { const ta = document.querySelector('#dk-ch-foot textarea'); ta.value = ''; ta.dispatchEvent(new Event('input', { bubbles: true })); });
+    // His own half-typed words in its prompt: Clear it and send clears them (the words the hub named), then sends.
+    refuseBody = { error: 'There is half-typed text in its prompt, typed in its terminal. Finish it in Ravenry, or clear it, so it is not mixed in.', draft: 'my own half reply' };
+    const mixed = 'Pick the beans on Friday';
+    await sendTimed(mixed);
+    const offer = await until(() => p.evaluate(() => !!document.querySelector('#dk-ch .ch-failed [data-dk="chat-clear-send"]')), 4000);
+    check('half_typed_offers_clear_and_send', !!offer);
+    refuse = false;
+    const nm = replies.filter((x) => x.text === mixed).length;
+    if (offer) await p.tap('#dk-ch .ch-failed [data-dk="chat-clear-send"]');
+    const sentAfter = await until(() => replies.filter((x) => x.text === mixed).length > nm && p.evaluate(() => !document.querySelector('#dk-ch .ch-failed') && !document.querySelector('#dk-ch .ch-sending')), 4000);
+    check('clear_and_send_clears_those_words_then_sends', !!sentAfter && drafts.some((d) => d.act === 'clear' && d.draft === 'my own half reply'), JSON.stringify(drafts));
+    refuseBody = null;
+    await p.evaluate(() => { const ta = document.querySelector('#dk-ch-foot textarea'); ta.value = ''; ta.dispatchEvent(new Event('input', { bubbles: true })); });
     // Two sent back to back: the second goes once the first was typed (the hub types one at a time), in order.
     hold = 300;
     const q1 = 'Quick one: thin the carrots', q2 = 'Quick two: net the berries';

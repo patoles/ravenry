@@ -1044,7 +1044,8 @@ export function chatHtml(items, o) {
 // in the failure colour and Try again.
 function sendMark(it, o) {
   if (it.sending === 'sending') return `<div class="ch-sending">${esc(o.t('desk.chatSending'))}</div>`;
-  if (it.sending === 'failed') return `<div class="ch-failed" role="alert">${KI.cross}<span>${esc(o.t('desk.chatNotSent', { why: it.why || '' }))}</span><button class="dk-lk" data-dk="chat-retry" data-dk-key="${esc(String(it.pid))}">${esc(o.t('notice.tryAgain'))}</button></div>`;
+  // Not sent: its x dismisses it, Try again sends it again; his own half-typed words in its prompt the cause, Clear it and send.
+  if (it.sending === 'failed') return `<div class="ch-failed" role="alert"><button class="ch-x" data-dk="chat-dismiss" data-dk-key="${esc(String(it.pid))}" aria-label="${esc(o.t('desk.chatDismiss'))}">${KI.cross}</button><span>${esc(o.t('desk.chatNotSent', { why: it.why || '' }))}</span>${it.draft ? `<button class="dk-lk" data-dk="chat-clear-send" data-dk-key="${esc(String(it.pid))}">${esc(o.t('desk.chatClearSend'))}</button>` : ''}<button class="dk-lk" data-dk="chat-retry" data-dk-key="${esc(String(it.pid))}">${esc(o.t('notice.tryAgain'))}</button></div>`;
   return '';
 }
 

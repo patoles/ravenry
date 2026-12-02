@@ -88,7 +88,9 @@ try {
     const posts = [];
     pg.on('response', async (r) => { if (r.url().endsWith('/api/send')) posts.push({ status: r.status(), body: r.request().postDataJSON() }); });
     await pg.click('.q-opts [data-act="quick"]:has-text("Keep A: today")');
-    for (let i = 0; i < 50 && sent('sf-3').length <= before; i++) await sleep(100);
+    // The answer comes once the prompt let the line go (server/sendconfirm.mjs), a read after its Enter.
+    for (let i = 0; i < 80 && (sent('sf-3').length <= before || !posts.length); i++) await sleep(100);
+    await sleep(200);
     check('a press posts the key as the reply (POST /api/send, 200)', posts.length === 1 && posts[0].status === 200 && posts[0].body.text === 'Keep A' && posts[0].body.choice == null, posts);
     check('a press types exactly "Keep A" into the session', sent('sf-3').length === before + 1 && sent('sf-3').at(-1) === 'Keep A', sent('sf-3'));
     const said = await pg.evaluate(() => [...document.querySelectorAll('div')].map((d) => d.textContent).find((t) => /^Sent "/.test(t)) || null);

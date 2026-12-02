@@ -106,7 +106,7 @@ async function daemons() {
   for (const [sock, d] of conns) if (d.c.closed || !socks.some((s) => s.socket === sock)) { d.c.close(); conns.delete(sock); }
   await Promise.all(socks.filter((s) => !conns.has(s.socket)).map(async (s) => {
     try {
-      const c = await connectSocket(s.socket, { name: 'ravenry-hub', timeoutMs: 2000, answerKey: answerKey() });
+      const c = await connectSocket(s.socket, { name: HUB_CLIENT, timeoutMs: 2000, answerKey: answerKey() });
       const d = { c, version: s.version, key: `${c.hello.daemon.pid}:${c.hello.daemon.started_at}`, id: s.socket, machine: null };
       conns.set(s.socket, d);
       c.on('close', () => { if (conns.get(s.socket) === d) conns.delete(s.socket); if (statusOpts && statusOpts.onLost) statusOpts.onLost(s.socket); });
@@ -339,6 +339,15 @@ export function joinLinks(lines, cols = 0) {
 export async function readStyled(id) {
   const r = await call(id, 'pane.capture', { styles: true });
   return r.ok && r.result && Array.isArray(r.result.lines) ? r.result : null;
+}
+
+// The newest `limit` entries of a pane's input log (pane.inputs: who typed
+// what, oldest first), or null when the daemon gives none. The hub's own
+// connection is named HUB_CLIENT there (server/sendconfirm.mjs leftInLog).
+export const HUB_CLIENT = 'ravenry-hub';
+export async function recentInputs(id, limit = 6) {
+  const r = await call(id, 'pane.inputs', { limit });
+  return r.ok && r.result && Array.isArray(r.result.inputs) ? r.result.inputs : null;
 }
 
 const joinedReads = new Map();

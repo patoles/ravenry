@@ -87,6 +87,8 @@ final class DeskChat: NSObject {
     private(set) var builtLast: [String] = []
     /// What was sent from here, by when (a pending message's `at`): on its way, typed (the mark goes), or refused.
     private var marks: [Date: (state: SendState, why: String?, retry: (() -> Void)?)] = [:]
+    /// Refused for his own half-typed words in its prompt: those words cleared, then this sent (Clear it and send).
+    private var clears: [Date: () -> Void] = [:]
     enum SendState { case sending, typed, failed }
     /// Since Send, until its live step or its reply comes: its live row says Thinking.
     private(set) var thinkingSince: Date?
@@ -239,8 +241,18 @@ final class DeskChat: NSObject {
     // MARK: sending
 
     /// What the person sent from the panel: shown at once, until the transcript holds it.
+    /// The same words sent again after they were not sent (nothing added): one bubble, kept at its place in time,
+    /// Sending under it again, never a second copy under the later replies.
     func sent(_ text: String, files: [[String: Any]] = []) {
-        pending.append((text.trimmingCharacters(in: .whitespacesAndNewlines), Date(), files))
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if files.isEmpty, pending.contains(where: { $0.text == s && $0.files.isEmpty && marks[$0.at]?.state == .failed }) {
+            view.stick = true
+            log.append("pending again \(s)")
+            render()
+            for d in [1.2, 3.0] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.refresh() } }
+            return
+        }
+        pending.append((s, Date(), files))
         view.stick = true
         log.append("pending \(text)")
         render()
@@ -258,8 +270,9 @@ final class DeskChat: NSObject {
     private func dropPending() {
         pending.removeAll { p in
             // The transcript's own copy: the same words (DeskChat.sameWords: a command's "!" with one space after it,
-            // its dashes and quotes plain), said since a minute before it was sent; or sent long ago.
-            if Date().timeIntervalSince(p.at) > 600 { return true }
+            // its dashes and quotes plain), said since a minute before it was sent; or sent long ago (one not sent stays
+            // until it is sent or dismissed).
+            if Date().timeIntervalSince(p.at) > 600 && marks[p.at]?.state != .failed { return true }
             return items.contains { ($0["kind"] as? String) == "you" && DeskChat.sameWords(($0["text"] as? String) ?? "") == DeskChat.sameWords(p.text)
                 && (p.files.isEmpty || (($0["files"] as? [Any])?.count ?? 0) + (($0["images"] as? [Any])?.count ?? 0) >= p.files.count)
                 && (When.date($0["at"] as? String).map { $0.timeIntervalSince(p.at) > -60 } ?? false) }
@@ -371,8 +384,21 @@ final class DeskChat: NSObject {
                 let k = DeskChat.dayKey(d)
                 if k != day { day = k; add("day:\(k)", DeskChat.dayLine(DeskChat.dayWords(d, long: false))) }
             }
+            // His messages not in the transcript yet (on their way, or not sent) at their place in time: when he sent
+            // each, before what the session wrote after it, never below its later replies.
+            let waiting = pending.enumerated().sorted { $0.element.at < $1.element.at }
+            var wi = 0
+            func pendingUntil(_ d: Date?) {
+                while wi < waiting.count, d.map({ waiting[wi].element.at < $0 }) ?? false {
+                    let (n, p) = waiting[wi]
+                    wi += 1
+                    dayMark(ISO8601DateFormatter().string(from: p.at))
+                    add("pending#\(n)", youRow("pending#\(n)", ["kind": "you", "text": p.text, "at": ISO8601DateFormatter().string(from: p.at), "images": [], "files": p.files]))
+                }
+            }
             for (it, id) in zip(items, ids) {
                 let kind = it["kind"] as? String ?? ""
+                if kind != "live" { pendingUntil(When.date(it["at"] as? String)) }
                 if kind != "live", kind != "steps" { dayMark(it["at"] as? String) }
                 if kind != "live", reuse(id, it) { continue }
                 switch kind {
@@ -386,10 +412,7 @@ final class DeskChat: NSObject {
                 default: continue
                 }
             }
-            for (n, p) in pending.enumerated() {
-                dayMark(ISO8601DateFormatter().string(from: p.at))
-                add("pending#\(n)", youRow("pending#\(n)", ["kind": "you", "text": p.text, "at": ISO8601DateFormatter().string(from: p.at), "images": [], "files": p.files]))
-            }
+            pendingUntil(.distantFuture)
             if items.isEmpty && pending.isEmpty { add("empty", hstack([spring(), DK.small(t("desk.chatNothing"), "tx3", 12), spring()], spacing: 0)) }
             // Its live step (or Thinking, from Send until its step or its reply comes).
             if let live = items.last(where: { ($0["kind"] as? String) == "live" }) ?? thinkingItem, !reuse("live", live) { add("live", liveRow(live)) }
@@ -613,8 +636,10 @@ final class DeskChat: NSObject {
     /// Sent from its box: his bubble (sent) says Sending under it, Thinking under that (not for his own command).
     func sending(_ text: String) {
         let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let p = pending.last(where: { $0.text == s }) else { return }
+        // The bubble these words are in: one not sent before (sent again), else the newest.
+        guard let p = pending.last(where: { $0.text == s && marks[$0.at]?.state == .failed }) ?? pending.last(where: { $0.text == s }) else { return }
         marks[p.at] = (.sending, nil, nil)
+        clears[p.at] = nil
         if !(s.hasPrefix("!") || s.hasPrefix("/")) { thinkingSince = Date(); thinkQuiet = 0 }
         log.append("sending \(s)")
         signature = ""
@@ -631,18 +656,32 @@ final class DeskChat: NSObject {
         render()
     }
 
-    /// The hub refused it: under his bubble, why, and Try again (`retry`).
-    func refused(_ text: String, why: String, retry: @escaping () -> Void) {
+    /// The hub refused it: under his bubble, why, and Try again (`retry`); when his own half-typed words in its
+    /// prompt were why, Clear it and send (`clear`).
+    func refused(_ text: String, why: String, clear: (() -> Void)? = nil, retry: @escaping () -> Void) {
         let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let p = pending.last(where: { $0.text == s && marks[$0.at]?.state == .sending }) else { return }
         marks[p.at] = (.failed, why, retry)
+        clears[p.at] = clear
         thinkingSince = nil
         log.append("refused \(s): \(why)")
         signature = ""
         render()
     }
 
-    /// His bubble on its way: Sending under it while the hub types it; refused, why in red and Try again.
+    /// A bubble not sent, dismissed (its x): gone from the chat, its words no longer waiting.
+    func dismiss(at: Date) {
+        guard let i = pending.firstIndex(where: { $0.at == at }), marks[at]?.state == .failed else { return }
+        log.append("dismissed \(pending[i].text)")
+        pending.remove(at: i)
+        marks[at] = nil
+        clears[at] = nil
+        signature = ""
+        render()
+    }
+
+    /// His bubble on its way: Sending under it while the hub types it; refused, why in red, Try again, and its x
+    /// that dismisses it; his own half-typed words in its prompt the cause, Clear it and send.
     private func withMark(_ id: String, _ v: NSView) -> NSView {
         guard let n = Int(id.dropFirst("pending#".count)), n < pending.count, let m = marks[pending[n].at], m.state != .typed else { return v }
         let at = pending[n].at
@@ -656,8 +695,21 @@ final class DeskChat: NSObject {
                 self.render()
                 r()
             }.sizedText(12)
-            let why = para(t("desk.chatNotSent", ["why": m.why ?? ""]), "bad", 12, maxW: youMax - 100)
-            line = hstack([spring(), Icon("close", "bad", size: 10), why, again], spacing: 5)
+            let x = RButton(t("desk.chatDismiss"), .icon, small: true, icon: "close") { [weak self] in self?.dismiss(at: at) }
+            x.iconView?.tint = "bad"
+            let clear = clears[at].map { go in
+                RButton(t("desk.chatClearSend"), .link) { [weak self] in
+                    guard let self else { return }
+                    self.marks[at] = (.sending, nil, nil)
+                    self.clears[at] = nil
+                    self.log.append("clear and send \(self.pending.first { $0.at == at }?.text ?? "")")
+                    self.signature = ""
+                    self.render()
+                    go()
+                }.sizedText(12)
+            }
+            let why = para(t("desk.chatNotSent", ["why": m.why ?? ""]), "bad", 12, maxW: youMax - (clear == nil ? 110 : 220))
+            line = hstack([spring(), x, why, clear, again], spacing: 5)
         } else {
             line = hstack([spring(), DK.small(t("desk.chatSending"), "tx3", 11.5)], spacing: 0)
         }

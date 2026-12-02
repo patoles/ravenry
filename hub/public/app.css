@@ -1721,6 +1721,7 @@ body.iph-on{overflow:hidden}
 .ch-me .ch-failed{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--bad);padding:0 4px;max-width:100%;overflow-wrap:anywhere}
 .ch-me .ch-failed svg{flex:none}
 .ch-me .ch-failed .dk-lk{flex:none;font-size:12.5px}
+.ch-me .ch-failed .ch-x{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:32px;margin:-8px -4px -8px -10px;padding:0;background:none;border:0;color:var(--bad);cursor:pointer}
 #dk-ch > .ch-new{animation:ch-in .18s ease-out}
 @keyframes ch-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion: reduce){#dk-ch > .ch-new{animation:none}}

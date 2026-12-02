@@ -145,6 +145,56 @@ extension SelfTestBoard {
         check("chatfast_retry_takes_words_from_box", d.fields[key]?.stringValue == "", d.fields[key]?.stringValue ?? "no field")
         settle(1.0)
 
+        // ---- Not sent (2026-12-02: "Unsent or failed messages keep accumulating as most recent message so they hide our
+        // conversation"): it stays where it was sent, above what the session wrote after it; the same words not sent
+        // again are that one bubble with the newest why, never a second copy; its x dismisses it.
+        func send(_ w: String) { if let f = d.fields[key] { f.stringValue = w; f.onChange?(w); f.onSubmit?(w) } }
+        func waiting(_ w: String) -> [Int] { c.pending.indices.filter { c.pending[$0].text == w } }
+        func dismissButton(_ v: NSView) -> RButton? {
+            if let b = v as? RButton, b.toolTip == t("desk.chatDismiss"), !b.isHidden { return b }
+            for s in v.subviews { if let b = dismissButton(s) { return b } }
+            return nil
+        }
+        hub.testPostAnswers["/api/desk/reply"] = (409, ["error": "Claude did not take it: it stayed in its prompt, so Ravenry took it back out. Try again.", "notSent": true])
+        let lost = "Cover the intro with the title card"
+        send(lost)
+        _ = wait(4) { retry() != nil }
+        settle(0.4)
+        said("The title card goes over the intro now.")
+        end()
+        let placed = wait(6) {
+            guard let n = waiting(lost).first, let me = c.order.firstIndex(of: "pending#\(n)"),
+                  let reply = c.order.lastIndex(where: { id in id.hasPrefix("reply@") && c.rows[id].map { r in self.findLabel(r) { $0.contains("title card goes over") } || (self.docIn(r)?.text.string.contains("title card goes over") ?? false) } == true }) else { return false }
+            return me < reply
+        }
+        check("chatfast_not_sent_stays_at_its_place_in_time", placed, "\(c.order.suffix(6)) \(c.log.suffix(4).joined(separator: " | "))")
+        hub.testPostAnswers["/api/desk/reply"] = (409, ["error": "Claude did not take it again.", "notSent": true])
+        send(lost)
+        check("chatfast_same_words_not_sent_again_one_bubble", wait(4) { waiting(lost).count == 1 && self.findLabel(c.view) { $0.contains("did not take it again") } },
+              "\(waiting(lost).count) bubbles, \(c.log.suffix(4).joined(separator: " | "))")
+        deskShot("chatfast-mac-not-sent-in-place.png")
+        dismissButton(c.view)?.performClick(nil)
+        check("chatfast_not_sent_dismissed_by_its_x", wait(3) { waiting(lost).isEmpty && retry() == nil }, c.log.suffix(3).joined(separator: " | "))
+        if let f = d.fields[key] { f.stringValue = ""; f.onChange?("") }
+        // His own half-typed words in its prompt: Clear it and send clears those words (as the hub named them), then sends.
+        hub.testPostAnswers["/api/desk/reply"] = (409, ["error": "There is half-typed text in its prompt, typed in its terminal. Finish it in Ravenry, or clear it, so it is not mixed in.", "draft": "my own half reply"])
+        hub.testPostAnswers["/api/desk/draft"] = (200, ["ok": true, "cleared": 17])
+        let mixed = "Louder music on the outro"
+        send(mixed)
+        let clearSend = { self.buttonIn(c.view, t("desk.chatClearSend")) }
+        check("chatfast_half_typed_offers_clear_and_send", wait(4) { clearSend() != nil }, c.log.suffix(3).joined(separator: " | "))
+        hub.testPostAnswers.removeValue(forKey: "/api/desk/reply")
+        let posts1 = hub.sent.filter { $0 == "POST /api/desk/reply" }.count
+        clearSend()?.performClick(nil)
+        let cleared = { hub.sentBodies.last { $0.path == "/api/desk/draft" }?.body }
+        check("chatfast_clear_and_send_clears_then_sends", wait(6) { cleared()?["act"] as? String == "clear" && cleared()?["draft"] as? String == "my own half reply"
+                && hub.sent.filter { $0 == "POST /api/desk/reply" }.count > posts1 && retry() == nil },
+              "\(cleared() ?? [:]) \(c.log.suffix(4).joined(separator: " | "))")
+        hub.testPostAnswers.removeValue(forKey: "/api/desk/draft")
+        if let f = d.fields[key] { f.stringValue = ""; f.onChange?("") }
+        _ = wait(6) { d.log.filter { $0.hasPrefix("replied \(reel)") }.count >= 7 }
+        settle(1.0)
+
         // ---- Its box keeps lines (the sweep: "the chat's reply box is a one-line field"): three pasted lines stay three,
         // Option+Return starts a fourth, a pasted picture's mark (U+FFFC) never stays, Return sends them as lines.
         // The box as drawn now (a new state may draw the panel again, its words and keyboard kept).
@@ -171,10 +221,10 @@ extension SelfTestBoard {
             settle(0.1)
             let sentLines = c.pending.last?.text
             check("chatfast_box_sends_its_lines", sentLines == four && d.fields[key]?.stringValue == "", "\(sentLines.debugDescription) box \(d.fields[key]?.stringValue.debugDescription ?? "-")")
-            _ = wait(6) { d.log.filter { $0.hasPrefix("replied \(reel)") }.count >= 7 }
+            _ = wait(6) { d.log.filter { $0.hasPrefix("replied \(reel)") }.count >= 8 }
             // Two sent back to back: each typed in its turn, in order, none refused as half-typed words.
             for w in ["Quick one: shorter titles", "Quick two: louder music"] { if let f = box() { f.stringValue = w; f.onChange?(w); f.onSubmit?(w) } }
-            let both = wait(10) { d.log.filter { $0.hasPrefix("replied \(reel)") }.count >= 9 }
+            let both = wait(10) { d.log.filter { $0.hasPrefix("replied \(reel)") }.count >= 10 }
             check("chatfast_back_to_back_both_typed_in_order", both && !d.log.contains { $0.hasPrefix("reply \(reel) refused") && $0.contains("Quick") }
                   && (d.log.firstIndex { $0 == "reply \(reel): Quick one: shorter titles" } ?? 99999) < (d.log.firstIndex { $0 == "reply \(reel): Quick two: louder music" } ?? -1),
                   d.log.suffix(6).joined(separator: " | "))

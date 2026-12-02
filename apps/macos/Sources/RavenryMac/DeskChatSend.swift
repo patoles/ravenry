@@ -3,8 +3,9 @@
 // same pass as Return (DeskChat.sent), Sending under it and Thinking under that; the box empty at once and still his
 // (0.1.123 kept his words in it until the hub answered: "When sending a message the message stays in the input while it
 // already appeared in the feed"), nothing else on the Desk drawn again, another message can follow at once. The hub
-// types it (POST /api/desk/reply): the mark goes; refused, his bubble says why with Try again, and his words come back
-// into the box when it is empty. What the session writes comes as it is written (the hub's events stream `chat`,
+// types it (POST /api/desk/reply): the mark goes once the session took it (taken, or queued while it works); not
+// sent, his bubble says why with Try again and its x to dismiss it, at its place in time, and his words come back into
+// the box when it is empty; the same words sent again are that bubble again, never a second copy. What the session writes comes as it is written (the hub's events stream `chat`,
 // DeskChat.pull).
 
 import AppKit
@@ -54,10 +55,22 @@ extension DeskView {
                 self.log.append("reply \(x.key) refused \(code): \(e)")
                 // His words back in the box when it is empty (he can change them), Try again under his bubble.
                 if (self.fields[key]?.stringValue ?? self.drafts[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { self.setBox(key, text) }
-                c?.refused(text, why: e) { [weak self, weak c] in
+                let again = { [weak self, weak c] in
                     guard let self, let c else { return }
                     self.chatSay(x, body, key: key, in: c, again: true, done: done)
                 }
+                // His own half-typed words in its prompt were why: Clear it and send (POST /api/desk/draft, the
+                // words the hub named, left alone if they changed since), then these words as Try again sends them.
+                let clear: (() -> Void)? = (j["draft"] as? String).map { draft in
+                    { [weak c] in
+                        h.hub.post("/api/desk/draft", ["projectId": x.project, "surfaceId": x.surfaceId, "act": "clear", "draft": draft]) { [weak c] code2, j2 in
+                            if code2 == 200 { again(); return }
+                            let e2 = j2["error"] as? String ?? t("desk.notSent")
+                            c?.refused(text, why: e2, retry: again)
+                        }
+                    }
+                }
+                c?.refused(text, why: e, clear: clear, retry: again)
             }
         }
     }

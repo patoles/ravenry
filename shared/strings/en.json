@@ -2480,6 +2480,8 @@
   "desk.chatNothing": "Nothing said yet.",
   "desk.chatSending": "Sending",
   "desk.chatNotSent": "Not sent: {why}",
+  "desk.chatDismiss": "Dismiss",
+  "desk.chatClearSend": "Clear it and send",
   "desk.chatEarlier": "Earlier, in the session before this one",
   "desk.chatStepOne": "1 step",
   "desk.chatSteps": "{n} steps",

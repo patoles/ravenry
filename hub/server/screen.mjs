@@ -101,6 +101,10 @@ export function parseScreen(text) {
     const rest = box.inner.slice(1).map((l) => l.replace(/^\s{2}/, ''));
     let draft = [first, ...rest].join('\n').trim();
     if (/^Try "/.test(draft)) draft = ''; // Claude's dim placeholder
+    // Its placeholder while messages wait in its queue (a line typed while it works), dim but for the cursor on its
+    // first letter, so the styled read took it for typed text and the next send was refused as half-typed
+    // (measured on 2.1.332 in a Ravenry pane, 2026-12-02).
+    if (draft === 'Press up to edit queued messages') draft = '';
     out.draft = draft;
   }
 

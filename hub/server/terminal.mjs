@@ -289,6 +289,10 @@ export const readStyled = (tab) => {
   const a = adapter(tab);
   return a.readStyled && process.env.MC_NO_STYLED_READ !== '1' ? a.readStyled(tab) : Promise.resolve(null);
 };
+// The newest entries of a Ravenry pane's input log, and the name the hub's
+// own writes carry there (server/sendconfirm.mjs leftInLog); null elsewhere.
+export const recentInputs = async (tab, limit = 6) => (kindOf(tab.surfaceId) === 'ravenry' ? ravenry.recentInputs(tab.surfaceId, limit) : null);
+export const HUB_CLIENT = ravenry.HUB_CLIENT;
 // Text as written (newlines kept, no Enter). { ok, err }.
 export const pasteText = (tab, text) => adapter(tab).pasteText(tab, text);
 // Text as keystrokes (no paste), for the "!" that turns on bash mode.

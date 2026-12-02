@@ -126,7 +126,8 @@ export async function surePrompt(tab, screen, { bang = false } = {}) {
 // which is never mixed in (server/suggestion.mjs). Returns { ok: true, bashOn }
 // or the refusal; `project` names the project in the log line.
 export async function checkPrompt(tab, screen, { text, choice, where, project }) {
-  const half = { ok: false, status: 409, error: `There is half-typed text in its prompt. Finish it in ${where} so it is not mixed in.` };
+  // Only the person's own typing gets here: Ravenry's own line left in a prompt is taken out first (server/index.mjs typeIntoNow).
+  const half = { ok: false, status: 409, half: true, error: `There is half-typed text in its prompt, typed in its terminal. Finish it in ${where}, or clear it, so it is not mixed in.` };
   if (screen.dialog) return half;
   if (choice != null) return { ok: false, status: 409, error: 'No choice is open on screen any more, so nothing was pressed.' };
   const v = await surePrompt(tab, screen, { bang: /^!\s*\S/.test(String(text || '').trim()) });
