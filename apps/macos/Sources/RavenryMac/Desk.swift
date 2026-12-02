@@ -578,6 +578,8 @@ final class DeskView: Box {
     private(set) var panelTab: PanelTab = .other
     /// The chat of the session whose panel shows it, kept across a new state (its pages, its place, what was sent).
     private(set) var chat: DeskChat?
+    /// The chats opened last (the shown one first): one opened again shows its last items at once, then what is new.
+    var chatsKept: [DeskChat] = []
     /// A picture of the chat shown larger, over the Desk.
     private(set) var picture: DeskPictureView?
     /// A state the self-test draws in place of the hub's (nil: the hub's, always, as the person sees it).
@@ -979,6 +981,8 @@ final class DeskView: Box {
 
     private func attachChat(_ key: String, lastReply: Bool) {
         if let c = chat, c.key == key { c.reopen(lastReply: lastReply); return }
+        chat?.active = false
+        if let c = chatsKept.first(where: { $0.key == key }) { chat = c; chatsKept = [c] + chatsKept.filter { $0 !== c }; c.reopen(lastReply: lastReply); return }
         let c = DeskChat(key: key, hub: host?.hub, lastReply: lastReply)
         c.onTrace = { [weak self] in self?.log.append("trace session \(key)"); self?.host?.openSession(key) }
         c.keyOf = { [weak self] sid in
@@ -989,6 +993,7 @@ final class DeskView: Box {
         c.onEarlier = { [weak self] k in self?.openChat(k) }
         c.onPicture = { [weak self] img, u in self?.showPicture(img, whole: u) }
         chat = c
+        chatsKept = [c] + chatsKept.prefix(5)
         c.refresh()
     }
 
@@ -1585,7 +1590,8 @@ final class DeskView: Box {
     /// `submit`; with no `submit`, no arrow (a note the rows send). `arrow: false`: Return alone sends (a session
     /// panel's reply box, its hint under it saying so).
     func sayBox(_ key: String, _ placeholder: String, arrow: Bool = true, submit: ((String) -> Void)?) -> NSView {
-        let f = DeskSayField(placeholder, value: drafts[key] ?? "")
+        // A session's chat box keeps its lines (DeskSayField.multiline).
+        let f = DeskSayField(placeholder, value: drafts[key] ?? "", multiline: key.hasPrefix("say:"))
         let s: DeskSendButton? = submit == nil || !arrow ? nil : DeskSendButton()
         let has = { (v: String) in !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         s?.has = has(f.stringValue)
@@ -3199,6 +3205,8 @@ final class DeskView: Box {
 
     /// What the person says to a session (a reply, an option, words from its detail), typed into it (person-only).
     func reply(_ x: HubDeskSession, _ body: [String: Any], said: String, key: String, done: ((Bool) -> Void)? = nil) {
+        // Said in its open chat: there as in a chat app (DeskChatSend.swift).
+        if key.hasPrefix("say:"), let c = chat, c.key == x.key, c.active { chatSay(x, body, key: key, in: c, done: done); return }
         guard let h = host, !busy.contains(key) else { return }
         busy.insert(key)
         log.append("reply \(x.key): \(said)")
@@ -3233,7 +3241,7 @@ final class DeskView: Box {
         guard let sv = x.steer else { return nil }
         let key = "say:\(x.key)"
         let isBusy = busy.contains(key) || busy.contains("stop:\(x.key)")
-        let f = DeskSayField(t("desk.sayToSession"), value: drafts[key] ?? "")
+        let f = DeskSayField(t("desk.sayToSession"), value: drafts[key] ?? "", multiline: true)
         f.onChange = { [weak self] v in self?.drafts[key] = v }
         let send = { [weak self, weak f] in
             guard let self, let f else { return }

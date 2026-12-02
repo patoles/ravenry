@@ -584,6 +584,8 @@ final class HubClient: NSObject, URLSessionDataDelegate {
     var onNotify: (([String: Any]) -> Void)?
     /// The decision ledger changed (event: decision, { type: saved, edited or removed }).
     var onDecision: (([String: Any]) -> Void)?
+    /// A chat open here whose session wrote to its transcript (event: chat, { key, size }): its chat reads what is new.
+    var onChat: (([String: Any]) -> Void)?
     /// This app's id on the hub: with two apps (this and the Electron one), notifications go to the one focused last.
     let client = UUID().uuidString.lowercased()
     /// Every request the window sent, for the self-test: "POST /api/send".
@@ -820,6 +822,9 @@ final class HubClient: NSObject, URLSessionDataDelegate {
         }
     }
     private var session: URLSession!
+    /// A chat's reads, on one connection of their own kept open: the hub judges who asks once per connection (a
+    /// ravenryd peer, 0.15 to 1 s), so a chat's read as its session writes never waits on a new one's judgement.
+    private var chatSession: URLSession!
     private var task: URLSessionDataTask?
     private var buf = Data()
     private var startedAt = Date()
@@ -853,6 +858,10 @@ final class HubClient: NSObject, URLSessionDataDelegate {
         cfg.timeoutIntervalForRequest = 3600 * 24
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         session = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+        let one = URLSessionConfiguration.ephemeral
+        one.requestCachePolicy = .reloadIgnoringLocalCacheData
+        one.httpMaximumConnectionsPerHost = 1
+        chatSession = URLSession(configuration: one)
     }
 
     var url: String { base?.absoluteString ?? "" }
@@ -971,6 +980,10 @@ final class HubClient: NSObject, URLSessionDataDelegate {
                 DispatchQueue.main.async { self.onDecision?(j) }
                 continue
             }
+            if event == "chat", let j = (try? JSONSerialization.jsonObject(with: Data(lines.joined(separator: "\n").utf8))) as? [String: Any] {
+                DispatchQueue.main.async { self.onChat?(j) }
+                continue
+            }
             guard event == "state", !lines.isEmpty,
                   let j = (try? JSONSerialization.jsonObject(with: Data(lines.joined(separator: "\n").utf8))) as? [String: Any] else { continue }
             var full = older.fill(j)
@@ -1023,6 +1036,18 @@ final class HubClient: NSObject, URLSessionDataDelegate {
         guard let b = base, let u = URL(string: b.absoluteString + path) else { done(0, ["error": "No board."]); return }
         var r = URLRequest(url: u); r.timeoutInterval = 15
         session.dataTask(with: r) { d, resp, e in
+            let j = d.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? (e.map { ["error": $0.localizedDescription] } ?? [:])
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            DispatchQueue.main.async { done(code, j) }
+        }.resume()
+    }
+
+    /// GET a chat's page or what is new in it (DeskChat), on the chat's own connection.
+    func getChat(_ path: String, _ done: @escaping (Int, [String: Any]) -> Void) {
+        if let a = testAnswers[path] { DispatchQueue.main.async { done(200, a) }; return }
+        guard let b = base, let u = URL(string: b.absoluteString + path) else { done(0, ["error": "No board."]); return }
+        var r = URLRequest(url: u); r.timeoutInterval = 15
+        chatSession.dataTask(with: r) { d, resp, e in
             let j = d.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? (e.map { ["error": $0.localizedDescription] } ?? [:])
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             DispatchQueue.main.async { done(code, j) }

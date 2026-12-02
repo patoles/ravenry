@@ -1,0 +1,79 @@
+// Said to a session from its open chat, as in a chat app (2026-12-01: "The chat feels a bit sluggish, when sending a
+// message there's a delay before it appears, it should feel like a real chat app"): his bubble is in the chat in the
+// same pass as Return (DeskChat.sent), Sending under it and Thinking under that; the box empty at once and still his
+// (0.1.123 kept his words in it until the hub answered: "When sending a message the message stays in the input while it
+// already appeared in the feed"), nothing else on the Desk drawn again, another message can follow at once. The hub
+// types it (POST /api/desk/reply): the mark goes; refused, his bubble says why with Try again, and his words come back
+// into the box when it is empty. What the session writes comes as it is written (the hub's events stream `chat`,
+// DeskChat.pull).
+
+import AppKit
+
+extension DeskView {
+    /// Messages waiting their turn, by session: the hub types one at a time (a second typed while the first still is
+    /// would be refused as half-typed words), so each goes once the one before it was typed, in order.
+    private static var sayQueue: [String: [() -> Void]] = [:]
+    private static var saying: Set<String> = []
+
+    /// The words of a reply sent from a session's chat box, typed into the session (person-only).
+    /// `again`: Try again pressed (the box, maybe typed in since, left as it is).
+    func chatSay(_ x: HubDeskSession, _ body: [String: Any], key: String, in c: DeskChat, again: Bool = false, done: ((Bool) -> Void)?) {
+        guard let h = host else { return }
+        let text = (body["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // The box empty: at once on Send; on Try again, when it still holds these words (put back when it was refused).
+        if !again || (fields[key]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == text { setBox(key, "") }
+        c.sending(text)
+        log.append("reply \(x.key): \(text)")
+        var b = body
+        b["projectId"] = x.project
+        b["surfaceId"] = x.surfaceId
+        let k = x.key
+        let go = { [weak self, weak c] in
+            guard let self else { DeskView.saying.remove(k); return }
+            self.postSay(h, b, x: x, key: key, text: text, c: c, body: body, done: done)
+        }
+        if DeskView.saying.contains(k) { DeskView.sayQueue[k, default: []].append(go); return }
+        DeskView.saying.insert(k)
+        go()
+    }
+
+    private func postSay(_ h: DeskHost, _ b: [String: Any], x: HubDeskSession, key: String, text: String, c: DeskChat?, body: [String: Any], done: ((Bool) -> Void)?) {
+        let k = x.key
+        h.hub.post("/api/desk/reply", b) { [weak self, weak c] code, j in
+            // The next one waiting, now this one is typed (or refused).
+            defer {
+                if var q = DeskView.sayQueue[k], !q.isEmpty { let n = q.removeFirst(); DeskView.sayQueue[k] = q.isEmpty ? nil : q; n() } else { DeskView.saying.remove(k) }
+            }
+            guard let self else { return }
+            if code == 200 {
+                self.log.append(j["steered"] as? Bool == true ? "steered \(x.key)" : "replied \(x.key)")
+                c?.typed(text)
+                done?(true)
+            } else {
+                let e = j["error"] as? String ?? t("desk.notSent")
+                self.log.append("reply \(x.key) refused \(code): \(e)")
+                // His words back in the box when it is empty (he can change them), Try again under his bubble.
+                if (self.fields[key]?.stringValue ?? self.drafts[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { self.setBox(key, text) }
+                c?.refused(text, why: e) { [weak self, weak c] in
+                    guard let self, let c else { return }
+                    self.chatSay(x, body, key: key, in: c, again: true, done: done)
+                }
+            }
+        }
+    }
+
+    /// The chat's box holding `words` (its draft and its field, the field keeping the keyboard).
+    private func setBox(_ key: String, _ words: String) {
+        drafts[key] = words.isEmpty ? nil : words
+        guard let f = fields[key] else { return }
+        f.stringValue = words
+        (f.currentEditor() as? NSTextView)?.string = words
+        f.onChange?(words)
+    }
+
+    /// The hub's events stream: a chat's session wrote to its transcript. The chat shown reads what is new; one kept
+    /// reads it when it is opened again.
+    func chatWrote(_ key: String) {
+        if let c = chat, c.key == key, c.active { log.append("chat wrote \(key)"); c.pull() }
+    }
+}

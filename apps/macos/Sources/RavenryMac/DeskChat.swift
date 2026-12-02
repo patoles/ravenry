@@ -73,6 +73,27 @@ final class DeskChat: NSObject {
     private var timer: Timer?
     private var rowSig = ""
     private var signature = ""
+    /// Where the next read of what is new starts (the hub's `next`, GET /api/desk/chat?tail=): nil before a first read.
+    private(set) var next: String?
+    private var pulling = false, pullAgain = false
+    /// Each item's row as last drawn, with what it was drawn from: an item that did not change keeps its row.
+    private var drawn: [String: (sig: String, item: NSDictionary, view: NSView)] = [:]
+    /// The row being drawn, for `drawn`.
+    private var drawing: (id: String, sig: String, item: NSDictionary)?
+    /// The item ids drawn so far: a new one fades in under them.
+    private var shownIds: Set<String> = []
+    private var shownPending = 0
+    /// For the self-test: the item rows drawn anew (not kept) by the last draw.
+    private(set) var builtLast: [String] = []
+    /// What was sent from here, by when (a pending message's `at`): on its way, typed (the mark goes), or refused.
+    private var marks: [Date: (state: SendState, why: String?, retry: (() -> Void)?)] = [:]
+    enum SendState { case sending, typed, failed }
+    /// Since Send, until its live step or its reply comes: its live row says Thinking.
+    private(set) var thinkingSince: Date?
+    private var thinkQuiet = 0
+    /// The live row's "for 12 s" and when its time counts from, kept current every second.
+    private var liveFor: (NSTextField, String)?
+    private var clock: Timer?
     /// The first draw scrolls to the last reply (Read it all), else to the foot.
     private var firstScroll: FirstScroll = .foot
     enum FirstScroll { case foot, lastReply, done }
@@ -100,7 +121,7 @@ final class DeskChat: NSObject {
         view.setAccessibilityRole(.group)
     }
 
-    deinit { timer?.invalidate() }
+    deinit { timer?.invalidate(); clock?.invalidate() }
 
     /// The background work's line and rows drawn in its bubble, by key (DeskBgWork.swift), for the self-test.
     private(set) var bgPresses: [String: DeskPress] = [:]
@@ -138,18 +159,21 @@ final class DeskChat: NSObject {
         refresh()
     }
 
-    /// The newest pages read again, back to the oldest page shown (whole exchanges, so the cursors stay good).
+    /// The newest pages read again, back to the oldest page shown (whole exchanges, so the cursors stay good). Once
+    /// read, only what is new (pull).
     func refresh() {
         guard pinned == nil else { return }
+        if loaded, next != nil, !fetching { pull(); return }
         if fetching { again = true; return }
         guard let hub else { return }
         fetching = true
         let stop: Int? = loaded ? (reachedStart ? 0 : oldest.flatMap { Int($0) }) : nil
         var acc: [[String: Any]] = []
+        var newest: String?
         func step(_ before: String?) {
             let p = path(before: before)
             reads.append(p)
-            hub.get(p) { [weak self] code, j in
+            hub.getChat(p) { [weak self] code, j in
                 guard let self else { return }
                 guard code == 200, let its = j["items"] as? [[String: Any]] else {
                     self.fetching = false
@@ -158,6 +182,7 @@ final class DeskChat: NSObject {
                     if self.again { self.again = false; self.refresh() }
                     return
                 }
+                if before == nil { newest = j["next"] as? String; self.next = newest }
                 acc = its + acc
                 let b = j["before"] as? String
                 if let s = j["began"] as? String { self.began = s }
@@ -171,6 +196,7 @@ final class DeskChat: NSObject {
                 self.error = nil
                 self.loaded = true
                 self.dropPending()
+                self.settleThinking(read: true)
                 self.log.append("read \(acc.count) items\(self.reachedStart ? ", from the start" : "")")
                 self.render()
                 if self.again { self.again = false; self.refresh() }
@@ -296,10 +322,38 @@ final class DeskChat: NSObject {
             // An item's row (a day's line or the loading line moves or goes when a page comes above).
             for id in order where id.contains("@") || id.hasPrefix("pending#") { if let r = box(of: id), r.maxY > top { anchor = (id, r.minY - top); break } }
         }
+        // A row kept from the last draw keeps what it holds for the self-test; forced (a width, a section opened), all anew.
+        if force { drawn = [:] }
+        let was = (bubbles, stepLines, traceLinks, thumbs, recLines, earlierLink, runBlocks, runMore, runningWords)
         rows = [:]; order = []; bubbles = [:]; stepLines = [:]; traceLinks = [:]; thumbs = [:]; recLines = [:]; earlierLink = nil
         runBlocks = [:]; runMore = [:]; runningWords = []
         var views: [NSView] = []
-        func add(_ id: String, _ v: NSView) { rows[id] = v; order.append(id); views.append(v) }
+        var kept: [String: NSView] = [:]
+        builtLast = []
+        func add(_ id: String, _ v: NSView) {
+            let v = id.hasPrefix("pending#") ? withMark(id, v) : v
+            rows[id] = v; order.append(id); views.append(v)
+            if let d = drawing, d.id == id { drawn[id] = (d.sig, d.item, v); drawing = nil; if kept[id] == nil { builtLast.append(id) } }
+        }
+        // An item whose row was drawn from the same words: that row as it is (no redraw), with what it holds.
+        func reuse(_ id: String, _ it: [String: Any]) -> Bool {
+            let s = "\(width)|\(openSteps.contains(id))", item = it as NSDictionary
+            drawing = (id, s, item)
+            guard let d = drawn[id], d.sig == s, d.item.isEqual(to: it) else { return false }
+            kept[id] = d.view
+            let mine = { (k: String) in k == id || k.hasPrefix(id + ":") }
+            for (k, v) in was.0 where mine(k) { bubbles[k] = v }
+            for (k, v) in was.1 where mine(k) { stepLines[k] = v }
+            for (k, v) in was.2 where mine(k) { traceLinks[k] = v }
+            for (k, v) in was.3 where mine(k) { thumbs[k] = v }
+            for (k, v) in was.4 where mine(k) { recLines[k] = v }
+            if let e = was.5, e.isDescendant(of: d.view) { earlierLink = e }
+            for (k, v) in was.6 where mine(k) { runBlocks[k] = v }
+            for (k, v) in was.7 where mine(k) { runMore[k] = v }
+            runningWords += was.8.filter { $0.0.isDescendant(of: d.view) }
+            add(id, d.view)
+            return true
+        }
         if let e = error, !loaded {
             add("error", DK.text(e, 13, "tx3"))
         } else if !loaded {
@@ -320,6 +374,7 @@ final class DeskChat: NSObject {
             for (it, id) in zip(items, ids) {
                 let kind = it["kind"] as? String ?? ""
                 if kind != "live", kind != "steps" { dayMark(it["at"] as? String) }
+                if kind != "live", reuse(id, it) { continue }
                 switch kind {
                 case "you": add(id, youRow(id, it))
                 case "card": add(id, cardRow(id, it))
@@ -336,9 +391,11 @@ final class DeskChat: NSObject {
                 add("pending#\(n)", youRow("pending#\(n)", ["kind": "you", "text": p.text, "at": ISO8601DateFormatter().string(from: p.at), "images": [], "files": p.files]))
             }
             if items.isEmpty && pending.isEmpty { add("empty", hstack([spring(), DK.small(t("desk.chatNothing"), "tx3", 12), spring()], spacing: 0)) }
-            if let live = items.last(where: { ($0["kind"] as? String) == "live" }) { add("live", liveRow(live)) }
+            // Its live step (or Thinking, from Send until its step or its reply comes).
+            if let live = items.last(where: { ($0["kind"] as? String) == "live" }) ?? thinkingItem, !reuse("live", live) { add("live", liveRow(live)) }
         }
-        sc.set(views)
+        drawing = nil
+        place(views, kept: kept)
         sc.documentView?.layoutSubtreeIfNeeded()
         if firstScroll != .done, loaded {
             applyFirstScroll()
@@ -413,6 +470,200 @@ final class DeskChat: NSObject {
     var atFoot: Bool {
         let clip = view.scroll.contentView
         return clip.bounds.maxY >= (view.scroll.documentView?.frame.height ?? 0) - 24
+    }
+
+    // MARK: as a chat app (2026-12-01: "The chat feels a bit sluggish ... it should feel like a real chat app")
+
+    /// What is new since the last read (GET /api/desk/chat?tail=<next>, told by the hub's events stream as the session
+    /// writes): the newest exchanges from the one read last, in place of its own from there. A tail the hub no longer
+    /// knows (its transcript replaced), or a hub that reads no tails, reads it all again.
+    func pull() {
+        guard pinned == nil, loaded, let from = next, let hub else { return }
+        if pulling || fetching { pullAgain = true; return }
+        pulling = true
+        let p = "/api/desk/chat?key=\(DeskChat.q(key))&limit=\(DeskChat.pageLimit)&tail=\(DeskChat.q(from))"
+        reads.append(p)
+        let t0 = Date()
+        hub.getChat(p) { [weak self] code, j in
+            guard let self else { return }
+            self.pulling = false
+            if code == 200, j["tail"] as? Bool == true, let its = j["items"] as? [[String: Any]] {
+                self.take(tail: its, j)
+                self.log.append("pulled \(its.count) items in \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
+            } else {
+                self.log.append("pull \(code)")
+                if code == 200 || code == 400 { self.next = nil; self.refresh() }
+            }
+            if self.pullAgain { self.pullAgain = false; self.pull() }
+        }
+    }
+
+    /// A tail read joined to what is shown: the items from before where it starts kept, its own after them.
+    private func take(tail its: [[String: Any]], _ j: [String: Any]) {
+        if let s = j["began"] as? String { began = s }
+        if j["reset"] as? Bool == true {
+            items = its
+            oldest = j["before"] as? String
+            reachedStart = oldest == nil
+        } else {
+            let lo = Int(j["before"] as? String ?? "0") ?? 0
+            let xOf = { (it: [String: Any]) in (it["x"] as? NSNumber)?.intValue }
+            var keep = items.filter { xOf($0).map { $0 < lo } ?? true }
+            // What has no exchange of its own after the last kept (the live item, a card answered on the board) goes too.
+            while let l = keep.last, xOf(l) == nil { keep.removeLast() }
+            let had = Set(keep.compactMap { $0["checkpoint"] as? String })
+            items = keep + its.filter { !(($0["from"] as? String) == "board" && had.contains($0["checkpoint"] as? String ?? "")) }
+            if keep.isEmpty && j["before"] is NSNull { reachedStart = true; oldest = nil }
+        }
+        next = j["next"] as? String ?? next
+        error = nil
+        dropPending()
+        settleThinking(read: true)
+        render()
+    }
+
+    /// The rows in the chat's column: only what changed goes in or out, a row kept stays as it is drawn; an item new
+    /// under what was shown fades in (not on the first draw, nor a page read above, nor the transcript's own copy of
+    /// what was just sent, which takes its place).
+    private func place(_ views: [NSView], kept: [String: NSView]) {
+        let sc = view.scroll, st = sc.stack
+        let now = st.arrangedSubviews
+        if now.count != views.count || zip(now, views).contains(where: { $0 !== $1 }) {
+            let y = sc.contentView.bounds.origin.y
+            let want = Set(views.map { ObjectIdentifier($0) })
+            for v in now where !want.contains(ObjectIdentifier(v)) { st.removeArrangedSubview(v); v.removeFromSuperview() }
+            let ins = st.edgeInsets
+            for (i, v) in views.enumerated() {
+                let cur = st.arrangedSubviews
+                if i < cur.count, cur[i] === v { continue }
+                if v.superview === st { st.removeArrangedSubview(v); st.insertArrangedSubview(v, at: i); continue }
+                v.translatesAutoresizingMaskIntoConstraints = false
+                st.insertArrangedSubview(v, at: i)
+                v.widthAnchor.constraint(equalTo: st.widthAnchor, constant: -(ins.left + ins.right)).isActive = true
+            }
+            st.layoutSubtreeIfNeeded()
+            sc.contentView.scroll(to: NSPoint(x: 0, y: min(y, max(0, (sc.documentView?.frame.height ?? 0) - sc.contentView.bounds.height))))
+            sc.reflectScrolledClipView(sc.contentView)
+            Hover.recheck(in: sc.contentView)
+        }
+        let taken = pending.count < shownPending
+        if !shownIds.isEmpty, !Motion.reduced {
+            let last = order.lastIndex { shownIds.contains($0) } ?? -1
+            for (i, id) in order.enumerated() where i > last && kept[id] == nil && !shownIds.contains(id) && (id.contains("@") || id == "live") {
+                if taken && id.hasPrefix("you@") { continue }
+                if let v = rows[id] { DeskChat.fadeIn(v) }
+            }
+        }
+        shownIds.formUnion(order)
+        shownPending = pending.count
+        let ids = Set(order)
+        drawn = drawn.filter { ids.contains($0.key) }
+        // The live row's time, counted every second.
+        liveFor = rows["live"].flatMap { r in (items.last { ($0["kind"] as? String) == "live" } ?? thinkingItem).flatMap { $0["at"] as? String }.flatMap { at in DeskChat.forLabel(in: r, at).map { ($0, at) } } }
+        tickLive()
+        if liveFor != nil, clock == nil {
+            let tm = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tickLive() }
+            RunLoop.main.add(tm, forMode: .common)
+            clock = tm
+        } else if liveFor == nil { clock?.invalidate(); clock = nil }
+    }
+
+    static func fadeIn(_ v: NSView) {
+        v.alphaValue = 0
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.18
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            v.animator().alphaValue = 1
+        }
+    }
+
+    /// The live row's "for 3 min" label (DK.longAgo's words for `at`).
+    private static func forLabel(in v: NSView, _ at: String) -> NSTextField? {
+        let w = t("desk.forTime", ["time": DK.longAgo(at)])
+        if let f = v as? NSTextField, f.stringValue == w { return f }
+        for s in v.subviews { if let f = forLabel(in: s, at) { return f } }
+        return nil
+    }
+
+    /// "for 12 s" under a minute, then as the Desk says it ("for 3 min").
+    private func tickLive() {
+        guard let (l, at) = liveFor, let d = When.date(at) else { return }
+        let s = max(0, Int(When.now().timeIntervalSince(d)))
+        let w = t("desk.forTime", ["time": s < 60 ? "\(s) s" : DK.longAgo(at)])
+        if l.stringValue != w { l.stringValue = w }
+    }
+
+    /// While Thinking shows: the live row the hub has not sent yet, from Send.
+    private var thinkingItem: [String: Any]? {
+        thinkingSince.map { ["kind": "live", "text": t("talk.thinking"), "at": ISO8601DateFormatter().string(from: $0)] }
+    }
+
+    /// After a read: Thinking goes once the hub's live step or a reply after Send shows, after two reads with neither
+    /// once the transcript has his words and the Desk says it is not working, or after a minute.
+    private func settleThinking(read: Bool) {
+        guard let since = thinkingSince else { return }
+        if items.contains(where: { ($0["kind"] as? String) == "live" }) { thinkingSince = nil; return }
+        let replied = items.contains { ($0["kind"] as? String) == "reply" && (When.date($0["at"] as? String).map { $0.timeIntervalSince(since) > -2 } ?? false) }
+        let recorded = !pending.contains { marks[$0.at] != nil && $0.at >= since.addingTimeInterval(-0.5) }
+        // Its words read and the Desk no longer says it works (a turn with no reply), a few seconds on.
+        if read && recorded && !working && Date().timeIntervalSince(since) > 3 { thinkQuiet += 1 }
+        if replied || thinkQuiet >= 2 || Date().timeIntervalSince(since) > 60 { thinkingSince = nil }
+    }
+
+    /// Sent from its box: his bubble (sent) says Sending under it, Thinking under that (not for his own command).
+    func sending(_ text: String) {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let p = pending.last(where: { $0.text == s }) else { return }
+        marks[p.at] = (.sending, nil, nil)
+        if !(s.hasPrefix("!") || s.hasPrefix("/")) { thinkingSince = Date(); thinkQuiet = 0 }
+        log.append("sending \(s)")
+        signature = ""
+        render()
+    }
+
+    /// The hub typed it: the mark goes.
+    func typed(_ text: String) {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let p = pending.last(where: { $0.text == s && marks[$0.at]?.state == .sending }) else { return }
+        marks[p.at] = (.typed, nil, nil)
+        log.append("typed \(s)")
+        signature = ""
+        render()
+    }
+
+    /// The hub refused it: under his bubble, why, and Try again (`retry`).
+    func refused(_ text: String, why: String, retry: @escaping () -> Void) {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let p = pending.last(where: { $0.text == s && marks[$0.at]?.state == .sending }) else { return }
+        marks[p.at] = (.failed, why, retry)
+        thinkingSince = nil
+        log.append("refused \(s): \(why)")
+        signature = ""
+        render()
+    }
+
+    /// His bubble on its way: Sending under it while the hub types it; refused, why in red and Try again.
+    private func withMark(_ id: String, _ v: NSView) -> NSView {
+        guard let n = Int(id.dropFirst("pending#".count)), n < pending.count, let m = marks[pending[n].at], m.state != .typed else { return v }
+        let at = pending[n].at
+        let line: NSView
+        if m.state == .failed {
+            let again = RButton(t("notice.tryAgain"), .link) { [weak self] in
+                guard let self, let r = self.marks[at]?.retry else { return }
+                self.marks[at] = (.sending, nil, nil)
+                self.log.append("try again \(self.pending.first { $0.at == at }?.text ?? "")")
+                self.signature = ""
+                self.render()
+                r()
+            }.sizedText(12)
+            let why = para(t("desk.chatNotSent", ["why": m.why ?? ""]), "bad", 12, maxW: youMax - 100)
+            line = hstack([spring(), Icon("close", "bad", size: 10), why, again], spacing: 5)
+        } else {
+            line = hstack([spring(), DK.small(t("desk.chatSending"), "tx3", 11.5)], spacing: 0)
+        }
+        line.setAccessibilityElement(true)
+        line.setAccessibilityLabel(m.state == .failed ? t("desk.chatNotSent", ["why": m.why ?? ""]) : t("desk.chatSending"))
+        return vstack([v, line], spacing: 3)
     }
 
     // MARK: pieces

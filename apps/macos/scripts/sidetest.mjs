@@ -575,7 +575,10 @@ const PASTE = SCREEN === 'paste';
 // --screen bang (SelfTestBang.swift): the same board, "! command"s and a "/compact" sent from reel-maker's chat; reel-maker
 // writes each into its transcript as Claude Code does, then what it printed (desk-fixture.mjs deskReact).
 const BANG = SCREEN === 'bang';
-const DESK = SCREEN === 'desk' || HOME || PASTE || BANG;
+// --screen chatfast (SelfTestChatFast.swift): the same board, reel-maker's chat measured as a chat app (Send to his
+// bubble, a transcript write to its bubble, no redraw, no scroll jump, its box's lines); reel-maker answers what it gets.
+const CHATFAST = SCREEN === 'chatfast';
+const DESK = SCREEN === 'desk' || HOME || PASTE || BANG || CHATFAST;
 if (HOME) { fs.mkdirSync(env.RAVENRY_DESKTOP_DATA, { recursive: true }); fs.writeFileSync(path.join(env.RAVENRY_DESKTOP_DATA, 'settings.json'), JSON.stringify({ version: 1, openOn: 'desk' })); }
 // Beside them, quiet projects (no work, no call): 32 projects in all, as a real hub holds.
 // And the person's ordinary sessions, of no piece of work, one in each state (DESK_SESSIONS).
@@ -741,8 +744,8 @@ if (SCREEN === 'plan' || SCREEN === 'review' || SCREEN === 'controls' || SCREEN 
 if (SESSIONS_SCREEN || !SCREEN) { const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); fs.writeFileSync(hub.fake, JSON.stringify({ ...f, closeSurfaces: true, newSurfaces: true, ...(SESSIONS_SCREEN ? { focusLog: true } : {}) })); }
 // --screen desk: the sessions the Desk types into play Claude's prompt box (a draft typed in letter-press's),
 // site-builder's tab its permission dialog, and the ones asked answer with a turn of their own (desk-fixture.mjs).
-const DESK_SF = SCREEN === 'desk' || PASTE || BANG ? deskPrompts(hub) : null;
-const deskReactStop = SCREEN === 'desk' || PASTE || BANG ? deskReact(hub) : null;
+const DESK_SF = SCREEN === 'desk' || PASTE || BANG || CHATFAST ? deskPrompts(hub) : null;
+const deskReactStop = SCREEN === 'desk' || PASTE || BANG || CHATFAST ? deskReact(hub) : null;
 // --screen sessions: a project with a brief and no earlier conversation (the project page's New session here and Open brief).
 if (SESSIONS_SCREEN) { fs.mkdirSync(path.join(hub.root, 'old-notes'), { recursive: true }); fs.writeFileSync(path.join(hub.root, 'old-notes', 'BRIEF.md'), '# Old notes\n\nGoal: Keep the notes from before the app.\n'); }
 // --screen sessions: what the app asks the driver for (<result>.do-N, answered in <result>.done-N):
@@ -883,6 +886,8 @@ const DESK_R = DESK ? await deskStandIn({ hub, sock, rd: path.join(APP, 'Content
 if (DESK) { const st = await hub.state(); const f = ((st.projects || []).find((x) => x.id === 'notes-app') || {}).folder; if (f) checkerRepo(f, user); }
 const DESK_P = DESK ? await deskProofs({ hub, sock, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), env, tmp, sleep }) : null;
 const result = path.join(OUT, 'sidetest.json');
+// --screen chatfast: reel-maker's transcript, for the app to write into as Claude Code does.
+if (CHATFAST) fs.writeFileSync(result + '.transcript', hub.transcript('reel-maker'));
 // --screen machines: every shape the page draws, with the hub's own cards.
 const FIXTURE = path.join(OUT, 'machines-fixture.json');
 // --screen cards: one checkpoint of each kind with the hub's words, on the demo's sessions.
@@ -1280,7 +1285,7 @@ try { fs.writeFileSync(path.join(tmp, 'hub.log'), hub.log()); } catch { /* none 
 if (SCREEN === 'pickzoom' || SCREEN === 'pickbig') { try { PZ.seen = fs.readFileSync(PZ.out, 'utf8').trim(); } catch { PZ.seen = ''; } }
 if (SCREEN === 'pickvideo') { for (let i = 0; i < 30 && !/EXIT/.test((() => { try { return fs.readFileSync(PV.out, 'utf8'); } catch { return ''; } })()); i++) await sleep(100); try { PV.seen = fs.readFileSync(PV.out, 'utf8').trim(); } catch { PV.seen = ''; } }
 if (SCREEN === 'cards') for (const a of Object.values(AGENTS).flat()) { try { a.seen = fs.readFileSync(a.out, 'utf8').trim(); } catch { a.seen = ''; } }
-const deskAgent = DESK && !HOME && !PASTE && !BANG ? deskAgentResult(DESK_R) : null;
+const deskAgent = DESK && !HOME && !PASTE && !BANG && !CHATFAST ? deskAgentResult(DESK_R) : null;
 const deskSent = DESK && !HOME ? deskTyped(hub, DESK_SF) : null;
 // The line Give it a done-when types into a session (hub/server/checkdrafts.mjs ASK_LINE).
 const DESK_ASK = /^Draft a done-when for your current work: the outcome in one sentence, and 3 to 6 checks .* ravenry checks --outcome /;
@@ -1314,7 +1319,7 @@ if (BANG) {
   const c = { name: 'bang_commands_reached_reel_maker', ok: JSON.stringify(got) === JSON.stringify(['!echo hi', '!ls /nowhere', '!seq 1 30', '/compact']), detail: JSON.stringify(got) };
   r.checks.push(c); if (!c.ok) r.failed++;
 }
-if (DESK && !HOME && !PASTE && !BANG) {
+if (DESK && !HOME && !PASTE && !BANG && !CHATFAST) {
   for (const c of [
     { name: 'desk_pane_session_on_board', ok: !!DESK_R.seen, detail: DESK_R.pane },
     // New work starts in its own worktree (docs/CHECKER.md section 7): a new session there, its words its plan's.

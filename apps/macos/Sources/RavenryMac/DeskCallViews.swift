@@ -362,10 +362,18 @@ final class DeskPickTile: Box, DeskGridItem {
 final class DeskSayField: DeskField {
     var focusChanged: ((Bool) -> Void)?
     private var lastWidth: CGFloat = 0
+    /// A session's chat box: its words keep their lines (pasted lines stay lines, Shift or Option+Return starts a new
+    /// one, Return sends), as Talk's box (2026-12-01, the sweep: "the chat's reply box is a one-line field").
+    let multiline: Bool
     static let font = Fonts.pt(15)
     static var lineH: CGFloat { ceil(NSLayoutManager().defaultLineHeight(for: font)) }
-    override init(_ placeholder: String, value: String = "") {
-        super.init(placeholder, value: value.replacingOccurrences(of: "\r\n", with: " ").replacingOccurrences(of: "\n", with: " "))
+    override convenience init(_ placeholder: String, value: String = "") { self.init(placeholder, value: value, multiline: false) }
+    init(_ placeholder: String, value: String, multiline: Bool) {
+        self.multiline = multiline
+        super.init(placeholder, value: multiline ? value : value.replacingOccurrences(of: "\r\n", with: " ").replacingOccurrences(of: "\n", with: " "))
+        // Words only: a picture pasted never goes in as an invisible character (the box's own paste takes pictures).
+        allowsEditingTextAttributes = false
+        importsGraphics = false
         font = DeskSayField.font
         cell?.usesSingleLineMode = false
         cell?.isScrollable = false
@@ -391,10 +399,11 @@ final class DeskSayField: DeskField {
         if abs(bounds.width - lastWidth) > 0.5 { lastWidth = bounds.width; invalidateIntrinsicContentSize() }
     }
     override func controlTextDidChange(_ n: Notification) {
-        // Words on several lines (pasted) become one line.
+        // Words on several lines (pasted) become one line, but in a chat's box; an attachment's mark (U+FFFC) never stays.
         let v = stringValue
-        if v.contains("\n") || v.contains("\r") {
-            let one = v.replacingOccurrences(of: "\r\n", with: " ").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
+        if v.contains("\u{FFFC}") || (!multiline && (v.contains("\n") || v.contains("\r"))) {
+            var one = v.replacingOccurrences(of: "\u{FFFC}", with: "")
+            if !multiline { one = one.replacingOccurrences(of: "\r\n", with: " ").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ") }
             if let ed = currentEditor() as? NSTextView {
                 let at = ed.selectedRange().location
                 ed.string = one
@@ -405,7 +414,12 @@ final class DeskSayField: DeskField {
         super.controlTextDidChange(n)
     }
     override func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
-        if sel == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) || sel == #selector(NSResponder.insertLineBreak(_:)) || sel == #selector(NSResponder.insertParagraphSeparator(_:)) { return true }
+        let shifted = sel == #selector(NSResponder.insertNewline(_:)) && (NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false)
+        if sel == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) || sel == #selector(NSResponder.insertLineBreak(_:)) || sel == #selector(NSResponder.insertParagraphSeparator(_:)) || shifted {
+            // A new line in a chat's box (Shift or Option+Return), nothing elsewhere.
+            if multiline { textView.insertText("\n", replacementRange: textView.selectedRange()); invalidateIntrinsicContentSize() }
+            return true
+        }
         return super.control(c, textView: textView, doCommandBy: sel)
     }
     override func becomeFirstResponder() -> Bool {

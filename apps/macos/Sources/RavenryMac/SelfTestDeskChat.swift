@@ -326,7 +326,7 @@ extension SelfTestBoard {
         f.stringValue = words; f.onChange?(words); f.onSubmit?(words)
         let pb = c.bubbles["pending#0"]
         let rowW = (c.view.scroll.documentView?.frame.width ?? 0) - 12
-        check("desk_chat_sent_shows_at_once", c.pending.count == 1 && pb.map { findLabel($0) { $0 == words } } == true && pb.map { abs(frameIn(c, $0).maxX - rowW) < 1.5 } == true && c.order.last == "pending#0",
+        check("desk_chat_sent_shows_at_once", c.pending.count == 1 && pb.map { findLabel($0) { $0 == words } } == true && pb.map { abs(frameIn(c, $0).maxX - rowW) < 1.5 } == true && c.order.last(where: { $0 != "live" }) == "pending#0",
               c.order.suffix(2).joined(separator: " "))
         check("desk_chat_sent_posted", wait(8) { d.log.contains("replied \(reel)") }, d.log.suffix(3).joined(separator: " | "))
         let fromTranscript = wait(15) {
