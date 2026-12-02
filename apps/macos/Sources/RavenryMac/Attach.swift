@@ -334,7 +334,7 @@ extension DeskView {
         let k = x.key, pid = x.project
         guard let h = host else { return }
         for (name, read) in items {
-            guard let data = read() else { h.toast(t("desk.chatSaveFailed", ["name": name, "why": t("desk.chatNotRead")])); continue }
+            guard let data = read() else { failed("say:\(k)", t("desk.chatSaveFailed", ["name": name, "why": t("desk.chatNotRead")])); continue }
             DeskAttach.count += 1
             let p = DeskPick(id: DeskAttach.count, name: name, size: data.count, image: NSImage(data: data).flatMap { $0.isValid ? $0 : nil })
             DeskAttach.picks[k, default: []].append(p)
@@ -346,7 +346,7 @@ extension DeskView {
                     self?.log.append("attach saved \(k) \(path)")
                 } else {
                     DeskAttach.picks[k]?.removeAll { $0 === p }
-                    self?.host?.toast(t("desk.chatSaveFailed", ["name": name, "why": j["error"] as? String ?? "\(code)"]))
+                    self?.failed("say:\(k)", t("desk.chatSaveFailed", ["name": name, "why": j["error"] as? String ?? "\(code)"]))
                 }
                 self?.attachChanged(k)
             }
