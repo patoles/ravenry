@@ -458,7 +458,7 @@ class RButton: NSButton, Hovers {
     var showsWholeTitle: Bool {
         iconView != nil || bounds.width + 0.5 >= intrinsicContentSize.width || (wrapsNarrow && bounds.height + 0.5 >= height(for: bounds.width))
     }
-    @objc private func fire() { run?() }
+    @objc private func fire() { RButton.lastPressed = self; RButton.lastPressedAt = Date(); run?() }
     // The keyboard's ring (A11Y-004): the button's own rounded shape, whatever its kind draws.
     override var focusRingMaskBounds: NSRect { bounds }
     override func drawFocusRingMask() { let r = layer?.cornerRadius ?? 6; NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r).fill() }

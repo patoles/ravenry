@@ -221,7 +221,7 @@ final class NewWorkSheet: Box {
                 // Written but not delivered: the piece of work is there all the same (the hub's words say so).
                 self.error = j["error"] as? String ?? "\(code)"
                 self.log.append("start \(pid) refused \(code): \(self.error ?? "")")
-                if j["written"] != nil { self.mine = false; self.toast?(self.error ?? ""); self.onStarted?(pid, j["workId"] as? String); return }
+                if j["written"] != nil { self.mine = false; Board.lastFront?.failed(self.error ?? ""); self.onStarted?(pid, j["workId"] as? String); return }
                 self.draw()
             }
         }

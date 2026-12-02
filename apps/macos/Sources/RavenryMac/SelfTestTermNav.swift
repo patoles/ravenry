@@ -254,7 +254,7 @@ extension SelfTestBoard {
         let before = tabModel(tabId)
         pictures("termnav-session-live")
         // Ended: gone from the board.
-        let toasts0 = b.toastTexts.count
+        let toasts0 = b.noticeTexts.count
         hub.testPatch = { r in
             var r = r
             r["projects"] = (r["projects"] as? [[String: Any]] ?? []).map { pj in
@@ -266,9 +266,9 @@ extension SelfTestBoard {
         }
         hub.testCheckpoints = []
         b.render(force: true)
-        let toast = wait(3) { b.toastTexts.contains(t("else.ended")) && b.toastTexts.count > toasts0 }
+        let toast = wait(3) { b.noticeTexts.contains(t("else.ended")) && b.noticeTexts.count > toasts0 }
         let stays = b.front == .session(k2) && b.root.middle === b.outside && !texts(b.outside).isEmpty
-        check("nav_ended_toast_last_words_stay", toast && stays, "toasts \(b.toastTexts), front \(b.front), the middle says \(texts(b.outside).prefix(3))")
+        check("nav_ended_toast_last_words_stay", toast && stays, "toasts \(b.noticeTexts), front \(b.front), the middle says \(texts(b.outside).prefix(3))")
         b.render(force: true)
         let m = tabModel(tabId)
         let item = b.ws.bar.items.first { $0.model.id == tabId }
@@ -455,10 +455,10 @@ extension SelfTestBoard {
     /// A shell that could not open says why in a toast (the Electron app's words).
     private func shellWords() {
         let b = board, ws = b.ws
-        let n = ws.tabs.count, t0 = b.toastTexts.count
+        let n = ws.tabs.count, t0 = b.noticeTexts.count
         ws.newTab(in: "/nonexistent/harbour notes")
         settle(0.6)
-        let said = b.toastTexts.dropFirst(t0).joined(separator: " | ")
+        let said = b.noticeTexts.dropFirst(t0).joined(separator: " | ")
         check("shell_open_failed_said", ws.tabs.count == n && said.hasPrefix(t("term.newShellFailed", ["why": ""])) && said.count > 25, "tabs \(ws.tabs.count) of \(n), toasts \"\(said)\"")
         pictures("termnav-shell-failed")
     }
@@ -500,8 +500,8 @@ extension SelfTestBoard {
         settle(0.5)
         let ids = ws.tabs.map(\.id)
         let deadTab = ws.tabs.contains { $0.host == dead || $0.guest == dead }
-        let quiet = !b.toastTexts.contains { $0.lowercased().contains("gone") || $0.contains("ended") || $0.contains("Could not") }
-        check("relaunch_dead_session_tab_closes_quietly", !deadTab && quiet, "tabs \(ids), toasts \(b.toastTexts)")
+        let quiet = !b.noticeTexts.contains { $0.lowercased().contains("gone") || $0.contains("ended") || $0.contains("Could not") }
+        check("relaunch_dead_session_tab_closes_quietly", !deadTab && quiet, "tabs \(ids), toasts \(b.noticeTexts)")
         check("relaunch_front_tab_comes_back", ws.active?.id == front && ws.tabs.contains { $0.host == live }, "front \(ws.active?.id ?? "none") want \(front)")
         check("relaunch_sidebar_width_kept", b.sideWidth == 400 && b.root.sideWidth == 400, "\(b.sideWidth)")
         pictures("termnav2-relaunch")

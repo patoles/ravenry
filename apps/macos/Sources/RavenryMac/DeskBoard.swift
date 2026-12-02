@@ -27,13 +27,13 @@ extension Board {
                 self.openFramed(why: "open \(key)", session: key)
                 self.topLevel { $0.pickSession(key, why: "desk") }
             },
-            toast: { [weak self] s in self?.toast(s) },
+            toast: { [weak self] s in self?.said(s) },
             cardCtx: { [weak self] in
                 guard let self else { return nil }
                 return CardCtx(hub: self.hub,
                                answer: { [weak self] id, reply in
                                    self?.hub.answerCheckpoint(id, reply) { ok, error in
-                                       if !ok { self?.toast(error ?? t("desk.notSent")) }
+                                       if !ok { Notices.shared.fail("call:\(id)", head: "", text: error ?? t("desk.notSent"), retry: { [weak self] in self?.hub.answerCheckpoint(id, reply) { _, _ in self?.render(force: true) } }) }
                                        self?.render(force: true)
                                    }
                                },
@@ -151,6 +151,8 @@ extension Board {
         root.traceBack = nil
         traceWork = nil
         palette.close()
+        // Nothing left over the Desk from where the person was (docs/NOTIFICATIONS.md): the phone card, the usage popover.
+        closeFloating()
         desk.isHidden = false
         root.desk = desk
         if desk.superview !== root { root.addSubview(desk) }
@@ -214,7 +216,8 @@ extension Board {
         // Its newest live session, else the newest the board still shows.
         let s = w.liveSessions.last ?? w.sessions.last { $0["shown"] as? Bool ?? false }
         guard let sf = s?["surfaceId"] as? String else {
-            toast(t("desk.traceNoSession"))
+            Notices.shared.fail("work:\(w.id)", head: "", text: t("desk.traceNoSession"))
+            log.append("notice \(t("desk.traceNoSession"))")
             note("desk: trace \(w.id), no session on the board")
             return
         }
@@ -255,7 +258,7 @@ extension Board {
             self.openFramed(why: "new work: the plan page")
             self.topLevel { $0.openNewPlan(pid) }
         }
-        s.toast = { [weak self] m in self?.toast(m) }
+        s.toast = { [weak self] m in self?.said(m) }
         newWorkSheet = s
         desk.addSubview(s)
         s.frame = desk.bounds

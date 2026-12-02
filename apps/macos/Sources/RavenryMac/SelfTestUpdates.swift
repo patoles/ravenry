@@ -98,13 +98,15 @@ extension SelfTestBoard {
         settle(0.2)
         let ui = menu.items.first { $0.action == #selector(Updater.menuUpdate(_:)) }
         check("update_menu_restart", ui?.title == "Restart to Update to 0.1.29", ui?.title ?? "-")
+        // Ready: no window over the work (docs/NOTIFICATIONS.md): its line in Updates with Restart Now, Activity opened.
+        let shownBefore = up.shown.count
         up.offerRestart()
-        settle(0.4)
-        if let a = up.shown.last, a.window.isVisible {
-            check("update_ready_dialog", a.messageText == "Ravenry 0.1.29 is ready" && a.buttons.map(\.title) == ["Restart Now", "Later"], a.buttons.map(\.title).joined(separator: ","))
-            picturesOfWindow(a.window, "update-ready")
-            window.endSheet(a.window)
-        } else { check("update_ready_dialog", false) }
+        settle(0.6)
+        let rl = Notices.shared.line(key: "update-ready:0.1.29")
+        check("update_ready_in_updates", rl?.text == "Ravenry 0.1.29 is ready" && rl?.acts.map(\.title) == ["Restart Now"] && up.shown.count == shownBefore && board.desk.page == "activity",
+              "\(rl?.text ?? "-") \(rl?.acts.map(\.title) ?? []) dialogs \(up.shown.count - shownBefore) page \(board.desk.page ?? "-")")
+        picture("update-ready-activity.png")
+        board.desk.show(project: nil)
         // (Never Restart Now here: it quits the app.)
         up.preview(.idle)
         settle(0.2)
@@ -116,12 +118,12 @@ extension SelfTestBoard {
         board.toTerminal()
         AppInstall.shared.hubAnswered(["ok": false, "plan": "hub", "stopped": true, "version": "0.1.29", "why": "the new hub did not answer"])
         settle(0.3)
-        check("update_stopped_toast", board.toastTexts.contains("The update to 0.1.29 did not start after 3 tries (the new hub did not answer), so Ravenry keeps the hub that runs now.")
-              && board.toastButtons.contains { $0.title == "Try again" }, board.toastTexts.joined(separator: " | "))
+        check("update_stopped_toast", board.noticeTexts.contains("The update to 0.1.29 did not start after 3 tries (the new hub did not answer), so Ravenry keeps the hub that runs now.")
+              && Notices.shared.line(key: "update-stopped")?.acts.contains { $0.title == "Try again" } == true, board.noticeTexts.joined(separator: " | "))
         pictures("update-stopped")
         // Try again pressed: the hub's setup runs again with --retry (SelfTestSessFns.swift).
         updTryAgainPressed()
-        board.toastStack.clear()
+        Notices.shared.clear()
 
         screenNpm(menu)
     }

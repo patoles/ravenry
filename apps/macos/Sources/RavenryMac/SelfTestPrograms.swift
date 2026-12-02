@@ -117,7 +117,7 @@ extension SelfTestBoard {
             check("prog_blocked_progress", sb.pcs[k]?.stringValue == "60%", sb.pcs[k]?.stringValue ?? "-")
         }
         let toastText = "npm run deploy in recipe-box needs you: Waiting for the 2FA code"
-        check("prog_toast", wait(6) { self.board.toastTexts.contains(toastText) }, board.toastTexts.joined(separator: " | "))
+        check("prog_toast", wait(6) { self.board.noticeTexts.contains(toastText) }, board.noticeTexts.joined(separator: " | "))
         check("prog_tab_dot_blocked", wait(4) { self.tabModel(deploy)?.dot == "you" }, tabModel(deploy)?.dot ?? "nil")
         shot("programs-1-toast.png")
         // A click on its row: its shell tab in front, its panel.

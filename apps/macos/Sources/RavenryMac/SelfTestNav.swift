@@ -127,42 +127,31 @@ extension SelfTestBoard {
         check("nav_esc_closes_overlay", b.root.panelMode == .hidden && onTerminal, "\(b.root.panelMode)")
         size(1280, 820)
 
-        // Toasts: three at most, keyed ones replace their own, plain ones stay on their view (A31 to A34, V2).
-        let ts = b.toastStack
-        ts.clear()
+        // Notices (docs/NOTIFICATIONS.md): nothing floats. Something from elsewhere is a line in Updates, a newer one
+        // with its key in its place; a confirmation is a line of Activity, never over the page; a page's error is its
+        // band at the page's head, in the flow, kept for the page when the person is elsewhere.
+        Notices.shared.clear()
         b.openPage(ideas.key, ideas.label)
-        b.toast("Thinking up 3 directions. They land in Spark.")
-        b.toast("Paper-boat needs you: tilt?", actions: [("Show", {})], key: "needs:paper-boat/sf-1")
-        b.toast("Paper-boat needs you: keep it level?", actions: [("Show", {})], key: "needs:paper-boat/sf-1")
-        check("toast_keyed_replaces", b.toastTexts == ["Thinking up 3 directions. They land in Spark.", "Paper-boat needs you: keep it level?"], b.toastTexts.joined(separator: " | "))
-        b.toast("Saved.", actions: [("Undo", {})], key: "decision", seconds: 60)
-        b.toast("Copied.", actions: [("Show", {})])
-        check("toast_three_at_most", b.toastTexts.count == 3 && !b.toastTexts.contains("Thinking up 3 directions. They land in Spark."), b.toastTexts.joined(separator: " | "))
-        b.toast("Thinking up 3 directions. They land in Spark.")
-        let plain = ts.items.last
-        check("toast_plain_no_x", plain?.buttons.isEmpty == true && !(plain.map { texts($0) } ?? []).contains(t("toast.dismiss")) && plain.map { hasDismiss($0) } == false)
-        check("toast_action_has_x", ts.items.first.map { hasDismiss($0) } == true)
-        picture("native-toasts-1280.png")
-        b.openPage(rules.key, rules.label)
-        check("toast_plain_stays_on_its_view", !b.toastTexts.contains("Thinking up 3 directions. They land in Spark.") && b.toastTexts.count == 2, b.toastTexts.joined(separator: " | "))
-        picture("native-toasts-rules-1280.png")
-        // The pointer over them pauses their time; once it leaves, 2 s more.
-        ts.clear()
-        b.toast("A short one.", actions: [], seconds: 0.6)
-        ts.hover(true)
-        settle(1.2)
-        check("toast_hover_pauses", b.toastTexts == ["A short one."], b.toastTexts.joined(separator: " | "))
-        ts.hover(false)
-        settle(1.0)
-        check("toast_after_hover_two_seconds", b.toastTexts == ["A short one."])
-        check("toast_then_goes", wait(3) { b.toastTexts.isEmpty })
-        // Said by a page the person left: kept, shown with OK on return.
+        b.said("Thinking up 3 directions. They land in Spark.")
+        b.fromElsewhere("Paper-boat needs you: tilt?", acts: [("Show", {})], key: "needs:paper-boat/sf-1")
+        b.fromElsewhere("Paper-boat needs you: keep it level?", acts: [("Show", {})], key: "needs:paper-boat/sf-1")
+        check("notice_keyed_replaces", b.noticeTexts == ["Paper-boat needs you: keep it level?"] && Notices.shared.newCount == 1, b.noticeTexts.joined(separator: " | "))
+        check("notice_mine_in_activity_only", Notices.shared.lines.contains { $0.text.hasPrefix("Thinking up") && $0.kind == .mine } && !b.noticeTexts.contains { $0.hasPrefix("Thinking up") })
+        check("notice_nothing_floats_on_a_page", !b.root.subviews.contains { $0 is NoticeBand } && b.root.band == nil, b.root.subviews.map { "\(type(of: $0))" }.joined(separator: ","))
+        // Said by a page the person left: its band waits for that page, in the page's head on return.
         home()
-        b.files.host?.toast("The rule could not be saved.", nil)
-        check("toast_kept_not_shown_elsewhere", b.toastTexts.isEmpty, b.toastTexts.joined(separator: " | "))
+        b.failed("The rule could not be saved.", at: b.files)
+        check("notice_page_band_not_shown_elsewhere", b.root.band == nil)
         b.openPage(rules.key, rules.label)
-        check("toast_kept_shown_on_return", b.toastTexts == ["The rule could not be saved."] && b.toastButtons.map(\.title) == [t("toast.ok")], b.toastTexts.joined(separator: " | "))
-        ts.clear()
+        b.render(force: true)
+        let band = b.root.band?.subviews.first as? NoticeBand
+        let mf = b.root.middle?.frame ?? .zero
+        check("notice_page_band_on_return", band?.words == "The rule could not be saved." && (b.root.band?.frame.maxY ?? .infinity) <= mf.minY + 0.5 && band?.buttons["dismiss"] != nil,
+              "band \(band?.words ?? "-") \(band?.frame ?? .zero) middle \(mf)")
+        picture("native-notice-page-band-1280.png")
+        band?.buttons["dismiss"]?.performClick(nil)
+        check("notice_page_band_dismissed", wait(2) { b.root.band == nil })
+        Notices.shared.clear()
         b.back()
 
         // The phone card: a press outside it closes it (C24).

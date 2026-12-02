@@ -338,7 +338,7 @@ extension DeskView {
         guard let h = host else { return }
         let fk = "proofnote:\(w.id):\(i)"
         let note = (drafts[fk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if verdict == "failed" && note.isEmpty { h.toast(t("desk.proofNeedsNote")); log.append("not right \(w.id) \(i): no note"); if let f = fields[fk] { window?.makeFirstResponder(f) }; return }
+        if verdict == "failed" && note.isEmpty { nudge(fk, t("desk.proofNeedsNote")); log.append("not right \(w.id) \(i): no note"); if let f = fields[fk] { window?.makeFirstResponder(f) }; return }
         busy.insert(fk)
         signature = ""
         update(current)
@@ -352,11 +352,12 @@ extension DeskView {
             if code == 200 {
                 self.drafts[fk] = nil
                 self.log.append("proved \(w.id) \(i) \(verdict)")
-                self.host?.toast(t(verdict == "proven" ? "desk.proofProvenToast" : "desk.proofNotRightToast", ["text": text]))
+                Notices.shared.clearFailure(fk)
+                self.said(t(verdict == "proven" ? "desk.proofProvenToast" : "desk.proofNotRightToast", ["text": text]))
             } else {
                 let e = j["error"] as? String ?? "\(code)"
                 self.log.append("prove \(w.id) \(i) refused \(code): \(e)")
-                self.host?.toast(e)
+                self.failed("hand:\(w.id):\(i)", e, retry: { [weak self] in self?.prove(w, key: key, i: i, verdict: verdict) })
             }
             self.signature = ""
             self.update(self.current)
@@ -505,7 +506,7 @@ extension DeskView {
         if proofOutput[id] != nil { proofOutput[id] = nil; signature = ""; update(current); return }
         host?.hub.get("/api/works/proof/output?id=\(id)") { [weak self] code, j in
             guard let self else { return }
-            if code == 200 { self.proofOutput[id] = j["text"] as? String ?? ""; self.log.append("output \(id)") } else { self.host?.toast(j["error"] as? String ?? "\(code)") }
+            if code == 200 { self.proofOutput[id] = j["text"] as? String ?? ""; self.log.append("output \(id)") } else { self.failed("work:\(self.selected ?? "")", j["error"] as? String ?? "\(code)") }
             self.signature = ""
             self.update(self.current)
         }
@@ -618,8 +619,8 @@ extension DeskView {
         h.hub.post("/api/works/check", body) { [weak self] code, j in
             guard let self else { return }
             self.busy.remove(key)
-            if code == 200 { self.log.append("checking \(w.id)"); self.host?.toast(t("desk.checkStarted", ["title": w.title])) }
-            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("check \(w.id) refused \(code): \(e)"); self.host?.toast(e) }
+            if code == 200 { self.log.append("checking \(w.id)"); Notices.shared.clearFailure("work:\(w.id)"); self.said(t("desk.checkStarted", ["title": w.title])) }
+            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("check \(w.id) refused \(code): \(e)"); self.failed("work:\(w.id)", e) }
             self.signature = ""
             self.update(self.current)
         }
@@ -637,8 +638,8 @@ extension DeskView {
         h.hub.post("/api/works/check", ["id": w.id, "stop": true]) { [weak self] code, j in
             guard let self else { return }
             self.busy.remove(key)
-            if code == 200 { self.log.append("checker stopped \(w.id)"); self.host?.toast(t("desk.checkerStopped", ["title": w.title])) }
-            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("stop \(w.id) refused \(code): \(e)"); self.host?.toast(e) }
+            if code == 200 { self.log.append("checker stopped \(w.id)"); Notices.shared.clearFailure("checking:\(w.id)"); self.said(t("desk.checkerStopped", ["title": w.title])) }
+            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("stop \(w.id) refused \(code): \(e)"); self.failed("checking:\(w.id)", e) }
             self.signature = ""
             self.update(self.current)
         }
@@ -723,7 +724,7 @@ extension DeskView {
         log.append("checker setting \(body.keys.sorted().joined(separator: ","))")
         host?.hub.post("/api/settings/checker", body) { [weak self] code, j in
             guard let self else { return }
-            if code == 200 { self.log.append("checker set"); self.host?.toast(toast) } else { self.host?.toast(j["error"] as? String ?? "\(code)") }
+            if code == 200 { self.log.append("checker set"); self.said(toast) } else { Board.lastFront?.failed(j["error"] as? String ?? "\(code)", at: self) }
             self.signature = ""
             self.update(self.current)
         }
@@ -848,7 +849,7 @@ extension DeskView {
         let bk = "back:\(w.id):\(i)"
         guard !busy.contains(bk) else { return }
         let note = (drafts[fk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if act == "note" && note.isEmpty { h.toast(t("desk.backNeedsNote")); log.append("back note \(w.id) \(i): no note"); if let f = fields[fk] { window?.makeFirstResponder(f) }; return }
+        if act == "note" && note.isEmpty { nudge(fk, t("desk.backNeedsNote")); log.append("back note \(w.id) \(i): no note"); if let f = fields[fk] { window?.makeFirstResponder(f) }; return }
         busy.insert(bk)
         signature = ""
         update(current)
@@ -871,11 +872,12 @@ extension DeskView {
                 default: words = t("desk.backNotRealToast", ["text": text])
                 }
                 self.log.append("back \(act) done \(w.id) \(i)\(typed ? " typed" : "")")
-                self.host?.toast(words)
+                Notices.shared.clearFailure(bk)
+                self.said(words)
             } else {
                 let e = j["error"] as? String ?? "\(code)"
                 self.log.append("back \(act) \(w.id) \(i) refused \(code): \(e)")
-                self.host?.toast(e)
+                self.failed(bk, e, retry: { [weak self] in self?.backAct(w, key: key, i: i, act: act) })
             }
             self.signature = ""
             self.update(self.current)

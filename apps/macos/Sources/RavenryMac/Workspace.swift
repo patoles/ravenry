@@ -2014,8 +2014,20 @@ final class RootView: NSView {
             place()
         }
     }
+    /// A notice's line at the head of what the sheet shows (Notices.swift: an error with no row of its own, an undo of
+    /// what the page did): in the flow, the page or the panes pushed down under it, never covered.
+    var band: NSView? {
+        didSet {
+            if oldValue !== band { oldValue?.removeFromSuperview() }
+            placedFor = nil
+            needsLayout = true
+            place()
+        }
+    }
+    static let bandHeight: CGFloat = 44
+    private var bandH: CGFloat { band != nil ? RootView.bandHeight : 0 }
     /// The Desk over the whole window (Desk.swift): above the sidebar, the
-    /// sheet and the panel, under the toasts and the palette.
+    /// sheet and the panel, under the palette.
     weak var desk: NSView?
     /// The Desk's main area when what the Desk opened shows in it (docs/NAVIGATION.md, Routes from the Desk): the sheet
     /// (the tabs, their panes, a page) is laid out there, above the Desk, whose top bar and sidebar stay around it; the
@@ -2037,9 +2049,11 @@ final class RootView: NSView {
     }
     /// Where the middle goes (not wide): under the strip, the notice and Back to the work.
     private var middleRect: NSRect {
-        let top = Design.stripHeight + (notice != nil ? NpmBar.height : 0) + (traceBack != nil ? traceBackH : 0)
+        let top = Design.stripHeight + (notice != nil ? NpmBar.height : 0) + (traceBack != nil ? traceBackH : 0) + bandH
         return NSRect(x: 0, y: top, width: sheet.bounds.width, height: max(1, sheet.bounds.height - top))
     }
+    /// A page over the whole sheet: under the notice's line when there is one.
+    private var wideRect: NSRect { NSRect(x: 0, y: bandH, width: sheet.bounds.width, height: max(1, sheet.bounds.height - bandH)) }
     /// The middle over the whole sheet, the strip too (the Electron app's
     /// own pages: the gallery, a plan, an idea, Alerts, the pages).
     var wideMiddle = false
@@ -2094,7 +2108,7 @@ final class RootView: NSView {
         bar?.panelButton.isHidden = deskHole != nil
         // Nothing moved: nothing to lay out (Board draws at every state).
         let key = (bounds.size, sideWidth, panelMode, middle != nil && !wideMiddle ? 1 : middle != nil ? 2 : 0, fullScreen, filmHeight)
-        if let k = placedFor, k.0 == key.0, k.1 == key.1, k.2 == key.2, k.3 == key.3, k.4 == key.4, k.5 == key.5, middle == nil || middle?.frame == (wideMiddle ? sheet.bounds : middleRect) { return }
+        if let k = placedFor, k.0 == key.0, k.1 == key.1, k.2 == key.2, k.3 == key.3, k.4 == key.4, k.5 == key.5, middle == nil || middle?.frame == (wideMiddle ? wideRect : middleRect), band == nil || band?.superview === sheet { return }
         placedFor = key
         let hole = deskHole
         let side = sidebar != nil && sideWidth > 0 && hole == nil
@@ -2139,6 +2153,11 @@ final class RootView: NSView {
                 sh += traceBackH
             }
         }
+        if let b = band {
+            if b.superview !== sheet || sheet.subviews.last !== b { sheet.addSubview(b, positioned: .above, relativeTo: nil) }
+            b.setIf(NSRect(x: 0, y: middle != nil && wideMiddle ? 0 : Design.stripHeight + sh, width: sheet.bounds.width, height: bandH))
+            if !(middle != nil && wideMiddle) { sh += bandH }
+        }
         let fh = film != nil ? filmHeight : 0
         stage?.setIf(NSRect(x: 0, y: Design.stripHeight + sh, width: sheet.bounds.width, height: max(1, sheet.bounds.height - Design.stripHeight - sh - fh)))
         if let f = film {
@@ -2148,7 +2167,7 @@ final class RootView: NSView {
         }
         if let mv = middle {
             if mv.superview !== sheet || wideMiddle { sheet.addSubview(mv, positioned: .above, relativeTo: wideMiddle ? bar : stage) }
-            mv.setIf(wideMiddle ? sheet.bounds : middleRect)
+            mv.setIf(wideMiddle ? wideRect : middleRect)
         }
         if let p = panel, panelMode != .hidden {
             if p.superview !== self { addSubview(p) }

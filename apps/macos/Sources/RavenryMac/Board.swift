@@ -13,7 +13,7 @@
 // A click on a row opens what it stands for; the panel folds under 1180
 // points of window (PANEL_FOLD_WIDTH) and then opens over the terminal when
 // a question arrives for what is in front (or with Cmd+Option+B); a
-// question elsewhere is a toast with Show. The window decides nothing about
+// question elsewhere is a line in Updates with Show (Notices.swift). The window decides nothing about
 // the board: it reads the hub's state (Hub.swift) and posts the person's
 // clicks.
 
@@ -108,7 +108,11 @@ final class Board: NSObject {
     private var here: Step?
     /// Going back or up: the step shown again is not pushed.
     private var goingBack = false
-    private let toastView = ToastView()
+    /// The notices' own state (BoardNotices.swift): the band drawn at the sheet's head, the cards open at the last
+    /// state, the ones answered here.
+    var bandDrawn = ""
+    var cardsOpen = Set<String>()
+    var answeredHere = Set<String>()
     /// The window is closed: the board does nothing more.
     private(set) var closed = false
     private var monitors: [Any] = []
@@ -143,7 +147,7 @@ final class Board: NSObject {
     /// The machines a toast already said were older or would not talk (MACH-008).
     lazy var machinesSaid = MachinesSaid(offscreen: !keep)
     /// Every open and its outcome, for the self-test: "session k: its tab".
-    private(set) var log: [String] = []
+    var log: [String] = []
 
     init(ws: Workspace, hub: HubClient, keep: Bool, sidebarOn: Bool) {
         self.ws = ws
@@ -156,6 +160,13 @@ final class Board: NSObject {
         notifier = nt
         super.init()
         Board.lastFront = self
+        // The day's Activity: kept in the app's data folder (a test's own, else nowhere off every screen).
+        if firstBoard, Notices.shared.file == nil {
+            let env = ProcessInfo.processInfo.environment["RAVENRY_DESKTOP_DATA"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
+            let lib = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Ravenry")
+            Notices.shared.open(dir: env ?? (keep ? lib : nil))
+        }
+        Notices.shared.watch(self) { [weak self] in self?.noticesChanged() }
         if let d = prefs {
             if let w = d.object(forKey: "sidebarWidth") as? Double { sideWidth = min(SidebarView.maxWidth, max(SidebarView.minWidth, CGFloat(w))) }
             sideHidden = d.bool(forKey: "sidebarHidden")
@@ -181,15 +192,15 @@ final class Board: NSObject {
         brief.onClose = { [weak self] in self?.back() }
         gallery.isHidden = true
         gallery.hub = hub
-        gallery.toast = toaster(gallery)
+        gallery.toast = { [weak self] s in self?.said(s) }
         deskFiles.isHidden = true
         deskFiles.hub = hub
-        deskFiles.toast = { [weak self] m in self?.toast(m) }
+        deskFiles.toast = { [weak self] m in self?.said(m) }
         deskFiles.onClose = { [weak self] in self?.desk.show(project: nil) }
         for f in [plan, idea, alerts, files, decisions, learn, machines, sessionsPage, newProject] as [FormPage] {
             f.isHidden = true
             f.hub = hub
-            f.toast = toaster(f)
+            f.toast = { [weak self] s in self?.said(s) }
             f.onClose = { [weak self] in self?.back() }
         }
         alerts.pairPhone = { [weak self] in self?.openPhone() }
@@ -199,7 +210,7 @@ final class Board: NSObject {
         ws.onLook = { [weak self] in self?.render() }
         phoneCard.hub = hub
         phoneCard.anchorOf = { [weak self] in self?.sidebar.footButtons["side.phone"] }
-        phoneCard.toast = { [weak self] s in self?.toast(s) }
+        phoneCard.toast = { [weak self] s in self?.said(s) }
         phoneCard.onClose = { [weak self] in self?.render() }
         files.host = FilePage.Host(
             rows: { [weak self] in self?.hub.state?.pages ?? [] },
@@ -221,9 +232,8 @@ final class Board: NSObject {
             lastProject: { [weak self] in self?.lastProject },
             toast: { [weak self] s, a in
                 guard let self else { return }
-                // Said by the page after the person left it: kept for it.
-                if a == nil, self.root.middle !== self.files { self.keep(s, for: self.files); return }
-                self.toast(s, action: a)
+                // With an Undo (Archived): its line at the page's head for its minute; else said by the button pressed.
+                if let a { self.undoable(s, undo: a, at: self.files) } else { self.said(s) }
             })
         // The Desk's page view: what it opens that is not a page under the sidebar leaves the Desk, with Back to the Desk.
         deskFiles.host = FilePage.Host(
@@ -245,7 +255,10 @@ final class Board: NSObject {
             openIdea: { [weak self] id in self?.fromDesk { $0.openIdea(id) } },
             openBrief: { [weak self] pid, at in self?.fromDesk { $0.openBrief(pid); $0.brief.focus(at) } },
             lastProject: { [weak self] in self?.lastProject },
-            toast: { [weak self] s, a in self?.toast(s, action: a) })
+            toast: { [weak self] s, a in
+                guard let self else { return }
+                if let a { self.undoable(s, undo: a, at: self.deskFiles) } else { self.said(s) }
+            })
         // Mac notifications the hub sends this app (Notifier.swift): posted, and macOS's answer sent back.
         hub.onNotify = { [weak self] j in
             guard let self, let q = Notifier.request(j) else { return }
@@ -295,7 +308,7 @@ final class Board: NSObject {
         // Writing from the native app (the hub's browser board's): a changed plan, a brief written, a note, a project from an idea.
         plan.openNewPlan = { [weak self] pid in self?.openNewPlan(pid) }
         newProject.onBrief = { [weak self] pid in self?.back(); self?.openBrief(pid) }
-        brief.toast = toaster(brief)
+        brief.toast = { [weak self] s in self?.said(s) }
         idea.promote = { [weak self] id, name, pitch in self?.openPromote(id, name: name, pitch: pitch) }
         projectPage.onWriteBrief = { [weak self] p in self?.openWriteBrief(p.id) }
         plan.showSession = { [weak self] pid in
@@ -360,7 +373,6 @@ final class Board: NSObject {
         timer?.invalidate(); decTimer?.invalidate()
         for m in monitors { NSEvent.removeMonitor(m) }
         monitors = []
-        toastView.clear()
         if phoneCard.isOpen { phoneCard.close() }
         outside.stop()
         hub.stop()
@@ -378,8 +390,8 @@ final class Board: NSObject {
         sidebar.onPin = { [weak self] k in self?.togglePin(k) }
         sidebar.onNew = { [weak self] in self?.topLevel { $0.openStart(nil) } }
         sidebar.onNav = { [weak self] key, name in self?.note("row click \(key): \(name)"); self?.topLevel { $0.openPage(key, name) } }
-        // A shell gone, one that could not open (TERM-070): a toast.
-        ws.say = { [weak self] s in self?.toast(s) }
+        // A shell gone, one that could not open (TERM-070): the band at the sheet's head.
+        ws.say = { [weak self] s in self?.failed(s) }
         sidebar.onResize = { [weak self] w in
             guard let self else { return }
             self.sideWidth = w
@@ -406,7 +418,7 @@ final class Board: NSObject {
             openPage: { [weak self] k, n in self?.openPage(k, n) },
             inputs: { [weak self] pane in self?.inputsOf(pane) },
             setup: { [weak self] a in self?.setupOf(a) },
-            toast: { [weak self] s in self?.toast(s) },
+            toast: { [weak self] s in self?.said(s) },
             answered: { [weak self] in
                 guard let self else { return }
                 self.markUsed("needs")
@@ -432,7 +444,7 @@ final class Board: NSObject {
             self.render(force: true)
             if case .page(let k, let n) = self.front, k.hasPrefix("files:") { self.filesGrid.redraw(name: n) }
         }
-        worktrees.toast = { [weak self] s in self?.toast(s) }
+        worktrees.toast = { [weak self] s in self?.said(s) }
         worktrees.openReview = { [weak self] k in self?.openReview(k) }
         worktrees.openGrid = { [weak self] pid in self?.openFilesGrid(pid) }
         panel.host?.extras = { [weak self] p, s, card, sec in
@@ -444,7 +456,7 @@ final class Board: NSObject {
         }
         review.hub = hub
         review.cards = worktrees
-        review.toast = toaster(review)
+        review.toast = { [weak self] s in self?.said(s) }
         review.back = { [weak self] in self?.back() }
         filesGrid.hub = hub
         filesGrid.cards = worktrees
@@ -486,7 +498,7 @@ final class Board: NSObject {
         }
         panel.host?.moving = { [weak self] sid in self?.outside.moving.contains(sid) ?? false }
         outside.onOpen = { [weak self] p, s in
-            self?.hub.post("/api/open", ["projectId": p.id, "surfaceId": s.surfaceId]) { code, j in if code != 200 { self?.toast(j["error"] as? String ?? "\(code)") } }
+            self?.hub.post("/api/open", ["projectId": p.id, "surfaceId": s.surfaceId]) { code, j in if code != 200 { self?.failed(j["error"] as? String ?? "\(code)", at: self?.outside) } }
         }
         outside.onMove = { [weak self] p, s in self?.move(p, s, keep: "ravenry") }
         outside.makeTerm = { [weak self] in self?.machineTermView() }
@@ -567,7 +579,7 @@ final class Board: NSObject {
             restartSaid.insert(id)
             let first = rows.compactMap { $0["pane"] as? String }.first { restartTabs.contains($0) }
             if front == .start, let p = first, let tb = ws.tab(showing: p) { front = .tab; hideMiddle(); ws.showAgain(tb) }
-            if let m = c["toast"] as? String { toast(m, icon: "check-c") }
+            if let m = c["toast"] as? String { fromElsewhere(m, key: "restart:\(id)", mark: "ok") }
             log.append("restart \(id): all back")
             render()
         }
@@ -581,7 +593,7 @@ final class Board: NSObject {
         hub.post("/api/restart/resume", body) { [weak self] code, j in
             guard let self else { return }
             self.log.append("restart: resume \(sid ?? "all"): \(code)")
-            if code != 200 { self.toast(j["error"] as? String ?? t("restart.failed")) }
+            if code != 200 { self.failed(j["error"] as? String ?? t("restart.failed"), at: self.start, retry: { [weak self] in self?.restartResume(sid) }) }
         }
     }
 
@@ -590,7 +602,7 @@ final class Board: NSObject {
         hub.post("/api/restart/dismiss", [:]) { [weak self] code, j in
             guard let self else { return }
             self.log.append("restart: dismiss: \(code)")
-            if code != 200 { self.toast(j["error"] as? String ?? "") }
+            if code != 200 { self.failed(j["error"] as? String ?? t("page.didNotWork"), at: self.start, retry: { [weak self] in self?.restartDismiss() }) }
         }
     }
 
@@ -668,16 +680,17 @@ final class Board: NSObject {
         let newYou = you.subtracting(lastYou)
         if you != lastYou || open != lastOpen { log.append("state you: \(you.sorted().joined(separator: ","))") }
         lastOpen = open; lastYou = you
-        // A question's toast stays until it is answered (SESS-019): it goes once its session needs
+        // A question's line in Updates is new until it is answered (SESS-019): it is over once its session needs
         // the person no more, or its tab's pane holds no open checkpoint.
         let openPanes = Set(st.checkpoints.filter { ["open", "running"].contains($0["state"] as? String ?? "") }.compactMap { $0["pane"] as? String })
-        for i in toastView.items where i.key.hasPrefix("needs:") {
-            let k = String(i.key.dropFirst(6))
+        for l in notices.lines where !l.resolved && l.key?.hasPrefix("needs:") == true {
+            let k = String((l.key ?? "").dropFirst(6))
             if k.hasPrefix("tab:") {
                 let tb = ws.tabs.first { $0.id == String(k.dropFirst(4)) }
-                if tb == nil || !openPanes.contains(where: { tb?.has($0) == true }) { toastView.drop(i) }
-            } else if !you.contains(k) { toastView.drop(i) }
+                if tb == nil || !openPanes.contains(where: { tb?.has($0) == true }) { notices.resolve(key: l.key ?? "") }
+            } else if !you.contains(k) { notices.resolve(key: l.key ?? "") }
         }
+        followElsewhere(st, first: first)
         if !newYou.isEmpty || !newCps.isEmpty { log.append("state: new \((newCps.sorted() + newYou.sorted()).joined(separator: ","))\(first ? " (first)" : "")") }
         if !first {
             var arrived: [String] = []
@@ -693,7 +706,7 @@ final class Board: NSObject {
             // A session of the restart card, while the card is on screen: the card says it (SESS-053).
             arrived = arrived.filter { k in
                 guard let sid = keySids[k], restartQuiet.contains(sid) else { return true }
-                log.append("arrived \(k): on the restart card, no toast")
+                log.append("arrived \(k): on the restart card, not in Updates")
                 return false
             }
             if let k = arrived.last { arrive(k, st) }
@@ -769,8 +782,8 @@ final class Board: NSObject {
             let w = cp["words"] as? [String: Any] ?? [:]
             let what = InlineMd.plain(((w["head"] as? String) ?? (cp["title"] as? String) ?? "").replacingOccurrences(of: "\n", with: " "))
             let said = what.isEmpty ? "." : ": " + (what.count > 70 ? String(what.prefix(69)) + "..." : what)
-            log.append("arrived tab:\(tb.id): a toast")
-            toast("\(ws.label(pane).name) needs you\(said)", actions: [("Show", { [weak self] in self?.showPane(pane) })], key: "needs:tab:\(tb.id)", seconds: .infinity)
+            log.append("arrived tab:\(tb.id): in Updates")
+            fromElsewhere("\(ws.label(pane).name) needs you\(said)", acts: [(t("dec.show"), { [weak self] in self?.showPane(pane) })], key: "needs:tab:\(tb.id)", mark: "you")
             return
         }
         log.append("checkpoint \(id): no session or tab holds it, its card on its own")
@@ -791,8 +804,8 @@ final class Board: NSObject {
             ?? InlineMd.plain(((w["question"] as? String) ?? (w["headline"] as? String) ?? (w["line"] as? String) ?? "").replacingOccurrences(of: "\n", with: " "))
         let said = what.isEmpty ? "." : ": " + (what.count > 70 ? String(what.prefix(69)) + "..." : what)
         let proj = title != f.project.name ? " in \(f.project.name)" : ""
-        log.append("arrived \(key): a toast")
-        toast("\(title)\(proj) needs you\(said)", actions: [("Show", { [weak self] in self?.pickSession(key, why: "notification") })], key: "needs:\(key)", seconds: .infinity)
+        log.append("arrived \(key): in Updates")
+        needsYou(key, "\(title)\(proj) needs you\(said)")
     }
 
     var wide: Bool { root.bounds.width >= Board.foldWidth }
@@ -839,12 +852,11 @@ final class Board: NSObject {
         defer { if ws.options.bench != nil { resizeMs.append((CACurrentMediaTime() - t0) * 1000) } }
         if wide && overlay { overlay = false }
         // While the person drags the window's edge only the layout follows
-        // each step (RootView.place, the panel's mode with it) and the
-        // toast keeps its place; the rest of the board when the panel
-        // comes or goes, and once the drag ends (resizeEnded).
+        // each step (RootView.place, the panel's mode with it); the rest of
+        // the board when the panel comes or goes, and once the drag ends
+        // (resizeEnded).
         if ws.window.liveResizing && root.panelMode == renderedPanelMode {
             renderAfterResize = true
-            toastView.place(in: root)
             if phoneCard.isOpen { phoneCard.place() }
             return
         }
@@ -1225,18 +1237,18 @@ final class Board: NSObject {
         if c.key == "phone" { back(); openPhone(); return }
         if c.key == "film" {
             // The terminal that printed last, its filmstrip open (Filmstrip.swift).
-            guard let tb = ws.tabs.max(by: { (ws.paneInfo($0.host)?.lastOutput ?? "") < (ws.paneInfo($1.host)?.lastOutput ?? "") }) else { toast(t("learn.filmNeeds")); return }
+            guard let tb = ws.tabs.max(by: { (ws.paneInfo($0.host)?.lastOutput ?? "") < (ws.paneInfo($1.host)?.lastOutput ?? "") }) else { failed(t("learn.filmNeeds"), at: learn); return }
             front = .tab; hideMiddle(); ws.showAgain(tb)
             markUsed("film")
             ws.openFilm(tb.focusedPane)
             render()
             return
         }
-        guard hub.reachable, !hub.testDown else { toast(t("learn.noBoard")); return }
+        guard hub.reachable, !hub.testDown else { failed(t("learn.noBoard"), at: learn, retry: { [weak self] in self?.tryIt(c) }); return }
         hub.get("/api/setup/start") { [weak self] code, j in
             guard let self else { return }
             // The assistant new sessions start with and the last folder used (LearnPage.tryChoice).
-            guard let ch = LearnPage.tryChoice(start: j, state: self.hub.state, lastProject: self.lastProject) else { self.toast(t("learn.noAssistant")); return }
+            guard let ch = LearnPage.tryChoice(start: j, state: self.hub.state, lastProject: self.lastProject) else { self.failed(t("learn.noAssistant"), at: self.learn); return }
             let kind = ch.kind, folder = ch.folder
             let lp = self.lastProject.flatMap { self.hub.state?.project($0) }
             let g = self.ws.focusedView.map { ($0.screen.cols, $0.screen.rows) } ?? (100, 30)
@@ -1247,7 +1259,7 @@ final class Board: NSObject {
                 if code != 200 {
                     // The hub's words may already say it could not start.
                     let why = r["error"] as? String ?? "\(code)"
-                    self.toast(why.hasPrefix("Could not start") ? why : t("learn.failed", ["why": why])); return
+                    self.failed(why.hasPrefix("Could not start") ? why : t("learn.failed", ["why": why]), at: self.learn, retry: { [weak self] in self?.tryIt(c) }); return
                 }
                 let pane = (r["pane"] as? [String: Any])?["id"] as? String
                 if let p = pane, let tb = self.ws.tab(showing: p) { self.front = .tab; self.hideMiddle(); self.ws.showAgain(tb); self.render() }
@@ -1259,7 +1271,7 @@ final class Board: NSObject {
 
     /// The card's message in the new session's input once its screen has been still 1.5 s (not sent), else on the clipboard.
     private func readyMessage(_ pane: String, _ text: String, since: Date = Date(), last: String = "", still: Date = Date()) {
-        if Date().timeIntervalSince(since) > 40 { Outside.copy(text); toast(t("learn.onClipboard")); return }
+        if Date().timeIntervalSince(since) > 40 { Outside.copy(text); said(t("learn.onClipboard"), word: t("notice.copied")); return }
         let v = ws.boxes[pane]?.term
         let now = v.map { $0.screen.text().trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
         if !now.isEmpty, now == last, Date().timeIntervalSince(still) >= 1.5, let v {
@@ -1303,26 +1315,49 @@ final class Board: NSObject {
         let quote = d["quote"] as? String ?? ""
         // Saved close together, one notice (the hub's `group`, server/push.mjs
         // groupDecision): "Saved 3 decisions, the latest on the sails.", one
-        // toast that the next one updates, whose Undo takes them all back.
+        // line that the next one updates, whose Undo takes them all back.
         let group = j["group"] as? [String: Any]
         let ids = (group?["ids"] as? [String]) ?? [id]
         let many = ids.count > 1
         let text = many ? (group?["words"] as? String ?? t("dec.savedMany", ["n": "\(ids.count)"]))
             : replaced ? (scope.map { t("dec.replacedScope", ["scope": $0]) } ?? t("dec.replacedToast"))
             : (scope.map { t("dec.savedScope", ["scope": $0]) } ?? t("dec.savedQuote", ["quote": Self.short(quote, 48)]))
-        var acts: [(String, () -> Void)] = []
-        if let u = When.date(group?["undo_until"] as? String ?? d["undo_until"] as? String ?? j["undo_until"] as? String), u > When.now() {
-            acts.append((t("dec.undo"), { [weak self] in
-                self?.hub.post("/api/decisions/undo", many ? ["ids": ids] : ["id": id]) { code, r in
-                    self?.toast(code == 200 ? (many ? t("dec.undoneMany", ["n": "\(ids.count)"]) : t("dec.undone")) : r["error"] as? String ?? t("dec.undoOver"))
-                    self?.readDecisions()
-                    if case .page("decisions", _) = self?.front { self?.decisions.load() }
+        let until = When.date(group?["undo_until"] as? String ?? d["undo_until"] as? String ?? j["undo_until"] as? String)
+        let live = until.map { $0 > When.now() } ?? false
+        // The answered card it follows (a call answered on this Desk in the last 10 minutes, of its session, else of its
+        // project): its Undo on that card's answered line (the picture A). Else a line in Updates with Undo and Show.
+        let rec = d["recorded_by"] as? [String: Any]
+        let card = notices.answeredFor(project: d["project"] as? String, session: rec?["session"] as? String)
+        let line = card != nil
+            ? notices.add(.undo, text, detail: t("activity.byYou"), key: "decision", mark: "ok", undoUntil: until, seen: true)
+            : notices.add(.elsewhere, text, key: "decision", mark: "ok", undoUntil: until, seen: false)
+        log.append("notice \(text)\(card.map { " (on the answered card \($0))" } ?? "")")
+        let undo: () -> Void = { [weak self, weak line] in
+            self?.hub.post("/api/decisions/undo", many ? ["ids": ids] : ["id": id]) { code, r in
+                guard let self else { return }
+                if code == 200 {
+                    let words = many ? t("dec.undoneMany", ["n": "\(ids.count)"]) : t("dec.undone")
+                    self.log.append("notice \(words)")
+                    if let c = card { self.notices.decisionUndone(c) }
+                    if let l = line { self.notices.undone(l, words: t("activity.undoneAt", ["time": Board.hm(When.now())])) }
+                } else {
+                    let e = r["error"] as? String ?? t("dec.undoOver")
+                    if let c = card { self.notices.fail("answered:\(c)", head: "", text: e) } else { self.failed(e) }
                 }
-            }))
+                self.readDecisions()
+                if case .page("decisions", _) = self.front { self.decisions.load() }
+            }
         }
-        acts.append((t("dec.show"), { [weak self] in self?.openDecisions(lit: id) }))
-        // A newer one replaces it; with Undo it stays the undo's minute.
-        toast(text, actions: acts, key: "decision", seconds: acts.count > 1 ? 60 : nil)
+        let show: () -> Void = { [weak self] in self?.openDecisions(lit: id) }
+        line.acts = (live ? [Notices.Act(title: t("notice.undo"), run: undo)] : []) + [Notices.Act(title: t("dec.show"), run: show)]
+        if let c = card { notices.setDecision(c, .init(ids: ids, scope: scope, quote: quote, until: live ? until : nil, undoneAt: nil, undo: live ? undo : nil, show: show)) }
+    }
+
+    /// "13:52": a time of day.
+    static func hm(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f.string(from: d)
     }
 
     /// The quote cut at a word near `n` characters (decisions.ts short()).
@@ -1506,7 +1541,7 @@ final class Board: NSObject {
             ws.window.makeFirstResponder(v.acceptsFirstResponder ? v : nil)
         }
         root.place()
-        showKept(for: v)
+        placeBand()
     }
 
     /// A tab's terminal in front: the back stack starts again from it.
@@ -1675,7 +1710,7 @@ final class Board: NSObject {
             guard let self else { return }
             self.outside.moving.remove(sid)
             self.note(Board.moved(sid, code, j))
-            if code != 200 || !(j["ok"] as? Bool ?? false) { self.toast(t("move.notDone", ["why": j["error"] as? String ?? "the board answered \(code)"])) }
+            if code != 200 || !(j["ok"] as? Bool ?? false) { self.failed(t("move.notDone", ["why": j["error"] as? String ?? "the board answered \(code)"]), at: self.outside, retry: { [weak self] in self?.move(p, s, keep: keep, now: now) }) }
             else { self.showStarted(p, j, why: "move") }
             if let old { self.ws.release(old) }
             self.render(force: true)
@@ -1746,7 +1781,7 @@ final class Board: NSObject {
         let g = start.grid()
         hub.post("/api/sessions/resume", ["projectId": p.id, "sessionId": target.sessionId, "cols": g.cols, "rows": g.rows]) { [weak self] code, j in
             guard let self else { return }
-            if code != 200 { self.toast(j["error"] as? String ?? t("link.notOpened")); return }
+            if code != 200 { self.failed(j["error"] as? String ?? t("link.notOpened")); return }
             self.showStarted(p, j, why: "continue")
         }
     }
@@ -1761,7 +1796,7 @@ final class Board: NSObject {
             self.note(Board.moved(sid, code, j))
             self.projectPage.busy = false
             if code != 200 { self.projectPage.error = j["error"] as? String ?? "It could not be moved."; self.projectPage.draw(p); return }
-            if j["waiting"] as? Bool ?? false { self.toast("It moves here once Claude finishes its turn in \(j["name"] as? String ?? "the other terminal")."); return }
+            if j["waiting"] as? Bool ?? false { self.said("It moves here once Claude finishes its turn in \(j["name"] as? String ?? "the other terminal").", word: t("notice.done")); return }
             self.showStarted(p, j, why: "move")
         }
     }
@@ -1870,7 +1905,7 @@ final class Board: NSObject {
             if outsideEnded != k {
                 outsideEnded = k
                 outside.ended()
-                toast(t("else.ended"))
+                fromElsewhere(t("else.ended"), key: "ended:\(k)", mark: "tx3")
             }
         }
         if case .session(let k) = front, let f = st?.find(k) { outside.show(f.project, f.session, why: f.session.pane != nil ? "it runs in the board's ravenryd" : nil) }
@@ -1896,7 +1931,7 @@ final class Board: NSObject {
         // The foot: the Machines mark's dot (the hub's cards less what the page folded), and the marks lit.
         sidebar.machinesDot = machines.attention(in: st)
         // MACH-008: an older or unreachable ravenryd said once, with Update it (none while Machines is in front).
-        for said in machinesSaid.newly(in: st?.raw["machines"] as? [[String: Any]]) where page != "side.machines" { toast(said, action: (t("mach.updateIt"), { [weak self] in self?.openMachines() })) }
+        for said in machinesSaid.newly(in: st?.raw["machines"] as? [[String: Any]]) where page != "side.machines" { fromElsewhere(said, acts: [(t("mach.updateIt"), { [weak self] in self?.openMachines() })], key: "machine:\(said)", mark: "tx3") }
         var on = Set<String>()
         if phoneCard.isOpen { on.insert("side.phone") }
         if case .page(let k, _) = front, k == "side.learn" || k == "side.machines" { on.insert(k) }
@@ -1927,8 +1962,7 @@ final class Board: NSObject {
         let strip = leaseStrip()
         if strip?.text != root.strip?.text || (strip == nil) != (root.strip == nil) { root.strip = strip }
         root.place()
-        toastsFollow()
-        toastView.place(in: root)
+        placeBand()
         // Learn's "An agent's own pane" ticks once one is a tab here (app.ts addAgentPaneTab).
         if learn.used["panes"] != true, !panesTicked, ws.tabs.contains(where: { t in ws.panes(of: t).contains { ws.paneInfo($0)?.creator?["kind"] as? String == "agent" } }) {
             panesTicked = true
@@ -2060,299 +2094,11 @@ final class Board: NSObject {
         return true
     }
 
-    // MARK: toasts
+    // MARK: notices (BoardNotices.swift, Notices.swift)
 
-    /// The toast's button (Undo, Show), for the self-test.
-    var toastButton: RButton? { toastView.button }
-    /// Every button of the toast (Undo and Show), for the self-test.
-    var toastButtons: [RButton] { toastView.buttons }
-
-    func toast(_ text: String, action: (String, () -> Void)? = nil, icon: String? = nil) {
-        toast(text, actions: action.map { [$0] } ?? [], icon: icon)
-    }
-    /// A toast, said on the view in front. `key` names what it is about (a
-    /// newer one with the same key replaces it); `seconds` with actions: at
-    /// least 12 (infinity: until pressed). `icon`: a shared icon before the words, in --ok ("check-c": all back).
-    func toast(_ text: String, actions: [(String, () -> Void)], key: String? = nil, seconds: Double? = nil, icon: String? = nil) {
-        guard !closed else { return }
-        log.append("toast \(text)")
-        toastView.show(text, actions: actions, key: key, seconds: seconds, icon: icon, at: viewKey, in: root)
-    }
-
-    /// The toasts on screen now, oldest first, for the self-test.
-    var toastTexts: [String] { toastView.items.map(\.text) }
-    /// The toasts' stack itself, for the self-test.
-    var toastStack: ToastView { toastView }
-
-    /// The view in front as one key: a toast belongs to the view it was said on.
-    private var viewKey: String {
+    /// The view in front as one key.
+    var viewKey: String {
         if case .tab = front { return "tab:\(ws.active?.id ?? "")" }
         return "\(front)"
     }
-    private var lastViewKey = ""
-    /// What a page said after the person left it, kept for when they come back (with OK).
-    private var kept: [ObjectIdentifier: [String]] = [:]
-
-    /// A page's toast: said when the page is in front, else kept for it.
-    private func toaster(_ v: NSView) -> (String) -> Void {
-        { [weak self, weak v] s in
-            guard let self, let v else { return }
-            if self.root.middle !== v || v.isHidden { self.keep(s, for: v) } else { self.toast(s) }
-        }
-    }
-    private func keep(_ s: String, for v: NSView) {
-        var l = kept[ObjectIdentifier(v)] ?? []
-        if !l.contains(s) { l.append(s) }
-        kept[ObjectIdentifier(v)] = l
-        log.append("toast kept for later: \(s)")
-    }
-    private func showKept(for v: NSView) {
-        guard let l = kept.removeValue(forKey: ObjectIdentifier(v)), !l.isEmpty else { return }
-        toast(l.joined(separator: " "), actions: [(t("toast.ok"), {})], key: "kept")
-    }
-
-    /// The view in front changed: plain toasts said elsewhere go, and the
-    /// question of the session now in front (the person is looking at it).
-    private func toastsFollow() {
-        let k = viewKey
-        if k != lastViewKey {
-            lastViewKey = k
-            toastView.dropSaidElsewhere(k)
-        }
-        if let fk = frontKey { toastView.drop(key: "needs:\(fk)") }
-    }
 }
-
-/// The toasts at the top right of the terminal, under its pane's head (app.ts
-/// showToast, app.css .toast; at the window's bottom they covered the input
-/// line, 2026-11-26, "on mac the notifications cover the typing area"):
-/// up to three, the newest last. A plain one goes after 5 s and
-/// when the person moves to another view; one with an action (Show, Undo)
-/// stays at least 12 s (Undo a minute), with an x. The pointer over them
-/// pauses their time, and they get 2 s more once it leaves (2026-11-07,
-/// "Didnt have time to click it"). A newer one with the same key (a
-/// session's question, the decisions) replaces the older.
-final class ToastView: Flipped {
-    final class Item: Box {
-        let key: String
-        let text: String
-        let plain: Bool
-        /// The view it was said on (Board.viewKey).
-        let at: String
-        let seconds: Double
-        var left: Double
-        var since = Date()
-        var timer: Timer?
-        var buttons: [RButton] = []
-        /// Its words and its row; the row's width besides the words; the words' width now.
-        var words: NSTextField?
-        var row: NSStackView?
-        var besides: CGFloat = 0
-        var wordsMax: CGFloat = 520
-        init(key: String, text: String, plain: Bool, at: String, seconds: Double) {
-            self.key = key; self.text = text; self.plain = plain; self.at = at; self.seconds = seconds; left = seconds
-            super.init(fill: "card2", radius: 9)
-        }
-        required init?(coder: NSCoder) { fatalError() }
-        /// Its words wrapped to fit `width` (520 pt at most, a narrow window less).
-        func fit(_ width: CGFloat) {
-            guard let l = words, let st = row else { return }
-            let m = min(520, max(120, (width - besides).rounded(.down)))
-            if m == wordsMax { return }
-            wordsMax = m
-            l.preferredMaxLayoutWidth = m
-            st.frame.size = st.fittingSize
-            frame.size = st.fittingSize
-        }
-        override func updateLayer() {
-            super.updateLayer()
-            // box-shadow: 0 10px 30px rgba(0,0,0,.35)
-            guard let l = layer else { return }
-            l.shadowColor = NSColor.black.cgColor
-            l.shadowOpacity = 0.35
-            l.shadowRadius = 15
-            l.shadowOffset = CGSize(width: 0, height: -10)
-            l.masksToBounds = false
-        }
-    }
-
-    private(set) var items: [Item] = []
-    private var hovering = false
-    /// The newest toast's words.
-    var text: String { items.last?.text ?? "" }
-    /// The buttons of the newest toast that has any (Undo, Show), for the self-test.
-    var buttons: [RButton] { items.last { !$0.buttons.isEmpty }?.buttons ?? [] }
-    var button: RButton? { buttons.first }
-
-    init() {
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.masksToBounds = false
-        isHidden = true
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    func show(_ s: String, actions: [(String, () -> Void)], key: String?, seconds: Double?, icon: String? = nil, at: String, in root: NSView) {
-        let plain = actions.isEmpty
-        let k = key ?? (plain ? "plain" : "say:\(s)")
-        for i in items where i.key == k { drop(i) }
-        let secs = plain ? (seconds ?? 5) : max(seconds ?? 12, 12)
-        let item = Item(key: k, text: s, plain: plain, at: at, seconds: secs)
-        let l = label(s, Fonts.pt(12.5), "tx", lines: 2)
-        l.preferredMaxLayoutWidth = 520
-        var parts: [NSView] = icon.map { [Icon($0, "ok", size: 14), l] } ?? [l]
-        item.buttons = actions.map { name, run in RButton(name, .link) { [weak self, weak item] in if let item { self?.drop(item) }; run() } }
-        parts += item.buttons as [NSView]
-        // An x on a toast with an action only (a plain one goes by itself).
-        if !plain {
-            let x = RButton(t("toast.dismiss"), .icon, small: true, icon: "close")
-            x.removeConstraints(x.constraints.filter { $0.firstAttribute == .width || $0.firstAttribute == .height })
-            x.widthAnchor.constraint(equalToConstant: 20).isActive = true
-            x.heightAnchor.constraint(equalToConstant: 20).isActive = true
-            x.run = { [weak self, weak item] in if let item { self?.drop(item) } }
-            parts.append(x)
-        }
-        let st = hstack(parts, spacing: 12, insets: NSEdgeInsets(top: 9, left: 14, bottom: 9, right: 14))
-        item.addSubview(st)
-        st.frame.size = st.fittingSize
-        item.frame.size = st.fittingSize
-        item.words = l
-        item.row = st
-        item.besides = st.fittingSize.width - l.fittingSize.width
-        item.setAccessibilityElement(true)
-        item.setAccessibilityRole(.group)
-        item.setAccessibilityLabel(s)
-        items.append(item)
-        addSubview(item)
-        // At most three at once: the oldest goes.
-        while items.count > 3 { drop(items[0]) }
-        if superview !== root { root.addSubview(self, positioned: .above, relativeTo: nil) }
-        isHidden = false
-        place(in: root)
-        run(item)
-        NSAccessibility.post(element: item, notification: .announcementRequested, userInfo: [.announcement: s, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
-    }
-
-    private func run(_ i: Item) {
-        guard i.seconds.isFinite, !hovering, i.timer == nil else { return }
-        i.since = Date()
-        i.timer = Timer.scheduledTimer(withTimeInterval: i.left, repeats: false) { [weak self, weak i] _ in if let i { self?.drop(i) } }
-    }
-    private func pause(_ i: Item) {
-        guard let tm = i.timer else { return }
-        tm.invalidate()
-        i.timer = nil
-        i.left = max(0, i.left - Date().timeIntervalSince(i.since))
-    }
-
-    func drop(_ i: Item) {
-        i.timer?.invalidate()
-        i.timer = nil
-        items.removeAll { $0 === i }
-        i.removeFromSuperview()
-        if items.isEmpty { isHidden = true; hovering = false } else if let r = superview { place(in: r) }
-    }
-    func drop(key: String) { for i in items where i.key == key { drop(i) } }
-    /// Plain toasts and kept ones said on another view than `here`.
-    func dropSaidElsewhere(_ here: String) { for i in items where (i.plain || i.key == "kept") && i.at != here { drop(i) } }
-    func clear() { for i in items { drop(i) } }
-
-    /// The stack at the top right of the terminal: under the head of the
-    /// pane at the stage's top right (Design.headHeight + 10), 14 pt in from
-    /// its right edge, each toast right-aligned, the newest last; a page in
-    /// front, the top right of the page. Its words wrap to the room there
-    /// is, and it never reaches that pane's last six rows (the prompt and the
-    /// input line), its cursor's line (a shell's prompt at the top) with the
-    /// rows drawn under it (a session's status lines, its frame short of the
-    /// bottom: TerminalView.promptRows) nor the
-    /// phone card: the older toasts that do not fit wait hidden, the newest
-    /// always shows.
-    func place(in root: NSView) {
-        guard superview === root, !isHidden else { return }
-        root.addSubview(self, positioned: .above, relativeTo: nil)
-        let area = ToastView.area(in: root)
-        for i in items { i.fit(area.width) }
-        var shown: [Item] = []
-        var used: CGFloat = 0
-        for i in items.reversed() {
-            let add = i.frame.height + (shown.isEmpty ? 0 : 8)
-            if !shown.isEmpty && used + add > area.height { break }
-            shown.insert(i, at: 0)
-            used += add
-        }
-        for i in items { i.isHidden = !shown.contains { $0 === i } }
-        let w = shown.map(\.frame.width).max() ?? 0
-        var y: CGFloat = 0
-        for i in shown {
-            i.setFrameOrigin(NSPoint(x: w - i.frame.width, y: y))
-            y += i.frame.height + 8
-        }
-        frame = NSRect(x: area.maxX - w, y: area.minY, width: w, height: max(0, y - 8))
-    }
-
-    /// Where the stack may lie, in the root's points: see place(in:).
-    static func area(in root: NSView) -> NSRect {
-        guard let rv = root as? RootView else { return root.bounds.insetBy(dx: 14, dy: 12) }
-        var r = root.bounds, top = r.minY + 12, bottom = r.maxY - 12
-        if let mv = rv.middle, mv.superview != nil, !mv.isHiddenOrHasHiddenAncestor {
-            r = mv.convert(mv.bounds, to: root)
-            top = r.minY + (rv.wideMiddle ? Design.stripHeight : 0) + 12
-            bottom = r.maxY - 12
-        } else if let stage = rv.stage {
-            r = stage.convert(stage.bounds, to: root)
-            top = r.minY + 12
-            bottom = r.maxY - 12
-            // The pane at the stage's top right: the rightmost of the top row.
-            let shown = (rv.workspace?.boxes.values.map { $0 } ?? []).filter { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }
-                .map { ($0, $0.convert($0.bounds, to: root)) }
-            if let first = shown.min(by: { ($0.1.minY.rounded(), -$0.1.maxX) < ($1.1.minY.rounded(), -$1.1.maxX) }) {
-                let (b, pr) = first
-                r = pr
-                top = pr.minY + (b.showsHead ? Design.headHeight : 0) + 10
-                bottom = (ToastView.typing(b, in: root)?.minY ?? pr.maxY) - 8
-                // The line being typed higher up (a shell's prompt at the top, a session's frame short
-                // of the bottom, its status lines under it, 2026-11-30): the larger side of it.
-                let cur = b.term.convert(b.term.promptRows, to: root)
-                let lo = cur.minY - 8, hi = cur.maxY + 8
-                if hi > top && lo < bottom {
-                    if lo - top >= bottom - hi { bottom = lo } else { top = hi }
-                }
-            }
-        }
-        var left = r.minX + 14
-        let right = r.maxX - 14
-        // The phone card beside it: narrower words, else above the card.
-        for v in root.subviews where v is PhoneCard && !v.isHidden {
-            let c = v.frame
-            guard c.minY < bottom, c.maxY > top, c.maxX > left else { continue }
-            if right - (c.maxX + 8) >= 240 { left = c.maxX + 8 } else { bottom = min(bottom, c.minY - 8) }
-        }
-        return NSRect(x: left, y: top, width: max(0, right - left), height: max(0, bottom - top))
-    }
-
-    /// A pane's last six rows, where the prompt and the input line are, in the root's points.
-    static func typing(_ b: PaneBox, in root: NSView) -> NSRect? {
-        let t = b.term, rd = t.renderer
-        guard t.window != nil else { return nil }
-        let cell = rd.fonts.cellHeight / rd.fonts.scale
-        let rows = rd.grid(for: t.bounds.size).rows
-        let tr = t.convert(t.bounds, to: root)
-        let y = tr.minY + rd.padding + CGFloat(max(0, rows - 6)) * cell
-        return NSRect(x: tr.minX, y: y, width: tr.width, height: tr.maxY - y)
-    }
-
-    // The pointer over the toasts pauses them; once it leaves, at least 2 s more.
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-    }
-    override func mouseEntered(with e: NSEvent) { hover(true) }
-    override func mouseExited(with e: NSEvent) { hover(false) }
-    /// The pointer came over the toasts or left them (the self-test calls it too).
-    func hover(_ on: Bool) {
-        hovering = on
-        if on { items.forEach(pause) } else { for i in items { i.left = max(i.left, 2); run(i) } }
-    }
-}
-

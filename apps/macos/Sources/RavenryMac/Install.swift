@@ -217,7 +217,7 @@ extension AppInstall {
         failedUpdate = !stopped && r["updating"] as? Bool == true && r["service"] as? String == "failed"
         guard stopped else { return }
         let text = t("update.stopped", ["version": r["version"] as? String ?? version ?? "", "why": r["why"] as? String ?? t("update.noAnswer")])
-        Board.lastFront?.toast(text, actions: [(t("update.tryAgain"), { [weak self] in self?.setUpHub(retry: true) })], key: "update-stopped", seconds: .infinity)
+        Board.lastFront?.fromElsewhere(text, acts: [(t("update.tryAgain"), { [weak self] in Notices.shared.resolve(key: "update-stopped"); self?.setUpHub(retry: true) })], key: "update-stopped", mark: "bad")
     }
 }
 

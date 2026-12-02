@@ -307,7 +307,6 @@ extension SelfTestBoard {
     func homeAllViews(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap { homeAllViews($0) } }
 
     func homeShot(_ name: String) {
-        board.toastStack.clear()
         window.contentView?.layoutSubtreeIfNeeded()
         settle(0.4)
         picture(name)

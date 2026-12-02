@@ -686,6 +686,9 @@ final class DeskView: Box {
     private(set) var page: String?
     /// The page file's view shown under the sidebar (the board's page view for the Desk).
     private(set) var pageView: NSView?
+    /// A notice's line at the head of what the Desk shows (DeskNotices.swift): an error with no row of its own, the
+    /// undo of what its page did.
+    var headBand: NSView?
     /// The project page's data (DeskProject.swift, GET /api/project/page): its project, the page, its signature; when
     /// it was asked last; Done showing every piece of work accepted.
     var projectPageData: (project: String, page: [String: Any], sig: String)?
@@ -815,7 +818,12 @@ final class DeskView: Box {
         main.isHidden = talkShown || filed; traceBar.isHidden = talkShown || traceA != nil || page != nil; talkPage.isHidden = !talkShown
         if talkShown { talkPage.frame = NSRect(x: DeskView.navX, y: DeskView.barH, width: max(10, W - DeskView.navX), height: max(10, H - DeskView.barH)) }
         // A page file under the sidebar: from the sidebar's edge to the window's.
-        if let pv = pageView { let x = cols.nav ? DeskView.sideW : 0; pv.frame = NSRect(x: x, y: DeskView.barH, width: max(10, W - x), height: max(10, H - DeskView.barH)) }
+        if let pv = pageView {
+            let x = cols.nav ? DeskView.sideW : 0
+            let bh: CGFloat = headBand.map { $0.superview === self ? ceil($0.fittingSize.height) + 16 : 0 } ?? 0
+            if let b = headBand, b.superview === self { b.frame = NSRect(x: x + 24, y: DeskView.barH + 12, width: max(10, W - x - 48), height: bh - 16) }
+            pv.frame = NSRect(x: x, y: DeskView.barH + bh, width: max(10, W - x), height: max(10, H - DeskView.barH - bh))
+        }
         // Framing what it opened: nothing of its own in the main area.
         if framed {
             for v in [main, traceBar, talkPage] as [NSView] { v.isHidden = true }
@@ -824,7 +832,7 @@ final class DeskView: Box {
         } else { pageView?.isHidden = false; detail?.isHidden = false }
         // The list of pages and a project's page: the column to the bottom, no Trace under it (the project page has its
         // sessions as Trace).
-        if page == "pages" || scope != nil { traceBar.isHidden = true; if traceA == nil { main.frame.size.height = max(10, H - p - y0) } }
+        if page == "pages" || page == "activity" || scope != nil { traceBar.isHidden = true; if traceA == nil { main.frame.size.height = max(10, H - p - y0) } }
         if scope != nil {
             let n = main.frame.width < 780
             if ppNarrow != nil, n != ppNarrow { DispatchQueue.main.async { [weak self] in guard let self else { return }; self.signature = ""; self.update(self.current) } }
@@ -1062,7 +1070,7 @@ final class DeskView: Box {
                                       "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
                                       "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
                                       "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? "", "tk": st.raw["talk"] ?? NSNull(), "sn": st.raw["deskSeen"] ?? NSNull(), "so": seenOpened.sorted(), "ts": talkShown, "us": st.raw["usage"] ?? NSNull(), "uo": usagePop?.isShown == true,
-                                      "pg": page ?? "", "fr": framed, "fw": framedWhat ?? "", "io": host?.idleOpen() ?? false, "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "pgs": st.pages.map { "\($0.key)|\($0.label)|\($0.number ?? -1)|\($0.countLabel ?? "")|\($0.project ?? "")" }, "oo": host?.openOn() ?? ""]
+                                      "pg": page ?? "", "fr": framed, "fw": framedWhat ?? "", "io": host?.idleOpen() ?? false, "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "nt": noticeSig, "pgs": st.pages.map { "\($0.key)|\($0.label)|\($0.number ?? -1)|\($0.countLabel ?? "")|\($0.project ?? "")" }, "oo": host?.openOn() ?? ""]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
         signature = sig
@@ -1080,7 +1088,19 @@ final class DeskView: Box {
         side.pages.translatesAutoresizingMaskIntoConstraints = true
         sidePages.addSubview(side.pages)
         nav.set(side.list)
-        if let pid = scope { fetchProject() ; main.set(projectPage(st, pid)) } else { main.set(page == "pages" ? pagesList(st) : mainAll(st, ws, calls, ds)) }
+        if let pid = scope { fetchProject() ; main.set(projectPage(st, pid)) } else { main.set(page == "pages" ? pagesList(st) : page == "activity" ? activityPage(st) : mainAll(st, ws, calls, ds)) }
+        // The notices on its elements, under each in the flow; one with no element left, and the page's own, at its head
+        // (Notices.swift).
+        let orphans = placeNotices()
+        headBand?.removeFromSuperview()
+        headBand = deskBand(extra: orphans)
+        if let b = headBand {
+            if pageView != nil { b.translatesAutoresizingMaskIntoConstraints = true; addSubview(b) } else {
+                let ins = main.stack.edgeInsets
+                main.stack.insertArrangedSubview(b, at: 0)
+                b.widthAnchor.constraint(equalTo: main.stack.widthAnchor, constant: -(ins.left + ins.right)).isActive = true
+            }
+        }
         buildTrace(st, ws)
         detail?.removeFromSuperview()
         detail = nil
@@ -1307,8 +1327,9 @@ final class DeskView: Box {
         // A failure after its worker's rounds (docs/CHECKER.md step 5): the person's call, answered here.
         let backCalls = ws.flatMap { w in w.backCalls.map { (w, $0) } }
         let nCalls = calls.count + gates.count + chat.count + asks.count + backCalls.count
+        let answeredV = answeredLines(st)
         if nCalls > 0 {
-            out.append(DK.head(t("desk.yourCalls"), "you", nCalls))
+            out.append(callsHead(DK.head(t("desk.yourCalls"), "you", nCalls)))
             // One column of cards the column's width, the newest first whatever its kind (the maccards picture B); a
             // call with no time last, in the order below.
             var list: [(at: Date?, i: Int, view: NSView)] = []
@@ -1346,11 +1367,12 @@ final class DeskView: Box {
                 }
             }
             callOrder = (list + later).map { (($0.view as? DeskPress)?.key ?? "", $0.at) }
-            out.append(vstack(list.map(\.view) + (later.isEmpty ? [] : [seenRule(later.count)] + later.map(\.view)), spacing: 12))
+            // A call answered here: its answered line at the top for its minute (the picture A).
+            out.append(vstack(answeredV + list.map(\.view) + (later.isEmpty ? [] : [seenRule(later.count)] + later.map(\.view)), spacing: 12))
         } else {
             callOrder = []
-            out.append(DK.head(t("desk.yourCalls"), "tx3", 0))
-            out.append(DK.text(t("desk.noCalls"), 13.5, "tx3"))
+            out.append(callsHead(DK.head(t("desk.yourCalls"), "tx3", 0)))
+            out.append(answeredV.isEmpty ? DK.text(t("desk.noCalls"), 13.5, "tx3") : vstack(answeredV, spacing: 12))
         }
         let ready = ws.filter { $0.state == "ready" }
         if !ready.isEmpty {
@@ -1487,7 +1509,10 @@ final class DeskView: Box {
         let inner = vstack([vstack(head, spacing: 2)] + body, spacing: 11, insets: NSEdgeInsets(top: 12, left: 14, bottom: 14, right: 14))
         // Opened again among the seen ones (DeskSeen.swift): a button at its band's end folds it back.
         let fold: (() -> Void)? = seenOpenMac.contains(key) ? { [weak self] in self?.seenFold(key) } : nil
-        let b = boxed(vstack([callLead(h, fold: fold, key: key), inner], spacing: 0), fill: "sheet", ring: "sheet-ring", radius: 14, insets: NSEdgeInsetsZero)
+        // An answer that did not reach it: the red band at the card's foot, inside its ring (the picture A).
+        let band = failureBand(key)
+        if band != nil { rows["band:\(key)"] = DeskPress() }
+        let b = boxed(vstack([callLead(h, fold: fold, key: key), inner, band], spacing: 0), fill: "sheet", ring: band != nil ? "bad" : "sheet-ring", radius: 14, insets: NSEdgeInsetsZero)
         b.layer?.masksToBounds = true
         b.setAccessibilityElement(false)
         // A press on it is a look at it: seen at once.
@@ -1952,6 +1977,9 @@ final class DeskView: Box {
         let n = DeskProof.count(w)
         var sub: [NSView?] = [fixedLabel(w.total > 0 ? n.words : t("desk.stepsDone"), Fonts.pt(12.5), w.total == 0 || n.all ? "ok" : "tx2")]
         if let wo = w.waitsOn { sub.append(DK.waitsChip(wo.title)) }
+        // Finished lately: "finished 1 min ago", its ring blue (the picture A).
+        let fresh = Notices.shared.finishedWords(w.id)
+        if let f = fresh { sub.append(DK.chip(f, "work")) }
         sub.append(spring())
         let tl = DK.cardTitle(w.title)
         let head = hstack([DK.dot("ok"), vstack([DK.cardProject(w.projectName), tl, hstack(sub, spacing: 8)], spacing: 3), spring(), accept], spacing: 10)
@@ -1961,7 +1989,7 @@ final class DeskView: Box {
         let refused: NSView? = refusedWords(w, ["accept"]).map { DK.text($0, 12.5, "you") }
         let body: NSView = w.checks.contains(where: { $0["frozen"] as? Bool ?? true }) ? vstack([head, proofTiles(w, columns: 5), proofByLine(w), where_, refused], spacing: 12)
             : (where_ != nil || refused != nil) ? vstack([head, where_, refused], spacing: 10) : head
-        let b = boxed(body, fill: "sheet", ring: selected == w.id ? "tx3" : "sheet-ring", radius: 14, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
+        let b = boxed(body, fill: "sheet", ring: selected == w.id ? "tx3" : fresh != nil ? "work" : "sheet-ring", radius: 14, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
         return pressable(b, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
     }
 
@@ -2077,8 +2105,8 @@ final class DeskView: Box {
         h.hub.post("/api/workers/\(act)", ["work": w.id]) { [weak self] code, j in
             guard let self else { return }
             self.busy.remove(key)
-            if code == 200 { self.log.append("\(act) done \(w.id)"); self.host?.toast(t(act == "takeover" ? "desk.tookOverToast" : "desk.backToCardsToast", ["title": w.title])) }
-            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("\(act) \(w.id) refused \(code): \(e)"); self.host?.toast(e) }
+            if code == 200 { self.log.append("\(act) done \(w.id)"); Notices.shared.clearFailure("work:\(w.id)"); self.said(t(act == "takeover" ? "desk.tookOverToast" : "desk.backToCardsToast", ["title": w.title])) }
+            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("\(act) \(w.id) refused \(code): \(e)"); self.failed("work:\(w.id)", e, retry: { [weak self] in self?.streamAct(w, act) }) }
             self.signature = ""
             self.update(self.current)
         }
@@ -2976,7 +3004,7 @@ final class DeskView: Box {
             } else {
                 let e = j["error"] as? String ?? "\(code)"
                 self.log.append("ask checks \(key) refused \(code): \(e)")
-                self.host?.toast(e)
+                self.failed("doneWhen:\(key)", e, retry: { [weak self] in self?.askChecks(x) })
             }
             self.signature = ""
             self.update(self.current)
@@ -2996,7 +3024,7 @@ final class DeskView: Box {
         signature = ""
         update(current)
         host?.hub.post("/api/desk/draft-checks", ["projectId": x.project, "surfaceId": x.surfaceId, "act": "stop"]) { [weak self] code, j in
-            if code != 200, !(code == 404 && j["error"] == nil) { self?.host?.toast(j["error"] as? String ?? "\(code)") }
+            if code != 200, !(code == 404 && j["error"] == nil) { self?.failed("doneWhen:\(key)", j["error"] as? String ?? "\(code)") }
         }
     }
 
@@ -3070,7 +3098,7 @@ final class DeskView: Box {
     func makeWork(_ x: HubDeskSession) {
         let checks = checksToSet(x.key)
         guard let h = host, !making.contains(x.key) else { return }
-        guard !checks.isEmpty else { host?.toast(t("desk.makeNeedsCheck")); return }
+        guard !checks.isEmpty else { nudge("addCheck:\(x.key)", t("desk.makeNeedsCheck")); return }
         making.insert(x.key)
         var body: [String: Any] = ["projectId": x.project, "surfaceId": x.surfaceId, "checks": checks, "title": x.title]
         let drafted: DeskDraft? = { if case .drafted(let d) = doneWhenMode(x) { return d } else { return nil } }()
@@ -3092,13 +3120,13 @@ final class DeskView: Box {
                 self.editingChecks.remove(x.key)
                 self.pendingWork = id
                 let n = (j["checks"] as? NSNumber)?.intValue ?? checks.count
-                self.host?.toast(t(n == 1 ? "desk.madeToastOne" : "desk.madeToast", ["title": j["title"] as? String ?? x.title, "n": "\(n)"]))
-                // The session is told where its checks are; when that line could not be typed, the person hears why.
-                if j["told"] as? Bool == false { self.log.append("made \(x.key): not told"); self.host?.toast(t("desk.madeNotTold", ["why": j["toldError"] as? String ?? ""])) } else { self.log.append("made \(x.key): told") }
+                self.said(t(n == 1 ? "desk.madeToastOne" : "desk.madeToast", ["title": j["title"] as? String ?? x.title, "n": "\(n)"]))
+                // The session is told where its checks are; when that line could not be typed, its row says why.
+                if j["told"] as? Bool == false { self.log.append("made \(x.key): not told"); self.failed("work:\(id)", t("desk.madeNotTold", ["why": j["toldError"] as? String ?? ""])) } else { self.log.append("made \(x.key): told") }
             } else {
                 let e = j["error"] as? String ?? "\(code)"
                 self.log.append("make \(x.key) refused \(code): \(e)")
-                self.host?.toast(e)
+                self.failed("doneWhen:\(x.key)", e, retry: { [weak self] in self?.makeWork(x) })
             }
             self.signature = ""
             self.update(self.current)
@@ -3152,7 +3180,18 @@ final class DeskView: Box {
         h.hub.answerCheckpoint(id, reply) { [weak self] ok, error in
             guard let self else { return }
             self.busy.remove(id)
-            if ok { self.drafts[id] = nil; self.log.append("answered \(id)") } else { self.log.append("answer \(id) refused: \(error ?? "")"); self.host?.toast(error ?? t("desk.notSent")) }
+            if ok {
+                self.drafts[id] = nil; self.log.append("answered \(id)")
+                Notices.shared.clearFailure("call:\(id)")
+                self.noteAnswered(id, said: said, picked: reply["pick"] != nil)
+            } else {
+                self.log.append("answer \(id) refused: \(error ?? "")")
+                // On its card: what did not reach it and why, Try again (the same answer), Open it (its session).
+                let cp = self.current?.checkpoints.first { $0["id"] as? String == id }
+                let at = cp.flatMap { c in (c["projectId"] as? String).flatMap { p in (c["surfaceId"] as? String).map { "\(p)/\($0)" } } }
+                self.failed("call:\(id)", error ?? t("desk.notSent"), head: t("notice.didNotReach", ["said": said]), retry: { [weak self] in self?.answer(id, reply, said: said) },
+                            open: at.map { k in { [weak self] in self?.host?.openSession(k) } })
+            }
             self.signature = ""
             self.update(self.current)
         }
@@ -3174,11 +3213,12 @@ final class DeskView: Box {
             if code == 200 {
                 self.drafts[key] = nil
                 self.log.append(j["steered"] as? Bool == true ? "steered \(x.key)" : "replied \(x.key)")
-                self.host?.toast(t(j["steered"] as? Bool == true ? "desk.steeredToast" : "desk.sentTo", ["title": x.title]))
+                Notices.shared.clearFailure(key)
+                self.said(t(j["steered"] as? Bool == true ? "desk.steeredToast" : "desk.sentTo", ["title": x.title]), flash: key, word: t(j["steered"] as? Bool == true ? "notice.steered" : "notice.sent"))
             } else {
                 let e = j["error"] as? String ?? "\(code)"
                 self.log.append("reply \(x.key) refused \(code): \(e)")
-                self.host?.toast(e)
+                self.failed(key, e, head: t("notice.didNotReach", ["said": String(said.prefix(40))]), retry: { [weak self] in self?.reply(x, body, said: said, key: key, done: done) })
             }
             done?(code == 200)
             self.signature = ""
@@ -3214,7 +3254,7 @@ final class DeskView: Box {
         let say = RButton(t("desk.stopAndSay"), .link) { [weak self] in
             guard let self else { return }
             let v = (self.drafts[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if v.isEmpty { self.host?.toast(t("desk.stopAndSayEmpty")); return }
+            if v.isEmpty { self.nudge(key, t("desk.stopAndSayEmpty")); return }
             self.chat?.sent(String(v.prefix(8000)))
             self.streamStop(x, work: sv.work, text: String(v.prefix(8000)))
         }.sizedText(14.5)
@@ -3249,12 +3289,13 @@ final class DeskView: Box {
             if code == 200 {
                 if text != nil { self.drafts["say:\(x.key)"] = nil }
                 self.log.append("stopped worker \(x.key)")
-                self.host?.toast(text.map { t("desk.stoppedSaidToast", ["title": x.title, "words": String($0.prefix(60))]) } ?? t("desk.stoppedToast", ["title": x.title]))
+                Notices.shared.clearFailure("say:\(x.key)")
+                self.said(text.map { t("desk.stoppedSaidToast", ["title": x.title, "words": String($0.prefix(60))]) } ?? t("desk.stoppedToast", ["title": x.title]), flash: "say:\(x.key)", word: t("notice.stopped"))
             } else {
                 let e = j["error"] as? String ?? "\(code)"
                 if let text { self.chat?.unsent(text) }
                 self.log.append("stop worker \(x.key) refused \(code): \(e)")
-                self.host?.toast(e)
+                self.failed("say:\(x.key)", e, retry: { [weak self] in self?.streamStop(x, work: work, text: text) })
             }
             self.signature = ""
             self.update(self.current)
@@ -3275,11 +3316,12 @@ final class DeskView: Box {
             self.busy.remove(key)
             if code == 200 {
                 self.log.append("stopped \(x.key)")
-                self.host?.toast(t("desk.stopToast", ["title": x.title]))
+                Notices.shared.clearFailure("session:\(x.key)")
+                self.said(t("desk.stopToast", ["title": x.title]), word: t("notice.stopped"))
             } else {
                 let e = j["error"] as? String ?? "\(code)"
                 self.log.append("stop \(x.key) refused \(code): \(e)")
-                self.host?.toast(e)
+                self.failed("session:\(x.key)", e, retry: { [weak self] in self?.stopSession(x) })
             }
             self.signature = ""
             self.update(self.current)
@@ -3299,11 +3341,12 @@ final class DeskView: Box {
             self.busy.remove(key); self.busy.remove(keyD)
             if code == 200 {
                 self.log.append("draft \(act == "send" ? "sent" : "cleared") \(x.key)")
-                self.host?.toast(t(act == "send" ? "desk.draftSentToast" : "desk.draftClearedToast", ["title": x.title]))
+                Notices.shared.clearFailure(key)
+                self.said(t(act == "send" ? "desk.draftSentToast" : "desk.draftClearedToast", ["title": x.title]))
             } else {
                 let e = j["error"] as? String ?? "\(code)"
                 self.log.append("draft \(act) \(x.key) refused \(code): \(e)")
-                self.host?.toast(e)
+                self.failed(key, e, retry: { [weak self] in self?.draftAct(x, act, draft) })
             }
             self.signature = ""
             self.update(self.current)
@@ -3321,7 +3364,9 @@ final class DeskView: Box {
         h.hub.post("/api/works/answer", body) { [weak self] code, j in
             guard let self else { return }
             self.busy.remove(key)
-            if code == 200 { self.drafts[key] = nil; self.log.append("answered \(key)") } else { self.host?.toast(j["error"] as? String ?? "\(code)"); self.log.append("answer \(key) refused: \(code)") }
+            if code == 200 { self.drafts[key] = nil; self.log.append("answered \(key)"); Notices.shared.clearFailure(key) } else {
+                self.failed(key, j["error"] as? String ?? "\(code)", head: t("notice.didNotReach", ["said": said]), retry: { [weak self] in self?.answerGate(w, reply, said: said) }); self.log.append("answer \(key) refused: \(code)")
+            }
             self.signature = ""
             self.update(self.current)
         }
@@ -3356,8 +3401,8 @@ final class DeskView: Box {
         log.append("accept \(w.id)")
         h.hub.post("/api/works/accept", ["id": w.id]) { [weak self] code, j in
             guard let self else { return }
-            if code == 200 { self.log.append("accepted \(w.id)"); self.host?.toast(t("desk.acceptedToast", ["title": w.title])) }
-            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("accept \(w.id) refused \(code): \(e)"); self.host?.toast(e) }
+            if code == 200 { self.log.append("accepted \(w.id)"); Notices.shared.clearFailure("work:\(w.id)"); self.said(t("desk.acceptedToast", ["title": w.title])) }
+            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("accept \(w.id) refused \(code): \(e)"); self.failed("work:\(w.id)", e, retry: { [weak self] in self?.accept(w) }) }
         }
     }
 
@@ -3367,7 +3412,9 @@ final class DeskView: Box {
         log.append("reopen \(w.id)")
         h.hub.post("/api/works/reopen", ["id": w.id]) { [weak self] code, j in
             self?.busy.remove("reopen:\(w.id)")
-            if code == 200 { self?.log.append("reopened \(w.id)") } else { self?.log.append("reopen \(w.id) refused \(code)"); self?.host?.toast(j["error"] as? String ?? "\(code)") }
+            if code == 200 { self?.log.append("reopened \(w.id)"); Notices.shared.clearFailure("work:\(w.id)") } else {
+                self?.log.append("reopen \(w.id) refused \(code)"); self?.failed("work:\(w.id)", j["error"] as? String ?? "\(code)", retry: { [weak self] in self?.reopen(w) })
+            }
         }
     }
 }

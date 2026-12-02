@@ -424,7 +424,7 @@ final class PanelView: Box {
         let body: [String: Any] = what == "hooks" ? ["ravenryd": rd, "only": kind] : ["kind": kind, "on": true, "ravenryd": rd, "version": version]
         h.hub.post(path, body) { [weak self] code, j in
             self?.setupFixing.remove(id)
-            if code != 200 { h.toast(j["error"] as? String ?? t("set.needsBoard")) }
+            if code != 200 { Board.lastFront?.failed(j["error"] as? String ?? t("set.needsBoard")) }
             SettingsWindow.said(what == "hooks" ? "hooks" : "skills")
             self?.signature = ""; h.redraw()
         }
@@ -548,13 +548,13 @@ final class PanelView: Box {
             buttons["handoff"] = hand
             // A written hand-off whose fresh session waits for the person, or did not start (SESS-044).
             let fresh = FreshStart.state(s)
-            var startB: NSView? = fresh.offer ? RButton(t("panel.startFresh"), .primary, small: true) { [weak self] in FreshStart.start(self?.host?.hub, p, s) { self?.host?.toast($0) } } : nil
+            var startB: NSView? = fresh.offer ? RButton(t("panel.startFresh"), .primary, small: true) { [weak self] in FreshStart.start(self?.host?.hub, p, s) { ok, m in if ok { self?.host?.toast(m) } else { Board.lastFront?.failed(m) } } } : nil
             if let b = startB as? RButton { b.toolTip = t("panel.startFreshTip"); buttons["startFresh"] = b }
             // Its start failed (SESS-052): Retry, the same start by hand, where Start fresh session goes, and
             // Copy command under the line that says why (one row would be wider than the panel).
             var copyB: RButton? = nil
             if fresh.retry {
-                let retry = RButton(t("panel.retryFresh"), .primary, small: true) { [weak self] in FreshStart.start(self?.host?.hub, p, s) { self?.host?.toast($0) } }
+                let retry = RButton(t("panel.retryFresh"), .primary, small: true) { [weak self] in FreshStart.start(self?.host?.hub, p, s) { ok, m in if ok { self?.host?.toast(m) } else { Board.lastFront?.failed(m) } } }
                 retry.toolTip = t("panel.retryFreshTip")
                 buttons["retryFresh"] = retry
                 startB = retry
@@ -672,7 +672,7 @@ final class PanelView: Box {
 
     func addToProject(_ from: HubProject, _ to: HubProject) {
         host?.hub.post("/api/project/add-workspace", ["from": from.id, "projectId": to.id]) { [weak self] code, j in
-            self?.host?.toast(code == 200 ? t("panel.addedTo", ["name": from.name, "project": j["project"] as? String ?? to.name]) : (j["error"] as? String ?? "\(code)"))
+            if code == 200 { self?.host?.toast(t("panel.addedTo", ["name": from.name, "project": j["project"] as? String ?? to.name])) } else { Board.lastFront?.failed(j["error"] as? String ?? "\(code)") }
         }
     }
     /// The context bar's hand-off tick, nil when hand-off is off (for the self-test).
@@ -980,7 +980,7 @@ final class PanelView: Box {
             guard let self else { return }
             self.planBusy = nil
             self.signature = ""
-            h.toast(code == 200 ? t("plan.sentChoice", ["choice": choice]) : j["error"] as? String ?? t("page.didNotWork"))
+            if code == 200 { h.toast(t("plan.sentChoice", ["choice": choice])) } else { Board.lastFront?.failed(j["error"] as? String ?? t("page.didNotWork")) }
             h.redraw()
         }
     }
@@ -1199,14 +1199,14 @@ final class PanelView: Box {
         var body: [String: Any] = ["projectId": p.id, "surfaceId": s.surfaceId]
         if let c = choice { body["choice"] = c } else { body["text"] = text }
         host?.hub.post("/api/send", body) { [weak self] code, j in
-            self?.host?.toast(code == 200 ? t("panel.sent", ["label": text]) : (j["error"] as? String ?? "\(code)"))
+            if code == 200 { self?.host?.toast(t("panel.sent", ["label": text])) } else { Board.lastFront?.failed(j["error"] as? String ?? "\(code)") }
         }
     }
 
     func handOff(_ p: HubProject, _ s: HubSession) {
         host?.hub.post("/api/handoff", ["projectId": p.id, "surfaceId": s.surfaceId]) { [weak self] code, j in
             // The hub words its answer: written already, asked now, or at the next stop.
-            self?.host?.toast(code == 200 ? (j["say"] as? String ?? t("session.handOffQueued")) : (j["error"] as? String ?? "\(code)"))
+            if code == 200 { self?.host?.toast(j["say"] as? String ?? t("session.handOffQueued")) } else { Board.lastFront?.failed(j["error"] as? String ?? "\(code)") }
         }
     }
 

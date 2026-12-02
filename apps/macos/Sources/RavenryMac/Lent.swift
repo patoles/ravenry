@@ -132,8 +132,8 @@ extension Board {
             self.ws.conn(of: pane).request("pane.lease", p) { [weak self] r in
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    if case .failure(let e) = r { self.toast(t("lease.failed", ["why": "\(e)"])); return }
-                    self.toast(takeBack ? t("lease.yoursAgain", ["pane": name]) : t("lease.handed", ["who": waiting.first?.who ?? "The next one", "pane": name]))
+                    if case .failure(let e) = r { self.failed(t("lease.failed", ["why": "\(e)"])); return }
+                    self.said(takeBack ? t("lease.yoursAgain", ["pane": name]) : t("lease.handed", ["who": waiting.first?.who ?? "The next one", "pane": name]))
                 }
             }
         }
@@ -225,8 +225,8 @@ extension Board {
                     self.leaseActs.append("hand \(pane)")
                     self.ws.conn(of: pane).request("pane.lease", ["pane": pane, "release": true]) { [weak self] r in
                         DispatchQueue.main.async {
-                            if case .failure(let e) = r { self?.toast(t("panes.handFailed", ["why": "\(e)"])); return }
-                            self?.toast(t("panes.handedOver", ["who": next.who, "pane": name]))
+                            if case .failure(let e) = r { self?.failed(t("panes.handFailed", ["why": "\(e)"])); return }
+                            self?.said(t("panes.handedOver", ["who": next.who, "pane": name]))
                         }
                     }
                 }
@@ -243,9 +243,9 @@ extension Board {
         ws.conn(of: pane).request("pane.revoke", ["grant": grant]) { [weak self] r in
             DispatchQueue.main.async {
                 guard let self else { return }
-                if case .failure(let e) = r { self.toast(t("lease.revokeFailed", ["why": "\(e)"])); return }
+                if case .failure(let e) = r { self.failed(t("lease.revokeFailed", ["why": "\(e)"])); return }
                 self.grantsAsked[pane] = nil
-                self.toast(t("lease.asksAgain"))
+                self.said(t("lease.asksAgain"))
                 _ = self.grantsOf(pane)
             }
         }

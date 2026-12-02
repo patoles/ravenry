@@ -75,7 +75,7 @@ extension SelfTestBoard {
         case "palette": screenPalette()
         case "palette2": screenPalette2()
         case "programs": screenPrograms()
-        case "toasts": screenToasts()
+        case "notices", "toasts": screenNotices()
         case "offset": screenOffset()
         case "desk": screenDesk()
         case "home": screenHome()

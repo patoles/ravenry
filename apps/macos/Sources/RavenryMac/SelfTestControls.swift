@@ -30,7 +30,7 @@ extension SelfTestBoard {
     }
     private func world() -> World {
         let sw = board.settings
-        return World(front: "\(board.front)", log: board.log.count, sent: board.hub.sent.count, outside: Outside.record?.count ?? 0, toasts: board.toastTexts.count,
+        return World(front: "\(board.front)", log: board.log.count, sent: board.hub.sent.count, outside: Outside.record?.count ?? 0, toasts: board.noticeTexts.count,
                      settings: sw.window.isVisible, phone: board.phoneCard.isOpen, windows: NSApp.windows.filter { $0.isVisible }.count, tabs: board.ws.tabs.count,
                      main: axSig(window.contentView!), set: sw.window.isVisible ? axSig(sw.window.contentView!) : 0)
     }

@@ -340,8 +340,8 @@ final class SessionsPage: FormPage {
             if code == 200 {
                 self.result = j
                 self.ticks = [:]
-                if (j["closed"] as? NSNumber)?.intValue ?? 0 == 0, !(j["failed"] as? [Any] ?? []).isEmpty { self.toast?(t("sess.closeFailed")) }
-            } else { self.toast?(j["error"] as? String ?? t("page.didNotWork")) }
+                if (j["closed"] as? NSNumber)?.intValue ?? 0 == 0, !(j["failed"] as? [Any] ?? []).isEmpty { self.noticeFailed(t("sess.closeFailed")) }
+            } else { self.noticeFailed(j["error"] as? String ?? t("page.didNotWork")) }
             self.dirty()
             self.redraw()
         }
@@ -355,7 +355,7 @@ final class SessionsPage: FormPage {
             guard let self else { return }
             self.reopening.remove(id)
             if code == 200 { self.toast?(t("sess.reopened", ["label": j["label"] as? String ?? name ?? t("sess.session")])) }
-            else { self.toast?(t("sess.reopenFailed", ["why": j["error"] as? String ?? "\(code)"])) }
+            else { self.noticeFailed(t("sess.reopenFailed", ["why": j["error"] as? String ?? "\(code)"])) }
             self.dirty()
             self.redraw()
         }
@@ -435,22 +435,22 @@ extension Board {
     func closeFromSidebar(_ ids: [String], _ name: String) {
         hub.post("/api/sessions/close", ["ids": ids]) { [weak self] code, j in
             guard let self else { return }
-            guard code == 200 else { self.toast(j["error"] as? String ?? t("page.didNotWork")); return }
+            guard code == 200 else { self.failed(j["error"] as? String ?? t("page.didNotWork")); return }
             let n = (j["closed"] as? NSNumber)?.intValue ?? 0
             let failed = j["failed"] as? [[String: Any]] ?? []
             if n == 0, let f = failed.first {
-                self.toast(t("sess.leftOpen", ["label": f["label"] as? String ?? name, "why": f["error"] as? String ?? ""]), action: (t("sess.showSessions"), { [weak self] in self?.openPage("sessions", t("sess.title")) }))
+                self.failed(t("sess.leftOpen", ["label": f["label"] as? String ?? name, "why": f["error"] as? String ?? ""]), open: (t("sess.showSessions"), { [weak self] in self?.openPage("sessions", t("sess.title")) }))
                 return
             }
             let mem = SessionProc.mem((j["freedKb"] as? NSNumber)?.doubleValue ?? 0)
             if n == 1, ids.count == 1 {
-                self.toast(t("sess.closedOne", ["label": name, "mem": mem]), action: (t("sess.reopen"), { [weak self] in
+                self.undoable(t("sess.closedOne", ["label": name, "mem": mem]), undo: (t("sess.reopen"), { [weak self] in
                     self?.hub.post("/api/sessions/reopen", ["id": ids[0]]) { code, j in
-                        self?.toast(code == 200 ? t("sess.reopened", ["label": j["label"] as? String ?? name]) : t("sess.reopenFailed", ["why": j["error"] as? String ?? "\(code)"]))
+                        if code == 200 { self?.said(t("sess.reopened", ["label": j["label"] as? String ?? name])) } else { self?.failed(t("sess.reopenFailed", ["why": j["error"] as? String ?? "\(code)"])) }
                     }
                 }))
             } else {
-                self.toast(t("sess.closedSome", ["what": SessionsPage.plural(n, t("sess.one"), t("sess.many")), "mem": mem]), action: (t("sess.showSessions"), { [weak self] in self?.openPage("sessions", t("sess.title")) }))
+                self.undoable(t("sess.closedSome", ["what": SessionsPage.plural(n, t("sess.one"), t("sess.many")), "mem": mem]), undo: (t("sess.showSessions"), { [weak self] in self?.openPage("sessions", t("sess.title")) }))
             }
         }
     }
@@ -459,7 +459,7 @@ extension Board {
     func handOffFromSidebar(_ key: String) {
         guard let f = hub.state?.find(key) else { return }
         hub.post("/api/handoff", ["projectId": f.project.id, "surfaceId": f.session.surfaceId]) { [weak self] code, j in
-            self?.toast(code == 200 ? (j["say"] as? String ?? t("session.handOffQueued")) : (j["error"] as? String ?? "\(code)"))
+            if code == 200 { self?.said(j["say"] as? String ?? t("session.handOffQueued")) } else { self?.failed(j["error"] as? String ?? "\(code)") }
         }
     }
 }
@@ -474,7 +474,7 @@ extension Board {
         sidebar.useLine = { [weak self] k in self?.useLineOf(k) }
         sessionsPage.openSession = { [weak self] k in self?.pickSession(k, why: "sessions page") }
         projectPage.onShowPane = { [weak self] pane in self?.showPane(pane) ?? false }
-        projectPage.say = { [weak self] s in self?.toast(s) }
+        projectPage.say = { [weak self] s in self?.said(s) }
         panel.host?.showPane = { [weak self] pane in self?.showPane(pane) ?? false }
         panel.host?.paneLabels = { [weak self] pane in self?.ws.paneInfo(pane)?.labels }
         panel.host?.whoOf = { [weak self] src in

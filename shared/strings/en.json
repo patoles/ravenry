@@ -162,6 +162,7 @@
   "notice.copied": "Copied",
   "notice.saved": "Saved",
   "notice.done": "Done",
+  "notice.stopped": "Stopped",
   "notice.finishedAgo": "finished {ago}",
   "notice.workFinished": "{project} finished: {title}",
   "notice.workFinishedSub": "{line}: ready to accept.",

@@ -131,8 +131,8 @@ extension DeskView {
             guard let self else { return }
             self.busy.remove("rollback:\(w.id)")
             self.confirming.remove("rollback:\(w.id)")
-            if code == 200 { self.log.append("rolled back \(w.id)"); self.host?.toast(t("pdesk.rolledBackToast", ["title": w.title])) }
-            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("roll back \(w.id) refused \(code): \(e)"); self.host?.toast(e) }
+            if code == 200 { self.log.append("rolled back \(w.id)"); Notices.shared.clearFailure("work:\(w.id)"); self.said(t("pdesk.rolledBackToast", ["title": w.title])) }
+            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("roll back \(w.id) refused \(code): \(e)"); self.failed("work:\(w.id)", e) }
             self.redraw()
         }
     }
@@ -147,8 +147,8 @@ extension DeskView {
             guard let self else { return }
             self.busy.remove("wt-remove:\(w.id)")
             self.confirming.remove("wt-remove:\(w.id)")
-            if code == 200 { self.log.append("removed worktree \(w.id)"); self.host?.toast(t("pdesk.worktreeRemovedToast", ["title": w.title])) }
-            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("remove worktree \(w.id) refused \(code): \(e)"); self.host?.toast(e) }
+            if code == 200 { self.log.append("removed worktree \(w.id)"); Notices.shared.clearFailure("work:\(w.id)"); self.said(t("pdesk.worktreeRemovedToast", ["title": w.title])) }
+            else { let e = j["error"] as? String ?? "\(code)"; self.log.append("remove worktree \(w.id) refused \(code): \(e)"); self.failed("work:\(w.id)", e) }
             self.redraw()
         }
     }

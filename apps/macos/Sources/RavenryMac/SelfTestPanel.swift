@@ -91,7 +91,7 @@ extension SelfTestBoard {
         let kf = hub.state?.project(kid)?.folder ?? ""
         let brief = (try? String(contentsOfFile: (kf as NSString).appendingPathComponent("BRIEF.md"), encoding: .utf8)) ?? ""
         check("np_folder_and_brief", !kf.isEmpty && brief.contains("Track the kites over the bay"), kf)
-        check("np_toast_says", board.log.contains { $0.hasPrefix("toast ") && $0.contains("Folder and brief are ready") }, board.log.suffix(6).joined(separator: " | "))
+        check("np_toast_says", board.log.contains { $0.hasPrefix("notice ") && $0.contains("Folder and brief are ready") }, board.log.suffix(6).joined(separator: " | "))
 
         // MARK: Existing: a folder the board knows, one chosen in Finder's dialog
         board.openNewProject(nil)

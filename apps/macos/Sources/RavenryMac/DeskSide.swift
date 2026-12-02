@@ -27,6 +27,7 @@ extension DeskView {
         if talkShown { return (t("nav.talk"), nil) }
         if let p = page {
             if p == "pages" { return (t("nav.pages"), nil) }
+            if p == "activity" { return (t("activity.title"), nil) }
             return (st.pages.first { $0.key == p }?.label ?? p, nil)
         }
         if let s = scope { return (st.project(s)?.name ?? s, t("nav.aProject")) }

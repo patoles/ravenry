@@ -297,8 +297,7 @@ class FormPage: InAppPage {
     /// An empty field: it gets the keyboard and the toast says what goes in it.
     func need(_ id: String, _ text: String) -> Bool {
         if !typed(id).isEmpty { return false }
-        if let f = fields[id] { window?.makeFirstResponder(f.field) }
-        toast?(text)
+        noticeNudge(text, field: fields[id]?.field)
         return true
     }
 
@@ -339,7 +338,7 @@ class FormPage: InAppPage {
         dirty(); redraw()
         hub.post(path, body) { [weak self] code, j in
             guard let self else { return }
-            if code != 200 { self.toast?(j["error"] as? String ?? t("page.didNotWork")) } else { done?(j) }
+            if code != 200 { self.noticeFailed(j["error"] as? String ?? t("page.didNotWork"), retry: { [weak self] in self?.act(name, path, body, done: done) }) } else { done?(j) }
             self.busy = ""
             self.dirty(); self.redraw()
             self.load()

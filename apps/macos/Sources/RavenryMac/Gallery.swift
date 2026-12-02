@@ -657,7 +657,7 @@ final class GalleryPage: InAppPage {
             self.revealing = false
             self.drawn = ""
             self.draw()
-            if code == 200 { self.toast?(t("gallery.shown", ["path": j["path"] as? String ?? name])) } else { self.toast?(j["error"] as? String ?? t("page.didNotWork")) }
+            if code == 200 { self.toast?(t("gallery.shown", ["path": j["path"] as? String ?? name])) } else { self.noticeFailed(j["error"] as? String ?? t("page.didNotWork")) }
         }
     }
 

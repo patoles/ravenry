@@ -242,7 +242,7 @@ final class DeskTalkPage: Box {
         log.append("model \(assistant) \(model ?? "default")")
         hub?.post("/api/talk/model", ["assistant": assistant, "model": model as Any? ?? NSNull()]) { [weak self] code, j in
             guard let self else { return }
-            if code != 200 { self.desk?.host?.toast(j["error"] as? String ?? "\(code)") } else { self.log.append("model set") }
+            if code != 200 { Board.lastFront?.failed(j["error"] as? String ?? "\(code)", at: self) } else { self.log.append("model set") }
         }
     }
 
@@ -450,7 +450,7 @@ final class DeskTalkPage: Box {
     func send(_ text: String) {
         let v = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (!v.isEmpty || !pictures.isEmpty), !sending, let hub else { return }
-        if replying { desk?.host?.toast(t("talk.waitForReply")); return }
+        if replying { Board.lastFront?.nudge(t("talk.waitForReply"), field: field, at: self); return }
         sending = true
         log.append("say \(v.prefix(40))")
         var body: [String: Any] = ["text": v]
@@ -464,7 +464,7 @@ final class DeskTalkPage: Box {
                 self.pictures = []
                 self.log.append("said")
                 if let tk = j["talk"] as? [String: Any], let st = self.desk?.current { self.talk = tk; self.works = st.works }
-            } else { self.desk?.host?.toast(j["error"] as? String ?? "\(code)"); self.log.append("say refused \(code)") }
+            } else { Board.lastFront?.failed(j["error"] as? String ?? "\(code)", at: self); self.log.append("say refused \(code)") }
             self.rebuild()
         }
         rebuild()
@@ -479,7 +479,7 @@ final class DeskTalkPage: Box {
         log.append("end")
         hub?.post("/api/talk/end", [:]) { [weak self] code, j in
             guard let self else { return }
-            if code == 200 { self.log.append("ended"); self.desk?.host?.toast(t("talk.endedToast")) } else { self.desk?.host?.toast(j["error"] as? String ?? "\(code)") }
+            if code == 200 { self.log.append("ended"); self.desk?.said(t("talk.endedToast")) } else { Board.lastFront?.failed(j["error"] as? String ?? "\(code)", at: self) }
         }
     }
 
@@ -590,11 +590,11 @@ final class DeskTalkPage: Box {
             if code == 200 {
                 self.log.append("item \(action) done")
                 if action == "edit" { self.editing = nil }
-                if action == "save" { self.desk?.host?.toast(t("talk.savedToast")) }
-                if action == "start" { self.desk?.host?.toast(t("talk.startedToast", ["project": ((j["item"] as? [String: Any])?["work"] as? [String: Any])?["projectName"] as? String ?? ""])) }
+                if action == "save" { self.desk?.said(t("talk.savedToast")) }
+                if action == "start" { self.desk?.said(t("talk.startedToast", ["project": ((j["item"] as? [String: Any])?["work"] as? [String: Any])?["projectName"] as? String ?? ""])) }
                 if let tk = j["talk"] as? [String: Any] { self.talk = tk }
                 self.rebuild()
-            } else { self.desk?.host?.toast(j["error"] as? String ?? "\(code)") }
+            } else { Board.lastFront?.failed(j["error"] as? String ?? "\(code)", at: self) }
         }
     }
 

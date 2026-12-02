@@ -422,10 +422,10 @@ final class IdeaPage: FormPage {
         func next() {
             guard let (name, data) = left.first else { uploading = false; dirty(); redraw(); load(); return }
             left.removeFirst()
-            guard let d = data() else { toast?(t("idea.notPicture")); next(); return }
+            guard let d = data() else { noticeFailed(t("idea.notPicture")); next(); return }
             hub.postBytes("/api/ideas/\(enc)/\(what)", d, filename: name) { [weak self] code, j in
                 guard let self else { return }
-                if code == 200 { each(j); if what == "ref" { self.toast?(t("idea.refAdded")) } } else { self.toast?(j["error"] as? String ?? t("page.didNotWork")) }
+                if code == 200 { each(j); if what == "ref" { self.toast?(t("idea.refAdded")) } } else { self.noticeFailed(j["error"] as? String ?? t("page.didNotWork")) }
                 next()
             }
         }

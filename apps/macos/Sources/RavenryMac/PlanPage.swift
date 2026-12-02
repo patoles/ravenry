@@ -187,7 +187,7 @@ final class PlanPage: FormPage {
             buttons["openBrief"] = ob
             var ss: RButton? = nil
             if !p.sessions.isEmpty {
-                ss = RButton(t("plan.showSession")) { [weak self] in if self?.showSession?(p.id) == false { self?.toast?(t("plan.noSession")) } }
+                ss = RButton(t("plan.showSession")) { [weak self] in if self?.showSession?(p.id) == false { self?.noticeFailed(t("plan.noSession")) } }
             }
             buttons["showSession"] = ss
             // Change the plan (PLAN-006): the running plan as a draft to change; with the actions, so the head keeps the title whole.

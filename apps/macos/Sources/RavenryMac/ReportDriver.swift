@@ -9,7 +9,8 @@
 //   shot PATH            a PNG of the dialog in front (its sheet window), for the look
 //   state                the dialog in front: its title, text, buttons; the menu's titles
 //   menu TOP>ITEM[>ITEM]  an item of another menu (Shell>New Shell, Edit>Find>Find...), pressed the same way
-//   toast TITLE          the newest toast's button of that title, pressed
+//   notice TITLE         the newest live notice's action of that title (an Updates line's, a band's), run as its
+//                        button runs it ("toast TITLE" too, the older name)
 //   scroll N             N scroll-wheel lines over the pane in front, as a mouse's wheel sends them
 //   activate             NSApplication.didBecomeActiveNotification, as a Dock click brings the app forward
 //   closewindows         every window closed as its close button does (performClose); the app runs on with none
@@ -50,17 +51,11 @@ extension AppDelegate {
                 } else { m = menu.items[i].submenu }
             }
             if ans["ok"] == nil { ans["ok"] = false }
-        case "toast":
-            // Pressed as the person's click: a mouse down and up at its middle, through the window.
-            if let b = (board?.toastStack.items ?? []).flatMap(\.buttons).first(where: { $0.title == arg }), let w = b.window {
-                w.contentView?.layoutSubtreeIfNeeded()
-                let p = b.convert(NSPoint(x: b.bounds.midX, y: b.bounds.midY), to: nil)
-                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                  windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { w.sendEvent(e) }
-                }
-                ans["ok"] = true
-            } else { ans["ok"] = false; ans["buttons"] = (board?.toastStack.items ?? []).flatMap(\.buttons).map(\.title) }
+        case "notice", "toast":
+            let n = Notices.shared
+            let acts = n.lines.filter { !$0.resolved }.flatMap(\.acts) + n.bands.values.flatMap(\.acts)
+                + n.failures.values.flatMap { f in [f.retry.map { Notices.Act(title: t("notice.tryAgain"), run: $0) }, f.open.map { Notices.Act(title: t("notice.openIt"), run: $0) }].compactMap { $0 } }
+            if let a = acts.first(where: { $0.title == arg }) { a.run(); ans["ok"] = true } else { ans["ok"] = false; ans["buttons"] = acts.map(\.title) }
         case "scroll":
             if let v = workspace?.focusedView, let n = Int32(arg),
                let cg = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: n, wheel2: 0, wheel3: 0) {
@@ -111,7 +106,7 @@ extension AppDelegate {
                 let n = bd.log.count
                 // Found and pressed (NSButton's own press answers false though its action ran); what the window said since.
                 if let b = bd.learn.buttons["try-\(arg)"] { _ = b.accessibilityPerformPress(); ans["ok"] = true; ans["title"] = b.title } else { ans["ok"] = false }
-                ans["said"] = bd.log.dropFirst(n).filter { $0.hasPrefix("toast ") }.map { String($0.dropFirst(6)) }
+                ans["said"] = bd.log.dropFirst(n).filter { $0.hasPrefix("notice ") }.map { String($0.dropFirst(7)) }
                 ans["front"] = "\(bd.front)"
                 ans["film"] = bd.ws.film.isOpen
             } else { ans["ok"] = false }
@@ -123,7 +118,7 @@ extension AppDelegate {
                              "box": (d.accessoryView as? NSButton).map { ["title": $0.title, "on": $0.state == .on] } as Any]
         }
         ans["menu"] = NSApp.mainMenu?.items.first?.submenu?.items.map(\.title) ?? []
-        ans["toasts"] = board?.toastTexts ?? []
+        ans["toasts"] = board?.noticeTexts ?? []
         ans["outside"] = Outside.record ?? []
         if let d = try? JSONSerialization.data(withJSONObject: ans), let h = FileHandle(forWritingAtPath: report + ".done") ?? {
             FileManager.default.createFile(atPath: report + ".done", contents: nil); return FileHandle(forWritingAtPath: report + ".done") }() {

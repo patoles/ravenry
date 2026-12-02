@@ -46,7 +46,7 @@ extension SelfTestBoard {
         pg.buttons["try-panes"]?.performClick(nil)
         let started = wait(6) { self.sentSince(n).contains("POST /api/sessions/start") || self.toasts(since: L).contains(t("learn.noAssistant")) }
         check("learn_try_starts_or_says", started, "sent \(sentSince(n)) toasts \(toasts(since: L))")
-        _ = wait(4) { self.board.log.dropFirst(L).contains { $0.hasPrefix("toast ") || $0.hasPrefix("session ") || $0.hasPrefix("try: message") } }
+        _ = wait(4) { self.board.log.dropFirst(L).contains { $0.hasPrefix("notice ") || $0.hasPrefix("session ") || $0.hasPrefix("try: message") } }
         learnTryChecks()
         // The phone's card opens the phone card.
         board.openLearn()

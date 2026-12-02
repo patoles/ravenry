@@ -331,7 +331,7 @@ final class BriefPage: Box, NSTextViewDelegate, BackLinked {
     /// The note sent: a line under Notes in the brief (POST /api/note), then the brief read again.
     private func addNote() {
         let text = noteField.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { window?.makeFirstResponder(noteField.field); toast?(t("brief.noteFirst")); return }
+        if text.isEmpty { noticeNudge(t("brief.noteFirst"), field: noteField.field); return }
         guard !noteBusy, let hub else { return }
         noteBusy = true
         noteButtons.values.forEach { $0.isEnabled = false }
@@ -340,7 +340,7 @@ final class BriefPage: Box, NSTextViewDelegate, BackLinked {
             guard let self else { return }
             self.noteBusy = false
             self.noteButtons.values.forEach { $0.isEnabled = true }
-            if code != 200 { self.toast?(j["error"] as? String ?? t("page.didNotWork")); return }
+            if code != 200 { self.noticeFailed(j["error"] as? String ?? t("page.didNotWork"), retry: { [weak self] in self?.addNote() }); return }
             self.toast?(t("brief.noteTracked"))
             if self.project == pid { self.closeNote() }
             self.data[pid] = nil

@@ -184,7 +184,7 @@ extension SelfTestBoard {
         let nAcc = d.log.count
         if let w = made() { d.accept(w) }
         check("desk_accept_refused_unproven", wait(5) { d.log.dropFirst(nAcc).contains { $0.hasPrefix("accept \(wid) refused 409") && $0.contains("Not proven yet") } }, d.log.suffix(3).joined(separator: " | "))
-        check("desk_accept_refusal_said", wait(3) { self.toastSays("Not proven yet") })
+        check("desk_accept_refusal_said", wait(3) { self.noticeSays("Not proven yet") })
         settle(0.4)
         deskShot("desk-2-accept-refused.png", toasts: true)
 
@@ -440,7 +440,7 @@ extension SelfTestBoard {
         let made = { hub.state?.works.first { $0.project == "chord-lab" } }
         check("desk_made_work_in_hub", wait(10) { made() != nil && made()?.total == 4 && (made()?.sessions.contains { $0["surfaceId"] as? String == cs?.surfaceId && $0["how"] as? String == "session" } ?? false) },
               String("\(made()?.raw ?? [:])".prefix(400)))
-        check("desk_made_toast", wait(3) { self.toastSays(t("desk.madeToast", ["title": made()?.title ?? "", "n": "4"])) } && t("desk.madeToast", ["title": "X", "n": "4"]) == "X: 4 checks to prove")
+        check("desk_made_toast", wait(3) { self.noticeSays(t("desk.madeToast", ["title": made()?.title ?? "", "n": "4"])) } && t("desk.madeToast", ["title": "X", "n": "4"]) == "X: 4 checks to prove")
         check("desk_made_session_moves_under_it", wait(8) { hub.state?.deskSession(chord) == nil && d.rows["session:\(chord)"] == nil && d.rows["work:\(made()?.id ?? "-")"] != nil })
         check("desk_made_work_selected", wait(5) { d.selected == made()?.id && d.selectedSession == nil })
         check("desk_made_checks_frozen", made()?.checks.allSatisfy { ($0["frozen"] as? Bool) == true && ($0["state"] as? String) == "open" } == true && made()?.checks.map { $0["text"] as? String ?? "" } == setLines,
@@ -488,7 +488,7 @@ extension SelfTestBoard {
         check("desk_chat_reply_posted", wait(8) { d.log.contains("replied \(jump)") }, d.log.suffix(3).joined(separator: " | "))
         // It takes it, works, and hands back: Back to you, as the board says.
         check("desk_chat_call_answered", wait(15) { group(jump) == "back" && d.rows["chat:\(jump)"] == nil && d.rows["back:\(jump)"] != nil }, "\(group(jump))")
-        check("desk_chat_reply_toast", toastSays(t("desk.sentTo", ["title": hub.state?.deskSession(jump)?.title ?? "Jump feel"])) || d.log.contains("replied \(jump)"))
+        check("desk_chat_reply_toast", noticeSays(t("desk.sentTo", ["title": hub.state?.deskSession(jump)?.title ?? "Jump feel"])) || d.log.contains("replied \(jump)"))
         settle(0.3)
         deskShot("desk-8-call-answered.png", toasts: true)
         // The dialog, with its Yes: the keys that pick it, read back from its screen; it leaves Your calls.
@@ -631,7 +631,6 @@ extension SelfTestBoard {
     func deskShot(_ name: String, toasts: Bool = false) {
         if board.phoneCard.isOpen { board.phoneCard.close() }
         // The toasts of earlier steps (a question elsewhere, Started) off the picture, unless it is about one.
-        if !toasts { board.toastStack.clear() }
         window.contentView?.layoutSubtreeIfNeeded()
         settle(0.4)
         picture(name)
@@ -698,8 +697,10 @@ extension SelfTestBoard {
         return same
     }
 
-    func toastSays(_ s: String) -> Bool {
+    /// The words said: on screen in place (a band, a nudge, a line under a box), or a line of the day's Activity.
+    func noticeSays(_ s: String) -> Bool {
+        if Notices.shared.lines.prefix(30).contains(where: { $0.text.contains(s) }) { return true }
         guard let root = window.contentView else { return false }
-        return root.subviews.contains { $0 is ToastView && !$0.isHidden && findLabel($0) { $0.contains(s) } }
+        return findLabel(root) { $0.contains(s) }
     }
 }

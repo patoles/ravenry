@@ -231,7 +231,7 @@ final class PhoneCard: Box, NSTextFieldDelegate {
         hub.post(p, body) { [weak self] code, j in
             guard let self else { return }
             if code == 200 { then?(j) }
-            if code != 200 { self.toast?(j["error"] as? String ?? fail) }
+            if code != 200 { self.noticeFailed(j["error"] as? String ?? fail) }
             else if !self.held, j["access"] != nil { self.data = j }
             else if !self.held, let d = j["devices"], self.data != nil { self.data?["devices"] = d }
             self.busy = false
@@ -483,7 +483,7 @@ final class PhoneCard: Box, NSTextFieldDelegate {
         case "on":
             let so = RButton(t("phone.away.signOut"), small: true) { [weak self] in
                 self?.post("/api/phone/away/signout", [:], t("phone.away.notChanged")) { j in
-                    if j["removed"] as? Bool == false { self?.toast?(t("phone.away.leftListed")) }
+                    if j["removed"] as? Bool == false { self?.noticeFailed(t("phone.away.leftListed")) }
                 }
             }
             so.toolTip = t("phone.away.signOutTip")

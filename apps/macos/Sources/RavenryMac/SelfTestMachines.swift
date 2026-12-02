@@ -75,8 +75,9 @@ extension SelfTestBoard {
         check("machines_said_kept_for_relaunch", MachinesSaid(offscreen: true).newly(in: shapes).isEmpty
               && ProcessInfo.processInfo.environment["RAVENRY_DESKTOP_DATA"].map { FileManager.default.fileExists(atPath: $0 + "/machines-said.json") } == true)
         // Update it opens Machines.
-        let upd = board.toastStack.buttons.first { $0.title == t("mach.updateIt") }
-        upd?.performClick(nil)
+        // Its line in Updates has Update it.
+        let upd = Notices.shared.lines.first { !$0.resolved && $0.text.contains("ravenryd") }?.acts.first { $0.title == t("mach.updateIt") }
+        upd?.run()
         check("machines_update_it_opens", upd != nil && board.front == .page("side.machines", t("mach.title")), "\(board.front)")
         board.hub.testPatch = nil
     }

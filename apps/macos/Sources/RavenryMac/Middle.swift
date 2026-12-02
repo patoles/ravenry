@@ -525,7 +525,7 @@ final class ProjectPageView: MiddleView {
 
     func openFolder(_ p: HubProject) {
         hub?.post("/api/project/open-folder", ["projectId": p.id]) { [weak self] code, j in
-            if code != 200 { self?.say?(j["error"] as? String ?? "The board answered \(code).") }
+            if code != 200 { self?.noticeFailed(j["error"] as? String ?? "The board answered \(code).") }
         }
     }
 
@@ -549,7 +549,7 @@ final class ProjectPageView: MiddleView {
             guard let self else { return }
             self.reviving = false
             if self.projectId == p.id { self.draw(p) }
-            guard code == 200 else { self.say?(j["error"] as? String ?? "The board answered \(code)."); return }
+            guard code == 200 else { self.noticeFailed(j["error"] as? String ?? "The board answered \(code).", retry: { [weak self] in self?.revive(p) }); return }
             self.say?(j["message"] as? String ?? t("project.revived", ["name": p.name]))
             // Its tab in front once the window has its pane.
             let sf = j["surfaceId"] as? String ?? ""
@@ -635,7 +635,7 @@ final class ProjectPageView: MiddleView {
             else {
                 self.pas = nil
                 let e = j["error"] as? String ?? "The board answered \(code)."
-                self.say?(t("project.notSaved", ["why": e]))
+                self.noticeFailed(t("project.notSaved", ["why": e]))
             }
             if self.projectId == p.id { self.draw(p) }
         }

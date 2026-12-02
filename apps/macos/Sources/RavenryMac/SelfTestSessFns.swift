@@ -163,32 +163,13 @@ extension SelfTestBoard {
 
     func sessToast() {
         board.toTerminal()
-        board.toastStack.clear()
+        Notices.shared.clear()
         settle(0.3)
-        let tv = board.toastStack
-        // A plain one (5 s): the pointer over it, through the window's own events, holds it.
-        board.toast("Copied the session's id.")
+        // A confirmation is said by what was pressed and kept in Activity: nothing over the terminal, nothing to hold.
+        board.said("Copied the session's id.")
         settle(0.3)
-        func cross(_ type: NSEvent.EventType) {
-            guard let ta = tv.trackingAreas.first, let w = tv.window else { return }
-            let p = tv.convert(NSPoint(x: tv.bounds.midX, y: tv.bounds.midY), to: nil)
-            // The event AppKit sends the tracking area's owner when the pointer crosses it (a window
-            // off every screen has no pointer to cross it), handed to that owner as AppKit does.
-            if let e = NSEvent.enterExitEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
-                                              eventNumber: 0, trackingNumber: 0, userData: Unmanaged.passUnretained(ta).toOpaque()) {
-                if type == .mouseEntered { (ta.owner as? NSResponder)?.mouseEntered(with: e) } else { (ta.owner as? NSResponder)?.mouseExited(with: e) }
-            }
-        }
-        tv.layoutSubtreeIfNeeded()
-        cross(.mouseEntered)
-        settle(6.0)
-        let held = board.toastTexts.contains("Copied the session's id.")
-        cross(.mouseExited)
-        let left = Date()
-        _ = wait(5) { !self.board.toastTexts.contains("Copied the session's id.") }
-        let after = Date().timeIntervalSince(left)
-        // Once it leaves, what was left of its 5 s, at least 2 s more (it was paused 0.3 s in).
-        check("sess_toast_pointer_holds", held && after >= 1.8 && after < 5.5, String(format: "still there 6 s in while the pointer was over it: %@; gone %.1f s after it left", held ? "yes" : "no", after))
+        check("sess_said_in_activity_not_over", Notices.shared.lines.first?.text == "Copied the session's id." && board.root.band == nil && !board.noticeTexts.contains("Copied the session's id."),
+              board.noticeTexts.joined(separator: " | "))
         // A real arrival (the driver's): its toast's Show opens that session, its row lit and the panel on it.
         // A session at work now (its question is new), the others after.
         let working = board.hub.state?.sections.filter { $0.group == "work" }.flatMap { $0.projects.map(\.id) } ?? []
@@ -196,11 +177,13 @@ extension SelfTestBoard {
               let key = wait(15, { self.board.hub.state?.project(pid)?.sessions.contains { self.board.hub.state?.sidebar(has: "\(pid)/\($0.surfaceId)", in: "you") ?? false } ?? false }) ? board.hub.state?.project(pid)?.sessions.first(where: { self.board.hub.state?.sidebar(has: "\(pid)/\($0.surfaceId)", in: "you") ?? false }).map({ "\(pid)/\($0.surfaceId)" }) : nil else {
             check("sess_toast_arrival", false, "no arrival: \(SelfTestBoard.lastAnswer)"); return
         }
-        guard wait(15, { self.board.toastButtons.contains { $0.title == "Show" } }), let show = board.toastButtons.first(where: { $0.title == "Show" }) else {
-            check("sess_toast_show_opens", false, "no Show: \(board.toastTexts)"); return
+        // Its line in Updates (the Desk's head), with Show.
+        guard wait(15, { Notices.shared.line(key: "needs:\(key)")?.acts.contains { $0.title == t("dec.show") } == true }), let show = Notices.shared.line(key: "needs:\(key)")?.acts.first(where: { $0.title == t("dec.show") }) else {
+            check("sess_toast_show_opens", false, "no Show: \(board.noticeTexts)"); return
         }
-        let said = board.toastTexts.last ?? ""
-        click(show)
+        let said = Notices.shared.line(key: "needs:\(key)")?.text ?? ""
+        check("sess_updates_counts_it", Notices.shared.newCount >= 1, "\(Notices.shared.newCount)")
+        show.run()
         check("sess_toast_show_opens", wait(4) { self.board.front == .session(key) || (self.board.front == .tab && self.board.frontKey == key) } && board.panel.key == key && board.sidebar.rows[key]?.selected == true,
               "toast \"\(said)\"; front \(board.front) panel \(board.panel.key)")
     }
@@ -276,9 +259,9 @@ extension SelfTestBoard {
         var ran: [[String]] = []
         AppInstall.testSetup = { args in DispatchQueue.main.async { ran.append(args) }; return ["ok": true, "plan": "hub"] }
         defer { AppInstall.testSetup = nil }
-        guard let b = board.toastButtons.first(where: { $0.title == t("update.tryAgain") }) else { check("update_try_again_runs_retry", false, "no Try again: \(board.toastTexts)"); return }
-        click(b)
-        check("update_try_again_runs_retry", wait(5) { ran.contains { $0.first == "hub" && $0.contains("--retry") && $0.contains("--resources") } } && !board.toastTexts.contains { $0.hasPrefix("The update to 0.1.29") },
-              "setup ran: \(ran.map { $0.prefix(1).joined() + ($0.contains("--retry") ? " --retry" : "") }.joined(separator: ", ")); toasts \(board.toastTexts.count)")
+        guard let b = Notices.shared.line(key: "update-stopped")?.acts.first(where: { $0.title == t("update.tryAgain") }) else { check("update_try_again_runs_retry", false, "no Try again: \(board.noticeTexts)"); return }
+        b.run()
+        check("update_try_again_runs_retry", wait(5) { ran.contains { $0.first == "hub" && $0.contains("--retry") && $0.contains("--resources") } } && !board.noticeTexts.contains { $0.hasPrefix("The update to 0.1.29") },
+              "setup ran: \(ran.map { $0.prefix(1).joined() + ($0.contains("--retry") ? " --retry" : "") }.joined(separator: ", ")); toasts \(board.noticeTexts.count)")
     }
 }

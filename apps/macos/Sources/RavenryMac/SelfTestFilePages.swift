@@ -304,7 +304,9 @@ extension SelfTestBoard {
         press("sheet:ok")
         check("bugs_archive_posts", posted(n, "/api/pages/item/archive") && wait(5) { self.toasts(since: L).contains(t("pg.archived", ["title": "Save lost after a crash"])) } && wait(8) { self.row(0, "save-lost.md") == nil })
         n = board.hub.sent.count
-        board.toastButton?.performClick(nil)
+        // Undo on the page's head line, in place (Notices.swift): its time and its draining edge.
+        board.render(force: true)
+        (board.root.band?.subviews.first as? NoticeBand)?.buttons[t("notice.undo")]?.performClick(nil)
         check("bugs_archive_undo", posted(n, "/api/pages/item/restore") && wait(8) { self.row(0, "save-lost.md") != nil }, sentSince(n).joined(separator: ","))
         idle()
         n = board.hub.sent.count

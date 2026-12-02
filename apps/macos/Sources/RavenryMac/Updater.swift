@@ -277,6 +277,7 @@ final class Updater: NSObject, NSMenuItemValidation {
                     self.state = .ready(f.version)
                     AppInstall.shared.log("update: \(f.version) is ready at \(app.path): SHA-256, codesign --verify --deep --strict and Team ID \(self.team ?? "") checked; it installs when Ravenry quits")
                     self.running = false
+                    self.sayReady()
                     self.whenReady()
                 case .failure(let e): self.finish(.failure(e))
                 }
@@ -510,10 +511,21 @@ final class Updater: NSObject, NSMenuItemValidation {
         show(alert(t("update.downloading", ["version": v]), t("update.downloadingS"), buttons: [t("update.ok")]))
     }
 
+    /// A ready update: no window over the person's work (docs/NOTIFICATIONS.md); Check for Updates opens the Desk's
+    /// Activity, where its line has Restart Now.
     func offerRestart() {
-        guard case .ready(let v) = state else { return }
-        let a = alert(t("update.ready", ["version": v]), t("update.readyS"), buttons: [t("update.restartNow"), t("update.later")])
-        show(a) { [weak self] r in if r == .alertFirstButtonReturn { self?.installNow() } }
+        guard case .ready = state else { return }
+        sayReady()
+        guard let b = Board.lastFront else { return }
+        b.showDesk(why: "update ready")
+        b.desk.showActivity()
+    }
+
+    /// "Ravenry 0.1.124 is ready" in Updates, with Restart Now (once per version).
+    func sayReady() {
+        guard case .ready(let v) = state, Notices.shared.line(key: "update-ready:\(v)") == nil else { return }
+        Board.lastFront?.fromElsewhere(t("update.ready", ["version": v]), detail: t("notice.updateReadySub"),
+                                       acts: [(t("update.restartNow"), { [weak self] in self?.installNow() })], key: "update-ready:\(v)", mark: "work")
     }
 
     func alert(_ title: String, _ detail: String, buttons: [String], warning: Bool = false) -> NSAlert {

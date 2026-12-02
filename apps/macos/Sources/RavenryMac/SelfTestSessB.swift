@@ -312,10 +312,10 @@ extension SelfTestBoard {
         }
         let chip = board.sidebar.tags[key].flatMap { $0 }.map { texts($0).joined() } ?? ""
         check("sb_codex_needs_you", sb(key, inSection: "you") && chip == "Codex", "chip \(chip); in you \(sb(key, inSection: "you")); line \(board.hub.state?.find(key)?.session.raw["reasons"] ?? "-")")
-        // The alert: the app says it needs you (a toast with Show, as for any arrival not in front).
-        // Its arrival said: a toast with Show, or the panel opening when it is the session in front (never a toast about that one).
-        let said = board.log.filter { $0.hasPrefix("arrived \(key)") || ($0.hasPrefix("toast ") && $0.contains("harbour-light") && $0.contains("needs you")) }
-        check("sb_codex_alert", !said.isEmpty, said.joined(separator: " | ") + "; toasts: " + board.toastTexts.joined(separator: " | "))
+        // The alert: the app says it needs you (a line in Updates with Show, as for any arrival not in front).
+        // Its arrival said: a line in Updates with Show, or the panel opening when it is the session in front (never a line about that one).
+        let said = board.log.filter { $0.hasPrefix("arrived \(key)") || ($0.hasPrefix("notice ") && $0.contains("harbour-light") && $0.contains("needs you")) }
+        check("sb_codex_alert", !said.isEmpty, said.joined(separator: " | ") + "; toasts: " + board.noticeTexts.joined(separator: " | "))
         board.pickSession(key, why: "test")
         settle(0.5)
         check("sb_codex_reason", reasonShown()?.hasPrefix("From hook events:") == true, reasonShown() ?? "none")
@@ -673,11 +673,11 @@ extension SelfTestBoard {
         size(1280, 820)
     }
 
-    // MARK: SESS-019: a question's toast stays until it is answered
+    // MARK: SESS-019: a question's line in Updates stays new until it is answered
 
     private func sbQuestionToast() {
         board.toTerminal()
-        board.toastStack.clear()
+        Notices.shared.clear()
         settle(0.3)
         let working = board.hub.state?.projects.filter { p in p.sessions.contains { $0.group == "work" && $0.pane == nil && $0.sessionId != nil } }.map(\.id) ?? []
         let candidates = working + ["paper-boat", "notes-app", "garden-planner", "recipe-box", "weather-widget"]
@@ -685,15 +685,15 @@ extension SelfTestBoard {
         let key = wait(20, { self.board.hub.state?.project(pid)?.sessions.contains { self.board.hub.state?.sidebar(has: "\(pid)/\($0.surfaceId)", in: "you") ?? false } ?? false })
             ? board.hub.state?.project(pid)?.sessions.first(where: { self.board.hub.state?.sidebar(has: "\(pid)/\($0.surfaceId)", in: "you") ?? false }).map { "\(pid)/\($0.surfaceId)" } : nil
         let l0 = board.log.count
-        let shown = wait(10) { self.board.toastTexts.contains { $0.contains("Paint the lamp room") } }
+        let shown = wait(10) { self.board.noticeTexts.contains { $0.contains("Paint the lamp room") } }
         settle(14)
-        let stays = board.toastTexts.contains { $0.contains("Paint the lamp room") }
-        check("sb_question_toast_stays", key != nil && shown && stays, "on \(pid) \(key ?? "-"): shown \(shown), still there 14 s later \(stays); " + board.log.dropFirst(l0).filter { $0.hasPrefix("arrived") || $0.hasPrefix("toast") || $0.hasPrefix("state") }.prefix(6).joined(separator: " | "))
-        // Answered (its next prompt): the toast goes.
+        let stays = board.noticeTexts.contains { $0.contains("Paint the lamp room") }
+        check("sb_question_toast_stays", key != nil && shown && stays, "on \(pid) \(key ?? "-"): shown \(shown), still there 14 s later \(stays); " + board.log.dropFirst(l0).filter { $0.hasPrefix("arrived") || $0.hasPrefix("notice") || $0.hasPrefix("state") }.prefix(6).joined(separator: " | "))
+        // Answered (its next prompt): its line is over.
         if let k = key, let sid = board.hub.state?.find(k)?.session.sessionId {
             _ = ask(["do": "events", "sid": sid, "events": [["event": "UserPromptSubmit", "prompt": "White"]]])
         }
-        check("sb_question_toast_goes_answered", wait(20) { !self.board.toastTexts.contains { $0.contains("Paint the lamp room") } }, board.toastTexts.joined(separator: " | "))
+        check("sb_question_toast_goes_answered", wait(20) { !self.board.noticeTexts.contains { $0.contains("Paint the lamp room") } }, board.noticeTexts.joined(separator: " | "))
     }
 
     // MARK: SESS-047: Discard a worktree session's copy
@@ -715,8 +715,7 @@ extension SelfTestBoard {
         guard let (p, folder) = picked else { check("sb_discard_worktree", false, "no folder another session works in: " + texts(st).prefix(8).joined(separator: " | ")); return }
         let s0 = board.hub.sent.count
         let said = texts(st).prefix(10).joined(separator: " | ") + " go \(st.go.isEnabled ? "on" : "off") in window \(st.go.window != nil)"
-        // Start, pressed again if the page drew itself anew under the press (no toast over it).
-        board.toastStack.clear()
+        // Start, pressed again if the page drew itself anew under the press.
         for _ in 0..<3 where !board.hub.sentBodies.dropFirst(0).contains(where: { $0.path == "/api/sessions/start" && $0.body["worktree"] as? Bool == true }) && st.setup == nil {
             _ = wait(5) { (st.controls["go"] as? RButton)?.window != nil && (st.controls["go"] as? RButton)?.isEnabled == true }
             if let g = st.controls["go"] as? RButton { click(g) }

@@ -165,7 +165,7 @@ final class FilePage: FormPage {
         hub.post(path, body) { [weak self] code, j in
             guard let self else { return }
             self.pending -= 1
-            if code != 200, let f = fail { self.toast?(j["error"] as? String ?? f) }
+            if code != 200, let f = fail { self.noticeFailed(j["error"] as? String ?? f) }
             done?(code, j)
             if reload { self.load(k) }
         }
@@ -267,7 +267,7 @@ final class FilePage: FormPage {
                 })
                 return
             }
-            if code != 200 { self.toast?(j["error"] as? String ?? t("page.nothingTyped")); return }
+            if code != 200 { self.noticeFailed(j["error"] as? String ?? t("page.nothingTyped")); return }
             if let p = j["projectId"] as? String, let s = j["surfaceId"] as? String { self.host?.pickSession("\(p)/\(s)") }
             self.toast?(j["sent"] as? Bool == true ? t("pg.sent") : t("pg.typedInBox"))
         }
@@ -281,13 +281,13 @@ final class FilePage: FormPage {
         case "folder": Outside.openFile((itemPath(v, item, sec) as NSString).deletingLastPathComponent)
         case "page":
             let p = o["page"] as? String ?? ""
-            if let r = host?.rows().first(where: { $0.id == p || $0.route == p }) { host?.openPage(r.key) } else { toast?(t("pg.noPage", ["page": p])) }
+            if let r = host?.rows().first(where: { $0.id == p || $0.route == p }) { host?.openPage(r.key) } else { noticeFailed(t("pg.noPage", ["page": p])) }
         case "link":
             let url = PageFmt.text(item.flatMap { PageFmt.field($0, o["field"] as? String ?? "") })
             if url.hasPrefix("http://") || url.hasPrefix("https://") { openSheet("link", linkSheet(url)) }
         case "project", "session":
             let name = PageFmt.fill(o["text"], item ?? [:])
-            if host?.pickProject(name) != true { toast?(t("pg.noProject", ["name": name])) }
+            if host?.pickProject(name) != true { noticeFailed(t("pg.noProject", ["name": name])) }
         default: break
         }
     }
@@ -313,7 +313,7 @@ final class FilePage: FormPage {
             // The brief's form, as the hub's browser board opens it (openModal, mode
             // brief): the person writes it, POST /api/project/brief (BRIEF-006).
             host?.openPage("writebrief:\(id)")
-        default: toast?(t("pg.notInstalled", ["plugin": a["plugin"] as? String ?? ""]))
+        default: noticeFailed(t("pg.notInstalled", ["plugin": a["plugin"] as? String ?? ""]))
         }
     }
 
@@ -324,7 +324,7 @@ final class FilePage: FormPage {
         case "ravenry:plan": openPlan(item)
         case "ravenry:session-sheet":
             let id = PageFmt.text(item["id"])
-            if host?.pickProject(id) != true { toast?(t("pg.noProject", ["name": id])) }
+            if host?.pickProject(id) != true { noticeFailed(t("pg.noProject", ["name": id])) }
         case "ravenry:idea-thread": host?.openIdea(PageFmt.text((item["$ravenry"] as? [String: Any])?["id"] ?? item["id"]))
         default:
             if let sec {
@@ -343,7 +343,7 @@ final class FilePage: FormPage {
 
     /// A project's brief at an objective: Ravenry's brief page, else the project.
     private func openBrief(_ pid: String, _ objective: String?) {
-        if let ob = host?.openBrief { ob(pid, objective) } else if host?.pickProject(pid) != true { toast?(t("pg.noProject", ["name": pid])) }
+        if let ob = host?.openBrief { ob(pid, objective) } else if host?.pickProject(pid) != true { noticeFailed(t("pg.noProject", ["name": pid])) }
     }
 
     /// A task of a brief's objective ticked or unticked (POST /api/brief/tick); the page read again after.
@@ -410,7 +410,7 @@ final class FilePage: FormPage {
         let hint = (err["hint"] as? String).map { " " + $0 } ?? ""
         let text = t("pg.fixText", ["file": file, "line": PageFmt.text(err["line"]), "message": err["message"] as? String ?? "", "hint": hint])
         let project = (v["project"] as? [String: Any])?["id"] as? String
-        guard let session = project ?? host?.lastProject() else { Outside.copy(text); toast?(t("page.noSessionToAsk")); return }
+        guard let session = project ?? host?.lastProject() else { Outside.copy(text); Board.lastFront?.said(t("page.noSessionToAsk"), word: t("notice.copied")); return }
         send("/api/pages/ask", ["key": v["key"] as? String ?? key, "kind": "fix", "text": text, "session": session], fail: t("page.nothingTyped"), reload: false) { [weak self] code, j in
             guard code == 200, let p = j["projectId"] as? String, let s = j["surfaceId"] as? String else { return }
             self?.host?.pickSession("\(p)/\(s)")
@@ -1371,7 +1371,7 @@ final class FilePage: FormPage {
     private func brainstorm(_ v: [String: Any]) -> NSView {
         let off = self.off(v)
         let f = field("seed", t("pg.seed"))
-        let empty = { [weak self] in self?.window?.makeFirstResponder(f.field); self?.toast?(t("pg.typeSeed")) }
+        let empty = { [weak self] in self?.noticeNudge(t("pg.typeSeed"), field: f.field) }
         let add = btn("bs:add", t("pg.addIdea"), small: false) { [weak self] in
             guard let self else { return }
             let s = self.typed("seed")
@@ -1569,7 +1569,7 @@ final class FilePage: FormPage {
         let ask = { [weak self] in
             guard let self else { return }
             let text = t("pg.mergeText", ["name": name, "from": from, "to": to, "file": v["file"] as? String ?? "", "path": v["defaultPath"] as? String ?? ""])
-            guard let session = self.host?.lastProject() else { Outside.copy(text); self.toast?(t("page.noSessionToAsk")); return }
+            guard let session = self.host?.lastProject() else { Outside.copy(text); Board.lastFront?.said(t("page.noSessionToAsk"), word: t("notice.copied")); return }
             self.send("/api/pages/ask", ["key": v["key"] as? String ?? "", "kind": "merge", "text": text, "session": session], fail: t("page.nothingTyped"), reload: false) { code, j in
                 guard code == 200 else { return }
                 self.closeSheet()

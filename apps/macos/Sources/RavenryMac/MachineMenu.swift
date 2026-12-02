@@ -76,10 +76,10 @@ final class MachineMenu: NSObject, NSMenuItemValidation {
                j["choice"] as? String == "not-now", j["other"] as? String == other { return }
             let what = c["otherWhat"] as? String ?? tilde(other)
             inst.log("command: a terminal's ravenry is \(what) (\(other)): offered")
-            Board.lastFront?.toast(t("command.offer", ["what": what]), actions: [
-                (t("command.offerYes"), { [weak self] in self?.menuCommand(nil) }),
-                (t("command.offerNo"), { [weak self] in self?.notNow(other) }),
-            ], key: "ravenry-command", seconds: .infinity)
+            Board.lastFront?.fromElsewhere(t("command.offer", ["what": what]), acts: [
+                (t("command.offerYes"), { [weak self] in Notices.shared.resolve(key: "ravenry-command"); self?.menuCommand(nil) }),
+                (t("command.offerNo"), { [weak self] in Notices.shared.resolve(key: "ravenry-command"); self?.notNow(other) }),
+            ], key: "ravenry-command", mark: "you")
         }
     }
 
@@ -125,7 +125,7 @@ final class MachineMenu: NSObject, NSMenuItemValidation {
             self.command = j
             self.commandItem?.title = self.installed ? t("command.menuRemove") : t("command.menuInstall")
             let ok = j["ok"] as? Bool == true
-            Board.lastFront?.toast(ok ? done : t("command.failed", ["why": j["error"] as? String ?? "no answer"]))
+            if ok { Board.lastFront?.said(done) } else { Board.lastFront?.fromElsewhere(t("command.failed", ["why": j["error"] as? String ?? "no answer"]), key: "ravenry-command-failed", mark: "bad") }
         }
     }
 

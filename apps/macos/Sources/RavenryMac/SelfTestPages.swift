@@ -22,7 +22,7 @@ extension SelfTestBoard {
     }
     func shows(_ v: NSView, _ s: String) -> Bool { texts(v).contains { $0.contains(s) } }
     /// The toasts since `n` log lines.
-    func toasts(since n: Int) -> [String] { board.log.dropFirst(n).filter { $0.hasPrefix("toast ") }.map { String($0.dropFirst(6)) } }
+    func toasts(since n: Int) -> [String] { board.log.dropFirst(n).filter { $0.hasPrefix("notice ") }.map { String($0.dropFirst(7)) } }
     func sentSince(_ n: Int) -> [String] { Array(board.hub.sent.dropFirst(n)) }
     /// Types into a page's field as the keyboard would.
     func typeIn(_ f: FieldBox, _ s: String) {

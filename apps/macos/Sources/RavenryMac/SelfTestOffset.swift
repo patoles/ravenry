@@ -4,8 +4,7 @@
 // with its choices) it erases its rows from the bottom up and draws the
 // shorter frame where the tall one began. The rows under it stay empty, so
 // the prompt sat in the middle of the pane, the bottom of it black, and the
-// toasts, which go to the larger side of the cursor's line, sat right on
-// its status lines (2026-11-30, "some sessions are offset (the
+// floating notices of the time sat right on its status lines (2026-11-30, "some sessions are offset (the
 // notification too)"). Its frame fills the screen again only when it draws
 // itself whole, which it does after each size it is told
 // (TerminalView.checkShortFrame).
@@ -55,8 +54,8 @@ extension SelfTestBoard {
             return v.convert(rect, to: board.root)
         }
         func needsYou() {
-            board.toastStack.clear()
-            board.toast("momentum-platformer needs you: The build you have already includes both fixes, the hook on R2 and the camera's lead.", actions: [("Show", {})], key: "offset-needs", seconds: .infinity)
+            Notices.shared.clear()
+            board.fromElsewhere("momentum-platformer needs you: The build you have already includes both fixes, the hook on R2 and the camera's lead.", acts: [("Show", {})], key: "offset-needs")
             board.render(force: true)
             settle(0.4)
         }
@@ -79,8 +78,8 @@ extension SelfTestBoard {
         check("offset_long_drawn_whole_again", redraws.last == "\(long.gridSize.cols)x\(long.gridSize.rows)", "sizes it drew at: \(redraws.isEmpty ? "none" : redraws.joined(separator: ", ")), its pane \(long.gridSize.cols)x\(long.gridSize.rows)")
         check("offset_long_size_kept", long.gridSize.rows == after.rows, "view \(long.gridSize) frames \(after.rows)")
         needsYou()
-        let st = board.toastStack.frame, pb = promptBlock(long)
-        check("offset_long_toast_off_prompt", !st.intersects(pb), "stack \(st) prompt block \(pb)")
+        let st = floating(), pb = promptBlock(long)
+        check("offset_long_nothing_over_prompt", st.allSatisfy { !$0.intersects(pb) }, "over it \(st) prompt block \(pb)")
         picture("offset-long-after.png")
 
         // A session just started: its frame at the top, nothing above it to bring down. It stays
@@ -92,13 +91,19 @@ extension SelfTestBoard {
         check("offset_short_drawn", drawn && s.history == 0, "\(s)")
         check("offset_short_not_asked", (try? String(contentsOf: dir.appendingPathComponent("redraws-short"), encoding: .utf8)) == nil, "a session with nothing above its frame was told a size")
         needsYou()
-        let st2 = board.toastStack.frame, pb2 = promptBlock(short)
-        check("offset_short_toast_off_prompt", !st2.intersects(pb2), "stack \(st2) prompt block \(pb2)")
-        let tr = short.convert(short.bounds, to: board.root)
-        check("offset_short_toast_in_pane", tr.contains(st2), "stack \(st2) pane \(tr)")
-        picture("offset-short-toast.png")
-        board.toastStack.clear()
+        let st2 = floating(), pb2 = promptBlock(short)
+        check("offset_short_nothing_over_prompt", st2.allSatisfy { !$0.intersects(pb2) }, "over it \(st2) prompt block \(pb2)")
+        picture("offset-short-notice.png")
+        Notices.shared.clear()
         try? FileManager.default.removeItem(at: dir)
+    }
+
+    /// What lies over the terminal now, in the window's coordinates: a notice's band or any view laid over the sheet
+    /// (nothing, since notices are in place; a band is in the flow, the panes under it).
+    private func floating() -> [NSRect] {
+        let r = board.root
+        let bands = ([r.band].compactMap { $0 } + r.subviews.filter { $0 is NoticeBand }).filter { !$0.isHidden && $0.window != nil }
+        return bands.map { $0.convert($0.bounds, to: r) }.filter { b in board.ws.boxes.values.contains { $0.convert($0.bounds, to: r).intersects(b) } }
     }
 
     /// The stand-in (zsh): `session.zsh MODE GO RAVENRYD`. long: a

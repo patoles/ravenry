@@ -67,13 +67,13 @@ extension SelfTestBoard {
         pg.load()
         _ = wait(5) { self.shows(pg, "hull tilts") }
 
-        // An agent saves one: the toast with Undo and Show, the card lit with Just now and Undo, the dot.
+        // An agent saves one, with no card answered here: its line in Updates with Undo and Show, the card lit with Just now and Undo, the dot.
         var n = board.log.count
         check("dec_agent_saves", arrival(1))
-        check("dec_toast_saved", wait(8) { self.toasts(since: n).contains("Saved your decision: the sail.") } && board.toastButtons.map { $0.title } == [t("dec.undo"), t("dec.show")],
-              toasts(since: n).joined(separator: ",") + " " + board.toastButtons.map { $0.title }.joined(separator: ","))
+        check("dec_toast_saved", wait(8) { self.toasts(since: n).contains("Saved your decision: the sail.") } && decisionActs.map(\.title) == [t("notice.undo"), t("dec.show")],
+              toasts(since: n).joined(separator: ",") + " " + decisionActs.map(\.title).joined(separator: ","))
         check("dec_sidebar_dot", wait(8) { side.decisions == (6, true) }, "\(side.decisions)")
-        board.toastButtons.last?.performClick(nil)
+        decisionActs.last?.run()
         let liveId = board.log.last { $0.hasPrefix("decisions d") }.map { String($0.dropFirst(10)) } ?? ""
         check("dec_toast_show_lights_it", !liveId.isEmpty && pg.lit == liveId && board.root.middle === pg, board.log.suffix(3).joined(separator: ","))
         check("dec_live_card", wait(5) { pg.undos[liveId] != nil && self.shows(pg.cards[liveId] ?? pg, t("dec.justNow")) && pg.cards[liveId]?.ring == "work" }, texts(pg.cards[liveId] ?? pg).joined(separator: " | "))
@@ -88,11 +88,11 @@ extension SelfTestBoard {
         // An agent replaces one: the toast's own Undo brings the old one back.
         n = board.log.count
         check("dec_agent_replaces", arrival(2))
-        check("dec_toast_replaced", wait(8) { self.toasts(since: n).contains(t("dec.replacedToast")) } && board.toastButtons.count == 2, toasts(since: n).joined(separator: ","))
+        check("dec_toast_replaced", wait(8) { self.toasts(since: n).contains(t("dec.replacedToast")) } && decisionActs.count == 2, toasts(since: n).joined(separator: ","))
         check("dec_replaced_drops_old", wait(5) { self.shows(pg, "Reminders go out at 8 in the morning.") && pg.cards["dnew2345"] == nil }, texts(pg).prefix(8).joined(separator: " | "))
         s = board.hub.sent.count
         n = board.log.count
-        board.toastButtons.first?.performClick(nil)
+        decisionActs.first?.run()
         check("dec_toast_undo_posts", wait(5) { self.sentSince(s).contains("POST /api/decisions/undo") }, sentSince(s).joined(separator: ","))
         check("dec_toast_undo_done", wait(8) { self.toasts(since: n).contains(t("dec.undone")) && !self.shows(pg, "8 in the morning") && pg.cards["dnew2345"] != nil }, toasts(since: n).joined(separator: ","))
 
@@ -105,13 +105,16 @@ extension SelfTestBoard {
         }
         saved("dgrpaaaa", "The dock is on the right.", "dock", ["dgrpaaaa"], "Saved your decision: the dock.")
         saved("dgrpbbbb", "The dock hides in full screen.", "dock in full screen", ["dgrpaaaa", "dgrpbbbb"], "Saved 2 decisions, the latest on the dock in full screen.")
-        let saidNow = board.toastTexts.filter { $0.hasPrefix("Saved") }
-        check("dec_group_one_toast_updated", saidNow == ["Saved 2 decisions, the latest on the dock in full screen."] && board.toastButtons.map { $0.title } == [t("dec.undo"), t("dec.show")],
-              board.toastTexts.joined(separator: ",") + " " + board.toastButtons.map { $0.title }.joined(separator: ","))
-        board.toastStack.drop(key: "decision")
+        let saidNow = board.noticeTexts.filter { $0.hasPrefix("Saved") }
+        check("dec_group_one_toast_updated", saidNow == ["Saved 2 decisions, the latest on the dock in full screen."] && decisionActs.map(\.title) == [t("notice.undo"), t("dec.show")],
+              board.noticeTexts.joined(separator: ",") + " " + decisionActs.map(\.title).joined(separator: ","))
+        Notices.shared.resolve(key: "decision")
         screenDecisionsMore()
         finishDecisions()
     }
+
+    /// The actions of the decision's line in Updates (Undo for its minute, Show).
+    var decisionActs: [Notices.Act] { Notices.shared.line(key: "decision")?.acts ?? [] }
 
     /// The empty ledger, as the Electron app's reference shows it.
     private func finishDecisions() {

@@ -212,7 +212,7 @@ final class WorktreeCards {
         hub.post("/api/sessions/\(enc(s.surfaceId))/merge", ["mode": d?["mergeMode"] as? String ?? "ff"]) { [weak self] code, j in
             guard let self else { return }
             self.busy = false
-            if code != 200 { self.toast(j["error"] as? String ?? "The board answered \(code).") }
+            if code != 200 { Board.lastFront?.failed(j["error"] as? String ?? "The board answered \(code).") }
             self.forget(s.surfaceId)
             self.rerender()
             done?(code == 200)
@@ -227,7 +227,7 @@ final class WorktreeCards {
             guard let self else { return }
             self.busy = false
             self.discardAsk.remove(s.surfaceId)
-            self.toast(code == 200 ? t("review.discarded", ["branch": branch]) : j["error"] as? String ?? "The board answered \(code).")
+            if code == 200 { self.toast(t("review.discarded", ["branch": branch])) } else { Board.lastFront?.failed(j["error"] as? String ?? "The board answered \(code).") }
             self.forget(s.surfaceId)
             self.rerender()
         }
@@ -235,7 +235,7 @@ final class WorktreeCards {
 
     private func post(_ s: HubSession, _ what: String, _ ok: String) {
         hub.post("/api/sessions/\(enc(s.surfaceId))/\(what)", [:]) { [weak self] code, j in
-            self?.toast(code == 200 ? ok : j["error"] as? String ?? "The board answered \(code).")
+            if code == 200 { self?.toast(ok) } else { Board.lastFront?.failed(j["error"] as? String ?? "The board answered \(code).") }
             self?.forget(s.surfaceId)
             self?.rerender()
         }
@@ -622,7 +622,7 @@ final class ReviewView: Box, BackLinked {
         if txt.isEmpty { if let v = composer { window?.makeFirstResponder(v) }; return }
         hub?.post("/api/sessions/\(enc(surface))/review/comment", ["file": c.file, "line": c.line, "side": c.side, "text": txt]) { [weak self] code, j in
             guard let self else { return }
-            if code != 200 { self.toast(j["error"] as? String ?? t("review.notKept")); return }
+            if code != 200 { self.noticeFailed(j["error"] as? String ?? t("review.notKept")); return }
             self.composing = nil
             self.loadComments()
             self.draw()
@@ -631,7 +631,7 @@ final class ReviewView: Box, BackLinked {
 
     private func remove(_ id: String) {
         hub?.post("/api/sessions/\(enc(surface))/review/remove", ["id": id]) { [weak self] code, j in
-            if code != 200 { self?.toast(j["error"] as? String ?? t("review.couldNotTakeBack")) }
+            if code != 200 { self?.noticeFailed(j["error"] as? String ?? t("review.couldNotTakeBack")) }
             self?.loadComments()
         }
     }
@@ -644,7 +644,7 @@ final class ReviewView: Box, BackLinked {
             guard let self else { return }
             self.busy = false
             if code == 200 { let n = (j["sent"] as? [Any])?.count ?? 0; self.toast("Sent \(n) comment\(n == 1 ? "" : "s").") }
-            else { self.toast(t("review.couldNotSend", ["why": j["error"] as? String ?? "the board answered \(code)"])) }
+            else { self.noticeFailed(t("review.couldNotSend", ["why": j["error"] as? String ?? "the board answered \(code)"])) }
             self.loadComments()
             self.draw()
         }

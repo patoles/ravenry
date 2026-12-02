@@ -23,6 +23,9 @@ alerts) for things that need the person while away stay as they are.
 | **Undo** | On the element's changed line: "Undo 0:48" counting down and a green edge draining under the line (the answered card for a decision; the page's head line for Archived, Closed). Pressed: the line says Undone. | Its minute (a decision: the hub's `undo_until`). |
 | **From elsewhere** | **Updates · N** at the Desk's head (the phone: the Desk's top row of chips), N the new ones. It opens the day's **Activity** in the Desk's place (picture C's timeline: Now, Earlier today, each line with its action, All / Needs action / Undoable, Back to the Desk). A piece of work that finished also shows on its own row in Ready to accept: "finished 1 min ago", ringed blue. | Until seen; its line stays in the day. |
 
+Nothing left floating from elsewhere stays over the Desk either: the phone
+card and the plan usage popover close when the Desk comes up.
+
 Activity is kept per device for the day (the Mac in memory and in
 `~/Library/Application Support/Ravenry/activity-<day>.json`; the phone in
 its storage), newest first: what the person did, what happened elsewhere,
@@ -78,7 +81,7 @@ code. "Mac" and "phone" name where it was said; both now say it the same way.
 
 | Words | Was | Now |
 |---|---|---|
-| {session} · {project} needs you: {question}, with Show (SESS-019); {tab} needs you: ..., with Show | Mac toast until answered | X: Updates entry with Show; leaves New once answered (the Desk already has its card); the Mac banner as before |
+| {session} · {project} needs you: {question}, with Show (SESS-019); {tab} needs you: ..., with Show | Mac toast until answered, over the Desk too | X: Updates entry with Show, never over the Desk, its chat panel or a project's page (the call is already its card there); Show opens that card on the Desk, selected (its piece of work, the call, or the session); a shell tab's opens the tab; leaves New once answered; the Mac banner as before |
 | Saved your decision: the {scope}. / Decision replaced: the {scope}. / Saved 3 decisions, the latest on the {scope}. with Undo and Show (DEC-003, grouped) | Mac + phone toast, a minute | U on the answered card when the decision follows a card answered on this Desk in the last 10 min (same project or session): "Saved as your decision on the {scope}. Agents read it before they ask." with Undo 0:48 and the draining edge; else X: an Updates entry with Undo (its minute) and Show. Undo pressed: the line says Undone (struck through in Activity: "Undone at 13:52. The decision before it holds again."); after the minute: "The minute to undo it is over; you can still remove it on the Decisions page." (dec.undoOver) as the line's words |
 | That session has ended. (else.ended) | Mac toast | X: Updates entry; the session's own view already says it ended |
 | All {n} sessions are back. / The session is back. | Mac + phone | X: Updates entry (no action); the restart card shows it too |

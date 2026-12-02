@@ -48,7 +48,7 @@ extension SelfTestBoard {
         deskShot("desk-13-hand-call.png")
         let n0 = d.log.count
         if let b = d.buttons["hand:\(nid):0:failed"] { pressDesk(b) }
-        check("desk_not_right_needs_a_note", d.log.dropFirst(n0).contains { $0.hasPrefix("not right \(nid) 0: no note") } && !d.log.dropFirst(n0).contains { $0.hasPrefix("prove ") } && toastSays(t("desk.proofNeedsNote")), d.log.suffix(2).joined(separator: " | "))
+        check("desk_not_right_needs_a_note", d.log.dropFirst(n0).contains { $0.hasPrefix("not right \(nid) 0: no note") } && !d.log.dropFirst(n0).contains { $0.hasPrefix("prove ") } && noticeSays(t("desk.proofNeedsNote")), d.log.suffix(2).joined(separator: " | "))
         if let f = d.fields["proofnote:\(nid):0"] { f.stringValue = "Instant on my phone"; f.onChange?(f.stringValue) }
         if let b = d.buttons["hand:\(nid):0:proven"] { pressDesk(b) }
         check("desk_proven_by_me_posted", wait(8) { let p = proof(nid, 0); return p?["state"] as? String == "proven" && p?["by"] as? String == "person" && (p?["person"] as? [String: Any])?["note"] as? String == "Instant on my phone" },

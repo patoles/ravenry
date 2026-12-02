@@ -76,10 +76,11 @@ enum FreshStart {
         say(t("panel.freshCopied"))
     }
 
-    static func start(_ hub: HubClient?, _ p: HubProject, _ s: HubSession, say: @escaping (String) -> Void) {
+    /// `say(ok, words)`: started (mine), or the hub's words why not (an error).
+    static func start(_ hub: HubClient?, _ p: HubProject, _ s: HubSession, say: @escaping (Bool, String) -> Void) {
         guard let sid = s.sessionId else { return }
         hub?.post("/api/handoff/start", ["projectId": p.id, "sessionId": sid]) { code, j in
-            say(code == 200 ? t("panel.freshStarted", ["where": j["surfaceRef"] as? String ?? t("panel.aNewTab")]) : (j["error"] as? String ?? "\(code)"))
+            say(code == 200, code == 200 ? t("panel.freshStarted", ["where": j["surfaceRef"] as? String ?? t("panel.aNewTab")]) : (j["error"] as? String ?? "\(code)"))
         }
     }
 }
@@ -253,7 +254,8 @@ final class ReplyBox: Box, NSTextFieldDelegate {
             ReplyBox.files[k, default: []].append(f)
             guard let d = try? Data(contentsOf: u) else {
                 ReplyBox.files[k]?.removeAll { $0 === f }
-                say(t("panel.couldNotSave", ["name": f.name, "why": "it could not be read"]))
+                ReplyBox.errors[k] = t("panel.couldNotSave", ["name": f.name, "why": "it could not be read"])
+                Board.lastFront?.log.append("notice \(ReplyBox.errors[k] ?? "")")
                 continue
             }
             hub?.postBytes("/api/inbox/\(pid.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? pid)", d, filename: f.name) { [weak self] code, j in
@@ -261,7 +263,8 @@ final class ReplyBox: Box, NSTextFieldDelegate {
                     f.path = path; f.short = j["short"] as? String ?? path; f.pending = false
                 } else {
                     ReplyBox.files[k]?.removeAll { $0 === f }
-                    self?.say(t("panel.couldNotSave", ["name": f.name, "why": j["error"] as? String ?? "\(code)"]))
+                    ReplyBox.errors[k] = t("panel.couldNotSave", ["name": f.name, "why": j["error"] as? String ?? "\(code)"])
+                    Board.lastFront?.log.append("notice \(ReplyBox.errors[k] ?? "")")
                 }
                 ReplyBox.live[k]?.refresh()
             }
@@ -273,9 +276,11 @@ final class ReplyBox: Box, NSTextFieldDelegate {
 
     func send() {
         let fs = ReplyBox.files[key] ?? []
-        if fs.contains(where: { $0.pending }) { say(t("panel.stillSaving")); return }
+        // A nudge under the box, in its red line (said where the person typed).
+        func nudge(_ s: String) { ReplyBox.errors[key] = s; Board.lastFront?.log.append("notice \(s)"); refresh(); window?.makeFirstResponder(field) }
+        if fs.contains(where: { $0.pending }) { nudge(t("panel.stillSaving")); return }
         let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty && fs.isEmpty { say(t("panel.typeFirst")); return }
+        if text.isEmpty && fs.isEmpty { nudge(t("panel.typeFirst")); return }
         guard !busy else { return }
         busy = true
         ReplyBox.errors[key] = nil
