@@ -9,7 +9,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { mid } from './flow-lib.mjs';
+import { mid, need, CheckError, AppError } from './flow-lib.mjs';
+import { png } from './deskchat-fixture.mjs';
 
 // The budgets (the perf picture, 2026-12-02: "most clicks have at least 1 second delay").
 export const PRESS_MS = 100, PANEL_MS = 150, KEY_MS = 16;
@@ -45,24 +46,49 @@ function cards(t) {
 /** A folded call under the seen rule: its question drawn on one line in the main column under the rule. */
 const seenRule = (t) => t.find(/^Seen, still waiting · \d+$/)[0] || null;
 
-/** A real call arriving (a `ravenry ask` from a project's folder, as an agent asks), its id once the hub has it. */
-async function arrive(ctx, project, q, options) {
+/**
+ * A real call arriving, as an agent asks one (`ravenry ask` or `ravenry pick` from a project's folder, with this
+ * test's daemon), its record once the hub has it. Each flow asks its own, so none leans on a call an earlier flow
+ * saw, folded or answered; the call goes when its flow ends (flowcheck.mjs kills what the flow started).
+ */
+async function asked(ctx, argv, q, project) {
   const B = ctx.B;
   const bin = path.join(ctx.T, 'flow-asks');
   fs.mkdirSync(bin, { recursive: true });
   try { fs.symlinkSync(B.RD, path.join(bin, 'ravenry')); } catch { /* there */ }
   const cwd = path.join(B.hub.root, project);
-  const k = spawn(path.join(bin, 'ravenry'), ['ask', q, ...options.flatMap((o) => ['--option', o]), '--socket', B.sock], { cwd: fs.existsSync(cwd) ? cwd : B.hub.root, env: B.env, stdio: 'ignore' });
-  // Ended with its flow (flowcheck.mjs), and in any case after 10 minutes.
+  const k = spawn(path.join(bin, 'ravenry'), [...argv, '--socket', B.sock], { cwd: fs.existsSync(cwd) ? cwd : B.hub.root, env: B.env, stdio: 'ignore' });
   ctx.kids.push(k);
   setTimeout(() => { try { k.kill('SIGKILL'); } catch { /* gone */ } }, 600000).unref();
   for (let i = 0; i < 100; i++) {
     const st = await B.hub.state();
     const c = (st.checkpoints || []).find((x) => x.state === 'open' && x.title === q);
-    if (c) return c;
+    if (c) { ctx.calls.push(c.id); return c; }
     await ctx.sleep(100);
   }
-  return null;
+  throw new CheckError(`the call "${q}" it asked never reached the hub`);
+}
+const arrive = (ctx, project, q, options, more = []) => asked(ctx, ['ask', q, ...options.flatMap((o) => ['--option', o]), ...more], q, project);
+/** A pick of three pictures (each a plain colour, its label's name), `more` its other switches (--recommended...). */
+async function pickArrives(ctx, project, q, labels, more = []) {
+  const dir = path.join(ctx.T, 'flow-picks');
+  fs.mkdirSync(dir, { recursive: true });
+  const cols = [[34, 36, 44], [26, 30, 40], [40, 34, 30]];
+  const vs = labels.map((l, i) => { const f = path.join(dir, `${l}-${i}.png`); fs.writeFileSync(f, png(400, 240, (x, y) => (y < 40 ? [60, 60, 66] : cols[i % 3]))); return ['--variant', `${l}=${f}`]; }).flat();
+  return asked(ctx, ['pick', q, ...vs, ...more], q, project);
+}
+/**
+ * A session hands back: reel-maker's Claude Code gets a line in its prompt and answers with a turn of its own
+ * (desk-fixture.mjs deskReact), as when he typed to it in its terminal; its Back to you card comes back new.
+ */
+async function handBack(ctx, project = 'reel-maker', words = 'Keep going with the captions') {
+  const fake = ctx.B.hub.fake;
+  need(fake, 'no fake terminal state to type into (attached?)');
+  const f = JSON.parse(fs.readFileSync(fake, 'utf8'));
+  const sf = (f.workspaces || []).find((w) => w.title === project)?.surfaces?.[0]?.id;
+  need(sf && f.prompts && f.prompts[sf], `no prompt for ${project}'s session`);
+  (f.prompts[sf].sent = f.prompts[sf].sent || []).push(words);
+  fs.writeFileSync(fake, JSON.stringify(f));
 }
 /** The call asking `q` answered at the hub: no longer open there (its record, when the hub keeps one). */
 const answered = async (ctx, q) => { for (let i = 0; i < 50; i++) { const st = await ctx.B.hub.state(); const cs = (st.checkpoints || []).filter((x) => x.title === q); if (!cs.some((x) => x.state === 'open')) return cs[0] || { title: q, state: 'gone' }; await ctx.sleep(100); } return null; };
@@ -73,10 +99,12 @@ const answered = async (ctx, q) => { for (let i = 0; i < 50; i++) { const st = a
  */
 async function reveal(ctx, pick, { x = 560, y = 500, top = 90, bottom = 800 } = {}) {
   let ppl = 40, last = null, lastLines = 0;
-  for (let i = 0; i < 40; i++) {
+  const t0 = Date.now();
+  for (let i = 0; i < 25 && Date.now() - t0 < 20000; i++) {
     const t = await ctx.tree(true);
     const n = pick(t);
-    if (!n) return null;
+    // Not drawn yet (a call the hub has, its state on its way to the app): waited for, 8 s at most.
+    if (!n) { if (Date.now() - t0 > 8000) return null; await ctx.pump(300); i--; continue; }
     // Shown whole (or its first 60 points, for a tall card), clear of the window's top bar and foot.
     if (n.s && n.vh >= Math.min(n.h, 60) - 1 && n.vy >= 60 && n.vy + Math.min(n.vh, 60) <= 860) return ctx.tree();
     // Points a wheel line moved it last time: the next scroll sized by it, so it lands, never swings past.
@@ -94,7 +122,7 @@ async function pressRow(ctx, label, until, timeout = 3000) {
   const pick = (t) => t.nodes.filter((n) => n.c === 'DeskPress' && n.x < 40 && n.w < SIDE_W + 20 && n.h > 10 && (n.l || '').startsWith(label)).sort((a, b) => b.s - a.s)[0];
   const t = await reveal(ctx, pick, { x: 120, y: 600, top: 320, bottom: 830 });
   const r = t && sideRows(t).find((x) => x.label.startsWith(label));
-  if (!r) throw new Error(`no sidebar row ${label}`);
+  if (!r) throw new CheckError(`no sidebar row ${label}`);
   return ctx.press(r.n, until, { timeout });
 }
 /** Scrolls the main column until a node saying `m` is in sight. */
@@ -119,6 +147,34 @@ async function fullCall(ctx, q) {
     // A press on a fold opens the call and, for a session's, its chat beside it: that panel is closed again.
   }
   return bringIntoSight(ctx, q);
+}
+/**
+ * The call asking `q`, which the hub has open, drawn on the Desk (in the Desk's own views, not the old board under
+ * it) within 10 s; an AppError when it never is (the Desk missed a call it was sent).
+ */
+async function callDrawn(ctx, q) {
+  const onDeskNode = (t) => t.nodes.find((n) => n.t === q && n.h > 0 && t.ancestors(n).some((a) => a.c === 'DeskView'));
+  const ms = await pollTree(ctx, (t) => !!onDeskNode(t), 10000);
+  if (ms == null) throw new AppError(`the call "${q}", open at the hub, was never drawn on the Desk (10 s)`);
+}
+/** How many fold buttons ("Collapse it") the Desk draws, in sight or scrolled away. */
+const folds = (t) => t.nodes.filter((n) => n.h > 0 && (n.l === 'Collapse it' || n.t === 'Collapse it') && t.ancestors(n).some((a) => a.c === 'DeskView')).length;
+/** The card a node of the main column sits in (its press, the card's whole box). */
+const cardOf = (t, n) => (n ? t.ancestors(n).find((a) => a.c === 'DeskPress' && a.h > 100 && a.x > 270 && a.x < 400) || null : null);
+/** What a card holds, drawn or scrolled away (not hidden). */
+const inCard = (t, card) => (card ? t.nodes.filter((n) => n.h > 0 && n.x >= card.x - 1 && n.y >= card.y - 1 && n.x + n.w <= card.x + card.w + 1 && n.y + n.h <= card.y + card.h + 1) : []);
+/**
+ * He reads the call asking `q`: its card brought near the top of the column, whole in sight, for 3 s. True once the
+ * hub has it as seen (DESK-034: most of its card in sight for 2 s); an AppError when it never does.
+ */
+async function lookAt(ctx, q, id) {
+  need(await reveal(ctx, (tt) => tt.nodes.find((n) => n.t === q && n.h > 0 && n.x > 270 && n.x < 900), { top: 100, bottom: 300 }), `the call "${q}" is not drawn`);
+  for (let i = 0; i < 12; i++) {
+    await ctx.pump(500);
+    const st = await ctx.B.hub.state();
+    if (Object.keys(st.deskSeen || {}).some((k) => k === `cp:${id}`)) return true;
+  }
+  throw new AppError(`the call "${q}", its card in sight near the column's top for 6 s, was never told to the hub as seen`);
 }
 /** Polls the tree until `fn(tree)` holds: the milliseconds it took, or null (a coarse time, a tree read each time). */
 async function pollTree(ctx, fn, timeout = 4000) {
@@ -207,7 +263,7 @@ flow('idle-press-folds-fast', 'SESS-049; reported 0.1.124 ("collapsing idle ... 
     let t = await c.tree(true);
     let head = t.nodes.find((n) => /^Idle, \d+, (folded|open)$/.test(n.l || ''));
     for (let i = 0; i < 8 && head && !head.s; i++) { await c.scroll(120, 600, 8); t = await c.tree(true); head = t.nodes.find((n) => /^Idle, \d+, (folded|open)$/.test(n.l || '')); }
-    if (!head || !head.s) throw new Error('the Idle head is not in sight');
+    if (!head || !head.s) throw new CheckError('the Idle head is not in sight');
     const wasOpen = /open$/.test(head.l);
     if (wasOpen) await c.press(head, { re: '^Idle, \\d+, folded$' });
     t = await c.tree(true);
@@ -257,7 +313,8 @@ flow('sidebar-row-lit-follows', 'NAV-012, SESS-006; the selected ring bug of 0.1
     for (const x of seen) c.time(`select row ${x.p}`, x.ms);
     c.ok('page_named', seen.every((s) => s.ok && s.title === s.p), seen);
     c.ok('one_row_lit_the_shown_one', seen.every((s) => s.lit.length === 1 && s.lit[0].startsWith(`${s.p},`)), seen.map((s) => [s.p, s.lit]));
-    c.ok('within_100ms_median', median(seen.map((s) => s.ms ?? Infinity)) <= PRESS_MS && seen.every((s) => s.ms != null && s.ms <= PANEL_MS), seen.map((s) => [s.p, s.ms]));
+    // As SelfTestPerf.swift perf_project_page_fast holds a page from the sidebar: median within 100 ms, none past 200.
+    c.ok('within_100ms_median', median(seen.map((s) => s.ms ?? Infinity)) <= PRESS_MS && seen.every((s) => s.ms != null && s.ms <= 2 * PRESS_MS), seen.map((s) => [s.p, s.ms]));
   }, { timing: true });
 
 flow('project-page-head', 'NAV-014 (the project page picture)',
@@ -346,116 +403,126 @@ flow('desk-top-bar', 'NAV-012, NOTIFICATIONS.md (Updates), the plan usage pictur
   });
 
 flow('calls-band-kind-and-wait', 'DESK-019 (the cards picture I)',
-  'every call card leads with its band: its kind and "new" or "waiting N min"',
+  'every call card leads with its band: its kind and "new" or "waiting N min" (two calls asked now, drawn new)',
   async (c) => {
+    await arrive(c, 'bird-log', 'Flow: sort the sightings by date or by bird?', ['By date', 'By bird']);
+    await arrive(c, 'pantry-list', 'Flow: group the shelf by aisle or by meal?', ['By aisle', 'By meal']);
+    await c.home();
     const t = await c.tree();
     const cs = cards(t);
     c.ok('cards_drawn', cs.length >= 2, cs.length);
-    c.ok('each_band_says_wait', cs.every((x) => /^[A-Z]/.test(x.kind) && /, (new|waiting \d+ (min|h)|waiting .+)$/.test(x.band.l)), cs.map((x) => x.band.l));
+    c.ok('each_band_says_wait', cs.every((x) => /^[A-Z]/.test(x.kind) && /, (new|waiting .+)$/.test(x.band.l)), cs.map((x) => x.band.l));
+    c.ok('the_new_ones_say_new', cs.filter((x) => /, new$/.test(x.band.l)).length >= 2, cs.map((x) => x.band.l));
   });
 
 flow('recommended-mark', 'DESK-031, the recommended mark picture B',
-  'an ask and a pick asked with --recommended B: under the question "Recommended: <option>." and why, the letter B on blue',
+  'an ask and a pick asked with --recommended B and --because: under each question "Recommended: <option>." and why, the letter B on blue',
   async (c) => {
-    await fullCall(c, 'Which chord readout?');
-    const t = await bringIntoSight(c, /^Recommended: Diagram\. Six strings read at a glance/);
-    c.ok('pick_recommended_words', !!t, 'no "Recommended: Diagram." line');
-    const t1 = await reveal(c, (tt) => tt.nodes.find((n) => n.l === 'Pick B, Diagram' && n.h > 0));
+    const qa = 'Flow: a chord it cannot name, what should the readout show?', qp = 'Flow: which chord readout?';
+    await arrive(c, 'chord-lab', qa, ['The closest chord, greyed', 'The notes it hears', 'Nothing until it is sure'], ['--recommended', 'B', '--because', 'Flow reason: it never guesses']);
+    await pickArrives(c, 'chord-lab', qp, ['Letters', 'Diagram', 'Staff'], ['--recommended', 'Diagram', '--because', 'Flow reason: read at a glance']);
+    await c.home();
+    await callDrawn(c, qa);
+    await callDrawn(c, qp);
+    // Each line read in its own card (drawn in the column, scrolled to or not).
+    const said = async (q) => { const t0 = need(await bringIntoSight(c, q), `the call "${q}" is not drawn`); const w = inCard(t0, cardOf(t0, t0.one(q))).map((n) => n.t || n.l || ''); need(w.length, `no card round "${q}"`); return w; };
+    const wa = await said(qa);
+    c.ok('ask_recommended_words', wa.some((x) => /^Recommended: the notes it hears\. Flow reason: it never guesses/.test(x)), wa.filter((x) => /Recommended/.test(x)));
+    const wp = await said(qp);
+    c.ok('pick_recommended_words', wp.some((x) => /^Recommended: Diagram\. Flow reason: read at a glance/.test(x)), wp.filter((x) => /Recommended/.test(x)));
+    const t1 = await reveal(c, (tt) => inCard(tt, cardOf(tt, tt.nodes.find((n) => n.t === qp && n.h > 0))).find((n) => n.l === 'Pick B, Diagram'));
     const b = t1 && t1.nodes.find((n) => n.s && n.l === 'Pick B, Diagram');
-    if (b) {
-      const px = await c.sample({ vx: b.vx + 6, vy: b.vy + b.vh / 2 - 14, vw: 40, vh: 28 });
-      const blue = (px.top || []).some(([hex, f]) => { const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), bl = parseInt(hex.slice(5, 7), 16); return bl >= 0xd0 && r <= 0x30 && g >= 0x70 && f > 0.15; });
-      c.ok('b_on_blue', blue, px.top);
-    } else c.ok('b_on_blue', false, 'no Pick B row');
-    await fullCall(c, 'A chord it cannot name: what should the readout show?');
-    const t2 = await bringIntoSight(c, /^Recommended: the notes it hears\./);
-    c.ok('ask_recommended_words', !!t2, 'no "Recommended: the notes it hears." line');
+    if (!b) { c.ok('b_on_blue', false, 'no Pick B row under the pick'); return; }
+    const px = await c.sample({ vx: b.vx + 6, vy: b.vy + b.vh / 2 - 14, vw: 40, vh: 28 });
+    const blue = (px.top || []).some(([hex, f]) => { const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), bl = parseInt(hex.slice(5, 7), 16); return bl >= 0xd0 && r <= 0x30 && g >= 0x70 && f > 0.15; });
+    c.ok('b_on_blue', blue, px.top);
   });
 
 flow('card-answer-in-place', 'NOTIFICATIONS.md (an answered card becomes its answered line), 4f26bcd4; DESK-019',
-  'a press on an ask\'s option answers it: within 100 ms the card says it is answered with what was picked, and the hub has the answer',
+  'a press on an ask\'s option answers it: its answered line drawn within 100 ms saying what was picked, and the hub has the answer',
   async (c) => {
-    const q = 'Ring once or ring until stopped?';
-    await fullCall(c, q);
-    const optOf = (tt) => { const qq = tt.nodes.find((n) => n.t === q && n.h > 0); return qq ? tt.nodes.find((n) => n.c === 'DeskKeyRow' && n.t === 'Until stopped' && n.h > 0 && n.y > qq.y && n.y < qq.y + 300) : null; };
-    const t = await reveal(c, optOf);
-    if (!t) throw new Error(`no card ${q}`);
-    const opt = t.nodes.find((n) => n.s && n.c === 'DeskKeyRow' && n.t === 'Until stopped');
-    if (!opt) throw new Error('no option "Until stopped" on its card');
+    const q = 'Flow: ring once or ring until stopped?';
+    await arrive(c, 'tea-timer', q, ['Once', 'Until stopped']);
+    await c.home();
+    await callDrawn(c, q);
+    const optOf = (tt) => inCard(tt, cardOf(tt, tt.nodes.find((n) => n.t === q && n.h > 0))).find((n) => n.c === 'DeskKeyRow' && n.t === 'Until stopped');
+    const t = need(await reveal(c, optOf), `no card for "${q}" with its options`);
+    const opt = optOf(t);
+    need(opt && opt.s, 'its option is not in sight');
     // Its answered line: at the head of Your calls, saying what was sent (anywhere in the column: it moved there).
-    const r = await c.press(opt, { any: [{ re: 'You (picked|answered).*Until stopped', anywhere: true }, { re: '^Answered', anywhere: true }, { re: '^Sending' }] }, { timeout: 3000 });
-    const t2 = await c.tree(true);
+    const r = await c.press(opt, { any: [{ re: 'You (picked|answered).*Until stopped', anywhere: true }, { re: '^Sending' }] }, { timeout: 3000 });
     c.time('answer to its answered line', r.ok ? r.ms : null);
-    c.ok('drawn_answered_within_100ms', r.ok && ms(r) <= PRESS_MS, { ms: ms(r), near: t2.texts().filter((x) => /Answered|picked|answered|Sending/.test(x)).slice(0, 4) });
-    const a = await answered(c, q);
-    c.ok('hub_has_the_answer', !!a, 'still open at the hub');
+    c.ok('drawn_answered_within_100ms', r.ok && ms(r) <= PRESS_MS, ms(r));
+    c.ok('hub_has_the_answer', !!(await answered(c, q)), 'still open at the hub');
     await c.pump(1500);
     const t3 = await c.tree(true);
     const words = t3.nodes.filter((n) => n.h > 0 && n.t).map((n) => n.t);
-    c.ok('answered_line_says_what', words.some((x) => /You (picked|answered).*Until stopped/.test(x)) && words.some((x) => /^Answered/.test(x)), words.filter((x) => /Answered|Until/.test(x)).slice(0, 5));
+    c.ok('answered_line_says_what', words.some((x) => /You (picked|answered).*Until stopped/.test(x)), words.filter((x) => /Answered|Until/.test(x)).slice(0, 5));
   });
 
 flow('ask-takes-words', 'DESK-033, ae2483ba (an options-only ask takes words)',
-  'words typed in a card\'s box and Return answer the call in words: the card says so, the hub has the words',
+  'words typed in a card\'s box and Return answer the call in words: its answered line says them, the hub has the answer',
   async (c) => {
-    const q = 'Keep the tail ribbons or drop them?';
-    await fullCall(c, q);
-    const t = await bringIntoSight(c, q);
-    if (!t) throw new Error(`no card ${q}`);
-    const qy = t.one(q).y;
-    const pickBox = (tt) => tt.nodes.filter((n) => n.c === 'DeskSayField' && n.h > 0 && n.y > qy - 5 && n.y < qy + 400).sort((a, b) => a.y - b.y)[0];
-    const t1 = await reveal(c, (tt) => { const qq = tt.nodes.find((n) => n.t === q && n.h > 0); if (!qq) return null; const b = tt.nodes.filter((n) => n.c === 'DeskSayField' && n.h > 0 && n.y > qq.y - 5 && n.y < qq.y + 400).sort((a, b) => a.y - b.y)[0]; return b || null; });
-    const qq = t1 && t1.nodes.find((n) => n.t === q && n.s);
-    const box = t1 && t1.nodes.filter((n) => n.s && n.c === 'DeskSayField' && (!qq || (n.vy > qq.vy && n.vy < qq.vy + 400))).sort((a, b) => a.vy - b.vy)[0];
-    if (!box) throw new Error('no box on its card');
-    void pickBox;
+    const q = 'Flow: keep the tail ribbons or drop them?';
+    await arrive(c, 'kite-designer', q, ['Keep them', 'Drop them']);
+    await c.home();
+    await callDrawn(c, q);
+    // Its own box: the one inside its card (never another card's).
+    const boxOf = (tt) => inCard(tt, cardOf(tt, tt.nodes.find((n) => n.t === q && n.h > 0))).find((n) => n.c === 'DeskSayField');
+    const t = need(await reveal(c, boxOf), `no card for "${q}" with its box`);
+    const box = need(boxOf(t), 'its box is not in sight');
+    need(box.s, 'its box is not in sight');
     await c.press(box);
+    const f = await c.focus();
+    if (f.field !== 'DeskSayField') throw new AppError(`its box was clicked and the keyboard went to ${f.responder || 'nothing'}`);
     await c.type('Only on windy days');
-    const r = await c.key('Return', [], { any: [{ re: '^Answered' }, { re: 'Only on windy days' }] }, 3000);
+    // Its answered line says the words (never the box still holding them).
+    const r = await c.key('Return', [], { re: '^(You answered|You said|Sent)[^\\n]*Only on windy days', anywhere: true }, 3000);
     c.ok('drawn', r.ok && ms(r) <= PRESS_MS, ms(r));
-    const a = await answered(c, q);
-    c.ok('hub_has_it', !!a, 'still open at the hub');
+    c.ok('hub_has_it', !!(await answered(c, q)), 'still open at the hub');
     const t3 = await c.tree(true);
     c.ok('answered_line_says_the_words', t3.nodes.some((n) => n.h > 0 && /Only on windy days/.test(n.t || '') && n.c !== 'DeskSayField'), 'no answered line with the words');
   });
 
 flow('card-press-opens-its-chat', 'reported 0.1.126 ("a press on a card opening an empty panel"); d8d10d94',
-  'a press on a session\'s call card (its words, not its answers) opens that session\'s chat beside the column with the call at its foot, never an empty panel, within 150 ms',
+  'a press on a session\'s card (its words, not its answers or box) opens that session\'s chat beside the column, on Chat, within 150 ms',
   async (c) => {
-    const q = /^Keep coyote time at 120 ms/;
-    await fullCall(c, 'Keep coyote time at 120 ms, or try 90 ms in the next build?');
-    await c.key('Escape');
-    const t = await bringIntoSight(c, q);
-    if (!t) throw new Error('no jump-game call card');
-    const n = t.one(q);
+    // reel-maker hands back now: its Back to you card comes back new and full, its reply's words on it.
+    await handBack(c, 'reel-maker', 'Flow: try the captions in yellow');
+    await c.home();
+    const said = 'The music is on the second track now.';
+    const pick = (tt) => tt.nodes.find((n) => n.h > 0 && n.x > 270 && n.x < 900 && (n.t || '').includes(said));
+    let t = null;
+    for (let i = 0; i < 2 && !t; i++) t = await reveal(c, pick);
+    need(t, 'reel-maker\'s card with its reply never came');
+    const n = need(t.nodes.find((x) => x.s && (x.t || '').includes(said) && x.vx < 900), 'its reply is not in sight');
     const r = await c.press(n, { re: ': its chat$' }, { timeout: 3000 });
-    await c.pump(600);
+    await c.pump(400);
     const t2 = await c.tree();
+    const chat = t2.nodes.find((x) => x.s && /: its chat$/.test(x.l || ''));
     const p = panelOf(t2);
-    const w = wordsIn(t2, p);
     c.time('open card (its chat beside)', r.ok ? r.ms : null);
-    c.ok('its_chat_beside', r.ok && t2.nodes.some((x) => x.s && /^Jump feel: its chat$/.test(x.l || '')), t2.nodes.filter((x) => x.s && /its chat/.test(x.l || '')).map((x) => x.l));
-    c.ok('panel_not_empty', !!p && w.length >= 6 && w.includes('jump-game'), w.slice(0, 12));
+    c.ok('its_chat_beside', r.ok && !!chat && !!p && wordsIn(t2, p).includes('reel-maker'), { chat: chat && chat.l, panel: p ? wordsIn(t2, p).slice(0, 6) : 'none' });
     c.ok('within_150ms', r.ok && ms(r) <= PANEL_MS, ms(r));
   }, { timing: true });
 
 flow('call-of-no-session-whole', 'd8d10d94 (a call with no session: the whole card in the panel)',
-  'a press on a call of no session (the pick of no project) shows the whole card in the panel: its question and its three answers',
+  'a press on a call of no session (a pick asked from a project\'s folder) shows the whole card in the panel: its question and its three answers',
   async (c) => {
-    const t = await fullCall(c, 'Which chord readout?');
-    if (!t) throw new Error('no pick card');
-    const n = t.one('Which chord readout?');
-    const r = await c.press(n, null);
-    await c.pump(600);
+    const q = 'Flow: which header reads best?';
+    await pickArrives(c, 'star-chart', q, ['Bold', 'Thin', 'Serif']);
+    await c.home();
+    await callDrawn(c, q);
+    const t = need(await bringIntoSight(c, q), 'the new pick is not drawn');
+    const n = need(t.one(q), 'its question is not in sight');
+    const r = await c.press(n, { text: q, in: [1000, 60, 440, 800] }, { timeout: 3000 });
+    await c.pump(500);
     const t2 = await c.tree();
-    // The panel beside the column holds the card again: its question and answers drawn twice, the second right of
-    // the first.
     // The column narrows to about 760 points beside a panel: the panel's words lie right of x 1000.
-    const right = 1000;
-    const twice = (w) => t2.nodes.some((x) => x.s && x.t === w && x.vx > right);
-    c.ok('question_in_panel', twice('Which chord readout?'), t2.nodes.filter((x) => x.s && x.t === 'Which chord readout?').map((x) => x.vx));
-    c.ok('answers_in_panel', ['Letters', 'Diagram', 'Staff'].every(twice), ['Letters', 'Diagram', 'Staff'].map((w) => t2.nodes.filter((x) => x.s && x.t === w).length));
-    c.ok('within_150ms', ms(r) != null && ms(r) <= PANEL_MS + 60, ms(r));
+    const right = (w) => t2.nodes.some((x) => x.s && x.t === w && x.vx > 1000);
+    c.ok('question_in_panel', right(q), ms(r));
+    c.ok('answers_in_panel', ['Bold', 'Thin', 'Serif'].every(right), ['Bold', 'Thin', 'Serif'].map((w) => right(w)));
+    c.ok('within_150ms', r.ok && ms(r) <= PANEL_MS, ms(r));
   });
 
 flow('seen-opened-folds-when-moving-on', 'reported 0.1.126 ("opened need you cards don\'t collapse anymore"); DESK-034, seen-cards picture B',
@@ -463,18 +530,18 @@ flow('seen-opened-folds-when-moving-on', 'reported 0.1.126 ("opened need you car
   async (c) => {
     // Two calls arrive now (the session's own ask): looked at 2.5 s, as he reads them.
     const q1 = 'Flow: a sound for the end of the round?', q2 = 'Flow: show the score after each round?';
-    await arrive(c, 'quiz-night', q1, ['A bell', 'A gong']);
+    const k1 = await arrive(c, 'quiz-night', q1, ['A bell', 'A gong']);
     await arrive(c, 'quiz-night', q2, ['Yes', 'Only at the end']);
     await c.home();
-    let t = await bringIntoSight(c, q1);
-    if (!t) throw new Error('the new calls are not drawn');
-    await c.pump(2800);
-    t = await c.tree();
-    const a = t.one(q1);
+    await callDrawn(c, q1);
+    await callDrawn(c, q2);
+    await lookAt(c, q1, k1.id);
+    let t = await c.tree();
+    const a = need(t.one(q1), 'the first call is not in sight');
     await c.press(a);
     await c.pump(800);
-    t = await c.tree();
-    const b = t.one(q2) || (await bringIntoSight(c, q2)).one(q2);
+    t = await bringIntoSight(c, q2);
+    const b = need(t && t.one(q2), 'the second call is not in sight');
     const r = await c.press(b, { text: q1, after: '^Seen, still waiting · \\d+$' }, { timeout: 4000 });
     const t2 = await c.tree(true);
     c.time('fold on moving on', r.ok ? r.ms : null);
@@ -486,11 +553,11 @@ flow('seen-fold-fast', 'reported 0.1.126 ("manually collapsing a card takes abou
   'a call seen here, opened again from its fold and folded by its band\'s button ("Collapse it"): drawn folded within 100 ms, never waiting for the hub',
   async (c) => {
     const q = 'Flow: keep the timer visible between rounds?';
-    await arrive(c, 'quiz-night', q, ['Keep it', 'Hide it']);
+    const k = await arrive(c, 'quiz-night', q, ['Keep it', 'Hide it']);
     await c.home();
-    let t = await bringIntoSight(c, q);
-    if (!t) throw new Error('the new call is not drawn');
-    await c.pump(2800);
+    await callDrawn(c, q);
+    await lookAt(c, q, k.id);
+    let t;
     // Left: scrolled out of sight, then back.
     for (let i = 0; i < 6; i++) await c.scroll(560, 500, 8);
     await c.pump(300);
@@ -501,14 +568,16 @@ flow('seen-fold-fast', 'reported 0.1.126 ("manually collapsing a card takes abou
     c.time('fold on leaving (scrolled away), read a tree at a time', lfMs);
     c.ok('left_it_folds_fast', lfMs != null && lfMs <= 400, lfMs == null ? where : `${lfMs} ms after leaving`);
     t = await bringIntoSight(c, q);
-    if (!t) throw new Error('the folded call is not drawn');
+    if (!t) throw new CheckError('the folded call is not drawn');
     const row = t.one(q);
-    const o = await c.press(row, { re: '^Collapse it$' }, { timeout: 3000 });
+    const n0 = folds(await c.tree(true));
+    const o = await c.press(row, { re: '^Collapse it$', anywhere: true, count: n0 + 1 }, { timeout: 3000 });
     c.ok('opened_again', o.ok, ms(o));
     t = await c.tree();
-    const fold = t.find(/^Collapse it$/)[0];
-    if (!fold) { c.ok('fold_button', false, 'no Collapse it'); return; }
-    const f = await c.press(fold, { re: '^Collapse it$', gone: true }, { timeout: 5000 });
+    // Its own fold button, in its card (another card opened again has one too).
+    const fold = inCard(t, cardOf(t, t.one(q))).find((n) => n.s && (n.l === 'Collapse it' || n.t === 'Collapse it'));
+    if (!fold) { c.ok('fold_button', false, 'no Collapse it on its card'); return; }
+    const f = await c.press(fold, { re: '^Collapse it$', anywhere: true, count: n0 }, { timeout: 5000 });
     c.time('fold by Collapse it', f.ok ? f.ms : null);
     c.ok('folds_within_100ms', f.ok && ms(f) <= PRESS_MS, ms(f));
   }, { timing: true });
@@ -518,43 +587,52 @@ flow('seen-fold-with-a-long-chat-open', 'reported 0.1.126 ("manually collapsing 
   async (c) => {
     const q = 'Flow: show the round number on screen?';
     const k = await arrive(c, 'quiz-night', q, ['Show it', 'Hide it']);
-    if (!k) throw new Error('the call did not arrive');
     await c.home();
-    let t = await bringIntoSight(c, q);
-    if (!t) throw new Error('the new call is not drawn');
-    await c.pump(2800);
+    await callDrawn(c, q);
+    await lookAt(c, q, k.id);
+    let t;
     for (let i = 0; i < 6; i++) await c.scroll(560, 500, 8);
     await pollTree(c, (tt) => foldedUnderRule(tt, q), 6000);
     // garden-planner's chat beside the Desk (its card pressed, folded or not): the longest transcript on the board.
     const gp = await reveal(c, (tt) => tt.nodes.find((n) => n.t === 'garden-planner' && n.x > 270 && n.x < 900 && n.h > 0));
     const gpn = gp && gp.nodes.find((n) => n.s && n.t === 'garden-planner' && n.vx > 270 && n.vx < 900);
-    if (!gpn) throw new Error('no garden-planner card');
+    if (!gpn) throw new CheckError('no garden-planner card');
     await c.press(gpn, { re: ': its chat$' }, { timeout: 5000 });
     await c.pump(1500);
     // The call opened again from its fold, then folded by its button, the chat still beside.
     t = await bringIntoSight(c, q);
-    if (!t) throw new Error('the folded call is not drawn');
-    const o = await c.press(t.one(q), { re: '^Collapse it$' }, { timeout: 4000 });
+    if (!t) throw new CheckError('the folded call is not drawn');
+    const n0 = folds(await c.tree(true));
+    const o = await c.press(t.one(q), { re: '^Collapse it$', anywhere: true, count: n0 + 1 }, { timeout: 4000 });
     const t2 = await c.tree();
-    const fold = t2.find(/^Collapse it$/)[0];
+    const fold = inCard(t2, cardOf(t2, t2.one(q))).find((n) => n.s && (n.l === 'Collapse it' || n.t === 'Collapse it'));
     const chatBeside = t2.nodes.some((n) => n.s && /: its chat$/.test(n.l || ''));
     c.ok('opened_again', o.ok && !!fold, { opened: o.ok, fold: !!fold });
     if (!fold) return;
-    const f = await c.press(fold, { re: '^Collapse it$', gone: true }, { timeout: 6000 });
+    const f = await c.press(fold, { re: '^Collapse it$', anywhere: true, count: n0 }, { timeout: 6000 });
     c.time(`fold by Collapse it, ${chatBeside ? 'a long chat beside' : 'the chat left for the call (its panel)'}`, f.ok ? f.ms : null);
     c.ok('folds_within_100ms', f.ok && ms(f) <= PRESS_MS, ms(f));
   }, { timing: true });
 
 flow('seen-counts-still-count', 'DESK-034 (folded calls still count)',
-  'with calls folded under the seen rule, the top bar, the Desk row and Your calls still count them',
+  'a call seen and left folds under the seen rule, and the top bar, the Desk row and Your calls still count it',
   async (c) => {
+    const q = 'Flow: count the folded ones too?';
+    const k = await arrive(c, 'rain-gauge', q, ['Yes', 'No']);
+    await c.home();
+    await callDrawn(c, q);
+    await lookAt(c, q, k.id);
+    for (let i = 0; i < 6; i++) await c.scroll(560, 500, 8);
+    const folded = await pollTree(c, (tt) => foldedUnderRule(tt, q), 6000);
+    await c.home();
     const t = await c.tree(true);
-    const rule = seenRule(t);
     const row = num((sideRows(t).find((r) => r.label.startsWith('Desk,')) || {}).label);
     const top = num((t.one(/^\d+ calls? waits? for you$/) || {}).t);
+    const yc = num((t.nodes.find((n) => /^Your calls, \d+$/.test(n.l || '')) || {}).l);
     const st = await c.B.hub.state();
-    c.ok('rule_drawn', !!rule, 'no seen rule (the folds above did not happen)');
-    c.ok('counts_agree', row === top && row >= (st.checkpoints || []).filter((x) => x.state === 'open').length, { row, top });
+    c.ok('it_folded', folded != null, 'it never went under the seen rule');
+    c.ok('counts_agree', row != null && row === top && row === yc, { row, top, yourCalls: yc });
+    c.ok('folded_still_counted', row >= (st.checkpoints || []).filter((x) => x.state === 'open').length, { row, open: (st.checkpoints || []).filter((x) => x.state === 'open').length });
   });
 
 flow('selected-ring-follows', 'reported 0.1.126 ("the selected ring stuck on another row"); 65185a72',
@@ -565,12 +643,12 @@ flow('selected-ring-follows', 'reported 0.1.126 ("the selected ring stuck on ano
       return head ? t.nodes.filter((n) => n.c === 'DeskPress' && n.x > 270 && n.x < 400 && n.h >= 50 && n.h <= 200 && n.y > head.y && / a session in /.test(n.l || '')) : [];
     };
     const labels = rowsOf(await c.tree(true)).slice(0, 2).map((n) => n.l);
-    if (labels.length < 2) throw new Error(`fewer than two working rows (${labels.length})`);
+    if (labels.length < 2) throw new CheckError(`fewer than two working rows (${labels.length})`);
     const seen = [];
     for (const l of [labels[0], labels[1], labels[0]]) {
       const t = await reveal(c, (tt) => rowsOf(tt).find((n) => n.l === l));
       const n = t && t.nodes.find((x) => x.s && x.l === l);
-      if (!n) throw new Error(`row not in sight: ${l}`);
+      if (!n) throw new CheckError(`row not in sight: ${l}`);
       const name = (l.match(/a session in ([\w-]+)/) || [])[1] || l.split(',')[0];
       const project = (t.nodes.find((x) => x.s && x.c === 'LinkField' && x.vy >= n.vy && x.vy < n.vy + 30 && x.vx > n.vx && x.vx < n.vx + 60) || {}).t || name;
       const p = await c.press(n, { all: [{ text: project, in: [860, 60, 580, 200] }] }, { dy: -n.vh / 2 + 12, timeout: 3000 });
@@ -583,7 +661,8 @@ flow('selected-ring-follows', 'reported 0.1.126 ("the selected ring stuck on ano
     }
     c.ok('panel_shows_the_pressed', seen.every((x) => x.panel), seen);
     c.ok('one_ring_on_the_last_pressed', seen.every((x) => x.ringed.length === 1 && x.ringed[0] === x.pressed), seen);
-    c.ok('within_150ms', seen.every((x) => x.ms != null && x.ms <= PANEL_MS), seen.map((x) => x.ms));
+    // As SelfTestPerf.swift perf_session_row_fast holds a row that opens the panel: median within 150 ms, none past 250.
+    c.ok('within_150ms_median', median(seen.map((x) => x.ms ?? Infinity)) <= PANEL_MS && seen.every((x) => x.ms != null && x.ms <= 250), seen.map((x) => x.ms));
   }, { timing: true });
 
 flow('updates-opens-activity', 'reported 0.1.126 ("Updates opens the old app\'s page with Pages lit"); NOTIFICATIONS.md picture A',
@@ -591,7 +670,7 @@ flow('updates-opens-activity', 'reported 0.1.126 ("Updates opens the old app\'s 
   async (c) => {
     const t = await c.tree();
     const u = t.nodes.find((n) => n.s && n.c === 'DeskUpdatesButton');
-    if (!u) throw new Error('no Updates');
+    if (!u) throw new CheckError('no Updates');
     const r = await c.press(u, { re: '^(Activity)$', in: [270, 60, 1200, 200] }, { timeout: 3000 });
     const t2 = await c.tree();
     c.time('Updates to Activity', r.ok ? r.ms : null);
@@ -629,13 +708,15 @@ async function chatBox(c, project = 'reel-maker') {
   await c.pump(800);
   t = await c.tree();
   const box = t.nodes.filter((n) => n.s && n.c === 'DeskSayField' && n.vx > 700 && n.ph === 'Say it to the session, then Return')[0];
-  if (!box) throw new Error(`no chat box for ${project}`);
+  if (!box) throw new CheckError(`no chat box for ${project}`);
   // Into the box, as he clicks it (again if the first click went to what was in front).
+  // A box drawn in sight and clicked at its middle that keeps no keyboard is the app's doing (what took the click, or
+  // took the keyboard after it, is said).
   for (let i = 0; i < 3; i++) {
-    await c.press(box);
+    const r = await c.press(box);
     const f = await c.focus();
     if (f.field === 'DeskSayField') break;
-    if (i === 2) throw new Error(`the chat box for ${project} did not take the keyboard (${f.responder || 'nothing'} has it)`);
+    if (i === 2) throw new AppError(`${project}'s chat box, drawn and clicked three times, kept no keyboard: the click went to ${r.hit || 'nothing'}, ${f.responder || 'nothing'} has the keyboard`);
     await c.pump(300);
   }
   // Whatever an earlier try left in it goes first.
@@ -653,7 +734,8 @@ flow('typing-keeps-every-key', 'reported 0.1.126 ("typing lost keys and selectio
     c.ok('every_key_kept', f.words === words, JSON.stringify(f.words));
     c.ok('same_box', f.field === 'DeskSayField', f.field);
     c.time('typing, key median', median(r.ms)); c.time('typing, worst key', Math.max(...r.ms));
-    c.ok('keys_median_16ms', median(r.ms) <= KEY_MS, `median ${Math.round(median(r.ms))} ms, worst ${Math.round(Math.max(...r.ms))} ms`);
+    // As SelfTestPerf.swift perf_typing holds it: median within 16 ms, none past 33.
+    c.ok('keys_median_16ms', median(r.ms) <= KEY_MS && Math.max(...r.ms) <= 2 * KEY_MS + 1, `median ${Math.round(median(r.ms))} ms, worst ${Math.round(Math.max(...r.ms))} ms`);
     // A selection made with the keys, then the hub's states for 3 s.
     for (let i = 0; i < 4; i++) await c.key('Left', ['shift']);
     const s0 = await c.focus();
@@ -790,11 +872,13 @@ flow('palette-opens-project', 'NAV-011, NAV-016 (Shift+Cmd+P)',
   'Shift+Cmd+P opens the palette over the Desk; typing a project\'s name and Return opens its page on the Desk',
   async (c) => {
     const r = await c.key('p', ['cmd', 'shift'], { any: [{ re: '^(Go to|Open project|Type)' }] }, 2000);
+    // Whether the window or the menu bar took Shift+Cmd+P as a key equivalent (the menu's Board item is hidden).
+    const taken = !!r.equivalent;
     await c.pump(300);
     const f = await c.focus();
     const tp = await c.tree(true);
     const pal = tp.nodes.filter((n) => /Palette/.test(n.c)).map((n) => `${n.c} ${n.s ? 'in sight' : 'not in sight'} ${Math.round(n.x)},${Math.round(n.y)} ${Math.round(n.w)}x${Math.round(n.h)}`);
-    c.ok('palette_has_the_keyboard', !!f.field, { responder: f.responder, palette: pal.slice(0, 3) });
+    c.ok('palette_has_the_keyboard', !!f.field, { responder: f.responder, palette: pal.slice(0, 3), keyEquivalentTaken: taken });
     await c.type('budget-sheet');
     await c.pump(300);
     const o = await c.key('Return', [], { text: 'budget-sheet', in: [90, 0, 300, 45] }, 3000);
@@ -822,7 +906,7 @@ flow('trace-in-desk', 'NAV-015, NAVIGATION.md routes (Trace inside the Desk), sh
   async (c) => {
     const t = await c.tree();
     const bar = t.nodes.find((n) => n.s && /^Trace: /.test(n.l || ''));
-    if (!bar) throw new Error('no Trace bar');
+    if (!bar) throw new CheckError('no Trace bar');
     const r = await c.press(bar, null);
     await c.pump(800);
     const t2 = await c.tree();
@@ -865,27 +949,20 @@ flow('plan-usage-chip', 'DESK-032, the plan usage picture A',
   });
 
 flow('back-to-you-card', 'DESK-007, 9ac633c2 (Back to you)',
-  'a session that handed back has its Back to you card: its band, its reply\'s words, a box to answer in place and "Read it all in its chat" (a folded one opened again first)',
+  'a session that handed back has its Back to you card: its band, its reply\'s words, a box to answer in place and "Read it all in its chat"',
   async (c) => {
-    // reel-maker handed back: its card full, or folded under the seen rule and opened again by a press.
-    const q = /^The captions for the sound.off version|^The music|Three tracks fit the cut/;
-    let t = await reveal(c, (tt) => tt.nodes.find((n) => n.t === 'Back to you' && n.x > 270 && n.x < 900 && n.h > 0 && tt.nodes.some((m) => m.t === 'reel-maker' && Math.abs(m.y - n.y) < 30)));
-    if (!t) throw new Error('no Back to you card for reel-maker');
-    let band = t.nodes.find((n) => n.s && n.t === 'Back to you' && t.nodes.some((m) => m.s && m.t === 'reel-maker' && Math.abs(m.vy - n.vy) < 30));
-    let card = t.ancestors(band).find((a) => a.c === 'DeskPress' && a.vh > 60) || null;
-    if (card && !t.nodes.some((n) => n.s && n.c === 'DeskSayField' && n.vy > card.vy && n.vy < card.vy + card.vh)) {
-      await c.press(band, null);
-      await c.pump(700);
-      await c.key('Escape');
-      await c.pump(300);
-      t = await reveal(c, (tt) => tt.nodes.find((n) => n.t === 'Back to you' && n.x > 270 && n.x < 900 && n.h > 0 && tt.nodes.some((m) => m.t === 'reel-maker' && Math.abs(m.y - n.y) < 30)));
-      band = t && t.nodes.find((n) => n.s && n.t === 'Back to you' && t.nodes.some((m) => m.s && m.t === 'reel-maker' && Math.abs(m.vy - n.vy) < 30));
-      card = band ? t.ancestors(band).find((a) => a.c === 'DeskPress' && a.vh > 60) : null;
-    }
-    if (!card) throw new Error('no Back to you card drawn');
-    const box = await reveal(c, (tt) => tt.nodes.find((n) => n.c === 'DeskSayField' && n.h > 0 && n.y > card.y && n.y < card.y + card.h));
+    await handBack(c, 'reel-maker', 'Flow: and the end titles?');
+    await c.home();
+    const said = 'The music is on the second track now.';
+    const pick = (tt) => tt.nodes.find((n) => n.h > 0 && n.x > 270 && n.x < 900 && (n.t || '').includes(said));
+    let t = null;
+    for (let i = 0; i < 2 && !t; i++) t = await reveal(c, pick);
+    need(t, 'reel-maker\'s card with its reply never came');
+    const words = t.nodes.find((x) => x.s && (x.t || '').includes(said));
+    const card = need(t.ancestors(words).find((a) => a.c === 'DeskPress' && a.vh > 60), 'no card round its reply');
     const w = wordsIn(t, card);
-    c.ok('reply_words', w.length >= 4 && w.some((x) => q.test(x) || x.length > 40), w.slice(0, 6));
+    c.ok('band', w.some((x) => /^Back to you/.test(x)), w.slice(0, 6));
+    const box = await reveal(c, (tt) => { const ww = tt.nodes.find((n) => (n.t || '').includes(said) && n.h > 0); return ww ? tt.nodes.find((n) => n.c === 'DeskSayField' && n.h > 0 && n.y > ww.y && n.y < ww.y + 300) : null; });
     c.ok('box_in_place', !!box, 'no box on the card');
     c.ok('read_it_all', !!box && box.texts().some((x) => /Read it all in its chat/.test(x)), 'no "Read it all in its chat"');
   });
@@ -922,7 +999,7 @@ flow('working-rows-labels', 'DESK-008/009, NAVIGATION.md "Labels and controls"',
     const pick = (tt) => { const head = tt.nodes.find((n) => n.t === 'Working' && n.x > 270 && n.x < 900 && n.h > 0); return head ? tt.nodes.find((n) => n.c === 'DeskPress' && n.y > head.y && / a session in /.test(n.l || '') && n.h > 40) : null; };
     const t = await reveal(c, pick);
     const row = t && t.nodes.find((n) => n.s && n.c === 'DeskPress' && / a session in /.test(n.l || ''));
-    if (!row) throw new Error('no working row in sight');
+    if (!row) throw new CheckError('no working row in sight');
     const w = inside(t, row);
     c.ok('for_how_long', w.some((n) => /^for \d+ (min|h)/.test(n.t || '')), w.map((n) => n.t).filter(Boolean));
     const model = t.nodes.filter((n) => n.s && /^(Opus|Sonnet|Fable|Haiku)/.test(n.t || '') && n.vy >= row.vy && n.vy < row.vy + row.vh);
@@ -951,7 +1028,7 @@ flow('activity-from-updates-back-link', 'NOTIFICATIONS.md (Activity\'s way back)
     await c.press(u, { text: 'Activity', in: [90, 0, 300, 45] });
     const t2 = await c.tree();
     const back = t2.nodes.find((n) => n.s && /Back to the Desk|^Desk$/.test((n.l || '') + '') && n.vx > 270) || t2.one(/Back to the Desk/);
-    if (!back) throw new Error('no way back on Activity');
+    if (!back) throw new CheckError('no way back on Activity');
     const r = await c.press(back, { re: '^Your calls' }, { timeout: 3000 });
     const t3 = await c.tree();
     c.ok('back_on_the_desk', r.ok && litRows(t3).length === 1 && litRows(t3)[0].startsWith('Desk,'), { ms: ms(r), lit: litRows(t3) });
@@ -968,23 +1045,24 @@ flow('panel-chat-label-named', 'A11Y (VoiceOver names each view); the chat panel
 
 
 flow('pick-picture-opens-large', 'DESK-019, NAVIGATION.md routes (a picture opens in the Desk, never the old window); ship-complete-surfaces',
-  'a press on a pick\'s picture opens it large inside the Desk with a way back; Esc returns to the Desk',
+  'a press on a pick\'s picture opens it large inside the Desk with a way back at its head; that way back returns to the Desk',
   async (c) => {
-    const t = await fullCall(c, 'Which chord readout?');
-    if (!t) throw new Error('no pick card');
-    const t1 = await reveal(c, (tt) => tt.nodes.find((n) => /^Look at Letters up close$/.test(n.l || '') && n.h > 0));
-    const pic = t1 && t1.nodes.find((n) => n.s && /^Look at Letters up close$/.test(n.l || ''));
-    if (!pic) throw new Error('no picture on the pick');
-    const r = await c.press(pic, null);
-    await c.pump(600);
+    const q = 'Flow: which logo reads best?';
+    await pickArrives(c, 'moon-phases', q, ['Round', 'Square', 'Wide']);
+    await c.home();
+    await callDrawn(c, q);
+    const picOf = (tt) => inCard(tt, cardOf(tt, tt.nodes.find((n) => n.t === q && n.h > 0))).find((n) => n.l === 'Look at Round up close');
+    const t = need(await reveal(c, picOf), 'no picture on the new pick');
+    const pic = need(t.nodes.find((n) => n.s && n.l === 'Look at Round up close'), 'its picture is not in sight');
+    await c.press(pic, null);
+    await c.pump(700);
     const t2 = await c.tree();
     c.ok('in_the_desk', onDesk(t2) && !oldBoard(t2).length && sideRows(t2).some((x) => x.label.startsWith('Desk,')), oldBoard(t2));
-    c.ok('a_way_back', t2.nodes.some((n) => n.s && /Back to the Desk|^‹/.test((n.t || '') + ' ' + (n.l || ''))), t2.texts().slice(0, 10));
-    // Its way back ("‹ Back to the Desk" at its head; Esc fits the picture first, PANEL-034).
-    const tb = await c.tree();
-    const back = tb.nodes.find((n) => n.s && /Back to the Desk/.test((n.t || '') + ' ' + (n.l || '')));
-    const e = back ? await c.press(back, { re: '^Your calls' }, { timeout: 3000 }) : { ok: false };
-    c.ok('back_to_the_desk', e.ok, back ? ms(e) : 'no way back drawn');
+    const back = t2.nodes.find((n) => n.s && n.vx > 270 && /Back to the Desk|^‹/.test((n.t || '') + ' ' + (n.l || '')));
+    c.ok('a_way_back', !!back, t2.texts().slice(0, 10));
+    if (!back) return;
+    const e = await c.press(back, { all: [{ text: 'Desk', in: [90, 0, 300, 45] }, { re: 'Back to the Desk', gone: true }] }, { timeout: 3000 });
+    c.ok('back_to_the_desk', e.ok, ms(e));
   });
 
 flow('activity-show-opens-it', 'NOTIFICATIONS.md (an Updates line\'s Show), 4f26bcd4',
@@ -995,7 +1073,7 @@ flow('activity-show-opens-it', 'NOTIFICATIONS.md (an Updates line\'s Show), 4f26
     await c.press(u, { text: 'Activity', in: [90, 0, 300, 45] });
     const t2 = await c.tree();
     const show = t2.nodes.find((n) => n.s && (n.t === 'Show' || n.l === 'Show'));
-    if (!show) throw new Error('no Show on Activity');
+    if (!show) throw new CheckError('no Show on Activity');
     await c.press(show, null);
     await c.pump(700);
     const t3 = await c.tree();
@@ -1010,7 +1088,7 @@ flow('project-session-chat-link', 'NAV-014 (a project page\'s Sessions: Chat ope
     await c.pump(500);
     const t = await c.tree();
     const chat = t.nodes.filter((n) => n.s && n.c === 'DeskPress' && n.l === 'Chat' && n.vx > 270 && n.vx < 1300).sort((a, b) => a.vy - b.vy)[0];
-    if (!chat) throw new Error('no Chat link on its session row');
+    if (!chat) throw new CheckError('no Chat link on its session row');
     const r = await c.press(chat, { re: ': its chat$' }, { timeout: 3000 });
     const t2 = await c.tree();
     c.time('project page Chat to its chat', r.ok ? r.ms : null);
@@ -1026,7 +1104,7 @@ flow('project-open-in-terminal-in-desk', 'NAVIGATION.md routes ("Open in termina
     await c.pump(500);
     const t = await c.tree();
     const ot = t.nodes.find((n) => n.s && n.c === 'DeskPress' && n.l === 'Open in terminal' && n.vy < 200);
-    if (!ot) throw new Error('no Open in terminal on the page head');
+    if (!ot) throw new CheckError('no Open in terminal on the page head');
     await c.press(ot, null);
     await c.pump(900);
     const t2 = await c.tree();
@@ -1044,7 +1122,7 @@ flow('open-brief-in-desk', 'NAVIGATION.md routes (the brief opens in the main ar
     await c.pump(500);
     const t = await c.tree();
     const ob = t.one('Open the brief');
-    if (!ob) throw new Error('no Open the brief');
+    if (!ob) throw new CheckError('no Open the brief');
     await c.press(ob, null);
     await c.pump(800);
     const t2 = await c.tree();
@@ -1063,7 +1141,7 @@ flow('ideas-item-opens-in-desk', 'NAVIGATION.md pages (an item opens in the main
     await c.pump(500);
     const t = await c.tree();
     const idea = t.one(/A tide pool you look after/);
-    if (!idea) throw new Error('no idea drawn on Ideas');
+    if (!idea) throw new CheckError('no idea drawn on Ideas');
     await c.press(idea, null);
     await c.pump(700);
     const t2 = await c.tree();

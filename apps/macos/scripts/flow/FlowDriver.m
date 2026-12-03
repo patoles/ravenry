@@ -479,7 +479,9 @@ static NSDictionary *run(NSDictionary *req) {
             [NSApp postEvent:down atStart:NO];
             [NSApp postEvent:keyEvent(w, NSEventTypeKeyUp, req[@"key"], f) atStart:NO];
         }
-        return timedUntil(req, w, t0);
+        NSMutableDictionary *r = [timedUntil(req, w, t0) mutableCopy];
+        r[@"equivalent"] = @(taken);
+        return r;
     }
     if ([op isEqualToString:@"type"]) {
         NSString *text = req[@"text"];

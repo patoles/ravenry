@@ -112,3 +112,17 @@ export class Drawn {
 }
 export const inBox = (n, b) => n.vx + n.vw / 2 >= b.x && n.vx + n.vw / 2 <= b.x + b.w && n.vy + n.vh / 2 >= b.y && n.vy + n.vh / 2 <= b.y + b.h;
 export const mid = (n) => ({ x: n.vx + n.vw / 2, y: n.vy + n.vh / 2 });
+
+// ------------------------------------------------------------ why a flow failed
+/**
+ * The check could not do its step: a target it needs is not there to press, a setup it makes did not come, its own
+ * code failed. Reported "FAIL check": the flow proved nothing about the app, and the check is what to fix.
+ */
+export class CheckError extends Error {}
+/**
+ * The app did the wrong thing on the way to what the flow asserts (a press drawn but answered by the wrong view, a
+ * box clicked that kept no keyboard, the app stopped answering). Reported "FAIL app", as a failed assertion is.
+ */
+export class AppError extends Error {}
+/** A step the check needs: its value, or a CheckError saying what was missing. */
+export function need(x, what) { if (!x) throw new CheckError(what); return x; }

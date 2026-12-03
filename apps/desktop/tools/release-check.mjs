@@ -924,7 +924,8 @@ try {
           const r = spawnSync(process.execPath, [tool, path.join(OUT, label.replace(' ', '-'))], { encoding: 'utf8', timeout: 1800000, env: { ...process.env, SIDETEST_APP: app } });
           const lines = (r.stdout || '').split('\n').filter((l) => /^(pass|FAIL) /.test(l));
           if (!lines.length) step(`29 ${label}: ${path.basename(tool)} ran`, false, { status: r.status, tail: ((r.stdout || '') + (r.stderr || '')).trim().split('\n').slice(-8) });
-          for (const l of lines) { const ok = l.startsWith('pass'); const [name, ...rest] = l.slice(5).split(': '); step(`29 ${label}: ${name.trim()}`, ok, ok ? {} : { detail: rest.join(': ').slice(0, 1500) }); }
+          // "FAIL app <flow>: why" (the app did the wrong thing) or "FAIL check <flow>: why" (the check could not do its step).
+          for (const l of lines) { const m = l.match(/^(pass|FAIL)(?: (app|check))? (\S+)(?:: (.*))?$/) || []; const ok = m[1] === 'pass'; step(`29 ${label}: ${m[3] || l}${m[2] ? ` (${m[2]})` : ''}`, ok, ok ? {} : { by: m[2] || 'check', detail: (m[4] || '').slice(0, 1500) }); }
           step(`29 ${label}: every flow passed (${lines.length})`, r.status === 0 && lines.length > 0 && lines.every((l) => l.startsWith('pass')), { status: r.status });
         } finally { removeTree(k); }
       });

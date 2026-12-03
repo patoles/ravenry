@@ -19,7 +19,7 @@ import { guardSpawns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { lanAddress, phoneProxy, phoneEnv, freePort } from '../../../hub/tools/as-phone.mjs';
@@ -27,6 +27,8 @@ import { testApp } from '../../macos/scripts/testapp.mjs';
 import { startFlowBoard } from '../../macos/scripts/flow-board.mjs';
 import { track, removeTree } from '../../../tools/launchservices.mjs';
 import { guard } from '../../macos/scripts/flow-guard.mjs';
+import { CheckError } from '../../macos/scripts/flow-lib.mjs';
+import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..', '..');
@@ -72,22 +74,30 @@ flow('phone-count-chips', 'DESK-011, abb32faf, e6696199',
   });
 
 flow('phone-recommended', 'DESK-031, the recommended mark picture B',
-  'an ask and a pick asked with --recommended: "Recommended: <option>." and why under the question',
+  'an ask and a pick asked now with --recommended: "Recommended: <option>." and why under each question',
   async (c) => {
-    const w = await words(c.page);
-    c.ok('pick', /Recommended: Diagram\./.test(w), 'no "Recommended: Diagram."');
-    c.ok('ask', /Recommended: the notes it hears\./.test(w), 'no "Recommended: the notes it hears."');
+    const p = c.page;
+    const qa = 'Phone flow: a chord it cannot name?', qp = 'Phone flow: which chord readout?';
+    await c.ask('chord-lab', qa, ['The closest chord, greyed', 'The notes it hears', 'Nothing until it is sure'], ['--recommended', 'B', '--because', 'It never names a chord wrong']);
+    await c.pick('chord-lab', qp, ['Letters', 'Diagram', 'Staff'], ['--recommended', 'Diagram', '--because', 'Six strings read at a glance']);
+    const card = async (q) => { const k = p.locator('#dk .dk-card', { hasText: q }).first(); await k.waitFor({ timeout: 10000 }).catch(() => {}); if (!(await k.count())) throw new CheckError(`no card for "${q}"`); await k.scrollIntoViewIfNeeded(); return (await k.innerText()); };
+    c.ok('ask', /Recommended: the notes it hears\./.test(await card(qa)), 'no "Recommended: the notes it hears." on its card');
+    c.ok('pick', /Recommended: Diagram\./.test(await card(qp)), 'no "Recommended: Diagram." on its card');
   });
 
 flow('phone-call-answered-in-place', 'DESK-011, NOTIFICATIONS.md (the answered line)',
-  'a tap on an ask\'s option answers it where it is: the card becomes its answered line within 100 ms, the hub has the answer',
+  'a tap on an ask\'s option (an ask asked now) answers it where it is: its answered line within 100 ms, the hub has the answer',
   async (c) => {
     const p = c.page;
-    const q = 'Sort the sightings by date or by bird?';
+    const q = 'Phone flow: sort the sightings by date or by bird?';
+    await c.ask('bird-log', q, ['By date', 'By bird']);
     const card = p.locator('#dk .dk-card', { hasText: q }).first();
+    await card.waitFor({ timeout: 10000 }).catch(() => {});
+    if (!(await card.count())) throw new CheckError(`no card for "${q}"`);
     await card.scrollIntoViewIfNeeded();
     const opt = card.locator('button', { hasText: 'By bird' }).first();
-    const r = await timedTap(p, opt, `() => /Answered|Sending|You (picked|answered)/.test((document.querySelector('#dk') || document.body).innerText) && [...document.querySelectorAll('#dk .dk-card')].every((e) => !e.innerText.includes(${JSON.stringify(q)}) || /Answered|Sending|You (picked|answered)/.test(e.innerText))`);
+    if (!(await opt.count())) throw new CheckError('its option is not on its card');
+    const r = await timedTap(p, opt, `() => /Answered|Sending|You (picked|answered)|Sent: By bird/.test((document.querySelector('#dk') || document.body).innerText) && [...document.querySelectorAll('#dk .dk-card')].every((e) => !e.innerText.includes(${JSON.stringify(q)}) || /Answered|Sending|You (picked|answered)|Sent/.test(e.innerText))`);
     c.ok('drawn_within_100ms', r.ok && r.ms <= PRESS_MS, r);
     let done = null;
     for (let i = 0; i < 40 && !done; i++) { const st = await c.B.hub.state(); const cs = (st.checkpoints || []).filter((x) => x.title === q); done = !cs.some((x) => x.state === 'open'); if (!done) await sleep(150); }
@@ -95,11 +105,14 @@ flow('phone-call-answered-in-place', 'DESK-011, NOTIFICATIONS.md (the answered l
   });
 
 flow('phone-seen-fold', 'DESK-034, the seen-cards picture B',
-  'a call 60% in sight for 2 s, then scrolled away: folded under "Seen, still waiting · N" (two lines, its question), and it folded as he left it',
+  'a call (asked now) 60% in sight for 2 s, then scrolled away: folded under "Seen, still waiting · N" with its question',
   async (c) => {
     const p = c.page;
-    const q = 'Label every star or only the bright ones?';
+    const q = 'Phone flow: label every star or only the bright ones?';
+    await c.ask('star-chart', q, ['Every star', 'Only the bright ones']);
     const card = p.locator('#dk .dk-card', { hasText: q }).first();
+    await card.waitFor({ timeout: 10000 }).catch(() => {});
+    if (!(await card.count())) throw new CheckError(`no card for "${q}"`);
     await card.scrollIntoViewIfNeeded();
     await sleep(2800);
     await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
@@ -112,19 +125,29 @@ flow('phone-seen-fold', 'DESK-034, the seen-cards picture B',
   });
 
 flow('phone-folded-tap-opens-chat', '8a87d507 (one tap on a folded call opens it and its chat)',
-  'a tap on a folded call of a session opens its chat with the call at its foot, answerable there',
+  'a tap on a folded call of a session (jump-game\'s, folded first by looking at it and leaving) opens its chat with the call at its foot',
   async (c) => {
     const p = c.page;
-    const f = p.locator('#dk .dk-card[data-dk-folded] button').first();
-    if (!(await f.count())) { c.ok('a_folded_call', false, 'none folded'); return; }
-    const q = (await f.innerText()).split('\n').pop();
-    const r = await timedTap(p, f, `() => !!document.querySelector('.dk-chat, [data-chat], #chat') || /Say it to the session|its chat/i.test(document.body.innerText)`);
-    c.ok('chat_opens', r.ok, q);
+    const q = 'Keep coyote time at 120 ms';
+    const isFolded = () => p.$$eval('#dk .dk-card[data-dk-folded]', (els, qq) => els.some((e) => e.innerText.includes(qq)), q);
+    if (!(await isFolded())) {
+      const card = p.locator('#dk .dk-card', { hasText: q }).first();
+      if (!(await card.count())) throw new CheckError('no jump-game call card');
+      await card.scrollIntoViewIfNeeded();
+      await sleep(2800);
+      await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await sleep(600);
+      await p.evaluate(() => window.scrollTo(0, 0));
+      await sleep(600);
+      if (!(await isFolded())) throw new CheckError('the jump-game call did not fold (phone-seen-fold says why)');
+    }
+    const f = p.locator('#dk .dk-card[data-dk-folded]', { hasText: q }).locator('button.fd').first();
+    await f.scrollIntoViewIfNeeded();
+    const r = await timedTap(p, f, `() => { const ch = document.getElementById('dk-chat'); return !!ch && !ch.hidden; }`);
+    c.ok('chat_opens', r.ok, r);
     await sleep(800);
-    const w = await words(p);
-    c.ok('call_at_its_foot', w.includes(q.slice(0, 20)), q);
-    await deskTab(p).tap();
-    await sleep(600);
+    c.ok('call_at_its_foot', (await words(p)).includes(q), 'its call is not in its chat');
+    await c.backToDesk();
   });
 
 flow('phone-chat-instant', '4fd83dfb, af929b30 (the phone chat as a chat app)',
@@ -132,7 +155,7 @@ flow('phone-chat-instant', '4fd83dfb, af929b30 (the phone chat as a chat app)',
   async (c) => {
     const p = c.page;
     await c.openChat('reel-maker');
-    const box = p.locator('textarea:visible').last();
+    const box = c.box();
     await box.tap();
     await box.type('Shorter intro please');
     await p.evaluate(() => { window.__tap0 = null; addEventListener('keydown', (e) => { if (e.key === 'Enter') window.__tap0 = performance.now(); }, { capture: true, once: true }); });
@@ -142,7 +165,7 @@ flow('phone-chat-instant', '4fd83dfb, af929b30 (the phone chat as a chat app)',
     c.ok('bubble_within_100ms', t != null && t <= PRESS_MS, t);
     const focused = await p.evaluate(() => !!document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName));
     c.ok('box_keeps_focus', focused);
-    await deskTab(p).tap();
+    await c.backToDesk();
     await sleep(500);
   });
 
@@ -151,7 +174,7 @@ flow('phone-not-sent-in-place', 'reported 0.1.126 on the Mac ("failed messages p
   async (c) => {
     const p = c.page;
     await c.openChat('hike-planner');
-    const box = p.locator('textarea:visible').last();
+    const box = c.box();
     // Into the box again for each (a refused message's words come back into it: cleared first, as he clears them).
     for (const w of ['Phone one: label the peaks', 'Phone two: and the passes']) { await box.tap(); await box.fill(''); await box.type(w); await p.keyboard.press('Enter'); await sleep(2500); }
     await sleep(1500);
@@ -163,7 +186,7 @@ flow('phone-not-sent-in-place', 'reported 0.1.126 on the Mac ("failed messages p
     c.ok('both_bubbles', at.a.length && at.b.length, at);
     c.ok('each_not_sent', at.ns.length >= 2, at);
     if (at.a.length && at.b.length && at.ns.length >= 2) c.ok('under_its_own_bubble', at.ns.some((y) => y > at.a[0] && y < at.b[0]) && at.ns.some((y) => y > at.b[0]), at);
-    await deskTab(p).tap();
+    await c.backToDesk();
     await sleep(500);
   });
 
@@ -172,7 +195,7 @@ flow('phone-bang-output-full-width', 'reported 0.1.125 ("the width is compressed
   async (c) => {
     const p = c.page;
     await c.openChat('reel-maker');
-    const box = p.locator('textarea:visible').last();
+    const box = c.box();
     await box.tap(); await box.type('! sh launch-fp.sh'); await p.keyboard.press('Enter');
     const ok = await p.waitForFunction(() => /Delegating to vite build/.test(document.body.innerText), null, { timeout: 15000 }).then(() => true).catch(() => false);
     // The box its output is drawn in: the smallest element holding both its first and its last line.
@@ -184,7 +207,7 @@ flow('phone-bang-output-full-width', 'reported 0.1.125 ("the width is compressed
     });
     c.ok('output_drawn', ok && w.widest > 0, w);
     c.ok('reading_width', w.widest >= w.page * 0.75, w);
-    await deskTab(p).tap();
+    await c.backToDesk();
     await sleep(500);
   });
 
@@ -220,7 +243,7 @@ flow('phone-typing-keeps-keys', 'reported 0.1.126 on the Mac ("typing lost keys"
   async (c) => {
     const p = c.page;
     await c.openChat('reel-maker');
-    const box = p.locator('textarea:visible').last();
+    const box = c.box();
     await box.tap();
     await box.fill('');
     const text = 'by aisle but keep the snacks apart';
@@ -229,7 +252,7 @@ flow('phone-typing-keeps-keys', 'reported 0.1.126 on the Mac ("typing lost keys"
     const v = await p.evaluate(() => ({ v: document.activeElement && document.activeElement.value, tag: document.activeElement && document.activeElement.tagName }));
     c.ok('every_key_kept', v.v === text, v);
     await box.fill('');
-    await deskTab(p).tap();
+    await c.backToDesk();
     await sleep(500);
   });
 
@@ -266,19 +289,56 @@ try {
   await page.goto(`${PH}/?k=${encodeURIComponent(KEY)}#/desk`);
   await page.waitForSelector('#dk .dk-card', { timeout: 30000 });
   await sleep(1500);
+  const kids = [], made = [];
+  // The calls a flow asked are withdrawn when it ends, so none is left for another flow to meet.
+  const withdraw = () => { for (const id of made.splice(0)) { try { execFileSync(B.RD, ['checkpoint', id, '--cancel', '--reason', 'flow over', '--socket', B.sock], { env: B.env, stdio: 'ignore', timeout: 10000 }); } catch { /* answered or gone */ } } };
+  const asked = async (argv, q, project) => {
+    const bin = path.join(T, 'flow-asks');
+    fs.mkdirSync(bin, { recursive: true });
+    try { fs.symlinkSync(B.RD, path.join(bin, 'ravenry')); } catch { /* there */ }
+    const cwd = path.join(B.hub.root, project);
+    kids.push(spawn(path.join(bin, 'ravenry'), [...argv, '--socket', B.sock], { cwd: fs.existsSync(cwd) ? cwd : B.hub.root, env: B.env, stdio: 'ignore' }));
+    for (let i = 0; i < 100; i++) { const st = await B.hub.state(); const cp = (st.checkpoints || []).find((x) => x.state === 'open' && x.title === q); if (cp) { made.push(cp.id); return; } await sleep(100); }
+    throw new CheckError(`the call "${q}" it asked never reached the hub`);
+  };
   const c = {
     page, B, OUT,
+    /**
+     * That project's session chat open, its box ready: a press on its card's "Read it all in its chat" (or "Open its
+     * chat"), or on its fold when the card is folded under the seen rule (one tap opens it and its chat), as he does.
+     * Throws a CheckError when it cannot get there.
+     */
     async openChat(project) {
-      await deskTab(page).tap();
+      await deskTab(page).tap().catch(() => {});
       await sleep(400);
-      await page.goto(`${PH}/#/desk`);
       await page.waitForSelector('#dk .dk-card', { timeout: 20000 });
-      // The card of that project's session, its words tapped (its chat opens).
       const card = page.locator('#dk .dk-card', { hasText: project }).first();
-      if (await card.count()) { await card.scrollIntoViewIfNeeded(); await card.locator('.dk-proj, .dk-ttl, .dk-q').first().tap(); }
-      await page.waitForFunction(() => !!document.querySelector('textarea'), null, { timeout: 8000 }).catch(() => {});
-      await sleep(600);
+      if (!(await card.count())) throw new CheckError(`no card of ${project} on the Desk`);
+      await card.scrollIntoViewIfNeeded();
+      const link = card.locator(`[data-dk="chat"][data-dk-key*="${project}/"]`).first();
+      const fold = card.locator('button.fd').first();
+      if (await link.count()) await link.tap(); else if (await fold.count()) await fold.tap(); else throw new CheckError(`${project}'s card has no way to its chat`);
+      const ok = await page.waitForFunction(() => { const c = document.getElementById('dk-chat'); return c && !c.hidden && !!document.querySelector('#dk-ch-foot textarea'); }, null, { timeout: 8000 }).then(() => true).catch(() => false);
+      if (!ok) throw new CheckError(`${project}'s chat did not open`);
+      await sleep(500);
     },
+    /** Back to the Desk from a chat: its head's back, else the bottom bar's Desk. */
+    async backToDesk() {
+      const back = page.locator('#dk-ch-head [data-act="pn-back"], [data-act="pn-back"]:visible').first();
+      if (await back.count().catch(() => 0)) await back.tap({ timeout: 3000 }).catch(() => {});
+      if (!/^#\/desk/.test(new URL(page.url()).hash) || await page.$eval('#dk-chat', (e) => !e.hidden).catch(() => false)) await deskTab(page).tap({ timeout: 3000 }).catch(() => {});
+      await sleep(500);
+    },
+    /** A call asked now from a project's folder (`ravenry ask` / `ravenry pick` with this board's daemon), ended with the run. */
+    async ask(project, q, options, more = []) { return asked(['ask', q, ...options.flatMap((o) => ['--option', o]), ...more], q, project); },
+    async pick(project, q, labels, more = []) {
+      const dir = path.join(T, 'flow-picks');
+      fs.mkdirSync(dir, { recursive: true });
+      const vs = labels.flatMap((l, i) => { const f = path.join(dir, `${l}-${i}.png`); fs.writeFileSync(f, png(400, 240, (x, y) => (y < 40 ? [60, 60, 66] : [[34, 36, 44], [26, 30, 40], [40, 34, 30]][i % 3]))); return ['--variant', `${l}=${f}`]; });
+      return asked(['pick', q, ...vs, ...more], q, project);
+    },
+    /** The open chat's box (its foot's). */
+    box: () => page.locator('#dk-ch-foot textarea').first(),
   };
   for (const f of FLOWS) {
     if (ONLY && !ONLY.includes(f.id)) continue;
@@ -292,11 +352,16 @@ try {
         await f.run(c);
       })(), 90000, `flow ${f.id}`);
     } catch (e) { error = String(e && e.message || e).split('\n')[0]; }
+    withdraw();
     const ok = !error && checks.length && checks.every((x) => x.ok);
-    const why = error || checks.filter((x) => !x.ok).map((x) => `${x.name}${x.detail ? ` (${x.detail})` : ''}`).join('; ');
+    // A failed assertion is the app's; a step the check could not do (a CheckError, a tap or a wait that timed out,
+    // its own code) is the check's.
+    const failedChecks = checks.filter((x) => !x.ok).map((x) => `${x.name}${x.detail ? ` (${x.detail})` : ''}`).join('; ');
+    const why = [failedChecks, error].filter(Boolean).join('; then ') || (checks.length ? '' : 'asserted nothing');
+    const kind = ok ? null : failedChecks ? 'app' : 'check';
     if (!ok) await page.screenshot({ path: path.join(OUT, `FAIL-${f.id}.png`) }).catch(() => {});
-    results.push({ id: f.id, src: f.src, what: f.what, ok, why: ok ? '' : why, checks });
-    console.log(ok ? `pass ${f.id}` : `FAIL ${f.id}: ${String(why).slice(0, 900)}`);
+    results.push({ id: f.id, src: f.src, what: f.what, ok, kind, why: ok ? '' : why, checks });
+    console.log(ok ? `pass ${f.id}` : `FAIL ${kind} ${f.id}: ${String(why).slice(0, 900)}`);
   }
 } finally {
   await browser?.close().catch(() => {});

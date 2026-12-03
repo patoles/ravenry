@@ -54,7 +54,7 @@ export function guard({ name, lockPath = process.env.RAVENRY_CHECK_LOCK || null,
     for (const f of folders) { try { removeTree(f); } catch { try { fs.rmSync(f, { recursive: true, force: true }); } catch { /* left */ } } }
     if (locked) { try { fs.rmdirSync(lockPath); } catch { /* gone */ } locked = false; }
   };
-  const fatal = (why) => { process.stdout.write(`FAIL ${name}: ${why}\n`); cleanup(); process.exit(1); };
+  const fatal = (why) => { process.stdout.write(`FAIL check ${name}: ${why}\n`); cleanup(); process.exit(1); };
   process.on('exit', cleanup);
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => fatal(`stopped by ${s}`));
   process.on('uncaughtException', (e) => fatal(`crashed: ${String(e && e.stack || e).split('\n').slice(0, 3).join(' | ')}`));

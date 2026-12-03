@@ -49,6 +49,48 @@ here.
   on the Mac's Wi-Fi, on the same board from the packaged app's own hub, its
   times taken in the page from the tap to the frame that shows it.
 
+## Who failed: the app or the check
+
+Every failure says which, as `FAIL app <flow>` or `FAIL check <flow>`:
+
+- **app**: an assertion of the flow did not hold (the app drew the wrong
+  thing, or drew it late), or the app did the wrong thing on the way (a box
+  drawn in sight and clicked that kept no keyboard; the app stopped answering
+  the library inside it).
+- **check**: the check could not do its step: a target it needs was not
+  there to press or scroll to, a setup it makes (a call it asks, a session it
+  makes hand back) did not come, the flow went past its own time limit, or
+  its code failed. Such a failure proves nothing about the app; the check is
+  what to fix.
+
+Each flow makes the state it needs: the calls it reads or answers are asked
+by the flow itself (`ravenry ask`, `ravenry pick` from a project's folder, so
+none is one an earlier flow saw, folded or answered), a Back to you card is
+made by its session answering a line typed into it, and every flow starts on
+the Desk's home with the column at its top. `flowcheck.mjs --shuffle SEED`
+runs the flows in a shuffled order to prove it.
+
+## The time budgets and where each comes from
+
+The budgets are the requirement. Each is timed from the event to the window
+displayed with its effect (the phone's from the tap to the frame).
+
+| Budget | Flows | Source |
+|---|---|---|
+| A press drawn in place within 100 ms | `idle-press-folds-fast` (median, none past 200), `seen-opened-folds-when-moving-on`, `card-answer-in-place`, `ask-takes-words`, `chat-send-instant` | apps/macos/Sources/RavenryMac/SelfTestPerf.swift header ("The target: a press shows its result within 100 ms"), set from the person's 0.1.124 report "most clicks have at least 1 second delay (collapsing idle, tapping a card or session)"; perf_idle_fold_fast and perf_call_option_fast (median 100, worst 200) |
+| A page from the sidebar: median within 100 ms, none past 200 | `sidebar-row-lit-follows` | SelfTestPerf.swift perf_project_page_fast |
+| A panel opened beside the column within 150 ms | `card-press-opens-its-chat`, `call-of-no-session-whole`, `project-session-chat-link` | SelfTestPerf.swift header ("a press that opens the panel beside the column ... within 150 ms"); perf_folded_call_opens_chat_fast (median 150, worst 250) |
+| A row that opens the panel: median within 150 ms, none past 250 | `selected-ring-follows` | SelfTestPerf.swift perf_session_row_fast |
+| A fold by its button within 100 ms, a chat open beside | `seen-fold-fast`, `seen-fold-with-a-long-chat-open` | SelfTestPerf.swift perf_seen_fold_press_chat_open_under_100ms; the person's 0.1.126 report "manually collapsing a card takes about 3 seconds" |
+| Keys: median within 16 ms, none past 33 | `typing-keeps-every-key` | SelfTestPerf.swift perf_typing (median 16, worst 33), from the person's 0.1.126 report "typing lost keys and selection" |
+| A page switch (Talk, Ideas, Rules, Ship, Pages; Updates to Activity) within 150 ms | `sidebar-pages-open-in-desk`, `updates-opens-activity` | **No written source**: the 150 ms panel budget applied to a page in the Desk's place (the brief of 2026-12-03: "panel opening under 150 ms"). Kept. |
+| A call folded within 400 ms of scrolling it away | `seen-fold-fast` (its first step) | **No written source**: a coarse bound, read a tree at a time (each read takes a few tens of ms), set by this check. Kept. |
+| The phone: a tap drawn within 100 ms | `phone-call-answered-in-place`, `phone-chat-instant` | the same 100 ms target; apps/phone/tools/chat-fast-check.mjs measured Send to bubble at 13 ms (4fd83dfb) |
+
+The chat's own check is stricter than this one for a send: SelfTestChatFast
+chatfast_send_bubble_under_50ms (its fixture, under 50 ms). This check keeps
+the 100 ms press budget for `chat-send-instant` on the person's scale.
+
 ## Why seencheck missed the seen regressions
 
 `apps/macos/scripts/seencheck.mjs` passed 32 of 32 on 0.1.126, yet opened calls
@@ -105,16 +147,16 @@ on the fix (c3fd488f, 84 ms); `seen-fold-fast` and
 - `foot-menu-items`: the foot's ··· lists Learn Ravenry, Machines, Alerts, Sessions and memory, Decisions, Plans, Objectives (its menu read, never shown) (NAVIGATION.md "Carried over" (the foot's ···))
 - `foot-phone-card`: the foot's phone button opens the phone card over the Desk; Esc closes it and the Desk is as it was (59a39ec2, NAV-012 (the phone card))
 - `desk-top-bar`: the Desk's top bar: Desk, the plan usage chip, Workers on, "N working", "N calls wait for you", New work, and Updates at the head of Your calls (NAV-012, NOTIFICATIONS.md (Updates), the plan usage picture A)
-- `calls-band-kind-and-wait`: every call card leads with its band: its kind and "new" or "waiting N min" (DESK-019 (the cards picture I))
-- `recommended-mark`: an ask and a pick asked with --recommended B: under the question "Recommended: <option>." and why, the letter B on blue (DESK-031, the recommended mark picture B)
-- `card-answer-in-place`: a press on an ask's option answers it: within 100 ms the card says it is answered with what was picked, and the hub has the answer (NOTIFICATIONS.md (an answered card becomes its answered line), 4f26bcd4; DESK-019)
-- `ask-takes-words`: words typed in a card's box and Return answer the call in words: the card says so, the hub has the words (DESK-033, ae2483ba (an options-only ask takes words))
-- `card-press-opens-its-chat`: a press on a session's call card (its words, not its answers) opens that session's chat beside the column with the call at its foot, never an empty panel, within 150 ms (reported 0.1.126 ("a press on a card opening an empty panel"); d8d10d94)
-- `call-of-no-session-whole`: a press on a call of no session (the pick of no project) shows the whole card in the panel: its question and its three answers (d8d10d94 (a call with no session: the whole card in the panel))
+- `calls-band-kind-and-wait`: every call card leads with its band: its kind and "new" or "waiting N min" (two calls asked now, drawn new) (DESK-019 (the cards picture I))
+- `recommended-mark`: an ask and a pick asked with --recommended B and --because: under each question "Recommended: <option>." and why, the letter B on blue (DESK-031, the recommended mark picture B)
+- `card-answer-in-place`: a press on an ask's option answers it: its answered line drawn within 100 ms saying what was picked, and the hub has the answer (NOTIFICATIONS.md (an answered card becomes its answered line), 4f26bcd4; DESK-019)
+- `ask-takes-words`: words typed in a card's box and Return answer the call in words: its answered line says them, the hub has the answer (DESK-033, ae2483ba (an options-only ask takes words))
+- `card-press-opens-its-chat`: a press on a session's card (its words, not its answers or box) opens that session's chat beside the column, on Chat, within 150 ms (reported 0.1.126 ("a press on a card opening an empty panel"); d8d10d94)
+- `call-of-no-session-whole`: a press on a call of no session (a pick asked from a project's folder) shows the whole card in the panel: its question and its three answers (d8d10d94 (a call with no session: the whole card in the panel))
 - `seen-opened-folds-when-moving-on`: a call looked at, pressed (opened), then another call pressed: the first folds under "Seen, still waiting · N" in that press's draw (within 100 ms) (reported 0.1.126 ("opened need you cards don't collapse anymore"); DESK-034, seen-cards picture B)
 - `seen-fold-fast`: a call seen here, opened again from its fold and folded by its band's button ("Collapse it"): drawn folded within 100 ms, never waiting for the hub (reported 0.1.126 ("manually collapsing a card takes about 3 seconds"); DESK-034)
 - `seen-fold-with-a-long-chat-open`: with a session's long chat open beside the Desk, a call opened again from its fold and folded by "Collapse it": folded within 100 ms (reported 0.1.126 ("manually collapsing a card takes about 3 seconds"), on his board a long chat beside the Desk; DESK-034)
-- `seen-counts-still-count`: with calls folded under the seen rule, the top bar, the Desk row and Your calls still count them (DESK-034 (folded calls still count))
+- `seen-counts-still-count`: a call seen and left folds under the seen rule, and the top bar, the Desk row and Your calls still count it (DESK-034 (folded calls still count))
 - `selected-ring-follows`: a press on a working row then on another, then back: exactly one row ringed in the main column, the one pressed last, and the panel shows that row's session (reported 0.1.126 ("the selected ring stuck on another row"); 65185a72)
 - `updates-opens-activity`: a press on "Updates · N" shows Activity in the Desk's place with the Desk row lit (never Pages), within 150 ms; Esc and its back link return to the Desk (reported 0.1.126 ("Updates opens the old app's page with Pages lit"); NOTIFICATIONS.md picture A)
 - `typing-keeps-every-key`: typing 40 keys in a session's chat box while two sessions write a step a second: every key kept in the same box, each key drawn within 16 ms (median), the selection kept through the hub's states (reported 0.1.126 ("typing lost keys and selection"); 2c5659fd)
@@ -130,14 +172,14 @@ on the fix (c3fd488f, 84 ms); `seen-fold-fast` and
 - `trace-in-desk`: the Trace bar opens Trace in the Desk's main area (the Desk's sidebar staying, a way back at its head); Cmd+[ goes back to the Desk (NAV-015, NAVIGATION.md routes (Trace inside the Desk), ship-complete-surfaces)
 - `new-work-over-desk`: New work opens its form over the Desk, the Desk's sidebar staying; Esc closes it and nothing started (DESK-005, NAV-015 (New work))
 - `plan-usage-chip`: the usage chip says the tightest window ("62% Claude Code, week"); pressed, its card lists each assistant's windows and when each resets (DESK-032, the plan usage picture A)
-- `back-to-you-card`: a session that handed back has its Back to you card: its band, its reply's words, a box to answer in place and "Read it all in its chat" (a folded one opened again first) (DESK-007, 9ac633c2 (Back to you))
+- `back-to-you-card`: a session that handed back has its Back to you card: its band, its reply's words, a box to answer in place and "Read it all in its chat" (DESK-007, 9ac633c2 (Back to you))
 - `chat-multi-line`: in a session's chat box Shift+Return and Option+Return add a line; Return sends both lines as one message (4a83d5c3 (Shift or Option+Return adds a line, Return sends))
 - `nudge-empty-box`: Return in an empty chat box says so in red under the box, and nothing floats over the Desk (NOTIFICATIONS.md N (a nudge under the box, nothing floats))
 - `working-rows-labels`: the Working section's rows say what each does and for how long ("for N min"), with its model as a grey label, never a control (DESK-008/009, NAVIGATION.md "Labels and controls")
 - `sidebar-ctrl-cmd-s`: Ctrl+Cmd+S folds the Desk's sidebar and brings it back (NAV-016, NAV-007 (Ctrl+Cmd+S folds the Desk's sidebar))
 - `activity-from-updates-back-link`: Activity's own back link returns to the Desk, the Desk row lit (NOTIFICATIONS.md (Activity's way back), 02a743e2)
 - `panel-chat-label-named`: a session's chat beside the Desk is named for VoiceOver with its session's title, never a raw "{title}" (A11Y (VoiceOver names each view); the chat panel)
-- `pick-picture-opens-large`: a press on a pick's picture opens it large inside the Desk with a way back; Esc returns to the Desk (DESK-019, NAVIGATION.md routes (a picture opens in the Desk, never the old window); ship-complete-surfaces)
+- `pick-picture-opens-large`: a press on a pick's picture opens it large inside the Desk with a way back at its head; that way back returns to the Desk (DESK-019, NAVIGATION.md routes (a picture opens in the Desk, never the old window); ship-complete-surfaces)
 - `activity-show-opens-it`: Activity's Show on a line opens what it says on the Desk (the Desk row lit), never a page of the old board (NOTIFICATIONS.md (an Updates line's Show), 4f26bcd4)
 - `project-session-chat-link`: a press on a session's Chat on its project page opens its chat beside the page on the Chat tab, within 150 ms (NAV-014 (a project page's Sessions: Chat opens its chat beside the page))
 - `project-open-in-terminal-in-desk`: Open in terminal on a project page opens its terminal inside the Desk with "‹" back at its head; Cmd+[ goes back to the page (NAVIGATION.md routes ("Open in terminal" opens that tab in the main area, the Desk's sidebar staying))
@@ -149,10 +191,10 @@ on the fix (c3fd488f, 84 ms); `seen-fold-fast` and
 
 - `phone-bottom-bar` (phone): the bottom bar is Desk (its calls as the orange badge), Talk, Ideas, More, the Desk lit (PHONE-022, the navigation picture A (the phone's bar))
 - `phone-count-chips` (phone): the Desk's chips say its counts ("N calls" and the others), none at 0 (DESK-011, abb32faf, e6696199)
-- `phone-recommended` (phone): an ask and a pick asked with --recommended: "Recommended: <option>." and why under the question (DESK-031, the recommended mark picture B)
-- `phone-call-answered-in-place` (phone): a tap on an ask's option answers it where it is: the card becomes its answered line within 100 ms, the hub has the answer (DESK-011, NOTIFICATIONS.md (the answered line))
-- `phone-seen-fold` (phone): a call 60% in sight for 2 s, then scrolled away: folded under "Seen, still waiting · N" (two lines, its question), and it folded as he left it (DESK-034, the seen-cards picture B)
-- `phone-folded-tap-opens-chat` (phone): a tap on a folded call of a session opens its chat with the call at its foot, answerable there (8a87d507 (one tap on a folded call opens it and its chat))
+- `phone-recommended` (phone): an ask and a pick asked now with --recommended: "Recommended: <option>." and why under each question (DESK-031, the recommended mark picture B)
+- `phone-call-answered-in-place` (phone): a tap on an ask's option (an ask asked now) answers it where it is: its answered line within 100 ms, the hub has the answer (DESK-011, NOTIFICATIONS.md (the answered line))
+- `phone-seen-fold` (phone): a call (asked now) 60% in sight for 2 s, then scrolled away: folded under "Seen, still waiting · N" with its question (DESK-034, the seen-cards picture B)
+- `phone-folded-tap-opens-chat` (phone): a tap on a folded call of a session (jump-game's, folded first by looking at it and leaving) opens its chat with the call at its foot (8a87d507 (one tap on a folded call opens it and its chat))
 - `phone-chat-instant` (phone): Send in a session's chat draws his bubble within 100 ms, the box empty and still focused (4fd83dfb, af929b30 (the phone chat as a chat app))
 - `phone-not-sent-in-place` (phone): two messages a session never takes: each "Not sent" under its own bubble, in order (reported 0.1.126 on the Mac ("failed messages piling at the bottom"), the same class here; SESS-059)
 - `phone-bang-output-full-width` (phone): "! sh launch-fp.sh" in a chat: its output box as wide as a reply, never the bubble's width (reported 0.1.125 ("the width is compressed"), 8bb47a4b; DESK-035)

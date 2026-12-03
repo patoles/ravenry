@@ -37,12 +37,13 @@
 // and a picture of each failure. Exit 1 when a flow fails.
 import { guardSpawns, REAL_HOME } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { testApp } from './testapp.mjs';
 import { startFlowBoard, liveTranscripts } from './flow-board.mjs';
-import { prepareApp, launchApp, connect, sleep, Drawn, mid } from './flow-lib.mjs';
+import { prepareApp, launchApp, connect, sleep, Drawn, mid, CheckError, AppError } from './flow-lib.mjs';
 import { FLOWS } from './flows-mac.mjs';
 import { track, removeTree, checkLeft } from '../../../tools/launchservices.mjs';
 import { guard } from './flow-guard.mjs';
@@ -52,6 +53,8 @@ const MAC = path.resolve(HERE, '..');
 const argv = process.argv.slice(2);
 const opt = (k) => { const i = argv.indexOf(k); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
 const ONLY = opt('--only')?.split(',');
+// --shuffle SEED: the flows in an order of that seed (the launch flows first), to prove none leans on another.
+const SHUFFLE = opt('--shuffle');
 // --real: the timing flows on the person's own content (flow-board.mjs `real`: read-only copies of his longest live
 // transcripts and his state files), their numbers printed; a look at what he would feel, beside the gate.
 const REALRUN = argv.includes('--real') ? (argv.splice(argv.indexOf('--real'), 1), true) : false;
@@ -159,31 +162,54 @@ async function runFlow(f) {
   const time = (name, v) => { times.push([name, v == null ? null : Math.round(v)]); };
   const ok = (name, cond, detail = '') => { checks.push({ name, ok: !!cond, detail: typeof detail === 'string' ? detail : JSON.stringify(detail) }); return !!cond; };
   const t1 = Date.now();
-  let error = null;
-  const kids = [];
+  let error = null, errorKind = null;
+  const kids = [], calls = [];
   try {
     await G.limit((async () => {
       if (!f.noHome) await ctx.home();
-      await f.run({ ...ctx, ok, time, kids });
+      await f.run({ ...ctx, ok, time, kids, calls });
     })(), f.limit || 120000, `flow ${f.id}`);
-  } catch (e) { error = String(e && e.stack || e).split('\n').slice(0, 3).join(' | '); }
-  // What the flow started (the calls it asked) ends with it.
+  } catch (e) {
+    error = String(e && e.stack || e).split('\n').slice(0, 3).join(' | ');
+    // Who failed: the app (it did the wrong thing, or stopped answering the library inside it) or the check (it could
+    // not find or reach what it needed, went past its own time, or its code failed).
+    errorKind = e instanceof AppError || /did not answer|closed its flow library/.test(String(e && e.message)) ? 'app' : 'check';
+  }
+  // What the flow started ends with it: the calls it asked withdrawn (`ravenry checkpoint ID --cancel`), so none is
+  // left for another flow to meet, and their asking processes.
+  for (const id of calls) { try { execFileSync(B.RD, ['checkpoint', id, '--cancel', '--reason', 'flow over', '--socket', B.sock], { env: B.env, stdio: 'ignore', timeout: 10000 }); } catch { /* answered or gone */ } }
   for (const k of kids) { try { k.kill('SIGKILL'); } catch { /* gone */ } }
   const pass = !error && checks.length > 0 && checks.every((c) => c.ok);
-  const why = error || checks.filter((c) => !c.ok).map((c) => `${c.name}${c.detail ? ` (${c.detail})` : ''}`).join('; ') || (checks.length ? '' : 'asserted nothing');
-  if (!pass && d && !d.broken) { try { await G.limit(ctx.shot(`FAIL-${f.id}`), 15000, 'the picture'); } catch { /* the app is gone */ } }
+  const failedChecks = checks.filter((c) => !c.ok).map((c) => `${c.name}${c.detail ? ` (${c.detail})` : ''}`).join('; ');
+  const why = [failedChecks, error].filter(Boolean).join('; then ') || (checks.length ? '' : 'asserted nothing');
+  // A failed assertion is the app's; an error before any is the check's unless it is an AppError.
+  const kind = pass ? null : failedChecks ? 'app' : error ? errorKind : 'check';
+  // A failure keeps its picture and, for a check failure, the whole tree it searched (to see why it found nothing).
+  if (!pass && d && !d.broken) {
+    try { await G.limit(ctx.shot(`FAIL-${f.id}`), 15000, 'the picture'); } catch { /* the app is gone */ }
+    if (kind === 'check') { try { fs.writeFileSync(path.join(OUT, `FAIL-${f.id}.tree.json`), JSON.stringify((await G.limit(ctx.tree(true), 15000, 'the tree')).nodes)); } catch { /* none */ } }
+  }
   // A flow past its limit or an app that stopped answering: the app is started again for the next one.
   if (error && (/time limit|did not answer|closed its flow library/.test(error)) && !ATTACH) { say(`${f.id}: ${error.split(' | ')[0]}; the app is started again`); await quit(); }
-  const r = { id: f.id, src: f.src, what: f.what, ok: pass, why: pass ? '' : why, checks, times, ms: Date.now() - t1 };
+  const r = { id: f.id, src: f.src, what: f.what, ok: pass, kind, why: pass ? '' : why, checks, times, ms: Date.now() - t1 };
   if (times.length) console.log(`time ${f.id}: ${times.map(([k, v]) => `${k} ${v == null ? 'never' : v + ' ms'}`).join(', ')}`);
   results.push(r);
-  console.log(pass ? `pass ${f.id}` : `FAIL ${f.id}: ${why.replace(/\n/g, ' ').slice(0, 900)}`);
+  console.log(pass ? `pass ${f.id}` : `FAIL ${kind} ${f.id}: ${why.replace(/\n/g, ' ').slice(0, 900)}`);
   return r;
 }
 
 try {
   await G.limit(launch(), 120000, 'the app\'s launch');
-  for (const f of FLOWS) {
+  let order = FLOWS;
+  if (SHUFFLE) {
+    let seed = Number(SHUFFLE) || 1;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    const first = FLOWS.filter((f) => f.noHome), rest = FLOWS.filter((f) => !f.noHome);
+    for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+    order = [...first, ...rest];
+    say(`order (seed ${SHUFFLE}): ${order.filter((f) => !ONLY || ONLY.includes(f.id)).map((f) => f.id).join(', ')}`);
+  }
+  for (const f of order) {
     if (ONLY && !ONLY.includes(f.id)) continue;
     if (REALRUN && !f.timing && f.id !== 'launch-opens-desk') continue;
     if (!child || child.exitCode != null || child.signalCode != null || (d && d.broken)) { say('the app is gone: started again'); await quit(); await G.limit(launch(), 120000, 'the app\'s launch'); }
@@ -197,8 +223,8 @@ try {
   for (const f of fs.readdirSync(T).filter((n) => /^app-\d+\.log$/.test(n))) { try { fs.copyFileSync(path.join(T, f), path.join(OUT, f)); } catch { /* none */ } }
   const failed = results.filter((r) => !r.ok);
   fs.writeFileSync(path.join(OUT, 'flowcheck.json'), JSON.stringify({ app: SRC, real: REALRUN, scale: B.scale, at: new Date().toISOString(), flows: results }, null, 2) + '\n');
-  console.log(`flowcheck: ${results.length} flows, ${failed.length} failed (${OUT})`);
+  console.log(`flowcheck: ${results.length} flows, ${failed.length} failed: ${failed.filter((r) => r.kind === 'app').length} by the app, ${failed.filter((r) => r.kind === 'check').length} by the check (${OUT})`);
   let left = [];
-  if (!ATTACH) { removeTree(T); left = checkLeft('flowcheck'); if (left.length) console.log(`FAIL flowcheck-left-no-app-copy: ${left.join(', ')}`); }
+  if (!ATTACH) { removeTree(T); left = checkLeft('flowcheck'); if (left.length) console.log(`FAIL check flowcheck-left-no-app-copy: ${left.join(', ')}`); }
   G.end(failed.length || left.length ? 1 : 0);
 }
