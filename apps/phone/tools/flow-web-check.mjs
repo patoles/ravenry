@@ -256,6 +256,32 @@ flow('phone-typing-keeps-keys', 'reported 0.1.126 on the Mac ("typing lost keys"
     await sleep(500);
   });
 
+// A reply's Markdown table (with the app's fix; desk-view.js md, BriefDoc.swift table on the Mac).
+flow('phone-reply-table-drawn', '2026-12-03 (reel-maker\'s chat drew a Markdown table as raw pipes, on the Mac); DESK-035 (a reply as Markdown)',
+  'a reply with a Markdown table: drawn as a table (its head and three rows, three cells each), no raw pipe or rule line, an escaped pipe kept in its cell, the page never wider than the screen',
+  async (c) => {
+    const p = c.page;
+    await c.openChat('reel-maker');
+    const box = c.box();
+    await box.tap(); await box.type('Show me the clips table'); await p.keyboard.press('Enter');
+    const ok = await p.waitForFunction(() => /Three clips, 52 s in all\./.test(document.body.innerText), null, { timeout: 20000 }).then(() => true).catch(() => false);
+    const r = await p.evaluate(() => {
+      const tb = [...document.querySelectorAll('.md table')].find((x) => /Harbour at dawn/.test(x.innerText));
+      const reply = tb && tb.closest('.md');
+      return {
+        rows: tb ? [...tb.querySelectorAll('tr')].map((tr) => [...tr.children].map((x) => x.innerText.trim())) : [],
+        text: reply ? reply.innerText : '',
+        wide: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      };
+    });
+    c.ok('reply_drawn', ok, 'no reply');
+    c.ok('a_table', r.rows.length === 4 && r.rows.every((x) => x.length === 3) && r.rows[0].join('|') === 'Clip|Length|Music' && r.rows[2][2] === 'Strings | piano', r.rows);
+    c.ok('no_raw_pipes', !/\|\s*(Clip|Opening shot|Harbour|Closing)|:?-{3}:?\s*\|/.test(r.text), r.text.slice(0, 200));
+    c.ok('no_sideways_scroll', r.wide, r.wide);
+    await c.backToDesk();
+    await sleep(500);
+  });
+
 // ------------------------------------------------------------ the run
 if (argv.includes('--list')) { for (const f of FLOWS) console.log(`- \`${f.id}\` (phone): ${f.what} (${f.src})`); process.exit(0); }
 guardSpawns();

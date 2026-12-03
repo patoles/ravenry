@@ -1215,3 +1215,27 @@ flow('route-audit', 'ship-complete-surfaces, desk-works-without-terminal; NAVIGA
     c.ok('pages_lit_only_for_pages', pagesLit.length === 0, pagesLit.map((r) => `${r.surface}: ${r.control} -> ${r.title}`));
     c.ok('esc_or_cmd_w_goes_back', noBack.length === 0, noBack.map((r) => `${r.surface}: ${r.control} -> ${r.title} (${r.lit.join('|')}), back at ${r.backTo.title}`));
   }, { limit: 900000 });
+
+// ============ a reply's Markdown table (appended with the app's fix; BriefDoc.swift table, desk-view.js md)
+flow('reply-table-drawn', '2026-12-03 (reel-maker\'s chat drew a Markdown table as raw pipes); DESK-035 (a reply as Markdown)',
+  'a reply with a Markdown table: drawn as a table, its cells in rows and columns, no raw pipe or rule line, an escaped pipe kept in its cell',
+  async (c) => {
+    await chatBox(c, 'reel-maker');
+    await c.type('Show me the clips table');
+    await c.key('Return', [], { text: 'Show me the clips table' }, 3000);
+    const r = await c.wait({ has: 'Three clips, 52 s in all.' }, 20000);
+    await c.pump(600);
+    const t = await c.tree();
+    const chat = t.nodes.find((n) => n.s && n.c === 'DeskChatView');
+    // The reply's text: the smallest drawn view in the chat holding both a cell and the words after the table.
+    const doc = t.nodes.filter((n) => n.s && chat && n.vx >= chat.vx && /Harbour at dawn/.test(n.t || '') && /Three clips/.test(n.t || '')).sort((a, b) => a.vh - b.vh)[0];
+    c.ok('reply_drawn', r.ok, 'no reply');
+    if (!doc) { c.ok('table_drawn', false, 'no reply holding the table'); return; }
+    const words = doc.t;
+    c.ok('no_raw_pipes', !/\|\s*(Clip|Opening shot|Harbour|Closing)|:?-{3}:?\s*\|/.test(words), words.slice(0, 240));
+    c.ok('its_cells', ['Clip', 'Length', 'Music', 'Opening shot', '0:12', 'fade-in', 'Harbour at dawn', '0:31', 'Strings | piano', 'Closing titles'].every((w) => words.includes(w)), words.slice(0, 300));
+    // In rows: a head and three rows, each one line, between the two lines of words: about six lines high, where a
+    // cell a line (no table) is fourteen, and the raw pipes wrap to more than eight.
+    const line = 13 * 1.6;
+    c.ok('cells_in_rows', doc.vh <= line * 10, { height: Math.round(doc.vh), lines: Math.round(doc.vh / line) });
+  });
