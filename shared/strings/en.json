@@ -2338,6 +2338,7 @@
   "desk.choiceOpen": "A choice is open in its tab",
   "desk.sayItInWords": "Say it in words, then Return",
   "desk.sayToSession": "Say it to the session, then Return",
+  "desk.typeFirst": "Type something first",
   "desk.sentTo": "Sent to {title}",
   "desk.yourDraft": "Your draft:",
   "desk.draftSend": "Send",

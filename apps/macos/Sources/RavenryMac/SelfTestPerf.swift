@@ -367,6 +367,46 @@ extension SelfTestBoard {
         d.seenHeld = []; d.seenOpened = []; d.seenSel = [:]; d.seenPressed = []
         d.pinned = nil
         settle(0.5)
+        // 9. The sidebar's pages and Updates (the flow check of 0.1.126: Talk, Ideas, Rules and Ship opened in 242 to
+        // 291 ms, Updates in 164 to 186 ms): each pressed from the Desk, timed to its page drawn, then the Desk row
+        // pressed back; a page switch builds only what changes (the parts of the sidebar and the column kept).
+        SelfTestBoard.perfNow = "sidePage"
+        var sidePageT: [Double] = [], deskBackT: [Double] = [], sideBuilt: [String] = []
+        d.show(project: nil)
+        settle(0.5)
+        for (key, shown) in [("talk", { d.talkShown }), ("page:ideas", { d.page == "ideas" }), ("page:rules", { d.page == "rules" }), ("page:ship", { d.page == "ship" }), ("page:pages", { d.page == "pages" })] as [(String, () -> Bool)] {
+            if let t = timedPress(d.rows[key], { shown() && d.rows[key]?.fill == "card" }) { sidePageT.append(t) }
+            sideBuilt.append("\(key) \(d.partsLast.built) built \(d.partsLast.reused) kept")
+            settle(0.3)
+            SelfTestBoard.perfNow = "deskBack"
+            if let t = timedPress(d.rows["desk"], { !d.talkShown && d.page == nil && d.rows["desk"]?.fill == "card" }) { deskBackT.append(t) }
+            SelfTestBoard.perfNow = "sidePage"
+            settle(0.3)
+        }
+        numbers["sidePage"] = "\(ms(sidePageT)); \(sideBuilt.joined(separator: ", "))"
+        numbers["sidePageBackToDesk"] = ms(deskBackT)
+        check("perf_side_page_fast", sidePageT.count == 5 && (sidePageT.max() ?? .infinity) <= 150, numbers["sidePage"] ?? "")
+        check("perf_side_page_back_fast", deskBackT.count == 5 && (deskBackT.max() ?? .infinity) <= 150, numbers["sidePageBackToDesk"] ?? "")
+        SelfTestBoard.perfNow = "updates"
+        var updT: [Double] = []
+        for _ in 0..<3 {
+            // Its button's own action, timed to Activity drawn (a mouse press posted at a button inside a kept part does
+            // not reach it here; flowcheck's updates-opens-activity presses it as he does).
+            guard let b = d.buttons["updates"], b.window === window else { break }
+            window.displayIfNeeded()
+            let t0 = CACurrentMediaTime()
+            b.performClick(nil)
+            if perfWait(5, { d.page == "activity" }) {
+                window.contentView?.layoutSubtreeIfNeeded(); window.displayIfNeeded(); CATransaction.flush()
+                updT.append((CACurrentMediaTime() - t0) * 1000)
+            }
+            settle(0.3)
+            _ = d.escape()
+            settle(0.3)
+        }
+        numbers["updates"] = ms(updT)
+        check("perf_updates_fast", updT.count == 3 && (updT.max() ?? .infinity) <= 150, "\(ms(updT)); Updates drawn \(d.buttons["updates"]?.window != nil), page \(d.page ?? "none"); \(d.log.suffix(3).joined(separator: " | "))")
+        perfSay(numbers)
         check("perf_steady_quiet", true, numbers["steady"] ?? "")
         check("perf_where_the_time_goes", true, SelfTestBoard.perfSlowest.sorted { $0.key < $1.key }.map { "\($0.key) slowest \(Int($0.value.0.rounded())) ms: \($0.value.1)" }.joined(separator: " | "))
         check("perf_numbers", true, numbers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "; "))

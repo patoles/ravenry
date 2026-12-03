@@ -279,6 +279,25 @@ const inline = (s) => esc(s)
   .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?=[^*\w]|$)/g, '$1<em>$2</em>')
   .replace(/(^|[^_\w])_([^_\s][^_]*)_(?=[^_\w]|$)/g, '$1<em>$2</em>');
 
+/** A table's rule: its cells' dashes, a colon at an end for the alignment, between pipes. */
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+/** A table row's cells: the words between its pipes (an escaped "\\|" is a pipe in a cell), the outer pipes optional. */
+export function tableCells(l) {
+  let t = String(l).trim();
+  if (t.startsWith('|')) t = t.slice(1);
+  if (t.endsWith('|') && !t.endsWith('\\|')) t = t.slice(0, -1);
+  const out = [];
+  let cur = '';
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (c === '\\' && t[i + 1] === '|') { cur += '|'; i++; continue; }
+    if (c === '|') { out.push(cur.trim()); cur = ''; continue; }
+    cur += c;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
 /**
  * A reply's Markdown as HTML, escaped first: paragraphs, headings, lists
  * (task boxes as boxes), code blocks, tables, bold, italics and code. No
@@ -300,14 +319,19 @@ export function md(text) {
       out.push(`<pre class="dk-code">${esc(code.join('\n'))}</pre>`);
       continue;
     }
-    if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+    // A table (GitHub's: a row of cells, then its rule "|---|:--:|", the outer pipes optional), as the Mac draws it
+    // (BriefDoc.swift table): never its raw pipes (2026-12-03, reel-maker's chat).
+    if (l.includes('|') && i + 1 < lines.length && TABLE_RULE.test(lines[i + 1]) && lines[i + 1].includes('|')) {
       flushPara(); flushList();
-      const cells = (x) => x.trim().replace(/^\||\|$/g, '').split('|').map((c) => inline(c.trim()));
-      const head = cells(l);
+      const head = tableCells(l);
+      const align = tableCells(lines[i + 1]).map((c) => (/^:.*:$/.test(c) ? 'center' : /:$/.test(c) ? 'right' : ''));
+      const cols = head.length;
       const body = [];
-      for (i += 2; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) body.push(cells(lines[i]));
+      for (i += 2; i < lines.length && lines[i].includes('|') && lines[i].trim(); i++) body.push(tableCells(lines[i]));
       i--;
-      out.push(`<div class="dk-tbl"><table><tr>${head.map((c) => `<th>${c}</th>`).join('')}</tr>${body.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`);
+      const cell = (tag, c, n) => `<${tag}${align[n] ? ` style="text-align:${align[n]}"` : ''}>${inline(c || '')}</${tag}>`;
+      const row = (tag, r) => Array.from({ length: Math.max(cols, r.length) }, (_, n) => cell(tag, r[n], n)).join('');
+      out.push(`<div class="dk-tbl"><table><tr>${row('th', head)}</tr>${body.map((r) => `<tr>${row('td', r)}</tr>`).join('')}</table></div>`);
       continue;
     }
     const h = /^(#{1,6})\s+(.*)$/.exec(l);

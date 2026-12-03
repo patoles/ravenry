@@ -397,6 +397,17 @@ struct BriefDoc {
                 bumpLast(out, by: BriefDoc.gap)
                 continue
             }
+            // A table (GitHub's: a row of cells between pipes, then its rule "|---|:--:|"): drawn as a table, its cells
+            // in columns, never its raw pipes (2026-12-03, reel-maker's chat), as the phone draws it (desk-view.js md).
+            if i + 1 < lines.count, l.contains("|"), BriefDoc.isTableRule(lines[i + 1]) {
+                flush()
+                let head = BriefDoc.cells(l), aligns = BriefDoc.aligns(lines[i + 1])
+                var body: [[String]] = []
+                i += 2
+                while i < lines.count, lines[i].contains("|"), !lines[i].trimmingCharacters(in: .whitespaces).isEmpty { body.append(BriefDoc.cells(lines[i])); i += 1 }
+                table(head, aligns, body, into: out)
+                continue
+            }
             if let m = l.range(of: "^#{3,6}\\s+", options: .regularExpression) {
                 flush()
                 if inPlan { objective = String(l[m.upperBound...]).trimmingCharacters(in: .whitespaces) }
@@ -436,6 +447,70 @@ struct BriefDoc {
             i += 1
         }
         flush()
+    }
+
+    // MARK: tables
+
+    /// A table's rule: its cells' dashes, each with a colon at an end for its alignment, between pipes.
+    static func isTableRule(_ l: String) -> Bool {
+        l.contains("|") && l.contains("-") && l.range(of: "^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$", options: .regularExpression) != nil
+    }
+
+    /// A table row's cells: the words between its pipes (an escaped "\\|" is a pipe in a cell), the outer pipes optional.
+    static func cells(_ l: String) -> [String] {
+        var t = l.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("|") { t.removeFirst() }
+        if t.hasSuffix("|") && !t.hasSuffix("\\|") { t.removeLast() }
+        var out: [String] = [], cur = ""
+        var it = t.makeIterator()
+        while let c = it.next() {
+            if c == "\\" { if let n = it.next() { if n == "|" { cur.append("|") } else { cur.append(c); cur.append(n) } } else { cur.append(c) }; continue }
+            if c == "|" { out.append(cur.trimmingCharacters(in: .whitespaces)); cur = ""; continue }
+            cur.append(c)
+        }
+        out.append(cur.trimmingCharacters(in: .whitespaces))
+        return out
+    }
+
+    /// Each column's alignment, from its rule: ":--" left, ":-:" centred, "--:" right.
+    static func aligns(_ rule: String) -> [NSTextAlignment] {
+        cells(rule).map { c in
+            let l = c.hasPrefix(":"), r = c.hasSuffix(":")
+            return l && r ? .center : r ? .right : .left
+        }
+    }
+
+    /// The table as text (TextKit 1's table blocks): its head row in the strong weight, a line under each row, the
+    /// columns sized by their words across the text's width (.md table: 13 px, a 1 px line under each row, 3 px over
+    /// and under, 8 px between columns).
+    private func table(_ head: [String], _ aligns: [NSTextAlignment], _ body: [[String]], into out: NSMutableAttributedString) {
+        let cols = max(head.count, body.map(\.count).max() ?? 0)
+        guard cols > 0 else { return }
+        let tbl = NSTextTable()
+        tbl.numberOfColumns = cols
+        tbl.layoutAlgorithm = .automaticLayoutAlgorithm
+        tbl.collapsesBorders = true
+        tbl.hidesEmptyCells = false
+        tbl.setWidth(10, type: .absoluteValueType, for: .margin, edge: .maxY)
+        let fs = max(12, size - 0.5)
+        for (r, row) in ([head] + body).enumerated() {
+            for c in 0..<cols {
+                let blk = NSTextTableBlock(table: tbl, startingRow: r, rowSpan: 1, startingColumn: c, columnSpan: 1)
+                blk.setWidth(3, type: .absoluteValueType, for: .padding, edge: .minY)
+                blk.setWidth(3, type: .absoluteValueType, for: .padding, edge: .maxY)
+                blk.setWidth(c == cols - 1 ? 0 : 8, type: .absoluteValueType, for: .padding, edge: .maxX)
+                blk.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
+                blk.setBorderColor(Design.color(r == 0 ? "tx3" : "sep"), for: .maxY)
+                let p = para(after: 0, lh: 1.45, size: fs)
+                p.textBlocks = [blk]
+                p.alignment = c < aligns.count ? aligns[c] : .left
+                p.lineBreakMode = .byWordWrapping
+                let f = r == 0 ? Fonts.pt(fs, .semibold) : Fonts.pt(fs)
+                let s = inline(c < row.count ? row[c] : "", f, "tx", p)
+                s.append(NSAttributedString(string: "\n", attributes: attrs(f, "tx", p)))
+                out.append(s)
+            }
+        }
     }
 
     private func heading(_ name: String, count: String?, first: Bool) -> NSMutableAttributedString {

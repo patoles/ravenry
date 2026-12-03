@@ -530,6 +530,10 @@ extension SelfTestBoard {
         // The card pressed (its own press: the window off screen is never the key one, and a first click on a card's
         // padding in a window that is not key only brings the window forward).
         if let r = d.rows["back:\(reel)"] { r.scrollToVisible(r.bounds); r.press() }
+        // The card's press: its chat, at its last reply (2026-12-02: "When tapping a card ... just show an empty
+        // pannel"); its Last reply tab one press away, with what to say next and its done-when.
+        check("desk_back_card_opens_its_chat", wait(3) { d.selectedSession == reel && d.panelTab == .chat && d.chat?.key == reel }, "sel \(d.selectedSession ?? "none") tab \(d.panelTab == .chat ? "chat" : "other")")
+        d.showTab(.other)
         check("desk_detail_reply_field", wait(3) { d.selectedSession == reel && d.fields["say:\(reel)"]?.placeholderString == t("desk.sayWhatsNext") && d.detailReply != nil }, "sel \(d.selectedSession ?? "none") \(d.fields.keys.sorted()) \(d.log.suffix(4).joined(separator: " | "))")
         if let f = d.fields["say:\(reel)"] { f.stringValue = "Fade the music out at the end"; f.onChange?(f.stringValue) }
         settle(0.3)

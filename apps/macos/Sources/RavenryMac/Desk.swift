@@ -450,6 +450,8 @@ class DeskField: NSTextField, NSTextFieldDelegate {
     /// sends with no words while `sendEmpty` says something was added.
     var onPictures: (([(String, () -> Data?)]) -> Void)?
     var sendEmpty: (() -> Bool)?
+    /// Return with nothing to send: the box says so under it (docs/NOTIFICATIONS.md N, "Type something first").
+    var onEmpty: (() -> Void)?
     override class var cellClass: AnyClass? { get { DeskFieldCell.self } set { super.cellClass = newValue } }
     init(_ placeholder: String, value: String = "") {
         super.init(frame: .zero)
@@ -480,7 +482,7 @@ class DeskField: NSTextField, NSTextFieldDelegate {
             // Return sends: the typing is over (what it does is drawn at once).
             Typing.lastKey = 0
             let v = stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !v.isEmpty || sendEmpty?() == true { onSubmit?(v) }
+            if !v.isEmpty || sendEmpty?() == true { onSubmit?(v) } else { onEmpty?() }
             return true
         }
         return false
@@ -1281,8 +1283,12 @@ final class DeskView: Box {
     }
 
     /// The open checkpoints the Desk shows (every kind, on this machine or another), the newest first.
+    /// A call answered from this Mac (the hub said yes: Notices' answered line) is no longer open here, the hub's next
+    /// state not waited for: its answered line takes its card's place in the press's own build (NOTIFICATIONS.md, the
+    /// answered line; the flow check of 0.1.126 timed an answer to its line at 100 to 346 ms, a hub state's trip).
     static func openCalls(_ st: HubState) -> [[String: Any]] {
-        st.checkpoints.filter { ($0["state"] as? String) == "open" }.sorted { ($0["created_at"] as? String ?? "") > ($1["created_at"] as? String ?? "") }
+        let gone = Notices.shared.answered
+        return st.checkpoints.filter { ($0["state"] as? String) == "open" && gone[$0["id"] as? String ?? ""] == nil }.sorted { ($0["created_at"] as? String ?? "") > ($1["created_at"] as? String ?? "") }
     }
 
     /// The pieces of work of a project (nil: all); accepted ones only today's.
@@ -1463,7 +1469,17 @@ final class DeskView: Box {
         return out.joined(separator: "\n")
     }
 
+    /// Builds asked while `run` runs wait for its end, then one build draws them all (a press that changes two things).
+    private var holding = 0, heldAsk = false
+    func holdBuilds(_ run: () -> Void) {
+        holding += 1
+        run()
+        holding -= 1
+        if holding == 0, heldAsk { heldAsk = false; update(current) }
+    }
+
     func update(_ st: HubState?) {
+        if holding > 0 { heldAsk = true; return }
         let t0 = CACurrentMediaTime()
         updateBuilt = false
         defer {
@@ -1544,8 +1560,11 @@ final class DeskView: Box {
         buttons = [:]; rows = [:]; fields = [:]; sendButtons = [:]; tiles = [:]; folds = [:]; detailReply = nil; provenLabels = [:]
         seenRuleLabel = nil; seenStripTags = [:]
         // What every part reads: changed, every part is built again.
-        let epochObj: [String: Any] = ["s": scope ?? "", "p": st.projects.map { "\($0.id)|\($0.name)|\($0.raw["machine"] ?? "")" }, "st": showStale, "pg": page ?? "", "fr": framed, "fw": framedWhat ?? "",
-                                       "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "ts": talkShown, "pgs": sigObj["pgs"] ?? [], "ck": st.checkerOn,
+        // (Never the page shown, Talk or the project picked: no part draws them, the sidebar's lit row being in its
+        // group's own key and the column's cards drawn only on the Desk's own page, so a page switch builds only what
+        // changes; the flow check of 0.1.126 timed Talk, Ideas, Rules and Ship at 242 to 291 ms, every part built again.)
+        let epochObj: [String: Any] = ["p": st.projects.map { "\($0.id)|\($0.name)|\($0.raw["machine"] ?? "")" }, "st": showStale, "fr": framed, "fw": framedWhat ?? "",
+                                       "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "pgs": sigObj["pgs"] ?? [], "ck": st.checkerOn,
                                        "ta": traceAWork ?? ""]
         let epoch = DeskView.sigOf(epochObj)
         let columnOnly = wantColumn && epoch == partsEpoch
@@ -1581,10 +1600,22 @@ final class DeskView: Box {
         // Laid out once below, at the widths the panel leaves them (each laid out here first, then again beside a panel
         // that opened or closed).
         let navY = nav.contentView.bounds.origin.y, mainY = main.contentView.bounds.origin.y
+        // The row at the top of the column's sight when it is scrolled down: it stays where it is on the screen when rows
+        // come or go above it (a call arriving, one answered), so what is under his pointer is what he was about to press.
+        let mainAnchor: (NSView, CGFloat)? = mainY > 0 ? main.documentView.flatMap { doc in main.stack.arrangedSubviews.lazy.compactMap { v -> (NSView, CGFloat)? in
+            let f = v.convert(v.bounds, to: doc)
+            return f.maxY > mainY + 1 ? (v, f.minY - mainY) : nil
+        }.first } : nil
         if let side { nav.set(side.list, layout: false) }
         step("sideSet")
         mainGaps = [:]
-        if let pid = scope { fetchProject() ; main.set(projectPage(st, pid), layout: false) } else {
+        // The Desk's column under Talk or a page (the page file, Activity, Pages): its cards kept as they were, never
+        // built while not shown, built again (each card kept that did not change) when the Desk is back.
+        let columnAway = scope != nil || talkShown || page != nil
+        if columnAway { partsUsed.formUnion(parts.keys.filter { !$0.hasPrefix("side:") && !$0.hasPrefix("detail:") }) }
+        if let pid = scope { fetchProject() ; main.set(projectPage(st, pid), layout: false) } else if talkShown || (page != nil && pageView != nil) {
+            step("main")
+        } else {
             let v = page == "pages" ? pagesList(st) : page == "activity" ? activityPage(st) : mainAll(st, ws, calls, ds)
             step("main")
             main.set(v, spacing: mainGaps, layout: false)
@@ -1608,6 +1639,9 @@ final class DeskView: Box {
         // The parts not shown any more go (and a kept chat's panel no longer kept).
         for (k, p) in parts where !partsUsed.contains(k) && !keptPanel(k) && p.view !== detail && k.hasPrefix("detail:") { p.view.removeFromSuperview() }
         parts = parts.filter { partsUsed.contains($0.key) || keptPanel($0.key) }
+        // The box with the keyboard back in its place first: a nudge or a band about it goes under it (placed aside, it had
+        // no column to go under, and Return in an empty box said nothing).
+        carried()
         // The notices on its elements, under each in the flow; one with no element left, and the page's own, at its head
         // (Notices.swift).
         let orphans = placeNotices()
@@ -1621,11 +1655,13 @@ final class DeskView: Box {
             }
         }
         step("notices")
-        carried()
         needsLayout = true
         layoutSubtreeIfNeeded()
         nav.keep(navY)
-        main.keep(mainY)
+        if let (v, off) = mainAnchor, v.superview === main.stack, let doc = main.documentView {
+            let maxY = max(0, doc.frame.height - main.contentView.bounds.height)
+            main.keep(min(maxY, max(0, v.convert(v.bounds, to: doc).minY - off)))
+        } else { main.keep(mainY) }
         if let c = chat, c.view.window != nil { c.placed() }
         step("layout")
         // A project just picked: its row in sight in the projects' list (the pages above it never move).
@@ -1712,7 +1748,7 @@ final class DeskView: Box {
         n.removeFromSuperview()
         NSLayoutConstraint.activate(news)
         // What the new one was built with: what it does, what it says when empty, whether it takes words now.
-        f.onChange = n.onChange; f.onSubmit = n.onSubmit; f.onPictures = n.onPictures; f.sendEmpty = n.sendEmpty
+        f.onChange = n.onChange; f.onSubmit = n.onSubmit; f.onPictures = n.onPictures; f.sendEmpty = n.sendEmpty; f.onEmpty = n.onEmpty
         f.placeholderString = n.placeholderString; f.isEnabled = n.isEnabled; f.toolTip = n.toolTip
         if let a = f as? DeskSayField, let b = n as? DeskSayField { a.focusChanged = b.focusChanged; a.focusChanged?(true); a.invalidateIntrinsicContentSize() }
         if let s = f as? DeskSayField { (box as? DeskSayBox)?.field = s; (box as? DeskSteerBox)?.field = s }
@@ -2225,11 +2261,14 @@ final class DeskView: Box {
         s?.has = has(f.stringValue)
         f.onChange = { [weak self, weak s] v in self?.typed { self?.drafts[key] = v }; s?.has = has(v) }
         f.onSubmit = submit
-        // The field by its name: the one with the keyboard may have been carried into this box (carried()).
+        // Return or Send with nothing in it: "Type something first" in red under the box, until he types (docs/
+        // NOTIFICATIONS.md N); a box that takes pictures says so too.
+        let empty: () -> Void = { [weak self] in self?.nudge(key, t(key.hasPrefix("say:") ? "panel.typeFirst" : "desk.typeFirst")) }
+        if submit != nil { f.onEmpty = empty }
         s?.onSend = { [weak self, weak f] in
             guard let f = self?.fields[key] ?? f else { return }
             let v = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !v.isEmpty { submit?(v) }
+            if !v.isEmpty { submit?(v) } else if f.sendEmpty?() == true { f.onSubmit?(v) } else { empty() }
         }
         if busy.contains(key) { s?.isEnabled = false }
         fields[key] = f
@@ -2981,7 +3020,7 @@ final class DeskView: Box {
             items.append(DeskView.callFoot(shotsRow(shots, key: key), footLink("readAll:\(x.key)", t("pdesk.readInChat")) { [weak self] in self?.log.append("read it all \(x.key)"); self?.openChat(x.key, lastReply: true) }))
         }
         let head = CallHead(kind: "desk.backToYou", mark: "back", work: x.work.flatMap { st.work($0) }, alone: x.work == nil, at: x.since, project: x.projectName, title: x.title, machine: x.machine, machineKind: x.machineKind, away: x.away)
-        return callShell(head, items, key: key) { [weak self] in self?.select(session: x.key) }
+        return callShell(head, items, key: key) { [weak self] in self?.sessionCardPressed(x) }
     }
 
     /// The pictures on this Mac a reply names by their path (".../shots/calendar.png"), up to three, each opening large.
@@ -3080,7 +3119,7 @@ final class DeskView: Box {
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         items.append(DeskView.callFoot(nil, footLink("chat:\(x.key)", t("desk.openItsChat"), icon: "chat") { [weak self] in self?.log.append("open chat \(x.key)"); self?.openChat(x.key) }))
         let head = CallHead(kind: "pdesk.kindDraft", mark: "draft", work: x.work.flatMap { st.work($0) }, alone: x.work == nil, at: x.since, project: x.projectName, title: x.title, machine: x.machine, machineKind: x.machineKind, away: x.away)
-        return callShell(head, items, key: "draftcard:\(x.key)") { [weak self] in self?.select(session: x.key) }
+        return callShell(head, items, key: "draftcard:\(x.key)") { [weak self] in self?.sessionCardPressed(x) }
     }
 
     /// One row of Waiting on others: its dot in the board's purple, the session (or the project), its project, what it
@@ -3133,7 +3172,17 @@ final class DeskView: Box {
             items.append(DeskView.callFoot(fixedLabel(t(dialog ? "pdesk.choiceInTab" : "pdesk.askedInChat"), Fonts.pt(12.5), "tx2"), open))
         }
         let head = CallHead(kind: dialog ? "pdesk.kindDialog" : "pdesk.kindQuestion", mark: dialog ? "dialog" : "ask", work: x.work.flatMap { st.work($0) }, alone: x.work == nil, at: x.since, project: x.projectName, title: x.title, machine: x.machine, machineKind: x.machineKind, away: x.away)
-        return callShell(head, items, key: key) { [weak self] in self?.select(session: x.key) }
+        return callShell(head, items, key: key) { [weak self] in self?.sessionCardPressed(x) }
+    }
+
+    /// A press on a session's card (its words, not its answers or its box), whatever its kind: its chat beside the column
+    /// on the Chat tab, as a call card's press and a fold's press open it (2026-12-02: "When tapping a card while
+    /// there's a choice it will not open the right pannel but just show an empty pannel"; a panel opened anew showed its
+    /// other tab, Details, which holds next to nothing for a session asking). A call at the chat's foot; Back to you at
+    /// its last reply, read from its start (its Last reply tab and done-when one press away). A plain program has no
+    /// chat: its panel.
+    func sessionCardPressed(_ x: HubDeskSession) {
+        if x.program { select(session: x.key) } else { openChat(x.key, lastReply: x.group == "back" && x.reply != nil) }
     }
 
     // MARK: the detail beside the list
@@ -3470,7 +3519,7 @@ final class DeskView: Box {
         b.layer?.shadowOpacity = 0.45
         b.layer?.shadowRadius = 24
         b.setAccessibilityLabel(t("desk.sessionDetailA11y"))
-        c.view.setAccessibilityLabel(t("desk.chatA11y", ["title": x.title]))
+        c.title = x.title
         return b
     }
 
@@ -4024,22 +4073,28 @@ final class DeskView: Box {
         update(current)
         h.hub.answerCheckpoint(id, reply) { [weak self] ok, error in
             guard let self else { return }
-            self.busy.remove(id)
-            if ok {
-                self.drafts[id] = nil; self.log.append("answered \(id)")
-                Notices.shared.clearFailure("call:\(id)")
-                self.noteAnswered(id, said: said, picked: reply["pick"] != nil)
-            } else {
-                self.log.append("answer \(id) refused: \(error ?? "")")
-                // On its card: what did not reach it and why, Try again (the same answer), Open it (its session).
-                let cp = self.current?.checkpoints.first { $0["id"] as? String == id }
-                let at = cp.flatMap { c in (c["projectId"] as? String).flatMap { p in (c["surfaceId"] as? String).map { "\(p)/\($0)" } } }
-                self.failed("call:\(id)", error ?? t("desk.notSent"), head: t("notice.didNotReach", ["said": said]), retry: { [weak self] in self?.answer(id, reply, said: said) },
-                            open: at.map { k in { [weak self] in self?.host?.openSession(k) } })
-            }
-            self.signature = ""
-            self.update(self.current)
+            // One build for the answer's line, its Activity line and the card going (three before: each notice drew the
+            // Desk again; the flow check of 0.1.126 timed an answer to its answered line at 100 to 346 ms).
+            self.holdBuilds { self.answered(id, reply, said: said, ok: ok, error: error) }
         }
+    }
+
+    private func answered(_ id: String, _ reply: [String: Any], said: String, ok: Bool, error: String?) {
+        self.busy.remove(id)
+        if ok {
+            self.drafts[id] = nil; self.log.append("answered \(id)")
+            Notices.shared.clearFailure("call:\(id)")
+            self.noteAnswered(id, said: said, picked: reply["pick"] != nil)
+        } else {
+            self.log.append("answer \(id) refused: \(error ?? "")")
+            // On its card: what did not reach it and why, Try again (the same answer), Open it (its session).
+            let cp = self.current?.checkpoints.first { $0["id"] as? String == id }
+            let at = cp.flatMap { c in (c["projectId"] as? String).flatMap { p in (c["surfaceId"] as? String).map { "\(p)/\($0)" } } }
+            self.failed("call:\(id)", error ?? t("desk.notSent"), head: t("notice.didNotReach", ["said": said]), retry: { [weak self] in self?.answer(id, reply, said: said) },
+                        open: at.map { k in { [weak self] in self?.host?.openSession(k) } })
+        }
+        self.signature = ""
+        self.update(self.current)
     }
 
     /// What the person says to a session (a reply, an option, words from its detail), typed into it (person-only).

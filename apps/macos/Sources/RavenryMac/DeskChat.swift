@@ -62,6 +62,8 @@ final class DeskChat: NSObject {
     /// The running commands' state words, with when each began: their time kept current while they run.
     private var runningWords: [(NSTextField, Date)] = []
     let view = DeskChatView()
+    /// Its session's title, as VoiceOver names the chat ("Jump feel: its chat"); set by the panel that shows it.
+    var title: String? { didSet { if title != oldValue { nameView() } } }
     /// The chat's width in the panel (its rows'): the panel's 560 less its padding and the scroller's room.
     var width: CGFloat = 512
     /// What the panel around it does: Trace for this session, another session's chat, a picture shown larger.
@@ -487,8 +489,13 @@ final class DeskChat: NSObject {
         } else if let (id, off) = anchor, let r = box(of: id) {
             view.scrollTo(r.minY - off)
         }
-        view.setAccessibilityLabel(t("desk.chatA11y"))
+        nameView()
         if commandRunning != wasRunning { wasRunning = commandRunning; retime() }
+    }
+
+    /// Named for VoiceOver by its session's title, never the raw words "{title}: its chat"; with no title yet, its key.
+    private func nameView() {
+        view.setAccessibilityLabel(t("desk.chatA11y", ["title": title ?? key]))
     }
 
     /// The running commands' "running, 40 s", kept current.

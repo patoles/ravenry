@@ -205,8 +205,13 @@ extension Board {
         if desk.pageView === deskFiles, deskFiles.sheetView != nil { deskFiles.closeSheet(); note("desk: esc, page sheet"); return true }
         if let tv = w.firstResponder as? NSTextView, tv.isFieldEditor, let f = tv.delegate as? NSView, f.isDescendant(of: desk) {
             w.makeFirstResponder(desk)
-            note("desk: esc, field")
-            return true
+            // Talk's box has the keyboard from the moment Talk opens (Desk.showTalk): one Esc leaves Talk, as it leaves
+            // any page, his words kept in the box for when he comes back (TALK.md, the talk-page flow). Any other box
+            // lets go first, what he typed staying.
+            if !(desk.talkShown && f === desk.talkPage.field) {
+                note("desk: esc, field")
+                return true
+            }
         }
         let done = desk.escape()
         if done { note("desk: esc") }

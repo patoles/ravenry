@@ -132,8 +132,9 @@ extension DeskView {
     /// Activity, in the Desk's place (the picture C's timeline); every line seen.
     func showActivity() {
         log.append("activity")
-        showPage("activity")
-        Notices.shared.markSeen()
+        // Its lines seen in the same build that shows it: one build for the press, not a second for the seen marks (the
+        // flow check of 0.1.126: Updates in 164 to 186 ms, two builds).
+        holdBuilds { showPage("activity"); Notices.shared.markSeen() }
     }
 
     // MARK: the answered lines

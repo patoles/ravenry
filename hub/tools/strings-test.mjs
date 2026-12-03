@@ -28,6 +28,71 @@ check('no em dash in the words', dashes.length === 0, dashes.map(([k]) => k).joi
 const homes = Object.entries(raw).filter(([k, v]) => k.startsWith('phone.') && /\bhome\b/i.test(v));
 check('no "home" in the phone card\'s connection words', homes.length === 0, homes.map(([k]) => k).join(', '));
 
+// Every call that names a key with placeholders gives each of them a value: a word, a label VoiceOver reads, a tip
+// never shows a raw "{title}" (the Mac chat's VoiceOver label once read "{title}: its chat", DeskChat.swift calling
+// t("desk.chatA11y") with no title). Read from the sources: the Mac app's t("key", ["name": ...]) and the web
+// clients' t('key', { name }) / S('key', { name }), each key a literal in the call's first argument (a ternary's
+// keys each checked). A call whose values are not written out (a spread, a variable) is left out.
+{
+  const path = await import('node:path');
+  const repo = new URL('../../', import.meta.url).pathname;
+  const holes = (s) => [...new Set([...String(s).matchAll(/\{([A-Za-z0-9_]+)\}/g)].map((m) => m[1]))];
+  const walk = (d, exts, out = []) => {
+    if (!fs.existsSync(d)) return out;
+    for (const n of fs.readdirSync(d, { withFileTypes: true })) {
+      if (n.name === 'node_modules' || n.name.startsWith('.')) continue;
+      const f = path.join(d, n.name);
+      if (n.isDirectory()) walk(f, exts, out); else if (exts.some((e) => n.name.endsWith(e))) out.push(f);
+    }
+    return out;
+  };
+  /** Each call matched by `re` in `src`: its line, its first argument and the rest, split at the top level. */
+  const callsIn = (src, re) => {
+    const out = [];
+    let m;
+    while ((m = re.exec(src))) {
+      let j = m.index + m[0].length, depth = 1, q = null;
+      const args = [''];
+      while (j < src.length && depth) {
+        const ch = src[j];
+        if (q) { args[args.length - 1] += ch; if (ch === '\\') { args[args.length - 1] += src[j + 1] || ''; j += 2; continue; } if (ch === q) q = null; j++; continue; }
+        if (ch === '"' || ch === "'" || ch === '`') { q = ch; args[args.length - 1] += ch; j++; continue; }
+        if ('([{'.includes(ch)) depth++;
+        if (')]}'.includes(ch)) { depth--; if (!depth) break; }
+        if (ch === ',' && depth === 1) { args.push(''); j++; continue; }
+        args[args.length - 1] += ch; j++;
+      }
+      out.push({ at: src.slice(0, m.index).split('\n').length, first: args[0], rest: args.slice(1).join(',') });
+    }
+    return out;
+  };
+  const unfilled = [];
+  let calls = 0;
+  const sources = [
+    ...walk(path.join(repo, 'apps', 'macos', 'Sources'), ['.swift']).map((f) => ({ f, swift: true })),
+    ...[path.join(repo, 'hub', 'public'), path.join(repo, 'hub', 'server'), path.join(repo, 'apps', 'phone', 'src'), path.join(repo, 'apps', 'desktop', 'src')]
+      .flatMap((d) => walk(d, ['.js', '.mjs', '.ts', '.tsx'])).map((f) => ({ f, swift: false })),
+  ];
+  for (const { f, swift } of sources) {
+    const src = fs.readFileSync(f, 'utf8');
+    for (const c of callsIn(src, swift ? /(?<![A-Za-z0-9_.])t\(/g : /(?<![A-Za-z0-9_$])(?:t|S)\(/g)) {
+      const keys = [...c.first.matchAll(/["']([a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+)["']/g)].map((x) => x[1]).filter((k) => typeof raw[k] === 'string');
+      if (!keys.length) continue;
+      calls++;
+      const rest = c.rest.trim();
+      // Values that are not written out (a variable, a spread): not read here.
+      if (rest && (swift ? !rest.startsWith('[') : (!rest.startsWith('{') || rest.includes('...')))) continue;
+      const given = swift ? [...rest.matchAll(/"([A-Za-z0-9_]+)"\s*:/g)].map((x) => x[1])
+        : [...rest.matchAll(/(?:^|[{,\s])['"]?([A-Za-z0-9_]+)['"]?\s*(?::|(?=\s*[,}]))/g)].map((x) => x[1]);
+      for (const k of keys) {
+        const miss = holes(raw[k]).filter((h) => !given.includes(h));
+        if (miss.length) unfilled.push(`${path.relative(repo, f)}:${c.at} ${k} without ${miss.join(', ')}`);
+      }
+    }
+  }
+  check('every placeholder a call names is given a value', calls > 1000 && unfilled.length === 0, unfilled.length ? unfilled.join('; ') : `${calls} calls`);
+}
+
 // A board that keeps running while its words grow serves the new ones (strings() reads the file again once it
 // changed, looked at every 2 s at most): a copy of strings.mjs over a throwaway words file.
 {

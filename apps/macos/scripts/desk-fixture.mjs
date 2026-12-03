@@ -282,6 +282,10 @@ const BANG_FP = ['\u25C7  Build', '\u251C  Build', '\u2502  Delegating to vite b
 // drawing lines and a line longer than the chat is wide.
 const DESK_REACT_TO = {
   'Show me the build log': ['The build went through:', '', '```', ...BANG_FP, '(!) Some chunks are larger than 500 kB after minification. Consider using dynamic import() to code-split the application.', '```', '', 'Nothing failed.'].join('\n'),
+  // A reply with a Markdown table (2026-12-03: reel-maker's chat drew a table as raw pipes): its head, its rule with
+  // the columns' alignments, an escaped pipe in a cell, code in a cell.
+  'Show me the clips table': ['The clips so far:', '', '| Clip | Length | Music |', '|:---|:---:|---:|', '| Opening shot | 0:12 | `fade-in` |',
+    '| Harbour at dawn | 0:31 | Strings \\| piano |', '| Closing titles | 0:09 | none |', '', 'Three clips, 52 s in all.'].join('\n'),
 };
 
 const surfaceOf = (fake, p) => (fake.workspaces || []).find((w) => w.title === p.name)?.surfaces?.[0]?.id || null;

@@ -347,6 +347,11 @@ enum Actions {
     static func fill(_ m: NSMenu, menu: String, delegate: AnyObject, between: [Int: () -> [NSMenuItem]] = [:]) {
         var group: Int?
         var subs: [String: NSMenu] = [:]
+        // The hidden keys an action also takes go at the menu's end: AppKit matches a key loosely against them (Cmd+[
+        // matched Previous Tab's hidden Cmd+{ and Shift+Cmd+[, before View's own Back with Cmd+[), and an item's own key
+        // must win (Cmd+[ is Back, from Trace and a project's terminal too; docs/NAVIGATION.md, Routes from the Desk).
+        var alternates: [NSMenuItem] = []
+        defer { for h in alternates { m.addItem(h) } }
         for a in all where a.menu == menu || (menu == "View" && a.menu == "Board") {
             if let only = a.only, !only() { continue }
             if let g = group, a.group != g, a.menu != "Board" {
@@ -374,7 +379,7 @@ enum Actions {
                 h.tag = a.tag
                 h.isHidden = true
                 h.allowsKeyEquivalentWhenHidden = true
-                m.addItem(h)
+                alternates.append(h)
             }
         }
     }
