@@ -1444,6 +1444,12 @@ async function pressCopy(c, node, want, name) {
   const esc = shown.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').slice(0, 40);
   // The pointer onto it, then the press, as his hand goes.
   await c.call({ op: 'move', x: mid(node).x, y: mid(node).y });
+  // The pointing hand on it, never the I-beam of the code under it (2026-12-03: "The copy icon shows the text cursor
+  // instead of the button cursor on hover"): what the view under the pointer sets on a cursor update, and the cursor
+  // rects there (the hand alone).
+  const cur = await c.call({ op: 'cursor', x: mid(node).x, y: mid(node).y });
+  const kinds = (cur.rects || []).map((r) => r.cursor);
+  c.ok(`${name}_hand_on_hover`, cur.ok && (cur.update === 'hand' || (cur.update == null && kinds.length > 0)) && kinds.includes('hand') && !kinds.includes('ibeam'), cur);
   const r = await c.press(node, { re: `^Copied ${esc}` }, { timeout: 3000 });
   c.time(`${name}_copied_drawn_ms`, r.ms);
   c.ok(`${name}_says_copied`, r.ok, r);
@@ -1462,7 +1468,7 @@ async function pressCopy(c, node, want, name) {
 }
 
 flow('copy-code-block', COPY_SRC,
-  'a reply\'s code block ("! sh launch-sq.sh"): its Copy drawn at its end, the word on hover; a press copies exactly the block, Copied with its check in green, Copy again after 1.5 s',
+  'a reply\'s code block ("! sh launch-sq.sh"): its Copy drawn at its end, the word and the pointing hand on hover (never the I-beam); a press copies exactly the block, Copied with its check in green, Copy again after 1.5 s',
   async (c) => {
     const { t, doc } = await deployReply(c);
     const b = copyNodes(t, /^Copy ! sh launch-sq\.sh$/).filter((n) => n.vy >= doc.vy - 2).sort((x, y) => y.vy - x.vy)[0];
@@ -1477,7 +1483,7 @@ flow('copy-code-block', COPY_SRC,
   });
 
 flow('copy-code-in-a-sentence', COPY_SRC,
-  'code in a reply\'s sentence ("git checkout 423426c6"): nothing at rest; on hover a Copy floats past its end; a press copies exactly the code, Copied with its check',
+  'code in a reply\'s sentence ("git checkout 423426c6"): nothing at rest; on hover a Copy floats past its end, the pointing hand on it (never the I-beam); a press copies exactly the code, Copied with its check',
   async (c) => {
     const { t, doc } = await deployReply(c);
     c.ok('nothing_at_rest', copyNodes(t, /git checkout/).length === 0, copyNodes(t, /git checkout/).map((n) => n.l));
@@ -1501,7 +1507,7 @@ flow('copy-code-in-a-sentence', COPY_SRC,
   });
 
 flow('copy-call-command', COPY_SRC,
-  'a waiting call\'s command on the Desk: its Copy beside the command; a press copies exactly the command (the hub\'s), and the card stays as it was',
+  'a waiting call\'s command on the Desk: its Copy beside the command, the pointing hand on it; a press copies exactly the command (the hub\'s), and the card stays as it was',
   async (c) => {
     // A call to run a command, asked now as an agent asks one (`ravenry approve`), never answered (it goes with the flow).
     const CMD = 'cd site && npm run deploy -- --tag "square clips"';
@@ -1535,7 +1541,7 @@ flow('copy-call-command', COPY_SRC,
   });
 
 flow('copy-command-output', COPY_SRC,
-  '"! sh launch-fp.sh" run in a chat: its output box\'s Copy; a press copies every line it gave (the folded ones too), Copied with its check',
+  '"! sh launch-fp.sh" run in a chat: its output box\'s Copy, the pointing hand on it; a press copies every line it gave (the folded ones too), Copied with its check',
   async (c) => {
     await chatBox(c, 'reel-maker');
     await c.type('! sh launch-fp.sh');
@@ -1550,7 +1556,7 @@ flow('copy-command-output', COPY_SRC,
   });
 
 flow('copy-selected-words', COPY_SRC,
-  'words of a reply selected by a drag as soon as it is drawn: the drag copies nothing and no Copy says Copied; its turn ends (its panel built again for Back to you) and Cmd+C copies them; a drag over the code block selects its text and Cmd+C copies it as written',
+  'words of a reply (the I-beam over them) selected by a drag as soon as it is drawn: the drag copies nothing and no Copy says Copied; its turn ends (its panel built again for Back to you) and Cmd+C copies them; a drag over the code block selects its text and Cmd+C copies it as written',
   async (c) => {
     await chatBox(c, 'reel-maker');
     let doc = await askDeploy(c);
@@ -1567,6 +1573,10 @@ flow('copy-selected-words', COPY_SRC,
     const pb0 = await board(c);
     // The reply's first line, from its start across "The fixes are committed".
     const y = doc.y + 9;
+    // Its words show the I-beam (only its Copy the hand).
+    const cur = await c.call({ op: 'cursor', x: doc.vx + 60, y });
+    const kinds = (cur.rects || []).map((r) => r.cursor);
+    c.ok('ibeam_over_its_words', cur.ok && cur.update === 'ibeam' && kinds.includes('ibeam') && !kinds.includes('hand'), cur);
     const d = await c.call({ op: 'drag', x: doc.vx + 1, y, x2: doc.vx + 190, y2: y, steps: 10 });
     await c.pump(200);
     const pb1 = await board(c);

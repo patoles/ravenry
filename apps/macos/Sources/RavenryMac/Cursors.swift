@@ -62,6 +62,10 @@ extension NSView {
     func textCursor(_ r: NSRect, links: [NSRect]) {
         var text = uncovered(r)
         for l in links { text = text.flatMap { $0.minus(l) } }
+        // Nor over a view of its own that takes presses (a code block's Copy in a reply, CodeCopy.swift): its hand there.
+        for s in subviews where !s.isHidden && s.alphaValue > 0.01 && !s.frame.isEmpty && s.hitTest(NSPoint(x: s.frame.midX, y: s.frame.midY)) != nil {
+            text = text.flatMap { $0.minus(s.frame) }
+        }
         for t in text { addCursorRect(t, cursor: .iBeam) }
         for l in links { for u in uncovered(l) { addCursorRect(u, cursor: .pointingHand) } }
     }

@@ -38,6 +38,11 @@
 //   {op:"pasteboard", read:true}            the words on the app's pasteboard now (its string), nothing changed
 //   {op:"move", x, y, until?, timeout?}      the pointer moved to (x, y): a mouse-moved event, as the pointer's own
 //   {op:"drag", x, y, x2, y2, steps?, until?} a press at (x, y) dragged to (x2, y2) and released there
+//   {op:"cursor", x, y}                      the pointer's cursor at (x, y), as AppKit gives it: `update`, what the view
+//                                            under it sets on a cursor update (sent to that view, as AppKit sends it,
+//                                            when (x, y) is in a tracking area that asks for them; null when none
+//                                            is), and `rects`, the cursor of every cursor rect there (each view's own,
+//                                            asked for again), in the window's order
 //
 // The app's general pasteboard is the check's own (a pasteboard of a unique name, +generalPasteboard answering it),
 // never the person's clipboard: what a flow copies or pastes never touches his.
@@ -126,6 +131,25 @@ static NSPasteboard *flowBoard;
     return flowBoard;
 }
 @end
+// The cursor rects views give while the cursor op asks them (each view's resetCursorRects): their rect in the
+// window and their cursor; nil the rest of the time.
+static NSMutableArray *cursorRectsSeen;
+@interface NSView (FlowDriverCursor)
+@end
+@implementation NSView (FlowDriverCursor)
+- (void)flow_addCursorRect:(NSRect)r cursor:(NSCursor *)c {
+    if (cursorRectsSeen && c) [cursorRectsSeen addObject:@{ @"r": [NSValue valueWithRect:[self convertRect:r toView:nil]], @"c": c, @"v": NSStringFromClass([self class]) }];
+    [self flow_addCursorRect:r cursor:c];
+}
+@end
+static NSString *cursorName(NSCursor *c) {
+    if (!c) return nil;
+    if (c == NSCursor.pointingHandCursor) return @"hand";
+    if (c == NSCursor.IBeamCursor) return @"ibeam";
+    if (c == NSCursor.arrowCursor) return @"arrow";
+    if (@available(macOS 15.0, *)) { if (c == NSCursor.IBeamCursorForVerticalLayout) return @"ibeam-vertical"; }
+    return @"other";
+}
 static void swap(Class c, SEL a, SEL b, BOOL meta) {
     Class k = meta ? object_getClass(c) : c;
     Method m1 = class_getInstanceMethod(k, a), m2 = class_getInstanceMethod(k, b);
@@ -555,6 +579,54 @@ static NSDictionary *run(NSDictionary *req) {
         }
         return r;
     }
+    if ([op isEqualToString:@"cursor"]) {
+        // Off every screen the app is never in front, so AppKit sets no cursor for it: here it is asked as AppKit asks
+        // when the pointer is at (x, y). A cursor update goes to the view under the pointer (its hit test), whose own
+        // cursorUpdate: sets the cursor or, by NSView's default, sends it up to the view it is in (a text view sets
+        // the I-beam there); the event names the area it is for (below).
+        CGFloat H = w.contentView.superview ? w.contentView.superview.frame.size.height : w.frame.size.height;
+        NSPoint p = NSMakePoint([req[@"x"] doubleValue], H - [req[@"y"] doubleValue]);
+        NSView *root = w.contentView.superview ?: w.contentView;
+        NSView *hit = [root hitTest:[root.superview ?: root convertPoint:p fromView:nil]];
+        NSTrackingArea *area = nil;
+        __block void (^walk)(NSView *) = nil;
+        NSMutableArray *rects = [NSMutableArray array];
+        cursorRectsSeen = rects;
+        void (^body)(NSView *) = ^(NSView *v) {
+            if (v.isHiddenOrHasHiddenAncestor) return;
+            [v discardCursorRects];
+            [v resetCursorRects];
+            for (NSView *k in v.subviews) walk(k);
+        };
+        walk = body;
+        walk(root);
+        walk = nil;
+        cursorRectsSeen = nil;
+        // The area the update is for: the nearest one asking for cursor updates at the point, from the view under the
+        // pointer out (its own, else the view it is in, a text view's over its text).
+        for (NSView *v = hit; v && !area; v = v.superview) {
+            NSPoint lp = [v convertPoint:p fromView:nil];
+            for (NSTrackingArea *a in v.trackingAreas) {
+                NSRect r = (a.options & NSTrackingInVisibleRect) ? v.visibleRect : a.rect;
+                if ((a.options & NSTrackingCursorUpdate) && NSPointInRect(lp, r)) { area = a; break; }
+            }
+        }
+        NSMutableArray *at = [NSMutableArray array];
+        for (NSDictionary *x in rects) if (NSPointInRect(p, [x[@"r"] rectValue])) [at addObject:@{ @"cursor": cursorName(x[@"c"]), @"view": x[@"v"] }];
+        NSString *update = nil;
+        if (area && hit) {
+            [NSCursor.arrowCursor set];
+            NSEvent *e = [NSEvent enterExitEventWithType:NSEventTypeCursorUpdate location:p modifierFlags:0 timestamp:[NSProcessInfo processInfo].systemUptime
+                                            windowNumber:w.windowNumber context:nil eventNumber:0 trackingNumber:(NSInteger)area userData:NULL];
+            [hit cursorUpdate:e];
+            update = cursorName(NSCursor.currentCursor);
+            [NSCursor.arrowCursor set];
+        }
+        // The window's own cursor rects as they were before: asked for again by AppKit.
+        [w invalidateCursorRectsForView:root];
+        return @{ @"ok": @YES, @"update": update ?: [NSNull null], @"rects": at, @"hit": hit ? shortClass(hit) : [NSNull null],
+                  @"area": area ? NSStringFromClass([area.owner class]) ?: @"?" : [NSNull null] };
+    }
     if ([op isEqualToString:@"move"] || [op isEqualToString:@"drag"]) {
         CGFloat H = w.contentView.superview ? w.contentView.superview.frame.size.height : w.frame.size.height;
         NSPoint p = NSMakePoint([req[@"x"] doubleValue], H - [req[@"y"] doubleValue]);
@@ -877,6 +949,7 @@ static NSDictionary *run(NSDictionary *req) {
     swap([NSSavePanel class], @selector(beginSheetModalForWindow:completionHandler:), @selector(flow_beginSheetModalForWindow:completionHandler:), NO);
     swap([NSPopover class], @selector(showRelativeToRect:ofView:preferredEdge:), @selector(flow_showRelativeToRect:ofView:preferredEdge:), NO);
     swap([NSPasteboard class], @selector(generalPasteboard), @selector(flow_generalPasteboard), YES);
+    swap([NSView class], @selector(addCursorRect:cursor:), @selector(flow_addCursorRect:cursor:), NO);
     [NSThread detachNewThreadSelector:@selector(serve) toTarget:self withObject:nil];
 }
 

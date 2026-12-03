@@ -178,7 +178,31 @@ final class CodeCopyButton: NSView {
     override func accessibilityPerformPress() -> Bool { press(); return true }
     private func press() { CodeCopy.copy(text(), from: self) }
 
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+    // The pointing hand over it, never the I-beam of the code under it (2026-12-03: "The copy icon shows the text cursor
+    // instead of the button cursor on hover"). AppKit sends a cursor update to the view under the pointer, and NSView's
+    // own sends it on to the view it is in: in a reply's text the text view set its I-beam over the Copy. So it sets
+    // its hand itself, asks for cursor updates of its own (a command's box and an output's have no text view that
+    // would), and its hand rect leaves out what lies over it (Cursors.swift); the text under it leaves it out of its
+    // I-beam (textCursor).
+    override func resetCursorRects() { handCursor() }
+    override func cursorUpdate(with e: NSEvent) { NSCursor.pointingHand.set() }
+    private var cursorArea: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let a = cursorArea { removeTrackingArea(a) }
+        let a = NSTrackingArea(rect: .zero, options: [.cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(a)
+        cursorArea = a
+    }
+    override var isHidden: Bool { didSet { if isHidden != oldValue { cursorRectsMoved() } } }
+    override func setFrameOrigin(_ p: NSPoint) { super.setFrameOrigin(p); cursorRectsMoved() }
+    override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); cursorRectsMoved() }
+    /// Shown, hidden or moved: its hand and the I-beam of the text it lies over asked for again.
+    private func cursorRectsMoved() {
+        guard let w = window else { return }
+        w.invalidateCursorRects(for: self)
+        if let s = superview { w.invalidateCursorRects(for: s) }
+    }
 
     /// Its word while the pointer is on `host` (a call's command box, a command's output box).
     func hover(over host: NSView) {
