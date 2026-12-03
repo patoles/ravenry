@@ -15,6 +15,8 @@
 //   - chat first: the session's row opens its chat, Back comes back to the
 //     page; the piece of work's card opens its chat; the call's row opens its
 //     session's chat with the call at its foot;
+//   - a session's Chat drawn as its Terminal is (fill, border, outline, shape),
+//     at rest and after a tap on it and Back;
 //   - Back from the page: the Desk.
 // Each screen: nothing past the screen's width, no page errors. Pictures in OUT.
 //
@@ -136,6 +138,39 @@ try {
   await sleep(500);
   check('page_nothing_cut_360', (await cut()).length === 0, JSON.stringify(await cut()));
   await p.screenshot({ path: path.join(OUT, 'pp-phone-360.png'), fullPage: true });
+
+  // A session's Chat looks as its Terminal does (2026-12-03, his Android phone: "the chat button style is broken",
+  // Chat drawn with a light border over its top-left edge): the same fill, border, outline, shadow, shape and type,
+  // at rest and after a tap on it and Back. At his phone's 412 x 915 and 2.625, the row's pictures in OUT.
+  {
+    const c2 = await browser.newContext({ proxy: phoneProxy(standin), viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const q = await c2.newPage();
+    q.on('pageerror', (e) => errors.push(e.message));
+    await q.goto(`${PH}/?k=${encodeURIComponent(KEY)}#/desk/project/chord-lab`);
+    const row = `[data-pp-session="${sKey}"]`;
+    const looks = () => q.evaluate((sel) => {
+      const r = document.querySelector(sel);
+      const ch = r && r.querySelector('.pp-chat'), tm = r && r.querySelector('a.pp-term');
+      if (!ch || !tm) return null;
+      const P = ['border-top', 'border-right', 'border-bottom', 'border-left', 'border-radius', 'outline-style', 'outline-width', 'outline-color', 'box-shadow',
+        'background-color', 'background-image', 'padding', 'font-family', 'font-size', 'font-weight', 'line-height', 'color', 'height', 'cursor'];
+      const of = (el) => { const s = getComputedStyle(el); const o = {}; for (const k of P) o[k] = k === 'height' ? `${Math.round(el.getBoundingClientRect().height * 10) / 10}px` : s.getPropertyValue(k); return o; };
+      const a = of(ch), b = of(tm);
+      return { diff: P.filter((k) => a[k] !== b[k]).map((k) => `${k}: chat ${a[k]} / terminal ${b[k]}`), focused: document.activeElement === ch };
+    }, row);
+    const rest = await until(looks, 20000);
+    await q.locator(row).screenshot({ path: path.join(OUT, 'pp-chat-terminal-rest.png') });
+    check('chat_looks_as_terminal_at_rest', !!rest && rest.diff.length === 0, JSON.stringify(rest));
+    await q.tap(`${row} .pp-chat`);
+    await until(() => q.evaluate(() => { const ch = document.querySelector('#dk-chat'); return ch && !ch.hidden; }), 6000);
+    await q.tap('#pbar [data-act="pn-back"]');
+    await until(() => q.evaluate((sel) => (document.querySelector(`#dk .pp ${sel}`) ? true : null), row), 5000);
+    await sleep(300);
+    const back = await looks();
+    await q.locator(row).screenshot({ path: path.join(OUT, 'pp-chat-terminal-back.png') });
+    check('chat_looks_as_terminal_after_tap_and_back', !!back && back.diff.length === 0, JSON.stringify(back));
+    await c2.close();
+  }
 
   // Back from the page: the Desk.
   await p.tap('#pbar [data-act="pn-back"]');

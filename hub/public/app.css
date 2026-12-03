@@ -2049,6 +2049,8 @@ body.iph-on{overflow:hidden}
 .pp-ses .ln .at{color:#8E8E93}.pp-ses .ln b.work{color:var(--work)}.pp-ses .ln b.you{color:var(--you)}.pp-ses .ln b.tx{color:#F2F2F4}
 .pp-acts{display:flex;gap:6px;flex:none;margin-left:auto}
 .pp-term{display:inline-flex;align-items:center;gap:6px;flex:none;font-size:13.5px;font-weight:600;color:#F2F2F4;background:#2A2A2E;border-radius:8px;padding:6px 10px;text-decoration:none}
+/* Chat is a button beside Terminal's link: without this it kept the browser's button border (2px outset, light). */
+.pp-chat{-webkit-appearance:none;appearance:none;border:0;margin:0;font-family:inherit;line-height:inherit;letter-spacing:inherit}
 .pp-card{border-radius:14px;background:var(--sheet);border:1px solid var(--sheet-ring);overflow:hidden}
 .pp-obj{display:grid;grid-template-columns:1fr 78px;align-items:center;gap:3px 14px;padding:11px 16px;border-top:1px solid var(--sep)}
 .pp-obj:first-child{border-top:0}
