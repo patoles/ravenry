@@ -203,8 +203,9 @@ extension DeskView {
     }
 
     /// The call answered from this Desk: its answered line in its card's place for its minute.
-    func noteAnswered(_ id: String, said: String, picked: Bool) {
-        guard let st = current, let cp = st.checkpoints.first(where: { $0["id"] as? String == id }) else { return }
+    @discardableResult
+    func noteAnswered(_ id: String, said: String, picked: Bool) -> Bool {
+        guard let st = current, let cp = st.checkpoints.first(where: { $0["id"] as? String == id }) else { return false }
         let h = callHead(st, cp)
         let pid = cp["projectId"] as? String
         let sid = pid.flatMap { p in (cp["surfaceId"] as? String).flatMap { st.find("\(p)/\($0)")?.session.sessionId } }
@@ -216,6 +217,7 @@ extension DeskView {
         let l = Notices.shared.add(.mine, words, detail: [h.project, title].filter { !$0.isEmpty }.joined(separator: " · "), key: "answered:\(id)")
         Notices.shared.answer(.init(id: id, project: h.project, projectId: pid, session: sid, title: title, said: said, picked: picked, at: When.now(), decision: nil, line: l.id))
         Board.lastFront?.log.append("notice \(words)")
+        return true
     }
 
     /// "just now", "3 min": how long ago a notice's moment was.

@@ -702,7 +702,14 @@ final class DeskView: Box {
     let top = Box(fill: "sheet")
     /// The projects column, the main column and Talk below the column (read by the self-test).
     let nav = StackScroll(spacing: 18, insets: NSEdgeInsetsZero)
-    let main = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0))
+    /// The Desk's own column (Your calls and the rest), and the column a page of its own takes its place in (a project's
+    /// page, Pages, Activity): the Desk's cards stay in theirs, laid out, while a page shows, so leaving the Desk and
+    /// coming back move no card (the flow check of 0.1.126: the first project row pressed took 137 to 172 ms, the
+    /// others 75 to 93, its cards taken out of the window). `main` is the one shown.
+    let column = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0))
+    let pageColumn = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0))
+    private var onOwnPage: Bool { scope != nil || page == "pages" || page == "activity" }
+    var main: StackScroll { onOwnPage ? pageColumn : column }
     let traceBar = DeskPress(fill: "term-bg", ring: "sheet-ring", radius: 16)
     /// Trace for a worker on cards, opened in place of the folded bar (DeskTraceA.swift, the trace picture A), and the
     /// piece of work it shows (read by the self-test).
@@ -887,10 +894,12 @@ final class DeskView: Box {
 
     init() {
         super.init(fill: "win")
-        for v in [top, sidePages, nav, main, traceBar, foot, sideLine, talkPage, carryHost] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = true; addSubview(v) }
+        for v in [top, sidePages, nav, column, pageColumn, traceBar, foot, sideLine, talkPage, carryHost] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = true; addSubview(v) }
         talkPage.desk = self
         talkPage.isHidden = true
-        main.hasVerticalScroller = true
+        column.hasVerticalScroller = true
+        pageColumn.hasVerticalScroller = true
+        pageColumn.isHidden = true
         // The sidebar's list: no scroller over its counts; an edge under the pinned pages once it scrolls, a fade at
         // its foot while more is below (the sweep's notes, 2026-12-01; SESS-033 had both).
         nav.hasVerticalScroller = false
@@ -974,12 +983,22 @@ final class DeskView: Box {
             if let d = detail { d.frame.size.height = max(10, ta.frame.minY - 18 - d.frame.minY) }
         }
         traceBar.isHidden = traceA != nil
-        main.frame = NSRect(x: x0, y: y0, width: mw, height: max(10, (traceA?.frame.minY ?? traceBar.frame.minY) - 18 - y0))
+        let mf = NSRect(x: x0, y: y0, width: mw, height: max(10, (traceA?.frame.minY ?? traceBar.frame.minY) - 18 - y0))
+        // The column narrowed (the panel beside it opened): only its cards in sight, and 150 points round them, are laid
+        // out at the new width in this draw; the rest after it, a few at a time, or as they are scrolled near
+        // (StackScroll.deferOffscreen; the flow check of 0.1.126: a card's or a row's press, 175 to 290 ms of it laying
+        // out every card). Widened (the panel closed), every card at once: he scrolls the whole column next, and a row
+        // put back under a wheel's scroll cut it short. Never while the window is resized by hand.
+        if !onOwnPage, page == nil, !talkShown, !column.isHidden, column.frame.width > 1, mf.width < column.frame.width - 1,
+           !((window as? TerminalWindow)?.liveResizing ?? false) { column.deferOffscreen(margin: 150) }
+        column.frame = mf
+        pageColumn.frame = mf
         // Talk: the page where the main column and Trace were, to the window's right edge.
         let filed = pageView != nil
         // The panel over the main column (too narrow for both): the column hidden under it.
         let under = detail != nil && over
-        main.isHidden = talkShown || filed || under; traceBar.isHidden = talkShown || traceA != nil || page != nil || under; talkPage.isHidden = !talkShown
+        column.isHidden = talkShown || filed || under || onOwnPage; pageColumn.isHidden = talkShown || filed || under || !onOwnPage
+        traceBar.isHidden = talkShown || traceA != nil || page != nil || under; talkPage.isHidden = !talkShown
         if talkShown { talkPage.frame = NSRect(x: DeskView.navX, y: DeskView.barH, width: max(10, W - DeskView.navX), height: max(10, H - DeskView.barH)) }
         // A page file under the sidebar: from the sidebar's edge to the window's.
         if let pv = pageView {
@@ -991,13 +1010,13 @@ final class DeskView: Box {
         }
         // Framing what it opened: nothing of its own in the main area.
         if framed {
-            for v in [main, traceBar, talkPage] as [NSView] { v.isHidden = true }
+            for v in [column, pageColumn, traceBar, talkPage] as [NSView] { v.isHidden = true }
             pageView?.isHidden = true; detail?.isHidden = true; traceA?.isHidden = true; picture?.isHidden = true
             onHole?(holeRect)
         } else { pageView?.isHidden = false; detail?.isHidden = false }
         // The list of pages and a project's page: the column to the bottom, no Trace under it (the project page has its
         // sessions as Trace).
-        if page == "pages" || page == "activity" || scope != nil { traceBar.isHidden = true; if traceA == nil { main.frame.size.height = max(10, H - p - y0) } }
+        if page == "pages" || page == "activity" || scope != nil { traceBar.isHidden = true; if traceA == nil { pageColumn.frame.size.height = max(10, H - p - y0) } }
         if scope != nil {
             let n = main.frame.width < 780
             if ppNarrow != nil, n != ppNarrow { DispatchQueue.main.async { [weak self] in guard let self else { return }; self.signature = ""; self.update(self.current) } }
@@ -1469,6 +1488,36 @@ final class DeskView: Box {
         return out.joined(separator: "\n")
     }
 
+    /// The next build is for Idle folded or opened (DeskBoard setIdleOpen): the sidebar's list alone when nothing else
+    /// changed since the last build.
+    var sideOnlyNext = false
+    private var lastSigNoIdle = ""
+
+    /// The sidebar's list built again, everything else (the top bar, the pages' rows, the column, the panel, the
+    /// notices) left as it is with what it registered.
+    private func sideOnly(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession], t0: CFTimeInterval) {
+        buildSteps = []
+        stepAt = t0
+        step("state")
+        let inNav = { (v: NSView) in v.isDescendant(of: self.nav) }
+        let keptRows = rows.filter { !inNav($0.value) }, keptButtons = buttons.filter { !inNav($0.value) }
+        rows = [:]; buttons = [:]
+        partsUsed = Set(parts.keys)
+        partsLast = (0, 0)
+        let side = sideAll(st, ws, calls, ds)
+        let inList = { (v: NSView) in side.list.contains { v === $0 || v.isDescendant(of: $0) } }
+        rows = keptRows.merging(rows.filter { inList($0.value) }) { $1 }
+        buttons = keptButtons.merging(buttons.filter { inList($0.value) }) { $1 }
+        step("side")
+        let navY = nav.contentView.bounds.origin.y
+        nav.set(side.list, layout: false)
+        nav.needsLayout = true
+        nav.layoutSubtreeIfNeeded()
+        nav.keep(navY)
+        step("layout")
+        log.append("idle: the sidebar alone")
+    }
+
     /// Builds asked while `run` runs wait for its end, then one build draws them all (a press that changes two things).
     private var holding = 0, heldAsk = false
     func holdBuilds(_ run: () -> Void) {
@@ -1543,6 +1592,20 @@ final class DeskView: Box {
                                       "pg": page ?? "", "fr": framed, "fw": framedWhat ?? "", "io": host?.idleOpen() ?? false, "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "nt": noticeSig, "pgs": st.pages.map { "\($0.key)|\($0.label)|\($0.number ?? -1)|\($0.countLabel ?? "")|\($0.project ?? "")" }, "oo": host?.openOn() ?? "", "vs": viewState().map { "\($0.0)=\($0.1.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" })" }]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
+        // Idle folded or opened and nothing else changed: the sidebar's list alone is built again (the flow check of
+        // 0.1.126: a press on Idle drawn in 170 to 260 ms, the whole Desk built for it).
+        var noIdle = sigObj
+        noIdle["io"] = nil
+        let sigNoIdle = (try? JSONSerialization.data(withJSONObject: noIdle, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        if sideOnlyNext, sigNoIdle == lastSigNoIdle, !DeskView.partsCheck, !Typing.before, carrying == nil {
+            sideOnlyNext = false
+            signature = sig
+            updateBuilt = true
+            sideOnly(st, allWs, allCalls, allDs, t0: t0)
+            return
+        }
+        sideOnlyNext = false
+        lastSigNoIdle = sigNoIdle
         signature = sig
         updateBuilt = true
         // The call with the keyboard keeps it when the Desk is drawn again, and its caret where it was.
@@ -1602,10 +1665,6 @@ final class DeskView: Box {
         let navY = nav.contentView.bounds.origin.y, mainY = main.contentView.bounds.origin.y
         // The row at the top of the column's sight when it is scrolled down: it stays where it is on the screen when rows
         // come or go above it (a call arriving, one answered), so what is under his pointer is what he was about to press.
-        let mainAnchor: (NSView, CGFloat)? = mainY > 0 ? main.documentView.flatMap { doc in main.stack.arrangedSubviews.lazy.compactMap { v -> (NSView, CGFloat)? in
-            let f = v.convert(v.bounds, to: doc)
-            return f.maxY > mainY + 1 ? (v, f.minY - mainY) : nil
-        }.first } : nil
         if let side { nav.set(side.list, layout: false) }
         step("sideSet")
         mainGaps = [:]
@@ -1658,10 +1717,7 @@ final class DeskView: Box {
         needsLayout = true
         layoutSubtreeIfNeeded()
         nav.keep(navY)
-        if let (v, off) = mainAnchor, v.superview === main.stack, let doc = main.documentView {
-            let maxY = max(0, doc.frame.height - main.contentView.bounds.height)
-            main.keep(min(maxY, max(0, v.convert(v.bounds, to: doc).minY - off)))
-        } else { main.keep(mainY) }
+        main.keep(mainY)
         if let c = chat, c.view.window != nil { c.placed() }
         step("layout")
         // A project just picked: its row in sight in the projects' list (the pages above it never move).
@@ -4066,26 +4122,34 @@ final class DeskView: Box {
     // MARK: what the person did
 
     private func answer(_ id: String, _ reply: [String: Any], said: String) {
-        guard let h = host, !busy.contains(id) else { return }
+        guard let h = host, !busy.contains(id), Notices.shared.answered[id] == nil else { return }
         Typing.lastKey = 0
-        busy.insert(id)
         log.append("answer \(id): \(said)")
-        update(current)
+        // Its answered line in its card's place in the press's own build, never waiting for the hub (NOTIFICATIONS.md,
+        // the answered line; the flow check of 0.1.126 timed it at 100 to 346 ms, the answer's trip to the hub and a
+        // state back). Refused, the card comes back with what did not reach it and Try again.
+        var shown = false
+        holdBuilds {
+            Notices.shared.clearFailure("call:\(id)")
+            shown = noteAnswered(id, said: said, picked: reply["pick"] != nil)
+            if !shown { busy.insert(id) }
+            signature = ""
+            update(current)
+        }
         h.hub.answerCheckpoint(id, reply) { [weak self] ok, error in
             guard let self else { return }
-            // One build for the answer's line, its Activity line and the card going (three before: each notice drew the
-            // Desk again; the flow check of 0.1.126 timed an answer to its answered line at 100 to 346 ms).
-            self.holdBuilds { self.answered(id, reply, said: said, ok: ok, error: error) }
+            // One build for what the hub said (each notice drew the Desk again before).
+            self.holdBuilds { self.answered(id, reply, said: said, ok: ok, error: error, shown: shown) }
         }
     }
 
-    private func answered(_ id: String, _ reply: [String: Any], said: String, ok: Bool, error: String?) {
+    private func answered(_ id: String, _ reply: [String: Any], said: String, ok: Bool, error: String?, shown: Bool) {
         self.busy.remove(id)
         if ok {
             self.drafts[id] = nil; self.log.append("answered \(id)")
-            Notices.shared.clearFailure("call:\(id)")
-            self.noteAnswered(id, said: said, picked: reply["pick"] != nil)
+            if !shown { self.noteAnswered(id, said: said, picked: reply["pick"] != nil) }
         } else {
+            if shown { Notices.shared.unanswer(id); Board.lastFront?.answeredHere.remove(id) }
             self.log.append("answer \(id) refused: \(error ?? "")")
             // On its card: what did not reach it and why, Try again (the same answer), Open it (its session).
             let cp = self.current?.checkpoints.first { $0["id"] as? String == id }

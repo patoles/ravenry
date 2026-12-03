@@ -68,6 +68,7 @@ extension Board {
                 guard let self else { return }
                 self.sidebar.idleOpen = open
                 self.desk.signature = ""
+                self.desk.sideOnlyNext = true
                 self.desk.update(self.hub.state)
             },
             unframe: { [weak self] in self?.showDesk(why: "the Desk's sidebar") })

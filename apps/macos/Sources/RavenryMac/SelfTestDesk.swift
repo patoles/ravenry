@@ -110,7 +110,8 @@ extension SelfTestBoard {
         d.show(project: "tide-tables")
         _ = wait(6) { d.projectData != nil }
         settle(0.6)
-        let zeroChip = findLabel(d) { $0.range(of: #"^0 "#, options: .regularExpression) != nil }
+        // What is drawn: the page and the top bar (the Desk's own column stays laid out, hidden, under a page).
+        let zeroChip = [d.main, d.top].contains { v in findLabel(v) { $0.range(of: #"^0 "#, options: .regularExpression) != nil } }
         check("desk_empty_sections_not_drawn", d.scope == "tide-tables" && !heads("pp.waitingOnYou") && !heads("desk.readyToAccept") && !heads("desk.moving") && !heads("pp.sessions") && !zeroChip
               && findLabel(d.main) { $0 == t("pp.nothingMoves") },
               "scope \(d.scope ?? "all") moving \(heads("desk.moving")) zero chip \(zeroChip)")

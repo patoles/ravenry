@@ -51,6 +51,8 @@ extension SelfTestBoard {
 
     /// Milliseconds from a press on `v` to `cond` and the window drawn; nil when it never came (5 s).
     private func timedPress(_ v: NSView?, band: Bool = false, _ cond: () -> Bool) -> Double? {
+        // Cards laid aside after the column changed width come back first, as a scroll toward one brings it back.
+        board.desk.main.restoreAll()
         guard let v, v.window === window else { return nil }
         window.contentView?.layoutSubtreeIfNeeded()
         v.scrollToVisible(v.bounds)
@@ -124,10 +126,13 @@ extension SelfTestBoard {
         // 2. A project's page from the sidebar: the page drawn, its data from the hub after.
         SelfTestBoard.perfNow = "projectPage"
         let shownProjects = st.projects.map(\.id).filter { !idleIds.contains($0) && d.rows["project:\($0)"] != nil }.prefix(5)
-        var pageT: [Double] = [], pageDataT: [Double] = []
+        var pageT: [Double] = [], pageDataT: [Double] = [], pageSteps: [String] = []
         for pid in shownProjects {
             let t0 = CACurrentMediaTime()
             if let t = timedPress(d.rows["project:\(pid)"], { d.scope == pid && d.rows["project:\(pid)"]?.fill == "card" }) { pageT.append(t) }
+            // Each press's own build, the first beside the others (the flow check of 0.1.126: the first project row
+            // pressed took 137 to 172 ms, the others 75 to 93).
+            pageSteps.append("\(pid): " + d.buildSteps.filter { $0.1 >= 1 }.map { "\($0.0) \(Int($0.1.rounded()))" }.joined(separator: " ") + "; \(d.partsLast.built) built \(d.partsLast.reused) kept")
             if perfWait(5, { d.projectData != nil }) { pageDataT.append((CACurrentMediaTime() - t0) * 1000) }
             settle(0.3)
         }
@@ -135,6 +140,7 @@ extension SelfTestBoard {
         settle(0.5)
         numbers["projectPage"] = ms(pageT)
         numbers["projectPageData"] = ms(pageDataT)
+        numbers["projectPageSteps"] = pageSteps.joined(separator: " | ")
         perfSay(numbers)
         check("perf_project_page_fast", pageT.count == shownProjects.count && pageT.count >= 3 && median(pageT) <= 100 && (pageT.max() ?? .infinity) <= 200, ms(pageT))
 

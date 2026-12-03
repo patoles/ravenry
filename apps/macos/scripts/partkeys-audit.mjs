@@ -108,6 +108,8 @@ const SCALAR_NOT_DRAWN = {
   page: 'the page shown: no part draws it (the sidebar\'s lit row and the top bar are built outside the parts); the column\'s parts are kept, not built, while a page is in its place',
   talkShown: 'Talk shown: no part draws it (Talk is its own view, the sidebar\'s lit row outside the parts); the column\'s parts are kept, not built, while Talk is in its place',
   scope: 'the project picked: in the sidebar\'s parts\' own keys (DeskSide.swift: its lit row in its group\'s, Idle\'s line), the project page built each time; the column\'s parts are kept, not built, while a project page is in its place',
+  sideOnlyNext: 'how the next build goes (the sidebar\'s list alone, for Idle folded or opened), never drawn',
+  lastSigNoIdle: 'the Desk\'s signature less Idle\'s state, never drawn',
   holding: 'builds asked during one press, drawn as one build at its end (holdBuilds), never drawn',
 };
 const keysAt = (needle) => { const i = desk.indexOf(needle); return i < 0 ? '' : desk.slice(i, desk.indexOf('\n    }\n', i)); };

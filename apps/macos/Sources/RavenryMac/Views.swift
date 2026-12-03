@@ -669,11 +669,17 @@ final class StackScroll: NSScrollView {
     /// `layout`: false when the caller lays it out once it is placed (then `keep` the place it was scrolled to).
     func set(_ views: [NSView], spacing: [ObjectIdentifier: CGFloat] = [:], layout: Bool = true) {
         let y = contentView.bounds.origin.y
+        // A row laid aside (deferOffscreen) stays aside, its stand-in in its place; one not given again is let go.
+        let given = Set(views.map(ObjectIdentifier.init))
+        for k in deferred.keys where !given.contains(k) { deferred[k] = nil }
+        let originals = views
+        let views = views.map { deferred[ObjectIdentifier($0)] ?? $0 }
         let kept = Set(views.map(ObjectIdentifier.init))
         for v in stack.arrangedSubviews where !kept.contains(ObjectIdentifier(v)) { stack.removeArrangedSubview(v); v.removeFromSuperview(); widths[ObjectIdentifier(v)] = nil }
         let ins = stack.edgeInsets
         for (i, v) in views.enumerated() {
             let id = ObjectIdentifier(v)
+            let sid = ObjectIdentifier(originals[i])
             if i >= stack.arrangedSubviews.count || stack.arrangedSubviews[i] !== v {
                 if v.superview !== stack { v.removeFromSuperview(); v.translatesAutoresizingMaskIntoConstraints = false }
                 stack.insertArrangedSubview(v, at: i)
@@ -683,13 +689,126 @@ final class StackScroll: NSScrollView {
                 c.isActive = true
                 widths[id] = c
             }
-            let gap = spacing[id] ?? NSStackView.useDefaultSpacing
+            let gap = spacing[sid] ?? NSStackView.useDefaultSpacing
             if stack.customSpacing(after: v) != gap { stack.setCustomSpacing(gap, after: v) }
         }
         guard layout else { return }
         stack.layoutSubtreeIfNeeded()
         self.keep(y)
     }
+
+    // MARK: rows out of sight laid out later (2026-12-03, the flow check of 0.1.126: a press that opens the panel beside
+    // the column, which narrows it, laid every card of the column out again at its new width, 175 to 290 ms of the press)
+
+    /// The rows laid aside, by the row: each stands in the stack at the height it had, until it is laid out again.
+    private var deferred: [ObjectIdentifier: DeferredRow] = [:]
+    private var draining = false, restoring = false
+    private var watchingScroll = false
+
+    /// What stands in the stack for `v` now: its stand-in while it is laid aside, else itself.
+    func shown(_ v: NSView) -> NSView { deferred[ObjectIdentifier(v)] ?? v }
+    var hasDeferred: Bool { !deferred.isEmpty }
+
+    /// Before the column changes width: every row more than `margin` out of sight goes aside, a stand-in of its height in
+    /// its place, so only the rows in sight are laid out at the new width now. They come back a few at a time once the
+    /// window is drawn (each run of the loop given 6 ms), and at once when scrolled near.
+    func deferOffscreen(margin: CGFloat) {
+        guard let doc = documentView, window != nil, !isHidden, !restoring else { return }
+        let y0 = contentView.bounds.minY
+        let vis = contentView.documentVisibleRect.insetBy(dx: 0, dy: -margin)
+        // Its place kept: a row taken out shortens the column for a moment, and the clip view would scroll up with it.
+        restoring = true
+        defer { restoring = false }
+        let ins = stack.edgeInsets
+        for (i, v) in stack.arrangedSubviews.enumerated() where !(v is DeferredRow) {
+            let f = v.convert(v.bounds, to: doc)
+            guard f.height >= 1, !f.intersects(vis) else { continue }
+            let gap = stack.customSpacing(after: v)
+            let p = DeferredRow(v, height: f.height)
+            stack.removeArrangedSubview(v); v.removeFromSuperview(); widths[ObjectIdentifier(v)] = nil
+            stack.insertArrangedSubview(p, at: i)
+            let c = p.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -(ins.left + ins.right))
+            c.isActive = true
+            widths[ObjectIdentifier(p)] = c
+            stack.setCustomSpacing(gap, after: p)
+            deferred[ObjectIdentifier(v)] = p
+        }
+        stack.layoutSubtreeIfNeeded()
+        if abs(contentView.bounds.minY - y0) > 0.5 { contentView.scroll(to: NSPoint(x: 0, y: y0)); reflectScrolledClipView(contentView) }
+        lastY = contentView.bounds.minY
+        guard !deferred.isEmpty else { return }
+        if !watchingScroll {
+            watchingScroll = true
+            contentView.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(scrolledNear), name: NSView.boundsDidChangeNotification, object: contentView)
+        }
+        drainSoon()
+    }
+
+    /// Scrolled (never only narrowed or widened): the rows laid aside that come near sight are put back now.
+    @objc private func scrolledNear() {
+        let y = contentView.bounds.minY
+        guard !deferred.isEmpty, !restoring, abs(y - lastY) > 0.5 else { return }
+        lastY = y
+        restore(near: 200, budget: .infinity)
+    }
+    private var lastY: CGFloat = 0
+
+    /// The rest put back a few at a time, after the window is drawn with the rows in sight: each run of the loop 10 ms of
+    /// it or one row, so a key or a press between them is never kept waiting long.
+    private func drainSoon(first: Bool = true) {
+        guard !draining else { return }
+        draining = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + (first ? 0.08 : 0.005)) { [weak self] in
+            guard let self else { return }
+            self.draining = false
+            if self.restore(near: nil, budget: 0.010) { self.drainSoon(first: false) }
+        }
+    }
+
+    /// Rows laid aside put back, the nearest to sight first (`near`: only those within that of sight), while `budget`
+    /// seconds last; the row at the top of sight stays where it is on the screen. True while some are still aside.
+    @discardableResult
+    func restore(near: CGFloat?, budget: CFTimeInterval) -> Bool {
+        guard !deferred.isEmpty, !restoring, let doc = documentView else { return !deferred.isEmpty }
+        restoring = true
+        defer { restoring = false }
+        let t0 = CACurrentMediaTime()
+        let top = contentView.bounds.minY
+        var anchor = stack.arrangedSubviews.first { $0.convert($0.bounds, to: doc).maxY > top + 1 }
+        let off = anchor.map { $0.convert($0.bounds, to: doc).minY - top }
+        let vis = contentView.documentVisibleRect
+        let mid = vis.midY
+        let ins = stack.edgeInsets
+        let order = deferred.values.sorted { abs($0.frame.midY - mid) < abs($1.frame.midY - mid) }
+        for p in order {
+            if let m = near, !p.frame.intersects(vis.insetBy(dx: 0, dy: -m)) { continue }
+            let v = p.real
+            deferred[ObjectIdentifier(v)] = nil
+            guard let i = stack.arrangedSubviews.firstIndex(of: p) else { continue }
+            let gap = stack.customSpacing(after: p)
+            stack.removeArrangedSubview(p); p.removeFromSuperview(); widths[ObjectIdentifier(p)] = nil
+            stack.insertArrangedSubview(v, at: i)
+            let c = v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -(ins.left + ins.right))
+            c.isActive = true
+            widths[ObjectIdentifier(v)] = c
+            stack.setCustomSpacing(gap, after: v)
+            if anchor === p { anchor = v }
+            stack.layoutSubtreeIfNeeded()
+            if CACurrentMediaTime() - t0 > budget { break }
+        }
+        stack.layoutSubtreeIfNeeded()
+        if let a = anchor, let o = off, a.superview === stack {
+            let maxY = max(0, doc.frame.height - contentView.bounds.height)
+            let to = min(maxY, max(0, a.convert(a.bounds, to: doc).minY - o))
+            if abs(contentView.bounds.minY - to) > 0.5 { contentView.scroll(to: NSPoint(x: 0, y: to)); reflectScrolledClipView(contentView) }
+        }
+        lastY = contentView.bounds.minY
+        return !deferred.isEmpty
+    }
+
+    /// Every row laid aside put back now (before what reads every row: a self-test, a picture of the whole column).
+    func restoreAll() { _ = restore(near: nil, budget: .infinity) }
 
     /// Scrolled back to `y` (as far as its rows now reach), once laid out.
     func keep(_ y: CGFloat) {
@@ -698,6 +817,20 @@ final class StackScroll: NSScrollView {
         // New rows under a still pointer: the one under it lit, as after a scroll.
         Hover.recheck(in: contentView)
     }
+}
+
+/// A row of a StackScroll laid aside while the column changes width (StackScroll.deferOffscreen): an empty view of the
+/// height it had, in its place until it is laid out again.
+final class DeferredRow: NSView {
+    let real: NSView
+    init(_ real: NSView, height: CGFloat) {
+        self.real = real
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: height).isActive = true
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
 }
 
 /// A menu item that runs a closure.

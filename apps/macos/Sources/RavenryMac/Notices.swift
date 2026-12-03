@@ -242,8 +242,12 @@ final class Notices {
         answered[a.id] = a
         changed()
     }
-    /// An answered call's line goes at once (its card is back: the answer did not reach it).
-    func unanswer(_ id: String) { if answered.removeValue(forKey: id) != nil { changed() } }
+    /// An answered call's line goes at once (its card is back: the answer did not reach it), and its Activity line with it.
+    func unanswer(_ id: String) {
+        guard let a = answered.removeValue(forKey: id) else { return }
+        if let i = lines.firstIndex(where: { $0.id == a.line }) { lines.remove(at: i) }
+        changed()
+    }
     /// The answered line a decision an agent saved belongs to: the newest answered here within 10 minutes, of its
     /// session, else of its project.
     /// A decision that names its session goes only on a card of that session (never on another question of its project).

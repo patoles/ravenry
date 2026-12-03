@@ -51,6 +51,8 @@ extension DeskView {
     static var seenOff = ProcessInfo.processInfo.environment["RAVENRY_MAC_SEEN_OFF"] == "1"
     static let seenMs: TimeInterval = 2
     static let seenMost: CGFloat = 0.6
+    /// What still shows of a card scrolled away that counts as nothing (its rounded edge at the column's top).
+    static let seenSliver: CGFloat = 16
 
     // MARK: each call's key and mark (desk-view.js seenMark)
 
@@ -318,8 +320,8 @@ extension DeskView {
     /// Drawn again with the calls left folded, the cards in sight staying where they are in the column.
     func seenRefold(_ left: Set<String>) {
         var anchor: (String, CGFloat)?
-        if let doc = main.documentView {
-            let vis = main.contentView.documentVisibleRect
+        if let doc = column.documentView {
+            let vis = column.contentView.documentVisibleRect
             var best: (String, CGFloat, CGFloat)?
             for (k, _) in callOrder where !left.contains(k) {
                 guard let v = rows[k] ?? rows["folded:\(k)"], v.window != nil else { continue }
@@ -335,19 +337,19 @@ extension DeskView {
         seenColumnOnly = true
         update(current)
         seenColumnOnly = false
-        guard let (k, off) = anchor, let doc = main.documentView, let v = rows[k] ?? rows["folded:\(k)"] else { return }
+        guard let (k, off) = anchor, let doc = column.documentView, let v = rows[k] ?? rows["folded:\(k)"] else { return }
         layoutSubtreeIfNeeded()
         let f = v.convert(v.bounds, to: doc)
-        let maxY = max(0, doc.frame.height - main.contentView.bounds.height)
-        main.contentView.scroll(to: NSPoint(x: 0, y: min(maxY, max(0, f.minY - off))))
-        main.reflectScrolledClipView(main.contentView)
+        let maxY = max(0, doc.frame.height - column.contentView.bounds.height)
+        column.contentView.scroll(to: NSPoint(x: 0, y: min(maxY, max(0, f.minY - off))))
+        column.reflectScrolledClipView(column.contentView)
     }
 
     // MARK: the watch
 
     /// Whether the person can be looking at Your calls now: the Desk in front in a window on screen, its list shown.
     var seenLooking: Bool {
-        guard !isHidden, !main.isHidden, let w = window, w.isVisible, !w.isMiniaturized, !NSApp.isHidden else { return false }
+        guard !isHidden, !column.isHidden, let w = window, w.isVisible, !w.isMiniaturized, !NSApp.isHidden else { return false }
         return true
     }
 
@@ -373,21 +375,26 @@ extension DeskView {
             }
             return
         }
-        guard looking, let doc = main.documentView else { return }
-        let vis = main.contentView.documentVisibleRect
+        guard looking, let doc = column.documentView else { return }
+        let vis = column.contentView.documentVisibleRect
         let typing = (window?.firstResponder as? NSView)
         var left: Set<String> = []
         for (mac, s) in seenCalls {
-            guard let v = rows[mac], v.window != nil else { seenDwell[mac] = nil; continue }
+            // A card laid aside while the column changed width (StackScroll.deferOffscreen): its stand-in's place.
+            guard let r = rows[mac] else { seenDwell[mac] = nil; continue }
+            let v = column.shown(r)
+            guard v.window != nil else { seenDwell[mac] = nil; continue }
             let f = v.convert(v.bounds, to: doc)
             let inter = f.intersection(vis)
             let shown = inter.isNull ? 0 : inter.height
-            if shown <= 0 {
+            // Out of sight: nothing of it shows but a sliver at the column's edge (a card scrolled away whose last few
+            // points stay under the top of the column is left all the same).
+            if shown < DeskView.seenSliver {
                 seenDwell[mac] = nil
                 if seenHeld.contains(s.key) || seenOpened.contains(s.key) { seenHeld.remove(s.key); seenOpened.remove(s.key); seenSel[mac] = nil; left.insert(mac); log.append("out of sight \(s.key): folded") }
                 continue
             }
-            if let r = typing, r.isDescendant(of: v), !seenHeld.contains(s.key) { seenNow(s); continue }
+            if let t = typing, t.isDescendant(of: r), !seenHeld.contains(s.key) { seenNow(s); continue }
             let most = shown >= DeskView.seenMost * min(f.height, vis.height)
             if most && !seenHeld.contains(s.key) {
                 if let t0 = seenDwell[mac] { if now.timeIntervalSince(t0) >= DeskView.seenMs { seenDwell[mac] = nil; seenNow(s) } } else { seenDwell[mac] = now }
