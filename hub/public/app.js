@@ -4354,10 +4354,22 @@ function chatPick(files) {
   }
   renderChatCompose(c);
 }
+// A pick's chip as its upload goes: its words ("37% of 315 MB") and its bar, in place (never the box drawn again).
+function chatPickProgress(p) {
+  const el = document.querySelector(`[data-ch-pick="${p.id}"]`);
+  if (!el) return;
+  const pct = p.size ? Math.min(100, Math.floor((p.sent * 100) / p.size)) : 0;
+  const sz = el.querySelector('.sz');
+  if (sz) sz.textContent = S('desk.chatSaving', { pct, size: fileSize(p.size) });
+  const bar = el.querySelector('.bar i');
+  if (bar) bar.style.width = `${pct}%`;
+}
 function chatUnpick(id) {
   const c = dk.chat;
   if (!c || !c.picks) return;
   const p = c.picks.find((x) => x.id === id);
+  // One still saving: its upload stopped (the Mac keeps nothing of it).
+  if (p && p.saving && p.up && p.up.abort) p.up.abort();
   c.picks = c.picks.filter((x) => x.id !== id);
   if (p && p.url) URL.revokeObjectURL(p.url);
   renderChatCompose(c);
@@ -4392,22 +4404,10 @@ async function deskChatSend(text) {
   delete dk.drafts.chat;
   const input = $('#dk-ch-foot textarea');
   if (input) { input.value = ''; deskGrowOne(input); }
-// A pick's chip as its upload goes: its words ("37% of 315 MB") and its bar, in place (never the box drawn again).
-function chatPickProgress(p) {
-  const el = document.querySelector(`[data-ch-pick="${p.id}"]`);
-  if (!el) return;
-  const pct = p.size ? Math.min(100, Math.floor((p.sent * 100) / p.size)) : 0;
-  const sz = el.querySelector('.sz');
-  if (sz) sz.textContent = S('desk.chatSaving', { pct, size: fileSize(p.size) });
-  const bar = el.querySelector('.bar i');
-  if (bar) bar.style.width = `${pct}%`;
-}
   chatPost(c, mine);
 }
 // His message typed into the session (POST /api/desk/reply), as a chat app sends (2026-12-01: "when sending a message
 // there's a delay before it appears"): his bubble in this frame with Sending under it, the box empty and still his
-  // One still saving: its upload stopped (the Mac keeps nothing of it).
-  if (p && p.saving && p.up && p.up.abort) p.up.abort();
 // (another can follow at once), the chat at its foot; the mark goes once the hub typed it. Refused: why under his
 // bubble with Try again (chatRetry), and his words back in the box when it is empty.
 async function chatPost(c, mine) {
