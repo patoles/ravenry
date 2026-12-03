@@ -159,14 +159,15 @@ final class DeskWaited: NSTextField {
     private func tick() {
         let w = DeskWaited.words(at, seen: seen)
         if stringValue != w.words { stringValue = w.words }
-        textColor = Design.color(w.fresh ? "you" : "tx")
+        let c = Design.color(w.fresh ? "you" : "tx")
+        if textColor != c { textColor = c }
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         timer?.invalidate()
         timer = nil
         guard window != nil else { return }
-        let tm = Timer(timeInterval: 15, repeats: true) { [weak self] _ in self?.tick() }
+        let tm = Timer(timeInterval: 15, repeats: true) { [weak self] _ in if !Typing.now { self?.tick() } }
         RunLoop.main.add(tm, forMode: .common)
         timer = tm
         tick()
@@ -411,9 +412,14 @@ final class DeskSayField: DeskField {
                 ed.setSelectedRange(NSRange(location: min(at, (one as NSString).length), length: 0))
             } else { stringValue = one }
         }
-        invalidateIntrinsicContentSize()
+        // Laid out again only when its height changes (a line more or less), never for each key: a key otherwise laid
+        // the whole window out again (the release gate's 27 to 35 ms keys).
+        let h = min(4, lines)
+        if h != shownLines { shownLines = h; invalidateIntrinsicContentSize() }
         super.controlTextDidChange(n)
     }
+    /// The lines it was last laid out for.
+    private var shownLines = 0
     override func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
         let shifted = sel == #selector(NSResponder.insertNewline(_:)) && (NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false)
         if sel == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) || sel == #selector(NSResponder.insertLineBreak(_:)) || sel == #selector(NSResponder.insertParagraphSeparator(_:)) || shifted {
@@ -475,7 +481,8 @@ final class DeskSendButton: NSButton {
 /// The reply box D: a dark well with no ring (lighter while it has the keyboard), the field growing in it, the arrow
 /// at its foot on the right when it sends.
 final class DeskSayBox: Box {
-    let field: DeskSayField
+    /// Its field: the one it was built with, or the one with the keyboard carried into it (DeskView.carried).
+    var field: DeskSayField
     let send: DeskSendButton?
     init(field: DeskSayField, send: DeskSendButton?) {
         self.field = field; self.send = send
@@ -586,7 +593,8 @@ final class DeskStopButton: NSButton {
 
 /// The reply box with Steer in place of the arrow: the field growing in its dark well, Steer at its foot on the right.
 final class DeskSteerBox: Box {
-    let field: DeskSayField
+    /// Its field (DeskSayBox.field).
+    var field: DeskSayField
     let steer: DeskSteerButton
     init(field: DeskSayField, steer: DeskSteerButton) {
         self.field = field; self.steer = steer

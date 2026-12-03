@@ -647,7 +647,8 @@ final class DeskChat: NSObject {
         liveFor = rows["live"].flatMap { r in (items.last { ($0["kind"] as? String) == "live" } ?? thinkingItem).flatMap { $0["at"] as? String }.flatMap { at in DeskChat.forLabel(in: r, at).map { ($0, at) } } }
         tickLive()
         if liveFor != nil, clock == nil {
-            let tm = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tickLive() }
+            // Not under his keys (Typing.now): the next second's tick says it.
+            let tm = Timer(timeInterval: 1, repeats: true) { [weak self] _ in if !Typing.now { self?.tickLive() } }
             RunLoop.main.add(tm, forMode: .common)
             clock = tm
         } else if liveFor == nil { clock?.invalidate(); clock = nil }

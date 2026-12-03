@@ -437,6 +437,9 @@ enum Typing {
     /// The perf self-test's "before" (RAVENRY_MAC_TYPING_BEFORE=1, never in use): typed words in the parts' keys and no
     /// hold while typing, as 0.1.125 drew it, to measure both on one build.
     static let before = ProcessInfo.processInfo.environment["RAVENRY_MAC_TYPING_BEFORE"] == "1"
+    /// A key in the last moment: the Desk's clocks ("8 s", "waiting 3 min", a chat's "for 12 s") wait for the pause, so
+    /// a second's tick never lays the window out under a key.
+    static var now: Bool { !before && CACurrentMediaTime() - lastKey < pause }
 }
 
 /// A one-line field that tells each change and its Return (a call's own words).
@@ -464,6 +467,14 @@ class DeskField: NSTextField, NSTextFieldDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
     func controlTextDidChange(_ n: Notification) { Typing.lastKey = CACurrentMediaTime(); onChange?(stringValue) }
+    /// The keyboard given to a box: he is about to type, so the hub's states wait as they do while he types, and his
+    /// first keys never meet a draw (the release gate's 35 to 54 ms keys came at the start of a box, a state drawn
+    /// as its first keys came).
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { Typing.lastKey = CACurrentMediaTime() }
+        return ok
+    }
     func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
         if sel == #selector(NSResponder.insertNewline(_:)) {
             // Return sends: the typing is over (what it does is drawn at once).
@@ -505,9 +516,12 @@ final class DeskWrapField: DeskField {
         if abs(bounds.width - lastWidth) > 0.5 { lastWidth = bounds.width; invalidateIntrinsicContentSize() }
     }
     override func controlTextDidChange(_ n: Notification) {
-        invalidateIntrinsicContentSize()
+        // Laid out again only when its height changes, never for each key (DeskSayField).
+        let h = intrinsicContentSize.height
+        if h != shownH { shownH = h; invalidateIntrinsicContentSize() }
         super.controlTextDidChange(n)
     }
+    private var shownH: CGFloat = 0
 }
 
 /// "8 s", "2 min": how long since a moment, counting while it is on screen.
@@ -533,13 +547,14 @@ final class DeskSince: NSTextField {
         let m = s / 60
         return m < 60 ? "\(m) min" : "\(m / 60) h"
     }
-    private func tick() { stringValue = DeskSince.words(since) }
+    /// Its words, only when they change (a word set again lays the window out); not while he types (Typing.now).
+    private func tick() { let w = DeskSince.words(since); if stringValue != w { stringValue = w } }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         timer?.invalidate()
         timer = nil
         guard window != nil else { return }
-        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in if !Typing.now { self?.tick() } }
         RunLoop.main.add(t, forMode: .common)
         timer = t
         tick()
@@ -870,7 +885,7 @@ final class DeskView: Box {
 
     init() {
         super.init(fill: "win")
-        for v in [top, sidePages, nav, main, traceBar, foot, sideLine, talkPage] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = true; addSubview(v) }
+        for v in [top, sidePages, nav, main, traceBar, foot, sideLine, talkPage, carryHost] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = true; addSubview(v) }
         talkPage.desk = self
         talkPage.isHidden = true
         main.hasVerticalScroller = true
@@ -1296,7 +1311,7 @@ final class DeskView: Box {
         var reply: DeskWell?, detailW: CGFloat?
     }
     /// A part as last built: its view, what it was built from, what it registered.
-    struct Part { let view: NSView; let sig: String; let regs: PartRegs }
+    struct Part { let view: NSView; let sig: String; var regs: PartRegs }
     private var parts: [String: Part] = [:]
     private var partsUsed: Set<String> = []
     /// What every part reads besides its own: a change draws everything again.
@@ -1327,7 +1342,10 @@ final class DeskView: Box {
                 NSLayoutConstraint.activate([fresh.leadingAnchor.constraint(equalTo: hold.leadingAnchor), fresh.topAnchor.constraint(equalTo: hold.topAnchor),
                                              fresh.widthAnchor.constraint(equalToConstant: max(1, p.view.frame.width))])
                 hold.layoutSubtreeIfNeeded()
-                let a = DeskView.partFace(p.view).components(separatedBy: "\n"), b = DeskView.partFace(fresh).components(separatedBy: "\n")
+                // The field with the keyboard is aside while the Desk is built (carry): read in its box, when it is this
+                // part's own field (the same view it registered), as it will be put back.
+                let aside = carrying.flatMap { c in p.regs.fields[c.key] === c.field && c.home.isDescendant(of: p.view) ? (c.home, c.field as NSView) : nil }
+                let a = DeskView.partFace(p.view, aside: aside).components(separatedBy: "\n"), b = DeskView.partFace(fresh).components(separatedBy: "\n")
                 if a != b {
                     let i = (0..<min(a.count, b.count)).first { a[$0] != b[$0] } ?? min(a.count, b.count)
                     staleParts.append("\(key) [\(i < a.count ? a[i] : "-") / \(i < b.count ? b[i] : "-")]")
@@ -1423,7 +1441,7 @@ final class DeskView: Box {
         s.replacingOccurrences(of: #"\b(\d+ ?(s|sec|min|mins|minutes?|h|hours?|d|days?|w)\b( ago)?|[Jj]ust now|\bnow\b)"#, with: "#", options: .regularExpression)
     }
 
-    static func partFace(_ v: NSView) -> String {
+    static func partFace(_ v: NSView, aside: (home: NSView, field: NSView)? = nil) -> String {
         var out: [String] = []
         func walk(_ x: NSView, _ hidden: Bool) {
             // Its own hiding is the Desk's (a kept chat's panel), never what it shows.
@@ -1437,6 +1455,8 @@ final class DeskView: Box {
             // A selection's ring or fill, a band's colour: what marks a row, never only its words.
             // (A box words are typed in is lit while it has the keyboard: the keyboard's, never the part's.)
             else if let b = x as? Box { out.append("x\(h ? "-" : "")\(b.wellOnFocus || b is DeskSayBox || b is DeskSteerBox ? "well" : b.fill ?? "")|\(b.ring ?? "")") }
+            // A box's field is its first view (DeskSayBox, DeskSteerBox, wellBox).
+            if let a = aside, x === a.home { walk(a.field, h) }
             for c in x.subviews { walk(c, h) }
         }
         walk(v, false)
@@ -1511,7 +1531,16 @@ final class DeskView: Box {
         updateBuilt = true
         // The call with the keyboard keeps it when the Desk is drawn again, and its caret where it was.
         var caret: NSRange?
-        if let fe = window?.firstResponder as? NSTextView, let f = (fe.delegate as AnyObject?) as? DeskField, let k = fields.first(where: { $0.value === f })?.key { focusedCall = k; caret = fe.selectedRange() } else { focusedCall = nil }
+        if let fe = window?.firstResponder as? NSTextView, let f = (fe.delegate as AnyObject?) as? DeskField, let k = fields.first(where: { $0.value === f })?.key {
+            focusedCall = k; caret = fe.selectedRange()
+            carry(k, f)
+        } else { focusedCall = nil }
+        // A seen call folded or opened again changes the column alone: the top bar and the sidebar stay as they are, with
+        // what they registered, when what they were built from is the same (chromeFrom).
+        let wantColumn = seenColumnOnly && !DeskView.partsCheck && !Typing.before && chromeFrom.map { $0.st === st && $0.sig == chromeSig } == true
+        seenColumnOnly = false
+        let inChrome = { (v: NSView) in v.isDescendant(of: self.top) || v.isDescendant(of: self.foot) || v.isDescendant(of: self.sidePages) || v.isDescendant(of: self.nav) }
+        let chromeRows = wantColumn ? rows.filter { inChrome($0.value) } : [:], chromeButtons = wantColumn ? buttons.filter { inChrome($0.value) } : [:]
         buttons = [:]; rows = [:]; fields = [:]; sendButtons = [:]; tiles = [:]; folds = [:]; detailReply = nil; provenLabels = [:]
         seenRuleLabel = nil; seenStripTags = [:]
         // What every part reads: changed, every part is built again.
@@ -1519,6 +1548,8 @@ final class DeskView: Box {
                                        "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "ts": talkShown, "pgs": sigObj["pgs"] ?? [], "ck": st.checkerOn,
                                        "ta": traceAWork ?? ""]
         let epoch = DeskView.sigOf(epochObj)
+        let columnOnly = wantColumn && epoch == partsEpoch
+        if columnOnly { rows.merge(chromeRows) { $1 }; buttons.merge(chromeButtons) { $1 } }
         if epoch != partsEpoch {
             for (k, p) in parts where k.hasPrefix("detail:") && p.view !== detail { p.view.removeFromSuperview() }
             parts = [:]
@@ -1533,19 +1564,24 @@ final class DeskView: Box {
         stepAt = t0
         step("state")
         seenWatchStart()
-        buildTop(st, ws, calls, ds)
-        buildFoot()
+        if !columnOnly {
+            buildTop(st, ws, calls, ds)
+            buildFoot()
+            chromeFrom = (st, chromeSig)
+        } else { partsUsed.formUnion(parts.keys.filter { $0.hasPrefix("side:") }) }
         if talkShown { talkPage.update(st) }
         step("top")
-        let side = sideAll(st, allWs, allCalls, allDs)
-        sidePages.subviews.forEach { $0.removeFromSuperview() }
-        side.pages.translatesAutoresizingMaskIntoConstraints = true
-        sidePages.addSubview(side.pages)
+        let side = columnOnly ? nil : sideAll(st, allWs, allCalls, allDs)
+        if let side {
+            sidePages.subviews.forEach { $0.removeFromSuperview() }
+            side.pages.translatesAutoresizingMaskIntoConstraints = true
+            sidePages.addSubview(side.pages)
+        }
         step("side")
         // Laid out once below, at the widths the panel leaves them (each laid out here first, then again beside a panel
         // that opened or closed).
         let navY = nav.contentView.bounds.origin.y, mainY = main.contentView.bounds.origin.y
-        nav.set(side.list, layout: false)
+        if let side { nav.set(side.list, layout: false) }
         step("sideSet")
         mainGaps = [:]
         if let pid = scope { fetchProject() ; main.set(projectPage(st, pid), layout: false) } else {
@@ -1585,6 +1621,7 @@ final class DeskView: Box {
             }
         }
         step("notices")
+        carried()
         needsLayout = true
         layoutSubtreeIfNeeded()
         nav.keep(navY)
@@ -1599,7 +1636,8 @@ final class DeskView: Box {
                 if !nav.documentVisibleRect.contains(rr) { nav.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(rr.midY - nav.contentView.bounds.height / 2, doc.frame.height - nav.contentView.bounds.height)))); nav.reflectScrolledClipView(nav.contentView) }
             }
         }
-        if let k = wantFocus ?? focusedCall, let f = fields[k] {
+        // The box carried across keeps the keyboard as it was (carried()); a new one (a check line added) takes it.
+        if let k = wantFocus ?? focusedCall, let f = fields[k], f.currentEditor() == nil {
             window?.makeFirstResponder(f)
             let end = f.stringValue.utf16.count
             f.currentEditor()?.selectedRange = wantFocus == nil ? caret.map { NSMaxRange($0) <= end ? $0 : NSRange(location: end, length: 0) } ?? NSRange(location: end, length: 0) : NSRange(location: end, length: 0)
@@ -1609,6 +1647,78 @@ final class DeskView: Box {
 
     /// A field to give the keyboard to after the next build (a new check line).
     private var wantFocus: String?
+
+    /// The next build changes only the column (DeskSeen.swift seenRefold: a seen call folded or opened again).
+    var seenColumnOnly = false
+    /// What the top bar and the sidebar were last built from: the hub's state and the Desk's own state they draw.
+    private var chromeFrom: (st: HubState, sig: String)?
+    private var chromeSig: String { "\(sideKey)|\(talkShown)|\(page ?? "")|\(scope ?? "")|\(noticeSig)|\(host?.idleOpen() ?? false)|\(usagePop?.isShown == true)|\(framed)|\(showStale)" }
+
+    // MARK: the box with the keyboard carried across a build (0.1.126's release gate: the panel's chat box lost a
+    // selection and a word being composed whenever its panel was built again, its session writing a step a second)
+
+    /// Where the box with the keyboard waits while the Desk is built (in the window, so its editing goes on).
+    private let carryHost = NSView(frame: .zero)
+    /// The field with the keyboard, by its name, while the Desk is built; the box it was in and what held it there.
+    private var carrying: (key: String, field: DeskField, home: NSView, cons: [NSLayoutConstraint])?
+
+    /// A build starts with the keyboard in `f`: the field itself goes aside, editing, its selection and a word being
+    /// composed with it, so no part built again or moved takes them away. Only his keys and the Desk's own changes to
+    /// its words (a send, a clear, a draft loaded: setBox, draftGen) touch them.
+    private func carry(_ k: String, _ f: DeskField) {
+        guard !Typing.before, let home = f.superview, f.window === window else { return }
+        var cons: [NSLayoutConstraint] = []
+        var v: NSView? = home
+        while let x = v {
+            cons += x.constraints.filter { $0.firstItem === f || $0.secondItem === f }
+            if x === self { break }
+            v = x.superview
+        }
+        carryHost.addSubview(f)
+        carrying = (k, f, home, cons)
+    }
+
+    /// The build done, its parts in the window: the field carried goes back into its box when that part was kept, else
+    /// takes the place of the one its part was built with, so his keyboard, selection and composed word stay his.
+    private func carried() {
+        guard let c = carrying else { return }
+        carrying = nil
+        let f = c.field
+        if fields[c.key] === f, c.home.window === window {
+            c.home.addSubview(f)
+            NSLayoutConstraint.activate(c.cons.filter { ($0.firstItem as? NSView)?.window != nil && ($0.secondItem == nil || ($0.secondItem as? NSView)?.window != nil || $0.secondItem is NSLayoutGuide) })
+            return
+        }
+        guard let n = fields[c.key], n !== f, type(of: n) == type(of: f), let box = n.superview, box.window === window else { f.removeFromSuperview(); return }
+        // The Desk changed its words on purpose (emptied after a send, a draft loaded): the new box, with them, takes the
+        // keyboard; else the carried one goes on with his own.
+        guard n.stringValue == f.stringValue else { f.removeFromSuperview(); return }
+        // Its place in the new box: each constraint on the new field, on the carried one instead.
+        var olds: [NSLayoutConstraint] = []
+        var v: NSView? = box
+        while let x = v {
+            olds += x.constraints.filter { $0.firstItem === n || $0.secondItem === n }
+            if x === self { break }
+            v = x.superview
+        }
+        let news = olds.map { o -> NSLayoutConstraint in
+            let m = NSLayoutConstraint(item: o.firstItem === n ? f : o.firstItem as Any, attribute: o.firstAttribute, relatedBy: o.relation,
+                                       toItem: o.secondItem === n ? f : o.secondItem, attribute: o.secondAttribute, multiplier: o.multiplier, constant: o.constant)
+            m.priority = o.priority
+            m.identifier = o.identifier
+            return m
+        }
+        box.addSubview(f, positioned: .above, relativeTo: n)
+        n.removeFromSuperview()
+        NSLayoutConstraint.activate(news)
+        // What the new one was built with: what it does, what it says when empty, whether it takes words now.
+        f.onChange = n.onChange; f.onSubmit = n.onSubmit; f.onPictures = n.onPictures; f.sendEmpty = n.sendEmpty
+        f.placeholderString = n.placeholderString; f.isEnabled = n.isEnabled; f.toolTip = n.toolTip
+        if let a = f as? DeskSayField, let b = n as? DeskSayField { a.focusChanged = b.focusChanged; a.focusChanged?(true); a.invalidateIntrinsicContentSize() }
+        if let s = f as? DeskSayField { (box as? DeskSayBox)?.field = s; (box as? DeskSteerBox)?.field = s }
+        fields[c.key] = f
+        for (k, p) in parts where p.regs.fields[c.key] === n { parts[k]?.regs.fields[c.key] = f }
+    }
 
     // MARK: the top bar
 
@@ -2115,8 +2225,9 @@ final class DeskView: Box {
         s?.has = has(f.stringValue)
         f.onChange = { [weak self, weak s] v in self?.typed { self?.drafts[key] = v }; s?.has = has(v) }
         f.onSubmit = submit
-        s?.onSend = { [weak f] in
-            guard let f else { return }
+        // The field by its name: the one with the keyboard may have been carried into this box (carried()).
+        s?.onSend = { [weak self, weak f] in
+            guard let f = self?.fields[key] ?? f else { return }
             let v = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if !v.isEmpty { submit?(v) }
         }
@@ -3973,7 +4084,7 @@ final class DeskView: Box {
         let f = DeskSayField(t("desk.sayToSession"), value: drafts[key] ?? "", multiline: true)
         f.onChange = { [weak self] v in self?.typed { self?.drafts[key] = v } }
         let send = { [weak self, weak f] in
-            guard let self, let f else { return }
+            guard let self, let f = self.fields[key] ?? f else { return }
             // With what was added to the box (Attach.swift).
             self.sayTo(x, key: key, f.stringValue)
         }

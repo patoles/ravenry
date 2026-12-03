@@ -330,7 +330,11 @@ extension DeskView {
             if let b = best { anchor = (b.0, b.1) }
         }
         signature = ""
+        // A fold changes the column alone: the top bar and the sidebar are not built again for it (0.1.126: "manually
+        // collapsing a card takes about 3 seconds"; the fold's own build was mostly theirs, laid out again).
+        seenColumnOnly = true
         update(current)
+        seenColumnOnly = false
         guard let (k, off) = anchor, let doc = main.documentView, let v = rows[k] ?? rows["folded:\(k)"] else { return }
         layoutSubtreeIfNeeded()
         let f = v.convert(v.bounds, to: doc)

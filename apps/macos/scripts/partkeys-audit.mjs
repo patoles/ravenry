@@ -89,6 +89,7 @@ for (const m of nsrc.slice(nAt, nsrc.indexOf('\n}\n', nAt)).matchAll(STORED)) fo
 // The Desk's own single values a press changes (a selection, a page, a tab, a list shown): each must be read where
 // the keys are made (the epoch every part reads, partCtx, the panel's key) or said why no part draws it.
 const SCALAR_NOT_DRAWN = {
+  seenColumnOnly: 'how the next build goes (the column alone, DeskSeen.swift seenRefold), never drawn',
   seenWhere: 'where the seen watch looked last, never drawn',
   seenRuleLabel: 'a register filled while drawing (the self-test reads it)',
   pendingWork: 'a work asked for and not listed yet; selected (keyed) once it is',
