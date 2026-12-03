@@ -328,7 +328,14 @@ try {
   // tile's kind and its big words, a proof's state chip and kind (its head on the full screen), a call band's kind;
   // none cut (no ellipsis, nothing past its box or its tile), none under the tile's mark, no word broken in two (each
   // letter of a word on its word's line), and with three tiles or fewer none hidden in its strip.
-  const tileWords = (pg) => pg.evaluate(() => {
+  // `put`: the sweep's tiles or heads (SWEEP) put in first, in the same turn as they are read: the Desk drawn again
+  // between the two (any hub state, a time ticking) takes them out with the rest of its words.
+  const tileWords = (pg, put = null) => pg.evaluate((put) => {
+    if (put && document.querySelectorAll(put.has).length < put.count) {
+      const at = put.at.map((x) => document.querySelector(x)).find(Boolean);
+      if (at) at.insertAdjacentHTML('afterend', put.html);
+    }
+    if (put && put.scroll) { const e = document.querySelector(put.scroll); if (e) e.scrollIntoView({ block: 'start' }); }
     const bad = [];
     let n = 0;
     const said = (el) => `${el.className} "${el.textContent.trim()}"`;
@@ -372,7 +379,7 @@ try {
       for (const t of ts) { const b = t.getBoundingClientRect(); if (b.left < r.left - 0.5 || b.right > r.right + 0.5) bad.push(`tile hidden in its strip "${t.querySelector('.pf-k').textContent}" ${Math.round(b.left)}..${Math.round(b.right)} of ${Math.round(r.left)}..${Math.round(r.right)}`); }
     }
     return { n, tiles: document.querySelectorAll('.pf-tile').length, bad };
-  });
+  }, put);
   const wordsOk = (x) => x.n > 0 && !x.bad.length;
   // Every kind a tile can say with every state it can say (proof-view.js proofLook: proven, failed, unproven, needs you,
   // older commit, not right, not a failure, taking it, dropped; by you, a number, a flow's steps; and with no record,
@@ -538,18 +545,16 @@ try {
     const own = await tileWords(pg);
     check(`tiles_words_whole_on_the_desk_at_${W}`, wordsOk(own) && own.tiles > 0, JSON.stringify(own));
     const card = `#dk article.dk-acc[data-dk-work="${readyWork.id}"]`;
-    await pg.evaluate(({ card, html }) => { const e = document.querySelector(card); (e.querySelector('.pf-tw') || e.querySelector('.pf-tiles')).insertAdjacentHTML('afterend', html); e.querySelector('.sweep').scrollIntoView({ block: 'start' }); }, { card, html: SWEEP.strips });
-    await sleep(200);
-    const all = await tileWords(pg);
+    const strips = { at: [`${card} .pf-tw`, `${card} .pf-tiles`], has: `${card} .sweep`, count: 1, html: SWEEP.strips, scroll: `${card} .sweep` };
+    const all = await tileWords(pg, strips);
     check(`tiles_every_kind_and_state_whole_at_${W}`, wordsOk(all) && all.tiles >= SWEEP.n, JSON.stringify({ tiles: all.tiles, words: all.n, bad: all.bad }));
+    await tileWords(pg, strips);
     await shot(pg, `tiles-${W}-every-kind`);
     await pg.evaluate((card) => window.scrollTo(0, document.querySelector(card).getBoundingClientRect().top + window.scrollY + document.querySelector(card).offsetHeight - innerHeight + 90), card);
     await shot(pg, `tiles-${W}-every-kind-end`);
     await pg.evaluate((h) => { location.hash = h; }, `#/desk/proof/${encodeURIComponent(readyWork.id)}/0`);
     const head = await until(() => pg.evaluate(() => !!document.querySelector('#dk-pf:not([hidden]) .pf-page .pf-st')), 8000);
-    await pg.evaluate((html) => document.querySelector('#dk-pf .pf-page .pf-st').insertAdjacentHTML('afterend', html), SWEEP.heads);
-    await sleep(200);
-    const heads = await tileWords(pg);
+    const heads = await tileWords(pg, { at: ['#dk-pf .pf-page .pf-st'], has: '#dk-pf .pf-page .pf-st', count: SWEEP.n + 1, html: SWEEP.heads });
     check(`proof_heads_every_kind_and_state_whole_at_${W}`, !!head && wordsOk(heads) && heads.n >= SWEEP.n * 2, JSON.stringify({ words: heads.n, bad: heads.bad }));
     await shot(pg, `tiles-${W}-proof-heads`);
     await c.close();
@@ -560,10 +565,12 @@ try {
   // for Claude Code's get_usage, a Codex rollout): each assistant's windows short, a tap opens its sheet.
   {
     await p.evaluate(() => window.scrollTo(0, 0));
+    // Both assistants' readings: the hub reads each on its own (the Claude stand-in a process it runs, slower under a
+    // loaded machine), the line drawn with the first one in until the second comes.
     const ul = await until(() => p.evaluate(() => {
       const u = document.querySelector('#dk .dk-usage');
       const sum = document.querySelector('#dk .dk-sum');
-      if (!u || u.classList.contains('none')) return null;
+      if (!u || u.classList.contains('none') || u.querySelectorAll('.ur').length < 2) return null;
       const r = u.getBoundingClientRect(), s = sum.getBoundingClientRect();
       return { rows: [...u.querySelectorAll('.ur')].map((x) => x.innerText.replace(/\s+/g, ' ').trim()), under: r.top >= s.bottom - 1 && (u.previousElementSibling === sum || u.previousElementSibling.classList.contains('dk-pjs')), right: Math.round(r.right), W: innerWidth, bars: [...u.querySelectorAll('.ubar i')].map((i) => i.style.width) };
     }), 20000);
@@ -1982,7 +1989,11 @@ try {
     await post('/api/settings/checker', { on: true });
     const out1 = await board.again(1);
     const r1 = await until(async () => { const w = await boatW(); return w && w.state === 'back' && w.back && w.back.round === 1 && w.back.typed ? w : null; }, 20000);
-    check('back_round_1_typed_into_its_worker', !!pane && !!r1 && /EXIT 0/.test(out1) && typedIn().includes('test_flat_water_drift still fails after fix 1') && typedIn().includes('ravenry proof show pf') && typedIn().includes('Round 1 of 2.'), `${out1} | ${typedIn().slice(-400)} | ${JSON.stringify(r1 && r1.back)}`);
+    // The hub's `typed` is said once its keys are in the pane; the stand-in logs the line once it has read its Return:
+    // its log read until the line is there.
+    const landed = (...words) => until(() => (words.every((x) => typedIn().includes(x)) ? true : null), 10000);
+    const in1 = r1 && await landed('test_flat_water_drift still fails after fix 1', 'ravenry proof show pf', 'Round 1 of 2.');
+    check('back_round_1_typed_into_its_worker', !!pane && !!r1 && /EXIT 0/.test(out1) && !!in1, `${out1} | ${typedIn().slice(-400)} | ${JSON.stringify(r1 && r1.back)}`);
     const drawnB = await until(() => pb.evaluate((id) => { const e = document.querySelector(`#dk [data-dk-back="${id}"]`); const chip = document.querySelector('#dk .dk-chip.bk'); return e && chip ? { line: e.innerText, chip: chip.textContent, head: (document.getElementById('dk-back') || {}).textContent } : null; }, boat0.id), 10000);
     check('back_sent_back_on_the_desk', !!drawnB && /1 failed · back to its worker at \d\d:\d\d, round 1 of 2/.test(drawnB.line) && drawnB.chip === T('desk.nBack', { n: 1 }) && /^Sent back/.test(drawnB.head || ''), JSON.stringify(drawnB));
     await pb.evaluate(() => document.getElementById('dk-back').scrollIntoView({ block: 'center' }));
@@ -2012,7 +2023,8 @@ try {
     // Round 2, then the person's call.
     await board.again(2);
     const r2 = await until(async () => { const w = await boatW(); return w && w.back && w.back.round === 2 && w.back.typed ? w : null; }, 20000);
-    check('back_round_2_typed', !!r2 && typedIn().includes('after fix 2') && typedIn().includes('Round 2 of 2.'), typedIn().slice(-300));
+    const in2 = r2 && await landed('after fix 2', 'Round 2 of 2.');
+    check('back_round_2_typed', !!r2 && !!in2, typedIn().slice(-300));
     const typed2 = typedIn();
     await board.again(3);
     const callW = await until(async () => { const w = await boatW(); return w && w.state === 'you' && w.back && w.back.calls.length === 1 ? w : null; }, 20000);
@@ -2034,7 +2046,8 @@ try {
     const card2 = call2 && await until(() => pb.evaluate((x) => { const e = document.querySelector(x); if (!e || !e.querySelector('[data-dk-act="drop"]')) return null; e.scrollIntoView({ block: 'center' }); return true; }, cardSel), 10000);
     if (card2) await pb.tap(`${cardSel} [data-dk-act="drop"]`);
     const dropped = await until(async () => { const w = await boatW(); const cc = w && (w.checks || []).filter((x) => x.frozen !== false)[ci]; return cc && cc.state === 'dropped' && !w.back ? w : null; }, 10000);
-    check('back_drop_this_check_from_the_call', !!dropped && typedIn().includes('The person dropped the done-when check') && dropped.total === 1, JSON.stringify(dropped && { s: dropped.state, t: dropped.total, p: dropped.proven }));
+    const inDrop = dropped && await landed('The person dropped the done-when check');
+    check('back_drop_this_check_from_the_call', !!dropped && !!inDrop && dropped.total === 1, JSON.stringify(dropped && { s: dropped.state, t: dropped.total, p: dropped.proven }));
     const tile = dropped && await until(() => pb.evaluate(() => !!document.querySelector('#dk .pf-tile.st-dropped')), 6000);
     check('back_a_dropped_check_drawn_grey', !!tile);
     {
