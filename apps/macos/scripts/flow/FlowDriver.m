@@ -41,8 +41,10 @@
 //   {op:"cursor", x, y}                      the pointer's cursor at (x, y), as AppKit gives it: `update`, what the view
 //                                            under it sets on a cursor update (sent to that view, as AppKit sends it,
 //                                            when (x, y) is in a tracking area that asks for them; null when none
-//                                            is), and `rects`, the cursor of every cursor rect there (each view's own,
-//                                            asked for again), in the window's order
+//                                            is), `rects`, the cursor of every cursor rect there (each view's own,
+//                                            asked for again), in the window's order, and `appkit`, the cursor AppKit
+//                                            itself sets for a pointer at (x, y) (its cursor rects, and where none
+//                                            is, the cursor update it sends: _setCursorForMouseLocation:)
 //   {op:"glyphs", x, y, w, h}                the glyphs drawn in that part of the window: each visible character of
 //                                            every text view laid out by its layout manager (TextKit 1; a TextKit 2
 //                                            view is left as it is), its rect as the layout manager places it, in
@@ -626,10 +628,27 @@ static NSDictionary *run(NSDictionary *req) {
             update = cursorName(NSCursor.currentCursor);
             [NSCursor.arrowCursor set];
         }
+        // What AppKit itself sets there: the window's cursor rects made again (taken while the app is not in front, as
+        // they are in front) and the pointer's place given to AppKit's own choice of a cursor, which reads the rects
+        // and, where none is, sends a cursor update to the tracking area there (a text view's, under what lies over
+        // it: the I-beam of the brief left under the Desk, 2026-12-03). Off every screen the app sets no cursor of
+        // its own, so this asks for the one it would.
+        NSString *appkit = nil;
+        SEL choose = NSSelectorFromString(@"_setCursorForMouseLocation:");
+        if ([w respondsToSelector:choose]) {
+            BOOL inactive = [[w valueForKey:@"allowsCursorRectsWhenInactive"] boolValue];
+            [w setValue:@YES forKey:@"allowsCursorRectsWhenInactive"];
+            [w resetCursorRects];
+            [NSCursor.arrowCursor set];
+            ((void (*)(id, SEL, NSPoint))[w methodForSelector:choose])(w, choose, p);
+            appkit = cursorName(NSCursor.currentCursor);
+            [NSCursor.arrowCursor set];
+            [w setValue:@(inactive) forKey:@"allowsCursorRectsWhenInactive"];
+        }
         // The window's own cursor rects as they were before: asked for again by AppKit.
         [w invalidateCursorRectsForView:root];
         return @{ @"ok": @YES, @"update": update ?: [NSNull null], @"rects": at, @"hit": hit ? shortClass(hit) : [NSNull null],
-                  @"area": area ? NSStringFromClass([area.owner class]) ?: @"?" : [NSNull null] };
+                  @"area": area ? NSStringFromClass([area.owner class]) ?: @"?" : [NSNull null], @"appkit": appkit ?: [NSNull null] };
     }
     if ([op isEqualToString:@"move"] || [op isEqualToString:@"drag"]) {
         CGFloat H = w.contentView.superview ? w.contentView.superview.frame.size.height : w.frame.size.height;

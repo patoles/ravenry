@@ -1169,8 +1169,8 @@ flow('project-open-in-terminal-in-desk', 'NAVIGATION.md routes ("Open in termina
     c.ok('cmd_bracket_back_to_the_page', k.ok && !!t3.one('~/Projects/reel-maker'), { page: title(t3), taken: k.equivalent, byCheckAsKeyWindow: k.menuByCheck || null });
   });
 
-flow('open-brief-in-desk', 'NAVIGATION.md routes (the brief opens in the main area with a way back), NAV-015',
-  'Open the brief on a project page opens the brief inside the Desk with a way back to the page',
+flow('open-brief-in-desk', 'NAVIGATION.md routes (the brief opens in the main area with a way back), NAV-015; the 0.1.129 gate (the brief\'s scroll view gave the I-beam over the whole main column and the panel)',
+  'Open the brief on a project page opens the brief inside the Desk with a way back to the page; back on the page, the brief left behind lays no I-beam over its buttons',
   async (c) => {
     await pressRow(c, 'reel-maker,', { text: 'reel-maker', in: [90, 0, 300, 45] });
     await c.pump(500);
@@ -1186,7 +1186,30 @@ flow('open-brief-in-desk', 'NAVIGATION.md routes (the brief opens in the main ar
     await c.pump(500);
     const t3 = await c.tree();
     c.ok('back_to_the_page', !!t3.one('~/Projects/reel-maker'), { page: title(t3), taken: k.equivalent, byCheckAsKeyWindow: k.menuByCheck || null });
+    // The brief left behind lays no I-beam over what is drawn over it (2026-12-03, the 0.1.129 gate: the brief's
+    // scroll view, under the Desk, gave the I-beam over the whole main column and the panel, every Copy included).
+    await noIbeamLeft(c, t3.one('Open the brief'), 'no_ibeam_left_by_the_brief');
   });
+
+/** No I-beam left where there is no text (FlowDriver.m `cursor`): at a button's middle its hand alone, rects and what
+ * AppKit sets; and over the main column and the panel (every 90 by 80 points), AppKit sets the I-beam only where the
+ * view under the pointer is text. */
+async function noIbeamLeft(c, node, name) {
+  if (!node) { c.ok(name, false, 'no button to read the cursor on'); return; }
+  const cur = await c.call({ op: 'cursor', x: mid(node).x, y: mid(node).y });
+  const kinds = (cur.rects || []).map((r) => r.cursor);
+  c.ok(`${name}_on_a_button`, cur.ok && kinds.includes('hand') && !kinds.includes('ibeam') && cur.appkit === 'hand', cur);
+  const t = await c.tree();
+  const right = Math.max(...t.nodes.filter((n) => n.s).map((n) => n.x + n.w)), bottom = Math.max(...t.nodes.filter((n) => n.s).map((n) => n.y + n.h));
+  const off = [];
+  for (let x = SIDE_W + 30; x < right - 10; x += 90) {
+    for (let y = 70; y < bottom - 10; y += 80) {
+      const r = await c.call({ op: 'cursor', x, y });
+      if (r.appkit === 'ibeam' && !/Text|Field|Editor/.test(r.hit || '')) off.push({ x, y, hit: r.hit, rects: (r.rects || []).map((q) => `${q.view}:${q.cursor}`) });
+    }
+  }
+  c.ok(`${name}_off_text`, off.length === 0, { ibeamOffText: off.slice(0, 6), n: off.length });
+}
 
 flow('ideas-item-opens-in-desk', 'NAVIGATION.md pages (an item opens in the main area; back goes to its page), 9ac633c2',
   'an idea on the Ideas page opens inside the Desk, the Ideas row lit, and Esc goes back to Ideas',
@@ -1449,9 +1472,10 @@ async function pressCopy(c, node, want, name, o = {}) {
   // The pointing hand on it, never the I-beam of the code under it (2026-12-03: "The copy icon shows the text cursor
   // instead of the button cursor on hover"): what the view under the pointer sets on a cursor update, and the cursor
   // rects there (the hand alone).
+  // rects there (the hand alone), and the cursor AppKit itself sets there (the hand).
   const cur = await c.call({ op: 'cursor', x: mid(node).x, y: mid(node).y });
   const kinds = (cur.rects || []).map((r) => r.cursor);
-  c.ok(`${name}_hand_on_hover`, cur.ok && (cur.update === 'hand' || (cur.update == null && kinds.length > 0)) && kinds.includes('hand') && !kinds.includes('ibeam'), cur);
+  c.ok(`${name}_hand_on_hover`, cur.ok && (cur.update === 'hand' || (cur.update == null && kinds.length > 0)) && kinds.includes('hand') && !kinds.includes('ibeam') && cur.appkit === 'hand', cur);
   const r = await c.press(node, { re: `^Copied ${esc}` }, { timeout: 3000 });
   c.time(`${name}_copied_drawn_ms`, r.ms);
   c.ok(`${name}_says_copied`, r.ok, r);
@@ -1631,6 +1655,35 @@ flow('copy-command-output', COPY_SRC,
     await pressCopy(c, b, (x) => x.startsWith('\u25C7  Build') && x.includes('\u2713 built in 1.42s') && x.trimEnd().endsWith('\u2514  Done in 3.1s') && x.split('\n').length >= 12, 'output');
   });
 
+/** A code block added to reel-maker's brief while copy-in-the-brief runs (its first lines, which its page shows, kept). */
+const BRIEF_CODE = 'sh upload-reel.sh docs/reel/reel-v3.mp4';
+flow('copy-in-the-brief', COPY_SRC,
+  'a code block in a project\'s brief opened in the Desk: its Copy with the pointing hand on it (never the I-beam of the brief\'s text or its scroll view); a press copies exactly the block; back on the project page, no I-beam left over its buttons',
+  async (c) => {
+    const f = path.join(c.B.hub.root, 'reel-maker', 'BRIEF.md');
+    const was = fs.readFileSync(f, 'utf8');
+    fs.writeFileSync(f, `${was.replace(/\n*$/, '\n')}\n## Upload\n\n\`\`\`\n${BRIEF_CODE}\n\`\`\`\n`);
+    try {
+      await pressRow(c, 'reel-maker,', { text: 'reel-maker', in: [90, 0, 300, 45] });
+      await c.pump(500);
+      const ob = (await c.tree()).one('Open the brief');
+      if (!ob) throw new CheckError('no Open the brief');
+      await c.press(ob, null);
+      let b = null;
+      for (let i = 0; i < 50 && !b; i++) { await c.pump(100); b = copyNodes(await c.tree(), /^Copy sh upload-reel\.sh/)[0]; }
+      c.ok('brief_copy_drawn', !!b, copyNodes(await c.tree(), /./).map((n) => n.l));
+      if (!b) return;
+      await pressCopy(c, b, BRIEF_CODE, 'brief');
+      await c.key('[', ['cmd']);
+      await c.pump(500);
+      const t = await c.tree();
+      c.ok('back_to_the_page', !!t.one('~/Projects/reel-maker'), { page: title(t) });
+      await noIbeamLeft(c, t.one('Open the brief'), 'no_ibeam_left_by_the_brief');
+    } finally {
+      fs.writeFileSync(f, was);
+    }
+  });
+
 flow('copy-selected-words', COPY_SRC,
   'words of a reply (the I-beam over them) selected by a drag as soon as it is drawn: the drag copies nothing and no Copy says Copied; its turn ends (its panel built again for Back to you) and Cmd+C copies them; a drag over the code block selects its text and Cmd+C copies it as written',
   async (c) => {
@@ -1652,7 +1705,7 @@ flow('copy-selected-words', COPY_SRC,
     // Its words show the I-beam (only its Copy the hand).
     const cur = await c.call({ op: 'cursor', x: doc.vx + 60, y });
     const kinds = (cur.rects || []).map((r) => r.cursor);
-    c.ok('ibeam_over_its_words', cur.ok && cur.update === 'ibeam' && kinds.includes('ibeam') && !kinds.includes('hand'), cur);
+    c.ok('ibeam_over_its_words', cur.ok && cur.update === 'ibeam' && kinds.includes('ibeam') && !kinds.includes('hand') && cur.appkit === 'ibeam', cur);
     const d = await c.call({ op: 'drag', x: doc.vx + 1, y, x2: doc.vx + 190, y2: y, steps: 10 });
     await c.pump(200);
     const pb1 = await board(c);

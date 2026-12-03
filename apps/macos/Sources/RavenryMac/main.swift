@@ -270,6 +270,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         EventLog.shared.open(offscreen: options.offscreen)
         // Hover kept true to the pointer when a list scrolls under it (Views.swift).
         Hover.watchScrolls()
+        // A scroll view's document cursor and a text view's I-beam never under what lies over it (Cursors.swift).
+        Cursors.install()
         signal(SIGTERM, SIG_IGN)
         let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         term.setEventHandler { [weak self] in

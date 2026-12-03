@@ -10,8 +10,67 @@
 // rects leave out what views over it take presses on (uncovered), and the
 // window asks for them again when what lies over what changes
 // (cursorRectsAgain).
+//
+// Two cursors AppKit gives by itself, past those rects, from a text view: a scroll view's document cursor, set to
+// the I-beam by a text view placed as its document (NSTextView's _setWatchingSuperviewClipView:) and laid over the
+// whole of what its clip view shows; and the I-beam a text view sets on a cursor update, which AppKit sends it where
+// no cursor rect says otherwise, over all of its visible rect. The brief, once opened in the Desk, stayed in the
+// window under the Desk, and both came from it over the whole main column and the panel beside it, their buttons and
+// every code Copy included (2026-12-03, the 0.1.129 gate, after "The copy icon shows the text cursor instead of the
+// button cursor on hover": the copy flows failed in the full run, after the brief's flow). So both keep the window's
+// rule (Cursors.install): a clip view's document cursor only where nothing lies over it and past its document view
+// (which gives its own); a text view's cursor update only where nothing lies over it, a view of its own there that
+// takes presses (a code block's Copy) saying its own, and the arrow under what lies over it.
 
 import AppKit
+import ObjectiveC
+
+enum Cursors {
+    /// From launch on: clip views and text views give their cursors by the window's rule (ruledResetCursorRects,
+    /// ruledCursorUpdate).
+    static func install() { _ = rule }
+    private static let rule: Void = {
+        let swaps: [(AnyClass, Selector, Selector)] = [
+            (NSClipView.self, #selector(NSView.resetCursorRects), #selector(NSClipView.ruledResetCursorRects)),
+            (NSTextView.self, #selector(NSView.cursorUpdate(with:)), #selector(NSTextView.ruledCursorUpdate(with:)))]
+        for s in swaps {
+            guard let m1 = class_getInstanceMethod(s.0, s.1), let m2 = class_getInstanceMethod(s.0, s.2) else { continue }
+            method_exchangeImplementations(m1, m2)
+        }
+    }()
+}
+
+extension NSClipView {
+    /// Its document cursor where the pointer reaches the clip view itself: what it shows, less what views over it take
+    /// presses on (uncovered) and less its document view (whose own rects say its cursor). With no document cursor,
+    /// AppKit's own (the implementations are exchanged: the call below is AppKit's).
+    @objc func ruledResetCursorRects() {
+        guard let c = documentCursor else { ruledResetCursorRects(); return }
+        var parts = uncovered(bounds)
+        if let d = documentView, d.superview === self, !d.isHidden { parts = parts.flatMap { $0.minus(d.frame) } }
+        for p in parts { addCursorRect(p, cursor: c) }
+    }
+}
+
+extension NSTextView {
+    /// A cursor update at a point of its own: a view of its own that takes presses there says its cursor; under a view
+    /// laid over it, the arrow; else AppKit's (the I-beam; the implementations are exchanged: the call is AppKit's).
+    /// (A view of its own whose cursor update comes back to it, as NSView's sends it on to the view it is in, gets the
+    /// arrow: never asked again.)
+    @objc func ruledCursorUpdate(with e: NSEvent) {
+        let p = convert(e.locationInWindow, from: nil)
+        if let s = subviews.last(where: { $0.takesPresses && $0.frame.contains(p) }) {
+            guard !NSTextView.askingOwn else { NSCursor.arrow.set(); return }
+            NSTextView.askingOwn = true
+            defer { NSTextView.askingOwn = false }
+            s.cursorUpdate(with: e)
+            return
+        }
+        if covered(p) { NSCursor.arrow.set(); return }
+        ruledCursorUpdate(with: e)
+    }
+    private static var askingOwn = false
+}
 
 extension NSRect {
     /// What is left of this rect around another: up to four rects.
@@ -36,8 +95,7 @@ extension NSView {
         var v: NSView = self
         while let s = v.superview, !parts.isEmpty {
             if let i = s.subviews.firstIndex(where: { $0 === v }) {
-                for o in s.subviews[(i + 1)...] where !o.isHidden && o.alphaValue > 0.01 && !o.frame.isEmpty {
-                    guard o.hitTest(NSPoint(x: o.frame.midX, y: o.frame.midY)) != nil else { continue }
+                for o in s.subviews[(i + 1)...] where o.takesPresses {
                     let f = convert(o.frame, from: s)
                     parts = parts.flatMap { $0.minus(f) }
                 }
@@ -46,6 +104,10 @@ extension NSView {
         }
         return parts
     }
+
+    /// Shown and taking presses (a view that lets presses through, a focus ring or a drop zone, takes none): what covers
+    /// what lies under it.
+    var takesPresses: Bool { !isHidden && alphaValue > 0.01 && !frame.isEmpty && hitTest(NSPoint(x: frame.midX, y: frame.midY)) != nil }
 
     /// Whether a point of the view (its coordinates) is under a view laid over it.
     func covered(_ p: NSPoint) -> Bool { !uncovered(bounds).contains { $0.contains(p) } }
@@ -63,7 +125,7 @@ extension NSView {
         var text = uncovered(r)
         for l in links { text = text.flatMap { $0.minus(l) } }
         // Nor over a view of its own that takes presses (a code block's Copy in a reply, CodeCopy.swift): its hand there.
-        for s in subviews where !s.isHidden && s.alphaValue > 0.01 && !s.frame.isEmpty && s.hitTest(NSPoint(x: s.frame.midX, y: s.frame.midY)) != nil {
+        for s in subviews where s.takesPresses {
             text = text.flatMap { $0.minus(s.frame) }
         }
         for t in text { addCursorRect(t, cursor: .iBeam) }
