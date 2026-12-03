@@ -51,8 +51,6 @@ extension SelfTestBoard {
 
     /// Milliseconds from a press on `v` to `cond` and the window drawn; nil when it never came (5 s).
     private func timedPress(_ v: NSView?, band: Bool = false, _ cond: () -> Bool) -> Double? {
-        // Cards laid aside after the column changed width come back first, as a scroll toward one brings it back.
-        board.desk.main.restoreAll()
         guard let v, v.window === window else { return nil }
         window.contentView?.layoutSubtreeIfNeeded()
         v.scrollToVisible(v.bounds)

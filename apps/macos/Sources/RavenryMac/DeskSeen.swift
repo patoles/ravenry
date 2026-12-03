@@ -380,10 +380,7 @@ extension DeskView {
         let typing = (window?.firstResponder as? NSView)
         var left: Set<String> = []
         for (mac, s) in seenCalls {
-            // A card laid aside while the column changed width (StackScroll.deferOffscreen): its stand-in's place.
-            guard let r = rows[mac] else { seenDwell[mac] = nil; continue }
-            let v = column.shown(r)
-            guard v.window != nil else { seenDwell[mac] = nil; continue }
+            guard let v = rows[mac], v.window != nil else { seenDwell[mac] = nil; continue }
             let f = v.convert(v.bounds, to: doc)
             let inter = f.intersection(vis)
             let shown = inter.isNull ? 0 : inter.height
@@ -394,7 +391,7 @@ extension DeskView {
                 if seenHeld.contains(s.key) || seenOpened.contains(s.key) { seenHeld.remove(s.key); seenOpened.remove(s.key); seenSel[mac] = nil; left.insert(mac); log.append("out of sight \(s.key): folded") }
                 continue
             }
-            if let t = typing, t.isDescendant(of: r), !seenHeld.contains(s.key) { seenNow(s); continue }
+            if let t = typing, t.isDescendant(of: v), !seenHeld.contains(s.key) { seenNow(s); continue }
             let most = shown >= DeskView.seenMost * min(f.height, vis.height)
             if most && !seenHeld.contains(s.key) {
                 if let t0 = seenDwell[mac] { if now.timeIntervalSince(t0) >= DeskView.seenMs { seenDwell[mac] = nil; seenNow(s) } } else { seenDwell[mac] = now }

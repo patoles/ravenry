@@ -984,13 +984,6 @@ final class DeskView: Box {
         }
         traceBar.isHidden = traceA != nil
         let mf = NSRect(x: x0, y: y0, width: mw, height: max(10, (traceA?.frame.minY ?? traceBar.frame.minY) - 18 - y0))
-        // The column narrowed (the panel beside it opened): only its cards in sight, and 150 points round them, are laid
-        // out at the new width in this draw; the rest after it, a few at a time, or as they are scrolled near
-        // (StackScroll.deferOffscreen; the flow check of 0.1.126: a card's or a row's press, 175 to 290 ms of it laying
-        // out every card). Widened (the panel closed), every card at once: he scrolls the whole column next, and a row
-        // put back under a wheel's scroll cut it short. Never while the window is resized by hand.
-        if !onOwnPage, page == nil, !talkShown, !column.isHidden, column.frame.width > 1, mf.width < column.frame.width - 1,
-           !((window as? TerminalWindow)?.liveResizing ?? false) { column.deferOffscreen(margin: 150) }
         column.frame = mf
         pageColumn.frame = mf
         // Talk: the page where the main column and Trace were, to the window's right edge.
