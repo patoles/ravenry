@@ -283,6 +283,13 @@ final class DeskTalkPage: Box {
         }
     }
 
+    /// Whether a reply's text has a code block (it takes the column's width, its Copy at its right).
+    static func hasCodeBlock(_ st: NSAttributedString) -> Bool {
+        var found = false
+        st.enumerateAttribute(CodeCopy.blockKey, in: NSRange(location: 0, length: st.length)) { v, _, stop in if v != nil { found = true; stop.pointee = true } }
+        return found
+    }
+
     private func para(_ s: String, _ size: CGFloat, _ color: String, maxW: CGFloat, _ wgt: NSFont.Weight = .regular) -> NSTextField {
         let l = label(s, Fonts.pt(size, wgt), color, lines: 0)
         l.preferredMaxLayoutWidth = maxW
@@ -320,7 +327,18 @@ final class DeskTalkPage: Box {
         let text = m["text"] as? String ?? ""
         let maxW = min(w - 24, 860)
         if !text.isEmpty || partial {
-            let words = text.isEmpty ? para(t("talk.thinking"), 13.5, "tx3", maxW: maxW - 28) : para(text, 13.5, "tx", maxW: maxW - 28)
+            // A reply is Markdown, drawn as the chat's (DocView): its code blocks and code with their Copy (CodeCopy.swift),
+            // as the phone's Talk draws it (talk-view.js md); the box as wide as its words, up to the column.
+            let words: NSView
+            if text.isEmpty { words = para(t("talk.thinking"), 13.5, "tx3", maxW: maxW - 28) } else {
+                let d = DocView(text, dir: NSHomeDirectory(), canTick: false, size: 13.5, outline: false)
+                let natural = d.text.textStorage?.boundingRect(with: NSSize(width: maxW - 28, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).width ?? (maxW - 28)
+                let hasBlock = d.text.textStorage.map { DeskTalkPage.hasCodeBlock($0) } ?? false
+                d.widthAnchor.constraint(equalToConstant: hasBlock ? maxW - 28 : min(maxW - 28, max(24, ceil(natural) + 1))).isActive = true
+                d.setAccessibilityElement(true)
+                d.setAccessibilityLabel(d.text.string)
+                words = d
+            }
             let b = TalkBox(radius: 14)
             b.rawFill = TalkColor.alpha(c, 0.13)
             b.rawRing = TalkColor.alpha(c, 0.5)

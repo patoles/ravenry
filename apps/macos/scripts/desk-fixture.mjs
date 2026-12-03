@@ -286,6 +286,10 @@ const DESK_REACT_TO = {
   // the columns' alignments, an escaped pipe in a cell, code in a cell.
   'Show me the clips table': ['The clips so far:', '', '| Clip | Length | Music |', '|:---|:---:|---:|', '| Opening shot | 0:12 | `fade-in` |',
     '| Harbour at dawn | 0:31 | Strings \\| piano |', '| Closing titles | 0:09 | none |', '', 'Three clips, 52 s in all.'].join('\n'),
+  // A reply with code to copy (2026-12-03: "Copy also doesnt work on Desktop like it worked on the old version"): a
+  // command alone in a block, code in a sentence at its line's start (the flow finds it there).
+  'Show me the deploy command': ['The fixes are committed and built. Run this to deploy:', '', '```', '! sh launch-sq.sh', '```', '',
+    '`git checkout 423426c6` rolls it back to the current live version.', '', 'Once it is live I will check the site.'].join('\n'),
 };
 
 const surfaceOf = (fake, p) => (fake.workspaces || []).find((w) => w.title === p.name)?.surfaces?.[0]?.id || null;

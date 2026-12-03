@@ -218,8 +218,13 @@ on the fix (c3fd488f, 84 ms); `seen-fold-fast` and
 - `ideas-item-opens-in-desk`: an idea on the Ideas page opens inside the Desk, the Ideas row lit, and Esc goes back to Ideas (NAVIGATION.md pages (an item opens in the main area; back goes to its page), 9ac633c2)
 - `route-audit`: every control on the Desk, a project page, Activity and Talk pressed once: it lands on a native Desk surface (the Desk drawn, never the old board), one sidebar row lit at most, and Esc (or Cmd+W) goes back where he came from (ship-complete-surfaces, desk-works-without-terminal; NAVIGATION.md "Routes from the Desk")
 - `reply-table-drawn`: a reply with a Markdown table: drawn as a table, its cells in rows and columns, no raw pipe or rule line, an escaped pipe kept in its cell (2026-12-03 (reel-maker's chat drew a Markdown table as raw pipes); DESK-035 (a reply as Markdown))
-
 - `chat-paste-large-file`: a 300 MB file copied (as Finder copies it) and pasted with Cmd+V in a session's chat box: its tile over the words at once, how much is sent while it goes, and the file in the project's .inbox whole (same size and SHA-256), its tile kept in the box, no red band (2026-12-03 ("I tried to paste a video file and got this error": "Could not save ...: The network connection was lost."); the attach picture A)
+- `copy-code-block`: a reply's code block ("! sh launch-sq.sh"): its Copy drawn at its end, the word on hover; a press copies exactly the block (read back from the app's pasteboard, the check's own), Copied with its check in green, Copy again after 1.5 s (2026-12-03 ("Copy also doesnt work on Desktop like it worked on the old version"); the 0.3.0 console's lvBlock)
+- `copy-code-in-a-sentence`: code in a reply's sentence ("git checkout 423426c6"): nothing at rest; on hover a Copy floats past its end; a press copies exactly the code, Copied with its check (the same; the console's lvChip)
+- `copy-call-command`: a waiting call's command on the Desk (asked now with `ravenry approve`): its Copy beside the command; a press copies exactly the command, quotes and `&&` as written, and the call still waits (the same)
+- `copy-command-output`: "! sh launch-fp.sh" run in a chat: its output box's Copy copies every line it gave, the folded ones too (the same)
+- `copy-selected-words`: words of a reply selected by a drag: the drag copies nothing and no Copy says Copied; Cmd+C copies them; a drag over the code block selects its text and Cmd+C copies it as written, never the separators that keep it one block (the same; the console was a page: a drag selects, Cmd+C copies)
+
 ### The phone (apps/phone/tools/flow-web-check.mjs)
 
 - `phone-bottom-bar` (phone): the bottom bar is Desk (its calls as the orange badge), Talk, Ideas, More, the Desk lit (PHONE-022, the navigation picture A (the phone's bar))
@@ -235,8 +240,8 @@ on the fix (c3fd488f, 84 ms); `seen-fold-fast` and
 - `phone-no-sideways-scroll` (phone): the Desk at 412 and at 360 wide: no page scrolls sideways, no card wider than the screen (PHONE-022 (nothing cut at 412 and 360))
 - `phone-typing-keeps-keys` (phone): typing in a session's chat box while two sessions write a step a second: every key kept in the same box, still focused (reported 0.1.126 on the Mac ("typing lost keys"), the same class here; d8d10d94)
 - `phone-reply-table-drawn` (phone): a reply with a Markdown table: drawn as a table (its head and three rows, three cells each), no raw pipe or rule line, an escaped pipe kept in its cell, the page never wider than the screen (2026-12-03 (reel-maker's chat drew a Markdown table as raw pipes, on the Mac); DESK-035 (a reply as Markdown))
-
 - `phone-attach-large-file` (phone): a 300 MB file chosen in a session's chat (its photo button's picker): its chip at once, saying how much is sent as it goes, then the file in the project's .inbox whole (same size and SHA-256), its chip kept, no error (2026-12-03 ("I tried to paste a video file and got this error", on the Mac; the phone's attach takes the same route); the attach picture A)
+
 ### The Android app (apps/phone/tools/tapcopy-android.mjs)
 
 The phone's board in the Android app's own WebView, where a copy lands on the

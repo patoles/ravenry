@@ -1042,7 +1042,9 @@ final class DeskChat: NSObject {
         let maxW = readMax - 20
         let headL = fixedLabel(word, NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold), color)
         if state == "running", !slash { runningWords.append((headL, When.date(it["at"] as? String) ?? When.now())) }
-        var rows: [NSView?] = [hstack([mark, headL], spacing: 6)]
+        // Its output's Copy (CodeCopy.swift), as a code block's: every line it gave, not only those shown.
+        let copy = lines.isEmpty ? nil : CodeCopy.button { lines.map(\.0).joined(separator: "\n") }
+        var rows: [NSView?] = [hstack([mark, headL, copy.map { _ in spring() }, copy], spacing: 6)]
         let open = openRuns.contains(id)
         let shown = open ? lines : Array(lines.prefix(DeskChat.runLines))
         if !shown.isEmpty {
@@ -1069,6 +1071,7 @@ final class DeskChat: NSObject {
         b.widthAnchor.constraint(equalToConstant: readMax).isActive = true
         b.setAccessibilityElement(true)
         b.setAccessibilityLabel(t("desk.chatRunA11y", ["cmd": text, "state": word]))
+        copy?.hover(over: b)
         runBlocks[id] = b
         return b
     }

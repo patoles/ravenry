@@ -1373,3 +1373,203 @@ flow('chat-paste-large-file', '2026-12-03 ("I tried to paste a video file and go
       fs.rmSync(at, { force: true });
     }
   }, { limit: 240000 });
+
+// ============ copy on code (appended with the fix; CodeCopy.swift, BriefDoc.swift's code runs)
+// The console's copy with a mouse (the 0.3.0 board, public/app.js lvBlock and lvChip, app.css .lv .cp and .lv .cph):
+// a code block's Copy at its end (its word on hover), a Copy floating past code in a sentence while the pointer is on
+// it, Copied with its check in green for 1.5 s; words selected copy with Cmd+C as anywhere. Read back from the app's
+// pasteboard, the check's own (FlowDriver.m), never his clipboard.
+const COPY_SRC = '2026-12-03 ("Copy also doesnt work on Desktop like it worked on the old version"); the 0.3.0 console (public/app.js lvBlock, lvChip)';
+/** What the app's pasteboard holds: its words and how many times it changed. */
+async function board(c) {
+  const r = await c.call({ op: 'pasteboard', read: true });
+  if (!r.ok || !r.own) throw new CheckError(`the app's pasteboard is not the check's own: ${JSON.stringify(r)}`);
+  return r;
+}
+/** reel-maker's chat with the reply that has the deploy command (desk-fixture.mjs DESK_REACT_TO), its text view. */
+async function deployReply(c) {
+  await chatBox(c, 'reel-maker');
+  await c.type('Show me the deploy command');
+  await c.key('Return', [], { text: 'Show me the deploy command' }, 3000);
+  const r = await c.wait({ has: 'Once it is live I will check the site.' }, 20000);
+  if (!r.ok) throw new CheckError('the deploy command\'s reply never showed');
+  // The chat settled: its turn's rows come and go after the reply lands, moving it; read until it stays put.
+  let t = null, doc = null, last = null;
+  for (let i = 0; i < 20; i++) {
+    await c.pump(300);
+    t = await c.tree();
+    doc = t.nodes.filter((n) => n.s && n.c === 'LinkText' && /rolls it back/.test(n.t || '')).sort((a, b) => b.vy - a.vy)[0];
+    const at = doc && `${doc.y},${doc.vy},${doc.vh}`;
+    if (at && at === last) break;
+    last = at;
+  }
+  if (!doc) throw new CheckError('no text view holding the reply');
+  return { t, doc };
+}
+const copyNodes = (t, re) => t.nodes.filter((n) => n.s && n.c === 'CodeCopyButton' && re.test(n.l || ''));
+const greenness = (s) => { const m = /^#(..)(..)(..)$/.exec(s.mean || ''); return m ? parseInt(m[2], 16) - (parseInt(m[1], 16) + parseInt(m[3], 16)) / 2 : 0; };
+/** A Copy pressed: Copied drawn on it (its name, its pixels greener), the pasteboard read back, Copy again after 1.5 s. */
+async function pressCopy(c, node, want, name) {
+  const before = await c.sample(node);
+  const changes0 = (await board(c)).changes;
+  // Its name says what it copies ("Copy <the code's first 80 characters>").
+  const shown = (node.l || '').replace(/^Copy /, '');
+  const esc = shown.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').slice(0, 40);
+  // The pointer onto it, then the press, as his hand goes.
+  await c.call({ op: 'move', x: mid(node).x, y: mid(node).y });
+  const r = await c.press(node, { re: `^Copied ${esc}` }, { timeout: 3000 });
+  c.time(`${name}_copied_drawn_ms`, r.ms);
+  c.ok(`${name}_says_copied`, r.ok, r);
+  const t = await c.tree();
+  const done = copyNodes(t, new RegExp(`^Copied ${esc}`))[0];
+  const after = done ? await c.sample(done) : null;
+  c.ok(`${name}_check_drawn_green`, !!after && greenness(after) > greenness(before) + 2, { before: before.mean, after: after && after.mean });
+  await c.shot(`copy-${name}`);
+  const pb = await board(c);
+  const right = typeof want === 'function' ? want(pb.text || '') : pb.text === want;
+  c.ok(`${name}_pasteboard_has_exactly_it`, right && pb.changes > changes0, { read: pb.text, want: typeof want === 'function' ? String(want) : want });
+  console.error(`flowcheck: ${name}: the pasteboard read ${JSON.stringify(pb.text)}`);
+  const back = await c.wait({ re: `^Copy ${esc}` }, 2500);
+  c.ok(`${name}_copy_again_after_1_5_s`, back.ok, back);
+  return pb.text;
+}
+
+flow('copy-code-block', COPY_SRC,
+  'a reply\'s code block ("! sh launch-sq.sh"): its Copy drawn at its end, the word on hover; a press copies exactly the block, Copied with its check in green, Copy again after 1.5 s',
+  async (c) => {
+    const { t, doc } = await deployReply(c);
+    const b = copyNodes(t, /^Copy ! sh launch-sq\.sh$/).filter((n) => n.vy >= doc.vy - 2).sort((x, y) => y.vy - x.vy)[0];
+    c.ok('block_copy_drawn', !!b, copyNodes(t, /./).map((n) => n.l));
+    if (!b) return;
+    c.ok('copy_at_the_block_end', b.vx + b.vw > doc.vx + doc.vw - 40, { button: [b.vx, b.vw], text: [doc.vx, doc.vw] });
+    await c.call({ op: 'move', x: b.vx - 120, y: mid(b).y, until: null });
+    await c.pump(150);
+    const b2 = copyNodes(await c.tree(), /^Copy ! sh launch-sq\.sh$/).sort((x, y) => Math.abs(x.vy - b.vy) - Math.abs(y.vy - b.vy))[0];
+    c.ok('word_on_hover', !!b2 && b2.vw > b.vw + 15, { rest: b.vw, hover: b2 && b2.vw });
+    await pressCopy(c, b2 || b, '! sh launch-sq.sh', 'block');
+  });
+
+flow('copy-code-in-a-sentence', COPY_SRC,
+  'code in a reply\'s sentence ("git checkout 423426c6"): nothing at rest; on hover a Copy floats past its end; a press copies exactly the code, Copied with its check',
+  async (c) => {
+    const { t, doc } = await deployReply(c);
+    c.ok('nothing_at_rest', copyNodes(t, /git checkout/).length === 0, copyNodes(t, /git checkout/).map((n) => n.l));
+    // The code starts its line: the pointer down the text's left side until the Copy floats past it.
+    let found = null;
+    // (Each move waits up to 400 ms for it: a long chat's window takes longer to read than a short one's.) Where the
+    // reply is read again every few steps, in case the chat moved it.
+    const docNow = async () => (await c.tree()).nodes.filter((n) => n.s && n.c === 'LinkText' && /rolls it back/.test(n.t || '')).sort((a, b) => b.vy - a.vy)[0] || doc;
+    let d = doc;
+    for (let k = 0; k < 60 && !found; k++) {
+      if (k % 6 === 0) { const d2 = await docNow(); if (d2.vy !== d.vy) console.error(`flowcheck: the reply moved from ${d.vy} to ${d2.vy}`); d = d2; }
+      const y = d.vy + 2 + (k * 5) % Math.max(10, d.vh - 4);
+      const r = await c.call({ op: 'move', x: d.vx + 30, y, until: { re: '^Copy git checkout 423426c6$' }, timeout: 400 });
+      if (r.ok) found = y;
+    }
+    c.ok('copy_floats_on_hover', found != null);
+    if (found == null) return;
+    const f = copyNodes(await c.tree(), /^Copy git checkout 423426c6$/)[0];
+    c.ok('past_the_code', !!f && f.vx > d.vx + 60 && Math.abs(mid(f).y - found) < 14, f && { x: f.vx, y: f.vy, at: found });
+    if (f) await pressCopy(c, f, 'git checkout 423426c6', 'inline');
+  });
+
+flow('copy-call-command', COPY_SRC,
+  'a waiting call\'s command on the Desk: its Copy beside the command; a press copies exactly the command (the hub\'s), and the card stays as it was',
+  async (c) => {
+    // A call to run a command, asked now as an agent asks one (`ravenry approve`), never answered (it goes with the flow).
+    const CMD = 'cd site && npm run deploy -- --tag "square clips"';
+    const B = c.B;
+    const bin = path.join(c.T, 'flow-asks');
+    fs.mkdirSync(bin, { recursive: true });
+    try { fs.symlinkSync(B.RD, path.join(bin, 'ravenry')); } catch { /* there */ }
+    const cwd = path.join(B.hub.root, 'reel-maker');
+    const k = spawn(path.join(bin, 'ravenry'), ['approve', CMD, '--why', 'Deploy the square clips', '--socket', B.sock], { cwd: fs.existsSync(cwd) ? cwd : B.hub.root, env: B.env, stdio: 'ignore' });
+    c.kids.push(k);
+    setTimeout(() => { try { k.kill('SIGKILL'); } catch { /* gone */ } }, 600000).unref();
+    let cp = null;
+    for (let i = 0; i < 100 && !cp; i++) { cp = ((await B.hub.state()).checkpoints || []).find((x) => x.state === 'open' && x.command === CMD); if (!cp) await c.sleep(100); }
+    if (!cp) throw new CheckError('the call to run a command never reached the hub');
+    c.calls.push(cp.id);
+    await c.pump(800);
+    const cmds = [CMD];
+    let t = await c.tree();
+    let b = null;
+    // Down the Desk's column until a command's Copy is in sight.
+    for (let i = 0; i < 20 && !b; i++) {
+      b = copyNodes(t, /^Copy /).find((n) => cmds.some((s) => (n.l || '') === `Copy ${s.slice(0, 80)}`));
+      if (!b) { await c.scroll(700, 500, 6); await c.pump(150); t = await c.tree(); }
+    }
+    c.ok('command_copy_drawn', !!b, copyNodes(t, /./).map((n) => n.l));
+    if (!b) return;
+    const want = cmds.find((s) => b.l === `Copy ${s.slice(0, 80)}`);
+    await pressCopy(c, b, want, 'command');
+    const st2 = await c.B.hub.state();
+    c.ok('the_call_still_waits', (st2.checkpoints || []).some((x) => x.state === 'open' && x.command === want));
+  });
+
+flow('copy-command-output', COPY_SRC,
+  '"! sh launch-fp.sh" run in a chat: its output box\'s Copy; a press copies every line it gave (the folded ones too), Copied with its check',
+  async (c) => {
+    await chatBox(c, 'reel-maker');
+    await c.type('! sh launch-fp.sh');
+    await c.key('Return', [], { text: '! sh launch-fp.sh' }, 3000);
+    const r = await c.wait({ re: '^Copy ◇  Build' }, 15000);
+    c.ok('output_copy_drawn', r.ok, r);
+    await c.pump(500);
+    const b = copyNodes(await c.tree(), /^Copy ◇ {2}Build/).sort((x, y) => y.vy - x.vy)[0];
+    if (!b) return;
+    // Every line of the build's log (desk-fixture.mjs BANG_FP), the eight shown and those folded under Show all.
+    await pressCopy(c, b, (x) => x.startsWith('\u25C7  Build') && x.includes('\u2713 built in 1.42s') && x.trimEnd().endsWith('\u2514  Done in 3.1s') && x.split('\n').length >= 12, 'output');
+  });
+
+flow('copy-selected-words', COPY_SRC,
+  'words of a reply selected by a drag: the drag copies nothing and no Copy says Copied; Cmd+C copies them; a drag over the code block selects its text and Cmd+C copies it as written',
+  async (c) => {
+    let { t, doc } = await deployReply(c);
+    // The reply's top in sight (the chat at its foot may hide it): the wheel up over it, a little at a time.
+    for (let i = 0; i < 12 && doc.y < doc.vy - 1; i++) {
+      await c.scroll(mid(doc).x, mid(doc).y, -2);
+      await c.pump(150);
+      t = await c.tree();
+      doc = t.nodes.filter((n) => n.s && n.c === 'LinkText' && /rolls it back/.test(n.t || '')).sort((a, b) => b.vy - a.vy)[0] || doc;
+    }
+    // Where it is now (the chat moves a reply a little after it lands): read until two reads agree.
+    for (let i = 0, last = ''; i < 20; i++) {
+      await c.pump(300);
+      t = await c.tree();
+      doc = t.nodes.filter((n) => n.s && n.c === 'LinkText' && /rolls it back/.test(n.t || '')).sort((a, b) => b.vy - a.vy)[0] || doc;
+      const at = `${doc.y},${doc.vy}`;
+      if (at === last && doc.y >= doc.vy - 1) break;
+      last = at;
+      if (doc.y < doc.vy - 1) await c.scroll(mid(doc).x, mid(doc).y, -2);
+    }
+    const pb0 = await board(c);
+    // The reply's first line, from its start across "The fixes are committed".
+    const y = doc.y + 9;
+    const d = await c.call({ op: 'drag', x: doc.vx + 1, y, x2: doc.vx + 190, y2: y, steps: 10 });
+    await c.pump(200);
+    const pb1 = await board(c);
+    c.ok('a_drag_copies_nothing', d.ok !== false && pb1.changes === pb0.changes, { before: pb0.changes, after: pb1.changes });
+    c.ok('no_copy_says_copied', copyNodes(await c.tree(), /^Copied /).length === 0);
+    const k = await c.key('c', ['cmd']);
+    await c.pump(150);
+    const pb2 = await board(c);
+    c.ok('cmd_c_copies_the_words', /^The fixes are commit/.test(pb2.text || '') && pb2.changes > pb1.changes, { read: pb2.text, key: k });
+    console.error(`flowcheck: selected words: the pasteboard read ${JSON.stringify(pb2.text)}`);
+    // Over the code block's text (its Copy at its end, the text from its left): selected, then Cmd+C.
+    t = await c.tree();
+    doc = t.nodes.filter((n) => n.s && n.c === 'LinkText' && /rolls it back/.test(n.t || '')).sort((a, b) => b.vy - a.vy)[0] || doc;
+    const b = copyNodes(t, /^Copy ! sh launch-sq\.sh$/).filter((n) => n.vy >= doc.vy - 2 && n.vy <= doc.vy + doc.vh).sort((x, z) => x.vy - z.vy)[0];
+    if (!b) console.error(`flowcheck: no block Copy in the reply at ${doc.vy}+${doc.vh}: ${JSON.stringify(copyNodes(t, /./).map((n) => [n.l, n.vy]))}`);
+    if (!b) { c.ok('block_on_screen', false); return; }
+    const by = mid(b).y;
+    await c.call({ op: 'drag', x: doc.vx + 13, y: by, x2: doc.vx + 13 + 160, y2: by, steps: 10 });
+    await c.pump(200);
+    await c.key('c', ['cmd']);
+    await c.pump(150);
+    const pb3 = await board(c);
+    // As written: its own line breaks (a drag past its end takes the line's end too, as anywhere on a Mac), never the
+    // line separators that keep it one block.
+    c.ok('cmd_c_copies_code_as_written', (pb3.text || '').replace(/\n$/, '') === '! sh launch-sq.sh' && !/[\u2028\u2009]/.test(pb3.text || ''), { read: pb3.text });
+    console.error(`flowcheck: selected code: the pasteboard read ${JSON.stringify(pb3.text)}`);
+  });

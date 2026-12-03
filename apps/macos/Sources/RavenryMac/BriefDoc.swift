@@ -212,6 +212,8 @@ struct BriefDoc {
                 var a = base
                 a[.font] = NSFont.monospacedSystemFont(ofSize: font.pointSize - 2, weight: .regular)
                 a[.backgroundColor] = Design.color(codeFill)
+                // A Copy floats past it on hover (CodeCopy.swift), copying the code alone.
+                a[CodeCopy.key] = c
                 words("\u{2009}" + c + "\u{2009}", a)
             } else if let b = g(2) {
                 var a = base
@@ -393,7 +395,11 @@ struct BriefDoc {
                 // aside), as the phone's and a command's output wrap (2026-12-03: "is it normal the width is compressed?").
                 p.lineBreakMode = .byWordWrapping
                 let f = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
-                out.append(NSAttributedString(string: code.joined(separator: "\u{2028}") + "\n", attributes: attrs(f, "tx", p)))
+                // Its Copy (CodeCopy.swift) copies its lines as written.
+                var ca = attrs(f, "tx", p)
+                ca[CodeCopy.key] = code.joined(separator: "\n")
+                ca[CodeCopy.blockKey] = true
+                out.append(NSAttributedString(string: code.joined(separator: "\u{2028}") + "\n", attributes: ca))
                 bumpLast(out, by: BriefDoc.gap)
                 continue
             }

@@ -444,6 +444,7 @@ final class DocView: Flipped, NSTextViewDelegate {
         boxes = d.docBoxes
         headings = r.text.length == 0 ? [] : r.headings
         text.textStorage?.setAttributedString(r.text)
+        text.codeChanged()
         let secs = sections
         for (k, c) in chevrons where !secs.contains(where: { $0.section == k }) { c.removeFromSuperview(); chevrons[k] = nil }
         for h in secs {

@@ -35,6 +35,9 @@
 //   {op:"keywin"}                            the window made key inside the app (never the app made active)
 //   {op:"pasteboard", files?, text?}         what the app's pasteboard holds now (files: their paths), as a copy in
 //                                            Finder puts them there; then Cmd+V pastes them as his does
+//   {op:"pasteboard", read:true}            the words on the app's pasteboard now (its string), nothing changed
+//   {op:"move", x, y, until?, timeout?}      the pointer moved to (x, y): a mouse-moved event, as the pointer's own
+//   {op:"drag", x, y, x2, y2, steps?, until?} a press at (x, y) dragged to (x2, y2) and released there
 //
 // The app's general pasteboard is the check's own (a pasteboard of a unique name, +generalPasteboard answering it),
 // never the person's clipboard: what a flow copies or pastes never touches his.
@@ -108,6 +111,8 @@ static NSPopover *lastPopover;
 - (NSModalResponse)flow_runModal { [alerts addObject:@{ @"title": @"(file panel)", @"text": self.message ?: @"", @"buttons": @[] }]; return NSModalResponseCancel; }
 - (void)flow_beginSheetModalForWindow:(NSWindow *)w completionHandler:(void (^)(NSModalResponse))h { [alerts addObject:@{ @"title": @"(file panel)", @"text": self.message ?: @"", @"buttons": @[] }]; if (h) h(NSModalResponseCancel); }
 @end
+// The tracking areas the pointer is in (the move op's), told of its leaving when it moves out of them.
+static NSHashTable *pointerAreas;
 // The app's general pasteboard: the check's own, made at its first use and released when the app ends.
 static NSPasteboard *flowBoard;
 @interface NSPasteboard (FlowDriver)
@@ -550,6 +555,73 @@ static NSDictionary *run(NSDictionary *req) {
         }
         return r;
     }
+    if ([op isEqualToString:@"move"] || [op isEqualToString:@"drag"]) {
+        CGFloat H = w.contentView.superview ? w.contentView.superview.frame.size.height : w.frame.size.height;
+        NSPoint p = NSMakePoint([req[@"x"] doubleValue], H - [req[@"y"] doubleValue]);
+        double t0 = now();
+        if ([op isEqualToString:@"move"]) {
+            // The pointer's tracking areas told as the window server tells them when the pointer moves (it moves no
+            // pointer off every screen): each area it left its exit, each it came into its entry, each under it that
+            // follows moves its move, in the window's views as drawn.
+            double ts = [NSProcessInfo processInfo].systemUptime;
+            NSEvent *mv = [NSEvent mouseEventWithType:NSEventTypeMouseMoved location:p modifierFlags:0 timestamp:ts windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:0 pressure:0];
+            NSEvent *in = [NSEvent enterExitEventWithType:NSEventTypeMouseEntered location:p modifierFlags:0 timestamp:ts windowNumber:w.windowNumber context:nil eventNumber:0 trackingNumber:0 userData:NULL];
+            NSEvent *out = [NSEvent enterExitEventWithType:NSEventTypeMouseExited location:p modifierFlags:0 timestamp:ts windowNumber:w.windowNumber context:nil eventNumber:0 trackingNumber:0 userData:NULL];
+            NSHashTable *now = [NSHashTable weakObjectsHashTable];
+            NSMutableArray *order = [NSMutableArray array];
+            NSView *root = w.contentView.superview ?: w.contentView;
+            __block void (^collect)(NSView *) = nil;
+            void (^body)(NSView *) = ^(NSView *v) {
+                if (v.isHiddenOrHasHiddenAncestor) return;
+                NSPoint lp = [v convertPoint:p fromView:nil];
+                for (NSTrackingArea *a in v.trackingAreas) {
+                    NSRect r = (a.options & NSTrackingInVisibleRect) ? v.visibleRect : a.rect;
+                    if (NSPointInRect(lp, r) && ![now containsObject:a]) { [now addObject:a]; [order addObject:a]; }
+                }
+                for (NSView *k in v.subviews) collect(k);
+            };
+            collect = body;
+            collect(root);
+            collect = nil;
+            for (NSTrackingArea *a in pointerAreas.allObjects) {
+                if ([now containsObject:a] || !(a.options & NSTrackingMouseEnteredAndExited)) continue;
+                id o = a.owner;
+                if ([o respondsToSelector:@selector(mouseExited:)]) [o mouseExited:out];
+            }
+            for (NSTrackingArea *a in order) {
+                id o = a.owner;
+                if (![pointerAreas containsObject:a] && (a.options & NSTrackingMouseEnteredAndExited) && [o respondsToSelector:@selector(mouseEntered:)]) [o mouseEntered:in];
+                if ((a.options & NSTrackingMouseMoved) && [o respondsToSelector:@selector(mouseMoved:)]) [o mouseMoved:mv];
+            }
+            pointerAreas = now;
+            NSMutableArray *owners = [NSMutableArray array];
+            for (NSTrackingArea *a in order) [owners addObject:NSStringFromClass([a.owner class]) ?: @"?"];
+            NSMutableDictionary *r = [timedUntil(req, w, t0) mutableCopy];
+            r[@"areas"] = owners;
+            return r;
+        } else {
+            NSPoint q = NSMakePoint([req[@"x2"] doubleValue], H - [req[@"y2"] doubleValue]);
+            NSInteger steps = req[@"steps"] ? [req[@"steps"] integerValue] : 8;
+            // Words dragged over in a window that is not key: their text view takes the keyboard first, as a press
+            // in the key window gives it (so Cmd+C after it reaches the words he selected).
+            NSView *root0 = w.contentView.superview ?: w.contentView;
+            NSView *hit0 = [root0 hitTest:[root0.superview ?: root0 convertPoint:p fromView:nil]];
+            for (NSView *x = hit0; x; x = x.superview) {
+                if ([x isKindOfClass:[NSTextView class]] && ((NSTextView *)x).isSelectable && !((NSTextView *)x).isFieldEditor) {
+                    if (w.firstResponder != x) [w makeFirstResponder:x];
+                    break;
+                }
+            }
+            double ts = [NSProcessInfo processInfo].systemUptime;
+            [NSApp postEvent:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:p modifierFlags:0 timestamp:ts windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1] atStart:NO];
+            for (NSInteger k = 1; k <= steps; k++) {
+                NSPoint m = NSMakePoint(p.x + (q.x - p.x) * k / steps, p.y + (q.y - p.y) * k / steps);
+                [NSApp postEvent:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged location:m modifierFlags:0 timestamp:ts + 0.02 * k windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1] atStart:NO];
+            }
+            [NSApp postEvent:[NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:q modifierFlags:0 timestamp:ts + 0.02 * (steps + 1) windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:1 pressure:0] atStart:NO];
+        }
+        return timedUntil(req, w, t0);
+    }
     if ([op isEqualToString:@"key"]) {
         NSEventModifierFlags f = modsOf(req[@"mods"]);
         double t0 = now();
@@ -681,6 +753,11 @@ static NSDictionary *run(NSDictionary *req) {
         NSArray *a = [alerts copy];
         if ([req[@"clear"] boolValue]) [alerts removeAllObjects];
         return @{ @"ok": @YES, @"alerts": a };
+    }
+    if ([op isEqualToString:@"pasteboard"] && [req[@"read"] boolValue]) {
+        NSPasteboard *pb = [NSPasteboard generalPasteboard];
+        NSString *str = [pb stringForType:NSPasteboardTypeString];
+        return @{ @"ok": @YES, @"own": @(pb == flowBoard), @"text": str ?: [NSNull null], @"changes": @(pb.changeCount), @"types": pb.types ?: @[] };
     }
     if ([op isEqualToString:@"pasteboard"]) {
         NSPasteboard *pb = [NSPasteboard generalPasteboard];

@@ -200,6 +200,7 @@ final class BriefPage: Box, NSTextViewDelegate, BackLinked {
         let s = d.page(body, entries: entries)
         doc = d
         text.textStorage?.setAttributedString(s)
+        (text as? LinkText)?.codeChanged()
         text.sizeToFit()
         let len = text.string.utf16.count
         let kept = sel.map { $0.rangeValue }.filter { NSMaxRange($0) <= len }
@@ -401,6 +402,39 @@ final class LinkText: NSTextView {
     override func resetCursorRects() {
         if isEditable { super.resetCursorRects(); return }
         textCursor(visibleRect, links: linkRects().filter { $0.intersects(visibleRect) })
+    }
+    /// Copy on its code (CodeCopy.swift): a block's Copy at its top right, one past code in a sentence on hover.
+    private(set) lazy var code = CodeCopyLayer(self)
+    /// New text or a new width: its code's Copy buttons placed again (DocView calls it once its text is set).
+    func codeChanged() { code.update() }
+    override func setFrameSize(_ s: NSSize) {
+        super.setFrameSize(s)
+        code.update()
+    }
+    private var pointerArea: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let a = pointerArea { removeTrackingArea(a) }
+        let a = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(a)
+        pointerArea = a
+    }
+    override func mouseMoved(with e: NSEvent) {
+        super.mouseMoved(with: e)
+        code.pointer(at: convert(e.locationInWindow, from: nil))
+    }
+    override func mouseExited(with e: NSEvent) {
+        super.mouseExited(with: e)
+        if e.trackingArea === pointerArea || e.trackingArea == nil { code.pointerLeft() }
+    }
+    /// Words selected copy as the person reads them (Cmd+C, the menu's Copy): a code block's lines with their own line
+    /// breaks, never the line separators that keep it one block, and code in a sentence without its thin padding.
+    override func copy(_ sender: Any?) {
+        super.copy(sender)
+        let pb = NSPasteboard.general
+        if let s = pb.string(forType: .string), s.contains("\u{2028}") || s.contains("\u{2009}") {
+            pb.setString(s.replacingOccurrences(of: "\u{2028}", with: "\n").replacingOccurrences(of: "\u{2009}", with: ""), forType: .string)
+        }
     }
     /// A link opens with the press that brings the window forward, as a row does.
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }

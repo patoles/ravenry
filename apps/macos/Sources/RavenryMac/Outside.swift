@@ -51,9 +51,13 @@ enum Outside {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }
 
-    /// Text to the clipboard (off every screen: recorded, the clipboard untouched).
+    /// Text to the clipboard (off every screen: recorded, the clipboard untouched, unless the general pasteboard is not
+    /// the person's: a check's own, as the flow check gives the app, where it is written as on his Mac).
     static func copy(_ text: String) {
-        if record != nil { record?.append("copy \(text)"); return }
+        if record != nil {
+            record?.append("copy \(text)")
+            if NSPasteboard.general.name == .general { return }
+        }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
     }
