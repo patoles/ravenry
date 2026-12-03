@@ -63,11 +63,40 @@ Every failure says which, as `FAIL app <flow>` or `FAIL check <flow>`:
   its code failed. Such a failure proves nothing about the app; the check is
   what to fix.
 
+The failure's picture (`FAIL-<flow>.png`) is taken as the flow left the
+app; a check failure also keeps the whole tree it searched
+(`FAIL-<flow>.tree.json`) and the hub's open calls then
+(`FAIL-<flow>.calls.json`).
+
+His window, the key one. Off every screen the app is never made the active
+app (that would take the keyboard from the person's own screen), and AppKit
+gives an app that is not active no key window: a click on a text box then
+only asks for the window to come forward, and a menu bar key's action finds
+no responder. The person works in the key window of the app in front, so for
+a window that is not key the library does what AppKit does for the key one,
+and says so in its answer: a clicked text box takes the keyboard
+(`keyedByCheck`), and a Command or Control key no view takes runs the menu
+bar's item for it through the window's responders, asked first whether it
+may (`menuByCheck`). Keys are made as the keyboard makes them: Shift shapes
+the characters and the characters ignoring modifiers alike (Shift+Cmd+P is
+"P" in both). A Command key that reaches no item and no view in a window
+that is not key is the check's failure. Before these, the palette (Shift+Cmd+P)
+and every chat box "kept no keyboard" failed as the app's: they were the
+check's.
+
 Each flow makes the state it needs: the calls it reads or answers are asked
 by the flow itself (`ravenry ask`, `ravenry pick` from a project's folder, so
 none is one an earlier flow saw, folded or answered), a Back to you card is
 made by its session answering a line typed into it, and every flow starts on
-the Desk's home with the column at its top. `flowcheck.mjs --shuffle SEED`
+the Desk's home with the column at its top (Esc, the Desk row, and the
+page's "‹ Desk" link when something an earlier flow opened is still over the
+Desk; a flow that cannot get there fails as the check's). The calls a flow
+asked are withdrawn when it ends (`ravenry checkpoint ID --cancel`). On the
+phone each flow starts on the Desk too (its tab, or the page opened afresh
+when an earlier flow's Back left the app), and a flow that opens a session's
+chat waits for its card (a line an earlier flow sent keeps the session
+working, off the Desk, until its turn ends) and empties its box (a refused
+message an earlier flow left there stays, as settled). `flowcheck.mjs --shuffle SEED`
 runs the flows in a shuffled order to prove it.
 
 ## The time budgets and where each comes from

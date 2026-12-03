@@ -384,8 +384,14 @@ static NSDictionary *keyInfo(NSString *k) {
 static NSEvent *keyEvent(NSWindow *w, NSEventType type, NSString *k, NSEventModifierFlags f) {
     NSDictionary *i = keyInfo(k);
     NSString *c = i[@"c"];
+    // As the keyboard gives them: Shift shapes both the characters and the characters ignoring modifiers (Shift+Cmd+P
+    // is "P" in both, Shift+Cmd+[ is "{"); the other modifiers leave the second one alone.
+    if ((f & NSEventModifierFlagShift) && c.length == 1 && [c characterAtIndex:0] < 128) {
+        NSDictionary *sh = @{ @"[": @"{", @"]": @"}", @"-": @"_", @"=": @"+", @";": @":", @"'": @"\"", @",": @"<", @".": @">", @"/": @"?", @"`": @"~", @"\\": @"|",
+                              @"1": @"!", @"2": @"@", @"3": @"#", @"4": @"$", @"5": @"%", @"6": @"^", @"7": @"&", @"8": @"*", @"9": @"(", @"0": @")" };
+        c = sh[c] ?: c.uppercaseString;
+    }
     NSString *ign = c;
-    if ((f & NSEventModifierFlagShift) && c.length == 1 && [c characterAtIndex:0] < 128) c = c.uppercaseString;
     return [NSEvent keyEventWithType:type location:NSZeroPoint modifierFlags:f timestamp:[NSProcessInfo processInfo].systemUptime windowNumber:w.windowNumber
                              context:nil characters:c charactersIgnoringModifiers:ign isARepeat:NO keyCode:(unsigned short)[i[@"code"] intValue]];
 }
@@ -418,6 +424,53 @@ static CGImageRef windowImage(NSWindow *w) {
     return CGImageRetain(rep.CGImage);
 }
 
+// ------------------------------------------------------------ his window, the key one
+// Off every screen the app is never made the active app (that would take the keyboard from the person's own screen),
+// and AppKit gives an app that is not active no key window: a click on a text box then only asks for the window to
+// come forward (the box never takes the keyboard), and a menu bar key's action, sent to the key window's responders,
+// finds none. The person works in the key window of the app in front; for a window that is not key these two do
+// what AppKit does for the key one, and the answer says so (`keyedByCheck`, `menuByCheck`).
+
+/** The menu item whose key equivalent is this key (hidden items that take theirs when hidden too). */
+static NSMenuItem *menuItemFor(NSMenu *m, NSString *chars, NSEventModifierFlags f) {
+    NSEventModifierFlags all = NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl;
+    NSEventModifierFlags want = f & all;
+    for (NSMenuItem *i in m.itemArray) {
+        if (i.submenu) { NSMenuItem *x = menuItemFor(i.submenu, chars, f); if (x) return x; continue; }
+        if (i.isHidden && !i.allowsKeyEquivalentWhenHidden) continue;
+        NSString *ke = i.keyEquivalent;
+        if (!ke.length || !i.action) continue;
+        NSEventModifierFlags mask = i.keyEquivalentModifierMask & all;
+        unichar k0 = [ke characterAtIndex:0];
+        // A capital letter as the key equivalent carries Shift (AppKit's rule).
+        if (ke.length == 1 && k0 < 128 && isupper(k0)) mask |= NSEventModifierFlagShift;
+        BOOL same = [ke isEqualToString:chars] || (ke.length == 1 && k0 < 128 && isalpha(k0) && [ke.lowercaseString isEqualToString:chars.lowercaseString]);
+        if (same && mask == want) return i;
+    }
+    return nil;
+}
+
+/** Who takes the item's action as for the key window: its target, else the window's responder chain, the window's
+ * delegate, the app and its delegate. */
+static id menuTarget(NSMenuItem *i, NSWindow *w) {
+    SEL a = i.action;
+    if (i.target) return [i.target respondsToSelector:a] ? i.target : nil;
+    for (NSResponder *r = w.firstResponder; r; r = r.nextResponder) if ([r respondsToSelector:a]) return r;
+    if (w.delegate && [(id)w.delegate respondsToSelector:a]) return w.delegate;
+    if ([NSApp respondsToSelector:a]) return NSApp;
+    if (NSApp.delegate && [(id)NSApp.delegate respondsToSelector:a]) return NSApp.delegate;
+    return nil;
+}
+
+/** The editable text box at a view (itself or the box it sits in), or nil. */
+static NSView *textBoxAt(NSView *v) {
+    for (NSView *x = v; x; x = x.superview) {
+        if ([x isKindOfClass:[NSTextField class]] && ((NSTextField *)x).isEditable) return x;
+        if ([x isKindOfClass:[NSTextView class]] && ((NSTextView *)x).isEditable && !((NSTextView *)x).isFieldEditor) return x;
+    }
+    return nil;
+}
+
 static NSDictionary *run(NSDictionary *req) {
     NSString *op = req[@"op"];
     if ([op isEqualToString:@"ping"]) return @{ @"ok": @YES, @"pid": @(getpid()), @"windows": @(NSApp.windows.count) };
@@ -446,6 +499,9 @@ static NSDictionary *run(NSDictionary *req) {
         NSEventModifierFlags f = modsOf(req[@"mods"]);
         NSInteger clicks = req[@"clicks"] ? [req[@"clicks"] integerValue] : 1;
         BOOL right = [req[@"right"] boolValue];
+        NSView *root0 = w.contentView.superview ?: w.contentView;
+        NSView *hit0 = [root0 hitTest:[root0.superview ?: root0 convertPoint:p fromView:nil]];
+        NSView *box = right ? nil : textBoxAt(hit0);
         double t0 = now();
         for (NSInteger k = 1; k <= clicks; k++) {
             NSEvent *down = [NSEvent mouseEventWithType:right ? NSEventTypeRightMouseDown : NSEventTypeLeftMouseDown location:p modifierFlags:f timestamp:[NSProcessInfo processInfo].systemUptime
@@ -461,6 +517,19 @@ static NSDictionary *run(NSDictionary *req) {
         NSView *root = w.contentView.superview ?: w.contentView;
         NSView *hit = [root hitTest:[root.superview ?: root convertPoint:p fromView:nil]];
         if (hit) r[@"hit"] = shortClass(hit);
+        // What the click landed on (the view at its point as it was pressed).
+        if (hit0) {
+            r[@"hitBefore"] = shortClass(hit0);
+            // Named by the nearest of it and its holders that has a name (a button's icon inside the button).
+            NSInteger up = 0;
+            for (NSView *x = hit0; x && up < 4; x = x.superview, up++) if (x.accessibilityLabel.length) { r[@"hitBeforeLabel"] = x.accessibilityLabel; break; }
+        }
+        // A text box clicked in a window that is not key: it takes the keyboard, as a click gives it in the key window.
+        if (box && !w.isKeyWindow) {
+            id fr = w.firstResponder;
+            BOOL has = fr == box || ([fr isKindOfClass:[NSTextView class]] && ((NSTextView *)fr).delegate == (id)box);
+            if (!has) { [w makeFirstResponder:box]; pump(0.03, nil); r[@"keyedByCheck"] = @YES; }
+        }
         return r;
     }
     if ([op isEqualToString:@"key"]) {
@@ -471,9 +540,18 @@ static NSDictionary *run(NSDictionary *req) {
         // for the app in front (off every screen the app is never in front, and AppKit gives an app not in front no
         // menu key equivalents); a key nobody takes goes on to the view with the keyboard.
         BOOL taken = NO;
+        NSString *byMenu = nil;
         if (f & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) {
             taken = [w performKeyEquivalent:down];
             if (!taken) { [NSApp.mainMenu update]; taken = [NSApp.mainMenu performKeyEquivalent:down]; }
+            // Not taken in a window that is not key: the menu bar's item for this key, checked and run as for the key
+            // window (its responder chain asked whether it may, then sent the action).
+            if (!taken && !w.isKeyWindow) {
+                NSMenuItem *i = menuItemFor(NSApp.mainMenu, down.charactersIgnoringModifiers, f);
+                id to = i ? menuTarget(i, w) : nil;
+                BOOL may = to && (![to respondsToSelector:@selector(validateMenuItem:)] || [to validateMenuItem:i]);
+                if (may) { taken = [NSApp sendAction:i.action to:to from:i]; if (taken) byMenu = i.title; }
+            }
         }
         if (!taken) {
             [NSApp postEvent:down atStart:NO];
@@ -481,6 +559,9 @@ static NSDictionary *run(NSDictionary *req) {
         }
         NSMutableDictionary *r = [timedUntil(req, w, t0) mutableCopy];
         r[@"equivalent"] = @(taken);
+        // Whether his window was the key one: a key the app missed in a window that was not key is the check's failure.
+        r[@"keyWindow"] = @(w.isKeyWindow);
+        if (byMenu) r[@"menuByCheck"] = byMenu;
         return r;
     }
     if ([op isEqualToString:@"type"]) {
@@ -582,11 +663,23 @@ static NSDictionary *run(NSDictionary *req) {
         pump(0.05, nil);
         return @{ @"ok": @(NSApp.keyWindow == w), @"key": @(w.isKeyWindow), @"appKey": @(NSApp.keyWindow.windowNumber) };
     }
+    if ([op isEqualToString:@"count"]) {
+        // How many views say what a condition looks for, counted as {count:} counts them (the number a press then waits for).
+        NSString *re = req[@"re"];
+        NSRegularExpression *rx = [NSRegularExpression regularExpressionWithPattern:re options:0 error:nil];
+        NodeTest test = ^BOOL(NSView *v, NSString *t) { return rx && [rx firstMatchInString:t options:0 range:NSMakeRange(0, t.length)] != nil; };
+        NSView *root = w.contentView.superview ?: w.contentView;
+        NSInteger n = 0;
+        anywhere = [req[@"anywhere"] boolValue];
+        anyNode(root, w, NULL, test, &n);
+        anywhere = NO;
+        return @{ @"ok": @YES, @"n": @(n) };
+    }
     if ([op isEqualToString:@"wait"]) { double t0 = now(); return timedUntil(req, w, t0); }
     if ([op isEqualToString:@"pump"]) { pump([req[@"ms"] doubleValue] / 1000, nil); [w displayIfNeeded]; return @{ @"ok": @YES }; }
     if ([op isEqualToString:@"focus"]) {
         id fr = w.firstResponder;
-        if (![fr isKindOfClass:[NSTextView class]]) return @{ @"ok": @YES, @"responder": fr ? NSStringFromClass([fr class]) : @"" };
+        if (![fr isKindOfClass:[NSTextView class]]) return @{ @"ok": @YES, @"responder": fr ? NSStringFromClass([fr class]) : @"", @"keyWindow": @(w.isKeyWindow) };
         NSTextView *tv = fr;
         NSRange s = tv.selectedRange, m = tv.markedRange;
         NSView *field = [tv.delegate isKindOfClass:[NSView class]] ? (NSView *)tv.delegate : tv;

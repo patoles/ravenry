@@ -198,6 +198,19 @@ flow('phone-bang-output-full-width', 'reported 0.1.125 ("the width is compressed
     const box = c.box();
     await box.tap(); await box.type('! sh launch-fp.sh'); await p.keyboard.press('Enter');
     const ok = await p.waitForFunction(() => /Delegating to vite build/.test(document.body.innerText), null, { timeout: 15000 }).then(() => true).catch(() => false);
+    if (!ok) {
+      // Where it stopped: the chat as drawn, and whether the line reached its session and its output its transcript.
+      await p.screenshot({ path: path.join(c.OUT, 'phone-bang-chat.png') }).catch(() => {});
+      const f = JSON.parse(fs.readFileSync(c.B.hub.fake, 'utf8'));
+      const sf = (f.workspaces || []).find((x) => x.title === 'reel-maker')?.surfaces?.[0]?.id;
+      const sent = (f.prompts && f.prompts[sf] && f.prompts[sf].sent) || [];
+      const tr = c.B.hub.transcript('reel-maker');
+      const inTr = fs.existsSync(tr) && /Delegating to vite build/.test(fs.readFileSync(tr, 'utf8'));
+      const typed = await c.box().inputValue().catch(() => null);
+      if (!sent.some((x) => /launch-fp/.test(x))) throw new CheckError(`the line never reached reel-maker's session (box holds ${JSON.stringify(typed)}; sent ${JSON.stringify(sent.slice(-3))})`);
+      // The session that answers is the board's (desk-fixture.mjs deskReact): output it never wrote is the check's.
+      if (!inTr) throw new CheckError(`the board's reel-maker never wrote the output (its last lines sent: ${JSON.stringify(sent.slice(-4))})`);
+    }
     // The box its output is drawn in: the smallest element holding both its first and its last line.
     const w = await p.evaluate(() => {
       // Folded, it shows its first 8 lines: its first and its third.
@@ -215,6 +228,8 @@ flow('phone-more', 'PHONE-022, PHONE-024',
   'More lists Rules, Ship and Pages; back from More lands on the Desk',
   async (c) => {
     const p = c.page;
+    // From the Desk as he opens it (what earlier flows opened is not his way back), More, then Back.
+    await c.freshDesk();
     await p.locator('[data-pnav="more"]').tap();
     await sleep(500);
     const w = await words(p);
@@ -312,7 +327,8 @@ try {
   browser = await pw.chromium.launch({ headless: true, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: path.join(T, 'browser-home'), TMPDIR: os.tmpdir(), LANG: 'en_US.UTF-8' }, ...(process.env.RAVENRY_CHROME ? { executablePath: process.env.RAVENRY_CHROME } : {}) });
   const ctxB = await browser.newContext({ proxy: phoneProxy(standin), viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' });
   const page = await ctxB.newPage();
-  await page.goto(`${PH}/?k=${encodeURIComponent(KEY)}#/desk`);
+  const DESK_URL = `${PH}/?k=${encodeURIComponent(KEY)}#/desk`;
+  await page.goto(DESK_URL);
   await page.waitForSelector('#dk .dk-card', { timeout: 30000 });
   await sleep(1500);
   const kids = [], made = [];
@@ -329,6 +345,8 @@ try {
   };
   const c = {
     page, B, OUT,
+    /** The page opened afresh on the Desk, as he opens it (its history starting there). */
+    async freshDesk() { await page.goto(DESK_URL); await page.waitForSelector('#dk .dk-card', { timeout: 20000 }); await sleep(800); },
     /**
      * That project's session chat open, its box ready: a press on its card's "Read it all in its chat" (or "Open its
      * chat"), or on its fold when the card is folded under the seen rule (one tap opens it and its chat), as he does.
@@ -338,7 +356,9 @@ try {
       await deskTab(page).tap().catch(() => {});
       await sleep(400);
       await page.waitForSelector('#dk .dk-card', { timeout: 20000 });
+      // Its card, waited for: a line an earlier flow sent it keeps it working (off the Desk) until its turn ends.
       const card = page.locator('#dk .dk-card', { hasText: project }).first();
+      await card.waitFor({ timeout: 10000 }).catch(() => {});
       if (!(await card.count())) throw new CheckError(`no card of ${project} on the Desk`);
       await card.scrollIntoViewIfNeeded();
       const link = card.locator(`[data-dk="chat"][data-dk-key*="${project}/"]`).first();
@@ -347,6 +367,9 @@ try {
       const ok = await page.waitForFunction(() => { const c = document.getElementById('dk-chat'); return c && !c.hidden && !!document.querySelector('#dk-ch-foot textarea'); }, null, { timeout: 8000 }).then(() => true).catch(() => false);
       if (!ok) throw new CheckError(`${project}'s chat did not open`);
       await sleep(500);
+      // Its box empty to start: words an earlier flow left in it (a refused message stays there, as settled) are not
+      // this flow's.
+      await page.locator('#dk-ch-foot textarea').first().fill('').catch(() => {});
     },
     /** Back to the Desk from a chat: its head's back, else the bottom bar's Desk. */
     async backToDesk() {
@@ -374,7 +397,10 @@ try {
     process.stderr.write(`flow-web-check: flow ${f.id}\n`);
     try {
       await G.limit((async () => {
-        if (!/^#\/desk/.test(new URL(page.url()).hash)) { await deskTab(page).tap().catch(() => {}); await sleep(500); }
+        // Every flow starts on the Desk: the Desk tab, or the page opened afresh when there is no Desk to tap (an
+        // earlier flow's Back left the app).
+        if (!/^#\/desk/.test(new URL(page.url()).hash)) { await deskTab(page).tap({ timeout: 3000 }).catch(() => {}); await sleep(500); }
+        if (!(await page.locator('#dk .dk-card').count().catch(() => 0))) await c.freshDesk();
         await f.run(c);
       })(), 90000, `flow ${f.id}`);
     } catch (e) { error = String(e && e.message || e).split('\n')[0]; }

@@ -157,8 +157,36 @@ async function callDrawn(ctx, q) {
   const ms = await pollTree(ctx, (t) => !!onDeskNode(t), 10000);
   if (ms == null) throw new AppError(`the call "${q}", open at the hub, was never drawn on the Desk (10 s)`);
 }
-/** How many fold buttons ("Collapse it") the Desk draws, in sight or scrolled away. */
-const folds = (t) => t.nodes.filter((n) => n.h > 0 && (n.l === 'Collapse it' || n.t === 'Collapse it') && t.ancestors(n).some((a) => a.c === 'DeskView')).length;
+/**
+ * The fold button ("Collapse it") of the call asking `q`: in its card, else the nearest one drawn in the column at
+ * most 300 pt above its question (its band's head). Null when none: the check could not find its step.
+ */
+const foldOf = (t, q) => {
+  const qq = qIn(t, q);
+  if (!qq) return null;
+  const isFold = (n) => n.h > 0 && (n.t === 'Collapse it' || n.l === 'Collapse it') && n.x > 270 && n.x < 1440 && !t.ancestors(n).some((a) => a.c === 'PanelView');
+  const mine = inCard(t, cardOf(t, qq)).find(isFold);
+  if (mine) return mine;
+  return t.nodes.filter((n) => isFold(n) && n.y <= qq.y && qq.y - n.y < 300).sort((a, b) => b.y - a.y)[0] || null;
+};
+/**
+ * The fold button of the call asking `q` once it stays put: read until two reads 300 ms apart find it at the same
+ * place (opening a call again opens its panel beside, and the column narrows under it, at the app's pace), 4 s at most.
+ */
+async function settledFold(ctx, q) {
+  let last = null;
+  for (let i = 0; i < 13; i++) {
+    const t = await ctx.tree(true);
+    const f = foldOf(t, q);
+    if (f && last && Math.round(f.vx) === Math.round(last.vx) && Math.round(f.vy) === Math.round(last.vy)) return { t, fold: f };
+    last = f;
+    await ctx.pump(300);
+  }
+  const t = await ctx.tree(true);
+  return { t, fold: foldOf(t, q) };
+}
+/** The question's words in the Desk's column (never the session panel's card of the same call beside it). */
+const qIn = (t, q) => t.nodes.find((n) => n.t === q && n.h > 0 && n.x > 270 && n.x < 900 && !t.ancestors(n).some((a) => a.c === 'PanelView'));
 /** The card a node of the main column sits in (its press, the card's whole box). */
 const cardOf = (t, n) => (n ? t.ancestors(n).find((a) => a.c === 'DeskPress' && a.h > 100 && a.x > 270 && a.x < 400) || null : null);
 /** What a card holds, drawn or scrolled away (not hidden). */
@@ -320,6 +348,17 @@ flow('sidebar-row-lit-follows', 'NAV-012, SESS-006; the selected ring bug of 0.1
 flow('project-page-head', 'NAV-014 (the project page picture)',
   'a project\'s page: its folder, its name and what waits ("N needs you"), Open in terminal, "New work in <name>", Waiting on you with Answer, its brief and Sessions with Chat and Open in terminal',
   async (c) => {
+    // What waits on him there made by the flow itself: reel-maker hands back now, its Back to you card new (an earlier
+    // flow may have typed to its session and left it working).
+    await handBack(c, 'reel-maker', 'Flow: and the opening shot?');
+    // Its turn ends 1.5 s after the line (desk-fixture.mjs deskReact): the card read after that.
+    await c.pump(2500);
+    await c.home();
+    const said = 'The music is on the second track now.';
+    let tb = null;
+    for (let i = 0; i < 2 && !tb; i++) tb = await reveal(c, (tt) => tt.nodes.find((n) => n.h > 0 && n.x > 270 && n.x < 900 && (n.t || '').includes(said)));
+    need(tb, 'reel-maker\'s card with its reply never came');
+    await c.home();
     const r = await pressRow(c, 'reel-maker,', { text: 'reel-maker', in: [90, 0, 300, 45] });
     await c.pump(800);
     const t = await c.tree();
@@ -376,12 +415,11 @@ flow('foot-phone-card', '59a39ec2, NAV-012 (the phone card)',
   async (c) => {
     const t0 = await c.tree();
     const before = { title: title(t0), lit: litRows(t0) };
-    const ph = t0.nodes.find((n) => n.s && n.l === 'Open on your phone');
+    const ph = need(t0.nodes.find((n) => n.s && n.l === 'Open on your phone'), 'no phone button in the foot');
     await c.press(ph);
-    await c.pump(400);
-    const t1 = await c.tree();
-    const card = t1.nodes.filter((n) => n.s && n.vx < 600 && n.vy > 300 && n.vh > 150 && n.vw > 200 && n.c !== 'DeskView' && n.bg && !sideRows(t1).some((r) => r.n.i === n.i) && n.c !== 'NSScrollView');
-    c.ok('card_opens', t1.texts().length > t0.texts().length || card.length > 0, 'nothing new drawn');
+    // The phone card (PhoneCard) drawn in sight over the Desk, waited for up to 2 s.
+    const msCard = await pollTree(c, (tt) => tt.nodes.some((n) => n.s && n.c === 'PhoneCard' && n.vh > 100), 2000);
+    c.ok('card_opens', msCard != null, 'no phone card drawn within 2 s');
     await c.key('Escape');
     await c.pump(400);
     const t2 = await c.tree();
@@ -425,12 +463,12 @@ flow('recommended-mark', 'DESK-031, the recommended mark picture B',
     await callDrawn(c, qa);
     await callDrawn(c, qp);
     // Each line read in its own card (drawn in the column, scrolled to or not).
-    const said = async (q) => { const t0 = need(await bringIntoSight(c, q), `the call "${q}" is not drawn`); const w = inCard(t0, cardOf(t0, t0.one(q))).map((n) => n.t || n.l || ''); need(w.length, `no card round "${q}"`); return w; };
+    const said = async (q) => { const t0 = need(await bringIntoSight(c, q), `the call "${q}" is not drawn`); const w = inCard(t0, cardOf(t0, qIn(t0, q))).map((n) => n.t || n.l || ''); need(w.length, `no card round "${q}"`); return w; };
     const wa = await said(qa);
     c.ok('ask_recommended_words', wa.some((x) => /^Recommended: the notes it hears\. Flow reason: it never guesses/.test(x)), wa.filter((x) => /Recommended/.test(x)));
     const wp = await said(qp);
     c.ok('pick_recommended_words', wp.some((x) => /^Recommended: Diagram\. Flow reason: read at a glance/.test(x)), wp.filter((x) => /Recommended/.test(x)));
-    const t1 = await reveal(c, (tt) => inCard(tt, cardOf(tt, tt.nodes.find((n) => n.t === qp && n.h > 0))).find((n) => n.l === 'Pick B, Diagram'));
+    const t1 = await reveal(c, (tt) => inCard(tt, cardOf(tt, qIn(tt, qp))).find((n) => n.l === 'Pick B, Diagram'));
     const b = t1 && t1.nodes.find((n) => n.s && n.l === 'Pick B, Diagram');
     if (!b) { c.ok('b_on_blue', false, 'no Pick B row under the pick'); return; }
     const px = await c.sample({ vx: b.vx + 6, vy: b.vy + b.vh / 2 - 14, vw: 40, vh: 28 });
@@ -445,7 +483,7 @@ flow('card-answer-in-place', 'NOTIFICATIONS.md (an answered card becomes its ans
     await arrive(c, 'tea-timer', q, ['Once', 'Until stopped']);
     await c.home();
     await callDrawn(c, q);
-    const optOf = (tt) => inCard(tt, cardOf(tt, tt.nodes.find((n) => n.t === q && n.h > 0))).find((n) => n.c === 'DeskKeyRow' && n.t === 'Until stopped');
+    const optOf = (tt) => inCard(tt, cardOf(tt, qIn(tt, q))).find((n) => n.c === 'DeskKeyRow' && n.t === 'Until stopped');
     const t = need(await reveal(c, optOf), `no card for "${q}" with its options`);
     const opt = optOf(t);
     need(opt && opt.s, 'its option is not in sight');
@@ -468,7 +506,7 @@ flow('ask-takes-words', 'DESK-033, ae2483ba (an options-only ask takes words)',
     await c.home();
     await callDrawn(c, q);
     // Its own box: the one inside its card (never another card's).
-    const boxOf = (tt) => inCard(tt, cardOf(tt, tt.nodes.find((n) => n.t === q && n.h > 0))).find((n) => n.c === 'DeskSayField');
+    const boxOf = (tt) => inCard(tt, cardOf(tt, qIn(tt, q))).find((n) => n.c === 'DeskSayField');
     const t = need(await reveal(c, boxOf), `no card for "${q}" with its box`);
     const box = need(boxOf(t), 'its box is not in sight');
     need(box.s, 'its box is not in sight');
@@ -570,16 +608,21 @@ flow('seen-fold-fast', 'reported 0.1.126 ("manually collapsing a card takes abou
     t = await bringIntoSight(c, q);
     if (!t) throw new CheckError('the folded call is not drawn');
     const row = t.one(q);
-    const n0 = folds(await c.tree(true));
+    const n0 = await c.count('^Collapse it$');
     const o = await c.press(row, { re: '^Collapse it$', anywhere: true, count: n0 + 1 }, { timeout: 3000 });
     c.ok('opened_again', o.ok, ms(o));
-    t = await c.tree();
-    // Its own fold button, in its card (another card opened again has one too).
-    const fold = inCard(t, cardOf(t, t.one(q))).find((n) => n.s && (n.l === 'Collapse it' || n.t === 'Collapse it'));
-    if (!fold) { c.ok('fold_button', false, 'no Collapse it on its card'); return; }
+    // Its own fold button, in its card (another card opened again has one too), read from the whole column: its
+    // question may sit under the Trace bar while its band's button is in sight.
+    // Opening it again opens its panel beside, and the column narrows under it: the button is read where it settles.
+    const sf = await settledFold(c, q);
+    t = sf.t;
+    const fold = sf.fold;
+    if (!fold || !fold.s) throw new CheckError(`no "Collapse it" in sight for "${q}" opened again`);
     const f = await c.press(fold, { re: '^Collapse it$', anywhere: true, count: n0 }, { timeout: 5000 });
     c.time('fold by Collapse it', f.ok ? f.ms : null);
-    c.ok('folds_within_100ms', f.ok && ms(f) <= PRESS_MS, ms(f));
+    // A press that landed on something else than its button never asked for the fold: the check's.
+    if (!f.ok && f.hitBeforeLabel !== 'Collapse it') throw new CheckError(`the press on "Collapse it" landed on ${f.hitBefore || 'nothing'} ${f.hitBeforeLabel || ''}`.trim());
+    c.ok('folds_within_100ms', f.ok && ms(f) <= PRESS_MS, { ms: ms(f), landedOn: f.hitBeforeLabel, at: [Math.round(fold.vx), Math.round(fold.vy)] });
   }, { timing: true });
 
 flow('seen-fold-with-a-long-chat-open', 'reported 0.1.126 ("manually collapsing a card takes about 3 seconds"), on his board a long chat beside the Desk; DESK-034',
@@ -602,16 +645,18 @@ flow('seen-fold-with-a-long-chat-open', 'reported 0.1.126 ("manually collapsing 
     // The call opened again from its fold, then folded by its button, the chat still beside.
     t = await bringIntoSight(c, q);
     if (!t) throw new CheckError('the folded call is not drawn');
-    const n0 = folds(await c.tree(true));
+    const n0 = await c.count('^Collapse it$');
     const o = await c.press(t.one(q), { re: '^Collapse it$', anywhere: true, count: n0 + 1 }, { timeout: 4000 });
-    const t2 = await c.tree();
-    const fold = inCard(t2, cardOf(t2, t2.one(q))).find((n) => n.s && (n.l === 'Collapse it' || n.t === 'Collapse it'));
+    const { t: t2, fold } = await settledFold(c, q);
     const chatBeside = t2.nodes.some((n) => n.s && /: its chat$/.test(n.l || ''));
-    c.ok('opened_again', o.ok && !!fold, { opened: o.ok, fold: !!fold });
-    if (!fold) return;
+    c.ok('opened_again', o.ok, ms(o));
+    if (!o.ok) return;
+    if (!fold || !fold.s) throw new CheckError(`no "Collapse it" in sight for "${q}" opened again`);
     const f = await c.press(fold, { re: '^Collapse it$', anywhere: true, count: n0 }, { timeout: 6000 });
     c.time(`fold by Collapse it, ${chatBeside ? 'a long chat beside' : 'the chat left for the call (its panel)'}`, f.ok ? f.ms : null);
-    c.ok('folds_within_100ms', f.ok && ms(f) <= PRESS_MS, ms(f));
+    // A press that landed on something else than its button never asked for the fold: the check's.
+    if (!f.ok && f.hitBeforeLabel !== 'Collapse it') throw new CheckError(`the press on "Collapse it" landed on ${f.hitBefore || 'nothing'} ${f.hitBeforeLabel || ''}`.trim());
+    c.ok('folds_within_100ms', f.ok && ms(f) <= PRESS_MS, { ms: ms(f), landedOn: f.hitBeforeLabel, at: [Math.round(fold.vx), Math.round(fold.vy)] });
   }, { timing: true });
 
 flow('seen-counts-still-count', 'DESK-034 (folded calls still count)',
@@ -716,7 +761,8 @@ async function chatBox(c, project = 'reel-maker') {
     const r = await c.press(box);
     const f = await c.focus();
     if (f.field === 'DeskSayField') break;
-    if (i === 2) throw new AppError(`${project}'s chat box, drawn and clicked three times, kept no keyboard: the click went to ${r.hit || 'nothing'}, ${f.responder || 'nothing'} has the keyboard`);
+    // In a window that is not the key one a click may not hand the keyboard over: then the check never did its step.
+    if (i === 2) throw new (f.keyWindow === false ? CheckError : AppError)(`${project}'s chat box, drawn and clicked three times, kept no keyboard: the click went to ${r.hit || 'nothing'}, ${f.responder || 'nothing'} has the keyboard${f.keyWindow === false ? ' (its window was not the key one)' : ' (its window the key one)'}`);
     await c.pump(300);
   }
   // Whatever an earlier try left in it goes first.
@@ -914,7 +960,7 @@ flow('trace-in-desk', 'NAV-015, NAVIGATION.md routes (Trace inside the Desk), sh
     c.ok('desk_sidebar_stays', sideRows(t2).some((x) => x.label.startsWith('Desk,')) && !t2.nodes.some((n) => n.s && n.c === 'SidebarView'), oldBoard(t2));
     c.ok('a_way_back', !!back, t2.texts().slice(0, 12));
     const k = await c.key('[', ['cmd'], { re: '^Your calls' }, 2000);
-    c.ok('cmd_bracket_back_to_the_desk', k.ok, ms(k));
+    c.ok('cmd_bracket_back_to_the_desk', k.ok, { ms: ms(k), taken: k.equivalent, byCheckAsKeyWindow: k.menuByCheck || null });
   });
 
 flow('new-work-over-desk', 'DESK-005, NAV-015 (New work)',
@@ -1051,7 +1097,7 @@ flow('pick-picture-opens-large', 'DESK-019, NAVIGATION.md routes (a picture open
     await pickArrives(c, 'moon-phases', q, ['Round', 'Square', 'Wide']);
     await c.home();
     await callDrawn(c, q);
-    const picOf = (tt) => inCard(tt, cardOf(tt, tt.nodes.find((n) => n.t === q && n.h > 0))).find((n) => n.l === 'Look at Round up close');
+    const picOf = (tt) => inCard(tt, cardOf(tt, qIn(tt, q))).find((n) => n.l === 'Look at Round up close');
     const t = need(await reveal(c, picOf), 'no picture on the new pick');
     const pic = need(t.nodes.find((n) => n.s && n.l === 'Look at Round up close'), 'its picture is not in sight');
     await c.press(pic, null);
@@ -1071,8 +1117,14 @@ flow('activity-show-opens-it', 'NOTIFICATIONS.md (an Updates line\'s Show), 4f26
     const t = await c.tree();
     const u = t.nodes.find((n) => n.s && n.c === 'DeskUpdatesButton');
     await c.press(u, { text: 'Activity', in: [90, 0, 300, 45] });
+    // Every line shown: its filter set to All (the page keeps the filter an earlier visit chose, the route audit's
+    // Undoable among them), then a Show waited for, 4 s at most.
+    const all = (await c.tree()).nodes.find((n) => n.s && n.c === 'RButton' && /^All\s+\d+$/.test(n.l || n.t || ''));
+    if (all) await c.press(all, null);
+    const hasShow = (tt) => tt.nodes.find((n) => n.s && (n.t === 'Show' || n.l === 'Show'));
+    await pollTree(c, (tt) => !!hasShow(tt), 4000);
     const t2 = await c.tree();
-    const show = t2.nodes.find((n) => n.s && (n.t === 'Show' || n.l === 'Show'));
+    const show = hasShow(t2);
     if (!show) throw new CheckError('no Show on Activity');
     await c.press(show, null);
     await c.pump(700);
@@ -1112,7 +1164,7 @@ flow('project-open-in-terminal-in-desk', 'NAVIGATION.md routes ("Open in termina
     c.ok('a_way_back', t2.nodes.some((n) => n.s && /^‹/.test(n.t || '')), t2.texts().slice(0, 8));
     const k = await c.key('[', ['cmd'], { text: 'reel-maker', in: [90, 0, 300, 45] }, 2000);
     const t3 = await c.tree();
-    c.ok('cmd_bracket_back_to_the_page', k.ok && !!t3.one('~/Projects/reel-maker'), title(t3));
+    c.ok('cmd_bracket_back_to_the_page', k.ok && !!t3.one('~/Projects/reel-maker'), { page: title(t3), taken: k.equivalent, byCheckAsKeyWindow: k.menuByCheck || null });
   });
 
 flow('open-brief-in-desk', 'NAVIGATION.md routes (the brief opens in the main area with a way back), NAV-015',
@@ -1128,10 +1180,10 @@ flow('open-brief-in-desk', 'NAVIGATION.md routes (the brief opens in the main ar
     const t2 = await c.tree();
     c.ok('in_the_desk', onDesk(t2) && !oldBoard(t2).length && sideRows(t2).some((x) => x.label.startsWith('Desk,')), oldBoard(t2));
     c.ok('a_way_back', t2.nodes.some((n) => n.s && /^‹/.test(n.t || '')), t2.texts().slice(0, 8));
-    await c.key('[', ['cmd']);
+    const k = await c.key('[', ['cmd']);
     await c.pump(500);
     const t3 = await c.tree();
-    c.ok('back_to_the_page', !!t3.one('~/Projects/reel-maker'), title(t3));
+    c.ok('back_to_the_page', !!t3.one('~/Projects/reel-maker'), { page: title(t3), taken: k.equivalent, byCheckAsKeyWindow: k.menuByCheck || null });
   });
 
 flow('ideas-item-opens-in-desk', 'NAVIGATION.md pages (an item opens in the main area; back goes to its page), 9ac633c2',

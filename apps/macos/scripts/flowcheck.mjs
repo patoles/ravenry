@@ -127,7 +127,13 @@ const ctx = {
     const p = o.at || mid(n);
     return d.call({ op: 'click', x: p.x + (o.dx || 0), y: p.y + (o.dy || 0), clicks: o.clicks || 1, mods: o.mods || [], right: !!o.right, until, timeout: o.timeout || 5000 });
   },
-  key: (key, mods = [], until = null, timeout = 5000) => d.call({ op: 'key', key, mods, until, timeout }),
+  // A Command or Control key nothing took (no view, no menu item run as for the key window) while his window was not
+  // the key one, and the app showed nothing: the check never got the key to the app as he does.
+  key: async (key, mods = [], until = null, timeout = 5000) => {
+    const r = await d.call({ op: 'key', key, mods, until, timeout });
+    if (until && !r.ok && r.keyWindow === false && !r.equivalent && mods.some((m) => m === 'cmd' || m === 'ctrl')) throw new CheckError(`${[...mods, key].join('+')} reached no menu item or view, the app's window not the key one`);
+    return r;
+  },
   type: (text, settleMs = 0) => d.call({ op: 'type', text, settleMs }),
   wait: (until, timeout = 5000) => d.call({ op: 'wait', until, timeout }),
   pump: (ms) => d.call({ op: 'pump', ms }),
@@ -135,6 +141,8 @@ const ctx = {
   scroll: (x, y, dy, until = null) => d.call({ op: 'scroll', x, y, dy, until }),
   sample: (n) => d.call({ op: 'sample', x: n.vx, y: n.vy, w: n.vw, h: n.vh }),
   async shot(name) { const f = path.join(OUT, `${name}.png`); await d.call({ op: 'shot', path: f }); return f; },
+  /** How many views say what `re` matches, as a press's {re, count} counts them. */
+  count: async (re, anywhere = true) => (await d.call({ op: 'count', re, anywhere })).n,
   /** Back to the Desk's home as he would get there: Esc until nothing closes, then the Desk row. */
   async home() {
     for (let i = 0; i < 4; i++) await ctx.key('Escape', [], null);
@@ -142,6 +150,18 @@ const ctx = {
     const { side } = await ctx.places(t);
     const desk = t.find('Desk', { in: side })[0];
     if (desk) await ctx.press(desk, { text: 'Your calls' }, { timeout: 3000 });
+    // Still over the Desk (a project's terminal or a page an earlier flow left open, the Desk row lit under it): its
+    // "‹ Desk" link, then the row again. A flow starts on the Desk or not at all.
+    for (let i = 0; i < 3; i++) {
+      // On the Desk: its column's head drawn (in sight or scrolled away; the wheel brings it back below).
+      const onDesk = (x) => x.nodes.some((n) => n.h > 0 && n.c === 'LinkField' && n.t === 'Your calls');
+      const tt = await ctx.tree(true);
+      if (onDesk(tt)) break;
+      const back = tt.nodes.find((n) => n.s && n.vx > 260 && n.vx < 700 && n.vy < 130 && /^(‹ ?)?(Desk|Back to the Desk)$/.test((n.t || n.l || '').replace(/\s+/g, ' ').trim()));
+      if (back) await ctx.press(back, { text: 'Your calls' }, { timeout: 3000 });
+      else { const d2 = tt.find('Desk', { in: (await ctx.places(tt)).side })[0]; if (d2) await ctx.press(d2, { text: 'Your calls' }, { timeout: 3000 }); }
+      if (i === 2 && !onDesk(await ctx.tree(true))) throw new CheckError('could not get back to the Desk to start');
+    }
     // The column at its top, as he finds it coming back (the wheel, up).
     for (let i = 0; i < 30; i++) {
       const t2 = await ctx.tree(true);
@@ -175,20 +195,24 @@ async function runFlow(f) {
     // not find or reach what it needed, went past its own time, or its code failed).
     errorKind = e instanceof AppError || /did not answer|closed its flow library/.test(String(e && e.message)) ? 'app' : 'check';
   }
-  // What the flow started ends with it: the calls it asked withdrawn (`ravenry checkpoint ID --cancel`), so none is
-  // left for another flow to meet, and their asking processes.
-  for (const id of calls) { try { execFileSync(B.RD, ['checkpoint', id, '--cancel', '--reason', 'flow over', '--socket', B.sock], { env: B.env, stdio: 'ignore', timeout: 10000 }); } catch { /* answered or gone */ } }
-  for (const k of kids) { try { k.kill('SIGKILL'); } catch { /* gone */ } }
   const pass = !error && checks.length > 0 && checks.every((c) => c.ok);
   const failedChecks = checks.filter((c) => !c.ok).map((c) => `${c.name}${c.detail ? ` (${c.detail})` : ''}`).join('; ');
   const why = [failedChecks, error].filter(Boolean).join('; then ') || (checks.length ? '' : 'asserted nothing');
   // A failed assertion is the app's; an error before any is the check's unless it is an AppError.
   const kind = pass ? null : failedChecks ? 'app' : error ? errorKind : 'check';
-  // A failure keeps its picture and, for a check failure, the whole tree it searched (to see why it found nothing).
+  // A failure keeps its picture and, for a check failure, the whole tree it searched (to see why it found nothing),
+  // both as the flow left them (before its calls are withdrawn), and the hub's open calls then.
   if (!pass && d && !d.broken) {
     try { await G.limit(ctx.shot(`FAIL-${f.id}`), 15000, 'the picture'); } catch { /* the app is gone */ }
-    if (kind === 'check') { try { fs.writeFileSync(path.join(OUT, `FAIL-${f.id}.tree.json`), JSON.stringify((await G.limit(ctx.tree(true), 15000, 'the tree')).nodes)); } catch { /* none */ } }
+    if (kind === 'check') {
+      try { fs.writeFileSync(path.join(OUT, `FAIL-${f.id}.tree.json`), JSON.stringify((await G.limit(ctx.tree(true), 15000, 'the tree')).nodes)); } catch { /* none */ }
+      try { const st = await B.hub.state(); fs.writeFileSync(path.join(OUT, `FAIL-${f.id}.calls.json`), JSON.stringify({ open: (st.checkpoints || []).filter((x) => x.state === 'open').map((x) => [x.id, x.title]), seen: st.deskSeen || {} })); } catch { /* none */ }
+    }
   }
+  // What the flow started ends with it: the calls it asked withdrawn (`ravenry checkpoint ID --cancel`), so none is
+  // left for another flow to meet, and their asking processes.
+  for (const id of calls) { try { execFileSync(B.RD, ['checkpoint', id, '--cancel', '--reason', 'flow over', '--socket', B.sock], { env: B.env, stdio: 'ignore', timeout: 10000 }); } catch { /* answered or gone */ } }
+  for (const k of kids) { try { k.kill('SIGKILL'); } catch { /* gone */ } }
   // A flow past its limit or an app that stopped answering: the app is started again for the next one.
   if (error && (/time limit|did not answer|closed its flow library/.test(error)) && !ATTACH) { say(`${f.id}: ${error.split(' | ')[0]}; the app is started again`); await quit(); }
   const r = { id: f.id, src: f.src, what: f.what, ok: pass, kind, why: pass ? '' : why, checks, times, ms: Date.now() - t1 };
