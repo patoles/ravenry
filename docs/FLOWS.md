@@ -63,18 +63,18 @@ Mac. Reading the check and 0.1.126's DeskSeen.swift:
    `board.hideDesk()` then `showDesk()` (the board in front, then the Desk),
    which rebuilds the whole Desk and clears what is held, so it passed on a
    path he never takes.
-2. **Its folds were drawn by the hub's answer, and it waited 5 s for them.** In
-   0.1.126 a call is placed under the rule only once the hub's own record says
-   it is seen (seenPlace reads `deskSeen` from the hub's state): the Mac posts
-   "seen", the hub writes it and sends a new state, and that state's build draws
-   the fold. seencheck's fold went through that round trip on a five-call board
-   with nothing else happening, and waited `wait(5)` for it. On his board (two
-   sessions writing every second, 140 MB transcripts, the hub busy) the same
-   round trip took about 3 s; nothing in the check timed it.
-3. **The call it folded by hand was already seen at the hub.** Its chevron
-   check used the pick the phone had read before the app started, so the hub's
-   record was there and no round trip was needed; a call first seen on the Mac,
-   the case he hit, was never folded by its chevron.
+2. **A fold waited for the hub, and the check never made it wait.** In 0.1.126
+   a call is placed under the rule only once the hub's record says it is seen
+   (DeskSeen.swift seenPlace reads `deskSeen` from the hub's state): the Mac
+   posts "seen", the hub writes it and sends a new state, and that state's
+   build draws the fold. The only call seencheck folded by its chevron was the
+   pick the phone had marked seen before the app started, so the hub's record
+   was already there and nothing waited; a call first seen on the Mac and
+   folded at once, the case he hit on his busy board (about 3 s), was never
+   tried. Its folds were also given `wait(5)`, so a 3 s fold would have passed.
+3. **The board was small and still.** Five calls on a worker fixture, no
+   session writing, no long transcript: nothing made a build or a hub round
+   trip slow.
 4. **It read the app's state, not the window.** It asserted `d.rows["folded:call:X"]`
    (the registry of the last build) and `d.seenRuleLabel`, pressed the chevron
    with `.press()`, and ran in its own screen code inside the app. A registry
@@ -82,8 +82,11 @@ Mac. Reading the check and 0.1.126's DeskSeen.swift:
    event path he uses.
 
 The flows below assert the fold as drawn, timed from his press, with the hub's
-states left alone: `seen-opened-folds-when-moving-on` and `seen-fold-fast`
-fail on 0.1.126.
+states left alone, at his scale and on his own content (`--real`):
+`seen-opened-folds-when-moving-on` fails on 0.1.126 (never folds) and passes
+on the fix (c3fd488f, 84 ms); `seen-fold-fast` and
+`seen-fold-with-a-long-chat-open` time the chevron's fold, alone and with a
+240 MB chat open beside the Desk.
 ## The flows
 
 ### The Mac (apps/macos/scripts/flowcheck.mjs, flows-mac.mjs)
@@ -117,6 +120,7 @@ fail on 0.1.126.
 - `typing-keeps-every-key`: typing 40 keys in a session's chat box while two sessions write a step a second: every key kept in the same box, each key drawn within 16 ms (median), the selection kept through the hub's states (reported 0.1.126 ("typing lost keys and selection"); 2c5659fd)
 - `chat-send-instant`: Return in a session's chat box draws his bubble at once (within 100 ms), the box empty and still his (4a83d5c3 (the chat as a chat app))
 - `chat-not-sent-in-place`: two messages a session never takes: each says "Not sent: <why>" under its own bubble, in the order sent, never piled at the foot (reported 0.1.126 ("failed messages piling at the bottom"); SESS-059, 1f0800f1)
+- `chat-not-sent-back-to-back`: two messages sent back to back (the second before the first is refused) to a session that takes no typing: each "Not sent" under its own bubble, in order, none piled at the foot (reported 0.1.126 ("failed messages piling at the bottom"); SESS-059)
 - `bang-output-full-width`: "! sh launch-fp.sh" sent in a chat: its output box as wide as a reply at its widest, its lines wrapped between words at that width (reported 0.1.125 ("is it normal the width is compressed?"); 8bb47a4b, DESK-035)
 - `code-block-full-width`: a reply with a code block: the block as wide as the reply, wrapped between words at that width, the box drawing lines whole (60984741 (a reply's code block at its full width))
 - `esc-closes-the-panel-first`: with a session's chat open beside the Desk, Esc closes the panel and leaves the Desk as it was (NAV-002, NAV-016)

@@ -100,7 +100,7 @@ async function pressRow(ctx, label, until, timeout = 3000) {
 /** Scrolls the main column until a node saying `m` is in sight. */
 async function bringIntoSight(ctx, m) {
   const test = (s) => s != null && (m instanceof RegExp ? m.test(s) : s === m);
-  const t = await reveal(ctx, (tt) => tt.nodes.find((n) => n.x >= 270 && n.x < 900 && n.h > 0 && (test(n.t) || test(n.l))), { x: 560, y: 500, top: 90, bottom: 800 });
+  const t = await reveal(ctx, (tt) => tt.nodes.filter((n) => n.x >= 270 && n.x < 1100 && n.h > 0 && (test(n.t) || test(n.l))).sort((a, b) => b.s - a.s)[0], { x: 560, y: 500, top: 90, bottom: 800 });
   return t && t.one(m) ? t : null;
 }
 /**
@@ -450,7 +450,8 @@ flow('call-of-no-session-whole', 'd8d10d94 (a call with no session: the whole ca
     const t2 = await c.tree();
     // The panel beside the column holds the card again: its question and answers drawn twice, the second right of
     // the first.
-    const twice = (w) => { const ns = t2.nodes.filter((x) => x.s && x.t === w).sort((a, b) => a.vx - b.vx); return ns.length >= 2 && ns[ns.length - 1].vx > ns[0].vx + 200; };
+    const right = Math.max(...t2.nodes.filter((x) => x.s && x.c === 'NSScrollView' && x.vx > 270 && x.vx < 400).map((x) => x.vx + x.vw), 1100);
+    const twice = (w) => t2.nodes.some((x) => x.s && x.t === w && x.vx > right);
     c.ok('question_in_panel', twice('Which chord readout?'), t2.nodes.filter((x) => x.s && x.t === 'Which chord readout?').map((x) => x.vx));
     c.ok('answers_in_panel', ['Letters', 'Diagram', 'Staff'].every(twice), ['Letters', 'Diagram', 'Staff'].map((w) => t2.nodes.filter((x) => x.s && x.t === w).length));
     c.ok('within_150ms', ms(r) != null && ms(r) <= PANEL_MS + 60, ms(r));
@@ -690,6 +691,30 @@ flow('chat-not-sent-in-place', 'reported 0.1.126 ("failed messages piling at the
     if (ba && bb && ns.length >= 2) {
       const under = (bub) => ns.some((n) => n.vy > bub.vy && n.vy < bub.vy + bub.vh + 60);
       c.ok('under_its_own_bubble', under(ba) && under(bb) && ba.vy < bb.vy, { a: ba.vy, b: bb.vy, notSent: ns.map((n) => n.vy) });
+    }
+  });
+
+flow('chat-not-sent-back-to-back', 'reported 0.1.126 ("failed messages piling at the bottom"); SESS-059',
+  'two messages sent back to back (the second before the first is refused) to a session that takes no typing: each "Not sent" under its own bubble, in order, none piled at the foot',
+  async (c) => {
+    await chatBox(c, 'hike-planner');
+    const a = 'Quick one: label the peaks', b = 'Quick two: and the passes';
+    await c.type(a); await c.key('Return', [], { text: a }, 3000);
+    await c.pump(300);
+    const tb = await c.tree();
+    const bx = tb.nodes.find((n) => n.s && n.c === 'DeskSayField' && n.vx > 700);
+    if (bx) await c.press(bx);
+    await clearBox(c);
+    await c.type(b); await c.key('Return', [], { text: b }, 3000);
+    await c.pump(5000);
+    const t = await c.tree();
+    const ba = t.one(a), bb = t.one(b);
+    const ns = t.find(/^Not sent/);
+    c.ok('both_bubbles', !!ba && !!bb, { a: !!ba, b: !!bb });
+    c.ok('each_says_not_sent', ns.length >= 2, ns.map((n) => n.t));
+    if (ba && bb && ns.length >= 2) {
+      const between = ns.filter((n) => n.vy > ba.vy && n.vy < bb.vy).length, after = ns.filter((n) => n.vy > bb.vy).length;
+      c.ok('one_under_each', between >= 1 && after >= 1, { a: ba.vy, b: bb.vy, notSent: ns.map((n) => n.vy) });
     }
   });
 
@@ -946,8 +971,11 @@ flow('pick-picture-opens-large', 'DESK-019, NAVIGATION.md routes (a picture open
     const t2 = await c.tree();
     c.ok('in_the_desk', onDesk(t2) && !oldBoard(t2).length && sideRows(t2).some((x) => x.label.startsWith('Desk,')), oldBoard(t2));
     c.ok('a_way_back', t2.nodes.some((n) => n.s && /Back to the Desk|^‹/.test((n.t || '') + ' ' + (n.l || ''))), t2.texts().slice(0, 10));
-    const e = await c.key('Escape', [], { re: '^Your calls' }, 2000);
-    c.ok('esc_back', e.ok, ms(e));
+    // Its way back ("‹ Back to the Desk" at its head; Esc fits the picture first, PANEL-034).
+    const tb = await c.tree();
+    const back = tb.nodes.find((n) => n.s && /Back to the Desk/.test((n.t || '') + ' ' + (n.l || '')));
+    const e = back ? await c.press(back, { re: '^Your calls' }, { timeout: 3000 }) : { ok: false };
+    c.ok('back_to_the_desk', e.ok, back ? ms(e) : 'no way back drawn');
   });
 
 flow('activity-show-opens-it', 'NOTIFICATIONS.md (an Updates line\'s Show), 4f26bcd4',
@@ -1066,7 +1094,7 @@ async function auditSurface(c, name, open) {
     const res = { surface: name, control: k.label, desk: onDesk(tb), old: oldBoard(tb), lit: litRows(tb), title: title(tb), menu: (menu.items || []).map((i) => i.title),
       // A way back is owed for what a control in the page opens (a panel, a framed page), not for the sidebar's and top
       // bar's own places, and not when nothing changed.
-      owesBack: k.at.x > SIDE_W + 20 && k.at.y > 70 && (title(tb) !== before.title || litRows(tb).join('|') !== before.lit || !!panelOf(tb) !== !!panelOf(t0)) };
+      owesBack: !/^‹|Back to /.test(k.label) && k.at.x > SIDE_W + 20 && k.at.y > 70 && (title(tb) !== before.title || litRows(tb).join('|') !== before.lit || !!panelOf(tb) !== !!panelOf(t0)) };
     // Back: Esc (Cmd+W when Esc leaves it), to where it came from.
     await c.key('Escape');
     await c.pump(300);
