@@ -124,6 +124,10 @@ extension SelfTestBoard {
               "page \(d.page ?? "-")")
         check("notices_activity_seen", Notices.shared.newCount == 0)
         check("notices_activity_has_mine_and_failed", findLabel(d.main) { $0 == t("notice.youPicked", ["said": "A: White, whatever the theme, in light and dark mode alike"]) } && Notices.shared.lines.contains { $0.kind == .failed })
+        // An error's line has its action, as its band does (the picture C's timeline: Try again on the line).
+        let failedLine = Notices.shared.lines.first { $0.kind == .failed && !$0.resolved }
+        check("notices_activity_error_has_try_again", failedLine.map { d.buttons["activity:\($0.id):\(t("notice.tryAgain"))"] != nil } ?? false,
+              failedLine.map { "\($0.text): \($0.acts.map(\.title))" } ?? "no failed line")
         // Every line whole: a title that is longer than its room wraps, never cut.
         let cut = allLabels(d.main).filter { f in
             guard !f.stringValue.isEmpty, f.frame.width > 0, let c = f.cell else { return false }
@@ -133,6 +137,10 @@ extension SelfTestBoard {
         check("notices_activity_repeat_counted", findLabel(d.main) { $0.hasSuffix("x2") })
         noFloating("activity")
         picture("notices-activity.png")
+        // The Desk's own view, not a page: the Desk row lit, Pages not, its back, Esc and Cmd+W to the Desk.
+        deskActivityRoute("notices", picture: "notices-activity-desk-lit.png")
+        d.buttons["updates"]?.performClick(nil)
+        settle(0.5)
         let show = d.buttons["activity:\(Notices.shared.line(key: "ready:wnotice1")?.id ?? ""):\(t("dec.show"))"]
         show?.performClick(nil)
         check("notices_activity_show_opens", wait(4) { d.page == nil && d.selected == "wnotice1" }, "page \(d.page ?? "-") selected \(d.selected ?? "-")")

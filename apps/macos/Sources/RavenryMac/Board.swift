@@ -200,11 +200,8 @@ final class Board: NSObject {
         deskFiles.isHidden = true
         deskFiles.hub = hub
         deskFiles.toast = { [weak self] m in self?.said(m) }
-        // Closed: a page of your own back to Pages, where it was opened from; else the Desk.
-        deskFiles.onClose = { [weak self] in
-            guard let self else { return }
-            if let p = self.desk.page, !DeskView.pinnedPages.contains(p) { self.desk.showPage("pages") } else { self.desk.show(project: nil) }
-        }
+        // Closed: a page of your own back to Pages, where it was opened from; else the Desk (DeskView.pageBack).
+        deskFiles.onClose = { [weak self] in self?.desk.pageBack() }
         for f in [plan, idea, alerts, files, decisions, learn, machines, sessionsPage, newProject] as [FormPage] {
             f.isHidden = true
             f.hub = hub

@@ -244,7 +244,10 @@ extension DeskView {
     func activityPage(_ st: HubState) -> [NSView] {
         let n = Notices.shared
         var out: [NSView] = []
-        let back = RButton("‹  " + t("activity.back"), .link) { [weak self] in self?.show(project: nil) }
+        // Back to the Desk as every view the Desk opens says it ("‹ Desk", Cmd+[ too; the trace picture A's head).
+        let back = RButton("‹  " + t("nav.desk"), .normal) { [weak self] in self?.pageBack() }
+        back.toolTip = t("desk.backTo", ["name": t("nav.desk")]) + "  ⌘["
+        back.setAccessibilityLabel(t("activity.back"))
         buttons["activityBack"] = back
         out.append(hstack([back, spring()], spacing: 0))
         let all = n.lines

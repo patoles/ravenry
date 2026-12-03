@@ -208,6 +208,42 @@ extension SelfTestBoard {
               b.hub.sentBodies.dropFirst(n).map(\.path).joined(separator: ","))
         // Back from every view a view opens (SelfTestNavBack.swift).
         navBack()
+        // Updates on the Desk: Activity as the Desk's own view, its way back to the Desk.
+        deskActivityRoute("nav", picture: "nav-activity.png")
+    }
+
+    /// "Updates · N" opens Activity as the Desk's own view (0.1.126: "Opening updates opens the Pages tab, but this is
+    /// not the real pages tab"): the Desk row lit and Pages not, no page view mounted, the top bar and the column saying
+    /// Activity, and its "‹ Desk", Esc and Cmd+W going back to the Desk.
+    func deskActivityRoute(_ pre: String, picture name: String? = nil) {
+        let b = board, d = b.desk
+        let wasShown = b.deskShown
+        if !wasShown { b.showDesk(why: "\(pre): activity") }
+        d.show(project: nil)
+        _ = wait(5) { d.buttons["updates"] != nil }
+        func open() -> Bool {
+            guard let u = d.buttons["updates"] else { return false }
+            u.performClick(nil)
+            settle(0.4)
+            return d.page == "activity"
+        }
+        func atDesk() -> Bool { d.page == nil && d.scope == nil && d.sideKey == "desk" && d.rows["desk"]?.fill == "card" && !d.main.isHidden && d.buttons["updates"] != nil }
+        let why = { "page \(d.page ?? "-") side \(d.sideKey) desk \(d.rows["desk"]?.fill ?? "-") pages \(d.rows["page:pages"]?.fill ?? "-") \(b.log.suffix(2).joined(separator: " | "))" }
+        check("\(pre)_updates_opens_activity", open() && findLabel(d.top) { $0 == t("activity.title") } && findLabel(d.main) { $0 == t("activity.title") }, why())
+        check("\(pre)_activity_desk_row_lit", d.sideKey == "desk" && d.rows["desk"]?.fill == "card", why())
+        check("\(pre)_activity_pages_not_lit", d.rows["page:pages"] != nil && d.rows["page:pages"]?.fill != "card", why())
+        check("\(pre)_activity_no_board_page", d.pageView == nil && b.deskFiles.superview == nil && !d.main.isHidden && b.deskShown && !b.deskFrame,
+              "pageView \(d.pageView.map { "\(type(of: $0))" } ?? "nil") deskFiles \(b.deskFiles.superview != nil) framed \(b.deskFrame)")
+        check("\(pre)_activity_back_says_desk", d.buttons["activityBack"]?.title == "‹  " + t("nav.desk"), d.buttons["activityBack"]?.title ?? "-")
+        if let name { picture(name) }
+        check("\(pre)_activity_esc_to_desk", escKey() && wait(3) { atDesk() }, why())
+        _ = open()
+        _ = key("w", .command)
+        check("\(pre)_activity_cmd_w_to_desk", wait(3) { atDesk() }, why())
+        _ = open()
+        d.buttons["activityBack"]?.performClick(nil)
+        check("\(pre)_activity_back_to_desk", wait(3) { atDesk() }, why())
+        if !wasShown { b.hideDesk(why: "\(pre): activity done") }
     }
 
     private func hasDismiss(_ v: NSView) -> Bool {

@@ -200,6 +200,7 @@ sidebar goes back to the Desk's own pages.
 | New project (the sidebar, a project's menu) | in the main area | its Close | route_new_project_* |
 | A session picked from anywhere (a toast's Show, a notification, a link) | in the main area, as Trace | ‹ | route_pick_session_anywhere_* |
 | Shift+Cmd+E | between the Desk and what it frames | Shift+Cmd+E | route_shift_cmd_e_* |
+| Updates (the Desk's head; Check for Updates) | the day's Activity in the Desk's place, drawn by the Desk (never a page file): the top bar says Activity, the Desk row stays lit, Pages does not | its head's ‹ Desk, Esc, Cmd+[, Cmd+W | `--screen notices` and `--screen nav` *_activity_* |
 | A page's items (Ideas, Rules, Ship, Pages) | under the sidebar already (Board.deskFiles); what an item opens (an idea, a plan, a session) in the main area | its head's link | home_*_under_sidebar |
 | Settings | its own window, as before | its close | home_foot_opens_behavior |
 | A press in the sidebar while it frames | the Desk's own page | n/a | route_sidebar_press_unframes |

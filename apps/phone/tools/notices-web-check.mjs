@@ -138,6 +138,9 @@ try {
   await p.tap('#dk .dk-sum .nt-up');
   const act = await until(() => p.evaluate(() => { const pg = document.querySelector('#dk .nt-page'); return pg ? { rows: [...pg.querySelectorAll('.nt-row')].map((r) => r.innerText.replace(/\s+/g, ' ').trim()), cards: document.querySelectorAll('#dk [data-dk-card]').length } : null; }), 5000);
   check('updates_opens_activity_in_the_desks_place', !!act && act.cards === 0, JSON.stringify(act));
+  // Activity is the Desk's own view: the bottom bar keeps Desk lit, never More (where Pages lives).
+  const litBar = await p.evaluate(() => (document.querySelector('#bnav .pn-d.on') || {}).dataset?.pnav || '');
+  check('activity_keeps_desk_lit_in_the_bar', litBar === 'desk', litBar);
   check('activity_has_the_decision_with_undo_and_show', !!act && act.rows.some((r) => r.includes('Saved your decision: the sketch colour.') && r.includes(T_('notice.undo')) && r.includes(T_('dec.show'))), JSON.stringify(act));
   check('activity_repeat_says_x2', !!act && act.rows.some((r) => r.includes('Copied the same twice.') && /x2/.test(r)), JSON.stringify(act && act.rows));
   await shot(p, 'phone-activity.png');

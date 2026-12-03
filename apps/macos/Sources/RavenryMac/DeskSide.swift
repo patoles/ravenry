@@ -16,14 +16,25 @@ extension DeskView {
     /// The page shown, by the sidebar's key: "desk", "talk", "project:<id>", "page:<key>" (a page file, or "pages").
     var sideKey: String {
         if talkShown { return "talk" }
-        // A page of your own (from Pages) lights Pages, its way back (the sweep's notes, 2026-12-01).
-        if let p = page { return DeskView.pinnedPages.contains(p) ? "page:\(p)" : "page:pages" }
+        // The Desk's own views (Activity) light the Desk; a page of your own (from Pages) lights Pages, its way back (the
+        // sweep's notes, 2026-12-01).
+        if let p = page { return DeskView.deskViews.contains(p) ? "desk" : DeskView.pinnedPages.contains(p) ? "page:\(p)" : "page:pages" }
         if let s = scope { return "project:\(s)" }
         return "desk"
     }
 
     /// The pages with a row of their own in the sidebar.
     static let pinnedPages: Set<String> = ["ideas", "rules", "ship", "pages"]
+
+    /// The Desk's own views shown in its place, never a page file (docs/NOTIFICATIONS.md: "Updates · N" opens the day's
+    /// Activity in the Desk's place): the Desk row lit, and their back, Esc, Cmd+[ and Cmd+W go to the Desk.
+    static let deskViews: Set<String> = ["activity"]
+
+    /// Back from the page shown: a page of your own to Pages, where it was opened from; the sidebar's pages and the
+    /// Desk's own views to the Desk.
+    func pageBack() {
+        if let p = page, !DeskView.pinnedPages.contains(p), !DeskView.deskViews.contains(p) { showPage("pages") } else { show(project: nil) }
+    }
 
     /// The page's name in the top bar, and the grey words after it ("a project").
     func topTitle(_ st: HubState) -> (String, String?) {

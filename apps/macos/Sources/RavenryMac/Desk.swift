@@ -1013,7 +1013,7 @@ final class DeskView: Box {
         if selectedProof != nil { closeProof(); return "proof" }
         if detailShown { selected = nil; selectedCall = nil; selectedSession = nil; signature = ""; update(current); return "panel" }
         if talkShown { talkShown = false; signature = ""; update(current); return "talk" }
-        if let p = page { if DeskView.pinnedPages.contains(p) { show(project: nil) } else { showPage("pages") }; return "page" }
+        if page != nil { pageBack(); return "page" }
         return nil
     }
     /// The chat's width in a panel this wide (the card's padding and the chat's own margin).
@@ -1107,7 +1107,8 @@ final class DeskView: Box {
         scope = nil
         selected = nil; selectedCall = nil; selectedSession = nil; selectedProof = nil
         page = key
-        if key != "pages", let v = host?.filePage(key) {
+        // The Desk's own views (Activity) and Pages are drawn by the Desk; only a page file mounts its page view.
+        if key != "pages", !DeskView.deskViews.contains(key), let v = host?.filePage(key) {
             pageView = v
             v.isHidden = false
             v.translatesAutoresizingMaskIntoConstraints = true
@@ -1252,8 +1253,8 @@ final class DeskView: Box {
     func escape() -> Bool {
         if picture != nil { closePicture(); return true }
         if talkShown { talkShown = false; signature = ""; update(current); log.append("esc: talk"); return true }
-        // A page of your own: back to Pages, where it was opened from; else the Desk.
-        if let p = page { if DeskView.pinnedPages.contains(p) { show(project: nil) } else { showPage("pages") }; log.append("esc: page"); return true }
+        // A page of your own: back to Pages, where it was opened from; else (Activity too) the Desk.
+        if page != nil { pageBack(); log.append("esc: page"); return true }
         // A proof opened large: back to its piece of work.
         if selectedProof != nil { closeProof(); log.append("esc: proof"); return true }
         if detailShown { selected = nil; selectedCall = nil; selectedSession = nil; signature = ""; update(current); log.append("esc: detail"); return true }

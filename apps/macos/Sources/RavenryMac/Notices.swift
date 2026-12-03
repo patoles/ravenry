@@ -214,7 +214,11 @@ final class Notices {
     // MARK: in place
 
     func fail(_ key: String, head: String, text: String, retry: (() -> Void)? = nil, open: (() -> Void)? = nil) {
-        let l = add(.failed, head.isEmpty ? text : head, detail: head.isEmpty ? nil : text, key: "f:\(key)", seen: true)
+        // Its Activity line with the same actions as its band (the picture C's timeline: an error with Try again).
+        var acts: [Act] = []
+        if let r = retry { acts.append(.init(title: t("notice.tryAgain"), run: r)) }
+        if let o = open { acts.append(.init(title: t("notice.openIt"), run: o)) }
+        let l = add(.failed, head.isEmpty ? text : head, detail: head.isEmpty ? nil : text, acts: acts, key: "f:\(key)", seen: true)
         failures[key] = Failure(head: head, text: text, retry: retry, open: open, at: When.now(), line: l.id)
         changed()
     }
