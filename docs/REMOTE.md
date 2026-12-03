@@ -46,7 +46,7 @@ What a session on another machine gets, and how.
 | --- | --- |
 | Which project it joins (F6) | `eventOwnerOf` matches only projects of the session's machine. A remote session in a folder no project there holds becomes a project of that folder on that machine (as a local one does), its name the folder's. |
 | Chat, Now line, Back to you reply, model and context, background agents, `!` and slash command output, compaction, Trace's calls (F1) | The hub mirrors the session's transcript into `<RAVENRY_HOME>/mirror/<machine>/<the remote path>`, appended through the daemon's `file.read` with an offset: about once a second while the session works or its chat is open, every 5 s otherwise, and no more once it ended. `transcriptOf` gives the mirror for a session on a machine, so every reader is unchanged. A transcript that shrank or was replaced is read again from its start. |
-| Pictures and files the person adds (F2) | `POST /api/inbox/<project>` takes the session; for a session on a machine the hub writes the file into the `.inbox` of the session's folder there with the daemon's new `file.put` and keeps a copy in the mirror, so the chat shows it without reading it back. The session gets the path on its own machine. His bubble says "Sent to devbox, beside its work"; the box says "Pictures you add go to devbox". |
+| Pictures and files the person adds (F2) | `POST /api/inbox/<project>` takes the session; for a session on a machine the hub writes the file into the `.inbox` of the session's folder there with the daemon's `file.part`, passed on in parts of 4 MiB as the upload comes (the upload waits for each, so a video of any size goes), and keeps a copy in the mirror, so the chat shows it without reading it back; a daemon from before `file.part` takes one `file.put` of at most 11 MB, and a larger file is refused in words naming that limit and the Machines page. The session gets the path on its own machine. His bubble says "Sent to devbox, beside its work"; the box says "Pictures you add go to devbox". |
 | Files the work makes (F2) | Each reply of a session on a machine lists the pictures and documents its turn wrote (Write and NotebookEdit, and the paths its reply names), each with its size and machine; a picture also its size in pixels ("2880 × 1800 · 2.1 MB · on studio Mac"), read from its first 64 KiB through the daemon once per version of it. A picture is drawn in the chat; every file has Open (Mac: the default app; phone: full screen) and Download (Mac: Downloads; phone: saved to the phone). The bytes come through `GET /api/desk/file` (the daemon's `file.read`), at most 32 MiB, cached in the mirror. |
 | Trace's files (F2) | Mac: a column beside the session's live terminal there (`RemoteFilesColumn`, at 900 pt and wider), "Its files on devbox": what the session made (new), changed (+added -removed) and was given (yours), newest first, the picked one previewed with Open and Download, Download all and cd there in a new tab at the foot (a shell on that machine in the picked file's folder, `POST /api/desk/shell`, a tab beside the session's own over its terminal). The phone's Trace has cd there too: its Live screen of that shell, with a box that types a line into it and Keys. Phone: the same list on its Trace page, the first picture it made under it. |
 | Answered cards in its chat (F3) | Cards are matched on their machine and pane, so a remote session's answered cards land in its chat as a local one's. |
@@ -58,9 +58,19 @@ The daemon's new verb, `file.put` (protocol v1, section 10):
 - create only: a file that exists is refused, never replaced;
 - only in a folder named `.inbox` (created when missing, mode 0700), whose
   parent exists; the name has no slash and does not start with a dot;
-- at most 32 MiB, sent as base64 in one request;
+- sent as base64 in one request, whose message the daemon reads only up to
+  16 MiB: about 11 MiB of file (the hub's `PUT_ONCE_MAX`);
 - only from a connection that gave the answer key the daemon trusts (the
   person's hub), as checkpoint answers are.
+
+And `file.part`, the same file in parts for any size (a video): each part
+(at most 8 MiB) at its offset of a hidden file of the upload in the
+`.inbox` (`.<upload>.part`), the last one putting the whole file at its
+name, a name taken there getting `-2`, `-3`; a part out of order refused.
+The hub sends it 4 MiB at a time as the person's upload comes, so a cut-off
+upload never leaves part of a file under a name a session could open there
+(the hidden file goes a day later). Held files go the same way once their
+machine is back.
 
 A daemon from before `file.put` (it does not list the method in hello)
 gets nothing written: the box says "devbox runs an older Ravenry; update it

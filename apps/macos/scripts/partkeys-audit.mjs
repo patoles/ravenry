@@ -31,6 +31,7 @@ const NOT_DRAWN = {
   steerButtons: 'a register filled while drawing, kept across draws',
   stopButtons: 'a register filled while drawing, kept across draws',
   'DeskAttach.photoButtons': 'a register filled while drawing, kept across draws',
+  'DeskAttach.boxes': 'a register filled while drawing, kept across draws (what was added is drawn again over its box in place)',
   seenHeld: 'chooses which part shows a call (its card or its folded row), each under its own key',
   seenSent: 'what was told to the hub: with its record, chooses which part shows a call (its card or its folded row), each under its own key',
   seenPressed: 'the calls just opened, taken into seenSel at the next update, never drawn',

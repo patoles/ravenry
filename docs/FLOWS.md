@@ -27,7 +27,8 @@ here.
   through NSApplication, the app's own loop running between them. So it runs
   on any build, 0.1.126 included. Menus, popovers and alerts the app opens are
   kept by the library and read, never shown (off every screen, they would land
-  on his).
+  on his). Its general pasteboard is the check's own (a file a flow pastes is
+  put there as Finder copies it), never his clipboard.
 - **His scale.** `apps/macos/scripts/flow-board.mjs`: 46 projects, 20 and more
   sessions, a 140 MB transcript, two sessions writing a step a second, 9 real
   calls, a session's chat open beside the Desk at launch. Nothing sends the hub
@@ -217,6 +218,7 @@ on the fix (c3fd488f, 84 ms); `seen-fold-fast` and
 - `route-audit`: every control on the Desk, a project page, Activity and Talk pressed once: it lands on a native Desk surface (the Desk drawn, never the old board), one sidebar row lit at most, and Esc (or Cmd+W) goes back where he came from (ship-complete-surfaces, desk-works-without-terminal; NAVIGATION.md "Routes from the Desk")
 - `reply-table-drawn`: a reply with a Markdown table: drawn as a table, its cells in rows and columns, no raw pipe or rule line, an escaped pipe kept in its cell (2026-12-03 (reel-maker's chat drew a Markdown table as raw pipes); DESK-035 (a reply as Markdown))
 
+- `chat-paste-large-file`: a 300 MB file copied (as Finder copies it) and pasted with Cmd+V in a session's chat box: its tile over the words at once, how much is sent while it goes, and the file in the project's .inbox whole (same size and SHA-256), its tile kept in the box, no red band (2026-12-03 ("I tried to paste a video file and got this error": "Could not save ...: The network connection was lost."); the attach picture A)
 ### The phone (apps/phone/tools/flow-web-check.mjs)
 
 - `phone-bottom-bar` (phone): the bottom bar is Desk (its calls as the orange badge), Talk, Ideas, More, the Desk lit (PHONE-022, the navigation picture A (the phone's bar))
@@ -233,6 +235,7 @@ on the fix (c3fd488f, 84 ms); `seen-fold-fast` and
 - `phone-typing-keeps-keys` (phone): typing in a session's chat box while two sessions write a step a second: every key kept in the same box, still focused (reported 0.1.126 on the Mac ("typing lost keys"), the same class here; d8d10d94)
 - `phone-reply-table-drawn` (phone): a reply with a Markdown table: drawn as a table (its head and three rows, three cells each), no raw pipe or rule line, an escaped pipe kept in its cell, the page never wider than the screen (2026-12-03 (reel-maker's chat drew a Markdown table as raw pipes, on the Mac); DESK-035 (a reply as Markdown))
 
+- `phone-attach-large-file` (phone): a 300 MB file chosen in a session's chat (its photo button's picker): its chip at once, saying how much is sent as it goes, then the file in the project's .inbox whole (same size and SHA-256), its chip kept, no error (2026-12-03 ("I tried to paste a video file and got this error", on the Mac; the phone's attach takes the same route); the attach picture A)
 ## Settled, not a flow yet
 
 Each of these is settled (its source in brackets) but has no flow yet: the
@@ -269,7 +272,7 @@ them.
   here" (DESK-035); compaction as one quiet line (d5a414c2); the working
   bubble matching the row (d52ed117); a session's call answered at its chat's
   foot (cf87e522); an answered recommended call in the chat (DESK-031);
-  pictures pasted or dropped (c882336f, 66bf6d6f); Steer and Stop (DESK-026);
+  pictures pasted or dropped (c882336f, 66bf6d6f; a large file pasted is `chat-paste-large-file`); Steer and Stop (DESK-026);
   Stop it now (b4038f1d); the chat read failing and coming back (899ada7d).
 - Mac pages and routes: Activity's lines whole and repeats as one (02a743e2);
   the framed pages not yet driven (a plan, Learn, Machines, Alerts,

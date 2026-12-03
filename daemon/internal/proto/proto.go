@@ -57,6 +57,8 @@ var Methods = []string{
 	"pane.render", "render.scroll", "render.input", "render.text",
 	// A file the person sends to a session here, into a .inbox (docs/REMOTE.md).
 	"file.put",
+	// The same, in parts, for a file of any size (a video).
+	"file.part",
 }
 
 // Envelope is what every JSON message starts with.
@@ -758,6 +760,28 @@ type FilePutRequest struct {
 type FilePutResult struct {
 	Path       string `json:"path"`
 	Size       int64  `json:"size"`
+	ModifiedAt string `json:"modified_at,omitempty"`
+}
+
+// FilePartRequest writes a file the person sends into a folder named
+// .inbox in parts, for a file of any size: each part (Data, base64) at
+// Offset of a hidden file of its own Upload; the Last one puts the whole
+// file at Path (a name taken there gets -2, -3).
+type FilePartRequest struct {
+	Envelope
+	Path   string `json:"path"`
+	Upload string `json:"upload"`
+	Offset int64  `json:"offset"`
+	Data   string `json:"data"`
+	Last   bool   `json:"last,omitempty"`
+}
+
+// FilePartResult: the bytes written so far; on the last part, the file's
+// path (its name as it was put) and its size.
+type FilePartResult struct {
+	Path       string `json:"path"`
+	Size       int64  `json:"size"`
+	Done       bool   `json:"done,omitempty"`
 	ModifiedAt string `json:"modified_at,omitempty"`
 }
 

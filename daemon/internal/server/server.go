@@ -751,6 +751,7 @@ func init() {
 		"file.stat":         (*conn).fileStat,
 		"file.read":         (*conn).fileRead,
 		"file.put":          (*conn).filePut,
+		"file.part":         (*conn).filePart,
 		"checkpoint.new":    (*conn).checkpointNew,
 		"checkpoint.list":   (*conn).checkpointList,
 		"checkpoint.wait":   (*conn).checkpointWait,

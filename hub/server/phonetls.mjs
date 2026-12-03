@@ -217,7 +217,8 @@ const sockets = new Set();
 export function start(port, handler, onUpgrade) {
   if (server) return server;
   const id = identity();
-  server = https.createServer({ key: id.key, cert: id.cert, minVersion: 'TLSv1.2' }, (req, res) => { req.mcTls = true; handler(req, res); });
+  // No limit on a whole request's time (Node's is 5 min): a file the phone adds is any size (a video on a slow link).
+  server = https.createServer({ key: id.key, cert: id.cert, minVersion: 'TLSv1.2', requestTimeout: 0 }, (req, res) => { req.mcTls = true; handler(req, res); });
   server.on('connection', (sock) => {
     if (!localAddressOk(sock.localAddress)) { sock.destroy(); return; }
     sockets.add(sock);

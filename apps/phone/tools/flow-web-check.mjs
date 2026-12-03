@@ -297,6 +297,60 @@ flow('phone-reply-table-drawn', '2026-12-03 (reel-maker\'s chat drew a Markdown 
     await sleep(500);
   });
 
+// ============ a large file attached in a chat (appended with the fix; hub/server/index.mjs inboxUpload, app.js upload)
+flow('phone-attach-large-file', '2026-12-03 ("I tried to paste a video file and got this error", on the Mac; the phone\'s attach takes the same route); the attach picture A',
+  'a 300 MB file chosen in a session\'s chat (its photo button\'s picker): its chip at once, saying how much is sent as it goes, then the file in the project\'s .inbox whole (same size and SHA-256), its chip kept, no error',
+  async (c) => {
+    const p = c.page;
+    const N = 300 * 1024 * 1024;
+    const name = 'phone-walkthrough.mp4';
+    const src = path.join(c.T, name);
+    const { createHash, randomBytes } = await import('node:crypto');
+    const h = createHash('sha256');
+    const fd = fs.openSync(src, 'w');
+    const block = randomBytes(1 << 20);
+    for (let at = 0; at < N; at += 1 << 20) { const b = Buffer.from(block); b.writeUInt32BE(at >>> 0, 0); h.update(b); fs.writeSync(fd, b); }
+    fs.closeSync(fd);
+    const want = h.digest('hex');
+    const folder = (((await c.B.hub.state()).projects || []).find((x) => x.id === 'reel-maker') || {}).folder;
+    if (!folder) throw new CheckError('reel-maker has no folder on the board');
+    const inbox = path.join(folder, '.inbox');
+    const at = path.join(inbox, name);
+    fs.rmSync(at, { force: true });
+    try {
+      await c.openChat('reel-maker');
+      const input = p.locator('#dk-ch-foot input[data-ch-attach]').first();
+      if (!(await input.count())) throw new CheckError('the chat has no photo button');
+      // What its chip says while it goes, each frame (the page's own words, as drawn).
+      await p.evaluate(() => { window.__prog = []; window.__progStop = false; const tick = () => { const el = document.querySelector('#dk-ch-picks .ch-pk .sz'); const w = el ? el.textContent : ''; if (/%/.test(w) && window.__prog[window.__prog.length - 1] !== w) window.__prog.push(w); if (!window.__progStop) requestAnimationFrame(tick); }; tick(); });
+      const t0 = Date.now();
+      await input.setInputFiles(src);
+      const chip = await p.waitForFunction((n) => [...document.querySelectorAll('#dk-ch-picks .ch-pk')].some((e) => e.innerText.includes(n)), name, { timeout: 3000 }).then(() => true).catch(() => false);
+      c.ok('chip_at_once', chip);
+      const going = await p.waitForFunction(() => /\d+% of /.test((document.querySelector('#dk-ch-picks .ch-pk .sz') || {}).textContent || ''), null, { timeout: 5000, polling: 'raf' }).then(() => true).catch(() => false);
+      if (going) await p.screenshot({ path: path.join(c.OUT, 'phone-attach-large-file-going.png') }).catch(() => {});
+      let whole = false;
+      for (let i = 0; i < 1200 && !whole; i++) { whole = fs.existsSync(at) && fs.statSync(at).size === N; if (!whole) await sleep(100); }
+      const took = Date.now() - t0;
+      c.ok('whole_in_inbox', whole, { size: fs.existsSync(at) ? fs.statSync(at).size : null, ms: took });
+      const got = whole ? await new Promise((r) => { const hh = createHash('sha256'); fs.createReadStream(at, { highWaterMark: 4 << 20 }).on('data', (b) => hh.update(b)).on('end', () => r(hh.digest('hex'))).on('error', () => r(null)); }) : null;
+      c.ok('same_sha256', got === want, 'its bytes differ');
+      const saved = await p.waitForFunction((n) => [...document.querySelectorAll('#dk-ch-picks .ch-pk')].some((e) => e.innerText.includes(n) && !e.classList.contains('saving')), name, { timeout: 10000 }).then(() => true).catch(() => false);
+      const prog = await p.evaluate(() => { window.__progStop = true; return window.__prog; });
+      await p.screenshot({ path: path.join(c.OUT, 'phone-attach-large-file.png') }).catch(() => {});
+      c.ok('chip_kept_saved', saved);
+      c.ok('progress_said_while_it_went', prog.some((w) => /^\d+% of /.test(w) && !/^100%/.test(w)), prog.slice(0, 5));
+      c.ok('no_error', !(await words(p)).includes(`Could not save ${name}`));
+      console.log(`phone-attach-large-file: 300 MB attached, whole in .inbox in ${took} ms; the chip said ${prog.length} steps (${prog.slice(0, 3).join(', ')}...)`);
+      // Off the box again, as he takes it off (its x): the next flow starts with an empty box.
+      await p.locator('#dk-ch-picks .ch-pk .x').first().tap().catch(() => {});
+      await c.backToDesk();
+    } finally {
+      fs.rmSync(src, { force: true });
+      fs.rmSync(at, { force: true });
+    }
+  });
+
 // ------------------------------------------------------------ the run
 if (argv.includes('--list')) { for (const f of FLOWS) console.log(`- \`${f.id}\` (phone): ${f.what} (${f.src})`); process.exit(0); }
 guardSpawns();
@@ -344,7 +398,7 @@ try {
     throw new CheckError(`the call "${q}" it asked never reached the hub`);
   };
   const c = {
-    page, B, OUT,
+    page, B, OUT, T,
     /** The page opened afresh on the Desk, as he opens it (its history starting there). */
     async freshDesk() { await page.goto(DESK_URL); await page.waitForSelector('#dk .dk-card', { timeout: 20000 }); await sleep(800); },
     /**

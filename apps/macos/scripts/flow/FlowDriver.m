@@ -33,6 +33,11 @@
 //   {op:"popover", clear?}                   the popover the app asked for last (kept, never shown): its words
 //   {op:"alerts", clear?}                    the alerts the app ran (kept, answered with their last button)
 //   {op:"keywin"}                            the window made key inside the app (never the app made active)
+//   {op:"pasteboard", files?, text?}         what the app's pasteboard holds now (files: their paths), as a copy in
+//                                            Finder puts them there; then Cmd+V pastes them as his does
+//
+// The app's general pasteboard is the check's own (a pasteboard of a unique name, +generalPasteboard answering it),
+// never the person's clipboard: what a flow copies or pastes never touches his.
 //
 // `until`: {text|re|label, in?: [x,y,w,h], gone?: true, count?: n} or {all:[...]} / {any:[...]}; a node
 // matches on its words or its accessibility label. Timed answers give `ms`: from the event posted to the
@@ -102,6 +107,19 @@ static NSPopover *lastPopover;
 @implementation NSSavePanel (FlowDriver)
 - (NSModalResponse)flow_runModal { [alerts addObject:@{ @"title": @"(file panel)", @"text": self.message ?: @"", @"buttons": @[] }]; return NSModalResponseCancel; }
 - (void)flow_beginSheetModalForWindow:(NSWindow *)w completionHandler:(void (^)(NSModalResponse))h { [alerts addObject:@{ @"title": @"(file panel)", @"text": self.message ?: @"", @"buttons": @[] }]; if (h) h(NSModalResponseCancel); }
+@end
+// The app's general pasteboard: the check's own, made at its first use and released when the app ends.
+static NSPasteboard *flowBoard;
+@interface NSPasteboard (FlowDriver)
+@end
+@implementation NSPasteboard (FlowDriver)
++ (NSPasteboard *)flow_generalPasteboard {
+    if (!flowBoard) {
+        flowBoard = [NSPasteboard pasteboardWithUniqueName];
+        atexit_b(^{ [flowBoard releaseGlobally]; });
+    }
+    return flowBoard;
+}
 @end
 static void swap(Class c, SEL a, SEL b, BOOL meta) {
     Class k = meta ? object_getClass(c) : c;
@@ -543,6 +561,15 @@ static NSDictionary *run(NSDictionary *req) {
         NSString *byMenu = nil;
         if (f & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) {
             taken = [w performKeyEquivalent:down];
+            // An item sent to the first responder (Paste, Copy, Select All) in a window that is not key: through the
+            // window's responders first, as AppKit sends it for the key window; the menu bar's own route sends it to
+            // the key window's, which an app not in front has none of (it says it took the key and nothing happens).
+            if (!taken && !w.isKeyWindow) {
+                NSMenuItem *i = menuItemFor(NSApp.mainMenu, down.charactersIgnoringModifiers, f);
+                id to = i && !i.target ? menuTarget(i, w) : nil;
+                BOOL may = to && (![to respondsToSelector:@selector(validateMenuItem:)] || [to validateMenuItem:i]);
+                if (may) { taken = [NSApp sendAction:i.action to:to from:i]; if (taken) byMenu = i.title; }
+            }
             if (!taken) { [NSApp.mainMenu update]; taken = [NSApp.mainMenu performKeyEquivalent:down]; }
             // Not taken in a window that is not key: the menu bar's item for this key, checked and run as for the key
             // window (its responder chain asked whether it may, then sent the action).
@@ -655,6 +682,15 @@ static NSDictionary *run(NSDictionary *req) {
         if ([req[@"clear"] boolValue]) [alerts removeAllObjects];
         return @{ @"ok": @YES, @"alerts": a };
     }
+    if ([op isEqualToString:@"pasteboard"]) {
+        NSPasteboard *pb = [NSPasteboard generalPasteboard];
+        [pb clearContents];
+        NSMutableArray *objs = [NSMutableArray array];
+        for (NSString *f in req[@"files"] ?: @[]) [objs addObject:[NSURL fileURLWithPath:f]];
+        if (req[@"text"]) [objs addObject:req[@"text"]];
+        BOOL ok = objs.count == 0 || [pb writeObjects:objs];
+        return @{ @"ok": @(ok), @"own": @(pb == flowBoard), @"types": pb.types ?: @[] };
+    }
     if ([op isEqualToString:@"keywin"]) {
         // The window he works in is the key one (off every screen the app is never made active: that would take the
         // keyboard from the person's own screen). Key status only, inside the app.
@@ -763,6 +799,7 @@ static NSDictionary *run(NSDictionary *req) {
     swap([NSSavePanel class], @selector(runModal), @selector(flow_runModal), NO);
     swap([NSSavePanel class], @selector(beginSheetModalForWindow:completionHandler:), @selector(flow_beginSheetModalForWindow:completionHandler:), NO);
     swap([NSPopover class], @selector(showRelativeToRect:ofView:preferredEdge:), @selector(flow_showRelativeToRect:ofView:preferredEdge:), NO);
+    swap([NSPasteboard class], @selector(generalPasteboard), @selector(flow_generalPasteboard), YES);
     [NSThread detachNewThreadSelector:@selector(serve) toTarget:self withObject:nil];
 }
 

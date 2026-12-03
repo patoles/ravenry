@@ -126,9 +126,19 @@ final class HubClient {
         sc.httpCookieStorage = nil
         sc.requestCachePolicy = .reloadIgnoringLocalCacheData
         streaming = URLSession(configuration: sc, delegate: trust, delegateQueue: nil)
+        // A file the board attaches is any size (a video): no limit on its whole upload, only on a silence.
+        let uc = URLSessionConfiguration.default
+        uc.timeoutIntervalForRequest = 300
+        uc.timeoutIntervalForResource = 7 * 24 * 3600
+        uc.httpCookieStorage = nil
+        uc.requestCachePolicy = .reloadIgnoringLocalCacheData
+        uploads = URLSession(configuration: uc, delegate: trust, delegateQueue: nil)
     }
 
-    deinit { session.invalidateAndCancel(); streaming.invalidateAndCancel() }
+    deinit { session.invalidateAndCancel(); streaming.invalidateAndCancel(); uploads.invalidateAndCancel() }
+
+    /// The uploads' session (the same pinned key): files sent from disk.
+    let uploads: URLSession
 
     /// The live stream's session (the same pinned key).
     let streaming: URLSession
@@ -202,6 +212,36 @@ final class HubClient {
             guard await knock(h) else { failed(h); errors.append((h, URLError(.cannotConnectToHost))); return nil }
             do {
                 let (data, resp) = try await session.data(for: request(h, method, path, body: body, headers: headers, timeout: timeout))
+                guard let r = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+                answered(h)
+                var hs: [String: String] = [:]
+                for (k, v) in r.allHeaderFields { hs[String(describing: k)] = String(describing: v) }
+                let reply = HubReply(status: r.statusCode, headers: hs, data: data)
+                if r.statusCode == 401, reply.text.contains("\"signedOut\":true") { onSignedOut() }
+                return reply
+            } catch {
+                failed(h)
+                errors.append((h, error))
+                return nil
+            }
+        }
+        if let got { return got }
+        throw failure(order, errors)
+    }
+
+    /// A file sent from disk (a file the board attaches, any size: URLSession streams it from the file), on the first
+    /// address that answers; `progress(sent, total)` as it goes, at most ten times a second. Throws HubFailure when no
+    /// address answers.
+    func executeFile(_ method: String, _ path: String, file: URL, headers: [String: String] = [:], progress: @escaping (Int64, Int64) -> Void) async throws -> HubReply {
+        let order = route.order(check: false)
+        var errors: [(String, Error)] = []
+        let find: (([String]) async -> [String])? = looks.map { l in { _ in await l.get() } }
+        let got: HubReply? = await Route.round(order, isTailnet: route.isTailnet, find: find) { h in
+            guard await knock(h) else { failed(h); errors.append((h, URLError(.cannotConnectToHost))); return nil }
+            do {
+                var req = request(h, method, path, headers: headers, timeout: 300)
+                req.httpBody = nil
+                let (data, resp) = try await uploads.upload(for: req, fromFile: file, delegate: UploadProgress(progress))
                 guard let r = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
                 answered(h)
                 var hs: [String: String] = [:]
@@ -408,5 +448,18 @@ enum Knock {
             q.asyncAfter(deadline: .now() + timeout) { if !denied() { finish(.timeout) } }
             q.asyncAfter(deadline: .now() + max(timeout, patience)) { finish(denied() ? .localNetworkDenied : .timeout) }
         }
+    }
+}
+
+/// How a file sent from disk goes (HubClient.executeFile): its bytes sent, at most ten times a second, and at its end.
+private final class UploadProgress: NSObject, URLSessionTaskDelegate {
+    private let tell: (Int64, Int64) -> Void
+    private var told = Date.distantPast
+    init(_ tell: @escaping (Int64, Int64) -> Void) { self.tell = tell }
+    func urlSession(_ s: URLSession, task: URLSessionTask, didSendBodyData _: Int64, totalBytesSent sent: Int64, totalBytesExpectedToSend total: Int64) {
+        let now = Date()
+        guard now.timeIntervalSince(told) >= 0.1 || sent >= total else { return }
+        told = now
+        tell(sent, total)
     }
 }

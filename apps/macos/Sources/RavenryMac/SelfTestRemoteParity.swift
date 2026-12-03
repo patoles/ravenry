@@ -224,7 +224,7 @@ extension SelfTestBoard {
         rp("rp_away_words_wait", wait(10) { c.waitRows.count == 1 && (hub.state?.deskSession(key)?.away?.queued ?? 0) == 1 }, "\(c.waitRows.count) rows, \(c.log.suffix(3))")
         // A picture added now: held in the hub, shown with its words at the chat's end, sent with them once it is back.
         let png = SelfTestBoard.tinyPng(48, 30)
-        d.attach(x, [("button-left.png", { png })])
+        d.attach(x, [DeskAddItem(name: "button-left.png", url: nil, read: { png })])
         _ = wait(10) { !(DeskAttach.picks[key] ?? []).contains { $0.saving } }
         d.sayTo(x, key: "say:\(key)", "Like this one")
         rp("rp_away_picture_waits", wait(10) { c.waitRows.count == 2 && c.thumbs["waits#1:0"]?.image != nil }, "\(c.waitRows.count) rows \(c.thumbs.keys.filter { $0.hasPrefix("waits") }) \(d.log.suffix(4))")

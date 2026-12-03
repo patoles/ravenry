@@ -41,6 +41,9 @@
           "$ref": "#/$defs/request.events.subscribe"
         },
         {
+          "$ref": "#/$defs/request.file.part"
+        },
+        {
           "$ref": "#/$defs/request.file.put"
         },
         {
@@ -191,6 +194,9 @@
         },
         {
           "$ref": "#/$defs/result.events.subscribe"
+        },
+        {
+          "$ref": "#/$defs/result.file.part"
         },
         {
           "$ref": "#/$defs/result.file.put"
@@ -2210,6 +2216,54 @@
       "additionalProperties": false,
       "description": "Turns on pane.* and daemon.* events for this connection."
     },
+    "request.file.part": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "$ref": "#/$defs/Version"
+        },
+        "type": {
+          "const": "file.part"
+        },
+        "id": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "path": {
+          "$ref": "#/$defs/AbsPath",
+          "description": "<folder>/.inbox/<name>: the name plain, no slash, not starting with a dot."
+        },
+        "upload": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{4,64}$",
+          "description": "The upload's own id: its parts go to a hidden file of it in the .inbox."
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Where this part goes: the bytes already sent."
+        },
+        "data": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "description": "The part, at most 8 MiB (empty only on a last part after others)."
+        },
+        "last": {
+          "type": "boolean",
+          "description": "The last part: the whole file is put at its name (a name taken gets -2, -3)."
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "id",
+        "path",
+        "upload",
+        "offset",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "Writes a file the person sends into a folder named .inbox in parts, for a file of any size: created, never replaced. Only from the person's connection."
+    },
     "request.file.put": {
       "type": "object",
       "properties": {
@@ -3470,6 +3524,54 @@
         },
         "result": {
           "$ref": "#/$defs/Empty"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "id",
+        "method",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    "result.file.part": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "$ref": "#/$defs/Version"
+        },
+        "type": {
+          "const": "result"
+        },
+        "id": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "method": {
+          "const": "file.part"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "done": {
+              "type": "boolean"
+            },
+            "modified_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "path",
+            "size"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [

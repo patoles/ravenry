@@ -448,7 +448,7 @@ class DeskField: NSTextField, NSTextFieldDelegate {
     var onSubmit: ((String) -> Void)?
     /// A box that takes pictures (Attach.swift): Cmd+V or a drop of pictures or files in it adds them, and Return
     /// sends with no words while `sendEmpty` says something was added.
-    var onPictures: (([(String, () -> Data?)]) -> Void)?
+    var onPictures: (([DeskAddItem]) -> Void)?
     var sendEmpty: (() -> Bool)?
     /// Return with nothing to send: the box says so under it (docs/NOTIFICATIONS.md N, "Type something first").
     var onEmpty: (() -> Void)?

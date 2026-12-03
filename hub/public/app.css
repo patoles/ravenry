@@ -1760,6 +1760,10 @@ body.iph-on{overflow:hidden}
 .ch-pk.file .nm{min-width:0;overflow-wrap:anywhere}
 .ch-pk.file .sz{flex:none;color:var(--tx3);font-size:12.5px}
 .ch-pk.saving{opacity:.55}
+.ch-pk.goes{opacity:1}
+.ch-pk.goes.file{padding-bottom:13px}
+.ch-pk .bar{position:absolute;left:8px;right:8px;bottom:4px;height:3px;border-radius:2px;background:var(--sep);overflow:hidden;pointer-events:none}
+.ch-pk .bar i{display:block;height:100%;border-radius:2px;background:var(--work);transition:width .1s linear}
 .ch-pk .x{all:unset;box-sizing:border-box;position:absolute;top:-7px;right:-7px;width:24px;height:24px;border-radius:12px;background:var(--btn);color:var(--btn-tx);display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 0 0 2px var(--card)}
 .ch-pk.file .x{top:50%;right:6px;margin-top:-12px;box-shadow:none;background:transparent;color:var(--tx2)}
 .ch-attach{flex:none;position:relative;width:46px;height:46px;border-radius:10px;background:var(--btn);color:var(--work);display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent}

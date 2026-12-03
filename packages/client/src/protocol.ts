@@ -659,6 +659,8 @@ export interface Methods {
   'pane.unsubscribe': { params: { channel: Channel }; result: Record<string, never> };
   'file.stat': { params: { paths: string[] }; result: { files: FileInfo[] } };
   'file.read': { params: { path: string; offset?: number; tail?: number; limit?: number; format?: 'text' | 'raw' }; result: FileReadResult };
+  'file.put': { params: { path: string; data: string }; result: { path: string; size: number; modified_at?: string } };
+  'file.part': { params: { path: string; upload: string; offset: number; data: string; last?: boolean }; result: { path: string; size: number; done?: boolean; modified_at?: string } };
   'checkpoint.new': {
     params: {
       kind: CheckpointKind;

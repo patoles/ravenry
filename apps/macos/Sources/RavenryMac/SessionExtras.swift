@@ -92,6 +92,8 @@ final class ReplyBox: Box, NSTextFieldDelegate {
         var path: String?
         var short: String?
         var pending = true
+        /// How much the hub has while it saves (percent), for a file of more than 1 MB.
+        var pct: Int?
         init(_ name: String) { self.name = name }
     }
     /// What each session's box holds while the panel draws again (by its key).
@@ -173,7 +175,7 @@ final class ReplyBox: Box, NSTextFieldDelegate {
     func refresh() {
         chips.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for f in ReplyBox.files[key] ?? [] {
-            let name = label(f.pending ? t("panel.saving", ["name": f.name]) : (f.short ?? f.name), Fonts.mono(11.5), "tx2", lines: 1)
+            let name = label(f.pending ? (f.pct.map { t("panel.savingPercent", ["name": f.name, "pct": "\($0)"]) } ?? t("panel.saving", ["name": f.name])) : (f.short ?? f.name), Fonts.mono(11.5), "tx2", lines: 1)
             name.lineBreakMode = .byTruncatingMiddle
             let x = RButton(t("panel.removeFile", ["name": f.name]), .icon, small: true, icon: "close")
             x.run = { [weak self, weak f] in
@@ -246,19 +248,24 @@ final class ReplyBox: Box, NSTextFieldDelegate {
         }
     }
 
-    /// Saves each file in the project's .inbox, one at a time, a chip each while it saves.
+    /// Saves each file in the project's .inbox, sent from its place on disk (any size, HubClient.postFile), a chip each
+    /// while it saves, saying how much the hub has.
     func add(_ urls: [URL]) {
         let k = key, pid = project.id
         for u in urls {
             let f = File(u.lastPathComponent)
             ReplyBox.files[k, default: []].append(f)
-            guard let d = try? Data(contentsOf: u) else {
+            guard FileManager.default.isReadableFile(atPath: u.path) else {
                 ReplyBox.files[k]?.removeAll { $0 === f }
-                ReplyBox.errors[k] = t("panel.couldNotSave", ["name": f.name, "why": "it could not be read"])
+                ReplyBox.errors[k] = t("panel.couldNotSave", ["name": f.name, "why": t("desk.chatNotRead")])
                 Board.lastFront?.log.append("notice \(ReplyBox.errors[k] ?? "")")
                 continue
             }
-            hub?.postBytes("/api/inbox/\(pid.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? pid)", d, filename: f.name) { [weak self] code, j in
+            hub?.postFile("/api/inbox/\(pid.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? pid)", u, filename: f.name, progress: { sent, total in
+                guard total > 1 << 20 else { return }
+                let pct = Int(Double(sent) * 100 / Double(max(1, total)))
+                if pct != f.pct { f.pct = pct; ReplyBox.live[k]?.refresh() }
+            }) { [weak self] code, j in
                 if code == 200, let path = j["path"] as? String {
                     f.path = path; f.short = j["short"] as? String ?? path; f.pending = false
                 } else {

@@ -40,8 +40,10 @@ final class BoardController: UIViewController, WKScriptMessageHandler, WKNavigat
     private var eventsWanted = false
     private var sockets: [Int: URLSessionWebSocketTask] = [:]
     private var nextSid = 1
-    /// A body's parts on their way (`http.part`: a file the board attaches, src/board.ts), by upload.
-    private var parts: [String: Data] = [:]
+    /// A body's parts on their way (`http.part`: a file the board attaches, src/board.ts), by upload: each upload in a
+    /// file of its own in the app's temporary folder (any size: a video), sent from there and removed.
+    private var parts: [String: URL] = [:]
+    private static var uploadsDir: URL { FileManager.default.temporaryDirectory.appendingPathComponent("uploads", isDirectory: true) }
     private var light = false
     private var keyboardTop: CGFloat?
     let secret = SecretField()
@@ -280,11 +282,12 @@ final class BoardController: UIViewController, WKScriptMessageHandler, WKNavigat
     private func hub() -> HubClient? { Hub.client() }
 
     var features: [String] {
-        var f = ["secret", "alerts.state", "http.parts"]
+        var f = ["secret", "alerts.state", "http.parts", "http.progress"]
         let ctx = LAContext()
         let can = ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
         // The demo asks for Face ID before Run only when it is set up: a phone with none still sees the command run.
         if demo ? can : ctx.biometryType != .none { f.append("biometric") }
+        f.append("clipboard")
         return f
     }
 
@@ -326,16 +329,27 @@ final class BoardController: UIViewController, WKScriptMessageHandler, WKNavigat
         case "http":
             let method = (o["method"] as? String ?? "GET").uppercased()
             guard let path = o["path"] as? String, path.hasPrefix("/") else { fail(id, "A path starts with /."); return }
-            // A body sent in parts (http.part) is the parts put together, taken here.
-            var body = (o["b64"] as? String).flatMap { Data(base64Encoded: $0) }
-            if let u = o["upload"] as? String { guard let d = parts.removeValue(forKey: u) else { fail(id, "Not an upload."); return }; body = d }
+            // A body sent in parts (http.part) is sent from the file they were put in, its progress told as it goes
+            // (`upload` events), then the file removed.
+            let body = (o["b64"] as? String).flatMap { Data(base64Encoded: $0) }
+            let upload = o["upload"] as? String
+            let file = upload.flatMap { parts.removeValue(forKey: $0) }
+            if upload != nil && file == nil { fail(id, "Not an upload."); return }
             var headers: [String: String] = [:]
             for (k, v) in o["headers"] as? [String: Any] ?? [:] where ["content-type", "x-filename", "accept"].contains(k.lowercased()) { headers[k] = v as? String }
             let asked = Date()
             Task {
+                defer { if let file { try? FileManager.default.removeItem(at: file) } }
                 guard let c = hub() else { fail(id, "This \(Device.word) is not paired."); return }
                 do {
-                    let r = try await c.execute(method, path, body: method == "GET" || method == "HEAD" ? nil : (body ?? Data()), headers: headers)
+                    let r: HubReply
+                    if let file, let upload {
+                        r = try await c.executeFile(method, path, file: file, headers: headers) { sent, total in
+                            DispatchQueue.main.async { self.event(["event": "upload", "upload": upload, "sent": sent, "total": total]) }
+                        }
+                    } else {
+                        r = try await c.execute(method, path, body: method == "GET" || method == "HEAD" ? nil : (body ?? Data()), headers: headers)
+                    }
                     answered()
                     reply(id, ["status": r.status, "type": r.header("Content-Type") ?? "application/octet-stream", "b64": r.data.base64EncodedString()])
                 } catch { fail(id, unreachable(error, asked: asked)) }
@@ -343,10 +357,31 @@ final class BoardController: UIViewController, WKScriptMessageHandler, WKNavigat
         case "http.part":
             // One part of a body too big for one message, added in order; `http` with `upload` sends it.
             guard let u = o["upload"] as? String, u.range(of: "^[A-Za-z0-9_-]{4,64}$", options: .regularExpression) != nil else { fail(id, "Not an upload."); return }
-            guard let d = (o["b64"] as? String).flatMap({ Data(base64Encoded: $0) }) else { parts[u] = nil; fail(id, "It could not be read."); return }
-            // A cap above the hub's 64 MB a file (POST /api/inbox, which src/board.ts checks first).
-            if (parts[u]?.count ?? 0) + d.count > 96 * 1024 * 1024 { parts[u] = nil; fail(id, "Too big to send."); return }
-            parts[u, default: Data()].append(d)
+            let drop: () -> Void = { [weak self] in if let f = self?.parts.removeValue(forKey: u) { try? FileManager.default.removeItem(at: f) } }
+            guard let d = (o["b64"] as? String).flatMap({ Data(base64Encoded: $0) }) else { drop(); fail(id, "It could not be read."); return }
+            let fm = FileManager.default
+            let dir = Self.uploadsDir
+            if parts[u] == nil {
+                // A new upload: its file made, and those of uploads cut off a day ago and more removed.
+                try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                for old in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+                    if let at = (try? old.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, at < Date().addingTimeInterval(-86400) { try? fm.removeItem(at: old) }
+                }
+                let f = dir.appendingPathComponent(u)
+                guard fm.createFile(atPath: f.path, contents: nil) else { fail(id, "It could not be read."); return }
+                parts[u] = f
+            }
+            guard let f = parts[u] else { return }
+            // Room kept on the device: the file waits here whole before it goes.
+            if let free = (try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage, free < Int64(d.count) + 200 * 1024 * 1024 {
+                drop(); fail(id, "There is not room on this \(Device.word) to send it."); return
+            }
+            do {
+                let h = try FileHandle(forWritingTo: f)
+                defer { try? h.close() }
+                try h.seekToEnd()
+                try h.write(contentsOf: d)
+            } catch { drop(); fail(id, "It could not be read."); return }
             reply(id)
         case "hub.call":
             let method = o["method"] as? String ?? "GET"
@@ -430,6 +465,11 @@ final class BoardController: UIViewController, WKScriptMessageHandler, WKNavigat
             events?.close(); events = nil
             Revokes.signOut()
             (view.window?.windowScene?.delegate as? SceneDelegate)?.showPairing()
+        // The board's copy (a tap on code or on selected words, hub/public/app.js lvCopyText): the iPhone's own
+        // pasteboard, whatever WebKit lets the page do (its origin, ravenry-app://phone, is not a secure one).
+        case "clipboard.write":
+            UIPasteboard.general.string = o["text"] as? String ?? ""
+            reply(id)
         case "back.done": reply(id)
         default: fail(id, "This \(Device.model) app does not do \(op) yet.")
         }

@@ -44,13 +44,14 @@ export const DI = {
   steer: svg('<path d="M4 15c0-4.8 3-8 8.5-8"/><path d="M10 4l3 3-3 3"/><path d="M11.5 15.5h5"/>', 17, ' stroke-width="2"'),
 };
 
-/** A file's size in the chat's words: "820 B", "48 KB", "3.1 MB". */
+/** A file's size in the chat's words: "820 B", "48 KB", "3.1 MB", "1.2 GB". */
 export function fileSize(n) {
   const x = Number(n);
   if (!Number.isFinite(x) || x < 0) return '';
   if (x < 1024) return `${x} B`;
   if (x < 1024 * 1024) return `${Math.round(x / 1024)} KB`;
-  return `${(x / 1048576).toFixed(1).replace(/\.0$/, '')} MB`;
+  if (x < 1024 * 1048576) return `${(x / 1048576).toFixed(1).replace(/\.0$/, '')} MB`;
+  return `${(x / 1073741824).toFixed(1).replace(/\.0$/, '')} GB`;
 }
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -1278,8 +1279,13 @@ function sentFiles(files, img, t) {
 export function chatPicksHtml(picks, t) {
   return (picks || []).map((p) => {
     const x = `<button type="button" class="x" data-dk="chat-unpick" data-dk-key="${esc(p.id)}" aria-label="${esc(t('desk.chatRemoveFile', { name: p.name }))}">${DI.x}</button>`;
-    const body = p.url ? `<img src="${esc(p.url)}" alt="${esc(p.name)}">` : `${DI.file}<span class="nm">${esc(p.name)}</span><span class="sz">${esc(fileSize(p.size))}</span>`;
-    return `<span class="ch-pk ${p.url ? 'img' : 'file'}${p.saving ? ' saving' : ''}" data-ch-pick="${esc(p.id)}">${body}${x}</span>`;
+    // A file of more than a moment's upload (over 1 MB) says how much the Mac has while it saves, over a bar in its foot.
+    const goes = p.saving && p.size > 1048576;
+    const pct = goes ? Math.min(100, Math.floor(((p.sent || 0) * 100) / p.size)) : 0;
+    const sz = goes ? t('desk.chatSaving', { pct, size: fileSize(p.size) }) : fileSize(p.size);
+    const body = p.url ? `<img src="${esc(p.url)}" alt="${esc(p.name)}">` : `${DI.file}<span class="nm">${esc(p.name)}</span><span class="sz">${esc(sz)}</span>`;
+    const bar = goes ? `<span class="bar" aria-hidden="true"><i style="width:${pct}%"></i></span>` : '';
+    return `<span class="ch-pk ${p.url ? 'img' : 'file'}${p.saving ? ' saving' : ''}${goes ? ' goes' : ''}" data-ch-pick="${esc(p.id)}">${body}${bar}${x}</span>`;
   }).join('');
 }
 

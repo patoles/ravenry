@@ -8,6 +8,7 @@ import { projectPageHtml, projectStripHtml, deskModel, deskHtml, callCard, chatK
 import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
 import { runFor, machineTag } from './desk-view.js';
 import { bgOpen, fitBg } from './desk-view.js';
+import { fileSize } from './desk-view.js';
 import { talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab } from './talk-view.js';
 import { createNotices } from './notices.js';
 import { sentLine, sentKeep } from './desk-view.js';
@@ -678,6 +679,40 @@ async function post(url, body, headers = {}) {
   // What else the refusal says (the chat's half-typed words, `draft`) goes with the error, as `body`.
   if (!res.ok) throw Object.assign(new Error(j.error || `HTTP ${res.status}`), { body: j });
   return j;
+}
+
+// A file to the inbox route (POST /api/inbox/<project>), streamed from the phone's own file, never read whole by the
+// page, so a video of any size goes; `onProgress(sent, total)` as it goes, at most ten times a second. In the phone
+// app its shell carries it (apps/phone/src/board.ts, window.ravenryApp.upload; an older app through its fetch, with no
+// progress); in a browser an XMLHttpRequest (fetch says nothing of an upload's progress). The promise has `abort()`.
+function upload(url, file, headers = {}, onProgress = null) {
+  const app = window.ravenryApp;
+  if (app && typeof app.upload === 'function') return app.upload(url, file, headers, onProgress);
+  if (app) { const pr = post(url, file, headers); pr.abort = () => {}; return pr; }
+  const x = new XMLHttpRequest();
+  const pr = new Promise((resolve, reject) => {
+    x.open('POST', url);
+    for (const [k, v] of Object.entries({ 'X-Ravenry': '1', 'X-Mission-Control': '1', ...headers })) x.setRequestHeader(k, v);
+    let told = 0;
+    x.upload.onprogress = (e) => {
+      const now = Date.now();
+      if (!onProgress || (now - told < 100 && e.loaded < e.total)) return;
+      told = now;
+      onProgress(e.loaded, e.lengthComputable ? e.total : file.size);
+    };
+    x.onload = () => {
+      let j = {};
+      try { j = JSON.parse(x.responseText || '{}'); } catch { /* empty */ }
+      if (x.status === 401) signedOut();
+      if (x.status >= 200 && x.status < 300) resolve(j);
+      else reject(Object.assign(new Error(j.error || `HTTP ${x.status}`), { body: j }));
+    };
+    x.onerror = () => reject(new Error(S('desk.chatSaveCut')));
+    x.onabort = () => reject(Object.assign(new Error(S('desk.chatSaveStopped')), { aborted: true }));
+    x.send(file);
+  });
+  pr.abort = () => x.abort();
+  return pr;
 }
 
 // ------------------------------------------------------------ left column
@@ -2652,7 +2687,7 @@ function joinNames(a) {
 // A file chip, as the composer shows it: the saved path, or "Saving ..."
 // while it uploads, with a remove button carrying `attrs`.
 function fileChip(f, attrs) {
-  return `<span class="chip">${esc(f.pending ? 'Saving ' + f.name + '...' : f.short)}<button ${attrs} aria-label="Remove ${esc(f.name)}"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 2l6 6M8 2L2 8"></path></svg></button></span>`;
+  return `<span class="chip">${esc(f.pending ? 'Saving ' + f.name + '...' + (f.pct != null ? ` ${f.pct}%` : '') : f.short)}<button ${attrs} aria-label="Remove ${esc(f.name)}"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 2l6 6M8 2L2 8"></path></svg></button></span>`;
 }
 
 function renderChips(pid) {
@@ -2672,7 +2707,10 @@ async function saveToInbox(pid, files, list, redraw) {
     list.push(entry);
     redraw();
     try {
-      const r = await post(`/api/inbox/${encodeURIComponent(pid)}`, f, { 'X-Filename': encodeURIComponent(f.name || 'image.png') });
+      const r = await upload(`/api/inbox/${encodeURIComponent(pid)}`, f, { 'X-Filename': encodeURIComponent(f.name || 'image.png') }, (sent, total) => {
+        const pct = total > 1 << 20 ? Math.floor((sent * 100) / total) : null;
+        if (pct !== entry.pct) { entry.pct = pct; redraw(); }
+      });
       Object.assign(entry, { pending: false, path: r.path, short: r.short });
     } catch (e) {
       const k = list.indexOf(entry);
@@ -4267,10 +4305,12 @@ function chatPick(files) {
   c.picks = c.picks || [];
   for (const file of files) {
     const img = /^image\/(png|jpeg|gif|webp)$/.test(file.type || '');
-    const p = { id: `p${++chatPickN}`, name: file.name || (img ? 'photo.jpg' : 'file'), size: file.size, type: file.type || '', url: img ? URL.createObjectURL(file) : null, saving: true, path: null };
-    p.saved = post(`/api/inbox/${encodeURIComponent(c.pid)}`, file, { 'X-Filename': encodeURIComponent(p.name) })
-      .then((r) => { p.path = r.path; })
-      .catch((e) => { toaster().error(S('desk.chatSaveFailed', { name: p.name, why: e.message })); if (c.picks) c.picks = c.picks.filter((x) => x !== p); })
+    const p = { id: `p${++chatPickN}`, name: file.name || (img ? 'photo.jpg' : 'file'), size: file.size, type: file.type || '', url: img ? URL.createObjectURL(file) : null, saving: true, path: null, sent: 0 };
+    // Streamed (upload): a video of any size; its chip says how much the Mac has as it goes (chatPickProgress).
+    p.up = upload(`/api/inbox/${encodeURIComponent(c.pid)}`, file, { 'X-Filename': encodeURIComponent(p.name) }, (sent) => { p.sent = sent; chatPickProgress(p); });
+    p.saved = p.up
+      .then((r) => { p.path = r.path; p.sent = p.size; })
+      .catch((e) => { if (!e.aborted) toaster().error(S('desk.chatSaveFailed', { name: p.name, why: e.message })); if (c.picks) c.picks = c.picks.filter((x) => x !== p); })
       .finally(() => { p.saving = false; if (dk.chat === c) renderChatCompose(c); });
     c.picks.push(p);
   }
@@ -4314,10 +4354,22 @@ async function deskChatSend(text) {
   delete dk.drafts.chat;
   const input = $('#dk-ch-foot textarea');
   if (input) { input.value = ''; deskGrowOne(input); }
+// A pick's chip as its upload goes: its words ("37% of 315 MB") and its bar, in place (never the box drawn again).
+function chatPickProgress(p) {
+  const el = document.querySelector(`[data-ch-pick="${p.id}"]`);
+  if (!el) return;
+  const pct = p.size ? Math.min(100, Math.floor((p.sent * 100) / p.size)) : 0;
+  const sz = el.querySelector('.sz');
+  if (sz) sz.textContent = S('desk.chatSaving', { pct, size: fileSize(p.size) });
+  const bar = el.querySelector('.bar i');
+  if (bar) bar.style.width = `${pct}%`;
+}
   chatPost(c, mine);
 }
 // His message typed into the session (POST /api/desk/reply), as a chat app sends (2026-12-01: "when sending a message
 // there's a delay before it appears"): his bubble in this frame with Sending under it, the box empty and still his
+  // One still saving: its upload stopped (the Mac keeps nothing of it).
+  if (p && p.saving && p.up && p.up.abort) p.up.abort();
 // (another can follow at once), the chat at its foot; the mark goes once the hub typed it. Refused: why under his
 // bubble with Try again (chatRetry), and his words back in the box when it is empty.
 async function chatPost(c, mine) {

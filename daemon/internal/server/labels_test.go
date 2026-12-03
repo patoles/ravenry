@@ -241,6 +241,57 @@ func TestFilePut(t *testing.T) {
 	}
 }
 
+// file.part (docs/REMOTE.md): a file of any size in parts, at their
+// offsets of a hidden file of the upload; the last puts it whole at its
+// name, a name taken getting -2; a part out of order is refused.
+func TestFilePart(t *testing.T) {
+	d := startDaemon(t)
+	c := d.dial(client.Options{Name: "app"})
+	dir := t.TempDir()
+	p := filepath.Join(dir, ".inbox", "clip.mp4")
+	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	part := func(upload string, off int64, s string, last bool) proto.FilePartResult {
+		return call[proto.FilePartResult](t, c, "file.part", map[string]any{"path": p, "upload": upload, "offset": off, "data": b64(s), "last": last})
+	}
+	if r := part("up01", 0, "hello ", false); r.Size != 6 || r.Done {
+		t.Fatalf("first part %+v", r)
+	}
+	if _, err := os.Stat(p); err == nil {
+		t.Fatalf("the file is at its name before its last part")
+	}
+	if e := callErr(t, c, "file.part", map[string]any{"path": p, "upload": "up01", "offset": 3, "data": b64("x")}); e.Code != proto.CodeBadRequest {
+		t.Fatalf("out of order: %s", e.Code)
+	}
+	r := part("up01", 6, "world", true)
+	if r.Path != p || r.Size != 11 || !r.Done {
+		t.Fatalf("last part %+v", r)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "hello world" {
+		t.Fatalf("written %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".inbox", ".up01.part")); err == nil {
+		t.Fatalf("the hidden file stayed")
+	}
+	// The same name again: -2, the first never replaced.
+	if r := part("up02", 0, "again", true); r.Path != filepath.Join(dir, ".inbox", "clip-2.mp4") || r.Size != 5 {
+		t.Fatalf("taken name %+v", r)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "hello world" {
+		t.Fatalf("replaced %q", b)
+	}
+	if e := callErr(t, c, "file.part", map[string]any{"path": p, "upload": "up03", "offset": 5, "data": b64("x")}); e.Code != proto.CodeNotFound {
+		t.Fatalf("no such upload: %s", e.Code)
+	}
+	for _, bad := range []map[string]any{
+		{"path": filepath.Join(dir, "clip.mp4"), "upload": "up04", "offset": 0, "data": b64("x")},
+		{"path": p, "upload": "up05", "offset": 0, "data": ""},
+	} {
+		if e := callErr(t, c, "file.part", bad); e.Code != proto.CodeBadRequest {
+			t.Fatalf("%v: %s", bad, e.Code)
+		}
+	}
+}
+
 // A bell in a pane a window does not show: pane.bell, for its tab (the
 // terminal-basics picture, F4). A BEL that ends an OSC sequence (a title)
 // is not a bell; a program ringing in a loop gives one a second.

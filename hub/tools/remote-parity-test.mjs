@@ -40,6 +40,7 @@
 // RAVENRYD_BIN names the ravenryd (default ../daemon/ravenryd).
 import { withTestHome, TEST_HOME } from './test-guard.mjs';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
@@ -289,7 +290,7 @@ async function phoneAway() {
       const end = await until(() => p.evaluate(() => { const a = document.querySelector('#dk-ch .ch-away'); const w = [...document.querySelectorAll('#dk-ch .ch-waits')]; if (w.length < 2) return null; const ph = (document.querySelector('#dk-ch-foot textarea') || {}).placeholder; return a && w.length ? { card: a.className, words: a.querySelector('p').textContent, acts: [...a.querySelectorAll('.aw-b')].map((b) => b.textContent.trim()), waits: w.map((x) => [x.querySelector('.ch-wait-l').textContent, x.querySelector('.bb').textContent]), last: (document.querySelector('#dk-ch > :last-child') || {}).className, box: ph, under: (document.querySelector('#dk-ch-foot .ch-there') || {}).textContent, think: !!document.querySelector('#dk-ch .ch-think, #dk-ch [data-ch-since]') } : null; }), 15000, 300);
       if (scheme === 'dark') {
         check('phone_away_chat_end', !!end && /silent/.test(end.card) && /^No answer from devbox since \d\d:\d\d\. It may still be working\. Last seen: Write design\/hero-v3@2x\.png\./.test(end.words) && !end.think, end);
-        check('phone_away_chat_words_wait', !!end && end.waits.length === 2 && end.waits[0][0] === 'Waits for devbox, goes when it is back' && end.waits[0][1] === 'Also one with the button on the left' && end.waits[1][1] === 'Like this one' && /ch-waits/.test(end.last || ''), end && [end.waits, end.last]);
+        check('phone_away_chat_words_wait', !!end && end.waits.length === 2 && end.waits[0][0] === 'Waits for devbox, goes when it is back' && end.waits[0][1] === 'Also one with the button on the left' && /^screen-recording\.mov20 MBLike this one$/.test(end.waits[1][1]) && /ch-waits/.test(end.last || ''), end && [end.waits, end.last]);
         check('phone_away_box_says_so', !!end && end.box === 'Goes when devbox is back' && end.under === 'Pictures you add wait here and go to devbox with your words.', end && [end.box, end.under]);
         // The picture held with its words, drawn from the hub's copy.
         await p.evaluate(() => { const el = [...document.querySelectorAll('#dk-ch .ch-waits')].pop(); if (el) el.scrollIntoView({ block: 'center' }); });
@@ -396,6 +397,15 @@ try {
   const again = await fetch(base + `/api/inbox/${encodeURIComponent(remoteId)}`, { method: 'POST', headers: { 'x-filename': 'neck-photo.png', 'X-Ravenry': '1' }, body: PNG });
   const againBody = await again.json().catch(() => null);
   check('f2_inbox_same_name_kept_both', again.status === 200 && againBody.path === path.join(PROJ, '.inbox', 'neck-photo-2.png'), [again.status, againBody]);
+  // A video of 40 MB, more than one file.put takes (the daemon reads a message of 16 MiB at most): to devbox's .inbox in
+  // parts as it comes (file.part), whole, with no hidden part left there.
+  const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+  const VID = crypto.randomBytes(40 << 20);
+  const vb = await fetch(base + `/api/inbox/${encodeURIComponent(remoteId)}`, { method: 'POST', headers: { 'x-filename': 'walkthrough.mp4', 'X-Ravenry': '1' }, body: VID });
+  const vbBody = await vb.json().catch(() => null);
+  const VID_AT = path.join(PROJ, '.inbox', 'walkthrough.mp4');
+  check('f2_large_file_to_devbox_in_parts', vb.status === 200 && vbBody.path === VID_AT && vbBody.size === VID.length && fs.existsSync(VID_AT) && sha(fs.readFileSync(VID_AT)) === sha(VID), [vb.status, vbBody, fs.existsSync(VID_AT) && fs.statSync(VID_AT).size]);
+  check('f2_large_file_no_part_left_there', !fs.readdirSync(path.join(PROJ, '.inbox')).some((n) => n.endsWith('.part')), fs.readdirSync(path.join(PROJ, '.inbox')));
   const said = 'Ember, but the neck less tilted, like my photo';
   const rp = await post('/api/desk/reply', { projectId: remoteId, surfaceId: SURFACE, text: said, paths: [SENT] });
   check('f2_reply_with_file_accepted', rp.status === 200, [rp.status, rp.body]);
@@ -500,11 +510,17 @@ try {
   const hbBody = await hb.json().catch(() => null);
   const HELD_AT = path.join(PROJ, '.inbox', 'button-left.png');
   check('f4_picture_held_here', hb.status === 200 && hbBody.held === true && hbBody.path === HELD_AT && !fs.existsSync(HELD_AT), [hb.status, hbBody, fs.existsSync(HELD_AT)]);
+  // A recording of 20 MB too: held here whole, sent there in parts once it is back.
+  const REC = crypto.randomBytes(20 << 20);
+  const rb = await fetch(base + `/api/inbox/${encodeURIComponent(remoteId)}`, { method: 'POST', headers: { 'x-filename': 'screen-recording.mov', 'X-Ravenry': '1' }, body: REC });
+  const rbBody = await rb.json().catch(() => null);
+  const REC_AT = path.join(PROJ, '.inbox', 'screen-recording.mov');
+  check('f4_large_file_held_here', rb.status === 200 && rbBody.held === true && rbBody.path === REC_AT && !fs.existsSync(REC_AT), [rb.status, rbBody]);
   const SAY2 = 'Like this one';
-  const q2 = await post('/api/desk/reply', { projectId: remoteId, surfaceId: SURFACE, text: SAY2, paths: [HELD_AT] });
+  const q2 = await post('/api/desk/reply', { projectId: remoteId, surfaceId: SURFACE, text: SAY2, paths: [HELD_AT, REC_AT] });
   const ch4b = await getJson(`/api/desk/chat?key=${encodeURIComponent(KEY)}`);
   const w2 = ((ch4b.body || {}).waiting || []).find((x) => x.text === SAY2);
-  check('f4_picture_waits_with_its_words', q2.status === 200 && q2.body.queued === true && !!w2 && w2.files.length === 1 && w2.files[0].picture && w2.files[0].name === 'button-left.png', [q2.status, q2.body, w2]);
+  check('f4_picture_waits_with_its_words', q2.status === 200 && q2.body.queued === true && !!w2 && w2.files.length === 2 && w2.files[0].picture && w2.files[0].name === 'button-left.png', [q2.status, q2.body, w2]);
   if (w2 && w2.files[0]) {
     const g2 = await fetch(base + w2.files[0].url);
     const b2 = Buffer.from(await g2.arrayBuffer());
@@ -532,6 +548,7 @@ try {
   check('f4_words_go_when_back', !!went && JSON.parse(went).submitted === SAY, went);
   const went2 = await until(() => (fs.readFileSync(LOGF, 'utf8').split('\n').find((x) => x.includes(SAY2)) || null), 15000, 250);
   check('f4_held_picture_went_there', !!went2 && JSON.parse(went2).submitted.includes(HELD_AT) && fs.existsSync(HELD_AT) && fs.readFileSync(HELD_AT).equals(HELD), [went2, fs.existsSync(HELD_AT)]);
+  check('f4_held_large_file_went_there_whole', !!went2 && JSON.parse(went2).submitted.includes(REC_AT) && fs.existsSync(REC_AT) && sha(fs.readFileSync(REC_AT)) === sha(REC), [went2, fs.existsSync(REC_AT) && fs.statSync(REC_AT).size]);
   check('f4_words_in_order', !!went && !!went2 && fs.readFileSync(LOGF, 'utf8').indexOf(SAY) < fs.readFileSync(LOGF, 'utf8').indexOf(SAY2));
   const st5 = await state();
   check('f4_back_everywhere', !((st5.projects || []).find((x) => x.id === remoteId) || {}).away && !st5.desk.counts.away && (st5.desk.backs || []).some((b) => b.key === KEY && b.machine === 'devbox'), { counts: st5.desk.counts, backs: st5.desk.backs });

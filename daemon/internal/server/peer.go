@@ -39,7 +39,8 @@ var personOnly = map[string]bool{
 	// Ending a grant takes back what a person gave.
 	"pane.revoke": true,
 	// A file the person sends to a session here (docs/REMOTE.md).
-	"file.put": true,
+	"file.put":  true,
+	"file.part": true,
 }
 
 type connKey struct{}

@@ -40,12 +40,13 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
+import okio.buffer
+import okio.source
 import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
@@ -524,8 +525,9 @@ class MainActivity : FragmentActivity() {
                 val path = o.str("path", "")
                 if (!path.startsWith("/")) { reply(id, false, error = "A path starts with /."); return }
                 val bytes = o.str("b64")?.let { Base64.getDecoder().decode(it) }
-                // A body sent in parts (http.part) is read from its file as it goes, then deleted.
-                val parts = o.str("upload")?.let { partFile(it) ?: run { reply(id, false, error = "Not an upload."); return } }
+                // A body sent in parts (http.part) is read from its file as it goes, its progress told (`upload` events), then deleted.
+                val upload = o.str("upload")
+                val parts = upload?.let { partFile(it) ?: run { reply(id, false, error = "Not an upload."); return } }
                 val hs = o.optJSONObject("headers")
                 val headers = mutableMapOf<String, String>()
                 hs?.keys()?.forEach { k -> if (k.lowercase() in PASS_HEADERS) hs.str(k)?.let { headers[k] = it } }
@@ -535,7 +537,9 @@ class MainActivity : FragmentActivity() {
                         val type = headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value
                         val body = when {
                             method == "GET" || method == "HEAD" -> null
-                            parts != null -> parts.asRequestBody(type?.toMediaTypeOrNull())
+                            parts != null -> Counted(parts, type?.toMediaTypeOrNull()) { sent, total ->
+                                event(JSONObject().put("event", "upload").put("upload", upload).put("sent", sent).put("total", total))
+                            }
                             else -> (bytes ?: ByteArray(0)).toRequestBody(type?.toMediaTypeOrNull())
                         }
                         hub().execute(method, path, body, headers).use { r ->
@@ -558,7 +562,8 @@ class MainActivity : FragmentActivity() {
                 uploads.execute {
                     try {
                         val chunk = Base64.getDecoder().decode(b64)
-                        if (f.length() + chunk.size > PARTS_MAX) { f.delete(); reply(id, false, error = "Too big to send."); return@execute }
+                        // Any size (a video), with room kept on the phone: the file waits here whole before it goes.
+                        if (cacheDir.usableSpace < chunk.size + ROOM_KEPT) { f.delete(); reply(id, false, error = "There is not room on this phone to send it."); return@execute }
                         java.io.FileOutputStream(f, true).use { it.write(chunk) }
                         reply(id, true)
                     } catch (e: Exception) { f.delete(); reply(id, false, error = "It could not be read.") }
@@ -722,6 +727,14 @@ class MainActivity : FragmentActivity() {
             }
             "open.settings" -> {
                 runCatching { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) }
+                reply(id, true)
+            }
+            // The board's copy (a tap on code or on selected words, hub/public/app.js lvCopyText): Android's own
+            // clipboard, whatever the WebView lets a page do. Only the page itself reaches here (ravenryShell is
+            // given to the app's own origin, its main frame).
+            "clipboard.write" -> {
+                val cm = getSystemService(android.content.ClipboardManager::class.java) ?: run { reply(id, false, error = "No clipboard."); return }
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Ravenry", o.optString("text", "")))
                 reply(id, true)
             }
             "back.done" -> {
@@ -889,7 +902,8 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun features(): List<String> {
-        val f = mutableListOf("secret", "alerts.state", "http.parts")
+        val f = mutableListOf("secret", "alerts.state", "http.parts", "http.progress")
+        f += "clipboard"
         if (runCatching { UnifiedPush.getDistributors(this).isNotEmpty() }.getOrDefault(false)) f += "push"
         val bio = BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
         // The demo asks for a fingerprint before Run only when one is set up: a phone with none still sees the command run.
@@ -1157,5 +1171,27 @@ private const val STATE_OPENED = "ravenry.opened"
 
 /** The request headers the board's fetch may set on a hub request. */
 private val PASS_HEADERS = setOf("content-type", "x-filename", "accept")
-/** A cap on a body sent in parts, above the hub's 64 MB a file (POST /api/inbox, which src/board.ts checks first), so the cache never fills. */
-private const val PARTS_MAX = 96L * 1024 * 1024
+/** The room a body sent in parts (any size: a video) leaves free on the phone while it waits there whole. */
+private const val ROOM_KEPT = 200L * 1024 * 1024
+
+/** A file sent from disk, read as it goes, its bytes sent told at most ten times a second and at its end. */
+private class Counted(private val f: File, private val type: okhttp3.MediaType?, private val tell: (Long, Long) -> Unit) : okhttp3.RequestBody() {
+    override fun contentType() = type
+    override fun contentLength() = f.length()
+    override fun writeTo(sink: okio.BufferedSink) {
+        val total = contentLength()
+        var sent = 0L
+        var told = 0L
+        f.source().buffer().use { src ->
+            val buf = okio.Buffer()
+            while (true) {
+                val n = src.read(buf, 64 * 1024L)
+                if (n == -1L) break
+                sink.write(buf, n)
+                sent += n
+                val now = SystemClock.elapsedRealtime()
+                if (now - told >= 100 || sent == total) { told = now; tell(sent, total) }
+            }
+        }
+    }
+}

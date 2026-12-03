@@ -75,7 +75,7 @@ if (DEMO) {
 export interface Conn { state: 'up' | 'reconnecting' | 'offline'; via: string; since: number | null; rtt: number | null; reason?: string | null; words?: string | null; mac?: string | null }
 declare global {
   interface Window {
-    ravenryApp?: { openCheckpoint(id: string): void; openSettings(): void; openTailscale(): void; reconnect(): void; platform: string; conn?: Conn | null; alerts?: { on: boolean } | null; openAlertSettings?(): void; form?: string; words?: { thisDevice: string } };
+    ravenryApp?: { openCheckpoint(id: string): void; openSettings(): void; openTailscale(): void; reconnect(): void; platform: string; conn?: Conn | null; alerts?: { on: boolean } | null; openAlertSettings?(): void; form?: string; words?: { thisDevice: string }; upload?: Upload };
     ravenryBack?: () => boolean;
   }
 }
@@ -159,14 +159,16 @@ async function confirmRun(sh: Shell, path: string, bytes: Uint8Array | null): Pr
   try { await sh.call('biometric', { title: 'Run this command?' }); return true; } catch { return false; }
 }
 
-// A file the board attaches (POST /api/inbox/<project>, the Mac's route and
-// its limit: 64 MB a file, hub/server/index.mjs) goes to the shell in parts
-// of PART bytes (`http.part`), read from the file a part at a time: one
+// A file the board attaches (POST /api/inbox/<project>, the Mac's route: any
+// size, streamed to disk there, hub/server/index.mjs) goes to the shell in
+// parts of PART bytes (`http.part`), read from the file a part at a time: one
 // message of a whole file in base64 ran the WebView out of memory (Android,
-// a 60 MB file, 2026-11-16: the page crashed and the file was lost). A shell
-// without `http.parts` (an older app) gets the body in one message.
+// a 60 MB file, 2026-11-16: the page crashed and the file was lost). The
+// shell keeps the parts on disk and sends them from there. A shell without
+// `http.parts` (an older app) gets the body in one message, at most
+// OLD_MAX (its own cap).
 const PART = 512 * 1024;
-const INBOX_MAX = 64 * 1024 * 1024;
+const OLD_MAX = 64 * 1024 * 1024;
 const blobOf = (init?: RequestInit): Blob | null => (init && init.body instanceof Blob ? init.body : null);
 const jsonError = (status: number, error: string): Response => new Response(JSON.stringify({ error }), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -176,8 +178,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   const sh = await ready;
   const method = String((init && init.method) || (input instanceof Request ? input.method : 'GET')).toUpperCase();
   const blob = method === 'GET' || method === 'HEAD' ? null : blobOf(init);
-  // Over the hub's limit, said before a byte goes (the hub would cut the upload off, which reads as a Mac not answering).
-  if (blob && url.pathname.startsWith('/api/inbox/') && blob.size > INBOX_MAX) return jsonError(413, t('phone.fileTooBig'));
+  // Over what an older app takes in one message, said before a byte goes.
+  if (blob && blob.size > OLD_MAX && !sh.has('http.parts')) return jsonError(413, t('phone.fileTooBig'));
   const parts = !!blob && blob.size > PART && sh.has('http.parts');
   const bytes = method === 'GET' || method === 'HEAD' || parts ? null : await bodyBytes(input, init);
   const path = url.pathname + url.search;
@@ -202,6 +204,55 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   const body = r.status === 204 || r.status === 304 ? null : (b64.to(r.b64 || '') as BodyInit);
   return new Response(body, { status: r.status, headers: { 'Content-Type': r.type || 'application/octet-stream' } });
 };
+
+/** hub/public/app.js upload: a file to the hub with its progress; the promise has abort(). */
+type Upload = (url: string, file: Blob, headers: Record<string, string>, onProgress?: ((sent: number, total: number) => void) | null) => Promise<unknown> & { abort(): void };
+
+// A file the board attaches, with its progress (app.js upload): its parts
+// handed to the shell (http.part), then sent by the shell from the file it
+// keeps (http with `upload`). A shell that says how its upload goes
+// (`http.progress`: `upload` events of sent and total bytes) counts for the
+// second half of the bar, the parts handed for the first; another only the
+// parts handed. abort() stops handing parts (the hub never gets the file).
+const uploadFile: Upload = (url, file, headers, onProgress) => {
+  let stopped = false;
+  const pr = (async () => {
+    const sh = await ready;
+    const path = new URL(url, location.href);
+    const tell = (x: number) => { if (onProgress) onProgress(Math.min(file.size, Math.round(x)), file.size); };
+    const native = sh.has('http.progress');
+    const handed = native ? 0.5 : 1;
+    let r: { status: number; type?: string; b64?: string };
+    const h = { 'X-Ravenry': '1', 'Content-Type': 'application/octet-stream', ...headers };
+    try {
+      if (sh.has('http.parts') && file.size > 0) {
+        const upload = `u${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+        let told = 0;
+        for (let at = 0; at < file.size; at += PART) {
+          if (stopped) throw Object.assign(new Error(t('desk.chatSaveStopped')), { aborted: true });
+          await sh.call('http.part', { upload, b64: b64.from(new Uint8Array(await file.slice(at, at + PART).arrayBuffer())) });
+          const now = Date.now();
+          if (now - told >= 100) { told = now; tell(Math.min(file.size, at + PART) * handed); }
+        }
+        const off = native ? sh.on('upload', (m) => { if (m.upload === upload && typeof m.sent === 'number') tell(file.size * handed + Number(m.sent) * (1 - handed)); }) : () => {};
+        try { r = await sh.call('http', { method: 'POST', path: path.pathname + path.search, headers: h, upload }); } finally { off(); }
+      } else {
+        if (file.size > OLD_MAX) throw new Error(t('phone.fileTooBig'));
+        r = await sh.call('http', { method: 'POST', path: path.pathname + path.search, headers: h, b64: b64.from(new Uint8Array(await file.arrayBuffer())) });
+      }
+    } catch (e) {
+      if ((e as { aborted?: boolean }).aborted) throw e;
+      throw new Error((e as Error).message || 'The computer did not answer.');
+    }
+    let j: { error?: string } = {};
+    try { j = JSON.parse(new TextDecoder().decode(b64.to(r.b64 || ''))); } catch { /* empty */ }
+    if (r.status < 200 || r.status >= 300) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { body: j });
+    tell(file.size);
+    return j;
+  })();
+  return Object.assign(pr, { abort: () => { stopped = true; } });
+};
+if (window.ravenryApp) window.ravenryApp.upload = uploadFile;
 
 // ---------------------------------------------------------------- the live stream
 

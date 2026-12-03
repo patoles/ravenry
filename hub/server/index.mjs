@@ -4487,7 +4487,7 @@ async function programWrite(what, body, by) {
 }
 
 function safeName(name) {
-  let n = path.basename(String(name || 'file')).replace(/[^\w.@+-]+/g, '-').replace(/^-+/, '').slice(0, 120) || 'file';
+  let n = path.basename(String(name || 'file')).replace(/[^\w.@+-]+/g, '-').replace(/^[-.]+/, '').slice(0, 120) || 'file';
   if (/^image\.(png|jpe?g|gif|webp)$/i.test(n)) {
     const d = new Date();
     const pad = (x) => String(x).padStart(2, '0');
@@ -4496,28 +4496,241 @@ function safeName(name) {
   return n;
 }
 
-function saveToInbox(project, name, buf) {
-  if (!project.folder || !fs.existsSync(project.folder)) throw new Error('The project folder does not exist.');
+// ------------------------------------------------------------ files the person adds
+//
+// POST /api/inbox/<project> (a picture or a file pasted, dropped or chosen in a chat's box, on the Mac and the phone; its
+// name in X-Filename): taken as it comes and written to disk a piece at a time, never held whole, so a video of any size
+// goes. It is written under a hidden name beside where it goes (.upload-<id>.part) and put at its own name only once
+// whole, so an upload cut off never leaves part of a file under a name a session could open. On this Mac there is no cap
+// but the disk: a file that would leave less than KEEP_FREE free is refused before a byte is written. A project on
+// another machine gets it in its folder's .inbox there, passed on in parts as it comes (the daemon's file.part,
+// docs/REMOTE.md), the hub keeping its copy; a daemon from before file.part takes one file.put of at most
+// PUT_ONCE_MAX. Every refusal is an answer with words (refuseBody), never a connection cut: on 2026-12-03 a video
+// pasted on the Mac said only "The network connection was lost" (the old route read 64 MB at most, then cut it).
+
+/** What a file may leave free on the disk it is written to. */
+const KEEP_FREE = 1e9;
+/** A piece passed on to another machine (file.part): 4 MiB, 5.3 MiB in base64, under the daemon's 16 MiB a message. */
+const PART = 4 << 20;
+/** One file.put (a daemon from before file.part): its base64 and envelope under the daemon's 16 MiB a message. */
+const PUT_ONCE_MAX = 11 * 1024 * 1024;
+
+function sizeWords(n) {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1).replace(/\.0$/, '')} GB`;
+  if (n >= 1e6) return `${Math.round(n / 1e6)} MB`;
+  if (n >= 1e3) return `${Math.round(n / 1e3)} KB`;
+  return `${n} bytes`;
+}
+
+function freeBytes(dir) {
+  try { const s = fs.statfsSync(dir); return s.bavail * s.bsize; } catch { return Infinity; }
+}
+
+// A machine whose daemon is from before file.part: what it takes, said.
+const tooOld = (machine, base, n) => `${machine} runs an older Ravenry, which takes a file of at most ${sizeWords(PUT_ONCE_MAX)}${base && n ? ` (${base} is ${sizeWords(n)})` : ''}. Update it on the Machines page to send larger files there.`;
+
+const uploadId = () => `u${Date.now().toString(36)}${crypto.randomBytes(5).toString('hex')}`;
+
+// The project's .inbox on this Mac, made when missing and kept out of git; null when its folder is not here.
+function inboxDir(project) {
+  if (!project.folder || !fs.existsSync(project.folder)) return null;
   const dir = path.join(project.folder, '.inbox');
   fs.mkdirSync(dir, { recursive: true });
   const gi = path.join(dir, '.gitignore');
   if (!fs.existsSync(gi)) fs.writeFileSync(gi, '# Files dropped on Ravenry. Kept out of git.\n*\n');
-  const base = safeName(name);
-  const ext = path.extname(base);
-  const stem = base.slice(0, base.length - ext.length);
-  let file = path.join(dir, base);
-  for (let k = 2; fs.existsSync(file); k++) file = path.join(dir, `${stem}-${k}${ext}`);
-  fs.writeFileSync(file, buf, { flag: 'wx' });
-  return file;
+  return dir;
 }
 
-// A file the person sends to a project on another machine: into its
-// folder's .inbox there (the daemon's file.put, create only), a name taken
-// there getting -2, -3; the hub keeps its copy (server/places.mjs).
+// A whole file (`from`, a hidden name in `dir`) put at its name `base` there: linked, so a file at that name is never
+// replaced (a name taken gets -2, -3), then the hidden name removed. Its path.
+function placeAt(from, dir, base) {
+  const ext = path.extname(base);
+  const stem = base.slice(0, base.length - ext.length);
+  for (let k = 1; k <= 1000; k++) {
+    const file = path.join(dir, k === 1 ? base : `${stem}-${k}${ext}`);
+    try {
+      fs.linkSync(from, file);
+    } catch (e) {
+      if (e.code === 'EEXIST') continue;
+      // A disk without hard links: renamed, once nothing is at that name.
+      if (fs.existsSync(file)) continue;
+      fs.renameSync(from, file);
+      return file;
+    }
+    fs.rmSync(from, { force: true });
+    return file;
+  }
+  throw new Error('Too many files of that name there already.');
+}
+
+// Bytes the hub has whole (a filmstrip) into the project's .inbox, as an upload is put there.
+function saveToInbox(project, name, buf) {
+  const dir = inboxDir(project);
+  if (!dir) throw new Error('The project folder does not exist.');
+  const tmp = path.join(dir, `.upload-${uploadId()}.part`);
+  fs.writeFileSync(tmp, buf, { flag: 'wx', mode: 0o644 });
+  try { return placeAt(tmp, dir, safeName(name)); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
+}
+
+// A request's body taken as it comes into `tmp` (a new hidden file), a piece of `piece` bytes at a time, never held
+// whole. `each(piece, last)`, when given, is awaited for each piece (another machine's file.part), the body paused
+// meanwhile, so the upload goes at the pace it is passed on. More than `room` bytes, or the disk full, is refused at once
+// in words (status `roomStatus`; refuseBody answers and reads the rest to drop it). Its result: { ok: true, size, last }
+// (`last`: what `each` gave for the last piece), or { ok: false, status, error } with the hidden file removed, `answered`
+// when the refusal was answered, `cut` when the sender went away mid-way (nobody to answer).
+function receive(req, tmp, { each = null, piece = 1 << 20, room = Infinity, roomStatus = 507, roomWords = 'The disk is full.' } = {}) {
+  return new Promise((resolve) => {
+    let fd;
+    try { fd = fs.openSync(tmp, 'wx', 0o644); } catch (e) { refuseBody(req, 500, `It could not be written: ${e.code || e.message}.`); resolve({ ok: false, answered: true }); return; }
+    let size = 0;
+    let held = [];
+    let heldN = 0;
+    let done = false;
+    let chain = Promise.resolve();
+    const finish = (r) => {
+      if (done) return;
+      done = true;
+      req.removeListener('data', onData);
+      try { fs.closeSync(fd); } catch { /* closed */ }
+      if (!r.ok) fs.rmSync(tmp, { force: true });
+      resolve(r);
+    };
+    const refuse = (status, error) => {
+      if (done) return;
+      refuseBody(req, status, error);
+      finish({ ok: false, status, error, answered: true });
+    };
+    const take = () => { const b = held.length === 1 ? held[0] : Buffer.concat(held); held = []; heldN = 0; return b; };
+    // A piece written here, then passed on (each); the body waits for it.
+    const pass = (b, last) => {
+      try {
+        for (let at = 0; at < b.length;) at += fs.writeSync(fd, b, at, b.length - at);
+      } catch (e) {
+        return refuse(e.code === 'ENOSPC' ? 507 : 500, e.code === 'ENOSPC' ? roomWords : `It could not be written: ${e.code || e.message}.`);
+      }
+      if (!each) { if (last) finish({ ok: true, size }); return; }
+      req.pause();
+      chain = chain.then(() => (done ? null : each(b, last))).then((r) => {
+        if (done) return;
+        if (r && r.ok === false) return refuse(r.status || 502, r.error);
+        if (last) return finish({ ok: true, size, last: r });
+        req.resume();
+      }, (e) => refuse(502, String((e && e.message) || e)));
+    };
+    const onData = (c) => {
+      if (done) return;
+      size += c.length;
+      if (size > room) return refuse(roomStatus, roomWords);
+      held.push(c);
+      heldN += c.length;
+      if (heldN >= piece) pass(take(), false);
+    };
+    req.on('data', onData);
+    req.on('error', () => { /* cut off: said by 'close' */ });
+    req.on('end', () => { if (!done) pass(take(), true); });
+    req.on('close', () => { if (!req.complete) finish({ ok: false, cut: true, error: 'The upload was cut off.' }); });
+  });
+}
+
+async function inboxUpload(req, res, p) {
+  let name = String(req.headers['x-filename'] || 'file');
+  try { name = decodeURIComponent(name); } catch { /* as sent */ }
+  const len = String(req.headers['content-length'] ?? '');
+  const declared = /^\d+$/.test(len) ? Number(len) : null;
+  let id = p.slice('/api/inbox/'.length);
+  try { id = decodeURIComponent(id); } catch { /* as sent */ }
+  const project = findProject(id);
+  if (!project) return refuseBody(req, 404, 'No such project.');
+  const t0 = Date.now();
+  if (project.machine) return inboxRemote(req, res, project, name, declared, t0);
+  const dir = inboxDir(project);
+  if (!dir) return refuseBody(req, 409, `${project.name}'s folder is not on this Mac.`);
+  const free = freeBytes(dir);
+  const room = Math.max(0, free - KEEP_FREE);
+  const roomWords = `There is not room for ${safeName(name)} on this Mac's disk: ${declared ? `it is ${sizeWords(declared)}, and ` : ''}${sizeWords(Math.max(0, free))} is free (Ravenry leaves ${sizeWords(KEEP_FREE)}). Free some space, then add it again.`;
+  if (declared != null && declared > room) return refuseBody(req, 507, roomWords);
+  const tmp = path.join(dir, `.upload-${uploadId()}.part`);
+  const got = await receive(req, tmp, { room, roomStatus: 507, roomWords });
+  if (!got.ok) {
+    if (got.cut) console.log(`inbox: an upload to ${project.id} was cut off`);
+    return;
+  }
+  let file;
+  try { file = placeAt(tmp, dir, safeName(name)); } catch (e) { fs.rmSync(tmp, { force: true }); return sendJson(res, 500, { error: e.message }); }
+  console.log(`inbox: a file for ${project.id}, ${sizeWords(got.size)} in ${Date.now() - t0} ms`);
+  return sendJson(res, 200, { ok: true, path: file, short: short(file), size: got.size });
+}
+
+// The route's part for a project on another machine (inboxUpload). Its machine away (docs/REMOTE.md, F4): held here
+// (holdForInbox) and sent there with the words that wait for it.
+async function inboxRemote(req, res, project, name, declared, t0) {
+  const machine = project.machine;
+  const no = (status, error) => refuseBody(req, status, error, { machine });
+  if (!project.folder || !path.posix.isAbsolute(project.folder)) return no(409, `${project.name} has no folder on ${machine}.`);
+  if (declared === 0) return no(400, 'The file is empty.');
+  const base = safeName(name);
+  const remote = path.posix.join(project.folder, '.inbox', base);
+  const keptAt = places.localPath(machine, remote);
+  if (!keptAt) return no(400, 'Not a folder Ravenry can send to.');
+  const away = machineAway(machine);
+  const parts = !away && machineHas(machine, 'file.part');
+  if (!away && !parts && !machineHas(machine, 'file.put')) {
+    return machines.connected().some((m) => m.name === machine)
+      ? no(409, `${machine} runs an older Ravenry; update it on the Machines page to send files there.`)
+      : no(503, `${machine} is not answering; add it again when it is back.`);
+  }
+  const keptDir = path.dirname(keptAt);
+  fs.mkdirSync(keptDir, { recursive: true, mode: 0o700 });
+  // A daemon from before file.part takes one file.put (PUT_ONCE_MAX); else no cap but this Mac's disk (its copy).
+  const once = !away && !parts;
+  const free = freeBytes(keptDir);
+  const room = once ? Math.min(PUT_ONCE_MAX, Math.max(0, free - KEEP_FREE)) : Math.max(0, free - KEEP_FREE);
+  const noRoom = `There is not room for ${base} on this Mac's disk, where Ravenry keeps a copy of what it sends to ${machine}: ${sizeWords(Math.max(0, free))} is free (Ravenry leaves ${sizeWords(KEEP_FREE)}). Free some space, then add it again.`;
+  const roomStatus = once && free - KEEP_FREE > PUT_ONCE_MAX ? 413 : 507;
+  const roomWords = roomStatus === 413 ? tooOld(machine, base, declared) : noRoom;
+  if (declared != null && declared > room) return no(roomStatus, roomWords);
+  let each = null;
+  if (parts) {
+    const upload = uploadId();
+    let offset = 0;
+    each = async (b, last) => {
+      if (last && offset === 0 && !b.length) return { ok: false, status: 400, error: 'The file is empty.' };
+      const r = await places.putPart(machine, remote, upload, offset, b, last);
+      if (r.ok) offset += b.length;
+      return r;
+    };
+  }
+  const tmp = path.join(keptDir, `.upload-${uploadId()}.part`);
+  const got = await receive(req, tmp, { each, piece: PART, room, roomStatus, roomWords });
+  if (!got.ok) {
+    if (got.cut) console.log(`inbox: an upload for ${machine} was cut off`);
+    return;
+  }
+  let r;
+  if (!got.size) { fs.rmSync(tmp, { force: true }); r = { ok: false, status: 400, error: 'The file is empty.' }; }
+  else if (away) r = holdForInbox(project, base, tmp);
+  else if (parts) {
+    r = { ok: true, path: got.last.path };
+    // Its copy here, at its path there (a name taken there got -2).
+    const kept = places.localPath(machine, r.path) || keptAt;
+    fs.mkdirSync(path.dirname(kept), { recursive: true, mode: 0o700 });
+    fs.renameSync(tmp, kept);
+    fs.chmodSync(kept, 0o600);
+    console.log(`inbox: a file sent to ${machine}, ${sizeWords(got.size)} in ${Date.now() - t0} ms`);
+  } else {
+    r = await sendToInbox(project, base, fs.readFileSync(tmp));
+    fs.rmSync(tmp, { force: true });
+  }
+  return r.ok ? sendJson(res, 200, { ok: true, path: r.path, short: homes.sayFolder(r.path, machine), machine, size: got.size, ...(r.held ? { held: true } : {}) }) : sendJson(res, r.status || 502, { error: r.error, machine });
+}
+
+// A file the person sends to a project on another machine, whole here (bytes): into its folder's .inbox there in one
+// file.put (create only), a name taken there getting -2, -3; the hub keeps its copy (server/places.mjs). For a daemon
+// from before file.part; a newer one gets parts (inboxRemote, sendFileToInbox).
 async function sendToInbox(project, name, buf) {
   if (!project.folder || !path.posix.isAbsolute(project.folder)) return { ok: false, status: 409, error: `${project.name} has no folder on ${project.machine}.` };
   if (!buf.length) return { ok: false, status: 400, error: 'The file is empty.' };
-  if (buf.length > 32 * 1024 * 1024) return { ok: false, status: 413, error: 'At most 32 MB goes to another machine at once.' };
+  if (buf.length > PUT_ONCE_MAX) return { ok: false, status: 413, error: tooOld(project.machine) };
   const supports = machineHas(project.machine, 'file.put');
   if (!supports && !machines.connected().some((m) => m.name === project.machine)) return { ok: false, status: 503, error: `${project.machine} is not answering; add it again when it is back.` };
   const base = safeName(name);
@@ -4530,27 +4743,52 @@ async function sendToInbox(project, name, buf) {
   return { ok: false, status: 409, error: 'Too many files of that name there already.' };
 }
 
-// A file the person adds for a session whose machine is away (docs/REMOTE.md, F4): held in the hub's copy of that
-// folder's .inbox (the mirror), marked held, at the path it will have there; sent with file.put once the machine is
-// back, before the words it goes with (putHeld). A name taken by a file sent or held before gets -2, -3.
-function holdForInbox(project, name, buf) {
-  if (!project.folder || !path.posix.isAbsolute(project.folder)) return { ok: false, status: 409, error: `${project.name} has no folder on ${project.machine}.` };
-  if (!buf.length) return { ok: false, status: 400, error: 'The file is empty.' };
-  if (buf.length > 32 * 1024 * 1024) return { ok: false, status: 413, error: 'At most 32 MB goes to another machine at once.' };
+// A file kept here (`local`, held while its machine was away) sent into its folder's .inbox there: in parts
+// (file.part), read a piece at a time, or in one file.put to an older daemon. { ok, path } (its path there) or
+// { ok: false, status, error }.
+async function sendFileToInbox(project, name, local) {
+  const machine = project.machine;
+  const size = fs.statSync(local).size;
+  if (!machineHas(machine, 'file.part')) return size > PUT_ONCE_MAX ? { ok: false, status: 413, error: tooOld(machine) } : sendToInbox(project, name, fs.readFileSync(local));
+  if (!project.folder || !path.posix.isAbsolute(project.folder)) return { ok: false, status: 409, error: `${project.name} has no folder on ${machine}.` };
+  if (!size) return { ok: false, status: 400, error: 'The file is empty.' };
+  const remote = path.posix.join(project.folder, '.inbox', safeName(name));
+  const upload = uploadId();
+  const fd = fs.openSync(local, 'r');
+  try {
+    let offset = 0;
+    for (;;) {
+      const b = Buffer.alloc(Math.min(PART, size - offset));
+      fs.readSync(fd, b, 0, b.length, offset);
+      const last = offset + b.length >= size;
+      const r = await places.putPart(machine, remote, upload, offset, b, last);
+      if (!r.ok || last) return r;
+      offset += b.length;
+    }
+  } finally { fs.closeSync(fd); }
+}
+
+// A file the person adds for a session whose machine is away (docs/REMOTE.md, F4): its upload (`from`, a hidden file
+// in the hub's copy of that folder's .inbox, the mirror) put there, marked held, at the path it will have there; sent
+// once the machine is back, before the words it goes with (putHeld). A name taken by a file sent or held before gets -2, -3.
+function holdForInbox(project, name, from) {
+  if (!project.folder || !path.posix.isAbsolute(project.folder)) { fs.rmSync(from, { force: true }); return { ok: false, status: 409, error: `${project.name} has no folder on ${project.machine}.` }; }
   const base = safeName(name);
   const ext = path.extname(base);
   const stem = base.slice(0, base.length - ext.length);
   for (let k = 1; k <= 20; k++) {
     const remote = path.posix.join(project.folder, '.inbox', k === 1 ? base : `${stem}-${k}${ext}`);
     const local = places.localPath(project.machine, remote);
-    if (!local) return { ok: false, status: 400, error: 'Not a folder Ravenry can send to.' };
+    if (!local) break;
     if (fs.existsSync(local)) continue;
     fs.mkdirSync(path.dirname(local), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(local, buf, { mode: 0o600 });
+    fs.renameSync(from, local);
+    fs.chmodSync(local, 0o600);
     fs.writeFileSync(local + '.held', new Date().toISOString(), { mode: 0o600 });
-    console.log(`inbox: a file held for ${project.machine}, away (${buf.length} bytes)`);
+    console.log(`inbox: a file held for ${project.machine}, away (${sizeWords(fs.statSync(local).size)})`);
     return { ok: true, path: remote, held: true };
   }
+  fs.rmSync(from, { force: true });
   return { ok: false, status: 409, error: 'Too many files of that name there already.' };
 }
 // The hub's copy of a file held for a machine (its local path), or null when it is not held.
@@ -4558,17 +4796,21 @@ function heldOf(machine, remote) {
   const local = places.localPath(machine, remote);
   return local && fs.existsSync(local + '.held') && fs.existsSync(local) ? local : null;
 }
-// The files held for a project's machine, sent there now (file.put, create only): the paths as they are there, in
-// order; { ok: false, error } when one did not go (it stays held).
+// The files held for a project's machine, sent there now (file.part, or file.put to an older daemon): the paths as
+// they are there, in order; { ok: false, error } when one did not go (it stays held).
 async function putHeld(project, paths) {
   const out = [];
   for (const p of paths || []) {
     const local = project.machine ? heldOf(project.machine, p) : null;
     if (!local) { out.push(p); continue; }
-    const r = await sendToInbox(project, path.posix.basename(p), fs.readFileSync(local));
+    const r = await sendFileToInbox(project, path.posix.basename(p), local);
     if (!r.ok) return { ok: false, error: r.error };
     fs.rmSync(local + '.held', { force: true });
-    if (r.path !== p) fs.rmSync(local, { force: true });
+    if (r.path !== p) {
+      // Its copy here goes to its path there (one file.put wrote its own).
+      const kept = places.localPath(project.machine, r.path);
+      if (kept && !fs.existsSync(kept)) { fs.mkdirSync(path.dirname(kept), { recursive: true, mode: 0o700 }); fs.renameSync(local, kept); } else fs.rmSync(local, { force: true });
+    }
     console.log(`inbox: a held file sent to ${project.machine}`);
     out.push(r.path);
   }
@@ -4580,6 +4822,8 @@ async function putHeld(project, paths) {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif' };
 
 function sendJson(res, status, obj) {
+  // Answered already (a body refused as it came, refuseBody): the route's own answer after it is not sent.
+  if (res.headersSent || res.writableEnded) return;
   const body = JSON.stringify(obj);
   // A big answer (the state is 100 KB and more) goes gzipped to a client
   // that takes it, as the board's files do (server/static.mjs): a phone
@@ -4593,13 +4837,30 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
-function readBody(req, limit) {
+// A request refused before or while its body comes (too large, no room, no such project): answered now with its
+// status and words, and the rest of its body read and dropped, so the sender always reads the answer. Cutting the
+// connection instead (req.destroy) is what the sender saw as "The network connection was lost" (the Mac, 2026-12-03,
+// a video pasted in a chat). Returns the error, `httpStatus` and `answered` set (handleRequest answers nothing more).
+function refuseBody(req, status, error, extra = {}) {
+  const res = req.mcRes;
+  if (res) sendJson(res, status, { error, ...extra });
+  if (!req.complete) { req.on('data', () => {}); req.resume(); }
+  return Object.assign(new Error(error), { httpStatus: status, answered: !!res });
+}
+
+// A request's body, whole, of at most `limit` bytes (JSON, a picture). Past it, nothing more is kept and the request is
+// answered 413 in words (refuseBody: `words`, else what the limit is); the promise then fails.
+function readBody(req, limit, words) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > limit) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
+    let over = false;
+    const refuse = () => { over = true; chunks.length = 0; reject(refuseBody(req, 413, words || `That is too large to send here: at most ${sizeWords(limit)}.`)); };
+    const len = String(req.headers['content-length'] ?? '');
+    if (/^\d+$/.test(len) && Number(len) > limit) return refuse();
+    req.on('data', (c) => { if (over) return; n += c.length; if (n > limit) refuse(); else chunks.push(c); });
+    req.on('end', () => { if (!over) resolve(Buffer.concat(chunks)); });
+    req.on('error', (e) => { if (!over) reject(e); });
   });
 }
 
@@ -5058,7 +5319,7 @@ async function phaseD(req, res, p) {
       if (act === 'update') { ideas.update(id, await jsonBody(req)); return sendJson(res, 200, { ok: true }); }
       if (act === 'kill') { ideas.kill(id); return sendJson(res, 200, { ok: true }); }
       if (act === 'say') { const b = await jsonBody(req); ideas.say(id, b.text, b.images, c); return sendJson(res, 200, { ok: true }); }
-      const buf = await readBody(req, 32 * 1024 * 1024);
+      const buf = await readBody(req, 32 * 1024 * 1024, 'A picture for an idea is at most 32 MB.');
       const file = ideas.savePicture(id, decodeURIComponent(req.headers['x-filename'] || 'picture'), buf, { asReference: act === 'ref' });
       return sendJson(res, 200, { ok: true, file, url: `/api/ideas/img/${encodeURIComponent(file)}` });
     } catch (e) { return fail(e); }
@@ -6894,6 +7155,8 @@ async function handleUpgrade(req, sock, head) {
 }
 
 async function handleRequest(req, res) {
+  // Where a refusal of its body is answered (refuseBody).
+  req.mcRes = res;
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
   startlog.watchAnswer(req, res, p);
@@ -7363,21 +7626,9 @@ async function handleRequest(req, res) {
         const r = await programWrite(p.slice('/api/program/'.length), body || {}, req.mcPhone ? 'phone' : 'composer');
         return sendJson(res, r.status || 200, r.ok ? { ok: true, ...(r.held != null ? { held: r.held } : {}) } : { error: r.error });
       }
-      if (p.startsWith('/api/inbox/')) {
-        const project = findProject(decodeURIComponent(p.slice(11)));
-        if (!project) return sendJson(res, 404, { error: 'No such project.' });
-        const buf = await readBody(req, 64 * 1024 * 1024);
-        // A project on another machine: the file goes to its folder's .inbox there,
-        // where its sessions can open it (docs/REMOTE.md), never this Mac's disk.
-        if (project.machine) {
-          // Its machine away (docs/REMOTE.md, F4): held here, and sent there with the words that wait for it.
-          const away = machineAway(project.machine);
-          const r = away ? holdForInbox(project, decodeURIComponent(req.headers['x-filename'] || 'file'), buf) : await sendToInbox(project, decodeURIComponent(req.headers['x-filename'] || 'file'), buf);
-          return r.ok ? sendJson(res, 200, { ok: true, path: r.path, short: homes.sayFolder(r.path, project.machine), machine: project.machine, ...(r.held ? { held: true } : {}) }) : sendJson(res, r.status || 502, { error: r.error, machine: project.machine });
-        }
-        const file = saveToInbox(project, decodeURIComponent(req.headers['x-filename'] || 'file'), buf);
-        return sendJson(res, 200, { ok: true, path: file, short: short(file) });
-      }
+      // A file the person adds: streamed to disk, no cap but the disk; on another machine into its folder's .inbox
+      // there (inboxUpload).
+      if (p.startsWith('/api/inbox/')) return inboxUpload(req, res, p);
       if (p === '/api/note') {
         const body = JSON.parse((await readBody(req, 1e6)).toString('utf8') || '{}');
         const project = findProject(body.projectId);
@@ -7735,13 +7986,21 @@ async function handleRequest(req, res) {
     }
     sendJson(res, 405, { error: 'method' });
   } catch (e) {
+    // A body refused as it came (refuseBody, readBody): answered with its status and words already.
+    if (e && e.httpStatus) {
+      console.log(`${req.method} ${p}: ${e.httpStatus} ${e.message}`);
+      if (!res.headersSent) sendJson(res, e.httpStatus, { error: e.message });
+      return;
+    }
     console.error(req.method, p, e);
     if (!res.headersSent) sendJson(res, 500, { error: String(e.message || e) });
   }
 }
 
 function makeServer() {
-  const s = http.createServer(handleRequest);
+  // No limit on a whole request's time (Node's is 5 min): a file the person adds is any size (a video from the phone on
+  // a slow link); headersTimeout still bounds a request that never says what it is.
+  const s = http.createServer({ requestTimeout: 0 }, handleRequest);
   // A connection kept two minutes when idle (Node's own is 5 s): the person's routes judge who sent a request once per
   // connection (server/person.mjs, a ravenryd peer of 0.15 to 1 s), so an app's read after a pause (a chat's new
   // reply, 2026-12-01: "it should feel like a real chat app") reuses its judged connection instead of paying again.

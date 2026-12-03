@@ -1291,3 +1291,85 @@ flow('reply-table-drawn', '2026-12-03 (reel-maker\'s chat drew a Markdown table 
     const line = 13 * 1.6;
     c.ok('cells_in_rows', doc.vh <= line * 10, { height: Math.round(doc.vh), lines: Math.round(doc.vh / line) });
   });
+
+// ============ a large file pasted into a chat's box (appended with the fix; hub/server/index.mjs inboxUpload, Attach.swift)
+/** A file of `n` bytes of its own (each MiB differs), written a MiB at a time; its SHA-256. */
+async function bigFile(f, n) {
+  const { createHash, randomBytes } = await import('node:crypto');
+  const h = createHash('sha256');
+  const fd = fs.openSync(f, 'w');
+  const block = randomBytes(1 << 20);
+  for (let at = 0; at < n; at += 1 << 20) {
+    const b = Buffer.from(block.subarray(0, Math.min(1 << 20, n - at)));
+    b.writeUInt32BE(at >>> 0, 0);
+    h.update(b);
+    fs.writeSync(fd, b);
+  }
+  fs.closeSync(fd);
+  return h.digest('hex');
+}
+async function shaOf(f) {
+  const { createHash } = await import('node:crypto');
+  const h = createHash('sha256');
+  for await (const b of fs.createReadStream(f, { highWaterMark: 4 << 20 })) h.update(b);
+  return h.digest('hex');
+}
+flow('chat-paste-large-file', '2026-12-03 ("I tried to paste a video file and got this error": "Could not save ...: The network connection was lost."); the attach picture A',
+  'a 300 MB file copied (as Finder copies it) and pasted with Cmd+V in a session\'s chat box: its tile over the words at once, how much is sent while it goes, and the file in the project\'s .inbox whole (same size and SHA-256), its tile kept in the box, no red band',
+  async (c) => {
+    const N = 300 * 1024 * 1024;
+    const name = 'flow-walkthrough.mp4';
+    const src = path.join(c.T, name);
+    const want = await bigFile(src, N);
+    const st = await c.B.hub.state();
+    const folder = ((st.projects || []).find((p) => p.id === 'reel-maker') || {}).folder;
+    if (!folder) throw new CheckError('reel-maker has no folder on the board');
+    const inbox = path.join(folder, '.inbox');
+    const at = path.join(inbox, name);
+    fs.rmSync(at, { force: true });
+    try {
+      await chatBox(c, 'reel-maker');
+      // Copied as Finder copies a file: its URL on the app's pasteboard (the check's own, never his clipboard).
+      const pb = await c.call({ op: 'pasteboard', files: [src] });
+      if (!pb.ok || !pb.own) throw new CheckError(`the file could not be put on the check's pasteboard: ${JSON.stringify(pb)}`);
+      const t0 = Date.now();
+      const r = await c.key('v', ['cmd'], { text: name }, 5000);
+      c.ok('tile_at_once', r.ok && ms(r) != null && ms(r) <= PRESS_MS, { ms: ms(r), key: { keyWindow: r.keyWindow, equivalent: r.equivalent, menuByCheck: r.menuByCheck, error: r.error } });
+      c.time('tile', ms(r));
+      // How much is sent, as it goes (over the loopback 300 MB may go in a second or two: read as soon as it is drawn).
+      let progress = null;
+      for (let i = 0; i < 40 && !progress && !fs.existsSync(at); i++) {
+        const t = await c.tree();
+        const n = t.nodes.find((x) => x.s && /^\d{1,3}% of \d/.test(x.t || ''));
+        if (n) { progress = n.t; await c.shot('chat-paste-large-file-going'); }
+        else await c.pump(30);
+      }
+      // Whole at its name: the hub puts it there only once it has every byte.
+      let whole = false;
+      for (let i = 0; i < 600 && !whole; i++) {
+        whole = fs.existsSync(at) && fs.statSync(at).size === N;
+        if (!whole) await c.pump(100);
+      }
+      const took = Date.now() - t0;
+      c.time('whole_in_inbox', whole ? took : null);
+      c.ok('whole_in_inbox', whole, { size: fs.existsSync(at) ? fs.statSync(at).size : null, ms: took });
+      c.ok('same_sha256', whole && (await shaOf(at)) === want, 'its bytes differ');
+      c.ok('no_hidden_part_left', fs.existsSync(inbox) && !fs.readdirSync(inbox).some((x) => x.endsWith('.part')), fs.existsSync(inbox) ? fs.readdirSync(inbox) : 'no .inbox');
+      // Its tile stays in the box, whole (its name and size, its remove mark), and nothing says it failed.
+      const saved = await c.wait({ all: [{ text: name }, { re: '^\\d+([.,]\\d)?\\s?MB$' }, { text: `Remove ${name}` }] }, 5000);
+      await c.pump(300);
+      const t = await c.tree();
+      await c.shot('chat-paste-large-file');
+      const band = t.nodes.find((x) => x.s && /^Could not save/.test(x.t || ''));
+      c.ok('tile_in_box_after', saved.ok, { saved, drawn: t.nodes.filter((x) => /walkthrough|MB/.test(`${x.t || ''} ${x.l || ''}`)).map((x) => ({ c: x.c, t: x.t, l: x.l, s: x.s, h: x.h })) });
+      c.ok('no_red_band', !band, band && band.t);
+      c.ok('progress_said_while_it_went', !!progress, 'never drawn ("N% of 315 MB")');
+      console.log(`chat-paste-large-file: 300 MB pasted, whole in .inbox in ${took} ms${progress ? `, drawn going: "${progress}"` : ''}`);
+      // Off the box again, as he takes it off (its remove mark): the next flow starts with an empty box.
+      const x = t.nodes.find((n) => n.s && n.l === `Remove ${name}`);
+      if (x) await c.press(x, { text: `Remove ${name}`, gone: true }, { timeout: 3000 });
+    } finally {
+      fs.rmSync(src, { force: true });
+      fs.rmSync(at, { force: true });
+    }
+  }, { limit: 240000 });

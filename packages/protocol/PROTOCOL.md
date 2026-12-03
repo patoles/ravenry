@@ -819,12 +819,37 @@ repository).
 | Field | | |
 | --- | --- | --- |
 | `path` | string | `<folder>/.inbox/<name>`: the folder exists, `.inbox` is made in it when missing (mode 0700); the name has no slash and does not start with a dot. |
-| `data` | string | The file, base64: 1 byte to 32 MiB. |
+| `data` | string | The file, base64: 1 byte to 32 MiB, in a message of at most 16 MiB (the daemon's limit on one message), so about 11 MiB of file. |
 
 Only the person's connection writes (the one that gave the answer key over
 ssh, or the person's own on this machine): `forbidden` for any other. A
 file is created, never replaced: `bad_request` when one is there, or for a
 path that is not in an `.inbox`. Result: `path`, `size`, `modified_at`.
+
+#### file.part
+
+The same file in parts, for a file of any size (a video). A daemon that
+lists `file.part` in `hello` takes it; the hub sends a larger file to one
+that does not only in one `file.put`.
+
+| Field | | |
+| --- | --- | --- |
+| `path` | string | `<folder>/.inbox/<name>`, as for `file.put`. |
+| `upload` | string | The upload's own id, 4 to 64 of `A-Z a-z 0-9 - _`. |
+| `offset` | integer | Where this part goes: the bytes sent before it. |
+| `data` | string | The part, base64: 1 byte to 8 MiB (empty only on a last part after others). |
+| `last` | boolean | The last part. |
+
+Each part is written at its offset of a hidden file of the upload in the
+`.inbox` (`.<upload>.part`, made with the `.inbox` on the first part,
+offset 0). A part whose offset is not the bytes already there is refused
+(`bad_request`; `not_found` when there is no such upload): the hub sends
+the file again from its start. The last part puts the whole file at its
+name, created, never replacing one: a name taken gets `-2`, `-3`, up to
+`-50`. A hidden file of an upload cut off is removed a day later. Only the
+person's connection writes, as for `file.put`. Result: `path` (on the
+last part, the file's own, its name as it was put), `size` (the bytes
+written so far), `done` on the last part, and `modified_at`.
 
 ### Checkpoints
 

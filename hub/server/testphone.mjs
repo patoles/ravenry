@@ -51,7 +51,7 @@ function asPath(req) {
 }
 
 export function listen(port, onRequest, onUpgrade) {
-  const server = http.createServer((req, res) => { asPath(req); onRequest(req, res); });
+  const server = http.createServer({ requestTimeout: 0 }, (req, res) => { asPath(req); onRequest(req, res); });
   server.on('upgrade', (req, sock, head) => { asPath(req); onUpgrade(req, sock, head); });
   // Before any handler reads it: the caller's address is the phone's.
   server.on('connection', (sock) => {

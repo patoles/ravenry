@@ -210,6 +210,20 @@ export async function putInbox(machine, dir, name, bytes, { supports = true } = 
   return { ok: true, path: remote };
 }
 
+/**
+ * One part of a file sent into the .inbox of a folder on `machine` (the
+ * daemon's file.part, docs/REMOTE.md): `bytes` at `offset` of the upload;
+ * the last part puts the file at its name there (a name taken there gets
+ * -2, -3). { ok, path, size } (`path` its own on the last part) or
+ * { ok: false, status, error }. The hub keeps its copy itself.
+ */
+export async function putPart(machine, remote, upload, offset, bytes, last) {
+  try {
+    const r = await request(machine, 'file.part', { path: remote, upload, offset, data: Buffer.from(bytes).toString('base64'), ...(last ? { last: true } : {}) }, { timeoutMs: 120000 });
+    return { ok: true, path: r.path, size: r.size };
+  } catch (e) { return { ok: false, status: e.code === 'bad_request' ? 400 : e.code === 'forbidden' ? 403 : 502, error: e.message }; }
+}
+
 /** Removes mirrors nobody read for 14 days (at the hub's start). */
 export function prune(maxAgeMs = 14 * 86400e3) {
   const walk = (d) => {
