@@ -1487,7 +1487,7 @@ flow('copy-code-block', COPY_SRC,
 
 /** The reply with a code block whose first line is longer than the block is wide (desk-fixture.mjs DESK_REACT_TO). */
 const UPLOAD = { ask: 'Show me the upload command', re: /It is up once the link opens/ };
-const UPLOAD_CODE = 'REEL_UPLOAD_KEY=4f9c1e7a2b8d6035e9a1c4f7b2d8e6a0c3f5b9d1e7a2c4f6b8d0e2a4c6f8b1d3e5a7c9f2b4d6e8a0c1e3f5 sh upload-reel.sh docs/reel/reel-v3.mp4\nopen https://reels.example.com/reel-v3';
+const UPLOAD_CODE = 'REEL_TITLE=harbour_at_dawn_with_strings_and_piano_then_the_opening_shot_over_the_quay_and_the_closing_titles_at_night sh upload-reel.sh docs/reel/reel-v3.mp4\nopen https://reels.example.com/reel-v3';
 /** The glyphs drawn in a part of the window (FlowDriver.m `glyphs`: each character of a text view, its rect as laid out). */
 async function glyphsIn(c, x, y, w, h) {
   const r = await c.call({ op: 'glyphs', x, y, w, h });
@@ -1507,15 +1507,15 @@ flow('copy-clear-of-code', '2026-12-03 (reel-maker\'s chat: the block Copy\'s ic
     await chatBox(c, 'reel-maker');
     await askDeploy(c, UPLOAD);
     let { t, doc } = await deploySettled(c, UPLOAD);
-    const isIt = /^Copy REEL_UPLOAD_KEY=/;
+    const isIt = /^Copy REEL_TITLE=/;
     const b = copyNodes(t, isIt).filter((n) => n.vy >= doc.vy - 2 && n.vy <= doc.vy + doc.vh).sort((x, y) => y.vy - x.vy)[0];
     c.ok('block_copy_drawn', !!b, copyNodes(t, /./).map((n) => n.l));
     if (!b) return;
     // The test is fair: the block's first line is long enough to reach its Copy at the panel's width (laid out on one
     // row it would run past the Copy's right edge; it wraps), and it starts with a word that has no break in it (a
-    // key), so its first row is filled as far as the layout lets it.
+    // title in letters and underscores), so its first row is filled as far as the layout lets it.
     const text = doc.t || '';
-    const start = text.indexOf('REEL_UPLOAD_KEY=');
+    const start = text.indexOf('REEL_TITLE=');
     const end = text.indexOf('docs/reel/reel-v3.mp4', start) + 'docs/reel/reel-v3.mp4'.length;
     const gs = await glyphsIn(c, doc.vx, doc.vy, doc.vw, doc.vh);
     const line1 = gs.filter((g) => g.i >= start && g.i < end);
