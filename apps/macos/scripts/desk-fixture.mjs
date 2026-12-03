@@ -273,6 +273,16 @@ export const DESK_QUIET = ['tide-tables', 'kite-designer', 'bird-log', 'pantry-l
 export const DESK_TYPED = ['chord-lab', 'jump-game', 'letter-press', 'reel-maker'];
 /** The ones that answer what they get: a turn starts and ends with a short reply. */
 const DESK_REACT = { 'jump-game': 'Trying 90 ms in the next build.', 'letter-press': 'The footer is on every page now.', 'reel-maker': 'The music is on the second track now.' };
+// A build's log as his launch script printed it (2026-12-03: "is it normal the width is compressed?"): box drawing
+// lines, a line longer than the chat is wide.
+const BANG_FP = ['\u25C7  Build', '\u251C  Build', '\u2502  Delegating to vite build', 'vite v8.3.6 building ssr environment for production...', 'transforming...',
+  '\u2713 61 modules transformed.', 'rendering chunks...', 'dist/server/entry-server.js  184.21 kB \u2502 gzip: 52.10 kB \u2502 map: 612.40 kB',
+  'dist/server/index.js  2.04 kB \u2502 gzip: 0.91 kB', '\u2713 built in 1.42s', '\u2502', '\u2514  Done in 3.1s'];
+// What a session answers to these words instead (--screen bang): a reply with a build's log in a code block, box
+// drawing lines and a line longer than the chat is wide.
+const DESK_REACT_TO = {
+  'Show me the build log': ['The build went through:', '', '```', ...BANG_FP, '(!) Some chunks are larger than 500 kB after minification. Consider using dynamic import() to code-split the application.', '```', '', 'Nothing failed.'].join('\n'),
+};
 
 const surfaceOf = (fake, p) => (fake.workspaces || []).find((w) => w.title === p.name)?.surfaces?.[0]?.id || null;
 
@@ -337,11 +347,11 @@ export function deskReact(hub) {
     let f;
     try { f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); } catch { return; }
     for (const p of DESK_SESSIONS) {
-      const said = DESK_REACT[p.id];
       const id = surfaceOf(f, p);
       const sent = (id && f.prompts && f.prompts[id] && f.prompts[id].sent) || [];
-      if (!said || sent.length <= (seen[p.id] || 0)) continue;
+      if (!DESK_REACT[p.id] || sent.length <= (seen[p.id] || 0)) continue;
       const text = sent[sent.length - 1];
+      const said = DESK_REACT_TO[text] || DESK_REACT[p.id];
       seen[p.id] = sent.length;
       const ws = (f.workspaces || []).find((w) => w.title === p.name).id;
       const cwd = path.join(hub.root, p.id), tr = hub.transcript(p.id);
@@ -366,11 +376,7 @@ const BANG_OUT = {
   'echo hi': ['hi', ''],
   'ls /nowhere': ['', 'ls: /nowhere: No such file or directory\n'],
   'seq 1 30': [Array.from({ length: 30 }, (_, i) => i + 1).join('\n'), ''],
-  // A build's log as his launch script printed it (2026-12-03: "is it normal the width is compressed?"): box drawing
-  // lines, a line longer than the chat is wide.
-  'sh launch-fp.sh': [['\u25C7  Build', '\u251C  Build', '\u2502  Delegating to vite build', 'vite v8.3.6 building ssr environment for production...', 'transforming...',
-    '\u2713 61 modules transformed.', 'rendering chunks...', 'dist/server/entry-server.js  184.21 kB \u2502 gzip: 52.10 kB \u2502 map: 612.40 kB',
-    'dist/server/index.js  2.04 kB \u2502 gzip: 0.91 kB', '\u2713 built in 1.42s', '\u2502', '\u2514  Done in 3.1s'].join('\n'), ''],
+  'sh launch-fp.sh': [BANG_FP.join('\n'), ''],
 };
 
 // A "! command" typed into a session (the prompt's "!" then the command): its words in the transcript at once, as

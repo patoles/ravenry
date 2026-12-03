@@ -234,7 +234,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           for (let k = 1; k < text.length; k++) {
             const tk = at(k).top;
             if (tk <= top + 2) continue;
-            if (/\S/.test(text[k - 1]) && /\S/.test(text[k])) {
+            // A break after a hyphen is one between words ("code-split").
+            if (/[^\s-]/.test(text[k - 1]) && /\S/.test(text[k])) {
               const w0 = text.slice(0, k).search(/\S+$/), w1 = k + (text.slice(k).match(/^\S+/) || [''])[0].length;
               if (w1 - w0 <= per) breaks.push(`${text.slice(w0, w1)} @${k}`);
             }

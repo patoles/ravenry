@@ -389,7 +389,9 @@ struct BriefDoc {
                 blk.setWidth(10, type: .absoluteValueType, for: .margin, edge: .maxY)
                 let p = para(after: 0, lh: 1.5, size: 12.5)
                 p.textBlocks = [blk]
-                p.lineBreakMode = .byCharWrapping
+                // Wrapped at the block's full width between words, never inside one (a word wider than the block
+                // aside), as the phone's and a command's output wrap (2026-12-03: "is it normal the width is compressed?").
+                p.lineBreakMode = .byWordWrapping
                 let f = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
                 out.append(NSAttributedString(string: code.joined(separator: "\u{2028}") + "\n", attributes: attrs(f, "tx", p)))
                 bumpLast(out, by: BriefDoc.gap)

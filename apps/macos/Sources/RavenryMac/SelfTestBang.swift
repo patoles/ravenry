@@ -10,6 +10,7 @@
 // - "/compact": "/compact ran" with what Claude Code printed ("Compacted").
 // - "! sh launch-fp.sh" (a build's log): every command's box as wide as a reply, whatever the command; its lines
 //   wrapped only at that width, never inside a word; its box drawing characters in their columns; dark and light.
+// - "Show me the build log": reel-maker's reply with that log in a code block, wrapped the same way.
 // Pictures: running, done, failed, the long output folded and opened, the slash command (sidetest.mjs checks that each
 // reached reel-maker's prompt as typed: the "!" then the command).
 
@@ -158,6 +159,47 @@ extension SelfTestBoard {
         shot("bang-mac-fp-open.png")
         c.runMore[fid]?.performClick(nil)
         settle(0.3)
+
+        // A reply's code block, the same build log: wrapped at the block's full width between words, never inside one,
+        // its box drawing characters in their columns (as the phone's code blocks and a command's output).
+        check("bang_code_reply_typed", send("Show me the build log"))
+        let replied = wait(15) { c.items.contains { $0["kind"] as? String == "reply" && ($0["text"] as? String ?? "").hasPrefix("The build went through") } }
+        settle(0.3)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let rid = Array(zip(c.items, DeskChat.ids(c.items))).last { $0.0["kind"] as? String == "reply" && ($0.0["text"] as? String ?? "").hasPrefix("The build went through") }?.1
+        let doc = rid.flatMap { c.bubbles[$0] }.flatMap { bangDoc(in: $0) }
+        var code: (mid: [String], wrapped: Int, lines: Int, cols: [String: CGFloat])?
+        var codeBefore: [String] = []
+        if let doc, let lm = doc.text.layoutManager, let tc = doc.text.textContainer {
+            lm.ensureLayout(for: tc)
+            let str = doc.text.string as NSString
+            let a = str.range(of: "\u{25C7}  Build"), z = str.range(of: "code-split the application.")
+            if a.location != NSNotFound, z.location != NSNotFound {
+                let mono = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
+                let per = Int((tc.containerSize.width - 24) / ("0" as NSString).size(withAttributes: [.font: mono]).width)
+                let r = NSRange(location: a.location, length: z.location + z.length - a.location)
+                code = bangBreaks(lm, in: r, per: per)
+                // The same block laid out as it was before (wrapped at any character): broken inside words, so the
+                // check above tells the two apart.
+                if let ts = doc.text.textStorage {
+                    let old = NSTextStorage(attributedString: ts)
+                    old.enumerateAttribute(.paragraphStyle, in: r) { v, sub, _ in
+                        guard let ps = (v as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle else { return }
+                        ps.lineBreakMode = .byCharWrapping
+                        old.addAttribute(.paragraphStyle, value: ps, range: sub)
+                    }
+                    let olm = NSLayoutManager(); old.addLayoutManager(olm)
+                    let otc = NSTextContainer(size: tc.containerSize); otc.lineFragmentPadding = tc.lineFragmentPadding
+                    olm.addTextContainer(otc); olm.ensureLayout(for: otc)
+                    codeBefore = bangBreaks(olm, in: r, per: per).mid
+                }
+            }
+        }
+        check("bang_reply_code_never_broken_mid_word", replied && code.map { $0.mid.isEmpty && $0.wrapped > 1 && $0.lines >= 15 } == true && !codeBefore.isEmpty,
+              "lines \(code?.lines ?? 0) wrapped \(code?.wrapped ?? 0) mid \(code?.mid ?? []); wrapped at any character it broke \(codeBefore)")
+        check("bang_reply_code_box_drawing_keeps_its_columns", code.map { $0.cols.count == 4 && Set($0.cols.values.map { Int(($0 * 10).rounded()) }).count == 1 } == true, "\(code?.cols ?? [:])")
+        if let b = rid.flatMap({ c.bubbles[$0] }) { b.scrollToVisible(b.bounds) }
+        shot("bang-mac-reply-code.png")
         check("bang_panel_never_closed_by_itself", closed.isEmpty, closed.joined(separator: ", "))
         d.select(session: nil)
         settle(0.3)
@@ -179,31 +221,52 @@ extension SelfTestBoard {
         let s = ts.string as NSString
         let font = (s.length > 0 ? ts.attribute(.font, at: 0, effectiveRange: nil) as? NSFont : nil) ?? f.font ?? NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         let per = Int(w / ("0" as NSString).size(withAttributes: [.font: font]).width)
+        let (mid, wrapped, lines, cols) = bangBreaks(lm, in: NSRange(location: 0, length: s.length), per: per)
+        let h = ceil(lm.usedRect(for: tc).height)
+        let cellH = ceil(f.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: f.bounds.width, height: .greatestFiniteMagnitude)).height ?? f.bounds.height)
+        return (mid, wrapped, lines, cols, h, cellH)
+    }
+
+    /// The line fragments laid out over `r` of a layout manager's text: each break inside a word of at most `per`
+    /// characters (a break after a hyphen is between words), the lines wrapped, and the fourth column's x of the lines that start with a box drawing character
+    /// and two spaces or with "vite " (a line starts after a line break or a line separator, as a code block's do).
+    func bangBreaks(_ lm: NSLayoutManager, in r: NSRange, per: Int) -> (mid: [String], wrapped: Int, lines: Int, cols: [String: CGFloat]) {
+        guard let s = lm.textStorage?.string as NSString? else { return ([], 0, 0, [:]) }
         let space = { (c: unichar) in c == 32 || c == 10 || c == 9 || c == 0x2028 }
+        let newLine = { (c: unichar) in c == 10 || c == 0x2028 }
         var mid: [String] = [], wrapped = 0, lines = 0, cols: [String: CGFloat] = [:]
-        lm.enumerateLineFragments(forGlyphRange: lm.glyphRange(for: tc)) { rect, _, _, gr, _ in
-            lines += 1
+        lm.enumerateLineFragments(forGlyphRange: lm.glyphRange(forCharacterRange: r, actualCharacterRange: nil)) { rect, _, _, gr, _ in
             let cr = lm.characterRange(forGlyphRange: gr, actualGlyphRange: nil)
-            let start = cr.location, end = cr.location + cr.length
-            if start == 0 || s.character(at: start - 1) == 10 {
-                let line = s.substring(with: s.lineRange(for: NSRange(location: start, length: 0))).trimmingCharacters(in: .newlines)
+            let start = max(cr.location, r.location), end = min(cr.location + cr.length, r.location + r.length)
+            guard start < end else { return }
+            lines += 1
+            if start == 0 || newLine(s.character(at: start - 1)) {
+                var e = start
+                while e < s.length && !newLine(s.character(at: e)) { e += 1 }
+                let line = s.substring(with: NSRange(location: start, length: e - start))
                 let boxed = line.unicodeScalars.first.map { (0x2500...0x257F).contains($0.value) } == true && line.dropFirst().hasPrefix("  ")
                 if line.count > 3, line.hasPrefix("vite ") || boxed {
                     cols[String(line.prefix(4))] = rect.minX + lm.location(forGlyphAt: lm.glyphIndexForCharacter(at: start + 3)).x
                 }
             } else { wrapped += 1 }
-            guard end < s.length, end > 0 else { return }
+            guard end < s.length, end > 0, end < r.location + r.length else { return }
+            // A break after a hyphen is one between words ("code-split"), as a browser breaks it.
             let a = s.character(at: end - 1), b = s.character(at: end)
-            if !space(a) && !space(b) {
+            if !space(a) && !space(b) && a != 45 {
                 var w0 = end - 1, w1 = end
                 while w0 > 0 && !space(s.character(at: w0 - 1)) { w0 -= 1 }
                 while w1 < s.length && !space(s.character(at: w1)) { w1 += 1 }
                 if w1 - w0 <= per { mid.append(s.substring(with: NSRange(location: w0, length: w1 - w0))) }
             }
         }
-        let h = ceil(lm.usedRect(for: tc).height)
-        let cellH = ceil(f.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: f.bounds.width, height: .greatestFiniteMagnitude)).height ?? f.bounds.height)
-        return (mid, wrapped, lines, cols, h, cellH)
+        return (mid, wrapped, lines, cols)
+    }
+
+    /// The first DocView under a view.
+    func bangDoc(in v: NSView) -> DocView? {
+        if let d = v as? DocView { return d }
+        for s in v.subviews { if let d = bangDoc(in: s) { return d } }
+        return nil
     }
 
     /// Every text field under a view, top down.
