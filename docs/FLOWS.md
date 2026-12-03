@@ -223,7 +223,7 @@ on the fix (c3fd488f, 84 ms); `seen-fold-fast` and
 - `copy-code-in-a-sentence`: code in a reply's sentence ("git checkout 423426c6"): nothing at rest; on hover a Copy floats past its end; a press copies exactly the code, Copied with its check (the same; the console's lvChip)
 - `copy-call-command`: a waiting call's command on the Desk (asked now with `ravenry approve`): its Copy beside the command; a press copies exactly the command, quotes and `&&` as written, and the call still waits (the same)
 - `copy-command-output`: "! sh launch-fp.sh" run in a chat: its output box's Copy copies every line it gave, the folded ones too (the same)
-- `copy-selected-words`: words of a reply selected by a drag: the drag copies nothing and no Copy says Copied; Cmd+C copies them; a drag over the code block selects its text and Cmd+C copies it as written, never the separators that keep it one block (the same; the console was a page: a drag selects, Cmd+C copies)
+- `copy-selected-words`: words of a reply selected by a drag as soon as it is drawn: the drag copies nothing and no Copy says Copied; its turn ends (its panel built again for Back to you) and Cmd+C copies them (0.1.128 gave the keyboard to the window there and copied what was copied before); a drag over the code block selects its text and Cmd+C copies it as written, never the separators that keep it one block (the same; the console was a page: a drag selects, Cmd+C copies)
 
 ### The phone (apps/phone/tools/flow-web-check.mjs)
 

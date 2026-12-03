@@ -436,6 +436,28 @@ final class LinkText: NSTextView {
             pb.setString(s.replacingOccurrences(of: "\u{2028}", with: "\n").replacingOccurrences(of: "\u{2009}", with: ""), forType: .string)
         }
     }
+    // Words selected keep the keyboard when what holds them is built again around them (2026-12-03, the flow
+    // copy-selected-words: a drag over a reply that had just landed, then Cmd+C, copied what was copied before, half the
+    // runs). The Desk builds its panel again on each state of the hub (its session's turn ending, Back to you), taking
+    // the chat's view out of the window and putting it into the new panel; AppKit gives the keyboard to the window as
+    // the selected text leaves it, the selection still drawn, and Cmd+C and the menu's Copy reached no text. Taken out
+    // with the keyboard and put back in the same window in the same turn of the loop, with nothing else given the
+    // keyboard meanwhile: it takes the keyboard back, its selection as it was.
+    private weak var leftWith: NSWindow?
+    override func viewWillMove(toWindow w: NSWindow?) {
+        if w == nil, let was = window, was.firstResponder === self {
+            leftWith = was
+            DispatchQueue.main.async { [weak self] in self?.leftWith = nil }
+        }
+        super.viewWillMove(toWindow: w)
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let w = window, w === leftWith else { return }
+        leftWith = nil
+        if w.firstResponder == nil || w.firstResponder === w { w.makeFirstResponder(self) }
+    }
+
     /// A link opens with the press that brings the window forward, as a row does.
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
     override func mouseDown(with e: NSEvent) {

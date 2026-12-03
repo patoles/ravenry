@@ -443,7 +443,10 @@ final class DocView: Flipped, NSTextViewDelegate {
         let r = d.document(md, folded: folded, skipTitle: skipTitle)
         boxes = d.docBoxes
         headings = r.text.length == 0 ? [] : r.headings
+        // The same words drawn again (a session's name became a link): the words selected in them stay selected.
+        let keep = r.text.string == text.string ? text.selectedRanges : nil
         text.textStorage?.setAttributedString(r.text)
+        if let keep, keep != text.selectedRanges { text.selectedRanges = keep }
         text.codeChanged()
         let secs = sections
         for (k, c) in chevrons where !secs.contains(where: { $0.section == k }) { c.removeFromSuperview(); chevrons[k] = nil }

@@ -744,16 +744,18 @@ async function clearBox(c) {
 }
 /** reel-maker's chat beside the column, its box with the keyboard. */
 async function chatBox(c, project = 'reel-maker') {
-  await pressRow(c, `${project},`, { text: project, in: [90, 0, 300, 45] });
+  const row = await pressRow(c, `${project},`, { text: project, in: [90, 0, 300, 45] });
   await c.pump(600);
   let t = await c.tree();
   // Its session: the project's page lists it; a press on it opens its chat.
   const chatLink = t.nodes.filter((n) => n.s && n.c === 'DeskPress' && n.l === 'Chat' && n.vx > 270 && n.vx < 1300).sort((a, b) => a.vy - b.vy)[0];
-  if (chatLink) await c.press(chatLink, { re: ': its chat$' }, { timeout: 3000 });
+  const opened = chatLink ? await c.press(chatLink, { re: ': its chat$' }, { timeout: 3000 }) : null;
   await c.pump(800);
   t = await c.tree();
   const box = t.nodes.filter((n) => n.s && n.c === 'DeskSayField' && n.vx > 700 && n.ph === 'Say it to the session, then Return')[0];
-  if (!box) throw new CheckError(`no chat box for ${project}`);
+  // Which step did not come: its page from the row's press, its Chat on the page, its chat from that press.
+  const said = (r) => r && { ok: r.ok, ms: r.ms && Math.round(r.ms), hit: r.hitBefore, label: r.hitBeforeLabel };
+  if (!box) throw new CheckError(`no chat box for ${project}: ${JSON.stringify({ row: said(row), chatLink: !!chatLink, chat: said(opened), top: t.nodes.filter((n) => n.s && n.vy < 80 && n.vx > 150 && n.vx < 700 && n.t).map((n) => n.t).slice(0, 3) })}`);
   // Into the box, as he clicks it (again if the first click went to what was in front).
   // A box drawn in sight and clicked at its middle that keeps no keyboard is the app's doing (what took the click, or
   // took the keyboard after it, is said).
@@ -1386,14 +1388,33 @@ async function board(c) {
   if (!r.ok || !r.own) throw new CheckError(`the app's pasteboard is not the check's own: ${JSON.stringify(r)}`);
   return r;
 }
-/** reel-maker's chat with the reply that has the deploy command (desk-fixture.mjs DESK_REACT_TO), its text view. */
-async function deployReply(c) {
-  await chatBox(c, 'reel-maker');
+/** The text views of the deploy command's replies in the window, drawn or scrolled out of sight. */
+const deployReplies = async (c) => (await c.tree(true)).nodes.filter((n) => n.c === 'LinkText' && /rolls it back/.test(n.t || ''));
+/** The deploy command asked in reel-maker's chat (its box has the keyboard): the text view of its own reply as soon as
+ * it is drawn, its turn maybe still ending. Earlier flows leave the same reply in this chat: waiting for its words
+ * found theirs at once, and the flow went on while its own came (2026-12-03, copy-selected-words failed 6 runs in 12). */
+async function askDeploy(c) {
+  const had = (await deployReplies(c)).length;
   await c.type('Show me the deploy command');
   await c.key('Return', [], { text: 'Show me the deploy command' }, 3000);
-  const r = await c.wait({ has: 'Once it is live I will check the site.' }, 20000);
-  if (!r.ok) throw new CheckError('the deploy command\'s reply never showed');
-  // The chat settled: its turn's rows come and go after the reply lands, moving it; read until it stays put.
+  for (let i = 0; i < 400; i++) {
+    const now = await deployReplies(c);
+    if (now.length > had) return now.sort((a, b) => b.y - a.y)[0];
+    await c.pump(50);
+  }
+  throw new CheckError('the deploy command\'s reply never showed');
+}
+/** Its turn's live row ("Thinking about ...") still drawn in the chat. */
+async function turnShown(c) {
+  const t = await c.tree();
+  const chat = t.nodes.find((n) => n.s && n.c === 'DeskChatView');
+  return !!chat && t.nodes.some((n) => n.s && n.vy >= chat.vy && n.vy < chat.vy + chat.vh && /^Thinking about "Show me the deploy command"/.test(n.l || n.t || ''));
+}
+/** Its turn ended in the chat (the live row gone, the panel built again for Back to you), the reply read once it stays
+ * put: its turn's rows come and go after the reply lands, moving it (a press read before that landed 33 points off). */
+async function deploySettled(c) {
+  for (let i = 0; i < 300 && await turnShown(c); i++) await c.pump(50);
+  if (await turnShown(c)) throw new CheckError('the deploy command\'s turn never ended in its chat');
   let t = null, doc = null, last = null;
   for (let i = 0; i < 20; i++) {
     await c.pump(300);
@@ -1405,6 +1426,12 @@ async function deployReply(c) {
   }
   if (!doc) throw new CheckError('no text view holding the reply');
   return { t, doc };
+}
+/** reel-maker's chat with the reply that has the deploy command (desk-fixture.mjs DESK_REACT_TO), its text view. */
+async function deployReply(c) {
+  await chatBox(c, 'reel-maker');
+  await askDeploy(c);
+  return deploySettled(c);
 }
 const copyNodes = (t, re) => t.nodes.filter((n) => n.s && n.c === 'CodeCopyButton' && re.test(n.l || ''));
 const greenness = (s) => { const m = /^#(..)(..)(..)$/.exec(s.mean || ''); return m ? parseInt(m[2], 16) - (parseInt(m[1], 16) + parseInt(m[3], 16)) / 2 : 0; };
@@ -1523,26 +1550,20 @@ flow('copy-command-output', COPY_SRC,
   });
 
 flow('copy-selected-words', COPY_SRC,
-  'words of a reply selected by a drag: the drag copies nothing and no Copy says Copied; Cmd+C copies them; a drag over the code block selects its text and Cmd+C copies it as written',
+  'words of a reply selected by a drag as soon as it is drawn: the drag copies nothing and no Copy says Copied; its turn ends (its panel built again for Back to you) and Cmd+C copies them; a drag over the code block selects its text and Cmd+C copies it as written',
   async (c) => {
-    let { t, doc } = await deployReply(c);
+    await chatBox(c, 'reel-maker');
+    let doc = await askDeploy(c);
     // The reply's top in sight (the chat at its foot may hide it): the wheel up over it, a little at a time.
     for (let i = 0; i < 12 && doc.y < doc.vy - 1; i++) {
       await c.scroll(mid(doc).x, mid(doc).y, -2);
       await c.pump(150);
-      t = await c.tree();
-      doc = t.nodes.filter((n) => n.s && n.c === 'LinkText' && /rolls it back/.test(n.t || '')).sort((a, b) => b.vy - a.vy)[0] || doc;
+      doc = (await deployReplies(c)).filter((n) => n.s).sort((a, b) => b.y - a.y)[0] || doc;
     }
-    // Where it is now (the chat moves a reply a little after it lands): read until two reads agree.
-    for (let i = 0, last = ''; i < 20; i++) {
-      await c.pump(300);
-      t = await c.tree();
-      doc = t.nodes.filter((n) => n.s && n.c === 'LinkText' && /rolls it back/.test(n.t || '')).sort((a, b) => b.vy - a.vy)[0] || doc;
-      const at = `${doc.y},${doc.vy}`;
-      if (at === last && doc.y >= doc.vy - 1) break;
-      last = at;
-      if (doc.y < doc.vy - 1) await c.scroll(mid(doc).x, mid(doc).y, -2);
-    }
+    // Selected as soon as it is drawn, as his hand goes to words he has just read, its turn still ending: the Desk
+    // builds the panel again when the turn ends (Back to you), the chat's view moved into the new one. 0.1.128 gave the
+    // keyboard to the window there, the words still drawn selected, and Cmd+C copied what was copied before.
+    const ending = await turnShown(c);
     const pb0 = await board(c);
     // The reply's first line, from its start across "The fixes are committed".
     const y = doc.y + 9;
@@ -1551,11 +1572,12 @@ flow('copy-selected-words', COPY_SRC,
     const pb1 = await board(c);
     c.ok('a_drag_copies_nothing', d.ok !== false && pb1.changes === pb0.changes, { before: pb0.changes, after: pb1.changes });
     c.ok('no_copy_says_copied', copyNodes(await c.tree(), /^Copied /).length === 0);
+    let { t } = await deploySettled(c);
     const k = await c.key('c', ['cmd']);
     await c.pump(150);
     const pb2 = await board(c);
-    c.ok('cmd_c_copies_the_words', /^The fixes are commit/.test(pb2.text || '') && pb2.changes > pb1.changes, { read: pb2.text, key: k });
-    console.error(`flowcheck: selected words: the pasteboard read ${JSON.stringify(pb2.text)}`);
+    c.ok('cmd_c_copies_the_words', /^The fixes are commit/.test(pb2.text || '') && pb2.changes > pb1.changes, { read: pb2.text, key: k, selectedWhileItsTurnEnded: ending });
+    console.error(`flowcheck: selected words${ending ? ' (selected while its turn was ending)' : ''}: the pasteboard read ${JSON.stringify(pb2.text)}`);
     // Over the code block's text (its Copy at its end, the text from its left): selected, then Cmd+C.
     t = await c.tree();
     doc = t.nodes.filter((n) => n.s && n.c === 'LinkText' && /rolls it back/.test(n.t || '')).sort((a, b) => b.vy - a.vy)[0] || doc;
