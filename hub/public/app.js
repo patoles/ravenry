@@ -1724,12 +1724,21 @@ const lvCount = (e) => (e.l ? e.l.length : 1);
 // screen showed it) is redrawn in place, not taken for a new one.
 const lvBase = (e) => (e.cs ? JSON.stringify({ ...e, cs: undefined }) : JSON.stringify(e));
 
-// Copy on a command's button. navigator.clipboard needs a secure page; the
-// phone page on the LAN is plain http, so there a hidden textarea and
-// execCommand('copy') do it, inside the tap.
+// Copy on a command's button, a tap on code or on selected words. In the
+// phone apps the app's own clipboard does it (window.ravenryApp.copy:
+// Android's ClipboardManager, the iPhone's UIPasteboard), whatever the
+// WebView lets a page do. Else navigator.clipboard, which needs a secure
+// page; the phone page on the LAN is plain http, so there a hidden textarea
+// and execCommand('copy') do it, inside the tap.
 function lvCopyText(text) {
+  const app = window.ravenryApp;
+  if (app && typeof app.copy === 'function') return Promise.resolve().then(() => app.copy(text)).then((ok) => ok || lvCopyPage(text), () => lvCopyPage(text));
+  return lvCopyPage(text);
+}
+function lvCopyPage(text) {
   if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(() => true, () => lvCopyFallback(text));
   return Promise.resolve(lvCopyFallback(text));
+}
 }
 function lvCopyFallback(text) {
   const ta = document.createElement('textarea');
@@ -1777,6 +1786,36 @@ document.addEventListener('click', (e) => {
     lvCopied.timer = setTimeout(lvShowCopied, 1520);
   });
 });
+
+// On a touch screen a tap on code copies it, as on the console's Live screen
+// (2026-11-04: "tapping highlighted code copies it"; 2026-12-03, a reply's
+// "! sh launch-sq.sh" on his phone: "Didn't you fix the tap to copy
+// already?"): a reply's code block or code in a sentence (a session's chat,
+// the Desk's cards, Talk, Trace's reply) and a call's command, exactly as
+// shown. The code says Copied itself, ringed green with its check, 1.5 s,
+// and the tap goes no further (no chat opens, no card is answered). Words
+// selected are the selection's (a tap on them copies them, below); with a
+// mouse (the Mac's board) code is selected as ever.
+const TAP_CODE = '.md pre.dk-code, .md code, .dk-cmd:not(.words), .cd-cmd, .cpcmd';
+const TAP_TOUCH = window.matchMedia('(pointer: coarse)');
+document.addEventListener('click', (e) => {
+  if (!TAP_TOUCH.matches && !LV_PHONE.matches) return;
+  const el = e.target.closest && e.target.closest(TAP_CODE);
+  if (!el || el.closest('#lv-lines, a, button, input, textarea, select, [contenteditable]')) return;
+  const sel = window.getSelection && window.getSelection();
+  if (sel && !sel.isCollapsed && String(sel).trim()) return;
+  const text = el.textContent;
+  if (!text.trim()) return;
+  e.preventDefault();
+  e.stopPropagation();
+  lvCopyText(text).then((ok) => {
+    if (!ok) { failed(S('pdesk.copyFailed')); return; }
+    nt.mine(S('notice.copied'), null, { quiet: true });
+    el.classList.add('tc-done');
+    clearTimeout(el.tcTimer);
+    el.tcTimer = setTimeout(() => el.classList.remove('tc-done'), 1500);
+  });
+}, true);
 
 // A wrapped span's pieces hover as one, so its Copy shows from any piece; a
 // Copy that would run past the screen's right edge sits over the chip's end.

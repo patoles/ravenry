@@ -157,6 +157,11 @@
 //                   Desk and every bug he reported there (docs/FLOWS.md),
 //                   driven by mouse, keys and taps at his scale, asserting
 //                   what is drawn and its time; a row a flow
+//   29 flows android apps/phone/tools/tapcopy-android.mjs: the Android app
+//                   (its debug APK built here) on a headless emulator of its
+//                   own, its WebView tapped by touch: a tap on code and a tap
+//                   on selected words copy them, read back from Android's
+//                   clipboard (docs/FLOWS.md, the Android app)
 //   env             every app the check launched ran with a clean environment
 // Writes OUT/release-check.json (each step, pass or fail, its times) and
 // pictures of each step.
@@ -931,6 +936,23 @@ try {
       });
     }
   }
+  // The Android app's own WebView, where a copy goes to the phone's own clipboard (2026-12-03: the tap on a reply's code
+  // block passed in headless Chromium and did nothing on his phone): apps/phone/tools/tapcopy-android.mjs, the debug APK
+  // built from this tree, on a headless emulator it starts and stops (-no-window, never a phone: emulator-<port> on
+  // every adb command). Required: a release is not checked without it.
+  await guarded('29 flows android', async () => {
+    const SDK = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || path.join(os.homedir(), 'Library', 'Android', 'sdk');
+    const ANDROID = path.join(HERE, '..', '..', 'android');
+    const env = { ...process.env, ANDROID_HOME: SDK };
+    const g = spawnSync(path.join(ANDROID, 'gradlew'), ['assembleDebug', '-q'], { cwd: ANDROID, encoding: 'utf8', timeout: 900000, env });
+    step('29 flows android: the debug APK built', g.status === 0, g.status === 0 ? {} : { tail: ((g.stdout || '') + (g.stderr || '')).trim().split('\n').slice(-8) });
+    if (g.status !== 0) return;
+    const r = spawnSync(process.execPath, [path.join(HERE, '..', '..', 'phone', 'tools', 'tapcopy-android.mjs'), path.join(OUT, 'flows-android')], { encoding: 'utf8', timeout: 1200000, env });
+    const lines = (r.stdout || '').split('\n').filter((l) => /^(pass|FAIL) /.test(l));
+    if (!lines.length) step('29 flows android: tapcopy-android.mjs ran', false, { status: r.status, tail: ((r.stdout || '') + (r.stderr || '')).trim().split('\n').slice(-8) });
+    for (const l of lines) { const ok = l.startsWith('pass'); const [name, ...rest] = l.slice(5).split(': '); step(`29 flows android: ${name.trim()}`, ok, ok ? {} : { detail: rest.join(': ').slice(0, 1500) }); }
+    step(`29 flows android: every flow passed (${lines.length})`, r.status === 0 && lines.length > 0 && lines.every((l) => l.startsWith('pass')), { status: r.status });
+  });
   // ------------------------------------------------------------ 21: the first launch's onboarding (0.1.21)
   // On a fresh account with the person's own Claude Code settings and a
   // skill of theirs already there: the one-time hints (F), step 2 after

@@ -800,6 +800,51 @@ final class FlowTests: XCTestCase {
         a.terminate()
     }
 
+    /// What the simulator's pasteboard has (tools/ios-e2e.mjs reads it with `simctl pbpaste`).
+    func pasteboard() -> String? {
+        guard let sig = env["RAVENRY_SIG"] else { return nil }
+        let w = URL(fileURLWithPath: "\(sig)/pbpaste.wait"), out = "\(sig)/pbpaste.out"
+        try? FileManager.default.removeItem(atPath: out)
+        try? Data("1".utf8).write(to: w)
+        guard until(15, { !FileManager.default.fileExists(atPath: w.path) }) else { return nil }
+        return try? String(contentsOfFile: out, encoding: .utf8)
+    }
+
+    /// A tap on code copies it (2026-12-03, a reply's "! sh launch-sq.sh" on his phone: "Didn't you fix the tap to
+    /// copy already?"): a reply's code block in the board, tapped where the person taps, puts exactly its text on the
+    /// iPhone's pasteboard and rings green with its check; through the app's own pasteboard (the shell's
+    /// clipboard.write), and, with that taken away as in an app before it, through the page's own copy in WebKit.
+    func test9l_ATapOnCodeCopiesIt() throws {
+        if shotsOnly { return }
+        continueAfterFailure = true
+        let a = launch(reset: false)
+        // The board drawn (its bottom bar), whatever projects the demo has.
+        XCTAssertTrue(until(30) { self.js("const b = document.querySelector('#bnav'); return !!b && b.getClientRects().length > 0 && b.children.length > 0;") == "true" }, "the board")
+        for (label, bridge, want) in [("the app's pasteboard", true, "! sh launch-sq.sh"), ("the page's own copy", false, "git checkout 423426c6")] {
+            let probe = js("""
+            if (!\(bridge) && window.ravenryApp) delete window.ravenryApp.copy;
+            const old = document.getElementById('tc-probe'); if (old) old.remove();
+            const d = document.createElement('div'); d.id = 'tc-probe'; d.className = 'md';
+            d.style.cssText = 'position:fixed;left:16px;right:16px;top:45%;z-index:99999;background:#1c1c1e;padding:8px;border-radius:10px';
+            const p = document.createElement('pre'); p.className = 'dk-code'; p.textContent = '\(want)'; d.appendChild(p); document.body.appendChild(d);
+            const r = p.getBoundingClientRect();
+            return [r.x + 40, r.y + r.height / 2, typeof (window.ravenryApp && window.ravenryApp.copy) === 'function' ? 1 : 0, window.isSecureContext ? 1 : 0];
+            """)
+            guard let s = probe, let d = s.data(using: .utf8), let xy = (try? JSONSerialization.jsonObject(with: d)) as? [Double], xy.count == 4 else { XCTFail("\(label): no code on the board (\(probe ?? "nil"))"); continue }
+            mark("test9l \(label): bridge \(xy[2] == 1), secure page \(xy[3] == 1)")
+            XCTAssertEqual(xy[2] == 1, bridge, "\(label): the app gives the page its pasteboard (or it was taken away)")
+            a.webViews.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: xy[0], dy: xy[1])).tap()
+            let ringed = until(3) { self.js("const p = document.querySelector('#tc-probe pre'); return !!p && p.classList.contains('tc-done') && getComputedStyle(p, '::after').content !== 'none';") == "true" }
+            XCTAssertTrue(ringed, "\(label): the code says Copied, ringed green with its check")
+            shot("tapcopy-\(bridge ? "app" : "page")")
+            let got = pasteboard()
+            mark("test9l \(label): the pasteboard has \(got.map { "\"\($0)\"" } ?? "nothing read")")
+            XCTAssertEqual(got, want, "\(label): the pasteboard has exactly the code")
+            _ = js("const d = document.getElementById('tc-probe'); if (d) d.remove(); return true;")
+        }
+        a.terminate()
+    }
+
     /// A project's picture (a PNG the session showed) opened from its card shows as a picture in the gallery's viewer:
     /// the <img> decoded and on top at the viewer's centre, no video player drawn (on 2026-11-17 an Android phone showed
     /// a dead video over it: the hub's board drew the hidden player, its display rule undoing `hidden`).

@@ -16,6 +16,14 @@
 // - a tap with nothing selected copies nothing (a card's text opens its chat
 //   as before); a tap off the selection copies nothing; words selected in the
 //   reply box are the box's;
+// - a tap on code copies it, with nothing selected (2026-12-03, on his phone,
+//   a reply's "! sh launch-sq.sh": "Didn't you fix the tap to copy
+//   already?"): a reply's code block, code in a sentence, a waiting card's
+//   command in its chat and on the Desk; exactly that code is copied, the code
+//   rings green with its check, no chat opens and no card is answered. The
+//   page is on plain http, as on the LAN (not a secure page: no
+//   navigator.clipboard), so the copy is the page's own execCommand inside
+//   the tap; the Android app's own clipboard is driven by tapcopy-android.mjs;
 // - a chat drawn again while words are selected in it waits: the selection
 //   stays until the tap, then the chat catches up.
 //
@@ -64,6 +72,10 @@ try {
   const open = (kind) => (st.checkpoints || []).find((c) => c.state === 'open' && c.kind === kind && c.surfaceId);
   const ask = open('ask'), approve = open('approve');
   const CHAT = `${ask.projectId}/${ask.surfaceId}`;
+  // A reply of Claude's with code in it, as in his chat (the firefret session, 2026-12-03).
+  const CODE = { block: '! sh launch-sq.sh', inline: 'git checkout 423426c6' };
+  const tr = hub.transcript(ask.projectId);
+  fs.appendFileSync(tr, JSON.stringify({ type: 'assistant', cwd: path.join(hub.root, ask.projectId), sessionId: path.basename(tr, '.jsonl'), isSidechain: false, uuid: `tapcopy-${Date.now()}`, timestamp: new Date().toISOString(), message: { model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: `The fixes are committed and built. Run this to deploy:\n\n\`\`\`\n${CODE.block}\n\`\`\`\n\nIf anything goes wrong, the rollback is \`${CODE.inline}\`, the current live version.` }], usage: { input_tokens: 6, output_tokens: 40 } } }) + '\n');
   const readyWork = (st.works || []).find((w) => w.state === 'ready');
   const TRACE = `${readyWork.project}/${(st.projects.find((x) => x.id === readyWork.project).sessions[0] || {}).surfaceId}`;
 
@@ -73,13 +85,15 @@ try {
   // The clipboard in memory: navigator.clipboard and execCommand('copy') (the page's way on plain http).
   await c.addInitScript(() => {
     window.__copied = [];
-    const clip = { writeText: (t) => { window.__copied.push(String(t)); return Promise.resolve(); }, readText: () => Promise.resolve(window.__copied.at(-1) || '') };
+    window.__via = [];
+    const clip = { writeText: (t) => { window.__via.push('clipboard'); window.__copied.push(String(t)); return Promise.resolve(); }, readText: () => Promise.resolve(window.__copied.at(-1) || '') };
     Object.defineProperty(Navigator.prototype, 'clipboard', { get: () => clip, configurable: true });
     const exec = Document.prototype.execCommand;
     Document.prototype.execCommand = function (cmd, ...rest) {
       if (String(cmd).toLowerCase() !== 'copy') return exec.call(this, cmd, ...rest);
       const el = document.activeElement;
       const field = el && typeof el.value === 'string' && el.selectionStart != null;
+      window.__via.push('execCommand');
       window.__copied.push(field ? el.value.slice(el.selectionStart, el.selectionEnd) : String(getSelection()));
       return true;
     };
@@ -114,7 +128,7 @@ try {
     const foot = [...document.querySelectorAll('#dk-ch-foot, #dk-tk-foot, #dk-ls-foot, #bnav')].map((e) => e.getBoundingClientRect()).filter((r) => r.height && r.bottom > innerHeight - 200).reduce((m, r) => Math.min(m, r.top), innerHeight);
     return { copied: window.__copied.slice(), toast: n ? n.text : null, tick: !!fl, over: fl ? Math.round(foot - fl.getBoundingClientRect().bottom) : null, sel: String(getSelection()), chat: !document.getElementById('dk-chat').hidden, desk: !document.getElementById('dk').hidden, hash: location.hash };
   });
-  const reset = () => p.evaluate(() => { window.__copied.length = 0; getSelection().removeAllRanges(); window.__noticesAt = (window.__notices || []).length; });
+  const reset = () => p.evaluate(() => { window.__copied.length = 0; window.__via.length = 0; getSelection().removeAllRanges(); window.__noticesAt = (window.__notices || []).length; });
   const copiedBy = async (name, sel, extra = () => true, n = 0) => {
     await reset();
     const s = await select(sel, n);
@@ -127,6 +141,18 @@ try {
     return v;
   };
 
+  // ---- The Desk: a card's command tapped copies it; its chat does not open (its question's tap still opens it).
+  {
+    await reset();
+    const at = await p.evaluate(() => { const el = document.querySelector('#dk .dk-card .g-cmd .dk-cmd:not(.words)'); if (!el) return null; el.scrollIntoView({ block: 'center' }); const r = el.getClientRects()[0]; return { x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2, text: el.textContent }; });
+    if (!at) check('a_desk_card_command_on_screen', false);
+    else {
+      await p.touchscreen.tap(at.x, at.y);
+      const v = await until(async () => { const x = await state(); return x.copied.length ? x : null; }, 3000);
+      check('a_tap_on_a_desk_card_command_copies_it_and_opens_no_chat', !!v && JSON.stringify(v.copied) === JSON.stringify([at.text]) && v.toast === 'Copied' && !v.chat && v.desk, JSON.stringify({ want: at.text, ...(v || await state()) }));
+      await sleep(1700);
+    }
+  }
   // ---- The Desk: a card's question. Selected and tapped: copied, no chat opens. Not selected: its chat opens.
   await copiedBy('a_desk_card_question', '#dk .dk-card .dk-q', (v) => !v.chat && v.desk);
   await p.screenshot({ path: path.join(OUT, 'desk-card-copied.png') });
@@ -146,6 +172,31 @@ try {
   };
   await openChat(CHAT);
   await sleep(600);
+  // ---- A tap on code, nothing selected: exactly that code, by the page's own copy (plain http, not a secure page).
+  const tapCode = async (name, sel, want, extra = async () => true) => {
+    await reset();
+    const at = await p.evaluate(({ sel, want }) => {
+      const el = [...document.querySelectorAll(sel)].find((e) => want == null || e.textContent === want);
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center' });
+      const r = el.getClientRects()[0];
+      return { x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2, text: el.textContent, secure: window.isSecureContext };
+    }, { sel, want });
+    if (!at) { check(`${name}_on_screen`, false, sel); return; }
+    await p.touchscreen.tap(at.x, at.y);
+    const v = await until(async () => { const x = await state(); return x.copied.length ? x : null; }, 3000);
+    const ringed = await p.evaluate(({ sel, text }) => { const el = [...document.querySelectorAll(sel)].find((e) => e.textContent === text); return !!el && el.classList.contains('tc-done') && getComputedStyle(el, '::after').content !== 'none'; }, { sel, text: at.text });
+    const via = await p.evaluate(() => window.__via.slice());
+    const ok = !!v && JSON.stringify(v.copied) === JSON.stringify([at.text]) && (want == null || at.text === want) && v.toast === 'Copied' && ringed && !at.secure && JSON.stringify(via) === '["execCommand"]' && (await extra(v));
+    check(`a_tap_on_${name}_copies_exactly_it`, ok, JSON.stringify({ want: at.text, ringed, via, secure: at.secure, ...(v || await state()) }));
+    if (name === 'a_reply_code_block') await p.screenshot({ path: path.join(OUT, 'code-block-copied.png') });
+    await sleep(1700);
+  };
+  const cardOpen = async () => (((await hub.state()).checkpoints || []).find((x) => x.id === approve.id) || {}).state === 'open';
+  await until(() => p.evaluate(() => !!document.querySelector('#dk-ch .md pre.dk-code')), 10000);
+  await tapCode('a_reply_code_block', '#dk-ch .ch-it[data-ch-reply] .md pre.dk-code', CODE.block, async (v) => v.chat);
+  await tapCode('code_in_a_sentence', '#dk-ch .ch-it[data-ch-reply] .md code', CODE.inline, async (v) => v.chat);
+  if (approve.projectId === ask.projectId) await tapCode('a_waiting_card_command_in_its_chat', `#dk-ch [data-dk-card="cp:${approve.id}"] .dk-cmd`, null, async (v) => v.chat && (await cardOpen()));
   await copiedBy('a_reply', '#dk-ch .ch-it[data-ch-reply] .bb', (v) => v.chat);
   await sleep(1700);
   await copiedBy('his_words', '#dk-ch .ch-me .bb', (v) => v.chat);

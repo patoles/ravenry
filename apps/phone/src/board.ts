@@ -75,7 +75,7 @@ if (DEMO) {
 export interface Conn { state: 'up' | 'reconnecting' | 'offline'; via: string; since: number | null; rtt: number | null; reason?: string | null; words?: string | null; mac?: string | null }
 declare global {
   interface Window {
-    ravenryApp?: { openCheckpoint(id: string): void; openSettings(): void; openTailscale(): void; reconnect(): void; platform: string; conn?: Conn | null; alerts?: { on: boolean } | null; openAlertSettings?(): void; form?: string; words?: { thisDevice: string }; upload?: Upload };
+    ravenryApp?: { openCheckpoint(id: string): void; openSettings(): void; openTailscale(): void; reconnect(): void; platform: string; conn?: Conn | null; alerts?: { on: boolean } | null; openAlertSettings?(): void; form?: string; words?: { thisDevice: string }; upload?: Upload; copy?(text: string): Promise<boolean> };
     ravenryBack?: () => boolean;
   }
 }
@@ -428,6 +428,9 @@ function start(sh: Shell): void {
     window.ravenryApp.form = sh.hello.form || 'phone';
     window.ravenryApp.words = { thisDevice: t('device.this', { device: deviceWord(sh.hello.form) }) };
   }
+  // The board's copy (a tap on code or on selected words) goes to the phone's own clipboard (Android's
+  // ClipboardManager, the iPhone's UIPasteboard), whatever the WebView lets a page do (hub/public/app.js lvCopyText).
+  if (window.ravenryApp && sh.has('clipboard')) window.ravenryApp.copy = (text: string) => sh.call('clipboard.write', { text: String(text) }).then(() => true, () => false);
   sh.on('back', () => { const handled = goBack(); void sh.call('back.done', { handled }).catch(() => {}); });
   sh.on('open', (m) => openAlert(m.alert as Alert));
   sh.on('reach', (m) => { if ((m as Reach).words) showReach(sh, m as Reach); else reached(sh); });

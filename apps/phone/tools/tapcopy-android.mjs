@@ -5,6 +5,13 @@
 // pairs with the made-up board of desk-board.mjs and opens a session's chat;
 // then, as the person, by touch only:
 //
+//   0. a tap on code copies it (2026-12-03, on his phone, a reply's
+//      "! sh launch-sq.sh" block: "Didn't you fix the tap to copy
+//      already?"): a tap on a reply's code block, on code in a sentence and
+//      on a waiting card's command each puts exactly that code on the
+//      phone's clipboard, read back with Android's own Paste; the code
+//      says Copied with its check, ringed green; the chat stays and the
+//      card waits;
 //   1. a hold on a word of Claude's reply selects it (the phone's own
 //      selection, its handles and menu);
 //   2. a tap on the highlight copies it: "Copied" shows, the selection goes,
@@ -48,6 +55,7 @@ const ADB = path.join(SDK, 'platform-tools', 'adb');
 const EMULATOR = path.join(SDK, 'emulator', 'emulator');
 const APK = path.resolve(opt('--apk', path.join(REPO, 'apps/android/app/build/outputs/apk/debug/app-debug.apk')));
 const APP = 'dev.ravenry.app';
+const CODE = { block: '! sh launch-sq.sh', inline: 'git checkout 423426c6' };
 if (!fs.existsSync(APK)) { console.error(`missing the debug APK (./gradlew assembleDebug in apps/android): ${APK}`); process.exit(1); }
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -77,6 +85,11 @@ try {
   const ask = (st.checkpoints || []).find((c) => c.state === 'open' && c.kind === 'ask' && c.surfaceId);
   if (!ask) throw new Error('no ask on the board');
   const CHAT = `${ask.projectId}/${ask.surfaceId}`;
+  // A reply of Claude's with code in it, as in his chat (the firefret session, 2026-12-03): a command alone in a
+  // block, code in a sentence.
+  const tr = hub.transcript(ask.projectId);
+  if (!tr) throw new Error(`no transcript for ${ask.projectId}`);
+  fs.appendFileSync(tr, JSON.stringify({ type: 'assistant', cwd: path.join(hub.root, ask.projectId), sessionId: path.basename(tr, '.jsonl'), isSidechain: false, uuid: `tapcopy-${Date.now()}`, timestamp: new Date().toISOString(), message: { model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: `The fixes are committed and built. Run this to deploy:\n\n\`\`\`\n${CODE.block}\n\`\`\`\n\nIf anything goes wrong, the rollback is \`${CODE.inline}\`, the current live version.` }], usage: { input_tokens: 6, output_tokens: 40 } } }) + '\n');
 
   // ------------------------------------------------------------ the emulator
   emu = spawn(EMULATOR, ['-avd', AVD, '-port', String(PORT), '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot', '-read-only'], { stdio: 'ignore' });
@@ -149,7 +162,15 @@ try {
   const pairB = await until(() => find('Pair'), 30000, 800);
   if (!pairB) throw new Error('no Pair button');
   adb('shell', 'input', 'tap', String(pairB.x), String(pairB.y));
-  const paired = await until(async () => { const d = await (await fetch(`${hub.url}/api/phone/devices`)).json(); return d && d.devices && d.devices.find((x) => x.platform === 'android'); }, 30000);
+  const pairedNow = () => until(async () => { const d = await (await fetch(`${hub.url}/api/phone/devices`)).json(); return d && d.devices && d.devices.find((x) => x.platform === 'android'); }, 30000);
+  let paired = await pairedNow();
+  // A first boot can take the tap before the screen is ready for it (Android 16): Pair pressed again if it is still there.
+  if (!paired) {
+    shot('pair-not-taken.png');
+    const again = find('Pair');
+    console.log(`  not paired after 30 s; Pair ${again ? 'pressed again' : 'gone'}; on screen: ${screen().map((n) => n.text || n.desc).filter(Boolean).slice(0, 12).join(' | ')}`);
+    if (again) { adb('shell', 'input', 'tap', String(again.x), String(again.y)); paired = await pairedNow(); }
+  }
   check('paired', !!paired);
   if (!paired) throw new Error('the app did not pair');
   const deskUp = await until(() => page(`(() => { if (location.hash !== '#/desk') location.hash = '#/desk'; return document.querySelectorAll('#dk .dk-card').length > 0; })()`), 40000, 1000);
@@ -172,6 +193,76 @@ try {
   // What the page says, recorded as it says it (public/notices.js keeps each in window.__notices; "Copied" is said by
   // the words copied, which flash green in place: docs/NOTIFICATIONS.md, nothing floats).
   await page(`(() => { window.__toasts = []; const n = window.__notices || (window.__notices = []); const push = n.push.bind(n); n.push = (...x) => { for (const y of x) window.__toasts.push(y.text); return push(...x); }; return true; })()`);
+
+  // What is on the phone's clipboard: the reply box takes it from Android's own Paste, and is emptied again. The
+  // box's right half, at its top: Android's own clipboard preview (13 and later) sits at the screen's foot on the
+  // left for a few seconds after a copy, and a tap on it would open its editor.
+  // Whether the keyboard is up, as Android says (on Android 16 the whole dump can fail: its line alone).
+  function keyboardState() {
+    try { return adb('shell', 'dumpsys input_method | grep -E "InputShown"'); } catch (x) { console.log(`  (the keyboard's state not read: ${String(x.stderr || x.message).trim().slice(0, 160)})`); return ''; }
+  }
+  async function pasted() {
+    const boxAt = await page(`(() => { const f = document.querySelector('#dk-ch-foot textarea'); if (!f) return null; f.value = ''; const r = f.getBoundingClientRect(); return { x: r.left + r.width * 0.7, y: r.top + 10, dpr: devicePixelRatio }; })()`);
+    if (!boxAt) return null;
+    const b = toScreen(boxAt);
+    adb('shell', 'input', 'tap', String(b.x), String(b.y));
+    await sleep(700);
+    adb('shell', 'input', 'keyevent', 'KEYCODE_PASTE');
+    const v = await until(() => page(`(() => { const f = document.querySelector('#dk-ch-foot textarea'); return f && f.value ? f.value : null; })()`), 4000, 200);
+    await page(`(() => { const f = document.querySelector('#dk-ch-foot textarea'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); f.blur(); return true; })()`);
+    await sleep(600);
+    // The keyboard down, if the blur left it up (Back with no keyboard would leave the chat).
+    if (/(mInputShown|InputShown)=true/.test(keyboardState())) { adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); await sleep(800); }
+    return v;
+  }
+
+  // 0. A tap on code copies it: a reply's code block, code in a sentence, a waiting card's command. Each is tapped
+  // as he would (no hold, nothing selected); the phone's clipboard then has exactly that code.
+  const codeAt = (expr) => page(`(() => {
+    const el = (${expr})();
+    if (!el) return null;
+    el.scrollIntoView({ block: 'center' });
+    // Its first line's piece: code in a sentence can wrap, and its box then spans words that are not code.
+    const r = el.getClientRects()[0] || el.getBoundingClientRect();
+    return { text: el.textContent, x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2, dpr: devicePixelRatio };
+  })()`);
+  const tapCode = async (name, expr, want, more = async () => true) => {
+    await page('(() => { getSelection().removeAllRanges(); window.__toasts.length = 0; return true; })()');
+    const c0 = await until(() => codeAt(expr), 8000, 400);
+    if (!c0) { check(`${name}_on_screen`, false, expr); return; }
+    await sleep(600);
+    const c = await codeAt(expr);
+    const hash0 = await page('location.hash');
+    // The ring lasts 1.5 s, about what a read of the page and a picture take on a slow emulator: it is recorded in the
+    // page as it starts (the element's text and its check), and read after.
+    await page(`(() => { window.__ring = null; const mo = new MutationObserver(() => { const el = document.querySelector('.tc-done'); if (el && !window.__ring) { window.__ring = { text: el.textContent, check: getComputedStyle(el, '::after').content !== 'none' }; mo.disconnect(); } }); mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] }); return true; })()`);
+    const p = toScreen(c);
+    adb('shell', 'input', 'tap', String(p.x), String(p.y));
+    await sleep(350);
+    shot(`0-${name}-tapped.png`);
+    const said = await until(() => page(`(() => window.__toasts.length && window.__ring ? { toasts: window.__toasts.slice(), ringed: window.__ring.text === ${JSON.stringify(want)} || ${want == null}, check: window.__ring.check, rang: window.__ring.text, sel: String(getSelection()), chat: !document.getElementById('dk-chat').hidden, hash: location.hash } : null)()`), 4000, 150);
+    check(`a_tap_on_${name}_says_copied_on_it`, !!said && said.toasts.includes('Copied') && said.ringed && said.check, JSON.stringify(said));
+    check(`a_tap_on_${name}_opens_nothing`, !!said && said.chat && said.hash === hash0 && !said.sel.trim() && (await more()), JSON.stringify({ said, hash0 }));
+    await sleep(1600);
+    const got = await pasted();
+    check(`the_phone_clipboard_has_exactly_${name}`, got === want, JSON.stringify({ got, want }));
+    console.log(`  clipboard after a tap on ${name}: ${JSON.stringify(got)}`);
+  };
+  const codeUp = await until(() => page(`!!document.querySelector('#dk-ch .ch-it[data-ch-reply] .md pre.dk-code')`), 15000, 500);
+  check('the_reply_with_code_is_in_the_chat', !!codeUp);
+  await tapCode('the_reply_code_block', `() => [...document.querySelectorAll('#dk-ch .ch-it[data-ch-reply] .md pre.dk-code')].find((e) => e.textContent === ${JSON.stringify(CODE.block)})`, CODE.block);
+  await tapCode('code_in_a_sentence', `() => [...document.querySelectorAll('#dk-ch .ch-it[data-ch-reply] .md code')].find((e) => e.textContent === ${JSON.stringify(CODE.inline)})`, CODE.inline);
+  const approveCp = ((await hub.state()).checkpoints || []).find((c) => c.state === 'open' && c.kind === 'approve' && c.projectId === ask.projectId);
+  if (approveCp) {
+    await tapCode('a_waiting_card_command', `() => document.querySelector('#dk-ch [data-dk-card="cp:${approveCp.id}"] .dk-cmd')`, approveCp.command || null, async () => (((await hub.state()).checkpoints || []).find((c) => c.id === approveCp.id) || {}).state === 'open');
+  } else console.log('  (no approve waiting in this chat: its command is not tapped)');
+  // This app copies through its own clipboard (the shell's clipboard.write); an app without it (0.1.70 and older)
+  // leaves the copy to the page, in this WebView: the same tap with the bridge taken away.
+  const bridge = await page('typeof (window.ravenryApp && window.ravenryApp.copy) === "function"');
+  check('the_app_gives_the_page_its_clipboard', bridge === true, String(bridge));
+  await page('(() => { delete window.ravenryApp.copy; return true; })()');
+  await tapCode('the_reply_code_block_with_no_bridge', `() => [...document.querySelectorAll('#dk-ch .ch-it[data-ch-reply] .md pre.dk-code')].find((e) => e.textContent === ${JSON.stringify(CODE.block)})`, CODE.block);
+  await page('(() => { window.__toasts.length = 0; return true; })()');
   // A word of the reply, at least six letters, in the screen's middle.
   const target = await until(() => page(`(() => {
     const bb = [...document.querySelectorAll('#dk-ch .ch-it[data-ch-reply] .bb')].pop();
@@ -202,12 +293,14 @@ try {
 
   // 2. A tap on the highlight copies it: Copied, the selection gone, the chat still open.
   const hash0 = await page('location.hash');
+  // The words flash green for 0.9 s, less than a read of the page takes on a slow emulator: the flash is recorded in
+  // the page as it starts (its box then), and read after.
+  await page(`(() => { window.__flash = null; const mo = new MutationObserver(() => { const f = document.querySelector('.nt-copied'); if (f && !window.__flash) { const r = f.getBoundingClientRect(); window.__flash = { bottom: r.bottom, text: f.textContent.slice(0, 80) }; mo.disconnect(); } }); mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] }); return true; })()`);
   adb('shell', 'input', 'tap', String(at.x), String(at.y));
-  await sleep(700); // the system's menu gone, the toast still up (1.5 s)
-  shot('2-copied-toast.png');
-  const after = await until(() => page(`(() => window.__toasts.length ? { toasts: window.__toasts.slice(), sel: String(getSelection()), chat: !document.getElementById('dk-chat').hidden, hash: location.hash, check: !!document.querySelector('.nt-copied'), toastBottom: (document.querySelector('.nt-copied') || document.body).getBoundingClientRect().bottom, boxTop: document.getElementById('dk-ch-foot').getBoundingClientRect().top } : null)()`), 4000, 150);
+  const after = await until(() => page(`(() => window.__toasts.length && window.__flash ? { toasts: window.__toasts.slice(), sel: String(getSelection()), chat: !document.getElementById('dk-chat').hidden, hash: location.hash, check: !!window.__flash, toastBottom: window.__flash.bottom, boxTop: document.getElementById('dk-ch-foot').getBoundingClientRect().top } : null)()`), 4000, 150);
   check('a_tap_on_the_highlight_says_copied', !!after && after.toasts.includes('Copied') && after.check, JSON.stringify(after));
   check('the_copied_words_flash_over_the_reply_box', !!after && after.toastBottom <= after.boxTop, JSON.stringify(after));
+  shot('2-copied-toast.png');
   check('the_selection_goes_after_the_copy', !!after && !after.sel.trim(), JSON.stringify(after && after.sel));
   check('the_chat_stays_open_nothing_else_opens', !!after && after.chat && after.hash === hash0, JSON.stringify({ after, hash0 }));
   await sleep(1500);
@@ -215,22 +308,7 @@ try {
   console.log(`  the system's menu after the copy: ${menuNow().join(', ') || 'none'}`);
 
   // 3. Android's clipboard has the word: the reply box takes it from Android's own Paste.
-  const boxAt = await page(`(() => { const f = document.querySelector('#dk-ch-foot textarea'); if (!f) return null; f.value = ''; const r = f.getBoundingClientRect(); return { x: r.left + r.width * 0.7, y: r.top + 10, dpr: devicePixelRatio }; })()`);
-  // Its right half, at its top: Android's own clipboard preview (13 and later) sits at the screen's foot on the
-  // left for a few seconds after a copy, and a tap on it would open its editor.
-  const pasted = async () => {
-    const b = toScreen(boxAt);
-    adb('shell', 'input', 'tap', String(b.x), String(b.y));
-    await sleep(700);
-    adb('shell', 'input', 'keyevent', 'KEYCODE_PASTE');
-    const v = await until(() => page(`(() => { const f = document.querySelector('#dk-ch-foot textarea'); return f && f.value ? f.value : null; })()`), 4000, 200);
-    await page(`(() => { const f = document.querySelector('#dk-ch-foot textarea'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); f.blur(); return true; })()`);
-    await sleep(600);
-    // The keyboard down, if the blur left it up (Back with no keyboard would leave the chat).
-    if (/mInputShown=true/.test(adb('shell', 'dumpsys', 'input_method'))) { adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); await sleep(800); }
-    return v;
-  };
-  const clip1 = boxAt ? await pasted() : null;
+  const clip1 = await pasted();
   check('the_phone_clipboard_has_the_word', clip1 === target.word, JSON.stringify({ clip1, word: target.word }));
 
   // 4. A tap on the reply with nothing selected copies nothing.

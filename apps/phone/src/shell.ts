@@ -204,7 +204,7 @@ class BrowserShell implements Shell {
  * needs a Mac (the camera, a voice note, a secret, push, a terminal) says the
  * demo cannot.
  */
-const DEMO_NATIVE = new Set(['bars', 'back.done', 'biometric', 'alerts.state', 'alerts.settings', 'alerts.clear', 'ink.ready', 'open.settings', 'demo.alert', 'demo.leave']);
+const DEMO_NATIVE = new Set(['bars', 'back.done', 'biometric', 'alerts.state', 'alerts.settings', 'alerts.clear', 'ink.ready', 'open.settings', 'demo.alert', 'demo.leave', 'clipboard.write']);
 class DemoShell implements Shell {
   hello: Hello;
   private inner: Shell;

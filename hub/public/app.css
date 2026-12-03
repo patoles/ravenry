@@ -2119,6 +2119,12 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible),[role="button"]:foc
 .nt-ok svg{width:14px;height:14px}
 .nt-flash{color:var(--ok) !important;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .nt-copied{background:rgba(48,209,88,.16);border-radius:4px;transition:background .3s}
+/* Code copied by a tap on it (app.js TAP_CODE): ringed green with its check for 1.5 s, as the Live screen's code. */
+:is(.md pre.dk-code,.dk-cmd,.cd-cmd,.cpcmd,.md code).tc-done{color:#30D158 !important;background:rgba(48,209,88,.10);box-shadow:inset 0 0 0 1px rgba(48,209,88,.45)}
+.tc-done::after{content:'';display:inline-block;width:11px;height:11px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 7.5l3 3 6-7'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 7.5l3 3 6-7'/%3E%3C/svg%3E") center/contain no-repeat}
+:is(.md pre.dk-code,.dk-cmd,.cd-cmd,.cpcmd).tc-done{position:relative}
+:is(.md pre.dk-code,.dk-cmd,.cd-cmd,.cpcmd).tc-done::after{position:absolute;right:7px;top:7px}
+.md code.tc-done::after{margin-left:4px;vertical-align:-1px}
 /* Under a box: "Sent" in green for a moment, a nudge in red until he types. */
 .nt-under{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:550;line-height:1.4;padding:5px 4px 0;color:var(--tx2)}
 .nt-under.ok{color:var(--ok)}

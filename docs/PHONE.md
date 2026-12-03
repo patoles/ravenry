@@ -1525,6 +1525,7 @@ The shell sends events as `{ "event": "...", ... }`.
 | `push.set` | `on` | alerts by push on (register with the distributor) or off (target `none`); the new status |
 | `connection.get`, `connection.set` | `on` | the held connection (Stay connected) on or off: `{ on }` |
 | `open.settings` | | the system's notification settings for the app |
+| `clipboard.write` | `text` | the text on the phone's own clipboard (Android's ClipboardManager, the iPhone's UIPasteboard; the shell's feature `clipboard`): the board's copy, a tap on code or on selected words, whatever the WebView lets a page do |
 
 Events also carry `open` `{ alert }` when the person taps an alert, and
 `back` when they press Back (the page answers with `back.done` when it
@@ -1539,7 +1540,7 @@ the checkpoint itself and forgets the text. Only the number of characters
 goes to the page. On iOS, a secure `UITextField` does the same.
 
 **Features** in `hello` say what this shell can do (`push`, `biometric`,
-`photo`, `voice`, `speech`, `secret`, `http.parts`), so the page hides what a shell
+`photo`, `voice`, `speech`, `secret`, `http.parts`, `clipboard`), so the page hides what a shell
 lacks. A browser running the phone board for development has none of
 them.
 

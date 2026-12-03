@@ -3,8 +3,9 @@
 Every behavior the person settled on the Desk and every bug he reported there,
 one line each: the flow, what it asserts, where it came from. Each line is a
 flow in `apps/macos/scripts/flowcheck.mjs` (the Mac, its flows in
-`apps/macos/scripts/flows-mac.mjs`) or `apps/phone/tools/flow-web-check.mjs`
-(the phone's board page), and the release check runs both as its step 29
+`apps/macos/scripts/flows-mac.mjs`), `apps/phone/tools/flow-web-check.mjs`
+(the phone's board page) or `apps/phone/tools/tapcopy-android.mjs` (the
+Android app's own WebView), and the release check runs them as its step 29
 (`apps/desktop/tools/release-check.mjs`; docs/PUBLISHING.md step 3). A build is
 not called ready, and a feature not done, until every flow passes on the
 packaged app (2026-12-03: "I can't manually verify each item, you should make
@@ -236,6 +237,23 @@ on the fix (c3fd488f, 84 ms); `seen-fold-fast` and
 - `phone-reply-table-drawn` (phone): a reply with a Markdown table: drawn as a table (its head and three rows, three cells each), no raw pipe or rule line, an escaped pipe kept in its cell, the page never wider than the screen (2026-12-03 (reel-maker's chat drew a Markdown table as raw pipes, on the Mac); DESK-035 (a reply as Markdown))
 
 - `phone-attach-large-file` (phone): a 300 MB file chosen in a session's chat (its photo button's picker): its chip at once, saying how much is sent as it goes, then the file in the project's .inbox whole (same size and SHA-256), its chip kept, no error (2026-12-03 ("I tried to paste a video file and got this error", on the Mac; the phone's attach takes the same route); the attach picture A)
+### The Android app (apps/phone/tools/tapcopy-android.mjs)
+
+The phone's board in the Android app's own WebView, where a copy lands on the
+phone's own clipboard: headless Chromium copies to a clipboard of its own and
+passed where his phone did nothing (2026-12-03). The debug APK on a headless
+emulator the check starts and stops (`-no-window`, `emulator-<port>` named on
+every adb command, never a phone), paired to the made-up board of
+`apps/phone/tools/desk-board.mjs`, tapped by touch (`adb shell input`), the
+clipboard read back through Android's own Paste into the reply box. About 4
+minutes; the release check builds the APK and runs it as `29 flows android`.
+
+- `android-tap-code-block` (android): a tap on a reply's code block ("! sh launch-sq.sh") in a session's chat: exactly that text on the phone's clipboard, the block ringed green with its check, Copied said, the chat still open (2026-12-03, his firefret chat: "Didn't you fix the tap to copy already?"; 0.3.0 the console's "a tap on highlighted code copies it")
+- `android-tap-code-in-a-sentence` (android): a tap on code in a reply's sentence (wrapped over two lines): exactly that code on the clipboard, ringed green (the same)
+- `android-tap-card-command` (android): a tap on a waiting card's command in its chat: the command on the clipboard, the card still waiting (the same)
+- `android-tap-code-no-bridge` (android): the code block tapped again with the app's own clipboard (`clipboard.write`, docs/PHONE.md) taken away, as in an app before it: the page's own copy in this WebView puts it on the clipboard (the same; his app was 0.1.70)
+- `android-tap-selected-words` (android): a hold selects a word of a reply, of his words, of a card's question and of an option; a tap on the highlight copies it (Android's Paste has it), Copied flashing on the words, the selection let go, nothing answered; a tap with nothing selected copies nothing; Android's own Copy still copies (TERM-028, d79a0948)
+
 ## Settled, not a flow yet
 
 Each of these is settled (its source in brackets) but has no flow yet: the

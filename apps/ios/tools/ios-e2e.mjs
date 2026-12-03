@@ -290,6 +290,14 @@ async function openCard(c) {
       fs.renameSync(pu, f2);
       try { simctl('push', UDID, 'dev.ravenry.ios', f2); } catch (x) { console.log('  simctl push: ' + String(x.message).slice(0, 200)); }
     }
+    // test9l: what is on the simulator's pasteboard (`simctl pbpaste`: the device's own, never the Mac's), for a
+    // tap on code; pbpaste.out has it.
+    if (fs.existsSync(path.join(SIG, 'pbpaste.wait'))) {
+      let text = '';
+      try { text = execFileSync('xcrun', ['simctl', 'pbpaste', UDID], { encoding: 'utf8', timeout: 15000 }); } catch (x) { text = `(pbpaste failed: ${String(x.message).slice(0, 120)})`; }
+      fs.writeFileSync(path.join(SIG, 'pbpaste.out'), text);
+      fs.rmSync(path.join(SIG, 'pbpaste.wait'), { force: true });
+    }
     if (fs.existsSync(ap)) {
       const mode = fs.readFileSync(ap, 'utf8').trim();
       try { simctl('ui', UDID, 'appearance', mode === 'light' ? 'light' : 'dark'); } catch { /* the test says */ }
