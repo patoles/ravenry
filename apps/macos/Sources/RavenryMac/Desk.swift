@@ -1769,12 +1769,26 @@ final class DeskView: Box {
         guard let c = carrying else { return }
         carrying = nil
         let f = c.field
-        if fields[c.key] === f, c.home.window === window {
+        // Back in its own box: its part drawn again as it was (the field registered again), or its part not drawn in
+        // this build but kept to be shown again as it is (a chat's panel closed or left for another, kept hidden; the
+        // column's cards under Talk or a page). Dropped, the box came back empty of its field (0.1.127's release gate:
+        // parts_never_stale on detail:chat, "Return sends it to the session" where the field was).
+        if fields[c.key] === f || (fields[c.key] == nil && parts.values.contains { $0.regs.fields[c.key] === f && c.home.isDescendant(of: $0.view) }) {
+            // A box out of sight keeps his words, never the keyboard.
+            if c.home.window !== window || c.home.isHiddenOrHasHiddenAncestor, ((window?.firstResponder as? NSTextView)?.delegate as AnyObject?) === f { window?.makeFirstResponder(nil) }
             c.home.addSubview(f)
-            NSLayoutConstraint.activate(c.cons.filter { ($0.firstItem as? NSView)?.window != nil && ($0.secondItem == nil || ($0.secondItem as? NSView)?.window != nil || $0.secondItem is NSLayoutGuide) })
+            // Each constraint whose views are in the box's own tree again (the window's, or its part's while out of it).
+            let root = { (v: NSView) -> NSView in sequence(first: v, next: { $0.superview }).reduce(v) { $1 } }
+            let top = root(c.home)
+            let inTree = { (i: AnyObject?) -> Bool in
+                guard let i else { return true }
+                if let g = i as? NSLayoutGuide { return g.owningView.map { root($0) === top } ?? false }
+                return (i as? NSView).map { root($0) === top } ?? false
+            }
+            NSLayoutConstraint.activate(c.cons.filter { inTree($0.firstItem) && inTree($0.secondItem) })
             return
         }
-        guard let n = fields[c.key], n !== f, type(of: n) == type(of: f), let box = n.superview, box.window === window else { f.removeFromSuperview(); return }
+        guard let n = fields[c.key], n !== f, type(of: n) == type(of: f), let box = n.superview, box.window === window else { log.append("carried \(c.key): dropped"); f.removeFromSuperview(); return }
         // The Desk changed its words on purpose (emptied after a send, a draft loaded): the new box, with them, takes the
         // keyboard; else the carried one goes on with his own.
         guard n.stringValue == f.stringValue else { f.removeFromSuperview(); return }
@@ -2354,9 +2368,14 @@ final class DeskView: Box {
             h.textColor = NSColor(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255, alpha: 1)
             items.append(h)
         }
-        items.append(l)
+        // Code (not words) carries its Copy beside its first line, as a reply's code block does (CodeCopy.swift).
+        let copy = plain ? nil : CodeCopy.button { s }
+        let row = hstack([l, copy], spacing: 6)
+        row.alignment = .top
+        items.append(row)
         let b = boxed(vstack(items, spacing: 4), fill: nil, radius: 12, insets: NSEdgeInsets(top: 8, left: 12, bottom: 11, right: 12))
         b.rawFill = NSColor(red: 0x0B / 255, green: 0x0B / 255, blue: 0x0C / 255, alpha: 1)
+        copy?.hover(over: b)
         return b
     }
 

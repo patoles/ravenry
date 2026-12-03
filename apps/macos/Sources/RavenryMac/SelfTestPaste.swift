@@ -184,6 +184,18 @@ extension SelfTestBoard {
         _ = wait(15) { (c.items.last?["text"] as? String) == "The music is on the second track now." }
         settle(0.4)
         deskShot("paste-chat-sent.png")
+        // The panel closed while its box has the keyboard, then opened again: its box drawn with its field (0.1.127's
+        // gate, parts_never_stale on detail:chat: the panel kept hidden while closed came back with its box empty).
+        focus()
+        let had = field()
+        d.select(session: nil)
+        settle(0.3)
+        d.openChat(reel)
+        settle(0.5)
+        let back = field(), panel = d.detail
+        deskShot("paste-panel-again.png")
+        check("paste_box_back_when_panel_opens_again", back.map { f in f.window === window && !f.isHiddenOrHasHiddenAncestor && panel.map { f.isDescendant(of: $0) } == true && boxOf() != nil } == true,
+              "field \(back.map { "\($0.window != nil) \($0.isHiddenOrHasHiddenAncestor)" } ?? "none") same \(back === had) in panel \(back.flatMap { f in panel.map { f.isDescendant(of: $0) } } ?? false); \(d.log.suffix(4).joined(separator: " | "))")
         d.select(session: nil)
         settle(0.3)
 
