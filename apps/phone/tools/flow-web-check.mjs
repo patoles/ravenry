@@ -174,10 +174,11 @@ flow('phone-bang-output-full-width', 'reported 0.1.125 ("the width is compressed
     await c.openChat('reel-maker');
     const box = p.locator('textarea:visible').last();
     await box.tap(); await box.type('! sh launch-fp.sh'); await p.keyboard.press('Enter');
-    const ok = await p.waitForFunction(() => /\b(ok|failed)\b|Show all \d+ lines/.test(document.body.innerText), null, { timeout: 15000 }).then(() => true).catch(() => false);
+    const ok = await p.waitForFunction(() => /Delegating to vite build/.test(document.body.innerText), null, { timeout: 15000 }).then(() => true).catch(() => false);
     // The box its output is drawn in: the smallest element holding both its first and its last line.
     const w = await p.evaluate(() => {
-      const all = [...document.querySelectorAll('body *')].filter((e) => e.offsetParent && e.innerText && e.innerText.includes('Delegating to vite build') && e.innerText.includes('Done in 3.1s'));
+      // Folded, it shows its first 8 lines: its first and its third.
+      const all = [...document.querySelectorAll('body *')].filter((e) => e.offsetParent && e.innerText && e.innerText.includes('Delegating to vite build') && e.innerText.includes('Build'));
       const box = all.sort((a, b) => a.innerText.length - b.innerText.length)[0];
       return { widest: box ? Math.round(box.getBoundingClientRect().width) : 0, page: document.documentElement.clientWidth, tag: box ? box.tagName + '.' + box.className : null };
     });

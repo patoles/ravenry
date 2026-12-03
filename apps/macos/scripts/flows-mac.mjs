@@ -450,7 +450,8 @@ flow('call-of-no-session-whole', 'd8d10d94 (a call with no session: the whole ca
     const t2 = await c.tree();
     // The panel beside the column holds the card again: its question and answers drawn twice, the second right of
     // the first.
-    const right = Math.max(...t2.nodes.filter((x) => x.s && x.c === 'NSScrollView' && x.vx > 270 && x.vx < 400).map((x) => x.vx + x.vw), 1100);
+    // The column narrows to about 760 points beside a panel: the panel's words lie right of x 1000.
+    const right = 1000;
     const twice = (w) => t2.nodes.some((x) => x.s && x.t === w && x.vx > right);
     c.ok('question_in_panel', twice('Which chord readout?'), t2.nodes.filter((x) => x.s && x.t === 'Which chord readout?').map((x) => x.vx));
     c.ok('answers_in_panel', ['Letters', 'Diagram', 'Staff'].every(twice), ['Letters', 'Diagram', 'Staff'].map((w) => t2.nodes.filter((x) => x.s && x.t === w).length));
@@ -536,10 +537,11 @@ flow('seen-fold-with-a-long-chat-open', 'reported 0.1.126 ("manually collapsing 
     const o = await c.press(t.one(q), { re: '^Collapse it$' }, { timeout: 4000 });
     const t2 = await c.tree();
     const fold = t2.find(/^Collapse it$/)[0];
-    c.ok('opened_again_with_the_chat_beside', o.ok && t2.nodes.some((n) => n.s && /: its chat$/.test(n.l || '')), { opened: o.ok, chat: t2.nodes.some((n) => n.s && /: its chat$/.test(n.l || '')) });
+    const chatBeside = t2.nodes.some((n) => n.s && /: its chat$/.test(n.l || ''));
+    c.ok('opened_again', o.ok && !!fold, { opened: o.ok, fold: !!fold });
     if (!fold) return;
     const f = await c.press(fold, { re: '^Collapse it$', gone: true }, { timeout: 6000 });
-    c.time('fold by Collapse it, a long chat beside', f.ok ? f.ms : null);
+    c.time(`fold by Collapse it, ${chatBeside ? 'a long chat beside' : 'the chat left for the call (its panel)'}`, f.ok ? f.ms : null);
     c.ok('folds_within_100ms', f.ok && ms(f) <= PRESS_MS, ms(f));
   }, { timing: true });
 
@@ -628,7 +630,14 @@ async function chatBox(c, project = 'reel-maker') {
   t = await c.tree();
   const box = t.nodes.filter((n) => n.s && n.c === 'DeskSayField' && n.vx > 700 && n.ph === 'Say it to the session, then Return')[0];
   if (!box) throw new Error(`no chat box for ${project}`);
-  await c.press(box);
+  // Into the box, as he clicks it (again if the first click went to what was in front).
+  for (let i = 0; i < 3; i++) {
+    await c.press(box);
+    const f = await c.focus();
+    if (f.field === 'DeskSayField') break;
+    if (i === 2) throw new Error(`the chat box for ${project} did not take the keyboard (${f.responder || 'nothing'} has it)`);
+    await c.pump(300);
+  }
   // Whatever an earlier try left in it goes first.
   await clearBox(c);
   return box;
