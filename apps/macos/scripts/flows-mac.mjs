@@ -1531,6 +1531,12 @@ flow('copy-clear-of-code', '2026-12-03 (reel-maker\'s chat: the block Copy\'s ic
     await chatBox(c, 'reel-maker');
     await askDeploy(c, UPLOAD);
     let { t, doc } = await deploySettled(c, UPLOAD);
+    // The pointer off any code: an earlier flow may have left it on code in a sentence (copy-code-in-a-sentence), its
+    // Copy floating over the prose past it, which is no block's. It goes to this reply's last line, prose.
+    const prose = (await glyphsIn(c, doc.vx, doc.vy, doc.vw, doc.vh)).find((g) => g.i === (doc.t || '').indexOf('It is up once'));
+    await c.call({ op: 'move', x: prose ? prose.x + prose.w / 2 : SIDE_W - 20, y: prose ? prose.y + prose.h / 2 : doc.vy, until: null });
+    await c.pump(200);
+    t = await c.tree();
     const isIt = /^Copy REEL_TITLE=/;
     const b = copyNodes(t, isIt).filter((n) => n.vy >= doc.vy - 2 && n.vy <= doc.vy + doc.vh).sort((x, y) => y.vy - x.vy)[0];
     c.ok('block_copy_drawn', !!b, copyNodes(t, /./).map((n) => n.l));
@@ -1643,13 +1649,27 @@ flow('copy-call-command', COPY_SRC,
 flow('copy-command-output', COPY_SRC,
   '"! sh launch-fp.sh" run in a chat: its output box\'s Copy, the pointing hand on it; a press copies every line it gave (the folded ones too), Copied with its check',
   async (c) => {
+    // An earlier flow may have run the same command in this chat (bang-output-full-width): its output box and Copy are
+    // there already, so this one's is waited for as one more, then read once the chat stops moving under it (its rows
+    // land after it and scroll the chat; a Copy read before that was pressed where it had been).
+    const isIt = /^Copy ◇ {2}Build/;
+    const outputs = async () => (await c.tree(true)).nodes.filter((n) => n.c === 'CodeCopyButton' && isIt.test(n.l || ''));
     await chatBox(c, 'reel-maker');
+    const had = (await outputs()).length;
     await c.type('! sh launch-fp.sh');
     await c.key('Return', [], { text: '! sh launch-fp.sh' }, 3000);
-    const r = await c.wait({ re: '^Copy ◇  Build' }, 15000);
-    c.ok('output_copy_drawn', r.ok, r);
-    await c.pump(500);
-    const b = copyNodes(await c.tree(), /^Copy ◇ {2}Build/).sort((x, y) => y.vy - x.vy)[0];
+    let came = false;
+    for (let i = 0; i < 150 && !came; i++) { await c.pump(100); came = (await outputs()).length > had; }
+    c.ok('output_copy_drawn', came, { had });
+    if (!came) return;
+    let b = null, last = null;
+    for (let i = 0; i < 20; i++) {
+      await c.pump(300);
+      b = copyNodes(await c.tree(), isIt).sort((x, y) => y.vy - x.vy)[0];
+      const at = b && `${b.vx},${b.vy}`;
+      if (at && at === last) break;
+      last = at;
+    }
     if (!b) return;
     // Every line of the build's log (desk-fixture.mjs BANG_FP), the eight shown and those folded under Show all.
     await pressCopy(c, b, (x) => x.startsWith('\u25C7  Build') && x.includes('\u2713 built in 1.42s') && x.trimEnd().endsWith('\u2514  Done in 3.1s') && x.split('\n').length >= 12, 'output');
@@ -1669,10 +1689,24 @@ flow('copy-in-the-brief', COPY_SRC,
       const ob = (await c.tree()).one('Open the brief');
       if (!ob) throw new CheckError('no Open the brief');
       await c.press(ob, null);
-      let b = null;
-      for (let i = 0; i < 50 && !b; i++) { await c.pump(100); b = copyNodes(await c.tree(), /^Copy sh upload-reel\.sh/)[0]; }
+      // Its Copy, read once the page stops moving under it (the brief's head and text land after it is first drawn).
+      let b = null, last = null;
+      for (let i = 0; i < 60; i++) {
+        await c.pump(i < 20 && !b ? 100 : 300);
+        b = copyNodes(await c.tree(), /^Copy sh upload-reel\.sh/)[0];
+        const at = b && `${b.vx},${b.vy}`;
+        if (at && at === last) break;
+        last = at;
+      }
       c.ok('brief_copy_drawn', !!b, copyNodes(await c.tree(), /./).map((n) => n.l));
       if (!b) return;
+      // At rest, at its block's right end: the brief's text column is at most 620 wide, so its right end lies less than
+      // 620 points past the block's first character (2026-12-04: the brief centred by its inset kept its Copy 170
+      // points right of the block, where a press went to the text, until the pointer came on the block).
+      const page = t0 => t0.nodes.find((n) => n.s && n.c === 'LinkText' && n.l === 'Brief');
+      const doc = page(await c.tree());
+      const g0 = doc && (await glyphsIn(c, doc.vx, doc.vy, doc.vw, doc.vh)).find((g) => g.c === 's' && Math.abs(g.y + g.h / 2 - (b.y + b.h / 2)) < 14);
+      c.ok('copy_at_its_block_end', !!g0 && b.x + b.w > g0.x + 300 && b.x + b.w < g0.x + 620, { copyRight: b.x + b.w, firstChar: g0 && g0.x });
       await pressCopy(c, b, BRIEF_CODE, 'brief');
       await c.key('[', ['cmd']);
       await c.pump(500);

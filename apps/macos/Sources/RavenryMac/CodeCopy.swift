@@ -240,7 +240,9 @@ final class CodeCopyLayer {
     private let floating = CodeCopyButton(style: .floating)
     /// The run the floating one is for.
     private var floatingRange: NSRange?
-    private var placedFor: (String, CGFloat)?
+    /// What the buttons were placed for: the text, the view's width and where its text starts in it (a text view's
+    /// inset moves its code: the brief centres its text by its inset, its width unchanged).
+    private var placedFor: (String, CGFloat, NSPoint)?
 
     init(_ tv: NSTextView) {
         self.tv = tv
@@ -262,11 +264,11 @@ final class CodeCopyLayer {
         return out
     }
 
-    /// The text or its width changed: the blocks' buttons made again and placed.
+    /// The text, its width or its inset changed: the blocks' buttons made again and placed.
     func update() {
         guard let tv, let lm = tv.layoutManager, let tc = tv.textContainer else { return }
-        let key = (tv.textStorage?.string ?? "", tv.bounds.width)
-        if let p = placedFor, p.0 == key.0, p.1 == key.1 { return }
+        let key = (tv.textStorage?.string ?? "", tv.bounds.width, tv.textContainerOrigin)
+        if let p = placedFor, p.0 == key.0, p.1 == key.1, p.2 == key.2 { return }
         placedFor = key
         lm.ensureLayout(for: tc)
         let want = runs().filter { $0.block }

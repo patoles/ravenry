@@ -412,6 +412,10 @@ final class LinkText: NSTextView {
         super.setFrameSize(s)
         code.update()
     }
+    // A new inset moves its text and code: the Copy buttons go with them (2026-12-04, copy-in-the-brief: the brief,
+    // centred by its inset at an unchanged width, kept its Copy 170 points right of its block until the pointer came
+    // on it, and a press there went to the text).
+    override var textContainerInset: NSSize { didSet { if textContainerInset != oldValue { code.update() } } }
     private var pointerArea: NSTrackingArea?
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
