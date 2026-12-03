@@ -17,7 +17,11 @@
 // - "/compact": "/compact ran" with what Claude Code printed ("Compacted"),
 //   its terminal key hint left out;
 // - a turn he stopped (Stop, Esc): "You stopped it here" after its steps;
-// - nothing cut at 412: no sideways scroll, every block inside the screen.
+// - nothing cut at 412: no sideways scroll, every block inside the screen;
+// - "! sh launch-fp.sh" (a build's log), at 360 and 412, dark and light:
+//   every command's box as wide as a reply at its widest, whatever the
+//   command; its lines broken only between words; its box drawing
+//   characters in their columns; no sideways scroll.
 //
 //   node tools/bang-web-check.mjs [OUT]
 import { guardSpawns } from '../../../tools/test-env.mjs';
@@ -192,6 +196,73 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     check('nothing_cut_412', fit.scroll <= fit.W && !fit.out, JSON.stringify(fit));
     await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await shot('bang-phone-stopped');
+
+    // ---- terminal output reads as terminal output (2026-12-03: "is it normal the width is compressed?", the box as
+    // narrow as his short command, its lines broken every 13 characters): a short command's box as wide as a reply
+    // (the chat's reading width), whatever the command; its lines wrapped only at that width, never inside a word;
+    // the box drawing characters in their columns. At 360 and 412, dark and light.
+    const FP = ['◇  Build', '├  Build', '│  Delegating to vite build', 'vite v8.3.6 building ssr environment for production...', 'transforming...',
+      '✓ 61 modules transformed.', 'rendering chunks...', 'dist/server/entry-server.js  184.21 kB │ gzip: 52.10 kB │ map: 612.40 kB',
+      'dist/server/index.js  2.04 kB │ gzip: 0.91 kB', '✓ built in 1.42s', '│', '└  Done in 3.1s'];
+    await send('! sh launch-fp.sh');
+    user('<bash-input>sh launch-fp.sh</bash-input>');
+    user(`<bash-stdout>${FP.join('\n')}</bash-stdout><bash-stderr></bash-stderr>`);
+    const fp = await until(async () => { const b = await block('! sh launch-fp.sh'); return b && b.state === 'ok' ? b : null; }, 8000);
+    check('fp_output_folded_to_8_with_show_all', !!fp && fp.lines.join('\n') === FP.slice(0, 8).join('\n') && fp.more === T('desk.chatRunShowAll', { n: FP.length }), JSON.stringify(fp));
+    // Each command's box: as wide as the chat's reading width (a reply's widest bubble), ending where his bubble ends;
+    // each output line broken only between words (a word wider than the box aside); its columns.
+    const measure = () => p.evaluate(() => {
+      const ch = document.getElementById('dk-ch');
+      const probe = document.createElement('div');
+      probe.className = 'ch-it'; probe.style.width = '100%'; probe.style.visibility = 'hidden';
+      ch.appendChild(probe);
+      const read = probe.getBoundingClientRect().width;
+      probe.remove();
+      const boxes = [...ch.querySelectorAll('.ch-me')].filter((m) => m.querySelector('.ch-run')).map((m) => {
+        const r = m.querySelector('.ch-run'), bb = m.querySelector('.bb');
+        const rr = r.getBoundingClientRect(), br = bb.getBoundingClientRect();
+        const breaks = [];
+        let cols = null;
+        for (const s of r.querySelectorAll('.rb span')) {
+          const tn = s.firstChild;
+          if (!tn || tn.nodeType !== 3) continue;
+          const text = tn.textContent;
+          const rg = document.createRange();
+          const at = (k) => { rg.setStart(tn, k); rg.setEnd(tn, k + 1); const q = rg.getClientRects(); return q.length ? q[0] : rg.getBoundingClientRect(); };
+          const per = Math.floor(s.getBoundingClientRect().width / (at(0).width || 7));
+          let top = at(0).top;
+          for (let k = 1; k < text.length; k++) {
+            const tk = at(k).top;
+            if (tk <= top + 2) continue;
+            if (/\S/.test(text[k - 1]) && /\S/.test(text[k])) {
+              const w0 = text.slice(0, k).search(/\S+$/), w1 = k + (text.slice(k).match(/^\S+/) || [''])[0].length;
+              if (w1 - w0 <= per) breaks.push(`${text.slice(w0, w1)} @${k}`);
+            }
+            top = tk;
+          }
+          // The box drawing lines' fourth column against a plain line's.
+          if (/^[\u2500-\u257F]  \S/.test(text) || /^vite /.test(text)) { cols = cols || {}; cols[text.slice(0, 4)] = Math.round((at(3).left - s.getBoundingClientRect().left) * 10) / 10; }
+        }
+        return { cmd: bb.innerText.trim(), w: Math.round(rr.width * 10) / 10, right: Math.round(rr.right), bbRight: Math.round(br.right), breaks, cols };
+      });
+      return { read: Math.round(read * 10) / 10, boxes, scroll: document.documentElement.scrollWidth, W: document.documentElement.clientWidth };
+    });
+    for (const [w, scheme] of [[412, 'dark'], [360, 'dark'], [360, 'light'], [412, 'light']]) {
+      await p.setViewportSize({ width: w, height: w === 360 ? 800 : 915 });
+      // Ravenry's light theme, as its theme switch sets it (app.js applyTheme).
+      await p.evaluate((on) => { document.getElementById('mc').classList.toggle('light', on); document.body.classList.toggle('light', on); }, scheme === 'light');
+      await sleep(300);
+      const m = await measure();
+      const wrong = m.boxes.filter((b) => Math.abs(b.w - m.read) > 1 || Math.abs(b.right - b.bbRight) > 1);
+      check(`output_box_takes_the_reading_width_${w}_${scheme}`, m.boxes.length >= 6 && !wrong.length && m.boxes.some((b) => b.cmd === '! echo hi'), JSON.stringify({ read: m.read, n: m.boxes.length, wrong: wrong.map((b) => [b.cmd, b.w, b.right, b.bbRight]) }));
+      check(`output_lines_never_broken_mid_word_${w}_${scheme}`, m.boxes.every((b) => !b.breaks.length), JSON.stringify(m.boxes.filter((b) => b.breaks.length).map((b) => [b.cmd, b.breaks])));
+      const cols = (m.boxes.find((b) => b.cmd === '! sh launch-fp.sh') || {}).cols || {};
+      check(`box_drawing_keeps_its_columns_${w}_${scheme}`, Object.keys(cols).length === 3 && new Set(Object.values(cols)).size === 1, JSON.stringify(cols));
+      check(`nothing_sideways_${w}_${scheme}`, m.scroll <= m.W, JSON.stringify({ scroll: m.scroll, W: m.W }));
+      await near('! sh launch-fp.sh');
+      await shot(`bang-phone-fp-${w}-${scheme}`);
+      if (w === 412 && scheme === 'dark') { await near('! echo hi'); await shot('bang-phone-echo-412-dark'); }
+    }
     await p.unroute('**/api/desk/reply');
     await c.close();
   } catch (e) {

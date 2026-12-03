@@ -1684,7 +1684,11 @@ body.iph-on{overflow:hidden}
 .ch-me .bb.sh{font:13px/1.45 ui-monospace,'SF Mono',Menlo,monospace}
 /* What his own command gave back, under it (desk-view.js runHtml): its state, its first lines, its errors in the
    failure colour, Show all N lines. */
-.ch-run{align-self:stretch;max-width:100%;min-width:0;background:var(--card);border:1px solid var(--sep);border-radius:10px;padding:7px 10px 8px;font:12.5px/1.45 ui-monospace,'SF Mono',Menlo,monospace;color:var(--tx);text-align:left}
+/* As wide as a reply at its widest (.ch-it's 92%), whatever the command's length (2026-12-03: "is it normal the width
+   is compressed?"): the row takes the chat's width, his bubble keeps its own 86% at most. */
+.ch-me.run{align-self:stretch;max-width:none}
+.ch-me.run>.bb,.ch-me.run>.ch-failed{max-width:86%}
+.ch-run{align-self:flex-end;box-sizing:border-box;width:92%;max-width:100%;min-width:0;background:var(--card);border:1px solid var(--sep);border-radius:10px;padding:7px 10px 8px;font:12.5px/1.45 ui-monospace,'SF Mono',Menlo,monospace;color:var(--tx);text-align:left}
 .ch-run .rh{display:flex;align-items:center;gap:6px;font-weight:600;color:var(--ok)}
 .ch-run .rh svg{flex:none}
 .ch-run.failed .rh{color:var(--bad)}

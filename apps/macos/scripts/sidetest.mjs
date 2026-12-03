@@ -1364,7 +1364,7 @@ if (PASTE) {
 // command), the slash command as typed.
 if (BANG) {
   const got = deskSent['reel-maker']?.sent || [];
-  const c = { name: 'bang_commands_reached_reel_maker', ok: JSON.stringify(got) === JSON.stringify(['!echo hi', '!ls /nowhere', '!seq 1 30', '/compact']), detail: JSON.stringify(got) };
+  const c = { name: 'bang_commands_reached_reel_maker', ok: JSON.stringify(got) === JSON.stringify(['!echo hi', '!ls /nowhere', '!seq 1 30', '/compact', '!sh launch-fp.sh']), detail: JSON.stringify(got) };
   r.checks.push(c); if (!c.ok) r.failed++;
 }
 if (DESK && !HOME && !PASTE && !BANG && !CHATFAST) {

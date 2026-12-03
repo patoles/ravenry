@@ -57,6 +57,8 @@ final class DeskChat: NSObject {
     /// For the self-test: each command's block and its Show all, by item id.
     private(set) var runBlocks: [String: Box] = [:]
     private(set) var runMore: [String: RButton] = [:]
+    /// For the self-test: each command's output lines, by item id.
+    private(set) var runBodies: [String: NSTextField] = [:]
     /// The running commands' state words, with when each began: their time kept current while they run.
     private var runningWords: [(NSTextField, Date)] = []
     let view = DeskChatView()
@@ -392,7 +394,7 @@ final class DeskChat: NSObject {
         if force { drawn = [:] }
         let was = (bubbles, stepLines, traceLinks, thumbs, recLines, earlierLink, runBlocks, runMore, runningWords)
         rows = [:]; order = []; bubbles = [:]; stepLines = [:]; traceLinks = [:]; thumbs = [:]; recLines = [:]; earlierLink = nil
-        runBlocks = [:]; runMore = [:]; runningWords = []
+        runBlocks = [:]; runMore = [:]; runBodies = [:]; runningWords = []
         var views: [NSView] = []
         var kept: [String: NSView] = [:]
         builtLast = []
@@ -872,6 +874,8 @@ final class DeskChat: NSObject {
 
     static let them = "Claude"
     private var youMax: CGFloat { round(width * 0.8) }
+    /// The chat's reading width: a reply's bubble (replyRow's, the chat less the 28 at its right).
+    var readMax: CGFloat { width - 28 }
 
     private func head(his: Bool, at: String?) -> NSView {
         let time = When.date(at).map { DeskChat.clock($0) }
@@ -1024,7 +1028,10 @@ final class DeskChat: NSObject {
             word = slash ? t("desk.chatSlashRan", ["name": name]) : n > 0 ? t("desk.chatRunOk") : t("desk.chatRunOkEmpty")
             color = "ok"; mark = fixedLabel("\u{2713}", NSFont.monospacedSystemFont(ofSize: 12, weight: .bold), "ok")
         }
-        let maxW = youMax - 22
+        // The chat's reading width (a reply's bubble), whatever the command's length (2026-12-03: "is it normal the
+        // width is compressed?", the box as narrow as his Show all, its lines broken every 13 characters): its lines
+        // wrapped only there, between words, as a reply's code block wraps at its width.
+        let maxW = readMax - 20
         let headL = fixedLabel(word, NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold), color)
         if state == "running", !slash { runningWords.append((headL, When.date(it["at"] as? String) ?? When.now())) }
         var rows: [NSView?] = [hstack([mark, headL], spacing: 6)]
@@ -1032,14 +1039,16 @@ final class DeskChat: NSObject {
         let shown = open ? lines : Array(lines.prefix(DeskChat.runLines))
         if !shown.isEmpty {
             let mono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-            let ps = NSMutableParagraphStyle(); ps.lineSpacing = 2; ps.lineBreakMode = .byCharWrapping
+            let ps = NSMutableParagraphStyle(); ps.lineSpacing = 2; ps.lineBreakMode = .byWordWrapping
             let s = NSMutableAttributedString()
             for (k, l) in shown.enumerated() {
                 s.append(NSAttributedString(string: (k > 0 ? "\n" : "") + l.0, attributes: [.font: mono, .foregroundColor: Design.color(l.1 ? "bad" : "tx"), .paragraphStyle: ps]))
             }
             let body = para(" ", "tx", 12, maxW: maxW)
             body.attributedStringValue = s
-            body.lineBreakMode = .byCharWrapping
+            body.lineBreakMode = .byWordWrapping
+            body.widthAnchor.constraint(equalToConstant: maxW).isActive = true
+            runBodies[id] = body
             rows.append(body)
         }
         if open, run["cut"] as? Bool == true { rows.append(DK.small(t("desk.chatRunCut"), "tx3", 11.5)) }
@@ -1049,8 +1058,7 @@ final class DeskChat: NSObject {
             rows.append(more)
         }
         let b = boxed(DeskChat.loose(rows, spacing: 5), fill: "card", ring: "sep", radius: 10, insets: NSEdgeInsets(top: 7, left: 10, bottom: 8, right: 10))
-        b.setContentHuggingPriority(.required, for: .horizontal)
-        b.widthAnchor.constraint(lessThanOrEqualToConstant: youMax).isActive = true
+        b.widthAnchor.constraint(equalToConstant: readMax).isActive = true
         b.setAccessibilityElement(true)
         b.setAccessibilityLabel(t("desk.chatRunA11y", ["cmd": text, "state": word]))
         runBlocks[id] = b

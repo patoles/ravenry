@@ -366,6 +366,11 @@ const BANG_OUT = {
   'echo hi': ['hi', ''],
   'ls /nowhere': ['', 'ls: /nowhere: No such file or directory\n'],
   'seq 1 30': [Array.from({ length: 30 }, (_, i) => i + 1).join('\n'), ''],
+  // A build's log as his launch script printed it (2026-12-03: "is it normal the width is compressed?"): box drawing
+  // lines, a line longer than the chat is wide.
+  'sh launch-fp.sh': [['\u25C7  Build', '\u251C  Build', '\u2502  Delegating to vite build', 'vite v8.3.6 building ssr environment for production...', 'transforming...',
+    '\u2713 61 modules transformed.', 'rendering chunks...', 'dist/server/entry-server.js  184.21 kB \u2502 gzip: 52.10 kB \u2502 map: 612.40 kB',
+    'dist/server/index.js  2.04 kB \u2502 gzip: 0.91 kB', '\u2713 built in 1.42s', '\u2502', '\u2514  Done in 3.1s'].join('\n'), ''],
 };
 
 // A "! command" typed into a session (the prompt's "!" then the command): its words in the transcript at once, as

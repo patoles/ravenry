@@ -1083,7 +1083,9 @@ export function chatHtml(items, o) {
       const pics = (it.images || []).map((p) => `<img src="${esc(img(p.ref))}" alt="${esc(t('desk.chatScreenshot'))}" loading="lazy">`).join('');
       // Sent to a session on another machine: it went there, beside its work (the files picture A).
       const there = o.machine && (it.files || []).length && !it.pending ? `<span class="ch-sent">${DI.check}${esc(t('desk.sentToMachine', { machine: o.machine }))}</span>` : '';
-      out.push(`<div class="ch-me"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))}</div><div class="bb${it.shell || it.slash ? ' sh' : ''}">${pics}${sentFiles(it.files, img, t)}${esc(it.text || '')}${there}</div>${runHtml(it, o)}${sendMark(it, o)}</div>`);
+      // His command's output under it takes the chat's reading width (ch-me.run), never his bubble's.
+      const run = runHtml(it, o);
+      out.push(`<div class="ch-me${run ? ' run' : ''}"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))}</div><div class="bb${it.shell || it.slash ? ' sh' : ''}">${pics}${sentFiles(it.files, img, t)}${esc(it.text || '')}${there}</div>${run}${sendMark(it, o)}</div>`);
     } else if (it.kind === 'card' && answeredCard(it, o)) {
       out.push(answeredCard(it, o));
     } else if (it.kind === 'card') {
