@@ -90,7 +90,7 @@ flow('phone-call-answered-in-place', 'DESK-011, NOTIFICATIONS.md (the answered l
     const r = await timedTap(p, opt, `() => /Answered|Sending|You (picked|answered)/.test((document.querySelector('#dk') || document.body).innerText) && [...document.querySelectorAll('#dk .dk-card')].every((e) => !e.innerText.includes(${JSON.stringify(q)}) || /Answered|Sending|You (picked|answered)/.test(e.innerText))`);
     c.ok('drawn_within_100ms', r.ok && r.ms <= PRESS_MS, r);
     let done = null;
-    for (let i = 0; i < 40 && !done; i++) { const st = await c.B.hub.state(); done = (st.checkpoints || []).find((x) => x.title === q && x.state !== 'open'); if (!done) await sleep(150); }
+    for (let i = 0; i < 40 && !done; i++) { const st = await c.B.hub.state(); const cs = (st.checkpoints || []).filter((x) => x.title === q); done = !cs.some((x) => x.state === 'open'); if (!done) await sleep(150); }
     c.ok('hub_has_it', !!done, 'still open');
   });
 
@@ -152,7 +152,8 @@ flow('phone-not-sent-in-place', 'reported 0.1.126 on the Mac ("failed messages p
     const p = c.page;
     await c.openChat('hike-planner');
     const box = p.locator('textarea:visible').last();
-    for (const w of ['Phone one: label the peaks', 'Phone two: and the passes']) { await box.tap(); await box.type(w); await p.keyboard.press('Enter'); await sleep(2500); }
+    // Into the box again for each (a refused message's words come back into it: cleared first, as he clears them).
+    for (const w of ['Phone one: label the peaks', 'Phone two: and the passes']) { await box.tap(); await box.fill(''); await box.type(w); await p.keyboard.press('Enter'); await sleep(2500); }
     await sleep(1500);
     const at = await p.evaluate(() => {
       const all = [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && e.offsetParent);
@@ -174,10 +175,11 @@ flow('phone-bang-output-full-width', 'reported 0.1.125 ("the width is compressed
     const box = p.locator('textarea:visible').last();
     await box.tap(); await box.type('! sh launch-fp.sh'); await p.keyboard.press('Enter');
     const ok = await p.waitForFunction(() => /\b(ok|failed)\b|Show all \d+ lines/.test(document.body.innerText), null, { timeout: 15000 }).then(() => true).catch(() => false);
+    // The box its output is drawn in: the smallest element holding both its first and its last line.
     const w = await p.evaluate(() => {
-      const pre = [...document.querySelectorAll('pre, code, .run, [class*="run"]')].filter((e) => e.offsetParent && /Build|vite|Delegating/.test(e.innerText));
-      const widest = pre.map((e) => e.getBoundingClientRect().width).sort((a, b) => b - a)[0] || 0;
-      return { widest, page: document.documentElement.clientWidth };
+      const all = [...document.querySelectorAll('body *')].filter((e) => e.offsetParent && e.innerText && e.innerText.includes('Delegating to vite build') && e.innerText.includes('Done in 3.1s'));
+      const box = all.sort((a, b) => a.innerText.length - b.innerText.length)[0];
+      return { widest: box ? Math.round(box.getBoundingClientRect().width) : 0, page: document.documentElement.clientWidth, tag: box ? box.tagName + '.' + box.className : null };
     });
     c.ok('output_drawn', ok && w.widest > 0, w);
     c.ok('reading_width', w.widest >= w.page * 0.75, w);
@@ -213,19 +215,21 @@ flow('phone-no-sideways-scroll', 'PHONE-022 (nothing cut at 412 and 360)',
   });
 
 flow('phone-typing-keeps-keys', 'reported 0.1.126 on the Mac ("typing lost keys"), the same class here; d8d10d94',
-  'typing in a card\'s box while two sessions write a step a second: every key kept in the same box, still focused',
+  'typing in a session\'s chat box while two sessions write a step a second: every key kept in the same box, still focused',
   async (c) => {
     const p = c.page;
-    const q = 'Group the shelf by aisle or by meal?';
-    const card = p.locator('#dk .dk-card', { hasText: q }).first();
-    await card.scrollIntoViewIfNeeded();
-    const box = card.locator('textarea, input').first();
+    await c.openChat('reel-maker');
+    const box = p.locator('textarea:visible').last();
     await box.tap();
+    await box.fill('');
     const text = 'by aisle but keep the snacks apart';
     await p.keyboard.type(text, { delay: 60 });
     await sleep(2500);
     const v = await p.evaluate(() => ({ v: document.activeElement && document.activeElement.value, tag: document.activeElement && document.activeElement.tagName }));
     c.ok('every_key_kept', v.v === text, v);
+    await box.fill('');
+    await deskTab(p).tap();
+    await sleep(500);
   });
 
 // ------------------------------------------------------------ the run

@@ -39,6 +39,12 @@ here.
   read-only copies of his three longest live transcripts (in the sessions the
   flows open) and his Ravenry state files, never his hub or his files; their
   numbers printed, beside the gate.
+- **Never stuck.** `apps/macos/scripts/flow-guard.mjs`: the check lock
+  (`RAVENRY_CHECK_LOCK`) held only while the board and the app run, 2 minutes
+  a flow (15 for the route audit), 45 for the run, a time limit on every
+  request to the app; on any limit, crash or signal every process the run
+  started is killed, its folders removed and the lock released. The run says
+  which flow it is on (`flowcheck Ns: flow <id>` on stderr).
 - **The phone** in headless Chromium at 412 and 360 wide, signed in as a phone
   on the Mac's Wi-Fi, on the same board from the packaged app's own hub, its
   times taken in the page from the tap to the frame that shows it.
@@ -78,7 +84,133 @@ Mac. Reading the check and 0.1.126's DeskSeen.swift:
 The flows below assert the fold as drawn, timed from his press, with the hub's
 states left alone: `seen-opened-folds-when-moving-on` and `seen-fold-fast`
 fail on 0.1.126.
-
 ## The flows
 
-(written by the checks: see "The list is written from the checks" above)
+### The Mac (apps/macos/scripts/flowcheck.mjs, flows-mac.mjs)
+
+- `launch-opens-desk`: the app launched on his board opens on the Desk (its sidebar and Your calls drawn, no terminal or old board in sight), the session used last as its chat beside it on the Chat tab (reported 0.1.126 ("launch opened the console"); NAV-012/013, 5729e31b)
+- `launch-idle-folded`: at launch the sidebar's Idle head is folded ("Idle, N, folded"): none of the idle projects is drawn under it (reported 0.1.124 ("Idle is still not collapsed by default"); SESS-049, 156e0e59)
+- `sidebar-pages-top`: the sidebar starts with Desk, Talk, Ideas, Rules, Ship, Pages, in that order, Desk carrying its calls count (NAV-012, navigation picture A (Desk, Talk, Ideas, Rules, Ship, Pages))
+- `sidebar-counts-match`: the Desk row's count, the top bar's "N calls wait for you" and Your calls' count are one number (DESK-006, NAV-016)
+- `sidebar-groups-order`: the projects are grouped Needs you, Working, Waiting on others, Idle, most urgent first; a group with nothing is not drawn (SESS-001/002, abb32faf)
+- `idle-press-folds-fast`: a press on the Idle head opens it (the idle projects drawn under it) and a second press folds it, each drawn within 100 ms (SESS-049; reported 0.1.124 ("collapsing idle ... at least 1 second delay"))
+- `idle-folded-after-relaunch`: Idle opened, then the app quit and launched again: Idle is folded at the new launch (SESS-049 ("a relaunch is folded again"), 156e0e59)
+- `sidebar-row-lit-follows`: a press on project A then on project B: B's page in the main area, its name in the top bar, exactly one sidebar row lit (B's), each page drawn within 100 ms (NAV-012, SESS-006; the selected ring bug of 0.1.126 (the same class, in the sidebar))
+- `project-page-head`: a project's page: its folder, its name and what waits ("N needs you"), Open in terminal, "New work in <name>", Waiting on you with Answer, its brief and Sessions with Chat and Open in terminal (NAV-014 (the project page picture))
+- `sidebar-pages-open-in-desk`: Talk, Ideas, Rules, Ship and Pages each open in the Desk's main area with their row lit and their name in the top bar, within 150 ms; Esc brings the Desk back (NAVIGATION.md pages, 9ac633c2; ship-complete-surfaces)
+- `foot-three-controls`: the sidebar's foot holds exactly Settings, the phone button and ··· (59a39ec2, 1bc16ede (the sidebar foot))
+- `foot-menu-items`: the foot's ··· lists Learn Ravenry, Machines, Alerts, Sessions and memory, Decisions, Plans, Objectives (its menu read, never shown) (NAVIGATION.md "Carried over" (the foot's ···))
+- `foot-phone-card`: the foot's phone button opens the phone card over the Desk; Esc closes it and the Desk is as it was (59a39ec2, NAV-012 (the phone card))
+- `desk-top-bar`: the Desk's top bar: Desk, the plan usage chip, Workers on, "N working", "N calls wait for you", New work, and Updates at the head of Your calls (NAV-012, NOTIFICATIONS.md (Updates), the plan usage picture A)
+- `calls-band-kind-and-wait`: every call card leads with its band: its kind and "new" or "waiting N min" (DESK-019 (the cards picture I))
+- `recommended-mark`: an ask and a pick asked with --recommended B: under the question "Recommended: <option>." and why, the letter B on blue (DESK-031, the recommended mark picture B)
+- `card-answer-in-place`: a press on an ask's option answers it: within 100 ms the card says it is answered with what was picked, and the hub has the answer (NOTIFICATIONS.md (an answered card becomes its answered line), 4f26bcd4; DESK-019)
+- `ask-takes-words`: words typed in a card's box and Return answer the call in words: the card says so, the hub has the words (DESK-033, ae2483ba (an options-only ask takes words))
+- `card-press-opens-its-chat`: a press on a session's call card (its words, not its answers) opens that session's chat beside the column with the call at its foot, never an empty panel, within 150 ms (reported 0.1.126 ("a press on a card opening an empty panel"); d8d10d94)
+- `call-of-no-session-whole`: a press on a call of no session (the pick of no project) shows the whole card in the panel: its question and its three answers (d8d10d94 (a call with no session: the whole card in the panel))
+- `seen-opened-folds-when-moving-on`: a call looked at, pressed (opened), then another call pressed: the first folds under "Seen, still waiting · N" in that press's draw (within 100 ms) (reported 0.1.126 ("opened need you cards don't collapse anymore"); DESK-034, seen-cards picture B)
+- `seen-fold-fast`: a call seen here, opened again from its fold and folded by its band's button ("Collapse it"): drawn folded within 100 ms, never waiting for the hub (reported 0.1.126 ("manually collapsing a card takes about 3 seconds"); DESK-034)
+- `seen-fold-with-a-long-chat-open`: with a session's long chat open beside the Desk, a call opened again from its fold and folded by "Collapse it": folded within 100 ms (reported 0.1.126 ("manually collapsing a card takes about 3 seconds"), on his board a long chat beside the Desk; DESK-034)
+- `seen-counts-still-count`: with calls folded under the seen rule, the top bar, the Desk row and Your calls still count them (DESK-034 (folded calls still count))
+- `selected-ring-follows`: a press on a working row then on another, then back: exactly one row ringed in the main column, the one pressed last, and the panel shows that row's session (reported 0.1.126 ("the selected ring stuck on another row"); 65185a72)
+- `updates-opens-activity`: a press on "Updates · N" shows Activity in the Desk's place with the Desk row lit (never Pages), within 150 ms; Esc and its back link return to the Desk (reported 0.1.126 ("Updates opens the old app's page with Pages lit"); NOTIFICATIONS.md picture A)
+- `typing-keeps-every-key`: typing 40 keys in a session's chat box while two sessions write a step a second: every key kept in the same box, each key drawn within 16 ms (median), the selection kept through the hub's states (reported 0.1.126 ("typing lost keys and selection"); 2c5659fd)
+- `chat-send-instant`: Return in a session's chat box draws his bubble at once (within 100 ms), the box empty and still his (4a83d5c3 (the chat as a chat app))
+- `chat-not-sent-in-place`: two messages a session never takes: each says "Not sent: <why>" under its own bubble, in the order sent, never piled at the foot (reported 0.1.126 ("failed messages piling at the bottom"); SESS-059, 1f0800f1)
+- `bang-output-full-width`: "! sh launch-fp.sh" sent in a chat: its output box as wide as a reply at its widest, its lines wrapped between words at that width (reported 0.1.125 ("is it normal the width is compressed?"); 8bb47a4b, DESK-035)
+- `code-block-full-width`: a reply with a code block: the block as wide as the reply, wrapped between words at that width, the box drawing lines whole (60984741 (a reply's code block at its full width))
+- `esc-closes-the-panel-first`: with a session's chat open beside the Desk, Esc closes the panel and leaves the Desk as it was (NAV-002, NAV-016)
+- `cmd-w-closes-desk-thing`: Cmd+W with a chat open beside the Desk closes that panel, not the window and not a hidden tab (NAV-016 (Cmd+W closes what the Desk has open, never a hidden pane))
+- `palette-opens-project`: Shift+Cmd+P opens the palette over the Desk; typing a project's name and Return opens its page on the Desk (NAV-011, NAV-016 (Shift+Cmd+P))
+- `talk-page`: Talk opens in the Desk's place: its title, End talk and the lead's model; Esc leaves Talk for the Desk (DESK-021, TALK.md (Talk, the talk picture A))
+- `trace-in-desk`: the Trace bar opens Trace in the Desk's main area (the Desk's sidebar staying, a way back at its head); Cmd+[ goes back to the Desk (NAV-015, NAVIGATION.md routes (Trace inside the Desk), ship-complete-surfaces)
+- `new-work-over-desk`: New work opens its form over the Desk, the Desk's sidebar staying; Esc closes it and nothing started (DESK-005, NAV-015 (New work))
+- `plan-usage-chip`: the usage chip says the tightest window ("62% Claude Code, week"); pressed, its card lists each assistant's windows and when each resets (DESK-032, the plan usage picture A)
+- `back-to-you-card`: a session that handed back has its Back to you card: its band, its reply's words, a box to answer in place and "Read it all in its chat" (a folded one opened again first) (DESK-007, 9ac633c2 (Back to you))
+- `chat-multi-line`: in a session's chat box Shift+Return and Option+Return add a line; Return sends both lines as one message (4a83d5c3 (Shift or Option+Return adds a line, Return sends))
+- `nudge-empty-box`: Return in an empty chat box says so in red under the box, and nothing floats over the Desk (NOTIFICATIONS.md N (a nudge under the box, nothing floats))
+- `working-rows-labels`: the Working section's rows say what each does and for how long ("for N min"), with its model as a grey label, never a control (DESK-008/009, NAVIGATION.md "Labels and controls")
+- `sidebar-ctrl-cmd-s`: Ctrl+Cmd+S folds the Desk's sidebar and brings it back (NAV-016, NAV-007 (Ctrl+Cmd+S folds the Desk's sidebar))
+- `activity-from-updates-back-link`: Activity's own back link returns to the Desk, the Desk row lit (NOTIFICATIONS.md (Activity's way back), 02a743e2)
+- `panel-chat-label-named`: a session's chat beside the Desk is named for VoiceOver with its session's title, never a raw "{title}" (A11Y (VoiceOver names each view); the chat panel)
+- `pick-picture-opens-large`: a press on a pick's picture opens it large inside the Desk with a way back; Esc returns to the Desk (DESK-019, NAVIGATION.md routes (a picture opens in the Desk, never the old window); ship-complete-surfaces)
+- `activity-show-opens-it`: Activity's Show on a line opens what it says on the Desk (the Desk row lit), never a page of the old board (NOTIFICATIONS.md (an Updates line's Show), 4f26bcd4)
+- `project-session-chat-link`: a press on a session's Chat on its project page opens its chat beside the page on the Chat tab, within 150 ms (NAV-014 (a project page's Sessions: Chat opens its chat beside the page))
+- `project-open-in-terminal-in-desk`: Open in terminal on a project page opens its terminal inside the Desk with "‹" back at its head; Cmd+[ goes back to the page (NAVIGATION.md routes ("Open in terminal" opens that tab in the main area, the Desk's sidebar staying))
+- `open-brief-in-desk`: Open the brief on a project page opens the brief inside the Desk with a way back to the page (NAVIGATION.md routes (the brief opens in the main area with a way back), NAV-015)
+- `ideas-item-opens-in-desk`: an idea on the Ideas page opens inside the Desk, the Ideas row lit, and Esc goes back to Ideas (NAVIGATION.md pages (an item opens in the main area; back goes to its page), 9ac633c2)
+- `route-audit`: every control on the Desk, a project page, Activity and Talk pressed once: it lands on a native Desk surface (the Desk drawn, never the old board), one sidebar row lit at most, and Esc (or Cmd+W) goes back where he came from (ship-complete-surfaces, desk-works-without-terminal; NAVIGATION.md "Routes from the Desk")
+
+### The phone (apps/phone/tools/flow-web-check.mjs)
+
+- `phone-bottom-bar` (phone): the bottom bar is Desk (its calls as the orange badge), Talk, Ideas, More, the Desk lit (PHONE-022, the navigation picture A (the phone's bar))
+- `phone-count-chips` (phone): the Desk's chips say its counts ("N calls" and the others), none at 0 (DESK-011, abb32faf, e6696199)
+- `phone-recommended` (phone): an ask and a pick asked with --recommended: "Recommended: <option>." and why under the question (DESK-031, the recommended mark picture B)
+- `phone-call-answered-in-place` (phone): a tap on an ask's option answers it where it is: the card becomes its answered line within 100 ms, the hub has the answer (DESK-011, NOTIFICATIONS.md (the answered line))
+- `phone-seen-fold` (phone): a call 60% in sight for 2 s, then scrolled away: folded under "Seen, still waiting · N" (two lines, its question), and it folded as he left it (DESK-034, the seen-cards picture B)
+- `phone-folded-tap-opens-chat` (phone): a tap on a folded call of a session opens its chat with the call at its foot, answerable there (8a87d507 (one tap on a folded call opens it and its chat))
+- `phone-chat-instant` (phone): Send in a session's chat draws his bubble within 100 ms, the box empty and still focused (4fd83dfb, af929b30 (the phone chat as a chat app))
+- `phone-not-sent-in-place` (phone): two messages a session never takes: each "Not sent" under its own bubble, in order (reported 0.1.126 on the Mac ("failed messages piling at the bottom"), the same class here; SESS-059)
+- `phone-bang-output-full-width` (phone): "! sh launch-fp.sh" in a chat: its output box as wide as a reply, never the bubble's width (reported 0.1.125 ("the width is compressed"), 8bb47a4b; DESK-035)
+- `phone-more` (phone): More lists Rules, Ship and Pages; back from More lands on the Desk (PHONE-022, PHONE-024)
+- `phone-no-sideways-scroll` (phone): the Desk at 412 and at 360 wide: no page scrolls sideways, no card wider than the screen (PHONE-022 (nothing cut at 412 and 360))
+- `phone-typing-keeps-keys` (phone): typing in a session's chat box while two sessions write a step a second: every key kept in the same box, still focused (reported 0.1.126 on the Mac ("typing lost keys"), the same class here; d8d10d94)
+
+## Settled, not a flow yet
+
+Each of these is settled (its source in brackets) but has no flow yet: the
+board has no such state, or the flow needs a stand-in the check does not have.
+They are the next flows to write; until then the release check does not prove
+them.
+
+- Mac sidebar: an idle project's page keeps Idle folded with its one line lit
+  (SESS-049); every project idle opens Idle with no chevron (SESS-049); Idle's
+  VoiceOver words "Idle, N, folded/open" and folded lines out of the Tab order
+  (SESS-049); idle projects with no time listed last (NAVIGATION "Carried
+  over"); the right-click menu on a project row (Open, Open the brief, New work
+  in it, Open in terminal); "Runs on <machine>" on hover (SESS-034); the
+  pages' counts ("N from Talk", "N new", "N to push"); the Dock badge equal to
+  the Desk's count (ALERT-018); the sidebar staying at 900 wide with the panel
+  over the column (NAV-016); a sidebar press while Trace is framed going to the
+  Desk's own page; Settings in its own window.
+- Mac calls: number keys 1 to 4 answering a focused card (A11Y-005); the band
+  giving way at a narrow width (DESK-019); the reply box growing to 4 lines and
+  pasted lines joined (DESK-019); the picker's keys and words (PANEL-034,
+  a5b1acf9); the approve card (DESK-019, PANEL-017); a refused answer's red
+  band with Try again (NOTIFICATIONS E); a decision's Undo on the answered line
+  (NOTIFICATIONS U); a call read on the phone folded on the Mac (DESK-034);
+  the permission, question and failure cards of workers (DESK-025/026/030);
+  Ready to accept, Accept, Reopen and Roll back (DESK-003/017/024); background
+  agents' line (c6a7a583, ade59760); compaction at rest (da57e4e2); done-when
+  drafting (DESK-008); the checker's chip, its wait and sent-back rounds
+  (DESK-016/018/020); proven by hand (DESK-015); worktree place (DESK-024);
+  Waiting on others (DESK-006); Updates' "needs you" line from elsewhere and
+  answered elsewhere (NOTIFICATIONS X, PANEL-032); the answered line's words
+  filling its box at 1280 and 900 (a8133180).
+- Mac panel and chat: the panel's tabs and its ··· items (DESK-009/010); a
+  session gone said in the panel (NAV-016); "/compact ran" and "You stopped it
+  here" (DESK-035); compaction as one quiet line (d5a414c2); the working
+  bubble matching the row (d52ed117); a session's call answered at its chat's
+  foot (cf87e522); an answered recommended call in the chat (DESK-031);
+  pictures pasted or dropped (c882336f, 66bf6d6f); Steer and Stop (DESK-026);
+  Stop it now (b4038f1d); the chat read failing and coming back (899ada7d).
+- Mac pages and routes: Activity's lines whole and repeats as one (02a743e2);
+  the framed pages not yet driven (a plan, Learn, Machines, Alerts,
+  Decisions) with their way back; a project page's Moving, Objectives and Done
+  (NAV-014, b9547c43); the idle project's page words (230dd88c); Talk's model
+  switch, its wait words and Start it (DESK-021); every remote state (REMOTE.md:
+  the machine tag, files both ways, Trace's files column, asleep and no answer,
+  words waiting for a machine).
+- Mac keys: Shift+Cmd+E, Shift+Cmd+N, Cmd+T and Cmd+1..9 inside the Desk
+  (NAV-015/016); Esc in Trace going to the terminal; Cmd+X, Cmd+Z, Shift+Cmd+Z
+  in a Desk box (A11Y-011).
+- Phone: the Desk's bar and the project strip (PHONE-022); "Nothing waits for
+  you" (e6696199); the band dropping whole parts at 412 (0e709f6d); a card's
+  words opening its chat (8a87d507); the plan usage line and sheet (DESK-032);
+  Updates' "needs you" line (e6696199); no toast, the red nudge and band; the
+  working bubble (d52ed117); background agents (13280146); calls in the chat
+  (c28f7614); the chat read coming back (9a24c620); the photo button; Talk
+  (DESK-023); the project page (NAV-014); Trace and the live screen (DESK-012/013);
+  a call alone from an alert (DESK-011); no focus ring left by a tap; model
+  labels; coming back from the background (b80b6649); remote states; empty
+  sections; worker cards.

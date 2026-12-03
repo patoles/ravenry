@@ -204,8 +204,9 @@ static BOOL inSight(NSView *v, NSWindow *w) {
 }
 
 static void walk(NSView *v, NSInteger parent, NSMutableArray *out, NSWindow *w, BOOL all) {
+    // A hidden view is drawn nowhere: never listed, nor anything in it (a card's old view kept hidden by a build).
+    if (v.isHiddenOrHasHiddenAncestor) return;
     BOOL sight = inSight(v, w);
-    if (!sight && !all && v.isHiddenOrHasHiddenAncestor) return;
     NSInteger me = parent;
     if (sight || all) {
         NSRect r = placeOf(v, w);
