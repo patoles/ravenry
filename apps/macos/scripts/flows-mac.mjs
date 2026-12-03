@@ -1083,7 +1083,9 @@ async function auditSurface(c, name, open) {
   await open();
   await c.pump(500);
   const t0 = await c.tree();
-  const before = { title: title(t0), lit: litRows(t0).join('|') };
+  // The lit row by its name (its count changes as calls come and go).
+  const litName = (t) => litRows(t).map((l) => l.split(',')[0]).join('|');
+  const before = { title: title(t0), lit: litName(t0) };
   const controls = t0.nodes.filter((n) => n.s && (n.c === 'DeskPress' || n.c === 'RButton' || n.c === 'DeskUpdatesButton') && (n.l || n.t) && !DANGER.test(n.l || n.t || '') && n.vw > 6 && n.vh > 6)
     .map((n) => ({ label: n.l || n.t, at: mid(n) }))
     // One of each (a project row's twin in another group, a card's repeated links), in the order drawn.
@@ -1103,13 +1105,13 @@ async function auditSurface(c, name, open) {
     const res = { surface: name, control: k.label, desk: onDesk(tb), old: oldBoard(tb), lit: litRows(tb), title: title(tb), menu: (menu.items || []).map((i) => i.title),
       // A way back is owed for what a control in the page opens (a panel, a framed page), not for the sidebar's and top
       // bar's own places, and not when nothing changed.
-      owesBack: !/^‹|Back to /.test(k.label) && k.at.x > SIDE_W + 20 && k.at.y > 70 && (title(tb) !== before.title || litRows(tb).join('|') !== before.lit || !!panelOf(tb) !== !!panelOf(t0)) };
+      owesBack: !/^‹|Back to /.test(k.label) && k.at.x > SIDE_W + 20 && k.at.y > 70 && (title(tb) !== before.title || litName(tb) !== before.lit || !!panelOf(tb) !== !!panelOf(t0)) };
     // Back: Esc (Cmd+W when Esc leaves it), to where it came from.
     await c.key('Escape');
     await c.pump(300);
     let tc = await c.tree();
-    let back = title(tc) === before.title && litRows(tc).join('|') === before.lit;
-    if (!back) { await c.key('w', ['cmd']); await c.pump(300); tc = await c.tree(); back = title(tc) === before.title && litRows(tc).join('|') === before.lit; }
+    let back = title(tc) === before.title && litName(tc) === before.lit;
+    if (!back) { await c.key('w', ['cmd']); await c.pump(300); tc = await c.tree(); back = title(tc) === before.title && litName(tc) === before.lit; }
     res.back = back;
     res.backTo = { title: title(tc), lit: litRows(tc) };
     out.push(res);
