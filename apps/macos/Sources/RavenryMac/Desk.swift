@@ -634,6 +634,9 @@ final class DeskView: Box {
     var seenCalls: [String: DeskSeenCall] = [:]
     var seenOpenMac: Set<String> = []
     var seenDwell: [String: Date] = [:]
+    /// The calls just opened here (by this Desk's keys), and each opened one's selection: it folds once that changes.
+    var seenPressed: Set<String> = []
+    var seenSel: [String: String] = [:]
     var seenWhere = ""
     var seenTimer: Timer?
     /// What the seen calls drew last (read by the self-test): the rule's words, each strip tile's letter and blue.
@@ -1392,11 +1395,11 @@ final class DeskView: Box {
     }
 
     /// The Desk's own state on the items a part shows, by their ids, and their selection (and the panel's tab).
-    func partCtx(_ ids: [String]) -> String {
+    func partCtx(_ ids: [String], skip: Set<String> = []) -> String {
         let ids = ids.filter { !$0.isEmpty }
         let on = { (k: String) in ids.contains { k.contains($0) } }
         var p: [String] = []
-        for (name, m) in viewState() {
+        for (name, m) in viewState() where !skip.contains(name) {
             for (k, v) in m where on(k) { p.append("\(name):\(k)=\(v)") }
         }
         // Which one is selected, by its id, never only that one of its ids is: a part showing two rows draws its ring
@@ -1457,6 +1460,10 @@ final class DeskView: Box {
             }
             return
         }
+        // A call he opened and moved on from folds in this build, the cards in sight staying where they are (seenRefold
+        // draws it), never waiting for a hub state.
+        let movedOn = seenMovedOn()
+        if !movedOn.isEmpty { seenRefold(movedOn); return }
         // Everything, for the projects column (the same on every Desk page); the main column's, filtered to the project picked.
         let allCalls = DeskView.openCalls(st), allWs = shown(st, nil), allDs = st.deskSessions
         let calls = allCalls.filter { scope == nil || $0["projectId"] as? String == scope }
@@ -2024,7 +2031,7 @@ final class DeskView: Box {
         if let a = h.away { head.append(hstack([Icon(a.mark, a.tint, size: 12), yields(label(DK.awayHead(a), Fonts.pt(12.5, .semibold), a.tint)), spring()], spacing: 5)) }
         let inner = vstack([vstack(head, spacing: 2)] + body, spacing: 11, insets: NSEdgeInsets(top: 12, left: 14, bottom: 14, right: 14))
         // Opened again among the seen ones (DeskSeen.swift): a button at its band's end folds it back.
-        let fold: (() -> Void)? = seenOpenMac.contains(key) ? { [weak self] in self?.seenFold(key) } : nil
+        let fold: (() -> Void)? = !drawingPanel && seenOpenMac.contains(key) ? { [weak self] in self?.seenFold(key) } : nil
         // An answer that did not reach it: the red band at the card's foot, inside its ring (the picture A).
         let band = failureBand(key)
         if band != nil { rows["band:\(key)"] = DeskPress() }
@@ -3027,7 +3034,7 @@ final class DeskView: Box {
         // The calls it shows (a chat's waiting ones at its foot, a work's) are its ids too: one being answered is drawn so.
         let ids = [selected, selectedCall, selectedSession, selectedProof, x?.key].compactMap { $0 } + allCalls.compactMap { $0["id"] as? String }
         let sigObj: [String: Any] = ["sel": selected ?? "", "pf": selectedProof ?? "", "call": selectedCall ?? "", "ss": selectedSession ?? "", "tab": panelTab == .chat,
-                                     "x": x?.raw ?? NSNull(), "gone": heldGoneSince != nil, "c": allCalls, "w": allWs.map(\.raw), "ctx": partCtx(ids), "chat": chat?.key ?? "",
+                                     "x": x?.raw ?? NSNull(), "gone": heldGoneSince != nil, "c": allCalls, "w": allWs.map(\.raw), "ctx": partCtx(ids, skip: DeskView.panelSkips), "chat": chat?.key ?? "",
                                      "out": proofOutput.keys.sorted()]
         // A chat's panel by its session (kept, hidden, while its chat is kept), else the one panel.
         let key = panelTab == .chat && x != nil && x?.program == false && selected == nil && selectedProof == nil ? "detail:chat:\(x?.key ?? "")" : "detail:"
@@ -3035,12 +3042,21 @@ final class DeskView: Box {
         var none = false
         defer { if let o = old, o !== parts[key]?.view, o !== detail { o.removeFromSuperview() } }
         let v = part(key, DeskView.sigOf(sigObj)) {
+            drawingPanel = true
+            defer { drawingPanel = false }
             if let d = detailView(st, calls) { return d }
             none = true
             return NSView()
         }
         return none ? nil : v as? Box
     }
+
+    /// The Desk's state the panel never draws: a call folded or opened again among the seen ones is the column's (its
+    /// chevron is drawn there only, a session's chat keeps its waiting card full), so a fold never builds the panel and
+    /// its chat again (0.1.126: "manually collapsing a card takes about 3 seconds").
+    static let panelSkips: Set<String> = ["seenOpened", "seenOpenMac"]
+    /// While the panel is built (its cards draw no seen chevron).
+    private var drawingPanel = false
 
     /// A kept chat's panel: kept (hidden) while its chat is kept.
     private func keptPanel(_ key: String) -> Bool {

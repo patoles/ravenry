@@ -197,7 +197,7 @@ extension SelfTestBoard {
         SelfTestBoard.perfNow = "foldedCallToChat"
         // 5. A folded call of a session (seen and left: told to the hub as seen here), one press: its card open and its
         // chat shown beside it.
-        var foldT: [Double] = []
+        var foldT: [Double] = [], chevronT: [Double] = []
         let sessionCalls = d.seenCalls.values.filter { $0.chat != nil && $0.key.hasPrefix("s:") }.sorted { $0.mac < $1.mac }.prefix(3)
         for s in sessionCalls + sessionCalls {
             // Seen here (told to the hub), or folded back by its band's button after the first round.
@@ -205,10 +205,17 @@ extension SelfTestBoard {
             guard wait(5, { d.rows["folded:\(s.mac)"] != nil }) else { continue }
             if let t = timedPress(d.rows["folded:\(s.mac)"], { d.rows[s.mac] != nil && d.chat?.key == s.chat && d.selectedSession == s.chat && d.panelTab == .chat && d.detail?.window != nil }) { foldT.append(t) }
             settle(0.3)
+            // Its band's chevron, its chat open beside it (0.1.126: "manually collapsing a card takes about 3 seconds").
+            SelfTestBoard.perfNow = "foldChevronChatOpen"
+            if d.rows["fold:\(s.mac)"] != nil, let t = timedPress(d.rows["fold:\(s.mac)"], { d.rows["folded:\(s.mac)"] != nil && d.rows[s.mac] == nil }) { chevronT.append(t) }
+            SelfTestBoard.perfNow = "foldedCallToChat"
+            settle(0.3)
             _ = d.escape()
             settle(0.3)
         }
         numbers["foldedCallToChat"] = ms(foldT)
+        numbers["foldChevronChatOpen"] = ms(chevronT)
+        check("perf_seen_fold_press_chat_open_under_100ms", chevronT.count == foldT.count && chevronT.count >= 4 && (chevronT.max() ?? .infinity) < 100, ms(chevronT))
         perfSay(numbers)
         check("perf_folded_call_opens_chat_fast", foldT.count >= 4 && foldT.count == sessionCalls.count * 2 && median(foldT) <= 150 && (foldT.max() ?? .infinity) <= 250, "\(sessionCalls.map(\.mac)); \(ms(foldT))")
 
@@ -311,6 +318,55 @@ extension SelfTestBoard {
         settle(6)
         let steady2 = Array(d.updates.suffix(max(0, min(400, d.updates.count - u1))))
         numbers["steadyAfter"] = "\(steady2.count) updates in 6 s, \(steady2.filter(\.built).count) full builds: \(ms(steady2.filter(\.built).map(\.ms)))"
+
+        // 8. Seen, still waiting (0.1.126: "opened need you cards don't collapse anymore. And manually collapsing a card
+        // takes about 3 seconds"): the seen watch on, the hub's states held still (no hub update arrives, the Desk alone
+        // draws what he does). A call pressed stays full while it is the one selected; another selected, it folds under
+        // Seen, still waiting in that same draw; the panel closed, the second folds too; a folded one opened again and its
+        // band's chevron pressed: folded, drawn in under 100 ms.
+        SelfTestBoard.perfNow = "seenFold"
+        DeskView.seenOff = false
+        d.seenWatchStart()
+        d.pinned = hub.state ?? st
+        settle(0.3)
+        let seenIds = DeskView.openCalls(d.pinned ?? st).compactMap { $0["id"] as? String }.filter { $0 != "perf-session-call" && d.rows["call:\($0)"] != nil }
+        d.main.contentView.scroll(to: .zero)
+        d.main.reflectScrolledClipView(d.main.contentView)
+        settle(0.2)
+        if seenIds.count >= 2 {
+            let (a, b) = (seenIds[0], seenIds[1])
+            let fa = { d.rows["folded:call:\(a)"] != nil && d.rows["call:\(a)"] == nil }, fb = { d.rows["folded:call:\(b)"] != nil && d.rows["call:\(b)"] == nil }
+            let ta = timedPress(d.rows["call:\(a)"], band: true) { d.selectedCall == a || d.detail?.window != nil }
+            settle(0.3)
+            let heldFull = d.rows["call:\(a)"] != nil
+            let tb = timedPress(d.rows["call:\(b)"], band: true) { fa() && d.rows["call:\(b)"] != nil }
+            check("perf_seen_opened_folds_when_another_is_selected", ta != nil && heldFull && tb != nil,
+                  "pressed \(ta.map { "\(Int($0.rounded())) ms" } ?? "no panel"), held full \(heldFull), \(tb.map { "folded \(Int($0.rounded())) ms" } ?? "not folded"); selected call \(d.selectedCall ?? "none"); \(d.log.suffix(4).joined(separator: " | "))")
+            settle(0.3)
+            _ = d.escape()
+            check("perf_seen_opened_folds_when_the_panel_closes", wait(1) { fb() }, d.log.suffix(3).joined(separator: " | "))
+            settle(0.3)
+            var foldT: [Double] = []
+            var why = ""
+            for i in 0..<4 {
+                guard d.rows["folded:call:\(a)"] != nil else { why = "round \(i): not folded"; break }
+                // In sight, as he presses it (one out of sight folds by itself).
+                _ = timedPress(d.rows["folded:call:\(a)"]) { d.rows["fold:call:\(a)"] != nil }
+                guard wait(3, { d.rows["fold:call:\(a)"] != nil }) else { why = "round \(i): not opened again; \(d.log.suffix(3).joined(separator: " | "))"; break }
+                settle(0.3)
+                if let t = timedPress(d.rows["fold:call:\(a)"], fa) { foldT.append(t) } else { why = "round \(i): chevron pressed, not folded: rows \(d.rows.keys.filter { $0.contains(a) }.sorted()); \(d.log.suffix(5).joined(separator: " | "))"; break }
+                settle(0.3)
+                _ = d.escape()
+                settle(0.2)
+            }
+            numbers["seenFoldPress"] = ms(foldT)
+            check("perf_seen_fold_press_under_100ms", foldT.count == 4 && (foldT.max() ?? .infinity) < 100, "\(ms(foldT)) \(why)")
+        } else { check("perf_seen_opened_folds_when_another_is_selected", false, "calls drawn \(seenIds)") }
+        d.seenTimer?.invalidate(); d.seenTimer = nil
+        DeskView.seenOff = true
+        d.seenHeld = []; d.seenOpened = []; d.seenSel = [:]; d.seenPressed = []
+        d.pinned = nil
+        settle(0.5)
         check("perf_steady_quiet", true, numbers["steady"] ?? "")
         check("perf_where_the_time_goes", true, SelfTestBoard.perfSlowest.sorted { $0.key < $1.key }.map { "\($0.key) slowest \(Int($0.value.0.rounded())) ms: \($0.value.1)" }.joined(separator: " | "))
         check("perf_numbers", true, numbers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "; "))

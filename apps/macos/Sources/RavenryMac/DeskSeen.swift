@@ -47,7 +47,8 @@ extension DeskView {
     enum SeenPlace { case fresh, folded, opened }
 
     /// The self-tests of other things on the Desk (sidetest.mjs, workercheck.mjs) keep every card full: no look is watched.
-    static let seenOff = ProcessInfo.processInfo.environment["RAVENRY_MAC_SEEN_OFF"] == "1"
+    /// (--screen perf turns it on for its seen checks.)
+    static var seenOff = ProcessInfo.processInfo.environment["RAVENRY_MAC_SEEN_OFF"] == "1"
     static let seenMs: TimeInterval = 2
     static let seenMost: CGFloat = 0.6
 
@@ -131,8 +132,10 @@ extension DeskView {
     }
 
     /// Where a call goes: with the new ones, folded among the seen ones, or opened again there.
+    /// Seen: the hub's record says so, or this Mac told it so (its answer not back yet): a fold is drawn at once, never
+    /// waiting for the hub's next state (0.1.126: "manually collapsing a card takes about 3 seconds").
     func seenPlace(_ s: DeskSeenCall, _ st: HubState) -> SeenPlace {
-        guard (st.raw["deskSeen"] as? [String: Any])?[s.key] as? String == s.mark else { return .fresh }
+        guard (st.raw["deskSeen"] as? [String: Any])?[s.key] as? String == s.mark || seenSent[s.key] == s.mark else { return .fresh }
         if seenOpened.contains(s.key) { return .opened }
         return seenHeld.contains(s.key) ? .fresh : .folded
     }
@@ -251,6 +254,29 @@ extension DeskView {
     func seenTouched(_ mac: String) {
         guard let s = seenCalls[mac] else { return }
         seenNow(s)
+        if !DeskView.seenOff { seenPressed.insert(mac) }
+    }
+
+    /// What is selected (the panel beside the column), as one tag.
+    var seenSelTag: String { "\(selected ?? "")|\(selectedCall ?? "")|\(selectedSession ?? "")|\(selectedProof ?? "")" }
+
+    /// The calls he opened (pressed, typed in, opened again) that he has moved on from: the selection gone to something
+    /// else, or the panel closed (0.1.126: "opened need you cards don't collapse anymore"). Each one's selection is the
+    /// one its press made, taken at the first update after it; any other since is moving on. Taken out of the held ones.
+    func seenMovedOn() -> Set<String> {
+        guard !DeskView.seenOff else { return [] }
+        let now = seenSelTag
+        for mac in seenPressed { seenSel[mac] = now }
+        seenPressed = []
+        var left: Set<String> = []
+        for (mac, tag) in seenSel where tag != now {
+            seenSel[mac] = nil
+            guard let s = seenCalls[mac], seenHeld.contains(s.key) || seenOpened.contains(s.key) else { continue }
+            seenHeld.remove(s.key); seenOpened.remove(s.key)
+            log.append("moved on from \(s.key): folded")
+            left.insert(mac)
+        }
+        return left
     }
 
     /// Seen here: told to the hub once per mark, held full while it is looked at.
@@ -273,6 +299,7 @@ extension DeskView {
         seenOpened.insert(s.key)
         seenHeld.insert(s.key)
         seenDwell[s.mac] = nil
+        if !DeskView.seenOff { seenPressed.insert(s.mac) }
         if let k = s.chat, let st = current, anySession(st, k) != nil { chatChosen(k) }
         else if let w = s.head.work { workChosen(w.id) }
         seenRefold([])
@@ -284,6 +311,7 @@ extension DeskView {
         log.append("fold \(s.key)")
         seenOpened.remove(s.key)
         seenHeld.remove(s.key)
+        seenSel[mac] = nil
         seenRefold([mac])
     }
 
@@ -336,6 +364,7 @@ extension DeskView {
             if !seenHeld.isEmpty || !seenOpened.isEmpty {
                 seenHeld = []
                 seenOpened = []
+                seenSel = [:]
                 seenRefold([])
             }
             return
@@ -351,7 +380,7 @@ extension DeskView {
             let shown = inter.isNull ? 0 : inter.height
             if shown <= 0 {
                 seenDwell[mac] = nil
-                if seenHeld.contains(s.key) || seenOpened.contains(s.key) { seenHeld.remove(s.key); seenOpened.remove(s.key); left.insert(mac) }
+                if seenHeld.contains(s.key) || seenOpened.contains(s.key) { seenHeld.remove(s.key); seenOpened.remove(s.key); seenSel[mac] = nil; left.insert(mac); log.append("out of sight \(s.key): folded") }
                 continue
             }
             if let r = typing, r.isDescendant(of: v), !seenHeld.contains(s.key) { seenNow(s); continue }

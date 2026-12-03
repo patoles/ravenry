@@ -66,6 +66,22 @@ extension SelfTestBoard {
         check("seen_mac_hub_has_them", wait(5) { fresh.allSatisfy { seen()["cp:\($0)"] != nil } })
         settle(0.6)
         check("seen_looked_at_stays_full", fresh.allSatisfy { d.rows["call:\($0)"] != nil })
+        // Opened (pressed) and moved on from, the hub's states held still (0.1.126: "opened need you cards don't collapse
+        // anymore"): another one selected, it folds in that draw; the panel closed, the other folds too.
+        if fresh.count == 2 {
+            d.pinned = hub.state
+            d.rows["call:\(fresh[0])"]?.press()
+            settle(0.5)
+            let stillFull = d.rows["call:\(fresh[0])"] != nil
+            d.rows["call:\(fresh[1])"]?.press()
+            check("seen_opened_folds_when_another_is_selected", stillFull && folded(fresh[0]) && d.rows["call:\(fresh[1])"] != nil,
+                  "full while selected \(stillFull); \(d.log.suffix(4).joined(separator: " | "))")
+            settle(0.3)
+            _ = d.escape()
+            check("seen_opened_folds_when_the_panel_closes", folded(fresh[1]), d.log.suffix(3).joined(separator: " | "))
+            d.pinned = nil
+            settle(0.5)
+        }
         // The board in front, then the Desk: left, folded.
         board.hideDesk(why: "test seen leave")
         settle(0.8)
