@@ -118,9 +118,26 @@ extension DeskView {
             left.append(vstack([line, DK.awayLast(a).map { DK.text($0, 13, "tx2") }], spacing: 3))
         }
         if left.isEmpty {
-            // An idle project (translated from the old Continue and Revive, docs/NAVIGATION.md Carried over): new work,
-            // or Talk about where it goes next; never an empty page.
-            left.append(DK.text(t("pp.nothingMoves"), 14, "tx2"))
+            // Nothing waits on the person and no piece of work moves. Its sessions that work outside a piece of work
+            // are what works here, listed with what each does now; only when none works either does the page say
+            // nothing moves (it said so beside a working session before). Then, as an idle project (translated from
+            // the old Continue and Revive, docs/NAVIGATION.md Carried over): new work, or Talk about where it goes
+            // next; never an empty page.
+            let working = sessionsNow.filter { ($0["state"] as? String) == "working" }
+            if working.isEmpty {
+                left.append(DK.text(t("pp.nothingMoves"), 14, "tx2"))
+            } else {
+                left.append(DK.head(t("desk.moving"), "work", working.count))
+                for x in working {
+                    let key = x["key"] as? String ?? ""
+                    let doing = [x["verb"] as? String, x["text"] as? String].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+                    let row = hstack([DK.live(7), DK.headline(x["name"] as? String ?? "", 14.5), yields(label(doing.isEmpty ? t("desk.nowWorking") : doing, Fonts.pt(13), "tx2")), spring()], spacing: 9)
+                    let r = pressable(boxed(row, fill: nil, radius: 8, insets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)), key: "pp:working:\(key)") { [weak self] in self?.openChat(key) }
+                    r.setAccessibilityRole(.button)
+                    r.setAccessibilityLabel("\(x["name"] as? String ?? ""), \(doing)")
+                    left.append(r)
+                }
+            }
             let talk = textButton(t("pp.talkAbout"), "ask", key: "pp:talkAbout") { [weak self] in self?.talkAbout(t("pp.talkAboutSeed", ["name": p.name])) }
             left.append(hstack([talk, spring()], spacing: 10))
         }

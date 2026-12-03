@@ -357,6 +357,15 @@ extension SelfTestBoard {
             settle(0.4)
             homeShot("pp-mac-idle.png")
             check("pp_idle_page", d.rows["pp:talkAbout"] != nil, idle.id)
+            // What it says is true: with a session of it working outside a piece of work, "Working" and each such
+            // session with what it does now, never "nothing moves"; with none, that it is quiet.
+            let ppSessions = d.projectData?["sessions"] as? [[String: Any]] ?? []
+            let workingKeys = ppSessions.filter { ($0["state"] as? String) == "working" }.compactMap { $0["key"] as? String }
+            let saysNothing = findLabel(d.main) { $0 == t("pp.nothingMoves") }
+            check("pp_idle_page_says_what_works", workingKeys.isEmpty
+                  ? saysNothing
+                  : !saysNothing && findLabel(d.main) { $0 == t("desk.moving") } && workingKeys.allSatisfy { d.rows["pp:working:\($0)"] != nil },
+                  "\(idle.id): working \(workingKeys) nothing-moves \(saysNothing)")
             d.rows["pp:talkAbout"]?.press()
             check("pp_talk_about_it", wait(3) { d.talkShown && d.talkPage.field.stringValue.contains(idle.name) }, d.talkPage.field.stringValue)
             d.talkPage.field.stringValue = ""
