@@ -43,6 +43,10 @@
 //                                            when (x, y) is in a tracking area that asks for them; null when none
 //                                            is), and `rects`, the cursor of every cursor rect there (each view's own,
 //                                            asked for again), in the window's order
+//   {op:"glyphs", x, y, w, h}                the glyphs drawn in that part of the window: each visible character of
+//                                            every text view laid out by its layout manager (TextKit 1; a TextKit 2
+//                                            view is left as it is), its rect as the layout manager places it, in
+//                                            sight only (spaces and line breaks left out)
 //
 // The app's general pasteboard is the check's own (a pasteboard of a unique name, +generalPasteboard answering it),
 // never the person's clipboard: what a flow copies or pastes never touches his.
@@ -882,6 +886,49 @@ static NSDictionary *run(NSDictionary *req) {
         NSApp.appearance = [NSAppearance appearanceNamed:[req[@"dark"] boolValue] ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
         pump(0.3, nil);
         return @{ @"ok": @YES };
+    }
+    if ([op isEqualToString:@"glyphs"]) {
+        // The rect asked, in the window's own coordinates (bottom-left).
+        CGFloat H = w.contentView.superview ? w.contentView.superview.frame.size.height : w.frame.size.height;
+        NSRect want = NSMakeRect([req[@"x"] doubleValue], H - [req[@"y"] doubleValue] - [req[@"h"] doubleValue], [req[@"w"] doubleValue], [req[@"h"] doubleValue]);
+        NSMutableArray *out = [NSMutableArray array];
+        NSCharacterSet *blank = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+        __block void (^visit)(NSView *) = nil;
+        void (^body)(NSView *) = ^(NSView *v) {
+            if (v.isHiddenOrHasHiddenAncestor) return;
+            if ([v isKindOfClass:[NSTextView class]]) {
+                NSTextView *tv = (NSTextView *)v;
+                // Asking a TextKit 2 view for its layout manager would turn it to TextKit 1: such a view is left alone.
+                if (tv.textLayoutManager == nil && inSight(tv, w)) {
+                    NSRect shown = NSIntersectionRect(shownRect(tv, w), want);
+                    NSLayoutManager *lm = tv.layoutManager;
+                    NSTextContainer *tc = tv.textContainer;
+                    NSString *str = tv.string;
+                    if (!NSIsEmptyRect(shown) && lm && tc && str.length) {
+                        NSPoint o = tv.textContainerOrigin;
+                        NSRect inTv = [tv convertRect:shown fromView:nil];
+                        NSRange gr = [lm glyphRangeForBoundingRect:NSOffsetRect(inTv, -o.x, -o.y) inTextContainer:tc];
+                        for (NSUInteger g = gr.location; g < NSMaxRange(gr); g++) {
+                            NSUInteger ci = [lm characterIndexForGlyphAtIndex:g];
+                            if (ci >= str.length) continue;
+                            unichar ch = [str characterAtIndex:ci];
+                            if ([blank characterIsMember:ch] || ch == 0x2028 || ch == 0x2029) continue;
+                            if ([lm notShownAttributeForGlyphAtIndex:g]) continue;
+                            NSRect gRect = NSOffsetRect([lm boundingRectForGlyphRange:NSMakeRange(g, 1) inTextContainer:tc], o.x, o.y);
+                            NSRect inW = [tv convertRect:gRect toView:nil];
+                            if (!NSIntersectsRect(inW, shown)) continue;
+                            [out addObject:@{ @"x": @(inW.origin.x), @"y": @(H - NSMaxY(inW)), @"w": @(inW.size.width), @"h": @(inW.size.height),
+                                              @"c": [NSString stringWithCharacters:&ch length:1], @"i": @(ci), @"view": shortClass(tv) }];
+                        }
+                    }
+                }
+            }
+            for (NSView *k in v.subviews) visit(k);
+        };
+        visit = body;
+        visit(w.contentView.superview ?: w.contentView);
+        visit = nil;
+        return @{ @"ok": @YES, @"glyphs": out };
     }
     if ([op isEqualToString:@"shot"] || [op isEqualToString:@"sample"]) {
         [w displayIfNeeded];

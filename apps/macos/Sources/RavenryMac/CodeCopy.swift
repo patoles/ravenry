@@ -18,6 +18,12 @@
 // LinkText: the chat, a card's reply, Talk, a project's page) takes its code
 // from BriefDoc (CodeCopy.key on each code run) and its buttons from here;
 // any other view of code places one (CodeCopy.button).
+//
+// A block's code never runs under its Copy (2026-12-03: the icon drawn over "30" of reel-maker's "ffprobe
+// docs/reel/reel-v3.mp4   # 130.2 s, 1920x1080, 30 fps"): those views lay their text out in a CodeTextContainer,
+// which wraps the lines of a block that share its Copy's band short of the Copy at its widest (its icon and the
+// longer of Copy and Copied), so the code reflows rather than being covered, and never moves when the word shows.
+// The rest of the block keeps its full width; the reflow adds no character, so a copy keeps the code's own lines.
 
 import AppKit
 
@@ -27,6 +33,10 @@ enum CodeCopy {
     /// A block's run (its Copy always drawn) rather than code in a sentence (its Copy on hover).
     static let blockKey = NSAttributedString.Key("ravenryCodeBlock")
     static let doneFor: TimeInterval = 1.5
+    /// A block's Copy in the block's box: from its top, from its right, its height.
+    static let blockTop: CGFloat = 7, blockRight: CGFloat = 8, blockHeight: CGFloat = 18
+    /// The room kept between a block's code and its Copy's hairline.
+    static let blockGap: CGFloat = 6
 
     /// The text to the general pasteboard (Outside.copy), the button saying Copied, VoiceOver told.
     static func copy(_ text: String, from b: CodeCopyButton) {
@@ -113,12 +123,18 @@ final class CodeCopyButton: NSView {
     private var showsWord: Bool { done || word || style == .floating }
 
     override var intrinsicContentSize: NSSize {
-        let icon: CGFloat = 12
-        let lead: CGFloat = style == .block ? 6 : 6
-        let tail: CGFloat = style == .block ? 1 : 6
-        let w = showsWord ? (shownWord as NSString).size(withAttributes: [.font: CodeCopyButton.font]).width + 4 : 0
-        return NSSize(width: ceil(lead + icon + w + tail), height: 18)
+        NSSize(width: CodeCopyButton.width(style, word: showsWord ? shownWord : nil), height: CodeCopy.blockHeight)
     }
+    /// Its width with `word` beside its icon (nil: the icon alone).
+    static func width(_ style: Style, word: String?) -> CGFloat {
+        let icon: CGFloat = 12
+        let lead: CGFloat = 6
+        let tail: CGFloat = style == .block ? 1 : 6
+        let w = word.map { ($0 as NSString).size(withAttributes: [.font: font]).width + 4 } ?? 0
+        return ceil(lead + icon + w + tail)
+    }
+    /// A block's Copy at its widest (its icon and the longer of Copy and Copied): the room its code keeps for it.
+    static var blockWidest: CGFloat { max(width(.block, word: t("term.copy")), width(.block, word: t("notice.copied"))) }
 
     override func draw(_ dirty: NSRect) {
         effectiveAppearance.performAsCurrentDrawingAppearance {
@@ -288,7 +304,7 @@ final class CodeCopyLayer {
         guard let box = blockRect(r) else { b.isHidden = true; return }
         let s = b.intrinsicContentSize
         b.isHidden = false
-        b.frame = NSRect(x: box.maxX - s.width - 8, y: box.minY + 7, width: s.width, height: s.height)
+        b.frame = NSRect(x: box.maxX - s.width - CodeCopy.blockRight, y: box.minY + CodeCopy.blockTop, width: s.width, height: s.height)
         guard area else { return }
         // Its word while the pointer is on the block: the area made again where the block is now (the word off until
         // the pointer comes in again, never left on by an area that went).
@@ -348,4 +364,42 @@ final class CodeCopyLayer {
 
     /// Its buttons' words, in order (the self-test reads them).
     var buttons: [CodeCopyButton] { blocks.map(\.button) + (floating.isHidden ? [] : [floating]) }
+}
+
+/// The text container of a view that draws Markdown with its code's Copy (LinkText: DocView, the brief): the lines of
+/// a code block that share its Copy's band (CodeCopy.blockTop, blockHeight from the block's top) end short of the
+/// Copy at its widest, so the code wraps there instead of running under it. Laid out with the text, at any width: a
+/// block is one paragraph (its lines joined by line separators), laid out from its first line, whose proposed rect
+/// gives the block's top.
+final class CodeTextContainer: NSTextContainer {
+    /// The block paragraph being laid out (its first character) and its box's top in the container.
+    private var blockAt = -1
+    private var boxTop: CGFloat = 0
+
+    override var isSimpleRectangularTextContainer: Bool { false }
+
+    override func lineFragmentRect(forProposedRect proposed: NSRect, at characterIndex: Int, writingDirection: NSWritingDirection,
+                                   remaining: UnsafeMutablePointer<NSRect>?) -> NSRect {
+        var r = super.lineFragmentRect(forProposedRect: proposed, at: characterIndex, writingDirection: writingDirection, remaining: remaining)
+        guard !r.isEmpty, let st = layoutManager?.textStorage, characterIndex < st.length,
+              st.attribute(CodeCopy.blockKey, at: characterIndex, effectiveRange: nil) != nil,
+              let blk = (st.attribute(.paragraphStyle, at: characterIndex, effectiveRange: nil) as? NSParagraphStyle)?.textBlocks.first
+        else { return r }
+        let edge = { (e: NSRectEdge) in [NSTextBlock.Layer.margin, .border, .padding].reduce(CGFloat(0)) { $0 + blk.width(for: $1, edge: e) } }
+        let start = (st.string as NSString).paragraphRange(for: NSRange(location: characterIndex, length: 0)).location
+        if characterIndex == start {
+            blockAt = start
+            boxTop = proposed.minY - edge(.minY)
+        } else if blockAt != start {
+            return r
+        }
+        // The Copy's band, and its left edge at its widest (the block's box ends past the content by its right edges).
+        let top = boxTop + CodeCopy.blockTop, bottom = top + CodeCopy.blockHeight
+        guard r.minY < bottom, max(r.maxY, r.minY + 1) > top else { return r }
+        let copyLeft = proposed.maxX + edge(.maxX) - CodeCopy.blockRight - CodeCopyButton.blockWidest
+        // The glyphs end a line fragment padding before the rect's end.
+        let end = copyLeft - CodeCopy.blockGap + lineFragmentPadding
+        if end < r.maxX { r.size.width = max(end - r.minX, min(r.width, 24)) }
+        return r
+    }
 }

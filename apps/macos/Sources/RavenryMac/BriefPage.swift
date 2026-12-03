@@ -52,7 +52,8 @@ final class BriefPage: Box, NSTextViewDelegate, BackLinked {
         let storage = NSTextStorage()
         let lm = NSLayoutManager()
         storage.addLayoutManager(lm)
-        let tc = NSTextContainer(size: NSSize(width: 620, height: CGFloat.greatestFiniteMagnitude))
+        // Its code blocks' lines wrap short of their Copy (CodeCopy.swift).
+        let tc = CodeTextContainer(size: NSSize(width: 620, height: CGFloat.greatestFiniteMagnitude))
         tc.widthTracksTextView = true
         lm.addTextContainer(tc)
         text = LinkText(frame: .zero, textContainer: tc)

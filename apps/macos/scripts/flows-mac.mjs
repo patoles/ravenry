@@ -1388,38 +1388,40 @@ async function board(c) {
   if (!r.ok || !r.own) throw new CheckError(`the app's pasteboard is not the check's own: ${JSON.stringify(r)}`);
   return r;
 }
-/** The text views of the deploy command's replies in the window, drawn or scrolled out of sight. */
-const deployReplies = async (c) => (await c.tree(true)).nodes.filter((n) => n.c === 'LinkText' && /rolls it back/.test(n.t || ''));
+/** The deploy command's reply (desk-fixture.mjs DESK_REACT_TO): the words that ask it, words of the reply alone. */
+const DEPLOY = { ask: 'Show me the deploy command', re: /rolls it back/ };
+/** The text views of a reply's copies in the window (the deploy command's by default), drawn or scrolled out of sight. */
+const deployReplies = async (c, R = DEPLOY) => (await c.tree(true)).nodes.filter((n) => n.c === 'LinkText' && R.re.test(n.t || ''));
 /** The deploy command asked in reel-maker's chat (its box has the keyboard): the text view of its own reply as soon as
  * it is drawn, its turn maybe still ending. Earlier flows leave the same reply in this chat: waiting for its words
  * found theirs at once, and the flow went on while its own came (2026-12-03, copy-selected-words failed 6 runs in 12). */
-async function askDeploy(c) {
-  const had = (await deployReplies(c)).length;
-  await c.type('Show me the deploy command');
-  await c.key('Return', [], { text: 'Show me the deploy command' }, 3000);
+async function askDeploy(c, R = DEPLOY) {
+  const had = (await deployReplies(c, R)).length;
+  await c.type(R.ask);
+  await c.key('Return', [], { text: R.ask }, 3000);
   for (let i = 0; i < 400; i++) {
-    const now = await deployReplies(c);
+    const now = await deployReplies(c, R);
     if (now.length > had) return now.sort((a, b) => b.y - a.y)[0];
     await c.pump(50);
   }
-  throw new CheckError('the deploy command\'s reply never showed');
+  throw new CheckError(`the reply to "${R.ask}" never showed`);
 }
 /** Its turn's live row ("Thinking about ...") still drawn in the chat. */
-async function turnShown(c) {
+async function turnShown(c, R = DEPLOY) {
   const t = await c.tree();
   const chat = t.nodes.find((n) => n.s && n.c === 'DeskChatView');
-  return !!chat && t.nodes.some((n) => n.s && n.vy >= chat.vy && n.vy < chat.vy + chat.vh && /^Thinking about "Show me the deploy command"/.test(n.l || n.t || ''));
+  return !!chat && t.nodes.some((n) => n.s && n.vy >= chat.vy && n.vy < chat.vy + chat.vh && (n.l || n.t || '').startsWith(`Thinking about "${R.ask}"`));
 }
 /** Its turn ended in the chat (the live row gone, the panel built again for Back to you), the reply read once it stays
  * put: its turn's rows come and go after the reply lands, moving it (a press read before that landed 33 points off). */
-async function deploySettled(c) {
-  for (let i = 0; i < 300 && await turnShown(c); i++) await c.pump(50);
-  if (await turnShown(c)) throw new CheckError('the deploy command\'s turn never ended in its chat');
+async function deploySettled(c, R = DEPLOY) {
+  for (let i = 0; i < 300 && await turnShown(c, R); i++) await c.pump(50);
+  if (await turnShown(c, R)) throw new CheckError(`the turn of "${R.ask}" never ended in its chat`);
   let t = null, doc = null, last = null;
   for (let i = 0; i < 20; i++) {
     await c.pump(300);
     t = await c.tree();
-    doc = t.nodes.filter((n) => n.s && n.c === 'LinkText' && /rolls it back/.test(n.t || '')).sort((a, b) => b.vy - a.vy)[0];
+    doc = t.nodes.filter((n) => n.s && n.c === 'LinkText' && R.re.test(n.t || '')).sort((a, b) => b.vy - a.vy)[0];
     const at = doc && `${doc.y},${doc.vy},${doc.vh}`;
     if (at && at === last) break;
     last = at;
@@ -1436,7 +1438,7 @@ async function deployReply(c) {
 const copyNodes = (t, re) => t.nodes.filter((n) => n.s && n.c === 'CodeCopyButton' && re.test(n.l || ''));
 const greenness = (s) => { const m = /^#(..)(..)(..)$/.exec(s.mean || ''); return m ? parseInt(m[2], 16) - (parseInt(m[1], 16) + parseInt(m[3], 16)) / 2 : 0; };
 /** A Copy pressed: Copied drawn on it (its name, its pixels greener), the pasteboard read back, Copy again after 1.5 s. */
-async function pressCopy(c, node, want, name) {
+async function pressCopy(c, node, want, name, o = {}) {
   const before = await c.sample(node);
   const changes0 = (await board(c)).changes;
   // Its name says what it copies ("Copy <the code's first 80 characters>").
@@ -1457,6 +1459,7 @@ async function pressCopy(c, node, want, name) {
   const done = copyNodes(t, new RegExp(`^Copied ${esc}`))[0];
   const after = done ? await c.sample(done) : null;
   c.ok(`${name}_check_drawn_green`, !!after && greenness(after) > greenness(before) + 2, { before: before.mean, after: after && after.mean });
+  if (done && o.done) await o.done(done);
   await c.shot(`copy-${name}`);
   const pb = await board(c);
   const right = typeof want === 'function' ? want(pb.text || '') : pb.text === want;
@@ -1480,6 +1483,79 @@ flow('copy-code-block', COPY_SRC,
     const b2 = copyNodes(await c.tree(), /^Copy ! sh launch-sq\.sh$/).sort((x, y) => Math.abs(x.vy - b.vy) - Math.abs(y.vy - b.vy))[0];
     c.ok('word_on_hover', !!b2 && b2.vw > b.vw + 15, { rest: b.vw, hover: b2 && b2.vw });
     await pressCopy(c, b2 || b, '! sh launch-sq.sh', 'block');
+  });
+
+/** The reply with a code block whose first line is longer than the block is wide (desk-fixture.mjs DESK_REACT_TO). */
+const UPLOAD = { ask: 'Show me the upload command', re: /It is up once the link opens/ };
+const UPLOAD_CODE = 'REEL_UPLOAD_KEY=4f9c1e7a2b8d6035e9a1c4f7b2d8e6a0c3f5b9d1e7a2c4f6b8d0e2a4c6f8b1d3e5a7c9f2b4d6e8a0c1e3f5 sh upload-reel.sh docs/reel/reel-v3.mp4\nopen https://reels.example.com/reel-v3';
+/** The glyphs drawn in a part of the window (FlowDriver.m `glyphs`: each character of a text view, its rect as laid out). */
+async function glyphsIn(c, x, y, w, h) {
+  const r = await c.call({ op: 'glyphs', x, y, w, h });
+  if (!r.ok) throw new CheckError(`the glyphs at ${[x, y, w, h]} could not be read: ${JSON.stringify(r)}`);
+  return r.glyphs;
+}
+/** No glyph of any text under a Copy's whole frame: what lies under it, said. */
+async function clearUnder(c, name, n) {
+  const under = await glyphsIn(c, n.x, n.y, n.w, n.h);
+  c.ok(name, under.length === 0, { copy: n.l, at: [n.x, n.y, n.w, n.h], under: under.map((g) => g.c).join(''), first: under[0] && [g2(under[0].x), g2(under[0].y), g2(under[0].w), g2(under[0].h)] });
+}
+const g2 = (v) => Math.round(v * 10) / 10;
+
+flow('copy-clear-of-code', '2026-12-03 (reel-maker\'s chat: the block Copy\'s icon drawn over "30" of "ffprobe docs/reel/reel-v3.mp4   # 130.2 s, 1920x1080, 30 fps")',
+  'a reply\'s code block whose first line runs past the block\'s width: that line wraps short of the block\'s Copy, no glyph of the code under the Copy at rest, with its word on hover or as Copied; no glyph under any block Copy in sight; a press and a drag over the block copy its two lines as written, no break added by the wrap',
+  async (c) => {
+    await chatBox(c, 'reel-maker');
+    await askDeploy(c, UPLOAD);
+    let { t, doc } = await deploySettled(c, UPLOAD);
+    const isIt = /^Copy REEL_UPLOAD_KEY=/;
+    const b = copyNodes(t, isIt).filter((n) => n.vy >= doc.vy - 2 && n.vy <= doc.vy + doc.vh).sort((x, y) => y.vy - x.vy)[0];
+    c.ok('block_copy_drawn', !!b, copyNodes(t, /./).map((n) => n.l));
+    if (!b) return;
+    // The test is fair: the block's first line is long enough to reach its Copy at the panel's width (laid out on one
+    // row it would run past the Copy's right edge; it wraps), and it starts with a word that has no break in it (a
+    // key), so its first row is filled as far as the layout lets it.
+    const text = doc.t || '';
+    const start = text.indexOf('REEL_UPLOAD_KEY=');
+    const end = text.indexOf('docs/reel/reel-v3.mp4', start) + 'docs/reel/reel-v3.mp4'.length;
+    const gs = await glyphsIn(c, doc.vx, doc.vy, doc.vw, doc.vh);
+    const line1 = gs.filter((g) => g.i >= start && g.i < end);
+    const rows = [...new Set(line1.map((g) => Math.round(g.y)))].sort((x, y) => x - y);
+    const row1 = line1.filter((g) => Math.round(g.y) === rows[0]);
+    const reach = row1.length ? Math.max(...row1.map((g) => g.x + g.w)) : 0;
+    const natural = line1.reduce((a, g) => a + g.w, 0) + (text.slice(start, end).match(/ /g) || []).length * (line1[0] ? line1[0].w : 0);
+    c.ok('first_line_reaches_the_copy', start >= 0 && rows.length >= 2 && natural > b.x + b.w - doc.vx, { rows: rows.length, oneRow: g2(natural), toCopyEnd: g2(b.x + b.w - doc.vx), firstRowEnds: g2(reach), copyAt: b.x });
+    await c.shot('copy-clear-rest');
+    await clearUnder(c, 'no_code_under_its_copy_at_rest', b);
+    // Every other block Copy in sight (the ffprobe line's, the deploy command's) clear of its text too.
+    const others = copyNodes(t, /./).filter((n) => n !== b);
+    const hit = [];
+    for (const o of others) { const u = await glyphsIn(c, o.x, o.y, o.w, o.h); if (u.length) hit.push({ copy: o.l, under: u.map((g) => g.c).join('') }); }
+    c.ok('no_code_under_any_copy_in_sight', hit.length === 0, { checked: others.map((n) => n.l), hit });
+    // The pointer on the block: the Copy with its word, wider, still clear of the code (which has not moved).
+    await c.call({ op: 'move', x: doc.vx + 30, y: mid(b).y, until: null });
+    await c.pump(200);
+    t = await c.tree();
+    const h = copyNodes(t, isIt).sort((x, y) => Math.abs(x.vy - b.vy) - Math.abs(y.vy - b.vy))[0];
+    c.ok('word_on_hover', !!h && h.vw > b.vw + 15, { rest: b.vw, hover: h && h.vw });
+    if (!h) return;
+    await c.shot('copy-clear-hover');
+    await clearUnder(c, 'no_code_under_its_copy_on_hover', h);
+    const gs2 = await glyphsIn(c, doc.vx, doc.vy, doc.vw, doc.vh);
+    const same = gs2.length === gs.length && gs2.every((g, k) => g.i === gs[k].i && Math.abs(g.x - gs[k].x) < 0.5 && Math.abs(g.y - gs[k].y) < 0.5);
+    c.ok('code_still_on_hover', same, { rest: gs.length, hover: gs2.length });
+    // Pressed: Copied with its check, its widest, clear of the code; the pasteboard has the block's two lines.
+    await pressCopy(c, h, UPLOAD_CODE, 'long', { done: (d) => clearUnder(c, 'no_code_under_its_copy_as_copied', d) });
+    // A drag from the block's first character to its last: Cmd+C copies its two lines as written (the wrap adds none).
+    const all = (await glyphsIn(c, doc.vx, doc.vy, doc.vw, doc.vh)).filter((g) => g.i >= start && g.i < start + UPLOAD_CODE.length);
+    const g0 = all.find((g) => g.i === start), gl = all.sort((x, y) => y.i - x.i)[0];
+    if (!g0 || !gl) { c.ok('block_glyphs_found', false, { start, n: all.length }); return; }
+    const pb0 = await board(c);
+    await c.call({ op: 'drag', x: g0.x + 1, y: g0.y + g0.h / 2, x2: gl.x + gl.w - 1, y2: gl.y + gl.h / 2, steps: 12 });
+    await c.pump(200);
+    await c.key('c', ['cmd']);
+    await c.pump(150);
+    const pb = await board(c);
+    c.ok('drag_copies_its_lines_as_written', (pb.text || '').replace(/\n$/, '') === UPLOAD_CODE && pb.changes > pb0.changes, { read: pb.text });
   });
 
 flow('copy-code-in-a-sentence', COPY_SRC,

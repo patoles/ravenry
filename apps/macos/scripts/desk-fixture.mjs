@@ -290,6 +290,12 @@ const DESK_REACT_TO = {
   // command alone in a block, code in a sentence at its line's start (the flow finds it there).
   'Show me the deploy command': ['The fixes are committed and built. Run this to deploy:', '', '```', '! sh launch-sq.sh', '```', '',
     '`git checkout 423426c6` rolls it back to the current live version.', '', 'Once it is live I will check the site.'].join('\n'),
+  // A code block whose first line is longer than the block is wide and starts with a word that has no break in it (a
+  // key): its first line runs to the block's right edge, where the block's Copy is (2026-12-03: the Copy icon drawn
+  // over "30" of reel-maker's ffprobe line). A second line, short, after it.
+  'Show me the upload command': ['Upload it with the key from the dashboard:', '', '```',
+    'REEL_UPLOAD_KEY=4f9c1e7a2b8d6035e9a1c4f7b2d8e6a0c3f5b9d1e7a2c4f6b8d0e2a4c6f8b1d3e5a7c9f2b4d6e8a0c1e3f5 sh upload-reel.sh docs/reel/reel-v3.mp4',
+    'open https://reels.example.com/reel-v3', '```', '', 'It is up once the link opens.'].join('\n'),
 };
 
 const surfaceOf = (fake, p) => (fake.workspaces || []).find((w) => w.title === p.name)?.surfaces?.[0]?.id || null;

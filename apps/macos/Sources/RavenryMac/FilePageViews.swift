@@ -411,7 +411,8 @@ final class DocView: Flipped, NSTextViewDelegate {
         let storage = NSTextStorage()
         let lm = NSLayoutManager()
         storage.addLayoutManager(lm)
-        let tc = NSTextContainer(size: NSSize(width: DocView.measure, height: .greatestFiniteMagnitude))
+        // Its code blocks' lines wrap short of their Copy (CodeCopy.swift).
+        let tc = CodeTextContainer(size: NSSize(width: DocView.measure, height: .greatestFiniteMagnitude))
         tc.lineFragmentPadding = 0
         lm.addTextContainer(tc)
         text = LinkText(frame: .zero, textContainer: tc)
