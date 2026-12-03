@@ -1739,7 +1739,6 @@ function lvCopyPage(text) {
   if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(() => true, () => lvCopyFallback(text));
   return Promise.resolve(lvCopyFallback(text));
 }
-}
 function lvCopyFallback(text) {
   const ta = document.createElement('textarea');
   ta.value = text;
