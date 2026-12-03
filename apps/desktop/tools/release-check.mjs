@@ -151,6 +151,12 @@
 //                   panel's Brief card (goal on one line, Next as 3 items,
 //                   the older entries counted) and the Brief page (the
 //                   dated entries newest first, the plan, Edit, links)
+//   29 flows        (the native app, required) apps/macos/scripts/
+//                   flowcheck.mjs and apps/phone/tools/flow-web-check.mjs on
+//                   a copy of the twin: every behavior the person settled on the
+//                   Desk and every bug he reported there (docs/FLOWS.md),
+//                   driven by mouse, keys and taps at his scale, asserting
+//                   what is drawn and its time; a row a flow
 //   env             every app the check launched ran with a clean environment
 // Writes OUT/release-check.json (each step, pass or fail, its times) and
 // pictures of each step.
@@ -902,6 +908,28 @@ try {
       }
     } finally { removeTree(k); }
   });
+  // ------------------------------------------------------------ 29: the flows (docs/FLOWS.md), required
+  // Every behavior the person settled on the Desk and every bug he reported there, driven on a copy of the twin as he uses
+  // it, at his scale, asserting what is drawn and how fast (2026-12-03: "I can't manually verify each item, you should
+  // make sure it works before saying a feature is done"): apps/macos/scripts/flowcheck.mjs (the Mac, by mouse and
+  // keys through its library, flow/FlowDriver.m) and apps/phone/tools/flow-web-check.mjs (the phone's board page,
+  // headless). A flow that fails fails the release; none is skipped or reported only.
+  if (fs.existsSync(path.join(DRIVEN, 'Contents', 'MacOS', 'ravenryd'))) {
+    for (const [label, tool] of [['flows mac', path.join(HERE, '..', '..', 'macos', 'scripts', 'flowcheck.mjs')], ['flows phone', path.join(HERE, '..', '..', 'phone', 'tools', 'flow-web-check.mjs')]]) {
+      await guarded(`29 ${label}`, async () => {
+        const k = track(fs.mkdtempSync(path.join(os.tmpdir(), 'rvfl-')));
+        try {
+          const app = path.join(k, 'Ravenry.app');
+          execFileSync('/usr/bin/ditto', [DRIVEN, app]);
+          const r = spawnSync(process.execPath, [tool, path.join(OUT, label.replace(' ', '-'))], { encoding: 'utf8', timeout: 1800000, env: { ...process.env, SIDETEST_APP: app } });
+          const lines = (r.stdout || '').split('\n').filter((l) => /^(pass|FAIL) /.test(l));
+          if (!lines.length) step(`29 ${label}: ${path.basename(tool)} ran`, false, { status: r.status, tail: ((r.stdout || '') + (r.stderr || '')).trim().split('\n').slice(-8) });
+          for (const l of lines) { const ok = l.startsWith('pass'); const [name, ...rest] = l.slice(5).split(': '); step(`29 ${label}: ${name.trim()}`, ok, ok ? {} : { detail: rest.join(': ').slice(0, 1500) }); }
+          step(`29 ${label}: every flow passed (${lines.length})`, r.status === 0 && lines.length > 0 && lines.every((l) => l.startsWith('pass')), { status: r.status });
+        } finally { removeTree(k); }
+      });
+    }
+  }
   // ------------------------------------------------------------ 21: the first launch's onboarding (0.1.21)
   // On a fresh account with the person's own Claude Code settings and a
   // skill of theirs already there: the one-time hints (F), step 2 after

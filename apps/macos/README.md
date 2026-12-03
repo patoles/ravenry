@@ -624,6 +624,15 @@ Uninstall, the prune after launch, a quit 1 s after a first launch),
 `scripts/prunecheck.mjs` (the version folders), `scripts/gatecheck.mjs`
 (what a release takes from its launch, on the release and its twin).
 
+`scripts/flowcheck.mjs` (and its phone twin, `apps/phone/tools/flow-web-check.mjs`) is
+the release gate for the Desk: every behavior the person settled there and every bug he
+reported, one flow each (docs/FLOWS.md), on a copy of the package's twin signed again
+ad hoc so it loads the check's library (`scripts/flow/FlowDriver.m`: it reads only what
+AppKit draws and sends mouse and key events through NSApplication), on a board at his
+scale (`scripts/flow-board.mjs`), each flow's effect asserted as drawn and timed (a
+press within 100 ms, a panel within 150 ms, keys within 16 ms). Required at every
+release (docs/PUBLISHING.md step 3, the release check's step 29).
+
 A development build (`scripts/build.sh`: RavenryMac.app, no build.json,
 no Node) does none of this: it finds a running daemon and starts none.
 

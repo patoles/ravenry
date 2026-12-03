@@ -43,7 +43,13 @@ that is not newer than the release marked latest.
    is signed with the testers' key (below) and has the Mac app's version
    (versionCode major * 1000000 + minor * 1000 + patch, so it always goes up).
 3. The usual release checks on the packaged app, and the release APK
-   installed over the previous one on an emulator.
+   installed over the previous one on an emulator. Required before any
+   build is called ready or installed on his Mac, on the package's twin:
+   `SIDETEST_APP=apps/macos/build/package/release-test/Ravenry.app node apps/macos/scripts/flowcheck.mjs`
+   and `SIDETEST_APP=apps/macos/build/package/release-test/Ravenry.app node apps/phone/tools/flow-web-check.mjs`
+   (every behavior he settled and every bug he reported on the Desk, docs/FLOWS.md;
+   the release check runs them as its step 29). Every flow passes; a failure
+   is fixed, never waved through or reported only.
 4. `node tools/publish-testers.mjs`: a dry run. It checks every file (the
    feed against the zip, the two dmgs the same, the app's update repository,
    the APK's version and key), reads the repository's releases, tags and
