@@ -55,7 +55,7 @@ final class TerminalView: NSView, NSTextInputClient {
     var onFocus: (() -> Void)?
     /// Something lies over this terminal (the Desk, a page): set by the window's tabs (Workspace.box). Covered, it
     /// sends nothing of the person's (a key, a paste, dictation) and lets the keyboard go: keys never act on a tab no
-    /// one sees. 2026-12-04: a Claude Code session's tab, in front under the Desk, had the keyboard while Simon typed
+    /// one sees. 2026-12-04: a Claude Code session's tab, in front under the Desk, had the keyboard while the person typed
     /// in Talk; his quotes, Left and a 25-line paste went into that session's prompt, where they sat, and his next
     /// message to it was refused as half-typed text he had never typed there.
     var covered: (() -> Bool)?

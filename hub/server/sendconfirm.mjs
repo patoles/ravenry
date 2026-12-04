@@ -116,7 +116,7 @@ export function leftInLog(inputs, draft, hub = 'ravenry-hub') {
  * own, the key names taken out), or null.
  *
  * 2026-12-04: a send to a session was refused over `"[Pasted text #1 +25
- * lines]"`, and Simon could not tell what it was or where it came from: it
+ * lines]"`, and the person could not tell what it was or where it came from: it
  * was his own paste for Talk, three minutes before, which had gone to that
  * session's terminal under the Desk (TerminalView.covered on the Mac).
  */

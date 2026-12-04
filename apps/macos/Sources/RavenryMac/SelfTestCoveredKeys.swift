@@ -1,6 +1,6 @@
 // A terminal under the Desk never gets what the person types (TerminalView.covered, Workspace.giveKeyboard).
 //
-// 2026-12-04, 14:09: the tab in front of Simon's window was a Claude Code session's (firefret), under the Desk, where
+// 2026-12-04, 14:09: the tab in front of the person's window was a Claude Code session's (firefret), under the Desk, where
 // he was in Talk. Its terminal had the keyboard: his `"`, `"`, Left and Cmd+V of a 25-line text (the pane's input log:
 // ravenry-desktop, the person, keys) went into that session's prompt as `"[Pasted text #1 +25 lines]"` while it
 // worked. Three minutes later his message to it from its chat was refused as "half-typed text in its prompt, typed in
