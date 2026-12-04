@@ -368,10 +368,14 @@ extension DeskView {
             seenWhere = w
             seenDwell = [:]
             if !seenHeld.isEmpty || !seenOpened.isEmpty {
+                // The calls that fold now are never what the column keeps in place: kept, the column followed one down
+                // under the seen rule, and back from Trace the Desk showed scrolled past Your calls (the flow check of
+                // 2026-12-04, trace-in-desk after a call was looked at: Cmd+[ back, Your calls out of sight).
+                let folding = Set(seenCalls.filter { seenHeld.contains($0.value.key) || seenOpened.contains($0.value.key) }.keys)
                 seenHeld = []
                 seenOpened = []
                 seenSel = [:]
-                seenRefold([])
+                seenRefold(folding)
             }
             return
         }
