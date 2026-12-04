@@ -15,13 +15,15 @@
 //   - the footer says "esc to interrupt" while it works; while messages wait in
 //     its queue, its empty prompt shows "Press up to edit queued messages",
 //     dim but for the cursor on its first letter.
+// Left and Right move its cursor; what is typed or pasted goes in there
+// (`""`, Left, a paste: `"[Pasted text #1 +25 lines]"`, 2026-12-04).
 // And the loss measured on 2026-12-02 (a busy session that kept a pasted
 // message in its prompt, its Enter gone): with `loseEnterMs` in the control
 // file, an Enter that comes that soon after a paste does nothing; with
 // `loseAll`, no Enter does anything.
 //
 // Env: FAKE_QUEUE_CTL (a JSON file it reads every 100 ms: { busy, loseEnterMs,
-// loseAll }), FAKE_QUEUE_LOG (JSON lines: submit, queued, read, enter-lost),
+// loseAll, status, footer }), FAKE_QUEUE_LOG (JSON lines: submit, queued, read, enter-lost),
 // FAKE_QUEUE_TRANSCRIPT, FAKE_QUEUE_SESSION, FAKE_QUEUE_CWD.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -36,6 +38,8 @@ const RULE = '─'.repeat(W);
 
 let ctl = { busy: false, loseEnterMs: 0, loseAll: false };
 let parts = []; // the prompt: strings typed, or { ref, text } for a paste shown as a reference
+let cur = 0; // the cursor, in parts: Left and Right move it, what is typed or pasted goes in there
+const put = (p) => { parts.splice(cur, 0, p); cur++; };
 let pastes = 0;
 let pasteEndAt = 0;
 let turnUntil = 0;
@@ -54,11 +58,13 @@ function draw() {
   for (const l of said.slice(-10)) out += l + '\r\n';
   if (queue.length) out += `\r\n  ${queue.length} queued\r\n`;
   if (working()) out += `\r\n✽ ${ctl.busy ? 'Running a long command' : 'Thinking'}… (esc to interrupt)\r\n`;
+  // A status line of its own and its footer as a real screen had them (FAKE_QUEUE_CTL's `status`, `footer`).
+  if (ctl.status) out += `\r\n${ctl.status}\r\n`;
   const lines = shown().split('\n');
   // Claude Code's placeholder while messages wait in its queue: dim, the cursor on its first letter.
   if (!parts.length && queue.length) lines[0] = '\x1b[7mP\x1b[27m\x1b[2mress up to edit queued messages\x1b[22m';
   out += `\r\n${RULE}\r\n❯ ${lines[0]}\r\n${lines.slice(1).map((l) => '  ' + l + '\r\n').join('')}${RULE}\r\n`;
-  out += `  ⏵⏵ stand-in prompt (ravenry test)${working() ? ' · esc to interrupt' : ''}`;
+  out += ctl.footer ? `  ${ctl.footer}` : `  ⏵⏵ stand-in prompt (ravenry test)${working() ? ' · esc to interrupt' : ''}`;
   process.stdout.write(out);
 }
 
@@ -79,6 +85,8 @@ function enter() {
   if (ctl.loseAll || (ctl.loseEnterMs && Date.now() - pasteEndAt < ctl.loseEnterMs)) { log({ event: 'enter-lost', text }); return; }
   if (!text) return;
   parts = [];
+  cur = 0;
+  pastes = 0;
   if (working()) {
     queue.push(text);
     rec({ type: 'queue-operation', operation: 'enqueue', content: text });
@@ -119,8 +127,8 @@ process.stdin.on('data', (buf) => {
       const text = pasting.replace(/\r\n?/g, '\n');
       pasting = null;
       const n = text.split('\n').length;
-      if (n > 2 || text.length > 800) parts.push({ ref: `[Pasted text #${++pastes}${n > 1 ? ` +${n} lines` : ''}]`, text });
-      else parts.push(text);
+      if (n > 2 || text.length > 800) put({ ref: `[Pasted text #${++pastes}${n > 1 ? ` +${n} lines` : ''}]`, text });
+      else put(text);
       pasteEndAt = Date.now();
       continue;
     }
@@ -129,12 +137,18 @@ process.stdin.on('data', (buf) => {
     s = s.slice(1);
     if (c === '\r' || c === '\n') enter();
     else if (c === '\x7f' || c === '\b') {
-      const last = parts[parts.length - 1];
-      if (typeof last === 'string' && last.length > 1) parts[parts.length - 1] = last.slice(0, -1);
-      else parts.pop();
-    } else if (c === '\x15') parts = []; // Ctrl+U
-    else if (c === '\x1b') { const m = /^\[[0-9;]*[A-Za-z~]/.exec(s); if (m) s = s.slice(m[0].length); }
-    else if (c >= ' ') parts.push(c);
+      if (cur > 0) {
+        const last = parts[cur - 1];
+        if (typeof last === 'string' && last.length > 1) parts[cur - 1] = last.slice(0, -1);
+        else { parts.splice(cur - 1, 1); cur--; }
+      }
+      if (!parts.length) pastes = 0;
+    } else if (c === '\x15') { parts = []; cur = 0; pastes = 0; } // Ctrl+U
+    else if (c === '\x1b') {
+      // Left and Right move the cursor (CSI or SS3, as the terminal's cursor key mode sends them); other sequences are dropped.
+      const m = /^(\[[0-9;]*|O)([A-Za-z~])/.exec(s);
+      if (m) { s = s.slice(m[0].length); if (m[2] === 'D') cur = Math.max(0, cur - 1); else if (m[2] === 'C') cur = Math.min(parts.length, cur + 1); }
+    } else if (c >= ' ') put(c);
   }
   draw();
 });

@@ -49,10 +49,11 @@ process.stdin.on('data', (b) => {
   // A bracketed paste's markers carry nothing here.
   let s = b.toString('utf8').replace(/\x1b\[20[01]~/g, '');
   while (s.length) {
-    const m = /^\x1b\[([AB])/.exec(s);
+    const m = /^\x1b(?:\[|O)([ABCD])/.exec(s);
     if (m) {
-      if (dialog) dialog.at = Math.max(0, Math.min(dialog.options.length - 1, dialog.at + (m[1] === 'B' ? 1 : -1)));
-      log({ key: m[1] === 'B' ? 'down' : 'up' });
+      if (dialog && (m[1] === 'A' || m[1] === 'B')) dialog.at = Math.max(0, Math.min(dialog.options.length - 1, dialog.at + (m[1] === 'B' ? 1 : -1)));
+      // Left and Right: its cursor stays at the end of what was typed (Right there does nothing), logged.
+      log({ key: { A: 'up', B: 'down', C: 'right', D: 'left' }[m[1]] });
       s = s.slice(m[0].length);
       continue;
     }

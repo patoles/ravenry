@@ -104,3 +104,34 @@ export function leftInLog(inputs, draft, hub = 'ravenry-hub') {
   }
   return null;
 }
+
+// ------------------------------------------------------------ where the person's text in a prompt came from
+
+/**
+ * The newest entry of a pane's input log (pane.inputs, oldest first) that
+ * was not this hub's: who put the text the prompt holds, and when, so a
+ * refusal over it can say so ("typed in its terminal at 14:09, ..."). A
+ * key or paste from the Ravenry app's own terminal view counts (a person's,
+ * client `ravenry-desktop`). { at, words } with its first words (a paste's
+ * own, the key names taken out), or null.
+ *
+ * 2026-12-04: a send to a session was refused over `"[Pasted text #1 +25
+ * lines]"`, and Simon could not tell what it was or where it came from: it
+ * was his own paste for Talk, three minutes before, which had gone to that
+ * session's terminal under the Desk (TerminalView.covered on the Mac).
+ */
+export function typedOrigin(inputs, hub = 'ravenry-hub') {
+  const list = Array.isArray(inputs) ? inputs : [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const x = list[i];
+    if (!x || !x.source || x.source.client === hub) continue;
+    const raw = String(x.text || '');
+    const pasted = /<Paste>([\s\S]*?)(<\/Paste>|$)/.exec(raw);
+    // Its first line, without the quotes around it (`""`, Left, a paste: the quotes are his, the words the paste's).
+    const words = (pasted ? pasted[1] : raw.replace(/<[A-Za-z+]+>/g, ''))
+      .split('\n').map((l) => l.replace(/^["'“”‘’\s]+|["'“”‘’\s]+$/g, '')).find(Boolean) || '';
+    if (!words) continue;
+    return { at: x.until || x.at || null, words: words.length > 48 ? words.slice(0, 47).trimEnd() + '…' : words, client: x.source.client || '' };
+  }
+  return null;
+}

@@ -53,6 +53,14 @@ final class TerminalView: NSView, NSTextInputClient {
     private var resizing: Bool { (((window as? TerminalWindow)?.liveResizing ?? inLiveResize) || splitDragging) && !offscreen }
     /// The view took the keyboard (a click, or the window's focus).
     var onFocus: (() -> Void)?
+    /// Something lies over this terminal (the Desk, a page): set by the window's tabs (Workspace.box). Covered, it
+    /// sends nothing of the person's (a key, a paste, dictation) and lets the keyboard go: keys never act on a tab no
+    /// one sees. 2026-12-04: a Claude Code session's tab, in front under the Desk, had the keyboard while Simon typed
+    /// in Talk; his quotes, Left and a 25-line paste went into that session's prompt, where they sat, and his next
+    /// message to it was refused as half-typed text he had never typed there.
+    var covered: (() -> Bool)?
+    /// A key or paste that reached it while covered, not sent (app.log, to find the way the keyboard got there).
+    var onCoveredInput: ((String) -> Void)?
 
     private var grid = (cols: 0, rows: 0)
     /// The size the daemon's frames last said (reader thread), and the one
@@ -1002,7 +1010,16 @@ final class TerminalView: NSView, NSTextInputClient {
         return true
     }
 
+    /// Covered (`covered`): the person's input is not sent, and the keyboard leaves this terminal.
+    private func refusedCovered(_ what: String) -> Bool {
+        guard covered?() == true else { return false }
+        if window?.firstResponder === self { window?.makeFirstResponder(nil) }
+        onCoveredInput?(what)
+        return true
+    }
+
     override func keyDown(with e: NSEvent) {
+        if refusedCovered("a key") { return }
         if e.modifierFlags.contains(.command) && shortcut(e) { return }
         hideTip()
         wakeCursor()
@@ -1034,6 +1051,7 @@ final class TerminalView: NSView, NSTextInputClient {
     }
 
     override func keyUp(with e: NSEvent) {
+        if covered?() == true { return }
         sendEvents([keyEvent(e, action: "release", text: "")])
     }
 
@@ -1050,6 +1068,7 @@ final class TerminalView: NSView, NSTextInputClient {
                 if let p = pointer { hoverTip(cell(at: p), at: convert(p, from: nil)) }
             }
         }
+        if covered?() == true { return }
         let flag: NSEvent.ModifierFlags
         switch KeyCodes.code(e.keyCode) {
         case "ShiftLeft", "ShiftRight": flag = .shift
@@ -1078,6 +1097,7 @@ final class TerminalView: NSView, NSTextInputClient {
         // Cmd+Z, Cmd+Shift+Z and Cmd+X are the program's keys here, not the
         // Edit menu's Undo, Redo and Cut (A11Y-011).
         if window?.firstResponder === self, programsEditKey(e) {
+            if refusedCovered("an edit key") { return true }
             sendEvents([keyEvent(e, action: "press", text: "")])
             return true
         }
@@ -1098,6 +1118,7 @@ final class TerminalView: NSView, NSTextInputClient {
     @objc func undo(_ sender: Any?) { sendEditKey(shift: false) }
     @objc func redo(_ sender: Any?) { sendEditKey(shift: true) }
     private func sendEditKey(shift: Bool) {
+        if refusedCovered("an edit key") { return }
         let mods = 8 | (shift ? 1 : 0)
         sendEvents([["key": ["code": "KeyZ", "action": "press", "mods": mods, "unshifted": 122] as [String: Any]],
                     ["key": ["code": "KeyZ", "action": "release", "mods": mods, "unshifted": 122] as [String: Any]]])
@@ -1122,6 +1143,7 @@ final class TerminalView: NSView, NSTextInputClient {
             keyTexts!.append(s)
         } else if !s.isEmpty {
             // From outside a key press (the emoji picker, dictation).
+            if refusedCovered("text") { return }
             sendEvents([["text": s]])
         }
     }
@@ -1186,6 +1208,7 @@ final class TerminalView: NSView, NSTextInputClient {
     }
 
     @objc func paste(_ sender: Any?) {
+        if refusedCovered("a paste") { return }
         _ = paste(from: pasteboard)
     }
 

@@ -169,6 +169,12 @@ final class Workspace: NSObject {
         if q, let ed = window.firstResponder as? NSTextView, ed.isEditable, !ed.isDescendant(of: stage) { return }
         window.makeFirstResponder(v)
     }
+    /// The keyboard to a terminal the person asked for (a tab shown again, a pane picked, its head clicked): never
+    /// while the Desk or a page lies over it (it comes when he goes back to the terminal).
+    func giveKeyboard(_ v: TerminalView) {
+        if covered?() == true { return }
+        window.makeFirstResponder(v)
+    }
     private let layout: LayoutStore?
     let scale: CGFloat
     var closing = false
@@ -288,6 +294,9 @@ final class Workspace: NSObject {
             self.refresh()
         }
         v.onFocus = { [weak self] in self?.focused(pane: pane) }
+        // Under the Desk or a page, what the person types never reaches it (TerminalView.covered).
+        v.covered = { [weak self] in self?.covered?() ?? false }
+        v.onCoveredInput = { what in AppLog.window("keys: \(what) for \(pane), a terminal covered by the Desk or a page, not sent; the keyboard left it") }
         // Who typed what the gutter marks (TERM-044): Board's sourceOf.
         v.marks.whoOf = { [weak self] s in self?.whoOf?(s) }
         v.onFontSize = { [weak self] s in self?.setFontSize(s) }
@@ -312,7 +321,7 @@ final class Workspace: NSObject {
         h.ownTab.action = { [weak self] in self?.moveToOwnTab(pane) }
         h.zoom.action = { [weak self] in self?.toggleZoom(pane: pane) }
         b.onResize = { [weak self, weak b] in if let b { self?.updateButtons(pane, b) } }
-        b.onClickHead = { [weak self, weak v] in if let v { self?.window.makeFirstResponder(v) } }
+        b.onClickHead = { [weak self, weak v] in if let v { self?.giveKeyboard(v) } }
         boxes[pane] = b
         return b
     }
@@ -798,7 +807,7 @@ final class Workspace: NSObject {
     /// Shows a tab again (the middle showed something else over it).
     func showAgain(_ t: Tab) {
         if t !== active { show(t) } else {
-            if let v = boxes[t.focusedPane]?.term { window.makeFirstResponder(v) }
+            if let v = boxes[t.focusedPane]?.term { giveKeyboard(v) }
             onFront?()
         }
     }
@@ -1089,7 +1098,7 @@ final class Workspace: NSObject {
             t.focused = pane
             if t.zoom && t.count > 1 { rebuild(t); return }
         }
-        if let v = boxes[t.focusedPane]?.term { window.makeFirstResponder(v) }
+        if let v = boxes[t.focusedPane]?.term { giveKeyboard(v) }
         updateBoxes(t)
         refresh()
         save()
@@ -1224,7 +1233,7 @@ final class Workspace: NSObject {
         let title = t("close.title.\(what)"), body = t("close.body", ["shell": shell, "cmd": cmd])
         let answer: (Bool, Bool) -> Void = { [weak self] yes, dont in
             if yes && dont { self?.settings.set(["confirmCloseBusy": false]) }
-            if yes { close() } else if let v = self?.focusedView { self?.window.makeFirstResponder(v) }
+            if yes { close() } else if let v = self?.focusedView { self?.giveKeyboard(v) }
         }
         if let a = closeAnswer ?? Workspace.testCloseAnswer {
             closeAsked.append("\(title) \(body)")

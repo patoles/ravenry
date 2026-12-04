@@ -21,7 +21,10 @@
 //   - Ravenry's own line left in the prompt (an earlier send, the input log
 //     says so): taken out, the new one sent, never "half-typed";
 //   - the person's own half-typed words: refused, the words named, left as
-//     they are; cleared through the Desk's draft route, the send goes.
+//     they are; cleared through the Desk's draft route, the send goes;
+//   - 2026-12-04's screen: `"[Pasted text #1 +25 lines]"` pasted from the
+//     Ravenry app's terminal view while it waits on background agents:
+//     refused, saying when it came and its first words; Clear it and send goes.
 //
 // Usage: [RAVENRYD_BIN=../daemon/ravenryd] node tools/send-busy-test.mjs
 import { withStubMachine } from './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
@@ -236,6 +239,36 @@ check('then the send goes', r.status === 200 && queued().includes(MINE), r);
 keys.close?.();
 ctl({ busy: false });
 await until(async () => prompts().includes(MINE), 8000);
+
+// ------------------------------------------------------------ 2026-12-04: a paste from the Ravenry app's terminal view
+
+// The screen the refusal read that day (firefret, 14:12, the pane's own recording replayed): Claude Code waiting on
+// its background agents, its prompt `"[Pasted text #1 +25 lines]"`, put there at 14:09 by the Mac app's terminal view
+// (the input log: ravenry-desktop, the person, keys `""<Left><Paste>Track 1: Collect...`), his paste meant for Talk.
+// It is text in the prompt, so the send is refused, his words kept; but the refusal says when it came and its first
+// words, so he can tell what it is, and Clear it and send goes.
+await until(async () => prompts().includes(MINE), 8000);
+ctl({ busy: false, loseAll: false, loseEnterMs: 0, status: '✻ Waiting for 2 background agents to finish', footer: '⏵⏵ auto mode on · 4 background tasks' });
+await sleep(400);
+const TRACKS = ['Track 1: Collect', 'Find real-world agent activity, ideally before it causes harm, and assess which actor type is behind it.', '']
+  .concat(Array.from({ length: 22 }, (_, i) => `Line ${i + 4} of the tracks, as pasted from the event's page.`)).join('\n');
+const app = await connectSocket(sock, { name: 'ravenry-desktop' });
+await app.request('pane.send', { pane, input: [{ text: '""', mode: 'typed' }, { key: 'Left' }, { text: TRACKS, mode: 'paste' }] });
+app.close?.();
+await sleep(500);
+check('the screen of that day: its prompt holds the quoted paste, its status and footer as they were', (await promptLine()) === '"[Pasted text #1 +25 lines]"'
+  && /✻ Waiting for 2 background agents to finish/.test(await screen()) && /⏵⏵ auto mode on · 4 background tasks/.test(await screen()), await screen());
+const WHAT = 'But on the tab at that moment there\'s only one note?';
+r = await say(WHAT);
+check('refused over it, the prompt\'s text given back to clear', r.status === 409 && r.body?.draft === '"[Pasted text #1 +25 lines]"', r);
+const hhmm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const nowAt = new Date();
+check('the refusal says when it came and its first words', new RegExp(`typed in its terminal at (${hhmm(nowAt)}|${hhmm(new Date(nowAt - 60000))}) \\("Track 1: Collect"\\)\\. Finish it in`).test(r.body?.error || ''), r.body?.error);
+check('nothing typed into it', (await promptLine()) === '"[Pasted text #1 +25 lines]"' && !queued().includes(WHAT) && !prompts().includes(WHAT), await promptLine());
+const cl2 = await post('/api/desk/draft', { projectId: 'kite', surfaceId: SF, act: 'clear', draft: r.body?.draft });
+r = await say(WHAT);
+check('Clear it and send: the paste taken out, the message read alone', cl2.status === 200 && r.status === 200 && !!(await until(async () => prompts().includes(WHAT), 8000)) && !prompts().some((x) => x.includes('Track 1: Collect')), { cl2, r, last: prompts().slice(-2) });
+ctl({ busy: false, status: '', footer: '' });
 
 if (fails) console.log(boardLog.split('\n').filter((l) => /send:|desk:/.test(l)).slice(-30).join('\n'));
 console.log(fails ? `${fails} failed` : 'all passed');

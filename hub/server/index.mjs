@@ -4367,8 +4367,19 @@ async function typeIntoNow({ projectId, surfaceId, text, paths, choice, prefill 
   let bashOn = false;
   if (screen.draft && !anySurface) {
     const v = await asst.checkPrompt(kind, tab, screen, { text, choice, where, project: project.id });
-    // The person's own half-typed words: the chat offers to clear them (POST /api/desk/draft) and send.
-    if (!v.ok) return v.half ? { ...v, draft: screen.draft } : v;
+    // The person's own half-typed words: the chat offers to clear them (POST /api/desk/draft) and send. The
+    // refusal says when they came and their first words, from the pane's input log, so he knows what they are
+    // (2026-12-04: a paste of his meant for Talk had gone to that session's terminal, shown only as
+    // "[Pasted text #1 +25 lines]", and he was told he had typed it there).
+    if (!v.ok && v.half) {
+      const o = sendconfirm.typedOrigin(await term.recentInputs(tab, 8).catch(() => null), term.HUB_CLIENT);
+      const at = o && o.at ? new Date(o.at) : null;
+      const when = at && !Number.isNaN(at.getTime()) ? ` at ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : '';
+      const error = o ? v.error.replace('typed in its terminal.', `typed in its terminal${when} ("${o.words}").`) : v.error;
+      if (o) console.log(`send: ${project.id}'s prompt held text from ${o.client || 'its terminal'}${when}: ${o.words}`);
+      return { ...v, error, draft: screen.draft };
+    }
+    if (!v.ok) return v;
     bashOn = !!v.bashOn;
   }
   if (screen.dialog && !anySurface) {
@@ -6912,7 +6923,15 @@ async function draftWrite(projectId, surfaceId, act, expect, by) {
     if (!k.ok) return { ok: false, status: 502, error: `${where} refused Enter: ${k.err || 'no answer'}` };
     return { ok: true, sent: screen.draft };
   }
-  // Clear: one Backspace a character (the cursor sits at its end), twice at most.
+  // Clear: in a Ravenry pane the cursor goes to its end first, one Right a character (2026-12-04: `""`, Left and a
+  // paste left it before the closing quote, and Backspace from there left that quote), then one Backspace a
+  // character, twice at most.
+  if (term.kindOf(tab.surfaceId) === 'ravenry') {
+    for (let i = 0; i < Math.min(screen.draft.length, 4000); i++) {
+      const k = await term.pressKey(tab, 'right');
+      if (!k.ok) break;
+    }
+  }
   for (let round = 0; round < 2; round++) {
     const left = round === 0 ? screen.draft : (await read()).draft;
     if (!left) return { ok: true, cleared: screen.draft.length };

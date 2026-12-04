@@ -1641,7 +1641,7 @@ final class Board: NSObject {
         showingMiddle = false
         backStack.removeAll()
         here = nil
-        if let t = ws.active, let v = ws.boxes[t.focusedPane]?.term { ws.window.makeFirstResponder(v) }
+        if let t = ws.active, let v = ws.boxes[t.focusedPane]?.term { ws.giveKeyboard(v) }
     }
 
     // MARK: Esc, a press outside the phone card

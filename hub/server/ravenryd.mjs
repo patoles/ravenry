@@ -403,7 +403,7 @@ export const typeText = (id, text, by = null) => send(id, [{ text: String(text),
 // program that waits in its pane (POST /api/program/reply).
 export const typeLine = (id, text, by = null) => send(id, [{ text: String(text), mode: 'typed' }, { key: 'Enter' }], by);
 
-const KEYS = { enter: 'Enter', up: 'Up', down: 'Down', backspace: 'Backspace', escape: 'Escape', tab: 'Tab' };
+const KEYS = { enter: 'Enter', up: 'Up', down: 'Down', right: 'Right', backspace: 'Backspace', escape: 'Escape', tab: 'Tab' };
 export async function pressKey(id, key, by = null) {
   if (!KEYS[key]) return { ok: false, err: `the board does not send the ${key} key to Ravenry` };
   return send(id, [{ key: KEYS[key] }], by);

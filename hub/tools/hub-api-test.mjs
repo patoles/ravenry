@@ -359,7 +359,10 @@ check('the secret is in nothing the board logged', !boardLog.includes(TYPED));
   const c = await deskRow(C.sf, (x) => x.draft === 'throw this away');
   const cl = await post('/api/desk/draft', { projectId: 'docs', surfaceId: C.sf, act: 'clear', draft: c && c.draft });
   const clog = C.log();
-  check('desk draft: Clear: one Backspace a character, nothing sent', cl.status === 200 && cl.body.cleared === 15 && clog.length === 15 && clog.every((x) => x.key === 'backspace'), cl.text + ' ' + JSON.stringify(clog.slice(-3)));
+  // The cursor to its end first (one Right a character), then one Backspace a character (2026-12-04: the cursor
+  // left before a closing quote kept that quote).
+  const rights = clog.findIndex((x) => x.key !== 'right');
+  check('desk draft: Clear: the cursor to its end, one Backspace a character, nothing sent', cl.status === 200 && cl.body.cleared === 15 && rights === 15 && clog.length === 30 && clog.slice(15).every((x) => x.key === 'backspace'), cl.text + ' ' + JSON.stringify(clog.map((x) => x.key || x.submitted).join(' ')));
   check('desk draft: cleared, its row has no draft', !!(await deskRow(C.sf, (x) => x.draft === null)));
   // The session's detail: a reply to a session at rest, through the same route.
   const ra = await post('/api/desk/reply', { projectId: 'docs', surfaceId: R.sf, text: 'Also add a table of contents' });
