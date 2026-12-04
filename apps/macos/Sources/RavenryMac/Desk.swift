@@ -3118,7 +3118,7 @@ final class DeskView: Box {
         }
         if x.ask != "dialog" || opts.isEmpty {
             let ph = placeholder ?? t(opts.isEmpty ? "desk.sayItInWords" : "desk.sayInWords")
-            out.append(sayBox(key, ph, arrow: false) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) })
+            out.append(sayBox(key, ph, arrow: false) { [weak self] s in if self?.sayTooLong(key, s) == false { self?.reply(x, ["text": s], said: s, key: key) } })
         }
         if isBusy { out.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         return out
@@ -3169,7 +3169,7 @@ final class DeskView: Box {
         }
         // A plain program is answered in its pane; a session, here.
         if !x.program {
-            items.append(sayBox(key, t("pdesk.sayWhatsNext")) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) })
+            items.append(sayBox(key, t("pdesk.sayWhatsNext")) { [weak self] s in if self?.sayTooLong(key, s) == false { self?.reply(x, ["text": s], said: s, key: key) } })
             if busy.contains(key) { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
             // The pictures its reply names, small at the card's foot, each opening large (the sweep's notes, 2026-12-01: a
             // screenshot showed as its path).
@@ -3318,7 +3318,7 @@ final class DeskView: Box {
             }
         }))
         if !dialog || opts.isEmpty {
-            items.append(sayBox(key, t(opts.isEmpty ? "pdesk.sayItInWords" : "pdesk.sayInWords")) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) })
+            items.append(sayBox(key, t(opts.isEmpty ? "pdesk.sayItInWords" : "pdesk.sayInWords")) { [weak self] s in if self?.sayTooLong(key, s) == false { self?.reply(x, ["text": s], said: s, key: key) } })
         }
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         // In its own chat: no "asked in its chat" and no link to the chat it is in (the sweep's notes, 2026-12-01).
@@ -3810,14 +3810,14 @@ final class DeskView: Box {
             }.sizedText(12.5)
             buttons["replyShow:\(x.key)"] = more
             items.append(hstack([fixedLabel(t("desk.backToYou"), Fonts.pt(12.5, .semibold), "you"), yields(label(t("desk.replyOnCard", ["ago": DK.ago(x.since)]), Fonts.pt(12.5), "tx2")), spring(), more], spacing: 6))
-            items.append(sayBox(key, t("desk.sayWhatsNext"), arrow: false) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) })
+            items.append(sayBox(key, t("desk.sayWhatsNext"), arrow: false) { [weak self] s in if self?.sayTooLong(key, s) == false { self?.reply(x, ["text": s], said: s, key: key) } })
             if isBusy { items.append(DK.small(t("desk.sending"), "tx3", 12)) }
         } else {
             let well = DeskWell(DocView(x.reply ?? "", dir: NSHomeDirectory(), canTick: false, size: 13, outline: false), note: x.replyCut ? t("desk.replyCutNote") : nil)
             detailReply = well
             items += [hstack([fixedLabel(t("desk.backToYou"), Fonts.pt(12.5, .semibold), "you"), yields(label(t("desk.finishedTurnReply", ["ago": DK.ago(x.since)]), Fonts.pt(12.5), "tx2")), spring()], spacing: 6),
                       well,
-                      sayBox(key, t("desk.sayWhatsNext"), arrow: false) { [weak self] s in self?.reply(x, ["text": String(s.prefix(8000))], said: s, key: key) },
+                      sayBox(key, t("desk.sayWhatsNext"), arrow: false) { [weak self] s in if self?.sayTooLong(key, s) == false { self?.reply(x, ["text": s], said: s, key: key) } },
                       hstack([DK.small(isBusy ? t("desk.sending") : t("desk.returnSends"), "tx3", 12), spring(), chat.view], spacing: 8)]
         }
         items.append(doneWhenSection(x))
@@ -4323,7 +4323,8 @@ final class DeskView: Box {
             let v = (self.drafts[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             // What was added to the box goes with the words, as Return sends it (DeskChatSend.swift stopAndSay).
             if v.isEmpty && (DeskAttach.picks[x.key] ?? []).isEmpty { self.nudge(key, t("desk.stopAndSayEmpty")); return }
-            self.stopAndSay(x, work: sv.work, words: String(v.prefix(8000)))
+            if self.sayTooLong(key, v) { return }
+            self.stopAndSay(x, work: sv.work, words: v)
         }.sizedText(14.5)
         say.isEnabled = !isBusy
         buttons["stopSay:\(x.key)"] = say

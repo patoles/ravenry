@@ -39,6 +39,7 @@
 
 import fs from 'node:fs';
 import { isCompactSummary } from './compaction.mjs';
+import { unwrapPastes } from './pasted.mjs';
 
 const TAIL = 512 * 1024;   // the first read of a transcript: its recent part only
 const KEEP = 60;           // recent text blocks kept per transcript
@@ -191,10 +192,11 @@ export function personText(rec) {
     c = a.prompt;
   } else return null;
   let text = null;
-  if (typeof c === 'string') text = c;
+  // A paste kept in Claude Code's pasted_content tags is his words (server/pasted.mjs), never one of its own records.
+  if (typeof c === 'string') text = unwrapPastes(c);
   else if (Array.isArray(c)) {
     if (c.some((b) => b && b.type === 'tool_result')) return null;
-    text = c.filter((b) => b && b.type === 'text' && typeof b.text === 'string' && !/^\s*</.test(b.text)).map((b) => b.text).join('\n');
+    text = c.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => unwrapPastes(b.text)).filter((t) => !/^\s*</.test(t)).join('\n');
   }
   text = text == null ? '' : String(text).trim();
   // "[Request interrupted by user]": Claude Code's note of an Esc, drawn as "Interrupted" under the tool.

@@ -14,6 +14,7 @@ import { hasTag, DEFERRED } from './handoff.mjs';
 import { isCardLine } from './cardanswer.mjs';
 import { isHubLine } from './nowline.mjs';
 import { isCompactBoundary, isCompactSummary } from './compaction.mjs';
+import { unwrapPastes } from './pasted.mjs';
 
 // MC_CLAUDE_PROJECTS points a test server at fake transcripts.
 export const PROJECTS_DIR = process.env.MC_CLAUDE_PROJECTS || path.join(os.homedir(), '.claude', 'projects');
@@ -81,10 +82,11 @@ function readTail(file, bytes) {
   }
 }
 
+// A paste kept in Claude Code's pasted_content tags is the person's words (server/pasted.mjs).
 function textOf(content) {
-  if (typeof content === 'string') return content;
+  if (typeof content === 'string') return unwrapPastes(content);
   if (!Array.isArray(content)) return '';
-  return content.filter((c) => c && c.type === 'text' && c.text).map((c) => c.text).join('\n');
+  return content.filter((c) => c && c.type === 'text' && c.text).map((c) => unwrapPastes(c.text)).join('\n');
 }
 
 function isRealPrompt(rec) {
@@ -296,9 +298,11 @@ function feed(r, text) {
       const hb = /^<agent-message from="([^"]+)">\s*\[Subagent hand-back\]/.exec(rec.content);
       if (hb) { const x = r.bg.find((b) => b.agentId === hb[1]); if (x && !x.resultAt) x.resultAt = at; else if (!x) lateKeep(r, `agent:${hb[1]}`, { at }); }
     }
-    if (rec.type === 'queue-operation' && rec.operation === 'enqueue' && at && typeof rec.content === 'string' && rec.content.trim() && !/^\s*</.test(rec.content) && !hasTag(rec.content) && !isCardLine(rec.content)) {
+    // A long text pasted comes in Claude Code's pasted_content tags: his words all the same (server/pasted.mjs).
+    const queuedWords = rec.type === 'queue-operation' && rec.operation === 'enqueue' && typeof rec.content === 'string' ? unwrapPastes(rec.content) : null;
+    if (queuedWords != null && at && queuedWords.trim() && !/^\s*</.test(queuedWords) && !hasTag(queuedWords) && !isCardLine(queuedWords)) {
       r.lastQueuedAt = at;
-      if (!isHubLine(rec.content)) r.lastAsk = { text: rec.content.trim().slice(0, 4000), at };
+      if (!isHubLine(queuedWords)) r.lastAsk = { text: queuedWords.trim().slice(0, 4000), at };
     }
     if (rec.type === 'system' && rec.subtype === 'away_summary' && rec.content) { r.recap = String(rec.content); r.recapAt = at; }
     if (isCompactBoundary(rec)) r.compactPending = true;

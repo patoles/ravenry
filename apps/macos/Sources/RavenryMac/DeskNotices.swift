@@ -80,7 +80,7 @@ extension DeskView {
             if let f = fields[k] { let was = f.onChange; f.onChange = { v in was?(v); if !v.trimmingCharacters(in: .whitespaces).isEmpty { Notices.shared.clearNudge(k) } } }
             let l = label(text, Fonts.pt(12.5, .medium), "bad", lines: 2)
             l.setAccessibilityLabel(text)
-            insert(hstack([Icon("warn", "bad", size: 13), l, spring()], spacing: 6, insets: NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)), after: a)
+            insert(hstack([Icon("warn", "bad", size: 13), l, spring()], spacing: 6, insets: NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)), after: a, under: true)
         }
         for (k, _) in n.flashes {
             guard let w = n.flashWord(k), let a = anchor(k) else { continue }
@@ -103,11 +103,18 @@ extension DeskView {
         return nil
     }
 
-    /// `v` in the column right under `a`: after the arranged view of the nearest stack that holds `a`.
-    private func insert(_ v: NSView, after a: NSView) {
+    /// `v` right under `a`: after the arranged view of the nearest stack that holds `a`; `under`, of the nearest column
+    /// (a vertical stack) when there is one. A session chat's box sits in a row with its photo button (attachRow): its
+    /// nudge put in that row went beside the box and squeezed it to a sliver (2026-12-04, flow chat-long-paste).
+    private func insert(_ v: NSView, after a: NSView, under: Bool = false) {
+        var column = false
+        if under {
+            var c: NSView = a
+            while let s = c.superview { if let st = s as? NSStackView, st.orientation == .vertical, st.arrangedSubviews.contains(c) { column = true; break }; c = s }
+        }
         var child: NSView = a
         while let s = child.superview {
-            if let st = s as? NSStackView, let i = st.arrangedSubviews.firstIndex(of: child) {
+            if let st = s as? NSStackView, !column || st.orientation == .vertical, let i = st.arrangedSubviews.firstIndex(of: child) {
                 st.insertArrangedSubview(v, at: i + 1)
                 placedNotices.append(v)
                 if st.orientation == .vertical { v.widthAnchor.constraint(equalTo: st.widthAnchor, constant: -(st.edgeInsets.left + st.edgeInsets.right)).isActive = true }

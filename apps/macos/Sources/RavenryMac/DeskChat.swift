@@ -323,14 +323,16 @@ final class DeskChat: NSObject {
     private func dropPending() {
         pending.removeAll { p in
             // Kept by the hub for its machine: the page's waiting words have it (or should, a few seconds on).
-            if marks[p.at]?.state == .waits { return waiting.contains { DeskChat.sameWords($0["text"] as? String ?? "") == DeskChat.sameWords(p.text) } || Date().timeIntervalSince(p.at) > 8 }
+            let mine = DeskChat.sameWords(p.text)
+            if marks[p.at]?.state == .waits { return waiting.contains { DeskChat.sameMessage(DeskChat.sameWords($0["text"] as? String ?? ""), mine) } || Date().timeIntervalSince(p.at) > 8 }
             // The transcript's own copy: the same words (DeskChat.sameWords: a command's "!" with one space after it,
             // its dashes and quotes plain), said since a minute before it was sent; or sent long ago (one not sent stays
             // until it is sent or dismissed).
             if Date().timeIntervalSince(p.at) > 600 && marks[p.at]?.state != .failed { return true }
-            return items.contains { ($0["kind"] as? String) == "you" && DeskChat.sameWords(($0["text"] as? String) ?? "") == DeskChat.sameWords(p.text)
+            return items.contains { ($0["kind"] as? String) == "you"
                 && (p.files.isEmpty || (($0["files"] as? [Any])?.count ?? 0) + (($0["images"] as? [Any])?.count ?? 0) >= p.files.count)
-                && (When.date($0["at"] as? String).map { $0.timeIntervalSince(p.at) > -60 } ?? false) }
+                && (When.date($0["at"] as? String).map { $0.timeIntervalSince(p.at) > -60 } ?? false)
+                && DeskChat.sameMessage(DeskChat.sameWords(($0["text"] as? String) ?? ""), mine) }
         }
     }
 
@@ -515,6 +517,16 @@ final class DeskChat: NSObject {
         if w.hasPrefix("!"), w.dropFirst().contains(where: { !$0.isWhitespace }) { return "shell" }
         if w.hasPrefix("/"), let c = w.dropFirst().first, !c.isWhitespace, c != "/" { return "slash" }
         return nil
+    }
+
+    /// Whether his message as sent and one of the chat's are the same (sameWords): a long one also when the chat's is
+    /// its start, as the hub gives his message's first 16 KB (chat.mjs YOU_MAX; app.js chatSameWords on the phone). A
+    /// long text pasted otherwise stayed a second bubble, Sending, under its own copy.
+    /// `x` and `y` as sameWords gives them (a long message's own once, not for each of the chat's).
+    static func sameMessage(_ x: String, _ y: String) -> Bool {
+        if x == y { return true }
+        let (s, l) = x.utf8.count < y.utf8.count ? (x, y) : (y, x)
+        return s.utf8.count >= 4000 && l.hasPrefix(s)
     }
 
     /// His words as sent and as the transcript keeps them, told the same: spaces and line breaks as one space, dashes and
@@ -743,7 +755,7 @@ final class DeskChat: NSObject {
     /// His words that wait for its machine: the hub's, then those it took a moment ago and the page has not yet.
     var waitingAll: [(text: String, at: String?, why: String?, files: [[String: Any]])] {
         let kept = waiting.map { (text: $0["text"] as? String ?? "", at: $0["at"] as? String, why: $0["why"] as? String, files: $0["files"] as? [[String: Any]] ?? []) }
-        let just = pending.filter { p in marks[p.at]?.state == .waits && !kept.contains { DeskChat.sameWords($0.text) == DeskChat.sameWords(p.text) } }
+        let just = pending.filter { p in marks[p.at]?.state == .waits && !kept.contains { DeskChat.sameMessage(DeskChat.sameWords($0.text), DeskChat.sameWords(p.text)) } }
             .map { (text: $0.text, at: Optional(ISO8601DateFormatter().string(from: $0.at)), why: Optional<String>.none, files: $0.files) }
         return kept + just
     }

@@ -24,7 +24,14 @@
 //     they are; cleared through the Desk's draft route, the send goes;
 //   - 2026-12-04's screen: `"[Pasted text #1 +25 lines]"` pasted from the
 //     Ravenry app's terminal view while it waits on background agents:
-//     refused, saying when it came and its first words; Clear it and send goes.
+//     refused, saying when it came and its first words; Clear it and send goes;
+//   - a long text pasted in the chat (2026-12-04, "Pasting a long text in Talk
+//     breaks the UI, also it couldnt send": the hub cut a message to a session
+//     at 8,000 characters and refused a request over 20 KB): 8,000, 30,000 and
+//     100,000 characters with paragraphs, blank lines and quotes reach the
+//     stand-in's prompt byte for byte, submitted once, kept in its transcript as
+//     Claude Code keeps a paste (pasted_content tags) and his message in its
+//     chat; past 200 KB refused in words, nothing typed.
 //
 // Usage: [RAVENRYD_BIN=../daemon/ravenryd] node tools/send-busy-test.mjs
 import { withStubMachine } from './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
@@ -112,8 +119,10 @@ const pane = (await dc.request('pane.new', {
 const SF = `ravenry:${pane}`;
 const events = () => { try { return fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 const transcript = () => fs.readFileSync(tA, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-const prompts = () => transcript().filter((r) => r.type === 'user' && typeof r.message?.content === 'string').map((r) => r.message.content);
-const queued = () => transcript().filter((r) => r.type === 'queue-operation' && r.operation === 'enqueue').map((r) => r.content);
+// A paste kept as Claude Code keeps it (the stand-in, as 2.1.336): its words back, its tabs as four spaces.
+const unwrap = (t) => String(t).replace(/\n{0,2}<pasted_content id="(\w+)">\n([\s\S]*?)\n<\/pasted_content id="\1">\n{0,2}/g, (m, id, w) => w).trim();
+const prompts = () => transcript().filter((r) => r.type === 'user' && typeof r.message?.content === 'string').map((r) => unwrap(r.message.content));
+const queued = () => transcript().filter((r) => r.type === 'queue-operation' && r.operation === 'enqueue').map((r) => unwrap(r.content));
 const screen = async () => ((await dc.request('pane.capture', { pane })).lines || []).map((l) => (typeof l === 'string' ? l : l.text || '')).join('\n');
 // The prompt box's line: the one after the last rule but one (the history above it shows "❯" lines too).
 const promptLine = async () => { const ls = (await screen()).split('\n'); const r = ls.map((l, i) => (/^─{8,}/.test(l) ? i : -1)).filter((i) => i >= 0); if (r.length < 2) return null; const t = ls[r[r.length - 2] + 1].replace(/^❯\s?/, '').trim(); return t === 'Press up to edit queued messages' ? '' : t; };
@@ -269,6 +278,40 @@ const cl2 = await post('/api/desk/draft', { projectId: 'kite', surfaceId: SF, ac
 r = await say(WHAT);
 check('Clear it and send: the paste taken out, the message read alone', cl2.status === 200 && r.status === 200 && !!(await until(async () => prompts().includes(WHAT), 8000)) && !prompts().some((x) => x.includes('Track 1: Collect')), { cl2, r, last: prompts().slice(-2) });
 ctl({ busy: false, status: '', footer: '' });
+
+// ------------------------------------------------------------ 2026-12-04: a long text pasted in the chat
+
+await sleep(800);
+// Paragraphs, blank lines, straight and curly quotes, a tab, accents and a four-byte character, as an email or a brief.
+const para = (i) => `Paragraph ${i}: "Quoted words," she said, 'and more', “curly” and ‘single’ … with\ta tab, café, ✓ and 🙂.\nA second line of ${i}, then a blank one.\n\n`;
+const longText = (n) => { let t = ''; for (let i = 0; t.length < n; i++) t += para(i); return t.slice(0, n - 9).trimEnd() + '\nEND-MARK'; };
+const chatYou = async () => { const r = await fetch(`${base}/api/desk/chat?key=${encodeURIComponent(`kite/${SF}`)}`, { headers: { 'X-Ravenry': '1' } }); const j = await r.json().catch(() => null); return ((j && j.items) || []).filter((x) => x.kind === 'you').map((x) => x.text); };
+for (const n of [8000, 30000, 100000]) {
+  const text = longText(n);
+  await until(async () => !/esc to interrupt/.test(await screen()), 5000);
+  const was = events().length;
+  r = await say(text);
+  check(`${n.toLocaleString('en')} characters (${Buffer.byteLength(text)} bytes): sent`, r.status === 200 && r.body?.delivered === 'now' && r.body?.sent === text, { status: r.status, error: r.body?.error, sent: r.body?.sent?.length });
+  const ev2 = events().slice(was);
+  const subs = ev2.filter((e) => e.event === 'submit');
+  check(`${n.toLocaleString('en')}: in the stand-in's prompt byte for byte, submitted once`, subs.length === 1 && subs[0].text === text && !ev2.some((e) => e.event === 'enter-lost' || e.event === 'queued'),
+    { submits: subs.length, len: subs[0]?.text.length, want: text.length, firstDiff: subs[0] ? [...subs[0].text].findIndex((c, i) => c !== [...text][i]) : null });
+  check(`${n.toLocaleString('en')}: its transcript has it once, as Claude Code keeps a paste`, (await until(async () => prompts().filter((x) => x === text.replace(/\t/g, '    ')).length === 1, 5000)) === true
+    && transcript().some((x) => x.type === 'user' && typeof x.message?.content === 'string' && x.message.content.startsWith('\n\n<pasted_content id=')), prompts().slice(-1).map((x) => x.length));
+  // As the chats match his bubble to it (DeskChat.sameWords, app.js chatSameWords): spaces as one, a long one by its start.
+  const same = (x) => String(x).replace(/\s+/g, ' ').trim();
+  const mine = await until(async () => (await chatYou()).find((x) => same(x).length >= 4000 && same(text).startsWith(same(x))), 5000);
+  check(`${n.toLocaleString('en')}: his message in its chat, his words (no tags)`, !!mine && !/pasted_content/.test(mine), (await chatYou()).slice(-2).map((x) => x.slice(0, 80)));
+  check(`${n.toLocaleString('en')}: its prompt empty after`, (await promptLine()) === '', await promptLine());
+  await sleep(600);
+}
+// Past what a session takes: refused in words, nothing typed.
+const huge = longText(300000);
+const before = events().length;
+r = await say(huge);
+check('past 200 KB: refused in words before anything is typed', r.status === 413 && /^That is longer than a session takes: 200 KB at most, and this is \d+ KB\.$/.test(r.body?.error || ''), { status: r.status, error: r.body?.error });
+await sleep(400);
+check('nothing typed, nothing submitted', events().length === before && (await promptLine()) === '', { ev: events().slice(before).map((e) => e.event), now: await promptLine() });
 
 if (fails) console.log(boardLog.split('\n').filter((l) => /send:|desk:/.test(l)).slice(-30).join('\n'));
 console.log(fails ? `${fails} failed` : 'all passed');

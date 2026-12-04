@@ -404,6 +404,53 @@ export async function chatChecks({ board, ctx, url, check, shot }) {
     check('think_unread_chat_bubble_goes_when_it_stops', !!ugone);
     await cx.close();
   }
+
+  // ---- A long text pasted (2026-12-04, "Pasting a long text in Talk breaks the UI, also it couldnt send": this page and
+  // the hub cut a message to a session at 8,000 characters): it goes whole, and his bubble stays one once the
+  // transcript has it in Claude Code's pasted_content tags (its words, never the tags). Past what a session takes
+  // (200 KB): said in red under the box, his words kept in it, nothing sent.
+  {
+    const { c: cx, p: px } = await open(412, 915);
+    const para = (i) => `Paragraph ${i}: "Quoted words," she said, 'and more', “curly” and ‘single’, café ✓ 🙂.\nA second line of ${i}.\n\n`;
+    const longText = (n) => { let t = ''; for (let i = 0; t.length < n; i++) t += para(i); return t.slice(0, n - 9).trimEnd() + '\nEND-MARK'; };
+    // Pasted as the phone's keyboard pastes: the box's words at once and its input event (Playwright's fill types a
+    // long text for seconds).
+    const paste = (text) => px.evaluate((t) => { const ta = document.querySelector('#dk-ch-foot textarea[name=say]'); ta.focus(); ta.value = t; ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })); }, text);
+    // The phone's box takes no new line (Enter sends): words pasted on several lines become one line, every word kept.
+    const oneLine = (t) => t.replace(/[ \t]*[\r\n]+[ \t]*/g, ' ');
+    const LONG = longText(30000);
+    const was = typed().length;
+    await px.tap('#dk-ch-foot textarea');
+    await paste(LONG);
+    await px.keyboard.press('Enter');
+    const got = await until(() => (typed().length > was ? typed().slice(was) : null), 15000);
+    check('long_paste_reaches_the_session_whole', !!got && got.length === 1 && got[0] === oneLine(LONG), JSON.stringify({ sent: got && got.length, length: got && got[0] && got[0].length, want: oneLine(LONG).length }));
+    turn.start(`\n\n<pasted_content id="5e1f">\n${oneLine(LONG)}\n</pasted_content id="5e1f">\n`);
+    turn.reply('I read the whole brief.');
+    const one = await until(() => px.evaluate(() => {
+      const tx = document.getElementById('dk-ch').innerText;
+      if (!/I read the whole brief/.test(tx)) return null;
+      return { mine: [...document.querySelectorAll('#dk-ch .ch-me')].filter((e) => e.textContent.includes('Paragraph 0:')).length, tags: /pasted_content/.test(tx) };
+    }), 15000, 250);
+    // The bubble drawn at Send goes once the hub's copy (its first 16 KB) is there.
+    await sleep(1500);
+    const after = await px.evaluate(() => [...document.querySelectorAll('#dk-ch .ch-me')].filter((e) => e.textContent.includes('Paragraph 0:')).length);
+    check('long_paste_one_bubble_his_words', !!one && !one.tags && after === 1, JSON.stringify({ one, after }));
+    await shot(px, 'long-paste-412-dark-sent');
+    const HUGE = longText(300000);
+    const was2 = typed().length;
+    await paste(HUGE);
+    await px.keyboard.press('Enter');
+    const said = T('desk.tooLongToSend', { size: Math.ceil(Buffer.byteLength(oneLine(HUGE)) / 1024), max: 200 });
+    const under = await until(() => px.evaluate(() => { const u = document.querySelector('#dk-ch-foot .nt-under.bad, .nt-under.bad'); return u ? u.textContent : null; }), 3000, 100);
+    await sleep(800);
+    const kept = await px.evaluate(() => document.querySelector('#dk-ch-foot textarea[name=say]').value.length);
+    check('too_long_said_under_the_box', under === said, JSON.stringify({ under, said }));
+    check('too_long_kept_in_the_box_nothing_sent', kept === oneLine(HUGE).length && typed().length === was2, JSON.stringify({ kept, want: oneLine(HUGE).length, sent: typed().length - was2 }));
+    await shot(px, 'long-paste-412-dark-too-long');
+    await paste('');
+    await cx.close();
+  }
 }
 
 // A screenshot of the reel's title on the phone: an orange sky, a title running off its right edge, the sea.

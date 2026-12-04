@@ -87,6 +87,25 @@ const kinds = (items) => items.map((x) => x.kind).join(',');
   check('every item has its time', !!p && p.items.every((x) => !Number.isNaN(Date.parse(x.at))));
 }
 
+// ------------------------------------------------------------ a long text pasted (2026-12-04)
+// Claude Code (2.1.336) keeps a paste it showed as "[Pasted text #1 +N lines]" in pasted_content tags, a blank line on
+// each side: a message that starts with one was taken for one of its own tagged records and never shown.
+{
+  const r = mk(SID(40));
+  const brief = 'Hackathon brief\n\n"Track 1: Collect", the first track.\n    Indented line.\n\nThe end.';
+  const tag = (t) => `\n\n<pasted_content id="63c5">\n${t}\n</pasted_content id="63c5">\n`;
+  const f = write(40, [
+    r.you(tag(brief)), r.said('Read it.'), r.end(),
+    r.you(`Intro:${tag('first paste\nline two').replace(/\n$/, '\n\n')}end${tag('second paste\nline two')}`), r.said('Both.'), r.end(),
+    r.you(`"${tag('quoted paste\nline two').replace(/\n$/, '\n\n')}"`), r.said('Quoted.'), r.end(),
+  ]);
+  const p = chat.chatPage(f, { running: false });
+  const you = p ? p.items.filter((x) => x.kind === 'you').map((x) => x.text) : [];
+  check('a message that is a paste: his message, its words without the tags', you[0] === 'Hackathon brief\n\n"Track 1: Collect", the first track.\nIndented line.\n\nThe end.' && kinds(p.items) === 'you,reply,you,reply,you,reply', JSON.stringify(you));
+  check('words typed around two pastes: as typed and pasted, in order', you[1] === 'Intro:first paste\nline twoendsecond paste\nline two', JSON.stringify(you[1]));
+  check('a paste between quotes: the quotes kept around its words', you[2] === '"quoted paste\nline two"', JSON.stringify(you[2]));
+}
+
 // ------------------------------------------------------------ screenshots
 let picFile, picRefs;
 {

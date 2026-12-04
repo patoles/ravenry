@@ -94,6 +94,21 @@ extension DeskView {
         streamStop(x, work: work, text: words.isEmpty ? nil : words, picks: picks)
     }
 
+    /// What one message to a session may be: the hub's SAY_MAX (server/index.mjs deskWrite), 200 KB of its words in
+    /// UTF-8. Below it a long text pasted goes whole (2026-12-04: the hub cut it at 8,000 characters, and this Mac did
+    /// too).
+    static let sayMax = 200 * 1024
+
+    /// Words past what a session takes: said in red under their box before anything is sent or drawn, the words kept in
+    /// the box (true); else false.
+    func sayTooLong(_ key: String, _ text: String) -> Bool {
+        let n = text.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count
+        guard n > DeskView.sayMax else { return false }
+        log.append("too long to send \(key): \(n) bytes")
+        nudge(key, t("desk.tooLongToSend", ["size": "\((n + 1023) / 1024)", "max": "\(DeskView.sayMax / 1024)"]))
+        return true
+    }
+
     /// The chat's box holding `words` (its draft and its field, the field keeping the keyboard).
     private func setBox(_ key: String, _ words: String) {
         // Set in the field itself below: never its part drawn again for it.

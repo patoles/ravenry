@@ -2342,6 +2342,7 @@
   "desk.sayItInWords": "Say it in words, then Return",
   "desk.sayToSession": "Say it to the session, then Return",
   "desk.typeFirst": "Type something first",
+  "desk.tooLongToSend": "Not sent: this is {size} KB, and a session takes {max} KB at most. Your words are still in the box.",
   "desk.sentTo": "Sent to {title}",
   "desk.yourDraft": "Your draft:",
   "desk.draftSend": "Send",

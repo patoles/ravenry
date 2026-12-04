@@ -3699,6 +3699,17 @@ function deskAct(a) {
   }
 }
 
+// What one message to a session may be: the hub's SAY_MAX (server/index.mjs deskWrite), 200 KB of its words in UTF-8.
+// Below it a long text pasted goes whole (2026-12-04: the hub cut it at 8,000 characters, and so did this page).
+const SAY_MAX = 200 * 1024;
+// Words past it: said in red under the box before anything is sent or drawn, the words kept in the box (true).
+function sayTooLong(text) {
+  const n = new TextEncoder().encode(String(text || '').trim()).length;
+  if (n <= SAY_MAX) return false;
+  nudge(S('desk.tooLongToSend', { size: Math.ceil(n / 1024), max: SAY_MAX / 1024 }));
+  return true;
+}
+
 // A field's words: a checkpoint's text answer, a gate's, a reply to a session (its card or its chat).
 function deskSay(f) {
   // A proof's note: Enter keeps it; it goes with Proven by me or Not right.
@@ -3711,6 +3722,7 @@ function deskSay(f) {
   // A shell opened from a session's files: the line typed there, then Enter (POST /api/desk/shell).
   if (act === 'shell') { if (text) deskShellLine(text, input); return; }
   if (act !== 'chat' && !text) { nudge(S('pdesk.sayItInWords')); return; }
+  if (act === 'reply' && sayTooLong(text)) return;
   if (act === 'chat') { if (text || (dk.chat && (dk.chat.picks || []).length)) deskChatSend(text); else nudge(S('pdesk.sayItInWords')); return; }
   // A failure's call: Enter sends it back again with the note.
   if (act === 'back-send') { if (input) input.blur(); deskBack(key, 'send'); return; }
@@ -3723,7 +3735,7 @@ function deskSay(f) {
   else if (act === 'perm-refuse') deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, decline: true, reason: text.slice(0, 2000) }, S('pdesk.sentRefusedWhy', { why: text.length > 80 ? text.slice(0, 80) + '...' : text }));
   else if (act === 'perm-edit') deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, approve: true, command: text.slice(0, 8000) }, S('pdesk.sentAllowedEdited')).then((ok) => { if (ok) { dk.editing.delete(key); delete dk.drafts[`edit:${key}`]; } });
   else if (act === 'gate-text') deskSend(key, '/api/works/answer', { id: c.work.id, text }, what);
-  else if (act === 'reply') deskSend(key, '/api/desk/reply', { projectId: c.row.project, surfaceId: c.row.surfaceId, text: text.slice(0, 8000) }, what);
+  else if (act === 'reply') deskSend(key, '/api/desk/reply', { projectId: c.row.project, surfaceId: c.row.surfaceId, text }, what);
 }
 
 // Whether a piece of work's worker is mid-turn on cards (its stream says so).
@@ -3969,8 +3981,8 @@ function closeDeskChat() {
 // His words as sent and as the transcript keeps them, told the same (2026-12-01, firefret: a "! command" sent from
 // the phone stayed on its way for good under the replies written after it): spaces and line breaks as one space (a
 // paste's breaks, a queued message's), dashes and quotes plain (a command is typed plain, claude.mjs plainCommand),
-// "!" with one space after it; a long message the same when one is cut where the other goes on (the hub types 8000
-// characters, a page keeps 16 KB).
+// "!" with one space after it; a long message the same when one is cut where the other goes on (the chat gives the
+// first 16 KB of his message, chat.mjs YOU_MAX).
 const chatWords = (s) => String(s || '').replace(/\u2014/g, '--').replace(/\u2013/g, '-').replace(/[\u201C\u201D\u201E\u00AB\u00BB]/g, '"').replace(/[\u2018\u2019\u201A]/g, "'").replace(/\s+/g, ' ').trim().replace(/^!\s*/, '! ');
 function chatSameWords(a, b) {
   const x = chatWords(a), y = chatWords(b);
@@ -4391,6 +4403,8 @@ async function deskChatSend(text) {
   if (!c) return;
   const picks = c.picks || [];
   if (!text && !picks.length) return;
+  // Whole, however long; past what a session takes, said under the box with the words kept in it.
+  if (sayTooLong(text)) return;
   // The same words sent again after they were not sent (nothing added): that bubble again, at its place in time,
   // never a second copy under the later replies.
   const was = !picks.length && (c.pending || []).find((x) => x.state === 'failed' && x.text === text && !(x.files || []).length);
@@ -4435,7 +4449,7 @@ async function chatPost(c, mine) {
     const paths = picks.map((p) => p.path).filter(Boolean);
     if (paths.length < picks.length) mine.files = mine.files.filter((f, i) => picks[i].path);
     if (!mine.text && !paths.length) throw new Error(S('pdesk.sayItInWords'));
-    const r = await post('/api/desk/reply', { projectId: c.pid, surfaceId: c.sf, text: mine.text.slice(0, 8000), ...(paths.length ? { paths } : {}) });
+    const r = await post('/api/desk/reply', { projectId: c.pid, surfaceId: c.sf, text: mine.text, ...(paths.length ? { paths } : {}) });
     // Its machine away: the hub keeps his words and sends them once it is back (they show under the chat's end).
     mine.state = r && r.queued ? 'waits' : 'typed';
     if (r && r.queued && c.wait === wait) c.wait = null;
@@ -4503,6 +4517,7 @@ async function deskChatStop(withWords) {
   const picks = withWords ? c.picks || [] : [];
   const say = toaster();
   if (withWords && !text && !picks.length) { say.nudge(S('desk.stopAndSayEmpty')); return; }
+  if (withWords && sayTooLong(text)) return;
   dk.busy.add('chat-stop');
   renderChatCompose(c);
   const mine = text || picks.length ? { text, at: Date.now(), files: picks.map((p) => ({ name: p.name, size: p.size, type: p.type, src: p.url })) } : null;
@@ -4511,7 +4526,7 @@ async function deskChatStop(withWords) {
     await Promise.all(picks.map((p) => p.saved));
     const paths = picks.map((p) => p.path).filter(Boolean);
     if (mine && paths.length < picks.length) mine.files = mine.files.filter((f, i) => picks[i].path);
-    await post('/api/workers/stop', { work: steer.work, ...(text ? { text: text.slice(0, 8000) } : {}), ...(paths.length ? { paths } : {}) });
+    await post('/api/workers/stop', { work: steer.work, ...(text ? { text } : {}), ...(paths.length ? { paths } : {}) });
     say(text ? S('desk.stoppedSaidToast', { title: c.title, words: text.length > 60 ? text.slice(0, 60) + '...' : text }) : S('desk.stoppedToast', { title: c.title }));
   } catch (e) {
     say.error(e.message);

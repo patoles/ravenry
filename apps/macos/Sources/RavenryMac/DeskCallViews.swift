@@ -421,11 +421,14 @@ final class DeskSayField: DeskField {
         setContentCompressionResistancePriority(.required, for: .vertical)
     }
     required init?(coder: NSCoder) { fatalError() }
-    /// The lines its words take at its width.
+    /// The lines its words take at its width, up to a few past its most (4): a long text is measured on its first words
+    /// only, enough to fill more than its most lines at any width, as Talk's box is (DeskWrapField). Measured whole, a
+    /// text of 300,000 characters pasted held the app for more than 25 s (2026-12-04, flow chat-long-paste).
     var lines: Int {
         let w = bounds.width > 20 ? bounds.width - 4 : 400
-        let s = currentEditor()?.string ?? stringValue
-        guard !s.isEmpty else { return 1 }
+        let all = currentEditor()?.string ?? stringValue
+        guard !all.isEmpty else { return 1 }
+        let s = all.utf16.count > 5 * 600 ? String(all.prefix(5 * 600)) : all
         let h = (s as NSString).boundingRect(with: NSSize(width: w, height: 100000), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: DeskSayField.font]).height
         return max(1, Int((h / DeskSayField.lineH).rounded()))
     }
@@ -454,9 +457,10 @@ final class DeskSayField: DeskField {
         }
         // Laid out again only when its height changes (a line more or less), never for each key: a key otherwise laid
         // the whole window out again (the release gate's 27 to 35 ms keys).
-        let h = min(4, lines)
+        let all = lines
+        let h = min(4, all)
         if h != shownLines { shownLines = h; invalidateIntrinsicContentSize() }
-        if lines > 4 { followCaret = true; BoxScroll.caretInSight(self) }
+        if all > 4 { followCaret = true; BoxScroll.caretInSight(self) }
         super.controlTextDidChange(n)
     }
     override func scrollWheel(with e: NSEvent) { followCaret = false; if !BoxScroll.wheel(self, e) { super.scrollWheel(with: e) } }

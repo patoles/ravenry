@@ -5660,7 +5660,8 @@ async function planWrite(req, res, p) {
 //     the inbox route saved, typed after the words as Send types them)
 async function workersWrite(req, res, p) {
   let body;
-  try { body = await jsonBody(req, 1e5); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  // Stop and say this carries a message as the chat's Return does (SAY_MAX).
+  try { body = JSON.parse((await readBody(req, p === '/api/workers/stop' ? SAY_BODY : 1e5, p === '/api/workers/stop' ? sayTooLong(Number(req.headers['content-length']) || 0) : undefined)).toString('utf8') || '{}'); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
   const b = body && typeof body === 'object' ? body : {};
   const act = p === '/api/workers/takeover' ? 'takeover' : p === '/api/workers/handback' ? 'handback' : p === '/api/workers/stop' ? 'stop' : null;
   try {
@@ -5672,7 +5673,10 @@ async function workersWrite(req, res, p) {
       // What was added to the box goes with the words, as Return sends it (inboxPaths, withPaths).
       const files = b.paths == null ? { ok: true, paths: [] } : rec.project && findProject(rec.project) ? inboxPaths(rec.project, b.paths) : { ok: false, error: 'A file is not one this chat saved. Add it again.' };
       if (!files.ok) return sendJson(res, 400, { error: files.error });
-      const text = withPaths(typeof b.text === 'string' ? b.text.trim().slice(0, 8000) : '', files.paths) || null;
+      const words = typeof b.text === 'string' ? b.text.trim() : '';
+      // Whole, or refused in words before the turn is stopped: never cut.
+      if (Buffer.byteLength(words) > SAY_MAX) return sendJson(res, 413, { error: sayTooLong(Buffer.byteLength(words)) });
+      const text = withPaths(words, files.paths) || null;
       const by = req.mcPhone ? 'phone' : 'desk';
       const r = await workers.stop(rec, { text, by });
       console.log(`workers: "${rec.title}": ${text ? 'Stop and say this' : 'Stop'} (${by})${r.ok ? '' : `, refused: ${r.error}`}`);
@@ -6485,9 +6489,21 @@ function worksProofRead(req, res, p, url) {
 //   POST /api/desk/draft-checks  { projectId, surfaceId } or { ..., act: 'stop' }: Give it a done-when
 //     asks the session for its own checks (server/checkdrafts.mjs ASK_LINE typed into it, as a reply
 //     is); 'stop' stops asking (nothing is typed).
+//
+// What one message to a session may be (SAY_MAX): a long text pasted goes whole (2026-12-04: the hub cut what it typed
+// at 8,000 characters and refused a request over 20 KB, so a pasted brief went cut or not at all). Claude Code 2.1.336
+// takes a bracketed paste typed by ravenryd as "[Pasted text #1 +N lines]" and sends it on one Enter, measured from
+// 8,000 to 1,000,000 characters (its tabs become four spaces). Whole every time up to 209 KB (13 runs); from 261 KB on,
+// a run now and then had one character broken in two (1 of 3 at 261 KB, 1 of 5 at 313 KB, 1 of 1 at 1 MB): Claude
+// Code's reading of a long paste, not the hub's typing. So 200 KB (about 50,000 tokens). Past it the send is refused
+// in words before anything is typed; the Mac and the phone say so under the box first.
+const SAY_MAX = 200 * 1024;
+const sayTooLong = (n) => `That is longer than a session takes: ${SAY_MAX / 1024} KB at most${n ? `, and this is ${Math.ceil(n / 1024)} KB` : ''}.`;
+// A request with such a message, its JSON escapes and its files' paths.
+const SAY_BODY = 2 * SAY_MAX + 64 * 1024;
 async function deskWrite(req, res, p) {
   let body;
-  try { body = await jsonBody(req, 2e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  try { body = JSON.parse((await readBody(req, p === '/api/desk/reply' ? SAY_BODY : 2e4, p === '/api/desk/reply' ? sayTooLong(Number(req.headers['content-length']) || 0) : undefined)).toString('utf8') || '{}'); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
   const by = req.mcPhone ? 'phone' : 'desk';
   const snapP = snapshot.projects.find((x) => x.id === body.projectId);
   const s = snapP && snapP.sessions.find((x) => x.surfaceId === body.surfaceId);
@@ -6498,7 +6514,9 @@ async function deskWrite(req, res, p) {
   if (p === '/api/desk/reply') {
     const choice = body.choice == null ? null : Number(body.choice);
     if (choice != null && !(Number.isInteger(choice) && choice > 0 && choice < 100)) return sendJson(res, 400, { error: 'Pick one of its options.' });
-    const text = choice == null ? String(body.text == null ? '' : body.text).trim().slice(0, 8000) : null;
+    const text = choice == null ? String(body.text == null ? '' : body.text).trim() : null;
+    // Whole, or refused in words before anything is typed: never cut.
+    if (text && Buffer.byteLength(text) > SAY_MAX) return sendJson(res, 413, { error: sayTooLong(Buffer.byteLength(text)) });
     // Files the person added in the chat: only ones the inbox route saved in this project's .inbox, typed after the words.
     const paths = choice == null ? inboxPaths(snapP.id, body.paths) : { ok: true, paths: [] };
     if (!paths.ok) return sendJson(res, 400, { error: paths.error });
@@ -7620,6 +7638,9 @@ async function handleRequest(req, res) {
       }
       if (p === '/api/send') {
         const body = JSON.parse((await readBody(req, 1e6)).toString('utf8') || '{}');
+        // As much as a session takes from a chat (SAY_MAX), refused in words before anything is typed.
+        const said = typeof body.text === 'string' ? Buffer.byteLength(body.text.trim()) : 0;
+        if (said > SAY_MAX) return sendJson(res, 413, { error: sayTooLong(said) });
         // The person's own words: from the composer, or the phone.
         const r = await sendMessage({ ...body, by: req.mcPhone ? 'phone' : 'composer' });
         return sendJson(res, r.ok ? 200 : r.status || 500, r.ok ? r : { error: r.error });

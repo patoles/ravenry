@@ -374,7 +374,10 @@ export function deskReact(hub) {
       const rec = (type, extra) => JSON.stringify({ type, cwd, sessionId: p.sid, timestamp: at(), ...extra }) + '\n';
       // A "! command" (Claude Code's bash mode) or a slash command: written as Claude Code writes them, no turn.
       if (deskCommand(tr, rec, text)) continue;
-      fs.appendFileSync(tr, rec('user', { message: { role: 'user', content: text } }));
+      // A paste Claude Code shows as "[Pasted text #1 +N lines]" (more than two lines, or over 800 characters): kept in
+      // its transcript in its pasted_content tags, its tabs as four spaces, as 2.1.336 keeps it (server/pasted.mjs).
+      const kept = text.split('\n').length > 2 || text.length > 800 ? `\n\n<pasted_content id="5e1f">\n${text.replace(/\t/g, '    ')}\n</pasted_content id="5e1f">\n` : text;
+      fs.appendFileSync(tr, rec('user', { message: { role: 'user', content: kept } }));
       fs.appendFileSync(ev, line('UserPromptSubmit'));
       setTimeout(() => {
         fs.appendFileSync(tr, rec('assistant', { message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: said }], usage: { input_tokens: 8, cache_creation_input_tokens: 3000, cache_read_input_tokens: p.ctx, output_tokens: 60 } } }) + rec('system', { subtype: 'turn_duration' }));

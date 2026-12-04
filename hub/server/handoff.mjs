@@ -18,6 +18,7 @@ import crypto from 'node:crypto';
 import { RAVENRY_HOME, REGISTRY_PATH, DEFAULT_SETTINGS } from './registry.mjs';
 import { sessionFolderNow as sessionFolder, ownerOf, isBroadFolder } from './folders.mjs';
 import { isCompactSummary } from './compaction.mjs';
+import { unwrapPastes } from './pasted.mjs';
 
 export const HANDOFF_DIR = path.join(RAVENRY_HOME, 'handoffs');
 // Starts every reason the hook gives Claude, so the board can tell the
@@ -294,8 +295,7 @@ export function firstPrompt(transcriptPath) {
       let rec;
       try { rec = JSON.parse(line); } catch { continue; }
       if (rec.type !== 'user' || rec.isMeta || rec.isSidechain || !rec.message || isCompactSummary(rec)) continue;
-      const c = rec.message.content;
-      const t = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x) => x && x.type === 'text').map((x) => x.text).join('\n') : '';
+      const t = promptText(rec.message.content).trim();
       if (t && !t.startsWith('<')) return t;
     }
     return null;
@@ -388,10 +388,11 @@ export function deferralHold(marker, { nowMs = Date.now(), promptAt = null, over
   return `deferred at ${hhmm(at)}; asks again after your next message or at ${hhmm(at + DEFER_COOLDOWN_MS)}`;
 }
 
+// A paste kept in Claude Code's pasted_content tags is the person's words (server/pasted.mjs).
 function promptText(content) {
-  if (typeof content === 'string') return content;
+  if (typeof content === 'string') return unwrapPastes(content);
   if (!Array.isArray(content)) return '';
-  return content.filter((c) => c && c.type === 'text' && c.text).map((c) => c.text).join('\n');
+  return content.filter((c) => c && c.type === 'text' && c.text).map((c) => unwrapPastes(c.text)).join('\n');
 }
 
 // A prompt the user typed, in a Claude Code transcript: a user record that

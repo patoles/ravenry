@@ -604,9 +604,11 @@ extension DeskView {
     /// added go back in the box.
     func sayTo(_ x: HubDeskSession, key: String, _ said: String) {
         let k = x.key
-        let text = String(said.trimmingCharacters(in: .whitespacesAndNewlines).prefix(8000))
+        // Whole, however long; past what a session takes, said under the box with the words kept in it (sayTooLong).
+        let text = said.trimmingCharacters(in: .whitespacesAndNewlines)
         let picks = DeskAttach.picks[k] ?? []
         guard !text.isEmpty || !picks.isEmpty else { return }
+        if sayTooLong(key, text) { return }
         if picks.contains(where: { $0.saving }) {
             DeskAttach.waiting[k] = { [weak self] in self?.sayTo(x, key: key, said) }
             log.append("attach send waits \(k)")

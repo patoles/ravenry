@@ -17,6 +17,10 @@
 //     dim but for the cursor on its first letter.
 // Left and Right move its cursor; what is typed or pasted goes in there
 // (`""`, Left, a paste: `"[Pasted text #1 +25 lines]"`, 2026-12-04).
+// A paste shown as "[Pasted text #N ...]" is kept in its transcript as 2.1.336 keeps it: "\n\n<pasted_content
+// id=\"…\">\n<the paste, its tabs as four spaces>\n</pasted_content id=\"…\">\n\n" between the words typed around it
+// (server/pasted.mjs); its log's `submit` has the words as they came into its prompt. Its input is read as UTF-8
+// across reads (a character split between two reads of a long paste stays whole), as Claude Code reads it.
 // And the loss measured on 2026-12-02 (a busy session that kept a pasted
 // message in its prompt, its Enter gone): with `loseEnterMs` in the control
 // file, an Enter that comes that soon after a paste does nothing; with
@@ -27,6 +31,7 @@
 // FAKE_QUEUE_TRANSCRIPT, FAKE_QUEUE_SESSION, FAKE_QUEUE_CWD.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { StringDecoder } from 'node:string_decoder';
 
 const CTL = process.env.FAKE_QUEUE_CTL || '';
 const LOG = process.env.FAKE_QUEUE_LOG || '';
@@ -50,6 +55,9 @@ const log = (o) => { if (LOG) fs.appendFileSync(LOG, JSON.stringify({ at: new Da
 const rec = (o) => { if (TRANSCRIPT) fs.appendFileSync(TRANSCRIPT, JSON.stringify({ sessionId: SID, cwd: CWD, timestamp: new Date().toISOString(), uuid: crypto.randomUUID(), ...o }) + '\n'); };
 const working = () => !!ctl.busy || Date.now() < turnUntil;
 const words = () => parts.map((p) => (typeof p === 'string' ? p : p.text)).join('');
+// What its transcript keeps: a paste shown as a reference in Claude Code's pasted_content tags.
+const PASTE_ID = crypto.randomBytes(2).toString('hex');
+const recorded = () => parts.map((p) => (typeof p === 'string' ? p : `\n\n<pasted_content id="${PASTE_ID}">\n${p.text.replace(/\t/g, '    ')}\n</pasted_content id="${PASTE_ID}">\n\n`)).join('');
 const shown = () => parts.map((p) => (typeof p === 'string' ? p : p.ref)).join('');
 
 function draw() {
@@ -68,8 +76,8 @@ function draw() {
   process.stdout.write(out);
 }
 
-function prompt(text) {
-  rec({ type: 'user', message: { role: 'user', content: text } });
+function prompt(kept, text) {
+  rec({ type: 'user', message: { role: 'user', content: kept } });
   said.push(`❯ ${text.split('\n')[0].slice(0, 80)}`);
   turnUntil = Date.now() + 400;
   setTimeout(() => {
@@ -84,16 +92,19 @@ function enter() {
   const text = words().trim();
   if (ctl.loseAll || (ctl.loseEnterMs && Date.now() - pasteEndAt < ctl.loseEnterMs)) { log({ event: 'enter-lost', text }); return; }
   if (!text) return;
+  // As Claude Code keeps it: its words trimmed, but a paste's blank line before its tags kept, one line break after.
+  const r = recorded();
+  const kept = (r.startsWith('\n\n<pasted_content') ? r : r.trimStart()).trimEnd() + (/<\/pasted_content id="\w+">$/.test(r.trimEnd()) ? '\n' : '');
   parts = [];
   cur = 0;
   pastes = 0;
   if (working()) {
-    queue.push(text);
-    rec({ type: 'queue-operation', operation: 'enqueue', content: text });
+    queue.push({ kept, text });
+    rec({ type: 'queue-operation', operation: 'enqueue', content: kept });
     log({ event: 'queued', text });
   } else {
     log({ event: 'submit', text });
-    prompt(text);
+    prompt(kept, text);
   }
 }
 
@@ -104,10 +115,10 @@ setInterval(() => {
   const was = working();
   ctl = next;
   if (!working() && queue.length) {
-    const text = queue.shift();
+    const { kept, text } = queue.shift();
     rec({ type: 'queue-operation', operation: 'dequeue' });
     log({ event: 'read', text });
-    prompt(text);
+    prompt(kept, text);
   }
   if (was !== working() || queue.length) draw();
 }, 100);
@@ -116,15 +127,17 @@ let pasting = null;
 process.stdin.setRawMode?.(true);
 // Bracketed paste on, as Claude Code asks for it: a paste arrives between \x1b[200~ and \x1b[201~.
 process.stdout.write('\x1b[?2004h');
+const utf8 = new StringDecoder('utf8');
 process.stdin.on('data', (buf) => {
-  let s = buf.toString('utf8');
+  let s = utf8.write(buf);
   while (s.length) {
     if (pasting != null) {
-      const end = s.indexOf('\x1b[201~');
-      if (end < 0) { pasting += s; s = ''; break; }
-      pasting += s.slice(0, end);
-      s = s.slice(end + 6);
-      const text = pasting.replace(/\r\n?/g, '\n');
+      // Its end mark may come split between two reads of a long paste: looked for in what came so far.
+      pasting += s;
+      const end = pasting.indexOf('\x1b[201~');
+      if (end < 0) { s = ''; break; }
+      s = pasting.slice(end + 6);
+      const text = pasting.slice(0, end).replace(/\r\n?/g, '\n');
       pasting = null;
       const n = text.split('\n').length;
       if (n > 2 || text.length > 800) put({ ref: `[Pasted text #${++pastes}${n > 1 ? ` +${n} lines` : ''}]`, text });

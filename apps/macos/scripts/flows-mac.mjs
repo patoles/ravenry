@@ -2051,3 +2051,65 @@ flow('talk-long-paste', '2026-12-04 ("Pasting a long text in Talk breaks the UI,
       await c.key('a', ['cmd']); await c.key('Backspace');
     }
   }, { limit: 300000 });
+
+// ============ a long text pasted in a session's chat (appended with the fix; Attach.swift sayTo, DeskChat.swift
+// sameMessage, server/index.mjs SAY_MAX, server/pasted.mjs)
+flow('chat-long-paste', '2026-12-04 ("Pasting a long text in Talk breaks the UI, also it couldnt send"; the hub and this Mac cut a message to a session at 8,000 characters)',
+  'a long text (30,000 and 100,000 characters: paragraphs, blank lines, quotes, an email) pasted with Cmd+V in a session\'s chat box: Return sends it whole (the session has it byte for byte, once), his bubble drawn and one only once its transcript has it as Claude Code keeps a paste, the box empty and still his; a text past what a session takes (200 KB) stays in the box and says why under it, nothing sent',
+  async (c) => {
+    const fake = c.B.hub.fake;
+    need(fake, 'no fake terminal state to read what the session got (attached?)');
+    // What reel-maker's session took from its prompt, each line as Enter sent it (the fake terminal's "sent").
+    const sentTo = () => { const f = JSON.parse(fs.readFileSync(fake, 'utf8')); const sf = (f.workspaces || []).find((w) => w.title === 'reel-maker')?.surfaces?.[0]?.id; return (sf && f.prompts && f.prompts[sf] && f.prompts[sf].sent) || []; };
+    await chatBox(c, 'reel-maker');
+    for (const n of [30000, 100000]) {
+      // Each one its own first words (the tree gives a bubble's first 6,000 characters).
+      const head = `Brief ${n}: `;
+      const text = head + longText(n - head.length);
+      const pb = await c.call({ op: 'pasteboard', text });
+      if (!pb.ok || !pb.own) throw new CheckError(`the text could not be put on the check's pasteboard: ${JSON.stringify(pb)}`);
+      await c.key('v', ['cmd']);
+      await c.pump(600);
+      const f = await c.focus();
+      c.ok(`pasted_whole_${n}`, f.field === 'DeskSayField' && f.words === text, { field: f.field, length: (f.words || '').length });
+      const before = sentTo().length;
+      await c.key('Return', [], null);
+      let got = null;
+      for (let i = 0; i < 80 && !got; i++) { const s = sentTo(); if (s.length > before) got = s.slice(before); else await c.pump(150); }
+      c.ok(`the_session_has_it_byte_for_byte_${n}`, !!got && got.length === 1 && got[0] === text, got ? { lines: got.length, length: got[0].length, want: text.length } : 'nothing reached it');
+      // Its transcript has it (the fixture plays Claude Code: a paste in its pasted_content tags) and its turn ends: the
+      // bubble drawn at Return gives way to the chat's copy, his words; one bubble starts with them.
+      await c.pump(3500);
+      const t = await c.tree(true);
+      // The tree gives a view's first 6,000 characters (FlowDriver.m wordsOf): every bubble of his starts alike.
+      const bubbles = t.nodes.filter((x) => x.h > 0 && !x.edit && x.t === text.slice(0, 6000));
+      c.ok(`his_bubble_once_${n}`, bubbles.length === 1, bubbles.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.w), Math.round(b.h)]));
+      c.ok(`no_tags_in_the_chat_${n}`, !t.nodes.some((x) => /pasted_content/.test(x.t || '')));
+      const f3 = await c.focus();
+      c.ok(`box_empty_after_${n}`, f3.words === '' && f3.field === 'DeskSayField', { length: (f3.words || '').length, field: f3.field });
+      if (n === 30000) await c.shot('chat-long-paste-sent');
+    }
+    // Past what a session takes: kept in the box, why said in words under it, nothing sent.
+    {
+      const text = longText(300000);
+      await c.call({ op: 'pasteboard', text });
+      await c.key('v', ['cmd']);
+      await c.pump(600);
+      const before = sentTo().length;
+      await c.key('Return', [], null);
+      let why = null;
+      for (let i = 0; i < 30 && !why; i++) {
+        const tt = await c.tree();
+        const box = tt.nodes.find((n) => n.s && n.c === 'DeskSayField' && n.vx > 700 && n.edit);
+        why = box && tt.nodes.find((x) => x.s && /^Not sent: this is \d+ KB, and a session takes 200 KB at most\. Your words are still in the box\.$/.test(x.t || '') && x.vy >= box.vy + box.vh - 2 && x.vy < box.vy + box.vh + 90);
+        if (!why) await c.pump(150);
+      }
+      await c.pump(1000);
+      const f = await c.focus();
+      await c.shot('chat-long-paste-too-long');
+      c.ok('too_long_says_why_under_the_box', !!why, why ? why.t : 'nothing under the box says it');
+      c.ok('too_long_kept_in_the_box', f.field === 'DeskSayField' && (f.words || '').length === text.length, (f.words || '').length);
+      c.ok('too_long_not_sent', sentTo().length === before, sentTo().length - before);
+      await c.key('a', ['cmd']); await c.key('Backspace');
+    }
+  }, { limit: 300000 });
