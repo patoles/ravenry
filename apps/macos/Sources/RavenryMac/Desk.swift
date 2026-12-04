@@ -616,7 +616,7 @@ final class DeskPress: Box {
     }
     override func mouseDown(with e: NSEvent) {}
     override func mouseUp(with e: NSEvent) {
-        if bounds.contains(convert(e.locationInWindow, from: nil)) { onPress?() }
+        if bounds.contains(convert(e.locationInWindow, from: nil)) { PerfTrace.press(key.isEmpty ? accessibilityLabel() ?? "row" : key, in: window) { onPress?() } }
     }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
     /// A press between its words (the room between a line's project and its title, a stack's spacing, a spring that
@@ -974,7 +974,11 @@ final class DeskView: Box {
         sideLine.frame = NSRect(x: sw - 1, y: DeskView.barH, width: 1, height: max(1, H - DeskView.barH))
         foot.frame = NSRect(x: 12, y: H - footH - 8, width: sw - 25, height: footH)
         // The pages pinned at the top, the projects' list scrolling between them and the foot.
-        let ph = ceil(sidePages.subviews.first?.fittingSize.height ?? 0)
+        // (Measured once a view: the same pages keep their height.)
+        let ph: CGFloat
+        if let v = sidePages.subviews.first {
+            if let m = sidePagesH, m.view === v { ph = m.h } else { ph = ceil(v.fittingSize.height); sidePagesH = (v, ph) }
+        } else { ph = 0 }
         sidePages.frame = NSRect(x: 12, y: DeskView.barH + 16, width: sw - 25, height: ph)
         sidePages.subviews.first?.frame = sidePages.bounds
         nav.frame = NSRect(x: 12, y: sidePages.frame.maxY + 14, width: sw - 25, height: max(10, foot.frame.minY - 6 - sidePages.frame.maxY - 14))
@@ -1348,6 +1352,32 @@ final class DeskView: Box {
         var proven: [String: NSTextField] = [:], strip: [String: (String, Bool)] = [:]
         var reply: DeskWell?, detailW: CGFloat?
     }
+    /// A row whose fill (and ring) say it is the one selected: set where it is when the selection moves, its part never
+    /// built again for it (the flow check of 0.1.129: a press on another working row built the whole Working card again,
+    /// each of its rows, then laid it out and drew it, for a ring that moved). Each such row's box, as long as it lives
+    /// (shown, or kept in a part), with what it stands for.
+    final class SelLook: NSObject {
+        let work: String?, session: String?, ring: Bool
+        init(work: String?, session: String?, ring: Bool) { self.work = work; self.session = session; self.ring = ring }
+    }
+    private let selLooks = NSMapTable<Box, SelLook>.weakToStrongObjects()
+    /// `b` lit while its piece of work or its session is the one selected.
+    func selLook(_ b: Box, work: String? = nil, session: String?, ring: Bool = false) -> Box {
+        let l = SelLook(work: work, session: session, ring: ring)
+        selLooks.setObject(l, forKey: b)
+        applySel(b, l)
+        return b
+    }
+    private func applySel(_ b: Box, _ l: SelLook) {
+        let on = (l.work != nil && selected == l.work) || (l.session != nil && selectedSession == l.session)
+        let f = on ? "card" : nil
+        if b.fill != f { b.fill = f }
+        if l.ring { let r = on ? "tx3" : nil; if b.ring != r { b.ring = r } }
+    }
+    /// Each such row lit or not as the selection is now.
+    func applySel() {
+        for case let b as Box in selLooks.keyEnumerator().allObjects { if let l = selLooks.object(forKey: b) { applySel(b, l) } }
+    }
     /// A part as last built: its view, what it was built from, what it registered.
     struct Part { let view: NSView; let sig: String; var regs: PartRegs }
     private var parts: [String: Part] = [:]
@@ -1368,6 +1398,8 @@ final class DeskView: Box {
             if DeskView.partsCheck {
                 // Built again beside it, its registrations put back as they were.
                 let keep = (rows, buttons, fields, sendButtons, tiles, folds, provenLabels, seenStripTags, detailReply, detailW, nowLabels, steerLines, steerButtons, stopButtons, DeskAttach.photoButtons)
+                // The kept one lit as the selection is now, as the one built beside it is.
+                applySel()
                 // The chat a panel holds goes into the one built beside it: put back where it was after.
                 let cv = chat?.view, host = cv?.superview as? NSStackView
                 let at = host.flatMap { h in cv.flatMap { h.arrangedSubviews.firstIndex(of: $0) } }
@@ -1451,7 +1483,8 @@ final class DeskView: Box {
     }
 
     /// The Desk's own state on the items a part shows, by their ids, and their selection (and the panel's tab).
-    func partCtx(_ ids: [String], skip: Set<String> = []) -> String {
+    /// `sel`: false for a part whose rows show the selection by selLook alone (set in place, never a reason to build).
+    func partCtx(_ ids: [String], skip: Set<String> = [], sel: Bool = true) -> String {
         let ids = ids.filter { !$0.isEmpty }
         let on = { (k: String) in ids.contains { k.contains($0) } }
         var p: [String] = []
@@ -1461,9 +1494,9 @@ final class DeskView: Box {
         // Which one is selected, by its id, never only that one of its ids is: a part showing two rows draws its ring
         // again when the selection moves from one to the other (2026-12-02: "selected working card highlight doesnt
         // change when I select an other card").
-        if let x = selected, ids.contains(x) { p.append("sel:\(x)|\(selectedProof ?? "")") }
-        if let x = selectedCall, ids.contains(x) { p.append("selc:\(x)") }
-        if let x = selectedSession, ids.contains(x) { p.append("sels:\(x)|\(panelTab == .chat)") }
+        if sel, let x = selected, ids.contains(x) { p.append("sel:\(x)|\(selectedProof ?? "")") }
+        if sel, let x = selectedCall, ids.contains(x) { p.append("selc:\(x)") }
+        if sel, let x = selectedSession, ids.contains(x) { p.append("sels:\(x)|\(panelTab == .chat)") }
         return p.sorted().joined(separator: ";")
     }
 
@@ -1547,6 +1580,7 @@ final class DeskView: Box {
         defer {
             updates.append(((CACurrentMediaTime() - t0) * 1000, updateBuilt))
             if updates.count > 400 { updates.removeFirst(updates.count - 400) }
+            if PerfTrace.on, updateBuilt { PerfTrace.line(String(format: "build %.1f: ", (CACurrentMediaTime() - t0) * 1000) + buildSteps.map { "\($0.0) \(String(format: "%.1f", $0.1))" }.joined(separator: ", ") + "; parts \(partsLast.built) built, \(partsLast.reused) kept; column at \(Int(main.contentView.bounds.origin.y)) of \(Int(main.documentView?.frame.height ?? 0))\(main.isHidden ? " (hidden)" : "")\(framed ? ", framed" : "")") }
         }
         guard let st = pinned ?? st else { return }
         // A hub state while the person types in a box (never a press, which sets the signature to draw): held until
@@ -1667,7 +1701,7 @@ final class DeskView: Box {
         if talkShown { talkPage.update(st) }
         step("top")
         let side = columnOnly ? nil : sideAll(st, allWs, allCalls, allDs)
-        if let side {
+        if let side, sidePages.subviews.first !== side.pages || sidePages.subviews.count != 1 {
             sidePages.subviews.forEach { $0.removeFromSuperview() }
             side.pages.translatesAutoresizingMaskIntoConstraints = true
             sidePages.addSubview(side.pages)
@@ -1707,6 +1741,8 @@ final class DeskView: Box {
             if let d { if d.superview !== self { d.translatesAutoresizingMaskIntoConstraints = true; addSubview(d) }; d.isHidden = false }
         }
         detail = d
+        // The selection drawn where it is (the parts' rows that show it).
+        applySel()
         step("detail")
         // The parts not shown any more go (and a kept chat's panel no longer kept).
         for (k, p) in parts where !partsUsed.contains(k) && !keptPanel(k) && p.view !== detail && k.hasPrefix("detail:") { p.view.removeFromSuperview() }
@@ -1728,6 +1764,16 @@ final class DeskView: Box {
         }
         step("notices")
         needsLayout = true
+        if PerfTrace.on {
+            // Where the layout goes, area by area (each laid out at the frame this view's layout gives it).
+            layout()
+            step("frames")
+            top.layoutSubtreeIfNeeded(); step("L.top")
+            foot.layoutSubtreeIfNeeded(); sidePages.layoutSubtreeIfNeeded(); step("L.sidePages+foot")
+            nav.layoutSubtreeIfNeeded(); step("L.nav")
+            column.layoutSubtreeIfNeeded(); pageColumn.layoutSubtreeIfNeeded(); step("L.column")
+            detail?.layoutSubtreeIfNeeded(); step("L.detail")
+        }
         layoutSubtreeIfNeeded()
         nav.keep(navY)
         main.keep(mainY)
@@ -1841,16 +1887,39 @@ final class DeskView: Box {
 
     // MARK: the top bar
 
+    /// The top bar as last built: what it was built from and what it registered. Built again only when what it shows
+    /// changed (every build drew it anew, and the window laid out, drew and gave cursor rects to its new views again:
+    /// the flow check of 0.1.129, a press on a session's row at 140 to 200 ms).
+    private var topBuilt: (sig: String, rows: [String: DeskPress], buttons: [String: RButton])?
+    /// The sidebar's foot as last built (DeskSide.swift buildFoot), the same way.
+    var footBuilt: (sig: String, rows: [String: DeskPress])?
+    /// The pinned pages' height, by the view it was measured on.
+    private var sidePagesH: (view: NSView, h: CGFloat)?
+
     private func buildTop(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) {
-        top.subviews.filter { !($0 is Box && $0.frame.height == 1) }.forEach { $0.removeFromSuperview() }
         // The page's name (the navigation picture A): Desk, Talk, Ideas, a project with "a project" after it.
         let (title, sub) = topTitle(st)
-        let tl = fixedLabel(title, Fonts.pt(18, .bold))
-        tl.setAccessibilityRole(.staticText)
-        var lead: [NSView?] = [Icon("logo", "tx", size: 20), tl, sub.map { fixedLabel($0, Fonts.pt(13.5), "tx3") }]
         // The model the moving work runs on, the most of it.
         let models = ws.filter { $0.state != "accepted" }.compactMap(\.modelShort) + ds.filter { $0.group == "moving" && !$0.inWork }.compactMap(\.modelName)
         let model = Dictionary(grouping: models, by: { $0 }).max { $0.value.count < $1.value.count }?.key
+        // Everything it draws: built again only when one of them changed.
+        let usage = (st.raw["usage"] as? [String: Any]).map { u -> String in
+            let (p, words) = DeskUsage.chipWords(u)
+            return "\(p ?? -1)|\(words)|\((u["empty"] as? [String: Any])?["why"] as? String ?? "")"
+        }
+        let sig = [title, sub ?? "-", model ?? "-", usage ?? "-", "\(usagePop?.isShown == true)", st.checkerOn ? checkerChipValue(st) : "-",
+                   "\(ws.filter { $0.checking }.count)", "\(workingCount(st, nil))", "\(shownCalls(st, nil))", partsEpoch].joined(separator: "\u{1}")
+        if let b = topBuilt, b.sig == sig, !DeskView.partsCheck, top.subviews.contains(where: { !($0 is Box && $0.frame.height == 1) }) {
+            rows.merge(b.rows) { $1 }
+            buttons.merge(b.buttons) { $1 }
+            return
+        }
+        let before = (rows, buttons)
+        defer { topBuilt = (sig, rows.filter { before.0[$0.key] !== $0.value }, buttons.filter { before.1[$0.key] !== $0.value }) }
+        top.subviews.filter { !($0 is Box && $0.frame.height == 1) }.forEach { $0.removeFromSuperview() }
+        let tl = fixedLabel(title, Fonts.pt(18, .bold))
+        tl.setAccessibilityRole(.staticText)
+        var lead: [NSView?] = [Icon("logo", "tx", size: 20), tl, sub.map { fixedLabel($0, Fonts.pt(13.5), "tx3") }]
         var trail: [NSView?] = []
         // The plan usage meter (the plan usage picture A): its chip beside Workers on, the tightest window; a press opens
         // each assistant's windows. Not drawn when the hub sends none.
@@ -2139,7 +2208,7 @@ final class DeskView: Box {
         if !moving.isEmpty || !busyS.isEmpty {
             out.append(head("desk.moving", "work", moving.count + busyS.count))
             let ids = moving.flatMap { w in [w.id] + w.sessions.compactMap { ($0["surfaceId"] as? String).map { "\(w.project)/\($0)" } } } + busyS.map(\.key)
-            out.append(part("moving", DeskView.sigOf([moving.map(\.raw), busyS.map(\.raw)]) + partCtx(ids)) {
+            out.append(part("moving", DeskView.sigOf([moving.map(\.raw), busyS.map(\.raw)]) + partCtx(ids, sel: false)) {
                 DK.card(moving.map { movingLine($0) } + busyS.map { sessionLine($0) }, spacing: 8, radius: 14, pad: 12)
             })
         }
@@ -2148,7 +2217,7 @@ final class DeskView: Box {
         if !waits.isEmpty {
             out.append(head("desk.waitingOnOthers", "wait", waits.count))
             let wkeys = waits.compactMap { $0["key"] as? String } + waits.compactMap { $0["project"] as? String }
-            out.append(part("waits", DeskView.sigOf(waits) + partCtx(wkeys)) { DK.card(waits.map { waitLine(st, $0) }, spacing: 8, fill: nil, ring: "sheet-ring", radius: 14, pad: 12) })
+            out.append(part("waits", DeskView.sigOf(waits) + partCtx(wkeys, sel: false)) { DK.card(waits.map { waitLine(st, $0) }, spacing: 8, fill: nil, ring: "sheet-ring", radius: 14, pad: 12) })
         }
         let acc = ws.filter { $0.state == "accepted" }
         if !acc.isEmpty {
@@ -2170,7 +2239,7 @@ final class DeskView: Box {
         let idle = ds.filter { $0.group == "idle" }, stale = ds.filter { $0.group == "stale" }
         if !idle.isEmpty || !stale.isEmpty {
             out.append(head("desk.idle", "tx3", idle.isEmpty ? stale.count : idle.count))
-            out.append(part("idleCard", DeskView.sigOf([idle.map(\.raw), stale.map(\.raw), showStale, idle.map { When.ago($0.since) }]) + partCtx((idle + stale).map(\.key))) {
+            out.append(part("idleCard", DeskView.sigOf([idle.map(\.raw), stale.map(\.raw), showStale, idle.map { When.ago($0.since) }]) + partCtx((idle + stale).map(\.key), sel: false)) {
             var lines: [NSView?] = idle.map { sessionLine($0) }
             if !stale.isEmpty {
                 var names: [String] = []
@@ -2788,7 +2857,7 @@ final class DeskView: Box {
         let m = w.raw["model"] as? [String: Any]
         items.append(fixedLabel((m?["short"] as? String) ?? w.modelShort ?? "", Fonts.pt(12), "tx3"))
         let h = DK.leadRow(DK.dot(w.state == "you" ? "you" : "work"), project: w.projectName, title: w.title, rest: items)
-        let r = boxed(h, fill: selected == w.id ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6))
+        let r = selLook(boxed(h, fill: nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6)), work: w.id, session: nil)
         return pressable(r, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
     }
 
@@ -2863,7 +2932,7 @@ final class DeskView: Box {
         let body = vstack([top, hstack(under, spacing: 7, insets: NSEdgeInsets(top: 4, left: 18, bottom: 0, right: 0)), linkRow], spacing: 6)
         // At work on cards, its session's panel (its Now, the box to Steer it, its chat); else the piece of work's.
         let sk = (w.sessions.first { ($0["live"] as? Bool) == true }?["surfaceId"] as? String).map { "\(w.project)/\($0)" }
-        let r = boxed(body, fill: selected == w.id || (sk != nil && selectedSession == sk) ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6))
+        let r = selLook(boxed(body, fill: nil, radius: 8, insets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)), work: w.id, session: sk)
         let p = pressable(r, key: "work:\(w.id)") { [weak self] in
             if let k = sk, self?.current?.deskSession(k)?.inWork == true { self?.select(session: k) } else { self?.select(work: w.id) }
         }
@@ -2904,7 +2973,7 @@ final class DeskView: Box {
         let h = DK.leadRow(DK.dot(x.away?.tint ?? (busy ? "work" : "idle")), project: x.projectName, title: x.title, rest: items, machine: x.machine, kind: x.machineKind, away: x.away)
         // The person's own reply half typed in its prompt: under its line, with Send and Clear.
         let body: NSView = x.draft.map { vstack([h, draftLine(x, $0, key: "draft:\(x.key)")], spacing: 6) } ?? h
-        let r = boxed(body, fill: selectedSession == x.key ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6))
+        let r = selLook(boxed(body, fill: nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6)), session: x.key)
         let p = pressable(r, key: "session:\(x.key)") { [weak self] in self?.select(session: x.key) }
         p.setAccessibilityRole(.button)
         p.setAccessibilityLabel(t("desk.sessionRowA11y", ["title": x.title, "project": x.projectName, "now": x.now]))
@@ -2939,8 +3008,7 @@ final class DeskView: Box {
             lines.append(hstack([Icon("ring-you", "you", size: 11), yields(label(t("desk.thenYou", ["next": n]), Fonts.pt(12), "you")), spring()], spacing: 6,
                                 insets: NSEdgeInsets(top: 0, left: 24, bottom: 0, right: 0)))
         }
-        let sel = selectedSession == x.key
-        let r = boxed(vstack(lines, spacing: 5), fill: sel ? "card" : nil, ring: sel ? "tx3" : nil, radius: 8, insets: NSEdgeInsets(top: 7, left: 6, bottom: 7, right: 8))
+        let r = selLook(boxed(vstack(lines, spacing: 5), fill: nil, radius: 8, insets: NSEdgeInsets(top: 7, left: 6, bottom: 7, right: 8)), session: x.key, ring: true)
         let p = pressable(r, key: "session:\(x.key)") { [weak self] in self?.select(session: x.key) }
         p.setAccessibilityRole(.button)
         p.setAccessibilityLabel(t("desk.sessionRowA11y", ["title": x.title, "project": x.projectName, "now": nowWords(x)]))
@@ -2961,8 +3029,7 @@ final class DeskView: Box {
         var lines: [NSView?] = [top, hstack([Icon(a.mark, a.tint, size: 12), yields(label(DK.awayHead(a), Fonts.pt(13.5, .semibold), a.tint)), spring(), fixedLabel(DK.awayFor(a), Fonts.pt(12), "tx3")], spacing: 6, insets: inset)]
         if let l = DK.awayLast(a) { lines.append(hstack([yields(label(l, Fonts.pt(12.5), "tx2")), spring()], spacing: 0, insets: inset)) }
         lines.append(hstack([awayActs(x, a, place: "row:"), spring()], spacing: 0, insets: NSEdgeInsets(top: 4, left: 24, bottom: 0, right: 0)))
-        let sel = selectedSession == x.key
-        let r = boxed(vstack(lines, spacing: 4), fill: sel ? "card" : nil, ring: sel ? "tx3" : nil, radius: 8, insets: NSEdgeInsets(top: 7, left: 6, bottom: 9, right: 8))
+        let r = selLook(boxed(vstack(lines, spacing: 4), fill: nil, radius: 8, insets: NSEdgeInsets(top: 7, left: 6, bottom: 9, right: 8)), session: x.key, ring: true)
         let p = pressable(r, key: "session:\(x.key)") { [weak self] in self?.select(session: x.key) }
         p.setAccessibilityRole(.button)
         p.setAccessibilityLabel(t("desk.sessionRowA11y", ["title": x.title, "project": x.projectName, "now": DK.awayHead(a)]))
@@ -3222,8 +3289,7 @@ final class DeskView: Box {
         items.append(yields(label(on.map { t("desk.waitingOnWhat", ["what": $0]) } ?? t("desk.waitingOnOthers"), Fonts.pt(13), "wait")))
         if let at = w["since"] as? String { items.append(DK.small(DK.ago(at), "tx3", 12)) }
         let h = DK.leadRow(DK.dot("wait"), project: w["projectName"] as? String ?? pid, title: title, rest: items)
-        let sel = key != nil && selectedSession == key
-        let r = boxed(h, fill: sel ? "card" : nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6))
+        let r = selLook(boxed(h, fill: nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6)), session: key)
         let p = pressable(r, key: "wait:\(key ?? pid)") { [weak self] in
             guard let self else { return }
             if let k = key, st.deskSession(k) != nil { self.select(session: k) } else if let wk = w["work"] as? String, st.work(wk) != nil { self.select(work: wk) } else { self.show(project: pid) }
@@ -3702,7 +3768,8 @@ final class DeskView: Box {
         if scroll {
             let sc = StackScroll(spacing: 12, insets: NSEdgeInsets(top: 0, left: 0, bottom: 4, right: 0))
             sc.translatesAutoresizingMaskIntoConstraints = false
-            sc.set(middle.compactMap { $0 })
+            // Laid out once, in the window at the panel's width (laid out here first, apart, it was laid out twice).
+            sc.set(middle.compactMap { $0 }, layout: false)
             sc.setContentHuggingPriority(.init(1), for: .vertical)
             sc.setContentCompressionResistancePriority(.init(1), for: .vertical)
             items.append(sc)
@@ -4548,7 +4615,8 @@ final class DeskWell: Flipped {
         translatesAutoresizingMaskIntoConstraints = false
         setContentHuggingPriority(.init(1), for: .vertical)
         setContentCompressionResistancePriority(.init(1), for: .vertical)
-        scroll.set([doc, note.map { DK.small($0, "tx3", 12) }].compactMap { $0 })
+        // Laid out once, in the window at the panel's width (its reply's words, laid out here first at no width, twice).
+        scroll.set([doc, note.map { DK.small($0, "tx3", 12) }].compactMap { $0 }, layout: false)
         scroll.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scroll)
         fade.translatesAutoresizingMaskIntoConstraints = false

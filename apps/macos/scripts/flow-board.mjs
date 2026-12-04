@@ -147,7 +147,9 @@ export async function startFlowBoard({ APP, tmp, hubDir = null, hubEnv = {}, rea
   }
   const sessions = (st?.projects || []).reduce((k, p) => k + (p.sessions || []).length, 0);
   log(`board: ${(st?.projects || []).length} projects, ${sessions} sessions, ${(st?.checkpoints || []).filter((c) => c.state === 'open').length} calls`);
-  const appEnv = { ...env, RAVENRY_HUB_URL: hub.url, RAVENRY_MAC_HUB_HOME: hub.home, RAVENRY_MAC_EVENTS_LOG: path.join(tmp, 'events.log') };
+  // RAVENRY_MAC_PERF_LOG=FILE: where each press's time goes, by phase (EventLog.swift PerfTrace), kept past the run.
+  const appEnv = { ...env, RAVENRY_HUB_URL: hub.url, RAVENRY_MAC_HUB_HOME: hub.home, RAVENRY_MAC_EVENTS_LOG: path.join(tmp, 'events.log'),
+    ...(process.env.RAVENRY_MAC_PERF_LOG ? { RAVENRY_MAC_PERF_LOG: process.env.RAVENRY_MAC_PERF_LOG } : {}) };
   return {
     hub, sock, env, appEnv, RD, standIn: R, prompts, REC, REC_ASK, REC_PICK, worker: W,
     scale: { projects: (st?.projects || []).length, sessions, calls: (st?.checkpoints || []).filter((c) => c.state === 'open').length },

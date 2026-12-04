@@ -383,6 +383,8 @@ final class DeskChat: NSObject {
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard force || sig != signature else { return }
         signature = sig
+        let rt0 = CACurrentMediaTime()
+        defer { if PerfTrace.on { PerfTrace.line(String(format: "chat render %@%@: %.1f ms, %d rows built, %d kept, width %.0f", key, force ? " forced" : "", (CACurrentMediaTime() - rt0) * 1000, builtLast.count, order.count - builtLast.count, Double(width))) } }
         let sc = view.scroll
         let wasStick = view.stick
         // The row at the top of the view and how far above the top it starts: kept in place when rows come above it.

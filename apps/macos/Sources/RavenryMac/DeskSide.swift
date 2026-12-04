@@ -89,34 +89,40 @@ extension DeskView {
     /// The sidebar, top to bottom: the pages (pinned at its top, never scrolled away), then the projects in their groups
     /// and New project (the list that scrolls between the pages and the foot).
     func sideAll(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> (pages: NSView, list: [NSView]) {
-        var pages: [NSView] = []
-        // Desk: the calls that wait (Your calls).
+        // What the pinned pages say: built again only when it changed (each build drew them anew, and the window laid out,
+        // drew and gave cursor rects to their new views again).
         let n = shownCalls(st, nil)
-        let desk = sideRow("desk", t("nav.desk"), icon: "nav-desk", count: [n > 0 ? count("\(n)", "you", bold: true) : nil], a11y: t("nav.deskA11y", ["n": "\(n)"]))
-        desk.onPress = { [weak self] in self?.show(project: nil) }
-        pages.append(desk)
-        // Talk: the lead's model with its family's dot.
         let lead = (st.raw["talk"] as? [String: Any])?["lead"] as? [String: Any]
-        let talk = sideRow("talk", t("nav.talk"), icon: "ask",
-                           count: [lead.map { DeskTalkPage.dot(TalkColor.of($0["family"] as? String), 7) }, lead.map { count($0["name"] as? String ?? "") }],
-                           a11y: t("talk.rowA11y", ["model": lead?["name"] as? String ?? ""]))
-        talk.toolTip = t("talk.rowTip")
-        talk.onPress = { [weak self] in self?.showTalk() }
-        pages.append(talk)
-        // Ideas, Rules, Ship: their pages' own counts ("1 new", "3 to push").
-        for (key, icon) in [("ideas", "nav-ideas"), ("rules", "nav-rules"), ("ship", "nav-ship")] {
-            let row = st.pages.first { $0.key == key }
-            let words = row.flatMap { DeskView.countWords($0) }
-            let r = sideRow("page:\(key)", row?.label ?? t("nav.\(key)"), icon: icon, count: [words.map { count($0) }], a11y: [row?.label ?? t("nav.\(key)"), words].compactMap { $0 }.joined(separator: ", "))
-            r.onPress = { [weak self] in self?.showPage(key) }
-            pages.append(r)
-        }
-        // Pages: the ones beside the shipped pages.
+        let pinned = [("ideas", "nav-ideas"), ("rules", "nav-rules"), ("ship", "nav-ship")].map { key, icon in (key, icon, st.pages.first { $0.key == key }) }
         let added = DeskView.addedPages(st).count
-        let pr = sideRow("page:pages", t("nav.pages"), icon: "nav-pages", count: [added > 0 ? count("\(added)") : nil], a11y: "\(t("nav.pages")), \(added)")
-        pr.onPress = { [weak self] in self?.showPage("pages") }
-        pages.append(pr)
-        let pagesView = vstack(pages, spacing: 2)
+        let pagesSig = DeskView.sigOf([n, lead?["name"] as? String ?? "", lead?["family"] as? String ?? "", added, sideKey,
+                                       pinned.map { [$0.0, $0.2?.label ?? "", $0.2.flatMap { DeskView.countWords($0) } ?? ""] }] as [Any])
+        let pagesView = part("side:pages", pagesSig) { () -> NSView in
+            var pages: [NSView] = []
+            // Desk: the calls that wait (Your calls).
+            let desk = sideRow("desk", t("nav.desk"), icon: "nav-desk", count: [n > 0 ? count("\(n)", "you", bold: true) : nil], a11y: t("nav.deskA11y", ["n": "\(n)"]))
+            desk.onPress = { [weak self] in self?.show(project: nil) }
+            pages.append(desk)
+            // Talk: the lead's model with its family's dot.
+            let talk = sideRow("talk", t("nav.talk"), icon: "ask",
+                               count: [lead.map { DeskTalkPage.dot(TalkColor.of($0["family"] as? String), 7) }, lead.map { count($0["name"] as? String ?? "") }],
+                               a11y: t("talk.rowA11y", ["model": lead?["name"] as? String ?? ""]))
+            talk.toolTip = t("talk.rowTip")
+            talk.onPress = { [weak self] in self?.showTalk() }
+            pages.append(talk)
+            // Ideas, Rules, Ship: their pages' own counts ("1 new", "3 to push").
+            for (key, icon, row) in pinned {
+                let words = row.flatMap { DeskView.countWords($0) }
+                let r = sideRow("page:\(key)", row?.label ?? t("nav.\(key)"), icon: icon, count: [words.map { count($0) }], a11y: [row?.label ?? t("nav.\(key)"), words].compactMap { $0 }.joined(separator: ", "))
+                r.onPress = { [weak self] in self?.showPage(key) }
+                pages.append(r)
+            }
+            // Pages: the ones beside the shipped pages.
+            let pr = sideRow("page:pages", t("nav.pages"), icon: "nav-pages", count: [added > 0 ? count("\(added)") : nil], a11y: "\(t("nav.pages")), \(added)")
+            pr.onPress = { [weak self] in self?.showPage("pages") }
+            pages.append(pr)
+            return vstack(pages, spacing: 2)
+        }
         var out: [NSView] = []
 
         // The projects, as the board's sidebar puts them (state.desk): Needs you, Working, Waiting on others, then Idle
@@ -210,20 +216,22 @@ extension DeskView {
         }
         // No project yet: what the list is for, as the board's sidebar says it (SESS-032), New project under it.
         if groups.isEmpty { out.append(DK.text(t("side.empty"), 12.5, "tx3")) }
-        // New project, the list's last row.
-        let np = DeskPress(radius: 8)
-        let nl = hstack([Icon("plus", "tx3", size: 14), label(t("nav.newProject"), Fonts.pt(14), "tx3"), spring()], spacing: 11, insets: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10))
-        np.addSubview(nl)
-        nl.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([nl.leadingAnchor.constraint(equalTo: np.leadingAnchor), nl.trailingAnchor.constraint(equalTo: np.trailingAnchor),
-                                     nl.topAnchor.constraint(equalTo: np.topAnchor), nl.bottomAnchor.constraint(equalTo: np.bottomAnchor)])
-        np.key = "newProject"
-        np.setAccessibilityRole(.button)
-        np.setAccessibilityLabel(t("nav.newProject"))
-        np.toolTip = t("side.newProjectTip")
-        np.onPress = { [weak self] in self?.host?.newProject() }
-        rows["newProject"] = np
-        out.append(np)
+        // New project, the list's last row (the same view from build to build).
+        out.append(part("side:newProject", "") { () -> NSView in
+            let np = DeskPress(radius: 8)
+            let nl = hstack([Icon("plus", "tx3", size: 14), label(t("nav.newProject"), Fonts.pt(14), "tx3"), spring()], spacing: 11, insets: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10))
+            np.addSubview(nl)
+            nl.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([nl.leadingAnchor.constraint(equalTo: np.leadingAnchor), nl.trailingAnchor.constraint(equalTo: np.trailingAnchor),
+                                         nl.topAnchor.constraint(equalTo: np.topAnchor), nl.bottomAnchor.constraint(equalTo: np.bottomAnchor)])
+            np.key = "newProject"
+            np.setAccessibilityRole(.button)
+            np.setAccessibilityLabel(t("nav.newProject"))
+            np.toolTip = t("side.newProjectTip")
+            np.onPress = { [weak self] in self?.host?.newProject() }
+            rows["newProject"] = np
+            return np
+        })
         return (pagesView, out)
     }
 
@@ -231,6 +239,10 @@ extension DeskView {
     /// icon and word; a press opens Settings on Behavior, where Open on is), the phone (the board's foot's phone mark:
     /// its card over the Desk above it, lit while open, a press again closing it) and the menu (···).
     func buildFoot() {
+        // Built again only when what it shows changed (the phone's card open, a machine needing him).
+        let sig = "\(host?.phoneOpen() ?? false)|\(host?.machinesDot() == true)"
+        if let f = footBuilt, f.sig == sig, !DeskView.partsCheck, !foot.subviews.isEmpty { rows.merge(f.rows) { $1 }; return }
+        defer { footBuilt = (sig, ["settings", "phone", "footMenu"].reduce(into: [:]) { $0[$1] = rows[$1] }) }
         foot.subviews.forEach { $0.removeFromSuperview() }
         let line = Box(fill: "sep")
         line.frame = NSRect(x: 0, y: 0, width: foot.bounds.width, height: 1)

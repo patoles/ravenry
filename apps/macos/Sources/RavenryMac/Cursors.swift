@@ -95,8 +95,11 @@ extension NSView {
         var v: NSView = self
         while let s = v.superview, !parts.isEmpty {
             if let i = s.subviews.firstIndex(where: { $0 === v }) {
-                for o in s.subviews[(i + 1)...] where o.takesPresses {
+                for o in s.subviews[(i + 1)...] {
+                    // Only what overlaps what is left is asked whether it takes presses (a hit test into it): the cards
+                    // of a column, one under another, asked it of every card below each card's every row.
                     let f = convert(o.frame, from: s)
+                    guard parts.contains(where: { $0.intersects(f) }), o.takesPresses else { continue }
                     parts = parts.flatMap { $0.minus(f) }
                 }
             }

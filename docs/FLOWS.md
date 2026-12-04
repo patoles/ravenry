@@ -37,6 +37,11 @@ here.
 - **What is drawn, how fast.** A press drawn within 100 ms, a panel opened
   within 150 ms, keys drawn within 16 ms (the median), each timed from the
   event to the window displayed with the effect in it.
+- **Where a press's time goes.** `RAVENRY_MAC_PERF_LOG=FILE` on the run
+  (flow-board.mjs passes it to the app; EventLog.swift PerfTrace): each row
+  press with its handler, layout, draw and the run loop's pass after it (cursor
+  rects and tracking areas), each Desk build by step and area, each chat drawn,
+  and the window's view count. Off, it costs nothing.
 - **His own content** (`flowcheck.mjs --real`): the timing flows again, on
   read-only copies of his three longest live transcripts (in the sessions the
   flows open) and his Ravenry state files, never his hub or his files; their

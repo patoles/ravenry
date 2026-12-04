@@ -24,6 +24,54 @@ enum AppLog {
     static var path: String { (AppInstall.shared.home as NSString).appendingPathComponent("Library/Logs/Ravenry/app.log") }
 }
 
+/// Where a press's time goes (RAVENRY_MAC_PERF_LOG=FILE; off, it costs nothing): the press, each Desk build's steps,
+/// the layout and the draw after it, one line each with the time it was written (ms), written off the main thread.
+/// flow-board.mjs passes it to the app the flows drive.
+enum PerfTrace {
+    static let path = ProcessInfo.processInfo.environment["RAVENRY_MAC_PERF_LOG"].flatMap { $0.isEmpty ? nil : $0 }
+    static let on = path != nil
+    private static let queue = DispatchQueue(label: "dev.ravenry.mac.perf")
+    private static let handle: FileHandle? = {
+        guard let p = path else { return nil }
+        if !FileManager.default.fileExists(atPath: p) { FileManager.default.createFile(atPath: p, contents: nil) }
+        let h = FileHandle(forWritingAtPath: p)
+        h?.seekToEndOfFile()
+        return h
+    }()
+    static func line(_ s: @autoclosure () -> String) {
+        guard on, let h = handle else { return }
+        let l = String(format: "%.1f ", CACurrentMediaTime() * 1000) + s() + "\n"
+        queue.async { h.write(Data(l.utf8)) }
+    }
+    /// A press handled: its handler timed, then the window's layout and draw it asked for, each apart.
+    static func press(_ what: String, in w: NSWindow?, _ run: () -> Void) {
+        guard on else { return run() }
+        let t0 = CACurrentMediaTime()
+        line("press \(what)")
+        run()
+        let t1 = CACurrentMediaTime()
+        w?.contentView?.superview?.layoutSubtreeIfNeeded()
+        let t2 = CACurrentMediaTime()
+        w?.displayIfNeeded()
+        CATransaction.flush()
+        let t3 = CACurrentMediaTime()
+        line(String(format: "pressed %@: handler %.1f, layout after %.1f, draw %.1f, total %.1f", what, (t1 - t0) * 1000, (t2 - t1) * 1000, (t3 - t2) * 1000, (t3 - t0) * 1000))
+        // The run loop's next pass (its display cycle: tracking areas, cursor rects, what was left to draw), timed to
+        // its end; and how many views the window holds then (shown, and inside a hidden one).
+        var obs: CFRunLoopObserver?
+        obs = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, CFIndex.max) { _, _ in
+            let t4 = CACurrentMediaTime()
+            if let o = obs { CFRunLoopRemoveObserver(CFRunLoopGetMain(), o, .commonModes) }
+            obs = nil
+            var shown = 0, hidden = 0
+            func walk(_ v: NSView, _ h: Bool) { let hh = h || v.isHidden; if hh { hidden += 1 } else { shown += 1 }; v.subviews.forEach { walk($0, hh) } }
+            if let r = w?.contentView?.superview { walk(r, false) }
+            line(String(format: "cycle after %@: %.1f, press to its end %.1f; views %d shown, %d hidden", what, (t4 - t3) * 1000, (t4 - t0) * 1000, shown, hidden))
+        }
+        if let o = obs { CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes) }
+    }
+}
+
 final class EventLog {
     static let shared = EventLog()
 
