@@ -553,9 +553,13 @@ extension SelfTestBoard {
         if let b = d.buttons["writeOwn:\(reel)"] { pressDesk(b) }
         check("desk_reply_panel_done_when_opens", wait(3) { d.fields["check:\(reel):0"] != nil && d.buttons["make:\(reel)"]?.title == t("desk.makeWork") && d.buttons["writeOwn:\(reel)"] == nil })
         check("desk_write_myself_stops_asking", wait(8) { hub.state?.deskSession(reel)?.drafted == nil }, "\(hub.state?.deskSession(reel)?.raw["drafted"] ?? "none")")
-        _ = wait(15) { group(reel) == "back" && hub.state?.deskSession(reel)?.reply != nil }
-        if let b = d.buttons["replyShow:\(reel)"] { pressDesk(b) }
-        check("desk_reply_shown_again", wait(5) { d.detailReply != nil && d.rows["doneWhen:\(reel)"] != nil && d.fields["check:\(reel):0"] == nil }, d.log.suffix(3).joined(separator: " | "))
+        // Its stand-in hands back again once it has taken the ask (on a loaded Mac, past 15 s once: the press below then
+        // found no Read it all and the check said only the Desk's last steps).
+        let backAgain = wait(30) { group(reel) == "back" && hub.state?.deskSession(reel)?.reply != nil }
+        let readAll = d.buttons["replyShow:\(reel)"]
+        if let b = readAll { pressDesk(b) }
+        check("desk_reply_shown_again", wait(5) { d.detailReply != nil && d.rows["doneWhen:\(reel)"] != nil && d.fields["check:\(reel):0"] == nil },
+              "back to you again \(backAgain) (\(group(reel))), Read it all \(readAll == nil ? "none" : readAll?.window == nil ? "out of the window" : "pressed"): " + d.log.suffix(3).joined(separator: " | "))
         d.select(session: nil)
         // One project's page: its Back to you is its call, one line under Waiting on you; another: its session waiting
         // on others among its sessions, no call.

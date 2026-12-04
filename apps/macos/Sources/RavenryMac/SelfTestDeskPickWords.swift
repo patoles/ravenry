@@ -100,7 +100,23 @@ extension SelfTestBoard {
     /// the hub's state read again, then 1.5 s of whatever else goes on (panes' output, the hub's polls, the sidebar).
     /// ok: the keyboard was in the field the whole time (every move said, with what moved it), the words whole, the
     /// caret after them.
+    ///
+    /// The keyboard left the field once in 21 runs (2026-12-04, 0.1.130, a loaded Mac): after the first letter AppKit hid
+    /// the field's placeholder at its next layout and, finding the field's editor under a hidden view, gave the keyboard
+    /// to the window (NSView _setHidden:setNeedsDisplay: makes the window's next key view first responder when the
+    /// first responder isHiddenOrHasHiddenAncestor). So the Picker or a view over the field was hidden while it was
+    /// typed in. Where it stood is said: as typing starts and at the first move, which view over the field was hidden,
+    /// what the board had in front and its last steps.
     func pickerTypeKept(_ pk: PickerView, _ words: String) -> (ok: Bool, detail: String) {
+        let standing = { () -> String in
+            var hidden: [String] = []
+            var c: NSView? = pk.extra
+            while let v = c { if v.isHidden { hidden.append("\(Swift.type(of: v))") }; c = v.superview }
+            return "in the window \(pk.window != nil), hidden over the field [\(hidden.joined(separator: ", "))], front \(self.board.front), board: \(self.board.log.suffix(8).joined(separator: " | "))"
+        }
+        let shown = pk.window != nil && !pk.extra.isHiddenOrHasHiddenAncestor
+        let atStart = standing()
+        var atMove: String?
         window.makeFirstResponder(pk.extra)
         let inField = { () -> Bool in
             guard let ed = self.window.firstResponder as? NSTextView, ed.isFieldEditor else { return false }
@@ -113,6 +129,7 @@ extension SelfTestBoard {
             let who = w.firstResponder.map { "\(Swift.type(of: $0))" } ?? "none"
             let from = Thread.callStackSymbols.dropFirst(3).prefix(14).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).prefix(1).joined() }
             moves.append("\(who) by " + from.joined(separator: " < "))
+            if atMove == nil { atMove = standing() }
             FileHandle.standardError.write(Data("picker keyboard moved to \(who):\n\(Thread.callStackSymbols.prefix(24).joined(separator: "\n"))\n".utf8))
         }
         defer { watch.invalidate() }
@@ -134,9 +151,10 @@ extension SelfTestBoard {
         settle(0.3)
         let ed = window.firstResponder as? NSTextView
         let caret = ed?.selectedRange()
-        let ok = inField() && moves.isEmpty && outAt.isEmpty && pk.extra.stringValue == words && caret == NSRange(location: (words as NSString).length, length: 0)
+        let ok = shown && inField() && moves.isEmpty && outAt.isEmpty && pk.extra.stringValue == words && caret == NSRange(location: (words as NSString).length, length: 0)
         return (ok, "text \"\(pk.extra.stringValue)\", keyboard in \(window.firstResponder.map { "\(Swift.type(of: $0))" } ?? "none") (the field's: \(inField())), caret \(caret.map { NSStringFromRange($0) } ?? "none"), "
-                + "out of the field at letters \(outAt.prefix(6)), moves \(moves.count): " + moves.prefix(3).joined(separator: " || "))
+                + "out of the field at letters \(outAt.prefix(6)), moves \(moves.count): " + moves.prefix(3).joined(separator: " || ")
+                + (ok ? "" : "; the Picker shown as typing started: \(shown), there: \(atStart)" + (atMove.map { "; at the first move: \($0)" } ?? "")))
     }
 
     /// Return pressed in the Picker's field, as the keyboard gives it to the window.
