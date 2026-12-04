@@ -27,6 +27,7 @@ extension Board {
                 guard let self else { return }
                 if key.hasPrefix("plan:") { self.fromDesk { $0.openPlan(String(key.dropFirst(5)), title: nil) }; return }
                 self.openFramed(why: "open \(key)", session: key)
+                self.toTerminal(why: "open \(key)")
                 self.topLevel { $0.pickSession(key, why: "desk") }
             },
             toast: { [weak self] s in self?.said(s) },
@@ -222,6 +223,7 @@ extension Board {
     /// Trace: the piece of work's real panes, the board as it is, with Back to the work.
     func openTrace(_ w: HubWork?) {
         openFramed(why: "trace", work: w)
+        toTerminal(why: "trace")
         traceWork = w?.id
         guard let w else { note("desk: trace, the board as it is"); return }
         // Its newest live session, else the newest the board still shows.

@@ -1113,6 +1113,61 @@ flow('pick-picture-opens-large', 'DESK-019, NAVIGATION.md routes (a picture open
     c.ok('back_to_the_desk', e.ok, ms(e));
   });
 
+flow('trace-after-a-pick', '2026-12-04 ("After a card with videos/pictures and picking one, taping the Trace reopens the card instead of the actual trace/terminal"); NAVIGATION.md routes (Trace)',
+  'a pick\'s picture opened large and picked there (Pick A, Send A): back on the Desk, the Trace bar opens the terminal, never the answered card again; Cmd+[ back to the Desk, then Shift+Cmd+E, the same; a pick left open by its Back to the Desk: the Trace bar still the terminal',
+  async (c) => {
+    const q = 'Flow: which banner reads best?';
+    await pickArrives(c, 'moon-phases', q, ['Round', 'Square', 'Wide']);
+    await c.home();
+    await callDrawn(c, q);
+    const picOf = (tt) => inCard(tt, cardOf(tt, qIn(tt, q))).find((n) => n.l === 'Look at Round up close');
+    const t = need(await reveal(c, picOf), 'no picture on the new pick');
+    await c.press(need(t.nodes.find((n) => n.s && n.l === 'Look at Round up close'), 'its picture is not in sight'), { text: 'Pick A' }, { timeout: 3000 });
+    const pickA = (await c.tree()).nodes.find((n) => n.s && (n.t === 'Pick A' || n.l === 'Pick A'));
+    if (!pickA) throw new CheckError('no Pick A in the large view');
+    await c.press(pickA, { text: 'Send A' }, { timeout: 3000 });
+    const send = (await c.tree()).nodes.find((n) => n.s && (n.t === 'Send A' || n.l === 'Send A'));
+    if (!send) throw new CheckError('no Send A after Pick A');
+    await c.press(send, null);
+    c.ok('answered', !!(await answered(c, q)));
+    const home = await c.wait({ text: 'Your calls' }, 3000);
+    c.ok('back_on_the_desk', home.ok && !(await c.tree()).nodes.some((n) => n.s && n.c === 'PickerView'));
+    // What the Trace frame shows: the board's terminal, never the pick viewer or its question.
+    // (The Desk's own answered line for the call may say its question: only the viewer counts.)
+    const theCard = (tt) => tt.nodes.filter((n) => n.s && (n.c === 'PickerView' || tt.ancestors(n).some((a) => a.c === 'PickerView'))).map((n) => `${n.c}:${n.t || n.l || ''}`);
+    const bar = (await c.tree()).nodes.find((n) => n.s && /^Trace: /.test(n.l || ''));
+    if (!bar) throw new CheckError('no Trace bar');
+    await c.press(bar, null);
+    await c.pump(800);
+    const t2 = await c.tree();
+    await c.shot('trace-after-a-pick');
+    c.ok('trace_not_the_card', onDesk(t2) && theCard(t2).length === 0, theCard(t2).slice(0, 6));
+    const k = await c.key('[', ['cmd'], { re: '^Your calls' }, 3000);
+    const t3 = await c.tree();
+    c.ok('cmd_bracket_back_to_the_desk_not_the_card', k.ok && theCard(t3).length === 0, { ms: ms(k), card: theCard(t3).slice(0, 6) });
+    await c.key('e', ['cmd', 'shift']);
+    await c.pump(800);
+    const t4 = await c.tree();
+    c.ok('shift_cmd_e_not_the_card', theCard(t4).length === 0, theCard(t4).slice(0, 6));
+    // A pick left open by its "Back to the Desk" (not answered): Trace is still the terminal, never that viewer.
+    const q2 = 'Flow: which badge reads best?';
+    await pickArrives(c, 'moon-phases', q2, ['Round', 'Square', 'Wide']);
+    await c.home();
+    await callDrawn(c, q2);
+    const picOf2 = (tt) => inCard(tt, cardOf(tt, qIn(tt, q2))).find((n) => n.l === 'Look at Round up close');
+    const t5 = need(await reveal(c, picOf2), 'no picture on the second pick');
+    await c.press(need(t5.nodes.find((n) => n.s && n.l === 'Look at Round up close'), 'its picture is not in sight'), { text: 'Pick A' }, { timeout: 3000 });
+    const left = (await c.tree()).nodes.find((n) => n.s && n.vx > 270 && /Back to the Desk/.test((n.t || '') + ' ' + (n.l || '')));
+    if (!left) throw new CheckError('no Back to the Desk on the large view');
+    await c.press(left, { text: 'Your calls' }, { timeout: 3000 });
+    const bar2 = (await c.tree()).nodes.find((n) => n.s && /^Trace: /.test(n.l || ''));
+    if (!bar2) throw new CheckError('no Trace bar');
+    await c.press(bar2, null);
+    await c.pump(800);
+    const t6 = await c.tree();
+    c.ok('trace_not_a_pick_left_open', onDesk(t6) && theCard(t6).length === 0, theCard(t6).slice(0, 6));
+  });
+
 flow('activity-show-opens-it', 'NOTIFICATIONS.md (an Updates line\'s Show), 4f26bcd4',
   'Activity\'s Show on a line opens what it says on the Desk (the Desk row lit), never a page of the old board',
   async (c) => {

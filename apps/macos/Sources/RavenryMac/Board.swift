@@ -1569,10 +1569,25 @@ final class Board: NSObject {
         // A page or view opened from the Desk (framed, or over the whole sheet): Close, Esc and Cmd+W go back to it.
         if deskFrame || (root.traceBack != nil && root.middle != nil && root.wideMiddle) {
             log.append("back to the Desk")
+            // What was closed goes with it: left in the middle under the Desk, the next Trace (or Shift+Cmd+E) framed it
+            // again, an answered pick's viewer in the terminal's place (2026-12-04, the trace-after-a-pick flow).
+            front = .tab
+            hideMiddle()
             backToWork()
             return
         }
         log.append("back to the terminal")
+        front = .tab
+        hideMiddle()
+        if let t = ws.active { ws.showAgain(t) }
+        render()
+    }
+
+    /// Trace is the terminal (docs/NAVIGATION.md): a page an earlier frame left in the middle (a pick viewer left by
+    /// its "‹ Back to the Desk") goes, the active tab in front, before Trace shows its session.
+    func toTerminal(why: String) {
+        guard showingMiddleNow else { return }
+        note("desk: \(why), the terminal in place of \(front)")
         front = .tab
         hideMiddle()
         if let t = ws.active { ws.showAgain(t) }
