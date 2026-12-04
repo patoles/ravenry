@@ -25,8 +25,11 @@
 // given up after 8 s by the app itself. Each one said cannot play is
 // written to app.log with why.
 //
-//   - small (the panel's card, side by side, the viewer's strip): its first
-//     frame, with a play mark (`frame`);
+//   - small (the Desk's pick card and its folded strip, the panel's card,
+//     side by side, the viewer's strip): a still near its start, its first
+//     frame unless that one is black (then the first lit one of a few
+//     moments after it), with a play mark (`frame`, `showPickVariant`;
+//     2026-12-04, "a card with videos shows empty previews");
 //   - up close (the picker's viewer): it plays at once, muted and looping,
 //     with its controls (play, pause, the scrub bar) at its fit
 //     (`PickPlayer`). Circle a part stops it on the frame shown: the ring is
@@ -53,6 +56,50 @@ func pickVideoPath(_ cp: [String: Any], _ n: Int) -> String? {
     if let path, let ty = vs[n]["videoType"] as? String { PickVideos.shared.types[path] = ty }
     return path
 }
+
+/// A pick's variant n on a tile (the Desk's pick card, its folded strip, the panel's card): a video (or a page that
+/// holds one) as its still with the play mark, made once off the main thread and kept (`PickVideos.frame`), one this
+/// Mac cannot play as the still that says so, with no mark; a picture or a page as the hub draws it. Every tile of a
+/// pick's variant is drawn here (2026-12-04: "a card with videos shows empty previews": the Desk's card asked the hub
+/// for a video's picture, `?as=png`, which a video has none of, and drew its grey ground).
+func showPickVariant(_ img: CoverImage, _ cp: [String: Any], _ n: Int, hub: HubClient?) {
+    let id = cp["id"] as? String ?? ""
+    if let vp = pickVideoPath(cp, n) {
+        img.playMark = !PickVideos.shared.cant(vp)
+        img.image = PickVideos.shared.frame(hub, vp) { [weak img] i in img?.image = i; img?.playMark = !PickVideos.shared.cant(vp) }
+    } else {
+        img.playMark = false
+        img.image = hub?.picture("/api/checkpoints/\(id)/variants/\(n)?as=png") { [weak img] i in img?.image = i }
+    }
+}
+
+/// The moments a video's still is looked for at, in seconds from its start (its length when known, else 0): its first
+/// frame, then a few later ones near the start, so a video that opens on black (a fade in, a title card) shows what
+/// it holds. The same list in the frame page's script below and the phone's (hub/public/gallery.js grabFrame).
+func stillMoments(_ duration: Double) -> [Double] {
+    let d = duration.isFinite && duration > 0 ? duration : 0
+    var out: [Double] = []
+    for t in [0, 0.25, 0.5, 1, 1.5, 2.5, d * 0.25, d * 0.5] where (d == 0 || t < d - 0.05) && !out.contains(where: { abs($0 - t) < 0.05 }) { out.append(t) }
+    return out.sorted()
+}
+
+/// How lit a still is: its mean light (0 to 1) and the share of it that is bright, read at 24 x 24. A still with light
+/// in it (`stillLit`) is shown; a black one is passed over for a later moment.
+func stillLight(_ cg: CGImage) -> (mean: Double, bright: Double) {
+    let s = 24
+    var px = [UInt8](repeating: 0, count: s * s * 4)
+    guard let ctx = CGContext(data: &px, width: s, height: s, bitsPerComponent: 8, bytesPerRow: s * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return (0, 0) }
+    ctx.interpolationQuality = .low
+    ctx.draw(cg, in: CGRect(x: 0, y: 0, width: s, height: s))
+    var sum = 0.0, bright = 0
+    for i in stride(from: 0, to: px.count, by: 4) {
+        let y = (0.2126 * Double(px[i]) + 0.7152 * Double(px[i + 1]) + 0.0722 * Double(px[i + 2])) / 255
+        sum += y
+        if y > 0.15 { bright += 1 }
+    }
+    return (sum / Double(s * s), Double(bright) / Double(s * s))
+}
+func stillLit(_ l: (mean: Double, bright: Double)) -> Bool { l.mean >= 0.06 || l.bright >= 0.02 }
 
 /// The still a video that cannot play here shows in its frame's place: the words on the dark ground,
 /// big enough to read on a card's tile, at the video's shape when known.
@@ -161,20 +208,48 @@ final class PickVideos {
         guard let hub else { done(nil); return nil }
         fileWaits[path] = [done]
         reads.append(path)
+        let dir = self.dir
         hub.file(path) { [weak self] d, type in
-            guard let self else { return }
-            var url: URL?
-            if let d, !d.isEmpty {
-                let name = SHA256.hash(data: Data((hub.base?.absoluteString ?? "") .utf8) + Data(path.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
-                let f = self.dir.appendingPathComponent("\(name).\(Self.ext(type))")
-                if (try? d.write(to: f, options: .atomic)) != nil { url = f; self.files[path] = f }
+            guard self != nil else { return }
+            let name = SHA256.hash(data: Data((hub.base?.absoluteString ?? "") .utf8) + Data(path.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+            let f = dir.appendingPathComponent("\(name).\(Self.ext(type))")
+            // Written off the main thread (a video of hundreds of MB never holds the Desk).
+            DispatchQueue.global(qos: .userInitiated).async {
+                let ok = d.map { !$0.isEmpty && (try? $0.write(to: f, options: .atomic)) != nil } ?? false
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    if ok { self.files[path] = f }
+                    for w in self.fileWaits.removeValue(forKey: path) ?? [] { w(ok ? f : nil) }
+                }
             }
-            for w in self.fileWaits.removeValue(forKey: path) ?? [] { w(url) }
         }
         return nil
     }
 
-    /// The video's first frame: at once when made before, else nil and `done` on the main thread.
+    /// The still a tile shows for the video in `file` (AVFoundation opens it): the first of `stillMoments` with light
+    /// in it, else the most lit of them; made off the main thread, `done` on the main thread (nil: no frame at all).
+    static func avStill(_ file: URL, _ done: @escaping (CGImage?) -> Void) {
+        Task.detached(priority: .userInitiated) {
+            let asset = AVURLAsset(url: file)
+            let d = (try? await asset.load(.duration))?.seconds ?? 0
+            let g = AVAssetImageGenerator(asset: asset)
+            g.appliesPreferredTrackTransform = true
+            g.requestedTimeToleranceBefore = .zero
+            g.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 10)
+            var best: (cg: CGImage, score: Double)?
+            for t in stillMoments(d) {
+                guard let cg = try? await g.image(at: CMTime(seconds: t, preferredTimescale: 600)).image else { continue }
+                let l = stillLight(cg)
+                if stillLit(l) { best = (cg, .infinity); break }
+                if best == nil || l.mean + l.bright > best!.score { best = (cg, l.mean + l.bright) }
+            }
+            let out = best?.cg
+            await MainActor.run { done(out) }
+        }
+    }
+
+    /// The video's still (its first frame, or the first lit one near its start): at once when made before, else nil
+    /// and `done` on the main thread.
     @discardableResult func frame(_ hub: HubClient?, _ path: String, _ done: @escaping (NSImage?) -> Void) -> NSImage? {
         if let i = frames[path] { return i }
         if frameWaits[path] != nil { frameWaits[path]?.append(done); return nil }
@@ -193,13 +268,8 @@ final class PickVideos {
             guard let f else { finish(nil); return }
             self.engine(path, f) { e in
                 guard e == .av else { web(f); return }
-                let g = AVAssetImageGenerator(asset: AVURLAsset(url: f))
-                g.appliesPreferredTrackTransform = true
-                g.requestedTimeToleranceBefore = .zero
-                g.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 10)
-                g.generateCGImageAsynchronously(for: .zero) { cg, _, _ in
-                    let img = cg.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
-                    DispatchQueue.main.async { if let img { finish(img) } else { self.cantPlay.insert(path); self.said(path, "AVFoundation drew no first frame"); finish(cantPlayStill()) } }
+                Self.avStill(f) { cg in
+                    if let cg { finish(NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))) } else { self.cantPlay.insert(path); self.said(path, "AVFoundation drew no first frame"); finish(cantPlayStill()) }
                 }
             }
         }
@@ -231,9 +301,24 @@ private func playerPage(_ name: String, type: String?, frame: Bool, gen: Int) ->
       v.addEventListener('error', () => cant('the video said error ' + (v.error ? v.error.code : '?')));
       setTimeout(() => { if (v.readyState < 2) cant('no frame in 8 s'); }, 8000);
       if (FRAME) {
-        // The first frame, drawn once at the video's size.
-        v.addEventListener('loadeddata', () => { v.currentTime = 0.001; }, { once: true });
-        v.addEventListener('seeked', () => { if (over) return; over = true; const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); say({ k: 'frame', png: c.toDataURL('image/png'), w: v.videoWidth, h: v.videoHeight }); }, { once: true });
+        // Its still, drawn once at the video's size: the first of a few moments near its start with light in it
+        // (stillMoments, stillLit), else the most lit of them, so a video that opens on black shows what it holds.
+        let ts = [], k = 0, best = null, bestScore = -1;
+        const light = () => { const s = document.createElement('canvas'); s.width = s.height = 24; const g = s.getContext('2d'); g.drawImage(v, 0, 0, 24, 24); const d = g.getImageData(0, 0, 24, 24).data; let sum = 0, hi = 0; for (let i = 0; i < d.length; i += 4) { const y = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255; sum += y; if (y > 0.15) hi++; } return { mean: sum / 576, bright: hi / 576 }; };
+        v.addEventListener('loadeddata', () => {
+          const D = isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+          for (const t of [0, 0.25, 0.5, 1, 1.5, 2.5, D * 0.25, D * 0.5]) if ((!D || t < D - 0.05) && !ts.some((x) => Math.abs(x - t) < 0.05)) ts.push(t);
+          ts.sort((a, b) => a - b);
+          v.currentTime = Math.max(0.001, ts[0]);
+        }, { once: true });
+        v.addEventListener('seeked', () => {
+          if (over) return;
+          const l = light(), lit = l.mean >= 0.06 || l.bright >= 0.02;
+          if (lit || l.mean + l.bright > bestScore) { const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); best = c.toDataURL('image/png'); bestScore = lit ? Infinity : l.mean + l.bright; }
+          if (!lit && ++k < ts.length) { v.currentTime = ts[k]; return; }
+          over = true;
+          say({ k: 'frame', png: best, w: v.videoWidth, h: v.videoHeight });
+        });
       } else {
         for (const e of ['loadedmetadata', 'loadeddata', 'play', 'playing', 'pause', 'seeking', 'seeked', 'waiting', 'timeupdate']) v.addEventListener(e, () => post(e));
         (function tick() { if (!v.paused) post('tick'); setTimeout(tick, 50); })();

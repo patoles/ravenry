@@ -608,6 +608,17 @@ const letterOf = (k) => String.fromCharCode(65 + k);
 const rows = (items) => (items.length ? `<div class="i-rows">${items.join('')}</div>` : '');
 /** The option the agent recommends (the recommended mark picture B): its index, from the card's words, or -1. */
 const recOf = (w) => (w && w.recommended && Number.isInteger(w.recommended.index) ? w.recommended.index : -1);
+/**
+ * A pick's variant k on its tile (the card's pictures, the folded card's strip): a video (or a page that holds one) as
+ * its still with the play mark, from `o.video` (app.js: gallery.js frameTag, drawn once on the page, or the still
+ * that says it cannot play here); a picture or a page as the hub draws it. 2026-12-04: "a card with videos shows
+ * empty previews": a video's own file was put in an <img>, which draws nothing.
+ */
+export function variantMedia(cp, v, k, o = {}) {
+  if (v.video) return o.video ? o.video(v.video, v.videoType) : `<img data-frame="${esc(v.video)}" alt=""><span class="pk-play" aria-hidden="true"></span>`;
+  return `<img src="/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}" alt="" loading="lazy">`;
+}
+
 /** The line under the question: its letter on a blue tile, "Recommended: the notes it hears." and why. */
 export function recLine(w) {
   const r = w && w.recommended;
@@ -637,7 +648,7 @@ export function callCard(x, o) {
       const name = (k, v) => (names[k] && names[k].name) || v.label || '';
       // The picture: a tap opens the phone's own compare (the app's swipe screen) or the board's viewer (gallery.js openPick). The row: a tap picks it.
       const look = (k) => (o.inApp ? `data-dk="compare" data-dk-cp="${id}"` : `data-pick-view="${id}" data-n="${k}"`);
-      const picks = vs.map((v, k) => `<div class="i-pick"><button class="dk-pic" ${look(k)} aria-label="${esc(`${letter(k)}. ${name(k, v)}`)}"><img src="/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}" alt="" loading="lazy"></button>${row(`data-dk="pick" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, name(k, v), { key: esc(letter(k)), sub: v.description || '', chev: false, busy, rec: k === recOf(w), aria: t('pdesk.pickRow', { letter: letter(k), name: name(k, v) }) })}</div>`);
+      const picks = vs.map((v, k) => `<div class="i-pick"><button class="dk-pic" ${look(k)} aria-label="${esc(`${letter(k)}. ${name(k, v)}`)}">${variantMedia(cp, v, k, o)}</button>${row(`data-dk="pick" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, name(k, v), { key: esc(letter(k)), sub: v.description || '', chev: false, busy, rec: k === recOf(w), aria: t('pdesk.pickRow', { letter: letter(k), name: name(k, v) }) })}</div>`);
       // A worker's own question with previews (docs/WORKERS.md section 3): which question of how many over it, its
       // own words allowed, and "Its own question." under it on the purple tint, as its ask card.
       const qw = cp.question ? w.question || {} : null;
@@ -788,7 +799,7 @@ export function foldedCard(x, o) {
     const cp = x.cp;
     const names = (cp.words || {}).variants || [];
     const rec = recOf(cp.words || {});
-    strip = `<span class="fd-s" aria-hidden="true">${(cp.variants || []).map((v, k) => `<span class="fd-t"><img src="/api/checkpoints/${encodeURIComponent(cp.id)}/variants/${k}${v.type === 'html' ? '?as=png' : ''}" alt="" loading="lazy"><b${k === rec ? ' class="rk"' : ''}>${esc((names[k] && names[k].letter) || letterOf(k))}</b></span>`).join('')}</span>`;
+    strip = `<span class="fd-s" aria-hidden="true">${(cp.variants || []).map((v, k) => `<span class="fd-t">${variantMedia(cp, v, k, o)}<b${k === rec ? ' class="rk"' : ''}>${esc((names[k] && names[k].letter) || letterOf(k))}</b></span>`).join('')}</span>`;
   }
   const words = [kind, x.projectName, waited, q].filter(Boolean).join(', ');
   return `<article class="dk-card dk-fold" data-dk-card="${esc(x.key)}" data-dk-folded="1"><button class="fd" data-dk="unfold" data-dk-key="${esc(x.key)}" aria-label="${esc(t('desk.openFolded', { what: words }))}"><span class="fd-l"><span class="kd${said ? ' perm' : ''}">${mark}${esc(kind)}</span><span class="fd-p"><span class="fd-d">·</span>${esc(x.projectName)}</span>${waited ? `<span class="fd-w">${esc(waited)}</span>` : ''}</span><span class="fd-q">${esc(q)}</span>${strip}<span class="fd-c">${CHEV_DOWN}</span></button></article>`;

@@ -206,7 +206,7 @@ extension DeskView {
             let img = CoverImage()
             img.fillColor = Design.color("card2")
             img.radius = 7
-            img.image = host?.hub.picture("/api/checkpoints/\(id)/variants/\(n)?as=png") { [weak img] i in img?.image = i }
+            showPickVariant(img, cp, n, hub: host?.hub)
             img.translatesAutoresizingMaskIntoConstraints = false
             img.widthAnchor.constraint(equalToConstant: 112).isActive = true
             img.heightAnchor.constraint(equalToConstant: 64).isActive = true

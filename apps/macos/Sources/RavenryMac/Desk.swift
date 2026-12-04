@@ -2549,7 +2549,8 @@ final class DeskView: Box {
                 let label = v["label"] as? String ?? name
                 let img = CoverImage()
                 img.fillColor = Design.color("card2")
-                img.image = host?.hub.picture("/api/checkpoints/\(id)/variants/\(n)?as=png") { [weak img] i in img?.image = i }
+                // A video's still with the play mark, a picture or a page as drawn (PickVideo.swift showPickVariant).
+                showPickVariant(img, cp, n, hub: host?.hub)
                 self.tiles["call:\(id):\(n)"] = img
                 img.toolTip = t("pick.lookTip", ["name": name])
                 img.setAccessibilityLabel(t("pick.lookTip", ["name": name]))

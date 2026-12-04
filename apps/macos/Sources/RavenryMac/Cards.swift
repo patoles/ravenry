@@ -837,14 +837,9 @@ final class CheckpointCard: Box {
             img.heightAnchor.constraint(equalTo: img.widthAnchor, multiplier: 10.0 / 16).isActive = true
             // Read once (HubClient.picture): a card built again draws them at once. A video (or a page
             // that holds one) shows its first frame with the play mark; a click plays it up close.
-            if let vp = pickVideoPath(cp, n) {
-                // One this Mac cannot play shows the still that says so, with no play mark.
-                img.playMark = !PickVideos.shared.cant(vp)
-                img.image = PickVideos.shared.frame(ctx.hub, vp) { [weak img] i in img?.image = i; img?.playMark = !PickVideos.shared.cant(vp) }
-                img.toolTip = t("pick.playTip", ["name": name])
-            } else {
-                img.image = ctx.hub.picture("/api/checkpoints/\(id)/variants/\(n)?as=png") { [weak img] i in img?.image = i }
-            }
+            // One this Mac cannot play shows the still that says so, with no play mark (PickVideo.swift showPickVariant).
+            showPickVariant(img, cp, n, hub: ctx.hub)
+            if pickVideoPath(cp, n) != nil { img.toolTip = t("pick.playTip", ["name": name]) }
             tiles.append(img)
             let frame = Box(ring: "sep", radius: 6)
             frame.translatesAutoresizingMaskIntoConstraints = false

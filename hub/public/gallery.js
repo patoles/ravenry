@@ -142,9 +142,24 @@ function grabFrame(url) {
     const end = (out) => { if (over) return; over = true; clearTimeout(timer); clearInterval(moving); v.pause(); v.removeAttribute('src'); v.load(); v.remove(); resolve(out); };
     // Its size read and no frame in 15 s: this engine cannot decode it.
     const timer = setTimeout(() => end(v.readyState === 1 ? 'cant' : null), 15000);
+    // Its still near its start (2026-12-04): the first frame unless it is black, else the first lit one of a few
+    // moments after it (the Mac's stillMoments and stillLit, PickVideo.swift), else the most lit of them.
+    let moments = null, at = 0, best = null, bestScore = -1;
+    const nextMoment = () => {
+      if (!moments) {
+        const D = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+        moments = [];
+        for (const t of [0, 0.25, 0.5, 1, 1.5, 2.5, D * 0.25, D * 0.5]) if ((!D || t < D - 0.05) && !moments.some((x) => Math.abs(x - t) < 0.05)) moments.push(t);
+        moments.sort((a, b) => a - b);
+      }
+      while (at < moments.length && moments[at] <= v.currentTime + 0.05) at++;
+      return at < moments.length ? moments[at++] : null;
+    };
     // Drawn: some pixel has colour (an engine that has not decoded the frame draws nothing).
     const draw = () => {
       if (drawn) return true;
+      // On its way to a moment: drawn when it gets there (its 'seeked').
+      if (v.seeking) return true;
       const w = v.videoWidth, h = v.videoHeight;
       if (!w || !h || v.readyState < 2) return false;
       const k = Math.min(1, 1920 / w);
@@ -156,8 +171,24 @@ function grabFrame(url) {
         const has = () => { const px = g.getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < px.length; i += 4 * 97) if (px[i]) return true; return false; };
         g.drawImage(v, 0, 0, c.width, c.height);
         if (!has()) return false;
+        // How lit it is, read at 24 x 24: its mean light and its share of bright pixels.
+        const sc = document.createElement('canvas'); sc.width = sc.height = 24;
+        const sg = sc.getContext('2d');
+        let mean = 1, bright = 1;
+        if (sg) {
+          sg.drawImage(c, 0, 0, 24, 24);
+          const px = sg.getImageData(0, 0, 24, 24).data;
+          let sum = 0, hi = 0;
+          for (let i = 0; i < px.length; i += 4) { const y = (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255; sum += y; if (y > 0.15) hi++; }
+          mean = sum / 576; bright = hi / 576;
+        }
+        const lit = mean >= 0.06 || bright >= 0.02;
+        if (lit || mean + bright > bestScore) { best = c; bestScore = lit ? Infinity : mean + bright; }
+        const t = lit ? null : nextMoment();
+        // Black: the next moment near its start, drawn when it gets there.
+        if (t != null) { v.pause(); v.currentTime = t; return true; }
         drawn = true;
-        c.toBlob((b) => end(b ? URL.createObjectURL(b) : null), 'image/jpeg', 0.86);
+        best.toBlob((b) => end(b ? URL.createObjectURL(b) : null), 'image/jpeg', 0.86);
       } catch (e) {
         // A frame the page may draw but not read (WebKit's own WebM player through the iPad app's shell: a
         // SecurityError): the canvas it was drawn on is the frame, shown as it is (paintCanvases).

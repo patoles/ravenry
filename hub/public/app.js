@@ -3287,7 +3287,10 @@ const dk = {
   where: '',          // what the Desk shows ('list', 'one:<key>', else another page): a change leaves every call looked at
   project: null,      // a project's page shown (docs/NAVIGATION.md): { id, page (GET /api/project/page), at, doneAll }
 };
-const deskOpts = () => ({ t: S, now: Date.now(), updates: nt.chipHtml(dk.activity), finished: finishedWords, inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, photos: dk.photos, confirm: dk.confirm, editing: dk.editing, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
+// A pick's video on a Desk tile (desk-view.js variantMedia): its still, drawn once on the page, with the play mark;
+// one this engine cannot decode, the still that says so.
+const deskVideo = (url, type) => (videoCant(url, type) ? cantTag(url, escRaw) : `${frameTag(url, escRaw, type)}<span class="pk-play" aria-hidden="true"></span>`);
+const deskOpts = () => ({ t: S, now: Date.now(), updates: nt.chipHtml(dk.activity), finished: finishedWords, inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, photos: dk.photos, confirm: dk.confirm, editing: dk.editing, video: deskVideo, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
 const deskNow = () => deskModel(ui.snap, { sent: dk.sent, held: dk.held, opened: dk.opened });
 function deskCalls() { return ui.snap ? deskNow().counts.calls : 0; }
 
