@@ -11,6 +11,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { mid, need, CheckError, AppError } from './flow-lib.mjs';
 import { png } from './deskchat-fixture.mjs';
+import { pickVideos } from './video-fixture.mjs';
 
 // The budgets (the perf picture, 2026-12-02: "most clicks have at least 1 second delay").
 export const PRESS_MS = 100, PANEL_MS = 150, KEY_MS = 16;
@@ -1166,6 +1167,71 @@ flow('trace-after-a-pick', '2026-12-04 ("After a card with videos/pictures and p
     await c.pump(800);
     const t6 = await c.tree();
     c.ok('trace_not_a_pick_left_open', onDesk(t6) && theCard(t6).length === 0, theCard(t6).slice(0, 6));
+  });
+
+// A video's tile on a pick card: lit (more than one colour, more light than a black frame), drawn within VIDEO_TILE_MS
+// of the card. No written source: "at once when the card is drawn" (the brief of 2026-12-04), set by this check.
+export const VIDEO_TILE_MS = 1500;
+const lumaOf = (hex) => { const m = /^#(..)(..)(..)$/.exec(hex || ''); return m ? (0.2126 * parseInt(m[1], 16) + 0.7152 * parseInt(m[2], 16) + 0.0722 * parseInt(m[3], 16)) / 255 : 0; };
+flow('pick-video-tiles', '2026-12-04 ("One detail, a card with videos shows empty previews", firefret\'s pick of four clips); DESK-019',
+  'a pick of four short videos (H.264, each black for its first 0.6 s, then colour): every tile on its card shows a still of its video (lit, never its grey ground or a black first frame) with the play mark, within 1.5 s of the card drawn; a press on one opens it large in the Desk and it plays (the elapsed time its controls draw goes on)',
+  async (c) => {
+    const q = 'Flow: which mark replaces the two white dots?';
+    const labels = ['Now', 'Rectangle', 'Softer', 'Lit string'];
+    const files = pickVideos(path.join(c.T, 'flow-videos'), labels);
+    await asked(c, ['pick', q, ...labels.flatMap((l, i) => ['--variant', `${l}=${files[i]}`])], q, 'moon-phases');
+    await c.home();
+    await callDrawn(c, q);
+    const t0 = Date.now();
+    const tileOf = (tt, l) => inCard(tt, cardOf(tt, qIn(tt, q))).find((n) => n.l === `Look at ${l} up close`);
+    need(await reveal(c, (tt) => tileOf(tt, labels[0])), 'no tile on the new pick');
+    // Every tile in sight read until each is lit, or the budget and a second more are gone.
+    let lit = [], ms = null, tiles = [];
+    while (Date.now() - t0 < VIDEO_TILE_MS + 1000) {
+      const t = await c.tree(true);
+      tiles = labels.map((l) => tileOf(t, l));
+      if (tiles.every((n) => n && n.s && n.vh >= n.h - 1)) {
+        lit = [];
+        for (const n of tiles) { const px = await c.sample(n); lit.push({ mean: px.mean, colours: px.colours, ok: px.colours >= 16 && lumaOf(px.mean) >= 0.15 }); }
+        if (lit.every((x) => x.ok)) { ms = Date.now() - t0; break; }
+      } else await reveal(c, (tt) => tileOf(tt, labels[labels.length - 1]));
+      await c.pump(100);
+    }
+    await c.shot('pick-video-tiles');
+    c.ok('every_tile_a_lit_still', lit.length === labels.length && lit.every((x) => x.ok), { lit, tiles: tiles.map((n) => n && n.l) });
+    c.ok('within_1500ms', ms != null && ms <= VIDEO_TILE_MS, { ms });
+    // The play mark: white in the middle of each tile (its triangle).
+    const marks = [];
+    for (const n of tiles.filter(Boolean)) { const px = await c.sample({ vx: n.vx + n.vw / 2 - 3, vy: n.vy + n.vh / 2 - 2, vw: 4, vh: 4 }); marks.push(lumaOf(px.mean)); }
+    c.ok('play_mark_on_each', marks.length === labels.length && marks.every((y) => y >= 0.8), marks);
+    // A press on one: it opens large in the Desk and plays.
+    const t1 = await c.tree(true);
+    const one = need(tileOf(t1, labels[1]), 'the second tile is not drawn');
+    await c.press(one, null);
+    let player = null;
+    for (let i = 0; i < 30 && !player; i++) {
+      await c.pump(100);
+      const t2 = await c.tree();
+      player = t2.nodes.filter((n) => n.s && ['AVPlayerView', 'PickPlayer', 'WKWebView'].includes(n.c) && n.vw >= 300 && n.vh >= 200).sort((a, b) => b.vw * b.vh - a.vw * a.vh)[0] || null;
+    }
+    const t3 = await c.tree();
+    c.ok('opens_large_in_the_desk', !!player && onDesk(t3) && !oldBoard(t3).length, player ? `${player.c} ${Math.round(player.vw)}x${Math.round(player.vh)}` : 'no player in sight');
+    if (!player) return;
+    // Playing: its controls (the pointer over it, moved a little each time, as his hand) read every 0.3 s for 3 s:
+    // the elapsed time they draw goes on. (Its picture is no proof here: a window off every screen gets the video's
+    // layer in the window server's picture only now and then.)
+    const said = [];
+    for (let i = 0; i < 10; i++) {
+      await c.call({ op: 'move', x: player.vx + player.vw / 2 + (i % 2) * 8, y: player.vy + player.vh - 30 });
+      await c.pump(300);
+      const tt = await c.tree();
+      const el = tt.nodes.find((n) => n.s && n.l === 'elapsed time' && /^\d+:\d\d/.test(n.t || ''));
+      said.push(el ? el.t : null);
+    }
+    await c.shot('pick-video-large');
+    c.ok('it_plays', new Set(said.filter(Boolean)).size >= 2, said);
+    const back = (await c.tree()).nodes.find((n) => n.s && n.vx > 270 && /Back to the Desk/.test((n.t || '') + ' ' + (n.l || '')));
+    if (back) await c.press(back, { text: 'Your calls' }, { timeout: 3000 });
   });
 
 flow('activity-show-opens-it', 'NOTIFICATIONS.md (an Updates line\'s Show), 4f26bcd4',

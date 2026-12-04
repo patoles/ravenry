@@ -29,6 +29,7 @@ import { track, removeTree } from '../../../tools/launchservices.mjs';
 import { guard } from '../../macos/scripts/flow-guard.mjs';
 import { CheckError } from '../../macos/scripts/flow-lib.mjs';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
+import { pickVideos } from '../../macos/scripts/video-fixture.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..', '..');
@@ -83,6 +84,62 @@ flow('phone-recommended', 'DESK-031, the recommended mark picture B',
     const card = async (q) => { const k = p.locator('#dk .dk-card', { hasText: q }).first(); await k.waitFor({ timeout: 10000 }).catch(() => {}); if (!(await k.count())) throw new CheckError(`no card for "${q}"`); await k.scrollIntoViewIfNeeded(); return (await k.innerText()); };
     c.ok('ask', /Recommended: the notes it hears\./.test(await card(qa)), 'no "Recommended: the notes it hears." on its card');
     c.ok('pick', /Recommended: Diagram\./.test(await card(qp)), 'no "Recommended: Diagram." on its card');
+  });
+
+flow('phone-pick-video-tiles', '2026-12-04 ("One detail, a card with videos shows empty previews", on the Mac; the phone\'s card put a video\'s file in an <img>); DESK-011',
+  'a pick of four short videos (H.264, each black for its first 0.6 s): every tile on its card shows a still of its video (lit, never blank or the black first frame) with the play mark, within 1.5 s of the card drawn; a tap on one opens the viewer and it plays',
+  async (c) => {
+    const p = c.page;
+    const q = 'Phone flow: which mark replaces the two white dots?';
+    const labels = ['Now', 'Rectangle', 'Softer', 'Lit string'];
+    const files = pickVideos(path.join(c.T, 'flow-videos'), labels);
+    await c.pickFiles('moon-phases', q, labels.map((l, i) => [l, files[i]]));
+    const card = p.locator('#dk .dk-card', { hasText: q }).first();
+    await card.waitFor({ timeout: 10000 }).catch(() => {});
+    if (!(await card.count())) throw new CheckError(`no card for "${q}"`);
+    const t0 = Date.now();
+    await card.scrollIntoViewIfNeeded();
+    // Each tile: its still drawn (a picture or a canvas), lit (more than a black frame, more than one colour), the play mark on it.
+    const tilesNow = () => p.evaluate((qq) => {
+      const k = [...document.querySelectorAll('#dk .dk-card')].find((e) => e.innerText.includes(qq));
+      if (!k) return null;
+      return [...k.querySelectorAll('.i-pick .dk-pic')].map((b) => {
+        const im = b.querySelector('img[src], canvas');
+        const out = { play: !!b.querySelector('.pk-play'), drawn: false, luma: 0, colours: 0 };
+        if (!im || (im.tagName === 'IMG' && !(im.complete && im.naturalWidth > 0))) return out;
+        try {
+          const s = document.createElement('canvas'); s.width = 24; s.height = 24;
+          const g = s.getContext('2d'); g.drawImage(im, 0, 0, 24, 24);
+          const d = g.getImageData(0, 0, 24, 24).data; let sum = 0; const cs = new Set();
+          for (let i = 0; i < d.length; i += 4) { sum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255; cs.add(`${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`); }
+          Object.assign(out, { drawn: true, luma: Math.round((sum / 576) * 100) / 100, colours: cs.size });
+        } catch (e) { out.err = String(e); }
+        return out;
+      });
+    }, q);
+    const litTile = (x) => x.drawn && x.luma >= 0.15 && x.colours >= 16;
+    let tiles = null, ms = null;
+    while (Date.now() - t0 < 2500) {
+      tiles = await tilesNow();
+      if (tiles && tiles.length === labels.length && tiles.every(litTile)) { ms = Date.now() - t0; break; }
+      await sleep(50);
+    }
+    await card.screenshot({ path: path.join(c.OUT, 'phone-pick-video-tiles.png') }).catch(() => {});
+    c.ok('every_tile_a_lit_still', !!tiles && tiles.length === labels.length && tiles.every(litTile), tiles);
+    c.ok('within_1500ms', ms != null && ms <= 1500, { ms });
+    c.ok('play_mark_on_each', !!tiles && tiles.length === labels.length && tiles.every((x) => x.play), tiles);
+    // A tap on one: the viewer, its video playing.
+    await card.locator('.dk-pic[data-n="1"]').tap();
+    const at = () => p.evaluate(() => { const l = document.getElementById('gl-fs'); const v = document.getElementById('gl-vid'); return l && !l.hidden && v && !v.hidden ? { t: v.currentTime, paused: v.paused, rs: v.readyState } : null; });
+    let a = null;
+    for (let i = 0; i < 40 && !(a && a.rs >= 2); i++) { await sleep(100); a = await at(); }
+    await sleep(900);
+    const b = await at();
+    await p.screenshot({ path: path.join(c.OUT, 'phone-pick-video-large.png') }).catch(() => {});
+    c.ok('it_plays_in_the_viewer', !!a && !!b && !b.paused && b.t > a.t, { a, b });
+    await p.keyboard.press('Escape').catch(() => {});
+    await p.evaluate(() => window.ravenryBack && document.getElementById('gl-fs') && !document.getElementById('gl-fs').hidden && window.ravenryBack()).catch(() => {});
+    await sleep(300);
   });
 
 flow('phone-call-answered-in-place', 'DESK-011, NOTIFICATIONS.md (the answered line)',
@@ -440,6 +497,8 @@ try {
       const vs = labels.flatMap((l, i) => { const f = path.join(dir, `${l}-${i}.png`); fs.writeFileSync(f, png(400, 240, (x, y) => (y < 40 ? [60, 60, 66] : [[34, 36, 44], [26, 30, 40], [40, 34, 30]][i % 3]))); return ['--variant', `${l}=${f}`]; });
       return asked(['pick', q, ...vs, ...more], q, project);
     },
+    /** A pick of these files asked now (`pairs`: [label, path]), ended with the run. */
+    async pickFiles(project, q, pairs, more = []) { return asked(['pick', q, ...pairs.flatMap(([l, f]) => ['--variant', `${l}=${f}`]), ...more], q, project); },
     /** The open chat's box (its foot's). */
     box: () => page.locator('#dk-ch-foot textarea').first(),
   };
