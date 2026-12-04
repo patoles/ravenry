@@ -5983,7 +5983,8 @@ const talkView = () => talk.view({ who: talkWho(snapshot.works, ((registry.load(
 //   POST /api/talk/item   { id, action: edit|strike|keep|save, text? }
 async function talkWrite(req, res, p) {
   let body;
-  try { body = await jsonBody(req, 1e5); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  // A message said may be long (talk.MAX_SAY, with room for its JSON escapes); the other routes are small.
+  try { body = await jsonBody(req, p === '/api/talk/say' ? 2 * talk.MAX_SAY + 64 * 1024 : 1e5); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
   const b = body && typeof body === 'object' ? body : {};
   try {
     if (p === '/api/talk/say') return sendJson(res, 200, { ok: true, talk: decorate(talk.say(b.text, { pictures: b.pictures || [] })) });

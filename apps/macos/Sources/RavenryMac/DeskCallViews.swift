@@ -357,6 +357,40 @@ final class DeskPickTile: Box, DeskGridItem {
     }
 }
 
+// MARK: words past a box's most lines
+
+/// A box that grows to its most lines (a chat's or a card's, DeskSayField; Talk's, DeskWrapField) holds the rest of
+/// its words inside it: the wheel over it scrolls them, and the caret stays in sight as words come (2026-12-04: a long
+/// text pasted in Talk showed its first lines, and the wheel moved nothing).
+enum BoxScroll {
+    /// The field editor and the clip view it scrolls in, while the box is typed in.
+    static func editor(_ f: NSTextField) -> (NSTextView, NSClipView)? {
+        guard let tv = f.currentEditor() as? NSTextView, let cv = tv.superview as? NSClipView else { return nil }
+        return (tv, cv)
+    }
+    /// The wheel over the box: its words scroll while there is more of them that way; true when it took the wheel.
+    static func wheel(_ f: NSTextField, _ e: NSEvent) -> Bool {
+        guard let (tv, cv) = editor(f) else { return false }
+        let most = max(0, tv.frame.height - cv.bounds.height)
+        guard most > 1 else { return false }
+        let line = ceil(NSLayoutManager().defaultLineHeight(for: f.font ?? Fonts.pt(13)))
+        let dy = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * line
+        let y0 = cv.bounds.origin.y
+        // The clip view is flipped (the text view is): a wheel up (dy > 0) shows the words above.
+        let y = min(most, max(0, (cv.isFlipped ? y0 - dy : y0 + dy)))
+        guard abs(y - y0) > 0.1 else { return false }
+        cv.setBoundsOrigin(NSPoint(x: cv.bounds.origin.x, y: y))
+        return true
+    }
+    /// The caret in sight once the box is laid out at its new height (a paste ends with the caret past its last line).
+    static func caretInSight(_ f: NSTextField) {
+        DispatchQueue.main.async { [weak f] in
+            guard let f, let (tv, _) = editor(f) else { return }
+            tv.scrollRangeToVisible(tv.selectedRange())
+        }
+    }
+}
+
 // MARK: the reply box D
 
 /// The reply box's field: words that wrap and grow it from one line to four, then scroll; Enter sends; no new line
@@ -399,7 +433,13 @@ final class DeskSayField: DeskField {
     override func layout() {
         super.layout()
         if abs(bounds.width - lastWidth) > 0.5 { lastWidth = bounds.width; invalidateIntrinsicContentSize() }
+        // Its caret in sight once laid out at its new height (BoxScroll).
+        if followCaret, let (tv, _) = BoxScroll.editor(self) {
+            tv.scrollRangeToVisible(tv.selectedRange())
+            if abs(frame.height - intrinsicContentSize.height) < 0.5 { followCaret = false }
+        }
     }
+    private var followCaret = false
     override func controlTextDidChange(_ n: Notification) {
         // Words on several lines (pasted) become one line, but in a chat's box; an attachment's mark (U+FFFC) never stays.
         let v = stringValue
@@ -416,8 +456,10 @@ final class DeskSayField: DeskField {
         // the whole window out again (the release gate's 27 to 35 ms keys).
         let h = min(4, lines)
         if h != shownLines { shownLines = h; invalidateIntrinsicContentSize() }
+        if lines > 4 { followCaret = true; BoxScroll.caretInSight(self) }
         super.controlTextDidChange(n)
     }
+    override func scrollWheel(with e: NSEvent) { followCaret = false; if !BoxScroll.wheel(self, e) { super.scrollWheel(with: e) } }
     /// The lines it was last laid out for.
     private var shownLines = 0
     override func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {

@@ -491,10 +491,16 @@ class DeskField: NSTextField, NSTextFieldDelegate {
     func boxedField() -> Box { wellBox(self) }
 }
 
-/// A field whose words wrap at its width and grow it, line by line (a drafted check, an outcome): Return still
-/// ends the line, as in a one-line field.
+/// A field whose words wrap at its width and grow it, line by line (a drafted check, an outcome, Talk's box), up to
+/// `maxLines`; past them its words scroll inside it, as a chat's box does at four (DeskSayField). Return still ends
+/// the line, as in a one-line field.
 final class DeskWrapField: DeskField {
     private var lastWidth: CGFloat = 0
+    /// The most lines it grows to (2026-12-04: a long text pasted in Talk grew its box to the whole text's height,
+    /// 2,300 points for 8,000 characters, and the box ran over the page and past the window's top).
+    var maxLines = 8
+    /// Its height changed: a page that lays itself out by frames (Talk's) lays itself out again.
+    var onHeight: (() -> Void)?
     override init(_ placeholder: String, value: String = "") {
         super.init(placeholder, value: value)
         cell?.usesSingleLineMode = false
@@ -509,21 +515,35 @@ final class DeskWrapField: DeskField {
     required init?(coder: NSCoder) { fatalError() }
     override var intrinsicContentSize: NSSize {
         let w = bounds.width > 20 ? bounds.width - 4 : 400
-        let text = (currentEditor()?.string ?? stringValue).isEmpty ? (placeholderString ?? " ") : (currentEditor()?.string ?? stringValue)
-        let r = (text as NSString).boundingRect(with: NSSize(width: w, height: 10000), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font ?? Fonts.pt(13)])
-        return NSSize(width: NSView.noIntrinsicMetric, height: max(ceil(r.height) + 2, ceil((font ?? Fonts.pt(13)).boundingRectForFont.height)))
+        let f = font ?? Fonts.pt(13)
+        let all = (currentEditor()?.string ?? stringValue).isEmpty ? (placeholderString ?? " ") : (currentEditor()?.string ?? stringValue)
+        // Measured on its first words only, enough to fill its most lines at any width: a text of 100,000 characters
+        // is never laid out whole for each key.
+        let text = all.count > maxLines * 600 ? String(all.prefix(maxLines * 600)) : all
+        let r = (text as NSString).boundingRect(with: NSSize(width: w, height: 100000), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: f])
+        let most = CGFloat(maxLines) * ceil(NSLayoutManager().defaultLineHeight(for: f)) + 2
+        return NSSize(width: NSView.noIntrinsicMetric, height: min(most, max(ceil(r.height) + 2, ceil(f.boundingRectForFont.height))))
     }
     override func layout() {
         super.layout()
         if abs(bounds.width - lastWidth) > 0.5 { lastWidth = bounds.width; invalidateIntrinsicContentSize() }
+        if followCaret, let (tv, _) = BoxScroll.editor(self) {
+            tv.scrollRangeToVisible(tv.selectedRange())
+            if abs(frame.height - intrinsicContentSize.height) < 0.5 { followCaret = false }
+        }
     }
     override func controlTextDidChange(_ n: Notification) {
-        // Laid out again only when its height changes, never for each key (DeskSayField).
+        // Laid out again only when its height changes, never for each key (DeskSayField): against the height it is
+        // laid out at, so words set in code (a send that empties it) never leave a stale height behind.
         let h = intrinsicContentSize.height
-        if h != shownH { shownH = h; invalidateIntrinsicContentSize() }
+        if abs(h - frame.height) > 0.5 { invalidateIntrinsicContentSize(); onHeight?() }
+        if h >= CGFloat(maxLines) * ceil(NSLayoutManager().defaultLineHeight(for: font ?? Fonts.pt(13))) { followCaret = true; BoxScroll.caretInSight(self) }
         super.controlTextDidChange(n)
     }
-    private var shownH: CGFloat = 0
+    /// Its words past its most lines came: the caret is kept in sight until it is laid out at its new height (growing
+    /// lays its field editor out again, at its first line).
+    private var followCaret = false
+    override func scrollWheel(with e: NSEvent) { followCaret = false; if !BoxScroll.wheel(self, e) { super.scrollWheel(with: e) } }
 }
 
 /// "8 s", "2 min": how long since a moment, counting while it is on screen.

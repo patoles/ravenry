@@ -206,7 +206,11 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   assistants: [...], talk: { id, startedAt, messages: [...], turn }, items:
   [...], past: [{ talk, startedAt, endedAt, items }], who: [...] }`.
 - POST `/api/talk/say` `{ text, pictures? }` (person): opens a talk when none
-  is, adds the message, starts the turn.
+  is, adds the message, starts the turn. The words go whole, up to 256 KB
+  (talk.mjs `MAX_SAY`; 8000 bytes until 2026-12-04, when a pasted brief was
+  refused and the Mac said nothing); past it, 413 with why in words, which
+  the Mac says under its box, the words kept there. The Mac's box grows to 8
+  lines, then scrolls its words inside it (DeskWrapField `maxLines`).
 - POST `/api/talk/model` `{ assistant?, model }` (person): the next reply's.
 - POST `/api/talk/stop` (person): stops the reply coming.
 - POST `/api/talk/end` (person): ends the talk.

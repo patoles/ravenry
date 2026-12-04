@@ -45,7 +45,10 @@ export const FILE = path.join(DIR, 'talk.json');
 export const LEAD = path.join(DIR, 'lead');
 export const PICS = path.join(DIR, 'pics');
 export const TURN_MS = 5 * 60 * 1000;
-export const MAX_SAY = 8000;
+// What one message to the lead may be: a long text pasted whole (2026-12-04, a hackathon brief of some 7,000
+// characters was refused at 8000 bytes, and the Mac said nothing). 256 KB stays well inside what a command line
+// takes (macOS: 1 MB, OpenCode and Antigravity are given the prompt as an argument).
+export const MAX_SAY = 256 * 1024;
 export const MAX_ITEM = 600;
 export const KINDS = ['decided', 'work', 'open'];
 const MAX_PICS = 6;
@@ -344,7 +347,7 @@ function endTurn(me, code, sig) {
 export function say(text, { pictures = [] } = {}) {
   const words = String(text == null ? '' : text).trim();
   if (!words && !(pictures || []).length) throw fail(400, 'Say something first.');
-  if (Buffer.byteLength(words) > MAX_SAY) throw fail(400, `${MAX_SAY} bytes at most.`);
+  if (Buffer.byteLength(words) > MAX_SAY) throw fail(413, `That is longer than Talk takes: ${MAX_SAY / 1024} KB at most, and this is ${Math.ceil(Buffer.byteLength(words) / 1024)} KB.`);
   if (turn) throw fail(409, 'Wait for its reply, or stop it.');
   if (!Array.isArray(pictures) || pictures.length > MAX_PICS) throw fail(400, `${MAX_PICS} pictures at most.`);
   const d = load();

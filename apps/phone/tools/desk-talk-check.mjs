@@ -356,6 +356,42 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
     check('end_talk_asks_then_ends', !!en && !tkEnd.open && !!ended && ended.sub === T('talk.nothingOpen') && !ended.end && ended.links === 0, JSON.stringify({ posted: !!en, hubOpen: !!tkEnd.open, ...ended }));
     await cx.close();
   }
+
+  // ---------------------------------------------------------------- a long text pasted in the box, at 412
+  // 2026-12-04, on the Mac: "Pasting a long text in Talk breaks the UI, also it couldnt send" (a brief of some 7,000
+  // characters). Here the box stays one line in its row, the page never wider than the screen, and Send posts the
+  // words whole (the page cut them at 8,000 characters), the hub has them as posted.
+  {
+    const { c: cl, p: pl } = await open(412, 915, '#/desk/talk');
+    const { longText } = await import('../../macos/scripts/flows-mac.mjs');
+    // With a past talk it opens on Came out of this: the talk's tab, as he taps it.
+    if ((await tab(pl)) !== 'talk') { await pl.tap('#dk-tk-seg [data-tk-tab="talk"]'); await sleep(300); }
+    for (const n of [8000, 100000]) {
+      await until(async () => { const tk = await talkOf(); return !(tk.talk && tk.talk.replying); }, 15000);
+      const text = longText(n);
+      const b0 = await boxLook(pl);
+      await pl.tap('#tk-in');
+      await pl.fill('#tk-in', '');
+      // As a paste lands: the words inserted where the caret is (CDP Input.insertText, the editing path a paste takes).
+      const s = await cl.newCDPSession(pl);
+      await s.send('Input.insertText', { text });
+      await s.detach();
+      await sleep(300);
+      const held = await pl.evaluate(() => document.getElementById('tk-in').value);
+      const b1 = await boxLook(pl);
+      const f1 = await fit(pl);
+      check(`talk_long_paste_box_bounded_${n}`, !!b0 && !!b1 && Math.abs(b1.boxH - b0.boxH) <= 1 && centredOk(b1) && fitOk(f1), JSON.stringify({ before: b0 && b0.boxH, after: b1 && b1.boxH, fit: f1 }));
+      // Nothing of it lost in the box but its line breaks (a one-line box takes none).
+      check(`talk_long_paste_held_whole_${n}`, held.length >= text.replace(/\n/g, '').length && held.replace(/\s+/g, '') === text.replace(/\s+/g, ''), `${held.length} of ${text.length}`);
+      const before = posts.length;
+      await pl.tap('#dk-tk-send button');
+      const sent = await until(() => posts.slice(before).find((x) => x.path === '/api/talk/say') || null, 8000);
+      const said = await until(async () => { const tk = await talkOf(); const m = tk.talk && tk.talk.messages.filter((x) => x.kind === 'you').pop(); return m && m.text === held.trim() ? m : null; }, 8000);
+      check(`talk_long_paste_sent_whole_${n}`, !!sent && sent.body.text === held.trim() && !!said, JSON.stringify({ posted: sent && sent.body.text.length, held: held.length, hub: said ? said.text.length : null }));
+      if (n === 8000) await shot(pl, 'talk-412-long-paste-sent');
+    }
+    await cl.close();
+  }
 }
 
 // ---------------------------------------------------------------- on its own board

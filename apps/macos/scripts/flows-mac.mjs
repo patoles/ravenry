@@ -1823,3 +1823,165 @@ flow('copy-selected-words', COPY_SRC,
     c.ok('cmd_c_copies_code_as_written', (pb3.text || '').replace(/\n$/, '') === '! sh launch-sq.sh' && !/[\u2028\u2009]/.test(pb3.text || ''), { read: pb3.text });
     console.error(`flowcheck: selected code: the pasteboard read ${JSON.stringify(pb3.text)}`);
   });
+
+// ============ a long text pasted in Talk (appended with the fix; Desk.swift DeskWrapField, DeskTalk.swift, talk.mjs)
+/**
+ * A long text as he pasted one (2026-12-04: a hackathon brief of some 7,000 characters): paragraphs, blank lines,
+ * straight and curly quotes, an apostrophe, an accent and an email address, `n` characters long, no space at either end.
+ */
+export function longText(n) {
+  const paras = [
+    'Track 1: Collect',
+    'Find real-world agent activity, ideally before it causes harm, and say which kind of actor is behind it. Real data is the scarcest ingredient; repeatable pipelines beat one-off finds.',
+    'Build "honeypots" and tripwires on infrastructure you control. For example, a model endpoint whose answers carry an inert canary token: agents that repeat it identify themselves, and nothing runs on anyone else\'s machine.',
+    '',
+    'Track 2: Simulate',
+    'Generate realistic traces where the actor type is known by design, so attribution has ground truth to learn from. Evasive variants blur the lines on purpose: a human mimicking agent timing, or an agent adding human-like delays.',
+    '“Ground each scenario in a threat model,” the organisers wrote: what the agent is trying to achieve, and the earliest point a defender could see it. Café rules apply.',
+    '',
+    'Rules for safe, lawful research',
+    'Stay passive in the wild. Honeypots only observe. Keep simulations sealed. Ask before scanning. Report live finds privately to sprints@example.org before publishing, and wait for the review.',
+    '',
+  ];
+  let s = '';
+  for (let i = 0; s.length < n; i++) s += paras[i % paras.length] + '\n';
+  s = s.slice(0, n);
+  // No space or line break at either end (the box and the hub take the words trimmed).
+  while (/\s$/.test(s)) s = s.slice(0, -1) + 'x';
+  return s;
+}
+/** Talk's box as drawn: its field (the placeholder "Say anything..."), or null. */
+const talkBoxOf = (t) => t.nodes.find((n) => n.c === 'DeskWrapField' && n.edit && /^Say anything/.test(n.ph || '')) || null;
+/** His window's frame (the main one, at least 600 wide). */
+const winFrame = async (c) => { const w = ((await c.call({ op: 'windows' })).windows || []).find((x) => x.visible && x.w >= 600); return w ? { x: w.x, y: w.y, w: w.w, h: w.h } : null; };
+const sameFrame = (a, b) => !!a && !!b && ['x', 'y', 'w', 'h'].every((k) => Math.abs(a[k] - b[k]) <= 0.5);
+/**
+ * The panes of the board's daemon whose input log has words holding `mark` (`ravenry inputs`): where a paste went
+ * other than the box he pasted in (2026-12-04, 14:09: his paste meant for Talk went as keys into firefret's terminal
+ * under the Desk, 6e9e6cc5). [{ pane, n }].
+ */
+async function panesGiven(c, mark) {
+  const { execFileSync } = await import('node:child_process');
+  const bin = path.join(c.T, 'flow-asks');
+  fs.mkdirSync(bin, { recursive: true });
+  try { fs.symlinkSync(c.B.RD, path.join(bin, 'ravenry')); } catch { /* there */ }
+  const rv = (args) => JSON.parse(execFileSync(path.join(bin, 'ravenry'), [...args, '--json', '--socket', c.B.sock], { env: c.B.env, encoding: 'utf8', timeout: 10000, maxBuffer: 64 << 20 }));
+  let panes;
+  try { const l = rv(['ls', '--all']); panes = Array.isArray(l) ? l : l.panes || []; } catch (e) { throw new CheckError(`the board's panes could not be listed: ${e.message}`); }
+  if (!panes.length) throw new CheckError('the board\'s daemon lists no pane');
+  const out = [];
+  for (const p of panes) {
+    let r = null;
+    try { r = rv(['inputs', p.id, '--limit', '200']); } catch { continue; }
+    const n = (r.inputs || []).filter((x) => String(x.text || '').includes(mark)).length;
+    if (n) out.push({ pane: p.id, name: p.name || '', n });
+  }
+  return { panes: panes.length, given: out };
+}
+/** The most the Talk box grows to before its words scroll inside it (DeskWrapField.maxLines, 8 lines of 14 pt). */
+const TALK_BOX_MAX = 150;
+
+flow('talk-long-paste', '2026-12-04 ("Pasting a long text in Talk breaks the UI, also it couldnt send"); TALK.md (the message box)',
+  'a long text (8,000, 30,000 and 100,000 characters: paragraphs, blank lines, quotes, an email) pasted with Cmd+V in Talk\'s box: the window and the Talk page keep their frames, the box grows to its maximum (8 lines) and scrolls its words inside; Return sends it whole (the hub and the lead have it byte for byte), his bubble drawn, the column never empty; a text past what Talk takes (256 KB) stays in the box and says why under it',
+  async (c) => {
+    await pressRow(c, 'Talk', { text: 'Talk', in: [90, 0, 300, 45] });
+    await c.pump(500);
+    const leadDir = path.join(c.T, 'talk-lead');
+    const turns = () => (fs.existsSync(leadDir) ? fs.readdirSync(leadDir).filter((f) => /^turn-\d+\.json$/.test(f)) : []);
+    // Each one waits for the reply before it (one turn at a time).
+    const idle = async () => { for (let i = 0; i < 100; i++) { const tk = (await c.B.hub.state()).talk || {}; if (!(tk.talk && tk.talk.replying)) return true; await c.pump(150); } return false; };
+    const into = async () => {
+      const t = await c.tree();
+      const box = talkBoxOf(t);
+      if (!box || !box.s) throw new CheckError('Talk\'s box is not drawn');
+      for (let i = 0; i < 3; i++) { await c.press(box); const f = await c.focus(); if (f.field === 'DeskWrapField') break; if (i === 2) throw new (f.keyWindow === false ? CheckError : AppError)(`Talk's box, clicked three times, kept no keyboard (${f.responder || 'nothing'} has it)`); await c.pump(300); }
+      // Empty, as he starts (what an earlier try left in it goes).
+      const f = await c.focus();
+      if (f.words) { await c.key('a', ['cmd']); await c.key('Backspace'); }
+    };
+    // A page with nothing on it (the column he saw blank): the Talk page in sight with no box, or a box outside the window.
+    const drawnWhole = (t) => {
+      const page = t.nodes.find((n) => n.s && n.c === 'DeskTalkPage');
+      const box = talkBoxOf(t);
+      const thread = page && t.nodes.find((n) => n.s && n.c === 'StackScroll' && n.vx >= page.vx && n.vx < page.vx + 40 && n.vh > 100);
+      return { ok: !!page && !!box && box.s && box.vh >= 12 && box.y >= 0 && box.y + box.h <= t.H + 0.5 && !!thread, page: page && [page.x, page.y, page.w, page.h], box: box && [box.x, box.y, box.w, box.h, box.s], thread: thread && [thread.vy, thread.vh] };
+    };
+    await into();
+    const win0 = await winFrame(c);
+    const t0 = await c.tree();
+    const page0 = t0.nodes.find((n) => n.s && n.c === 'DeskTalkPage');
+    const box0 = talkBoxOf(t0);
+    if (!win0 || !page0 || !box0) throw new CheckError(`Talk not drawn to start (${JSON.stringify({ win: !!win0, page: !!page0, box: !!box0 })})`);
+    const pageFrame = (t) => { const p = t.nodes.find((n) => n.s && n.c === 'DeskTalkPage'); return p ? { x: p.x, y: p.y, w: p.w, h: p.h } : null; };
+    for (const n of [8000, 30000, 100000]) {
+      const text = longText(n);
+      await idle();
+      await into();
+      const pb = await c.call({ op: 'pasteboard', text });
+      if (!pb.ok || !pb.own) throw new CheckError(`the text could not be put on the check's pasteboard: ${JSON.stringify(pb)}`);
+      await c.key('v', ['cmd']);
+      await c.pump(600);
+      const f = await c.focus();
+      const t = await c.tree();
+      const box = talkBoxOf(t);
+      c.ok(`pasted_whole_${n}`, f.field === 'DeskWrapField' && f.words === text, { field: f.field, length: (f.words || '').length });
+      c.ok(`window_frame_kept_${n}`, sameFrame(await winFrame(c), win0), { before: win0, after: await winFrame(c) });
+      c.ok(`talk_page_frame_kept_${n}`, sameFrame(pageFrame(t), { x: page0.x, y: page0.y, w: page0.w, h: page0.h }), { before: [page0.x, page0.y, page0.w, page0.h], after: pageFrame(t) });
+      c.ok(`box_at_most_its_maximum_${n}`, !!box && box.h <= TALK_BOX_MAX && box.h >= box0.h && box.y >= 0 && box.y + box.h <= t.H, box && { y: box.y, h: box.h, max: TALK_BOX_MAX, windowH: t.H });
+      const whole = drawnWhole(t);
+      c.ok(`thread_and_send_in_sight_${n}`, whole.ok && !!t.nodes.find((x) => x.s && x.t === 'Send'), whole);
+      // Its words scroll inside it: the field's text view taller than the box, moved by the wheel over the box.
+      const tv = (tt) => { const b = talkBoxOf(tt); return b && tt.nodes.find((x) => x.c === 'NSTextView' && tt.ancestors(x).includes(b)); };
+      const v0 = tv(t);
+      if (box) { await c.scroll(box.vx + box.vw / 2, box.vy + box.vh / 2, -20); await c.pump(200); }
+      const t2 = await c.tree();
+      const v1 = tv(t2);
+      c.ok(`words_scroll_inside_the_box_${n}`, !!box && !!v0 && !!v1 && v0.h > box.h + 20 && v1.y > v0.y + 5 && sameFrame(await winFrame(c), win0), { box: box && box.h, textView: v0 && [v0.y, v0.h], afterWheel: v1 && [v1.y, v1.h] });
+      if (n === 8000) await c.shot('talk-long-paste-box');
+      // Return sends it: his bubble with the whole text, the box empty and still his, the column drawn all along.
+      const before = turns().length;
+      const r = await c.key('Return', [], null);
+      let empty = null;
+      for (let i = 0; i < 12; i++) { const tt = await c.tree(); const w = drawnWhole(tt); if (!w.ok && !empty) { empty = w; await c.shot(`talk-long-paste-empty-${n}`); } await c.pump(150); }
+      c.ok(`column_never_empty_${n}`, !empty, empty || '');
+      let mine = null;
+      for (let i = 0; i < 40 && !mine; i++) { const tk = ((await c.B.hub.state()).talk || {}).talk; mine = tk && (tk.messages || []).find((m) => m.kind === 'you' && m.text === text); if (!mine) await c.pump(150); }
+      c.ok(`the_hub_has_it_byte_for_byte_${n}`, !!mine, mine ? '' : 'not in the talk');
+      let lead = null;
+      for (let i = 0; i < 40 && !lead; i++) { lead = turns().slice(before).map((f) => JSON.parse(fs.readFileSync(path.join(leadDir, f), 'utf8'))).find((x) => (x.prompt || '').includes(text)); if (!lead) await c.pump(150); }
+      c.ok(`the_lead_was_given_it_whole_${n}`, !!lead, lead ? '' : `no turn of the lead's had it (${turns().length - before} turns)`);
+      await c.pump(300);
+      const t3 = await c.tree(true);
+      // The tree gives a view's first 6,000 characters (FlowDriver.m wordsOf); the hub's copy above is checked whole. Every
+      // text here starts alike: his newest bubble is the lowest.
+      const bubble = t3.nodes.filter((x) => x.h > 0 && !x.edit && x.t === text.slice(0, 6000)).sort((a, b) => b.y - a.y)[0];
+      const f3 = await c.focus();
+      c.ok(`his_bubble_drawn_${n}`, !!bubble && (bubble.s || bubble.vh > 0), bubble ? [bubble.x, bubble.y, bubble.w, bubble.h, bubble.s] : 'no bubble says it');
+      c.ok(`box_empty_after_${n}`, f3.words === '' && f3.field === 'DeskWrapField', { length: (f3.words || '').length, field: f3.field, key: r.ok });
+      if (n === 8000) await c.shot('talk-long-paste-sent');
+      // Into Talk's box and nowhere else: no pane of the board was given any of it.
+      const given = await panesGiven(c, 'sprints@example.org');
+      c.ok(`no_pane_given_it_${n}`, given.given.length === 0, given);
+    }
+    // Past what Talk takes: kept in the box, why said in words under it, nothing sent, the page whole.
+    {
+      await idle();
+      await into();
+      const text = longText(300000);
+      await c.call({ op: 'pasteboard', text });
+      await c.key('v', ['cmd']);
+      await c.pump(600);
+      const sent = ((((await c.B.hub.state()).talk || {}).talk || {}).messages || []).length;
+      await c.key('Return', [], null);
+      let why = null;
+      for (let i = 0; i < 30 && !why; i++) { const tt = await c.tree(); const b = talkBoxOf(tt); why = b && tt.nodes.find((x) => x.s && /at most|too long|longer than/i.test(x.t || '') && x.vy >= b.vy + b.vh - 2 && x.vy < b.vy + b.vh + 60); if (!why) await c.pump(150); }
+      const f = await c.focus();
+      const t = await c.tree();
+      await c.shot('talk-long-paste-too-long');
+      c.ok('too_long_kept_in_the_box', (f.words || '').length === text.length, (f.words || '').length);
+      c.ok('too_long_says_why_under_the_box', !!why, why ? why.t : 'nothing under the box');
+      c.ok('too_long_page_whole', drawnWhole(t).ok && sameFrame(await winFrame(c), win0), drawnWhole(t));
+      c.ok('too_long_not_sent', ((((await c.B.hub.state()).talk || {}).talk || {}).messages || []).length === sent);
+      await c.key('a', ['cmd']); await c.key('Backspace');
+    }
+  }, { limit: 300000 });

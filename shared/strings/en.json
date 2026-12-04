@@ -1953,6 +1953,8 @@
   "talk.send": "Send",
   "talk.stop": "Stop",
   "talk.waitForReply": "Wait for its reply, or stop it.",
+  "talk.notSent": "Not sent: {why} Your words are still in the box.",
+  "talk.notSentCode": "the board answered {code}.",
   "talk.thinking": "Thinking",
   "talk.youSwitchedTo": "You switched to",
   "talk.pictureN": "picture: {name}",

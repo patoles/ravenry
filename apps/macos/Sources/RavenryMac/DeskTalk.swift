@@ -76,6 +76,9 @@ final class DeskTalkPage: Box {
     private let composerHead = Box()
     private let sendSlot = Box()
     private let picsRow = Box()
+    /// Why his words were not sent, in words under the box (they stay in it); gone once he types.
+    private let whyRow = Box()
+    private(set) var sendError: String?
     /// For the self-test: buttons and rows by name, and what it did.
     var buttons: [String: RButton] = [:]
     var rows: [String: NSView] = [:]
@@ -102,12 +105,15 @@ final class DeskTalkPage: Box {
         composer.onDrop = { [weak self] urls in self?.add(pictures: urls) }
         field.font = Fonts.pt(14)
         field.onSubmit = { [weak self] v in self?.send(v) }
+        // The box grows to its most lines (DeskWrapField.maxLines) and the page, laid out by frames, follows it.
+        field.onHeight = { [weak self] in self?.needsLayout = true }
+        field.onChange = { [weak self] _ in if self?.sendError != nil { self?.sendError = nil; self?.rebuild() } }
         field.setAccessibilityLabel(t("talk.placeholder"))
         let fieldBox = wellBox(field)
         let note = label(t("talk.workKeepsRunning"), Fonts.pt(12.5), "tx3")
         note.setContentCompressionResistancePriority(.init(200), for: .horizontal)
         let foot = hstack([mic(), note, spring(), sendSlot], spacing: 12)
-        let inner = vstack([composerHead, picsRow, fieldBox, foot], spacing: 12)
+        let inner = vstack([composerHead, picsRow, fieldBox, whyRow, foot], spacing: 12)
         inner.translatesAutoresizingMaskIntoConstraints = false
         composer.addSubview(inner)
         NSLayoutConstraint.activate([inner.leadingAnchor.constraint(equalTo: composer.leadingAnchor, constant: 14), inner.trailingAnchor.constraint(equalTo: composer.trailingAnchor, constant: -14),
@@ -130,7 +136,7 @@ final class DeskTalkPage: Box {
     func update(_ st: HubState, force: Bool = false) {
         talk = st.raw["talk"] as? [String: Any] ?? [:]
         works = st.works
-        let o: [String: Any] = ["t": talk, "w": works.filter { w in items.contains { (($0["work"] as? [String: Any])?["id"] as? String) == w.id } }.map(\.raw), "e": editing ?? "", "p": pictures.map(\.path), "s": sending]
+        let o: [String: Any] = ["t": talk, "w": works.filter { w in items.contains { (($0["work"] as? [String: Any])?["id"] as? String) == w.id } }.map(\.raw), "e": editing ?? "", "p": pictures.map(\.path), "s": sending, "x": sendError ?? ""]
         let s = (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard force || s != sig else { return }
         sig = s
@@ -426,6 +432,15 @@ final class DeskTalkPage: Box {
             chips.append(DK.button(t("talk.cancel"), .link, big: false) { [weak self] in self?.pictures = []; self?.rebuild() })
             DeskTalkPage.pin(hstack(chips + [spring()], spacing: 8), in: picsRow)
         }
+        whyRow.subviews.forEach { $0.removeFromSuperview() }
+        whyRow.isHidden = sendError == nil
+        if let why = sendError {
+            // As a nudge under a Desk box is drawn (DeskNotices placeNotices).
+            let l = label(t("talk.notSent", ["why": why]), Fonts.pt(12.5, .medium), "bad", lines: 3)
+            l.setAccessibilityLabel(l.stringValue)
+            DeskTalkPage.pin(hstack([Icon("warn", "bad", size: 13), l, spring()], spacing: 6, insets: NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)), in: whyRow)
+            rows["notSent"] = l
+        }
         sendSlot.subviews.forEach { $0.removeFromSuperview() }
         let b = replying ? DK.button(t("talk.stop"), .normal) { [weak self] in self?.stop() } : DK.button(t("talk.send"), .primary) { [weak self] in self?.send(self?.field.stringValue ?? "") }
         b.widthAnchor.constraint(greaterThanOrEqualToConstant: 76).isActive = true
@@ -470,6 +485,7 @@ final class DeskTalkPage: Box {
         guard (!v.isEmpty || !pictures.isEmpty), !sending, let hub else { return }
         if replying { Board.lastFront?.nudge(t("talk.waitForReply"), field: field, at: self); return }
         sending = true
+        sendError = nil
         log.append("say \(v.prefix(40))")
         var body: [String: Any] = ["text": v]
         if !pictures.isEmpty { body["pictures"] = pictures.map(\.path) }
@@ -482,7 +498,12 @@ final class DeskTalkPage: Box {
                 self.pictures = []
                 self.log.append("said")
                 if let tk = j["talk"] as? [String: Any], let st = self.desk?.current { self.talk = tk; self.works = st.works }
-            } else { Board.lastFront?.failed(j["error"] as? String ?? "\(code)", at: self); self.log.append("say refused \(code)") }
+            } else {
+                // Not sent: his words stay in the box, and why is said under it (a band of the old board's was
+                // drawn nowhere here, 2026-12-04).
+                self.sendError = (j["error"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? t("talk.notSentCode", ["code": "\(code)"])
+                self.log.append("say refused \(code)")
+            }
             self.rebuild()
         }
         rebuild()

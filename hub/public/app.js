@@ -4646,7 +4646,9 @@ async function talkItem(id, action, text) {
 async function talkSay(text) {
   const tk = talkNow();
   if (tk && tk.talk && tk.talk.replying) { nudge(S('talk.waitForReply')); return; }
-  const j = await talkPost('/api/talk/say', { text: text.slice(0, 8000) }, 'talk');
+  // Whole, however long (2026-12-04: a pasted brief was cut at 8000 characters here); the hub says when it is past what
+  // Talk takes, and the box keeps the words.
+  const j = await talkPost('/api/talk/say', { text }, 'talk');
   if (!j) return;
   delete dk.drafts.talk;
   const input = $('#tk-in');

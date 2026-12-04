@@ -359,6 +359,23 @@ await replyDone(1);
 const r8 = turnRec(8);
 check('live: the next talk is a new session, on the model last chosen', again.status === 200 && r8.argv.includes('--session-id') && r8.argv[r8.argv.indexOf('--model') + 1] === 'fable' && r8.argv[r8.argv.indexOf('--session-id') + 1] !== af('--session-id'), r8.argv.join(' '));
 
+// A long text pasted whole (2026-12-04: a brief of some 7,000 characters, with curly quotes, was refused at 8000 bytes):
+// 100,000 characters in paragraphs, blank lines, quotes and an email address, taken whole and given to the lead whole;
+// one past talk.MAX_SAY refused in words, the thread unchanged.
+{
+  const para = ['Track 1: Collect', 'Find real-world agent activity before it causes harm; repeatable pipelines beat one-off finds.', '', '\u201CGround each scenario in a threat model,\u201D they wrote. Caf\u00E9 rules apply; it\'s "sealed".', 'Report live finds to sprints@example.org first.', ''];
+  const long = (n) => { let x = ''; for (let i = 0; x.length < n; i++) x += para[i % para.length] + '\n'; return x.slice(0, n).replace(/\s+$/, '') + '.'; };
+  const text = long(100000);
+  const big = await call('POST', '/api/talk/say', { text });
+  const dl = await replyDone(2);
+  const r9 = turnRec(9);
+  const mine = dl && dl.t.talk.messages.filter((m) => m.kind === 'you').pop();
+  check('live: a 100,000-character text is taken whole, byte for byte, and given to the lead whole', big.status === 200 && !!mine && mine.text === text && !!r9 && r9.prompt.includes(text) && !dl.r.error, `${big.status} ${big.text.slice(0, 200)} ${mine && mine.text.length}`);
+  const n9 = (await talkNow()).talk.messages.length;
+  const over = await call('POST', '/api/talk/say', { text: long(talk.MAX_SAY + 4096) });
+  check('live: a text past what Talk takes is refused in words (413), nothing added to the thread', over.status === 413 && /longer than Talk takes: 256 KB at most/.test(over.body && over.body.error) && (await talkNow()).talk.messages.length === n9, over.text.slice(0, 300));
+}
+
 passed = fails === 0;
 console.log(fails ? `\n${fails} failed` : `\nall ${passes} passed`);
 process.exit(fails ? 1 : 0);
