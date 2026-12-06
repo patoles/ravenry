@@ -46,9 +46,10 @@ final class NewWorkSheet: Box {
         sentence.font = Fonts.pt(18)
         sentence.setAccessibilityLabel(t("newWork.head"))
         sentence.onSubmit = { [weak self] _ in if self?.phase == "write" { self?.draftIt() } }
-        // The projects that have a brief: a plan needs one to live in.
+        // The projects a plan can live in: one with a brief, or one of this Mac, whose brief the hub starts when the
+        // plan is written (create.ensureBrief).
         let st = hub.state
-        let list = (st?.projects ?? []).filter { $0.brief != nil && $0.raw["unowned"] as? Bool != true }
+        let list = (st?.projects ?? []).filter { ($0.brief != nil || $0.machine == nil) && $0.raw["unowned"] as? Bool != true }
         projectIds = list.map(\.id)
         projects.addItems(withTitles: list.map(\.name))
         projects.font = Fonts.pt(13)
@@ -215,7 +216,8 @@ final class NewWorkSheet: Box {
             if code == 200 {
                 self.mine = false
                 self.log.append("started \(pid): \(j["workId"] as? String ?? "")")
-                self.toast?(t("newWork.started", ["title": j["title"] as? String ?? ""]))
+                let started = (j["briefStarted"] as? String).map { $0 + " " } ?? ""
+                self.toast?(started + t("newWork.started", ["title": j["title"] as? String ?? ""]))
                 self.onStarted?(pid, j["workId"] as? String)
             } else {
                 // Written but not delivered: the piece of work is there all the same (the hub's words say so).

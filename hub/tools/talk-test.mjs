@@ -27,6 +27,11 @@
 //   session with --model fable; its reply says Fable 5.2 and that it read the
 //   whole talk first; the lead's Work note makes a piece of work in the works
 //   store with no done-when, not started, its plan in the brief;
+// - a Work note for a project whose brief file is missing (the registry names
+//   BRIEF.md): Ravenry starts the brief there and makes the piece of work in
+//   it, and the lead is told so in one line; nothing else in the folder is
+//   touched; the brief that is there (Docs) only ever got its plans; a
+//   project whose folder is not there is refused in words naming it;
 // - Still open; one turn at a time (409), Stop;
 // - the person edits and strikes an item and brings it back; Save as a
 //   decision lands it in the decisions ledger, once; Decided items never go
@@ -174,10 +179,13 @@ const MC = path.join(T, 'mc');
 const HOME = path.join(T, 'home');
 const DOCS = path.join(T, 'docs');
 const PROJ = path.join(T, 'proj');
+const FRET = path.join(T, 'fret');
+const GONE = path.join(T, 'gone');
 const FAKE = path.join(T, 'fake');
-for (const d of [MC, HOME, DOCS, PROJ, FAKE, path.join(HOME, '.claude')]) fs.mkdirSync(d, { recursive: true });
+for (const d of [MC, HOME, DOCS, PROJ, FRET, FAKE, path.join(HOME, '.claude')]) fs.mkdirSync(d, { recursive: true });
+fs.writeFileSync(path.join(FRET, 'tuning.txt'), 'Drop D.\n');
 fs.writeFileSync(path.join(DOCS, 'BRIEF.md'), '# Docs\n\nGoal: Write the docs.\n\n## Next step\n- Write the intro\n');
-fs.writeFileSync(path.join(MC, 'projects.json'), JSON.stringify({ version: 1, settings: { autoImport: false, repeatsAuto: false }, projects: [{ id: 'docs', name: 'Docs', folder: DOCS, workspaces: [], brief: 'BRIEF.md' }, { id: 'proj', name: 'Proj', folder: PROJ, workspaces: [], brief: null }] }, null, 2));
+fs.writeFileSync(path.join(MC, 'projects.json'), JSON.stringify({ version: 1, settings: { autoImport: false, repeatsAuto: false }, projects: [{ id: 'docs', name: 'Docs', folder: DOCS, workspaces: [], brief: 'BRIEF.md' }, { id: 'proj', name: 'Proj', folder: PROJ, workspaces: [], brief: null }, { id: 'fret', name: 'Fret', folder: FRET, workspaces: [], brief: 'BRIEF.md' }, { id: 'gone', name: 'Gone', folder: GONE, workspaces: [], brief: 'BRIEF.md' }] }, null, 2));
 const SETTINGS = path.join(T, 'claude-settings.json');
 fs.writeFileSync(SETTINGS, '{}');
 const PIC = path.join(T, 'sketch.png');
@@ -244,7 +252,7 @@ check('live: the lead runs in its own folder under the data folder, never a proj
 check('live: print mode, stream-json, Opus, dontAsk, read tools and only ravenry talk and decisions, edits refused, a new session', a[0] === '-p' && af('--output-format') === 'stream-json' && af('--model') === 'opus' && af('--permission-mode') === 'dontAsk' && af('--allowedTools') === 'Read,Glob,Grep,Bash(ravenry talk:*),Bash(ravenry decisions:*)' && af('--disallowedTools') === 'Edit,Write,NotebookEdit,MultiEdit' && /^[0-9a-f-]{36}$/.test(af('--session-id')), a.join(' '));
 check('live: the person\'s settings and MCP servers left out', af('--setting-sources') === 'project,local' && a.includes('--strict-mcp-config'));
 check('live: its process is marked, so ravenryd never takes it for the person; it has its turn\'s token and this board', /^talk-tt[0-9a-f]{10}$/.test(r1.env.RAVENRY_PANE) && r1.env.RAVENRY_TALK_TOKEN.length >= 30 && r1.env.RAVENRY_HUB_URL === `http://127.0.0.1:${PORT}` && !('RAVENRY_SOCKET' in r1.env), JSON.stringify(r1.env));
-check('live: its prompt has the Desk and the person\'s words', r1.prompt.includes('The Desk now:') && r1.prompt.includes('Projects: Docs, Proj.') && r1.prompt.includes('Next is checker step 6'), r1.prompt);
+check('live: its prompt has the Desk and the person\'s words', r1.prompt.includes('The Desk now:') && r1.prompt.includes('Projects: Docs, Proj, Fret, Gone.') && r1.prompt.includes('Next is checker step 6'), r1.prompt);
 check('live: `ravenry talk note decided` from its turn is taken', r1.steps.marks[0].code === 0 && /Marked as decided/.test(r1.steps.marks[0].out), JSON.stringify(r1.steps.marks));
 const it1 = d1.t.items.find((i) => i.kind === 'decided');
 check('live: the Decided item is tied to the reply that produced it, "from Opus 5.5"', !!it1 && it1.text === 'Accept is refused while the main tree has changes in its way, and it names the files.' && it1.from.model === 'Opus 5.5' && it1.from.reply === d1.r.id && !it1.saved, JSON.stringify(d1.t.items));
@@ -374,6 +382,24 @@ check('live: the next talk is a new session, on the model last chosen', again.st
   const n9 = (await talkNow()).talk.messages.length;
   const over = await call('POST', '/api/talk/say', { text: long(talk.MAX_SAY + 4096) });
   check('live: a text past what Talk takes is refused in words (413), nothing added to the thread', over.status === 413 && /longer than Talk takes: 256 KB at most/.test(over.body && over.body.error) && (await talkNow()).talk.messages.length === n9, over.text.slice(0, 300));
+}
+
+// A project whose brief file is missing (2026-12-06: "Ravenry refused the note because the project has no brief yet"):
+// the note goes through, its brief started; a folder that is not there is the one real stop, said in words.
+{
+  const docsBefore = fs.readFileSync(path.join(DOCS, 'BRIEF.md'), 'utf8');
+  await call('POST', '/api/talk/say', { text: 'Ok, note it. MARK work@Fret: Add a drop-D tuning to the tuner | MARK work@Gone: Anything' });
+  const dn = await replyDone(3);
+  const rn = turnRec(10);
+  const fretBrief = path.join(FRET, 'BRIEF.md');
+  const fi = dn && dn.t.items.find((i) => i.kind === 'work' && i.work && i.work.projectName === 'Fret');
+  const fb = fs.existsSync(fretBrief) ? (await import('../server/brief.mjs')).readBrief(fretBrief) : null;
+  check('live: a Work note for a project with no brief file goes through: its brief is started, the lead told in one line', !!rn && rn.steps.marks[0].code === 0 && /A piece of work in Fret/.test(rn.steps.marks[0].out) && rn.steps.marks[0].out.includes("Started Fret's brief at BRIEF.md.") && !!fi && fi.work.briefStarted === "Started Fret's brief at BRIEF.md.", JSON.stringify(rn && rn.steps.marks));
+  check('live: the started brief reads back with the piece of work in it, not started; nothing else in the folder touched', !!fb && fb.title === 'Fret' && fb.plan.some((o) => o.plan && o.title === fi.work.title) && fs.readFileSync(fretBrief, 'utf8').includes(planfmt.TALK_LINE) && fs.readdirSync(FRET).sort().join() === 'BRIEF.md,tuning.txt' && fs.readFileSync(path.join(FRET, 'tuning.txt'), 'utf8') === 'Drop D.\n', fs.readdirSync(FRET).join());
+  const wf = await until(async () => (((await call('GET', '/api/state')).body.works) || []).find((x) => x.id === fi.work.id));
+  check('live: it is a piece of work on the Desk like any other', !!wf && wf.fromTalk === true && wf.state === 'moving', JSON.stringify(wf));
+  check('live: a project whose folder is not there is refused in words naming the folder, nothing made', !!rn && rn.steps.marks[1].code !== 0 && rn.steps.marks[1].err.includes(path.basename(GONE)) && /is not on this Mac/.test(rn.steps.marks[1].err) && !fs.existsSync(GONE), JSON.stringify(rn && rn.steps.marks[1]));
+  check('live: the brief that was there is not touched by them', fs.readFileSync(path.join(DOCS, 'BRIEF.md'), 'utf8') === docsBefore);
 }
 
 passed = fails === 0;

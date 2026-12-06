@@ -5311,7 +5311,7 @@ async function phaseD(req, res, p) {
     const firstMessage = withPaths(body.text, body.paths) || null;
     const r = await create.revive(project, { cfg: c, settings: reg.settings, reserve, firstMessage, near: nearTab(project.id), launch: continueLaunch(project), paths: (k) => launchPaths(k) });
     watchOpened(r);
-    if (r.ok) afterRegistry(r.reg);
+    if (r.ok || r.reg) afterRegistry(r.reg);
     const { reg: _r, ...out } = r;
     return sendJson(res, r.ok ? 200 : r.status || 500, r.ok ? out : { error: r.error });
   }
@@ -5464,6 +5464,17 @@ planner.onChange((id) => { broadcast('plan', { projectId: id, draft: planner.vie
 function planBrief(project) {
   const file = registry.briefPath(project);
   return file && fs.existsSync(file) ? { file, brief: readBrief(file) } : { file: null, brief: null };
+}
+
+// The brief a piece of work, a plan or a note is written into: started first when the project has none
+// (create.ensureBrief), so the action goes on. { file, started: null | the one line saying so }; a folder that is
+// not there or not writable throws its refusal (status 409) in words.
+function briefToWrite(project) {
+  const r = create.ensureBrief(project);
+  if (!r.ok) { const e = new Error(r.error); e.status = r.status || 409; throw e; }
+  if (r.reg) afterRegistry(r.reg);
+  if (r.started) console.log(`brief: ${r.started}`);
+  return { file: r.file, started: r.started };
 }
 
 // Hands words to the project's session: typed into it when it is live at its
@@ -5638,7 +5649,8 @@ async function planWrite(req, res, p) {
   const c = cfg();
   const fail = (e) => sendJson(res, e.status || 500, { error: e.message || String(e) });
   const ok = (extra = {}) => sendJson(res, 200, { ok: true, draft: planner.view(project.id), ...extra });
-  const { file, brief } = planBrief(project);
+  let { file, brief } = planBrief(project);
+  let started = null;
   const act = p.slice('/api/plan/'.length);
   try {
     if (act === 'draft') { planner.start(project, brief, { goal: body.goal, files: body.files }, c); return ok(); }
@@ -5670,6 +5682,8 @@ async function planWrite(req, res, p) {
       if (!title) {
         const why = d.mode === 'change' || fresh || tree ? null : preflight(project, 'start');
         if (why) return sendJson(res, 409, { error: why });
+        // No brief to keep the plan in: Ravenry starts it, and the answer says so.
+        if (!file && d.mode !== 'change') ({ file, started } = briefToWrite(project));
         const w = planrun.writeStart(file, d, { alongside });
         title = w.title;
         d.written = title;
@@ -5692,11 +5706,11 @@ async function planWrite(req, res, p) {
       if (!r.ok) {
         // The plan is in the brief; Start again only delivers it.
         planner.markWritten(project.id, title);
-        return sendJson(res, r.status || 500, { error: `The plan is in the brief, but it did not reach the session: ${r.error}`, written: title, workId });
+        return sendJson(res, r.status || 500, { error: `The plan is in the brief, but it did not reach the session: ${r.error}${started ? ` ${started}` : ''}`, written: title, workId, ...(started ? { briefStarted: started } : {}) });
       }
       planner.discard(project.id);
       setTimeout(tick, 30);
-      return sendJson(res, 200, { ok: true, title, workId, via: r.via, delivered: r.delivered || null, ...(r.worktree ? { worktree: { branch: r.worktree.branch, folder: r.worktree.folder } } : {}), ...opened(r) });
+      return sendJson(res, 200, { ok: true, title, workId, via: r.via, delivered: r.delivered || null, ...(r.worktree ? { worktree: { branch: r.worktree.branch, folder: r.worktree.folder } } : {}), ...opened(r), ...(started ? { briefStarted: started } : {}) });
     }
     const snapPlan = snapshot.projects.find((x) => x.id === project.id)?.plan;
     if (!file || !snapPlan) return sendJson(res, 409, { error: 'No plan is running in this project.' });
@@ -6006,8 +6020,7 @@ async function talkCreateWork({ project, title, text, model }) {
   const id = projectIdOf(project);
   const pr = id ? findProject(id) : null;
   if (!pr) throw err(404, `No project called ${project}. The projects: ${names()}.`);
-  const { file } = planBrief(pr);
-  if (!file) throw err(409, `${pr.name} has no brief yet, so there is nowhere to keep the piece of work.`);
+  const { file, started } = briefToWrite(pr);
   const short = title || (text.length > 60 ? text.slice(0, 60).replace(/\s+\S*$/, '') : text).replace(/[.:;,]+$/, '');
   const w = planrun.writeStart(file, { mode: 'talk', title: short, goal: text, refs: [], steps: [{ kind: 'do', text }], talkModel: model }, { alongside: true });
   const b = readBrief(file);
@@ -6017,7 +6030,7 @@ async function talkCreateWork({ project, title, text, model }) {
   const workId = works.promote(pr.id, file, o, { how: 'talk' });
   console.log(`talk: a piece of work in ${pr.name}, "${w.title}", no done-when yet (backup ${short_(w.backup)})`);
   wantTick = true; setTimeout(tick, 30);
-  return { id: workId, project: pr.id, projectName: pr.name, title: w.title };
+  return { id: workId, project: pr.id, projectName: pr.name, title: w.title, ...(started ? { briefStarted: started } : {}) };
 }
 const short_ = (f) => (f ? short(f) : 'none');
 
@@ -7071,8 +7084,8 @@ async function worksMake(req, res, body) {
   const checks = (Array.isArray(body.checks) ? body.checks : []).map((c) => oneLine(String(c ?? '')).slice(0, 300)).filter(Boolean);
   if (!checks.length) return sendJson(res, 400, { error: 'Give it at least one done-when check.' });
   if (checks.length > 12) return sendJson(res, 400, { error: 'Twelve done-when checks at most.' });
-  const { file } = planBrief(project);
-  if (!file) return sendJson(res, 409, { error: 'This project has no brief yet, so there is nowhere to keep the piece of work. Write the brief first.' });
+  let file, started;
+  try { ({ file, started } = briefToWrite(project)); } catch (e) { return sendJson(res, e.status || 500, { error: e.message }); }
   const title = oneLine(String(body.title || s.topic || 'Session work')).slice(0, 120) || 'Session work';
   const d = { mode: 'session', title, goal: oneLine(String(body.goal || title)).slice(0, 300), refs: [], steps: checks.map((text) => ({ kind: 'done', text })) };
   try {
@@ -7090,7 +7103,7 @@ async function worksMake(req, res, body) {
     // piece of work stands whether or not the line got through.
     const told = await sendMessage({ projectId: project.id, surfaceId: s.surfaceId, text: works.makeLine(w.title, path.basename(file)), by: 'desk', kind: 'checks' }).catch((e) => ({ ok: false, error: e.message }));
     console.log(`works: ${told.ok ? `told the session where its checks are (${told.delivered})` : `could not tell the session where its checks are: ${told.error}`}`);
-    return sendJson(res, 200, { ok: true, workId, title: w.title, checks: checks.length, told: !!told.ok, ...(told.ok ? {} : { toldError: told.error || null }) });
+    return sendJson(res, 200, { ok: true, workId, title: w.title, checks: checks.length, told: !!told.ok, ...(told.ok ? {} : { toldError: told.error || null }), ...(started ? { briefStarted: started } : {}) });
   } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
 }
 
@@ -7766,13 +7779,13 @@ async function handleRequest(req, res) {
         const body = JSON.parse((await readBody(req, 1e6)).toString('utf8') || '{}');
         const project = findProject(body.projectId);
         if (!project) return sendJson(res, 404, { error: 'No such project.' });
-        const bp = registry.briefPath(project);
-        if (!bp || !fs.existsSync(bp)) return sendJson(res, 409, { error: `${project.name} has no BRIEF.md yet, so there is nowhere to keep the note.` });
         const text = String(body.text || '').trim();
         if (!text) return sendJson(res, 400, { error: 'Type the note first.' });
+        let bp, started;
+        try { ({ file: bp, started } = briefToWrite(project)); } catch (e) { return sendJson(res, e.status || 500, { error: e.message }); }
         const line = appendNote(bp, text);
         wantTick = true; setTimeout(tick, 30);
-        return sendJson(res, 200, { ok: true, line });
+        return sendJson(res, 200, { ok: true, line, ...(started ? { briefStarted: started } : {}) });
       }
       if (p === '/api/brief/tick') {
         // A task of a brief's Plan ticked or unticked from the app (its

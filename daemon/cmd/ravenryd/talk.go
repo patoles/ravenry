@@ -68,9 +68,10 @@ func cmdTalk(in []string) error {
 			ID   string `json:"id"`
 			Kind string `json:"kind"`
 			Work *struct {
-				ID          string `json:"id"`
-				ProjectName string `json:"projectName"`
-				Title       string `json:"title"`
+				ID           string `json:"id"`
+				ProjectName  string `json:"projectName"`
+				Title        string `json:"title"`
+				BriefStarted string `json:"briefStarted"`
 			} `json:"work"`
 		} `json:"item"`
 	}
@@ -86,6 +87,10 @@ func cmdTalk(in []string) error {
 	case "work":
 		if r.Item.Work != nil {
 			fmt.Printf("A piece of work in %s, %q, with no done-when yet. It is not started.\n", r.Item.Work.ProjectName, r.Item.Work.Title)
+			// The project had no brief: Ravenry started one to keep it in, and the person is told in one line.
+			if r.Item.Work.BriefStarted != "" {
+				fmt.Println(r.Item.Work.BriefStarted + " Tell the person in one line.")
+			}
 		} else {
 			fmt.Println("Marked as work.")
 		}

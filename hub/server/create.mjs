@@ -398,6 +398,60 @@ export function writeBrief(project, form) {
   return { ok: true, brief: short(abs), briefRel, reg };
 }
 
+// ------------------------------------------------------------ A brief started where one is needed
+
+// A piece of work, a plan, a note or a new session needs the project's brief, and the registry names a file that
+// is not there (or names none): Ravenry starts it, then the action goes on. It goes at the registry's path, else
+// BRIEF.md in the project's folder (its own BRIEF-<id>.md when another project shares the folder or a BRIEF.md
+// is there already, as Write the brief does), else, for a project with no folder, in <RAVENRY_HOME>/briefs/.
+// Its shape is the one the reader and the plan writer take (docs/BRIEF-FORMAT.md): the name and the sections a
+// plan, a hand-off and a note go in. A file that is there is never written over; nothing else in the folder is
+// touched. A folder that is not there, or not writable, is a refusal naming it.
+// { ok, file, started: null | "Started X's brief at BRIEF.md.", reg } or { ok: false, status, error }.
+export function starterBrief(name) {
+  return [`# ${oneLine(name) || 'Project'}`, '', '## Plan', '', '## Hand-off', '', '## Notes', ''].join('\n');
+}
+
+export function ensureBrief(project) {
+  const have = registry.briefPath(project);
+  if (have && fs.existsSync(have)) return { ok: true, file: have, started: null, reg: null };
+  if (project.machine) return { ok: false, status: 409, error: `${project.name} is on ${project.machine}: Ravenry writes plans and notes into a brief on this Mac only, for now.` };
+  let rel = project.brief || null;
+  let abs = have;
+  let dir;
+  if (rel && path.isAbsolute(rel)) {
+    dir = path.dirname(rel);
+    // Ravenry's own briefs folder is made when it is not there yet; any other folder must be.
+    if (dir === path.join(RAVENRY_HOME, 'briefs')) { try { fs.mkdirSync(dir, { recursive: true }); } catch { /* said below */ } }
+  } else if (project.folder) {
+    dir = project.folder;
+    if (!rel) {
+      const cur = registry.load() || { projects: [] };
+      const shared = cur.projects.some((p) => p.id !== project.id && p.folder === project.folder && !p.hidden);
+      rel = shared || fs.existsSync(path.join(project.folder, 'BRIEF.md')) ? `BRIEF-${project.id}.md` : 'BRIEF.md';
+    }
+    abs = path.join(project.folder, rel);
+  } else {
+    // No folder (an idea with no repo): its brief in Ravenry's own folder, as a drafted brief is kept.
+    dir = path.join(RAVENRY_HOME, 'briefs');
+    abs = path.join(dir, `${project.id}.md`);
+    rel = abs;
+    try { fs.mkdirSync(dir, { recursive: true }); } catch { /* said below */ }
+  }
+  const where = path.dirname(abs);
+  let isDir = false;
+  try { isDir = fs.statSync(where).isDirectory(); } catch { /* not there */ }
+  if (!isDir) return { ok: false, status: 409, error: where === dir ? `${project.name}'s folder, ${short(where)}, is not on this Mac, so there is nowhere to start its brief.` : `The folder for ${project.name}'s brief, ${short(where)}, is not there, so its brief was not started.` };
+  if (fs.existsSync(abs)) return { ok: true, file: abs, started: null, reg: null };
+  try { fs.writeFileSync(abs, starterBrief(project.name), { flag: 'wx' }); } catch (e) {
+    if (e.code === 'EEXIST') return { ok: true, file: abs, started: null, reg: null };
+    return { ok: false, status: 409, error: `Ravenry cannot write in ${short(where)} (${e.code || e.message}), so ${project.name}'s brief was not started.` };
+  }
+  const reg = project.brief === rel ? null : registry.update((r) => { const p = r.projects.find((x) => x.id === project.id); if (p) p.brief = rel; });
+  const said = project.folder && !path.isAbsolute(rel) ? rel : short(abs);
+  return { ok: true, file: abs, started: `Started ${project.name}'s brief at ${said}.`, reg };
+}
+
 // ------------------------------------------------------------ Revive
 
 // `prompt` replaces the default one (a plan's start or answer, server/planrun.mjs).
@@ -415,12 +469,25 @@ export function writeBrief(project, form) {
 export async function revive(project, { cfg, settings, reserve, prompt: custom = null, firstMessage = null, near = null, launch = null, paths = () => [] }) {
   const L = launchOf(cfg, launch);
   const fm = firstMessage ? String(firstMessage) : null;
-  const bp = registry.briefPath(project);
-  if (!custom && !fm && (!bp || !fs.existsSync(bp))) return { ok: false, status: 409, error: `${project.name} has no brief yet. Write the brief first, so the new session has something to read.` };
+  let bp = registry.briefPath(project);
   // No folder (an idea with no repo): cmux opens the session in the
   // project's workspace, which keeps it on the card; a new iTerm2 or Rex tab would
   // have nothing tying it to the project, so it is not opened.
   if (!project.folder && term.BOARD !== 'cmux') return { ok: false, status: 409, error: `${project.name} has no folder, so there is nowhere to start its session.` };
+  // No brief to read: Ravenry starts it (ensureBrief), and the result says so in one line.
+  if (!custom && !fm && (!bp || !fs.existsSync(bp))) {
+    const b = ensureBrief(project);
+    if (!b.ok) return { ok: false, status: b.status, error: b.error };
+    bp = b.file;
+    if (b.started) {
+      const r = await reviveOn(project, bp, { cfg, settings, reserve, custom, fm, near, L, paths });
+      return { ...r, reg: r.reg || b.reg, briefStarted: b.started, ...(r.message ? { message: `${b.started} ${r.message}` } : {}), ...(r.ok ? {} : { error: `${r.error} ${b.started}` }) };
+    }
+  }
+  return reviveOn(project, bp, { cfg, settings, reserve, custom, fm, near, L, paths });
+}
+
+async function reviveOn(project, bp, { cfg, settings, reserve, custom, fm, near, L, paths }) {
   const rel = project.folder && bp ? path.relative(project.folder, bp) : '..';
   const briefRel = rel.startsWith('..') ? bp : rel;
   // The brief's prompt also points at the user's decisions on record

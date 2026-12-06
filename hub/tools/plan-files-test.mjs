@@ -6,7 +6,14 @@
 // - a test board on :4677 (fake cmux, the stub model): the composer's inbox
 //   route the sheet reuses, a draft, a comment and a chat message with files,
 //   the picture route for references, Start writing References into the
-//   brief and into the command a Revive would run.
+//   brief and into the command a Revive would run;
+// - a project whose brief file is missing (the registry names BRIEF.md, or
+//   none): New work (Start, alongside) and Add as note start the brief there
+//   first and go on, the answer saying so in one line; the brief reads back
+//   with the plan; nothing else in the folder is touched; a brief that is
+//   there only gets the normal append; a BRIEF.md that is not the project's
+//   is never written over (its own BRIEF-<id>.md); a folder that is not there
+//   is refused, naming it.
 // No model call, no real cmux. Touches only .tmp/.
 //
 // Usage: node tools/plan-files-test.mjs
@@ -134,6 +141,14 @@ const PROJ = path.join(T, 'projects', 'scratch');
 fs.mkdirSync(PROJ, { recursive: true });
 fs.writeFileSync(path.join(PROJ, 'BRIEF.md'), '# Scratch\n\n## Goal\nTry files in plans.\n\n## Next step\nNothing yet.\n');
 fs.writeFileSync(path.join(PROJ, 'not-a-ref.png'), PNG);
+// No brief file: the registry names BRIEF.md (Fret) or none (Loose, whose folder holds someone else's BRIEF.md); Gone's folder is not there.
+const FRET = path.join(T, 'projects', 'fret');
+const LOOSE = path.join(T, 'projects', 'loose');
+const GONE = path.join(T, 'projects', 'gone');
+for (const d of [FRET, LOOSE]) fs.mkdirSync(d, { recursive: true });
+fs.writeFileSync(path.join(FRET, 'notes.txt'), 'Tuning ideas.\n');
+const OTHERS = '# Not Loose\n\nGoal: Someone else\'s brief.\n';
+fs.writeFileSync(path.join(LOOSE, 'BRIEF.md'), OTHERS);
 const servers = [];
 async function board(name, port, extraEnv = {}) {
   const mc = path.join(T, name, 'mc');
@@ -144,6 +159,9 @@ async function board(name, port, extraEnv = {}) {
   fs.writeFileSync(path.join(T, name, 'CLAUDE.md'), '# Rules\n\n## Pictures\n- Show me a picture before building anything visual.\n');
   fs.writeFileSync(path.join(mc, 'projects.json'), JSON.stringify({ version: 1, settings: { autoImport: false, ruleSources: [], globalClaudeMd: path.join(T, name, 'CLAUDE.md'), backupDir: path.join(T, name, 'backups'), launchCommand: 'claude' }, projects: [
     { id: 'scratch', name: 'Scratch', folder: PROJ, workspaces: [], brief: 'BRIEF.md' },
+    { id: 'fret', name: 'Fret', folder: FRET, workspaces: [], brief: 'BRIEF.md' },
+    { id: 'loose', name: 'Loose', folder: LOOSE, workspaces: [], brief: null },
+    { id: 'gone', name: 'Gone', folder: GONE, workspaces: [], brief: 'BRIEF.md' },
   ] }, null, 2));
   const env = {
     ...process.env, RAVENRY_HOME: mc, PORT: String(port), MC_NO_EVENTS: '1', MC_REPEATS_AUTO: '0',
@@ -174,8 +192,8 @@ async function board(name, port, extraEnv = {}) {
   };
 }
 
-async function idle(b) {
-  for (let i = 0; i < 100; i++) { const r = await b.get('/api/plan/draft?projectId=scratch'); if (r.j && r.j.draft && !r.j.draft.busy) return r.j.draft; await sleep(100); }
+async function idle(b, pid = 'scratch') {
+  for (let i = 0; i < 100; i++) { const r = await b.get(`/api/plan/draft?projectId=${pid}`); if (r.j && r.j.draft && !r.j.draft.busy) return r.j.draft; await sleep(100); }
   return null;
 }
 
@@ -245,6 +263,27 @@ try {
   check('plan view: the running plan carries its References, the pictures with a url', !!sp2.plan && sp2.plan.refs.length === 3 && sp2.plan.refs[0].url === '/api/pic/scratch?plan=.inbox%2Fcozy-look.png' && !sp2.plan.refs[2].url, sp2.plan && JSON.stringify(sp2.plan.refs));
   pic = await fetch(b.base + sp2.plan.refs[0].url);
   check('picture route: a reference of the running plan is served', pic.status === 200 && pic.headers.get('content-type') === 'image/png');
+
+  // ---- no brief file: New work and Add as note start it, then go on
+  const fretBrief = path.join(FRET, 'BRIEF.md');
+  r = await b.post('/api/plan/own', { projectId: 'fret', text: 'Add a drop-D tuning\nTest it on the six-string' });
+  d = await idle(b, 'fret');
+  for (const q of ((d && d.questions) || []).filter((x) => x.answer == null)) { await b.post('/api/plan/edit', { projectId: 'fret', answer: { id: q.id, option: q.options[0] } }); d = await idle(b, 'fret'); }
+  check('no brief: drafting New work needs none, and writes nothing', !!d && d.canStart && !fs.existsSync(fretBrief), d && JSON.stringify({ busy: d.busy, err: d.error }));
+  r = await b.post('/api/plan/start', { projectId: 'fret', alongside: true });
+  const fretPlan = fs.existsSync(fretBrief) ? brief.readBrief(fretBrief).plan.find((o) => o.plan) : null;
+  check('no brief: New work starts the brief at the registry\'s path and goes on; the answer says so in one line', r.status === 200 && r.j.briefStarted === "Started Fret's brief at BRIEF.md." && !!r.j.workId && !!fretPlan && fretPlan.title === r.j.title, `${r.status} ${JSON.stringify(r.j)}`);
+  check('no brief: the started brief is its name and the sections a plan, a hand-off and a note go in, nothing else in the folder touched', /^# Fret\n\n## Plan\n/.test(fs.readFileSync(fretBrief, 'utf8')) && /## Hand-off\n\n## Notes\n/.test(fs.readFileSync(fretBrief, 'utf8')) && fs.readdirSync(FRET).sort().join() === 'BRIEF.md,notes.txt' && fs.readFileSync(path.join(FRET, 'notes.txt'), 'utf8') === 'Tuning ideas.\n', fs.readdirSync(FRET).join());
+  const fretBefore = fs.readFileSync(fretBrief, 'utf8');
+  r = await b.post('/api/note', { projectId: 'fret', text: 'The low string buzzes' });
+  const fretAfter = fs.readFileSync(fretBrief, 'utf8');
+  check('a brief that is there: Add as note only appends its line, nothing started', r.status === 200 && !r.j.briefStarted && fretAfter.startsWith(fretBefore.replace(/\n*$/, '')) && fretAfter.includes('- [ ] The low string buzzes') && brief.readBrief(fretBrief).plan.some((o) => o.plan && o.title === fretPlan.title), `${r.status} ${JSON.stringify(r.j)}`);
+  r = await b.post('/api/note', { projectId: 'loose', text: 'Check the margins' });
+  const looseOwn = path.join(LOOSE, 'BRIEF-loose.md');
+  const regNow = JSON.parse(fs.readFileSync(path.join(b.mc, 'projects.json'), 'utf8')).projects.find((x) => x.id === 'loose');
+  check('no brief named, a BRIEF.md there that is not its own: Add as note starts BRIEF-loose.md, the other file untouched, the registry names it', r.status === 200 && r.j.briefStarted === "Started Loose's brief at BRIEF-loose.md." && fs.readFileSync(path.join(LOOSE, 'BRIEF.md'), 'utf8') === OTHERS && brief.readBrief(looseOwn).notes.some((n) => /Check the margins/.test(n.text)) && regNow.brief === 'BRIEF-loose.md', `${r.status} ${JSON.stringify(r.j)} ${JSON.stringify(regNow)}`);
+  r = await b.post('/api/note', { projectId: 'gone', text: 'Anything' });
+  check('a folder that is not there: refused in words naming it, nothing made', r.status === 409 && r.j.error.includes('projects/gone') && /is not on this Mac/.test(r.j.error) && !fs.existsSync(GONE), `${r.status} ${JSON.stringify(r.j)}`);
 
 } catch (err) {
   console.error(err);

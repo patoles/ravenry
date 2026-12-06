@@ -17,6 +17,16 @@ the project in `~/.ravenry/projects.json` to a path relative to the
 project folder or an absolute one. The drafted briefs live outside the repos,
 in `~/.ravenry/briefs/<project-id>.md`.
 
+When a piece of work, a plan, a note or a new session needs the brief and
+its file is not there, Ravenry starts it (server/create.mjs `ensureBrief`):
+at the registry's path, else `BRIEF.md` in the project folder (its own
+`BRIEF-<id>.md` when another project shares the folder or a `BRIEF.md` is
+there already), else, with no folder, `~/.ravenry/briefs/<project-id>.md`.
+It holds the name and the sections the board writes into (`# Name`,
+`## Plan`, `## Hand-off`, `## Notes`), and the action goes on, saying so in
+one line. A file that is there is never written over; a folder that is not
+there, or not writable, is refused, named.
+
 ## Shape
 
 ```markdown

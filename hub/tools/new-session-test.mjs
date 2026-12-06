@@ -24,7 +24,10 @@
 //   shows later;
 // - the words reach Claude exactly (an apostrophe, a dollar sign, a leading
 //   dash), a project with no brief can start one with words, and Revive with
-//   no words is unchanged.
+//   no words is unchanged; in a project with no brief, Revive with no words
+//   starts its brief (BRIEF.md, nothing else in the folder), says so in one
+//   line and the new session reads it; a brief that is there is never
+//   written again.
 //
 // A second board on :4687 in iTerm2 mode (tools/fake-iterm.mjs, a cmux
 // tripwire): Start session opens a new iTerm2 tab whose own program is
@@ -170,9 +173,18 @@ try {
   check('route: no words is Revive as before: it reads the brief, Hand-off first', r.status === 200 && sentIn(r.j.surfaceId)[0] === "claude 'Read BRIEF.md (Hand-off section first) and continue.'", JSON.stringify(sentIn(r.j.surfaceId)));
   r = await b.post('/api/project/revive', { projectId: 'bare', text: 'Look around' });
   check('route: a project with no brief starts a session with words', r.status === 200 && sentIn(r.j.surfaceId)[0] === "claude 'Look around'", `${r.status} ${JSON.stringify(r.j)}`);
-  const before = newTabs().length;
+  // Without words: Ravenry starts its brief (a file in its folder, nothing else touched), the new session reads it,
+  // and the answer says so in one line.
+  const bareBefore = fs.readdirSync(BARE).sort().join();
   r = await b.post('/api/project/revive', { projectId: 'bare' });
-  check('route: ...and without words still asks for the brief first, opening nothing', r.status === 409 && /no brief yet/.test(r.j.error) && newTabs().length === before, `${r.status} ${JSON.stringify(r.j)}`);
+  const bareBrief = path.join(BARE, 'BRIEF.md');
+  check('route: ...and without words its brief is started, the new session reads it, said in one line', r.status === 200 && fs.existsSync(bareBrief) && r.j.briefStarted === "Started Bare's brief at BRIEF.md." && sentIn(r.j.surfaceId)[0] === "claude 'Read BRIEF.md (Hand-off section first) and continue.'", `${r.status} ${JSON.stringify(r.j)}`);
+  const regBare = JSON.parse(fs.readFileSync(path.join(MC, 'projects.json'), 'utf8')).projects.find((x) => x.id === 'bare');
+  check('route: the started brief reads back (its name, a Plan, a Hand-off, Notes), the registry names it, no other file in the folder', /^# Bare\n/.test(fs.readFileSync(bareBrief, 'utf8')) && /## Plan\n\n## Hand-off\n\n## Notes/.test(fs.readFileSync(bareBrief, 'utf8')) && regBare.brief === 'BRIEF.md' && fs.readdirSync(BARE).sort().join() === [...bareBefore.split(',').filter(Boolean), 'BRIEF.md'].sort().join(), fs.readdirSync(BARE).join());
+  const bareText = fs.readFileSync(bareBrief, 'utf8');
+  r = await b.post('/api/project/revive', { projectId: 'bare' });
+  check('route: a brief that is there is never written again: Revive just reads it', r.status === 200 && !r.j.briefStarted && fs.readFileSync(bareBrief, 'utf8') === bareText, `${r.status} ${JSON.stringify(r.j)}`);
+  const before = newTabs().length;
   resetFake();
 
   // ---- the page

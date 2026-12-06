@@ -292,6 +292,15 @@ extension SelfTestBoard {
             check("brief_task_ticks", wait(8) { self.board.hub.sent.dropFirst(sent).contains("POST /api/brief/tick") } && wait(10) { bp.doc.planTasks.first { $0.text == "Test at dusk" }?.done == true },
                   "\(bp.ticked) \(bp.tickError ?? "-") \(bp.doc.planTasks.map { "\($0.text)=\($0.done)" })")
         } else { check("brief_task_ticks", false, "\(bp.doc.planTasks.map { $0.text })") }
+
+        // A project of this Mac whose brief file is missing (old-notes): Revive from the brief is on, and New work lists
+        // it, picked; the hub starts the brief when either needs it (create.ensureBrief). Nothing is posted here.
+        board.pickProject("old-notes")
+        let pp = board.projectPage
+        if let p = board.hub.state?.project("old-notes") { pp.reload(p) }
+        check("brief_none_revive_on", wait(6) { pp.buttons["revive"]?.isEnabled == true }, "\(pp.buttons.keys.sorted()) \(pp.buttons["revive"]?.toolTip ?? "-")")
+        let nw = NewWorkSheet(hub: board.hub, project: "old-notes")
+        check("brief_none_new_work_lists_it", nw.project == "old-notes", nw.project ?? "none picked")
     }
 
     // MARK: the gallery and one picture large (PIC-001, PIC-002)

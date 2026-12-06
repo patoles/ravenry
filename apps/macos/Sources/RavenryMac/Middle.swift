@@ -585,13 +585,13 @@ final class ProjectPageView: MiddleView {
         }
     }
 
-    /// Revive from the brief: a new tab running the project's assistant on its brief; off with the reason.
+    /// Revive from the brief: a new tab running the project's assistant on its brief; off with the reason. With no brief
+    /// yet the hub starts one first (create.ensureBrief) and says so.
     private func reviveButton(_ p: HubProject) -> RButton? {
         guard p.machine == nil else { return nil }
         let who = Assistants.short(pasWant(p))
         let b = RButton(reviving ? t("project.continuing") : t("project.revive")) { [weak self] in self?.revive(p) }
         if p.folder == nil { b.isEnabled = false; b.toolTip = t("project.reviveNoFolder", ["name": p.name]) }
-        else if p.brief == nil { b.isEnabled = false; b.toolTip = t("project.reviveNoBrief") }
         else { b.isEnabled = !reviving; b.toolTip = t("project.reviveTip", ["who": who]) }
         buttons["revive"] = b
         return b
@@ -606,7 +606,8 @@ final class ProjectPageView: MiddleView {
             self.reviving = false
             if self.projectId == p.id { self.draw(p) }
             guard code == 200 else { self.noticeFailed(j["error"] as? String ?? "The board answered \(code).", retry: { [weak self] in self?.revive(p) }); return }
-            self.say?(j["message"] as? String ?? t("project.revived", ["name": p.name]))
+            let started = (j["briefStarted"] as? String).map { $0 + " " } ?? ""
+            self.say?(j["message"] as? String ?? started + t("project.revived", ["name": p.name]))
             // Its tab in front once the window has its pane.
             let sf = j["surfaceId"] as? String ?? ""
             let pane = sf.hasPrefix("ravenry:") ? String(sf.dropFirst(8)) : sf

@@ -99,7 +99,8 @@ function fail(status, message) { const e = new Error(message); e.status = status
 // a plan that still runs (New work, server/works.mjs), each in its own
 // session; else a running plan refuses a second one.
 export function writeStart(file, d, { alongside = false } = {}) {
-  if (!file) throw fail(409, 'This project has no brief yet, so there is nowhere to keep the plan. Write the brief first.');
+  // The routes start a missing brief first (create.ensureBrief); this guards a caller that did not.
+  if (!file) throw fail(409, 'There is no brief file to keep the plan in.');
   const running = activeIn(file);
   if (d.mode === 'change') {
     if (!running || running.title !== d.planTitle) throw fail(409, 'The plan it changes is no longer running.');

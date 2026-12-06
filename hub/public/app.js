@@ -1268,8 +1268,9 @@ ${psHeadTitle(p, `<h1 style="margin: 0; font-size: 28px; font-weight: 700; lette
   // Add as note and the New session switch need a project.
   $('#note').hidden = !!p.unowned;
   tg.hidden = !!p.unowned;
-  $('#note').disabled = !p.brief;
-  $('#note').title = p.brief ? 'Adds the text to the Notes in ' + p.brief.path : 'This project has no BRIEF.md yet';
+  // No brief yet: the hub starts one for the note (create.ensureBrief), so the button works in any project of this Mac.
+  $('#note').disabled = !briefable(p);
+  $('#note').title = p.brief ? 'Adds the text to the Notes in ' + p.brief.path : briefable(p) ? 'Starts the project\'s brief and adds the text to its Notes' : `${p.name} is on ${p.machine}: notes go in its brief there`;
   renderChips(p.id);
 
   // Sessions (only when there is more than one)
@@ -2879,7 +2880,6 @@ async function startSession() {
   const fs = ui.files[p.id] || [];
   if (fs.some((f) => f.pending)) { say.nudge('Still saving a file, one moment'); return; }
   const text = ($('#compose').value || '').trim();
-  if (!text && !fs.length && !p.brief) { say.nudge('Type the first message, or write the brief first so the new session has something to read'); return; }
   const { s } = view(p);
   const before = p.sessions.map((x) => x.surfaceId);
   const btn = $('#send');
@@ -2893,7 +2893,7 @@ async function startSession() {
     ui.ns = false;
     ui.starting[p.id] = { surfaceId: r.surfaceId || null, before, topic: text ? text.split('\n')[0] : 'New session', at: Date.now() };
     followStart(p.id, r, before);
-    say(text || fs.length ? `Started a new session in ${p.name} with your first message` : `Started a new session in ${p.name} reading the brief`);
+    say(text || fs.length ? `Started a new session in ${p.name} with your first message` : `${r.briefStarted ? r.briefStarted + ' ' : ''}Started a new session in ${p.name} reading the brief`);
   } catch (e) {
     say.error(e.message);
   } finally {
@@ -2996,10 +2996,10 @@ async function addNote() {
   const text = ($('#compose').value || '').trim();
   if (!text) { say.nudge('Type the note first'); return; }
   try {
-    await post('/api/note', { projectId: p.id, text });
+    const r = await post('/api/note', { projectId: p.id, text });
     ui.drafts[p.id] = '';
     $('#compose').value = '';
-    say('Note tracked in the brief until it is fixed');
+    say(r.briefStarted ? `${r.briefStarted} The note is tracked there until it is fixed` : 'Note tracked in the brief until it is fixed');
   } catch (e) {
     say.error(e.message);
   }
@@ -6876,7 +6876,7 @@ async function revive(pid) {
     if (s) ui.selSession[pid] = s.surfaceId;
     followStart(pid, r, before);
     render();
-    say(r.message ? r.message : r.where === 'tab' ? `New tab ${r.surfaceRef || ''} in ${r.workspaceRef}. It reads the brief first.` : `New workspace ${r.workspaceRef} for ${p.name}. It reads the brief first.`);
+    say(r.message ? r.message : `${r.briefStarted ? r.briefStarted + ' ' : ''}${r.where === 'tab' ? `New tab ${r.surfaceRef || ''} in ${r.workspaceRef}. It reads the brief first.` : `New workspace ${r.workspaceRef} for ${p.name}. It reads the brief first.`}`);
   } catch (e) {
     say.error(e.message);
   }
@@ -6983,11 +6983,15 @@ function planFootHtml(p, plan) {
   return `<div class="pl-foot"><span>${st}Started ${esc(plClock(plan.startedAt))} from your words. In ${esc(where)} under Plan.</span><span class="pl-rulechip">${PG.lock}Not in the plan: stop and ask</span></div>`;
 }
 
+// A project whose brief can be written from here: it has one, or it is on this Mac, where the hub starts one when
+// a plan, a piece of work or a note needs it (create.ensureBrief). A project on another machine keeps its own there.
+function briefable(p) { return !!p.brief || (!p.machine && !p.unowned); }
+
 // The Plan card under the answer card (A). No plan: the empty card.
 function planCardHtml(p) {
   const plan = p.plan;
   if (!plan) {
-    if (!p.brief) return '';
+    if (!briefable(p)) return '';
     const d = p.planDraft;
     return `<div class="card pl-card"><div class="card-h pl-ch"><span class="pl-label">Plan</span><span style="flex: 1; min-width: 0" class="t2">${d ? (d.busy ? `${jobWho(d.busy)} is drafting a plan` : 'A plan is being drafted') : 'No plan running'}</span><button class="btn sm pri" data-act="plan-new" data-pid="${escRaw(p.id)}">${d ? 'Open the draft' : 'New plan'}</button></div><div class="card-r t2" style="line-height: 1.45">Say what you want done and hand the work over. ${printWho()} drafts the plan and you go over it together.</div></div>`;
   }
@@ -7156,7 +7160,7 @@ function renderPlanPage() {
   buildView('plan:' + p.id, `<div class="strip" id="pp-strip"></div><div class="body" id="pp-body"></div>`);
   setHtml('pp-strip', `<span class="t3" style="font-size: 12.5px; flex: 1 1 auto"><button class="linkish" data-view="projects">Projects</button><span style="padding: 0 6px">/</span><button class="linkish" data-goto="${escRaw(p.id)}">${esc(p.name)}</button><span style="padding: 0 6px">/</span><span style="color: var(--tx2)">Plan</span></span>${openButton(p, view(p).s)}`);
   if (!plan) {
-    setHtml('pp-body', `<h1 style="margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.02em">No plan running</h1><div class="t2">${esc(p.name)} has no plan running now. Finished and stopped plans stay in its brief as checklists.</div><div>${p.brief ? `<button class="btn pri" data-act="plan-new" data-pid="${escRaw(p.id)}">New plan</button>` : ''}</div>`);
+    setHtml('pp-body', `<h1 style="margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.02em">No plan running</h1><div class="t2">${esc(p.name)} has no plan running now. Finished and stopped plans stay in its brief as checklists.</div><div>${briefable(p) ? `<button class="btn pri" data-act="plan-new" data-pid="${escRaw(p.id)}">New plan</button>` : ''}</div>`);
     return;
   }
   const sw = statusWords(plan, plClock);
@@ -7461,7 +7465,7 @@ async function plClick(e) {
       if (p && r.via === 'revive') { const { s } = view(p); if (s) ui.selSession[p.id] = s.surfaceId; followStart(p.id, r, before); }
       closePlanSheet();
       render();
-      say(d.mode === 'change' ? `Plan changed. ${p.name}'s session re-reads it.` : r.via === 'revive' ? `"${r.title}" is in the brief. A new session in ${p.name} reads it and starts.` : `"${r.title}" is in the brief and ${p.name}'s session has started it${r.delivered === 'now' ? '' : ', after its current step'}.`, 5000, true);
+      say((r.briefStarted ? r.briefStarted + ' ' : '') + (d.mode === 'change' ? `Plan changed. ${p.name}'s session re-reads it.` : r.via === 'revive' ? `"${r.title}" is in the brief. A new session in ${p.name} reads it and starts.` : `"${r.title}" is in the brief and ${p.name}'s session has started it${r.delivered === 'now' ? '' : ', after its current step'}.`), 5000, true);
     }
   }
 }

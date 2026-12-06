@@ -133,8 +133,9 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   running plan and never takes the project's session (works.mjs build,
   planfmt.mjs activePlan), until a session runs it and that line goes. Its
   done-when checks are frozen the first time its plan has some (gates.mjs
-  `thawChecks`). `--project` is required; a project with no brief is refused
-  with why. On the Desk it is a Moving piece of work, "Not started: made in a
+  `thawChecks`). `--project` is required; a project whose brief file is missing
+  gets one started first (create.ensureBrief), and the command says so in
+  one line for the lead to pass on. On the Desk it is a Moving piece of work, "Not started: made in a
   talk, with no done-when yet".
 - **Start it** (the coordinator's review, 2026-11-29; POST /api/talk/item
   `start`, so the phone has it too): a Work item starts as New work starts
