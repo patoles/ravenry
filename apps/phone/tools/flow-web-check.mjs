@@ -335,6 +335,49 @@ flow('phone-ideas-talk-it-through', 'NAVIGATION.md step 4 (Your ideas: Talk it t
     c.ok('back_on_ideas', await p.waitForSelector('.id-view .id-idea', { timeout: 5000 }).then(() => true).catch(() => false));
   });
 
+flow('phone-rules-page', 'NAVIGATION.md step 5 (Rules with the decisions), the navigation picture A\'s A-rules-phone.png',
+  'More\'s Rules opens Rules with Back to More, its tabs All, Rules, Decisions, Suggested, Replaced; the Decisions tab shows only decisions; Back returns to More',
+  async (c) => {
+    const p = c.page;
+    await c.freshDesk();
+    await p.locator('[data-pnav="more"]').tap();
+    await p.locator('#pn-more [data-more="rules"]').tap();
+    const tabs = await p.waitForFunction(() => { const t = [...document.querySelectorAll('.rl-tab')].map((e) => e.dataset.rlDo); return t.length === 5 && document.querySelector('.rl-view .rl-card') ? t : null; }, null, { timeout: 10000 }).then((h) => h.jsonValue()).catch(() => null);
+    c.ok('tabs', JSON.stringify(tabs) === '["all","rules","decisions","suggested","replaced"]', tabs);
+    c.ok('back_arrow', !!(await p.$('#pbar [data-act="pn-back"]')));
+    await p.locator('.rl-tab[data-rl-do="decisions"]').tap();
+    await sleep(400);
+    const kinds = await p.$$eval('.rl-view .rl-row', (els) => els.map((e) => [...e.classList].find((k) => ['rule', 'decision', 'replaced', 'suggested'].includes(k))));
+    c.ok('decisions_only', kinds.every((k) => k === 'decision'), kinds);
+    await p.locator('#pbar [data-act="pn-back"]').tap();
+    c.ok('back_to_more', await p.waitForSelector('#pn-more', { timeout: 5000 }).then(() => true).catch(() => false));
+  });
+
+flow('phone-rules-undo-a-decision', 'NAVIGATION.md step 5 (Undo in place through the decisions ledger); DEC-004',
+  'a decision added for chord-lab: on Rules, its Undo takes it back at once (the ledger no longer has it), crossed out in its place with Bring it back; Bring it back writes it again',
+  async (c) => {
+    const p = c.page;
+    const quote = 'Phone flow: the capo stays on the third fret.';
+    await fetch(`${c.B.hub.url}/api/decisions/add`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify({ quote, project: 'chord-lab' }) });
+    const led = async () => ((await (await fetch(`${c.B.hub.url}/api/decisions?all=1`)).json()).decisions || []);
+    await c.freshDesk();
+    await p.locator('[data-pnav="more"]').tap();
+    await p.locator('#pn-more [data-more="rules"]').tap();
+    const row = p.locator('.rl-row.decision', { hasText: quote }).first();
+    await row.waitFor({ timeout: 10000 }).catch(() => {});
+    if (!(await row.count())) throw new CheckError('the decision is not drawn on Rules');
+    await row.locator('[data-rl="undo"]').tap();
+    let gone = false;
+    for (let i = 0; i < 40 && !gone; i++) { gone = !(await led()).some((d) => d.quote === quote); if (!gone) await sleep(100); }
+    c.ok('taken_back_in_the_ledger', gone);
+    const back = p.locator('.rl-row.gone', { hasText: quote }).first();
+    c.ok('crossed_out_in_place', await back.waitFor({ timeout: 4000 }).then(() => true).catch(() => false));
+    await back.locator('[data-rl="bring"]').tap();
+    let again = false;
+    for (let i = 0; i < 40 && !again; i++) { again = (await led()).some((d) => d.quote === quote); if (!again) await sleep(100); }
+    c.ok('brought_back', again);
+  });
+
 flow('phone-no-sideways-scroll', 'PHONE-022 (nothing cut at 412 and 360)',
   'the Desk at 412 and at 360 wide: no page scrolls sideways, no card wider than the screen',
   async (c) => {

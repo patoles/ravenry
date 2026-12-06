@@ -1360,6 +1360,13 @@ final class Board: NSObject {
 
     /// Decisions; `lit`: the one a toast's Show points at.
     func openDecisions(lit: String? = nil) {
+        // Open on: Desk (docs/NAVIGATION.md step 5): the decisions are the Desk's Rules, on Decisions, the one lit.
+        if openOnWhere == "desk" {
+            log.append("decisions on the desk\(lit.map { " \($0)" } ?? "")")
+            showDesk(why: "decisions")
+            desk.showRules(tab: "decisions", lit: lit)
+            return
+        }
         markUsed("decisions")
         overlay = false
         enter(.page("decisions", t("side.decisions"))) { [weak self] in self?.openDecisions() }

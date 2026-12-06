@@ -7,8 +7,12 @@
 // write path serves Codex's AGENTS.md for a repeat said in Codex sessions. The one
 // rewrite allowed is a repeat's Reword rule: it replaces exactly one rule
 // line of a CLAUDE.md, after a timestamped backup, and only while that line
-// still reads exactly as it did when the suggestion was made. No other line
-// of any CLAUDE.md is rewritten.
+// still reads exactly as it did when the suggestion was made. The person's
+// own word on the Rules page (docs/NAVIGATION.md step 5, server/deskpages.mjs)
+// takes the same two paths: Add a rule appends one line under that section,
+// and Edit replaces exactly the line shown, only while it still reads as it
+// did, after a timestamped backup. No other line of any CLAUDE.md is
+// rewritten.
 
 import fs from 'node:fs';
 import path from 'node:path';

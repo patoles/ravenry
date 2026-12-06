@@ -185,6 +185,72 @@ Checks: `hub/tools/deskpages-test.mjs`, `sidetest --screen home` ideas_* (and ho
 the phone's `nav-web-check` ideas_*, the flows ideas-desk-page,
 ideas-talk-it-through and ideas-item-opens-in-desk.
 
+### Step 5: Rules with the decisions
+
+Drawn by the Desk on the Mac (`DeskRules.swift`, never the Rules page file
+or the Decisions page) and by the phone's board (`renderRules` in
+hub/public/app.js); the hub composes it (`GET /api/rules/page`,
+hub/server/deskpages.mjs): what agents must follow, your rules and the
+decisions you said, in one list.
+
+- The head: Search (every word in a row's words), the project menu (All
+  projects, then each project with a row: its rows and the ones for every
+  project), Add a rule (a rule, written at the end of CLAUDE.md under
+  "Added from the board" after a backup, `POST /api/rules/add`; or a
+  decision in your words, `POST /api/decisions/add`). The phone: Search and
+  + in its bar, the project menu beside the tabs.
+- The tabs: All (what holds and what waits for an answer), Rules,
+  Decisions ("N hold"), Suggested, Replaced.
+- A rule: its words, Rule, its scope, its file and heading; Edit in place
+  (that line alone rewritten after a backup, only while it reads as shown,
+  `POST /api/rules/edit`; the Mac's edit box also opens the file).
+- A decision: its words, Decision, its project or Every project, when, who
+  saved it, where it was said, how often agents read it, what it replaced;
+  Edit in place (its words and project) and Undo: taken back through the
+  ledger at once (`ravenry decisions`' own: Undo inside an agent's minute,
+  Remove after it), crossed out in its place with Bring it back (the same
+  words, project and scope written again, replacing what they replaced)
+  until the page is left. A notice's Show lands on Rules, Decisions, that
+  decision lit.
+- Replaced: crossed out, with what replaced it and when.
+- Suggested: what you said in several sessions (its own button, Add rule,
+  Add to every project or Reword rule, opening what will be written in
+  place, Save or Cancel; Not now) and the rules found in project memory
+  (Every project, This project, Not a rule).
+
+Decided where the picture says nothing: All lists what waits for an answer
+first (the sidebar's "N new"), then the decisions, the rules and nothing
+replaced (the picture's "All 33" counts no replaced one); Undo needs no
+ask, since Bring it back is beside it; the rules' "read N times" is left
+out (nothing counts a rules file's reads, and the page says only what is
+measured); decisions get Edit beside Undo (DEC-004 keeps it).
+
+Parity with the old Rules page file, the Decisions page and the phone's
+Rules, each kept in the new view:
+
+| Old behaviour | Where it is now | |
+|---|---|---|
+| Your rules: each scope's CLAUDE.md beside its AGENTS.md, by heading (the page file's documents, the phone's columns) | a row a rule line: Rule, its scope, its file and heading | translated |
+| A rules file opened (the document's Open) | the Mac's Edit box: Open the file | kept |
+| Suggested: a repeat's Add rule, Add to every project or Reword rule, what will be written, Save, Cancel; Not now | the same buttons on its row, what will be written in place | kept |
+| Reading your sessions for the first time; suggestions off | the Suggested tab's line | kept |
+| From project memory, behind "N more" with Show: Every project, This project, Not a rule | Suggested rows of their own, the same three buttons | kept, unfolded |
+| Decisions in the sidebar with the active count and the undo dot (DEC-001) | Rules' Decisions tab, "N hold"; Rules stays the Desk's only row for them | translated |
+| The Decisions page: newest first, words, when, where, who, reads, replaced crossed out, what each replaced (DEC-002) | a decision's row, the Replaced tab | kept |
+| The project menu, the search, Holds now, Replaced, All (DEC-002) | the project menu, Search, the tabs | kept |
+| Add a decision (DEC-004) | Add a rule, A decision | kept |
+| Edit: its words, project, what it is about (DEC-004) | Edit in place: its words and project (what it is about kept as it was) | kept |
+| Remove, asked first (DEC-004) | Undo after the minute removes it, crossed out in place with Bring it back | translated |
+| Undo inside an agent's minute (DEC-003) | Undo | kept |
+| A notice's Show lights the decision (DEC-003) | Rules on Decisions, it lit (Mac and phone) | kept |
+| The phone: no decisions | the phone's Rules has them, Undo, Edit, Bring it back | new |
+
+Checks: `hub/tools/deskpages-test.mjs`, `sidetest --screen home` rules_*
+(and home_rules_under_sidebar, route_decisions_lands_on_rules), `--screen
+decisions` dec_desk_*, the phone's `nav-web-check` rules_*, the flows
+rules-desk-page, rules-undo-a-decision, phone-rules-page and
+phone-rules-undo-a-decision.
+
 ## Carried over from the old view
 
 The maintainer, 2026-12-01: "Idle projects should be collapse. Dont make me
@@ -216,7 +282,7 @@ the counts, the sidebar, nothing leaving the Desk) is kept as it was.
 | Empty state with New project (SESS-032) | keep | the board's words over New project | the Desk's own | by reading DeskSide.swift |
 | The memory line opens Sessions (SESS-027) | keep as a budget (the direction keeps budgets visible) | the foot's menu, "Sessions and memory · Claude 2.8 GB" | More, the old list's chip | `--screen home` home_foot_menu |
 | Settings, the phone, Alerts, Learn, Machines at the foot | keep | the foot: Settings, the phone (its card over the Desk above it, lit while open), the menu with the rest, Machines' dot | More | `--screen home` home_foot_three_controls, home_foot_phone_opens_card, home_foot_menu, home_foot_menu_learn; `nav-web-check` more_* |
-| Decisions (the sidebar's row) | translate: the decisions are Rules' (step 5); the foot's menu until then | the foot's menu | Rules, step 5 | `--screen home` home_foot_menu |
+| Decisions (the sidebar's row) | translate: the decisions are Rules' (step 5) | Rules, on Decisions | Rules, on Decisions | `--screen home` home_foot_menu, route_decisions_lands_on_rules; `nav-web-check` rules_* |
 | Plans and Objectives (the sidebar's rows) | translate: a plan is a piece of work (Moving, its steps), an objective a project's (the project page); the foot's menu until step 6 retires the pages | the foot's menu | More until step 6 | `--screen home` home_foot_menu |
 | The pages never scroll away | keep | pinned; only the projects scroll | the bottom bar | `--screen home` home_side_pages_pinned |
 | The sidebar folds (Cmd+Ctrl+S) and its width drags (NAV-007) | keep the fold (Ctrl+Cmd+S folds the Desk's own sidebar); its width stays fixed. Never folded by itself: a panel too wide for the window lies over the main column | Ctrl+Cmd+S | n/a | `--screen home` gap_ctrl_cmd_s_*, gap_900_panel_keeps_the_sidebar |
@@ -256,7 +322,8 @@ sidebar goes back to the Desk's own pages.
 | The pick viewer (a card's pictures large, A/B/C, Circle a part, Pick) | in the main area, "‹ Back to the Desk" at its head | its head's link, Close | route_pick_viewer_* |
 | The brief (Open the brief, a project's menu) | in the main area | its head's link | route_brief_* |
 | A plan (a work's plan link, `plan:<project>`) | in the main area (step 6: the project page) | its head's link | route_plan_* |
-| Learn, Machines, Alerts, Sessions and memory, Decisions (the foot's menu) | in the main area | its head's link | route_board_page_* |
+| Learn, Machines, Alerts, Sessions and memory (the foot's menu) | in the main area | its head's link | route_board_page_* |
+| Decisions (`decisions`, a notice's Show) | Rules, on Decisions (step 5), the one lit | the sidebar | route_decisions_lands_on_rules |
 | New project (the sidebar, a project's menu) | in the main area | its Close | route_new_project_* |
 | A session picked from anywhere (a toast's Show, a notification, a link) | in the main area, as Trace | ‹ | route_pick_session_anywhere_* |
 | Shift+Cmd+E | between the Desk and what it frames | Shift+Cmd+E | route_shift_cmd_e_* |
@@ -326,5 +393,7 @@ the phone's `nav-web-check` model_label_not_styled_as_a_control.
   sidebar (20, being reworked in FilePage.swift).
 - Step 4 done: Ideas tied to Talk on the Mac and the phone (the section
   above), drawn by the Desk, never the page file.
-- Steps 5 and 6 are next, in that order. The Mac's Rules is its page file
-  until step 5; Plans and Objectives keep their pages until step 6.
+- Step 5 done: Rules with the decisions on the Mac and the phone (the
+  section above); the foot's menu no longer has Decisions, a way into them
+  (`decisions`, a notice's Show) lands on Rules.
+- Step 6 is next: Plans and Objectives keep their pages until it.

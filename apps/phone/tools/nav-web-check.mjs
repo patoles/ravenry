@@ -198,6 +198,43 @@ try {
   await p.tap('[data-id-act="add"]');
   check('ideas_new_idea', !!(await until(() => p.evaluate(() => ([...document.querySelectorAll('.id-idea .id-ttl')].some((e) => e.textContent === 'Left-handed mode') ? true : null)), 8000)));
   await p.screenshot({ path: path.join(OUT, 'nav-ideas-after-412.png'), fullPage: true });
+  // Rules with the decisions (docs/NAVIGATION.md step 5, A-rules-phone.png): More's Rules; the tabs; a decision's Undo
+  // takes it back through the ledger, crossed out in place with Bring it back; a rule's Edit; the bar's + adds one.
+  await post('/api/rules/add', { text: 'Tune before every take.' });
+  await post('/api/decisions/add', { quote: 'The capo stays on the third fret.', project: 'chord-lab' });
+  const ledgerNow = async () => (await (await fetch(`${B.base}/api/decisions?all=1`)).json()).decisions || [];
+  await p.tap('#bnav [data-pnav="more"]');
+  await until(() => p.evaluate(() => (document.querySelector('#pn-more [data-more="rules"]') ? true : null)), 5000);
+  await p.tap('#pn-more [data-more="rules"]');
+  const rl = await until(() => p.evaluate(() => { const rows = [...document.querySelectorAll('.rl-view .rl-row')]; return rows.some((r) => /Tune before every take/.test(r.innerText)) && rows.some((r) => /capo stays/.test(r.innerText)) ? { tabs: [...document.querySelectorAll('.rl-tab')].map((t) => t.dataset.rlDo), hash: location.hash } : null; }), 10000);
+  const rb = await bar();
+  check('rules_opens_from_more', !!rl && rl.hash === '#/rules' && JSON.stringify(rl.tabs) === '["all","rules","decisions","suggested","replaced"]' && rb.lit === 'more' && rb.back, JSON.stringify({ rl, rb }));
+  check('rules_nothing_sideways_412', await W());
+  await p.screenshot({ path: path.join(OUT, 'nav-rules-desk-412.png'), fullPage: true });
+  await p.tap('.rl-tab[data-rl-do="decisions"]');
+  const decOnly = await until(() => p.evaluate(() => { const rows = [...document.querySelectorAll('.rl-view .rl-row')]; return rows.length && rows.every((r) => r.classList.contains('decision')) ? rows.length : null; }), 5000);
+  check('rules_decisions_tab', !!decOnly, decOnly);
+  const decRow = '.rl-row.decision:has-text("capo stays")';
+  await p.locator(decRow).locator('[data-rl="undo"]').tap();
+  const gone = await until(async () => (!(await ledgerNow()).some((d) => /capo stays/.test(d.quote)) && (await p.evaluate(() => [...document.querySelectorAll('.rl-row.gone')].some((r) => /capo stays/.test(r.innerText) && r.querySelector('[data-rl="bring"]')))) ? true : null), 8000);
+  check('rules_undo_takes_it_back', !!gone);
+  await p.screenshot({ path: path.join(OUT, 'nav-rules-taken-back-412.png') });
+  await p.locator('.rl-row.gone [data-rl="bring"]').first().tap();
+  check('rules_bring_it_back', !!(await until(async () => ((await ledgerNow()).some((d) => /capo stays/.test(d.quote)) ? true : null), 8000)));
+  await p.tap('.rl-tab[data-rl-do="rules"]');
+  await p.locator('.rl-row.rule:has-text("Tune before every take")').locator('[data-rl="edit"]').tap();
+  await until(() => p.evaluate(() => (document.querySelector('#rl-edit') ? true : null)), 4000);
+  await p.fill('#rl-edit', 'Tune before every take, every time.');
+  await p.tap('[data-rl="edit-save"]');
+  check('rules_edit_a_rule', !!(await until(() => p.evaluate(() => ([...document.querySelectorAll('.rl-row.rule .rl-tx')].some((e) => e.textContent === 'Tune before every take, every time.') ? true : null)), 8000)),
+    await p.evaluate(() => JSON.stringify({ rows: [...document.querySelectorAll('.rl-row .rl-tx')].map((e) => e.textContent), edit: !!document.querySelector('#rl-edit'), toast: (document.querySelector('.nt-toast, .toast, [role="status"]') || {}).innerText || '' })));
+  await p.tap('#pbar [data-rl="add"]');
+  await until(() => p.evaluate(() => (document.querySelector('#rl-add') ? true : null)), 4000);
+  await p.fill('#rl-add', 'Record the open strings first.');
+  await p.tap('[data-rl="add-save"]');
+  check('rules_add_a_rule', !!(await until(() => p.evaluate(() => ([...document.querySelectorAll('.rl-row.rule .rl-tx')].some((e) => e.textContent === 'Record the open strings first.') ? true : null)), 8000)));
+  await p.tap('#pbar [data-act="pn-back"]');
+  check('rules_back_to_more', !!(await until(() => p.evaluate(() => (location.hash === '#/more' ? true : null)), 5000)));
   await p.tap('#bnav [data-pnav="desk"]');
   await until(async () => { const b = await bar(); return b.hash === '#/desk' ? b : null; }, 5000);
   // Back on chord-lab's page, as the 360 part below starts from it.

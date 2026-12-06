@@ -1171,6 +1171,7 @@ final class DeskView: Box {
         page = key
         // The Desk's own views (Activity), Ideas, Rules and Pages are drawn by the Desk; only a page file mounts its page view.
         if key == "ideas" { fetchIdeas(force: true) }
+        if key == "rules" { fetchRules(force: true) }
         if key != "pages", !DeskView.deskViews.contains(key), !DeskView.nativePages.contains(key), let v = host?.filePage(key) {
             pageView = v
             v.isHidden = false
@@ -1184,6 +1185,8 @@ final class DeskView: Box {
 
     /// The page under the sidebar goes (another page shown): its view back to the board.
     private func leavePage() {
+        // Rules' decisions taken back here and a box open on it: gone once the page is left.
+        if page == "rules" { deskPages.takenBack = [:]; deskPages.editing = nil; deskPages.openRepeat = nil; deskPages.lit = nil }
         page = nil
         if let v = pageView, v.superview === self { v.removeFromSuperview() }
         pageView = nil
@@ -1730,7 +1733,8 @@ final class DeskView: Box {
             step("main")
         } else {
             if page == "ideas" { fetchIdeas() }
-            let v = page == "pages" ? pagesList(st) : page == "activity" ? activityPage(st) : page == "ideas" ? ideasPage(st) : mainAll(st, ws, calls, ds)
+            if page == "rules" { fetchRules() }
+            let v = page == "pages" ? pagesList(st) : page == "activity" ? activityPage(st) : page == "ideas" ? ideasPage(st) : page == "rules" ? rulesPage(st) : mainAll(st, ws, calls, ds)
             step("main")
             main.set(v, spacing: mainGaps, layout: false)
         }

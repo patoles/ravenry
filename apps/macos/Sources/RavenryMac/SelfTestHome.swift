@@ -107,8 +107,9 @@ extension SelfTestBoard {
         // Plans and Objectives after them until step 6 (the sweep's notes: no way in from the Desk).
         let planObj = (hub.state?.pages ?? []).filter { $0.slot != nil && $0.origin != "project" && ($0.icon == "plans" || $0.icon == "target") }.map(\.label)
         check("home_foot_menu_plans_objectives", planObj.count == 2 && planObj.allSatisfy { fm.contains($0) }, "\(planObj) in \(fm)")
-        check("home_foot_menu", d.rows["footMenu"] != nil && fm.count == 5 + planObj.count && fm[0] == t("side.learn") && fm[1].hasPrefix(t("side.machines")) && fm[2] == t("side.alerts")
-              && fm[3].hasPrefix(t("sess.manage")) && fm[4] == t("side.decisions") && !fm.contains(t("side.phone")), fm.joined(separator: "|"))
+        // Decisions are Rules' now (step 5): never in the foot's menu.
+        check("home_foot_menu", d.rows["footMenu"] != nil && fm.count == 4 + planObj.count && fm[0] == t("side.learn") && fm[1].hasPrefix(t("side.machines")) && fm[2] == t("side.alerts")
+              && fm[3].hasPrefix(t("sess.manage")) && !fm.contains(t("side.decisions")) && !fm.contains(t("side.phone")), fm.joined(separator: "|"))
         // A project's row has the board's project menu (SESS-030).
         let pm = d.projectMenu("paper-boat").items.filter { !$0.isSeparatorItem }.map(\.title)
         check("home_project_row_menu", d.rows["project:paper-boat"]?.menuItems != nil && pm.contains(t("sess.open")) && pm.contains(t("pp.openInTerminal")) && pm.contains(t("pp.newWorkIn", ["name": "paper-boat"])) && pm.contains(t("sess.manage")),
@@ -179,6 +180,7 @@ extension SelfTestBoard {
 
         homeProject(d, hub)
         homeIdeas(d, hub)
+        homeRules(d, hub)
         homeRoutes(d, hub)
         homeGaps(d, hub)
 
@@ -427,9 +429,15 @@ extension SelfTestBoard {
         if let pick { route("pick_viewer", from: nil, picture: "route-pick.png") { d.host?.openPicker(pick) } }
         route("brief", from: "paper-boat") { d.host?.openBrief("paper-boat") }
         route("plan", from: "paper-boat") { d.host?.openSession("plan:paper-boat") }
-        for key in ["side.learn", "side.machines", "side.alerts", "sessions", "decisions"] {
+        for key in ["side.learn", "side.machines", "side.alerts", "sessions"] {
             route("board_page_\(key.replacingOccurrences(of: ".", with: "_"))", from: nil) { d.host?.boardPage(key) }
         }
+        // Decisions (step 5): the Desk's own Rules, on Decisions; never the old page, nothing framed.
+        d.show(project: nil)
+        d.host?.boardPage("decisions")
+        check("route_decisions_lands_on_rules", wait(6) { self.board.deskShown && !self.board.deskFrame && d.page == "rules" && d.deskPages.rulesTab == "decisions" && !d.main.isHidden },
+              "page \(d.page ?? "-") framed \(self.board.deskFrame) middle \(self.board.root.middle.map { "\(type(of: $0))" } ?? "none")")
+        d.show(project: nil)
         route("new_project", from: nil) { d.host?.newProject() }
         if let k = sess { route("pick_session_anywhere", from: nil) { self.board.pickSession(k, why: "notification") } }
         // Shift+Cmd+E with Open on: Desk: between the Desk and Trace, never the board's own window.

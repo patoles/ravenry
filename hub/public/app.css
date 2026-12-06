@@ -2347,3 +2347,53 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible),[role="button"]:foc
 .id-search{width:100%;box-sizing:border-box}
 @media (max-width:700px){.id-bw .id-rt2{display:none}}
 .id-view>div:empty{display:none}
+
+/* Rules with the decisions (docs/NAVIGATION.md step 5, the navigation picture A's A-rules-phone.png) */
+.rl-view{max-width:1100px;padding:6px 16px 28px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}
+.rl-view>div:empty{display:none}
+.rl-sub{margin:0;color:var(--tx2);font-size:15px;line-height:1.4}
+.pn-sp{flex:1}
+.rl-tabs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px;align-items:center}
+.rl-tabs::-webkit-scrollbar{display:none}
+.rl-tab{all:unset;cursor:pointer;flex:none;display:inline-flex;gap:8px;align-items:baseline;font-size:15px;font-weight:600;color:var(--tx2);background:var(--card2);border-radius:10px;padding:8px 14px}
+.rl-tab.on{color:var(--tx);background:var(--btn)}
+.rl-n{font-size:12.5px;font-weight:500;color:var(--tx3)}
+.rl-proj{flex:none;font:inherit;font-size:14px;background:var(--card2);color:var(--tx2);border:0;border-radius:10px;padding:8px 10px}
+.rl-card{background:var(--sheet);border:1px solid var(--sheet-ring);border-radius:16px;overflow:hidden}
+.rl-card.rl-empty{padding:16px 18px;color:var(--tx2);font-size:14px}
+.rl-row{display:flex;gap:14px;padding:16px 18px;border-top:1px solid var(--sep);align-items:flex-start}
+.rl-card .rl-row:first-child{border-top:0}
+.rl-row.decision{background:color-mix(in srgb,var(--ok) 6%,transparent)}
+.rl-row.lit{background:var(--work-t)}
+.rl-mk{flex:none;width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--card2);color:var(--tx2)}
+.rl-mk.decision{background:var(--ok-t,rgba(48,209,88,.13));color:var(--ok)}
+.rl-mk.replaced{color:var(--tx3)}
+.rl-mk.suggested{background:var(--you-t);color:var(--you)}
+.rl-q{font-size:24px;font-weight:700;line-height:1;margin-top:10px}
+.rl-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.rl-tx{font-size:16px;font-weight:600;line-height:1.4;color:var(--tx);overflow-wrap:anywhere}
+.rl-tx.x{text-decoration:line-through;color:var(--tx3)}
+.rl-tags{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rl-tag{font-size:13px;font-weight:600;border-radius:6px;padding:1px 8px;background:var(--card2);color:var(--tx2)}
+.rl-tag.decision{background:var(--ok-t,rgba(48,209,88,.13));color:var(--ok)}
+.rl-tag.suggested{background:var(--you-t);color:var(--you)}
+.rl-scope{font-size:14px;font-weight:600;color:var(--tx2)}
+.rl-meta{font-size:13.5px;color:var(--tx3);line-height:1.4}
+.rl-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.rl-acts .btn{display:inline-flex;align-items:center;gap:6px;min-height:36px;font-size:14px;padding:6px 14px;border-radius:9px}
+.btn.rl-ghost{background:transparent;border:1px solid var(--sep);color:var(--tx2)}
+.rl-edit,.rl-pv,.rl-add{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.rl-add{background:var(--sheet);border:1px solid var(--sheet-ring);border-radius:14px;padding:12px;margin:0}
+.rl-edit textarea,.rl-add textarea{min-height:64px;font:inherit;font-size:14px;resize:vertical}
+.rl-kinds{display:flex;gap:6px}
+.rl-for{font-size:13.5px;color:var(--tx2)}
+.rl-for select{margin-left:8px;font:inherit;background:var(--input);color:var(--tx);border:1px solid var(--sep);border-radius:7px;padding:5px 8px}
+.rl-note{margin:0;font-size:12.5px;color:var(--tx3)}
+.rl-fb{display:flex;gap:8px;justify-content:flex-end}
+.rl-pv{background:var(--card);border:1px solid var(--sep);border-radius:10px;padding:12px}
+.rl-pl{font-size:12px;color:var(--tx3)}
+.rl-old{font-size:13.5px;color:var(--tx2);text-decoration:line-through}
+.rl-new{font-size:14px;color:var(--tx)}
+.rl-back{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13.5px;color:var(--tx2);margin-top:6px}
+.rl-foot{margin:0;font-size:13px;color:var(--tx3);line-height:1.45}
+.rl-main{gap:4px}.rl-main>*{margin:0;line-height:1.35}.rl-tags,.rl-tag,.rl-scope{line-height:1.3}

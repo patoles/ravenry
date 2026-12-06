@@ -110,6 +110,7 @@ extension SelfTestBoard {
               board.noticeTexts.joined(separator: ",") + " " + decisionActs.map(\.title).joined(separator: ","))
         Notices.shared.resolve(key: "decision")
         screenDecisionsMore()
+        decDesk()
         finishDecisions()
     }
 

@@ -561,7 +561,8 @@ async function noticeRun(act, arg, entry) {
     } catch (e) { nt.band(e.message, null, { sel: entry ? `[data-nt-row="${CSS.escape(entry.key)}"]` : null, retry: () => noticeRun(act, arg, entry) }); }
     return;
   }
-  if (act === 'rules') { dk.activity = false; setView('rules'); return; }
+  // Show: Rules, on Decisions, that decision lit (docs/NAVIGATION.md step 5).
+  if (act === 'rules') { dk.activity = false; setView('rules'); ui.rlTab = 'decisions'; ui.rlLit = arg && arg.ids ? arg.ids[0] : null; render(); return; }
   if (act === 'work') { dk.activity = false; if (ui.view !== 'desk') setView('desk'); render(); const el = document.querySelector(`#dk [data-dk-work="${CSS.escape(arg)}"]`); if (el) el.scrollIntoView({ block: 'center' }); return; }
   if (act === 'call') { dk.activity = false; location.hash = `#/desk/${arg}`; return; }
   // A call the Desk shows: the Desk at that card (its Updates line's Show).
@@ -591,7 +592,7 @@ function noticeDecision(d, undoUntil, group = null) {
   const rs = d.recorded_by && d.recorded_by.session;
   const near = Object.entries(dk.sent).filter(([, x]) => x && now - x.at < DECISION_LINK_MS && (rs ? x.sid === rs : d.project ? x.pid === d.project : now - x.at < 120000)).sort((a, b) => b[1].at - a[1].at)[0];
   const key = `decision:${ids[0]}`;
-  const actions = [...(until ? [{ label: S('notice.undo'), act: 'undo-decision', arg: { ids }, undo: true }] : []), { label: S('dec.show'), act: 'rules' }];
+  const actions = [...(until ? [{ label: S('notice.undo'), act: 'undo-decision', arg: { ids }, undo: true }] : []), { label: S('dec.show'), act: 'rules', arg: { ids } }];
   if (near) {
     near[1].decision = { ids, words: ids.length > 1 ? words : scope ? S('notice.decisionOn', { scope }) : S('notice.decisionQuote', { quote: String(d.quote || '').slice(0, 80) }), kept: scope ? S('notice.decisionKept', { scope }) : words, until, from: now, entry: key };
     nt.elsewhere({ key, text: words, mark: 'ok', isNew: false, undo: until ? { until, ids } : null, actions });
@@ -3181,7 +3182,8 @@ function renderPhoneNav() {
   } else if (v === 'desk') bar = `<span class="pn-ttl">${PN_LOGO}<span class="pn-word">Desk</span></span>${connChip()}${ib('', PI.search, 'Search', '', 'data-act="pn-search"')}${np(S('pstart.plus'))}`;
   else if (v === 'more') bar = `<span class="pn-ttl">${esc('More')}</span>`;
   else if (v === 'ideas') bar = `<span class="pn-ttl id-bt">${PI.ideas}<span class="pn-word">${esc(S('ideas.title'))}</span></span>${ib('', PI.search, S('ideas.search'), ui.idQ != null ? 'hl' : '', 'data-id-act="search"')}<button class="pn-np" data-id-act="new" aria-label="${escRaw(S('ideas.new'))}">${PI.plus}</button>`;
-  else if (v === 'rules' || v === 'ship') bar = `${ib('', PI.back, 'Back to More', 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm">${esc(v === 'rules' ? 'Rules' : 'Ship')}</span>`;
+  else if (v === 'rules') bar = `${ib('', PI.back, 'Back to More', 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm">${esc(S('rules.title'))}</span><span class="pn-sp"></span>${ib('', PI.search, S('rules.search'), ui.rlQ != null ? 'hl' : '', 'data-rl="search"')}<button class="pn-np" data-rl="add" aria-label="${escRaw(S('rules.addRule'))}">${PI.plus}</button>`;
+  else if (v === 'ship') bar = `${ib('', PI.back, 'Back to More', 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm">${esc('Ship')}</span>`;
   else if (v === 'projects') bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm">${esc('Projects')}</span>${np(S('pstart.plus'))}`;
   else if (v === 'search') bar = `${ib('', PI.back, 'Back', 'fg', 'data-act="pn-back"')}<input id="pn-q" class="pn-q" type="search" placeholder="Search projects and pages" autocomplete="off" value="${escRaw(ui.pnq || '')}">`;
   else if (v === 'pages') bar = `${ib('', PI.back, 'Back to More', 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm">${esc('Pages')}</span>${ib('', PI.search, 'Search', '', 'data-act="pn-search"')}`;
@@ -5292,7 +5294,7 @@ function viewBack() {
   else if (v === 'sessions') setView(ui.pnBack && ui.pnBack !== 'sessions' ? ui.pnBack : 'desk');
   else if (v === 'plan') { const pid = ui.planFor; setView('projects'); if (pid) select(pid); }
   else if (v === 'ideas' && ui.selIdea) { ui.selIdea = null; store.set('selIdea', null); render(); }
-  else if (v === 'rules' && ui.rulesTab === 'sug') { ui.rulesTab = 'mine'; render(); }
+  else if (v === 'rules' && (ui.rlEdit || ui.rlOpen || ui.rlAdd)) { ui.rlEdit = null; ui.rlOpen = null; ui.rlAdd = false; render(); }
   else if (v === 'desk' && dk.proof) closeDeskProof();
   else if (v === 'desk' && dk.talk) closeDeskTalk();
   else if (v === 'desk' && dk.live) closeDeskLive();
@@ -5632,7 +5634,7 @@ function setView(v, { push = true } = {}) {
   store.set('view', v);
   if (push) history.replaceState(null, '', v === 'projects' ? (ui.sel ? '#' + encodeURIComponent(ui.sel) : '#') : '#/' + v);
   $('#mc').classList.toggle('not-projects', v !== 'projects');
-  if (v === 'rules') { ui.rulesTab = 'mine'; ui.openRepeat = null; loadRules(); }
+  if (v === 'rules') { ui.rlEdit = null; ui.rlOpen = null; ui.rlAdd = false; ui.rlBack = {}; ui.rlLit = null; loadRules(); }
   if (v === 'ship') loadShip();
   if (v === 'ideas') { ui.selIdea = null; ui.idPick = null; loadIdeasPage(); if (!ui.ideas) loadIdeas(); }
   render();
@@ -5718,138 +5720,179 @@ async function getJson(url) {
   return j;
 }
 
-async function loadRules(fresh) {
-  const [mine, reps, mem] = await Promise.allSettled([
-    getJson('/api/rules/mine'),
-    getJson('/api/rules/repeats'),
-    getJson('/api/rules' + (fresh ? '?fresh=1' : '')),
-  ]);
-  ui.mine = mine.status === 'fulfilled' ? mine.value : { error: mine.reason.message, groups: [], count: 0 };
-  ui.repeats = reps.status === 'fulfilled' ? reps.value : { error: reps.reason.message, rows: [], count: 0 };
-  ui.rules = mem.status === 'fulfilled' ? mem.value : { error: mem.reason.message, rules: [] };
+// Rules with the decisions (docs/NAVIGATION.md step 5, the navigation picture A's A-rules-phone.png): what agents
+// must follow, your rules and the decisions you said, in one list. Tabs All, Rules, Decisions, Suggested, Replaced;
+// the bar's Search and + (Add a rule, or a decision); a rule's Edit (that line alone, after a backup); a decision's
+// Edit and Undo (taken back through the ledger at once, crossed out in its place with Bring it back); a suggestion's
+// own buttons. The hub composes it (GET /api/rules/page, hub/server/deskpages.mjs).
+const RLI = {
+  doc: '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="12" height="14" rx="2"/><path d="M7 7.5h6M7 10.5h6M7 13.5h4"/></svg>',
+  again: '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a6 6 0 0 1 10.2-4.3L16 7.5M16 3.5v4h-4M16 10a6 6 0 0 1-10.2 4.3L4 12.5M4 16.5v-4h4"/></svg>',
+  undo: '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5L3 9l4 4"/><path d="M3 9h9a5 5 0 0 1 0 10H9"/></svg>',
+};
+async function loadRules() {
+  // Asked again while a read is on its way (a write just answered): read once more after it, so the page says what is now.
+  if (ui.rlLoading) { ui.rlAgain = true; return; }
+  ui.rlLoading = true;
+  try { ui.rl = (await getJson('/api/rules/page')).page; ui.rlErr = null; } catch (e) { ui.rlErr = e.message; }
+  ui.rlLoading = false;
+  if (ui.rlAgain) { ui.rlAgain = false; loadRules(); }
+  ui.rlAt = Date.now();
   // First look on a board that never ran the detector: the seed is loading.
   clearTimeout(loadRules._t);
-  if (ui.repeats && ui.repeats.seeded === false) loadRules._t = setTimeout(() => { if (ui.view === 'rules') loadRules(); }, 1500);
+  if (ui.rl && ui.rl.suggestions && ui.rl.suggestions.seeded === false) loadRules._t = setTimeout(() => { if (ui.view === 'rules') loadRules(); }, 1500);
   if (ui.view === 'rules') render();
 }
-
-const COUNT_STYLE = 'font-size: 11.5px; color: var(--tx3); margin-left: 6px';
-const codeSpans = (html) => html.replace(/`([^`]+)`/g, '<span class="mono">$1</span>');
-
+function rulesRows() {
+  const D = ui.rl || {};
+  const all = (D.rows || []).slice();
+  for (const [id, k] of Object.entries(ui.rlBack || {}).sort((a, b) => a[1].at - b[1].at)) if (!all.some((r) => r.id === id)) all.splice(Math.min(all.length, k.at), 0, { ...k.row, takenBack: true });
+  const tab = ui.rlTab || 'all';
+  const words = (ui.rlQ || '').toLowerCase().split(/\s+/).filter(Boolean);
+  return all.filter((r) => (tab === 'all' ? r.tab !== 'replaced' : r.tab === tab)
+    && (!ui.rlProject || !r.projects.length || r.projects.includes(ui.rlProject))
+    && words.every((w) => [r.text, r.scopeName, r.scope, ...(r.meta || [])].filter(Boolean).join(' ').toLowerCase().includes(w)));
+}
+function ruleRowHtml(r) {
+  const id = escRaw(r.id);
+  const back = !!r.takenBack;
+  const busy = ui.rlBusy && ui.rlBusy.has(r.id) ? ' disabled' : '';
+  const quoted = r.kind === 'decision' || r.kind === 'replaced';
+  const mark = r.kind === 'rule' ? RLI.doc : r.kind === 'suggested' ? RLI.again : '<span class="rl-q">“</span>';
+  const text = quoted ? `“${r.text}”` : r.text;
+  const tag = `<span class="rl-tag ${escRaw(r.kind)}">${esc(S('rules.kind.' + r.kind))}</span>`;
+  let acts = '';
+  let more = '';
+  if (ui.rlEdit === r.id) {
+    more = `<div class="rl-edit"><textarea class="field" id="rl-edit" rows="3" aria-label="${escRaw(S(r.kind === 'rule' ? 'rules.addRulePh' : 'dec.quoteHint'))}">${esc(r.text)}</textarea>${r.kind === 'rule' ? `<p class="rl-note">${esc(S('rules.editNote', { path: r.path || '' }))}</p>` : ''}<div class="rl-fb"><button class="btn" data-rl="edit-cancel">${esc(S('rules.cancel'))}</button><button class="btn pri" data-rl="edit-save" data-rl-id="${id}"${busy}>${esc(S('rules.save'))}</button></div></div>`;
+  } else if (ui.rlOpen === r.id && r.preview) {
+    const v = r.preview;
+    more = `<div class="rl-pv">${v.now ? `<span class="rl-pl">${esc(v.nowLabel || S('pg.ruleNow'))}</span><span class="rl-old">${esc(v.now)}</span>` : ''}<span class="rl-pl">${esc(v.nextLabel || S('pg.willSay'))}</span><span class="rl-new">${esc(v.next || r.rule)}</span><div class="rl-fb"><button class="btn" data-rl="sug-cancel">${esc(S('pg.cancel'))}</button><button class="btn pri" data-rl="sug" data-rl-id="${id}" data-rl-do="${escRaw(r.action || 'add')}"${busy}>${esc(S('pg.save'))}</button></div></div>`;
+  } else if (back) {
+    more = `<div class="rl-back"><span>${esc(S('rules.takenBack'))}</span><button class="btn" data-rl="bring" data-rl-id="${id}">${esc(S('rules.bringBack'))}</button></div>`;
+  } else if (r.kind === 'rule') acts = `<button class="btn rl-ghost" data-rl="edit" data-rl-id="${id}">${esc(S('rules.edit'))}</button>`;
+  else if (r.kind === 'decision') acts = `<button class="btn rl-ghost" data-rl="edit" data-rl-id="${id}">${esc(S('rules.edit'))}</button><button class="btn" data-rl="undo" data-rl-id="${id}"${busy}>${RLI.undo}${esc(S('rules.undo'))}</button>`;
+  else if (r.kind === 'suggested' && r.from === 'repeat') acts = `<button class="btn pri" data-rl="sug-open" data-rl-id="${id}"${busy}>${esc(r.button || S('rules.addRule'))}</button><button class="btn rl-ghost" data-rl="sug" data-rl-id="${id}" data-rl-do="notnow"${busy}>${esc(S('pg.notNow'))}</button>`;
+  else if (r.kind === 'suggested') acts = `<button class="btn pri" data-rl="mem" data-rl-id="${id}" data-rl-do="global"${busy}>${esc(S('pg.everyProject'))}</button><button class="btn" data-rl="mem" data-rl-id="${id}" data-rl-do="local"${busy}>${esc(r.localLabel || S('pg.thisProject'))}</button><button class="btn rl-ghost" data-rl="mem" data-rl-id="${id}" data-rl-do="dismiss"${busy}>${esc(S('pg.notARule'))}</button>`;
+  const reps = (r.replaces || []).map((o) => `<span class="rl-meta">${esc(S('rules.replaces', { quote: o.quote }))}</span>`).join('');
+  return `<div class="rl-row ${escRaw(r.kind)}${back ? ' gone' : ''}${ui.rlLit === r.id ? ' lit' : ''}" data-rl-row="${id}"><span class="rl-mk ${escRaw(r.kind)}">${mark}</span><div class="rl-main"><div class="rl-tx${r.kind === 'replaced' || back ? ' x' : ''}">${esc(text)}</div><div class="rl-tags">${tag}${r.scopeName ? `<span class="rl-scope">${esc(r.scopeName)}</span>` : ''}</div>${(r.meta || []).length ? `<span class="rl-meta">${esc(r.meta.join(' · '))}</span>` : ''}${reps}${acts ? `<div class="rl-acts">${acts}</div>` : ''}${more}</div></div>`;
+}
+function rulesAddHtml() {
+  const ps = ((ui.snap && ui.snap.projects) || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+  const k = ui.rlAddKind || 'rule';
+  return `<div class="rl-add"><div class="rl-kinds">${['rule', 'decision'].map((x) => `<button class="btn sm${k === x ? ' on' : ''}" data-rl="add-kind" data-rl-do="${x}" aria-pressed="${k === x}">${esc(S('rules.addKind.' + x))}</button>`).join('')}</div>
+<textarea class="field" id="rl-add" rows="3" placeholder="${escRaw(S(k === 'rule' ? 'rules.addRulePh' : 'dec.quoteHint'))}" aria-label="${escRaw(S(k === 'rule' ? 'rules.addRulePh' : 'dec.quoteHint'))}"></textarea>
+<label class="rl-for">${esc(S('rules.for'))}<select id="rl-add-proj"><option value="">${esc(S('rules.everyProject'))}</option>${ps.map((p) => `<option value="${escRaw(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+<p class="rl-note">${esc(S(k === 'rule' ? 'rules.addRuleNote' : 'dec.addHint'))}</p><div class="rl-fb"><button class="btn" data-rl="add-cancel">${esc(S('rules.cancel'))}</button><button class="btn pri" data-rl="add-save">${esc(S('rules.save'))}</button></div></div>`;
+}
 function renderRules() {
-  buildView('rules', `<div class="view" style="max-width: 1100px">
-<h1>Rules</h1>
-<nav class="mc-views rs-switch" aria-label="Rules view" id="r-switch"></nav>
-<div id="r-body" class="rs-body"></div></div>`);
-  const tab = ui.rulesTab === 'sug' ? 'sug' : 'mine';
-  const M = ui.mine;
-  const P = ui.repeats;
-  const seg = (k, label, n) => `<button class="seg ${tab === k ? 'on' : ''}" data-rtab="${k}" ${tab === k ? 'aria-current="page"' : ''}>${label}${n != null ? `<span class="num" style="${COUNT_STYLE}">${n}</span>` : ''}</button>`;
-  setHtml('r-switch', seg('mine', 'Your rules', M && !M.error ? M.count : null) + seg('sug', 'Suggested', P && !P.error && P.seeded !== false ? P.count : null));
-  if (tab === 'mine') {
-    if (!M) { setHtml('r-body', '<p class="t2">Reading your CLAUDE.md...</p>'); return; }
-    if (M.error) { setHtml('r-body', `<p class="err-line">${esc(M.error)}</p>`); return; }
-    // Each scope (every project, then each project) as two columns: the
-    // CLAUDE.md Claude Code reads and the AGENTS.md Codex reads, each whole
-    // with its path; on a phone they stack (docs/design/CodexStage2.dc.html,
-    // section 4, A).
-    if (M.scopes) { setHtml('r-body', M.scopes.map(rulesScope).join('')); return; }
-    const cards = M.groups.map((g) => `<div class="card yr-card"><h3 class="card-h ch-s"><span style="flex: 1">${esc(g.heading)}</span></h3>${g.rules.map((r) => `<div class="yr-r">${codeSpans(esc(r))}</div>`).join('')}</div>`).join('');
-    setHtml('r-body', `<p class="sec-sub">From <span class="mono">${esc(M.path)}</span>. Every session in every project reads these.</p>
-<div class="yr-cols">${cards || '<p class="t2">No rules in it yet.</p>'}</div>`);
+  if (buildView('rules', `<div class="view rl-view"><p class="rl-sub">${esc(S('rules.subPhone'))}</p><div id="rl-q"></div><div id="rl-addbox"></div><nav class="rl-tabs" id="rl-tabs" aria-label="Rules"></nav><div id="rl-body"></div></div>`)) { ui.rlQShown = null; ui.rlAddShown = null; }
+  if (!ui.rl || Date.now() - (ui.rlAt || 0) > 5000) loadRules();
+  if (ui.rlQShown !== (ui.rlQ != null)) { ui.rlQShown = ui.rlQ != null; setHtml('rl-q', ui.rlQ != null ? `<input class="field rl-search" id="rl-search" type="search" placeholder="${escRaw(S('rules.searchPh'))}" aria-label="${escRaw(S('rules.searchPh'))}" value="${escRaw(ui.rlQ)}" autocomplete="off">` : ''); if (ui.rlQ != null) setTimeout(() => { const q = $('#rl-search'); if (q && document.activeElement !== q) q.focus(); }, 30); }
+  const addKey = ui.rlAdd ? `add:${ui.rlAddKind || 'rule'}` : '';
+  if (ui.rlAddShown !== addKey) { ui.rlAddShown = addKey; delete ui.html['rl-addbox']; setHtml('rl-addbox', ui.rlAdd ? rulesAddHtml() : ''); if (ui.rlAdd) setTimeout(() => { const f = $('#rl-add'); if (f) f.focus(); }, 30); }
+  const D = ui.rl;
+  if (!D) { setHtml('rl-tabs', ''); setHtml('rl-body', `<p class="t2">${esc(ui.rlErr || S('rules.reading'))}</p>`); return; }
+  const c = D.counts || {};
+  const tab = ui.rlTab || 'all';
+  setHtml('rl-tabs', [['all', c.all], ['rules', c.rules], ['decisions', c.decisions], ['suggested', c.suggested], ['replaced', c.replaced]].map(([k, n]) => `<button class="rl-tab${tab === k ? ' on' : ''}" data-rl="tab" data-rl-do="${k}" ${tab === k ? 'aria-current="page"' : ''}>${esc(S('rules.tab.' + k))}<span class="rl-n">${n || 0}</span></button>`).join('')
+    + ((D.projects || []).length ? `<select class="rl-proj" id="rl-proj" aria-label="${escRaw(S('rules.allProjects'))}"><option value="">${esc(S('rules.allProjects'))}</option>${D.projects.map((p) => `<option value="${escRaw(p.id)}"${ui.rlProject === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''));
+  const rows = rulesRows();
+  const sg = D.suggestions || {};
+  const note = tab === 'suggested' && sg.seeded === false ? `<p class="t2">${esc(S('rules.seeding'))}</p>` : tab === 'suggested' && sg.off ? `<p class="t2">${esc(S('rules.suggestionsOff'))}</p>` : '';
+  // A box being written in keeps its words: the list waits until it lets go (a draw would empty it).
+  const f = document.activeElement;
+  if (f && f.id === 'rl-edit' && ui.rlEdit && !(ui.rlBusy && ui.rlBusy.has(ui.rlEdit)) && ui.html['rl-body']) return;
+  setHtml('rl-body', `${note}${rows.length ? `<div class="rl-card">${rows.map(ruleRowHtml).join('')}</div>` : `<div class="rl-card rl-empty">${esc(ui.rlQ || ui.rlProject ? S('rules.nothingMatches') : S('rules.empty.' + tab))}</div>`}<p class="rl-foot">${esc(S('rules.foot'))}</p>`);
+  if (ui.rlLit) setTimeout(() => { const e = document.querySelector(`[data-rl-row="${CSS.escape(ui.rlLit)}"]`); if (e) e.scrollIntoView({ block: 'center' }); }, 60);
+}
+async function rulesAct(a) {
+  const k = a.dataset.rl, id = a.dataset.rlId, what = a.dataset.rlDo;
+  const say = toaster();
+  const row = () => ((ui.rl || {}).rows || []).find((r) => r.id === id) || ((ui.rlBack || {})[id] || {}).row;
+  const busy = (on) => { ui.rlBusy = ui.rlBusy || new Set(); if (on) ui.rlBusy.add(id); else ui.rlBusy.delete(id); };
+  const done = async () => { busy(false); await loadRules(); };
+  if (k === 'tab') { ui.rlTab = what; ui.rlEdit = null; ui.rlOpen = null; render(); return; }
+  if (k === 'search') { ui.rlQ = ui.rlQ == null ? '' : null; render(); return; }
+  if (k === 'add') { ui.rlAdd = !ui.rlAdd; render(); return; }
+  if (k === 'add-kind') { ui.rlAddKind = what; render(); return; }
+  if (k === 'add-cancel') { ui.rlAdd = false; render(); return; }
+  if (k === 'edit') { ui.rlEdit = id; ui.rlOpen = null; render(); setTimeout(() => { const e = $('#rl-edit'); if (e) e.focus(); }, 30); return; }
+  if (k === 'edit-cancel') { ui.rlEdit = null; render(); return; }
+  if (k === 'sug-open') { ui.rlOpen = id; ui.rlEdit = null; render(); return; }
+  if (k === 'sug-cancel') { ui.rlOpen = null; render(); return; }
+  if (k === 'add-save') {
+    const words = (($('#rl-add') || {}).value || '').trim();
+    const rule = (ui.rlAddKind || 'rule') === 'rule';
+    if (!words) { say.nudge(S(rule ? 'rules.writeFirst' : 'dec.quoteNeeded')); return; }
+    const project = ($('#rl-add-proj') || {}).value || undefined;
+    try {
+      const j = await post(rule ? '/api/rules/add' : '/api/decisions/add', rule ? { text: words, project } : { quote: words, project });
+      ui.rlAdd = false;
+      say(rule ? S(j.already ? 'rules.already' : 'rules.written', { target: j.target || '' }) : S('dec.added'));
+    } catch (e) { say.error(e.message); }
+    loadRules();
     return;
   }
-  if (!P) { setHtml('r-body', '<p class="t2">Reading your sessions...</p>'); return; }
-  if (P.error) { setHtml('r-body', `<p class="err-line">${esc(P.error)}</p>`); return; }
-  if (P.seeded === false) { setHtml('r-body', '<p class="t2">Reading your sessions for the first time...</p>'); return; }
-  const rows = P.rows.map((r, k) => repeatRow(r, k)).join('');
-  const R = ui.rules;
-  const more = R && !R.error ? R.pending : 0;
-  setHtml('r-body', `<p class="sec-sub">Things you corrected more than once, from your last ${P.sessions} sessions in ${esc(P.scope)}.</p>
-${rows ? `<div class="card" style="overflow: hidden">${rows}</div>` : P.auto === false && !P.lastRun ? `<div class="card"><div class="card-r t2" style="border-top: 0"><span style="line-height: 1.45">Suggestions are off. To turn them on, run <span class="mono">ravenry setup</span> in a terminal: once a day the board then sends the messages you typed to ${printWho()}, on your own ${printWho()} login, to find what you keep correcting.</span></div></div>` : '<div class="card"><div class="card-r t2" style="border-top: 0">Nothing you keep saying is waiting. The board keeps counting.</div></div>'}
-<div class="quiet-line"><span>${more} more from project memory</span><button class="linkish" style="color: var(--work)" data-act="rules-more" aria-expanded="${ui.rulesMore ? 'true' : 'false'}">${ui.rulesMore ? 'Hide' : 'Show'}</button></div>
-${ui.rulesMore ? '<div id="r-rows"></div>' : ''}`);
-  if (ui.rulesMore) renderMemoryRules();
-}
-
-function rulesScope(sc) {
-  const col = (f, kind) => {
-    const name = kind === 'codex' ? 'AGENTS.md' : 'CLAUDE.md';
-    const none = !f.exists ? (sc.folder ? `No ${name} in this project.` : `No ${f.path} yet.`) : !f.groups.length ? 'No rules in it yet.' : '';
-    return `<div class="rl-col"><div class="rl-file"><span class="mono">${esc(f.path)}</span>${asTag(kind)}</div>${none ? `<div class="rl-none">${esc(none)}</div>` : f.groups.map((g) => `<div class="card yr-card rl-card"><h3 class="card-h ch-s"><span style="flex: 1">${esc(g.heading)}</span></h3>${g.rules.map((r) => `<div class="yr-r">${codeSpans(esc(r))}</div>`).join('')}</div>`).join('')}</div>`;
-  };
-  return `<div class="rl-scope">${esc(sc.name)}<span>${esc(sc.folder || 'read by every session')}</span></div><div class="rl-cols">${col(sc.claude, 'claude')}${col(sc.codex, 'codex')}</div>`;
-}
-
-function repeatRow(r, k) {
-  const open = ui.openRepeat === r.id;
-  const q = r.quote ? `<div class="rp-q"><span class="rp-qt">${esc(r.quote.text)}</span><span class="rp-src">${esc(r.quote.project)}, ${esc(r.quote.date)}</span></div>` : '';
-  // The two counts are coloured, so they read in one look.
-  // sessionsText names the assistant whose sessions said it ("2 Codex sessions").
-  const ev = `Said <span class="sg-n">${r.messages} times</span> in <span class="sg-n">${esc(r.sessionsText || r.sessions + ' sessions')}</span>, last on ${esc(r.last)}.${r.tail ? ' ' + esc(r.tail) : ''}`;
-  const head = `<div class="sg-rule">${esc(r.rule)}</div><div class="t2 sg-ev">${ev}</div>${q}`;
-  const top = k === 0 ? 'border-top: 0' : '';
-  if (!open) {
-    return `<div class="card-r sg-row" style="${top}"><div class="sg-main">${head}</div>
-<div class="sg-btns"><button class="btn sm pri" data-rep="${escRaw(r.id)}" data-rep-act="open">${esc(r.button)}</button><button class="btn sm" data-rep="${escRaw(r.id)}" data-rep-act="notnow">Not now</button></div></div>`;
+  if (k === 'edit-save') {
+    const r = row();
+    const words = (($('#rl-edit') || {}).value || '').trim();
+    if (!r) return;
+    if (!words) { say.nudge(S(r.kind === 'rule' ? 'rules.writeFirst' : 'dec.quoteNeeded')); return; }
+    busy(true); render();
+    try {
+      const j = await post(r.kind === 'rule' ? '/api/rules/edit' : '/api/decisions/edit', r.kind === 'rule' ? { id, text: words } : { id, quote: words });
+      ui.rlEdit = null;
+      say(r.kind === 'rule' ? S('rules.edited', { target: j.target || '' }) : S('dec.edited'));
+    } catch (e) { say.error(e.message); }
+    await done();
+    return;
   }
-  const v = r.preview;
-  const err = ui.repeatError && ui.repeatError.id === r.id ? `<p class="err-line" style="margin: 0">${esc(ui.repeatError.text)}</p>` : '';
-  const busy = ui.repeatBusy === r.id ? 'disabled' : '';
-  return `<div class="card-r sg-row open" style="${top}"><div class="sg-main">${head}
-<div class="pv"><div class="pv-h">${v.parts ? v.parts.map((x) => (x.file ? `<span class="mono">${esc(x.file)}</span>` : esc(x.text))).join('') : `${esc(v.lead)} <span class="mono">${esc(v.file)}</span>${esc(v.after)}`}</div>
-${v.now ? `<div class="pv-row"><span class="pv-l">${esc(v.nowLabel)}</span><span class="pv-t old">${codeSpans(esc(v.now))}</span></div>` : ''}
-<div class="pv-row"><span class="pv-l">${esc(v.nextLabel)}</span><span class="pv-t new">${codeSpans(esc(v.next))}</span></div>${err}
-<div class="pv-btns"><button class="btn sm pri" data-rep="${escRaw(r.id)}" data-rep-act="save" ${busy}>Save</button><button class="btn sm" data-rep="${escRaw(r.id)}" data-rep-act="cancel" ${busy}>Cancel</button></div></div></div></div>`;
-}
-
-async function repeatAction(id, act) {
-  const say = toaster();
-  if (act === 'open') { ui.openRepeat = id; ui.repeatError = null; render(); return; }
-  if (act === 'cancel') { ui.openRepeat = null; ui.repeatError = null; render(); return; }
-  const r = ui.repeats && ui.repeats.rows.find((x) => x.id === id);
-  if (!r) return;
-  const action = act === 'notnow' ? 'notnow' : r.kind;
-  ui.repeatBusy = id;
-  render();
-  try {
-    const j = await post('/api/repeats/' + encodeURIComponent(id), { action });
-    ui.openRepeat = null;
-    ui.repeatError = null;
-    say(action === 'notnow' ? 'Hidden until you say it again' : `${j.already ? 'Already in' : 'Written to'} ${j.target.join(' and ')}${j.backup.length ? '. Backup first in ' + j.backup[0].replace(/\/[^/]+$/, '') : ''}`);
-  } catch (e) {
-    if (ui.openRepeat === id) ui.repeatError = { id, text: e.message }; else say.error(e.message);
+  if (k === 'undo') {
+    // Undo: taken back at once (the ledger's Undo inside an agent's minute, Remove after it); kept crossed out here.
+    const r = row();
+    if (!r) return;
+    const live = r.undoUntil && Date.parse(r.undoUntil) > Date.now();
+    const at = ((ui.rl || {}).rows || []).findIndex((x) => x.id === id);
+    busy(true); render();
+    try {
+      await post(live ? '/api/decisions/undo' : '/api/decisions/remove', { id });
+      ui.rlBack = ui.rlBack || {};
+      ui.rlBack[id] = { row: r, at: Math.max(0, at) };
+      say(S('rules.takenBackToast'));
+    } catch (e) { say.error(e.message); }
+    await done();
+    return;
   }
-  ui.repeatBusy = null;
-  await loadRules(true);
-}
-
-// The memory suggestions as they were before Suggested existed, unchanged,
-// behind "N more from project memory".
-function renderMemoryRules() {
-  const R = ui.rules;
-  if (!R) { setHtml('r-rows', '<p class="t2">Reading the memory folders...</p>'); return; }
-  if (R.error) { setHtml('r-rows', `<p class="err-line">${esc(R.error)}</p>`); return; }
-  if (!R.rules.length) { setHtml('r-rows', '<div class="card"><div class="card-r t2" style="border-top: 0">Nothing to suggest. Every feedback memory in scope is already in your global CLAUDE.md.</div></div>'); return; }
-  setHtml('r-rows', `<div class="card" style="overflow: hidden">${R.rules.map((r, k) => `<div class="card-r" style="flex-wrap: wrap; gap: 10px 18px; padding: 14px 16px; ${k === 0 ? 'border-top: 0' : ''}">
-<div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600; font-size: 14.5px; line-height: 1.4">${esc(r.text)}</span><span class="t2" style="font-size: 12.5px; line-height: 1.45">${esc(r.why)}</span></div>
-${r.pending ? `<div style="display: flex; gap: 6px; flex-wrap: wrap"><button class="btn sm pri" data-rule="${escRaw(r.id)}" data-action="global">Every project</button><button class="btn sm" data-rule="${escRaw(r.id)}" data-action="local">${esc(r.localLabel)}</button><button class="btn sm" data-rule="${escRaw(r.id)}" data-action="dismiss">Not a rule</button></div>`
-    : `<span style="font-size: 12.5px; font-weight: 600; color: ${r.done && r.done.action === 'dismiss' ? 'var(--tx2)' : 'var(--ok)'}">${esc(r.done ? r.done.label : '')}</span>`}
-</div>`).join('')}</div>`);
-}
-
-async function decideRule(id, action, btn) {
-  const say = toaster();
-  const row = btn.closest('.card-r');
-  row.querySelectorAll('button').forEach((b) => { b.disabled = true; });
-  try {
-    const r = await post('/api/rules/' + encodeURIComponent(id), { action });
-    say(action === 'dismiss' ? 'Remembered: not a rule' : `${r.already ? 'Already in' : 'Written to'} ${r.target.join(' and ')}${r.backup.length ? '. Backup first in ' + r.backup[0].replace(/\/[^/]+$/, '') : ''}`);
-  } catch (e) {
-    say.error(e.message);
+  if (k === 'bring') {
+    const r = row();
+    if (!r) return;
+    try {
+      const reps = (r.replaces || []).map((o) => o.id);
+      await post('/api/decisions/add', { quote: r.text, project: r.projects[0] || undefined, scope: r.scope || undefined, ...(reps.length ? { overrides: reps } : {}) });
+      delete ui.rlBack[id];
+      say(S('rules.broughtBack'));
+    } catch (e) { say.error(e.message); }
+    loadRules();
+    return;
   }
-  await loadRules(true);
+  if (k === 'sug' || k === 'mem') {
+    busy(true); render();
+    try {
+      const j = await post(k === 'sug' ? '/api/repeats/' + encodeURIComponent(id) : '/api/rules/' + encodeURIComponent(id), { action: what });
+      ui.rlOpen = null;
+      say(what === 'notnow' ? S('rules.hiddenUntil') : what === 'dismiss' ? S('pg.rememberedNot') : S(j.already ? 'rules.already' : 'rules.written', { target: (j.target || []).join(' and ') }));
+    } catch (e) { say.error(e.message); }
+    await done();
+  }
 }
+document.addEventListener('click', (e) => {
+  if (ui.view !== 'rules') return;
+  const a = e.target.closest('[data-rl]');
+  if (a && !a.disabled && a.tagName !== 'SELECT') { e.preventDefault(); rulesAct(a); }
+});
+document.addEventListener('change', (e) => { if (ui.view === 'rules' && e.target.id === 'rl-proj') { ui.rlProject = e.target.value; render(); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'rl-search') { ui.rlQ = e.target.value; render(); } });
 
 // ------------------------------------------------------------ Ship
 
@@ -5942,10 +5985,12 @@ const IDI = {
   bulb: '<svg class="ic" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M7.2 14.5h5.6M7.8 17h4.4"/><path d="M10 2.8a5 5 0 0 0-3 9c.6.5 1 1.1 1 1.9h4c0-.8.4-1.4 1-1.9a5 5 0 0 0-3-9z"/></svg>',
 };
 async function loadIdeasPage() {
-  if (ui.idLoading) return;
+  // Asked again while a read is on its way (a write just answered): read once more after it.
+  if (ui.idLoading) { ui.idAgain = true; return; }
   ui.idLoading = true;
   try { ui.idPage = (await getJson('/api/ideas/page')).page; ui.idErr = null; } catch (e) { ui.idErr = e.message; }
   ui.idLoading = false;
+  if (ui.idAgain) { ui.idAgain = false; loadIdeasPage(); }
   ui.idAt = Date.now();
   if (ui.view === 'ideas') render();
 }
@@ -7907,12 +7952,6 @@ document.addEventListener('click', (e) => {
   if (v) { setView(v.dataset.view); return; }
   const g = e.target.closest('[data-goto]');
   if (g) { select(g.dataset.goto); return; }
-  const rb = e.target.closest('[data-rule]');
-  if (rb) { decideRule(rb.dataset.rule, rb.dataset.action, rb); return; }
-  const rt = e.target.closest('[data-rtab]');
-  if (rt) { ui.rulesTab = rt.dataset.rtab; render(); return; }
-  const rp = e.target.closest('[data-rep]');
-  if (rp) { repeatAction(rp.dataset.rep, rp.dataset.repAct); return; }
   const cp = e.target.closest('[data-copy]');
   if (cp) { lvCopyText(cp.dataset.copy).then((ok) => { if (!ok) throw new Error('copy'); }).then(() => toast(cp.dataset.copyMsg || `Copied. Paste it into a session's prompt in ${boardTerm()} when you decide.`), () => failed(cp.dataset.copyMsg ? 'Copy did not work. The path is ' + cp.dataset.copy : 'Copy did not work; select the line instead')); return; }
   if (e.target.closest('#memchip, #memchip-m')) { if (ui.view !== 'sessions') ui.pnBack = ui.view; setView('sessions'); return; }
@@ -7931,7 +7970,6 @@ document.addEventListener('click', (e) => {
   if (act === 'plan-change') { openPlanSheet(a.dataset.pid, { change: true }); return; }
   if (act === 'plan-pause' || act === 'plan-stop' || act === 'plan-resume' || act === 'plan-confirm' || act === 'plan-reopen') { planAct(a.dataset.pid, act.slice(5)); return; }
   if (act === 'plan-choice') { const p = project(ui.sel); const c = p && p.planGate && p.planGate.choices[Number(a.dataset.k)]; if (c) planAnswer({ choice: c }); return; }
-  if (act === 'rules-more') { ui.rulesMore = !ui.rulesMore; render(); return; }
   if (act === 'ho-whole') { ui.hoWhole = ui.hoWhole === a.dataset.k ? null : a.dataset.k; render(); return; }
   if (act === 'write-brief') { openModal({ mode: 'brief', projectId: a.dataset.pid }); return; }
   if (act === 'quick') sendQuick(Number(a.dataset.k));
@@ -9255,6 +9293,8 @@ function connect() {
   es.addEventListener('decision', (ev) => {
     let m = null;
     try { m = JSON.parse(ev.data); } catch { return; }
+    // Rules holds the decisions (docs/NAVIGATION.md step 5): read again when one is saved, edited or taken back.
+    if (ui.view === 'rules') loadRules();
     if (!m || m.type !== 'saved' || !m.decision || m.decision.by === 'person') return;
     // Said as just saved only in its minute: one saved while the phone was away, handed over on the way back, is not news.
     const at = Date.parse(m.decision.at || '');

@@ -1390,6 +1390,54 @@ flow('ideas-talk-it-through', 'NAVIGATION.md step 4 (Your ideas: Talk it through
     c.ok('esc_back_to_the_desk', e.ok);
   });
 
+// ============ Rules with the decisions, drawn by the Desk (NAVIGATION.md step 5, the navigation picture A's A-rules-mac.png)
+const hubPost = (c, p, body) => fetch(`${c.B.hub.url}${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify(body) }).then((r) => r.json().catch(() => ({})));
+flow('rules-desk-page', 'NAVIGATION.md step 5 (Rules with the decisions), the navigation picture A; ship-complete-surfaces',
+  'the sidebar\'s Rules opens the Desk\'s own Rules within 150 ms (never a page file or the old board): its head with Search, the project menu and Add a rule, the tabs All, Rules, Decisions, Suggested, Replaced; a tab press shows its rows; Esc brings the Desk back',
+  async (c) => {
+    const r = await pressRow(c, 'Rules', { re: '^Decisions' });
+    await c.pump(300);
+    const t = await c.tree();
+    c.ok('opened_within_150ms', r.ok && ms(r) != null && ms(r) <= PANEL_MS, ms(r));
+    c.ok('on_the_desk', onDesk(t) && !oldBoard(t).length && !t.nodes.some((n) => n.s && (n.c === 'FilePage' || n.c === 'DecisionsPage')), oldBoard(t));
+    c.ok('rules_lit_and_named', litRows(t).length === 1 && litRows(t)[0].startsWith('Rules') && title(t) === 'Rules', [litRows(t), title(t)]);
+    const words = t.nodes.filter((n) => n.s).map((n) => n.t || n.l).filter(Boolean);
+    c.ok('head_and_tabs', ['Search', '+  Add a rule'].every((w) => words.includes(w)) && ['All', 'Rules', 'Decisions', 'Suggested', 'Replaced'].every((x) => words.some((w) => w.startsWith(x + ' ') || w === x)), words.slice(0, 40));
+    const tab = t.nodes.find((n) => n.s && n.c === 'RButton' && /^Decisions/.test(n.t || n.l || ''));
+    if (!tab) throw new CheckError('no Decisions tab');
+    const p2 = await c.press(tab, null);
+    await c.pump(400);
+    const t2 = await c.tree();
+    c.ok('decisions_tab', p2.ok !== false && !t2.nodes.some((n) => n.s && n.t === 'Rule'), t2.nodes.filter((n) => n.s && ['Rule', 'Decision', 'Suggested'].includes(n.t)).map((n) => n.t));
+    const e = await c.key('Escape', [], { re: '^Your calls' }, 3000);
+    c.ok('esc_back_to_the_desk', e.ok);
+  });
+flow('rules-undo-a-decision', 'NAVIGATION.md step 5 (Undo in place through the decisions ledger); DEC-004',
+  'a decision added for garden-planner: on the Desk\'s Rules, its Undo takes it back at once (the ledger no longer has it), crossed out in its place with Bring it back; Bring it back writes it again',
+  async (c) => {
+    const quote = 'Flow: the seedlings go out after the last frost.';
+    await hubPost(c, '/api/decisions/add', { quote, project: 'garden-planner' });
+    await pressRow(c, 'Rules', { re: '^Decisions' });
+    await c.pump(600);
+    const t = await bringIntoSight(c, `\u201C${quote}\u201D`);
+    if (!t) throw new CheckError('the decision is not drawn on Rules');
+    const q = t.one(`\u201C${quote}\u201D`);
+    const undo = t.nodes.filter((n) => n.s && n.c === 'RButton' && (n.t || n.l) === 'Undo' && Math.abs(n.vy - q.vy) < 40)[0];
+    if (!undo) throw new CheckError('no Undo beside the decision');
+    await c.press(undo, { text: 'Bring it back' }, { timeout: 5000 });
+    const led = async () => ((await (await fetch(`${c.B.hub.url}/api/decisions?all=1`)).json()).decisions || []);
+    let gone = false;
+    for (let i = 0; i < 30 && !gone; i++) { gone = !(await led()).some((d) => d.quote === quote); if (!gone) await c.pump(100); }
+    const t2 = await c.tree();
+    c.ok('taken_back_in_the_ledger', gone);
+    c.ok('crossed_out_in_place_with_bring_it_back', !!t2.one('Taken back. Agents stop reading it.') && !!t2.one('Bring it back'));
+    const bb = t2.nodes.find((n) => n.s && n.c === 'RButton' && (n.t || n.l) === 'Bring it back');
+    await c.press(bb, null);
+    let back = false;
+    for (let i = 0; i < 30 && !back; i++) { back = (await led()).some((d) => d.quote === quote); if (!back) await c.pump(100); }
+    c.ok('brought_back', back);
+  });
+
 // ============ the route audit
 const DANGER = /^(Pick [A-Z]|Allow|Deny|Approve|Refuse|Accept|Reopen|Roll back|Send|Stop|Close session|End talk|Hand off|Clear|Delete|Remove|Quit|Proven by me|Not right|Drop this check|Not a real failure|Send back|Start|Steer|Answer|Once|Until stopped|Keep|Drop|Yes|No|Try again|Give it a done-when|Set these checks|New work|Workers on|Settings)/;
 async function auditSurface(c, name, open) {

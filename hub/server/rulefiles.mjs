@@ -1,7 +1,8 @@
 // Your rules, file by file (docs/design/CodexStage2.dc.html, section 4,
 // variant A): for every project, then for each project, the file Claude Code
 // reads (CLAUDE.md) beside the one Codex reads (AGENTS.md), each whole with
-// its path. Read only: nothing here writes a rules file.
+// its path. Read only: nothing here writes a rules file (the Rules page's
+// Add a rule and Edit write through server/deskpages.mjs).
 //
 // Which AGENTS.md Codex reads, measured on Codex 0.166.0 (the strings in its
 // binary: "AGENTS.override.md" then "AGENTS.md" as the candidates in one

@@ -316,8 +316,8 @@ extension DeskView {
     }
 
     /// The foot's menu: what the board's sidebar foot and pages had that the Desk's sidebar shows nowhere else: Learn
-    /// Ravenry, Machines, Alerts, Sessions and memory (its memory line), Decisions (until Rules holds
-    /// them, docs/NAVIGATION.md step 5).
+    /// Ravenry, Machines, Alerts, Sessions and memory (its memory line). The decisions are Rules' (docs/NAVIGATION.md
+    /// step 5).
     func footMenu() -> NSMenu {
         let m = NSMenu()
         for key in ["side.learn", "side.machines", "side.alerts"] {
@@ -327,7 +327,6 @@ extension DeskView {
         m.addItem(.separator())
         let mem = current?.memoryLine.map { " · " + t("side.memory", ["mem": $0]) } ?? ""
         m.addItem(MenuAction.item(t("sess.manage") + mem) { [weak self] in self?.log.append("foot sessions"); self?.host?.boardPage("sessions") })
-        m.addItem(MenuAction.item(t("side.decisions")) { [weak self] in self?.log.append("foot decisions"); self?.host?.boardPage("decisions") })
         // Plans and Objectives (all projects) until step 6 retires their pages: a plan is a piece of work, an objective
         // a project's (docs/NAVIGATION.md, Carried over).
         for p in current?.pages ?? [] where p.slot != nil && p.origin != "project" && (p.icon == "plans" || p.icon == "target") {

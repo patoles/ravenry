@@ -154,9 +154,10 @@ extension SelfTestBoard {
         let key = "view:\(ObjectIdentifier(d).hashValue)"
         _ = wait(4) { Notices.shared.bands[key] != nil }
         d.signature = ""; d.update(hub.state)
-        let band = wait(4) { d.buttons.keys.contains { $0.hasPrefix("notice:band:") } }
-        if let (_, u) = d.buttons.first(where: { $0.key.hasPrefix("notice:band:") }) { pressDesk(u) }
-        check("ideas_archive_undo", gone && band && wait(8) { d.rows["ideas:idea:\(ideaId)"] != nil }, "gone \(gone) band \(band) bands \(Notices.shared.bands.keys.sorted()) buttons \(d.buttons.keys.filter { $0.hasPrefix("notice:") })")
+        let isUndo = { (kv: (key: String, value: RButton)) in kv.key.hasPrefix("notice:band:") && (kv.value.title.contains(t("notice.undo")) || kv.value is UndoButton) }
+        let band = wait(4) { d.buttons.contains { isUndo($0) } }
+        if let (_, u) = d.buttons.first(where: { isUndo($0) }) { pressDesk(u) }
+        check("ideas_archive_undo", gone && band && wait(8) { d.rows["ideas:idea:\(ideaId)"] != nil }, "gone \(gone) band \(band) bands \(Notices.shared.bands.keys.sorted()) buttons \(d.buttons.filter { $0.key.hasPrefix("notice:") }.map { "\($0.key)=\($0.value.title)" }) log \(d.log.suffix(2))")
         d.show(project: nil)
     }
 }

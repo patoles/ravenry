@@ -2851,5 +2851,6 @@
   "rules.nothingMatches": "Nothing matches.",
   "rules.seeding": "Reading your sessions for the first time...",
   "rules.suggestionsOff": "Suggestions are off. To turn them on, run ravenry setup in a terminal.",
-  "rules.fromMore": "From More"
+  "rules.fromMore": "From More",
+  "rules.openFile": "Open the file"
 }

@@ -69,7 +69,7 @@ final class DeskPagesState {
 }
 
 extension DeskView {
-    static let nativePages: Set<String> = ["ideas"]
+    static let nativePages: Set<String> = ["ideas", "rules"]
 
     // MARK: reading
 
