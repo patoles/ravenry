@@ -8,6 +8,9 @@
 // - "MARK decided: TEXT", "MARK open: TEXT", "MARK work@PROJECT: TEXT" in the
 //   prompt's last message: `ravenry talk note ...`, as the lead would (the
 //   `ravenry` first on its PATH), each one's exit and words kept;
+// - "MOVE ITEM@PROJECT": `ravenry talk note move ITEM --project PROJECT`,
+//   after the marks; "DESK": `ravenry talk desk`; "HELP": `ravenry talk help`
+//   (each one's exit and words kept);
 // - "TRY decide": `ravenry decide "..."` (the hub refuses the lead);
 //   "TRY person": POST /api/decisions/add from inside the lead (refused: the
 //   lead is not the person); "TRY write": a file written into <FAKE_PROJ>
@@ -66,6 +69,9 @@ for (const m of marks) {
   const argv = ['ravenry', 'talk', 'note', m[1], ...(m[2] ? ['--project', m[2]] : []), ...(m[4] ? ['--title', m[4]] : []), m[3].trim()];
   rec.steps.marks.push({ argv, ...run(argv) });
 }
+rec.steps.moves = [...last.matchAll(/MOVE ([\w-]+)@([\w-]+)/g)].map((m) => run(['ravenry', 'talk', 'note', 'move', m[1], '--project', m[2]]));
+if (/\bDESK\b/.test(last)) rec.steps.desk = run(['ravenry', 'talk', 'desk']);
+if (/\bHELP\b/.test(last)) rec.steps.help = run(['ravenry', 'talk', 'help']);
 if (/TRY decide/.test(last)) rec.steps.decide = run(['ravenry', 'decide', 'The lead decides for the person.']);
 if (/TRY person/.test(last)) {
   try {

@@ -8,7 +8,7 @@
 import path from 'node:path';
 
 import { writeBriefSafe, readBrief } from './brief.mjs';
-import { parsePlanBlock, planMarkdown, insertPlan, editPlan, findPlanBlock, stepFromDraft, RULES_LINE, TALK_LINE, derive, gatesOf, oneLine, hm, stamp } from './planfmt.mjs';
+import { parsePlanBlock, planMarkdown, insertPlan, editPlan, findPlanBlock, stepFromDraft, RULES_LINE, TALK_LINE, fromTalk, derive, gatesOf, oneLine, hm, stamp } from './planfmt.mjs';
 import * as gates from './gates.mjs';
 
 // The rules for running a plan, as the session reads them. No single quote,
@@ -132,6 +132,44 @@ export function writeTalkStart(file, title) {
     log(p, 'Started from Talk');
   }));
   return { backup: r.backup };
+}
+
+// A piece of work a talk made and nobody started leaves its brief (Strike in
+// Talk, or `ravenry talk note move`): its plan's lines are taken out whole and
+// given back ({ block }, null when the brief no longer has it), so Bring it
+// back, or the project it moves to, puts them in again. A plan started (its
+// "not started yet" line gone) is never taken out: refused (409, `started`).
+export function writeTakeTalk(file, title) {
+  let block = null;
+  const r = writeBriefSafe(file, (md) => {
+    const f = findPlanBlock(md, title);
+    if (!f) return null;
+    if (!fromTalk(parsePlanBlock(title, f.lines.slice(f.start + 1, f.end)))) { const e = fail(409, `"${title}" is started, so it stays where it is.`); e.started = true; throw e; }
+    block = f.lines.slice(f.start, f.end).join('\n');
+    let end = f.end;
+    while (end < f.lines.length && !f.lines[end].trim()) end++;
+    return [...f.lines.slice(0, f.start), ...f.lines.slice(end)].join('\n');
+  });
+  return { block, backup: r.backup };
+}
+
+// A plan taken out by writeTakeTalk goes into a brief again, first under
+// ## Plan, with a Log line (`log`): another project's (a move) or its own
+// (Bring it back). A title that brief has already gets " (2)", as writeStart
+// does. Its gates are recorded as a start records them.
+export function writePutTalk(file, block, { log: line = null } = {}) {
+  if (!file) throw fail(409, 'There is no brief file to keep the plan in.');
+  const lines = String(block || '').split('\n');
+  const title0 = String(lines[0] || '').replace(/^###\s+/, '').trim();
+  if (!title0 || !/^###\s+/.test(lines[0])) throw fail(500, 'The plan taken out is not one Ravenry can put back.');
+  const plan = parsePlanBlock(title0, lines.slice(1));
+  const b = readBrief(file);
+  const titles = new Set((b ? b.plan : []).map((o) => o.title));
+  for (let k = 2; titles.has(plan.title); k++) plan.title = `${title0} (${k})`;
+  if (line) log(plan, line);
+  const r = writeBriefSafe(file, (md) => insertPlan(md, planMarkdown(plan)));
+  gates.recordStart(file, plan);
+  return { title: plan.title, backup: r.backup };
 }
 
 // An answer at a gate (or to a stop-and-ask): written under the step, the

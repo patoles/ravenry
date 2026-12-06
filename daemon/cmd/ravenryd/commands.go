@@ -295,8 +295,8 @@ func init() {
 			{"commit", valueFlag, "SHA", "the commit it proved (default: this folder's HEAD)"},
 			{"branch", valueFlag, "NAME", "its branch (default: this folder's)"},
 		}, run: cmdProof},
-		{name: "talk", group: "Decisions", args: "note decided|work|open TEXT, or desk", summary: "as the lead in the person's Talk (only while you answer there): mark what comes out of the talk, each in one or two sentences: decided (the person settled it; they save it as a decision themselves), work (it becomes a piece of work with no done-when yet, in --project), open (a question left open). `desk`: the pieces of work and projects, as the Desk shows them", flags: []flagDoc{
-			{"project", valueFlag, "NAME", "work: the project it is for (required); others: the project it is about"},
+		{name: "talk", group: "Decisions", args: "note decided|work|open TEXT, note move ITEM, desk or help", summary: "as the lead in the person's Talk (only while you answer there): mark what comes out of the talk, each in one or two sentences: decided (the person settled it; they save it as a decision themselves), work (it becomes a piece of work with no done-when yet, in --project, its brief started when the project has none), open (a question left open). `note move ITEM`: a piece of work noted in the wrong project goes to --project while nobody started it. `desk`: the pieces of work, the Work items that move, and projects, as the Desk shows them", flags: []flagDoc{
+			{"project", valueFlag, "NAME", "work: the project it is for (required); move: the project it goes to (required); others: the project it is about"},
 			{"title", valueFlag, "TEXT", "work: a short title (default: the start of its words)"},
 		}, run: cmdTalk},
 		{name: "review", group: "Decisions", args: "reply ID TEXT", summary: "answer the person's review comment on your work (the id is in the comment, rc...): your words join its thread, where they read them; prints the reply's id", run: cmdReview},

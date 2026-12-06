@@ -128,6 +128,15 @@ export function attach(id, s) {
 
 export function get(id) { return load().works[id] || null; }
 
+/** A piece of work nobody started leaves the store (Strike in Talk, or a move to another project: docs/TALK.md). */
+export function remove(id) {
+  const d = load();
+  if (!d.works[id]) return false;
+  delete d.works[id];
+  save();
+  return true;
+}
+
 /**
  * Its own worktree (docs/CHECKER.md section 7: new work starts in one): the
  * key of its record in worktrees.json (the surface of the session it started

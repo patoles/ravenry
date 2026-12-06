@@ -5992,6 +5992,9 @@ talk.init({
   projectIdOf: (v) => projectIdOf(v),
   createWork: talkCreateWork,
   startWork: talkStartWork,
+  takeWork: talkTakeWork,
+  restoreWork: talkRestoreWork,
+  moveWork: talkMoveWork,
   // Every model the board's sessions name: Claude Code's aliases said with their version ("Fable 5.2").
   seenModels: () => (snapshot.projects || []).flatMap((p) => (p.sessions || []).map((x) => x.model || x.modelName)).filter(Boolean),
   saveDecision: async ({ text, projectId }) => {
@@ -6008,7 +6011,9 @@ function talkDeskText() {
   const ws = (snapshot.works || []).filter((w) => w.state !== 'accepted');
   const lines = ws.map((w) => `- ${w.projectName}: "${w.title}", ${w.state}${w.line ? `: ${w.line}` : ''}${w.model && w.model.name ? ` (${w.model.name})` : ''}${w.total ? `, ${(w.tally || w).proven} of ${w.total} done-when checks proven${w.tally && w.tally.ticked ? `, ${w.tally.ticked} ticked by the worker` : ''}` : w.fromTalk ? ', no done-when yet' : ''}`);
   const names = ((reg && reg.projects) || []).filter((p) => !p.hidden).map((p) => p.name);
-  return [lines.length ? 'Pieces of work:' : 'No piece of work is open.', ...lines, names.length ? `Projects: ${names.join(', ')}.` : 'No projects yet.'].join('\n');
+  // Work noted in Talk that nobody started, with its item, so the lead can move one noted in the wrong project.
+  const notes = talk.workNotes().map((n) => `- ${n.id}: ${n.projectName}, "${n.title}"`);
+  return [lines.length ? 'Pieces of work:' : 'No piece of work is open.', ...lines, ...(notes.length ? ['Work noted in Talk, not started (ravenry talk note move ITEM --project NAME moves one):', ...notes] : []), names.length ? `Projects: ${names.join(', ')}.` : 'No projects yet.'].join('\n');
 }
 
 // A piece of work from a talk: a plan in the project's brief with one Do step and no done-when, not started
@@ -6033,6 +6038,74 @@ async function talkCreateWork({ project, title, text, model }) {
   return { id: workId, project: pr.id, projectName: pr.name, title: w.title, ...(started ? { briefStarted: started } : {}) };
 }
 const short_ = (f) => (f ? short(f) : 'none');
+
+// A piece of work a talk made, nobody started, out of its project (Strike in Talk, or a move): its plan taken out of
+// the brief whole (planrun writeTakeTalk, a backup first) and its record out of works.json. A started one is refused
+// (409, e.started). { project, projectName, block }: block null when the brief no longer had its plan.
+function talkTakeWork(wk) {
+  const err = (status, m, started = false) => { const e = new Error(m); e.status = status; if (started) e.started = true; return e; };
+  const rec = works.get(wk.id);
+  const at = works.where(wk.id);
+  const title = (rec && rec.title) || (at && at.title) || wk.title;
+  if (rec && (rec.sessions || []).length) throw err(409, `"${title}" is started, so it stays where it is.`, true);
+  const project = findProject((at && at.projectId) || (rec && rec.project) || wk.project);
+  const file = (rec && rec.file) || (project ? planBrief(project).file : null);
+  let block = null;
+  if (file && fs.existsSync(file)) {
+    const r = planrun.writeTakeTalk(file, title);
+    block = r.block;
+    if (block) console.log(`talk: "${title}" taken out of ${project ? project.name : file}'s brief (backup ${short_(r.backup)})`);
+  }
+  works.remove(wk.id);
+  wantTick = true; setTimeout(tick, 30);
+  return { project: project ? project.id : wk.project, projectName: project ? project.name : wk.projectName, block };
+}
+
+// A plan talkTakeWork took out goes into a project's brief again (Bring it back: its own; a move: the one named),
+// the brief started first when the project has none. The same piece of work as New work's, promoted as `talk`.
+function talkPutWork(projectWanted, block, log) {
+  const err = (status, m) => { const e = new Error(m); e.status = status; return e; };
+  const names = () => ((reg && reg.projects) || []).filter((p) => !p.hidden).map((p) => p.name).join(', ');
+  const id = projectIdOf(projectWanted);
+  const pr = id ? findProject(id) : null;
+  if (!pr) throw err(404, `No project called ${projectWanted}. The projects: ${names()}.`);
+  const { file, started } = briefToWrite(pr);
+  const w = planrun.writePutTalk(file, block, { log });
+  const b = readBrief(file);
+  const o = b && b.plan.find((x) => x.plan && x.title === w.title);
+  if (!o) throw err(500, 'The plan was written, but the brief does not read it back.');
+  gates.thawChecks(file, o);
+  const workId = works.promote(pr.id, file, o, { how: 'talk' });
+  console.log(`talk: "${w.title}" put in ${pr.name}'s brief, not started (backup ${short_(w.backup)})`);
+  wantTick = true; setTimeout(tick, 30);
+  return { id: workId, project: pr.id, projectName: pr.name, title: w.title, ...(started ? { briefStarted: started } : {}) };
+}
+
+// `ravenry talk note move`: a piece of work nobody started goes to the project named, the same plan, its Log saying
+// where from. When the other project cannot take it, it goes back where it was.
+function talkMoveWork(wk, projectWanted) {
+  const err = (status, m) => { const e = new Error(m); e.status = status; return e; };
+  const names = () => ((reg && reg.projects) || []).filter((p) => !p.hidden).map((p) => p.name).join(', ');
+  if (!projectWanted) throw err(400, `Say which project it goes to: ravenry talk note move ITEM --project NAME. The projects: ${names()}.`);
+  const id = projectIdOf(projectWanted);
+  const to = id ? findProject(id) : null;
+  if (!to) throw err(404, `No project called ${projectWanted}. The projects: ${names()}.`);
+  const now = works.where(wk.id) || works.get(wk.id);
+  if (((now && (now.projectId || now.project)) || wk.project) === to.id) throw err(409, `It is in ${to.name} already.`);
+  const from = talkTakeWork(wk);
+  if (!from.block) throw err(409, `Its plan is no longer in ${from.projectName}'s brief, so there is nothing to move. Note it again in ${to.name}.`);
+  try {
+    return { ...talkPutWork(to.id, from.block, `Moved here from ${from.projectName} in Talk`), from: from.projectName };
+  } catch (e) {
+    try { talkPutWork(from.project, from.block, null); } catch (e2) { console.error('talk: putting it back:', e2.message); }
+    throw e;
+  }
+}
+
+// Bring it back on a struck piece of work that strike took out: its plan into its project's brief again.
+function talkRestoreWork(taken) {
+  return talkPutWork(taken.project, taken.block, 'Brought back in Talk');
+}
 
 // Start it (docs/TALK.md): a piece of work a talk made starts as New work starts a plan (planWrite 'start'): in a
 // worktree of its own, a new session there (docs/CHECKER.md section 7); a project that cannot have one keeps
@@ -6086,7 +6159,7 @@ const talkView = () => talk.view({ who: talkWho(snapshot.works, ((registry.load(
 //   POST /api/talk/model  { assistant?, model }
 //   POST /api/talk/stop   {}
 //   POST /api/talk/end    {}
-//   POST /api/talk/item   { id, action: edit|strike|keep|save, text? }
+//   POST /api/talk/item   { id, action: edit|strike|keep|save|start|park|unpark|work, text?, project? }
 async function talkWrite(req, res, p) {
   let body;
   // A message said may be long (talk.MAX_SAY, with room for its JSON escapes); the other routes are small.
@@ -6117,7 +6190,11 @@ async function talkNote(req, res) {
     const { pane } = await person.callerPane(req, bin);
     if (pane !== t.mark) return no(`its caller is ${pane ? `pane ${pane}` : 'outside every pane'}`);
   }
-  try { return sendJson(res, 200, { ok: true, item: await talk.note({ kind: b.kind, text: b.text, project: b.project || null, title: b.title || null }) }); } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
+  try {
+    // `ravenry talk note move ITEM --project NAME`: a Work item nobody started, to another project.
+    if (b.kind === 'move') return sendJson(res, 200, { ok: true, item: await talk.move({ item: b.item, project: b.project || null }) });
+    return sendJson(res, 200, { ok: true, item: await talk.note({ kind: b.kind, text: b.text, project: b.project || null, title: b.title || null }) });
+  } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
 }
 
 // One line the hub types into a piece of work's worker (the checker's "commit

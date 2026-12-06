@@ -13,7 +13,9 @@
 // - What comes out: `ravenry talk note decided|work|open` from the lead's
 //   turn only (its token, and its mark when ravenryd can judge the caller),
 //   each item tied to the reply that produced it. The person edits, strikes
-//   or saves them (POST /api/talk/item).
+//   or saves them (POST /api/talk/item); a struck piece of work nobody started
+//   leaves its project, and Bring it back puts it back. The lead moves one
+//   noted in the wrong project while nobody started it (`ravenry talk note move`).
 // - The thread lives while the talk is open (talk.json, so a restart keeps
 //   it); End talk drops it, and Claude Code's own transcript of it. The
 //   items stay, listed as past talks' outcomes.
@@ -70,6 +72,10 @@ let deps = {
   sandboxProfile: null,
   createWork: null,
   startWork: null,
+  // A piece of work nobody started out of its project, back in, or to another (server/index.mjs talkTakeWork, talkRestoreWork, talkMoveWork).
+  takeWork: null,
+  restoreWork: null,
+  moveWork: null,
   saveDecision: null,
   // The models the board has seen named ("Opus 5.5", "claude-fable-5-2"): the versions an alias stands for.
   seenModels: () => [],
@@ -188,6 +194,10 @@ export function systemPrompt() {
     '- `ravenry talk note work --project NAME "..."` when something should become a piece of work (made with no done-when yet; add --title "a few words");',
     '- `ravenry talk note open "..."` for a question left open.',
     'Mark only what the person decided or asked for; the person keeps or strikes each one. Never record a decision any other way.',
+    'A piece of work goes in the project the person named, never in another one as a fallback. A project with no brief is fine: Ravenry starts its brief itself.',
+    'If a command was refused earlier in this talk, run it again before telling the person it cannot be done: Ravenry may have changed since.',
+    'A piece of work noted in the wrong project moves while it is not started: `ravenry talk note move ITEM --project NAME` (`ravenry talk desk` lists the items).',
+    'When you offered a choice, a bare "ok" picks nothing: ask which one.',
     'Answer briefly, as a colleague would say it: plain sentences, no headings.',
   ].join('\n');
 }
@@ -429,7 +439,8 @@ export function end() {
 }
 
 /**
- * The person's word on an item: edit, strike, keep (bring it back), save (a Decided one into the decisions ledger),
+ * The person's word on an item: edit, strike (a piece of work nobody started goes out of its project with it), keep
+ * (bring it back, that piece of work too), save (a Decided one into the decisions ledger),
  * start (a Work one), park and unpark (Ideas' From Talk: off the page, kept in the talk), work (an Open one made into
  * a piece of work in `project` and started, as Ideas' Make it work).
  */
@@ -442,8 +453,27 @@ export async function item({ id, action, text, project } = {}) {
     if (!w || Buffer.byteLength(w) > MAX_ITEM) throw fail(400, `1 to ${MAX_ITEM} bytes.`);
     if (w !== it.text) { it.text = w; it.edited = { at: iso() }; }
   } else if (action === 'strike') {
+    // A piece of work nobody started goes with it: its plan out of the brief, its record out of the works store,
+    // kept here (it.taken) so Bring it back puts it back. A started one stays where it is; only the item is struck.
+    if (it.kind === 'work' && it.work && !it.work.started && !it.taken && deps.takeWork) {
+      let r = null;
+      try { r = await deps.takeWork(it.work); } catch (e) { if (!e.started) throw e; }
+      if (r) {
+        it.taken = r.block ? { block: r.block, project: r.project, projectName: r.projectName, at: iso() } : null;
+        it.work = { ...it.work, removed: { at: iso() } };
+      }
+    }
     it.struck = { at: iso() };
   } else if (action === 'keep') {
+    // Bring it back: a piece of work strike took out goes back in its project's brief; else it is refused in words.
+    if (it.work && it.work.removed) {
+      if (!it.taken) throw fail(409, `Its plan was no longer in ${it.work.projectName}'s brief when it was struck, so there is nothing to bring back. Ask the lead to note it again.`);
+      if (!deps.restoreWork) throw fail(500, 'Pieces of work cannot be put back here.');
+      const wk = await deps.restoreWork(it.taken);
+      it.work = { ...it.work, ...wk, removed: null };
+      it.project = wk.project;
+      it.taken = null;
+    }
     it.struck = null;
   } else if (action === 'park') {
     it.parked = { at: iso() };
@@ -516,6 +546,46 @@ export async function note({ kind, text, project = null, title = null } = {}) {
   save();
   changed(true);
   return itemView(it);
+}
+
+// The Work items whose piece of work nobody started and nobody struck, newest first: the ones the lead can move.
+const movable = (d) => d.items.filter((i) => i.kind === 'work' && i.work && !i.work.started && !i.work.removed && !i.struck).reverse();
+
+/** Work noted in Talk, not started (`ravenry talk desk` lists them for the lead): { id, projectName, title }. */
+export function workNotes() {
+  return movable(load()).map((i) => ({ id: i.id, projectName: i.work.projectName, title: i.work.title }));
+}
+
+/**
+ * `ravenry talk note move ITEM --project NAME`, from the lead's turn: a piece of work noted in the wrong project goes
+ * to the one named while nobody started it (server/index.mjs talkMoveWork). ITEM: the item's id, its piece of work's
+ * id, or its title.
+ */
+export async function move({ item, project = null } = {}) {
+  if (!turn) throw fail(403, 'Only the lead, while it answers, can move what came out of a talk.');
+  const want = oneLine(item);
+  if (!want) throw fail(400, 'Say which item: ravenry talk note move ITEM --project NAME (ravenry talk desk lists them).');
+  const d = load();
+  const low = want.toLowerCase();
+  let it = d.items.find((i) => i.id === want || (i.work && i.work.id === want));
+  if (!it) {
+    const byTitle = d.items.filter((i) => i.kind === 'work' && i.work && String(i.work.title || '').toLowerCase() === low);
+    it = byTitle.find((i) => !i.struck) || byTitle[0] || null;
+  }
+  const list = () => { const m = movable(d); return m.length ? ` Those that move: ${m.map((i) => `${i.id} (${i.work.projectName}, "${i.work.title}")`).join('; ')}.` : ' None can move now.'; };
+  if (!it) throw fail(404, `No piece of work from Talk is ${want}.${list()}`);
+  if (it.kind !== 'work' || !it.work) throw fail(400, 'Only a piece of work moves to another project.');
+  if (it.struck) throw fail(409, `The person struck "${it.work.title}". Note it again in the right project if they still want it.`);
+  if (it.work.started) throw fail(409, `"${it.work.title}" is started in ${it.work.projectName}, so it stays there.`);
+  if (!deps.moveWork) throw fail(500, 'Pieces of work cannot be moved here.');
+  const { from, ...wk } = await deps.moveWork(it.work, project);
+  it.work = { ...it.work, ...wk, briefStarted: wk.briefStarted || undefined };
+  it.project = wk.project;
+  it.moved = [...(it.moved || []), { at: iso(), from: from || null, to: wk.projectName }];
+  deps.log(`${it.talk}: the lead moved "${wk.title}" from ${from} to ${wk.projectName}`);
+  save();
+  changed(true);
+  return { ...itemView(it), movedFrom: from || null };
 }
 
 // ------------------------------------------------------------ views

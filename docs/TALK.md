@@ -114,7 +114,8 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
 
 ## 3. What comes out **[mine]**
 
-- `ravenry talk note decided|work|open "TEXT" [--project NAME] [--title T]`,
+- `ravenry talk note decided|work|open "TEXT" [--project NAME] [--title T]`
+  (and `note move ITEM --project NAME`, below; `ravenry talk help` lists them),
   from the lead's turn only: POST /api/talk/note, taken only with the
   turn's token (RAVENRY_TALK_TOKEN, given to that turn's process alone) and,
   when ravenryd can judge the caller, only from the turn's mark
@@ -155,6 +156,35 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   out, in the talk and in its past outcomes; Bring it back undoes it), and
   **save** a Decided one. An edited Work item renames nothing in the brief: its words are the
   talk's record.
+- **Strike on a piece of work nobody started** (2026-12-06: a note made in the
+  wrong project had to be cleaned up by hand) takes it out of its project too:
+  its plan leaves the brief whole (planrun `writeTakeTalk`, a backup first) and
+  its record leaves works.json (works `remove`); the item keeps the plan's lines
+  (`taken`, not in the view) and its work says `removed`. **Bring it back** puts
+  the same plan back first under the brief's Plan, still not started, its Log
+  saying "Brought back in Talk", the same piece of work id. When the plan had
+  already left the brief, Bring it back is refused in words and the item stays
+  struck. A started piece of work (its "not started yet" line gone, or a
+  session joined) is never taken out: Strike strikes the item only.
+- **Move** (the lead's): `ravenry talk note move ITEM --project NAME` (POST
+  /api/talk/note `{ kind: "move", item, project }`, the same token and mark as
+  a note) sends a Work item nobody started and nobody struck to the project
+  named: its plan taken out of the first brief and put in the other one (its
+  brief started when it has none, the command saying so for the lead to pass
+  on), its Log saying "Moved here from <project> in Talk", a new piece of work
+  id in the works store, the old record gone. ITEM is the item's id (the note
+  prints it, `ravenry talk desk` lists the ones that move), its piece of
+  work's id, or its title. Refused in words: a started one, a struck one, the
+  project it is in already, an item that is not there (naming those that
+  move). When the other project cannot take it, it goes back where it was.
+- **The lead's rules** (talk.mjs `systemPrompt`, 2026-12-06: the lead
+  remembered a refusal fixed since, read a bare "ok" as its own fallback and
+  noted the work in another project): a piece of work goes in the project
+  the person named, never another as a fallback, a missing brief being
+  Ravenry's to start; a command refused earlier in the talk is run again
+  before telling the person it cannot be done; a note in the wrong project
+  is moved; a bare "ok" to a choice it offered picks nothing, it asks which.
+  `ravenry talk help` prints the lead's commands, these among them.
 
 ## 4. The thread is not kept **[mine]**
 
@@ -215,11 +245,13 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
 - POST `/api/talk/model` `{ assistant?, model }` (person): the next reply's.
 - POST `/api/talk/stop` (person): stops the reply coming.
 - POST `/api/talk/end` (person): ends the talk.
-- POST `/api/talk/item` `{ id, action: edit|strike|keep|save, text? }`
-  (person).
-- POST `/api/talk/note` `{ kind, text, project?, title? }` (the lead's turn
-  only).
-- GET `/api/talk/desk`: the Desk as text, for the lead.
+- POST `/api/talk/item` `{ id, action: edit|strike|keep|save|start|park|unpark|work, text?, project? }`
+  (person). Strike and keep on a piece of work nobody started take it out of
+  its project and put it back (section 3).
+- POST `/api/talk/note` `{ kind, text, project?, title? }`, or `{ kind:
+  "move", item, project }` (the lead's turn only).
+- GET `/api/talk/desk`: the Desk as text, for the lead, with the Work items
+  that move and their ids.
 
 ## 8. Files
 

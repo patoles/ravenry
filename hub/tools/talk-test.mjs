@@ -98,6 +98,39 @@ const b0 = brief.parseBrief(['# P', '', '## Plan', '### From the talk', 'Runs on
 check('a plan made in a talk is never the project\'s running plan', planfmt.fromTalk(b0.plan[0]) && !planfmt.fromTalk(b0.plan[1]) && planfmt.activePlan(b0.plan).title === 'Running one', JSON.stringify(planfmt.activePlan(b0.plan) && planfmt.activePlan(b0.plan).title));
 void bt;
 
+// The lead's rules (2026-12-06: a note refused for a missing brief, fixed since; the lead remembered the refusal, read
+// a bare "ok" as its own fallback and noted the work in another project, then told the person it could not be done).
+{
+  const sys = talk.systemPrompt();
+  check('the lead\'s rules: a piece of work goes in the project named, never another as a fallback; a missing brief is started by Ravenry', /goes in the project the person named, never in another one as a fallback/.test(sys) && /Ravenry starts its brief itself/.test(sys), sys);
+  check('the lead\'s rules: a command refused earlier is run again before saying it cannot be done', /refused earlier in this talk, run it again before telling the person it cannot be done/.test(sys), sys);
+  check('the lead\'s rules: a bare "ok" to a choice it offered picks nothing, it asks which', /a bare "ok" picks nothing: ask which one/.test(sys), sys);
+  check('the lead\'s rules: a piece of work in the wrong project moves with ravenry talk note move', sys.includes('`ravenry talk note move ITEM --project NAME`') && !/write the brief first|brief first/i.test(sys), sys);
+}
+
+// Taking a plan made in a talk out of a brief and putting it in again (planrun writeTakeTalk, writePutTalk).
+{
+  const planrun = await import('../server/planrun.mjs');
+  const F = path.join(T, 'unit-brief.md');
+  const G = path.join(T, 'unit-other.md');
+  const talkPlan = (title) => [`### ${title}`, 'Runs on its own. Started: 2026-12-06 20:00. Not in the plan: stop and ask.', `Goal: "${title} goal"`, planfmt.TALK_LINE, '', `- [ ] Do: ${title} goal`, '', 'Log:', '- 20:00 Made in a talk, with no done-when yet'].join('\n');
+  fs.writeFileSync(F, ['# Unit', '', '## Plan', talkPlan('Noted here'), '', '### Running one', 'Runs on its own. Started: 2026-12-06 10:00. Not in the plan: stop and ask.', '', '- [ ] Do: Something', '', '## Next step', '- Keep going', ''].join('\n'));
+  fs.writeFileSync(G, ['# Other', '', '## Plan', talkPlan('Noted here'), ''].join('\n'));
+  const before = fs.readFileSync(F, 'utf8');
+  let startedErr = null;
+  try { planrun.writeTakeTalk(F, 'Running one'); } catch (e) { startedErr = e; }
+  check('a plan started is never taken out of its brief (409, said why)', !!startedErr && startedErr.status === 409 && startedErr.started === true && /is started/.test(startedErr.message) && fs.readFileSync(F, 'utf8') === before, startedErr && startedErr.message);
+  const tk = planrun.writeTakeTalk(F, 'Noted here');
+  const after = fs.readFileSync(F, 'utf8');
+  check('a plan made in a talk, not started, is taken out whole; every other line stays', tk.block === talkPlan('Noted here') && !after.includes('Noted here') && after.includes('### Running one') && after.includes('## Next step\n- Keep going') && !!tk.backup, after);
+  check('taken out twice: nothing left to take', planrun.writeTakeTalk(F, 'Noted here').block === null);
+  const pt = planrun.writePutTalk(F, tk.block, { log: 'Brought back in Talk' });
+  const back = brief.parseBrief(fs.readFileSync(F, 'utf8')).plan.find((o) => o.title === 'Noted here');
+  check('put back: the same plan, still not started, its Log saying so', pt.title === 'Noted here' && !!back && planfmt.fromTalk(back) && back.started === '2026-12-06 20:00' && back.log.some((l) => l.text === 'Brought back in Talk'), fs.readFileSync(F, 'utf8'));
+  const pg = planrun.writePutTalk(G, tk.block, { log: 'Moved here from Unit in Talk' });
+  check('put in a brief that has that title already: it takes " (2)"', pg.title === 'Noted here (2)' && brief.parseBrief(fs.readFileSync(G, 'utf8')).plan.filter((o) => o.title.startsWith('Noted here')).length === 2, pg.title);
+}
+
 // ------------------------------------------------------------ a model named the same everywhere, each assistant
 // Each assistant's stand-in prints its own stream (no model runs); "HUSH" in its prompt's last line: nothing at all until it is
 // stopped, so the stream never names its model. A reply stopped before its first word and the switch line before it
@@ -400,6 +433,75 @@ check('live: the next talk is a new session, on the model last chosen', again.st
   check('live: it is a piece of work on the Desk like any other', !!wf && wf.fromTalk === true && wf.state === 'moving', JSON.stringify(wf));
   check('live: a project whose folder is not there is refused in words naming the folder, nothing made', !!rn && rn.steps.marks[1].code !== 0 && rn.steps.marks[1].err.includes(path.basename(GONE)) && /is not on this Mac/.test(rn.steps.marks[1].err) && !fs.existsSync(GONE), JSON.stringify(rn && rn.steps.marks[1]));
   check('live: the brief that was there is not touched by them', fs.readFileSync(path.join(DOCS, 'BRIEF.md'), 'utf8') === docsBefore);
+}
+
+// A note in the wrong project (2026-12-06: noted under another project "since it could not go there", and the person
+// said "Not there"): the lead moves it while nobody started it; the person's Strike takes a piece of work nobody
+// started out of its project, Bring it back puts it back; a started one never moves and stays when struck.
+{
+  const worksFile = () => { try { return JSON.parse(fs.readFileSync(path.join(MC, 'works.json'), 'utf8')).works || {}; } catch { return {}; } };
+  const docsBrief = () => fs.readFileSync(path.join(DOCS, 'BRIEF.md'), 'utf8');
+  const projBriefFile = path.join(PROJ, 'BRIEF.md');
+  const projBrief = () => (fs.existsSync(projBriefFile) ? fs.readFileSync(projBriefFile, 'utf8') : '');
+  const stateWorks = async () => ((await call('GET', '/api/state')).body.works) || [];
+  const TITLE = 'Neck game mockups';
+  const docsBefore = docsBrief();
+
+  await call('POST', '/api/talk/say', { text: `Note the mockups. MARK work@Docs: ${TITLE}, stills on a real clip | HELP` });
+  const da = await replyDone(4);
+  const ra = turnRec(11);
+  const ai = da && da.t.items.find((i) => i.kind === 'work' && i.text.startsWith(TITLE));
+  const aWork0 = ai && ai.work.id;
+  check('live: the note says its item, so the lead can move it later', !!ra && ra.steps.marks[0].code === 0 && !!ai && ra.steps.marks[0].out.includes(`Its item: ${ai.id}.`), JSON.stringify(ra && ra.steps.marks));
+  check('live: `ravenry talk help` is the lead\'s manual: move among the commands, and run a refused command again', !!ra && ra.steps.help.code === 0 && ra.steps.help.out.includes('ravenry talk note move ITEM --project NAME') && /run it again before saying it cannot be done/.test(ra.steps.help.out) && !/brief first/i.test(ra.steps.help.out), JSON.stringify(ra && ra.steps.help));
+
+  await call('POST', '/api/talk/say', { text: 'Which ones can move? DESK' });
+  await replyDone(5);
+  const rd = turnRec(12);
+  check('live: `ravenry talk desk` lists the Work items that move, with their ids; a started one is not among them', !!rd && rd.steps.desk.code === 0 && rd.steps.desk.out.includes(`- ${ai.id}: Docs, "${ai.work.title}"`) && !rd.steps.desk.out.includes(`${wi.id}:`), JSON.stringify(rd && rd.steps.desk));
+
+  await call('POST', '/api/talk/say', { text: `Not in Docs. MOVE ${ai.id}@Proj | MOVE ${ai.id}@Proj | MOVE ${wi.id}@Proj | MOVE nothing-like-it@Proj` });
+  const dm = await replyDone(6);
+  const rm = turnRec(13);
+  const am = dm && dm.t.items.find((i) => i.id === ai.id);
+  const mv = rm && rm.steps.moves;
+  check('live: `ravenry talk note move` moves a piece of work nobody started to the project named, its brief started there, the lead told', !!mv && mv[0].code === 0 && mv[0].out.includes(`from Docs to Proj`) && /still not started/.test(mv[0].out) && mv[0].out.includes("Started Proj's brief at BRIEF.md.") && !!am && am.work.projectName === 'Proj' && am.project === 'proj', JSON.stringify(mv && mv[0]) + JSON.stringify(am && am.work));
+  check('live: it left the first brief whole, every other line kept; it is in the other brief, not started, its Log saying where from', !docsBrief().includes(`### ${ai.work.title}`) && docsBrief().replace(/\n+/g, '\n') === docsBefore.replace(/\n+/g, '\n') && projBrief().includes(`### ${am.work.title}`) && projBrief().includes(planfmt.TALK_LINE) && /Moved here from Docs in Talk/.test(projBrief()), projBrief());
+  const ws1 = await until(async () => { const l = await stateWorks(); return l.some((x) => x.id === am.work.id) && !l.some((x) => x.id === aWork0) ? l : null; });
+  check('live: the works store holds it in its new project only', !!ws1 && !worksFile()[aWork0] && worksFile()[am.work.id] && worksFile()[am.work.id].project === 'proj' && ws1.find((x) => x.id === am.work.id).fromTalk === true, JSON.stringify(Object.keys(worksFile())));
+  check('live: a move to the project it is in already is refused in words', !!mv && mv[1].code !== 0 && /It is in Proj already/.test(mv[1].err), JSON.stringify(mv && mv[1]));
+  check('live: a started piece of work never moves: refused in words, it stays', !!mv && mv[2].code !== 0 && /is started in Docs, so it stays there/.test(mv[2].err) && docsBrief().includes(`### ${wi.work.title}`), JSON.stringify(mv && mv[2]));
+  check('live: an item that is not there is refused, naming those that move', !!mv && mv[3].code !== 0 && /No piece of work from Talk is nothing-like-it/.test(mv[3].err) && mv[3].err.includes(ai.id), JSON.stringify(mv && mv[3]));
+  const outside = await call('POST', '/api/talk/note', { kind: 'move', item: ai.id, project: 'Docs' }, { 'X-Ravenry-Talk': rm.env.RAVENRY_TALK_TOKEN });
+  check('live: a move from outside the lead\'s turn is refused', outside.status === 403 && projBrief().includes(`### ${am.work.title}`), outside.text);
+
+  // The person's Strike on a piece of work nobody started: out of its brief and the works store; Bring it back.
+  const sk1 = await call('POST', '/api/talk/item', { id: ai.id, action: 'strike' });
+  const ws2 = await until(async () => { const l = await stateWorks(); return !l.some((x) => x.id === am.work.id) ? l : null; });
+  check('live: Strike on a piece of work nobody started takes its plan out of the brief and its record out of the works store', sk1.status === 200 && sk1.body.item.struck === true && !!sk1.body.item.work.removed && !projBrief().includes(`### ${am.work.title}`) && !worksFile()[am.work.id] && !!ws2, sk1.text + projBrief());
+  const kp1 = await call('POST', '/api/talk/item', { id: ai.id, action: 'keep' });
+  const ws3 = await until(async () => { const l = await stateWorks(); return l.find((x) => x.id === am.work.id) || null; });
+  check('live: Bring it back puts the same piece of work back: its plan in the brief, not started, its record in the works store', kp1.status === 200 && kp1.body.item.struck === false && !kp1.body.item.work.removed && kp1.body.item.work.id === am.work.id && projBrief().includes(`### ${am.work.title}`) && projBrief().includes(planfmt.TALK_LINE) && /Brought back in Talk/.test(projBrief()) && !!worksFile()[am.work.id] && !!ws3 && ws3.fromTalk === true, kp1.text + projBrief());
+
+  // A started piece of work struck: the item is struck, the work stays.
+  const sk2 = await call('POST', '/api/talk/item', { id: wi.id, action: 'strike' });
+  await sleep(300);
+  check('live: Strike on a started piece of work strikes the item only: its plan and its record stay', sk2.status === 200 && sk2.body.item.struck === true && !sk2.body.item.work.removed && docsBrief().includes(`### ${wi.work.title}`) && !!worksFile()[wi.work.id] && (await stateWorks()).some((x) => x.id === wi.work.id), sk2.text);
+  const kp2 = await call('POST', '/api/talk/item', { id: wi.id, action: 'keep' });
+  check('live: and Bring it back on it just brings the item back', kp2.status === 200 && kp2.body.item.struck === false && docsBrief().includes(`### ${wi.work.title}`), kp2.text);
+
+  // Struck when its plan was no longer in the brief: nothing to bring back, said in words.
+  await call('POST', '/api/talk/say', { text: 'One more. MARK work@Fret: Tuner presets' });
+  const dg = await replyDone(7);
+  const gi = dg && dg.t.items.find((i) => i.kind === 'work' && i.text === 'Tuner presets');
+  const fretFile = path.join(FRET, 'BRIEF.md');
+  const fmd = fs.readFileSync(fretFile, 'utf8');
+  const gAt = fmd.indexOf(`### ${gi.work.title}`);
+  const gEnd = fmd.indexOf('\n### ', gAt + 4);
+  fs.writeFileSync(fretFile, fmd.slice(0, gAt) + (gEnd >= 0 ? fmd.slice(gEnd + 1) : ''));
+  const sk3 = await call('POST', '/api/talk/item', { id: gi.id, action: 'strike' });
+  const kp3 = await call('POST', '/api/talk/item', { id: gi.id, action: 'keep' });
+  check('live: struck after its plan left the brief by hand: its record goes; Bring it back is refused in words, the item still struck', sk3.status === 200 && !worksFile()[gi.work.id] && kp3.status === 409 && /nothing to bring back/.test(kp3.body && kp3.body.error) && (await talkNow()).items.find((i) => i.id === gi.id).struck === true, kp3.text);
 }
 
 passed = fails === 0;
