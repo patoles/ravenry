@@ -57,8 +57,10 @@ fs.writeFileSync(path.join(ALPHA, 'CLAUDE.md'), '# Alpha\n\n- Alpha project rule
 const MEMFILE = path.join(MEM_A, 'store-names.md');
 const MEM_MD = '---\nname: store-names\ndescription: "Names only need to be free inside our store"\nmetadata:\n  type: feedback\n---\nBody.\n';
 fs.writeFileSync(MEMFILE, MEM_MD);
-// The note is older than every crafted message (the scope test uses its age).
-const OLD = (Date.now() - 30 * 86400e3) / 1000;
+// The note is older than every crafted message (the scope test uses its age): a day before their fixed clock
+// (2026-11-03), never "30 days before today", which passed the messages by on 2026-12-03 and made every
+// cross-project row a Reword.
+const OLD = (Date.parse('2026-11-02T00:00:00.000Z')) / 1000;
 fs.utimesSync(MEMFILE, OLD, OLD);
 const cfg = config({
   globalClaudeMd: GLOBAL,
