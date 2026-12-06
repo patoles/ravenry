@@ -171,6 +171,7 @@ extension SelfTestBoard {
         board.ws.settings.set(["openOn": "desk"])
         _ = wait(4) { self.board.openOnWhere == "desk" }
         board.settings.window.orderOut(nil)
+        homeUpgradedOpenOn()
 
         // New project leaves the Desk for the board's page, with Back to the Desk; it brings the Desk back.
         if let r = d.rows["newProject"] { click(r) }
@@ -587,5 +588,32 @@ extension SelfTestBoard {
         settle(0.4)
         picture(name)
         check("home_picture_\(name)", FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path), name)
+    }
+
+    /// A Mac updated from 0.1.78 (docs/NAVIGATION.md, "Ways into a project on the phone"): its settings.json as 0.1.78
+    /// wrote it (every key of its own, version 1, no `openOn`) opens on the Desk; a setting changed after the update
+    /// writes the file back with Open on: Desk; only Open on: Projects chosen gives the board's window.
+    func homeUpgradedOpenOn() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ravenry-upgrade-\(getpid())")
+        try? FileManager.default.removeItem(at: dir)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let old: [String: Any] = ["version": 1, "fontFamily": "Menlo", "fontSize": 13, "themeFollowsSystem": true, "themeDark": "ravenry-dark",
+                                  "themeLight": "ravenry-light", "themeAlways": "ravenry-dark", "cursorStyle": "block", "cursorBlink": false,
+                                  "optionAsMeta": "off", "copyOnSelect": false, "openLinksSingleClick": false, "scrollback": 10000, "bell": "visual",
+                                  "bellBounceDock": true, "confirmCloseBusy": true, "launchInk": true, "paneEffect": "off", "keys": [String: String]()]
+        let file = dir.appendingPathComponent("settings.json")
+        if let d = try? JSONSerialization.data(withJSONObject: old) { try? d.write(to: file) }
+        let env = ["RAVENRY_DESKTOP_DATA": dir.path]
+        let s = SettingsStore(offscreen: true, env: env)
+        let first = Board.openOnWhere(s, onScreen: true)
+        s.set(["fontSize": 14])
+        let back = SettingsStore(offscreen: true, env: env)
+        let written = (try? JSONSerialization.jsonObject(with: Data(contentsOf: file))) as? [String: Any]
+        let after = Board.openOnWhere(back, onScreen: true)
+        back.set(["openOn": "projects"])
+        let chose = Board.openOnWhere(SettingsStore(offscreen: true, env: env), onScreen: true)
+        check("home_upgraded_from_0_1_78_opens_on_desk", first == "desk" && after == "desk" && written?["openOn"] as? String == "desk" && chose == "projects",
+              "first \(first), after a change \(after) (file openOn \(written?["openOn"] ?? "none")), chose Projects \(chose)")
     }
 }

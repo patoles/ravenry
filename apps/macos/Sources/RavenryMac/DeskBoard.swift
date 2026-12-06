@@ -129,10 +129,15 @@ extension Board {
 
     /// Where the window opens: the setting (Settings, Behavior, Open on), the Desk by default. Off every screen (a
     /// self-test) the board, as its checks were written, unless its settings file says otherwise.
-    var openOnWhere: String {
-        let s = ws.settings
+    var openOnWhere: String { Board.openOnWhere(ws.settings, onScreen: keep) }
+
+    /// Open on, from a settings file: what it says, else the Desk. A Mac updated from a version before Open on (0.1.78
+    /// and older: no `openOn` in its settings.json) opens on the Desk; written back with any change, the setting is
+    /// its default, the Desk. Only a person who chose Open on: Projects gets the board's window. Off every screen (a
+    /// self-test) with nothing said, the board, as its checks were written.
+    static func openOnWhere(_ s: SettingsStore, onScreen: Bool) -> String {
         if s.given.contains("openOn") { return s.string("openOn") == "projects" ? "projects" : "desk" }
-        return keep ? "desk" : "projects"
+        return onScreen ? "desk" : "projects"
     }
 
     /// Something the Desk opens that is the board's (a session, a plan, an idea, the brief, a page, New project): it
