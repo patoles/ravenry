@@ -39,7 +39,7 @@ that is not newer than the release marked latest.
    `RAVENRY_SIGN_IDENTITY="Developer ID Application: <owner> (94C83QNSZ3)" RAVENRY_NOTARY_PROFILE=ravenry-notary node apps/macos/scripts/package.mjs`.
    It writes the zip, the feed and the dmg twice (`Ravenry-<version>-mac-arm64.dmg`, and `Ravenry-mac.dmg`, a
    hard link to it) in `apps/macos/build/package`.
-2. The APK, with JDK 17: `cd apps/android && ./gradlew assembleRelease`. It
+2. The APK, with JDK 17: `cd apps/android && ANDROID_HOME=$HOME/Library/Android/sdk ./gradlew assembleRelease` (with no local.properties, gradle needs ANDROID_HOME to find the SDK). It
    is signed with the testers' key (below) and has the Mac app's version
    (versionCode major * 1000000 + minor * 1000 + patch, so it always goes up).
 3. The usual release checks on the packaged app, and the release APK
