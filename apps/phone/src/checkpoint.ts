@@ -106,15 +106,20 @@ function askView(cp: HubCheckpoint, w: CheckpointWords, ui: UI, repaint: () => v
     ui.busy = true; repaint();
     try { await answer(cp, { choice: i }); toast(`Sent: ${opts[i]}`); back(); } catch (e) { ui.busy = false; ui.error = (e as Error).message; repaint(); }
   };
-  const field = h('input.f', { type: 'text', placeholder: 'Or answer in your own words', enterkeyhint: 'send', autocomplete: 'off', value: ui.draft }) as HTMLInputElement;
+  // Its words keep their lines, pasted or typed with Shift+Enter (2026-12-06: a one-line field took a pasted answer's
+  // line breaks out); Enter sends. It grows with them, then they scroll in it.
+  const field = h('textarea.f.pwords', { rows: '1', placeholder: 'Or answer in your own words', 'aria-label': 'Or answer in your own words', enterkeyhint: 'send', autocomplete: 'off', spellcheck: 'true' }) as HTMLTextAreaElement;
+  field.value = ui.draft;
+  const grow = () => { field.style.height = 'auto'; field.style.height = `${Math.min(field.scrollHeight, 110)}px`; };
+  requestAnimationFrame(grow);
   const sendText = async () => {
     const v = field.value.trim();
     if (!v || ui.busy) return;
     ui.busy = true; ui.draft = v; repaint();
     try { await answer(cp, { text: v }); toast('Sent.'); back(); } catch (e) { ui.busy = false; ui.error = (e as Error).message; repaint(); }
   };
-  field.addEventListener('input', () => { ui.draft = field.value; paintMic(); });
-  field.addEventListener('keydown', (e) => { if ((e as KeyboardEvent).key === 'Enter') { e.preventDefault(); void sendText(); } });
+  field.addEventListener('input', () => { ui.draft = field.value; grow(); paintMic(); });
+  field.addEventListener('keydown', (e) => { if ((e as KeyboardEvent).key === 'Enter' && !(e as KeyboardEvent).shiftKey) { e.preventDefault(); void sendText(); } });
   const mic = h('button.mic', { 'aria-label': 'Speak' });
   const paintMic = () => {
     const typed = !!field.value.trim();

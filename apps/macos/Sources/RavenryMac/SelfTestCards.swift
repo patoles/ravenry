@@ -9,13 +9,15 @@
 import AppKit
 
 extension SelfTestBoard {
-    /// A long answer as pasted (sidetest.mjs LONG_ANSWER, the same words): 20,000 characters on one line, accents and
-    /// curly quotes among them.
+    /// A long answer as pasted (sidetest.mjs LONG_ANSWER, the same words): 20,000 characters in lines, a blank line and
+    /// a list among them, accents and curly quotes; its line breaks go with it (2026-12-06).
     static let longAnswer: String = {
-        var s = "Long answer: "
-        while s.count < 20000 { s += "Keep the bow, but rounder; caf\u{E9} rules apply, \u{201C}less contrast\u{201D}. " }
+        let lines = ["Keep the bow, but rounder; caf\u{E9} rules apply, \u{201C}less contrast\u{201D}.", "", "- the keel deeper", "- the mast 2 cm shorter"]
+        var s = "Long answer:\n"
+        var i = 0
+        while s.count < 20000 { s += lines[i % lines.count] + "\n"; i += 1 }
         s = String(s.prefix(20000))
-        if s.hasSuffix(" ") { s = String(s.dropLast()) + "x" }
+        if s.hasSuffix(" ") || s.hasSuffix("\n") { s = String(s.dropLast()) + "x" }
         return s
     }()
     private var card: CheckpointCard? { board.panel.shownCard }
@@ -139,10 +141,17 @@ extension SelfTestBoard {
         check("ask_too_long_said_not_sent", wait(3) { said()?.hasSuffix("and a card takes 200 KB at most. Your words are still in the box.") == true } && lastAnswer(after: n) == nil
               && card?.sendField?.field.stringValue.count == tooLong.count, "\(said() ?? "nothing said"); posted \(lastAnswer(after: n) != nil); box \(card?.sendField?.field.stringValue.count ?? -1) of \(tooLong.count)")
         n = board.hub.sentBodies.count
-        if let f = card?.sendField { window.makeFirstResponder(nil); f.field.stringValue = ""; type(f.field, SelfTestBoard.longAnswer); f.send() }
+        // The card's field grows to its most lines (4), not past them (GrowField), its words scrolling inside.
+        var fieldH: CGFloat = 0
+        if let f = card?.sendField {
+            window.makeFirstResponder(nil); f.field.stringValue = ""; type(f.field, SelfTestBoard.longAnswer)
+            settle(0.3); window.contentView?.layoutSubtreeIfNeeded(); fieldH = f.frame.height
+            f.send()
+        }
+        check("ask_long_words_field_at_most_four_lines", fieldH <= 4 * 17 + 14 && fieldH > Well.height, "field \(fieldH) pt, one line \(Well.height)")
         let longAnswered = answered(n)
         let sentLong = lastAnswer(after: n)?["text"] as? String
-        check("ask_long_words_sent_whole", longAnswered && sentLong == SelfTestBoard.longAnswer, "\(sentLong?.count ?? -1) of \(SelfTestBoard.longAnswer.count) characters")
+        check("ask_long_words_sent_whole", longAnswered && sentLong == SelfTestBoard.longAnswer, "\(sentLong?.count ?? -1) of \(SelfTestBoard.longAnswer.count) characters, \(sentLong?.components(separatedBy: "\n").count ?? -1) of \(SelfTestBoard.longAnswer.components(separatedBy: "\n").count) lines")
         check("ask_long_words_posted", landed(after: n, "ask"), "the hub answered \(lastStatus("/api/checkpoints/answer") ?? 0) for \(cardId("ask"))")
         useCard("ask", real: nil)
         cardPictures("cards-ask", keyOf("ask"))

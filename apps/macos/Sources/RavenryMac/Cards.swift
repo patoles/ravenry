@@ -191,15 +191,51 @@ final class KeyTextView: NSTextView {
 }
 
 /// A one-line field in an .fld box, with a send button at its end (an ask's own words, a drive's "something else").
+/// A card's field for an ask's or a pick's words (SendField `lines`): its words wrap and grow it, line by line, up to
+/// `maxLines`; past them they scroll inside it, the caret kept in sight, as the Desk's card box does (DeskSayField).
+/// Pasted lines stay lines (2026-12-06: a long answer pasted lost its line breaks on the Desk's card).
+final class GrowField: NSTextField {
+    var maxLines = 4
+    private var lastWidth: CGFloat = 0
+    private var followCaret = false
+    private var lineH: CGFloat { ceil(NSLayoutManager().defaultLineHeight(for: font ?? Fonts.pt(12.5))) }
+    override var intrinsicContentSize: NSSize {
+        let w = bounds.width > 20 ? bounds.width - 4 : 300
+        let all = currentEditor()?.string ?? stringValue
+        // Measured on its first words only, enough to fill its most lines at any width (DeskWrapField).
+        let s = all.isEmpty ? " " : all.utf16.count > maxLines * 600 ? String(all.prefix(maxLines * 600)) : all
+        let h = (s as NSString).boundingRect(with: NSSize(width: w, height: 100000), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font ?? Fonts.pt(12.5)]).height
+        return NSSize(width: NSView.noIntrinsicMetric, height: min(CGFloat(maxLines) * lineH, max(lineH, ceil(h))) + 2)
+    }
+    override func layout() {
+        super.layout()
+        if abs(bounds.width - lastWidth) > 0.5 { lastWidth = bounds.width; invalidateIntrinsicContentSize() }
+        if followCaret, let (tv, _) = BoxScroll.editor(self) {
+            tv.scrollRangeToVisible(tv.selectedRange())
+            if abs(frame.height - intrinsicContentSize.height) < 0.5 { followCaret = false }
+        }
+    }
+    /// Its words changed: laid out again only when its height changes, the caret kept in sight past its most lines.
+    func wordsChanged() {
+        let h = intrinsicContentSize.height
+        if abs(h - frame.height) > 0.5 { invalidateIntrinsicContentSize() }
+        if h >= CGFloat(maxLines) * lineH { followCaret = true; BoxScroll.caretInSight(self) }
+    }
+    override func scrollWheel(with e: NSEvent) { followCaret = false; if !BoxScroll.wheel(self, e) { super.scrollWheel(with: e) } }
+}
+
 final class SendField: Box, NSTextFieldDelegate {
-    let field = NSTextField(string: "")
+    let field: NSTextField
     let go: RButton
     var onChange: ((String) -> Void)?
     var onSend: ((String) -> Void)?
     var onEscape: (() -> Void)?
     /// Enter sends an empty field too (a refusal's optional reason).
     var allowEmpty = false
-    init(_ placeholder: String, text: String, button: Bool = true) {
+    /// `lines` past 1: an ask's or a pick's words, which keep their lines and grow the field to that many (GrowField);
+    /// Shift or Option+Return starts a new line there, Return sends.
+    init(_ placeholder: String, text: String, button: Bool = true, lines: Int = 1) {
+        field = lines > 1 ? GrowField(string: "") : NSTextField(string: "")
         go = RButton(t("checkpoint.send"), .icon, small: true, icon: "send")
         super.init(fill: Well.fill, radius: Well.radius)
         wellOnFocus = true
@@ -213,7 +249,14 @@ final class SendField: Box, NSTextFieldDelegate {
         field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx3")])
         field.setAccessibilityLabel(placeholder)
         field.delegate = self
-        field.cell?.isScrollable = true
+        if let g = field as? GrowField {
+            g.maxLines = lines
+            g.cell?.usesSingleLineMode = false
+            g.cell?.isScrollable = false
+            g.cell?.wraps = true
+            g.lineBreakMode = .byWordWrapping
+            g.setContentCompressionResistancePriority(.required, for: .vertical)
+        } else { field.cell?.isScrollable = true }
         field.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         go.refusesFirstResponder = true
         go.run = { [weak self] in self?.send() }
@@ -222,7 +265,13 @@ final class SendField: Box, NSTextFieldDelegate {
         s.translatesAutoresizingMaskIntoConstraints = false
         addSubview(s)
         NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: leadingAnchor), s.trailingAnchor.constraint(equalTo: trailingAnchor),
-                                     s.centerYAnchor.constraint(equalTo: centerYAnchor), heightAnchor.constraint(equalToConstant: Well.height)])
+                                     s.centerYAnchor.constraint(equalTo: centerYAnchor)])
+        if lines > 1 {
+            // One line as tall as any card field; more, as tall as its words.
+            let one = heightAnchor.constraint(equalToConstant: Well.height)
+            one.priority = .defaultLow
+            NSLayoutConstraint.activate([one, heightAnchor.constraint(greaterThanOrEqualToConstant: Well.height), heightAnchor.constraint(greaterThanOrEqualTo: s.heightAnchor)])
+        } else { heightAnchor.constraint(equalToConstant: Well.height).isActive = true }
     }
     required init?(coder: NSCoder) { fatalError() }
     func send() {
@@ -230,8 +279,14 @@ final class SendField: Box, NSTextFieldDelegate {
         if v.isEmpty && !allowEmpty { if field.currentEditor() == nil { window?.makeFirstResponder(field) }; return }
         onSend?(v)
     }
-    func controlTextDidChange(_ n: Notification) { onChange?(field.stringValue) }
+    func controlTextDidChange(_ n: Notification) { (field as? GrowField)?.wordsChanged(); onChange?(field.stringValue) }
     func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+        // A new line in an ask's or a pick's words (Shift or Option+Return); Return sends.
+        let shifted = sel == #selector(NSResponder.insertNewline(_:)) && (NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false)
+        if field is GrowField, shifted || sel == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) || sel == #selector(NSResponder.insertLineBreak(_:)) || sel == #selector(NSResponder.insertParagraphSeparator(_:)) {
+            textView.insertText("\n", replacementRange: textView.selectedRange())
+            return true
+        }
         if sel == #selector(NSResponder.insertNewline(_:)) { send(); return true }
         if sel == #selector(NSResponder.cancelOperation(_:)), let f = onEscape { f(); return true }
         return false
@@ -497,7 +552,7 @@ final class CheckpointCard: Box {
         }
         // Every daemon's ask takes the person's own words (free_text or not); a worker's own question only when it does.
         if cp["question"] == nil || cp["question"] is NSNull || (cp["free_text"] as? Bool ?? false) {
-            let f = SendField(t("checkpoint.ownWords"), text: u.draft)
+            let f = SendField(t("checkpoint.ownWords"), text: u.draft, lines: 4)
             f.onChange = { [weak self] s in self?.u.draft = s }
             f.onSend = { [weak self] s in self?.sendWords(s) }
             f.field.isEnabled = !u.busy
@@ -880,7 +935,7 @@ final class CheckpointCard: Box {
         if vs.count % 2 == 0 { rows.append(hstack([open, spring()], spacing: 0)) }
         // Or none of them, in words: the ask card's own field and route (askRows), the words back to the agent in
         // place of a label, as an ask's free text comes back (ravenryd takes text on a pick).
-        let f = SendField(t("checkpoint.ownWords"), text: u.draft)
+        let f = SendField(t("checkpoint.ownWords"), text: u.draft, lines: 4)
         f.onChange = { [weak self] s in self?.u.draft = s }
         f.onSend = { [weak self] s in self?.sendWords(s) }
         f.field.isEnabled = !u.busy

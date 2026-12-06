@@ -5184,9 +5184,20 @@ document.addEventListener('input', (e) => {
   if (!f) return;
   const ta = e.target.tagName === 'TEXTAREA' ? e.target : null;
   // A card's box takes no new line: Enter sends (the keydown below; a keyboard that skips it inserts one, taken
-  // back here and sent), and words pasted on several lines become one line.
-  if (ta && /[\r\n]/.test(ta.value)) {
-    const enter = e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph';
+  // back here and sent), and words pasted on several lines become one line. An ask's or a pick's words keep their
+  // lines (keepsLines: 2026-12-06, a long answer pasted lost its line breaks); Enter still sends there.
+  const enter = e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph';
+  if (ta && keepsLines(f) && enter) {
+    // The line break the keyboard put in goes; the lines pasted before stay.
+    const at = ta.selectionStart;
+    const before = ta.value.slice(0, at).replace(/(\r\n|\r|\n)$/, '');
+    ta.value = before + ta.value.slice(at);
+    ta.setSelectionRange(before.length, before.length);
+    dk.drafts[f.dataset.dkKey] = ta.value;
+    deskSubmit(f);
+    return;
+  }
+  if (ta && !keepsLines(f) && /[\r\n]/.test(ta.value)) {
     const at = ta.selectionStart;
     const before = ta.value.slice(0, at);
     ta.value = enter ? before.replace(/[\r\n]+$/, '') + ta.value.slice(at) : ta.value.replace(/[ \t]*[\r\n]+[ \t]*/g, ' ');
@@ -5205,11 +5216,20 @@ document.addEventListener('input', (e) => {
 });
 // Enter in a card's box sends what it holds (enterkeyhint="send"), unless a word is still being composed.
 function deskSubmit(f) { if (f.requestSubmit) f.requestSubmit(); else deskSay(f); }
+// A box whose words keep their lines: an ask's or a pick's words (cp-text), pasted or typed with Shift+Enter.
+const keepsLines = (f) => !!f && f.dataset.dkForm === 'cp-text';
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.target.tagName !== 'TEXTAREA') return;
   const f = e.target.closest('#dk [data-dk-form], #dk-ch [data-dk-form], #dk-ch-foot [data-dk-form], #dk-ls-foot [data-dk-form]');
   if (!f) return;
   e.preventDefault();
+  // Shift+Enter there: a new line, never a send.
+  if (e.shiftKey && keepsLines(f)) {
+    const ta = e.target;
+    ta.setRangeText('\n', ta.selectionStart, ta.selectionEnd, 'end');
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    return;
+  }
   deskSubmit(f);
 });
 window.addEventListener('resize', () => { if (ui.view === 'desk') deskGrow(); });

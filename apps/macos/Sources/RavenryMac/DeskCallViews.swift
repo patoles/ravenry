@@ -398,7 +398,8 @@ enum BoxScroll {
 final class DeskSayField: DeskField {
     var focusChanged: ((Bool) -> Void)?
     private var lastWidth: CGFloat = 0
-    /// A session's chat box: its words keep their lines (pasted lines stay lines, Shift or Option+Return starts a new
+    /// A session's chat box, and a card's box for an ask's or a pick's words (2026-12-06: a long answer pasted there
+    /// lost its line breaks): its words keep their lines (pasted lines stay lines, Shift or Option+Return starts a new
     /// one, Return sends), as Talk's box (2026-12-01, the sweep: "the chat's reply box is a one-line field").
     let multiline: Bool
     static let font = Fonts.pt(15)

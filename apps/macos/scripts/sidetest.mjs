@@ -1493,8 +1493,9 @@ if (SCREEN === 'cards') {
   add('cards_agent_ask_got_option', /Try both and show me/.test(out(ask0)) && /EXIT 0/.test(out(ask0)), say(ask0));
   add('cards_agent_ask_got_words', /Tilt it, but only half the slope/.test(out(ask1)) && /EXIT 0/.test(out(ask1)), say(ask1));
   // A long text pasted whole as the answer (SelfTestCards.swift longAnswer): the agent prints it whole.
-  const LONG_ANSWER = (() => { let s = 'Long answer: '; while (s.length < 20000) s += 'Keep the bow, but rounder; caf\u00E9 rules apply, \u201Cless contrast\u201D. '; s = s.slice(0, 20000); return s.endsWith(' ') ? s.slice(0, -1) + 'x' : s; })();
-  add('cards_agent_ask_got_long_words', out(ask2).split('\n').includes(LONG_ANSWER) && /EXIT 0/.test(out(ask2)), `${ask2.name}: ${out(ask2).length} characters, ${out(ask2).split('\n').some((l) => l === LONG_ANSWER) ? 'whole' : 'not whole'}; ${out(ask2).slice(-80)}`);
+  const LONG_ANSWER = (() => { const lines = ['Keep the bow, but rounder; caf\u00E9 rules apply, \u201Cless contrast\u201D.', '', '- the keel deeper', '- the mast 2 cm shorter']; let s = 'Long answer:\n'; for (let i = 0; s.length < 20000; i++) s += lines[i % lines.length] + '\n'; s = s.slice(0, 20000); return /[ \n]$/.test(s) ? s.slice(0, -1) + 'x' : s; })();
+  // Its line breaks with it: printed byte for byte, as the waiting command prints the words.
+  add('cards_agent_ask_got_long_words', out(ask2).includes(LONG_ANSWER + '\n') && /EXIT 0/.test(out(ask2)), `${ask2.name}: ${out(ask2).length} characters, ${out(ask2).includes(LONG_ANSWER + '\n') ? 'whole' : 'not whole'} (${LONG_ANSWER.split('\n').length} lines); ${out(ask2).slice(-80)}`);
   add('cards_agent_approve_ran', file(ap0) === 'approved-0', say(ap0));
   add('cards_agent_approve_refused_with_reason', file(ap1) == null && /Wait for the release notes/.test(out(ap1)), say(ap1));
   add('cards_agent_approve_refused', file(ap2) == null && /declined/.test(out(ap2)), say(ap2));

@@ -2405,9 +2405,10 @@ final class DeskView: Box {
     /// The reply box D (DeskSayBox): the person's words kept by `key`, Enter (or the arrow) sends them through
     /// `submit`; with no `submit`, no arrow (a note the rows send). `arrow: false`: Return alone sends (a session
     /// panel's reply box, its hint under it saying so).
-    func sayBox(_ key: String, _ placeholder: String, arrow: Bool = true, submit: ((String) -> Void)?) -> NSView {
-        // A session's chat box keeps its lines (DeskSayField.multiline).
-        let f = DeskSayField(placeholder, value: drafts[key] ?? "", multiline: key.hasPrefix("say:"))
+    func sayBox(_ key: String, _ placeholder: String, arrow: Bool = true, lines: Bool = false, submit: ((String) -> Void)?) -> NSView {
+        // A session's chat box keeps its lines (DeskSayField.multiline), and so does a card's box for an ask's or a
+        // pick's words (`lines`; 2026-12-06: a long answer pasted there lost its line breaks).
+        let f = DeskSayField(placeholder, value: drafts[key] ?? "", multiline: lines || key.hasPrefix("say:"))
         let s: DeskSendButton? = submit == nil || !arrow ? nil : DeskSendButton()
         let has = { (v: String) in !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         s?.has = has(f.stringValue)
@@ -2582,7 +2583,7 @@ final class DeskView: Box {
                 return r
             }))
             if (cp["free_text"] as? Bool ?? true) || opts.isEmpty {
-                items.append(sayBox(id, t(opts.isEmpty ? "pdesk.sayItInWords" : "pdesk.sayInWords")) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
+                items.append(sayBox(id, t(opts.isEmpty ? "pdesk.sayItInWords" : "pdesk.sayInWords"), lines: true) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
             }
         case "approve":
             let why = (cp["why"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -2644,7 +2645,7 @@ final class DeskView: Box {
             items.append(DeskKeyGrid(picks, maxCols: 3, minW: 300))
             // The ask card's box under the pictures: Send answers the pick in words, on the ask's route (its free text),
             // back to the agent in place of a label; words typed before a row is pressed go with that pick as its note.
-            items.append(sayBox(id, (qw?["say"] as? String) ?? t("pdesk.sayInWords")) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
+            items.append(sayBox(id, (qw?["say"] as? String) ?? t("pdesk.sayInWords"), lines: true) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
             if let own = qw?["own"] as? [String: Any] { items.append(ownNote(own, mark: "ask")) }
         default:
             // A secret, a drive, anything else: the panel's own card, which answers them as it does there.
@@ -2767,7 +2768,7 @@ final class DeskView: Box {
             return r
         }, maxCols: 1, minW: 230))
         // Its own words only where it takes them (a question that takes only its options has no box).
-        if cp["free_text"] as? Bool ?? true { items.append(sayBox(id, qw["say"] as? String ?? t("pdesk.sayInWords")) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } }) }
+        if cp["free_text"] as? Bool ?? true { items.append(sayBox(id, qw["say"] as? String ?? t("pdesk.sayInWords"), lines: true) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } }) }
         if let own = qw["own"] as? [String: Any] { items.append(ownNote(own, mark: "ask")) }
         return items
     }
@@ -4228,8 +4229,9 @@ final class DeskView: Box {
 
     private func answer(_ id: String, _ reply: [String: Any], said whole: String) {
         guard let h = host, !busy.contains(id), Notices.shared.answered[id] == nil else { return }
-        // What it says it answered: the words' start (its line shows two lines of them); the answer goes whole.
-        let said = whole.count > 600 ? String(whole.prefix(600)) : whole
+        // What it says it answered: the words' start on one line (its line shows two lines of them); the answer goes
+        // whole, its line breaks kept.
+        let said = (whole.count > 600 ? String(whole.prefix(600)) : whole).replacingOccurrences(of: "\r\n", with: " ").replacingOccurrences(of: "\n", with: " ")
         Typing.lastKey = 0
         log.append("answer \(id): \(said)")
         // Its answered line in its card's place in the press's own build, never waiting for the hub (NOTIFICATIONS.md,

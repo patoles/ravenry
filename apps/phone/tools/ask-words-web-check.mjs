@@ -11,10 +11,10 @@
 // - a long text pasted as an answer (2026-12-06: the page cut a card's words
 //   at 4,096 characters): 20,000 characters pasted in a waiting `ravenry
 //   ask`'s card grow its box to its most (4 lines), then scroll inside it,
-//   the page no wider than the screen, and Enter answers it whole: the
-//   asker prints them byte for byte (the box joins a paste's lines, as every
-//   box here does); past what a card takes (200 KB) the page says why, keeps
-//   the words and sends nothing.
+//   the page no wider than the screen, every line break kept (Shift+Enter
+//   adds one), and Enter answers it whole: the asker prints them byte for
+//   byte; past what a card takes (200 KB) the page says why, keeps the words
+//   and sends nothing.
 //
 //   node tools/ask-words-web-check.mjs [OUT]
 import { guardSpawns } from '../../../tools/test-env.mjs';
@@ -131,7 +131,15 @@ try {
     // The box grows to its most (4 lines, 102 px: app.css .dk-card .dk-say textarea) and scrolls its words inside; the
     // card keeps its width, the page no wider than the screen.
     check('long_paste_box_grows_to_its_most_then_scrolls', !!b0 && !!b1 && b1.boxH > b0.boxH && b1.boxH <= 102 && b1.scrolls && b1.cardW === b0.cardW && b1.wide <= b1.screen, JSON.stringify({ before: b0, after: b1 }));
-    check('long_paste_held_whole', held.replace(/\s+/g, '') === text.replace(/\s+/g, ''), `${held.length} of ${text.length}`);
+    // Every line break kept (2026-12-06: the box joined a paste's lines into one).
+    check('long_paste_held_whole_every_line', held === text, `${held.length} of ${text.length} characters, ${held.split('\n').length} of ${text.split('\n').length} lines`);
+    // Shift+Enter adds a line (a keyboard with Shift), never sends; Backspace takes it back.
+    await p.keyboard.press('Shift+Enter');
+    await sleep(200);
+    const shifted = await p.evaluate((q) => document.querySelector(q).value, longBox(cp.id));
+    check('shift_enter_adds_a_line', shifted === text + '\n' && ((await hub.state()).checkpoints || []).some((x) => x.id === cp.id && x.state === 'open'), `${shifted.length} of ${text.length + 1}`);
+    await p.keyboard.press('Backspace');
+    await sleep(200);
     const card2 = await p.$(`#dk [data-dk-card="cp:${cp.id}"]`);
     if (card2) { const f2 = path.join(OUT, 'ask-long-words-pasted.png'); await card2.screenshot({ path: f2 }); console.log(`  ${f2}`); }
     await p.keyboard.press('Enter');

@@ -320,6 +320,8 @@ a.setr.link { color: inherit; text-decoration: none; }
 @media (prefers-color-scheme: light) { .dots3 i { background: var(--sep); } }
 .pfield.pnf { margin-top: 14px; align-items: center; }
 .pfield .f.pnote { height: auto; min-height: 50px; padding: 13px 18px; border-radius: 18px; line-height: 1.4; resize: none; font-size: 15px; display: block; }
+/* An ask's own words: one line as the field was (50 px, round), growing with lines pasted or typed with Shift+Enter. */
+.pfield .f.pwords { height: auto; min-height: 50px; padding: 14px 18px; line-height: 22px; resize: none; display: block; }
 .btn.sm2 { min-height: 44px; font-size: 15px; width: 100%; }
 
 /* A pick's picture up close (pick.ts viewer; pickzoom phone A): the whole screen, the picture zoomed and

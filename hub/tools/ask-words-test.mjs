@@ -79,9 +79,10 @@ check('the agent gets the words', w.checkpoint.state === 'answered' && w.checkpo
 check('the hub\'s words say them', ans.body && ans.body.checkpoint.words && ans.body.checkpoint.words.after && ans.body.checkpoint.words.after.big === 'Show me', JSON.stringify(ans.body && ans.body.checkpoint.words && ans.body.checkpoint.words.after));
 
 // A long text pasted whole as the answer (2026-12-06: cards cut or refused the person's words at 4,000 characters):
-// 20,000 characters of words on an ask, and as a pick's note, through the hub as every card sends them, reach the
-// asking `ravenry ask` / `ravenry pick` whole, printed byte for byte; past what a card takes (200 KB) the hub refuses
-// in words (413) before anything reaches ravenryd, and the card stays open.
+// 20,000 characters of words in lines (blank lines among them) on an ask, and as a pick's note, through the hub as
+// every card sends them, reach the asking `ravenry ask` / `ravenry pick` whole, printed byte for byte, every line
+// break kept; past what a card takes (200 KB) the hub refuses in words (413) before anything reaches ravenryd, and the
+// card stays open.
 {
   const para = ['Keep the bands, but soften them: \u201Cless contrast\u201D, warmer greys.', 'The bar under them stays; caf\u00E9 rules apply, it\'s "sealed".', '', 'Mail notes to sprints@example.org first.'];
   const long = (n) => { let x = ''; for (let i = 0; x.length < n; i++) x += para[i % para.length] + '\n'; x = x.slice(0, n); while (/\s$/.test(x)) x = x.slice(0, -1) + 'x'; return x; };
@@ -106,7 +107,7 @@ check('the hub\'s words say them', ans.body && ans.body.checkpoint.words && ans.
   const a1 = await post('/api/checkpoints/answer', { id: c1 && c1.id, text: words, by: 'desktop' });
   const r1 = await got1;
   check('20,000 characters of words on an ask: taken whole', a1.status === 200 && a1.body.checkpoint.answer.text === words, `${a1.status} ${a1.text.slice(0, 200)}`);
-  check('the asking ravenry ask prints them whole, byte for byte, and exits 0', r1.code === 0 && r1.out === words + '\n', `exit ${r1.code}, ${r1.out.length} of ${words.length + 1} characters; ${r1.err.slice(0, 200)}`);
+  check(`the asking ravenry ask prints them whole, byte for byte, every one of their ${words.split('\n').length} lines, and exits 0`, words.split('\n').length > 100 && r1.code === 0 && r1.out === words + '\n', `exit ${r1.code}, ${r1.out.length} of ${words.length + 1} characters; ${r1.err.slice(0, 200)}`);
 
   const pics = ['Bands', 'Bar'].map((l) => { const f = path.join(T, `${l}.png`); fs.writeFileSync(f, Buffer.from('89504e470d0a1a0a', 'hex')); return `${l}=${f}`; });
   const q2 = 'Long words: which header reads best?';
@@ -115,7 +116,7 @@ check('the hub\'s words say them', ans.body && ans.body.checkpoint.words && ans.
   const a2 = await post('/api/checkpoints/answer', { id: c2 && c2.id, pick: { label: 'Bar', note: words }, by: 'desktop' });
   const r2 = await got2;
   check('a pick with 20,000 characters of note: taken whole', a2.status === 200 && a2.body.checkpoint.answer.pick.note === words, `${a2.status} ${a2.text.slice(0, 200)}`);
-  check('the asking ravenry pick prints the note whole, byte for byte, and exits 0', r2.code === 0 && r2.out === `Bar\nnote ${words}\n`, `exit ${r2.code}, ${r2.out.length} of ${words.length + 10} characters; ${r2.err.slice(0, 200)}`);
+  check('the asking ravenry pick prints the note whole, byte for byte, its lines too, and exits 0', r2.code === 0 && r2.out === `Bar\nnote ${words}\n`, `exit ${r2.code}, ${r2.out.length} of ${words.length + 10} characters; ${r2.err.slice(0, 200)}`);
 
   const q3 = 'Long words: too long to send?';
   const got3 = asker(['ask', q3, '--option', 'Yes', '--option', 'No']);

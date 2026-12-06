@@ -56,6 +56,9 @@ export async function connect(sockPath, timeoutMs = 60000) {
   }
   let buf = '';
   const waiting = [];
+  // Read as UTF-8 across reads: a character split between two reads stays whole (a long answer's curly quote read
+  // back as two broken characters when its bytes fell either side of a read, 2026-12-06, flow ask-long-answer).
+  s.setEncoding('utf8');
   s.on('data', (d) => {
     buf += d;
     let i;

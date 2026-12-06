@@ -2119,7 +2119,7 @@ flow('chat-long-paste', '2026-12-04 ("Pasting a long text in Talk breaks the UI,
 // ============ a long text pasted as a card's answer (appended with the fix; Desk.swift cardTooLong, server/checkpoints.mjs
 // ANSWER_MAX, ravenryd maxAnswerText)
 flow('ask-long-answer', '2026-12-06 ("Should the 4,000-character limit on notes in pick and ask cards go, like it did for Talk and chat?": "ok"; the Mac, the hub and ravenryd cut or refused a card\'s words at 4,000 characters)',
-  'a long text (20,000 characters: paragraphs, blank lines, quotes, an email) pasted with Cmd+V in an ask card\'s box: the box grows to its most (4 lines) and scrolls its words inside, the window keeps its frame; Return answers the call whole (the hub has the words, the waiting `ravenry ask` prints them byte for byte, its lines joined as the box joins them), its answered line two lines at most; words past what a card takes (200 KB) stay in the box and say why under it, the call still open',
+  'a long text (20,000 characters: paragraphs, blank lines, quotes, an email) pasted with Cmd+V in an ask card\'s box: the box grows to its most (4 lines) and scrolls its words inside, the window keeps its frame, every line break kept; Shift+Return adds a line; Return answers the call whole (the hub has the words, the waiting `ravenry ask` prints them byte for byte, every line break with them), its answered line two lines at most; words past what a card takes (200 KB) stay in the box and say why under it, the call still open',
   async (c) => {
     const q = 'Flow: how should the onboarding brief read?';
     const heard = {};
@@ -2135,15 +2135,23 @@ flow('ask-long-answer', '2026-12-06 ("Should the 4,000-character limit on notes 
     };
     const box0 = await into();
     const win0 = await winFrame(c);
-    // Each line of it joined as the box joins a paste's lines (a card's box is one paragraph: Return sends).
+    // Its lines kept, every one (2026-12-06: the box joined a paste's lines into one paragraph).
     const text = 'Brief 20000: ' + longText(20000 - 13);
-    const want = text.replace(/\r\n|\n|\r/g, ' ');
+    const want = text;
+    if ((text.match(/\n/g) || []).length < 100) throw new CheckError('the text to paste has too few lines');
     const pb = await c.call({ op: 'pasteboard', text });
     if (!pb.ok || !pb.own) throw new CheckError(`the text could not be put on the check's pasteboard: ${JSON.stringify(pb)}`);
     await c.key('v', ['cmd']);
     await c.pump(600);
     const f = await c.focus();
-    c.ok('pasted_whole', f.field === 'DeskSayField' && f.words === want, { field: f.field, length: (f.words || '').length, want: want.length });
+    c.ok('pasted_whole_every_line', f.field === 'DeskSayField' && f.words === want, { field: f.field, length: (f.words || '').length, want: want.length, lines: (f.words || '').split('\n').length, wantLines: want.split('\n').length });
+    // Shift+Return adds a line, never sends; Backspace takes it back.
+    await c.key('Return', ['shift']);
+    await c.pump(200);
+    const fs1 = await c.focus();
+    c.ok('shift_return_adds_a_line', fs1.field === 'DeskSayField' && fs1.words === want + '\n' && (await c.B.hub.state()).checkpoints.some((x) => x.title === q && x.state === 'open'), { length: (fs1.words || '').length, want: want.length + 1 });
+    await c.key('Backspace');
+    await c.pump(200);
     const t = await c.tree();
     const box = boxOf(t);
     c.ok('window_frame_kept', sameFrame(await winFrame(c), win0), { before: win0, after: await winFrame(c) });
@@ -2192,7 +2200,9 @@ flow('ask-long-answer', '2026-12-06 ("Should the 4,000-character limit on notes 
     const f2 = await c.focus();
     await c.shot('ask-long-answer-too-long');
     c.ok('too_long_says_why_under_the_box', !!why, why ? why.t : 'nothing under the box says it');
-    c.ok('too_long_kept_in_the_box', f2.field === 'DeskSayField' && (f2.words || '').length === big.length, (f2.words || '').length);
+    const w2 = f2.words || '';
+    let at = 0; while (at < w2.length && w2[at] === big[at]) at++;
+    c.ok('too_long_kept_in_the_box', f2.field === 'DeskSayField' && w2 === big, { length: w2.length, want: big.length, differsAt: at, got: JSON.stringify(w2.slice(Math.max(0, at - 20), at + 20)), wanted: JSON.stringify(big.slice(Math.max(0, at - 20), at + 20)) });
     const st = await c.B.hub.state();
     c.ok('too_long_not_sent', (st.checkpoints || []).some((x) => x.title === q2 && x.state === 'open'), 'the call is no longer open');
     await c.key('a', ['cmd']); await c.key('Backspace');
