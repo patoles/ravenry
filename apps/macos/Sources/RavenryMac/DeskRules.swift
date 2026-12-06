@@ -162,7 +162,10 @@ extension DeskView {
                 if i > 0 { lines.append(hline()) }
                 lines.append(ruleRow(st, r, projects))
             }
-            out.append(boxed(vstack(lines, spacing: 0), fill: "sheet", ring: "sheet-ring", radius: 14, insets: NSEdgeInsetsZero))
+            // Every row the card's whole width: its buttons at the right edge, its words wrapping before them.
+            let list = vstack(lines, spacing: 0)
+            for v in lines { v.translatesAutoresizingMaskIntoConstraints = false; v.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true }
+            out.append(boxed(list, fill: "sheet", ring: "sheet-ring", radius: 14, insets: NSEdgeInsetsZero))
         }
         out.append(DK.text(t("rules.foot"), 13, "tx3"))
         // A decision a notice pointed at: brought into sight once.
@@ -368,7 +371,7 @@ extension DeskView {
         let btns = right.isEmpty ? nil : hstack(right, spacing: 6)
         btns?.setContentHuggingPriority(.required, for: .horizontal)
         btns?.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let row = hstack([rowMark(kind), main, btns], spacing: 14, insets: NSEdgeInsets(top: 14, left: 18, bottom: 14, right: 18))
+        let row = hstack([rowMark(kind), main, spring(), btns], spacing: 14, insets: NSEdgeInsets(top: 14, left: 18, bottom: 14, right: 18))
         row.alignment = .top
         let box = Box(fill: s.lit == id ? "work-t" : nil, radius: 0)
         box.addSubview(row)
