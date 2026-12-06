@@ -1353,6 +1353,43 @@ flow('ideas-item-opens-in-desk', 'NAVIGATION.md pages (an item opens in the main
     c.ok('esc_back_to_ideas', title(t3) === 'Ideas', title(t3));
   });
 
+// ============ Ideas, drawn by the Desk (NAVIGATION.md step 4, the navigation picture A's A-ideas-mac.png)
+flow('ideas-desk-page', 'NAVIGATION.md step 4 (Ideas tied to Talk), the navigation picture A; ship-complete-surfaces',
+  'the sidebar\'s Ideas opens the Desk\'s own Ideas within 150 ms (never a page file or the old board): its head with Brainstorm from a seed and New idea, Your ideas with the tide pool idea, its Idea, Talk, Work strip, Talk it through and Make it work; Esc brings the Desk back',
+  async (c) => {
+    const r = await pressRow(c, 'Ideas', { text: 'Your ideas' });
+    await c.pump(300);
+    const t = await c.tree();
+    c.ok('opened_within_150ms', r.ok && ms(r) != null && ms(r) <= PANEL_MS, ms(r));
+    c.ok('on_the_desk', onDesk(t) && !oldBoard(t).length && !t.nodes.some((n) => n.s && n.c === 'FilePage'), oldBoard(t));
+    c.ok('ideas_lit_and_named', litRows(t).length === 1 && litRows(t)[0].startsWith('Ideas') && title(t) === 'Ideas', [litRows(t), title(t)]);
+    const words = t.nodes.filter((n) => n.s).map((n) => n.t || n.l).filter(Boolean);
+    c.ok('head_and_sections', ['Brainstorm from a seed', '+  New idea', 'Your ideas'].every((w) => words.includes(w)), words.slice(0, 30));
+    const card = t.one(/A tide pool you look after/);
+    c.ok('the_idea_with_its_strip_and_buttons', !!card && ['Idea', 'Talk', 'Work', 'Talk it through', 'Make it work'].every((w) => words.includes(w)), words.filter((w) => /Talk|Work|Idea/.test(w)));
+    const e = await c.key('Escape', [], { re: '^Your calls' }, 3000);
+    c.ok('esc_back_to_the_desk', e.ok);
+  });
+flow('ideas-talk-it-through', 'NAVIGATION.md step 4 (Your ideas: Talk it through), the navigation picture A',
+  'on the Desk\'s Ideas, the tide pool idea\'s Talk it through opens Talk with the idea in its box for him to finish and send; Esc brings the Desk back',
+  async (c) => {
+    await pressRow(c, 'Ideas', { text: 'Your ideas' });
+    await c.pump(300);
+    const t = await bringIntoSight(c, /A tide pool you look after/);
+    if (!t) throw new CheckError('the tide pool idea is not drawn on Ideas');
+    const idea = t.one(/A tide pool you look after/);
+    const btn = t.nodes.filter((n) => n.s && n.c === 'RButton' && (n.t || n.l) === 'Talk it through' && n.vy > idea.vy && n.vy < idea.vy + 260).sort((a, b) => a.vy - b.vy)[0];
+    if (!btn) throw new CheckError('no Talk it through under the idea');
+    const r = await c.press(btn, { re: "^Let's talk this idea through: A tide pool you look after" }, { timeout: 4000 });
+    const t2 = await c.tree();
+    c.ok('talk_with_the_idea_in_its_box', r.ok && title(t2) === 'Talk' && litRows(t2).some((l) => l.startsWith('Talk')), [title(t2), litRows(t2)]);
+    c.ok('on_the_desk', onDesk(t2) && !oldBoard(t2).length, oldBoard(t2));
+    await c.key('Escape');
+    await c.key('Escape');
+    const e = await c.wait({ re: '^Your calls' }, 3000);
+    c.ok('esc_back_to_the_desk', e.ok);
+  });
+
 // ============ the route audit
 const DANGER = /^(Pick [A-Z]|Allow|Deny|Approve|Refuse|Accept|Reopen|Roll back|Send|Stop|Close session|End talk|Hand off|Clear|Delete|Remove|Quit|Proven by me|Not right|Drop this check|Not a real failure|Send back|Start|Steer|Answer|Once|Until stopped|Keep|Drop|Yes|No|Try again|Give it a done-when|Set these checks|New work|Workers on|Settings)/;
 async function auditSurface(c, name, open) {

@@ -125,6 +125,66 @@ Projects) works at every commit.
 
 The existing checks follow the map as each step moves a page.
 
+### Step 4: Ideas tied to Talk
+
+Drawn by the Desk on the Mac (`DeskIdeas.swift`, a page of the Desk's own
+like the project page and Activity, never the Ideas page file) and by the
+phone's board (`renderIdeas` in hub/public/app.js); the hub composes it
+(`GET /api/ideas/page`, hub/server/deskpages.mjs):
+
+- **From Talk**: what Talk found that waits here, new work not started and
+  questions still open (neither struck nor parked), each with "From Talk:
+  <model>'s reply at <time> ›", which opens Talk at that reply. Make it
+  work: new work is started (Talk's Start it); an open question becomes a
+  piece of work with no done-when in its project, started (`POST
+  /api/talk/item` `work`; which project is asked when the question names
+  none). Talk it through: Talk with its words in the box. Park: off the
+  page, kept in what Talk kept (`park`).
+- **Your ideas**: the project and age, the Idea, Talk, Work strip (Talk
+  once the idea was taken into Talk), the idea and its line, its last
+  mockup round with the one picked ringed. Talk it through (`POST
+  /api/ideas/<id>/talk`: counted, Talk's box filled), Make it work (`POST
+  /api/ideas/<id>/work`: a piece of work with no done-when in its project,
+  started; which project asked first when it has none with a brief). A
+  press opens the idea's own page; Parked ideas fold under "Parked · N".
+- **Became work**: the pieces of work an idea or a talk became, each with
+  how it stands; a press opens it on the Desk (the phone: its project's
+  page).
+- The sidebar's Ideas says "N from Talk" in Talk's purple, else the ideas'
+  count; the phone's Ideas spot the same number.
+
+Decided where the picture says nothing: Talk it through on an idea goes to
+Talk (the lead), as on a Talk item, since the page is "Ideas tied to Talk";
+the idea's own thread with its agent and its mockup rounds stays on the
+idea's page, a press on the card. Make it work starts the piece of work at
+once, as Talk's Start it does, rather than opening New work's planner: the
+same on the Mac and the phone, which has no New work. The phone's cards
+keep Park (the picture's phone cards show two buttons; Park is a third, so
+nothing the Mac does is missing there).
+
+Parity with the old Ideas page (the page file on the Mac, the lanes on the
+phone, the hub's routes), each kept in the new view:
+
+| Old behaviour | Where it is now | |
+|---|---|---|
+| Lanes Spark, Mockup, Greenlit, Parked with their counts (IDEA-001) | the strip on each card; Mockup and Greenlit a tag on the card; Parked folded under "Parked · N" with Bring it back | translated |
+| Drag a card to another lane (Mac drag; phone drag) | Mac: the card's right-click menu, Move to Spark, Mockup, Greenlit, Parked; phone: the idea's Stage buttons | translated |
+| A card's picture whole (IDEA-001) | the idea's own page; the card shows the last mockup round small | kept on the idea's page |
+| Add idea (IDEA-002) | New idea in the head (Mac), the bar's + (phone): its name, a line, its project | kept |
+| Brainstorm from a seed, the line while it runs, its error with Clear (IDEA-002, IDEA-009) | Brainstorm from a seed in the head (Mac), under the page's line (phone) | kept |
+| A card opens its thread: talk with the agent, a mockup round, Greenlight, Park (IDEA-003) | a press on the card: the idea's own page in the Desk's main area, "‹ Ideas" at its head (Mac), the idea's view with Back (phone) | kept |
+| Pick a mockup, stop a round (IDEA-004) | the idea's page; the card shows the round with its pick | kept |
+| References and pictures (IDEA-005) | the idea's page; a picture pasted with the idea open (phone) | kept |
+| A project from an idea (IDEA-006) | the idea's page, Promote to project | kept |
+| Archive, Undo brings it back (IDEA-007) | Mac: the card's menu Archive, Undo in the band at the page's head (`POST /api/ideas/<id>/restore`); phone: Kill on the idea's view | kept |
+| Kill, kept in the archive (IDEA-008) | the idea's page | kept |
+| The idea's "‹ Ideas" | back to the Desk's Ideas when opened from them | kept |
+| Ideas' count in the sidebar | "N from Talk", else the ideas' count | kept |
+
+Checks: `hub/tools/deskpages-test.mjs`, `sidetest --screen home` ideas_* (and home_ideas_under_sidebar),
+the phone's `nav-web-check` ideas_*, the flows ideas-desk-page,
+ideas-talk-it-through and ideas-item-opens-in-desk.
+
 ## Carried over from the old view
 
 The maintainer, 2026-12-01: "Idle projects should be collapse. Dont make me
@@ -201,7 +261,7 @@ sidebar goes back to the Desk's own pages.
 | A session picked from anywhere (a toast's Show, a notification, a link) | in the main area, as Trace | ‹ | route_pick_session_anywhere_* |
 | Shift+Cmd+E | between the Desk and what it frames | Shift+Cmd+E | route_shift_cmd_e_* |
 | Updates (the Desk's head; Check for Updates) | the day's Activity in the Desk's place, drawn by the Desk (never a page file): the top bar says Activity, the Desk row stays lit, Pages does not | its head's ‹ Desk, Esc, Cmd+[, Cmd+W | `--screen notices` and `--screen nav` *_activity_* |
-| A page's items (Ideas, Rules, Ship, Pages) | under the sidebar already (Board.deskFiles); what an item opens (an idea, a plan, a session) in the main area | its head's link | home_*_under_sidebar |
+| A page's items (Ideas, Rules, Ship, Pages) | Ideas drawn by the Desk (step 4), Rules, Ship and Pages under the sidebar (Board.deskFiles); what an item opens (an idea, a plan, a session) in the main area | its head's link ("‹ Ideas") | home_*_under_sidebar, ideas_card_opens_its_page_inside_the_desk |
 | Settings | its own window, as before | its close | home_foot_opens_behavior |
 | A press in the sidebar while it frames | the Desk's own page | n/a | route_sidebar_press_unframes |
 
@@ -264,5 +324,7 @@ the phone's `nav-web-check` model_label_not_styled_as_a_control.
   home` gap_*, pp_*, home_*). Left to the agents on them: the chat box's
   lines (6), the needs-you notice (9), and a file page's chrome under the
   sidebar (20, being reworked in FilePage.swift).
-- Steps 4 to 6 are next, in that order. The Mac's Ideas and Rules are their
-  page files until steps 4 and 5; Plans and Objectives keep their pages until step 6.
+- Step 4 done: Ideas tied to Talk on the Mac and the phone (the section
+  above), drawn by the Desk, never the page file.
+- Steps 5 and 6 are next, in that order. The Mac's Rules is its page file
+  until step 5; Plans and Objectives keep their pages until step 6.

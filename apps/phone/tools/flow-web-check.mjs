@@ -297,6 +297,44 @@ flow('phone-more', 'PHONE-022, PHONE-024',
     c.ok('back_to_desk', on);
   });
 
+flow('phone-ideas-page', 'NAVIGATION.md step 4 (Ideas tied to Talk), the navigation picture A\'s A-ideas-phone.png',
+  'the bottom bar\'s Ideas opens Ideas within 100 ms: its bar with Search and +, Your ideas with the tide pool idea, its Idea, Talk, Work strip, Talk it through and Make it work; a tap on the card opens the idea, Back returns to Ideas',
+  async (c) => {
+    const p = c.page;
+    await c.freshDesk();
+    const r = await timedTap(p, p.locator('[data-pnav="ideas"]'), "() => !!document.querySelector('.id-view .id-h')");
+    await p.waitForSelector('.id-view .id-idea', { timeout: 10000 }).catch(() => {});
+    const w = await words(p);
+    c.ok('opened_within_100ms', r.ok && r.ms <= PRESS_MS, r);
+    c.ok('ideas_lit', await p.$eval('[data-pnav="ideas"]', (e) => e.getAttribute('aria-current') === 'page').catch(() => false));
+    c.ok('your_ideas_with_the_idea', /Your ideas/.test(w) && /A tide pool you look after/.test(w) && /Talk it through/.test(w) && /Make it work/.test(w), w.slice(0, 400));
+    const card = p.locator('.id-idea', { hasText: 'A tide pool you look after' }).first();
+    c.ok('its_strip', (await card.locator('.id-strip .id-st').count()) === 3);
+    await card.locator('.id-ttl').tap();
+    const one = await p.waitForSelector('#i-panel #i-name', { timeout: 5000 }).then(() => true).catch(() => false);
+    c.ok('card_opens_the_idea', one && (await p.$eval('#i-panel #i-name', (e) => e.value).catch(() => '')) === 'A tide pool you look after');
+    await p.locator('#pbar [data-act="pn-back"]').tap();
+    c.ok('back_to_ideas', await p.waitForSelector('.id-view .id-idea', { timeout: 5000 }).then(() => true).catch(() => false));
+  });
+
+flow('phone-ideas-talk-it-through', 'NAVIGATION.md step 4 (Your ideas: Talk it through), the navigation picture A',
+  'on Ideas, the tide pool idea\'s Talk it through opens Talk with the idea in its box; the Ideas spot brings Ideas back',
+  async (c) => {
+    const p = c.page;
+    await c.freshDesk();
+    await p.locator('[data-pnav="ideas"]').tap();
+    const card = p.locator('.id-idea', { hasText: 'A tide pool you look after' }).first();
+    await card.waitFor({ timeout: 10000 }).catch(() => {});
+    if (!(await card.count())) throw new CheckError('the tide pool idea is not drawn on Ideas');
+    await card.locator('[data-id-act="talk-idea"]').tap();
+    const box = await p.waitForFunction(() => { const i = document.querySelector('#tk-in'); return i && !document.querySelector('#dk-tk').hidden && /A tide pool you look after/.test(i.value) ? i.value : null; }, null, { timeout: 6000 }).then((h) => h.jsonValue()).catch(() => null);
+    c.ok('talk_with_the_idea_in_its_box', !!box, box);
+    c.ok('talk_lit', await p.$eval('[data-pnav="talk"]', (e) => e.getAttribute('aria-current') === 'page').catch(() => false));
+    await p.evaluate(() => { const i = document.querySelector('#tk-in'); if (i) i.value = ''; });
+    await p.locator('[data-pnav="ideas"]').tap();
+    c.ok('back_on_ideas', await p.waitForSelector('.id-view .id-idea', { timeout: 5000 }).then(() => true).catch(() => false));
+  });
+
 flow('phone-no-sideways-scroll', 'PHONE-022 (nothing cut at 412 and 360)',
   'the Desk at 412 and at 360 wide: no page scrolls sideways, no card wider than the screen',
   async (c) => {

@@ -123,10 +123,13 @@ extension SelfTestBoard {
         // Ideas, Rules, Ship: under the sidebar, named in the top bar.
         for (key, name) in [("ideas", "Ideas"), ("rules", "Rules"), ("ship", "Ship")] {
             if let r = d.rows["page:\(key)"] { click(r) }
-            let ok = wait(6) { d.page == key && d.pageView === self.board.deskFiles && self.board.deskFiles.key == key && self.board.deskFiles.view != nil }
+            // Ideas and Rules are the Desk's own (DeskIdeas.swift, DeskRules.swift): drawn in its column, never a page file.
+            let native = DeskView.nativePages.contains(key)
+            let ok = native ? wait(6) { d.page == key && d.pageView == nil && self.board.deskFiles.superview == nil && !d.main.isHidden && d.main === d.pageColumn }
+                : wait(6) { d.page == key && d.pageView === self.board.deskFiles && self.board.deskFiles.key == key && self.board.deskFiles.view != nil }
             settle(0.6)
-            check("home_\(key)_under_sidebar", ok && self.board.deskShown && !d.nav.isHidden && d.pageView?.frame.minX == DeskView.sideW && d.rows["page:\(key)"]?.fill == "card"
-                  && findLabel(d.top) { $0 == name } && d.main.isHidden,
+            check("home_\(key)_under_sidebar", ok && self.board.deskShown && !d.nav.isHidden && (native ? d.main.frame.minX >= DeskView.sideW : d.pageView?.frame.minX == DeskView.sideW) && d.rows["page:\(key)"]?.fill == "card"
+                  && findLabel(d.top) { $0 == name } && (native ? !d.main.isHidden : d.main.isHidden),
                   "page \(d.page ?? "-") key \(board.deskFiles.key) frame \(d.pageView?.frame ?? .zero)")
             homeShot("home-\(key).png")
         }
@@ -175,6 +178,7 @@ extension SelfTestBoard {
         check("home_back_to_desk", wait(3) { self.board.deskShown && d.sideKey == "desk" })
 
         homeProject(d, hub)
+        homeIdeas(d, hub)
         homeRoutes(d, hub)
         homeGaps(d, hub)
 

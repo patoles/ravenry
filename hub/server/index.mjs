@@ -72,6 +72,8 @@ import * as planner from './planner.mjs';
 import * as planrun from './planrun.mjs';
 import * as works from './works.mjs';
 import * as projectpage from './projectpage.mjs';
+import * as deskpages from './deskpages.mjs';
+import { codexHome } from './codexrollout.mjs';
 import * as sessTopic from './sessiontopic.mjs';
 import * as proofs from './proofs.mjs';
 import * as checker from './checker.mjs';
@@ -5324,11 +5326,13 @@ async function phaseD(req, res, p) {
     return sendJson(res, 200, { ok: true });
   }
   let m;
-  if ((m = p.match(/^\/api\/ideas\/([\w-]+)\/(update|kill|say|image|ref)$/))) {
+  if ((m = p.match(/^\/api\/ideas\/([\w-]+)\/(update|kill|restore|say|image|ref|talk|work)$/))) {
     const [, id, act] = m;
+    if (act === 'talk' || act === 'work') return ideaToTalkOrWork(req, res, id, act, fail);
     try {
       if (act === 'update') { ideas.update(id, await jsonBody(req)); return sendJson(res, 200, { ok: true }); }
       if (act === 'kill') { ideas.kill(id); return sendJson(res, 200, { ok: true }); }
+      if (act === 'restore') { ideas.restore(id); return sendJson(res, 200, { ok: true }); }
       if (act === 'say') { const b = await jsonBody(req); ideas.say(id, b.text, b.images, c); return sendJson(res, 200, { ok: true }); }
       const buf = await readBody(req, 32 * 1024 * 1024, 'A picture for an idea is at most 32 MB.');
       const file = ideas.savePicture(id, decodeURIComponent(req.headers['x-filename'] || 'picture'), buf, { asReference: act === 'ref' });
@@ -5354,6 +5358,26 @@ async function phaseD(req, res, p) {
       return sendJson(res, 200, { ok: true, action: r.action, target: (r.target || []).map(short), backup: (r.backup || []).filter(Boolean).map(short), already: !!r.already });
     } catch (e) { return fail(e); }
   }
+  // The person's own rules (the Rules page, docs/NAVIGATION.md step 5): Add a rule appends one line to the global or a
+  // project's CLAUDE.md, Edit replaces exactly the line shown; each after a timestamped backup (server/deskpages.mjs).
+  if (p === '/api/rules/add' || p === '/api/rules/edit') {
+    try {
+      const body = await jsonBody(req);
+      let r;
+      if (p === '/api/rules/add') {
+        const pid = body.project ? projectIdOf(body.project) : null;
+        if (body.project && !pid) return sendJson(res, 404, { error: 'No such project.' });
+        const pr = pid ? findProject(pid) : null;
+        if (pr && !pr.folder) return sendJson(res, 409, { error: word('rules.noFolder', { name: pr.name }) });
+        r = deskpages.addRule({ text: body.text, file: pr ? path.join(pr.folder, 'CLAUDE.md') : c.globalClaudeMd, tag: pr ? pr.name : 'global', cfg: c });
+      } else {
+        r = deskpages.editRule({ id: String(body.id || ''), text: body.text, lines: ruleLinesNow(c), cfg: c });
+      }
+      rules.invalidate();
+      wantTick = true;
+      return sendJson(res, 200, { ok: true, target: short(r.target), backup: r.backup ? short(r.backup) : null, already: !!r.already, same: !!r.same });
+    } catch (e) { return fail(e); }
+  }
   if ((m = p.match(/^\/api\/rules\/([\w.-]+)$/))) {
     try {
       const body = await jsonBody(req);
@@ -5365,6 +5389,71 @@ async function phaseD(req, res, p) {
   return false;
 }
 
+
+// Ideas tied to Talk (docs/NAVIGATION.md step 4): Talk it through counts the idea as taken into Talk and gives the
+// words for Talk's box; Make it work makes it a piece of work with no done-when in its project and starts it.
+async function ideaToTalkOrWork(req, res, id, act, fail) {
+  try {
+    const b = await jsonBody(req);
+    if (act === 'talk') {
+      const r = ideas.talked(id);
+      return sendJson(res, 200, { ok: true, talks: r.talks, words: word('ideas.talkSeed', { name: r.name, pitch: r.pitch ? ` ${r.pitch}` : '' }) });
+    }
+    const it = ideas.view().ideas.find((x) => x.id === id);
+    if (!it) return sendJson(res, 404, { error: 'No such idea.' });
+    if (it.became && it.became.work) return sendJson(res, 409, { error: word('ideas.alreadyWork') });
+    const pid = b.project ? projectIdOf(b.project) : it.project;
+    if (!pid) return sendJson(res, 400, { error: word('ideas.whichProject') });
+    if (pid !== it.project) ideas.update(id, { project: pid });
+    const wk = await talkCreateWork({ project: pid, title: it.name.slice(0, 80), text: it.pitch ? `${it.name}: ${it.pitch}` : it.name, model: null });
+    ideas.became(id, { work: wk.id, project: wk.project });
+    let started = null, error = null;
+    try { started = await talkStartWork(wk); ideas.became(id, { work: wk.id, project: wk.project, started: true }); } catch (e) { error = e.message || String(e); }
+    wantTick = true; setTimeout(tick, 30);
+    return sendJson(res, error ? 202 : 200, { ok: true, work: wk, started, ...(error ? { error } : {}) });
+  } catch (e) { return fail(e); }
+}
+
+// ------------------------------------------------------------ Ideas and Rules on the Desk
+// server/deskpages.mjs composes them; these gather what it reads.
+
+function projectNames() {
+  const names = {};
+  for (const pr of snapshot.projects || []) names[pr.id] = pr.name;
+  for (const pr of (reg && reg.projects) || []) if (!names[pr.id]) names[pr.id] = pr.name;
+  return names;
+}
+
+function ideasPageView() {
+  return deskpages.ideasPage({ ideas: ideas.view(), talk: talkView(), works: snapshot.works || [], names: projectNames() });
+}
+
+// The session a decision was said in (as GET /api/decisions?page=1 says it).
+function decisionWhere(rb) {
+  if (!rb) return null;
+  for (const pr of snapshot.projects || []) for (const s of pr.sessions || []) {
+    const pane = typeof s.pane === 'string' ? s.pane : s.pane && s.pane.id;
+    if ((rb.session && s.sessionId === rb.session) || (rb.pane && (s.surfaceId === `ravenry:${rb.pane}` || pane === rb.pane))) return s.topic || pr.name;
+  }
+  return null;
+}
+
+function ruleLinesNow(c) {
+  const projects = ((reg && reg.projects) || []).filter((p) => p && !p.hidden && p.folder && (SCRATCH_DATA || !inRepoTmp(p.folder)) && !isBroadFolder(p.folder, reg.projects, rootFolder()));
+  return deskpages.ruleLines({ globalClaude: c.globalClaudeMd, codexHome: codexHome(), projects });
+}
+
+function rulesPageView() {
+  const c = cfg();
+  const ledger = decisions.query({ all: true }).map((d) => decisions.view(d));
+  let rep = null, mem = null;
+  try { rep = repeats.view(c); } catch { rep = null; }
+  try { mem = rules.list(c); } catch { mem = null; }
+  return deskpages.rulesPage({
+    rules: ruleLinesNow(c), ledger, where: decisionWhere, repeats: rep, memory: mem, names: projectNames(),
+    assistantName: (k) => assistantsReg.nameOf(k) || k, suggestionsOff: !!(rep && rep.seeded && rep.auto === false && !rep.lastRun),
+  });
+}
 
 // ------------------------------------------------------------ plans
 // docs/design/Plans.dc.html: drafting a plan together (server/planner.mjs),
@@ -7533,6 +7622,9 @@ async function handleRequest(req, res) {
       return t ? sendJson(res, 200, { ok: true, text: t }) : sendJson(res, 404, { error: `No topic called ${url.searchParams.get('topic')} in the page docs. Run ravenry page docs for all of them.` });
     }
     if (req.method === 'GET' && p === '/api/ideas') return sendJson(res, 200, ideas.view());
+    // Ideas and Rules as the Desk draws them (server/deskpages.mjs, docs/NAVIGATION.md steps 4 and 5).
+    if (req.method === 'GET' && p === '/api/ideas/page') return sendJson(res, 200, { ok: true, page: ideasPageView() });
+    if (req.method === 'GET' && p === '/api/rules/page') return sendJson(res, 200, { ok: true, page: rulesPageView() });
     if (req.method === 'GET' && p.startsWith('/api/ideas/img/')) {
       const abs = ideas.picturePath(decodeURIComponent(p.slice(15)));
       if (!abs) return sendJson(res, 404, { error: 'no such picture' });

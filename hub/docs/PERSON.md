@@ -171,6 +171,8 @@ session's review comments and the agent's replies).
 | `/api/handoff` | person | A hand-off decision is the person's. |
 | `/api/handoff/start` | person | It ends a session's turn and starts the fresh session now. |
 | `/api/open` | person | Judged (ambiguous): it moves windows on the person's screen. |
+| `/api/rules/add` | person | A rule written into CLAUDE.md changes what every session is told. |
+| `/api/rules/edit` | person | Rewriting a rule in CLAUDE.md or AGENTS.md changes what every session is told. |
 | `/api/rules/<id>` | person | Saving a rule into CLAUDE.md or AGENTS.md changes what every session is told. |
 | `/api/repeats/<id>` | person | Saving a repeated instruction as a rule changes CLAUDE.md or AGENTS.md. |
 | `/api/project/new` | person | It makes a folder and a brief and starts a session. |
@@ -222,6 +224,9 @@ session's review comments and the agent's replies).
 | `/api/ideas/<id>/ref` | open | Adds a reference picture to an idea; nothing is replaced. |
 | `/api/ideas/<id>/image` | person | Judged (ambiguous): it replaces the idea's picture. |
 | `/api/ideas/<id>/update` | person | Judged (ambiguous): it rewrites what the person wrote. Adding one stays open. |
+| `/api/ideas/<id>/talk` | person | Judged (ambiguous): it marks the idea as talked through. |
+| `/api/ideas/<id>/work` | person | It writes a plan into the project's brief and starts a session on it. |
+| `/api/ideas/<id>/restore` | person | Undoing an archive is the person's call, as the archive was. |
 | `/api/ideas/<id>/kill` | person | Dropping an idea is the person's call. |
 | `/api/ideas/<id>/say` | person | Judged (ambiguous): it runs a model on the person's account. |
 | `/api/ideas/brainstorm` | person | Judged (ambiguous): it runs a model on the person's account. |

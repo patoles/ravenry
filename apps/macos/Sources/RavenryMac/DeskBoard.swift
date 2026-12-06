@@ -72,7 +72,9 @@ extension Board {
                 self.desk.sideOnlyNext = true
                 self.desk.update(self.hub.state)
             },
-            unframe: { [weak self] in self?.showDesk(why: "the Desk's sidebar") })
+            unframe: { [weak self] in self?.showDesk(why: "the Desk's sidebar") },
+            openIdea: { [weak self] id in self?.fromDesk { $0.openIdea(id) } },
+            undoable: { [weak self] text, run in guard let self else { return }; self.undoable(text, undo: (t("notice.undo"), run), at: self.desk) })
         // Cmd+[ while the Desk frames what it opened: back to where it came from (the trace picture A).
         monitorFrameBack()
         // Open on (Settings, Behavior; docs/NAVIGATION.md): the Desk, or the projects as before. A change shows at the
@@ -111,7 +113,8 @@ extension Board {
         desk.framed = true
         desk.framedWhat = session != nil || work != nil ? t("desk.traceWord") : nil
         let st = hub.state
-        let from = desk.scope.flatMap { st?.project($0)?.name } ?? t("nav.desk")
+        // "‹ <where it came from>": the project's page, the Desk's own page (Ideas, Rules), else the Desk.
+        let from = desk.scope.flatMap { st?.project($0)?.name } ?? desk.page.flatMap { p in DeskView.deskViews.contains(p) ? nil : p == "pages" ? t("nav.pages") : st?.pages.first { $0.key == p }?.label ?? p } ?? t("nav.desk")
         let key = session ?? work.flatMap { w in (w.liveSessions.last ?? w.sessions.last).flatMap { $0["surfaceId"] as? String }.map { "\(w.project)/\($0)" } }
         let x = key.flatMap { st?.find($0) }
         let title = work?.title ?? x.map { $0.session.topic ?? $0.project.name }

@@ -301,6 +301,8 @@ final class Board: NSObject {
         // The idea's "‹ Ideas": up to the Ideas page, as it was when it was opened from there.
         idea.openIdeas = { [weak self] in
             guard let self else { return }
+            // Opened from the Desk's Ideas: back to them, in the Desk.
+            if self.deskFrame { self.backToWork(); return }
             if let p = self.hub.state?.pages.first(where: { $0.icon == "idea" }) { self.up(toPage: p.key, p.label) } else { self.back() }
         }
         plan.openBrief = { [weak self] pid in self?.openBrief(pid) }

@@ -2308,7 +2308,7 @@ function keepField(host, draw) {
 }
 async function loadPsWords() {
   try {
-    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.,plive.,ck.,wc.,talk.,ptalk.,pp.,nav.,notice.,pnotice.,activity.,dec.,toast.');
+    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.,plive.,ck.,wc.,talk.,ptalk.,pp.,nav.,notice.,pnotice.,activity.,dec.,toast.,ideas.,rules.,pg.');
     if (!r.ok) return;
     Object.assign(PS_WORDS, (await r.json()).strings || {});
     PS_GEN = 1;
@@ -3117,6 +3117,18 @@ function pageWhen(iso) {
   return days <= 0 ? clock(d) : days === 1 ? 'Yesterday' : days < 7 ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] : day(d);
 }
 
+// What Talk found that waits on Ideas (the Mac's sidebar says "N from Talk"): new work not started, questions still
+// open, neither struck nor parked.
+function fromTalkCount() {
+  const tk = (ui.snap && ui.snap.talk) || {};
+  const seen = new Set();
+  return [...(tk.items || []), ...(tk.past || []).flatMap((x) => x.items || [])].filter((i) => {
+    if (seen.has(i.id) || i.struck || i.parked) return false;
+    seen.add(i.id);
+    return i.kind === 'work' ? !!i.work && !i.work.started : i.kind === 'open' ? !i.work : false;
+  }).length;
+}
+
 function renderPhoneNav() {
   if (!ui.snap) return;
   const v = ui.view;
@@ -3124,7 +3136,7 @@ function renderPhoneNav() {
   const n = ui.snap.views || {};
   // The Desk first, its calls as the orange badge (the phone1 picture A: the
   // count moved from Projects to the Desk, which lists every call).
-  const ds = [['desk', 'Desk', DI.desk, pnBadge(deskCalls(), 0)], ['talk', 'Talk', PI.talk, ''], ['ideas', 'Ideas', PI.ideas, pnBadge(0, n.ideas)], ['more', 'More', PI.dots, '']];
+  const ds = [['desk', 'Desk', DI.desk, pnBadge(deskCalls(), 0)], ['talk', 'Talk', PI.talk, ''], ['ideas', 'Ideas', PI.ideas, pnBadge(fromTalkCount(), fromTalkCount() ? 0 : n.ideas)], ['more', 'More', PI.dots, '']];
   setHtml('bnav', ds.map(([k, label, ic, b]) => `<button class="pn-d${spot === k ? ' on' : ''}" data-pnav="${k}" ${spot === k ? 'aria-current="page"' : ''} aria-label="${esc(label)}"><span class="pn-pill">${ic}${b}</span><span>${esc(label)}</span></button>`).join(''));
   // The top bar: the home's, a page's (back to Pages), the Pages list's, Search's.
   const ib = (id, ic, label, cls = '', attrs = '') => `<button class="pn-ib ${cls}" ${id ? `id="${id}"` : ''} aria-label="${esc(label)}" ${attrs}>${ic}</button>`;
@@ -3168,6 +3180,7 @@ function renderPhoneNav() {
     bar = oneBarHtml(dk.one, deskOpts(), 'data-act="pn-back"');
   } else if (v === 'desk') bar = `<span class="pn-ttl">${PN_LOGO}<span class="pn-word">Desk</span></span>${connChip()}${ib('', PI.search, 'Search', '', 'data-act="pn-search"')}${np(S('pstart.plus'))}`;
   else if (v === 'more') bar = `<span class="pn-ttl">${esc('More')}</span>`;
+  else if (v === 'ideas') bar = `<span class="pn-ttl id-bt">${PI.ideas}<span class="pn-word">${esc(S('ideas.title'))}</span></span>${ib('', PI.search, S('ideas.search'), ui.idQ != null ? 'hl' : '', 'data-id-act="search"')}<button class="pn-np" data-id-act="new" aria-label="${escRaw(S('ideas.new'))}">${PI.plus}</button>`;
   else if (v === 'rules' || v === 'ship') bar = `${ib('', PI.back, 'Back to More', 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm">${esc(v === 'rules' ? 'Rules' : 'Ship')}</span>`;
   else if (v === 'projects') bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm">${esc('Projects')}</span>${np(S('pstart.plus'))}`;
   else if (v === 'search') bar = `${ib('', PI.back, 'Back', 'fg', 'data-act="pn-back"')}<input id="pn-q" class="pn-q" type="search" placeholder="Search projects and pages" autocomplete="off" value="${escRaw(ui.pnq || '')}">`;
@@ -3186,7 +3199,7 @@ function renderPhoneNav() {
   // The home's bar (B, picked 2026-11-12): its sizes make room for the word beside the chip at 360 px.
   $('#pbar').classList.toggle('home', !!$('#pbar .pn-word'));
   fitBar();
-  $('#mc').classList.toggle('pn-sub', v === 'pages' || v === 'more' || v === 'rules' || v === 'ship' || v === 'search' || v.startsWith('page/') || v === 'objectives' || v === 'sessions' || v === 'plan' || !!idea || (v === 'desk' && (!!dk.chat || !!dk.trace || !!dk.live || !!dk.proof || !!dk.one || !!dk.talk || !!dk.project)));
+  $('#mc').classList.toggle('pn-sub', v === 'ideas' || v === 'pages' || v === 'more' || v === 'rules' || v === 'ship' || v === 'search' || v.startsWith('page/') || v === 'objectives' || v === 'sessions' || v === 'plan' || !!idea || (v === 'desk' && (!!dk.chat || !!dk.trace || !!dk.live || !!dk.proof || !!dk.one || !!dk.talk || !!dk.project)));
   $('#pbar').classList.toggle('one', v === 'desk' && !!dk.one && !dk.chat && !dk.trace && !dk.live && !dk.proof && !dk.talk);
   $('#mc').classList.toggle('dk-on', v === 'desk');
   $('#mc').classList.toggle('pn-idea', !!idea);
@@ -5621,7 +5634,7 @@ function setView(v, { push = true } = {}) {
   $('#mc').classList.toggle('not-projects', v !== 'projects');
   if (v === 'rules') { ui.rulesTab = 'mine'; ui.openRepeat = null; loadRules(); }
   if (v === 'ship') loadShip();
-  if (v === 'ideas' && !ui.ideas) loadIdeas();
+  if (v === 'ideas') { ui.selIdea = null; ui.idPick = null; loadIdeasPage(); if (!ui.ideas) loadIdeas(); }
   render();
   window.scrollTo(0, 0);
 }
@@ -5918,51 +5931,226 @@ function ideaById(id) {
   return ui.ideas.ideas.find((x) => x.id === id) || ui.ideas.ideas.find((x) => x.name.toLowerCase() === String(id).toLowerCase()) || null;
 }
 
-function renderIdeas() {
-  const fresh = buildView('ideas', `<div style="display: flex; flex-wrap: wrap; align-items: flex-start">
-<div class="ideas-main" style="flex: 999 1 560px; min-width: 0; padding: 26px 30px 36px; display: flex; flex-direction: column; gap: 16px; box-sizing: border-box">
-<h1 style="margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em">Ideas</h1>
-<div class="card" style="padding: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
-<input id="seed" class="field" aria-label="Brainstorm seed, or a new idea" placeholder="Brainstorm with ${printWho()}: a seed, e.g. a cosy co-op game for the TV" style="flex: 1 1 320px; min-width: 0">
-<button class="btn" id="add-idea" title="Adds it to Spark as it is">Add idea</button>
-<button class="btn pri" id="brainstorm">Get 3 directions</button>
-<div id="i-brain" style="flex: 1 1 100%"></div>
-</div>
-<span class="t3" style="font-size: 12px">Drag a card to another column. Click one to open it. Drop or paste a picture on a card to attach it.</span>
-<div id="i-lanes" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-items: start"></div>
-</div>
-<aside id="i-panel" class="ideas-panel" style="flex: 1 1 360px; max-width: 460px; min-width: 0; padding: 26px 24px 36px 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px"></aside>
-</div>`);
-  if (fresh) { wireIdeas(); ui.panelFor = null; }
-  const D = ui.ideas;
-  if (!D) { setHtml('i-lanes', '<p class="t2">Loading ideas...</p>'); return; }
-  const list = D.ideas;
-  setHtml('i-lanes', IDEA_COLS.map(([k, label, c, tint]) => {
-    const items = list.filter((x) => x.stage === k);
-    return `<div class="lane" data-lane="${k}" style="background: ${tint}" aria-label="${label}, ${items.length} ideas">
-<div style="display: flex; align-items: center; gap: 8px; padding: 2px 4px; font-weight: 650; font-size: 12.5px; color: ${c}"><span style="flex: 1">${label}</span><span class="cnt num" style="background:var(--card2);color:var(--tx2)">${items.length}</span></div>
-${items.map((it) => `<button class="idea ${ui.selIdea === it.id ? 'sel' : ''}" draggable="true" data-idea="${escRaw(it.id)}" aria-label="${esc(it.name)}: ${esc(it.pitch)}">
-${it.img ? `<img class="pic" src="${escRaw(it.img)}" alt="${esc(it.alt)}" draggable="false">` : ''}
-<div style="padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 4px">
-<span style="font-weight: 600; font-size: 14px">${esc(it.name)}</span>
-${it.pitch ? `<span class="t2" style="font-size: 12.5px; line-height: 1.4">${esc(it.pitch)}</span>` : ''}
-${it.pending ? `<span class="working" style="font-size: 11.5px; color: var(--work)">${jobWho(it.pending)} is answering...</span>` : mkCardLine(it) || (it.thread.length ? `<span class="t3" style="font-size: 11.5px">${it.thread.length} message${it.thread.length === 1 ? '' : 's'}</span>` : '')}
-</div></button>`).join('')}
-</div>`;
-  }).join(''));
-  // Brainstorm state
-  let b = '';
-  if (D.brainstorm) b = `<span class="working" style="font-size: 12.5px; color: var(--work)">${jobWho(D.brainstorm)} is thinking up 3 directions for "${esc(D.brainstorm.seed)}". ${secs(D.brainstorm.startedAt)} so far; it stops at 3 minutes.</span>`;
-  else if (D.brainstormError) b = `<span class="err-line">${esc(D.brainstormError)}</span> <button class="btn sm" id="brain-ok" style="margin-left: 6px">OK</button>`;
-  setHtml('i-brain', b);
-  // The page is drawn before the board's state names who Ideas run on.
-  const sd = $('#seed');
-  const sp = `Brainstorm with ${printWho()}: a seed, e.g. a cosy co-op game for the TV`;
-  if (sd && sd.placeholder !== sp) sd.placeholder = sp;
-  const bb = $('#brainstorm');
-  if (bb) bb.disabled = !!D.brainstorm;
-  renderIdeaPanel();
+// Ideas (docs/NAVIGATION.md step 4, the navigation picture A's A-ideas-phone.png): an idea, then Talk, then a piece of
+// work. From Talk (what Talk found: new work and what is still open, each with its Talk reply), Your ideas (the Idea,
+// Talk, Work strip; Talk it through, Make it work), Parked folded, Became work. The hub composes it
+// (GET /api/ideas/page, hub/server/deskpages.mjs). A card opens the idea's own view (its thread, its mockup rounds and
+// their pick, its stage, Kill, Promote to project), Back to Ideas at its head.
+const IDI = {
+  chat: '<svg class="ic" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 4.5h13v9h-7l-4 3v-3h-2z"/></svg>',
+  doc: '<svg class="ic" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3" width="13" height="14" rx="2"/><path d="M6.5 7.5h7M6.5 10.5h7M6.5 13.5h4"/></svg>',
+  bulb: '<svg class="ic" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M7.2 14.5h5.6M7.8 17h4.4"/><path d="M10 2.8a5 5 0 0 0-3 9c.6.5 1 1.1 1 1.9h4c0-.8.4-1.4 1-1.9a5 5 0 0 0-3-9z"/></svg>',
+};
+async function loadIdeasPage() {
+  if (ui.idLoading) return;
+  ui.idLoading = true;
+  try { ui.idPage = (await getJson('/api/ideas/page')).page; ui.idErr = null; } catch (e) { ui.idErr = e.message; }
+  ui.idLoading = false;
+  ui.idAt = Date.now();
+  if (ui.view === 'ideas') render();
 }
+const hm2 = (iso) => { const d = iso ? parseT(iso) : null; return d && !Number.isNaN(d.getTime()) ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : ''; };
+function idMatch(x) {
+  const q = (ui.idQ || '').trim().toLowerCase();
+  return !q || [x.name, x.title, x.text, x.pitch, x.projectName].filter(Boolean).join(' ').toLowerCase().includes(q);
+}
+function idStrip(step) {
+  const chip = (k, ic) => `<span class="id-st${step === k ? ` on k-${k}` : ''}">${ic}${esc(S('ideas.step.' + k))}</span>`;
+  return `<span class="id-strip" aria-label="${escRaw(S('ideas.step.' + step))}">${chip('idea', IDI.bulb)}<span class="id-ar">→</span>${chip('talk', IDI.chat)}<span class="id-ar">→</span>${chip('work', IDI.doc)}</span>`;
+}
+function idTalkCard(i) {
+  const work = i.kind === 'work';
+  const busy = ui.idBusy && ui.idBusy.has('item:' + i.id) ? ' disabled' : '';
+  const make = `<button class="btn${work ? ' pri' : ''} id-b" data-id-act="make-item" data-id="${escRaw(i.id)}"${busy}>${IDI.doc}${esc(S('ideas.makeItWork'))}</button>`;
+  const talk = `<button class="btn${work ? '' : ' pri'} id-b" data-id-act="talk-item" data-id="${escRaw(i.id)}"${busy}>${IDI.chat}${esc(S('ideas.talkItThrough'))}</button>`;
+  // Park, a quiet word at the card's top right: the picture's two buttons stay whole on a phone.
+  const park = `<button class="id-park" data-id-act="park" data-id="${escRaw(i.id)}"${busy}>${esc(S('ideas.park'))}</button>`;
+  const f = i.from || {};
+  return `<div class="id-card id-talk" data-id-item="${escRaw(i.id)}"><div class="id-top"><span class="id-tag ${work ? 'nw' : 'so'}">${esc(S(work ? 'ideas.newWork' : 'ideas.stillOpen'))}</span>${i.projectName ? `<span class="id-proj">${esc(i.projectName)}</span>` : ''}${park}</div>
+<div class="id-ttl">${esc(i.title || i.text)}</div>
+<button class="id-from" data-id-act="reply" data-id-reply="${escRaw(f.reply || '')}"><span class="id-fd"></span>${esc(S('ideas.fromReply', { model: f.model || S('talk.title'), time: hm2(f.at) }))}<span class="id-chev">›</span></button>
+${ui.idPick === 'item:' + i.id ? idPickHtml('item:' + i.id) : ''}<div class="id-btns">${work ? make + talk : talk + make}</div></div>`;
+}
+function idPickHtml(key) {
+  const ps = ((ui.snap && ui.snap.projects) || []).filter((p) => p.brief && !p.unowned).sort((a, b) => a.name.localeCompare(b.name));
+  return `<div class="id-pick"><label>${esc(S('ideas.whichProjectMenu'))}<select data-id-pick="${escRaw(key)}"><option value="">-</option>${ps.map((p) => `<option value="${escRaw(p.id)}">${esc(p.name)}</option>`).join('')}</select></label><button class="btn sm" data-id-act="pick-cancel">${esc(S('ideas.cancel'))}</button></div>`;
+}
+function idIdeaCard(x) {
+  const busy = ui.idBusy && ui.idBusy.has('idea:' + x.id) ? ' disabled' : '';
+  const r = x.round;
+  const round = r && r.variants && r.variants.length ? `<div class="id-round">${r.variants.map((v) => `<span class="id-rt${r.picked === v.key ? ' on' : ''}">${v.img ? `<img src="${escRaw(v.img)}" alt="${escRaw(S('ideas.roundPicture', { key: L(v.key), title: v.title || '' }))}" loading="lazy">` : ''}</span>`).join('')}<span class="id-rw">${esc(r.picked ? S('ideas.roundPicked', { n: r.n, key: L(r.picked) }) : S('ideas.round', { n: r.n }))}</span></div>` : '';
+  const stage = x.stage === 'mock' || x.stage === 'green' ? `<span class="id-stage">${esc(S('ideas.stage.' + x.stage))}</span>` : '';
+  return `<div class="id-card id-idea" data-id-open="${escRaw(x.id)}" role="button" tabindex="0" aria-label="${escRaw([x.projectName, x.name].filter(Boolean).join(', '))}"><div class="id-top"><span class="id-proj">${esc(x.projectName || S('ideas.noProject'))}</span>${x.age ? `<span class="id-age">· ${esc(x.age === 'now' ? S('desk.justNow') : x.age)}</span>` : ''}${stage}</div>
+${idStrip(x.step)}<div class="id-ttl">${esc(x.name)}</div>${x.pitch ? `<div class="id-pitch">${esc(x.pitch)}</div>` : ''}${round}${x.pending ? `<div class="id-ans working">${esc(S('ideas.answering'))}</div>` : ''}
+${ui.idPick === 'idea:' + x.id ? idPickHtml('idea:' + x.id) : ''}<div class="id-btns"><button class="btn id-b" data-id-act="talk-idea" data-id="${escRaw(x.id)}"${busy}>${IDI.chat}${esc(S('ideas.talkItThrough'))}</button><button class="btn id-b" data-id-act="make-idea" data-id="${escRaw(x.id)}"${busy}>${IDI.doc}${esc(S('ideas.makeItWork'))}</button></div></div>`;
+}
+function idFormHtml() {
+  if (ui.idForm === 'seed') {
+    const D = ui.idPage || {};
+    const running = !!D.brainstorm;
+    return `<div class="id-form"><input class="field" id="id-seed" placeholder="${escRaw(S('ideas.seedPh'))}" aria-label="${escRaw(S('ideas.seedPh'))}" enterkeyhint="go" autocomplete="off"><div class="id-fb"><button class="btn" data-id-act="form-cancel">${esc(S('ideas.cancel'))}</button><button class="btn pri" data-id-act="brainstorm"${running ? ' disabled' : ''}>${esc(S('ideas.getDirections'))}</button></div></div>`;
+  }
+  if (ui.idForm === 'new') {
+    const ps = ((ui.snap && ui.snap.projects) || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    return `<div class="id-form"><input class="field" id="id-name" placeholder="${escRaw(S('ideas.namePh'))}" aria-label="${escRaw(S('ideas.namePh'))}" autocomplete="off"><input class="field" id="id-pitch" placeholder="${escRaw(S('ideas.pitchPh'))}" aria-label="${escRaw(S('ideas.pitchPh'))}" autocomplete="off">
+<label class="id-for">${esc(S('ideas.forProject'))}<select id="id-proj"><option value="">${esc(S('ideas.noProject'))}</option>${ps.map((p) => `<option value="${escRaw(p.id)}">${esc(p.name)}</option>`).join('')}</select></label><div class="id-fb"><button class="btn" data-id-act="form-cancel">${esc(S('ideas.cancel'))}</button><button class="btn pri" data-id-act="add">${esc(S('ideas.add'))}</button></div></div>`;
+  }
+  return '';
+}
+function renderIdeas() {
+  const sel = ui.selIdea && ideaById(ui.selIdea);
+  if (sel) {
+    // An idea opened: its own view (the thread, the mockups, its stage), Back to Ideas at the bar.
+    if (buildView('idea-one', '<div class="view id-one"><aside id="i-panel" class="ideas-panel"></aside></div>')) ui.panelFor = null;
+    renderIdeaPanel();
+    return;
+  }
+  if (ui.selIdea && !ui.ideas) loadIdeas();
+  if (buildView('ideas', `<div class="view id-view"><p class="id-sub">${esc(S('ideas.subPhone'))}</p>
+<div id="id-q"></div><div id="id-form"></div><div id="id-body"></div></div>`)) { ui.idFormShown = null; ui.idQShown = null; }
+  if (!ui.idPage || Date.now() - (ui.idAt || 0) > 4000) loadIdeasPage();
+  // The search box and the forms are drawn when they open or close, never under the person's typing.
+  if (ui.idQShown !== (ui.idQ != null)) { ui.idQShown = ui.idQ != null; setHtml('id-q', ui.idQ != null ? `<input class="field id-search" id="id-search" type="search" placeholder="${escRaw(S('ideas.search'))}" aria-label="${escRaw(S('ideas.search'))}" value="${escRaw(ui.idQ)}" autocomplete="off">` : ''); if (ui.idQ != null) setTimeout(() => { const q = $('#id-search'); if (q && document.activeElement !== q) q.focus(); }, 30); }
+  if (ui.idFormShown !== (ui.idForm || '')) { ui.idFormShown = ui.idForm || ''; delete ui.html['id-form']; setHtml('id-form', idFormHtml()); const f = $('#id-seed') || $('#id-name'); if (f) setTimeout(() => f.focus(), 30); }
+  const D = ui.idPage;
+  if (!D) { setHtml('id-body', `<p class="t2">${esc(ui.idErr || S('ideas.reading'))}</p>`); return; }
+  const from = (D.fromTalk || []).filter(idMatch), ideas = (D.ideas || []).filter(idMatch), parked = (D.parked || []).filter(idMatch), became = (D.became || []).filter(idMatch);
+  const head = (t, n) => `<h2 class="id-h">${esc(t)}<span class="id-n">· ${n}</span></h2>`;
+  const out = [];
+  const brain = D.brainstorm ? `<div class="id-line working">${esc(S('ideas.thinking', { who: D.brainstorm.who === 'codex' ? 'Codex' : 'Claude', seed: D.brainstorm.seed || '' }))}</div>`
+    : D.brainstormError ? `<div class="id-line"><span class="err-line">${esc(D.brainstormError)}</span><button class="btn sm" data-id-act="brain-clear">${esc(S('ideas.clear'))}</button></div>` : '';
+  out.push(`<div class="id-tools">${ui.idForm === 'seed' ? '' : `<button class="linkish id-lk" data-id-act="seed">${esc(S('ideas.brainstorm'))}</button>`}</div>${brain}`);
+  if (from.length) out.push(head(S('ideas.fromTalk'), from.length), `<div class="id-grid">${from.map(idTalkCard).join('')}</div>`);
+  if (ideas.length || parked.length) {
+    out.push(head(S('ideas.yourIdeas'), ideas.length), `<div class="id-grid">${ideas.map(idIdeaCard).join('')}</div>`);
+    if (parked.length) {
+      out.push(`<button class="id-fold" data-id-act="parked" aria-expanded="${ui.idParked ? 'true' : 'false'}">${esc(S('ideas.parked'))}<span class="id-n">${parked.length}</span><span class="id-chev">${ui.idParked ? '⌄' : '›'}</span></button>`);
+      if (ui.idParked) out.push(`<div class="id-list">${parked.map((x) => `<div class="id-row" data-id-open="${escRaw(x.id)}" role="button" tabindex="0"><span class="id-rp">${esc(x.projectName || '')}</span><span class="id-rt2">${esc(x.name)}</span><button class="btn sm" data-id-act="unpark" data-id="${escRaw(x.id)}">${esc(S('ideas.unpark'))}</button></div>`).join('')}</div>`);
+    }
+  }
+  if (became.length) out.push(head(S('ideas.became'), became.length), `<div class="id-list">${became.map((r) => `<button class="id-row id-bw" data-id-act="became" data-id-project="${escRaw(r.project)}" aria-label="${escRaw([r.projectName, r.title, r.words].join(', '))}"><span class="id-dot ${escRaw(r.tone)}"></span><span class="id-rp">${esc(r.projectName)}</span><span class="id-rt2">${esc(r.title)}</span><span class="id-w ${escRaw(r.tone)}">${esc(r.words)}</span></button>`).join('')}</div>`);
+  if (!from.length && !ideas.length && !parked.length && !became.length) out.push(`<div class="id-card id-empty">${esc(ui.idQ ? S('rules.nothingMatches') : S('ideas.empty'))}</div>`);
+  setHtml('id-body', out.join(''));
+}
+
+async function idAct(a) {
+  const act = a.dataset.idAct, id = a.dataset.id;
+  const say = toaster();
+  const busy = (k, on) => { ui.idBusy = ui.idBusy || new Set(); if (on) ui.idBusy.add(k); else ui.idBusy.delete(k); };
+  const item = (x) => ((ui.idPage || {}).fromTalk || []).find((i) => i.id === x);
+  const idea = (x) => ((ui.idPage || {}).ideas || []).find((i) => i.id === x);
+  const itemPost = async (iid, action, project) => {
+    busy('item:' + iid, true); render();
+    try {
+      const j = await post('/api/talk/item', { id: iid, action, ...(project ? { project } : {}) });
+      say(action === 'park' ? S('ideas.parkedToast') : S('talk.startedToast', { project: (j.item && j.item.work && j.item.work.projectName) || '' }));
+    } catch (e) { say.error(e.message); }
+    busy('item:' + iid, false); ui.idPick = null; await loadIdeasPage();
+  };
+  const ideaWork = async (iid, project) => {
+    busy('idea:' + iid, true); render();
+    try {
+      const r = await fetch(`/api/ideas/${encodeURIComponent(iid)}/work`, { method: 'POST', headers: { 'X-Ravenry': '1', 'X-Mission-Control': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(project ? { project } : {}) });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 200) say(S('ideas.made', { name: (idea(iid) || {}).name || '', project: (j.work && j.work.projectName) || '' }));
+      else if (r.status === 202) say.error(S('ideas.madeNotStarted', { project: (j.work && j.work.projectName) || '', error: j.error || '' }));
+      else say.error(j.error || 'HTTP ' + r.status);
+    } catch (e) { say.error(e.message); }
+    busy('idea:' + iid, false); ui.idPick = null; await loadIdeasPage();
+  };
+  if (act === 'seed' || act === 'new') { ui.idForm = ui.idForm === act ? null : act; render(); return; }
+  if (act === 'form-cancel') { ui.idForm = null; render(); return; }
+  if (act === 'search') { ui.idQ = ui.idQ == null ? '' : null; render(); return; }
+  if (act === 'parked') { ui.idParked = !ui.idParked; render(); return; }
+  if (act === 'pick-cancel') { ui.idPick = null; render(); return; }
+  if (act === 'reply') { setView('desk/talk'); const rid = a.dataset.idReply; if (rid) setTimeout(() => talkJump(rid), 60); return; }
+  if (act === 'talk-item') { const it = item(id); if (it) talkWithWords(it.text); return; }
+  if (act === 'park') { itemPost(id, 'park'); return; }
+  if (act === 'make-item') {
+    const it = item(id);
+    if (!it) return;
+    if (it.kind === 'work') itemPost(id, 'start');
+    else if (it.project) itemPost(id, 'work', it.project);
+    else { ui.idPick = 'item:' + id; render(); }
+    return;
+  }
+  if (act === 'talk-idea') {
+    busy('idea:' + id, true);
+    try { const j = await post(`/api/ideas/${encodeURIComponent(id)}/talk`, {}); busy('idea:' + id, false); talkWithWords(j.words); loadIdeasPage(); } catch (e) { busy('idea:' + id, false); say.error(e.message); }
+    return;
+  }
+  if (act === 'make-idea') {
+    const x = idea(id);
+    const p = x && x.project && project(x.project);
+    if (p && p.brief) ideaWork(id, null); else { ui.idPick = 'idea:' + id; render(); }
+    return;
+  }
+  if (act === 'pick') {
+    const [k, iid] = [a.dataset.idPick.split(':')[0], a.dataset.idPick.slice(a.dataset.idPick.indexOf(':') + 1)];
+    if (!a.value) return;
+    if (k === 'item') itemPost(iid, 'work', a.value); else ideaWork(iid, a.value);
+    return;
+  }
+  if (act === 'unpark') {
+    try { await post(`/api/ideas/${encodeURIComponent(id)}/update`, { stage: 'spark' }); say(S('ideas.backFromParked', { name: ((ui.idPage.parked || []).find((x) => x.id === id) || {}).name || '' })); } catch (e) { say.error(e.message); }
+    loadIdeasPage(); loadIdeas();
+    return;
+  }
+  if (act === 'became') { location.hash = '#/desk/project/' + encodeURIComponent(a.dataset.idProject); return; }
+  if (act === 'brain-clear') { post('/api/ideas/brainstorm/clear', {}).catch(() => {}).then(loadIdeasPage); return; }
+  if (act === 'brainstorm') {
+    const seed = ($('#id-seed') || {}).value || '';
+    if (!seed.trim()) { say.nudge(S('ideas.seedFirst')); return; }
+    try { await post('/api/ideas/brainstorm', { seed: seed.trim() }); ui.wantBrainstorm = true; ui.idForm = null; say(S('pg.thinking')); } catch (e) { say.error(e.message); }
+    loadIdeasPage();
+    return;
+  }
+  if (act === 'add') {
+    const name = (($('#id-name') || {}).value || '').trim();
+    if (!name) { say.nudge(S('ideas.nameFirst')); return; }
+    try {
+      await post('/api/ideas/add', { name, pitch: ($('#id-pitch') || {}).value || '', project: ($('#id-proj') || {}).value || undefined });
+      ui.idForm = null; say(S('ideas.added', { name }));
+    } catch (e) { say.error(e.message); }
+    loadIdeasPage(); loadIdeas();
+  }
+}
+// Talk, its box holding these words for the person to finish and send (Talk it through).
+function talkWithWords(words) {
+  dk.drafts.talk = words;
+  setView('desk/talk');
+  setTimeout(() => {
+    const s = dk.talk;
+    if (s) { s.tab = 'talk'; s.hit = null; s.more = null; s.fresh = true; }
+    render();
+    const input = $('#tk-in');
+    if (input) { input.value = words; input.focus(); input.setSelectionRange(words.length, words.length); }
+  }, 60);
+}
+document.addEventListener('click', (e) => {
+  if (ui.view !== 'ideas') return;
+  const a = e.target.closest('[data-id-act]');
+  if (a && !a.disabled && a.tagName !== 'SELECT') { e.preventDefault(); idAct(a); return; }
+  const card = e.target.closest('[data-id-open]');
+  if (card && !e.target.closest('button, select, input, a')) { ui.selIdea = card.dataset.idOpen; store.set('selIdea', ui.selIdea); if (!ui.ideas) loadIdeas(); render(); window.scrollTo(0, 0); }
+});
+document.addEventListener('change', (e) => { if (ui.view === 'ideas' && e.target.matches && e.target.matches('[data-id-pick]')) idAct({ dataset: { idAct: 'pick', idPick: e.target.dataset.idPick }, value: e.target.value }); });
+document.addEventListener('input', (e) => { if (e.target.id === 'id-search') { ui.idQ = e.target.value; render(); } });
+document.addEventListener('keydown', (e) => {
+  if (ui.view !== 'ideas' || e.key !== 'Enter') return;
+  if (e.target.id === 'id-seed') { e.preventDefault(); idAct({ dataset: { idAct: 'brainstorm' } }); }
+  if (e.target.id === 'id-name' || e.target.id === 'id-pitch') { e.preventDefault(); idAct({ dataset: { idAct: 'add' } }); }
+  const card = e.target.closest && e.target.closest('[data-id-open]');
+  if (card && e.target === card) { ui.selIdea = card.dataset.idOpen; render(); }
+});
+// A picture pasted with an idea open goes on it (IDEA-005).
+document.addEventListener('paste', (e) => {
+  if (ui.view !== 'ideas' || !ui.selIdea) return;
+  const imgs = imageFiles(e.clipboardData);
+  if (!imgs.length || e.target.id === 'idea-msg') return;
+  e.preventDefault();
+  attachPicture(ui.selIdea, imgs[0]);
+});
 
 function secs(iso) {
   const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
@@ -9056,7 +9244,7 @@ function connect() {
     // Open the first of 3 new directions when they land.
     const lb = ui.ideas.lastBrainstorm;
     if (ui.wantBrainstorm && lb && (!prev || !prev.lastBrainstorm || prev.lastBrainstorm.at !== lb.at)) { ui.wantBrainstorm = false; ui.selIdea = lb.ids[0]; nt.mine('3 directions in Spark', null); }
-    if (ui.view === 'ideas') render();
+    if (ui.view === 'ideas') { loadIdeasPage(); render(); }
   });
   // An agent saved the person's words in the decision ledger
   // (docs/DECISIONS.md): said at once, with Undo while its minute lasts.

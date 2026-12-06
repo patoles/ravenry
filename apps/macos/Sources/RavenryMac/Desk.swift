@@ -92,6 +92,10 @@ struct DeskHost {
     var setIdleOpen: (Bool) -> Void = { _ in }
     /// The Desk again in its main area (it framed what it opened): a press in its sidebar goes back to its own pages.
     var unframe: () -> Void = {}
+    /// An idea's own page (its thread, its rounds: IdeaPage.swift), in the Desk's main area.
+    var openIdea: (String) -> Void = { _ in }
+    /// Something done on the Desk's own page that can be taken back: its band at the page's head with Undo.
+    var undoable: (String, @escaping () -> Void) -> Void = { _, _ in }
 }
 
 /// A project's status on the Desk (DeskView.status).
@@ -728,7 +732,9 @@ final class DeskView: Box {
     /// others 75 to 93, its cards taken out of the window). `main` is the one shown.
     let column = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0))
     let pageColumn = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0))
-    private var onOwnPage: Bool { scope != nil || page == "pages" || page == "activity" }
+    private var onOwnPage: Bool { scope != nil || page == "pages" || page == "activity" || page.map { DeskView.nativePages.contains($0) } == true }
+    /// Ideas and Rules, drawn by the Desk (DeskIdeas.swift, DeskRules.swift): their pages and what is open on them.
+    let deskPages = DeskPagesState()
     var main: StackScroll { onOwnPage ? pageColumn : column }
     let traceBar = DeskPress(fill: "term-bg", ring: "sheet-ring", radius: 16)
     /// Trace for a worker on cards, opened in place of the folded bar (DeskTraceA.swift, the trace picture A), and the
@@ -1033,7 +1039,7 @@ final class DeskView: Box {
         } else { pageView?.isHidden = false; detail?.isHidden = false }
         // The list of pages and a project's page: the column to the bottom, no Trace under it (the project page has its
         // sessions as Trace).
-        if page == "pages" || page == "activity" || scope != nil { traceBar.isHidden = true; if traceA == nil { pageColumn.frame.size.height = max(10, H - p - y0) } }
+        if page == "pages" || page == "activity" || page.map({ DeskView.nativePages.contains($0) }) == true || scope != nil { traceBar.isHidden = true; if traceA == nil { pageColumn.frame.size.height = max(10, H - p - y0) } }
         if scope != nil {
             let n = main.frame.width < 780
             if ppNarrow != nil, n != ppNarrow { DispatchQueue.main.async { [weak self] in guard let self else { return }; self.signature = ""; self.update(self.current) } }
@@ -1163,8 +1169,9 @@ final class DeskView: Box {
         scope = nil
         selected = nil; selectedCall = nil; selectedSession = nil; selectedProof = nil
         page = key
-        // The Desk's own views (Activity) and Pages are drawn by the Desk; only a page file mounts its page view.
-        if key != "pages", !DeskView.deskViews.contains(key), let v = host?.filePage(key) {
+        // The Desk's own views (Activity), Ideas, Rules and Pages are drawn by the Desk; only a page file mounts its page view.
+        if key == "ideas" { fetchIdeas(force: true) }
+        if key != "pages", !DeskView.deskViews.contains(key), !DeskView.nativePages.contains(key), let v = host?.filePage(key) {
             pageView = v
             v.isHidden = false
             v.translatesAutoresizingMaskIntoConstraints = true
@@ -1722,7 +1729,8 @@ final class DeskView: Box {
         if let pid = scope { fetchProject() ; main.set(projectPage(st, pid), layout: false) } else if talkShown || (page != nil && pageView != nil) {
             step("main")
         } else {
-            let v = page == "pages" ? pagesList(st) : page == "activity" ? activityPage(st) : mainAll(st, ws, calls, ds)
+            if page == "ideas" { fetchIdeas() }
+            let v = page == "pages" ? pagesList(st) : page == "activity" ? activityPage(st) : page == "ideas" ? ideasPage(st) : mainAll(st, ws, calls, ds)
             step("main")
             main.set(v, spacing: mainGaps, layout: false)
         }

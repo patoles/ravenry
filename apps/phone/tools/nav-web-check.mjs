@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { lanAddress, phoneProxy, freePort } from '../../../hub/tools/as-phone.mjs';
 import { startWorkerBoard, until } from '../../../hub/tools/worker-fixture.mjs';
 import { seenBoardCalls } from '../../../hub/tools/seen-fixture.mjs';
+import { talkStandIn, TALK_SAYS, TALK_SCRIPT } from '../../macos/scripts/talk-fixture.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -42,7 +43,10 @@ const T = fs.mkdtempSync(path.join(REPO, 'hub', '.tmp', 'nav-web-'));
 const standin = await freePort();
 let B = null, browser = null;
 try {
-  B = await startWorkerBoard({ T, bin: BIN, phoneStandin: standin, env: { FAKE_STREAM_SLOW_MS: '90000' } });
+  // Talk's lead (the Mac's scripted stand-in), its piece of work marked in chord-lab, for Ideas' From Talk.
+  const TK = talkStandIn(T);
+  fs.writeFileSync(path.join(TK.dir, 'script.json'), JSON.stringify(TALK_SCRIPT.map((x) => ({ ...x, marks: x.marks.map((m) => (m.project ? { ...m, project: 'chord-lab' } : m)) }))));
+  B = await startWorkerBoard({ T, bin: BIN, phoneStandin: standin, env: { FAKE_STREAM_SLOW_MS: '90000', ...TK.env } });
   const PH = `http://${LAN}:${B.port}`;
   const KEY = JSON.parse(fs.readFileSync(path.join(B.mc, 'phone.json'), 'utf8')).key;
   // chord-lab's plan files, for Objectives: a long title that wraps at 360, never cut.
@@ -134,6 +138,72 @@ try {
   const kb = await p.evaluate(() => { const a = document.activeElement; if (!a || a === document.body) return 'body'; const s = getComputedStyle(a); return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 ? 'ring' : `none on ${a.tagName}.${a.className}`; });
   check('keyboard_focus_ring_kept', kb === 'ring', kb);
   await p.screenshot({ path: path.join(OUT, 'nav-project-after-chat-412.png') });
+  // Ideas (docs/NAVIGATION.md step 4, A-ideas-phone.png): the bottom bar's spot; From Talk (what Talk found, each with
+  // its reply), Your ideas (the Idea, Talk, Work strip; Talk it through, Make it work), Became work; a card opens the idea.
+  const post = async (pth, body) => { const r = await B.post(pth, body); return { status: r.status, j: r.body || {} }; };
+  const talkNow = async () => ((await (await fetch(`${B.base}/api/talk`)).json()).talk) || {};
+  for (const [i, kind] of [[1, 'work'], [2, 'open']]) {
+    await until(async () => ((await talkNow()).talk || {}).replying ? null : true, 30000);
+    if (!((await talkNow()).items || []).some((x) => x.kind === kind)) await post('/api/talk/say', { text: TALK_SAYS[i] });
+    await until(async () => (((await talkNow()).items || []).some((x) => x.kind === kind) ? true : null), 30000);
+  }
+  const items = (await talkNow()).items || [];
+  const work = items.find((x) => x.kind === 'work'), open = items.find((x) => x.kind === 'open');
+  check('ideas_talk_found_work_and_open', !!work && !!open, JSON.stringify(items.map((x) => x.kind)));
+  const a1 = await post('/api/ideas/add', { name: 'Chord names over the neck', pitch: 'Each chord named as it is strummed.', project: 'chord-lab' });
+  const a2 = await post('/api/ideas/add', { name: 'A practice streak', pitch: '' });
+  const ideaA = a1.j.id, ideaB = a2.j.id;
+  await p.tap('#bnav [data-pnav="ideas"]');
+  const iv = await until(() => p.evaluate(() => (document.querySelectorAll('.id-view .id-talk').length >= 2 && document.querySelectorAll('.id-view .id-idea').length >= 2 ? location.hash : null)), 15000);
+  const ib = await bar();
+  check('ideas_spot_opens_ideas', iv === '#/ideas' && ib.lit === 'ideas' && ib.top.includes(T_('ideas.title')), JSON.stringify({ iv, ib }));
+  const badge = await p.evaluate(() => (document.querySelector('#bnav [data-pnav="ideas"] .pn-badge') || {}).textContent || '');
+  check('ideas_badge_from_talk', badge === '2', badge);
+  const shape = await p.evaluate(() => ({ tags: [...document.querySelectorAll('.id-talk .id-tag')].map((e) => e.textContent), from: [...document.querySelectorAll('.id-talk .id-from')].map((e) => e.textContent), strip: [...document.querySelectorAll('.id-idea .id-strip')].length, heads: [...document.querySelectorAll('.id-h')].map((e) => e.textContent) }));
+  check('ideas_from_talk_and_your_ideas', shape.tags.includes(T_('ideas.newWork')) && shape.tags.includes(T_('ideas.stillOpen')) && shape.from.every((x) => x.startsWith('From Talk: ')) && shape.strip >= 2
+    && shape.heads.some((h) => h.startsWith(T_('ideas.fromTalk'))) && shape.heads.some((h) => h.startsWith(T_('ideas.yourIdeas'))), JSON.stringify(shape));
+  check('ideas_nothing_sideways_412', await W());
+  await p.screenshot({ path: path.join(OUT, 'nav-ideas-412.png'), fullPage: true });
+  // The reply link: Talk, at that reply.
+  await p.tap(`.id-talk[data-id-item="${work.id}"] .id-from`);
+  check('ideas_reply_opens_talk', !!(await until(() => p.evaluate(() => (location.hash === '#/desk/talk' && !document.querySelector('#dk-tk').hidden ? true : null)), 6000)));
+  await p.tap('#bnav [data-pnav="ideas"]');
+  await until(() => p.evaluate(() => (document.querySelector('.id-view .id-idea') ? true : null)), 6000);
+  // Talk it through, an idea: Talk's box holds its words; the idea counted as talked through.
+  await p.tap(`.id-idea[data-id-open="${ideaA}"] [data-id-act="talk-idea"]`);
+  const box = await until(() => p.evaluate(() => { const i = document.querySelector('#tk-in'); return i && !document.querySelector('#dk-tk').hidden && i.value.includes('Chord names over the neck') ? i.value : null; }), 6000);
+  const ideasNow = async () => (await (await fetch(`${B.base}/api/ideas`)).json()).ideas || [];
+  check('ideas_talk_through_idea', !!box && (await until(async () => ((await ideasNow()).find((x) => x.id === ideaA) || {}).talks >= 1, 5000)), box);
+  await p.evaluate(() => { const i = document.querySelector('#tk-in'); if (i) i.value = ''; });
+  await p.tap('#bnav [data-pnav="ideas"]');
+  await until(() => p.evaluate(() => (document.querySelector('.id-view .id-talk') ? true : null)), 6000);
+  // Park, the open question: gone from From Talk, kept in Talk's record.
+  await p.tap(`.id-talk[data-id-item="${open.id}"] [data-id-act="park"]`);
+  check('ideas_park', !!(await until(async () => ((await talkNow()).items || []).some((x) => x.id === open.id && x.parked) && (await p.evaluate((id) => !document.querySelector(`.id-talk[data-id-item="${id}"]`), open.id)), 8000)));
+  // A card opens the idea's own view (its thread, its mockups, its stage), Back to Ideas.
+  await p.tap(`.id-idea[data-id-open="${ideaB}"] .id-ttl`);
+  const one = await until(() => p.evaluate(() => { const n = document.querySelector('#i-panel #i-name'); return n && n.value ? { name: n.value, back: !!document.querySelector('#pbar [data-act="pn-back"]'), hash: location.hash } : null; }), 6000);
+  check('ideas_card_opens_the_idea', !!one && one.name === 'A practice streak' && one.back, JSON.stringify(one));
+  await p.screenshot({ path: path.join(OUT, 'nav-idea-412.png') });
+  await p.tap('#pbar [data-act="pn-back"]');
+  check('ideas_back_from_the_idea', !!(await until(() => p.evaluate(() => (document.querySelector('.id-view .id-idea') && !document.querySelector('#i-panel') ? true : null)), 6000)));
+  // Make it work, an idea in chord-lab: a piece of work there; Became work.
+  await p.tap(`.id-idea[data-id-open="${ideaA}"] [data-id-act="make-idea"]`);
+  const bw = await until(() => p.evaluate(() => [...document.querySelectorAll('.id-bw')].map((e) => e.getAttribute('aria-label')).find((x) => /Chord names over the neck/.test(x)) || null), 20000);
+  check('ideas_make_it_work_became_work', !!bw && !!((await ideasNow()).find((x) => x.id === ideaA) || {}).became, bw);
+  // New idea from the bar's +: added, in Your ideas.
+  await p.tap('#pbar [data-id-act="new"]');
+  await until(() => p.evaluate(() => (document.querySelector('#id-name') ? true : null)), 4000);
+  await p.fill('#id-name', 'Left-handed mode');
+  await p.tap('[data-id-act="add"]');
+  check('ideas_new_idea', !!(await until(() => p.evaluate(() => ([...document.querySelectorAll('.id-idea .id-ttl')].some((e) => e.textContent === 'Left-handed mode') ? true : null)), 8000)));
+  await p.screenshot({ path: path.join(OUT, 'nav-ideas-after-412.png'), fullPage: true });
+  await p.tap('#bnav [data-pnav="desk"]');
+  await until(async () => { const b = await bar(); return b.hash === '#/desk' ? b : null; }, 5000);
+  // Back on chord-lab's page, as the 360 part below starts from it.
+  await until(() => p.evaluate(() => (document.querySelector('#dk .dk-pj[data-dk-key="chord-lab"]') ? true : null)), 8000);
+  await p.tap('#dk .dk-pj[data-dk-key="chord-lab"]');
+  await until(() => p.evaluate(() => (document.querySelector('#dk .pp[data-pp="chord-lab"]') ? true : null)), 8000);
   // 360: the Desk and More, nothing sideways.
   await p.setViewportSize({ width: 360, height: 800 });
   await p.tap('#pbar [data-act="pn-back"]');

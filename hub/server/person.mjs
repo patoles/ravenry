@@ -161,6 +161,8 @@ export const ROUTES = [
   { m: 'POST', p: '/api/handoff/start', c: P, what: 'start a hand-off', why: 'It ends a session\'s turn and starts the fresh session now.' },
   { m: 'POST', p: '/api/open', c: P, what: 'bring a tab forward', why: 'Ambiguous, so the safer class: it moves windows on the person\'s screen.' },
   // Rules
+  { m: 'POST', p: '/api/rules/add', c: P, what: 'add a rule', why: 'A rule written into CLAUDE.md changes what every session is told.' },
+  { m: 'POST', p: '/api/rules/edit', c: P, what: 'edit a rule', why: 'Rewriting a rule in CLAUDE.md or AGENTS.md changes what every session is told.' },
   { m: 'POST', p: /^\/api\/rules\/[\w.-]+$/, eg: '/api/rules/x', doc: '/api/rules/<id>', c: P, what: 'decide on a suggested rule', why: 'Saving a rule into CLAUDE.md or AGENTS.md changes what every session is told.' },
   { m: 'POST', p: /^\/api\/repeats\/[\w.-]+$/, eg: '/api/repeats/x', doc: '/api/repeats/<id>', c: P, what: 'decide on a suggested rule', why: 'Saving a repeated instruction as a rule changes CLAUDE.md or AGENTS.md.' },
   // Projects
@@ -217,6 +219,9 @@ export const ROUTES = [
   { m: 'POST', p: /^\/api\/ideas\/[\w-]+\/ref$/, eg: '/api/ideas/x/ref', doc: '/api/ideas/<id>/ref', c: O, why: 'Adds a reference picture to an idea; nothing is replaced.' },
   { m: 'POST', p: /^\/api\/ideas\/[\w-]+\/image$/, eg: '/api/ideas/x/image', doc: '/api/ideas/<id>/image', c: P, what: 'change an idea\'s picture', why: 'Ambiguous, so the safer class: it replaces the idea\'s picture.' },
   { m: 'POST', p: /^\/api\/ideas\/[\w-]+\/update$/, eg: '/api/ideas/x/update', doc: '/api/ideas/<id>/update', c: P, what: 'change an idea', why: 'Ambiguous, so the safer class: it rewrites what the person wrote. Adding one stays open.' },
+  { m: 'POST', p: /^\/api\/ideas\/[\w-]+\/talk$/, eg: '/api/ideas/x/talk', doc: '/api/ideas/<id>/talk', c: P, what: 'take an idea into Talk', why: 'Ambiguous, so the safer class: it marks the idea as talked through.' },
+  { m: 'POST', p: /^\/api\/ideas\/[\w-]+\/work$/, eg: '/api/ideas/x/work', doc: '/api/ideas/<id>/work', c: P, what: 'make an idea a piece of work', why: 'It writes a plan into the project\'s brief and starts a session on it.' },
+  { m: 'POST', p: /^\/api\/ideas\/[\w-]+\/restore$/, eg: '/api/ideas/x/restore', doc: '/api/ideas/<id>/restore', c: P, what: 'bring an idea back', why: 'Undoing an archive is the person\'s call, as the archive was.' },
   { m: 'POST', p: /^\/api\/ideas\/[\w-]+\/kill$/, eg: '/api/ideas/x/kill', doc: '/api/ideas/<id>/kill', c: P, what: 'drop an idea', why: 'Dropping an idea is the person\'s call.' },
   { m: 'POST', p: /^\/api\/ideas\/[\w-]+\/say$/, eg: '/api/ideas/x/say', doc: '/api/ideas/<id>/say', c: P, what: 'talk to an idea', why: 'Ambiguous, so the safer class: it runs a model on the person\'s account.' },
   { m: 'POST', p: '/api/ideas/brainstorm', c: P, what: 'start a brainstorm', why: 'Ambiguous, so the safer class: it runs a model on the person\'s account.' },

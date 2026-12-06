@@ -611,6 +611,17 @@ final class DeskTalkPage: Box {
         return v
     }
 
+    /// The reply an item came from, brought into sight (Ideas' "From Talk: <model>'s reply at <time>"); a reply no longer
+    /// in the thread (its talk ended) leaves Talk as it is.
+    func reveal(reply id: String) {
+        guard let v = rows["reply:\(id)"], let doc = thread.documentView, v.isDescendant(of: doc) else { log.append("reveal \(id): not in the thread"); return }
+        let r = v.convert(v.bounds, to: doc)
+        let y = doc.isFlipped ? r.minY - 16 : r.maxY - thread.contentView.bounds.height + 16
+        thread.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(y, doc.frame.height - thread.contentView.bounds.height))))
+        thread.reflectScrolledClipView(thread.contentView)
+        log.append("reveal \(id)")
+    }
+
     func keepTalking(_ text: String) {
         log.append("keep talking")
         field.stringValue = text

@@ -428,8 +428,12 @@ export function end() {
   return view();
 }
 
-/** The person's word on an item: edit, strike, keep (bring it back), save (a Decided one into the decisions ledger). */
-export async function item({ id, action, text } = {}) {
+/**
+ * The person's word on an item: edit, strike, keep (bring it back), save (a Decided one into the decisions ledger),
+ * start (a Work one), park and unpark (Ideas' From Talk: off the page, kept in the talk), work (an Open one made into
+ * a piece of work in `project` and started, as Ideas' Make it work).
+ */
+export async function item({ id, action, text, project } = {}) {
   const d = load();
   const it = d.items.find((i) => i.id === id);
   if (!it) throw fail(404, 'No such item.');
@@ -441,6 +445,22 @@ export async function item({ id, action, text } = {}) {
     it.struck = { at: iso() };
   } else if (action === 'keep') {
     it.struck = null;
+  } else if (action === 'park') {
+    it.parked = { at: iso() };
+  } else if (action === 'unpark') {
+    it.parked = null;
+  } else if (action === 'work') {
+    // Make it work (Ideas, docs/NAVIGATION.md step 4): an open question becomes a piece of work with no done-when, started.
+    if (it.kind !== 'open') throw fail(400, 'Only an open question becomes a piece of work this way; a piece of work starts.');
+    if (it.struck) throw fail(409, 'It is struck: bring it back first.');
+    if (it.work) throw fail(409, 'It is a piece of work already.');
+    if (!deps.createWork || !deps.startWork) throw fail(500, 'Pieces of work cannot be made here.');
+    const wk = await deps.createWork({ project: project || it.project, title: null, text: it.text, model: (it.from && it.from.model) || null });
+    it.work = wk;
+    it.project = wk.project;
+    save();
+    const r = await deps.startWork(wk);
+    it.work.started = { at: iso(), via: r.via || null, surfaceId: r.surfaceId || null, ...(r.worktree ? { worktree: { branch: r.worktree.branch, folder: r.worktree.folder } } : {}) };
   } else if (action === 'start') {
     // Start it: the piece of work a talk made starts as New work starts one (server/index.mjs talkStartWork).
     if (it.kind !== 'work' || !it.work) throw fail(400, 'Only a piece of work starts.');
@@ -456,7 +476,7 @@ export async function item({ id, action, text } = {}) {
     if (!deps.saveDecision) throw fail(500, 'The decisions ledger is not reachable.');
     const r = await deps.saveDecision({ text: it.text, projectId: it.project || null });
     it.saved = { decision: r.id, at: iso() };
-  } else throw fail(400, 'Edit, strike, keep, save or start.');
+  } else throw fail(400, 'Edit, strike, keep, save, start, park, unpark or work.');
   save();
   changed(true);
   return { item: itemView(it), talk: view() };
@@ -501,7 +521,7 @@ export async function note({ kind, text, project = null, title = null } = {}) {
 // ------------------------------------------------------------ views
 
 function itemView(i) {
-  return { id: i.id, kind: i.kind, text: i.text, talk: i.talk, at: i.at, from: i.from ? { model: i.from.model, family: i.from.family || 'other', at: i.from.at, reply: i.from.reply } : null, struck: !!i.struck, edited: !!i.edited, saved: i.saved ? { decision: i.saved.decision, at: i.saved.at } : null, project: i.project || null, work: i.work || null };
+  return { id: i.id, kind: i.kind, text: i.text, talk: i.talk, at: i.at, from: i.from ? { model: i.from.model, family: i.from.family || 'other', at: i.from.at, reply: i.from.reply } : null, struck: !!i.struck, edited: !!i.edited, saved: i.saved ? { decision: i.saved.decision, at: i.saved.at } : null, project: i.project || null, work: i.work || null, parked: !!i.parked };
 }
 
 function msgView(m) {

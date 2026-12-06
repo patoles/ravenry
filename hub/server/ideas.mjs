@@ -146,8 +146,10 @@ export function view() {
       id: x.id, name: x.name, stage: x.stage, pitch: x.pitch || '', status: x.status || '',
       img: x.img ? `/api/ideas/img/${encodeURIComponent(x.img)}` : null, alt: x.alt || x.name,
       thread: (x.thread || []).map((m) => (m.mockupRound ? { who: 'board', text: roundLine(x, m.mockupRound), at: m.at, error: false, images: [], mockupRound: m.mockupRound } : { who: m.who, text: m.text, at: m.at, error: !!m.error, images: (m.images || []).map((f) => `/api/ideas/img/${encodeURIComponent(f)}`) })),
-      pending: x.pending || null, updated: x.updated,
+      pending: x.pending || null, updated: x.updated, created: x.created || null,
       mockups: mockupsView(x),
+      // Tied to Talk (docs/NAVIGATION.md step 4): its project, how often it was taken into Talk, the piece of work it became.
+      project: x.project || null, talks: (x.talkedAt || []).length, became: x.became || null,
     })),
     archived: d.ideas.filter((x) => x.archived).length,
     brainstorm: d.brainstorm || null,
@@ -160,10 +162,10 @@ export function count() {
   return load().ideas.filter((x) => !x.archived).length;
 }
 
-export function add({ name, pitch, stage }) {
+export function add({ name, pitch, stage, project }) {
   const n = noDash(name).replace(/\s+/g, ' ').trim();
   if (!n) { const e = new Error('Name the idea first.'); e.status = 400; throw e; }
-  const it = { id: newId(), name: n.slice(0, 80), stage: STAGES[stage] ? stage : 'spark', pitch: noDash(pitch).trim(), status: `Added ${day(new Date())}.`, img: null, alt: null, thread: [], created: now(), updated: now() };
+  const it = { id: newId(), name: n.slice(0, 80), stage: STAGES[stage] ? stage : 'spark', pitch: noDash(pitch).trim(), status: `Added ${day(new Date())}.`, img: null, alt: null, thread: [], created: now(), updated: now(), ...(project ? { project: String(project) } : {}) };
   load().ideas.unshift(it);
   save(); changed();
   return it;
@@ -174,6 +176,7 @@ export function update(id, patch) {
   if (patch.name != null) { const n = noDash(patch.name).replace(/\s+/g, ' ').trim(); if (n) it.name = n.slice(0, 80); }
   if (patch.pitch != null) it.pitch = noDash(patch.pitch).trim();
   if (patch.status != null) it.status = noDash(patch.status).trim();
+  if (patch.project !== undefined) { if (patch.project) it.project = String(patch.project); else delete it.project; }
   if (patch.stage != null) {
     if (!STAGES[patch.stage]) { const e = new Error('Unknown stage.'); e.status = 400; throw e; }
     if (patch.stage !== it.stage) {
@@ -198,6 +201,35 @@ export function kill(id, reason = 'killed') {
   it.archivedAt = now();
   it.archivedWhy = reason;
   delete it.pending;
+  save(); changed();
+  return it;
+}
+
+// Talk it through (docs/NAVIGATION.md step 4): the idea was taken into Talk once more.
+export function talked(id) {
+  const it = find(id);
+  it.talkedAt = [...(it.talkedAt || []), now()].slice(-50);
+  it.updated = now();
+  save(); changed();
+  return { name: it.name, pitch: it.pitch || '', talks: it.talkedAt.length };
+}
+
+// Make it work: the piece of work the idea became ({ work, project, at }); it leaves Your ideas for Became work.
+export function became(id, rec) {
+  const it = find(id);
+  it.became = { work: rec.work, project: rec.project, at: (it.became && it.became.work === rec.work && it.became.at) || now(), ...(rec.started ? { started: true } : {}) };
+  if (rec.project) it.project = rec.project;
+  it.updated = now();
+  save(); changed();
+  return it;
+}
+
+// Undo of an archive (Ideas' Archive on the Desk): the idea back where it was.
+export function restore(id) {
+  const it = load().ideas.find((x) => x.id === id && x.archived);
+  if (!it) { const e = new Error('No such idea in the archive.'); e.status = 404; throw e; }
+  delete it.archived; delete it.archivedAt; delete it.archivedWhy;
+  it.updated = now();
   save(); changed();
   return it;
 }

@@ -95,7 +95,8 @@ extension DeskView {
         let lead = (st.raw["talk"] as? [String: Any])?["lead"] as? [String: Any]
         let pinned = [("ideas", "nav-ideas"), ("rules", "nav-rules"), ("ship", "nav-ship")].map { key, icon in (key, icon, st.pages.first { $0.key == key }) }
         let added = DeskView.addedPages(st).count
-        let pagesSig = DeskView.sigOf([n, lead?["name"] as? String ?? "", lead?["family"] as? String ?? "", added, sideKey,
+        let fromTalk = DeskView.fromTalkCount(st)
+        let pagesSig = DeskView.sigOf([n, lead?["name"] as? String ?? "", lead?["family"] as? String ?? "", added, sideKey, fromTalk,
                                        pinned.map { [$0.0, $0.2?.label ?? "", $0.2.flatMap { DeskView.countWords($0) } ?? ""] }] as [Any])
         let pagesView = part("side:pages", pagesSig) { () -> NSView in
             var pages: [NSView] = []
@@ -110,10 +111,18 @@ extension DeskView {
             talk.toolTip = t("talk.rowTip")
             talk.onPress = { [weak self] in self?.showTalk() }
             pages.append(talk)
-            // Ideas, Rules, Ship: their pages' own counts ("1 new", "3 to push").
+            // Ideas, Rules, Ship: their pages' own counts ("1 new", "3 to push"); Ideas what Talk found that waits there
+            // ("2 from Talk", in Talk's purple), else its ideas' count.
             for (key, icon, row) in pinned {
-                let words = row.flatMap { DeskView.countWords($0) }
-                let r = sideRow("page:\(key)", row?.label ?? t("nav.\(key)"), icon: icon, count: [words.map { count($0) }], a11y: [row?.label ?? t("nav.\(key)"), words].compactMap { $0 }.joined(separator: ", "))
+                var words = row.flatMap { DeskView.countWords($0) }
+                var countView = words.map { count($0) }
+                if key == "ideas", fromTalk > 0 {
+                    words = t("nav.fromTalk", ["n": "\(fromTalk)"])
+                    let c = count(words!, bold: true)
+                    c.textColor = TalkColor.fable
+                    countView = c
+                }
+                let r = sideRow("page:\(key)", row?.label ?? t("nav.\(key)"), icon: icon, count: [countView], a11y: [row?.label ?? t("nav.\(key)"), words].compactMap { $0 }.joined(separator: ", "))
                 r.onPress = { [weak self] in self?.showPage(key) }
                 pages.append(r)
             }
