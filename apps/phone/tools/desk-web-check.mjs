@@ -1108,7 +1108,7 @@ try {
     const cleared = await look();
     await pf.fill(tsel, 'one\ntwo\nthree');
     const lines = await look();
-    check('reply_box_cleared_and_one_line_only', !cleared.has && cleared.h === 36 && cleared.value === '' && lines.value === 'one two three' && lines.h === 36, JSON.stringify({ cleared, lines }));
+    check('reply_box_cleared_and_keeps_lines', !cleared.has && cleared.h === 36 && cleared.value === '' && lines.value === 'one\ntwo\nthree' && lines.h === 80, JSON.stringify({ cleared, lines }));
     // Typing through board refreshes.
     await pf.fill(tsel, '');
     await pf.tap(tsel);
