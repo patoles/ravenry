@@ -297,7 +297,8 @@ try {
   const pctx = await browser.newContext({ proxy: phoneProxy(STANDIN), viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
   const ph = await pctx.newPage();
   await ph.goto(want);
-  await ph.waitForSelector('#pchips .pchip', { timeout: 10000 });
+  // A phone opens on the Desk, its home (docs/NAVIGATION.md).
+  await ph.waitForSelector('#pbar [data-act="pn-new"]', { timeout: 10000 });
   check('the phone lands on / with the key gone from the address bar', ph.url() === `${PH}/`, ph.url().replace(KEY, '<key>'));
   // Said once, kept in the day's Activity (docs/NOTIFICATIONS.md: nothing floats).
   const SIGNED = 'Signed in. This phone stays signed in until you press New key on the Mac.';
@@ -308,7 +309,7 @@ try {
   if (SHOTS) await ph.screenshot({ path: path.join(SHOTS, 'phone-390-signed-in.png') });
   const ph2 = await pctx.newPage();
   await ph2.goto(`${PH}/`);
-  await ph2.waitForSelector('#pchips .pchip');
+  await ph2.waitForSelector('#pbar [data-act="pn-new"]');
   await ph2.waitForTimeout(400);
   check('the toast shows only once', await ph2.evaluate((w) => !(window.__notices || []).some((n) => n.text === w), SIGNED));
   await ph2.close();

@@ -98,6 +98,83 @@ Every old way into a retired page still lands somewhere that shows it:
 - `newplan:<project>` (New work's full plan) stays: it is New work's form,
   not a page.
 
+## Ways into a project on the phone
+
+The maintainer, 2026-12-06, after updating the phone app from 0.1.78 to
+0.1.132 on Android: it reopened on the old project view (Projects with its
+chips, notes-app's strip with Context, Hand off now, Show on Mac, Working
+now, New session and its assistant picker, the Live screen with Move to
+Ravenry). 0.1.78 had left the board on its old route and the update brought
+it back. The rule: no route on the phone shows the old project view. At
+phone width (700 px or less, `phoneNav` in hub/public/app.js) it is never
+drawn: a project always opens its page on the Desk
+(`#/desk/project/<id>`, the picture A-project-phone.png), and Projects
+(`#/projects`) is All N, the list of projects (their chips, the idle ones
+behind the idle chip's sheet), none of them marked as chosen. The wide
+board in a browser keeps its old view for Open on: Projects.
+
+What 0.1.78's board wrote or was sent (its app.js, `git show
+c1902522:hub/public/app.js`), and where each lands now on the phone, cold
+(the app opened or reloaded on it) and while open:
+
+| Address | Who wrote it | Lands on |
+|---|---|---|
+| `#<project>` | `select()`, a new project, a session joining a project, Move or Continue landing, the openOn pick; the app's saved page keeps it | the project's page; with Projects stored as the last view (0.1.78's own state) too |
+| `#<project>/<session>` | an alert's link (hub/server/alerts.mjs `sessionUrl`, still sent) | the project's page, that session's chat over it once the board has it (by its Claude session id or its tab; not there in 30 s, the page alone) |
+| `#/projects/<project>` | none in 0.1.78; a typed or guessed address | the project's page |
+| `?p=<project>` | a link with the project as a query | the project's page |
+| `#/projects` | the Projects view of 0.1.78's bottom bar | All N |
+| no address, last view `projects` stored | 0.1.78's home was Projects | the Desk (the phone's home); a new phone with nothing stored, the Desk |
+| `#/plan/<project>`, `#/plans`, `#/objectives` | 0.1.78's plan and objectives pages | as Routes kept says |
+
+Every way in inside the app goes through the same place: `select(id)`
+(All N's chips and its idle sheet's rows, Search's projects, the keyboard's
+row moves, a `data-goto` link) and the other paths that set the old view's
+project (a session started from New session, `psLanded`; a project made
+from New project; a session added to a project; the plan's back path, which
+retired `plan` makes unreachable) open the project's page
+(`openProjectPage`). Back from a Live screen, a Trace, a proof or a chat
+opened over a project's page keeps the page's address.
+
+The old project view on the phone, each of its parts and where it is now:
+
+| The old view gave | Where it is now | Check |
+|---|---|---|
+| Context (the meter, the hand-off line) and Memory of the session shown | a session's sheet: its row's "..." on the project page, or the "..." in its Live screen's and its chat's bar (a session the page does not list, one just started, is reached there) | `nav-web-check` pp_session_sheet_has_the_old_views_controls |
+| Hand off now, Start fresh session, Retry, Copy command, and the hand-off's card | the same sheet (the hand-off for that session) | the same |
+| Show on Mac (Open in the session's terminal) | the same sheet | `sessions-web-check` show_on_mac |
+| Move to Ravenry for a session in another terminal (cmux), its wait, Keep it in Ravenry or in cmux when open in both | the same sheet (the band as the Live screen card had it) | `sessions-web-check` move_band_words, waiting_band, move_band_at_rest, also_open_band |
+| The Live screen (Tap to expand) | the row's Terminal, and Live screen in the sheet | `nav-web-check` route_hash_project; `phone-back-test` |
+| Working now, its reason line | the session's row: its dot, its verb and newest line | `project-web-check` |
+| New session (the project picked) with the assistant cards and model | New session on the project page, under its pills; started, its Live screen over the page | `nav-web-check` pp_new_session_opens_its_form, new_session_lands_on_project_page; `sessions-web-check` project_page_picks_its_project, live_screen_and_toast, back_from_live_to_its_project_page |
+| New sessions: the project's assistant switch and its model menu | the same place, the switch the width of the line | `nav-web-check` pp_new_session_and_assistant_switch |
+| New plan (the plan card), Open the draft | New work on the project page (the planning page, its draft kept) | by reading `ppToolsHtml` |
+| The plan's card, its steps, its gate | Moving's card; a gate is a call in Waiting on you | `project-web-check` |
+| Objectives | the page's Objectives | `project-web-check` |
+| The answer card (a question, a permission, a pick, quick answers) | Waiting on you, answered in place or in the session's chat | `desk-web-check` |
+| The composer: words to the session, attach | the session's chat box | `desk-chat-check` |
+| The composer's New session switch | New session (above) | as above |
+| Add as note, Notes | translate: Ideas (an idea names its project), Talk about it | by reading |
+| Sessions (choose which one the view shows) | Sessions as Trace, one row each with Chat, Terminal and "..." | `project-web-check` |
+| Hand-backs (the brief's hand-off entries) | the session's chat holds what it handed back; the brief whole on the page | `nav-web-check` pp_brief_opens_whole_in_place |
+| Write the brief (no brief yet) | the brief card says there is none, with Draft it in Talk (as on the Mac) | `nav-web-check` pp_talk_about_it_and_draft_the_brief |
+| Revive from the brief | an idle page's Talk about it (as on the Mac), and its Last conversation | the same |
+| Open the brief (it used to open this view) | the brief whole in its card, Show less folds it | `nav-web-check` pp_brief_opens_whole_in_place, pp_brief_folds_again |
+| Pictures and the gallery | Back to you cards and the session's chat: the pictures a reply names, a pick's pictures, the files sent and made | `desk-chat-check` attach_*, `chat-calls-web-check` pick_answered_* |
+| Last conversation (an idle project with no session): Continue this conversation, Move to Ravenry, New session here | the project page, under its pills; Continue or Move opens the session's Live screen over it | `sessions-web-check` last_conversation_card, continue_*, still_open_in_iterm2, move_last_* |
+| Not in a project: Add to a project, New project from this folder | that session's page, under its pills | by reading `ppToolsHtml` |
+| The breadcrumb, the folder and stage, Shared folder | retire on the phone: the head names the project; the folder opens in Finder on the Mac only | n/a |
+
+The Mac, updated from 0.1.78: 0.1.78 had no Open on, so its settings.json
+holds no `openOn`, and the window opens on the Desk; the first setting
+changed writes the file back with `openOn: desk` (every key is written with
+its value), the same. A Mac's last front session (`frontSession`) opens as
+its chat beside the Desk. So an upgrading tester's Open on is the Desk;
+only one who picks Open on: Projects gets the old window. Board.json holds
+the hub's port, not a page. Check: `sidetest --screen home`
+home_upgraded_from_0_1_78_opens_on_desk (a settings.json as 0.1.78 wrote
+it, read, changed, read again).
+
 ## Steps
 
 Each step is committed and checked before the next; the maintainer's daily flow (his
@@ -330,8 +407,8 @@ the counts, the sidebar, nothing leaving the Desk) is kept as it was.
 | The folder over the name opens in Finder (SESS-046) | keep: the project's files, not session plumbing | the folder under the name is a link | n/a | `--screen home` pp_folder_opens_finder |
 | An idle project's page | translate: what was accepted, its sessions and Talk about it, never empty | the done work, the sessions, New work and Talk about it | the same | `--screen home` pp_idle_page |
 | **The old session panel** (beside a session on the board) | | | | |
-| Hand off now, Close session (SESS-025, SESS-020) | keep: allocating the session behind a piece of work is still the person's call when it is stuck or done | the session panel's Working tab foot | the old project view | `--screen home` pp_panel_hand_off_close |
-| The latest picture and Gallery (PANEL-007) | keep as evidence: what the work shows, opened large | Back to you cards show the pictures a reply names; the panel's Working tab its latest picture | the old project view | `--screen home` home_back_card_picture |
+| Hand off now, Close session (SESS-025, SESS-020) | keep: allocating the session behind a piece of work is still the person's call when it is stuck or done | the session panel's Working tab foot | Hand off now in the session's sheet (its row's "...", Ways into a project on the phone) | `--screen home` pp_panel_hand_off_close; `nav-web-check` pp_session_sheet_has_the_old_views_controls |
+| The latest picture and Gallery (PANEL-007) | keep as evidence: what the work shows, opened large | Back to you cards show the pictures a reply names; the panel's Working tab its latest picture | Back to you cards and the session's chat | `--screen home` home_back_card_picture |
 | Files changed, Review and Merge (worktree) | translate: accepting a piece of work (Ready's Accept with its proofs and changes) | Ready on the Desk and the project page | Accept | `--screen desk` (Accept) |
 | Open the plan | translate: the piece of work is the plan (its card, its steps) | Moving's card and its panel | the same | `--screen home` pp_moving_card |
 | A plan's card, gate and New plan (PANEL-008) | translate: Moving with its steps; New work; the gate is a call on the page | the same | the same | `--screen home` pp_moving_card |
@@ -435,3 +512,8 @@ the phone's `nav-web-check` model_label_not_styled_as_a_control.
 - Step 6 done: Plans and Objectives retired (the section below); every
   way in listed in Routes kept and Routes from the Desk walked by the route
   check, Mac and phone.
+- Done after the update from 0.1.78 reopened the phone on the old project
+  view (Ways into a project on the phone): every address and way in opens
+  the project's page, All N is the list alone, the old view's controls
+  live on the page and a session's sheet; a Mac updated from 0.1.78 opens
+  on the Desk.

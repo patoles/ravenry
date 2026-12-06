@@ -57,6 +57,7 @@ if (!pid) {
 
 let gatePid = null;
 let sheetPid = null;
+let sesPid = null;
 try {
   const st = await (await fetch(base + '/api/state')).json();
   const ps = st.projects || [];
@@ -64,6 +65,8 @@ try {
   gatePid = g ? g.id : null;
   const sp = ps.find((x) => x.brief && !x.plan && x.planDraft) || ps.find((x) => x.brief && !x.plan);
   sheetPid = sp ? sp.id : null;
+  const sv = ps.find((x) => !x.unowned && (x.sessions || []).some((y) => y.live));
+  sesPid = sv ? sv.id : null;
 } catch { /* the views report their own errors */ }
 
 const click = (sel, wait) => async (page) => {
@@ -78,15 +81,21 @@ const gear = (wait) => async (page) => {
   if (wait) await page.waitForSelector(wait, { timeout: 15000 });
 };
 const VIEWS = [
-  { name: 'projects', q: `#${pid}`, wait: '#d-objs .card', also: ['#lv-card', '#d-timeline', '#d-sessions'] },
-  // The Live screen full screen, from the card's "Tap to expand".
-  { name: 'projects-live-full', q: `#${pid}`, wait: '#lv-lines > *', steps: [click('#lv-tap', '#lv-fs .fs-bar .lv-back')] },
+  // A project (#<project>, the address 0.1.78 wrote): its page on the Desk (docs/NAVIGATION.md, Ways into a project on
+  // the phone); All N, the projects' list.
+  { name: 'project-page', q: `#${pid}`, wait: '#dk .pp[data-pp]' },
+  { name: 'projects-all-n', q: '#/projects', wait: '#pchips .pchip' },
+  ...(sesPid ? [
+    // A session's Live screen from its row's Terminal, and its sheet (its row's "...").
+    { name: 'project-live-screen', q: `#${sesPid}`, wait: '#dk .pp-ses a.pp-term', steps: [click('#dk .pp-ses a.pp-term[href^="#/desk/live/"]', '#dk-ls-body')] },
+    { name: 'project-session-sheet', q: `#${sesPid}`, wait: '#dk .pp-ses [data-dk="pp-ses-more"]', steps: [click('#dk .pp-ses [data-dk="pp-ses-more"]', '.pp-ss .bs-done')] },
+  ] : []),
   // The phone's "N idle" chip opens the idle projects in a bottom sheet.
   // The phone's menu (A): Pages, More in the bottom bar (navigation step 3), Search.
   { name: 'pages', q: '#/pages', wait: '#pn-pages .pn-li' },
-  { name: 'more', q: `#${pid}`, wait: '#pchips .pchip', steps: [click('#bnav [data-pnav="more"]', '#pn-more .pn-li')] },
+  { name: 'more', q: '#/projects', wait: '#pchips .pchip', steps: [click('#bnav [data-pnav="more"]', '#pn-more .pn-li')] },
   { name: 'search', q: '#/search', wait: '#pn-res .pn-li' },
-  { name: 'projects-idle-sheet', q: `#${pid}`, wait: '#pchips [data-idle-open]', steps: [click('#pchips [data-idle-open]', '#idle-sheet .bsheet .row')] },
+  { name: 'projects-idle-sheet', q: '#/projects', wait: '#pchips [data-idle-open]', steps: [click('#pchips [data-idle-open]', '#idle-sheet .bsheet .row')] },
   { name: 'ideas', q: '?idea=none#/ideas', wait: '.id-view .id-card' },
   { name: 'idea-open', q: `?idea=${encodeURIComponent(ideaId)}#/ideas`, wait: '#i-name' },
   { name: 'idea-mockups', q: `?idea=${encodeURIComponent(mockIdeaId)}#/ideas`, wait: '#mk-card' },
@@ -100,15 +109,14 @@ const VIEWS = [
   // The Folder row on Existing, a long name typed, every known folder shown.
   { name: 'new-project-existing', q: '?modal=new#/projects', wait: '#modal-form', steps: [async (p) => { await p.fill('[name="name"]', 'A rather long project name to test the footer'); }, click('[data-fmode="existing"]', '.frow'), async (p) => { if (await p.$('[data-act="folders-more"]')) await click('[data-act="folders-more"]')(p); }] },
   // The Settings card from the gear (opening it writes nothing).
-  { name: 'settings-card', q: `#${pid}`, wait: '#pchips .pchip', steps: [gear('#hs-pop .hs-th')] },
+  { name: 'settings-card', q: '#/projects', wait: '#pchips .pchip', steps: [gear('#hs-pop .hs-th')] },
   // Phone alerts' setup sheet, one view per channel (docs/design/PhoneAlerts.dc.html, B).
   // Opening it writes only the ntfy topic, on a board that has none yet.
   ...[['telegram', 'Telegram'], ['webhook', 'Discord or Slack'], ['ntfy', 'ntfy']].map(([tab]) => ({
-    name: `alerts-sheet-${tab}`, q: `#${pid}`, wait: '#pchips .pchip',
+    name: `alerts-sheet-${tab}`, q: '#/projects', wait: '#pchips .pchip',
     steps: [gear('#pa-btns [data-pa="setup"]'), click('#pa-btns [data-pa="setup"]', '#pa-back .pa-step'), click(`[data-pa-tab="${tab}"]`, `[data-pa-tab="${tab}"].on`)],
   })),
   ...(gatePid ? [
-    { name: 'plan-card', q: `#${gatePid}`, wait: '#d-plan .pl-card', also: ['#d-ask'] },
     // A plan's address is its project's page now (docs/NAVIGATION.md step 6).
     { name: 'plan-project-page', q: `#/plan/${gatePid}`, wait: '#dk .pp[data-pp]' },
   ] : []),

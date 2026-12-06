@@ -156,6 +156,18 @@ const OPEN_AGAIN_MS = 60000;
 const hubNow = () => Date.now() - (ui.skew || 0);
 // Where this board runs, for the hub's openOn.device: the phone app's form, else a browser.
 const pickDevice = () => { const f = window.ravenryApp && window.ravenryApp.form; return typeof f === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(f) ? f : 'browser'; };
+// The phone (docs/NAVIGATION.md, "Ways into a project on the phone"): a project opens its page on the Desk, never the
+// old project view, whatever the way in (a link, a reload on an old address, a row, a search result, a notice, a
+// session just started); its Projects page (#/projects) is All N, the projects' list.
+const PHONE_NAV = window.matchMedia('(max-width: 700px)');
+const phoneNav = () => PHONE_NAV.matches;
+function openProjectPage(id, { pick = true } = {}) {
+  if (!id) return;
+  ui.sel = id;
+  ui.openPending = false;
+  if (pick) notePick(id);
+  setView(`desk/project/${encodeURIComponent(id)}`, { push: false });
+}
 // The person opened a project (or one of its sessions) here: kept, and told to the hub.
 function notePick(id, surfaceId = null) {
   if (!id) return;
@@ -187,6 +199,18 @@ function applyOpenOn() {
   const h = location.hash.slice(1);
   if (h && !h.startsWith('/') && h !== 'iphone' && h !== encodeURIComponent(t.pid)) history.replaceState(null, '', location.pathname + location.search);
   return true;
+}
+// A session asked for by an alert's #<project>/<session> on the phone: its chat over its project's page, once the
+// board has it (by its Claude session id or its tab); not there within 30 s, the page alone.
+function wantChatNow() {
+  const w = ui.wantChat;
+  if (!w || !ui.snap) return;
+  if (Date.now() - w.at > 30000) { ui.wantChat = null; return; }
+  const p = project(w.pid);
+  const x = p && p.sessions.find((s) => s.sessionId === w.key || s.surfaceId === w.key);
+  if (!x) return;
+  ui.wantChat = null;
+  if (ui.view === 'desk' && dk.project && dk.project.id === p.id && !dk.chat) openDeskChat(`s:${p.id}/${x.surfaceId}`);
 }
 // Back in front after a while: openOn again, if it moved on since this page last showed it.
 function openAgain() {
@@ -834,7 +858,7 @@ const CHEV_DOWN = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" s
 
 function pchipHtml(p, k) {
   const t = stOf(p, k);
-  const sel = ui.sel === p.id;
+  const sel = !phoneNav() && ui.sel === p.id;
   // Not in a project: a dashed chip with the folder glyph, in its state's place.
   if (p.unowned) return `<button class="pchip un ${sel ? 'on' : ''}" data-id="${escRaw(p.id)}" style="--c: ${t.c}; --t: var(--card)" ${sel ? 'aria-current="true"' : ''} aria-label="${esc(`${p.name}, not in a project, ${t.word.toLowerCase()}`)}">${k === 'idle' ? '' : stateIcon(t)}${UN_ICON}<span>${esc(p.name)}</span></button>`;
   // The idle tint is nearly clear; a selected idle project's chip sits on the
@@ -853,7 +877,7 @@ function renderProjectChips() {
   // The same note as the list's, a row of its own over the chips.
   let h = accessNote(ui.snap);
   for (const k of ['you', 'work', 'wait']) for (const p of g[k]) h += pchipHtml(p, k);
-  const selIdle = g.idle.find((p) => p.id === ui.sel);
+  const selIdle = !phoneNav() && g.idle.find((p) => p.id === ui.sel);
   if (selIdle) h += pchipHtml(selIdle, 'idle');
   if (g.idle.length) h += `<button class="pchip idle ${ui.idleOpen ? 'on' : ''}" data-idle-open aria-haspopup="dialog" aria-expanded="${ui.idleOpen ? 'true' : 'false'}" aria-label="${g.idle.length} idle projects"><span class="num">${g.idle.length}</span><span>idle</span>${CHEV_DOWN}</button>`;
   const a = document.activeElement;
@@ -1397,9 +1421,12 @@ async function unAdd(fromId, projectId) {
   try {
     const r = await post('/api/project/add-workspace', { from: fromId, projectId });
     say(`${p ? p.name : 'The session'} joined ${r.project}. Its sessions show there from now on.`);
-    ui.sel = r.projectId;
-    notePick(r.projectId);
-    history.replaceState(null, '', '#' + encodeURIComponent(r.projectId));
+    if (phoneNav()) openProjectPage(r.projectId);
+    else {
+      ui.sel = r.projectId;
+      notePick(r.projectId);
+      history.replaceState(null, '', '#' + encodeURIComponent(r.projectId));
+    }
   } catch (e) { say.error(e.message, 4500); }
   render();
 }
@@ -1415,13 +1442,13 @@ function unNewProject(p) {
 document.addEventListener('click', (e) => {
   const u = e.target.closest('[data-un], [data-un-add]');
   if (u && u.dataset.unAdd) { unAdd(ui.sel, u.dataset.unAdd); return; }
-  if (u && u.dataset.un === 'pick') { ui.unPick = ui.unPick === ui.sel ? null : ui.sel; renderSheet(); const first = $('.un-pop button'); if (first && ui.unPick) first.focus(); return; }
+  if (u && u.dataset.un === 'pick') { ui.unPick = ui.unPick === ui.sel ? null : ui.sel; render(); const first = $('.un-pop button'); if (first && ui.unPick) first.focus(); return; }
   if (u && u.dataset.un === 'new') { const p = project(ui.sel); if (p) unNewProject(p); return; }
-  if (ui.unPick && !e.target.closest('.un-pop')) { ui.unPick = null; if (ui.view === 'projects') renderSheet(); }
+  if (ui.unPick && !e.target.closest('.un-pop')) { ui.unPick = null; render(); }
 });
 // A hand-off row of Hand-backs from the keyboard, as a button.
 document.addEventListener('keydown', (e) => { const r = (e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('.ho-r'); if (r) { e.preventDefault(); r.click(); } });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.unPick) { ui.unPick = null; renderSheet(); const b = $('[data-un="pick"]'); if (b) b.focus(); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.unPick) { ui.unPick = null; render(); const b = $('[data-un="pick"]'); if (b) b.focus(); } });
 
 // ------------------------------------------------------------ live screen
 // docs/design/LiveScreen.dc.html, variant B, with a shorter default height
@@ -2496,6 +2523,16 @@ async function psStart() {
 // with the hub's words as a toast.
 function psLanded(pid, r, before = []) {
   const p = pid ? project(pid) : null;
+  // The phone: the project's page, and over it the session's Live screen as the old view opened it (Back: the page,
+  // where the session shows in Sessions); what it did said in the day's Activity.
+  if (p && phoneNav()) {
+    if (r.surfaceId) ui.selSession[p.id] = r.surfaceId;
+    followStart(p.id, r, before);
+    openProjectPage(p.id, { pick: false });
+    if (r.surfaceId) openDeskLive(`${p.id}/${r.surfaceId}`);
+    if (r.say) nt.mine(r.say, null);
+    return;
+  }
   if (p) {
     if (ui.view !== 'projects') setView('projects');
     if (ui.sel !== p.id) { ui.sel = p.id; history.replaceState(null, '', '#' + encodeURIComponent(p.id)); }
@@ -2511,7 +2548,7 @@ function psAfterRender() {
   const a = ui.psAfter;
   if (!a) return;
   // The person went on to something else: nothing is opened over it, nothing said there.
-  if (a.pid && (ui.sel !== a.pid || ui.view !== 'projects')) { ui.psAfter = null; return; }
+  if (a.pid && (ui.sel !== a.pid || ui.view !== 'projects' || phoneNav())) { ui.psAfter = null; return; }
   const p = a.pid ? project(a.pid) : null;
   const s = p && ui.sel === p.id ? view(p).s : null;
   const shown = !!(s && a.surfaceId && sameTab(s.surfaceId, a.surfaceId));
@@ -2532,7 +2569,7 @@ function psLastOf(p) {
     ui.psLast[p.id] = { ...(c || {}), loading: true, at: c ? c.at : 0 };
     fetch('/api/project/last?projectId=' + encodeURIComponent(p.id)).then((r) => r.json()).then((j) => {
       ui.psLast[p.id] = { at: Date.now(), loading: false, last: j.last || null, view: j.view || null };
-      if (ui.sel === p.id) render();
+      if (ui.sel === p.id || (dk.project && dk.project.id === p.id)) render();
     }).catch(() => { ui.psLast[p.id] = { at: Date.now(), loading: false, last: null, view: null }; });
   }
   return c && c.view ? c : null;
@@ -2631,7 +2668,10 @@ document.addEventListener('click', (e) => {
 
 // ------------------------------------------------------------ hand-off
 
-function handoffButton(s) {
+function handoffButton(s, at = '') {
+  return handoffButtonAt(s).replace(/<button /g, `<button ${at}`);
+}
+function handoffButtonAt(s) {
   const h = s && s.handoff;
   if (!s || !s.live || !s.sessionId || !h) return '';
   if (h.state === 'written' && !h.autoStart && !h.resumeError) return '<button class="btn sm pri" data-act="handoff-start">Start fresh session</button>';
@@ -2681,11 +2721,16 @@ ${checks}
 ${notes.length ? `<span class="t2" style="flex: 1 1 100%; font-size: 12px; line-height: 1.45">${esc(notes.join(' '))}</span>` : ''}</div>`;
 }
 
-async function handoffNow() {
+// The session named (pid, sf: the phone's session sheet), else the one the old view shows.
+function sessionAsked(pid, sf) {
+  const p = project(pid || ui.sel);
+  if (!p) return { p: null, s: null };
+  return { p, s: sf ? p.sessions.find((x) => x.surfaceId === sf) || null : view(p).s };
+}
+async function handoffNow(pid, sf) {
   const say = toaster();
-  const p = project(ui.sel);
+  const { p, s } = sessionAsked(pid, sf);
   if (!p) return;
-  const { s } = view(p);
   try {
     const r = await post('/api/handoff', { projectId: p.id, surfaceId: s ? s.surfaceId : null });
     // The hub words its answer: written already, asked now, or at the next stop.
@@ -2695,11 +2740,10 @@ async function handoffNow() {
   }
 }
 
-async function handoffStart() {
+async function handoffStart(pid, sf) {
   const say = toaster();
-  const p = project(ui.sel);
+  const { p, s } = sessionAsked(pid, sf);
   if (!p) return;
-  const { s } = view(p);
   try {
     const r = await post('/api/handoff/start', { projectId: p.id, sessionId: s && s.sessionId });
     say(`Fresh session started in ${r.surfaceRef || 'a new tab'}. It reads the brief first.`);
@@ -2709,10 +2753,9 @@ async function handoffStart() {
 }
 
 // A failed start's command, to run by hand.
-async function handoffCopy() {
+async function handoffCopy(pid, sf) {
   const say = toaster();
-  const p = project(ui.sel);
-  const s = p && view(p).s;
+  const { s } = sessionAsked(pid, sf);
   const cmd = s && s.handoff && s.handoff.resumeCommand;
   if (!cmd) return;
   if (await lvCopyText(cmd)) say('Command copied. Paste it in a terminal to start the fresh session.'); else say.error('Could not copy the command.');
@@ -3032,7 +3075,7 @@ function newPlace() {
 // the button says "Show on Mac" (2026-11-26: "is it normal I'm seeing
 // Open in Ravenry on the mobile app? it's already inside no?").
 const openWord = (term) => (window.ravenryApp || ui.local === false ? 'Show on Mac' : `Open in ${term}`);
-function openButton(p, s) {
+function openButton(p, s, at = '') {
   const other = !!(s && s.terminal !== false && s.term && s.term !== 'cmux');
   const on = other || (boardTerm() === 'cmux' && p.workspaces.some((x) => x.open));
   // A watch-only session (another terminal, or one with no adapter) has no
@@ -3040,14 +3083,13 @@ function openButton(p, s) {
   // session only says the wrong terminal: show no button at all.
   if (s && s.terminal === false) return '';
   if (!on && boardTerm() !== 'cmux') return '';
-  return `<button class="btn sm" data-act="open" ${on ? '' : 'disabled'}>${esc(openWord(other ? s.termName : boardTerm()))}</button>`;
+  return `<button class="btn sm" ${at}data-act="open" ${on ? '' : 'disabled'}>${esc(openWord(other ? s.termName : boardTerm()))}</button>`;
 }
 
-async function openInCmux() {
+async function openInCmux(pid, sf) {
   const say = toaster();
-  const p = project(ui.sel);
+  const { p, s } = sessionAsked(pid, sf);
   if (!p) return;
-  const { s } = view(p);
   try {
     const r = await post('/api/open', { projectId: p.id, surfaceId: s ? s.surfaceId : null });
     say(r && r.where ? `Brought ${p.name}'s ${r.where} tab forward` : `Switched cmux to ${p.name}`);
@@ -3130,6 +3172,9 @@ function fromTalkCount() {
   }).length;
 }
 
+// A session's "..." in its Live screen's and its chat's bar: its sheet (Context, Hand off now, Show on Mac, Move to
+// Ravenry), as on its row of the project's page.
+const sesMore = (key, name) => (key && key.indexOf('/') > 0 ? `<button class="pn-ib pp-bar-more" data-dk="pp-ses-more" data-dk-key="${escRaw(key)}" aria-haspopup="dialog" aria-label="${esc(S('pp.moreOf', { name: name || key.slice(0, key.indexOf('/')) }))}">${PI.dots}</button>` : '');
 function renderPhoneNav() {
   if (!ui.snap) return;
   const v = ui.view;
@@ -3154,7 +3199,7 @@ function renderPhoneNav() {
   else if (v === 'desk' && dk.live) {
     // A session's Live screen (the trace picture B): back to where it was opened (its Trace, or the Desk), the project bold and the title grey under it, its chat.
     const l = dk.live;
-    bar = `${ib('', PI.back, S(l.from ? 'plive.backToTrace' : 'desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(l.projectName)}</span><span class="b">${esc(l.title)}</span></span><button class="dk-lk dk-trace" data-dk="chat" data-dk-key="${escRaw(`s:${l.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`;
+    bar = `${ib('', PI.back, S(l.from ? 'plive.backToTrace' : 'desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(l.projectName)}</span><span class="b">${esc(l.title)}</span></span><button class="dk-lk dk-trace" data-dk="chat" data-dk-key="${escRaw(`s:${l.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>${sesMore(l.key, l.title || l.projectName)}`;
   } else if (v === 'desk' && dk.trace) {
     // A session's Trace (the trace picture A): back to the Desk, the project bold and the title grey under it, its chat.
     const tr = dk.trace;
@@ -3162,7 +3207,7 @@ function renderPhoneNav() {
   } else if (v === 'desk' && dk.chat) {
     // A session's chat (the phone1 picture A, its third frame): back to the Desk, the session, Trace.
     const c = dk.chat;
-    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(c.projectName)}${machineTag(c.machine || (chatRow(c) || {}).machine, S, c.machineKind || (chatRow(c) || {}).machineKind, (chatRow(c) || {}).away || c.away || null)}${c.work ? '' : `<span class="dk-tag dash">${esc(S('desk.sessionTag'))}</span>`}</span><span class="b">${esc(c.title)}</span></span>${c.trace ? `<a class="dk-lk dk-trace" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>` : ''}`;
+    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(c.projectName)}${machineTag(c.machine || (chatRow(c) || {}).machine, S, c.machineKind || (chatRow(c) || {}).machineKind, (chatRow(c) || {}).away || c.away || null)}${c.work ? '' : `<span class="dk-tag dash">${esc(S('desk.sessionTag'))}</span>`}</span><span class="b">${esc(c.title)}</span></span>${c.trace ? `<a class="dk-lk dk-trace" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>` : ''}${sesMore(c.key, c.title || c.projectName)}`;
   } else if (v === 'desk' && dk.proof) {
     // A proof full screen (the checker picture C): back to the Desk, the project bold and "Proof 1 of 3" under it, Trace.
     const w = deskProofWork();
@@ -3290,6 +3335,7 @@ const dk = {
   trace: null,       // the session's Trace shown: { key, pid, sf, projectName, title, plan, work, calls, before, more, first, reply, running, live, open, whole, loading, at }
   live: null,        // the session's Live screen shown: { key, pid, sf, projectName, title, from (its Trace and where it was), text, pending, ver, ... }
   scrollY: 0,        // where the Desk was when its chat opened
+  sheet: null,       // a session's sheet open (its row's or its bar's "..."): { key: '<project>/<tab>', from }
   proof: null,       // a proof shown full screen: { work, i } (public/proof-view.js)
   photos: {},        // a proof's photo saved for the person's word: key -> { name, path, saving }
   output: {},        // a proof's whole output read: id -> { text, cut, loading }
@@ -3632,7 +3678,7 @@ function deskAct(a) {
   if (k === 'unfold') { deskUnfold(key); return; }
   if (k === 'fold') { dk.opened.delete(key); dk.held.delete(key); deskRefold(); return; }
   if (k === 'one-desk') { closeDeskOne(); return; }
-  if (k === 'chat') { openDeskChat(key, { last: a.dataset.dkLast === '1' }); return; }
+  if (k === 'chat') { dk.sheet = null; openDeskChat(key, { last: a.dataset.dkLast === '1' }); return; }
   // A session's background work (desk-view.js bgLineHtml): its list opened or closed in place; a done one's result in
   // its chat, at the reply it wrote after that one reported.
   if (k === 'bg') { if (bgOpen.has(key)) bgOpen.delete(key); else bgOpen.add(key); if (dk.chat) renderDeskChat(); if (dk.trace) renderDeskTrace(); render(); return; }
@@ -3640,7 +3686,11 @@ function deskAct(a) {
   // A project's page (docs/NAVIGATION.md): a call with no session alone, a piece of work with none its proofs, the brief, every Done.
   if (k === 'pp-call') { location.hash = `#/desk/${key}`; return; }
   if (k === 'pp-work') { location.hash = `#/desk/proof/${encodeURIComponent(key)}/0`; return; }
-  if (k === 'pp-brief') { dk.project = null; ui.sel = key; setView('projects'); select(key); return; }
+  if (k === 'pp-brief') { deskBrief(key); return; }
+  if (k === 'pp-talk') { const pg = dk.project && dk.project.page; if (pg) talkWithWords(S(key === 'brief' ? 'pp.draftBriefSeed' : 'pp.talkAboutSeed', { name: pg.name || pg.id })); return; }
+  if (k === 'pp-ses-more') { dk.sheet = { key, from: a.closest('#pbar') ? 'bar' : 'row' }; render(); requestAnimationFrame(() => document.querySelector('.pp-ss .bs-done')?.focus()); return; }
+  if (k === 'pp-ss-close') { ppSheetClose(); return; }
+  if (k === 'pp-ss-live') { dk.sheet = null; if (dk.live && dk.live.key === key) render(); else openDeskLive(key); return; }
   if (k === 'pp-done-all') { if (dk.project) { dk.project.doneAll = !dk.project.doneAll; render(); } return; }
   if (k === 'pp-open') { openDeskProject(key); return; }
   if (k === 'live') { openDeskLive(key); return; }
@@ -3839,9 +3889,11 @@ function openDeskProof(work, i) {
   window.scrollTo(0, 0);
   render();
 }
+// The address of what is under a page opened over the Desk: a project's page (opened from it), else the Desk.
+const deskUnder = () => (dk.project ? `#/desk/project/${encodeURIComponent(dk.project.id)}` : '#/desk');
 function closeDeskProof() {
   dk.proof = null;
-  history.replaceState(null, '', '#/desk');
+  history.replaceState(null, '', deskUnder());
   render();
   requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
 }
@@ -3952,12 +4004,15 @@ document.addEventListener('touchend', (e) => {
 function openDeskProject(id) {
   if (!dk.project || dk.project.id !== id) dk.scrollY = window.scrollY;
   dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null;
-  dk.project = { id, page: dk.project && dk.project.id === id ? dk.project.page : null, at: 0, doneAll: false };
+  dk.project = { id, page: dk.project && dk.project.id === id ? dk.project.page : null, at: 0, doneAll: false, brief: null };
+  dk.sheet = null;
+  ui.sel = id;
   history.replaceState(null, '', `#/desk/project/${encodeURIComponent(id)}`);
   window.scrollTo(0, 0);
   render();
 }
 function closeDeskProject() {
+  dk.sheet = null;
   dk.project = null;
   history.replaceState(null, '', '#/desk');
   render();
@@ -3978,10 +4033,84 @@ async function loadDeskProject() {
 function renderDeskProject() {
   const pr = dk.project;
   if (!pr.page || Date.now() - pr.at > 3000) loadDeskProject();
-  setHtml('dk', projectPageHtml(deskNow(), pr.page, { ...deskOpts(), doneAll: pr.doneAll }));
+  const p = project(pr.id);
+  setHtml('dk', projectPageHtml(deskNow(), pr.page, { ...deskOpts(), doneAll: pr.doneAll, brief: pr.brief, tools: ppToolsHtml(p), sheetMore: phoneNav(), talk: true }));
 }
+// The brief whole, in its card (GET /api/brief), and folded again.
+async function deskBrief(id) {
+  const pr = dk.project;
+  if (!pr || pr.id !== id) return;
+  if (pr.brief) { pr.brief = null; render(); return; }
+  const b = pr.brief = { loading: true };
+  render();
+  try {
+    const j = await getJson(`/api/brief?project=${encodeURIComponent(id)}`);
+    if (pr.brief === b) pr.brief = { text: (j && j.text) || '' };
+  } catch (e) { if (pr.brief === b) pr.brief = { error: e.message }; }
+  if (dk.project === pr) render();
+}
+// What the old project view gave a project that its page carries on the phone (docs/NAVIGATION.md, "The old project
+// view on the phone"): New session with the assistant and model its new sessions start with; a session not in a
+// project, Add to a project and New project from this folder; an idle project with no session, its last conversation.
+function ppToolsHtml(p) {
+  if (!p || p.cpOnly) return '';
+  if (p.unowned) return unCardHtml(p);
+  const out = [];
+  // New work: the plan drafted with the person, the piece of work it starts (the old view's New plan, its draft kept).
+  const work = briefable(p) && !p.plan ? `<button class="btn pri ps-nsbtn" data-act="plan-new" data-pid="${escRaw(p.id)}">${PS_I.plus}${esc(S(p.planDraft ? 'pp.openDraft' : 'pp.newWork'))}</button>` : '';
+  const ses = p.folder ? `<button class="btn ps-nsbtn" data-act="ps-new" data-pid="${escRaw(p.id)}">${PS_I.plus}${esc(S('pstart.button'))}</button>` : '';
+  if (work || ses) out.push(`<div class="pp-tools"><div class="pp-tools-b">${work}${ses}</div>${p.folder ? `<div class="pp-pas">${pasHtml(p)}</div>` : ''}</div>`);
+  const { s, state } = view(p);
+  const c = !s && state === 'idle' && !p.machine && p.folder ? psLastOf(p) : null;
+  if (c) out.push(psLastHtml(p, c));
+  return out.join('');
+}
+// A session's sheet (its row's "..."): what the old view showed of the session shown, for this one: its context and
+// memory, the hand-off (Hand off now, its card), Show on Mac, Move to Ravenry for one in another terminal, its Live
+// screen and its chat.
+function ppSheetHtml() {
+  const key = dk.sheet && dk.sheet.key;
+  if (!key || ui.view !== 'desk') return '';
+  const i = key.indexOf('/');
+  const p = project(key.slice(0, i));
+  const sf = key.slice(i + 1);
+  const s = p && p.sessions.find((x) => x.surfaceId === sf);
+  if (!s) return '';
+  const row = ((dk.project && dk.project.page && dk.project.page.sessions) || []).find((x) => x.key === key);
+  const name = (row && row.name) || s.topic || p.name;
+  const at = `data-pid="${escRaw(p.id)}" data-sf="${escRaw(sf)}" `;
+  const ctx = s.ctx;
+  const hc = handoffCfg();
+  const past = !!(hc.enabled && ctx && ctx.pct >= hc.threshold);
+  const ctxRow = s.program ? '' : `<div class="pp-ss-r"><span class="t2" id="pp-ss-ctx">${esc(S('pp.ssContext'))}</span><div class="bar" role="meter" aria-labelledby="pp-ss-ctx" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${ctx ? Math.round(ctx.pct) : 0}" aria-valuetext="${esc(ctxLabel(ctx))}"><div class="f" style="width: ${ctx ? ctx.pct.toFixed(1) : 0}%; background: ${past ? 'var(--work)' : 'var(--tx)'}"></div>${hc.enabled ? `<div class="m" style="left: ${hc.threshold}%"></div>` : ''}</div><span class="num">${esc(ctxLabel(ctx))}</span></div>`;
+  const memRow = s.memKb != null || s.live ? `<div class="pp-ss-r"><span class="t2">${esc(S('pp.ssMemory'))}</span><span class="num ${s.memKb != null ? '' : 't3'}">${esc(s.memKb != null ? fmtMem(s.memKb) : S('pp.ssNotMapped'))}</span></div>` : '';
+  const band = s.phoneMove ? psBandHtml(p, s, s.phoneMove) : '';
+  const acts = [
+    `<button class="btn sm" data-dk="pp-ss-live" data-dk-key="${esc(key)}">${esc(S('pp.ssLive'))}</button>`,
+    `<button class="btn sm" data-dk="chat" data-dk-key="s:${esc(key)}">${esc(S('pp.chat'))}</button>`,
+    handoffButton(s, at),
+    openButton(p, s, at),
+  ].join('');
+  return `<div class="scrim" data-dk="pp-ss-close"></div><div class="bsheet pp-ss" role="dialog" aria-modal="true" aria-label="${esc(name)}"><div class="grab"></div><div class="bs-head"><span class="bs-title">${esc(name)}</span><span style="flex: 1"></span><button class="bs-done" data-dk="pp-ss-close">${esc(S('pp.ssDone'))}</button></div><div class="pp-ss-sub t3">${esc([s.assistant ? asShort(s.assistant) : '', p.name].filter(Boolean).join(' · '))}</div>${ctxRow}${memRow}${handoffCard(p, s)}${band}<div class="pp-ss-acts">${acts}</div></div>`;
+}
+function ppSheetClose() {
+  if (!dk.sheet) return;
+  const key = dk.sheet.key;
+  dk.sheet = null;
+  render();
+  document.querySelector(`[data-dk="pp-ses-more"][data-dk-key="${CSS.escape(key)}"]`)?.focus();
+}
+// Drawn over whatever the Desk shows (a project's page, a Live screen, a chat): a layer of its own on the page.
+function renderSessionSheet() {
+  let host = document.getElementById('pp-ss-host');
+  // Inside the board's root, whose colours and type it takes.
+  if (!host) { if (!dk.sheet) return; host = document.createElement('div'); host.id = 'pp-ss-host'; $('#mc').appendChild(host); }
+  setHtml('pp-ss-host', ppSheetHtml());
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dk.sheet) { e.preventDefault(); ppSheetClose(); } });
 
 function openDeskChat(key, { last = false, after = null } = {}) {
+  dk.sheet = null;
   const k = key.startsWith('s:') ? key.slice(2) : key;
   const i = k.indexOf('/');
   const pid = k.slice(0, i), sf = k.slice(i + 1);
@@ -3990,7 +4119,7 @@ function openDeskChat(key, { last = false, after = null } = {}) {
   const s = p && p.sessions.find((x) => x.surfaceId === sf);
   // Opened from a Trace or a Live screen: Back still lands where the Desk was.
   if (!dk.trace && !dk.live) dk.scrollY = window.scrollY;
-  if (dk.trace || dk.live) { dk.trace = null; dk.live = null; history.replaceState(null, '', '#/desk'); }
+  if (dk.trace || dk.live) { dk.trace = null; dk.live = null; history.replaceState(null, '', deskUnder()); }
   dk.chat = { key: k, pid, sf, projectName: (row && row.projectName) || (p && p.name) || pid, title: (row && row.title) || (s && s.topic) || '', work: row ? row.work : null, trace: traceHref(pid, sf), older: [], items: [], before: null, loading: true, error: null, last, after, at: 0, fresh: true };
   // Opened before: its last items at once, from what this page kept of it, then what is new.
   const kept = chatKept.get(k);
@@ -4004,6 +4133,7 @@ function openDeskChat(key, { last = false, after = null } = {}) {
   loadDeskChat();
 }
 function closeDeskChat() {
+  dk.sheet = null;
   dk.chat = null;
   render();
   requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
@@ -4840,7 +4970,7 @@ function openDeskTrace(key) {
 }
 function closeDeskTrace() {
   dk.trace = null;
-  history.replaceState(null, '', '#/desk');
+  history.replaceState(null, '', deskUnder());
   render();
   requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
 }
@@ -4980,6 +5110,7 @@ const LS_ICON = {
   down: '<svg class="ic" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4v12M5 11l5 5 5-5"/></svg>',
 };
 function openDeskLive(key) {
+  dk.sheet = null;
   const k = key.startsWith('s:') ? key.slice(2) : key;
   const i = k.indexOf('/');
   if (i <= 0) return;
@@ -5021,8 +5152,9 @@ function closeDeskLive() {
   requestAnimationFrame(() => window.scrollTo(0, l.from.y));
 }
 function deskLiveToDesk() {
+  dk.sheet = null;
   dk.live = null;
-  history.replaceState(null, '', '#/desk');
+  history.replaceState(null, '', deskUnder());
   render();
   requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
 }
@@ -5558,6 +5690,8 @@ function renderPageView() {
 // The routes kept (docs/NAVIGATION.md step 6): a retired page's address, where it lands now.
 function retiredView(v) {
   if (v.startsWith('plan/')) return `desk/project/${v.slice(5)}`;
+  // #/projects/<project>: its page, as All N's row opens it.
+  if (v.startsWith('projects/')) return `desk/project/${v.slice(9)}`;
   if (v === 'plans' || v === 'objectives' || v === 'plan') return 'desk';
   return v;
 }
@@ -5630,12 +5764,14 @@ function setView(v, { push = true } = {}) {
     push = true;
   }
   // Leaving the Desk leaves every page over it, a project's page too: the Desk's tab lands on the Desk, as its address says.
-  if (v !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null; dk.project = null; if (dk.talk) { talkDictateStop(); dk.talk = null; } }
+  if (v !== 'desk') { dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null; dk.project = null; dk.sheet = null; if (dk.talk) { talkDictateStop(); dk.talk = null; } }
   if (ui.view === v && v === 'desk' && dk.proof) { closeDeskProof(); return; }
   // The Desk's tab (the wide board's too) while a call is shown alone: the Desk at its top.
   if (ui.view === v && v === 'desk' && dk.one && !dk.chat && !dk.trace && !dk.live && !dk.talk) { closeDeskOne(); return; }
   // #/desk while Talk is open (the browser's Back, a link): the Desk itself.
   if (ui.view === v && v === 'desk' && dk.talk) { closeDeskTalk(); return; }
+  // #/desk typed or linked over a project's page (nothing else over it): the Desk itself, as its address says.
+  if (ui.view === v && v === 'desk' && dk.project && !dk.chat && !dk.live && !dk.trace && !dk.proof && !dk.one) { closeDeskProject(); return; }
   if (!PAGES.some(([k]) => k === v) && !v.startsWith('page/')) v = 'projects';
   // #/desk while a Trace is open (the browser's Back, a link): the Desk itself.
   if (ui.view === v && v === 'desk' && dk.live) { deskLiveToDesk(); return; }
@@ -5648,7 +5784,8 @@ function setView(v, { push = true } = {}) {
   ui.built = null;
   ui.idleOpen = false;
   store.set('view', v);
-  if (push) history.replaceState(null, '', v === 'projects' ? (ui.sel ? '#' + encodeURIComponent(ui.sel) : '#') : '#/' + v);
+  // Projects on the phone is All N, its own address; a bare #<project> there would open that project's page on a reload.
+  if (push) history.replaceState(null, '', v === 'projects' ? (phoneNav() ? '#/projects' : ui.sel ? '#' + encodeURIComponent(ui.sel) : '#') : '#/' + v);
   $('#mc').classList.toggle('not-projects', v !== 'projects');
   if (v === 'rules') { ui.rlEdit = null; ui.rlOpen = null; ui.rlAdd = false; ui.rlBack = {}; ui.rlLit = null; loadRules(); }
   if (v === 'ship') loadShip();
@@ -6910,10 +7047,13 @@ async function submitModal() {
       // the session's); otherwise only when changed for this project.
       const r = await post('/api/project/new', { ...v, kind: m.kind, stage: m.stage, existingFolder: pick ? pick.folder : undefined, parentFolder: !pick && m.parent ? m.parent.folder : undefined, ideaId: m.ideaId, ...(fromHere ? { workspaceId: m.from.workspaceId } : {}), assistant: m.from || m.assistant !== m.asDefault ? m.assistant : undefined });
       closeModal();
-      ui.sel = r.id;
-      notePick(r.id);
-      setView('projects');
-      history.replaceState(null, '', '#' + encodeURIComponent(r.id));
+      if (phoneNav()) openProjectPage(r.id);
+      else {
+        ui.sel = r.id;
+        notePick(r.id);
+        setView('projects');
+        history.replaceState(null, '', '#' + encodeURIComponent(r.id));
+      }
       (r.partial ? failed : toast)(r.partial ? r.error : r.message || `${v.name.trim()} is in ${r.folder}. ${asShort(r.assistant)} is reading the brief in cmux ${r.workspaceRef}.`);
     } else {
       const r = await post('/api/project/brief', { ...v, projectId: m.projectId, kind: m.kind });
@@ -7886,6 +8026,8 @@ function render() {
   paintBell();
   followNew();
   if (ui.openPending) { ui.openPending = false; applyOpenOn(); }
+  if (ui.wantChat) queueMicrotask(wantChatNow);
+  if (dk.sheet || document.getElementById('pp-ss-host')) queueMicrotask(renderSessionSheet);
   if (!ui.sel || !project(ui.sel)) {
     const ps = ui.snap.projects;
     const first = ORDER.map((k) => ps.filter((p) => p.state === k)).find((a) => a.length);
@@ -7907,7 +8049,9 @@ function render() {
   else if (ui.view === 'search') renderSearch();
   else if (ui.view === 'desk') { renderDesk(); deskChatTick(); deskTraceTick(); deskLiveTick(); }
   else if (ui.view === 'plan') renderPlanPage();
-  else renderSheet();
+  else if (!phoneNav()) renderSheet();
+  // All N: the projects' list (the chips and the idle sheet), with no project's old view under it.
+  $('#mc').classList.toggle('all-n', phoneNav() && ui.view === 'projects');
   psAfterRender();
   noteProgramSeen();
 }
@@ -7918,7 +8062,7 @@ function render() {
 // it off the board, and the project is back to its own state.
 let progShown = null; // { pid, surfaceId } of the held program on screen
 function noteProgramSeen() {
-  const p = ui.view === 'projects' && document.visibilityState !== 'hidden' ? project(ui.sel) : null;
+  const p = ui.view === 'projects' && !phoneNav() && document.visibilityState !== 'hidden' ? project(ui.sel) : null;
   const s = p && !p.cpOnly ? view(p).s : null;
   const now = s && s.program && s.program.held ? { pid: p.id, surfaceId: s.surfaceId } : null;
   const was = progShown;
@@ -7934,6 +8078,7 @@ function select(id) {
   // The phone's planning page stands in for the project; picking another
   // project leaves it (the draft is kept).
   if (pl.pid && pl.pid !== id) closePlanSheet();
+  if (phoneNav()) { openProjectPage(id); return; }
   ui.openPending = false;
   notePick(id);
   if (ui.view !== 'projects') { ui.sel = id; setView('projects'); return; }
@@ -7997,10 +8142,10 @@ document.addEventListener('click', (e) => {
   if (act === 'cp-refuse') { a.disabled = true; void answerCp(a.dataset.cp, { decline: true }, 'Refused: nothing ran').then((ok) => { if (!ok) a.disabled = false; }); return; }
   if (act === 'cp-open') { if (window.ravenryApp) window.ravenryApp.openCheckpoint(a.dataset.cp); return; }
   if (act === 'lv-key') { pressKey(a.dataset.key); return; }
-  if (act === 'open') openInCmux();
-  if (act === 'handoff') handoffNow();
-  if (act === 'handoff-start') handoffStart();
-  if (act === 'handoff-copy') handoffCopy();
+  if (act === 'open') openInCmux(a.dataset.pid, a.dataset.sf);
+  if (act === 'handoff') handoffNow(a.dataset.pid, a.dataset.sf);
+  if (act === 'handoff-start') handoffStart(a.dataset.pid, a.dataset.sf);
+  if (act === 'handoff-copy') handoffCopy(a.dataset.pid, a.dataset.sf);
   if (act === 'session') {
     ui.selSession[ui.sel] = a.dataset.surface;
     notePick(ui.sel, a.dataset.surface);
@@ -9426,7 +9571,18 @@ if (location.hash === '#iphone') iphOpen();
 const hs0 = sessionFromHash(location.hash.slice(1));
 if (hs0) { ui.wantSession = hs0; history.replaceState(null, '', '#' + encodeURIComponent(hs0.pid)); }
 const h0 = location.hash === '#iphone' ? '' : decodeURIComponent(location.hash.slice(1));
-ui.view = h0.startsWith('/') ? h0.slice(1) : (q.get('view') || (h0 ? 'projects' : store.get('view', 'projects')));
+// The phone, a project asked for by an older way in (docs/NAVIGATION.md, "Ways into a project on the phone"): a bare
+// #<project> (what select wrote up to 0.1.78, kept by a reload or the app's saved page), #<project>/<session> (an
+// alert's), #/projects/<project>, ?p=<project>: its page on the Desk, a session's chat over it once it is on the board.
+const phoneAsk = !phoneNav() ? null
+  : hs0 ? hs0.pid
+    : h0 && !h0.startsWith('/') ? h0
+      : h0.startsWith('/projects/') ? h0.slice('/projects/'.length)
+        : !h0 && q.get('p') ? q.get('p') : null;
+if (phoneAsk && hs0) ui.wantChat = { ...hs0, at: Date.now() };
+// The phone's home is the Desk: the Projects an older board kept as its last page (its home up to 0.1.78) is not it.
+const storedView = () => { const v = store.get('view', phoneNav() ? 'desk' : 'projects'); return phoneNav() && v === 'projects' ? 'desk' : v; };
+ui.view = phoneAsk ? `desk/project/${encodeURIComponent(phoneAsk)}` : h0.startsWith('/') ? h0.slice(1) : (q.get('view') || (h0 ? 'projects' : storedView()));
 // #/desk/trace/<project>/<tab>: a session's Trace, read once the page is up.
 let traceAtStart = null;
 if (ui.view.startsWith('desk/trace/')) { traceAtStart = ui.view.slice('desk/trace/'.length); ui.view = 'desk'; }
@@ -9441,7 +9597,7 @@ let talkAtStart = false;
 if (ui.view === 'desk/talk') { talkAtStart = true; ui.view = 'desk'; }
 // #/desk/project/<id>: a project's page (docs/NAVIGATION.md), once the page is up.
 let projectAtStart = null;
-if (ui.view.startsWith('desk/project/')) { projectAtStart = decodeURIComponent(ui.view.slice('desk/project/'.length)); ui.view = 'desk'; }
+if (ui.view.startsWith('desk/project/')) { projectAtStart = decodeURIComponent(ui.view.slice('desk/project/'.length)); ui.view = 'desk'; if (phoneAsk) history.replaceState(null, '', `#/desk/project/${encodeURIComponent(projectAtStart)}`); }
 // #/desk/<key>: the Desk, landed on that call.
 if (ui.view.startsWith('desk/')) { dk.want = ui.view.slice(5); ui.view = 'desk'; history.replaceState(null, '', '#/desk'); }
 // #/plan/<project>, #/plans, #/objectives: retired (step 6), the project's page or the Desk.
@@ -9454,7 +9610,7 @@ $('#mc').classList.toggle('not-projects', ui.view !== 'projects' && ui.view !== 
 // (written by select below, kept by a reload or the phone app's saved
 // page) asks nothing: openOn decides, with that pick as this device's.
 const echo = !hs0 && h0 && !h0.startsWith('/') && (store.get('pick', null) || {}).id === h0;
-ui.sel = ui.planFor || (!echo && !h0.startsWith('/') && h0) || q.get('p') || null;
+ui.sel = phoneAsk || ui.planFor || (!echo && !h0.startsWith('/') && h0) || q.get('p') || null;
 ui.openPending = !ui.sel;
 if (ui.sel) notePick(ui.sel, null);
 ui.selIdea = q.get('idea') || store.get('selIdea', null);
@@ -9480,6 +9636,17 @@ if (/(?:^|;\s*)mc_new=1/.test(document.cookie)) {
 window.addEventListener('hashchange', () => {
   if (location.hash === '#iphone') { iphOpen(); return; }
   const hs = sessionFromHash(location.hash.slice(1));
+  // The phone: a project asked for by an older way in, its page (and a session's chat over it), as at a cold start.
+  if (phoneNav()) {
+    const hh = decodeURIComponent(location.hash.slice(1));
+    const ask = hs ? hs.pid : hh && !hh.startsWith('/') ? hh : hh.startsWith('/projects/') ? hh.slice('/projects/'.length) : null;
+    if (ask) {
+      if (hs) ui.wantChat = { ...hs, at: Date.now() };
+      openProjectPage(ask, { pick: !hs });
+      if (hs) wantChatNow();
+      return;
+    }
+  }
   if (hs) { ui.wantSession = hs; history.replaceState(null, '', '#' + encodeURIComponent(hs.pid)); if (ui.sel === hs.pid && ui.view === 'projects') { render(); return; } }
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith('/')) setView(h.slice(1), { push: false });

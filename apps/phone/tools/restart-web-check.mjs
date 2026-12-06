@@ -158,6 +158,8 @@ try {
   await p.goto(`${PH}/?k=${encodeURIComponent(KEY)}`);
   const who = await p.evaluate(async () => (await (await fetch('/api/whoami')).json()).local);
   check('signed_in_as_a_phone', who === false, `whoami local ${who}`);
+  // The card sits over the projects' list, All N (a phone opens on the Desk, docs/NAVIGATION.md).
+  await p.evaluate(() => { location.hash = '#/projects'; });
   await p.waitForSelector('#restart .rs-card', { timeout: 20000 });
   await p.waitForSelector('#pchips .pchip', { timeout: 20000 });
   const shot = async (name, page = p, { toast = false } = {}) => {
@@ -187,10 +189,11 @@ try {
   const geo = await p.evaluate(() => {
     const card = document.querySelector('#restart .rs-card').getBoundingClientRect();
     const chips = document.querySelector('#pchips').getBoundingClientRect();
-    const sheet = document.querySelector('#sheet').getBoundingClientRect();
-    return { cardTop: card.top, cardBottom: card.bottom, cardLeft: card.left, cardRight: card.right, chipsTop: chips.top, sheetTop: sheet.top, scrollW: document.documentElement.scrollWidth };
+    // All N is the projects' list alone: no project's old view under the chips (docs/NAVIGATION.md).
+    const oldView = getComputedStyle(document.querySelector('#sheet')).display !== 'none';
+    return { cardTop: card.top, cardBottom: card.bottom, cardLeft: card.left, cardRight: card.right, chipsTop: chips.top, oldView, scrollW: document.documentElement.scrollWidth };
   });
-  check('card_at_the_top_of_projects', geo.cardTop < 200 && geo.cardBottom <= geo.chipsTop + 1 && geo.chipsTop < geo.sheetTop && geo.cardLeft >= 8 && geo.cardRight <= 382 && geo.scrollW <= 390, JSON.stringify(geo));
+  check('card_at_the_top_of_projects', geo.cardTop < 200 && geo.cardBottom <= geo.chipsTop + 1 && !geo.oldView && geo.cardLeft >= 8 && geo.cardRight <= 382 && geo.scrollW <= 390, JSON.stringify(geo));
   check('card_title_and_short_body', v0.title === card0.title && v0.title === '4 sessions were running before the restart' && v0.sub === card0.bodyShort && /^This Mac restarted at \d{1,2}:\d\d\. Each one picks up its conversation in its folder, with its assistant\.$/.test(v0.sub), JSON.stringify([v0.title, v0.sub]));
   check('four_rows_in_order', v0.rows.map((r) => r.project).join(',') === ORDER.join(','), v0.rows.map((r) => r.project).join(','));
   const [r0, r1, r2, r3] = v0.rows;
@@ -209,6 +212,7 @@ try {
   const pl = await cl.newPage();
   pl.on('pageerror', (e) => check('no_page_error_light', false, e.message));
   await pl.goto(`${PH}/?k=${encodeURIComponent(KEY)}`);
+  await pl.evaluate(() => { location.hash = '#/projects'; });
   await pl.waitForSelector('#restart .rs-card', { timeout: 20000 });
   // The theme sits under More in the bottom bar (navigation step 3), then back to the page it opened on, with its card.
   const startAt = await pl.evaluate(() => location.hash);
@@ -274,8 +278,10 @@ try {
   // Show on a back row, on the second phone: paper-boat's page and its Live screen.
   const showable = await until(() => pl.evaluate(() => { const b = document.querySelector('#restart .rs-row[data-rs-row="b2b2b2b2-0000-4000-8000-0000000000b2"] [data-rs-show]'); return !!b; }), 10000, 50);
   if (showable) await pl.tap('#restart [data-rs-show="b2b2b2b2-0000-4000-8000-0000000000b2"]');
-  const shown = await until(() => pl.evaluate(() => ({ h1: (document.querySelector('#d-head h1') || {}).textContent, full: !document.querySelector('#lv-fs').hidden, lines: (document.querySelector('#lv-lines') || {}).innerText || '' })).then((x) => (x.h1 === 'paper-boat' && x.full && /claude stand-in: .*--resume b2b2b2b2/.test(x.lines) ? x : null)), 20000, 200);
-  check('show_opens_the_session', !!shown, JSON.stringify(shown || await pl.evaluate(() => ({ h1: (document.querySelector('#d-head h1') || {}).textContent, full: !document.querySelector('#lv-fs').hidden }))));
+  // Its Live screen over paper-boat's page (docs/NAVIGATION.md, Ways into a project on the phone).
+  const look = () => pl.evaluate(() => ({ hash: location.hash, pp: (document.querySelector('#dk .pp[data-pp]') || {}).dataset?.pp || '', full: !document.querySelector('#dk-ls').hidden, lines: (document.querySelector('#dk-ls-body') || {}).innerText || '' }));
+  const shown = await until(() => look().then((x) => (x.hash.startsWith('#/desk/live/paper-boat') && x.full && /claude stand-in: .*--resume b2b2b2b2/.test(x.lines) ? x : null)), 20000, 200);
+  check('show_opens_the_session', !!shown, JSON.stringify(shown || await look()));
   if (shown) await shot('04-show-live-light', pl);
 
   // ---- 05: all back: the card goes, Updates says it (the day's Activity keeps it)

@@ -1732,6 +1732,7 @@ export function dayWords(iso) {
 }
 
 const TERM = '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4-4 4M10 15h6"/></svg>';
+const DOTS = '<svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4.2" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="15.8" cy="10" r="1.6"/></svg>';
 
 function ppWaiting(x, o) {
   const { t } = o;
@@ -1771,7 +1772,7 @@ function ppSession(x, o) {
   const who = [x.assistant, x.idle ? t('pp.idleFor', { time: x.idle }) : x.model].filter(Boolean).join(' · ');
   const vc = x.verb === 'Asks' ? 'you' : x.verb === 'Said' ? 'tx' : 'work';
   const [pid, sf] = [x.key.slice(0, x.key.indexOf('/')), x.key.slice(x.key.indexOf('/') + 1)];
-  return `<div class="pp-ses" data-pp-session="${esc(x.key)}"><button class="pp-ses-b" data-dk="chat" data-dk-key="s:${esc(x.key)}" aria-label="${esc(`${x.name}, ${who}`)}"><span class="l1"><span class="d ${x.state === 'away' && x.away ? x.away.how : x.state === 'working' ? 'work' : x.state === 'you' ? 'you' : 'idle'}"></span><span class="nm">${esc(x.name)}</span><span class="who">${esc(who)}</span></span><span class="ln">${x.at ? `<span class="at">${esc(x.at.slice(0, 5))}</span> ` : ''}${x.state === 'away' && x.away ? `<b class="${esc(x.away.how)}">${esc(t(x.away.how === 'asleep' ? 'desk.awayAsleepVerb' : 'desk.awaySilentVerb', { machine: x.away.machine || '' }))}</b> ${esc(x.text ? t('desk.awayLastSeen', { now: x.text }) : '')}` : hasBg(x.bg) ? bgLineHtml(x.bg, x.text, x.key, o) : `${x.verb ? `<b class="${vc}">${esc(x.verb)}</b> ` : ''}${esc(x.text || '')}`}</span></button><span class="pp-acts"><button class="pp-term pp-chat" data-dk="chat" data-dk-key="s:${esc(x.key)}" aria-label="${esc(t('pp.chatOf', { name: x.name }))}">${DI.chat}${esc(t('pp.chat'))}</button><a class="pp-term" href="#/desk/live/${esc(pid)}/${esc(sf)}" aria-label="${esc(t('pp.terminalOf', { name: x.name }))}">${TERM}${esc(t('pp.terminal'))}</a></span>${hasBg(x.bg) ? bgListHtml(x.bg, x.key, o) : ''}</div>`;
+  return `<div class="pp-ses" data-pp-session="${esc(x.key)}"><button class="pp-ses-b" data-dk="chat" data-dk-key="s:${esc(x.key)}" aria-label="${esc(`${x.name}, ${who}`)}"><span class="l1"><span class="d ${x.state === 'away' && x.away ? x.away.how : x.state === 'working' ? 'work' : x.state === 'you' ? 'you' : 'idle'}"></span><span class="nm">${esc(x.name)}</span><span class="who">${esc(who)}</span></span><span class="ln">${x.at ? `<span class="at">${esc(x.at.slice(0, 5))}</span> ` : ''}${x.state === 'away' && x.away ? `<b class="${esc(x.away.how)}">${esc(t(x.away.how === 'asleep' ? 'desk.awayAsleepVerb' : 'desk.awaySilentVerb', { machine: x.away.machine || '' }))}</b> ${esc(x.text ? t('desk.awayLastSeen', { now: x.text }) : '')}` : hasBg(x.bg) ? bgLineHtml(x.bg, x.text, x.key, o) : `${x.verb ? `<b class="${vc}">${esc(x.verb)}</b> ` : ''}${esc(x.text || '')}`}</span></button><span class="pp-acts"><button class="pp-term pp-chat" data-dk="chat" data-dk-key="s:${esc(x.key)}" aria-label="${esc(t('pp.chatOf', { name: x.name }))}">${DI.chat}${esc(t('pp.chat'))}</button><a class="pp-term" href="#/desk/live/${esc(pid)}/${esc(sf)}" aria-label="${esc(t('pp.terminalOf', { name: x.name }))}">${TERM}${esc(t('pp.terminal'))}</a>${o.sheetMore ? `<button class="pp-term pp-more" data-dk="pp-ses-more" data-dk-key="${esc(x.key)}" aria-haspopup="dialog" aria-label="${esc(t('pp.moreOf', { name: x.name }))}">${DOTS}</button>` : ''}</span>${hasBg(x.bg) ? bgListHtml(x.bg, x.key, o) : ''}</div>`;
 }
 
 /** The page of the project `p` (the hub's), with its calls from the Desk's model `m`. */
@@ -1782,20 +1783,28 @@ export function projectPageHtml(m, p, o) {
   const c = p.counts || {};
   const pills = [calls.length ? `<span class="pp-pill you">${esc(t('pp.needsYou', { n: calls.length }))}</span>` : '', c.moving ? `<span class="pp-pill work">${esc(t('pp.moving', { n: c.moving }))}</span>` : '', c.done ? `<span class="pp-pill">${esc(t('pp.done', { n: c.done }))}</span>` : ''].join('');
   const head = (title, n, cls) => `<h2 class="pp-h">${esc(title)}${n != null ? ` <span class="${cls}">· ${n}</span>` : ''}</h2>`;
-  const out = [`<div class="pp" data-pp="${esc(p.id)}">`, pills ? `<div class="pp-pills">${pills}</div>` : ''];
+  const out = [`<div class="pp" data-pp="${esc(p.id)}">`, pills ? `<div class="pp-pills">${pills}</div>` : '', o.tools || ''];
   if (calls.length) out.push(head(t('pp.waitingOnYou'), calls.length, 'you'), `<div class="pp-calls">${calls.map((x) => ppWaiting(x, o)).join('')}</div>`);
   if ((p.ready || []).length) out.push(head(t('desk.readyToAccept'), p.ready.length, 'ok'), (p.ready || []).map((w) => `<a class="pp-done-r ready" href="#/desk/proof/${esc(encodeURIComponent(w.id))}/0"><span class="tt">${esc(w.title)}</span><span class="ok">${esc(t('pp.nOfNProven', { n: w.proven, of: w.total }))}</span></a>`).join(''));
   if ((p.moving || []).length) out.push(head(t('pp.movingHead'), p.moving.length, 'work'), p.moving.map((x) => ppMoving(x, o)).join(''));
   if ((p.sessions || []).length) out.push(head(t('pp.sessions'), p.sessions.length, 't3'), `<div class="pp-trace"><div class="pp-trace-h">${TERM}<b>${esc(t('pp.sessionsAsTrace'))}</b><span class="t3">· ${p.sessions.length}</span></div>${p.sessions.map((x) => ppSession(x, o)).join('')}</div>`);
   if ((p.objectives || []).length) out.push(head(t('pp.objectives')), `<p class="pp-sub">${esc(t('pp.objectivesSubPhone'))}</p><div class="pp-card pp-objs">${p.objectives.map((x) => `<div class="pp-obj"><b class="f">${esc(x.source || '')}</b>${x.title ? `<span class="tl">${esc(x.title)}</span>` : ''}<span class="pp-meter"><span style="width:${x.total ? Math.round(100 * x.done / x.total) : 0}%"></span></span><span class="n"><span><b>${x.done}</b> ${esc(t('pp.ofTotal', { n: x.total }))}</span>${x.ago ? `<span class="ag">${esc(x.ago === 'now' ? t('desk.justNow') : x.ago)}</span>` : ''}</span></div>`).join('')}</div>`);
-  if (p.brief) out.push(head(t('pp.brief')), `<div class="pp-card pp-brief"><p>${p.brief.lead ? `<b>${esc(p.brief.lead)}</b> ` : ''}${esc(p.brief.text || '')}</p><button class="dk-lk" data-dk="pp-brief" data-dk-key="${esc(p.id)}">${esc(t('pp.openBrief'))}</button></div>`);
+  // The brief: its first lines; opened, the whole of it in the card (app.js deskBrief), Show less folds it again.
+  const b = o.brief;
+  const whole = b ? (b.text != null ? `<div class="pp-brief-md">${md(b.text)}</div>` : `<p class="t3">${esc(b.error ? t('pp.briefCant', { why: b.error }) : t('pp.briefReading'))}</p>`) : '';
+  // No brief yet (the old view's Write the brief): drafted with the Talk lead, as on the Mac.
+  if (!p.brief && o.talk) out.push(head(t('pp.brief')), `<div class="pp-card pp-brief"><p>${esc(t('pp.noBrief'))}</p><button class="dk-lk" data-dk="pp-talk" data-dk-key="brief">${esc(t('pp.draftInTalk'))}</button></div>`);
+  if (p.brief) out.push(head(t('pp.brief')), `<div class="pp-card pp-brief${b ? ' open' : ''}">${b ? whole : `<p>${p.brief.lead ? `<b>${esc(p.brief.lead)}</b> ` : ''}${esc(p.brief.text || '')}</p>`}<button class="dk-lk" data-dk="pp-brief" data-dk-key="${esc(p.id)}" aria-expanded="${b ? 'true' : 'false'}">${esc(b ? t('pp.briefLess') : t('pp.openBrief'))}</button></div>`);
   const done = (p.done || {}).rows || [];
   if (done.length) {
     const shown = o.doneAll ? done : done.slice(0, 3);
     out.push(head(t('pp.doneHead'), done.length, 'ok'), `<div class="pp-card pp-done">${shown.map((x) => `<a class="pp-done-r" href="#/desk/proof/${esc(encodeURIComponent(x.id))}/0" data-pp-done="${esc(x.id)}"><span class="dt">${esc(dayWords(x.at))}</span><span class="tt">${esc(x.title)}</span><span class="ok">${esc(t('pp.nOfNProven', { n: x.proven, of: x.total }))}</span></a>`).join('')}${done.length > shown.length || o.doneAll ? `<button class="dk-lk pp-all" data-dk="pp-done-all">${esc(o.doneAll ? t('pp.doneFewer') : t('pp.doneAll', { n: done.length }))}</button>` : ''}</div>`);
   }
   if (!calls.length && !(p.moving || []).length && !(p.sessions || []).length) out.push(`<p class="pp-empty">${esc(t('pp.nothingMoves'))}</p>`);
-  out.push('</div>');
+  // An idle page (nothing waits, nothing moves): Talk about it, where the project goes next (the old view's Revive
+  // from the brief and Continue, translated as on the Mac).
+  if (o.talk && !calls.length && !(p.moving || []).length) out.push(`<button class="dk-lk pp-talk" data-dk="pp-talk" data-dk-key="about">${esc(t('pp.talkAbout'))}</button>`);
+  out.push('</div>', o.sheet || '');
   return out.join('');
 }
 

@@ -22,9 +22,11 @@
 //   First message); Start posts the folder, the assistant, the model, the
 //   project and the words with worktree (another session works in
 //   paper-boat), and the new session's live screen opens with the hub's
-//   toast; the stand-in ran in its own worktree with the words; back on
-//   its session view, the button that brings its tab forward on the Mac
-//   says "Show on Mac", never "Open in Ravenry";
+//   toast; the stand-in ran in its own worktree with the words; Back is
+//   its project's page, where the session's sheet (its row's "...") has
+//   the button that brings its tab forward on the Mac: "Show on Mac",
+//   never "Open in Ravenry" (docs/NAVIGATION.md, Ways into a project on
+//   the phone: the old project view is never drawn on a phone);
 // - a project's New session opens it with that project picked; Runs on
 //   devbox starts the stand-in on devbox (machine posted, a pane there);
 // - an idle project's Last conversation: Continue this conversation resumes
@@ -241,7 +243,8 @@ try {
   await p.goto(`${PH}/?k=${encodeURIComponent(KEY)}`);
   const who = await p.evaluate(async () => (await (await fetch('/api/whoami')).json()).local);
   check('signed_in_as_a_phone', who === false, `whoami local ${who}`);
-  await p.waitForSelector('#pchips .pchip', { timeout: 20000 });
+  // A phone opens on the Desk, its home (docs/NAVIGATION.md).
+  await p.waitForSelector('#pbar [data-act="pn-new"]', { timeout: 20000 });
   // A picture; the toasts of earlier steps (and the sign-in's) left out, but in 03, where the toast is the point.
   const shot = async (name, page = p, { toast = false } = {}) => {
     const f = path.join(OUT, name + '.png');
@@ -251,13 +254,30 @@ try {
     pictures.push(f);
   };
   const lastAnswer = (pth) => until(() => answers.slice().reverse().find((a) => a.path === pth), 20000);
-  // A project's page: its chip, else its row in the idle sheet.
+  // A project's page (docs/NAVIGATION.md, Ways into a project on the phone): All N's chip, else its row in the idle sheet.
   const openProject = async (id) => {
+    await p.evaluate(() => { location.hash = '#/projects'; });
+    await p.waitForSelector('#pchips .pchip', { timeout: 10000 });
     if (await p.$(`#pchips .pchip[data-id="${id}"]`)) await p.tap(`#pchips .pchip[data-id="${id}"]`);
     else { await p.tap('#pchips [data-idle-open]'); await p.waitForSelector(`#idle-sheet [data-id="${id}"]`, { timeout: 5000 }); await p.tap(`#idle-sheet [data-id="${id}"]`); }
-    await until(() => p.evaluate((n) => (document.querySelector('#d-head h1') || {}).textContent === n, id), 10000);
+    await until(() => p.evaluate((n) => (document.querySelector('#dk .pp[data-pp]') || {}).dataset?.pp === n && location.hash === `#/desk/project/${n}`, id), 10000);
   };
-  const closeFull = () => p.evaluate(() => { const b = document.querySelector('#lv-fs:not([hidden]) [data-lv-close]'); if (b) b.click(); });
+  // The Live screen a start, a Continue or a move opens over the project's page; Back: the page.
+  const liveShown = () => p.evaluate(() => !document.querySelector('#dk-ls').hidden && /^#\/desk\/live\//.test(location.hash));
+  const closeFull = async () => { await p.evaluate(() => { if (!document.querySelector('#dk-ls').hidden) document.querySelector('#pbar [data-act="pn-back"]').click(); }); await p.waitForTimeout(300); };
+  // A session's sheet: its row's "..." on the project's page (the row named by its words).
+  const sheetOf = async (re) => {
+    await p.evaluate(() => { const d = document.querySelector('.pp-ss .bs-done'); if (d) d.click(); });
+    return until(() => p.evaluate((src) => {
+      const r = new RegExp(src);
+      for (const x of document.querySelectorAll('#dk .pp-ses')) {
+        if (!r.test((x.querySelector('.pp-ses-b') || {}).getAttribute?.('aria-label') || '')) continue;
+        x.querySelector('[data-dk="pp-ses-more"]').click();
+        return true;
+      }
+      return null;
+    }, re.source), 15000);
+  };
 
   // ---- 01a: the + menu
   await p.tap('[data-act="pn-new"]');
@@ -294,25 +314,28 @@ try {
   check('start_answered', !!st0 && st0.status === 200 && /^ravenry:/.test(st0.body.surfaceId || '') && st0.body.say === 'Started Claude Code in paper-boat, on its own branch.' && !!st0.body.worktree, JSON.stringify(st0 && brief(st0.body)));
   const runLine = await until(() => ran().find((l) => l.startsWith('claude|') && l.includes('Make the rain fall on the street')), 15000);
   check('stand_in_ran_in_its_worktree', !!runLine && !runLine.split('|')[1].endsWith('/paper-boat') && /--model opus/.test(runLine), (runLine || ran().join(' / ')).slice(0, 160));
-  // What it did is said by the Live screen it opened, and kept in the day's Activity (docs/NOTIFICATIONS.md: nothing floats).
-  const opened = await until(() => p.evaluate(() => { const n = (window.__notices || []).filter((x) => x.kind === 'mine').pop(); return !document.querySelector('#lv-fs').hidden && n ? n.text : null; }), 25000);
+  // What it did is said by the Live screen it opened over its project's page, and kept in the day's Activity (docs/NOTIFICATIONS.md: nothing floats).
+  const opened = await until(() => p.evaluate(() => { const n = (window.__notices || []).filter((x) => x.kind === 'mine').pop(); return !document.querySelector('#dk-ls').hidden && location.hash.startsWith('#/desk/live/paper-boat') && n ? n.text : null; }), 25000);
   check('live_screen_and_toast', opened === 'Started Claude Code in paper-boat, on its own branch.', String(opened));
-  const shows = await until(() => p.evaluate(() => /claude stand-in: .*Make the rain fall on the street/.test(document.querySelector('#lv-lines') ? document.querySelector('#lv-lines').innerText : '')), 15000);
+  const shows = await until(() => p.evaluate(() => /claude stand-in: .*Make the rain fall on the street/.test((document.querySelector('#dk-ls-body') || {}).innerText || '')), 15000);
   check('live_screen_is_the_new_session', !!shows);
   await shot('03-after-start-live', p, { toast: true });
-  await closeFull();
-  await p.waitForTimeout(300);
-  // ---- 03b: the session view's button that brings its tab forward on the Mac says so on a phone
-  const showOnMac = await until(() => p.evaluate(() => { const b = document.querySelector('#d-strip [data-act="open"]'); return b && b.offsetParent !== null ? b.textContent.trim() : null; }), 10000);
-  check('show_on_mac', showOnMac === 'Show on Mac' && !(await p.evaluate(() => /Open in /.test(document.querySelector('#d-strip').textContent))), String(showOnMac));
+  // ---- 03b: the session's sheet (its bar's "..."): the button that brings its tab forward on the Mac says so on a phone
+  await p.tap('#pbar [data-dk="pp-ses-more"]');
+  const showOnMac = await until(() => p.evaluate(() => { const b = document.querySelector('.pp-ss [data-act="open"]'); return b && b.offsetParent !== null ? b.textContent.trim() : null; }), 10000);
+  check('show_on_mac', showOnMac === 'Show on Mac' && !(await p.evaluate(() => /Open in /.test(document.querySelector('.pp-ss').textContent))), String(showOnMac));
   await shot('03b-session-view-show-on-mac');
+  await p.tap('.pp-ss .bs-done');
+  await closeFull();
+  // Back from the Live screen: its project's page, never the old project view.
+  check('back_from_live_to_its_project_page', await until(() => p.evaluate(() => location.hash === '#/desk/project/paper-boat' && !!document.querySelector('#dk .pp[data-pp="paper-boat"]') && !document.querySelector('#d-strip')), 8000));
 
   // ---- 01b: a project's New session, that project picked; Runs on devbox (MACH-007)
   await openProject('notes-app');
-  await p.waitForSelector('.ps-nsbtn', { timeout: 10000 });
-  await p.evaluate(() => window.scrollTo(0, document.querySelector('.ps-head').getBoundingClientRect().top + window.scrollY - 200));
+  await p.waitForSelector('#dk .pp-tools [data-act="ps-new"]', { timeout: 10000 });
+  await p.evaluate(() => window.scrollTo(0, 0));
   await shot('01b-project-new-session');
-  await p.tap('.ps-nsbtn');
+  await p.tap('#dk .pp-tools [data-act="ps-new"]');
   await p.waitForSelector('.ps-row', { timeout: 10000 });
   const picked = await p.$eval('.ps-row.on', (x) => x.textContent.trim());
   check('project_page_picks_its_project', picked === 'notes-app', picked);
@@ -330,15 +353,14 @@ try {
   check('stand_in_ran_on_devbox', !!devRan, devRan || ran().join(' / '));
   const onBoard = await until(async () => { const st = await state(); const x = (st.projects || []).find((q) => q.id === 'recipe-box'); return x && x.sessions.some((y) => y.surfaceId === st1.body.surfaceId) ? x.id : null; }, 25000);
   check('devbox_session_on_board', onBoard === 'recipe-box', String(onBoard));
-  const devLive = await until(() => p.evaluate(() => !document.querySelector('#lv-fs').hidden), 25000);
+  const devLive = await until(liveShown, 25000);
   check('devbox_live_screen_opens', !!devLive);
-  await until(() => p.evaluate(() => !document.querySelector('#lv-fs').hidden), 25000);
   await closeFull();
 
   // ---- 04: an idle project's Last conversation; Continue
   await openProject('portfolio');
   await p.waitForSelector('#ps-lastc [data-act="ps-continue"]', { timeout: 15000 });
-  const card = await p.evaluate(() => ({ head: document.querySelector('#ps-lastc .card-h').textContent, chip: document.querySelector('#ps-lastc .as-tag').textContent, ttl: document.querySelector('#ps-lastc .ttl').textContent, when: document.querySelector('#ps-lastc .when').textContent, live: !document.querySelector('#lv-card').hidden }));
+  const card = await p.evaluate(() => ({ head: document.querySelector('#ps-lastc .card-h').textContent, chip: document.querySelector('#ps-lastc .as-tag').textContent, ttl: document.querySelector('#ps-lastc .ttl').textContent, when: document.querySelector('#ps-lastc .when').textContent, live: !!document.querySelector('#d-strip') }));
   check('last_conversation_card', card.head === 'Last conversation' && card.chip === 'Claude Code' && card.ttl === 'Dark theme for the gallery' && /^Stopped (yesterday at|on \w+ at) \d+:\d\d [AP]M$/.test(card.when) && !card.live, JSON.stringify(card));
   await p.evaluate(() => window.scrollTo(0, document.querySelector('#ps-lastc').getBoundingClientRect().top + window.scrollY - 330));
   await shot('04-continue-idle-project');
@@ -349,7 +371,7 @@ try {
   check('continue_answered', !!rs && rs.status === 200 && /^ravenry:/.test(rs.body.surfaceId || ''), JSON.stringify(rs && brief(rs.body)));
   const resumed = await until(() => ran().find((l) => l === `claude|${fs.realpathSync(PORTF)}|--resume ${S_PORT}` || l === `claude|${PORTF}|--resume ${S_PORT}`), 15000);
   check('continue_resumes_it_in_its_folder', !!resumed, resumed || ran().join(' / '));
-  const contLive = await until(() => p.evaluate(() => !document.querySelector('#lv-fs').hidden), 25000);
+  const contLive = await until(liveShown, 25000);
   check('continue_opens_its_live_screen', !!contLive);
   await closeFull();
 
@@ -365,22 +387,21 @@ try {
   const mb5 = (posts.find((x) => x.path === '/api/sessions/move') || {}).body || {};
   check('move_last_request', mb5.projectId === 'moss' && mb5.sessionId === S_MOSS && mb5.keep === 'ravenry', JSON.stringify(mb5));
   check('move_last_answered', !!mv5 && mv5.status === 200 && /^ravenry:/.test(mv5.body.surfaceId || '') && !alive(mossH.pid), JSON.stringify(mv5 && brief(mv5.body)));
-  await until(() => p.evaluate(() => !document.querySelector('#lv-fs').hidden), 25000);
+  await until(liveShown, 25000);
   await closeFull();
 
   // ---- 06a, 06b: a session in cmux mid-turn: Move to Ravenry waits for its turn, then goes
   await openProject('paper-boat');
-  // The cmux session (the worktree one started above is another).
-  await until(() => p.evaluate(() => { for (const x of document.querySelectorAll('[data-act="session"]')) if (/Hull tilt/.test(x.getAttribute('aria-label') || '')) { x.click(); return true; } return false; }), 10000);
-  await p.waitForSelector('#ps-band .ps-band [data-act="ps-move"]', { timeout: 15000 });
-  const band = await p.evaluate(() => ({ hd: document.querySelector('#ps-band .hd').textContent, tx: document.querySelector('#ps-band .tx').textContent, b: document.querySelector('#ps-band [data-act="ps-move"]').textContent }));
+  // The cmux session's sheet (the worktree one started above is another).
+  await sheetOf(/Hull tilt/);
+  await p.waitForSelector('.pp-ss .ps-band [data-act="ps-move"]', { timeout: 15000 });
+  const band = await p.evaluate(() => ({ hd: document.querySelector('.pp-ss .ps-band .hd').textContent, tx: document.querySelector('.pp-ss .ps-band .tx').textContent, b: document.querySelector('.pp-ss [data-act="ps-move"]').textContent }));
   check('move_band_words', band.hd === 'Runs in cmux on your Mac' && band.tx === 'Move to Ravenry ends it in cmux and picks up this conversation in a Ravenry pane on your Mac. Claude is working, so it moves when this turn ends.' && band.b === 'Move to Ravenry', JSON.stringify(band));
-  await p.evaluate(() => window.scrollTo(0, document.querySelector('#lv-card').getBoundingClientRect().top + window.scrollY - 150));
   await shot('06a-move-from-cmux');
-  await p.tap('#ps-band [data-act="ps-move"]');
+  await p.tap('.pp-ss [data-act="ps-move"]');
   const mv6 = await until(() => answers.filter((a) => a.path === '/api/sessions/move')[1], 20000);
   check('move_mid_turn_waits', !!mv6 && mv6.status === 200 && mv6.body.waiting === true && alive(files['paper-boat'].h.pid), JSON.stringify(mv6 && mv6.body));
-  const waitTx = await until(() => p.evaluate(() => { const w = document.querySelector('#ps-band .ps-band.wait'); return w ? w.textContent.trim() : null; }), 15000);
+  const waitTx = await until(() => p.evaluate(() => { const w = document.querySelector('.pp-ss .ps-band.wait'); return w ? w.textContent.trim() : null; }), 15000);
   check('waiting_band', waitTx === 'Moves to Ravenry when Claude finishes its turn in cmux.', String(waitTx));
   await shot('06b-move-waiting');
   // Its turn ends: the move goes (this check's process ends, a Ravenry pane resumes it).
@@ -390,15 +411,16 @@ try {
   check('move_after_turn_done', !!gone && !!resumed6, `${gone} ${resumed6}`);
 
   // ---- a session in cmux at rest: Move to Ravenry goes at once
+  await p.evaluate(() => { const d = document.querySelector('.pp-ss .bs-done'); if (d) d.click(); });
   await openProject('notes-app');
-  await until(() => p.evaluate(() => { const rows = document.querySelectorAll('[data-act="session"]'); if (!rows.length) return true; for (const x of rows) if (/Sync settings/.test(x.getAttribute('aria-label') || '')) { x.click(); return true; } return false; }), 10000);
-  await p.waitForSelector('#ps-band [data-act="ps-move"]', { timeout: 15000 });
-  const tx7 = await p.textContent('#ps-band .tx');
+  await sheetOf(/Sync settings/);
+  await p.waitForSelector('.pp-ss [data-act="ps-move"]', { timeout: 15000 });
+  const tx7 = await p.textContent('.pp-ss .ps-band .tx');
   check('move_band_at_rest', tx7 === 'Move to Ravenry ends it in cmux and picks up this conversation in a Ravenry pane on your Mac.', tx7);
-  await p.tap('#ps-band [data-act="ps-move"]');
+  await p.tap('.pp-ss [data-act="ps-move"]');
   const mv7 = await until(() => answers.filter((a) => a.path === '/api/sessions/move')[2], 20000);
   check('move_at_rest', !!mv7 && mv7.status === 200 && /^ravenry:/.test(mv7.body.surfaceId || '') && mv7.body.say === 'Moved it to a Ravenry pane on your Mac.' && !alive(files['notes-app'].h.pid), JSON.stringify(mv7 && brief(mv7.body)));
-  const live7 = await until(() => p.evaluate(() => !document.querySelector('#lv-fs').hidden && (window.__notices || []).some((x) => x.kind === 'mine' && /Moved it/.test(x.text))), 25000);
+  const live7 = await until(() => p.evaluate(() => !document.querySelector('#dk-ls').hidden && (window.__notices || []).some((x) => x.kind === 'mine' && /Moved it/.test(x.text))), 25000);
   check('move_opens_live_screen_with_toast', !!live7);
   await closeFull();
 
@@ -409,12 +431,15 @@ try {
   fs.writeFileSync(PS, JSON.stringify(ps.filter((x) => alive(x.pid))));
   const also = await until(async () => { const x = sessOf(await state(), S_NOTES); return x && x.s.phoneMove && x.s.phoneMove.kind === 'also' ? x.s : null; }, 70000, 500);
   check('also_open_state', !!also && /^ravenry:/.test(also.surfaceId) && also.alsoOpen && also.alsoOpen.name === 'cmux', JSON.stringify(also && { surfaceId: also.surfaceId, alsoOpen: also.alsoOpen, phoneMove: also.phoneMove }));
-  await until(() => p.evaluate(() => { for (const x of document.querySelectorAll('[data-act="session"]')) if (/Sync settings/.test(x.getAttribute('aria-label') || '') && !x.classList.contains('sel')) { x.click(); return false; } return !!document.querySelector('#ps-band [data-keep="outside"]'); }), 15000);
-  const band7 = await p.evaluate(() => ({ hd: (document.querySelector('#ps-band .hd') || {}).textContent, tx: (document.querySelector('#ps-band .tx') || {}).textContent, b: [...document.querySelectorAll('#ps-band [data-act="ps-move"]')].map((x) => x.textContent) }));
+  // Its Live screen (the Ravenry pane it moved to), then its bar's "...".
+  await p.evaluate((h) => { location.hash = h; }, `#/desk/live/${encodeURIComponent(`notes-app/${also.surfaceId}`)}`);
+  await until(liveShown, 10000);
+  await p.tap('#pbar [data-dk="pp-ses-more"]');
+  await until(() => p.evaluate(() => !!document.querySelector('.pp-ss [data-keep="outside"]')), 15000);
+  const band7 = await p.evaluate(() => ({ hd: (document.querySelector('.pp-ss .ps-band .hd') || {}).textContent, tx: (document.querySelector('.pp-ss .ps-band .tx') || {}).textContent, b: [...document.querySelectorAll('.pp-ss [data-act="ps-move"]')].map((x) => x.textContent) }));
   check('also_open_band', band7.hd === 'Also open in cmux' && band7.tx === 'This conversation runs in Ravenry and in cmux on your Mac. Both write to it, so keep one.' && band7.b.join('|') === 'Keep it in Ravenry|Keep it in cmux', JSON.stringify(band7));
-  await p.evaluate(() => window.scrollTo(0, document.querySelector('#lv-card').getBoundingClientRect().top + window.scrollY - 150));
   await shot('07-also-open-in-cmux');
-  await p.tap('#ps-band [data-keep="outside"]');
+  await p.tap('.pp-ss [data-keep="outside"]');
   const mv8 = await until(() => answers.filter((a) => a.path === '/api/sessions/move')[3], 20000);
   const mb8 = (posts.filter((x) => x.path === '/api/sessions/move')[3] || {}).body || {};
   check('keep_it_there_request', mb8.projectId === 'notes-app' && mb8.sessionId === S_NOTES && mb8.keep === 'outside', JSON.stringify(mb8));
@@ -429,7 +454,7 @@ try {
   const cl = await ctx('light');
   const pl = await cl.newPage();
   await pl.goto(`${PH}/?k=${encodeURIComponent(KEY)}`);
-  await pl.waitForSelector('#pchips .pchip', { timeout: 20000 });
+  await pl.waitForSelector('#pbar [data-act="pn-new"]', { timeout: 20000 });
   // Light, from More's Theme, as a person picks it.
   // The theme sits under More in the bottom bar (navigation step 3), then back to the Desk.
   await pl.tap('#bnav [data-pnav="more"]');

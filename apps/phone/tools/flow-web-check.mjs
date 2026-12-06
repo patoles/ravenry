@@ -335,6 +335,25 @@ flow('phone-ideas-talk-it-through', 'NAVIGATION.md step 4 (Your ideas: Talk it t
     c.ok('back_on_ideas', await p.waitForSelector('.id-view .id-idea', { timeout: 5000 }).then(() => true).catch(() => false));
   });
 
+flow('phone-old-address-opens-project-page', 'NAVIGATION.md, Ways into a project on the phone (after 0.1.78 reopened on the old project view)',
+  'the app reopened on #chord-lab with Projects stored as its last view (0.1.78\'s own state) shows chord-lab\'s page on the Desk, never the old project view; its session\'s "..." has its Context and Live screen',
+  async (c) => {
+    const p = c.page;
+    await c.freshDesk();
+    await p.evaluate(() => { localStorage.setItem('mc.view', JSON.stringify('projects')); localStorage.setItem('mc.pick', JSON.stringify({ id: 'chord-lab', at: Date.now() - 60000 })); });
+    await c.openAt('#chord-lab');
+    const at = await p.waitForFunction(() => (document.querySelector('#dk .pp[data-pp="chord-lab"]') ? location.hash : null), null, { timeout: 15000 }).then((h) => h.jsonValue()).catch(() => null);
+    c.ok('project_page', at === '#/desk/project/chord-lab', at);
+    c.ok('no_old_view', !(await p.$('#d-strip')) && !(await p.$('#d-headbox')));
+    const more = p.locator('#dk .pp-ses [data-dk="pp-ses-more"]').first();
+    if (await more.count()) {
+      await more.tap();
+      const sheet = await p.waitForSelector('.pp-ss', { timeout: 5000 }).then((e) => e.innerText()).catch(() => '');
+      c.ok('session_sheet', /Context/.test(sheet) && /Live screen/.test(sheet), sheet.slice(0, 200));
+      await p.locator('.pp-ss .bs-done').tap();
+    }
+  });
+
 flow('phone-rules-page', 'NAVIGATION.md step 5 (Rules with the decisions), the navigation picture A\'s A-rules-phone.png',
   'More\'s Rules opens Rules with Back to More, its tabs All, Rules, Decisions, Suggested, Replaced; the Decisions tab shows only decisions; Back returns to More',
   async (c) => {
@@ -538,6 +557,8 @@ try {
   const c = {
     page, B, OUT, T,
     /** The page opened afresh on the Desk, as he opens it (its history starting there). */
+    // The board opened cold on an address (signed in already).
+    async openAt(hash) { await page.goto(`${PH}/${hash}`); },
     async freshDesk() { await page.goto(DESK_URL); await page.waitForSelector('#dk .dk-card', { timeout: 20000 }); await sleep(800); },
     /**
      * That project's session chat open, its box ready: a press on its card's "Read it all in its chat" (or "Open its
