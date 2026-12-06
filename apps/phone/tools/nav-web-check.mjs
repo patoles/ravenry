@@ -247,6 +247,47 @@ try {
   await sleep(600);
   check('desk_nothing_sideways_360', await W());
   await p.screenshot({ path: path.join(OUT, 'nav-desk-360.png') });
+  // The route check (docs/NAVIGATION.md step 6, "Routes kept" and "Routes from the Desk"): every address and every spot
+  // lands on the board's own pages, the bottom bar there, never a retired page (Plans, Objectives).
+  const where = () => p.evaluate(() => {
+    const vis = (sel) => { const e = document.querySelector(sel); return !!(e && !e.hidden && e.getClientRects().length); };
+    return {
+      hash: location.hash, bar: vis('#bnav'), top: (document.querySelector('#pbar') || {}).innerText || '',
+      desk: vis('#dk .dk-pjs'), pp: vis('#dk .pp[data-pp]'), talk: vis('#dk-tk'), ideas: vis('.id-view'), rules: vis('.rl-view'), more: vis('#pn-more'),
+      pages: vis('#pn-pages'), projects: !document.querySelector('#mc').classList.contains('not-projects'),
+      retired: /(^|\n)(Objectives|Plan)(\n|$)/.test((document.querySelector('#pbar') || {}).innerText || '') || [...document.querySelectorAll('[data-view="objectives"], [data-view="plans"]')].some((e) => e.getClientRects().length),
+    };
+  });
+  const routes = [
+    ['route_hash_plan_project', '#/plan/chord-lab', (s) => s.hash === '#/desk/project/chord-lab' && s.pp],
+    ['route_hash_plans', '#/plans', (s) => s.hash === '#/desk' && s.desk],
+    ['route_hash_objectives', '#/objectives', (s) => s.hash === '#/desk' && s.desk],
+    ['route_hash_projects', '#/projects', (s) => s.hash === '#/projects' && s.projects],
+    ['route_hash_desk', '#/desk', (s) => s.desk],
+    ['route_hash_talk', '#/desk/talk', (s) => s.talk],
+    ['route_hash_project', '#/desk/project/chord-lab', (s) => s.pp],
+    ['route_hash_ideas', '#/ideas', (s) => s.ideas],
+    ['route_hash_more', '#/more', (s) => s.more],
+    ['route_hash_rules', '#/rules', (s) => s.rules],
+    ['route_hash_ship', '#/ship', (s) => s.hash === '#/ship'],
+    ['route_hash_pages', '#/pages', (s) => s.pages],
+  ];
+  for (const [name, hash, want] of routes) {
+    await p.evaluate((h) => { location.hash = h; }, hash);
+    const s = await until(async () => { const x = await where(); return want(x) ? x : null; }, 6000) || await where();
+    check(name, want(s) && s.bar && !s.retired, JSON.stringify(s));
+  }
+  // Pages lists no Objectives any more.
+  await p.evaluate(() => { location.hash = '#/pages'; });
+  await until(() => p.evaluate(() => (document.querySelector('#pn-pages') ? true : null)), 4000);
+  check('route_pages_no_objectives', await p.evaluate(() => !/Objectives/.test((document.querySelector('#pn-pages') || {}).innerText || '')));
+  // Opened cold on a retired address: its project's page.
+  await p.goto(`${PH}/?k=${encodeURIComponent(KEY)}#/plan/chord-lab`);
+  const cold = await until(async () => { const x = await where(); return x.pp ? x : null; }, 15000) || await where();
+  check('route_cold_plan_project', cold.pp && cold.hash === '#/desk/project/chord-lab' && cold.bar && !cold.retired, JSON.stringify(cold));
+  await p.goto(`${PH}/?k=${encodeURIComponent(KEY)}#/objectives`);
+  const cold2 = await until(async () => { const x = await where(); return x.desk ? x : null; }, 15000) || await where();
+  check('route_cold_objectives', cold2.desk && cold2.hash === '#/desk' && !cold2.retired, JSON.stringify(cold2));
   check('no_page_errors', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('ran', false, e.stack || e.message);

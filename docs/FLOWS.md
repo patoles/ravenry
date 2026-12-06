@@ -181,7 +181,7 @@ on the fix (c3fd488f, 84 ms); `seen-fold-fast` and
 - `project-page-head`: a project's page: its folder, its name and what waits ("N needs you"), Open in terminal, "New work in <name>", Waiting on you with Answer, its brief and Sessions with Chat and Open in terminal (NAV-014 (the project page picture))
 - `sidebar-pages-open-in-desk`: Talk, Ideas, Rules, Ship and Pages each open in the Desk's main area with their row lit and their name in the top bar, within 150 ms; Esc brings the Desk back (NAVIGATION.md pages, 9ac633c2; ship-complete-surfaces)
 - `foot-three-controls`: the sidebar's foot holds exactly Settings, the phone button and ··· (59a39ec2, 1bc16ede (the sidebar foot))
-- `foot-menu-items`: the foot's ··· lists Learn Ravenry, Machines, Alerts, Sessions and memory, Decisions, Plans, Objectives (its menu read, never shown) (NAVIGATION.md "Carried over" (the foot's ···))
+- `foot-menu-items`: the foot's ··· lists Learn Ravenry, Machines, Alerts, Sessions and memory, and no longer Decisions (Rules has them, step 5), Plans or Objectives (retired, step 6) (its menu read, never shown) (NAVIGATION.md "Carried over" (the foot's ···))
 - `foot-phone-card`: the foot's phone button opens the phone card over the Desk; Esc closes it and the Desk is as it was (59a39ec2, NAV-012 (the phone card))
 - `desk-top-bar`: the Desk's top bar: Desk, the plan usage chip, Workers on, "N working", "N calls wait for you", New work, and Updates at the head of Your calls (NAV-012, NOTIFICATIONS.md (Updates), the plan usage picture A)
 - `calls-band-kind-and-wait`: every call card leads with its band: its kind and "new" or "waiting N min" (two calls asked now, drawn new) (DESK-019 (the cards picture I))

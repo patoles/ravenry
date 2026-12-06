@@ -1508,17 +1508,17 @@ try {
   await backRow('Search', () => tapUntil('[data-act="pn-search"]', () => page('document.querySelector("#pn-q") ? 1 : null')), home, 'arrow');
   await backRow('Pages', () => nav('pages'), home, 'any');
   await backRow('a page', async () => { await nav('pages'); await tapUntil('#pn-pages [data-view^="page/"]', () => page('document.querySelector("#pv-t") ? 1 : null')); }, atPages, 'arrow');
-  await backRow('Objectives', async () => { await nav('pages'); await tapUntil('#pn-pages [data-view="objectives"]', async () => ((await look()).title === 'Objectives' ? 1 : null)); }, atPages, 'arrow');
   await backRow('Ideas', () => nav('ideas'), home, 'any');
-  await backRow('an idea, open', async () => { await nav('ideas'); await tapUntil('.idea', async () => ((await look()).way === 'arrow' ? 1 : null)); }, (t) => t && !t.layers && t.pnav === 'ideas' && /Ravenry/.test(t.title), 'arrow');
+  await backRow('an idea, open', async () => { await nav('ideas'); await tapUntil('.id-idea .id-ttl', async () => ((await look()).way === 'arrow' ? 1 : null)); }, (t) => t && !t.layers && t.pnav === 'ideas' && /Ideas/.test(t.title), 'arrow');
   await backRow('Rules', () => nav('rules'), home, 'any');
-  await backRow('Rules, Suggested', async () => { await nav('rules'); await tapUntil('[data-rtab="sug"]', async () => ((await look()).sug ? 1 : null)); }, (t) => t && t.pnav === 'rules' && !t.sug, 'any');
+  await backRow('Rules, Add a rule', async () => { await nav('rules'); await tapUntil('#pbar [data-rl="add"]', () => page('document.querySelector("#rl-add") ? 1 : null')); }, (t) => t && t.pnav === 'more', 'any');
   await backRow('Ship', () => nav('ship'), home, 'any');
   await backRow('New project', async () => { await tapUntil('#pbar [data-act="pn-new"]', () => page('document.querySelector("#pmenu [data-act=pn-new-project]") ? 1 : null')); await tapUntil('#pmenu [data-act="pn-new-project"]', () => page('document.querySelector("#modal-title") ? 1 : null')); }, home, 'arrow');
   await backRow('New session', async () => { await tapUntil('#pbar [data-act="pn-new"]', () => page('document.querySelector("#pmenu [data-act=pn-new-session]") ? 1 : null')); await tapUntil('#pmenu [data-act="pn-new-session"]', () => page('document.querySelector("#modal-title") ? 1 : null')); }, home, 'arrow');
   await backRow('Write the brief', async () => { await tapUntil('#pchips .pchip[data-id="portfolio"]', async () => ((await title()) === 'portfolio' ? 1 : null)); await tapUntil('[data-act="write-brief"]', () => page('document.querySelector("#modal-title") ? 1 : null')); }, home, 'arrow');
   await backRow('New plan', async () => { await tapUntil('#pchips .pchip[data-id="garden-planner"]', async () => ((await title()) === 'garden-planner' ? 1 : null)); await tapUntil('[data-act="plan-new"]', () => page('document.querySelector("#plan-phone .body") ? 1 : null')); }, home, 'arrow');
-  await backRow('a plan, full page', () => page('location.hash = "#/plan/garden-planner"; 1'), home, 'arrow');
+  // A plan's address is its project's page now (docs/NAVIGATION.md step 6).
+  await backRow('a plan (its project\'s page)', () => page('location.hash = "#/plan/garden-planner"; 1'), home, 'arrow');
   check(walked.every((x) => x.endsWith(':ok')), `Android's Back goes one level up on every row (${walked.length}): each with its way out on the screen (a back arrow at the top left, or Done on a sheet)`, walked.filter((x) => !x.endsWith(':ok')).join(' | ') || walked.map((x) => x.split(':')[0]).join(', '));
   const noSettings = await nav('pages').then(() => page('document.querySelector("#pn-pages [data-act=pn-settings]") ? "listed" : "not listed"'));
   check(noSettings === 'not listed', 'Settings is not in Pages (the menu\'s only)', noSettings);

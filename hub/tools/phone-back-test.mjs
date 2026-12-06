@@ -82,11 +82,10 @@ await row('Sessions', async () => { await go('#portfolio'); await click('#memchi
 await row('Search', async () => { await go('#/desk'); await click('[data-act="pn-search"]'); }, { way: 'arrow', after: (t) => atDesk(t) });
 await row('Pages', async () => { await go('#/pages'); }, { way: 'arrow', after: (t) => atMore(t) });
 await row('A page', async () => { await go('#/pages'); await click('#pn-pages [data-view^="page/"]'); }, { way: 'arrow', after: (t) => atPages(t) });
-await row('Objectives', async () => { await go('#/pages'); await click('#pn-pages [data-view="objectives"]'); }, { way: 'arrow', after: (t) => atPages(t) });
 await row('Ideas', async () => { await go('#/ideas'); }, { way: 'any', after: (t) => atDesk(t) });
-await row('An idea, open', async () => { await go('#/ideas'); await click('.idea'); }, { way: 'arrow', after: (t) => noLayer(t) && t.pnav === 'ideas' && /Ravenry/.test(t.title) });
+await row('An idea, open', async () => { await go('#/ideas'); await click('.id-idea .id-ttl'); }, { way: 'arrow', after: (t) => noLayer(t) && t.pnav === 'ideas' && /Ideas/.test(t.title) });
 await row('Rules', async () => { await go('#/rules'); }, { way: 'arrow', after: (t) => atMore(t) });
-await row('Rules, Suggested', async () => { await go('#/rules'); await click('[data-rtab="sug"]'); }, { way: 'arrow', after: async (t) => noLayer(t) && t.pnav === 'more' && (await p.evaluate(() => !document.querySelector('[data-rtab="sug"].on, [data-rtab="sug"][aria-selected="true"]'))) });
+await row('Rules, Add a rule', async () => { await go('#/rules'); await click('#pbar [data-rl="add"]'); }, { way: 'arrow', after: async (t) => noLayer(t) && t.pnav === 'more' && (await p.evaluate(() => !document.querySelector('#rl-add'))) });
 await row('Ship', async () => { await go('#/ship'); }, { way: 'arrow', after: (t) => atMore(t) });
 // The top bar's +: a menu, then New project or New session, each a full screen.
 await row('New menu (+)', async () => { await go('#/desk'); await click('#pbar [data-act="pn-new"]'); }, { way: 'any', after: (t) => atDesk(t) });
@@ -94,7 +93,8 @@ await row('New project', async () => { await go('#/desk'); await click('#pbar [d
 await row('New session', async () => { await go('#/desk'); await click('#pbar [data-act="pn-new"]'); await click('#pmenu [data-act="pn-new-session"]'); }, { way: 'arrow', after: (t) => atDesk(t) });
 await row('New session (project page)', async () => { await go('#portfolio'); await click('.ps-nsbtn'); }, { way: 'arrow', after: (t) => atList(t) });
 await row('Write the brief', async () => { await go('#portfolio'); await click('[data-act="write-brief"]'); }, { way: 'arrow', after: (t) => atList(t) });
-await row('A plan, full page', async () => { await go('#/plan/garden-planner'); }, { way: 'arrow', after: (t) => atList(t) });
+// A plan's address is its project's page now (docs/NAVIGATION.md step 6): Back is the Desk.
+await row('A plan (its project\'s page)', async () => { await go('#/plan/garden-planner'); }, { way: 'arrow', after: (t) => atDesk(t) });
 await row('New plan', async () => { await go('#garden-planner'); await click('[data-act="plan-new"]'); await p.waitForTimeout(600); }, { way: 'arrow', after: (t) => atList(t) });
 
 // A dialog the board does not know yet.

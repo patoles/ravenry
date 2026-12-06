@@ -25,7 +25,8 @@ extension Board {
             openPicker: { [weak self] id in self?.openPickerFromDesk(id, at: nil, why: "pick side by side") },
             openSession: { [weak self] key in
                 guard let self else { return }
-                if key.hasPrefix("plan:") { self.fromDesk { $0.openPlan(String(key.dropFirst(5)), title: nil) }; return }
+                // A plan is its piece of work (docs/NAVIGATION.md step 6): the project's page, that work in the panel.
+                if key.hasPrefix("plan:") { _ = self.deskRoute(key); return }
                 self.openFramed(why: "open \(key)", session: key)
                 self.toTerminal(why: "open \(key)")
                 self.topLevel { $0.pickSession(key, why: "desk") }
@@ -74,6 +75,7 @@ extension Board {
             },
             unframe: { [weak self] in self?.showDesk(why: "the Desk's sidebar") },
             openIdea: { [weak self] id in self?.fromDesk { $0.openIdea(id) } },
+            route: { [weak self] key in _ = self?.deskRoute(key) },
             undoable: { [weak self] text, run in guard let self else { return }; self.undoable(text, undo: (t("notice.undo"), run), at: self.desk) })
         // Cmd+[ while the Desk frames what it opened: back to where it came from (the trace picture A).
         monitorFrameBack()
@@ -85,6 +87,44 @@ extension Board {
             self.desk.update(self.hub.state)
         }
         if openOnWhere == "desk" { DispatchQueue.main.async { [weak self] in self?.showDesk(why: "open on the Desk") } }
+    }
+
+    /// The routes kept (docs/NAVIGATION.md step 6): a way in to a retired page lands where it lives now, in the Desk.
+    /// `plan:<project>`: the project's page, its piece of work for that plan in the panel; `plans`: the Desk;
+    /// `objectives`: the page of the project used last, else the Desk; `decisions`: Rules, on Decisions; the Desk's own
+    /// pages (`ideas`, `rules`) under its sidebar. False: not one of them.
+    func deskRoute(_ key: String) -> Bool {
+        let st = hub.state
+        let land = { [weak self] (run: (DeskView) -> Void) in
+            guard let self else { return }
+            self.showDesk(why: "route \(key)")
+            run(self.desk)
+        }
+        if key.hasPrefix("plan:") {
+            let pid = String(key.dropFirst(5))
+            guard st?.project(pid) != nil else { land { $0.show(project: nil) }; note("desk: route \(key), no such project"); return true }
+            let w = st?.works.filter { $0.project == pid && $0.state != "accepted" }.sorted { ($0.startedAt ?? "") > ($1.startedAt ?? "") }.first
+            land { $0.show(project: pid, work: w?.id) }
+            note("desk: route \(key) -> project \(pid)\(w.map { " work \($0.id)" } ?? "")")
+            return true
+        }
+        switch key {
+        case "plans":
+            land { $0.show(project: nil) }
+        case "objectives":
+            let used: String? = st?.openOn?.projectId
+            let pid = used.flatMap { st?.project($0) != nil ? $0 : nil } ?? desk.scope
+            land { $0.show(project: pid) }
+        case "decisions":
+            openDecisions()
+            return true
+        case "ideas", "rules":
+            land { $0.showPage(key) }
+        default:
+            return false
+        }
+        note("desk: route \(key)")
+        return true
     }
 
     /// Where the window opens: the setting (Settings, Behavior, Open on), the Desk by default. Off every screen (a

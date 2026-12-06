@@ -198,22 +198,15 @@ extension SelfTestBoard {
         if let bar = board.root.traceBack as? TraceBackBar { pressDesk(bar.back) }
         check("desk_back_to_the_work", wait(3) { self.board.deskShown && d.scope == nil && d.selected == wid && self.board.root.traceBack == nil })
 
-        // A page over the whole sheet from the Desk (Open plan): one head, Back to the Desk its own link, the
-        // Desk's bar hidden under it (it lay on the page's head); the link and Close both go back to the Desk.
+        // A plan from the Desk (a work's plan link, `plan:<project>`): its project's page, its piece of work in the panel,
+        // never the plan page (docs/NAVIGATION.md step 6, Routes kept); Esc back to the Desk.
         d.host?.openSession("plan:garden-planner")
-        let plan = board.plan
-        _ = wait(4) { self.board.root.middle === plan && !self.board.deskShown }
-        settle(0.5)
-        let ph = headClash(plan.head, in: plan)
-        check("desk_plan_page_one_head", board.root.middle === plan && board.root.traceBack?.isHiddenOrHasHiddenAncestor == true && plan.buttons["back"]?.title == "‹  " + deskBackName && ph.ok,
-              "back \(plan.buttons["back"]?.title ?? "none"): " + ph.detail)
-        deskShot("desk-3b-plan-from-desk.png")
-        if let b = plan.buttons["back"] { pressDesk(b) }
-        check("desk_plan_page_back_link", wait(3) { self.board.deskShown && self.board.root.traceBack == nil }, board.log.suffix(3).joined(separator: " | "))
-        d.host?.openSession("plan:garden-planner")
-        _ = wait(4) { self.board.root.middle === plan && !self.board.deskShown }
-        plan.closeButton?.performClick(nil)
-        check("desk_plan_page_close_to_desk", wait(3) { self.board.deskShown && self.board.root.traceBack == nil }, board.log.suffix(3).joined(separator: " | "))
+        let gw = hub.state?.works.filter { $0.project == "garden-planner" && $0.state != "accepted" }.sorted { ($0.startedAt ?? "") > ($1.startedAt ?? "") }.first
+        check("desk_plan_link_project_page", wait(4) { self.board.deskShown && !self.board.deskFrame && d.scope == "garden-planner" && (gw == nil || d.selected == gw?.id) } && self.board.root.traceBack == nil,
+              "scope \(d.scope ?? "-") selected \(d.selected ?? "-") framed \(board.deskFrame) \(board.log.suffix(2))")
+        deskShot("desk-3b-plan-link-project-page.png")
+        _ = escKey(); _ = escKey()
+        check("desk_plan_link_esc_to_desk", wait(3) { self.board.deskShown && d.scope == nil }, board.log.suffix(3).joined(separator: " | "))
 
         // The proofs beside the worker's lines, and the person's word on them (SelfTestDeskProofs.swift).
         deskProofTiles(d, hub)

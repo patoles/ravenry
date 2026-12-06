@@ -327,11 +327,8 @@ extension DeskView {
         m.addItem(.separator())
         let mem = current?.memoryLine.map { " · " + t("side.memory", ["mem": $0]) } ?? ""
         m.addItem(MenuAction.item(t("sess.manage") + mem) { [weak self] in self?.log.append("foot sessions"); self?.host?.boardPage("sessions") })
-        // Plans and Objectives (all projects) until step 6 retires their pages: a plan is a piece of work, an objective
-        // a project's (docs/NAVIGATION.md, Carried over).
-        for p in current?.pages ?? [] where p.slot != nil && p.origin != "project" && (p.icon == "plans" || p.icon == "target") {
-            m.addItem(MenuAction.item(p.label) { [weak self] in self?.log.append("foot \(p.key)"); self?.host?.boardPage(p.key) })
-        }
+        // Plans and Objectives are retired (docs/NAVIGATION.md step 6): a plan is a piece of work (Moving, its steps), an
+        // objective a project's (its page); their old ways in land there (DeskBoard.swift deskRoute).
         return m
     }
 

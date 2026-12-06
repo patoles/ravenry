@@ -251,6 +251,41 @@ decisions` dec_desk_*, the phone's `nav-web-check` rules_*, the flows
 rules-desk-page, rules-undo-a-decision, phone-rules-page and
 phone-rules-undo-a-decision.
 
+### Step 6: Plans and Objectives retired
+
+A plan is a piece of work (Moving, its steps; Done once accepted) and an
+objective a project's (its page's Objectives): their own pages go.
+
+- The Mac: the foot's menu has no Plans or Objectives; a way in lands in
+  the Desk (`Board.deskRoute`, taken by every `openPage` while Open on is
+  Desk, by the Desk's own `showPage` and by `plan:` links): `plan:<project>`
+  the project's page with its piece of work in the panel, `plans` the Desk,
+  `objectives` the page of the project used last (else the Desk),
+  `decisions` Rules on Decisions. `newplan:<project>` (New work's full
+  plan) stays, inside the Desk's window.
+- The phone and the browser: `#/plan/<project>` (and a plan's links, a
+  gate's "Open the plan") the project's page; `#/plans` and `#/objectives`
+  the Desk; `#/projects` All N; Pages lists no Objectives; the wide board's
+  tabs have neither (`retiredView` in hub/public/app.js, at a cold start
+  too).
+- The old board's own window (Open on: Projects) keeps its pages until it
+  is retired itself (Routes from the Desk, the last step).
+
+The route check: `sidetest --screen home` route_* walks each sidebar page
+and a project's row (route_sidebar_*), the routes kept (route_plan_*,
+route_page_plans_the_desk, route_page_objectives_project_page,
+route_page_decisions_rules, route_desk_page_key_*,
+route_newplan_inside_the_desk, route_decisions_lands_on_rules) and the
+routes from the Desk (route_trace_*, route_open_in_terminal_*,
+route_pick_viewer_*, route_brief_*, route_board_page_*, route_new_project_*,
+route_pick_session_anywhere_*, route_shift_cmd_e_*,
+route_sidebar_press_unframes, route_idea_page_*, route_updates_activity),
+each landing inside the Desk's window (its sidebar and top bar the Desk's,
+the board's own sidebar and panel hidden, never a retired page);
+`nav-web-check` route_hash_* walks every address (the retired ones, each
+bottom bar spot, More's pages, a project's page, Talk) and
+route_cold_* opens the retired ones cold.
+
 ## Carried over from the old view
 
 The maintainer, 2026-12-01: "Idle projects should be collapse. Dont make me
@@ -283,7 +318,7 @@ the counts, the sidebar, nothing leaving the Desk) is kept as it was.
 | The memory line opens Sessions (SESS-027) | keep as a budget (the direction keeps budgets visible) | the foot's menu, "Sessions and memory · Claude 2.8 GB" | More, the old list's chip | `--screen home` home_foot_menu |
 | Settings, the phone, Alerts, Learn, Machines at the foot | keep | the foot: Settings, the phone (its card over the Desk above it, lit while open), the menu with the rest, Machines' dot | More | `--screen home` home_foot_three_controls, home_foot_phone_opens_card, home_foot_menu, home_foot_menu_learn; `nav-web-check` more_* |
 | Decisions (the sidebar's row) | translate: the decisions are Rules' (step 5) | Rules, on Decisions | Rules, on Decisions | `--screen home` home_foot_menu, route_decisions_lands_on_rules; `nav-web-check` rules_* |
-| Plans and Objectives (the sidebar's rows) | translate: a plan is a piece of work (Moving, its steps), an objective a project's (the project page); the foot's menu until step 6 retires the pages | the foot's menu | More until step 6 | `--screen home` home_foot_menu |
+| Plans and Objectives (the sidebar's rows) | translate: a plan is a piece of work (Moving, its steps), an objective a project's (the project page); retired in step 6, their ways in redirect (Routes kept) | the project page | the project page | `--screen home` home_foot_menu_no_plans_objectives, route_*; `nav-web-check` route_* |
 | The pages never scroll away | keep | pinned; only the projects scroll | the bottom bar | `--screen home` home_side_pages_pinned |
 | The sidebar folds (Cmd+Ctrl+S) and its width drags (NAV-007) | keep the fold (Ctrl+Cmd+S folds the Desk's own sidebar); its width stays fixed. Never folded by itself: a panel too wide for the window lies over the main column | Ctrl+Cmd+S | n/a | `--screen home` gap_ctrl_cmd_s_*, gap_900_panel_keeps_the_sidebar |
 | Talk from a row at the top of the phone Desk (decision 2026-11-29) | translate: Talk is a page of its own (picture A) | Talk in the sidebar | the bottom bar's Talk | `desk-talk-check` talk_in_the_bottom_bar |
@@ -321,7 +356,7 @@ sidebar goes back to the Desk's own pages.
 | Open in terminal (the project page's head, a session row) | the same, on that session's tab | the same | route_open_in_terminal_* |
 | The pick viewer (a card's pictures large, A/B/C, Circle a part, Pick) | in the main area, "‹ Back to the Desk" at its head | its head's link, Close | route_pick_viewer_* |
 | The brief (Open the brief, a project's menu) | in the main area | its head's link | route_brief_* |
-| A plan (a work's plan link, `plan:<project>`) | in the main area (step 6: the project page) | its head's link | route_plan_* |
+| A plan (a work's plan link, `plan:<project>`) | the project's page, its piece of work in the panel (step 6) | the sidebar, Esc | route_plan_project_page_its_work, route_plan_link_project_page |
 | Learn, Machines, Alerts, Sessions and memory (the foot's menu) | in the main area | its head's link | route_board_page_* |
 | Decisions (`decisions`, a notice's Show) | Rules, on Decisions (step 5), the one lit | the sidebar | route_decisions_lands_on_rules |
 | New project (the sidebar, a project's menu) | in the main area | its Close | route_new_project_* |
@@ -396,4 +431,6 @@ the phone's `nav-web-check` model_label_not_styled_as_a_control.
 - Step 5 done: Rules with the decisions on the Mac and the phone (the
   section above); the foot's menu no longer has Decisions, a way into them
   (`decisions`, a notice's Show) lands on Rules.
-- Step 6 is next: Plans and Objectives keep their pages until it.
+- Step 6 done: Plans and Objectives retired (the section below); every
+  way in listed in Routes kept and Routes from the Desk walked by the route
+  check, Mac and phone.

@@ -94,6 +94,9 @@ struct DeskHost {
     var unframe: () -> Void = {}
     /// An idea's own page (its thread, its rounds: IdeaPage.swift), in the Desk's main area.
     var openIdea: (String) -> Void = { _ in }
+    /// A way in to a retired page (docs/NAVIGATION.md step 6, Routes kept): "plans", "objectives", "decisions",
+    /// "plan:<project>"; where it lands now (DeskBoard.swift deskRoute).
+    var route: (String) -> Void = { _ in }
     /// Something done on the Desk's own page that can be taken back: its band at the page's head with Undo.
     var undoable: (String, @escaping () -> Void) -> Void = { _, _ in }
 }
@@ -1163,6 +1166,8 @@ final class DeskView: Box {
 
     /// A page under the sidebar (docs/NAVIGATION.md): Ideas, Rules, Ship, a page Pages lists, or "pages", the list.
     func showPage(_ key: String) {
+        // Retired pages (docs/NAVIGATION.md step 6, Routes kept): Plans the Desk, Objectives a project's page, Decisions Rules.
+        if key == "plans" || key == "objectives" || key == "decisions" { host?.route(key); return }
         if framed { host?.unframe() }
         leavePage()
         talkShown = false

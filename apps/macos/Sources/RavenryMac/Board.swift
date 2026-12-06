@@ -1073,6 +1073,8 @@ final class Board: NSObject {
     func openPage(_ key: String, _ name: String) {
         // The sidebar's Desk row: the Desk over the window (DeskBoard.swift).
         if key == "desk" { showDesk(why: "sidebar"); return }
+        // Open on: Desk: a retired page's way in and the Desk's own pages land in the Desk (docs/NAVIGATION.md step 6).
+        if openOnWhere == "desk", deskRoute(key) { return }
         // While the npm board keeps the data, what needs the app's hub points there (NpmSwitch.swift).
         if npmPoints(key) { return }
         // "brief:<project>#handoff": the brief at that section (the panel's hand-off card).

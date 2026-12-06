@@ -104,11 +104,11 @@ extension SelfTestBoard {
         // One count: the Dock's badge is the Desk's calls (the sweep's notes: the Desk said 7, the Dock 6).
         check("home_dock_badge_is_the_desks_count", wait(5) { NSApp.dockTile.badgeLabel == DockBadge.label(d.shownCalls(hub.state!, nil)) },
               "badge \(NSApp.dockTile.badgeLabel ?? "none") desk \(d.shownCalls(hub.state!, nil)) hub \(hub.state?.counts["you"] ?? -1)")
-        // Plans and Objectives after them until step 6 (the sweep's notes: no way in from the Desk).
+        // Plans and Objectives retired (step 6): never in the foot's menu.
         let planObj = (hub.state?.pages ?? []).filter { $0.slot != nil && $0.origin != "project" && ($0.icon == "plans" || $0.icon == "target") }.map(\.label)
-        check("home_foot_menu_plans_objectives", planObj.count == 2 && planObj.allSatisfy { fm.contains($0) }, "\(planObj) in \(fm)")
+        check("home_foot_menu_no_plans_objectives", !planObj.isEmpty && planObj.allSatisfy { !fm.contains($0) }, "\(planObj) in \(fm)")
         // Decisions are Rules' now (step 5): never in the foot's menu.
-        check("home_foot_menu", d.rows["footMenu"] != nil && fm.count == 4 + planObj.count && fm[0] == t("side.learn") && fm[1].hasPrefix(t("side.machines")) && fm[2] == t("side.alerts")
+        check("home_foot_menu", d.rows["footMenu"] != nil && fm.count == 4 && fm[0] == t("side.learn") && fm[1].hasPrefix(t("side.machines")) && fm[2] == t("side.alerts")
               && fm[3].hasPrefix(t("sess.manage")) && !fm.contains(t("side.decisions")) && !fm.contains(t("side.phone")), fm.joined(separator: "|"))
         // A project's row has the board's project menu (SESS-030).
         let pm = d.projectMenu("paper-boat").items.filter { !$0.isSeparatorItem }.map(\.title)
@@ -182,6 +182,7 @@ extension SelfTestBoard {
         homeIdeas(d, hub)
         homeRules(d, hub)
         homeRoutes(d, hub)
+        homeRoutesKept(d, hub)
         homeGaps(d, hub)
 
         // Light, as the picture's twin, the sidebar at its top.
@@ -428,7 +429,6 @@ extension SelfTestBoard {
         check("route_pick_viewer_has_a_pick", pick != nil, "\(hub.state?.checkpoints.map { "\($0["kind"] ?? "")/\($0["state"] ?? "")" } ?? [])")
         if let pick { route("pick_viewer", from: nil, picture: "route-pick.png") { d.host?.openPicker(pick) } }
         route("brief", from: "paper-boat") { d.host?.openBrief("paper-boat") }
-        route("plan", from: "paper-boat") { d.host?.openSession("plan:paper-boat") }
         for key in ["side.learn", "side.machines", "side.alerts", "sessions"] {
             route("board_page_\(key.replacingOccurrences(of: ".", with: "_"))", from: nil) { d.host?.boardPage(key) }
         }

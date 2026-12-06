@@ -3232,8 +3232,8 @@ function renderPagesList() {
   const own = rows.map((r) => li(`data-view="page/${escRaw(r.key)}"`, PAGE_ICON[r.icon] || PI.notes, r.label, [r.number != null && r.countLabel ? `${r.number} ${r.countLabel}` : '', r.project ? r.project : ''].filter(Boolean).join(', '), `${esc(pageWhen(r.changed))}${r.number ? `<span class="pn-badge">${r.number}</span>` : ''}`)).join('');
   const objs = (ui.snap.projects || []).reduce((a, p) => a + objectivesOf(p).length, 0);
   // Settings is the menu's alone (docs/PHONE.md, The way back), not a page.
-  setHtml('pn-pages', `<div class="pn-h">Your pages</div><div class="pn-card">${own || '<div class="pn-empty">No pages yet. An agent or you can add one: docs/PAGES.md.</div>'}</div>
-<div class="pn-h">Board</div><div class="pn-card">${li('data-view="objectives"', PI.objectives, 'Objectives', objs ? `${objs} across projects` : 'Across projects', '')}</div>`);
+  // Objectives retired (step 6): each project's page holds its own.
+  setHtml('pn-pages', `<div class="pn-h">Your pages</div><div class="pn-card">${own || '<div class="pn-empty">No pages yet. An agent or you can add one: docs/PAGES.md.</div>'}</div>`);
 }
 
 // More (docs/NAVIGATION.md, the navigation picture A): Rules, Ship and Pages, then what the menu held: Open on your
@@ -5442,7 +5442,9 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (ui.pmen
 
 // ------------------------------------------------------------ views (phase D)
 
-const VIEWS = [['projects', 'Projects'], ['objectives', 'Objectives'], ['ideas', 'Ideas'], ['rules', 'Rules'], ['ship', 'Ship']];
+// Objectives and Plans are retired (docs/NAVIGATION.md step 6): an objective is its project's page's, a plan its
+// piece of work; #/objectives, #/plans and #/plan/<project> land where they live now (retiredView).
+const VIEWS = [['projects', 'Projects'], ['ideas', 'Ideas'], ['rules', 'Rules'], ['ship', 'Ship']];
 // Pages the URL can name: the five tabs, and Sessions, which the top-bar
 // memory readout opens (it has no tab of its own).
 const PAGES = [['desk', 'Desk'], ...VIEWS, ['sessions', 'Sessions'], ['pages', 'Pages'], ['search', 'Search'], ['more', 'More']];
@@ -5476,7 +5478,7 @@ function viewTabs() {
   // The Desk first (docs/DIRECTION.md: a queue on every device), with its calls.
   const out = [{ k: 'desk', label: 'Desk', n: deskCalls() || null }, { k: 'projects', label: 'Projects', n: null }];
   for (const r of rows) {
-    if (r.id === 'plans' && r.origin !== 'project') continue;
+    if ((r.id === 'plans' || r.id === 'objectives') && r.origin !== 'project') continue;
     const own = OWN_VIEWS.has(r.id) && r.origin !== 'project';
     out.push({ k: own ? r.id : `page/${r.key}`, label: r.label, n: r.number ? `${r.number}${r.countLabel ? ' ' + r.countLabel : ''}` : null, err: r.error, project: r.project });
   }
@@ -5553,8 +5555,22 @@ function renderPageView() {
   setHtml('pv-b', bar + note + out.join(''));
 }
 
+// The routes kept (docs/NAVIGATION.md step 6): a retired page's address, where it lands now.
+function retiredView(v) {
+  if (v.startsWith('plan/')) return `desk/project/${v.slice(5)}`;
+  if (v === 'plans' || v === 'objectives' || v === 'plan') return 'desk';
+  return v;
+}
 function setView(v, { push = true } = {}) {
-  if (v.startsWith('plan/')) { openPlanPage(v.slice(5)); return; }
+  const asked = v;
+  v = retiredView(v);
+  // #/plans and #/objectives: the Desk itself, whatever was over it (a project's page, Talk, a chat).
+  if (asked !== v && v === 'desk') {
+    if (dk.talk) { talkDictateStop(); dk.talk = null; }
+    dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null; dk.project = null;
+    history.replaceState(null, '', '#/desk');
+    if (ui.view === 'desk') { render(); window.scrollTo(0, 0); return; }
+  }
   // #/desk/live/<project>/<tab>: a session's Live screen, on the Desk (its bottom bar's place stays lit).
   if (v.startsWith('desk/live/')) {
     const key = v.slice('desk/live/'.length);
@@ -7966,7 +7982,8 @@ document.addEventListener('click', (e) => {
   const act = a.dataset.act;
   if (act === 'revive') { revive(a.dataset.pid); return; }
   if (act === 'plan-new') { openPlanSheet(a.dataset.pid); return; }
-  if (act === 'plan-open') { openPlanPage(a.dataset.pid); return; }
+  // A plan is its piece of work (step 6): the project's page.
+  if (act === 'plan-open') { setView(`desk/project/${a.dataset.pid}`); return; }
   if (act === 'plan-change') { openPlanSheet(a.dataset.pid, { change: true }); return; }
   if (act === 'plan-pause' || act === 'plan-stop' || act === 'plan-resume' || act === 'plan-confirm' || act === 'plan-reopen') { planAct(a.dataset.pid, act.slice(5)); return; }
   if (act === 'plan-choice') { const p = project(ui.sel); const c = p && p.planGate && p.planGate.choices[Number(a.dataset.k)]; if (c) planAnswer({ choice: c }); return; }
@@ -9426,8 +9443,9 @@ let projectAtStart = null;
 if (ui.view.startsWith('desk/project/')) { projectAtStart = decodeURIComponent(ui.view.slice('desk/project/'.length)); ui.view = 'desk'; }
 // #/desk/<key>: the Desk, landed on that call.
 if (ui.view.startsWith('desk/')) { dk.want = ui.view.slice(5); ui.view = 'desk'; history.replaceState(null, '', '#/desk'); }
-// #/plan/<project>: the full plan of that project.
-if (ui.view.startsWith('plan/')) { ui.planFor = ui.view.slice(5); ui.view = 'plan'; }
+// #/plan/<project>, #/plans, #/objectives: retired (step 6), the project's page or the Desk.
+if (ui.view.startsWith('plan/')) { projectAtStart = decodeURIComponent(ui.view.slice(5)); ui.view = 'desk'; history.replaceState(null, '', `#/desk/project/${encodeURIComponent(projectAtStart)}`); }
+else if (ui.view === 'plans' || ui.view === 'objectives') { ui.view = 'desk'; history.replaceState(null, '', '#/desk'); }
 else if (!PAGES.some(([k]) => k === ui.view) && !ui.view.startsWith('page/')) ui.view = 'projects';
 $('#mc').classList.toggle('not-projects', ui.view !== 'projects' && ui.view !== 'plan');
 // Asked: the plan of a project, a link to a project or one of its sessions

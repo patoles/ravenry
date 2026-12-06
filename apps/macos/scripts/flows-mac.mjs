@@ -401,7 +401,7 @@ flow('foot-three-controls', '59a39ec2, 1bc16ede (the sidebar foot)',
   });
 
 flow('foot-menu-items', 'NAVIGATION.md "Carried over" (the foot\'s ···)',
-  'the foot\'s ··· lists Learn Ravenry, Machines, Alerts, Sessions and memory, Decisions, Plans, Objectives (its menu read, never shown)',
+  'the foot\'s ··· lists Learn Ravenry, Machines, Alerts, Sessions and memory, and no longer Decisions (Rules has them, step 5), Plans or Objectives (retired, step 6) (its menu read, never shown)',
   async (c) => {
     await c.call({ op: 'menu', clear: true });
     const t = await c.tree();
@@ -409,7 +409,8 @@ flow('foot-menu-items', 'NAVIGATION.md "Carried over" (the foot\'s ···)',
     await c.press(more);
     const m = await c.call({ op: 'menu' });
     const items = (m.items || []).map((i) => i.title);
-    for (const w of ['Learn Ravenry', 'Machines', 'Alerts', 'Decisions', 'Plans', 'Objectives']) c.ok(`has_${w.toLowerCase().replace(/ /g, '_')}`, items.some((x) => x.startsWith(w)), items);
+    for (const w of ['Learn Ravenry', 'Machines', 'Alerts']) c.ok(`has_${w.toLowerCase().replace(/ /g, '_')}`, items.some((x) => x.startsWith(w)), items);
+    for (const w of ['Decisions', 'Plans', 'Objectives']) c.ok(`no_${w.toLowerCase()}`, !items.some((x) => x.startsWith(w)), items);
     c.ok('has_sessions_and_memory', items.some((x) => /Claude .*GB|Sessions and memory/.test(x)), items);
   });
 
