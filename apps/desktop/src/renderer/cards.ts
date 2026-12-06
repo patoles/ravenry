@@ -249,7 +249,8 @@ function askCard(k: Known, ctx: CardCtx, u: UI, w: CheckpointWords): View {
   function sendText(): void {
     const t = (field?.value || '').trim();
     if (!t) { field?.focus(); return; }
-    void send(k, ctx, { text: t.slice(0, 4096) });
+    // Whole: past what a card takes (200 KB) the hub says so in words (2026-12-06; cut at 4,096 before).
+    void send(k, ctx, { text: t });
   }
   const el = h('div.sec.ask.cp', { tabindex: '-1', 'data-cp': cp.id, 'aria-label': `${w.heading}: ${head}`, on: { keydown: (e: Event) => { if (cardKey(k, e as KeyboardEvent, ctx)) { e.preventDefault(); e.stopPropagation(); } } } },
     hd.el,

@@ -578,7 +578,7 @@ export function codexTransport(rt, { model = null, fallback = null } = {}) {
     if (!ans) return { ok: false, error: 'Say an answer.' };
     if (!q.secret && !q.other && q.options.length && !q.options.some((o) => o.label === ans)) return { ok: false, error: 'It takes one of its options.' };
     // A secret goes to Codex and nowhere else: never in status.json, the journal or the pane's log.
-    if (q.secret) { secrets.set(q.key, ans.slice(0, 8000)); r.answers[q.key] = '(secret)'; } else r.answers[q.key] = ans.slice(0, 4000);
+    if (q.secret) { secrets.set(q.key, ans.slice(0, 8000)); r.answers[q.key] = '(secret)'; } else r.answers[q.key] = ans;
     const left = r.questions.filter((x) => r.answers[x.key] == null);
     rt.journal({ k: 'answer', request: r.id, question: q.question, ...(q.secret ? { secret: true } : { text: ans.slice(0, 2000) }), ...(a.by ? { by: a.by } : {}) });
     const said = q.secret ? 'the secret, sent to it only' : one(ans, 200);

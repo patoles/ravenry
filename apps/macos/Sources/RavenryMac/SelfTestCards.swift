@@ -9,6 +9,15 @@
 import AppKit
 
 extension SelfTestBoard {
+    /// A long answer as pasted (sidetest.mjs LONG_ANSWER, the same words): 20,000 characters on one line, accents and
+    /// curly quotes among them.
+    static let longAnswer: String = {
+        var s = "Long answer: "
+        while s.count < 20000 { s += "Keep the bow, but rounder; caf\u{E9} rules apply, \u{201C}less contrast\u{201D}. " }
+        s = String(s.prefix(20000))
+        if s.hasSuffix(" ") { s = String(s.dropLast()) + "x" }
+        return s
+    }()
     private var card: CheckpointCard? { board.panel.shownCard }
     private func lastAnswer(after n: Int) -> [String: Any]? {
         board.hub.sentBodies.dropFirst(n).last { $0.path == "/api/checkpoints/answer" }?.body
@@ -116,6 +125,25 @@ extension SelfTestBoard {
         if let f = card?.sendField { if f.field.stringValue.isEmpty { type(f.field, "Tilt it, but only half the slope") }; f.send() }
         check("ask_own_words_sent", answered(n) && lastAnswer(after: n)?["text"] as? String == "Tilt it, but only half the slope", json(lastAnswer(after: n)))
         check("ask_own_words_posted", landed(after: n, "ask"), "the hub answered \(lastStatus("/api/checkpoints/answer") ?? 0) for \(cardId("ask"))")
+        // A long text pasted whole as the answer (2026-12-06: the card cut its words at 4,096 characters). First past
+        // what a card takes (200 KB): why under its box, the words kept, nothing posted. Then 20,000 characters put in
+        // its field at once, as a paste lands, and sent go whole; the agent prints them whole (sidetest.mjs
+        // cards_agent_ask_got_long_words).
+        useCard("ask", real: 2)
+        board.pickSession(keyOf("ask"), why: "test")
+        _ = wait(4) { self.card?.kind == "ask" && self.card?.sendField != nil }
+        n = board.hub.sentBodies.count
+        let tooLong = String(repeating: SelfTestBoard.longAnswer + " ", count: 11)
+        if let f = card?.sendField { f.field.stringValue = ""; type(f.field, tooLong); f.send() }
+        let said = { self.card.map { self.texts($0).first { $0.hasPrefix("Not sent: this is") } } ?? nil }
+        check("ask_too_long_said_not_sent", wait(3) { said()?.hasSuffix("and a card takes 200 KB at most. Your words are still in the box.") == true } && lastAnswer(after: n) == nil
+              && card?.sendField?.field.stringValue.count == tooLong.count, "\(said() ?? "nothing said"); posted \(lastAnswer(after: n) != nil); box \(card?.sendField?.field.stringValue.count ?? -1) of \(tooLong.count)")
+        n = board.hub.sentBodies.count
+        if let f = card?.sendField { window.makeFirstResponder(nil); f.field.stringValue = ""; type(f.field, SelfTestBoard.longAnswer); f.send() }
+        let longAnswered = answered(n)
+        let sentLong = lastAnswer(after: n)?["text"] as? String
+        check("ask_long_words_sent_whole", longAnswered && sentLong == SelfTestBoard.longAnswer, "\(sentLong?.count ?? -1) of \(SelfTestBoard.longAnswer.count) characters")
+        check("ask_long_words_posted", landed(after: n, "ask"), "the hub answered \(lastStatus("/api/checkpoints/answer") ?? 0) for \(cardId("ask"))")
         useCard("ask", real: nil)
         cardPictures("cards-ask", keyOf("ask"))
 

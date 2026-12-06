@@ -452,6 +452,11 @@ final class CheckpointCard: Box {
     }
 
     private func errorLine() -> NSView? { u.error.map { cardText($0, Fonts.pt(12), "bad") } }
+    /// The person's own words on an ask or a pick, whole; past what a card takes, why under the box, the words kept.
+    private func sendWords(_ s: String) {
+        if let why = DeskView.cardTooLongWords(s) { u.error = why; ctx.changed(id); return }
+        ctx.answer(id, ["text": s])
+    }
 
     private func button(_ name: String, _ title: String, _ kind: RButton.Kind, run: @escaping () -> Void) -> RButton {
         let b = RButton(title, kind, small: true, run: run)
@@ -494,7 +499,7 @@ final class CheckpointCard: Box {
         if cp["question"] == nil || cp["question"] is NSNull || (cp["free_text"] as? Bool ?? false) {
             let f = SendField(t("checkpoint.ownWords"), text: u.draft)
             f.onChange = { [weak self] s in self?.u.draft = s }
-            f.onSend = { [weak self] s in self?.ctx.answer(self?.id ?? "", ["text": String(s.prefix(4096))]) }
+            f.onSend = { [weak self] s in self?.sendWords(s) }
             f.field.isEnabled = !u.busy
             sendField = f
             rows.append(f)
@@ -877,7 +882,7 @@ final class CheckpointCard: Box {
         // place of a label, as an ask's free text comes back (ravenryd takes text on a pick).
         let f = SendField(t("checkpoint.ownWords"), text: u.draft)
         f.onChange = { [weak self] s in self?.u.draft = s }
-        f.onSend = { [weak self] s in self?.ctx.answer(self?.id ?? "", ["text": String(s.prefix(4096))]) }
+        f.onSend = { [weak self] s in self?.sendWords(s) }
         f.field.isEnabled = !u.busy
         sendField = f
         rows += [f, errorLine(), footer()]

@@ -918,7 +918,9 @@ final class PickerView: Box, BackLinked {
         var reply: [String: Any]
         if !decline, picked == nil, let said = ownWords {
             // None picked, answered in words: back to the agent as an ask's free text is (the cards' route).
-            reply = ["text": String(said.prefix(4096))]
+            // Whole; past what a card takes, why on the Picker, the words kept in its field.
+            if let why = DeskView.cardTooLongWords(said) { error = why; draw(); return }
+            reply = ["text": said]
         } else if decline {
             reply = ["decline": true]
             if !more.isEmpty { reply["reason"] = String(more.prefix(1000)) }
@@ -934,7 +936,10 @@ final class PickerView: Box, BackLinked {
                 p["region"] = g
             }
             let note = [region != nil ? pin.trimmingCharacters(in: .whitespaces) : "", more].filter { !$0.isEmpty }.joined(separator: "\n\n")
-            if !note.isEmpty { p["note"] = String(note.prefix(4000)) }
+            if !note.isEmpty {
+                if let why = DeskView.cardTooLongWords(note) { error = why; draw(); return }
+                p["note"] = note
+            }
             reply = ["pick": p]
         }
         busy = true; error = nil

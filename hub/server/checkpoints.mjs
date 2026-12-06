@@ -31,7 +31,14 @@ const KINDS = new Set(['ask', 'approve', 'secret', 'drive', 'pick', 'permission'
 // How long a drive grant lasts (checkpoint.answer `allow`): this input,
 // or the rest of the asking agent's session.
 const ALLOW = new Set(['once', 'session']);
-export const MAX_NOTE = 4000;
+// What the person's own words on a card may be (an ask's or a pick's words, a pick's note): a long text pasted whole
+// (2026-12-06: they were cut or refused at 4,000 characters, as Talk's and a session chat's were before 2026-12-04).
+// 200 KB, the most a session takes from a chat (SAY_MAX, server/index.mjs): an answer nobody waited on is typed into
+// the asking session as a message is (server/cardanswer.mjs), and ravenryd takes as much (maxAnswerText).
+export const ANSWER_MAX = 200 * 1024;
+export const MAX_NOTE = ANSWER_MAX;
+/** Words past ANSWER_MAX, said plainly: `n` their size in bytes (none: the cap alone). */
+export const tooLong = (n) => `That is longer than a card takes: ${ANSWER_MAX / 1024} KB at most${n ? `, and this is ${Math.ceil(n / 1024)} KB` : ''}.`;
 
 // id -> checkpoint (the daemon's object) plus { machine, daemon }
 let byId = null;
@@ -149,7 +156,8 @@ export function checkPick(cp, p) {
     out.region = { x: r.x, y: r.y, w: r.w, h: r.h, ...(r.t != null ? { t: Math.round(r.t * 1000) / 1000 } : {}) };
   }
   if (p.note != null) {
-    if (typeof p.note !== 'string' || Buffer.byteLength(p.note) > MAX_NOTE) return `The note is text, at most ${MAX_NOTE} bytes.`;
+    if (typeof p.note !== 'string') return 'The note is text.';
+    if (Buffer.byteLength(p.note) > MAX_NOTE) return tooLong(Buffer.byteLength(p.note));
     if (p.note.trim()) out.note = p.note.trim();
   }
   return out;
@@ -288,6 +296,9 @@ export async function answer(body, send) {
   if (cp.kind === 'permission' && k !== 'approve' && k !== 'decline') return { ok: false, status: 400, error: 'Allow it or refuse it.' };
   if (hasAllow && !ALLOW.has(b.allow)) return { ok: false, status: 400, error: 'allow is once or session.' };
   if (hasCommand && cp.kind !== 'approve' && !(cp.kind === 'permission' && cp.permission && cp.permission.edit)) return { ok: false, status: 400, error: 'Only a command to approve can be edited.' };
+  // The person's words whole, or refused in words before anything reaches the daemon: never cut.
+  const said = k === 'text' ? Buffer.byteLength(String(b.text)) : k === 'pick' && b.pick && typeof b.pick.note === 'string' ? Buffer.byteLength(b.pick.note) : 0;
+  if (said > ANSWER_MAX) return { ok: false, status: 413, error: tooLong(said) };
   const params = { checkpoint: cp.id, ...(typeof b.by === 'string' && b.by ? { by: b.by.slice(0, 64) } : {}) };
   if (k === 'choice') {
     if (!Number.isInteger(b.choice)) return { ok: false, status: 400, error: 'choice is a number.' };
@@ -324,6 +335,11 @@ export async function answer(body, send) {
     if (e && e.code === 'forbidden') return { ok: false, status: 403, error: `${cp.machine ? cp.machine : 'The daemon'} did not take the answer from this hub: ${e.message}` };
     // A daemon older than the field refuses it (Go's decoder: unknown field "command"): nothing ran.
     // Any other refusal is of what was written (a command over 8 KiB, a reason too long), in its own words.
+    // A ravenryd older than these long words (it took 4 KiB of them): "text is at most 4096 bytes",
+    // "pick.note is at most 4000 bytes". Said plainly, the words kept on the card.
+    const words = params.text != null ? params.text : params.pick && params.pick.note ? params.pick.note : null;
+    const capped = e && e.code === 'bad_request' && words != null ? /(?:text is (?:1 to|at most)|pick\.note is at most) (\d+) bytes/.exec(e.message || '') : null;
+    if (capped && Buffer.byteLength(words) > Number(capped[1])) return { ok: false, status: 413, error: `${cp.machine ? `ravenryd on ${cp.machine}` : 'This ravenryd'} takes at most ${Math.max(1, Math.floor(Number(capped[1]) / 1024))} KB of words on a card, and this is ${Math.ceil(Buffer.byteLength(words) / 1024)} KB. Update it there, or say it shorter.` };
     // A ravenryd older than a pick answered in words: "a pick is answered with pick or decline".
     // A ravenryd older than words on every ask: "this ask takes one of its options, not text".
     if (e && e.code === 'bad_request' && cp.kind === 'ask' && params.text != null) return { ok: false, status: 400, error: `${cp.machine ? `ravenryd on ${cp.machine}` : 'ravenryd'} did not take your words: ${e.message}. An older ravenryd takes words only where the agent asked for them; pick an option, or update it there.` };

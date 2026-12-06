@@ -1855,7 +1855,7 @@
         },
         "text": {
           "type": "string",
-          "maxLength": 4096
+          "maxLength": 204800
         },
         "approve": {
           "const": true
@@ -5600,7 +5600,7 @@
         },
         "note": {
           "type": "string",
-          "maxLength": 4000
+          "maxLength": 204800
         }
       },
       "required": [

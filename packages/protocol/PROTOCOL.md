@@ -994,10 +994,10 @@ A person's answer: exactly one of
 | Field | | |
 | --- | --- | --- |
 | `choice` | integer | ask: an index into `options`. |
-| `text` | string | ask (any ask, with `free_text` or not): the person's own words, at most 4 KiB. |
+| `text` | string | ask (any ask, with `free_text` or not), or a pick answered in words instead of a variant: the person's own words, at most 200 KiB (a long text pasted whole; an older ravenryd took 4 KiB). |
 | `approve` | `true` | approve: run it. |
 | `secret` | string | secret: 4 to 4096 bytes on one line. Given, it is delivered (and for `run` and `env`, the command runs). |
-| `pick` | object | pick: `label` (one of the variants'), and optionally `region` (`x`, `y`, `w`, `h`, each 0 to 1, inside the variant; on a video `t`, the frame's second, 0 to 86400) and `note` (at most 4000 bytes). |
+| `pick` | object | pick: `label` (one of the variants'), and optionally `region` (`x`, `y`, `w`, `h`, each 0 to 1, inside the variant; on a video `t`, the frame's second, 0 to 86400) and `note` (at most 200 KiB; an older ravenryd took 4000 bytes). |
 | `decline` | `true` | Any kind: the person says no. |
 
 plus `checkpoint` (id), `by` (optional, at most 64 bytes: where they

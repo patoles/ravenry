@@ -7734,7 +7734,9 @@ async function handleRequest(req, res) {
         // parsed here, never echoed in an error or a log, and goes only to
         // the daemon that holds the checkpoint.
         let body = null;
-        try { body = JSON.parse((await readBody(req, 64 * 1024)).toString('utf8') || '{}'); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+        // It may carry the person's long words (checkpoints.ANSWER_MAX), with room for their JSON escapes; past that, 413
+        // in words before anything is read further.
+        try { body = JSON.parse((await readBody(req, 2 * checkpoints.ANSWER_MAX + 64 * 1024, checkpoints.tooLong(Number(req.headers['content-length']) || 0))).toString('utf8') || '{}'); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
         const by = typeof body.by === 'string' && body.by ? body.by : req.mcPhone ? 'phone' : 'desktop';
         // A worker's own request (server/workers.mjs) is held by the hub and answered to its worker; any other, at its daemon.
         const r = await checkpoints.answer({ ...body, by }, (daemon, params) => (daemon === checkpoints.HUB_HELD ? workers.answer(params) : term.ravenryAnswer(daemon, params)));

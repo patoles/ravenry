@@ -472,7 +472,8 @@ export function acpTransport(rt, { cli = 'antigravity' } = {}) {
     if (!ans) return { ok: false, error: 'Say an answer.' };
     const isOption = q.options.some((o) => o.label === ans);
     if (!isOption && !q.other) return { ok: false, error: 'It takes one of its options.' };
-    r.answers[q.key] = ans.slice(0, 4000);
+    // Whole: the hub took at most checkpoints.ANSWER_MAX of the person's words (2026-12-06; it cut them at 4,000 before).
+    r.answers[q.key] = ans;
     const left = r.questions.filter((x) => r.answers[x.key] == null);
     rt.journal({ k: 'answer', request: r.id, question: q.question, text: ans.slice(0, 2000), ...(a.by ? { by: a.by } : {}) });
     if (left.length) {

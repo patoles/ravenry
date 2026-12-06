@@ -52,13 +52,15 @@ const seenRule = (t) => t.find(/^Seen, still waiting · \d+$/)[0] || null;
  * test's daemon), its record once the hub has it. Each flow asks its own, so none leans on a call an earlier flow
  * saw, folded or answered; the call goes when its flow ends (flowcheck.mjs kills what the flow started).
  */
-async function asked(ctx, argv, q, project) {
+async function asked(ctx, argv, q, project, heard = null) {
   const B = ctx.B;
   const bin = path.join(ctx.T, 'flow-asks');
   fs.mkdirSync(bin, { recursive: true });
   try { fs.symlinkSync(B.RD, path.join(bin, 'ravenry')); } catch { /* there */ }
   const cwd = path.join(B.hub.root, project);
-  const k = spawn(path.join(bin, 'ravenry'), [...argv, '--socket', B.sock], { cwd: fs.existsSync(cwd) ? cwd : B.hub.root, env: B.env, stdio: 'ignore' });
+  // `heard`: what the asker printed (its out, its exit code once it ends), as the agent that asked reads it.
+  const k = spawn(path.join(bin, 'ravenry'), [...argv, '--socket', B.sock], { cwd: fs.existsSync(cwd) ? cwd : B.hub.root, env: B.env, stdio: heard ? ['ignore', 'pipe', 'ignore'] : 'ignore' });
+  if (heard) { heard.out = ''; k.stdout.on('data', (x) => { heard.out += x; }); k.on('exit', (code) => { heard.code = code; }); }
   ctx.kids.push(k);
   setTimeout(() => { try { k.kill('SIGKILL'); } catch { /* gone */ } }, 600000).unref();
   for (let i = 0; i < 100; i++) {
@@ -69,7 +71,7 @@ async function asked(ctx, argv, q, project) {
   }
   throw new CheckError(`the call "${q}" it asked never reached the hub`);
 }
-const arrive = (ctx, project, q, options, more = []) => asked(ctx, ['ask', q, ...options.flatMap((o) => ['--option', o]), ...more], q, project);
+const arrive = (ctx, project, q, options, more = [], heard = null) => asked(ctx, ['ask', q, ...options.flatMap((o) => ['--option', o]), ...more], q, project, heard);
 /** A pick of three pictures (each a plain colour, its label's name), `more` its other switches (--recommended...). */
 async function pickArrives(ctx, project, q, labels, more = []) {
   const dir = path.join(ctx.T, 'flow-picks');
@@ -2112,4 +2114,86 @@ flow('chat-long-paste', '2026-12-04 ("Pasting a long text in Talk breaks the UI,
       c.ok('too_long_not_sent', sentTo().length === before, sentTo().length - before);
       await c.key('a', ['cmd']); await c.key('Backspace');
     }
+  }, { limit: 300000 });
+
+// ============ a long text pasted as a card's answer (appended with the fix; Desk.swift cardTooLong, server/checkpoints.mjs
+// ANSWER_MAX, ravenryd maxAnswerText)
+flow('ask-long-answer', '2026-12-06 ("Should the 4,000-character limit on notes in pick and ask cards go, like it did for Talk and chat?": "ok"; the Mac, the hub and ravenryd cut or refused a card\'s words at 4,000 characters)',
+  'a long text (20,000 characters: paragraphs, blank lines, quotes, an email) pasted with Cmd+V in an ask card\'s box: the box grows to its most (4 lines) and scrolls its words inside, the window keeps its frame; Return answers the call whole (the hub has the words, the waiting `ravenry ask` prints them byte for byte, its lines joined as the box joins them), its answered line two lines at most; words past what a card takes (200 KB) stay in the box and say why under it, the call still open',
+  async (c) => {
+    const q = 'Flow: how should the onboarding brief read?';
+    const heard = {};
+    await arrive(c, 'kite-designer', q, ['As it is', 'Shorter'], [], heard);
+    await c.home();
+    await callDrawn(c, q);
+    const boxOf = (tt) => inCard(tt, cardOf(tt, qIn(tt, q))).find((n) => n.c === 'DeskSayField');
+    const into = async () => {
+      const t = need(await reveal(c, boxOf), `no card for "${q}" with its box`);
+      const box = need(boxOf(t), 'its box is not in sight');
+      for (let i = 0; i < 3; i++) { await c.press(box); const f = await c.focus(); if (f.field === 'DeskSayField') break; if (i === 2) throw new (f.keyWindow === false ? CheckError : AppError)(`the card's box, clicked three times, kept no keyboard (${f.responder || 'nothing'} has it)`); await c.pump(300); }
+      return box;
+    };
+    const box0 = await into();
+    const win0 = await winFrame(c);
+    // Each line of it joined as the box joins a paste's lines (a card's box is one paragraph: Return sends).
+    const text = 'Brief 20000: ' + longText(20000 - 13);
+    const want = text.replace(/\r\n|\n|\r/g, ' ');
+    const pb = await c.call({ op: 'pasteboard', text });
+    if (!pb.ok || !pb.own) throw new CheckError(`the text could not be put on the check's pasteboard: ${JSON.stringify(pb)}`);
+    await c.key('v', ['cmd']);
+    await c.pump(600);
+    const f = await c.focus();
+    c.ok('pasted_whole', f.field === 'DeskSayField' && f.words === want, { field: f.field, length: (f.words || '').length, want: want.length });
+    const t = await c.tree();
+    const box = boxOf(t);
+    c.ok('window_frame_kept', sameFrame(await winFrame(c), win0), { before: win0, after: await winFrame(c) });
+    // At most its 4 lines (15 pt), its words scrolling inside: the field's text view taller than the box, moved by the wheel.
+    c.ok('box_at_most_four_lines', !!box && box.h <= 84 && box.h >= box0.h && box.y >= 0 && box.y + box.h <= t.H, box && { h: box.h, before: box0.h, windowH: t.H });
+    const tv = (tt) => { const b = boxOf(tt); return b && tt.nodes.find((x) => x.c === 'NSTextView' && tt.ancestors(x).includes(b)); };
+    const v0 = tv(t);
+    if (box) { await c.scroll(box.vx + box.vw / 2, box.vy + box.vh / 2, -20); await c.pump(200); }
+    const v1 = tv(await c.tree());
+    c.ok('words_scroll_inside_the_box', !!box && !!v0 && !!v1 && v0.h > box.h + 20 && v1.y > v0.y + 5, { box: box && box.h, textView: v0 && [v0.y, v0.h], afterWheel: v1 && [v1.y, v1.h] });
+    await c.shot('ask-long-answer-box');
+    await c.key('Return', [], null);
+    // Closed, the call is in the hub's list of all of them (its state lists the open ones).
+    let done = null;
+    for (let i = 0; i < 50 && !done; i++) { const all = await (await fetch(`${c.B.hub.url}/api/checkpoints?all=1`)).json(); done = (all.checkpoints || []).find((x) => x.title === q && x.state !== 'open') || null; if (!done) await c.pump(100); }
+    c.ok('hub_has_it_whole', !!done && !!done.answer && done.answer.text === want, done ? { state: done.state, length: done.answer && done.answer.text != null ? done.answer.text.length : null, want: want.length } : 'still open at the hub');
+    for (let i = 0; i < 60 && heard.code == null; i++) await c.pump(100);
+    c.ok('the_asker_prints_it_whole', heard.code === 0 && heard.out === want + '\n', { exit: heard.code, length: (heard.out || '').length, want: want.length + 1 });
+    await c.pump(800);
+    const t2 = await c.tree(true);
+    const line = t2.nodes.find((n) => n.h > 0 && n.c !== 'DeskSayField' && /^You answered: Brief 20000: /.test(n.t || ''));
+    c.ok('answered_line_two_lines_at_most', !!line && line.h <= 48, line ? [line.x, line.y, line.w, line.h] : 'no answered line with its words');
+    await c.shot('ask-long-answer-sent');
+
+    // Past what a card takes: kept in the box, why said in words under it, nothing sent, the call still open.
+    const q2 = 'Flow: and the welcome page?';
+    await arrive(c, 'kite-designer', q2, ['As it is', 'Shorter']);
+    await callDrawn(c, q2);
+    const boxOf2 = (tt) => inCard(tt, cardOf(tt, qIn(tt, q2))).find((n) => n.c === 'DeskSayField');
+    const tq = need(await reveal(c, boxOf2), `no card for "${q2}" with its box`);
+    const b2 = need(boxOf2(tq), 'its box is not in sight');
+    for (let i = 0; i < 3; i++) { await c.press(b2); const ff = await c.focus(); if (ff.field === 'DeskSayField') break; await c.pump(300); }
+    const big = longText(300000);
+    await c.call({ op: 'pasteboard', text: big });
+    await c.key('v', ['cmd']);
+    await c.pump(800);
+    await c.key('Return', [], null);
+    let why = null;
+    for (let i = 0; i < 30 && !why; i++) {
+      const tt = await c.tree();
+      const bx = boxOf2(tt);
+      why = bx && tt.nodes.find((x) => x.s && /^Not sent: this is \d+ KB, and a card takes 200 KB at most\. Your words are still in the box\.$/.test(x.t || '') && x.vy >= bx.vy + bx.vh - 2 && x.vy < bx.vy + bx.vh + 90);
+      if (!why) await c.pump(150);
+    }
+    await c.pump(500);
+    const f2 = await c.focus();
+    await c.shot('ask-long-answer-too-long');
+    c.ok('too_long_says_why_under_the_box', !!why, why ? why.t : 'nothing under the box says it');
+    c.ok('too_long_kept_in_the_box', f2.field === 'DeskSayField' && (f2.words || '').length === big.length, (f2.words || '').length);
+    const st = await c.B.hub.state();
+    c.ok('too_long_not_sent', (st.checkpoints || []).some((x) => x.title === q2 && x.state === 'open'), 'the call is no longer open');
+    await c.key('a', ['cmd']); await c.key('Backspace');
   }, { limit: 300000 });

@@ -493,7 +493,8 @@ function answerQuestion(r, a, by) {
   const ans = typeof a.answer === 'string' ? a.answer.trim() : '';
   if (!q) return { ok: false, error: 'It has no such question.' };
   if (!ans) return { ok: false, error: 'Say an answer.' };
-  r.answers[q.question] = ans.slice(0, 4000);
+  // Whole: the hub took at most checkpoints.ANSWER_MAX of the person's words (2026-12-06; it cut them at 4,000 before).
+  r.answers[q.question] = ans;
   const left = r.questions.filter((x) => r.answers[x.question] == null);
   journal({ k: 'answer', request: r.id, question: q.question, text: ans.slice(0, 2000), ...(a.by ? { by: a.by } : {}) });
   if (left.length) {

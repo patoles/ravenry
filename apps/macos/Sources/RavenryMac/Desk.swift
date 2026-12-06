@@ -2582,7 +2582,7 @@ final class DeskView: Box {
                 return r
             }))
             if (cp["free_text"] as? Bool ?? true) || opts.isEmpty {
-                items.append(sayBox(id, t(opts.isEmpty ? "pdesk.sayItInWords" : "pdesk.sayInWords")) { [weak self] s in self?.answer(id, ["text": String(s.prefix(4096))], said: s) })
+                items.append(sayBox(id, t(opts.isEmpty ? "pdesk.sayItInWords" : "pdesk.sayInWords")) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
             }
         case "approve":
             let why = (cp["why"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -2628,9 +2628,14 @@ final class DeskView: Box {
                 img.onClick = { [weak self] in self?.log.append("pick picture \(id) \(n)"); self?.host?.cardCtx()?.openPicker(id, n) }
                 // The row (letter, name, what it does) picks it.
                 let row = keyRow("call:\(id):pick:\(n)", name, look: .bare, key: letter, sub: v["description"] as? String, chev: false, busy: isBusy) { [weak self] in
+                    guard let self else { return }
                     var p: [String: Any] = ["label": label]
-                    if let note = self?.drafts[id]?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty { p["note"] = String(note.prefix(4000)) }
-                    self?.answer(id, ["pick": p], said: "\(letter) · \(name)")
+                    if let note = self.drafts[id]?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                        // Whole, however long; past what a card takes, said under its box, the words kept there.
+                        if self.cardTooLong(id, note) { return }
+                        p["note"] = note
+                    }
+                    self.answer(id, ["pick": p], said: "\(letter) · \(name)")
                 }
                 row.setAccessibilityLabel(t("pdesk.pickRow", ["letter": letter, "name": name]))
                 row.recommended = n == rec
@@ -2639,7 +2644,7 @@ final class DeskView: Box {
             items.append(DeskKeyGrid(picks, maxCols: 3, minW: 300))
             // The ask card's box under the pictures: Send answers the pick in words, on the ask's route (its free text),
             // back to the agent in place of a label; words typed before a row is pressed go with that pick as its note.
-            items.append(sayBox(id, (qw?["say"] as? String) ?? t("pdesk.sayInWords")) { [weak self] s in self?.answer(id, ["text": String(s.prefix(4096))], said: s) })
+            items.append(sayBox(id, (qw?["say"] as? String) ?? t("pdesk.sayInWords")) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
             if let own = qw?["own"] as? [String: Any] { items.append(ownNote(own, mark: "ask")) }
         default:
             // A secret, a drive, anything else: the panel's own card, which answers them as it does there.
@@ -2762,7 +2767,7 @@ final class DeskView: Box {
             return r
         }, maxCols: 1, minW: 230))
         // Its own words only where it takes them (a question that takes only its options has no box).
-        if cp["free_text"] as? Bool ?? true { items.append(sayBox(id, qw["say"] as? String ?? t("pdesk.sayInWords")) { [weak self] s in self?.answer(id, ["text": String(s.prefix(4096))], said: s) }) }
+        if cp["free_text"] as? Bool ?? true { items.append(sayBox(id, qw["say"] as? String ?? t("pdesk.sayInWords")) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } }) }
         if let own = qw["own"] as? [String: Any] { items.append(ownNote(own, mark: "ask")) }
         return items
     }
@@ -4221,8 +4226,10 @@ final class DeskView: Box {
 
     // MARK: what the person did
 
-    private func answer(_ id: String, _ reply: [String: Any], said: String) {
+    private func answer(_ id: String, _ reply: [String: Any], said whole: String) {
         guard let h = host, !busy.contains(id), Notices.shared.answered[id] == nil else { return }
+        // What it says it answered: the words' start (its line shows two lines of them); the answer goes whole.
+        let said = whole.count > 600 ? String(whole.prefix(600)) : whole
         Typing.lastKey = 0
         log.append("answer \(id): \(said)")
         // Its answered line in its card's place in the press's own build, never waiting for the hub (NOTIFICATIONS.md,

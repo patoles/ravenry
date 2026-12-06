@@ -3665,7 +3665,9 @@ function deskAct(a) {
     const v = (c.cp.variants || [])[n];
     const letter = (((c.cp.words || {}).variants || [])[n] || {}).letter || String.fromCharCode(65 + n);
     // Words typed in its box first go with the pick as its note ("this, but..."), as on the Mac's Desk.
-    const note = String(dk.drafts[key] || '').trim().slice(0, 4000);
+    const note = String(dk.drafts[key] || '').trim();
+    // Whole, however long; past what a card takes, said under the box with the words kept in it.
+    if (cardTooLong(note)) return;
     const name = (((c.cp.words || {}).variants || [])[n] || {}).name || v && v.label || '';
     if (v) deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, pick: { label: v.label, ...(note ? { note } : {}) } }, S('pdesk.sentPick', { letter }), S('notice.youPicked', { said: name ? `${letter}: ${name}` : letter }));
     return;
@@ -3710,6 +3712,18 @@ function sayTooLong(text) {
   return true;
 }
 
+// What the person's own words on a card may be (an ask's or a pick's words, a pick's note): the hub's ANSWER_MAX
+// (server/checkpoints.mjs), 200 KB in UTF-8. Below it a long text pasted goes whole (2026-12-06: this page cut it at
+// 4,000 characters).
+const CARD_MAX = 200 * 1024;
+// Words past it: said in red under the box before anything is sent, the words kept in the box (true).
+function cardTooLong(text) {
+  const n = new TextEncoder().encode(String(text || '').trim()).length;
+  if (n <= CARD_MAX) return false;
+  nudge(S('desk.tooLongForCard', { size: Math.ceil(n / 1024), max: CARD_MAX / 1024 }));
+  return true;
+}
+
 // A field's words: a checkpoint's text answer, a gate's, a reply to a session (its card or its chat).
 function deskSay(f) {
   // A proof's note: Enter keeps it; it goes with Proven by me or Not right.
@@ -3723,6 +3737,7 @@ function deskSay(f) {
   if (act === 'shell') { if (text) deskShellLine(text, input); return; }
   if (act !== 'chat' && !text) { nudge(S('pdesk.sayItInWords')); return; }
   if (act === 'reply' && sayTooLong(text)) return;
+  if (act === 'cp-text' && cardTooLong(text)) return;
   if (act === 'chat') { if (text || (dk.chat && (dk.chat.picks || []).length)) deskChatSend(text); else nudge(S('pdesk.sayItInWords')); return; }
   // A failure's call: Enter sends it back again with the note.
   if (act === 'back-send') { if (input) input.blur(); deskBack(key, 'send'); return; }
@@ -3731,7 +3746,7 @@ function deskSay(f) {
   const c = deskCall(key);
   if (!c) return;
   const what = S('pdesk.sent', { what: text.length > 80 ? text.slice(0, 80) + '...' : text });
-  if (act === 'cp-text') deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, text: text.slice(0, 4096) }, what);
+  if (act === 'cp-text') deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, text }, what);
   else if (act === 'perm-refuse') deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, decline: true, reason: text.slice(0, 2000) }, S('pdesk.sentRefusedWhy', { why: text.length > 80 ? text.slice(0, 80) + '...' : text }));
   else if (act === 'perm-edit') deskSend(key, '/api/checkpoints/answer', { id: c.cp.id, approve: true, command: text.slice(0, 8000) }, S('pdesk.sentAllowedEdited')).then((ok) => { if (ok) { dk.editing.delete(key); delete dk.drafts[`edit:${key}`]; } });
   else if (act === 'gate-text') deskSend(key, '/api/works/answer', { id: c.work.id, text }, what);

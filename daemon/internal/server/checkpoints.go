@@ -41,15 +41,20 @@ const (
 	maxOptions           = 8
 	maxOption            = 100
 	maxCommand           = 8 << 10
-	maxAnswerText        = 4 << 10
-	maxSecret            = 4 << 10
-	maxBy                = 64
-	maxWarning           = 1000
-	maxReason            = 1000
-	maxEnv               = 16
-	maxEnvValue          = 1000
-	runOutput            = 64 << 10
-	maxRun               = 7 * 24 * time.Hour
+	// The person's own words on an ask or a pick, and a pick's note
+	// (picks.go maxNote): a long text pasted whole (2026-12-06, the 4 KiB
+	// cap went as Talk's and a session chat's did). 200 KiB, the most a
+	// session takes from a chat (the hub's SAY_MAX), since an answer
+	// nobody waited on is typed into the asking session as a message is.
+	maxAnswerText = 200 << 10
+	maxSecret     = 4 << 10
+	maxBy         = 64
+	maxWarning    = 1000
+	maxReason     = 1000
+	maxEnv        = 16
+	maxEnvValue   = 1000
+	runOutput     = 64 << 10
+	maxRun        = 7 * 24 * time.Hour
 )
 
 // Checkpoint kinds and states.

@@ -27,7 +27,8 @@ const (
 	maxVariantSize = 100 << 20
 	// A region's time on a video, in seconds: a day at most.
 	maxRegionTime = 86400
-	maxNote       = 4000
+	// A pick's note: as much as the person's words on an ask (maxAnswerText).
+	maxNote = maxAnswerText
 )
 
 // variantType is a file's type by its extension.

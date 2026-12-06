@@ -69,7 +69,7 @@ export class Picker {
       if (decline) await this.host.answer(k, { decline: true, ...(st.extra.trim() ? { reason: st.extra.trim().slice(0, 1000) } : {}) });
       else {
         const label = (k.cp.variants || [])[st.picked!].label;
-        const note = [st.region && st.pin.trim() ? st.pin.trim() : '', st.extra.trim()].filter(Boolean).join('\n\n').slice(0, 4000);
+        const note = [st.region && st.pin.trim() ? st.pin.trim() : '', st.extra.trim()].filter(Boolean).join('\n\n');
         await this.host.answer(k, { pick: { label, ...(st.region ? { region: st.region } : {}), ...(note ? { note } : {}) } });
       }
       this.host.close();

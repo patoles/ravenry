@@ -109,6 +109,27 @@ extension DeskView {
         return true
     }
 
+    /// What the person's own words on a card may be (an ask's or a pick's words, a pick's note): the hub's ANSWER_MAX
+    /// (server/checkpoints.mjs), 200 KB in UTF-8, as much as a session takes (an answer nobody waited on is typed into
+    /// the asking session). Below it a long text pasted goes whole (2026-12-06: this Mac cut it at 4,000 characters).
+    static let cardMax = 200 * 1024
+
+    /// Why words past what a card takes are not sent, in words; nil when they go.
+    static func cardTooLongWords(_ text: String) -> String? {
+        let n = text.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count
+        guard n > cardMax else { return nil }
+        return t("desk.tooLongForCard", ["size": "\((n + 1023) / 1024)", "max": "\(cardMax / 1024)"])
+    }
+
+    /// Words past what a card takes: said in red under the card's box before anything is sent, the words kept in the
+    /// box (true); else false.
+    func cardTooLong(_ key: String, _ text: String) -> Bool {
+        guard let why = DeskView.cardTooLongWords(text) else { return false }
+        log.append("too long for a card \(key): \(text.utf8.count) bytes")
+        nudge(key, why)
+        return true
+    }
+
     /// The chat's box holding `words` (its draft and its field, the field keeping the keyboard).
     private func setBox(_ key: String, _ words: String) {
         // Set in the field itself below: never its part drawn again for it.

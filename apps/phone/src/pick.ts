@@ -171,7 +171,8 @@ export function pickView(cp: HubCheckpoint, w: CheckpointWords, ui: PickUI, x: P
     const r0 = mine ? regionOf(ui.path) : null;
     // On a video, the ring is on the frame it stopped at: its second goes with it.
     const region = r0 && videoOf(cp, ui.i) && ui.t != null ? { ...r0, t: Math.round(ui.t * 1000) / 1000 } : r0;
-    const note = mine ? ui.note.trim().slice(0, 4000) : '';
+    // Whole, however long: past what a card takes (200 KB) the hub says so in words, shown here, the note kept.
+    const note = mine ? ui.note.trim() : '';
     const { letter, name } = nameOf(ui.i);
     void send({ pick: { label: v.label, ...(region ? { region } : {}), ...(note ? { note } : {}) } },
       say(note ? 'phone.pick.sentNote' : region ? 'phone.pick.sentCircle' : 'phone.pick.sent', { letter, name }));

@@ -928,7 +928,7 @@ async function realCheckpoints() {
     execFileSync(rd, ['new', '--socket', agentSock, '--cwd', user, '--name', name, '--json', '--', '/bin/sh', '-c', sh], { env: { ...env, RAVENRY_RUNTIME_DIR: AGENT_RUN } });
     AGENTS[kind].push({ name, idFile: id, out, file: path.join(CP, `${name}.file`) });
   };
-  for (let n = 0; n < 2; n++) make('ask', n, `ravenry ask ${sq('Tilt the hull with the slope too, or keep it level?')} --option ${sq('Tilt it with the slope')} --option ${sq('Keep it level')} --option ${sq('Try both and show me')} --text`);
+  for (let n = 0; n < 3; n++) make('ask', n, `ravenry ask ${sq('Tilt the hull with the slope too, or keep it level?')} --option ${sq('Tilt it with the slope')} --option ${sq('Keep it level')} --option ${sq('Try both and show me')} --text`);
   for (let n = 0; n < 4; n++) make('approve', n, `ravenry approve --why ${sq('The settings screen is done.')} --warn ${sq('It publishes the beta.')}`, `-- /bin/sh -c ${sq(`echo approved-${n} > ${path.join(CP, `approve-${n}.file`)}`)}`);
   for (let n = 0; n < 3; n++) make('secret', n, `ravenry secret ${sq('Paste the Cloudflare API token for the map tiles')} --env TILES_TOKEN`, `-- /bin/sh -c ${sq(`printf %s "$TILES_TOKEN" > ${path.join(CP, `secret-${n}.file`)}`)}`);
   for (let n = 0; n < 3; n++) make('pick', n, `ravenry pick ${sq('Which hull shape for the boat?')} ${['Flat hull', 'V hull', 'Round hull'].map((l, i) => `--variant ${sq(`${l}=${pics[i]}`)}`).join(' ')}`);
@@ -1487,11 +1487,14 @@ if (SCREEN === 'pickvideo' && !process.env.SIDETEST_PICK_CANT && !process.env.SI
 if (SCREEN === 'cards') {
   const out = (a) => a.seen ?? '';
   const file = (a) => { try { return fs.readFileSync(a.file, 'utf8').trim(); } catch { return null; } };
-  const [ask0, ask1] = AGENTS.ask, [ap0, ap1, ap2, ap3] = AGENTS.approve, [se0, se1, se2] = AGENTS.secret, [pk0, pk1, pk2] = AGENTS.pick;
+  const [ask0, ask1, ask2] = AGENTS.ask, [ap0, ap1, ap2, ap3] = AGENTS.approve, [se0, se1, se2] = AGENTS.secret, [pk0, pk1, pk2] = AGENTS.pick;
   const add = (name, ok, detail) => { r.checks.push({ name, ok, detail }); if (!ok) r.failed++; };
   const say = (...as) => as.map((a) => `${a.name}: ${out(a).replace(/\n/g, ' / ').slice(0, 160)}${file(a) != null ? ` [file: ${file(a)}]` : ''}`).join(' | ');
   add('cards_agent_ask_got_option', /Try both and show me/.test(out(ask0)) && /EXIT 0/.test(out(ask0)), say(ask0));
   add('cards_agent_ask_got_words', /Tilt it, but only half the slope/.test(out(ask1)) && /EXIT 0/.test(out(ask1)), say(ask1));
+  // A long text pasted whole as the answer (SelfTestCards.swift longAnswer): the agent prints it whole.
+  const LONG_ANSWER = (() => { let s = 'Long answer: '; while (s.length < 20000) s += 'Keep the bow, but rounder; caf\u00E9 rules apply, \u201Cless contrast\u201D. '; s = s.slice(0, 20000); return s.endsWith(' ') ? s.slice(0, -1) + 'x' : s; })();
+  add('cards_agent_ask_got_long_words', out(ask2).split('\n').includes(LONG_ANSWER) && /EXIT 0/.test(out(ask2)), `${ask2.name}: ${out(ask2).length} characters, ${out(ask2).split('\n').some((l) => l === LONG_ANSWER) ? 'whole' : 'not whole'}; ${out(ask2).slice(-80)}`);
   add('cards_agent_approve_ran', file(ap0) === 'approved-0', say(ap0));
   add('cards_agent_approve_refused_with_reason', file(ap1) == null && /Wait for the release notes/.test(out(ap1)), say(ap1));
   add('cards_agent_approve_refused', file(ap2) == null && /declined/.test(out(ap2)), say(ap2));
