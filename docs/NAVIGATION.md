@@ -199,8 +199,9 @@ decisions you said, in one list.
   "Added from the board" after a backup, `POST /api/rules/add`; or a
   decision in your words, `POST /api/decisions/add`). The phone: Search and
   + in its bar, the project menu beside the tabs.
-- The tabs: All (what holds and what waits for an answer), Rules,
-  Decisions ("N hold"), Suggested, Replaced.
+- The tabs: All (every row, the replaced ones last; its count what holds
+  and what waits for an answer), Rules, Decisions ("N hold"), Suggested,
+  Replaced.
 - A rule: its words, Rule, its scope, its file and heading; Edit in place
   (that line alone rewritten after a backup, only while it reads as shown,
   `POST /api/rules/edit`; the Mac's edit box also opens the file).
@@ -219,8 +220,8 @@ decisions you said, in one list.
   (Every project, This project, Not a rule).
 
 Decided where the picture says nothing: All lists what waits for an answer
-first (the sidebar's "N new"), then the decisions, the rules and nothing
-replaced (the picture's "All 33" counts no replaced one); Undo needs no
+first (the sidebar's "N new"), then the decisions, the rules, the replaced
+ones last (the picture's list shows one; its "All 33" counts none); Undo needs no
 ask, since Bring it back is beside it; the rules' "read N times" is left
 out (nothing counts a rules file's reads, and the page says only what is
 measured); decisions get Edit beside Undo (DEC-004 keeps it).

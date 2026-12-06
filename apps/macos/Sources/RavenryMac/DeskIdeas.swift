@@ -319,7 +319,7 @@ extension DeskView {
         make.lead = "doc"; make.isEnabled = !busy
         let talk = DK.button(t("ideas.talkItThrough"), work ? .normal : .primary, big: false) { [weak self] in self?.talkThrough(item: i) }
         talk.lead = "ask"; talk.isEnabled = !busy
-        let park = DK.button(t("ideas.park"), .ghost, big: false) { [weak self] in self?.itemAct(id, "park") }
+        let park = DeskView.outlined(t("ideas.park")) { [weak self] in self?.itemAct(id, "park") }
         park.isEnabled = !busy
         buttons["ideas:make:\(id)"] = make; buttons["ideas:talk:\(id)"] = talk; buttons["ideas:park:\(id)"] = park
         let btns = hstack(work ? [make, talk, park, spring()] : [talk, make, park, spring()], spacing: 8)

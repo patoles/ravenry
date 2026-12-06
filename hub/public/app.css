@@ -1126,16 +1126,6 @@ div.mk-tile.working{background:var(--sheet);box-shadow:inset 0 0 0 1px var(--sep
 .un-pop button:hover,.un-pop button:focus-visible{background:var(--sel)}
 .un-pop .un-pf{font-size:11.5px;line-height:1.4;color:var(--tx3);padding:6px 8px 4px;border-top:1px solid var(--sep);margin-top:4px}
 .un-dot{width:8px;height:8px;border-radius:50%;flex:none}
-/* Rules: each scope's CLAUDE.md beside its AGENTS.md (section 4, A). */
-.rl-scope{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:22px 0 10px;font-size:15px;font-weight:650}
-.rl-scope:first-child{margin-top:4px}
-.rl-scope span{font-size:12px;font-weight:500;color:var(--tx3)}
-.rl-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
-.rl-col{display:flex;flex-direction:column;gap:12px;min-width:0}
-.rl-col .yr-card{display:block;margin:0}
-.rl-file{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--tx2);min-width:0}
-.rl-file .mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.rl-none{font-size:12.5px;color:var(--tx3);padding:2px 0}
 @media (max-width: 700px){
   .ss-t{flex-direction:column;align-items:flex-start;gap:4px}
   .ss-n{max-width:100%}
@@ -1145,7 +1135,6 @@ div.mk-tile.working{background:var(--sheet);box-shadow:inset 0 0 0 1px var(--sep
   .un-card .un-b{width:100%}
   .un-card .un-b .btn{flex:1 1 0}
   .un-pop{left:0;right:0;width:auto}
-  .rl-cols{grid-template-columns:1fr}
 }
 /* Several machines: a project's machine on its chip, in its detail and in
    the full-screen bar; the phone's machines line (renderMemchip). */
@@ -2397,3 +2386,9 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible),[role="button"]:foc
 .rl-back{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13.5px;color:var(--tx2);margin-top:6px}
 .rl-foot{margin:0;font-size:13px;color:var(--tx3);line-height:1.45}
 .rl-main{gap:4px}.rl-main>*{margin:0;line-height:1.35}.rl-tags,.rl-tag,.rl-scope{line-height:1.3}
+/* A rule's lines as A-rules-phone.png: the kind and the scope on one line, what is known of it right under, its buttons under that. */
+.rl-main{gap:2px}
+.rl-tags{align-items:center;gap:10px;margin-top:6px}
+.rl-tag,.rl-scope{display:inline-flex;align-items:center;height:26px;line-height:1;margin:0}
+.rl-meta{line-height:1.4}
+.rl-acts{margin-top:10px}

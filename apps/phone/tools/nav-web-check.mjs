@@ -211,6 +211,27 @@ try {
   check('rules_opens_from_more', !!rl && rl.hash === '#/rules' && JSON.stringify(rl.tabs) === '["all","rules","decisions","suggested","replaced"]' && rb.lit === 'more' && rb.back, JSON.stringify({ rl, rb }));
   check('rules_nothing_sideways_412', await W());
   await p.screenshot({ path: path.join(OUT, 'nav-rules-desk-412.png'), fullPage: true });
+  // Every kind on one picture: a decision replaced by a newer one (the ledger's own), and two suggestions in the hub's
+  // own shape (this board's sessions and memory hold none: its projects live in the repository's .tmp).
+  const tuneOld = await post('/api/decisions/add', { quote: 'Tuning is standard, E to E.', project: 'chord-lab' });
+  await post('/api/decisions/add', { quote: 'Tuning is drop D for the riff songs.', project: 'chord-lab', overrides: [tuneOld.j.decision.id] });
+  const sugg = [
+    { kind: 'suggested', tab: 'suggested', from: 'repeat', id: 'pic-repeat', text: 'You said 4 times: "test the installed app before handing over"', rule: 'Test the installed app before handing over', projects: [], scopeName: 'chord-lab', meta: ['in 3 sessions, last on 5 Dec'], button: 'Add rule', action: 'add', preview: { next: 'Test the installed app before handing over.' } },
+    { kind: 'suggested', tab: 'suggested', from: 'memory', id: 'pic-memory', text: 'Name each take after its song', rule: 'Name each take after its song', projects: [], scopeName: 'chord-lab', meta: ['Only in chord-lab memory, so a session in any other project never sees it.'], localLabel: 'chord-lab only' },
+  ];
+  // The hub's own answer (read on this Mac, as the phone's proxy would hand it on), the two suggestions put first.
+  await p.route('**/api/rules/page', async (route) => { const j = await (await fetch(`${B.base}/api/rules/page`)).json(); j.page.rows = [...sugg, ...j.page.rows]; await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) }); });
+  await p.tap('#pbar [data-act="pn-back"]');
+  await until(() => p.evaluate(() => (document.querySelector('#pn-more [data-more="rules"]') ? true : null)), 5000);
+  await p.tap('#pn-more [data-more="rules"]');
+  const kinds = await until(() => p.evaluate(() => { const k = new Set([...document.querySelectorAll('.rl-view .rl-row')].map((r) => ['rule', 'decision', 'suggested', 'replaced'].find((x) => r.classList.contains(x)))); return ['rule', 'decision', 'suggested', 'replaced'].every((x) => k.has(x)) ? [...k] : null; }), 8000);
+  check('rules_every_kind_drawn', !!kinds, JSON.stringify(kinds));
+  await p.screenshot({ path: path.join(OUT, 'nav-rules-every-kind-412.png'), fullPage: true });
+  await p.unroute('**/api/rules/page');
+  await p.tap('#pbar [data-act="pn-back"]');
+  await until(() => p.evaluate(() => (document.querySelector('#pn-more [data-more="rules"]') ? true : null)), 5000);
+  await p.tap('#pn-more [data-more="rules"]');
+  await until(() => p.evaluate(() => (document.querySelector('.rl-view .rl-row') && !document.querySelector('[data-rl-row="pic-memory"]') ? true : null)), 8000);
   await p.tap('.rl-tab[data-rl-do="decisions"]');
   const decOnly = await until(() => p.evaluate(() => { const rows = [...document.querySelectorAll('.rl-view .rl-row')]; return rows.length && rows.every((r) => r.classList.contains('decision')) ? rows.length : null; }), 5000);
   check('rules_decisions_tab', !!decOnly, decOnly);

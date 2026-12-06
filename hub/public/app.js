@@ -5765,7 +5765,8 @@ function rulesRows() {
   for (const [id, k] of Object.entries(ui.rlBack || {}).sort((a, b) => a[1].at - b[1].at)) if (!all.some((r) => r.id === id)) all.splice(Math.min(all.length, k.at), 0, { ...k.row, takenBack: true });
   const tab = ui.rlTab || 'all';
   const words = (ui.rlQ || '').toLowerCase().split(/\s+/).filter(Boolean);
-  return all.filter((r) => (tab === 'all' ? r.tab !== 'replaced' : r.tab === tab)
+  // All lists every row, the replaced ones last (the picture's All); its count is what holds and waits.
+  return all.filter((r) => (tab === 'all' || r.tab === tab)
     && (!ui.rlProject || !r.projects.length || r.projects.includes(ui.rlProject))
     && words.every((w) => [r.text, r.scopeName, r.scope, ...(r.meta || [])].filter(Boolean).join(' ').toLowerCase().includes(w)));
 }

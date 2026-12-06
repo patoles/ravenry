@@ -94,10 +94,46 @@ extension SelfTestBoard {
         let counts = d.deskPages.rules?["counts"] as? [String: Any] ?? [:]
         check("dec_desk_holds_and_replaced", (counts["decisions"] as? NSNumber)?.intValue == (page["active"] as? NSNumber)?.intValue && (counts["replaced"] as? NSNumber)?.intValue == (page["replaced"] as? NSNumber)?.intValue,
               "\(counts) vs \(page["active"] ?? "-")/\(page["replaced"] ?? "-")")
+        // Every kind on one page, for the picture: a rule written here, the ledger's decisions and replaced ones as they
+        // are, and two suggestions in the hub's own shape (this board's sessions and memory hold none: its projects live
+        // in the repository's .tmp, which the suggestions never read).
+        ideasPost("/api/rules/add", ["text": "Water the beds before eight in the morning."])
+        // A decision replaced by a newer one, through the ledger (its Replaced row, struck).
+        let first = ideasPost("/api/decisions/add", ["quote": "The tomatoes go in the north bed.", "project": "garden-planner"])
+        if let fid = (first.1["decision"] as? [String: Any])?["id"] as? String {
+            ideasPost("/api/decisions/add", ["quote": "The tomatoes go in the south bed, it has the sun.", "project": "garden-planner", "overrides": [fid]])
+        }
+        d.fetchRules(force: true)
+        _ = wait(8) { self.rulesRows(d).contains { $0["kind"] as? String == "rule" } && self.rulesRows(d).contains { $0["kind"] as? String == "replaced" } }
+        if var page = d.deskPages.rules {
+            let sugg: [[String: Any]] = [
+                ["kind": "suggested", "tab": "suggested", "from": "repeat", "id": "pic-repeat", "text": "You said 4 times: \"test the installed app before handing over\"", "rule": "Test the installed app before handing over",
+                 "projects": [String](), "scopeName": "garden-planner", "meta": ["in 3 sessions, last on 5 Dec", "No rule says this yet."], "button": "Add rule", "action": "add",
+                 "preview": ["next": "Test the installed app before handing over.", "nextLabel": "It will say"]],
+                ["kind": "suggested", "tab": "suggested", "from": "memory", "id": "pic-memory", "text": "Sow the beans after the last frost", "rule": "Sow the beans after the last frost",
+                 "projects": [String](), "scopeName": "garden-planner", "meta": ["Only in garden-planner memory, so a session in any other project never sees it."], "localLabel": "garden-planner only"],
+            ]
+            page["rows"] = sugg + ((page["rows"] as? [[String: Any]]) ?? [])
+            d.deskPages.rules = page
+            d.deskPages.rulesSig = "picture"
+            d.deskPages.rulesAsked = Date().addingTimeInterval(30)
+            // garden-planner's rows and the ones for every project: every kind in one window.
+            d.rulesFilter(tab: "all", project: "garden-planner")
+            settle(0.8)
+            let kinds = Set(d.rulesShown().compactMap { $0["kind"] as? String })
+            check("dec_desk_every_kind_drawn", ["rule", "decision", "suggested", "replaced"].allSatisfy { kinds.contains($0) } && d.buttons["rules:global:pic-memory"] != nil && d.buttons["rules:suggest:pic-repeat"] != nil, "\(kinds)")
+            picture("rules-mac-every-kind.png")
+            d.rulesFilter(project: "")
+            d.deskPages.rulesAsked = .distantPast
+            d.fetchRules(force: true)
+            _ = wait(6) { !self.rulesRows(d).contains { $0["id"] as? String == "pic-memory" } }
+        }
         d.rulesFilter(tab: "replaced")
-        let nReplaced = (counts["replaced"] as? NSNumber)?.intValue ?? 0
+        let nReplaced = ((d.deskPages.rules?["counts"] as? [String: Any])?["replaced"] as? NSNumber)?.intValue ?? 0
         check("dec_desk_replaced_tab", wait(3) { d.rulesShown().allSatisfy { $0["kind"] as? String == "replaced" } && d.rulesShown().count == nReplaced } && d.rulesShown().allSatisfy { ($0["meta"] as? [String] ?? []).contains { $0.hasPrefix("by \u{201C}") || $0.hasPrefix("by \"") } },
               "\(d.rulesShown().map { $0["meta"] ?? "" })")
+        settle(0.5)
+        picture("rules-mac-replaced.png")
         // A decision saved a moment ago by a program (its minute to undo): Undo posts the ledger's Undo.
         let r = ideasPost("/api/decisions/record", ["quote": "Sow the beans after the last frost.", "project": "garden-planner"])
         let liveId = (r.1["decision"] as? [String: Any])?["id"] as? String ?? "-"

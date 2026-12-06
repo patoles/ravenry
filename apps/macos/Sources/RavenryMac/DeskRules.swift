@@ -70,7 +70,8 @@ extension DeskView {
         let words = s.rulesSearch.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
         return all.filter { r in
             let tab = r["tab"] as? String ?? ""
-            let onTab = s.rulesTab == "all" ? tab != "replaced" : tab == s.rulesTab
+            // All lists every row, the replaced ones last (the picture's All); its count is what holds and waits.
+            let onTab = s.rulesTab == "all" || tab == s.rulesTab
             let ps = r["projects"] as? [String] ?? []
             let inProject = s.rulesProject.isEmpty || ps.isEmpty || ps.contains(s.rulesProject)
             let hay = ([r["text"] as? String, r["scopeName"] as? String, r["scope"] as? String] + (r["meta"] as? [String] ?? []).map { Optional($0) }).compactMap { $0 }.joined(separator: " ").lowercased()
@@ -316,11 +317,20 @@ extension DeskView {
             text.text.attributedStringValue = NSAttributedString(string: words, attributes: [.font: Fonts.pt(15, .semibold), .foregroundColor: Design.color("tx3"), .strikethroughStyle: NSUnderlineStyle.single.rawValue])
         }
         let metaWords = (r["meta"] as? [String] ?? []).joined(separator: " \u{00B7} ")
-        let meta = hstack([kindTag(kind), (r["scopeName"] as? String).map { fixedLabel($0, Fonts.pt(13, .semibold), "tx2") }, metaWords.isEmpty ? nil : yields(label("\u{00B7} " + metaWords, Fonts.pt(13), "tx3"))], spacing: 7)
+        // The tag, the scope and what is known of it, on one line while the row has the room, the words wrapping under it
+        // only when it does not.
+        let metaText: NSView? = metaWords.isEmpty ? nil : {
+            let w = DK.text("\u{00B7} " + metaWords, 13, "tx3")
+            w.setContentHuggingPriority(.init(1), for: .horizontal)
+            w.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+            return w
+        }()
+        let meta = hstack([kindTag(kind), (r["scopeName"] as? String).map { fixedLabel($0, Fonts.pt(13, .semibold), "tx2") }, metaText], spacing: 7)
         meta.alignment = .centerY
         var col: [NSView?] = [text, meta]
         for o in r["replaces"] as? [[String: Any]] ?? [] {
-            col.append(DK.small(t("rules.replaces", ["quote": o["quote"] as? String ?? ""]), "tx3", 12.5))
+            // Wrapping words (a fixed label would hold the whole column to its width).
+            col.append(DK.text(t("rules.replaces", ["quote": o["quote"] as? String ?? ""]), 12.5, "tx3"))
         }
         if back {
             col.append(hstack([DK.small(t("rules.takenBack"), "tx2", 13), DK.button(t("rules.bringBack"), .normal, big: false) { [weak self] in self?.bringBack(r) }.registered(in: self, "rules:bringBack:\(id)"), spring()], spacing: 10))
@@ -333,11 +343,11 @@ extension DeskView {
         } else if !back {
             switch kind {
             case "rule":
-                let e = DK.button(t("rules.edit"), .ghost, big: false) { [weak self] in self?.rulesEdit(id) }
+                let e = DeskView.outlined(t("rules.edit")) { [weak self] in self?.rulesEdit(id) }
                 buttons["rules:edit:\(id)"] = e
                 right = [e]
             case "decision":
-                let e = DK.button(t("rules.edit"), .ghost, big: false) { [weak self] in self?.rulesEdit(id) }
+                let e = DeskView.outlined(t("rules.edit")) { [weak self] in self?.rulesEdit(id) }
                 let u = DK.button(t("rules.undo"), .normal, big: false) { [weak self] in self?.takeBack(r) }
                 u.lead = "undo"; u.isEnabled = !busy
                 buttons["rules:edit:\(id)"] = e; buttons["rules:undo:\(id)"] = u
@@ -348,14 +358,14 @@ extension DeskView {
                         guard let self else { return }
                         self.deskPages.openRepeat = id; self.deskPages.editing = nil; self.signature = ""; self.update(self.current)
                     }
-                    let nn = DK.button(t("pg.notNow"), .ghost, big: false) { [weak self] in self?.suggest(r, "notnow") }
+                    let nn = DeskView.outlined(t("pg.notNow")) { [weak self] in self?.suggest(r, "notnow") }
                     a.isEnabled = !busy; nn.isEnabled = !busy
                     buttons["rules:suggest:\(id)"] = a; buttons["rules:notNow:\(id)"] = nn
                     right = [a, nn]
                 } else {
                     let g = DK.button(t("pg.everyProject"), .primary, big: false) { [weak self] in self?.suggest(r, "global") }
                     let l = DK.button(r["localLabel"] as? String ?? t("pg.thisProject"), .normal, big: false) { [weak self] in self?.suggest(r, "local") }
-                    let x = DK.button(t("pg.notARule"), .ghost, big: false) { [weak self] in self?.suggest(r, "dismiss") }
+                    let x = DeskView.outlined(t("pg.notARule")) { [weak self] in self?.suggest(r, "dismiss") }
                     for b in [g, l, x] { b.isEnabled = !busy }
                     buttons["rules:global:\(id)"] = g; buttons["rules:local:\(id)"] = l; buttons["rules:dismiss:\(id)"] = x
                     right = [g, l, x]
@@ -371,8 +381,33 @@ extension DeskView {
         let btns = right.isEmpty ? nil : hstack(right, spacing: 6)
         btns?.setContentHuggingPriority(.required, for: .horizontal)
         btns?.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let row = hstack([rowMark(kind), main, spring(), btns], spacing: 14, insets: NSEdgeInsets(top: 14, left: 18, bottom: 14, right: 18))
-        row.alignment = .top
+        // A stack's own hugging (NSStackView's, not the view's content hugging): the buttons as wide as they are, the
+        // words' column taking the rest.
+        btns?.setHuggingPriority(.required, for: .horizontal)
+        main.setHuggingPriority(.init(1), for: .horizontal)
+        // The mark at the left, the buttons at the row's right edge, the words taking all the room between (they wrap only
+        // when that is too narrow): laid out by hand, as a stack keeps its views packed at its leading edge.
+        let row = Flipped()
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let mark = rowMark(kind)
+        for v in [mark, main, btns].compactMap({ $0 }) { v.translatesAutoresizingMaskIntoConstraints = false; row.addSubview(v) }
+        var cs: [NSLayoutConstraint] = [
+            mark.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 18), mark.topAnchor.constraint(equalTo: row.topAnchor, constant: 14),
+            main.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 14), main.topAnchor.constraint(equalTo: row.topAnchor, constant: 14),
+            main.bottomAnchor.constraint(lessThanOrEqualTo: row.bottomAnchor, constant: -14),
+            mark.bottomAnchor.constraint(lessThanOrEqualTo: row.bottomAnchor, constant: -14),
+        ]
+        if let b = btns {
+            cs += [b.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -18), b.topAnchor.constraint(equalTo: row.topAnchor, constant: 14),
+                   main.trailingAnchor.constraint(equalTo: b.leadingAnchor, constant: -14), b.bottomAnchor.constraint(lessThanOrEqualTo: row.bottomAnchor, constant: -14)]
+        } else {
+            cs.append(main.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -18))
+        }
+        // As tall as its tallest, no taller.
+        let tight = row.heightAnchor.constraint(equalToConstant: 0)
+        tight.priority = .init(240)
+        cs.append(tight)
+        NSLayoutConstraint.activate(cs)
         let box = Box(fill: s.lit == id ? "work-t" : nil, radius: 0)
         box.addSubview(row)
         row.translatesAutoresizingMaskIntoConstraints = false
@@ -536,6 +571,14 @@ extension DeskView {
             self.fetchRules(force: true)
             self.signature = ""; self.update(self.current)
         }
+    }
+}
+
+extension DeskView {
+    /// A quiet button with its edge drawn (the pictures' Edit, Park, Not a rule): no fill, a 1 pt ring.
+    static func outlined(_ title: String, run: @escaping () -> Void) -> RButton {
+        // .quiet: Ravenry's ringed button (RButton.updateLayer draws its 1 pt edge in sep).
+        DK.button(title, .quiet, big: false, run: run)
     }
 }
 
