@@ -8,10 +8,12 @@
 // it says noHome.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { mid, need, CheckError, AppError } from './flow-lib.mjs';
 import { png } from './deskchat-fixture.mjs';
 import { pickVideos } from './video-fixture.mjs';
+import { startDemoHub, freePort } from '../../desktop/tools/demo-hub.mjs';
+import { restartBoard } from './restart-fixture.mjs';
 
 // The budgets (the perf picture, 2026-12-02: "most clicks have at least 1 second delay").
 export const PRESS_MS = 100, PANEL_MS = 150, KEY_MS = 16;
@@ -2412,3 +2414,113 @@ flow('cards-in-chat-panel', '2026-12-07 ("style is all broken, and can\'t uncoll
     c.ok('second_option_pressed_answers_the_ask', !!da && !!da.answer && (da.answer.choice === 1 || da.answer.option === 'Keep them on the phone'), da ? { state: da.state, answer: da.answer } : 'still open');
     await c.shot('cards-in-chat-panel-answered');
   }, { limit: 180000 });
+
+// ============ after a restart (the restart picture C)
+/**
+ * A board of this flow's own after a restart (restart-fixture.mjs): its own ravenryd, a demo hub whose running file is
+ * from an older boot (four sessions stopped, paper-boat mid-turn), the stand-ins that resume them, and the app's
+ * environment on it (its own settings, Open on: Desk). The check's board is never touched.
+ */
+async function restartFlowBoard(c) {
+  const dir = path.join(c.T, 'rb');
+  const run = path.join(dir, 'r'), user = path.join(dir, 'u'), state = path.join(dir, 's'), desktop = path.join(dir, 'd');
+  for (const x of [run, user, state, desktop]) fs.mkdirSync(x, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(user, '.zshrc'), "PROMPT='~ > '\n");
+  fs.writeFileSync(path.join(user, '.zshenv'), 'skip_global_compinit=1\n');
+  fs.writeFileSync(path.join(desktop, 'settings.json'), JSON.stringify({ version: 1, openOn: 'desk' }));
+  const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: run, RAVENRY_STATE_DIR: state, RAVENRY_DESKTOP_DATA: desktop };
+  const daemon = spawn(c.B.RD, ['serve'], { env, stdio: ['ignore', 'ignore', fs.openSync(path.join(dir, 'daemon.log'), 'w')] });
+  let sock = null;
+  for (let i = 0; !sock; i++) {
+    const f = fs.readdirSync(run).find((n) => /^ravenryd-.+\.sock$/.test(n));
+    if (f) sock = path.join(run, f);
+    else { if (i > 200) { daemon.kill(); throw new CheckError('the restart board\'s daemon did not start'); } await c.sleep(50); }
+  }
+  const R = restartBoard({ dir, rd: c.B.RD });
+  const app = path.resolve(c.B.RD, '..', '..', '..');
+  const pkgHub = path.join(app, 'Contents', 'Resources', 'hub');
+  let hub = null;
+  const stop = () => {
+    try { hub?.stop(); } catch { /* gone */ }
+    try { daemon.kill(); } catch { /* gone */ }
+    // The stand-ins it resumed, in its daemon's panes: every process whose command line names its folder.
+    try {
+      for (const line of execFileSync('/bin/ps', ['-A', '-o', 'pid=,command='], { encoding: 'utf8' }).split('\n')) {
+        const m = line.trim().match(/^(\d+) (.*)$/);
+        if (m && m[2].includes(dir) && Number(m[1]) !== process.pid) { try { process.kill(Number(m[1]), 'SIGTERM'); } catch { /* gone */ } }
+      }
+    } catch { /* none */ }
+  };
+  try {
+    hub = await startDemoHub({ dir: path.join(dir, 'hub'), port: await freePort(), ...(fs.existsSync(path.join(pkgHub, 'server', 'index.mjs')) ? { hubDir: pkgHub } : {}),
+      runtime: run, extra: R.extra, env: { RAVENRY_SSH: '/usr/bin/false', ...R.env }, prepare: R.prepare });
+    for (let i = 0; i < 100 && !(await hub.state()).restart; i++) await c.sleep(150);
+  } catch (e) { stop(); throw e; }
+  return { hub, R, on: { sock, env: { ...env, RAVENRY_HUB_URL: hub.url, RAVENRY_MAC_HUB_HOME: hub.home, RAVENRY_MAC_EVENTS_LOG: path.join(dir, 'events.log') } }, stop };
+}
+
+flow('restart-call-on-desk', 'the restart picture C (picked C, 2026-12-07); SESS-053, 8958f34b',
+  'after a restart the app opens on the Desk with the restart first of Your calls ("Restart", "4 sessions stopped", the question, "paper-boat (mid-turn), notes-app, harbour-light, garden-planner", Resume all 4, Review, Dismiss), no Start page framed; Review opens the whole card in the panel; Resume all 4 turns the call into its answered line, "Resuming n of 4" then "All 4 back"',
+  async (c) => {
+    if (c.attached) throw new CheckError('needs a board of its own after a restart: not on an attached app');
+    const RB = await restartFlowBoard(c);
+    try {
+      await c.quit();
+      await c.launch([], RB.on);
+      const r0 = await c.wait({ re: '^Resume the sessions that were running before the restart\\?$' }, 30000);
+      await c.pump(800);
+      let t = await c.tree();
+      const { main } = await c.places(t);
+      c.ok('desk_in_front', r0.ok && onDesk(t) && !t.nodes.some((n) => n.s && ['TerminalView', 'StartView'].includes(n.c)), `waited ${ms(r0)} ms; ${oldBoard(t).join(',')}`);
+      // No Start page framed in the Desk: no "‹ Desk" head over a page in its main area.
+      c.ok('no_framed_start_page', !t.nodes.some((n) => n.s && n.vx > 260 && n.vy < 130 && /^(‹ ?)?(Desk|Back to the Desk)$/.test((n.t || n.l || '').replace(/\s+/g, ' ').trim())) && !t.one(/^Start a session$|^New session$/, { in: main }), '');
+      // First of Your calls, as drawn: the topmost card's band.
+      const cs = cards(t).sort((a, b) => a.band.vy - b.band.vy);
+      c.ok('restart_first_of_your_calls', cs.length >= 1 && /^Restart, 4 sessions stopped$/.test(cs[0].kind), cs.map((x) => x.kind));
+      const head = t.nodes.find((n) => n.s && /^Your calls, \d+$/.test(n.l || ''));
+      const top = num((t.one(/^\d+ calls? waits? for you$/) || {}).t);
+      c.ok('counted_with_the_calls', !!head && num(head.l) === cs.length && top === cs.length, { head: head && head.l, top, cards: cs.length });
+      const band = cs[0] && cs[0].band;
+      const inCall = band ? { x: band.vx, y: band.vy, w: band.vw, h: 220 } : main;
+      const words = t.texts(inCall);
+      c.ok('call_words', words.includes('Restart') && words.includes('Resume the sessions that were running before the restart?') && words.includes('paper-boat (mid-turn), notes-app, harbour-light, garden-planner'), words.slice(0, 10));
+      const btn = (w, box) => t.find(w, { in: box }).find((n) => n.c === 'RButton') || t.find(w, { in: box })[0] || null;
+      c.ok('call_buttons', !!btn('Resume all 4', inCall) && !!btn('Review', inCall) && !!btn('Dismiss', inCall), words.filter((w) => /^(Resume|Review|Dismiss)/.test(w)));
+      // The blue of its kind and ring, as drawn.
+      const kind = t.find('Restart', { in: inCall })[0];
+      const px = kind ? await c.sample(kind) : null;
+      c.ok('kind_in_blue', !!px && /^#/.test(px.mean || '') && parseInt(px.mean.slice(5, 7), 16) > parseInt(px.mean.slice(1, 3), 16) + 20, px && px.mean);
+      await c.shot('restart-call');
+      // Review: the whole card in the panel.
+      const rv = await c.press(btn('Review', inCall), { text: '4 sessions were running before the restart' }, { timeout: 3000 });
+      c.time('review panel', ms(rv));
+      t = await c.tree();
+      const p = panelOf(t);
+      const pw = p ? wordsIn(t, p) : [];
+      // Each drawn as its words or its control's title, in the panel's box.
+      const inP = (tt, box, w) => (box ? tt.find(w, { in: { x: box.vx, y: box.vy, w: box.vw, h: box.vh } }).length : 0);
+      const projects = ['paper-boat', 'notes-app', 'harbour-light', 'garden-planner'];
+      c.ok('review_opens_the_card_in_the_panel', rv.ok && !!p && inP(t, p, '4 sessions were running before the restart') > 0 && projects.every((x) => inP(t, p, x) > 0) && inP(t, p, 'Resume') >= 4
+        && inP(t, p, 'Mid-turn') > 0 && inP(t, p, 'Resume all 4') > 0 && inP(t, p, 'Dismiss') > 0, { resume: inP(t, p, 'Resume'), words: pw.slice(0, 20) });
+      await c.shot('restart-review');
+      // Resume all 4 on the call (in the column, not the panel's): its answered line in its place.
+      t = await c.tree();
+      const colAll = t.find('Resume all 4').filter((n) => !p || n.vx + n.vw < p.vx).find((n) => n.c === 'RButton') || t.find('Resume all 4').filter((n) => !p || n.vx + n.vw < p.vx)[0];
+      if (!colAll) throw new CheckError('the call\'s Resume all 4 is not drawn');
+      const ra = await c.press(colAll, { re: '^Resuming [1-4] of 4$' }, { timeout: 5000 });
+      c.time('answered line', ms(ra));
+      t = await c.tree();
+      c.ok('call_turns_into_its_answered_line', ra.ok && !cards(t).some((x) => /^Restart, /.test(x.kind)) && !!t.one(/^Resuming [1-4] of 4$/), cards(t).map((x) => x.kind));
+      await c.shot('restart-resuming');
+      const back = await c.wait({ text: 'All 4 back' }, 90000);
+      t = await c.tree();
+      const pb = panelOf(t);
+      c.ok('all_4_back', back.ok && (!pb || (inP(t, pb, 'Back') >= 4 && inP(t, pb, 'Show') >= 4 && inP(t, pb, 'Resume') === 0)), pb ? { back: inP(t, pb, 'Back'), show: inP(t, pb, 'Show'), resume: inP(t, pb, 'Resume') } : 'no panel');
+      c.ok('desk_still_in_front', onDesk(t) && !t.nodes.some((n) => n.s && n.c === 'TerminalView'), oldBoard(t));
+      await c.shot('restart-all-back');
+    } finally {
+      // The next flow starts the app again on the check's board.
+      await c.quit();
+      RB.stop();
+    }
+  }, { noHome: true, limit: 240000 });

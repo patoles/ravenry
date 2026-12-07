@@ -87,9 +87,10 @@ const B = ATTACH ? {
 const sockPath = path.join(T, 'd.sock');
 const results = [];
 let child = null, d = null;
-const launch = async (more = []) => {
+// `on`: a board of a flow's own ({ env, sock }: restart-call-on-desk's, after a restart), else the check's.
+const launch = async (more = [], on = null) => {
   if (ATTACH) { d = { call: async (r) => (await fetch(ATTACH.call, { method: 'POST', body: JSON.stringify(r) })).json(), close() {} }; child = { exitCode: null, signalCode: null, kill() {} }; return d; }
-  child = launchApp({ exe: A.exe, dylib: A.dylib, sockPath, env: B.appEnv, log: path.join(T, `app-${results.length}.log`), args: ['--socket', B.sock, ...more] });
+  child = launchApp({ exe: A.exe, dylib: A.dylib, sockPath, env: on ? on.env : B.appEnv, log: path.join(T, `app-${results.length}.log`), args: ['--socket', on ? on.sock : B.sock, ...more] });
   child.launchedAt = Date.now();
   d = await connect(sockPath);
   // His window: 1440 x 900 (the size the Desk's pictures were drawn at).

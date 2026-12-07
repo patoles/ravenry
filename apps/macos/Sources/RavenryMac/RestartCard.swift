@@ -1,12 +1,13 @@
-// The card after a restart (SESS-053), in the middle where the tabs would
-// be: "N sessions were running before the restart", a row per session
+// The card after a restart (SESS-053), whole in the Desk's panel when the
+// restart call's Review opens it (DeskRestart.swift, the restart picture
+// C): "N sessions were running before the restart", a row per session
 // (its project, topic, assistant and model, how long it ran, what it was
 // doing, Resume), the Mid-turn tag and its note, Resume all and Dismiss.
 // While they resume each row says Back with Show, Resuming... or Next.
 //
 // The hub decides all of it and sends the words (state.restart, from
 // hub/server/restart.mjs cardView); this view draws them and reports the
-// person's clicks. Board shows it at the top of Start (StartView.restart).
+// person's clicks.
 
 import AppKit
 
@@ -186,7 +187,9 @@ final class RestartCard: Box {
         foot.setCustomSpacing(14, after: dismiss)
         foot.translatesAutoresizingMaskIntoConstraints = false
         let footWrap = vstack([rule(), gap(10), foot], spacing: 0)
-        let list = vstack(items + [footWrap], spacing: 0, insets: NSEdgeInsets(top: 6, left: 38, bottom: 0, right: 0))
+        // All back: nothing left to resume or dismiss, the rows say Back with Show.
+        let done = card["phase"] as? String == "done"
+        let list = vstack(items + (done ? [] : [footWrap]), spacing: 0, insets: NSEdgeInsets(top: 6, left: 38, bottom: 0, right: 0))
         let all2 = vstack([head, list], spacing: 4)
         body.addSubview(all2)
         NSLayoutConstraint.activate([all2.leadingAnchor.constraint(equalTo: body.leadingAnchor), all2.trailingAnchor.constraint(equalTo: body.trailingAnchor),

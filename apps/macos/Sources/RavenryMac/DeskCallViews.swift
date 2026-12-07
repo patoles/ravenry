@@ -50,6 +50,8 @@ enum DeskMarks {
         "info": ("<circle cx=\"10\" cy=\"10\" r=\"7\"/><path d=\"M10 9v4.5M10 6.5v.1\"/>", "1.9"),
         "stop": ("<rect x=\"5.5\" y=\"5.5\" width=\"9\" height=\"9\" rx=\"1.5\"/>", "1.9"),
         // The photo button at the box's left (the attach picture A), as the phone's.
+        // The restart's arrow coming round (RestartCard.swift RestartGlyph, its 16 x 16 path at this box's scale).
+        "restart": ("<g transform=\"scale(1.25)\"><path d=\"M13 8a5 5 0 1 1-1.6-3.7\"/><path d=\"M11.6 1.8v2.9H8.7\"/></g>", "1.5"),
         "camera": ("<path d=\"M3 6.5h3l1.5-2h5l1.5 2h3v9.5H3z\"/><circle cx=\"10\" cy=\"11\" r=\"3\"/>", "1.8"),
     ]
     private static var cache: [String: NSImage] = [:]

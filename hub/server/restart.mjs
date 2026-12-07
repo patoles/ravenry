@@ -209,6 +209,34 @@ export function cardView(offer, { queue = [], busy = null, machine = t('restart.
     phoneNote: t('restart.phoneNote', { machine: machine === t('restart.machineMac') ? t('restart.yourMac') : t('restart.yourComputer') }),
     toast: allBack ? t(n === 1 ? 'restart.allBackOne' : 'restart.allBack', { n }) : null,
     doneAt: offer.doneAt || null,
+    call: callView(rows, { n, back, running, allBack }),
+  };
+}
+
+/**
+ * The restart as one of Your calls (the restart picture C): while it offers, the call's words for the sessions not
+ * back ("Restart", "4 sessions stopped", the question, what stopped on one line, Resume all 4, Review, Dismiss);
+ * answered (resuming, then all back), its answered line ("Resuming 2 of 4", then "All 4 back").
+ */
+export function callView(rows, { n, back, running, allBack }) {
+  const left = rows.filter((r) => r.state !== 'back');
+  const k = left.length;
+  const name = (r) => (r.midTurn ? t('restart.callMidTurn', { project: r.project }) : r.project);
+  const answered = allBack ? t(n === 1 ? 'restart.callAllBackOne' : 'restart.callAllBack', { n })
+    : running ? t('restart.callResuming', { i: Math.min(n, back + 1), n }) : null;
+  return {
+    kind: t('restart.callKind'),
+    stopped: t(k === 1 ? 'restart.callStoppedOne' : 'restart.callStopped', { n: k }),
+    stoppedShort: t('restart.callStoppedShort', { n: k }),
+    question: t(k === 1 ? 'restart.callQuestionOne' : 'restart.callQuestion'),
+    list: left.map(name).join(', '),
+    listAll: rows.map(name).join(', '),
+    left: k,
+    resumeAll: t(k === 1 ? 'restart.resumeOne' : 'restart.resumeAll', { n: k }),
+    review: t('restart.review'),
+    dismiss: t('restart.dismiss'),
+    answered,
+    answeredLead: t('notice.answered'),
   };
 }
 

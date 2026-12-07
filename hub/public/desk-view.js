@@ -139,6 +139,10 @@ export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(),
   later.sort((a, b) => { const x = ms(a.at), y = ms(b.at); return x && y ? x - y : x ? -1 : y ? 1 : 0; });
   for (const c of later) c.folded = !opened.has(c.key);
   done.sort((a, b) => (b.at || 0) - (a.at || 0));
+  // The sessions a restart stopped (the restart picture C, hub/server/restart.mjs callView): their call first of all
+  // while the hub offers them, never folded; answered (resuming, then all back), their answered line at the top.
+  const rs = restartOf(st);
+  if (rs && rs.call) { live.unshift(rs.call); fresh.unshift(rs.call); }
   const ready = works.filter((w) => w.state === 'ready');
   const accepted = works.filter((w) => w.state === 'accepted' && w.accepted && sameDay(w.accepted.at, now));
   const moving = [
@@ -154,7 +158,19 @@ export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(),
   const checker = st.checker && (st.checker.on || checking.length) ? st.checker : null;
   // Sent back (docs/CHECKER.md step 5): a failed check back with its worker, one line each.
   const back = works.filter((w) => w.state === 'back');
-  return { calls: live, fresh, later, sent: done, ready, accepted, moving, waits, checking, checker, back, counts: { calls: live.length, accept: ready.length, moving: moving.length, working: moving.filter((x) => !(x.row && x.row.away)).length, waits: waits.length, checking: checking.length, back: back.length } };
+  return { calls: live, fresh, later, sent: done, restart: rs && rs.line, ready, accepted, moving, waits, checking, checker, back, counts: { calls: live.length, accept: ready.length, moving: moving.length, working: moving.filter((x) => !(x.row && x.row.away)).length, waits: waits.length, checking: checking.length, back: back.length } };
+}
+
+/**
+ * The restart's call and its answered line from the hub's card (state.restart): { call } while it offers a session not
+ * back, { line } while they resume and once all are back, else null.
+ */
+export function restartOf(st) {
+  const c = st && st.restart;
+  const w = c && c.call;
+  if (!c || !w || !Array.isArray(c.rows) || !c.rows.length) return null;
+  if ((c.phase || 'offer') === 'offer') return w.left > 0 ? { call: { key: 'restart', type: 'restart', mark: c.id, words: w, project: null, projectName: w.kind, title: w.question, at: c.restartedAt || null } } : null;
+  return w.answered ? { line: { key: 'restart', type: 'restart', words: w, phase: c.phase } } : null;
 }
 
 /**
@@ -382,6 +398,7 @@ export function deskHtml(m, o) {
   const sum = up ? chips.replace(/<\/div>$/, `${up}</div>`) : chips;
   const head = (id, words, n, cls) => `<h2 class="dk-h" id="dk-${id}">${esc(words)}<span class="n ${cls}">· ${n}</span></h2>`;
   const left = [head('calls', t('desk.yourCalls'), c.calls, 'you')];
+  if (m.restart) left.push(restartLineHtml(m.restart, o));
   for (const s of m.sent) left.push(sentLine(s, o));
   for (const x of m.fresh || m.calls) left.push(callCard(x, o));
   // Seen, still waiting (the seen-cards picture B): a rule with their count, then each folded to two lines, the oldest
@@ -390,7 +407,7 @@ export function deskHtml(m, o) {
     left.push(`<div class="dk-seen" id="dk-seen"><span>${esc(t('desk.seenWaiting'))} · ${m.later.length}</span><i></i></div>`);
     for (const x of m.later) left.push(x.folded ? foldedCard(x, o) : callCard(x, { ...o, foldable: true }));
   }
-  if (!m.calls.length && !m.sent.length) left.push(`<p class="dk-empty">${esc(t('desk.noCalls'))}</p>${o.updates && !up ? `<button class="dk-lk nt-day" data-nt-updates="1">${esc(t('activity.title'))}</button>` : ''}`);
+  if (!m.calls.length && !m.sent.length && !m.restart) left.push(`<p class="dk-empty">${esc(t('desk.noCalls'))}</p>${o.updates && !up ? `<button class="dk-lk nt-day" data-nt-updates="1">${esc(t('activity.title'))}</button>` : ''}`);
   const right = [];
   // Ready to accept, today's accepted ones under it; nothing ready, the accepted ones alone under "Accepted today".
   if (m.ready.length) right.push(head('accept', t('desk.readyToAccept'), c.accept, 'ok'));
@@ -628,6 +645,7 @@ export function recLine(w) {
 
 /** One call, answered in place. */
 export function callCard(x, o) {
+  if (x.type === 'restart') return restartCallHtml(x, o);
   const { t } = o;
   const busy = !!(o.busy && o.busy.has(x.key));
   const K = esc(x.key);
@@ -761,6 +779,7 @@ const CHEV_DOWN = '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" s
 
 /** What a call asks, in one line: its question, the command's why, what a session asked, a check to prove. */
 export function callQuestion(x, t) {
+  if (x.type === 'restart') return x.words.question || '';
   if (x.type === 'cp') {
     const cp = x.cp;
     const w = cp.words || {};
@@ -858,6 +877,34 @@ function permissionBody(x, cp, pw, o, busy) {
     ? `<form class="dk-say dk-edit has" data-dk-form="perm-edit" data-dk-key="edit:${K}" data-dk-call="${K}" data-dk-cp="${id}"><textarea name="say" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="${esc(pw.edit)}">${esc((o.drafts && o.drafts[`edit:${x.key}`]) ?? pw.command ?? '')}</textarea><button type="submit" aria-label="${esc(pw.allowEdited || '')}"${busy ? ' disabled' : ''}>${KI.send}</button></form>`
     : '';
   return `<div class="dk-q">${esc(q)}</div>${well}${rows(rowsOut)}${editing}`;
+}
+
+// ------------------------------------------------------------ the restart (the restart picture C)
+
+const RS_MARK = kic('<g transform="scale(1.25)"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M11.6 1.8v2.9H8.7"/></g>', 15, 1.5);
+const RS_SPIN_I = '<svg class="rs-spin" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke-opacity=".25"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke-linecap="round"></path></svg>';
+
+/**
+ * The restart as a call, first of Your calls: "Restart · 4 stopped" in blue with how long it waited, the question,
+ * what stopped on one line, Resume all 4 (blue, the width left) and Review (the whole card as a sheet, app.js
+ * renderRestart). Its taps are the card's own (data-rs-all, data-rs-review).
+ */
+export function restartCallHtml(x, o) {
+  const { t } = o;
+  const w = x.words;
+  const at = ms(x.at);
+  const now = o.now || Date.now();
+  const waited = Number.isFinite(at) ? (now - at < 60000 ? `<span class="w">${esc(t('pdesk.isNew'))}</span>` : `<span class="w old">${esc(t('pdesk.waitingFor', { time: span(x.at, now) }))}</span>`) : '';
+  const busy = !!(o.busy && o.busy.has(x.key));
+  return `<article class="dk-card rs-call" data-dk-rs="${esc(x.mark)}" aria-label="${esc(t('restart.callA11y', { stopped: w.stopped, question: w.question, list: w.list }))}"><div class="i-lead"><div class="l"><span class="kd rs">${RS_MARK}${esc(w.kind)}</span><span class="i-pg"><span>· ${esc(w.stoppedShort)}</span></span>${waited}</div></div>
+<div class="i-in"><div class="dk-q">${esc(w.question)}</div><div class="dk-note rs-what">${esc(w.list)}</div><div class="rs-acts"><button class="dk-opt pri" data-rs-all${busy ? ' disabled' : ''}>${esc(w.resumeAll)}</button><button class="dk-opt" data-rs-review aria-haspopup="dialog">${esc(w.review)}</button></div></div></article>`;
+}
+
+/** Its answered line: "Answered · Restart", "Resuming 2 of 4" (then "All 4 back"), every session under it, Review. */
+export function restartLineHtml(x, o) {
+  const w = x.words;
+  const done = x.phase === 'done';
+  return `<div class="dk-sent nt-ans rs-line${done ? '' : ' run'}" data-dk-rs-line="${done ? 'done' : 'resuming'}"><div class="nt-al"><div class="nt-ld"><span class="nt-lk">${done ? DI.check : RS_SPIN_I}${esc(w.answeredLead)}</span><span class="sep">·</span><b class="rs-k">${RS_MARK}${esc(w.kind)}</b></div><div class="nt-big">${esc(w.answered)}</div><div class="nt-sb">${esc(w.listAll)}</div></div><button class="nt-act" data-rs-review aria-haspopup="dialog">${esc(w.review)}</button></div>`;
 }
 
 /** How long a call answered from here keeps its answered line: its minute, or its decision's minute to undo and 5 s. */

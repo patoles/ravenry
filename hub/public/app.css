@@ -336,8 +336,8 @@ a{color:#0A84FF}a:hover{color:#409CFF}
 .bs-done{all:unset;cursor:pointer;color:var(--work);font-size:15px;font-weight:600;padding:2px 4px}
 .bs-list{flex:1 1 auto;min-height:0;padding:8px 8px 24px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column}
 /* Resume after a restart (SESS-053, renderRestart in app.js), as the phone
-   mockup: a card at the top of Projects, over the chips at phone width and
-   at the top of the list when wide. */
+   mockup: the whole card in the sheet its call's Review opens on the Desk
+   (the restart picture C). */
 .rs-card{background:var(--card);border-radius:14px;padding:14px 14px 12px;color:var(--tx);font-size:15px;line-height:1.35;-webkit-font-smoothing:antialiased}
 .mc.light .rs-card{box-shadow:0 0 0 1px var(--sheet-ring)}
 .rs-hd{display:flex;gap:10px;align-items:flex-start}
@@ -373,23 +373,26 @@ a{color:#0A84FF}a:hover{color:#409CFF}
 @media (prefers-reduced-motion: reduce){.rs-spin{animation:none}}
 .rs-ft{border-top:1px solid var(--sep);padding-top:12px}
 .rs-fn{text-align:center;font-size:12.5px;color:var(--tx3);margin:8px 6px}
-/* Wide: the list column is narrower than a phone; the same card, smaller. */
-.mc-list .rs-card{padding:12px;font-size:13px}
-.mc-list .rs-card h2{font-size:14.5px}
-.mc-list .rs-sub,.mc-list .rs-tp{font-size:12.5px}
-.mc-list .rs-pj{font-size:13.5px}
-.mc-list .rs-a,.mc-list .rs-nm{column-gap:6px}
-.mc-list .rs-one{height:28px;min-height:28px;border-radius:7px;font-size:12.5px;padding:0 10px}
-.mc-list .rs-big{height:36px;border-radius:9px;font-size:14px}
-.mc-list .rs-note,.mc-list .rs-fn{font-size:12px}
-.mc-list .rs-st,.mc-list .rs-lk{font-size:12.5px}
-.rs-wrap{display:none}
-.rs-wrap:empty{display:none !important}
+.rs-sheet .rs-sl{padding:4px 12px 24px}
+/* The restart as one of Your calls (desk-view.js restartCallHtml): its kind and ring blue, what stopped white, Resume
+   all the width Review leaves; its answered line ringed blue while they resume, green once all are back. */
+.dk-card.rs-call{box-shadow:0 0 0 1px rgba(10,132,255,.6)}
+.dk-card .i-lead .l .kd.rs{color:var(--work)}
+.dk-card.rs-call .i-lead .l .i-pg{color:var(--tx)}
+.dk-card.rs-call .dk-q{font-size:17px}
+.rs-call .rs-what{color:var(--tx2);margin-top:4px}
+.rs-acts{display:flex;gap:8px;margin-top:14px}
+.rs-acts .dk-opt.pri{flex:1 1 auto}
+.rs-acts .dk-opt:not(.pri){flex:none;justify-content:center}
+.rs-acts .dk-opt:disabled{opacity:.55;cursor:default}
+.dk-sent.nt-ans.rs-line.run{box-shadow:inset 0 0 0 1px rgba(10,132,255,.6)}
+.nt-ans.rs-line.run .nt-lk{color:var(--work)}
+.nt-ans.rs-line .rs-k{display:inline-flex;align-items:center;gap:5px}
+.nt-ans.rs-line .rs-k svg{color:var(--work);width:14px;height:14px}
+.nt-ans.rs-line .nt-act{margin-left:auto}
 .pchips,.idle-sheet{display:none}
 @media (max-width: 700px){
   .mc-list{display:none}
-  .rs-wrap{display:block;flex:1 1 100%;padding:8px 8px 0;box-sizing:border-box;min-width:0}
-  .mc.not-projects .rs-wrap,.mc.pn-sub .rs-wrap{display:none}
   .pchips{display:flex}
   .mc.not-projects .pchips{display:none}
   .idle-sheet{display:block}
@@ -1404,7 +1407,7 @@ body.iph-on{overflow:hidden}
    section; two columns once there is room (a foldable phone opened, an iPad). */
 .mc.dk-on .mc-sheet{background:none;box-shadow:none;border:0;overflow:visible}
 /* The Desk lists every project's calls itself: no project list beside it, no memory line over it on a phone. */
-.mc.dk-on .mc-list,.mc.dk-on .pchips,.mc.dk-on .rs-wrap{display:none !important}
+.mc.dk-on .mc-list,.mc.dk-on .pchips{display:none !important}
 @media (max-width: 700px){ .mc.dk-on .mc-top{display:none !important} }
 .dk{display:flex;flex-direction:column;min-width:0;font-size:14px;padding:0 0 24px}
 .dk[hidden],.dk-chat[hidden]{display:none}

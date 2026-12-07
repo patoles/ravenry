@@ -99,6 +99,9 @@ struct DeskHost {
     var route: (String) -> Void = { _ in }
     /// Something done on the Desk's own page that can be taken back: its band at the page's head with Undo.
     var undoable: (String, @escaping () -> Void) -> Void = { _, _ in }
+    /// The restart call's actions (DeskRestart.swift): "resume" (a row's session, or all with nil), "dismiss", "show" (a
+    /// row that is back: its tab in front); `done` with whether the hub took it and why not.
+    var restart: (String, [String: Any]?, @escaping (Bool, String?) -> Void) -> Void = { _, _, _ in }
 }
 
 /// A project's status on the Desk (DeskView.status).
@@ -1646,11 +1649,11 @@ final class DeskView: Box {
         for x in allDs { loadDraft(x) }
         // The selected one may have left (accepted yesterday, its plan gone): the first, in one project.
         if let s = selected, st.work(s) == nil { selected = nil }
-        if let c = selectedCall, !calls.contains(where: { $0["id"] as? String == c }) { selectedCall = nil }
+        if let c = selectedCall, c == DeskView.restartKey ? DeskView.restartState(st) == nil : !calls.contains(where: { $0["id"] as? String == c }) { selectedCall = nil }
         let sigObj: [String: Any] = ["w": allWs.map(\.raw), "c": allCalls.map { ["id": $0["id"] ?? "", "s": $0["state"] ?? "", "w": $0["workId"] ?? "", "v": (($0["variants"] as? [Any]) ?? []).count, "h": ($0["words"] as? [String: Any])?["head"] ?? "", "r": DeskView.recommended($0) ?? -1] },
                                       "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
                                       "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
-                                      "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? "", "tk": st.raw["talk"] ?? NSNull(), "sn": st.raw["deskSeen"] ?? NSNull(), "so": seenOpened.sorted(), "ts": talkShown, "us": st.raw["usage"] ?? NSNull(), "uo": usagePop?.isShown == true,
+                                      "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? "", "tk": st.raw["talk"] ?? NSNull(), "rst": st.raw["restart"] ?? NSNull(), "sn": st.raw["deskSeen"] ?? NSNull(), "so": seenOpened.sorted(), "ts": talkShown, "us": st.raw["usage"] ?? NSNull(), "uo": usagePop?.isShown == true,
                                       "pg": page ?? "", "fr": framed, "fw": framedWhat ?? "", "io": host?.idleOpen() ?? false, "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "nt": noticeSig, "pgs": st.pages.map { "\($0.key)|\($0.label)|\($0.number ?? -1)|\($0.countLabel ?? "")|\($0.project ?? "")" }, "oo": host?.openOn() ?? "", "vs": viewState().map { "\($0.0)=\($0.1.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" })" }]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
@@ -2051,7 +2054,7 @@ final class DeskView: Box {
         // The calls Your calls shows, never the board's rows (a session with two cards is two calls; one the Desk does not
         // list is none), so the header, the projects column and Your calls always say the same number.
         if st.desk { return shownCalls(st, pid) }
-        return calls.count + ws.filter { $0.gate != nil }.count + ds.filter { $0.group == "calls" }.count
+        return calls.count + ws.filter { $0.gate != nil }.count + ds.filter { $0.group == "calls" }.count + (pid == nil && DeskView.restartCall(st) != nil ? 1 : 0)
     }
 
     /// The calls the Desk shows under Your calls, of one project or all: its open cards, the pieces of work at their
@@ -2060,7 +2063,9 @@ final class DeskView: Box {
         let ws = shown(st, pid)
         let cps = DeskView.openCalls(st).filter { pid == nil || $0["projectId"] as? String == pid }.count
         let chat = st.deskSessions.filter { (pid == nil || $0.project == pid) && ["calls", "back", "draft"].contains($0.group) }.count
-        return cps + ws.filter { $0.gate != nil }.count + chat + ws.reduce(0) { $0 + $1.asks.count + $1.backCalls.count }
+        // The restart's call (DeskRestart.swift), on the Desk of every project.
+        let restart = pid == nil && DeskView.restartCall(st) != nil ? 1 : 0
+        return cps + ws.filter { $0.gate != nil }.count + chat + ws.reduce(0) { $0 + $1.asks.count + $1.backCalls.count } + restart
     }
 
     /// What works now, in the projects shown: the board's Working count (an older hub: the sessions working).
@@ -2129,8 +2134,14 @@ final class DeskView: Box {
         let asks = ws.flatMap { w in w.asks.map { (w, $0) } }
         // A failure after its worker's rounds (docs/CHECKER.md step 5): the person's call, answered here.
         let backCalls = ws.flatMap { w in w.backCalls.map { (w, $0) } }
-        let nCalls = calls.count + gates.count + chat.count + asks.count + backCalls.count
-        let answeredV = answeredLines(st)
+        // The sessions a restart stopped (DeskRestart.swift, the restart picture C): their call first while the hub
+        // offers them, else their answered line at the top while they resume and once all are back.
+        let rsState = DeskView.restartState(st)
+        let rsCall = DeskView.restartCall(st), rsLine = rsCall == nil ? DeskView.restartAnswered(st) : nil
+        let nCalls = calls.count + gates.count + chat.count + asks.count + backCalls.count + (rsCall != nil ? 1 : 0)
+        let rsKey = [DeskView.restartKey]
+        let rsLineV: [NSView] = rsLine.flatMap { w in rsState.map { c in [part("restart:line", DeskView.sigOf([c, w]) + partCtx(rsKey)) { restartLine(c, w) }] } } ?? []
+        let answeredV = rsLineV + answeredLines(st)
         mainGaps = [:]
         /// A section's head, built again only when its count changes.
         func head(_ key: String, _ color: String, _ n: Int) -> NSView { part("head:\(key):\(color)", "\(n)") { DK.head(t(key), color, n) } }
@@ -2189,9 +2200,12 @@ final class DeskView: Box {
                 }
             }
             callOrder = (list + later).map { (($0.view as? DeskPress)?.key ?? "", $0.at) }
+            // The restart's call first of all, whatever its time, never folded among the seen ones.
+            let rsV: [NSView] = rsCall.flatMap { w in rsState.map { c in [part("restart:call", DeskView.sigOf([c, w]) + partCtx(rsKey)) { restartCallCard(st, c, w) }] } } ?? []
+            if rsCall != nil { callOrder.insert((DeskView.restartKey, When.date(rsState?["restartedAt"] as? String)), at: 0) }
             // A call answered here: its answered line at the top for its minute (the picture A). Each card a row of the
             // column of its own (12 apart), so a card that did not change stays where it is.
-            let cards = answeredV + list.map(\.view) + (later.isEmpty ? [] : [seenRule(later.count)] + later.map(\.view))
+            let cards = answeredV + rsV + list.map(\.view) + (later.isEmpty ? [] : [seenRule(later.count)] + later.map(\.view))
             for v in cards.dropLast() { mainGaps[ObjectIdentifier(v)] = 12 }
             out += cards
         } else {
@@ -2303,6 +2317,11 @@ final class DeskView: Box {
         /// Its own words in place of the kind's (a worker's request: "Claude Code asks"), and their colour.
         var said: String? = nil
         var color: String = "you"
+        /// Its own parts after the kind in place of the piece of work's (the restart's "4 sessions stopped"), their
+        /// colour, and the card's ring when it is not the plain one (the restart call's blue, the restart picture C).
+        var parts: [String]? = nil
+        var partsColor: String = "tx2"
+        var ring: String? = nil
     }
 
     /// The band a call's card leads with (.i-lead): the kind in orange with its mark, the piece of work's step and
@@ -2315,11 +2334,12 @@ final class DeskView: Box {
         if let w = h.work, steps > 0 {
             parts = [t("pdesk.stepOf", ["n": "\(cur)", "of": "\(steps)"]), w.total > 0 ? DeskProof.count(w).words : nil].compactMap { $0 }
         } else if h.alone { parts = [t("pdesk.noWork")] }
+        if let own = h.parts { parts = own }
         let prog = parts.joined(separator: " · ")
         let kind = fixedLabel(h.said ?? t(h.kind), Fonts.pt(12.5, .bold), h.color)
         // Beside a long lead, whole parts give way from the right ("· 0 of 1 proven", then "Step 1 of 2"), never a
         // part cut inside.
-        let progL = DeskPartsLabel.make(parts, Fonts.pt(12.5, .semibold), "tx2")
+        let progL = DeskPartsLabel.make(parts, Fonts.pt(12.5, .semibold), h.partsColor)
         // Opened again among the seen ones: never "new", how long it has waited; its fold button last.
         let waited: NSView? = When.date(h.at).map { DeskWaited($0, seen: fold != nil) }
         let foldB: NSView? = fold.map { seenFoldButton(key, $0) }
@@ -2350,7 +2370,7 @@ final class DeskView: Box {
         // An answer that did not reach it: the red band at the card's foot, inside its ring (the picture A).
         let band = failureBand(key)
         if band != nil { rows["band:\(key)"] = DeskPress() }
-        let b = boxed(vstack([callLead(h, fold: fold, key: key), inner, band], spacing: 0), fill: "sheet", ring: band != nil ? "bad" : "sheet-ring", radius: 14, insets: NSEdgeInsetsZero)
+        let b = boxed(vstack([callLead(h, fold: fold, key: key), inner, band], spacing: 0), fill: "sheet", ring: band != nil ? "bad" : h.ring ?? "sheet-ring", radius: 14, insets: NSEdgeInsetsZero)
         b.layer?.masksToBounds = true
         b.setAccessibilityElement(false)
         // A press on it is a look at it: seen at once.
@@ -3378,7 +3398,7 @@ final class DeskView: Box {
         let ids = [selected, selectedCall, selectedSession, selectedProof, x?.key].compactMap { $0 } + allCalls.compactMap { $0["id"] as? String }
         let sigObj: [String: Any] = ["sel": selected ?? "", "pf": selectedProof ?? "", "call": selectedCall ?? "", "ss": selectedSession ?? "", "tab": panelTab == .chat,
                                      "x": x?.raw ?? NSNull(), "gone": heldGoneSince != nil, "c": allCalls, "w": allWs.map(\.raw), "ctx": partCtx(ids, skip: DeskView.panelSkips), "chat": chat?.key ?? "",
-                                     "out": proofOutput.keys.sorted()]
+                                     "out": proofOutput.keys.sorted(), "rst": selectedCall == DeskView.restartKey ? st.raw["restart"] ?? NSNull() : NSNull()]
         // A chat's panel by its session (kept, hidden, while its chat is kept), else the one panel.
         let key = panelTab == .chat && x != nil && x?.program == false && selected == nil && selectedProof == nil ? "detail:chat:\(x?.key ?? "")" : "detail:"
         let old = parts[key]?.view
@@ -3415,7 +3435,8 @@ final class DeskView: Box {
             return proofDetail(st, w, k, close: close)
         } else if let w = st.work(selected) {
             detailW = 440
-            var head: [NSView?] = [w.startedAt.map { DK.small(t("desk.started", ["time": When.clock($0)]), "tx3", 12) }, spring()]
+            // Nobody started it (DeskUnstarted.swift): how it was made and when, never "started".
+            var head: [NSView?] = [DeskView.unstarted(w) ? DK.small(madeWords(w), "tx3", 12) : w.startedAt.map { DK.small(t("desk.started", ["time": When.clock($0)]), "tx3", 12) }, spring()]
             if let m = w.modelShort { head.append(hstack([DK.dot(w.working ? "work" : "tx3"), fixedLabel(m, Fonts.pt(12.5), "tx3")], spacing: 6)) }
             head.append(close)
             items.append(hstack(head, spacing: 6))
@@ -3458,7 +3479,9 @@ final class DeskView: Box {
             // Roll back or Remove its worktree, said in words before it runs.
             if let c = confirmBox(w) { items.append(c) }
             var foot: [NSView?] = []
-            if w.state == "accepted" {
+            if DeskView.unstarted(w) {
+                foot.append(startButton(w))
+            } else if w.state == "accepted" {
                 foot.append(DK.small(t("desk.acceptedAt", ["time": When.clock(w.acceptedAt)]), "ok", 12.5, .semibold))
                 foot.append(undoButton(w))
             } else {
@@ -3466,7 +3489,7 @@ final class DeskView: Box {
                 if let rm = removeButton(w) { foot.append(rm) }
             }
             // Check now: with the checker on, a separate session proves its checks at its last commit.
-            if st.checkerOn, w.state != "accepted", !w.checking {
+            if st.checkerOn, w.state != "accepted", !w.checking, !DeskView.unstarted(w) {
                 let now = DK.button(t("desk.checkNow"), .normal, big: false) { [weak self] in self?.checkNow(w) }
                 now.toolTip = t("desk.checkNowTip")
                 now.isEnabled = !busy.contains("check:\(w.id)")
@@ -3479,6 +3502,14 @@ final class DeskView: Box {
             if panelTab == .chat, !x.program { return chatDetail(st, x, close: close) }
             if x.group == "back", x.reply != nil { return replyDetail(st, x, close: close) }
             return sessionDetail(st, x, close: close)
+        } else if selectedCall == DeskView.restartKey, let c = DeskView.restartState(st) {
+            // Review on the restart's call (DeskRestart.swift): its whole card, answerable here.
+            detailW = 460
+            let r = restartPanelItems(st, c, close: close)
+            items.append(r.head)
+            body = r.body
+            items.append(r.body)
+            items.append(DK.filler())
         } else if let id = selectedCall, let cp = calls.first(where: { $0["id"] as? String == id }) {
             // Its project the panel's headline, as on its card; the question under it.
             items.append(hstack([yields(label(projectName(st, cp["projectId"] as? String) ?? (cp["paneName"] as? String) ?? t("desk.noProject"), Fonts.pt(19, .bold), "tx")), spring(), close], spacing: 6))

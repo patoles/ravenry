@@ -537,10 +537,6 @@ final class Board: NSObject {
             guard let v = self?.ws.focusedView else { return (100, 30) }
             return (v.screen.cols, v.screen.rows)
         }
-        // The card after a restart (SESS-053): the person's clicks go to the hub, which resumes them one at a time.
-        start.restartCard.onResume = { [weak self] sid in self?.restartResume(sid) }
-        start.restartCard.onDismiss = { [weak self] in self?.restartDismiss() }
-        start.restartCard.onShow = { [weak self] r in self?.restartShow(r) }
         gallery.onClose = { [weak self] in self?.back() }
         // Group A's sidebar, panel and page hooks, once the panel's host is set.
         wireSessions()
@@ -548,31 +544,35 @@ final class Board: NSObject {
         wirePanel()
     }
 
-    // MARK: resume after a restart (SESS-053, RestartCard.swift)
+    // MARK: resume after a restart (SESS-053, RestartCard.swift; the restart picture C, DeskRestart.swift)
 
-    /// The card this window opened Start for, the panes it gave a tab, the
-    /// cards whose toast it said, and the first session back (in front when all are).
+    /// The card this window brought the Desk up for, the panes it gave a tab, the
+    /// cards whose all-back line it said, and the first session back (in front when all are).
     private var restartShown: String?
     private(set) var restartTabs: [String] = []
     private var restartSaid: Set<String> = []
-    /// The card's sessions (their ids) while it is on screen, and in the state it goes: no "needs you" toast for them.
+    /// The card's sessions (their ids) while it offers or resumes, and in the state it goes: no "needs you" line for them.
     private var restartQuiet: Set<String> = []
+    private var restartWasOn = false
 
-    /// The hub's card as each state comes: first seen, Start in the middle
-    /// with the card at its top; each session back, its tab (the front left
-    /// alone); all back, the first one's tab in front and the toast, once.
+    /// The hub's card as each state comes. First seen: the Desk in front, the restart first of Your calls (its call,
+    /// DeskRestart.swift). Each session back: its tab (the front left alone). All back: the first one's tab in front of
+    /// the board (under the Desk, the keyboard staying with it) and the line in Updates, once.
     private func restartFollow(_ st: HubState) {
-        let c = st.raw["restart"] as? [String: Any]
-        let wasOn = start.restartOn
-        start.restart = c
-        restartQuiet = wasOn || start.restartOn ? Set((c?["rows"] as? [[String: Any]] ?? []).compactMap { $0["sessionId"] as? String }) : []
+        let c = DeskView.restartState(st)
+        let on = c != nil && c?["phase"] as? String != "done"
+        let wasOn = restartWasOn
+        restartWasOn = on
+        restartQuiet = wasOn || on ? Set((c?["rows"] as? [[String: Any]] ?? []).compactMap { $0["sessionId"] as? String }) : []
         guard let c, let id = c["id"] as? String else { return }
         let phase = c["phase"] as? String ?? "offer"
         let rows = c["rows"] as? [[String: Any]] ?? []
         if phase != "done", restartShown != id {
             restartShown = id
-            log.append("restart \(id): the card, \(rows.count) session(s)")
-            openStart(nil)
+            log.append("restart \(id): the call, \(rows.count) session(s)")
+            // The restart is one of Your calls (the restart picture C): the Desk in front, on its own page, the call first.
+            if !deskShown { showDesk(why: "restart") }
+            if desk.scope != nil || desk.page != nil || desk.talkShown { desk.show(project: nil) }
         }
         for r in rows where r["state"] as? String == "back" {
             guard let pane = r["pane"] as? String, !restartTabs.contains(pane) else { continue }
@@ -584,14 +584,19 @@ final class Board: NSObject {
         if phase == "done", !restartSaid.contains(id) {
             restartSaid.insert(id)
             let first = rows.compactMap { $0["pane"] as? String }.first { restartTabs.contains($0) }
-            if front == .start, let p = first, let tb = ws.tab(showing: p) { front = .tab; hideMiddle(); ws.showAgain(tb) }
+            if front == .start || (deskShown && !deskFrame), let p = first, let tb = ws.tab(showing: p) {
+                front = .tab; hideMiddle(); ws.showAgain(tb)
+                // Under the Desk: the Desk keeps the keyboard (its answered line says "All N back").
+                if deskShown { ws.window.makeFirstResponder(desk) }
+            }
             if let m = c["toast"] as? String { fromElsewhere(m, key: "restart:\(id)", mark: "ok") }
             log.append("restart \(id): all back")
             render()
         }
     }
 
-    func restartResume(_ sid: String?) {
+    /// Resume one (its session id) or all (nil); `done` with whether the hub took it and why not.
+    func restartResume(_ sid: String?, done: @escaping (Bool, String?) -> Void) {
         let g = start.grid()
         var body: [String: Any] = ["cols": g.cols, "rows": g.rows]
         if let s = sid { body["sessionId"] = s }
@@ -599,23 +604,24 @@ final class Board: NSObject {
         hub.post("/api/restart/resume", body) { [weak self] code, j in
             guard let self else { return }
             self.log.append("restart: resume \(sid ?? "all"): \(code)")
-            if code != 200 { self.failed(j["error"] as? String ?? t("restart.failed"), at: self.start, retry: { [weak self] in self?.restartResume(sid) }) }
+            done(code == 200, code == 200 ? nil : j["error"] as? String ?? t("restart.failed"))
         }
     }
 
-    func restartDismiss() {
+    func restartDismiss(done: @escaping (Bool, String?) -> Void) {
         log.append("restart: dismiss")
         hub.post("/api/restart/dismiss", [:]) { [weak self] code, j in
             guard let self else { return }
             self.log.append("restart: dismiss: \(code)")
-            if code != 200 { self.failed(j["error"] as? String ?? t("page.didNotWork"), at: self.start, retry: { [weak self] in self?.restartDismiss() }) }
+            done(code == 200, code == 200 ? nil : j["error"] as? String ?? t("page.didNotWork"))
         }
     }
 
-    /// Show: that session's tab in front.
+    /// Show: that session's tab in front (framed by the Desk when it shows).
     func restartShow(_ r: [String: Any]) {
         guard let pane = r["pane"] as? String, let tb = ws.tab(showing: pane) else { return }
         log.append("restart: show \(r["project"] as? String ?? "?")")
+        if deskShown { openFramed(why: "restart show") }
         front = .tab; hideMiddle(); ws.showAgain(tb); render()
     }
 
@@ -643,10 +649,14 @@ final class Board: NSObject {
         }
     }
 
+    /// Whether the window has had a state from its hub yet.
+    private var stateSeen = false
+
     private func onState(_ st: HubState) {
-        // The window's first state, taken before anything below writes to the log (the restart
-        // card's line made the first state look like a later one, and every Needs you toasted).
-        let first = lastOpen.isEmpty && lastYou.isEmpty && log.isEmpty
+        // The window's first state, whatever the log says by then (the restart card's line made the first state look
+        // like a later one, and so did Open on: Desk's "desk: shown", written before it: every Needs you toasted).
+        let first = !stateSeen && lastOpen.isEmpty && lastYou.isEmpty
+        stateSeen = true
         SessionLinks.shared.stateArrived(st, hub: hub, board: self)
         // The Dock icon's badge: the calls the Desk shows when it is the window's home (the sweep's notes, 2026-12-01:
         // the Desk said 7, the Dock 6), else the hub's Needs you count, as it came (ALERT-018).

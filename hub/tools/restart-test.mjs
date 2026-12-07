@@ -140,10 +140,16 @@ try {
   const file1 = JSON.parse(fs.readFileSync(path.join(hub.home, '.ravenry', 'running.json'), 'utf8'));
   check('1. the running file starts again on this boot', file1.boot === NOW_BOOT, { boot: file1.boot, sessions: file1.sessions.map((e) => e.sessionId) });
 
+  // The restart as one of Your calls (the restart picture C): its words while it offers.
+  const w = c.call || {};
+  check('1. its call\'s words', w.kind === 'Restart' && w.stopped === '4 sessions stopped' && w.stoppedShort === '4 stopped' && w.question === 'Resume the sessions that were running before the restart?'
+    && w.list === 'paper-boat (mid-turn), notes-app, harbour-light, garden-planner' && w.left === 4 && w.resumeAll === 'Resume all 4' && w.review === 'Review' && w.dismiss === 'Dismiss' && w.answered === null, w);
+
   // ---- 2. Resume all
   const seen = [];
+  const said = [];
   let watching = true;
-  const watcher = (async () => { while (watching) { const x = await card().catch(() => null); if (x) seen.push(x.rows.map((r) => r.state)); await sleep(40); } })();
+  const watcher = (async () => { while (watching) { const x = await card().catch(() => null); if (x) { seen.push(x.rows.map((r) => r.state)); const a = x.call && x.call.answered; if (a && said[said.length - 1] !== a) said.push(a); } await sleep(40); } })();
   const r = await post(hub.url + '/api/restart/resume', { cols: 100, rows: 30 });
   check('2. Resume all is taken', r.status === 200 && r.j.ok && r.j.queued.length === 4, r);
   const done = await until(async () => { const x = await card(); return x && x.phase === 'done' ? x : null; }, 60000, 100);
@@ -151,6 +157,8 @@ try {
   await watcher;
   if (done) seen.push(done.rows.map((x) => x.state));
   check('2. every one back, then the toast words', !!done && done.rows.every((x) => x.state === 'back' && x.pane) && done.toast === 'All 4 sessions are back.', done ? { rows: done.rows.map((x) => [x.state, x.pane, x.error]), toast: done.toast } : hub.log().slice(-1500));
+  if (done && done.call && said[said.length - 1] !== done.call.answered) said.push(done.call.answered);
+  check('2. the call\'s answered line counts up, then all back', said.includes('Resuming 2 of 4') && said.includes('Resuming 4 of 4') && said[said.length - 1] === 'All 4 back', said);
   check('2. never two resuming at once', seen.every((s) => s.filter((x) => x === 'resuming').length <= 1), seen.slice(0, 5));
   check('2. while one resumes, the ones after it wait as Next', seen.some((s) => s[1] === 'resuming' && s[0] === 'back' && s[2] === 'next' && s[3] === 'next'), seen.find((s) => s.includes('resuming')));
   // Each back before the next one starts: the order the card gives.

@@ -824,9 +824,7 @@ function renderList() {
   const counts = { you: 0, work: 0, wait: 0, idle: 0 };
   ps.forEach((p) => { counts[p.state]++; });
   const mixLabel = `${counts.you} need you, ${counts.work} working, ${counts.wait} waiting, ${counts.idle} idle`;
-  // Resume after a restart (SESS-053): the card at the top of the list; the Mac's own words on the Mac.
-  const rc = restartCard();
-  let h = (rc ? restartHtml(rc, 'w', ui.local === true) : '') + accessNote(snap) + `<div class="mix"><div class="mix-bar" role="img" aria-label="${esc(mixLabel)}">${ORDER.filter((k) => counts[k]).map((k) => `<span style="flex: ${counts[k]}; background: ${ST[k].c}"></span>`).join('')}</div></div>`;
+  let h = accessNote(snap) + `<div class="mix"><div class="mix-bar" role="img" aria-label="${esc(mixLabel)}">${ORDER.filter((k) => counts[k]).map((k) => `<span style="flex: ${counts[k]}; background: ${ST[k].c}"></span>`).join('')}</div></div>`;
   const g = groups(ps);
   for (const k of ORDER) {
     const items = g[k];
@@ -891,12 +889,14 @@ function renderProjectChips() {
 }
 
 // ------------------------------------------------------------ resume after a restart
-// SESS-053 (hub/server/restart.mjs, cardView): "N sessions were running
-// before the restart", at the top of Projects (the phone, over the chips;
-// a wide board, the top of the list). The hub decides everything and sends
-// the words; this draws them and posts the taps (POST /api/restart/resume,
-// /api/restart/dismiss). Once every one is back the card goes and the
-// hub's toast shows, once.
+// SESS-053 (hub/server/restart.mjs, cardView): the restart is one of Your
+// calls (the restart picture C, desk-view.js restartCallHtml), first:
+// "Restart · 4 stopped", what stopped, Resume all 4 and Review. Review
+// opens the whole card here as a sheet: "N sessions were running before
+// the restart", a row per session with Resume, Show and the mid-turn note,
+// Resume all and Dismiss. The hub decides everything and sends the words;
+// this draws them and posts the taps (POST /api/restart/resume,
+// /api/restart/dismiss). Once every one is back Updates says so, once.
 
 const RS_ICON = '<svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7"></path><path d="M11.6 1.8v2.9H8.7"></path></svg>';
 const RS_SPIN = '<svg class="rs-spin" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke-opacity=".25"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke-linecap="round"></path></svg>';
@@ -931,10 +931,16 @@ function restartHtml(c, where, mac = false) {
 </section>`;
 }
 
-// The card while it offers or resumes; null when there is none or all are back.
+// The card while the hub has sessions on it (offered, resuming, all back for its last minute).
 function restartCard() {
   const c = ui.snap && ui.snap.restart;
-  return c && c.phase !== 'done' && Array.isArray(c.rows) && c.rows.length ? c : null;
+  return c && Array.isArray(c.rows) && c.rows.length ? c : null;
+}
+
+// Review: the whole card as a sheet over the Desk; the Mac's own words on the board on the Mac.
+function restartSheetHtml(c) {
+  const name = (c.call && c.call.kind) || c.title;
+  return `<div class="scrim" data-rs-close></div><div class="bsheet rs-sheet" role="dialog" aria-modal="true" aria-label="${esc(name)}"><div class="grab"></div><div class="bs-head"><span class="bs-title">${esc(name)}</span><span style="flex: 1"></span><button class="bs-done" data-rs-close>${esc(S('pp.ssDone'))}</button></div><div class="bs-list rs-sl">${restartHtml(c, 'p', ui.local === true)}</div></div>`;
 }
 
 function renderRestart() {
@@ -946,8 +952,16 @@ function renderRestart() {
     nt.elsewhere({ key: `restart:${c.id}`, text: c.toast, mark: 'ok' });
   }
   const card = restartCard();
-  setHtml('restart', card ? restartHtml(card, 'p') : '');
+  // The sheet goes with the card (dismissed, or cleared a minute after all are back).
+  if (!card) ui.rsSheet = false;
+  setHtml('restart', card && ui.rsSheet ? restartSheetHtml(card) : '');
 }
+function restartSheet(open) {
+  ui.rsSheet = !!open;
+  renderRestart();
+  if (open) requestAnimationFrame(() => document.querySelector('#restart .bs-done')?.focus());
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.rsSheet) { e.preventDefault(); restartSheet(false); } });
 
 async function restartPost(url, body) {
   try { await post(url, body); } catch (e) { failed(e.message); }
@@ -958,6 +972,7 @@ function restartShow(sid) {
   const c = ui.snap && ui.snap.restart;
   const r = c && c.rows.find((x) => x.sessionId === sid);
   if (!r || !r.projectId || !project(r.projectId)) return;
+  if (ui.rsSheet) restartSheet(false);
   notePick(r.projectId, r.surfaceId || null);
   psLanded(r.projectId, { surfaceId: r.surfaceId || null, say: '' });
 }
@@ -970,7 +985,9 @@ document.addEventListener('click', (e) => {
   const dis = e.target.closest('[data-rs-dismiss]');
   if (dis) { dis.disabled = true; void restartPost('/api/restart/dismiss', {}); return; }
   const sh = e.target.closest('[data-rs-show]');
-  if (sh) restartShow(sh.dataset.rsShow);
+  if (sh) { restartShow(sh.dataset.rsShow); return; }
+  if (e.target.closest('[data-rs-review]')) { restartSheet(true); return; }
+  if (e.target.closest('[data-rs-close]')) restartSheet(false);
 });
 
 // The plan usage sheet (the plan usage picture A): opened from the line under the Desk's chips.

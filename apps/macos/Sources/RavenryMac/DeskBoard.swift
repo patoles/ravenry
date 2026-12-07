@@ -76,7 +76,15 @@ extension Board {
             unframe: { [weak self] in self?.showDesk(why: "the Desk's sidebar") },
             openIdea: { [weak self] id in self?.fromDesk { $0.openIdea(id) } },
             route: { [weak self] key in _ = self?.deskRoute(key) },
-            undoable: { [weak self] text, run in guard let self else { return }; self.undoable(text, undo: (t("notice.undo"), run), at: self.desk) })
+            undoable: { [weak self] text, run in guard let self else { return }; self.undoable(text, undo: (t("notice.undo"), run), at: self.desk) },
+            restart: { [weak self] act, row, done in
+                guard let self else { return }
+                switch act {
+                case "resume": self.restartResume(row?["sessionId"] as? String, done: done)
+                case "dismiss": self.restartDismiss(done: done)
+                default: if let r = row { self.restartShow(r) }; done(true, nil)
+                }
+            })
         // Cmd+[ while the Desk frames what it opened: back to where it came from (the trace picture A).
         monitorFrameBack()
         // Open on (Settings, Behavior; docs/NAVIGATION.md): the Desk, or the projects as before. A change shows at the
