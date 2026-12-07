@@ -187,6 +187,8 @@ export class Demo {
     st.checkpoints = this.openCheckpoints();
     // Every session takes a message in the demo (the message stays on the phone).
     for (const p of st.projects || []) for (const s of p.sessions || []) if (s.surfaceId) s.live = true;
+    // A visit starts with every call new: the recording's seen marks were its own browser's, never this phone's.
+    st.deskSeen = {};
     // The board opens on paper-boat, whose pick waits (the approved picture).
     const boat = (st.projects || []).find((p: Json) => p.id === 'paper-boat');
     if (boat && boat.primary) st.openOn = { projectId: boat.id, surfaceId: boat.primary, key: `${boat.id}/${boat.primary}`, at: new Date(this.visit.askAt - ASK_AFTER_MS).toISOString(), why: 'typed', device: null };
@@ -237,7 +239,15 @@ export class Demo {
     const p = u.pathname;
     if (method === 'GET' || method === 'HEAD') {
       if (p === '/api/state') return json(200, this.state());
-      if (p === '/api/live') return json(200, this.live(u.searchParams.get('surface') || '', u.searchParams.get('v')));
+      if (p === '/api/live') {
+        const l = this.live(u.searchParams.get('surface') || '', u.searchParams.get('v'));
+        // The Desk's Live screen (docs/PHONE.md, Live screen on the phone) asks for the read's lines as text.
+        if (u.searchParams.get('as') === 'text' && !l.same) {
+          const { entries, ...rest } = l;
+          return json(200, { ...rest, text: (entries || []).map((e: Json) => (e.l || []).join('\n')).join('\n'), links: [] });
+        }
+        return json(200, l);
+      }
       if (p === '/api/whoami') return json(200, { local: false });
       // An idle project's last conversation (hub GET /api/project/last): none in the sample.
       if (p === '/api/project/last') return json(200, { ok: true, projectId: u.searchParams.get('projectId'), last: null, view: null });
@@ -255,6 +265,8 @@ export class Demo {
     }
     if (p === '/api/checkpoints/answer') return this.answer(body);
     if (p === '/api/opened') return json(200, { ok: true });
+    // The Desk's calls looked at (seen, still waiting): kept on this phone only, as the page does.
+    if (p === '/api/desk/seen') return json(200, { ok: true });
     // An assistant's model menu (the Desk's Workers on): the sample's own, kept (an empty menu leaves the board's as it is).
     if (p === '/api/assistant/models') return json(200, { ok: true, menu: [] });
     if (p === '/api/send' && body && typeof body.surfaceId === 'string') {

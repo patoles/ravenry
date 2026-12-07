@@ -8,7 +8,7 @@
 // A test board on :4689 with a throwaway RAVENRY_HOME, three projects whose
 // sessions showed 6, 2 and 1 pictures (fake transcripts and
 // tools/fake-cmux.mjs), driven headless at a real board's pane (1273x740, where the
-// mockup measures the card 173 px tall) and at 390x844 (128 px). Also
+// mockup measures the card 173 px tall) and at 390x844 (on the project's page, its width). Also
 // checks that the right column still pins with the shorter card. The
 // pictures are neutral placeholders
 // (tools/fixtures/gallery-placeholders.json) drawn to PNG. Never touches
@@ -125,10 +125,12 @@ const base = `http://localhost:${PORT}`;
 // picture, label and badge, and the column it sits in.
 const geom = (pg) => pg.evaluate(() => {
   const r = (e) => { const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; };
-  const card = document.querySelector('#d-pics .card');
+  // The board's pictures card; on a phone, on the project's page (docs/NAVIGATION.md, Ways into a project on the phone).
+  const card = document.querySelector('#d-pics .card, #pp-pics .card');
   const grid = card.querySelector('.pc-b');
+  const col = document.querySelector('.col-r');
   return {
-    col: r(document.querySelector('.col-r')),
+    col: col ? r(col) : null,
     card: r(card),
     grid: !!grid,
     tiles: [...card.querySelectorAll('.picard')].map((t) => {
@@ -152,9 +154,9 @@ async function page(vp, theme, id, extra = {}) {
   const errs = [];
   pg.on('pageerror', (e) => errs.push(e.message));
   await pg.goto(`${base}/?theme=${theme}#${id}`);
-  await pg.waitForSelector('#d-pics .picard', { timeout: 15000 });
-  await pg.waitForFunction(() => [...document.querySelectorAll('#d-pics img')].every((i) => i.complete && i.naturalWidth > 0));
-  await pg.evaluate(() => Promise.all([...document.querySelectorAll('#d-pics img')].map((x) => x.decode().catch(() => {}))));
+  await pg.waitForSelector('#d-pics .picard, #pp-pics .picard', { timeout: 15000 });
+  await pg.waitForFunction(() => [...document.querySelectorAll('#d-pics img, #pp-pics img')].every((i) => i.complete && i.naturalWidth > 0));
+  await pg.evaluate(() => Promise.all([...document.querySelectorAll('#d-pics img, #pp-pics img')].map((x) => x.decode().catch(() => {}))));
   return { ctx, pg, errs };
 }
 const settle = (pg) => pg.waitForFunction(() => { const i = document.querySelector('#gl-im'); return i && i.complete && i.naturalWidth > 0; });
@@ -300,10 +302,13 @@ try {
     const [big, top, bot] = g.tiles;
     const tag = `${ENGINE} 390x844 ${theme}`;
     console.log(`INFO  ${tag}: card ${g.card.w.toFixed(1)} x ${g.card.h.toFixed(1)}; tiles ${g.tiles.map((t) => `${t.w.toFixed(1)}x${t.h.toFixed(1)}`).join(', ')}`);
-    check(`${tag}: the same split, the card 128 px tall at 342 wide`, g.grid && g.tiles.length === 3 && near(g.card.w, 342) && Math.round(g.card.h) === 128 && near(big.w, (g.card.w - 2) * 2 / 3) && near(top.x, big.x + big.w + 2) && near(bot.y, top.y + top.h + 2), JSON.stringify(g.card));
-    check(`${tag}: the small tiles about 113 x 63`, Math.round(top.w) === 113 && Math.round(top.h) === 63, `${top.w.toFixed(1)} x ${top.h.toFixed(1)}`);
+    // On the project's page the card is the page's width (its 16 px sides): the same split as the mockup's B, the big
+    // tile two thirds, the two small ones stacked beside it, 2 px apart.
+    const pw = await pg.evaluate(() => { const e = document.querySelector('#dk .pp'); const cs = getComputedStyle(e); return e.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); });
+    check(`${tag}: the same split, the card the page's width`, g.grid && g.tiles.length === 3 && near(g.card.w, pw) && near(big.w, (g.card.w - 2) * 2 / 3) && near(top.x, big.x + big.w + 2) && near(bot.y, top.y + top.h + 2) && near(big.h, g.card.h, 1.5), JSON.stringify({ pw, ...g }));
+    check(`${tag}: the small tiles a third of it, half its height`, near(top.w, (g.card.w - 2) / 3, 1.5) && near(top.h, (big.h - 2) / 2, 1.5), `${top.w.toFixed(1)} x ${top.h.toFixed(1)}`);
     check(`${tag}: the count "6" on the big tile`, big.hint === '6');
-    await pg.tap('#d-pics .pc-tile:nth-child(3)');
+    await pg.tap('#pp-pics .pc-tile:nth-child(3)');
     await settle(pg);
     const s = await shown(pg);
     const bar = await pg.$eval('#gl-bar', (b) => b.textContent);
@@ -312,7 +317,7 @@ try {
     const wide = await pg.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     check(`${tag}: the page does not scroll sideways`, wide <= 0, String(wide));
     if (SHOTS) {
-      await pg.evaluate(() => { const e = document.querySelector('#d-pics'); window.scrollTo(0, e.getBoundingClientRect().top + scrollY - 260); });
+      await pg.evaluate(() => { const e = document.querySelector('#pp-pics'); window.scrollTo(0, e.getBoundingClientRect().top + scrollY - 260); });
       await sleep(150);
       await pg.screenshot({ path: path.join(SHOTS, `phone-${theme}-${ENGINE}.png`) });
     }

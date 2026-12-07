@@ -678,6 +678,24 @@ try {
     for (const [vp, tag] of [[{ width: 1273, height: 740 }, 'desk'], [{ width: 390, height: 844 }, 'phone']]) {
       const phone = tag === 'phone';
       const { ctx, pg, errs } = await page(vp, 'dark', phone ? { hasTouch: true, isMobile: true } : {});
+      if (phone) {
+        // The phone: the session's Live screen on the Desk (docs/PHONE.md, Live screen on the phone; the old project
+        // view's answer card and Live card are not on a phone any more). Its text stays inside the screen, and a rule
+        // 200 columns wide, solid or dashed, is one thin line, never rows of dashes.
+        await pg.evaluate(() => { location.hash = `#/desk/live/${encodeURIComponent('sketchbook/sf-h')}`; });
+        await pg.waitForFunction(() => /Dangerous rm/.test((document.querySelector('#dk-ls-body') || {}).textContent || ''), null, { timeout: 15000 });
+        await sleep(2300);
+        const s = await spill(pg, '#dk-ls-body');
+        check(`${tag}: no screen text runs out of the Live screen`, s.length === 0, s.slice(0, 4).join(' | '));
+        const rr = await pg.evaluate(() => ({ rules: [...document.querySelectorAll('#dk-ls-body .tl.rule')].map((d) => Math.round(d.getBoundingClientRect().height)), dashes: [...document.querySelectorAll('#dk-ls-body .tl')].filter((d) => /[─╌]{6,}/.test(d.textContent)).length }));
+        check(`${tag}: each terminal rule line on the Live screen is one thin line, never rows of dashes`, rr.rules.length >= 3 && rr.rules.every((h) => h <= 24) && rr.dashes === 0, JSON.stringify(rr));
+        const wide = await pg.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        check(`${tag}: the page does not scroll sideways`, wide <= 0, String(wide));
+        if (SHOTS) await pg.screenshot({ path: path.join(SHOTS, `real-${tag}-live.png`) });
+        check(`${tag}: no script errors`, errs.length === 0, errs.join(' | '));
+        await ctx.close();
+        continue;
+      }
       await pg.waitForFunction(() => /Do you want to proceed/.test((document.querySelector('#d-ask-top') || {}).textContent || '') && /Dangerous rm/.test((document.querySelector('#lv-lines') || {}).textContent || ''), null, { timeout: 15000 });
       // As long as a real project's page: a big project's sessions,
       // objectives and timeline run several screens down.

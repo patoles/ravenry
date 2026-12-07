@@ -33,7 +33,7 @@
 // tripwire): Start session opens a new iTerm2 tab whose own program is
 // claude (a stand-in on the board's PATH) with the words, in the folder.
 //
-// --shots <dir>: the box at 1440x900 and 390x844, dark and light, with the
+// --shots <dir>: the box at 1440x900 (a phone has no such box), dark and light, with the
 // switch off, on with words, on with file chips, and after starting.
 //
 // --real <scratch folder>: a throwaway cmux workspace mc-test-newsession-*
@@ -329,18 +329,17 @@ try {
     check('page: a linked #<project>/<tab> chooses that session, and the address keeps #<project>', x.sel === S1 && h1 === '#paper-boat', JSON.stringify({ sel: x.sel, hash: h1 }));
     await ctx.close();
     {
-      // At phone width, opened by the link (an alert tapped): the session by its Claude session id.
-      const { ctx: c3, pg: p3, errs: e3 } = await open({ width: 412, height: 915 }, 'dark', 'paper-boat/11111111-2222-4333-8444-555555555555');
-      await p3.waitForFunction((id) => (document.querySelector('#d-sessions .sess.sel') || {}).dataset?.surface === id, newId, { timeout: 5000 }).catch(() => {});
-      const y3 = await box(p3);
-      const head = await p3.evaluate(() => document.querySelector('#d-head').textContent);
+      // At phone width, opened by the link (an alert tapped): the session by its Claude session id, its chat over its
+      // project's page (docs/NAVIGATION.md, Ways into a project on the phone: the old project view is never drawn there).
+      const c3 = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2 });
+      const p3 = await c3.newPage();
+      const e3 = [];
+      p3.on('pageerror', (e) => e3.push(e.message));
+      await p3.goto(`${b.base}/?theme=dark#paper-boat/11111111-2222-4333-8444-555555555555`);
+      const y3 = await p3.waitForFunction(() => { const c = document.querySelector('#dk-chat'); return c && !c.hidden ? { hash: location.hash, head: (document.querySelector('#pbar') || {}).innerText || '', old: !!document.querySelector('#d-strip') } : null; }, null, { timeout: 15000 }).then((h) => h.jsonValue()).catch(() => null);
+      const key = await p3.evaluate(() => { const b = document.querySelector('#pbar [data-dk="pp-ses-more"]'); return b ? b.dataset.dkKey : null; });
       await c3.close();
-      // Not the one it opens on anyway: #paper-boat alone opens on another.
-      const { ctx: c4, pg: p4 } = await open({ width: 412, height: 915 }, 'dark', 'paper-boat');
-      await sleep(800);
-      const plain = (await box(p4)).sel;
-      await c4.close();
-      check('page: opened by #<project>/<session id> on a phone, that project with that session chosen (not the one #<project> alone opens on)', y3.sel === newId && plain !== newId && /Paper Boat/.test(head) && !e3.length, JSON.stringify({ sel: y3.sel, newId, plain, errs: e3 }));
+      check('page: opened by #<project>/<session id> on a phone, that session\'s chat over its project\'s page, never the old view', !!y3 && y3.hash === '#/desk/project/paper-boat' && !y3.old && key === `paper-boat/${newId}` && !e3.length, JSON.stringify({ y3, key, newId, e3 }));
     }
     const { ctx: c2, pg: p2 } = await open({ width: 1440, height: 900 }, 'dark');
     k = await box(p2);
@@ -353,7 +352,9 @@ try {
   {
     resetFake();
     await sleep(2500);
-    for (const [tag, vp] of [['1440', { width: 1440, height: 900 }], ['412', { width: 412, height: 915 }]]) {
+    // The message box's New session switch is the board's (a phone starts one from New session on the project's page,
+    // its Live screen over the page: apps/phone/tools/sessions-web-check.mjs).
+    for (const [tag, vp] of [['1440', { width: 1440, height: 900 }]]) {
       const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 2 });
       const pg = await ctx.newPage();
       await pg.clock.install();
@@ -398,36 +399,15 @@ try {
     }
   }
 
-  // ---- phone: Attach and the switch on the first row, Add as note and Send on the second, at the right
-  {
-    resetFake();
-    await sleep(2500);
-    const { ctx, pg } = await open({ width: 390, height: 844 }, 'dark');
-    const geo = await pg.evaluate(() => {
-      const r = (s) => document.querySelector(s).getBoundingClientRect();
-      const c = r('#composer');
-      return { attach: r('#composer .attach'), ns: r('#ns'), note: r('#note'), send: r('#send'), right: c.right, sw: document.documentElement.scrollWidth, w: innerWidth };
-    });
-    // The phone's message box (main's look notes, 2026-11-12): the switch on
-    // its own line, then Attach, Add as note and Send on one row, Send never
-    // wrapping under the rest.
-    const row1 = geo.ns.bottom <= geo.attach.top + 2;
-    const row2 = Math.abs(geo.note.top - geo.send.top) < 4 && Math.abs(geo.attach.top - geo.send.top) < 8;
-    check('phone: the switch on its own line above the buttons', row1, JSON.stringify({ attach: geo.attach.top, ns: [geo.ns.top, geo.ns.bottom] }));
-    check('phone: Attach, Add as note and Send share one row, Send at the right', row2 && geo.send.right > geo.right - 16 && geo.note.left > geo.attach.right, JSON.stringify({ attach: geo.attach.top, note: [geo.note.left, geo.note.top], send: [geo.send.right, geo.send.top], right: geo.right }));
-    check('phone: nothing scrolls sideways', geo.sw <= geo.w, `${geo.sw} > ${geo.w}`);
-    await pg.click('#ns');
-    const geo2 = await pg.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { ns: r('#ns').top, note: r('#note').top, send: r('#send').top, sendText: document.querySelector('#send').textContent }; });
-    check('phone: on, the rows hold and Send reads Start session', geo2.sendText === 'Start session' && Math.abs(geo2.note - geo2.send) < 4 && geo2.note > geo2.ns, JSON.stringify(geo2));
-    await ctx.close();
-  }
+  // The phone has no message box of this view (docs/NAVIGATION.md, Ways into a project on the phone): its words go in
+  // a session's chat (apps/phone/tools/desk-chat-check.mjs), a new session from New session on the project's page.
 
   // ---- shots
   if (SHOTS) {
     const f1 = path.join(T, 'end-screen-phone.png');
     const f2 = path.join(T, 'end-screen-small.png');
     fs.writeFileSync(f2, 'x\n');
-    for (const [tag, vp, off] of [['desk', { width: 1440, height: 900 }, 12], ['phone', { width: 390, height: 844 }, 70]]) {
+    for (const [tag, vp, off] of [['desk', { width: 1440, height: 900 }, 12]]) {
       for (const theme of ['dark', 'light']) {
         resetFake();
         await sleep(2600);

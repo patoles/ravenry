@@ -550,7 +550,8 @@ async function liveScreen(surfaceId, ver, asText = false) {
   if (!lvv || lvv.key !== vkey) { lvv = { key: vkey, ver: lvv ? lvv.ver + 1 : 1 }; liveVers.set(surfaceId, lvv); }
   if (ver && Number(ver) === lvv.ver) return { status: 200, body: { ok: true, surfaceId, at: x.okAt, now, ver: lvv.ver, same: true, ...(away ? { away } : {}) } };
   const src = x.full ?? x.text;
-  if (asText) return { status: 200, body: { ok: true, surfaceId, at: x.okAt, now, ver: lvv.ver, text: src || '', ...(away ? { away } : {}) } };
+  // With the pane's hyperlinks (OSC 8, server/screenlinks.mjs): the phone opens a web one and copies a file's path (TERM-021).
+  if (asText) return { status: 200, body: { ok: true, surfaceId, at: x.okAt, now, ver: lvv.ver, text: src || '', links: usableLinks(x.links).map((k) => ({ t: k.t, u: k.u, line: k.line || '' })), ...(away ? { away } : {}) } };
   const t0 = performance.now();
   if (liveTrim.text !== src || liveTrim.kind !== x.assistant) liveTrim = { text: src, kind: x.assistant, value: asst.trimScreen(src, x.assistant) };
   const mkey = vkey + '\u0000' + surfaceId;

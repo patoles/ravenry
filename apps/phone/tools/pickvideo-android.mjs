@@ -194,14 +194,12 @@ try {
   const paired = await until(async () => { const d = await (await fetch(`${hub.url}/api/phone/devices`)).json(); return d && d.devices && d.devices.find((x) => x.platform === 'android'); }, 30000);
   check('paired', !!paired);
   if (!paired) throw new Error('the app did not pair');
-  // The app's home: the card in no project has its chip; its page shows the first frames.
-  const chip = await until(() => board(`(() => { const c = document.querySelector('#pchips .pchip[data-id="cp:${ID}"]'); return c ? c.innerText.replace(/\\s+/g, ' ') : null; })()`), 30000, 1000);
-  if (chip) await tapBoard(`#pchips .pchip[data-id="cp:${ID}"]`);
-  const home = await until(() => board(`(() => { const t = document.getElementById('d-ask-top'); const b = t && t.querySelector('[data-act="cp-open"][data-cp="${ID}"]'); return b ? t.innerText.replace(/\\n/g, ' / ') : null; })()`), 30000, 800);
-  check('android_home_card_in_no_project', !!chip && /Video test/.test(chip) && !!home && home.includes('Which take should I keep?'), `chip ${chip}; card ${home}`);
+  // The app's home, the Desk (docs/NAVIGATION.md): the pick's card in no project, with Open (its own screen).
+  const home = await until(() => board(`(() => { const b = document.querySelector('#dk [data-dk="compare"][data-dk-cp="${ID}"]'); const c = b && b.closest('.dk-card'); return c ? c.innerText.replace(/\\n/g, ' / ') : null; })()`), 30000, 800);
+  check('android_home_card_in_no_project', !!home && home.includes('Which take should I keep?'), `card ${home}`);
   shot('android-home-dark.png');
-  // Its Compare: the pick's own screen.
-  if (home) await tapBoard(`#d-ask-top [data-act="cp-open"][data-cp="${ID}"]`);
+  // Its Open: the pick's own screen.
+  if (home) await tapBoard(`#dk [data-dk="compare"][data-dk-cp="${ID}"]`);
   else await board(`location.href = '/phone/index.html#/cp/${ID}'`);
   // The track: each video's first frame.
   // (pictures drawn once, with no player of their own: the pickvideo round's fourth part)

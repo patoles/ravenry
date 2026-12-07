@@ -10,17 +10,17 @@
 //    in a pane: a Claude Code screen with a plain URL, an OSC 8 web link, an
 //    OSC 8 file link and file paths. A test board (scratch RAVENRY_HOME, the
 //    stub process list) shows it. GET /api/live must carry the OSC 8 targets.
-// 3. Headless Chrome at 390x844 with touch, the Live screen full screen:
+// 3. Headless Chrome at 390x844 with touch, the session's Live screen on the Desk (#/desk/live/...):
 //    - a tap on the URL and on the OSC 8 web link opens their target in a
 //      new window (caught as a popup, answered by a stub: nothing browses);
 //    - a tap on a path and on the OSC 8 file link copies the path (an
 //      in-memory clipboard: the Mac's is never written) and rings it green;
 //    - text selected in the screen holds it: a line fed meanwhile does not
-//      show, the bar says Held; the system's Copy shows a "Copied" toast
-//      over the screen above the key bar, the selection goes, the screen
-//      catches up and the bar says Live;
+//      show, its top line says Held; the system's Copy flashes the words
+//      "Copied" in place above its foot, the selection goes, the screen
+//      catches up and Held goes;
 //    - Select All selects only the screen's text;
-//    - every toast is over the full-screen layer.
+//    - a failure is said in the Live screen's own flow.
 //    Screenshots of the three states, and the board at 1440 (no change there).
 //
 // Usage: [RAVENRYD_BIN=../daemon/ravenryd] [CHROME_BIN=...] [PLAYWRIGHT=<module>] node tools/phone-links-test.mjs [--shots dir]
@@ -229,51 +229,53 @@ const page = await ctx.newPage();
 const errs = [];
 page.on('pageerror', (e) => errs.push(e.message));
 const waitFor = async (fn, arg = null, ms = 8000) => { try { await page.waitForFunction(fn, arg, { timeout: ms }); return true; } catch { return false; } };
-await page.goto(`${base}/?theme=dark#signin-app`);
-await page.waitForSelector('#lv-lines .e', { timeout: 15000 });
-await waitFor(() => document.querySelectorAll('#lv-lines .lnk').length >= 2);
-await page.tap('#lv-tap');
-await waitFor(() => !document.querySelector('#lv-fs').hidden);
+// The session's Live screen on the Desk (docs/PHONE.md, "Live screen on the phone"; docs/NAVIGATION.md, Ways into a
+// project on the phone: the old project view's card is not on a phone any more).
+await page.goto(`${base}/?theme=dark#/desk/live/${encodeURIComponent(`signin-app/${surface}`)}`);
+await page.waitForSelector('#dk-ls-body .tl', { timeout: 15000 });
+await waitFor(() => document.querySelectorAll('#dk-ls-body .lnk').length >= 2);
 await page.waitForTimeout(400);
-const bar = () => page.$eval('#lv-fs-bar [data-fresh]', (el) => ({ text: el.textContent.trim(), kind: el.className }));
+const bar = () => page.$eval('#dk-ls-st', (el) => ({ text: el.textContent.trim(), held: !!el.querySelector('.ls-held') }));
 const dom = await page.evaluate(() => ({
-  links: Array.from(document.querySelectorAll('#lv-fs .lnk')).map((a) => [a.textContent, a.getAttribute('href'), a.target]),
-  paths: Array.from(document.querySelectorAll('#lv-fs .fp')).map((f) => [f.textContent, f.dataset.lvChip]),
-  dotted: (() => { const f = document.querySelector('#lv-fs .fp'); const cs = f && getComputedStyle(f); return cs ? `${cs.textDecorationLine} ${cs.textDecorationStyle}` : ''; })(),
-  keys: !!document.querySelector('#lv-fs #lv-keys'),
+  links: Array.from(document.querySelectorAll('#dk-ls-body .lnk')).map((a) => [a.textContent, a.getAttribute('href'), a.target]),
+  paths: Array.from(document.querySelectorAll('#dk-ls-body .fp')).map((f) => [f.textContent, f.dataset.lvChip]),
+  dotted: (() => { const f = document.querySelector('#dk-ls-body .fp'); const cs = f && getComputedStyle(f); return cs ? `${cs.textDecorationLine} ${cs.textDecorationStyle}` : ''; })(),
+  keys: !!document.querySelector('#dk-ls-foot [data-ls="keys"]'),
 }));
 check('phone: the plain URL and the OSC 8 web link are links that open a new window', JSON.stringify(dom.links) === JSON.stringify([[URL_PLAIN, URL_PLAIN, '_blank'], ['the redirect notes', URL_OSC8, '_blank']]), JSON.stringify(dom.links));
-check('phone: the paths and the OSC 8 file link are dotted paths that copy the file\'s path', JSON.stringify(dom.paths) === JSON.stringify([['src/auth/redirect.ts:42', 'src/auth/redirect.ts:42'], ['test/auth/redirect.test.ts', 'test/auth/redirect.test.ts'], ['run log.txt', '/tmp/signin-app/run log.txt']]) && dom.dotted === 'underline dotted', JSON.stringify(dom));
-check('phone: the key bar is in full screen (a Ravenry pane)', dom.keys);
-check('phone: the bar says Live', /^Live/.test((await bar()).text), JSON.stringify(await bar()));
+// The whole screen shows (its tool lines too, which name the same files): each path the reply names is among them.
+const WANT_PATHS = [['src/auth/redirect.ts:42', 'src/auth/redirect.ts:42'], ['test/auth/redirect.test.ts', 'test/auth/redirect.test.ts'], ['run log.txt', '/tmp/signin-app/run log.txt']];
+check('phone: the paths and the OSC 8 file link are dotted paths that copy the file\'s path', WANT_PATHS.every((w) => dom.paths.some((x) => JSON.stringify(x) === JSON.stringify(w))) && /underline dotted/.test(dom.dotted), JSON.stringify(dom));
+check('phone: Keys at its foot (a Ravenry pane)', dom.keys);
+check('phone: the top line says Live screen, not held', /Live screen/i.test((await bar()).text) && !(await bar()).held, JSON.stringify(await bar()));
 await page.screenshot({ path: path.join(SHOTS, '1-tap-a-link.png') });
 
 // Tap opens: a popup with the target, caught and closed (a stub answers it).
-for (const [sel, want] of [[`#lv-fs a.lnk[href="${URL_PLAIN}"]`, URL_PLAIN], [`#lv-fs a.lnk[href="${URL_OSC8}"]`, URL_OSC8]]) {
+for (const [sel, want] of [[`#dk-ls-body a.lnk[href="${URL_PLAIN}"]`, URL_PLAIN], [`#dk-ls-body a.lnk[href="${URL_OSC8}"]`, URL_OSC8]]) {
   const t0 = Date.now();
   const [pop] = await Promise.all([page.waitForEvent('popup', { timeout: 5000 }).catch(() => null), page.tap(sel)]);
   const url = pop ? pop.url() : null;
   check(`phone: a tap on ${want === URL_PLAIN ? 'the URL' : 'the OSC 8 web link'} opens ${want} in a new window (${Date.now() - t0} ms)`, url === want, String(url));
   if (pop) await pop.close();
 }
-check('phone: full screen stays open after a link opened', await page.evaluate(() => !document.querySelector('#lv-fs').hidden));
+check('phone: the Live screen stays open after a link opened', await page.evaluate(() => !document.querySelector('#dk-ls').hidden));
 
 // Tap copies a path, and it rings green with its check for 1.5 s.
 for (const [text, want] of [['src/auth/redirect.ts:42', 'src/auth/redirect.ts:42'], ['run log.txt', '/tmp/signin-app/run log.txt']]) {
   await page.evaluate(() => { window.__copied.length = 0; });
-  await page.tap(`#lv-fs .fp:text-is("${text}")`);
+  await page.tap(`#dk-ls-body .fp:text-is("${text}")`);
   await page.waitForTimeout(120);
-  const v = await page.evaluate((t) => { const f = Array.from(document.querySelectorAll('#lv-fs .fp')).find((x) => x.textContent === t); const cs = getComputedStyle(f); return { copied: window.__copied.slice(), done: f.classList.contains('done'), ring: cs.boxShadow, color: cs.color, check: getComputedStyle(f, '::after').content, open: !document.querySelector('#lv-fs').hidden }; }, text);
+  const v = await page.evaluate((t) => { const f = Array.from(document.querySelectorAll('#dk-ls-body .fp')).find((x) => x.textContent === t); const cs = getComputedStyle(f); return { copied: window.__copied.slice(), done: f.classList.contains('done'), ring: cs.boxShadow, color: cs.color, check: getComputedStyle(f, '::after').content }; }, text);
   check(`phone: a tap on "${text}" copies ${want}`, JSON.stringify(v.copied) === JSON.stringify([want]), JSON.stringify(v.copied));
   check(`phone: "${text}" rings green with a check, as code does`, v.done && /48, 209, 88/.test(v.ring) && v.color === 'rgb(48, 209, 88)' && v.check !== 'none', JSON.stringify(v));
   if (text === 'src/auth/redirect.ts:42') await page.screenshot({ path: path.join(SHOTS, '1b-path-copied.png') });
   await page.waitForTimeout(1600);
-  check(`phone: the green ring on "${text}" goes after 1.5 s`, await page.evaluate((t) => !Array.from(document.querySelectorAll('#lv-fs .fp')).find((x) => x.textContent === t).classList.contains('done'), text));
+  check(`phone: the green ring on "${text}" goes after 1.5 s`, await page.evaluate((t) => !Array.from(document.querySelectorAll('#dk-ls-body .fp')).find((x) => x.textContent === t).classList.contains('done'), text));
 }
 
 // Hold to select: text selected in the screen holds it still.
 const selectIn = (needle) => page.evaluate((n) => {
-  const walker = document.createTreeWalker(document.querySelector('#lv-lines'), NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(document.querySelector('#dk-ls-body'), NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const i = node.textContent.indexOf(n);
     if (i < 0) continue;
@@ -285,15 +287,15 @@ const selectIn = (needle) => page.evaluate((n) => {
   return null;
 }, needle);
 const picked = await selectIn('It now drops ');
-await page.waitForTimeout(100);
-check('phone: a selection in the screen shows Held in the bar', picked === 'It now drops ' && (await bar()).text === 'Held' && /held/.test((await bar()).kind), JSON.stringify(await bar()));
+await page.waitForTimeout(150);
+check('phone: a selection in the screen shows Held on its top line', picked === 'It now drops ' && (await bar()).held, JSON.stringify(await bar()));
 const NEW = '⏺ One more line, written while the text was selected.';
 const t1 = Date.now();
 setScreen([...SCREEN, '', NEW]);
 const j1 = await live((j) => j.entries.some((e) => (e.l || []).some((x) => x.includes('One more line'))));
 const readMs = Date.now() - t1;
 await page.waitForTimeout(2600); // more than one poll of the page after the board has the line
-const held = await page.evaluate(() => ({ shown: document.querySelector('#lv-lines').textContent.includes('One more line'), sel: String(getSelection()) }));
+const held = await page.evaluate(() => ({ shown: document.querySelector('#dk-ls-body').textContent.includes('One more line'), sel: String(getSelection()) }));
 check(`phone: a line fed while selected does not show (board had it after ${readMs} ms, page waited 2.6 s more)`, !!j1 && !held.shown, JSON.stringify(held));
 check('phone: the selection survives the poll', held.sel === 'It now drops ', JSON.stringify(held.sel));
 await page.screenshot({ path: path.join(SHOTS, '2-hold-to-select.png') });
@@ -302,50 +304,54 @@ await page.screenshot({ path: path.join(SHOTS, '2-hold-to-select.png') });
 await page.evaluate(() => { window.__copied.length = 0; document.execCommand('copy'); });
 await page.waitForTimeout(150);
 // "Copied" is said by the words copied: they flash green in place, on the screen's text (docs/NOTIFICATIONS.md:
-// nothing floats over the full-screen layer).
+// nothing floats over the Live screen).
 const after = await page.evaluate(() => {
-  const t = document.querySelector('#lv-fs .nt-copied') || document.createElement('i');
+  const t = document.querySelector('#dk-ls .nt-copied') || document.createElement('i');
   const r = t.getBoundingClientRect();
-  const keys = document.querySelector('#lv-keys').getBoundingClientRect();
-  const screenBox = document.querySelector('#lv-scroll').getBoundingClientRect();
+  const foot = document.querySelector('#dk-ls-foot').getBoundingClientRect();
+  const screenBox = document.querySelector('#dk-ls-body').getBoundingClientRect();
   const n = (window.__notices || []).filter((x) => x.text === 'Copied').pop();
-  return { copied: window.__copied.slice(), hidden: !t.isConnected, text: n ? n.text : '', check: t.isConnected, onTop: t.isConnected && !!t.closest('#lv-scroll'), aboveKeys: r.bottom <= keys.top, overScreen: r.top >= screenBox.top - 1 && r.bottom <= screenBox.bottom + 1, sel: String(getSelection()), z: [getComputedStyle(t).zIndex, getComputedStyle(document.querySelector('#lv-fs')).zIndex] };
+  return { copied: window.__copied.slice(), hidden: !t.isConnected, text: n ? n.text : '', check: t.isConnected, onTop: t.isConnected && !!t.closest('#dk-ls-body'), aboveKeys: r.bottom <= foot.top + 1, overScreen: r.top >= screenBox.top - 1 && r.bottom <= screenBox.bottom + 1, sel: String(getSelection()) };
 });
 check('phone: Copy copies the selected text', JSON.stringify(after.copied) === JSON.stringify(['It now drops ']), JSON.stringify(after.copied));
 check('phone: "Copied" is said, the words copied flashing in place', !after.hidden && after.text === 'Copied' && after.check, JSON.stringify(after));
-check('phone: the flash is on the screen\'s text, above the key bar', after.onTop && after.aboveKeys && after.overScreen, JSON.stringify(after));
+check('phone: the flash is on the screen\'s text, above its foot', after.onTop && after.aboveKeys && after.overScreen, JSON.stringify(after));
 check('phone: after Copy the selection goes', after.sel === '', JSON.stringify(after.sel));
-const caught = await waitFor(() => document.querySelector('#lv-lines').textContent.includes('One more line'), null, 3000);
-check('phone: the screen catches up and the bar is back to Live', caught && /^Live/.test((await bar()).text), JSON.stringify(await bar()));
+const caught = await waitFor(() => document.querySelector('#dk-ls-body').textContent.includes('One more line'), null, 4000);
+check('phone: the screen catches up and Held goes', caught && !(await bar()).held, JSON.stringify(await bar()));
 await page.screenshot({ path: path.join(SHOTS, '3-after-copy.png') });
 await page.waitForTimeout(1600);
 check('phone: the flash goes after a moment', await page.evaluate(() => !document.querySelector('.nt-copied')));
 
 // Select All selects only the screen.
 await page.evaluate(() => document.execCommand('selectAll'));
-await page.waitForTimeout(100);
-const all = await page.evaluate(() => ({ sel: String(getSelection()), screen: document.querySelector('#lv-lines').innerText }));
-const outside = ['Back', 'Esc', 'Ctrl-C', 'Enter', 'Send', 'Add as note', 'Attach', 'New session', 'Projects'].filter((w) => all.sel.includes(w));
+await page.waitForTimeout(150);
+const all = await page.evaluate(() => ({ sel: String(getSelection()), screen: document.querySelector('#dk-ls-body').innerText }));
+const outside = ['Back', 'Keys', 'Read only', 'Chat', 'Talk', 'Ideas', 'More', 'Desk'].filter((w) => all.sel.includes(w));
 check('phone: Select All selects the screen\'s text', all.sel.includes('It now drops') && all.sel.includes('One more line') && all.sel.includes('Worked for 1m 12s'), all.sel.slice(0, 200));
-check('phone: Select All selects nothing around the screen (bar, key bar, message box, the board behind)', outside.length === 0 && all.sel.replace(/\s+/g, ' ').trim() === all.screen.replace(/\s+/g, ' ').trim(), `found: ${outside.join(', ')} | ${all.sel.length} vs ${all.screen.length} chars`);
-check('phone: Select All holds the screen too', (await bar()).text === 'Held');
+check('phone: Select All selects nothing around the screen (its bars, its foot, the bottom bar)', outside.length === 0 && all.sel.replace(/\s+/g, ' ').trim() === all.screen.replace(/\s+/g, ' ').trim(), `found: ${outside.join(', ')} | ${all.sel.length} vs ${all.screen.length}`);
+await page.waitForTimeout(150);
+check('phone: Select All holds the screen too', (await bar()).held);
 await page.evaluate(() => getSelection().removeAllRanges());
 await page.waitForTimeout(100);
 
-// A failure said in full screen is seen there: a band at the layer's head, in its flow, never over the screen's text.
+// A failure said on the Live screen is seen there: a band at its head, in its flow, never over the screen's text.
 const anyToast = await page.evaluate(async () => {
-  window.__nt.band('A failure said in full screen', null);
+  window.__nt.band('A failure said on the Live screen', null);
   await new Promise((r) => setTimeout(r, 100));
-  const t = document.querySelector('#lv-fs .nt-band');
+  const t = document.querySelector('#dk-ls .nt-band');
   if (!t) return { shown: false };
+  // At the Live screen's head: scrolled to, as the person scrolls up to it from the screen's foot.
+  window.scrollTo(0, 0);
+  await new Promise((r) => setTimeout(r, 100));
   const r = t.getBoundingClientRect();
   const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  const out = { shown: true, inLayer: !!top && !!top.closest('#lv-fs .nt-band'), position: getComputedStyle(t).position, overText: r.bottom > document.querySelector('#lv-scroll').getBoundingClientRect().top + 1 };
+  const out = { shown: true, inLayer: !!top && !!top.closest('#dk-ls .nt-band'), position: getComputedStyle(t).position, overText: r.bottom > document.querySelector('#dk-ls-body').getBoundingClientRect().top + 1 };
   t.querySelector('[data-nt-drop]').click();
   return out;
 });
-check('phone: a failure in full screen is said in the layer, in its flow (nothing floats)', anyToast.shown && anyToast.inLayer && anyToast.position === 'static' && !anyToast.overText, JSON.stringify(anyToast));
-await page.tap('#lv-fs [data-lv-close]');
+check('phone: a failure on the Live screen is said in it, in its flow (nothing floats)', anyToast.shown && anyToast.inLayer && anyToast.position === 'static' && !anyToast.overText, JSON.stringify(anyToast));
+await page.tap('#pbar [data-act="pn-back"]');
 await page.waitForTimeout(300);
 check('phone: no page errors', errs.length === 0, errs.join(' | '));
 await page.close();

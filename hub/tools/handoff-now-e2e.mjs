@@ -150,13 +150,21 @@ try {
       for (const [name, viewport] of [['desktop', { width: 1273, height: 900 }], ['phone', { width: 390, height: 844 }]]) {
         const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2 });
         const pg = await ctx.newPage();
-        await pg.goto(`${hub.url}/#garden-planner`);
-        await pg.waitForSelector('#d-handoff .card', { timeout: 15000 });
-        const card = await pg.textContent('#d-handoff .card');
-        const title = await pg.$eval('#d-strip button[disabled]', (b) => b.title).catch(() => null);
+        // The phone: the session's sheet over its Live screen (its bar's "..."), where the old view's strip and card
+        // went (docs/NAVIGATION.md, Ways into a project on the phone).
+        const surf = (sessionOf(await hub.state(), 'garden-planner') || {}).surfaceId || '';
+        const at = name === 'phone' ? `#/desk/live/${encodeURIComponent(`garden-planner/${surf}`)}` : '#garden-planner';
+        await pg.goto(`${hub.url}/${at}`);
+        const cardSel = name === 'phone' ? '.pp-ss .card' : '#d-handoff .card';
+        const btnSel = name === 'phone' ? '.pp-ss button[disabled]' : '#d-strip button[disabled]';
+        if (name === 'phone') { await pg.waitForSelector('#pbar [data-dk="pp-ses-more"]', { timeout: 15000 }); await pg.click('#pbar [data-dk="pp-ses-more"]'); }
+        await pg.waitForSelector(cardSel, { timeout: 15000 });
+        const card = await pg.textContent(cardSel);
+        const title = await pg.$eval(btnSel, (b) => b.title).catch(() => null);
         check(`the board (${name}): the card and the queued button say what it waits for`, card.includes('Waits until you send or clear the text typed in its prompt, then it hands off.') && /^Waits until you send or clear/.test(title || ''), { card: card.slice(0, 300), title });
-        await pg.locator('#d-handoff').scrollIntoViewIfNeeded();
-        await pg.locator('#d-handoff').screenshot({ path: path.join(WORK, `waits-card-${name}.png`) });
+        const box = name === 'phone' ? pg.locator('.pp-ss') : pg.locator('#d-handoff');
+        await box.scrollIntoViewIfNeeded();
+        await box.screenshot({ path: path.join(WORK, `waits-card-${name}.png`) });
         await ctx.close();
       }
     } finally { await browser.close(); }

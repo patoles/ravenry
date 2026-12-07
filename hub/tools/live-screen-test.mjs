@@ -8,12 +8,14 @@
 //    module at commit 4acb04b), and that the last 40 lines of a 200-line
 //    read are exactly a 40-line read.
 // 2. A test board on :4661 with a throwaway RAVENRY_HOME and tools/fake-cmux.mjs
-//    (never the real cmux), driven headless in Chromium (1440) and WebKit
-//    (iPhone 13 at 390): stick to the bottom, the "N new lines, jump to
-//    latest" pill, Slow and Not updating (read times faked by rewriting
-//    /api/live), full screen with the composer and Esc, the pinned card on
-//    a desktop and the card on a phone's first screen. Read-only: it never
-//    presses Send, Add as note or anything else that writes.
+//    (never the real cmux), driven headless in Chromium (1440): stick to
+//    the bottom, the "N new lines, jump to latest" pill, Slow and Not
+//    updating (read times faked by rewriting /api/live), full screen with
+//    the composer and Esc, the pinned card. On a phone (WebKit iPhone 13 at
+//    390, Chromium at 412) the session's Live screen on the Desk: it opens
+//    at now and follows, holds still scrolled up with Back to now, never
+//    leaves "null", nothing sideways. Read-only: it never presses Send, Add
+//    as note or anything else that writes.
 //
 // Usage: node tools/live-screen-test.mjs
 import { withTestHome } from './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
@@ -936,6 +938,46 @@ async function npmMessageChecks(page, tag, w, phone) {
 
 // A run of 16 of the same background notice on the page: one row, the text
 // cut with an ellipsis where it does not fit, the count always in view.
+// A phone (docs/PHONE.md, "Live screen on the phone"; docs/NAVIGATION.md, Ways into a project on the phone): the
+// session's Live screen on the Desk, the read-only screen of the trace picture B. The old project view's card (its
+// default height, its freshness chip, its status row, full screen with the message box, code copied from it, its
+// menus) is not on a phone any more: there a session's words go in its chat, a dialog is a call on the Desk.
+async function phoneLiveChecks(page, tag) {
+  setSteps(130);
+  for (let i = 0; i < 40; i++) { const x = (await getJson(`/api/live?surface=${SID}`)).body; if (x.entries && /^Step 130:/.test(x.entries[x.entries.length - 1].l[0])) break; await sleep(250); }
+  await page.goto(`http://127.0.0.1:${PORT}/?theme=dark#/desk/live/${encodeURIComponent(`live/${SID}`)}`);
+  const body = () => page.evaluate(() => (document.querySelector('#dk-ls-body') || {}).textContent || '');
+  check(`${tag}: the Live screen opens on the Desk with the screen`, await waitFor(page, () => /Step 130:/.test((document.querySelector('#dk-ls-body') || {}).textContent || ''), null, 15000));
+  await page.waitForTimeout(800);
+  const atFoot = () => page.evaluate(() => document.documentElement.scrollHeight - scrollY - innerHeight < 4);
+  check(`${tag}: it opens at its newest line`, await atFoot());
+  setSteps(133);
+  check(`${tag}: new lines arrive`, await waitFor(page, () => /Step 133:/.test(document.querySelector('#dk-ls-body').textContent), null, 8000));
+  check(`${tag}: still at its foot`, await atFoot());
+  // Scrolled up: the screen holds still, Back to now brings the newest.
+  await page.evaluate(() => { window.scrollTo(0, Math.round(document.documentElement.scrollHeight / 3)); window.dispatchEvent(new Event('scroll')); });
+  await page.waitForTimeout(300);
+  setSteps(137);
+  check(`${tag}: scrolled up, Back to now shows and the screen holds still`, await waitFor(page, () => { const b = document.querySelector('#dk-ls-foot [data-ls="now"]'); return b && !b.hidden && !/Step 137:/.test(document.querySelector('#dk-ls-body').textContent); }, 8000), await body().then((t) => t.slice(-80)));
+  check(`${tag}: not pulled to the foot`, !(await atFoot()));
+  await page.tap('#dk-ls-foot [data-ls="now"]');
+  check(`${tag}: Back to now brings the newest and the foot`, await waitFor(page, () => /Step 137:/.test(document.querySelector('#dk-ls-body').textContent), null, 5000) && await waitFor(page, () => document.documentElement.scrollHeight - scrollY - innerHeight < 4, 3000));
+  setSteps(138);
+  check(`${tag}: following again`, await waitFor(page, () => /Step 138:/.test(document.querySelector('#dk-ls-body').textContent), null, 8000) && await atFoot());
+  // The last entry goes while the first stays (a report on 2026-11-03: "Sometimes I see null").
+  const reply = '⏺ It finishes by rebuilding the public copy as one clean commit, with the audit and tests run again.';
+  setSteps(138, [reply, '', '✻ Waiting for 1 background agent (esc to interrupt)', '  ⎿  ☐ Rebuild the public copy', '']);
+  check(`${tag}: the spinner's task line shows`, await waitFor(page, () => /Rebuild the public copy/.test(document.querySelector('#dk-ls-body').textContent), null, 8000));
+  setSteps(138, [reply, '', '✻ Waiting for 1 background agent (esc to interrupt)', '', '']);
+  const gone = await waitFor(page, () => !/Rebuild the public copy/.test(document.querySelector('#dk-ls-body').textContent), null, 8000);
+  const t = await body();
+  check(`${tag}: when the last entry goes, nothing is left in its place (no "null")`, gone && !/\bnull\b|\bundefined\b/.test(t) && /rebuilding the public copy/.test(t), t.slice(-200));
+  await page.screenshot({ path: path.join(T, `phone-live-${tag.replace(/\W+/g, '-')}.png`) });
+  setSteps(138);
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check(`${tag}: nothing scrolls sideways`, wide <= 0, String(wide));
+}
+
 async function noticeChecks(page, tag, w) {
   setSteps(2, ['⏺ Hand-off deferred: not at a clean point. The hook asks again at a later stop.', '', ...sixteen]);
   const shown = await waitFor(page, () => /×16/.test(document.querySelector('#lv-lines').textContent), null, 12000);
@@ -1040,6 +1082,12 @@ try {
     const errs = [];
     page.on('pageerror', (e) => errs.push(e.message));
     const tag = phone ? 'webkit 390' : 'chromium 1440';
+    if (phone) {
+      await phoneLiveChecks(page, tag);
+      check(`${tag}: no page errors`, errs.length === 0, errs.join(' | '));
+      await browser.close();
+      continue;
+    }
     setSteps(130);
     // The board has read the reset screen before the page opens.
     for (let i = 0; i < 40; i++) { const x = (await getJson(`/api/live?surface=${SID}`)).body; if (x.entries && /^Step 130:/.test(x.entries[x.entries.length - 1].l[0])) break; await sleep(250); }
@@ -1171,10 +1219,7 @@ try {
     const page = await ctx.newPage();
     const errs = [];
     page.on('pageerror', (e) => errs.push(e.message));
-    await page.goto(`http://127.0.0.1:${PORT}/?theme=dark#live`);
-    await page.waitForSelector('#lv-lines .e', { timeout: 15000 });
-    await noticeChecks(page, 'chromium 412', 412);
-    await npmMessageChecks(page, 'chromium 412', 412, true);
+    await phoneLiveChecks(page, 'chromium 412');
     check('chromium 412: no page errors', errs.length === 0, errs.join(' | '));
     await browser.close();
   }

@@ -324,12 +324,14 @@ try {
   await shoot('s1-add-menu', async (pg, phone) => { await openKite(pg, phone); await pg.click('[data-un="pick"]'); if (phone) await pg.evaluate(() => { const e = document.querySelector('.un-card'); window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 120); }); });
   await shoot('s1-new-project', async (pg) => { await pg.goto(base + '/#' + encodeURIComponent('ws:ws-scratch')); await pg.waitForSelector('.un-card'); await pg.click('[data-un="new"]'); await pg.waitForSelector('#modal-form'); });
   await shoot('s2-boat', async (pg, phone) => {
+    // The phone: Paper Boat's page, its sessions with their assistants (docs/NAVIGATION.md, Ways into a project on the phone).
+    if (phone) { await pg.goto(base + '/#paper-boat'); await pg.waitForSelector('#dk .pp[data-pp="paper-boat"] .pp-ses'); return; }
     await pg.goto(base + '/#paper-boat'); await pg.waitForSelector('#d-sessions .sess');
     await pg.waitForFunction(() => document.querySelectorAll('#lv-lines .e').length > 0, null, { timeout: 8000 }).catch(() => {});
     if (phone) await pg.evaluate(() => { const e = document.querySelector('#d-sessions'); window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 300); });
   });
   await shoot('s2-sessions', async (pg, phone) => { await pg.goto(base + '/#/sessions'); await pg.waitForSelector('#s-right .card'); if (phone) await pg.evaluate(() => { const e = document.querySelector('#s-right'); window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 20); }); });
-  await shoot('s4-rules', async (pg) => { await pg.goto(base + '/#/rules'); await pg.waitForSelector('.rl-cols'); });
+  await shoot('s4-rules', async (pg) => { await pg.goto(base + '/#/rules'); await pg.waitForSelector('.rl-view .rl-row'); });
 
   // ---- tags on the Paper Boat sheet and the Sessions page
   await page.goto(base + '/#paper-boat');
@@ -358,24 +360,22 @@ try {
   check('Sessions page: a Not in a project card holds kite-tracker and scratch, tagged', !!card('Not in a project') && card('Not in a project').rows.map((r) => r.join(':')).sort().join() === 'kite-tracker:Codex,scratch:Claude');
   check('Sessions page: the head counts sessions, not Claude sessions', /4 sessions hold/.test(P.head), P.head);
 
-  // ---- Rules: two columns per scope
+  // ---- Rules (docs/NAVIGATION.md step 5): every rules file the assistants read, each rule a row naming its file and
+  // the project it holds for: Every project, then each project, from CLAUDE.md (Claude) and AGENTS.md (Codex).
   await page.goto(base + '/#/rules');
-  await page.waitForSelector('.rl-cols');
-  const R = await page.evaluate(() => [...document.querySelectorAll('.rl-scope')].map((h) => {
-    const cols = h.nextElementSibling;
-    return { name: h.childNodes[0].textContent, cols: [...cols.querySelectorAll('.rl-col')].map((c) => ({ file: c.querySelector('.rl-file .mono').textContent, tag: c.querySelector('.rl-file .as-tag').textContent, none: c.querySelector('.rl-none') ? c.querySelector('.rl-none').textContent : null, cards: c.querySelectorAll('.yr-card').length })), x: [...cols.querySelectorAll('.rl-col')].map((c) => Math.round(c.getBoundingClientRect().left)) };
-  }));
-  check('Rules: every project, then each project, each as two columns CLAUDE.md (Claude) and AGENTS.md (Codex)', R.map((r) => r.name).join('|') === 'Every project|Paper Boat|Recipe Box' && R.every((r) => r.cols.length === 2 && r.cols[0].tag === 'Claude' && r.cols[1].tag === 'Codex' && /CLAUDE\.md$/.test(r.cols[0].file) && /AGENTS\.md$/.test(r.cols[1].file)), JSON.stringify(R).slice(0, 400));
-  check('Rules: side by side on a desktop', R.every((r) => r.x[1] > r.x[0] + 200));
-  check('Rules: a missing AGENTS.md says so', R[2] && R[2].cols[1].none === 'No AGENTS.md in this project.' && R[2].cols[1].cards === 0 && R[2].cols[0].cards === 1);
+  await page.waitForSelector('.rl-view .rl-row');
+  const R = await page.evaluate(() => [...document.querySelectorAll('.rl-view .rl-row.rule')].map((r) => ({ scope: (r.querySelector('.rl-scope') || {}).textContent || '', meta: (r.querySelector('.rl-meta') || {}).textContent || '' })));
+  const files = (scope) => [...new Set(R.filter((r) => r.scope === scope).map((r) => (r.meta.match(/(?:^|\/)(CLAUDE|AGENTS)\.md/) || [])[1]).filter(Boolean))].sort().join(',');
+  check('Rules: every project and each project, from CLAUDE.md and AGENTS.md, each rule naming its file', files('Every project') === 'AGENTS,CLAUDE' && files('Paper Boat') === 'AGENTS,CLAUDE', JSON.stringify(R));
+  check('Rules: a project with no AGENTS.md has its CLAUDE.md rules only', files('Recipe Box') === 'CLAUDE', JSON.stringify(R.filter((r) => r.scope === 'Recipe Box')));
   const ph = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pp = await ph.newPage();
   await pp.goto(base + '/#/rules');
-  await pp.waitForSelector('.rl-cols');
-  const st = await pp.evaluate(() => { const c = [...document.querySelector('.rl-cols').querySelectorAll('.rl-col')].map((x) => x.getBoundingClientRect()); return { stacked: c[1].top > c[0].bottom - 1 && Math.abs(c[1].left - c[0].left) < 2, wide: document.documentElement.scrollWidth <= 390 }; });
-  check('Rules: the columns stack on the phone, no sideways scroll', st.stacked && st.wide, JSON.stringify(st));
-  // The phone's chips: the dashed kite-tracker chip among Needs you.
-  await pp.goto(base + '/#' + encodeURIComponent('ws:ws-kite'));
+  await pp.waitForSelector('.rl-view .rl-row');
+  const st = await pp.evaluate(() => ({ wide: document.documentElement.scrollWidth <= 390, rows: document.querySelectorAll('.rl-view .rl-row.rule').length }));
+  check('Rules: on the phone the same rows, no sideways scroll', st.wide && st.rows === R.length, JSON.stringify(st));
+  // The phone's chips in All N, the projects' list (docs/NAVIGATION.md): the dashed kite-tracker chip among Needs you.
+  await pp.goto(base + '/#/projects');
   await pp.waitForSelector('#pchips .pchip');
   const C = await pp.evaluate(() => ({ chips: [...document.querySelectorAll('#pchips .pchip')].map((c) => [c.className, c.textContent.trim(), !!c.querySelector('.un-ic')]), outline: getComputedStyle(document.querySelector('#pchips .pchip.un') || document.body).outlineStyle }));
   check('phone: kite-tracker is a chip with the folder glyph, first, among Needs you', C.chips[0] && /\bun\b/.test(C.chips[0][0]) && C.chips[0][1] === 'kite-tracker' && C.chips[0][2], JSON.stringify(C.chips));

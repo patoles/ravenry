@@ -2,9 +2,10 @@
 // The demo (src/demo.ts) in headless Chromium at a phone's width (360 x 780,
 // touch), dark and light, as the shells serve it (tools/serve.mjs --demo:
 // no hub anywhere): the bar on every screen, one more screen behind each
-// bottom bar item, the live screen full, the question that arrives and is
-// answered in its card (the card closes), the command run (running, then
-// done) and in a second visit refused, the pick's own screen with B circled
+// bottom bar item, a project's page from All N and a session's Live screen
+// on the Desk, the question that arrives and is answered in its card on the
+// Desk (the card closes), the command run (running, then done) and in a
+// second visit refused, the pick's own screen with B circled
 // and a note, the settings, then Pair your Mac out of the demo with nothing
 // of the visit left. Every request the pages made is checked: only the
 // app's own files and the recording's pictures, nothing the recording did
@@ -58,15 +59,16 @@ async function visit(scheme) {
   const barOk = async (where) => { const b = await bar(); check(`bar_on_${where}_${scheme}`, b && b.top === 0 && b.onTop && /Demo\. Sample projects, nothing leaves this phone\.Pair your Mac/.test(b.text), JSON.stringify(b)); };
 
   await p.goto(BASE + '/');
-  await until(() => p.evaluate(() => document.querySelectorAll('#pchips .pchip').length >= 4), 10000);
+  // The phone opens on the Desk, its home (docs/NAVIGATION.md): the sample's calls on it.
+  await until(() => p.evaluate(() => document.querySelectorAll('#dk .dk-card').length >= 1 && (document.querySelector('#bnav .pn-d.on') || {}).dataset?.pnav === 'desk'), 10000);
   await sleep(800);
   await barOk('board');
   check(`no_mac_controls_${scheme}`, await p.evaluate(() => ![...document.querySelectorAll('[data-act="open"], .cx-chip')].some((e) => e.offsetParent !== null)));
-  check(`opens_on_paper_boat_${scheme}`, await p.evaluate(() => document.querySelector('#pchips .pchip.on')?.dataset.id === 'paper-boat'));
+  check(`opens_on_the_desk_${scheme}`, await p.evaluate(() => !!document.querySelector('#dk .dk-card') && !document.querySelector('#d-strip')));
   await shot('01-board');
 
   // Ideas in the bottom bar, Rules, Ship and Pages under its More (navigation step 3), then one more screen behind each.
-  const more = { ideas: '#sheet [data-idea]', rules: '#sheet [data-rtab="sug"]', ship: '#sheet [data-goto]', pages: '#sheet button' };
+  const more = { ideas: '#sheet [data-id-open]', rules: '#sheet .rl-tab[data-rl-do="suggested"]', ship: '#sheet [data-goto]', pages: '#sheet button' };
   for (const k of ['ideas', 'rules', 'ship', 'pages']) {
     if (k === 'ideas') await click('#bnav [data-pnav="ideas"]', 1200);
     else { await click('#bnav [data-pnav="more"]', 800); await click(`#pn-more [data-more="${k}"]`, 1200); }
@@ -84,41 +86,53 @@ async function visit(scheme) {
   await click('#bnav [data-pnav="desk"]', 600);
   await click('#dk [data-dk-all]', 1000); // the projects' list: the Desk's All N (docs/NAVIGATION.md)
 
-  // The live screen, full.
-  await click('#pchips .pchip[data-id="paper-boat"]', 1200);
-  const full = await click('#lv-card [data-act="lv-full"], #lv-card .lv-expand, #lv-card [data-lv-full], #lv-scroll', 1200) && await until(() => p.evaluate(() => { const f = document.querySelector('#lv-fs'); return f && !f.hidden; }), 3000);
-  check(`live_screen_full_${scheme}`, full);
+  // A project from All N: its page on the Desk (never the old project view); a session's Live screen.
+  await click('#pchips .pchip[data-id="paper-boat"]', 1500);
+  check(`project_page_${scheme}`, await until(() => p.evaluate(() => location.hash === '#/desk/project/paper-boat' && !!document.querySelector('#dk .pp[data-pp="paper-boat"]') && !document.querySelector('#d-strip')), 4000));
+  await barOk('project_page');
+  await shot('04-project');
+  const boatSf = await p.evaluate(() => ((window.ravenryDemo?.state().projects || []).find((x) => x.id === 'paper-boat') || {}).primary || '');
+  await p.evaluate((sf) => { location.hash = '#/desk/live/' + encodeURIComponent('paper-boat/' + sf); }, boatSf);
+  const live = await until(() => p.evaluate(() => { const l = document.querySelector('#dk-ls'); return l && !l.hidden && (document.querySelector('#dk-ls-body')?.innerText || '').trim().length > 40; }), 4000);
+  check(`live_screen_${scheme}`, live);
   await barOk('live_screen');
-  await shot('04-live');
+  await shot('04b-live');
   await p.evaluate(() => window.ravenryBack && window.ravenryBack());
+  await sleep(400);
+  await p.evaluate(() => { location.hash = '#/desk'; });
   await sleep(600);
 
-  // The question arrives a few seconds in, and is answered in its card.
-  const arrived = await until(() => p.evaluate(() => !!document.querySelector('#pchips .pchip[data-id="notes-app"]') && (window.ravenryDemo?.asked() || false)), 12000);
+  // The question arrives a few seconds in, and is answered in its card on the Desk.
+  const arrived = await until(() => p.evaluate(() => (window.ravenryDemo?.asked() || false) && !!document.querySelector('#dk [data-dk="choice"]')), 12000);
   check(`question_arrives_${scheme}`, arrived);
-  await click('#pchips .pchip[data-id="notes-app"]', 1200);
-  const card = await until(() => p.evaluate(() => [...document.querySelectorAll('[data-act="cp-choice"]')].map((b) => b.textContent).join('|')), 4000);
-  check(`question_card_${scheme}`, card === 'Ship it|Not yet', card);
-  await p.evaluate(() => document.querySelector('[data-act="cp-choice"]').scrollIntoView({ block: 'center' }));
+  const askCp = await p.evaluate(() => window.ravenryDemo?.sample?.ask || null);
+  const card = await until(() => p.evaluate((id) => [...document.querySelectorAll(`#dk [data-dk="choice"][data-dk-cp="${id}"]`)].map((b) => b.textContent.replace(/\s+/g, ' ').trim()).join('|'), askCp), 4000);
+  check(`question_card_${scheme}`, /Ship it/.test(card || '') && /Not yet/.test(card || ''), card);
+  await p.evaluate((id) => document.querySelector(`#dk [data-dk="choice"][data-dk-cp="${id}"]`)?.scrollIntoView({ block: 'center' }), askCp);
   await sleep(300);
   await shot('05-question');
-  await click('[data-act="cp-choice"][data-k="0"]', 1500);
-  check(`question_card_closes_${scheme}`, await until(() => p.evaluate(() => !document.querySelector('[data-act="cp-choice"]')), 4000));
+  await click(`#dk [data-dk="choice"][data-dk-cp="${askCp}"][data-k="0"]`, 1500);
+  check(`question_card_closes_${scheme}`, await until(() => p.evaluate((id) => !document.querySelector(`#dk [data-dk="choice"][data-dk-cp="${id}"]`), askCp), 4000));
   await shot('06-question-answered');
 
-  // The command: Run (no fingerprint in a browser), running, then done.
-  await click('#pchips .pchip[data-id="recipe-box"]', 1200);
-  await p.evaluate(() => document.querySelector('[data-act="cp-run"]')?.scrollIntoView({ block: 'center' }));
+  // The command: Run (no fingerprint in a browser), running, then done: its Live screen says it was published.
+  const runCp = await p.evaluate(() => window.ravenryDemo?.sample?.approve || null);
+  await p.evaluate((id) => document.querySelector(`#dk [data-dk="approve"][data-dk-cp="${id}"]`)?.scrollIntoView({ block: 'center' }), runCp);
   await sleep(300);
   await shot('07-approval');
-  check(`approval_card_${scheme}`, await click('[data-act="cp-run"]', 600));
-  const ran = await until(() => p.evaluate(() => !document.querySelector('[data-act="cp-run"]') && /Published recipe-box 2\.3\.0/.test(document.querySelector('#lv-lines')?.innerText || '')), 9000);
+  check(`approval_card_${scheme}`, await click(`#dk [data-dk="approve"][data-dk-cp="${runCp}"]`, 600));
+  const runSf = await p.evaluate((id) => ((window.ravenryDemo?.sample?.open?.state?.checkpoints || []).find((c) => c.id === id) || {}).surfaceId || '', runCp);
+  await sleep(4000);
+  await p.evaluate((sf) => { location.hash = '#/desk/live/' + encodeURIComponent('recipe-box/' + sf); }, runSf);
+  const ran = await until(() => p.evaluate((id) => !document.querySelector(`#dk [data-dk="approve"][data-dk-cp="${id}"]`) && /Published recipe-box 2\.3\.0/.test(document.querySelector('#dk-ls-body')?.innerText || ''), runCp), 12000);
   check(`approval_runs_then_done_${scheme}`, ran);
   await shot('08-approval-ran');
+  await p.evaluate(() => { location.hash = '#/desk'; });
+  await sleep(800);
 
   // The pick, on the app's own screen.
-  await click('#pchips .pchip[data-id="paper-boat"]', 1200);
-  await click('[data-act="cp-open"]', 1500);
+  const pickCp = await p.evaluate(() => window.ravenryDemo?.sample?.pick || null);
+  await click(`#dk [data-dk="compare"][data-dk-cp="${pickCp}"]`, 1500);
   await until(() => p.evaluate(() => location.pathname.startsWith('/phone/') && [...document.querySelectorAll('.ptrack img')].every((i) => i.complete && i.naturalWidth > 0) && document.querySelectorAll('.ptrack img').length === 3), 8000);
   await barOk('pick');
   await shot('09-pick');
@@ -145,9 +159,9 @@ async function visit(scheme) {
   await shot('10-pick-circled');
   const sendB = await p.evaluate(() => { const b = [...document.querySelectorAll('.pzv button.pri')].find((x) => /Send B/.test(x.textContent)); if (!b) return null; const t = b.textContent; b.click(); return t; });
   check(`pick_b_with_circle_sent_${scheme}`, sendB && /Send B/.test(sendB), String(sendB));
-  await until(() => p.evaluate(() => location.pathname === '/' && document.querySelectorAll('#pchips .pchip').length > 0), 6000);
+  await until(() => p.evaluate(() => location.pathname === '/' && !!document.querySelector('#bnav')), 6000);
   await sleep(1200);
-  check(`pick_card_closes_${scheme}`, await p.evaluate(() => !document.querySelector('[data-act="cp-open"]') && !(window.ravenryDemo?.openCheckpoints() || []).length));
+  check(`pick_card_closes_${scheme}`, await p.evaluate(() => !document.querySelector('#dk [data-dk="compare"]') && !(window.ravenryDemo?.openCheckpoints() || []).length));
   await shot('11-after-answers');
 
   // The settings (This phone, under More in the bottom bar since navigation step 3): a sample Mac, Leave the demo.
@@ -168,13 +182,13 @@ async function visit(scheme) {
 
   // A second visit: the command refused this time.
   await p.goto(BASE + '/');
-  await until(() => p.evaluate(() => document.querySelectorAll('#pchips .pchip').length >= 4), 10000);
-  check(`second_visit_fresh_${scheme}`, await p.evaluate(() => !!document.querySelector('#pchips .pchip[data-id="recipe-box"]') && Object.keys(window.ravenryDemo.visit.answers).length === 0));
-  await click('#pchips .pchip[data-id="recipe-box"]', 1200);
-  await click('[data-act="cp-refuse"]', 800);
-  // The board asks why (optional) or refuses at once: either way the card closes.
+  await until(() => p.evaluate(() => document.querySelectorAll('#dk .dk-card').length >= 1), 10000);
+  const runCp2 = await p.evaluate(() => window.ravenryDemo?.sample?.approve || null);
+  check(`second_visit_fresh_${scheme}`, await p.evaluate((id) => !!document.querySelector(`#dk [data-dk="deny"][data-dk-cp="${id}"]`) && Object.keys(window.ravenryDemo.visit.answers).length === 0, runCp2));
+  await click(`#dk [data-dk="deny"][data-dk-cp="${runCp2}"]`, 800);
+  // The board asks why (optional) or refuses at once: either way the card closes, and nothing ran.
   await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Refuse$/.test(x.textContent.trim()) && x.offsetParent); b && b.click(); });
-  check(`approval_refused_${scheme}`, await until(() => p.evaluate(() => !document.querySelector('[data-act="cp-refuse"]') && !/Published recipe-box/.test(document.querySelector('#lv-lines')?.innerText || '')), 5000));
+  check(`approval_refused_${scheme}`, await until(() => p.evaluate((id) => !document.querySelector(`#dk [data-dk="deny"][data-dk-cp="${id}"]`) && !(window.ravenryDemo?.visit?.answers?.[id]?.reply?.approve), runCp2), 5000));
   await keepMisses();
   await ctx.close();
 }

@@ -1668,7 +1668,8 @@ export function traceHtml(tr, o) {
 // board reads it (GET /api/live?as=text), its lines wrapped to the phone,
 // read only. Keys (app.js) send one key at a time for a choice open in its tab.
 
-const SCR_RULE = /^\s*[─━]{8,}\s*$/;
+// A rule across the screen, solid or dashed (a dialog's ╌ lines too): one thin line, never rows of dashes.
+const SCR_RULE = /^\s*[─━╌╍┄┅┈┉═]{8,}\s*$/;
 const SCR_TOOL = /^⏺ (?:(?:[\w.-]+ - [\w.-]+ \(MCP\))|[A-Z][\w-]*(?: [A-Z][\w-]*)?)\(/;
 const SCR_URL = /(https?:\/\/[^\s<>"'`]+)/;
 // A line's text: escaped, its web addresses links the phone's browser opens.
@@ -1687,7 +1688,9 @@ function scrText(x) {
  * output grey with a diff's added lines green and removed lines red, a rule
  * a thin line. Trailing blank lines dropped. `text`: the read's lines.
  */
-export function screenHtml(text) {
+export function screenHtml(text, o = {}) {
+  // o.line: a line's own drawing (app.js: its links, OSC 8 ones too, and file paths that copy), else its web addresses.
+  const tx = o.line || scrText;
   const lines = String(text || '').replace(/\s+$/, '').split('\n');
   if (lines.length === 1 && !lines[0]) return '';
   const out = [];
@@ -1698,8 +1701,8 @@ export function screenHtml(text) {
     let c = '';
     if (SCR_RULE.test(l)) { flush(); mode = null; out.push('<div class="tl rule"></div>'); continue; }
     if (!l.trim()) { if (mode === 'you') { flush(); } mode = null; out.push('<div class="tl"> </div>'); continue; }
-    if (/^[>❯] \S/.test(l)) { flush(); mode = 'you'; you.push(`<div class="tl">${scrText(l)}</div>`); continue; }
-    if (mode === 'you' && /^\s/.test(l)) { you.push(`<div class="tl">${scrText(l)}</div>`); continue; }
+    if (/^[>❯] \S/.test(l)) { flush(); mode = 'you'; you.push(`<div class="tl">${tx(l)}</div>`); continue; }
+    if (mode === 'you' && /^\s/.test(l)) { you.push(`<div class="tl">${tx(l)}</div>`); continue; }
     flush();
     if (SCR_TOOL.test(l)) { c = 'tool'; mode = 'head'; }
     else if (/^⏺ /.test(l)) { mode = null; }
@@ -1708,7 +1711,7 @@ export function screenHtml(text) {
     else if (mode === 'head' && /^\s{2,}/.test(l)) c = 'tool';
     else if (/^\s*[✻✽✶✳✢·*]\s+\S.*…/.test(l) || /^\s*\?\s+for shortcuts/.test(l)) { c = 'dim'; mode = null; }
     else mode = null;
-    out.push(`<div class="tl${c ? ' ' + c : ''}">${scrText(l)}</div>`);
+    out.push(`<div class="tl${c ? ' ' + c : ''}">${tx(l)}</div>`);
   }
   flush();
   return out.join('');
@@ -1788,6 +1791,8 @@ export function projectPageHtml(m, p, o) {
   if ((p.ready || []).length) out.push(head(t('desk.readyToAccept'), p.ready.length, 'ok'), (p.ready || []).map((w) => `<a class="pp-done-r ready" href="#/desk/proof/${esc(encodeURIComponent(w.id))}/0"><span class="tt">${esc(w.title)}</span><span class="ok">${esc(t('pp.nOfNProven', { n: w.proven, of: w.total }))}</span></a>`).join(''));
   if ((p.moving || []).length) out.push(head(t('pp.movingHead'), p.moving.length, 'work'), p.moving.map((x) => ppMoving(x, o)).join(''));
   if ((p.sessions || []).length) out.push(head(t('pp.sessions'), p.sessions.length, 't3'), `<div class="pp-trace"><div class="pp-trace-h">${TERM}<b>${esc(t('pp.sessionsAsTrace'))}</b><span class="t3">· ${p.sessions.length}</span></div>${p.sessions.map((x) => ppSession(x, o)).join('')}</div>`);
+  // The pictures its sessions showed (the old view's pictures card, PANEL-007): a tap opens the gallery.
+  if (o.pics) out.push(head(t('pp.pictures')), o.pics);
   if ((p.objectives || []).length) out.push(head(t('pp.objectives')), `<p class="pp-sub">${esc(t('pp.objectivesSubPhone'))}</p><div class="pp-card pp-objs">${p.objectives.map((x) => `<div class="pp-obj"><b class="f">${esc(x.source || '')}</b>${x.title ? `<span class="tl">${esc(x.title)}</span>` : ''}<span class="pp-meter"><span style="width:${x.total ? Math.round(100 * x.done / x.total) : 0}%"></span></span><span class="n"><span><b>${x.done}</b> ${esc(t('pp.ofTotal', { n: x.total }))}</span>${x.ago ? `<span class="ag">${esc(x.ago === 'now' ? t('desk.justNow') : x.ago)}</span>` : ''}</span></div>`).join('')}</div>`);
   // The brief: its first lines; opened, the whole of it in the card (app.js deskBrief), Show less folds it again.
   const b = o.brief;

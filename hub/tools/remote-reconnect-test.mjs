@@ -318,8 +318,9 @@ try {
       await sleep(1500);
       await page.screenshot({ path: path.join(W, `${kind}-away-wide.png`) });
       const narrow = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();
+      // A phone shows the project's page, its session's row saying the machine is away (docs/NAVIGATION.md, Ways into a project on the phone).
       await narrow.goto(`${base}/?p=far-garden`);
-      await until(() => narrow.evaluate(() => /tick \d+/.test((document.querySelector('#lv-lines') || {}).innerText || '')), 10000, 200);
+      await until(() => narrow.evaluate(() => !!document.querySelector('#dk .pp[data-pp="far-garden"] .pp-ses')), 10000, 200);
       await sleep(1200);
       await narrow.screenshot({ path: path.join(W, `${kind}-away-phone.png`) });
       await narrow.context().close();

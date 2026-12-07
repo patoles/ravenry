@@ -317,6 +317,10 @@ try {
   }
   async function tapPage(selector) { const r = await rectOf(selector); adb('shell', 'input', 'tap', String(Math.round(r.x + r.w / 2)), String(Math.round(r.y + r.h / 2))); }
   // A tap that must show something: tapped again (at most three times) when the board drew itself anew under the first.
+  // A project's page (docs/NAVIGATION.md: a project opens its page on the Desk, never the old project view), and All N.
+  const pageOf = () => page('(() => { const m = location.hash.match(/^#\\/desk\\/project\\/(.+)$/); return m ? decodeURIComponent(m[1]) : null; })()');
+  const toAllN = () => page('location.hash = "#/projects"; 1').then(() => until(() => page('document.querySelector("#pchips .pchip") ? 1 : null'), 8000, 400));
+  const openProject = async (id) => { await page(`location.hash = "#/desk/project/" + encodeURIComponent(${JSON.stringify(id)}); 1`); return until(() => page(`document.querySelector('#dk .pp[data-pp="${id}"]') ? 1 : null`), 10000, 400); };
   async function tapUntil(selector, done, ms = 4000) {
     for (let i = 0; i < 3; i++) {
       await tapPage(selector);
@@ -435,7 +439,7 @@ try {
       const gs = /shader ink: first frames ([\d.]+) ms on the GPU.*: too slow/.exec(slow.log);
       check(gs && /shader ink: ended \(slow\)/.test(slow.log) && /launch path: today's \(the shader too slow here\)/.test(slow.log) && /vector ink played/.test(slow.log) && exitS && Math.abs(exitS[2] - exitS[5]) < 2 && Math.abs(exitS[3] - exitS[6]) < 2, 'a GPU over the budget: the shader stops after its first frames and today\'s version plays (the vector Ink, the hold, the flight to the bar\'s mark)', gs && exitS ? `${gs[1]} ms a frame over a 0.5 ms budget; ended ${msOf(/shader ink: ended \(slow\) after \d+ frames, (\d+) ms/, slow.log)} ms in; flight landed at ${exitS[2]},${exitS[3]}` : last(slow.log, 4));
     }
-    await until(() => page('document.querySelector("#pchips .pchip") ? 1 : null'), 15000, 500);
+    await until(() => page('document.querySelector("#bnav .pn-d") ? 1 : null'), 15000, 500);
   }
 
   // The launch never stays on "Reaching your Mac..." (2026-11-30, the
@@ -470,7 +474,7 @@ try {
       await page(`location.hash = ${JSON.stringify(hash)}; 1`);
       return until(async () => { const t = await barText(); return t && want.test(t) ? t : null; }, 15000, 400);
     };
-    await until(() => page('document.querySelector("#pchips .pchip, #pbar .pn-ttl svg") ? 1 : null'), 20000, 500);
+    await until(() => page('document.querySelector("#bnav .pn-d, #pbar .pn-ttl svg") ? 1 : null'), 20000, 500);
 
     // 1. A light/dark switch while the app is in the background, on Pages
     // (its bar has no mark): the activity is rebuilt as it comes back.
@@ -537,7 +541,7 @@ try {
       await page(`location.hash = ${JSON.stringify(hash)}; 1`);
       return until(async () => { const t = await barText(); return t && want.test(t) ? t : null; }, 15000, 400);
     };
-    await until(() => page('document.querySelector("#pchips .pchip, #pbar .pn-ttl svg") ? 1 : null'), 20000, 500);
+    await until(() => page('document.querySelector("#bnav .pn-d, #pbar .pn-ttl svg") ? 1 : null'), 20000, 500);
     // A cold start that ends on the board; then on to 12 s and more after the hold began (the watch's time).
     async function quietAfter(label) {
       const ready = await until(() => { const l = inkLog(); return /board ready at \d+ ms/.test(l) ? l : null; }, 25000, 300) || inkLog();
@@ -909,44 +913,35 @@ try {
     check(rs.length >= 1 && !run, 'back in front: the newest state, then each new one as it comes, never a run of states at once', `${rs.length} states, gaps ${JSON.stringify(gaps)} ms`);
   }
 
-  // Where the app opens (NAV-009): the chip it marks current against the hub's openOn.
+  // Where the app opens (docs/NAVIGATION.md): the Desk, its home, at the first open and at a cold start; a project
+  // opened from All N tells the hub (NAV-009's openOn: opened, on the phone), which the Mac's next window opens on.
   async function openOnSection() {
     const openOn = async () => ((await (await fetch(`${HUB}/api/state`)).json()).openOn || null);
-    const onChip = () => page('(() => { const e = document.querySelector("#pchips [aria-current=\\"true\\"][data-id]"); return e ? e.dataset.id : null; })()');
+    const onDesk = () => page('location.hash.replace(/^#\\/desk$/, "") === "" && document.querySelector("#dk .dk-pjs, #dk .dk-card") ? 1 : null');
     // As the launcher's icon does: MAIN and LAUNCHER, a new task reset if needed (the running one comes to the front).
     const front = () => adb('shell', 'am', 'start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10200000', '-n', `${APP}/.MainActivity`);
-    const o0 = await openOn();
-    const c0 = await until(onChip, 15000, 500);
-    check(o0 && c0 === o0.projectId, 'Android, the first open after pairing: the chip of the hub\'s openOn (the session used last)', `${c0}, openOn ${o0 && o0.projectId} (${o0 && o0.why})`);
+    check(await until(onDesk, 15000, 500), 'Android, the first open after pairing: the Desk', await page('location.hash'));
+    await toAllN();
     const ids = JSON.parse(await page('JSON.stringify([...document.querySelectorAll("#pchips .pchip[data-id]")].map((e) => e.dataset.id))') || '[]');
-    const [a, b] = ids.filter((id) => id !== c0);
-    await tapUntil(`#pchips .pchip[data-id="${a}"]`, async () => ((await onChip()) === a ? 1 : null));
+    const [a, b] = ids;
+    await tapUntil(`#pchips .pchip[data-id="${a}"]`, async () => ((await pageOf()) === a ? 1 : null));
     const o1 = await until(async () => { const o = await openOn(); return o && o.projectId === a ? o : null; }, 10000, 500);
-    check(o1 && o1.why === 'opened' && o1.device === 'phone', `a chip tapped (${a}) tells the hub: opened, on the phone`, JSON.stringify(o1));
+    check(o1 && o1.why === 'opened' && o1.device === 'phone', `a project opened from All N (${a}) tells the hub: opened, on the phone`, JSON.stringify(o1));
     shot('openon-tapped-dark.png');
     const openOnMac = (id) => fetch(`${HUB}/api/opened`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify({ projectId: id, device: 'mac' }) });
-    // Opened on the Mac; the app back after 5 s only: it stays.
+    // Opened on the Mac; the app back after 5 s: it stays on the page it showed.
     await openOnMac(b);
     adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
     await sleep(5000);
     front();
     await sleep(4000);
-    const c2 = await onChip();
-    check(c2 === a, `back in front after 5 s, ${b} opened on the Mac meanwhile: it stays on ${a}`, String(c2));
-    // In the background over a minute: back on the one opened on the Mac.
-    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
-    await sleep(65000);
-    front();
-    const c3 = await until(async () => ((await onChip()) === b ? b : null), 20000, 700);
-    check(c3 === b, `back in front after 65 s (the launcher's warm start): ${b}, opened on the Mac since`, String(c3 || await onChip()));
-    shot('openon-back-dark.png');
-    // A cold start: the hub's openOn.
-    await openOnMac(c0);
+    const c2 = await pageOf();
+    check(c2 === a, `back in front after 5 s, ${b} opened on the Mac meanwhile: it stays on ${a}'s page`, String(c2));
+    // A cold start: the Desk, whatever the Mac opened last.
     adb('shell', 'am', 'force-stop', APP);
     await sleep(1000);
     front();
-    const c4 = await until(async () => ((await onChip()) === c0 ? c0 : null), 30000, 700);
-    check(c4 === c0, `a cold start: ${c0}, opened on the Mac last`, String(c4 || await onChip()));
+    check(await until(onDesk, 30000, 700), 'a cold start: the Desk', await page('location.hash'));
   }
 
   // The board's Attach (PHONE-038): Android's own document picker, files into the project's .inbox.
@@ -966,7 +961,8 @@ try {
     for (const [n, b] of Object.entries(files)) { fs.writeFileSync(path.join(src, n), b); adb('push', path.join(src, n), `/sdcard/Download/${n}`); }
     adb('shell', 'content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary');
     // A chip is the saved path; "Saving <name>..." while it goes (fileChip).
-    const chips = () => page('JSON.stringify([...document.querySelectorAll("#chips .chip")].map((e) => e.textContent.trim()))').then((v) => JSON.parse(v || '[]'));
+    // What was picked, over the chat's box (the attach picture A): each file's name, "Saving " while it goes.
+    const chips = () => page('JSON.stringify([...document.querySelectorAll("#dk-ch-picks .ch-pk")].map((e) => (e.classList.contains("saving") ? "Saving " : "") + ((e.querySelector(".nm") || {}).textContent || (e.querySelector("img") || {}).alt || "")))').then((v) => JSON.parse(v || '[]'));
     const settled = (c) => !c.some((t) => t.startsWith('Saving '));
     const picker = () => find((n) => /documentsui/.test(n.pkg));
     const named = (re, nodes) => nodes.find((n) => re.test(n.text) && /documentsui/.test(n.pkg)) || null;
@@ -998,13 +994,16 @@ try {
       return !!up;
     }
 
-    await tapUntil(`#pchips .pchip[data-id="${proj.id}"]`, () => page(`document.querySelector('#pchips .pchip[data-id="${proj.id}"][aria-current="true"]') && document.querySelector('#composer label.attach') ? 1 : null`));
+    // The project's session's chat (its Live screen's Chat), where words and files go to it (docs/NAVIGATION.md).
+    const wideSf = ((proj.sessions || []).find((x) => x.surfaceId && x.surfaceId.endsWith(WIDE)) || (proj.sessions || [])[0] || {}).surfaceId;
+    await page(`location.hash = "#/desk/live/" + encodeURIComponent(${JSON.stringify(`${proj.id}/${wideSf}`)}); 1`);
+    await tapUntil('#pbar [data-dk="chat"]', () => page('document.querySelector("#dk-ch-foot label.ch-attach") ? 1 : null'), 10000);
     await sleep(800);
     const before = inboxNow();
     // 1. A document and a photo together (the picker's own multiple select).
-    const shown = await openPicker('#composer label.attach');
+    const shown = await openPicker('#dk-ch-foot label.ch-attach');
     check(!!menu && ['Media', 'Camera', 'Files'].every((w) => menu.includes(w)), 'Attach opens the phone\'s own menu: its photos (Media), the camera and its files', JSON.stringify(menu));
-    check(shown, 'Attach in the project\'s message box opens Android\'s document picker (Files in the menu)', shown ? picker().pkg : 'no picker');
+    check(shown, 'the photo button in the session\'s chat opens Android\'s document picker (Files in the menu)', shown ? picker().pkg : 'no picker');
     if (!shown) { shot('attach-no-picker.png'); return; }
     shot('attach-picker.png');
     await toRoot('Downloads');
@@ -1021,14 +1020,14 @@ try {
     const back = await until(async () => { const c = await chips(); return c.length >= 2 && settled(c) ? c : null; }, 30000, 500);
     const got = inboxNow().filter((f) => !before.includes(f));
     const same = (n) => fs.existsSync(path.join(inbox, n)) && sha(fs.readFileSync(path.join(inbox, n))) === sha(files[n]);
-    check(back && back.some((t) => t.endsWith('/site-notes.pdf')) && back.some((t) => t.endsWith('/garden-photo.png')), 'the two files show as chips in the message box, as on the Mac', JSON.stringify(back));
+    check(back && back.some((t) => /site-notes\.pdf$/.test(t)) && back.some((t) => /garden-photo\.png$/.test(t)), 'the two files show over the chat\'s box, as on the Mac', JSON.stringify(back));
     check(got.length === 2 && same('site-notes.pdf') && same('garden-photo.png'), 'both land in the project\'s .inbox on the hub, byte for byte (sha256)', `${got.join(', ')}: ${got.map((n) => `${n} ${files[n] ? sha(fs.readFileSync(path.join(inbox, n))).slice(0, 12) + (same(n) ? ' =' : ' !=') : '?'}`).join('; ')}`);
     await sleep(600);
     shot('attach-card-dark.png');
 
     // 2. Cancel: the picker opened and closed with Back changes nothing.
     const c0 = await chips(); const i0 = inboxNow();
-    const shown2 = await openPicker('#composer label.attach');
+    const shown2 = await openPicker('#dk-ch-foot label.ch-attach');
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
     const gone = await until(() => (!picker() ? 1 : null), 8000, 400);
     await sleep(1500);
@@ -1036,7 +1035,7 @@ try {
     check(shown2 && gone && JSON.stringify(c0) === JSON.stringify(c1) && JSON.stringify(i0) === JSON.stringify(i1), 'a cancelled picker changes nothing: the same chips, nothing new in the .inbox', `${c1.length} chips, ${i1.length} files`);
 
     // 3. After a cancel, Attach still opens; one photo by itself (a single tap picks it).
-    const shown3 = await openPicker('#composer label.attach');
+    const shown3 = await openPicker('#dk-ch-foot label.ch-attach');
     if (shown3) {
       await toRoot('Downloads');
       const ph = await until(() => named(/^garden-photo\.png$/, screen()), 10000, 500);
@@ -1057,7 +1056,7 @@ try {
       const i5 = inboxNow(); const c5 = await chips();
       adb('logcat', '-c');
       let picked5 = false;
-      if (await openPicker('#composer label.attach')) {
+      if (await openPicker('#dk-ch-foot label.ch-attach')) {
         await toRoot('Downloads');
         const d = await until(() => named(new RegExp(`^${name.replace('.', '\\.')}$`), screen()), 10000, 500);
         if (d) { tap(d); picked5 = true; }
@@ -1089,12 +1088,13 @@ try {
     }
 
     // 4. A plan's box (New plan's goal), in a project with a brief: the same picker, its .inbox.
+    await toAllN();
     const shownIds = JSON.parse(await page('JSON.stringify([...document.querySelectorAll("#pchips .pchip[data-id]")].map((e) => e.dataset.id))') || '[]');
     const pp = (state.projects || []).find((p) => p.brief && p.folder && fs.existsSync(p.folder) && shownIds.includes(p.id) && p.id !== proj.id);
     if (!pp) throw new Error('no project on the phone has a brief and a folder here');
     const pinbox = path.join(pp.folder, '.inbox');
     const pinboxNow = () => (fs.existsSync(pinbox) ? fs.readdirSync(pinbox).filter((f) => !f.startsWith('.')).sort() : []);
-    await tapUntil(`#pchips .pchip[data-id="${pp.id}"]`, () => page(`document.querySelector('[data-act="plan-new"][data-pid="${pp.id}"]') ? 1 : null`), 6000);
+    await tapUntil(`#pchips .pchip[data-id="${pp.id}"]`, () => page(`document.querySelector('#dk .pp-tools [data-act="plan-new"][data-pid="${pp.id}"]') ? 1 : null`), 6000);
     await tapUntil(`[data-act="plan-new"][data-pid="${pp.id}"]`, () => page('document.querySelector(\'[data-plbox="goal"] label.attach\') ? 1 : null'));
     const i2 = pinboxNow();
     const shown4 = await openPicker('[data-plbox="goal"] label.attach');
@@ -1115,8 +1115,8 @@ try {
   if (OPENON_ONLY) {
     adb('shell', `am start -a android.intent.action.VIEW -d '${info.phone.link}' ${APP}`);
     await tapWhen('Pair', 30000);
-    const paired = await until(() => page('document.querySelector("#pchips .pchip") ? location.pathname : null'), 40000, 1000);
-    check(paired === '/', 'the real link pairs, and the home is the board (the project chips)', String(paired));
+    const paired = await until(() => page('document.querySelector("#bnav .pn-d") ? location.pathname : null'), 40000, 1000);
+    check(paired === '/', 'the real link pairs, and the home is the board (the Desk)', String(paired));
     await sleep(1500);
     await openOnSection();
     break sections;
@@ -1124,8 +1124,8 @@ try {
   if (PRIVACY_ONLY) {
     adb('shell', `am start -a android.intent.action.VIEW -d '${info.phone.link}' ${APP}`);
     await tapWhen('Pair', 30000);
-    const paired = await until(() => page('document.querySelector("#pchips .pchip") ? location.pathname : null'), 40000, 1000);
-    check(paired === '/', 'the real link pairs, and the home is the board (the project chips)', String(paired));
+    const paired = await until(() => page('document.querySelector("#bnav .pn-d") ? location.pathname : null'), 40000, 1000);
+    check(paired === '/', 'the real link pairs, and the home is the board (the Desk)', String(paired));
     await sleep(1500);
     await tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null'));
     await tapPage('#pn-more [data-act="pn-app"]');
@@ -1152,12 +1152,13 @@ try {
   if (GALLERY_ONLY) {
     adb('shell', `am start -a android.intent.action.VIEW -d '${info.phone.link}' ${APP}`);
     await tapWhen('Pair', 30000);
-    const paired = await until(() => page('document.querySelector("#pchips .pchip") ? location.pathname : null'), 40000, 1000);
-    check(paired === '/', 'the real link pairs, and the home is the board (the project chips)', String(paired));
+    const paired = await until(() => page('document.querySelector("#bnav .pn-d") ? location.pathname : null'), 40000, 1000);
+    check(paired === '/', 'the real link pairs, and the home is the board (the Desk)', String(paired));
     await sleep(1500);
     const withPic = await until(async () => ((await (await fetch(`${HUB}/api/state`)).json()).projects || []).find((p) => p.brief && (p.brief.pictures || []).some((x) => x.auto)), 30000, 1000);
     if (!withPic) throw new Error('no project on the demo board has a session picture');
-    await tapUntil(`#pchips .pchip[data-id="${withPic.id}"]`, () => page('document.querySelector(".picard img") && document.querySelector(".picard img").naturalWidth > 0 ? 1 : null'));
+    await openProject(withPic.id);
+    await until(() => page('document.querySelector("#pp-pics .picard img") && document.querySelector("#pp-pics .picard img").naturalWidth > 0 ? 1 : null'), 15000, 500);
     await tapUntil('.picard', () => page('(() => { const l = document.querySelector("#gl-fs"); return l && !l.hidden ? 1 : null; })()'));
     const seen = await until(() => page(`(() => {
       const v = document.querySelector('#gl-view'), i = document.querySelector('#gl-im'), vid = document.querySelector('#gl-vid');
@@ -1174,8 +1175,8 @@ try {
   if (ATTACH_ONLY) {
     adb('shell', `am start -a android.intent.action.VIEW -d '${info.phone.link}' ${APP}`);
     await tapWhen('Pair', 30000);
-    const paired = await until(() => page('document.querySelector("#pchips .pchip") ? location.pathname : null'), 40000, 1000);
-    check(paired === '/', 'the real link pairs, and the home is the board (the project chips)', String(paired));
+    const paired = await until(() => page('document.querySelector("#bnav .pn-d") ? location.pathname : null'), 40000, 1000);
+    check(paired === '/', 'the real link pairs, and the home is the board (the Desk)', String(paired));
     await sleep(1500);
     await attachSection();
     break sections;
@@ -1214,8 +1215,8 @@ try {
     // Paired with the real link, then the launch only.
     adb('shell', `am start -a android.intent.action.VIEW -d '${info.phone.link}' ${APP}`);
     await tapWhen('Pair', 30000);
-    const paired = await until(() => page('document.querySelector("#pchips .pchip") ? location.pathname : null'), 40000, 1000);
-    check(paired === '/', 'the real link pairs, and the home is the board (the project chips)', String(paired));
+    const paired = await until(() => page('document.querySelector("#bnav .pn-d") ? location.pathname : null'), 40000, 1000);
+    check(paired === '/', 'the real link pairs, and the home is the board (the Desk)', String(paired));
     await sleep(1500);
     await launchSection();
     await stuckSection();
@@ -1225,8 +1226,8 @@ try {
     // Paired with the real link, then the launch's first frame (every kind of start), or the board back after its renderer ended, dark and light.
     adb('shell', `am start -a android.intent.action.VIEW -d '${info.phone.link}' ${APP}`);
     await tapWhen('Pair', 30000);
-    const paired = await until(() => page('document.querySelector("#pchips .pchip") ? location.pathname : null'), 40000, 1000);
-    check(paired === '/', 'the real link pairs, and the home is the board (the project chips)', String(paired));
+    const paired = await until(() => page('document.querySelector("#bnav .pn-d") ? location.pathname : null'), 40000, 1000);
+    check(paired === '/', 'the real link pairs, and the home is the board (the Desk)', String(paired));
     await sleep(1500);
     if (RENDERER_ONLY) await rendererSection();
     if (RESUME_ONLY) await resumeSection();
@@ -1237,8 +1238,8 @@ try {
     // Paired with the real link, then the launch's watch, or the eye's glow, only.
     adb('shell', `am start -a android.intent.action.VIEW -d '${info.phone.link}' ${APP}`);
     await tapWhen('Pair', 30000);
-    const paired = await until(() => page('document.querySelector("#pchips .pchip") ? location.pathname : null'), 40000, 1000);
-    check(paired === '/', 'the real link pairs, and the home is the board (the project chips)', String(paired));
+    const paired = await until(() => page('document.querySelector("#bnav .pn-d") ? location.pathname : null'), 40000, 1000);
+    check(paired === '/', 'the real link pairs, and the home is the board (the Desk)', String(paired));
     await sleep(1500);
     if (WATCH_ONLY) await watchSection();
     if (GLOW_ONLY) await glowSection();
@@ -1248,8 +1249,8 @@ try {
     // Paired with the real link, then the launch onto a screen with no mark only.
     adb('shell', `am start -a android.intent.action.VIEW -d '${info.phone.link}' ${APP}`);
     await tapWhen('Pair', 30000);
-    const paired = await until(() => page('document.querySelector("#pchips .pchip") ? location.pathname : null'), 40000, 1000);
-    check(paired === '/', 'the real link pairs, and the home is the board (the project chips)', String(paired));
+    const paired = await until(() => page('document.querySelector("#bnav .pn-d") ? location.pathname : null'), 40000, 1000);
+    check(paired === '/', 'the real link pairs, and the home is the board (the Desk)', String(paired));
     await sleep(1500);
     await stuckSection();
     break sections;
@@ -1306,18 +1307,23 @@ try {
   // ------------------------------------------------------------ 2. pairs, home is the board
   adb('shell', `am start -a android.intent.action.VIEW -d '${freshLink}' ${APP}`);
   await tapWhen('Pair', 30000);
-  const board = await until(() => page('document.querySelector("#pchips .pchip") ? location.pathname : null'), 40000, 1000);
-  check(board === '/', 'the real link pairs, and the home is the board (the project chips)', String(board));
+  const board = await until(() => page('document.querySelector("#bnav .pn-d") ? location.pathname : null'), 40000, 1000);
+  check(board === '/', 'the real link pairs, and the home is the board (the Desk)', String(board));
   await sleep(1500);
 
-  // ------------------------------------------------------------ 3. chips and the idle sheet
+  // ------------------------------------------------------------ 3. All N, a project's page, the idle sheet
+  // (docs/NAVIGATION.md, Ways into a project on the phone: the old project view is never drawn on a phone)
   const before = sizeOf(WIDE);
   check(before === '140x40', 'the wide pane is 140x40 before the phone looks at it', before);
-  const title = () => page('(document.querySelector("#d-head h1") || {}).textContent || null');
+  const title = pageOf;
+  await toAllN();
   const t1 = await tapUntil('#pchips .pchip[data-id="weather-widget"]', async () => ((await title()) === 'weather-widget' ? 'weather-widget' : null));
+  await toAllN();
   const t2 = await tapUntil('#pchips .pchip[data-id="portfolio"]', async () => ((await title()) === 'portfolio' ? 'portfolio' : null));
   const where = await page('location.pathname');
-  check(t1 && t2 && where === '/', 'a chip swaps the detail in place (weather-widget, then portfolio, the same page)', `${t1} ${t2} ${where}`);
+  const oldView = await page('!!document.querySelector("#d-strip")');
+  check(t1 && t2 && where === '/' && !oldView, 'a chip of All N opens its project\'s page (weather-widget, then portfolio), never the old project view', `${t1} ${t2} ${where} ${oldView}`);
+  await toAllN();
   const machines = await page('JSON.stringify({ line: document.querySelector("#memchip-m").innerText.replace(/\\s+/g, " ").trim(), chip: (document.querySelector("#pchips .pchip[data-id=recipe-box] .mtag") || {}).textContent || null })');
   const mj = JSON.parse(machines || '{}');
   check(/This Mac/.test(mj.line || '') && /devbox/.test(mj.line || '') && mj.chip === 'devbox', 'several machines: the machines line names this Mac and devbox, and recipe-box\'s chip says devbox', machines);
@@ -1329,126 +1335,118 @@ try {
   await tapPage('#idle-sheet .row[data-id="notes-cli"]');
   const t3 = await until(async () => ((await title()) === 'notes-cli' ? 'notes-cli' : null), 8000);
   const closed = await page('!document.querySelector("#idle-sheet .bsheet")');
-  check(sheetRows >= 2 && t3 === 'notes-cli' && closed, 'the idle chip opens the sheet with every idle project, and picking one shows its detail', `${sheetRows} rows, ${t3}`);
+  check(sheetRows >= 2 && t3 === 'notes-cli' && closed, 'the idle chip opens the sheet with every idle project, and picking one opens its page', `${sheetRows} rows, ${t3}`);
 
-  // ------------------------------------------------------------ 4. the live screen of a 140 x 40 pane
-  await tapPage('#pchips .pchip[data-id="portfolio"]');
-  await until(async () => ((await title()) === 'portfolio' ? 1 : null), 8000);
-  await until(() => page('document.querySelector("#lv-lines .e") ? 1 : null'), 15000, 500);
+  // ------------------------------------------------------------ 4. the Live screen of a 140 x 40 pane
+  // (docs/PHONE.md, Live screen on the phone: read only, the pane's lines joined and wrapped to the phone)
+  const wideSurface = `ravenry:${WIDE}`;
+  await openProject('portfolio');
   shot('home-chips-dark.png');
-  await tapPage('#lv-tap');
-  const full = await until(() => page('document.querySelector("#lv-fs:not([hidden]) #lv-scroll") && document.querySelector("#lv-keys") ? 1 : null'), 8000);
+  await page(`location.hash = "#/desk/live/" + encodeURIComponent(${JSON.stringify(`portfolio/${wideSurface}`)}); 1`);
+  const full = await until(() => page('(() => { const l = document.querySelector("#dk-ls"); return l && !l.hidden && document.querySelectorAll("#dk-ls-body .tl").length > 10 ? 1 : null; })()'), 15000, 500);
   await sleep(800);
   const lay = await page(`(() => {
-    const sc = document.querySelector('#lv-scroll');
-    const ent = [...document.querySelectorAll('#lv-lines .e')];
-    const para = ent.find((e) => e.textContent.includes('The intro now opens'));
+    const rows = [...document.querySelectorAll('#dk-ls-body .tl')];
+    const para = rows.find((e) => e.textContent.includes('The intro now opens'));
     const lh = para ? parseFloat(getComputedStyle(para).lineHeight) : 0;
-    const cut = ent.filter((e) => e.scrollWidth > e.clientWidth + 1).length;
-    return { page: document.documentElement.scrollWidth - innerWidth, sc: sc.scrollWidth - sc.clientWidth, joined: !!para && para.textContent.includes('scrolling; the old about page folds into it.'), lines: para ? Math.round(para.getBoundingClientRect().height / lh) : 0, cut, width: innerWidth };
+    const cut = rows.filter((e) => e.scrollWidth > e.clientWidth + 1).length;
+    return { page: document.documentElement.scrollWidth - innerWidth, joined: !!para && para.textContent.includes('scrolling; the old about page folds into it.'), lines: para ? Math.round(para.getBoundingClientRect().height / lh) : 0, width: para ? Math.round(para.getBoundingClientRect().width) : 0, cut };
   })()`);
-  check(full && lay && lay.page <= 0 && lay.sc <= 1 && lay.cut === 0, 'full screen, the live screen fits the phone: no sideways scroll on the page or the screen, no line cut', JSON.stringify(lay));
+  check(full && lay && lay.page <= 0 && lay.cut === 0, 'the Live screen fits the phone: no sideways scroll, no line cut', JSON.stringify(lay));
   check(lay && lay.joined && lay.lines >= 4, 'the paragraph the pane\'s 140 columns wrapped is one line again, laid out at the phone\'s width', `${lay && lay.lines} lines at ${lay && lay.width} px`);
   check(sizeOf(WIDE) === '140x40', 'the pane is still 140x40 while the phone shows it', sizeOf(WIDE));
   shot('live-full-keybar-dark.png');
 
-  // A touch drag scrolls back.
-  const sc = await rectOf('#lv-scroll');
-  const topBefore = await page('document.querySelector("#lv-scroll").scrollTop');
-  const firstBefore = await page('(() => { const sc = document.querySelector("#lv-scroll"); const e = [...document.querySelectorAll("#lv-lines .e")].find((n) => n.offsetTop + n.offsetHeight > sc.scrollTop); return e ? e.textContent.slice(0, 40) : null; })()');
-  const x = Math.round(sc.x + sc.w / 2);
-  adb('shell', 'input', 'swipe', String(x), String(Math.round(sc.y + sc.h * 0.25)), String(x), String(Math.round(sc.y + sc.h * 0.85)), '400');
+  // A touch drag scrolls back: the screen holds still, Back to now shows.
+  const yBefore = await page('scrollY');
+  adb('shell', 'input', 'swipe', '540', '700', '540', '1600', '400');
   await sleep(900);
-  const topAfter = await page('document.querySelector("#lv-scroll").scrollTop');
-  const firstAfter = await page('(() => { const sc = document.querySelector("#lv-scroll"); const e = [...document.querySelectorAll("#lv-lines .e")].find((n) => n.offsetTop + n.offsetHeight > sc.scrollTop); return e ? e.textContent.slice(0, 40) : null; })()');
-  check(topAfter < topBefore - 50 && firstAfter !== firstBefore, 'a touch drag scrolls back through the history (the lines in view change)', `${topBefore} -> ${topAfter}: "${firstBefore}" -> "${firstAfter}"`);
+  const yAfter = await page('scrollY');
+  const nowShown = await page('(() => { const b = document.querySelector("#dk-ls-foot [data-ls=now]"); return !!b && !b.hidden; })()');
+  check(yAfter < yBefore - 50 && nowShown, 'a touch drag scrolls back through the history, and Back to now shows', `${yBefore} -> ${yAfter}, Back to now ${nowShown}`);
 
-  // Typed with the soft keyboard, sent: it reaches the pane; the pane keeps its size with the keyboard up.
-  await tapPage('#compose');
+  // Typed with the soft keyboard in its chat, sent: it reaches the pane; the pane keeps its size with the keyboard up.
+  await tapUntil('#pbar [data-dk="chat"]', () => page('document.querySelector("#dk-ch-foot textarea[name=say]") ? 1 : null'), 8000);
+  await tapPage('#dk-ch-foot textarea[name=say]');
   const kb = await until(keyboardUp, 8000, 400);
   const word = `hello from the phone ${Date.now() % 10000}`;
   typeText(word);
   await sleep(500);
   const during = sizeOf(WIDE);
   shot('live-full-typing-dark.png');
-  await tapPage('#send');
+  await tapPage('#dk-ch-foot .dk-say button');
   const typed = await until(() => (capture(WIDE).includes(`You said: ${word}`) ? 1 : null), 15000, 500);
-  check(kb && typed, 'text typed with the soft keyboard and sent reaches the pane', word);
+  check(kb && typed, 'text typed with the soft keyboard in the session\'s chat and sent reaches the pane', word);
   check(during === '140x40', 'the pane is still 140x40 with the phone\'s keyboard up', during);
-  // New lines while scrolled back: the pill, then back to the bottom.
-  const pill = await until(() => page('(() => { const b = document.querySelector("#lv-jump"); return b && !b.hidden ? b.textContent : null; })()'), 20000, 600);
-  shot('live-full-jump-dark.png');
-  if (pill) await tapPage('#lv-jump');
-  await sleep(800);
-  const bottom = await page('(() => { const sc = document.querySelector("#lv-scroll"); return sc.scrollHeight - sc.scrollTop - sc.clientHeight < 30 && document.querySelector("#lv-jump").hidden; })()');
-  check(pill && bottom, 'new lines while scrolled back bring the jump pill, and it goes back to the bottom', String(pill));
-  // A key bar key: Up, then Enter, reach the pane's program (it reads ESC [ A and says it).
   if (keyboardUp()) { adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); await sleep(600); } // the keyboard goes
-  await tapPage('#lv-keys [data-key="up"]');
+  // Back on its Live screen, scrolled back: new lines bring Back to now, which goes to the foot.
+  await page(`location.hash = "#/desk/live/" + encodeURIComponent(${JSON.stringify(`portfolio/${wideSurface}`)}); 1`);
+  await until(() => page('document.querySelector("#dk-ls:not([hidden]) #dk-ls-body .tl") ? 1 : null'), 8000, 400);
+  adb('shell', 'input', 'swipe', '540', '700', '540', '1600', '400');
+  const pill = await until(() => page('(() => { const b = document.querySelector("#dk-ls-foot [data-ls=now]"); return b && !b.hidden ? b.textContent : null; })()'), 20000, 600);
+  shot('live-full-jump-dark.png');
+  if (pill) await tapPage('#dk-ls-foot [data-ls="now"]');
+  await sleep(800);
+  const bottom = await page('document.documentElement.scrollHeight - scrollY - innerHeight < 30 && document.querySelector("#dk-ls-foot [data-ls=now]").hidden');
+  check(pill && bottom, 'scrolled back, Back to now shows, and it goes back to the newest line', String(pill));
+  // Keys (a Ravenry pane): Up, then Enter, reach the pane's program (it reads ESC [ A and says it).
+  await tapUntil('#dk-ls-foot [data-ls="keys"]', () => page('document.querySelector(".ls-sheet [data-ls-key=up]") ? 1 : null'), 6000);
+  await tapPage('.ls-sheet [data-ls-key="up"]');
   await sleep(300);
-  await tapPage('#lv-keys [data-key="enter"]');
+  await tapPage('.ls-sheet [data-ls-key="enter"]');
   const upKey = await until(() => (/You said: \[A\s*$/m.test(capture(WIDE)) ? 1 : null), 10000, 500);
-  check(upKey, 'the key bar\'s Up and Enter reach the pane\'s program', upKey ? 'it read ESC [ A, then Enter' : capture(WIDE).split('\n').slice(-6).join(' | '));
-  await tapPage('[data-lv-close]');
+  check(upKey, 'Keys\' Up and Enter reach the pane\'s program', upKey ? 'it read ESC [ A, then Enter' : capture(WIDE).split('\n').slice(-6).join(' | '));
+  await page('(document.querySelector("[data-ls=keys-close]") || {}).click?.(); 1');
+  await tapPage('#pbar [data-act="pn-back"]');
   await sleep(600);
 
-  // ------------------------------------------------------------ 5. the question card
-  await tapPage('#pchips .pchip[data-id="notes-app"]');
-  await until(() => page('document.querySelector("[data-act=cp-choice]") ? 1 : null'), 10000);
+  // ------------------------------------------------------------ 5. the question card, on the Desk
+  await page('location.hash = "#/desk"; 1');
+  await until(() => page('document.querySelector("#dk [data-dk=choice]") ? 1 : null'), 10000);
   shot('card-ask-dark.png');
-  const askId = await page('document.querySelector("[data-act=cp-choice]").dataset.cp');
-  await tapPage('[data-act="cp-choice"][data-k="0"]');
+  const askId = await page('document.querySelector("#dk [data-dk=choice]").dataset.dkCp');
+  await tapPage(`#dk [data-dk="choice"][data-dk-cp="${askId}"][data-k="0"]`);
   const answered = await until(async () => { const r = await (await fetch(`${HUB}/api/checkpoints?all`)).json(); const c = (r.checkpoints || []).find((x) => x.id === askId); return c && c.state !== 'open' ? c : null; }, 15000, 500);
-  check(answered && answered.answer && answered.answer.choice === 0 && answered.answer.by === 'phone', 'an answer in the question card reaches the hub, as the phone\'s', JSON.stringify(answered && answered.answer));
-  await tapPage('#pchips .pchip[data-id="recipe-box"]');
-  await until(() => page('document.querySelector("[data-act=cp-run]") ? 1 : null'), 10000);
+  check(answered && answered.answer && answered.answer.choice === 0 && answered.answer.by === 'phone', 'an answer in the question card on the Desk reaches the hub, as the phone\'s', JSON.stringify(answered && answered.answer));
+  await until(() => page('document.querySelector("#dk [data-dk=approve]") ? 1 : null'), 10000);
   await sleep(600);
-  await page('document.querySelector("#d-ask").scrollIntoView({ block: "start" })');
+  await page('document.querySelector("#dk [data-dk=approve]").scrollIntoView({ block: "center" })');
   await sleep(500);
   shot('card-approve-dark.png');
 
-  // ------------------------------------------------------------ 6. New session (D)
-  await tapPage('#pchips .pchip[data-id="portfolio"]');
-  await until(async () => ((await title()) === 'portfolio' ? 1 : null), 8000);
+  // ------------------------------------------------------------ 6. New session, from the project's page
+  await openProject('portfolio');
   const panesBefore = panes().map((p) => p.id);
-  const nsOn = await tapUntil('#ns', () => page('document.querySelector("#send").textContent === "Start session" ? 1 : null'));
-  check(nsOn, 'the New session switch turns on: Send reads Start session');
-  await tapPage('#compose');
+  const nsForm = await tapUntil('#dk .pp-tools [data-act="ps-new"]', () => page('document.querySelector("#ps-text") ? 1 : null'), 8000);
+  check(nsForm, 'New session on the project\'s page opens its form, that project picked');
+  await tapPage('#ps-text');
   await until(keyboardUp, 8000, 400);
   const first = 'Check the contact line on small phones';
   typeText(first);
   if (keyboardUp()) adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
   await sleep(500);
-  await page('document.querySelector("#composer").scrollIntoView({ block: "center" })');
-  await sleep(400);
   shot('newsession-on-dark.png');
-  await tapPage('#send');
+  await tapPage('#ps-go');
   const fresh = await until(() => panes().find((p) => !panesBefore.includes(p.id)) || null, 20000, 500);
   const freshScreen = fresh ? await until(() => { const c = capture(fresh.id); return c.includes('claude stand-in') ? c : null; }, 15000, 500) : null;
   check(fresh && fresh.cwd === info.wide.folder && freshScreen && freshScreen.includes(`claude stand-in: ${first}`), 'New session starts a real pane in the project\'s folder, running claude with the words', fresh ? `${fresh.id} in ${fresh.cwd}` : 'no new pane');
-  const starting = await until(() => page('(() => { const r = [...document.querySelectorAll("#d-sessions .sess")].find((x) => /Starting/.test(x.textContent)); return r ? r.textContent.replace(/\\s+/g, " ").trim() : null; })()'), 15000, 500);
-  check(!!starting, 'and it shows as Starting in the Sessions card', String(starting));
-  await page('document.querySelector("#d-sessions").scrollIntoView({ block: "center" })');
-  await sleep(500);
+  const itsLive = await until(() => page('(() => { const l = document.querySelector("#dk-ls"); return l && !l.hidden && /^#\\/desk\\/live\\/portfolio/.test(location.hash) ? 1 : null; })()'), 15000, 500);
+  check(!!itsLive, 'and its Live screen opens over the project\'s page', await page('location.hash'));
   shot('newsession-started-dark.png');
-  // The Sessions card opens the other session (the new one, once it reported).
-  await until(() => page('[...document.querySelectorAll("#d-sessions .sess[data-surface]")].length >= 2 ? 1 : null'), 20000, 600);
-  const sel0 = await page('(document.querySelector("#d-sessions .sess.sel") || {}).dataset?.surface || null');
-  const other = await page('(() => { const b = [...document.querySelectorAll("#d-sessions .sess[data-surface]")].find((x) => !x.classList.contains("sel")); return b ? b.dataset.surface : null; })()');
-  const sel1 = other ? await tapUntil(`#d-sessions .sess[data-surface="${other}"]`, () => page(`(document.querySelector('#d-sessions .sess.sel') || {}).dataset?.surface === ${JSON.stringify(other)} ? ${JSON.stringify(other)} : null`)) : null;
-  check(other && sel1 === other && sel0 !== other, 'the Sessions card opens the project\'s other session in one tap', `${sel0} -> ${sel1}`);
+  await tapPage('#pbar [data-act="pn-back"]');
+  const backPage = await until(async () => ((await title()) === 'portfolio' ? 1 : null), 6000, 400);
+  check(!!backPage, 'Back from it is the project\'s page', await page('location.hash'));
   check(sizeOf(WIDE) === '140x40', 'the wide pane is still 140x40 after all of it', sizeOf(WIDE));
 
   // ------------------------------------------------------------ 7. the menu (PhoneMenu A)
   // The view the bar shows: the projects' list is under the Desk's spot now (its All N, docs/NAVIGATION.md), told by its hash.
   const navOn = () => page('location.hash === "#/projects" || /^#[^/]/.test(location.hash) ? "projects" : (document.querySelector("#bnav .pn-d.on") || {}).dataset?.pnav || null');
   const seen = [];
-  for (const [k, ok] of [['ideas', 'location.hash === "#/ideas"'], ['rules', 'location.hash === "#/rules"'], ['ship', 'location.hash === "#/ship"'], ['pages', '!!document.querySelector("#pn-pages .pn-li")'], ['projects', '!!document.querySelector("#pchips .pchip") && !!document.querySelector("#d-head h1")']]) {
+  for (const [k, ok] of [['ideas', 'location.hash === "#/ideas"'], ['more', '!!document.querySelector("#pn-more .pn-li")'], ['talk', 'location.hash === "#/desk/talk"'], ['desk', 'location.hash === "#/desk" || location.hash === ""']]) {
     const v = await tapUntil(`#bnav [data-pnav="${k}"]`, async () => ((await navOn()) === k && (await page(ok)) ? k : null));
     seen.push(`${k}:${v ? 'ok' : 'no'}`);
-    if (k === 'pages') { await sleep(500); shot('menu-pages-dark.png'); }
   }
-  check(seen.every((x) => x.endsWith(':ok')), 'each item of the bottom bar shows its view, lit (Ideas, Rules, Ship, Pages, Projects)', seen.join(' '));
+  check(seen.every((x) => x.endsWith(':ok')), 'each item of the bottom bar shows its view, lit (Ideas, More, Talk, Desk)', seen.join(' '));
   await tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null')).then(() => tapUntil('#pn-more [data-more="pages"]', () => page('document.querySelector("#pn-pages .pn-li") ? 1 : null')));
   const pageName = await page('(document.querySelector("#pn-pages [data-view^=\'page/\'] .pn-t1") || {}).textContent || null');
   const opened = await tapUntil('#pn-pages [data-view^="page/"]', async () => ((await page('(document.querySelector("#pv-t") || {}).textContent || null')) === pageName && (await navOn()) === 'pages' && (await page('!!document.querySelector("#pbar [data-act=pn-back]")')) ? 1 : null), 6000);
@@ -1479,11 +1477,14 @@ try {
     const layers = [...document.querySelectorAll('[role="dialog"], [role="menu"], #plan-phone:not(:empty)')].filter((e) => !e.hidden && vis(e));
     const tl = [...document.querySelectorAll('button, a, [data-act="pn-back"]')].filter((e) => e.matches('[aria-label^="Back"], [data-act="pn-back"]') || /^back$/i.test((e.textContent || '').trim())).filter(vis).filter((e) => { const r = e.getBoundingClientRect(); return r.left < 80 && r.top < 120; });
     const done = [...document.querySelectorAll('.bs-done, [aria-label="Close"], [data-act="pn-menu-close"], [data-lv-close]')].filter(vis);
-    return { layers: layers.length, way: tl.length > 0 ? 'arrow' : done.length ? 'done' : 'none', lvFull: !!(history.state && history.state.lvFull), pnav: (document.querySelector('#bnav .pn-d.on') || {}).dataset?.pnav || null, title: ((document.querySelector('#pbar .pn-ttl') || {}).textContent || '').trim(), sug: !!document.querySelector('[data-rtab="sug"].on, [data-rtab="sug"][aria-selected="true"]'), stuck: window.ravenryBackStuck || 0 };
+    return { hash: location.hash, layers: layers.length, way: tl.length > 0 ? 'arrow' : done.length ? 'done' : 'none', lvFull: !!(history.state && history.state.lvFull), pnav: (document.querySelector('#bnav .pn-d.on') || {}).dataset?.pnav || null, title: ((document.querySelector('#pbar .pn-ttl') || {}).textContent || '').trim(), sug: !!document.querySelector('[data-rtab="sug"].on, [data-rtab="sug"][aria-selected="true"]'), stuck: window.ravenryBackStuck || 0 };
   })())`) || 'null');
   const toProjects = async () => { if ((await navOn()) !== 'projects') await tapUntil('#bnav [data-pnav="desk"]', async () => ((await navOn()) === 'desk' ? 1 : null)).then(() => tapUntil('#dk [data-dk-all]', async () => ((await navOn()) === 'projects' ? 1 : null))); };
   const nav = (k) => tapUntil(`#bnav [data-pnav="${k}"]`, async () => ((await navOn()) === k ? 1 : null));
-  const home = (t) => t && !t.layers && t.pnav === 'projects' && /Ravenry/.test(t.title);
+  // The walk's home: All N, the projects' list (its title Projects, under the Desk's spot); a layer over it goes back to it.
+  const home = (t) => t && !t.layers && t.hash === '#/projects' && /Projects/.test(t.title);
+  const atDesk = (t) => t && !t.layers && (t.hash === '#/desk' || t.hash === '') && t.pnav === 'desk';
+  const atPage = (id) => (t) => t && !t.layers && t.hash === `#/desk/project/${id}`;
   const atPages = (t) => t && !t.layers && t.pnav === 'pages' && t.title === 'Pages';
   const walked = [];
   async function backRow(name, open, want, way) {
@@ -1501,26 +1502,32 @@ try {
   }
   await toProjects();
   await backRow('idle sheet', () => tapPage('#pchips [data-idle-open]'), home, 'done');
-  await backRow('live screen, full screen', () => tapUntil('#lv-tap', async () => ((await look()).lvFull ? 1 : null)), (t, b) => b.lvFull && !t.lvFull && home(t), 'arrow');
-  await backRow('menu', () => tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null')), home, 'any');
-  await backRow('Settings', async () => { await tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null')); await tapUntil('#pn-more [data-act="pn-settings"]', () => page('document.querySelector("#hs-pop") ? 1 : null')); }, home, 'arrow');
-  await backRow('Sessions', () => tapUntil('#memchip-m', async () => ((await look()).title === 'Sessions' ? 1 : null)), home, 'arrow');
-  await backRow('Search', () => tapUntil('[data-act="pn-search"]', () => page('document.querySelector("#pn-q") ? 1 : null')), home, 'arrow');
-  await backRow('Pages', () => nav('pages'), home, 'any');
-  await backRow('a page', async () => { await nav('pages'); await tapUntil('#pn-pages [data-view^="page/"]', () => page('document.querySelector("#pv-t") ? 1 : null')); }, atPages, 'arrow');
-  await backRow('Ideas', () => nav('ideas'), home, 'any');
+  await backRow('a project\'s page (All N\'s chip)', () => tapUntil('#pchips .pchip[data-id="portfolio"]', async () => ((await pageOf()) === 'portfolio' ? 1 : null)), atDesk, 'arrow');
+  await backRow('its Live screen (a session\'s Terminal)', async () => { await openProject('portfolio'); await page(`location.hash = "#/desk/live/" + encodeURIComponent(${JSON.stringify(`portfolio/ravenry:${WIDE}`)}); 1`); await until(() => page('document.querySelector("#dk-ls:not([hidden])") ? 1 : null'), 8000, 400); }, atPage('portfolio'), 'arrow');
+  await backRow('a session\'s sheet (its ...)', async () => { await page(`location.hash = "#/desk/live/" + encodeURIComponent(${JSON.stringify(`portfolio/ravenry:${WIDE}`)}); 1`); await tapUntil('#pbar [data-dk="pp-ses-more"]', () => page('document.querySelector(".pp-ss") ? 1 : null')); }, (t) => t && !t.layers && /^#\/desk\/live\//.test(t.hash), 'done');
+  // The bottom bar is Desk, Talk, Ideas, More; Rules, Ship and Pages under More, each with Back to More; Back from More
+  // and every top view lands on the Desk (docs/NAVIGATION.md, step 3).
+  const atMore = (t) => t && !t.layers && t.pnav === 'more' && /More/.test(t.title);
+  const underMore = (k) => tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null')).then(() => tapUntil(`#pn-more [data-more="${k}"]`, async () => ((await look()).title !== 'More' ? 1 : null)));
+  await backRow('More', () => nav('more'), atDesk, 'any');
+  await backRow('Settings', async () => { await nav('more'); await tapUntil('#pn-more [data-act="pn-settings"]', () => page('document.querySelector("#hs-pop") ? 1 : null')); }, atMore, 'arrow');
+  await backRow('Sessions', () => tapUntil('#memchip-m', async () => ((await look()).title === 'Sessions' ? 1 : null)), (t) => home(t) || atDesk(t), 'arrow');
+  await backRow('Search', async () => { await nav('desk'); await tapUntil('[data-act="pn-search"]', () => page('document.querySelector("#pn-q") ? 1 : null')); }, atDesk, 'arrow');
+  await backRow('Pages', () => underMore('pages'), atMore, 'arrow');
+  await backRow('a page', async () => { await underMore('pages'); await tapUntil('#pn-pages [data-view^="page/"]', () => page('document.querySelector("#pv-t") ? 1 : null')); }, atPages, 'arrow');
+  await backRow('Ideas', () => nav('ideas'), atDesk, 'any');
   await backRow('an idea, open', async () => { await nav('ideas'); await tapUntil('.id-idea .id-ttl', async () => ((await look()).way === 'arrow' ? 1 : null)); }, (t) => t && !t.layers && t.pnav === 'ideas' && /Ideas/.test(t.title), 'arrow');
-  await backRow('Rules', () => nav('rules'), home, 'any');
-  await backRow('Rules, Add a rule', async () => { await nav('rules'); await tapUntil('#pbar [data-rl="add"]', () => page('document.querySelector("#rl-add") ? 1 : null')); }, (t) => t && t.pnav === 'more', 'any');
-  await backRow('Ship', () => nav('ship'), home, 'any');
+  await backRow('Rules', () => underMore('rules'), atMore, 'arrow');
+  await backRow('Rules, Add a rule', async () => { await underMore('rules'); await tapUntil('#pbar [data-rl="add"]', () => page('document.querySelector("#rl-add") ? 1 : null')); }, (t) => t && t.pnav === 'more', 'any');
+  await backRow('Ship', () => underMore('ship'), atMore, 'arrow');
   await backRow('New project', async () => { await tapUntil('#pbar [data-act="pn-new"]', () => page('document.querySelector("#pmenu [data-act=pn-new-project]") ? 1 : null')); await tapUntil('#pmenu [data-act="pn-new-project"]', () => page('document.querySelector("#modal-title") ? 1 : null')); }, home, 'arrow');
   await backRow('New session', async () => { await tapUntil('#pbar [data-act="pn-new"]', () => page('document.querySelector("#pmenu [data-act=pn-new-session]") ? 1 : null')); await tapUntil('#pmenu [data-act="pn-new-session"]', () => page('document.querySelector("#modal-title") ? 1 : null')); }, home, 'arrow');
-  await backRow('Write the brief', async () => { await tapUntil('#pchips .pchip[data-id="portfolio"]', async () => ((await title()) === 'portfolio' ? 1 : null)); await tapUntil('[data-act="write-brief"]', () => page('document.querySelector("#modal-title") ? 1 : null')); }, home, 'arrow');
-  await backRow('New plan', async () => { await tapUntil('#pchips .pchip[data-id="garden-planner"]', async () => ((await title()) === 'garden-planner' ? 1 : null)); await tapUntil('[data-act="plan-new"]', () => page('document.querySelector("#plan-phone .body") ? 1 : null')); }, home, 'arrow');
-  // A plan's address is its project's page now (docs/NAVIGATION.md step 6).
-  await backRow('a plan (its project\'s page)', () => page('location.hash = "#/plan/garden-planner"; 1'), home, 'arrow');
+  await backRow('New session (a project\'s page)', async () => { await openProject('portfolio'); await tapUntil('#dk .pp-tools [data-act="ps-new"]', () => page('document.querySelector("#modal-title") ? 1 : null')); }, atPage('portfolio'), 'arrow');
+  await backRow('New work (a project\'s page)', async () => { await openProject('garden-planner'); await tapUntil('#dk .pp-tools [data-act="plan-new"]', () => page('document.querySelector("#plan-phone .body") ? 1 : null')); }, atPage('garden-planner'), 'arrow');
+  // A plan's address is its project's page now (docs/NAVIGATION.md step 6): Back is the Desk.
+  await backRow('a plan (its project\'s page)', () => page('location.hash = "#/plan/garden-planner"; 1'), atDesk, 'arrow');
   check(walked.every((x) => x.endsWith(':ok')), `Android's Back goes one level up on every row (${walked.length}): each with its way out on the screen (a back arrow at the top left, or Done on a sheet)`, walked.filter((x) => !x.endsWith(':ok')).join(' | ') || walked.map((x) => x.split(':')[0]).join(', '));
-  const noSettings = await nav('pages').then(() => page('document.querySelector("#pn-pages [data-act=pn-settings]") ? "listed" : "not listed"'));
+  const noSettings = await underMore('pages').then(() => page('document.querySelector("#pn-pages [data-act=pn-settings]") ? "listed" : "not listed"'));
   check(noSettings === 'not listed', 'Settings is not in Pages (the menu\'s only)', noSettings);
   await toProjects();
   // A sheet closes on a swipe down.
@@ -1531,11 +1538,12 @@ try {
   adb('shell', 'input', 'swipe', String(Math.round(g.x + g.w / 2)), String(Math.round(g.y + g.h / 2)), String(Math.round(g.x + g.w / 2)), String(Math.round(g.y + g.h / 2 + 600)), '250');
   const swiped = await until(() => page('!document.querySelector("#idle-sheet .bsheet") ? 1 : null'), 5000);
   check(swiped, 'a sheet closes on a swipe down (the idle sheet, from its handle)');
-  // Home: Back leaves the app (the warm start below brings it back).
+  // Home, the Desk: Back leaves the app (the warm start below brings it back).
+  await nav('desk');
   await sleep(500);
   back();
   const leftHome = await until(() => (resumed() !== '.MainActivity' ? 1 : null), 5000, 400);
-  check(leftHome, 'at home (Projects), Android\'s Back leaves the app', String(resumed()));
+  check(leftHome, 'at home (the Desk), Android\'s Back leaves the app', String(resumed()));
 
   // ------------------------------------------------------------ 7c. the launch (docs/PHONE.md, The launch)
   await launchSection();
@@ -1570,45 +1578,44 @@ try {
   await page('localStorage.setItem("mc.theme", JSON.stringify("light")); location.reload()');
   adb('shell', 'cmd', 'uimode', 'night', 'no');
   await sleep(3500);
-  await until(() => page('document.querySelector("#pchips .pchip") ? 1 : null'), 15000);
-  await tapPage('#pchips .pchip[data-id="portfolio"]');
+  await until(() => page('document.querySelector("#bnav .pn-d") ? 1 : null'), 15000);
+  await openProject('portfolio');
   await sleep(1500);
   shot('home-chip-tapped-light.png');
+  await toAllN();
   await tapPage('#pchips [data-idle-open]');
   await sleep(1000);
   shot('home-idle-sheet-light.png');
   await page('document.querySelector("[data-idle-close].bs-done").click()');
-  await tapPage('#lv-tap');
+  await page(`location.hash = "#/desk/live/" + encodeURIComponent(${JSON.stringify(`portfolio/ravenry:${WIDE}`)}); 1`);
   await sleep(1500);
   shot('live-full-keybar-light.png');
-  await tapPage('[data-lv-close]');
-  await tapPage('#pchips .pchip[data-id="recipe-box"]');
+  await tapPage('#pbar [data-act="pn-back"]');
+  await page('location.hash = "#/desk"; 1');
+  await until(() => page('document.querySelector("#dk [data-dk=approve]") ? 1 : null'), 10000);
   await sleep(1200);
-  await page('document.querySelector("#d-ask").scrollIntoView({ block: "start" })');
+  await page('document.querySelector("#dk [data-dk=approve]").scrollIntoView({ block: "center" })');
   await sleep(500);
   shot('card-approve-light.png');
-  // Run from the card: the fingerprint prompt first, then the command runs.
-  const runId = await page('document.querySelector("[data-act=cp-run]").dataset.cp');
-  await tapPage('[data-act="cp-run"]');
+  // Run from the card on the Desk: the fingerprint prompt first, then the command runs.
+  const runId = await page('document.querySelector("#dk [data-dk=approve]").dataset.dkCp');
+  await tapPage(`#dk [data-dk="approve"][data-dk-cp="${runId}"]`);
   const prompt = await until(() => find((n) => n.pkg === 'com.android.systemui' && /fingerprint|Run this command/i.test(n.text || n.desc)), 15000, 700);
   const notYet = (await (await fetch(`${HUB}/api/checkpoints?all`)).json()).checkpoints.find((x) => x.id === runId);
   adb('emu', 'finger', 'touch', '1');
   const ran = await until(async () => { const c = (await (await fetch(`${HUB}/api/checkpoints?all`)).json()).checkpoints.find((x) => x.id === runId); return c && c.state !== 'open' ? c : null; }, 20000, 500);
-  check(prompt && notYet && notYet.state === 'open' && ran && ran.answer && ran.answer.approved && ran.answer.by === 'phone', 'Run in the command\'s card asks for the fingerprint first (nothing sent before), then the command is allowed, by the phone', `${prompt ? prompt.text || prompt.desc : 'no prompt'}; before: ${notYet && notYet.state}; after: ${JSON.stringify(ran && ran.answer)}`);
+  check(prompt && notYet && notYet.state === 'open' && ran && ran.answer && ran.answer.approved && ran.answer.by === 'phone', 'Run in the command\'s card asks for the fingerprint first (nothing sent before), then the command runs', JSON.stringify(ran && ran.answer));
   await sleep(1500);
-  const after = await page('JSON.stringify({ path: location.pathname, hash: location.hash, chips: [...document.querySelectorAll("#pchips .pchip[data-id]")].map((c) => c.dataset.id) })');
+  const after = await page('JSON.stringify({ path: location.pathname, hash: location.hash })');
   console.log('after Run:', after);
   // The board again from its start (the prompt's window came and went over it).
   await page('location.replace("/")');
-  await until(() => page('document.querySelector("#pchips .pchip[data-id=weather-widget]") ? 1 : null'), 15000, 500);
-  await tapPage('#pchips .pchip[data-id="weather-widget"]');
-  await sleep(800);
-  await tapPage('#ns');
-  await sleep(500);
-  await page('document.querySelector("#composer").scrollIntoView({ block: "center" })');
+  await until(() => page('document.querySelector("#bnav .pn-d") ? 1 : null'), 15000, 500);
+  await openProject('weather-widget');
+  await tapUntil('#dk .pp-tools [data-act="ps-new"]', () => page('document.querySelector("#ps-text") ? 1 : null'), 8000);
   await sleep(500);
   shot('newsession-on-light.png');
-  await tapPage('#ns');
+  await page('(document.querySelector("#modal .m-back") || {}).click?.(); 1');
   await tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null')).then(() => tapUntil('#pn-more [data-more="pages"]', () => page('document.querySelector("#pn-pages .pn-li") ? 1 : null')));
   await sleep(500);
   shot('menu-pages-light.png');

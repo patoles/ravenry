@@ -21,7 +21,7 @@
 //    whose folder is the projects root or a mere parent of the cwd), a
 //    session in the projects root with no repo on a card of its own, a
 //    project with no folder, and the Live card of a watch-only session
-//    ("Watch only", never "Not read yet") on desktop and phone.
+//    ("Watch only", never "Not read yet") on desktop; on a phone its Live screen says why it shows nothing.
 //
 // Usage: node tools/iterm-mode-test.mjs [shotsDir]
 import { withTestHome } from './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
@@ -434,6 +434,21 @@ try {
     for (const scheme of ['light', 'dark']) {
       const ctx = await browser2.newContext({ viewport: vp, deviceScaleFactor: 2, isMobile: form === 'phone', hasTouch: form === 'phone', colorScheme: scheme });
       const page = await ctx.newPage();
+      if (form === 'phone') {
+        // The phone: the watch-only session's Live screen on the Desk (docs/PHONE.md, Live screen on the phone; the old
+        // project view's card is not on a phone any more): it says why it shows nothing, never "Not read yet".
+        const st = await (await fetch(BASE2 + '/api/state')).json();
+        const s0 = ((st.projects.find((p) => p.id === 'arcade') || {}).sessions || []).find((x) => x.terminal === false) || ((st.projects.find((p) => p.id === 'arcade') || {}).sessions || [])[0];
+        await page.goto(`${BASE2}/?theme=${scheme}#/desk/live/${encodeURIComponent(`arcade/${s0 ? s0.surfaceId : ''}`)}`);
+        await page.waitForFunction(() => /runs in cmux/.test((document.querySelector('#dk-ls-body .ls-empty') || {}).textContent || ''), null, { timeout: 10000 }).catch(() => {});
+        await page.waitForTimeout(800);
+        const ls = await page.evaluate(() => ({ body: document.querySelector('#dk-ls-body').textContent.trim(), all: document.querySelector('#dk-ls').textContent }));
+        looks.push(`${form}/${scheme}: ${ls.body.slice(0, 40)}`);
+        check(`live (phone, ${scheme}): a watch-only session's Live screen says why it shows nothing, never "Not read yet" or "No read"`, /runs in cmux, and this board runs in iTerm2/.test(ls.body) && !/Not read yet|No read/.test(ls.all), ls.body.slice(0, 160));
+        if (shotsDir) { fs.mkdirSync(shotsDir, { recursive: true }); await page.screenshot({ path: path.join(shotsDir, `live-watch-phone-${scheme}.png`) }); }
+        await ctx.close();
+        continue;
+      }
       // Straight onto the project: the card is built on a watch-only session.
       await page.goto(`${BASE2}/?theme=${scheme}#arcade`);
       await page.waitForSelector('#lv-card [data-fresh="card"]', { state: 'attached', timeout: 10000 });
@@ -450,14 +465,6 @@ try {
         await page.evaluate(() => document.querySelector('#lv-card').scrollIntoView({ block: 'center' }));
         await page.waitForTimeout(200);
         await page.screenshot({ path: path.join(shotsDir, `live-watch-${form}-${scheme}.png`) });
-      }
-      if (form === 'phone') {
-        await page.click('#lv-tap');
-        await page.waitForSelector('#lv-fs-bar [data-fresh="bar"]', { timeout: 5000 });
-        await page.waitForTimeout(300);
-        const bar = await page.evaluate(() => { const f = document.querySelector('#lv-fs-bar [data-fresh="bar"]'); return { t: f.textContent.trim(), shown: !f.hidden && getComputedStyle(f).display !== 'none', all: document.querySelector('#lv-fs').textContent }; });
-        check(`live (phone full screen, ${scheme}): the bar says "Watch only", never "No read"`, bar.t === 'Watch only' && bar.shown && !/Not read yet|No read/.test(bar.all), JSON.stringify(bar.t));
-        if (shotsDir) await page.screenshot({ path: path.join(shotsDir, `live-watch-phone-full-${scheme}.png`) });
       }
       await ctx.close();
     }

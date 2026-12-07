@@ -1795,12 +1795,12 @@ function lvShowCopied() {
     b.classList.toggle('done', done);
     b.innerHTML = lvCopyIn(done);
   }
-  for (const c of document.querySelectorAll('#lv-lines .cd.pl, #lv-lines .cd.cb, #lv-lines .fp')) c.classList.toggle('done', on && c.dataset.lvChip === lvCopied.text);
+  for (const c of document.querySelectorAll('#lv-lines .cd.pl, #lv-lines .cd.cb, #lv-lines .fp, #dk-ls-body .fp')) c.classList.toggle('done', on && c.dataset.lvChip === lvCopied.text);
 }
 document.addEventListener('click', (e) => {
   // A button copies anywhere; on a phone a tap on the chip itself does too
   // (the card's open-full-screen tap leaves chips alone).
-  const b = e.target.closest('[data-lv-copy]') || (LV_PHONE.matches && e.target.closest('#lv-lines .cd[data-lv-chip], #lv-lines .fp[data-lv-chip]'));
+  const b = e.target.closest('[data-lv-copy]') || (LV_PHONE.matches && e.target.closest('#lv-lines .cd[data-lv-chip], #lv-lines .fp[data-lv-chip], #dk-ls-body .fp[data-lv-chip]'));
   if (!b) return;
   e.preventDefault();
   e.stopPropagation();
@@ -1884,6 +1884,32 @@ function lvHold() {
   renderFresh();
 }
 document.addEventListener('selectionchange', lvHold);
+// The Desk's Live screen (docs/FEATURES.md TERM-028): text selected in it holds it still (setHtml waits), its top line
+// says Held, and it catches up when the selection goes; the system's Copy says Copied where the words are and lets go.
+const dkLsSelected = () => { const b = document.getElementById('dk-ls-body'); return !!(dk.live && b && !b.closest('[hidden]') && selectedIn(b)); };
+let dkLsWas = false;
+function dkLsHeld() {
+  const on = dkLsSelected();
+  if (on === dkLsWas) return;
+  dkLsWas = on;
+  if (dk.live) renderDeskLive();
+}
+document.addEventListener('selectionchange', dkLsHeld);
+document.addEventListener('copy', () => {
+  if (!LV_PHONE.matches || !dkLsSelected()) return;
+  const words = String(window.getSelection()).trim();
+  setTimeout(() => {
+    // Let go first: the screen catches up (drawn again), then the words copied flash where they are now.
+    const sel = window.getSelection();
+    if (sel) sel.removeAllRanges();
+    dkLsHeld();
+    for (const [id, html] of heldHtml) if (id === 'dk-ls-body') setHtml(id, html);
+    nt.mine(S('notice.copied'), null, { quiet: true });
+    const first = words.split('\n')[0].trim();
+    const box = first && [...document.querySelectorAll('#dk-ls-body .tl')].find((x) => x.textContent.includes(first));
+    if (box) { box.classList.add('nt-copied'); setTimeout(() => box.classList.remove('nt-copied'), 900); }
+  }, 0);
+});
 // On a phone, the system's Copy on text of the screen: a short "Copied"
 // over the screen, and the selection let go so the screen catches up.
 document.addEventListener('copy', () => {
@@ -4034,7 +4060,10 @@ function renderDeskProject() {
   const pr = dk.project;
   if (!pr.page || Date.now() - pr.at > 3000) loadDeskProject();
   const p = project(pr.id);
-  setHtml('dk', projectPageHtml(deskNow(), pr.page, { ...deskOpts(), doneAll: pr.doneAll, brief: pr.brief, tools: ppToolsHtml(p), sheetMore: phoneNav(), talk: true }));
+  const pics = p && p.brief ? p.brief.pictures || [] : [];
+  const picsHtml = pics.length ? `<div class="pp-pics" id="pp-pics"><div class="card" style="overflow: hidden; display: flex; flex-direction: column; gap: 2px">${pics.map((x) => x.auto ? cardPicture(p, x, { esc, escRaw }) : `<img class="pic" src="${escRaw(x.url)}" alt="${esc(x.alt)}">`).join('')}</div></div>` : '';
+  setHtml('dk', projectPageHtml(deskNow(), pr.page, { ...deskOpts(), doneAll: pr.doneAll, brief: pr.brief, tools: ppToolsHtml(p), sheetMore: phoneNav(), talk: true, pics: picsHtml }));
+  if (gallery) gallery.sync();
 }
 // The brief whole, in its card (GET /api/brief), and folded again.
 async function deskBrief(id) {
@@ -5162,6 +5191,9 @@ const deskLiveSession = (l) => { const p = project(l.pid); return (p && p.sessio
 async function loadDeskLive() {
   const l = dk.live;
   if (!l || l.reading) return;
+  // Opened before the board's state came (a cold start on its address): whether its screen can be read at all is the
+  // state's (a watch-only session says why), so the read waits for it.
+  if (!ui.snap) return;
   const s = deskLiveSession(l);
   // A session the board watches but cannot read (no terminal it reads): said, no read.
   if (s && s.terminal === false) { l.none = s.cannot || S('plive.noScreen'); l.loading = false; l.polled = Date.now(); renderDeskLive(); return; }
@@ -5186,8 +5218,8 @@ async function loadDeskLive() {
   if (!j.same) {
     l.ver = j.ver;
     // At the foot (or the first read) the screen follows; scrolled up, the read waits for Back to now.
-    if (l.text == null || deskAtFoot()) { l.text = j.text; l.pending = null; l.follow = true; }
-    else l.pending = j.text;
+    if (l.text == null || deskAtFoot()) { l.text = j.text; l.links = j.links || []; l.pending = null; l.follow = true; }
+    else { l.pending = j.text; l.pendingLinks = j.links || []; }
   }
   l.loading = false;
   renderDeskLive();
@@ -5199,10 +5231,13 @@ function renderDeskLive() {
   const head = deskTraceHead(l);
   const o = { t: S, now: Date.now(), head };
   setHtml('dk-ls-head', `<button class="dk-lk" data-act="pn-back">${esc(S(l.from ? 'plive.backToTrace' : 'desk.backToDesk'))}</button><span class="dk-proj">${esc(l.projectName)}</span><span class="dk-ttl">${esc(l.title)}</span>${l.shell ? '' : `<button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${l.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`}`);
-  setHtml('dk-ls-st', traceStatus(head, o, S('plive.label')));
+  setHtml('dk-ls-st', traceStatus(head, o, S('plive.label')) + (dkLsSelected() ? `<span class="ls-held">${esc(S('plive.held'))}</span>` : ''));
   const empty = (words) => `<p class="ls-empty">${esc(words)}</p>`;
   const note = l.away ? `<p class="ls-note">${esc(l.away.words)}</p>` : l.error && l.text != null ? `<p class="ls-note">${esc(S('plive.notUpdating', { why: l.error }))}</p>` : '';
-  const lines = l.text ? screenHtml(l.text) : '';
+  // Its web links open, its files' paths copy (docs/FEATURES.md TERM-021): a pane's hyperlinks (OSC 8) on the line
+  // they were on.
+  const links = l.links || [];
+  const lines = l.text ? screenHtml(l.text, { line: (t) => { const own = t.trim(); return lvText(t, own ? links.filter((k) => k.t && t.includes(k.t) && String(k.line || '').includes(own)) : []); } }) : '';
   const body = l.none ? empty(l.none)
     : l.loading ? empty(S('plive.loading'))
       : l.retry ? empty(S('plive.retrying'))
@@ -5231,7 +5266,7 @@ function deskLiveNow() {
 function deskLiveToNow() {
   const l = dk.live;
   if (!l) return;
-  if (l.pending != null) { l.text = l.pending; l.pending = null; }
+  if (l.pending != null) { l.text = l.pending; l.links = l.pendingLinks || l.links; l.pending = null; }
   l.follow = true;
   ui.html['dk-ls-body'] = null;
   renderDeskLive();
@@ -8052,6 +8087,8 @@ function render() {
   else if (!phoneNav()) renderSheet();
   // All N: the projects' list (the chips and the idle sheet), with no project's old view under it.
   $('#mc').classList.toggle('all-n', phoneNav() && ui.view === 'projects');
+  // The Live screen on a phone: Select All (and a hold's handles) reach only the screen's text (TERM-028).
+  document.documentElement.classList.toggle('ls-lock', phoneNav() && ui.view === 'desk' && !!dk.live);
   psAfterRender();
   noteProgramSeen();
 }

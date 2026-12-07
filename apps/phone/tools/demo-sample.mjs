@@ -93,11 +93,13 @@ try {
   };
   await page.goto(HUB + '/');
   await page.waitForTimeout(3000);
+  // Each project's page (docs/NAVIGATION.md: a project opens its page on the Desk), then All N and its idle sheet.
   for (const p of before.projects) {
-    await page.evaluate((id) => { location.hash = '#' + encodeURIComponent(id); }, p.id);
+    await page.evaluate((id) => { location.hash = '#/desk/project/' + encodeURIComponent(id); }, p.id);
     await page.waitForTimeout(1500);
   }
-  await page.evaluate(() => { location.hash = ''; });
+  await page.evaluate(() => { location.hash = '#/projects'; });
+  await page.waitForTimeout(800);
   await tap('#pchips [data-idle-open]');
   await tap('#idle-sheet [data-idle-close]', 600);
   // Ideas in the bottom bar, Rules, Ship and Pages under its More (navigation step 3).
@@ -105,7 +107,7 @@ try {
   for (const k of ['ideas', 'rules', 'ship', 'pages']) {
     await openPage(k, 1500);
     // One more screen of each: its first card.
-    const first = { ideas: '#sheet [data-idea]', rules: '#sheet [data-rtab="sug"]', ship: '#sheet [data-goto]', pages: '#sheet button' }[k];
+    const first = { ideas: '#sheet [data-id-open]', rules: '#sheet .rl-tab[data-rl-do="suggested"]', ship: '#sheet [data-goto]', pages: '#sheet button' }[k];
     await tap(first, 1500);
     await page.evaluate(() => window.ravenryBack && window.ravenryBack());
     await page.waitForTimeout(800);
