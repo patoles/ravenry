@@ -44,6 +44,7 @@
 // pairing link. It runs until stopped, and writes what it started to
 // .tmp/demo/demo.json (the hub's url, its pid, the link).
 import { guardSpawns } from '../../../tools/test-env.mjs';
+import { assertScratchDir, assertInside, gitCeiling } from '../../../tools/confine.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -63,7 +64,9 @@ const PHONE = args.includes('--phone');
 const E2E = args.includes('--e2e');
 const SUGGEST = args.includes('--suggest');
 const SAMPLE = args.includes('--sample');
-const WORK = path.resolve(opt('--dir', path.join(APP, '.tmp', 'demo')));
+// Everything of the board inside WORK (tools/confine.mjs): a test's folder,
+// every project and pane there, git never looking above it.
+const WORK = assertScratchDir(path.resolve(opt('--dir', path.join(APP, '.tmp', 'demo'))), 'the demo\'s folder (--dir)');
 const BIN = path.resolve(process.env.RAVENRYD || path.join(REPO, 'daemon', 'ravenryd'));
 if (!fs.existsSync(BIN)) { console.error(`no ravenryd at ${BIN}; build it (daemon/README.md) or set RAVENRYD`); process.exit(1); }
 fs.rmSync(WORK, { recursive: true, force: true });
@@ -91,7 +94,8 @@ exec cat`);
 script(STAND, 'npx', `[ "$1" = wrangler ] || exit 1; printf "? Enter a secret value: "; IFS= read -r v; [ \${#v} -ge 4 ] || exit 1; echo; echo "Success! Uploaded secret MAIL_API_KEY"`);
 fs.symlinkSync(BIN, path.join(FAKE, 'ravenryd'));
 const DEVBOX_FOLDER = path.join(DEVBOX_HOME, 'code', 'recipe-box');
-const DEVBOX_ENV = { HOME: DEVBOX_HOME, PATH: `${FAKE}:${STAND}:/usr/bin:/bin`, SHELL: '/bin/sh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: RR, RAVENRY_STATE_DIR: path.join(WORK, 'devbox-state') };
+const CEILING = gitCeiling(WORK, {});
+const DEVBOX_ENV = { HOME: DEVBOX_HOME, PATH: `${FAKE}:${STAND}:/usr/bin:/bin`, SHELL: '/bin/sh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: RR, RAVENRY_STATE_DIR: path.join(WORK, 'devbox-state'), GIT_CEILING_DIRECTORIES: CEILING };
 script(FAKE, 'ssh', `while [ $# -gt 0 ]; do
   case "$1" in
     -o) shift 2 ;;
@@ -102,7 +106,7 @@ script(FAKE, 'ssh', `while [ $# -gt 0 ]; do
   esac
 done
 exec env -i ${Object.entries(DEVBOX_ENV).map(([k, v]) => `${k}='${v}'`).join(' ')} SSH_CONNECTION='127.0.0.1 50022 127.0.0.1 22' SSH_CLIENT='127.0.0.1 50022 22' /bin/sh -c "$*"`);
-const localEnv = (home) => ({ HOME: home, PATH: `${STAND}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: '/bin/sh', LANG: 'en_US.UTF-8', TERM: 'xterm-256color', RAVENRY_RUNTIME_DIR: RT, RAVENRY_STATE_DIR: path.join(WORK, 'state') });
+const localEnv = (home) => ({ HOME: home, PATH: `${STAND}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: '/bin/sh', LANG: 'en_US.UTF-8', TERM: 'xterm-256color', RAVENRY_RUNTIME_DIR: RT, RAVENRY_STATE_DIR: path.join(WORK, 'state'), GIT_CEILING_DIRECTORIES: CEILING });
 
 // A demo session in a pane: it reports through ravenryd hook, draws a
 // screen like Claude Code's, then waits.
@@ -162,7 +166,7 @@ if (process.env.MC_NO_STYLED_READ === '1') extraEnv.MC_NO_STYLED_READ = '1';
 if (process.env.RAVENRY_APNS_RELAY) extraEnv.RAVENRY_APNS_RELAY = process.env.RAVENRY_APNS_RELAY;
 if (PHONE) Object.assign(extraEnv, { RAVENRY_PHONE_HOSTS: opt('--phone-hosts', '10.0.2.2'), RAVENRY_PHONE_PORT: String(Number(opt('--phone-port', PORT + 1))) });
 const hub = await startDemoHub({
-  dir: path.join(WORK, 'hub'), port: PORT, runtime: RT, alerts: false, ...(opt('--hub') ? { hubDir: path.resolve(opt('--hub')) } : {}),
+  dir: path.join(WORK, 'hub'), within: WORK, port: PORT, runtime: RT, alerts: false, ...(opt('--hub') ? { hubDir: path.resolve(opt('--hub')) } : {}),
   panes: ['notes-app', 'recipe-box', 'garden-planner', 'weather-widget', 'paper-boat'],
   env: extraEnv,
   settings: { machines: [{ name: 'devbox', host: 'devbox' }] },
@@ -225,7 +229,7 @@ const glyphS = sessionScript(S['paper-boat'], {
   wait: 'sleep 100000',
   title: 'Glyph check',
 });
-const newPane = (env, s, file, name) => execFileSync(BIN, ['new', '--cwd', s.folder, '--name', name, '--size', '56x40', '--label', 'ravenry.session=claude', '--', '/bin/sh', file], { env, encoding: 'utf8' }).trim();
+const newPane = (env, s, file, name) => execFileSync(BIN, ['new', '--cwd', assertInside(WORK, s.folder, `${name}'s pane folder`), '--name', name, '--size', '56x40', '--label', 'ravenry.session=claude', '--', '/bin/sh', file], { env, encoding: 'utf8' }).trim();
 newPane(localEnv(WORK), S['weather-widget'], liveS, 'Cache forecasts');
 if (SAMPLE) {
   // The pick of the demo: three renders of one moment of the boat (boat-scene.mjs).
@@ -259,7 +263,7 @@ if (args.includes('--hold')) {
 const info = { url: hub.url, pid: hub.pid, port: PORT, runtime: RT, home: hub.home, phone: null, wide: null };
 if (E2E) {
   // portfolio's session in a 140 x 40 pane, as a Mac window would size it.
-  const folder = path.join(hub.home, 'Projects', 'portfolio');
+  const folder = assertInside(hub.home, path.join(hub.home, 'Projects', 'portfolio'), 'portfolio\'s folder');
   fs.mkdirSync(folder, { recursive: true });
   const w = { sid: 'f6f6f6f6-0000-4000-8000-000000000006', folder, transcript: path.join(WORK, 'wide.jsonl') };
   const rule = '\u2500'.repeat(140);
@@ -308,13 +312,17 @@ if (PHONE) {
 fs.writeFileSync(path.join(WORK, 'demo.json'), JSON.stringify(info, null, 2));
 console.log(`demo hub on ${hub.url} (data under ${path.relative(process.cwd(), WORK)})`);
 const stop = () => {
+  // What the run changed outside its folder, said loudly (the caller's own check fails on it too).
+  const leaks = hub.leaks();
+  for (const l of leaks) console.error(`LEAK ${l}`);
+  if (leaks.length) process.exitCode = 3;
   hub.stop();
   for (const env of [localEnv(WORK), DEVBOX_ENV]) {
     try {
       for (const d of JSON.parse(execFileSync(BIN, ['daemons', '--json', '--no-start'], { env, encoding: 'utf8' }))) { try { process.kill(d.pid, 'SIGTERM'); } catch { /* gone */ } }
     } catch { /* none */ }
   }
-  process.exit(0);
+  process.exit(process.exitCode || 0);
 };
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

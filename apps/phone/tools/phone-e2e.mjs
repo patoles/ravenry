@@ -123,6 +123,7 @@
 // every adb command (`-s emulator-<port>`), checks ro.kernel.qemu=1, and
 // stops it at the end (with the board and its daemons). Never a phone.
 import { guardSpawns } from '../../../tools/test-env.mjs';
+import { assertScratchDir, isInside, repoMarks, repoChanges, strayWorktrees } from '../../../tools/confine.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -139,7 +140,11 @@ const REPO = path.resolve(APP_DIR, '..', '..');
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const OUT = path.resolve(args[0] && !args[0].startsWith('--') ? args[0] : path.join(APP_DIR, '.tmp', 'phone-e2e'));
-const WORK = path.resolve(opt('--work', path.join(APP_DIR, '.tmp', 'phone-e2e-work')));
+// The board's own folder (its HOME, projects, panes and data): a test's, and
+// nothing of the run outside it (tools/confine.mjs, checked at the end).
+const WORK = assertScratchDir(path.resolve(opt('--work', path.join(APP_DIR, '.tmp', 'phone-e2e-work'))), 'the board\'s folder (--work)');
+// This repository's worktrees, ravenry/* branches and the folders beside it, before the run.
+const MARKS = repoMarks();
 const PORT = Number(opt('--port', 5584));
 const SERIAL = `emulator-${PORT}`;
 const AVD = opt('--avd', 'ravenry-pixel');
@@ -185,6 +190,7 @@ const adbRaw = (...a) => execFileSync(ADB, ['-s', SERIAL, ...a], { encoding: 'ut
 const adb = (...a) => adbRaw(...a);
 const adbBin = (...a) => execFileSync(ADB, ['-s', SERIAL, ...a], { timeout: 60000, maxBuffer: 64 << 20 });
 let info = null;
+let panesNow = null;
 try {
   // ------------------------------------------------------------ the board
   demo = spawn(process.execPath, [path.join(HERE, 'demo.mjs'), '--phone', '--e2e', '--dir', WORK, ...(HUB_DIR ? ['--hub', path.resolve(HUB_DIR)] : [])], { env: { ...process.env, RAVENRYD: BIN }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -196,6 +202,7 @@ try {
   const HUB = info.url;
   const dEnv = { HOME: WORK, PATH: '/usr/bin:/bin', RAVENRY_RUNTIME_DIR: info.runtime, RAVENRY_STATE_DIR: path.join(WORK, 'state') };
   const panes = () => { const j = JSON.parse(execFileSync(BIN, ['ls', '--json'], { env: dEnv, encoding: 'utf8' })); return Array.isArray(j) ? j : j.panes || []; };
+  panesNow = panes;
   const sizeOf = (id) => { const p = panes().find((x) => x.id === id); return p ? `${p.cols}x${p.rows}` : null; };
   const capture = (id) => execFileSync(BIN, ['capture', id, '--history', '200'], { env: dEnv, encoding: 'utf8' });
   const WIDE = info.wide.pane;
@@ -1454,11 +1461,18 @@ try {
   typeText(first);
   if (keyboardUp()) adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
   await sleep(500);
+  // This step starts the session in the project's own folder, never its own
+  // copy: where the form offers a copy (another session works there and the
+  // folder is a repository's), its Work in the folder instead is tapped.
+  const copyLink = () => page('(() => { const l = document.querySelector("#ps-why [data-ps-infolder]"); return l ? l.textContent.trim() : ""; })()');
+  const offered = await copyLink();
+  if (offered === 'Work in the folder instead') await tapUntil('#ps-why [data-ps-infolder]', async () => ((await copyLink()) !== offered ? 1 : null), 6000);
+  const inFolder = await copyLink();
   shot('newsession-on-dark.png');
   await tapPage('#ps-go');
   const fresh = await until(() => panes().find((p) => !panesBefore.includes(p.id)) || null, 20000, 500);
   const freshScreen = fresh ? await until(() => { const c = capture(fresh.id); return c.includes('claude stand-in') ? c : null; }, 15000, 500) : null;
-  check(fresh && fresh.cwd === info.wide.folder && freshScreen && freshScreen.includes(`claude stand-in: ${first}`), 'New session starts a real pane in the project\'s folder, running claude with the words', fresh ? `${fresh.id} in ${fresh.cwd}` : 'no new pane');
+  check(fresh && fresh.cwd === info.wide.folder && isInside(WORK, fresh.cwd) && inFolder !== 'Work in the folder instead' && freshScreen && freshScreen.includes(`claude stand-in: ${first}`), 'New session starts a real pane in the project\'s folder (inside the board\'s own), running claude with the words', fresh ? `${fresh.id} in ${fresh.cwd}${offered ? `; the form offered its own copy, then: ${inFolder}` : '; no copy offered'}` : 'no new pane');
   const itsLive = await until(() => page('(() => { const l = document.querySelector("#dk-ls"); return l && !l.hidden && /^#\\/desk\\/live\\/portfolio/.test(location.hash) ? 1 : null; })()'), 15000, 500);
   check(!!itsLive, 'and its Live screen opens over the project\'s page', await page('location.hash'));
   shot('newsession-started-dark.png');
@@ -1693,12 +1707,21 @@ try {
   try { fs.writeFileSync(path.join(OUT, 'error-logcat.txt'), adb('logcat', '-d', '-v', 'time')); } catch { /* gone */ }
   results.push({ ok: false, what: String(e.message || e) });
 } finally {
-  const fails = results.filter((x) => !x.ok).length;
-  console.log(`${results.length - fails} pass, ${fails} fail in ${Math.round((Date.now() - t0) / 1000)} s`);
+  // Nothing of the run outside the board's folder: every pane's folder in it,
+  // and this repository's worktrees, ravenry/* branches and the folders beside
+  // it as they were (2026-12-07: a New session made a worktree of this source
+  // tree beside the checkout). Said loudly, and a FAIL.
+  let outside = [];
+  if (panesNow) { try { outside = panesNow().filter((p) => !isInside(WORK, p.cwd)).map((p) => `the pane ${p.id}'s folder ${p.cwd}`); } catch { /* the daemon gone */ } }
   if (!args.includes('--keep')) {
     try { adb('shell', 'am', 'broadcast', '-a', 'com.android.systemui.demo', '-e', 'command', 'exit'); } catch { /* gone */ }
     if (emu) { try { adb('emu', 'kill'); } catch { /* gone */ } await sleep(3000); try { emu.kill('SIGTERM'); } catch { /* gone */ } }
     if (demo) { demo.kill('SIGTERM'); await sleep(2500); }
   }
+  const leaks = [...outside, ...repoChanges(MARKS), ...strayWorktrees(path.join(WORK, 'hub', 'home', '.ravenry'), WORK)];
+  for (const l of leaks) console.error(`LEAK ${l}`);
+  check(!leaks.length, 'nothing of the run outside the board\'s own folder: every pane\'s folder in it, this repository\'s worktrees, ravenry/* branches and the folders beside it unchanged', leaks.length ? leaks.join('; ') : `${MARKS.worktrees.length} worktrees, ${MARKS.branches.length} ravenry/* branches, as before`);
+  const fails = results.filter((x) => !x.ok).length;
+  console.log(`${results.length - fails} pass, ${fails} fail in ${Math.round((Date.now() - t0) / 1000)} s`);
   process.exitCode = fails ? 1 : 0;
 }

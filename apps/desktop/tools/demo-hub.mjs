@@ -28,7 +28,17 @@
 // and that folder there, and its session reports that folder, as a project
 // lives in one place and a session joins only a project of its own machine
 // (docs/REMOTE.md).
+//
+// Everything of the board stays inside `dir` (tools/confine.mjs): it refuses
+// to start on a folder that is not a test's, or with a project of this
+// computer outside its HOME (a placed one outside `within`, the caller's
+// whole folder, `dir` unless given); git run by the board never looks above
+// `within` for a repository (GIT_CEILING_DIRECTORIES), so a project with no
+// git of its own is never taken for a part of this source tree; and
+// hub.leaks() says what the run changed of this repository's worktrees and
+// branches, or a worktree its hub made outside `within`.
 import { guardSpawns, assistantStandIns } from '../../../tools/test-env.mjs';
+import { assertScratchDir, assertInside, gitCeiling, repoMarks, repoChanges, strayWorktrees } from '../../../tools/confine.mjs';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -121,7 +131,11 @@ const PROJECTS = [
     turn: ['Round the temperatures', 'Done: whole degrees everywhere, tests pass.', 60 * 73.5], machine: 'gpu-box' },
 ];
 
-export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, more = [], panes = [], runtime = null, env: moreEnv = {}, settings: moreSettings = {}, alerts = false, extra = [], prepare = null, cmuxIds = false, plan = false, ideas = false, placed = {} }) {
+export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, more = [], panes = [], runtime = null, env: moreEnv = {}, settings: moreSettings = {}, alerts = false, extra = [], prepare = null, cmuxIds = false, plan = false, ideas = false, placed = {}, within = dir }) {
+  dir = path.resolve(dir);
+  within = assertScratchDir(path.resolve(within), 'the demo board\'s folder');
+  assertInside(within, dir, 'the demo board\'s folder');
+  const marks = repoMarks();
   // Never another check's board: with ports picked at random in shared
   // ranges, a board that could not listen left its caller reading the other
   // board until that one stopped (inkcheck's hub_state, 2026-11-12).
@@ -145,7 +159,7 @@ export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, mor
   for (const p of empty ? [] : [...PROJECTS, ...more]) {
     k++;
     const there = panes.includes(p.id) ? placed[p.id] || null : null;
-    const folder = there ? there.folder : path.join(ROOT, p.id);
+    const folder = there ? assertInside(within, there.folder, `${p.id}'s folder on ${there.machine}`) : assertInside(HOME, path.join(ROOT, p.id), `${p.id}'s folder`);
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(folder, 'BRIEF.md'), p.brief);
     fs.writeFileSync(path.join(folder, 'README.md'), `# ${p.name}\n`);
@@ -183,7 +197,7 @@ export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, mor
     ps.push({ pid, ppid: 4000 + k * 7, rssKb: [612000, 445000, 845000, 690000, 298000][k - 1] || 350000, startedAt: ago(p.events[0][1] + 1), command: `claude --resume ${p.sid}`, cwd: folder, ...(cmuxIds ? { env: `TERM_PROGRAM=ghostty CMUX_WORKSPACE_ID=${ws} CMUX_SURFACE_ID=${sf}` } : {}) });
   }
   for (const x of extra) {
-    const folder = path.join(ROOT, x.id);
+    const folder = assertInside(HOME, path.join(ROOT, x.id), `${x.id}'s folder`);
     fs.mkdirSync(folder, { recursive: true });
     projects.push({ id: x.id, name: x.name || x.id, folder, brief: 'BRIEF.md', workspaces: [] });
     // An earlier conversation in its folder, with no events: the project page's Continue.
@@ -247,6 +261,8 @@ export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, mor
     MC_COPY_COMMAND: JSON.stringify(['/usr/bin/true']),
     ...(runtime ? { RAVENRY_RUNTIME_DIR: runtime } : {}),
     ...moreEnv,
+    // git never looks above the board's folder for a repository: a project with no git of its own has none.
+    GIT_CEILING_DIRECTORIES: gitCeiling(within, moreEnv),
   };
   // Every assistant a New session there can start is a stand-in, never the person's own.
   env.PATH = assistantStandIns(path.join(dir, 'assistants'), env.PATH, env);
@@ -287,5 +303,7 @@ export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, mor
       fs.writeFileSync(FAKE, JSON.stringify(s));
     },
     stop() { child.kill(); },
+    /** What the run changed outside the board: this repository's new worktrees, branches and folders beside it, and worktrees its hub made outside `within` ([] when none). */
+    leaks: () => [...repoChanges(marks), ...strayWorktrees(MC, within).map((w) => `a worktree outside ${within}: ${w}`)],
   };
 }
