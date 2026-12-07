@@ -52,6 +52,7 @@ const NOT_DRAWN = {
   outcomeDrafts: 'the words typed in a box: the box owns them; the Desk\'s own changes are keyed as draftGen',
   addDrafts: 'the words typed in a box: the box owns them; the Desk\'s own changes are keyed as draftGen',
   'DeskAttach.waiting': 'a send waiting for a picture to be saved, never drawn',
+  'DeskCallsScroll.kept': 'where a panel\'s calls were scrolled to, put back by the scroll itself once laid out, never a reason to build',
   'Notices.lines': 'Activity\'s page and the Updates count (Your calls\' head is keyed by the count), not a part',
   'Notices.nudges': 'placed under their element after the parts are drawn, taken out at the next draw',
   'Notices.flashes': 'placed under their element after the parts are drawn, taken out at the next draw',

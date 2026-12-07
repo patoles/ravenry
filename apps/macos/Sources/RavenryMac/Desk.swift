@@ -2354,7 +2354,12 @@ final class DeskView: Box {
         b.layer?.masksToBounds = true
         b.setAccessibilityElement(false)
         // A press on it is a look at it: seen at once.
-        let p = pressable(b, key: key) { [weak self] in self?.seenTouched(key); press() }
+        // In a session's chat panel, the same call drawn a second time: its row registered apart ("panel:<key>"), so the
+        // column's card keeps its own key. Under one key, the panel's copy took the column card's place in `rows`, and
+        // the seen watch read it as out of the column's sight: a folded call pressed opened with its chat beside it and
+        // folded again at the next tick (2026-12-07: "can't uncollapse the card (immediately collapses again)").
+        let p = pressable(b, key: drawingPanel ? "panel:\(key)" : key) { [weak self] in self?.seenTouched(key); press() }
+        (p as? DeskPress)?.key = key
         p.setAccessibilityLabel([h.project, h.title ?? ""].filter { !$0.isEmpty }.joined(separator: ": "))
         return p
     }
@@ -3405,6 +3410,7 @@ final class DeskView: Box {
         let close = RButton(t("desk.closeDetail"), .icon, small: true, icon: "close") { [weak self] in self?.select(work: nil) }
         buttons["detailClose"] = close
         var items: [NSView?] = []
+        var body: DeskCallsScroll?
         if let w = st.work(selected), let k = selectedProof, w.checks.contains(where: { $0["key"] as? String == k }) {
             return proofDetail(st, w, k, close: close)
         } else if let w = st.work(selected) {
@@ -3476,9 +3482,11 @@ final class DeskView: Box {
         } else if let id = selectedCall, let cp = calls.first(where: { $0["id"] as? String == id }) {
             // Its project the panel's headline, as on its card; the question under it.
             items.append(hstack([yields(label(projectName(st, cp["projectId"] as? String) ?? (cp["paneName"] as? String) ?? t("desk.noProject"), Fonts.pt(19, .bold), "tx")), spring(), close], spacing: 6))
-            // The call whole, answerable here: what it asks, its answers, its box (never only its question again).
-            items += callBody(st, cp)
-            items.append(DK.text(t("desk.callNoWork"), 13, "tx2"))
+            // The call whole, answerable here: what it asks, its answers, its box (never only its question again), in a
+            // scroll of its own when it is taller than the panel leaves it (a pick of four pictures under a long
+            // question), never squeezed (DeskCallsScroll).
+            body = DeskCallsScroll(callBody(st, cp).compactMap { $0 } + [DK.text(t("desk.callNoWork"), 13, "tx2")], spacing: 9, key: "call:\(id)")
+            items.append(body)
             items.append(DK.filler())
             if let pid = cp["projectId"] as? String, let sf = cp["surfaceId"] as? String {
                 let open = DK.button(t("desk.openSession"), .normal, big: false) { [weak self] in self?.host?.openSession("\(pid)/\(sf)") }
@@ -3487,6 +3495,7 @@ final class DeskView: Box {
             }
         } else { return nil }
         let b = DK.card(items, spacing: 9, fill: "sheet", ring: "tx3", radius: 16, pad: 18)
+        body?.cap(in: b, share: 0.85)
         b.layer?.masksToBounds = false
         b.layer?.shadowColor = NSColor.black.cgColor
         b.layer?.shadowOpacity = 0.45
@@ -3688,10 +3697,14 @@ final class DeskView: Box {
         // Its calls still waiting for the person, at the chat's foot under its last reply, as the Desk draws them and
         // answered there; once answered the chat has them as "You · on a card" (2026-11-30: "choice cards don't
         // appear inside chat, need to leave chat and find the card").
+        // In a scroll of their own, as tall as they are up to 60% of the panel, never squeezed into what the panel leaves
+        // (2026-12-07: a pick of three pictures and a long ask, cut at a fixed height, the words box over their answers).
         let waiting = chatCalls(st, x)
+        let calls: DeskCallsScroll? = waiting.isEmpty ? nil : DeskCallsScroll(waiting, spacing: 10, key: x.key)
         let b = DK.card([hstack(head, spacing: 6), DK.panelTitle(x.projectName, x.title, machine: x.machine, kind: x.machineKind, away: x.away), nowLine.isEmpty ? nil : hstack(nowLine, spacing: 7), working && x.away == nil ? bgList(x, place: "chat:") : nil, tabsRow(x, context: true), sep, c.view]
-                        + (waiting.isEmpty ? [] : [vstack(waiting, spacing: 10)]) + [sep2,
+                        + [calls] + [sep2,
                          steering ?? vstack([say, hstack(under, spacing: 8)], spacing: 10)], spacing: 10, fill: "sheet", ring: "tx3", radius: 16, pad: 18)
+        calls?.cap(in: b)
         b.layer?.masksToBounds = false
         b.layer?.shadowColor = NSColor.black.cgColor
         b.layer?.shadowOpacity = 0.45

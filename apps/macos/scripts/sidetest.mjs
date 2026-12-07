@@ -57,7 +57,7 @@ import { galleryPictures } from './gallery-fixture.mjs';
 import { testApp } from './testapp.mjs';
 import { pagesPrepare } from './pages-fixture.mjs';
 import { sessbHub, sessbDriver, sessbSecond, sessbThird } from './sessb-fixture.mjs';
-import { deskPrepare, deskStandIn, deskAgentResult, deskOneAgent, deskPrompts, deskReact, deskTyped, deskWorker, deskPickWords, deskRecommended, deskUsage, DESK_QUIET, DESK_SESSIONS, PERF_SESSIONS, perfPrepare, perfCalls, perfTick } from './desk-fixture.mjs';
+import { deskPrepare, deskStandIn, deskAgentResult, deskOneAgent, deskPrompts, deskReact, deskTyped, deskWorker, deskPickWords, chatCards, deskRecommended, deskUsage, DESK_QUIET, DESK_SESSIONS, PERF_SESSIONS, perfPrepare, perfCalls, perfTick } from './desk-fixture.mjs';
 import { writeHub, writeEnv, writeArrive, trafficProxy } from './write-fixture.mjs';
 import { deskProofs, deskProofAgain } from './proofs-fixture.mjs';
 import { checkerStandIn, checkerRepo } from './checker-fixture.mjs';
@@ -832,6 +832,10 @@ async function doRequests() {
   if (req.do === 'rec-start' && DESK_REC) ans.pid = DESK_REC.start(req.kind);
   if (req.do === 'rec-out' && DESK_REC) { for (let i = 0; i < 200 && !DESK_REC.result(req.kind); i++) await sleep(100); Object.assign(ans, DESK_REC.result(req.kind) || { out: null, code: null }); }
   if (req.do === 'pick-words' && DESK_PW) ans.pid = DESK_PW.start();
+  // --screen desk, a session's pick and long ask in its chat (SelfTestDeskChatCalls.swift deskChatCardsFit): asked from
+  // garden-planner's pane, each waiting until answered.
+  if (req.do === 'chat-cards' && DESK_CC) ans.pids = DESK_CC.start();
+  if (req.do === 'chat-cards-stop' && DESK_CC) DESK_CC.stop();
   if (req.do === 'pick-words-out' && DESK_PW) { for (let i = 0; i < 200 && !DESK_PW.result(); i++) await sleep(100); Object.assign(ans, DESK_PW.result() || { out: null, code: null }); }
   // --screen desk, a piece of work in its own worktree (SelfTestDeskWorktree.swift, worktree-fixture.mjs, docs/CHECKER.md
   // step 6): made through Talk's Start it in bike-shop, a repository of its own; changes in the main folder in its
@@ -899,6 +903,7 @@ if (DAEMONS) {
 }
 // --screen desk: garden-planner's Claude stand-in in its pane, at its prompt.
 const DESK_R = DESK ? await deskStandIn({ hub, sock, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), env, tmp, hookLine, sleep }) : null;
+const DESK_CC = DESK_R ? chatCards({ tmp, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), sock, env, pane: DESK_R.pane, cwd: path.join(hub.root, 'garden-planner') }) : null;
 // --screen desk: the proofs (proofs-fixture.mjs, docs/CHECKER.md): checker panes named by the person write their records
 // with `ravenry proof`; a pane that checks nothing is refused, and so is a pane that tries the person's Proven by me.
 // --screen desk: notes-app in git, for its checker (SelfTestDeskChecker.swift); before its proofs, which name its commit.
@@ -1199,6 +1204,7 @@ while (!exited && Date.now() - t0 < (SCREEN === 'controls' ? 1200000 : PAGES || 
 }
 for (const s of sleeps) { try { s.kill(); } catch { /* gone */ } }
 DESK_PW?.stop();
+DESK_CC?.stop();
 PERF_CALLS?.stop();
 if (!exited) app.kill();
 // --screen daemons: the app again on both daemons (a launch after the

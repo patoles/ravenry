@@ -650,3 +650,31 @@ export function deskPickWords({ tmp, rd, sock, env }) {
     stop() { if (cli && code == null) { try { cli.kill(); } catch { /* gone */ } } },
   };
 }
+
+/**
+ * A session's two cards in its chat, as a Claude Code session asks them from its pane (2026-12-07, his screenshots:
+ * a pick of three pictures cut at a fixed height, its words box drawn over its second picture, and an ask whose long
+ * question left its two options as empty pills under the box): `ravenry pick` and `ravenry ask` run with the pane's
+ * RAVENRY_PANE, so the hub keys both to its session. Each waits for the person until answered or stopped.
+ */
+export const CHAT_CARDS_PICK = 'Which checker layout reads best?';
+export const CHAT_CARDS_ASK = "Phone Live screen: OK to drop the old card's extras? Following the read-only Live screen of your trace picture B, the phone's Live screen no longer has: its own message box in full screen (words go in the session's chat), the Slow / Not updating chip, the adjustable default height, copying a code block from it, and tapping a Claude menu's rows (a menu is a call on the Desk). The browser board keeps them all.";
+export const CHAT_CARDS_OPTIONS = ['OK, drop them', 'Keep them on the phone'];
+export function chatCards({ tmp, rd, sock, env, pane, cwd }) {
+  const dir = path.join(tmp, 'chat-cards');
+  fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
+  try { fs.symlinkSync(rd, path.join(dir, 'bin', 'ravenry')); } catch { /* there */ }
+  const kids = [];
+  const run = (argv) => { const k = spawn(path.join(dir, 'bin', 'ravenry'), [...argv, '--socket', sock], { cwd, env: { ...env, RAVENRY_PANE: pane }, stdio: 'ignore' }); kids.push(k); return k.pid; };
+  return {
+    start() {
+      const pics = [['A', [34, 36, 44]], ['B', [26, 30, 40]], ['C', [40, 34, 30]]].map(([l, c]) => {
+        const f = path.join(dir, `layout-${l}.png`);
+        fs.writeFileSync(f, png(400, 240, (x, y) => (y < 40 ? [60, 60, 66] : x < 90 ? [20, 20, 24] : c)));
+        return ['--variant', `${l}=${f}`];
+      }).flat();
+      return [run(['pick', CHAT_CARDS_PICK, ...pics]), run(['ask', CHAT_CARDS_ASK, ...CHAT_CARDS_OPTIONS.flatMap((o) => ['--option', o])])];
+    },
+    stop() { for (const k of kids) if (k.exitCode == null) { try { k.kill(); } catch { /* gone */ } } },
+  };
+}

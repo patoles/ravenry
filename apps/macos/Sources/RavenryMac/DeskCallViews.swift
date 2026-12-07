@@ -721,3 +721,66 @@ final class DeskRecTile: NSView {
     override func hitTest(_ p: NSPoint) -> NSView? { nil }
     override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
 }
+
+// MARK: a session's calls under its chat
+
+/// A session's calls still waiting, under its chat in its panel (DeskView.chatCalls), and a call alone in the panel: as
+/// tall as its cards while the panel has the room, at most `share` of the panel's height (`cap`, set by the panel), the
+/// rest scrolling inside it.
+/// Laid out in a plain vertical stack between the chat and the box, two tall cards (a pick of three pictures and an
+/// ask with a long question) were squeezed to what the panel left them: each card cut at its height, its pictures and
+/// options drawn under its words box (2026-12-07, his screenshots: "style is all broken").
+/// Where it was scrolled to is kept by the session's key while its panel is built again.
+final class DeskCallsScroll: NSScrollView {
+    let stack: NSStackView
+    let key: String
+    /// The share of its panel's height it takes at most.
+    static let share: CGFloat = 0.6
+    private static var kept: [String: CGFloat] = [:]
+    private var restored = false
+    init(_ views: [NSView], spacing: CGFloat, key: String) {
+        stack = vstack(views, spacing: spacing)
+        self.key = key
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        drawsBackground = false
+        hasVerticalScroller = true
+        autohidesScrollers = true
+        scrollerStyle = .overlay
+        horizontalScrollElasticity = .none
+        let doc = Flipped()
+        doc.translatesAutoresizingMaskIntoConstraints = false
+        doc.addSubview(stack)
+        documentView = doc
+        // As tall as its cards, never taller; shorter only where its panel's share stops it (`cap`).
+        let want = heightAnchor.constraint(equalTo: doc.heightAnchor)
+        want.priority = .init(740)
+        NSLayoutConstraint.activate([
+            doc.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            doc.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            doc.topAnchor.constraint(equalTo: contentView.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: doc.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
+            heightAnchor.constraint(lessThanOrEqualTo: doc.heightAnchor), want,
+        ])
+        setContentHuggingPriority(.init(740), for: .vertical)
+        contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(moved), name: NSView.boundsDidChangeNotification, object: contentView)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    deinit { NotificationCenter.default.removeObserver(self) }
+    /// At most `share` of `panel`'s height (a call alone in the panel takes most of it).
+    func cap(in panel: NSView, share: CGFloat = DeskCallsScroll.share) {
+        heightAnchor.constraint(lessThanOrEqualTo: panel.heightAnchor, multiplier: share).isActive = true
+    }
+    @objc private func moved() { if restored { DeskCallsScroll.kept[key] = contentView.bounds.origin.y } }
+    override func layout() {
+        super.layout()
+        guard !restored, let doc = documentView, doc.frame.height > 0, contentView.bounds.height > 0 else { return }
+        restored = true
+        let y = min(DeskCallsScroll.kept[key] ?? 0, max(0, doc.frame.height - contentView.bounds.height))
+        if y > 0 { contentView.scroll(to: NSPoint(x: 0, y: y)); reflectScrolledClipView(contentView) }
+    }
+}

@@ -52,14 +52,15 @@ const seenRule = (t) => t.find(/^Seen, still waiting · \d+$/)[0] || null;
  * test's daemon), its record once the hub has it. Each flow asks its own, so none leans on a call an earlier flow
  * saw, folded or answered; the call goes when its flow ends (flowcheck.mjs kills what the flow started).
  */
-async function asked(ctx, argv, q, project, heard = null) {
+async function asked(ctx, argv, q, project, heard = null, env = null) {
   const B = ctx.B;
   const bin = path.join(ctx.T, 'flow-asks');
   fs.mkdirSync(bin, { recursive: true });
   try { fs.symlinkSync(B.RD, path.join(bin, 'ravenry')); } catch { /* there */ }
   const cwd = path.join(B.hub.root, project);
   // `heard`: what the asker printed (its out, its exit code once it ends), as the agent that asked reads it.
-  const k = spawn(path.join(bin, 'ravenry'), [...argv, '--socket', B.sock], { cwd: fs.existsSync(cwd) ? cwd : B.hub.root, env: B.env, stdio: heard ? ['ignore', 'pipe', 'ignore'] : 'ignore' });
+  // `env`: more of its environment (RAVENRY_PANE: asked from a session's pane, so the hub keys it to that session).
+  const k = spawn(path.join(bin, 'ravenry'), [...argv, '--socket', B.sock], { cwd: fs.existsSync(cwd) ? cwd : B.hub.root, env: { ...B.env, ...(env || {}) }, stdio: heard ? ['ignore', 'pipe', 'ignore'] : 'ignore' });
   if (heard) { heard.out = ''; k.stdout.on('data', (x) => { heard.out += x; }); k.on('exit', (code) => { heard.code = code; }); }
   ctx.kids.push(k);
   setTimeout(() => { try { k.kill('SIGKILL'); } catch { /* gone */ } }, 600000).unref();
@@ -73,12 +74,12 @@ async function asked(ctx, argv, q, project, heard = null) {
 }
 const arrive = (ctx, project, q, options, more = [], heard = null) => asked(ctx, ['ask', q, ...options.flatMap((o) => ['--option', o]), ...more], q, project, heard);
 /** A pick of three pictures (each a plain colour, its label's name), `more` its other switches (--recommended...). */
-async function pickArrives(ctx, project, q, labels, more = []) {
+async function pickArrives(ctx, project, q, labels, more = [], env = null) {
   const dir = path.join(ctx.T, 'flow-picks');
   fs.mkdirSync(dir, { recursive: true });
   const cols = [[34, 36, 44], [26, 30, 40], [40, 34, 30]];
   const vs = labels.map((l, i) => { const f = path.join(dir, `${l}-${i}.png`); fs.writeFileSync(f, png(400, 240, (x, y) => (y < 40 ? [60, 60, 66] : cols[i % 3]))); return ['--variant', `${l}=${f}`]; }).flat();
-  return asked(ctx, ['pick', q, ...vs, ...more], q, project);
+  return asked(ctx, ['pick', q, ...vs, ...more], q, project, null, env);
 }
 /**
  * A session hands back: reel-maker's Claude Code gets a line in its prompt and answers with a turn of its own
@@ -2293,3 +2294,121 @@ flow('ask-long-answer', '2026-12-06 ("Should the 4,000-character limit on notes 
     c.ok('too_long_not_sent', (st.checkpoints || []).some((x) => x.title === q2 && x.state === 'open'), 'the call is no longer open');
     await c.key('a', ['cmd']); await c.key('Backspace');
   }, { limit: 300000 });
+
+flow('cards-in-chat-panel', '2026-12-07 ("style is all broken, and can\'t uncollapse the card (immediately collapses again)"; his screenshots: a pick cut at a fixed height, its words box over picture B, C out of reach, an ask\'s options empty pills under the box)',
+  'a session asks a pick of three pictures and an ask with a long question and two options from its pane: folded, then pressed, the pick opens with its chat beside it and is still open 2 s later; in that chat\'s panel (560 points) each card lays out whole: every picture and option inside its card, its words box under them, never over one, each whole in sight once scrolled to with the wheel and a press at its middle landing on it, the question at the size the column draws it; picture C and the second option pressed there answer both',
+  async (c) => {
+    const pane = need(c.B.standIn && c.B.standIn.pane, 'no session pane on the board (garden-planner\'s stand-in)');
+    const env = { RAVENRY_PANE: pane };
+    const pq = 'Flow: which checker layout reads best?';
+    const aq = "Flow: OK to drop the phone Live screen's extras? Following the read-only Live screen of your trace picture B, the phone's Live screen no longer has: its own message box in full screen (words go in the session's chat), the Slow / Not updating chip, the adjustable default height, copying a code block from it, and tapping a Claude menu's rows (a menu is a call on the Desk). The browser board keeps them all.";
+    const k = await pickArrives(c, 'garden-planner', pq, ['A', 'B', 'C'], [], env);
+    const ka = await asked(c, ['ask', aq, '--option', 'OK, drop them', '--option', 'Keep them on the phone'], aq, 'garden-planner', null, env);
+    c.ok('asked_from_its_session', !!k.surfaceId && k.surfaceId === ka.surfaceId && k.surfaceId === `ravenry:${pane}`, { pick: k.surfaceId, ask: ka.surfaceId, pane });
+    await c.home();
+    await callDrawn(c, pq);
+    await callDrawn(c, aq);
+
+    // Read in the column alone (the chat's panel beside it draws the same call, full, with no fold of its own).
+    const colFolded = (tt, q) => {
+      const edge = (panelOf(tt) || { x: 1440 }).x;
+      const rule = tt.nodes.find((n) => /^Seen, still waiting · \d+$/.test(n.t || '') && n.h > 0 && n.x < edge);
+      const qs = tt.nodes.filter((n) => n.t === q && n.h > 0 && n.x >= 270 && n.x + n.w <= edge);
+      return qs.length > 0 && !!rule && qs.every((n) => n.y > rule.y);
+    };
+    // Seen, left (scrolled away until it folds, the card being tall): folded under the rule. Pressed: open again with
+    // its chat beside, and it stays open.
+    await lookAt(c, pq, k.id);
+    let left = false;
+    for (let i = 0; i < 15 && !left; i++) { await c.scroll(560, 500, 8); await c.pump(500); left = colFolded(await c.tree(true), pq); }
+    c.ok('folded_when_left', left, 'never folded under the seen rule');
+    let t = need(await bringIntoSight(c, pq), 'the folded pick is not drawn');
+    const n0 = await c.count('^Collapse it$');
+    const o = await c.press(t.one(pq), { re: '^Collapse it$', anywhere: true, count: n0 + 1 }, { timeout: 4000 });
+    c.ok('opened_again', o.ok, ms(o));
+    await c.pump(2200);
+    const t2 = await c.tree(true);
+    const chatBeside = t2.nodes.some((n) => n.s && /: its chat$/.test(n.l || ''));
+    // Open again in its place among the seen ones (under the rule), full: its band's "Collapse it" and its pictures.
+    const fold2 = foldOf(t2, pq);
+    const edge2 = (panelOf(t2) || { x: 1440 }).x;
+    const pics = t2.nodes.filter((n) => n.c === 'DeskPickTile' && n.h > 0 && n.x + n.w <= edge2 && fold2 && n.y > fold2.y && n.y < fold2.y + 700).length;
+    c.ok('still_open_after_2s', !!fold2 && pics === 3, { collapseIt: !!fold2, pictures: pics, chatBeside, log: o.ok ? null : o });
+
+    // Its chat's panel (the press opened it; else its card's press does).
+    if (!chatBeside) {
+      const tt = need(await bringIntoSight(c, pq), 'the pick is not drawn');
+      await c.press(tt.one(pq), { re: ': its chat$' }, { timeout: 4000 });
+      await c.pump(1000);
+    }
+    t = await c.tree(true);
+    const p = need(panelOf(t), 'no panel beside the column');
+    const inP = (n) => n.x >= p.x - 1 && n.x + n.w <= p.x + p.w + 1;
+    // Each card by what it holds (a squeezed card drew its question at no height): the pick's by its pictures, the
+    // ask's by its question.
+    const qOf = (tt, q) => tt.nodes.find((n) => n.t === q && inP(n));
+    const cardIn = (tt, q) => {
+      const inner = q === pq ? tt.nodes.find((n) => n.c === 'DeskPickTile' && inP(n)) : qOf(tt, q);
+      return inner ? tt.ancestors(inner).find((a) => a.c === 'DeskPress' && a.h > 100 && inP(a)) || null : null;
+    };
+    const within = (a, b) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.w <= b.x + b.w + 1 && a.y + a.h <= b.y + b.h + 1;
+    const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const parts = (tt, q, cls) => { const cd = cardIn(tt, q); if (!cd) return null; const own = tt.nodes.filter((n) => n.h > 0 && tt.ancestors(n).includes(cd)); return { card: cd, choices: own.filter((n) => n.c === cls), box: own.find((n) => n.c === 'DeskSayBox') || null }; };
+    const whole = (x, n) => {
+      if (!x || !x.box || x.choices.length !== n) return { ok: false, why: x ? { choices: x.choices.length, box: !!x.box } : 'no card in the panel' };
+      const inside = x.choices.every((v) => within(v, x.card)) && within(x.box, x.card);
+      const under = x.box.y >= Math.max(...x.choices.map((v) => v.y + v.h)) - 0.5;
+      const clear = x.choices.every((v) => !meets(v, x.box));
+      return { ok: inside && under && clear, why: { inside, under, clear, card: [x.card.y, x.card.h], box: [x.box.y, x.box.h], choices: x.choices.map((v) => [v.y, v.h]) } };
+    };
+    const pw = whole(parts(t, pq, 'DeskPickTile'), 3);
+    const aw = whole(parts(t, aq, 'DeskKeyRow'), 2);
+    c.ok('panel_width_as_his', p.w >= 540 && p.w <= 600, p.w);
+    c.ok('pick_whole_box_under_its_pictures', pw.ok, pw.why);
+    c.ok('ask_whole_box_under_its_options', aw.ok, aw.why);
+    // The long question wrapped at a call card's question size (18, as the column's cards draw it; its folded row's
+    // one line is 16.5), never larger.
+    const fontOf = (n) => (n && n.font ? Number(n.font.split(' ').pop()) : null);
+    const colQ = t.nodes.find((n) => n.t === aq && n.h > 0 && n.x > 270 && n.x + n.w < p.x && t.ancestors(n).some((a) => a.c === 'DeskPress' && a.h > 150));
+    const panQ = qOf(t, aq);
+    c.ok('question_at_card_size', fontOf(panQ) === 18 && (!colQ || fontOf(colQ) === 18) && !!panQ && panQ.h > 40, { panel: panQ && [panQ.font, panQ.h], column: colQ && colQ.font });
+    await c.shot('cards-in-chat-panel');
+
+    // Each choice in sight whole once scrolled to (the wheel over the cards), a press at its middle landing on it.
+    // Brought whole into sight with the wheel over the cards (their own scroll when they have one, else the card).
+    const bring = async (pick) => {
+      let n = null;
+      for (let j = 0; j < 24; j++) {
+        const tt = await c.tree(true);
+        n = pick(tt);
+        if (!n || (n.s && n.vh >= n.h - 1)) return n;
+        const sc = tt.nodes.find((x) => x.c === 'DeskCallsScroll' && x.vh > 0 && inP(x));
+        const cd = tt.ancestors(n).find((a) => a.c === 'DeskPress' && a.h > 100 && inP(a));
+        const area = sc || (cd && cd.vh > 0 ? cd : p);
+        const at = { x: area.vx + area.vw / 2, y: area.vy + area.vh / 2 };
+        // Toward it, a line at a time once part of it shows (two lines could carry it past the other edge).
+        await c.scroll(at.x, at.y, n.vh > 0 ? (n.vy > at.y ? 1 : -1) : (n.y + n.h / 2 > at.y ? 3 : -3));
+        await c.pump(200);
+      }
+      return n;
+    };
+    const choice = (w, i) => (tt) => { const x = parts(tt, w === 'pick' ? pq : aq, w === 'pick' ? 'DeskPickTile' : 'DeskKeyRow'); return x && x.choices[i]; };
+    const unreachable = [];
+    for (const [w, i] of [['pick', 0], ['pick', 1], ['pick', 2], ['ask', 0], ['ask', 1]]) {
+      const n = await bring(choice(w, i));
+      if (!n || !(n.s && n.vh >= n.h - 1)) unreachable.push({ choice: `${w} ${i}`, shown: n ? [n.vh, n.h] : 'gone' });
+    }
+    c.ok('every_choice_in_sight', unreachable.length === 0, unreachable);
+    // Picture C pressed (its row), then the ask's second option: both answered at the hub.
+    const cTile = await bring(choice('pick', 2));
+    const tc = await c.tree(true);
+    const cRow = cTile && tc.nodes.find((n) => n.c === 'DeskKeyRow' && n.s && n.x >= cTile.x - 1 && n.y >= cTile.y - 1 && n.y + n.h <= cTile.y + cTile.h + 1);
+    if (cRow) { await c.press(cRow); await c.pump(800); }
+    const a2 = await bring(choice('ask', 1));
+    if (a2 && a2.s) await c.press(a2);
+    const done = async (q) => { for (let i = 0; i < 40; i++) { const all = await (await fetch(`${c.B.hub.url}/api/checkpoints?all=1`)).json(); const x = (all.checkpoints || []).find((y) => y.title === q); if (x && x.state !== 'open') return x; await c.pump(150); } return null; };
+    const dp = await done(pq), da = await done(aq);
+    c.ok('picture_c_pressed_answers_the_pick', !!dp && !!dp.answer && dp.answer.pick && dp.answer.pick.label === 'C', dp ? { state: dp.state, answer: dp.answer } : 'still open');
+    c.ok('second_option_pressed_answers_the_ask', !!da && !!da.answer && (da.answer.choice === 1 || da.answer.option === 'Keep them on the phone'), da ? { state: da.state, answer: da.answer } : 'still open');
+    await c.shot('cards-in-chat-panel-answered');
+  }, { limit: 180000 });

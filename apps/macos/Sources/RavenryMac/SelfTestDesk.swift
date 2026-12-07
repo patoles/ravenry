@@ -378,6 +378,8 @@ extension SelfTestBoard {
         deskChat(d, hub, chord)
         // A call still waiting, inside its session's chat and answered there (SelfTestDeskChatCalls.swift).
         deskChatCall(d, hub)
+        // A pick of three pictures and a long ask in its chat, laid out whole; a folded one opened stays open.
+        deskChatCardsFit(d, hub)
         settle(0.4)
         deskShot("desk-6-sessions.png")
         // The whole length, as desk3-A-full-length.

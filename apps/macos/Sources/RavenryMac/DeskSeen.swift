@@ -324,7 +324,7 @@ extension DeskView {
             let vis = column.contentView.documentVisibleRect
             var best: (String, CGFloat, CGFloat)?
             for (k, _) in callOrder where !left.contains(k) {
-                guard let v = rows[k] ?? rows["folded:\(k)"], v.window != nil else { continue }
+                guard let v = rows[k] ?? rows["folded:\(k)"], v.window != nil, v.isDescendant(of: doc) else { continue }
                 let f = v.convert(v.bounds, to: doc)
                 guard f.maxY > vis.minY + 1, f.minY < vis.maxY else { continue }
                 if best == nil || f.minY < best!.2 { best = (k, f.minY - vis.minY, f.minY) }
@@ -384,7 +384,8 @@ extension DeskView {
         let typing = (window?.firstResponder as? NSView)
         var left: Set<String> = []
         for (mac, s) in seenCalls {
-            guard let v = rows[mac], v.window != nil else { seenDwell[mac] = nil; continue }
+            // Its card in the column (never another view of the same call, such as its session's chat panel's).
+            guard let v = rows[mac], v.window != nil, v.isDescendant(of: doc) else { seenDwell[mac] = nil; continue }
             let f = v.convert(v.bounds, to: doc)
             let inter = f.intersection(vis)
             let shown = inter.isNull ? 0 : inter.height
