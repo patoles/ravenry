@@ -33,6 +33,14 @@ extension SelfTestBoard {
         // A folder inside notes-app, from Choose another folder.
         let web = (notes as NSString).appendingPathComponent("web")
         try? FileManager.default.createDirectory(atPath: web, withIntermediateDirectories: true)
+        // Committed in notes-app's repository, as a real package folder is: only a folder the repository's code
+        // holds gets its own copy (worktrees.probe, hub/docs/SESSIONS.md), so the busy line and own copy apply.
+        try? "<p>web</p>\n".write(toFile: (web as NSString).appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
+        for args in [["add", "web"], ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "commit", "-q", "-m", "web"]] {
+            let g = Process(); g.executableURL = URL(fileURLWithPath: "/usr/bin/git"); g.arguments = ["-C", notes] + args
+            g.standardOutput = FileHandle.nullDevice; g.standardError = FileHandle.nullDevice
+            try? g.run(); g.waitUntilExit()
+        }
         let enc = { (p: String) in p.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? p }
         if let a1 = live("/api/setup/start?folder=\(enc(web))") { hub.testAnswers["/api/setup/start?folder=\(enc(web))"] = a1 }
         let started: (Int, [String: Any]) = (200, ["ok": true, "projectId": "notes-app", "surfaceId": hub.state?.project("notes-app")?.sessions.first?.surfaceId ?? "", "pane": ["id": "pnotapan"]])
