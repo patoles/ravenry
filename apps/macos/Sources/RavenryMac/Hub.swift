@@ -1014,15 +1014,19 @@ final class HubClient: NSObject, URLSessionDataDelegate {
             }
             guard event == "state", !lines.isEmpty,
                   let j = (try? JSONSerialization.jsonObject(with: Data(lines.joined(separator: "\n").utf8))) as? [String: Any] else { continue }
-            var full = older.fill(j)
-            if let fx = testCheckpoints { full["checkpoints"] = fx }
-            if let f = testPatch { full = f(full) }
+            let filled = older.fill(j)
             // The hub's state before its first read of the board: generatedAt null, error "starting".
             let starting = (j["generatedAt"] == nil || j["generatedAt"] is NSNull) && (j["starting"] as? Bool == true || j["error"] as? String == "starting")
-            // Past its first state the hub serves without a folder macOS has not answered for
-            // (hub/server/access.mjs): the state's access.waiting names it, as the 503 did.
-            let aw = starting ? nil : ((full["access"] as? [String: Any])?["waiting"] as? [String: Any])
             DispatchQueue.main.async {
+                // The self-test's changes as they stand when the state lands, on the main thread where the test makes
+                // them: taken when it was read, a state read just before the test's next change undid that change
+                // (sidetest --screen cards, pick_tiles_rebuilt_per_state: "4: same card", 2026-12-07).
+                var full = filled
+                if let fx = self.testCheckpoints { full["checkpoints"] = fx }
+                if let f = self.testPatch { full = f(full) }
+                // Past its first state the hub serves without a folder macOS has not answered for
+                // (hub/server/access.mjs): the state's access.waiting names it, as the 503 did.
+                let aw = starting ? nil : ((full["access"] as? [String: Any])?["waiting"] as? [String: Any])
                 self.starting = starting
                 if !starting {
                     self.waitingFor = aw?["folder"] as? String
