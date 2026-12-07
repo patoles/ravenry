@@ -7658,19 +7658,22 @@ async function handleRequest(req, res) {
       const v = firstlaunch.startView({ home: HOME, known, want: url.searchParams.get('folder') });
       // A folder as New session lists it: whether a session already works
       // there, the models remembered for it, and its project (the phone's
-      // New session sends it, for a worktree session).
-      const withProject = (f) => {
-        const b = sidebar.busyIn(snapshot.projects, f.path); if (b) f.busy = b;
+      // New session sends it, for a worktree session). Busy only where a
+      // copy can be made (worktrees.probe: git, a commit, a branch), as new
+      // work does: a folder with no git keeps today's way, the session in the
+      // folder, never "its own copy" then "is not in a git repository".
+      const withProject = async (f) => {
+        const b = sidebar.busyIn(snapshot.projects, f.path); if (b && (await worktrees.probe(f.path)).ok) f.busy = b;
         // The model each assistant last started with here (New session's Model, remembered per project).
         const rp = (reg && reg.projects || []).find((x) => x.folder === f.path && !x.hidden && !x.machine);
         if (rp) { f.models = Object.fromEntries(asst.KINDS.map((k) => [k, models.projectModel(rp, k)])); f.projectId = rp.id; }
         return f;
       };
-      for (const f of v.folders) withProject(f);
+      await Promise.all(v.folders.map(withProject));
       // The phone's New session (SESS-009, MACH-007): every project of the
       // board on this computer (All projects), each machine with its own
       // projects there (Runs on), and the page's words.
-      const all = known.filter((k) => (reg && reg.projects || []).some((x) => x.folder === k && !x.hidden && !x.machine)).map((k) => withProject({ name: path.basename(k) || k, path: k, short: homes.sayLocal(k) }));
+      const all = await Promise.all(known.filter((k) => (reg && reg.projects || []).some((x) => x.folder === k && !x.hidden && !x.machine)).map((k) => withProject({ name: path.basename(k) || k, path: k, short: homes.sayLocal(k) })));
       const onMachines = machines.status().map((m) => ({
         name: m.name, up: m.state === 'connected',
         projects: (reg && reg.projects || []).filter((x) => x.machine === m.name && !x.hidden && typeof x.folder === 'string' && x.folder.startsWith('/')).map((x) => ({ name: x.name, path: x.folder, short: homes.sayFolder(x.folder, m.name), projectId: x.id })),
