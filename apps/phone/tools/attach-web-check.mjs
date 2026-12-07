@@ -1,9 +1,12 @@
 // The board's Attach in a phone's browser (docs/FEATURES.md PHONE-038, the
 // Phone web column): the hub's board at 390 px, Chromium and WebKit, on a
 // made-up board on a throwaway HOME (127.0.0.1, apps/desktop/tools/demo-hub.mjs).
-// The browser's own picker is the phone's; here the files are given to the
-// message box's file input as the picker gives them. Checks: both land in
-// the project's .inbox byte for byte (sha256), each shows as a chip.
+// The session is opened as the person does on the phone (docs/NAVIGATION.md):
+// its row on the Desk, a tap, its chat. The browser's own picker is the
+// phone's; here the files are given to the chat box's file input as the
+// picker gives them. Checks: both land in the project's .inbox byte for byte
+// (sha256), each shows over the words (the picture as itself, the file by
+// its name).
 //
 //   node tools/attach-web-check.mjs [OUT]
 import { guardSpawns } from '../../../tools/test-env.mjs';
@@ -44,8 +47,10 @@ const browsers = [];
 try {
   hub = await startDemoHub({ dir: path.join(WORK, 'hub'), port: await freePort() });
   const st = await (await fetch(`${hub.url}/api/state`)).json();
-  const proj = (st.projects || []).find((p) => p.folder && fs.existsSync(p.folder));
-  if (!proj) throw new Error('no project with a folder on the demo board');
+  // A session moving on the Desk, in a project with its folder on this disk.
+  const moving = ((st.desk || {}).sessions || []).filter((r) => r.group === 'moving' || r.board === 'work').map((r) => r.project);
+  const proj = (st.projects || []).find((p) => moving.includes(p.id) && !p.machine && p.folder && fs.existsSync(p.folder));
+  if (!proj) throw new Error(`no session moving on the demo board's Desk in a project of this Mac: ${moving.join(', ')}`);
   const inbox = path.join(proj.folder, '.inbox');
   const inboxNow = () => (fs.existsSync(inbox) ? fs.readdirSync(inbox).filter((f) => !f.startsWith('.')) : []);
   for (const engine of ['chromium', 'webkit']) {
@@ -54,22 +59,26 @@ try {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: engine === 'chromium', colorScheme: 'dark' });
     const p = await ctx.newPage();
     await p.goto(`${hub.url}/`);
-    const chip = p.locator(`#pchips .pchip[data-id="${proj.id}"]`);
-    if (!(await until(() => chip.count().then((n) => n === 1), 20000))) { check(`${engine}_chip`, false, proj.id); continue; }
-    await chip.tap();
-    await until(() => p.locator('#composer #pick').count().then((n) => n === 1), 10000);
+    const row = p.locator(`#dk .dk-mv[data-dk="chat"][data-dk-key^="s:${proj.id}/"]`);
+    if (!(await until(() => row.count().then((n) => n === 1), 20000))) { check(`${engine}_desk_row`, false, proj.id); continue; }
+    await row.tap();
+    const input = p.locator('#dk-ch-foot input[data-ch-attach]');
+    if (!(await until(() => input.count().then((n) => n === 1), 10000))) { check(`${engine}_chat_opens`, false, proj.id); continue; }
     const files = [
       { name: `notes-${engine}.pdf`, mimeType: 'application/pdf', buffer: Buffer.concat([Buffer.from('%PDF-1.4\n'), crypto.randomBytes(200 * 1024)]) },
       { name: `photo-${engine}.png`, mimeType: 'image/png', buffer: await p.screenshot() },
     ];
     const before = inboxNow();
-    await p.locator('#composer #pick').setInputFiles(files);
-    const chips = await until(async () => { const c = await p.locator('#chips .chip').allInnerTexts(); return c.length >= 2 && !c.some((t) => t.startsWith('Saving ')) ? c : null; }, 20000);
-    const got = inboxNow().filter((f) => !before.includes(f));
+    await input.setInputFiles(files);
+    const picks = await until(() => p.evaluate(() => {
+      const k = [...document.querySelectorAll('#dk-ch-picks .ch-pk')];
+      return k.length === 2 && !k.some((x) => x.classList.contains('saving')) ? k.map((x) => ({ text: x.innerText.replace(/\s+/g, ' ').trim(), img: (x.querySelector('img') || {}).alt || null, drawn: !!(x.querySelector('img') || {}).naturalWidth })) : null;
+    }), 20000);
+    const got = await until(() => { const g = inboxNow().filter((f) => !before.includes(f)); return g.length >= 2 ? g : null; }, 10000) || [];
     const same = files.every((f) => got.includes(f.name) && sha(fs.readFileSync(path.join(inbox, f.name))) === sha(f.buffer));
-    check(`${engine}_two_chips`, !!chips && files.every((f) => chips.some((t) => t.trim().endsWith('/' + f.name))), JSON.stringify(chips));
+    check(`${engine}_both_shown_over_the_words`, !!picks && picks.some((x) => x.text.includes(files[0].name) && !x.img) && picks.some((x) => x.img === files[1].name && x.drawn), JSON.stringify(picks));
     check(`${engine}_in_the_inbox_byte_for_byte`, got.length === 2 && same, got.join(', '));
-    await p.locator('#composer').scrollIntoViewIfNeeded();
+    await p.locator('#dk-ch-foot').scrollIntoViewIfNeeded();
     await p.screenshot({ path: path.join(OUT, `attach-web-${engine}.png`) });
     await ctx.close();
   }
