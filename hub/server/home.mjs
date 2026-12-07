@@ -35,6 +35,24 @@ export function inRepoTmp(p) {
   return inside(path.resolve(p), REPO_TMP) || inside(realOr(p), realOr(REPO_TMP));
 }
 
+// The checkout this hub runs from (the folder above hub/).
+const CHECKOUT = path.dirname(path.dirname(REPO_TMP));
+
+// True for a path inside any .tmp folder of the checkout: the hub's, the
+// repo's own, or a package's (apps/phone/.tmp, where the phone's checks keep
+// their boards), as tools/test-env.mjs counts a test's folders. On 2026-12-07
+// the phone's end-to-end board had its data in apps/phone/.tmp, which only
+// the hub's and the repo's .tmp counted for, so it was taken for a person's
+// board and made a worktree of this source tree beside the checkout.
+export function inCheckoutTmp(p) {
+  if (typeof p !== 'string' || !p.trim() || !path.isAbsolute(p)) return false;
+  for (const [q, root] of [[path.resolve(p), CHECKOUT], [realOr(p), realOr(CHECKOUT)]]) {
+    const r = path.relative(root, q);
+    if (r && !r.startsWith('..') && !path.isAbsolute(r) && r.split(path.sep).includes('.tmp')) return true;
+  }
+  return false;
+}
+
 // Every string anywhere in `value` that names a path inside the repo's .tmp.
 export function repoTmpPaths(value, out = []) {
   if (typeof value === 'string') { if (value.includes('.tmp') && inRepoTmp(value)) out.push(value); }
@@ -89,11 +107,11 @@ export function hubBind(env = process.env, home = RAVENRY_HOME) {
 // Whether a board's data is a test's: a test process, or data in the repo's
 // .tmp or a temp folder. Its test switches (server/testphone.mjs) need it.
 export function testData(env = process.env, home = RAVENRY_HOME) {
-  // (The checkout's own .tmp too, where the app's harness keeps its boards.)
-  const tmps = [os.tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders', path.join(path.dirname(path.dirname(REPO_TMP)), '.tmp')].map((d) => [d, realOr(d)]).flat();
+  // (Any .tmp of the checkout too, where the app's harnesses keep their boards.)
+  const tmps = [os.tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders'].map((d) => [d, realOr(d)]).flat();
   const abs = realOr(path.resolve(home));
   const temp = tmps.some((d) => d && inside(abs, d));
-  return isTestEnv(env) || inRepoTmp(home) || temp;
+  return isTestEnv(env) || inRepoTmp(home) || inCheckoutTmp(path.resolve(home)) || temp;
 }
 
 if (isTestEnv() && !SCRATCH_DATA) {

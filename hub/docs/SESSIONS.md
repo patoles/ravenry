@@ -181,6 +181,13 @@ sessions of one project never write the same files
   `ravenry.worktree: <branch>`, and its first prompt says where it works and
   that the person reviews and merges the branch. On this computer only for
   now; a project on another machine is refused.
+- Only a folder its repository's code holds gets a copy: the repository's
+  top, or a subfolder committed there (a monorepo's package). A folder git
+  ignores, or one never committed, inside a bigger repository gets none
+  (`worktrees.probe` says `outside`, New session and new work start in the
+  folder as without git): a copy of that repository would not have the
+  project in it, and the session would start at the top of someone else's
+  code.
 - **Its project.** The session's hooks report from its worktree, a
   sibling of the project's folder, so the board finds its project through
   the record (before its folder: server/index.mjs eventOwner), open,

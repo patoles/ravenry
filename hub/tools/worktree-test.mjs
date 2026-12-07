@@ -80,6 +80,32 @@ const NOGIT = fs.mkdtempSync(path.join(os.tmpdir(), 'rv-nogit-'));
 const notGit = await W.create(NOGIT);
 fs.rmSync(NOGIT, { recursive: true, force: true });
 check('a folder outside git is refused', !notGit.ok && notGit.status === 409, notGit.error);
+// A folder inside a repository whose code does not hold it (git ignores it, or it was never committed): no copy of
+// that repository, which would start the session at the top of someone else's code (2026-12-07, a board's project
+// in an ignored .tmp of this source tree). A committed subfolder (above, app/) still gets one.
+const HELD = repo('held');
+fs.writeFileSync(path.join(HELD, '.gitignore'), 'scratch/\n');
+g(HELD, 'add', '.gitignore'); g(HELD, 'commit', '-q', '-m', 'ignore scratch');
+fs.mkdirSync(path.join(HELD, 'scratch', 'site'), { recursive: true });
+fs.mkdirSync(path.join(HELD, 'fresh'), { recursive: true });
+fs.writeFileSync(path.join(HELD, 'fresh', 'b.txt'), 'never committed\n');
+const heldBefore = g(HELD, 'worktree', 'list');
+const ignored = await W.create(path.join(HELD, 'scratch', 'site'));
+const ignoredProbe = await W.probe(path.join(HELD, 'scratch', 'site'));
+const fresh = await W.create(path.join(HELD, 'fresh'));
+const freshProbe = await W.probe(path.join(HELD, 'fresh'));
+const heldProbe = await W.probe(path.join(HELD, 'app'));
+check('a folder git ignores, or one never committed, inside a repository gets no copy of it (probe says outside), a committed subfolder does',
+  !ignored.ok && ignored.status === 409 && /not part of the code/.test(ignored.error) && !ignoredProbe.ok && ignoredProbe.reason === 'outside'
+  && !fresh.ok && !freshProbe.ok && freshProbe.reason === 'outside' && heldProbe.ok && g(HELD, 'worktree', 'list') === heldBefore && !g(HELD, 'branch', '--list', 'ravenry/*'),
+  `${ignored.error} | ${fresh.error} | ${JSON.stringify(heldProbe)}`);
+// A board on data in a package's .tmp (the phone's checks keep theirs in apps/phone/.tmp) is a test's board, so it
+// makes worktrees of scratch repositories only, never of this source tree.
+const H = await import('../server/home.mjs');
+const pkgData = path.join(path.dirname(ROOT), 'apps', 'phone', '.tmp', 'phone-e2e-work', 'hub', 'home', '.ravenry');
+check('data in any .tmp of the checkout (a package\'s too) is a test\'s board; the checkout itself is not',
+  H.inCheckoutTmp(pkgData) && H.testData({}, pkgData) && !H.inCheckoutTmp(path.dirname(ROOT)) && !H.inCheckoutTmp(path.join(path.dirname(ROOT), 'apps', 'phone', 'src')),
+  pkgData);
 
 const w = W.remember(made, { surfaceId: 'ravenry:paaaaaaa', pane: 'paaaaaaa', projectId: 'game' });
 check('the record keeps it', W.bySurface('ravenry:paaaaaaa').branch === 'ravenry/fix-the-hud' && W.folders().length === 1);

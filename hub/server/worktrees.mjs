@@ -27,7 +27,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
 import os from 'node:os';
-import { RAVENRY_HOME, REPO_TMP, assertDataWrite, isTestEnv, inRepoTmp, testData } from './home.mjs';
+import { RAVENRY_HOME, assertDataWrite, isTestEnv, inRepoTmp, inCheckoutTmp, testData } from './home.mjs';
 
 export const FILE = path.join(RAVENRY_HOME, 'worktrees.json');
 const GIT_MS = 15000;
@@ -102,10 +102,26 @@ function testRepo(repo) {
   const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
   const r = real(repo);
   const under = (dir) => { const x = path.relative(real(dir), r); return !!x && !x.startsWith('..') && !path.isAbsolute(x); };
-  // The checkout's own .tmp too, where the app's harness keeps its boards and their projects.
-  // macOS's own temporary folders (/var/folders) whatever TMPDIR the board was started with.
-  return inRepoTmp(r) || [os.tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders', path.join(path.dirname(path.dirname(REPO_TMP)), '.tmp')].some(under);
+  // Any .tmp of the checkout too (the hub's, the repo's, a package's), where the app's harnesses keep their
+  // boards and their projects. macOS's own temporary folders (/var/folders) whatever TMPDIR the board was started with.
+  return inRepoTmp(r) || inCheckoutTmp(r) || [os.tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders'].some(under);
 }
+
+// Where `folder` is in the code a copy of `repo` starts from (`commit`): its path from its work tree's top ('' at
+// the top), or null when that commit does not hold it, a folder git ignores or one never committed inside a bigger
+// repository. A copy of that repository would not have the project in it, and the session would start at the top
+// of someone else's code (2026-12-07: a board's project in an ignored .tmp folder of this source tree got a
+// worktree of the whole tree beside the checkout). A project in a committed subfolder of its repository (a
+// monorepo's package) is held, and its session starts in the same subfolder of the copy.
+async function heldAt(repo, top, folder, commit) {
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const rel = path.relative(real(top), real(folder));
+  if (!rel) return '';
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  const t = await git(repo, ['cat-file', '-t', `${commit}:${rel.split(path.sep).join('/')}`], { okCodes: [0, 128] });
+  return t.code === 0 && t.out.trim() === 'tree' ? rel : null;
+}
+const notHeld = (folder, repo) => `${folder} is not part of the code of ${repo} (git ignores it, or it was never committed there), so a copy of that repository would not hold it.`;
 
 // Makes the branch and its worktree for a session in `folder` (a git work
 // tree). `name` names the session (else a short id). Returns { ok, repo,
@@ -126,9 +142,11 @@ export async function create(folder, { name = null } = {}) {
   if (scratchOnly() && !testRepo(repo)) return { ok: false, status: 409, error: `A test makes worktrees of scratch repositories only, not of ${repo}.` };
   const head = await git(repo, ['rev-parse', '--verify', 'HEAD']);
   if (!head.ok) return { ok: false, status: 409, error: 'The repository has no commit yet, so there is nothing to branch from.' };
+  const base = head.out.trim();
+  const rel = await heldAt(repo, top.out.trim(), folder, base);
+  if (rel == null) return { ok: false, status: 409, error: notHeld(folder, repo) };
   const br = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD'], { okCodes: [0, 1] });
   const baseBranch = br.code === 0 ? br.out.trim() : null;
-  const base = head.out.trim();
   const id = crypto.randomBytes(3).toString('hex');
   let s = slug(name) || `session-${id}`;
   const parent = path.dirname(repo);
@@ -143,8 +161,7 @@ export async function create(folder, { name = null } = {}) {
   const wt = path.join(parent, `${repoName}-${s}`);
   const add = await git(repo, ['worktree', 'add', '-b', branch, wt, base], { timeout: 60000 });
   if (!add.ok) return { ok: false, status: 500, error: `git could not make the worktree: ${add.err || add.out}` };
-  const rel = path.relative(top.out.trim(), folder);
-  const cwd = rel && !rel.startsWith('..') && fs.existsSync(path.join(wt, rel)) ? path.join(wt, rel) : wt;
+  const cwd = rel && fs.existsSync(path.join(wt, rel)) ? path.join(wt, rel) : wt;
   return { ok: true, repo, folder: wt, cwd, branch, base, baseBranch, name: s };
 }
 
@@ -386,7 +403,8 @@ export async function removeCheckout(dir) {
 //   history: [{ merged, undone: 'reopen' | 'rollback', at, revert? }].
 
 // Whether `folder` can have a worktree made of it here: { ok } or { ok: false,
-// reason ('nogit', 'nocommit', 'test'), error }. A folder that cannot keeps
+// reason ('nogit', 'nocommit', 'detached', 'test', or 'outside': a folder its
+// repository's code does not hold, heldAt above), error }. A folder that cannot keeps
 // today's way of starting work (in the project's folder).
 export async function probe(folder) {
   if (!folder || !path.isAbsolute(folder) || !fs.existsSync(folder)) return { ok: false, reason: 'nogit', error: 'Its folder does not exist here.' };
@@ -397,6 +415,7 @@ export async function probe(folder) {
   if (scratchOnly() && !testRepo(repo)) return { ok: false, reason: 'test', error: `A test makes worktrees of scratch repositories only, not of ${repo}.` };
   const head = await git(repo, ['rev-parse', '--verify', 'HEAD']);
   if (!head.ok) return { ok: false, reason: 'nocommit', error: 'The repository has no commit yet.' };
+  if (await heldAt(repo, top.out.trim(), folder, head.out.trim()) == null) return { ok: false, reason: 'outside', error: notHeld(folder, repo) };
   const br = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD'], { okCodes: [0, 1] });
   if (br.code !== 0) return { ok: false, reason: 'detached', error: 'The repository is on no branch (a detached HEAD), so there is nothing to merge into.' };
   return { ok: true, repo };

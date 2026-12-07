@@ -538,7 +538,12 @@ done-when keep today's Accept".
 - **Decided here**: a scratch board (a test, the app's harness, the demo
   boards: `testData`) makes worktrees of scratch repositories only, never of
   the checkout around its `.tmp` (a demo project's folder with no repository
-  of its own would otherwise have made a worktree of this source tree).
+  of its own would otherwise have made a worktree of this source tree). Any
+  `.tmp` of the checkout counts, a package's too (`home.mjs` inCheckoutTmp:
+  the phone's checks keep their boards in `apps/phone/.tmp`), and a folder its
+  repository's code does not hold (ignored, never committed) gets no copy at
+  all (`worktrees.probe` reason `outside`). The demo boards also keep git
+  from looking above their own folder (`tools/confine.mjs`).
 - **Accept** (`worktrees.acceptAt`, `index.mjs` ownWorktreeAct): every check
   proven first (`works.accept` without recording), then its branch merged
   into the base branch at exactly the proven commit (with the checker on,
