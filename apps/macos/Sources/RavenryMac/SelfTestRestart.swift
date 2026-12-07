@@ -89,7 +89,7 @@ extension SelfTestBoard {
             && self.board.ws.active?.has(self.board.restartTabs[0]) == true }, "front \(board.front), tabs \(board.ws.tabs.count) (were \(tabs0)), active \(board.ws.active?.id ?? "none")")
         check("restart_toast", wait(5) { self.board.log.contains("notice All 4 sessions are back.") }, board.log.filter { $0.hasPrefix("notice ") }.suffix(3).joined(separator: " | "))
         // No "needs you" toast while the card was on screen: not the card's own mid-turn session, not one from before the window opened.
-        check("restart_no_needs_you_toast", !board.log.contains { $0.hasPrefix("notice ") && $0.contains(" needs you") } && board.log.contains { $0.hasSuffix(": on the restart card, no toast") },
+        check("restart_no_needs_you_toast", !board.log.contains { $0.hasPrefix("notice ") && $0.contains(" needs you") } && board.log.contains { $0.hasSuffix(": on the restart card, not in Updates") },
               board.log.filter { $0.hasPrefix("notice ") || $0.hasPrefix("arrived ") }.joined(separator: " | "))
         let you = wait(20) { hub.state?.sections.first { $0.group == "you" }?.projects.contains { p in p.rows.contains { $0.line == "Stopped mid-turn by the restart. Tell it to go on." } } == true }
         check("restart_mid_turn_needs_you", you, hub.state?.sections.map { "\($0.group): \($0.projects.map { $0.id }.joined(separator: ","))" }.joined(separator: " | ") ?? "")
