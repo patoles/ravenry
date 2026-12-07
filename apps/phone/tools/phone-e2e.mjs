@@ -321,6 +321,21 @@ try {
   const pageOf = () => page('(() => { const m = location.hash.match(/^#\\/desk\\/project\\/(.+)$/); return m ? decodeURIComponent(m[1]) : null; })()');
   const toAllN = () => page('location.hash = "#/projects"; 1').then(() => until(() => page('document.querySelector("#pchips .pchip") ? 1 : null'), 8000, 400));
   const openProject = async (id) => { await page(`location.hash = "#/desk/project/" + encodeURIComponent(${JSON.stringify(id)}); 1`); return until(() => page(`document.querySelector('#dk .pp[data-pp="${id}"]') ? 1 : null`), 10000, 400); };
+  // A project's call on the Desk, as the person reaches it: once seen and left it is folded to two lines under
+  // "Seen, still waiting" (the seen-cards picture B), and on the phone a tap on it opens its session's chat with the
+  // whole card in it (#dk-ch). Fresh, it is whole on the Desk already (#dk). Its card's key.
+  const openCall = async (project) => {
+    // Out of a chat opened before (its Back, as the person leaves it), then the Desk.
+    if (await page('(() => { const c = document.querySelector("#dk-chat"); return !!c && !c.hidden; })()')) await tapUntil('#pbar [data-act="pn-back"]', () => page('(() => { const c = document.querySelector("#dk-chat"); return !c || c.hidden ? 1 : null; })()'));
+    await page('location.hash = "#/desk"; 1');
+    await until(() => page('document.querySelector("#dk .dk-card") ? 1 : null'), 10000, 400);
+    const key = await until(() => page(`(() => { const f = [...document.querySelectorAll('#dk .dk-fold')].find((e) => ((e.querySelector('.fd-p') || {}).textContent || '').includes(${JSON.stringify(project)})); return f ? f.dataset.dkCard : null; })()`), 4000, 400);
+    if (!key) return null;
+    await tapPage(`#dk .dk-fold[data-dk-card="${key}"] .fd`);
+    await until(() => page(`(() => { const c = document.querySelector('#dk-chat'); return (c && !c.hidden && document.querySelector('#dk-ch .dk-card')) || document.querySelector('#dk [data-dk-card="${key}"]:not(.dk-fold)') ? 1 : null; })()`), 8000, 400);
+    await sleep(600);
+    return key;
+  };
   async function tapUntil(selector, done, ms = 4000) {
     for (let i = 0; i < 3; i++) {
       await tapPage(selector);
@@ -1295,8 +1310,14 @@ try {
   shot('chip-tailscale-sheet-dark.png');
   check(tsChip === 'Tailscale' && /Tailscale/.test(tsHow || ''), 'paired through the tailnet name (the stand-in), the chip says Tailscale and its sheet how', `${tsChip}; ${tsHow}`);
   // Signed out here for the real link (a fresh code: the one above is used),
-  // and this device taken off the hub as the Mac's Sign out does.
+  // and this device taken off the hub as the Mac's Sign out does. Android removes the cleared app's task a moment
+  // later and kills its uid's process then: a link opened before that is killed with it, its splash left on the
+  // screen ("Destroy timeout of remove-task", 3 runs of 5 on 2026-12-07), so the old task is waited out first.
   adb('shell', 'pm', 'clear', APP);
+  const ownTask = new RegExp(`^\\* Task\\{.* A=\\d+:${APP.replace(/\./g, '\\.')}\\b`);
+  const taskGone = await until(() => (adb('shell', 'dumpsys', 'activity', 'activities').split('\n').some((l) => ownTask.test(l.trim())) ? null : 1), 15000, 500);
+  if (!taskGone) console.log(`the cleared app's task was still listed after 15 s: ${adb('shell', 'dumpsys', 'activity', 'activities').split('\n').filter((l) => ownTask.test(l.trim())).slice(0, 6).map((l) => l.trim()).join(' / ')}`);
+  await sleep(3000); // its remove-task timeout (1.2 s after the clear in the log) gone by
   for (const d of ((await (await fetch(`${info.url}/api/phone/devices`)).json()).devices || [])) {
     await fetch(`${info.url}/api/phone/devices/revoke`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify({ id: d.id }) });
   }
@@ -1328,6 +1349,11 @@ try {
   const mj = JSON.parse(machines || '{}');
   check(/This Mac/.test(mj.line || '') && /devbox/.test(mj.line || '') && mj.chip === 'devbox', 'several machines: the machines line names this Mac and devbox, and recipe-box\'s chip says devbox', machines);
   shot('home-chip-tapped-dark.png');
+  // Its call on the Desk carries the quiet machine tag beside its project (docs/REMOTE.md, the machine tag: the Desk row).
+  await openCall('recipe-box');
+  const deskTag = await until(() => page('(() => { const h = [...document.querySelectorAll(":is(#dk, #dk-ch) .dk-proj")].find((e) => e.textContent.startsWith("recipe-box")); const m = h && h.querySelector(".mtag"); return m ? m.textContent.trim() : null; })()'), 10000, 400);
+  check(deskTag === 'devbox', 'several machines: recipe-box\'s call (on the Desk, or in its chat once seen) says devbox beside its project', String(deskTag));
+  await toAllN();
   await tapPage('#pchips [data-idle-open]');
   const sheetRows = await until(() => page('document.querySelectorAll("#idle-sheet .bsheet .row[data-id]").length || null'), 8000);
   await sleep(600);
@@ -1402,15 +1428,18 @@ try {
 
   // ------------------------------------------------------------ 5. the question card, on the Desk
   await page('location.hash = "#/desk"; 1');
-  await until(() => page('document.querySelector("#dk [data-dk=choice]") ? 1 : null'), 10000);
+  // notes-app's ravenry ask (a checkpoint's card; weather-widget's choice in its tab, first of Your calls, has none).
+  await openCall('notes-app');
+  const askId = await until(() => page('(() => { const e = document.querySelector(":is(#dk, #dk-ch) [data-dk=choice][data-dk-cp]"); if (!e) return null; e.scrollIntoView({ block: "center" }); return e.dataset.dkCp; })()'), 10000);
+  await sleep(500);
   shot('card-ask-dark.png');
-  const askId = await page('document.querySelector("#dk [data-dk=choice]").dataset.dkCp');
-  await tapPage(`#dk [data-dk="choice"][data-dk-cp="${askId}"][data-k="0"]`);
+  await tapPage(`:is(#dk, #dk-ch) [data-dk="choice"][data-dk-cp="${askId}"][data-k="0"]`);
   const answered = await until(async () => { const r = await (await fetch(`${HUB}/api/checkpoints?all`)).json(); const c = (r.checkpoints || []).find((x) => x.id === askId); return c && c.state !== 'open' ? c : null; }, 15000, 500);
   check(answered && answered.answer && answered.answer.choice === 0 && answered.answer.by === 'phone', 'an answer in the question card on the Desk reaches the hub, as the phone\'s', JSON.stringify(answered && answered.answer));
-  await until(() => page('document.querySelector("#dk [data-dk=approve]") ? 1 : null'), 10000);
+  await openCall('recipe-box');
+  await until(() => page('document.querySelector(":is(#dk, #dk-ch) [data-dk=approve]") ? 1 : null'), 10000);
   await sleep(600);
-  await page('document.querySelector("#dk [data-dk=approve]").scrollIntoView({ block: "center" })');
+  await page('document.querySelector(":is(#dk, #dk-ch) [data-dk=approve]").scrollIntoView({ block: "center" })');
   await sleep(500);
   shot('card-approve-dark.png');
 
@@ -1449,14 +1478,16 @@ try {
   check(seen.every((x) => x.endsWith(':ok')), 'each item of the bottom bar shows its view, lit (Ideas, More, Talk, Desk)', seen.join(' '));
   await tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null')).then(() => tapUntil('#pn-more [data-more="pages"]', () => page('document.querySelector("#pn-pages .pn-li") ? 1 : null')));
   const pageName = await page('(document.querySelector("#pn-pages [data-view^=\'page/\'] .pn-t1") || {}).textContent || null');
-  const opened = await tapUntil('#pn-pages [data-view^="page/"]', async () => ((await page('(document.querySelector("#pv-t") || {}).textContent || null')) === pageName && (await navOn()) === 'pages' && (await page('!!document.querySelector("#pbar [data-act=pn-back]")')) ? 1 : null), 6000);
+  const opened = await tapUntil('#pn-pages [data-view^="page/"]', async () => ((await page('(document.querySelector("#pv-t") || {}).textContent || null')) === pageName && (await navOn()) === 'more' && (await page('!!document.querySelector("#pbar [data-act=pn-back]")')) ? 1 : null), 6000);
   await sleep(1500);
   shot('menu-page-dark.png');
+  // A keyboard left up takes the first Back for itself (the walk below does the same).
+  if (keyboardUp()) { adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); await sleep(600); }
   adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
-  const backList = await until(() => page('document.querySelector("#pn-pages .pn-li") ? 1 : null'), 6000);
+  const backList = await until(() => page('(() => { const l = document.querySelector("#pn-pages .pn-li"); const t = document.querySelector("#pv-t"); return l && l.getClientRects().length && !(t && t.getClientRects().length) ? 1 : null; })()'), 6000);
   await tapUntil('#pn-pages [data-view^="page/"]', () => page('document.querySelector("#pv-t") ? 1 : null'));
   const backBtn = await tapUntil('#pbar [data-act="pn-back"]', () => page('document.querySelector("#pn-pages .pn-li") ? 1 : null'));
-  check(pageName && opened && backList && backBtn, 'Pages opens one of the sidebar\'s pages with Pages still lit; Back (the phone\'s and the arrow) returns to the list', String(pageName));
+  check(pageName && opened && backList && backBtn, 'Pages opens one of the sidebar\'s pages with More still lit; Back (the phone\'s and the arrow) returns to the list', String(pageName));
   await tapUntil('#bnav [data-pnav="desk"]', async () => ((await navOn()) === 'desk' ? 1 : null)).then(() => tapUntil('#dk [data-dk-all]', async () => ((await navOn()) === 'projects' ? 1 : null)));
   await tapUntil('#bnav [data-pnav="more"]', () => page('document.querySelector("#pn-more .pn-li") ? 1 : null'));
   await sleep(400);
@@ -1485,7 +1516,8 @@ try {
   const home = (t) => t && !t.layers && t.hash === '#/projects' && /Projects/.test(t.title);
   const atDesk = (t) => t && !t.layers && (t.hash === '#/desk' || t.hash === '') && t.pnav === 'desk';
   const atPage = (id) => (t) => t && !t.layers && t.hash === `#/desk/project/${id}`;
-  const atPages = (t) => t && !t.layers && t.pnav === 'pages' && t.title === 'Pages';
+  // Pages is under More (navigation step 3): More stays lit there.
+  const atPages = (t) => t && !t.layers && t.pnav === 'more' && t.title === 'Pages';
   const walked = [];
   async function backRow(name, open, want, way) {
     try {
@@ -1591,15 +1623,15 @@ try {
   await sleep(1500);
   shot('live-full-keybar-light.png');
   await tapPage('#pbar [data-act="pn-back"]');
-  await page('location.hash = "#/desk"; 1');
-  await until(() => page('document.querySelector("#dk [data-dk=approve]") ? 1 : null'), 10000);
+  await openCall('recipe-box');
+  await until(() => page('document.querySelector(":is(#dk, #dk-ch) [data-dk=approve]") ? 1 : null'), 10000);
   await sleep(1200);
-  await page('document.querySelector("#dk [data-dk=approve]").scrollIntoView({ block: "center" })');
+  await page('document.querySelector(":is(#dk, #dk-ch) [data-dk=approve]").scrollIntoView({ block: "center" })');
   await sleep(500);
   shot('card-approve-light.png');
   // Run from the card on the Desk: the fingerprint prompt first, then the command runs.
-  const runId = await page('document.querySelector("#dk [data-dk=approve]").dataset.dkCp');
-  await tapPage(`#dk [data-dk="approve"][data-dk-cp="${runId}"]`);
+  const runId = await page('document.querySelector(":is(#dk, #dk-ch) [data-dk=approve]").dataset.dkCp');
+  await tapPage(`:is(#dk, #dk-ch) [data-dk="approve"][data-dk-cp="${runId}"]`);
   const prompt = await until(() => find((n) => n.pkg === 'com.android.systemui' && /fingerprint|Run this command/i.test(n.text || n.desc)), 15000, 700);
   const notYet = (await (await fetch(`${HUB}/api/checkpoints?all`)).json()).checkpoints.find((x) => x.id === runId);
   adb('emu', 'finger', 'touch', '1');
@@ -1657,6 +1689,8 @@ try {
 } catch (e) {
   console.error(e);
   try { fs.writeFileSync(path.join(OUT, 'error.png'), adbBin('exec-out', 'screencap', '-p')); } catch { /* gone */ }
+  // What Android said up to it (the app's, the WebView's, the system's), to read why a screen never came.
+  try { fs.writeFileSync(path.join(OUT, 'error-logcat.txt'), adb('logcat', '-d', '-v', 'time')); } catch { /* gone */ }
   results.push({ ok: false, what: String(e.message || e) });
 } finally {
   const fails = results.filter((x) => !x.ok).length;

@@ -90,6 +90,7 @@ script(STAND, 'claude', `printf 'claude stand-in: %s\\n' "$*"
 exec cat`);
 script(STAND, 'npx', `[ "$1" = wrangler ] || exit 1; printf "? Enter a secret value: "; IFS= read -r v; [ \${#v} -ge 4 ] || exit 1; echo; echo "Success! Uploaded secret MAIL_API_KEY"`);
 fs.symlinkSync(BIN, path.join(FAKE, 'ravenryd'));
+const DEVBOX_FOLDER = path.join(DEVBOX_HOME, 'code', 'recipe-box');
 const DEVBOX_ENV = { HOME: DEVBOX_HOME, PATH: `${FAKE}:${STAND}:/usr/bin:/bin`, SHELL: '/bin/sh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: RR, RAVENRY_STATE_DIR: path.join(WORK, 'devbox-state') };
 script(FAKE, 'ssh', `while [ $# -gt 0 ]; do
   case "$1" in
@@ -124,6 +125,9 @@ function sessionScript(s, { screen, wait, after = '', title = s.topic }) {
 
 // The pages: the page format's playtest board, its notes dated around now.
 function preparePages({ HOME, MC }) {
+  // --e2e: Claude Code signed in, as the person's is (hub/server/assistants.mjs signIn), so New session offers it
+  // first and starts the stand-in claude above (signed out, the first signed-in assistant, OpenCode, was picked).
+  if (E2E) fs.writeFileSync(path.join(HOME, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'you@example.com' } }));
   // The person's rules (the Rules page's Mine), so the phone's Rules view
   // has cards to lay out (tools/phone-overflow.mjs measures it).
   fs.writeFileSync(path.join(HOME, '.claude', 'CLAUDE.md'), [
@@ -162,6 +166,9 @@ const hub = await startDemoHub({
   panes: ['notes-app', 'recipe-box', 'garden-planner', 'weather-widget', 'paper-boat'],
   env: extraEnv,
   settings: { machines: [{ name: 'devbox', host: 'devbox' }] },
+  // recipe-box lives on devbox, in devbox's own home, so its folder is said
+  // against devbox's home (hub/public/homepath.mjs), not this computer's.
+  placed: { 'recipe-box': { machine: 'devbox', folder: DEVBOX_FOLDER } },
   extra: [{ id: 'notes-cli' }, { id: 'portfolio' }, { id: 'trail-map' }],
   prepare: preparePages,
   ideas: true,
@@ -218,11 +225,7 @@ const glyphS = sessionScript(S['paper-boat'], {
   wait: 'sleep 100000',
   title: 'Glyph check',
 });
-// recipe-box lives on devbox, in devbox's own home, so its folder is said
-// against devbox's home (hub/public/homepath.mjs), not this computer's.
-const DEVBOX_FOLDER = path.join(DEVBOX_HOME, 'code', 'recipe-box');
-fs.mkdirSync(DEVBOX_FOLDER, { recursive: true });
-const newPane = (env, s, file, name, cwd = s.folder) => execFileSync(BIN, ['new', '--cwd', cwd, '--name', name, '--size', '56x40', '--label', 'ravenry.session=claude', '--', '/bin/sh', file], { env, encoding: 'utf8' }).trim();
+const newPane = (env, s, file, name) => execFileSync(BIN, ['new', '--cwd', s.folder, '--name', name, '--size', '56x40', '--label', 'ravenry.session=claude', '--', '/bin/sh', file], { env, encoding: 'utf8' }).trim();
 newPane(localEnv(WORK), S['weather-widget'], liveS, 'Cache forecasts');
 if (SAMPLE) {
   // The pick of the demo: three renders of one moment of the boat (boat-scene.mjs).
@@ -241,7 +244,7 @@ if (SAMPLE) {
 // paired first gets their alerts as they open.
 const openCheckpoints = () => {
   newPane(localEnv(WORK), S['notes-app'], askS, 'Sync settings');
-  newPane(DEVBOX_ENV, S['recipe-box'], approveS, 'Old recipe import', DEVBOX_FOLDER);
+  newPane(DEVBOX_ENV, S['recipe-box'], approveS, 'Old recipe import');
   if (!SAMPLE) newPane(localEnv(WORK), S['garden-planner'], secretS, 'Reminder emails');
   else newPane(localEnv(WORK), S['garden-planner'], sessionScript(S['garden-planner'], {
     screen: `${C.box} > Send the first reminder when a sowing window opens ${C.r}\\n\\n${C.g}⏺${C.r} ${C.w}Update${C.r}(src/reminders.ts)\\n${C.dim}  ⎿  Updated src/reminders.ts with 22 additions${C.r}\\n\\n${C.o}✻${C.r} Writing the reminder text… ${C.dim}(48s · esc to interrupt)${C.r}\\n`,

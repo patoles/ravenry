@@ -23,7 +23,11 @@
 // UUIDs, as real cmux has, and each session's process its CMUX_SURFACE_ID,
 // for a board that follows cmux from outside (Ravenry mode). `more` adds
 // projects with a session each, in the shape of PROJECTS below (the Desk's
-// live sessions: desk-fixture.mjs).
+// live sessions: desk-fixture.mjs). `placed` puts a pane project on another
+// machine ({ [id]: { machine, folder } }): its registry entry has that machine
+// and that folder there, and its session reports that folder, as a project
+// lives in one place and a session joins only a project of its own machine
+// (docs/REMOTE.md).
 import { guardSpawns, assistantStandIns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -117,7 +121,7 @@ const PROJECTS = [
     turn: ['Round the temperatures', 'Done: whole degrees everywhere, tests pass.', 60 * 73.5], machine: 'gpu-box' },
 ];
 
-export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, more = [], panes = [], runtime = null, env: moreEnv = {}, settings: moreSettings = {}, alerts = false, extra = [], prepare = null, cmuxIds = false, plan = false, ideas = false }) {
+export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, more = [], panes = [], runtime = null, env: moreEnv = {}, settings: moreSettings = {}, alerts = false, extra = [], prepare = null, cmuxIds = false, plan = false, ideas = false, placed = {} }) {
   // Never another check's board: with ports picked at random in shared
   // ranges, a board that could not listen left its caller reading the other
   // board until that one stopped (inkcheck's hub_state, 2026-11-12).
@@ -140,7 +144,8 @@ export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, mor
   let k = 0;
   for (const p of empty ? [] : [...PROJECTS, ...more]) {
     k++;
-    const folder = path.join(ROOT, p.id);
+    const there = panes.includes(p.id) ? placed[p.id] || null : null;
+    const folder = there ? there.folder : path.join(ROOT, p.id);
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(folder, 'BRIEF.md'), p.brief);
     fs.writeFileSync(path.join(folder, 'README.md'), `# ${p.name}\n`);
@@ -151,7 +156,7 @@ export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, mor
     const inPane = panes.includes(p.id);
     if (!inPane) workspaces.push({ id: ws, ref: `workspace:${k}`, title: p.name, cwd: folder, surfaces: [{ id: sf, ref: `surface:${k}`, title: p.title }] });
     if (!inPane) screens[sf] = p.screen;
-    projects.push({ id: p.id, name: p.name, folder, brief: 'BRIEF.md', workspaces: inPane ? [] : [ws] });
+    projects.push({ id: p.id, name: p.name, folder, brief: 'BRIEF.md', workspaces: inPane ? [] : [ws], ...(there ? { machine: there.machine } : {}) });
     const TD = path.join(CLAUDE, slug(folder));
     fs.mkdirSync(TD, { recursive: true });
     const TR = path.join(TD, p.sid + '.jsonl');
