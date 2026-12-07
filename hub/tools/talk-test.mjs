@@ -331,7 +331,7 @@ check('live: the chip now says Fable 5.2', d4.t.lead.name === 'Fable 5.2' && d4.
 const wi = d4.t.items.find((i) => i.kind === 'work');
 check('live: `ravenry talk note work` makes a piece of work, tied to the Fable reply', r4.steps.marks[0].code === 0 && /A piece of work in Docs/.test(r4.steps.marks[0].out) && !!wi && wi.work.projectName === 'Docs' && wi.from.model === 'Fable 5.2', JSON.stringify(r4.steps.marks) + JSON.stringify(wi));
 const w = await until(async () => { const s = (await call('GET', '/api/state')).body; return (s.works || []).find((x) => x.id === wi.work.id); });
-check('live: it is in the works store with no done-when yet, not started', !!w && w.how === 'talk' && w.fromTalk === true && w.total === 0 && w.checks.length === 0 && w.state === 'moving' && /Not started/.test(w.line) && w.sessions.length === 0, JSON.stringify(w));
+check('live: it is in the works store with no done-when yet, not started', !!w && w.how === 'talk' && w.fromTalk === true && w.total === 0 && w.checks.length === 0 && w.state === 'unstarted' && /Not started/.test(w.line) && w.sessions.length === 0, JSON.stringify(w));
 const bm = fs.readFileSync(path.join(DOCS, 'BRIEF.md'), 'utf8');
 check('live: its plan is in the project\'s brief: one Do step, no Done when line, not started', bm.includes(`### ${wi.work.title}`) && bm.includes(planfmt.TALK_LINE) && bm.includes('- [ ] Do: New work starts in its own worktree, on by default') && !/Done when/.test(bm) && /Made in a talk with Fable 5.2/.test(bm), bm);
 const swNow = (await talkNow()).talk.messages.find((m) => m.kind === 'switch');
@@ -341,7 +341,9 @@ const st1 = await call('POST', '/api/talk/item', { id: wi.id, action: 'start' })
 const bm2 = fs.readFileSync(path.join(DOCS, 'BRIEF.md'), 'utf8');
 check('live: Start it starts the piece of work: its brief line goes, the Log says so', st1.status === 200 && !!st1.body.item.work.started && !bm2.includes(planfmt.TALK_LINE) && /Started from Talk/.test(bm2) && bm2.includes(`### ${wi.work.title}`), st1.text + boardLog.slice(-800));
 const w2 = await until(async () => { const s = (await call('GET', '/api/state')).body; const x = (s.works || []).find((y) => y.id === wi.work.id); return x && x.sessions.length && !x.fromTalk ? x : null; });
-check('live: the same piece of work, with the session its words went to', !!w2 && w2.id === wi.work.id && w2.how === 'talk' && w2.sessions.some((x) => x.surfaceId === st1.body.item.work.started.surfaceId), JSON.stringify(w2 && w2.sessions) + JSON.stringify(st1.body.item.work.started));
+check('live: the same piece of work, with the session its words went to, started', !!w2 && w2.id === wi.work.id && w2.how === 'talk' && w2.state !== 'unstarted' && w2.sessions.some((x) => x.surfaceId === st1.body.item.work.started.surfaceId), JSON.stringify(w2 && w2.sessions) + JSON.stringify(st1.body.item.work.started));
+const ws2 = await call('POST', '/api/works/start', { id: wi.work.id });
+check('live: Start it on the Desk refuses a piece of work started already, in words', ws2.status === 409 && /started already/.test((ws2.body || {}).error || ''), ws2.text);
 // Started, its worker not yet at its done-when: nothing frozen; the done-when it writes then is frozen and counts.
 await sleep(1500);
 const w2b = (((await call('GET', '/api/state')).body.works) || []).find((y) => y.id === wi.work.id);
@@ -430,7 +432,7 @@ check('live: the next talk is a new session, on the model last chosen', again.st
   check('live: a Work note for a project with no brief file goes through: its brief is started, the lead told in one line', !!rn && rn.steps.marks[0].code === 0 && /A piece of work in Fret/.test(rn.steps.marks[0].out) && rn.steps.marks[0].out.includes("Started Fret's brief at BRIEF.md.") && !!fi && fi.work.briefStarted === "Started Fret's brief at BRIEF.md.", JSON.stringify(rn && rn.steps.marks));
   check('live: the started brief reads back with the piece of work in it, not started; nothing else in the folder touched', !!fb && fb.title === 'Fret' && fb.plan.some((o) => o.plan && o.title === fi.work.title) && fs.readFileSync(fretBrief, 'utf8').includes(planfmt.TALK_LINE) && fs.readdirSync(FRET).sort().join() === 'BRIEF.md,tuning.txt' && fs.readFileSync(path.join(FRET, 'tuning.txt'), 'utf8') === 'Drop D.\n', fs.readdirSync(FRET).join());
   const wf = await until(async () => (((await call('GET', '/api/state')).body.works) || []).find((x) => x.id === fi.work.id));
-  check('live: it is a piece of work on the Desk like any other', !!wf && wf.fromTalk === true && wf.state === 'moving', JSON.stringify(wf));
+  check('live: a piece of work nobody started, never Working (it waits on Ideas\' From Talk)', !!wf && wf.fromTalk === true && wf.state === 'unstarted', JSON.stringify(wf));
   check('live: a project whose folder is not there is refused in words naming the folder, nothing made', !!rn && rn.steps.marks[1].code !== 0 && rn.steps.marks[1].err.includes(path.basename(GONE)) && /is not on this Mac/.test(rn.steps.marks[1].err) && !fs.existsSync(GONE), JSON.stringify(rn && rn.steps.marks[1]));
   check('live: the brief that was there is not touched by them', fs.readFileSync(path.join(DOCS, 'BRIEF.md'), 'utf8') === docsBefore);
 }
@@ -482,6 +484,13 @@ check('live: the next talk is a new session, on the model last chosen', again.st
   const kp1 = await call('POST', '/api/talk/item', { id: ai.id, action: 'keep' });
   const ws3 = await until(async () => { const l = await stateWorks(); return l.find((x) => x.id === am.work.id) || null; });
   check('live: Bring it back puts the same piece of work back: its plan in the brief, not started, its record in the works store', kp1.status === 200 && kp1.body.item.struck === false && !kp1.body.item.work.removed && kp1.body.item.work.id === am.work.id && projBrief().includes(`### ${am.work.title}`) && projBrief().includes(planfmt.TALK_LINE) && /Brought back in Talk/.test(projBrief()) && !!worksFile()[am.work.id] && !!ws3 && ws3.fromTalk === true, kp1.text + projBrief());
+
+  // Start it from the Desk's panel (POST /api/works/start, DeskUnstarted.swift): through its Talk item, which records
+  // it started; the piece of work is no longer unstarted and has its session.
+  const ss = await call('POST', '/api/works/start', { id: am.work.id });
+  const ws4 = await until(async () => { const x = (await stateWorks()).find((y) => y.id === am.work.id); return x && x.state !== 'unstarted' && x.sessions.length ? x : null; });
+  const ai2 = ((await talkNow()).items || []).find((i) => i.id === ai.id);
+  check('live: Start it on the Desk starts a piece of work nobody started, through its Talk item', ss.status === 200 && !!ws4 && !ws4.fromTalk && !!(ai2 && ai2.work && ai2.work.started), ss.text + JSON.stringify(ws4 && { state: ws4.state, sessions: ws4.sessions.length }) + JSON.stringify(ai2 && ai2.work));
 
   // A started piece of work struck: the item is struck, the work stays.
   const sk2 = await call('POST', '/api/talk/item', { id: wi.id, action: 'strike' });

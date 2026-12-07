@@ -251,6 +251,8 @@ extension SelfTestBoard {
         settle(0.3)
         check("desk_accept_enabled_in_detail", d.buttons["accept:\(wid2)"]?.isEnabled == true && d.buttons["accept:\(wid2)"]?.kind == .primary)
         d.select(work: nil)
+        // A piece of work made in a talk that nobody started: never Working, its panel offers Start it.
+        deskUnstarted(d)
 
         // One project, picked from the column: the same column, its row lit, the main column filtered to it.
         deskOneProject(d, hub, moving)

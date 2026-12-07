@@ -96,6 +96,7 @@ export const ROUTES = [
   { m: 'POST', p: '/api/plan/discard', c: P, what: 'discard a plan draft', why: 'It throws the person\'s draft away.' },
   // Pieces of work (server/works.mjs)
   { m: 'POST', p: '/api/works/accept', c: P, what: 'accept a piece of work', why: 'Accepting says the work is done as the person asked; an agent would accept its own work.' },
+  { m: 'POST', p: '/api/works/start', c: P, what: 'start a piece of work nobody started', why: 'Starting work made in a talk is the person\'s Start it; an agent would start work the person only noted.' },
   { m: 'POST', p: '/api/works/reopen', c: P, what: 'reopen a piece of work', why: 'Taking an Accept back is the person\'s call; for work in its own worktree it unmerges the branch or, with rollBack, makes a revert commit on the base branch.' },
   { m: 'POST', p: '/api/works/worktree', c: P, what: 'remove a piece of work\'s worktree', why: 'It throws away a stopped piece of work\'s folder and branch, with what they held; an agent would throw away work it was asked to keep.' },
   // Workers on cards (server/workers.mjs, docs/WORKERS.md)

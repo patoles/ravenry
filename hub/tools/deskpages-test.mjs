@@ -18,7 +18,7 @@ const now = Date.parse('2026-12-06T12:00:00Z');
 const works = [
   { id: 'w1', project: 'firefret', projectName: 'firefret', title: 'Neck tracked', state: 'moving', plan: { current: 1, total: 3 }, sessions: [{ live: true, mine: true }] },
   { id: 'w2', project: 'notes-app', projectName: 'notes-app', title: 'Sync settings', state: 'you', sessions: [] },
-  { id: 'w3', project: 'firefret', projectName: 'firefret', title: 'A share page', state: 'moving', fromTalk: true, sessions: [] },
+  { id: 'w3', project: 'firefret', projectName: 'firefret', title: 'A share page', state: 'unstarted', fromTalk: true, sessions: [] },
 ];
 const talk = {
   talk: { messages: [{ id: 'r1', kind: 'reply' }] },

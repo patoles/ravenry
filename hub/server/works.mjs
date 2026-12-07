@@ -33,6 +33,9 @@
 //   with no done-when check: every step done), and no session of it works;
 //   with the checker on, proven by the checker's records instead;
 // - checking (the checker on): its checker's run waits or runs;
+// - unstarted: made in a talk (or an idea's Make it work) and not started, no
+//   session of it live (docs/TALK.md): never Working; it waits on Ideas' From
+//   Talk, and POST /api/works/start starts it;
 // - moving: anything else (stopped and paused plans too, said in the Now line).
 //
 // A live session of no piece of work becomes one when the person gives it
@@ -388,9 +391,13 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
     const bv = back && !(g && g.accepted) ? back(rec.id, gated ? gated.checks : pv.checks) : null;
     const bvCalls = bv ? bv.calls : [];
     const backNow = !!(bv && bv.open && (gated || working || (() => { const h = proofs.headOf((wt && wt.folder) || p.folder || null); return !h || !bv.commit || h.startsWith(bv.commit); })()));
+    // Made in a talk (or by an idea's Make it work) and not started (docs/TALK.md): nothing runs it, so it is never
+    // Working anywhere (the Desk, its counts, a project's page, Who is on what); it waits on Ideas' From Talk, Start it.
+    const unstarted = fromTalk(o) && !live.length;
     let state;
     if (g && g.accepted) state = 'accepted';
     else if (calls.length || gate) state = 'you';
+    else if (unstarted) state = 'unstarted';
     else if (gated) state = gated.allProven && !working ? 'ready' : runLive ? 'checking' : bvCalls.length || gated.asks.length ? 'you' : backNow ? 'back' : 'moving';
     else if (backNow) state = 'back';
     else if (j.allProven && !working) state = 'ready';
@@ -410,7 +417,7 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
     else if (gated && gated.failed && !working) line = `The checker failed ${gated.failed} of ${gated.total}: ${gated.checks.find((c) => c.frozen && c.state === 'failed').text}`;
     else if (d.state === 'stopped') line = `Stopped at step ${d.current} of ${d.total}`;
     else if (d.state === 'paused') line = `Paused at step ${d.current} of ${d.total}`;
-    else if (fromTalk(o) && !live.length) line = 'Not started: made in a talk, with no done-when yet';
+    else if (unstarted) line = 'Not started: made in a talk, with no done-when yet';
     else if (cur) line = `${working ? 'Step' : 'Idle at step'} ${cur.n} of ${d.total}: ${cur.text}`;
     else line = 'Every step is done';
     const sessions = rec.sessions.map((e) => {
@@ -456,7 +463,7 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
     });
   }
   // Needs you, ready, moving, then accepted, each newest first.
-  const rank = { you: 0, ready: 1, checking: 2, back: 3, moving: 4, accepted: 5 };
+  const rank = { you: 0, ready: 1, checking: 2, back: 3, moving: 4, unstarted: 5, accepted: 6 };
   out.sort((a, b) => (rank[a.state] - rank[b.state]) || String(b.accepted?.at || b.startedAt || '').localeCompare(String(a.accepted?.at || a.startedAt || '')));
   return out;
 }

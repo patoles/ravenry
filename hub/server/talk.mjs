@@ -551,9 +551,9 @@ export async function note({ kind, text, project = null, title = null } = {}) {
 // The Work items whose piece of work nobody started and nobody struck, newest first: the ones the lead can move.
 const movable = (d) => d.items.filter((i) => i.kind === 'work' && i.work && !i.work.started && !i.work.removed && !i.struck).reverse();
 
-/** Work noted in Talk, not started (`ravenry talk desk` lists them for the lead): { id, projectName, title }. */
+/** Work noted in Talk, not started (`ravenry talk desk` lists them for the lead): { id, work, projectName, title }. */
 export function workNotes() {
-  return movable(load()).map((i) => ({ id: i.id, projectName: i.work.projectName, title: i.work.title }));
+  return movable(load()).map((i) => ({ id: i.id, work: i.work.id, projectName: i.work.projectName, title: i.work.title }));
 }
 
 /**

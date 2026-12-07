@@ -6443,6 +6443,21 @@ async function worksWrite(req, res, p) {
       wantTick = true; setTimeout(tick, 30);
       return sendJson(res, 200, { ok: true, accepted: a });
     }
+    // Start it on a piece of work nobody started (made in a talk, or an idea's Make it work that did not start): as
+    // Talk's Start it, through its Talk item when it has one (the item records it started), else at once.
+    if (act === 'start') {
+      if (view.state !== 'unstarted') return sendJson(res, 409, { error: 'It is started already.' });
+      const note = talk.workNotes().find((n) => n.work === id);
+      if (note) await talk.item({ id: note.id, action: 'start' });
+      else {
+        await talkStartWork(view);
+        const idea = ideas.view().ideas.find((x) => x.became && x.became.work === id);
+        if (idea) ideas.became(idea.id, { work: id, project: view.project, started: true });
+      }
+      console.log(`works: "${plan.title}" in ${project.name} started (${by})`);
+      wantTick = true; setTimeout(tick, 30);
+      return sendJson(res, 200, { ok: true });
+    }
     if (act === 'reopen') {
       works.reopen(at.file, plan);
       console.log(`works: "${plan.title}" in ${project.name} reopened (${by})`);

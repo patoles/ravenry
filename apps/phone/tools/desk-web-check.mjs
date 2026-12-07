@@ -153,6 +153,7 @@ import { lanAddress, phoneProxy, phoneFetch } from '../../../hub/tools/as-phone.
 import { startDeskBoard, writeTraceFixture, ZONE, writeLongTranscript, PICK, ASK, LIVE_SCREEN, NEXT_STEP } from './desk-board.mjs';
 import { landing } from '../src/landing.ts';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
+import { TALK_TITLE } from '../../macos/scripts/desk-fixture.mjs';
 import { talkChecks } from './desk-talk-check.mjs';
 import { chatChecks } from './desk-chat-check.mjs';
 import { runDir } from './run-dir.mjs';
@@ -415,6 +416,12 @@ try {
   const chips = await p.evaluate(() => [...document.querySelectorAll('#dk .dk-chip:not(.nt-up)')].map((c) => c.innerText.trim()));
   const nMoving = st0.works.filter((w) => w.state === 'moving').length + st0.desk.sessions.filter((s) => s.group === 'moving').length;
   check('chips_say_the_counts', JSON.stringify(chips) === JSON.stringify([T('desk.nCalls', { n: nCalls }), T('pdesk.toAccept', { n: 1 }), T('pdesk.moving', { n: nMoving }), T('pdesk.waits', { n: st0.desk.waits.length })]), JSON.stringify(chips));
+  // A piece of work made in a talk that nobody started (desk-fixture.mjs TALK_TITLE): the hub says unstarted, and the
+  // phone never draws it under Working nor counts it there (2026-12-07: "Is it normal an Idea appears as Working?").
+  const unst = st0.works.find((w) => w.title === TALK_TITLE);
+  const mvSeen = await p.evaluate((title) => ({ head: ((document.getElementById('dk-moving') || {}).innerText || '').replace(/\s+/g, ' ').trim(), rows: [...document.querySelectorAll('#dk .dk-mv, #dk .dk-mvw')].filter((e) => e.innerText.includes(title)).length, anywhere: document.getElementById('dk').innerText.includes(title) }), TALK_TITLE);
+  check('unstarted_work_not_working', !!unst && unst.state === 'unstarted' && !mvSeen.rows && !mvSeen.anywhere && mvSeen.head === `${T('desk.moving')} · ${nMoving}`
+    && !st0.works.some((w) => w.id === unst.id && w.state === 'moving'), JSON.stringify({ state: unst && unst.state, ...mvSeen, nMoving }));
   const order = await p.evaluate(() => [...document.querySelectorAll('#dk [data-dk-card]')].map((e) => e.dataset.dkCard));
   check('every_call_has_its_card', order.length === nCalls && order.includes(`cp:${cpOf('pick').id}`) && order.includes(`gate:${gateWork.id}`) && order.includes(`s:${row('reel-maker').key}`), order.join(' '));
   // ---------------------------------------------------------------- a working session's next step

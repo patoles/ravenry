@@ -136,8 +136,13 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   done-when checks are frozen the first time its plan has some (gates.mjs
   `thawChecks`). `--project` is required; a project whose brief file is missing
   gets one started first (create.ensureBrief), and the command says so in
-  one line for the lead to pass on. On the Desk it is a Moving piece of work, "Not started: made in a
-  talk, with no done-when yet".
+  one line for the lead to pass on. Not started, it is never Working (2026-12-07: "Is it normal an Idea
+  appears as Working?"): its state is `unstarted` (works.mjs), so the Desk's Working section and counts,
+  a project's page and Who is on what leave it out on the Mac and the phone; it waits on Ideas' From
+  Talk with Make it work (docs/NAVIGATION.md step 4). Opened in the Desk's panel (from Became work,
+  say) it says how it was made and when ("made in a talk 14 h ago", never "started"), its Now line
+  "Not started: made in a talk, with no done-when yet", and Start it in place of Accept and Check now
+  (POST /api/works/start `{ id }`: through its Talk item when it has one, else as Start it starts it).
 - **Start it** (the coordinator's review, 2026-11-29; POST /api/talk/item
   `start`, so the phone has it too): a Work item starts as New work starts
   a plan (index.mjs talkStartWork: planrun `writeTalkStart` takes the "not

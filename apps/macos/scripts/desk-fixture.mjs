@@ -53,7 +53,9 @@ const clockOf = (startMin) => {
   const s = new Date(Date.now() - startMin * 60000);
   return { started: `${ymd(s)} ${hm(s)}`, at: (minAgo) => { const d = new Date(Date.now() - minAgo * 60000); return ymd(d) === ymd(s) ? hm(d) : `${ymd(d)} ${hm(d)}`; } };
 };
-const CLOCK = { notes: clockOf(150), screen: clockOf(100), boat: clockOf(70), recipe: clockOf(200), weather: clockOf(60) };
+const CLOCK = { notes: clockOf(150), screen: clockOf(100), boat: clockOf(70), recipe: clockOf(200), weather: clockOf(60), talk: clockOf(840) };
+/** The piece of work made in a talk and not started, in weather-widget's brief. */
+export const TALK_TITLE = 'Lock screen widget';
 const head = (title, c, goal, more = []) => [`### ${title}`, `Runs on its own. Started: ${c.started}. Not in the plan: stop and ask.`, `Goal: "${goal}"`, ...more, ''];
 
 export const DESK_PLANS = {
@@ -81,7 +83,11 @@ export const DESK_PLANS = {
     `- [x] Do: Read the units setting`, `  - Proof: committed 0b2c4d1 (${CLOCK.weather.at(50)})`,
     `- [x] Done when: Switching units in the app changes the widget within a minute`, `  - Proof: switched 10 times, slowest 41 s, shots/widget-units.png looked at (${CLOCK.weather.at(35)})`,
     `- [ ] Do: Tell the testers once you accept it`,
-    '', 'Log:', `- ${CLOCK.weather.at(60)} Started from your words, after you checked the steps`, `- ${CLOCK.weather.at(35)} Every done-when check proven`].join('\n'),
+    '', 'Log:', `- ${CLOCK.weather.at(60)} Started from your words, after you checked the steps`, `- ${CLOCK.weather.at(35)} Every done-when check proven`,
+    // A piece of work made in a talk that nobody started (docs/TALK.md): never under Working, never counted as working.
+    '', ...head(TALK_TITLE, CLOCK.talk, 'A lock screen widget with today and tomorrow', ['From a talk: not started yet.']),
+    `- [ ] Do: A lock screen widget with today and tomorrow`,
+    '', 'Log:', `- ${CLOCK.talk.at(840)} Made in a talk, with no done-when yet`].join('\n'),
 };
 
 const W = 100;
