@@ -68,7 +68,7 @@ const c1 = runners.commandOf('claude', { bin: '/bin/claude', dir: '/d/lead', mod
 const a1 = c1.argv;
 const at1 = (f) => a1[a1.indexOf(f) + 1];
 check('Claude Code: print mode, stream-json, the model, dontAsk, a new session', a1[1] === '-p' && at1('--output-format') === 'stream-json' && at1('--model') === 'opus' && at1('--permission-mode') === 'dontAsk' && at1('--session-id') === 'u-1' && !a1.includes('--resume'), a1.join(' '));
-check('Claude Code: read tools and only ravenry talk and decisions, the edit tools refused, the person\'s settings left out', at1('--allowedTools') === 'Read,Glob,Grep,Bash(ravenry talk:*),Bash(ravenry decisions:*)' && at1('--disallowedTools') === 'Edit,Write,NotebookEdit,MultiEdit' && a1.includes('--strict-mcp-config') && at1('--setting-sources') === 'project,local' && at1('--append-system-prompt') === 'SYS');
+check('Claude Code: read tools, web reading and only ravenry talk and decisions, the edit tools refused, the person\'s settings left out', at1('--allowedTools') === 'Read,Glob,Grep,WebFetch,WebSearch,Bash(ravenry talk:*),Bash(ravenry decisions:*)' && at1('--disallowedTools') === 'Edit,Write,NotebookEdit,MultiEdit' && a1.includes('--strict-mcp-config') && at1('--setting-sources') === 'project,local' && at1('--append-system-prompt') === 'SYS');
 const c2 = runners.commandOf('claude', { bin: '/bin/claude', dir: '/d/lead', model: 'fable', session: 'u-1', system: 'SYS' });
 check('Claude Code: the next turn resumes the same session, on the model asked', c2.argv[c2.argv.indexOf('--resume') + 1] === 'u-1' && c2.argv[c2.argv.indexOf('--model') + 1] === 'fable' && !c2.argv.includes('--session-id') && c2.sandbox === 'ravenry');
 check('Claude Code: its transcript is where Claude Code keeps it', c1.transcript('u-1').endsWith(path.join('.claude', 'projects', '-d-lead', 'u-1.jsonl')), c1.transcript('u-1'));
@@ -77,6 +77,22 @@ const cxr = runners.commandOf('codex', { bin: '/bin/codex', dir: '/d/lead', mode
 check('Codex: exec --json in its own sandbox, its folder the only writable root, the network on; then exec resume', cx.argv.slice(1, 3).join(' ') === 'exec --json' && cx.argv.includes('sandbox_mode="workspace-write"') && cx.argv.includes('sandbox_workspace_write.writable_roots=["/d/lead"]') && cx.argv.includes('sandbox_workspace_write.network_access=true') && cx.argv.includes('--ignore-user-config') && cx.sandbox === 'own' && cxr.argv.slice(1, 3).join(' ') === 'exec resume' && cxr.argv[cxr.argv.length - 2] === 'th-1', cxr.argv.join(' '));
 const co = runners.commandOf('opencode', { bin: '/bin/opencode', dir: '/d/lead', model: 'x/y', session: 's-1', system: 'SYS' });
 check('OpenCode: run --format json, edit denied, the session resumed, the prompt as its last word', co.argv.includes('--format') && co.argv[co.argv.indexOf('--session') + 1] === 's-1' && JSON.parse(co.env.OPENCODE_CONFIG_CONTENT).permission.edit === 'deny' && co.promptArg);
+// Web reading (the person, 2026-12-07: "Allow web reading"): WebFetch and WebSearch allowed, the edit tools and every
+// other Bash command still refused; Codex's live web search on; OpenCode's web fetch and web search allowed.
+{
+  const allowed = at1('--allowedTools').split(',');
+  const refused = at1('--disallowedTools').split(',');
+  check('web reading: the Claude lead may WebFetch and WebSearch, still never Edit, Write, NotebookEdit or MultiEdit, and Bash only ravenry talk and decisions',
+    allowed.includes('WebFetch') && allowed.includes('WebSearch') && ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'].every((t) => refused.includes(t) && !allowed.includes(t)) && allowed.filter((t) => t.startsWith('Bash')).join(',') === 'Bash(ravenry talk:*),Bash(ravenry decisions:*)' && !allowed.includes('Bash'), a1.join(' '));
+  const ocCfg = JSON.parse(co.env.OPENCODE_CONFIG_CONTENT);
+  const ocFile = JSON.parse(co.files[0][1]);
+  check('web reading: the OpenCode lead allows webfetch and websearch (its web search on whatever the provider), edit still denied, in its env and its config file',
+    ocCfg.permission.webfetch === 'allow' && ocCfg.permission.websearch === 'allow' && ocCfg.permission.edit === 'deny' && ocFile.permission.webfetch === 'allow' && co.env.OPENCODE_ENABLE_EXA === '1', co.env.OPENCODE_CONFIG_CONTENT);
+  check('web reading: the Codex lead has its live web search, its sandbox unchanged', cx.argv.includes('web_search="live"') && !cx.argv.includes('web_search="disabled"') && cx.argv.includes('sandbox_mode="workspace-write"'), cx.argv.join(' '));
+  const sys = talk.systemPrompt();
+  check('web reading: the lead is told it reads pages and searches, and never to ask the person to allow a tool or change a session mode',
+    /read web pages and search the web/.test(sys) && /Never ask them to allow a tool or change a permission or session mode/.test(sys) && /paste the page's text/.test(sys), sys);
+}
 const ag = runners.commandOf('antigravity', { bin: '/bin/agy', dir: '/d/lead', model: null, session: 'c-1', system: 'SYS' });
 check('Antigravity CLI: stream-json, the conversation resumed, its settings of the run\'s', ag.argv.includes('stream-json') && ag.argv[ag.argv.indexOf('--conversation') + 1] === 'c-1' && ag.argv[ag.argv.length - 1] === '-p' && ag.promptArg);
 
@@ -282,7 +298,7 @@ const a = r1.argv;
 const af = (f) => a[a.indexOf(f) + 1];
 const lead = fs.realpathSync(path.join(MC, 'talk', 'lead'));
 check('live: the lead runs in its own folder under the data folder, never a project\'s', fs.realpathSync(r1.cwd) === lead, r1.cwd);
-check('live: print mode, stream-json, Opus, dontAsk, read tools and only ravenry talk and decisions, edits refused, a new session', a[0] === '-p' && af('--output-format') === 'stream-json' && af('--model') === 'opus' && af('--permission-mode') === 'dontAsk' && af('--allowedTools') === 'Read,Glob,Grep,Bash(ravenry talk:*),Bash(ravenry decisions:*)' && af('--disallowedTools') === 'Edit,Write,NotebookEdit,MultiEdit' && /^[0-9a-f-]{36}$/.test(af('--session-id')), a.join(' '));
+check('live: print mode, stream-json, Opus, dontAsk, read tools, web reading and only ravenry talk and decisions, edits refused, a new session', a[0] === '-p' && af('--output-format') === 'stream-json' && af('--model') === 'opus' && af('--permission-mode') === 'dontAsk' && af('--allowedTools') === 'Read,Glob,Grep,WebFetch,WebSearch,Bash(ravenry talk:*),Bash(ravenry decisions:*)' && af('--disallowedTools') === 'Edit,Write,NotebookEdit,MultiEdit' && /^[0-9a-f-]{36}$/.test(af('--session-id')), a.join(' '));
 check('live: the person\'s settings and MCP servers left out', af('--setting-sources') === 'project,local' && a.includes('--strict-mcp-config'));
 check('live: its process is marked, so ravenryd never takes it for the person; it has its turn\'s token and this board', /^talk-tt[0-9a-f]{10}$/.test(r1.env.RAVENRY_PANE) && r1.env.RAVENRY_TALK_TOKEN.length >= 30 && r1.env.RAVENRY_HUB_URL === `http://127.0.0.1:${PORT}` && !('RAVENRY_SOCKET' in r1.env), JSON.stringify(r1.env));
 check('live: its prompt has the Desk and the person\'s words', r1.prompt.includes('The Desk now:') && r1.prompt.includes('Projects: Docs, Proj, Fret, Gone.') && r1.prompt.includes('Next is checker step 6'), r1.prompt);

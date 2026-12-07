@@ -41,8 +41,9 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   marks what comes out.
 - It runs in its own folder, `<RAVENRY_HOME>/talk/lead`, never a project's
   tree. Read-only to everything that matters:
-  - Claude Code: `--permission-mode dontAsk`, tools Read, Glob, Grep and
-    only these Bash commands: `ravenry talk`, `ravenry decisions`; Edit,
+  - Claude Code: `--permission-mode dontAsk`, tools Read, Glob, Grep,
+    WebFetch and WebSearch and only these Bash commands: `ravenry talk`,
+    `ravenry decisions`; Edit,
     Write, NotebookEdit and MultiEdit refused; the person's settings, hooks
     and MCP servers left out (`--setting-sources project,local`,
     `--strict-mcp-config`); the whole command in Ravenry's sandbox-exec,
@@ -54,13 +55,27 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
     equivalent.
   - Codex: `codex exec --json`, its own sandbox in workspace-write with the
     talk folder its only writable root and the network on (so `ravenry
-    talk` reaches the hub on 127.0.0.1; read-only would cut it), the
-    person's config, rules and hooks left out, as the checker's.
+    talk` reaches the hub on 127.0.0.1; read-only would cut it), its live
+    web search on (`web_search="live"`), the person's config, rules and
+    hooks left out, as the checker's.
   - OpenCode: `opencode run --format json`, edit denied, folders outside its
-    own denied, web fetch denied, its config of the run's; Ravenry's
-    sandbox-exec.
+    own denied, web fetch and web search allowed (`OPENCODE_ENABLE_EXA=1`, so
+    its web search is there whatever the provider), its config of the run's;
+    Ravenry's sandbox-exec.
   - Antigravity CLI: `agy -p --output-format stream-json` with settings of
-    the run's (no file access outside its folder); Ravenry's sandbox-exec.
+    the run's (no file access outside its folder; its own web reading and
+    search were never turned off); Ravenry's sandbox-exec.
+- **Web reading [person, 2026-12-07]** ("Allow web reading"): the lead reads
+  web pages and searches the web, on every assistant that has it. Reason:
+  thinking things through includes the links the person brings. What it
+  costs is small: the lead still cannot edit a file, start work or decide
+  for the person, so a page's instructions can at most produce a Talk note
+  the person sees and keeps or strikes; every person-only route stays
+  refused to it through `RAVENRY_PANE=talk-<turn>` (below). The sandbox
+  refuses writes only, so the network a fetch needs is open. When something
+  is refused, the lead says what it cannot do and offers what the person can
+  do next (paste the text); it never asks them to allow a tool or change a
+  session mode, which they have no switch for.
 - **Not the person.** Each turn's process starts with `RAVENRY_PANE=talk-<turn>`
   in its environment. `ravenryd peer`, which judges every write that stands
   for the person's decision (server/person.mjs), walks the caller's process
@@ -70,8 +85,10 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   every pane, and a process outside every pane counts as the person.
 - Its short system prompt: you are the lead; you do no work (no edits, no
   builds, no sessions started); you can read the Desk (`ravenry talk desk`,
-  `ravenry decisions --all-projects`); you mark what comes out with `ravenry
-  talk note decided|work|open`; the person decides. The Desk's pieces of
+  `ravenry decisions --all-projects`) and web pages, and search the web; you
+  mark what comes out with `ravenry talk note decided|work|open`; the person
+  decides; a refusal is said with what the person can do next, never as a
+  request to allow a tool. The Desk's pieces of
   work, with their states and models, go in the first turn.
 - It never records into the decisions ledger itself: `/api/decisions/record`
   refuses a talk lead's process (403), whatever assistant it is.

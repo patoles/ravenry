@@ -7,19 +7,22 @@
 // out the same ways.
 //
 // claude       `claude -p --output-format stream-json`, dontAsk, tools Read,
-//              Glob, Grep and only `ravenry talk` and `ravenry decisions` as
-//              Bash, the edit tools refused, --setting-sources project,local
+//              Glob, Grep, WebFetch and WebSearch and only `ravenry talk` and
+//              `ravenry decisions` as Bash, the edit tools refused, --setting-sources project,local
 //              and --strict-mcp-config; the first turn --session-id (the hub
 //              picks it), then --resume; Ravenry's sandbox-exec.
 // codex        `codex exec --json` then `codex exec resume <thread>`: its own
 //              sandbox in workspace-write with the lead's folder its only
-//              writable root, the network on (`ravenry talk` reaches the hub);
-//              the person's config, rules and hooks left out.
+//              writable root, the network on (`ravenry talk` reaches the hub),
+//              its live web search on; the person's config, rules and hooks
+//              left out.
 // opencode     `opencode run --format json`, then --session <id>: edit
-//              denied, web fetch denied, its config of the run's; Ravenry's
+//              denied, web fetch and web search allowed (its web search on
+//              whatever the provider), its config of the run's; Ravenry's
 //              sandbox-exec.
 // antigravity  `agy -p --output-format stream-json`, then --conversation <id>,
-//              settings of the run's; Ravenry's sandbox-exec.
+//              settings of the run's (its own web reading and search were
+//              never turned off); Ravenry's sandbox-exec.
 //
 // Only Claude Code's was run live (docs/TALK.md); the other three are built
 // from their own --help and the checker's measurements, as the checker's are.
@@ -75,7 +78,10 @@ export function familyOf(id) {
   return m ? m[1] : 'other';
 }
 
-export const CLAUDE_TOOLS = ['Read', 'Glob', 'Grep', 'Bash(ravenry talk:*)', 'Bash(ravenry decisions:*)'];
+// Web reading (docs/TALK.md section 1): thinking things through includes the
+// links the person brings. The edit tools stay refused (CLAUDE_NO_TOOLS, the
+// checker's list too) and Bash stays these two commands.
+export const CLAUDE_TOOLS = ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Bash(ravenry talk:*)', 'Bash(ravenry decisions:*)'];
 export const CLAUDE_NO_TOOLS = cr.CLAUDE_NO_TOOLS;
 
 /**
@@ -102,7 +108,7 @@ export function commandOf(k, o) {
   if (k === 'codex') {
     const common = ['--json', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
       '-c', 'sandbox_mode="workspace-write"', '-c', `sandbox_workspace_write.writable_roots=[${JSON.stringify(dir)}]`, '-c', 'sandbox_workspace_write.network_access=true',
-      '-c', 'approval_policy="never"', '-c', 'web_search="disabled"', ...cr.CODEX_OFF.flatMap((f) => ['--disable', f]), ...(model ? ['-m', model] : [])];
+      '-c', 'approval_policy="never"', '-c', 'web_search="live"', ...cr.CODEX_OFF.flatMap((f) => ['--disable', f]), ...(model ? ['-m', model] : [])];
     return {
       argv: session ? [bin, 'exec', 'resume', ...common, session, '-'] : [bin, 'exec', ...common, '-C', dir, '-'],
       env: { CMUX_CODEX_HOOKS_DISABLED: '1' }, cwd: dir, files: [], sandbox: 'own', format: 'codex', promptArg: false, sandboxFiles: [], sandboxDirs: [],
@@ -110,10 +116,10 @@ export function commandOf(k, o) {
   }
   if (k === 'opencode') {
     const xdg = path.join(dir, '.xdg');
-    const config = { $schema: 'https://opencode.ai/config.json', autoupdate: false, share: 'disabled', permission: { edit: 'deny', bash: 'allow', webfetch: 'deny' } };
+    const config = { $schema: 'https://opencode.ai/config.json', autoupdate: false, share: 'disabled', permission: { edit: 'deny', bash: 'allow', webfetch: 'allow', websearch: 'allow' } };
     return {
       argv: [bin, 'run', '--format', 'json', '--dir', dir, '--title', 'Ravenry talk', ...(model ? ['-m', model] : []), ...(session ? ['--session', session] : [])],
-      env: { XDG_CONFIG_HOME: xdg, OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_AUTOUPDATE: '1', OPENCODE_DISABLE_CLAUDE_CODE: '1' },
+      env: { XDG_CONFIG_HOME: xdg, OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_AUTOUPDATE: '1', OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_ENABLE_EXA: '1' },
       cwd: dir, files: [[path.join(xdg, 'opencode', 'opencode.json'), JSON.stringify(config, null, 2) + '\n']], sandbox: 'ravenry', format: 'opencode', promptArg: true,
       sandboxFiles: [], sandboxDirs: [],
     };
