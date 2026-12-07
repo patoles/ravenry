@@ -224,10 +224,13 @@ try {
     await p.evaluate(() => window.scrollTo(0, 0));
     await p.tap('#dk .dk-sum .nt-up');
     await until(() => p.evaluate(() => !!document.querySelector('#dk .nt-page')), 5000);
-    const showAt = await p.evaluate((k) => { const row = document.querySelector(`#dk .nt-row[data-nt-row="needs:${k.slice(3)}"]`); const b = row && [...row.querySelectorAll('[data-nt-act]')].find((x) => x.innerText.trim() === 'Show'); if (b) b.setAttribute('data-test-show', '1'); return !!b; }, tk);
+    // Found by its row each time: the list is drawn again as the other new calls arrive (newest first), so a mark
+    // put on the button goes with the old drawing.
+    const show = p.locator(`#dk .nt-row[data-nt-row="needs:${tide.id}"] [data-nt-act]`).filter({ hasText: /^\s*Show\s*$/ });
+    const showAt = !!(await until(() => show.count().then((n) => n === 1), 5000));
     check('its_activity_line_has_show', showAt);
     await shot(p, 'phone-activity-needs.png');
-    if (showAt) await p.tap('#dk [data-test-show]');
+    if (showAt) await show.tap();
     const onCard = await until(() => p.evaluate((k) => { const el = document.querySelector(`#dk [data-dk-card="${k}"]`); if (!el || document.querySelector('#dk .nt-page')) return null; const r = el.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0 ? { top: Math.round(r.top), lit: el.classList.contains('nt-lit') } : null; }, tk), 5000);
     check('show_brings_the_desk_to_that_card', !!onCard, JSON.stringify(onCard));
     await noFloat('show a call');
