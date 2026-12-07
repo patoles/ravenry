@@ -217,6 +217,78 @@ if (kind === 'antigravity') { out({ type: 'init', session_id: 'ag-1', model: 'ge
   talk._reset();
 }
 
+// ------------------------------------------------------------ what the lead can do, turn to turn
+// 2026-12-07: the web tools came in 0.1.135; a lead resumed on a session whose history held an earlier refusal answered
+// "I still can't open links in this session" without trying one. A resumed turn whose command lets the lead do
+// something else than its last turn's starts with one line from Ravenry saying what changed, once; nothing when
+// nothing changed. The Claude Code stand-in writes down each turn's prompt; the tool list is changed between turns as
+// a new version of Ravenry would.
+{
+  const SD = path.join(T, 'caps-standin');
+  fs.mkdirSync(SD, { recursive: true });
+  const PROMPTS = path.join(SD, 'prompts.jsonl');
+  const STUB = path.join(SD, 'stub.mjs');
+  fs.writeFileSync(STUB, `import fs from 'node:fs';
+const prompt = fs.readFileSync(0, 'utf8');
+fs.appendFileSync(${JSON.stringify(PROMPTS)}, JSON.stringify({ argv: process.argv.slice(2), prompt }) + '\\n');
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+out({ type: 'system', subtype: 'init', session_id: 's-caps', model: 'claude-opus-5-5' });
+out({ type: 'result', result: 'Answered.', session_id: 's-caps' });
+`);
+  const BINC = path.join(SD, 'claude');
+  fs.writeFileSync(BINC, `#!/bin/sh\nexec '${process.execPath}' '${STUB}' "$@"\n`, { mode: 0o755 });
+  talk.init({ binOf: (k) => (k === 'claude' ? BINC : null), installed: () => ({ claude: true, codex: false, opencode: false, antigravity: false }), log: () => {}, onChange: () => {}, seenModels: () => [] });
+  const idle = async () => { for (let i = 0; i < 200 && talk.running(); i++) await sleep(50); return !talk.running(); };
+  const turns = () => fs.readFileSync(PROMPTS, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const sayAndWait = async (words) => { talk.say(words); await idle(); return turns().pop(); };
+  const WEB = ['WebFetch', 'WebSearch'];
+  const keep = runners.CLAUDE_TOOLS.slice();
+  const setTools = (list) => { runners.CLAUDE_TOOLS.splice(0, runners.CLAUDE_TOOLS.length, ...list); };
+  const LINE = 'Ravenry: since your last turn you can read web pages and search the web (WebFetch, WebSearch).';
+  try {
+    talk.setLead('claude', 'opus');
+    setTools(keep.filter((x) => !WEB.includes(x)));
+    const p1 = await sayAndWait('Read https://example.com for me.');
+    const s1 = JSON.parse(fs.readFileSync(talk.FILE, 'utf8')).open.session;
+    check('what the lead can do: a new session is told nothing; what its turn allowed is kept with the session', p1.argv.includes('--session-id') && !/^Ravenry:/m.test(p1.prompt) && Array.isArray(s1.caps) && s1.caps.includes('tool:Read') && !s1.caps.includes('tool:WebFetch'), JSON.stringify({ prompt: p1.prompt, caps: s1.caps }));
+    const p2 = await sayAndWait('Same tools, another question.');
+    check('what the lead can do: nothing changed, no line from Ravenry', p2.argv.includes('--resume') && p2.prompt === 'Same tools, another question.', p2.prompt);
+    setTools(keep);
+    const p3 = await sayAndWait('And now?');
+    check('what the lead can do: the turn after the web tools came starts with Ravenry\'s line saying so, then the person\'s words', p3.argv.includes('--resume') && p3.prompt.startsWith(LINE) && /an earlier refusal in this talk does not hold now/.test(p3.prompt) && p3.prompt.endsWith('does not hold now.\n\nAnd now?') && (p3.prompt.match(/^Ravenry:/gm) || []).length === 1, p3.prompt);
+    const p4 = await sayAndWait('Thanks.');
+    check('what the lead can do: said once: the next turn has no line', p4.prompt === 'Thanks.', p4.prompt);
+    setTools(keep.filter((x) => x !== 'WebSearch'));
+    const p5 = await sayAndWait('One more.');
+    check('what the lead can do: a tool taken away is said too, worked out from the difference', p5.prompt.startsWith('Ravenry: since your last turn you can no longer search the web (WebSearch).') && p5.prompt.endsWith('(WebSearch).\n\nOne more.'), p5.prompt);
+    setTools(keep);
+    await sayAndWait('Back.');
+    // A talk resumed on a session kept before Ravenry kept what it could do (0.1.136 and earlier): told once what it can do now.
+    const j = JSON.parse(fs.readFileSync(talk.FILE, 'utf8'));
+    delete j.open.session.caps;
+    fs.writeFileSync(talk.FILE, JSON.stringify(j));
+    talk._reset();
+    const p6 = await sayAndWait('Can you open links?');
+    const p7 = await sayAndWait('Good.');
+    check('what the lead can do: a session from before Ravenry kept it is told once what it can do now, web pages among it', p6.prompt.startsWith('Ravenry: on this turn you can ') && /read web pages and search the web/.test(p6.prompt) && p6.prompt.includes('WebFetch, WebSearch') && p6.prompt.endsWith('Can you open links?') && p7.prompt === 'Good.', p6.prompt + ' / ' + p7.prompt);
+    // Another assistant: worked out the same way from its own command (Codex's live web search, OpenCode's permissions).
+    const cxOff = runners.commandOf('codex', { bin: '/bin/codex', dir: '/d/lead', model: null, session: 'th-1', system: 'SYS' });
+    const cxOn = runners.commandOf('codex', { bin: '/bin/codex', dir: '/d/lead', model: null, session: 'th-1', system: 'SYS' });
+    cxOff.argv = cxOff.argv.map((x) => (x === 'web_search="live"' ? 'web_search="disabled"' : x));
+    const ocOn = runners.commandOf('opencode', { bin: '/bin/opencode', dir: '/d/lead', model: null, session: 's-1', system: 'SYS' });
+    const ocOff = { ...ocOn, env: { ...ocOn.env, OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: { edit: 'deny', bash: 'allow', webfetch: 'deny', websearch: 'deny' } }) } };
+    const nCx = runners.capsNotice(runners.capsOf('codex', cxOff), runners.capsOf('codex', cxOn));
+    const nOc = runners.capsNotice(runners.capsOf('opencode', ocOff), runners.capsOf('opencode', ocOn));
+    check('what the lead can do: Codex and OpenCode are told the same way from their own command; nothing when it is the same',
+      nCx === 'Ravenry: since your last turn you can search the web (web_search). Use them on this turn when they help: an earlier refusal in this talk does not hold now.' && nOc === 'Ravenry: since your last turn you can read web pages and search the web (webfetch, websearch). Use them on this turn when they help: an earlier refusal in this talk does not hold now.' && runners.capsNotice(runners.capsOf('codex', cxOn), runners.capsOf('codex', cxOn)) === null && runners.capsNotice(runners.capsOf('antigravity', ag), runners.capsOf('antigravity', ag)) === null, `${nCx} / ${nOc}`);
+  } finally { setTools(keep); }
+  const sys = talk.systemPrompt();
+  check('the lead\'s rules: its tools can change between turns; it tries the tool before saying it cannot; an earlier refusal is no reason not to try',
+    /Your tools can change between turns/.test(sys) && /Before telling the person you cannot do something, try the tool on this turn/.test(sys) && /an earlier refusal in this talk, yours or a tool's, is not a reason not to try/.test(sys), sys);
+  talk.end();
+  talk._reset();
+}
+
 // ------------------------------------------------------------ live, through a real board and daemon
 const BIN = process.env.RAVENRYD_BIN && path.resolve(process.env.RAVENRYD_BIN);
 if (!BIN) {

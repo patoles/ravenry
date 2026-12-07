@@ -108,6 +108,26 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   - Antigravity CLI: `agy -p`, then `--conversation <id>`.
   - A switch to another assistant starts a new session of it, given the
     talk so far (the hub's copy of the thread) in its first prompt.
+- **When what the lead can do changes** (2026-12-07: after 0.1.136 gave it
+  the web tools, the lead, resumed on a session whose history held an
+  earlier refusal, answered "I still can't open links in this session"
+  without trying one). Each turn's command is read into what it lets the
+  lead do (talkrunners.mjs `capsOf`: Claude Code's allowed tools less the
+  refused ones and its permission settings, Codex's live web search,
+  network and `-c` settings, OpenCode's allowed permissions, Antigravity's
+  settings, and whether Ravenry's sandbox wraps it), kept with the talk's
+  session in talk.json (`session.caps`). The first resumed turn whose list
+  differs starts its prompt with one line from Ravenry worked out from the
+  difference (`capsNotice`), e.g. "Ravenry: since your last turn you can
+  read web pages and search the web (WebFetch, WebSearch). Use them on this
+  turn when they help: an earlier refusal in this talk does not hold now.";
+  a tool taken away is said as "you can no longer ...". Said once: the
+  turn's list is then the session's. A session kept before Ravenry kept the
+  list is told once what the lead can do now. The lead's prompt says its
+  tools can change between turns and that it tries the tool on this turn
+  before telling the person it cannot: an earlier refusal is no reason not
+  to try. On every assistant with resumed sessions (all four); a new session
+  needs no line.
 - Every reply carries the model that answered, from the assistant's own
   stream (Claude Code: each message's `message.model`, said "Opus 5.5" by
   server/models.mjs), never the one asked for. When the stream names none,

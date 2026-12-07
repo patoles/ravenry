@@ -5,6 +5,8 @@
 // - Each message is one print-mode turn of the lead's assistant, resumed on
 //   the same assistant session (server/talkrunners.mjs), started by the hub
 //   in the lead's own folder (<RAVENRY_HOME>/talk/lead), never a project's.
+//   What the turn lets the lead do is kept with the session (`caps`); a
+//   resumed turn after it changed starts with one line from Ravenry saying so.
 //   Its process carries RAVENRY_PANE=talk-<turn>: `ravenryd peer` then
 //   judges it, and everything it starts, as not the person (server/person.mjs).
 // - Every reply carries the model that answered, read from the assistant's
@@ -28,7 +30,7 @@
 //   word too, and `names` keeps it for the next talks.
 //
 // talk.json (mode 0600): { version, lead: { assistant, model }, open: null |
-// { id, startedAt, messages, session: { assistant, id }, switched }, items,
+// { id, startedAt, messages, session: { assistant, id, transcript, caps }, switched }, items,
 // talks: [{ id, startedAt, endedAt }], names: { "<assistant>:<model asked>":
 // the name its stream gave } }.
 
@@ -197,6 +199,7 @@ export function systemPrompt() {
     'Mark only what the person decided or asked for; the person keeps or strikes each one. Never record a decision any other way.',
     'A piece of work goes in the project the person named, never in another one as a fallback. A project with no brief is fine: Ravenry starts its brief itself.',
     'If a command was refused earlier in this talk, run it again before telling the person it cannot be done: Ravenry may have changed since.',
+    'Your tools can change between turns, and a line from Ravenry at the start of a message says what changed. Before telling the person you cannot do something, try the tool on this turn: an earlier refusal in this talk, yours or a tool\'s, is not a reason not to try.',
     'When a tool or command is refused, say plainly what you cannot do and offer the next thing the person can do (paste the page\'s text, for one). Never ask them to allow a tool or change a permission or session mode: they have no switch for it.',
     'A piece of work noted in the wrong project moves while it is not started: `ravenry talk note move ITEM --project NAME` (`ravenry talk desk` lists the items).',
     'When you offered a choice, a bare "ok" picks nothing: ask which one.',
@@ -211,17 +214,22 @@ function said(m) {
   return null;
 }
 
-/** A turn's prompt: on a new session, the Desk (and, after a switch of assistant, the talk so far), then the message. */
-export function promptOf(t, msg, { first = false, withSystem = false, desk = '' } = {}) {
+/**
+ * A turn's prompt: on a new session, the Desk (and, after a switch of assistant, the talk so far), then the message;
+ * on a resumed one, Ravenry's line on what the lead can do now when that changed since its last turn (`notice`).
+ */
+export function promptOf(t, msg, { first = false, withSystem = false, desk = '', notice = null } = {}) {
   const pics = (msg.pictures || []).map((p) => `They attached a picture: ${p.path} (look at it).`);
   const out = [];
   if (withSystem) out.push(systemPrompt(), '');
+  if (notice && !first) out.push(notice, '');
   if (first) {
     if (desk) out.push('The Desk now:', desk, '');
     const before = t.messages.filter((m) => m !== msg && m.id !== msg.id && !m.partial).map(said).filter(Boolean);
     if (before.length) out.push('The talk so far:', ...before, '');
   }
-  out.push(first ? 'The person says:' : '', msg.text, ...pics);
+  if (first) out.push('The person says:');
+  out.push(msg.text, ...pics);
   return out.filter((x, i) => x !== '' || i > 0).join('\n').trim();
 }
 
@@ -258,9 +266,12 @@ function startTurn(t, msg) {
   const resume = t.session && t.session.assistant === assistant ? t.session.id : null;
   const first = !resume;
   const newSession = assistant === 'claude' && !resume ? crypto.randomUUID() : null;
-  const prompt = promptOf(t, msg, { first, withSystem: first && assistant !== 'claude', desk: first ? safe(() => deps.deskText(), '') : '' });
   fs.mkdirSync(LEAD, { recursive: true, mode: 0o700 });
   const c = runners.commandOf(assistant, { bin, dir: LEAD, model, session: resume, newSession, system: systemPrompt(), minutes: TURN_MS / 60000 });
+  // What this turn lets the lead do, kept with the session; a resumed one is told once when it changed since its last turn.
+  const caps = runners.capsOf(assistant, c, { sandboxed: c.sandbox === 'ravenry' && sandboxed() });
+  const notice = resume ? runners.capsNotice(t.session.caps, caps) : null;
+  const prompt = promptOf(t, msg, { first, withSystem: first && assistant !== 'claude', desk: first ? safe(() => deps.deskText(), '') : '', notice });
   try { runners.writeFiles(c); } catch (e) { console.error('talk: files:', e.message); }
   const id = newId('tt');
   const token = crypto.randomBytes(24).toString('base64url');
@@ -280,8 +291,8 @@ function startTurn(t, msg) {
   const acc = { text: '', parts: [], model: null, session: null, error: null };
   let child;
   try { child = spawn(argv[0], argv.slice(1), { cwd: LEAD, env, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { acc.error = `It did not start: ${e.message}`; }
-  turn = { id, token, child, replyId, talk: t.id, assistant, model, startedAt: Date.now(), acc, newSession, stopped: null, transcript: c.transcript || null };
-  deps.log(`${t.id}: a reply from ${assistant}, ${model || 'its default'}${resume ? ', resumed' : ', a new session'}`);
+  turn = { id, token, child, replyId, talk: t.id, assistant, model, startedAt: Date.now(), acc, newSession, stopped: null, transcript: c.transcript || null, caps };
+  deps.log(`${t.id}: a reply from ${assistant}, ${model || 'its default'}${resume ? ', resumed' : ', a new session'}${notice ? ', told what it can do now' : ''}`);
   if (!child) return endTurn(turn, null, null);
   const me = turn;
   child.stdin.on('error', () => {});
@@ -344,7 +355,7 @@ function endTurn(me, code, sig) {
   else if (me.acc.error && code !== 0) reply.error = me.acc.error;
   // The session to resume: the one its stream named, else the one Claude Code was given.
   const sid = me.acc.session || (me.newSession && reply.text ? me.newSession : null);
-  if (sid) t.session = { assistant: me.assistant, id: sid, transcript: me.transcript ? me.transcript(sid) : null };
+  if (sid) t.session = { assistant: me.assistant, id: sid, transcript: me.transcript ? me.transcript(sid) : null, caps: me.caps };
   if (reply.text) t.switched = false;
   // Its items say the model that answered.
   for (const it of d.items) if (it.from && it.from.reply === reply.id) { it.from.model = reply.model.name; it.from.modelId = reply.model.id; it.from.family = reply.model.family; }

@@ -24,6 +24,10 @@
 //              settings of the run's (its own web reading and search were
 //              never turned off); Ravenry's sandbox-exec.
 //
+// On every assistant, a resumed turn whose command lets the lead do something
+// else than its last turn's starts with one line from Ravenry saying what
+// changed (capsOf, capsNotice).
+//
 // Only Claude Code's was run live (docs/TALK.md); the other three are built
 // from their own --help and the checker's measurements, as the checker's are.
 
@@ -136,6 +140,97 @@ export function commandOf(k, o) {
     };
   }
   throw new Error(`The lead does not run on ${k}.`);
+}
+
+// ------------------------------------------------------------ what the lead can do, turn to turn
+// A resumed session remembers what the lead could do on its earlier turns
+// (2026-12-07: the web tools came in 0.1.135, and a lead whose history held an
+// earlier refusal answered "I still can't open links in this session" without
+// trying one). Each turn's command is read into what it lets the lead do
+// (`capsOf`); the hub keeps that with the talk's session and, when the next
+// turn's differs, starts that turn's prompt with one line from Ravenry saying
+// what changed (`capsNotice`, docs/TALK.md section 2).
+
+/**
+ * What a turn's command `c` on `k` lets the lead do: sorted keys, `tool:<name>`
+ * for a tool it may use, `set:<name>=<value>` for a setting it runs under.
+ * `sandboxed`: whether Ravenry's sandbox-exec wraps it this turn.
+ */
+export function capsOf(k, c, { sandboxed = c.sandbox === 'ravenry' } = {}) {
+  const out = new Set();
+  const argv = c.argv || [];
+  const val = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : null; };
+  if (k === 'claude') {
+    const refused = new Set(String(val('--disallowedTools') || '').split(',').filter(Boolean));
+    for (const t of String(val('--allowedTools') || '').split(',')) if (t && !refused.has(t)) out.add(`tool:${t}`);
+    for (const f of ['--permission-mode', '--setting-sources']) if (val(f)) out.add(`set:${f.slice(2)}=${val(f)}`);
+    if (argv.includes('--strict-mcp-config')) out.add('set:strict-mcp-config=on');
+  } else if (k === 'codex') {
+    for (let i = 0; i < argv.length - 1; i++) {
+      if (argv[i] === '--disable') out.add(`set:${argv[i + 1]}=off`);
+      if (argv[i] !== '-c') continue;
+      const [key, ...rest] = argv[i + 1].split('=');
+      const v = rest.join('=');
+      if (key === 'web_search') { if (v !== '"disabled"') out.add('tool:web_search'); }
+      else if (key === 'sandbox_workspace_write.network_access') { if (v === 'true') out.add('tool:network'); }
+      else out.add(`set:${key}=${v}`);
+    }
+    for (const f of ['--ignore-user-config', '--ignore-rules']) if (argv.includes(f)) out.add(`set:${f.slice(2)}=on`);
+  } else if (k === 'opencode') {
+    let cfg = {};
+    try { cfg = JSON.parse((c.env || {}).OPENCODE_CONFIG_CONTENT || '{}'); } catch { /* none */ }
+    for (const [name, v] of Object.entries(cfg.permission || {})) if (v === 'allow') out.add(`tool:${name}`);
+    for (const e of ['OPENCODE_ENABLE_EXA', 'OPENCODE_DISABLE_CLAUDE_CODE']) if ((c.env || {})[e]) out.add(`set:${e}=${c.env[e]}`);
+  } else if (k === 'antigravity') {
+    for (const [, text] of c.files || []) {
+      let s = {};
+      try { s = JSON.parse(text); } catch { continue; }
+      for (const [name, v] of Object.entries(s)) if (name !== 'trustedWorkspaces') out.add(`set:${name}=${typeof v === 'string' ? v : JSON.stringify(v)}`);
+    }
+  }
+  if (c.sandbox === 'ravenry') out.add(`set:Ravenry's sandbox=${sandboxed ? 'on' : 'off'}`);
+  return [...out].sort();
+}
+
+// A tool as the lead's line says it; another one is "use <its name>".
+const TOOL_SAID = {
+  WebFetch: 'read web pages', WebSearch: 'search the web', Read: 'read files', Glob: 'find files by name', Grep: 'search inside files',
+  'Bash(ravenry talk:*)': 'run `ravenry talk`', 'Bash(ravenry decisions:*)': 'run `ravenry decisions`',
+  web_search: 'search the web', network: 'reach the network', webfetch: 'read web pages', websearch: 'search the web', edit: 'edit files', bash: 'run commands',
+};
+const and = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+const toolsSaid = (keys) => { const names = keys.map((x) => x.slice(5)); return `${and([...new Set(names.map((n) => TOOL_SAID[n] || `use ${n}`))])} (${names.join(', ')})`; };
+const TRY = 'Use them on this turn when they help: an earlier refusal in this talk does not hold now.';
+
+/**
+ * The line a resumed turn's prompt starts with when what the lead can do
+ * changed since its last turn (`prev`, `cur`: `capsOf` lists), else null.
+ * `prev` not a list (a session from before Ravenry kept it): what it can do now.
+ */
+export function capsNotice(prev, cur) {
+  const now = Array.isArray(cur) ? cur : [];
+  if (!Array.isArray(prev)) {
+    const tools = now.filter((x) => x.startsWith('tool:'));
+    return tools.length ? `Ravenry: on this turn you can ${toolsSaid(tools)}. ${TRY}` : null;
+  }
+  const was = new Set(prev);
+  const is = new Set(now);
+  const added = now.filter((x) => !was.has(x));
+  const gone = prev.filter((x) => !is.has(x));
+  if (!added.length && !gone.length) return null;
+  const parts = [];
+  const tAdd = added.filter((x) => x.startsWith('tool:'));
+  const tGone = gone.filter((x) => x.startsWith('tool:'));
+  if (tAdd.length) parts.push(`you can ${toolsSaid(tAdd)}`);
+  if (tGone.length) parts.push(`you can no longer ${toolsSaid(tGone)}`);
+  const setOf = (xs) => new Map(xs.filter((x) => x.startsWith('set:')).map((x) => { const s = x.slice(4); const i = s.indexOf('='); return [s.slice(0, i), s.slice(i + 1)]; }));
+  const sAdd = setOf(added);
+  const sGone = setOf(gone);
+  for (const name of new Set([...sAdd.keys(), ...sGone.keys()])) {
+    if (sAdd.has(name)) parts.push(`${name} is now ${sAdd.get(name)}${sGone.has(name) ? ` (was ${sGone.get(name)})` : ''}`);
+    else parts.push(`${name} is no longer ${sGone.get(name)}`);
+  }
+  return `Ravenry: since your last turn ${parts.join('; ')}.${tAdd.length ? ` ${TRY}` : ''}`;
 }
 
 /**
