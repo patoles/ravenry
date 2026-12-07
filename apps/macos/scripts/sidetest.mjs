@@ -587,6 +587,9 @@ const BANG = SCREEN === 'bang';
 const CHATFAST = SCREEN === 'chatfast';
 const DESK = SCREEN === 'desk' || HOME || PASTE || BANG || CHATFAST;
 if (HOME) { fs.mkdirSync(env.RAVENRY_DESKTOP_DATA, { recursive: true }); fs.writeFileSync(path.join(env.RAVENRY_DESKTOP_DATA, 'settings.json'), JSON.stringify({ version: 1, openOn: 'desk' })); }
+// SIDETEST_OPEN_ON=desk|projects: any screen's window opens there, as the person's setting says (--screen restart with
+// desk: the card after a restart where the Desk shows it).
+if (!HOME && /^(desk|projects)$/.test(process.env.SIDETEST_OPEN_ON || '')) { fs.mkdirSync(env.RAVENRY_DESKTOP_DATA, { recursive: true }); fs.writeFileSync(path.join(env.RAVENRY_DESKTOP_DATA, 'settings.json'), JSON.stringify({ version: 1, openOn: process.env.SIDETEST_OPEN_ON })); }
 // Beside them, quiet projects (no work, no call): 32 projects in all, as a real hub holds.
 // And the person's ordinary sessions, of no piece of work, one in each state (DESK_SESSIONS).
 // The checker's Claude Code (checker-fixture.mjs): a stand-in that never calls a model.

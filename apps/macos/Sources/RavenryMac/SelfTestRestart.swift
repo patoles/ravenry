@@ -29,6 +29,14 @@ extension SelfTestBoard {
         let got = wait(30) { (hub.state?.raw["restart"] as? [String: Any]) != nil }
         let c = hub.state?.raw["restart"] as? [String: Any] ?? [:]
         check("restart_card_in_state", got, "\(c["title"] ?? "none")")
+        // Open on: Desk (SIDETEST_OPEN_ON=desk): where the card shows when the window is the Desk.
+        if board.openOnWhere == "desk" {
+            let inFront = wait(12) { self.board.front == .start && !self.board.deskShown && self.board.deskFrame && card.window != nil && !card.isHiddenOrHasHiddenAncestor }
+            settle(0.8)
+            check("restart_card_in_front_on_the_desk", inFront, "front \(board.front), deskShown \(board.deskShown), deskFrame \(board.deskFrame), card hidden \(card.isHiddenOrHasHiddenAncestor), log \(board.log.suffix(8).joined(separator: " | "))")
+            pictures("restart-desk")
+            return
+        }
         check("restart_start_in_middle", wait(10) { self.board.front == .start && card.window != nil && !card.isHiddenOrHasHiddenAncestor }, "front \(board.front)")
         settle(0.6)
         // At the top of the middle, where the tabs would be: under the strip, over Start.
