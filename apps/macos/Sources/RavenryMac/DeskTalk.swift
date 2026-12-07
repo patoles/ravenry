@@ -551,6 +551,8 @@ final class DeskTalkPage: Box {
         var v: [NSView?] = []
         if editing == id {
             let f = DeskWrapField(t("talk.placeholder"), value: i["text"] as? String ?? "")
+            // An item is one line (the phone's edit joins its lines too): Return saves it.
+            f.keepsLines = false
             f.font = Fonts.pt(14)
             f.onSubmit = { [weak self] s in self?.itemAct(id, "edit", text: s) }
             editField = f

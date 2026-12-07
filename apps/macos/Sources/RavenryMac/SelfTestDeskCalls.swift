@@ -106,8 +106,9 @@ extension SelfTestBoard {
         settle(0.2)
     }
 
-    /// Pasted on two lines: one line in the box, the arrow blue, Shift or Option with Return add no line, the arrow sends.
-    func deskSayArrowSends(_ d: DeskView, key: String, pasted: String, want: String) {
+    /// Pasted on two lines: both kept in the box (its words keep their lines, NewLine), the arrow blue; Option+Return and
+    /// Control+Return each add a line, nothing sent; the arrow sends (2026-12-07: they became one line before).
+    func deskSayArrowSends(_ d: DeskView, key: String, pasted: String) {
         let sk = String(key.split(separator: ":", maxSplits: 1).last ?? "")
         let box0 = sayField(d, key)?.superview as? DeskSayBox
         check("desk_say_box_dark_well", box0 != nil && box0?.ring == nil && box0?.fill == "win" && d.sendButtons[key]?.has == false && sayField(d, key)?.focusRingType == NSFocusRingType.none,
@@ -115,14 +116,14 @@ extension SelfTestBoard {
         deskSayType(d, key: key, pasted)
         let f = sayField(d, key)
         let box = f?.superview as? DeskSayBox
-        check("desk_say_pasted_lines_one", f?.stringValue == want, f?.stringValue ?? "none")
+        check("desk_say_pasted_lines_kept", f?.stringValue == pasted, f?.stringValue ?? "none")
         check("desk_say_arrow_blue_with_words", d.sendButtons[key]?.has == true && box?.fill == "input" && box?.ring == nil, "arrow \(String(describing: d.sendButtons[key]?.has)) fill \(box?.fill ?? "none")")
         if let ed = f?.currentEditor() as? NSTextView {
             ed.doCommand(by: #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
             ed.doCommand(by: #selector(NSResponder.insertLineBreak(_:)))
         }
         settle(0.2)
-        check("desk_say_no_new_line", sayField(d, key)?.stringValue == want && !d.log.contains("replied \(sk)"), sayField(d, key)?.stringValue ?? "none")
+        check("desk_say_option_return_adds_lines", sayField(d, key)?.stringValue == pasted + "\n\n" && !d.log.contains("replied \(sk)"), (sayField(d, key)?.stringValue ?? "none").debugDescription)
         if let s = d.sendButtons[key] { pressDesk(s) }
         check("desk_say_arrow_sends", wait(8) { d.log.contains("replied \(sk)") }, d.log.suffix(3).joined(separator: " | "))
     }

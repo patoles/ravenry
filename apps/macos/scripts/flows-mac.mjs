@@ -2297,6 +2297,79 @@ flow('ask-long-answer', '2026-12-06 ("Should the 4,000-character limit on notes 
     await c.key('a', ['cmd']); await c.key('Backspace');
   }, { limit: 300000 });
 
+// ============ Shift+Return in every message box (appended with the fix; Desk.swift NewLine and DeskField.keepsLines)
+flow('shift-return-new-line', '2026-12-07 ("I noticed in Talk: shift+enter doesnt jump line, it just sends the message")',
+  'in Talk\'s box, a session\'s chat box and a Back to you card\'s Say what\'s next box: a line typed, Shift+Return, a second line: the box holds both lines and has grown, nothing sent; Return sends them as one message with its line break (Talk\'s lead, the session\'s prompt), the box empty again',
+  async (c) => {
+    const one = 'Flow first line', two = 'and the second one';
+    const both = `${one}\n${two}`;
+    const fake = c.B.hub.fake;
+    need(fake, 'no fake terminal state to read what the session got (attached?)');
+    const sentTo = (project) => { const f = JSON.parse(fs.readFileSync(fake, 'utf8')); const sf = (f.workspaces || []).find((w) => w.title === project)?.surfaces?.[0]?.id; return (sf && f.prompts && f.prompts[sf] && f.prompts[sf].sent) || []; };
+    // Into a box (`boxOf` finds it in a tree), as he clicks it, empty to start.
+    const into = async (boxOf, cls, what) => {
+      const t = need(await reveal(c, boxOf), `${what} is not drawn`);
+      const box = need(boxOf(t), `${what} is not in sight`);
+      for (let i = 0; i < 3; i++) { await c.press(box); const f = await c.focus(); if (f.field === cls) break; if (i === 2) throw new (f.keyWindow === false ? CheckError : AppError)(`${what}, clicked three times, kept no keyboard (${f.responder || 'nothing'} has it)`); await c.pump(300); }
+      await clearBox(c);
+      return box;
+    };
+    // A line, Shift+Return, a second line: both in the box, which is taller, and nothing sent.
+    const twoLines = async (name, boxOf, cls, sent) => {
+      const n0 = await sent();
+      await c.type(one);
+      await c.pump(200);
+      const h1 = (boxOf(await c.tree()) || {}).h || 0;
+      await c.key('Return', ['shift']);
+      await c.type(two);
+      await c.pump(300);
+      const f = await c.focus();
+      const h2 = (boxOf(await c.tree()) || {}).h || 0;
+      c.ok(`${name}_holds_two_lines`, f.field === cls && f.words === both, { field: f.field, words: f.words });
+      c.ok(`${name}_grew_a_line`, h2 >= h1 + 10, { oneLine: h1, twoLines: h2 });
+      c.ok(`${name}_nothing_sent`, (await sent()) === n0, { before: n0, after: await sent() });
+    };
+
+    // Talk's box: its lead is given both lines as one message.
+    await pressRow(c, 'Talk', { text: 'Talk', in: [90, 0, 300, 45] });
+    await c.pump(500);
+    for (let i = 0; i < 100; i++) { const tk = (await c.B.hub.state()).talk || {}; if (!(tk.talk && tk.talk.replying)) break; await c.pump(150); }
+    const talkSaid = async () => (((((await c.B.hub.state()).talk || {}).talk || {}).messages) || []).filter((m) => m.kind === 'you').length;
+    await into(talkBoxOf, 'DeskWrapField', 'Talk\'s box');
+    await twoLines('talk', talkBoxOf, 'DeskWrapField', talkSaid);
+    await c.shot('shift-return-talk-two-lines');
+    await c.key('Return', [], null);
+    let mine = null;
+    for (let i = 0; i < 40 && !mine; i++) { const tk = ((await c.B.hub.state()).talk || {}).talk; mine = tk && (tk.messages || []).find((m) => m.kind === 'you' && m.text === both); if (!mine) await c.pump(150); }
+    const ft = await c.focus();
+    c.ok('talk_return_sends_both_lines', !!mine && ft.words === '' && ft.field === 'DeskWrapField', { arrived: !!mine, words: ft.words, field: ft.field });
+
+    // A session's chat box: the session's prompt is given both lines as one message.
+    await chatBox(c, 'reel-maker');
+    const chatBoxOf = (tt) => tt.nodes.find((n) => n.s && n.c === 'DeskSayField' && n.vx > 700 && n.ph === 'Say it to the session, then Return') || null;
+    await twoLines('chat', chatBoxOf, 'DeskSayField', async () => sentTo('reel-maker').length);
+    const s0 = sentTo('reel-maker').length;
+    await c.key('Return', [], null);
+    let got = null;
+    for (let i = 0; i < 60 && !got; i++) { const s = sentTo('reel-maker'); if (s.length > s0) got = s.slice(s0); else await c.pump(150); }
+    const fc = await c.focus();
+    c.ok('chat_return_sends_both_lines', !!got && got.length === 1 && got[0] === both && fc.words === '', { got, words: fc.words });
+
+    // A Back to you card's Say what's next: the session is given both lines as one reply.
+    // (reel-maker's, as back-to-you-card finds it: the box under its reply's words, in the Desk's column).
+    await handBack(c, 'reel-maker', 'Flow: and the end titles?');
+    await c.home();
+    const said = 'The music is on the second track now.';
+    const backBoxOf = (tt) => { const w = tt.nodes.find((n) => (n.t || '').includes(said) && n.h > 0 && n.x > 270 && n.x < 900); return w ? tt.nodes.find((n) => n.c === 'DeskSayField' && n.h > 0 && /^Say what's next/.test(n.ph || '') && n.y > w.y && n.y < w.y + 300) || null : null; };
+    await into(backBoxOf, 'DeskSayField', 'a Back to you card\'s box');
+    const b0 = sentTo('reel-maker').length;
+    await twoLines('back', backBoxOf, 'DeskSayField', async () => sentTo('reel-maker').length);
+    await c.key('Return', [], null);
+    let back = null;
+    for (let i = 0; i < 60 && !back; i++) { const s = sentTo('reel-maker'); if (s.length > b0) back = s.slice(b0); else await c.pump(150); }
+    c.ok('back_return_sends_both_lines', !!back && back.length === 1 && back[0] === both, { got: back });
+  });
+
 flow('cards-in-chat-panel', '2026-12-07 ("style is all broken, and can\'t uncollapse the card (immediately collapses again)"; his screenshots: a pick cut at a fixed height, its words box over picture B, C out of reach, an ask\'s options empty pills under the box)',
   'a session asks a pick of three pictures and an ask with a long question and two options from its pane: folded, then pressed, the pick opens with its chat beside it and is still open 2 s later; in that chat\'s panel (560 points) each card lays out whole: every picture and option inside its card, its words box under them, never over one, each whole in sight once scrolled to with the wheel and a press at its middle landing on it, the question at the size the column draws it; picture C and the second option pressed there answer both',
   async (c) => {

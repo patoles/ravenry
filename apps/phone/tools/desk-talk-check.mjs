@@ -9,7 +9,9 @@
 //
 // - the Talk row sits under the Desk's chips: "Talk", the lead's model, an
 //   idle line before any talk; Talk with no talk yet opens on the talk;
-// - said from the box: POST /api/talk/say with the words, the reply in its
+// - said from the box: POST /api/talk/say with the words (with a keyboard,
+//   Shift+Enter starts a second line, the box growing, nothing sent; Enter
+//   sends both lines), the reply in its
 //   model's colours with its model and the marks of what came out of it
 //   (Decided, Became work: <project>, Still open); the model switched from
 //   its sheet (POST /api/talk/model), a divider in the thread; Stop while a
@@ -184,7 +186,29 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
   const r1 = await sayIt(TALK_SAYS[0]);
   const say1 = await posted('/api/talk/say', (b) => b.text === TALK_SAYS[0]);
   check('say_posts_the_words', !!say1 && !!r1 && r1.items.some((i) => i.kind === 'decided'), JSON.stringify(r1 && r1.items));
-  await sayIt(TALK_SAYS[1]);
+  // Its words keep their lines (2026-12-07: "in Talk: shift+enter doesnt jump line, it just sends the message"): with a
+  // keyboard, Shift+Enter starts a second line in the box, which grows, nothing sent; Enter then sends both lines.
+  {
+    const [l1, l2] = ['Good.', TALK_SAYS[1].replace(/^Good\. /, '')];
+    const n = posts.filter((x) => x.path === '/api/talk/say').length;
+    const nr = ((await talkOf()).talk || { messages: [] }).messages.filter((m) => m.kind === 'reply' && !m.partial).length;
+    await p.tap('#tk-in');
+    await p.fill('#tk-in', '');
+    const h0 = await p.evaluate(() => document.getElementById('tk-in').getBoundingClientRect().height);
+    await p.keyboard.type(l1);
+    await p.keyboard.press('Shift+Enter');
+    await p.keyboard.type(l2);
+    await sleep(300);
+    const box = await p.evaluate(() => { const i = document.getElementById('tk-in'); return { value: i.value, h: i.getBoundingClientRect().height, focused: document.activeElement === i }; });
+    check('talk_shift_enter_adds_a_line', box.value === `${l1}\n${l2}` && box.focused && posts.filter((x) => x.path === '/api/talk/say').length === n, JSON.stringify({ box, sent: posts.filter((x) => x.path === '/api/talk/say').length - n }));
+    check('talk_box_grows_with_its_lines', box.h >= h0 + 20, JSON.stringify({ before: h0, after: box.h }));
+    await shot(p, 'talk-412-dark-two-lines');
+    await p.keyboard.press('Enter');
+    const two = await posted('/api/talk/say', (b) => b.text === `${l1}\n${l2}`);
+    const answered = await until(async () => { const tk = await talkOf(); const rs = ((tk.talk || {}).messages || []).filter((m) => m.kind === 'reply' && !m.partial); return rs.length > nr && !tk.talk.replying ? tk : null; }, 20000);
+    const after = await p.evaluate(() => { const i = document.getElementById('tk-in'); return { value: i.value, h: i.getBoundingClientRect().height }; });
+    check('talk_enter_sends_both_lines', !!two && !!answered && (answered.talk.messages || []).some((m) => m.kind === 'you' && m.text === `${l1}\n${l2}`) && after.value === '' && Math.abs(after.h - h0) <= 1, JSON.stringify({ posted: two && two.body, after, before: h0 }));
+  }
   // The model, from its sheet: Fable answers next.
   await p.tap('#dk-tk-foot .tk-model');
   await p.waitForSelector('#dk-tk-sheet .tk-sheet', { timeout: 4000 });
@@ -359,8 +383,9 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
 
   // ---------------------------------------------------------------- a long text pasted in the box, at 412
   // 2026-12-04, on the Mac: "Pasting a long text in Talk breaks the UI, also it couldnt send" (a brief of some 7,000
-  // characters). Here the box stays one line in its row, the page never wider than the screen, and Send posts the
-  // words whole (the page cut them at 8,000 characters), the hub has them as posted.
+  // characters). Here the box grows to its most (four lines, as the chat's) and scrolls its words inside, keeping their
+  // lines (2026-12-07: its words keep their lines, as the Mac's), the page never wider than the screen, and Send posts
+  // the words whole (the page cut them at 8,000 characters), the hub has them as posted.
   {
     const { c: cl, p: pl } = await open(412, 915, '#/desk/talk');
     const { longText } = await import('../../macos/scripts/flows-mac.mjs');
@@ -380,14 +405,17 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
       const held = await pl.evaluate(() => document.getElementById('tk-in').value);
       const b1 = await boxLook(pl);
       const f1 = await fit(pl);
-      check(`talk_long_paste_box_bounded_${n}`, !!b0 && !!b1 && Math.abs(b1.boxH - b0.boxH) <= 1 && centredOk(b1) && fitOk(f1), JSON.stringify({ before: b0 && b0.boxH, after: b1 && b1.boxH, fit: f1 }));
-      // Nothing of it lost in the box but its line breaks (a one-line box takes none).
-      check(`talk_long_paste_held_whole_${n}`, held.length >= text.replace(/\n/g, '').length && held.replace(/\s+/g, '') === text.replace(/\s+/g, ''), `${held.length} of ${text.length}`);
+      const inner = await pl.evaluate(() => { const i = document.getElementById('tk-in'); return { h: i.clientHeight, all: i.scrollHeight }; });
+      // Grown to its most (102 px: four lines of 22 and 7 over and under them), its words scrolling inside.
+      check(`talk_long_paste_box_bounded_${n}`, !!b0 && !!b1 && b1.boxH > b0.boxH && b1.boxH <= 103 && inner.all > inner.h + 100 && fitOk(f1), JSON.stringify({ before: b0 && b0.boxH, after: b1 && b1.boxH, inner, fit: f1 }));
+      // Nothing of it lost in the box, its line breaks neither.
+      check(`talk_long_paste_held_whole_${n}`, held === text, `${held.length} of ${text.length}, ${held.split('\n').length} of ${text.split('\n').length} lines`);
       const before = posts.length;
       await pl.tap('#dk-tk-send button');
       const sent = await until(() => posts.slice(before).find((x) => x.path === '/api/talk/say') || null, 8000);
       const said = await until(async () => { const tk = await talkOf(); const m = tk.talk && tk.talk.messages.filter((x) => x.kind === 'you').pop(); return m && m.text === held.trim() ? m : null; }, 8000);
-      check(`talk_long_paste_sent_whole_${n}`, !!sent && sent.body.text === held.trim() && !!said, JSON.stringify({ posted: sent && sent.body.text.length, held: held.length, hub: said ? said.text.length : null }));
+      const b2 = await until(async () => { const b = await boxLook(pl); return b && Math.abs(b.boxH - b0.boxH) <= 1 ? b : null; }, 4000);
+      check(`talk_long_paste_sent_whole_${n}`, !!sent && sent.body.text === held.trim() && !!said && !!b2 && centredOk(b2), JSON.stringify({ posted: sent && sent.body.text.length, held: held.length, hub: said ? said.text.length : null, boxAfter: b2 && b2.boxH }));
       if (n === 8000) await shot(pl, 'talk-412-long-paste-sent');
     }
     await cl.close();

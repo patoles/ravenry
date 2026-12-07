@@ -452,9 +452,35 @@ enum Typing {
     static var now: Bool { !before && CACurrentMediaTime() - lastKey < pause }
 }
 
-/// A one-line field that tells each change and its Return (a call's own words).
+/// A new line in a box whose words keep their lines (a message box: Talk's, a chat's, a card's): Shift, Option or
+/// Control with Return, each of which comes to the box as one of these commands; Return alone sends. One rule for
+/// every such box, a new one too (2026-12-07: "in Talk: shift+enter doesnt jump line, it just sends the message").
+/// A word being composed (Japanese input and the like) never comes here: its Return goes to the input method.
+enum NewLine {
+    /// The command asks for a new line rather than a send.
+    static func asked(_ sel: Selector) -> Bool {
+        if sel == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) || sel == #selector(NSResponder.insertLineBreak(_:)) || sel == #selector(NSResponder.insertParagraphSeparator(_:)) { return true }
+        // Shift+Return comes as Return's own command: told apart by the key that sent it.
+        guard sel == #selector(NSResponder.insertNewline(_:)), let e = NSApp.currentEvent, e.type == .keyDown else { return false }
+        return !e.modifierFlags.intersection([.shift, .option]).isEmpty
+    }
+    /// A new line at the caret when the command asks for one: true when it took the command.
+    static func insert(_ sel: Selector, _ tv: NSTextView) -> Bool {
+        guard asked(sel) else { return false }
+        tv.insertText("\n", replacementRange: tv.selectedRange())
+        return true
+    }
+    /// Words on one line, for a line that says what was sent ("Did not reach it: ...").
+    static func oneLine(_ s: String) -> String { s.replacingOccurrences(of: "\r\n", with: " ").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ") }
+}
+
+/// A one-line field that tells each change and its Return (a call's own words); `keepsLines`, a message box whose words
+/// keep their lines (NewLine).
 class DeskField: NSTextField, NSTextFieldDelegate {
     var onChange: ((String) -> Void)?
+    /// Its words keep their lines: Shift or Option+Return starts a new line, Return alone sends (NewLine). Off in a box
+    /// of one line by design (a search, a name, a check), where Return is all it takes.
+    var keepsLines = false
     var onSubmit: ((String) -> Void)?
     /// A box that takes pictures (Attach.swift): Cmd+V or a drop of pictures or files in it adds them, and Return
     /// sends with no words while `sendEmpty` says something was added.
@@ -488,6 +514,7 @@ class DeskField: NSTextField, NSTextFieldDelegate {
         return ok
     }
     func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+        if keepsLines, NewLine.insert(sel, textView) { return true }
         if sel == #selector(NSResponder.insertNewline(_:)) {
             // Return sends: the typing is over (what it does is drawn at once).
             Typing.lastKey = 0
@@ -501,9 +528,10 @@ class DeskField: NSTextField, NSTextFieldDelegate {
     func boxedField() -> Box { wellBox(self) }
 }
 
-/// A field whose words wrap at its width and grow it, line by line (a drafted check, an outcome, Talk's box), up to
-/// `maxLines`; past them its words scroll inside it, as a chat's box does at four (DeskSayField). Return still ends
-/// the line, as in a one-line field.
+/// A field whose words wrap at its width and grow it, line by line (Talk's box, a rule, a drafted check, an outcome), up
+/// to `maxLines`; past them its words scroll inside it, as a chat's box does at four (DeskSayField). Its words keep
+/// their lines (Shift or Option+Return starts one, NewLine) but where a box is one line by design (`keepsLines` off: a
+/// check, an outcome); Return still sends, as in a one-line field.
 final class DeskWrapField: DeskField {
     private var lastWidth: CGFloat = 0
     /// The most lines it grows to (2026-12-04: a long text pasted in Talk grew its box to the whole text's height,
@@ -513,6 +541,7 @@ final class DeskWrapField: DeskField {
     var onHeight: (() -> Void)?
     override init(_ placeholder: String, value: String = "") {
         super.init(placeholder, value: value)
+        keepsLines = true
         cell?.usesSingleLineMode = false
         cell?.isScrollable = false
         cell?.wraps = true
@@ -2447,10 +2476,11 @@ final class DeskView: Box {
     /// The reply box D (DeskSayBox): the person's words kept by `key`, Enter (or the arrow) sends them through
     /// `submit`; with no `submit`, no arrow (a note the rows send). `arrow: false`: Return alone sends (a session
     /// panel's reply box, its hint under it saying so).
-    func sayBox(_ key: String, _ placeholder: String, arrow: Bool = true, lines: Bool = false, submit: ((String) -> Void)?) -> NSView {
-        // A session's chat box keeps its lines (DeskSayField.multiline), and so does a card's box for an ask's or a
-        // pick's words (`lines`; 2026-12-06: a long answer pasted there lost its line breaks).
-        let f = DeskSayField(placeholder, value: drafts[key] ?? "", multiline: lines || key.hasPrefix("say:"))
+    func sayBox(_ key: String, _ placeholder: String, arrow: Bool = true, submit: ((String) -> Void)?) -> NSView {
+        // Every box here keeps its lines (DeskSayField.multiline: a session's chat, a card's words, Say what's next, a
+        // reason, a note; 2026-12-07: Shift+Return sent the words where it should start a line), but a command edited
+        // before it is allowed, where a line break would be a second command.
+        let f = DeskSayField(placeholder, value: drafts[key] ?? "", multiline: !key.hasPrefix("edit:"))
         let s: DeskSendButton? = submit == nil || !arrow ? nil : DeskSendButton()
         let has = { (v: String) in !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         s?.has = has(f.stringValue)
@@ -2625,7 +2655,7 @@ final class DeskView: Box {
                 return r
             }))
             if (cp["free_text"] as? Bool ?? true) || opts.isEmpty {
-                items.append(sayBox(id, t(opts.isEmpty ? "pdesk.sayItInWords" : "pdesk.sayInWords"), lines: true) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
+                items.append(sayBox(id, t(opts.isEmpty ? "pdesk.sayItInWords" : "pdesk.sayInWords")) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
             }
         case "approve":
             let why = (cp["why"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -2687,7 +2717,7 @@ final class DeskView: Box {
             items.append(DeskKeyGrid(picks, maxCols: 3, minW: 300))
             // The ask card's box under the pictures: Send answers the pick in words, on the ask's route (its free text),
             // back to the agent in place of a label; words typed before a row is pressed go with that pick as its note.
-            items.append(sayBox(id, (qw?["say"] as? String) ?? t("pdesk.sayInWords"), lines: true) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
+            items.append(sayBox(id, (qw?["say"] as? String) ?? t("pdesk.sayInWords")) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
             if let own = qw?["own"] as? [String: Any] { items.append(ownNote(own, mark: "ask")) }
         default:
             // A secret, a drive, anything else: the panel's own card, which answers them as it does there.
@@ -2810,7 +2840,7 @@ final class DeskView: Box {
             return r
         }, maxCols: 1, minW: 230))
         // Its own words only where it takes them (a question that takes only its options has no box).
-        if cp["free_text"] as? Bool ?? true { items.append(sayBox(id, qw["say"] as? String ?? t("pdesk.sayInWords"), lines: true) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } }) }
+        if cp["free_text"] as? Bool ?? true { items.append(sayBox(id, qw["say"] as? String ?? t("pdesk.sayInWords")) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } }) }
         if let own = qw["own"] as? [String: Any] { items.append(ownNote(own, mark: "ask")) }
         return items
     }
@@ -4004,6 +4034,8 @@ final class DeskView: Box {
         // The outcome: one sentence, editable; "drafted" while it is the session's words.
         let outcome = outcomeDrafts[key] ?? d.outcome ?? ""
         let of = DeskWrapField(t("desk.outcomePlaceholder"), value: outcome)
+        // One sentence: Return goes on to its first check, never a new line.
+        of.keepsLines = false
         of.font = Fonts.pt(13, .semibold)
         of.onChange = { [weak self] v in self?.typed { self?.outcomeDrafts[key] = v } }
         of.onSubmit = { [weak self] _ in self?.wantFocus = "dcheck:\(key):0"; self?.signature = ""; self?.update(self?.current) }
@@ -4014,6 +4046,8 @@ final class DeskView: Box {
         box.append(hstack([DK.caps(t("desk.doneWhen"), "tx3"), spring(), DK.small(t(n == 1 ? "desk.oneCheckFrozen" : "desk.nChecksFrozen", ["n": "\(n)"]), "tx3", 11.5)], spacing: 6))
         for (i, l) in lines.enumerated() {
             let f = DeskWrapField(t("desk.checkPlaceholder"), value: l)
+            // One check a line: Return goes on to the next.
+            f.keepsLines = false
             f.font = Fonts.pt(12.5)
             f.onChange = { [weak self] v in self?.typed { self?.setCheck(key, i, v) } }
             f.onSubmit = { [weak self] v in
@@ -4324,7 +4358,7 @@ final class DeskView: Box {
             // On its card: what did not reach it and why, Try again (the same answer), Open it (its session).
             let cp = self.current?.checkpoints.first { $0["id"] as? String == id }
             let at = cp.flatMap { c in (c["projectId"] as? String).flatMap { p in (c["surfaceId"] as? String).map { "\(p)/\($0)" } } }
-            self.failed("call:\(id)", error ?? t("desk.notSent"), head: t("notice.didNotReach", ["said": said]), retry: { [weak self] in self?.answer(id, reply, said: said) },
+            self.failed("call:\(id)", error ?? t("desk.notSent"), head: t("notice.didNotReach", ["said": NewLine.oneLine(said)]), retry: { [weak self] in self?.answer(id, reply, said: said) },
                         open: at.map { k in { [weak self] in self?.host?.openSession(k) } })
         }
         self.signature = ""
@@ -4355,7 +4389,7 @@ final class DeskView: Box {
             } else {
                 let e = j["error"] as? String ?? "\(code)"
                 self.log.append("reply \(x.key) refused \(code): \(e)")
-                self.failed(key, e, head: t("notice.didNotReach", ["said": String(said.prefix(40))]), retry: { [weak self] in self?.reply(x, body, said: said, key: key, done: done) })
+                self.failed(key, e, head: t("notice.didNotReach", ["said": NewLine.oneLine(String(said.prefix(40)))]), retry: { [weak self] in self?.reply(x, body, said: said, key: key, done: done) })
             }
             done?(code == 200)
             self.signature = ""
@@ -4507,7 +4541,7 @@ final class DeskView: Box {
             guard let self else { return }
             self.busy.remove(key)
             if code == 200 { self.drafts[key] = nil; self.log.append("answered \(key)"); Notices.shared.clearFailure(key) } else {
-                self.failed(key, j["error"] as? String ?? "\(code)", head: t("notice.didNotReach", ["said": said]), retry: { [weak self] in self?.answerGate(w, reply, said: said) }); self.log.append("answer \(key) refused: \(code)")
+                self.failed(key, j["error"] as? String ?? "\(code)", head: t("notice.didNotReach", ["said": NewLine.oneLine(said)]), retry: { [weak self] in self?.answerGate(w, reply, said: said) }); self.log.append("answer \(key) refused: \(code)")
             }
             self.signature = ""
             self.update(self.current)

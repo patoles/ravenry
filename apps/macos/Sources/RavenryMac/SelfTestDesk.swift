@@ -480,9 +480,9 @@ extension SelfTestBoard {
         deskShot("desk-8-calls.png")
         // Your calls in design I, layout B (SelfTestDeskCalls.swift): one column newest first, the bands, the keyed rows.
         deskCallsLayout(d, hub, jump: jump, letter: letter)
-        // Answered from the card, in words: pasted on two lines (one line in the box), then its blue arrow pressed; the
-        // session takes it and the call leaves.
-        deskSayArrowSends(d, key: "chat:\(jump)", pasted: "Try 90 ms,\nand keep the test level as it is", want: "Try 90 ms, and keep the test level as it is")
+        // Answered from the card, in words: pasted on two lines (both kept in the box, 2026-12-07), then its blue arrow
+        // pressed; the session takes it with its line break and the call leaves.
+        deskSayArrowSends(d, key: "chat:\(jump)", pasted: "Try 90 ms,\nand keep the test level as it is")
         check("desk_chat_reply_posted", wait(8) { d.log.contains("replied \(jump)") }, d.log.suffix(3).joined(separator: " | "))
         // It takes it, works, and hands back: Back to you, as the board says.
         check("desk_chat_call_answered", wait(15) { group(jump) == "back" && d.rows["chat:\(jump)"] == nil && d.rows["back:\(jump)"] != nil }, "\(group(jump))")

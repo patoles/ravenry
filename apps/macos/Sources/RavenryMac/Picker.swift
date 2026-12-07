@@ -998,11 +998,7 @@ extension PickerView: NSTextFieldDelegate {
             editingPin = false; window?.makeFirstResponder(self); draw(); return true
         }
         // A new line in the words (Shift or Option+Return): they keep their lines, pasted or typed (2026-12-06).
-        let shifted = sel == #selector(NSResponder.insertNewline(_:)) && (NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false)
-        if c === extra, shifted || sel == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) || sel == #selector(NSResponder.insertLineBreak(_:)) || sel == #selector(NSResponder.insertParagraphSeparator(_:)) {
-            textView.insertText("\n", replacementRange: textView.selectedRange())
-            return true
-        }
+        if c === extra, NewLine.insert(sel, textView) { return true }
         if c === extra, sel == #selector(NSResponder.insertNewline(_:)), picked != nil || ownWords != nil { send(); return true }
         return false
     }

@@ -213,10 +213,10 @@ final class ReplyBox: Box, NSTextFieldDelegate {
         }
     }
 
-    /// Return sends; Option+Return starts a new line.
+    /// Return sends; Shift or Option+Return starts a new line (NewLine).
     func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+        if NewLine.insert(sel, textView) { return true }
         if sel == #selector(NSResponder.insertNewline(_:)) { send(); return true }
-        if sel == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) { textView.insertText("\n", replacementRange: textView.selectedRange()); return true }
         return false
     }
 

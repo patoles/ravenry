@@ -243,6 +243,23 @@ export async function chatChecks({ board, ctx, url, check, shot }) {
     check('box_one_centre_at_one_line_412', centredOk(w1), JSON.stringify(w1));
     console.log(`MEASURE  one line at 412: centres box ${w1 && w1.boxCy}, photo button ${w1 && w1.camCy}, words ${w1 && w1.lineCy}, Send ${w1 && w1.sendCy}; the box ${w1 && w1.boxH} px tall, ${w1 && w1.above} above and ${w1 && w1.under} under it in the bar`);
   }
+  // ---- Shift+Enter with a keyboard starts a second line (2026-12-07: "in Talk: shift+enter doesnt jump line, it just
+  // sends the message", the chat's box the same): both lines in the box, which grows, nothing typed to the session.
+  {
+    const n0 = typed().length;
+    await p.tap('#dk-ch-foot textarea');
+    const h0 = await p.evaluate(() => document.querySelector('#dk-ch-foot textarea').getBoundingClientRect().height);
+    await p.keyboard.type('Flow first line');
+    await p.keyboard.press('Shift+Enter');
+    await p.keyboard.type('and the second one');
+    await sleep(400);
+    const box = await p.evaluate(() => { const ta = document.querySelector('#dk-ch-foot textarea'); return { value: ta.value, h: ta.getBoundingClientRect().height }; });
+    check('chat_shift_enter_adds_a_line', box.value === 'Flow first line\nand the second one' && box.h >= h0 + 20 && typed().length === n0, JSON.stringify({ ...box, before: h0, typed: typed().length - n0 }));
+    // Left empty, nothing sent (the turns below are scripted).
+    await p.evaluate(() => { const ta = document.querySelector('#dk-ch-foot textarea'); ta.select(); });
+    await p.keyboard.press('Backspace');
+    await p.evaluate(() => document.activeElement && document.activeElement.blur());
+  }
   // ---- Send: his words and the bubble under them within 1 s.
   const ASK1 = 'Make the titles fit on a phone, then show me the opening again';
   await p.tap('#dk-ch-foot textarea');
@@ -416,16 +433,17 @@ export async function chatChecks({ board, ctx, url, check, shot }) {
     // Pasted as the phone's keyboard pastes: the box's words at once and its input event (Playwright's fill types a
     // long text for seconds).
     const paste = (text) => px.evaluate((t) => { const ta = document.querySelector('#dk-ch-foot textarea[name=say]'); ta.focus(); ta.value = t; ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })); }, text);
-    // The phone's box takes no new line (Enter sends): words pasted on several lines become one line, every word kept.
-    const oneLine = (t) => t.replace(/[ \t]*[\r\n]+[ \t]*/g, ' ');
+    // Its words keep their lines (2026-12-07, as the Mac's and Talk's; Enter sends, Shift+Enter starts a line): a text
+    // pasted on several lines goes as it is, every line break kept (they became one line before).
+    const asSent = (t) => t;
     const LONG = longText(30000);
     const was = typed().length;
     await px.tap('#dk-ch-foot textarea');
     await paste(LONG);
     await px.keyboard.press('Enter');
     const got = await until(() => (typed().length > was ? typed().slice(was) : null), 15000);
-    check('long_paste_reaches_the_session_whole', !!got && got.length === 1 && got[0] === oneLine(LONG), JSON.stringify({ sent: got && got.length, length: got && got[0] && got[0].length, want: oneLine(LONG).length }));
-    turn.start(`\n\n<pasted_content id="5e1f">\n${oneLine(LONG)}\n</pasted_content id="5e1f">\n`);
+    check('long_paste_reaches_the_session_whole', !!got && got.length === 1 && got[0] === asSent(LONG), JSON.stringify({ sent: got && got.length, length: got && got[0] && got[0].length, want: asSent(LONG).length }));
+    turn.start(`\n\n<pasted_content id="5e1f">\n${asSent(LONG)}\n</pasted_content id="5e1f">\n`);
     turn.reply('I read the whole brief.');
     const one = await until(() => px.evaluate(() => {
       const tx = document.getElementById('dk-ch').innerText;
@@ -441,12 +459,12 @@ export async function chatChecks({ board, ctx, url, check, shot }) {
     const was2 = typed().length;
     await paste(HUGE);
     await px.keyboard.press('Enter');
-    const said = T('desk.tooLongToSend', { size: Math.ceil(Buffer.byteLength(oneLine(HUGE)) / 1024), max: 200 });
+    const said = T('desk.tooLongToSend', { size: Math.ceil(Buffer.byteLength(asSent(HUGE)) / 1024), max: 200 });
     const under = await until(() => px.evaluate(() => { const u = document.querySelector('#dk-ch-foot .nt-under.bad, .nt-under.bad'); return u ? u.textContent : null; }), 3000, 100);
     await sleep(800);
     const kept = await px.evaluate(() => document.querySelector('#dk-ch-foot textarea[name=say]').value.length);
     check('too_long_said_under_the_box', under === said, JSON.stringify({ under, said }));
-    check('too_long_kept_in_the_box_nothing_sent', kept === oneLine(HUGE).length && typed().length === was2, JSON.stringify({ kept, want: oneLine(HUGE).length, sent: typed().length - was2 }));
+    check('too_long_kept_in_the_box_nothing_sent', kept === asSent(HUGE).length && typed().length === was2, JSON.stringify({ kept, want: asSent(HUGE).length, sent: typed().length - was2 }));
     await shot(px, 'long-paste-412-dark-too-long');
     await paste('');
     await cx.close();

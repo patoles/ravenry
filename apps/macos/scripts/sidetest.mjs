@@ -1362,7 +1362,7 @@ if (DESK && !HOME && !PASTE && !BANG && !CHATFAST) {
     { name: 'desk_agent_got_the_desks_answer', ok: /Sow the carrots today/.test(DESK_W.answer()) && /EXIT 0/.test(DESK_W.answer()), detail: DESK_W.answer().slice(0, 300) },
     { name: 'desk_plan_not_typed_into_the_old_session', ok: !/Run the plan/.test(deskAgent.typed), detail: deskAgent.typed.slice(0, 160) },
     // What the Desk typed, as each session's prompt got it (the fake cmux's "sent" and "keys").
-    { name: 'desk_chat_reply_reached_its_session', ok: JSON.stringify(deskSent['jump-game']?.sent) === JSON.stringify(['Try 90 ms, and keep the test level as it is']), detail: JSON.stringify(deskSent['jump-game']) },
+    { name: 'desk_chat_reply_reached_its_session', ok: JSON.stringify(deskSent['jump-game']?.sent) === JSON.stringify(['Try 90 ms,\nand keep the test level as it is']), detail: JSON.stringify(deskSent['jump-game']) },
     { name: 'desk_dialog_answered_with_its_keys', ok: JSON.stringify(deskSent['site-builder']?.keys) === JSON.stringify(['enter']), detail: JSON.stringify(deskSent['site-builder']) },
     { name: 'desk_draft_sent_as_typed', ok: JSON.stringify(deskSent['letter-press']?.sent) === JSON.stringify(['add the footer to every page, not just the first']) && deskSent['letter-press']?.typed === '', detail: JSON.stringify(deskSent['letter-press']) },
     // Back to you's card, then the session's detail: both typed into it.

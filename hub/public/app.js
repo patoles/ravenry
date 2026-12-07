@@ -3598,10 +3598,12 @@ function closeDeskOne() {
 // A card's reply box as tall as its words, one line to four (desk-view.js field), before the page is painted.
 const DK_SAY_MAX = 102; // four lines of 22 px and the field's 7 px over and under them
 function deskGrowOne(ta) {
+  // Not drawn (its page hidden): it has no height to measure yet, and 0 would stay once it shows.
+  if (!ta.getClientRects().length) return;
   ta.style.height = 'auto';
   ta.style.height = Math.min(ta.scrollHeight, DK_SAY_MAX) + 'px';
 }
-function deskGrow() { for (const ta of document.querySelectorAll('#dk .dk-card .dk-say textarea, #dk-ch-foot .dk-say textarea')) deskGrowOne(ta); }
+function deskGrow() { for (const ta of document.querySelectorAll('#dk .dk-card .dk-say textarea, #dk-ch-foot .dk-say textarea, #dk-tk-foot .dk-say textarea')) deskGrowOne(ta); }
 
 // The count chips stay at the top while the list scrolls; a section or a card lands just under them.
 function deskScrollTo(el) {
@@ -4802,7 +4804,7 @@ function renderDeskTalk() {
     setHtml('dk-tk-ch', talkThreadHtml(tk, { t: S, hit: s.hit }));
     // The box keeps its words, its focus and its caret through the board's draws: only the model row and its button change.
     // Drawn again with the words once they arrive (wordsOld: its placeholder said "ptalk.placeholder"), the field kept.
-    if (!$('#tk-in') || wordsOld(foot)) keepField(foot, () => { ui.html['dk-tk-foot'] = null; setHtml('dk-tk-foot', talkFootHtml(tk, { t: S, draft: dk.drafts.talk || '', busy: dk.busy.has('talk') })); });
+    if (!$('#tk-in') || wordsOld(foot)) keepField(foot, () => { ui.html['dk-tk-foot'] = null; setHtml('dk-tk-foot', talkFootHtml(tk, { t: S, draft: dk.drafts.talk || '', busy: dk.busy.has('talk') })); const ti = $('#tk-in'); if (ti) deskGrowOne(ti); });
     else { setHtml('dk-tk-mrow', talkModelRowHtml(tk, S)); setHtml('dk-tk-send', talkSendHtml(tk, S, dk.busy.has('talk'))); }
     if (s.fresh) { s.fresh = false; if (!s.hit) requestAnimationFrame(talkToFoot); }
     else if (was && document.documentElement.scrollHeight !== before) requestAnimationFrame(talkToFoot);
@@ -4876,7 +4878,7 @@ async function talkSay(text) {
   if (!j) return;
   delete dk.drafts.talk;
   const input = $('#tk-in');
-  if (input) input.value = '';
+  if (input) { input.value = ''; deskGrowOne(input); }
   render();
   requestAnimationFrame(talkToFoot);
 }
@@ -4898,7 +4900,7 @@ function talkKeep(id) {
   dk.drafts.talk = it.text;
   render();
   const input = $('#tk-in');
-  if (input) { input.value = it.text; input.focus(); input.setSelectionRange(it.text.length, it.text.length); }
+  if (input) { input.value = it.text; deskGrowOne(input); input.focus(); input.setSelectionRange(it.text.length, it.text.length); }
   requestAnimationFrame(talkToFoot);
 }
 // The mic: the browser's own dictation where it has one, else the keyboard's (the box focused, said how).
@@ -4965,8 +4967,38 @@ document.addEventListener('submit', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (!dk.talk) return;
-  if (e.target.id === 'tk-in') dk.drafts.talk = e.target.value;
-  else if (e.target.closest && e.target.closest('#dk-tk-out .tk-edit')) dk.talk.editText = e.target.value;
+  if (e.target.id === 'tk-in') {
+    const ta = e.target;
+    // A line break a keyboard put in without its keydown (a word being composed on a phone's keyboard): taken back,
+    // and the words sent, as Enter does; the lines pasted or typed with Shift+Enter stay.
+    if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {
+      const at = ta.selectionStart;
+      const before = ta.value.slice(0, at).replace(/(\r\n|\r|\n)$/, '');
+      ta.value = before + ta.value.slice(at);
+      ta.setSelectionRange(before.length, before.length);
+      dk.drafts.talk = ta.value;
+      deskGrowOne(ta);
+      const f = ta.closest('form');
+      if (f && f.requestSubmit) f.requestSubmit();
+      return;
+    }
+    dk.drafts.talk = ta.value;
+    deskGrowOne(ta);
+  } else if (e.target.closest && e.target.closest('#dk-tk-out .tk-edit')) dk.talk.editText = e.target.value;
+});
+// Talk's box: Enter sends, Shift+Enter starts a new line (its words keep their lines, as the Mac's), never while a
+// word is being composed.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.target.id !== 'tk-in') return;
+  e.preventDefault();
+  const ta = e.target;
+  if (e.shiftKey) {
+    ta.setRangeText('\n', ta.selectionStart, ta.selectionEnd, 'end');
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    return;
+  }
+  const f = ta.closest('form');
+  if (f && f.requestSubmit) f.requestSubmit();
 });
 // An item's words take no new line: Enter keeps them.
 document.addEventListener('keydown', (e) => {
@@ -5382,9 +5414,9 @@ document.addEventListener('input', (e) => {
   const f = e.target.closest && e.target.closest('[data-dk-form]');
   if (!f) return;
   const ta = e.target.tagName === 'TEXTAREA' ? e.target : null;
-  // A card's box takes no new line: Enter sends (the keydown below; a keyboard that skips it inserts one, taken
-  // back here and sent), and words pasted on several lines become one line. An ask's or a pick's words keep their
-  // lines (keepsLines: 2026-12-06, a long answer pasted lost its line breaks); Enter still sends there.
+  // Enter sends (the keydown below; a keyboard that skips it inserts a line break, taken back here and sent). A box
+  // whose words keep their lines (keepsLines: 2026-12-06, a long answer pasted lost its line breaks) keeps those pasted
+  // and Shift+Enter's; in any other, words pasted on several lines become one line.
   const enter = e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph';
   if (ta && keepsLines(f) && enter) {
     // The line break the keyboard put in goes; the lines pasted before stay.
@@ -5415,8 +5447,12 @@ document.addEventListener('input', (e) => {
 });
 // Enter in a card's box sends what it holds (enterkeyhint="send"), unless a word is still being composed.
 function deskSubmit(f) { if (f.requestSubmit) f.requestSubmit(); else deskSay(f); }
-// A box whose words keep their lines: an ask's or a pick's words (cp-text), pasted or typed with Shift+Enter.
-const keepsLines = (f) => !!f && f.dataset.dkForm === 'cp-text';
+// A box whose words keep their lines, pasted or typed with Shift+Enter on a keyboard (Enter alone sends): every box
+// words are said in (an ask's or a pick's words, a session's chat, a reply, Say what's next, a reason, a note sent
+// back), as on the Mac (2026-12-07: "in Talk: shift+enter doesnt jump line, it just sends the message"). Not a
+// command edited before it is allowed nor a shell's line, where a line break would be a second command.
+const KEEPS_LINES = new Set(['cp-text', 'chat', 'reply', 'back-send', 'gate-text', 'perm-refuse']);
+const keepsLines = (f) => !!f && KEEPS_LINES.has(f.dataset.dkForm);
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.target.tagName !== 'TEXTAREA') return;
   const f = e.target.closest('#dk [data-dk-form], #dk-ch [data-dk-form], #dk-ch-foot [data-dk-form], #dk-ls-foot [data-dk-form]');
@@ -6375,7 +6411,7 @@ function talkWithWords(words) {
     if (s) { s.tab = 'talk'; s.hit = null; s.more = null; s.fresh = true; }
     render();
     const input = $('#tk-in');
-    if (input) { input.value = words; input.focus(); input.setSelectionRange(words.length, words.length); }
+    if (input) { input.value = words; deskGrowOne(input); input.focus(); input.setSelectionRange(words.length, words.length); }
   }, 60);
 }
 document.addEventListener('click', (e) => {

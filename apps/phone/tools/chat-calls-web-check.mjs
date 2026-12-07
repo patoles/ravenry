@@ -173,8 +173,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const send = async (text) => {
       await p.fill('#dk-ch-foot textarea', text);
       await p.tap('#dk-ch-foot button[type=submit]');
-      // The box takes a paste's line breaks as spaces (app.js), its double spaces kept.
-      return until(() => replies.some((x) => x.text === text.replace(/[ \t]*[\r\n]+[ \t]*/g, ' ').trim()), 10000);
+      // The box keeps a paste's line breaks (app.js keepsLines, 2026-12-07), its double spaces too.
+      return until(() => replies.some((x) => x.text === text.trim()), 10000);
     };
     // The ask's answer as the hub types it into its session (server/cardanswer.mjs lineFor), and the reply to it.
     rec({ type: 'user', message: { role: 'user', content: lineFor({ ...ask, title: ASK.question, state: 'answered', options: ASK.options, answer: { choice: 1, option: ASK.options[1] } }) } });
@@ -185,9 +185,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     toolRec('ff-t1', 'Read the review log');
     const sentLong = await send(LONG);
     check('long_message_sent_whole', !!sentLong, JSON.stringify(replies.slice(-1)));
-    // Claude Code keeps it as it was typed (its double spaces too); the hub's chat gives it with spaces made one
-    // (server/chat.mjs stripMarks): the words on their way are the same words all the same.
-    queued(LONG.replace(/[ \t]*[\r\n]+[ \t]*/g, ' '));
+    // Claude Code keeps it as it was typed (its line breaks and double spaces too); the hub's chat gives it with spaces
+    // made one (server/chat.mjs stripMarks): the words on their way are the same words all the same.
+    queued(LONG);
     toolRec('ff-t2', 'Check the security log');
     said('The review failed because the bot check blocks its scanner.');
     const one1 = await until(async () => { const o = await order(); return o.some((x) => x.includes('The review failed because')) ? o : null; }, 15000);

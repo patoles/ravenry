@@ -232,8 +232,8 @@ final class SendField: Box, NSTextFieldDelegate {
     var onEscape: (() -> Void)?
     /// Enter sends an empty field too (a refusal's optional reason).
     var allowEmpty = false
-    /// `lines` past 1: an ask's or a pick's words, which keep their lines and grow the field to that many (GrowField);
-    /// Shift or Option+Return starts a new line there, Return sends.
+    /// `lines` past 1: words said to the agent (an ask's or a pick's words, why not, something else), which keep their
+    /// lines and grow the field to that many (GrowField); Shift or Option+Return starts a new line there, Return sends.
     init(_ placeholder: String, text: String, button: Bool = true, lines: Int = 1) {
         field = lines > 1 ? GrowField(string: "") : NSTextField(string: "")
         go = RButton(t("checkpoint.send"), .icon, small: true, icon: "send")
@@ -281,12 +281,8 @@ final class SendField: Box, NSTextFieldDelegate {
     }
     func controlTextDidChange(_ n: Notification) { (field as? GrowField)?.wordsChanged(); onChange?(field.stringValue) }
     func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
-        // A new line in an ask's or a pick's words (Shift or Option+Return); Return sends.
-        let shifted = sel == #selector(NSResponder.insertNewline(_:)) && (NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false)
-        if field is GrowField, shifted || sel == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) || sel == #selector(NSResponder.insertLineBreak(_:)) || sel == #selector(NSResponder.insertParagraphSeparator(_:)) {
-            textView.insertText("\n", replacementRange: textView.selectedRange())
-            return true
-        }
+        // A new line in words that keep their lines (Shift or Option+Return, NewLine); Return sends.
+        if field is GrowField, NewLine.insert(sel, textView) { return true }
         if sel == #selector(NSResponder.insertNewline(_:)) { send(); return true }
         if sel == #selector(NSResponder.cancelOperation(_:)), let f = onEscape { f(); return true }
         return false
@@ -591,7 +587,7 @@ final class CheckpointCard: Box {
     /// Refuse, with a reason if the person types one: Enter or Refuse sends, Escape or Back closes it.
     private func refuseRows() -> [NSView?] {
         let who = w["whoMid"] as? String ?? "the agent"
-        let f = SendField(t("checkpoint.whyNot", ["who": who]), text: u.reason, button: false)
+        let f = SendField(t("checkpoint.whyNot", ["who": who]), text: u.reason, button: false, lines: 4)
         f.onChange = { [weak self] s in self?.u.reason = s }
         let go = { [weak self] in
             guard let self else { return }
@@ -869,7 +865,7 @@ final class CheckpointCard: Box {
         opt(d["session"] is String ? 3 : 2, t("checkpoint.refuse"), nil, ["decline": true], true)
         rows.append(vstack(list, spacing: 6))
         // Mid-sentence: the hub's whoMid ("the agent"), never who ("The agent").
-        let f = SendField(t("checkpoint.tellElse", ["who": w["whoMid"] as? String ?? "the agent"]), text: u.reason)
+        let f = SendField(t("checkpoint.tellElse", ["who": w["whoMid"] as? String ?? "the agent"]), text: u.reason, lines: 4)
         f.onChange = { [weak self] s in self?.u.reason = s }
         f.onSend = { [weak self] s in self.map { $0.ctx.answer($0.id, ["decline": true, "reason": String(s.prefix(1000))]) } }
         sendField = f

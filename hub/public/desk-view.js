@@ -608,8 +608,9 @@ export function callLead(x, o) {
 /**
  * The reply box: a field that grows from one line to four (app.js deskGrow),
  * a faint arrow that turns into the blue Send once there are words (.has,
- * drawn from the words kept for it, so a redraw keeps it). Enter sends; it
- * takes no new line (app.js).
+ * drawn from the words kept for it, so a redraw keeps it). Enter sends;
+ * Shift+Enter starts a new line where its words keep their lines (app.js
+ * keepsLines).
  */
 function field(key, ph, o, act, extra = '') {
   const busy = o.busy && o.busy.has(key);

@@ -395,21 +395,24 @@ enum BoxScroll {
 
 // MARK: the reply box D
 
-/// The reply box's field: words that wrap and grow it from one line to four, then scroll; Enter sends; no new line
-/// (Shift or Option with Return is ignored, and words pasted on several lines become one).
+/// The reply box's field: words that wrap and grow it from one line to four, then scroll; Return sends; Shift or
+/// Option+Return starts a new line (NewLine), but in a box of one line (`multiline` off: an edited command), where
+/// it is ignored and words pasted on several lines become one.
 final class DeskSayField: DeskField {
     var focusChanged: ((Bool) -> Void)?
     private var lastWidth: CGFloat = 0
-    /// A session's chat box, and a card's box for an ask's or a pick's words (2026-12-06: a long answer pasted there
-    /// lost its line breaks): its words keep their lines (pasted lines stay lines, Shift or Option+Return starts a new
-    /// one, Return sends), as Talk's box (2026-12-01, the sweep: "the chat's reply box is a one-line field").
+    /// Every box the Desk says things in (a session's chat, a card's words, Say what's next, a reason, a note): its
+    /// words keep their lines (pasted lines stay lines, Shift or Option+Return starts a new one, Return sends), as
+    /// Talk's box (2026-12-01, the sweep: "the chat's reply box is a one-line field"; 2026-12-06, a long answer pasted
+    /// in a card lost its line breaks; 2026-12-07, Shift+Return sent the words).
     let multiline: Bool
     static let font = Fonts.pt(15)
     static var lineH: CGFloat { ceil(NSLayoutManager().defaultLineHeight(for: font)) }
     override convenience init(_ placeholder: String, value: String = "") { self.init(placeholder, value: value, multiline: false) }
     init(_ placeholder: String, value: String, multiline: Bool) {
         self.multiline = multiline
-        super.init(placeholder, value: multiline ? value : value.replacingOccurrences(of: "\r\n", with: " ").replacingOccurrences(of: "\n", with: " "))
+        super.init(placeholder, value: multiline ? value : NewLine.oneLine(value))
+        keepsLines = multiline
         // Words only: a picture pasted never goes in as an invisible character (the box's own paste takes pictures).
         allowsEditingTextAttributes = false
         importsGraphics = false
@@ -470,12 +473,8 @@ final class DeskSayField: DeskField {
     /// The lines it was last laid out for.
     private var shownLines = 0
     override func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
-        let shifted = sel == #selector(NSResponder.insertNewline(_:)) && (NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false)
-        if sel == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) || sel == #selector(NSResponder.insertLineBreak(_:)) || sel == #selector(NSResponder.insertParagraphSeparator(_:)) || shifted {
-            // A new line in a chat's box (Shift or Option+Return), nothing elsewhere.
-            if multiline { textView.insertText("\n", replacementRange: textView.selectedRange()); invalidateIntrinsicContentSize() }
-            return true
-        }
+        // A new line where its words keep their lines (DeskField, NewLine); nothing in a box of one line.
+        if !multiline, NewLine.asked(sel) { return true }
         return super.control(c, textView: textView, doCommandBy: sel)
     }
     override func becomeFirstResponder() -> Bool {

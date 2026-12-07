@@ -1066,7 +1066,7 @@ try {
   // ---------------------------------------------------------------- the reply box (D)
   // On a page of its own, nothing sent. The field grows from one line to four (then scrolls inside), its arrow turns
   // blue once there are words, no ring and no outline when tapped, the well a touch lighter; words on several lines
-  // become one line. Typing goes on through board refreshes (the page's own handler of the hub's state, with a
+  // keep them. Typing goes on through board refreshes (the page's own handler of the hub's state, with a
   // snapshot that changes the Desk): the same field keeps the focus, the words and the caret, and the Desk draws the
   // refreshes once the field lets go, the field drawn with its words, its blue arrow and its height from the start.
   {

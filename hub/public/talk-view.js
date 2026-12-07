@@ -234,7 +234,7 @@ export function talkSendHtml(tk, t, busy = false) {
 /** The foot: the model row, then the mic and the box (its words kept in `draft`). */
 export function talkFootHtml(tk, o) {
   const { t } = o;
-  return `<button class="tk-new" id="tk-new" data-tk="newest" hidden>${TKI.newest}${esc(t('ptalk.newest'))}</button><div class="tk-foot"><div class="tk-mrow" id="dk-tk-mrow">${talkModelRowHtml(tk, t)}</div><div class="tk-box"><button type="button" class="tk-mic" data-tk="mic" aria-label="${esc(t('ptalk.mic'))}">${TKI.mic}</button><form class="dk-say" data-tk-form="say"><input type="text" id="tk-in" name="say" autocomplete="off" enterkeyhint="send" placeholder="${esc(t('ptalk.placeholder'))}" aria-label="${esc(t('ptalk.placeholder'))}" value="${esc(o.draft || '')}"><span class="tk-send" id="dk-tk-send">${talkSendHtml(tk, t, o.busy)}</span></form></div></div>`;
+  return `<button class="tk-new" id="tk-new" data-tk="newest" hidden>${TKI.newest}${esc(t('ptalk.newest'))}</button><div class="tk-foot"><div class="tk-mrow" id="dk-tk-mrow">${talkModelRowHtml(tk, t)}</div><div class="tk-box"><button type="button" class="tk-mic" data-tk="mic" aria-label="${esc(t('ptalk.mic'))}">${TKI.mic}</button><form class="dk-say" data-tk-form="say"><textarea id="tk-in" name="say" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(t('ptalk.placeholder'))}" aria-label="${esc(t('ptalk.placeholder'))}">${esc(o.draft || '')}</textarea><span class="tk-send" id="dk-tk-send">${talkSendHtml(tk, t, o.busy)}</span></form></div></div>`;
 }
 
 // ------------------------------------------------------------ the sheets
