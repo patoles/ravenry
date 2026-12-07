@@ -536,12 +536,16 @@ extension SelfTestBoard {
         if let f = d.fields["say:\(reel)"] { f.stringValue = "Fade the music out at the end"; f.onChange?(f.stringValue) }
         settle(0.3)
         deskShot("desk-9-detail-reply.png")
+        // Its last hand-back as it stands before the reply (the hub says Back to you until its stand-in takes it).
+        let sinceBeforeReply = hub.state?.deskSession(reel)?.since
         if let f = d.fields["say:\(reel)"] { f.onSubmit?(f.stringValue) }
         check("desk_detail_reply_posted", wait(8) { d.log.contains("replied \(reel)") }, d.log.suffix(3).joined(separator: " | "))
         check("desk_detail_reply_field_cleared", wait(5) { (d.fields["say:\(reel)"]?.stringValue ?? "") == "" })
         // Give it a done-when from the panel: the session asked, the reply making room (it is on its card); Write them
         // myself stops asking and opens empty lines; Read it all brings the reply back, the done-when folded.
-        _ = wait(15) { group(reel) == "back" && d.rows["doneWhen:\(reel)"] != nil }
+        // Once its stand-in has handed back after that reply (a later hand-back, not the one from before it).
+        _ = wait(15) { group(reel) == "back" && hub.state?.deskSession(reel)?.since != sinceBeforeReply && d.rows["doneWhen:\(reel)"] != nil }
+        let sinceBeforeAsk = hub.state?.deskSession(reel)?.since
         if let r = d.rows["doneWhen:\(reel)"] { r.press() }
         check("desk_reply_panel_done_when_asks", wait(8) { d.log.contains { $0.hasPrefix("asked checks \(reel)") } && d.buttons["writeOwn:\(reel)"] != nil && d.detailReply == nil && d.buttons["replyShow:\(reel)"] != nil },
               d.log.suffix(3).joined(separator: " | "))
@@ -550,13 +554,17 @@ extension SelfTestBoard {
         if let b = d.buttons["writeOwn:\(reel)"] { pressDesk(b) }
         check("desk_reply_panel_done_when_opens", wait(3) { d.fields["check:\(reel):0"] != nil && d.buttons["make:\(reel)"]?.title == t("desk.makeWork") && d.buttons["writeOwn:\(reel)"] == nil })
         check("desk_write_myself_stops_asking", wait(8) { hub.state?.deskSession(reel)?.drafted == nil }, "\(hub.state?.deskSession(reel)?.raw["drafted"] ?? "none")")
-        // Its stand-in hands back again once it has taken the ask (on a loaded Mac, past 15 s once: the press below then
-        // found no Read it all and the check said only the Desk's last steps).
-        let backAgain = wait(30) { group(reel) == "back" && hub.state?.deskSession(reel)?.reply != nil }
+        // Its stand-in hands back again once it has taken the ask: a hand-back later than the one before the ask, and the
+        // Desk drawing it. The Desk holds a hub state up to 1.6 s while a box has just been given the keyboard (Write them
+        // myself gives it the first check line: DeskField.becomeFirstResponder, typingHere), so the hub's state alone
+        // can say Back to you while the panel still shows the session at work, with no Read it all yet.
+        let backAgain = wait(30) { group(reel) == "back" && hub.state?.deskSession(reel)?.reply != nil && hub.state?.deskSession(reel)?.since != sinceBeforeAsk }
+        let drawn = wait(5) { d.buttons["replyShow:\(reel)"]?.window != nil }
         let readAll = d.buttons["replyShow:\(reel)"]
-        if let b = readAll { pressDesk(b) }
+        let readAllWas = readAll == nil ? "none" : readAll?.window == nil ? "out of the window" : "pressed"
+        if let b = readAll, drawn { pressDesk(b) }
         check("desk_reply_shown_again", wait(5) { d.detailReply != nil && d.rows["doneWhen:\(reel)"] != nil && d.fields["check:\(reel):0"] == nil },
-              "back to you again \(backAgain) (\(group(reel))), Read it all \(readAll == nil ? "none" : readAll?.window == nil ? "out of the window" : "pressed"): " + d.log.suffix(3).joined(separator: " | "))
+              "back to you again \(backAgain) (\(group(reel)), since \(sinceBeforeAsk ?? "none") to \(hub.state?.deskSession(reel)?.since ?? "none")), Read it all \(readAllWas): " + d.log.suffix(3).joined(separator: " | "))
         d.select(session: nil)
         // One project's page: its Back to you is its call, one line under Waiting on you; another: its session waiting
         // on others among its sessions, no call.
