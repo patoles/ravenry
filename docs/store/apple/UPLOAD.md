@@ -124,7 +124,7 @@ Collected") and the privacy policy URL were set by hand. Through the API:
 
 The app is on the App Store (https://apps.apple.com/app/id6836551166):
 0.1.69 was the first version, 0.1.71 (alerts through the relay) is live,
-and 0.1.76 is in App Review (2026-11-22). Each new version: the build
+0.1.76 went to App Review (2026-11-22), and 0.1.137 (build 1137) is in TestFlight's Internal group (2026-12-07), not yet sent to review. Each new version: the build
 uploaded (above) and tried from TestFlight with a Mac, a new App Store
 version of the same number with its What's New and the build attached,
 then Add for Review and Submit to App Review: the owner's own go.
