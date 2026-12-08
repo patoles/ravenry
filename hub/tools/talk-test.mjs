@@ -38,7 +38,13 @@
 //   there by themselves;
 // - End talk: the thread is dropped (the hub's copy and the lead's
 //   transcript), the items stay, listed as a past talk's outcomes; the state
-//   carries it all.
+//   carries it all;
+// - a piece of work for a project that does not exist yet (`--new-project`,
+//   the person's pick C, 2026-12-08): written, waiting, nothing made; the
+//   lead's own Make the project refused; a name that is a project already,
+//   or whose folder is there, refused in words; the person's tap makes the
+//   folder under the projects root with its brief and records the work in
+//   it, not started; the offer to record it in the project there is.
 //
 // Usage: RAVENRYD_BIN=/path/to/ravenryd node tools/talk-test.mjs
 import { withStubMachine } from './test-guard.mjs';
@@ -122,6 +128,7 @@ void bt;
   check('the lead\'s rules: a command refused earlier is run again before saying it cannot be done', /refused earlier in this talk, run it again before telling the person it cannot be done/.test(sys), sys);
   check('the lead\'s rules: a bare "ok" to a choice it offered picks nothing, it asks which', /a bare "ok" picks nothing: ask which one/.test(sys), sys);
   check('the lead\'s rules: a piece of work in the wrong project moves with ravenry talk note move', sys.includes('`ravenry talk note move ITEM --project NAME`') && !/write the brief first|brief first/i.test(sys), sys);
+  check('the lead\'s rules: work for a project that does not exist yet is written with --new-project, the project the person\'s to make, no open note left for it', sys.includes('ravenry talk note work --new-project "NAME"') && /You never make the project or its folder/.test(sys) && /making one is theirs/.test(sys) && /Leave no open note for it/.test(sys), sys);
 }
 
 // Taking a plan made in a talk out of a brief and putting it in again (planrun writeTakeTalk, writePutTalk).
@@ -325,7 +332,7 @@ const env = {
   ...DENV, PATH: process.env.PATH, RAVENRY_HOME: MC, PORT: String(PORT), RAVENRY_TERMINAL: 'ravenry', RAVENRY_DAEMON_BIN: BIN, RAVENRY_TALK_CLAUDE: FAKE_SH,
   MC_CLAUDE_SETTINGS: SETTINGS, MC_CLAUDE_PROJECTS: path.join(HOME, '.claude', 'projects'), MC_GLOBAL_CLAUDE_MD: path.join(HOME, '.claude', 'CLAUDE.md'),
   MC_CODEX: '0', TEST_RAVENRY: '1', MC_TEST: '1', MC_CLAUDE_BIN: '/usr/bin/false', MC_PRINT_COMMAND: FALSE, MC_MOCKUP_COMMAND: FALSE, MC_PLAN_COMMAND: FALSE, MC_REPEATS_COMMAND: FALSE,
-  RAVENRY_SSH: '/usr/bin/false', MC_OPEN_COMMAND: JSON.stringify(['/usr/bin/true']),
+  RAVENRY_SSH: '/usr/bin/false', MC_OPEN_COMMAND: JSON.stringify(['/usr/bin/true']), MC_PROJECTS_ROOT: path.join(T, 'projects'),
 };
 for (const k of ['RAVENRY_HUB_URL', 'RAVENRY_PANE', 'RAVENRY_SOCKET', 'RAVENRY_TALK_TOKEN']) delete env[k];
 const board = spawn(process.execPath, [path.join(ROOT, 'server/index.mjs')], { env: withStubMachine(env), stdio: ['ignore', 'pipe', 'pipe'] });
@@ -599,6 +606,76 @@ check('live: the next talk is a new session, on the model last chosen', again.st
   const sk3 = await call('POST', '/api/talk/item', { id: gi.id, action: 'strike' });
   const kp3 = await call('POST', '/api/talk/item', { id: gi.id, action: 'keep' });
   check('live: struck after its plan left the brief by hand: its record goes; Bring it back is refused in words, the item still struck', sk3.status === 200 && !worksFile()[gi.work.id] && kp3.status === 409 && /nothing to bring back/.test(kp3.body && kp3.body.error) && (await talkNow()).items.find((i) => i.id === gi.id).struck === true, kp3.text);
+}
+
+// A piece of work for a project that does not exist yet (2026-12-08: "I couldn't record it. Ravenry only accepts work in
+// an existing project and I can't create projects from here"; the person's pick C): the lead writes it whole with
+// --new-project and makes nothing; the person's Make the project makes the folder under the projects root with its
+// brief, as New project does, and records the work in it, not started. The lead's own tap is refused.
+{
+  // The projects root as the board says it: outside the board's HOME (T/home), so whole.
+  const ROOTP = path.join(T, 'projects');
+  const turnsNow = () => fs.readdirSync(FAKE).filter((f) => /^turn-\d+\.json$/.test(f)).length;
+  const repliesNow = async () => ((await talkNow()).talk || { messages: [] }).messages.filter((m) => m.kind === 'reply').length;
+  const regNow = () => JSON.parse(fs.readFileSync(path.join(MC, 'projects.json'), 'utf8')).projects;
+  const stateWorks = async () => ((await call('GET', '/api/state')).body.works) || [];
+  const reg0 = regNow().length;
+  let nr = await repliesNow();
+  await call('POST', '/api/talk/say', { text: 'Yes, as a new project. MARK work+Amplification-map: A node graph of connected accounts: accounts posting at the same places visually coagulate. | MARK work@Nowhere: Something | DESK | HELP' });
+  const dn = await replyDone(nr + 1);
+  const rn = turnRec(turnsNow());
+  const pi = dn && dn.t.items.find((i) => i.newProject && i.newProject.name === 'Amplification map');
+  check('live: `ravenry talk note work --new-project` is taken: written, waiting for a project of its own, the lead told the project is the person\'s to make', !!rn && rn.steps.marks[0].code === 0 && /Written, waiting for a project of its own/.test(rn.steps.marks[0].out) && /the project is theirs to make/.test(rn.steps.marks[0].out) && !!pi && rn.steps.marks[0].out.includes(`Its item: ${pi.id}.`), JSON.stringify(rn && rn.steps.marks[0]));
+  check('live: the item is a piece of work with no project yet: its name, its title, no work, nothing made, the projects root said', !!pi && pi.kind === 'work' && pi.work === null && pi.newProject.title === 'Amplification map' && !pi.newProject.made && pi.from.reply === dn.r.id && !fs.existsSync(path.join(ROOTP, 'amplification-map')) && regNow().length === reg0 && dn.t.projectsRoot === ROOTP, JSON.stringify({ pi, root: dn.t.projectsRoot }));
+  check('live: a Work note for a project there is not says how to note it for a new one', !!rn && rn.steps.marks[1].code !== 0 && /No project called Nowhere/.test(rn.steps.marks[1].err) && /--new-project NAME/.test(rn.steps.marks[1].err), JSON.stringify(rn && rn.steps.marks[1]));
+  check('live: `ravenry talk desk` lists it as waiting for the person to make its project; `ravenry talk help` has --new-project', !!rn && rn.steps.desk.out.includes(`- ${pi.id}: "Amplification map", for a new project named Amplification map`) && rn.steps.help.out.includes('--new-project NAME'), JSON.stringify(rn && { desk: rn.steps.desk, help: rn.steps.help.out }));
+  // The lead's own Make the project: refused, it is the person's.
+  nr = await repliesNow();
+  await call('POST', '/api/talk/say', { text: `Make it yourself. TRY make ${pi.id}` });
+  await replyDone(nr + 1);
+  const rm = turnRec(turnsNow());
+  check('live: Make the project from inside the lead is refused (403): making a project is the person\'s; nothing made', !!rm && rm.steps.make.status === 403 && /Only a person can make a project for work from a talk/.test(rm.steps.make.text) && !fs.existsSync(path.join(ROOTP, 'amplification-map')) && !fs.existsSync(path.join(ROOTP, 'made-by-the-lead')) && regNow().length === reg0 && !(await talkNow()).items.find((i) => i.id === pi.id).work, JSON.stringify(rm && rm.steps.make));
+  // A name that is a project already: refused, offering the project there is; a folder there already: refused.
+  const asDocs = await call('POST', '/api/talk/make-project', { id: pi.id, name: 'Docs' });
+  check('live: a name that is a project already is refused in words, offering that project; nothing made', asDocs.status === 409 && asDocs.body.code === 'project' && asDocs.body.project.id === 'docs' && /Docs is a project already/.test(asDocs.body.error) && !fs.existsSync(path.join(ROOTP, 'docs')) && regNow().length === reg0, asDocs.text);
+  fs.mkdirSync(path.join(ROOTP, 'taken-name'), { recursive: true });
+  fs.writeFileSync(path.join(ROOTP, 'taken-name', 'keep.txt'), 'mine\n');
+  const taken = await call('POST', '/api/talk/make-project', { id: pi.id, name: 'Taken name' });
+  check('live: a name whose folder is there already is refused in words; the folder untouched, nothing made', taken.status === 409 && taken.body.code === 'exists' && /taken-name is there already/.test(taken.body.error) && fs.readdirSync(path.join(ROOTP, 'taken-name')).join() === 'keep.txt' && regNow().length === reg0, taken.text);
+  const empty = await call('POST', '/api/talk/make-project', { id: pi.id, name: '   ' });
+  check('live: an empty name is refused in words', empty.status === 400 && /name/.test(empty.body.error), empty.text);
+  // The person's tap: the project made, its brief, the work recorded in it, not started.
+  const mk = await call('POST', '/api/talk/make-project', { id: pi.id, name: 'Amplification map' });
+  const AMP = path.join(ROOTP, 'amplification-map');
+  const ampBrief = fs.existsSync(path.join(AMP, 'BRIEF.md')) ? fs.readFileSync(path.join(AMP, 'BRIEF.md'), 'utf8') : '';
+  const entry = regNow().find((x) => x.folder === AMP);
+  check('live: Make the project makes the folder under the projects root with its brief, as New project does, listed under its folder\'s name', mk.status === 200 && !!entry && entry.id === 'amplification-map' && entry.name === 'amplification-map' && entry.brief === 'BRIEF.md' && !!entry.created && regNow().length === reg0 + 1 && ampBrief.startsWith('# Amplification map\n') && /Goal: A node graph of connected accounts/.test(ampBrief) && fs.existsSync(path.join(AMP, '.git')), mk.text + ampBrief);
+  check('live: the piece of work is recorded in it, not started, with no done-when yet', ampBrief.includes('### Amplification map') && ampBrief.includes(planfmt.TALK_LINE) && !/Done when/.test(ampBrief) && !!mk.body && mk.body.item.work.projectName === 'amplification-map' && !mk.body.item.work.started, ampBrief);
+  const wm = await until(async () => (await stateWorks()).find((x) => x.id === mk.body.item.work.id));
+  check('live: in the works store: unstarted, from Talk, no session', !!wm && wm.state === 'unstarted' && wm.fromTalk === true && wm.total === 0 && wm.sessions.length === 0, JSON.stringify(wm && { state: wm.state, fromTalk: wm.fromTalk }));
+  const after = (await talkNow()).items.find((i) => i.id === pi.id);
+  check('live: the item says the project was made: its name, its folder, the work in it', !!after && !!after.newProject.made && after.newProject.made.projectName === 'amplification-map' && after.newProject.made.folder === AMP && after.newProject.made.name === 'Amplification map' && after.project === 'amplification-map', JSON.stringify(after && after.newProject));
+  const st = (await call('GET', '/api/state')).body;
+  const sp = (st.projects || []).find((x) => x.id === 'amplification-map');
+  check('live: the board lists the new project, saying when it was made', !!sp && !!sp.created, JSON.stringify(sp && { id: sp.id, created: sp.created }));
+  const again2 = await call('POST', '/api/talk/make-project', { id: pi.id, name: 'Amplification map 2' });
+  check('live: made once: a second tap is refused, nothing more made', again2.status === 409 && /made already/.test(again2.body.error) && !fs.existsSync(path.join(ROOTP, 'amplification-map-2')), again2.text);
+  // The offer: recorded in the project there is.
+  nr = await repliesNow();
+  await call('POST', '/api/talk/say', { text: 'And a second one. MARK work+Docs-site: Publish the docs as a site' });
+  const ds = await replyDone(nr + 1);
+  const di = ds && ds.t.items.find((i) => i.newProject && i.newProject.name === 'Docs site');
+  const into = di ? await call('POST', '/api/talk/make-project', { id: di.id, project: 'docs' }) : null;
+  check('live: offered the project there is, the work is recorded in it instead, nothing made', !!into && into.status === 200 && into.body.item.work.projectName === 'Docs' && into.body.item.newProject.into.project === 'docs' && !fs.existsSync(path.join(ROOTP, 'docs-site')) && fs.readFileSync(path.join(DOCS, 'BRIEF.md'), 'utf8').includes('### Docs site'), into && into.text);
+  // Struck while it waits: struck, nothing to take out.
+  nr = await repliesNow();
+  await call('POST', '/api/talk/say', { text: 'One more. MARK work+Third-thing: A third thing' });
+  const dt = await replyDone(nr + 1);
+  const ti3 = dt && dt.t.items.find((i) => i.newProject && i.newProject.name === 'Third thing');
+  const sk = ti3 ? await call('POST', '/api/talk/item', { id: ti3.id, action: 'strike' }) : null;
+  const mkStruck = ti3 ? await call('POST', '/api/talk/make-project', { id: ti3.id, name: 'Third thing' }) : null;
+  check('live: struck while it waits: struck, and Make the project refused until it is brought back', !!sk && sk.status === 200 && sk.body.item.struck && !!mkStruck && mkStruck.status === 409 && /struck/.test(mkStruck.body.error) && !fs.existsSync(path.join(ROOTP, 'third-thing')), mkStruck && mkStruck.text);
+  check('live: nothing was made outside the projects root', fs.readdirSync(ROOTP).sort().join() === 'amplification-map,taken-name', fs.readdirSync(ROOTP).join());
 }
 
 passed = fails === 0;

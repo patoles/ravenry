@@ -148,8 +148,12 @@ extension DeskView {
         let work = list.filter { $0.1.rank == 1 }.sorted(by: order)
         let wait = list.filter { $0.1.rank == 2 }.sorted(by: order)
         let idleAt = { (s: String?) in When.date(s)?.timeIntervalSince1970 ?? -.infinity }
-        let idle = list.filter { $0.1.rank == 5 }.sorted { a, b in idleAt(a.1.since) != idleAt(b.1.since) ? idleAt(a.1.since) > idleAt(b.1.since) : a.0.name < b.0.name }
-        let quiet = list.filter { $0.1.rank >= 6 }.sorted { $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending }
+        // A project made in the last day that has run nothing yet (New project, or Talk's Make the project): first under
+        // Idle, tagged "new", in sight even while Idle is folded.
+        let isNew = { (p: HubProject) -> Bool in p.sessions.isEmpty && (When.date(p.s("created")).map { When.now().timeIntervalSince($0) < 86400 } ?? false) }
+        let fresh = list.filter { $0.1.rank >= 5 && isNew($0.0) }.sorted { (When.date($0.0.s("created")) ?? .distantPast) > (When.date($1.0.s("created")) ?? .distantPast) }
+        let idle = list.filter { $0.1.rank == 5 && !isNew($0.0) }.sorted { a, b in idleAt(a.1.since) != idleAt(b.1.since) ? idleAt(a.1.since) > idleAt(b.1.since) : a.0.name < b.0.name }
+        let quiet = list.filter { $0.1.rank >= 6 && !isNew($0.0) }.sorted { $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending }
         func prow(_ p: HubProject, _ s: ProjectStatus) -> NSView {
             // What the row says at its right: a project that needs you its calls ("2"), one at work "working", one idle
             // how long ("3 d"); the words the Desk said before stay its accessibility label.
@@ -163,8 +167,9 @@ extension DeskView {
             case 6...: dot = "idle"
             default: break
             }
+            if s.rank >= 5 && isNew(p) { words = t("nav.newProjectTag"); color = "ok" }
             let r = sideRow("project:\(p.id)", p.name, dot: dot, count: [words.isEmpty ? nil : count(words, color, bold: s.rank == 0)],
-                            a11y: "\(p.name), \(s.words.isEmpty ? t("desk.quiet") : s.words)")
+                            a11y: "\(p.name), \(s.rank >= 5 && isNew(p) ? t("nav.newProjectTag") : s.words.isEmpty ? t("desk.quiet") : s.words)")
             r.onPress = { [weak self] in self?.show(project: p.id) }
             // As the board's sidebar: a project on another machine says where it runs; its right-click menu (SESS-030).
             if let m = st.project(p.id)?.machine { r.toolTip = t("start.onMachine", ["machine": m]) }
@@ -175,7 +180,7 @@ extension DeskView {
         if !you.isEmpty { groups.append((t("nav.needsYou"), you)) }
         if !work.isEmpty { groups.append((t("nav.working"), work)) }
         if !wait.isEmpty { groups.append((t("nav.waiting"), wait)) }
-        let idleAll = idle + quiet
+        let idleAll = fresh + idle + quiet
         if !idleAll.isEmpty { groups.append((t("nav.idle"), idleAll)) }
         // Idle folds (SESS-049, as the board's sidebar): folded at every launch, its head "Idle ›" with its count a button
         // that opens it (the chevron turns down) and folds it back, for this launch only; open with no chevron when every
@@ -185,7 +190,7 @@ extension DeskView {
         let idleIsOpen = host?.idleOpen() ?? false
         // Each group built again only when what its rows say changed (Idle folded or opened builds Idle alone).
         let rowSig = { (ps: [(HubProject, ProjectStatus)]) -> String in
-            DeskView.sigOf(ps.map { p, s in [p.id, p.name, s.words, s.color, s.rank, When.ago(s.since), self.shownCalls(st, p.id), st.project(p.id)?.machine ?? "", self.sideKey == "project:\(p.id)"] as [Any] })
+            DeskView.sigOf(ps.map { p, s in [p.id, p.name, s.words, s.color, s.rank, When.ago(s.since), self.shownCalls(st, p.id), st.project(p.id)?.machine ?? "", self.sideKey == "project:\(p.id)", isNew(p)] as [Any] })
         }
         for (i, g) in groups.enumerated() {
             // The first group's head says these are the projects ("Projects · needs you").
@@ -212,7 +217,7 @@ extension DeskView {
                         self.host?.setIdleOpen(folded)
                     }
                     rows["fold:idle"] = hr
-                    let shown = folded ? g.1.filter { $0.0.id == scope } : g.1
+                    let shown = folded ? g.1.filter { $0.0.id == scope || isNew($0.0) } : g.1
                     return vstack([hr] + shown.map { prow($0.0, $0.1) }, spacing: 1)
                 })
                 continue

@@ -28,6 +28,10 @@ const talkHelp = `ravenry talk: the lead's commands in the person's Talk (only w
   ravenry talk note work --project NAME [--title TEXT] "TEXT"
       a piece of work in the project the person named, with no done-when yet, not started;
       a project with no brief gets one started by Ravenry
+  ravenry talk note work --new-project NAME [--title TEXT] "TEXT"
+      a piece of work for a project that does not exist yet, written whole; you never make the
+      project: the person sees Make the project with NAME (theirs to change), and their tap
+      makes it and records the work there, not started
   ravenry talk note open "TEXT"
       a question left open
   ravenry talk note move ITEM --project NAME
@@ -47,7 +51,7 @@ func cmdTalk(in []string) error {
 	if err != nil {
 		return err
 	}
-	usage := errors.New(`usage: ravenry talk note decided|work|open "WHAT CAME OUT" [--project NAME] [--title TEXT]
+	usage := errors.New(`usage: ravenry talk note decided|work|open "WHAT CAME OUT" [--project NAME | --new-project NAME] [--title TEXT]
        ravenry talk note move ITEM --project NAME
        ravenry talk desk
        ravenry talk help`)
@@ -91,10 +95,19 @@ func cmdTalk(in []string) error {
 	if t := a.values["title"]; t != "" {
 		body["title"] = t
 	}
+	if n := a.values["new-project"]; n != "" {
+		if kind != "work" {
+			return errors.New("--new-project goes with note work")
+		}
+		body["newProject"] = n
+	}
 	var r struct {
 		Item struct {
-			ID   string `json:"id"`
-			Kind string `json:"kind"`
+			ID         string `json:"id"`
+			Kind       string `json:"kind"`
+			NewProject *struct {
+				Name string `json:"name"`
+			} `json:"newProject"`
 			Work *struct {
 				ID           string `json:"id"`
 				ProjectName  string `json:"projectName"`
@@ -119,6 +132,9 @@ func cmdTalk(in []string) error {
 			if r.Item.Work.BriefStarted != "" {
 				fmt.Println(r.Item.Work.BriefStarted + " Tell the person in one line.")
 			}
+		} else if r.Item.NewProject != nil {
+			// Written, waiting for the person: the lead says it needs a project of its own, which is theirs to make.
+			fmt.Printf("Written, waiting for a project of its own: the person sees Make the project under your reply, named %q (theirs to change). Their tap makes the project with its brief and records this piece of work in it, not started. Tell them it is written and the project is theirs to make. Its item: %s.\n", r.Item.NewProject.Name, r.Item.ID)
 		} else {
 			fmt.Println("Marked as work.")
 		}

@@ -9,7 +9,7 @@ import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
 import { runFor, machineTag } from './desk-view.js';
 import { bgOpen, fitBg } from './desk-view.js';
 import { fileSize } from './desk-view.js';
-import { talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab, famOf } from './talk-view.js';
+import { talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab, famOf, npName, npFolder } from './talk-view.js';
 import { createNotices } from './notices.js';
 import { sentLine, sentKeep, span as deskSpan } from './desk-view.js';
 import { padSideHtml, padHeadHtml, padPanelHeadHtml } from './pad-view.js';
@@ -5138,7 +5138,9 @@ function openDeskTalk({ tab = null } = {}) {
   if (!dk.chat && !dk.trace && !dk.live && !dk.proof && !dk.talk) dk.scrollY = window.scrollY;
   dk.chat = null; dk.trace = null; dk.live = null; dk.proof = null; dk.one = null;
   // The tab is chosen at the first draw when the board's state is not here yet (a cold start at #/desk/talk).
-  dk.talk = { tab: tab || (ui.snap ? firstTab(ui.snap.talk) : null), hit: null, more: null, editing: null, editText: null, sheet: null, fresh: true };
+  // names: the project's name for a piece of work that needs a new project, as the person changes it (one for the strip
+  // under the reply and its note); np: why Make the project was refused, by item.
+  dk.talk = { tab: tab || (ui.snap ? firstTab(ui.snap.talk) : null), hit: null, more: null, editing: null, editText: null, sheet: null, fresh: true, names: {}, np: {} };
   history.replaceState(null, '', '#/desk/talk');
   window.scrollTo(0, 0);
   render();
@@ -5171,14 +5173,17 @@ function renderDeskTalk() {
   out.hidden = s.tab !== 'out';
   ch.hidden = s.tab !== 'talk';
   foot.hidden = s.tab !== 'talk';
+  // A project's name being typed (Make the project's field) keeps its place too: its column waits until the field lets go.
+  const npTyping = (box) => { const a = document.activeElement; return !!(a && a.classList && a.classList.contains('tk-np-in') && box.contains(a)); };
+  const np = { names: s.names, np: s.np, root: tk && tk.projectsRoot, works: (ui.snap && ui.snap.works) || [], busy: dk.busy, now: Date.now() };
   if (s.tab === 'out') {
     // An item's words being edited keep their place (the focus, the caret): the list waits until the field lets go.
     const a = document.activeElement;
-    if (!(a && a.tagName === 'TEXTAREA' && out.contains(a))) setHtml('dk-tk-out', talkOutHtml(tk, { t: S, now: Date.now(), works: (ui.snap && ui.snap.works) || [], busy: dk.busy, more: s.more, editing: s.editing, editText: s.editText }));
+    if (!(a && a.tagName === 'TEXTAREA' && out.contains(a)) && !npTyping(out)) setHtml('dk-tk-out', talkOutHtml(tk, { t: S, ...np, more: s.more, editing: s.editing, editText: s.editText }));
   } else {
     const was = talkAtFoot();
     const before = document.documentElement.scrollHeight;
-    setHtml('dk-tk-ch', talkThreadHtml(tk, { t: S, hit: s.hit }));
+    if (!npTyping(ch)) setHtml('dk-tk-ch', talkThreadHtml(tk, { t: S, hit: s.hit, ...np }));
     // The box keeps its words, its focus and its caret through the board's draws: only the model row and its button change.
     // Drawn again with the words once they arrive (wordsOld: its placeholder said "ptalk.placeholder"), the field kept.
     if (!$('#tk-in') || wordsOld(foot)) keepField(foot, () => { ui.html['dk-tk-foot'] = null; setHtml('dk-tk-foot', talkFootHtml(tk, { t: S, draft: dk.drafts.talk || '', busy: dk.busy.has('talk') })); const ti = $('#tk-in'); if (ti) deskGrowOne(ti); });
@@ -5244,6 +5249,32 @@ async function talkItem(id, action, text) {
   if (action === 'save') toaster()(S('talk.savedToast'));
   if (action === 'start') toaster()(S('talk.startedToast', { project: (it && it.work && it.work.projectName) || '' }));
   render();
+}
+// Make the project (the person's pick C): the name in the strip or the note (one name for both) to the hub, which makes
+// the folder with its brief and records the piece of work in it, not started; `project`: recorded in the project there
+// is instead (offered when the name is one already). A refusal is said under the button, the name kept.
+async function talkMake(id, project = null) {
+  const s = dk.talk;
+  const it = talkItemOf(id);
+  if (!s || !it) return;
+  const name = project ? null : npName(it, s.names).replace(/\s+/g, ' ').trim();
+  if (!project && !name) { nudge(S('talk.npNameFirst')); return; }
+  const key = `np:${id}`;
+  if (dk.busy.has(key)) return;
+  dk.busy.add(key);
+  delete s.np[id];
+  const a = document.activeElement;
+  if (a && a.classList && a.classList.contains('tk-np-in') && a.blur) a.blur();
+  render();
+  try {
+    const j = await post('/api/talk/make-project', project ? { id, project } : { id, name });
+    if (j && j.talk && ui.snap) ui.snap.talk = j.talk;
+    const w = j && j.item && j.item.work;
+    if (w) toaster()(project ? S('talk.npRecordedIn', { project: w.projectName }) : S('talk.npMadeToast', { project: w.projectName }));
+  } catch (e) {
+    const b = e.body || {};
+    s.np[id] = { error: e.message, code: b.code || null, project: b.project || null };
+  } finally { dk.busy.delete(key); render(); }
 }
 // Said in the box: the lead answers (a talk opens when none is). While it answers, the hub refuses another.
 async function talkSay(text) {
@@ -5330,6 +5361,7 @@ function talkAct(a) {
   else if (k === 'bring-back') talkItem(id, 'keep');
   else if (k === 'start') talkItem(id, 'start');
   else if (k === 'keep-talking') talkKeep(id);
+  else if (k === 'np-into') talkMake(id, a.dataset.tkP);
 }
 document.addEventListener('click', (e) => {
   const a = e.target.closest && e.target.closest('[data-tk]');
@@ -5341,9 +5373,21 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   if (f.dataset.tkForm === 'say') { const v = ($('#tk-in') || {}).value || ''; if (v.trim()) talkSay(v.trim()); else nudge(S('pdesk.sayItInWords')); return; }
   if (f.dataset.tkForm === 'edit') { const ta = f.querySelector('textarea'); const v = (ta && ta.value || '').replace(/\s+/g, ' ').trim(); if (v) talkItem(f.dataset.tkId, 'edit', v); }
+  if (f.dataset.tkForm === 'make') talkMake(f.dataset.tkId);
 });
 document.addEventListener('input', (e) => {
   if (!dk.talk) return;
+  // A project's name changed in the strip or the note: the same name in the other, and its folder under each.
+  if (e.target.classList && e.target.classList.contains('tk-np-in')) {
+    const id = e.target.dataset.tkName;
+    const v = e.target.value;
+    dk.talk.names[id] = v;
+    delete dk.talk.np[id];
+    for (const x of document.querySelectorAll('.tk-np-in')) if (x !== e.target && x.dataset.tkName === id && x.value !== v) x.value = v;
+    const root = (talkNow() || {}).projectsRoot;
+    for (const x of document.querySelectorAll('[data-tk-dir]')) if (x.dataset.tkDir === id) x.textContent = npFolder(root, v);
+    return;
+  }
   if (e.target.id === 'tk-in') {
     const ta = e.target;
     // A line break a keyboard put in without its keydown (a word being composed on a phone's keyboard): taken back,

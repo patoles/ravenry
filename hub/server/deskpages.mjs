@@ -80,6 +80,8 @@ export function ideasPage({ ideas = {}, talk = {}, works = [], names = {}, now =
     if (seen.has(i.id)) continue;
     seen.add(i.id);
     if (i.struck || (i.kind !== 'work' && i.kind !== 'open')) continue;
+    // Written for a project the person has not made yet: it waits in Talk, on its Make the project, not here.
+    if (i.kind === 'work' && !i.work) continue;
     const w = i.work && i.work.id ? byId.get(i.work.id) : null;
     const started = !!(i.work && i.work.started) || (w && !w.fromTalk);
     if (i.work && i.work.id && (started || i.kind === 'open')) {

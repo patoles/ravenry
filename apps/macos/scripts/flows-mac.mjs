@@ -14,6 +14,7 @@ import { png } from './deskchat-fixture.mjs';
 import { pickVideos } from './video-fixture.mjs';
 import { startDemoHub, freePort } from '../../desktop/tools/demo-hub.mjs';
 import { restartBoard } from './restart-fixture.mjs';
+import { TALK_NEW_PROJECT_SAYS } from './talk-fixture.mjs';
 
 // The budgets (the perf picture, 2026-12-02: "most clicks have at least 1 second delay").
 export const PRESS_MS = 100, PANEL_MS = 150, KEY_MS = 16;
@@ -968,6 +969,92 @@ flow('talk-page', 'DESK-021, TALK.md (Talk, the talk picture A)',
     const e = await c.key('Escape', [], { re: '^Your calls' }, 2000);
     const t2 = await c.tree();
     c.ok('one_esc_leaves_talk', e.ok && title(t2) === 'Desk', title(t2));
+  });
+
+// ============ Make the project (appended with the feature; DeskTalk.swift, DeskSide.swift, talk.mjs)
+flow('talk-make-the-project', '2026-12-08 (Talk\'s lead could not record work for a project that does not exist); TALK.md (Make the project, the person\'s pick C)',
+  'the lead writes a piece of work for a project that does not exist yet: under its reply and on its note in Came out of this the same name, Make the project and ~/Projects/<folder>; a name typed on the note reads the same under the reply, its folder following; nothing is made before his press; the press makes the project (its folder and brief, under Idle tagged new) with the work in it, not started; both then say it was made, with Start it',
+  async (c) => {
+    await pressRow(c, 'Talk', { text: 'Talk', in: [90, 0, 300, 45] });
+    await c.pump(500);
+    const talkState = async () => ((await c.B.hub.state()).talk || {});
+    const idle = async () => { for (let i = 0; i < 120; i++) { const tk = await talkState(); if (!(tk.talk && tk.talk.replying)) return true; await c.pump(150); } return false; };
+    const box = (t) => t.nodes.find((n) => n.c === 'DeskWrapField' && n.edit && /^Say anything/.test(n.ph || '')) || null;
+    for (const words of TALK_NEW_PROJECT_SAYS) {
+      await idle();
+      const n0 = ((await talkState()).talk || { messages: [] }).messages.filter((m) => m.kind === 'reply').length;
+      const t = await c.tree();
+      const b = box(t);
+      if (!b || !b.s) throw new CheckError('Talk\'s box is not drawn');
+      await c.press(b);
+      const f = await c.focus();
+      if (f.words) { await c.key('a', ['cmd']); await c.key('Backspace'); }
+      const pb = await c.call({ op: 'pasteboard', text: words });
+      if (!pb.ok) throw new CheckError(`the words could not be put on the check's pasteboard: ${JSON.stringify(pb)}`);
+      await c.key('v', ['cmd']);
+      await c.pump(300);
+      await c.key('Return', [], null);
+      let done = false;
+      for (let i = 0; i < 120 && !done; i++) { const tk = await talkState(); const rs = tk.talk ? tk.talk.messages.filter((m) => m.kind === 'reply') : []; done = rs.length > n0 && !rs[n0].partial && !tk.talk.replying; if (!done) await c.pump(150); }
+      if (!done) throw new CheckError('the lead\'s stand-in never answered');
+    }
+    const tk = await talkState();
+    const pend = (tk.items || []).find((i) => i.newProject && !i.work);
+    c.ok('the_lead_wrote_it_for_a_new_project', !!pend && pend.newProject.name === 'Amplification map', (tk.items || []).map((i) => ({ kind: i.kind, np: i.newProject })));
+    if (!pend) return;
+    await c.pump(800);
+    const names = (t) => t.nodes.filter((n) => n.s && n.c === 'DeskField' && n.edit && n.ph === 'Project name').sort((a, b) => a.vx - b.vx);
+    const dirs = (t, want) => t.nodes.filter((n) => n.s && n.t === want);
+    const t1 = await c.tree(true);
+    const [fReply, fNote] = names(t1);
+    const make1 = t1.find('Make the project');
+    c.ok('the_same_name_under_the_reply_and_on_the_note', !!fReply && !!fNote && fReply.t === 'Amplification map' && fNote.t === 'Amplification map' && fNote.vx > fReply.vx + 200 && make1.length >= 2 && dirs(t1, '~/Projects/amplification-map').length === 2, { fields: names(t1).map((n) => [n.t, Math.round(n.vx)]), make: make1.length, dirs: dirs(t1, '~/Projects/amplification-map').length });
+    c.ok('needs_a_new_project_on_the_note', !!t1.one(/^BECAME WORK · NEEDS A NEW PROJECT$/) && !!t1.one('The work is recorded in it, not started.') && t1.texts().some((x) => /^Not tied to any work yet/.test(x)), t1.texts().filter((x) => /BECAME|recorded|Not tied/.test(x)));
+    const st0 = await c.B.hub.state();
+    c.ok('nothing_made_before_the_press', !(st0.projects || []).some((x) => x.id === 'amplification-map'), (st0.projects || []).length);
+    await c.shot('talk-make-the-project-before');
+    // One name: typed on the note, the reply's field says it, each folder line following.
+    if (fNote) {
+      await c.press(fNote);
+      await c.key('a', ['cmd']);
+      await c.type('Amp map');
+      await c.pump(300);
+      const t2 = await c.tree(true);
+      const [r2, n2] = names(t2);
+      c.ok('one_name_typed_on_the_note_reads_under_the_reply', !!r2 && !!n2 && r2.t === 'Amp map' && n2.t === 'Amp map' && dirs(t2, '~/Projects/amp-map').length === 2, { fields: names(t2).map((n) => n.t), dirs: dirs(t2, '~/Projects/amp-map').length });
+      await c.key('a', ['cmd']);
+      await c.type('Amplification map');
+      await c.pump(300);
+    }
+    // The press, under the reply.
+    const t3 = await c.tree(true);
+    const go = t3.find('Make the project').sort((a, b) => a.vx - b.vx)[0];
+    if (!go) throw new CheckError('no Make the project under the reply');
+    const r = await c.press(go, { re: '^amplification-map made in ~/Projects/amplification-map\\. The work is recorded in it\\.$' }, { timeout: 6000 });
+    let made = null;
+    for (let i = 0; i < 40 && !made; i++) {
+      const st = await c.B.hub.state();
+      const pr = (st.projects || []).find((x) => x.id === 'amplification-map');
+      const it = ((st.talk || {}).items || []).find((x) => x.id === pend.id);
+      const w = it && it.work && (st.works || []).find((x) => x.id === it.work.id);
+      if (pr && w) made = { name: pr.name, folder: pr.folderShort, state: w.state, sessions: (w.sessions || []).length, fromTalk: w.fromTalk };
+      else await c.pump(150);
+    }
+    c.ok('the_press_makes_the_project_with_the_work_not_started', !!made && made.name === 'amplification-map' && made.state === 'unstarted' && made.sessions === 0 && made.fromTalk === true, made);
+    await c.pump(800);
+    const t4 = await c.tree(true);
+    const strip = t4.one(/^amplification-map made in ~\/Projects\/amplification-map\. The work is recorded in it\.$/);
+    const note = t4.one(/^Project made just now in ~\/Projects\/amplification-map, with its brief\. The work is recorded in it\.$/);
+    c.ok('both_say_it_was_made_with_start_it', r.ok && !!strip && !!note && t4.find('Start it').length >= 2 && !t4.find('Make the project').length && !!t4.one('Not started yet · no done-when yet'), { ms: ms(r), strip: !!strip, note: !!note, start: t4.find('Start it').length, texts: t4.texts().filter((x) => /made|Start it|Not started/.test(x)) });
+    c.ok('the_subtitle_says_made_a_piece_of_work', t4.texts().some((x) => /^Made a piece of work · started /.test(x)), t4.texts().filter((x) => /piece of work|Not tied/.test(x)));
+    await c.shot('talk-make-the-project-after');
+    // In the sidebar, under Idle, tagged new (scrolled into sight, as he scrolls the sidebar).
+    const pickRow = (tt) => tt.nodes.filter((n) => n.c === 'DeskPress' && n.x < 40 && n.w < SIDE_W + 20 && n.h > 10 && (n.l || '').startsWith('amplification-map')).sort((a, b) => b.s - a.s)[0];
+    const t5 = await reveal(c, pickRow, { x: 120, y: 600, top: 320, bottom: 830 });
+    const row = t5 && sideRows(t5).find((x) => x.label.startsWith('amplification-map'));
+    const idleHead = t5 && t5.nodes.find((n) => n.s && /^IDLE/.test(n.t || '') && n.vx < 260);
+    c.ok('under_idle_tagged_new', !!row && /, new$/.test(row.label) && !!idleHead && row.n.vy > idleHead.vy, t5 ? sideRows(t5).map((x) => x.label).filter((l) => /ampl/i.test(l)) : 'not revealed');
+    await c.shot('talk-make-the-project-sidebar');
   });
 
 flow('trace-in-desk', 'NAV-015, NAVIGATION.md routes (Trace inside the Desk), ship-complete-surfaces',

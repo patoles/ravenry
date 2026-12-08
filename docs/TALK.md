@@ -219,6 +219,41 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   work's id, or its title. Refused in words: a started one, a struck one, the
   project it is in already, an item that is not there (naming those that
   move). When the other project cannot take it, it goes back where it was.
+- **Make the project [person, 2026-12-08]** (the lead had answered "I couldn't
+  record it. Ravenry only accepts work in an existing project and I can't
+  create projects from here"; the person's pick C, "both, the same name and
+  button under the reply and on the note"): `ravenry talk note work
+  --new-project NAME [--title T] "TEXT"` writes a piece of work for a project
+  that does not exist yet whole and makes nothing: a Work item with
+  `newProject: { name, title }` and no piece of work yet, which `ravenry talk
+  desk` lists as waiting. Under the lead's reply, a strip: the project's name
+  (the lead's, the person's to change), **Make the project**, and the folder it
+  makes (`<projects root>/<folder>`, "new folder, with its brief"); the same on
+  its note in Came out of this, in a card of its own, "Became work · needs a
+  new project", ringed in the work's blue, with "The work is recorded in it,
+  not started." One name: typed in one place, it reads the same in the other,
+  its folder line following (the Mac and the phone keep it until the tap).
+  The tap (POST /api/talk/make-project `{ id, name }`, person-only: the lead's
+  own is refused through its `talk-<turn>` mark) makes the folder right under
+  the projects root New project uses, with its brief, as New project makes them
+  (create.createProject with `open: false`: no session is opened), then records
+  the piece of work in it as any Work note is (talkCreateWork, its brief through
+  ensureBrief), not started. Refused in words: a name whose folder is there
+  already, a name that is a project already (its answer, `code: 'project'`,
+  offers Record it in <project>: POST `{ id, project }` records the work in the
+  project there is), a folder that would not be right under the projects root,
+  a struck item, a second tap. After it, the strip says "<project> made in
+  <folder>. The work is recorded in it." with Start it and "Not started yet ·
+  no done-when yet"; the note joins Became work ("Project made just now in
+  <folder>, with its brief. The work is recorded in it.", Start it), that card
+  ringed in green while nobody started it; the subtitle says "Made a piece of
+  work" (work waiting for its project is not made yet); the Mac's sidebar lists
+  the project first under Idle, tagged "new" (made in the last day and nothing
+  run in it yet; in sight while Idle is folded). Ideas' From Talk leaves a
+  waiting one out (it waits on its Make the project); after End talk its strip
+  stays on its line among the past talks' outcomes. **[mine]**: the project is
+  listed under its folder's name, as the picture shows ("amplification-map"),
+  its brief titled with the name typed ("# Amplification map").
 - **The lead's rules** (talk.mjs `systemPrompt`, 2026-12-06: the lead
   remembered a refusal fixed since, read a bare "ok" as its own fallback and
   noted the work in another project): a piece of work goes in the project
@@ -226,6 +261,10 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   Ravenry's to start; a command refused earlier in the talk is run again
   before telling the person it cannot be done; a note in the wrong project
   is moved; a bare "ok" to a choice it offered picks nothing, it asks which.
+  A piece of work for a project that does not exist yet is written with
+  `--new-project` (2026-12-08): it never makes the project or its folder, says
+  the piece of work is written and needs a project of its own that is the
+  person's to make, with the name it suggests, and leaves no open note for it.
   `ravenry talk help` prints the lead's commands, these among them.
 
 ## 4. The thread is not kept **[mine]**
@@ -290,8 +329,12 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
 - POST `/api/talk/item` `{ id, action: edit|strike|keep|save|start|park|unpark|work, text?, project? }`
   (person). Strike and keep on a piece of work nobody started take it out of
   its project and put it back (section 3).
-- POST `/api/talk/note` `{ kind, text, project?, title? }`, or `{ kind:
-  "move", item, project }` (the lead's turn only).
+- POST `/api/talk/note` `{ kind, text, project?, title?, newProject? }`, or
+  `{ kind: "move", item, project }` (the lead's turn only).
+- POST `/api/talk/make-project` `{ id, name }` or `{ id, project }` (person):
+  Make the project, or the work recorded in the project there is. The view
+  carries `projectsRoot` (as people say it, "~/Projects") and each item's
+  `newProject: { name, title, made, into }`.
 - GET `/api/talk/desk`: the Desk as text, for the lead, with the Work items
   that move and their ids.
 

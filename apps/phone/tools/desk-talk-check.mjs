@@ -39,7 +39,15 @@
 //   button inside the screen, no button's or link's words cut), and each tab
 //   ends --dk-end (32 px, give or take 6) over its box or the bottom bar, as
 //   the eye sees it;
-// - Back returns to the Desk.
+// - Back returns to the Desk;
+// - a piece of work for a project that does not exist yet (the person's pick
+//   C, 2026-12-08): the lead's reply has the strip under it (the name, Make
+//   the project, ~/Projects/<folder>), Came out of this the same on its note
+//   ("Became work · needs a new project"); the name changed in the note reads
+//   the same in the strip, its folder following; nothing is made before the
+//   tap; the tap posts POST /api/talk/make-project with the name, the project
+//   is made with the work in it, not started, and both say
+//   "amplification-map made in ~/Projects/amplification-map" with Start it.
 //
 //   node tools/desk-talk-check.mjs [OUT]       on its own board
 //   talkChecks({...}) from desk-web-check.mjs  at its end, on its board
@@ -49,7 +57,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { TALK_SAYS, TALK_SCRIPT } from '../../macos/scripts/talk-fixture.mjs';
+import { TALK_SAYS, TALK_SCRIPT, TALK_NEW_PROJECT_SAYS } from '../../macos/scripts/talk-fixture.mjs';
 import { runDir } from './run-dir.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -379,6 +387,82 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
     const tkEnd = (await until(async () => { const t = await talkOf(); return t && !t.open ? t : null; }, 8000)) || (await talkOf());
     check('end_talk_asks_then_ends', !!en && !tkEnd.open && !!ended && ended.sub === T('talk.nothingOpen') && !ended.end && ended.links === 0, JSON.stringify({ posted: !!en, hubOpen: !!tkEnd.open, ...ended }));
     await cx.close();
+  }
+
+  // ---------------------------------------------------------------- a piece of work that needs a new project, at 412
+  // 2026-12-08: the lead "couldn't record it", the project not existing; the person's pick C: the same name and Make the
+  // project under the reply and on the note; his tap makes the project with its brief and records the work, not started.
+  {
+    const { c: cn, p: pn } = await open(412, 915, '#/desk/talk');
+    if ((await tab(pn)) !== 'talk') { await pn.tap('#dk-tk-seg [data-tk-tab="talk"]'); await sleep(300); }
+    const idle = () => until(async () => { const tk = await talkOf(); return tk.talk && !tk.talk.replying ? tk : null; }, 20000);
+    for (const words of TALK_NEW_PROJECT_SAYS) {
+      await until(async () => { const tk = await talkOf(); return !(tk.talk && tk.talk.replying); }, 15000);
+      const n = ((await talkOf()).talk || { messages: [] }).messages.filter((m) => m.kind === 'reply').length;
+      await pn.tap('#tk-in');
+      await pn.fill('#tk-in', words);
+      await pn.tap('#dk-tk-send button');
+      await until(async () => { const tk = await talkOf(); const rs = tk.talk ? tk.talk.messages.filter((m) => m.kind === 'reply') : []; return rs.length > n && !rs[n].partial && !tk.talk.replying; }, 20000);
+    }
+    await idle();
+    const pend = await until(async () => (await talkOf()).items.find((i) => i.newProject && !i.work) || null, 15000);
+    const id = pend ? pend.id : 'none';
+    const stripOf = () => pn.evaluate((x) => {
+      const f = document.querySelector(`#dk-tk-ch [data-tk-np="${x}"]`);
+      if (!f) return null;
+      const i = f.querySelector('.tk-np-in'), d = f.querySelector('[data-tk-dir]');
+      return { name: i ? i.value : null, dir: d ? d.textContent : null, make: !!f.querySelector('.tk-np-go'), inReply: !!f.closest('[data-tk-reply]'), text: f.innerText, start: !!f.querySelector('[data-tk="start"]'), sub: document.querySelector('#pbar .dk-cht .b') ? document.querySelector('#pbar .dk-cht .b').textContent : null };
+    }, id);
+    const s0 = await until(stripOf, 8000);
+    check('new_project_strip_under_the_reply', !!pend && !!s0 && s0.name === 'Amplification map' && s0.dir === '~/Projects/amplification-map' && s0.make && s0.inReply && s0.text.includes(T('talk.npNewFolder')) && s0.sub === T('talk.notTied'), JSON.stringify({ pend: pend && pend.newProject, s0 }));
+    const st0 = await hub.state();
+    check('new_project_nothing_made_before_the_tap', !(st0.projects || []).some((x) => x.id === 'amplification-map') && !(pend && pend.work), JSON.stringify((st0.projects || []).map((x) => x.id).filter((x) => /ampl/.test(x))));
+    await pn.evaluate((x) => document.querySelector(`#dk-tk-ch [data-tk-np="${x}"]`).scrollIntoView({ block: 'center' }), id);
+    await sleep(200);
+    await shot(pn, 'talk-412-new-project-strip');
+    const ft0 = await fit(pn);
+    check('new_project_strip_not_cut_412', fitOk(ft0), JSON.stringify(ft0));
+    // Came out of this: its note, the same name, folder and button.
+    await pn.tap('#dk-tk-seg [data-tk-tab="out"]');
+    await sleep(300);
+    const noteOf = () => pn.evaluate((x) => {
+      const it = document.querySelector(`#dk-tk-out [data-tk-item="${x}"]`);
+      if (!it) return null;
+      const card = it.closest('.co');
+      const i = it.querySelector('.tk-np-in'), d = it.querySelector('[data-tk-dir]');
+      return { head: card.querySelector('.co-k').textContent, name: i ? i.value : null, dir: d ? d.textContent : null, make: !!it.querySelector('.tk-np-go'), text: it.innerText, start: !!it.querySelector('[data-tk="start"]'), ring: getComputedStyle(card).boxShadow };
+    }, id);
+    const n0 = await until(noteOf, 6000);
+    check('new_project_note_in_came_out_of_this', !!n0 && n0.head === `${T('talk.becameWork')} · ${T('talk.npNeeds')}` && n0.name === 'Amplification map' && n0.dir === '~/Projects/amplification-map' && n0.make && n0.text.includes(T('talk.npName')) && n0.text.includes(T('talk.npRecorded')) && n0.text.includes('A node graph of connected accounts'), JSON.stringify(n0));
+    await shot(pn, 'talk-412-new-project-note');
+    const fo0 = await fit(pn);
+    check('new_project_note_not_cut_412', fitOk(fo0), JSON.stringify(fo0));
+    // One name: changed on the note, the strip under the reply says it, its folder following; then back.
+    await pn.fill(`#dk-tk-out [data-tk-item="${id}"] .tk-np-in`, 'Amp map');
+    const n1 = await noteOf();
+    await pn.tap('#dk-tk-seg [data-tk-tab="talk"]');
+    await sleep(300);
+    const s1 = await stripOf();
+    check('new_project_one_name_in_the_strip_and_the_note', !!n1 && n1.dir === '~/Projects/amp-map' && !!s1 && s1.name === 'Amp map' && s1.dir === '~/Projects/amp-map', JSON.stringify({ note: n1 && n1.dir, strip: s1 && { name: s1.name, dir: s1.dir } }));
+    await pn.fill(`#dk-tk-ch [data-tk-np="${id}"] .tk-np-in`, 'Amplification map');
+    // The tap, under the reply.
+    await tapTk(pn, `#dk-tk-ch [data-tk-np="${id}"] .tk-np-go`);
+    const mp = await posted('/api/talk/make-project', (b) => b.id === id);
+    const made = await until(async () => { const st = await hub.state(); const pr = (st.projects || []).find((x) => x.id === 'amplification-map'); const it = (st.talk.items || []).find((x) => x.id === id); const w = it && it.work && (st.works || []).find((x) => x.id === it.work.id); return pr && w ? { pr: { id: pr.id, name: pr.name, folder: pr.folderShort }, w: { state: w.state, fromTalk: w.fromTalk, sessions: (w.sessions || []).length } } : null; }, 12000);
+    const s2 = await until(async () => { const v = await stripOf(); return v && v.start ? v : null; }, 8000);
+    check('make_the_project_posts_its_name_and_the_project_is_made', !!mp && mp.body.name === 'Amplification map' && !!made && made.pr.name === 'amplification-map' && made.w.state === 'unstarted' && made.w.fromTalk === true && made.w.sessions === 0, JSON.stringify({ posted: mp && mp.body, made }));
+    check('made_the_strip_says_it_with_start_it', !!s2 && s2.text.includes('amplification-map made in ~/Projects/amplification-map. The work is recorded in it.') && s2.text.includes(`${T('talk.notStarted')} · ${T('talk.noDoneWhenYet')}`) && !s2.make && s2.sub === T('talk.madeOne'), JSON.stringify(s2));
+    await pn.evaluate((x) => document.querySelector(`#dk-tk-ch [data-tk-np="${x}"]`).scrollIntoView({ block: 'center' }), id);
+    await sleep(200);
+    await shot(pn, 'talk-412-new-project-made');
+    await pn.tap('#dk-tk-seg [data-tk-tab="out"]');
+    await sleep(300);
+    const n2 = await until(async () => { const v = await noteOf(); return v && v.start ? v : null; }, 6000);
+    check('made_the_note_says_it_with_start_it', !!n2 && n2.head.startsWith(T('talk.becameWork')) && n2.text.includes('amplification-map') && n2.text.includes(T('talk.npProjectMade', { when: T('talk.npJustNow'), folder: '~/Projects/amplification-map' })) && n2.text.includes(T('talk.notStarted')) && !n2.make, JSON.stringify(n2));
+    await shot(pn, 'talk-412-new-project-made-note');
+    const fo2 = await fit(pn);
+    check('made_note_not_cut_412', fitOk(fo2), JSON.stringify(fo2));
+    await cn.close();
   }
 
   // ---------------------------------------------------------------- a long text pasted in the box, at 412

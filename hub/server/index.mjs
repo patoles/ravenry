@@ -1342,6 +1342,8 @@ function buildProject(project, wsById, hooks, settings, now) {
 
   return {
     id: project.id, name: project.name, state: pstate, since, loose: !!project.loose,
+    // When New project or Talk's Make the project made it (the Mac's sidebar says "new" for a day while nothing ran).
+    created: project.created || null,
     away: projAway,
     unowned: !!project.unowned, workspaceTitle: project.unowned ? project.workspaceTitle : undefined,
     plan: shownPlan, planGate,
@@ -5996,6 +5998,8 @@ talk.init({
   takeWork: talkTakeWork,
   restoreWork: talkRestoreWork,
   moveWork: talkMoveWork,
+  makeProject: talkMakeProject,
+  projectsRoot: () => short(cfg().projectsRoot),
   // Every model the board's sessions name: Claude Code's aliases said with their version ("Fable 5.2").
   seenModels: () => (snapshot.projects || []).flatMap((p) => (p.sessions || []).map((x) => x.model || x.modelName)).filter(Boolean),
   saveDecision: async ({ text, projectId }) => {
@@ -6014,7 +6018,9 @@ function talkDeskText() {
   const names = ((reg && reg.projects) || []).filter((p) => !p.hidden).map((p) => p.name);
   // Work noted in Talk that nobody started, with its item, so the lead can move one noted in the wrong project.
   const notes = talk.workNotes().map((n) => `- ${n.id}: ${n.projectName}, "${n.title}"`);
-  return [lines.length ? 'Pieces of work:' : 'No piece of work is open.', ...lines, ...(notes.length ? ['Work noted in Talk, not started (ravenry talk note move ITEM --project NAME moves one):', ...notes] : []), names.length ? `Projects: ${names.join(', ')}.` : 'No projects yet.'].join('\n');
+  // Work written for a project that does not exist yet: the person's Make the project records it.
+  const waiting = talk.waitingNotes().map((n) => `- ${n.id}: "${n.title}", for a new project named ${n.name}`);
+  return [lines.length ? 'Pieces of work:' : 'No piece of work is open.', ...lines, ...(notes.length ? ['Work noted in Talk, not started (ravenry talk note move ITEM --project NAME moves one):', ...notes] : []), ...(waiting.length ? ['Work written in Talk, waiting for the person to make its project:', ...waiting] : []), names.length ? `Projects: ${names.join(', ')}.` : 'No projects yet.'].join('\n');
 }
 
 // A piece of work from a talk: a plan in the project's brief with one Do step and no done-when, not started
@@ -6025,7 +6031,7 @@ async function talkCreateWork({ project, title, text, model }) {
   if (!project) throw err(400, `Say which project it is for: ravenry talk note work --project NAME "...". The projects: ${names()}.`);
   const id = projectIdOf(project);
   const pr = id ? findProject(id) : null;
-  if (!pr) throw err(404, `No project called ${project}. The projects: ${names()}.`);
+  if (!pr) throw err(404, `No project called ${project}. The projects: ${names()}. If it needs a project of its own, note it with --new-project NAME in place of --project: the person makes the project with one tap.`);
   const { file, started } = briefToWrite(pr);
   const short = title || (text.length > 60 ? text.slice(0, 60).replace(/\s+\S*$/, '') : text).replace(/[.:;,]+$/, '');
   const w = planrun.writeStart(file, { mode: 'talk', title: short, goal: text, refs: [], steps: [{ kind: 'do', text }], talkModel: model }, { alongside: true });
@@ -6103,6 +6109,34 @@ function talkMoveWork(wk, projectWanted) {
   }
 }
 
+// Make the project (Talk, the person's tap, docs/TALK.md): a new folder under the projects root with its brief, as New
+// project makes it (create.createProject, open: false: no session is opened), listed under its folder's name, then the
+// piece of work the talk wrote recorded in it as any Work note is (talkCreateWork: its brief through ensureBrief), not
+// started. A name whose folder is there already, or a project's, is refused in words (the latter offering the project
+// there is, `code: 'project'`); the folder is always right under the projects root.
+async function talkMakeProject({ name, title, text, model }) {
+  const err = (status, m, extra = {}) => { const e = new Error(m); e.status = status; Object.assign(e, extra); return e; };
+  const typed = String(name || '').replace(/\s+/g, ' ').trim();
+  if (!typed) throw err(400, 'Give the project a name first.');
+  if (typed.length > 80) throw err(400, 'Keep the name under 80 characters.');
+  const root = cfg().projectsRoot;
+  if (!root || !path.isAbsolute(root)) throw err(409, 'Ravenry does not know where new projects go: set the projects folder in Settings.');
+  const slug = registry.slug(typed);
+  const folder = path.join(root, slug);
+  if (path.dirname(path.resolve(folder)) !== path.resolve(root) || slug.startsWith('.')) throw err(400, `${typed} would not be a folder in ${short(root)}. Give it another name.`);
+  const real = (x) => { try { return fs.realpathSync(x); } catch { return path.resolve(x); } };
+  const all = ((registry.load() || reg || {}).projects || []).filter((p) => !p.hidden);
+  const same = all.find((p) => (p.folder && real(p.folder) === real(folder)) || p.id === slug || String(p.name || '').toLowerCase() === typed.toLowerCase() || String(p.name || '').toLowerCase() === slug);
+  if (same) throw err(409, `${same.name} is a project already${same.folder ? `, in ${short(same.folder)}` : ''}. Record the work in it, or give the new one another name.`, { code: 'project', project: { id: same.id, name: same.name } });
+  if (fs.existsSync(folder)) throw err(409, `${short(folder)} is there already. Give the project another name.`, { code: 'exists', folder: short(folder) });
+  const r = await create.createProject({ name: typed, listAs: slug, goal: text, stage: 'Start' }, { cfg: cfg(), settings: (reg && reg.settings) || {}, reserve: () => () => {}, open: false });
+  if (r.reg) afterRegistry(r.reg);
+  if (!r.ok) throw err(r.status || 500, r.error || 'The project was not made.', r.code ? { code: r.code } : {});
+  console.log(`talk: made ${slug} in ${r.folder} with its brief ${r.brief}`);
+  const work = await talkCreateWork({ project: r.id, title, text, model });
+  return { project: r.id, projectName: work.projectName, folder: r.folder, brief: r.brief, work };
+}
+
 // Bring it back on a struck piece of work that strike took out: its plan into its project's brief again.
 function talkRestoreWork(taken) {
   return talkPutWork(taken.project, taken.block, 'Brought back in Talk');
@@ -6161,6 +6195,7 @@ const talkView = () => talk.view({ who: talkWho(snapshot.works, ((registry.load(
 //   POST /api/talk/stop   {}
 //   POST /api/talk/end    {}
 //   POST /api/talk/item   { id, action: edit|strike|keep|save|start|park|unpark|work, text?, project? }
+//   POST /api/talk/make-project { id, name } or { id, project }
 async function talkWrite(req, res, p) {
   let body;
   // A message said may be long (talk.MAX_SAY, with room for its JSON escapes); the other routes are small.
@@ -6172,7 +6207,8 @@ async function talkWrite(req, res, p) {
     if (p === '/api/talk/stop') return sendJson(res, 200, { ok: true, talk: decorate(talk.stop()) });
     if (p === '/api/talk/end') return sendJson(res, 200, { ok: true, talk: decorate(talk.end()) });
     if (p === '/api/talk/item') { const r = await talk.item(b); return sendJson(res, 200, { ok: true, item: r.item, talk: talkView() }); }
-  } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
+    if (p === '/api/talk/make-project') { const r = await talk.makeProject({ id: b.id, name: b.name == null ? null : String(b.name), project: b.project ? String(b.project) : null }); return sendJson(res, 200, { ok: true, item: r.item, talk: talkView() }); }
+  } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e), ...(e.code ? { code: e.code } : {}), ...(e.project ? { project: e.project } : {}), ...(e.folder ? { folder: e.folder } : {}) }); }
   return sendJson(res, 404, { error: 'unknown' });
 }
 const decorate = () => talkView();
@@ -6194,7 +6230,7 @@ async function talkNote(req, res) {
   try {
     // `ravenry talk note move ITEM --project NAME`: a Work item nobody started, to another project.
     if (b.kind === 'move') return sendJson(res, 200, { ok: true, item: await talk.move({ item: b.item, project: b.project || null }) });
-    return sendJson(res, 200, { ok: true, item: await talk.note({ kind: b.kind, text: b.text, project: b.project || null, title: b.title || null }) });
+    return sendJson(res, 200, { ok: true, item: await talk.note({ kind: b.kind, text: b.text, project: b.project || null, title: b.title || null, newProject: b.newProject || null }) });
   } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e) }); }
 }
 

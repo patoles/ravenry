@@ -18,6 +18,8 @@
 //   or saves them (POST /api/talk/item); a struck piece of work nobody started
 //   leaves its project, and Bring it back puts it back. The lead moves one
 //   noted in the wrong project while nobody started it (`ravenry talk note move`).
+//   Work for a project that does not exist yet (`--new-project`) is only written;
+//   the person's Make the project (`makeProject`) makes the project and records it.
 // - The thread lives while the talk is open (talk.json, so a restart keeps
 //   it); End talk drops it, and Claude Code's own transcript of it. The
 //   items stay, listed as past talks' outcomes.
@@ -79,6 +81,10 @@ let deps = {
   restoreWork: null,
   moveWork: null,
   saveDecision: null,
+  // Make the project (the person's tap, docs/TALK.md): the folder under the projects root, its brief, and the piece of
+  // work recorded in it, not started (server/index.mjs talkMakeProject). The projects root as people say it ("~/Projects").
+  makeProject: null,
+  projectsRoot: () => null,
   // The models the board has seen named ("Opus 5.5", "claude-fable-5-2"): the versions an alias stands for.
   seenModels: () => [],
   log: (s) => console.log(`talk: ${s}`),
@@ -196,6 +202,7 @@ export function systemPrompt() {
     '- `ravenry talk note decided "..."` when the person settles something;',
     '- `ravenry talk note work --project NAME "..."` when something should become a piece of work (made with no done-when yet; add --title "a few words");',
     '- `ravenry talk note open "..."` for a question left open.',
+    'When the person wants something as a piece of work in a project that does not exist yet, write it whole with `ravenry talk note work --new-project "NAME" --title "a few words" "..."` (NAME: the name you suggest). You never make the project or its folder: the person sees Make the project under your reply, with that name, which they can change, and their tap makes the project and records the work in it, not started. Say in one or two sentences that it needs a project of its own and making one is theirs, the name you suggest, and that the piece of work is written: once they make the project it is recorded in it. Leave no open note for it.',
     'Mark only what the person decided or asked for; the person keeps or strikes each one. Never record a decision any other way.',
     'A piece of work goes in the project the person named, never in another one as a fallback. A project with no brief is fine: Ravenry starts its brief itself.',
     'If a command was refused earlier in this talk, run it again before telling the person it cannot be done: Ravenry may have changed since.',
@@ -534,8 +541,9 @@ export function turnOf(token) {
   return a.length === b.length && crypto.timingSafeEqual(a, b) ? { mark: `talk-${turn.id}`, id: turn.id } : null;
 }
 
-/** `ravenry talk note`, from the lead's turn (the route checked its token and mark). */
-export async function note({ kind, text, project = null, title = null } = {}) {
+/** `ravenry talk note`, from the lead's turn (the route checked its token and mark). `newProject`: a piece of work for a
+ * project that does not exist yet: written whole, waiting for the person's Make the project (`makeProject`). */
+export async function note({ kind, text, project = null, title = null, newProject = null } = {}) {
   if (!turn) throw fail(403, 'Only the lead, while it answers, can mark what comes out of a talk.');
   if (!KINDS.includes(kind)) throw fail(400, 'decided, work or open.');
   const w = oneLine(text);
@@ -545,7 +553,15 @@ export async function note({ kind, text, project = null, title = null } = {}) {
   if (!t || t.id !== turn.talk) throw fail(409, 'The talk has ended.');
   const reply = t.messages.find((m) => m.id === turn.replyId);
   const it = { id: newId('ti'), kind, text: w, talk: t.id, at: iso(), from: { reply: turn.replyId, assistant: turn.assistant, model: reply ? reply.model.name : null, modelId: reply ? reply.model.id : null, family: reply ? reply.model.family : 'other', at: iso() }, struck: null, edited: null, saved: null, project: null, work: null };
-  if (kind === 'work') {
+  if (kind === 'work' && newProject != null && String(newProject).trim() !== '') {
+    // Waiting for a project the person makes (Make the project): nothing is made here, no folder, no brief.
+    const name = oneLine(newProject);
+    if (Buffer.byteLength(name) > 80) throw fail(400, 'The project\'s name: 80 bytes at most.');
+    if (project) throw fail(400, 'Either --project (a project there is) or --new-project (one the person makes), not both.');
+    const have = deps.projectIdOf ? deps.projectIdOf(name) : null;
+    if (have) throw fail(409, `There is a project called ${name} already: note it there with --project "${name}".`);
+    it.newProject = { name, title: oneLine(title).slice(0, 80) || null, model: reply ? reply.model.name : null };
+  } else if (kind === 'work') {
     if (!deps.createWork) throw fail(500, 'Pieces of work cannot be made here.');
     const wk = await deps.createWork({ project, title: oneLine(title).slice(0, 80) || null, text: w, model: reply ? reply.model.name : null });
     it.work = wk;
@@ -555,7 +571,7 @@ export async function note({ kind, text, project = null, title = null } = {}) {
     if (!it.project) throw fail(404, `No project called ${project}.`);
   }
   d.items.push(it);
-  deps.log(`${t.id}: the lead marked ${kind}${it.work ? ` (a piece of work in ${it.work.projectName})` : ''}`);
+  deps.log(`${t.id}: the lead marked ${kind}${it.work ? ` (a piece of work in ${it.work.projectName})` : it.newProject ? ' (a piece of work waiting for a new project)' : ''}`);
   save();
   changed(true);
   return itemView(it);
@@ -567,6 +583,50 @@ const movable = (d) => d.items.filter((i) => i.kind === 'work' && i.work && !i.w
 /** Work noted in Talk, not started (`ravenry talk desk` lists them for the lead): { id, work, projectName, title }. */
 export function workNotes() {
   return movable(load()).map((i) => ({ id: i.id, work: i.work.id, projectName: i.work.projectName, title: i.work.title }));
+}
+
+let making = null;
+/**
+ * Make the project (the person's tap on a piece of work that waits for a new project, docs/TALK.md): the project made
+ * under the projects root with its brief, as New project makes one, and the piece of work recorded in it, not
+ * started. `name`: the project's name as the person left it in the strip or the note (the same one in both). With
+ * `project` in place of a name: the work recorded in that project there is (offered when the name is one already).
+ */
+export async function makeProject({ id, name = null, project = null } = {}) {
+  const d = load();
+  const it = d.items.find((i) => i.id === id);
+  if (!it) throw fail(404, 'No such item.');
+  if (it.kind !== 'work' || !it.newProject) throw fail(400, 'Only a piece of work waiting for a new project has Make the project.');
+  if (it.struck) throw fail(409, 'It is struck: bring it back first.');
+  if (it.work) throw fail(409, `Its project is made already: ${it.work.projectName}.`);
+  if (making) throw fail(409, 'A project is being made: wait for it.');
+  if (!deps.makeProject || !deps.createWork) throw fail(500, 'Projects cannot be made here.');
+  const { title, model } = it.newProject;
+  making = id;
+  try {
+    if (project) {
+      const wk = await deps.createWork({ project, title, text: it.text, model });
+      it.work = wk;
+      it.project = wk.project;
+      it.newProject = { ...it.newProject, into: { project: wk.project, projectName: wk.projectName, at: iso() } };
+    } else {
+      const w = oneLine(name == null ? it.newProject.name : name);
+      if (!w) throw fail(400, 'Give the project a name first.');
+      const r = await deps.makeProject({ name: w, title: title || it.newProject.name, text: it.text, model });
+      it.work = r.work;
+      it.project = r.work.project;
+      it.newProject = { ...it.newProject, made: { project: r.project, projectName: r.projectName, name: w, folder: r.folder, brief: r.brief, at: iso() } };
+    }
+  } finally { making = null; }
+  deps.log(`${it.talk}: the person made ${it.work.projectName} for "${it.work.title}"${it.newProject.into ? ' (a project there was)' : ''}`);
+  save();
+  changed(true);
+  return { item: itemView(it), talk: view() };
+}
+
+/** Work written in Talk that waits for a project the person makes (`ravenry talk desk` lists them): { id, name, title }. */
+export function waitingNotes() {
+  return load().items.filter((i) => i.kind === 'work' && i.newProject && !i.work && !i.struck).map((i) => ({ id: i.id, name: i.newProject.name, title: i.newProject.title || i.text }));
 }
 
 /**
@@ -604,7 +664,7 @@ export async function move({ item, project = null } = {}) {
 // ------------------------------------------------------------ views
 
 function itemView(i) {
-  return { id: i.id, kind: i.kind, text: i.text, talk: i.talk, at: i.at, from: i.from ? { model: i.from.model, family: i.from.family || 'other', at: i.from.at, reply: i.from.reply } : null, struck: !!i.struck, edited: !!i.edited, saved: i.saved ? { decision: i.saved.decision, at: i.saved.at } : null, project: i.project || null, work: i.work || null, parked: !!i.parked };
+  return { id: i.id, kind: i.kind, text: i.text, talk: i.talk, at: i.at, from: i.from ? { model: i.from.model, family: i.from.family || 'other', at: i.from.at, reply: i.from.reply } : null, struck: !!i.struck, edited: !!i.edited, saved: i.saved ? { decision: i.saved.decision, at: i.saved.at } : null, project: i.project || null, work: i.work || null, parked: !!i.parked, newProject: i.newProject ? { name: i.newProject.name, title: i.newProject.title || null, made: i.newProject.made || null, into: i.newProject.into || null } : null };
 }
 
 function msgView(m) {
@@ -632,6 +692,8 @@ export function view({ who = [] } = {}) {
     talk: t ? { id: t.id, startedAt: t.startedAt, messages: t.messages.map(msgView), replying: !!(turn && turn.talk === t.id), switched: !!t.switched } : null,
     items,
     past,
+    // Where Make the project puts a new project's folder, as people say it ("~/Projects").
+    projectsRoot: safe(() => deps.projectsRoot(), null),
     who: [{ what: 'lead', model: lead.name, family: lead.family }, ...who],
   };
 }

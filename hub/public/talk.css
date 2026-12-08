@@ -102,6 +102,31 @@
 .tk-mk.dec{background:rgba(48,209,88,.13);color:var(--ok)}
 .tk-mk.wk{background:var(--work-t);color:var(--work)}
 .tk-mk.op{background:var(--you-t);color:var(--you)}
+/* A piece of work that needs a new project (the person's pick C): the same name, Make the project and folder under the
+   reply and on its note; once made, what was made and Start it. */
+.tk-np{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:12px;background:var(--sheet);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--work) 55%,var(--sheet-ring));min-width:0}
+.tk-np.made{box-shadow:inset 0 0 0 1px var(--sheet-ring)}
+.tk-np.note{padding:0;background:none;box-shadow:none;gap:7px}
+.tk-np-r{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tk-np-in{all:unset;box-sizing:border-box;flex:none;width:100%;min-width:0;height:42px;padding:0 12px;border-radius:10px;background:var(--input);color:var(--tx);font-size:16px;box-shadow:inset 0 0 0 1px var(--sep)}
+.tk-np-in:focus{box-shadow:inset 0 0 0 2px var(--work)}
+.tk-np-in:focus-visible{outline:none}
+.tk-np-r .tk-np-in{flex:1 1 100%;width:auto}
+.tk-np-go{gap:6px}
+.tk-np-dir{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;color:var(--tx3);min-width:0}
+.tk-np-dir svg{flex:none}
+.tk-np-dir code,.tk-np-ok code{font:12.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--tx2);overflow-wrap:anywhere}
+.tk-np-l{font-size:12.5px;font-weight:600;color:var(--tx2)}
+.tk-np-sub{font-size:12.5px;color:var(--tx3);line-height:1.35}
+.tk-np-ok{display:flex;gap:7px;align-items:flex-start;font-size:13.5px;line-height:1.4;color:var(--tx2)}
+.tk-np-ok svg{flex:none;color:var(--ok);margin-top:2px}
+.tk-np-ok b{color:var(--tx);font-weight:650}
+.tk-np-run{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--tx3)}
+.co.np{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--work) 55%,var(--sheet-ring))}
+.co.made{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ok) 55%,var(--sheet-ring))}
+.co-proj .ring.dash{box-shadow:none;border:2px dashed color-mix(in srgb,var(--work) 80%,transparent);width:14px;height:14px;box-sizing:border-box}
+.co-proj .ring.dash::after{display:none}
+.co-proj .np-t{display:block;font-size:13.5px;color:var(--tx2);line-height:1.35;margin-top:2px}
 .tk-sw{display:flex;align-items:center;gap:8px;color:var(--tx2);font-size:12.5px;line-height:1.35;margin:2px 0}
 .tk-sw::before,.tk-sw::after{content:"";flex:1 1 10px;min-width:10px;height:1px;background:var(--sep)}
 .tk-sw span{flex:0 1 auto;text-align:center;display:block}

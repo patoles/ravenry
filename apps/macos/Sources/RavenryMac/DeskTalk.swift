@@ -51,6 +51,26 @@ final class TalkBox: Box {
     }
 }
 
+/// A dashed ring: a piece of work waiting for its project (the person's pick C).
+final class TalkDashRing: NSView {
+    init(_ side: CGFloat) {
+        super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: side).isActive = true
+        heightAnchor.constraint(equalToConstant: side).isActive = true
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ r: NSRect) {
+        let p = NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1))
+        p.lineWidth = 2
+        p.setLineDash([3, 2.4], count: 2, phase: 0)
+        Design.color("work").withAlphaComponent(0.85).setStroke()
+        p.stroke()
+    }
+    override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
+}
+
 /// The message box: a picture dropped on it goes with the words.
 final class TalkDropBox: Box {
     var onDrop: (([URL]) -> Void)?
@@ -93,6 +113,14 @@ final class DeskTalkPage: Box {
     private var editField: DeskWrapField?
     private var pictures: [URL] = []
     private var sending = false
+    /// A piece of work that needs a new project (the person's pick C): its project's name as he changes it, one for the
+    /// strip under the reply and its note; why Make the project was refused; the ones being made; the fields and folder
+    /// lines drawn for each ("reply:<id>", "note:<id>", "past:<id>"), so a name typed in one reads the same in the other.
+    private var npNames: [String: String] = [:]
+    private var npRefused: [String: [String: Any]] = [:]
+    private var npBusy: Set<String> = []
+    private(set) var npFields: [String: DeskField] = [:]
+    private var npDirs: [String: [NSTextField]] = [:]
     static let sideW: CGFloat = 380
     static let gap: CGFloat = 32
 
@@ -144,12 +172,14 @@ final class DeskTalkPage: Box {
     }
 
     private func build() {
-        buttons = [:]; rows = [:]
+        let focus = npFocus()
+        buttons = [:]; rows = [:]; npFields = [:]; npDirs = [:]
         buildHead()
         buildComposer()
         side.set(sideRows())
         buildThread()
         needsLayout = true
+        npRefocus(focus)
     }
 
     override func layout() {
@@ -174,7 +204,8 @@ final class DeskTalkPage: Box {
     private func buildHead() {
         head.subviews.forEach { $0.removeFromSuperview() }
         var sub: [String] = []
-        let made = items.filter { $0["kind"] as? String == "work" && !($0["struck"] as? Bool ?? false) }.count
+        // Work waiting for its new project is not made yet: "Not tied to any work yet" until Make the project.
+        let made = items.filter { $0["kind"] as? String == "work" && $0["work"] is [String: Any] && !($0["struck"] as? Bool ?? false) }.count
         if open {
             sub.append(made == 0 ? t("talk.notTied") : t(made == 1 ? "talk.madeOne" : "talk.madeN", ["n": "\(made)"]))
             if let at = (talk["talk"] as? [String: Any])?["startedAt"] as? String { sub.append(t("talk.started", ["time": DeskTalkPage.hm(at)])) }
@@ -255,6 +286,10 @@ final class DeskTalkPage: Box {
     // MARK: the thread
 
     private func buildThread() {
+        // The thread alone is built again when its width changes: a project's name being typed under a reply keeps the keyboard.
+        let focus = npFocus()
+        for k in npFields.keys where !k.hasPrefix("note:") { npFields[k] = nil }
+        defer { npRefocus(focus) }
         let w = max(300, builtW > 0 ? builtW : thread.bounds.width) - 10
         var out: [NSView] = []
         if !open { out = emptyRows(w) } else {
@@ -358,6 +393,11 @@ final class DeskTalkPage: Box {
             items.append(b)
         }
         if let e = m["error"] as? String { items.append(fixedLabel(e, Fonts.pt(12.5), text.isEmpty ? "you" : "tx3")) }
+        // A piece of work for a new project: its strip under the reply (the name, Make the project, the folder).
+        let rid = m["id"] as? String ?? ""
+        for i in self.items where (i["from"] as? [String: Any])?["reply"] as? String == rid && i["newProject"] is [String: Any] && !(i["struck"] as? Bool ?? false) {
+            items.append(npStrip(i, key: "reply", width: min(maxW, 660)))
+        }
         let s = vstack(items, spacing: 6)
         for v in s.arrangedSubviews { s.constraints.filter { $0.firstItem === v && $0.firstAttribute == .width && $0.secondItem === s }.forEach { $0.isActive = false } }
         return s
@@ -398,6 +438,8 @@ final class DeskTalkPage: Box {
                     let h = hstack([tag, words, spring()], spacing: 10)
                     h.alignment = .firstBaseline
                     lines.append(h)
+                    // Still waiting for its project after End talk dropped the thread: the same strip, here.
+                    if DeskTalkPage.waits(i) && !(i["struck"] as? Bool ?? false) { lines.append(hstack([npStrip(i, key: "past", width: min(w, 760) - 30)], spacing: 0, insets: NSEdgeInsets(top: 0, left: 102, bottom: 0, right: 0))) }
                 }
                 let card = DK.card(lines, spacing: 8, fill: "sheet", ring: "sheet-ring", radius: 12, pad: 14)
                 rows["past:\(p["talk"] as? String ?? "")"] = card
@@ -529,15 +571,29 @@ final class DeskTalkPage: Box {
         var out: [NSView] = open ? [vstack([fixedLabel(t("talk.cameOut"), Fonts.pt(17, .bold), "tx"), DK.text(t("talk.cameOutSub"), 12.5, "tx2")], spacing: 4)] : []
         let kinds = ["decided", "work", "open"]
         if open && items.isEmpty { out.append(DK.text(t("talk.nothingYet"), 13, "tx3")) }
+        // Work waiting for its new project: its own card first, "Became work · needs a new project", ringed in the work's blue.
+        let waiting = items.filter { DeskTalkPage.waits($0) }
+        if !waiting.isEmpty {
+            var parts: [NSView?] = [DK.caps("\(t("talk.becameWork")) \u{00B7} \(t("talk.npNeeds"))", "work")]
+            for (n, i) in waiting.enumerated() {
+                if n > 0 { let s = Box(fill: "sep"); s.heightAnchor.constraint(equalToConstant: 1).isActive = true; parts.append(s) }
+                parts += itemViews(i)
+            }
+            let card = DK.card(parts, spacing: 10, fill: "sheet", ring: "work", radius: 14, pad: 16)
+            rows["card:newProject"] = card
+            out.append(card)
+        }
         for k in kinds {
-            let its = items.filter { $0["kind"] as? String == k }
+            let its = items.filter { $0["kind"] as? String == k && !DeskTalkPage.waits($0) }
             if its.isEmpty { continue }
             var parts: [NSView?] = [DK.caps("\(DeskTalkPage.word(k)) \u{00B7} \(its.filter { !($0["struck"] as? Bool ?? false) }.count)", DeskTalkPage.tone(k))]
             for (n, i) in its.enumerated() {
                 if n > 0 { let s = Box(fill: "sep"); s.heightAnchor.constraint(equalToConstant: 1).isActive = true; parts.append(s) }
                 parts += itemViews(i)
             }
-            let card = DK.card(parts, spacing: 10, fill: k == "open" ? "you-t" : "sheet", ring: k == "open" ? nil : "sheet-ring", radius: 14, pad: 16)
+            // A project just made for one of its pieces of work, nobody started yet: the card ringed in green.
+            let fresh = k == "work" && its.contains { i in !(i["struck"] as? Bool ?? false) && ((i["newProject"] as? [String: Any])?["made"] is [String: Any]) && notStarted(i) }
+            let card = DK.card(parts, spacing: 10, fill: k == "open" ? "you-t" : "sheet", ring: k == "open" ? nil : fresh ? "ok" : "sheet-ring", radius: 14, pad: 16)
             rows["card:\(k)"] = card
             out.append(card)
         }
@@ -565,11 +621,26 @@ final class DeskTalkPage: Box {
             DispatchQueue.main.async { [weak self, weak f] in if let f { self?.window?.makeFirstResponder(f) } }
             return v
         }
-        if k == "work", let wk = i["work"] as? [String: Any] {
+        if DeskTalkPage.waits(i) {
+            // Written, waiting for the project he makes: its title, a first line of his words, then its name, the folder
+            // and Make the project, as under the reply.
+            let np = i["newProject"] as? [String: Any] ?? [:]
+            let title = np["title"] as? String ?? np["name"] as? String ?? ""
+            let tl = label(title, Fonts.pt(14.5, .bold), struck ? "tx3" : "tx")
+            if struck { tl.attributedStringValue = NSAttributedString(string: title, attributes: [.font: Fonts.pt(14.5, .bold), .foregroundColor: Design.color("tx3"), .strikethroughStyle: NSUnderlineStyle.single.rawValue]) }
+            v.append(hstack([TalkDashRing(14), tl, spring()], spacing: 9))
+            if struck { v.append(struckLabel(i, 13, maxW: DeskTalkPage.sideW - 40)) } else {
+                let first = para(i["text"] as? String ?? "", 12.5, "tx2", maxW: DeskTalkPage.sideW - 70)
+                v.append(hstack([first], spacing: 0, insets: NSEdgeInsets(top: 0, left: 23, bottom: 0, right: 0)))
+                v += npNoteViews(i)
+            }
+        } else if k == "work", let wk = i["work"] as? [String: Any] {
             let w = works.first { $0.id == wk["id"] as? String }
             let project = wk["projectName"] as? String ?? "", title = wk["title"] as? String ?? ""
             let working = w?.working ?? false
             v.append(DK.leadRow(working ? DK.live(8) : DeskTalkPage.dot(TalkColor.other, 8), project: project, title: struck ? "" : title, rest: [spring()], titleInset: working ? 26 : 18))
+            // Its project made in this talk: said once under it while nobody started it.
+            if !struck, notStarted(i), let np = i["newProject"] as? [String: Any], np["made"] is [String: Any] || np["into"] is [String: Any] { v.append(npDoneLine(i, note: true)) }
             if struck { v.append(struckLabel(i, 13, maxW: DeskTalkPage.sideW - 40)) }
             let notStarted = wk["started"] == nil && (w?.raw["fromTalk"] as? Bool ?? true)
             if let w, !notStarted, let m = (w.raw["model"] as? [String: Any])?["name"] as? String {
@@ -581,13 +652,16 @@ final class DeskTalkPage: Box {
                 let l = label("", Fonts.pt(12.5), lines: 0); l.attributedStringValue = a
                 l.preferredMaxLayoutWidth = DeskTalkPage.sideW - 60
                 v.append(hstack([DeskTalkPage.dot(TalkColor.of(fam), 7), l, spring()], spacing: 7))
-            } else if let w { v.append(label(notStarted ? t("talk.notStarted") : w.line, Fonts.pt(12.5), "tx2", lines: 0)) }
+            } else if let w, !notStarted { v.append(label(w.line, Fonts.pt(12.5), "tx2", lines: 0)) }
+            // Not started: "Not started yet" with its "no done-when yet" tag on one line, Start it under them (the
+            // person's pick C draws it so).
+            if w != nil && notStarted { v.append(hstack([fixedLabel(t("talk.notStarted"), Fonts.pt(12.5), "tx2"), (w?.total ?? 0) == 0 ? DK.dashTag(t("talk.noDoneWhenYet")) : nil, spring()], spacing: 8)) }
             if notStarted && !struck {
                 let b = DK.button(t("talk.startIt"), .primary, big: false) { [weak self] in self?.itemAct(id, "start") }
                 buttons["start:\(id)"] = b
                 v.append(hstack([b, spring()], spacing: 0))
             }
-            if (w?.total ?? 0) == 0 { v.append(hstack([DK.dashTag(t("talk.noDoneWhenYet")), spring()], spacing: 0)) }
+            if (w?.total ?? 0) == 0 && !(w != nil && notStarted) { v.append(hstack([DK.dashTag(t("talk.noDoneWhenYet")), spring()], spacing: 0)) }
         } else {
             v.append(struckLabel(i, 14, maxW: DeskTalkPage.sideW - 40))
         }
@@ -648,6 +722,208 @@ final class DeskTalkPage: Box {
                 self.rebuild()
             } else { Board.lastFront?.failed(j["error"] as? String ?? "\(code)", at: self) }
         }
+    }
+
+    // MARK: a piece of work that needs a new project (the person's pick C, 2026-12-08)
+
+    /// Whether an item is a piece of work waiting for its new project (Make the project not tapped yet).
+    static func waits(_ i: [String: Any]) -> Bool { i["kind"] as? String == "work" && i["newProject"] is [String: Any] && !(i["work"] is [String: Any]) }
+    /// A project's folder name as the hub makes it from a name (server/registry.mjs slug: lower case, NFKD, every run of
+    /// other than a-z, 0-9 and _ one dash, none at either end).
+    static func slug(_ name: String) -> String {
+        var out = "", dash = false
+        for u in name.lowercased().decomposedStringWithCompatibilityMapping.unicodeScalars {
+            if u.isASCII, CharacterSet.alphanumerics.contains(u) || u == "_" { out.unicodeScalars.append(u); dash = false } else if !dash { out += "-"; dash = true }
+        }
+        while out.hasPrefix("-") { out.removeFirst() }
+        while out.hasSuffix("-") { out.removeLast() }
+        return out.isEmpty ? "project" : out
+    }
+    private var npRoot: String { (talk["projectsRoot"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "~/Projects" }
+    private func npFolder(_ name: String) -> String { (npRoot.hasSuffix("/") ? String(npRoot.dropLast()) : npRoot) + "/" + DeskTalkPage.slug(name) }
+    private func allItems() -> [[String: Any]] { items + (talk["past"] as? [[String: Any]] ?? []).flatMap { $0["items"] as? [[String: Any]] ?? [] } }
+    /// The name in the strip and the note: his while he changes it, else the lead's.
+    func npName(_ id: String) -> String {
+        if let n = npNames[id] { return n }
+        return ((allItems().first { $0["id"] as? String == id })?["newProject"] as? [String: Any])?["name"] as? String ?? ""
+    }
+    private func notStarted(_ i: [String: Any]) -> Bool {
+        guard let wk = i["work"] as? [String: Any] else { return false }
+        let w = works.first { $0.id == wk["id"] as? String }
+        return wk["started"] == nil && (w?.raw["fromTalk"] as? Bool ?? true)
+    }
+
+    /// The field with the keyboard among the names, and where its caret is.
+    private func npFocus() -> (String, NSRange?)? {
+        guard let (k, f) = npFields.first(where: { _, f in f.currentEditor() != nil && window?.firstResponder === f.currentEditor() }) else { return nil }
+        return (k, f.currentEditor()?.selectedRange)
+    }
+    private func npRefocus(_ focus: (String, NSRange?)?) {
+        guard let (k, sel) = focus, let f = npFields[k], f.currentEditor() == nil else { return }
+        window?.makeFirstResponder(f)
+        if let sel, let ed = f.currentEditor(), sel.location + sel.length <= (ed.string as NSString).length { ed.selectedRange = sel }
+    }
+
+    /// The project's name, in its well: what he types reads the same in the other place, and the folder under each follows.
+    private func npField(_ id: String, key: String) -> NSView {
+        let f = DeskField(t("talk.npName"), value: npName(id))
+        f.font = Fonts.pt(14)
+        f.setAccessibilityLabel(t("talk.npName"))
+        f.onChange = { [weak self, weak f] v in self?.npTyped(id, v, from: f) }
+        f.onSubmit = { [weak self] _ in self?.make(id) }
+        f.onEmpty = { [weak self] in self?.make(id) }
+        npFields["\(key):\(id)"] = f
+        return f.boxedField()
+    }
+    func npTyped(_ id: String, _ v: String, from: DeskField?) {
+        npNames[id] = v
+        for (k, f) in npFields where k.hasSuffix(":\(id)") && f !== from && f.stringValue != v { f.stringValue = v }
+        for l in npDirs[id] ?? [] { l.stringValue = npFolder(v); l.toolTip = l.stringValue }
+        if npRefused[id] != nil { npRefused[id] = nil; rebuild() }
+    }
+    /// "~/Projects/amplification-map", in the code face, following the name.
+    private func npDirRow(_ id: String, extra: String?) -> NSView {
+        let l = label(npFolder(npName(id)), NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), "tx2")
+        l.lineBreakMode = .byTruncatingMiddle
+        l.setContentCompressionResistancePriority(.init(250), for: .horizontal)
+        l.toolTip = l.stringValue
+        npDirs[id, default: []].append(l)
+        return hstack([Icon("act-folder", "tx3", size: 13), l, extra.map { fixedLabel($0, Fonts.pt(12), "tx3") }, spring()], spacing: 6)
+    }
+    /// Why Make the project was refused, under it; a name that is a project already offers to record the work there.
+    private func npRefusal(_ id: String, key: String) -> [NSView?] {
+        guard let r = npRefused[id] else { return [] }
+        let l = label(r["error"] as? String ?? "", Fonts.pt(12.5, .medium), "bad", lines: 0)
+        l.preferredMaxLayoutWidth = 320
+        rows["npRefused:\(key):\(id)"] = l
+        var out: [NSView?] = [hstack([Icon("warn", "bad", size: 13), l, spring()], spacing: 6)]
+        if r["code"] as? String == "project", let p = r["project"] as? [String: Any], let pid = p["id"] as? String {
+            let b = DK.button(t("talk.npRecordInIt", ["project": p["name"] as? String ?? pid]), .normal, big: false) { [weak self] in self?.make(id, into: pid) }
+            b.isEnabled = !npBusy.contains(id)
+            buttons["npInto:\(key):\(id)"] = b
+            out.append(hstack([b, spring()], spacing: 0))
+        }
+        return out
+    }
+    private func npMakeButton(_ id: String, key: String, big: Bool) -> RButton {
+        let b = DK.button(t("talk.npMake"), .primary, big: big) { [weak self] in self?.make(id) }
+        b.lead = "plus"
+        b.isEnabled = !npBusy.contains(id)
+        b.setContentHuggingPriority(.required, for: .horizontal)
+        b.setContentCompressionResistancePriority(.required, for: .horizontal)
+        buttons["make:\(key):\(id)"] = b
+        return b
+    }
+
+    /// Under the reply (and on a past talk's line): the name and Make the project on one row, the folder under them; once
+    /// made, what was made, then Start it while nobody started it.
+    private func npStrip(_ i: [String: Any], key: String, width: CGFloat) -> NSView {
+        let id = i["id"] as? String ?? ""
+        let b = TalkBox(radius: 12)
+        b.rawFill = Design.color("sheet")
+        var parts: [NSView?]
+        if i["work"] is [String: Any] {
+            parts = [npDoneLine(i, note: false)]
+            if notStarted(i) {
+                let st = DK.button(t("talk.startIt"), .primary, big: false) { [weak self] in self?.itemAct(id, "start") }
+                buttons["npStart:\(key):\(id)"] = st
+                let w = works.first { $0.id == (i["work"] as? [String: Any])?["id"] as? String }
+                let words = [t("talk.notStarted")] + ((w?.total ?? 0) == 0 ? [t("talk.noDoneWhenYet")] : [])
+                parts.append(hstack([st, fixedLabel(words.joined(separator: " \u{00B7} "), Fonts.pt(12.5), "tx3"), spring()], spacing: 10))
+            }
+            b.rawRing = TalkColor.tok("sheet-ring", 1)
+        } else {
+            parts = [hstack([npField(id, key: key), npMakeButton(id, key: key, big: true)], spacing: 8), npDirRow(id, extra: t("talk.npNewFolder"))] + npRefusal(id, key: key)
+            b.rawRing = TalkColor.tok("work", 0.55)
+        }
+        let inner = vstack(parts, spacing: 8)
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.addSubview(inner)
+        NSLayoutConstraint.activate([inner.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 12), inner.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -12),
+                                     inner.topAnchor.constraint(equalTo: b.topAnchor, constant: 10), inner.bottomAnchor.constraint(equalTo: b.bottomAnchor, constant: -10),
+                                     b.widthAnchor.constraint(equalToConstant: max(280, width))])
+        rows["np:\(key):\(id)"] = b
+        return b
+    }
+
+    /// On the note: the name's label, its field, the folder, Make the project and what it does.
+    private func npNoteViews(_ i: [String: Any]) -> [NSView?] {
+        let id = i["id"] as? String ?? ""
+        var v: [NSView?] = [fixedLabel(t("talk.npName"), Fonts.pt(12.5, .semibold), "tx2"), npField(id, key: "note"),
+                            vstack([npDirRow(id, extra: nil), fixedLabel(t("talk.npNewFolder"), Fonts.pt(12), "tx3")], spacing: 2),
+                            hstack([npMakeButton(id, key: "note", big: false), spring()], spacing: 0)]
+        v += npRefusal(id, key: "note")
+        v.append(fixedLabel(t("talk.npRecorded"), Fonts.pt(12), "tx3"))
+        rows["np:note:\(id)"] = v.compactMap { $0 }.first
+        return v
+    }
+
+    /// "amplification-map made in ~/Projects/amplification-map. The work is recorded in it." (the strip), or "Project made
+    /// just now in ..., with its brief. The work is recorded in it." (the note); recorded in a project there was: said so.
+    private func npDoneLine(_ i: [String: Any], note: Bool) -> NSView {
+        let np = i["newProject"] as? [String: Any] ?? [:]
+        let made = np["made"] as? [String: Any]
+        let a = NSMutableAttributedString()
+        let font = Fonts.pt(note ? 12.5 : 13), mono = NSFont.monospacedSystemFont(ofSize: note ? 12 : 12.5, weight: .regular)
+        let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Design.color("tx2")]
+        func with(_ words: String, folder: String) {
+            let parts = words.components(separatedBy: "\u{0}")
+            a.append(NSAttributedString(string: parts[0], attributes: plain))
+            if parts.count > 1 { a.append(NSAttributedString(string: folder, attributes: [.font: mono, .foregroundColor: Design.color("tx")])); a.append(NSAttributedString(string: parts[1], attributes: plain)) }
+        }
+        if let made {
+            let folder = made["folder"] as? String ?? ""
+            if note {
+                let at = made["at"] as? String
+                let when = (When.date(at).map { When.now().timeIntervalSince($0) >= 60 } ?? false) ? t("talk.npAgo", ["time": DK.longAgo(at)]) : t("talk.npJustNow")
+                with(t("talk.npProjectMade", ["when": when, "folder": "\u{0}"]), folder: folder)
+            } else {
+                a.append(NSAttributedString(string: (made["projectName"] as? String ?? "") + " ", attributes: [.font: Fonts.pt(13, .semibold), .foregroundColor: Design.color("tx")]))
+                with(t("talk.npMadeIn", ["folder": "\u{0}"]), folder: folder)
+            }
+        } else {
+            let into = np["into"] as? [String: Any]
+            a.append(NSAttributedString(string: t("talk.npRecordedIn", ["project": into?["projectName"] as? String ?? ((i["work"] as? [String: Any])?["projectName"] as? String ?? "")]), attributes: plain))
+        }
+        let l = label("", font, "tx2", lines: 0)
+        l.attributedStringValue = a
+        l.preferredMaxLayoutWidth = note ? DeskTalkPage.sideW - 70 : 560
+        l.setAccessibilityLabel(a.string)
+        rows["npDone:\(note ? "note" : "strip"):\(i["id"] as? String ?? "")"] = l
+        let r = hstack([fixedLabel("\u{2713}", Fonts.pt(note ? 13 : 14, .bold), "ok"), l, spring()], spacing: 7)
+        r.alignment = .firstBaseline
+        return r
+    }
+
+    /// Make the project: the name (one for the strip and the note) to the hub, which makes the folder with its brief and
+    /// records the piece of work in it, not started; `into`: recorded in the project there is instead. A refusal is said
+    /// under the button, the name kept.
+    func make(_ id: String, into project: String? = nil) {
+        guard let hub, !npBusy.contains(id) else { return }
+        let name = npName(id).trimmingCharacters(in: .whitespacesAndNewlines)
+        if project == nil && name.isEmpty { Board.lastFront?.nudge(t("talk.npNameFirst"), field: npFields["reply:\(id)"] ?? npFields["note:\(id)"], at: self); return }
+        npBusy.insert(id)
+        npRefused[id] = nil
+        log.append("make \(id) \(project ?? name)")
+        var body: [String: Any] = ["id": id]
+        if let project { body["project"] = project } else { body["name"] = name }
+        window?.makeFirstResponder(nil)
+        hub.post("/api/talk/make-project", body) { [weak self] code, j in
+            guard let self else { return }
+            self.npBusy.remove(id)
+            if code == 200 {
+                self.log.append("made \(id)")
+                if let tk = j["talk"] as? [String: Any] { self.talk = tk }
+                let pn = ((j["item"] as? [String: Any])?["work"] as? [String: Any])?["projectName"] as? String ?? ""
+                self.desk?.said(project == nil ? t("talk.npMadeToast", ["project": pn]) : t("talk.npRecordedIn", ["project": pn]))
+            } else {
+                self.npRefused[id] = ["error": (j["error"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "\(code)", "code": j["code"] as Any, "project": j["project"] as Any]
+                self.log.append("make refused \(code)")
+            }
+            self.rebuild()
+        }
+        rebuild()
     }
 
     private func whoCard() -> NSView {

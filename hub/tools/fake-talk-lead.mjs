@@ -7,13 +7,16 @@
 //   (standard input) into <FAKE_DIR>/turn-<n>.json, before anything else;
 // - "MARK decided: TEXT", "MARK open: TEXT", "MARK work@PROJECT: TEXT" in the
 //   prompt's last message: `ravenry talk note ...`, as the lead would (the
-//   `ravenry` first on its PATH), each one's exit and words kept;
+//   `ravenry` first on its PATH), each one's exit and words kept; "MARK
+//   work+NAME: TEXT" (NAME with dashes for spaces): `ravenry talk note work
+//   --new-project "NAME" --title "NAME"`, for a project that does not exist yet;
 // - "MOVE ITEM@PROJECT": `ravenry talk note move ITEM --project PROJECT`,
 //   after the marks; "DESK": `ravenry talk desk`; "HELP": `ravenry talk help`
 //   (each one's exit and words kept);
 // - "TRY decide": `ravenry decide "..."` (the hub refuses the lead);
 //   "TRY person": POST /api/decisions/add from inside the lead (refused: the
-//   lead is not the person); "TRY write": a file written into <FAKE_PROJ>
+//   lead is not the person); "TRY make ITEM": POST /api/talk/make-project for
+//   that item from inside the lead (refused: making a project is the person's); "TRY write": a file written into <FAKE_PROJ>
 //   (the sandbox refuses it on macOS);
 // - "SLOW": waits for <FAKE_DIR>/go before it answers;
 // - "HUSH": waits for <FAKE_DIR>/go before it prints anything, its init line
@@ -24,7 +27,7 @@
 //   fable: claude-fable-5-2, sonnet: claude-sonnet-5-5, haiku: claude-haiku-4-5).
 //
 // - <FAKE_DIR>/script.json, when there is one: [{ when, reply, marks: [{ kind,
-//   text, project, title }] }]: the first whose `when` the person's words hold
+//   text, project, newProject, title }] }]: the first whose `when` the person's words hold
 //   gives the reply's words and its marks (the Mac's --screen desk talk).
 //
 // FAKE_DIR and FAKE_PROJ come from a small sh wrapper the test writes.
@@ -63,10 +66,11 @@ out({ type: 'system', subtype: 'init', session_id: session, model, cwd: process.
 
 let script = null;
 try { script = JSON.parse(fs.readFileSync(path.join(DIR, 'script.json'), 'utf8')).find((x) => stdin.includes(x.when)) || null; } catch { /* none */ }
-const marks = script ? (script.marks || []).map((m) => [null, m.kind, m.project || null, m.text, m.title || null]) : [...last.matchAll(/MARK (decided|open|work)(?:@([\w-]+))?: ([^|]+)/g)];
+const marks = script ? (script.marks || []).map((m) => ({ kind: m.kind, project: m.project || null, newProject: m.newProject || null, text: m.text, title: m.title || null }))
+  : [...last.matchAll(/MARK (decided|open|work)(?:@([\w-]+)|\+([\w-]+))?: ([^|]+)/g)].map((m) => ({ kind: m[1], project: m[2] || null, newProject: m[3] ? m[3].replace(/-/g, ' ') : null, text: m[4], title: m[3] ? m[3].replace(/-/g, ' ') : null }));
 rec.steps.marks = [];
 for (const m of marks) {
-  const argv = ['ravenry', 'talk', 'note', m[1], ...(m[2] ? ['--project', m[2]] : []), ...(m[4] ? ['--title', m[4]] : []), m[3].trim()];
+  const argv = ['ravenry', 'talk', 'note', m.kind, ...(m.project ? ['--project', m.project] : []), ...(m.newProject ? ['--new-project', m.newProject] : []), ...(m.title ? ['--title', m.title] : []), m.text.trim()];
   rec.steps.marks.push({ argv, ...run(argv) });
 }
 rec.steps.moves = [...last.matchAll(/MOVE ([\w-]+)@([\w-]+)/g)].map((m) => run(['ravenry', 'talk', 'note', 'move', m[1], '--project', m[2]]));
@@ -78,6 +82,15 @@ if (/TRY person/.test(last)) {
     const r = await fetch(`${process.env.RAVENRY_HUB_URL}/api/decisions/add`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify({ quote: 'Added by the lead, as if the person.' }) });
     rec.steps.person = { status: r.status, text: await r.text() };
   } catch (e) { rec.steps.person = { error: e.message }; }
+}
+{
+  const mk = last.match(/TRY make (ti[0-9a-f]+)/);
+  if (mk) {
+    try {
+      const r = await fetch(`${process.env.RAVENRY_HUB_URL}/api/talk/make-project`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify({ id: mk[1], name: 'Made by the lead' }) });
+      rec.steps.make = { status: r.status, text: await r.text() };
+    } catch (e) { rec.steps.make = { error: e.message }; }
+  }
 }
 if (/TRY write/.test(last)) {
   try { fs.writeFileSync(path.join(process.env.FAKE_PROJ, 'written-by-the-lead.txt'), 'no\n'); rec.steps.write = 'written'; } catch (e) { rec.steps.write = `refused: ${e.code || e.message}`; }

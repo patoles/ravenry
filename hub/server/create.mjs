@@ -311,12 +311,16 @@ export function takenIn(dir) {
 // opened: the session already running there joins the project.
 // `paths(kind)`: where the assistant's program is looked for
 // (server/index.mjs launchPaths, server/launch.mjs program).
-export async function createProject(form, { cfg, settings, reserve, launch = null, adopt = null, paths = () => [] }) {
+// `open: false` (Talk's Make the project, docs/TALK.md): the folder, its brief and the registry entry, as here, and
+// nothing opened: no session starts; the piece of work the talk wrote is then recorded in it, not started.
+// `form.listAs`: the name the project is listed under when it is not the brief's title (Talk lists it by its folder's
+// name, the brief keeping the name typed).
+export async function createProject(form, { cfg, settings, reserve, launch = null, adopt = null, paths = () => [], open = true }) {
   const err = validate(form);
   if (err) return { ok: false, status: 400, error: err };
   if (form.assistant != null && form.assistant !== '' && !registry.ASSISTANT_KINDS.includes(form.assistant)) return { ok: false, status: 400, error: `The assistant must be ${idsSaid()}.` };
   const L = launchOf(cfg, launch);
-  const name = oneLine(form.name);
+  const name = oneLine(form.listAs) || oneLine(form.name);
   const slug = registry.slug(name);
   let cur = registry.load() || { projects: [] };
   let folder;
@@ -363,6 +367,7 @@ export async function createProject(form, { cfg, settings, reserve, launch = nul
   if (adopt) entry.workspaces = [String(adopt)];
   let reg = registry.update((r) => { r.projects.push(entry); });
   if (adopt) return { ok: true, id, reg, folder: short(folder), brief: short(briefAbs), adopted: true, ...chosen(L), message: `${name} is in ${short(folder)}, with the session already running there. The brief is ${briefRel}.` };
+  if (!open) return { ok: true, id, reg, folder: short(folder), folderAbs: folder, brief: short(briefAbs), gitInit: made };
   const prompt = `Read ${briefRel} and start on the first milestone.`;
   if (term.BOARD !== 'cmux') {
     const t = await openBoardTab({ cwd: folder, command: L.command, args: promptArgs(L.kind, prompt), label: name, paths: paths(L.kind) });
