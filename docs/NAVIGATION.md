@@ -111,7 +111,8 @@ drawn: a project always opens its page on the Desk
 (`#/desk/project/<id>`, the picture A-project-phone.png), and Projects
 (`#/projects`) is All N, the list of projects (their chips, the idle ones
 behind the idle chip's sheet), none of them marked as chosen. The wide
-board in a browser keeps its old view for Open on: Projects.
+board in a browser keeps its old view for Open on: Projects. The iPad never
+shows it, held either way (The iPad, below).
 
 What 0.1.78's board wrote or was sent (its app.js, `git show
 c1902522:hub/public/app.js`), and where each lands now on the phone, cold
@@ -179,6 +180,70 @@ only one who picks Open on: Projects gets the old window. Board.json holds
 the hub's port, not a page. Check: `sidetest --screen home`
 home_upgraded_from_0_1_78_opens_on_desk (a settings.json as 0.1.78 wrote
 it, read, changed, read again).
+
+## The iPad
+
+Picked 2026-12-08 by the maintainer, on the pick card "Which layout for the
+iPad?" (A: the Mac carried over, B: the phone widened, C: lanes): "Mac
+carried over on landscape, and phone on portrait". The pictures:
+ipad-A-desk-sideways.png, ipad-A-project-sideways.png and board-A.png of
+that round. The rule goes by how the iPad is held, not by its size:
+
+- **Sideways** (any iPad, the 11-inch and the 13-inch alike): the Mac's Desk
+  carried over. The sidebar (Desk, Talk, Ideas, Rules, Ship, Pages with
+  their counts as the Mac counts them; the projects grouped Needs you with
+  their calls, Working, Waiting on others, Idle folded under its head; New
+  project; This iPad and the ··· menu, the theme and Settings, at its foot),
+  the top bar (the page's name, "a project" after a project's, the
+  connection chip, the plan usage's tightest window, N working, the calls
+  that wait, New work), the page in the middle (the Desk, a project's page
+  with its brief and objectives in a column beside the rest, Talk, Ideas,
+  Rules, Ship, Pages, a proof, a call alone, the day's Activity) and a
+  session as the panel on the right: its Chat, its Live screen (read only)
+  and its Trace as tabs, its model, its ··· sheet, Close, the context on
+  Chat, the box at its foot. The Desk stays beside the panel, its cards
+  answered in place, and at the chat's foot as on the phone.
+- **Upright** (any iPad, the 13-inch too), **in Split View and in Slide
+  Over**: the phone's board exactly as the phone draws it (bottom bar Desk,
+  Talk, Ideas, More), in a centred column of 700 pt at most.
+
+The app gives the board the whole width only sideways (apps/ios
+`BoardController.width`: a room wider than tall, from 1000 pt); else the
+column. The board draws the Mac's Desk carried over when it is told it is
+on an iPad (`html[data-form=ipad]`, the app's layer) and has more than the
+phone's 700 px (`padA` in hub/public/app.js; hub/public/pad-view.js draws
+the sidebar, the top bar and the panel's head; the rest is the phone's own
+desk-view.js). A rotation or a Split View switches live, the same page:
+what was open stays open (a session's chat as the panel or as the phone's
+page over the Desk, a project's page, Talk, a page), the Desk where it was
+scrolled. The app tells the board its form a moment after the board's first
+draw: a board that drew the browser's wide board first moves to the Desk
+carried over then, a project's old address (`#<project>`) to its page,
+Projects, More and Search to the Desk.
+
+A browser on a computer keeps its own wide board (and Open on: Projects its
+old view); the Android app on a tablet keeps the phone board at the
+tablet's width.
+
+Where each part of the wide board the iPad drew up to now went:
+
+| The old wide board on an iPad | Sideways | Upright, Split View |
+|---|---|---|
+| Its tabs: Desk, Projects, Ideas, Rules, Ship, a page's own | the sidebar: Desk, Ideas, Rules, Ship, Pages (each page in Pages); Projects is the sidebar's projects | the bottom bar: Desk, Ideas, More (Rules, Ship, Pages) |
+| The Desk's Talk row | the sidebar's Talk, with the lead's model | the bottom bar's Talk |
+| The connection chip beside the name | the top bar, beside the page's name | the phone's top bar |
+| This iPad, the theme, Settings among its tools | the sidebar's foot: This iPad, and ··· (the theme, This iPad, Settings) | More |
+| New project among its tools | the sidebar's New project; New work's menu (New session, New project) | the top bar's + |
+| The projects' list beside the open project, Idle folded | the sidebar's projects, grouped, Idle folded with its count | the Desk's strip of projects, All N |
+| The old project view: its sessions, the Live screen with its keys, the message box, New session, Hand off now, Show on Mac | the project's page in the middle (Moving, Sessions as Trace, Objectives, Brief, Done, New work, New session and the assistant they start with); a session's Chat, Live screen (read only) and Trace in the panel; its ··· sheet (context, memory, Hand off now, Move to Ravenry) | the phone's project page and a session's pages |
+| The memory readout and its Sessions page | a session's memory in its ··· sheet, as on the phone | the same |
+| The Desk in two columns, its count chips, the strip of projects, the plan usage line | the Desk in the middle, two columns with no panel and one beside it; N working and the calls as the top bar's chips; the plan usage as its chip (the sheet on a tap); Updates beside Your calls | the phone's Desk |
+| A card answered on the Desk, in a chat, a call alone, a proof, the restart call | the same cards, in the middle or at the chat's foot in the panel | the same |
+| Search (the phone's) | the sidebar lists every project and page | the top bar's Search |
+
+Covered by apps/phone/tools/ipad-nav-check.mjs (the board in WebKit at the
+iPad's widths, the app's width rule applied) and the iOS app's
+`LayoutTests` (the rule) and ios-e2e test9c (the real app turned).
 
 ## Steps
 

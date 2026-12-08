@@ -6,8 +6,9 @@
 // sits under the status bar and runs to the screen's foot, where its bottom
 // bar keeps clear of the home indicator (viewport-fit=cover), as round 1
 // drew it; with the keyboard up the web view shrinks to the keyboard's top.
-// On an iPad (C, picked 2026-11-15) its width follows the room the app
-// has, live on a rotation and in Split View: see `width(of:page:pad:)`.
+// On an iPad its width follows the room the app has, live on a rotation and
+// in Split View (2026-12-08: "Mac carried over on landscape, and phone on
+// portrait"): see `width(of:tall:page:pad:)`.
 
 import UIKit
 import WebKit
@@ -123,17 +124,19 @@ final class BoardController: UIViewController, WKScriptMessageHandler, WKNavigat
         layoutWeb()
     }
 
-    /// The web view's width in the room the app has (C, picked 2026-11-15). On
-    /// an iPad: the board's own wide layout (the projects beside the open project)
-    /// where it fits, from 1000 pt (an 11-inch sideways, a 13-inch either way); else
-    /// the phone board in a centred column of 700 pt, the widest its phone layout
-    /// takes (an 11-inch upright, Split View, Slide Over). The app's own pages (a
-    /// checkpoint's screen, settings) in a centred column of 640 pt. An iPhone: the
-    /// whole width, as before.
-    static func width(of room: CGFloat, page: Bool, pad: Bool) -> CGFloat {
+    /// The web view's width in the room the app has (docs/NAVIGATION.md, "The
+    /// iPad"; the maintainer, 2026-12-08: "Mac carried over on landscape, and
+    /// phone on portrait"). On an iPad held sideways (a room wider than tall, from
+    /// 1000 pt: every iPad sideways, any size): the whole width, where the board
+    /// draws the Mac's Desk carried over (hub/public pad-view.js). Upright (any
+    /// size, the 13-inch too), in Split View and in Slide Over (a room taller than
+    /// wide): the phone's board in a centred column of 700 pt, the widest its
+    /// phone layout takes. The app's own pages (a checkpoint's screen, settings) in
+    /// a centred column of 640 pt. An iPhone: the whole width, as before.
+    static func width(of room: CGFloat, tall: CGFloat, page: Bool, pad: Bool) -> CGFloat {
         guard pad else { return room }
         if page { return min(room, 640) }
-        return room >= 1000 ? room : min(room, 700)
+        return room > tall && room >= 1000 ? room : min(room, 700)
     }
 
     #if DEBUG
@@ -149,7 +152,7 @@ final class BoardController: UIViewController, WKScriptMessageHandler, WKNavigat
         #if DEBUG
         if let r = testRoom { room = min(r, room); left = 0 }
         #endif
-        let w = Self.width(of: room, page: web.url?.path.hasPrefix("/phone/") == true, pad: Device.pad)
+        let w = Self.width(of: room, tall: view.bounds.height, page: web.url?.path.hasPrefix("/phone/") == true, pad: Device.pad)
         let f = CGRect(x: left + ((room - w) / 2).rounded(), y: top, width: w, height: max(0, bottom - top))
         if web.frame != f { web.frame = f }
     }

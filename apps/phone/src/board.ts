@@ -21,14 +21,17 @@
 //   ravenry:conn event, for its chip in the top bar.
 // - The launch (docs/PHONE.md, The launch): once the board has drawn its top
 //   bar, the shell learns where the bar's mark is (ink.ready), for the
-//   mark's flight out of the splash: the phone bar's, or the wide board's
-//   (an iPad from 1000 pt, where the phone bar is not shown). A bar with no
+//   mark's flight out of the splash: the phone bar's, or the top bar's of
+//   an iPad held sideways (the Mac's Desk carried over, hub/public
+//   pad-view.js), where the phone bar is not shown. A bar with no
 //   mark (Pages, a page, Search, a session's Trace or Live, Talk, a proof, a
 //   call alone) ends the launch all the same, with no flight (`mark: false`).
 // - An iPad (the iOS app's hello says `form`): the board's words for this
 //   device (window.ravenryApp.words, from shared/strings device.*), and
 //   html[data-form="ipad"] for board.css, which keeps the Mac's own controls
-//   off it.
+//   off it, and for the board, which draws the Mac's Desk carried over when
+//   the app gives it the iPad's whole width (held sideways: docs/NAVIGATION.md,
+//   "The iPad").
 // - An alert tapped lands on its call's card in the board's Desk (a
 //   checkpoint, a session, a plan gate: src/landing.ts); a secret opens
 //   the app's own screen, typed on the private keyboard.
@@ -468,7 +471,7 @@ function start(sh: Shell): void {
   const drawn = (): boolean => !!document.querySelector('#pbar > *');
   const mark = (): SVGElement | null => {
     if (!drawn()) return null;
-    for (const sel of ['#pbar .pn-ttl svg', '.mc-top .mc-mark']) {
+    for (const sel of ['#pbar .pn-ttl svg', '#ipd-head .ipd-logo svg', '.mc-top .mc-mark']) {
       const el = document.querySelector(sel) as SVGElement | null;
       if (el && el.getBoundingClientRect().width) return el;
     }

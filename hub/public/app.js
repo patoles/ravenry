@@ -9,9 +9,10 @@ import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
 import { runFor, machineTag } from './desk-view.js';
 import { bgOpen, fitBg } from './desk-view.js';
 import { fileSize } from './desk-view.js';
-import { talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab } from './talk-view.js';
+import { talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab, famOf } from './talk-view.js';
 import { createNotices } from './notices.js';
-import { sentLine, sentKeep } from './desk-view.js';
+import { sentLine, sentKeep, span as deskSpan } from './desk-view.js';
+import { padSideHtml, padHeadHtml, padPanelHeadHtml } from './pad-view.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 let gallery = null; // the picture gallery (public/gallery.js), made once the page's helpers exist
@@ -161,6 +162,16 @@ const pickDevice = () => { const f = window.ravenryApp && window.ravenryApp.form
 // session just started); its Projects page (#/projects) is All N, the projects' list.
 const PHONE_NAV = window.matchMedia('(max-width: 700px)');
 const phoneNav = () => PHONE_NAV.matches;
+// The iPad held sideways (docs/NAVIGATION.md, "The iPad"; the maintainer, 2026-12-08: "Mac carried over on landscape,
+// and phone on portrait"): the Mac's Desk carried over, the sidebar, the Desk in the middle and a session as the panel
+// on the right (pad-view.js). The app gives the board the iPad's whole width only sideways (apps/ios Board.swift
+// BoardController.width); upright, in Split View and in Slide Over it gives the phone's column, where the phone's
+// board is drawn. Never in a browser (the app says its form; a browser's ?form=ipad stands in for it in the checks).
+const padForm = () => (window.ravenryApp && window.ravenryApp.form) === 'ipad' || document.documentElement.dataset.form === 'ipad';
+const padA = () => padForm() && !PHONE_NAV.matches;
+// The Desk's own ways in (a project opens its page, never the old project view; the Desk is home): the phone's, and
+// the iPad's in either layout. The old wide board is a browser's alone.
+const deskNav = () => PHONE_NAV.matches || padA();
 function openProjectPage(id, { pick = true } = {}) {
   if (!id) return;
   ui.sel = id;
@@ -856,7 +867,7 @@ const CHEV_DOWN = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" s
 
 function pchipHtml(p, k) {
   const t = stOf(p, k);
-  const sel = !phoneNav() && ui.sel === p.id;
+  const sel = !deskNav() && ui.sel === p.id;
   // Not in a project: a dashed chip with the folder glyph, in its state's place.
   if (p.unowned) return `<button class="pchip un ${sel ? 'on' : ''}" data-id="${escRaw(p.id)}" style="--c: ${t.c}; --t: var(--card)" ${sel ? 'aria-current="true"' : ''} aria-label="${esc(`${p.name}, not in a project, ${t.word.toLowerCase()}`)}">${k === 'idle' ? '' : stateIcon(t)}${UN_ICON}<span>${esc(p.name)}</span></button>`;
   // The idle tint is nearly clear; a selected idle project's chip sits on the
@@ -875,7 +886,7 @@ function renderProjectChips() {
   // The same note as the list's, a row of its own over the chips.
   let h = accessNote(ui.snap);
   for (const k of ['you', 'work', 'wait']) for (const p of g[k]) h += pchipHtml(p, k);
-  const selIdle = !phoneNav() && g.idle.find((p) => p.id === ui.sel);
+  const selIdle = !deskNav() && g.idle.find((p) => p.id === ui.sel);
   if (selIdle) h += pchipHtml(selIdle, 'idle');
   if (g.idle.length) h += `<button class="pchip idle ${ui.idleOpen ? 'on' : ''}" data-idle-open aria-haspopup="dialog" aria-expanded="${ui.idleOpen ? 'true' : 'false'}" aria-label="${g.idle.length} idle projects"><span class="num">${g.idle.length}</span><span>idle</span>${CHEV_DOWN}</button>`;
   const a = document.activeElement;
@@ -993,7 +1004,8 @@ document.addEventListener('click', (e) => {
 // The plan usage sheet (the plan usage picture A): opened from the line under the Desk's chips.
 function renderUsageSheet() {
   const u = ui.snap && ui.snap.usage;
-  if (ui.usageOpen && (!u || ui.view !== 'desk')) ui.usageOpen = false;
+  // Sideways on the iPad it opens from the top bar, on every page.
+  if (ui.usageOpen && (!u || (ui.view !== 'desk' && !padA()))) ui.usageOpen = false;
   setHtml('usage-sheet', ui.usageOpen ? usageSheetHtml(u) : '');
 }
 function openUsageSheet() { ui.usageOpen = true; renderUsageSheet(); const d = $('#usage-sheet .bs-done'); if (d) d.focus(); }
@@ -1438,7 +1450,7 @@ async function unAdd(fromId, projectId) {
   try {
     const r = await post('/api/project/add-workspace', { from: fromId, projectId });
     say(`${p ? p.name : 'The session'} joined ${r.project}. Its sessions show there from now on.`);
-    if (phoneNav()) openProjectPage(r.projectId);
+    if (deskNav()) openProjectPage(r.projectId);
     else {
       ui.sel = r.projectId;
       notePick(r.projectId);
@@ -2568,7 +2580,7 @@ function psLanded(pid, r, before = []) {
   const p = pid ? project(pid) : null;
   // The phone: the project's page, and over it the session's Live screen as the old view opened it (Back: the page,
   // where the session shows in Sessions); what it did said in the day's Activity.
-  if (p && phoneNav()) {
+  if (p && deskNav()) {
     if (r.surfaceId) ui.selSession[p.id] = r.surfaceId;
     followStart(p.id, r, before);
     openProjectPage(p.id, { pick: false });
@@ -2591,7 +2603,7 @@ function psAfterRender() {
   const a = ui.psAfter;
   if (!a) return;
   // The person went on to something else: nothing is opened over it, nothing said there.
-  if (a.pid && (ui.sel !== a.pid || ui.view !== 'projects' || phoneNav())) { ui.psAfter = null; return; }
+  if (a.pid && (ui.sel !== a.pid || ui.view !== 'projects' || deskNav())) { ui.psAfter = null; return; }
   const p = a.pid ? project(a.pid) : null;
   const s = p && ui.sel === p.id ? view(p).s : null;
   const shown = !!(s && a.surfaceId && sameTab(s.surfaceId, a.surfaceId));
@@ -3313,6 +3325,172 @@ ${app ? `<button class="pn-mi" role="menuitem" data-act="pn-app">${PI.phone}<spa
 <button class="pn-mi" role="menuitem" data-act="pn-settings">${PI.gear}<span>Settings</span></button></div>`);
 }
 
+// ------------------------------------------------------------ the iPad sideways
+// The Mac carried over (docs/NAVIGATION.md, "The iPad"; pad-view.js draws it): the sidebar on the left, the top bar
+// with the page's name and the Desk's counts, the middle (the Desk, a project's page, Talk, Ideas, Rules, Ship, Pages)
+// and a session as the panel on the right. Rotated upright (or in Split View) the phone's board, the same state:
+// what was open stays open (layoutNow).
+const pad = { idleOpen: false, was: null, deskY: 0 };
+// Its words before the hub's have come (loadPsWords): never a key on the screen.
+const PAD_EN = { 'nav.desk': 'Desk', 'nav.talk': 'Talk', 'nav.ideas': 'Ideas', 'nav.rules': 'Rules', 'nav.ship': 'Ship', 'nav.pages': 'Pages', 'nav.projects': 'Projects', 'nav.needsYou': 'Projects · needs you', 'nav.working': 'Working', 'nav.waiting': 'Waiting on others', 'nav.idle': 'Idle', 'nav.newProject': 'New project', 'nav.aProject': 'a project', 'nav.fromTalk': '{n} from Talk', 'nav.pageCount': '{n} {what}', 'nav.waitingShort': 'waiting', 'desk.working': 'working', 'desk.nWorking': '{n} working', 'desk.callsWait': '{n} calls wait for you', 'desk.callWaits': '1 call waits for you', 'desk.newWork': 'New work', 'desk.chatTab': 'Chat', 'pp.ssLive': 'Live screen', 'desk.trace': 'Trace', 'desk.closeDetail': 'Close', 'desk.contextFootOnly': 'Context {pct}%', 'desk.sessionTag': 'session', 'desk.awayAsleepShort': 'asleep', 'desk.awaySilentShort': 'no answer' };
+const SW = (k, v) => fill(PS_WORDS[k] != null ? PS_WORDS[k] : PAD_EN[k] || k, v);
+function padOn() {
+  if (ui.view === 'desk') return dk.talk ? 'talk' : dk.project ? `project:${dk.project.id}` : 'desk';
+  if (ui.view === 'ideas' || ui.view === 'rules' || ui.view === 'ship') return ui.view;
+  if (ui.view === 'pages' || ui.view.startsWith('page/')) return 'pages';
+  return '';
+}
+function padSideModel(m) {
+  const S_ = SW;
+  const pageRow = (key) => (ui.snap.pages || []).find((r) => r.key === key || r.id === key);
+  const countOf = (key) => { const r = pageRow(key); return r && r.number ? (r.countLabel ? S_('nav.pageCount', { n: r.number, what: r.countLabel }) : String(r.number)) : ''; };
+  const calls = m.counts.calls;
+  const lead = (ui.snap.talk || {}).lead || null;
+  const ft = fromTalkCount();
+  const added = ownPages().length;
+  const pages = [
+    { key: 'desk', name: S_('nav.desk'), icon: DI.desk, count: calls ? String(calls) : '', cls: 'you b' },
+    { key: 'talk', name: S_('nav.talk'), icon: PI.talk, count: lead ? `<i class="tk-d f-${famOf(lead.family)}"></i>${esc(lead.name || '')}` : '', cls: 'tk' },
+    { key: 'ideas', name: S_('nav.ideas'), icon: PI.ideas, count: ft ? esc(S_('nav.fromTalk', { n: ft })) : esc(countOf('ideas')), cls: ft ? 'ft b' : '' },
+    { key: 'rules', name: S_('nav.rules'), icon: PI.rules, count: esc(countOf('rules')) },
+    { key: 'ship', name: S_('nav.ship'), icon: PI.ship, count: esc(countOf('ship')) },
+    { key: 'pages', name: S_('nav.pages'), icon: PI.pages, count: added ? String(added) : '' },
+  ];
+  // The projects as the Mac's sidebar groups them: Needs you (their calls), Working, Waiting on others, then Idle
+  // (folded under its head while others show, the project shown keeping its row).
+  const ps = (ui.snap.projects || []).filter((p) => !p.loose && !p.cpOnly);
+  const n = new Map();
+  for (const c of m.calls || []) if (c.project) n.set(c.project, (n.get(c.project) || 0) + 1);
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const you = ps.filter((p) => n.get(p.id) || p.state === 'you').sort((a, b) => (n.get(b.id) || 0) - (n.get(a.id) || 0) || byName(a, b));
+  const rest = ps.filter((p) => !you.includes(p));
+  const work = rest.filter((p) => p.state === 'work').sort(byName);
+  const wait = rest.filter((p) => p.state === 'wait').sort(byName);
+  const idle = rest.filter((p) => p.state !== 'work' && p.state !== 'wait').sort((a, b) => newestFirst(a.since, b.since) || byName(a, b));
+  const awayW = (p) => (p.away && p.away.how ? S_(p.away.how === 'asleep' ? 'desk.awayAsleepShort' : 'desk.awaySilentShort') : '');
+  const groups = [];
+  if (you.length) groups.push({ head: S_('nav.needsYou'), rows: you.map((p) => ({ id: p.id, name: p.name, dot: 'you', right: String(Math.max(1, n.get(p.id) || 0)), cls: 'you' })) });
+  if (work.length) groups.push({ head: S_('nav.working'), rows: work.map((p) => ({ id: p.id, name: p.name, dot: awayW(p) ? `away ${p.away.how}` : 'work', right: awayW(p) || S_('desk.working'), cls: awayW(p) ? '' : 'work' })) });
+  if (wait.length) groups.push({ head: S_('nav.waiting'), rows: wait.map((p) => ({ id: p.id, name: p.name, dot: 'wait', right: S_('nav.waitingShort'), cls: 'wait' })) });
+  if (idle.length) {
+    const fold = groups.length ? { open: pad.idleOpen, n: idle.length } : null;
+    const shown = fold && !pad.idleOpen ? idle.filter((p) => dk.project && dk.project.id === p.id) : idle;
+    groups.push({ head: S_('nav.idle'), fold, rows: shown.map((p) => ({ id: p.id, name: p.name, dot: 'idle', right: p.since ? deskSpan(p.since) || '' : '', cls: '' })) });
+  }
+  // The first group's head says these are the projects ("Projects · needs you").
+  if (groups.length && groups[0].head !== S_('nav.needsYou')) groups[0].head = `${S_('nav.projects')} · ${groups[0].head}`;
+  return { on: padOn(), pages, groups, newProject: S_('nav.newProject'), device: thisDevice(), menuOpen: !!ui.pmenu, pagesLabel: S_('nav.pages'), projectsLabel: S_('nav.projects'), empty: '' };
+}
+function padHeadModel(m) {
+  const on = padOn();
+  const c = m.counts;
+  const p = on.startsWith('project:') ? project(on.slice(8)) : null;
+  const pageRow = ui.view.startsWith('page/') ? (ui.snap.pages || []).find((r) => 'page/' + r.key === ui.view) : null;
+  const title = p ? p.name : on === 'talk' ? SW('nav.talk') : on === 'desk' ? SW('nav.desk') : pageRow ? pageRow.label : on ? SW(`nav.${on}`) : ui.view === 'sessions' ? 'Sessions' : SW('nav.desk');
+  // The plan usage's tightest window (the plan usage picture A's chip): its percent, the assistant and the window.
+  let usage = null;
+  for (const a of ((ui.snap.usage || {}).assistants || [])) for (const w of a.windows || []) if (!usage || w.percent > usage.pct) usage = { pct: w.percent, words: `${a.name}, ${w.short}` };
+  const working = c.working ?? c.moving;
+  // New work: on a project's page, its New work (the plan drafted with the person); else the phone's +, New session or
+  // New project.
+  const pw = p && briefable(p) && !p.plan ? `data-act="plan-new" data-pid="${escRaw(p.id)}"` : `data-act="pn-new" aria-haspopup="menu" aria-expanded="${ui.pnew ? 'true' : 'false'}"`;
+  return { logo: PN_LOGO, title, sub: p ? SW('nav.aProject') : '', conn: connChip(true), usage, working, workingWords: SW('desk.nWorking', { n: working }), calls: c.calls, callsWords: c.calls === 1 ? SW('desk.callWaits') : SW('desk.callsWait', { n: c.calls }), newWork: SW('desk.newWork'), newWorkAttrs: pw };
+}
+function renderPad() {
+  if (!padA() || !ui.snap) { if (ui.html['ipd-side']) { setHtml('ipd-side', ''); setHtml('ipd-head', ''); } return; }
+  const m = deskNow();
+  // The sidebar keeps where it was scrolled, and the focus on its row.
+  const f = document.activeElement && document.activeElement.closest && document.activeElement.closest('#ipd-side [data-ipd]');
+  const fk = f ? `${f.dataset.ipd}|${f.dataset.ipdId || ''}` : null;
+  setHtml('ipd-side', padSideHtml(padSideModel(m)));
+  setHtml('ipd-head', padHeadHtml(padHeadModel(m)));
+  if (fk) { const [a, id] = fk.split('|'); const b = document.querySelector(`#ipd-side [data-ipd="${CSS.escape(a)}"]${id ? `[data-ipd-id="${CSS.escape(id)}"]` : ''}`); if (b && b !== document.activeElement) b.focus(); }
+  // What the top bar covers, for the Desk's jumps and its seen cards (deskScrollTo, deskSeenWatch).
+  const h = $('#ipd-head');
+  if (h) document.documentElement.style.setProperty('--ipd-head-h', `${Math.round(h.getBoundingClientRect().height)}px`);
+}
+// What covers the top of the middle: the iPad's top bar sideways, else the Desk's count chips held at the top.
+function deskTopCover() {
+  if (padA()) { const h = $('#ipd-head'); return h ? Math.max(0, Math.round(h.getBoundingClientRect().bottom)) : 0; }
+  const sum = document.querySelector('#dk .dk-sum');
+  return sum ? sum.getBoundingClientRect().height : 0;
+}
+// The Desk, from the sidebar or the top bar: whatever was over it in the middle (Talk, a call alone, a project's page,
+// a proof, the day's Activity) closes; a session in the panel stays.
+function padDesk() {
+  if (ui.view !== 'desk') setView('desk');
+  if (dk.talk) closeDeskTalk();
+  if (dk.proof) closeDeskProof();
+  if (dk.one) closeDeskOne();
+  if (dk.project) closeDeskProject();
+  if (dk.activity) { dk.activity = false; render(); }
+}
+function padClose() {
+  dk.sheet = null;
+  dk.chat = null; dk.trace = null; dk.live = null;
+  history.replaceState(null, '', deskUnder());
+  render();
+}
+document.addEventListener('click', (e) => {
+  const a = e.target.closest && e.target.closest('[data-ipd]');
+  if (!a || !padA()) return;
+  const k = a.dataset.ipd;
+  if (k === 'desk') { padDesk(); window.scrollTo(0, 0); }
+  else if (k === 'talk') { if (ui.view !== 'desk') setView('desk', { push: false }); dk.one = null; dk.proof = null; if (!dk.talk) openDeskTalk(); }
+  else if (k === 'ideas' || k === 'rules' || k === 'ship' || k === 'pages') setView(k);
+  else if (k === 'project') openProjectPage(a.dataset.ipdId);
+  else if (k === 'new-project') openModal({ mode: 'new' });
+  else if (k === 'idle') { pad.idleOpen = !pad.idleOpen; renderPad(); }
+  else if (k === 'menu') { ui.pmenu = !ui.pmenu; ui.pnew = false; renderPhoneNav(); renderPad(); }
+  else if (k === 'jump') { const to = a.dataset.ipdTo; const there = ui.view === 'desk' && !dk.talk && !dk.project && !dk.one && !dk.proof && !dk.activity; if (!there) padDesk(); requestAnimationFrame(() => deskJump(to)); }
+  else if (k === 'close') padClose();
+  else if (k === 'tab') {
+    const key = a.dataset.ipdKey;
+    const t = a.dataset.ipdTab;
+    if (t === 'chat' && !dk.chat) openDeskChat(`s:${key}`);
+    else if (t === 'live' && !dk.live) openDeskLive(key);
+    else if (t === 'trace' && !dk.trace) openDeskTrace(key);
+  }
+});
+// The layout follows the room the app gives the board, live (a rotation, Split View, the app telling its form after
+// the board's first draw): sideways the iPad's own, else the phone's (or a browser's own wide board). What was open
+// stays open: a session in the panel becomes the phone's page over the Desk, at its foot, and back.
+function layoutNow() {
+  const a = padA();
+  if (pad.was === a) return;
+  const was = pad.was;
+  pad.was = a;
+  $('#mc').classList.toggle('ipd', a);
+  document.documentElement.classList.toggle('ipd-on', a);
+  // The first look (the page loading): its address decides, read for either layout (deskNav).
+  if (was === null) return;
+  const side = ui.view === 'desk' && (dk.chat || dk.trace || dk.live);
+  ui.pmenu = false;
+  ui.pnew = false;
+  if (a) {
+    // From the wide board's first draw (the form told late), the phone's All N, More or Search: their place here.
+    if (ui.view === 'projects' || ui.view === 'plan' || ui.view === 'more' || ui.view === 'search') {
+      const h = decodeURIComponent(location.hash.slice(1));
+      const ask = ui.wantSession ? ui.wantSession.pid : ui.view === 'projects' && h && !h.startsWith('/') ? h : null;
+      if (ui.wantSession) { ui.wantChat = { ...ui.wantSession, at: Date.now() }; ui.wantSession = null; }
+      if (ask && (!ui.snap || project(ask))) openProjectPage(ask, { pick: false });
+      else setView('desk');
+    }
+    ui.built = null;
+    render();
+    if (side) { window.scrollTo(0, dk.scrollY || 0); requestAnimationFrame(() => pane.foot()); }
+  } else {
+    // Upright: the Desk under a session was where the panel left it.
+    if (side) dk.scrollY = pad.deskY;
+    ui.built = null;
+    render();
+    if (side) requestAnimationFrame(() => pane.foot());
+  }
+}
+window.addEventListener('scroll', () => { if (padA()) pad.deskY = window.scrollY; }, { passive: true });
+PHONE_NAV.addEventListener('change', layoutNow);
+new MutationObserver(layoutNow).observe(document.documentElement, { attributes: true, attributeFilter: ['data-form'] });
+
 function renderPagesList() {
   buildView('pages', '<div class="pn-scr" id="pn-pages"></div>');
   const rows = ownPages();
@@ -3391,6 +3569,20 @@ const dk = {
   where: '',          // what the Desk shows ('list', 'one:<key>', else another page): a change leaves every call looked at
   project: null,      // a project's page shown (docs/NAVIGATION.md): { id, page (GET /api/project/page), at, doneAll }
 };
+// Where a session's Chat, Trace or Live screen scrolls: the window, as it fills the phone's screen; the iPad sideways,
+// its own body in the panel beside the Desk, which keeps the window (pad-view.js).
+function paneEl() {
+  if (!padA() || ui.view !== 'desk' || dk.proof || dk.talk) return null;
+  return (dk.live && document.getElementById('dk-ls-body')) || (dk.trace && document.getElementById('dk-tr-body')) || (dk.chat && document.getElementById('dk-ch')) || null;
+}
+const pane = {
+  y() { const e = paneEl(); return e ? e.scrollTop : window.scrollY; },
+  h() { const e = paneEl(); return e ? e.scrollHeight : document.documentElement.scrollHeight; },
+  view() { const e = paneEl(); return e ? e.clientHeight : window.innerHeight; },
+  atFoot() { return pane.view() + pane.y() >= pane.h() - 40; },
+  to(y) { const e = paneEl(); if (e) e.scrollTop = y; else window.scrollTo(0, y); },
+  foot() { pane.to(pane.h()); },
+};
 // A pick's video on a Desk tile (desk-view.js variantMedia): its still, drawn once on the page, with the play mark;
 // one this engine cannot decode, the still that says so.
 const deskVideo = (url, type) => (videoCant(url, type) ? cantTag(url, escRaw) : `${frameTag(url, escRaw, type)}<span class="pk-play" aria-hidden="true"></span>`);
@@ -3402,20 +3594,29 @@ function renderDesk() {
   buildView('desk', '<div class="dk" id="dk"></div><div class="dk-chat" id="dk-chat" hidden><div class="ch-hw" id="dk-ch-head"></div><div class="ch" id="dk-ch"></div><div class="ch-foot" id="dk-ch-foot"></div></div><div class="dk-tr" id="dk-tr" hidden><div class="ch-hw tr-hw" id="dk-tr-head"></div><div class="tr-top" id="dk-tr-st"></div><div class="tr-scroll" id="dk-tr-body"></div></div><div class="dk-ls" id="dk-ls" hidden><div class="ch-hw tr-hw" id="dk-ls-head"></div><div class="tr-top" id="dk-ls-st"></div><div class="ls-term" id="dk-ls-body" role="log"></div><div class="ls-foot" id="dk-ls-foot"></div><div id="dk-ls-sheet"></div></div><div class="dk-tk" id="dk-tk" hidden><div class="ch-hw" id="dk-tk-head"></div><div class="tk-seg" id="dk-tk-seg"></div><div class="tk-page" id="dk-tk-out"></div><div class="ch" id="dk-tk-ch" role="log"></div><div class="ch-foot" id="dk-tk-foot"></div><div id="dk-tk-sheet"></div></div>');
   const box = $('#dk');
   const chatEl = $('#dk-chat');
-  box.hidden = !!dk.chat || !!dk.trace || !!dk.live || !!dk.proof || !!dk.talk;
+  // The iPad sideways (padA): a session's Chat, Live screen or Trace is the panel beside the Desk (or a project's
+  // page), which stays; a proof and Talk take the middle, the panel kept for when they close.
+  const pa = padA();
+  const side = pa && !dk.proof && !dk.talk && (dk.chat || dk.trace || dk.live) ? (dk.live ? 'live' : dk.trace ? 'trace' : 'chat') : null;
+  box.hidden = pa ? !!dk.proof || !!dk.talk : !!dk.chat || !!dk.trace || !!dk.live || !!dk.proof || !!dk.talk;
   const pfEl = $('#dk-pf');
   if (pfEl) pfEl.hidden = !dk.proof;
-  chatEl.hidden = !dk.chat;
-  $('#dk-tr').hidden = !dk.trace;
-  $('#dk-ls').hidden = !dk.live;
+  chatEl.hidden = !dk.chat || (pa && !side);
+  $('#dk-tr').hidden = !dk.trace || (pa && !side);
+  $('#dk-ls').hidden = !dk.live || (pa && !side);
   $('#dk-tk').hidden = !dk.talk;
-  // Another page over the Desk (a chat, Trace, a proof, Talk): every call looked at is left.
-  if (dk.proof || dk.talk || dk.live || dk.trace || dk.chat) deskWhere('');
+  $('#mc').classList.toggle('ipd-panel', !!side);
+  // Another page over the Desk (a chat, Trace, a proof, Talk): every call looked at is left. Beside it (the iPad's
+  // panel), the Desk is still in sight.
+  if (dk.proof || dk.talk || (!pa && (dk.live || dk.trace || dk.chat))) deskWhere('');
   if (dk.proof) { renderDeskProof(); return; }
   if (dk.talk) { renderDeskTalk(); return; }
-  if (dk.live) { renderDeskLive(); return; }
-  if (dk.trace) { renderDeskTrace(); return; }
-  if (dk.chat) { renderDeskChat(); return; }
+  if (side === 'live') renderDeskLive();
+  else if (side === 'trace') renderDeskTrace();
+  else if (side === 'chat') renderDeskChat();
+  else if (dk.live) { renderDeskLive(); return; }
+  else if (dk.trace) { renderDeskTrace(); return; }
+  else if (dk.chat) { renderDeskChat(); return; }
   // Updates opened: the day's Activity in the Desk's place (the notifications picture A, C's timeline).
   if (dk.activity) { deskWhere(''); setHtml('dk', nt.activityHtml()); return; }
   if (dk.project) { deskWhere(''); renderDeskProject(); return; }
@@ -3455,7 +3656,8 @@ function renderDesk() {
   }
   if (deskWhere('list')) { renderDesk(); return; }
   const o = deskOpts();
-  setHtml('dk', deskHtml(m, { ...o, usageRow: usageRowHtml(ui.snap.usage), strip: projectStripHtml(ui.snap, m, o) }));
+  // The iPad sideways: the counts and the plan usage are the top bar's, the projects the sidebar's.
+  setHtml('dk', deskHtml(m, pa ? { ...o, pad: true } : { ...o, usageRow: usageRowHtml(ui.snap.usage), strip: projectStripHtml(ui.snap, m, o) }));
   renderUsageSheet();
   deskGrow();
   deskSeenWatch();
@@ -3526,9 +3728,8 @@ function deskUnfold(key) {
 function deskSeenWatch() {
   if (SEEN_OFF || !('IntersectionObserver' in window)) return;
   // What covers the page's edges (the count chips held at the top, the bottom bar): a card under them is out of sight.
-  const sum = document.querySelector('#dk .dk-sum');
   const nav = document.getElementById('bnav');
-  const over = Math.max(0, Math.round(sum ? sum.getBoundingClientRect().height : 0));
+  const over = Math.max(0, Math.round(deskTopCover()));
   const under = Math.max(0, Math.round(nav && nav.offsetParent ? window.innerHeight - nav.getBoundingClientRect().top : 0));
   const margin = `-${over}px 0px -${under}px 0px`;
   if (seenWatch.io && seenWatch.margin !== margin) { seenWatch.io.disconnect(); seenWatch.io = null; }
@@ -3608,8 +3809,7 @@ function deskGrow() { for (const ta of document.querySelectorAll('#dk .dk-card .
 // The count chips stay at the top while the list scrolls; a section or a card lands just under them.
 function deskScrollTo(el) {
   if (!el) return;
-  const sum = document.querySelector('#dk .dk-sum');
-  const under = sum ? sum.getBoundingClientRect().height + 10 : 10;
+  const under = deskTopCover() + 10;
   window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - under), behavior: 'auto' });
 }
 function deskJump(to) { deskScrollTo(document.getElementById(`dk-${to}`)); }
@@ -4081,7 +4281,9 @@ function renderDeskProject() {
   const p = project(pr.id);
   const pics = p && p.brief ? p.brief.pictures || [] : [];
   const picsHtml = pics.length ? `<div class="pp-pics" id="pp-pics"><div class="card" style="overflow: hidden; display: flex; flex-direction: column; gap: 2px">${pics.map((x) => x.auto ? cardPicture(p, x, { esc, escRaw }) : `<img class="pic" src="${escRaw(x.url)}" alt="${esc(x.alt)}">`).join('')}</div></div>` : '';
-  setHtml('dk', projectPageHtml(deskNow(), pr.page, { ...deskOpts(), doneAll: pr.doneAll, brief: pr.brief, tools: ppToolsHtml(p), sheetMore: phoneNav(), talk: true, pics: picsHtml }));
+  // The iPad sideways (the picture A-project-mac.png): its folder and name at the page's head, two columns.
+  const wide = padA() ? { head: `${p && p.folderShort ? `<div class="pp-folder">${esc(p.folderShort)}</div>` : ''}<h1 class="pp-name">${esc((p && p.name) || pr.id)}</h1>`, cols: true } : {};
+  setHtml('dk', projectPageHtml(deskNow(), pr.page, { ...deskOpts(), doneAll: pr.doneAll, brief: pr.brief, tools: ppToolsHtml(p), sheetMore: phoneNav(), talk: true, pics: picsHtml, ...wide }));
   if (gallery) gallery.sync();
 }
 // The brief whole, in its card (GET /api/brief), and folded again.
@@ -4175,16 +4377,16 @@ function openDeskChat(key, { last = false, after = null } = {}) {
   // (deskChatTick). A chat kept from before is not loading, and its read time was 0, so the render here read it at
   // once beside the read below: two reads for each open of a chat opened before.
   if (kept) Object.assign(dk.chat, kept, { loading: false, at: Date.now() });
-  window.scrollTo(0, 0);
+  if (!padA()) window.scrollTo(0, 0);
   render();
-  if (kept && !last && !after) { dk.chat.fresh = false; window.scrollTo(0, document.documentElement.scrollHeight); }
+  if (kept && !last && !after) { dk.chat.fresh = false; pane.foot(); }
   loadDeskChat();
 }
 function closeDeskChat() {
   dk.sheet = null;
   dk.chat = null;
   render();
-  requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
+  if (!padA()) requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
 }
 // His words as sent and as the transcript keeps them, told the same (2026-12-01, firefret: a "! command" sent from
 // the phone stayed on its way for good under the replies written after it): spaces and line breaks as one space (a
@@ -4258,7 +4460,7 @@ async function loadDeskChat({ older = false, full = false } = {}) {
   // A read that comes back after a newer one (each poll, each read again) changes nothing.
   if (!older) { if (n < (c.got || 0)) return; c.got = n; c.retry = false; c.retryN = 0; clearTimeout(c.retryT); }
   const ch = $('#dk-ch');
-  const fromBottom = ch ? document.documentElement.scrollHeight - window.scrollY : 0;
+  const fromBottom = ch ? pane.h() - pane.y() : 0;
   if (older) { c.older = [...(j.items || []), ...c.older]; c.olderBefore = j.before; c.loadingOlder = false; }
   else {
     // What is new joined to what it has (a tail), else the newest page (a tail too far back is one, `reset`).
@@ -4296,14 +4498,14 @@ async function loadDeskChat({ older = false, full = false } = {}) {
   chatKeep(c);
   renderDeskChat();
   requestAnimationFrame(() => {
-    if (older) { window.scrollTo(0, document.documentElement.scrollHeight - fromBottom); return; }
+    if (older) { pane.to(pane.h() - fromBottom); return; }
     if (c.fresh) {
       c.fresh = false;
       const lastReply = c.last ? [...document.querySelectorAll('#dk-ch [data-ch-reply]')].pop() : null;
       // Opened at an agent's result: the first reply written once it reported (desk-view.js bgListHtml).
       const after = Date.parse(c.after || '');
       const atAfter = Number.isFinite(after) ? [...document.querySelectorAll('#dk-ch [data-ch-reply][data-ch-at]')].find((el) => Date.parse(el.dataset.chAt) >= after - 1000) : null;
-      if (atAfter) deskScrollChat(atAfter); else if (lastReply) deskScrollChat(lastReply); else window.scrollTo(0, document.documentElement.scrollHeight);
+      if (atAfter) deskScrollChat(atAfter); else if (lastReply) deskScrollChat(lastReply); else pane.foot();
     }
   });
 }
@@ -4349,7 +4551,7 @@ function readAgainIn(o, fn) {
   clearTimeout(o.retryT);
   o.retryT = setTimeout(fn, Math.min(10000, 1000 * 2 ** Math.min(o.retryN - 1, 4)));
 }
-function deskScrollChat(el) { window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - 76)); }
+function deskScrollChat(el) { const e = paneEl(); pane.to(Math.max(0, el.getBoundingClientRect().top - (e ? e.getBoundingClientRect().top - 12 : 76) + pane.y())); }
 // ---- its bubble while the session works on a reply (the think picture A, picked 2026-11-30: "the phone chat
 // doesn't show when the LLM is thinking before replying"). Shown at once on Send (c.wait, from this page), then
 // from the hub: the chat's live item (its step, its tool, since when), or for a chat the hub cannot read the
@@ -4417,8 +4619,8 @@ function chatPulseOn(on) {
       if (el.textContent !== words) el.textContent = words;
     }
     if (++n % 2 || c.loading || c.loadingOlder) return;
-    const atFoot = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40;
-    loadDeskChat().then(() => { if (atFoot && dk.chat === c) requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight)); });
+    const atFoot = pane.atFoot();
+    loadDeskChat().then(() => { if (atFoot && dk.chat === c) requestAnimationFrame(() => pane.foot()); });
   }, 1000);
 }
 // The Desk's calls of this chat's session still waiting for the person.
@@ -4453,7 +4655,7 @@ function renderDeskChat() {
     calls = chatCalls(c).sort((a, b) => (Date.parse(a.at || '') || 0) - (Date.parse(b.at || '') || 0)).map((x) => callCard(x, o));
   }
   chatPulseOn(!!think || chatRunning(c));
-  setHtml('dk-ch-head', `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(c.projectName)}</span><span class="dk-ttl">${esc(c.title)}</span><a class="dk-lk" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>`);
+  setHtml('dk-ch-head', padA() ? padPanelHead('chat', c) : `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(c.projectName)}</span><span class="dk-ttl">${esc(c.title)}</span><a class="dk-lk" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>`);
   // A card's box being typed in keeps its words, focus and caret: the chat is drawn again once it lets go.
   const a = document.activeElement;
   if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.closest && a.closest('#dk-ch')) dk.stale = true;
@@ -4475,9 +4677,10 @@ function chatPatch(el, html, anim) {
   // Words selected in it hold it still: drawn once the selection goes (setHtml).
   if (HOLD_PHONE.matches && selectedIn(el)) { setHtml(el.id, html); return; }
   heldHtml.delete(el.id);
-  const doc = document.documentElement;
-  const atFoot = window.innerHeight + window.scrollY >= doc.scrollHeight - 40;
-  const top = atFoot ? null : [...el.children].find((x) => !x.classList.contains('ch-older') && x.getBoundingClientRect().bottom > 60);
+  const atFoot = pane.atFoot();
+  const pe = paneEl();
+  const edge = pe ? pe.getBoundingClientRect().top : 60;
+  const top = atFoot ? null : [...el.children].find((x) => !x.classList.contains('ch-older') && x.getBoundingClientRect().bottom > edge);
   const topY = top ? top.getBoundingClientRect().top : 0;
   const tpl = document.createElement('template');
   tpl.innerHTML = html;
@@ -4501,8 +4704,8 @@ function chatPatch(el, html, anim) {
   for (const x of out) { const at = prev ? prev.nextSibling : el.firstChild; if (at !== x) el.insertBefore(x, at); prev = x; }
   ui.html[el.id] = html;
   if (anim) for (const x of fade) { x.classList.add('ch-new'); x.addEventListener('animationend', () => x.classList.remove('ch-new'), { once: true }); }
-  if (atFoot) window.scrollTo(0, doc.scrollHeight);
-  else if (top && top.isConnected) { const d = top.getBoundingClientRect().top - topY; if (Math.abs(d) >= 0.5) window.scrollBy(0, d); }
+  if (atFoot) pane.foot();
+  else if (top && top.isConnected) { const d = top.getBoundingClientRect().top - topY; if (Math.abs(d) >= 0.5) pane.to(pane.y() + d); }
 }
 // The chat's box (the attach picture A): what was picked over the words, each with its remove mark, the words and
 // Send in one box, the proof note's square photo button left of it (the attach place picture A). A tap on it opens
@@ -4545,11 +4748,11 @@ function renderChatCompose(c) {
   const box = $('#dk-ch-picks');
   if (box) {
     // The box grows over the chat's end: the newest words stay in view over it.
-    const atFoot = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40;
+    const atFoot = pane.atFoot();
     const was = box.offsetHeight;
     setHtml('dk-ch-picks', chatPicksHtml(picks, S));
     box.hidden = !picks.length;
-    if (atFoot && box.offsetHeight !== was) window.scrollTo(0, document.documentElement.scrollHeight);
+    if (atFoot && box.offsetHeight !== was) pane.foot();
   }
   const form = f && f.querySelector('form.dk-say');
   if (form) form.classList.toggle('has', !!(String(dk.drafts.chat || '').trim() || picks.length));
@@ -4644,7 +4847,7 @@ async function chatPost(c, mine) {
   mine.why = null;
   mine.draft = null;
   renderDeskChat();
-  window.scrollTo(0, document.documentElement.scrollHeight);
+  pane.foot();
   // One at a time, in order: the hub types one message at once (a second typed while the first still is would be
   // refused as half-typed words), so each goes once the one before it was typed.
   const turn = c.sendChain || Promise.resolve();
@@ -4748,9 +4951,9 @@ async function deskChatStop(withWords) {
 function deskChatTick() {
   const c = dk.chat;
   if (!c || c.loading || ui.view !== 'desk' || Date.now() - c.at < 4000) return;
-  const atFoot = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40;
+  const atFoot = pane.atFoot();
   c.at = Date.now();
-  loadDeskChat().then(() => { if (atFoot && dk.chat === c) requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight)); });
+  loadDeskChat().then(() => { if (atFoot && dk.chat === c) requestAnimationFrame(() => pane.foot()); });
 }
 
 // ---- Talk (docs/PHONE.md "Talk on the phone"; the talk1 phone picture C): opened from the Desk's Talk row
@@ -5042,7 +5245,7 @@ function openDeskTrace(key) {
   dk.live = null;
   dk.trace = { key: k, pid, sf, projectName: (row && row.projectName) || (p && p.name) || pid, title: (w && w.title) || (row && row.title) || (s && s.topic) || '', plan: null, work: null, calls: [], before: null, more: false, first: null, reply: null, running: false, live: null, local: true, machine: null, open: new Set(), whole: {}, loading: true, fresh: true, error: null, at: 0 };
   history.replaceState(null, '', traceHref(pid, sf));
-  window.scrollTo(0, 0);
+  if (!padA()) window.scrollTo(0, 0);
   render();
   loadDeskTrace();
 }
@@ -5050,7 +5253,7 @@ function closeDeskTrace() {
   dk.trace = null;
   history.replaceState(null, '', deskUnder());
   render();
-  requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
+  if (!padA()) requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
 }
 async function loadDeskTrace({ older = false } = {}) {
   const tr = dk.trace;
@@ -5074,7 +5277,7 @@ async function loadDeskTrace({ older = false } = {}) {
   const calls = j.calls || [];
   if (older) {
     // The earlier calls go above: the page keeps what the person was reading where it was.
-    const fromBottom = document.documentElement.scrollHeight - window.scrollY;
+    const fromBottom = pane.h() - pane.y();
     const have = new Set(tr.calls.map((c) => c.id));
     tr.calls = [...calls.filter((c) => !have.has(c.id)), ...tr.calls];
     tr.before = j.before;
@@ -5082,7 +5285,7 @@ async function loadDeskTrace({ older = false } = {}) {
     tr.loadingOlder = false;
     tr.more = !!tr.before;
     renderDeskTrace();
-    requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight - fromBottom));
+    requestAnimationFrame(() => pane.to(pane.h() - fromBottom));
     return;
   }
   // The newest page again: its calls replace theirs, the earlier pages already read stay.
@@ -5103,21 +5306,38 @@ async function loadDeskTrace({ older = false } = {}) {
   renderDeskTrace();
   if (follow) deskTraceToFoot(tr);
 }
-function deskAtFoot() { return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40; }
+function deskAtFoot() { return pane.atFoot(); }
 // To the foot now, and again as its pictures load, unless the person has scrolled up meanwhile.
 function deskTraceToFoot(tr) {
-  const foot = () => window.scrollTo(0, document.documentElement.scrollHeight);
+  const foot = () => pane.foot();
   requestAnimationFrame(() => {
     if (dk.trace !== tr) return;
     foot();
     for (const img of document.querySelectorAll('#dk-tr-body img')) {
       if (img.complete) continue;
-      const was = document.documentElement.scrollHeight;
-      img.addEventListener('load', () => { if (dk.trace === tr && window.innerHeight + window.scrollY >= was - 40) foot(); }, { once: true });
+      const was = pane.h();
+      img.addEventListener('load', () => { if (dk.trace === tr && pane.view() + pane.y() >= was - 40) foot(); }, { once: true });
     }
   });
 }
 // The head's live words, from the board's state: its state and since, its model, its context.
+// The panel's head on the iPad sideways (pad-view.js): the session's tag, its model, its sheet and Close, its project
+// and title, then Chat, Live screen and Trace, the context on Chat. `x`: the chat, Trace or Live screen shown.
+function padPanelHead(tab, x) {
+  const p = project(x.pid);
+  const s = p && p.sessions.find((y) => y.surfaceId === x.sf);
+  const row = (((ui.snap && ui.snap.desk) || {}).sessions || []).find((y) => y.key === x.key) || null;
+  const ctx = s && s.ctx && !s.program && Number.isFinite(s.ctx.pct) ? { pct: s.ctx.pct } : null;
+  return padPanelHeadHtml({
+    tab, key: x.key, projectName: x.projectName, title: x.title, tabs: !x.shell,
+    tag: x.work || (row && row.work) || x.shell ? '' : SW('desk.sessionTag'),
+    machine: machineTag(x.machine || (row && row.machine), S, x.machineKind || (row && row.machineKind), (row && row.away) || x.away || null),
+    model: deskTraceHead(x).model,
+    more: x.shell ? '' : sesMore(x.key, x.title || x.projectName),
+    ctx,
+    words: { chat: SW('desk.chatTab'), live: SW('pp.ssLive'), trace: SW('desk.trace'), close: SW('desk.closeDetail'), context: ctx ? SW('desk.contextFootOnly', { pct: Math.round(ctx.pct) }) : '' },
+  });
+}
 function deskTraceHead(tr) {
   const p = project(tr.pid);
   const s = p && p.sessions.find((x) => x.surfaceId === tr.sf);
@@ -5129,7 +5349,7 @@ function renderDeskTrace() {
   const head = deskTraceHead(tr);
   const o = { t: S, now: Date.now(), head, open: tr.open, whole: tr.whole, confirm: dk.confirm, busy: dk.busy };
   if (head.stream) tr.stream = head.stream;
-  setHtml('dk-tr-head', `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(tr.projectName)}</span><span class="dk-ttl">${esc(tr.title)}</span><button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`);
+  setHtml('dk-tr-head', padA() ? padPanelHead('trace', tr) : `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(tr.projectName)}</span><span class="dk-ttl">${esc(tr.title)}</span><button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`);
   setHtml('dk-tr-st', traceStatus(head, o));
   setHtml('dk-tr-body', tr.loading ? `<p class="dk-empty">${esc(S('ptrace.loading'))}</p>` : tr.retry && !tr.calls.length && !tr.plan ? `<p class="dk-empty">${esc(S('ptrace.retrying'))}</p>` : tr.error && !tr.at ? `<p class="dk-empty">${esc(S('ptrace.cantRead'))} ${esc(tr.error)}</p>` : tr.error && !tr.calls.length && !tr.plan ? `<p class="dk-empty">${esc(S('ptrace.cantRead'))} ${esc(tr.error)}</p>` : traceHtml(tr, o));
 }
@@ -5202,7 +5422,7 @@ function openDeskLive(key) {
   dk.live = { key: k, pid, sf, projectName: (tr && tr.projectName) || pid, title: (tr && tr.title) || '', from, text: null, pending: null, ver: null, readAt: null, away: null, error: null, loading: true, reading: false, polled: 0, keys: false, sent: null, q: Promise.resolve() };
   deskLiveNames(dk.live);
   history.replaceState(null, '', liveHref(pid, sf));
-  window.scrollTo(0, 0);
+  if (!padA()) window.scrollTo(0, 0);
   render();
   loadDeskLive();
 }
@@ -5227,14 +5447,14 @@ function closeDeskLive() {
   dk.trace = l.from.trace;
   history.replaceState(null, '', traceHref(dk.trace.pid, dk.trace.sf));
   render();
-  requestAnimationFrame(() => window.scrollTo(0, l.from.y));
+  if (!padA()) requestAnimationFrame(() => window.scrollTo(0, l.from.y));
 }
 function deskLiveToDesk() {
   dk.sheet = null;
   dk.live = null;
   history.replaceState(null, '', deskUnder());
   render();
-  requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
+  if (!padA()) requestAnimationFrame(() => window.scrollTo(0, dk.scrollY || 0));
 }
 const deskLiveSession = (l) => { const p = project(l.pid); return (p && p.sessions.find((x) => x.surfaceId === l.sf)) || null; };
 async function loadDeskLive() {
@@ -5279,7 +5499,7 @@ function renderDeskLive() {
   if (deskLiveNames(l)) renderPhoneNav();
   const head = deskTraceHead(l);
   const o = { t: S, now: Date.now(), head };
-  setHtml('dk-ls-head', `<button class="dk-lk" data-act="pn-back">${esc(S(l.from ? 'plive.backToTrace' : 'desk.backToDesk'))}</button><span class="dk-proj">${esc(l.projectName)}</span><span class="dk-ttl">${esc(l.title)}</span>${l.shell ? '' : `<button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${l.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`}`);
+  setHtml('dk-ls-head', padA() ? padPanelHead('live', l) : `<button class="dk-lk" data-act="pn-back">${esc(S(l.from ? 'plive.backToTrace' : 'desk.backToDesk'))}</button><span class="dk-proj">${esc(l.projectName)}</span><span class="dk-ttl">${esc(l.title)}</span>${l.shell ? '' : `<button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${l.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`}`);
   setHtml('dk-ls-st', traceStatus(head, o, S('plive.label')) + (dkLsSelected() ? `<span class="ls-held">${esc(S('plive.held'))}</span>` : ''));
   const empty = (words) => `<p class="ls-empty">${esc(words)}</p>`;
   const note = l.away ? `<p class="ls-note">${esc(l.away.words)}</p>` : l.error && l.text != null ? `<p class="ls-note">${esc(S('plive.notUpdating', { why: l.error }))}</p>` : '';
@@ -5297,12 +5517,13 @@ function renderDeskLive() {
   setHtml('dk-ls-body', body);
   document.getElementById('dk-ls-body')?.setAttribute('aria-label', S('plive.screenOf', { project: l.projectName }));
   // Keys for a session in a Ravenry pane (the hub sends keys only there).
-  const keys = String(l.sf).startsWith('ravenry:') && !l.none;
+  // Read only in the iPad's panel (the iPad pictures A: "Live screen", read only).
+  const keys = String(l.sf).startsWith('ravenry:') && !l.none && !padA();
   // A shell opened from a session's files: a box that types a line into it, beside Keys.
   const shellBox = l.shell ? `<form class="dk-say ls-cmd" data-dk-form="shell"><textarea name="say" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="${esc(S('plive.shellBox'))}" aria-label="${esc(S('plive.shellBox'))}"></textarea><button type="submit" aria-label="${esc(S('desk.draftSend'))}">${DI.send}</button></form>` : '';
   if (!l.shell || !document.querySelector('#dk-ls-foot .ls-cmd') || !document.getElementById('dk-ls-foot').contains(document.activeElement)) setHtml('dk-ls-foot', `<button class="ls-now" data-ls="now" hidden>${LS_ICON.down}${esc(S('plive.backToNow'))}</button><div class="ls-bar">${keys ? `<button class="ls-kb" data-ls="keys" aria-haspopup="dialog">${LS_ICON.keys}${esc(S('plive.keys'))}</button>` : ''}${shellBox || `<span class="hint">${esc(S('plive.readOnly'))}</span>`}</div>`);
   renderDeskLiveSheet();
-  if (was !== body && l.follow) { l.follow = false; requestAnimationFrame(() => { if (dk.live === l) { window.scrollTo(0, document.documentElement.scrollHeight); deskLiveNow(); } }); }
+  if (was !== body && l.follow) { l.follow = false; requestAnimationFrame(() => { if (dk.live === l) { pane.foot(); deskLiveNow(); } }); }
   else deskLiveNow();
 }
 // Back to now: shown while the screen is scrolled up from its foot.
@@ -5320,13 +5541,16 @@ function deskLiveToNow() {
   ui.html['dk-ls-body'] = null;
   renderDeskLive();
 }
-window.addEventListener('scroll', () => {
+function deskLiveScrolled() {
   const l = dk.live;
   if (!l || ui.view !== 'desk') return;
   // Back at the foot by hand: the read that waited is drawn.
   if (l.pending != null && deskAtFoot()) { deskLiveToNow(); return; }
   deskLiveNow();
-}, { passive: true });
+}
+window.addEventListener('scroll', deskLiveScrolled, { passive: true });
+// The iPad sideways: the screen scrolls in the panel.
+document.addEventListener('scroll', (e) => { if (e.target && e.target.id === 'dk-ls-body') deskLiveScrolled(); }, { passive: true, capture: true });
 function renderDeskLiveSheet() {
   const l = dk.live;
   if (!l || !l.keys) { setHtml('dk-ls-sheet', ''); return; }
@@ -5439,11 +5663,11 @@ document.addEventListener('input', (e) => {
   }
   dk.drafts[f.dataset.dkKey] = e.target.value;
   // The chat's box grows over the chat's end: the newest words stay in view over it.
-  const chatFoot = f.dataset.dkForm === 'chat' && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40;
+  const chatFoot = f.dataset.dkForm === 'chat' && pane.atFoot();
   const was = ta ? ta.offsetHeight : 0;
   if (ta) { deskGrowOne(ta); f.classList.toggle('has', !!ta.value.trim()); }
   if (f.dataset.dkForm === 'chat') f.classList.toggle('has', !!(e.target.value.trim() || (dk.chat && (dk.chat.picks || []).length)));
-  if (chatFoot && ta && ta.offsetHeight !== was) window.scrollTo(0, document.documentElement.scrollHeight);
+  if (chatFoot && ta && ta.offsetHeight !== was) pane.foot();
 });
 // Enter in a card's box sends what it holds (enterkeyhint="send"), unless a word is still being composed.
 function deskSubmit(f) { if (f.requestSubmit) f.requestSubmit(); else deskSay(f); }
@@ -5509,7 +5733,8 @@ window.ravenryBack = phoneBack;
 function viewBack() {
   const v = ui.view;
   if (v === 'search') { setView(ui.pnBack && ui.pnBack !== 'search' ? ui.pnBack : 'desk'); }
-  else if (v === 'rules' || v === 'ship' || v === 'pages') setView('more');
+  // Sideways on the iPad the sidebar holds them: back is the Desk.
+  else if (v === 'rules' || v === 'ship' || v === 'pages') setView(padA() ? 'desk' : 'more');
   else if (v.startsWith('page/') || v === 'objectives') setView('pages');
   else if (v === 'sessions') setView(ui.pnBack && ui.pnBack !== 'sessions' ? ui.pnBack : 'desk');
   else if (v === 'plan') { const pid = ui.planFor; setView('projects'); if (pid) select(pid); }
@@ -5517,6 +5742,8 @@ function viewBack() {
   else if (v === 'rules' && (ui.rlEdit || ui.rlOpen || ui.rlAdd)) { ui.rlEdit = null; ui.rlOpen = null; ui.rlAdd = false; render(); }
   else if (v === 'desk' && dk.proof) closeDeskProof();
   else if (v === 'desk' && dk.talk) closeDeskTalk();
+  // Sideways on the iPad a session is the panel: back closes it.
+  else if (v === 'desk' && padA() && (dk.live || dk.trace || dk.chat)) padClose();
   else if (v === 'desk' && dk.live) closeDeskLive();
   else if (v === 'desk' && dk.trace) closeDeskTrace();
   else if (v === 'desk' && dk.chat) closeDeskChat();
@@ -5786,6 +6013,8 @@ function retiredView(v) {
 function setView(v, { push = true } = {}) {
   const asked = v;
   v = retiredView(v);
+  // The iPad sideways: the sidebar lists the projects and the pages; All N, More and Search are the phone's.
+  if (padA() && (v === 'projects' || v === 'more' || v === 'search')) v = 'desk';
   // #/plans and #/objectives: the Desk itself, whatever was over it (a project's page, Talk, a chat).
   if (asked !== v && v === 'desk') {
     if (dk.talk) { talkDictateStop(); dk.talk = null; }
@@ -5860,7 +6089,7 @@ function setView(v, { push = true } = {}) {
   if (ui.view === v && v === 'desk' && dk.talk) { closeDeskTalk(); return; }
   // #/desk typed or linked over a project's page (nothing else over it): the Desk itself, as its address says.
   if (ui.view === v && v === 'desk' && dk.project && !dk.chat && !dk.live && !dk.trace && !dk.proof && !dk.one) { closeDeskProject(); return; }
-  if (!PAGES.some(([k]) => k === v) && !v.startsWith('page/')) v = 'projects';
+  if (!PAGES.some(([k]) => k === v) && !v.startsWith('page/')) v = padA() ? 'desk' : 'projects';
   // #/desk while a Trace is open (the browser's Back, a link): the Desk itself.
   if (ui.view === v && v === 'desk' && dk.live) { deskLiveToDesk(); return; }
   if (ui.view === v && v === 'desk' && dk.trace) { closeDeskTrace(); return; }
@@ -5873,7 +6102,7 @@ function setView(v, { push = true } = {}) {
   ui.idleOpen = false;
   store.set('view', v);
   // Projects on the phone is All N, its own address; a bare #<project> there would open that project's page on a reload.
-  if (push) history.replaceState(null, '', v === 'projects' ? (phoneNav() ? '#/projects' : ui.sel ? '#' + encodeURIComponent(ui.sel) : '#') : '#/' + v);
+  if (push) history.replaceState(null, '', v === 'projects' ? (deskNav() ? '#/projects' : ui.sel ? '#' + encodeURIComponent(ui.sel) : '#') : '#/' + v);
   $('#mc').classList.toggle('not-projects', v !== 'projects');
   if (v === 'rules') { ui.rlEdit = null; ui.rlOpen = null; ui.rlAdd = false; ui.rlBack = {}; ui.rlLit = null; loadRules(); }
   if (v === 'ship') loadShip();
@@ -7135,7 +7364,7 @@ async function submitModal() {
       // the session's); otherwise only when changed for this project.
       const r = await post('/api/project/new', { ...v, kind: m.kind, stage: m.stage, existingFolder: pick ? pick.folder : undefined, parentFolder: !pick && m.parent ? m.parent.folder : undefined, ideaId: m.ideaId, ...(fromHere ? { workspaceId: m.from.workspaceId } : {}), assistant: m.from || m.assistant !== m.asDefault ? m.assistant : undefined });
       closeModal();
-      if (phoneNav()) openProjectPage(r.id);
+      if (deskNav()) openProjectPage(r.id);
       else {
         ui.sel = r.id;
         notePick(r.id);
@@ -8107,8 +8336,10 @@ function render() {
   if (lv.full && ui.view !== 'projects') closeFull({ back: false });
   const you = ui.snap.projects.filter((p) => p.state === 'you').length;
   document.title = (you ? `(${you}) ` : '') + 'Ravenry';
+  layoutNow();
   renderViews();
   renderPhoneNav();
+  renderPad();
   renderMemchip();
   fitTop();
   paintBell();
@@ -8137,7 +8368,7 @@ function render() {
   else if (ui.view === 'search') renderSearch();
   else if (ui.view === 'desk') { renderDesk(); deskChatTick(); deskTraceTick(); deskLiveTick(); }
   else if (ui.view === 'plan') renderPlanPage();
-  else if (!phoneNav()) renderSheet();
+  else if (!deskNav()) renderSheet();
   // All N: the projects' list (the chips and the idle sheet), with no project's old view under it.
   $('#mc').classList.toggle('all-n', phoneNav() && ui.view === 'projects');
   // The Live screen on a phone: Select All (and a hold's handles) reach only the screen's text (TERM-028).
@@ -8152,7 +8383,7 @@ function render() {
 // it off the board, and the project is back to its own state.
 let progShown = null; // { pid, surfaceId } of the held program on screen
 function noteProgramSeen() {
-  const p = ui.view === 'projects' && !phoneNav() && document.visibilityState !== 'hidden' ? project(ui.sel) : null;
+  const p = ui.view === 'projects' && !deskNav() && document.visibilityState !== 'hidden' ? project(ui.sel) : null;
   const s = p && !p.cpOnly ? view(p).s : null;
   const now = s && s.program && s.program.held ? { pid: p.id, surfaceId: s.surfaceId } : null;
   const was = progShown;
@@ -8168,7 +8399,7 @@ function select(id) {
   // The phone's planning page stands in for the project; picking another
   // project leaves it (the draft is kept).
   if (pl.pid && pl.pid !== id) closePlanSheet();
-  if (phoneNav()) { openProjectPage(id); return; }
+  if (deskNav()) { openProjectPage(id); return; }
   ui.openPending = false;
   notePick(id);
   if (ui.view !== 'projects') { ui.sel = id; setView('projects'); return; }
@@ -9658,20 +9889,21 @@ function sessionFromHash(raw) {
   try { return { pid: decodeURIComponent(raw.slice(0, i)), key: decodeURIComponent(raw.slice(i + 1)) }; } catch { return null; }
 }
 if (location.hash === '#iphone') iphOpen();
+layoutNow();
 const hs0 = sessionFromHash(location.hash.slice(1));
 if (hs0) { ui.wantSession = hs0; history.replaceState(null, '', '#' + encodeURIComponent(hs0.pid)); }
 const h0 = location.hash === '#iphone' ? '' : decodeURIComponent(location.hash.slice(1));
 // The phone, a project asked for by an older way in (docs/NAVIGATION.md, "Ways into a project on the phone"): a bare
 // #<project> (what select wrote up to 0.1.78, kept by a reload or the app's saved page), #<project>/<session> (an
 // alert's), #/projects/<project>, ?p=<project>: its page on the Desk, a session's chat over it once it is on the board.
-const phoneAsk = !phoneNav() ? null
+const phoneAsk = !deskNav() ? null
   : hs0 ? hs0.pid
     : h0 && !h0.startsWith('/') ? h0
       : h0.startsWith('/projects/') ? h0.slice('/projects/'.length)
         : !h0 && q.get('p') ? q.get('p') : null;
 if (phoneAsk && hs0) ui.wantChat = { ...hs0, at: Date.now() };
 // The phone's home is the Desk: the Projects an older board kept as its last page (its home up to 0.1.78) is not it.
-const storedView = () => { const v = store.get('view', phoneNav() ? 'desk' : 'projects'); return phoneNav() && v === 'projects' ? 'desk' : v; };
+const storedView = () => { const v = store.get('view', deskNav() ? 'desk' : 'projects'); return deskNav() && (v === 'projects' || (padA() && v === 'more')) ? 'desk' : v; };
 ui.view = phoneAsk ? `desk/project/${encodeURIComponent(phoneAsk)}` : h0.startsWith('/') ? h0.slice(1) : (q.get('view') || (h0 ? 'projects' : storedView()));
 // #/desk/trace/<project>/<tab>: a session's Trace, read once the page is up.
 let traceAtStart = null;
@@ -9726,8 +9958,8 @@ if (/(?:^|;\s*)mc_new=1/.test(document.cookie)) {
 window.addEventListener('hashchange', () => {
   if (location.hash === '#iphone') { iphOpen(); return; }
   const hs = sessionFromHash(location.hash.slice(1));
-  // The phone: a project asked for by an older way in, its page (and a session's chat over it), as at a cold start.
-  if (phoneNav()) {
+  // The phone and the iPad: a project asked for by an older way in, its page (and a session's chat over it), as at a cold start.
+  if (deskNav()) {
     const hh = decodeURIComponent(location.hash.slice(1));
     const ask = hs ? hs.pid : hh && !hh.startsWith('/') ? hh : hh.startsWith('/projects/') ? hh.slice('/projects/'.length) : null;
     if (ask) {

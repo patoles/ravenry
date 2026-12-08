@@ -3,12 +3,14 @@
 A thin Swift shell around the shared phone board (`../phone`, the same
 board the Android app shows), its plumbing written again from the Android
 app's tested behaviour (`../android/app/src/main/java/dev/ravenry/app`).
-On an iPad it runs full screen (C, picked 2026-11-15): the hub's
-board at its wide width (the projects beside the open project) from 1000
-pt, an 11-inch sideways or a 13-inch either way; the phone board in a
-centred column of 700 pt narrower (an 11-inch upright, Split View, Slide
-Over), live on a rotation (`Board.swift` BoardController.width); the app's
-own pages and the pairing in a column of 640 pt; the words say iPad.
+On an iPad it runs full screen, by how it is held (2026-12-08: "Mac
+carried over on landscape, and phone on portrait", docs/NAVIGATION.md "The
+iPad"): sideways, any size, the board at the whole width, where it draws
+the Mac's Desk carried over (the sidebar, the Desk in the middle, a
+session as the panel on the right); upright (the 13-inch too), Split View
+and Slide Over, the phone board in a centred column of 700 pt; live on a
+rotation (`Board.swift` BoardController.width); the app's own pages and the
+pairing in a column of 640 pt; the words say iPad.
 The contract is `../../docs/PHONE.md`; what it does and does not do yet is
 the iOS column of `../../docs/FEATURES.md`. iOS 18 and later.
 
@@ -56,7 +58,7 @@ state, after the background, after 50 s of a silent Mac in front and 30 s
 of one while away, an idea whose name the hub cut in half of an emoji), and
 a launch from an alert (a pick, a secret, a command, shown by `simctl push`
 and tapped with the app stopped, then one with it in the background); on an
-iPad simulator, test9c: upright the column, sideways the wide layout and
+iPad simulator, test9c: upright the column, sideways the Mac's Desk carried over and
 back, live, the page and the open project kept, a card arriving live in
 both, Run with Face ID, a pick opened and zoomed and an alert's screen
 sideways, a Split View's room (simulated) the column, no launch hold in

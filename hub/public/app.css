@@ -2431,3 +2431,133 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible),[role="button"]:foc
 .rl-tag,.rl-scope{display:inline-flex;align-items:center;height:26px;line-height:1;margin:0}
 .rl-meta{line-height:1.4}
 .rl-acts{margin-top:10px}
+/* The iPad held sideways (docs/NAVIGATION.md, "The iPad"; the iPad pictures
+   A, ipad-A-desk-sideways.png and ipad-A-project-sideways.png; pad-view.js):
+   the Mac's Desk carried over. The top bar and the sidebar held in place, the
+   middle scrolling with the page, a session as the panel on the right with its
+   own scroll. Upright the iPad draws the phone's board (the rules above at
+   700 px and narrower). --ipd-top0: what sits over the board (the demo's bar). */
+.ipd-head,.ipd-side{display:none}
+.mc.ipd{--ipd-side-w:260px;--ipd-panel-w:clamp(380px,35vw,520px);--ipd-top:calc(var(--ipd-top0,0px) + var(--ipd-head-h,64px));display:block;padding:var(--ipd-head-h,64px) 0 0 var(--ipd-side-w);font-size:14px}
+.mc.ipd .mc-top,.mc.ipd .mc-list,.mc.ipd .pchips,.mc.ipd .pbar,.mc.ipd .bnav{display:none !important}
+.mc.ipd .ic{display:block;flex:none}
+.mc.ipd .ipd-head{display:flex;position:fixed;z-index:20;left:0;right:0;top:var(--ipd-top0,0px);height:64px;box-sizing:border-box;align-items:center;gap:10px;padding:0 16px 0 20px;background:var(--win);box-shadow:0 1px 0 var(--sep)}
+.ipd-logo svg{display:block;width:28px;height:28px}
+.ipd-title{margin:0 0 0 4px;font-size:22px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ipd-sub{color:var(--tx3);font-size:15px;white-space:nowrap}
+.ipd-sp{flex:1}
+.ipd-head .cx-chip{flex:none}
+.ipd-chip{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:19px;font-size:14.5px;font-weight:600;white-space:nowrap;cursor:pointer;flex:none;background:var(--card);color:var(--tx2);-webkit-tap-highlight-color:transparent}
+.ipd-chip i{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+.ipd-chip.work{background:var(--work-t);color:var(--work)}
+.ipd-chip.you{background:var(--you-t);color:var(--you)}
+.ipd-chip:active{filter:brightness(1.2)}
+.ipd-usage{background:none;box-shadow:inset 0 0 0 1px var(--sep);color:var(--tx);font-weight:600}
+.ipd-usage .ubar{display:inline-block;width:56px;height:5px;border-radius:3px;background:var(--card2);overflow:hidden;flex:none}
+.ipd-usage .ubar i{display:block;height:100%;border-radius:3px;background:var(--work)}
+.ipd-usage .ubar.hi i{background:var(--you)}
+.ipd-usage .w{color:var(--tx2);font-weight:500}
+.ipd-nw{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 16px 0 13px;border-radius:19px;background:var(--work);color:#fff;font-size:14.5px;font-weight:600;white-space:nowrap;cursor:pointer;flex:none}
+.mc.ipd .ipd-side{display:flex;flex-direction:column;position:fixed;z-index:15;left:0;top:var(--ipd-top);bottom:0;width:var(--ipd-side-w);box-sizing:border-box;padding:12px 10px env(safe-area-inset-bottom,0px);background:var(--win);box-shadow:1px 0 0 var(--sep)}
+.ipd-pages{display:flex;flex-direction:column;gap:2px;flex:none}
+.ipd-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:2px;padding:6px 0 10px}
+.ipd-row{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:10px;font-size:16px;color:var(--tx);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ipd-row.on{background:var(--card);font-weight:600}
+.ipd-row:active{background:var(--sel)}
+.ipd-ic{width:22px;height:22px;display:flex;align-items:center;justify-content:center;color:var(--tx2);flex:none}
+.ipd-ic svg{width:21px;height:21px;display:block}
+.ipd-row.on .ipd-ic{color:var(--tx)}
+.ipd-n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ipd-c{flex:none;font-size:14px;font-weight:500;color:var(--tx3);display:inline-flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ipd-c.b{font-weight:700}.ipd-c.you{color:var(--you)}.ipd-c.work{color:var(--work)}.ipd-c.wait{color:var(--wait)}.ipd-c.ft{color:var(--f-fable)}
+.ipd-c .tk-d{width:7px;height:7px}
+.ipd-g{display:flex;flex-direction:column;gap:1px;margin-top:12px}
+.ipd-gh{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;font-size:12.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--tx3)}
+button.ipd-gh{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ipd-dot{width:9px;height:9px;border-radius:50%;flex:none;margin:0 1px 0 3px;background:var(--idle)}
+.ipd-dot.you{background:var(--you)}.ipd-dot.work{background:var(--work)}.ipd-dot.wait{background:var(--wait)}
+.ipd-dot.away{background:none;box-shadow:inset 0 0 0 1.6px var(--tx3)}
+.ipd-new{color:var(--tx3);margin-top:10px}
+.ipd-new .ipd-ic{color:var(--tx3)}
+.ipd-foot{display:flex;align-items:center;gap:4px;flex:none;padding:8px 0 10px;box-shadow:0 -1px 0 var(--sep)}
+.ipd-foot .ipd-dev{flex:1}
+.ipd-more{all:unset;box-sizing:border-box;width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;color:var(--tx2);cursor:pointer;flex:none}
+.ipd-more[aria-expanded="true"],.ipd-more:active{background:var(--sel)}
+/* The middle: the Desk, a project's page, Talk, the pages. */
+.mc.ipd .mc-sheet{margin:14px 18px 24px}
+.mc.ipd.dk-on .mc-sheet{margin:6px 6px 0}
+.mc.ipd.ipd-panel .mc-sheet{margin-right:calc(var(--ipd-panel-w) + 30px)}
+.mc.ipd.ipd-panel .dk-cols{flex-direction:column;align-items:stretch}
+.mc.ipd.ipd-panel .dk-col{flex:none !important}
+.mc.ipd .dk{font-size:15px}
+.mc.ipd .dk-h{font-size:22px;margin-top:12px}
+.dk-hrow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}
+.dk-hrow .dk-h{margin-top:0}
+.mc.ipd .dk1-hw{margin-top:-14px}
+/* A project's page: its folder and name at its head, the objectives and the brief beside the rest. */
+.pp-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:4px 4px 6px}
+.pp-head .pp-folder{flex:0 0 100%;font-size:14px;color:var(--tx3)}
+.pp-head .pp-name{margin:0;font-size:32px;font-weight:700;letter-spacing:-.02em}
+.pp-head .pp-pills{margin:0;padding:0}
+.pp-cols{display:flex;align-items:flex-start;gap:20px;min-width:0}
+.pp-main{flex:1.6 1 0;min-width:0;display:flex;flex-direction:column;gap:inherit}
+.pp-side{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:inherit}
+.mc.ipd.ipd-panel .pp-cols{flex-direction:column;align-items:stretch}
+.mc.ipd.ipd-panel .pp-main,.mc.ipd.ipd-panel .pp-side{flex:none}
+/* The panel: a session's Chat, Live screen or Trace, its body scrolling in it. */
+.mc.ipd .dk-chat:not([hidden]),.mc.ipd .dk-tr:not([hidden]),.mc.ipd .dk-ls:not([hidden]){position:fixed;z-index:12;top:calc(var(--ipd-top) + 12px);right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));width:var(--ipd-panel-w);min-height:0;display:flex;flex-direction:column;background:var(--sheet);border-radius:18px;box-shadow:0 0 0 1px var(--sheet-ring);overflow:hidden}
+.mc.ipd #dk-ch,.mc.ipd #dk-tr-body,.mc.ipd #dk-ls-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.mc.ipd #dk-ch{justify-content:flex-start;padding:14px 18px 16px}
+.mc.ipd #dk-ch > :first-child{margin-top:auto}
+.mc.ipd .dk-chat .ch-foot,.mc.ipd .dk-ls .ls-foot{position:static;background:var(--sheet);padding:10px 14px}
+.mc.ipd .ch-hw{display:block;padding:14px 18px 0;flex:none}
+.mc.ipd .tr-top{padding:10px 18px 0}
+.mc.ipd .tr-scroll{padding:12px 18px 18px}
+.ipd-ph1{display:flex;align-items:center;gap:8px;min-height:36px}
+.ipd-model{display:inline-flex;align-items:center;gap:6px;font-size:14.5px;color:var(--tx2);white-space:nowrap}
+.ipd-model i{width:8px;height:8px;border-radius:50%;background:var(--work)}
+.ipd-x{all:unset;box-sizing:border-box;width:36px;height:36px;border-radius:18px;background:var(--card);display:flex;align-items:center;justify-content:center;color:var(--tx2);cursor:pointer;flex:none}
+.mc.ipd .pn-ib{all:unset;box-sizing:border-box;width:36px;height:36px;border-radius:18px;display:flex;align-items:center;justify-content:center;color:var(--tx2);flex:none;cursor:pointer}
+.mc.ipd .pn-ib .ic{width:20px;height:20px}
+.ipd-ph2{display:flex;flex-direction:column;gap:2px;margin:4px 0 12px;min-width:0}
+.ipd-pn{font-size:24px;font-weight:700;letter-spacing:-.01em;overflow-wrap:anywhere}
+.ipd-pt{font-size:15.5px;color:var(--tx2);overflow-wrap:anywhere}
+.ipd-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:8px 4px;padding-bottom:12px;box-shadow:0 1px 0 var(--sep)}
+.ipd-tabs[hidden]{display:none}
+.ipd-tab{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:9px;font-size:15px;color:var(--tx2);cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.ipd-tab .ic,.ipd-tab svg{width:16px;height:16px}
+.ipd-tab.on{background:var(--card);color:var(--tx);font-weight:600}
+.ipd-ctx{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--tx3);white-space:nowrap;min-width:0}
+.ipd-ctx .m{width:56px;height:4px;border-radius:2px;background:var(--card2);overflow:hidden;flex:none}
+.ipd-ctx .m i{display:block;height:100%;background:var(--tx2)}
+/* The menus (the sidebar's More, New work's), the pages' lists and Settings, as the phone draws them. */
+.mc.ipd .pmenu{display:block}
+.mc.ipd .pn-scrim{position:fixed;inset:0;z-index:30}
+.mc.ipd .pn-menu{position:fixed;left:10px;bottom:calc(64px + env(safe-area-inset-bottom,0px));width:260px;background:var(--sheet);border-radius:12px;z-index:31;padding:8px 0;box-shadow:0 0 0 1px var(--sheet-ring),0 12px 32px rgba(0,0,0,.35)}
+.mc.ipd .pn-menu.ps-newmenu{left:auto;bottom:auto;right:16px;top:calc(var(--ipd-top) + 6px);width:290px}
+.mc.ipd .pn-mi{all:unset;box-sizing:border-box;width:100%;min-height:48px;display:flex;align-items:center;gap:14px;padding:0 16px;font-size:15px;color:var(--tx);cursor:pointer}
+.mc.ipd .pn-mi:active{background:var(--sel)}
+.mc.ipd .pn-mi .ic{color:var(--tx2)}
+.mc.ipd .pn-mi .sp{flex:1}
+.mc.ipd .pn-mh{padding:4px 16px 8px;font-size:12.5px;color:var(--tx2);font-weight:600}
+.mc.ipd .pn-seg3{display:flex;gap:4px;margin:2px 12px 6px;background:var(--card);border-radius:20px;padding:3px}
+.mc.ipd .pn-seg{all:unset;box-sizing:border-box;flex:1;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;gap:5px;font-size:13px;font-weight:600;color:var(--tx2);cursor:pointer}
+.mc.ipd .pn-seg .ic{width:17px;height:17px}
+.mc.ipd .pn-seg.on{background:var(--btn);color:var(--tx);box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.mc.ipd .pn-div{height:1px;background:var(--sep);margin:6px 0}
+.mc.ipd .pn-scr{display:flex;flex-direction:column;min-width:0;max-width:760px;padding:0 0 24px}
+.mc.ipd .pn-h{font-size:12.5px;font-weight:650;color:var(--tx2);padding:18px 12px 8px;letter-spacing:.01em}
+.mc.ipd .pn-card{background:var(--sheet);border-radius:16px;box-shadow:0 0 0 1px var(--sheet-ring);overflow:hidden}
+.mc.ipd .pn-li{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:16px;min-height:64px;padding:8px 16px;border-top:1px solid var(--sep);color:var(--tx);cursor:pointer;text-align:left}
+.mc.ipd .pn-li:first-child{border-top:0}
+.mc.ipd .pn-li:active{background:var(--sel)}
+.mc.ipd .pn-lic{width:40px;height:40px;border-radius:12px;background:var(--card2);display:flex;align-items:center;justify-content:center;color:var(--tx);flex:none}
+.mc.ipd .pn-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.mc.ipd .pn-t1{font-size:16px;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc.ipd .pn-t2{font-size:13px;color:var(--tx2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc.ipd .pn-tm{font-size:12.5px;color:var(--tx2);flex:none;text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:5px}
+.mc.ipd .pn-chev{color:var(--tx3)}
+.mc.ipd .pn-empty{padding:16px;color:var(--tx2);font-size:13.5px;line-height:1.45}
+.mc.ipd .pn-badge{min-width:18px;height:18px;border-radius:9px;padding:0 5px;box-sizing:border-box;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;line-height:1;background:var(--card2);color:var(--tx2)}
+.mc.ipd .hs-pop{position:fixed !important;left:50% !important;top:calc(var(--ipd-top) + 16px) !important;transform:translateX(-50%);max-height:calc(100dvh - var(--ipd-top) - 40px);overflow:auto;z-index:35}
+.mc.ipd .hs-pop .hs-caret{display:none}

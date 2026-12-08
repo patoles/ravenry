@@ -23,3 +23,7 @@ html.rv-demo-on .bsheet { max-height: calc(100dvh - 58px - var(--rv-demo-h, 50px
    screen. And no connection chip: there is no connection, the bar says why. */
 html.rv-demo-on .mc [data-act="open"], html.rv-demo-on .mc .cx-chip { display: none !important; }
 html.rv-demo-on #pbar .pn-ttl { flex: 1 1 auto; }
+/* The iPad sideways (hub/public pad-view.js): its top bar and sidebar under the bar. */
+html.rv-demo-on .mc.ipd { --ipd-top0: var(--rv-demo-h, 50px); }
+html.rv-demo-on .mc.ipd .pn-menu { top: auto; }
+html.rv-demo-on .mc.ipd .pn-menu.ps-newmenu { top: calc(var(--ipd-top) + 6px); }

@@ -397,7 +397,8 @@ export function deskHtml(m, o) {
   const up = o.updates && (counted || /data-nt-new/.test(o.updates)) ? o.updates : '';
   const sum = up ? chips.replace(/<\/div>$/, `${up}</div>`) : chips;
   const head = (id, words, n, cls) => `<h2 class="dk-h" id="dk-${id}">${esc(words)}<span class="n ${cls}">· ${n}</span></h2>`;
-  const left = [head('calls', t('desk.yourCalls'), c.calls, 'you')];
+  // The iPad sideways (o.pad, pad-view.js): the counts are the top bar's chips; Updates beside Your calls.
+  const left = [o.pad ? `<div class="dk-hrow">${head('calls', t('desk.yourCalls'), c.calls, 'you')}${up}</div>` : head('calls', t('desk.yourCalls'), c.calls, 'you')];
   if (m.restart) left.push(restartLineHtml(m.restart, o));
   for (const s of m.sent) left.push(sentLine(s, o));
   for (const x of m.fresh || m.calls) left.push(callCard(x, o));
@@ -431,7 +432,7 @@ export function deskHtml(m, o) {
     right.push(`<h3 class="dk-sub" id="dk-waits">${esc(t('desk.waitingOnOthers'))}<span>· ${c.waits}</span></h3>`);
     right.push(`<div class="dk-list">${m.waits.map((w) => waitLine(w, o)).join('')}</div>`);
   }
-  return `${sum}${o.strip || ''}${o.usageRow || ''}${o.talkRow || ''}<div class="dk-cols"><div class="dk-col" data-dk-col="calls">${left.join('')}</div><div class="dk-col" data-dk-col="rest">${right.join('')}</div></div>`;
+  return `${o.pad ? '' : sum}${o.strip || ''}${o.usageRow || ''}${o.talkRow || ''}<div class="dk-cols"><div class="dk-col" data-dk-col="calls">${left.join('')}</div><div class="dk-col" data-dk-col="rest">${right.join('')}</div></div>`;
 }
 
 // ------------------------------------------------------------ plan usage (the plan usage picture A)
@@ -1834,29 +1835,34 @@ export function projectPageHtml(m, p, o) {
   const c = p.counts || {};
   const pills = [calls.length ? `<span class="pp-pill you">${esc(t('pp.needsYou', { n: calls.length }))}</span>` : '', c.moving ? `<span class="pp-pill work">${esc(t('pp.moving', { n: c.moving }))}</span>` : '', c.done ? `<span class="pp-pill">${esc(t('pp.done', { n: c.done }))}</span>` : ''].join('');
   const head = (title, n, cls) => `<h2 class="pp-h">${esc(title)}${n != null ? ` <span class="${cls}">· ${n}</span>` : ''}</h2>`;
-  const out = [`<div class="pp" data-pp="${esc(p.id)}">`, pills ? `<div class="pp-pills">${pills}</div>` : '', o.tools || ''];
-  if (calls.length) out.push(head(t('pp.waitingOnYou'), calls.length, 'you'), `<div class="pp-calls">${calls.map((x) => ppWaiting(x, o)).join('')}</div>`);
-  if ((p.ready || []).length) out.push(head(t('desk.readyToAccept'), p.ready.length, 'ok'), (p.ready || []).map((w) => `<a class="pp-done-r ready" href="#/desk/proof/${esc(encodeURIComponent(w.id))}/0"><span class="tt">${esc(w.title)}</span><span class="ok">${esc(t('pp.nOfNProven', { n: w.proven, of: w.total }))}</span></a>`).join(''));
-  if ((p.moving || []).length) out.push(head(t('pp.movingHead'), p.moving.length, 'work'), p.moving.map((x) => ppMoving(x, o)).join(''));
-  if ((p.sessions || []).length) out.push(head(t('pp.sessions'), p.sessions.length, 't3'), `<div class="pp-trace"><div class="pp-trace-h">${TERM}<b>${esc(t('pp.sessionsAsTrace'))}</b><span class="t3">· ${p.sessions.length}</span></div>${p.sessions.map((x) => ppSession(x, o)).join('')}</div>`);
+  // The iPad sideways (o.head, o.cols: the navigation picture A-project-mac.png): its folder and name over the pills,
+  // and the objectives and the brief in a column beside the rest. Else one column, in the phone's order.
+  const out = [`<div class="pp${o.cols ? ' pp-wide' : ''}" data-pp="${esc(p.id)}">`, o.head ? `<div class="pp-head">${o.head}${pills ? `<div class="pp-pills">${pills}</div>` : ''}</div>` : pills ? `<div class="pp-pills">${pills}</div>` : '', o.tools || ''];
+  const main = [], side = [], done = [], tail = [];
+  if (calls.length) main.push(head(t('pp.waitingOnYou'), calls.length, 'you'), `<div class="pp-calls">${calls.map((x) => ppWaiting(x, o)).join('')}</div>`);
+  if ((p.ready || []).length) main.push(head(t('desk.readyToAccept'), p.ready.length, 'ok'), (p.ready || []).map((w) => `<a class="pp-done-r ready" href="#/desk/proof/${esc(encodeURIComponent(w.id))}/0"><span class="tt">${esc(w.title)}</span><span class="ok">${esc(t('pp.nOfNProven', { n: w.proven, of: w.total }))}</span></a>`).join(''));
+  if ((p.moving || []).length) main.push(head(t('pp.movingHead'), p.moving.length, 'work'), p.moving.map((x) => ppMoving(x, o)).join(''));
+  if ((p.sessions || []).length) main.push(head(t('pp.sessions'), p.sessions.length, 't3'), `<div class="pp-trace"><div class="pp-trace-h">${TERM}<b>${esc(t('pp.sessionsAsTrace'))}</b><span class="t3">· ${p.sessions.length}</span></div>${p.sessions.map((x) => ppSession(x, o)).join('')}</div>`);
   // The pictures its sessions showed (the old view's pictures card, PANEL-007): a tap opens the gallery.
-  if (o.pics) out.push(head(t('pp.pictures')), o.pics);
-  if ((p.objectives || []).length) out.push(head(t('pp.objectives')), `<p class="pp-sub">${esc(t('pp.objectivesSubPhone'))}</p><div class="pp-card pp-objs">${p.objectives.map((x) => `<div class="pp-obj"><b class="f">${esc(x.source || '')}</b>${x.title ? `<span class="tl">${esc(x.title)}</span>` : ''}<span class="pp-meter"><span style="width:${x.total ? Math.round(100 * x.done / x.total) : 0}%"></span></span><span class="n"><span><b>${x.done}</b> ${esc(t('pp.ofTotal', { n: x.total }))}</span>${x.ago ? `<span class="ag">${esc(x.ago === 'now' ? t('desk.justNow') : x.ago)}</span>` : ''}</span></div>`).join('')}</div>`);
+  if (o.pics) main.push(head(t('pp.pictures')), o.pics);
+  if ((p.objectives || []).length) side.push(head(t('pp.objectives')), `<p class="pp-sub">${esc(t('pp.objectivesSubPhone'))}</p><div class="pp-card pp-objs">${p.objectives.map((x) => `<div class="pp-obj"><b class="f">${esc(x.source || '')}</b>${x.title ? `<span class="tl">${esc(x.title)}</span>` : ''}<span class="pp-meter"><span style="width:${x.total ? Math.round(100 * x.done / x.total) : 0}%"></span></span><span class="n"><span><b>${x.done}</b> ${esc(t('pp.ofTotal', { n: x.total }))}</span>${x.ago ? `<span class="ag">${esc(x.ago === 'now' ? t('desk.justNow') : x.ago)}</span>` : ''}</span></div>`).join('')}</div>`);
   // The brief: its first lines; opened, the whole of it in the card (app.js deskBrief), Show less folds it again.
   const b = o.brief;
   const whole = b ? (b.text != null ? `<div class="pp-brief-md">${md(b.text)}</div>` : `<p class="t3">${esc(b.error ? t('pp.briefCant', { why: b.error }) : t('pp.briefReading'))}</p>`) : '';
   // No brief yet (the old view's Write the brief): drafted with the Talk lead, as on the Mac.
-  if (!p.brief && o.talk) out.push(head(t('pp.brief')), `<div class="pp-card pp-brief"><p>${esc(t('pp.noBrief'))}</p><button class="dk-lk" data-dk="pp-talk" data-dk-key="brief">${esc(t('pp.draftInTalk'))}</button></div>`);
-  if (p.brief) out.push(head(t('pp.brief')), `<div class="pp-card pp-brief${b ? ' open' : ''}">${b ? whole : `<p>${p.brief.lead ? `<b>${esc(p.brief.lead)}</b> ` : ''}${esc(p.brief.text || '')}</p>`}<button class="dk-lk" data-dk="pp-brief" data-dk-key="${esc(p.id)}" aria-expanded="${b ? 'true' : 'false'}">${esc(b ? t('pp.briefLess') : t('pp.openBrief'))}</button></div>`);
-  const done = (p.done || {}).rows || [];
-  if (done.length) {
-    const shown = o.doneAll ? done : done.slice(0, 3);
-    out.push(head(t('pp.doneHead'), done.length, 'ok'), `<div class="pp-card pp-done">${shown.map((x) => `<a class="pp-done-r" href="#/desk/proof/${esc(encodeURIComponent(x.id))}/0" data-pp-done="${esc(x.id)}"><span class="dt">${esc(dayWords(x.at))}</span><span class="tt">${esc(x.title)}</span><span class="ok">${esc(t('pp.nOfNProven', { n: x.proven, of: x.total }))}</span></a>`).join('')}${done.length > shown.length || o.doneAll ? `<button class="dk-lk pp-all" data-dk="pp-done-all">${esc(o.doneAll ? t('pp.doneFewer') : t('pp.doneAll', { n: done.length }))}</button>` : ''}</div>`);
+  if (!p.brief && o.talk) side.push(head(t('pp.brief')), `<div class="pp-card pp-brief"><p>${esc(t('pp.noBrief'))}</p><button class="dk-lk" data-dk="pp-talk" data-dk-key="brief">${esc(t('pp.draftInTalk'))}</button></div>`);
+  if (p.brief) side.push(head(t('pp.brief')), `<div class="pp-card pp-brief${b ? ' open' : ''}">${b ? whole : `<p>${p.brief.lead ? `<b>${esc(p.brief.lead)}</b> ` : ''}${esc(p.brief.text || '')}</p>`}<button class="dk-lk" data-dk="pp-brief" data-dk-key="${esc(p.id)}" aria-expanded="${b ? 'true' : 'false'}">${esc(b ? t('pp.briefLess') : t('pp.openBrief'))}</button></div>`);
+  const doneRows = (p.done || {}).rows || [];
+  if (doneRows.length) {
+    const shown = o.doneAll ? doneRows : doneRows.slice(0, 3);
+    done.push(head(t('pp.doneHead'), doneRows.length, 'ok'), `<div class="pp-card pp-done">${shown.map((x) => `<a class="pp-done-r" href="#/desk/proof/${esc(encodeURIComponent(x.id))}/0" data-pp-done="${esc(x.id)}"><span class="dt">${esc(dayWords(x.at))}</span><span class="tt">${esc(x.title)}</span><span class="ok">${esc(t('pp.nOfNProven', { n: x.proven, of: x.total }))}</span></a>`).join('')}${doneRows.length > shown.length || o.doneAll ? `<button class="dk-lk pp-all" data-dk="pp-done-all">${esc(o.doneAll ? t('pp.doneFewer') : t('pp.doneAll', { n: doneRows.length }))}</button>` : ''}</div>`);
   }
-  if (!calls.length && !(p.moving || []).length && !(p.sessions || []).length) out.push(`<p class="pp-empty">${esc(t('pp.nothingMoves'))}</p>`);
+  if (!calls.length && !(p.moving || []).length && !(p.sessions || []).length) tail.push(`<p class="pp-empty">${esc(t('pp.nothingMoves'))}</p>`);
   // An idle page (nothing waits, nothing moves): Talk about it, where the project goes next (the old view's Revive
   // from the brief and Continue, translated as on the Mac).
-  if (o.talk && !calls.length && !(p.moving || []).length) out.push(`<button class="dk-lk pp-talk" data-dk="pp-talk" data-dk-key="about">${esc(t('pp.talkAbout'))}</button>`);
+  if (o.talk && !calls.length && !(p.moving || []).length) tail.push(`<button class="dk-lk pp-talk" data-dk="pp-talk" data-dk-key="about">${esc(t('pp.talkAbout'))}</button>`);
+  if (o.cols) out.push(`<div class="pp-cols"><div class="pp-main">${[...main, ...done, ...tail].join('')}</div>${side.length ? `<div class="pp-side">${side.join('')}</div>` : ''}</div>`);
+  else out.push(...main, ...side, ...done, ...tail);
   out.push('</div>', o.sheet || '');
   return out.join('');
 }

@@ -1240,33 +1240,37 @@ final class FlowTests: XCTestCase {
         return o
     }
 
-    /// The width the board should have in this room (Board.swift BoardController.width).
-    func want(_ room: Double, page: Bool = false) -> Double { page ? min(room, 640) : room >= 1000 ? room : min(room, 700) }
+    /// The width the board should have in this room (Board.swift BoardController.width): sideways the whole width,
+    /// upright and in Split View the phone's column.
+    func want(_ room: Double, tall: Double, page: Bool = false) -> Double { page ? min(room, 640) : room > tall && room >= 1000 ? room : min(room, 700) }
 
     /// Where the board is and how it lays out: the web view's frame on the screen, and what the page draws.
     func layout(_ a: XCUIApplication) -> (x: Double, w: Double, room: Double, page: [String: Any]) {
         let f = a.webViews.firstMatch.frame
         let o = jsObject("""
         const vis = (s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden'; };
-        return { w: innerWidth, list: vis('#list'), bnav: vis('#bnav'), path: location.pathname, hash: location.hash, same: window.__rvIpad || null };
+        return { w: innerWidth, list: vis('#ipd-side'), bnav: vis('#bnav'), path: location.pathname, hash: location.hash, same: window.__rvIpad || null };
         """)
         return (Double(f.minX), Double(f.width), Double(a.windows.firstMatch.frame.width), o)
     }
 
-    /// The board in the room it has: the wide layout (the projects' list beside the open project) from 1000 pt, else
-    /// the phone board in its column (its bottom bar, no list), centred; `room` names a simulated Split View's.
+    /// The window's height, for the board's width (sideways or upright).
+    func tallOf(_ a: XCUIApplication) -> Double { Double(a.windows.firstMatch.frame.height) }
+
+    /// The board in the room it has: sideways the Mac's Desk carried over (its sidebar), else the phone board in its
+    /// column (its bottom bar, no sidebar), centred; `room` names a simulated Split View's.
     @discardableResult
     func layoutIs(_ a: XCUIApplication, _ label: String, room: Double? = nil) -> Bool {
         var L = layout(a)
         let r = room ?? L.room
-        let w = want(r)
+        let w = want(r, tall: tallOf(a))
         _ = until(10) { L = self.layout(a); return abs(L.w - w) < 1 && abs((L.page["w"] as? Double ?? 0) - w) < 1 }
         let wide = w >= 1000
         let x = room != nil ? 0 : ((r - w) / 2).rounded()
         let ok = abs(L.w - w) < 1 && abs(L.x - x) < 1 && abs((L.page["w"] as? Double ?? 0) - w) < 1
             && (L.page["list"] as? Bool) == wide && (L.page["bnav"] as? Bool) == !wide
         mark("layout \(label): room \(r), web view x \(L.x) w \(L.w), page \(L.page); wanted w \(w) x \(x) \(wide ? "wide" : "column"): \(ok)")
-        XCTAssertTrue(ok, "\(label): \(wide ? "the board's wide layout" : "the phone board's column") at \(w) of \(r) pt (got x \(L.x) w \(L.w), \(L.page))")
+        XCTAssertTrue(ok, "\(label): \(wide ? "the Mac's Desk carried over" : "the phone board's column") at \(w) of \(r) pt (got x \(L.x) w \(L.w), \(L.page))")
         return ok
     }
 
@@ -1318,7 +1322,7 @@ final class FlowTests: XCTestCase {
         XCTAssertNotNil(one)
         XCTAssertTrue(onBoard("weather-widget", "ipad one: it ran"), "a card arriving live shows upright")
         noMacOnly("upright")
-        if upright < 1000 {
+        if want(upright, tall: tallOf(a)) < 1000 {
             // The phone board's menu: This iPad (the app's own settings), and the connection chip in its bar.
             let menu = jsObject("const b = document.querySelector('#pb-more'); if (b) b.click(); return { more: !!b };")
             let words = until(5) { self.js("const m = document.querySelector('#pmenu'); return !!m && m.innerText.includes('This iPad');") == "true" }
@@ -1340,15 +1344,15 @@ final class FlowTests: XCTestCase {
         mark("sideways: same page, weather-widget open, its card shown: \(kept) (\(L.page))")
         XCTAssertTrue(kept, "the rotation kept the page, the open project and its card")
         noMacOnly("sideways")
-        if side >= 1000 {
-            let chip = jsObject("const c = document.querySelector('.mc-top .cx-chip'); return { shown: !!c && c.getClientRects().length > 0, says: c ? c.innerText.trim() : null };")
+        if want(side, tall: tallOf(a)) >= 1000 {
+            let chip = jsObject("const c = document.querySelector('#ipd-head .cx-chip'); return { shown: !!c && c.getClientRects().length > 0, says: c ? c.innerText.trim() : null };")
             mark("the wide layout's connection chip: \(chip)")
             XCTAssertEqual(chip["shown"] as? Bool, true, "the connection chip beside the name in the wide layout")
-            let mine = jsObject("const b = document.querySelector('.mc-tools [data-act=\"pn-app\"]'); return { shown: !!b && b.getClientRects().length > 0, label: b ? b.getAttribute('aria-label') : null };")
+            let mine = jsObject("const b = document.querySelector('#ipd-side [data-act=\"pn-app\"]'); return { shown: !!b && b.getClientRects().length > 0, label: b ? b.getAttribute('aria-label') : null };")
             mark("the wide layout's This iPad: \(mine)")
             XCTAssertEqual(mine["label"] as? String, "This iPad", "This iPad among the wide layout's tools")
             // New project: the same form as the phone's +.
-            let form = until(5) { self.js("const b = document.querySelector('#new-project'); if (b && !document.querySelector('#modal-form')) b.click(); return !!document.querySelector('#modal-form [name=name]');") == "true" }
+            let form = until(5) { self.js("const b = document.querySelector('#ipd-side [data-ipd=\"new-project\"]'); if (b && !document.querySelector('#modal-form')) b.click(); return !!document.querySelector('#modal-form [name=name]');") == "true" }
             _ = js("if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); const x = document.querySelector('#modal-close'); if (x) x.click(); return true;")
             let closed = until(5) { self.js("return !document.querySelector('#modal-form');") == "true" }
             mark("New project in the wide layout: the form \(form), closed \(closed)")
@@ -1395,18 +1399,18 @@ final class FlowTests: XCTestCase {
         layoutIs(a, "the whole window again")
 
         // This iPad (the app's own settings) from the wide layout: its page in a centred column of 640.
-        if side >= 1000 {
-            _ = js("const b = document.querySelector('.mc-tools [data-act=\"pn-app\"]'); if (b) b.click(); return !!b;")
+        if want(side, tall: tallOf(a)) >= 1000 {
+            _ = js("const b = document.querySelector('#ipd-side [data-act=\"pn-app\"]'); if (b) b.click(); return !!b;")
             let settings = until(10) { self.js("return location.pathname.startsWith('/phone/') && document.body.innerText.includes('Paired as');") == "true" }
             Thread.sleep(forTimeInterval: 1)
             let f = a.webViews.firstMatch.frame
             let words = js("return document.body.innerText.includes('sign this iPad out');") == "true"
             mark("This iPad's settings: \(settings), web view x \(f.minX) w \(f.width), iPad words \(words)")
-            XCTAssertTrue(settings && abs(Double(f.width) - want(side, page: true)) < 1 && abs(Double(f.minX) - ((side - want(side, page: true)) / 2).rounded()) < 1, "the app's settings in a centred column of 640")
+            XCTAssertTrue(settings && abs(Double(f.width) - want(side, tall: tallOf(a), page: true)) < 1 && abs(Double(f.minX) - ((side - want(side, tall: tallOf(a), page: true)) / 2).rounded()) < 1, "the app's settings in a centred column of 640")
             XCTAssertTrue(words, "the settings say iPad")
             shot("ipad-sideways-settings")
             _ = js("const b = document.querySelector('[aria-label=\"Back\"]'); if (b) b.click(); return !!b;")
-            XCTAssertTrue(until(10) { self.js("return location.pathname === '/' && !!document.querySelector('#list');") == "true" }, "back on the board")
+            XCTAssertTrue(until(10) { self.js("return location.pathname === '/' && !!document.querySelector('#ipd-side');") == "true" }, "back on the board")
         }
 
         // A pick opened from its card in the wide layout, a picture opened and zoomed by a pinch.
@@ -1418,7 +1422,7 @@ final class FlowTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         let pf = a.webViews.firstMatch.frame
         mark("the pick's screen sideways: \(opened), web view x \(pf.minX) w \(pf.width)")
-        XCTAssertTrue(opened && abs(Double(pf.width) - want(side, page: true)) < 1, "the pick's own screen in its column")
+        XCTAssertTrue(opened && abs(Double(pf.width) - want(side, tall: tallOf(a), page: true)) < 1, "the pick's own screen in its column")
         shot("ipad-sideways-pick")
         let viewer = until(8) { self.js("if (document.querySelector('.pzv')) return true; const im = [...document.querySelectorAll('img')].find((x) => x.offsetParent !== null && x.getBoundingClientRect().width > 100); if (im) im.click(); return false;") == "true" }
         Thread.sleep(forTimeInterval: 1)

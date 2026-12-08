@@ -15,9 +15,9 @@
    controls stay off it. Show on Mac brings a tab forward on the Mac's
    screen. (New project opens the same form as the phone's +.) */
 html[data-form="ipad"] .mc [data-act="open"] { display: none !important; }
-/* The board's wide layout (an iPad from 1000 pt): its foot clear of the home
-   indicator and its sides of the screen's corners, sideways too; the bar
-   that says why the Mac does not answer, centred. */
+/* The board wider than a phone (an iPad held sideways, the Mac's Desk carried
+   over): its foot clear of the home indicator and its sides of the screen's
+   corners; the bar that says why the Mac does not answer, centred. */
 @media (min-width: 701px) {
   .mc { padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); box-sizing: border-box; }
   .rv-reach { left: 50%; right: auto; width: min(480px, calc(100vw - 20px)); transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 56px); }
