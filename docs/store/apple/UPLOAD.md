@@ -123,8 +123,13 @@ Collected") and the privacy policy URL were set by hand. Through the API:
 ## Where it stands
 
 The app is on the App Store (https://apps.apple.com/app/id6836551166):
-0.1.69 was the first version, 0.1.71 (alerts through the relay) is live,
-0.1.76 went to App Review (2026-11-22), and 0.1.137 (build 1137) is in TestFlight's Internal group (2026-12-07), not yet sent to review. Each new version: the build
+0.1.69 was the first version, then 0.1.71 (alerts through the relay);
+0.1.76 (sent to App Review 2026-11-22) is the live version. 0.1.141
+(build 1141, in TestFlight's Internal group) was prepared as a draft on
+2026-12-08 through the API: its What's New, the description's Desk and
+chat lines, the twelve pictures below, the build attached, release
+manual. It is not submitted; Add for Review and Submit are the owner's.
+Each new version: the build
 uploaded (above) and tried from TestFlight with a Mac, a new App Store
 version of the same number with its What's New and the build attached,
 then Add for Review and Submit to App Review: the owner's own go.
