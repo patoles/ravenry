@@ -14,7 +14,9 @@
 //    the composer and Esc, the pinned card. On a phone (WebKit iPhone 13 at
 //    390, Chromium at 412) the session's Live screen on the Desk: it opens
 //    at now and follows, holds still scrolled up with Back to now, never
-//    leaves "null", nothing sideways. Read-only: it never presses Send, Add
+//    leaves "null", nothing sideways, each line whole. On an iPad sideways
+//    (WebKit 1376 x 1032 and 1194 x 834) the same in the panel on the right,
+//    its lines never drawn over each other. Read-only: it never presses Send, Add
 //    as note or anything else that writes.
 //
 // Usage: node tools/live-screen-test.mjs
@@ -936,6 +938,101 @@ async function npmMessageChecks(page, tag, w, phone) {
   await waitFor(page, () => /Step 130:/.test(document.querySelector('#lv-lines').textContent), null, 12000);
 }
 
+// The Desk's Live screen draws each line whole (0.1.138 on an iPad sideways: "Live stream shows several texts
+// superimposed"; the panel's fixed height shrank each wrapped line to one row, its other rows drawn over the lines
+// under it): one Live screen mounted, every line's box as tall as its text's rows, no line's box over the next one's,
+// and the screen's first line reachable by scrolling its box (or the page) to the top.
+const liveLinesWhole = (page) => page.evaluate(() => {
+  const all = document.querySelectorAll('#dk-ls-body');
+  const b = all[0];
+  if (!b || b.closest('[hidden]')) return { ok: false, why: 'no Live screen shown', mounted: all.length };
+  const ls = [...b.querySelectorAll('.tl')].filter((e) => !e.classList.contains('rule'));
+  const bad = [];
+  for (let i = 0; i < ls.length; i++) {
+    const r = ls[i].getBoundingClientRect();
+    const rg = document.createRange();
+    rg.selectNodeContents(ls[i]);
+    const rows = [...rg.getClientRects()].filter((x) => x.height > 0);
+    const textBottom = rows.length ? Math.max(...rows.map((x) => x.bottom)) : r.bottom;
+    if (textBottom > r.bottom + 1) bad.push(`line ${i} text ${Math.round(textBottom - r.top)} px in a ${Math.round(r.height)} px box: ${ls[i].textContent.slice(0, 30)}`);
+    const n = ls[i + 1];
+    if (n && n.getBoundingClientRect().top < r.bottom - 0.5) bad.push(`line ${i + 1} over line ${i}`);
+  }
+  // Scrolled to the top, the first line is in the box, under its top edge.
+  const box = b.scrollHeight > b.clientHeight + 1 && getComputedStyle(b).overflowY !== 'visible' ? b : null;
+  const was = box ? box.scrollTop : scrollY;
+  if (box) box.scrollTop = 0; else window.scrollTo(0, 0);
+  const top = ls[0] ? ls[0].getBoundingClientRect().top : 0;
+  const edge = box ? box.getBoundingClientRect().top : b.getBoundingClientRect().top;
+  const firstReachable = !ls[0] || top >= edge - 1;
+  if (box) box.scrollTop = was; else window.scrollTo(0, was);
+  return { ok: all.length === 1 && ls.length > 0 && !bad.length && firstReachable, mounted: all.length, lines: ls.length, firstReachable, bad: bad.slice(0, 4) };
+});
+
+// The iPad held sideways (docs/NAVIGATION.md, "The iPad"; the iPad app's form, as apps/phone/src/board.ts sets it):
+// the session's Live screen in the panel on the right, a box of fixed height that scrolls. Its lines whole when it
+// opens, at its newest line, after Chat and Trace and Live again, after a turn upright (the phone's column, 700 at
+// most) and back, with new lines, and opened again from the Desk.
+const PAD_FORM = `(() => {
+  window.ravenryApp = { form: 'ipad', platform: 'ios', conn: null, words: { thisDevice: 'This iPad' }, openCheckpoint() {}, openSettings() {}, openTailscale() {}, reconnect() {} };
+  const mark = () => { if (document.documentElement) document.documentElement.dataset.form = 'ipad'; else setTimeout(mark, 0); };
+  mark();
+})();`;
+async function padLiveChecks(browser, tag, w, h) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, hasTouch: true, colorScheme: 'dark' });
+  await ctx.addInitScript(PAD_FORM);
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  setSteps(130);
+  for (let i = 0; i < 40; i++) { const x = (await getJson(`/api/live?surface=${SID}`)).body; if (x.entries && /^Step 130:/.test(x.entries[x.entries.length - 1].l[0])) break; await sleep(250); }
+  const href = `#/desk/live/${encodeURIComponent(`live/${SID}`)}`;
+  await page.goto(`http://127.0.0.1:${PORT}/?theme=dark${href}`);
+  const inPanel = () => { const l = document.querySelector('#dk-ls'); return !!l && !l.hidden && document.querySelector('#mc').classList.contains('ipd') && l.getBoundingClientRect().left > innerWidth / 2 && /Step 130:/.test(document.querySelector('#dk-ls-body').textContent); };
+  check(`${tag}: the Live screen opens in the panel on the right`, await waitFor(page, inPanel, null, 15000));
+  await page.waitForTimeout(800);
+  const atFoot = () => page.evaluate(() => { const b = document.querySelector('#dk-ls-body'); return b.scrollHeight - b.scrollTop - b.clientHeight < 4; });
+  const tall = await page.evaluate(() => { const b = document.querySelector('#dk-ls-body'); return b.scrollHeight > b.clientHeight * 2; });
+  check(`${tag}: its screen is taller than the panel (the case that drew lines over each other)`, tall);
+  let x = await liveLinesWhole(page);
+  check(`${tag}: each line whole, none over another`, x.ok, JSON.stringify(x));
+  check(`${tag}: it opens at its newest line`, await atFoot());
+  await page.screenshot({ path: path.join(T, `pad-live-${w}x${h}.png`) });
+  // Chat, Trace, then Live again from the panel's tabs.
+  for (const t of ['chat', 'trace', 'live']) {
+    const tab = page.locator(`.ipd-tab[data-ipd-tab="${t}"]:visible`).first();
+    if (await tab.count()) { await tab.click(); await page.waitForTimeout(900); }
+  }
+  check(`${tag}: Live again after Chat and Trace`, await waitFor(page, () => { const l = document.querySelector('#dk-ls'); return !!l && !l.hidden && /Step 130:/.test(document.querySelector('#dk-ls-body').textContent); }, null, 8000));
+  await page.waitForTimeout(600);
+  x = await liveLinesWhole(page);
+  check(`${tag}: after the tabs, each line whole`, x.ok, JSON.stringify(x));
+  // Upright (the phone's column), then sideways again.
+  await page.setViewportSize({ width: Math.min(h, 700), height: w });
+  await page.waitForTimeout(1200);
+  x = await liveLinesWhole(page);
+  check(`${tag}: upright, each line whole`, x.ok, JSON.stringify(x));
+  await page.setViewportSize({ width: w, height: h });
+  await page.waitForTimeout(1200);
+  x = await liveLinesWhole(page);
+  check(`${tag}: sideways again, each line whole`, x.ok, JSON.stringify(x));
+  // New lines while open, then closed and opened again from the Desk.
+  setSteps(133);
+  check(`${tag}: new lines arrive`, await waitFor(page, () => /Step 133:/.test(document.querySelector('#dk-ls-body').textContent), null, 8000));
+  await page.waitForTimeout(400);
+  x = await liveLinesWhole(page);
+  check(`${tag}: with new lines, each line whole and at its foot`, x.ok && await atFoot(), JSON.stringify(x));
+  await page.evaluate(() => { location.hash = '#/desk'; });
+  await page.waitForTimeout(800);
+  await page.evaluate((hh) => { location.hash = hh; }, href);
+  check(`${tag}: opened again`, await waitFor(page, () => { const l = document.querySelector('#dk-ls'); return !!l && !l.hidden && /Step 133:/.test(document.querySelector('#dk-ls-body').textContent); }, null, 8000));
+  await page.waitForTimeout(600);
+  x = await liveLinesWhole(page);
+  check(`${tag}: opened again, each line whole`, x.ok, JSON.stringify(x));
+  check(`${tag}: no page errors`, errs.length === 0, errs.join(' | '));
+  await ctx.close();
+}
+
 // A run of 16 of the same background notice on the page: one row, the text
 // cut with an ellipsis where it does not fit, the count always in view.
 // A phone (docs/PHONE.md, "Live screen on the phone"; docs/NAVIGATION.md, Ways into a project on the phone): the
@@ -951,6 +1048,8 @@ async function phoneLiveChecks(page, tag) {
   await page.waitForTimeout(800);
   const atFoot = () => page.evaluate(() => document.documentElement.scrollHeight - scrollY - innerHeight < 4);
   check(`${tag}: it opens at its newest line`, await atFoot());
+  const whole = await liveLinesWhole(page);
+  check(`${tag}: each line whole, none over another`, whole.ok, JSON.stringify(whole));
   setSteps(133);
   check(`${tag}: new lines arrive`, await waitFor(page, () => /Step 133:/.test(document.querySelector('#dk-ls-body').textContent), null, 8000));
   check(`${tag}: still at its foot`, await atFoot());
@@ -1210,6 +1309,13 @@ try {
     await npmMessageChecks(page, tag, phone ? 390 : 1440, phone);
     await menuChecks(page, tag, phone);
     check(`${tag}: no page errors`, errs.length === 0, errs.join(' | '));
+    await browser.close();
+  }
+  {
+    // The iPad sideways, 13-inch and 11-inch (WebKit, as the iPad app draws the board).
+    const browser = await webkit.launch({ headless: true });
+    await padLiveChecks(browser, 'webkit iPad 1376x1032', 1376, 1032);
+    await padLiveChecks(browser, 'webkit iPad 1194x834', 1194, 834);
     await browser.close();
   }
   {

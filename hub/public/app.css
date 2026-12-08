@@ -1900,8 +1900,13 @@ body.iph-on{overflow:hidden}
 .dk-ls .d.work{background:var(--work)}
 .dk-ls .d.you{background:var(--you)}
 /* Its newest line --dk-end over the foot, less the 2 px of leading under its letters; a screen shorter than the
-   phone keeps its lines at the foot. */
-.ls-term{flex:1 0 auto;display:flex;flex-direction:column;justify-content:flex-end;background:#0B0B0C;color:#E8E8EC;padding:12px 12px calc(var(--dk-end) - 2px);font:12.5px/1.55 ui-monospace,'SF Mono',Menlo,monospace;box-sizing:border-box;min-width:0}
+   phone keeps its lines at the foot (its first line's auto margin, not justify-content:flex-end, so a screen
+   taller than the iPad's panel still scrolls to its first line). Each line keeps its whole height: in the iPad's
+   panel the screen is a box of fixed height, and a line allowed to shrink there kept one row of a wrapped line,
+   its other rows drawn over the lines under it (0.1.138, "Live stream shows several texts superimposed"). */
+.ls-term>*{flex-shrink:0}
+.ls-term>:first-child{margin-top:auto}
+.ls-term{flex:1 0 auto;display:flex;flex-direction:column;justify-content:flex-start;background:#0B0B0C;color:#E8E8EC;padding:12px 12px calc(var(--dk-end) - 2px);font:12.5px/1.55 ui-monospace,'SF Mono',Menlo,monospace;box-sizing:border-box;min-width:0}
 .ls-term .tl{white-space:pre-wrap;overflow-wrap:anywhere;padding-left:2ch;text-indent:-2ch;min-height:1.55em}
 .ls-term .tl.dim{color:#9A9AA2}
 .ls-term .tl.tool{font-weight:700}
