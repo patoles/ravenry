@@ -208,12 +208,13 @@ that round. The rule goes by how the iPad is held, not by its size:
   Talk, Ideas, More), in a centred column of 700 pt at most.
 
 The app gives the board the whole width only sideways (apps/ios
-`BoardController.width`: a room wider than tall, from 1000 pt); else the
-column. The board draws the Mac's Desk carried over when it is told it is
-on an iPad (`html[data-form=ipad]`, the app's layer) and has more than the
-phone's 700 px (`padA` in hub/public/app.js; hub/public/pad-view.js draws
-the sidebar, the top bar and the panel's head; the rest is the phone's own
-desk-view.js). A rotation or a Split View switches live, the same page:
+`BoardController.width`: a room wider than tall, from 1000 pt), and only to
+a board whose page says it draws the Mac's Desk carried over (An older Mac,
+below); else the column. The board draws the Mac's Desk carried over when
+it is told it is on an iPad (`html[data-form=ipad]`, the app's layer) and
+has more than the phone's 700 px (`padA` in hub/public/app.js;
+hub/public/pad-view.js draws the sidebar, the top bar and the panel's head;
+the rest is the phone's own desk-view.js). A rotation or a Split View switches live, the same page:
 what was open stays open (a session's chat as the panel or as the phone's
 page over the Desk, a project's page, Talk, a page), the Desk where it was
 scrolled. The app tells the board its form a moment after the board's first
@@ -224,6 +225,37 @@ Projects, More and Search to the Desk.
 A browser on a computer keeps its own wide board (and Open on: Projects its
 old view); the Android app on a tablet keeps the phone board at the
 tablet's width.
+
+**An older Mac** (2026-12-08, an iPad on 0.1.138 paired with a Mac on
+0.1.136: "iPad TestFlight uses same design for both orientation (phone) and
+no way to leave chat on landscape"). The board is the Mac's: an iPad app
+newer than its Mac gets the Mac's older board, which has no Mac's Desk
+carried over. Given the whole width sideways, such a board drew its old wide
+board, and there a session's chat opens at its foot under a head (Back to
+the Desk) and a top bar (the Desk tab) that are not sticky: a long chat
+scrolls both off the screen and leaves only the box. So the app gives the
+board the whole width sideways only when the board says, before it draws,
+that it draws the Mac's Desk carried over:
+
+- The board's page says it: hub/public/index.html has `<meta
+  name="ravenry-board" content="ipad-desk">` (words added to that list as
+  boards learn more, never taken out). The 0.1.138 board, which came before
+  the meta, is known by its sidebar (`id="ipd-side"`).
+- The app reads it in the page as it serves it (apps/ios `SchemeHandler`
+  `drawsPadDesk`, at every load: a Mac updated with the page open loads the
+  page again) and lays the board out by it (`BoardController.width`'s
+  `desk`).
+- A board that does not say it (0.1.137 and before) stays in the phone's
+  column of 700 pt sideways too, where Back stays in the phone's bar and the
+  bottom bar's Desk is on the screen; upright, Split View and Slide Over are
+  the column already. It gets the new layout once the Mac is updated.
+
+Covered by ipad-nav-check (the 0.1.136 and 0.1.137 boards from git, in the
+column sideways on both sizes and upright, a long chat left by Back; this
+board's long chat left by the panel's X sideways and by Back upright),
+`LayoutTests` (the rule, and what each board's page says) and ios-e2e
+`--pad-boards` test9m (the app on an iPad simulator with each board swapped
+in, both ways held, and a chat turned sideways).
 
 Where each part of the wide board the iPad drew up to now went:
 

@@ -26,6 +26,13 @@
 //   sideways it moves to the Desk carried over, the old wide board gone.
 // - At no size the old wide board: no Projects tab, no old project list or
 //   project view, no live screen keys. No page errors.
+// - A chat opened sideways closes by the panel's X, upright by Back.
+// - An older Mac's board (the 0.1.136 and 0.1.137 boards, from git, served
+//   in place of this tree's: an iPad app newer than its Mac, 2026-12-08): its
+//   page does not say ipad-desk, so the app keeps it in the phone's column
+//   sideways too (Board.swift SchemeHandler.drawsPadDesk); there, sideways on
+//   both sizes and upright, its phone board, a chat opened from its card and
+//   left by Back.
 //
 //   RAVENRYD=<ravenryd> node tools/ipad-nav-check.mjs [OUT]
 import { guardSpawns } from '../../../tools/test-env.mjs';
@@ -33,6 +40,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { lanAddress, phoneProxy, freePort } from '../../../hub/tools/as-phone.mjs';
 import { startWorkerBoard, until } from '../../../hub/tools/worker-fixture.mjs';
@@ -53,9 +61,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0, passed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'pass' : 'FAIL'} ${name}${!ok && detail ? `: ${String(detail).slice(0, 900)}` : ''}`); if (ok) passed++; else failed++; };
 
-// The room the iPad app gives the board (Board.swift BoardController.width): sideways the whole width, else the
-// phone's column of 700 at most. The rest of the room is the app's own window colour, not the page's.
-const board = (w, h) => ({ width: w > h && w >= 1000 ? w : Math.min(w, 700), height: h });
+// The room the iPad app gives the board (Board.swift BoardController.width): sideways the whole width when the
+// board's page says it draws the Mac's Desk carried over (`desk`), else the phone's column of 700 at most. The rest of
+// the room is the app's own window colour, not the page's.
+const board = (w, h, desk = true) => ({ width: desk && w > h && w >= 1000 ? w : Math.min(w, 700), height: h });
+// What the app reads in the board's page before it lays it out (Board.swift SchemeHandler.drawsPadDesk): the page's
+// <meta name="ravenry-board"> says ipad-desk, or it has the sidebar's #ipd-side (the 0.1.138 board, before the meta).
+const padDesk = (html) => /<meta\s+name="ravenry-board"\s+content="[^"]*\bipad-desk\b[^"]*"/.test(html) || /\bid="ipd-side"/.test(html);
+// The boards of older Macs: each one's files at the top of hub/public, from git.
+const OLD_BOARDS = [['0.1.136', '9fbaf187'], ['0.1.137', 'bf084716']];
+const boardFiles = (commit) => {
+  const d = path.join(T, `board-${commit}`);
+  fs.mkdirSync(d, { recursive: true });
+  for (const n of execFileSync('git', ['-C', REPO, 'ls-tree', '--name-only', commit, 'hub/public/'], { encoding: 'utf8' }).split('\n').filter(Boolean)) {
+    if (execFileSync('git', ['-C', REPO, 'cat-file', '-t', `${commit}:${n}`], { encoding: 'utf8' }).trim() === 'blob') fs.writeFileSync(path.join(d, path.basename(n)), execFileSync('git', ['-C', REPO, 'show', `${commit}:${n}`], { maxBuffer: 1 << 26 }));
+  }
+  return d;
+};
 // What the iPad app's layer sets before the board draws (apps/phone/src/board.ts start()).
 const APP_LAYER = `(() => {
   window.ravenryApp = { form: 'ipad', platform: 'ios', conn: null, words: { thisDevice: 'This iPad' }, openCheckpoint() {}, openSettings() { window.__rvSettings = (window.__rvSettings || 0) + 1; }, openTailscale() {}, reconnect() {} };
@@ -77,16 +99,60 @@ try {
   fs.mkdirSync(path.join(T, 'browser-home'), { recursive: true });
   browser = await pw.webkit.launch({ headless: true, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: path.join(T, 'browser-home'), TMPDIR: os.tmpdir(), LANG: 'en_US.UTF-8' } });
   const errors = [];
-  const open = async (w, h, { layer = true } = {}) => {
-    const c = await browser.newContext({ proxy: phoneProxy(standin), viewport: board(w, h), deviceScaleFactor: 2, hasTouch: true, colorScheme: 'dark' });
+  // `files`: an older Mac's board, its files served in place of this tree's once signed in.
+  const open = async (w, h, { layer = true, files = null, desk = true } = {}) => {
+    const c = await browser.newContext({ proxy: phoneProxy(standin), viewport: board(w, h, desk), deviceScaleFactor: 2, hasTouch: true, colorScheme: 'dark' });
     if (layer) await c.addInitScript(APP_LAYER);
     const p = await c.newPage();
-    p.on('pageerror', (e) => errors.push(`${w}x${h}: ${e.message}`));
+    p.on('pageerror', (e) => errors.push(`${w}x${h}${files ? ` ${path.basename(files)}` : ''}: ${e.message}`));
     // Signed in once with the key, then the board as the app opens it.
     await p.goto(`${PH}/?k=${encodeURIComponent(KEY)}#/desk`);
+    if (files) {
+      await c.route('**/*', (r) => {
+        const u = new URL(r.request().url());
+        const f = path.join(files, u.pathname === '/' ? 'index.html' : u.pathname.slice(1));
+        return !u.pathname.startsWith('/api/') && path.dirname(f) === files && fs.existsSync(f) ? r.fulfill({ path: f }) : r.continue();
+      });
+      await p.goto(`${PH}/#/desk`);
+    }
     return { c, p };
   };
-  const rotate = (p, w, h) => p.setViewportSize(board(w, h));
+  const rotate = (p, w, h, desk = true) => p.setViewportSize(board(w, h, desk));
+  // A card's chat opened from the Desk: a card seen before is folded, opened again in place first.
+  const openChatOf = async (p, id) => {
+    for (let i = 0; i < 6; i++) {
+      const did = await p.evaluate((k) => {
+        const vis = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+        const all = [...document.querySelectorAll(`#dk [data-dk-card="${k}"]`)];
+        const q = all.map((c) => c.querySelector('.dk-q')).find(vis);
+        if (q) { q.scrollIntoView({ block: 'center' }); q.click(); return 'open'; }
+        const f = all.map((c) => c.querySelector('[data-dk="unfold"]')).find(vis);
+        if (f) { f.scrollIntoView({ block: 'center' }); f.click(); return 'unfold'; }
+        return `none (${all.length} cards)`;
+      }, `cp:${id}`);
+      if (did === 'open') return until(async () => { const x = await look(p); return x.chat ? x : null; }, 8000);
+      await sleep(500);
+    }
+    return null;
+  };
+  // A chat as long as a real one (forty exchanges), at its foot as the board opens one: what the way out must survive
+  // (the old wide board's head and top bar scroll away with it).
+  const lengthen = (p) => p.evaluate(() => {
+    const ch = document.querySelector('#dk-ch');
+    if (!ch) return false;
+    for (let i = 0; i < 40; i++) { const d = document.createElement('div'); d.className = 'rv-long'; d.style.cssText = 'height:120px;margin:8px 16px;border-radius:12px;background:rgba(127,127,127,.18)'; ch.insertBefore(d, ch.firstChild); }
+    for (let e = ch; e; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 4) e.scrollTop = e.scrollHeight;
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    return true;
+  });
+  // A session's chat left by the way out a person sees on the screen: the panel's X, else Back (the chat's head or the phone's bar).
+  const leaveChat = (p) => p.evaluate(() => {
+    const vis = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; };
+    const b = [...document.querySelectorAll('#dk-ch-head [data-ipd="close"]'), ...document.querySelectorAll('[data-act="pn-back"]')].find(vis);
+    if (!b) return null;
+    b.click();
+    return b.dataset.ipd === 'close' ? 'x' : 'back';
+  });
   const shown = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; }, sel);
   // What the screen shows: the layout, the old wide board's own pieces, the phone's.
   const look = (p) => p.evaluate(() => {
@@ -212,6 +278,49 @@ try {
     const y = await until(async () => { const z = await look(p); return z.pp === 'song-book' ? z : null; }, 8000) || await look(p);
     check('old_project_address_opens_its_page', y.pp === 'song-book' && noOld(y), JSON.stringify(y));
     await c.close();
+  }
+  // A chat opened sideways closes by the panel's X; one opened upright, by Back (2026-12-08: "no way to leave chat on
+  // landscape").
+  {
+    const here = fs.readFileSync(path.join(REPO, 'hub', 'public', 'index.html'), 'utf8');
+    check('this_board_says_ipad_desk', padDesk(here), here.slice(0, 600));
+    const { c, p } = await open(1194, 834);
+    await until(async () => { const x = await look(p); return x.ipd && x.desk ? x : null; }, 20000);
+    const x0 = await openChatOf(p, calls.pick.id) || await look(p);
+    if (x0.chat) await lengthen(p);
+    await p.screenshot({ path: path.join(OUT, '11in-long-chat-sideways.png') });
+    const how = x0.chat ? await leaveChat(p) : null;
+    const x1 = await until(async () => { const x = await look(p); return !x.chat && x.desk ? x : null; }, 5000);
+    check('sideways_long_chat_closes_by_the_panels_x', x0.ipd && x0.chat && how === 'x' && !!x1, `${how} ${JSON.stringify(x0)}`);
+    await rotate(p, 834, 1194);
+    await until(async () => { const x = await look(p); return !x.ipd && x.bnav ? x : null; }, 8000);
+    const y0 = await openChatOf(p, calls.pick.id) || await look(p);
+    if (y0.chat) await lengthen(p);
+    const how2 = y0.chat ? await leaveChat(p) : null;
+    const y1 = await until(async () => { const x = await look(p); return !x.chat && x.desk ? x : null; }, 5000);
+    check('upright_long_chat_closes_by_back', !y0.ipd && y0.chat && how2 === 'back' && !!y1, `${how2} ${JSON.stringify(y0)}`);
+    await c.close();
+  }
+
+  // An older Mac's board (an iPad app newer than its Mac): the app keeps it in the phone's column sideways too, where
+  // its phone board shows and a chat opened from its card is left by Back. Sideways on both sizes, and upright.
+  for (const [ver, commit] of OLD_BOARDS) {
+    const files = boardFiles(commit);
+    const html = fs.readFileSync(path.join(files, 'index.html'), 'utf8');
+    check(`${ver}_board_says_no_ipad_desk`, !padDesk(html));
+    for (const [name, w, h] of [['11in-sideways', 1194, 834], ['13in-sideways', 1376, 1032], ['11in-upright', 834, 1194]]) {
+      const { c, p } = await open(w, h, { files, desk: padDesk(html) });
+      const x = await until(async () => { const y = await look(p); return y.bnav && y.desk ? y : null; }, 20000) || await look(p);
+      check(`${ver}_${name}_phone_board_in_the_column`, !x.ipd && JSON.stringify(x.bnav) === JSON.stringify(['desk', 'talk', 'ideas', 'more']) && x.desk && x.w <= 700 && noOld(x), JSON.stringify(x));
+      const x0 = await openChatOf(p, calls.pick.id) || await look(p);
+      if (x0.chat) await lengthen(p);
+      if (name === '11in-sideways') await p.screenshot({ path: path.join(OUT, `old-${ver}-${name}-chat.png`) });
+      const how = x0.chat ? await leaveChat(p) : null;
+      const x1 = await until(async () => { const y = await look(p); return !y.chat && y.desk ? y : null; }, 5000);
+      check(`${ver}_${name}_long_chat_left_by_back`, x0.chat && how === 'back' && !!x1, `${how} ${JSON.stringify(x0)}`);
+      if (name === '11in-sideways') await p.screenshot({ path: path.join(OUT, `old-${ver}-${name}-desk.png`) });
+      await c.close();
+    }
   }
   check('no_page_errors', errors.length === 0, errors.join(' | '));
 } catch (e) {

@@ -8,7 +8,9 @@
 // drew it; with the keyboard up the web view shrinks to the keyboard's top.
 // On an iPad its width follows the room the app has, live on a rotation and
 // in Split View (2026-12-08: "Mac carried over on landscape, and phone on
-// portrait"): see `width(of:tall:page:pad:)`.
+// portrait"): see `width(of:tall:page:pad:desk:)`; the whole width sideways
+// only for a board that says it draws the Mac's Desk carried over
+// (`SchemeHandler.drawsPadDesk`), never for an older Mac's.
 
 import UIKit
 import WebKit
@@ -47,6 +49,9 @@ final class BoardController: UIViewController, WKScriptMessageHandler, WKNavigat
     private static var uploadsDir: URL { FileManager.default.temporaryDirectory.appendingPathComponent("uploads", isDirectory: true) }
     private var light = false
     private var keyboardTop: CGFloat?
+    /// The board's page says it draws the Mac's Desk carried over sideways (`SchemeHandler.drawsPadDesk`), told as
+    /// the page is served, before it draws: an older Mac's board stays in the phone's column.
+    private var padDesk = false
     let secret = SecretField()
     lazy var conn = ConnWatch(board: self)
     var ink: InkLaunch?
@@ -82,6 +87,12 @@ final class BoardController: UIViewController, WKScriptMessageHandler, WKNavigat
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (c: BoardController, _: UITraitCollection) in c.setNeedsStatusBarAppearanceUpdate() }
         let c = WKWebViewConfiguration()
         scheme.demo = demo
+        scheme.onBoardPage = { [weak self] desk in
+            guard let self, self.padDesk != desk else { return }
+            self.padDesk = desk
+            Log.say("board: \(desk ? "draws the Mac's Desk carried over sideways" : "an older Mac's board, the phone's column sideways too")")
+            self.layoutWeb()
+        }
         c.setURLSchemeHandler(scheme, forURLScheme: "ravenry-app")
         // The demo leaves no trace: its storage lives in memory and goes with this web view.
         c.websiteDataStore = demo ? .nonPersistent() : .default()
@@ -127,16 +138,19 @@ final class BoardController: UIViewController, WKScriptMessageHandler, WKNavigat
     /// The web view's width in the room the app has (docs/NAVIGATION.md, "The
     /// iPad"; the maintainer, 2026-12-08: "Mac carried over on landscape, and
     /// phone on portrait"). On an iPad held sideways (a room wider than tall, from
-    /// 1000 pt: every iPad sideways, any size): the whole width, where the board
-    /// draws the Mac's Desk carried over (hub/public pad-view.js). Upright (any
-    /// size, the 13-inch too), in Split View and in Slide Over (a room taller than
-    /// wide): the phone's board in a centred column of 700 pt, the widest its
-    /// phone layout takes. The app's own pages (a checkpoint's screen, settings) in
-    /// a centred column of 640 pt. An iPhone: the whole width, as before.
-    static func width(of room: CGFloat, tall: CGFloat, page: Bool, pad: Bool) -> CGFloat {
+    /// 1000 pt: every iPad sideways, any size) with a board that draws the Mac's
+    /// Desk carried over (`desk`: its page says so, `SchemeHandler.drawsPadDesk`;
+    /// hub/public pad-view.js): the whole width. Upright (any size, the 13-inch
+    /// too), in Split View and in Slide Over (a room taller than wide), and
+    /// sideways with an older Mac's board (0.1.137 and before, whose wide board
+    /// leaves a long chat with no way out on the screen): the phone's board in a
+    /// centred column of 700 pt, the widest its phone layout takes. The app's own
+    /// pages (a checkpoint's screen, settings) in a centred column of 640 pt. An
+    /// iPhone: the whole width, as before.
+    static func width(of room: CGFloat, tall: CGFloat, page: Bool, pad: Bool, desk: Bool) -> CGFloat {
         guard pad else { return room }
         if page { return min(room, 640) }
-        return room > tall && room >= 1000 ? room : min(room, 700)
+        return desk && room > tall && room >= 1000 ? room : min(room, 700)
     }
 
     #if DEBUG
@@ -152,7 +166,7 @@ final class BoardController: UIViewController, WKScriptMessageHandler, WKNavigat
         #if DEBUG
         if let r = testRoom { room = min(r, room); left = 0 }
         #endif
-        let w = Self.width(of: room, tall: view.bounds.height, page: web.url?.path.hasPrefix("/phone/") == true, pad: Device.pad)
+        let w = Self.width(of: room, tall: view.bounds.height, page: web.url?.path.hasPrefix("/phone/") == true, pad: Device.pad, desk: padDesk)
         let f = CGRect(x: left + ((room - w) / 2).rounded(), y: top, width: w, height: max(0, bottom - top))
         if web.frame != f { web.frame = f }
     }
@@ -620,6 +634,25 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
     var demo = false
     /// How many of the app's own files the demo served (the log's line when it is left).
     private(set) var served = 0
+    /// The board's page as it is served: whether it draws the Mac's Desk carried over (`drawsPadDesk`), on the main
+    /// queue before the page itself.
+    var onBoardPage: ((Bool) -> Void)?
+
+    /// Whether the board's page draws the Mac's Desk carried over on an iPad held sideways (docs/NAVIGATION.md, "The
+    /// iPad"): its `<meta name="ravenry-board">` says ipad-desk, or it has the sidebar's `#ipd-side` (the 0.1.138
+    /// board, which came before the meta). An older Mac's board (0.1.137 and before) has neither: at the iPad's whole
+    /// width it draws its old wide board, whose chat opens at its foot under a head and a top bar that scroll away
+    /// with it, so a long chat leaves no way out on the screen; the app keeps it in the phone's column, where Back
+    /// stays in the bar.
+    static func drawsPadDesk(_ html: String) -> Bool {
+        html.range(of: #"<meta\s+name="ravenry-board"\s+content="[^"]*\bipad-desk\b[^"]*""#, options: .regularExpression) != nil
+            || html.range(of: #"\bid="ipd-side""#, options: .regularExpression) != nil
+    }
+
+    private func boardPageServed(_ html: String) {
+        let desk = Self.drawsPadDesk(html)
+        DispatchQueue.main.async { self.onBoardPage?(desk) }
+    }
     private lazy var demoFiles: [String: [String: String]] = {
         guard let base = Self.bundle, let d = try? Data(contentsOf: base.appendingPathComponent("demo/files.json")),
               let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: [String: String]] else { return [:] }
@@ -641,6 +674,7 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
         served += 1
         if path == "/" || path == "/index.html" {
             guard var html = (try? Data(contentsOf: base.appendingPathComponent("board/index.html"))).map({ String(decoding: $0, as: UTF8.self) }) else { return finish(task, 404, Data(), "text/plain") }
+            boardPageServed(html)
             if let i = html.range(of: "<head>") { html.replaceSubrange(i, with: "<head>\n<script src=\"/phone/board.js\" data-demo></script>") }
             html = html.replacingOccurrences(of: "width=device-width", with: "width=device-width, viewport-fit=cover")
             return finish(task, 200, Data(html.utf8), "text/html; charset=utf-8", ["Cache-Control": "no-store", "Content-Security-Policy": Self.demoCSP])
@@ -737,6 +771,7 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
                 let r = try await c.execute("GET", "/")
                 guard r.status == 200 else { return finish(task, r.status, r.data, r.header("Content-Type") ?? "text/html") }
                 var html = r.text
+                boardPageServed(html)
                 if let i = html.range(of: "<head>") { html.replaceSubrange(i, with: "<head>\n<script src=\"/phone/board.js\"></script>") }
                 html = html.replacingOccurrences(of: "width=device-width", with: "width=device-width, viewport-fit=cover")
                 finish(task, 200, Data(html.utf8), "text/html; charset=utf-8", ["Cache-Control": "no-store"])

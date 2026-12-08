@@ -9,7 +9,9 @@ iPad"): sideways, any size, the board at the whole width, where it draws
 the Mac's Desk carried over (the sidebar, the Desk in the middle, a
 session as the panel on the right); upright (the 13-inch too), Split View
 and Slide Over, the phone board in a centred column of 700 pt; live on a
-rotation (`Board.swift` BoardController.width); the app's own pages and the
+rotation (`Board.swift` BoardController.width); an older Mac's board, whose
+page does not say `ipad-desk` (0.1.137 and before), in the column sideways
+too (`SchemeHandler.drawsPadDesk`); the app's own pages and the
 pairing in a column of 640 pt; the words say iPad.
 The contract is `../../docs/PHONE.md`; what it does and does not do yet is
 the iOS column of `../../docs/FEATURES.md`. iOS 18 and later.
@@ -63,7 +65,11 @@ back, live, the page and the open project kept, a card arriving live in
 both, Run with Face ID, a pick opened and zoomed and an alert's screen
 sideways, a Split View's room (simulated) the column, no launch hold in
 either layout, none of the Mac's own controls, the iPad words (run it with
-`--only test1_PairByTheTypedCode,test6_ThePairLinkAndWhichIPhone,test9c_TheIPadLayoutsFollowTheRoom`); then
+`--only test1_PairByTheTypedCode,test6_ThePairLinkAndWhichIPhone,test9c_TheIPadLayoutsFollowTheRoom`); on an
+iPad simulator with `--pad-boards`, test9m: the 0.1.136 and 0.1.137 Macs'
+boards and this tree's swapped in, each sideways and upright, laid out as
+that board can and a long chat left by the way out it shows, also once
+turned sideways (`--only test1_PairByTheTypedCode,test9m_AChatIsLeftOnAnyMacsBoard`); then
 the token in the simulator's Keychain and the secret in no log and nowhere
 in the app's data. The pairing screens, the secure field, iOS's own sheets
 and Face ID are driven natively; the board's buttons are pressed by a line

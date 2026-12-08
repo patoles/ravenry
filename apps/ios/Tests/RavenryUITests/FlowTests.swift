@@ -1303,6 +1303,102 @@ final class FlowTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
     }
 
+    /// A session's chat on the board as it is drawn now: open or not, and the ways out a person sees (the panel's
+    /// X, a Back, the bottom bar's Desk, the old wide board's Desk tab), where each is.
+    func chatState() -> [String: Any] {
+        jsObject("""
+        const vis = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; };
+        const q = (s) => [...document.querySelectorAll(s)].filter(vis);
+        const where = (e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`; };
+        const exits = { x: q('#dk-ch-head [data-ipd="close"]').map(where), back: q('[data-act="pn-back"]').map(where), bnav: q('#bnav [data-pnav="desk"]').map(where), tab: q('#views [data-view="desk"]').map(where) };
+        return { open: vis(document.querySelector('#dk-chat')), exits, w: innerWidth, h: innerHeight, ipd: !!document.querySelector('#mc.ipd'), side: vis(document.querySelector('#ipd-side')), bnav: vis(document.querySelector('#bnav')), views: vis(document.querySelector('#views')), hash: location.hash, sy: scrollY, sh: document.documentElement.scrollHeight };
+        """)
+    }
+
+    /// The iPad paired with a Mac older than the app (2026-12-08, an iPad on 0.1.138 with a Mac on 0.1.136: "iPad
+    /// TestFlight uses same design for both orientation (phone) and no way to leave chat on landscape"): the board
+    /// files of the 0.1.136 and 0.1.137 Macs, then this tree's, swapped over the test hub's (tools/ios-e2e.mjs
+    /// --pad-boards). For each, sideways and upright: the board drawn as that board can (the Mac's Desk carried
+    /// over sideways only for a board whose page says it draws it, docs/NAVIGATION.md "The iPad"; else the phone's
+    /// column); a session's chat opened from a new card, made as long as a real one and at its foot, as the board
+    /// opens a chat, shows a way out on the screen (the panel's X sideways on this board, Back otherwise) and it
+    /// leaves the chat; and a chat opened upright, turned sideways, the same there.
+    func test9m_AChatIsLeftOnAnyMacsBoard() throws {
+        guard pad else { throw XCTSkip("an iPad's check") }
+        guard let spec = env["RAVENRY_PAD_BOARDS"], !spec.isEmpty, let sig = env["RAVENRY_SIG"] else { throw XCTSkip("no boards of older Macs (tools/ios-e2e.mjs --pad-boards)") }
+        continueAfterFailure = true
+        let boards = spec.split(separator: ";").compactMap { p -> (String, String)? in let kv = p.split(separator: "=", maxSplits: 1); return kv.count == 2 ? (String(kv[0]), String(kv[1])) : nil }
+        let swap = { (dir: String) in
+            try? Data(dir.utf8).write(to: URL(fileURLWithPath: "\(sig)/swap.wait"))
+            _ = self.until(10) { !FileManager.default.fileExists(atPath: "\(sig)/swap.wait") }
+        }
+        var n = 0
+        // A new card in weather-widget's session (the one before it cancelled), its chat opened from it on the Desk.
+        let openChat = { (label: String) -> Bool in
+            n += 1
+            guard let card = self.newCard(["kind": "ask", "project": "weather-widget", "title": "Which forecast first on the iPad (\(n))?", "options": ["Today", "The week"]]) else { return false }
+            let open = "const b = document.querySelector('[data-dk-card=\"cp:\(card)\"] .dk-q'); if (!b || !b.getClientRects().length) { if (location.hash !== '#/desk') location.hash = '#/desk'; return false; } b.scrollIntoView({ block: 'center' }); b.click(); return true;"
+            let clicked = self.until(20) { self.js(open) == "true" }
+            let opened = clicked && self.until(8) { (self.chatState()["open"] as? Bool) == true }
+            // As long as a real chat (forty exchanges), at its foot as the board opens one.
+            _ = self.js("""
+            const ch = document.querySelector('#dk-ch'); if (!ch) return false;
+            for (let i = 0; i < 40; i++) { const d = document.createElement('div'); d.className = 'rv-long'; d.style.cssText = 'height:120px;margin:8px 16px;border-radius:12px;background:rgba(127,127,127,.18)'; ch.insertBefore(d, ch.firstChild); }
+            for (let e = ch; e; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 4) e.scrollTop = e.scrollHeight;
+            window.scrollTo(0, document.documentElement.scrollHeight); return true;
+            """)
+            Thread.sleep(forTimeInterval: 0.8)
+            self.mark("\(label): chat opened \(opened) (card \(card))")
+            return opened
+        }
+        // The way out a person sees on the screen: the panel's X, else Back (the chat's own head or the phone's bar).
+        let leave = """
+        const vis = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; };
+        const b = [...document.querySelectorAll('#dk-ch-head [data-ipd="close"]'), ...document.querySelectorAll('[data-act="pn-back"]')].find(vis);
+        if (!b) return null; b.click(); return b.dataset.ipd === 'close' ? 'x' : 'back';
+        """
+        let leaves = { (label: String, want: String) in
+            let c = self.chatState()
+            self.mark("\(label): \(c)")
+            let how = self.js(leave) ?? "null"
+            let left = self.until(8) { (self.chatState()["open"] as? Bool) == false }
+            self.mark("\(label): left by \(how): \(left)")
+            XCTAssertTrue(how == "\"\(want)\"" && left, "\(label): the chat shows its way out (\(want)) and it leaves the chat (got \(how), left \(left), \(c))")
+        }
+        for (label, dir) in boards {
+            swap(dir)
+            let current = label == "current"
+            for (o, name) in [(UIDeviceOrientation.landscapeLeft, "sideways"), (.portrait, "upright")] {
+                rotate(o)
+                let a = launch(reset: false)
+                XCTAssertTrue(shows("recipe-box", timeout: 30), "\(label) \(name): the board")
+                Thread.sleep(forTimeInterval: 1.5)
+                let wide = name == "sideways" && current
+                var L = layout(a)
+                _ = until(8) { L = self.layout(a); return abs(L.w - (wide ? L.room : min(L.room, 700))) < 1 }
+                let w = wide ? L.room : min(L.room, 700)
+                mark("\(label) \(name): room \(L.room), web view x \(L.x) w \(L.w), page \(L.page), wanted w \(w)")
+                XCTAssertTrue(abs(L.w - w) < 1 && abs(L.x - ((L.room - w) / 2).rounded()) < 1 && (L.page["list"] as? Bool) == wide && (L.page["bnav"] as? Bool) == !wide, "\(label) \(name): \(wide ? "the Mac's Desk carried over" : "the phone's column") (web view x \(L.x) w \(L.w), page \(L.page))")
+                shot("pad-\(label)-\(name)-desk")
+                XCTAssertTrue(openChat("\(label) \(name)"), "\(label) \(name): the card's chat opens")
+                shot("pad-\(label)-\(name)-chat")
+                leaves("\(label) \(name)", wide ? "x" : "back")
+                if name == "upright" {
+                    // A chat opened upright, then turned sideways: its way out there too.
+                    XCTAssertTrue(openChat("\(label) upright again"), "\(label): the card's chat opens upright again")
+                    rotate(.landscapeLeft)
+                    Thread.sleep(forTimeInterval: 1)
+                    _ = js("window.scrollTo(0, document.documentElement.scrollHeight); return true;")
+                    Thread.sleep(forTimeInterval: 0.5)
+                    shot("pad-\(label)-turned-sideways-chat")
+                    leaves("\(label) turned sideways", current ? "x" : "back")
+                }
+                a.terminate()
+            }
+        }
+        rotate(.portrait)
+    }
+
     /// The app on an iPad, full screen (C, picked 2026-11-15): the phone board in a centred column upright and in Split
     /// View, the board's wide layout sideways (and on a 13-inch both ways), switched live by a rotation with the
     /// open project and its card kept; cards arriving live, Run with Face ID, a pick opened and zoomed and an

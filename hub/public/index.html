@@ -6,6 +6,12 @@
      (the composer is 13.5px) and leaves the page wider than the screen.
      Pinch zoom still works on iOS. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<!-- What this board draws that an app must know before it lays it out
+     (docs/NAVIGATION.md, "The iPad"): ipad-desk, the Mac's Desk carried over
+     on an iPad held sideways (pad-view.js). The iPad app gives the board the
+     whole width sideways only when its board says so; an older Mac's board
+     keeps the phone's column there. Words added, never taken out. -->
+<meta name="ravenry-board" content="ipad-desk">
 <title>Ravenry</title>
 <!-- The Perch mark (brand/ravenry/; public/icons/ is copied there by
      brand/ravenry/build.mjs, never edited by hand). -->

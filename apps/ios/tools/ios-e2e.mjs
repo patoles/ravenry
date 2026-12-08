@@ -28,6 +28,8 @@
 //     [--hub DIR] (a packaged app's hub folder in place of ../../hub, as it ships)
 //     [--attach-mb N] (test9h: a file of N MB attached too)
 //     [--board-swap] (test9e: a copy of the hub, its board files swapped as an update of the Mac does)
+//     [--pad-boards] (test9m: a copy of the hub, its board files swapped for those of the 0.1.136 and 0.1.137
+//       Macs, from git, then this tree's: an iPad app newer than its Mac)
 //     PICKVIDEO_CLIP, PICKVIDEO_CLIP2: the videos of test9d's pick (else made here with ffmpeg)
 //     PICKVIDEO_CANT=1: those clips are ones the simulator cannot decode (test9i: the stills that say so)
 //
@@ -118,7 +120,12 @@ fs.rmSync(DEMO, { recursive: true, force: true });
 // (this one's app.js without the row of a card in no project) and this one.
 let HUB_DIR = opt('--hub') ? path.resolve(opt('--hub')) : null;
 const SWAP = {};
-if (args.includes('--board-swap')) {
+// --pad-boards (test9m): the same copy, its board files swapped for an older Mac's (the 0.1.136 and 0.1.137
+// boards, from git: the files at the top of hub/public) and then this tree's, as an iPad app newer than its
+// Mac meets them (2026-12-08: an iPad on 0.1.138 paired with a Mac on 0.1.136).
+const PAD_BOARDS = [['0.1.136', '9fbaf187'], ['0.1.137', 'bf084716'], ['current', null]];
+let padBoards = '';
+if (args.includes('--board-swap') || args.includes('--pad-boards')) {
   const src = HUB_DIR || path.join(REPO, 'hub');
   // A tree of its own, the shared files and packages linked from this one (the hub reads them at ../../).
   const tree = path.join(OUT, `swap-tree-${THEME}`);
@@ -128,6 +135,23 @@ if (args.includes('--board-swap')) {
   HUB_DIR = path.join(tree, 'hub');
   fs.cpSync(src, HUB_DIR, { recursive: true, filter: (f) => !/\/(node_modules|\.tmp)(\/|$)/.test(path.relative(src, f) ? '/' + path.relative(src, f) : '') });
   fs.symlinkSync(path.join(src, 'node_modules'), path.join(HUB_DIR, 'node_modules'));
+}
+if (args.includes('--pad-boards')) {
+  const list = [];
+  for (const [label, commit] of PAD_BOARDS) {
+    const d = path.join(OUT, `pad-board-${label}-${THEME}`);
+    fs.rmSync(d, { recursive: true, force: true });
+    fs.mkdirSync(d, { recursive: true });
+    const names = commit ? execFileSync('git', ['-C', REPO, 'ls-tree', '--name-only', commit, 'hub/public/'], { encoding: 'utf8' }).split('\n').filter(Boolean) : fs.readdirSync(path.join(HUB_DIR, 'public')).map((n) => `hub/public/${n}`);
+    for (const n of names) {
+      const base = path.basename(n);
+      if (commit) { if (execFileSync('git', ['-C', REPO, 'cat-file', '-t', `${commit}:${n}`], { encoding: 'utf8' }).trim() === 'blob') fs.writeFileSync(path.join(d, base), execFileSync('git', ['-C', REPO, 'show', `${commit}:${n}`], { maxBuffer: 1 << 26 })); } else if (fs.statSync(path.join(HUB_DIR, 'public', base)).isFile()) fs.copyFileSync(path.join(HUB_DIR, 'public', base), path.join(d, base));
+    }
+    list.push(`${label}=${d}`);
+  }
+  padBoards = list.join(';');
+}
+if (args.includes('--board-swap')) {
   const app = fs.readFileSync(path.join(HUB_DIR, 'public', 'app.js'), 'utf8');
   const older = app.replace(/  \/\/ A card asked from a pane in no project[\s\S]*?\n(?=  const open = \(snap\.checkpoints)/, '');
   if (older === app) { console.error('--board-swap: the board has no row for a card in no project to take out'); process.exit(2); }
@@ -363,6 +387,8 @@ const runEnv = {
   TEST_RUNNER_RAVENRY_PRIVACY_URL: JSON.parse(fs.readFileSync(path.join(REPO, 'shared', 'strings', 'en.json'), 'utf8'))['privacy.url'],
   // test9e: the board files of an older and a newer Mac (folders swapped over the test hub's, a --hub copy).
   TEST_RUNNER_RAVENRY_BOARD_OLD: SWAP.old || '', TEST_RUNNER_RAVENRY_BOARD_NEW: SWAP.new || '',
+  // test9m: the board files of the 0.1.136 and 0.1.137 Macs and this tree's (label=folder;...), swapped in in turn.
+  TEST_RUNNER_RAVENRY_PAD_BOARDS: padBoards,
   // test9i: PICKVIDEO_CANT=1, the clips are ones this simulator cannot decode (VP9, AV1): the stills that say so.
   TEST_RUNNER_RAVENRY_PICKVIDEO_CANT: process.env.PICKVIDEO_CANT ? '1' : '',
 };
