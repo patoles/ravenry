@@ -606,7 +606,10 @@ final class DeskTalkPage: Box {
         let struck = i["struck"] as? Bool ?? false
         var v: [NSView?] = []
         if editing == id {
-            let f = DeskWrapField(t("talk.placeholder"), value: i["text"] as? String ?? "")
+            // Its own words, never the message box's ("Say anything, or drop a picture"): an item left open for editing read
+            // as a second message box, and words meant for the lead went into it (2026-12-08, the release's flowcheck).
+            let f = DeskWrapField(t("talk.editPlaceholder"), value: i["text"] as? String ?? "")
+            f.setAccessibilityLabel(t("talk.edit"))
             // An item is one line (the phone's edit joins its lines too): Return saves it.
             f.keepsLines = false
             f.font = Fonts.pt(14)

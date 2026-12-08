@@ -973,7 +973,7 @@ flow('talk-page', 'DESK-021, TALK.md (Talk, the talk picture A)',
 
 // ============ Make the project (appended with the feature; DeskTalk.swift, DeskSide.swift, talk.mjs)
 flow('talk-make-the-project', '2026-12-08 (Talk\'s lead could not record work for a project that does not exist); TALK.md (Make the project, the person\'s pick C)',
-  'the lead writes a piece of work for a project that does not exist yet: under its reply and on its note in Came out of this the same name, Make the project and ~/Projects/<folder>; a name typed on the note reads the same under the reply, its folder following; nothing is made before his press; the press makes the project (its folder and brief, under Idle tagged new) with the work in it, not started; both then say it was made, with Start it',
+  'the lead writes a piece of work for a project that does not exist yet: under its reply and on its note in Came out of this the same name, Make the project and ~/Projects/<folder>; a name typed on the note reads the same under the reply, its folder following; nothing is made before his press; the press makes the project (its folder and brief, under Idle tagged new) with the work in it, not started; both then say it was made, with Start it; then End talk',
   async (c) => {
     await pressRow(c, 'Talk', { text: 'Talk', in: [90, 0, 300, 45] });
     await c.pump(500);
@@ -1055,6 +1055,16 @@ flow('talk-make-the-project', '2026-12-08 (Talk\'s lead could not record work fo
     const idleHead = t5 && t5.nodes.find((n) => n.s && /^IDLE/.test(n.t || '') && n.vx < 260);
     c.ok('under_idle_tagged_new', !!row && /, new$/.test(row.label) && !!idleHead && row.n.vy > idleHead.vy, t5 ? sideRows(t5).map((x) => x.label).filter((l) => /ampl/i.test(l)) : 'not revealed');
     await c.shot('talk-make-the-project-sidebar');
+    // Talk left as he leaves it once done: End talk (what came out stays among the past talks), so the flows after this
+    // one meet no talk's items with their Edit, Save as a decision and Start it (the release's route-audit pressed Edit
+    // on this talk's Decided item, 2026-12-08, and talk-long-paste then met that item's open field).
+    const t6 = await c.tree(true);
+    const end = t6.find('End talk')[0];
+    if (!end) throw new CheckError('no End talk on the Talk page');
+    await c.press(end, null);
+    let ended = false;
+    for (let i = 0; i < 40 && !ended; i++) { ended = !(await talkState()).open; if (!ended) await c.pump(150); }
+    c.ok('talk_ended_after', ended, 'the talk stayed open');
   });
 
 flow('trace-in-desk', 'NAV-015, NAVIGATION.md routes (Trace inside the Desk), ship-complete-surfaces',
