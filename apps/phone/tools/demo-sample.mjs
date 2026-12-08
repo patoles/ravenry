@@ -97,6 +97,15 @@ try {
   for (const p of before.projects) {
     await page.evaluate((id) => { location.hash = '#/desk/project/' + encodeURIComponent(id); }, p.id);
     await page.waitForTimeout(1500);
+    // Each of its sessions' chat (a row's press), then back to the page.
+    const rows = await page.evaluate(() => [...document.querySelectorAll('[data-pp-session] .pp-ses-b')].map((b) => b.dataset.dkKey));
+    for (const key of rows) {
+      await tap(`[data-pp-session] .pp-ses-b[data-dk-key="${key}"]`, 2500);
+      await page.evaluate(() => window.ravenryBack && window.ravenryBack());
+      await page.waitForTimeout(800);
+      await page.evaluate((id) => { location.hash = '#/desk/project/' + encodeURIComponent(id); }, p.id);
+      await page.waitForTimeout(1200);
+    }
   }
   await page.evaluate(() => { location.hash = '#/projects'; });
   await page.waitForTimeout(800);

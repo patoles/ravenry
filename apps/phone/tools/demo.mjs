@@ -112,6 +112,15 @@ const localEnv = (home) => ({ HOME: home, PATH: `${STAND}:/usr/bin:/bin:/usr/sbi
 // screen like Claude Code's, then waits.
 const C = { dim: '\x1b[38;5;245m', w: '\x1b[97m', g: '\x1b[32m', y: '\x1b[33m', o: '\x1b[38;5;173m', b: '\x1b[38;5;75m', box: '\x1b[48;5;235m', add: '\x1b[48;5;22m', del: '\x1b[48;5;52m', r: '\x1b[0m' };
 function sessionScript(s, { screen, wait, after = '', title = s.topic }) {
+  // --sample: Claude Code's prompt box under the screen, as it draws one, so
+  // the board reads each session as live (its project's page and the Desk
+  // list it, its chat opens from there); what it says after an answer goes
+  // above the box, as Claude Code writes it.
+  if (SAMPLE) {
+    const box = `${'─'.repeat(56)}\\n❯ \\n${'─'.repeat(56)}\\n${/esc to interrupt|Waiting for/.test(screen) ? '  esc to interrupt' : '  ? for shortcuts'}\\n`;
+    screen += box;
+    if (after) after = `\\033[4A\\r\\033[J${after}${box}`;
+  }
   const hook = (ev) => `printf '%s' '${JSON.stringify({ hook_event_name: ev, session_id: s.sid, cwd: s.folder, transcript_path: s.transcript, ...(ev === 'SessionStart' ? { source: 'startup', model: 'claude-opus-5-5' } : { prompt: '' }) })}' | '${BIN}' hook --assistant claude >/dev/null 2>&1`;
   const f = path.join(WORK, `session-${s.sid.slice(0, 4)}.sh`);
   fs.writeFileSync(f, [
@@ -179,9 +188,89 @@ const hub = await startDemoHub({
 });
 const S = hub.sessions;
 const q = (s) => `'${s.replace(/'/g, "'\\''")}'`;
+// --sample: each session's chat (the phone's session chat), as its Claude
+// Code transcript would hold it, the same story as its pane: weather-widget
+// an earlier exchange or two, then the cache it is still building; the
+// others the turn that asked (its `ravenry` command still running). Context
+// well under half a window, so no hand-off waits. Made-up words only.
+function sampleChat(s, write) {
+  const now = Date.now();
+  const at = (m) => new Date(now - m * 60000).toISOString();
+  const recs = [];
+  let n = 0;
+  const base = (m) => ({ cwd: s.folder, sessionId: s.sid, isSidechain: false, uuid: `sample-${s.sid.slice(0, 4)}-${++n}`, timestamp: at(m) });
+  const usage = { input_tokens: 6, cache_creation_input_tokens: 2000, cache_read_input_tokens: 96000, output_tokens: 120 };
+  const t = {
+    f: (rel) => path.join(s.folder, rel),
+    you: (m, text) => recs.push({ ...base(m), type: 'user', message: { role: 'user', content: text } }),
+    said: (m, text) => recs.push({ ...base(m), type: 'assistant', message: { model: 'claude-opus-5-5', content: [{ type: 'text', text }], usage } }),
+    // A tool call and what came back; `open`: still running (no result yet).
+    call: (m, name, input, content, { open = false } = {}) => {
+      const id = `toolu_sample_${s.sid.slice(0, 4)}_${++n}`;
+      recs.push({ ...base(m), type: 'assistant', message: { model: 'claude-opus-5-5', content: [{ type: 'tool_use', id, name, input }], usage } });
+      if (!open) recs.push({ ...base(m - 0.1), type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: false }] } });
+    },
+    end: (m, mins) => recs.push({ ...base(m), type: 'system', subtype: 'turn_duration', durationMs: mins * 60000 }),
+  };
+  write(t);
+  fs.writeFileSync(s.transcript, recs.map((r) => JSON.stringify(r)).join('\n') + '\n');
+}
+if (SAMPLE) {
+  sampleChat(S['weather-widget'], ({ f, you, said, call, end }) => {
+    you(96, 'Show the next six hours as a row of small tiles');
+    call(95, 'Read', { file_path: f('src/widget.tsx') }, 'widget.tsx, 88 lines');
+    call(93, 'Edit', { file_path: f('src/widget.tsx'), old_string: 'a', new_string: 'b' }, `The file ${f('src/widget.tsx')} has been updated.`);
+    call(91, 'Bash', { command: 'npm test', description: 'Run the tests' }, 'Tests: 29 passed, 29 total');
+    said(90.5, 'Six tiles now, one per hour, each with its icon and temperature. They wrap to two rows on a narrow screen.');
+    end(90.4, 5.6);
+    you(52, 'Round the temperatures to whole degrees');
+    call(51, 'Edit', { file_path: f('src/format.ts'), old_string: 'a', new_string: 'b' }, `The file ${f('src/format.ts')} has been updated.`);
+    call(50, 'Bash', { command: 'npm test', description: 'Run the tests' }, 'Tests: 31 passed, 31 total');
+    said(49.8, 'Done: whole degrees everywhere, tests pass.');
+    end(49.7, 2.3);
+    you(4, "Cache the forecast calls so we stop hitting the provider's rate limit");
+    said(3.8, "I'll put a small cache in front of the forecast client, keyed by city.");
+    call(3.6, 'Read', { file_path: f('src/forecast.ts') }, 'forecast.ts, 64 lines');
+    call(3.0, 'Edit', { file_path: f('src/forecast.ts'), old_string: 'a', new_string: 'b' }, `The file ${f('src/forecast.ts')} has been updated.`);
+    call(2.2, 'Bash', { command: 'npm test -- forecast', description: 'Run the forecast tests' }, 'PASS test/forecast.test.ts (5 tests, 1.1 s)');
+    said(1.4, 'The forecast tests pass. Now a load test of the cache at three city counts.');
+    call(1.2, 'Bash', { command: 'node tools/load.mjs --cities 10,100,1000', description: 'Load-test the cache' }, '', { open: true });
+  });
+  sampleChat(S['notes-app'], ({ f, you, said, call }) => {
+    you(3, 'Finish the sync settings screen, then ask me before the beta goes out');
+    call(2.6, 'Edit', { file_path: f('src/settings/Sync.tsx'), old_string: 'a', new_string: 'b' }, `The file ${f('src/settings/Sync.tsx')} has been updated.`);
+    call(2.0, 'Bash', { command: 'npm test', description: 'Run the tests' }, 'PASS 64 tests, 3.1 s');
+    said(1.6, 'The settings screen is done and all 64 tests pass.');
+    call(1.5, 'Bash', { command: 'ravenry ask "Ship the beta to the testers?"', description: 'Ask before the beta goes out' }, '', { open: true });
+  });
+  sampleChat(S['recipe-box'], ({ f, you, said, call }) => {
+    you(4, 'Publish 2.3.0 once the import tests pass');
+    call(3.4, 'Bash', { command: 'npm test -- import', description: 'Run the import tests' }, '48 passed, 0 failed (2.4 s)');
+    said(2.2, 'The import tests pass. This pushes the 2.3.0 commit and publishes it.');
+    call(2.1, 'Bash', { command: "ravenry approve 'git push origin main && npm publish'", description: 'Ask to push and publish 2.3.0' }, '', { open: true });
+  });
+  sampleChat(S['paper-boat'], ({ f, you, said, call }) => {
+    you(5, 'Make the hull tilt with the waves, then let me pick on my phone');
+    call(4.4, 'Edit', { file_path: f('src/boat.js'), old_string: 'a', new_string: 'b' }, `The file ${f('src/boat.js')} has been updated.`);
+    call(3.2, 'Bash', { command: 'npm run render -- --frame 412 --variants tilt', description: 'Render frame 412 three ways' }, '3 renders in shots/tilt/');
+    said(2.4, 'Three renders of the storm level, frame 412: level, with the slope, and half the slope.');
+    call(2.3, 'Bash', { command: 'ravenry pick "Which tilt reads best?" ...', description: 'Ask which tilt reads best' }, '', { open: true });
+  });
+  sampleChat(S['garden-planner'], ({ f, you, said, call, end }) => {
+    // Its picture named to the person (what puts it in the gallery and on the board's Working card).
+    you(42, 'Lay the planting calendar out bed by bed');
+    call(40, 'Edit', { file_path: f('src/calendar.tsx'), old_string: 'a', new_string: 'b' }, `The file ${f('src/calendar.tsx')} has been updated.`);
+    said(38, `The calendar, new layout: ${f('shots/calendar.png')}`);
+    end(37.9, 4.1);
+    you(3, 'Send the first reminder when a sowing window opens');
+    call(2.5, 'Edit', { file_path: f('src/reminders.ts'), old_string: 'a', new_string: 'b' }, `The file ${f('src/reminders.ts')} has been updated.`);
+    said(1.2, 'The reminder goes out on the morning a bed\'s sowing window opens. Now its words.');
+    call(1.0, 'Write', { file_path: f('src/reminder-text.ts'), content: 'x' }, '', { open: true });
+  });
+}
 const askS = sessionScript(S['notes-app'], {
   screen: `${C.box} > Finish the sync settings screen, then ask me before the beta goes out ${C.r}\\n\\n${C.g}⏺${C.r} ${C.w}Bash${C.r}(npm test)\\n${C.dim}  ⎿  ${C.g}PASS${C.dim}  64 tests, 3.1 s${C.r}\\n\\n${C.y}⏺${C.r} ${C.w}Bash${C.r}(ravenry ask "Ship the beta to the testers?")\\n${C.dim}  ⎿  Waiting for your answer in Ravenry.${C.r}\\n`,
-  wait: `'${BIN}' ask "$(printf 'Ship the beta to the testers?\\nThe settings screen is done and all 64 tests pass. Build 0.6.0 would go to the 12 testers.')" --option 'Ship it' --option 'Not yet' --text --timeout 30m`,
+  wait: `'${BIN}' ask "$(printf 'Ship the beta to the testers?\\nThe settings screen is done and all 64 tests pass. Build 0.6.0 would go to the 12 testers.')" --option 'Ship it' --option 'Not yet'${SAMPLE ? ` --recommended A --because ${q('Sync was the last thing the testers asked for.')}` : ''} --text --timeout 30m`,
   after: `\\n${C.g}⏺${C.r} Got your answer.\\n`,
 });
 const approveS = sessionScript(S['recipe-box'], {
@@ -210,7 +299,7 @@ const liveS = sessionScript(S['weather-widget'], {
     `${C.g}⏺${C.r} ${C.w}Bash${C.r}(npm test -- forecast)`, `${C.dim}  ⎿  ${C.g}PASS${C.dim}  test/forecast.test.ts (5 tests, 1.1 s)${C.r}`, '',
     ...(SAMPLE ? [
       // The sample's sessions at work: the same screen, still going.
-      `${C.o}✻${C.r} Checking the cache at three city sizes… ${C.dim}(1m 12s · esc to interrupt)${C.r}`, '',
+      `${C.o}✻${C.r} Load-testing the cache… ${C.dim}(1m 12s · esc to interrupt)${C.r}`, '',
     ] : [
       `${C.w}⏺${C.r} Done. Forecasts are now cached for 10 minutes per city, and the tests pass.`, '',
       '─'.repeat(54), ` ${C.w}Cache length${C.r}`, '', 'Which do you want: 10 minutes or 30?', '',

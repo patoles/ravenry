@@ -46,6 +46,8 @@ export interface Visit {
   answers: Record<string, { at: number; reply: Json; doneAt?: number }>;
   /** What the person typed into each session, in order. */
   sent: Record<string, string[]>;
+  /** The Desk's calls looked at and left (POST /api/desk/seen): each one's mark, for this visit only. */
+  seen?: Record<string, string>;
 }
 
 export const VISIT_KEY = 'rv-demo';
@@ -187,8 +189,9 @@ export class Demo {
     st.checkpoints = this.openCheckpoints();
     // Every session takes a message in the demo (the message stays on the phone).
     for (const p of st.projects || []) for (const s of p.sessions || []) if (s.surfaceId) s.live = true;
-    // A visit starts with every call new: the recording's seen marks were its own browser's, never this phone's.
-    st.deskSeen = {};
+    // A visit starts with every call new: the recording's seen marks were its own browser's, never this phone's;
+    // the calls looked at in this visit fold under "Seen, still waiting", as on a paired phone.
+    st.deskSeen = { ...(this.visit.seen || {}) };
     // The board opens on paper-boat, whose pick waits (the approved picture).
     const boat = (st.projects || []).find((p: Json) => p.id === 'paper-boat');
     if (boat && boat.primary) st.openOn = { projectId: boat.id, surfaceId: boat.primary, key: `${boat.id}/${boat.primary}`, at: new Date(this.visit.askAt - ASK_AFTER_MS).toISOString(), why: 'typed', device: null };
@@ -265,8 +268,15 @@ export class Demo {
     }
     if (p === '/api/checkpoints/answer') return this.answer(body);
     if (p === '/api/opened') return json(200, { ok: true });
-    // The Desk's calls looked at (seen, still waiting): kept on this phone only, as the page does.
-    if (p === '/api/desk/seen') return json(200, { ok: true });
+    // The Desk's calls looked at (seen, still waiting): kept for this visit, on this phone only.
+    if (p === '/api/desk/seen') {
+      if (body && typeof body.key === 'string' && typeof body.mark === 'string') {
+        this.visit.seen = { ...(this.visit.seen || {}), [body.key.slice(0, 400)]: body.mark.slice(0, 400) };
+        this.save(this.visit);
+        this.emitState();
+      }
+      return json(200, { ok: true });
+    }
     // An assistant's model menu (the Desk's Workers on): the sample's own, kept (an empty menu leaves the board's as it is).
     if (p === '/api/assistant/models') return json(200, { ok: true, menu: [] });
     if (p === '/api/send' && body && typeof body.surfaceId === 'string') {

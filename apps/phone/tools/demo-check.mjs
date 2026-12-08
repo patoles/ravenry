@@ -132,6 +132,11 @@ async function visit(scheme) {
 
   // The pick, on the app's own screen.
   const pickCp = await p.evaluate(() => window.ravenryDemo?.sample?.pick || null);
+  // Looked at on the Desk above and left: folded under "Seen, still waiting" (kept for the visit, as on a paired
+  // phone); its call alone (a tap on its alert, or the walk) has Compare.
+  check(`pick_seen_folds_${scheme}`, await p.evaluate((id) => !!document.querySelector('#dk-seen') && !!document.querySelector(`#dk .dk-card.dk-fold[data-dk-card="cp:${id}"]`) && !document.querySelector(`#dk [data-dk="compare"][data-dk-cp="${id}"]`), pickCp));
+  await p.evaluate((id) => { location.hash = '#/desk/cp:' + id; }, pickCp);
+  await until(() => p.evaluate((id) => !!document.querySelector(`#dk [data-dk="compare"][data-dk-cp="${id}"]`), pickCp), 4000);
   await click(`#dk [data-dk="compare"][data-dk-cp="${pickCp}"]`, 1500);
   await until(() => p.evaluate(() => location.pathname.startsWith('/phone/') && [...document.querySelectorAll('.ptrack img')].every((i) => i.complete && i.naturalWidth > 0) && document.querySelectorAll('.ptrack img').length === 3), 8000);
   await barOk('pick');
