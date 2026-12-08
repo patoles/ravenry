@@ -101,9 +101,10 @@ const answered = async (ctx, q) => { for (let i = 0; i < 50; i++) { const st = a
 
 /**
  * Scrolls the view under (x, y) with the wheel until `pick(tree)` (a node, drawn or not) is wholly in sight, toward it
- * by its place: as he scrolls to what he wants. Returns the tree with it in sight, or null.
+ * by its place: as he scrolls to what he wants. Returns the tree with it in sight, or null. `ok(node, tree)`: what in
+ * sight means when "its first 60 points clear of the top bar and foot" is not enough.
  */
-async function reveal(ctx, pick, { x = 560, y = 500, top = 90, bottom = 800 } = {}) {
+async function reveal(ctx, pick, { x = 560, y = 500, top = 90, bottom = 800, ok = null } = {}) {
   let ppl = 40, last = null, lastLines = 0;
   const t0 = Date.now();
   for (let i = 0; i < 25 && Date.now() - t0 < 20000; i++) {
@@ -112,7 +113,7 @@ async function reveal(ctx, pick, { x = 560, y = 500, top = 90, bottom = 800 } = 
     // Not drawn yet (a call the hub has, its state on its way to the app): waited for, 8 s at most.
     if (!n) { if (Date.now() - t0 > 8000) return null; await ctx.pump(300); i--; continue; }
     // Shown whole (or its first 60 points, for a tall card), clear of the window's top bar and foot.
-    if (n.s && n.vh >= Math.min(n.h, 60) - 1 && n.vy >= 60 && n.vy + Math.min(n.vh, 60) <= 860) return ctx.tree();
+    if (ok ? ok(n, t) : n.s && n.vh >= Math.min(n.h, 60) - 1 && n.vy >= 60 && n.vy + Math.min(n.vh, 60) <= 860) return ctx.tree();
     // Points a wheel line moved it last time: the next scroll sized by it, so it lands, never swings past.
     if (last != null && lastLines) { const moved = Math.abs(n.y - last) / Math.abs(lastLines); if (moved > 2) ppl = moved; }
     const goal = (top + bottom) / 2 - Math.min(n.h, 60) / 2;
@@ -198,17 +199,30 @@ const cardOf = (t, n) => (n ? t.ancestors(n).find((a) => a.c === 'DeskPress' && 
 /** What a card holds, drawn or scrolled away (not hidden). */
 const inCard = (t, card) => (card ? t.nodes.filter((n) => n.h > 0 && n.x >= card.x - 1 && n.y >= card.y - 1 && n.x + n.w <= card.x + card.w + 1 && n.y + n.h <= card.y + card.h + 1) : []);
 /**
- * He reads the call asking `q`: its card brought near the top of the column, whole in sight, for 3 s. True once the
- * hub has it as seen (DESK-034: most of its card in sight for 2 s); an AppError when it never does.
+ * He reads the call asking `q`: its card brought into sight in the column, most of it (80%; of a card taller than 560
+ * points, 80% of 560), and kept there 6 s. True once the hub has it as seen (DESK-034: 60% of its card in sight for
+ * 2 s); an AppError when it stayed in sight 6 s and never was.
+ * A card that arrives above it while he reads (a session's turn coming back) pushes it down, out of sight: he scrolls
+ * back to it, as the check does (3 times at most), and its 6 s start again; the app rightly counts nothing while it is
+ * away (2026-12-08: shift-return-new-line's reply to reel-maker came back as a Back to you at the column's top 1 s into
+ * cards-in-chat-panel's look, the pick, its question already in sight at the column's foot, pushed under the Trace bar).
  */
 async function lookAt(ctx, q, id) {
-  need(await reveal(ctx, (tt) => tt.nodes.find((n) => n.t === q && n.h > 0 && n.x > 270 && n.x < 900), { top: 100, bottom: 300 }), `the call "${q}" is not drawn`);
-  for (let i = 0; i < 12; i++) {
-    await ctx.pump(500);
-    const st = await ctx.B.hub.state();
-    if (Object.keys(st.deskSeen || {}).some((k) => k === `cp:${id}`)) return true;
+  const pick = (tt) => qIn(tt, q);
+  const inSight = (n, tt) => { const cd = n && n.s && n.vh >= n.h - 1 ? cardOf(tt, n) : null; return !!cd && cd.vh >= 0.8 * Math.min(cd.h, 560); };
+  for (let back = 0; back <= 3; back++) {
+    need(await reveal(ctx, pick, { top: 100, bottom: 300, ok: inSight }), `the call "${q}" is not drawn, or its card never came into sight`);
+    let away = false;
+    for (let i = 0; i < 12 && !away; i++) {
+      await ctx.pump(500);
+      const st = await ctx.B.hub.state();
+      if (Object.keys(st.deskSeen || {}).some((k) => k === `cp:${id}`)) return true;
+      const tt = await ctx.tree(true);
+      away = !inSight(pick(tt), tt);
+    }
+    if (!away) throw new AppError(`the call "${q}", most of its card in sight for 6 s, was never told to the hub as seen`);
   }
-  throw new AppError(`the call "${q}", its card in sight near the column's top for 6 s, was never told to the hub as seen`);
+  throw new CheckError(`the call "${q}" was pushed out of sight 4 times before it had 6 s in sight`);
 }
 /** Polls the tree until `fn(tree)` holds: the milliseconds it took, or null (a coarse time, a tree read each time). */
 async function pollTree(ctx, fn, timeout = 4000) {
