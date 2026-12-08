@@ -134,30 +134,49 @@ then Add for Review and Submit to App Review: the owner's own go.
 `screenshots/`, from the real app (a debug build of this repository) in
 its demo on the simulator, dark, the status bar at 9:41, no frame and no
 added text, no alpha channel; made by `apps/ios/tools/store-shots.mjs`
-(headless: `xcrun simctl boot`, never Simulator.app), the same moments as
-the Play pictures (docs/store/play/README.md). The demo's bar ("Demo.
-Sample projects, nothing leaves this phone.", "this iPad" on the iPad) is
-on each, as the app draws it.
+(headless: `xcrun simctl boot`, never Simulator.app), which fails when a
+moment is not reached and writes each PNG without its alpha channel. The
+demo's bar ("Demo. Sample projects, nothing leaves this phone.", "this
+iPad" on the iPad) is on each, as the app draws it. The app speaks English
+only, so en-US and fr-FR get the same pictures.
 
-On the store, in this order (B, board first, picked 2026-11-19), for
-en-US and fr-FR, the iPhone 6.9" set (APP_IPHONE_67) and the iPad 13"
-set (APP_IPAD_PRO_3GEN_129) alike: 2-board, 1-question, 3-pick,
-4-approve, 5-alert, 6-live. The files keep the Play pictures' numbers.
+The iPhone 6.9" set (APP_IPHONE_67) is 0.1.137's phone app (the
+navigation picture A: the Desk, Talk, Ideas, More), approved 2026-12-08,
+the same moments as the Play pictures (docs/store/play/README.md). Its
+files are numbered in the store's order: 1-desk, 2-question, 3-pick,
+4-approve, 5-alert, 6-chat, for en-US and fr-FR.
 
 | File | Size | What it shows |
 | --- | --- | --- |
-| `iphone-1-question.png` | 1320 x 2868 | notes-app's Claude asks "Ship the beta to the testers?", with Ship it, Not yet and a field for your own words. |
-| `iphone-2-board.png` | 1320 x 2868 | The board on paper-boat: the projects, "Needs you since" and the session's live screen. |
-| `iphone-3-pick.png` | 1320 x 2868 | The pick: B of three renders of the boat, the spray circled and a note pinned to it ("This, but less spray at the bow. It hides the boat."). |
-| `iphone-4-approve.png` | 1320 x 2868 | recipe-box's command, `git push origin main && npm publish`, Ravenry's warning, where it runs, Refuse and Run (Face ID first). |
-| `iphone-5-alert.png` | 1320 x 2868 | The question's alert, "Demo: notes-app needs you", held open with its answers. |
-| `iphone-6-live.png` | 1320 x 2868 | paper-boat's live screen, full, with its keys and the message box. |
+| `iphone-1-desk.png` | 1320 x 2868 | The Desk as it first meets a person: 3 calls, 2 working, the projects, Claude Code's plan usage (5 h 12%, week 38%), and Your calls with notes-app's question open on top, new: "Ship the beta to the testers?", the recommended mark on Ship it ("Recommended: ship it. Sync was the last thing the testers asked for."), Ship it, Not yet, Or say it in words. |
+| `iphone-2-question.png` | 1320 x 2868 | The same question alone, as a tap on its alert opens it ("1 of 3 calls", the next call's arrow). |
+| `iphone-3-pick.png` | 1320 x 2868 | The pick: B of three renders of the boat, the spray circled and a note pinned to it ("This, but less spray at the bow. It hides the boat."), Send B, with the note. |
+| `iphone-4-approve.png` | 1320 x 2868 | recipe-box's command alone, on devbox: `git push origin main && npm publish`, Ravenry's guess ("Publishing to npm can't be undone"), Approve (Face ID first) and Deny. |
+| `iphone-5-alert.png` | 1320 x 2868 | The question's alert, "Demo: notes-app needs you", held open with its answers, over the Desk. |
+| `iphone-6-chat.png` | 1320 x 2868 | weather-widget's chat: two earlier exchanges, "Cache the forecast calls...", the session working ("Load-testing the cache"), and words written in its box ("Keep the last forecast on screen when the provider is down."). |
+
+The iPad 13" set (APP_IPAD_PRO_3GEN_129) is the wide board, which is
+still the iPad's layout in 0.1.137 (Projects, the project's cards, the
+live screen with its keys and message box); it stays as it is until the
+iPad gets its new layout. Its files keep the Play pictures' old numbers,
+shown on the store in this order (B, board first, picked 2026-11-19):
+2-board, 1-question, 3-pick, 4-approve, 5-alert, 6-live. The tool now
+numbers a new iPad set in the store's order (1-board, 2-question, 3-pick,
+4-approve, 5-alert, 6-live).
+
+| File | Size | What it shows |
+| --- | --- | --- |
 | `ipad-1-question.png` | 2752 x 2064 | The iPad, sideways: the wide board, notes-app's question beside its live screen. |
 | `ipad-2-board.png` | 2752 x 2064 | The wide board on paper-boat: the pick waiting, the live screen. |
 | `ipad-3-pick.png` | 2752 x 2064 | The pick, B circled with its note. |
 | `ipad-4-approve.png` | 2752 x 2064 | recipe-box's command to approve. |
 | `ipad-5-alert.png` | 2752 x 2064 | The question's alert over the wide board. |
 | `ipad-6-live.png` | 2752 x 2064 | paper-boat's live screen, full, with its keys and the message box. |
+
+The demo they come from is recorded from a sample board
+(`apps/phone/tools/demo-sample.mjs`, `apps/phone/tools/demo.mjs --sample`):
+record it again first when what the pictures should show changes, then
+build and take the pictures.
 
 ```sh
 cd apps/ios
