@@ -1860,13 +1860,14 @@ flow('copy-call-command', COPY_SRC,
     c.calls.push(cp.id);
     await c.pump(800);
     const cmds = [CMD];
-    let t = await c.tree();
-    let b = null;
-    // Down the Desk's column until a command's Copy is in sight.
-    for (let i = 0; i < 20 && !b; i++) {
-      b = copyNodes(t, /^Copy /).find((n) => cmds.some((s) => (n.l || '') === `Copy ${s.slice(0, 80)}`));
-      if (!b) { await c.scroll(700, 500, 6); await c.pump(150); t = await c.tree(); }
-    }
+    // The wheel toward its card, up or down, until the command's Copy is in sight whole: a call arriving at the top of a
+    // full column comes above what is read, out of sight (docs/NAVIGATION.md "The Desk's column holds its place"), and
+    // he scrolls up to it. Scrolling down alone never met it (0.1.139: command_copy_drawn failed three runs in three).
+    const mine = (tt) => tt.nodes.find((n) => n.c === 'CodeCopyButton' && cmds.some((s) => (n.l || '') === `Copy ${s.slice(0, 80)}`));
+    const at = mine(await c.tree(true));
+    console.error(`flowcheck: command: its Copy arrived ${!at ? 'not drawn yet' : at.s ? 'in sight' : `out of sight, ${Math.round(at.y)} points down the window`}`);
+    const t = (await reveal(c, mine, { x: 700, y: 500, ok: (n) => n.s && n.vh >= n.h - 1 && n.vy >= 90 && n.vy + n.vh <= 860 })) || await c.tree();
+    const b = [mine(t)].find((n) => n && n.s) || null;
     c.ok('command_copy_drawn', !!b, copyNodes(t, /./).map((n) => n.l));
     if (!b) return;
     const want = cmds.find((s) => b.l === `Copy ${s.slice(0, 80)}`);
