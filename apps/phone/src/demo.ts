@@ -93,6 +93,13 @@ const json = (status: number, j: Json): Reply => ({ status, type: 'application/j
 /** The words a session's message box shows, from the shared strings: the demo cannot do what needs a Mac. */
 export const cannot = (): string => t('demo.cannot');
 
+/** Whether the page shows call `key` alone now (its address #/desk/<key>). */
+export function openedAlone(key: string, hash: string = typeof location === 'undefined' ? '' : location.hash): boolean {
+  let h = hash;
+  try { h = decodeURIComponent(hash); } catch { /* as it is */ }
+  return h === `#/desk/${key}`;
+}
+
 export class Demo {
   readonly sample: Sample;
   visit: Visit;
@@ -268,9 +275,10 @@ export class Demo {
     }
     if (p === '/api/checkpoints/answer') return this.answer(body);
     if (p === '/api/opened') return json(200, { ok: true });
-    // The Desk's calls looked at (seen, still waiting): kept for this visit, on this phone only.
+    // The Desk's calls seen and left: kept for this visit, on this phone only, for a call opened alone (from its
+    // alert, or the Desk's walk); one only looked at on the Desk stays new, as the Desk first meets a person.
     if (p === '/api/desk/seen') {
-      if (body && typeof body.key === 'string' && typeof body.mark === 'string') {
+      if (body && typeof body.key === 'string' && typeof body.mark === 'string' && openedAlone(body.key)) {
         this.visit.seen = { ...(this.visit.seen || {}), [body.key.slice(0, 400)]: body.mark.slice(0, 400) };
         this.save(this.visit);
         this.emitState();

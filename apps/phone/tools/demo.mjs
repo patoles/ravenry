@@ -138,6 +138,16 @@ function sessionScript(s, { screen, wait, after = '', title = s.topic }) {
 
 // The pages: the page format's playtest board, its notes dated around now.
 function preparePages({ HOME, MC }) {
+  // --sample: Claude Code's plan numbers as the hub keeps its last reading (hub/server/planusage.mjs), so the
+  // Desk shows its meter with numbers: 12% of the 5-hour window, 38% of the week, read 4 minutes ago.
+  if (SAMPLE) {
+    const now = Date.now();
+    const iso = (ms) => new Date(now + ms).toISOString();
+    fs.writeFileSync(path.join(MC, 'usage.json'), JSON.stringify({ readings: { claude: { plan: 'Max plan', at: iso(-4 * 60000), project: null, from: 'usage', windows: [
+      { key: 'five_hour', label: '5-hour', short: '5 h', percent: 12, resetsAt: iso(3.2 * 3600000) },
+      { key: 'seven_day', label: 'Weekly', short: 'week', percent: 38, resetsAt: iso(3.4 * 86400000) },
+    ] } } }, null, 2) + '\n', { mode: 0o600 });
+  }
   // --e2e: Claude Code signed in, as the person's is (hub/server/assistants.mjs signIn), so New session offers it
   // first and starts the stand-in claude above (signed out, the first signed-in assistant, OpenCode, was picked).
   if (E2E) fs.writeFileSync(path.join(HOME, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'you@example.com' } }));

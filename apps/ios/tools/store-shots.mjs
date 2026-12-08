@@ -91,8 +91,8 @@ await sleep(1500);
 // taken in the order the demo allows: its question comes once, 6 s in, with
 // its alert; the pick last, since it is answered on its own screen.
 //
-// The phone (navigation picture A): 1 the Desk, its calls looked at and
-// folded under "Seen, still waiting" and the sessions at work; 2 the
+// The phone (navigation picture A): 1 the Desk as it first meets a person,
+// its calls new, the question open on top, its plan usage; 2 the
 // question as its alert opens it, alone, the recommended mark on Ship it;
 // 3 the pick, B with the spray circled and a note; 4 the command to
 // approve; 5 the question's alert; 6 a session's chat with words written
@@ -110,6 +110,13 @@ await cmd('front');
 await sleep(1000);
 
 if (!SIDEWAYS) {
+  // 1. The Desk as it first meets a person: its calls new, the newest (the question) open on top, then the others
+  // and Working under them; nothing opened yet, so nothing under "Seen, still waiting".
+  await js('window.scrollTo(0, 0); return true;');
+  ok('the Desk, its calls new', await until(8, `const c = document.querySelector('#dk .dk-card'); return !!c && c.dataset.dkCard === 'cp:${ids.ask}' && !c.classList.contains('dk-fold') && !document.querySelector('#dk-seen') && !!document.querySelector('#dk .dk-usage:not(.none)');`));
+  await sleep(1200);
+  shot(1, 'desk');
+
   // 2. The question alone, as a tap on its alert opens it (the notification picture A).
   await callAlone(ids.ask);
   ok('the question alone', await until(8, `return !!document.querySelector('#dk [data-dk="choice"][data-dk-cp="${ids.ask}"]') && !!document.querySelector('#dk .rline');`));
@@ -123,18 +130,8 @@ if (!SIDEWAYS) {
   await js('window.scrollTo(0, 0); return true;');
   await sleep(2600);
   shot(4, 'approve');
-
-  // The pick looked at too, so the Desk folds all three under "Seen, still waiting".
-  await callAlone(ids.pick);
-  await until(8, `return !!document.querySelector('#dk [data-dk="compare"][data-dk-cp="${ids.pick}"]');`);
-  await sleep(2600);
-
-  // 1. The Desk: the calls, the sessions at work.
   await click('#dk [data-dk="one-desk"]');
-  ok('the Desk folded', await until(8, "return document.querySelectorAll('#dk .dk-card.dk-fold').length === 3 && !!document.querySelector('#dk-seen');"));
-  await js('window.scrollTo(0, 0); return true;');
-  await sleep(1500);
-  shot(1, 'desk');
+  await sleep(1000);
 
   // 6. weather-widget's chat, from its row on its project's page, with words written in its box.
   await js("location.hash = '#/desk/project/weather-widget'; return true;");

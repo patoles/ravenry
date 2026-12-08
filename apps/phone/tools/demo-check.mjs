@@ -64,6 +64,7 @@ async function visit(scheme) {
   await sleep(800);
   await barOk('board');
   check(`no_mac_controls_${scheme}`, await p.evaluate(() => ![...document.querySelectorAll('[data-act="open"], .cx-chip')].some((e) => e.offsetParent !== null)));
+  check(`plan_usage_meter_${scheme}`, await p.evaluate(() => { const u = document.querySelector('#dk .dk-usage'); return !!u && !u.classList.contains('none') && /38%/.test(u.textContent); }));
   check(`opens_on_the_desk_${scheme}`, await p.evaluate(() => !!document.querySelector('#dk .dk-card') && !document.querySelector('#d-strip')));
   await shot('01-board');
 
@@ -132,11 +133,8 @@ async function visit(scheme) {
 
   // The pick, on the app's own screen.
   const pickCp = await p.evaluate(() => window.ravenryDemo?.sample?.pick || null);
-  // Looked at on the Desk above and left: folded under "Seen, still waiting" (kept for the visit, as on a paired
-  // phone); its call alone (a tap on its alert, or the walk) has Compare.
-  check(`pick_seen_folds_${scheme}`, await p.evaluate((id) => !!document.querySelector('#dk-seen') && !!document.querySelector(`#dk .dk-card.dk-fold[data-dk-card="cp:${id}"]`) && !document.querySelector(`#dk [data-dk="compare"][data-dk-cp="${id}"]`), pickCp));
-  await p.evaluate((id) => { location.hash = '#/desk/cp:' + id; }, pickCp);
-  await until(() => p.evaluate((id) => !!document.querySelector(`#dk [data-dk="compare"][data-dk-cp="${id}"]`), pickCp), 4000);
+  // Only looked at on the Desk above, never opened alone: still full there, nothing under "Seen, still waiting".
+  check(`looked_at_stays_new_${scheme}`, await p.evaluate((id) => !document.querySelector('#dk-seen') && !!document.querySelector(`#dk [data-dk="compare"][data-dk-cp="${id}"]`), pickCp));
   await click(`#dk [data-dk="compare"][data-dk-cp="${pickCp}"]`, 1500);
   await until(() => p.evaluate(() => location.pathname.startsWith('/phone/') && [...document.querySelectorAll('.ptrack img')].every((i) => i.complete && i.naturalWidth > 0) && document.querySelectorAll('.ptrack img').length === 3), 8000);
   await barOk('pick');

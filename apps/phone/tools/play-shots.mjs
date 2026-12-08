@@ -6,8 +6,8 @@
 // moments as the App Store's phone pictures (apps/ios/tools/store-shots.mjs),
 // numbered in the store's order:
 //
-//   1 the Desk: the calls looked at, folded under "Seen, still waiting", and
-//     the sessions at work;
+//   1 the Desk as it first meets a person: its calls new, the question
+//     open on top, the plan usage meter;
 //   2 the question alone, as its alert opens it, the recommended mark on
 //     Ship it;
 //   3 the pick: B, the spray circled and a note pinned to it;
@@ -179,6 +179,12 @@ try {
   shade.close();
   await sleep(1200);
 
+  // 1. The Desk as it first meets a person: its calls new, the question open on top; nothing opened yet.
+  await page('window.scrollTo(0, 0)');
+  ok('the Desk, its calls new', await until(() => page(`(() => { const c = document.querySelector('#dk .dk-card'); return !!c && c.dataset.dkCard === 'cp:${ids.ask}' && !c.classList.contains('dk-fold') && !document.querySelector('#dk-seen') && !!document.querySelector('#dk .dk-usage:not(.none)'); })()`), 8000, 400));
+  await sleep(1200);
+  shot(1, 'desk');
+
   // 2. The question alone, as a tap on its alert opens it.
   await callAlone(ids.ask);
   ok('the question alone', await until(() => page(`!!document.querySelector('#dk [data-dk="choice"][data-dk-cp="${ids.ask}"]') && !!document.querySelector('#dk .rline')`), 8000, 400));
@@ -190,18 +196,6 @@ try {
   ok('the command alone', await until(() => page(`!!document.querySelector('#dk [data-dk="approve"][data-dk-cp="${ids.approve}"]')`), 8000, 400));
   await sleep(2600);
   shot(4, 'approve');
-
-  // The pick looked at too, so the Desk folds all three.
-  await callAlone(ids.pick);
-  await until(() => page(`!!document.querySelector('#dk [data-dk="compare"][data-dk-cp="${ids.pick}"]')`), 8000, 400);
-  await sleep(2600);
-
-  // 1. The Desk.
-  await page('document.querySelector(\'#dk [data-dk="one-desk"]\').click()');
-  ok('the Desk folded', await until(() => page("document.querySelectorAll('#dk .dk-card.dk-fold').length === 3 && !!document.querySelector('#dk-seen')"), 8000, 400));
-  await page('window.scrollTo(0, 0)');
-  await sleep(1500);
-  shot(1, 'desk');
 
   // 3. The pick, on the app's own screen: B, a ring round the spray, a note.
   await callAlone(ids.pick);
