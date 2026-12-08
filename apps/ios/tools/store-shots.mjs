@@ -62,8 +62,6 @@ function shot(k, name) {
   console.log(to);
 }
 const click = (sel) => js(`const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true;`);
-// A project: its chip on the phone board, its row in the iPad's wide one.
-const project = (id) => js(`const e = document.querySelector('.row[data-id="${id}"]') || document.querySelector('#pchips .pchip[data-id="${id}"]'); if (!e) return false; e.click(); return true;`);
 
 execFileSync(path.join(IOS, 'scripts', 'build.sh'), [], { env, stdio: ['ignore', 'ignore', 'inherit'] });
 try { simctl('uninstall', UDID, 'dev.ravenry.ios'); } catch { /* not there */ }
@@ -81,24 +79,30 @@ if (!fs.existsSync(path.join(SIG, 'ready'))) { console.error(`the test did not o
 let failed = 0;
 const ok = (what, v) => { if (!v) { failed++; console.error(`store-shots: ${what}`); } return v; };
 ok('the demo board', await until(30, "return !!document.querySelector('.rv-demo') && document.body.innerText.includes('paper-boat');"));
-// --sideways: an iPad turned (the wide board at its widest); simctl takes the pictures sideways too.
+// --sideways: an iPad turned, which draws the Mac's Desk carried over (docs/NAVIGATION.md, "The iPad"); simctl takes
+// the pictures sideways too.
 const SIDEWAYS = args.includes('--sideways');
 // Turned each time: a simulator keeps the way it was left.
 ok('the way it is held', (await cmd(SIDEWAYS ? 'sideways' : 'upright')) === 'ok');
 await sleep(1500);
+// Sideways: the sidebar, the top bar and the Desk in the middle, never the old wide board (its tabs, its project
+// list, its project view, the live screen's keys). Upright: the phone's board.
+const PAD = "const v = (s) => [...document.querySelectorAll(s)].some((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'); const pad = document.querySelector('#mc').classList.contains('ipd') && v('#ipd-side .ipd-row') && v('#ipd-head .ipd-title'); const old = v('#views') || v('#list') || v('#pchips') || v('#sheet .lv') || v('#d-strip') || v('.kb, [data-ls=\"keys\"], .ls-kb');";
+const layout = (secs = 8) => until(secs, SIDEWAYS ? `${PAD} return pad && !old;` : "return !document.querySelector('#mc').classList.contains('ipd');");
+ok(SIDEWAYS ? 'the Desk carried over' : 'the phone\'s board', await layout(15));
 
 // The pictures, numbered in the store's order (docs/store/apple/UPLOAD.md),
 // taken in the order the demo allows: its question comes once, 6 s in, with
-// its alert; the pick last, since it is answered on its own screen.
-//
-// The phone (navigation picture A): 1 the Desk as it first meets a person,
-// its calls new, the question open on top, its plan usage; 2 the
-// question as its alert opens it, alone, the recommended mark on Ship it;
-// 3 the pick, B with the spray circled and a note; 4 the command to
-// approve; 5 the question's alert; 6 a session's chat with words written
-// to it. The iPad (the wide board, unchanged there): 1 the board on
-// paper-boat; 2 the question beside its live screen; 3 the pick; 4 the
-// command; 5 the alert; 6 a live screen full with its keys and box.
+// its alert; the pick last, since it is answered on its own screen. The same
+// moments on the phone (navigation picture A) and on the iPad sideways (the
+// Mac's Desk carried over, its sidebar and top bar on each): 1 the Desk as
+// it first meets a person, its calls new, the question open on top, its
+// plan usage (the phone's card, the iPad's top bar chip; on the iPad
+// Working beside Your calls); 2 the question as its alert opens it, alone,
+// the recommended mark on Ship it; 3 the pick, B with the spray circled and
+// a note; 4 the command to approve; 5 the question's alert; 6 a session's
+// chat with words written to it (on the iPad the panel on the right, the
+// Desk beside it).
 const callAlone = async (id) => { await js(`location.hash = '#/desk/cp:' + ${JSON.stringify(id)}; return true;`); };
 const ids = JSON.parse(await js('return { ask: window.ravenryDemo.sample.ask, approve: window.ravenryDemo.sample.approve, pick: window.ravenryDemo.sample.pick };'));
 
@@ -109,78 +113,57 @@ if (ok(`the alert (${banner})`, banner === 'ok')) { await sleep(800); shot(5, 'a
 await cmd('front');
 await sleep(1000);
 
-if (!SIDEWAYS) {
-  // 1. The Desk as it first meets a person: its calls new, the newest (the question) open on top, then the others
-  // and Working under them; nothing opened yet, so nothing under "Seen, still waiting".
-  await js('window.scrollTo(0, 0); return true;');
-  ok('the Desk, its calls new', await until(8, `const c = document.querySelector('#dk .dk-card'); return !!c && c.dataset.dkCard === 'cp:${ids.ask}' && !c.classList.contains('dk-fold') && !document.querySelector('#dk-seen') && !!document.querySelector('#dk .dk-usage:not(.none)');`));
-  await sleep(1200);
-  shot(1, 'desk');
+// 1. The Desk as it first meets a person: its calls new, the newest (the question) open on top, then the others
+// and Working under them (beside them on the iPad); nothing opened yet, so nothing under "Seen, still waiting".
+await js('window.scrollTo(0, 0); return true;');
+const usage = SIDEWAYS ? '#ipd-head .ipd-usage' : '#dk .dk-usage:not(.none)';
+ok('the Desk, its calls new', await until(8, `const c = document.querySelector('#dk .dk-card'); return !!c && c.dataset.dkCard === 'cp:${ids.ask}' && !c.classList.contains('dk-fold') && !document.querySelector('#dk-seen') && !!document.querySelector('${usage}');`));
+await sleep(1200);
+ok('the layout on the Desk', await layout());
+shot(1, 'desk');
 
-  // 2. The question alone, as a tap on its alert opens it (the notification picture A).
-  await callAlone(ids.ask);
-  ok('the question alone', await until(8, `return !!document.querySelector('#dk [data-dk="choice"][data-dk-cp="${ids.ask}"]') && !!document.querySelector('#dk .rline');`));
-  await js('window.scrollTo(0, 0); return true;');
-  await sleep(2600);
-  shot(2, 'question');
+// 2. The question alone, as a tap on its alert opens it (the notification picture A).
+await callAlone(ids.ask);
+ok('the question alone', await until(8, `return !!document.querySelector('#dk [data-dk="choice"][data-dk-cp="${ids.ask}"]') && !!document.querySelector('#dk .rline');`));
+await js('window.scrollTo(0, 0); return true;');
+await sleep(2600);
+ok('the layout on the question', await layout());
+shot(2, 'question');
 
-  // 4. The command to approve: recipe-box's, Ravenry's guess, Approve (Face ID first) and Deny.
-  await callAlone(ids.approve);
-  ok('the command alone', await until(8, `return !!document.querySelector('#dk [data-dk="approve"][data-dk-cp="${ids.approve}"]');`));
-  await js('window.scrollTo(0, 0); return true;');
-  await sleep(2600);
-  shot(4, 'approve');
-  await click('#dk [data-dk="one-desk"]');
-  await sleep(1000);
+// 4. The command to approve: recipe-box's, Ravenry's guess, Approve (Face ID first) and Deny.
+await callAlone(ids.approve);
+ok('the command alone', await until(8, `return !!document.querySelector('#dk [data-dk="approve"][data-dk-cp="${ids.approve}"]');`));
+await js('window.scrollTo(0, 0); return true;');
+await sleep(2600);
+ok('the layout on the command', await layout());
+shot(4, 'approve');
+await click('#dk [data-dk="one-desk"]');
+await sleep(1000);
 
-  // 6. weather-widget's chat, from its row on its project's page, with words written in its box.
+// 6. weather-widget's chat with words written in its box: on the phone from its row on its project's page; on the
+// iPad from its Working row on the Desk, the chat the panel on the right and the Desk beside it.
+if (SIDEWAYS) {
+  await js("location.hash = '#/desk'; return true;");
+  await sleep(800);
+  ok('weather-widget\'s Working row', (await js("const b = [...document.querySelectorAll('#dk .dk-mv[data-dk=\"chat\"]')].find((x) => /weather-widget/.test(x.textContent)); if (!b) return false; b.click(); return true;")) === 'true');
+} else {
   await js("location.hash = '#/desk/project/weather-widget'; return true;");
   ok('weather-widget\'s page', await until(8, "return !!document.querySelector('[data-pp-session] .pp-ses-b');"));
   await click('[data-pp-session] .pp-ses-b');
-  ok('its chat', await until(10, "const c = document.querySelector('#dk-chat'); return !!c && !c.hidden && /Cache the forecast calls/.test(c.innerText);"));
-  await js("const t = [...document.querySelectorAll('textarea')].find((x) => x.offsetParent); if (!t) return false; t.value = 'Keep the last forecast on screen when the provider is down.'; t.dispatchEvent(new Event('input', { bubbles: true })); window.scrollTo(0, 0); return true;");
-  await sleep(1500);
-  shot(6, 'chat');
-  await js("location.hash = '#/desk'; return true;");
-  await sleep(1000);
-
-  // 3. The pick: three renders, B, the spray circled and a note pinned to it.
-  await callAlone(ids.pick);
-  await sleep(1200);
-  await click(`#dk [data-dk="compare"][data-dk-cp="${ids.pick}"]`);
-} else {
-  // 2. The question's card in its project, beside its live screen.
-  await project('notes-app');
-  await sleep(1200);
-  await js("const e = document.querySelector('[data-act=cp-choice]'); if (e) e.scrollIntoView({ block: 'center' }); return !!e;");
-  await sleep(600);
-  shot(2, 'question');
-
-  // 1. The board on paper-boat: Needs you, and the session's live screen.
-  await project('paper-boat');
-  await sleep(1500);
-  shot(1, 'board');
-
-  // 6. Its live screen, full.
-  await js("const b = document.querySelector('#lv-exp'); if (b && b.getClientRects().length) b.click(); else document.querySelector('#lv-scroll').click(); return true;");
-  ok('the live screen full', await until(5, "return !document.querySelector('#lv-fs').hidden;"));
-  await sleep(1500);
-  shot(6, 'live');
-  await js('window.ravenryBack(); return true;');
-  await sleep(1000);
-
-  // 4. The command to approve: recipe-box's, its warning, Refuse and Run.
-  await project('recipe-box');
-  await sleep(1200);
-  await js("const e = document.querySelector('[data-act=cp-run]'); if (e) e.scrollIntoView({ block: 'center' }); return !!e;");
-  await sleep(800);
-  shot(4, 'approve');
-
-  // 3. The pick (below), from paper-boat's card.
-  await project('paper-boat');
-  await sleep(1000);
-  await click('[data-act=cp-open]');
 }
+ok('its chat', await until(10, `const c = document.querySelector('#dk-chat'); return !!c && !c.hidden && /Cache the forecast calls/.test(c.innerText)${SIDEWAYS ? " && document.querySelector('#mc').classList.contains('ipd-panel') && !document.querySelector('#dk').hidden" : ''};`));
+await js("const t = [...document.querySelectorAll('#dk-ch-foot textarea')].find((x) => x.offsetParent); if (!t) return false; t.value = 'Keep the last forecast on screen when the provider is down.'; t.dispatchEvent(new Event('input', { bubbles: true })); window.scrollTo(0, 0); return true;");
+await sleep(1500);
+ok('the layout with the chat', await layout());
+shot(6, 'chat');
+if (SIDEWAYS) await click('#dk-ch-head [data-ipd="close"]');
+await js("location.hash = '#/desk'; return true;");
+await sleep(1000);
+
+// 3. The pick: three renders, B, the spray circled and a note pinned to it.
+await callAlone(ids.pick);
+await sleep(1200);
+await click(`#dk [data-dk="compare"][data-dk-cp="${ids.pick}"]`);
 ok('the pick', await until(10, "return document.querySelectorAll('.ptrack img').length === 3 && [...document.querySelectorAll('.ptrack img')].every((i) => i.complete && i.naturalWidth > 0);"));
 await js("const t = document.querySelector('.ptrack'); t.scrollLeft = t.clientWidth; return true;");
 ok('B', await until(5, 'return /B, 2 of 3/.test(document.body.innerText);'));
