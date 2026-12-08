@@ -155,23 +155,20 @@ files are numbered in the store's order: 1-desk, 2-question, 3-pick,
 | `iphone-5-alert.png` | 1320 x 2868 | The question's alert, "Demo: notes-app needs you", held open with its answers, over the Desk. |
 | `iphone-6-chat.png` | 1320 x 2868 | weather-widget's chat: two earlier exchanges, "Cache the forecast calls...", the session working ("Load-testing the cache"), and words written in its box ("Keep the last forecast on screen when the provider is down."). |
 
-The iPad 13" set (APP_IPAD_PRO_3GEN_129) is the wide board, which is
-still the iPad's layout in 0.1.137 (Projects, the project's cards, the
-live screen with its keys and message box); it stays as it is until the
-iPad gets its new layout. Its files keep the Play pictures' old numbers,
-shown on the store in this order (B, board first, picked 2026-11-19):
-2-board, 1-question, 3-pick, 4-approve, 5-alert, 6-live. The tool now
-numbers a new iPad set in the store's order (1-board, 2-question, 3-pick,
-4-approve, 5-alert, 6-live).
+The iPad 13" set (APP_IPAD_PRO_3GEN_129) is the iPad held sideways, the
+Mac's Desk carried over (0.1.138, docs/NAVIGATION.md "The iPad"): the
+same six moments as the iPhone, numbered in the store's order (approved
+2026-12-08). iPadOS draws its window corner at the bottom right, and the
+simulator shows the alert as a plain banner.
 
 | File | Size | What it shows |
 | --- | --- | --- |
-| `ipad-1-question.png` | 2752 x 2064 | The iPad, sideways: the wide board, notes-app's question beside its live screen. |
-| `ipad-2-board.png` | 2752 x 2064 | The wide board on paper-boat: the pick waiting, the live screen. |
-| `ipad-3-pick.png` | 2752 x 2064 | The pick, B circled with its note. |
-| `ipad-4-approve.png` | 2752 x 2064 | recipe-box's command to approve. |
-| `ipad-5-alert.png` | 2752 x 2064 | The question's alert over the wide board. |
-| `ipad-6-live.png` | 2752 x 2064 | paper-boat's live screen, full, with its keys and the message box. |
+| `ipad-1-desk.png` | 2752 x 2064 | The sidebar, the top bar with the plan usage, Your calls with notes-app's question open (the recommended mark on Ship it) and recipe-box's command, Working beside them. |
+| `ipad-2-question.png` | 2752 x 2064 | The question alone in the middle, "1 of 3 calls", Ship it, Not yet and Or say it in words. |
+| `ipad-3-pick.png` | 2752 x 2064 | The pick, B circled with its note, Circle again and Send B, with the note. |
+| `ipad-4-approve.png` | 2752 x 2064 | recipe-box's command on devbox, Ravenry's guess, Approve and Deny. |
+| `ipad-5-alert.png` | 2752 x 2064 | The question's alert, "Demo: notes-app needs you", over the Desk. |
+| `ipad-6-chat.png` | 2752 x 2064 | weather-widget's chat as the panel on the right, the Desk beside it, words written in its box. |
 
 The demo they come from is recorded from a sample board
 (`apps/phone/tools/demo-sample.mjs`, `apps/phone/tools/demo.mjs --sample`):
