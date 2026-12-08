@@ -1426,6 +1426,22 @@ body.iph-on{overflow:hidden}
 .dk-h{font-size:17px;font-weight:700;margin:8px 4px 0;display:flex;align-items:baseline;gap:6px;color:var(--tx)}
 .dk-h .n.you{color:var(--you)}.dk-h .n.ok{color:var(--ok)}.dk-h .n.work{color:var(--work)}
 .dk-sub{font-size:14px;font-weight:700;margin:6px 4px 0;display:flex;gap:6px;color:var(--tx)}.dk-sub span{color:var(--wait)}
+/* A section's head stays at the top while its section is read (the new-above picture B): sticky under what covers the
+   page's top (--dk-stick, app.js deskPinUpdate: the count chips, the iPad's top bar), in the window's colour, a line
+   under it once pinned. Its room below (padding 8, margin -8) is drawn over the gap under it, so the column lays out as
+   before. Each section of the right-hand column is its own box (.dk-sec): its head goes with it. */
+.dk-sec{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dk-pin{position:sticky;top:var(--dk-stick,0px);z-index:11;display:flex;align-items:center;gap:10px;margin:2px 0 -8px;padding:6px 4px 8px;background:var(--win)}
+.dk-pin>.dk-h,.dk-pin>.dk-sub{margin:0}
+.dk-pin.sub{margin-top:0}
+.dk-pin.stuck{box-shadow:0 1px 0 var(--sep)}
+/* "1 new above · notes-app ↑" on the head pinned: the calls' colour, a tap goes up to the newest (app.js deskGoUp). */
+.dk-new{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:15px;font-size:14px;font-weight:600;background:var(--you-t);color:var(--you);cursor:pointer;white-space:nowrap;flex:none;min-width:0;-webkit-tap-highlight-color:transparent;margin-right:auto}
+.dk-new i{width:7px;height:7px;border-radius:50%;background:var(--you);flex:none}
+.dk-new .nm{color:var(--tx);font-weight:500;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+.dk-new svg{color:var(--tx);flex:none}
+.dk-new:active{filter:brightness(1.25)}
+@media (max-width: 599px){ .dk-new{margin-left:auto;margin-right:0}.dk-new .nm{display:none} }
 .dk-empty{margin:0 4px;color:var(--tx3);font-size:13.5px}
 /* A call (the cards picture I, with the reply box D): a band leads (its kind in orange, its piece of work's progress,
    how long it waited, the plan's steps as a bar), then the project the bold headline, its title the grey line under it. */
@@ -2496,6 +2512,7 @@ button.ipd-gh{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .mc.ipd.ipd-panel .dk-col{flex:none !important}
 .mc.ipd .dk{font-size:15px}
 .mc.ipd .dk-h{font-size:22px;margin-top:12px}
+.mc.ipd .dk-pin{margin-top:6px}.mc.ipd .dk-pin.dk-hrow{margin-top:10px;padding-right:0}.mc.ipd .dk-pin>.dk-h{margin:0}
 .dk-hrow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}
 .dk-hrow .dk-h{margin-top:0}
 .mc.ipd .dk1-hw{margin-top:-14px}

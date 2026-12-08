@@ -606,6 +606,52 @@ question read every 300 ms, never more than 4 points from where it was);
 (the phone at 412: two new calls above the call read, read every 100 ms,
 within 2 px).
 
+### A call that arrives above: said on the pinned head
+
+The maintainer's pick, 2026-12-08 (the new-above picture B: "the Your calls
+head stays at the top while you are in your calls; its count goes to 6 and
+says 1 new above; a click goes up"). Held in place, a call arriving above
+the card read lands out of sight; the counts alone said it.
+
+- **The head pinned**: once the column is scrolled past a section's head,
+  that head stays at the column's top while its section is read: "Your
+  calls · 6" with Updates at its right (the notifications picture A) while
+  in Your calls, and read further down, Ready to accept, Being checked,
+  Sent back, Moving, Waiting on others or Idle, whichever section the top
+  of the screen is in. On the Mac the column starts under it (a bar in the
+  window's colour, a line at its foot; nothing is drawn over a card); on the
+  phone, the iPad held sideways and a browser it is the section's own head,
+  sticky under the count chips (the iPad's top bar), a line under it once
+  pinned.
+- **The words**: a call that arrives while the column holds, its card's top
+  above the screen's (under the pinned head), is said on the head pinned
+  then, whichever section's it is, in the calls' colour: "1 new above ·
+  notes-app ↑" (the project of the one call; on a phone "1 new above ↑"),
+  "2 new above ↑" for more. Nothing floats: the words are part of the head.
+- **Going up**: a press or a tap on them scrolls to the newest of those
+  calls, its top just under the pinned head (the column at its top when that
+  is where it lies). A call that came above is no longer said once it is in
+  sight (its top on the screen, or the card across the whole screen) or below
+  it, by that press or by a scroll; the words go with the last.
+- Another page and back, the column opens where it always did: only what
+  arrives while the Desk's column is shown is said.
+
+Checks: `flowcheck --only desk-new-above-marker` (the Mac at 1440 x 900: a
+call read mid-column, a call asked above it: "Your calls · N+1", "1 new
+above", the call's project as its card says it, "↑" and Updates on the
+pinned head's row; a press
+brings the call into sight and the words go; read below Your calls, a call
+asked above is said on that section's pinned head, a press goes up to it);
+`apps/phone/tools/seen-web-check.mjs` new_above_* (the phone at 412 x 520:
+"1 new above" then "2 new above" on Your calls' head pinned under the chips,
+no project name at a phone's width, a tap brings the newest in sight under
+the head and the words go); `apps/phone/tools/desk-web-check.mjs`
+new_above_rides_on_the_section_head_read, new_above_tap_goes_up_from_below
+(412 x 700: read in the right-hand column's first section, a call asked
+above is said on that section's pinned head, a tap goes up to it);
+`apps/phone/tools/ipad-nav-check.mjs` *_calls_head_pinned_under_the_top_bar
+(sideways: Your calls' head with Updates held under the top bar).
+
 ## Labels and controls
 
 The maintainer, 2026-12-01: "nothing happens when I click on Opus", then "Is

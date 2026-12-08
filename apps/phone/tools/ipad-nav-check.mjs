@@ -189,6 +189,22 @@ try {
     const groups = await p.evaluate(() => ({ heads: [...document.querySelectorAll('#ipd-side .ipd-gh')].map((e) => e.textContent.trim()), rows: [...document.querySelectorAll('#ipd-side [data-ipd="project"]')].map((b) => `${b.dataset.ipdId}:${(b.querySelector('.ipd-c') || {}).textContent || ''}`), chips: [...document.querySelectorAll('#ipd-head .ipd-chip')].map((b) => b.textContent.trim()), nw: !!document.querySelector('#ipd-head .ipd-nw') }));
     check(`${name}_sidebar_projects_grouped_and_counts`, groups.heads[0] === T_('nav.needsYou') && groups.rows.some((r) => /^(chord-lab|song-book|map-sketch):1$/.test(r)) && groups.chips.some((t) => /calls wait for you|call waits for you/.test(t)) && groups.nw, JSON.stringify(groups));
     await p.screenshot({ path: path.join(OUT, `${name}-desk.png`) });
+    // Scrolled into Your calls (a shorter window, so its calls run past the screen): its head with Updates stays at the
+    // top under the top bar, a line under it (the new-above picture B, app.css .dk-pin).
+    await rotate(p, w, 560);
+    await sleep(400);
+    const pinAt = await p.evaluate(() => {
+      const pin = document.querySelector('#dk [data-dk-pin="calls"]');
+      const bar = document.querySelector('#ipd-head');
+      if (!pin || !bar) return null;
+      window.scrollTo(0, 260);
+      return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r({ y: Math.round(window.scrollY), top: Math.round(pin.getBoundingClientRect().top), bar: Math.round(bar.getBoundingClientRect().bottom), stuck: pin.classList.contains('stuck'), updates: pin.querySelectorAll('button').length > 0 }))));
+    });
+    check(`${name}_calls_head_pinned_under_the_top_bar`, !!pinAt && pinAt.y > 0 && Math.abs(pinAt.top - pinAt.bar) <= 1 && pinAt.stuck && pinAt.updates, JSON.stringify(pinAt));
+    await p.screenshot({ path: path.join(OUT, `${name}-desk-pinned.png`) });
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await rotate(p, w, h);
+    await sleep(400);
 
     // A session's chat: the panel on the right, the Desk beside it.
     // The 13-inch answers the ask there; the 11-inch opens the pick's chat (the ask is answered by then).

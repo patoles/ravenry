@@ -19,6 +19,11 @@
 //     colour, project, waiting, the whole question in bold, cut only at its
 //     end), the pick with its strip of pictures, B blue;
 //   - two new calls: full, above the rule;
+//   - the two arriving above the call read, out of sight (the column holds
+//     its place): Your calls' head pinned at the top under the chips says
+//     "Your calls · 5" and "1 new above", then "2 new above" (the new-above
+//     picture B); a tap on it goes up to the newest, in sight under the
+//     head, the words gone (read below Your calls: desk-web-check.mjs);
 //   - the counts still count the folded ones: the badge, the calls chip and
 //     Your calls say 5;
 //   - the pick tapped once: its chat at once, the pick at its foot with its
@@ -173,7 +178,18 @@ try {
   const held0 = await readAt(cardSel(K.ask));
   const heldReads = [];
   let heldOn = true;
-  const heldWatch = (async () => { while (heldOn) { heldReads.push(await readAt(cardSel(K.ask)).catch(() => null)); await sleep(100); } })();
+  // What the head pinned at the top says meanwhile (the new-above picture B).
+  const pinNow = () => p.evaluate(() => {
+    const pin = document.querySelector('#dk .dk-pin.stuck');
+    const mark = document.querySelector('#dk [data-dk-new]');
+    const sum = document.querySelector('#dk .dk-sum');
+    const r = pin && pin.getBoundingClientRect();
+    return { pin: pin ? pin.dataset.dkPin : null, head: pin ? pin.querySelector('.dk-h, .dk-sub').innerText.replace(/\s+/g, ' ').trim() : null, top: r ? Math.round(r.top) : null, bottom: r ? Math.round(r.bottom) : null,
+      under: sum ? Math.round(sum.getBoundingClientRect().bottom) : 0, mark: mark ? mark.innerText.replace(/\s+/g, ' ').trim() : null, inPin: !!(mark && pin && pin.contains(mark)), arrow: !!(mark && mark.querySelector('svg')),
+      markColor: mark ? getComputedStyle(mark).color : null, nameShown: !!(mark && mark.querySelector('.nm') && mark.querySelector('.nm').offsetWidth) };
+  });
+  const marks = [];
+  const heldWatch = (async () => { while (heldOn) { heldReads.push(await readAt(cardSel(K.ask)).catch(() => null)); marks.push((await pinNow().catch(() => ({}))).mark || null); await sleep(100); } })();
   const fresh = await NEW_CALLS.make(B, T);
   check('two_new_calls_at_the_hub', fresh.length === 2, JSON.stringify(fresh.map((x) => x && x.kind)));
   const d2 = await until(async () => { const d = await desk(); return d && d.order.length === 5 ? d : null; }, 20000);
@@ -184,6 +200,20 @@ try {
   const heldNow = await readAt(cardSel(K.ask));
   check('new_calls_above_keep_the_card_read_in_place', !!held0 && held0.y > 0 && heldMoved.length > 5 && heldMoved.every((d) => Math.abs(d) <= 2) && !!heldNow && heldNow.y > held0.y,
     JSON.stringify({ held0, moved: [...new Set(heldMoved)], now: heldNow }));
+  // ------------------------------------------------------------ said on the head pinned at the top (picture B)
+  const pin1 = await pinNow();
+  const saidSeen = [...new Set(marks.filter(Boolean))];
+  check('new_above_on_your_calls_pinned_head', pin1.pin === 'calls' && /^Your calls\s*·\s*5$/.test(pin1.head || '') && Math.abs(pin1.top - pin1.under) <= 1 && pin1.inPin && pin1.arrow && pin1.markColor === 'rgb(255, 159, 10)',
+    JSON.stringify(pin1));
+  check('new_above_counts_each_call_no_name_on_a_phone', saidSeen.includes(T_('desk.newAboveOne')) && pin1.mark === T_('desk.newAboveN', { n: 2 }) && !pin1.nameShown, JSON.stringify({ saidSeen, now: pin1.mark, name: pin1.nameShown }));
+  await p.screenshot({ path: path.join(OUT, 'phone-new-above.png') });
+  // A tap on it: up to the newest (the first of Your calls), its top in sight under the head; the words gone.
+  const newest = d2 ? d2.order[0].key : null;
+  await p.tap('#dk [data-dk-new]').catch(() => null);
+  await sleep(400);
+  const up = await p.evaluate((sel) => { const el = document.querySelector(sel); const pin = document.querySelector('#dk [data-dk-pin="calls"]'); const line = pin.getBoundingClientRect().bottom; return el ? { top: Math.round(el.getBoundingClientRect().top), line: Math.round(line), mark: !!document.querySelector('#dk [data-dk-new]'), y: Math.round(window.scrollY) } : null; }, cardSel(newest));
+  check('new_above_tap_goes_up_to_the_newest', !!up && up.top >= up.line - 1 && up.top <= up.line + 40 && !up.mark, JSON.stringify(up));
+  await p.screenshot({ path: path.join(OUT, 'phone-new-above-gone-up.png') });
   await p.setViewportSize({ width: 412, height: 915 });
   await sleep(300);
   check('new_calls_full_above_the_rule', !!d2 && d2.rule && d2.rule.at === 2 && d2.order.slice(0, 2).every((x) => !x.folded) && d2.order.slice(2).every((x) => x.folded), JSON.stringify(d2 && { rule: d2.rule, o: d2.order.map((x) => [x.key, x.folded]) }));

@@ -150,7 +150,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { lanAddress, phoneProxy, phoneFetch } from '../../../hub/tools/as-phone.mjs';
-import { startDeskBoard, writeTraceFixture, ZONE, writeLongTranscript, PICK, ASK, LIVE_SCREEN, NEXT_STEP } from './desk-board.mjs';
+import { startDeskBoard, writeTraceFixture, ZONE, writeLongTranscript, PICK, ASK, LIVE_SCREEN, NEXT_STEP, BIN as DESK_BIN } from './desk-board.mjs';
+import { execFileSync } from 'node:child_process';
 import { landing } from '../src/landing.ts';
 import { png } from '../../macos/scripts/deskchat-fixture.mjs';
 import { TALK_TITLE } from '../../macos/scripts/desk-fixture.mjs';
@@ -2157,6 +2158,38 @@ try {
     await c.close();
   }
   await c412.close();
+  // ------------------------------------------------------------ a call arriving above, read below Your calls
+  // (the new-above picture B, docs/NAVIGATION.md "A call that arrives above: said on the pinned head"): read in the
+  // right-hand column's first section (its head pinned under the chips), a new call asked lands above, out of sight;
+  // "1 new above ↑" rides on that pinned head; a tap goes up to it, in sight under Your calls' head, the words gone.
+  // Last of this check: the call stays open.
+  {
+    const { c: cn, p: pn } = await opened(412, 700);
+    const sec = await pn.evaluate(() => {
+      const pin = document.querySelector('#dk [data-dk-col="rest"] .dk-pin');
+      if (!pin) return null;
+      pin.style.position = 'relative';
+      const top = pin.getBoundingClientRect().top + window.scrollY;
+      pin.style.position = '';
+      const sum = document.querySelector('#dk .dk-sum');
+      window.scrollTo(0, Math.round(top - (sum ? sum.getBoundingClientRect().height : 0) + 60));
+      return pin.dataset.dkPin;
+    });
+    await sleep(600);
+    const garden = (((await board.hub.state()).projects || []).find((x) => x.id === 'garden-planner') || {}).folder;
+    const NQ = 'Water the seedlings at dawn or at dusk?';
+    execFileSync(DESK_BIN, ['ask', NQ, '--option', 'At dawn', '--option', 'At dusk', '--no-wait'], { env: board.env, cwd: garden || os.tmpdir(), stdio: 'ignore' });
+    const cp = await until(async () => ((await board.hub.state()).checkpoints || []).find((x) => x.title === NQ && x.state === 'open'), 15000);
+    const said = cp && await until(() => pn.evaluate(() => { const m = document.querySelector('#dk [data-dk-new]'); const pin = m && m.closest('.dk-pin'); return m && pin ? { pin: pin.dataset.dkPin, stuck: pin.classList.contains('stuck'), text: m.innerText.replace(/\s+/g, ' ').trim() } : null; }), 10000);
+    check('new_above_rides_on_the_section_head_read', !!sec && !!said && said.pin === sec && said.stuck && said.text === T('desk.newAboveOne'), JSON.stringify({ sec, said }));
+    await shot(pn, 'new-above-412-below');
+    if (said) await pn.tap('#dk [data-dk-new]');
+    await sleep(400);
+    const up = cp && await pn.evaluate((k) => { const el = document.querySelector(`#dk [data-dk-card="${k}"]`); const pin = document.querySelector('#dk [data-dk-pin="calls"]'); return el ? { top: Math.round(el.getBoundingClientRect().top), line: Math.round(pin.getBoundingClientRect().bottom), mark: !!document.querySelector('#dk [data-dk-new]') } : null; }, `cp:${cp.id}`);
+    check('new_above_tap_goes_up_from_below', !!up && up.top >= up.line - 1 && up.top <= up.line + 40 && !up.mark, JSON.stringify(up));
+    await shot(pn, 'new-above-412-gone-up');
+    await cn.close();
+  }
   // Every view this run opened, as it was drawn: none said "[object Object]", nor passed a hub object where words go.
   await sleep(300);
   check('no_view_says_object_object', !objSeen.length, objSeen.join('\n'));

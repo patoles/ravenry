@@ -397,8 +397,13 @@ export function deskHtml(m, o) {
   const up = o.updates && (counted || /data-nt-new/.test(o.updates)) ? o.updates : '';
   const sum = up ? chips.replace(/<\/div>$/, `${up}</div>`) : chips;
   const head = (id, words, n, cls) => `<h2 class="dk-h" id="dk-${id}">${esc(words)}<span class="n ${cls}">· ${n}</span></h2>`;
+  // Each section's head stays at the top while its section is read (app.css .dk-pin; the new-above picture B): a call
+  // that came above what is read, out of sight, is said on the head pinned then (app.js deskPinUpdate).
+  const pin = (id, inner, cls = '') => `<div class="dk-pin${cls}" data-dk-pin="${id}">${inner}</div>`;
+  // A section of the right-hand column: its head pinned only while its own cards are read.
+  const sec = (parts) => `<section class="dk-sec">${parts.join('')}</section>`;
   // The iPad sideways (o.pad, pad-view.js): the counts are the top bar's chips; Updates beside Your calls.
-  const left = [o.pad ? `<div class="dk-hrow">${head('calls', t('desk.yourCalls'), c.calls, 'you')}${up}</div>` : head('calls', t('desk.yourCalls'), c.calls, 'you')];
+  const left = [o.pad ? pin('calls', `${head('calls', t('desk.yourCalls'), c.calls, 'you')}${up}`, ' dk-hrow') : pin('calls', head('calls', t('desk.yourCalls'), c.calls, 'you'))];
   if (m.restart) left.push(restartLineHtml(m.restart, o));
   for (const s of m.sent) left.push(sentLine(s, o));
   for (const x of m.fresh || m.calls) left.push(callCard(x, o));
@@ -411,26 +416,22 @@ export function deskHtml(m, o) {
   if (!m.calls.length && !m.sent.length && !m.restart) left.push(`<p class="dk-empty">${esc(t('desk.noCalls'))}</p>${o.updates && !up ? `<button class="dk-lk nt-day" data-nt-updates="1">${esc(t('activity.title'))}</button>` : ''}`);
   const right = [];
   // Ready to accept, today's accepted ones under it; nothing ready, the accepted ones alone under "Accepted today".
-  if (m.ready.length) right.push(head('accept', t('desk.readyToAccept'), c.accept, 'ok'));
-  else if (m.accepted.length) right.push(head('accept', t('desk.acceptedToday'), m.accepted.length, 'ok'));
-  for (const w of m.ready) right.push(readyCard(w, o));
-  for (const w of m.accepted) right.push(acceptedLine(w, o));
+  if (m.ready.length || m.accepted.length) {
+    right.push(sec([m.ready.length ? pin('accept', head('accept', t('desk.readyToAccept'), c.accept, 'ok')) : pin('accept', head('accept', t('desk.acceptedToday'), m.accepted.length, 'ok')),
+      ...m.ready.map((w) => readyCard(w, o)), ...m.accepted.map((w) => acceptedLine(w, o))]));
+  }
   if ((m.checking || []).length) {
-    right.push(head('checking', t('desk.beingChecked'), c.checking || 0, 'work'));
-    for (const w of m.checking) right.push(checkingCard(w, { ...o, checkerOn: !!m.checker }));
+    right.push(sec([pin('checking', head('checking', t('desk.beingChecked'), c.checking || 0, 'work')), ...m.checking.map((w) => checkingCard(w, { ...o, checkerOn: !!m.checker }))]));
   }
   // Sent back (docs/CHECKER.md step 5, the checker picture C): one line each, a tap opens its failed proof.
   if ((m.back || []).length) {
-    right.push(head('back', t('desk.sentBack'), c.back, 'you'));
-    right.push(`<div class="dk-list">${m.back.map((w) => backLineHtml(w, o)).join('')}</div>`);
+    right.push(sec([pin('back', head('back', t('desk.sentBack'), c.back, 'you')), `<div class="dk-list">${m.back.map((w) => backLineHtml(w, o)).join('')}</div>`]));
   }
   if (m.moving.length) {
-    right.push(head('moving', t('desk.moving'), c.moving, 'work'));
-    right.push(`<div class="dk-list">${m.moving.map((x) => movingLine(x, { ...o, checkerOn: !!(m.checker && m.checker.on) })).join('')}</div>`);
+    right.push(sec([pin('moving', head('moving', t('desk.moving'), c.moving, 'work')), `<div class="dk-list">${m.moving.map((x) => movingLine(x, { ...o, checkerOn: !!(m.checker && m.checker.on) })).join('')}</div>`]));
   }
   if (m.waits.length) {
-    right.push(`<h3 class="dk-sub" id="dk-waits">${esc(t('desk.waitingOnOthers'))}<span>· ${c.waits}</span></h3>`);
-    right.push(`<div class="dk-list">${m.waits.map((w) => waitLine(w, o)).join('')}</div>`);
+    right.push(sec([pin('waits', `<h3 class="dk-sub" id="dk-waits">${esc(t('desk.waitingOnOthers'))}<span>· ${c.waits}</span></h3>`, ' sub'), `<div class="dk-list">${m.waits.map((w) => waitLine(w, o)).join('')}</div>`]));
   }
   return `${o.pad ? '' : sum}${o.strip || ''}${o.usageRow || ''}${o.talkRow || ''}<div class="dk-cols"><div class="dk-col" data-dk-col="calls">${left.join('')}</div><div class="dk-col" data-dk-col="rest">${right.join('')}</div></div>`;
 }
@@ -773,7 +774,7 @@ ${rows([row(`data-dk="draft-send" data-dk-key="${K}"`, t('desk.draftSend'), { ke
   const away = (x.row && x.row.away) || null;
   const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}${machineTag(mach, t, kind, away)}</div>${ttl ? `<div class="dk-ttl">${esc(ttl)}</div>` : ''}${away ? awayLines(away, o) : ''}</div></div>`;
   const footer = foot && foot !== '<span></span>' ? `<div class="dk-foot${own ? ' own' : ''}">${foot}</div>` : '';
-  return `<article class="dk-card" data-dk-card="${K}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${callLead(x, o)}<div class="i-in">${head}${body}${say}${footer}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div></article>`;
+  return `<article class="dk-card" data-dk-card="${K}" data-dk-pn="${esc(x.projectName || '')}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${callLead(x, o)}<div class="i-in">${head}${body}${say}${footer}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div></article>`;
 }
 
 const CHEV_UP = '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l5-5 5 5"/></svg>';

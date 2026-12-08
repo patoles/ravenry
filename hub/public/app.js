@@ -3658,6 +3658,8 @@ function renderDesk() {
   // screen (deskHoldPlace; docs/NAVIGATION.md, "The Desk's column holds its place"). Only from one draw of the list
   // to the next: coming back from another page, the Desk opens where it opens.
   const hold = dk.where === 'list' && !box.hidden && ui.html.dk === deskHold.html ? deskHoldTake() : null;
+  // The calls drawn before, to tell one that came above what is read (deskUpAfter).
+  const before = hold ? new Set([...document.querySelectorAll(DK_UP_CARDS)].map((el) => el.dataset.dkCard)) : null;
   if (deskWhere('list')) { renderDesk(); return; }
   const o = deskOpts();
   // The iPad sideways: the counts and the plan usage are the top bar's, the projects the sidebar's.
@@ -3666,6 +3668,7 @@ function renderDesk() {
   deskGrow();
   deskHold.html = ui.html.dk;
   if (hold) deskHoldPlace(hold);
+  deskUpAfter(before);
   deskSeenWatch();
   if (moved) renderPhoneNav();
 }
@@ -3694,7 +3697,9 @@ const dkHoldId = (el) => (el.dataset.dkCard ? `c:${el.dataset.dkCard}` : el.data
 function deskBand() {
   const nav = document.getElementById('bnav');
   const under = nav && nav.offsetParent ? Math.max(0, window.innerHeight - nav.getBoundingClientRect().top) : 0;
-  return { top: Math.max(0, deskTopCover()), bottom: window.innerHeight - under };
+  // A section's head pinned at the top (deskPinUpdate) covers what is under it too.
+  const cover = Math.max(0, deskTopCover()), pin = deskPinAt(cover);
+  return { top: pin ? Math.max(cover, pin.getBoundingClientRect().bottom) : cover, bottom: window.innerHeight - under };
 }
 // Each card by its name, its top and bottom in the page.
 function deskHoldCards() {
@@ -3744,6 +3749,89 @@ function deskHoldPlace(h) {
   const y = Math.max(0, Math.min(max, Math.round(to)));
   if (Math.abs(window.scrollY - y) > 0.5) window.scrollTo(0, y);
 }
+
+// ---- A section's head pinned at the top, and a call that came above what is
+// read (the new-above picture B, picked 2026-12-08: "the Your calls head stays
+// at the top while you are in your calls; its count goes to 6 and says 1 new
+// above; a click goes up"; the Mac's DeskPin.swift says the same). The column
+// holds its place (deskHoldPlace), so a call arriving above the card read
+// lands out of sight. Each section's head is sticky (app.css .dk-pin) under
+// what covers the page's top; the call that came is said on the head pinned
+// then, whichever section is read: "1 new above ↑" ("· notes-app", the
+// newest's project, where there is the room), "2 new above ↑". A tap goes up
+// to the newest; the words go once each call that came is in sight, by that
+// tap or by a scroll. Nothing floats: the words are the pinned head's own.
+const DK_UP_CARDS = '#dk [data-dk-col="calls"] article[data-dk-card]';
+const UP_ARROW = '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5"/></svg>';
+const deskUp = { keys: new Map(), raf: 0 };
+const dkCardEl = (k) => document.querySelector(`#dk article[data-dk-card="${CSS.escape(k)}"]`);
+// The head pinned now under the line `cover`: Your calls' when pinned (the iPad's two columns), else the last pinned.
+function deskPinAt(cover) {
+  const box = document.getElementById('dk');
+  if (!box || box.hidden) return null;
+  let at = null;
+  for (const p of box.querySelectorAll('.dk-pin')) {
+    const r = p.getBoundingClientRect();
+    if (!r.height || r.top > cover + 1 || r.bottom <= cover + 1) continue;
+    if (!at || !(at.dataset.dkPin === 'calls' && p.closest('[data-dk-col="rest"]'))) at = p;
+  }
+  return at;
+}
+// After a draw of the list: a call new since the last draw whose card's top is above the eye's band came above.
+function deskUpAfter(before) {
+  const now = new Map([...document.querySelectorAll(DK_UP_CARDS)].map((el) => [el.dataset.dkCard, el]));
+  if (before) {
+    deskPinUpdate();
+    const top = deskBand().top;
+    for (const [k, el] of now) if (!before.has(k) && el.getBoundingClientRect().top < top - 0.5) deskUp.keys.set(k, el.dataset.dkPn || '');
+  }
+  for (const k of [...deskUp.keys.keys()]) if (!now.has(k)) deskUp.keys.delete(k);
+  deskPinUpdate();
+}
+// The heads pinned (their line), the calls that came above now in sight (or below it) said no more, the words on the
+// head pinned.
+function deskPinUpdate() {
+  const box = document.getElementById('dk');
+  if (!box || box.hidden || !box.querySelector('.dk-pin')) return;
+  const cover = Math.max(0, Math.round(deskTopCover()));
+  if (box.style.getPropertyValue('--dk-stick') !== `${cover}px`) box.style.setProperty('--dk-stick', `${cover}px`);
+  for (const p of box.querySelectorAll('.dk-pin')) { const r = p.getBoundingClientRect(); p.classList.toggle('stuck', r.height > 0 && r.top <= cover + 1 && r.bottom > cover + 1); }
+  const at = deskPinAt(cover);
+  const band = { top: at ? Math.max(cover, at.getBoundingClientRect().bottom) : cover, bottom: deskBand().bottom };
+  const ups = [];
+  for (const k of [...deskUp.keys.keys()]) {
+    const el = dkCardEl(k);
+    if (!el) { deskUp.keys.delete(k); continue; }
+    const r = el.getBoundingClientRect();
+    // In sight (its top on the screen, or the card across the whole screen), or gone below: no longer above.
+    if (r.top >= band.top - 1 || r.bottom > band.bottom) deskUp.keys.delete(k);
+    else ups.push({ k, top: r.top });
+  }
+  let mark = box.querySelector('[data-dk-new]');
+  if (!ups.length || !at) { if (mark) mark.remove(); return; }
+  ups.sort((a, b) => a.top - b.top);
+  const said = S(ups.length === 1 ? 'desk.newAboveOne' : 'desk.newAboveN', { n: ups.length });
+  const name = ups.length === 1 ? deskUp.keys.get(ups[0].k) : '';
+  const html = `<i></i><span>${esc(said)}</span>${name ? `<span class="nm">· ${esc(name)}</span>` : ''}${UP_ARROW}`;
+  if (!mark) { mark = document.createElement('button'); mark.className = 'dk-new'; mark.dataset.dkNew = '1'; }
+  if (mark.innerHTML !== html) mark.innerHTML = html;
+  mark.setAttribute('aria-label', S('desk.newAboveGo', { what: [said, name].filter(Boolean).join(', ') }));
+  const head = at.querySelector('.dk-h, .dk-sub');
+  if (head && head.nextSibling !== mark) head.after(mark);
+}
+// The tap: up to the newest call that came above, its card's top just under Your calls' head pinned.
+function deskGoUp() {
+  const ups = [...deskUp.keys.keys()].map(dkCardEl).filter(Boolean).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+  const el = ups[0];
+  if (!el) { deskPinUpdate(); return; }
+  const pin = el.closest('[data-dk-col]') && el.closest('[data-dk-col]').querySelector('.dk-pin');
+  const ph = pin ? pin.getBoundingClientRect().height : 0;
+  window.scrollTo({ top: Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - deskTopCover() - ph - 8)), behavior: 'auto' });
+  deskPinUpdate();
+}
+const deskPinSoon = () => { if (ui.view === 'desk' && !deskUp.raf) deskUp.raf = requestAnimationFrame(() => { deskUp.raf = 0; deskPinUpdate(); }); };
+window.addEventListener('scroll', deskPinSoon, { passive: true });
+window.addEventListener('resize', deskPinSoon, { passive: true });
 
 // ---- Seen, still waiting (the seen-cards picture B; server/seen.mjs). A call
 // counts as seen once most of its card (60% of it, or of the screen for a
@@ -3891,7 +3979,12 @@ function deskGrow() { for (const ta of document.querySelectorAll('#dk .dk-card .
 function deskScrollTo(el) {
   if (!el) return;
   const under = deskTopCover() + 10;
-  window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - under), behavior: 'auto' });
+  // A section's head pinned at the top is measured where it lies in the page, not where it is held.
+  const pin = el.closest('.dk-pin');
+  if (pin) pin.style.position = 'relative';
+  const top = el.getBoundingClientRect().top;
+  if (pin) pin.style.position = '';
+  window.scrollTo({ top: Math.max(0, top + window.scrollY - under), behavior: 'auto' });
 }
 function deskJump(to) { deskScrollTo(document.getElementById(`dk-${to}`)); }
 
@@ -5688,6 +5781,7 @@ function deskTextTap(e) {
 document.addEventListener('click', (e) => {
   const j = e.target.closest('[data-dk-jump]');
   if (j) { deskJump(j.dataset.dkJump); return; }
+  if (e.target.closest('#dk [data-dk-new]')) { deskGoUp(); return; }
   const a = e.target.closest('[data-dk]');
   if (a && !a.disabled) { deskAct(a); return; }
   if (!a) deskTextTap(e);

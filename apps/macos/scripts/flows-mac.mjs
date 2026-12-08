@@ -2549,6 +2549,72 @@ flow('desk-holds-its-place', '2026-12-08 (found fixing a flaky check, 3139ec81: 
     await c.shot('desk-holds-its-place');
   }, { limit: 150000 });
 
+flow('desk-new-above-marker', 'the new-above picture B (picked 2026-12-08: "the Your calls head stays at the top while you are in your calls; its count goes to 6 and says 1 new above; a click goes up"); docs/NAVIGATION.md "The Desk\'s column holds its place"',
+  'a call read in the middle of a full column: Your calls\' head pinned at the column\'s top ("Your calls · N", Updates at its right); a new call arriving above, out of sight, adds "1 new above ↑" to that head ("· notes-app" after it for a call of a project), its count one more; a press on it brings that call into sight under the head, the words gone; read below Your calls, the pinned head is that section\'s and a call arriving above is said on it',
+  async (c) => {
+    const q = 'Flow: read this one while a call comes above?';
+    await arrive(c, 'rain-gauge', q, ['Read on', 'Go up']);
+    for (const [p, x] of [['star-chart', 'Flow: a star call over it?'], ['reel-maker', 'Flow: a reel call over it?'], ['star-chart', 'Flow: one more over it?']]) await arrive(c, p, x, ['Yes', 'No']);
+    await c.home();
+    await callDrawn(c, q);
+    need(await reveal(c, (tt) => qIn(tt, q), { top: 330, bottom: 530, ok: (n) => n.s && n.vy >= 250 && n.vy <= 600 }), `the call "${q}" never came to the middle of the column`);
+    await c.pump(600);
+    // The head pinned at the column's top: its words on one row, under the top bar, the column under it.
+    const COL_X = 270, TOP = 64;
+    const pinned = (t) => {
+      const heads = t.nodes.filter((n) => n.s && n.c !== 'NSView' && n.vx >= COL_X && n.vx < 700 && n.vy > TOP && n.vy < 140 && /^(Your calls|Ready to accept|Accepted today|Being checked|Sent back|Moving|Working|Waiting on others|Idle)$/.test(n.t || ''));
+      const h = heads.sort((a, b) => a.vy - b.vy)[0];
+      if (!h) return null;
+      const row = t.nodes.filter((n) => n.s && n.t && n.vx >= COL_X && Math.abs(n.vy + n.vh / 2 - (h.vy + h.vh / 2)) <= 8);
+      const words = row.sort((a, b) => a.vx - b.vx).map((n) => n.t);
+      return { head: h.t, y: Math.round(h.vy), words, mark: row.find((n) => /^\d+ new above$/.test(n.t)) || null };
+    };
+    const p0 = pinned(await c.tree(true));
+    c.ok('your_calls_head_pinned_at_the_top', !!p0 && p0.head === 'Your calls' && /^· \d+$/.test(p0.words[1] || '') && p0.words.some((w) => /Updates/.test(w)) && !p0.mark, p0);
+    const n0 = p0 ? num(p0.words[1]) : null;
+    const q2 = 'Flow: a call above, out of sight?';
+    await arrive(c, 'notes-app', q2, ['Yes', 'No']);
+    const w1 = await c.wait({ text: '1 new above' }, 10000);
+    const t1 = await c.tree(true);
+    const p1 = pinned(t1);
+    const n2 = qIn(t1, q2);
+    // The name after the words is the call's project as its card says it (this board's asks from a folder it does not
+    // know: "no project", which is said by no name at all).
+    const named = (p) => p.words.filter((w) => /^· [a-z]/.test(w));
+    const cardProject = t1.nodes.find((n) => n.t === 'notes-app' && n.x > 270 && n.y > (n2 ? n2.y - 120 : 0) && n.y < (n2 ? n2.y : 0)) ? 'notes-app' : null;
+    c.ok('new_above_said_on_the_pinned_head', w1.ok && !!p1 && p1.head === 'Your calls' && num(p1.words[1]) === n0 + 1 && !!p1.mark && JSON.stringify(named(p1)) === JSON.stringify(cardProject ? [`· ${cardProject}`] : []) && p1.words.includes('↑') && p1.words.some((w) => /Updates/.test(w)) && (!n2 || !n2.s),
+      { waited: ms(w1), p1, q2: n2 && { s: n2.s, vy: n2.vy } });
+    await c.shot('desk-new-above-marker');
+    // The press: up to the call, in sight under the head; the words gone.
+    const r = await c.press(need(p1 && p1.mark, 'no "1 new above" drawn'), { text: '1 new above', gone: true }, { timeout: 3000 });
+    await c.pump(300);
+    const t2 = await c.tree(true);
+    const q2n = qIn(t2, q2);
+    const p2 = pinned(t2);
+    c.ok('press_goes_up_to_the_call_words_gone', r.ok && !!q2n && q2n.s && q2n.vy >= 100 && q2n.vy <= 600 && !(p2 && p2.mark), { ms: ms(r), q2: q2n && { s: q2n.s, vy: Math.round(q2n.vy) }, p2 });
+    await c.shot('desk-new-above-gone-up');
+    // Read below Your calls: the column wheeled down until the head pinned is another section's.
+    let pb = null;
+    for (let i = 0; i < 80; i++) {
+      pb = pinned(await c.tree(true));
+      if (pb && pb.head !== 'Your calls') break;
+      await c.scroll(560, 500, 25);
+      await c.pump(120);
+    }
+    need(pb && pb.head !== 'Your calls', 'the column never came below Your calls');
+    await c.pump(600);
+    const q3 = 'Flow: and a call while you read below?';
+    await arrive(c, 'notes-app', q3, ['Yes', 'No']);
+    const w3 = await c.wait({ text: '1 new above' }, 10000);
+    const p3 = pinned(await c.tree(true));
+    c.ok('below_your_calls_said_on_that_sections_head', w3.ok && !!p3 && p3.head === pb.head && !!p3.mark && p3.words.includes('↑'), { section: pb.head, p3 });
+    await c.shot('desk-new-above-below');
+    const r3 = await c.press(need(p3 && p3.mark, 'no "1 new above" on the section\'s head'), { text: '1 new above', gone: true }, { timeout: 3000 });
+    await c.pump(300);
+    const q3n = qIn(await c.tree(true), q3);
+    c.ok('below_press_goes_up_to_the_call', r3.ok && !!q3n && q3n.s && q3n.vy >= 100 && q3n.vy <= 600, { ms: ms(r3), q3: q3n && { s: q3n.s, vy: Math.round(q3n.vy) } });
+  }, { limit: 150000 });
+
 // ============ after a restart (the restart picture C)
 /**
  * A board of this flow's own after a restart (restart-fixture.mjs): its own ravenryd, a demo hub whose running file is

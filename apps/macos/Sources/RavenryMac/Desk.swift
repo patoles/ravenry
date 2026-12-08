@@ -767,7 +767,7 @@ final class DeskView: Box {
     /// others 75 to 93, its cards taken out of the window). `main` is the one shown.
     let column = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0))
     let pageColumn = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0))
-    private var onOwnPage: Bool { scope != nil || page == "pages" || page == "activity" || page.map { DeskView.nativePages.contains($0) } == true }
+    var onOwnPage: Bool { scope != nil || page == "pages" || page == "activity" || page.map { DeskView.nativePages.contains($0) } == true }
     /// Ideas and Rules, drawn by the Desk (DeskIdeas.swift, DeskRules.swift): their pages and what is open on them.
     let deskPages = DeskPagesState()
     var main: StackScroll { onOwnPage ? pageColumn : column }
@@ -955,7 +955,10 @@ final class DeskView: Box {
 
     init() {
         super.init(fill: "win")
-        for v in [top, sidePages, nav, column, pageColumn, traceBar, foot, sideLine, talkPage, carryHost] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = true; addSubview(v) }
+        for v in [top, sidePages, nav, column, pinBar, pageColumn, traceBar, foot, sideLine, talkPage, carryHost] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = true; addSubview(v) }
+        pinBar.isHidden = true
+        column.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: column.contentView, queue: .main) { [weak self] _ in self?.pinUpdate() }
         talkPage.desk = self
         talkPage.isHidden = true
         column.hasVerticalScroller = true
@@ -1049,13 +1052,16 @@ final class DeskView: Box {
         }
         traceBar.isHidden = traceA != nil
         let mf = NSRect(x: x0, y: y0, width: mw, height: max(10, (traceA?.frame.minY ?? traceBar.frame.minY) - 18 - y0))
-        column.frame = mf
+        columnBase = mf
+        column.frame = pinOn ? DeskView.underPin(mf, pinH) : mf
+        pinBar.frame = NSRect(x: mf.minX, y: mf.minY - DeskView.pinAbove, width: mf.width, height: pinH + DeskView.pinAbove)
         pageColumn.frame = mf
         // Talk: the page where the main column and Trace were, to the window's right edge.
         let filed = pageView != nil
         // The panel over the main column (too narrow for both): the column hidden under it.
         let under = detail != nil && over
         column.isHidden = talkShown || filed || under || onOwnPage; pageColumn.isHidden = talkShown || filed || under || !onOwnPage
+        pinBar.isHidden = column.isHidden || !pinOn
         traceBar.isHidden = talkShown || traceA != nil || page != nil || under; talkPage.isHidden = !talkShown
         if talkShown { talkPage.frame = NSRect(x: DeskView.navX, y: DeskView.barH, width: max(10, W - DeskView.navX), height: max(10, H - DeskView.barH)) }
         // A page file under the sidebar: from the sidebar's edge to the window's.
@@ -1068,7 +1074,7 @@ final class DeskView: Box {
         }
         // Framing what it opened: nothing of its own in the main area.
         if framed {
-            for v in [column, pageColumn, traceBar, talkPage] as [NSView] { v.isHidden = true }
+            for v in [column, pinBar, pageColumn, traceBar, talkPage] as [NSView] { v.isHidden = true }
             pageView?.isHidden = true; detail?.isHidden = true; traceA?.isHidden = true; picture?.isHidden = true
             onHole?(holeRect)
         } else { pageView?.isHidden = false; detail?.isHidden = false }
@@ -1708,6 +1714,8 @@ final class DeskView: Box {
         let holdWhat = "\(scope ?? "")|\(page ?? "")|\(talkShown)|\(framed)"
         let hold = holdWhat == lastHoldWhat ? holdTake(main) : nil
         lastHoldWhat = holdWhat
+        // The head pinned at the column's top stays as it is while the column is built and held (pinUpdate after).
+        pinBusy = true
         // The call with the keyboard keeps it when the Desk is drawn again, and its caret where it was.
         var caret: NSRange?
         if let fe = window?.firstResponder as? NSTextView, let f = (fe.delegate as AnyObject?) as? DeskField, let k = fields.first(where: { $0.value === f })?.key {
@@ -1833,6 +1841,10 @@ final class DeskView: Box {
         nav.keep(navY)
         main.keep(mainY)
         if let h = hold { holdPlace(h, main) }
+        // A call that came above what is read, out of sight: said on the head pinned at the column's top (DeskPin.swift).
+        pinBusy = false
+        newAboveAfterBuild(held: hold != nil && !onOwnPage && !columnAway)
+        pinUpdate()
         if let c = chat, c.view.window != nil { c.placed() }
         step("layout")
         // A project just picked: its row in sight in the projects' list (the pages above it never move).
@@ -1868,6 +1880,24 @@ final class DeskView: Box {
 
     /// The page the last build drew the column for: the place is held only from one build of a page to the next.
     private var lastHoldWhat = ""
+
+    // The section head pinned at the column's top (DeskPin.swift; the new-above picture B).
+    /// Its bar over the column's top, whether it shows (the column then starts under it), its height (the column's
+    /// top moves down by it), what it was last drawn from.
+    let pinBar = DeskPinBar()
+    var pinOn = false
+    var pinH: CGFloat = 0
+    var pinSig = ""
+    var pinBusy = false
+    /// The column's frame as laid out with no head pinned.
+    var columnBase = NSRect.zero
+    /// Each section head of the Desk's column at the last build: its view, words, colour and count, and whether it is
+    /// Your calls' (Updates at its right).
+    var pinHeads: [DeskPinHead] = []
+    /// The calls that arrived above what is read, out of sight, by their card's key: the project each is of.
+    var newAbove: [String: String] = [:]
+    /// The calls' keys at the last build of the Desk's own column (nil: not drawn yet, or another page since).
+    var lastCallKeys: Set<String>?
     /// Where the person was in the column before a build: the cards in sight, top first, each by its name with its frame
     /// in the column; the card with the keyboard and the one under the pointer.
     struct ColumnHold {
@@ -2266,10 +2296,17 @@ final class DeskView: Box {
         let answeredV = rsLineV + answeredLines(st)
         mainGaps = [:]
         /// A section's head, built again only when its count changes.
-        func head(_ key: String, _ color: String, _ n: Int) -> NSView { part("head:\(key):\(color)", "\(n)") { DK.head(t(key), color, n) } }
+        pinHeads = []
+        func head(_ key: String, _ color: String, _ n: Int) -> NSView {
+            let v = part("head:\(key):\(color)", "\(n)") { DK.head(t(key), color, n) }
+            pinHeads.append(DeskPinHead(view: v, key: key, title: t(key), color: color, n: n, calls: false))
+            return v
+        }
         let updates = "\(Notices.shared.waitingCount)|\(Notices.shared.newCount > 0)"
         if nCalls > 0 {
-            out.append(part("callsHead", "\(nCalls)|\(updates)") { callsHead(DK.head(t("desk.yourCalls"), "you", nCalls)) })
+            let ch = part("callsHead", "\(nCalls)|\(updates)") { callsHead(DK.head(t("desk.yourCalls"), "you", nCalls)) }
+            pinHeads.append(DeskPinHead(view: ch, key: "desk.yourCalls", title: t("desk.yourCalls"), color: "you", n: nCalls, calls: true))
+            out.append(ch)
             // One column of cards the column's width, the newest first whatever its kind (the maccards picture B); a
             // call with no time last, in the order below.
             var list: [(at: Date?, i: Int, view: NSView)] = []
@@ -2332,7 +2369,9 @@ final class DeskView: Box {
             out += cards
         } else {
             callOrder = []
-            out.append(part("callsHead:none", updates) { callsHead(DK.head(t("desk.yourCalls"), "tx3", 0)) })
+            let ch = part("callsHead:none", updates) { callsHead(DK.head(t("desk.yourCalls"), "tx3", 0)) }
+            pinHeads.append(DeskPinHead(view: ch, key: "desk.yourCalls", title: t("desk.yourCalls"), color: "tx3", n: 0, calls: true))
+            out.append(ch)
             out.append(answeredV.isEmpty ? DK.text(t("desk.noCalls"), 13.5, "tx3") : vstack(answeredV, spacing: 12))
         }
         let ready = ws.filter { $0.state == "ready" }
