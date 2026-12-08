@@ -128,7 +128,8 @@ The app is on the App Store (https://apps.apple.com/app/id6836551166):
 (build 1141, in TestFlight's Internal group) was prepared as a draft on
 2026-12-08 through the API: its What's New, the description's Desk and
 chat lines, the twelve pictures below, the build attached, release
-manual. It is not submitted; Add for Review and Submit are the owner's.
+manual. The owner said to submit it, and it was sent to App Review on
+2026-12-08 (Waiting for Review); its release stays manual, the owner's.
 Each new version: the build
 uploaded (above) and tried from TestFlight with a Mac, a new App Store
 version of the same number with its What's New and the build attached,
