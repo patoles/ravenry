@@ -162,9 +162,30 @@ try {
   check('folded_two_lines_and_chevron', rows.length === 3 && rows.filter((x) => x.key !== K.pick).every((x) => x.h >= 50 && x.h <= 64 && x.chev) && row(K.pick).h <= 120, JSON.stringify(rows.map((x) => [x.key, x.h])));
 
   // ------------------------------------------------------------ two new calls, full above the rule
+  // They arrive while the person reads the last folded call in the middle of a shorter screen (412 x 520, the page
+  // scrolled to it): it stays where it is on the screen, the new cards above it out of sight (docs/NAVIGATION.md,
+  // "The Desk's column holds its place"; 2026-12-08, a Back to you arriving on the Mac pushed the card read away).
+  await p.setViewportSize({ width: 412, height: 520 });
+  await sleep(300);
+  const readAt = (sel) => p.evaluate((q) => { const el = document.querySelector(q); return el ? { y: Math.round(window.scrollY), top: Math.round(el.getBoundingClientRect().top) } : null; }, sel);
+  await p.evaluate((q) => { const el = document.querySelector(q); for (let i = 0; i < 2; i++) window.scrollBy(0, el.getBoundingClientRect().top - 260); }, cardSel(K.ask));
+  await sleep(400);
+  const held0 = await readAt(cardSel(K.ask));
+  const heldReads = [];
+  let heldOn = true;
+  const heldWatch = (async () => { while (heldOn) { heldReads.push(await readAt(cardSel(K.ask)).catch(() => null)); await sleep(100); } })();
   const fresh = await NEW_CALLS.make(B, T);
   check('two_new_calls_at_the_hub', fresh.length === 2, JSON.stringify(fresh.map((x) => x && x.kind)));
   const d2 = await until(async () => { const d = await desk(); return d && d.order.length === 5 ? d : null; }, 20000);
+  await sleep(800);
+  heldOn = false;
+  await heldWatch;
+  const heldMoved = heldReads.filter(Boolean).map((r) => r.top - held0.top);
+  const heldNow = await readAt(cardSel(K.ask));
+  check('new_calls_above_keep_the_card_read_in_place', !!held0 && held0.y > 0 && heldMoved.length > 5 && heldMoved.every((d) => Math.abs(d) <= 2) && !!heldNow && heldNow.y > held0.y,
+    JSON.stringify({ held0, moved: [...new Set(heldMoved)], now: heldNow }));
+  await p.setViewportSize({ width: 412, height: 915 });
+  await sleep(300);
   check('new_calls_full_above_the_rule', !!d2 && d2.rule && d2.rule.at === 2 && d2.order.slice(0, 2).every((x) => !x.folded) && d2.order.slice(2).every((x) => x.folded), JSON.stringify(d2 && { rule: d2.rule, o: d2.order.map((x) => [x.key, x.folded]) }));
   // The counts count the folded ones too.
   const counts = await p.evaluate(() => ({ head: (document.querySelector('#dk .dk-h') || {}).innerText || '', chip: (document.querySelector('#dk .dk-chip.you') || {}).innerText || '', badge: (document.querySelector('[data-pnav="desk"] .pn-badge') || {}).innerText || '' }));

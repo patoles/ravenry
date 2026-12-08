@@ -1702,6 +1702,12 @@ final class DeskView: Box {
         lastSigNoIdle = sigNoIdle
         signature = sig
         updateBuilt = true
+        // Where the person is in the column, read before anything is built or the box with the keyboard is set aside,
+        // so the cards he reads stay where they are on the screen after the build (holdPlace; docs/NAVIGATION.md,
+        // "The Desk's column holds its place"). The same page as the last build only: another page opens where it opens.
+        let holdWhat = "\(scope ?? "")|\(page ?? "")|\(talkShown)|\(framed)"
+        let hold = holdWhat == lastHoldWhat ? holdTake(main) : nil
+        lastHoldWhat = holdWhat
         // The call with the keyboard keeps it when the Desk is drawn again, and its caret where it was.
         var caret: NSRange?
         if let fe = window?.firstResponder as? NSTextView, let f = (fe.delegate as AnyObject?) as? DeskField, let k = fields.first(where: { $0.value === f })?.key {
@@ -1826,6 +1832,7 @@ final class DeskView: Box {
         layoutSubtreeIfNeeded()
         nav.keep(navY)
         main.keep(mainY)
+        if let h = hold { holdPlace(h, main) }
         if let c = chat, c.view.window != nil { c.placed() }
         step("layout")
         // A project just picked: its row in sight in the projects' list (the pages above it never move).
@@ -1853,6 +1860,92 @@ final class DeskView: Box {
     /// What the top bar and the sidebar were last built from: the hub's state and the Desk's own state they draw.
     private var chromeFrom: (st: HubState, sig: String)?
     private var chromeSig: String { "\(sideKey)|\(talkShown)|\(page ?? "")|\(scope ?? "")|\(noticeSig)|\(host?.idleOpen() ?? false)|\(usagePop?.isShown == true)|\(framed)|\(showStale)" }
+
+    // MARK: the column holds its place (docs/NAVIGATION.md, "The Desk's column holds its place")
+    // 2026-12-08: a Back to you card arriving at the top of Your calls pushed the pick being read 265 points down, under
+    // the Trace bar (the flow check's cards-in-chat-panel on 0.1.138). A build kept the column's offset, never what was
+    // at it.
+
+    /// The page the last build drew the column for: the place is held only from one build of a page to the next.
+    private var lastHoldWhat = ""
+    /// Where the person was in the column before a build: the cards in sight, top first, each by its name with its frame
+    /// in the column; the card with the keyboard and the one under the pointer.
+    struct ColumnHold {
+        let y: CGFloat, visH: CGFloat
+        let seen: [(id: String, f: NSRect)]
+        let focus: String?, pointer: String?
+    }
+
+    /// Each card of the column by its name, with its view and its frame in the column: a card a press opens by its key
+    /// (the same folded or full), else one of the column's own parts (a section's card) by its part's name. A section's
+    /// head is no card: it never holds the place, the card under it does.
+    private func holdCards(_ s: StackScroll) -> [(id: String, v: NSView, f: NSRect)] {
+        guard let doc = s.documentView else { return [] }
+        var partOf: [ObjectIdentifier: String] = [:]
+        for (k, p) in parts { partOf[ObjectIdentifier(p.view)] = k }
+        var out: [(id: String, v: NSView, f: NSRect)] = []
+        var named = Set<String>()
+        func walk(_ v: NSView, top: Bool) {
+            guard !v.isHidden else { return }
+            var id: String?
+            if let p = v as? DeskPress, !p.key.isEmpty { id = "k:\(p.key)" } else if top, let k = partOf[ObjectIdentifier(v)] { id = "p:\(k)" }
+            if let id {
+                if !id.hasPrefix("p:head:"), !id.hasPrefix("p:callsHead"), named.insert(id).inserted { out.append((id, v, v.convert(v.bounds, to: doc))) }
+                return
+            }
+            for x in v.subviews { walk(x, top: false) }
+        }
+        for v in s.stack.arrangedSubviews { walk(v, top: true) }
+        return out
+    }
+
+    /// The column's place before a build (nil when it is not on the screen).
+    private func holdTake(_ s: StackScroll) -> ColumnHold? {
+        guard !s.isHidden, s.window != nil, let doc = s.documentView else { return nil }
+        let vis = s.contentView.documentVisibleRect
+        guard vis.height > 1 else { return nil }
+        let cards = holdCards(s).filter { $0.f.maxY > vis.minY + 1 && $0.f.minY < vis.maxY - 1 }.sorted { $0.f.minY < $1.f.minY }
+        let fr = window?.firstResponder as? NSView
+        let focus = fr.flatMap { r in cards.first { r.isDescendant(of: $0.v) }?.id }
+        var pointer: String?
+        if let w = window {
+            let p = doc.convert(w.mouseLocationOutsideOfEventStream, from: nil)
+            if vis.contains(p) { pointer = cards.first { $0.f.contains(p) }?.id }
+        }
+        return ColumnHold(y: vis.minY, visH: vis.height, seen: cards.map { ($0.id, $0.f) }, focus: focus, pointer: pointer)
+    }
+
+    /// After a build: the card he reads where it was on the screen, whatever came, went or grew above it.
+    /// At the column's very top, what arrived above shows in place (a new call under Your calls' head, as before) as
+    /// long as every card most of which was in sight (the seen watch's 60%: one he could be reading) keeps most of it in
+    /// sight; one that would lose it, and anywhere below the top, the column holds: the card with the keyboard, else the
+    /// one under the pointer, else the first card whose top is in sight stays where it was (one answered and gone, the
+    /// next takes its place), else the card across the top of sight.
+    private func holdPlace(_ h: ColumnHold, _ s: StackScroll) {
+        guard let doc = s.documentView, !h.seen.isEmpty else { return }
+        let visH = s.contentView.bounds.height
+        var now: [String: NSRect] = [:]
+        for c in holdCards(s) where now[c.id] == nil { now[c.id] = c.f }
+        let mostly = { (f: NSRect, top: CGFloat, height: CGFloat) -> Bool in
+            max(0, min(f.maxY, top + height) - max(f.minY, top)) >= DeskView.seenMost * min(f.height, height)
+        }
+        if h.y <= 0.5, h.seen.filter({ mostly($0.f, h.y, h.visH) }).allSatisfy({ c in now[c.id].map { mostly($0, 0, visH) } ?? true }) { return }
+        // Its new place: `id` at the screen height `slot` had.
+        let at = { (id: String, slot: CGFloat) -> CGFloat? in now[id].map { $0.minY - (slot - h.y) } }
+        var to: CGFloat?
+        for k in [h.focus, h.pointer].compactMap({ $0 }) where to == nil {
+            if let old = h.seen.first(where: { $0.id == k }) { to = at(k, old.f.minY) }
+        }
+        if to == nil, let i = h.seen.firstIndex(where: { $0.f.minY >= h.y - 0.5 }), let j = h.seen[i...].first(where: { now[$0.id] != nil }) {
+            to = at(j.id, h.seen[i].f.minY)
+        }
+        if to == nil, let c = h.seen.first(where: { $0.f.minY < h.y - 0.5 && now[$0.id] != nil }) { to = at(c.id, c.f.minY) }
+        guard let y = to else { return }
+        let maxY = max(0, doc.frame.height - visH)
+        let was = s.contentView.bounds.origin.y
+        s.keep(min(maxY, max(0, y)))
+        if abs(s.contentView.bounds.origin.y - was) > 0.5 { log.append(String(format: "column held: %.0f to %.0f", was, s.contentView.bounds.origin.y)) }
+    }
 
     // MARK: the box with the keyboard carried across a build (0.1.126's release gate: the panel's chat box lost a
     // selection and a word being composed whenever its panel was built again, its session writing a step a second)

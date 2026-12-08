@@ -3654,14 +3654,95 @@ function renderDesk() {
     if (moved) window.scrollTo(0, 0);
     return;
   }
+  // Where the person is in the list, read before it is drawn again: the cards he reads stay where they are on the
+  // screen (deskHoldPlace; docs/NAVIGATION.md, "The Desk's column holds its place"). Only from one draw of the list
+  // to the next: coming back from another page, the Desk opens where it opens.
+  const hold = dk.where === 'list' && !box.hidden && ui.html.dk === deskHold.html ? deskHoldTake() : null;
   if (deskWhere('list')) { renderDesk(); return; }
   const o = deskOpts();
   // The iPad sideways: the counts and the plan usage are the top bar's, the projects the sidebar's.
   setHtml('dk', deskHtml(m, pa ? { ...o, pad: true } : { ...o, usageRow: usageRowHtml(ui.snap.usage), strip: projectStripHtml(ui.snap, m, o) }));
   renderUsageSheet();
   deskGrow();
+  deskHold.html = ui.html.dk;
+  if (hold) deskHoldPlace(hold);
   deskSeenWatch();
   if (moved) renderPhoneNav();
+}
+
+// ---- The Desk holds its place (docs/NAVIGATION.md, "The Desk's column holds
+// its place"; the Mac's DeskView holdPlace says the same rule). 2026-12-08: a
+// Back to you card arriving at the top of Your calls pushed the card being
+// read down and out of sight: a draw kept the page's scroll, never what was
+// at it. The list is drawn whole each time (setHtml), so the browser's own
+// scroll anchoring has nothing to hold on to, and WebKit (the iPhone and
+// iPad apps) has none.
+// At the very top, what arrived above shows in place as long as every card
+// most of which was in sight (60%, the seen watch's measure: one he could be
+// reading) keeps most of it in sight; else, and anywhere below the top, the
+// card with the focus, else the one under the mouse, else the first card
+// whose top is in sight stays where it was on the screen (one answered and
+// gone: the next takes its place), else the card across the top of sight.
+const deskHold = { html: null };
+const deskPointer = { x: -1, y: -1 };
+document.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') { deskPointer.x = e.clientX; deskPointer.y = e.clientY; } }, { passive: true });
+document.documentElement.addEventListener('mouseleave', () => { deskPointer.x = -1; deskPointer.y = -1; });
+// What on the Desk holds the place, each by its name (a call's card the same folded or full); a section's head never.
+const DK_HOLD = '#dk article[data-dk-card], #dk article[data-dk-work], #dk [data-dk-sent], #dk [data-dk-accepted], #dk [data-dk-rs-line]';
+const dkHoldId = (el) => (el.dataset.dkCard ? `c:${el.dataset.dkCard}` : el.dataset.dkWork ? `w:${el.dataset.dkWork}` : el.dataset.dkSent ? `s:${el.dataset.dkSent}` : el.dataset.dkAccepted ? `a:${el.dataset.dkAccepted}` : 'rs');
+// The part of the page the eye sees the Desk in: under the count chips held at the top (the iPad's head), above the bottom bar.
+function deskBand() {
+  const nav = document.getElementById('bnav');
+  const under = nav && nav.offsetParent ? Math.max(0, window.innerHeight - nav.getBoundingClientRect().top) : 0;
+  return { top: Math.max(0, deskTopCover()), bottom: window.innerHeight - under };
+}
+// Each card by its name, its top and bottom in the page.
+function deskHoldCards() {
+  const out = [], named = new Set(), y = window.scrollY;
+  for (const el of document.querySelectorAll(DK_HOLD)) {
+    const id = dkHoldId(el);
+    if (named.has(id)) continue;
+    named.add(id);
+    const r = el.getBoundingClientRect();
+    if (r.height > 0) out.push({ id, el, top: r.top + y, bottom: r.bottom + y, r });
+  }
+  return out;
+}
+function deskHoldTake() {
+  const y = window.scrollY, band = deskBand();
+  if (band.bottom - band.top < 2) return null;
+  const seen = deskHoldCards().filter((c) => c.bottom > y + band.top + 1 && c.top < y + band.bottom - 1).sort((a, b) => a.top - b.top);
+  const a = document.activeElement;
+  const focus = a && a !== document.body ? seen.find((c) => c.el.contains(a)) : null;
+  const pointer = deskPointer.x >= 0 ? seen.find((c) => deskPointer.x >= c.r.left && deskPointer.x <= c.r.right && deskPointer.y >= c.r.top && deskPointer.y <= c.r.bottom) : null;
+  return { y, band, seen: seen.map(({ id, top, bottom }) => ({ id, top, bottom })), focus: focus ? focus.id : null, pointer: pointer ? pointer.id : null };
+}
+function deskHoldPlace(h) {
+  if (!h.seen.length) return;
+  const band = deskBand();
+  const now = new Map(deskHoldCards().map((c) => [c.id, c]));
+  const mostly = (c, top, height) => Math.max(0, Math.min(c.bottom, top + height) - Math.max(c.top, top)) >= SEEN_MOST * Math.min(c.bottom - c.top, height);
+  if (h.y <= 0.5 && h.seen.filter((c) => mostly(c, h.y + h.band.top, h.band.bottom - h.band.top)).every((c) => !now.has(c.id) || mostly(now.get(c.id), band.top, band.bottom - band.top))) {
+    if (window.scrollY > 0) window.scrollTo(0, 0);
+    return;
+  }
+  // Its new place: `id` at the screen height `slot` had.
+  const at = (id, slot) => (now.has(id) ? now.get(id).top - (slot - h.y) : null);
+  let to = null;
+  for (const k of [h.focus, h.pointer]) {
+    const old = k && to == null ? h.seen.find((c) => c.id === k) : null;
+    if (old) to = at(k, old.top);
+  }
+  if (to == null) {
+    const i = h.seen.findIndex((c) => c.top >= h.y + h.band.top - 0.5);
+    const j = i < 0 ? null : h.seen.slice(i).find((c) => now.has(c.id));
+    if (j) to = at(j.id, h.seen[i].top);
+  }
+  if (to == null) { const c = h.seen.find((x) => x.top < h.y + h.band.top - 0.5 && now.has(x.id)); if (c) to = at(c.id, c.top); }
+  if (to == null) return;
+  const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  const y = Math.max(0, Math.min(max, Math.round(to)));
+  if (Math.abs(window.scrollY - y) > 0.5) window.scrollTo(0, y);
 }
 
 // ---- Seen, still waiting (the seen-cards picture B; server/seen.mjs). A call

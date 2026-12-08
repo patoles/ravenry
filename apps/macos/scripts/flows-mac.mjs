@@ -1024,8 +1024,11 @@ flow('back-to-you-card', 'DESK-007, 9ac633c2 (Back to you)',
     await c.home();
     const said = 'The music is on the second track now.';
     const pick = (tt) => tt.nodes.find((n) => n.h > 0 && n.x > 270 && n.x < 900 && (n.t || '').includes(said));
+    // Its whole card in sight, its band with it: arriving at the top of a full column it comes above what is read, out
+    // of sight (docs/NAVIGATION.md "The Desk's column holds its place"), and he scrolls up to it whole.
+    const whole = (n, tt) => { const cd = n && n.s ? tt.ancestors(n).find((a) => a.c === 'DeskPress' && a.h > 60) : null; return !!cd && cd.vy >= 60 && cd.vh >= 0.9 * Math.min(cd.h, 560); };
     let t = null;
-    for (let i = 0; i < 2 && !t; i++) t = await reveal(c, pick);
+    for (let i = 0; i < 2 && !t; i++) t = await reveal(c, pick, { ok: whole });
     need(t, 'reel-maker\'s card with its reply never came');
     const words = t.nodes.find((x) => x.s && (x.t || '').includes(said));
     const card = need(t.ancestors(words).find((a) => a.c === 'DeskPress' && a.vh > 60), 'no card round its reply');
@@ -2501,6 +2504,49 @@ flow('cards-in-chat-panel', '2026-12-07 ("style is all broken, and can\'t uncoll
     c.ok('second_option_pressed_answers_the_ask', !!da && !!da.answer && (da.answer.choice === 1 || da.answer.option === 'Keep them on the phone'), da ? { state: da.state, answer: da.answer } : 'still open');
     await c.shot('cards-in-chat-panel-answered');
   }, { limit: 180000 });
+
+flow('desk-holds-its-place', '2026-12-08 (found fixing a flaky check, 3139ec81: a Back to you arriving at the top of Your calls pushed the pick being read 265 points down, under the Trace bar); DESK-036, docs/NAVIGATION.md "The Desk\'s column holds its place"',
+  'a call read in the middle of the column (scrolled there with the wheel, its question 250 to 600 points down the window): a new call asked, then a session handing back (its card leaving Your calls while it works, then back at the top as Back to you), each above it, never move its question more than 4 points, read every 300 ms through each arrival',
+  async (c) => {
+    const q = 'Flow: hold this card where it is?';
+    await arrive(c, 'rain-gauge', q, ['Hold it', 'Let it move']);
+    // Three newer calls above it, so the column is scrolled with it in the middle (never at its top, where a call
+    // arriving shows in place when nothing read is pushed out of sight).
+    for (const [p, x] of [['quiz-night', 'Flow: a quiz call above it?'], ['star-chart', 'Flow: a star call above it?'], ['quiz-night', 'Flow: one more call above it?']]) await arrive(c, p, x, ['Yes', 'No']);
+    await c.home();
+    await callDrawn(c, q);
+    need(await reveal(c, (tt) => qIn(tt, q), { top: 330, bottom: 530, ok: (n) => n.s && n.vy >= 250 && n.vy <= 600 }), `the call "${q}" never came to the middle of the column`);
+    // Where it settles (two reads 300 ms apart at the same place), then every read until `done` holds and 1.5 s after.
+    const settled = async () => { let last = null; for (let i = 0; i < 14; i++) { const n = qIn(await c.tree(true), q); if (n && last && Math.abs(n.y - last.y) < 0.5) return n; last = n; await c.pump(300); } return last; };
+    const y0 = need(await settled(), 'its question is not drawn').y;
+    const watch = async (done, ms) => {
+      const ys = [];
+      let ok = false, after = null;
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms && (after == null || Date.now() < after)) {
+        const t = await c.tree(true);
+        const n = qIn(t, q);
+        ys.push(n ? Math.round(n.y) : null);
+        if (!ok && done(t, Date.now() - t0)) { ok = true; after = Date.now() + 1500; }
+        await c.pump(300);
+      }
+      return { ok, ys, worst: Math.max(...ys.map((y) => (y == null ? Infinity : Math.abs(y - y0)))) };
+    };
+    const q2 = 'Flow: a new call above the one read?';
+    await arrive(c, 'quiz-night', q2, ['Yes', 'No']);
+    const a = await watch((t) => { const n2 = qIn(t, q2), n = qIn(t, q); return !!n2 && !!n && n2.y < n.y; }, 10000);
+    if (!a.ok) throw new CheckError(`the new call "${q2}" was never drawn above it`);
+    c.ok('new_call_above_keeps_it_in_place', a.worst <= 4, { at: Math.round(y0), read: a.ys });
+    // reel-maker hands back: its card goes while it works, then comes back new at the top (the bug's own arrival).
+    const said = 'The music is on the second track now.';
+    const back = (t) => t.nodes.find((n) => n.h > 0 && n.x > 270 && n.x < 900 && (n.t || '').includes(said));
+    await handBack(c, 'reel-maker', 'Flow: and the closing shot?');
+    // Its turn ends 1.5 s after the line (desk-fixture.mjs deskReact): read 4 s at least, its going and its coming back.
+    const b = await watch((t, el) => { const r = back(t), n = qIn(t, q); return el >= 4000 && !!r && !!n && r.y < n.y; }, 14000);
+    if (!b.ok) throw new CheckError('reel-maker\'s Back to you card never came back above it');
+    c.ok('back_to_you_above_keeps_it_in_place', b.worst <= 4, { at: Math.round(y0), read: b.ys });
+    await c.shot('desk-holds-its-place');
+  }, { limit: 150000 });
 
 // ============ after a restart (the restart picture C)
 /**

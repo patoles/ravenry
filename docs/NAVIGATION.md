@@ -521,6 +521,59 @@ Projects and the board's own window are retired; the Desk is the only shell
 idlefold` and the phone checks pass with Open on: Desk, and the maintainer
 has worked a full day on it without landing in the old window).
 
+## The Desk's column holds its place
+
+2026-12-08, found while fixing a flaky flow check (3139ec81): a session
+handed back while a pick was being read, its Back to you card arrived at the
+top of Your calls and pushed the pick 265 points down, under the Trace bar,
+out of sight. Every draw of the Desk kept the column's scroll offset, never
+what was at it.
+
+The rule, the same on the Mac's Desk column (`DeskView.holdPlace`) and the
+board's Desk on the phone, the iPad held sideways and a browser (`app.js`
+`deskHoldPlace`), at each draw of the page that was already shown:
+
+- **Scrolled down**: what the person reads stays where it is on the screen,
+  whatever arrives, goes or grows above it (a new call, a Back to you, a card
+  answered, a card folding under "Seen, still waiting" or opened again, a
+  notice's band, the cards growing taller as a panel narrows the column).
+  What holds: the card with the keyboard, else the card under the mouse
+  pointer, else the first card whose top is in sight; one answered and gone
+  gives its place to the next; a card taller than the screen, across its
+  top, holds by its own top. A section's head never holds the place: it
+  moves with what is above it.
+- **At the column's very top**: what arrives above shows in place, as before
+  (a new call just under Your calls' head, an answered line with its Undo),
+  as long as every card that had most of it in sight (60%, the seen watch's
+  measure of a card he can be reading) still has most of it in sight. When it
+  would push one of them out, the column holds as when scrolled down: the
+  new card arrives above, out of sight, and the counts say it (the Desk row,
+  the top bar and the Dock on the Mac; the chip and the badge on the phone).
+- **Another page**, or the Desk coming back from one, opens where it always
+  did; the rule holds only from one draw of the same page to the next.
+
+Why this rule: a card that moves while it is read loses the person's place,
+turns a press into a press on another card, and, pushed out of sight, is
+folded by the seen watch as left. A rule keyed on the card in the middle of
+the screen alone was not enough: in the case that found it the column was at
+its top and the pick sat at its foot, 74% in sight, below the middle; the
+middle card would have stayed in sight while the pick left. The 60% is the
+seen watch's own, so the cards the Desk already counts as being read are the
+ones it keeps in sight. At the top with room, nothing read moves, and a new
+call still shows where the eye is. Typing is never interrupted: the Desk is
+not drawn while a key is fresh (the Mac's Typing hold, the phone's focused
+field), and the box with the keyboard holds the place at the next draw. A
+card folding because it was left never holds the place (it is leaving
+sight); the first card still in sight does (`DeskSeen.swift` seenRefold, the
+phone's `deskRefold`).
+
+Checks: `flowcheck --only desk-holds-its-place` (the Mac: a call in the
+middle of the column, a new call then a Back to you arriving above it, its
+question read every 300 ms, never more than 4 points from where it was);
+`apps/phone/tools/seen-web-check.mjs` new_calls_above_keep_the_card_read_in_place
+(the phone at 412: two new calls above the call read, read every 100 ms,
+within 2 px).
+
 ## Labels and controls
 
 The maintainer, 2026-12-01: "nothing happens when I click on Opus", then "Is
