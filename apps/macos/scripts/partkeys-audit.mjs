@@ -57,6 +57,7 @@ const NOT_DRAWN = {
   'Notices.nudges': 'placed under their element after the parts are drawn, taken out at the next draw',
   'Notices.flashes': 'placed under their element after the parts are drawn, taken out at the next draw',
   'Notices.answered': 'the answered lines are drawn anew at every draw, never kept as parts',
+  newAbove: 'the calls that came above, said on the pinned head (DeskPin.swift), its own bar outside the parts, drawn again by pinUpdate after every build and every scroll',
 };
 
 const desk = read('Desk.swift');
@@ -113,6 +114,11 @@ const SCALAR_NOT_DRAWN = {
   sideOnlyNext: 'how the next build goes (the sidebar\'s list alone, for Idle folded or opened), never drawn',
   lastSigNoIdle: 'the Desk\'s signature less Idle\'s state, never drawn',
   holding: 'builds asked during one press, drawn as one build at its end (holdBuilds), never drawn',
+  lastHoldWhat: 'the page the last build held the column\'s place for (holdTake), never drawn',
+  pinOn: 'the pinned head shown (DeskPin.swift): its own bar outside the parts, set by pinUpdate after every build and every scroll',
+  pinH: 'the pinned head\'s height (DeskPin.swift): its own bar outside the parts, set by pinUpdate after every build and every scroll',
+  pinSig: 'what the pinned head was last drawn from (DeskPin.swift), its own bar outside the parts, never a part\'s',
+  pinBusy: 'the pinned head\'s guard while the column is built and held, never drawn',
 };
 const keysAt = (needle) => { const i = desk.indexOf(needle); return i < 0 ? '' : desk.slice(i, desk.indexOf('\n    }\n', i)); };
 const keyText = [desk.slice(desk.indexOf('let epochObj'), desk.indexOf('let epoch = ')), keysAt('func partCtx('), keysAt('private func detailPart(')].join('\n');
