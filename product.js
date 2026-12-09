@@ -1,4 +1,4 @@
-// The launch page's product pictures, demo content only. <div data-rv="mac"></div> etc.
+// The launch page's product pictures, demo content only. <div data-rv="ask"></div> etc.
 // Each picture has a fixed size and is scaled to the width of its box.
 (function () {
   const RAVEN = '<path d="M95 34 C89 28 82 24 75 23 C66 21 58 24 54 30 C50 36 46 40 40 46 C32 54 24 64 18 74 L6 92 L20 94 L28 84 C36 80 48 78 56 76 C68 72 76 62 76 52 C76 46 74 43 78 40 C84 37 90 36 95 34 Z" fill="currentColor"/><path d="M50 74 h5 v12 h-5 Z M60 72 h5 v14 h-5 Z M34 85 H86 a3 3 0 0 1 0 6 H34 a3 3 0 0 1 0 -6 Z" fill="currentColor"/>';
@@ -34,29 +34,6 @@
       ${o.nav === false ? '' : `<div class="rv-nav">${nav('Objectives')}${nav('Plans', '<b>1 running</b>')}${nav('Ideas')}${nav('Rules')}${nav('Ship')}${nav('Decisions')}</div>
       <div class="rv-foot"><i></i><i></i><i></i><i></i><span>Claude 2.8 GB</span></div>`}
     </div>`;
-
-  const term = `<span class="g">  ▐▛███▜▌</span>   <span class="w">Claude Code</span>
-<span class="g"> ▝▜█████▛▘</span>  <span class="g">~/Projects/paper-boat</span>
-
-<span class="pr"><span class="g">›</span> Make the boat rock with the waves</span>
-<span class="o">●</span> The hull now follows the wave height under its middle.
-
-<span class="o">●</span> <span class="w">Update</span>(src/boat.ts)
-  <span class="g">⎿  Added 14 lines, removed 3 lines</span>
-
-<span class="o">●</span> <span class="w">Bash</span>(npm test)
-  <span class="g">⎿  42 passed</span>
-
-<span class="o">●</span> The boat rocks with the waves. On a slope it stays level,
-  which looks odd on the test pond.
-<span class="box"><span class="a">☐ Hull</span>
-
-<span class="w">Tilt the hull with the slope too, or keep it level?</span>
-
-<span class="sel">› 1. Tilt it with the slope</span>
-  2. Keep it level
-  3. Try both and show me
-  4. Type something.</span><span class="g">  Answered in Ravenry's panel or on your phone.</span>`;
 
   const askCard = (o = {}) => `
     <div class="rv-card">
@@ -94,17 +71,6 @@
       <div class="rv-pics"><div>${boat(0, '#C45640')}<span>A. Red</span></div><div class="on">${boat(5, '#4878BE')}<span>B. Blue</span></div><div>${boat(-4, '#5AA060')}<span>C. Green</span></div></div>
       <div class="rv-acts"><span class="rv-btn pri">Pick B</span><span class="rv-btn ghost">None of these</span></div>
     </div>`;
-
-  const panel = `
-    <div class="rv-panel">
-      <div class="rv-ph">paper-boat<span class="rv-tag">Claude</span></div>
-      <div class="rv-since">${ring}Needs you since 12:12</div>
-      ${askCard()}
-      <div class="rv-box" style="margin-top:10px"><h5>Context<span>312k of 1M</span></h5><div class="rv-bar"><i></i><b></b></div><div style="display:flex;justify-content:space-between;align-items:center"><span class="rv-link">Hands off at 50%</span><span class="rv-btn">Hand off now</span></div></div>
-      <div class="rv-box"><h5>Brief<span>›</span></h5><div style="font-size:12.5px">Goal: a paper boat that floats on any pond, made in a minute.</div><div style="font-size:12px;color:var(--tx2);margin-top:4px">Next: waves, then the folding guide.</div></div>
-    </div>`;
-
-  const mac = () => `<div class="rv-mac">${sidebar()}<div class="rv-mid"><div class="rv-tabs"><span class="sq"></span><span class="rv-tab">›_ zsh ~</span><span class="rv-tab on"><i class="rv-dot you"></i>Tilting the hull <span class="p">paper-boat</span></span><span class="rv-tab">+</span></div><div class="rv-term mono">${term}</div></div>${panel}</div>`;
 
   const decisions = () => `<div class="rv-list" style="width:420px">
     <div class="rv-li"><q>The hull stays level on slopes under 10 degrees.</q><small><b>paper-boat</b> · Nov 13 · from a question you answered</small></div>
@@ -156,11 +122,88 @@
 <span class="g">17:24:09</span> page reload src/settings/store.ts</div></div></div></div>`;
 
   // The phones: the Android app's real screens, emulator screenshots on
-  // the demo board (paper-boat asks the question the Mac window shows).
-  // card: the alert tapped, the app open on the question; board: the same
-  // question in place on the board; alerts: the notification shade.
-  const phoneShot = (name, eager) => () => `<div class="rv-phone"><div class="rv-screen"><img src="assets/phone-${name}.webp" alt="" width="600" height="1334"${eager ? '' : ' loading="lazy"'}></div></div>`;
-  const SIZES = { mac: [1280, 800, mac], board: [260, 0, board], ask: [340, 0, askCard], approve: [340, 0, approveCard], secret: [340, 0, secretCard], pick: [340, 0, pickCard], decisions: [420, 0, decisions], handoff: [420, 0, handoff], phone: [380, 800, phoneShot('board')], shade: [380, 800, phoneShot('alerts')], term: [900, 520, termOnly], sessions: [460, 0, sessions], appQ: [380, 800, phoneShot('card', true)] };
+  // the demo board.
+  // board: the question in place on the board; alerts: the notification shade.
+  const phoneShot = (name) => () => `<div class="rv-phone"><div class="rv-screen"><img src="assets/phone-${name}.webp" alt="" width="600" height="1334" loading="lazy"></div></div>`;
+  // The first screen (the C1L picture): an agent's question with A pressed,
+  // one press, and the call answered on the Mac's Desk and on the phone, with
+  // Undo. Today's Desk, redrawn: decide is the row for wide screens, decidePh
+  // the column for phones (the question, one tap, the answered card).
+  const IC = {
+    q: '<path d="M3 3h10v7H7l-3 3v-3H3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6 6.5h4" stroke="currentColor" stroke-width="1.5"/>',
+    sh: '<path d="M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+    key: '<circle cx="5.5" cy="10.5" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7.7 8.3L13 3M11 5l1.6 1.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+    desk: '<rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 6h6M5 8.5h6M5 11h4" stroke="currentColor" stroke-width="1.3"/>',
+    talk: '<path d="M2.5 3h11v7.5H6.5l-3 2.5v-2.5h-1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+    idea: '<path d="M8 2.5a4 4 0 00-2.4 7.2V11h4.8V9.7A4 4 0 008 2.5zM6 13.5h4" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+    rules: '<rect x="3.5" y="2.5" width="9" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 6h4M6 8.5h4M6 11h2.5" stroke="currentColor" stroke-width="1.2"/>',
+    ship: '<path d="M8 2v9M8 3.5l4 5H8M2.5 11.5h11l-1.5 2h-8z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+    more: '<circle cx="3.5" cy="8" r="1.3" fill="currentColor"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/><circle cx="12.5" cy="8" r="1.3" fill="currentColor"/>',
+    undo: '<path d="M5 6H10a3 3 0 010 6H7M5 6l2.5-2.5M5 6l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  };
+  const ic = (n, cls = '') => `<span${cls ? ` class="${cls}"` : ''}><svg viewBox="0 0 16 16">${IC[n]}</svg></span>`;
+  const pointer = '<svg viewBox="0 0 24 24"><path d="M5 2.5l13.5 12.2-6.2.6 3.6 7.3-2.7 1.3-3.6-7.4-4.6 4.3z" fill="#fff" stroke="#000" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+  const undo = (tag = 'div') => `<${tag} class="undo">${ic('undo', 'ui')}Undo<span>0:59</span></${tag}>`;
+  const question = (cursor) => `
+    <div class="before"><div class="card">
+      <div class="band"><span class="k o">${ic('q')}Question</span>Step 2 of 3<span class="r">waiting 2 min</span></div>
+      <div class="steps"><i class="d"></i><i class="c"></i><i></i></div>
+      <div class="cb"><div class="proj">garden-planner</div><div class="work">Planting reminders · Claude Code</div>
+        <div class="q">A week before sowing, or on the first frost-free day?</div>
+        <div class="opts"><div class="opt press"><span class="l">A</span>A week before sowing<span class="ch">›</span></div><div class="opt"><span class="l">B</span>On the first frost-free day<span class="ch">›</span></div></div>
+        <div class="say">Or say it in words<span>↑</span></div>
+      </div>
+    </div><div class="ripple"></div>${cursor ? `<div class="cursor">${pointer}</div>` : ''}</div>`;
+  const arrow = (word) => `<div class="arr"><svg viewBox="0 0 70 24"><path d="M2 12h60M52 3l10 9-10 9" fill="none" stroke="#F5F5F7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${word}</span></div>`;
+  const answered = () => `
+    <div class="ans">
+      <div class="t"><span class="k">✓ Answered</span>· <b>garden-planner</b> · just now</div>
+      <div class="m"><div><div class="s">You picked A: A week before sowing</div><div class="x">Saved as your decision on reminders. Agents read it before they ask.</div></div>${undo()}</div>
+      <div class="bar"></div>
+    </div>`;
+  const fold = (kind, icon, cls, proj, wait) => `<div class="fold"><div class="t"><span class="k ${cls}">${ic(icon)}${kind}</span>· ${proj}${wait ? `<span class="r">${wait}</span>` : ''}</div><div class="s">${{ 'site-web': 'Add the date library for the plan dates', 'recipe-box': 'The map tiles need an API key' }[proj]}</div></div>`;
+  const deskWin = () => `
+    <div class="win">
+      <div class="top"><div class="dots"><i></i><i></i><i></i></div><div class="ttl"><span class="rvm">${mark(15)}</span>Desk</div><div class="sp"></div><span class="chip w"><i></i>3 working</span><span class="chip y"><i></i>2 calls wait for you</span></div>
+      <div class="body">
+        <div class="side">
+          <div class="it on">${ic('desk')}Desk<span class="n">2</span></div>
+          <div class="it">${ic('talk')}Talk</div><div class="it">${ic('idea')}Ideas</div><div class="it">${ic('rules')}Rules</div><div class="it">${ic('ship')}Ship</div>
+          <div class="hd">PROJECTS · NEEDS YOU</div>
+          <div class="pr"><i></i>site-web<span class="n">1</span></div><div class="pr"><i></i>recipe-box<span class="n">1</span></div>
+          <div class="hd">WORKING</div>
+          <div class="pr wk"><i></i>garden-planner</div><div class="pr wk"><i></i>paper-boat</div><div class="pr wk"><i></i>chord-lab</div>
+        </div>
+        <div class="main">
+          <div class="calls-h">Your calls <b>· 2</b></div>
+          ${answered()}
+          <div class="rule">Seen, still waiting · 2</div>
+          ${fold('Codex asks', 'sh', 'p', 'site-web', 'waiting 6 min')}
+          ${fold('Secret', 'key', 'o', 'recipe-box', 'waiting 12 min')}
+        </div>
+      </div>
+    </div>`;
+  const deskPhone = () => `
+    <div class="ph"><div class="scr">
+      <div class="sb"><span>9:41</span><span>●●● 5G</span></div>
+      <div class="dh"><span class="rvm">${mark(17)}</span>Desk<span class="plus">+</span></div>
+      <div class="chips"><span class="chip y">2 calls</span><span class="chip w">3 working</span></div>
+      <div class="pc">
+        <div class="calls-h">Your calls <b>· 2</b></div>
+        <div class="ans">
+          <div class="t"><span class="k">✓ Answered</span> <b>garden-planner</b></div>
+          <div class="s">You picked A: A week before sowing</div>
+          <div class="undo-row">${undo('span')}</div>
+          <div class="bar"></div>
+        </div>
+        ${fold('Codex asks', 'sh', 'p', 'site-web')}
+      </div>
+      <div class="tabs"><div class="on">${ic('desk')}Desk</div><div>${ic('talk')}Talk</div><div>${ic('idea')}Ideas</div><div>${ic('more')}More</div></div>
+    </div></div>`;
+  const decide = () => `<div class="rv-hero">${question(true)}${arrow('One press')}${deskWin()}${deskPhone()}</div>`;
+  const decidePh = () => `<div class="rv-hero col">${question(false)}${arrow('One tap')}<div class="after">${answered()}</div></div>`;
+
+  const SIZES = { board: [260, 0, board], ask: [340, 0, askCard], approve: [340, 0, approveCard], secret: [340, 0, secretCard], pick: [340, 0, pickCard], decisions: [420, 0, decisions], handoff: [420, 0, handoff], phone: [380, 800, phoneShot('board')], shade: [380, 800, phoneShot('alerts')], term: [900, 520, termOnly], sessions: [460, 0, sessions], decide: [1100, 0, decide], decidePh: [320, 0, decidePh] };
   function mount() {
     for (const el of document.querySelectorAll('[data-rv]')) {
       const [w, h, fn] = SIZES[el.dataset.rv];
@@ -169,8 +212,8 @@
       inner.className = 'rv rv-inner'; inner.dataset.theme = el.dataset.theme || 'dark';
       inner.style.width = w + 'px';
       inner.innerHTML = fn();
-      if (el.dataset.rv === 'mac' || el.dataset.rv === 'board' || el.dataset.rv === 'term' || el.dataset.rv === 'sessions') inner.firstElementChild.classList.add('rv'), inner.firstElementChild.dataset.theme = inner.dataset.theme;
-      if (el.dataset.rv === 'phone' || el.dataset.rv === 'shade' || el.dataset.rv === 'appQ') inner.style.padding = '10px';
+      if (el.dataset.rv === 'board' || el.dataset.rv === 'term' || el.dataset.rv === 'sessions') inner.firstElementChild.classList.add('rv'), inner.firstElementChild.dataset.theme = inner.dataset.theme;
+      if (el.dataset.rv === 'phone' || el.dataset.rv === 'shade') inner.style.padding = '10px';
       el.appendChild(inner);
       const fit = () => { const s = el.clientWidth / w; inner.style.transform = `scale(${s})`; el.style.height = (h || inner.offsetHeight) * s + 'px'; };
       fit(); new ResizeObserver(fit).observe(el);
