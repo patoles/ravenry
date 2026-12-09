@@ -317,8 +317,9 @@ extension SelfTestBoard {
               && rm?.reply?.hasPrefix("**The reel is cut**") == true && rm?.ask == nil && rm?.waitsWith == nil, String("\(rm?.raw ?? [:])".prefix(400)))
         let sb = ds.first { $0.key == site }
         check("desk_dialog_call_from_hub", sb?.ask == "dialog" && sb?.waitsWith == "Do you want to proceed?" && sb?.options.first?.label == "Yes" && sb?.options.first?.choice == 1 && (sb?.raw["dialog"] as? [String])?.contains("npm install") == true, "\(sb?.raw ?? [:])")
-        // A session of a piece of work stays inside it, but where the board says it needs you or waits on others.
-        check("desk_sessions_of_work_not_listed", ds.filter { ["paper-boat", "notes-app", "recipe-box", "weather-widget"].contains($0.project) }.allSatisfy { $0.work != nil && ["you", "wait"].contains($0.board) } && Set(ds.map(\.key)).count == ds.count, ds.map { "\($0.key):\($0.group)" }.joined(separator: " "))
+        // A session of a piece of work stays inside it (`inWork`, its chat opening from the work's row: DeskWorkChat.swift),
+        // a row of its own only where the board says it needs you or waits on others.
+        check("desk_sessions_of_work_not_listed", ds.filter { ["paper-boat", "notes-app", "recipe-box", "weather-widget"].contains($0.project) }.allSatisfy { $0.work != nil && (["you", "wait"].contains($0.board) || $0.inWork) } && Set(ds.map(\.key)).count == ds.count, ds.map { "\($0.key):\($0.group)" }.joined(separator: " "))
         let cs = ds.first { $0.key == chord }
         check("desk_session_now_line_live", cs?.now == "Testing the detector on the strums" && cs?.raw["nowFrom"] as? String == "live", cs?.now ?? "none")
         check("desk_chat_question_from_hub", ds.first { $0.key == jump }?.question == "Keep coyote time at 120 ms, or try 90 ms in the next build?")
@@ -440,7 +441,7 @@ extension SelfTestBoard {
         check("desk_made_work_in_hub", wait(10) { made() != nil && made()?.total == 4 && (made()?.sessions.contains { $0["surfaceId"] as? String == cs?.surfaceId && $0["how"] as? String == "session" } ?? false) },
               String("\(made()?.raw ?? [:])".prefix(400)))
         check("desk_made_toast", wait(3) { self.noticeSays(t("desk.madeToast", ["title": made()?.title ?? "", "n": "4"])) } && t("desk.madeToast", ["title": "X", "n": "4"]) == "X: 4 checks to prove")
-        check("desk_made_session_moves_under_it", wait(8) { hub.state?.deskSession(chord) == nil && d.rows["session:\(chord)"] == nil && d.rows["work:\(made()?.id ?? "-")"] != nil })
+        check("desk_made_session_moves_under_it", wait(8) { hub.state?.deskSession(chord)?.inWork == true && hub.state?.deskSession(chord)?.work == made()?.id && d.rows["session:\(chord)"] == nil && d.rows["work:\(made()?.id ?? "-")"] != nil })
         check("desk_made_work_selected", wait(5) { d.selected == made()?.id && d.selectedSession == nil })
         check("desk_made_checks_frozen", made()?.checks.allSatisfy { ($0["frozen"] as? Bool) == true && ($0["state"] as? String) == "open" } == true && made()?.checks.map { $0["text"] as? String ?? "" } == setLines,
               "\(made()?.checks.map { $0["text"] as? String ?? "" } ?? [])")
