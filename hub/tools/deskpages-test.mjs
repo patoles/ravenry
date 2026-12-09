@@ -5,6 +5,7 @@
 // Add a rule and Edit on rules files in a throwaway folder.
 //
 //   node hub/tools/deskpages-test.mjs
+import './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
