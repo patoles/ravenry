@@ -2719,7 +2719,10 @@ flow('gate-confirm-in-place', '2026-12-09 ("Is the plan expecting me to do somet
       c.ok('hub_has_it_ticked_in_the_file', !!w1 && w1.gate.n === 3 && /Flow: the six old recipes/.test(w1.gate.proof || ''), w1 && w1.gate);
       if (!w1) return;
       await c.home();
-      const t1 = need(await reveal(c, askIn), `no card asking "${ASK}" on the Desk`);
+      need(await reveal(c, askIn), `no card asking "${ASK}" on the Desk`);
+      // Read whole, drawn or scrolled out of sight: in the full run its card lands at the column's foot, its rows under
+      // the window's edge (0.1.142 gate run: the check read only what was in sight and found no rows).
+      const t1 = await c.tree(true);
       const card = cardOf(t1, askIn(t1));
       const words = inCard(t1, card).map((n) => n.t || n.l).filter(Boolean);
       const rowsIn = (t, cd) => inCard(t, cd).filter((n) => n.c === 'DeskKeyRow').map((n) => n.t || n.l);
@@ -2730,7 +2733,11 @@ flow('gate-confirm-in-place', '2026-12-09 ("Is the plan expecting me to do somet
       await c.shot('gate-confirm-in-place-card');
       // Reopen with words: typed in its box, Return.
       const missing = 'Flow: the six old recipes still have no units';
-      const box = need(inCard(t1, card).find((n) => n.s && n.c === 'DeskSayField'), 'no box on the card');
+      // Its box brought into sight before it is pressed, as he scrolls to it.
+      const boxIn = (t) => { const a = askIn(t); return a ? inCard(t, cardOf(t, a)).find((n) => n.c === 'DeskSayField') || null : null; };
+      need(await reveal(c, boxIn), 'no box on the card');
+      const box = boxIn(await c.tree(true));
+      need(box && box.s, 'its box never came into sight');
       for (let i = 0; i < 3; i++) { await c.press(box); if ((await c.focus()).field === 'DeskSayField') break; await c.pump(300); }
       const before = sentTo().length;
       await c.type(missing);
@@ -2755,8 +2762,9 @@ flow('gate-confirm-in-place', '2026-12-09 ("Is the plan expecting me to do somet
       // Opened again (its chat beside it, the call compact at its foot: a picture), Open the plan brought into sight.
       await c.shot('gate-confirm-in-place-chat');
       const planLink = (t) => { const a = askIn(t); return a ? inCard(t, cardOf(t, a)).find((n) => (n.t || n.l) === 'Open the plan') || null : null; };
-      const t3 = need(await reveal(c, planLink), 'its card never opened again with Open the plan');
-      const link = need(planLink(t3), 'no Open the plan on its card');
+      need(await reveal(c, planLink), 'its card never opened again with Open the plan');
+      const link = planLink(await c.tree(true));
+      need(link && link.s, 'its Open the plan never came into sight');
       await c.press(link);
       await c.pump(800);
       const t4 = await c.tree();
