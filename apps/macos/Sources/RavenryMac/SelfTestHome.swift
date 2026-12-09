@@ -53,8 +53,10 @@ extension SelfTestBoard {
         // Open its chat is the blue link, its model plain grey metadata, regular weight, after a dot.
         if let (k, b) = d.buttons.first(where: { $0.key.hasPrefix("movingChat:") }) {
             let key = String(k.dropFirst("movingChat:".count))
-            let model = st.deskSession(key)?.modelShort ?? "-"
-            let lbl = d.rows["session:\(key)"].flatMap { r in textFields(r).first { $0.stringValue == model } }
+            let model = d.anySession(st, key)?.modelShort ?? "-"
+            // The row that holds this link: a session's row, or a piece of work's row (its worker's chat, DESK-039).
+            let row = d.rows["session:\(key)"] ?? d.rows.values.first { b.isDescendant(of: $0) }
+            let lbl = row.flatMap { r in textFields(r).first { $0.stringValue == model } }
             let w = (lbl?.font?.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])?[.weight] as? CGFloat ?? 1
             check("home_model_label_not_a_control", b.titleColor == "work" && lbl != nil && w < 0.1 && lbl?.textColor == Design.color("tx3"),
                   "chat \(b.titleColor ?? "-"), model \(model) found \(lbl != nil) weight \(w)")
