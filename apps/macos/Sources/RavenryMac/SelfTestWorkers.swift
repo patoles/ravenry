@@ -192,15 +192,20 @@ extension SelfTestBoard {
 
         // Step 2: Stop beside the box, then Stop and say this, from its panel (the script starts each turn).
         let midTurn = { (work()?.raw["stream"] as? [String: Any])?["working"] as? Bool == true }
+        // The turn the script started, as the person sees it before pressing Stop: a worker on cards at work (its row opens
+        // its steer panel, DeskView.cardsAtWork) running the tests ("It is running npm test."). Never the tail of the turn
+        // before (the question's): `inWork` alone holds at rest too since DESK-039, and a Stop there finds it idle.
+        let onTests = { ((work()?.raw["stream"] as? [String: Any])?["now"] as? [String: Any])?["text"] as? String ?? "" }
+        let testsTurn = { midTurn() && onTests().hasPrefix("Running npm test") && hub.state?.deskSession(skey).map { DeskView.cardsAtWork($0) } == true }
         say("workers_turn_for_stop")
-        check("workers_turn_for_stop", wait(30) { midTurn() && hub.state?.deskSession(skey)?.inWork == true })
+        check("workers_turn_for_stop", wait(30) { testsTurn() }, "working \(midTurn()), now \(onTests()), \(hub.state?.deskSession(skey)?.group ?? "no row")")
         d.rows["work:\(w?.id ?? "")"]?.press()
         _ = wait(8) { d.stopButtons[skey]?.window != nil }
         if let b = d.stopButtons[skey] { pressDesk(b) }
         say("workers_stop_pressed")
         check("workers_stop_pressed", wait(15) { !midTurn() } && d.log.contains("stopped worker \(skey)"), d.log.suffix(3).joined(separator: " | "))
         note("stopped")
-        check("workers_turn_for_stop_and_say", wait(30) { midTurn() })
+        check("workers_turn_for_stop_and_say", wait(30) { testsTurn() }, "working \(midTurn()), now \(onTests())")
         board.render(force: true)
         _ = wait(8) { d.stopButtons[skey]?.window != nil }
         d.drafts["say:\(skey)"] = "Say pineapple"
