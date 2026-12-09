@@ -42,7 +42,7 @@ extension SelfTestBoard {
         check("home_launch_desk_in_front", board.deskShown && !board.deskFrame && !d.isHidden && board.root.traceBack == nil
               && !board.log.contains { $0.hasPrefix("desk: framed") } && !board.log.contains { $0.hasPrefix("session open on") },
               "framed \(board.deskFrame), log \(board.log.filter { $0.hasPrefix("desk:") || $0.hasPrefix("open on") || $0.hasPrefix("session ") }.prefix(6))")
-        let inWork = st.deskSession(ok) == nil ? st.works.first { w in w.id == d.selected && w.sessions.contains { "garden-planner/\($0["surfaceId"] as? String ?? "")" == ok } } : nil
+        let inWork = (st.deskSession(ok).map { d.detailsWork(st, $0) != nil } ?? true) ? st.works.first { w in w.id == d.selected && w.sessions.contains { "garden-planner/\($0["surfaceId"] as? String ?? "")" == ok } } : nil
         check("home_launch_chat_beside_desk", (d.selectedSession == ok && d.panelTab == .chat && d.chat?.key == ok) || inWork != nil,
               "selected \(d.selectedSession ?? d.selected ?? "none"), tab \(d.panelTab == .chat ? "chat" : "other"), log \(board.log.filter { $0.hasPrefix("open on") }.prefix(3))")
         homeShot("home-launch-chat.png")

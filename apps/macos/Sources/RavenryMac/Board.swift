@@ -1044,7 +1044,10 @@ final class Board: NSObject {
     /// work, that work selected; one the Desk lists nowhere, its chat beside its project's page.
     private func chatOnDesk(_ k: String, _ st: HubState, why: String) {
         guard let f = st.find(k) else { return }
-        if st.deskSession(k) != nil {
+        // A worker the Desk lists inside its piece of work (`inWork`, DeskWorkChat.swift detailsWork) is its piece of
+        // work's: that work selected, its chat one press away on its panel's Chat. Only a session of its own, or a worker
+        // on cards at work (its own steer panel), opens its chat here.
+        if let x = st.deskSession(k), desk.detailsWork(st, x) == nil {
             desk.openChat(k)
             note("\(why): its chat beside the Desk")
         } else if let w = st.works.first(where: { w in w.project == f.project.id && w.sessions.contains { $0["surfaceId"] as? String == f.session.surfaceId } }) {
