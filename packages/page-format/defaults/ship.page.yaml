@@ -6,7 +6,7 @@ version: 1
 id: ship
 revision: 1
 title: Ship
-nav: { icon: ship, sum: ship_waiting, route: ship }
+nav: { icon: ship, sum: ahead, count_label: to push, route: ship }
 source:
   provider: git
 sections:
