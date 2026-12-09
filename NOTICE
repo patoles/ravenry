@@ -85,3 +85,16 @@ HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
 ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 Ravenry Dark, Ravenry Light and Paper are Ravenry's own.
+
+The download page's agent logos (site/assets/agents/) are redrawn in one
+colour from these sources:
+  Claude (claude-code.svg) and OpenCode (opencode.svg): Simple Icons
+    (https://github.com/simple-icons/simple-icons), under CC0 1.0
+  OpenAI (codex.svg): Simple Icons 15.22.0, the last release that carried
+    it, under CC0 1.0
+  Antigravity (antigravity.svg): the mark on https://antigravity.google
+CC0 1.0 covers the Simple Icons drawings only. The names Claude Code, Codex,
+OpenCode and Antigravity CLI and their logos are trademarks of their owners
+(Anthropic, OpenAI, the OpenCode project and Google). The page shows them
+only to say which agents Ravenry works with; they are not licensed under
+this repository's licences.

@@ -2,13 +2,12 @@
 
 # Ravenry
 
-The open-source terminal for Claude Code, Codex, OpenCode and Antigravity CLI.
+**Your agents are only as fast as your decisions.**
 
-Ravenry runs your coding agents in real terminals, on your Mac and on your
-other machines over ssh, and puts every session on one board, sorted by
-what needs you. When an agent needs a choice, a go-ahead or a secret, it
-stops and asks, and the question shows up on your Mac and on your phone at
-the same time. Answer from either one.
+When an agent is waiting on you, nothing moves. Answer the moment it asks,
+from your Mac or your phone.
+
+Works with Claude Code, Codex, OpenCode and Antigravity CLI.
 
 <p align="center"><img src="site/assets/og-image.png" alt="The Ravenry Mac app: the board of sessions beside a terminal, and the phone with the same question" width="720"></p>
 
