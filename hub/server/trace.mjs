@@ -37,11 +37,11 @@
 // the session's last reply from its newest events.
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { chatEvents, toolLine } from './chat.mjs';
 import { firstSentence, cut } from './nowline.mjs';
 import { splitAt } from './planfmt.mjs';
+import { sayLocal } from './homes.mjs';
 
 /** Calls a page holds at most, newest first. */
 export const LIMIT = 300;
@@ -84,9 +84,7 @@ function relPath(p, cwd) {
     const r = path.relative(cwd, f);
     if (r && !r.startsWith('..') && !path.isAbsolute(r)) return f.endsWith('/') ? r + '/' : r;
   }
-  const home = os.homedir();
-  if (home && f.startsWith(home + path.sep)) return '~' + f.slice(home.length);
-  return f;
+  return sayLocal(f);
 }
 
 /**
