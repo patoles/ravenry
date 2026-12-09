@@ -1938,13 +1938,15 @@ const bgKey = (k) => String(k || '').replace(/^s:/, '');
 /** Whether `bg` has something to say: at least one at work, named. */
 export const hasBg = (bg) => !!(bg && Array.isArray(bg.names) && bg.names.length && typeof bg.head === 'string');
 
-/** How one is doing, in words: "running for 12 min", "done 3 min ago", "stopped". */
+/** How one is doing, in words: "running for 12 min", "done 3 min ago", "stopped", "silent for 18 hours". */
 export function bgStatus(x, t, now = Date.now()) {
   if (x.state === 'running') return now - ms(x.at) < 60000 ? t('desk.bgRunningNow') : t('desk.bgRunning', { time: span(x.at, now) || '' });
   if (x.state === 'waiting') return t('desk.bgWaiting', { time: span(x.at, now) || '' });
   if (x.state === 'done') return now - ms(x.endAt) < 60000 ? t('desk.bgDoneNow') : t('desk.bgDone', { time: span(x.endAt, now) || '' });
   if (x.state === 'stopped') return t('desk.bgStopped');
   if (x.state === 'failed') return t('desk.bgFailed');
+  // At work with no sign for an hour, its end never heard (server/nowline.mjs QUIET_MS): never "running for 2 days".
+  if (x.state === 'quiet') return t('desk.bgQuiet', { time: span(x.lastAt, now) || '' });
   return '';
 }
 

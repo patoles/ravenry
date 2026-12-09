@@ -10,7 +10,7 @@ import AppKit
 
 /// A session's background work as the hub says it.
 struct BgWork {
-    struct Item { let id: String; let what: String; let state: String; let at: String?; let endAt: String?; let resultAt: String? }
+    struct Item { let id: String; let what: String; let state: String; let at: String?; let endAt: String?; let resultAt: String?; var lastAt: String? = nil }
     /// The line's opening ("2 of 5 agents done · "), then the names of the ones at work, the newest first.
     let head: String
     /// The same where room is short ("2 of 5 done · ").
@@ -27,7 +27,7 @@ struct BgWork {
         self.names = names
         items = (r["items"] as? [[String: Any]] ?? []).compactMap { x in
             guard let what = x["what"] as? String, let st = x["state"] as? String else { return nil }
-            return Item(id: x["id"] as? String ?? what, what: what, state: st, at: x["at"] as? String, endAt: x["endAt"] as? String, resultAt: x["resultAt"] as? String)
+            return Item(id: x["id"] as? String ?? what, what: what, state: st, at: x["at"] as? String, endAt: x["endAt"] as? String, resultAt: x["resultAt"] as? String, lastAt: x["lastAt"] as? String)
         }
         total = (r["total"] as? NSNumber)?.intValue ?? items.count
         done = (r["done"] as? NSNumber)?.intValue ?? 0
@@ -132,6 +132,8 @@ enum BgWorkView {
         case "done": return fresh(x.endAt) ? t("desk.bgDoneNow") : t("desk.bgDone", ["time": DK.longAgo(x.endAt)])
         case "stopped": return t("desk.bgStopped")
         case "failed": return t("desk.bgFailed")
+        // At work with no sign for an hour, its end never heard (hub/server/nowline.mjs QUIET_MS).
+        case "quiet": return t("desk.bgQuiet", ["time": DK.longAgo(x.lastAt)])
         default: return ""
         }
     }
@@ -141,9 +143,9 @@ enum BgWorkView {
     static func list(_ bg: BgWork, key: String, rows: inout [String: DeskPress], onResult: @escaping (BgWork.Item) -> Void) -> NSView {
         var lines: [NSView?] = []
         for x in bg.items {
-            let dotColor = x.state == "done" ? "ok" : x.state == "failed" ? "bad" : x.state == "stopped" ? "tx3" : "work"
+            let dotColor = x.state == "done" ? "ok" : x.state == "failed" ? "bad" : x.state == "stopped" || x.state == "quiet" ? "tx3" : "work"
             let dot = DK.dot(dotColor, 7)
-            let what = wrap(x.what, Fonts.pt(12.5), x.state == "stopped" || x.state == "failed" ? "tx2" : "tx")
+            let what = wrap(x.what, Fonts.pt(12.5), x.state == "stopped" || x.state == "failed" || x.state == "quiet" ? "tx2" : "tx")
             what.setContentCompressionResistancePriority(.init(200), for: .horizontal)
             var right: [NSView?] = [DK.small(status(x), x.state == "running" || x.state == "waiting" ? "work" : "tx2", 12)]
             if x.state == "done" { right.append(DK.small(t("desk.bgResult"), "work", 12, .semibold)) }

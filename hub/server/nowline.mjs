@@ -32,6 +32,9 @@
 // never a line Ravenry typed for them (a card's answer, the ask for a
 // done-when, the line that tells a session where its checks are: hubLine).
 
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { isCardLine } from './cardanswer.mjs';
 
 const TOOL_FRESH_MS = 15 * 60000;
@@ -127,6 +130,34 @@ const ms = (iso) => { const v = Date.parse(iso || ''); return Number.isFinite(v)
 const BG_SHOW = 12;
 const atWork = (x) => x.state === 'running' || x.state === 'waiting';
 
+// An agent the transcript still has at work that has given no sign for
+// QUIET_MS (no notification, no report, and its own transcript,
+// <session>/subagents/agent-<id>.jsonl, not written since): its end never
+// reached the session (a session restarted, a notification lost). It is not
+// said to be done, nor still running for days: "silent for 18 hours", its
+// state `quiet`, `lastAt` its last sign, and the line no longer counts it at
+// work (2026-12-09: "some seem unrelated to the current tasks").
+export const QUIET_MS = 60 * 60 * 1000;
+
+/** When an agent last showed it was at work: its own transcript's last write (ms), or null. */
+export function agentSign(t, x) {
+  if (!t || !t.path || !x || !x.agentId || !/^[\w-]+$/.test(x.agentId)) return null;
+  try { return fs.statSync(path.join(t.path.replace(/\.jsonl$/, ''), 'subagents', `agent-${x.agentId}.jsonl`)).mtimeMs; } catch { return null; }
+}
+
+// The rows as they stand at `now`: one at work with no sign for QUIET_MS, quiet.
+function bgNow(all, t, now, signOf) {
+  return all.map((x) => {
+    if (!x || x.kind !== 'agent' || !atWork(x)) return x;
+    let last = Math.max(ms(x.at), ms(x.lastAt));
+    if (now - last < QUIET_MS) return x;
+    const own = signOf(t, x);
+    if (Number.isFinite(own)) last = Math.max(last, own);
+    if (now - last < QUIET_MS) return x;
+    return { ...x, state: 'quiet', lastAt: new Date(last).toISOString() };
+  });
+}
+
 /**
  * The background work a session waits on, from its transcript summary: the
  * agents when any is at work, else the commands; null when nothing runs.
@@ -136,10 +167,12 @@ const atWork = (x) => x.state === 'running' || x.state === 'waiting';
  * ones at work, newest first (the line puts them after it, as many whole
  * names as fit, then "+N"), `items` the wave newest first, at
  * most BG_SHOW: { id, what, state (running, waiting, done, stopped,
- * failed), at, endAt, resultAt }.
+ * failed, quiet), at, endAt, resultAt, lastAt }. A quiet one is in the
+ * wave when its last sign came after the oldest at work started, and is
+ * counted neither at work nor done.
  */
-export function bgOf(t, { agents = null } = {}) {
-  const all = (t && Array.isArray(t.bg)) ? t.bg : [];
+export function bgOf(t, { agents = null, now = Date.now(), signOf = agentSign } = {}) {
+  const all = bgNow((t && Array.isArray(t.bg)) ? t.bg : [], t, now, signOf);
   for (const kind of ['agent', 'command']) {
     let list = all.filter((x) => x && x.kind === kind);
     // Claude Code counts the agents it waits on: one the transcript still has at work past that count (its
@@ -151,8 +184,9 @@ export function bgOf(t, { agents = null } = {}) {
     const live = list.filter(atWork);
     if (!live.length) continue;
     const from = Math.min(...live.map((x) => ms(x.at)));
-    const wave = list.filter((x) => atWork(x) || ms(x.endAt) >= from).sort((a, b) => ms(b.at) - ms(a.at));
-    const running = live.length, total = wave.length, done = total - running;
+    const wave = list.filter((x) => atWork(x) || ms(x.endAt) >= from || (x.state === 'quiet' && ms(x.lastAt) >= from)).sort((a, b) => ms(b.at) - ms(a.at));
+    const quiet = wave.filter((x) => x.state === 'quiet').length;
+    const running = live.length, total = wave.length, done = total - running - quiet;
     const noun = kind === 'agent' ? ['agent', 'agents'] : ['command', 'commands'];
     const head = done > 0 ? `${done} of ${total} ${noun[1]} done · `
       : running === 1 ? (kind === 'agent' ? 'Agent working: ' : 'Command running: ')
@@ -160,7 +194,7 @@ export function bgOf(t, { agents = null } = {}) {
     // Where room is short: "2 of 5 done · ", "5 working: ".
     const short = done > 0 ? `${done} of ${total} done · ` : running === 1 ? head : `${running} ${kind === 'agent' ? 'working' : 'running'}: `;
     const names = wave.filter(atWork).map((x) => one(x.what));
-    const items = wave.slice(0, BG_SHOW).map((x) => ({ id: x.id, what: one(x.what), state: x.state, at: x.at || null, endAt: x.endAt || null, resultAt: x.resultAt || null }));
+    const items = wave.slice(0, BG_SHOW).map((x) => ({ id: x.id, what: one(x.what), state: x.state, at: x.at || null, endAt: x.endAt || null, resultAt: x.resultAt || null, lastAt: x.lastAt || null }));
     return { kind, running, done, total, head, short, names, items };
   }
   return null;
@@ -215,7 +249,7 @@ export function nowOf(t, busyLine, { now = Date.now(), since = null } = {}) {
   // Waiting on its background work (Claude Code's "Waiting for 5 background agents to finish", or its turn
   // over while they run): what they do and how far along they are, never only their count.
   const waitN = /Waiting for (\d+) background agents?/i.exec(one(busyLine));
-  const bg = bgOf(t, { agents: waitN ? Number(waitN[1]) : null });
+  const bg = bgOf(t, { agents: waitN ? Number(waitN[1]) : null, now });
   if (bg && (isBgWait(busyLine) || (t && !t.inTurn && !running))) {
     return { text: bgLine(bg), from: 'bg', at: turnAt, tool: null, since: turnAt, bg };
   }

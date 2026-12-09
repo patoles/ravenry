@@ -2506,6 +2506,7 @@
   "desk.bgDone": "done {time} ago",
   "desk.bgDoneNow": "done just now",
   "desk.bgStopped": "stopped",
+  "desk.bgQuiet": "silent for {time}",
   "desk.bgFailed": "failed",
   "desk.bgResult": "Result",
   "desk.bgResultA11y": "Open the result of {what} in the chat",

@@ -2167,12 +2167,12 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible),[role="button"]:foc
 .bg-list .bg-it .d{flex:none;width:7px;height:7px;border-radius:50%;background:var(--work);align-self:center;box-shadow:none}
 .bg-list .bg-it .d.waiting{background:transparent;border:1.5px solid var(--work);width:5px;height:5px}
 .bg-list .bg-it .d.done{background:var(--ok)}
-.bg-list .bg-it .d.stopped,.bg-list .bg-it .d.failed{background:var(--tx3)}
+.bg-list .bg-it .d.stopped,.bg-list .bg-it .d.failed,.bg-list .bg-it .d.quiet{background:var(--tx3)}
 .bg-list .bg-it .d.failed{background:var(--bad)}
 .bg-list .bg-it .w{flex:1 1 58%;min-width:0;overflow-wrap:anywhere}
 .bg-list .bg-it .s{flex:0 1 auto;max-width:42%;text-align:right;color:var(--tx2);font-size:12.5px}
 .bg-list .bg-it.running .s,.bg-list .bg-it.waiting .s{color:var(--work)}
-.bg-list .bg-it.done .s,.bg-list .bg-it.stopped .s,.bg-list .bg-it.failed .s{white-space:nowrap;max-width:none}
+.bg-list .bg-it.done .s,.bg-list .bg-it.stopped .s,.bg-list .bg-it.failed .s,.bg-list .bg-it.quiet .s{white-space:nowrap;max-width:none}
 .bg-list .bg-it.stopped .w,.bg-list .bg-it.failed .w{color:var(--tx2)}
 .bg-list button.bg-it{cursor:pointer;border-radius:6px;-webkit-tap-highlight-color:transparent}
 .bg-list button.bg-it .r{flex:none;color:var(--work);font-size:12.5px;font-weight:600}

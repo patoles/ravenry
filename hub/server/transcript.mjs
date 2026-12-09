@@ -179,27 +179,53 @@ function bgStart(r, c, at) {
   else if (c.name === 'Bash') { kind = 'command'; what = oneLine(i.description) || oneLine(String(i.command || '').split('\n')[0]); }
   if (!kind) return;
   r.bg = r.bg.filter((x) => x.id !== c.id);
-  r.bg.push({ id: c.id, kind, what: what.slice(0, 200) || (kind === 'agent' ? 'An agent' : 'A command'), at, state: 'running', endAt: null, resultAt: null, agentId: null });
+  r.bg.push({ id: c.id, kind, what: what.slice(0, 200) || (kind === 'agent' ? 'An agent' : 'A command'), at, state: 'running', endAt: null, resultAt: null, agentId: null, lastAt: at });
   if (r.bg.length > BG_KEEP) r.bg = r.bg.slice(-BG_KEEP);
 }
 
-// A task notification's words: what it says of which call, or null.
+// A task notification's words: what it says of which call, or null. `id`
+// the call's tool-use id, `task` the task's own id (an agent's agentId).
+// An agent that ended after waiting on its own work, or ran again on a
+// message, notifies under its task id alone, or under the id of the
+// SendMessage call that resumed it (seen 2026-12-09, Claude Code 2.1.335).
 function noticeOf(text) {
   const s = String(text || '');
   const at = s.indexOf('<task-notification>');
   if (at < 0) return null;
   const body = s.slice(at);
   const id = tagOf(body, 'tool-use-id');
-  if (!id) return null;
-  return { id, status: (tagOf(body, 'status') || '').toLowerCase(), summary: tagOf(body, 'summary') || '' };
+  const task = tagOf(body, 'task-id');
+  if (!id && !task) return null;
+  return { id: id || null, task: task || null, status: (tagOf(body, 'status') || '').toLowerCase(), summary: tagOf(body, 'summary') || '' };
 }
+
+// The row a notification speaks of: by the call that started it, else by
+// the agent's own id (its task id).
+const bgFor = (r, n) => (n.id && r.bg.find((b) => b.id === n.id)) || (n.task && r.bg.find((b) => b.agentId === n.task)) || null;
+const msOf = (iso) => { const v = Date.parse(iso || ''); return Number.isFinite(v) ? v : NaN; };
+// An event sent before the row's current run began (a notification queued
+// before a SendMessage resumed it, delivered after): of the run before.
+const stale = (x, sent) => Number.isFinite(msOf(sent)) && Number.isFinite(msOf(x.at)) && msOf(sent) < msOf(x.at);
+const signed = (x, at) => { if (at && !(msOf(x.lastAt) >= msOf(at))) x.lastAt = at; };
 
 // What a notification says of a background call: still at work (an agent
 // waiting on its own background work), else done, stopped or failed.
-function bgNotice(r, n, at) {
-  const x = r.bg.find((b) => b.id === n.id);
-  if (!x) { lateKeep(r, n.id, { n, at }); return null; }
-  if (/is waiting on its own background work/.test(n.summary)) { x.state = 'waiting'; x.endAt = null; return x; }
+// `sent`: when it was sent, if it says (the delivered copy of a queued one).
+function bgNotice(r, n, at, sent = at) {
+  const x = bgFor(r, n);
+  if (!x) {
+    if (n.id) lateKeep(r, n.id, { n, at, sent });
+    if (n.task) lateKeep(r, `task:${n.task}`, { n, at, sent });
+    return null;
+  }
+  if (stale(x, sent)) return x;
+  signed(x, at);
+  if (/is waiting on its own background work/.test(n.summary)) {
+    // Its report already handed back in this run: it has ended, whatever
+    // its own background work still does.
+    if (x.state === 'done' && x.resultAt && !stale(x, x.resultAt)) return x;
+    x.state = 'waiting'; x.endAt = null; return x;
+  }
   const state = n.status === 'killed' || /was stopped/.test(n.summary) ? 'stopped' : n.status === 'failed' ? 'failed' : n.status === 'completed' ? 'done' : null;
   if (!state) return x;
   // The same stop read twice (queued, then delivered): its first time stands.
@@ -207,18 +233,39 @@ function bgNotice(r, n, at) {
   return x;
 }
 
+// An agent's report handed back (SubagentHandback): its run is over, its
+// report in the chat from then.
+function bgReport(r, agentId, at, sent = at) {
+  const x = r.bg.find((b) => b.agentId === agentId);
+  if (!x) { lateKeep(r, `agent:${agentId}`, { at, sent }); return; }
+  if (stale(x, sent)) return;
+  signed(x, at);
+  if (!x.resultAt) x.resultAt = at;
+  if (x.state === 'running' || x.state === 'waiting') { x.state = 'done'; x.endAt = at; }
+}
+
+// An agent that had ended, sent another message (SendMessage said
+// "Resuming agent"): at work again from then.
+function bgResume(r, agentId, at) {
+  const x = r.bg.find((b) => b.agentId === agentId);
+  if (!x) { lateKeep(r, `resume:${agentId}`, { at }); return; }
+  if (x.state === 'running' || x.state === 'waiting') { signed(x, at); return; }
+  Object.assign(x, { state: 'running', at, endAt: null, resultAt: null, lastAt: at });
+}
+
 function lateKeep(r, key, v) {
-  if (r.bgLate[key]) { if (v.n) r.bgLate[key] = v; return; }
+  if (r.bgLate[key]) { if (v.n || !r.bgLate[key].n) r.bgLate[key] = v; return; }
   r.bgLate[key] = v;
   const keys = Object.keys(r.bgLate);
-  if (keys.length > 80) delete r.bgLate[keys[0]];
+  if (keys.length > 120) delete r.bgLate[keys[0]];
 }
 
 /**
  * The background calls read before `into`'s (an earlier part of the file,
  * or the state a tail re-read replaced) put under its own, oldest first:
- * a call it has stands as it has it; an earlier one takes the notification
- * and report `into` read for it when it did not know the call.
+ * a call it has stands as it has it; an earlier one takes what `into` read
+ * of it when it did not know the call (its last notification by its call or
+ * its task id, its report, its resume), in the order they came.
  */
 export function mergeBg(into, earlier) {
   if (!into || !earlier || !Array.isArray(earlier.bg) || !earlier.bg.length) return into;
@@ -227,10 +274,21 @@ export function mergeBg(into, earlier) {
   for (const b0 of earlier.bg) {
     if (have.has(b0.id)) continue;
     const b = { ...b0 };
+    const tmp = { bg: [b], bgLate: {} };
+    const ev = [];
     const late = into.bgLate[b.id];
-    if (late) { const tmp = { bg: [b], bgLate: {} }; bgNotice(tmp, late.n, late.at); }
-    const rep = b.agentId && into.bgLate[`agent:${b.agentId}`];
-    if (rep && !b.resultAt) b.resultAt = rep.at;
+    if (late) ev.push({ v: late, f: () => bgNotice(tmp, late.n, late.at, late.sent || late.at) });
+    if (b.agentId) {
+      const lt = into.bgLate[`task:${b.agentId}`];
+      if (lt) ev.push({ v: lt, f: () => bgNotice(tmp, lt.n, lt.at, lt.sent || lt.at) });
+      const rep = into.bgLate[`agent:${b.agentId}`];
+      if (rep) ev.push({ v: rep, f: () => bgReport(tmp, b.agentId, rep.at, rep.sent || rep.at) });
+      const res = into.bgLate[`resume:${b.agentId}`];
+      if (res) ev.push({ v: res, f: () => bgResume(tmp, b.agentId, res.at) });
+    }
+    // In the order they were sent (a notification delivered late counts from when it was sent).
+    const when = (e) => msOf(e.v.sent || e.v.at) || 0;
+    ev.sort((p, q) => when(p) - when(q)).forEach((e) => e.f());
     add.push(b);
   }
   into.bg = add.concat(into.bg).slice(-BG_KEEP);
@@ -295,8 +353,9 @@ function feed(r, text) {
     if (rec.type === 'queue-operation' && rec.operation === 'enqueue' && at && typeof rec.content === 'string') {
       const n = noticeOf(rec.content);
       if (n) bgNotice(r, n, at);
-      const hb = /^<agent-message from="([^"]+)">\s*\[Subagent hand-back\]/.exec(rec.content);
-      if (hb) { const x = r.bg.find((b) => b.agentId === hb[1]); if (x && !x.resultAt) x.resultAt = at; else if (!x) lateKeep(r, `agent:${hb[1]}`, { at }); }
+      // Its report, with any note the harness puts above the hand-back's frame.
+      const hb = /^<agent-message from="([^"]+)">[\s\S]*?\[Subagent hand-back\]/.exec(rec.content);
+      if (hb) bgReport(r, hb[1], at);
     }
     // A long text pasted comes in Claude Code's pasted_content tags: his words all the same (server/pasted.mjs).
     const queuedWords = rec.type === 'queue-operation' && rec.operation === 'enqueue' && typeof rec.content === 'string' ? unwrapPastes(rec.content) : null;
@@ -334,11 +393,6 @@ function feed(r, text) {
             r.lastToolAt = at;
             r.lastToolDoneAt = null;
             bgStart(r, c, at);
-            // An agent that had stopped, sent another message: at work again.
-            if (c.name === 'SendMessage' && c.input && c.input.to) {
-              const x = r.bg.find((b) => b.agentId && b.agentId === c.input.to);
-              if (x && x.state !== 'running' && x.state !== 'waiting') Object.assign(x, { state: 'running', at, endAt: null, resultAt: null });
-            }
           }
         }
       }
@@ -359,20 +413,26 @@ function feed(r, text) {
       if (isToolResult) {
         for (const x of c) {
           if (!x || x.type !== 'tool_result') continue;
+          const tur = rec.toolUseResult && typeof rec.toolUseResult === 'object' ? rec.toolUseResult : null;
+          // A SendMessage that resumed an agent that had ended ("Resuming agent"): at work again. One
+          // queued to an agent still at work changes nothing.
+          const resumed = tur && (tur.resumedAgentId || tur.revivedAgentId);
+          if (resumed && at) bgResume(r, String(resumed), at);
           const b = r.bg.find((y) => y.id === x.tool_use_id);
           if (!b) continue;
-          const tur = rec.toolUseResult && typeof rec.toolUseResult === 'object' ? rec.toolUseResult : null;
           if (tur && tur.agentId) b.agentId = String(tur.agentId);
           if (x.is_error) r.bg = r.bg.filter((y) => y !== b);
         }
       }
       // A notification delivered as a turn's start, or an agent's report as another session's message (a meta record).
       if (!isToolResult) {
+        // Delivered after it was queued: `sentAtMs` says when it was sent.
+        const sent = Number.isFinite(rec.sentAtMs) ? new Date(rec.sentAtMs).toISOString() : at;
         const n = rec.isMeta ? null : noticeOf(textOf(c));
-        const x = n ? bgNotice(r, n, at) : null;
+        const x = n ? bgNotice(r, n, at, sent) : null;
         if (x && at) r.lastNotice = { id: x.id, what: x.what, kind: x.kind, at };
         const o = rec.origin;
-        if (o && o.kind === 'peer' && o.handback && o.from) { const b = r.bg.find((y) => y.agentId === o.from); if (b && !b.resultAt) b.resultAt = at; else if (!b) lateKeep(r, `agent:${o.from}`, { at }); }
+        if (o && o.kind === 'peer' && o.handback && o.from) bgReport(r, String(o.from), at, sent);
       }
       // The last tool call's result: it no longer runs.
       if (isToolResult && r.lastTool && !r.lastToolDoneAt && c.some((x) => x.type === 'tool_result' && (!r.lastTool.id || x.tool_use_id === r.lastTool.id))) r.lastToolDoneAt = at || r.lastActivityAt || 'done';
@@ -490,7 +550,7 @@ async function deeper(file) {
 // resume one parsed (the api-request records that quote them skipped by
 // their first bytes). What it finds goes under what the board read (mergeBg).
 const BG_BACK = 48 * 1024 * 1024;
-const BG_LINE = /run_in_background|<task-notification>|\[Subagent hand-back\]|async_launched|"SendMessage"/;
+const BG_LINE = /run_in_background|<task-notification>|\[Subagent hand-back\]|async_launched|resumedAgentId|revivedAgentId/;
 const backfilled = new Set();
 async function bgBackfill(file, upto) {
   if (backfilled.has(file) || upto <= 0) return;
