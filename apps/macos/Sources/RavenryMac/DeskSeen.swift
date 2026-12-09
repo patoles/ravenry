@@ -84,7 +84,8 @@ extension DeskView {
     func seenCall(gate wk: HubWork) -> DeskSeenCall {
         let g = wk.gate ?? [:]
         let n = (g["n"] as? NSNumber).map { "\($0.intValue)" } ?? (g["n"] as? String) ?? ""
-        let q = g["question"] as? String ?? ""
+        // One its worker ticked in the file: what is asked of him, then the step (never the step alone, as his to do).
+        let q = DeskView.fileOnly(wk) != nil ? "\(DeskView.fileOnlyAsk(wk)) “\(g["question"] as? String ?? "")”" : g["question"] as? String ?? ""
         let at = ((wk.raw["plan"] as? [String: Any])?["lastAt"] as? String) ?? wk.startedAt
         return DeskSeenCall(mac: "gate:\(wk.id)", key: "gate:\(wk.id)", mark: "\(n)|\(q)|\(DeskView.seenStep(wk))", at: at,
                             head: CallHead(kind: "pdesk.kindGate", mark: "gate", work: wk, alone: false, at: at, project: wk.projectName, title: wk.title), question: q, pick: nil,

@@ -5644,6 +5644,27 @@ function preflight(project, mode) {
   return null;
 }
 
+// A gate the file alone passed (ticked, or taken out), decided by the person: Confirm passes it; Reopen opens it again
+// (or puts it back) and tells its session to stop at it, with what the person says is missing (`body.text`).
+async function gateDecide(req, res, project, file, title, act, work, body) {
+  const by = req.mcPhone ? 'phone' : 'board';
+  if (act === 'confirm') {
+    const g = planrun.writeConfirm(project, file, title, { by });
+    console.log(`plans: "${title}" in ${project.name}: step ${g.n} confirmed (${by})`);
+    wantTick = true;
+    setTimeout(tick, 30);
+    return sendJson(res, 200, { ok: true, confirmed: g.fileOnly, step: g.n });
+  }
+  const text = typeof body.text === 'string' && body.text.trim() ? body.text.trim() : null;
+  const msg = planrun.writeReopen(project, file, title, { text });
+  console.log(`plans: "${title}" in ${project.name}: gate reopened${text ? ', with words' : ''} (${by})`);
+  wantTick = true;
+  const r = await deliverPlan(project, msg, 'answer', { work });
+  setTimeout(tick, 30);
+  if (!r.ok) return sendJson(res, r.status || 500, { error: `The gate is open again in the brief, but the session did not get the message: ${r.error}` });
+  return sendJson(res, 200, { ok: true, via: r.via, delivered: r.delivered || null, ...opened(r) });
+}
+
 async function planWrite(req, res, p) {
   let body;
   try { body = await jsonBody(req, 2e5); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
@@ -5715,6 +5736,18 @@ async function planWrite(req, res, p) {
       setTimeout(tick, 30);
       return sendJson(res, 200, { ok: true, title, workId, via: r.via, delivered: r.delivered || null, ...(r.worktree ? { worktree: { branch: r.worktree.branch, folder: r.worktree.folder } } : {}), ...opened(r), ...(started ? { briefStarted: started } : {}) });
     }
+    // Confirm or reopen on a piece of work's own card (the Desk's gate card, its panel, its chat: body.work): its plan,
+    // as /api/works/ finds it, which may run beside the project's own.
+    if ((act === 'confirm' || act === 'reopen') && body.work != null) {
+      const wid = String(body.work);
+      const at = works.where(wid);
+      const b = at && at.projectId === project.id ? readBrief(at.file) : null;
+      const o = b && b.plan.find((x) => x.plan && works.idOf(at.file, x) === wid);
+      if (!o) return sendJson(res, 404, { error: 'That piece of work is not in this project\'s brief.' });
+      const view = (snapshot.works || []).find((w) => w.id === wid);
+      if (!view || !view.gate || !view.gate.fileOnly) return sendJson(res, 409, { error: 'It is not waiting on a gate marked passed in the file.' });
+      return await gateDecide(req, res, project, at.file, o.title, act, wid, body);
+    }
     const snapPlan = snapshot.projects.find((x) => x.id === project.id)?.plan;
     if (!file || !snapPlan) return sendJson(res, 409, { error: 'No plan is running in this project.' });
     const by = req.mcPhone ? 'phone' : 'board';
@@ -5729,20 +5762,7 @@ async function planWrite(req, res, p) {
     }
     // A gate the file alone passed (ticked, or taken out): the person
     // confirms it, or reopens it and the session is told to stop at it.
-    if (act === 'confirm') {
-      const g = planrun.writeConfirm(project, file, snapPlan.title, { by });
-      wantTick = true;
-      setTimeout(tick, 30);
-      return sendJson(res, 200, { ok: true, confirmed: g.fileOnly, step: g.n });
-    }
-    if (act === 'reopen') {
-      const msg = planrun.writeReopen(project, file, snapPlan.title);
-      wantTick = true;
-      const r = await deliverPlan(project, msg, 'answer', { work: works.byPlan(project.id, snapPlan.title) });
-      setTimeout(tick, 30);
-      if (!r.ok) return sendJson(res, r.status || 500, { error: `The gate is open again in the brief, but the session did not get the message: ${r.error}` });
-      return sendJson(res, 200, { ok: true, via: r.via, delivered: r.delivered || null, ...opened(r) });
-    }
+    if (act === 'confirm' || act === 'reopen') return await gateDecide(req, res, project, file, snapPlan.title, act, works.byPlan(project.id, snapPlan.title), body);
     if (act === 'pause' || act === 'stop' || act === 'resume') {
       const msg = planrun.writeState(project, file, snapPlan.title, act === 'pause' ? 'paused' : act === 'stop' ? 'stopped' : 'running');
       wantTick = true;

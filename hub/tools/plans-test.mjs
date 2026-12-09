@@ -254,6 +254,15 @@ check('gate tiles: the last proofs before the gate and the newest screenshot', (
   const r1 = act();
   check('reopen: the gate is [?] again with its choices, the file\'s answer gone, logged', r1.state === 'gate' && !r1.gate.fileOnly && r1.gate.n === 2 && r1.gate.choices.join('|') === 'Ship it|Not yet' && !r1.steps[1].answer && /you reopened the gate/.test(r1.log[r1.log.length - 1].text));
   check('reopen tells the session to stop at the gate', /marked passed in the brief, but not by me/.test(rmsg) && /stop any work past it/.test(rmsg) && /Never tick a gate yourself/.test(rmsg) && !rmsg.includes("'"));
+  check('a gate ticked in the file: its last Proof line goes with it, for the person to judge (fileProof)', g1.gate.fileProof === null);
+  // Ticked again with a proof, reopened with the person's words (the Desk's card): the words in the Log and in what
+  // the session is told, whole, nothing else changed.
+  edit((t) => t.replace('- [?] Gate: Ask me before shipping', '- [x] Gate: Ask me before shipping\n  - Proof: release notes written (10:02)'));
+  check('ticked again: its proof read with it', act().gate && act().gate.fileOnly === 'ticked' && act().gate.fileProof === 'release notes written');
+  const wmsg = planrun.writeReopen({ folder: gdir }, gf, 'Two gates', { text: 'The release  notes\nmiss the iPad.' });
+  const w1 = act();
+  check('reopen with words: open again, the words in the Log', w1.state === 'gate' && !w1.gate.fileOnly && /you reopened the gate.*What is missing: The release notes miss the iPad\.$/.test(w1.log[w1.log.length - 1].text), w1.log[w1.log.length - 1].text);
+  check('reopen with words: the session is told them, after the stop', /stop any work past it/.test(wmsg) && /What is missing, in my words: The release notes miss the iPad\./.test(wmsg), wmsg);
   // The person answers: passed in the ledger, by the phone.
   planrun.writeAnswer({ folder: gdir }, gf, 'Two gates', { choice: 'Ship it', by: 'phone' });
   const a1 = act();

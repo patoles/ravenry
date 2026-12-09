@@ -220,7 +220,9 @@ export function nowOf(t, busyLine, { now = Date.now(), since = null } = {}) {
     return { text: bgLine(bg), from: 'bg', at: turnAt, tool: null, since: turnAt, bg };
   }
   const busy = busyWords(busyLine);
-  if (busy && !isBgWait(busyLine)) return { text: busy, from: 'live', at: turnAt, tool: tool && tool !== busy ? tool : null, since: turnAt };
+  // `next`: the line without the busy line, for where that names a step it is not on (a to-do of its own list that is
+  // its plan's gate, waiting on the person: server/works.mjs pastGate).
+  if (busy && !isBgWait(busyLine)) return { text: busy, from: 'live', at: turnAt, tool: tool && tool !== busy ? tool : null, since: turnAt, next: nowOf(t, '', { now, since }) };
   // This turn began at its prompt, or later at a notification that started it (an agent or a command reported back):
   // what it wrote or ran before that is not what it does now.
   const notice = t && t.lastNotice && ms(t.lastNotice.at) > ms(t.lastPromptAt) ? t.lastNotice : null;

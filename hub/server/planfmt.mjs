@@ -328,6 +328,8 @@ export function derive(plan, { working = false, gates = null } = {}) {
       n: t.n || (cur ? cur.n : steps.length), kind: 'gate', text: t.text, unforeseen: false, rule: st ? st.rule : null,
       question: q, choices: [], short: shortQuestion(q), since: log.length ? log[log.length - 1].at : null,
       fileOnly: t.kind, key: t.key, fileAnswer: st && st.answer ? st.answer.text : null,
+      // What the file says was done for it (its last Proof line), so the person can judge it where they confirm it.
+      fileProof: st && st.proofs.length ? st.proofs[st.proofs.length - 1].text : null,
     };
   } else if (state === 'gate') {
     const q = cur.question || (cur.kind === 'gate' ? cur.text : null);

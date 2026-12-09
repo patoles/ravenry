@@ -54,9 +54,10 @@ export function ago(iso, now = Date.now()) {
  * asks, what it said last. The verb is the tool's first word ("Run", "Read",
  * "Edit") when the tool says one, "Asks" for a question, "Said" at rest.
  */
-export function lineOf(s) {
+export function lineOf(s, gate = null) {
   const w = s.words || {};
-  const nl = nowLine(s);
+  // `gate`: its piece of work's (server/works.mjs pastGate: a busy line naming it is not what it does).
+  const nl = nowLine(s, gate);
   if (s.state === 'working') {
     const tool = one(nl.tool);
     const m = /^([A-Z][a-z]+):?\s+(.+)$/.exec(tool);
@@ -111,7 +112,7 @@ function workRow(w, sessionsByKey) {
   const s = key ? sessionsByKey.get(key) : null;
   const plan = w.plan || {};
   const m = /^(?:Idle at step|Step) (\d+) of (\d+): (.+)$/.exec(w.line || '');
-  const line = s ? lineOf(s) : null;
+  const line = s ? lineOf(s, w.gate || null) : null;
   return {
     id: w.id, title: w.title, state: w.state,
     model: [assistantName(top && top.assistant), (w.model && (w.model.name || w.model.short)) || (top && (top.modelName || top.modelShort))].filter(Boolean).join(', ') || null,
@@ -142,12 +143,13 @@ export function view(state, id, { now = Date.now(), read } = {}) {
   const rank = (s) => (s.state === 'working' || s.state === 'away' ? 0 : s.state === 'you' || s.state === 'dialog' || s.state === 'question' ? 1 : 2);
   const deskRows = new Map((((state.desk || {}).sessions) || []).map((r) => [r.key, r]));
   const rows = sessions.filter((s) => !s.program).map((s) => {
-    const l = lineOf(s);
+    const gate = (works.find((w) => w.id === workOf.get(`${p.id}/${s.surfaceId}`)) || {}).gate || null;
+    const l = lineOf(s, gate);
     // Its machine asleep or not answering (docs/REMOTE.md, F4): said so, with what it was doing last (the Desk's row).
     const dr = deskRows.get(`${p.id}/${s.surfaceId}`) || null;
     const away = dr && dr.away ? dr.away : s.away && s.away.how ? { machine: s.away.machine, how: s.away.how, since: s.away.since || null } : null;
     const idle = rank(s) === 2 ? ago(s.since, now) : null;
-    const nl = nowLine(s);
+    const nl = nowLine(s, gate);
     return {
       key: `${p.id}/${s.surfaceId}`, name: s.topic || p.name, assistant: assistantName(s.assistant), model: s.modelName || s.modelShort || null,
       state: away ? 'away' : s.state === 'working' ? 'working' : rank(s) === 1 ? 'you' : 'idle', idle: idle && idle !== 'now' && !away ? idle : null,

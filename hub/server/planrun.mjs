@@ -225,8 +225,10 @@ export function writeConfirm(project, file, title, { by = 'board' } = {}) {
 // The person reopens a gate the file passed without them: ticked, it is
 // marked [?] again and the Answer the file gave it goes; taken out, it is
 // put back before the first step not done. Returns what to tell the
-// session: stop, and wait at the gate.
-export function writeReopen(project, file, title) {
+// session: stop, and wait at the gate. `text`: what the person says is
+// missing (the Desk's card), written in the Log and passed on with it.
+export function writeReopen(project, file, title, { text = null } = {}) {
+  const words = text ? String(text).replace(/\s+/g, ' ').trim().slice(0, 2000) : '';
   let g = null;
   writeBriefSafe(file, (md) => editPlan(md, title, (p) => {
     g = tamperedIn(p, file);
@@ -235,17 +237,17 @@ export function writeReopen(project, file, title) {
       s.mark = '?';
       s.subs = s.subs.filter((x) => x.k !== 'answer');
       if (!s.subs.some((x) => x.k === 'choices')) s.subs.push({ k: 'choices', list: ['Go ahead', 'Not yet'] });
-      log(p, `Step ${g.n}: you reopened the gate; it was marked passed in the file, not by you`);
+      log(p, `Step ${g.n}: you reopened the gate; it was marked passed in the file, not by you${words ? `. What is missing: ${words}` : ''}`);
     } else {
       const at = p.steps.findIndex((s) => s.mark !== 'x' && s.mark !== '-');
       const step = { kind: 'gate', mark: '?', text: g.text, subs: [{ k: 'choices', list: ['Go ahead', 'Not yet'] }] };
       const i = at < 0 ? p.steps.length : at;
       p.steps.splice(i, 0, step);
       g = { ...g, n: i + 1 };
-      log(p, `Step ${g.n}: you put back the gate "${g.text}"; it was taken out of the file, not by you`);
+      log(p, `Step ${g.n}: you put back the gate "${g.text}"; it was taken out of the file, not by you${words ? `. Why: ${words}` : ''}`);
     }
   }));
-  return `The gate "${g.text}" at step ${g.n} of the plan "${title}" in ${relBrief(project, file)} was ${g.fileOnly === 'ticked' ? 'marked passed in the brief' : 'taken out of the brief'}, but not by me. It is open again, marked [?]: stop any work past it now, and wait for my answer at the gate. Never tick a gate yourself. ${runRules()}`;
+  return `The gate "${g.text}" at step ${g.n} of the plan "${title}" in ${relBrief(project, file)} was ${g.fileOnly === 'ticked' ? 'marked passed in the brief' : 'taken out of the brief'}, but not by me. It is open again, marked [?]: stop any work past it now, and wait for my answer at the gate. Never tick a gate yourself.${words ? ` ${g.fileOnly === 'ticked' ? 'What is missing' : 'Why it goes back'}, in my words: ${words}` : ''} ${runRules()}`;
 }
 
 export function writeState(project, file, title, state) {

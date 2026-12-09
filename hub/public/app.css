@@ -1534,6 +1534,15 @@ body.iph-on{overflow:hidden}
 .dk-card .dk-q{font-size:20px;font-weight:700;line-height:1.28;letter-spacing:-.01em}
 /* Its answers: big rows, each with its key (a letter, or a mark) and a chevron; Approve and Send blue, Deny and Clear quiet. */
 .dk-card .i-rows{display:flex;flex-direction:column;gap:8px}
+/* A gate its worker passed in the file: the step quoted under the question; in its own chat, compact (the question, the
+   step in one line, Confirm and Reopen side by side). */
+.dk-card .dk-gstep{color:var(--tx);font-size:15px}
+.dk-gcompact{border:1px solid var(--you)}
+.dk-gcompact .i-in{padding:10px 12px 11px;gap:6px}
+.dk-gcompact .dk-gk{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--tx2)}.dk-gcompact .dk-gk b{color:var(--you)}.dk-gcompact .dk-gk svg{color:var(--you)}
+.dk-gcompact .dk-gq{font-size:15px;font-weight:650;line-height:1.3}
+.dk-gcompact .dk-gs{font-size:13px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dk-gcompact .i-rows{flex-direction:row;margin-top:4px}.dk-gcompact .i-row{flex:1;min-height:44px;font-size:15px;padding:6px 10px 6px 7px}.dk-gcompact .i-row .k{width:30px;height:30px}
 .dk-card .i-row{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;min-height:58px;padding:9px 12px 9px 9px;border-radius:14px;background:var(--card);color:var(--tx);font-size:16px;font-weight:600;line-height:1.3;cursor:pointer;-webkit-tap-highlight-color:transparent;overflow-wrap:anywhere}
 .dk-card .i-row .k{flex:none;width:34px;height:34px;border-radius:10px;background:var(--you-t);color:var(--you);display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800}
 .dk-card .i-row .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}

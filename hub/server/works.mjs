@@ -408,6 +408,9 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
     let line;
     if (state === 'accepted') line = `Accepted at ${hm(new Date(g.accepted.at))}`;
     else if (calls.length) line = `Waiting on you: ${String(calls[0].title || (calls[0].words && calls[0].words.head) || 'a call').replace(/\s+/g, ' ')}`;
+    // A gate its worker ticked (or took out) in the file: what is asked of the person is a yes or no on that, never the
+    // step's own words, which read as a task still theirs (2026-12-09).
+    else if (gate && gate.fileOnly) line = gate.fileOnly === 'removed' ? 'Waiting on you: its worker took a step out of the plan' : `Waiting on you: confirm step ${gate.n}, its worker marked it done`;
     else if (gate) line = `Waiting on you: ${gate.short}`;
     else if (state === 'ready') line = gated ? (gated.total ? `${gated.proven} of ${gated.total} proven by the checker` : 'Every step is done') : j.total ? tally.words : 'Every step is done';
     else if (state === 'checking') line = cv.state === 'queued' ? (cv.ahead ? `Waits for the checker, ${cv.ahead} ahead` : 'Waits for the checker') : `Being checked: ${gated.proven} of ${gated.total} proven, ${cv.modelName}, ${cv.minutes} min`;
@@ -446,7 +449,7 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
       // Its rounds back to the worker (server/sendback.mjs viewOf), or null.
       back: bv,
       limits: limitsOf(o),
-      gate: gate ? { n: gate.n, question: gate.question, short: gate.short, choices: gate.choices, fileOnly: gate.fileOnly || null, unforeseen: !!gate.unforeseen } : null,
+      gate: gate ? { n: gate.n, question: gate.question, short: gate.short, choices: gate.choices, fileOnly: gate.fileOnly || null, proof: gate.fileOnly ? gate.fileProof || null : null, unforeseen: !!gate.unforeseen } : null,
       calls: calls.map((c) => c.id),
       sessions,
       worktree: own ? ownView(own, { stopped: d.state === 'stopped', accepted: !!(g && g.accepted) }) : wt ? { branch: wt.branch || null, folder: wt.folder || null } : null,
@@ -603,22 +606,40 @@ export function liveForDesk(s) {
   return !!s && !s.program && !s.handed && s.state !== 'handed' && s.state !== 'none' && s.live !== false;
 }
 
+// Whether a busy line names a step: its words, the line cut short at a word ("...") or whole.
+const stepWords = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export function namesStep(line, step) {
+  const a = stepWords(line), b = stepWords(step);
+  return a.length >= 12 && b.length >= 12 && (b.startsWith(a) || a.startsWith(b));
+}
+
+// A busy line that names the gate its plan waits at is not what the session does: the worker's own to-do list still
+// on that step (2026-12-09: the chat's head said "<the person> names the real candidate... for 6 min" while the worker wrote
+// up the next step's method, the person's step it had ticked in the file). What it wrote or runs this turn instead
+// (`next`, server/nowline.mjs nowOf), else that it waits on the person at that step.
+export function pastGate(nl, gate, next) {
+  if (!gate || nl.from !== 'live' || !namesStep(nl.text, gate.question)) return nl;
+  if (next && next.text) return { ...nl, text: next.text, from: next.from, at: next.at || nl.at, tool: next.tool || null, bg: next.bg || null };
+  return { ...nl, text: gate.fileOnly ? `Waiting for you to confirm step ${gate.n}` : `Waiting for your answer at step ${gate.n}`, from: 'gate', tool: null };
+}
+
 // Its Now line. A working session's is what it does (server/nowline.mjs
 // nowOf, carried on its words by server/state.mjs describe): its terminal's
 // busy line when that names a step, else what it last wrote this turn, else
 // the tool it runs; never its title (2026-11-27: the Desk said the title
 // again while the session packaged a release). Nothing known: empty, and the
 // client says it works. A session at rest: its last message, else its topic.
-export function nowLine(s) {
+// `gate`: the gate its piece of work waits at (its view's), when it has one (pastGate).
+export function nowLine(s, gate = null) {
   const w = s.words || {};
   const head = String(w.headline || '').replace(/\s+/g, ' ').trim();
   if (s.state === 'working') {
     const n = w.now;
     const since = (n && n.since) || s.since || null;
-    if (n && n.text) return { text: n.text, from: n.from, at: n.at || null, tool: n.tool || null, since, bg: n.bg || null };
+    if (n && n.text) return pastGate({ text: n.text, from: n.from, at: n.at || null, tool: n.tool || null, since, bg: n.bg || null }, gate, n.next);
     // Words from before the Now line was carried: the terminal's line without its timer; "Working" is no line.
     const live = busyWords(head);
-    return { text: live, from: live ? 'live' : '', at: (n && n.at) || null, tool: (n && n.tool) || null, since };
+    return pastGate({ text: live, from: live ? 'live' : '', at: (n && n.at) || null, tool: (n && n.tool) || null, since }, gate, null);
   }
   const last = head.replace(/^Last:\s*/, '');
   if (last) return { text: last, from: 'headline' };
@@ -733,7 +754,7 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
       const question = ask === 'question' ? String(w.question || '').replace(/\s+/g, ' ').trim() || null : null;
       const dialogQ = ask === 'dialog' ? String(w.headline || '').replace(/\s+/g, ' ').trim() || null : null;
       const draft = s.state === 'draft' ? String(w.draft || '').trim() || null : null;
-      const nl = s.program ? { text: String(w.line || w.headline || s.topic || '').replace(/\s+/g, ' ').trim(), from: 'program' } : nowLine(s);
+      const nl = s.program ? { text: String(w.line || w.headline || s.topic || '').replace(/\s+/g, ' ').trim(), from: 'program' } : nowLine(s, work ? (works.find((x) => x.id === work) || {}).gate || null : null);
       const row = {
         key, project: p.id, projectName: p.name, surfaceId: s.surfaceId, sessionId: s.sessionId || null,
         // The machine it runs on, null on this Mac (docs/REMOTE.md: the quiet machine tag, only when not here).

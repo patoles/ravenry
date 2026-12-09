@@ -337,9 +337,14 @@ check('the hub\'s own record of the gate holds no answer', !!ledger() && Object.
 await dc.request('pane.close', { pane: tp.id });
 const early = await call('POST', '/api/plan/answer', bodies['/api/plan/answer']);
 check('an answer to a gate passed in the file is refused until it is confirmed or reopened', early.status === 409, early.text);
-const ro = await call('POST', '/api/plan/reopen', { projectId: 'proj' });
+// Reopened from its piece of work's card (the Desk: { work }, with what is missing in words).
+const hw = await until(async () => ((await state()).works || []).find((w) => w.project === 'proj' && w.title === 'Hello file' && w.gate && w.gate.fileOnly) || null);
+check('its piece of work waits at the gate, marked passed in the file, with its line saying what is asked', !!hw && hw.gate.fileOnly === 'ticked' && hw.line === `Waiting on you: confirm step ${hw.gate.n}, its worker marked it done`, JSON.stringify(hw && { gate: hw.gate, line: hw.line }));
+const wrong = await call('POST', '/api/plan/reopen', { projectId: 'proj', work: 'no-such-work' });
+check('reopen for a piece of work not in the project is refused', wrong.status === 404, wrong.text);
+const ro = await call('POST', '/api/plan/reopen', { projectId: 'proj', work: hw && hw.id, text: 'The second line is not in the file yet.' });
 const afterReopen = fs.readFileSync(BRIEF, 'utf8');
-check('from outside, reopen: the gate is [?] again and the file\'s Answer is gone', ro.status !== 403 && /- \[\?\] Gate: Ask me before adding a second line/.test(afterReopen) && !/Answer: Add it \(09:30\)/.test(afterReopen) && /you reopened the gate; it was marked passed in the file, not by you/.test(afterReopen), ro.text);
+check('from outside, reopen: the gate is [?] again and the file\'s Answer is gone', ro.status !== 403 && /- \[\?\] Gate: Ask me before adding a second line/.test(afterReopen) && !/Answer: Add it \(09:30\)/.test(afterReopen) && /you reopened the gate; it was marked passed in the file, not by you\. What is missing: The second line is not in the file yet\./.test(afterReopen), ro.text);
 const reopened = await until(async () => { const p = await projNow(); return p.plan && p.plan.gate && !p.plan.gate.fileOnly && p.plan.gate.n === 2 ? p : null; });
 check('and the plan waits at it as a plain gate', !!reopened && reopened.plan.state === 'gate' && reopened.plan.gate.choices.join('|') === 'Add it|Leave it');
 
@@ -358,6 +363,8 @@ await dc.request('pane.close', { pane: tp2.id });
 const cf = await call('POST', '/api/plan/confirm', { projectId: 'proj' });
 const confirmed = await until(async () => { const p = await projNow(); return p.plan && p.plan.state !== 'gate' ? p : null; });
 check('from outside, confirm: the gate counts as passed, the plan goes on to step 5', cf.status === 200 && cf.body.confirmed === 'ticked' && !!confirmed && confirmed.plan.current === 5 && ledger().passed['0|Ask me before adding a third line'].how === 'confirmed' && /you confirmed the gate "Ask me before adding a third line", marked passed in the file/.test(fs.readFileSync(BRIEF, 'utf8')), cf.text + JSON.stringify(confirmed && confirmed.plan.state));
+const cf2 = await call('POST', '/api/plan/confirm', { projectId: 'proj' });
+check('confirm with nothing to confirm: refused in words, the board still answers', cf2.status === 409 && /No gate of this plan is passed in the file without you/.test(cf2.text), `${cf2.status} ${cf2.text}`);
 const ca = await call('POST', '/api/checkpoints/answer', bodies['/api/checkpoints/answer']);
 check('from outside, the checkpoint is answered', ca.status === 200 && ['running', 'answered'].includes(ca.body.checkpoint.state), ca.text);
 const ma = await call('POST', '/api/machines/add', bodies['/api/machines/add']);

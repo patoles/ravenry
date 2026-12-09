@@ -944,7 +944,7 @@ final class PanelView: Box {
     private var planBusy: String?
     /// Plan: Running, At a gate or None running, with Open the plan or New
     /// plan (PANEL-008). At a gate, its question and choices, answered here
-    /// (POST /api/plan/answer); a gate the file alone passed is decided on the plan.
+    /// (POST /api/plan/answer); a gate the file alone passed, confirmed or reopened here.
     private func planCard(_ p: HubProject) -> NSView {
         let plan = p.plan
         let planB = RButton(plan != nil ? t("panel.openPlan") : t("panel.newPlan"), small: true) { [weak self] in
@@ -954,8 +954,17 @@ final class PanelView: Box {
         var rows: [NSView?] = [plan.map { para(($0["title"] as? String) ?? ($0["name"] as? String) ?? t("panel.planRunningLine")) } ?? para(t("panel.planBlurb"), "tx2", size: 12)]
         let gate = plan != nil ? p.raw["planGate"] as? [String: Any] : nil
         if let g = gate {
-            if g["fileOnly"] is String { rows.append(para(t("panel.gateFile"), "you", size: 12)) }
-            else {
+            // Its worker ticked it (or took it out) in the file: Confirm or Reopen here, as on the Desk's card.
+            if let fo = g["fileOnly"] as? String {
+                let n = (g["n"] as? NSNumber).map { "\($0.intValue)" } ?? ""
+                rows.append(para(fo == "removed" ? t("panel.gateFileOut") : t("panel.gateFile", ["n": n]), "you", size: 12))
+                rows.append(para(md: g["question"] as? String ?? g["text"] as? String ?? ""))
+                let yes = RButton(t(fo == "removed" ? "desk.gateLeaveOut" : "desk.gateConfirm"), .primary, small: true) { [weak self] in self?.decideGate(p, "confirm") }
+                let no = RButton(t(fo == "removed" ? "desk.gatePutBack" : "desk.gateReopen"), small: true) { [weak self] in self?.decideGate(p, "reopen") }
+                yes.isEnabled = planBusy == nil; no.isEnabled = planBusy == nil
+                buttons["gateConfirm"] = yes; buttons["gateReopen"] = no
+                rows.append(flow([yes, no]))
+            } else {
                 rows.append(para(md: g["question"] as? String ?? g["text"] as? String ?? ""))
                 let choices = (g["choices"] as? [String] ?? []).enumerated().map { i, c -> NSView in
                     let b = RButton(c, i == 0 ? .primary : .normal, small: true) { [weak self] in self?.answerGate(p, c) }
@@ -968,6 +977,21 @@ final class PanelView: Box {
         }
         rows.append(hstack([planB, spring()], spacing: 0))
         return sec(t("panel.plan"), right: label(plan == nil ? t("panel.planNone") : p.planGate ? t("panel.planGate") : t("panel.planRunning"), Fonts.pt(12, .medium), "tx3"), rows, ring: gate != nil ? "you" : nil)
+    }
+
+    /// Confirm or Reopen a gate its worker passed in the file (the plan's own routes, POST /api/plan/confirm, reopen).
+    private func decideGate(_ p: HubProject, _ act: String) {
+        guard planBusy == nil, let h = host else { return }
+        planBusy = p.id
+        signature = ""
+        h.redraw()
+        h.hub.post("/api/plan/\(act)", ["projectId": p.id]) { [weak self] code, j in
+            guard let self else { return }
+            self.planBusy = nil
+            self.signature = ""
+            if code == 200 { h.toast(t(act == "confirm" ? "plan.confirmed" : "plan.reopened")) } else { Board.lastFront?.failed(j["error"] as? String ?? t("page.didNotWork")) }
+            h.redraw()
+        }
     }
 
     /// A gate's choice pressed in the panel: written in the brief by the hub, which tells the session.

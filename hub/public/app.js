@@ -4052,6 +4052,18 @@ async function deskSend(key, url, body, what, big) {
 }
 
 function deskCall(key) { return deskNow().calls.find((c) => c.key === key) || null; }
+// A gate its worker passed in the file, decided on its card (the plan's own routes, for this piece of work): Confirm, or
+// Reopen with the words in its box (gatewords:<work>), sent to the worker.
+function deskGateDecide(key, act) {
+  const c = deskCall(key);
+  if (!c || c.type !== 'gate' || !c.work.gate || !c.work.gate.fileOnly || (act !== 'confirm' && act !== 'reopen')) return;
+  const out = c.work.gate.fileOnly === 'removed';
+  const fk = `gatewords:${c.work.id}`;
+  const text = act === 'reopen' ? String(dk.drafts[fk] || '').trim() : '';
+  if (text && cardTooLong(text)) return;
+  const what = S(act === 'confirm' ? (out ? 'desk.gateLeftOut' : 'desk.gateConfirmed') : (out ? 'desk.gatePutBackDone' : 'desk.gateReopened'));
+  deskSend(key, `/api/plan/${act}`, { projectId: c.work.project, work: c.work.id, ...(text ? { text } : {}) }, what).then((ok) => { if (ok) delete dk.drafts[fk]; });
+}
 // cd there in a new tab (POST /api/desk/shell): a shell on the session's machine in a folder of its files there, its
 // Live screen opened with Back to this Trace.
 async function deskCdThere(folder) {
@@ -4131,6 +4143,7 @@ function deskAct(a) {
   if (k === 'proof') { openDeskProof(a.dataset.dkWork, Number(a.dataset.dkI)); return; }
   if (k === 'prove') { deskProve(key, a.dataset.dkV); return; }
   if (k === 'back') { deskBack(key, a.dataset.dkAct); return; }
+  if (k === 'gate-decide') { deskGateDecide(key, a.dataset.dkAct); return; }
   if (k === 'proof-output') { deskProofOutput(a.dataset.dkId); return; }
   // A worker on cards (docs/WORKERS.md): Open in terminal and Back to cards, under its row. Open in terminal on a turn
   // that moves stops it, so it asks first (the Desk's own confirm); its calls page from its line.
@@ -4225,6 +4238,8 @@ function deskSay(f) {
   if (act === 'chat') { if (text || (dk.chat && (dk.chat.picks || []).length)) deskChatSend(text); else nudge(S('pdesk.sayItInWords')); return; }
   // A failure's call: Enter sends it back again with the note.
   if (act === 'back-send') { if (input) input.blur(); deskBack(key, 'send'); return; }
+  // A gate its worker passed in the file: Enter reopens it with the words.
+  if (act === 'gate-reopen') { if (input) input.blur(); deskGateDecide(key, 'reopen'); return; }
   // The keyboard goes, so the Desk draws the answer at once (a focused field holds its draws).
   if (input) input.blur();
   const c = deskCall(key);
@@ -5894,7 +5909,7 @@ function deskSubmit(f) { if (f.requestSubmit) f.requestSubmit(); else deskSay(f)
 // words are said in (an ask's or a pick's words, a session's chat, a reply, Say what's next, a reason, a note sent
 // back), as on the Mac (2026-12-07: "in Talk: shift+enter doesnt jump line, it just sends the message"). Not a
 // command edited before it is allowed nor a shell's line, where a line break would be a second command.
-const KEEPS_LINES = new Set(['cp-text', 'chat', 'reply', 'back-send', 'gate-text', 'perm-refuse']);
+const KEEPS_LINES = new Set(['cp-text', 'chat', 'reply', 'back-send', 'gate-text', 'gate-reopen', 'perm-refuse']);
 const keepsLines = (f) => !!f && KEEPS_LINES.has(f.dataset.dkForm);
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.target.tagName !== 'TEXTAREA') return;
@@ -7871,7 +7886,7 @@ function planGraph(p, plan) {
       }).join('')}</div>`);
       out.push(forkSvg(s.arms.length, decided, taken, true));
     } else {
-      if (s.fileOnly) ev.push('<div class="pg-gq">Marked passed in the file, not by you. Confirm it or reopen it on the project page.</div>');
+      if (s.fileOnly) ev.push('<div class="pg-gq">Marked passed in the file, not by you. Confirm it or reopen it on its card in Your calls.</div>');
       else if (s.state === 'you' && p.planGate) ev.push(`<div class="pg-gq">Waiting for your answer on the project page${p.planGate.choices.length ? ': ' + esc(p.planGate.choices.join(', or ')) : ''}.</div>`);
       out.push(graphNode(s, ev.join(''), s.state === 'you' ? 'you' : ''));
     }

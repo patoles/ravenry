@@ -2682,6 +2682,118 @@ flow('cards-in-chat-panel', '2026-12-07 ("style is all broken, and can\'t uncoll
     await c.shot('cards-in-chat-panel-answered');
   }, { limit: 180000 });
 
+flow('gate-confirm-in-place', '2026-12-09 ("Is the plan expecting me to do something?", "I\'ve already given both", "there\'s nothing to confirm?": a Plan gate its worker ticked in the file said only "Confirm or reopen it in the plan", and Open the plan led to no Confirm); PLAN-003',
+  'a plan gate its worker ticked in the file (recipe-box\'s step 3): its card asks "The worker marked step 3 done. Is it?" over the step quoted, with Confirm and Reopen as rows, a box for what is missing and Open the plan as a link, never "Confirm or reopen it in the plan"; words typed in its box and Return reopen it (the gate open again in the brief, the words in its Log and typed into its session); ticked again, Open the plan lands on the project with the work in the panel, where Confirm passes it: the call gone from the Desk, the brief says you confirmed it, the plan on to step 4',
+  async (c) => {
+    const P = 'recipe-box', TITLE = 'Import the old recipes', ASK = 'The worker marked step 3 done. Is it?';
+    const GATE = '- [?] Gate: Keep the old import format working?';
+    const fake = need(c.B.hub.fake, 'no fake terminal state to type into (attached?)');
+    const readFake = () => JSON.parse(fs.readFileSync(fake, 'utf8'));
+    const writeFake = (f) => fs.writeFileSync(fake, JSON.stringify(f));
+    const st0 = await c.B.hub.state();
+    const folder = need(((st0.projects || []).find((x) => x.id === P) || {}).folder, `no folder for ${P}`);
+    const bf = path.join(folder, 'BRIEF.md');
+    const brief0 = fs.readFileSync(bf, 'utf8');
+    need(brief0.includes(GATE), `${P}'s brief has no open gate to tick`);
+    const sf = need((readFake().workspaces || []).find((w) => w.title === P)?.surfaces?.[0]?.id, `no terminal tab for ${P}'s session`);
+    // Its session takes what is typed into its prompt (the fake terminal's prompt, its screen kept), as Claude Code's box.
+    const f0 = readFake();
+    const had = !!(f0.prompts && f0.prompts[sf]), screen0 = f0.screens && f0.screens[sf];
+    if (!had) {
+      const rule = '─'.repeat(100) + '\n❯';
+      const s0 = String(screen0 || '');
+      (f0.prompts = f0.prompts || {})[sf] = { body: (s0.lastIndexOf(rule) > 0 ? s0.slice(0, s0.lastIndexOf(rule)) : s0).replace(/\n+$/, '\n'), typed: '', footer: '  ? for shortcuts' };
+      writeFake(f0);
+    }
+    const sentTo = () => ((readFake().prompts || {})[sf] || {}).sent || [];
+    const now = new Date(), hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    // Its worker ticks the gate itself, with a Proof line under it, as the real one did.
+    const tick = () => fs.writeFileSync(bf, fs.readFileSync(bf, 'utf8').replace(GATE, `- [x] Gate: Keep the old import format working?\n  - Proof: Flow: the six old recipes checked by the worker (${hm})`));
+    const workNow = async () => ((await c.B.hub.state()).works || []).find((w) => w.project === P && w.title === TITLE) || null;
+    const until = async (fn, n = 80) => { for (let i = 0; i < n; i++) { const w = await workNow(); if (w && fn(w)) return w; await c.pump(150); } return null; };
+    const askIn = (t) => t.nodes.find((n) => n.t === ASK && n.h > 0 && n.x > 270 && n.x < 900);
+    try {
+      tick();
+      const w1 = await until((w) => w.gate && w.gate.fileOnly === 'ticked');
+      c.ok('hub_has_it_ticked_in_the_file', !!w1 && w1.gate.n === 3 && /Flow: the six old recipes/.test(w1.gate.proof || ''), w1 && w1.gate);
+      if (!w1) return;
+      await c.home();
+      const t1 = need(await reveal(c, askIn), `no card asking "${ASK}" on the Desk`);
+      const card = cardOf(t1, askIn(t1));
+      const words = inCard(t1, card).map((n) => n.t || n.l).filter(Boolean);
+      const rowsIn = (t, cd) => inCard(t, cd).filter((n) => n.c === 'DeskKeyRow').map((n) => n.t || n.l);
+      c.ok('card_asks_what_the_worker_did', words.includes(ASK) && words.some((x) => /^Step 3: “Six recipes use the old format/.test(x)) && words.some((x) => /^Its proof: Flow: the six old recipes/.test(x)), words.slice(0, 14));
+      c.ok('confirm_and_reopen_on_the_card', ['Confirm', 'Reopen'].every((r) => rowsIn(t1, card).some((x) => String(x).startsWith(r))), rowsIn(t1, card));
+      c.ok('open_the_plan_kept_as_a_link', inCard(t1, card).some((n) => (n.t || n.l) === 'Open the plan' && n.c !== 'DeskKeyRow'), words);
+      c.ok('never_points_to_the_plan_for_it', !words.some((x) => /Confirm or reopen it in the plan|Marked passed in the file/.test(x)), words);
+      await c.shot('gate-confirm-in-place-card');
+      // Reopen with words: typed in its box, Return.
+      const missing = 'Flow: the six old recipes still have no units';
+      const box = need(inCard(t1, card).find((n) => n.s && n.c === 'DeskSayField'), 'no box on the card');
+      for (let i = 0; i < 3; i++) { await c.press(box); if ((await c.focus()).field === 'DeskSayField') break; await c.pump(300); }
+      const before = sentTo().length;
+      await c.type(missing);
+      await c.key('Return', [], null);
+      const w2 = await until((w) => w.gate && !w.gate.fileOnly);
+      const b2 = fs.readFileSync(bf, 'utf8');
+      c.ok('reopen_opens_the_gate_again', !!w2 && w2.gate.n === 3 && b2.includes(GATE) && b2.includes(`What is missing: ${missing}`), w2 && w2.gate);
+      let got = null;
+      for (let i = 0; i < 60 && !got; i++) { const s = sentTo(); if (s.length > before && s.slice(before).some((x) => x.includes(missing))) got = s.slice(before); else await c.pump(150); }
+      c.ok('its_worker_gets_the_words', !!got, got || sentTo().slice(before));
+      // Ticked again; Open the plan, then Confirm where it lands.
+      tick();
+      const w3 = await until((w) => w.gate && w.gate.fileOnly === 'ticked');
+      c.ok('ticked_again', !!w3);
+      if (!w3) return;
+      await c.home();
+      // Read once already, it comes back folded under Seen, still waiting (its question and the step on one line): a
+      // press opens it again in place.
+      const foldIn = (t) => t.nodes.find((n) => n.h > 0 && n.x > 270 && n.x < 900 && typeof n.t === 'string' && n.t.startsWith(ASK));
+      const tf = need(await reveal(c, foldIn), 'its call never came back on the Desk');
+      if (!askIn(tf)) { await c.press(foldIn(tf)); await c.pump(600); }
+      // Opened again (its chat beside it, the call compact at its foot: a picture), Open the plan brought into sight.
+      await c.shot('gate-confirm-in-place-chat');
+      const planLink = (t) => { const a = askIn(t); return a ? inCard(t, cardOf(t, a)).find((n) => (n.t || n.l) === 'Open the plan') || null : null; };
+      const t3 = need(await reveal(c, planLink), 'its card never opened again with Open the plan');
+      const link = need(planLink(t3), 'no Open the plan on its card');
+      await c.press(link);
+      await c.pump(800);
+      const t4 = await c.tree();
+      const p4 = panelOf(t4);
+      const conf = p4 && inside(t4, p4).find((n) => n.c === 'DeskKeyRow' && String(n.t || n.l).startsWith('Confirm'));
+      c.ok('open_the_plan_lands_on_a_confirm', !!conf && wordsIn(t4, p4).includes(ASK), p4 ? wordsIn(t4, p4).slice(0, 16) : 'no panel');
+      await c.shot('gate-confirm-in-place-panel');
+      if (!conf) return;
+      // Its chat (the panel's Chat): the call compact at its foot, its question and the two answers, no box of its own.
+      const chatTab = inside(t4, p4).find((n) => n.c === 'DeskPress' && n.l === 'Chat');
+      if (chatTab) {
+        await c.press(chatTab);
+        await c.pump(900);
+        const t5 = await c.tree();
+        const p5 = panelOf(t5);
+        const w5 = p5 ? wordsIn(t5, p5) : [];
+        const rows5 = p5 ? inside(t5, p5).filter((n) => n.c === 'DeskKeyRow').map((n) => n.t || n.l) : [];
+        c.ok('compact_in_its_chat', w5.includes(ASK) && rows5.length === 2 && !w5.some((x) => /^Its proof:|^Or say what is missing/.test(x)), { words: w5.slice(-12), rows: rows5 });
+        await c.shot('gate-confirm-in-place-chat-tab');
+        const det = inside(t5, p5).find((n) => n.c === 'DeskPress' && n.l === 'Details');
+        if (det) { await c.press(det); await c.pump(700); }
+      }
+      const t6 = await c.tree();
+      const conf6 = inside(t6, panelOf(t6)).find((n) => n.c === 'DeskKeyRow' && String(n.t || n.l).startsWith('Confirm'));
+      await c.press(conf6 || conf);
+      const w5 = await until((w) => !w.gate || !w.gate.fileOnly);
+      const b5 = fs.readFileSync(bf, 'utf8');
+      c.ok('confirm_passes_it', !!w5 && !w5.gate && (w5.plan || {}).current === 4 && /you confirmed the gate "Keep the old import format working\?", marked passed in the file/.test(b5), w5 && { gate: w5.gate, plan: w5.plan && w5.plan.current });
+      await c.home();
+      await c.pump(600);
+      const t7 = await c.tree(true);
+      c.ok('call_gone_from_the_desk', !foldIn(t7), 'its call still drawn');
+    } finally {
+      fs.writeFileSync(bf, brief0);
+      if (!had) { const f = readFake(); if (f.prompts) delete f.prompts[sf]; if (screen0 != null) f.screens[sf] = screen0; writeFake(f); }
+    }
+  }, { limit: 120000 });
+
 flow('desk-holds-its-place', '2026-12-08 (found fixing a flaky check, 3139ec81: a Back to you arriving at the top of Your calls pushed the pick being read 265 points down, under the Trace bar); DESK-036, docs/NAVIGATION.md "The Desk\'s column holds its place"',
   'a call read in the middle of the column (scrolled there with the wheel, its question 250 to 600 points down the window): a new call asked, then a session handing back (its card leaving Your calls while it works, then back at the top as Back to you), each above it, never move its question more than 4 points, read every 300 ms through each arrival',
   async (c) => {

@@ -122,6 +122,24 @@ const tA = { lastPromptAt: at(1), lastAsk: { text: 'Fix the image paste on the M
 const nA = nl.nowOf(tA, 'Thinking… (3s · esc to interrupt)', { now: NOW });
 check('ask: only his message so far: "Thinking about" it, never just "Thinking"', nA.text === 'Thinking about "Fix the image paste on the Mac."' && nA.from === 'ask', nA.text);
 
+// 5. A busy line that names its plan's gate (the worker's to-do list still on the person's step, 2026-12-09): what it
+// wrote this turn instead, else that it waits on the person there (server/works.mjs pastGate).
+{
+  const w = await import('../server/works.mjs');
+  const STEP = 'The person names the real candidate for the one-candidate test and sets YOUTUBE_API_KEY.';
+  const tG = { lastPromptAt: at(10), lastText: 'So before scoring, the agent first adjusts the method.', lastTextAt: at(1), inTurn: true };
+  const nG = nl.nowOf(tG, `${STEP.slice(0, 70)}… (6m · esc to interrupt)`, { now: NOW });
+  check('gate: the busy line read first, what it wrote kept as next', nG.from === 'live' && nG.next && nG.next.from === 'said', JSON.stringify(nG).slice(0, 200));
+  const s = { state: 'working', words: { now: nG } };
+  const gate = { n: 4, question: STEP, fileOnly: 'ticked' };
+  check('gate: the Now line is what it wrote, never the gate\'s words', w.nowLine(s, gate).text === 'So before scoring, the agent first adjusts the method.', w.nowLine(s, gate).text);
+  check('gate: without its gate, the busy line as before', w.nowLine(s).text === nG.text);
+  const sB = { state: 'working', words: { now: nl.nowOf({ lastPromptAt: at(10), inTurn: true }, `${STEP} (6m · esc to interrupt)`, { now: NOW }) } };
+  check('gate: nothing else said: it waits on the person at that step', w.nowLine(sB, gate).text === 'Waiting for you to confirm step 4' && w.nowLine(sB, { ...gate, fileOnly: null }).text === 'Waiting for your answer at step 4', w.nowLine(sB, gate).text);
+  const sO = { state: 'working', words: { now: nl.nowOf(tG, 'Running the pipeline on the second control… (6m · esc to interrupt)', { now: NOW }) } };
+  check('gate: a busy line naming another step stays', w.nowLine(sO, gate).text === 'Running the pipeline on the second control', w.nowLine(sO, gate).text);
+}
+
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

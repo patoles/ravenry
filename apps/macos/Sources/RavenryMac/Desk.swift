@@ -2980,26 +2980,120 @@ final class DeskView: Box {
         return items
     }
 
-    /// A piece of work at its plan's gate: its choices and its own words (POST /api/works/answer).
-    private func gateCard(_ wk: HubWork) -> NSView {
+    /// A piece of work at its plan's gate: its choices and its own words (POST /api/works/answer). One its worker
+    /// ticked (or took out) in the file: Confirm and Reopen in place (gateDecideItems), Open the plan a link at its
+    /// foot. `compact`: in its own chat, the question, the step short and the two answers, nothing else.
+    private func gateCard(_ wk: HubWork, compact: Bool = false) -> NSView {
         let g = wk.gate ?? [:]
         let key = "gate:\(wk.id)"
         let isBusy = busy.contains(key)
         let at = ((wk.raw["plan"] as? [String: Any])?["lastAt"] as? String) ?? wk.startedAt
-        var items: [NSView?] = [DeskView.question(g["question"] as? String ?? "")]
-        if g["fileOnly"] != nil && !(g["fileOnly"] is NSNull) {
-            items.append(DeskView.note(t("desk.gateFileOnly")))
-            items.append(keyRows([keyRow("\(key):openPlan", t("desk.openPlan"), look: .no, mark: "doc", busy: false) { [weak self] in self?.host?.openSession("plan:\(wk.project)") }]))
-        } else {
-            let choices = g["choices"] as? [String] ?? []
-            items.append(keyRows(choices.enumerated().map { n, o in
-                keyRow("\(key):\(n)", o, key: DeskView.letter(n), busy: isBusy) { [weak self] in self?.answerGate(wk, ["choice": o], said: o) }
-            }))
-            items.append(sayBox(key, t(choices.isEmpty ? "pdesk.sayItInWords" : "pdesk.sayInWords")) { [weak self] s in self?.answerGate(wk, ["text": s], said: s) })
+        if DeskView.fileOnly(wk) != nil {
+            if compact { return gateCompact(wk, key: key) }
+            var items = gateDecideItems(wk, key: key)
+            let plan = footLink("\(key):openPlan", t("desk.openPlan"), icon: "doc") { [weak self] in self?.host?.openSession("plan:\(wk.project)") }
+            items.append(DeskView.callFoot(forWork(wk), plan))
+            if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
+            return callShell(CallHead(kind: "pdesk.kindGate", mark: "gate", work: wk, alone: false, at: at, project: wk.projectName, title: wk.title), items, key: key) { [weak self] in self?.select(work: wk.id) }
         }
+        var items: [NSView?] = [DeskView.question(g["question"] as? String ?? "")]
+        let choices = g["choices"] as? [String] ?? []
+        items.append(keyRows(choices.enumerated().map { n, o in
+            keyRow("\(key):\(n)", o, key: DeskView.letter(n), busy: isBusy) { [weak self] in self?.answerGate(wk, ["choice": o], said: o) }
+        }))
+        items.append(sayBox(key, t(choices.isEmpty ? "pdesk.sayItInWords" : "pdesk.sayInWords")) { [weak self] s in self?.answerGate(wk, ["text": s], said: s) })
         items.append(DeskView.callFoot(forWork(wk), nil))
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         return callShell(CallHead(kind: "pdesk.kindGate", mark: "gate", work: wk, alone: false, at: at, project: wk.projectName, title: wk.title), items, key: key) { [weak self] in self?.select(work: wk.id) }
+    }
+
+    /// A gate its worker ticked in the file ("ticked") or took out of the plan ("removed"), else nil.
+    static func fileOnly(_ wk: HubWork) -> String? {
+        guard let f = wk.gate?["fileOnly"] as? String, !f.isEmpty else { return nil }
+        return f
+    }
+
+    /// What such a gate asks of him, in one line: "The worker marked step 4 done. Is it?" (the folded row, the
+    /// project's Waiting on you, its panel's Your call).
+    static func fileOnlyAsk(_ wk: HubWork) -> String {
+        let n = (wk.gate?["n"] as? NSNumber).map { "\($0.intValue)" } ?? ""
+        return fileOnly(wk) == "removed" ? t("desk.gateOutAsk") : t("desk.gateDoneAsk", ["n": n])
+    }
+
+    /// A gate its worker ticked (or took out) in the file, 2026-12-09: the card read as if the step were still his to
+    /// do ("He names the candidate..."), and its only answer, Open the plan, led to no Confirm. Asked as a yes or no
+    /// on what the worker did, the step quoted under it with the worker's proof; Confirm and Reopen (Leave it out and
+    /// Put it back) answered here, as the plan's own (POST /api/plan/confirm, reopen, for this piece of work); a box
+    /// for what is missing, which reopens it with those words, sent to the worker.
+    func gateDecideItems(_ wk: HubWork, key: String) -> [NSView?] {
+        let g = wk.gate ?? [:]
+        let out = DeskView.fileOnly(wk) == "removed"
+        let n = (g["n"] as? NSNumber).map { "\($0.intValue)" } ?? ""
+        let step = g["question"] as? String ?? ""
+        let isBusy = busy.contains("gate:\(wk.id)")
+        var items: [NSView?] = [DeskView.question(DeskView.fileOnlyAsk(wk)), DeskView.note(out ? t("desk.gateOutStep", ["text": step]) : t("desk.gateStep", ["n": n, "text": step]), 14, "tx")]
+        if let p = g["proof"] as? String, !p.isEmpty { items.append(DeskView.note(t("desk.gateProof", ["proof": p]), 12.5, "tx2")) }
+        items.append(keyRows([
+            keyRow("\(key):confirm", t(out ? "desk.gateLeaveOut" : "desk.gateConfirm"), look: .pri, mark: "check", sub: t(out ? "desk.gateLeaveOutSub" : "desk.gateConfirmSub"), busy: isBusy) { [weak self] in self?.decideGate(wk, "confirm") },
+            keyRow("\(key):reopen", t(out ? "desk.gatePutBack" : "desk.gateReopen"), look: .no, mark: "back", sub: t(out ? "desk.gatePutBackSub" : "desk.gateReopenSub"), busy: isBusy) { [weak self] in self?.decideGate(wk, "reopen") },
+        ]))
+        items.append(sayBox("gatewords:\(wk.id)", t(out ? "desk.gateWhyBackPh" : "desk.gateMissingPh")) { [weak self] _ in self?.decideGate(wk, "reopen") })
+        return items
+    }
+
+    /// The same in its own chat (2026-12-09: the whole card at the chat's foot took the room, with nothing to do on it):
+    /// its kind and step, the question, the step short in one line, Confirm and Reopen side by side.
+    private func gateCompact(_ wk: HubWork, key: String) -> NSView {
+        let g = wk.gate ?? [:]
+        let out = DeskView.fileOnly(wk) == "removed"
+        let isBusy = busy.contains(key)
+        let n = (g["n"] as? NSNumber).map { "\($0.intValue)" } ?? ""
+        let total = ((wk.raw["plan"] as? [String: Any])?["total"] as? NSNumber)?.intValue
+        let kind = hstack([DeskMark("gate", "you", size: 13), fixedLabel(t("pdesk.kindGate"), Fonts.pt(12.5, .bold), "you"), total.map { DK.small(t("pdesk.stepOf", ["n": n, "of": "\($0)"]), "tx2", 12.5) }, spring()], spacing: 6)
+        let step = label(g["question"] as? String ?? "", Fonts.pt(12.5), "tx2")
+        step.lineBreakMode = .byTruncatingTail
+        step.maximumNumberOfLines = 1
+        step.toolTip = g["question"] as? String
+        step.setContentCompressionResistancePriority(.init(100), for: .horizontal)
+        let rows = keyRows([
+            keyRow("\(key):confirm", t(out ? "desk.gateLeaveOut" : "desk.gateConfirm"), look: .pri, mark: "check", busy: isBusy) { [weak self] in self?.decideGate(wk, "confirm") },
+            keyRow("\(key):reopen", t(out ? "desk.gatePutBack" : "desk.gateReopen"), look: .no, mark: "back", busy: isBusy) { [weak self] in self?.decideGate(wk, "reopen") },
+        ])
+        let body = vstack([kind, DK.text(DeskView.fileOnlyAsk(wk), 14, "tx", .semibold), step, rows, failureBand(key)], spacing: 7, insets: NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12))
+        let b = boxed(body, fill: "sheet", ring: failureBand(key) != nil ? "bad" : "you", radius: 12, insets: NSEdgeInsetsZero)
+        b.setAccessibilityElement(false)
+        return b
+    }
+
+    /// Confirm or Reopen a gate its worker passed in the file, for this piece of work (the plan's own routes): Reopen
+    /// with the words in its box, sent to the worker. The call goes everywhere once the hub's next state has it passed.
+    func decideGate(_ w: HubWork, _ act: String) {
+        let key = "gate:\(w.id)"
+        let fk = "gatewords:\(w.id)"
+        guard let h = host, !busy.contains(key) else { return }
+        let words = act == "reopen" ? (drafts[fk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let out = DeskView.fileOnly(w) == "removed"
+        let said = act == "confirm" ? t(out ? "desk.gateLeftOut" : "desk.gateConfirmed") : t(out ? "desk.gatePutBackDone" : "desk.gateReopened")
+        busy.insert(key)
+        log.append("gate \(act) \(w.id)\(words.isEmpty ? "" : " with words")")
+        update(current)
+        var body: [String: Any] = ["projectId": w.project, "work": w.id]
+        if !words.isEmpty { body["text"] = String(words.prefix(2000)) }
+        h.hub.post("/api/plan/\(act)", body) { [weak self] code, j in
+            guard let self else { return }
+            self.busy.remove(key)
+            if code == 200 {
+                self.drafts[fk] = nil
+                self.fields[fk]?.stringValue = ""
+                self.log.append("gate \(act)ed \(w.id)")
+                Notices.shared.clearFailure(key)
+                self.said(said)
+            } else {
+                self.failed(key, j["error"] as? String ?? "\(code)", head: t("notice.didNotReach", ["said": said]), retry: { [weak self] in self?.decideGate(w, act) }); self.log.append("gate \(act) \(w.id) refused: \(code)")
+            }
+            self.signature = ""
+            self.update(self.current)
+        }
     }
 
     /// "for <work>": the work's title as a link, cut with an ellipsis before it would go past its card.
@@ -3634,7 +3728,9 @@ final class DeskView: Box {
             if !myCalls.isEmpty || w.gate != nil {
                 items.append(DK.caps(t(myCalls.count + (w.gate != nil ? 1 : 0) == 1 ? "desk.yourCall" : "desk.yourCallsCaps"), "you"))
                 for cp in myCalls { items.append(DK.text((cp["words"] as? [String: Any])?["head"] as? String ?? cp["title"] as? String ?? "", 13.5, "tx", .semibold)) }
-                if let g = w.gate { items.append(DK.text(g["question"] as? String ?? "", 13.5, "tx", .semibold)) }
+                // A gate its worker passed in the file: answered here too, where Open the plan lands (2026-12-09).
+                if DeskView.fileOnly(w) != nil { items += gateDecideItems(w, key: "gatepanel:\(w.id)") }
+                else if let g = w.gate { items.append(DK.text(g["question"] as? String ?? "", 13.5, "tx", .semibold)) }
             }
             // What the worker says: its own Proof lines and nothing else. What the hub records about the work (its
             // line, where it runs, what its Accept merged, a Roll back, its checker) goes under Now, after it.
@@ -3931,7 +4027,7 @@ final class DeskView: Box {
             list.append((When.date(cp["created_at"] as? String), callCard(st, cp)))
         }
         for w in st.works where w.gate != nil && w.project == x.project && w.liveSessions.contains(where: { $0["surfaceId"] as? String == x.surfaceId }) {
-            list.append((When.date(((w.raw["plan"] as? [String: Any])?["lastAt"] as? String) ?? w.startedAt), gateCard(w)))
+            list.append((When.date(((w.raw["plan"] as? [String: Any])?["lastAt"] as? String) ?? w.startedAt), gateCard(w, compact: true)))
         }
         if x.group == "calls" { list.append((When.date(x.since), chatCard(st, x, inChat: true))) }
         return list.sorted { ($0.at ?? .distantPast) < ($1.at ?? .distantPast) }.map(\.view)

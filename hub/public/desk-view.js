@@ -110,7 +110,8 @@ export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(),
   }
   for (const w of works) {
     if (!w.gate) continue;
-    calls.push({ key: `gate:${w.id}`, mark: `${w.gate.n}|${w.gate.question}`, type: 'gate', work: w, project: w.project, projectName: w.projectName || nameOf(w.project), title: w.title, at: (w.plan && w.plan.lastAt) || w.startedAt || null });
+    // One its worker ticked in the file is another ask than the same gate open: its kind in its mark.
+    calls.push({ key: `gate:${w.id}`, mark: `${w.gate.n}|${w.gate.question}${w.gate.fileOnly ? `|${w.gate.fileOnly}` : ''}`, type: 'gate', work: w, project: w.project, projectName: w.projectName || nameOf(w.project), title: w.title, at: (w.plan && w.plan.lastAt) || w.startedAt || null });
   }
   for (const r of rows) {
     if (!['calls', 'draft', 'back'].includes(r.group)) continue;
@@ -125,7 +126,9 @@ export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(),
   calls.sort((a, b) => ms(b.at) - ms(a.at));
   // An answer sent from here: the call goes to one line while the hub still lists it as it was.
   const done = [];
-  const live = calls.filter((c) => { const s = sent[c.key]; return !(s && s.mark === c.mark); });
+  // Once the hub has it otherwise (`moved`), the same call back as it was is asked again, never the answered one: a gate
+  // its worker ticked, reopened from here, then ticked again (2026-12-09).
+  const live = calls.filter((c) => { const s = sent[c.key]; if (s && s.mark !== c.mark) s.moved = true; return !(s && !s.moved && s.mark === c.mark); });
   // Its answered line (the notifications picture A) stays its minute, or while a decision saved from it can be undone.
   for (const [key, s] of Object.entries(sent)) if (s && now - (s.at || 0) < sentKeep(s)) done.push({ key, ...s });
   // Seen, still waiting (the seen-cards picture B): a call the person saw and left unanswered (state.deskSeen, kept
@@ -184,7 +187,7 @@ export function seenMark(x) {
   const step = x.work && x.work.plan && Number.isFinite(x.work.plan.current) ? String(x.work.plan.current) : '';
   const g = x.type === 'gate' ? x.work.gate || {} : null;
   const base = x.type === 'cp' ? `${x.cp.id}|${(x.cp.words && x.cp.words.head) || x.cp.title || ''}`
-    : g ? `${g.n == null ? '' : g.n}|${g.question || ''}`
+    : g ? `${g.n == null ? '' : g.n}|${g.question || ''}${g.fileOnly ? `|${g.fileOnly}` : ''}`
     : x.row ? String(x.row.since || '')
     : String(x.mark == null ? '' : x.mark);
   return `${base}|${step}`;
@@ -737,7 +740,15 @@ ${rows([row(`data-dk="approve" data-dk-key="${K}" data-dk-cp="${id}"`, t('desk.a
     const g = x.work.gate;
     foot = forWork(x.work, o);
     if (g.fileOnly) {
-      body = `<div class="dk-q">${esc(g.question)}</div><div class="dk-note">${esc(t('desk.gateFileOnly'))}</div>${rows([row(`data-view="plan/${esc(x.work.project)}"`, t('desk.openPlan'), { key: KI.doc, cls: ' no' })])}`;
+      // Its worker ticked it (or took it out) in the file (2026-12-09: the card read as his step still to do, and Open
+      // the plan led to no Confirm): asked as a yes or no on that, the step quoted, Confirm and Reopen here (the plan's
+      // own routes), a box for what is missing that reopens it with those words; in its own chat, compact.
+      if (o.inChat) return gateCompactHtml(x, o, busy);
+      const out = g.fileOnly === 'removed';
+      const act = (a) => `data-dk="gate-decide" data-dk-key="${K}" data-dk-work="${esc(x.work.id)}" data-dk-act="${a}"`;
+      body = `<div class="dk-q">${esc(fileOnlyAsk(g, t))}</div><div class="dk-note dk-gstep">${esc(out ? t('desk.gateOutStep', { text: g.question }) : t('desk.gateStep', { n: g.n, text: g.question }))}</div>${g.proof ? `<div class="dk-note h">${esc(t('desk.gateProof', { proof: g.proof }))}</div>` : ''}${rows([row(act('confirm'), t(out ? 'desk.gateLeaveOut' : 'desk.gateConfirm'), { key: KI.check, cls: ' pri', sub: t(out ? 'desk.gateLeaveOutSub' : 'desk.gateConfirmSub'), busy }), row(act('reopen'), t(out ? 'desk.gatePutBack' : 'desk.gateReopen'), { key: KI.back, cls: ' no', sub: t(out ? 'desk.gatePutBackSub' : 'desk.gateReopenSub'), busy })])}`;
+      say = field(`gatewords:${x.work.id}`, t(out ? 'desk.gateWhyBackPh' : 'desk.gateMissingPh'), o, 'gate-reopen', ` data-dk-work="${esc(x.work.id)}" data-dk-call="${K}"`);
+      foot = `${forWork(x.work, o)}<button class="dk-lk" data-view="plan/${esc(x.work.project)}">${KI.doc}${esc(t('desk.openPlan'))}</button>`;
     } else {
       const ch = g.choices || [];
       body = `<div class="dk-q">${esc(g.question)}</div>${rows(ch.map((op, k) => row(`data-dk="gate" data-dk-key="${K}" data-dk-work="${esc(x.work.id)}" data-k="${k}"`, op, { key: letterOf(k), busy })))}`;
@@ -782,6 +793,21 @@ ${rows([row(`data-dk="draft-send" data-dk-key="${K}"`, t('desk.draftSend'), { ke
 const CHEV_UP = '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l5-5 5 5"/></svg>';
 const CHEV_DOWN = '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg>';
 
+/** What a gate its worker passed in the file asks of the person: "The worker marked step 4 done. Is it?" */
+export function fileOnlyAsk(g, t) {
+  return g.fileOnly === 'removed' ? t('desk.gateOutAsk') : t('desk.gateDoneAsk', { n: g.n });
+}
+
+/** Such a gate in its own chat: its kind and step, the question, the step in one line, Confirm and Reopen side by side. */
+function gateCompactHtml(x, o, busy) {
+  const { t } = o;
+  const g = x.work.gate;
+  const out = g.fileOnly === 'removed';
+  const plan = x.work.plan || {};
+  const act = (a) => `data-dk="gate-decide" data-dk-key="${esc(x.key)}" data-dk-work="${esc(x.work.id)}" data-dk-act="${a}"`;
+  return `<article class="dk-card dk-gcompact" data-dk-card="${esc(x.key)}" aria-label="${esc(`${x.projectName}: ${fileOnlyAsk(g, t)}`)}"><div class="i-in"><div class="dk-gk">${KI.gate}<b>${esc(t('pdesk.kindGate'))}</b>${plan.total ? `<span>${esc(t('pdesk.stepOf', { n: g.n, of: plan.total }))}</span>` : ''}</div><div class="dk-gq">${esc(fileOnlyAsk(g, t))}</div><div class="dk-gs" title="${esc(g.question || '')}">${esc(g.question || '')}</div>${rows([row(act('confirm'), t(out ? 'desk.gateLeaveOut' : 'desk.gateConfirm'), { key: KI.check, cls: ' pri', chev: false, busy }), row(act('reopen'), t(out ? 'desk.gatePutBack' : 'desk.gateReopen'), { key: KI.back, cls: ' no', chev: false, busy })])}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div></article>`;
+}
+
 /** What a call asks, in one line: its question, the command's why, what a session asked, a check to prove. */
 export function callQuestion(x, t) {
   if (x.type === 'restart') return x.words.question || '';
@@ -792,7 +818,7 @@ export function callQuestion(x, t) {
     if (cp.kind === 'approve') return cp.why || w.head || cp.title || '';
     return w.head || cp.title || '';
   }
-  if (x.type === 'gate') return x.work.gate.question || '';
+  if (x.type === 'gate') return x.work.gate.fileOnly ? `${fileOnlyAsk(x.work.gate, t)} “${x.work.gate.question || ''}”` : x.work.gate.question || '';
   if (x.type === 'hand') return x.ask || x.text || '';
   if (x.type === 'sentback') return x.rounds === 1 ? t('desk.backCallOne', { text: x.text }) : t('desk.backCall', { n: x.rounds, text: x.text });
   const r = x.row || {};
