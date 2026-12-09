@@ -2431,10 +2431,13 @@ final class DeskView: Box {
         if !moving.isEmpty || !busyS.isEmpty {
             out.append(head("desk.moving", "work", moving.count + busyS.count))
             let ids = moving.flatMap { w in [w.id] + w.sessions.compactMap { ($0["surfaceId"] as? String).map { "\(w.project)/\($0)" } } } + busyS.map(\.key)
-            // Each piece of work with its worker's chat (DeskWorkChat.swift): Open its chat on its row.
+            // Each piece of work with its worker's chat (DeskWorkChat.swift): Open its chat on its row. Its session read as
+            // its key was (anySession: the Desk's list, the page's, the one held while its panel is open), so a row kept
+            // for the same key draws the same link and the same ring (0.1.142 parts_never_stale: a session held but gone
+            // from the Desk's list lit the kept row, not the one built again).
             let chats = moving.map { workChatKey(st, $0) }
             out.append(part("moving", DeskView.sigOf([moving.map(\.raw), busyS.map(\.raw), chats.map { $0 ?? "" }]) + partCtx(ids, sel: false)) {
-                DK.card(zip(moving, chats).map { movingLine($0, chat: $1.flatMap { st.deskSession($0) }) } + busyS.map { sessionLine($0) }, spacing: 8, radius: 14, pad: 12)
+                DK.card(zip(moving, chats).map { movingLine($0, chat: $1.flatMap { anySession(st, $0) }) } + busyS.map { sessionLine($0) }, spacing: 8, radius: 14, pad: 12)
             })
         }
         // Waiting on others: the board's section, each with what it waits on.
