@@ -2,14 +2,14 @@
 
 # Ravenry
 
-**Your agents are only as fast as your decisions.**
+**Keep your agents moving.**
 
 When an agent is waiting on you, nothing moves. Answer the moment it asks,
 from your Mac or your phone.
 
 Works with Claude Code, Codex, OpenCode and Antigravity CLI.
 
-<p align="center"><img src="site/assets/og-image.png" alt="Your agents are only as fast as your decisions: an agent's question in Ravenry with A pressed, one press, and the call answered on the Mac's Desk and on the phone, with Undo" width="720"></p>
+<p align="center"><img src="site/assets/og-image.png" alt="Keep your agents moving: an agent's question in Ravenry with A pressed, one press, and the call answered on the Mac's Desk and on the phone, with Undo" width="720"></p>
 
 - **A real terminal.** Native on the Mac (Swift and Metal), with tabs and
   splits. Sessions keep running when you quit or update the app.
