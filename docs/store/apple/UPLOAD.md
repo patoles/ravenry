@@ -129,7 +129,9 @@ The app is on the App Store (https://apps.apple.com/app/id6836551166):
 2026-12-08 through the API: its What's New, the description's Desk and
 chat lines, the twelve pictures below, the build attached, release
 manual. The owner said to submit it, and it was sent to App Review on
-2026-12-08 (Waiting for Review); its release stays manual, the owner's.
+2026-12-08, approved, and is on the store. 0.1.143 (build 1143) was sent to
+App Review on 2026-12-09 through the API, with its What's New and the
+promotional text "Keep your agents moving."; its release stays manual, the owner's.
 Each new version: the build
 uploaded (above) and tried from TestFlight with a Mac, a new App Store
 version of the same number with its What's New and the build attached,
