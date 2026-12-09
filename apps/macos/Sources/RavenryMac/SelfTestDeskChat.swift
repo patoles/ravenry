@@ -276,9 +276,8 @@ extension SelfTestBoard {
 
     /// Every box words are typed in under `root` is the Desk's one box (Well, 2026-12-01): its nearest box radius 12,
     /// no ring, the window's fill, 46 high at least, a one-line field centred in it (an area's words at its top); given
-    /// the keyboard, lighter and no box over it ringed; after, its fill back. A secret's box is looked at only (leaving
-    /// it clears what was typed). The keyboard goes back where it was. A picture of the window with the first box lit:
-    /// well-<place>.png.
+    /// the keyboard, lighter and no box over it ringed; after, its fill back (a secret's too: leaving it keeps what was
+    /// typed). The keyboard goes back where it was. A picture of the window with the first box lit: well-<place>.png.
     func wellSweep(_ root: NSView, _ place: String, min: Int = 1) {
         window.contentView?.layoutSubtreeIfNeeded()
         settle(0.2)
@@ -304,7 +303,6 @@ extension SelfTestBoard {
                 bad.append("\(name): \(type(of: box)) radius \(box.radius) ring \(box.ring ?? "none") fill \(box.fill ?? "none") \(Int(br.width))x\(br.height) off-centre \(fr.midY - br.midY)")
                 continue
             }
-            if box is SecretBox { continue }
             window.makeFirstResponder(f)
             settle(0.15)
             var ringed: [String] = []

@@ -200,8 +200,11 @@ export const characters = (n: number): string => `${n} character${n === 1 ? '' :
 
 /**
  * The secret's field. The secret lives only in the input element: this
- * keeps no copy, clears the element when focus leaves it, and take() hands
- * the value to the one answer call and clears the element at once.
+ * keeps no copy; what was typed stays there when focus leaves it (a click
+ * elsewhere, 2026-12-09: "clicking anywhere empties the input"), put()
+ * moves it into the card built again, and take() hands the value to the
+ * one answer call and clears the element at once. The card clears it once
+ * its checkpoint closes (cards.ts pruneCards).
  */
 export interface FieldLike {
   value: string;
@@ -215,9 +218,6 @@ export class SecretField {
   constructor(input: FieldLike, onChange: () => void = () => {}) {
     this.input = input;
     this.onChange = onChange;
-    // Focus left the field (another part of the window, another app, the
-    // panel closed): what was typed goes.
-    input.addEventListener('blur', () => this.clear());
     input.addEventListener('input', () => {
       // A paste with a line break at the end keeps the key, not the break.
       if (/[\r\n]+$/.test(input.value)) input.value = input.value.replace(/[\r\n]+$/, '');
@@ -233,6 +233,12 @@ export class SecretField {
   clear(): void {
     if (!this.input.value) return;
     this.input.value = '';
+    this.onChange();
+  }
+
+  /** What was typed in the card built before this one (its state changed): in this field, nowhere else. */
+  put(v: string): void {
+    this.input.value = v;
     this.onChange();
   }
 

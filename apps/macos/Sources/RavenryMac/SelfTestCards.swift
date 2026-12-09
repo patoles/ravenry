@@ -251,7 +251,8 @@ extension SelfTestBoard {
         if let s = card?.secret { type(s.field, "left_behind_123") }
         window.makeFirstResponder(nil)
         settle(0.2)
-        check("secret_cleared_on_blur", (card?.secret?.field.stringValue ?? "x") == "" && card?.secret?.count.stringValue == "")
+        // The keyboard gone elsewhere keeps what was typed (2026-12-09: "clicking anywhere empties the input").
+        check("secret_kept_on_blur", card?.secret?.field.stringValue == "left_behind_123" && card?.secret?.count.stringValue == "15 characters", "\(card?.secret?.characters ?? -1) \(card?.secret?.count.stringValue ?? "")")
         n = board.hub.sentBodies.count
         useCard("secret", real: 1)
         if let s = card?.secret { type(s.field, "typed_then_enter") ; keyDown(s.field, "\r", code: 36) }

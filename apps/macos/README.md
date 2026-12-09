@@ -229,7 +229,9 @@ stream".
   a checkpoint's card in its `words` (`Cards.swift`: ask with its number
   keys, approve with Edit, the change tinted and the hub's guess rules at
   each keystroke, Refuse with a reason, a secret typed into a secure
-  field in the card that is cleared when it loses the keyboard, drive, a
+  field in the card that keeps what was typed when the keyboard goes
+  elsewhere or the card is built again (in the window's memory only,
+  `CardUI.secret`, gone once the card closes), drive, a
   pick's pictures small with a field for words instead, sent as an ask's
   own words are; answers posted to `POST /api/checkpoints/answer`
   as the desktop posts them; a pick opens side by side in the middle,

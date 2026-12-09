@@ -6,6 +6,7 @@
 // pump(), focus(), scroll(), sample(), shot(), call(), home(), ok(name, cond, detail).
 // It starts on the Desk's home (Esc until nothing closes, then the Desk row) unless
 // it says noHome.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
@@ -3012,3 +3013,118 @@ flow('restart-call-on-desk', 'the restart picture C (picked C, 2026-12-07); SESS
       RB.stop();
     }
   }, { noHome: true, limit: 240000 });
+
+flow('secret-keeps-what-is-typed', '2026-12-09 ("When writting inside a credential card input, clicking anywhere empties the input"); PANEL-019',
+  'a `ravenry secret` card on the Desk (a throwaway value for a harmless program that writes only its length and the start of its SHA-256): part of it typed in the card\'s field, then a press on another call, on the column between cards, on the sidebar\'s Desk row, on Your calls\' head and on the head pinned at the column\'s top, each time the field (its card opened again in place when it folded) still holding what was typed, its count said; the rest typed and Return: the program got exactly that value, and the value is in no file of the test board (the hub\'s state, drafts and logs, the daemon\'s, the app\'s log) nor on the pasteboard',
+  async (c) => {
+    const value = `flow-${crypto.randomBytes(6).toString('hex')}`;
+    const head = value.slice(0, 7), rest = value.slice(7);
+    const out = path.join(c.T, 'flow-secret.out');
+    fs.rmSync(out, { force: true });
+    // What the program says it got: the length and the first 16 hex of its SHA-256, never the value.
+    const said = (v) => `len ${[...v].length} sha ${crypto.createHash('sha256').update(v).digest('hex').slice(0, 16)}`;
+    const program = `printf "len %s sha %s\\n" "\${#FLOW_SECRET}" "$(printf %s "$FLOW_SECRET" | shasum -a 256 | cut -c1-16)" > '${out}'`;
+    const q = 'Flow: the check token for the deploy?';
+    // (The daemon's socket before the program: what asked() adds after it is the program's own $0 and $1.)
+    const cp = await asked(c, ['secret', q, '--env', 'FLOW_SECRET', '--socket', c.B.sock, '--', 'sh', '-c', program], q, 'tea-timer');
+    const q2 = 'Flow: another call beside the secret one?';
+    await arrive(c, 'quiz-night', q2, ['Yes', 'No']);
+    await c.home();
+    const qs = (cp.words && cp.words.head) || q;
+    await callDrawn(c, qs);
+    // Its field and the count beside it, in its card in the column; its card opened again in place when it folded.
+    const fieldIn = (tt) => inCard(tt, cardOf(tt, qIn(tt, qs))).find((n) => n.c === 'NSSecureTextField' || (n.c === 'NSTextField' && n.edit && /^Paste or type/.test(n.l || '')));
+    const countIn = (tt) => inCard(tt, cardOf(tt, qIn(tt, qs))).find((n) => /^\d+ characters?$/.test(n.t || ''));
+    // (Brought to the middle of the column, clear of the head pinned at its top.)
+    const middle = { top: 330, bottom: 530, ok: (n) => n.s && n.vh >= n.h - 1 && n.vy >= 200 && n.vy <= 700 };
+    const secretField = async () => {
+      for (let i = 0; i < 2; i++) {
+        const t = await reveal(c, (tt) => qIn(tt, qs), middle);
+        if (!t) return null;
+        if (fieldIn(t)) return reveal(c, fieldIn, middle);
+        await c.press(qIn(t, qs), null);
+        await c.pump(700);
+      }
+      return reveal(c, fieldIn, middle);
+    };
+    const holds = async (what, n) => {
+      const t = await secretField();
+      const f = t && fieldIn(t), k = t && countIn(t);
+      c.ok(`kept_after_${what}`, !!f && f.t === head && !!k && k.t === `${head.length} characters`, f ? `${(f.t || '').length} characters in the field, its count "${k ? k.t : 'none'}"` : 'its field is not drawn');
+      return t;
+    };
+    let t = need(await secretField(), `no field in the secret's card "${qs}"`);
+    await c.press(fieldIn(t));
+    const f0 = await c.focus();
+    // The secret's fields drawn (where, in sight, with the keyboard), said when a press on one gives it none.
+    const fieldsDrawn = async () => (await c.tree(true)).nodes.filter((n) => n.c === 'NSSecureTextField').map((n) => ({ x: n.x, y: n.y, s: n.s, kb: !!n.kb }));
+    if (!/SecureTextField/.test(f0.field || '')) throw new AppError(`its field was clicked at ${JSON.stringify(mid(fieldIn(t)))} and the keyboard went to ${f0.field || f0.responder || 'nothing'}; its fields: ${JSON.stringify(await fieldsDrawn())}`);
+    const r0 = await c.type(head);
+    c.ok('typed', r0.words === head, `${(r0.words || '').length} characters`);
+    // A press on another call (the selection moves to it: the secret's card may fold, seen and left).
+    t = need(await bringIntoSight(c, q2), 'the other call is not drawn');
+    await c.press(qIn(t, q2));
+    await c.pump(700);
+    await holds('a_press_on_another_call');
+    await c.key('Escape');
+    // The column between cards (else its margin left of the cards).
+    t = await c.tree(true);
+    const cardsNow = t.nodes.filter((n) => n.s && n.c === 'DeskPress' && n.h > 100 && n.vx > 270 && n.vx < 400).sort((a, b) => a.vy - b.vy);
+    let gap = null;
+    for (let i = 1; i < cardsNow.length && !gap; i++) { const a = cardsNow[i - 1], b = cardsNow[i]; if (b.vy - (a.vy + a.vh) >= 6 && b.vy < 820) gap = { x: a.vx + 40, y: Math.round((a.vy + a.vh + b.vy) / 2) }; }
+    await c.call({ op: 'click', ...(gap || { x: 272, y: 500 }) });
+    await c.pump(700);
+    await holds(gap ? 'a_press_between_cards' : 'a_press_on_the_column_margin');
+    // The sidebar's Desk row (the page he is on).
+    t = await c.tree(true);
+    const desk = t.find('Desk', { in: (await c.places(t)).side })[0];
+    if (desk) { await c.press(desk); await c.pump(700); await holds('a_press_on_the_sidebar'); } else c.ok('kept_after_a_press_on_the_sidebar', false, 'no Desk row drawn');
+    // Your calls' head, in the column.
+    await c.home();
+    t = await c.tree(true);
+    const yc = t.nodes.find((n) => n.s && n.c === 'LinkField' && n.t === 'Your calls' && n.vx > 270);
+    if (yc) { await c.press(yc); await c.pump(700); await holds('a_press_on_a_section_head'); } else c.ok('kept_after_a_press_on_a_section_head', false, 'no Your calls head drawn');
+    // The head pinned at the column's top (its own bar over the column, DeskPinBar): the column wheeled down until
+    // Your calls' head is pinned, then pressed.
+    await c.home();
+    let pin = null;
+    for (let i = 0; i < 12 && !pin; i++) {
+      await c.scroll(560, 500, 6);
+      await c.pump(150);
+      const tt = await c.tree(true);
+      pin = tt.nodes.find((n) => n.s && n.t === 'Your calls' && tt.ancestors(n).some((a) => a.c === 'DeskPinBar')) || null;
+    }
+    if (pin) { await c.press(pin); await c.pump(700); await holds('a_press_on_the_pinned_head'); } else c.ok('kept_after_a_press_on_the_pinned_head', false, 'the head never pinned');
+    // A press on its own card: the whole card opens in the panel beside (a call of no session), its field there
+    // holding what was typed too.
+    t = need(await secretField(), 'its field is gone');
+    await c.press(qIn(t, qs));
+    await c.pump(900);
+    t = await c.tree(true);
+    const counts = t.nodes.filter((n) => n.s && n.t === `${head.length} characters`).length;
+    c.ok('kept_in_the_panel_beside_too', counts >= 2, `${counts} counts of ${head.length} characters drawn`);
+    await c.shot('secret-keeps-what-is-typed');
+    // The rest typed at its end in the column's card (the panel still beside), and Return sends it.
+    t = need(await secretField(), 'its field is gone');
+    await c.press(fieldIn(t));
+    const f1 = await c.focus();
+    if (!/SecureTextField/.test(f1.field || '')) throw new AppError(`its field was clicked again and the keyboard went to ${f1.field || f1.responder || 'nothing'}; its fields: ${JSON.stringify(await fieldsDrawn())}`);
+    await c.key('Right', ['cmd']);
+    const r1 = await c.type(rest);
+    c.ok('whole_value_typed', r1.words === value, `${(r1.words || '').length} of ${value.length} characters`);
+    await c.key('Return');
+    let got = null;
+    for (let i = 0; i < 100 && !got; i++) { try { const s = fs.readFileSync(out, 'utf8'); if (/len \d+ sha [0-9a-f]{16}/.test(s)) got = s.trim(); } catch { /* not yet */ } if (!got) await c.sleep(150); }
+    c.ok('program_got_exactly_what_was_typed', !!got && got.includes(said(value)), `${got || 'nothing'} (want ${said(value)})`);
+    c.ok('card_answered', !!(await answered(c, q)), 'still open at the hub');
+    // Nowhere else: the test board's files (the hub's state, drafts and logs, the daemon's, the app's log; the app's
+    // copy and the 140 MB transcript left out), and the pasteboard.
+    await c.sleep(800);
+    const files = [];
+    const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) { if (!e.name.endsWith('.app')) walk(f); } else if (e.isFile()) { try { if (fs.statSync(f).size < 50e6) files.push(f); } catch { /* gone */ } } } };
+    walk(c.T);
+    const where = files.filter((f) => { try { return fs.readFileSync(f, 'latin1').includes(value); } catch { return false; } });
+    c.ok('secret_in_no_file_of_the_board', files.length > 20 && where.length === 0, `${files.length} files read${where.length ? `; in ${where.map((f) => path.relative(c.T, f)).join(', ')}` : ''}`);
+    const pb = await c.call({ op: 'pasteboard', read: true });
+    c.ok('secret_not_on_the_pasteboard', !String((pb && (pb.text || pb.string)) || '').includes(value));
+  }, { limit: 180000 });

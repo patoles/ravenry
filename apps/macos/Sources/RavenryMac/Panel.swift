@@ -155,6 +155,11 @@ final class PanelView: Box {
 
     /// Draws what is in front; nothing when nothing it shows changed.
     func update(state: HubState?, front: String?, pane: (id: String, name: String, cwd: String, command: [String])?, force: Bool = false) {
+        // A card no longer open (answered, withdrawn, out of time): what was typed in its secret's field goes from memory.
+        if let all = host?.hub.checkpoints {
+            let open = Set(all.filter { $0["state"] as? String == "open" }.compactMap { $0["id"] as? String })
+            for (id, u) in cardUI where !open.contains(id) && !u.secret.isEmpty { cardViews[id]?.secret?.clear(); u.forget() }
+        }
         let minute = Int(When.now().timeIntervalSince1970 / 60)
         var parts: [Any] = [front ?? "", minute, pane?.id ?? "", pane?.name ?? ""]
         if let st = state, let k = front {

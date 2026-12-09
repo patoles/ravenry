@@ -10,8 +10,10 @@
 //
 // A card is built once per checkpoint and state and kept, so a new board
 // state never builds it again under the person's hands. The secret lives
-// only in its field: cleared when the field loses the keyboard or the card
-// leaves the window, and taken from it straight into the answer.
+// in its field and in this window's memory for its card (CardUI.secret, so
+// a click elsewhere or the card built again keeps what was typed), never
+// written anywhere: taken from it straight into the answer, and gone once
+// the card is answered, withdrawn or out of time (CardUI.forget).
 
 import AppKit
 
@@ -25,7 +27,14 @@ final class CardUI {
     var error: String?
     var draft = ""
     var reveal = false
+    /// What was typed in its secret's field, in memory only (never a draft, a file, the hub, a log or the
+    /// pasteboard): the field built again starts from it, so a click anywhere or a new board state keeps it
+    /// (2026-12-09: "When writting inside a credential card input, clicking anywhere empties the input"). Emptied
+    /// when it is sent or declined, and by forget() once the card is no longer open.
+    var secret = ""
     var stamp: String { "\(editing)\(refusing)\(busy)\(error ?? "")\(reveal)" }
+    /// The card answered, withdrawn or out of time: what was typed in it goes.
+    func forget() { secret = "" }
 }
 
 /// What a card needs from the panel.
@@ -291,18 +300,20 @@ final class SendField: Box, NSTextFieldDelegate {
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
 }
 
-/// The secret's field (.sfld): the secret lives only in it, never copied
-/// elsewhere; cleared when it loses the keyboard; take() hands it to the
-/// one answer call and clears it.
+/// The secret's field (.sfld): what is typed stays in it when the keyboard
+/// goes elsewhere, told only to its card's memory (onChange, CardUI.secret),
+/// never written anywhere; take() hands it to the one answer call and
+/// clears it.
 final class SecretBox: Box, NSTextFieldDelegate {
     let secure = NSSecureTextField(string: "")
     let shown = NSTextField(string: "")
     let count = label("", Fonts.pt(11.5).withTabularDigits, "tx3")
     let eye: RButton
     var onSend: (() -> Void)?
+    /// Its words changed (typed, pasted, cleared): its card keeps them in memory (CardUI.secret).
+    var onChange: ((String) -> Void)?
     private(set) var reveal: Bool
-    private var swapping = false
-    init(_ placeholder: String, reveal: Bool) {
+    init(_ placeholder: String, reveal: Bool, text: String = "") {
         self.reveal = reveal
         eye = RButton(reveal ? t("checkpoint.secretHide") : t("checkpoint.secretShow"), .icon, small: true, icon: reveal ? "eye-off" : "eye")
         super.init(fill: Well.fill, radius: Well.radius)
@@ -322,6 +333,7 @@ final class SecretBox: Box, NSTextFieldDelegate {
         }
         secure.isHidden = reveal
         shown.isHidden = !reveal
+        (reveal ? shown : secure).stringValue = text
         eye.refusesFirstResponder = true
         eye.run = { [weak self] in self?.toggle() }
         let s = hstack([secure, shown, count, eye], spacing: 6, insets: NSEdgeInsets(top: 0, left: Well.side, bottom: 0, right: 7))
@@ -330,6 +342,7 @@ final class SecretBox: Box, NSTextFieldDelegate {
         addSubview(s)
         NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: leadingAnchor), s.trailingAnchor.constraint(equalTo: trailingAnchor),
                                      s.centerYAnchor.constraint(equalTo: centerYAnchor), heightAnchor.constraint(equalToConstant: Well.height)])
+        recount()
     }
     required init?(coder: NSCoder) { fatalError() }
     var field: NSTextField { reveal ? shown : secure }
@@ -341,6 +354,7 @@ final class SecretBox: Box, NSTextFieldDelegate {
         secure.stringValue = ""
         shown.stringValue = ""
         recount()
+        onChange?("")
     }
     /// The secret, for the answer call only; the field is empty when this returns.
     func take() -> String {
@@ -354,7 +368,6 @@ final class SecretBox: Box, NSTextFieldDelegate {
     }
     /// Show it or hide it: the text moves to the other field, the keyboard with it.
     func toggle() {
-        swapping = true
         let from = field
         reveal.toggle()
         let to = field
@@ -364,26 +377,23 @@ final class SecretBox: Box, NSTextFieldDelegate {
         to.isHidden = false
         window?.makeFirstResponder(to)
         if let ed = to.currentEditor() { ed.selectedRange = NSRange(location: to.stringValue.utf16.count, length: 0) }
-        swapping = false
         eye.setAccessibilityLabel(reveal ? t("checkpoint.secretHide") : t("checkpoint.secretShow"))
         eye.toolTip = reveal ? t("checkpoint.secretHide") : t("checkpoint.secretShow")
         eye.iconView?.name = reveal ? "eye-off" : "eye"
     }
-    /// Focus left the field (another part of the window, another app): what was typed goes.
-    func controlTextDidEndEditing(_ n: Notification) {
-        if !swapping { clear() }
-    }
     func controlTextDidChange(_ n: Notification) {
+        // A key in it: the Desk's hub states wait for the pause, as they do for its other boxes (Typing).
+        Typing.lastKey = CACurrentMediaTime()
         // A paste with a line break at the end keeps the key, not the break.
         let v = field.stringValue
         if v.hasSuffix("\n") || v.hasSuffix("\r") { field.stringValue = v.replacingOccurrences(of: "[\\r\\n]+$", with: "", options: .regularExpression) }
         recount()
+        onChange?(field.stringValue)
     }
     func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
         if sel == #selector(NSResponder.insertNewline(_:)) { onSend?(); return true }
         return false
     }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { clear() } }
     override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(field) }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
 }
@@ -440,6 +450,23 @@ final class CheckpointCard: Box {
     func focus() {
         guard let win = window else { return }
         win.makeFirstResponder(focusView ?? self)
+    }
+
+    /// Which of its fields `f` is (the secret's, its words, why not): the card built again gives the keyboard back to
+    /// the same one (DeskView's build).
+    func role(of f: NSView) -> String? {
+        if let s = secret, f === s.secure || f === s.shown { return "secret" }
+        if let s = sendField, f === s.field { return "words" }
+        if let s = reasonField, f === s.field { return "reason" }
+        return nil
+    }
+    func field(_ role: String) -> NSTextField? {
+        switch role {
+        case "secret": return secret?.field
+        case "words": return sendField?.field
+        case "reason": return reasonField?.field
+        default: return nil
+        }
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -794,10 +821,12 @@ final class CheckpointCard: Box {
             let l = cardText("", Fonts.pt(12.5), "tx2"); l.attributedStringValue = a
             rows.append(l)
         }
-        let box = SecretBox(t("checkpoint.secretPaste", ["noun": noun]), reveal: u.reveal)
+        // What was typed before this card was built (a click elsewhere, a new board state): in its field again.
+        let box = SecretBox(t("checkpoint.secretPaste", ["noun": noun]), reveal: u.reveal, text: u.secret)
         box.secure.isEnabled = !u.busy
         box.shown.isEnabled = !u.busy
         box.onSend = { [weak self] in self?.sendSecret() }
+        box.onChange = { [weak u] s in u?.secret = s }
         box.eye.run = { [weak self, weak box] in box?.toggle(); self?.u.reveal = box?.reveal ?? false }
         secret = box
         focusView = box.field

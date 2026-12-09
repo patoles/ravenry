@@ -912,8 +912,17 @@ final class DeskView: Box {
     private var typingHeld = false
     /// The keyboard in one of the Desk's boxes, typed in a moment ago or composing a word.
     private var typingHere: Bool {
-        guard !Typing.before, let tv = window?.firstResponder as? NSTextView, tv.isFieldEditor, let f = tv.delegate as? DeskField, f.isDescendant(of: self) else { return false }
+        guard !Typing.before, let tv = window?.firstResponder as? NSTextView, tv.isFieldEditor, let f = tv.delegate as? NSView, f.isDescendant(of: self),
+              f is DeskField || DeskView.cardField(tv) != nil else { return false }
         return tv.hasMarkedText() || CACurrentMediaTime() - Typing.lastKey < Typing.pause
+    }
+    /// The field with the keyboard (`tv`, the window's field editor) when it is one of a checkpoint card's own (a secret's,
+    /// a drive's or another kind's: the panel's card, CheckpointCard): its card and which of its fields.
+    static func cardField(_ tv: NSTextView) -> (card: CheckpointCard, role: String)? {
+        guard tv.isFieldEditor, let f = tv.delegate as? NSView else { return nil }
+        var v: NSView? = f.superview
+        while let x = v { if let c = x as? CheckpointCard { return c.role(of: f).map { (c, $0) } }; v = x.superview }
+        return nil
     }
     /// The calls being answered now.
     var busy: Set<String> = []
@@ -939,8 +948,12 @@ final class DeskView: Box {
     private var doneWhenOpen: Set<String> = []
     /// What it last did, for the self-test.
     var log: [String] = []
-    /// The checkpoint cards built for a secret or a drive, kept per call as the panel keeps them.
+    /// The checkpoint cards built for a secret or a drive, kept per call as the panel keeps them (what was typed in a
+    /// secret's field among it, in memory only, until the call closes: update forgets it).
     private var cardUI: [String: CardUI] = [:]
+    /// The checkpoint cards of this build, by call, in the order built (a call's card in the column and in the panel):
+    /// the one with the keyboard before the build gets it back after.
+    private var checkpointCards: [String: [CheckpointCard]] = [:]
     static let barH: CGFloat = 64, pad: CGFloat = 28
     /// The middle column's least width: a Moving line with its project, its tags, Open its chat, its time and model.
     static let mainMin: CGFloat = 440
@@ -1651,6 +1664,9 @@ final class DeskView: Box {
         if !movedOn.isEmpty { seenRefold(movedOn); return }
         // Everything, for the projects column (the same on every Desk page); the main column's, filtered to the project picked.
         let allCalls = DeskView.openCalls(st), allWs = shown(st, nil), allDs = st.deskSessions
+        // A call answered, withdrawn or out of time: its card's own state goes, what was typed in a secret's field with it.
+        let openIds = Set(allCalls.compactMap { $0["id"] as? String })
+        for (id, u) in cardUI where !openIds.contains(id) { u.forget(); cardUI[id] = nil; checkpointCards[id] = nil }
         let calls = allCalls.filter { scope == nil || $0["projectId"] as? String == scope }
         let ws = shown(st, scope)
         let ds = allDs.filter { scope == nil || $0.project == scope }
@@ -1722,6 +1738,13 @@ final class DeskView: Box {
             focusedCall = k; caret = fe.selectedRange()
             carry(k, f)
         } else { focusedCall = nil }
+        // A checkpoint card's own field with the keyboard (a secret's: its card is built anew each time, its words kept in
+        // memory, CardUI.secret): the same field of the card built for that call in the same place gets it back after.
+        var cardFocus: (id: String, n: Int, role: String, sel: NSRange, was: NSTextField?)?
+        if let fe = window?.firstResponder as? NSTextView, let cf = DeskView.cardField(fe), cf.card.isDescendant(of: self) {
+            cardFocus = (cf.card.id, checkpointCards[cf.card.id]?.firstIndex { $0 === cf.card } ?? 0, cf.role, fe.selectedRange(), cf.card.field(cf.role))
+        }
+        checkpointCards = [:]
         // A seen call folded or opened again changes the column alone: the top bar and the sidebar stay as they are, with
         // what they registered, when what they were built from is the same (chromeFrom).
         let wantColumn = seenColumnOnly && !DeskView.partsCheck && !Typing.before && chromeFrom.map { $0.st === st && $0.sig == chromeSig } == true
@@ -1862,6 +1885,14 @@ final class DeskView: Box {
             f.currentEditor()?.selectedRange = wantFocus == nil ? caret.map { NSMaxRange($0) <= end ? $0 : NSRange(location: end, length: 0) } ?? NSRange(location: end, length: 0) : NSRange(location: end, length: 0)
         }
         wantFocus = nil
+        // A checkpoint card's field that had the keyboard: the same field of its card built again gets it back, the caret
+        // where it was (its card kept as it was, in a part not built again: the field still has it).
+        if let cf = cardFocus, cf.was.map({ $0.window === window && $0.currentEditor() != nil }) != true,
+           let cs = checkpointCards[cf.id], !cs.isEmpty, let f = cs[min(cf.n, cs.count - 1)].field(cf.role), f.window === window, !f.isHiddenOrHasHiddenAncestor, f.currentEditor() == nil {
+            window?.makeFirstResponder(f)
+            let end = f.stringValue.utf16.count
+            f.currentEditor()?.selectedRange = NSMaxRange(cf.sel) <= end ? cf.sel : NSRange(location: end, length: 0)
+        }
     }
 
     /// A field to give the keyboard to after the next build (a new check line).
@@ -2862,6 +2893,7 @@ final class DeskView: Box {
                 cardUI[id] = u
                 let c = CheckpointCard(cp, ui: u, ctx: ctx, key: id)
                 c.fill = nil; c.ring = nil
+                checkpointCards[id, default: []].append(c)
                 items.append(c)
             }
         }

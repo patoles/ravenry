@@ -24,7 +24,7 @@ import type { AgentStatus, Checkpoint, DaemonEvent, InputRecord, Pane, RavenryCl
 import { api } from './api.ts';
 import type { AppConfig, AssistantInfo, FolderPick, HubStatus, StartView } from './api.ts';
 import type { SkillRow } from '../shared/skills.ts';
-import { cardFor, cardKey, clearHiddenSecrets, focusCard, NotPerson, onCardChange, pruneCards } from './cards.ts';
+import { cardFor, cardKey, focusCard, NotPerson, onCardChange, pruneCards } from './cards.ts';
 import type { CardCtx, Reply } from './cards.ts';
 import { Checkpoints, daemonAnswer, hubAnswer, isOpen, timeOf, wordsBody } from './checkpoints.ts';
 import type { HubCheckpoint, Known } from './checkpoints.ts';
@@ -2807,7 +2807,7 @@ function renderPanel(): void {
   el.hidden = !vis;
   const docked = vis && !S.overlay && wide() && !WIDE_VIEWS.has(S.view.kind);
   el.classList.toggle('overlay', vis && !docked);
-  if (!vis) { clearHiddenSecrets(false); return; }
+  if (!vis) return;
   const key = panelTargetKey();
   // What the panel shows, for the release check: always what is in front,
   // and what it shows of it (session, off-board, shell, cp, none).
@@ -2850,7 +2850,6 @@ function renderPanel(): void {
   patch(el, [head, panelBody]);
   patch(panelBody, body);
   cutAtWords(panelBody);
-  clearHiddenSecrets(true);
 }
 
 /**

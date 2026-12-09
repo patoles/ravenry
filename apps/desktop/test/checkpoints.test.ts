@@ -191,7 +191,7 @@ class FakeInput {
   type(text: string): void { this.value += text; this.fire('input'); }
 }
 
-test('a secret lives only in its field: cleared on blur and once taken, never kept', () => {
+test('a secret lives only in its field: kept on blur, cleared once taken, never kept elsewhere', () => {
   const KEY = 'test-secret-kept-out-of-the-logs';
   const input = new FakeInput();
   let changes = 0;
@@ -202,10 +202,16 @@ test('a secret lives only in its field: cleared on blur and once taken, never ke
   assert.equal(f.problem, null);
   // Nothing but the element holds it.
   assert.ok(!JSON.stringify(Object.entries(f).filter(([k]) => k !== 'input')).includes(KEY));
-  // Focus leaves the field: it is gone.
+  // Focus leaves the field (a click elsewhere): what was typed stays.
   input.fire('blur');
+  assert.equal(input.value, KEY);
+  assert.equal(f.count, KEY.length);
+  // Into the card built again: put() there, take() here.
+  const again = new FakeInput();
+  const g = new SecretField(again);
+  g.put(f.take());
+  assert.equal(again.value, KEY);
   assert.equal(input.value, '');
-  assert.equal(f.count, 0);
   // Typed again and sent: take() hands it over once and empties the field.
   input.type(KEY + '\n');
   assert.equal(input.value, KEY, 'a pasted line break is dropped');

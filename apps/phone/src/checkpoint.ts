@@ -212,7 +212,7 @@ function approveView(cp: HubCheckpoint, w: CheckpointWords, ui: UI, repaint: () 
 
 // ---------------------------------------------------------------- secret
 
-function secretView(cp: HubCheckpoint, w: CheckpointWords, ui: UI, repaint: () => void, mount: (fld: HTMLElement) => void, reveal: (on: boolean) => void): HTMLElement {
+function secretView(cp: HubCheckpoint, w: CheckpointWords, ui: UI, repaint: () => void, mount: (fld: HTMLElement) => void, reveal: (on: boolean) => void, kept: (make: () => HTMLInputElement) => HTMLInputElement): HTMLElement {
   const sh = current();
   const native = sh.has('secret');
   const t = w;
@@ -220,18 +220,20 @@ function secretView(cp: HubCheckpoint, w: CheckpointWords, ui: UI, repaint: () =
   const goes = to === 'input' ? 'that terminal' : 'that command';
   // In the app the shell's private field lies over .slot, transparent: the
   // page draws the field around it, the count and the eye, never the text.
+  // Without it, the page's own field: the same element on every paint while the screen lives (kept), so a new state or
+  // a tap elsewhere never draws it again empty; what is typed stays in it, in memory only.
+  const inp = native ? null : kept(() => h('input.sfin', { type: 'password', autocomplete: 'off', placeholder: 'Type it here', on: { input: (e: Event) => { ui.count = (e.target as HTMLInputElement).value.length; } } }) as HTMLInputElement);
   const fld = h('div.psfld', native
     ? [h('span.slot', ui.count ? '' : h('span.ph', 'Type it here')), ui.count ? h('span.n.num', String(ui.count)) : null,
       h('button.eye', { 'aria-label': ui.reveal ? say('checkpoint.secretHide') : say('checkpoint.secretShow'), on: { click: () => { ui.reveal = !ui.reveal; reveal(ui.reveal); repaint(); } } }, svg(ui.reveal ? DI.EYE_OFF : DI.EYE))]
-    : [h('input.sfin', { type: 'password', autocomplete: 'off', placeholder: 'Type it here', on: { input: (e: Event) => { ui.count = (e.target as HTMLInputElement).value.length; } } })]);
+    : [inp]);
   if (native) mount(fld);
   const send = async () => {
     if (ui.busy) return;
     ui.busy = true; ui.error = null; repaint();
     try {
-      if (native) await sh.call('secret.send');
+      if (native || !inp) await sh.call('secret.send');
       else {
-        const inp = fld.querySelector('input') as HTMLInputElement;
         const v = inp.value;
         const bad = secretProblem(v);
         if (bad) throw new Error(bad);
@@ -355,6 +357,11 @@ export function checkpointScreen(id: string): Screen {
   const sh = current();
   let secretOpen = false;
   let secretField: HTMLElement | null = null;
+  // The page's own secret field (a shell without the private keyboard): one element while this screen lives, what was
+  // typed kept across paints in memory only; emptied once the card closes or the screen goes (dropInput).
+  let secretInput: HTMLInputElement | null = null;
+  const keptInput = (make: () => HTMLInputElement): HTMLInputElement => (secretInput ||= make());
+  const dropInput = (): void => { if (secretInput) { secretInput.value = ''; secretInput = null; } ui.count = 0; };
   let lastKey = '';
   const offs: (() => void)[] = [];
 
@@ -392,20 +399,23 @@ export function checkpointScreen(id: string): Screen {
     // The hub's state carries every checkpoint with its words.
     const w = cp.words;
     if (!w) return;
-    if (cp.state !== 'open') { closeSecret(); replace(el, doneView(cp, w)); return; }
+    if (cp.state !== 'open') { closeSecret(); dropInput(); replace(el, doneView(cp, w)); return; }
     const repaint = () => paint(true);
     const k = kindOf(cp);
+    // (Read before the view is built: building it moves the kept secret field out of the page, which takes its focus.)
+    const focusSecret = !!secretInput && document.activeElement === secretInput;
     const view = cp.kind === 'pick' ? pickView(cp, w, pkNow, { topBar, fromLine, answer, repaint, done: (said) => { picks.delete(id); toast(said); back(); } })
       : cp.kind === 'drive' && w.drive ? driveView(cp, w, ui, repaint)
       : cp.kind === 'permission' && w.permission ? permissionView(cp, w, ui, repaint)
       : k === 'ask' ? askView(cp, w, ui, repaint)
       : k === 'approve' ? approveView(cp, w, ui, repaint)
-      : k === 'secret' ? secretView(cp, w, ui, repaint, (f) => { secretField = f; }, (on) => { void sh.call('secret.move', { rect: slotRect(), reveal: on }).catch(() => {}); })
+      : k === 'secret' ? secretView(cp, w, ui, repaint, (f) => { secretField = f; }, (on) => { void sh.call('secret.move', { rect: slotRect(), reveal: on }).catch(() => {}); }, keptInput)
       : h('div.pcp', topBar(cp, DI.ASK), ...fromLine(cp), h('h2.sm', w.head),
         h('div.pcp-b', h('button.btn.big', { on: { click: () => void answer(cp, { decline: true }).then(back, (e) => toast((e as Error).message, undefined, 'error')) } }, 'Decline')));
     const focusDraft = document.activeElement && (document.activeElement as HTMLElement).tagName === 'TEXTAREA';
     replace(el, view);
     if (focusDraft) (el.querySelector('textarea') as HTMLTextAreaElement | null)?.focus();
+    if (focusSecret && secretInput && secretInput.isConnected) secretInput.focus();
     if (k === 'secret' && secretField) requestAnimationFrame(placeSecret);
   }
 
@@ -417,7 +427,7 @@ export function checkpointScreen(id: string): Screen {
   return {
     el,
     update: () => paint(false),
-    dispose: () => { closeSecret(); letGo(); window.removeEventListener('resize', onResize); for (const f of offs) f(); },
+    dispose: () => { closeSecret(); dropInput(); letGo(); window.removeEventListener('resize', onResize); for (const f of offs) f(); },
   };
 }
 

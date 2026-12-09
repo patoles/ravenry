@@ -114,27 +114,23 @@ export function cardFor(k: Known, ctx: CardCtx): HTMLElement {
   const key = !w ? `nowords|${k.cp.state}` : `${k.cp.state}|${u.editing}|${u.refusing}|${u.busy}|${u.error}|${ctx.canAnswer(k)}|${!!(k.cp as HubCheckpoint).page}|${kindOf(k.cp) === 'ask' ? ctx.checked(k)?.length || 0 : ''}|${kindOf(k.cp) === 'drive' ? JSON.stringify(ctx.drive(k)) : ''}`;
   const had = views.get(k.cp.id);
   if (had && had.key === key) { had.refresh(); return had.el; }
-  had?.secret?.clear();
+  // Built again (busy, an error, its words): what was typed in its secret's field goes into the new one, the keyboard
+  // with it, and nowhere else; a card no longer open drops it.
+  const typed = had?.secret ? had.secret.take() : '';
+  const hadKeys = !!had?.secret && document.activeElement === (had.secret.input as unknown as Element);
   // Its words are on their way from the hub (a daemon's copy has none): an
   // empty card holds its place for the moment they take.
   const v = !w ? { key: '', el: h('div.sec.cp', { 'data-cp': k.cp.id, 'aria-busy': 'true' }), refresh: () => {}, focus: () => {} }
     : isOpen(k.cp) && k.cp.state === 'open' ? openCard(k, ctx, u, w) : afterCard(k, ctx, w);
   v.key = key;
   views.set(k.cp.id, v);
+  if (typed && v.secret) { v.secret.put(typed); if (hadKeys) v.focus(); }
   return v.el;
 }
 
 /** Puts the keyboard in the card: the secret's field, else the card itself (number keys answer). */
 export function focusCard(id: string): void {
   views.get(id)?.focus();
-}
-
-/**
- * A secret's card that left the panel, or a panel that is hidden: what was
- * typed there goes, as on a blur (a card taken out of the page gets none).
- */
-export function clearHiddenSecrets(panelShown: boolean): void {
-  for (const v of views.values()) if (v.secret && (!panelShown || !v.el.isConnected)) v.secret.clear();
 }
 
 /** Forgets cards of checkpoints the window no longer knows. */
@@ -427,7 +423,7 @@ function secretCard(k: Known, ctx: CardCtx, u: UI, w: CheckpointWords): View {
     h('div.qa', go, h('button.btn.sm.ghost', { disabled: off, on: { mousedown: (e: Event) => e.preventDefault(), click: () => { field.clear(); void send(k, ctx, { decline: true }); } } }, 'Not now')),
     errorLine(u, k, ctx),
     ft.el);
-  // The send button must not take the focus (and so clear the field) before its click.
+  // The send button must not take the focus before its click (the keyboard stays in the field).
   go.addEventListener('mousedown', (e) => e.preventDefault());
   return {
     key: '', el, secret: field,
