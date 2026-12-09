@@ -250,10 +250,11 @@ export function macOptionIsMetaFor(mode: OptionAsMeta, code: string): boolean {
 
 export type SettingsTab = 'appearance' | 'behavior' | 'skills';
 export const SETTINGS_TABS: Record<SettingsTab, string> = { appearance: 'Appearance', behavior: 'Behavior', skills: 'Skills' };
-// Hand-off (the hub's own settings for every project) and Keys (SET-018)
-// are tabs of the native Mac app only; this app has no editor for them
-// (FEATURES SET-005, SET-018).
-const NATIVE_ONLY_TABS = ['keys', 'handoff'];
+// Hand-off (the hub's own settings for every project), Keys (SET-018) and
+// Checker (the hub's checker setting, DESK-016, DESK-020) are tabs of the
+// native Mac app only; this app has no editor for them (FEATURES SET-005,
+// SET-018, DESK-016).
+const NATIVE_ONLY_TABS = ['keys', 'handoff', 'checker'];
 if (spec.tabs.filter((t: string) => !NATIVE_ONLY_TABS.includes(t)).join() !== Object.keys(SETTINGS_TABS).join()) throw new Error('shared/settings/settings.json tabs differ from SETTINGS_TABS');
 
 /** What `settings:get` answers and `settings:changed` sends (docs/SETTINGS.md). */
