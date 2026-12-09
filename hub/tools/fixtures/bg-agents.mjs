@@ -8,7 +8,12 @@
 // its own background work (still at work); two still running. A background
 // command ran and finished beside them. Nothing real is read.
 //
-//   bgAgentsLines({ cwd, sessionId, now, pad }) -> [JSON lines]
+//   bgAgentsLines({ cwd, sessionId, now, pad, silent }) -> [JSON lines]
+//
+// `silent`: a sixth agent we have not heard from since 100 minutes ago
+// (waiting on its own work then, nothing since: hub/server/nowline.mjs
+// QUIET_MS, "silent for 1 h"), and the one waiting on its own work started
+// 150 minutes ago, so the silent one falls in the same wave.
 //
 // `pad`: bytes of api-request records after the agents started (each one
 // quoting the calls, as Claude Code's own records do), so the board's tail
@@ -22,7 +27,10 @@ export const BG_AGENTS = [
   { id: 'toolu_bg_5', agent: 'a5555555555555555', what: 'Make the chat feel instant', startMin: 9 },
 ];
 
-export function bgAgentsLines({ cwd, sessionId, now = Date.now(), pad = 0 } = {}) {
+export const SILENT_AGENT = { id: 'toolu_bg_6', agent: 'a6060606060606060', what: 'Re-render the landing loops', startMin: 120, end: { min: 100, status: 'completed', summary: 'is waiting on its own background work' } };
+
+export function bgAgentsLines({ cwd, sessionId, now = Date.now(), pad = 0, silent = false } = {}) {
+  const AGENTS = silent ? [...BG_AGENTS.map((a) => (a.id === 'toolu_bg_3' ? { ...a, startMin: 150 } : a)), SILENT_AGENT] : BG_AGENTS;
   const at = (m) => new Date(now - m * 60000).toISOString();
   let n = 0;
   const uuid = () => `bg-fixture-${++n}`;
@@ -32,7 +40,7 @@ export function bgAgentsLines({ cwd, sessionId, now = Date.now(), pad = 0 } = {}
   const push = (r) => out.push(JSON.stringify(r));
   push({ ...base(at(45)), type: 'user', message: { role: 'user', content: 'Build the notifications, fix the paste, sweep the Desk and make the chat feel instant.' } });
   push({ ...base(at(44)), type: 'assistant', message: { model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'I am starting the agents now.' }], usage } });
-  for (const a of BG_AGENTS) {
+  for (const a of AGENTS) {
     push({ ...base(at(a.startMin)), type: 'assistant', message: { model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'tool_use', id: a.id, name: 'Agent', input: { description: a.what, model: 'opus', prompt: `${a.what}. The brief follows.\nKeep to the scope.`, run_in_background: 'true' } }], usage } });
     push({ ...base(at(a.startMin)), type: 'user', message: { role: 'user', content: [{ tool_use_id: a.id, type: 'tool_result', content: [{ type: 'text', text: `Async agent launched successfully.\nagentId: ${a.agent} (internal ID)\nThe agent is working in the background.` }] }] }, toolUseResult: { isAsync: true, status: 'async_launched', agentId: a.agent, description: a.what } });
   }
@@ -43,7 +51,7 @@ export function bgAgentsLines({ cwd, sessionId, now = Date.now(), pad = 0 } = {}
   push({ ...base(at(8)), type: 'system', subtype: 'turn_duration', durationMs: 2000000 });
   // The api-request records Claude Code writes, each quoting the calls (never read as the session's own).
   if (pad > 0) {
-    const quote = JSON.stringify({ role: 'user', content: BG_AGENTS.map((a) => `<task-notification><tool-use-id>${a.id}</tool-use-id><status>killed</status><summary>Agent "${a.what}" was stopped</summary></task-notification> run_in_background`).join('\n') });
+    const quote = JSON.stringify({ role: 'user', content: AGENTS.map((a) => `<task-notification><tool-use-id>${a.id}</tool-use-id><status>killed</status><summary>Agent "${a.what}" was stopped</summary></task-notification> run_in_background`).join('\n') });
     const filler = 'x'.repeat(64 * 1024);
     for (let size = 0; size < pad;) {
       const line = JSON.stringify({ type: 'api-request-blob', sessionId, hash: `h${size}`, message: { role: 'system', content: quote + filler } });
@@ -52,7 +60,7 @@ export function bgAgentsLines({ cwd, sessionId, now = Date.now(), pad = 0 } = {}
     }
   }
   const notice = (a, m) => `<task-notification>\n<task-id>${a.agent}</task-id>\n<tool-use-id>${a.id}</tool-use-id>\n<output-file>/tmp/tasks/${a.agent}.output</output-file>\n<status>${a.end.status}</status>\n<summary>Agent "${a.what}" ${a.end.summary}</summary>\n</task-notification>`;
-  for (const a of BG_AGENTS.filter((x) => x.end).sort((x, y) => y.end.min - x.end.min)) {
+  for (const a of AGENTS.filter((x) => x.end).sort((x, y) => y.end.min - x.end.min)) {
     const m = a.end.min;
     if (a.report) {
       push({ type: 'queue-operation', operation: 'enqueue', timestamp: at(m), sessionId, content: `<agent-message from="${a.agent}">\n[Subagent hand-back] The text below is the final report of a subagent.\n  Done: paste works.\n</agent-message>` });

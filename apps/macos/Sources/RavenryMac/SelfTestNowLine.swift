@@ -1,10 +1,11 @@
 // --screen nowline (scripts/sidetest.mjs, the home screen's board): a session waiting on the agents it started in the
 // background (2026-12-01: its Now line said only "Waiting for 5 background agents to finish", "this bring no useful
 // info"). chord-lab's working row is drawn with the background work the hub reads from a transcript
-// (hub/server/nowline.mjs bgOf, its shape in hub/tools/fixtures/bg-agents.mjs): five agents, one finished with its
-// report, one stopped, one waiting on its own work, two running.
+// (hub/server/nowline.mjs bgOf, its shape in hub/tools/fixtures/bg-agents.mjs with `silent`): six agents, one finished
+// with its report, one stopped, one waiting on its own work, two running, and one we have not heard from in 100 minutes
+// (state quiet: "silent for 1 hour", muted as a stopped one, counted neither at work nor done: "2 of 6 agents done").
 //
-// - Its Desk row says what they do and how far along: "2 of 5 agents done ·" and the names of the ones at work, cut by
+// - Its Desk row says what they do and how far along: "2 of 6 agents done ·" and the names of the ones at work, cut by
 //   whole names to the row's room ("+N" for the rest), never the count alone.
 // - A press on that line opens the list in the row itself (no pop-up, the chat not opened): each one's words with
 //   "running for N min", "waiting on its own work", "stopped", "done N min ago" and Result; a press again closes it.
@@ -27,23 +28,27 @@ extension SelfTestBoard {
         let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let ago = { (m: Double) in f.string(from: Date().addingTimeInterval(-m * 60)) }
         let item = { (id: String, what: String, state: String, at: Double, end: Double?) -> [String: Any] in
-            ["id": id, "what": what, "state": state, "at": ago(at), "endAt": end.map { ago($0) } ?? NSNull(), "resultAt": state == "done" ? ago(end ?? 0) : NSNull()]
+            ["id": id, "what": what, "state": state, "at": ago(at), "endAt": state == "quiet" ? NSNull() : end.map { ago($0) } ?? NSNull(), "resultAt": state == "done" ? ago(end ?? 0) : NSNull(),
+             "lastAt": state == "quiet" ? ago(end ?? at) : NSNull()]
         }
+        let silent = "Re-render the landing loops"
         let names = ["Make the chat feel instant", "Desk-first full gap sweep", "Build notifications A in place"]
         let bg: [String: Any] = [
-            "kind": "agent", "running": 3, "done": 2, "total": 5, "head": "2 of 5 agents done · ", "short": "2 of 5 done · ", "names": names,
-            "items": [item("toolu_bg_5", names[0], "running", 9, nil), item("toolu_bg_4", names[1], "running", 22, nil), item("toolu_bg_3", names[2], "waiting", 30, nil),
-                      item("toolu_bg_2", "Pictures: notifications in the design", "stopped", 38, 20), item("toolu_bg_1", "Fix image paste on the Mac", "done", 41, 12)],
+            "kind": "agent", "running": 3, "done": 2, "total": 6, "head": "2 of 6 agents done · ", "short": "2 of 6 done · ", "names": names,
+            "items": [item("toolu_bg_5", names[0], "running", 9, nil), item("toolu_bg_4", names[1], "running", 22, nil),
+                      item("toolu_bg_2", "Pictures: notifications in the design", "stopped", 38, 20), item("toolu_bg_1", "Fix image paste on the Mac", "done", 41, 12),
+                      item("toolu_bg_6", silent, "quiet", 120, 100), item("toolu_bg_3", names[2], "waiting", 150, nil)],
         ]
-        let line = "2 of 5 agents done · " + names.joined(separator: ", ")
+        let line = "2 of 6 agents done · " + names.joined(separator: ", ")
         d.pinned = deskWithRow(hub.state, chord, ["now": line, "nowFrom": "bg", "nowAt": ago(6), "nowSince": ago(6), "nowBg": bg, "nowTool": NSNull(), "next": NSNull()])
         settle(0.6)
         let shownLine = { () -> String in
             guard let p = d.rows["bg:\(chord)"] else { return "" }
             return self.textFields(p).first { $0 is BgFitLabel }?.stringValue ?? ""
         }
-        check("nowline_row_says_what_they_do", wait(3) { shownLine().hasPrefix("2 of 5 agents done · Make the chat feel instant") }, shownLine())
+        check("nowline_row_says_what_they_do", wait(3) { shownLine().hasPrefix("2 of 6 agents done · Make the chat feel instant") }, shownLine())
         check("nowline_row_never_the_count_alone", !shownLine().contains("background agents") && names.contains { shownLine().contains($0) }, shownLine())
+        check("nowline_silent_one_counted_neither_working_nor_done", shownLine().hasPrefix("2 of 6 agents done") && !shownLine().contains(silent), shownLine())
         if let p = d.rows["bg:\(chord)"] { p.scrollToVisible(p.bounds) }
         settle(0.3)
         picture("nowline-mac-row-1440.png")
@@ -51,11 +56,19 @@ extension SelfTestBoard {
         if let p = d.rows["bg:\(chord)"] { click(p) }
         let listed = wait(3) { d.rows["bgResult:\(chord):toolu_bg_1"] != nil }
         check("nowline_press_opens_the_list_in_place", listed && BgWorkView.open.contains(chord) && d.chat == nil
-              && ["Make the chat feel instant", "Desk-first full gap sweep", "Build notifications A in place", "Pictures: notifications in the design", "Fix image paste on the Mac"].allSatisfy { w in self.findLabel(d.main) { $0 == w } },
+              && ["Make the chat feel instant", "Desk-first full gap sweep", "Build notifications A in place", "Pictures: notifications in the design", "Fix image paste on the Mac", silent].allSatisfy { w in self.findLabel(d.main) { $0 == w } },
               "listed \(listed), chat \(d.chat?.key ?? "none"), log \(d.log.suffix(3))")
         check("nowline_list_says_how_each_one_is_doing", findLabel(d.main) { $0.hasPrefix("running for ") } && findLabel(d.main) { $0.hasPrefix("waiting on its own work, ") }
               && findLabel(d.main) { $0 == t("desk.bgStopped") } && findLabel(d.main) { $0.hasPrefix("done ") && $0.hasSuffix(" ago") } && findLabel(d.main) { $0 == t("desk.bgResult") })
-        if let p = d.rows["bgResult:\(chord):toolu_bg_1"] { p.scrollToVisible(p.bounds) }
+        // The silent one: its words, and muted as a stopped one (its name and its words), never running's blue or done's green.
+        let field = { (s: String) -> NSTextField? in self.textFields(d.main).first { $0.stringValue == s } }
+        let q = field("silent for 1 hour"), qName = field(silent), stop = field(t("desk.bgStopped")), stopName = field("Pictures: notifications in the design"),
+            run = self.textFields(d.main).first { $0.stringValue.hasPrefix("running for ") }
+        check("nowline_silent_row_says_it_and_is_muted", q != nil && qName != nil && q?.textColor == stop?.textColor && qName?.textColor == stopName?.textColor
+              && q?.textColor != run?.textColor && d.rows["bgResult:\(chord):toolu_bg_6"] == nil,
+              "silent \(q?.stringValue ?? "none") \(q?.textColor?.description ?? "") stopped \(stop?.textColor?.description ?? "") running \(run?.textColor?.description ?? "")")
+        // The whole list in view, down to its last row (the silent one and the one waiting under it).
+        if let last = field(names[2]) { last.scrollToVisible(last.bounds.insetBy(dx: 0, dy: -12)) }
         settle(0.3)
         picture("nowline-mac-row-list-1440.png")
         if let p = d.rows["bg:\(chord)"] { click(p) }
@@ -64,7 +77,7 @@ extension SelfTestBoard {
         size(980, 820)
         settle(0.5)
         let narrow = shownLine()
-        check("nowline_narrow_fewer_names", narrow.hasPrefix("2 of 5") && names.contains { narrow.contains($0) } && (narrow.contains(", +") || narrow == line), narrow)
+        check("nowline_narrow_fewer_names", narrow.hasPrefix("2 of 6") && names.contains { narrow.contains($0) } && (narrow.contains(", +") || narrow == line), narrow)
         picture("nowline-mac-row-980.png")
         size(1440, 900)
         settle(0.4)
@@ -72,7 +85,7 @@ extension SelfTestBoard {
         d.openChat(chord)
         settle(0.8)
         let head = d.rows["bg:chat:\(chord)"]
-        check("nowline_chat_head_says_it", head != nil && textFields(head ?? d).contains { $0 is BgFitLabel && $0.stringValue.hasPrefix("2 of 5") })
+        check("nowline_chat_head_says_it", head != nil && textFields(head ?? d).contains { $0 is BgFitLabel && $0.stringValue.hasPrefix("2 of 6") })
         if let h = head { click(h) }
         check("nowline_chat_head_opens_the_list", wait(3) { d.rows["bgResult:chat:\(chord):toolu_bg_1"] != nil })
         settle(0.3)
