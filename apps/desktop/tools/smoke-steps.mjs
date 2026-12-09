@@ -126,16 +126,19 @@ export function checkpointSteps(OUT, WORK, { secret, sum }) {
     { type: `"$SMOKE_RAVENRYD" secret 'Smoke test key' -- sh -c 'printf "Key: "; IFS= read -r k; [ "$(printf %s "$k" | cksum)" = "${sum}" ]'; echo "secret-exit=$?"\r` },
     { until: card('secret'), timeout: 20000 },
     { until: `document.querySelector('#panel .cp input.si')` },
-    // Half typed, then the focus goes back to the terminal: it is gone.
+    // Half typed, then the focus goes to the terminal and back: what was
+    // typed is kept until it is sent (7d65db31, a click elsewhere used to
+    // empty it), held in memory only.
     { js: `document.querySelector('#panel .cp input.si').focus()` },
     { type: secret.slice(0, 6), after: 200 },
     { until: `document.querySelector('#panel .cp input.si').value.length === 6` },
     // (An offscreen window never has the focus, so the page gets no blur
     // event of its own when the terminal takes it: the step sends it.)
     { js: `${R}.term().focus(); document.querySelector('#panel .cp input.si').dispatchEvent(new FocusEvent('blur'))` },
-    { until: `document.querySelector('#panel .cp input.si').value === ''` },
+    { sleep: 400 },
+    { until: `document.querySelector('#panel .cp input.si').value.length === 6` },
     { js: `document.querySelector('#panel .cp input.si').focus()` },
-    { type: secret, after: 200 },
+    { type: secret.slice(6), after: 200 },
     { until: `document.querySelector('#panel .cp .cnt-c').textContent === '${[...secret].length} characters'` },
     { shot: path.join(OUT, 'smoke-secret.png') },
     { js: click('Send to the terminal') },
