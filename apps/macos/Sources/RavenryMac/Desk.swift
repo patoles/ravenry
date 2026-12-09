@@ -3645,7 +3645,7 @@ final class DeskView: Box {
         let r = selLook(boxed(h, fill: nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6)), session: key)
         let p = pressable(r, key: "wait:\(key ?? pid)") { [weak self] in
             guard let self else { return }
-            if let k = key, st.deskSession(k) != nil { self.select(session: k) } else if let wk = w["work"] as? String, st.work(wk) != nil { self.select(work: wk) } else { self.show(project: pid) }
+            if let k = key, let x = st.deskSession(k), self.detailsWork(st, x) == nil { self.select(session: k) } else if let wk = w["work"] as? String, st.work(wk) != nil { self.select(work: wk) } else { self.show(project: pid) }
         }
         p.setAccessibilityRole(.button)
         p.setAccessibilityLabel(on.map { "\(title), \(t("desk.waitingOnWhat", ["what": $0]))" } ?? "\(title), \(t("desk.waitingOnOthers"))")

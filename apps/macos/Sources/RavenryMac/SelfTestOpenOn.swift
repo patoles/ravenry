@@ -91,7 +91,7 @@ extension SelfTestBoard {
     private func chatBeside(_ b: Board, _ k: String) -> Bool {
         let d = b.desk
         guard let st = b.hub.state, let f = st.find(k) else { return false }
-        if st.deskSession(k) != nil || d.scope == f.project.id { return d.selectedSession == k && d.panelTab == .chat && d.chat?.key == k }
+        if st.deskSession(k).map({ d.detailsWork(st, $0) == nil }) == true || d.scope == f.project.id { return d.selectedSession == k && d.panelTab == .chat && d.chat?.key == k }
         return st.works.contains { w in w.id == d.selected && w.sessions.contains { $0["surfaceId"] as? String == f.session.surfaceId } }
     }
     private func deskSaid(_ b: Board) -> String {
