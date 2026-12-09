@@ -100,7 +100,8 @@
 //   reaching that pane alone (the daemon's record, by the phone), Back
 //   closing the sheet then going to the Trace; the Desk's Moving line of a
 //   piece of work and its Waiting line open their session's Live screen,
-//   Back the Desk where it was; a phone not signed in gets 401.
+//   Back the Desk where it was, and that Moving line's Open its chat its
+//   worker's chat; a phone not signed in gets 401.
 // - every page ending in a foot (a chat, a Trace, a Live screen, short or
 //   long) leaves the same room under its last words as the eye sees it
 //   (app.css --dk-end, 32 px, give or take 6) to its box, its foot or the
@@ -415,7 +416,8 @@ try {
   check('desk_first_with_its_badge', bar[0] && bar[0].k === 'desk' && bar[0].on && bar[0].you && bar[0].badge === String(nCalls) && bar[0].label.endsWith('Desk'), JSON.stringify(bar[0]));
   check('bar_keeps_the_rest', bar.map((b) => b.k).join(',') === 'desk,talk,ideas,more' && !bar[1].badge, bar.map((b) => `${b.k}:${b.badge}`).join(' '));
   const chips = await p.evaluate(() => [...document.querySelectorAll('#dk .dk-chip:not(.nt-up)')].map((c) => c.innerText.trim()));
-  const nMoving = st0.works.filter((w) => w.state === 'moving').length + st0.desk.sessions.filter((s) => s.group === 'moving').length;
+  // A worker listed inside its piece of work (`inWork`) is its piece of work's row, never counted again.
+  const nMoving = st0.works.filter((w) => w.state === 'moving').length + st0.desk.sessions.filter((s) => s.group === 'moving' && !s.inWork).length;
   check('chips_say_the_counts', JSON.stringify(chips) === JSON.stringify([T('desk.nCalls', { n: nCalls }), T('pdesk.toAccept', { n: 1 }), T('pdesk.moving', { n: nMoving }), T('pdesk.waits', { n: st0.desk.waits.length })]), JSON.stringify(chips));
   // A piece of work made in a talk that nobody started (desk-fixture.mjs TALK_TITLE): the hub says unstarted, and the
   // phone never draws it under Working nor counts it there (2026-12-07: "Is it normal an Idea appears as Working?").
@@ -1696,6 +1698,21 @@ try {
       const back = await until(async () => { const g = lastG = await pl.evaluate(() => ({ desk: !document.getElementById('dk').hidden, hash: location.hash, y: Math.round(window.scrollY) })); return g.desk && g.hash === '#/desk' && Math.abs(g.y - y0) <= 4 ? g : null; }, 5000);
       check(`${name}_line_opens_its_live_screen`, !!key && (!want || key === `s:${want}`) && !!on && !!back, JSON.stringify({ key, on, back, lastG, y0 }));
       await sleep(400);
+    }
+    // A piece of work's worker's chat from its Moving line (2026-12-09: "I cant see the chat of amplification-map from
+    // the desk"): Open its chat under the line opens its worker's chat, its messages; Back, the Desk where it was.
+    {
+      const sel = '#dk .dk-mvw .dk-mvls [data-dk="chat"]';
+      const live = (st0.works || []).filter((w) => w.state === 'moving' && (w.sessions || []).some((s) => s.live && s.mine)).map((w) => `s:${w.project}/${(w.sessions || []).filter((s) => s.live && s.mine).pop().surfaceId}`);
+      const key = await pl.evaluate((x) => { const e = document.querySelector(x); if (!e) return null; e.scrollIntoView({ block: 'center' }); return e.dataset.dkKey; }, sel);
+      await sleep(400);
+      const y0 = await pl.evaluate(() => Math.round(window.scrollY));
+      if (key) await pl.tap(sel);
+      const on = key && await until(() => pl.evaluate(() => !document.getElementById('dk-chat').hidden && document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me').length > 0), 8000);
+      if (on) await pl.screenshot({ path: path.join(OUT, 'moving-work-chat.png') });
+      await pl.evaluate(() => window.ravenryBack());
+      const back = await until(async () => { const g = await pl.evaluate(() => ({ desk: !document.getElementById('dk').hidden, hash: location.hash, y: Math.round(window.scrollY) })); return g.desk && g.hash === '#/desk' && Math.abs(g.y - y0) <= 4 ? g : null; }, 5000);
+      check('moving_work_line_opens_its_workers_chat', !!key && live.includes(key) && !!on && !!back, JSON.stringify({ key, live, on, back, y0 }));
     }
     await c.close();
   }

@@ -2400,8 +2400,10 @@ final class DeskView: Box {
         if !moving.isEmpty || !busyS.isEmpty {
             out.append(head("desk.moving", "work", moving.count + busyS.count))
             let ids = moving.flatMap { w in [w.id] + w.sessions.compactMap { ($0["surfaceId"] as? String).map { "\(w.project)/\($0)" } } } + busyS.map(\.key)
-            out.append(part("moving", DeskView.sigOf([moving.map(\.raw), busyS.map(\.raw)]) + partCtx(ids, sel: false)) {
-                DK.card(moving.map { movingLine($0) } + busyS.map { sessionLine($0) }, spacing: 8, radius: 14, pad: 12)
+            // Each piece of work with its worker's chat (DeskWorkChat.swift): Open its chat on its row.
+            let chats = moving.map { workChatKey(st, $0) }
+            out.append(part("moving", DeskView.sigOf([moving.map(\.raw), busyS.map(\.raw), chats.map { $0 ?? "" }]) + partCtx(ids, sel: false)) {
+                DK.card(zip(moving, chats).map { movingLine($0, chat: $1.flatMap { st.deskSession($0) }) } + busyS.map { sessionLine($0) }, spacing: 8, radius: 14, pad: 12)
             })
         }
         // Waiting on others: the board's section, each with what it waits on.
@@ -2428,7 +2430,8 @@ final class DeskView: Box {
             }, spacing: 20) })
         }
         // Idle: the sessions that finished a turn lately, then the ones idle for days in one line (Show lists them).
-        let idle = ds.filter { $0.group == "idle" }, stale = ds.filter { $0.group == "stale" }
+        // A worker at rest inside its piece of work (`inWork`) is its piece of work's, never an Idle session of its own.
+        let idle = ds.filter { $0.group == "idle" && !$0.inWork }, stale = ds.filter { $0.group == "stale" && !$0.inWork }
         if !idle.isEmpty || !stale.isEmpty {
             out.append(head("desk.idle", "tx3", idle.isEmpty ? stale.count : idle.count))
             out.append(part("idleCard", DeskView.sigOf([idle.map(\.raw), stale.map(\.raw), showStale, idle.map { When.ago($0.since) }]) + partCtx((idle + stale).map(\.key), sel: false)) {
@@ -3049,10 +3052,11 @@ final class DeskView: Box {
         return pressable(b, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
     }
 
-    /// A piece of work in Moving: its proof so far, its Now line, how long since it started, its model.
-    private func movingLine(_ w: HubWork) -> NSView {
+    /// A piece of work in Moving: its proof so far, its Now line, Open its chat (its worker's, `chat`), how long since
+    /// it started, its model.
+    private func movingLine(_ w: HubWork, chat: HubDeskSession?) -> NSView {
         // A worker on a structured transport (docs/WORKERS.md, the card picture A): its own line.
-        if let st = w.raw["stream"] as? [String: Any] { return streamLine(w, st) }
+        if let st = w.raw["stream"] as? [String: Any] { return streamLine(w, st, chat: chat) }
         var items: [NSView?] = []
         // Green only once every check is proven; until then the second text colour, as the rest of the line.
         if w.total > 0 {
@@ -3063,11 +3067,18 @@ final class DeskView: Box {
         }
         // One that waits on another: the chip says why it is not moving, in place of its Now line.
         if let wo = w.waitsOn { items.append(DK.waitsChip(wo.title)); items.append(spring()) } else { items.append(yields(label(w.line, Fonts.pt(13), "tx2"))) }
+        // Its worker's chat, as a working session's row has it (DeskWorkChat.swift).
+        if let x = chat {
+            let open = quietChat(x)
+            buttons["movingChat:\(x.key)"] = open.button
+            items.append(open.view)
+            items.append(DK.small("\u{00B7}", "tx3"))
+        }
         if let at = w.startedAt { items.append(DK.small(When.ago(at), "tx3", 12)) }
         let m = w.raw["model"] as? [String: Any]
         items.append(fixedLabel((m?["short"] as? String) ?? w.modelShort ?? "", Fonts.pt(12), "tx3"))
         let h = DK.leadRow(DK.dot(w.state == "you" ? "you" : "work"), project: w.projectName, title: w.title, rest: items)
-        let r = selLook(boxed(h, fill: nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6)), work: w.id, session: nil)
+        let r = selLook(boxed(h, fill: nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6)), work: w.id, session: chat?.key)
         return pressable(r, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
     }
 
@@ -3075,12 +3086,15 @@ final class DeskView: Box {
     /// A): the project and "for 4 min · Opus 5.5" on its first row, the title under it; then the cards chip and the Now
     /// line from the stream (Running and the command in code type, its seconds), or the terminal chip and "You took it
     /// over at 14:12. Its cards wait until you give it back."; then Open in terminal or Back to cards, a link.
-    private func streamLine(_ w: HubWork, _ st: [String: Any]) -> NSView {
+    private func streamLine(_ w: HubWork, _ st: [String: Any], chat: HubDeskSession?) -> NSView {
         let cards = (st["drive"] as? String) != "terminal"
         let since = st["since"] as? String
         let model = w.modelShort ?? st["modelName"] as? String
         let right = [since.map { cards ? t("desk.forTime", ["time": DK.longAgo($0)]) : DK.longAgo($0) }, model].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        let top = DK.leadRow(DK.dot("work"), project: w.projectName, title: w.title, rest: [spring(), DK.when(right, "tx3", 12.5)], titleInset: 18)
+        // Its worker's chat, as a working session's row has it (DeskWorkChat.swift).
+        let open = chat.map { quietChat($0) }
+        if let o = open, let x = chat { buttons["movingChat:\(x.key)"] = o.button }
+        let top = DK.leadRow(DK.dot("work"), project: w.projectName, title: w.title, rest: [spring(), open?.view, open == nil ? nil : DK.small("\u{00B7}", "tx3"), DK.when(right, "tx3", 12.5)], titleInset: 18)
         let chipWords = fixedLabel(t(cards ? "desk.chipCards" : "desk.chipTerminal"), Fonts.pt(12.5, .bold), cards ? "work" : "tx")
         let chip = boxed(hstack([DeskMark(cards ? "cards" : "term", cards ? "work" : "tx", size: 13), chipWords], spacing: 5), fill: cards ? "work-t" : "card2", radius: 6, insets: NSEdgeInsets(top: 3, left: 7, bottom: 3, right: 8))
         chip.setContentHuggingPriority(.required, for: .horizontal)
@@ -3144,7 +3158,7 @@ final class DeskView: Box {
         let sk = (w.sessions.first { ($0["live"] as? Bool) == true }?["surfaceId"] as? String).map { "\(w.project)/\($0)" }
         let r = selLook(boxed(body, fill: nil, radius: 8, insets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)), work: w.id, session: sk)
         let p = pressable(r, key: "work:\(w.id)") { [weak self] in
-            if let k = sk, self?.current?.deskSession(k)?.inWork == true { self?.select(session: k) } else { self?.select(work: w.id) }
+            if let k = sk, let x = self?.current?.deskSession(k), DeskView.cardsAtWork(x) { self?.select(session: k) } else { self?.select(work: w.id) }
         }
         p.setAccessibilityLabel([w.projectName, w.title, chipWords.stringValue].joined(separator: ", "))
         return p
@@ -3342,7 +3356,7 @@ final class DeskView: Box {
 
     /// Open its chat, quiet: the speech bubble and the words in the third text colour, a link all the same. It opens
     /// the session's panel on Chat (the terminal is in Trace).
-    private func quietChat(_ x: HubDeskSession) -> (view: NSView, button: RButton) {
+    func quietChat(_ x: HubDeskSession) -> (view: NSView, button: RButton) {
         // A control in the Desk's control style (the blue link with its pointer), never the grey of the labels beside it
         // (the maintainer, 2026-12-01: "Is it a button or not? If not why use the same style as the button next to it?").
         let b = RButton(t("desk.openItsChat"), .link) { [weak self] in self?.log.append("open chat \(x.key)"); self?.openChat(x.key) }.sizedText(12)
@@ -3603,6 +3617,8 @@ final class DeskView: Box {
             head.append(close)
             items.append(hstack(head, spacing: 6))
             items.append(DK.panelTitle(w.projectName, w.title))
+            // Its worker's chat here, as a session's panel has it (DeskWorkChat.swift): Chat / Details, Details lit.
+            if let k = workChatKey(st, w) { items.append(workTabsRow(w, chat: k)) }
             if let wo = w.waitsOn { items.append(hstack([DK.waitsChip(wo.title), spring()], spacing: 0)) }
             if let o = w.outcome, o != w.title { items.append(DK.text(o, 13, "tx2")) }
             items.append(DK.caps(t("desk.intentDoneWhen")))
@@ -3934,9 +3950,11 @@ final class DeskView: Box {
     /// The Chat / Working switch under a session's title (Working while it works; else its last reply or its details),
     /// with its context beside it on Chat.
     private func tabsRow(_ x: HubDeskSession, context: Bool) -> NSView {
-        let other = t(x.group == "moving" ? "desk.chatTabWorking" : x.group == "back" && x.reply != nil ? "desk.chatTabReply" : "desk.chatTabDetails")
+        // A worker inside its piece of work (DeskWorkChat.swift): Details is its piece of work's panel.
+        let wk = current.flatMap { detailsWork($0, x) }
+        let other = t(wk != nil ? "desk.chatTabDetails" : x.group == "moving" ? "desk.chatTabWorking" : x.group == "back" && x.reply != nil ? "desk.chatTabReply" : "desk.chatTabDetails")
         var items: [NSView?] = [seg(t("desk.chatTab"), on: panelTab == .chat, key: "tabChat") { [weak self] in self?.showTab(.chat) },
-                                seg(other, on: panelTab != .chat, key: "tabOther") { [weak self] in self?.showTab(.other) }]
+                                seg(other, on: panelTab != .chat, key: "tabOther") { [weak self] in if let w = wk { self?.select(work: w.id) } else { self?.showTab(.other) } }]
         if context, let pct = x.contextPct {
             let words = x.contextLine.map { t("desk.contextFoot", ["pct": "\(pct)", "line": "\($0)"]) } ?? t("desk.contextFootOnly", ["pct": "\(pct)"])
             items += [DK.Meter(CGFloat(pct), "tx2", width: 90), yields(label(words, Fonts.pt(12), "tx2"))]
@@ -3948,7 +3966,7 @@ final class DeskView: Box {
     }
 
     /// One side of the switch: lit while shown.
-    private func seg(_ s: String, on: Bool, key: String, _ run: @escaping () -> Void) -> NSView {
+    func seg(_ s: String, on: Bool, key: String, _ run: @escaping () -> Void) -> NSView {
         let b = boxed(DK.small(s, on ? "tx" : "tx2", 12.5, on ? .semibold : .regular), fill: on ? "card2" : nil, ring: on ? "sep" : nil, radius: 6, insets: NSEdgeInsets(top: 3, left: 10, bottom: 3, right: 10))
         b.setContentHuggingPriority(.required, for: .horizontal)
         let p = pressable(b, key: key, run)

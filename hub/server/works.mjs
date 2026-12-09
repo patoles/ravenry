@@ -720,10 +720,11 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
       else group = Number.isFinite(sinceMs) && now - sinceMs < idleMs ? 'idle' : 'stale';
       // A session of a piece of work stays inside it, but where the board
       // says it needs the person (no card or gate standing for it) or waits on others.
-      // A worker on cards at work (docs/WORKERS.md, the steer picture A) is listed too, marked `inWork`: the
-      // Desk draws its piece of work in Working, never this row; its chat and its panel open from it.
-      const inWork = !!(work && group === 'moving' && s.stream && s.stream.drive === 'cards');
-      if (work && !inWork && !['calls', 'draft', 'back', 'wait'].includes(group)) continue;
+      // Any other live session of a piece of work (its worker at work in its terminal or on cards, at rest, behind
+      // a card or a gate) is listed too, marked `inWork`: the Desk draws its piece of work, never this row, and its
+      // chat opens from the work's row and panel on the Desk, as from its project's page (2026-12-09: a piece of
+      // work started from Talk had no way to its chat on the Desk). Before, only a worker on cards at work was.
+      const inWork = !!(work && !['calls', 'draft', 'back', 'wait'].includes(group));
       const w = s.words || {};
       // The hand-off it came from: the handed session whose fresh one it is.
       const prev = all.find((x) => x !== s && (x.handed || x.state === 'handed') && ((x.freshSurface && x.freshSurface === s.surfaceId) || (x.freshSession && s.sessionId && x.freshSession === s.sessionId)));

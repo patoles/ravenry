@@ -109,6 +109,13 @@
 .dk-mvw:first-child{border-top:0}
 .dk-mvw .dk-mv{border-top:0}
 .dk-mvw .dk-cknow{align-self:flex-start;margin:-4px 0 8px 33px;font-size:13px}
+/* Under a piece of work's row: Open its chat (its worker's), Check now, side by side. */
+.dk-mvls{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;margin:-4px 0 8px 33px;min-width:0}
+.dk-mvls .dk-lk{font-size:13px}
+.dk-mvls .dk-cknow{margin:0}
+.dk-stream .dk-stls{margin:0 14px 6px 33px}
+.dk-stls .dk-lk{font-size:14.5px}
+.dk-stls .dk-stl{margin:0}
 .pf-again{align-self:center;font-size:14px}
 /* Settings: the checker's switch and model. */
 .ck-models{display:flex;padding:0 0 4px}

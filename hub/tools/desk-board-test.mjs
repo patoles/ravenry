@@ -163,6 +163,20 @@ check('a plan gate: the gate stands for its project\'s session', by('ravenry:pga
 check('a blocked program needs you: on the Desk as a card that handed back; a running one is not listed', by('ravenry:pprg001').group === 'back' && by('ravenry:pprg001').program === true && by('ravenry:pprg001').recap === 'Press y to go on' && !by('ravenry:pprg002'));
 check('a worktree to review needs you: Back to you', by('ravenry:prev001').group === 'back');
 check('a session of a piece of work that handed back: listed under Needs you, with its piece of work', !!by('ravenry:pplan01') && by('ravenry:pplan01').group === 'back' && by('ravenry:pplan01').work === works.workOf('plan', 'ravenry:pplan01') && !!by('ravenry:pplan01').work && by('ravenry:pplan02').group === 'moving' && by('ravenry:pplan02').work === null, JSON.stringify(DV.sessions.filter((x) => x.project === 'plan').map((x) => [x.key, x.group, x.work])));
+// A piece of work's worker at work in its terminal, or at rest (2026-12-09: a piece of work started from Talk had no
+// way to its chat on the Desk): listed inside its piece of work (`inWork`), its chat opening from the work's row; the
+// groups and counts still the sidebar's.
+for (const [state, groups] of [['working', ['moving']], ['stale', ['idle', 'stale']]]) {
+  const PW = PROJECTS.map((p) => (p.id === 'plan' ? { ...p, state: state === 'working' ? 'work' : 'idle', sessions: p.sessions.map((x) => (x.surfaceId === 'ravenry:pplan01' ? { ...x, state, since: ago(state === 'working' ? 4 : 60 * 30), words: {} } : x)) } : p));
+  const passW = works.build(PW);
+  const LW = works.finish(passW, CPS).concat([{ id: 'wgate', project: 'gate', state: 'you', gate: { question: 'Keep the old format?' } }]);
+  const MW = sidebar.marksOf(PW, CPS, { reviewFiles, now: NOW });
+  const SW = sidebar.build(PW, { marks: MW, now: NOW });
+  const DW = works.deskView(PW, LW, CPS, { now: NOW, sidebar: SW, marks: MW, settings: { handbackHours: 36 } });
+  const r = DW.sessions.find((x) => x.key.endsWith('/ravenry:pplan01'));
+  check(`a piece of work's worker ${state === 'working' ? 'at work in its terminal' : 'at rest'}: listed inside its piece of work, for its chat`, !!r && groups.includes(r.group) && r.inWork === true && !!r.work && r.work === works.workOf('plan', 'ravenry:pplan01') && !r.stream, JSON.stringify(r && { group: r.group, inWork: r.inWork, work: r.work }));
+  check(`  and the Desk still agrees with the sidebar (${state})`, compare(`worker ${state}`, PW, SW, DW, { list: LW, checkpoints: CPS, marks: MW }).length === 0 && eq(DW.counts, SW.counts), JSON.stringify(DW.counts));
+}
 check('working: Moving; idle: idle, then stale; nothing at all: quiet', by('ravenry:pwork01').group === 'moving' && by('ravenry:pidle01').group === 'stale' && by('ravenry:pstal01').group === 'stale' && stOf('idle').kind === 'idle' && stOf('quiet').kind === 'quiet' && stOf('quiet').group === 'idle');
 check('handed off and ended sessions are not listed', !by('ravenry:phdd001') && !by('ravenry:pnone01') && by('ravenry:phdd002').group === 'moving');
 check('the counts are the sidebar\'s', eq(DV.counts, SB.counts), JSON.stringify(DV.counts));

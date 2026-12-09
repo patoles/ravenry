@@ -566,6 +566,85 @@ flow('card-press-opens-its-chat', 'reported 0.1.126 ("a press on a card opening 
     c.ok('within_150ms', r.ok && ms(r) <= PANEL_MS, ms(r));
   }, { timing: true });
 
+flow('work-row-opens-its-chat', '2026-12-09 ("I cant see the chat of amplification-map from the desk. I need to first open the project in the left column to see it"); DeskWorkChat.swift',
+  'a piece of work whose worker works (notes-app\'s Sync settings across devices): its row in Working says Open its chat, as a working session\'s row does; a press opens its worker\'s chat in the panel beside the Desk (its messages, Chat and Details), the Desk still there, within 150 ms; a line typed there reaches its session; Details is the work\'s panel (Details lit), its Chat the same chat again',
+  async (c) => {
+    const fake = need(c.B.hub.fake, 'no fake terminal state to type into (attached?)');
+    const readFake = () => JSON.parse(fs.readFileSync(fake, 'utf8'));
+    const writeFake = (f) => fs.writeFileSync(fake, JSON.stringify(f));
+    const sfOf = (f, project) => (f.workspaces || []).find((w) => w.title === project)?.surfaces?.[0]?.id || null;
+    const sf = need(sfOf(readFake(), 'notes-app'), 'no terminal tab for notes-app\'s session');
+    // Its session takes what is typed into its prompt, as Claude Code's box does (the fake terminal's prompt, its
+    // screen kept, still at work); as it was again once the flow ends.
+    const f0 = readFake();
+    const had = !!(f0.prompts && f0.prompts[sf]), screen0 = f0.screens && f0.screens[sf];
+    if (!had) {
+      const rule = '─'.repeat(100) + '\n❯';
+      const s0 = String(screen0 || '');
+      (f0.prompts = f0.prompts || {})[sf] = { body: (s0.lastIndexOf(rule) > 0 ? s0.slice(0, s0.lastIndexOf(rule)) : s0).replace(/\n+$/, '\n'), typed: '', footer: '  esc to interrupt' };
+      writeFake(f0);
+    }
+    const sentTo = () => ((readFake().prompts || {})[sf] || {}).sent || [];
+    // A piece of work's row in Working: its title in the main column under the Working head.
+    const rowTitle = (t, title) => { const head = t.nodes.find((n) => n.t === 'Working' && n.x > 270 && n.x < 900 && n.h > 0); return head ? t.nodes.find((n) => n.t === title && n.x > 270 && n.x < 1000 && n.y > head.y && n.h > 0) : null; };
+    const chatLink = (t, title) => { const n = rowTitle(t, title); return n && n.s ? t.nodes.find((x) => x.s && (x.t === 'Open its chat' || x.l === 'Open its chat') && x.vx > 270 && x.vx < 1440 && x.vy < n.vy + 10 && x.vy > n.vy - 40) : null; };
+    const tab = (t, p, l) => inside(t, p).find((n) => n.c === 'DeskPress' && n.l === l) || null;
+    // A switch's side lit: its box filled (the seg's fill under the press).
+    const lit = (t, n) => !!n && t.nodes.some((b) => b.s && b.c === 'Box' && b.bg && Math.abs(b.vx - n.vx) < 3 && Math.abs(b.vy - n.vy) < 3 && Math.abs(b.vw - n.vw) < 3);
+    /** Its row in sight, Open its chat pressed: its chat in the panel. */
+    const openFromRow = async (title, project) => {
+      await c.home();
+      const t = await reveal(c, (tt) => rowTitle(tt, title));
+      const link = t && chatLink(t, title);
+      c.ok(`${project}_row_offers_its_chat`, !!link, t ? t.nodes.filter((x) => x.s && /Open its chat/.test(`${x.t} ${x.l}`)).map((x) => [x.c, Math.round(x.vx), Math.round(x.vy)]).concat([['title', Math.round((rowTitle(t, title) || {}).vy || -1)]]) : 'its row never came into sight');
+      if (!link) return null;
+      const r = await c.press(link, { re: ': its chat$' }, { timeout: 3000 });
+      await c.pump(600);
+      const t2 = await c.tree();
+      const p = panelOf(t2);
+      c.time(`${project}: Open its chat on its work's row`, r.ok ? r.ms : null);
+      c.ok(`${project}_chat_beside_the_desk`, r.ok && !!p && wordsIn(t2, p).includes(project) && !!rowTitle(t2, title) && onDesk(t2) && !!tab(t2, p, 'Chat') && !!tab(t2, p, 'Details'),
+        { ms: ms(r), panel: p ? wordsIn(t2, p).slice(0, 8) : 'none', tabs: p ? inside(t2, p).filter((n) => n.c === 'DeskPress').map((n) => n.l) : [] });
+      c.ok(`${project}_within_150ms`, r.ok && ms(r) <= PANEL_MS, ms(r));
+      return { t: t2, p };
+    };
+    try {
+      // notes-app: its worker at work in its terminal; its chat has what it was asked and answered.
+      const TITLE = 'Sync settings across devices';
+      const o = await openFromRow(TITLE, 'notes-app');
+      if (!o) return;
+      c.ok('its_workers_messages', wordsIn(o.t, o.p).some((w) => /Sync the settings too/.test(w)), wordsIn(o.t, o.p).slice(0, 20));
+      await c.shot('work-row-opens-its-chat');
+      // A line typed in its chat reaches its session.
+      const box = need(o.t.nodes.find((n) => n.s && n.c === 'DeskSayField' && n.vx > 700), 'no box in its chat');
+      for (let i = 0; i < 3; i++) { await c.press(box); if ((await c.focus()).field === 'DeskSayField') break; await c.pump(300); }
+      const said = 'Flow: keep the old settings file as it is';
+      const before = sentTo().length;
+      await c.type(said);
+      await c.key('Return', [], null);
+      let got = null;
+      for (let i = 0; i < 60 && !got; i++) { const s = sentTo(); if (s.length > before) got = s.slice(before); else await c.pump(150); }
+      c.ok('a_line_reaches_its_session', !!got && got.includes(said), got || 'nothing reached it');
+      // Details: the piece of work's panel, Details lit; its Chat: the same chat again.
+      const t3 = await c.tree();
+      const det = need(tab(t3, panelOf(t3), 'Details'), 'no Details in its chat\'s panel');
+      const d = await c.press(det, { re: '^Trace: \\d+ sessions?$' }, { timeout: 3000 });
+      await c.pump(400);
+      const t4 = await c.tree();
+      const p4 = panelOf(t4);
+      const ch4 = p4 && tab(t4, p4, 'Chat'), de4 = p4 && tab(t4, p4, 'Details');
+      c.ok('details_is_the_works_panel', d.ok && !!p4 && wordsIn(t4, p4).includes(TITLE) && !!ch4 && !!de4 && lit(t4, de4) && !lit(t4, ch4), { ms: ms(d), panel: p4 ? wordsIn(t4, p4).slice(0, 10) : 'none', lit: [lit(t4, ch4), lit(t4, de4)] });
+      if (ch4) {
+        const back = await c.press(ch4, { re: ': its chat$' }, { timeout: 3000 });
+        c.ok('chat_in_the_works_panel_opens_its_chat', back.ok && ms(back) <= PANEL_MS, ms(back));
+      }
+      await c.shot('work-row-opens-its-chat-details');
+    } finally {
+      // notes-app's prompt as it was.
+      if (!had) { const f = readFake(); if (f.prompts) delete f.prompts[sf]; if (screen0 != null) f.screens[sf] = screen0; writeFake(f); }
+    }
+  }, { timing: true, limit: 90000 });
+
 flow('call-of-no-session-whole', 'd8d10d94 (a call with no session: the whole card in the panel)',
   'a press on a call of no session (a pick asked from a project\'s folder) shows the whole card in the panel: its question and its three answers',
   async (c) => {

@@ -14,7 +14,8 @@
 //   Talk, Ideas, Rules, Ship, Pages, the projects grouped, This iPad), the
 //   top bar (the page's name, N working, the calls, New work), the Desk in
 //   the middle; a session opens its chat as the panel on the right with the
-//   Desk still beside it; the ask answered in that chat reaches its
+//   Desk still beside it, a piece of work's worker too (Open its chat on its
+//   row in Working); the ask answered in that chat reaches its
 //   `ravenry ask`; the panel's Live screen tab read only; a project's row
 //   opens its page in the middle; Talk, Ideas, Rules, Ship and Pages open
 //   from the sidebar, each lit.
@@ -239,6 +240,23 @@ try {
     check(`${name}_sideways_again_chat_in_the_panel`, x3.ipd && x3.chat && x3.deskShown && x3.side && noOld(x3), JSON.stringify(x3));
     await p.click('#dk-ch-head [data-ipd="close"]');
     check(`${name}_panel_closes`, !!(await until(async () => { const x = await look(p); return !x.chat && x.desk ? x : null; }, 5000)));
+
+    // A piece of work's worker's chat from its row in Working (2026-12-09: "I cant see the chat of amplification-map
+    // from the desk"): its Open its chat, the chat as the panel on the right, the Desk beside it; closed by its X.
+    const wsel = '#dk .dk-mvw .dk-mvls [data-dk="chat"]';
+    // chord-lab's worker waits on its permission card: Allow once (the first size), and it works on, in Working.
+    if (name === '13in') await p.evaluate(() => { const b = document.querySelector('#dk .dk-card [data-dk="perm-once"]'); if (b) { b.scrollIntoView({ block: 'center' }); b.click(); } });
+    await until(() => p.evaluate((s) => !!document.querySelector(s), wsel), 20000);
+    const wkey = await p.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; e.scrollIntoView({ block: 'center' }); return e.dataset.dkKey; }, wsel);
+    if (wkey) await p.click(wsel);
+    const xw = wkey ? await until(async () => { const x = await look(p); return x.chat && x.deskShown ? x : null; }, 8000) : null;
+    const wproj = await p.evaluate(() => (document.querySelector('#dk-ch-head .ipd-pn') || {}).textContent || '');
+    check(`${name}_work_row_opens_its_chat_in_the_right_panel`, !!wkey && !!xw && xw.chatLeft > xw.deskRight - 2 && xw.chatLeft > w / 2 && wproj === 'chord-lab', JSON.stringify({ wkey, xw, wproj }));
+    if (xw) {
+      await p.screenshot({ path: path.join(OUT, `${name}-work-row-chat.png`) });
+      await p.click('#dk-ch-head [data-ipd="close"]');
+      await until(async () => { const x = await look(p); return !x.chat && x.desk ? x : null; }, 5000);
+    }
 
     // A project's row: its page in the middle, its row lit, the top bar named.
     await p.click('#ipd-side [data-ipd="project"][data-ipd-id="chord-lab"]');

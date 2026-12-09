@@ -208,9 +208,11 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   const cps2 = [{ id: 'cH', state: 'open', projectId: 'headset', surfaceId: LC.surfaceId, title: 'Install the 0.4.2 build?' }, { id: 'cOld', state: 'answered', projectId: 'reel', surfaceId: LB.surfaceId }];
   const dv = works.deskView(projects2, wl, cps2, { now: NOW, settings: { handbackHours: 36, handoffThreshold: 50 } });
   const by = (sf) => dv.sessions.find((x) => x.surfaceId === sf);
-  check('desk: a session of a piece of work stays inside it, never listed', !by(S2.surfaceId) && !by(S3.surfaceId), dv.sessions.map((x) => x.surfaceId).join(','));
+  // Listed inside its piece of work (`inWork`, 2026-12-09): never a row of its own, its chat opening from the work's row.
+  check('desk: a session of a piece of work stays inside it, never a row of its own', [S2, S3].every((s) => by(s.surfaceId) && by(s.surfaceId).inWork === true && by(s.surfaceId).work === works.workOf('sky', s.surfaceId)), dv.sessions.map((x) => `${x.surfaceId}${x.inWork ? ':inWork' : ''}`).join(','));
   check('desk: handed-off, ended and program sessions are not listed', !by(LH.surfaceId) && !by(LE.surfaceId) && !by(LP.surfaceId));
-  check('desk: every other live session once', dv.sessions.length === 9 && new Set(dv.sessions.map((x) => x.key)).size === 9, dv.sessions.map((x) => `${x.key}:${x.group}`).join(' '));
+  const own = dv.sessions.filter((x) => !x.inWork);
+  check('desk: every other live session once', own.length === 9 && new Set(dv.sessions.map((x) => x.key)).size === dv.sessions.length, dv.sessions.map((x) => `${x.key}:${x.group}`).join(' '));
   const lw = by(LW.surfaceId);
   check('desk: a working session is Moving, its Now line the live headline', lw.group === 'moving' && lw.now === 'Testing the detector on the recorded strums' && lw.nowFrom === 'live' && lw.since === ago(41));
   check('desk: its model, its context against its hand-off line', lw.model.name === 'Opus 5.5' && lw.model.short === 'Opus' && lw.context.pct === 58 && lw.context.threshold === 70);
@@ -271,7 +273,7 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   check('make: the session belongs to it now, how session', works.workOf('sky', S0.surfaceId) === mid && mw.sessions.length === 1 && mw.sessions[0].how === 'session', JSON.stringify({ of: works.workOf('sky', S0.surfaceId), mid, s: mw.sessions }));
   check('make: its plan says where it came from', mo.log.some((l) => /from a running session/.test(l.text)) && mo.steps.every((x) => x.kind === 'done'));
   const dv2 = works.deskView(projects2, ml, [], { now: NOW, settings: { handbackHours: 36 } });
-  check('make: the session moves under it, off the Desk\'s session list', !dv2.sessions.some((x) => x.surfaceId === S0.surfaceId) && dv2.sessions.length === 8);
+  check('make: the session moves under it, off the Desk\'s session list', dv2.sessions.some((x) => x.surfaceId === S0.surfaceId && x.inWork && x.work === mid) && dv2.sessions.filter((x) => !x.inWork).length === 8);
 }
 
 // ---------------------------------------------------------------- a working session's panel (the desk6 picture A)

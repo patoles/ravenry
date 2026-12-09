@@ -496,6 +496,8 @@ export function chatKeyOf(x) {
   return null;
 }
 export function workChatKey(w) { const s = workSession(w); return s ? `s:${w.project}/${s.surfaceId}` : null; }
+/** Its worker's chat: its latest live session of its own (as its project's page, server/projectpage.mjs workRow), or null. */
+export function liveChatKey(w) { const s = ((w && w.sessions) || []).filter((x) => x.live && x.mine).pop(); return s ? `s:${w.project}/${s.surfaceId}` : null; }
 
 /** A card's text, the parts a tap on opens its chat (app.js): never a control inside it (CHAT_NOT). */
 export const CHAT_TEXT = '.i-lead, .dk-hd, .dk-q, .dk-note, .dk-warn, .dk-cmd, .dk-draft, .dk-back, .dk-reply, .dk-chk, .dk-wo, .dk-foot > span';
@@ -1023,18 +1025,22 @@ export function movingLine(x, o) {
     const where = whereLine(w, t);
     // A worker on a structured transport (docs/WORKERS.md, the card picture A): a cards or terminal chip, the stream's
     // Now line, and Open in terminal or Back to cards under the row.
-    if (w.stream) return streamLine(w, o, { open: ws ? `data-dk="trace" data-dk-key="${esc(`s:${w.project}/${ws.surfaceId}`)}"` : open });
+    // Its worker's chat, as a working session's row opens it (2026-12-09: a piece of work had no way to its chat on the
+    // Desk): Open its chat under the row, the chat in the panel beside the Desk on an iPad sideways.
+    const ck = liveChatKey(w);
+    const chat = ck ? openChat(ck, o) : '';
+    if (w.stream) return streamLine(w, o, { open: ws ? `data-dk="trace" data-dk-key="${esc(`s:${w.project}/${ws.surfaceId}`)}"` : open, chat });
     const line = `<button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${pr}${now}</span>${where ? `<span class="l4">${esc(where)}</span>` : ''}</span></button>`;
     // Stopped: its worktree may be thrown away, said in words before (a confirm here).
     if (wt && wt.removable) {
       const asking = o.confirm && o.confirm.has(`wt-remove:${w.id}`);
       const refused = refusedWords(w, t, ['remove']);
-      return `<div class="dk-mvw">${line}${asking ? `<div class="dk-mvc">${confirmBox(o, `wt-remove:${w.id}`, t('desk.removeWorktreeSay', { folder: wt.name, branch: wt.branch }), t('desk.removeWorktreeGo'), 'wt-remove', w.id)}</div>` : `<button class="dk-lk dk-cknow" data-dk="wt-remove-ask" data-dk-work="${esc(w.id)}">${esc(t('desk.removeWorktree'))}</button>`}${refused ? `<div class="dk-refused dk-mvc" role="alert">${esc(refused)}</div>` : ''}</div>`;
+      return `<div class="dk-mvw">${line}${chat ? `<div class="dk-mvls">${chat}</div>` : ''}${asking ? `<div class="dk-mvc">${confirmBox(o, `wt-remove:${w.id}`, t('desk.removeWorktreeSay', { folder: wt.name, branch: wt.branch }), t('desk.removeWorktreeGo'), 'wt-remove', w.id)}</div>` : `<button class="dk-lk dk-cknow" data-dk="wt-remove-ask" data-dk-work="${esc(w.id)}">${esc(t('desk.removeWorktree'))}</button>`}${refused ? `<div class="dk-refused dk-mvc" role="alert">${esc(refused)}</div>` : ''}</div>`;
     }
     // With the checker on: Check now, its checks proven at its last commit by a separate session (docs/CHECKER.md).
-    if (!o.checkerOn || w.state === 'accepted') return line;
-    const busy = o.busy && o.busy.has(`check:${w.id}`);
-    return `<div class="dk-mvw">${line}<button class="dk-lk dk-cknow" data-dk="check" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${esc(t('desk.checkNow'))}</button></div>`;
+    const check = o.checkerOn && w.state !== 'accepted' ? `<button class="dk-lk dk-cknow" data-dk="check" data-dk-work="${esc(w.id)}"${o.busy && o.busy.has(`check:${w.id}`) ? ' disabled' : ''}>${esc(t('desk.checkNow'))}</button>` : '';
+    if (!chat && !check) return line;
+    return `<div class="dk-mvw">${line}<div class="dk-mvls">${chat}${check}</div></div>`;
   }
   const r = x.row;
   // Its machine asleep or not answering (docs/REMOTE.md, F4, the asleep picture A): the row stays here, its dot
@@ -1111,7 +1117,7 @@ const hhmm = (iso) => { const d = new Date(iso); return Number.isFinite(d.getTim
  * command in code type, how long), or that the person took it over; then
  * Open in terminal or Back to cards, a link under the row.
  */
-export function streamLine(w, o, { open }) {
+export function streamLine(w, o, { open, chat = '' }) {
   const { t } = o;
   const st = w.stream || {};
   const cards = st.drive !== 'terminal';
@@ -1134,7 +1140,9 @@ export function streamLine(w, o, { open }) {
   const asking = cards && o.confirm && o.confirm.has(`takeover:${w.id}`);
   const link = asking ? `<div class="dk-mvc">${confirmBox(o, `takeover:${w.id}`, t('desk.takeoverSay'), t('desk.takeoverGo'), 'takeover-go', w.id)}</div>`
     : `<button class="dk-lk dk-stl" data-dk="${cards ? 'takeover' : 'handback'}" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${cards ? KI.term : KI.cards}${esc(t(cards ? 'desk.openInTerminal' : 'desk.backToCards'))}</button>`;
-  return `<div class="dk-mvw dk-stream"><button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${chip}</span>${nowHtml}</span></button>${link}</div>`;
+  // Open its chat beside Open in terminal (its worker's chat, movingLine).
+  const links = chat && !asking ? `<div class="dk-mvls dk-stls">${link}${chat}</div>` : `${link}${chat ? `<div class="dk-mvls dk-stls">${chat}</div>` : ''}`;
+  return `<div class="dk-mvw dk-stream"><button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${chip}</span>${nowHtml}</span></button>${links}</div>`;
 }
 
 /** What a session said the person does next (`ravenry next`): the hub's row carries it as { text, at } (server/sessionnext.mjs view). */
