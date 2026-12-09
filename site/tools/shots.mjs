@@ -122,7 +122,7 @@ if (OG) {
     nav, .eyebrow, .lede, .ctas, .fine, .agents { display:none !important; }
     .hero { padding-top:44px; }
     .hero h1 { font-size:60px; margin-bottom:0; }
-    .decide { margin-top:44px; }` });
+    .decide { margin-top:44px; } section.big { border-top-color:transparent; }` });
   await page.waitForTimeout(200);
   await page.screenshot({ path: path.join(SITE, 'assets', 'og-image.png') });
   await page.close();
