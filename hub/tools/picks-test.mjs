@@ -115,14 +115,17 @@ check('the hub\'s view of a drive keeps its reason', checkpoints.get('cdrivewy')
 const bad = [
   [{ id: 'cpick002', pick: { label: 'Z' } }, 'Pick one of the variants'],
   [{ id: 'cpick002', pick: { label: 'A', region: { x: 0.8, y: 0, w: 0.5, h: 0.5 } } }, 'inside'],
-  [{ id: 'cpick002', pick: { label: 'A', note: 'x'.repeat(4001) } }, 'note'],
+  [{ id: 'cpick002', pick: { label: 'A', note: 5 } }, 'note'],
   [{ id: 'cpick002', pick: { label: 'A', colour: 'red' } }, 'does not know'],
-  [{ id: 'cpick002', approve: true }, null],
 ];
-for (const [b, want] of bad.slice(0, 4)) {
+for (const [b, want] of bad) {
   const r = await checkpoints.answer(b, send);
   check(`a bad pick is refused (${want})`, !r.ok && r.status === 400 && r.error.includes(want), r.error);
 }
+// A note is taken whole up to checkpoints.ANSWER_MAX (200 KB, 2026-12-06); past it, 413 in words, nothing sent.
+const sentBefore = sent.length;
+const tooLongNote = await checkpoints.answer({ id: 'cpick002', pick: { label: 'A', note: 'x'.repeat(checkpoints.ANSWER_MAX + 1) } }, send);
+check('a note past 200 KB is refused in words, nothing sent', !tooLongNote.ok && tooLongNote.status === 413 && tooLongNote.error.includes('longer than a card takes') && sent.length === sentBefore, tooLongNote.error);
 const allowOnPick = await checkpoints.answer({ id: 'cpick002', approve: true, allow: 'once' }, send);
 check('allow goes only with a drive', !allowOnPick.ok && allowOnPick.status === 400);
 const good = await checkpoints.answer({ id: 'cpick002', pick: { label: 'C', region: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 }, note: ' this, but with the logo on the left ' }, by: 'desktop' }, send);
