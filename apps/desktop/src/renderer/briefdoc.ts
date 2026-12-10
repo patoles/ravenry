@@ -33,33 +33,45 @@ export interface DocOpts {
   dir: string;
 }
 
-const URL_RE = /\b(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/;
+// A bare URL never ends on a full stop or on a mark of emphasis around it (**http://x**).
+const URL_RE = /\b(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"*_])/;
 
-/** One line's inline Markdown: `code`, **bold**, *em*, [text](url), bare URLs. */
+/** One line's inline Markdown: `code`, **bold**, *em*, [text](url), bare URLs
+ * (in bold and em too; a mark of emphasis inside a URL is the URL's), as the
+ * Mac draws it (BriefDoc.swift inline). */
 function inline(s: string, o: DocOpts): (Node | string)[] {
   const out: (Node | string)[] = [];
-  const re = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])[*_]([^*_\s][^*_]*)[*_](?![\w*])/g;
-  let at = 0;
-  const text = (t: string) => {
-    // Bare URLs in plain text.
+  // *em* may hold an underscore and _em_ a star (a URL's a_b_c in italics).
+  const re = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])(?:\*([^*\s][^*]*)\*|_([^_\s][^_]*)_)(?![\w*])/g;
+  // Words with their bare URLs links.
+  const text = (t: string): (Node | string)[] => {
+    const parts: (Node | string)[] = [];
     let rest = t;
     for (;;) {
       const m = URL_RE.exec(rest);
-      if (!m) { if (rest) out.push(rest); break; }
-      if (m.index) out.push(rest.slice(0, m.index));
-      out.push(link(m[1], m[1], o));
+      if (!m) { if (rest) parts.push(rest); break; }
+      if (m.index) parts.push(rest.slice(0, m.index));
+      parts.push(link(m[1], m[1], o));
       rest = rest.slice(m.index + m[1].length);
     }
+    return parts;
   };
-  for (const m of s.matchAll(re)) {
-    text(s.slice(at, m.index));
+  // An emphasis with a mark inside a URL (http://x/_a_) is no emphasis; one around a whole URL is.
+  const urls = [...s.matchAll(new RegExp(URL_RE.source, 'g'))].map((m) => [m.index, m.index + m[1].length]);
+  const cutsURL = (m: RegExpExecArray) => (m[2] != null || m[5] != null || m[6] != null)
+    && urls.some(([a, b]) => a < m.index + m[0].length && m.index < b && !(m.index <= a && b <= m.index + m[0].length));
+  let at = 0;
+  re.lastIndex = 0;
+  for (let m = re.exec(s); m; m = re.exec(s)) {
+    if (cutsURL(m)) { re.lastIndex = m.index + 1; continue; }
+    out.push(...text(s.slice(at, m.index)));
     if (m[1] != null) out.push(h('code', m[1]));
-    else if (m[2] != null) out.push(h('b', m[2]));
+    else if (m[2] != null) out.push(h('b', ...text(m[2])));
     else if (m[3] != null) out.push(link(m[3], m[4], o));
-    else if (m[5] != null) out.push(h('em', m[5]));
-    at = (m.index || 0) + m[0].length;
+    else if (m[5] != null || m[6] != null) out.push(h('em', ...text(m[5] ?? m[6])));
+    at = m.index + m[0].length;
   }
-  text(s.slice(at));
+  out.push(...text(s.slice(at)));
   return out;
 }
 

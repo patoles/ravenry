@@ -158,8 +158,10 @@ struct BriefDoc {
 
     // MARK: inline
 
-    private static let inlineRe = try! NSRegularExpression(pattern: "`([^`]+)`|\\*\\*([^*]+)\\*\\*|\\[([^\\]]+)\\]\\(([^)\\s]+)\\)|(?<![\\w*])[*_]([^*_\\s][^*_]*)[*_](?![\\w*])")
-    private static let urlRe = try! NSRegularExpression(pattern: "\\b(https?://[^\\s<>()]+[^\\s<>().,;:!?'\"])")
+    // *em* may hold an underscore and _em_ a star (a URL's a_b_c in italics).
+    private static let inlineRe = try! NSRegularExpression(pattern: "`([^`]+)`|\\*\\*([^*]+)\\*\\*|\\[([^\\]]+)\\]\\(([^)\\s]+)\\)|(?<![\\w*])(?:\\*([^*\\s][^*]*)\\*|_([^_\\s][^_]*)_)(?![\\w*])")
+    // A bare URL never ends on a mark of emphasis around it (**http://x**).
+    private static let urlRe = try! NSRegularExpression(pattern: "\\b(https?://[^\\s<>()]+[^\\s<>().,;:!?'\"*_])")
 
     /// The URL a link opens: absolute, or a path made a file URL from the brief's folder.
     func url(_ href: String) -> String {
@@ -191,22 +193,32 @@ struct BriefDoc {
             }
             if at < tn.length { out.append(NSAttributedString(string: tn.substring(from: at), attributes: a)) }
         }
-        func text(_ t: String) {
+        // Words with their bare URLs links, in the font of the words around them (plain, bold or italic).
+        func text(_ t: String, _ a: [NSAttributedString.Key: Any]) {
             var rest = t as NSString
             while true {
                 guard let m = BriefDoc.urlRe.firstMatch(in: rest as String, range: NSRange(location: 0, length: rest.length)) else {
-                    if rest.length > 0 { words(rest as String, base) }
+                    if rest.length > 0 { words(rest as String, a) }
                     break
                 }
-                if m.range.location > 0 { words(rest.substring(to: m.range.location), base) }
+                if m.range.location > 0 { words(rest.substring(to: m.range.location), a) }
                 let u = rest.substring(with: m.range(at: 1))
-                out.append(link(u, u, base))
+                out.append(link(u, u, a))
                 rest = rest.substring(from: m.range.location + m.range.length) as NSString
             }
         }
-        var at = 0
-        for m in BriefDoc.inlineRe.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
-            text(ns.substring(with: NSRange(location: at, length: m.range.location - at)))
+        // A bare URL wins over a mark of emphasis that would cut it (http://x/_a_): an emphasis
+        // with a mark inside a URL is no emphasis; one around a whole URL is.
+        let urls = BriefDoc.urlRe.matches(in: s, range: NSRange(location: 0, length: ns.length)).map { $0.range(at: 1) }
+        func cutsURL(_ m: NSTextCheckingResult) -> Bool {
+            guard m.range(at: 2).location != NSNotFound || m.range(at: 5).location != NSNotFound || m.range(at: 6).location != NSNotFound else { return false }
+            return urls.contains { NSIntersectionRange($0, m.range).length > 0 && !(m.range.location <= $0.location && NSMaxRange($0) <= NSMaxRange(m.range)) }
+        }
+        var at = 0, from = 0
+        while from < ns.length, let m = BriefDoc.inlineRe.firstMatch(in: s, options: .withTransparentBounds, range: NSRange(location: from, length: ns.length - from)) {
+            if cutsURL(m) { from = m.range.location + 1; continue }
+            from = NSMaxRange(m.range)
+            text(ns.substring(with: NSRange(location: at, length: m.range.location - at)), base)
             let g = { (i: Int) -> String? in m.range(at: i).location == NSNotFound ? nil : ns.substring(with: m.range(at: i)) }
             if let c = g(1) {
                 var a = base
@@ -218,17 +230,17 @@ struct BriefDoc {
             } else if let b = g(2) {
                 var a = base
                 a[.font] = NSFont.systemFont(ofSize: font.pointSize, weight: .bold)
-                words(b, a)
+                text(b, a)
             } else if let l = g(3), let h = g(4) {
                 out.append(link(l, h, base))
-            } else if let e = g(5) {
+            } else if let e = g(5) ?? g(6) {
                 var a = base
                 a[.font] = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
-                words(e, a)
+                text(e, a)
             }
             at = m.range.location + m.range.length
         }
-        text(ns.substring(from: at))
+        text(ns.substring(from: at), base)
         return out
     }
 
@@ -715,7 +727,7 @@ struct BriefDoc {
 /// Every label that shows such a line goes through here (label(md:) and
 /// wrap(md:), Views.swift and InAppForms.swift).
 enum InlineMd {
-    private static let marks = try! NSRegularExpression(pattern: "`[^`]+`|\\*\\*[^*]+\\*\\*|\\[[^\\]]+\\]\\([^)\\s]+\\)|(?<![\\w*])[*_][^*_\\s][^*_]*[*_](?![\\w*])")
+    private static let marks = try! NSRegularExpression(pattern: "`[^`]+`|\\*\\*[^*]+\\*\\*|\\[[^\\]]+\\]\\([^)\\s]+\\)|(?<![\\w*])(?:\\*[^*\\s][^*]*\\*|_[^_\\s][^_]*_)(?![\\w*])")
     /// Whether the line has a mark to draw or a session's name (else the plain label stays as it is).
     static func has(_ s: String) -> Bool {
         marks.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil || !SessionLinks.shared.matcher.find(in: s).isEmpty

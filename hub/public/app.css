@@ -1512,6 +1512,8 @@ body.iph-on{overflow:hidden}
 .dk-reply.plain{max-height:none}.dk-reply.plain::after{display:none}
 .md p{margin:0 0 6px}.md ul,.md ol{margin:0 0 6px;padding-left:20px}.md li{margin:2px 0}
 .md .dk-mh{font-weight:700}
+/* A bare web address in a reply (desk-view.js inline): the link colour, underlined, bold or italic as its words. */
+.md .lnk{color:var(--work);text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--work) 45%,transparent);text-underline-offset:2px;overflow-wrap:anywhere}
 .md code{font:12.5px ui-monospace,'SF Mono',Menlo,monospace;background:var(--card2);border-radius:4px;padding:0 4px}
 .md .dk-code{margin:0 0 6px;background:var(--card2);border-radius:8px;padding:8px 10px;font:12.5px/1.45 ui-monospace,'SF Mono',Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .md .dk-tbl{overflow-x:auto;margin:0 0 6px}.md table{border-collapse:collapse;font-size:13px}.md th,.md td{border-bottom:1px solid var(--sep);padding:3px 8px 3px 0;text-align:left}

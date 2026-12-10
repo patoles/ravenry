@@ -293,11 +293,22 @@ export function oneHtml(m, one, o) {
 
 // ------------------------------------------------------------ Markdown
 
-const inline = (s) => esc(s)
-  .replace(/`([^`]+)`/g, '<code>$1</code>')
-  .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-  .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?=[^*\w]|$)/g, '$1<em>$2</em>')
-  .replace(/(^|[^_\w])_([^_\s][^_]*)_(?=[^_\w]|$)/g, '$1<em>$2</em>');
+// A bare web address in a reply: never ending on a full stop or on a mark of emphasis around it (**http://x**).
+const MD_URL = /\bhttps?:\/\/[^\s<>()`]+[^\s<>()`.,;:!?'"*_]/g;
+// Bare web addresses are links (as on the Mac, BriefDoc.swift inline), in bold and in italics too, and win over a
+// mark of emphasis inside them (http://x/_a_): each is held out of the marks' rules as \u0001N\u0002 and put back as
+// its link; a code span keeps its address as code.
+const inline = (s) => {
+  const urls = [];
+  const held = String(shown(s) ?? '').replace(/[\u0001\u0002]/g, '')
+    .replace(new RegExp('`[^`]+`|' + MD_URL.source, 'g'), (m) => (m[0] === '`' ? m : `\u0001${urls.push(m) - 1}\u0002`));
+  return esc(held)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?=[^*\w]|$)/g, '$1<em>$2</em>')
+    .replace(/(^|[^_\w])_([^_\s][^_]*)_(?=[^_\w]|$)/g, '$1<em>$2</em>')
+    .replace(/\u0001(\d+)\u0002/g, (_, k) => `<a class="lnk" href="${esc(urls[k])}" target="_blank" rel="noopener noreferrer">${esc(urls[k])}</a>`);
+};
 
 /** A table's rule: its cells' dashes, a colon at an end for the alignment, between pipes. */
 const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
@@ -320,8 +331,9 @@ export function tableCells(l) {
 
 /**
  * A reply's Markdown as HTML, escaped first: paragraphs, headings, lists
- * (task boxes as boxes), code blocks, tables, bold, italics and code. No
- * links are made and no HTML of the text is kept.
+ * (task boxes as boxes), code blocks, tables, bold, italics and code; a
+ * bare http or https address is a link (bold or italic as the words around
+ * it). No other links are made and no HTML of the text is kept.
  */
 export function md(text) {
   const lines = String(shown(text) || '').replace(/\r\n?/g, '\n').split('\n');

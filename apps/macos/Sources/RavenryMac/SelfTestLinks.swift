@@ -17,6 +17,7 @@ extension SelfTestBoard {
         check("links_table", wait(15) { known.allSatisfy { L.target($0) != nil } }, known.map { "\($0): \(L.target($0)?.sessionId.prefix(8) ?? "none")" }.joined(separator: ", "))
         check("links_unknown_words_not_links", L.target("ravenry-99") == nil && L.target("garden-planner") == nil && L.target("old-notes") == nil)
         check("links_ended_has_its_project", L.target("lighthouse-4d")?.projectId == "lighthouse", "\(String(describing: L.target("lighthouse-4d")))")
+        screenLinksUrlsInMarks()
 
         guard let shell = ws.tabs.first else { return check("links_shell_tab", false) }
         ws.bar.onSelect?(shell.id)
@@ -129,6 +130,36 @@ extension SelfTestBoard {
         let grid = "\(v.screen.cols)x\(v.screen.rows)"
         v.screen.unlock()
         check("links_scan_cost", us < 200, String(format: "%.1f us a scan of %@ rows with %d words that are links", us, grid, m.words.count))
+    }
+
+    /// A bare URL in a reply (the chat's DocView, BriefDoc.inline): a link to
+    /// the exact URL in **bold**, *italic* and with underscores, in the font
+    /// of the words around it, never its closing mark or full stop; a session's
+    /// name in bold still its link; an emphasis mark inside a URL the URL's
+    /// (2026-12-10: "Why this is not considered a link?").
+    private func screenLinksUrlsInMarks() {
+        let boat = "paper-boat-7c"
+        let cases: [(md: String, links: [String: String], trait: NSFontTraitMask?)] = [
+            ("The prototype is ready for you to play: **http://localhost:4499/p/dodgeball-prototype-aa4b36**", ["http://localhost:4499/p/dodgeball-prototype-aa4b36": "http://localhost:4499/p/dodgeball-prototype-aa4b36"], .boldFontMask),
+            ("*https://example.com/a_b_c*", ["https://example.com/a_b_c": "https://example.com/a_b_c"], .italicFontMask),
+            ("see http://x.dev/a_b_c.", ["http://x.dev/a_b_c": "http://x.dev/a_b_c"], nil),
+            ("see http://x.dev/_a_/b now", ["http://x.dev/_a_/b": "http://x.dev/_a_/b"], nil),
+            ("**ask \(boat) at https://example.com/a_b_c**", ["https://example.com/a_b_c": "https://example.com/a_b_c", boat: SessionLinks.url(boat)], .boldFontMask),
+        ]
+        for (i, c) in cases.enumerated() {
+            let doc = DocView(c.md, dir: NSHomeDirectory(), canTick: false, size: 13, outline: false)
+            guard let st = doc.text.textStorage else { check("links_url_in_marks_\(i)", false, "no text"); continue }
+            var found: [String: String] = [:]
+            var fontsOK = true
+            st.enumerateAttribute(.link, in: NSRange(location: 0, length: st.length)) { v, r, _ in
+                guard let v else { return }
+                let u = (v as? URL)?.absoluteString ?? (v as? String) ?? "\(v)"
+                found[(st.string as NSString).substring(with: r)] = u
+                if let t = c.trait, let f = st.attribute(.font, at: r.location, effectiveRange: nil) as? NSFont, !NSFontManager.shared.traits(of: f).contains(t) { fontsOK = false }
+            }
+            let shown = st.string.replacingOccurrences(of: "\n", with: "")
+            check("links_url_in_marks_\(i)", found == c.links && fontsOK && !shown.contains("*"), "\(c.md) -> links \(found), font kept \(fontsOK), text \"\(shown)\"")
+        }
     }
 
     /// Session names in a brief, a plan, a hand-off, the panel's lines and a
