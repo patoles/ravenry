@@ -124,14 +124,15 @@ Collected") and the privacy policy URL were set by hand. Through the API:
 
 The app is on the App Store (https://apps.apple.com/app/id6836551166):
 0.1.69 was the first version, then 0.1.71 (alerts through the relay);
-0.1.76 (sent to App Review 2026-11-22) is the live version. 0.1.141
+0.1.76 (sent to App Review 2026-11-22), then 0.1.141, and 0.1.143 is the live version. 0.1.141
 (build 1141, in TestFlight's Internal group) was prepared as a draft on
 2026-12-08 through the API: its What's New, the description's Desk and
 chat lines, the twelve pictures below, the build attached, release
 manual. The owner said to submit it, and it was sent to App Review on
 2026-12-08, approved, and is on the store. 0.1.143 (build 1143) was sent to
 App Review on 2026-12-09 through the API, with its What's New and the
-promotional text "Keep your agents moving."; its release stays manual, the owner's.
+promotional text "Keep your agents moving.", approved on 2026-12-10 and released
+the same day on the owner's go (release manual).
 Each new version: the build
 uploaded (above) and tried from TestFlight with a Mac, a new App Store
 version of the same number with its What's New and the build attached,
