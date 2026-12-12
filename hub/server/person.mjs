@@ -88,7 +88,7 @@ export const ROUTES = [
   { m: 'POST', p: '/api/plan/resume', c: P, what: 'resume a plan', why: 'Resuming lets a paused plan run on its own again.' },
   { m: 'POST', p: '/api/plan/stop', c: P, what: 'stop a plan', why: 'Stopping a plan is the person\'s call.' },
   { m: 'POST', p: '/api/plan/change', c: P, what: 'change a running plan', why: 'It opens the running plan for changes that Start then sends to the session.' },
-  { m: 'POST', p: '/api/plan/draft', c: P, what: 'draft a plan', why: 'Ambiguous, so the safer class: it runs the planning model on the person\'s account for a plan they then start.' },
+  { m: 'POST', p: '/api/plan/draft', c: P, what: 'draft a plan', why: 'Ambiguous, so the safer class: it runs the planning model on the person\'s account for a plan they then start; with New work\'s New project it first makes the project\'s folder with its brief.' },
   { m: 'POST', p: '/api/plan/own', c: P, what: 'draft a plan', why: 'Ambiguous, so the safer class: as draft, from the person\'s own words.' },
   { m: 'POST', p: '/api/plan/revise', c: P, what: 'revise a plan draft', why: 'Ambiguous, so the safer class: it runs the planning model again on the person\'s comment.' },
   { m: 'POST', p: '/api/plan/edit', c: P, what: 'edit a plan draft', why: 'It answers the planner\'s questions and reorders or removes steps of the person\'s draft.' },

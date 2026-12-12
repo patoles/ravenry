@@ -113,7 +113,7 @@ session's review comments and the agent's replies).
 | `/api/plan/resume` | person | Resuming lets a paused plan run on its own again. |
 | `/api/plan/stop` | person | Stopping a plan is the person's call. |
 | `/api/plan/change` | person | It opens the running plan for changes that Start then sends to the session. |
-| `/api/plan/draft` | person | Judged (ambiguous): it runs the planning model on the person's account for a plan they then start. |
+| `/api/plan/draft` | person | Judged (ambiguous): it runs the planning model on the person's account for a plan they then start; with New work's New project it first makes the project's folder with its brief. |
 | `/api/plan/own` | person | Judged (ambiguous): as draft, from the person's own words. |
 | `/api/plan/revise` | person | Judged (ambiguous): it runs the planning model again on the person's comment. |
 | `/api/plan/edit` | person | It answers the planner's questions and reorders or removes steps of the person's draft. |

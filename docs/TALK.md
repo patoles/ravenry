@@ -239,7 +239,7 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   (create.createProject with `open: false`: no session is opened), then records
   the piece of work in it as any Work note is (talkCreateWork, its brief through
   ensureBrief), not started. Refused in words: a name whose folder is there
-  already, a name that is a project already (its answer, `code: 'project'`,
+  already with files in it (an empty one is used, as New project uses it), a name that is a project already (its answer, `code: 'project'`,
   offers Record it in <project>: POST `{ id, project }` records the work in the
   project there is), a folder that would not be right under the projects root,
   a struck item, a second tap. After it, the strip says "<project> made in
@@ -253,7 +253,11 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   waiting one out (it waits on its Make the project); after End talk its strip
   stays on its line among the past talks' outcomes. **[mine]**: the project is
   listed under its folder's name, as the picture shows ("amplification-map"),
-  its brief titled with the name typed ("# Amplification map").
+  its brief titled with the name typed ("# Amplification map"). New work's
+  New project... (2026-12-12, its picture A) makes its project the same way
+  (server/index.mjs makeQuietProject) and draws the same strip
+  (apps/macos ProjectStrip.swift), with Change for the folder and no Make the
+  project: Draft the plan makes it.
 - **The lead's rules** (talk.mjs `systemPrompt`, 2026-12-06: the lead
   remembered a refusal fixed since, read a bare "ok" as its own fallback and
   noted the work in another project): a piece of work goes in the project

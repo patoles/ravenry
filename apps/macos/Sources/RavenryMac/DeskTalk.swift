@@ -743,7 +743,7 @@ final class DeskTalkPage: Box {
         return out.isEmpty ? "project" : out
     }
     private var npRoot: String { (talk["projectsRoot"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "~/Projects" }
-    private func npFolder(_ name: String) -> String { (npRoot.hasSuffix("/") ? String(npRoot.dropLast()) : npRoot) + "/" + DeskTalkPage.slug(name) }
+    private func npFolder(_ name: String) -> String { ProjectStrip.folder(npRoot, name) }
     private func allItems() -> [[String: Any]] { items + (talk["past"] as? [[String: Any]] ?? []).flatMap { $0["items"] as? [[String: Any]] ?? [] } }
     /// The name in the strip and the note: his while he changes it, else the lead's.
     func npName(_ id: String) -> String {
@@ -769,9 +769,7 @@ final class DeskTalkPage: Box {
 
     /// The project's name, in its well: what he types reads the same in the other place, and the folder under each follows.
     private func npField(_ id: String, key: String) -> NSView {
-        let f = DeskField(t("talk.npName"), value: npName(id))
-        f.font = Fonts.pt(14)
-        f.setAccessibilityLabel(t("talk.npName"))
+        let f = ProjectStrip.nameField(npName(id))
         f.onChange = { [weak self, weak f] v in self?.npTyped(id, v, from: f) }
         f.onSubmit = { [weak self] _ in self?.make(id) }
         f.onEmpty = { [weak self] in self?.make(id) }
@@ -786,20 +784,16 @@ final class DeskTalkPage: Box {
     }
     /// "~/Projects/amplification-map", in the code face, following the name.
     private func npDirRow(_ id: String, extra: String?) -> NSView {
-        let l = label(npFolder(npName(id)), NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), "tx2")
-        l.lineBreakMode = .byTruncatingMiddle
-        l.setContentCompressionResistancePriority(.init(250), for: .horizontal)
-        l.toolTip = l.stringValue
+        let (row, l) = ProjectStrip.folderRow(npFolder(npName(id)), extra: extra)
         npDirs[id, default: []].append(l)
-        return hstack([Icon("act-folder", "tx3", size: 13), l, extra.map { fixedLabel($0, Fonts.pt(12), "tx3") }, spring()], spacing: 6)
+        return row
     }
     /// Why Make the project was refused, under it; a name that is a project already offers to record the work there.
     private func npRefusal(_ id: String, key: String) -> [NSView?] {
         guard let r = npRefused[id] else { return [] }
-        let l = label(r["error"] as? String ?? "", Fonts.pt(12.5, .medium), "bad", lines: 0)
-        l.preferredMaxLayoutWidth = 320
+        let (row, l) = ProjectStrip.refusal(r["error"] as? String ?? "")
         rows["npRefused:\(key):\(id)"] = l
-        var out: [NSView?] = [hstack([Icon("warn", "bad", size: 13), l, spring()], spacing: 6)]
+        var out: [NSView?] = [row]
         if r["code"] as? String == "project", let p = r["project"] as? [String: Any], let pid = p["id"] as? String {
             let b = DK.button(t("talk.npRecordInIt", ["project": p["name"] as? String ?? pid]), .normal, big: false) { [weak self] in self?.make(id, into: pid) }
             b.isEnabled = !npBusy.contains(id)
@@ -822,8 +816,6 @@ final class DeskTalkPage: Box {
     /// made, what was made, then Start it while nobody started it.
     private func npStrip(_ i: [String: Any], key: String, width: CGFloat) -> NSView {
         let id = i["id"] as? String ?? ""
-        let b = TalkBox(radius: 12)
-        b.rawFill = Design.color("sheet")
         var parts: [NSView?]
         if i["work"] is [String: Any] {
             parts = [npDoneLine(i, note: false)]
@@ -834,18 +826,10 @@ final class DeskTalkPage: Box {
                 let words = [t("talk.notStarted")] + ((w?.total ?? 0) == 0 ? [t("talk.noDoneWhenYet")] : [])
                 parts.append(hstack([st, fixedLabel(words.joined(separator: " \u{00B7} "), Fonts.pt(12.5), "tx3"), spring()], spacing: 10))
             }
-            b.rawRing = TalkColor.tok("sheet-ring", 1)
         } else {
             parts = [hstack([npField(id, key: key), npMakeButton(id, key: key, big: true)], spacing: 8), npDirRow(id, extra: t("talk.npNewFolder"))] + npRefusal(id, key: key)
-            b.rawRing = TalkColor.tok("work", 0.55)
         }
-        let inner = vstack(parts, spacing: 8)
-        inner.translatesAutoresizingMaskIntoConstraints = false
-        b.translatesAutoresizingMaskIntoConstraints = false
-        b.addSubview(inner)
-        NSLayoutConstraint.activate([inner.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 12), inner.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -12),
-                                     inner.topAnchor.constraint(equalTo: b.topAnchor, constant: 10), inner.bottomAnchor.constraint(equalTo: b.bottomAnchor, constant: -10),
-                                     b.widthAnchor.constraint(equalToConstant: max(280, width))])
+        let b = ProjectStrip.box(parts, width: width, made: i["work"] is [String: Any])
         rows["np:\(key):\(id)"] = b
         return b
     }

@@ -96,6 +96,7 @@ extension SelfTestBoard {
         case "chatfast": screenChatFast()
         case "paste": screenPaste()
         case "bang": screenBang()
+        case "newwork": screenNewWork()
         default: check("screen_known", false, name)
         }
         // Every Desk part used again showed what a part built anew would (DeskView.part, RAVENRY_MAC_PARTS_CHECK).

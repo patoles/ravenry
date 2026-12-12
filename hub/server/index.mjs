@@ -5677,11 +5677,24 @@ async function gateDecide(req, res, project, file, title, act, work, body) {
 async function planWrite(req, res, p) {
   let body;
   try { body = await jsonBody(req, 2e5); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  // New work's New project... (the person's picture A, 2026-12-12): Draft the plan with `newProject` { name,
+  // parentFolder? } in place of a project makes the project first (makeQuietProject: the folder with its brief, nothing
+  // opened), then drafts the plan in it. A refusal makes nothing; a draft that fails after it leaves the project made,
+  // and the answer says so (`made`).
+  let made = null;
+  if (p === '/api/plan/draft' && body.newProject && typeof body.newProject === 'object' && !body.projectId) {
+    if (!String(body.goal || '').trim()) return sendJson(res, 400, { error: 'Write the sentence first.' });
+    try {
+      made = await makeQuietProject({ name: body.newProject.name, goal: String(body.goal).replace(/\s+/g, ' ').trim(), parentFolder: body.newProject.parentFolder || null });
+    } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e), ...(e.code ? { code: e.code } : {}), ...(e.project ? { project: e.project } : {}), ...(e.folder ? { folder: e.folder, slug: e.slug } : {}) }); }
+    console.log(`plans: New work made ${made.id} in ${made.folder} with its brief ${made.brief}`);
+    body.projectId = made.id;
+  }
   const project = findProject(body.projectId);
-  if (!project) return sendJson(res, 404, { error: 'No such project.' });
+  if (!project) return sendJson(res, 404, { error: 'No such project.', ...(made ? { made } : {}) });
   const c = cfg();
-  const fail = (e) => sendJson(res, e.status || 500, { error: e.message || String(e) });
-  const ok = (extra = {}) => sendJson(res, 200, { ok: true, draft: planner.view(project.id), ...extra });
+  const fail = (e) => sendJson(res, e.status || 500, { error: e.message || String(e), ...(made ? { made } : {}) });
+  const ok = (extra = {}) => sendJson(res, 200, { ok: true, draft: planner.view(project.id), ...(made ? { made } : {}), ...extra });
   let { file, brief } = planBrief(project);
   let started = null;
   const act = p.slice('/api/plan/'.length);
@@ -6138,18 +6151,25 @@ function talkMoveWork(wk, projectWanted) {
   }
 }
 
-// Make the project (Talk, the person's tap, docs/TALK.md): a new folder under the projects root with its brief, as New
-// project makes it (create.createProject, open: false: no session is opened), listed under its folder's name, then the
-// piece of work the talk wrote recorded in it as any Work note is (talkCreateWork: its brief through ensureBrief), not
-// started. A name whose folder is there already, or a project's, is refused in words (the latter offering the project
-// there is, `code: 'project'`); the folder is always right under the projects root.
-async function talkMakeProject({ name, title, text, model }) {
+// A project made with nothing opened (create.createProject, open: false: the folder, its brief, the registry entry; no
+// session starts): Talk's Make the project and New work's New project... both make theirs here. The folder is a new one
+// named after the project right under the projects root, or under `parentFolder` (New work's Change, as New project's
+// Change for this one, checked as an existing folder is). Refused in words, nothing made: no name; a name that is a
+// project already (`code: 'project'`, with that project); a folder there with files in it (`code: 'exists'`, its slug;
+// an empty one is used, as New project uses it). `listAs`: the name it is listed under, when not the name typed (Talk
+// lists it by its folder's name).
+async function makeQuietProject({ name, goal, parentFolder = null, listAs = null }) {
   const err = (status, m, extra = {}) => { const e = new Error(m); e.status = status; Object.assign(e, extra); return e; };
   const typed = String(name || '').replace(/\s+/g, ' ').trim();
   if (!typed) throw err(400, 'Give the project a name first.');
   if (typed.length > 80) throw err(400, 'Keep the name under 80 characters.');
-  const root = cfg().projectsRoot;
-  if (!root || !path.isAbsolute(root)) throw err(409, 'Ravenry does not know where new projects go: set the projects folder in Settings.');
+  let root = cfg().projectsRoot;
+  const elsewhere = parentFolder != null && String(parentFolder).trim() !== '';
+  if (elsewhere) {
+    const chk = create.checkExistingFolder(parentFolder);
+    if (!chk.ok) throw err(400, chk.error);
+    root = chk.folder;
+  } else if (!root || !path.isAbsolute(root)) throw err(409, 'Ravenry does not know where new projects go: set the projects folder in Settings.');
   const slug = registry.slug(typed);
   const folder = path.join(root, slug);
   if (path.dirname(path.resolve(folder)) !== path.resolve(root) || slug.startsWith('.')) throw err(400, `${typed} would not be a folder in ${short(root)}. Give it another name.`);
@@ -6157,11 +6177,22 @@ async function talkMakeProject({ name, title, text, model }) {
   const all = ((registry.load() || reg || {}).projects || []).filter((p) => !p.hidden);
   const same = all.find((p) => (p.folder && real(p.folder) === real(folder)) || p.id === slug || String(p.name || '').toLowerCase() === typed.toLowerCase() || String(p.name || '').toLowerCase() === slug);
   if (same) throw err(409, `${same.name} is a project already${same.folder ? `, in ${short(same.folder)}` : ''}. Record the work in it, or give the new one another name.`, { code: 'project', project: { id: same.id, name: same.name } });
-  if (fs.existsSync(folder)) throw err(409, `${short(folder)} is there already. Give the project another name.`, { code: 'exists', folder: short(folder) });
-  const r = await create.createProject({ name: typed, listAs: slug, goal: text, stage: 'Start' }, { cfg: cfg(), settings: (reg && reg.settings) || {}, reserve: () => () => {}, open: false });
+  let full = false;
+  try { full = !fs.statSync(folder).isDirectory() || fs.readdirSync(folder).some((f) => f !== '.DS_Store'); } catch { /* not there: made */ }
+  if (full) throw err(409, `${short(folder)} is there already. Give the project another name.`, { code: 'exists', folder: short(folder), slug });
+  const r = await create.createProject({ name: typed, listAs: listAs || undefined, goal, stage: 'Start', parentFolder: elsewhere ? root : undefined }, { cfg: cfg(), settings: (reg && reg.settings) || {}, reserve: () => () => {}, open: false });
   if (r.reg) afterRegistry(r.reg);
   if (!r.ok) throw err(r.status || 500, r.error || 'The project was not made.', r.code ? { code: r.code } : {});
-  console.log(`talk: made ${slug} in ${r.folder} with its brief ${r.brief}`);
+  const p = (r.reg && r.reg.projects || []).find((x) => x.id === r.id);
+  return { id: r.id, name: (p && p.name) || listAs || typed, folder: r.folder, folderAbs: r.folderAbs, brief: r.brief };
+}
+
+// Make the project (Talk, the person's tap, docs/TALK.md): made as makeQuietProject makes one, right under the projects
+// root, listed under its folder's name, then the piece of work the talk wrote recorded in it as any Work note is
+// (talkCreateWork: its brief through ensureBrief), not started.
+async function talkMakeProject({ name, title, text, model }) {
+  const r = await makeQuietProject({ name, goal: text, listAs: registry.slug(String(name || '').replace(/\s+/g, ' ').trim()) });
+  console.log(`talk: made ${r.id} in ${r.folder} with its brief ${r.brief}`);
   const work = await talkCreateWork({ project: r.id, title, text, model });
   return { project: r.id, projectName: work.projectName, folder: r.folder, brief: r.brief, work };
 }

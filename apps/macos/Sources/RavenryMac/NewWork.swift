@@ -6,6 +6,13 @@
 // any plan that runs (POST /api/plan/start, alongside), and the plan is a
 // piece of work from then on (hub/server/works.mjs). "Change it in the plan
 // page" opens the same draft in today's plan page, for everything else.
+//
+// New work handles a new project too (the person's picture A, 2026-12-12): the In menu ends with New project...;
+// picked, the strip Talk draws for one (ProjectStrip.swift) shows under it: the name, filled in from the sentence
+// and his to change, and the new folder in the projects folder with Change. Draft the plan sends the name with the
+// sentence (POST /api/plan/draft, newProject): the hub makes the project as Talk's Make the project does, then drafts
+// the plan in it. A refusal makes nothing and is said in the strip; a draft that fails after the project was made
+// leaves it made, picked in the menu as a project there is.
 
 import AppKit
 
@@ -24,6 +31,30 @@ final class NewWorkSheet: Box {
     private let sentence = DeskField(t("newWork.placeholder"))
     private let projects = NSPopUpButton(frame: .zero, pullsDown: false)
     private var projectIds: [String] = []
+    /// New project... picked: the strip's name and folder, and Draft the plan makes the project first.
+    private(set) var newMode = false
+    private let npName = ProjectStrip.nameField("")
+    /// Typed by the person: the sentence no longer fills it.
+    private var npEdited = false
+    /// The projects folder as the hub says it ("~/Projects", GET /api/project/folders), and Change's folder for this one.
+    private var npRoot = "~/Projects"
+    private(set) var npParent: String?
+    private var npDirLabel: NSTextField?
+    private(set) var npRefused: String?
+    /// The project Draft the plan made (its id, name and folder), for the self-test.
+    private(set) var made: [String: Any]?
+    /// Finder's own dialog for Change (the folder the new one goes in), as New project's; the self-test answers it.
+    lazy var chooseFolder: (@escaping (String?) -> Void) -> Void = { [weak self] done in
+        let p = NSOpenPanel()
+        p.canChooseFiles = false
+        p.canChooseDirectories = true
+        p.canCreateDirectories = true
+        p.allowsMultipleSelection = false
+        p.prompt = t("np.chooseHere")
+        if let w = self?.window { p.beginSheetModal(for: w) { r in done(r == .OK ? p.url?.path : nil) } }
+        else if options.offscreen { done(nil) } // never a panel on the screen of a run off every screen
+        else { p.begin { r in done(r == .OK ? p.url?.path : nil) } }
+    }
     private var draft: [String: Any]?
     /// The draft is this sheet's (it started it): Cancel throws it away.
     private var mine = false
@@ -46,15 +77,41 @@ final class NewWorkSheet: Box {
         sentence.font = Fonts.pt(18)
         sentence.setAccessibilityLabel(t("newWork.head"))
         sentence.onSubmit = { [weak self] _ in if self?.phase == "write" { self?.draftIt() } }
+        // The name follows the sentence until the person types his own.
+        sentence.onChange = { [weak self] v in
+            guard let self, self.newMode, !self.npEdited else { return }
+            self.npName.stringValue = NewWorkSheet.name(from: v)
+            self.npFollow()
+        }
+        npName.onChange = { [weak self] _ in self?.npEdited = true; self?.npFollow() }
+        npName.onSubmit = { [weak self] _ in if self?.phase == "write" { self?.draftIt() } }
         // The projects a plan can live in: one with a brief, or one of this Mac, whose brief the hub starts when the
         // plan is written (create.ensureBrief).
         let st = hub.state
         let list = (st?.projects ?? []).filter { ($0.brief != nil || $0.machine == nil) && $0.raw["unowned"] as? Bool != true }
         projectIds = list.map(\.id)
         projects.addItems(withTitles: list.map(\.name))
+        // Then a line and New project... (the picture A1); the hidden "New project" is what the menu shows once picked.
+        if !list.isEmpty { projects.menu?.addItem(.separator()) }
+        let np = NSMenuItem(title: t("newWork.newProjectMenu"), action: nil, keyEquivalent: "")
+        np.tag = -1
+        projects.menu?.addItem(np)
+        let shown = NSMenuItem(title: t("newWork.newProject"), action: nil, keyEquivalent: "")
+        shown.tag = -2
+        shown.isHidden = true
+        projects.menu?.addItem(shown)
+        projects.target = self
+        projects.action = #selector(picked)
         projects.font = Fonts.pt(13)
         if let p = project, let i = projectIds.firstIndex(of: p) { projects.selectItem(at: i) }
         projects.setAccessibilityLabel(t("newWork.project"))
+        hub.get("/api/project/folders") { [weak self] code, j in
+            guard let self, code == 200, let r = j["projectsRoot"] as? String, !r.isEmpty else { return }
+            self.npRoot = r
+            self.npFollow()
+        }
+        // No project yet: New project... is all the menu has, picked from the start.
+        if list.isEmpty { newMode = true; _ = projects.selectItem(withTag: -2) }
         setAccessibilityRole(.group)
         setAccessibilityLabel(t("newWork.title"))
     }
@@ -70,7 +127,7 @@ final class NewWorkSheet: Box {
     }
     override func mouseDown(with e: NSEvent) {}
 
-    var project: String? { projects.indexOfSelectedItem >= 0 && projects.indexOfSelectedItem < projectIds.count ? projectIds[projects.indexOfSelectedItem] : nil }
+    var project: String? { !newMode && projects.indexOfSelectedItem >= 0 && projects.indexOfSelectedItem < projectIds.count ? projectIds[projects.indexOfSelectedItem] : nil }
 
     func start() {
         draw()
@@ -78,21 +135,132 @@ final class NewWorkSheet: Box {
     }
 
     /// The sentence typed, for the self-test.
-    func type(_ s: String) { sentence.stringValue = s }
-    func choose(project id: String) { if let i = projectIds.firstIndex(of: id) { projects.selectItem(at: i) } }
+    func type(_ s: String) { sentence.stringValue = s; sentence.onChange?(s) }
+    func choose(project id: String) { if let i = projectIds.firstIndex(of: id) { projects.selectItem(at: i); picked() } }
+    /// For the self-test: the In menu, the name's field and its folder line as drawn.
+    var inMenu: NSPopUpButton { projects }
+    var nameField: DeskField { npName }
+    var folderLine: String? { npDirLabel?.stringValue }
+
+    /// A project's name from the sentence: its first words before the verb, as a person would name it ("The garden
+    /// planner shows this week's watering" -> "Garden planner"). Leading articles and pronouns go; it stops at a word
+    /// that joins or acts (that, with, can, is, shows, ...) and keeps three words at most. His to change.
+    static func name(from sentence: String) -> String {
+        let skip: Set<String> = ["the", "a", "an", "my", "our", "your", "their", "his", "her", "its", "this", "that", "these", "those", "i", "we", "you", "they", "it", "there", "when", "once", "every", "each", "all"]
+        let stop: Set<String> = ["that", "which", "who", "where", "when", "with", "without", "for", "from", "to", "on", "in", "into", "at", "by", "of", "and", "or", "but", "so", "as", "than", "can", "could", "should", "would", "will", "must", "may", "might", "shall", "is", "are", "was", "were", "be", "been", "being", "has", "have", "had", "does", "do", "did", "gets", "get", "lets", "let", "makes", "make", "works", "work", "runs", "run", "shows", "show", "says", "say", "sends", "send", "tells", "tell", "keeps", "keep", "now", "no", "not", "never", "always", "only", "also", "just", "still", "again"]
+        let words = sentence.split(whereSeparator: { $0.isWhitespace }).map { String($0).trimmingCharacters(in: CharacterSet.punctuationCharacters.subtracting(CharacterSet(charactersIn: "-'"))) }.filter { !$0.isEmpty }
+        var out: [String] = []
+        var i = 0
+        while i < words.count, skip.contains(words[i].lowercased()) { i += 1 }
+        while i < words.count, out.count < 3 {
+            let w = words[i], lw = w.lowercased()
+            if stop.contains(lw) || lw.contains("'") { break }
+            // A verb in its -s form after the subject's words ("planner shows", "app sends"): the name ends before it.
+            if out.count >= 1, lw.count > 3, lw.hasSuffix("s"), !lw.hasSuffix("ss"), !lw.hasSuffix("us"), !lw.hasSuffix("is"), w == lw { break }
+            out.append(w)
+            i += 1
+        }
+        // No subject before the verb ("I can track my runs on the watch"): the words after it, to the first joining word.
+        if out.isEmpty {
+            let joins: Set<String> = ["that", "which", "who", "where", "when", "with", "without", "for", "from", "to", "on", "in", "into", "at", "by", "of", "and", "or", "but", "so", "as", "than"]
+            i = 0
+            while i < words.count, skip.contains(words[i].lowercased()) || stop.contains(words[i].lowercased()) { i += 1 }
+            while i < words.count, out.count < 3 {
+                let lw = words[i].lowercased()
+                if joins.contains(lw) || lw.contains("'") { break }
+                if !skip.contains(lw) { out.append(words[i]) }
+                i += 1
+            }
+        }
+        guard let first = out.first else { return "" }
+        // The first word starts with a capital; the others stay as he wrote them.
+        out[0] = first.prefix(1).uppercased() + first.dropFirst()
+        return out.joined(separator: " ")
+    }
+
+    // MARK: New project...
+
+    @objc private func picked() {
+        let tag = projects.selectedItem?.tag ?? 0
+        if tag == -1 || tag == -2 {
+            if !newMode { log.append("new project picked") }
+            newMode = true
+            _ = projects.selectItem(withTag: -2)
+            if !npEdited { npName.stringValue = NewWorkSheet.name(from: sentence.stringValue) }
+            error = nil
+            draw()
+            window?.makeFirstResponder(npName)
+            npName.currentEditor()?.selectedRange = NSRange(location: (npName.stringValue as NSString).length, length: 0)
+        } else if newMode {
+            newMode = false
+            npRefused = nil
+            draw()
+        }
+    }
+
+    /// The folder line follows the name; a refusal goes once the name or the folder changed.
+    private func npFolder() -> String {
+        let name = npName.stringValue.trimmingCharacters(in: .whitespaces)
+        return ProjectStrip.folder(npParent.map { NewWorkSheet.tilde($0) } ?? npRoot, name)
+    }
+    private func npFollow() {
+        if let l = npDirLabel { l.stringValue = npFolder(); l.toolTip = l.stringValue; l.setAccessibilityLabel(l.stringValue) }
+        if npRefused != nil {
+            // The refusal goes; the caret stays where he is typing.
+            let sel = npName.currentEditor()?.selectedRange
+            npRefused = nil
+            draw()
+            window?.makeFirstResponder(npName)
+            if let sel, let ed = npName.currentEditor(), sel.location + sel.length <= (ed.string as NSString).length { ed.selectedRange = sel }
+        }
+    }
+    static func tilde(_ p: String) -> String {
+        let h = NSHomeDirectory()
+        return p == h ? "~" : p.hasPrefix(h + "/") ? "~" + p.dropFirst(h.count) : p
+    }
+    private func changeFolder() {
+        chooseFolder { [weak self] path in
+            guard let self, let path else { return }
+            self.npParent = path
+            self.log.append("folder \(path)")
+            self.npFollow()
+        }
+    }
+
+    /// Talk's strip, under the menu: the name, the folder with Change, why it was refused.
+    private func npStrip(width: CGFloat) -> NSView {
+        npName.isEditable = phase == "write"
+        let change = DK.button(t("newWork.npChange"), .link, big: false) { [weak self] in self?.changeFolder() }
+        change.isEnabled = phase == "write"
+        buttons["npChange"] = change
+        let (row, l) = ProjectStrip.folderRow(npFolder(), extra: t("talk.npNewFolder"), change: change)
+        npDirLabel = l
+        var parts: [NSView?] = [npName.boxedField(), row]
+        // One line under the folder, as the picture A3 has it: the folder line's size, the strip's whole width.
+        if let r = npRefused { parts.append(ProjectStrip.refusal(r, maxWidth: width - 43, size: 12).row) }
+        return ProjectStrip.box(parts, width: width)
+    }
 
     private func draw() {
         buttons = [:]
+        let inLabel = fixedLabel(t("newWork.project"), Fonts.pt(13.5), "tx2")
         var rows: [NSView] = [vstack([label(t("newWork.head"), Fonts.pt(24, .bold)),
                                       wellBox(sentence)], spacing: 10),
-                              hstack([fixedLabel(t("newWork.project"), Fonts.pt(13.5), "tx2"), projects, spring()], spacing: 10)]
+                              hstack([inLabel, projects, spring()], spacing: 10)]
         sentence.isEditable = phase == "write"
         projects.isEnabled = phase == "write"
+        npDirLabel = nil
+        if newMode {
+            // Under the menu, from the menu's left edge (the picture A2).
+            let indent = ceil(inLabel.intrinsicContentSize.width) + 10
+            let inner = max(320, min(820, bounds.width - 80) - 72)
+            rows.append(hstack([npStrip(width: min(530, inner - indent)), spring()], spacing: 0, insets: NSEdgeInsets(top: 0, left: indent, bottom: 0, right: 0)))
+        }
         switch phase {
         case "write":
             rows.append(hstack([DK.dot("work"), yields(label(t("newWork.how"), Fonts.pt(13.5), "tx2"))], spacing: 10))
         case "drafting":
-            rows.append(hstack([DK.dot("work"), yields(label(t("newWork.drafting"), Fonts.pt(13.5), "tx2"))], spacing: 10))
+            rows.append(hstack([DK.dot("work"), yields(label(t(newMode ? "newWork.making" : "newWork.drafting"), Fonts.pt(13.5), "tx2"))], spacing: 10))
         default:
             if let d = draft { rows += draftRows(d) }
         }
@@ -158,6 +326,7 @@ final class NewWorkSheet: Box {
 
     private func draftIt() {
         let goal = sentence.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if newMode { makeAndDraft(goal); return }
         guard let pid = project else { error = t("newWork.noProject"); draw(); return }
         guard !goal.isEmpty else { error = t("newWork.noSentence"); draw(); return }
         // A draft the person is making in the plan page is never thrown away from here.
@@ -171,6 +340,49 @@ final class NewWorkSheet: Box {
             if code != 200 { self.phase = "write"; self.error = j["error"] as? String ?? "\(code)"; self.draw(); return }
             self.mine = true
             self.poll()
+        }
+    }
+
+    /// Draft the plan with New project... picked: the name (and Change's folder) with the sentence; the hub makes the
+    /// project, then drafts in it. Refused: said in the strip, nothing made. Made but not drafted: it stays, picked.
+    private func makeAndDraft(_ goal: String) {
+        let name = npName.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !goal.isEmpty else { error = t("newWork.noSentence"); draw(); return }
+        guard !name.isEmpty else { npRefused = t("talk.npNameFirst"); draw(); window?.makeFirstResponder(npName); return }
+        error = nil
+        npRefused = nil
+        phase = "drafting"
+        draw()
+        var np: [String: Any] = ["name": name]
+        if let p = npParent { np["parentFolder"] = p }
+        log.append("make \(name) in \(npFolder()): \(goal)")
+        hub.post("/api/plan/draft", ["goal": goal, "newProject": np]) { [weak self] code, j in
+            guard let self else { return }
+            if let m = j["made"] as? [String: Any], let id = m["id"] as? String {
+                // Made: from now on a project there is, picked in the menu (before its line and New project...).
+                self.made = m
+                let pname = m["name"] as? String ?? name, folder = m["folder"] as? String ?? ""
+                self.projects.insertItem(withTitle: pname, at: self.projectIds.count)
+                if self.projectIds.isEmpty { self.projects.menu?.insertItem(.separator(), at: 1) }
+                self.projectIds.append(id)
+                self.projects.selectItem(at: self.projectIds.count - 1)
+                self.newMode = false
+                self.log.append("made \(id) in \(folder)")
+                self.toast?(t("newWork.npMadeToast", ["project": pname, "folder": folder]))
+                if code == 200 { self.mine = true; self.poll(); self.draw(); return }
+                self.phase = "write"
+                self.error = t("newWork.npMadeNotDrafted", ["project": pname, "folder": folder, "error": j["error"] as? String ?? "\(code)"])
+                self.log.append("made, not drafted \(code)")
+                self.draw()
+                return
+            }
+            self.phase = "write"
+            let code_ = j["code"] as? String
+            if code_ == "exists" { self.npRefused = t("newWork.npTaken", ["slug": j["slug"] as? String ?? DeskTalkPage.slug(name)]) }
+            else if code_ == "project" { self.npRefused = t("newWork.npIsProject", ["project": (j["project"] as? [String: Any])?["name"] as? String ?? name]) }
+            else { self.npRefused = j["error"] as? String ?? "\(code)" }
+            self.log.append("make refused \(code): \(self.npRefused ?? "")")
+            self.draw()
         }
     }
 
