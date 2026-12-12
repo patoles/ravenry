@@ -49,6 +49,8 @@ const NOT_DRAWN = {
   'DeskView.sayQueue': 'messages waiting to be sent; the chat draws them itself',
   'DeskView.saying': 'messages being sent; the chat draws them itself',
   staleParts: 'the self-test\'s record of stale parts, never drawn',
+  sigKeys: 'the Desk signature\'s keys at the last build, for the perf trace\'s list of what changed, never drawn',
+  buildWhy: 'the keys that changed at the last build, written to the perf trace only, never drawn',
   drafts: 'the words typed in a box: the box owns them (typing never draws its part again); the Desk\'s own changes to them are keyed as draftGen',
   outcomeDrafts: 'the words typed in a box: the box owns them; the Desk\'s own changes are keyed as draftGen',
   addDrafts: 'the words typed in a box: the box owns them; the Desk\'s own changes are keyed as draftGen',
