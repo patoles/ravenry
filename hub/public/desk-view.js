@@ -139,7 +139,7 @@ export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(),
   const later = live.filter((c) => c.seen && (opened.has(c.key) || !held.has(c.key)));
   const fresh = live.filter((c) => !later.includes(c));
   // The oldest first; one with no time last, as the Mac's.
-  later.sort((a, b) => { const x = ms(a.at), y = ms(b.at); return x && y ? x - y : x ? -1 : y ? 1 : 0; });
+  later.sort((a, b) => { const x = ms(a.at), y = ms(b.at); return x && y ? y - x : x ? -1 : y ? 1 : 0; });
   for (const c of later) c.folded = !opened.has(c.key);
   done.sort((a, b) => (b.at || 0) - (a.at || 0));
   // The sessions a restart stopped (the restart picture C, hub/server/restart.mjs callView): their call first of all
@@ -422,8 +422,8 @@ export function deskHtml(m, o) {
   if (m.restart) left.push(restartLineHtml(m.restart, o));
   for (const s of m.sent) left.push(sentLine(s, o));
   for (const x of m.fresh || m.calls) left.push(callCard(x, o));
-  // Seen, still waiting (the seen-cards picture B): a rule with their count, then each folded to two lines, the oldest
-  // first; one opened again is its card, full, in its place, a fold button in its band.
+  // Seen, still waiting (the seen-cards picture B): a rule with their count, then each folded to two lines, the newest
+  // first as in the calls above; one opened again is its card, full, in its place, a fold button in its band.
   if ((m.later || []).length) {
     left.push(`<div class="dk-seen" id="dk-seen"><span>${esc(t('desk.seenWaiting'))} · ${m.later.length}</span><i></i></div>`);
     for (const x of m.later) left.push(x.folded ? foldedCard(x, o) : callCard(x, { ...o, foldable: true }));

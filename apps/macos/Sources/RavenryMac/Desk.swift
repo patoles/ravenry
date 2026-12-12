@@ -2412,7 +2412,7 @@ final class DeskView: Box {
             }
             later.sort { a, b in
                 switch (a.at, b.at) {
-                case let (x?, y?): return x != y ? x < y : a.i < b.i
+                case let (x?, y?): return x != y ? x > y : a.i < b.i
                 case (.some, nil): return true
                 case (nil, .some): return false
                 default: return a.i < b.i

@@ -4,7 +4,7 @@
 // (headless, as a phone) looked at those three and left them, and two more calls came. Here:
 //
 // - seen on the phone folds them on the Mac: the two new calls full on top, then "Seen, still waiting · 3" and the
-//   three folded, the oldest first (the permission, the pick, the ask): two lines each, its band's words over its
+//   three folded, the newest first (the ask, the pick, the permission): two lines each, its band's words over its
 //   question; the pick's strip with B on blue;
 // - the counts still count them: the header's "5 calls wait for you", All projects and Your calls 5;
 // - the new ones, looked at here for 2 s, are told to the hub as seen (device mac) and stay full while looked at;
@@ -36,12 +36,12 @@ extension SelfTestBoard {
         size(1440, 1640)
         settle(0.8)
 
-        // Seen on the phone: folded here, under the rule, the oldest first; the new ones full on top.
+        // Seen on the phone: folded here, under the rule, the newest first; the new ones full on top.
         let folded = { (id: String) in d.rows["folded:call:\(id)"] != nil && d.rows["call:\(id)"] == nil }
         check("seen_phone_seen_fold_on_mac", wait(10) { [perm, pick, ask].allSatisfy(folded) }, d.rows.keys.filter { $0.contains("call:") }.sorted().joined(separator: " "))
         check("seen_rule_words", d.seenRuleLabel == "\(t("desk.seenWaiting")) · 3", d.seenRuleLabel ?? "no rule")
         let order = d.callOrder.map(\.key)
-        check("seen_new_on_top_folded_oldest_first", order.count == 5 && Set(order.prefix(2)) == Set(fresh.map { "call:\($0)" }) && Array(order.suffix(3)) == ["call:\(perm)", "call:\(pick)", "call:\(ask)"], order.joined(separator: " "))
+        check("seen_new_on_top_folded_newest_first", order.count == 5 && Set(order.prefix(2)) == Set(fresh.map { "call:\($0)" }) && Array(order.suffix(3)) == ["call:\(ask)", "call:\(pick)", "call:\(perm)"], order.joined(separator: " "))
         check("seen_new_full", fresh.allSatisfy { d.rows["call:\($0)"] != nil })
         // Two lines: its band's words over its question; the pick's strip, B on blue.
         if let r = d.rows["folded:call:\(perm)"] {
@@ -95,7 +95,7 @@ extension SelfTestBoard {
         // A call of no session (the pick, from a quiet project's pane): it only opens, no chat beside it.
         check("seen_pressed_opens_in_place", wait(5) { d.rows["call:\(pick)"] != nil && d.rows["fold:call:\(pick)"] != nil } && d.selectedSession == nil, "session \(d.selectedSession ?? "none")")
         let o2 = d.callOrder.map(\.key)
-        if let i = o2.firstIndex(of: "call:\(pick)") { check("seen_opened_between_neighbours", i > 0 && i < o2.count - 1 && o2[i - 1] == "call:\(perm)" && o2[i + 1] == "call:\(ask)", o2.joined(separator: " ")) }
+        if let i = o2.firstIndex(of: "call:\(pick)") { check("seen_opened_between_neighbours", i > 0 && i < o2.count - 1 && o2[i - 1] == "call:\(ask)" && o2[i + 1] == "call:\(perm)", o2.joined(separator: " ")) }
         if let r = d.rows["call:\(pick)"], let doc = d.main.documentView {
             let f = r.convert(r.bounds, to: doc)
             d.main.contentView.scroll(to: NSPoint(x: 0, y: max(0, f.minY - 120)))

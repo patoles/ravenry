@@ -15,7 +15,7 @@
 //     the first scrolled out of sight folds at once, the screen staying on
 //     the card read;
 //   - another page, then the Desk again: all three folded under "Seen,
-//     still waiting · 3", the oldest first, two lines each (kind in its
+//     still waiting · 3", the newest first, two lines each (kind in its
 //     colour, project, waiting, the whole question in bold, cut only at its
 //     end), the pick with its strip of pictures, B blue;
 //   - two new calls: full, above the rule;
@@ -144,8 +144,8 @@ try {
   await p.tap('[data-pnav="desk"]');
   const d1 = await until(async () => { const d = await desk(); return d && d.order.length === 3 && d.order.every((x) => x.folded) ? d : null; }, 8000);
   check('another_page_then_desk_all_three_folded', !!d1 && !!d1.rule && d1.rule.at === 0 && d1.rule.text === `${T_('desk.seenWaiting')} · 3`, JSON.stringify(d1));
-  // The oldest first: the permission (asked first), then the pick, then the ask.
-  check('folded_oldest_first', !!d1 && d1.order.map((x) => x.key).join(' ') === [K.perm, K.pick, K.ask].join(' '), JSON.stringify(d1 && d1.order.map((x) => x.key)));
+  // The newest first, as the calls above: the ask, then the pick, then the permission (asked first).
+  check('folded_newest_first', !!d1 && d1.order.map((x) => x.key).join(' ') === [K.ask, K.pick, K.perm].join(' '), JSON.stringify(d1 && d1.order.map((x) => x.key)));
 
   // ------------------------------------------------------------ the folded rows
   const rows = await p.evaluate(() => [...document.querySelectorAll('#dk .dk-fold')].map((a) => {
