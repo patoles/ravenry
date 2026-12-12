@@ -576,7 +576,10 @@ if (SCREEN === 'programs') Object.assign(screenHub, { runtime: run, extra: [...(
 // 46 projects, 21 sessions, ledger-sync's 140 MB transcript, 7 calls), each press timed; then --screen perf2, the app
 // again on the same data folder.
 const PERF = SCREEN === 'perf';
-const HOME = SCREEN === 'home' || SCREEN === 'nowline' || PERF;
+// --screen pplayout (SelfTestProjectLayout.swift): the home screen's board, map-sketch with six plan files (the
+// project layout picture A's quiet case) and recipe-box's page as a busy one.
+const PPLAYOUT = SCREEN === 'pplayout';
+const HOME = SCREEN === 'home' || SCREEN === 'nowline' || PPLAYOUT || PERF;
 // --screen paste (SelfTestPaste.swift): the same board, pictures pasted, dropped and chosen in reel-maker's chat box and
 // pasted into a terminal pane; reel-maker answers what it gets, as on --screen desk.
 const PASTE = SCREEN === 'paste';
@@ -605,7 +608,7 @@ const DESK_PW = DESK ? deskPickWords({ tmp, rd: path.join(APP, 'Contents', 'MacO
 const DESK_REC = DESK ? deskRecommended({ tmp, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), sock, env }) : null;
 // The plan usage meter (SelfTestDeskUsage.swift): a stand-in for Claude Code's get_usage and a Codex rollout's limits.
 const DESK_USE = DESK ? deskUsage(tmp) : null;
-if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: PERF ? [...DESK_SESSIONS, ...PERF_SESSIONS] : DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], settings: { ...(screenHub.settings || {}), launchCommand: DESK_W.sh }, env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ...DESK_CK.env, ...DESK_TALK.env, ...DESK_USE.env }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); DESK_USE.prepare(a); if (HOME) homePages(a.MC, a.ROOT); if (PERF) perfPrepare(a); } }); }
+if (DESK) { const prev = screenHub.prepare; Object.assign(screenHub, { plan: false, runtime: run, panes: ['garden-planner'], more: PERF ? [...DESK_SESSIONS, ...PERF_SESSIONS] : DESK_SESSIONS, extra: [...(screenHub.extra || []), ...DESK_QUIET], settings: { ...(screenHub.settings || {}), launchCommand: DESK_W.sh }, env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), ...DESK_CK.env, ...DESK_TALK.env, ...DESK_USE.env }, prepare: (a) => { if (prev) prev(a); deskPrepare(a); DESK_USE.prepare(a); if (HOME) homePages(a.MC, a.ROOT); if (PPLAYOUT) ppLayoutPlans(a.ROOT); if (PERF) perfPrepare(a); } }); }
 // --screen home: a page of the person's own beside the shipped ones, for Pages to list.
 function homePages(MC, ROOT) {
   // paper-boat's plan files, for its project page's Objectives (done of total).
@@ -615,6 +618,21 @@ function homePages(MC, ROOT) {
   fs.writeFileSync(path.join(MC, 'pages', 'reading.page.yaml'), 'version: 1\nid: reading\ntitle: Reading list\nnav: { icon: doc, count: true }\nsource:\n  folder: reading/\n  fields:\n    author: { type: string }\nsections:\n  - view: list\n    item: { title: title, subtitle: author }\n');
   fs.writeFileSync(path.join(MC, 'pages', 'reading', 'dune.md'), '---\ntitle: Dune\nauthor: Frank Herbert\n---\n');
   fs.writeFileSync(path.join(MC, 'pages', 'reading', 'solaris.md'), '---\ntitle: Solaris\nauthor: Stanislaw Lem\n---\n');
+}
+// --screen pplayout: map-sketch's six plan files, as a project with many (his screenshot's): done of total and how
+// long since each changed, oldest last.
+function ppLayoutPlans(ROOT) {
+  const plans = [['docs/marketing-plan.md', 'Trail maps: go-to-market plan', 0, 6, 27], ['PLAN-PRINT.md', 'The printed map and the shop', 4, 6, 45],
+    ['PLAN-MAP-IOS.md', 'Trail maps native iOS plan', 119, 141, 64], ['PLAN-IOS-SUBMISSION.md', 'Passing App Review', 0, 6, 109],
+    ['PLAN-AUTH.md', 'Accounts and shared trails, with an agent check harness', 0, 34, 141], ['PLAN.md', 'Hand-drawn trail maps from a GPS track', 1, 17, 178]];
+  for (const [file, title, done, total, days] of plans) {
+    const f = path.join(ROOT, 'map-sketch', file);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    const boxes = Array.from({ length: total }, (_, i) => `- [${i < done ? 'x' : ' '}] Step ${i + 1}`);
+    fs.writeFileSync(f, `# ${title}\n\n${boxes.join('\n')}\n`);
+    const at = new Date(Date.now() - days * 86400000);
+    fs.utimesSync(f, at, at);
+  }
 }
 if (DAEMONS) Object.assign(screenHub, { runtime: run, panes: ['recipe-box'], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: NEW }, settings: { launchCommand: NEW_CLAUDE } });
 // --screen write (write-fixture.mjs): the board in Ravenry mode on this test's daemon, the app behind a proxy that logs the hub's answers.

@@ -84,6 +84,7 @@ extension SelfTestBoard {
         case "desk": screenDesk()
         case "home": screenHome()
         case "nowline": screenNowLine()
+        case "pplayout": screenProjectLayout()
         case "workers": screenWorkers()
         case "workers-codex": screenWorkersCodex()
         case "workers-opencode": screenWorkersMore("opencode")

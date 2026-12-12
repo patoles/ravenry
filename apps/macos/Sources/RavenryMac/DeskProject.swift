@@ -153,30 +153,45 @@ extension DeskView {
             right.append(DK.card([head, DK.text(t("pp.noBrief"), 13.5, "tx2")], spacing: 10, fill: "card", radius: 14, pad: 18))
         }
         if let objs = d?["objectives"] as? [[String: Any]], !objs.isEmpty { right.append(objectivesCard(objs)) }
-        let lc = vstack(left + [DK.filler()], spacing: 12)
-        if right.isEmpty || narrow { out.append(lc); out += right } else {
-            // The picture's two columns: the work at the left, the brief and the objectives at the right, each as tall as it is.
+        let twoColumns = !(right.isEmpty || narrow)
+
+        // Sessions as Trace, then Done (the work accepted, newest first). In two columns (the project layout picture A,
+        // docs/design/project-layout/A-quiet-mac.png and A-busy-mac.png; 2026-12-12: "I couldnt find the sessions"):
+        // in the main column right under the status line or the work, beside the brief and the objectives, keeping
+        // the main column's width past them. In one column, under everything, as before.
+        var below: [NSView] = []
+        let sessions = d?["sessions"] as? [[String: Any]] ?? []
+        if !sessions.isEmpty {
+            below.append(DK.head(t("pp.sessions"), "tx3", sessions.count))
+            below.append(sessionsCard(sessions, narrow: narrow, stacked: twoColumns))
+        }
+        if let done = d?["done"] as? [String: Any], let rows = done["rows"] as? [[String: Any]], !rows.isEmpty {
+            let h = hstack([label(t("pp.doneHead"), Fonts.pt(17, .bold)), fixedLabel("· \(rows.count)", Fonts.pt(17, .bold), "ok"), DK.small(t("pp.doneSub"), "tx3", 13), spring()], spacing: 8)
+            h.alignment = .firstBaseline
+            below.append(h)
+            below.append(doneCard(rows))
+        }
+
+        if !twoColumns {
+            out.append(vstack(left + [DK.filler()], spacing: 12))
+            out += right
+            out += below
+        } else {
+            // The picture's two columns: the work and its sessions at the left, the brief and the objectives at the
+            // right, each as tall as it is. A section head after other words gets a section's room above it.
+            let all = left + below
+            let lc = vstack(all + [DK.filler()], spacing: 12)
+            // below holds head, card, head, card: each head after other words.
+            for i in stride(from: 0, to: below.count, by: 2) where left.count + i > 0 { lc.setCustomSpacing(26, after: all[left.count + i - 1]) }
+            lc.identifier = NSUserInterfaceItemIdentifier("pp:mainColumn")
             let rc = vstack(right + [DK.filler()], spacing: 14)
+            rc.identifier = NSUserInterfaceItemIdentifier("pp:sideColumn")
             let row = hstack([lc, rc], spacing: 22)
             row.alignment = .top
             row.distribution = .fill
             lc.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.62, constant: -22 * 0.62).isActive = true
             rc.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.38, constant: -22 * 0.38).isActive = true
             out.append(row)
-        }
-
-        // Sessions as Trace, the width of the page.
-        let sessions = d?["sessions"] as? [[String: Any]] ?? []
-        if !sessions.isEmpty {
-            out.append(DK.head(t("pp.sessions"), "tx3", sessions.count))
-            out.append(sessionsCard(sessions, narrow: narrow))
-        }
-        // Done: the work accepted, newest first.
-        if let done = d?["done"] as? [String: Any], let rows = done["rows"] as? [[String: Any]], !rows.isEmpty {
-            let h = hstack([label(t("pp.doneHead"), Fonts.pt(17, .bold)), fixedLabel("· \(rows.count)", Fonts.pt(17, .bold), "ok"), DK.small(t("pp.doneSub"), "tx3", 13), spring()], spacing: 8)
-            h.alignment = .firstBaseline
-            out.append(h)
-            out.append(doneCard(rows))
         }
         return out
     }
@@ -395,29 +410,41 @@ extension DeskView {
         let head = hstack([label(t("pp.objectives"), Fonts.pt(15, .bold)), DK.small(t("pp.objectivesSub"), "tx3", 12.5), spring()], spacing: 8)
         head.alignment = .firstBaseline
         var rowsV: [NSView?] = [head]
-        // Each: its file and its title on their own lines at full width (the title wraps, never cut), then its bar and
-        // "1 of 4" with its age at the right; every bar the same width at the same x (the numbers' column one width).
+        // Each one compact row (the project layout picture A, as the navigation picture A-project-mac.png): its file over
+        // its title at the left (the title wraps, never cut), its bar in the middle, "1 of 4" over its age at the right;
+        // every bar the same width at the same x (the numbers' column one width).
         for o in objs {
             let done = (o["done"] as? NSNumber)?.intValue ?? 0, total = (o["total"] as? NSNumber)?.intValue ?? 0
             let sep = Box(fill: "sep"); sep.translatesAutoresizingMaskIntoConstraints = false; sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
             rowsV.append(sep)
             let n = NSMutableAttributedString(string: "\(done)", attributes: [.font: Fonts.pt(14, .bold), .foregroundColor: Design.color("tx")])
             n.append(NSAttributedString(string: " " + t("pp.ofTotal", ["n": "\(total)"]), attributes: [.font: Fonts.pt(13.5), .foregroundColor: Design.color("tx2")]))
+            let right = NSMutableParagraphStyle(); right.alignment = .right
+            n.addAttribute(.paragraphStyle, value: right, range: NSRange(location: 0, length: n.length))
             let nl = label("", Fonts.pt(14)); nl.attributedStringValue = n; nl.alignment = .right
-            nl.widthAnchor.constraint(equalToConstant: 84).isActive = true
-            let meter = DK.Meter(total > 0 ? CGFloat(done) * 100 / CGFloat(total) : 0, "ok")
-            meter.setContentHuggingPriority(.init(1), for: .horizontal)
-            let bar = hstack([meter, nl], spacing: 14)
-            bar.alignment = .centerY
-            // Its age under its count, at the right.
-            let age = (o["ago"] as? String).map { a -> NSView in hstack([spring(), DK.small(a == "now" ? t("desk.justNow") : a, "tx3", 11.5)], spacing: 0) }
-            rowsV.append(vstack([label(o["source"] as? String ?? "", Fonts.pt(14, .semibold)), (o["title"] as? String).flatMap { $0.isEmpty ? nil : DK.text($0, 12.5, "tx3") }, bar, age], spacing: 4))
+            let age = (o["ago"] as? String).map { a -> NSTextField in let l = DK.small(a == "now" ? t("desk.justNow") : a, "tx3", 11.5); l.alignment = .right; return l }
+            let nums = vstack([nl, age], spacing: 1)
+            nums.alignment = .trailing
+            nums.widthAnchor.constraint(equalToConstant: 76).isActive = true
+            let meter = DK.Meter(total > 0 ? CGFloat(done) * 100 / CGFloat(total) : 0, "ok", width: 96)
+            let source = label(o["source"] as? String ?? "", Fonts.pt(14, .semibold))
+            source.lineBreakMode = .byTruncatingTail
+            source.toolTip = o["source"] as? String
+            source.setContentCompressionResistancePriority(.init(100), for: .horizontal)
+            let words = vstack([source, (o["title"] as? String).flatMap { $0.isEmpty ? nil : DK.text($0, 12.5, "tx3") }], spacing: 2)
+            words.alignment = .leading
+            words.setContentHuggingPriority(.init(1), for: .horizontal)
+            let row = hstack([words, meter, nums], spacing: 14)
+            row.alignment = .centerY
+            row.distribution = .fill
+            rowsV.append(row)
         }
         return sideCard(rowsV)
     }
 
-    /// Sessions as Trace: the black box's rows, each session's newest line, Chat and Open in terminal.
-    private func sessionsCard(_ list: [[String: Any]], narrow: Bool = false) -> NSView {
+    /// Sessions as Trace: the black box's rows, each session's newest line, Chat and Open in terminal. Stacked (in the
+    /// main column beside the brief, the project layout picture A): each session's assistant and model under its name.
+    private func sessionsCard(_ list: [[String: Any]], narrow: Bool = false, stacked: Bool = false) -> NSView {
         let head = hstack([Icon("shell", "tx2", size: 15), label(t("pp.sessionsAsTrace"), Fonts.pt(14, .semibold)), DK.small(t("pp.sessionsSub", ["n": "\(list.count)"]), "tx3", 13), spring()], spacing: 10)
         var items: [NSView] = [pad(head, 12, 18)]
         for x in list {
@@ -428,10 +455,11 @@ extension DeskView {
             let color = awayHow.map { $0 == "asleep" ? "wait" : "bad" } ?? (st == "you" || (x["verb"] as? String) == "Asks" ? "you" : st == "working" ? "work" : "tx3")
             let name = label(x["name"] as? String ?? "", Fonts.pt(14, .semibold))
             name.lineBreakMode = .byTruncatingTail
-            name.widthAnchor.constraint(equalToConstant: narrow ? 120 : 150).isActive = true
+            name.widthAnchor.constraint(equalToConstant: narrow ? 120 : stacked ? 170 : 150).isActive = true
             let who = [x["assistant"] as? String, (x["idle"] as? String).map { t("pp.idleFor", ["time": $0]) } ?? x["model"] as? String].compactMap { $0 }.joined(separator: " · ")
             let whoL = DK.small(who, "tx3", 12.5)
             whoL.lineBreakMode = .byTruncatingTail
+            whoL.toolTip = who
             whoL.widthAnchor.constraint(equalToConstant: 170).isActive = true
             let awayM = (x["away"] as? [String: Any])?["machine"] as? String ?? ""
             let verb = awayHow.map { t($0 == "asleep" ? "desk.awayAsleepVerb" : "desk.awaySilentVerb", ["machine": awayM]) } ?? x["verb"] as? String ?? ""
@@ -446,7 +474,8 @@ extension DeskView {
             let term = textButton(t("pp.openInTerminal"), "shell", key: "pp:sterm:\(key)", small: true) { [weak self] in self?.log.append("pp terminal \(key)"); self?.host?.openSession(key) }
             // Waiting on its background work (DeskBgWork.swift): what each does, its list opening under the row.
             let bg = BgWork(x["bg"])
-            let r = hstack([DK.dot(color, 8), name, narrow ? nil : whoL, bg.map { ppBgLine($0, key: "pps:\(key)", color: "work") } ?? line, spring(), chat, term], spacing: 12)
+            let nameCol: NSView = stacked ? vstack([name, whoL], spacing: 1) : name
+            let r = hstack([DK.dot(color, 8), nameCol, narrow || stacked ? nil : whoL, bg.map { ppBgLine($0, key: "pps:\(key)", color: "work") } ?? line, spring(), chat, term], spacing: 12)
             r.alignment = .centerY
             let row = DeskPress(radius: 0)
             row.addSubview(r)
