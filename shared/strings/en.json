@@ -37,6 +37,7 @@
   "pick.none": "None of these",
   "side.newSession": "New session",
   "side.newProject": "New project",
+  "side.running": "Running {command}",
   "side.newProjectDots": "New project…",
   "side.newProjectTip": "A folder, its brief and a first session",
   "side.empty": "Your sessions show up here, the ones that need you on top.",

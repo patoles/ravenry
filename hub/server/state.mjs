@@ -4,6 +4,7 @@
 
 import { suggestedAnswers } from './answers.mjs';
 import { nowOf } from './nowline.mjs';
+import { runLine } from './approvedrun.mjs';
 
 const H = 3600 * 1000;
 
@@ -286,6 +287,12 @@ export function describe(project, primary, state, now) {
       out.headline = (t && t.recap) || lastPara;
       out.line = recapNext || sentences(lastPara)[0] || (t && t.title) || '';
     }
+  } else if (state === 'work' && st && st.run && st.state === 'working') {
+    // At work on the command it asked to run and the person approved (server/approvedrun.mjs): that command.
+    const line = runLine(st.run);
+    out.headline = line;
+    out.line = line;
+    out.now = { text: line, from: 'run', at: st.run.since || null, tool: null, since: st.run.since || null };
   } else if (state === 'work') {
     const tool = t && t.lastTool && t.lastTool.what && age(now, t.lastToolAt) < 15 * 60000 ? t.lastTool.what : null;
     // What it does now (server/nowline.mjs nowOf): its busy line when that

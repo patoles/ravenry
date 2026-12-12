@@ -2260,7 +2260,8 @@ final class DeskView: Box {
     // MARK: the projects column (the same on every Desk page)
 
     /// A project's status on the Desk, the board's sidebar's (state.desk): its words, colour, rank (0 Needs you,
-    /// 1 Working, 2 Waiting on others, 5 Idle, 6 Quiet: nothing runs, the board's Idle too) and, idle, since when.
+    /// 1 Working, 2 Waiting on others, 5 Idle, 6 Quiet: nothing ever ran, the board's Idle too) and, idle, since when
+    /// (the board's Idle time, for a project whose sessions ended too).
     /// A piece of work ready to accept says so on its Idle row. An older hub sends no desk: its calls, else ready,
     /// moving, quiet, as before.
     func status(_ st: HubState, _ pid: String, _ ws: [HubWork], _ calls: [[String: Any]]) -> ProjectStatus {
@@ -2278,9 +2279,11 @@ final class DeskView: Box {
             if x["back"] as? Bool == true, ["idle", "quiet"].contains(x["kind"] as? String ?? "quiet") { return (t("desk.sentBack").lowercased(), "you", 4, nil) }
             switch x["kind"] as? String ?? "quiet" {
             case "you":
-                // Its calls as Your calls shows them (the board's rows are sessions, not calls).
-                let k = shownCalls(st, pid)
-                return k > 0 ? (t(k == 1 ? "desk.oneCall" : "desk.nCalls", ["n": "\(k)"]), "you", 0, nil) : ("", "tx3", 6, nil)
+                // Its calls as Your calls shows them (the board's rows are sessions, not calls); none shown here (a card
+                // answered on this Mac a moment before the hub says so): still where the board puts it, its rows, never
+                // Quiet with no time (2026-12-12: a project Needs you on the board sat in Idle by name on the Mac).
+                let k = shownCalls(st, pid) > 0 ? shownCalls(st, pid) : max(n, 1)
+                return (t(k == 1 ? "desk.oneCall" : "desk.nCalls", ["n": "\(k)"]), "you", 0, nil)
             case "work":
                 // At work only on a machine that is away (docs/REMOTE.md, F4): asleep or no answer, in that state's colour.
                 if let a = x["away"] as? [String: Any], let how = a["how"] as? String {
@@ -2293,7 +2296,14 @@ final class DeskView: Box {
                 let a = When.ago(since)
                 let w = a.isEmpty ? t("desk.idleShort") : t("desk.idleFor", ["time": a == "now" ? t("desk.justNow") : a])
                 return (w, (x["days"] as? Bool ?? true) ? "tx3" : "tx2", 5, since)
-            default: return (ready ? t("desk.readyToAccept").lowercased() : "", ready ? "ok" : "tx3", 6, nil)
+            default:
+                // Nothing runs, yet the board says when something last did (a session that ended): Idle with that time,
+                // listed by it; only a project where nothing ran is Quiet, by name, after them.
+                if !ready, let since, When.date(since) != nil {
+                    let a = When.ago(since)
+                    return (a.isEmpty ? t("desk.idleShort") : t("desk.idleFor", ["time": a == "now" ? t("desk.justNow") : a]), "tx3", 5, since)
+                }
+                return (ready ? t("desk.readyToAccept").lowercased() : "", ready ? "ok" : "tx3", 6, nil)
             }
         }
         let mine = ws.filter { $0.project == pid }

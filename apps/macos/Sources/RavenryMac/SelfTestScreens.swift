@@ -65,6 +65,7 @@ extension SelfTestBoard {
         case "termnav2": screenTermNav2()
         case "idlefold": screenIdleFold()
         case "idlefold2": screenIdleFold2()
+        case "runflow": screenRunFlow()
         case "perf": screenPerf()
         case "perf2": screenPerf2()
         case "hoverscroll": screenHoverScroll()

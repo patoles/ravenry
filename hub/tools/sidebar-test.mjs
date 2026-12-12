@@ -51,13 +51,16 @@ const PROJECTS = [
   const projects = [proj('w', 'work', [sess('ravenry:pabcdefg', 'working'), sess('other', 'working')], { since: at(50) })];
   const cps = [
     { id: 'c2', kind: 'secret', state: 'open', title: 'Mail service API key\nFor sending', created_at: at(3), pane: 'pabcdefg', machine: null },
-    { id: 'c1', kind: 'approve', state: 'running', command: 'npm publish\n--tag x', created_at: at(4), projectId: 'w', surfaceId: 'ravenry:pabcdefg' },
+    { id: 'c1', kind: 'approve', state: 'open', command: 'npm publish\n--tag x', created_at: at(4), projectId: 'w', surfaceId: 'ravenry:pabcdefg' },
     { id: 'c3', kind: 'ask', state: 'answered', title: 'Old', created_at: at(9), projectId: 'w', surfaceId: 'other' },
     { id: 'c4', kind: 'drive', state: 'open', title: 'Let Claude type', drive: { pane: 'pzzzzzzz', action: 'close', name: 'dev server' }, created_at: at(1), projectId: 'w', surfaceId: 'other' },
   ];
   const marks = marksOf(projects, cps, { now: NOW });
   check('the oldest open checkpoint marks its session; closed ones do not', marks.get('w/ravenry:pabcdefg')?.kind === 'approve' && marks.get('w/ravenry:pabcdefg')?.text === 'npm publish' && marks.get('w/ravenry:pabcdefg')?.code === true);
   check('a drive names the pane it acts on', marks.get('w/other')?.text === 'Wants to close dev server');
+  // Approved and running in its own pane: answered, so no mark (2026-12-12: "Wants to run" stayed on an answered card).
+  const m4 = marksOf(projects, [{ ...cps[1], state: 'running', answer: { at: at(2), approved: true }, run: { pane: 'pzzzzzz1' } }], { now: NOW });
+  check('an approved card running its command marks nothing', m4.size === 0);
   const b = build(projects, { marks, now: NOW });
   check('marked sessions need you, their time is the first ask', b.sections[0].group === 'you' && b.sections[0].count === 2 && b.sections[0].projects[0].time.at === at(4) && b.sections[0].projects[0].time.style === 'clock');
   check('a marked row shows its mark, not its line', b.sections[0].projects[0].rows[0].mark.since === at(4) && b.sections[0].projects[0].rows[0].line === null && b.sections[0].projects[0].rows[0].group === 'you');

@@ -25,7 +25,8 @@
 //           model: string | null,          // "Opus 5.5", "gpt-5.4" (server/models.mjs)
 //           modelShort: string | null,     // "Opus", "Codex": for a narrow sidebar
 //           pct: number | null, pctWarn: boolean,
-//           line: string | null,           // its question, one line
+//           line: string | null,           // its question, one line; at work on an
+//                                          // approved command, "Running <command>"
 //           mark: { kind, text, code, label, since } | null,  // shown instead of line;
 //                                          // label: the word before it ("Wants to run:")
 //           group,                         // its dot's colour
@@ -53,6 +54,7 @@
 // also carries `group`, the section of its own state.
 
 import { assistantName, markLabel, markOf } from './cpwords.mjs';
+import { runLine } from './approvedrun.mjs';
 import { t } from './strings.mjs';
 
 // The section titles from the shared strings (shared/strings/en.json, group.*).
@@ -101,7 +103,10 @@ export function busyIn(projects, folder) {
   return null;
 }
 
-const OPEN = new Set(['open', 'running']);
+// Only a card still waiting for its answer marks a row. An approved command
+// running (state 'running') is answered: its session is at work on it
+// (server/approvedrun.mjs), never "Wants to run" (2026-12-12).
+const OPEN = new Set(['open']);
 
 /** Each session's group, on the session itself (state.projects[].sessions[].group). */
 export function withGroups(projects) {
@@ -119,7 +124,7 @@ export function paneNameIn(projects, pane) {
 /**
  * The marks on the rows, by session key: a worktree session done with
  * files to review (`reviewFiles(session)` gives their number, or null), then
- * every open checkpoint on the session whose pane asked (by its project and
+ * every open checkpoint (one waiting for its answer) on the session whose pane asked (by its project and
  * session, else by its pane and machine), oldest first; a checkpoint wins
  * over a review mark, and the first checkpoint over a later one.
  */
@@ -178,7 +183,8 @@ function row(p, s, threshold, mark) {
   const pct = s.ctx && Number.isFinite(s.ctx.pct) ? Math.round(s.ctx.pct) : null;
   const g = mark ? 'you' : sessionGroup(s);
   const w = s.words || {};
-  const line = g === 'you' && !mark ? (w.question || w.line || null) : null;
+  // Needs you: its question. At work on an approved command (s.run, server/approvedrun.mjs): that command.
+  const line = g === 'you' && !mark ? (w.question || w.line || null) : g === 'work' && s.run ? runLine(s.run) : null;
   return {
     key: sessionKey(p.id, s),
     surfaceId: s.surfaceId,

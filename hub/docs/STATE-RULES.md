@@ -294,9 +294,17 @@ shape. Every client draws it as it comes:
 - Each session carries `group`, the section of its own state: dialog,
   asked, blocked, draft and handback are Needs you, working is Working,
   else the group its words say, else Idle.
-- A session with an open checkpoint (open or running, matched by its
-  project and session, else by its pane and machine) needs you whatever
-  its state, and its row shows the checkpoint's mark instead of its line.
+- A session with an open checkpoint (one waiting for its answer, matched
+  by its project and session, else by its pane and machine) needs you
+  whatever its state, and its row shows the checkpoint's mark instead of
+  its line.
+- A session whose approved command still runs in the pane Ravenry opened
+  for it (a checkpoint in state `running`, `server/approvedrun.mjs`) is
+  working on it while at rest (handed back, stale, nothing known): Working,
+  since the approval, its row's line and Now line `Running <command>`, its
+  `run` on the session; a question, a dialog, a draft or a blocked program
+  still needs you. When the command ends the card closes and the session's
+  own state applies again. An answered card is never a mark.
   A worktree session done with files to review is marked "Done. N files to
   review"; a checkpoint wins over that mark.
 - Each session sits in the section of its own group, under its project's

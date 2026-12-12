@@ -115,6 +115,7 @@ import * as homes from './homes.mjs';
 import * as places from './places.mjs';
 import * as madefiles from './madefiles.mjs';
 import * as sidebar from './sidebar.mjs';
+import { runsOf, withRun } from './approvedrun.mjs';
 import * as chat from './chat.mjs';
 import * as chatwatch from './chatwatch.mjs';
 import * as trace from './trace.mjs';
@@ -252,6 +253,8 @@ let boardTabs = [];          // this tick's project sessions: { project, s, wait
 // Desk's chat, a live screen) reads the last whole set, never a half-built
 // one (2026-11-28: the Desk's chat answered 404 while a tick ran).
 let tabsNext = [];
+// The approved commands running now (server/approvedrun.mjs runsOf), by the tab of the session that asked: read once a tick.
+let approvedRuns = new Map();
 let sessRows = [];           // the Sessions page rows, with what a close needs
 let closing = false;
 const reopening = new Set();
@@ -1249,6 +1252,9 @@ function buildProject(project, wsById, hooks, settings, now) {
   const waitingOn = project.waitingOn || (brief && brief.waitingOn) || null;
   // A worker on cards (server/workers.mjs, docs/WORKERS.md): its stream says its state and its Now line, never its pane's screen.
   for (const s of sessions) workers.overlay(s);
+  // A command it asked to run, approved and still running in the pane Ravenry opened for it: it is at work on that
+  // (server/approvedrun.mjs), until the command ends; then its own state again.
+  for (const s of sessions) if (!s.program && approvedRuns.has(s.surfaceId)) s.st = withRun(s.st, approvedRuns.get(s.surfaceId));
   for (const s of sessions) tabsNext.push({ project, s, waitingOn });
   const ps = projectState(sessions, waitingOn);
   const primary = ps.primary;
@@ -1370,6 +1376,8 @@ function buildProject(project, wsById, hooks, settings, now) {
       topic: s.topic, live: s.live, sessionId: s.sessionId, method: s.method,
       workFolder: s.real && s.real.folder ? homes.sayFolder(s.real.folder, sessionMachine(s)) : null,
       state: s.st.state, since: s.st.since || null, reasons: s.st.reasons, source: s.st.source || 'screen', terminal: s.terminal !== false,
+      // The approved command it runs now (server/approvedrun.mjs): { id, command, pane, since }, else null.
+      run: s.st.run || null,
       term: s.term || null, termName: s.term ? term.nameOf(s.term) : null,
       // The machine it runs on (a remote ravenryd), null on this one.
       machine: sessionMachine(s),
@@ -1702,6 +1710,7 @@ async function tick() {
     // Project by project, giving the event loop back as it goes (slice.mjs): the
     // board answers HTTP while a big set of projects is read (2026-11-07,
     // a first tick held the main thread for tens of seconds).
+    try { approvedRuns = runsOf(checkpoints.list(), (pane) => term.tabIdFor('ravenry', pane)); } catch (e) { approvedRuns = new Map(); console.error('approved runs:', e.message); }
     const build = async () => {
       const out = [];
       for (const p of [...reg.projects.filter((x) => !x.hidden), ...loose, ...unowned]) {

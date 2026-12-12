@@ -699,6 +699,10 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
   for (const p of projects || []) for (const s of p.sessions || []) byKey.set(side.sessionKey(p.id, s), s);
   const listed = (sec, r) => { if (sec.group !== 'you' || (r.mark && r.mark.kind)) return true; const s = byKey.get(r.key); return !s || (s.program ? !s.handed : liveForDesk(s)); };
   let unlisted = 0;
+  // Each Idle project's time as the sidebar says it: the Desk's idleSince is that one (2026-12-12: a project with a
+  // time on the board was listed with none, by name, on the Mac).
+  const idleAt = new Map();
+  for (const sec of (sb.sections || []).filter((x) => x.group === 'idle')) for (const pr of sec.projects || []) if (pr.time && pr.time.at && !idleAt.has(pr.id)) idleAt.set(pr.id, pr.time.at);
   for (const sec of sb.sections || []) for (const pr of sec.projects || []) {
     const rows = pr.rows.filter((r) => listed(sec, r));
     unlisted += pr.rows.length - rows.length;
@@ -818,7 +822,7 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
     const e = projOf.get(p.id) || { group: 'idle', counts: { you: 0, work: 0, wait: 0, idle: 1 } };
     const kind = e.group === 'idle' && !live.length ? 'quiet' : e.group;
     const rest = live.filter((s) => s.state !== 'working').map((s) => s.since).filter(Boolean).sort();
-    const idleSince = kind === 'idle' ? rest[rest.length - 1] || null : null;
+    const idleSince = kind === 'idle' || kind === 'quiet' ? idleAt.get(p.id) || (kind === 'idle' ? rest[rest.length - 1] || null : null) : null;
     status.push({
       id: p.id, group: e.group, kind, n: e.group === 'idle' ? 0 : e.counts[e.group],
       // Its Working count leaves out its sessions on a machine that is away (docs/REMOTE.md, F4).
