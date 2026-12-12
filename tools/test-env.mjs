@@ -392,6 +392,61 @@ export function childKind(file, args = [], env = null) {
 
 const NAMES = { daemon: 'ravenryd', hub: 'the hub', app: 'the app' };
 
+// ------------------------------------------------------------ an old ravenryd
+// On 2026-12-12 desk-talk-check failed two checks with no code changed: its
+// stand-in lead's `ravenry talk note work --new-project` got "unknown flag",
+// the daemon/ravenryd it ran having been built on 2026-12-08 at 12:30,
+// before talk.go took the flag that evening. daemon/ravenryd (the default of
+// every test tool) is an ignored build, remade only by hand (make -C daemon);
+// the release checks ran with the packaged app's copy in its place, so
+// nothing showed it was old. So a ravenryd built in a checkout
+// (<checkout>/daemon/ravenryd, its sources beside it) is refused when one of
+// its sources (cmd, internal, patches, go.mod, go.sum; not a _test.go or
+// testdata) changed after it was built. A ravenryd anywhere else (an app's,
+// an older release's on purpose) is the caller's choice.
+const DAEMON_SOURCES = ['cmd', 'internal', 'patches', 'go.mod', 'go.sum'];
+const oldDaemons = new Map();
+
+/** The newest source of the daemon in `dir` (a checkout's daemon folder): { file, mtimeMs }, or null. */
+function newestDaemonSource(dir) {
+  let best = null;
+  const walk = (p) => {
+    let st;
+    try { st = fs.statSync(p); } catch { return; }
+    if (st.isDirectory()) {
+      if (path.basename(p) === 'testdata') return;
+      let names = [];
+      try { names = fs.readdirSync(p); } catch { return; }
+      for (const n of names) walk(path.join(p, n));
+      return;
+    }
+    if (p.endsWith('_test.go')) return;
+    if (!best || st.mtimeMs > best.mtimeMs) best = { file: p, mtimeMs: st.mtimeMs };
+  };
+  for (const s of DAEMON_SOURCES) walk(path.join(dir, s));
+  return best;
+}
+
+/** Why a ravenryd is too old to test with (a checkout's build, older than one of its sources), or null. */
+export function oldDaemon(file) {
+  let real;
+  try { real = fs.realpathSync(String(file)); } catch { return null; }
+  if (path.basename(real) !== 'ravenryd') return null;
+  const dir = path.dirname(real);
+  if (!fs.existsSync(path.join(dir, 'cmd', 'ravenryd'))) return null;
+  let built;
+  try { built = fs.statSync(real).mtimeMs; } catch { return null; }
+  const key = `${real}@${built}`;
+  if (oldDaemons.has(key)) return oldDaemons.get(key);
+  const src = newestDaemonSource(dir);
+  const when = (ms) => new Date(ms).toLocaleString('sv-SE').slice(0, 16);
+  const why = src && src.mtimeMs > built
+    ? `${real} was built ${when(built)}, before ${path.relative(dir, src.file)} changed (${when(src.mtimeMs)}); rebuild it (make -C ${dir}) or name a current ravenryd in RAVENRYD or RAVENRYD_BIN`
+    : null;
+  oldDaemons.set(key, why);
+  return why;
+}
+
 // ------------------------------------------------------------ real terminal apps
 
 export const REAL_TERMINAL_VAR = 'RAVENRY_TEST_REAL_TERMINAL';
@@ -646,6 +701,8 @@ function check(file, args, opts) {
   const mp = machineProblem(file, args, env);
   if (mp) throw new Error(`Refused to start ${path.basename(String(file))}${args && args.length ? ' ' + args.slice(0, 2).join(' ') : ''}: ${mp}.`);
   const kind = childKind(file, args, env);
+  const old = kind === 'daemon' ? oldDaemon(file) : null;
+  if (old) throw new Error(`Refused to start ${path.basename(String(file))}: ${old}.`);
   if (kind) assertTestEnv(env, `${NAMES[kind]} (${path.basename(String(file))}${args && args.length ? ' ' + args.slice(0, 2).join(' ') : ''})`, { app: kind === 'app' });
   checkTerminal(file, args, env, kind);
   const own = realAssistantChild(file, args || [], env);

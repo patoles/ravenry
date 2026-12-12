@@ -136,6 +136,23 @@ r = child(`const g = await import(${S('tools/test-guard.mjs')}); const { spawn }
 try { spawn(${J(path.join(ROOT, 'server', 'index.mjs'))}.replace(/.*/, process.execPath), [${J(path.join(ROOT, 'server', 'index.mjs'))}], { env: { ...process.env, HOME: (await import('node:os')).userInfo().homedir, RAVENRY_HOME: ${J(path.join(T, 'board2'))} } }).kill(); console.log('ran'); } catch (e) { console.log('refused'); }
 const w = g.withTestHome({ HOME: (await import('node:os')).userInfo().homedir }); console.log(w.HOME === g.TEST_HOME ? 'scratch' : w.HOME);`);
 check('guard: the hub with the real HOME is refused; withTestHome gives it the test\'s', r.out === 'refused\nscratch', r.out || r.err);
+// A checkout's own ravenryd older than one of its sources is refused (2026-12-12: an old daemon/ravenryd made
+// desk-talk-check's lead get "unknown flag --new-project"); a changed _test.go does not count; rebuilt, it starts.
+const CO = path.join(T, 'checkout', 'daemon');
+fs.mkdirSync(path.join(CO, 'cmd', 'ravenryd'), { recursive: true });
+fs.writeFileSync(path.join(CO, 'ravenryd'), '#!/bin/sh\necho started\n', { mode: 0o755 });
+fs.symlinkSync('ravenryd', path.join(CO, 'ravenry'));
+const at = (f, s) => fs.utimesSync(path.join(CO, f), new Date(s * 1000), new Date(s * 1000));
+fs.writeFileSync(path.join(CO, 'cmd', 'ravenryd', 'talk.go'), 'package main\n');
+fs.writeFileSync(path.join(CO, 'cmd', 'ravenryd', 'talk_test.go'), 'package main\n');
+const OLD = `const g = await import(${S('tools/test-guard.mjs')}); const { spawnSync } = await import('node:child_process'); const env = { PATH: '/usr/bin:/bin', HOME: ${J(path.join(T, 'home'))}, RAVENRY_RUNTIME_DIR: ${J(RT0)} };
+for (const b of ['ravenryd', 'ravenry']) { try { const r = spawnSync(${J(CO)} + '/' + b, ['serve'], { env, encoding: 'utf8' }); console.log('ran ' + r.stdout.trim()); } catch (e) { console.log(/was built .* before cmd\\/ravenryd\\/talk\\.go changed .*make -C /.test(e.message) ? 'refused old' : 'refused ' + e.message); } }`;
+at('ravenryd', 2000000000); at('cmd/ravenryd/talk.go', 2000000100); at('cmd/ravenryd/talk_test.go', 1990000000);
+r = child(OLD);
+check('guard: a checkout\'s ravenryd (or its ravenry link) older than its sources is refused, saying to rebuild it', r.out === 'refused old\nrefused old', r.out || r.err);
+at('ravenryd', 2000000200); at('cmd/ravenryd/talk_test.go', 2000000300);
+r = child(OLD);
+check('guard: rebuilt, it starts; a newer _test.go alone does not make it old', r.out === 'ran started\nran started', r.out || r.err);
 r = child(`const t = await import(${S('../tools/test-env.mjs')}); const env = { HOME: ${J(path.join(T, 'home'))}, RAVENRY_RUNTIME_DIR: ${J(RT0)}, RAVENRY_STATE_DIR: ${J(path.join(T, 'st'))} };
 console.log(t.childKind('/x/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron', ['/x/apps/desktop']), t.problems(env, { app: true }).length, t.problems({ ...env, RAVENRY_DESKTOP_DATA: ${J(path.join(T, 'app'))} }, { app: true }).length, t.childKind('/bin/sh', ['-c', "'/x/daemon/ravenryd' serve"]), t.childKind('/bin/sh', ['-c', 'cd /x/ravenry-app && ls']));`);
 // On macOS Electron keeps its data in the account's ~/Library whatever HOME
