@@ -1450,6 +1450,9 @@ final class DeskView: Box {
     private var partsUsed: Set<String> = []
     /// What every part reads besides its own: a change draws everything again.
     private var partsEpoch = ""
+    /// The part being built and whether it is built beside the one shown, to compare (RAVENRY_MAC_PARTS_CHECK): a part
+    /// that rebuilds the view shown in place does so only for its own key, never for the copy beside it.
+    private var makingPart: (key: String, beside: Bool)?
     /// The parts built and the ones used again at the last build (SelfTestPerf.swift).
     private(set) var partsLast = (built: 0, reused: 0)
 
@@ -1469,7 +1472,10 @@ final class DeskView: Box {
                 // The chat a panel holds goes into the one built beside it: put back where it was after.
                 let cv = chat?.view, host = cv?.superview as? NSStackView
                 let at = host.flatMap { h in cv.flatMap { h.arrangedSubviews.firstIndex(of: $0) } }
+                let wasMaking = makingPart
+                makingPart = (key, true)
                 let fresh = make()
+                makingPart = wasMaking
                 (rows, buttons, fields, sendButtons, tiles, folds, provenLabels, seenStripTags, detailReply, detailW, nowLabels, steerLines, steerButtons, stopButtons, DeskAttach.photoButtons) = keep
                 // Laid out at the width the one shown has (words that give way to the width are set at layout).
                 let hold = NSView(frame: NSRect(origin: .zero, size: p.view.frame.size))
@@ -1504,7 +1510,10 @@ final class DeskView: Box {
             return p.view
         }
         let b = (rows, buttons, fields, sendButtons, tiles, folds, provenLabels, seenStripTags.keys, detailReply, detailW)
+        let wasMaking = makingPart
+        makingPart = (key, false)
         let v = make()
+        makingPart = wasMaking
         func added<V: AnyObject>(_ now: [String: V], _ was: [String: V]) -> [String: V] { now.filter { was[$0.key] !== $0.value } }
         var r = PartRegs()
         r.rows = added(rows, b.0); r.buttons = added(buttons, b.1); r.fields = added(fields, b.2); r.sendButtons = added(sendButtons, b.3)
@@ -1630,6 +1639,10 @@ final class DeskView: Box {
         log.append("idle: the sidebar alone")
     }
 
+    /// What the Desk read at its last build, by its signature's keys, and those that changed (PerfTrace only).
+    private var sigKeys: [String: String] = [:]
+    private var buildWhy: [String] = []
+
     /// Builds asked while `run` runs wait for its end, then one build draws them all (a press that changes two things).
     private var holding = 0, heldAsk = false
     func holdBuilds(_ run: () -> Void) {
@@ -1646,7 +1659,7 @@ final class DeskView: Box {
         defer {
             updates.append(((CACurrentMediaTime() - t0) * 1000, updateBuilt))
             if updates.count > 400 { updates.removeFirst(updates.count - 400) }
-            if PerfTrace.on, updateBuilt { PerfTrace.line(String(format: "build %.1f: ", (CACurrentMediaTime() - t0) * 1000) + buildSteps.map { "\($0.0) \(String(format: "%.1f", $0.1))" }.joined(separator: ", ") + "; parts \(partsLast.built) built, \(partsLast.reused) kept; column at \(Int(main.contentView.bounds.origin.y)) of \(Int(main.documentView?.frame.height ?? 0))\(main.isHidden ? " (hidden)" : "")\(framed ? ", framed" : "")") }
+            if PerfTrace.on, updateBuilt { PerfTrace.line(String(format: "build %.1f (%@): ", (CACurrentMediaTime() - t0) * 1000, buildWhy.joined(separator: " ")) + buildSteps.map { "\($0.0) \(String(format: "%.1f", $0.1))" }.joined(separator: ", ") + "; parts \(partsLast.built) built, \(partsLast.reused) kept; column at \(Int(main.contentView.bounds.origin.y)) of \(Int(main.documentView?.frame.height ?? 0))\(main.isHidden ? " (hidden)" : "")\(framed ? ", framed" : "")") }
         }
         guard let st = pinned ?? st else { return }
         // A hub state while the person types in a box (never a press, which sets the signature to draw): held until
@@ -1708,6 +1721,12 @@ final class DeskView: Box {
                                       "pg": page ?? "", "fr": framed, "fw": framedWhat ?? "", "io": host?.idleOpen() ?? false, "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "nt": noticeSig, "pgs": st.pages.map { "\($0.key)|\($0.label)|\($0.number ?? -1)|\($0.countLabel ?? "")|\($0.project ?? "")" }, "oo": host?.openOn() ?? "", "vs": viewState().map { "\($0.0)=\($0.1.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" })" }]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
         guard sig != signature else { return }
+        // Which of what the Desk reads changed, for the trace (RAVENRY_MAC_PERF_LOG): why this build.
+        if PerfTrace.on {
+            let now = sigObj.mapValues { DeskView.sigOf($0) }
+            buildWhy = now.keys.filter { now[$0] != sigKeys[$0] }.sorted()
+            sigKeys = now
+        }
         // Idle folded or opened and nothing else changed: the sidebar's list alone is built again (the flow check of
         // 0.1.126: a press on Idle drawn in 170 to 260 ms, the whole Desk built for it).
         var noIdle = sigObj
@@ -4043,7 +4062,6 @@ final class DeskView: Box {
         let steering = steerBox(x)
         let sep = Box(fill: "sep"); sep.translatesAutoresizingMaskIntoConstraints = false; sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
         let sep2 = Box(fill: "sep"); sep2.translatesAutoresizingMaskIntoConstraints = false; sep2.heightAnchor.constraint(equalToConstant: 1).isActive = true
-        c.view.removeFromSuperview()
         // Its calls still waiting for the person, at the chat's foot under its last reply, as the Desk draws them and
         // answered there; once answered the chat has them as "You · on a card" (2026-11-30: "choice cards don't
         // appear inside chat, need to leave chat and find the card").
@@ -4051,9 +4069,25 @@ final class DeskView: Box {
         // (2026-12-07: a pick of three pictures and a long ask, cut at a fixed height, the words box over their answers).
         let waiting = chatCalls(st, x)
         let calls: DeskCallsScroll? = waiting.isEmpty ? nil : DeskCallsScroll(waiting, spacing: 10, key: x.key)
-        let b = DK.card([hstack(head, spacing: 6), DK.panelTitle(x.projectName, x.title, machine: x.machine, kind: x.machineKind, away: x.away), nowLine.isEmpty ? nil : hstack(nowLine, spacing: 7), working && x.away == nil ? bgList(x, place: "chat:") : nil, tabsRow(x, context: true), sep, c.view]
-                        + [calls] + [sep2,
-                         steering ?? vstack([say, hstack(under, spacing: 8)], spacing: 10)], spacing: 10, fill: "sheet", ring: "tx3", radius: 16, pad: 18)
+        let above: [NSView?] = [hstack(head, spacing: 6), DK.panelTitle(x.projectName, x.title, machine: x.machine, kind: x.machineKind, away: x.away), nowLine.isEmpty ? nil : hstack(nowLine, spacing: 7), working && x.away == nil ? bgList(x, place: "chat:") : nil, tabsRow(x, context: true), sep]
+        let below: [NSView?] = [calls, sep2, steering ?? vstack([say, hstack(under, spacing: 8)], spacing: 10)]
+        // The panel shown holds its chat already: its rows around the chat built again in place, the chat never taken out
+        // and laid out again (2026-12-12, "Ravenry is getting very slow": its Now line changing while it works built the
+        // panel again, its long chat moved into the new one, 190 ms each time).
+        if let m = makingPart, !m.beside, let card = parts[m.key]?.view as? Box, let s = c.view.superview as? NSStackView, s.superview === card {
+            for v in s.arrangedSubviews where v !== c.view { s.removeArrangedSubview(v); v.removeFromSuperview() }
+            let put = { (v: NSView, at: Int) in
+                s.insertArrangedSubview(v, at: at)
+                if !(v is RButton) { v.translatesAutoresizingMaskIntoConstraints = false; v.widthAnchor.constraint(equalTo: s.widthAnchor, constant: -(s.edgeInsets.left + s.edgeInsets.right)).isActive = true }
+            }
+            for (i, v) in above.compactMap({ $0 }).enumerated() { put(v, i) }
+            for v in below.compactMap({ $0 }) { put(v, s.arrangedSubviews.count) }
+            calls?.cap(in: card)
+            c.title = x.title
+            return card
+        }
+        c.view.removeFromSuperview()
+        let b = DK.card(above + [c.view] + below, spacing: 10, fill: "sheet", ring: "tx3", radius: 16, pad: 18)
         calls?.cap(in: b)
         b.layer?.masksToBounds = false
         b.layer?.shadowColor = NSColor.black.cgColor

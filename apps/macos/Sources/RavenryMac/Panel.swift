@@ -165,7 +165,8 @@ final class PanelView: Box {
         if let st = state, let k = front {
             if let f = st.find(k) {
                 var s = f.session.raw
-                for x in ["screen", "screenAt", "conversation", "live"] { s[x] = nil }
+                // Never drawn here: its screen, when that was read, its memory (each changes on every state of the hub).
+                for x in ["screen", "screenAt", "memKb", "conversation", "live"] { s[x] = nil }
                 var p = f.project.raw
                 p["sessions"] = nil
                 parts += [s, p, host?.hub.card(of: f.project, f.session) ?? [:], st.threshold, host?.pinned(k) ?? false,

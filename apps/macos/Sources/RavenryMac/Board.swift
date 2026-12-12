@@ -652,7 +652,13 @@ final class Board: NSObject {
     /// Whether the window has had a state from its hub yet.
     private var stateSeen = false
 
+    /// The hub's states handled in this process and the main thread's time on them in ms, the board drawn again
+    /// with each (SelfTestPushes.swift).
+    static var stateClock: (n: Int, ms: Double) = (0, 0)
+
     private func onState(_ st: HubState) {
+        let clock0 = CACurrentMediaTime()
+        defer { Board.stateClock.n += 1; Board.stateClock.ms += (CACurrentMediaTime() - clock0) * 1000 }
         // The window's first state, whatever the log says by then (the restart card's line made the first state look
         // like a later one, and so did Open on: Desk's "desk: shown", written before it: every Needs you toasted).
         let first = !stateSeen && lastOpen.isEmpty && lastYou.isEmpty

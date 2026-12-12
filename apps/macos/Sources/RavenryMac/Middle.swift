@@ -104,7 +104,7 @@ final class OutsideView: MiddleView {
         draw()
     }
 
-    func stop() { timer?.invalidate(); timer = nil; surface = ""; closeLive() }
+    func stop() { timer?.invalidate(); timer = nil; surface = ""; drawnSig = ""; closeLive() }
 
     /// It left the board while in front (Board: "That session has ended."): its last words stay,
     /// with Continue this conversation, which picks it up in a pane here (app.ts renderElsewhere, ended).
@@ -191,6 +191,7 @@ final class OutsideView: MiddleView {
 
     private func drawLive() {
         guard let (p, s, _) = last, let lt = live else { return }
+        drawnSig = ""
         buttons = [:]
         let title = label(s.topic ?? p.name, Fonts.pt(15, Fonts.w650))
         title.textColor = NSColor(srgbRed: 0xF2 / 255, green: 0xF2 / 255, blue: 0xF4 / 255, alpha: 1)
@@ -261,15 +262,41 @@ final class OutsideView: MiddleView {
         timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in read() }
     }
 
+    /// What the last draw showed, its screen aside: drawn again only when that changed, never for a hub state whose
+    /// changes it does not show (when its screen was read, the session's memory) (2026-12-12, "Ravenry is getting very
+    /// slow": every state drew its up to 400 lines again). Its screen alone changed: that one label's words.
+    private var drawnSig = ""
+    private weak var screenLabel: NSTextField?
+    private var screenGap: NSLayoutConstraint?
+
     private func draw() {
         guard let (p, s, why) = last else { return }
+        let out = s.outside
+        let open = !endedHere && ((out?["open"] as? Bool) ?? true)
+        let ended = endedHere || (out != nil && !open)
+        // Its screen is what it shows (no transcript read, not ended): its words apart from the rest.
+        let screenShown = !ended && (entries?.isEmpty ?? true) && !s.screen.isEmpty
+        var sr = s.raw, pr = p.raw
+        for x in ["screenAt", "memKb", "screen"] { sr[x] = nil }
+        pr["sessions"] = nil
+        let sig = DeskView.sigOf([sr, pr, why ?? "", endedHere, moving.sorted(), entries ?? [], screenShown, Int(bounds.width), Assistants.can(Assistants.prefixed(s.assistant ?? "claude"), "resume")] as [Any])
+        if sig == drawnSig {
+            guard screenShown, let l = screenLabel, l.window === window else { return }
+            let text = s.screen.joined(separator: "\n")
+            if l.stringValue == text { return }
+            let atBottom = content.contentView.bounds.maxY >= (content.documentView?.frame.height ?? 0) - 40
+            l.stringValue = text
+            if let g = screenGap { g.constant = max(0, content.bounds.height - (content.stack.fittingSize.height - g.constant)) }
+            content.stack.layoutSubtreeIfNeeded()
+            if atBottom, let d = content.documentView { content.contentView.scroll(to: NSPoint(x: 0, y: max(0, d.frame.height - content.contentView.bounds.height))) }
+            return
+        }
+        drawnSig = sig
+        screenLabel = nil
         buttons = [:]
         let m = s.machine ?? p.machine
         let whereName = m.map { "a terminal on \($0)" } ?? s.termName ?? "another terminal"
         let fromName = why != nil ? "the other ravenryd" : whereName
-        let out = s.outside
-        let open = !endedHere && ((out?["open"] as? Bool) ?? true)
-        let ended = endedHere || (out != nil && !open)
         let folder = p.folderShort.map { ", in \($0)" } ?? ""
         let sub = ended ? t("else.ran", ["where": whereName, "folder": folder]) : t("else.runs", ["where": whereName, "folder": folder])
         let title = label(s.topic ?? p.name, Fonts.pt(15, Fonts.w650))
@@ -350,7 +377,7 @@ final class OutsideView: MiddleView {
                 default: lines.append((" ", text, termTx))
                 }
             }
-        } else if !ended, !s.screen.isEmpty {
+        } else if screenShown {
             cap = t("else.live", ["term": s.termName ?? "its terminal"])
             lines = [(" ", s.screen.joined(separator: "\n"), termTx)]
         } else {
@@ -377,6 +404,7 @@ final class OutsideView: MiddleView {
             gl.widthAnchor.constraint(equalToConstant: 16).isActive = true
             let tl = label(text, Fonts.mono(12.5), "tx", lines: 0, select: true); tl.textColor = color
             tl.preferredMaxLayoutWidth = max(200, bounds.width - 44 - 22)
+            if screenShown { screenLabel = tl }
             let r = hstack([gl, tl], spacing: 6, insets: g == "❯" ? NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 8) : NSEdgeInsetsZero); r.alignment = .top
             if g == "❯" {
                 let b = boxed(r, fill: nil, radius: 6, insets: NSEdgeInsetsZero)
@@ -387,6 +415,7 @@ final class OutsideView: MiddleView {
         let atBottom = content.contentView.bounds.maxY >= (content.documentView?.frame.height ?? 0) - 40
         content.set(rows)
         gapH.constant = max(0, content.bounds.height - content.stack.fittingSize.height)
+        screenGap = gapH
         content.stack.layoutSubtreeIfNeeded()
         if atBottom, let d = content.documentView { content.contentView.scroll(to: NSPoint(x: 0, y: max(0, d.frame.height - content.contentView.bounds.height))) }
     }
