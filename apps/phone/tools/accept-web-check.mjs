@@ -218,7 +218,8 @@ try {
   const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   fs.writeFileSync(bf, md0.replace('- 13:40 Plan complete: all steps done', `- 13:40 Plan complete: all steps done\n- ${stamp} Step 4 checked again: still 8.4 min`));
   const fresh = await until(async () => { const r = await readB(); return r && r.fin ? r.fin : null; }, 15000);
-  check('finished_now_says_finished_just_now', fresh === T('notice.finishedAgo', { ago: T('notice.justNow') }), JSON.stringify({ fresh }));
+  // The Log's time is to the minute: "just now", or "1 min ago" when the minute turned since.
+  check('finished_now_says_finished_just_now', [T('notice.finishedAgo', { ago: T('notice.justNow') }), T('notice.finishedAgo', { ago: '1 min ago' })].includes(fresh), JSON.stringify({ fresh }));
   fs.writeFileSync(bf, md0);
   await until(async () => { const r = await readB(); return r && !r.fin ? true : null; }, 15000);
 
