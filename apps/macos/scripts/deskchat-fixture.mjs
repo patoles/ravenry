@@ -168,6 +168,17 @@ export function deskChatHistory({ file, sid, cwd }) {
   bash('Check the commits since yesterday', 'git log --oneline -5');
   said('Only the three low-string recordings that still fail. The readout and the longer block are in.');
   done();
+  // A plan started from the Desk, and its stop-and-ask answered on its card: the words Ravenry typed for him, as it
+  // typed them before 2026-12-13 (each with the plan's rules; hub/server/sentby.mjs reads them as his).
+  you(`Run the plan "${DESK_CHAT.planTitle}" in BRIEF.md, under ## Plan. ${OLD_RULES}`);
+  tool('Read', { file_path: path.join(cwd, 'BRIEF.md') });
+  bash('Play the three failing recordings', 'npm run detect -- low');
+  said('Step 1 needs you: the low strings read right with a longer block, but the detector then answers half a second late. Which matters more?');
+  done();
+  you(`You stopped to ask at step 1 of "${DESK_CHAT.planTitle}". My answer: "${DESK_CHAT.planAnswer}". It is written under the step in BRIEF.md. Carry on with the plan from that step. ${OLD_RULES}`);
+  bash('Keep the longer block for the two low strings only', 'node tools/check.js low --block 8192');
+  said('The two low strings keep the longer block; the others answer as fast as before. All twelve recordings pass now.');
+  done();
   clock = Math.min(clock + 20 * MIN, end);
   you('Record new strums for the tests, twelve of them.');
   bash('Record twelve strums', 'npm run record -- strums 12');
@@ -189,4 +200,8 @@ export function deskChatPrepare({ HOME, ROOT }, sid) {
   throw new Error(`no transcript for ${sid}`);
 }
 
-export const DESK_CHAT = { pickTitle: 'Which chord readout?', pickNote: 'Bigger chord name, and the notes in grey', shotWords: 'The meter jumps around on the low E, see' };
+export const DESK_CHAT = { pickTitle: 'Which chord readout?', pickNote: 'Bigger chord name, and the notes in grey', shotWords: 'The meter jumps around on the low E, see',
+  planTitle: 'Low strings', planAnswer: 'Right notes first, then speed' };
+
+// The plan's rules as Ravenry put them in every answer before 2026-12-13 (hub/server/planrun.mjs runRules).
+const OLD_RULES = 'Rules for running a plan: (1) Work the steps in order, starting at the first step not marked [x] or [-]. (2) Tick a step [x] only after adding under it a line "- Proof: <evidence> (HH:MM)" that holds real evidence: a command and its result, a number, or the path of a screenshot you looked at. (3) At a Branch, when the work answers its question, mark the arm taken [x] with its evidence and every other arm [-]. (4) At a Gate, or at any outcome the plan did not foresee, mark that step [?], add under it "- Question: <your question>" and "- Choices: <a> | <b>", add a Log line, then stop and end your turn with that question. (5) Never skip a gate, and never answer one yourself. (6) When a step is done, add a Log line "- HH:MM <what happened>" under Log: at the end of the plan. (7) After a hand-off, read the plan first and carry on from the first step not ticked. When every step is done, add a last Log line and tell me in one line.';

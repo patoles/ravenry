@@ -50,6 +50,7 @@ extension SelfTestBoard {
               && c.order.last == "live", c.order.suffix(3).joined(separator: " "))
         check("desk_chat_no_output", !findLabel(c.view) { $0.contains("[main ") } && !c.items.contains { ($0["text"] as? String ?? "").contains("[main ") })
         deskShot("desk-12-chat-latest.png")
+        deskSentHistory(d, c)
         deskChatFoot(d, chord, "desk")
         if let p = chatPanel(d) { wellSweep(p, "desk_chat") }
 

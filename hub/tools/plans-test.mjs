@@ -121,10 +121,13 @@ check('the short question keeps a file name whole and trims a long one', fmt.sho
 const msg = planrun.writeAnswer({ folder: dir, name: 'Scratch' }, bf, 'Hello file', { choice: 'Add it' });
 const ans = fmt.activePlan(brief.parseBrief(fs.readFileSync(bf, 'utf8')).plan);
 check('an answer passes the gate, is written under it and logged', ans.state === 'running' && ans.steps[2].state === 'done' && ans.steps[2].answer.text === 'Add it' && /you chose "Add it"/.test(ans.log[ans.log.length - 1].text));
-check('the answer goes to the session with the rules', /Plan gate at step 3 of "Hello file" answered: "Add it"/.test(msg) && /Never skip a gate/.test(msg) && !msg.includes("'"));
-planrun.writeState({ folder: dir }, bf, 'Hello file', 'paused');
+check('the answer goes to the session short, as the person says it, never the rules again', msg === 'At the gate at step 3 of "Hello file", my answer: "Add it". Carry on with the plan.' && !/Rules for running a plan/.test(msg), msg);
+check('a new session that takes the answer (a Revive) gets where the plan is and the rules after it', (() => { const t = planrun.withRules({ folder: dir }, bf, 'Hello file', msg); return t.startsWith(msg) && / The plan "Hello file" is in BRIEF\.md, under ## Plan\. Rules for running a plan:/.test(t) && /Never skip a gate/.test(t) && !t.includes("'") && planrun.withRules({ folder: dir }, bf, 'Hello file', t) === t; })());
+check('a start keeps the rules once, withRules adds none', (() => { const t = planrun.startPrompt({ folder: dir }, bf, 'Hello file'); return planrun.withRules({ folder: dir }, bf, 'Hello file', t) === t && t.split('Rules for running a plan:').length === 2; })());
+const pmsg = planrun.writeState({ folder: dir }, bf, 'Hello file', 'paused');
 check('pause: State: paused, logged', fmt.activePlan(brief.parseBrief(fs.readFileSync(bf, 'utf8')).plan).state === 'paused');
-planrun.writeState({ folder: dir }, bf, 'Hello file', 'running');
+const rsm = planrun.writeState({ folder: dir }, bf, 'Hello file', 'running');
+check('pause and resume words carry no rules', !/Rules for running a plan/.test(pmsg) && rsm === 'Resume the plan "Hello file" in BRIEF.md.', rsm);
 check('resume: running again', fmt.activePlan(brief.parseBrief(fs.readFileSync(bf, 'utf8')).plan).state === 'running');
 const n = planrun.writePickup(bf, 'Hello file');
 const ho = fmt.activePlan(brief.parseBrief(fs.readFileSync(bf, 'utf8')).plan);
@@ -253,7 +256,7 @@ check('gate tiles: the last proofs before the gate and the newest screenshot', (
   const rmsg = planrun.writeReopen({ folder: gdir }, gf, 'Two gates');
   const r1 = act();
   check('reopen: the gate is [?] again with its choices, the file\'s answer gone, logged', r1.state === 'gate' && !r1.gate.fileOnly && r1.gate.n === 2 && r1.gate.choices.join('|') === 'Ship it|Not yet' && !r1.steps[1].answer && /you reopened the gate/.test(r1.log[r1.log.length - 1].text));
-  check('reopen tells the session to stop at the gate', /marked passed in the brief, but not by me/.test(rmsg) && /stop any work past it/.test(rmsg) && /Never tick a gate yourself/.test(rmsg) && !rmsg.includes("'"));
+  check('reopen tells the session to stop at the gate, without the rules again', /marked passed in the brief, but not by me/.test(rmsg) && /stop any work past it/.test(rmsg) && /Never tick a gate yourself\.$/.test(rmsg) && !/Rules for running a plan/.test(rmsg) && !rmsg.includes("'"), rmsg);
   check('a gate ticked in the file: its last Proof line goes with it, for the person to judge (fileProof)', g1.gate.fileProof === null);
   // Ticked again with a proof, reopened with the person's words (the Desk's card): the words in the Log and in what
   // the session is told, whole, nothing else changed.

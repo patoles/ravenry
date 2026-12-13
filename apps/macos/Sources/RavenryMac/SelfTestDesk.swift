@@ -464,6 +464,8 @@ extension SelfTestBoard {
         settle(0.3)
         deskAnswers(d, hub, jump: jump, site: site, letter: letter, reel: reel)
         deskChatSend(d, hub, reel)
+        // Last: it gives reel-maker a plan at a gate (SelfTestSentBy.swift).
+        deskSentBy(d, hub, reel)
     }
 
     /// Everything on the Desk without the terminal: a chat question answered from its card, a dialog with its button,

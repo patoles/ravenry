@@ -1217,7 +1217,11 @@ export function chatHtml(items, o) {
       const there = o.machine && (it.files || []).length && !it.pending ? `<span class="ch-sent">${DI.check}${esc(t('desk.sentToMachine', { machine: o.machine }))}</span>` : '';
       // His command's output under it takes the chat's reading width (ch-me.run), never his bubble's.
       const run = runHtml(it, o);
-      out.push(`<div class="ch-me${run ? ' run' : ''}"><div class="ch-meta"><b>${esc(t('desk.chatYou'))}</b>${esc(clock(it.at))}</div><div class="bb${it.shell || it.slash ? ' sh' : ''}">${pics}${sentFiles(it.files, img, t)}${esc(it.text || '')}${there}</div>${run}${sendMark(it, o)}</div>`);
+      // A prompt Ravenry sent for him (server/sentby.mjs): his words or what he did as the bubble, a quiet "Sent by
+      // Ravenry" under it that opens the whole text in place; the hub's own line (auto) said as Ravenry's.
+      const by = it.sent ? sentByHtml(it, o) : '';
+      const who = it.sent && it.sent.auto ? t('desk.chatRavenry') : t('desk.chatYou');
+      out.push(`<div class="ch-me${run ? ' run' : ''}${it.sent ? ' by' : ''}"${it.sent ? ` aria-label="${esc(t('desk.chatSentA11y', { who, said: it.text || '' }))}"` : ''}><div class="ch-meta"><b${it.sent && it.sent.auto ? ' class="rv"' : ''}>${esc(who)}</b>${esc(clock(it.at))}</div><div class="bb${it.shell || it.slash ? ' sh' : ''}">${pics}${sentFiles(it.files, img, t)}${esc(it.text || '')}${there}</div>${by}${run}${sendMark(it, o)}</div>`);
     } else if (it.kind === 'card' && answeredCard(it, o)) {
       out.push(answeredCard(it, o));
     } else if (it.kind === 'card') {
@@ -1252,6 +1256,20 @@ export function chatHtml(items, o) {
   // the oldest first, what waits the last thing over the box.
   for (const html of o.calls || []) out.push(`<div class="ch-call">${html}</div>`);
   return out.join('');
+}
+
+// Which sent prompt is open (app.js `chat-sent`): its time and its text's length, the same across reads.
+export const sentKey = (it) => `${it.at || ''}|${((it.sent && it.sent.full) || '').length}`;
+
+// "Sent by Ravenry" under a prompt Ravenry sent for him, small and quiet; pressed, the whole text it sent opens under it
+// (`o.openSent`, by sentKey), pressed again it folds.
+function sentByHtml(it, o) {
+  const { t } = o;
+  const key = sentKey(it);
+  const open = !!(o.openSent && o.openSent.has(key));
+  const chev = svg(open ? '<path d="M6 12l4-4 4 4"/>' : '<path d="M6 8l4 4 4-4"/>', 11);
+  const tag = `<button class="ch-by" data-dk="chat-sent" data-dk-key="${esc(key)}" aria-expanded="${open}" title="${esc(t(open ? 'desk.chatSentHide' : 'desk.chatSentShow'))}">${esc(t('desk.chatSentBy'))}${chev}</button>`;
+  return open ? `${tag}<div class="ch-byfull">${esc(it.sent.full || '')}</div>` : tag;
 }
 
 // His message on its way (app.js chatPost): "Sending" under his bubble until the hub says it was typed; refused, why

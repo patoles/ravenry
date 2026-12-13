@@ -13,6 +13,7 @@ import os from 'node:os';
 import { hasTag, DEFERRED } from './handoff.mjs';
 import { isCardLine } from './cardanswer.mjs';
 import { isHubLine } from './nowline.mjs';
+import { shownWords } from './sentby.mjs';
 import { isCompactBoundary, isCompactSummary } from './compaction.mjs';
 import { unwrapPastes } from './pasted.mjs';
 
@@ -361,7 +362,7 @@ function feed(r, text) {
     const queuedWords = rec.type === 'queue-operation' && rec.operation === 'enqueue' && typeof rec.content === 'string' ? unwrapPastes(rec.content) : null;
     if (queuedWords != null && at && queuedWords.trim() && !/^\s*</.test(queuedWords) && !hasTag(queuedWords) && !isCardLine(queuedWords)) {
       r.lastQueuedAt = at;
-      if (!isHubLine(queuedWords)) r.lastAsk = { text: queuedWords.trim().slice(0, 4000), at };
+      if (!isHubLine(queuedWords)) r.lastAsk = { text: shownWords(queuedWords.trim()).slice(0, 4000), at };
     }
     if (rec.type === 'system' && rec.subtype === 'away_summary' && rec.content) { r.recap = String(rec.content); r.recapAt = at; }
     if (isCompactBoundary(rec)) r.compactPending = true;
@@ -443,7 +444,8 @@ function feed(r, text) {
         const t = textOf(rec.message.content).trim();
         if (t) { r.lastPrompt = t; turnAsk = t; }
         if (!isCardLine(t)) r.lastPersonPromptAt = at;
-        if (t && !isHubLine(t)) r.lastAsk = { text: t.slice(0, 4000), at };
+        // A prompt Ravenry sent for the person: what they said or did, never its whole text (server/sentby.mjs).
+        if (t && !isHubLine(t)) r.lastAsk = { text: shownWords(t).slice(0, 4000), at };
       }
     }
   }

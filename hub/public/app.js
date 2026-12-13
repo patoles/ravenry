@@ -4136,6 +4136,8 @@ function deskAct(a) {
   if (k === 'chat-unpick') { chatUnpick(key); return; }
   // A command's whole output opened in place, or folded again.
   if (k === 'chat-run') { const c = dk.chat; if (c) { c.openRuns = c.openRuns || new Set(); if (c.openRuns.has(key)) c.openRuns.delete(key); else c.openRuns.add(key); renderDeskChat(); } return; }
+  // What Ravenry sent for him, opened under its bubble, or folded again.
+  if (k === 'chat-sent') { const c = dk.chat; if (c) { c.openSent = c.openSent || new Set(); if (c.openSent.has(key)) c.openSent.delete(key); else c.openSent.add(key); renderDeskChat(); } return; }
   if (k === 'accept' || k === 'reopen' || k === 'rollback' || k === 'wt-remove') { deskWork(k, a.dataset.dkWork); return; }
   if (k === 'rollback-ask' || k === 'wt-remove-ask') { dk.confirm.add(`${k.slice(0, -4)}:${a.dataset.dkWork}`); render(); return; }
   if (k === 'rollback-cancel' || k === 'wt-remove-cancel') { dk.confirm.delete(`${k.slice(0, -7)}:${a.dataset.dkWork}`); render(); return; }
@@ -4849,7 +4851,7 @@ function renderDeskChat() {
   const a = document.activeElement;
   if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.closest && a.closest('#dk-ch')) dk.stale = true;
   else {
-    chatPatch(document.getElementById('dk-ch'), c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, calls, now: Date.now() + skew, openRuns: c.openRuns, machine: c.machine || (chatRow(c) || {}).machine || null, ...chatAway(c) }), !c.loading && !!c.drawn);
+    chatPatch(document.getElementById('dk-ch'), c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, calls, now: Date.now() + skew, openRuns: c.openRuns, openSent: c.openSent, machine: c.machine || (chatRow(c) || {}).machine || null, ...chatAway(c) }), !c.loading && !!c.drawn);
     if (!c.loading) c.drawn = true;
     for (const ta of document.querySelectorAll('#dk-ch .dk-card .dk-say textarea')) deskGrowOne(ta);
   }

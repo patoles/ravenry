@@ -517,6 +517,40 @@ let picFile, picRefs;
   check('an output past OUT_MAX: cut, its whole line count kept', g.cut === true && g.out.length === chat.OUT_MAX && g.lines === 20000, JSON.stringify({ cut: g.cut, len: g.out.length, lines: g.lines }));
 }
 
+// ------------------------------------------------------------ what Ravenry sent for him (2026-12-13)
+// A plan's start and his answer at a stop-and-ask, as the hub typed them: his words (or what he did) as the bubble, the
+// whole text folded under "Sent by Ravenry"; the answer as it was typed before today (with the plan's rules, as his
+// chat showed it) read the same; a line the hub typed on its own (the checker's) said as Ravenry's; his own words his.
+{
+  const planrun = await import('../server/planrun.mjs');
+  const sentby = await import('../server/sentby.mjs');
+  const ANS = 'I drive your logged-in Chrome with claude-in-chrome (your screen, your accounts, sound muted)';
+  const start = planrun.startPrompt({ folder: '/work/letter-press' }, '/work/letter-press/BRIEF.md', 'Competitors and feasibility');
+  const old = `You stopped to ask at step 1 of "Competitors and feasibility". My answer: "${ANS}". It is written under the step in BRIEF.md. Carry on with the plan from that step. ${planrun.runRules()}`;
+  const now = `At step 2 of "Competitors and feasibility" you asked; my answer: "Use the headless one". Carry on from that step.`;
+  const page = 'Look at the page "Tracker" and tick the rows that are done, then tell me in one line.';
+  sentby.record(page, { what: 'page' });
+  const r = mk(SID(60));
+  const f = write(60, [
+    r.you(start), r.said('Step 1 needs you.'), r.end(),
+    r.you(old), r.said('Carrying on.'), r.end(),
+    r.you(now), r.said('Done.'), r.end(),
+    r.you('Commit your work; the checker checks commits.'), r.said('Committed.'), r.end(),
+    r.you(page), r.said('Ticked 3.'), r.end(),
+    r.you('Thanks, that reads well'), r.said('Good.'), r.end(),
+  ]);
+  const p = chat.chatPage(f, { running: false });
+  const you = p ? p.items.filter((x) => x.kind === 'you') : [];
+  const [a, b, c, d, e, g] = you;
+  check('a plan\'s start: "Started the plan" as the bubble, the whole start folded', !!a && a.text === 'Started the plan “Competitors and feasibility”' && a.sent && a.sent.full === start && a.sent.what === 'planStart' && !a.sent.auto, JSON.stringify(a));
+  check('his answer as typed before today (with the rules): his answer alone, the whole text folded', !!b && b.text === ANS && b.sent && b.sent.full === old && b.sent.what === 'planAnswer', JSON.stringify(b && { text: b.text, sent: b.sent && b.sent.what }));
+  check('his answer as typed now: his answer alone', !!c && c.text === 'Use the headless one' && c.sent && c.sent.full === now);
+  check('the checker\'s own line: said as Ravenry\'s (auto)', !!d && d.sent && d.sent.auto === true && d.text === 'Asked it to commit its work for the checker', JSON.stringify(d));
+  check('a text the hub wrote down with no form: its start, folded', !!e && e.sent && e.sent.what === 'page' && e.sent.full === page, JSON.stringify(e));
+  check('his own words: no sent mark', !!g && g.text === 'Thanks, that reads well' && !g.sent);
+  check('each one is still a turn of its own, with its reply', !!p && kinds(p.items) === 'you,reply,you,reply,you,reply,you,reply,you,reply,you,reply', kinds(p ? p.items : []));
+}
+
 check('only Claude Code transcripts under the projects folder are chats', chat.isClaudeTranscript(picFile) && !chat.isClaudeTranscript('/tmp/rollout.jsonl') && !chat.isClaudeTranscript(path.join(DIR, '..', '..', 'x.jsonl')));
 
 console.log(failed ? `\n${failed} failed, ${passed} passed  (scratch: ${T})` : `\nall ${passed} passed  (scratch: ${T})`);

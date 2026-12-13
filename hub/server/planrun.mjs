@@ -13,6 +13,13 @@ import * as gates from './gates.mjs';
 
 // The rules for running a plan, as the session reads them. No single quote,
 // so the text also travels as one quoted shell word (Revive's command line).
+// A session gets them once: in the plan's start words (startPrompt), and in
+// the first words of a new session that takes the plan up (withRules: a
+// Revive, a worker started for it); the plan's own Rules line in the brief
+// says them again to a session after a hand-off. An answer, a pause, a resume
+// or a change to a session that runs the plan never repeats them (2026-12-13:
+// an answer showed in the chat as the whole rules, "that looks like a init
+// message").
 export function runRules() {
   return [
     'Rules for running a plan:',
@@ -45,6 +52,15 @@ export function refsSentence(refs) {
 
 export function startPrompt(project, file, title, refs = []) {
   return `Run the plan "${title}" in ${relBrief(project, file)}, under ## Plan. ${refsSentence(refs)}${runRules()}`;
+}
+
+// The words for a plan that reach a new session (a Revive, a worker started
+// for it, server/index.mjs deliverPlan): it has never read the plan, so they
+// say where the plan is and the rules after them. Words that carry the rules
+// already (a start) stay as they are.
+export function withRules(project, file, title, text) {
+  if (String(text).includes('Rules for running a plan:')) return text;
+  return `${text} The plan "${title}" is in ${relBrief(project, file)}, under ## Plan. ${runRules()}`;
 }
 
 // The plan a draft becomes. A change keeps the running plan's header, its
@@ -190,9 +206,10 @@ export function writeAnswer(project, file, title, { choice, text, by = 'board' }
     s.mark = s.kind === 'gate' ? 'x' : ' ';
     if (s.kind === 'gate') passed = { plan: p, key: gatesOf(p).find((g) => g.i === k).key };
     log(p, s.kind === 'gate' ? `Step ${k + 1}: you chose "${answer}"` : `Step ${k + 1}: you answered "${answer}"`);
+    // Short, as the person would say it: the session runs the plan and has its rules (runRules).
     msg = s.kind === 'gate'
-      ? `Plan gate at step ${k + 1} of "${title}" answered: "${answer}". It is written under the step in ${relBrief(project, file)}. Carry on with the plan. ${runRules()}`
-      : `You stopped to ask at step ${k + 1} of "${title}". My answer: "${answer}". It is written under the step in ${relBrief(project, file)}. Carry on with the plan from that step. ${runRules()}`;
+      ? `At the gate at step ${k + 1} of "${title}", my answer: "${answer}". Carry on with the plan.`
+      : `At step ${k + 1} of "${title}" you asked; my answer: "${answer}". Carry on from that step.`;
   }));
   if (passed) gates.recordPass(file, passed.plan, passed.key, { answer, by });
   return msg;
@@ -247,7 +264,7 @@ export function writeReopen(project, file, title, { text = null } = {}) {
       log(p, `Step ${g.n}: you put back the gate "${g.text}"; it was taken out of the file, not by you${words ? `. Why: ${words}` : ''}`);
     }
   }));
-  return `The gate "${g.text}" at step ${g.n} of the plan "${title}" in ${relBrief(project, file)} was ${g.fileOnly === 'ticked' ? 'marked passed in the brief' : 'taken out of the brief'}, but not by me. It is open again, marked [?]: stop any work past it now, and wait for my answer at the gate. Never tick a gate yourself.${words ? ` ${g.fileOnly === 'ticked' ? 'What is missing' : 'Why it goes back'}, in my words: ${words}` : ''} ${runRules()}`;
+  return `The gate "${g.text}" at step ${g.n} of the plan "${title}" in ${relBrief(project, file)} was ${g.fileOnly === 'ticked' ? 'marked passed in the brief' : 'taken out of the brief'}, but not by me. It is open again, marked [?]: stop any work past it now, and wait for my answer at the gate. Never tick a gate yourself.${words ? ` ${g.fileOnly === 'ticked' ? 'What is missing' : 'Why it goes back'}, in my words: ${words}` : ''}`;
 }
 
 export function writeState(project, file, title, state) {
@@ -259,7 +276,7 @@ export function writeState(project, file, title, state) {
       if (p.state !== 'paused') throw fail(409, 'The plan is not paused.');
       p.state = null; p.stateAt = null;
       log(p, `Resumed at step ${n}`);
-      msg = `Resume the plan "${title}" in ${relBrief(project, file)}. ${runRules()}`;
+      msg = `Resume the plan "${title}" in ${relBrief(project, file)}.`;
       return;
     }
     if (d.state === 'done' || d.state === 'stopped') throw fail(409, 'The plan is not running.');
@@ -288,7 +305,7 @@ export function writePickup(file, title) {
 }
 
 export function changedPrompt(project, file, title, refs = []) {
-  return `The plan "${title}" in ${relBrief(project, file)} changed. Read it again${refs.length ? ', its References included,' : ''} and carry on from the first step not ticked. ${runRules()}`;
+  return `The plan "${title}" in ${relBrief(project, file)} changed. Read it again${refs.length ? ', its References included,' : ''} and carry on from the first step not ticked.`;
 }
 
 export { parsePlanBlock };

@@ -1745,6 +1745,11 @@ body.iph-on{overflow:hidden}
 .ch-think .live{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--work);flex:none;align-self:center;animation:breathe 1.6s ease-in-out infinite}
 .ch-think .ch-tool{margin:3px 0 0 15px;font:12.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--tx3);overflow-wrap:anywhere}
 @media (prefers-reduced-motion: reduce){.ch-think .live{animation:none}}
+.ch-meta b.rv{color:var(--tx2)}
+.ch-me .ch-by{display:inline-flex;align-items:center;gap:3px;margin:-1px 2px 0;padding:2px 4px;min-height:24px;background:none;border:0;border-radius:6px;color:var(--tx3);font:inherit;font-size:11.5px;cursor:pointer}
+.ch-me .ch-by:hover,.ch-me .ch-by:focus-visible{color:var(--tx2);background:color-mix(in srgb,var(--tx3) 12%,transparent)}
+.ch-me .ch-by svg{flex:none}
+.ch-me .ch-byfull{max-width:100%;box-sizing:border-box;padding:8px 11px;border:1px solid var(--sep);border-radius:10px;color:var(--tx2);font-size:12.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
 .ch-me .ch-sending{font-size:12px;color:var(--tx3);padding:0 4px}
 .ch-me .ch-failed{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--bad);padding:0 4px;max-width:100%;overflow-wrap:anywhere}
 .ch-me .ch-failed svg{flex:none}

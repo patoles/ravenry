@@ -121,6 +121,7 @@ const sp = planrun.startPrompt(uproj, path.join(UP, 'BRIEF.md'), 'Cozy menu', re
 check('start prompt: tells the session to read the References first, each path with his words', /read the References listed under the Goal of the plan/.test(sp) && sp.includes('.inbox/cozy.png ("I like this style, it’s warm")') && sp.includes('.inbox/b.pdf ("The copy I want")') && sp.indexOf('References') < sp.indexOf('Rules for running a plan'), sp.slice(0, 260));
 check('start prompt: no single quote, so it still travels as one shell word', !sp.includes("'"));
 check('start prompt: without references it is exactly as before', planrun.startPrompt(uproj, path.join(UP, 'BRIEF.md'), 'T') === `Run the plan "T" in BRIEF.md, under ## Plan. ${planrun.runRules()}`);
+check('change prompt: no rules again (the session runs the plan)', !/Rules for running a plan/.test(planrun.changedPrompt(uproj, path.join(UP, 'BRIEF.md'), 'T', refs)));
 check('change prompt: names the References when there are some', /References included/.test(planrun.changedPrompt(uproj, path.join(UP, 'BRIEF.md'), 'T', refs)) && !/References/.test(planrun.changedPrompt(uproj, path.join(UP, 'BRIEF.md'), 'T')));
 const BF = path.join(UP, 'BRIEF.md');
 fs.writeFileSync(BF, '# U\n\n## Goal\nA scratch project.\n\n## Next step\nNothing yet.\n');

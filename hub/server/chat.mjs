@@ -12,7 +12,10 @@
 //   (`ref` for GET /api/desk/chat/image, their media type); the files they
 //   sent from the chat (`files`: the paths into a project's .inbox typed
 //   after their words, taken out of them: each one's name, size, and a
-//   picture's type and `ref`); a command they ran at its prompt ("! ...",
+//   picture's type and `ref`); a prompt Ravenry sent for them (server/
+//   sentby.mjs: a plan's start, their answer at a gate, a check sent back),
+//   `text` their own words or what they did, `sent` { full: the whole text,
+//   what, auto when it was the hub's own line }; a command they ran at its prompt ("! ...",
 //   `shell`) and a slash command they gave Claude Code ("/compact",
 //   `slash`), each with `run`, what it gave back (runOf): `state` running
 //   while the transcript has its words and nothing after them yet, then ok
@@ -81,6 +84,7 @@ import { isCardLine, lineFor } from './cardanswer.mjs';
 import { placeOf, localPath } from './places.mjs';
 import { typeOf, namedIn } from './madefiles.mjs';
 import { isHubLine, nowOf, firstSentence, cut } from './nowline.mjs';
+import { sentOf } from './sentby.mjs';
 import { readTranscript, PROJECTS_DIR } from './transcript.mjs';
 import { readMark, recommendedAfter, cutLabel } from './recommend.mjs';
 
@@ -654,9 +658,13 @@ function build(st, i0, i1, cards, cut = Infinity, machine = null) {
     const e = st.events[i];
     if (e.k === 'you') {
       flush();
-      const sent = inboxOf(stripMarks(e.text));
-      const text = sent.text;
-      items.push({ kind: 'you', at: e.at, text: text.length > YOU_MAX ? text.slice(0, YOU_MAX) : text, images: e.pics.map((p) => ({ ...p })), files: sent.paths.map((p, k) => inboxFile(p, `${e.o}.f${k}`, machine)) });
+      const words = stripMarks(e.text);
+      const sent = inboxOf(words);
+      // A prompt Ravenry sent for the person (server/sentby.mjs): their words, or what they did, as the bubble; the
+      // whole text folded under "Sent by Ravenry".
+      const by = sentOf(words);
+      const text = by ? by.said : sent.text;
+      items.push({ kind: 'you', at: e.at, text: text.length > YOU_MAX ? text.slice(0, YOU_MAX) : text, images: e.pics.map((p) => ({ ...p })), files: sent.paths.map((p, k) => inboxFile(p, `${e.o}.f${k}`, machine)), ...(by ? { sent: { full: words.trim().slice(0, YOU_MAX), what: by.what, ...(by.auto ? { auto: true } : {}) } } : {}) });
     } else if (e.k === 'shell' || e.k === 'slash') {
       flush();
       const it = { kind: 'you', at: e.at, text: e.text.length > YOU_MAX ? e.text.slice(0, YOU_MAX) : e.text, [e.k]: true, images: [], files: [] };

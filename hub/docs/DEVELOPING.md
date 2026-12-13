@@ -519,7 +519,10 @@ Objectives).
   clear, the gate's question only in the Android app's encrypted alert. A `[?]` on a step
   that is not a Gate is "Not in the plan, so I stopped to ask". Answering
   writes `Answer:` under the step (a gate is passed) and a Log line, then
-  sends the session the answer with the rules.
+  sends the session the answer in one short line (the rules go once, in the
+  start words and in a new session's first words; `server/planrun.mjs`). Its
+  chat shows the answer as his bubble with "Sent by Ravenry" under it, the
+  whole text folded there (`server/sentby.mjs`).
 - **Objectives**: an active plan is one row with a PLAN label, a dot per step
   (a fork for a branch, a diamond for a gate), "Step N of M", and "At a gate:
   ..." with a faint orange wash, or "Running: ..." in blue, and Open the plan.

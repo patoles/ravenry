@@ -117,6 +117,7 @@ import * as madefiles from './madefiles.mjs';
 import * as sidebar from './sidebar.mjs';
 import { runsOf, withRun } from './approvedrun.mjs';
 import * as chat from './chat.mjs';
+import * as sentby from './sentby.mjs';
 import * as chatwatch from './chatwatch.mjs';
 import * as trace from './trace.mjs';
 import * as feed from './feed.mjs';
@@ -2537,7 +2538,7 @@ async function lastConversation(project) {
     // Named as its row was (sessionTopic): ended, so by the hand-off it last saw.
     sessionId: best.sessionId, assistant: kind,
     title: sessionTopic({ kind, sessionId: best.sessionId, tp: best.tp, t: best.t, tabTopic: null, cwd: best.cwd, project, surfaceId: null, handed: true, machine: null, usual: () => best.t.title || best.t.lastPrompt && short(best.t.lastPrompt, 60) || 'Conversation' }),
-    stoppedAt: best.at, lastPrompt: short(best.t.lastPrompt, 300) || null, lastText: short(best.t.lastText, 600) || null,
+    stoppedAt: best.at, lastPrompt: short(best.t.lastPrompt ? sentby.shownWords(best.t.lastPrompt) : '', 300) || null, lastText: short(best.t.lastText, 600) || null,
     folder: best.cwd, folderShort: homes.sayLocal(best.cwd),
     command: [asst.entryOf(kind).command.start, ...regWords(kind, 'resume', best.sessionId)].join(' '),
     // Where it still runs: a Ravenry pane (shown), or another terminal (Move here).
@@ -4283,8 +4284,11 @@ function assistantOf(projectId, surfaceId, raw) {
 // Who types the person's own words into a session (sendMessage's `by`).
 const PERSON_WORDS = new Set(['composer', 'phone', 'desk']);
 // `kind`: the line's kind for deliver() (server/workers.mjs KINDS), when `by` does not say it.
-async function sendMessage({ projectId, surfaceId, text, paths, choice, prefill = false, by = null, kind = null }) {
+async function sendMessage({ projectId, surfaceId, text, paths, choice, prefill = false, by = null, kind = null, said = null }) {
   const worker = workers.byPane(surfaceId);
+  // Words the hub sends for the person, not typed by them: written down, so the chat shows what they did and folds
+  // the whole text (server/sentby.mjs). A card's answer stays a card (server/nowline.mjs isHubLine).
+  if (by && !PERSON_WORDS.has(by) && by !== 'card' && choice == null && !prefill && text && !isHubLine(text)) sentby.record(text, { said, what: kind || by });
   // A menu pick or a prefill is never a line: a worker on cards has no menu in its pane.
   if (choice != null || prefill) {
     if (worker) { const st = workers.statusOf(worker); if (st && st.drive === 'cards') return { ok: false, status: 409, error: 'It runs on cards: there is no menu in its pane to pick from. Write to it instead.' }; }
@@ -5502,7 +5506,11 @@ function briefToWrite(project) {
 // session (a new piece of work beside one that runs).
 // `kind`: the line's kind for deliver() ('plan', or 'talk' for Talk's Start it). `cardsFor`: { title } of the piece
 // of work a start is for, so a new session for it starts on cards when the person's setting says so.
-async function deliverPlan(project, text, mode, { work = null, fresh = false, kind = 'plan', cardsFor = null } = {}) {
+// `plan`: { file, title } of the plan the words are about: a new session that takes them (a Revive) gets where the
+// plan is and its rules after them (planrun.withRules), as a session running it already has them. `said`: the
+// person's own words in them (their answer), for the chat (server/sentby.mjs).
+async function deliverPlan(project, text, mode, { work = null, fresh = false, kind = 'plan', cardsFor = null, plan = null, said = null } = {}) {
+  sentby.record(text, { said, what: kind });
   // A piece of work whose worker runs on cards (or ran, and died or stopped with the Mac): its words through its
   // stream, started again when it must be (server/workers.mjs deliverToWork).
   if (work) {
@@ -5526,6 +5534,8 @@ async function deliverPlan(project, text, mode, { work = null, fresh = false, ki
     return r.ok ? { ...r, via: 'session', surfaceId: s.surfaceId } : r;
   }
   if (mode === 'note') return { ok: true, via: 'brief' };
+  // A new session from here on: it has never read the plan.
+  if (plan && plan.file && plan.title) { text = planrun.withRules(project, plan.file, plan.title, text); sentby.record(text, { said, what: kind }); }
   // New work on cards (the person's setting, docs/WORKERS.md section 10): a worker on its stream, not a terminal.
   if (cardsFor && cardsOn(project)) return startOnCards({ project, title: cardsFor.title, cwd: project.folder, prompt: text, assistant: cardsOn(project) });
   const r = await create.revive(project, { cfg: cfg(), settings: reg.settings, reserve, prompt: text, near: nearTab(project.id), launch: continueLaunch(project), paths: (k) => launchPaths(k) });
@@ -5668,7 +5678,7 @@ async function gateDecide(req, res, project, file, title, act, work, body) {
   const msg = planrun.writeReopen(project, file, title, { text });
   console.log(`plans: "${title}" in ${project.name}: gate reopened${text ? ', with words' : ''} (${by})`);
   wantTick = true;
-  const r = await deliverPlan(project, msg, 'answer', { work });
+  const r = await deliverPlan(project, msg, 'answer', { work, plan: { file, title }, said: text });
   setTimeout(tick, 30);
   if (!r.ok) return sendJson(res, r.status || 500, { error: `The gate is open again in the brief, but the session did not get the message: ${r.error}` });
   return sendJson(res, 200, { ok: true, via: r.via, delivered: r.delivered || null, ...opened(r) });
@@ -5777,7 +5787,7 @@ async function planWrite(req, res, p) {
       if (snapPlan.gate && snapPlan.gate.fileOnly) return sendJson(res, 409, { error: 'This gate was passed in the file, not by you: confirm it or reopen it first.' });
       const msg = planrun.writeAnswer(project, file, snapPlan.title, { choice: body.choice || null, text: body.text || null, by });
       wantTick = true;
-      const r = await deliverPlan(project, msg, 'answer', { work: works.byPlan(project.id, snapPlan.title) });
+      const r = await deliverPlan(project, msg, 'answer', { work: works.byPlan(project.id, snapPlan.title), plan: { file, title: snapPlan.title }, said: body.choice || body.text || null });
       setTimeout(tick, 30);
       if (!r.ok) return sendJson(res, r.status || 500, { error: `Your answer is written in the brief, but it did not reach the session: ${r.error}` });
       return sendJson(res, 200, { ok: true, via: r.via, delivered: r.delivered || null, sent: body.choice || body.text, ...opened(r) });
@@ -5788,7 +5798,7 @@ async function planWrite(req, res, p) {
     if (act === 'pause' || act === 'stop' || act === 'resume') {
       const msg = planrun.writeState(project, file, snapPlan.title, act === 'pause' ? 'paused' : act === 'stop' ? 'stopped' : 'running');
       wantTick = true;
-      const r = await deliverPlan(project, msg, act === 'resume' ? 'start' : 'note', { work: works.byPlan(project.id, snapPlan.title) });
+      const r = await deliverPlan(project, msg, act === 'resume' ? 'start' : 'note', { work: works.byPlan(project.id, snapPlan.title), plan: { file, title: snapPlan.title } });
       setTimeout(tick, 30);
       if (!r.ok) return sendJson(res, r.status || 500, { error: `The plan reads ${act === 'pause' ? 'paused' : act === 'stop' ? 'stopped' : 'running'} in the brief, but the session did not get the message: ${r.error}` });
       return sendJson(res, 200, { ok: true, via: r.via, ...opened(r) });
@@ -6306,6 +6316,7 @@ async function talkNote(req, res) {
 async function tellWorker(id, text) {
   // A worker on cards (server/workers.mjs deliverToWork): through its stream, started again first if its runner died
   // or the Mac ended it; never a checker (a checker is never a worker on cards).
+  sentby.record(text, { what: 'checker' });
   const viaStream = await workers.deliverToWork(id, text, { kind: 'checker' });
   if (viaStream) return viaStream.ok ? { ok: true, surfaceId: (workers.byWork(id) || {}).surfaceId || null, delivered: viaStream.delivered } : { ok: false, error: viaStream.error || 'its worker did not take it' };
   const at = works.where(id);
@@ -6668,7 +6679,7 @@ async function worksWrite(req, res, p) {
       if (view.gate.fileOnly) return sendJson(res, 409, { error: 'This gate was passed in the file, not by you: confirm it or reopen it first.' });
       const msg = planrun.writeAnswer(project, at.file, plan.title, { choice: body.choice || null, text: body.text || null, by });
       wantTick = true;
-      const r = await deliverPlan(project, msg, 'answer', { work: id });
+      const r = await deliverPlan(project, msg, 'answer', { work: id, plan: { file: at.file, title: plan.title }, said: body.choice || body.text || null });
       setTimeout(tick, 30);
       if (!r.ok) return sendJson(res, r.status || 500, { error: `Your answer is written in the brief, but it did not reach the session: ${r.error}` });
       return sendJson(res, 200, { ok: true, via: r.via, delivered: r.delivered || null, sent: body.choice || body.text, ...opened(r) });

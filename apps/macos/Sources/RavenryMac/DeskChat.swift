@@ -54,6 +54,11 @@ final class DeskChat: NSObject {
     private(set) var openSteps: Set<String> = []
     /// The commands' outputs opened whole (Show all), by item id.
     private(set) var openRuns: Set<String> = []
+    /// What Ravenry sent for the person, opened whole under its bubble, by item id.
+    private(set) var openSent: Set<String> = []
+    /// For the self-test: each sent prompt's "Sent by Ravenry", and its whole text while open, by item id.
+    private(set) var sentTags: [String: RButton] = [:]
+    private(set) var sentFull: [String: NSView] = [:]
     /// For the self-test: each command's block and its Show all, by item id.
     private(set) var runBlocks: [String: Box] = [:]
     private(set) var runMore: [String: RButton] = [:]
@@ -1016,10 +1021,43 @@ final class DeskChat: NSObject {
         b.setContentHuggingPriority(.required, for: .horizontal)
         b.widthAnchor.constraint(lessThanOrEqualToConstant: youMax).isActive = true
         b.setAccessibilityElement(true)
-        b.setAccessibilityLabel("\(t("desk.chatYou")): \(text.isEmpty ? (pics.first?["shot"] as? Bool == true ? t("desk.chatScreenshot") : files.compactMap { $0["name"] as? String }.joined(separator: ", ")) : text)")
+        // A prompt Ravenry sent for him (hub/server/sentby.mjs): his words or what he did in the bubble, "Sent by
+        // Ravenry" under it; the hub's own line (auto) said as Ravenry's.
+        let sent = it["sent"] as? [String: Any]
+        let auto = sent?["auto"] as? Bool == true
+        let who = auto ? t("desk.chatRavenry") : t("desk.chatYou")
+        b.setAccessibilityLabel(sent != nil ? t("desk.chatSentA11y", ["who": who, "said": text]) : "\(t("desk.chatYou")): \(text.isEmpty ? (pics.first?["shot"] as? Bool == true ? t("desk.chatScreenshot") : files.compactMap { $0["name"] as? String }.joined(separator: ", ")) : text)")
         bubbles[id] = b
         let under = cmd != nil && run != nil ? hstack([spring(), runRow(id, it, run!, slash: cmd == "slash", text: text)], spacing: 0) : nil
-        return vstack([head(his: true, at: it["at"] as? String), hstack([spring(), b], spacing: 0), under], spacing: 4)
+        let top = auto ? hstack([spring(), DK.small(who, "tx2", 11.5, .semibold), When.date(it["at"] as? String).map { DK.small(DeskChat.clock($0), "tx3", 11.5) }], spacing: 5) : head(his: true, at: it["at"] as? String)
+        return vstack([top, hstack([spring(), b], spacing: 0), sent.map { sentRow(id, $0) }, under], spacing: 4)
+    }
+
+    /// "Sent by Ravenry" under a prompt Ravenry sent for him, small and quiet; pressed, the whole text it sent opens
+    /// under it in a quiet box, pressed again it folds.
+    private func sentRow(_ id: String, _ s: [String: Any]) -> NSView {
+        let open = openSent.contains(id)
+        let tag = RButton(t("desk.chatSentBy"), .link) { [weak self] in self?.toggleSent(id) }.sizedText(11.5)
+        tag.titleColor = "tx3"
+        tag.toolTip = t(open ? "desk.chatSentHide" : "desk.chatSentShow")
+        tag.setAccessibilityLabel(t(open ? "desk.chatSentHide" : "desk.chatSentShow"))
+        sentTags[id] = tag
+        var rows: [NSView?] = [hstack([spring(), tag, Icon(open ? "up" : "down", "tx3", size: 9)], spacing: 3)]
+        if open {
+            let full = para(s["full"] as? String ?? "", "tx2", 12.5, maxW: youMax - 22)
+            let box = boxed(full, fill: nil, ring: "sep", radius: 10, insets: NSEdgeInsets(top: 7, left: 10, bottom: 8, right: 10))
+            box.setContentHuggingPriority(.required, for: .horizontal)
+            box.widthAnchor.constraint(lessThanOrEqualToConstant: youMax).isActive = true
+            sentFull[id] = box
+            rows.append(hstack([spring(), box], spacing: 0))
+        } else { sentFull[id] = nil }
+        return vstack(rows, spacing: 4)
+    }
+
+    func toggleSent(_ id: String) {
+        if openSent.contains(id) { openSent.remove(id) } else { openSent.insert(id) }
+        log.append("sent \(openSent.contains(id) ? "open" : "folded") \(id)")
+        render(force: true)
     }
 
     /// The lines a command's output shows folded, before Show all.
