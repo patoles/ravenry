@@ -928,6 +928,8 @@ final class DeskView: Box {
     var busy: Set<String> = []
     /// A confirm open in place (DeskWorktree.swift): "rollback:<work>" (Roll back), "wt-remove:<work>" (Remove its worktree).
     var confirming: Set<String> = []
+    /// The Ready to accept cards opened in place, by piece of work (DeskAccept.swift).
+    var accOpen: Set<String> = []
     private var focusedCall: String?
     /// For the self-test: buttons and rows by name.
     var buttons: [String: RButton] = [:]
@@ -1545,7 +1547,7 @@ final class DeskView: Box {
         return [
             ("busy", set(busy)), ("editingChecks", set(editingChecks)), ("making", set(making)), ("askPosting", set(askPosting)),
             ("writeOwn", set(writeOwn)), ("replyShown", set(replyShown)), ("seenOpened", set(seenOpened)), ("seenOpenMac", set(seenOpenMac)),
-            ("confirming", set(confirming)), ("editing", set(editing)), ("doneWhenOpen", set(doneWhenOpen)),
+            ("confirming", set(confirming)), ("accOpen", set(accOpen)), ("editing", set(editing)), ("doneWhenOpen", set(doneWhenOpen)),
             // A box's words are its own (typing never draws its part again): only the Desk's own changes to them
             // (draftGen) and how many check lines there are.
             ("checkDrafts", checkDrafts.mapValues { "\($0.count)" }), ("localAsk", localAsk.mapValues { "\($0.askedAt)" }),
@@ -3192,6 +3194,8 @@ final class DeskView: Box {
     }
 
     private func readyCard(_ w: HubWork) -> NSView {
+        // A plan with steps: what it came to, step by step, opened in place (DeskAccept.swift, the accept-what picture A).
+        if !w.steps.isEmpty { return readyStepsCard(w) }
         let accept = acceptButton(w)
         // Its count says what its tiles say: green once every check is proven, never for the worker's word alone.
         let n = DeskProof.count(w)

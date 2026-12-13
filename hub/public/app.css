@@ -1611,6 +1611,46 @@ body.iph-on{overflow:hidden}
 .dk-chk .t{font-size:14.5px;line-height:1.35;overflow-wrap:anywhere}
 .dk-chk .p{font-size:13px;color:var(--tx2);line-height:1.4;margin-top:3px;overflow-wrap:anywhere}
 .dk-chk .pt{font-size:10.5px;font-weight:700;letter-spacing:.04em;color:var(--tx3);text-transform:uppercase;margin-right:6px}
+/* A finished plan's card (the accept-what picture A): the result, one row per step, opened in place by a tap. */
+.ac-steps{gap:12px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ac-steps :is(button,a){cursor:pointer}
+.ac-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:-4px}
+.ac-meta .nt-fin{align-self:auto}
+.ac-cnt{font-size:12.5px;color:var(--tx3);line-height:1.4}
+.ac-res{border-radius:10px;background:rgba(48,209,88,.12);box-shadow:inset 0 0 0 1px rgba(48,209,88,.35);padding:10px 12px;display:flex;gap:10px;align-items:flex-start;min-width:0}
+.ac-res>svg{flex:none;margin-top:1px}
+.ac-res>div{min-width:0}
+.ac-res .k{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ok)}
+.ac-res .t{font-size:16px;font-weight:650;line-height:1.3;margin-top:2px;overflow-wrap:anywhere}
+.ac-res .w{font-size:13px;color:var(--tx2);line-height:1.4;margin-top:4px;overflow-wrap:anywhere}
+.ac-goal{font-size:13.5px;color:var(--tx2);line-height:1.45;overflow-wrap:anywhere}
+.ac-goal b{color:var(--tx3);font-weight:600;font-size:11px;letter-spacing:.06em;text-transform:uppercase;margin-right:6px}
+.ac-rows{display:flex;flex-direction:column;border-top:1px solid var(--sep)}
+.ac-rw{display:grid;grid-template-columns:18px minmax(0,1fr);column-gap:10px;padding:9px 0;border-bottom:1px solid var(--sep);align-items:start}
+.ac-rw .g{width:18px;height:18px;margin-top:1px}
+.ac-b{min-width:0}
+.ac-n{font-size:14px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.ac-tag{font-size:10.5px;font-weight:650;color:var(--tx2);background:var(--card2);border-radius:5px;padding:1px 6px;margin-right:7px;vertical-align:1px}
+.ac-tag.gate{color:var(--you);background:var(--you-t)}
+.ac-r{font-size:13px;color:var(--tx2);line-height:1.4;margin-top:2px;overflow-wrap:anywhere}
+.ac-rw.skip .ac-n,.ac-rw.todo .ac-n,.ac-rw.next .ac-n{color:var(--tx3)}
+.ac-rw.skip .ac-tag,.ac-rw.todo .ac-tag{opacity:.6}
+.ac-sub{display:flex;flex-direction:column;gap:7px;margin-top:8px;min-width:0}
+.ac-ev{display:flex;gap:7px;align-items:flex-start;font-size:12.5px;color:var(--tx2);line-height:1.4;min-width:0;overflow-wrap:anywhere}
+.ac-ev>svg{flex:none;margin-top:2px}
+.ac-ev b{color:var(--tx);font-weight:600}
+.ac-ev.ac-fl{padding-left:20px}
+.ac-q{font-size:12.5px;color:var(--tx);line-height:1.4;overflow-wrap:anywhere}
+.ac-arms{display:flex;flex-direction:column;gap:4px}
+.ac-arm{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;padding:5px 8px;border-radius:7px;line-height:1.35;min-width:0}
+.ac-arm>svg{flex:none;margin-top:1px}
+.ac-arm.on{background:rgba(48,209,88,.10);box-shadow:inset 0 0 0 1px rgba(48,209,88,.35)}
+.ac-arm.off{opacity:.45}
+.ac-arm .x{flex:1;min-width:0;overflow-wrap:anywhere}
+.ac-arm .o{display:block;margin-top:2px;font-size:11.5px;color:var(--ok);font-weight:600}
+.ac-ft{gap:16px}
+.ac-tg{color:var(--tx2);font-weight:500;font-size:13px}
+.ac-lks{display:flex;gap:16px;align-items:center;margin-left:auto}
 .dk-wo{align-self:flex-start;font-size:12px;color:var(--wait);border:1px solid color-mix(in srgb,var(--wait) 60%,transparent);border-radius:5px;padding:0 6px}
 /* Moving and Waiting on others: one compact line each. */
 .dk-list{background:var(--sheet);border-radius:14px;box-shadow:inset 0 0 0 1px var(--sheet-ring);display:flex;flex-direction:column;min-width:0;overflow:hidden}

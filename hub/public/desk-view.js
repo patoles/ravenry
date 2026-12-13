@@ -1010,8 +1010,80 @@ export function tidyWords(wt, t) {
 }
 const confirmBox = (o, key, say, go, act, id) => `<div class="dk-confirm"><div class="dk-note">${esc(say)}</div><div class="dk-cf"><button class="dk-opt" data-dk="${act}-cancel" data-dk-work="${esc(id)}">${esc(o.t('desk.cancel'))}</button><button class="dk-opt pri" data-dk="${act}" data-dk-work="${esc(id)}"${o.busy && o.busy.has(`${act}:${id}`) ? ' disabled' : ''}>${esc(go)}</button></div></div>`;
 
-/** Ready to accept: each frozen check with its proof, Accept the person's only. */
+// A plan's step marks, as the plan flow draws them (app.js PG): done, a gate passed, a branch taken, skipped, to do.
+const AG = {
+  done: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="8" style="fill: var(--ok)"/><path d="M5.3 9.3l2.4 2.4 5-5.2" stroke="#FFFFFF" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  gateDone: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1.2L16.8 9 9 16.8 1.2 9z" style="fill: var(--ok)"/><path d="M5.8 9.2l2.1 2.1 4.3-4.5" stroke="#FFFFFF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  branch: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="8" style="fill: var(--ok)"/><path d="M9 14V10M9 10L5.6 5.2M9 10l3.4-4.8" stroke="#FFFFFF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  skip: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7" fill="none" style="stroke: var(--idle)" stroke-width="1.4" stroke-dasharray="2 2"/></svg>',
+  todo: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7.3" style="fill: var(--card); stroke: var(--idle)" stroke-width="1.5"/></svg>',
+  gateTodo: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2.2L15.8 9 9 15.8 2.2 9z" style="fill: var(--card); stroke: var(--idle)" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  taken: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" style="fill: var(--ok)"/><path d="M4.2 7.2l1.9 1.9 3.8-4" stroke="#FFFFFF" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  armSkip: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" style="stroke: var(--idle)" stroke-width="1.4" stroke-dasharray="2 2"/></svg>',
+  result: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="8" style="fill: var(--ok)"/><path d="M5.3 9.3l2.4 2.4 5-5.2" stroke="#FFFFFF" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  doc: '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M3.5 1.5h4.5l2.5 2.5v8.5h-7z"/><path d="M5.5 7h3M5.5 9.5h3"/></svg>',
+  answer: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" style="stroke: var(--you)" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>',
+  down: '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>',
+  up: '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.5L6 4l3.5 3.5"/></svg>',
+};
+const stepGlyph = (s) => (s.state === 'skip' ? AG.skip : s.state !== 'done' ? (s.kind === 'gate' ? AG.gateTodo : AG.todo) : s.kind === 'gate' ? AG.gateDone : s.kind === 'branch' ? AG.branch : AG.done);
+const STEP_KIND = { do: 'desk.stepKindDo', gate: 'desk.stepKindGate', branch: 'desk.stepKindBranch' };
+
+/** "5 steps: 4 done, 1 skipped by you" (a finished plan's count, the accept-what picture A). */
+export function stepCountWords(c, t) {
+  const list = [t('desk.stepsCountDone', { n: c.done })];
+  if (c.skipped) list.push(t(c.byYou ? 'desk.stepsCountSkippedYou' : 'desk.stepsCountSkipped', { n: c.skipped }));
+  if (c.left) list.push(t('desk.stepsCountLeft', { n: c.left }));
+  return t(c.total === 1 ? 'desk.stepsCountOne' : 'desk.stepsCount', { n: c.total, list: list.join(', ') });
+}
+
+// Numbers keep their unit on their line ("15.4 %").
+const en = (s) => esc(s).replace(/(\d) %/g, '$1&nbsp;%');
+// What a step shows once its card is open: its proof lines and file, the gate's question with the answer, the arms.
+function stepSub(s, t) {
+  const out = [];
+  for (const p of s.proofs || []) out.push(`<div class="ac-ev">${AG.doc}<span>${en(p)}</span></div>`);
+  if (s.file && (s.proofs || []).length) out.push(`<div class="ac-ev ac-fl"><span class="pl-file">${esc(s.file)}</span></div>`);
+  if (s.kind === 'gate' && s.question) out.push(`<div class="ac-q">${en(s.question)}</div>`);
+  if (s.kind === 'gate' && s.answer) out.push(`<div class="ac-ev">${AG.answer}<span>${esc(t('desk.youAnsweredLabel'))} <b>${en(s.answer)}</b></span></div>`);
+  if (s.arms && s.arms.length) out.push(`<div class="ac-arms">${s.arms.map((a) => `<div class="ac-arm ${a.state === 'taken' ? 'on' : 'off'}">${a.state === 'taken' ? AG.taken : AG.armSkip}<span class="x"><b>${esc(t('desk.armIf', { cond: a.cond.toLowerCase() }))}</b>: ${en(a.then)}${a.state === 'taken' ? `<span class="o">${en(a.why ? t('desk.armTaken', { why: a.why }) : t('desk.armTakenBare'))}</span>` : ''}</span></div>`).join('')}</div>`);
+  return out.length ? `<div class="ac-sub">${out.join('')}</div>` : '';
+}
+
+/**
+ * Ready to accept for a plan with steps (the accept-what picture A, 2026-12-13): the result on top, then one row per
+ * step with its result in a line. A tap opens the card where it is: the goal and done when, each step's proof, the
+ * gate's question with the answer, the branch arms with the one taken; Less closes it. Its chat is a link at the
+ * foot, never the tap (the chat has moved on to the next plan). Checks frozen at the start keep their tiles.
+ */
+function readyStepsCard(w, o) {
+  const { t } = o;
+  const ok = canAccept(w);
+  const busy = !!(o.busy && o.busy.has(`accept:${w.id}`));
+  const open = !!(o.accOpen && o.accOpen.has(w.id));
+  const live = (w.sessions || []).find((s) => s.mine && s.shown) || (w.sessions || [])[0];
+  const trace = live ? `<a class="dk-lk" href="${esc(traceHref(w.project, live.surfaceId))}">${DI.trace}${esc(t('desk.trace'))}</a>` : '';
+  const chat = workChatKey(w);
+  const n = countOf(w, t);
+  const c = w.stepCount || { total: w.steps.length, done: w.steps.filter((s) => s.state === 'done').length, skipped: 0, left: 0 };
+  const prov = w.total ? n.words : c.skipped ? t('desk.planDone') : t('desk.stepsDone');
+  const fin = o.finished && o.finished(w.id);
+  const res = w.result ? `<div class="ac-res">${AG.result}<div><div class="k">${esc(t('desk.theResult'))}</div><div class="t">${en(w.result.title)}</div>${w.result.line ? `<div class="w">${en(w.result.line)}</div>` : ''}</div></div>` : '';
+  const goal = open ? [w.outcome ? `<div class="ac-goal"><b>${esc(t('desk.goal'))}</b>${en(w.outcome)}</div>` : '', w.doneWhen ? `<div class="ac-goal"><b>${esc(t('desk.doneWhen'))}</b>${en(w.doneWhen)}</div>` : ''].join('') : '';
+  const rows = `<div class="ac-rows">${w.steps.map((s) => `<div class="ac-rw ${esc(s.state)}" data-ac-step="${s.n}"><span class="g">${stepGlyph(s)}</span><div class="ac-b"><div class="ac-n"><span class="ac-tag${s.kind === 'gate' ? ' gate' : ''}">${esc(t(STEP_KIND[s.kind] || 'desk.stepKindDo'))}</span>${en(s.name)}</div>${s.res ? `<div class="ac-r">${en(s.res)}</div>` : ''}${open ? stepSub(s, t) : ''}</div></div>`).join('')}</div>`;
+  const checks = w.total ? tilesHtml(w, o) + byLine(w, t) : '';
+  const toggle = `<button class="dk-lk ac-tg" data-dk="acc-open" data-dk-work="${esc(w.id)}" aria-expanded="${open}">${open ? AG.up : AG.down}${esc(t(open ? 'desk.less' : 'desk.eachStepProof'))}</button>`;
+  const chatLk = open && chat ? `<button class="dk-lk" data-dk="chat" data-dk-key="${esc(chat)}">${DI.chat}${esc(t('desk.itsChat'))}</button>` : '';
+  return `<article class="dk-acc ac-steps${open ? ' open' : ''}${fin ? ' nt-new' : ''}" data-dk-work="${esc(w.id)}" data-dk-acc="${esc(w.id)}"><div class="dk-hd"><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov${w.total && !n.all ? ' tk' : ''}">${esc(prov)}</span></div>
+<div class="ac-meta">${fin ? `<span class="nt-fin">${esc(fin)}</span>` : ''}<span class="ac-cnt">${esc(stepCountWords(c, t))}</span></div>
+${res}${checks}${goal}${rows}${w.waitsOn ? `<div class="dk-wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</div>` : ''}${whereLine(w, t) ? `<div class="dk-where">${esc(whereLine(w, t))}</div>` : ''}
+<button class="dk-opt pri" data-dk="accept" data-dk-work="${esc(w.id)}"${ok && !busy ? '' : ' disabled'}>${esc(t('desk.accept'))}</button>${refusedWords(w, t, ['accept']) ? `<div class="dk-refused" role="alert">${esc(refusedWords(w, t, ['accept']))}</div>` : ok ? '' : `<div class="dk-note">${esc(notYet(w, t))}</div>`}
+<div class="dk-foot ac-ft">${toggle}<span class="ac-lks">${chatLk}${trace}</span></div></article>`;
+}
+
+/** Ready to accept: each frozen check with its proof, Accept the person's only; a plan's steps with their results. */
 export function readyCard(w, o) {
+  if (Array.isArray(w.steps) && w.steps.length) return readyStepsCard(w, o);
   const { t } = o;
   const ok = canAccept(w);
   const busy = !!(o.busy && o.busy.has(`accept:${w.id}`));

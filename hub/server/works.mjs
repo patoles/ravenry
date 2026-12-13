@@ -61,6 +61,7 @@ import * as gates from './gates.mjs';
 import * as proofs from './proofs.mjs';
 import * as worktrees from './worktrees.mjs';
 import { derive, checksOf, oneLine, hm, fromTalk } from './planfmt.mjs';
+import { deskSteps } from './plansteps.mjs';
 import * as side from './sidebar.mjs';
 import { busyWords } from './nowline.mjs';
 
@@ -433,12 +434,19 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
       };
     });
     const w = waitsOnOf(o);
+    // Ready to accept: what it came to, step by step (plansteps.mjs, the accept-what picture A), so its card says what
+    // the person accepts. Only then: the Desk sends every work to every phone on each change.
+    const sv = state === 'ready' ? deskSteps(o, d) : null;
     const waitsId = w ? titles.get(`${p.id}\0${w}`) || [...titles.entries()].find(([k]) => k.endsWith(`\0${w}`))?.[1] || null : null;
     out.push({
       id: rec.id, project: p.id, projectName: p.name, title: o.title, outcome: o.goal || null,
       started: o.started || null, startedAt: d.startedAt || null, how: rec.how, createdAt: rec.createdAt, fromTalk: fromTalk(o),
       state, line, working,
       plan: { title: o.title, state: d.state, current: d.current, total: d.total, lastAt: d.lastAt },
+      steps: sv ? sv.steps : null,
+      // The result on top: the arm its branch took; with no branch, its last step's result, only when no done-when check
+      // says it (its tiles do).
+      result: sv && sv.result && (sv.result.from === 'branch' || !(gated ? gated.total : j.total)) ? sv.result : null, stepCount: sv ? sv.count : null, doneWhen: sv ? sv.doneWhen : null,
       checks: withBack(gated ? gated.checks : pv.checks, bv), proven: gated ? gated.proven : j.proven, total: gated ? gated.total : j.total, allProven: gated ? gated.allProven : j.allProven,
       // What the worker's own lines say (with the checker on, they no longer count), and its checker's run.
       claimed, checker: cv, gatedBy: gated ? 'checker' : 'worker',

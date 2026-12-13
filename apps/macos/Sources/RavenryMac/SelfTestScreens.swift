@@ -84,6 +84,7 @@ extension SelfTestBoard {
         case "notices", "toasts": screenNotices()
         case "offset": screenOffset()
         case "desk": screenDesk()
+        case "deskaccept": screenDeskAccept()
         case "home": screenHome()
         case "nowline": screenNowLine()
         case "pplayout": screenProjectLayout()

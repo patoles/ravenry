@@ -1,0 +1,101 @@
+// --screen deskaccept: Ready to accept says what is accepted (DeskAccept.swift, accept-fixture.mjs; the accept-what
+// picture A, picked 2026-12-13 after "It asks me to accept but I don't know what, tapping the card opens the chat").
+//
+// - episode-tutor's finished plan: "plan done", its count, THE RESULT with the arm taken, one row per step (Do, Gate,
+//   Do, Do, Branch) with its name, its result and its time; no proof lines yet, no Its chat.
+// - A click on the card opens it in place: the goal and done when, the proof lines, the gate's question with "You
+//   answered:", the arms with "Taken:", Its chat at its foot; no panel, no chat. Less closes it.
+// - Its chat opens its session's chat in the panel.
+// - weather-widget's piece of work of one done-when check: its proof tile, no step rows, a click opens its panel.
+// - Accept still accepts.
+
+import AppKit
+
+extension SelfTestBoard {
+    func screenDeskAccept() {
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        size(1440, 1000)
+        let d = board.desk
+        let hub = board.hub
+        check("acc_works_ready", wait(20) { (hub.state?.works.filter { $0.state == "ready" }.count ?? 0) >= 2 }, hub.state?.works.map { "\($0.title):\($0.state)" }.joined(separator: ", ") ?? "no state")
+        guard let w = hub.state?.works.first(where: { $0.title == "Better Japanese transcripts" }), let c = hub.state?.works.first(where: { $0.title == "Show the units you picked" }) else { return }
+        check("acc_hub_steps", w.steps.count == 5 && c.steps.isEmpty && w.result?["title"] as? String == "Lessons use filtered lines only", "\(w.steps.count) \(c.steps.count)")
+        board.render(force: true)
+        settle(0.3)
+        if let row = board.sidebar.rows["page:desk"] { click(row) }
+        check("acc_desk_shown", wait(4) { self.board.deskShown && !d.isHidden }, board.log.suffix(2).joined(separator: " | "))
+        d.show(project: nil)
+        settle(0.8)
+        let sp = { (s: String) in s.replacingOccurrences(of: "\u{00A0}", with: " ") }
+        let has = { (v: NSView?, s: String) -> Bool in v.map { self.findLabel($0) { sp($0) == s } } ?? false }
+        let starts = { (v: NSView?, s: String) -> Bool in v.map { self.findLabel($0) { sp($0).hasPrefix(s) } } ?? false }
+        func stepIds(_ v: NSView?) -> [String] {
+            guard let v else { return [] }
+            var out: [String] = []
+            func walk(_ x: NSView) { if x.accessibilityIdentifier().hasPrefix("accStep:") { out.append(x.accessibilityIdentifier()) }; x.subviews.forEach(walk) }
+            walk(v)
+            return out
+        }
+        guard let card = d.rows["work:\(w.id)"] else { check("acc_card_drawn", false, d.rows.keys.filter { $0.hasPrefix("work:") }.joined(separator: ", ")); return }
+        // Closed: the result and one row per step.
+        check("acc_card_plan_done_and_count", has(card, t("desk.planDone")) && has(card, t("desk.stepsCount", ["n": "5", "list": "\(t("desk.stepsCountDone", ["n": "4"])), \(t("desk.stepsCountSkippedYou", ["n": "1"]))"])))
+        check("acc_card_result_on_top", has(card, t("desk.theResult").uppercased()) && has(card, "Lessons use filtered lines only") && starts(card, "Best single source is turbo"))
+        check("acc_card_five_rows", stepIds(card) == (1...5).map { "accStep:\($0)" }, stepIds(card).joined(separator: ","))
+        check("acc_card_rows_kinds_and_results", has(card, t("desk.stepKindGate")) && has(card, t("desk.stepKindBranch")) && has(card, "Which services, with which key?")
+              && has(card, "You chose: skip cloud, go to the line filter with local models") && starts(card, "Skipped: you chose") && has(card, "No: lessons use filtered lines only") && has(card, "11:32"))
+        check("acc_card_closed", !starts(card, t("desk.youAnsweredLabel")) && d.buttons["accChat:\(w.id)"] == nil && d.buttons["accOpen:\(w.id)"]?.title == t("desk.eachStepProof") && d.buttons["accept:\(w.id)"]?.isEnabled == true)
+        accShot(card, "accept-mac-closed.png")
+
+        // A click on the card: opened in place, no panel, no chat.
+        click(card)
+        let open = wait(3) { d.accOpen.contains(w.id) }
+        settle(0.5)
+        let card2 = d.rows["work:\(w.id)"]
+        check("acc_click_opens_in_place", open && d.selected == nil && d.selectedSession == nil && d.detail == nil, "open \(open) selected \(d.selected ?? "-") session \(d.selectedSession ?? "-")")
+        check("acc_open_goal_and_done_when", starts(card2, t("desk.goal").uppercased() + "  ") && starts(card2, t("desk.doneWhen").uppercased() + "  every model below is scored"))
+        check("acc_open_proofs_and_file", has(card2, "Turbo is best on all 3; clean scenes 7 %, loud music 18 to 27 %") && has(card2, "bench/asr/scores/table.md") && has(card2, "Real errors kept: 9, mostly names and game terms"))
+        check("acc_open_gate_question_and_answer", starts(card2, "Local turbo is at 6 % on the two calm episodes") && has(card2, "\(t("desk.youAnsweredLabel")) skip cloud, go to the line filter with local models"))
+        check("acc_open_arms_taken", has(card2, "If no: lessons use filtered lines only") && has(card2, "If yes: lessons can use the full transcript of that source") && starts(card2, t("desk.armTaken", ["why": "Best single source is turbo"])))
+        check("acc_open_its_chat_and_less", d.buttons["accChat:\(w.id)"] != nil && d.buttons["accOpen:\(w.id)"]?.title == t("desk.less"))
+        if let v = card2 { accShot(v, "accept-mac-open.png") }
+
+        // Less closes it.
+        if let b = d.buttons["accOpen:\(w.id)"] { pressDesk(b) }
+        check("acc_less_closes", wait(3) { !d.accOpen.contains(w.id) } && d.buttons["accChat:\(w.id)"] == nil)
+        // Open again; Its chat: its session's chat in the panel.
+        if let b = d.buttons["accOpen:\(w.id)"] { pressDesk(b) }
+        _ = wait(3) { d.buttons["accChat:\(w.id)"] != nil }
+        let sf = w.liveSessions.last?["surfaceId"] as? String ?? ""
+        if let b = d.buttons["accChat:\(w.id)"] { pressDesk(b) }
+        check("acc_its_chat_opens_the_chat", wait(4) { d.selectedSession == "\(w.project)/\(sf)" }, "session \(d.selectedSession ?? "-") want \(w.project)/\(sf)")
+        d.select(work: nil)
+        settle(0.4)
+
+        // The checked piece of work: its tile, no rows; a click opens its panel, as before.
+        let cc = d.rows["work:\(c.id)"]
+        check("acc_checked_card_as_before", cc != nil && stepIds(cc).isEmpty && !has(cc, t("desk.theResult").uppercased()) && has(cc, t("desk.ticked", ["n": "1", "of": "1"])), "\(cc != nil)")
+        // On its title, where a press opened its panel before (its middle is its proof tile, which opens the proof).
+        if let v = cc, let tl = textFields(v).first(where: { $0.stringValue == c.title }) { click(tl) }
+        check("acc_checked_click_opens_its_panel", wait(3) { d.selected == c.id }, d.selected ?? "-")
+        d.select(work: nil)
+        settle(0.4)
+
+        // Accept still accepts.
+        if let b = d.buttons["accept:\(w.id)"] { pressDesk(b) }
+        check("acc_accept_posted", wait(8) { hub.state?.work(w.id)?.state == "accepted" }, d.log.suffix(2).joined(separator: " | "))
+        check("acc_accepted_line", wait(4) { d.rows["accepted:\(w.id)"] != nil })
+    }
+
+    /// The window with the card at its top, and the card alone (drawn whole, however tall).
+    func accShot(_ v: NSView, _ name: String) {
+        window.contentView?.layoutSubtreeIfNeeded()
+        v.scrollToVisible(NSRect(x: 0, y: 0, width: v.bounds.width, height: min(v.bounds.height, 40)))
+        settle(0.4)
+        deskShot(name.replacingOccurrences(of: ".png", with: "-window.png"))
+        guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+        v.cacheDisplay(in: v.bounds, to: rep)
+        let url = dir.appendingPathComponent(name)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        check("acc_picture_\(name)", FileManager.default.fileExists(atPath: url.path), name)
+    }
+}

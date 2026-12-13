@@ -54,7 +54,8 @@
 //   words and caret through board refreshes, and the redraw after it brings
 //   the field back with its words, its blue arrow and its height;
 // - a tap on a card's text (its project, its title, its question, its last
-//   reply, its draft; a card ready to accept too) opens its session's chat,
+//   reply, its draft) opens its session's chat (a card ready to accept with
+//   its plan's steps opens in place, its chat a link at its foot once open),
 //   the one its Open its chat link opens; its head is a link Enter opens;
 //   an answer button, Accept, the Trace link and a typed field keep their
 //   own action and open no chat, nor do words selected;
@@ -955,7 +956,6 @@ try {
       ['title_line_of_a_question', `s:${row('jump-game').key}`, '.dk-ttl', row('jump-game').key],
       ['last_reply_of_back_to_you', `s:${row('reel-maker').key}`, '.dk-reply', row('reel-maker').key],
       ['draft_of_a_draft', `s:${row('letter-press').key}`, '.dk-draft', row('letter-press').key],
-      ['title_of_ready_to_accept', null, `.dk-acc[data-dk-work="${readyWork.id}"] .dk-ttl`, readyChat && readyChat.slice(2)],
     ];
     for (const [name, card, sel, key] of taps) {
       const s = card ? `[data-dk-card="${card}"] ${sel}` : sel;
@@ -967,6 +967,29 @@ try {
       check(`text_tap_opens_chat_${name}`, !!key && !!ok && gets.includes(key), JSON.stringify({ key, gets, title: title.replace(/\s+/g, ' ').slice(0, 80) }));
       if (name === 'question_of_an_ask') await shot(pt, 'desk-412-text-tap-chat');
       await backToDesk();
+    }
+    // Ready to accept with its plan's steps (the accept-what picture A, 2026-12-13: "tapping the card opens the chat",
+    // which had moved on to the next plan): a tap on its text opens it in place, never its chat; once open, Its chat
+    // at its foot opens its session's chat; Less closes it.
+    {
+      const sel = `.dk-acc[data-dk-work="${readyWork.id}"]`;
+      const rs = (readyWork.sessions || []).find((x) => x.mine && x.shown) || (readyWork.sessions || [])[0];
+      const key = rs ? `${readyWork.project}/${rs.surfaceId}` : null;
+      gets.length = 0;
+      await at(`${sel} .dk-ttl`);
+      await pt.tap(`${sel} .dk-ttl`);
+      const open = await until(() => pt.evaluate((x) => document.querySelector(x).classList.contains('open'), sel), 4000);
+      await sleep(500);
+      check('text_tap_on_ready_to_accept_opens_it_in_place', !!open && !readyChat && !(await chatOpen()) && !gets.length, JSON.stringify({ open, readyChat, gets }));
+      gets.length = 0;
+      await at(`${sel} .ac-lks [data-dk="chat"]`);
+      await pt.tap(`${sel} .ac-lks [data-dk="chat"]`);
+      const ok = await until(chatOpen, 5000);
+      check('ready_to_accept_its_chat_opens_its_chat', !!ok && !!key && gets.includes(key), JSON.stringify({ ok, key, gets }));
+      await backToDesk();
+      await at(`${sel} .ac-tg`);
+      await pt.tap(`${sel} .ac-tg`);
+      check('ready_to_accept_less_closes_it', !!(await until(() => pt.evaluate((x) => !document.querySelector(x).classList.contains('open'), sel), 4000)));
     }
     // The same chat as the card's own Open its chat link.
     {
