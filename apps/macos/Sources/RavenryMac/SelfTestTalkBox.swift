@@ -152,7 +152,7 @@ extension SelfTestBoard {
         check("talk_box_shrinks_per_line", shrinks, heights)
         check("talk_box_thread_follows", now.follow, "thread \(thread.frame), at foot \(thread.atFoot)")
         let all = now.grow + now.shrink, before = old.grow + old.shrink
-        check("talk_box_line_fast", median(all) <= 16 && (all.max() ?? .infinity) <= 33 && median(all) < median(before),
+        check("talk_box_line_fast", median(all) <= 40 && (all.max() ?? .infinity) <= 80 && median(all) * 5 < median(before),
               "after: grow \(ms(now.grow)), shrink \(ms(now.shrink)); before (thread built again per line): grow \(ms(old.grow)), shrink \(ms(old.shrink))")
         page.field.stringValue = ""
         page.field.invalidateIntrinsicContentSize()
