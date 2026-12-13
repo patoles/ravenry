@@ -1400,6 +1400,8 @@ final class DeskView: Box {
 
     /// Each update's time on the main thread (ms) and whether it built the Desk again, the last 400 (SelfTestPerf.swift).
     private(set) var updates: [(ms: Double, built: Bool)] = []
+    /// How many updates built the Desk again, all of them (`updates` keeps the last 400 only).
+    private(set) var builtCount = 0
     /// Where the last build's time went, by step (ms; SelfTestPerf.swift).
     private(set) var buildSteps: [(String, Double)] = []
     private var stepAt = 0.0
@@ -1658,6 +1660,7 @@ final class DeskView: Box {
         updateBuilt = false
         defer {
             updates.append(((CACurrentMediaTime() - t0) * 1000, updateBuilt))
+            if updateBuilt { builtCount += 1 }
             if updates.count > 400 { updates.removeFirst(updates.count - 400) }
             if PerfTrace.on, updateBuilt { PerfTrace.line(String(format: "build %.1f (%@): ", (CACurrentMediaTime() - t0) * 1000, buildWhy.joined(separator: " ")) + buildSteps.map { "\($0.0) \(String(format: "%.1f", $0.1))" }.joined(separator: ", ") + "; parts \(partsLast.built) built, \(partsLast.reused) kept; column at \(Int(main.contentView.bounds.origin.y)) of \(Int(main.documentView?.frame.height ?? 0))\(main.isHidden ? " (hidden)" : "")\(framed ? ", framed" : "")") }
         }

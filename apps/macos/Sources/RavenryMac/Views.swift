@@ -647,6 +647,12 @@ final class StackScroll: NSScrollView {
         let fit = doc.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
         fit.priority = .init(999)
         minWidthConstraint = doc.widthAnchor.constraint(greaterThanOrEqualToConstant: 0)
+        topPin = stack.topAnchor.constraint(equalTo: doc.topAnchor)
+        // Footed: the page as tall as the view at least, its rows at its foot (the room above them the top's give, before
+        // the stack's own: a stack stretched to the view keeps its rows at its top).
+        let loose = stack.topAnchor.constraint(equalTo: doc.topAnchor)
+        loose.priority = .init(1)
+        footPins = [stack.topAnchor.constraint(greaterThanOrEqualTo: doc.topAnchor), doc.heightAnchor.constraint(greaterThanOrEqualTo: contentView.heightAnchor), loose]
         NSLayoutConstraint.activate([
             doc.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             fit, minWidthConstraint!,
@@ -654,11 +660,32 @@ final class StackScroll: NSScrollView {
             doc.topAnchor.constraint(equalTo: contentView.topAnchor),
             stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: doc.topAnchor),
+            topPin,
             stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    private var topPin: NSLayoutConstraint!
+    private var footPins: [NSLayoutConstraint] = []
+    /// Its rows at the foot of the view while they are shorter than it (Talk's thread: the newest by the message box), by
+    /// constraints: when the view's height changes (the message box a line taller) they move with it, nothing is built
+    /// again. Off, they start at its top.
+    var footed = false {
+        didSet {
+            guard footed != oldValue else { return }
+            stack.setHuggingPriority(footed ? .init(999) : .defaultLow, for: .vertical)
+            if footed { topPin.isActive = false; NSLayoutConstraint.activate(footPins) } else { NSLayoutConstraint.deactivate(footPins); topPin.isActive = true }
+        }
+    }
+    /// Scrolled to its foot: its last row in sight.
+    var atFoot: Bool { contentView.bounds.maxY >= (documentView?.frame.height ?? 0) - 1 }
+    /// Scrolled to its foot, once laid out.
+    func toFoot() {
+        layoutSubtreeIfNeeded()
+        let y = max(0, (documentView?.frame.height ?? 0) - contentView.bounds.height)
+        if contentView.bounds.origin.y != y { contentView.scroll(to: NSPoint(x: 0, y: y)); reflectScrolledClipView(contentView) }
+    }
 
     /// Each row's width constraint, kept while the row stays.
     private var widths: [ObjectIdentifier: NSLayoutConstraint] = [:]

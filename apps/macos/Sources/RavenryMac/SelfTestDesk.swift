@@ -272,6 +272,8 @@ extension SelfTestBoard {
         deskSendBack(d, hub)
         // Talk (SelfTestDeskTalk.swift): its page, a scripted lead, what came out, the pictures beside the picture A.
         deskTalk(d, hub)
+        // Talk's message box a line taller and shorter over a busy talk, nothing built again (SelfTestTalkBox.swift).
+        deskTalkBox(d, hub)
         // New work in its own worktree (SelfTestDeskWorktree.swift): where it runs, Accept refused then merging, Roll back.
         deskWorktree(d, hub)
         // A pick answered in words, end to end (SelfTestDeskPickWords.swift).

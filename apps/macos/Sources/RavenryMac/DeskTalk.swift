@@ -108,6 +108,11 @@ final class DeskTalkPage: Box {
     private var sig = ""
     private var builtW: CGFloat = 0
     private var builtH: CGFloat = 0
+    /// For the self-test: how many times the whole thread was built.
+    private(set) var threadBuilds = 0
+    /// The self-test's "before" (never in use): the thread built again for each line the message box grows or loses, as
+    /// 0.1.147 did, to measure both on one build.
+    static var rebuildOnHeight = false
     private var shownCount = -1
     private var editing: String?
     private var editField: DeskWrapField?
@@ -198,8 +203,16 @@ final class DeskTalkPage: Box {
         composer.layoutSubtreeIfNeeded()
         let ch = composer.fittingSize.height
         composer.frame = NSRect(x: 0, y: H - 28 - ch, width: cw, height: ch)
+        let foot = thread.atFoot
         thread.frame = NSRect(x: 0, y: headH + 22, width: cw, height: max(10, composer.frame.minY - 18 - (headH + 22)))
-        if abs(cw - builtW) > 1 || abs(thread.frame.height - builtH) > 1 { builtW = cw; builtH = thread.frame.height; buildThread() }
+        if abs(cw - builtW) > 1 || (DeskTalkPage.rebuildOnHeight && abs(thread.frame.height - builtH) > 1) { builtW = cw; builtH = thread.frame.height; buildThread() }
+        else if abs(thread.frame.height - builtH) > 1 {
+            // Only its height changed (the message box a line taller or shorter, the window): the thread moves, footed, and
+            // stays at its foot when it was read there; nothing is built again (2026-12-13: "in Talk mode going to the next
+            // line (making the chat box taller) is laggy": each line built every message of the thread again).
+            builtH = thread.frame.height
+            if foot { thread.toFoot() }
+        }
     }
 
     // MARK: the head
@@ -293,6 +306,7 @@ final class DeskTalkPage: Box {
         let focus = npFocus()
         for k in npFields.keys where !k.hasPrefix("note:") { npFields[k] = nil }
         defer { npRefocus(focus) }
+        threadBuilds += 1
         let w = max(300, builtW > 0 ? builtW : thread.bounds.width) - 10
         var out: [NSView] = []
         if !open { out = emptyRows(w) } else {
@@ -304,26 +318,15 @@ final class DeskTalkPage: Box {
                 }
             }
         }
+        // The thread at the foot of its column, however short (the newest by the message box): room above it, by
+        // constraints, so a change of the column's height never builds it again.
+        thread.footed = open
         thread.set(out)
-        // The thread at the foot of its column, however short (the newest by the message box): room above it.
-        if open {
-            thread.layoutSubtreeIfNeeded()
-            let room = thread.contentView.bounds.height - (thread.documentView?.frame.height ?? 0) - thread.stack.spacing
-            if room > 1 {
-                let gap = NSView()
-                gap.translatesAutoresizingMaskIntoConstraints = false
-                gap.heightAnchor.constraint(equalToConstant: room).isActive = true
-                thread.set([gap] + out)
-            }
-        }
         // The newest by the message box: at the foot when a message came, as a chat does.
         let n = messages.count + (messages.last?["text"] as? String ?? "").count
         if n != shownCount || replying {
             shownCount = n
-            thread.layoutSubtreeIfNeeded()
-            let docH = thread.documentView?.frame.height ?? 0
-            thread.contentView.scroll(to: NSPoint(x: 0, y: max(0, docH - thread.contentView.bounds.height)))
-            thread.reflectScrolledClipView(thread.contentView)
+            thread.toFoot()
         }
     }
 
