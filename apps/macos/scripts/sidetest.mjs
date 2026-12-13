@@ -87,6 +87,8 @@ fs.writeFileSync(path.join(user, '.zshrc'), "PROMPT='~ > '\n");
 fs.writeFileSync(path.join(user, '.zshenv'), 'skip_global_compinit=1\n');
 // Every Desk card full, as these screens were written: Seen, still waiting has its own check (seencheck.mjs).
 const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: run, RAVENRY_STATE_DIR: state, RAVENRY_DESKTOP_DATA: path.join(tmp, 'desktop'), RAVENRY_MAC_SEEN_OFF: '1' };
+// SIDETEST_DESK_ONLY=boxes: --screen desk runs only its cards' boxes taking their clicks (SelfTestDeskBoxClick.swift).
+if (process.env.SIDETEST_DESK_ONLY) env.SIDETEST_DESK_ONLY = process.env.SIDETEST_DESK_ONLY;
 
 // --screen daemons: an older daemon first, a newer one at arrival 1 (below).
 const DAEMONS = SCREEN === 'daemons';
@@ -1194,8 +1196,9 @@ const arrivals = [['paper-boat', 'Tilt the hull with the slope too, or keep it l
 const t0 = Date.now();
 let n = 1;
 let perfAt = 0, perfN = 0;
-// --screen settings turns each of its switches by a click and by Space (SelfTestSwitches.swift): 420 s too.
-while (!exited && Date.now() - t0 < (SCREEN === 'controls' ? 1200000 : PAGES || WRITE || SESSB || AWAY || DESK || SCREEN === 'settings' ? 420000 : 240000)) {
+// --screen settings turns each of its switches by a click and by Space (SelfTestSwitches.swift): 420 s too. --screen
+// desk ran to 380 s before its cards' boxes were each clicked, typed in and sent (SelfTestDeskBoxClick.swift): 540 s.
+while (!exited && Date.now() - t0 < (SCREEN === 'controls' ? 1200000 : SCREEN === 'desk' ? 540000 : PAGES || WRITE || SESSB || AWAY || DESK || SCREEN === 'settings' ? 420000 : 240000)) {
   if (n <= 2 && fs.existsSync(`${result}.arrive-${n}`)) {
     // Decisions: an agent saves one now (inside its undo minute). --screen panel: the board goes down.
     if (PAGES) await writeFixtures(); else if (ANSWERS) await answersArrive(n); else if (WRITE) writeArrive(hub, n); else if (SCREEN === 'decisions' || SCREEN === 'notices') await recordLive(hub.url, n); else if (DAEMONS) shells(await serve(NEW, 'daemon-new.log'), 'new'); else if (GONE) daemon.kill('SIGKILL'); else if (SCREEN === 'reply') { const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); f.prompts['sf-3'].typed = ''; fs.writeFileSync(hub.fake, JSON.stringify(f)); } else if (SCREEN === 'panel') hub.stop(); else await hub.arrive(...arrivals[n - 1]);

@@ -5870,7 +5870,20 @@ function deskAccTap(e) {
   deskAccToggle(card.dataset.dkAcc);
   return true;
 }
+// A press on a card's box round its words (its edge, beside its line) gives its words the keyboard, with no blur in
+// between (a blur draws the Desk again), and is never the card's tap (2026-12-13: a click in a plan gate's box opened
+// its chat on the Mac).
+const sayEdge = (e) => { const f = e.target.closest && e.target.closest('#dk form.dk-say'); return f && !e.target.closest('textarea, input, button') ? f : null; };
+document.addEventListener('mousedown', (e) => {
+  const f = sayEdge(e);
+  if (!f) return;
+  const ta = f.querySelector('textarea, input');
+  if (!ta || ta.disabled) return;
+  e.preventDefault();
+  ta.focus();
+}, true);
 document.addEventListener('click', (e) => {
+  if (sayEdge(e)) return;
   const j = e.target.closest('[data-dk-jump]');
   if (j) { deskJump(j.dataset.dkJump); return; }
   if (e.target.closest('#dk [data-dk-new]')) { deskGoUp(); return; }

@@ -655,7 +655,30 @@ final class DeskPress: Box {
     }
     override func mouseDown(with e: NSEvent) {}
     override func mouseUp(with e: NSEvent) {
-        if bounds.contains(convert(e.locationInWindow, from: nil)) { PerfTrace.press(key.isEmpty ? accessibilityLabel() ?? "row" : key, in: window) { onPress?() } }
+        guard bounds.contains(convert(e.locationInWindow, from: nil)), !inControl(e) else { return }
+        PerfTrace.press(key.isEmpty ? accessibilityLabel() ?? "row" : key, in: window) { onPress?() }
+    }
+    /// A press that landed in something of its own inside the row is never the row's: a box to type in (its field, its
+    /// editor, the well round it, which gives its field the keyboard), a button, a link. Their press comes up here when
+    /// they do not keep it (2026-12-13: a click in a plan gate's box, on the well round its line, opened its chat).
+    private func inControl(_ e: NSEvent) -> Bool {
+        guard let sv = superview, var v = super.hitTest(sv.convert(e.locationInWindow, from: nil)) else { return false }
+        while v !== self {
+            if v is NSText || v is NSButton { return true }
+            if let f = v as? NSTextField, f.isEditable { return true }
+            if let f = DeskPress.typedIn(v) {
+                if f.isEnabled, f.currentEditor() == nil { window?.makeFirstResponder(f) }
+                return true
+            }
+            guard let up = v.superview else { break }
+            v = up
+        }
+        return false
+    }
+    /// A well round a box to type in (DeskSayBox, DeskSteerBox, a field's wellBox): its field.
+    static func typedIn(_ v: NSView) -> NSTextField? {
+        guard v is Box else { return nil }
+        return v.subviews.lazy.compactMap { $0 as? NSTextField }.first { $0.isEditable }
     }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
     /// A press between its words (the room between a line's project and its title, a stack's spacing, a spring that

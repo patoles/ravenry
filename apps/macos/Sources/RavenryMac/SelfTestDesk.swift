@@ -36,6 +36,8 @@ extension SelfTestBoard {
         let d = board.desk
         let hub = board.hub
         check("desk_works_listed", wait(20) { (hub.state?.works.count ?? 0) >= 4 }, hub.state?.works.map { "\($0.project):\($0.state)" }.joined(separator: ", ") ?? "no state")
+        // SIDETEST_DESK_ONLY=boxes (sidetest.mjs): the cards' boxes alone, on the board as it comes.
+        if ProcessInfo.processInfo.environment["SIDETEST_DESK_ONLY"] == "boxes" { deskBoxesTakeTheirClick(d, hub); return }
         let st0 = hub.state
         let ready = st0?.works.first { $0.project == "weather-widget" }
         let moving = st0?.works.first { $0.project == "paper-boat" }
@@ -284,6 +286,8 @@ extension SelfTestBoard {
         deskUsage(d, hub)
         // The proof tiles' big words whole, five across (SelfTestDeskProofWords.swift).
         deskProofWordsWhole(d, hub)
+        // Every box on every call card takes its own click, types and sends, never opens the chat (SelfTestDeskBoxClick.swift).
+        deskBoxesTakeTheirClick(d, hub)
 
         // Light, as Ravenry's light theme draws it.
         NSApp.appearance = NSAppearance(named: .aqua)

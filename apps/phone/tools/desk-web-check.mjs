@@ -1043,6 +1043,52 @@ try {
     await pt.goto(`${PH}/#/desk`);
     await pt.waitForSelector('#dk .dk-card', { timeout: 20000 });
     await noChat('typed_field', `[data-dk-card="s:${row('reel-maker').key}"] .dk-say textarea`, async () => pt.evaluate(() => document.activeElement && document.activeElement.tagName === 'TEXTAREA' ? 'focused' : null));
+    // Every box on every Desk card takes its own tap, and the words typed there are answered in place (2026-12-13: a
+    // click in a plan gate's box opened its chat on the Working tab): each card's box (an ask's, a pick's, an
+    // approve's reason, a plan gate's, a question's, a back to you's), tapped in it and on its edge, takes the
+    // keyboard, says what it is for, keeps what is typed, opens no chat; Enter sends the words on the card's own route.
+    {
+      const posted = [];
+      await pt.route(/\/api\/(checkpoints\/answer|works\/answer|desk\/reply)$/, (r) => { posted.push({ path: new URL(r.request().url()).pathname, body: r.request().postData() || '' }); r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+      const boxes = await pt.evaluate(() => {
+        const out = [];
+        for (const t of document.querySelectorAll('#dk [data-dk-card] .dk-say textarea')) {
+          const card = t.closest('[data-dk-card]').dataset.dkCard;
+          if (!out.some((x) => x.card === card)) out.push({ card, act: t.closest('form').dataset.dkForm, ph: t.placeholder, chat: !!t.closest('[data-dk-chat]') });
+        }
+        return out;
+      });
+      const acts = new Set(boxes.map((b) => b.act));
+      check('every_card_box_found', ['cp-text', 'gate-text', 'reply'].every((a) => acts.has(a)) && boxes.some((b) => b.chat), JSON.stringify(boxes.map((b) => `${b.card} ${b.act}`)));
+      const bad = [];
+      let n = 0;
+      for (const b of boxes) {
+        const ta = `[data-dk-card="${b.card}"] .dk-say textarea`;
+        if (!(await pt.$(ta))) continue;
+        n++;
+        const words = `typed in box ${n}`;
+        gets.length = 0;
+        posted.length = 0;
+        await at(ta);
+        await pt.tap(ta);
+        const fb = await pt.locator(ta).first().locator('xpath=ancestor::form[1]').boundingBox();
+        // Its edge too: the well's room left of and under the words.
+        await pt.touchscreen.tap(fb.x + 4, fb.y + fb.height - 4);
+        await pt.keyboard.type(words);
+        await sleep(400);
+        const st1 = await pt.evaluate((x) => { const e = document.querySelector(x); return { focus: document.activeElement === e, value: e ? e.value : null }; }, ta);
+        const chat1 = await chatOpen();
+        await pt.keyboard.press('Enter');
+        const sent = await until(() => posted.find((x) => x.body.includes(words)), 4000);
+        const ok = st1.focus && st1.value === words && !chat1 && !gets.length && !!b.ph && !!sent;
+        if (!ok) bad.push({ card: b.card, act: b.act, ph: b.ph, ...st1, chat: chat1, gets: gets.slice(), sent: sent ? sent.path : null });
+      }
+      check('every_card_box_takes_its_tap_types_and_sends_no_chat', n >= 4 && !bad.length, JSON.stringify({ n, bad }));
+      await pt.unroute(/\/api\/(checkpoints\/answer|works\/answer|desk\/reply)$/);
+      // The hub never had them (each send answered here): the Desk as the hub has it again, every card in place.
+      await pt.reload();
+      await pt.waitForSelector(`[data-dk-card="s:${row('reel-maker').key}"] .dk-say textarea`, { timeout: 20000 });
+    }
     // Words selected in a typed field (a drag of the pointer): no chat. Then, with a mouse (the board in a narrow
     // window), words selected in a card's question: no chat either.
     const { c: cm, p: pm } = await (async () => { const c2 = await ctx(412, 915, { isMobile: false, hasTouch: false }); const p2 = await c2.newPage(); await p2.goto(`${PH}/?k=${encodeURIComponent(KEY)}#/desk`); await p2.waitForSelector('#dk .dk-card', { timeout: 20000 }); p2.on('request', (r) => { if (r.method() === 'GET' && /\/api\/desk\/chat\?/.test(r.url())) gets.push(new URL(r.url()).searchParams.get('key')); }); return { c: c2, p: p2 }; })();

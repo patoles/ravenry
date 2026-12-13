@@ -556,8 +556,11 @@ final class DeskSayBox: Box {
         fill = on ? Well.lit(self) : Well.fill
         send?.focused = on
     }
-    /// A press on the well's padding gives its field the keyboard.
+    /// A press on the well's padding gives its field the keyboard, and stays the box's (never its card's press), on the
+    /// first click too, as its arrow and its card take theirs.
     override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(field) }
+    override func mouseUp(with e: NSEvent) {}
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
 }
 
@@ -660,6 +663,8 @@ final class DeskSteerBox: Box {
     }
     required init?(coder: NSCoder) { fatalError() }
     override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(field) }
+    override func mouseUp(with e: NSEvent) {}
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
 }
 
