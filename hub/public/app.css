@@ -1517,6 +1517,12 @@ body.iph-on{overflow:hidden}
 .md code{font:12.5px ui-monospace,'SF Mono',Menlo,monospace;background:var(--card2);border-radius:4px;padding:0 4px}
 .md .dk-code{margin:0 0 6px;background:var(--card2);border-radius:8px;padding:8px 10px;font:12.5px/1.45 ui-monospace,'SF Mono',Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .md .dk-tbl{overflow-x:auto;margin:0 0 6px}.md table{border-collapse:collapse;font-size:13px}.md th,.md td{border-bottom:1px solid var(--sep);padding:3px 8px 3px 0;text-align:left}
+/* Nothing in a reply makes the page wider than the screen (2026-12-13, episode-tutor's chat on the phone: the whole
+   page slid sideways, the bubbles and the bottom bar cut at the left): a table keeps its words whole and scrolls in its
+   own box, never wider than the bubble (a web address in a cell still breaks anywhere); a code block wraps; a picture
+   or a box in a reply is never wider than the reply. */
+.md .dk-tbl{max-width:100%;overscroll-behavior-x:contain}.md table{overflow-wrap:normal}.md th,.md td{min-width:2ch}
+.md .dk-code{max-width:100%;box-sizing:border-box}.md img,.md video,.md iframe,.md svg:not(.ic){max-width:100%;height:auto}
 .md .dk-task{list-style:none;margin-left:-18px}.md .dk-box{display:inline-block;width:11px;height:11px;border:1.5px solid var(--tx3);border-radius:3px;margin-right:7px;vertical-align:-1px}.md .dk-box.on{background:var(--ok);border-color:var(--ok)}
 .dk-draft{font-size:14px;line-height:1.4;color:var(--tx2);background:var(--card);border-radius:8px;padding:8px 10px;overflow-wrap:anywhere}.dk-draft b{color:var(--tx)}
 .dk-busy{font-size:12.5px;color:var(--tx3)}
@@ -1732,6 +1738,10 @@ body.iph-on{overflow:hidden}
 /* A call of its session still waiting, as the Desk draws it, at its place in the chat (app.js renderDeskChat). */
 .ch-call{align-self:stretch;min-width:0;margin:4px 0}
 .ch-it .bb{background:var(--card);border-radius:14px 14px 14px 4px;padding:9px 12px;font-size:14.5px;line-height:1.45;overflow-wrap:anywhere;min-width:0}
+/* A bubble is never wider than its row, whatever it holds (a table, a picture, a long path): its row is at most 92% or
+   86% of the chat, so nothing in a chat reaches past the screen. */
+.ch-it .bb,.ch-me .bb,.ch-me>*,.ch-it>*{max-width:100%;box-sizing:border-box}
+.ch-me .bb>*,.ch-it .bb>*{max-width:100%}
 .ch-it .bb > :last-child{margin-bottom:0}
 .ch-cut{color:var(--tx3);font-size:12.5px}
 .ch-st{font-size:12.5px;color:var(--tx3);padding:0 4px;overflow-wrap:anywhere}
@@ -1971,6 +1981,11 @@ body.iph-on{overflow:hidden}
   .bnav .pn-pill{width:56px}
   .bnav .pn-pill .pn-badge{left:32px}
   .ch-hw{display:none}
+  /* The page never scrolls sideways (2026-12-13, episode-tutor's chat): every view's words wrap and its tables and
+     wide boxes scroll in their own box (the rules above), and should anything still reach past the screen, it is cut at
+     the screen's edge, never the whole page widened under the bottom bar. clip, not hidden: no scroll box, so the
+     sticky bars and the chat's box keep sticking. */
+  .mc{overflow-x:clip}
   /* A chat's bar (back, the session, Trace) stays at the top while it scrolls. */
   .mc.dk-on.pn-sub #pbar{position:sticky;top:0;z-index:15;background:var(--win)}
   /* The call alone: its bar is the phone's top bar ("< Desk", the counter, the arrow) over a separator line. */
@@ -2542,6 +2557,8 @@ button.ipd-gh{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .pp-side{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:inherit}
 .mc.ipd.ipd-panel .pp-cols{flex-direction:column;align-items:stretch}
 .mc.ipd.ipd-panel .pp-main,.mc.ipd.ipd-panel .pp-side{flex:none}
+/* The iPad's page never scrolls sideways either (the phone's rule, above). */
+.mc.ipd{overflow-x:clip}
 /* The panel: a session's Chat, Live screen or Trace, its body scrolling in it. */
 .mc.ipd .dk-chat:not([hidden]),.mc.ipd .dk-tr:not([hidden]),.mc.ipd .dk-ls:not([hidden]){position:fixed;z-index:12;top:calc(var(--ipd-top) + 12px);right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));width:var(--ipd-panel-w);min-height:0;display:flex;flex-direction:column;background:var(--sheet);border-radius:18px;box-shadow:0 0 0 1px var(--sheet-ring);overflow:hidden}
 .mc.ipd #dk-ch,.mc.ipd #dk-tr-body,.mc.ipd #dk-ls-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
