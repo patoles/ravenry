@@ -122,6 +122,9 @@ final class DeskTalkPage: Box {
     private(set) var npFields: [String: DeskField] = [:]
     private var npDirs: [String: [NSTextField]] = [:]
     static let sideW: CGFloat = 380
+    /// The side column's width as layout() sets it (narrower than sideW in a smaller window): wrapped lines measured at
+    /// sideW were cut ("The work is recor...", 2026-12-13).
+    private var sideWNow: CGFloat { bounds.width > 0 ? min(DeskTalkPage.sideW, max(300, bounds.width * 0.3)) : DeskTalkPage.sideW }
     static let gap: CGFloat = 32
 
     init() {
@@ -393,10 +396,15 @@ final class DeskTalkPage: Box {
             items.append(b)
         }
         if let e = m["error"] as? String { items.append(fixedLabel(e, Fonts.pt(12.5), text.isEmpty ? "you" : "tx3")) }
-        // A piece of work for a new project: its strip under the reply (the name, Make the project, the folder).
+        // A piece of work for a new project: its strip under the reply (the name, Make the project, the folder). One strip
+        // per new project, however many pieces of work wait for it, under the reply its first one came from.
         let rid = m["id"] as? String ?? ""
-        for i in self.items where (i["from"] as? [String: Any])?["reply"] as? String == rid && i["newProject"] is [String: Any] && !(i["struck"] as? Bool ?? false) {
-            items.append(npStrip(i, key: "reply", width: min(maxW, 660)))
+        var drawn: Set<String> = []
+        for i in self.items where (i["from"] as? [String: Any])?["reply"] as? String == rid && i["kind"] as? String == "work" && i["newProject"] is [String: Any] && !(i["struck"] as? Bool ?? false) {
+            let g = DeskTalkPage.npGroup(self.items, i)
+            guard let first = g.first, (first["from"] as? [String: Any])?["reply"] as? String == rid, let fid = first["id"] as? String, !drawn.contains(fid) else { continue }
+            drawn.insert(fid)
+            items.append(npStrip(g, key: "reply", width: min(maxW, 660)))
         }
         let s = vstack(items, spacing: 6)
         for v in s.arrangedSubviews { s.constraints.filter { $0.firstItem === v && $0.firstAttribute == .width && $0.secondItem === s }.forEach { $0.isActive = false } }
@@ -426,7 +434,8 @@ final class DeskTalkPage: Box {
             out.append(DK.caps(t("talk.pastTitle"), "tx2"))
             for p in past.prefix(12) {
                 var lines: [NSView?] = [fixedLabel(DeskTalkPage.day(p["startedAt"] as? String), Fonts.pt(12.5, .semibold), "tx2")]
-                for i in p["items"] as? [[String: Any]] ?? [] {
+                let pitems = p["items"] as? [[String: Any]] ?? []
+                for (i, group) in DeskTalkPage.npEntries(pitems) {
                     let k = i["kind"] as? String ?? ""
                     let tag = fixedLabel(DeskTalkPage.word(k), Fonts.pt(12, .semibold), DeskTalkPage.tone(k))
                     tag.widthAnchor.constraint(equalToConstant: 92).isActive = true
@@ -439,7 +448,7 @@ final class DeskTalkPage: Box {
                     h.alignment = .firstBaseline
                     lines.append(h)
                     // Still waiting for its project after End talk dropped the thread: the same strip, here.
-                    if DeskTalkPage.waits(i) && !(i["struck"] as? Bool ?? false) { lines.append(hstack([npStrip(i, key: "past", width: min(w, 760) - 30)], spacing: 0, insets: NSEdgeInsets(top: 0, left: 102, bottom: 0, right: 0))) }
+                    if DeskTalkPage.waits(i) && !(i["struck"] as? Bool ?? false) { lines.append(hstack([npStrip(group, key: "past", width: min(w, 760) - 30)], spacing: 0, insets: NSEdgeInsets(top: 0, left: 102, bottom: 0, right: 0))) }
                 }
                 let card = DK.card(lines, spacing: 8, fill: "sheet", ring: "sheet-ring", radius: 12, pad: 14)
                 rows["past:\(p["talk"] as? String ?? "")"] = card
@@ -575,9 +584,10 @@ final class DeskTalkPage: Box {
         let waiting = items.filter { DeskTalkPage.waits($0) }
         if !waiting.isEmpty {
             var parts: [NSView?] = [DK.caps("\(t("talk.becameWork")) \u{00B7} \(t("talk.npNeeds"))", "work")]
-            for (n, i) in waiting.enumerated() {
+            // One line per new project, however many pieces of work wait for it.
+            for (n, e) in DeskTalkPage.npEntries(waiting).enumerated() {
                 if n > 0 { let s = Box(fill: "sep"); s.heightAnchor.constraint(equalToConstant: 1).isActive = true; parts.append(s) }
-                parts += itemViews(i)
+                parts += itemViews(e.0, group: e.1)
             }
             let card = DK.card(parts, spacing: 10, fill: "sheet", ring: "work", radius: 14, pad: 16)
             rows["card:newProject"] = card
@@ -601,8 +611,9 @@ final class DeskTalkPage: Box {
         return out
     }
 
-    private func itemViews(_ i: [String: Any]) -> [NSView?] {
+    private func itemViews(_ i: [String: Any], group: [[String: Any]] = []) -> [NSView?] {
         let id = i["id"] as? String ?? "", k = i["kind"] as? String ?? ""
+        let grp = group.isEmpty ? [i] : group
         let struck = i["struck"] as? Bool ?? false
         var v: [NSView?] = []
         if editing == id {
@@ -624,7 +635,38 @@ final class DeskTalkPage: Box {
             DispatchQueue.main.async { [weak self, weak f] in if let f { self?.window?.makeFirstResponder(f) } }
             return v
         }
-        if DeskTalkPage.waits(i) {
+        let np0 = i["newProject"] as? [String: Any] ?? [:]
+        if DeskTalkPage.waits(i) && grp.count > 1 {
+            // Several pieces of work for one new project: one note, each one's title on its own line (as a note's words),
+            // then the one name, folder and Make the project.
+            func strike(_ l: NSTextField, _ s: String, _ f: NSFont) { if struck { l.attributedStringValue = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: Design.color("tx3"), .strikethroughStyle: NSUnderlineStyle.single.rawValue]) } }
+            let head = t("talk.npWorksN", ["n": "\(grp.count)"])
+            let tl = label(head, Fonts.pt(14.5, .bold), struck ? "tx3" : "tx")
+            strike(tl, head, Fonts.pt(14.5, .bold))
+            v.append(hstack([TalkDashRing(14), tl, spring()], spacing: 9))
+            // Each on its own row, as the one piece of work's words are (one stack of them sized the second to the first).
+            for (n, x) in grp.enumerated() {
+                let np = x["newProject"] as? [String: Any] ?? [:]
+                let s = np["title"] as? String ?? np["name"] as? String ?? x["text"] as? String ?? ""
+                let l = para(s, 12.5, "tx2", maxW: sideWNow - 70)
+                strike(l, s, Fonts.pt(12.5))
+                rows["npTitle:\(id):\(n)"] = l
+                v.append(hstack([l], spacing: 0, insets: NSEdgeInsets(top: 0, left: 23, bottom: 0, right: 0)))
+            }
+            if !struck { v += npNoteViews(grp) }
+        } else if k == "work", !(i["work"] is [String: Any]), let j = np0["joins"] as? [String: Any] {
+            // Left waiting beside its group's made project (a talk from 0.1.147 and earlier): it joins that project in one press.
+            let pname = j["projectName"] as? String ?? "", pid = j["project"] as? String ?? ""
+            let title = np0["title"] as? String ?? np0["name"] as? String ?? ""
+            v.append(DK.leadRow(DeskTalkPage.dot(TalkColor.other, 8), project: pname, title: struck ? "" : title, rest: [spring()], titleInset: 18))
+            if struck { v.append(struckLabel(i, 13, maxW: DeskTalkPage.sideW - 40)) } else {
+                v.append(hstack([fixedLabel(t("talk.npNotRecordedYet"), Fonts.pt(12.5), "tx2"), spring()], spacing: 0))
+                let b = DK.button(t("talk.npRecordInIt", ["project": pname]), .normal, big: false) { [weak self] in self?.make(id, into: pid) }
+                b.isEnabled = !npBusy.contains(id)
+                buttons["npJoin:\(id)"] = b
+                v.append(hstack([b, spring()], spacing: 0))
+            }
+        } else if DeskTalkPage.waits(i) {
             // Written, waiting for the project he makes: its title, a first line of his words, then its name, the folder
             // and Make the project, as under the reply.
             let np = i["newProject"] as? [String: Any] ?? [:]
@@ -635,15 +677,20 @@ final class DeskTalkPage: Box {
             if struck { v.append(struckLabel(i, 13, maxW: DeskTalkPage.sideW - 40)) } else {
                 let first = para(i["text"] as? String ?? "", 12.5, "tx2", maxW: DeskTalkPage.sideW - 70)
                 v.append(hstack([first], spacing: 0, insets: NSEdgeInsets(top: 0, left: 23, bottom: 0, right: 0)))
-                v += npNoteViews(i)
+                v += npNoteViews([i])
             }
         } else if k == "work", let wk = i["work"] as? [String: Any] {
             let w = works.first { $0.id == wk["id"] as? String }
-            let project = wk["projectName"] as? String ?? "", title = wk["title"] as? String ?? ""
+            // A project made in this talk by the name typed (a talk from 0.1.147 listed it by its folder's name).
+            let project = ((np0["made"] as? [String: Any])?["name"] as? String) ?? (wk["projectName"] as? String ?? ""), title = wk["title"] as? String ?? ""
             let working = w?.working ?? false
             v.append(DK.leadRow(working ? DK.live(8) : DeskTalkPage.dot(TalkColor.other, 8), project: project, title: struck ? "" : title, rest: [spring()], titleInset: working ? 26 : 18))
-            // Its project made in this talk: said once under it while nobody started it.
-            if !struck, notStarted(i), let np = i["newProject"] as? [String: Any], np["made"] is [String: Any] || np["into"] is [String: Any] { v.append(npDoneLine(i, note: true)) }
+            // Its project made in this talk: said once for the group, on its first piece of work nobody started.
+            if !struck, notStarted(i), let np = i["newProject"] as? [String: Any], np["made"] is [String: Any] || np["into"] is [String: Any] {
+                let g = DeskTalkPage.npGroup(items, i)
+                let first = g.first { $0["work"] is [String: Any] && notStarted($0) }
+                if first == nil || first?["id"] as? String == id { v.append(npDoneLine(i, note: true, n: max(1, g.filter { $0["work"] is [String: Any] }.count))) }
+            }
             if struck { v.append(struckLabel(i, 13, maxW: DeskTalkPage.sideW - 40)) }
             let notStarted = wk["started"] == nil && (w?.raw["fromTalk"] as? Bool ?? true)
             if let w, !notStarted, let m = (w.raw["model"] as? [String: Any])?["name"] as? String {
@@ -684,9 +731,10 @@ final class DeskTalkPage: Box {
         let fromWords = t("talk.fromModelAt", ["model": from["model"] as? String ?? leadName, "time": DeskTalkPage.hm(from["at"] as? String ?? i["at"] as? String)])
         let edit = DK.button(t("talk.edit"), .link, big: false) { [weak self] in self?.editing = id; self?.rebuild() }
         let strike = DK.button(t(struck ? "talk.bringBack" : "talk.strike"), .link, big: false) { [weak self] in self?.itemAct(id, struck ? "keep" : "strike") }
-        buttons["edit:\(id)"] = edit
+        if !(struck || grp.count > 1) { buttons["edit:\(id)"] = edit }
         buttons[struck ? "bringBack:\(id)" : "strike:\(id)"] = strike
-        v.append(hstack([DeskTalkPage.dot(TalkColor.of(from["family"] as? String), 7), fixedLabel(fromWords, Fonts.pt(12), "tx3"), spring(), struck ? nil : edit, strike], spacing: 6))
+        // A note for several pieces of work has no Edit (each has its own words); Strike acts on them together.
+        v.append(hstack([DeskTalkPage.dot(TalkColor.of(from["family"] as? String), 7), fixedLabel(fromWords, Fonts.pt(12), "tx3"), spring(), struck || grp.count > 1 ? nil : edit, strike], spacing: 6))
         return v
     }
 
@@ -730,7 +778,30 @@ final class DeskTalkPage: Box {
     // MARK: a piece of work that needs a new project (the person's pick C, 2026-12-08)
 
     /// Whether an item is a piece of work waiting for its new project (Make the project not tapped yet).
-    static func waits(_ i: [String: Any]) -> Bool { i["kind"] as? String == "work" && i["newProject"] is [String: Any] && !(i["work"] is [String: Any]) }
+    static func waits(_ i: [String: Any]) -> Bool {
+        guard i["kind"] as? String == "work", let np = i["newProject"] as? [String: Any], !(i["work"] is [String: Any]) else { return false }
+        // One left waiting beside its group's made project (a talk from 0.1.147 and earlier) is part of the made group.
+        return !(np["joins"] is [String: Any])
+    }
+    // One new project, one group (2026-12-13: two pieces of work for one new project drew two strips and two notes): the
+    // hub's newProject.group, the same for every piece of work the lead wrote for that project in the talk.
+    static func npGroupId(_ i: [String: Any]) -> String { ((i["newProject"] as? [String: Any])?["group"] as? String) ?? (i["id"] as? String ?? "") }
+    /// The pieces of work of an item's group as drawn: not struck, in the lead's order, made ones with those that join them.
+    static func npGroup(_ list: [[String: Any]], _ i: [String: Any]) -> [[String: Any]] {
+        let g = npGroupId(i)
+        return list.filter { $0["kind"] as? String == "work" && $0["newProject"] is [String: Any] && !($0["struck"] as? Bool ?? false) && npGroupId($0) == g }
+    }
+    /// `list` as its lines in Came out of this: the pieces of work waiting for one new project as one line (struck ones
+    /// apart), every other item on its own.
+    static func npEntries(_ list: [[String: Any]]) -> [([String: Any], [[String: Any]])] {
+        var out: [([String: Any], [[String: Any]])] = [], at: [String: Int] = [:]
+        for i in list {
+            guard waits(i) else { out.append((i, [i])); continue }
+            let k = npGroupId(i) + ((i["struck"] as? Bool ?? false) ? "|s" : "|")
+            if let n = at[k] { out[n].1.append(i) } else { at[k] = out.count; out.append((i, [i])) }
+        }
+        return out
+    }
     /// A project's folder name as the hub makes it from a name (server/registry.mjs slug: lower case, NFKD, every run of
     /// other than a-z, 0-9 and _ one dash, none at either end).
     static func slug(_ name: String) -> String {
@@ -789,13 +860,13 @@ final class DeskTalkPage: Box {
         return row
     }
     /// Why Make the project was refused, under it; a name that is a project already offers to record the work there.
-    private func npRefusal(_ id: String, key: String) -> [NSView?] {
+    private func npRefusal(_ id: String, key: String, n: Int = 1) -> [NSView?] {
         guard let r = npRefused[id] else { return [] }
         let (row, l) = ProjectStrip.refusal(r["error"] as? String ?? "")
         rows["npRefused:\(key):\(id)"] = l
         var out: [NSView?] = [row]
         if r["code"] as? String == "project", let p = r["project"] as? [String: Any], let pid = p["id"] as? String {
-            let b = DK.button(t("talk.npRecordInIt", ["project": p["name"] as? String ?? pid]), .normal, big: false) { [weak self] in self?.make(id, into: pid) }
+            let b = DK.button(t(n > 1 ? "talk.npRecordThemIn" : "talk.npRecordInIt", ["project": p["name"] as? String ?? pid]), .normal, big: false) { [weak self] in self?.make(id, into: pid) }
             b.isEnabled = !npBusy.contains(id)
             buttons["npInto:\(key):\(id)"] = b
             out.append(hstack([b, spring()], spacing: 0))
@@ -813,42 +884,61 @@ final class DeskTalkPage: Box {
     }
 
     /// Under the reply (and on a past talk's line): the name and Make the project on one row, the folder under them; once
-    /// made, what was made, then Start it while nobody started it.
-    private func npStrip(_ i: [String: Any], key: String, width: CGFloat) -> NSView {
+    /// made, what was made, then Start it for each piece of work nobody started, and Record it in <project> for one left
+    /// waiting beside it. One strip for the whole group (`g`, the first one's id naming it).
+    private func npStrip(_ g: [[String: Any]], key: String, width: CGFloat) -> NSView {
+        let i = g.first ?? [:]
         let id = i["id"] as? String ?? ""
         var parts: [NSView?]
-        if i["work"] is [String: Any] {
-            parts = [npDoneLine(i, note: false)]
-            if notStarted(i) {
-                let st = DK.button(t("talk.startIt"), .primary, big: false) { [weak self] in self?.itemAct(id, "start") }
-                buttons["npStart:\(key):\(id)"] = st
-                let w = works.first { $0.id == (i["work"] as? [String: Any])?["id"] as? String }
-                let words = [t("talk.notStarted")] + ((w?.total ?? 0) == 0 ? [t("talk.noDoneWhenYet")] : [])
-                parts.append(hstack([st, fixedLabel(words.joined(separator: " \u{00B7} "), Fonts.pt(12.5), "tx3"), spring()], spacing: 10))
+        let lead = g.first { $0["work"] is [String: Any] && ($0["newProject"] as? [String: Any])?["made"] is [String: Any] } ?? g.first { $0["work"] is [String: Any] }
+        if let lead {
+            let rec = g.filter { $0["work"] is [String: Any] }, left = g.filter { !($0["work"] is [String: Any]) }
+            parts = [npDoneLine(lead, note: false, n: rec.count, key: id)]
+            for x in rec where notStarted(x) {
+                let xid = x["id"] as? String ?? ""
+                let st = DK.button(t("talk.startIt"), .primary, big: false) { [weak self] in self?.itemAct(xid, "start") }
+                buttons["npStart:\(key):\(xid)"] = st
+                let w = works.first { $0.id == (x["work"] as? [String: Any])?["id"] as? String }
+                let words = (g.count > 1 ? [(x["work"] as? [String: Any])?["title"] as? String ?? ""] : []) + [t("talk.notStarted")] + ((w?.total ?? 0) == 0 ? [t("talk.noDoneWhenYet")] : [])
+                let wl = fixedLabel(words.joined(separator: " \u{00B7} "), Fonts.pt(12.5), "tx3")
+                rows["npRun:\(key):\(xid)"] = wl
+                parts.append(hstack([st, wl, spring()], spacing: 10))
+            }
+            let made = (lead["newProject"] as? [String: Any])?["made"] as? [String: Any]
+            let pname = made.flatMap { ($0["name"] as? String) ?? ($0["projectName"] as? String) } ?? ((lead["work"] as? [String: Any])?["projectName"] as? String ?? "")
+            let pid = lead["project"] as? String ?? ((lead["work"] as? [String: Any])?["project"] as? String ?? "")
+            for x in left {
+                let xid = x["id"] as? String ?? ""
+                let np = x["newProject"] as? [String: Any] ?? [:]
+                let b = DK.button(t("talk.npRecordInIt", ["project": pname]), .normal, big: false) { [weak self] in self?.make(xid, into: pid) }
+                b.isEnabled = !npBusy.contains(xid)
+                buttons["npJoin:\(key):\(xid)"] = b
+                let words = "\(np["title"] as? String ?? np["name"] as? String ?? "") \u{00B7} \(t("talk.npNotRecordedYet"))"
+                parts.append(hstack([b, fixedLabel(words, Fonts.pt(12.5), "tx3"), spring()], spacing: 10))
             }
         } else {
-            parts = [hstack([npField(id, key: key), npMakeButton(id, key: key, big: true)], spacing: 8), npDirRow(id, extra: t("talk.npNewFolder"))] + npRefusal(id, key: key)
+            parts = [hstack([npField(id, key: key), npMakeButton(id, key: key, big: true)], spacing: 8), npDirRow(id, extra: t("talk.npNewFolder"))] + npRefusal(id, key: key, n: g.count)
         }
-        let b = ProjectStrip.box(parts, width: width, made: i["work"] is [String: Any])
+        let b = ProjectStrip.box(parts, width: width, made: lead != nil)
         rows["np:\(key):\(id)"] = b
         return b
     }
 
-    /// On the note: the name's label, its field, the folder, Make the project and what it does.
-    private func npNoteViews(_ i: [String: Any]) -> [NSView?] {
-        let id = i["id"] as? String ?? ""
+    /// On the note: the name's label, its field, the folder, Make the project and what it does (for the whole group).
+    private func npNoteViews(_ g: [[String: Any]]) -> [NSView?] {
+        let id = g.first?["id"] as? String ?? ""
         var v: [NSView?] = [fixedLabel(t("talk.npName"), Fonts.pt(12.5, .semibold), "tx2"), npField(id, key: "note"),
                             vstack([npDirRow(id, extra: nil), fixedLabel(t("talk.npNewFolder"), Fonts.pt(12), "tx3")], spacing: 2),
                             hstack([npMakeButton(id, key: "note", big: false), spring()], spacing: 0)]
-        v += npRefusal(id, key: "note")
-        v.append(fixedLabel(t("talk.npRecorded"), Fonts.pt(12), "tx3"))
+        v += npRefusal(id, key: "note", n: g.count)
+        v.append(fixedLabel(g.count > 1 ? t("talk.npRecordedN", ["n": "\(g.count)"]) : t("talk.npRecorded"), Fonts.pt(12), "tx3"))
         rows["np:note:\(id)"] = v.compactMap { $0 }.first
         return v
     }
 
     /// "amplification-map made in ~/Projects/amplification-map. The work is recorded in it." (the strip), or "Project made
     /// just now in ..., with its brief. The work is recorded in it." (the note); recorded in a project there was: said so.
-    private func npDoneLine(_ i: [String: Any], note: Bool) -> NSView {
+    private func npDoneLine(_ i: [String: Any], note: Bool, n: Int = 1, key: String? = nil) -> NSView {
         let np = i["newProject"] as? [String: Any] ?? [:]
         let made = np["made"] as? [String: Any]
         let a = NSMutableAttributedString()
@@ -864,10 +954,11 @@ final class DeskTalkPage: Box {
             if note {
                 let at = made["at"] as? String
                 let when = (When.date(at).map { When.now().timeIntervalSince($0) >= 60 } ?? false) ? t("talk.npAgo", ["time": DK.longAgo(at)]) : t("talk.npJustNow")
-                with(t("talk.npProjectMade", ["when": when, "folder": "\u{0}"]), folder: folder)
+                with(n > 1 ? t("talk.npProjectMadeN", ["when": when, "folder": "\u{0}", "n": "\(n)"]) : t("talk.npProjectMade", ["when": when, "folder": "\u{0}"]), folder: folder)
             } else {
-                a.append(NSAttributedString(string: (made["projectName"] as? String ?? "") + " ", attributes: [.font: Fonts.pt(13, .semibold), .foregroundColor: Design.color("tx")]))
-                with(t("talk.npMadeIn", ["folder": "\u{0}"]), folder: folder)
+                // The project by the name typed ("Episode tutor"), as New work and New project name theirs, not its folder's.
+                a.append(NSAttributedString(string: ((made["name"] as? String) ?? (made["projectName"] as? String) ?? "") + " ", attributes: [.font: Fonts.pt(13, .semibold), .foregroundColor: Design.color("tx")]))
+                with(n > 1 ? t("talk.npMadeInN", ["folder": "\u{0}", "n": "\(n)"]) : t("talk.npMadeIn", ["folder": "\u{0}"]), folder: folder)
             }
         } else {
             let into = np["into"] as? [String: Any]
@@ -875,16 +966,16 @@ final class DeskTalkPage: Box {
         }
         let l = label("", font, "tx2", lines: 0)
         l.attributedStringValue = a
-        l.preferredMaxLayoutWidth = note ? DeskTalkPage.sideW - 70 : 560
+        l.preferredMaxLayoutWidth = note ? sideWNow - 70 : 560
         l.setAccessibilityLabel(a.string)
-        rows["npDone:\(note ? "note" : "strip"):\(i["id"] as? String ?? "")"] = l
+        rows["npDone:\(note ? "note" : "strip"):\(key ?? (i["id"] as? String ?? ""))"] = l
         let r = hstack([fixedLabel("\u{2713}", Fonts.pt(note ? 13 : 14, .bold), "ok"), l, spring()], spacing: 7)
         r.alignment = .firstBaseline
         return r
     }
 
     /// Make the project: the name (one for the strip and the note) to the hub, which makes the folder with its brief and
-    /// records the piece of work in it, not started; `into`: recorded in the project there is instead. A refusal is said
+    /// records every piece of work of the group in it, not started; `into`: recorded in the project there is instead. A refusal is said
     /// under the button, the name kept.
     func make(_ id: String, into project: String? = nil) {
         guard let hub, !npBusy.contains(id) else { return }
@@ -903,7 +994,9 @@ final class DeskTalkPage: Box {
                 self.log.append("made \(id)")
                 if let tk = j["talk"] as? [String: Any] { self.talk = tk }
                 let pn = ((j["item"] as? [String: Any])?["work"] as? [String: Any])?["projectName"] as? String ?? ""
-                self.desk?.said(project == nil ? t("talk.npMadeToast", ["project": pn]) : t("talk.npRecordedIn", ["project": pn]))
+                // The whole group is recorded at once (one new project, however many pieces of work wait for it).
+                let n = (j["items"] as? [[String: Any]])?.count ?? 1
+                self.desk?.said(project != nil ? t("talk.npRecordedIn", ["project": pn]) : n > 1 ? t("talk.npMadeToastN", ["project": pn, "n": "\(n)"]) : t("talk.npMadeToast", ["project": pn]))
             } else {
                 self.npRefused[id] = ["error": (j["error"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "\(code)", "code": j["code"] as Any, "project": j["project"] as Any]
                 self.log.append("make refused \(code)")

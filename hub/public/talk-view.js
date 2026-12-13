@@ -96,48 +96,82 @@ export function talkSegHtml(tk, tab, t) {
 export function slugOf(name) {
   return String(name || '').toLowerCase().normalize('NFKD').replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '') || 'project';
 }
-/** Whether an item is a piece of work waiting for its new project (Make the project not tapped yet). */
-export const waitsForProject = (i) => !!(i && i.kind === 'work' && i.newProject && !i.work);
+/** Whether an item is a piece of work waiting for its new project (Make the project not tapped yet). One left waiting
+ * beside its group's made project (`joins`, a talk from 0.1.147 and earlier) is part of the made group instead. */
+export const waitsForProject = (i) => !!(i && i.kind === 'work' && i.newProject && !i.work && !i.newProject.joins);
+// One new project, one group (2026-12-13: two pieces of work for one new project drew two strips and two notes): the
+// hub's newProject.group, the same for every piece of work the lead wrote for that project in the talk.
+const npGroupId = (i) => (i.newProject && i.newProject.group) || i.id;
+/** The pieces of work of an item's group as drawn: not struck, in the lead's order, made ones with those that join them. */
+export function npGroup(items, i) {
+  const g = npGroupId(i);
+  return (items || []).filter((x) => x.kind === 'work' && x.newProject && !x.struck && npGroupId(x) === g);
+}
+/** `list` as its lines in Came out of this: [item, group] each, the pieces of work waiting for one new project as one
+ * line (struck ones apart from the others), every other item on its own. */
+export function npEntries(list) {
+  const out = [], at = new Map();
+  for (const i of list || []) {
+    if (!waitsForProject(i)) { out.push([i, [i]]); continue; }
+    const k = `${npGroupId(i)}|${i.struck ? 's' : ''}`;
+    if (at.has(k)) at.get(k).push(i);
+    else { const g = [i]; at.set(k, g); out.push([i, g]); }
+  }
+  return out;
+}
 /** The name in the strip and the note: the person's while they change it (`names`, one for both), else the lead's. */
 export const npName = (i, names) => (names && names[i.id] != null ? names[i.id] : (i.newProject && i.newProject.name) || '');
 /** "~/Projects/amplification-map": where Make the project puts it. */
 export const npFolder = (root, name) => `${String(root || '~/Projects').replace(/\/+$/, '')}/${slugOf(name)}`;
 
 /**
- * The strip of a piece of work that needs a new project (the person's pick C, 2026-12-08): the same under the lead's
- * reply (`where` 'reply') and on its note in Came out of this ('note'): the project's name (one name for both), Make the
- * project, the folder it makes. Once made: "<project> made in <folder>. The work is recorded in it." with Start it while
- * nobody started it. `o`: { t, names, root, works, busy, np (the refusal by item: { error, code, project }) }.
+ * The strip of a new project (the person's pick C, 2026-12-08): the same under the lead's reply (`where` 'reply') and on
+ * its note in Came out of this ('note'): the project's name (one name for both), Make the project, the folder it makes.
+ * One strip for the whole group (`g`: its pieces of work, the first one's id naming it; an item alone is a group of
+ * one). Once made: "<project> made in <folder>. The work is recorded in it." (N pieces of work: said so) with Start it
+ * for each nobody started, and Record it in <project> for one left waiting beside it. `o`: { t, names, root, works,
+ * busy, np (the refusal by item: { error, code, project }) }.
  */
-export function npStripHtml(i, o, where) {
+export function npStripHtml(g, o, where) {
   const { t } = o;
+  const grp = Array.isArray(g) ? g : [g];
+  const i = grp[0];
   const id = esc(i.id);
-  const np = i.newProject || {};
   const busy = o.busy && o.busy.has(`np:${i.id}`);
-  if (i.work) {
+  const lead = grp.find((x) => x.work && x.newProject && x.newProject.made) || grp.find((x) => x.work);
+  if (lead) {
+    const np = lead.newProject || {};
     const made = np.made, into = np.into;
-    const w = workOf(i, o.works);
-    const ns = notStarted(i, o.works);
+    const rec = grp.filter((x) => x.work), left = grp.filter((x) => !x.work);
+    const n = rec.length;
     const folder = (words) => esc(words).replace('\u0000', `<code>${esc((made && made.folder) || '')}</code>`);
     const when = made && Number.isFinite(Date.parse(made.at)) && (o.now || Date.now()) - Date.parse(made.at) >= 60000 ? t('talk.npAgo', { time: span(made.at, o.now) }) : t('talk.npJustNow');
+    // The project by the name typed ("Episode tutor"), as New work and New project name theirs, not its folder's.
+    const pname = (made && (made.name || made.projectName)) || (into && into.projectName) || lead.work.projectName || '';
     const head = !made
-      ? `<div class="tk-np-ok">${TKI.check}<span>${esc(t('talk.npRecordedIn', { project: (into && into.projectName) || i.work.projectName || '' }))}</span></div>`
+      ? `<div class="tk-np-ok">${TKI.check}<span>${esc(t('talk.npRecordedIn', { project: pname }))}</span></div>`
       : where === 'note'
-        ? `<div class="tk-np-ok">${TKI.check}<span>${folder(t('talk.npProjectMade', { when, folder: '\u0000' }))}</span></div>`
-        : `<div class="tk-np-ok">${TKI.check}<span><b>${esc(made.projectName || i.work.projectName || '')}</b> ${folder(t('talk.npMadeIn', { folder: '\u0000' }))}</span></div>`;
+        ? `<div class="tk-np-ok">${TKI.check}<span>${folder(n > 1 ? t('talk.npProjectMadeN', { when, folder: '\u0000', n }) : t('talk.npProjectMade', { when, folder: '\u0000' }))}</span></div>`
+        : `<div class="tk-np-ok">${TKI.check}<span><b>${esc(pname)}</b> ${folder(n > 1 ? t('talk.npMadeInN', { folder: '\u0000', n }) : t('talk.npMadeIn', { folder: '\u0000' }))}</span></div>`;
     if (where === 'note') return head;
-    const runWords = [t('talk.notStarted'), ...(w && w.total ? [] : [t('talk.noDoneWhenYet')])].join(' · ');
-    const run = ns ? `<div class="tk-np-run"><button class="co-btn pri" data-tk="start" data-tk-id="${id}"${o.busy && o.busy.has(`item:${i.id}`) ? ' disabled' : ''}>${esc(t('talk.startIt'))}</button><span>${esc(runWords)}</span></div>` : '';
-    return `<div class="tk-np made" data-tk-np="${id}">${head}${run}</div>`;
+    const runs = rec.filter((x) => notStarted(x, o.works)).map((x) => {
+      const w = workOf(x, o.works);
+      const runWords = [...(grp.length > 1 ? [x.work.title || ''] : []), t('talk.notStarted'), ...(w && w.total ? [] : [t('talk.noDoneWhenYet')])].join(' · ');
+      return `<div class="tk-np-run"><button class="co-btn pri" data-tk="start" data-tk-id="${esc(x.id)}"${o.busy && o.busy.has(`item:${x.id}`) ? ' disabled' : ''}>${esc(t('talk.startIt'))}</button><span>${esc(runWords)}</span></div>`;
+    }).join('');
+    const project = (lead.project || lead.work.project || '');
+    const lefts = left.map((x) => `<div class="tk-np-run"><button class="co-btn" data-tk="np-into" data-tk-id="${esc(x.id)}" data-tk-p="${esc(project)}"${o.busy && o.busy.has(`np:${x.id}`) ? ' disabled' : ''}>${esc(t('talk.npRecordInIt', { project: pname }))}</button><span>${esc(`${(x.newProject && (x.newProject.title || x.newProject.name)) || ''} · ${t('talk.npNotRecordedYet')}`)}</span></div>`).join('');
+    return `<div class="tk-np made" data-tk-np="${id}">${head}${runs}${lefts}</div>`;
   }
+  const n = grp.length;
   const name = npName(i, o.names);
   const field = `<input class="tk-np-in" data-tk-name="${id}" value="${esc(name)}" autocomplete="off" autocapitalize="sentences" enterkeyhint="go" maxlength="80" aria-label="${esc(t('talk.npName'))}">`;
   const go = `<button type="submit" class="co-btn pri tk-np-go"${busy ? ' disabled' : ''}>${TKI.plus}${esc(t('talk.npMake'))}</button>`;
   const dir = `<div class="tk-np-dir">${TKI.folder}<code data-tk-dir="${id}">${esc(npFolder(o.root, name))}</code>${where === 'reply' ? `<span>${esc(t('talk.npNewFolder'))}</span>` : ''}</div>`;
   const why = o.np && o.np[i.id];
-  const refused = why ? `<div class="tk-err">${esc(why.error || '')}</div>${why.code === 'project' && why.project ? `<button type="button" class="co-btn" data-tk="np-into" data-tk-id="${id}" data-tk-p="${esc(why.project.id)}"${busy ? ' disabled' : ''}>${esc(t('talk.npRecordInIt', { project: why.project.name }))}</button>` : ''}` : '';
+  const refused = why ? `<div class="tk-err">${esc(why.error || '')}</div>${why.code === 'project' && why.project ? `<button type="button" class="co-btn" data-tk="np-into" data-tk-id="${id}" data-tk-p="${esc(why.project.id)}"${busy ? ' disabled' : ''}>${esc(t(n > 1 ? 'talk.npRecordThemIn' : 'talk.npRecordInIt', { project: why.project.name }))}</button>` : ''}` : '';
   if (where === 'note') {
-    return `<form class="tk-np note" data-tk-form="make" data-tk-id="${id}"><div class="tk-np-l">${esc(t('talk.npName'))}</div>${field}${dir}<div class="tk-np-sub">${esc(t('talk.npNewFolder'))}</div>${go}${refused}<div class="tk-np-sub">${esc(t('talk.npRecorded'))}</div></form>`;
+    return `<form class="tk-np note" data-tk-form="make" data-tk-id="${id}"><div class="tk-np-l">${esc(t('talk.npName'))}</div>${field}${dir}<div class="tk-np-sub">${esc(t('talk.npNewFolder'))}</div>${go}${refused}<div class="tk-np-sub">${esc(n > 1 ? t('talk.npRecordedN', { n }) : t('talk.npRecorded'))}</div></form>`;
   }
   return `<form class="tk-np" data-tk-form="make" data-tk-np="${id}" data-tk-id="${id}"><div class="tk-np-r">${field}${go}</div>${dir}${refused}</form>`;
 }
@@ -172,16 +206,35 @@ export function itemHtml(i, o) {
     parts.push(`<form class="tk-edit" data-tk-form="edit" data-tk-id="${id}"><textarea rows="2" name="text" enterkeyhint="done" aria-label="${esc(t('talk.edit'))}">${esc(o.editText != null ? o.editText : i.text)}</textarea><div class="tk-acts"><button type="submit" class="co-btn pri"${busy ? ' disabled' : ''}>${esc(t('talk.save'))}</button><button type="button" class="co-btn" data-tk="edit-cancel">${esc(t('talk.cancel'))}</button></div></form>`);
     return `<div class="co-it" data-tk-item="${id}">${parts.join('')}</div>`;
   }
-  if (waitsForProject(i)) {
+  const grp = o.group && o.group.length ? o.group : [i];
+  if (waitsForProject(i) && grp.length > 1) {
+    // Several pieces of work for one new project: one note, each one's title on its own line, then the one strip.
+    const sx = (w) => (struck ? `<s>${esc(w)}</s>` : esc(w));
+    parts.push(`<div class="co-proj"><span class="ring dash"></span><div><b>${sx(t('talk.npWorksN', { n: grp.length }))}</b>${grp.map((x) => `<span class="np-t">${sx((x.newProject && (x.newProject.title || x.newProject.name)) || x.text)}</span>`).join('')}</div></div>`);
+    if (!struck) parts.push(npStripHtml(grp, o, 'note'));
+  } else if (waitsForProject(i)) {
     // Written, waiting for the project the person makes: its title, a first line of their words, then the strip.
     const title = (i.newProject && (i.newProject.title || i.newProject.name)) || '';
     parts.push(`<div class="co-proj"><span class="ring dash"></span><div><b>${struck ? `<s>${esc(title)}</s>` : esc(title)}</b>${struck ? '' : `<span class="np-t">${esc(i.text)}</span>`}</div></div>`);
     if (struck) parts.push(words('co-t sm'));
     else parts.push(npStripHtml(i, o, 'note'));
+  } else if (i.kind === 'work' && !i.work && i.newProject && i.newProject.joins) {
+    // Left waiting beside its group's made project (a talk from 0.1.147 and earlier): it joins that project in one press.
+    const j = i.newProject.joins;
+    const title = i.newProject.title || i.newProject.name || '';
+    parts.push(`<div class="co-proj"><span class="ring"></span><div><b>${esc(j.projectName || '')}</b><span>${struck ? `<s>${esc(title)}</s>` : esc(title)}</span></div></div>`);
+    if (struck) parts.push(words('co-t sm'));
+    else parts.push(`<div class="co-run"><span>${esc(t('talk.npNotRecordedYet'))}</span></div><button class="co-btn" data-tk="np-into" data-tk-id="${id}" data-tk-p="${esc(j.project || '')}"${o.busy && o.busy.has(`np:${i.id}`) ? ' disabled' : ''}>${esc(t('talk.npRecordInIt', { project: j.projectName || '' }))}</button>`);
   } else if (i.kind === 'work' && i.work) {
     const w = workOf(i, o.works);
-    parts.push(`<div class="co-proj"><span class="ring"></span><div><b>${esc(i.work.projectName || '')}</b><span>${struck ? `<s>${esc(i.work.title || '')}</s>` : esc(i.work.title || '')}</span></div></div>`);
-    if (!struck && i.newProject && (i.newProject.made || i.newProject.into) && notStarted(i, o.works)) parts.push(npStripHtml(i, o, 'note'));
+    // A project made in this talk by the name typed (a talk from 0.1.147 listed it by its folder's name).
+    parts.push(`<div class="co-proj"><span class="ring"></span><div><b>${esc((i.newProject && i.newProject.made && i.newProject.made.name) || i.work.projectName || '')}</b><span>${struck ? `<s>${esc(i.work.title || '')}</s>` : esc(i.work.title || '')}</span></div></div>`);
+    // Its project made in this talk: said once for the group, on its first piece of work nobody started.
+    if (!struck && i.newProject && (i.newProject.made || i.newProject.into) && notStarted(i, o.works)) {
+      const g = npGroup(o.all, i);
+      const first = g.find((x) => x.work && notStarted(x, o.works));
+      if (!first || first.id === i.id) parts.push(npStripHtml(g.length ? g : [i], o, 'note'));
+    }
     if (struck) parts.push(words('co-t sm'));
     else {
       const tag = w && !w.total ? `<span class="dk-tag dash">${esc(t('talk.noDoneWhenYet'))}</span>` : '';
@@ -209,7 +262,7 @@ export function itemHtml(i, o) {
     : `<span class="co-from">${dot(f.family, 7)}<span>${esc(t('talk.fromModelAt', { model, time: at }))}</span></span>`;
   const open = o.more === i.id;
   parts.push(`<div class="co-foot">${from}<button class="co-more${open ? ' on' : ''}" data-tk="more" data-tk-id="${id}" aria-label="${esc(t('ptalk.more'))}" aria-expanded="${open}">${TKI.more}</button></div>`);
-  if (open) parts.push(`<div class="tk-acts">${struck ? '' : `<button class="co-btn" data-tk="edit" data-tk-id="${id}">${esc(t('talk.edit'))}</button>`}<button class="co-btn" data-tk="${struck ? 'bring-back' : 'strike'}" data-tk-id="${id}"${busy ? ' disabled' : ''}>${esc(t(struck ? 'talk.bringBack' : 'talk.strike'))}</button></div>`);
+  if (open) parts.push(`<div class="tk-acts">${struck || grp.length > 1 ? '' : `<button class="co-btn" data-tk="edit" data-tk-id="${id}">${esc(t('talk.edit'))}</button>`}<button class="co-btn" data-tk="${struck ? 'bring-back' : 'strike'}" data-tk-id="${id}"${busy ? ' disabled' : ''}>${esc(t(struck ? 'talk.bringBack' : 'talk.strike'))}</button></div>`);
   return `<div class="co-it${struck ? ' struck' : ''}" data-tk-item="${id}">${parts.join('')}</div>`;
 }
 
@@ -237,11 +290,12 @@ export function talkOutHtml(tk, o) {
   const out = [`<div class="co-sub">${esc(t('ptalk.cameOutSub'))}</div>`];
   const items = (tk && tk.items) || [];
   const replies = new Set((((tk && tk.talk) || {}).messages || []).filter((m) => m.kind === 'reply').map((m) => m.id));
-  const io = { ...o, replies };
+  const io = { ...o, replies, all: items };
   if (tk && tk.open && !items.length) out.push(`<p class="tk-empty">${esc(t('talk.nothingYet'))}</p>`);
   // Work waiting for a new project: its own card first, "Became work · needs a new project", ringed in the work's blue.
   const waiting = items.filter(waitsForProject);
-  if (waiting.length) out.push(`<div class="co np" data-tk-kind="new-project"><div class="co-k wk">${esc(t('talk.becameWork'))} · ${esc(t('talk.npNeeds'))}</div>${waiting.map((i) => itemHtml(i, io)).join('<div class="co-sep"></div>')}</div>`);
+  // One line per new project, however many pieces of work wait for it.
+  if (waiting.length) out.push(`<div class="co np" data-tk-kind="new-project"><div class="co-k wk">${esc(t('talk.becameWork'))} · ${esc(t('talk.npNeeds'))}</div>${npEntries(waiting).map(([i, group]) => itemHtml(i, { ...io, group })).join('<div class="co-sep"></div>')}</div>`);
   for (const k of KINDS) {
     const its = items.filter((i) => i.kind === k && !waitsForProject(i));
     if (!its.length) continue;
@@ -252,7 +306,7 @@ export function talkOutHtml(tk, o) {
   }
   if (tk && !tk.open && (tk.past || []).length) {
     out.push(`<div class="co-h">${esc(t('talk.pastTitle'))}</div>`);
-    for (const p of tk.past.slice(0, 12)) out.push(`<div class="co" data-tk-past="${esc(p.talk)}"><div class="co-day">${esc(dayOf(p.startedAt, t))}</div>${p.items.map((i) => itemHtml(i, { ...io, past: true })).join('<div class="co-sep"></div>')}</div>`);
+    for (const p of tk.past.slice(0, 12)) out.push(`<div class="co" data-tk-past="${esc(p.talk)}"><div class="co-day">${esc(dayOf(p.startedAt, t))}</div>${npEntries(p.items).map(([i, group]) => itemHtml(i, { ...io, all: p.items, group, past: true })).join('<div class="co-sep"></div>')}</div>`);
   }
   if (tk && !tk.open && !(tk.past || []).length) out.push(`<p class="tk-empty">${esc(t('talk.emptyIntro'))}</p>`);
   out.push(whoHtml(tk, t));
@@ -276,8 +330,9 @@ export function talkThreadHtml(tk, o) {
       out.push(`<div class="tk-sw" data-tk-msg="${esc(m.id)}"><span>${dot(m.to && m.to.family, 7)}${esc(t('talk.youSwitchedTo'))} <b>${esc((m.to && m.to.name) || '')}</b>&nbsp;·&nbsp;${esc(clock(m.at))}</span></div>`);
     } else {
       const fam = famOf(m.model && m.model.family);
-      // A piece of work for a new project has its strip under the reply in place of a mark (the person's pick C).
-      const strips = items.filter((i) => i.from && i.from.reply === m.id && !i.struck && i.newProject).map((i) => npStripHtml(i, o, 'reply')).join('');
+      // A piece of work for a new project has its strip under the reply in place of a mark (the person's pick C): one
+      // strip per new project, under the reply its first piece of work came from.
+      const strips = items.filter((i) => i.from && i.from.reply === m.id && !i.struck && i.newProject && i.kind === 'work').map((i) => npGroup(items, i)).filter((g) => g.length && g[0].from && g[0].from.reply === m.id).filter((g, n, all) => all.findIndex((x) => x[0].id === g[0].id) === n).map((g) => npStripHtml(g, o, 'reply')).join('');
       const marks = items.filter((i) => i.from && i.from.reply === m.id && !i.struck && !i.newProject).map((i) => `<span class="tk-mk ${KIND_CLS[i.kind]}">${esc(i.kind === 'work' && i.work ? t('ptalk.workMark', { project: i.work.projectName || '' }) : t(KIND_WORD[i.kind]))}</span>`).join('');
       const body = m.text ? `<div class="bb md">${md(m.text)}</div>` : m.partial ? `<div class="bb tk-thinking"><span class="live"></span>${esc(t('talk.thinking'))}</div>` : '';
       out.push(`<div class="ch-it tk f-${fam}${o.hit === m.id ? ' hit' : ''}" data-tk-reply="${esc(m.id)}"><div class="ch-meta">${dot(fam)}<b>${esc((m.model && m.model.name) || '')}</b>${m.note ? `<span>${esc(m.note)}</span>` : ''}${m.partial ? '' : `<span>${esc(clock(m.at))}</span>`}</div>${body}${m.error ? `<div class="tk-err">${esc(m.error)}</div>` : ''}${marks ? `<div class="tk-mks">${marks}</div>` : ''}${strips}</div>`);

@@ -31,7 +31,8 @@ export const TALK_SCRIPT = [
 
 // A piece of work for a project that does not exist yet (the person's pick C, 2026-12-08: Talk's lead "couldn't record
 // it", there being no such project): asked as he asked it, answered as the picture has it, the work written with
-// --new-project and what was decided; his Make the project makes the project (the Mac's talk-make-the-project flow, the
+// --new-project (two pieces of work for the one new project, 2026-12-13: they drew two strips) and what was decided; his
+// Make the project makes the project, once, with both (the Mac's talk-make-the-project flow, the
 // phone's desk-talk-check).
 export const TALK_NEW_PROJECT_SAYS = [
   'Could the map show who amplifies whom?',
@@ -39,8 +40,10 @@ export const TALK_NEW_PROJECT_SAYS = [
 ];
 TALK_SCRIPT.push(
   { when: 'show who amplifies whom?', reply: 'So the map shows who amplifies whom. Want me to note that as a piece of work? If so, as a new project or under ideas?', marks: [] },
-  { when: 'make it as a new project', reply: 'It needs a project of its own, and making one is yours. The working name I\'d suggest is "Amplification map". The piece of work is written, with the full content: make the project and it is recorded in it.\n\nFor the node graph, I read "posting at the same places" broadly: accounts are linked when they post in the same pages, groups, threads or links, and the link gets stronger the more often they do.',
-    marks: [{ kind: 'work', newProject: 'Amplification map', title: 'Amplification map', text: 'A node graph of connected accounts: accounts posting at the same places visually coagulate.' }, { kind: 'decided', text: 'Amplification map is a project of its own, not an idea.' }] },
+  { when: 'make it as a new project', reply: 'It needs a project of its own, and making one is yours. The working name I\'d suggest is "Amplification map". Two pieces of work are written, with the full content: make the project and both are recorded in it.\n\nFor the node graph, I read "posting at the same places" broadly: accounts are linked when they post in the same pages, groups, threads or links, and the link gets stronger the more often they do.',
+    marks: [{ kind: 'work', newProject: 'Amplification map', title: 'Amplification map', text: 'A node graph of connected accounts: accounts posting at the same places visually coagulate.' },
+      { kind: 'work', newProject: 'Amplification map', title: 'Where accounts post', text: 'Collect where each account posts: pages, groups, threads and links, with how often.' },
+      { kind: 'decided', text: 'Amplification map is a project of its own, not an idea.' }] },
 );
 
 /** The stand-in for the lead's Claude Code: { env, dir }. */

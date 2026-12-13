@@ -6156,8 +6156,8 @@ function talkMoveWork(wk, projectWanted) {
 // named after the project right under the projects root, or under `parentFolder` (New work's Change, as New project's
 // Change for this one, checked as an existing folder is). Refused in words, nothing made: no name; a name that is a
 // project already (`code: 'project'`, with that project); a folder there with files in it (`code: 'exists'`, its slug;
-// an empty one is used, as New project uses it). `listAs`: the name it is listed under, when not the name typed (Talk
-// lists it by its folder's name).
+// an empty one is used, as New project uses it). `listAs`: the name it is listed under, when not the name typed (none
+// of its callers now: Talk lists the name typed too, since 2026-12-13).
 async function makeQuietProject({ name, goal, parentFolder = null, listAs = null }) {
   const err = (status, m, extra = {}) => { const e = new Error(m); e.status = status; Object.assign(e, extra); return e; };
   const typed = String(name || '').replace(/\s+/g, ' ').trim();
@@ -6188,10 +6188,12 @@ async function makeQuietProject({ name, goal, parentFolder = null, listAs = null
 }
 
 // Make the project (Talk, the person's tap, docs/TALK.md): made as makeQuietProject makes one, right under the projects
-// root, listed under its folder's name, then the piece of work the talk wrote recorded in it as any Work note is
-// (talkCreateWork: its brief through ensureBrief), not started.
+// root, listed under the name typed as New work and New project list theirs (2026-12-13: "episode-tutor made in" read
+// as the folder, not the project), then the piece of work the talk wrote recorded in it as any Work note is
+// (talkCreateWork: its brief through ensureBrief), not started. The group's other pieces of work follow through
+// talkCreateWork (talk.mjs makeProject).
 async function talkMakeProject({ name, title, text, model }) {
-  const r = await makeQuietProject({ name, goal: text, listAs: registry.slug(String(name || '').replace(/\s+/g, ' ').trim()) });
+  const r = await makeQuietProject({ name, goal: text });
   console.log(`talk: made ${r.id} in ${r.folder} with its brief ${r.brief}`);
   const work = await talkCreateWork({ project: r.id, title, text, model });
   return { project: r.id, projectName: work.projectName, folder: r.folder, brief: r.brief, work };
@@ -6255,7 +6257,7 @@ const talkView = () => talk.view({ who: talkWho(snapshot.works, ((registry.load(
 //   POST /api/talk/stop   {}
 //   POST /api/talk/end    {}
 //   POST /api/talk/item   { id, action: edit|strike|keep|save|start|park|unpark|work, text?, project? }
-//   POST /api/talk/make-project { id, name } or { id, project }
+//   POST /api/talk/make-project { id, name } or { id, project }: the item's whole group (one new project)
 async function talkWrite(req, res, p) {
   let body;
   // A message said may be long (talk.MAX_SAY, with room for its JSON escapes); the other routes are small.
@@ -6267,7 +6269,7 @@ async function talkWrite(req, res, p) {
     if (p === '/api/talk/stop') return sendJson(res, 200, { ok: true, talk: decorate(talk.stop()) });
     if (p === '/api/talk/end') return sendJson(res, 200, { ok: true, talk: decorate(talk.end()) });
     if (p === '/api/talk/item') { const r = await talk.item(b); return sendJson(res, 200, { ok: true, item: r.item, talk: talkView() }); }
-    if (p === '/api/talk/make-project') { const r = await talk.makeProject({ id: b.id, name: b.name == null ? null : String(b.name), project: b.project ? String(b.project) : null }); return sendJson(res, 200, { ok: true, item: r.item, talk: talkView() }); }
+    if (p === '/api/talk/make-project') { const r = await talk.makeProject({ id: b.id, name: b.name == null ? null : String(b.name), project: b.project ? String(b.project) : null }); return sendJson(res, 200, { ok: true, item: r.item, items: r.items, talk: talkView() }); }
   } catch (e) { return sendJson(res, e.status || 500, { error: e.message || String(e), ...(e.code ? { code: e.code } : {}), ...(e.project ? { project: e.project } : {}), ...(e.folder ? { folder: e.folder } : {}) }); }
   return sendJson(res, 404, { error: 'unknown' });
 }

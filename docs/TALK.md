@@ -251,9 +251,28 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   the project first under Idle, tagged "new" (made in the last day and nothing
   run in it yet; in sight while Idle is folded). Ideas' From Talk leaves a
   waiting one out (it waits on its Make the project); after End talk its strip
-  stays on its line among the past talks' outcomes. **[mine]**: the project is
-  listed under its folder's name, as the picture shows ("amplification-map"),
-  its brief titled with the name typed ("# Amplification map"). New work's
+  stays on its line among the past talks' outcomes. The project is listed
+  under the name typed, as New work and New project list theirs, and the made
+  line names it so ("Episode tutor made in ...", 2026-12-13: the folder's name
+  read as the folder), its brief titled with it too.
+  **One new project, one group [2026-12-13]** (two pieces of work written for
+  one new project drew two strips under the reply and two notes; Make the
+  project on one left the other with its Make the project, the folder then
+  taken): each piece of work for a new project carries `newProject.group`, the
+  first one's id, shared by each later one in the talk with the same name
+  while that one waits. One strip under the reply its first one came from, one
+  note in Came out of this ("N pieces of work, one project", each title on its
+  own line, "The N pieces of work are recorded in it, not started."), one name
+  for the group. Make the project makes one folder and one brief and records
+  every piece of work of the group (the route answers with `items`); Record it
+  in <project> ("Record them in" for several) records the whole group; Strike
+  and Bring it back on the note act on its waiting pieces of work together, and
+  that note has no Edit. After it, one made line for the group ("The N pieces
+  of work are recorded in it.") with Start it for each. A talk.json from
+  before groups is grouped on load by the same name (the talk record only); a
+  piece of work left waiting beside its group's made project (`joins`) shows in
+  the made strip and in Became work with Record it in <project>, which records
+  it there, nothing made again. New work's
   New project... (2026-12-12, its picture A) makes its project the same way
   (server/index.mjs makeQuietProject) and draws the same strip
   (apps/macos ProjectStrip.swift), with Change for the folder and no Make the

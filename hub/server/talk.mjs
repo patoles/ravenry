@@ -106,8 +106,30 @@ function load() {
   } catch { data = blank(); }
   // A reply that was coming when the hub stopped never comes now.
   for (const m of (data.open && data.open.messages) || []) if (m.partial) { m.partial = false; if (!m.text) m.error = 'Ravenry restarted before the reply came.'; }
+  grouped(data);
   return data;
 }
+
+// One new project, one group (2026-12-13: two pieces of work written for one new project drew two strips, two notes,
+// and Make the project on one left the other waiting for a folder that was then taken). Every piece of work the lead
+// wrote for a new project carries its group: the first one's id, shared by each later one in the same talk with the
+// same name while that one waits. Make the project, Record it in <project>, Strike and Bring it back act on the group.
+const npKey = (s) => oneLine(s).toLowerCase();
+/** Items written before groups (talk.json of 0.1.147 and earlier): each joins the first earlier one of its talk with
+ * the same name, made or waiting, else is its own. Idempotent, and only the talk record changes (saved with the next
+ * change): a piece of work left waiting beside its made sibling then shows as part of the made group. */
+function grouped(d) {
+  for (const it of d.items) {
+    if (!it.newProject || it.newProject.group) continue;
+    const k = npKey(it.newProject.name);
+    const prev = d.items.find((x) => x !== it && x.talk === it.talk && x.newProject && x.newProject.group && npKey(x.newProject.name) === k);
+    it.newProject.group = prev ? prev.newProject.group : it.id;
+  }
+}
+/** The pieces of work of an item's group, in the order the lead wrote them (struck ones too). */
+const groupOf = (d, it) => (it && it.newProject ? d.items.filter((x) => x.talk === it.talk && x.kind === 'work' && x.newProject && x.newProject.group === it.newProject.group) : []);
+/** The group's piece of work whose project is made (or recorded in the project there is), if one is. */
+const madeOf = (d, it) => groupOf(d, it).find((x) => x.work && (x.newProject.made || x.newProject.into)) || null;
 
 function save() {
   const d = load();
@@ -472,6 +494,11 @@ export async function item({ id, action, text, project } = {}) {
     const w = oneLine(text);
     if (!w || Buffer.byteLength(w) > MAX_ITEM) throw fail(400, `1 to ${MAX_ITEM} bytes.`);
     if (w !== it.text) { it.text = w; it.edited = { at: iso() }; }
+  } else if ((action === 'strike' || action === 'keep') && it.kind === 'work' && it.newProject && !it.work) {
+    // A piece of work still waiting for its new project: the group's waiting ones together (one note in Came out of this).
+    const strike = action === 'strike';
+    for (const x of groupOf(d, it)) if (!x.work && !!x.struck !== strike) x.struck = strike ? { at: iso() } : null;
+    it.struck = strike ? (it.struck || { at: iso() }) : null;
   } else if (action === 'strike') {
     // A piece of work nobody started goes with it: its plan out of the brief, its record out of the works store,
     // kept here (it.taken) so Bring it back puts it back. A started one stays where it is; only the item is struck.
@@ -560,7 +587,9 @@ export async function note({ kind, text, project = null, title = null, newProjec
     if (project) throw fail(400, 'Either --project (a project there is) or --new-project (one the person makes), not both.');
     const have = deps.projectIdOf ? deps.projectIdOf(name) : null;
     if (have) throw fail(409, `There is a project called ${name} already: note it there with --project "${name}".`);
-    it.newProject = { name, title: oneLine(title).slice(0, 80) || null, model: reply ? reply.model.name : null };
+    // The same new project as one still waiting in this talk: its group (one strip, one note, one Make the project).
+    const sib = d.items.find((x) => x.talk === t.id && x.kind === 'work' && x.newProject && !x.work && !x.struck && npKey(x.newProject.name) === npKey(name));
+    it.newProject = { name, title: oneLine(title).slice(0, 80) || null, model: reply ? reply.model.name : null, group: sib ? sib.newProject.group : it.id };
   } else if (kind === 'work') {
     if (!deps.createWork) throw fail(500, 'Pieces of work cannot be made here.');
     const wk = await deps.createWork({ project, title: oneLine(title).slice(0, 80) || null, text: w, model: reply ? reply.model.name : null });
@@ -588,9 +617,11 @@ export function workNotes() {
 let making = null;
 /**
  * Make the project (the person's tap on a piece of work that waits for a new project, docs/TALK.md): the project made
- * under the projects root with its brief, as New project makes one, and the piece of work recorded in it, not
- * started. `name`: the project's name as the person left it in the strip or the note (the same one in both). With
- * `project` in place of a name: the work recorded in that project there is (offered when the name is one already).
+ * under the projects root with its brief, as New project makes one, and every piece of work of its group (the same new
+ * project in this talk) recorded in it, not started: one folder, one brief. `name`: the project's name as the person
+ * left it in the strip or the note (the same one in both). With `project` in place of a name: the group recorded in that
+ * project there is (offered when the name is one already). A group whose project is made already (a piece of work left
+ * waiting beside it, 0.1.147 and earlier): the waiting ones recorded in that project, nothing made.
  */
 export async function makeProject({ id, name = null, project = null } = {}) {
   const d = load();
@@ -601,27 +632,46 @@ export async function makeProject({ id, name = null, project = null } = {}) {
   if (it.work) throw fail(409, `Its project is made already: ${it.work.projectName}.`);
   if (making) throw fail(409, 'A project is being made: wait for it.');
   if (!deps.makeProject || !deps.createWork) throw fail(500, 'Projects cannot be made here.');
-  const { title, model } = it.newProject;
+  const members = groupOf(d, it).filter((x) => !x.work && !x.struck);
+  const done = madeOf(d, it);
+  const into = project || (done ? done.project || done.work.project : null);
   making = id;
+  const recorded = [];
   try {
-    if (project) {
-      const wk = await deps.createWork({ project, title, text: it.text, model });
-      it.work = wk;
-      it.project = wk.project;
-      it.newProject = { ...it.newProject, into: { project: wk.project, projectName: wk.projectName, at: iso() } };
+    if (into) {
+      for (const x of members) {
+        const wk = await deps.createWork({ project: into, title: x.newProject.title, text: x.text, model: x.newProject.model });
+        x.work = wk;
+        x.project = wk.project;
+        x.newProject = { ...x.newProject, into: { project: wk.project, projectName: wk.projectName, at: iso() } };
+        recorded.push(x);
+      }
     } else {
       const w = oneLine(name == null ? it.newProject.name : name);
       if (!w) throw fail(400, 'Give the project a name first.');
-      const r = await deps.makeProject({ name: w, title: title || it.newProject.name, text: it.text, model });
-      it.work = r.work;
-      it.project = r.work.project;
-      it.newProject = { ...it.newProject, made: { project: r.project, projectName: r.projectName, name: w, folder: r.folder, brief: r.brief, at: iso() } };
+      const [first, ...rest] = members;
+      const r = await deps.makeProject({ name: w, title: first.newProject.title || first.newProject.name, text: first.text, model: first.newProject.model });
+      const made = { project: r.project, projectName: r.projectName, name: w, folder: r.folder, brief: r.brief, at: iso() };
+      first.work = r.work;
+      first.project = r.work.project;
+      first.newProject = { ...first.newProject, made };
+      recorded.push(first);
+      for (const x of rest) {
+        const wk = await deps.createWork({ project: r.project, title: x.newProject.title || x.newProject.name, text: x.text, model: x.newProject.model });
+        x.work = wk;
+        x.project = wk.project;
+        x.newProject = { ...x.newProject, made };
+        recorded.push(x);
+      }
     }
-  } finally { making = null; }
-  deps.log(`${it.talk}: the person made ${it.work.projectName} for "${it.work.title}"${it.newProject.into ? ' (a project there was)' : ''}`);
-  save();
-  changed(true);
-  return { item: itemView(it), talk: view() };
+  } finally {
+    making = null;
+    // What was recorded stays recorded, a later piece of work refused or not (it then shows Record it in <project>).
+    if (recorded.length) { save(); changed(true); }
+  }
+  const pn = recorded[0].work.projectName;
+  deps.log(`${it.talk}: the person ${into ? 'recorded' : 'made'} ${pn} for ${recorded.map((x) => `"${x.work.title}"`).join(', ')}${into ? ' (a project there was)' : ''}`);
+  return { item: itemView(it), items: recorded.map((x) => itemView(x)), talk: view() };
 }
 
 /** Work written in Talk that waits for a project the person makes (`ravenry talk desk` lists them): { id, name, title }. */
@@ -664,7 +714,10 @@ export async function move({ item, project = null } = {}) {
 // ------------------------------------------------------------ views
 
 function itemView(i) {
-  return { id: i.id, kind: i.kind, text: i.text, talk: i.talk, at: i.at, from: i.from ? { model: i.from.model, family: i.from.family || 'other', at: i.from.at, reply: i.from.reply } : null, struck: !!i.struck, edited: !!i.edited, saved: i.saved ? { decision: i.saved.decision, at: i.saved.at } : null, project: i.project || null, work: i.work || null, parked: !!i.parked, newProject: i.newProject ? { name: i.newProject.name, title: i.newProject.title || null, made: i.newProject.made || null, into: i.newProject.into || null } : null };
+  // A piece of work still waiting while its group's project is made: it joins that project (Record it in <project>).
+  const done = i.newProject && !i.work ? madeOf(load(), i) : null;
+  const joins = done ? { item: done.id, project: done.project || done.work.project, projectName: done.newProject.made ? done.newProject.made.name || done.newProject.made.projectName : done.newProject.into.projectName } : null;
+  return { id: i.id, kind: i.kind, text: i.text, talk: i.talk, at: i.at, from: i.from ? { model: i.from.model, family: i.from.family || 'other', at: i.from.at, reply: i.from.reply } : null, struck: !!i.struck, edited: !!i.edited, saved: i.saved ? { decision: i.saved.decision, at: i.saved.at } : null, project: i.project || null, work: i.work || null, parked: !!i.parked, newProject: i.newProject ? { name: i.newProject.name, title: i.newProject.title || null, group: i.newProject.group || i.id, made: i.newProject.made || null, into: i.newProject.into || null, joins } : null };
 }
 
 function msgView(m) {

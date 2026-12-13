@@ -120,6 +120,55 @@ extension SelfTestBoard {
         check("talk_past_work_names_its_project", page.rows.first { $0.key.hasPrefix("past:") }.map { findLabel($0.value) { $0 == "reel-maker" } } ?? false)
         check("talk_ended_no_came_out_heading", !findLabel(page.side) { $0 == t("talk.cameOut") || $0 == t("talk.cameOutSub") } && page.rows["who"] != nil)
         deskShot("talk-ended.png")
+
+        // One new project, one group (2026-12-13: two pieces of work for one new project drew two strips under the reply and
+        // two notes; Make the project on one left the other with its Make the project). Drawn from a pinned talk: two
+        // waiting for one new project, then a talk from 0.1.147 with one made and one left waiting beside it.
+        if let base = hub.state?.raw {
+            let at = ISO8601DateFormatter().string(from: Date())
+            let from: [String: Any] = ["reply": "m1", "model": "Opus 5.5", "family": "opus", "at": at]
+            func pinTalk(_ items: [[String: Any]]) {
+                var raw = base
+                raw["talk"] = ["open": true, "lead": ["assistant": "claude", "model": "opus", "name": "Opus 5.5", "family": "opus"], "assistants": [], "projectsRoot": "~/Projects", "who": [], "past": [],
+                               "talk": ["id": "tk-g", "startedAt": at, "replying": false, "messages": [["id": "u1", "kind": "you", "text": "Make it a new project.", "at": at, "pictures": []],
+                                                                                                        ["id": "m1", "kind": "reply", "text": "Two pieces of work are written for Episode tutor.", "at": at, "model": ["name": "Opus 5.5", "family": "opus"]]]],
+                               "items": items] as [String: Any]
+                d.pinned = HubState(raw)
+                settle(0.6)
+            }
+            func np(_ title: String, made: [String: Any]? = nil, joins: [String: Any]? = nil) -> [String: Any] {
+                ["name": "Episode tutor", "title": title, "group": "tgA", "made": made ?? NSNull(), "into": NSNull(), "joins": joins ?? NSNull()]
+            }
+            pinTalk([["id": "tgA", "kind": "work", "text": "Check whether an app already builds lessons.", "at": at, "from": from, "struck": false, "work": NSNull(), "newProject": np("Competitors and feasibility")],
+                     ["id": "tgB", "kind": "work", "text": "Variants of the hint, as pictures only.", "at": at, "from": from, "struck": false, "work": NSNull(), "newProject": np("Mockups of hint and lesson")]])
+            let titleLabels = (0..<2).compactMap { page.rows["npTitle:tgA:\($0)"] as? NSTextField }
+            let titles = titleLabels.map(\.stringValue)
+            // Whole: the words need no more height than the line has at its own width.
+            func fits(_ l: NSTextField) -> Bool { (l.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: l.bounds.width, height: 10_000)).height ?? 0) <= l.bounds.height + 1 }
+            let whole = titleLabels.count == 2 && titleLabels.allSatisfy(fits)
+            check("talk_group_one_strip_under_the_reply", page.rows["np:reply:tgA"] != nil && page.rows["np:reply:tgB"] == nil && page.buttons["make:reply:tgA"] != nil && page.buttons["make:reply:tgB"] == nil,
+                  page.rows.keys.filter { $0.hasPrefix("np") }.sorted().joined(separator: " "))
+            check("talk_group_one_note_with_both_titles", page.rows["card:newProject"] != nil && page.buttons["make:note:tgA"] != nil && page.buttons["make:note:tgB"] == nil && titles == ["Competitors and feasibility", "Mockups of hint and lesson"]
+                  && findLabel(page.side) { $0 == t("talk.npWorksN", ["n": "2"]) } && findLabel(page.side) { $0 == t("talk.npRecordedN", ["n": "2"]) } && page.buttons["edit:tgA"] == nil && whole,
+                  "\(titles.joined(separator: "|")) \(titleLabels.map { "\(Int($0.bounds.width))/\(Int($0.intrinsicContentSize.width))" }) edit \(page.buttons["edit:tgA"] != nil) works \(findLabel(page.side) { $0 == t("talk.npWorksN", ["n": "2"]) })")
+            deskShot("talk-group-waiting.png")
+            let made: [String: Any] = ["project": "episode-tutor", "projectName": "episode-tutor", "name": "Episode tutor", "folder": "~/Projects/episode-tutor", "brief": "BRIEF.md", "at": at]
+            pinTalk([["id": "tgA", "kind": "work", "text": "Check whether an app already builds lessons.", "at": at, "from": from, "struck": false, "project": "episode-tutor",
+                      "work": ["id": "w-ept-a", "project": "episode-tutor", "projectName": "episode-tutor", "title": "Competitors and feasibility"], "newProject": np("Competitors and feasibility", made: made)],
+                     ["id": "tgB", "kind": "work", "text": "Variants of the hint, as pictures only.", "at": at, "from": from, "struck": false, "work": NSNull(),
+                      "newProject": np("Mockups of hint and lesson", joins: ["item": "tgA", "project": "episode-tutor", "projectName": "Episode tutor"])]])
+            let done = (page.rows["npDone:strip:tgA"] as? NSTextField)?.stringValue ?? ""
+            // The made line on the side whole at this window's width (it was cut, "The work is recor...").
+            let sideDone = page.rows["npDone:note:tgA"] as? NSTextField
+            check("talk_group_made_note_line_whole", sideDone.map { fits($0) && $0.bounds.width > 100 } ?? false,
+                  sideDone.map { "\($0.stringValue) \(Int($0.bounds.width))x\(Int($0.bounds.height)) / \(Int($0.intrinsicContentSize.width))x\(Int($0.intrinsicContentSize.height))" } ?? "no line")
+            check("talk_group_made_named_as_typed_on_the_side", findLabel(page.rows["card:work"] ?? page.side) { $0 == "Episode tutor" } && !findLabel(page.rows["card:work"] ?? page.side) { $0 == "episode-tutor" })
+            check("talk_group_made_one_strip_with_the_one_left", page.rows["np:reply:tgA"] != nil && page.rows["np:reply:tgB"] == nil && !page.buttons.keys.contains { $0.hasPrefix("make:") } && page.buttons["npStart:reply:tgA"] != nil && page.buttons["npJoin:reply:tgB"] != nil
+                  && done.hasPrefix("Episode tutor made in ~/Projects/episode-tutor") && page.rows["card:newProject"] == nil && page.buttons["npJoin:tgB"] != nil, "\(done) | \(page.buttons.keys.sorted().joined(separator: " "))")
+            deskShot("talk-group-made-leftover.png")
+            d.pinned = nil
+            settle(0.5)
+        }
         // Leaving: Esc, then the row again and All projects.
         // Esc lets go of the message box first (as every Desk field does), then leaves the page.
         _ = escKey()

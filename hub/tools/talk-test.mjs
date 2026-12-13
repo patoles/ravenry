@@ -296,6 +296,63 @@ out({ type: 'result', result: 'Answered.', session_id: 's-caps' });
   talk._reset();
 }
 
+// ------------------------------------------------------------ one new project, one group: a talk written before groups
+// 2026-12-13: two pieces of work for one new project drew two strips; Make the project on one made the project and left
+// the other waiting, its Make the project then refused (the folder taken). A talk.json of 0.1.147 as it stood then: the
+// first made, the second waiting, neither with a group. Loaded, the second joins the first's group and its made project;
+// Make the project on it records it there, nothing made again. Only the talk record changes.
+{
+  const at = new Date().toISOString();
+  const made = { project: 'episode-tutor', projectName: 'episode-tutor', name: 'Episode tutor', folder: '~/Projects/episode-tutor', brief: 'BRIEF.md', at };
+  const from = { reply: 'm1', assistant: 'claude', model: 'Opus 5.5', modelId: 'opus', family: 'opus', at };
+  const base = { kind: 'work', talk: 'tk-old', at, from, struck: null, edited: null, saved: null };
+  fs.mkdirSync(path.dirname(talk.FILE), { recursive: true });
+  fs.writeFileSync(talk.FILE, JSON.stringify({ version: 1, lead: { assistant: 'claude', model: 'opus' }, names: {}, talks: [],
+    open: { id: 'tk-old', startedAt: at, messages: [{ id: 'm1', kind: 'reply', text: 'Written.', at, assistant: 'claude', model: { id: 'opus', name: 'Opus 5.5', family: 'opus' } }], session: null },
+    items: [
+      { ...base, id: 'tiA', text: 'Check whether an app already builds lessons.', project: 'episode-tutor', work: { id: 'wA', project: 'episode-tutor', projectName: 'episode-tutor', title: 'Competitors and feasibility' }, newProject: { name: 'Episode tutor', title: 'Competitors and feasibility', model: 'Opus 5.5', made } },
+      { ...base, id: 'tiB', text: 'Variants of the hint, as pictures only.', project: null, work: null, newProject: { name: 'Episode tutor', title: 'Mockups of hint and lesson', model: 'Opus 5.5' } },
+    ] }));
+  const recorded = [];
+  let madeCalls = 0;
+  talk._reset();
+  talk.init({ log: () => {}, onChange: () => {}, installed: () => ({ claude: true }), seenModels: () => [],
+    createWork: async ({ project, title }) => { recorded.push({ project, title }); return { id: `w${recorded.length}x`, project, projectName: 'Episode tutor', title }; },
+    makeProject: async () => { madeCalls++; throw new Error('made again'); } });
+  const v1 = talk.view();
+  const [a1, b1] = v1.items;
+  check('a talk written before groups: the waiting sibling joins the made one\'s group and its project (one made line, no second strip)', a1.newProject.group === 'tiA' && b1.newProject.group === 'tiA' && !b1.work && !!b1.newProject.joins && b1.newProject.joins.project === 'episode-tutor' && b1.newProject.joins.projectName === 'Episode tutor' && a1.newProject.joins === null, JSON.stringify(v1.items.map((i) => i.newProject)));
+  talk._reset();
+  const v2 = talk.view();
+  check('the grouping on load is the same each time', v2.items[1].newProject.group === 'tiA', JSON.stringify(v2.items[1].newProject));
+  const r = await talk.makeProject({ id: 'tiB', name: 'Episode tutor' });
+  const b2 = r.talk.items.find((i) => i.id === 'tiB');
+  check('Make the project on the leftover records it in the made project, nothing made again', madeCalls === 0 && recorded.length === 1 && recorded[0].project === 'episode-tutor' && recorded[0].title === 'Mockups of hint and lesson' && !!b2.work && b2.newProject.into.project === 'episode-tutor' && b2.newProject.joins === null && r.items.length === 1, JSON.stringify({ madeCalls, recorded, b2: b2.newProject }));
+  // Stubbed groups, made at once: three notes, two names; one make records the two of its group, the other still waits.
+  fs.writeFileSync(talk.FILE, JSON.stringify({ version: 1, lead: { assistant: 'claude', model: 'opus' }, names: {}, talks: [],
+    open: { id: 'tk-g', startedAt: at, messages: [{ id: 'm1', kind: 'reply', text: 'Written.', at, assistant: 'claude', model: { id: 'opus', name: 'Opus 5.5', family: 'opus' } }], session: null },
+    items: [
+      { ...base, talk: 'tk-g', id: 'tg1', text: 'One.', project: null, work: null, newProject: { name: 'Garden planner', title: 'Beds', model: 'Opus 5.5', group: 'tg1' } },
+      { ...base, talk: 'tk-g', id: 'tg2', text: 'Two.', project: null, work: null, newProject: { name: 'Other thing', title: 'Other', model: 'Opus 5.5', group: 'tg2' } },
+      { ...base, talk: 'tk-g', id: 'tg3', text: 'Three.', project: null, work: null, newProject: { name: 'Garden planner', title: 'Watering', model: 'Opus 5.5', group: 'tg1' } },
+    ] }));
+  talk._reset();
+  recorded.length = 0;
+  const mk = [];
+  talk.init({ makeProject: async ({ name, title }) => { mk.push({ name, title }); return { project: 'garden-planner', projectName: name, folder: '~/Projects/garden-planner', brief: 'BRIEF.md', work: { id: 'wg1', project: 'garden-planner', projectName: name, title } }; } });
+  const sk = await talk.item({ id: 'tg3', action: 'strike' });
+  const struckBoth = sk.talk.items.filter((i) => i.struck).map((i) => i.id).sort().join();
+  await talk.item({ id: 'tg1', action: 'keep' });
+  const r2 = await talk.makeProject({ id: 'tg3', name: 'Garden planner' });
+  const it2 = r2.talk.items;
+  check('a group: Strike and Bring it back act on its waiting pieces of work together; one make makes the project once and records both, the other group still waits',
+    struckBoth === 'tg1,tg3' && mk.length === 1 && mk[0].title === 'Beds' && recorded.length === 1 && recorded[0].project === 'garden-planner' && recorded[0].title === 'Watering' && r2.items.length === 2
+      && it2.find((i) => i.id === 'tg1').newProject.made.name === 'Garden planner' && it2.find((i) => i.id === 'tg3').newProject.made.folder === '~/Projects/garden-planner' && !it2.find((i) => i.id === 'tg2').work,
+    JSON.stringify({ struckBoth, mk, recorded, items: it2.map((i) => [i.id, !!i.work, !!i.struck]) }));
+  fs.rmSync(talk.FILE, { force: true });
+  talk._reset();
+}
+
 // ------------------------------------------------------------ live, through a real board and daemon
 const BIN = process.env.RAVENRYD_BIN && path.resolve(process.env.RAVENRYD_BIN);
 if (!BIN) {
@@ -649,12 +706,12 @@ check('live: the next talk is a new session, on the model last chosen', again.st
   const AMP = path.join(ROOTP, 'amplification-map');
   const ampBrief = fs.existsSync(path.join(AMP, 'BRIEF.md')) ? fs.readFileSync(path.join(AMP, 'BRIEF.md'), 'utf8') : '';
   const entry = regNow().find((x) => x.folder === AMP);
-  check('live: Make the project makes the folder under the projects root with its brief, as New project does, listed under its folder\'s name', mk.status === 200 && !!entry && entry.id === 'amplification-map' && entry.name === 'amplification-map' && entry.brief === 'BRIEF.md' && !!entry.created && regNow().length === reg0 + 1 && ampBrief.startsWith('# Amplification map\n') && /Goal: A node graph of connected accounts/.test(ampBrief) && fs.existsSync(path.join(AMP, '.git')), mk.text + ampBrief);
-  check('live: the piece of work is recorded in it, not started, with no done-when yet', ampBrief.includes('### Amplification map') && ampBrief.includes(planfmt.TALK_LINE) && !/Done when/.test(ampBrief) && !!mk.body && mk.body.item.work.projectName === 'amplification-map' && !mk.body.item.work.started, ampBrief);
+  check('live: Make the project makes the folder under the projects root with its brief, as New project does, listed under the name typed (as New work and New project list theirs)', mk.status === 200 && !!entry && entry.id === 'amplification-map' && entry.name === 'Amplification map' && entry.brief === 'BRIEF.md' && !!entry.created && regNow().length === reg0 + 1 && ampBrief.startsWith('# Amplification map\n') && /Goal: A node graph of connected accounts/.test(ampBrief) && fs.existsSync(path.join(AMP, '.git')), mk.text + ampBrief);
+  check('live: the piece of work is recorded in it, not started, with no done-when yet', ampBrief.includes('### Amplification map') && ampBrief.includes(planfmt.TALK_LINE) && !/Done when/.test(ampBrief) && !!mk.body && mk.body.item.work.projectName === 'Amplification map' && !mk.body.item.work.started && mk.body.items.length === 1 && mk.body.item.newProject.group === pi.id, ampBrief);
   const wm = await until(async () => (await stateWorks()).find((x) => x.id === mk.body.item.work.id));
   check('live: in the works store: unstarted, from Talk, no session', !!wm && wm.state === 'unstarted' && wm.fromTalk === true && wm.total === 0 && wm.sessions.length === 0, JSON.stringify(wm && { state: wm.state, fromTalk: wm.fromTalk }));
   const after = (await talkNow()).items.find((i) => i.id === pi.id);
-  check('live: the item says the project was made: its name, its folder, the work in it', !!after && !!after.newProject.made && after.newProject.made.projectName === 'amplification-map' && after.newProject.made.folder === AMP && after.newProject.made.name === 'Amplification map' && after.project === 'amplification-map', JSON.stringify(after && after.newProject));
+  check('live: the item says the project was made: its name, its folder, the work in it', !!after && !!after.newProject.made && after.newProject.made.projectName === 'Amplification map' && after.newProject.made.folder === AMP && after.newProject.made.name === 'Amplification map' && after.project === 'amplification-map', JSON.stringify(after && after.newProject));
   const st = (await call('GET', '/api/state')).body;
   const sp = (st.projects || []).find((x) => x.id === 'amplification-map');
   check('live: the board lists the new project, saying when it was made', !!sp && !!sp.created, JSON.stringify(sp && { id: sp.id, created: sp.created }));
@@ -675,7 +732,35 @@ check('live: the next talk is a new session, on the model last chosen', again.st
   const sk = ti3 ? await call('POST', '/api/talk/item', { id: ti3.id, action: 'strike' }) : null;
   const mkStruck = ti3 ? await call('POST', '/api/talk/make-project', { id: ti3.id, name: 'Third thing' }) : null;
   check('live: struck while it waits: struck, and Make the project refused until it is brought back', !!sk && sk.status === 200 && sk.body.item.struck && !!mkStruck && mkStruck.status === 409 && /struck/.test(mkStruck.body.error) && !fs.existsSync(path.join(ROOTP, 'third-thing')), mkStruck && mkStruck.text);
-  check('live: nothing was made outside the projects root', fs.readdirSync(ROOTP).sort().join() === 'amplification-map,taken-name', fs.readdirSync(ROOTP).join());
+  // Two pieces of work for one new project (2026-12-13: two strips, two notes, two Make the project): one group; one tap
+  // makes one folder with one brief and records both, not started.
+  nr = await repliesNow();
+  await call('POST', '/api/talk/say', { text: 'Both, in one project. MARK work+Episode-tutor~Competitors-and-feasibility: Check whether an app already builds lessons from a watched video. | MARK work+Episode-tutor~Mockups-of-hint-and-lesson: Variants of the in-video hint, as pictures only.' });
+  const de = await replyDone(nr + 1);
+  const eps = de ? de.t.items.filter((i) => i.newProject && i.newProject.name === 'Episode tutor') : [];
+  check('live: two pieces of work for one new project are one group (the first one\'s), from one reply, nothing made', eps.length === 2 && eps[0].newProject.group === eps[0].id && eps[1].newProject.group === eps[0].id && eps.every((i) => !i.work && i.from.reply === de.r.id) && !fs.existsSync(path.join(ROOTP, 'episode-tutor')), JSON.stringify(eps.map((i) => i.newProject)));
+  const regE = regNow().length;
+  const mkE = eps.length === 2 ? await call('POST', '/api/talk/make-project', { id: eps[1].id, name: 'Episode tutor' }) : null;
+  const EPT = path.join(ROOTP, 'episode-tutor');
+  const eBrief = fs.existsSync(path.join(EPT, 'BRIEF.md')) ? fs.readFileSync(path.join(EPT, 'BRIEF.md'), 'utf8') : '';
+  const eItems = (await talkNow()).items.filter((i) => i.newProject && i.newProject.name === 'Episode tutor');
+  check('live: one Make the project makes one folder with one brief, listed under the name typed, and records both pieces of work in it',
+    !!mkE && mkE.status === 200 && mkE.body.items.length === 2 && regNow().length === regE + 1 && regNow().filter((x) => x.folder === EPT).length === 1 && regNow().find((x) => x.folder === EPT).name === 'Episode tutor'
+      && eBrief.includes('### Competitors and feasibility') && eBrief.includes('### Mockups of hint and lesson') && eItems.length === 2 && eItems.every((i) => i.work && i.work.projectName === 'Episode tutor' && !i.work.started && i.newProject.made && i.newProject.made.folder === EPT && i.newProject.made.name === 'Episode tutor'),
+    (mkE && mkE.text) + eBrief);
+  const eWorks = await until(async () => { const ws = await stateWorks(); const got = eItems.map((i) => ws.find((x) => x.id === i.work.id)); return got.every(Boolean) ? got : null; });
+  check('live: both in the works store, unstarted, from Talk', !!eWorks && eWorks.every((w) => w.state === 'unstarted' && w.fromTalk === true && w.sessions.length === 0), JSON.stringify(eWorks && eWorks.map((w) => w.state)));
+  const again3 = await call('POST', '/api/talk/make-project', { id: eps[0].id, name: 'Episode tutor' });
+  check('live: the other piece of work of the group has its project already: a second tap is refused, nothing more made', again3.status === 409 && /made already/.test(again3.body.error) && fs.readdirSync(ROOTP).filter((f) => f.startsWith('episode-tutor')).length === 1, again3.text);
+  // Record it in <project> for a group: both pieces of work in the project there is.
+  nr = await repliesNow();
+  await call('POST', '/api/talk/say', { text: 'Two more. MARK work+Docs-pages~Pages-index: An index page. | MARK work+Docs-pages~Pages-search: A search box.' });
+  const dp = await replyDone(nr + 1);
+  const dps = dp ? dp.t.items.filter((i) => i.newProject && i.newProject.name === 'Docs pages') : [];
+  const intoG = dps.length === 2 ? await call('POST', '/api/talk/make-project', { id: dps[0].id, project: 'docs' }) : null;
+  const docsMd = fs.readFileSync(path.join(DOCS, 'BRIEF.md'), 'utf8');
+  check('live: Record it in <project> records the whole group in the project there is, nothing made', !!intoG && intoG.status === 200 && intoG.body.items.length === 2 && intoG.body.items.every((i) => i.work.projectName === 'Docs' && i.newProject.into.project === 'docs') && docsMd.includes('### Pages index') && docsMd.includes('### Pages search') && !fs.existsSync(path.join(ROOTP, 'docs-pages')), intoG && intoG.text);
+  check('live: nothing was made outside the projects root', fs.readdirSync(ROOTP).sort().join() === 'amplification-map,episode-tutor,taken-name', fs.readdirSync(ROOTP).join());
 }
 
 passed = fails === 0;

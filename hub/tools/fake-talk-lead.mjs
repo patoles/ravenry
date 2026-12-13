@@ -9,7 +9,8 @@
 //   prompt's last message: `ravenry talk note ...`, as the lead would (the
 //   `ravenry` first on its PATH), each one's exit and words kept; "MARK
 //   work+NAME: TEXT" (NAME with dashes for spaces): `ravenry talk note work
-//   --new-project "NAME" --title "NAME"`, for a project that does not exist yet;
+//   --new-project "NAME" --title "NAME"`, for a project that does not exist yet
+//   ("MARK work+NAME~TITLE: TEXT": its own title, TITLE with dashes too);
 // - "MOVE ITEM@PROJECT": `ravenry talk note move ITEM --project PROJECT`,
 //   after the marks; "DESK": `ravenry talk desk`; "HELP": `ravenry talk help`
 //   (each one's exit and words kept);
@@ -67,7 +68,7 @@ out({ type: 'system', subtype: 'init', session_id: session, model, cwd: process.
 let script = null;
 try { script = JSON.parse(fs.readFileSync(path.join(DIR, 'script.json'), 'utf8')).find((x) => stdin.includes(x.when)) || null; } catch { /* none */ }
 const marks = script ? (script.marks || []).map((m) => ({ kind: m.kind, project: m.project || null, newProject: m.newProject || null, text: m.text, title: m.title || null }))
-  : [...last.matchAll(/MARK (decided|open|work)(?:@([\w-]+)|\+([\w-]+))?: ([^|]+)/g)].map((m) => ({ kind: m[1], project: m[2] || null, newProject: m[3] ? m[3].replace(/-/g, ' ') : null, text: m[4], title: m[3] ? m[3].replace(/-/g, ' ') : null }));
+  : [...last.matchAll(/MARK (decided|open|work)(?:@([\w-]+)|\+([\w-]+)(?:~([\w-]+))?)?: ([^|]+)/g)].map((m) => ({ kind: m[1], project: m[2] || null, newProject: m[3] ? m[3].replace(/-/g, ' ') : null, text: m[5], title: m[4] ? m[4].replace(/-/g, ' ') : m[3] ? m[3].replace(/-/g, ' ') : null }));
 rec.steps.marks = [];
 for (const m of marks) {
   const argv = ['ravenry', 'talk', 'note', m.kind, ...(m.project ? ['--project', m.project] : []), ...(m.newProject ? ['--new-project', m.newProject] : []), ...(m.title ? ['--title', m.title] : []), m.text.trim()];

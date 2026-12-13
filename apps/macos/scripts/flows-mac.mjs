@@ -1053,7 +1053,7 @@ flow('talk-page', 'DESK-021, TALK.md (Talk, the talk picture A)',
 
 // ============ Make the project (appended with the feature; DeskTalk.swift, DeskSide.swift, talk.mjs)
 flow('talk-make-the-project', '2026-12-08 (Talk\'s lead could not record work for a project that does not exist); TALK.md (Make the project, the person\'s pick C)',
-  'the lead writes a piece of work for a project that does not exist yet: under its reply and on its note in Came out of this the same name, Make the project and ~/Projects/<folder>; a name typed on the note reads the same under the reply, its folder following; nothing is made before his press; the press makes the project (its folder and brief, under Idle tagged new) with the work in it, not started; both then say it was made, with Start it; then End talk',
+  'the lead writes two pieces of work for one project that does not exist yet: under its reply one strip and in Came out of this one note listing both titles, the same name, Make the project and ~/Projects/<folder>; a name typed on the note reads the same under the reply, its folder following; nothing is made before his press; the press makes the project once (one folder and brief, listed under the name typed, under Idle tagged new) with both pieces of work in it, not started; both then say it was made, with Start it for each; then End talk',
   async (c) => {
     await pressRow(c, 'Talk', { text: 'Talk', in: [90, 0, 300, 45] });
     await c.pump(500);
@@ -1080,16 +1080,18 @@ flow('talk-make-the-project', '2026-12-08 (Talk\'s lead could not record work fo
     }
     const tk = await talkState();
     const pend = (tk.items || []).find((i) => i.newProject && !i.work);
-    c.ok('the_lead_wrote_it_for_a_new_project', !!pend && pend.newProject.name === 'Amplification map', (tk.items || []).map((i) => ({ kind: i.kind, np: i.newProject })));
+    const pends = (tk.items || []).filter((i) => i.newProject && i.newProject.name === 'Amplification map');
+    c.ok('the_lead_wrote_it_for_a_new_project', !!pend && pend.newProject.name === 'Amplification map' && pends.length === 2 && pends.every((i) => i.newProject.group === pend.id), (tk.items || []).map((i) => ({ kind: i.kind, np: i.newProject })));
     if (!pend) return;
     await c.pump(800);
     const names = (t) => t.nodes.filter((n) => n.s && n.c === 'DeskField' && n.edit && n.ph === 'Project name').sort((a, b) => a.vx - b.vx);
     const dirs = (t, want) => t.nodes.filter((n) => n.s && n.t === want);
     const t1 = await c.tree(true);
     const [fReply, fNote] = names(t1);
+    // A button is found by its words and by its label (two nodes): the strip and the note are 2 buttons, a second strip 3.
     const make1 = t1.find('Make the project');
-    c.ok('the_same_name_under_the_reply_and_on_the_note', !!fReply && !!fNote && fReply.t === 'Amplification map' && fNote.t === 'Amplification map' && fNote.vx > fReply.vx + 200 && make1.length >= 2 && dirs(t1, '~/Projects/amplification-map').length === 2, { fields: names(t1).map((n) => [n.t, Math.round(n.vx)]), make: make1.length, dirs: dirs(t1, '~/Projects/amplification-map').length });
-    c.ok('needs_a_new_project_on_the_note', !!t1.one(/^BECAME WORK · NEEDS A NEW PROJECT$/) && !!t1.one('The work is recorded in it, not started.') && t1.texts().some((x) => /^Not tied to any work yet/.test(x)), t1.texts().filter((x) => /BECAME|recorded|Not tied/.test(x)));
+    c.ok('the_same_name_under_the_reply_and_on_the_note', !!fReply && !!fNote && fReply.t === 'Amplification map' && fNote.t === 'Amplification map' && fNote.vx > fReply.vx + 200 && names(t1).length === 2 && make1.length >= 2 && make1.length <= 4 && dirs(t1, '~/Projects/amplification-map').length === 2, { fields: names(t1).map((n) => [n.t, Math.round(n.vx)]), make: make1.length, dirs: dirs(t1, '~/Projects/amplification-map').length });
+    c.ok('needs_a_new_project_on_the_note', !!t1.one(/^BECAME WORK · NEEDS A NEW PROJECT$/) && !!t1.one('The 2 pieces of work are recorded in it, not started.') && !!t1.one('2 pieces of work, one project') && !!t1.one('Where accounts post') && t1.texts().some((x) => /^Not tied to any work yet/.test(x)), t1.texts().filter((x) => /BECAME|recorded|Not tied|pieces|Where/.test(x)));
     const st0 = await c.B.hub.state();
     c.ok('nothing_made_before_the_press', !(st0.projects || []).some((x) => x.id === 'amplification-map'), (st0.projects || []).length);
     await c.shot('talk-make-the-project-before');
@@ -1110,28 +1112,28 @@ flow('talk-make-the-project', '2026-12-08 (Talk\'s lead could not record work fo
     const t3 = await c.tree(true);
     const go = t3.find('Make the project').sort((a, b) => a.vx - b.vx)[0];
     if (!go) throw new CheckError('no Make the project under the reply');
-    const r = await c.press(go, { re: '^amplification-map made in ~/Projects/amplification-map\\. The work is recorded in it\\.$' }, { timeout: 6000 });
+    const r = await c.press(go, { re: '^Amplification map made in ~/Projects/amplification-map\\. The 2 pieces of work are recorded in it\\.$' }, { timeout: 6000 });
     let made = null;
     for (let i = 0; i < 40 && !made; i++) {
       const st = await c.B.hub.state();
       const pr = (st.projects || []).find((x) => x.id === 'amplification-map');
-      const it = ((st.talk || {}).items || []).find((x) => x.id === pend.id);
-      const w = it && it.work && (st.works || []).find((x) => x.id === it.work.id);
-      if (pr && w) made = { name: pr.name, folder: pr.folderShort, state: w.state, sessions: (w.sessions || []).length, fromTalk: w.fromTalk };
+      const its = ((st.talk || {}).items || []).filter((x) => pends.some((p) => p.id === x.id));
+      const ws = its.map((it) => it.work && (st.works || []).find((x) => x.id === it.work.id));
+      if (pr && ws.length === 2 && ws.every(Boolean)) made = { name: pr.name, folder: pr.folderShort, projects: (st.projects || []).filter((x) => /^amplification-map/.test(x.id)).length, works: ws.map((w) => ({ title: w.title, state: w.state, sessions: (w.sessions || []).length, fromTalk: w.fromTalk })) };
       else await c.pump(150);
     }
-    c.ok('the_press_makes_the_project_with_the_work_not_started', !!made && made.name === 'amplification-map' && made.state === 'unstarted' && made.sessions === 0 && made.fromTalk === true, made);
+    c.ok('the_press_makes_the_project_once_with_both_not_started', !!made && made.name === 'Amplification map' && made.projects === 1 && made.works.every((w) => w.state === 'unstarted' && w.sessions === 0 && w.fromTalk === true), made);
     await c.pump(800);
     const t4 = await c.tree(true);
-    const strip = t4.one(/^amplification-map made in ~\/Projects\/amplification-map\. The work is recorded in it\.$/);
-    const note = t4.one(/^Project made just now in ~\/Projects\/amplification-map, with its brief\. The work is recorded in it\.$/);
-    c.ok('both_say_it_was_made_with_start_it', r.ok && !!strip && !!note && t4.find('Start it').length >= 2 && !t4.find('Make the project').length && !!t4.one('Not started yet · no done-when yet'), { ms: ms(r), strip: !!strip, note: !!note, start: t4.find('Start it').length, texts: t4.texts().filter((x) => /made|Start it|Not started/.test(x)) });
-    c.ok('the_subtitle_says_made_a_piece_of_work', t4.texts().some((x) => /^Made a piece of work · started /.test(x)), t4.texts().filter((x) => /piece of work|Not tied/.test(x)));
+    const strip = t4.find(/^Amplification map made in ~\/Projects\/amplification-map\. The 2 pieces of work are recorded in it\.$/);
+    const note = t4.find(/^Project made just now in ~\/Projects\/amplification-map, with its brief\. The 2 pieces of work are recorded in it\.$/);
+    c.ok('both_say_it_was_made_once_with_start_it_for_each', r.ok && strip.length === 1 && note.length === 1 && t4.find('Start it').length >= 4 && t4.find('Start it').length <= 8 && !t4.find('Make the project').length && !!t4.one('Amplification map · Not started yet · no done-when yet') && !!t4.one('Where accounts post · Not started yet · no done-when yet'), { ms: ms(r), strip: strip.length, note: note.length, start: t4.find('Start it').length, texts: t4.texts().filter((x) => /made|Start it|Not started/.test(x)) });
+    c.ok('the_subtitle_says_made_two_pieces_of_work', t4.texts().some((x) => /^Made 2 pieces of work · started /.test(x)), t4.texts().filter((x) => /piece|Not tied/.test(x)));
     await c.shot('talk-make-the-project-after');
     // In the sidebar, under Idle, tagged new (scrolled into sight, as he scrolls the sidebar).
-    const pickRow = (tt) => tt.nodes.filter((n) => n.c === 'DeskPress' && n.x < 40 && n.w < SIDE_W + 20 && n.h > 10 && (n.l || '').startsWith('amplification-map')).sort((a, b) => b.s - a.s)[0];
+    const pickRow = (tt) => tt.nodes.filter((n) => n.c === 'DeskPress' && n.x < 40 && n.w < SIDE_W + 20 && n.h > 10 && (n.l || '').startsWith('Amplification map')).sort((a, b) => b.s - a.s)[0];
     const t5 = await reveal(c, pickRow, { x: 120, y: 600, top: 320, bottom: 830 });
-    const row = t5 && sideRows(t5).find((x) => x.label.startsWith('amplification-map'));
+    const row = t5 && sideRows(t5).find((x) => x.label.startsWith('Amplification map'));
     const idleHead = t5 && t5.nodes.find((n) => n.s && /^IDLE/.test(n.t || '') && n.vx < 260);
     c.ok('under_idle_tagged_new', !!row && /, new$/.test(row.label) && !!idleHead && row.n.vy > idleHead.vy, t5 ? sideRows(t5).map((x) => x.label).filter((l) => /ampl/i.test(l)) : 'not revealed');
     await c.shot('talk-make-the-project-sidebar');

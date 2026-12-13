@@ -313,8 +313,8 @@ export function takenIn(dir) {
 // (server/index.mjs launchPaths, server/launch.mjs program).
 // `open: false` (Talk's Make the project, docs/TALK.md): the folder, its brief and the registry entry, as here, and
 // nothing opened: no session starts; the piece of work the talk wrote is then recorded in it, not started.
-// `form.listAs`: the name the project is listed under when it is not the brief's title (Talk lists it by its folder's
-// name, the brief keeping the name typed).
+// `form.listAs`: the name the project is listed under when it is not the brief's title (Talk listed its projects by
+// their folder's name until 2026-12-13; now every caller lists the name typed).
 export async function createProject(form, { cfg, settings, reserve, launch = null, adopt = null, paths = () => [], open = true }) {
   const err = validate(form);
   if (err) return { ok: false, status: 400, error: err };

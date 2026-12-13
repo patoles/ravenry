@@ -5266,7 +5266,7 @@ async function talkItem(id, action, text) {
   render();
 }
 // Make the project (the person's pick C): the name in the strip or the note (one name for both) to the hub, which makes
-// the folder with its brief and records the piece of work in it, not started; `project`: recorded in the project there
+// the folder with its brief and records every piece of work of the group in it, not started; `project`: recorded in the project there
 // is instead (offered when the name is one already). A refusal is said under the button, the name kept.
 async function talkMake(id, project = null) {
   const s = dk.talk;
@@ -5284,8 +5284,10 @@ async function talkMake(id, project = null) {
   try {
     const j = await post('/api/talk/make-project', project ? { id, project } : { id, name });
     if (j && j.talk && ui.snap) ui.snap.talk = j.talk;
+    // The whole group is recorded at once (one new project, however many pieces of work wait for it).
     const w = j && j.item && j.item.work;
-    if (w) toaster()(project ? S('talk.npRecordedIn', { project: w.projectName }) : S('talk.npMadeToast', { project: w.projectName }));
+    const n = (j && j.items && j.items.length) || 1;
+    if (w) toaster()(project ? S('talk.npRecordedIn', { project: w.projectName }) : n > 1 ? S('talk.npMadeToastN', { project: w.projectName, n }) : S('talk.npMadeToast', { project: w.projectName }));
   } catch (e) {
     const b = e.body || {};
     s.np[id] = { error: e.message, code: b.code || null, project: b.project || null };

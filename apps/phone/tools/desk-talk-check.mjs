@@ -389,6 +389,27 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
     await cx.close();
   }
 
+  // ---------------------------------------------------------------- a talk from before groups (0.1.147 and earlier)
+  // 2026-12-13, "Second one didnt disappear": Make the project on one of two strips for one new project left the other
+  // with its Make the project. The hub now groups the one left waiting with the made one (`joins`); drawn, it is one
+  // made strip naming the project by the name typed, Start it for the one recorded and Record it in <project> for it.
+  {
+    const tv = await import(path.join(REPO, 'hub', 'public', 'talk-view.js'));
+    const at = new Date().toISOString();
+    const from = { reply: 'm1', model: 'Opus 5.5', family: 'opus', at };
+    const made = { project: 'episode-tutor', projectName: 'episode-tutor', name: 'Episode tutor', folder: '~/Projects/episode-tutor', at };
+    const items = [
+      { id: 'tiA', kind: 'work', text: 'a', at, from, struck: false, project: 'episode-tutor', work: { id: 'wA', project: 'episode-tutor', projectName: 'episode-tutor', title: 'Competitors and feasibility' }, newProject: { name: 'Episode tutor', title: 'Competitors and feasibility', group: 'tiA', made, into: null, joins: null } },
+      { id: 'tiB', kind: 'work', text: 'b', at, from, struck: false, project: null, work: null, newProject: { name: 'Episode tutor', title: 'Mockups of hint and lesson', group: 'tiA', made: null, into: null, joins: { item: 'tiA', project: 'episode-tutor', projectName: 'Episode tutor' } } },
+    ];
+    const tk = { open: true, items, talk: { messages: [{ id: 'm1', kind: 'reply', text: 'Written.', at, model: { name: 'Opus 5.5', family: 'opus' } }] }, who: [] };
+    const o = { t: T, works: [{ id: 'wA', fromTalk: true, sessions: [], total: 0 }], names: {}, root: '~/Projects', busy: new Set(), np: {} };
+    const th = tv.talkThreadHtml(tk, o), out = tv.talkOutHtml(tk, o);
+    const n = (h, re) => (h.match(re) || []).length;
+    check('legacy_made_group_one_made_strip', n(th, /class="tk-np[ "]/g) === 1 && n(th, /tk-np-go/g) === 0 && th.includes(`<b>Episode tutor</b> ${T('talk.npMadeIn', { folder: '<code>~/Projects/episode-tutor</code>' })}`) && n(th, /data-tk="start" data-tk-id="tiA"/g) === 1 && th.includes(`data-tk="np-into" data-tk-id="tiB" data-tk-p="episode-tutor">${T('talk.npRecordInIt', { project: 'Episode tutor' })}`) && th.includes(`Mockups of hint and lesson · ${T('talk.npNotRecordedYet')}`), th.replace(/<svg[\s\S]*?<\/svg>/g, ''));
+    check('legacy_made_group_no_waiting_card', !out.includes('data-tk-kind="new-project"') && n(out, /tk-np-go/g) === 0 && n(out, /class="tk-np-ok"/g) === 1 && out.includes(`data-tk="np-into" data-tk-id="tiB"`) && !out.includes('<b>episode-tutor</b>') && out.includes('<b>Episode tutor</b>'), out.replace(/<svg[\s\S]*?<\/svg>/g, '').slice(0, 1500));
+  }
+
   // ---------------------------------------------------------------- a piece of work that needs a new project, at 412
   // 2026-12-08: the lead "couldn't record it", the project not existing; the person's pick C: the same name and Make the
   // project under the reply and on the note; his tap makes the project with its brief and records the work, not started.
@@ -407,6 +428,9 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
     await idle();
     const pend = await until(async () => (await talkOf()).items.find((i) => i.newProject && !i.work) || null, 15000);
     const id = pend ? pend.id : 'none';
+    // Two pieces of work for the one new project (2026-12-13: two strips under the reply, two notes): one group.
+    const pends = ((await talkOf()).items || []).filter((i) => i.newProject && i.newProject.name === 'Amplification map');
+    const strips = () => pn.evaluate(() => [...document.querySelectorAll('#dk-tk-ch .tk-np')].map((x) => ({ id: x.dataset.tkNp, reply: (x.closest('[data-tk-reply]') || {}).dataset ? x.closest('[data-tk-reply]').dataset.tkReply : null })));
     const stripOf = () => pn.evaluate((x) => {
       const f = document.querySelector(`#dk-tk-ch [data-tk-np="${x}"]`);
       if (!f) return null;
@@ -414,6 +438,8 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
       return { name: i ? i.value : null, dir: d ? d.textContent : null, make: !!f.querySelector('.tk-np-go'), inReply: !!f.closest('[data-tk-reply]'), text: f.innerText, start: !!f.querySelector('[data-tk="start"]'), sub: document.querySelector('#pbar .dk-cht .b') ? document.querySelector('#pbar .dk-cht .b').textContent : null };
     }, id);
     const s0 = await until(stripOf, 8000);
+    const sl0 = await strips();
+    check('new_project_two_works_one_strip', pends.length === 2 && pends.every((i) => i.newProject.group === id) && sl0.length === 1 && sl0[0].id === id, JSON.stringify({ groups: pends.map((i) => i.newProject.group), strips: sl0 }));
     check('new_project_strip_under_the_reply', !!pend && !!s0 && s0.name === 'Amplification map' && s0.dir === '~/Projects/amplification-map' && s0.make && s0.inReply && s0.text.includes(T('talk.npNewFolder')) && s0.sub === T('talk.notTied'), JSON.stringify({ pend: pend && pend.newProject, s0 }));
     const st0 = await hub.state();
     check('new_project_nothing_made_before_the_tap', !(st0.projects || []).some((x) => x.id === 'amplification-map') && !(pend && pend.work), JSON.stringify((st0.projects || []).map((x) => x.id).filter((x) => /ampl/.test(x))));
@@ -430,10 +456,10 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
       if (!it) return null;
       const card = it.closest('.co');
       const i = it.querySelector('.tk-np-in'), d = it.querySelector('[data-tk-dir]');
-      return { head: card.querySelector('.co-k').textContent, name: i ? i.value : null, dir: d ? d.textContent : null, make: !!it.querySelector('.tk-np-go'), text: it.innerText, start: !!it.querySelector('[data-tk="start"]'), ring: getComputedStyle(card).boxShadow };
+      return { head: card.querySelector('.co-k').textContent, name: i ? i.value : null, dir: d ? d.textContent : null, make: !!it.querySelector('.tk-np-go'), text: it.innerText, start: !!it.querySelector('[data-tk="start"]'), ring: getComputedStyle(card).boxShadow, lines: card.querySelectorAll('.co-it').length, titles: [...it.querySelectorAll('.np-t')].map((x) => x.textContent), made: [...card.querySelectorAll('.tk-np-ok')].length, starts: card.querySelectorAll('[data-tk="start"]').length };
     }, id);
     const n0 = await until(noteOf, 6000);
-    check('new_project_note_in_came_out_of_this', !!n0 && n0.head === `${T('talk.becameWork')} · ${T('talk.npNeeds')}` && n0.name === 'Amplification map' && n0.dir === '~/Projects/amplification-map' && n0.make && n0.text.includes(T('talk.npName')) && n0.text.includes(T('talk.npRecorded')) && n0.text.includes('A node graph of connected accounts'), JSON.stringify(n0));
+    check('new_project_note_in_came_out_of_this', !!n0 && n0.head === `${T('talk.becameWork')} · ${T('talk.npNeeds')}` && n0.name === 'Amplification map' && n0.dir === '~/Projects/amplification-map' && n0.make && n0.text.includes(T('talk.npName')) && n0.text.includes(T('talk.npRecordedN', { n: 2 })) && n0.text.includes(T('talk.npWorksN', { n: 2 })) && n0.lines === 1 && n0.titles.join('|') === 'Amplification map|Where accounts post', JSON.stringify(n0));
     await shot(pn, 'talk-412-new-project-note');
     const fo0 = await fit(pn);
     check('new_project_note_not_cut_412', fitOk(fo0), JSON.stringify(fo0));
@@ -448,17 +474,19 @@ export async function talkChecks({ board, ctx, url, check, shot }) {
     // The tap, under the reply.
     await tapTk(pn, `#dk-tk-ch [data-tk-np="${id}"] .tk-np-go`);
     const mp = await posted('/api/talk/make-project', (b) => b.id === id);
-    const made = await until(async () => { const st = await hub.state(); const pr = (st.projects || []).find((x) => x.id === 'amplification-map'); const it = (st.talk.items || []).find((x) => x.id === id); const w = it && it.work && (st.works || []).find((x) => x.id === it.work.id); return pr && w ? { pr: { id: pr.id, name: pr.name, folder: pr.folderShort }, w: { state: w.state, fromTalk: w.fromTalk, sessions: (w.sessions || []).length } } : null; }, 12000);
+    const made = await until(async () => { const st = await hub.state(); const pr = (st.projects || []).find((x) => x.id === 'amplification-map'); const its = (st.talk.items || []).filter((x) => pends.some((p) => p.id === x.id)); const ws = its.map((it) => it.work && (st.works || []).find((x) => x.id === it.work.id)); return pr && ws.length === 2 && ws.every(Boolean) ? { pr: { id: pr.id, name: pr.name, folder: pr.folderShort }, ws: ws.map((w) => ({ state: w.state, fromTalk: w.fromTalk, sessions: (w.sessions || []).length, title: w.title })), projects: (st.projects || []).filter((x) => /ampl/.test(x.id)).length } : null; }, 12000);
     const s2 = await until(async () => { const v = await stripOf(); return v && v.start ? v : null; }, 8000);
-    check('make_the_project_posts_its_name_and_the_project_is_made', !!mp && mp.body.name === 'Amplification map' && !!made && made.pr.name === 'amplification-map' && made.w.state === 'unstarted' && made.w.fromTalk === true && made.w.sessions === 0, JSON.stringify({ posted: mp && mp.body, made }));
-    check('made_the_strip_says_it_with_start_it', !!s2 && s2.text.includes('amplification-map made in ~/Projects/amplification-map. The work is recorded in it.') && s2.text.includes(`${T('talk.notStarted')} · ${T('talk.noDoneWhenYet')}`) && !s2.make && s2.sub === T('talk.madeOne'), JSON.stringify(s2));
+    check('make_the_project_posts_its_name_and_the_project_is_made', !!mp && mp.body.name === 'Amplification map' && !!made && made.pr.name === 'Amplification map' && made.projects === 1 && made.ws.every((w) => w.state === 'unstarted' && w.fromTalk === true && w.sessions === 0), JSON.stringify({ posted: mp && mp.body, made }));
+    const s2n = await pn.evaluate((x) => document.querySelectorAll(`#dk-tk-ch [data-tk-np="${x}"] [data-tk="start"]`).length, id);
+    const sl2 = await strips();
+    check('made_the_strip_says_it_with_start_it', !!s2 && s2.text.includes(`Amplification map ${T('talk.npMadeInN', { folder: '~/Projects/amplification-map', n: 2 })}`) && s2.text.includes(`Where accounts post · ${T('talk.notStarted')} · ${T('talk.noDoneWhenYet')}`) && s2n === 2 && sl2.length === 1 && !s2.make && s2.sub === T('talk.madeN', { n: 2 }), JSON.stringify({ s2, starts: s2n, strips: sl2 }));
     await pn.evaluate((x) => document.querySelector(`#dk-tk-ch [data-tk-np="${x}"]`).scrollIntoView({ block: 'center' }), id);
     await sleep(200);
     await shot(pn, 'talk-412-new-project-made');
     await pn.tap('#dk-tk-seg [data-tk-tab="out"]');
     await sleep(300);
     const n2 = await until(async () => { const v = await noteOf(); return v && v.start ? v : null; }, 6000);
-    check('made_the_note_says_it_with_start_it', !!n2 && n2.head.startsWith(T('talk.becameWork')) && n2.text.includes('amplification-map') && n2.text.includes(T('talk.npProjectMade', { when: T('talk.npJustNow'), folder: '~/Projects/amplification-map' })) && n2.text.includes(T('talk.notStarted')) && !n2.make, JSON.stringify(n2));
+    check('made_the_note_says_it_with_start_it', !!n2 && n2.head.startsWith(T('talk.becameWork')) && n2.text.includes('Amplification map') && n2.text.includes(T('talk.npProjectMadeN', { when: T('talk.npJustNow'), folder: '~/Projects/amplification-map', n: 2 })) && n2.made === 1 && n2.starts === 2 && n2.text.includes(T('talk.notStarted')) && !n2.make, JSON.stringify(n2));
     await shot(pn, 'talk-412-new-project-made-note');
     const fo2 = await fit(pn);
     check('made_note_not_cut_412', fitOk(fo2), JSON.stringify(fo2));
