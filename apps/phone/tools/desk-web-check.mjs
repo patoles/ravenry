@@ -1682,21 +1682,21 @@ try {
     await pl.evaluate(() => window.ravenryBack());
     const toTrace = await until(() => pl.evaluate((k) => !document.getElementById('dk-tr').hidden && document.getElementById('dk-ls').hidden && decodeURIComponent(location.hash) === `#/desk/trace/${k}`, pbKey), 5000, 100);
     check('back_closes_the_keys_then_returns_to_the_trace', !!closed && !!toTrace, JSON.stringify({ closed, toTrace }));
-    // The Desk's Moving line of a piece of work and its Waiting line open the session's Live screen; Back, the Desk.
+    // The Desk's Moving line of a piece of work and its Waiting line open the session's chat, as a session's row does; Back, the Desk.
     await pl.evaluate(() => window.ravenryBack());
     await until(() => pl.evaluate(() => !document.getElementById('dk').hidden && !!document.querySelector('#dk .dk-mv')), 5000);
     // The Desk settles at its place first (closing the Trace puts it back on the next frame).
     await sleep(600);
-    for (const [name, sel, want] of [['moving_work', '#dk .dk-mv[data-dk="live"]', null], ['waiting', `#dk .dk-mv[data-dk="live"][data-dk-key="s:${(st0.desk.waits[0] || {}).key}"]`, st0.desk.waits[0] && st0.desk.waits[0].key]]) {
+    for (const [name, sel, want] of [['moving_work', '#dk .dk-mvw:not(.dk-bgw) .dk-mv[data-dk="chat"]', null], ['waiting', `#dk .dk-mv[data-dk="chat"][data-dk-key="s:${(st0.desk.waits[0] || {}).key}"]`, st0.desk.waits[0] && st0.desk.waits[0].key]]) {
       const key = await pl.evaluate((x) => { const e = document.querySelector(x); if (!e) return null; e.scrollIntoView({ block: 'center' }); return e.dataset.dkKey; }, sel);
       await sleep(400);
       const y0 = await pl.evaluate(() => Math.round(window.scrollY));
       if (key) await pl.tap(sel);
-      const on = key && await until(() => pl.evaluate((k) => !document.getElementById('dk-ls').hidden && decodeURIComponent(location.hash) === `#/desk/live/${k}`, key.slice(2)), 6000);
-      await pl.tap('#pbar [data-act="pn-back"]');
+      const on = key && await until(() => pl.evaluate(() => !document.getElementById('dk-chat').hidden), 6000);
+      await pl.evaluate(() => window.ravenryBack());
       let lastG = null;
       const back = await until(async () => { const g = lastG = await pl.evaluate(() => ({ desk: !document.getElementById('dk').hidden, hash: location.hash, y: Math.round(window.scrollY) })); return g.desk && g.hash === '#/desk' && Math.abs(g.y - y0) <= 4 ? g : null; }, 5000);
-      check(`${name}_line_opens_its_live_screen`, !!key && (!want || key === `s:${want}`) && !!on && !!back, JSON.stringify({ key, on, back, lastG, y0 }));
+      check(`${name}_line_opens_its_chat`, !!key && (!want || key === `s:${want}`) && !!on && !!back, JSON.stringify({ key, on, back, lastG, y0 }));
       await sleep(400);
     }
     // A piece of work's worker's chat from its Moving line (2026-12-09: "I cant see the chat of amplification-map from

@@ -1055,9 +1055,11 @@ export function movingLine(x, o) {
     const n = w.total ? countOf(w, t) : null;
     const pr = n ? `<span class="pr${n.all ? ' ok' : ''}">${esc(n.words)}</span>` : '';
     const now = w.waitsOn ? `<span class="wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</span>` : `<span class="now">${esc(w.line || '')}</span>`;
-    // Its session's Live screen (watching it move); a piece of work with no session on the board, its project as before.
+    // Its worker's chat, as a working session's row and the Mac's row open it (2026-12-13: "Why tapping episode-tutor
+    // opens the terminal view?"); the Live screen stays one tap away in the chat's head. No session, its project.
     const ws = workSession(w);
-    const open = ws ? `data-dk="live" data-dk-key="${esc(`s:${w.project}/${ws.surfaceId}`)}"` : `data-goto="${esc(w.project)}"`;
+    const wk = liveChatKey(w) || (ws ? `s:${w.project}/${ws.surfaceId}` : null);
+    const open = wk ? `data-dk="chat" data-dk-key="${esc(wk)}"` : `data-goto="${esc(w.project)}"`;
     // Where it runs, in its own worktree (docs/CHECKER.md section 7), and a Roll back that brought it back.
     const wt = ownWt(w);
     const where = whereLine(w, t);
@@ -1192,7 +1194,7 @@ export function waitLine(w, o) {
   const when = w.since ? ago(w.since, t, o.now) : '';
   const what = w.waitingOn ? t('desk.waitingOnWhat', { what: w.waitingOn }) : t('desk.waitingOnOthers');
   // Its session's Live screen (what it waits on, as it shows it); a project with no session named, its project as before.
-  const open = w.surfaceId ? `data-dk="live" data-dk-key="${esc(`s:${w.project}/${w.surfaceId}`)}"` : `data-goto="${esc(w.project)}"`;
+  const open = w.surfaceId ? `data-dk="chat" data-dk-key="${esc(`s:${w.project}/${w.surfaceId}`)}"` : `data-goto="${esc(w.project)}"`;
   return `<button class="dk-mv" ${open}><span class="d wait"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(when)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3"><span class="wt">${esc(what)}</span></span></span></button>`;
 }
 
