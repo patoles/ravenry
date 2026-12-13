@@ -166,7 +166,8 @@ extension Board {
     /// screen. Called on every state.
     func followElsewhere(_ st: HubState?, first: Bool) {
         guard let st else { return }
-        let ready = Set(st.works.filter { $0.state == "ready" }.map(\.id))
+        var ready: [String: Date?] = [:]
+        for w in st.works where w.state == "ready" { ready[w.id] = When.date(w.raw["readyAt"] as? String) }
         for id in notices.ready(ready, first: first) {
             guard let w = st.work(id) else { continue }
             let line = (w.raw["line"] as? String).flatMap { $0.isEmpty ? nil : $0 }

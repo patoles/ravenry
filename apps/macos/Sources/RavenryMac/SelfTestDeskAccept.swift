@@ -6,6 +6,9 @@
 // - A click on the card opens it in place: the goal and done when, the proof lines, the gate's question with "You
 //   answered:", the arms with "Taken:", Its chat at its foot; no panel, no chat. Less closes it.
 // - Its chat opens its session's chat in the panel.
+// - The plan after it ("Models in the browser", accept-browser.md): each step's result its own part of its Log's
+//   "Steps 1 to 3 done: a, b, c", never a file first; opened, each file under its proof lines. No "finished N min
+//   ago" on either: they finished hours before (the hub's readyAt), whenever this app first saw them ready.
 // - weather-widget's piece of work of one done-when check: its proof tile, no step rows, a click opens its panel.
 // - Accept still accepts.
 
@@ -17,7 +20,7 @@ extension SelfTestBoard {
         size(1440, 1000)
         let d = board.desk
         let hub = board.hub
-        check("acc_works_ready", wait(20) { (hub.state?.works.filter { $0.state == "ready" }.count ?? 0) >= 2 }, hub.state?.works.map { "\($0.title):\($0.state)" }.joined(separator: ", ") ?? "no state")
+        check("acc_works_ready", wait(20) { (hub.state?.works.filter { $0.state == "ready" }.count ?? 0) >= 3 }, hub.state?.works.map { "\($0.title):\($0.state)" }.joined(separator: ", ") ?? "no state")
         guard let w = hub.state?.works.first(where: { $0.title == "Better Japanese transcripts" }), let c = hub.state?.works.first(where: { $0.title == "Show the units you picked" }) else { return }
         check("acc_hub_steps", w.steps.count == 5 && c.steps.isEmpty && w.result?["title"] as? String == "Lessons use filtered lines only", "\(w.steps.count) \(c.steps.count)")
         board.render(force: true)
@@ -70,6 +73,27 @@ extension SelfTestBoard {
         check("acc_its_chat_opens_the_chat", wait(4) { d.selectedSession == "\(w.project)/\(sf)" }, "session \(d.selectedSession ?? "-") want \(w.project)/\(sf)")
         d.select(work: nil)
         settle(0.4)
+
+        // The plan after it: its rows each with its own part of the Log's line, never a file first; its files when open.
+        if let bw = hub.state?.works.first(where: { $0.title == "Models in the browser" }) {
+            let bres = bw.steps.map { $0["res"] as? String ?? "" }
+            check("acc_browser_hub_results", bres == ["Turbo 241 s at 15.3 %", "SenseVoice 249 s at 22.1 %", "Filter 79 kept at 94.9 %", "Yes: the extension runs everything locally, no server"], bres.joined(separator: " | "))
+            if let bc = d.rows["work:\(bw.id)"] {
+                check("acc_browser_rows_drawn_no_file_first", stepIds(bc) == (1...4).map { "accStep:\($0)" } && has(bc, "Turbo 241 s at 15.3 %") && has(bc, "SenseVoice 249 s at 22.1 %")
+                      && has(bc, "Filter 79 kept at 94.9 %") && !starts(bc, "bench/") && !starts(bc, "Bench/") && has(bc, "13:40"), stepIds(bc).joined(separator: ","))
+                accShot(bc, "accept-mac-browser-closed.png")
+                if let b = d.buttons["accOpen:\(bw.id)"] { pressDesk(b) }
+                _ = wait(3) { d.accOpen.contains(bw.id) }
+                settle(0.5)
+                let bc2 = d.rows["work:\(bw.id)"]
+                check("acc_browser_open_names_each_file", has(bc2, "bench/asr/scores/-dUOzVp6-Y0.vad02.turbo-web.json") && has(bc2, "bench/asr/scores/-dUOzVp6-Y0.linefilter-web.json"))
+                if let v = bc2 { accShot(v, "accept-mac-browser-open.png") }
+                if let b = d.buttons["accOpen:\(bw.id)"] { pressDesk(b) }
+                _ = wait(3) { !d.accOpen.contains(bw.id) }
+            } else { check("acc_browser_card_drawn", false, d.rows.keys.filter { $0.hasPrefix("work:") }.joined(separator: ", ")) }
+            check("acc_no_finished_on_plans_finished_long_ago", Notices.shared.finishedWords(w.id) == nil && Notices.shared.finishedWords(bw.id) == nil && (bw.raw["readyAt"] as? String)?.hasPrefix("2026-12-13T") == true,
+                  "\(Notices.shared.finishedWords(bw.id) ?? "-") \(bw.raw["readyAt"] as? String ?? "no readyAt")")
+        } else { check("acc_browser_work", false, hub.state?.works.map(\.title).joined(separator: ", ") ?? "no state") }
 
         // The checked piece of work: its tile, no rows; a click opens its panel, as before.
         let cc = d.rows["work:\(c.id)"]

@@ -7,10 +7,13 @@
 // the frozen checks, shown as their proof tiles; they are no rows here.
 //
 // A step's result in a line comes from the plan's Log when it says it
-// ("Step 4 done: ...", "Step 2: you chose ..."), else from the step itself:
-// the answer at a gate, "Skipped: ..." for a step skipped, the arm a branch
-// took, else the first sentence of its first proof. Everything is cut to a
-// bounded size: the Desk sends it to every phone on each change.
+// ("Step 4 done: ...", "Steps 1 to 3 done: a, b, c", "Step 2: you chose ..."),
+// else from the step itself: the answer at a gate, "Skipped: ..." for a step
+// skipped, the arm a branch took, else the first sentence of its first proof.
+// It never starts with a file or a command ("bench/x.json: CER 15 %" says
+// "CER 15 %"; the file shows under the proof lines), and a file or a command
+// is never given a capital. Everything is cut to a bounded size, at a word:
+// the Desk sends it to every phone on each change.
 
 import { splitAt } from './planfmt.mjs';
 
@@ -22,13 +25,33 @@ function proofLines(texts) {
   for (const t of texts) for (const x of String(t).replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+(?=[A-Z0-9"“(`])/)) if (x.trim() && out.length < MAX_LINES) out.push(cut(x.replace(/\.$/, ''), 320));
   return out;
 }
+// Cut at a word, never in one, and no comma or open bracket left before the "...".
 const cut = (s, n) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim();
-  return t.length > n ? t.slice(0, n - 3).replace(/\s+\S*$/, '') + '...' : t;
+  return t.length > n ? t.slice(0, n - 3).replace(/\s+\S*$/, '').replace(/[\s,;:(\[=+-]+$/, '') + '...' : t;
 };
-const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
-// A line said short: a file named in brackets left to the proof lines under it.
-const short = (s) => cap(String(s || '').replace(/\s*\((?:[^()]*\/)?[\w.-]+\.[A-Za-z0-9]{1,6}(?:[^()]*)\)/g, '').trim());
+// A word that is a file, a folder path or a command keeps its case: a slash, a backtick, a file's extension, an
+// underscore, or a capital inside it (rtf_asr, linefilter.py, `npm test`, macOS).
+const isCode = (w) => /^[`'"]|[\/_]|\.[A-Za-z0-9]{1,6}[,:;)]?$|^\S+[A-Z]/.test(String(w || ''));
+const cap = (s) => (s && !isCode(String(s).split(/\s/)[0]) ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+// A path (bench/asr/x.json, ./run.sh, linefilter.py) or a command in backticks, as the first thing a line says.
+const LEAD = /^(?:`[^`]+`|(?:\.{0,2}\/)?[\w.@+-]*(?:\/[\w.@+-]+)+\/?|[\w.@+-]+\.[A-Za-z][A-Za-z0-9]{0,5})(?:\s*\([^()]*\))?/;
+// A line that starts with what it was read from ("bench/x.json: CER 15 %", "`python run.py` (in bench): kept 78")
+// says what it found: the file shows under the proof lines when the card opens.
+function noLead(s) {
+  let t = String(s || '').trim();
+  for (let k = 0; k < 3; k++) {
+    const m = t.match(LEAD);
+    if (!m) break;
+    const rest = t.slice(m[0].length);
+    const r = rest.match(/^\s*[:,;]\s+(.+)$/) || rest.match(/^\s+(?:says|shows|gives|has|reports)\s*:?\s+(.+)$/i);
+    if (r) { t = r[1].trim(); continue; }
+    break;
+  }
+  return t;
+}
+// A line said short: what it found, a file named in brackets left to the proof lines under it.
+const short = (s) => cap(noLead(String(s || '').replace(/\s*\((?:[^()]*\/)?[\w.-]+\.[A-Za-z0-9]{1,6}(?:[^()]*)\)/g, '').trim()));
 const unquote = (s) => String(s || '').trim().replace(/^["“]+|["”]+$/g, '').trim();
 
 // The first sentence of a line (a file name or a number never ends one).
@@ -60,12 +83,44 @@ function nameOf(kind, text) {
   return { name: cut(cap(plain(t)), 90), more: plain(t).length > 90 ? cut(t, 240) : '' };
 }
 
-// The Log's line for step n, by what it says: done, chosen at a gate, skipped, or any.
+// A line's parts at its commas and semicolons, never inside brackets: "turbo 241 s, SenseVoice 249 s (WASM, 1 thread)".
+function partsOf(s) {
+  const out = [];
+  let depth = 0;
+  let cur = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if ('([{'.includes(ch)) depth++;
+    else if (')]}'.includes(ch)) depth = Math.max(0, depth - 1);
+    if (!depth && (ch === ',' || ch === ';') && s[i + 1] === ' ') { out.push(cur.trim()); cur = ''; i++; continue; }
+    cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out.filter(Boolean);
+}
+// The steps a Log line names together: "Steps 1 to 3", "Steps 1-3", "Steps 1, 2 and 3", "Steps 1 and 2".
+function stepsNamed(words) {
+  const r = words.match(/^(\d+)\s*(?:to|-|–|through|thru)\s*(\d+)$/i);
+  if (r) { const a = Number(r[1]); const b = Number(r[2]); return b > a && b - a < 50 ? Array.from({ length: b - a + 1 }, (_, k) => a + k) : null; }
+  const list = words.split(/\s*(?:,|\band\b|&)\s*/i).filter(Boolean);
+  return list.length > 1 && list.every((x) => /^\d+$/.test(x)) ? list.map(Number) : null;
+}
+
+// The Log's line for step n, by what it says: done, chosen at a gate, skipped, or any. A line for several steps
+// ("Steps 1 to 3 done: a, b, c") gives each its own part when it has one part a step, else its whole line.
 function logFor(log, n) {
   const out = { done: null, chose: null, skipped: null, any: null };
   for (const e of log || []) {
     const t = String(e.text || '');
     let m;
+    if ((m = t.match(/^Steps\s+([\d\s,&\-–]+?(?:\s+(?:to|and|through|thru)\s+\d+)?)\s+(?:are\s+|all\s+)?done\s*[:,]\s*(.+)$/i))) {
+      const ns = stepsNamed(m[1].trim());
+      if (ns && ns.includes(n)) {
+        const parts = partsOf(m[2]);
+        out.done = { text: parts.length === ns.length ? parts[ns.indexOf(n)] : m[2], at: e.at };
+      }
+      continue;
+    }
     if ((m = t.match(new RegExp(`^Step ${n} done\\s*[:,]\\s*(.+)$`, 'i')))) out.done = { text: m[1], at: e.at };
     else if ((m = t.match(new RegExp(`^Step ${n}\\s*:\\s*you chose\\s+(.+)$`, 'i')))) out.chose = { text: m[1], at: e.at };
     else if ((m = t.match(new RegExp(`^Step ${n} skipped\\b\\s*(.*)$`, 'i')))) out.skipped = { text: m[1], at: e.at };
@@ -125,9 +180,9 @@ export function deskSteps(o, d) {
     } else if (s.kind === 'gate' && answer) res = `You chose: ${unquote(answer.text)}`;
     else if (s.kind === 'gate' && lg.chose) res = `You chose: ${unquote(lg.chose.text)}`;
     else if (isBranch && taken) res = `${cap(taken.cond)}: ${taken.then}`;
-    else if (lg.done) res = cap(lg.done.text);
+    else if (lg.done) res = cap(noLead(lg.done.text));
     else if (proofTexts.length) res = short(firstSentence(proofTexts[0]));
-    else if (state === 'done' && lg.any) res = cap(lg.any.text);
+    else if (state === 'done' && lg.any) res = cap(noLead(lg.any.text));
     if (!at) { const l = lg.done || lg.chose || lg.skipped || lg.any; if (l && l.at) at = l.at; }
     const row = {
       n, kind: s.kind, mark: s.mark, state, name, ...(more ? { more: cap(more) } : {}), res: cut(res, 160), at,

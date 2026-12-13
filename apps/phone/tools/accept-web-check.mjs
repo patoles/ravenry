@@ -12,6 +12,11 @@
 //     question with "You answered:", the arms with the taken one lit and "Taken:"; no chat opened, no page change;
 //   - Less closes it; Each step's proof opens it again; Its chat (at the foot, open) opens its session's chat;
 //   - the checked piece of work's card as before: its proof tile, its tap opens its chat, no rows;
+//   - the second plan ("Models in the browser", its proofs starting with their file, its Log's "Steps 1 to 3 done:
+//     a, b, c"): each row's result is its own part of that line, none starts with a file or a command; its open card
+//     still names each file under the proof lines;
+//   - "finished N min ago" says when the plan really finished (the hub's readyAt): none on plans finished hours ago,
+//     even seen ready again after not being ready; "finished just now" on one whose plan's last line is now;
 //   - Accept still accepts: the hub has it accepted, its Accepted line shows;
 //   - nothing wider than the screen, no page errors.
 // Pictures in OUT (closed and open). Nothing real is read or touched; it never opens a window.
@@ -24,7 +29,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { startDemoHub } from '../../desktop/tools/demo-hub.mjs';
-import { ACCEPT_SESSION, ACCEPT_TITLE, CHECKED_TITLE, acceptPrepare } from '../../macos/scripts/accept-fixture.mjs';
+import { ACCEPT_SESSION, ACCEPT_TITLE, BROWSER_TITLE, CHECKED_TITLE, acceptPrepare } from '../../macos/scripts/accept-fixture.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -54,9 +59,11 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'pass' : 'FAIL'} 
 let hub = null, browser = null;
 try {
   let ids = null;
-  hub = await startDemoHub({ dir: path.join(WORK, 'hub'), port: await freePort(), more: [ACCEPT_SESSION], prepare: (a) => { ids = acceptPrepare(a); } });
-  const st = await until(async () => { const s = await hub.state(); return (s.works || []).filter((w) => w.state === 'ready').length >= 2 ? s : null; }, 20000);
+  let ROOT = null;
+  hub = await startDemoHub({ dir: path.join(WORK, 'hub'), port: await freePort(), more: [ACCEPT_SESSION], prepare: (a) => { ids = acceptPrepare(a); ROOT = a.ROOT; } });
+  const st = await until(async () => { const s = await hub.state(); return (s.works || []).filter((w) => w.state === 'ready').length >= 3 ? s : null; }, 20000);
   const w = st && st.works.find((x) => x.title === ACCEPT_TITLE);
+  const bw = st && st.works.find((x) => x.title === BROWSER_TITLE);
   const c = st && st.works.find((x) => x.title === CHECKED_TITLE);
   check('two_pieces_of_work_ready', !!w && !!c && w.id === ids.accept && c.id === ids.checked && w.steps && w.steps.length === 5 && !c.steps, JSON.stringify((st && st.works || []).map((x) => [x.title, x.state, !!x.steps])));
   const ses = w && w.sessions.find((s) => s.mine && s.shown);
@@ -96,11 +103,11 @@ try {
   });
   const chatOpen = () => p.evaluate(() => !!document.getElementById('dk-chat') && !document.getElementById('dk-chat').hidden && document.getElementById('dk').hidden);
   // The card whole, as the person scrolls through it: the screen made as tall as the Desk, so nothing sticks over it.
-  const shotCard = async (name) => {
+  const shotCard = async (name, sel = card) => {
     const h = await p.evaluate(() => document.documentElement.scrollHeight);
     await p.setViewportSize({ width: 390, height: Math.min(6000, h + 40) });
     await sleep(300);
-    await p.locator(card).screenshot({ path: path.join(OUT, name) });
+    await p.locator(sel).screenshot({ path: path.join(OUT, name) });
     await p.setViewportSize({ width: 390, height: 844 });
     await sleep(200);
   };
@@ -167,6 +174,53 @@ try {
   check('checked_card_tap_still_opens_its_chat', !!cok && gets.includes(cr.chat.slice(2)), JSON.stringify({ cok, gets, key: cr.chat }));
   await p.evaluate(() => (window.ravenryBack ? window.ravenryBack() : (location.hash = '#/desk')));
   await until(() => p.evaluate(() => !document.getElementById('dk').hidden), 5000);
+
+  // The second plan: each step's result its own part of the Log's "Steps 1 to 3 done: a, b, c", never a file first.
+  const bcard = `#dk article.dk-acc[data-dk-work="${bw.id}"]`;
+  await p.waitForSelector(bcard, { timeout: 8000 });
+  const readB = () => p.evaluate((sel) => {
+    const e = document.querySelector(sel);
+    const sp = (x) => String(x || '').replace(/\u00a0/g, ' ');
+    return e ? { rows: [...e.querySelectorAll('.ac-rw .ac-r')].map((r) => sp(r.innerText)), evs: [...e.querySelectorAll('.ac-ev')].map((x) => sp(x.innerText)), fin: (e.querySelector('.nt-fin') || {}).innerText || '' } : null;
+  }, bcard);
+  const b0 = await readB();
+  check('browser_rows_each_its_part_of_the_log_line', !!b0 && b0.rows.join(' | ') === 'Turbo 241 s at 15.3 % | SenseVoice 249 s at 22.1 % | Filter 79 kept at 94.9 % | Yes: the extension runs everything locally, no server', JSON.stringify(b0 && b0.rows));
+  check('browser_no_result_starts_with_a_file', !!b0 && b0.rows.every((r) => !/^[`'"]|^[\w.@+-]*\/|^[\w.-]+\.(json|md|py)\b/i.test(r)), JSON.stringify(b0 && b0.rows));
+  await shotCard('accept-phone-browser-closed.png', bcard);
+  await p.tap(`${bcard} .ac-tg`);
+  const b1 = await until(async () => { const r = await readB(); return r && r.evs.length ? r : null; }, 4000);
+  check('browser_open_names_each_file_under_its_proof', !!b1 && b1.evs.includes('bench/asr/scores/-dUOzVp6-Y0.vad02.turbo-web.json') && b1.evs.includes('bench/asr/scores/-dUOzVp6-Y0.linefilter-web.json'), JSON.stringify(b1 && b1.evs.map((x) => x.slice(0, 60))));
+  await shotCard('accept-phone-browser-open.png', bcard);
+  await p.tap(`${bcard} .ac-tg`);
+  await until(async () => { const r = await readB(); return r && !r.evs.length ? r : null; }, 4000);
+
+  // "finished N min ago" from when the plan really finished: none on these (finished hours ago), not even after the
+  // plan is seen not ready, then ready again (2026-12-13: "finished just now" on a plan finished at 11:32).
+  const fins = () => p.evaluate(() => [...document.querySelectorAll('#dk .dk-acc .nt-fin')].map((e) => e.innerText));
+  check('finished_long_ago_no_finished_chip', (await fins()).length === 0, JSON.stringify(await fins()));
+  const bf = path.join(ROOT, 'episode-tutor', 'BRIEF.md');
+  const md0 = fs.readFileSync(bf, 'utf8');
+  const ARM = '- [x] Branch: do both models together finish';
+  const stateOf = async (id) => { const s = await hub.state(); return ((s.works || []).find((x) => x.id === id) || {}).state; };
+  fs.writeFileSync(bf, md0.replace(ARM, '- [ ] Branch: do both models together finish'));
+  const off = await until(async () => ((await stateOf(bw.id)) !== 'ready' ? true : null), 15000);
+  await until(() => p.evaluate((sel) => !document.querySelector(sel), bcard), 8000);
+  fs.writeFileSync(bf, md0);
+  const on = await until(async () => ((await stateOf(bw.id)) === 'ready' ? true : null), 15000);
+  await p.waitForSelector(bcard, { timeout: 8000 });
+  await sleep(600);
+  check('seen_ready_again_still_no_finished_chip', !!off && !!on && (await fins()).length === 0, JSON.stringify({ off, on, fins: await fins() }));
+  // Its plan's last line now: "finished just now".
+  fs.writeFileSync(bf, md0.replace(ARM, '- [ ] Branch: do both models together finish'));
+  await until(async () => ((await stateOf(bw.id)) !== 'ready' ? true : null), 15000);
+  await until(() => p.evaluate((sel) => !document.querySelector(sel), bcard), 8000);
+  const d = new Date();
+  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  fs.writeFileSync(bf, md0.replace('- 13:40 Plan complete: all steps done', `- 13:40 Plan complete: all steps done\n- ${stamp} Step 4 checked again: still 8.4 min`));
+  const fresh = await until(async () => { const r = await readB(); return r && r.fin ? r.fin : null; }, 15000);
+  check('finished_now_says_finished_just_now', fresh === T('notice.finishedAgo', { ago: T('notice.justNow') }), JSON.stringify({ fresh }));
+  fs.writeFileSync(bf, md0);
+  await until(async () => { const r = await readB(); return r && !r.fin ? true : null; }, 15000);
 
   // Accept still accepts.
   await p.waitForSelector(`${card} [data-dk="accept"]:not([disabled])`, { timeout: 8000 });

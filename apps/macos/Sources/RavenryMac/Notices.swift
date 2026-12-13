@@ -104,7 +104,8 @@ final class Notices {
     private(set) var flashes: [String: (word: String, until: Date)] = [:]
     private(set) var answered: [String: Answered] = [:]
     private(set) var bands: [String: Band] = [:]
-    /// When each piece of work was first seen ready to accept (its row says "finished N min ago").
+    /// When each piece of work seen ready to accept really finished, as the hub says it (`readyAt`: its plan's last
+    /// time, its checks' last proof), never when this app first saw it (its row says "finished N min ago").
     private(set) var readySince: [String: Date] = [:]
     /// What Activity shows: "all", "needs" (needs action) or "undo" (undoable).
     var filter = "all"
@@ -277,19 +278,26 @@ final class Notices {
     }
     func clearBand(_ key: String) { if bands.removeValue(forKey: key) != nil { resolve(key: "f:\(key)"); changed() } }
 
-    /// A piece of work seen ready now (or no longer).
-    func ready(_ ids: Set<String>, first: Bool) -> [String] {
+    /// The pieces of work ready now, each with when it really finished (the hub's `readyAt`; none: long ago). Returns
+    /// the ones newly ready that finished within the 15 minutes (their "finished" line in Updates): one seen ready
+    /// again after a hub restart, or once its session moved on, finished long before and says nothing (2026-12-13:
+    /// a plan finished at 11:32 said "finished just now" after the 15:17 update).
+    func ready(_ works: [String: Date?], first: Bool) -> [String] {
         var fresh: [String] = []
-        for id in ids where readySince[id] == nil { readySince[id] = first ? .distantPast : When.now(); if !first { fresh.append(id) } }
-        for id in readySince.keys where !ids.contains(id) { readySince[id] = nil }
-        return fresh
+        for (id, at) in works {
+            let was = readySince[id]
+            readySince[id] = at ?? .distantPast
+            if was == nil, !first, let at, When.now().timeIntervalSince(at) < 15 * 60 { fresh.append(id) }
+        }
+        for id in readySince.keys where works[id] == nil { readySince[id] = nil }
+        return fresh.sorted()
     }
     /// The pieces of work seen ready (their rows may say "finished N min ago").
     var readySinceKeys: [String] { Array(readySince.keys) }
     /// "finished 1 min ago" while it is fresh (15 minutes).
     func finishedWords(_ id: String) -> String? {
         guard let d = readySince[id], d != .distantPast else { return nil }
-        let s = When.now().timeIntervalSince(d)
+        let s = max(0, When.now().timeIntervalSince(d))
         guard s < 15 * 60 else { return nil }
         let m = Int(s / 60)
         return t("notice.finishedAgo", ["ago": m < 1 ? t("notice.justNow") : "\(m) min ago"])

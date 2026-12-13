@@ -103,8 +103,15 @@ extension SelfTestBoard {
         picture("notices-undone.png")
 
         // 3. From elsewhere: a piece of work finished. Updates · 1 at the Desk's head, its row says so, its line in Activity.
+        // When it finished is the hub's readyAt, never when this app first saw it ready (2026-12-13: a plan finished at
+        // 11:32 said "finished just now" after the 15:17 update): one finished 3 h ago, newly seen ready, says nothing.
+        let fresh0 = Notices.shared.ready(["wold": When.now().addingTimeInterval(-3 * 3600), "wmin": When.now().addingTimeInterval(-150), "wnone": nil], first: false)
+        check("notices_finished_from_ready_at", fresh0 == ["wmin"] && Notices.shared.finishedWords("wold") == nil && Notices.shared.finishedWords("wnone") == nil
+              && Notices.shared.finishedWords("wmin") == t("notice.finishedAgo", ["ago": "2 min ago"]),
+              "fresh \(fresh0) old \(Notices.shared.finishedWords("wold") ?? "-") min \(Notices.shared.finishedWords("wmin") ?? "-")")
         var w = (base.raw["works"] as? [[String: Any]])?.first ?? [:]
         w["id"] = "wnotice1"; w["state"] = "ready"; w["title"] = "The project page from the Desk"; w["project"] = "paper-boat"; w["projectName"] = "paper-boat"
+        w["readyAt"] = iso.string(from: When.now())
         board.followElsewhere(base, first: true)
         guard let st = pin([tests], ready: w) else { return }
         board.followElsewhere(st, first: false)

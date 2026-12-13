@@ -653,17 +653,27 @@ setInterval(() => { if (ui.snap && ui.view === 'desk' && !dk.activity && !dk.sta
 // terminal (Updates).
 const readySince = {};
 const FINISHED_MS = 15 * 60000;
+// When a piece of work really finished: the hub's readyAt (its plan's last time, its checks' last proof), never when
+// this page first saw it ready (a hub restart made a plan finished hours before say "finished just now", 2026-12-13).
+function readyAtOf(id) {
+  const w = ((ui.snap && ui.snap.works) || []).find((x) => x.id === id);
+  const t = w && w.state === 'ready' && w.readyAt ? Date.parse(w.readyAt) : NaN;
+  return Number.isNaN(t) ? null : t;
+}
 function finishedWords(id) {
-  const at = readySince[id];
-  if (!at || Date.now() - at > FINISHED_MS) return '';
-  return S('notice.finishedAgo', { ago: Date.now() - at < 60000 ? S('notice.justNow') : `${Math.round((Date.now() - at) / 60000)} min ago` });
+  const at = readyAtOf(id);
+  if (at == null || Date.now() - at > FINISHED_MS) return '';
+  return S('notice.finishedAgo', { ago: Date.now() - at < 60000 ? S('notice.justNow') : `${Math.max(1, Math.round((Date.now() - at) / 60000))} min ago` });
 }
 function noticeState(was, snap) {
   if (!was) return;
   const ready0 = new Set((was.works || []).filter((w) => w.state === 'ready').map((w) => w.id));
   for (const w of snap.works || []) {
     if (w.state !== 'ready' || ready0.has(w.id) || !(was.works || []).some((x) => x.id === w.id)) continue;
-    readySince[w.id] = Date.now();
+    // Finished long ago (seen ready again after a restart, or once its session moved on): no "finished" line.
+    const fin = w.readyAt ? Date.parse(w.readyAt) : NaN;
+    if (Number.isNaN(fin) || Date.now() - fin > FINISHED_MS) continue;
+    readySince[w.id] = fin;
     nt.elsewhere({ key: `ready:${w.id}`, text: S('notice.workFinished', { project: w.projectName || '', title: w.title || '' }), sub: w.line ? S('notice.workFinishedSub', { line: w.line }) : '', mark: 'work', actions: [{ label: S('dec.show'), act: 'work', arg: w.id }] });
   }
   for (const w of snap.works || []) if (w.state !== 'ready' && readySince[w.id]) { delete readySince[w.id]; nt.resolve(`ready:${w.id}`); }

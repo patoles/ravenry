@@ -348,6 +348,13 @@ export function build(projects, { gatesFor = gates.forPlan, freeze = gates.freez
  * calls: the open checkpoints keyed to each (checkpoints as checkpointsView
  * gives them, after build()).
  */
+// The latest of some times (ISO strings, or anything Date.parse reads), as ISO; null with none.
+function lastTime(list) {
+  let best = NaN;
+  for (const x of list) { const t = x ? Date.parse(x) : NaN; if (!Number.isNaN(t) && !(t <= best)) best = t; }
+  return Number.isNaN(best) ? null : new Date(best).toISOString();
+}
+
 export function finish(pass, checkpoints = [], { checker = null, back = null } = {}) {
   const on = !!(checker && checker.on);
   const out = [];
@@ -437,12 +444,17 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
     // Ready to accept: what it came to, step by step (plansteps.mjs, the accept-what picture A), so its card says what
     // the person accepts. Only then: the Desk sends every work to every phone on each change.
     const sv = state === 'ready' ? deskSteps(o, d) : null;
+    // When it really finished (its "finished N min ago"): the plan's last time (its Log, its proofs) or its checks'
+    // last proof, never when a screen first saw it ready (a hub restart, or its session moving on to the next plan,
+    // made a plan finished hours before say "finished just now", 2026-12-13).
+    const readyAt = state === 'ready' ? lastTime([d.lastAt, ...(gated ? gated.checks : pv.checks).flatMap((c) => [c.proof && c.proof.checkedAt, ...(c.proofs || []).map((x) => x && x.at)])]) : null;
     const waitsId = w ? titles.get(`${p.id}\0${w}`) || [...titles.entries()].find(([k]) => k.endsWith(`\0${w}`))?.[1] || null : null;
     out.push({
       id: rec.id, project: p.id, projectName: p.name, title: o.title, outcome: o.goal || null,
       started: o.started || null, startedAt: d.startedAt || null, how: rec.how, createdAt: rec.createdAt, fromTalk: fromTalk(o),
       state, line, working,
       plan: { title: o.title, state: d.state, current: d.current, total: d.total, lastAt: d.lastAt },
+      readyAt,
       steps: sv ? sv.steps : null,
       // The result on top: the arm its branch took; with no branch, its last step's result, only when no done-when check
       // says it (its tiles do).

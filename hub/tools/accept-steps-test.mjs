@@ -2,7 +2,10 @@
 // What a finished plan came to, on its Ready to accept card (server/plansteps.mjs, the accept-what picture A,
 // 2026-12-13: "It asks me to accept but I don't know what, tapping the card opens the chat"). On a real plan's
 // copy (fixtures/plans/accept-transcripts.md: 5 steps, a gate answered, a step skipped, a branch taken, its Log),
-// made a piece of work and finished, as the Desk gets it from works.finish():
+// made a piece of work and finished, as the Desk gets it from works.finish(), and a second real plan's
+// (fixtures/plans/accept-browser.md: proofs that start with their file, "Steps 1 to 3 done: a, b, c" in its Log):
+// - a step's result never starts with a file or a command, never capitalises one, and is cut at a word;
+// - readyAt: when the plan really finished (its last time), for "finished N min ago";
 // - its steps: kind, mark, state, a short name, its result in a line (from the Log, the answer, the skip, the arm);
 // - each step's proof lines and file, the gate's question and answer, the skipped words, the arms with the one taken;
 // - the result on top (the arm taken, with why), the count ("4 done, 1 skipped", by the person), its Done when line;
@@ -105,6 +108,46 @@ check('a checked work with a Do step: its step rows, no result on top (its tiles
 // A plan with both: its Do steps beside its checks.
 const both = deskSteps(fmt.parsePlanBlock('Units', ['Runs on its own. Started: 2026-12-12 09:00.', '- [x] Do: Read the units setting', '  - Proof: committed 0b2c4d1 (09:10)', '- [x] Done when: The widget switches units', '  - Proof: 10 switches (09:20)', '- [ ] Do: Tell the testers']), fmt.derive(fmt.parsePlanBlock('Units', ['Runs on its own. Started: 2026-12-12 09:00.', '- [x] Do: Read the units setting', '  - Proof: committed 0b2c4d1 (09:10)', '- [x] Done when: The widget switches units', '  - Proof: 10 switches (09:20)', '- [ ] Do: Tell the testers'])));
 check('a plan with checks and steps: its Do steps alone as rows', both && both.steps.length === 2 && both.steps[0].res === 'Committed 0b2c4d1' && both.steps[1].state !== 'done' && both.count.left === 1, both && JSON.stringify(both.steps.map((s) => [s.name, s.res, s.state])));
+// When it really finished: its plan's last time (the Log's "Plan complete" at 11:32), never when a screen saw it ready
+// (2026-12-13: "finished just now" on a plan finished at 11:32, after the 15:17 update).
+check('readyAt: the plan\'s last time (11:32 on its day), sent with the ready work', w && w.readyAt === new Date('2026-12-13T11:32').toISOString(), w && w.readyAt);
+check('readyAt only when ready (a checked work: its last proof)', c && c.readyAt === new Date('2026-12-12T09:20').toISOString(), c && c.readyAt);
+
+// The second real plan (fixtures/plans/accept-browser.md, "Models in the browser"): each proof starts with the file it
+// was read from ("bench/asr/scores/x.json: in-cue kana CER 15.3 % ..."), its Log says "Steps 1 to 3 done: a, b, c".
+const BROWSER = fs.readFileSync(path.join(ROOT, 'tools', 'fixtures', 'plans', 'accept-browser.md'), 'utf8').trim();
+const parseOne = (md) => brief.parseBrief(`# Tutor\n\n## Plan\n${md}\n\n## Next step\nGo.\n`).plan[0];
+const bo = parseOne(BROWSER);
+const bv = deskSteps(bo, fmt.derive(bo));
+const bs = (bv && bv.steps) || [];
+const PATHY = /^[`'"]|^[\w.@+-]*\/[\w.@+-]|^[\w.-]+\.(json|md|py|mjs|js|txt|csv)\b/i;
+check('browser plan: 4 steps, do do do branch', bs.map((s) => s.kind).join(',') === 'do,do,do,branch', bs.map((s) => s.kind).join(','));
+check('browser plan: "Steps 1 to 3 done: a, b, c" gives each step its own part', bs[0] && bs[0].res === 'Turbo 241 s at 15.3 %' && bs[1].res === 'SenseVoice 249 s at 22.1 %' && bs[2].res === 'Filter 79 kept at 94.9 %', bs.map((s) => s.res).join(' | '));
+check('browser plan: each step\'s time from that Log line', bs.slice(0, 3).every((s) => s.at === new Date('2026-12-13T13:40').toISOString()), bs.map((s) => s.at).join(' '));
+check('browser plan: the branch says the arm taken', bs[3] && bs[3].res === 'Yes: the extension runs everything locally, no server', bs[3] && bs[3].res);
+check('browser plan: the file still on each step, for its open card', bs[0] && bs[0].file === 'bench/asr/scores/-dUOzVp6-Y0.vad02.turbo-web.json' && bs[2].file === 'bench/asr/scores/-dUOzVp6-Y0.linefilter-web.json', bs.map((s) => s.file).join(' '));
+check('browser plan: the proof lines keep their file (the open card says where)', bs[0] && /^bench\/asr\/scores\/-dUOzVp6-Y0\.vad02\.turbo-web\.json: in-cue kana CER 15\.3 %/.test(bs[0].proofs[0] || ''), bs[0] && bs[0].proofs[0]);
+check('browser plan: the result on top, the arm taken', bv && bv.result && bv.result.title === 'The extension runs everything locally, no server' && /^8\.4 min one after the other/.test(bv.result.line || ''), bv && JSON.stringify(bv.result));
+// With no Log line for a step: its proof's first sentence, without the file it starts with, never a capital on a path.
+const nolog = parseOne(BROWSER.replace(/\nLog:[\s\S]*$/, ''));
+const ns = deskSteps(nolog, fmt.derive(nolog)).steps;
+check('no Log: a proof\'s leading "path:" dropped', ns[0].res.startsWith('In-cue kana CER 15.3 % (Python 15.4), rtf_asr 0.165 = 241 s') && ns[1].res.startsWith('In-cue kana CER 22.1 % (Python 22.5)') && ns[2].res === 'Browser + browser 79 kept at 94.9 % automatic precision (Python 78 at 93.6 %); not hand-checked', ns.map((s) => s.res).join(' | '));
+check('no Log: never starts with a path or a command, never "Bench/"', ns.concat(bs).every((s) => !PATHY.test(s.res) && !/^Bench\//.test(s.res)), ns.map((s) => s.res.slice(0, 40)).join(' | '));
+check('no Log: a long result cut at a word, at most 160', ns.every((s) => s.res.length <= 160) && ns.filter((s) => s.res.endsWith('...')).every((s) => /[\w%)]\.\.\.$/.test(s.res)) && ns.some((s) => s.res.endsWith('...')), ns.map((s) => s.res.slice(-24)).join(' | '));
+// The first fixture with no Log: its line filter's proof starts with a command in backticks and its folder.
+const tnolog = parseOne(PLAN.replace(/\nLog:[\s\S]*$/, ''));
+const ts = deskSteps(tnolog, fmt.derive(tnolog)).steps;
+check('no Log: "`cmd` (folder, file): ..." dropped to what it found', ts[3] && ts[3].res.startsWith('Rule = no stock phrase, SenseVoice agrees within 10 %'), ts[3] && ts[3].res);
+// A path is never given a capital; other Log forms.
+const mk = (proof, log = []) => { const o = fmt.parsePlanBlock('P', ['Runs on its own. Started: 2026-12-12 09:00.', '- [x] Do: Write the scores', `  - Proof: ${proof} (09:10)`, '- [ ] Do: Tell the testers', ...(log.length ? ['', 'Log:', ...log.map((l) => `- ${l}`)] : [])]); return deskSteps(o, fmt.derive(o)).steps[0].res; };
+check('a path alone is kept as it is, never capitalised', mk('scores/table.md written') === 'scores/table.md written', mk('scores/table.md written'));
+check('a command in backticks keeps its case', mk('`npm test` passes, 42 tests') === '`npm test` passes, 42 tests', mk('`npm test` passes, 42 tests'));
+check('"path says: ..." gives what it says', mk('bench/out.json says: CER 9 %') === 'CER 9 %', mk('bench/out.json says: CER 9 %'));
+check('a Log line "Step 1 done: path: ..." drops the path too', mk('x', ['09:10 Step 1 done: scores/table.md: CER 9 %']) === 'CER 9 %', mk('x', ['09:10 Step 1 done: scores/table.md: CER 9 %']));
+check('"Steps 1-2 done: a; b" and "Steps 1 and 2 done: a, b"', mk('x', ['09:10 Steps 1-2 done: scores in; testers told']) === 'Scores in' && mk('x', ['09:10 Steps 1 and 2 done: scores in, testers told']) === 'Scores in', `${mk('x', ['09:10 Steps 1-2 done: scores in; testers told'])} / ${mk('x', ['09:10 Steps 1 and 2 done: scores in, testers told'])}`);
+check('a Log line for several steps with fewer parts: its whole line for each', mk('x', ['09:10 Steps 1 to 2 done: all scored']) === 'All scored', mk('x', ['09:10 Steps 1 to 2 done: all scored']));
+check('a comma inside brackets never splits a part', mk('x', ['09:10 Steps 1 to 2 done: scored (2 runs, 3 files), told']) === 'Scored (2 runs, 3 files)', mk('x', ['09:10 Steps 1 to 2 done: scored (2 runs, 3 files), told']));
+
 // Not ready: no steps sent.
 fs.writeFileSync(bf, fs.readFileSync(bf, 'utf8').replace('- [x] Do: Line filter over', '- [ ] Do: Line filter over'));
 const w2 = works.finish(works.build([{ ...project, brief: { file: bf, plan: plans() } }]), []).find((x) => x.title === 'Better Japanese transcripts');
