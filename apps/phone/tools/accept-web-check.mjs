@@ -9,13 +9,15 @@
 //   - the three run in their project's folder are done by themselves (the hub's ledger says by 'auto') and sit under
 //     "Done today · 3"; the one in its own worktree alone under "Ready to accept · 1", its Accept live, where it runs
 //     said; one "1 to accept" chip;
-//   - the plan's card under Done today: "plan done", "5 steps: 4 done, 1 skipped by you", THE RESULT with the arm
-//     taken, then one row per step (Do, Gate, Do, Do, Branch) with its result in a line, the skipped one in the skipped
-//     look; no Accept, "Done at 11:32 · Reopen" in its place; no proof lines yet, no Its chat;
-//   - a tap on its text opens it in place: the goal and done when, each step's proof lines and file, the gate's
-//     question with "You answered:", the arms with the taken one lit and "Taken:"; no chat opened, no page change;
-//   - Less closes it; Each step's proof opens it again; Its chat (at the foot, open) opens its session's chat;
-//   - the checked piece of work's card as before (its proof tile, its tap opens its chat, no rows), done, no Accept;
+//   - under Done today each one is one compact line, the accepted line's look: its result's headline in green ("1 step
+//     done" with none), "Done at 11:32 · Reopen", What was done; no card, no Accept; Working within the first screen
+//     from Ready to accept down, the three above it;
+//   - a tap on the plan's line opens it in place into its result card: "plan done", "5 steps: 4 done, 1 skipped by
+//     you", THE RESULT with the arm taken, one row per step (Do, Gate, Do, Do, Branch) with its result, the goal and
+//     done when, each step's proof lines and file, the gate's question with "You answered:", the arms with the taken
+//     one lit and "Taken:", "Done at 11:32 · Reopen" where Accept was; no chat opened, no page change;
+//   - Less closes it back to its line; What was done opens it again; Its chat (at the foot) opens its session's chat;
+//   - the checked piece of work opened: its proof tile, no rows, done, no Accept, Less; its title opens its chat;
 //   - the second plan ("Models in the browser", its proofs starting with their file, its Log's "Steps 1 to 3 done:
 //     a, b, c"): each row's result is its own part of that line, none starts with a file or a command; its open card
 //     still names each file under the proof lines;
@@ -90,7 +92,7 @@ try {
   const card = `#dk article.dk-acc[data-dk-work="${w.id}"]`;
   const ccard = `#dk article.dk-acc[data-dk-work="${c.id}"]`;
   const wcard = `#dk article.dk-acc[data-dk-work="${wt.id}"]`;
-  await p.waitForSelector(card, { timeout: 20000 });
+  await p.waitForSelector(`#dk .dk-dl[data-dk-done="${w.id}"]`, { timeout: 20000 });
   const read = (sel = card) => p.evaluate((sel) => {
     const e = document.querySelector(sel);
     if (!e) return null;
@@ -143,51 +145,72 @@ try {
   check('one_to_accept_chip', (await chips()).includes(T('pdesk.toAccept', { n: 1 })), JSON.stringify(await chips()));
   const wr = await read(wcard);
   check('worktree_card_accept_live_where_it_runs', !!wr && wr.accept && !wr.done && wr.section === RA && wr.where === T('desk.runsIn', { folder: 'weather-widget-feels-like', branch: 'feels-like' }), JSON.stringify(wr && { accept: wr.accept, done: wr.done, section: wr.section, where: wr.where }));
-  await shotDesk('done-today-phone-desk.png');
 
-  // Closed: the result and one row per step; no Accept, "Done at 11:32 · Reopen".
-  const r0 = await read();
-  const kinds = [T('desk.stepKindDo'), T('desk.stepKindGate'), T('desk.stepKindDo'), T('desk.stepKindDo'), T('desk.stepKindBranch')];
-  const doneWords = `${T('desk.doneAt', { time: '11:32' })} · ${T('desk.reopen')}`;
-  check('done_card_under_done_today_no_accept', !!r0 && r0.section === DT && !r0.acceptBtn && r0.done === doneWords && r0.reopen, JSON.stringify(r0 && { section: r0.section, acceptBtn: r0.acceptBtn, done: r0.done }));
-  check('card_says_plan_done_and_its_count', !!r0 && r0.prov === T('desk.planDone') && r0.count === T('desk.stepsCount', { n: 5, list: `${T('desk.stepsCountDone', { n: 4 })}, ${T('desk.stepsCountSkippedYou', { n: 1 })}` }), JSON.stringify(r0 && { prov: r0.prov, count: r0.count }));
-  check('card_the_result_on_top', !!r0 && r0.resK.toLowerCase() === T('desk.theResult').toLowerCase() && r0.resT === 'Lessons use filtered lines only' && /^Best single source is turbo/.test(r0.resW), JSON.stringify(r0 && { k: r0.resK, t: r0.resT, w: r0.resW }));
-  check('card_five_step_rows_with_kinds', !!r0 && r0.rows.length === 5 && r0.rows.every((x, i) => x.tag === kinds[i]), JSON.stringify(r0 && r0.rows.map((x) => x.tag)));
-  check('card_each_step_its_result', !!r0 && r0.rows[1].r === 'You chose: skip cloud, go to the line filter with local models' && /^Skipped: you chose/.test(r0.rows[2].r) && /skip/.test(r0.rows[2].cls) && /^Filter keeps 78/.test(r0.rows[3].r) && r0.rows[4].r === 'No: lessons use filtered lines only' && /^Whisper large-v3-turbo best everywhere/.test(r0.rows[0].r), JSON.stringify(r0 && r0.rows));
-  check('card_closed_no_proofs_no_chat_link', !!r0 && !r0.open && r0.subs === 0 && r0.goal.length === 0 && !r0.chat && r0.trace && r0.toggle.trim() === T('desk.eachStepProof') && !r0.dkChat, JSON.stringify(r0 && { open: r0.open, subs: r0.subs, chat: r0.chat, toggle: r0.toggle, dkChat: r0.dkChat }));
+  // Closed under Done today: one compact line each, the accepted line's look: its result's headline in green, "Done
+  // at 11:32 · Reopen", What was done; no card, no Accept.
+  const lineSel = (id) => `#dk .dk-dl[data-dk-done="${id}"]`;
+  const readLine = (id) => p.evaluate((sel) => {
+    const e = document.querySelector(sel);
+    if (!e) return null;
+    const sp = (x) => String(x || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+    const h = e.closest('.dk-sec') && e.closest('.dk-sec').querySelector('h2.dk-h');
+    return { proj: sp((e.querySelector('.x b') || {}).innerText), title: sp((e.querySelector('.x .t2') || {}).innerText), head: sp((e.querySelector('.dl-r') || {}).innerText), headColor: getComputedStyle(e.querySelector('.dl-r')).color, act: sp((e.querySelector('.dl-a') || {}).innerText), fin: sp((e.querySelector('.nt-fin') || {}).innerText), reopen: !!e.querySelector('[data-dk="reopen"]'), open: !!e.querySelector('[data-dk="acc-open"]'), accept: !!e.querySelector('[data-dk="accept"]'), height: Math.round(e.getBoundingClientRect().height), section: h ? sp(h.innerText) : '' };
+  }, lineSel(id));
+  // The green of the Desk (--ok), read where the line is.
+  const okColor = await p.evaluate(() => { const d = document.createElement('span'); d.style.color = 'var(--ok)'; document.getElementById('dk').appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; });
+  const doneAct = (time) => `${T('desk.doneAt', { time })} · ${T('desk.reopen')} ${T('desk.whatWasDone')}`;
+  const l0 = await readLine(w.id), lb = await readLine(bw.id), lc = await readLine(c.id);
+  check('done_line_compact_with_its_result_headline', !!l0 && l0.section === DT && l0.proj === 'episode-tutor' && l0.title === ACCEPT_TITLE && l0.head === 'Lessons use filtered lines only' && l0.headColor === okColor && l0.act === doneAct('11:32') && l0.reopen && l0.open && !l0.accept && !(await p.$(card)), JSON.stringify({ ...l0, okColor }));
+  check('done_line_second_plan_its_headline', !!lb && lb.head === 'The extension runs everything locally, no server' && lb.act === doneAct('13:40'), JSON.stringify(lb));
+  check('done_line_no_headline_says_steps_done', !!lc && lc.head === T('desk.oneStepDone') && lc.act === doneAct('09:40'), JSON.stringify(lc));
+  check('done_lines_compact', [l0, lb, lc].every((x) => x && x.height <= 110), JSON.stringify([l0, lb, lc].map((x) => x && x.height)));
+  // Three done above it: Working within the first screen from the top of the finished work (Ready to accept).
+  const span = await p.evaluate(() => { const r = document.getElementById('dk-accept'), m = document.getElementById('dk-moving'); if (!r || !m) return null; const a = r.getBoundingClientRect().top, b = m.getBoundingClientRect().bottom; return Math.round(b - a); });
+  check('working_within_the_first_screen_under_three_done', span != null && span <= 844 - 140, JSON.stringify({ span }));
   check('nothing_wider_than_the_screen_closed', (await wide()).length === 0, JSON.stringify(await wide()));
-  await shotCard('done-today-phone-closed.png');
+  await shotDesk('done-today-phone-desk.png');
+  // The first screen from Ready to accept down: the worktree's card, Done today's three lines, Working.
+  await p.evaluate(() => { const h = document.getElementById('dk-accept'); const s = document.querySelector('#dk .dk-sum'); window.scrollTo(0, h.getBoundingClientRect().top + window.scrollY - (s ? s.getBoundingClientRect().height + 10 : 10)); });
+  await sleep(300);
+  await p.screenshot({ path: path.join(OUT, 'done-today-phone-screen.png') });
+  await p.locator(lineSel(w.id)).screenshot({ path: path.join(OUT, 'done-today-phone-line.png') });
   await shotCard('done-today-phone-worktree-ready.png', wcard);
 
-  // A tap on its text: opened in place, no chat.
+  // A tap on its line: opened in place into its result card, no chat.
   gets.length = 0;
   const hash0 = await p.evaluate(() => location.hash);
-  await p.tap(`${card} .ac-res .t`);
+  await p.tap(`${lineSel(w.id)} .t2`);
   const r1 = await until(async () => { const r = await read(); return r && r.open ? r : null; }, 4000);
   await sleep(600);
   const opened = await chatOpen();
-  check('tap_opens_the_card_in_place_no_chat', !!r1 && !opened && !gets.length && (await p.evaluate(() => location.hash)) === hash0, JSON.stringify({ open: !!r1, opened, gets }));
+  check('tap_opens_it_in_place_into_its_card_no_chat', !!r1 && !opened && !gets.length && (await p.evaluate(() => location.hash)) === hash0 && !(await p.$(lineSel(w.id))), JSON.stringify({ open: !!r1, opened, gets }));
+  const kinds = [T('desk.stepKindDo'), T('desk.stepKindGate'), T('desk.stepKindDo'), T('desk.stepKindDo'), T('desk.stepKindBranch')];
+  const doneWords = `${T('desk.doneAt', { time: '11:32' })} · ${T('desk.reopen')}`;
+  check('card_under_done_today_no_accept_its_done_line', !!r1 && r1.section === DT && !r1.acceptBtn && r1.done === doneWords && r1.reopen, JSON.stringify(r1 && { section: r1.section, acceptBtn: r1.acceptBtn, done: r1.done }));
+  check('card_says_plan_done_and_its_count', !!r1 && r1.prov === T('desk.planDone') && r1.count === T('desk.stepsCount', { n: 5, list: `${T('desk.stepsCountDone', { n: 4 })}, ${T('desk.stepsCountSkippedYou', { n: 1 })}` }), JSON.stringify(r1 && { prov: r1.prov, count: r1.count }));
+  check('card_the_result_on_top', !!r1 && r1.resK.toLowerCase() === T('desk.theResult').toLowerCase() && r1.resT === 'Lessons use filtered lines only' && /^Best single source is turbo/.test(r1.resW), JSON.stringify(r1 && { k: r1.resK, t: r1.resT, w: r1.resW }));
+  check('card_five_step_rows_with_kinds', !!r1 && r1.rows.length === 5 && r1.rows.every((x, i) => x.tag === kinds[i]), JSON.stringify(r1 && r1.rows.map((x) => x.tag)));
+  check('card_each_step_its_result', !!r1 && r1.rows[1].r === 'You chose: skip cloud, go to the line filter with local models' && /^Skipped: you chose/.test(r1.rows[2].r) && /skip/.test(r1.rows[2].cls) && /^Filter keeps 78/.test(r1.rows[3].r) && r1.rows[4].r === 'No: lessons use filtered lines only' && /^Whisper large-v3-turbo best everywhere/.test(r1.rows[0].r), JSON.stringify(r1 && r1.rows));
   check('open_goal_and_done_when', !!r1 && r1.goal.length === 2 && r1.goal[0].startsWith(T('desk.goal').toUpperCase()) && /every model below is scored/.test(r1.goal[1]), JSON.stringify(r1 && r1.goal));
   check('open_each_step_its_proof_and_file', !!r1 && r1.subs >= 4 && r1.evs.some((x) => /^in-cue kana CER on the same VAD 0\.2 segments/.test(x)) && r1.evs.includes('bench/asr/scores/table.md') && r1.evs.some((x) => x.startsWith('`.venv/bin/python -I linefilter.py`')) && r1.evs.includes('scores/linefilter.md'), JSON.stringify(r1 && r1.evs.map((x) => x.slice(0, 60))));
   check('open_the_gate_question_and_your_answer', !!r1 && /^Local turbo is at 6 %/.test(r1.q) && r1.evs.includes(`${T('desk.youAnsweredLabel')} skip cloud, go to the line filter with local models`), JSON.stringify(r1 && { q: r1.q.slice(0, 80) }));
   check('open_the_arms_the_taken_one_lit', !!r1 && /^If no: lessons use filtered lines only/.test(r1.armOn) && r1.armOn.includes(T('desk.armTaken', { why: 'Best single source is turbo' })) && /^If yes: lessons can use the full transcript/.test(r1.armOff), JSON.stringify(r1 && { on: r1.armOn, off: r1.armOff }));
-  check('open_its_chat_at_the_foot_less_done_line_kept', !!r1 && r1.chat && r1.trace && r1.toggle.trim() === T('desk.less') && r1.done === doneWords && !r1.acceptBtn, JSON.stringify(r1 && { chat: r1.chat, toggle: r1.toggle, done: r1.done }));
+  check('open_its_chat_and_trace_at_the_foot_less', !!r1 && r1.chat && r1.trace && r1.toggle.trim() === T('desk.less'), JSON.stringify(r1 && { chat: r1.chat, toggle: r1.toggle }));
   check('nothing_wider_than_the_screen_open', (await wide()).length === 0, JSON.stringify(await wide()));
   await shotCard('done-today-phone-open.png');
 
-  // Less closes it; Each step's proof opens it again.
+  // Less closes it back to its line; What was done opens it again; a tap on a step's row closes it, still no chat.
   await p.tap(`${card} .ac-tg`);
-  const r2 = await until(async () => { const r = await read(); return r && !r.open ? r : null; }, 4000);
-  check('less_closes_it', !!r2 && r2.subs === 0 && !r2.chat);
-  await p.tap(`${card} .ac-tg`);
+  const back1 = await until(async () => ((await readLine(w.id)) && !(await p.$(card)) ? true : null), 4000);
+  check('less_closes_it_back_to_its_line', !!back1);
+  await p.tap(`${lineSel(w.id)} [data-dk="acc-open"]`);
   const r3 = await until(async () => { const r = await read(); return r && r.open ? r : null; }, 4000);
-  check('each_steps_proof_opens_it', !!r3 && r3.subs >= 4 && !(await chatOpen()));
-  // A tap on a step's row: closes it again, still no chat.
+  check('what_was_done_opens_it_again', !!r3 && r3.subs >= 4 && !(await chatOpen()));
   gets.length = 0;
   await p.tap(`${card} .ac-rw[data-ac-step="1"] .ac-n`);
-  const r4 = await until(async () => { const r = await read(); return r && !r.open ? r : null; }, 4000);
-  check('a_tap_on_a_row_closes_it_no_chat', !!r4 && !gets.length && !(await chatOpen()));
-  await p.tap(`${card} .ac-tg`);
+  const back2 = await until(async () => ((await readLine(w.id)) ? true : null), 4000);
+  check('a_tap_on_a_row_closes_it_to_its_line_no_chat', !!back2 && !gets.length && !(await chatOpen()));
+  await p.tap(`${lineSel(w.id)} .t2`);
   await until(async () => { const r = await read(); return r && r.open ? r : null; }, 4000);
 
   // Its chat: its session's chat.
@@ -197,11 +220,14 @@ try {
   check('its_chat_opens_its_sessions_chat', !!ok && !!chatKey && gets.includes(chatKey), JSON.stringify({ ok, gets, chatKey }));
   await p.evaluate(() => (window.ravenryBack ? window.ravenryBack() : (location.hash = '#/desk')));
   await until(() => p.evaluate(() => !document.getElementById('dk').hidden), 5000);
-  await p.waitForSelector(ccard, { timeout: 8000 });
+  if (await p.$(`${card} .ac-tg`)) { await p.tap(`${card} .ac-tg`); await until(async () => ((await readLine(w.id)) ? true : null), 4000); }
 
-  // The checked piece of work: its tile, done by itself, no Accept.
-  const cr = await p.evaluate((sel) => { const e = document.querySelector(sel); return { tiles: e.querySelectorAll('.pf-tile').length, rows: e.querySelectorAll('.ac-rw').length, res: !!e.querySelector('.ac-res'), chat: e.dataset.dkChat || null, acc: e.hasAttribute('data-dk-acc'), accept: !!e.querySelector('[data-dk="accept"]'), done: (e.querySelector('.dk-donel') || {}).innerText || '' }; }, ccard);
-  check('checked_card_keeps_its_tile_no_rows_done', cr.tiles === 1 && cr.rows === 0 && !cr.res && !cr.acc && !!cr.chat && !cr.accept && /Done at 09:40/.test(cr.done.replace(/\s+/g, ' ')), JSON.stringify(cr));
+  // The checked piece of work (frozen checks, no step rows): its line, opened its tile, Less back; its title its chat.
+  await p.tap(`${lineSel(c.id)} [data-dk="acc-open"]`);
+  await p.waitForSelector(ccard, { timeout: 8000 });
+  const cr = await p.evaluate((sel) => { const e = document.querySelector(sel); return { tiles: e.querySelectorAll('.pf-tile').length, rows: e.querySelectorAll('.ac-rw').length, res: !!e.querySelector('.ac-res'), chat: e.dataset.dkChat || null, accept: !!e.querySelector('[data-dk="accept"]'), done: ((e.querySelector('.dk-donel') || {}).innerText || '').replace(/\s+/g, ' '), less: !!e.querySelector('[data-dk="acc-open"]') }; }, ccard);
+  check('checked_opened_its_tile_no_rows_done_less', cr.tiles === 1 && cr.rows === 0 && !cr.res && !!cr.chat && !cr.accept && /Done at 09:40/.test(cr.done) && cr.less, JSON.stringify(cr));
+  await shotCard('done-today-phone-checked-open.png', ccard);
   gets.length = 0;
   await p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), `${ccard} .dk-ttl`);
   await p.tap(`${ccard} .dk-ttl`);
@@ -209,9 +235,12 @@ try {
   check('checked_card_tap_still_opens_its_chat', !!cok && gets.includes(cr.chat.slice(2)), JSON.stringify({ cok, gets, key: cr.chat }));
   await p.evaluate(() => (window.ravenryBack ? window.ravenryBack() : (location.hash = '#/desk')));
   await until(() => p.evaluate(() => !document.getElementById('dk').hidden), 5000);
+  await p.tap(`${ccard} [data-dk="acc-open"]`);
+  check('checked_less_back_to_its_line', !!(await until(async () => ((await readLine(c.id)) && !(await p.$(ccard)) ? true : null), 4000)));
 
   // The second plan: each step's result its own part of the Log's "Steps 1 to 3 done: a, b, c", never a file first.
   const bcard = `#dk article.dk-acc[data-dk-work="${bw.id}"]`;
+  await p.tap(`${lineSel(bw.id)} [data-dk="acc-open"]`);
   await p.waitForSelector(bcard, { timeout: 8000 });
   const readB = () => p.evaluate((sel) => {
     const e = document.querySelector(sel);
@@ -221,20 +250,18 @@ try {
   const b0 = await readB();
   check('browser_rows_each_its_part_of_the_log_line', !!b0 && b0.rows.join(' | ') === 'Turbo 241 s at 15.3 % | SenseVoice 249 s at 22.1 % | Filter 79 kept at 94.9 % | Yes: the extension runs everything locally, no server', JSON.stringify(b0 && b0.rows));
   check('browser_no_result_starts_with_a_file', !!b0 && b0.rows.every((r) => !/^[`'"]|^[\w.@+-]*\/|^[\w.-]+\.(json|md|py)\b/i.test(r)), JSON.stringify(b0 && b0.rows));
-  await shotCard('done-today-phone-browser-closed.png', bcard);
+  check('browser_open_names_each_file_under_its_proof', !!b0 && b0.evs.includes('bench/asr/scores/-dUOzVp6-Y0.vad02.turbo-web.json') && b0.evs.includes('bench/asr/scores/-dUOzVp6-Y0.linefilter-web.json'), JSON.stringify(b0 && b0.evs.map((x) => x.slice(0, 60))));
+  await shotCard('done-today-phone-browser-open.png', bcard);
   await p.tap(`${bcard} .ac-tg`);
-  const b1 = await until(async () => { const r = await readB(); return r && r.evs.length ? r : null; }, 4000);
-  check('browser_open_names_each_file_under_its_proof', !!b1 && b1.evs.includes('bench/asr/scores/-dUOzVp6-Y0.vad02.turbo-web.json') && b1.evs.includes('bench/asr/scores/-dUOzVp6-Y0.linefilter-web.json'), JSON.stringify(b1 && b1.evs.map((x) => x.slice(0, 60))));
-  await p.tap(`${bcard} .ac-tg`);
-  await until(async () => { const r = await readB(); return r && !r.evs.length ? r : null; }, 4000);
+  await until(async () => ((await readLine(bw.id)) ? true : null), 4000);
 
   // No "finished N min ago" on plans finished hours before.
-  const fins = () => p.evaluate(() => [...document.querySelectorAll('#dk .dk-acc .nt-fin')].map((e) => e.innerText));
+  const fins = () => p.evaluate(() => [...document.querySelectorAll('#dk .nt-fin')].map((e) => e.innerText));
   check('finished_long_ago_no_finished_chip', (await fins()).length === 0, JSON.stringify(await fins()));
 
-  // Reopen sticks: the plan goes to Ready to accept with Accept, and stays there tick after tick.
-  await p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), `${bcard} .dk-donel [data-dk="reopen"]`);
-  await p.tap(`${bcard} .dk-donel [data-dk="reopen"]`);
+  // Reopen sticks: from its line, the plan goes to Ready to accept with Accept, and stays there tick after tick.
+  await p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), `${lineSel(bw.id)} [data-dk="reopen"]`);
+  await p.tap(`${lineSel(bw.id)} [data-dk="reopen"]`);
   const re = await until(async () => { const x = await stOf(bw.id); return x && x.state === 'ready' ? x : null; }, 10000);
   await sleep(4000);
   const re2 = await stOf(bw.id);
@@ -242,20 +269,21 @@ try {
   check('reopen_sticks_ready_to_accept_with_accept', !!re && re2 && re2.state === 'ready' && !re2.autoDone && !!b2 && !b2.done && b2.section === `${T('desk.readyToAccept')} · 2`, JSON.stringify({ re: re && re.state, re2: re2 && re2.state, b2: b2 && { s: b2.section, a: b2.accept, d: b2.done } }));
   await shotCard('done-today-phone-reopened.png', bcard);
 
-  // A new proof on its plan after the Reopen: done by itself again, finished just now (the page's clock: 18:00).
+  // A new proof on its plan after the Reopen: done by itself again, finished just now (the page's clock: 18:00), back
+  // to its line under Done today.
   const bf = path.join(ROOT, 'episode-tutor', 'BRIEF.md');
   const md0 = fs.readFileSync(bf, 'utf8');
   const P1 = /(  - Proof: bench\/asr\/scores\/-dUOzVp6-Y0\.vad02\.turbo-web\.json:[^\n]*\(13:40\))/;
   // Its worker checks step 1 again at 18:00: a proof under it, and its Log's line last (the plan's times read in order).
   fs.writeFileSync(bf, md0.replace(P1, '$1\n  - Proof: checked again in Chrome, still 15.3 % (13:40)').replace('- 13:40 Plan complete: all steps done', `- 13:40 Plan complete: all steps done\n- ${FIXTURE_DAY} 18:00 Step 1 checked again in Chrome: still 15.3 %`));
   const again = await until(async () => { const x = await stOf(bw.id); return x && x.state === 'accepted' && x.autoDone ? x : null; }, 15000);
-  const b3 = await until(async () => { const r = await readB(); return r && r.done && r.fin ? r : null; }, 8000);
-  check('new_proof_after_reopen_done_by_itself_again', !!again && again.line === 'Done at 18:00' && !!b3 && b3.section.startsWith(T('desk.doneToday')), JSON.stringify({ again: again && again.line, b3: b3 && b3.section }));
+  const b3 = await until(async () => { const r = await readLine(bw.id); return r && r.fin ? r : null; }, 8000);
+  check('new_proof_after_reopen_done_by_itself_again', !!again && again.line === 'Done at 18:00' && !!b3 && b3.section.startsWith(T('desk.doneToday')), JSON.stringify({ again: again && again.line, b3 }));
   check('finished_now_says_finished_just_now', !!b3 && b3.fin === T('notice.finishedAgo', { ago: T('notice.justNow') }), JSON.stringify({ fin: b3 && b3.fin }));
 
   // Reopen the first plan, then Accept: accepted by the person, its line under Done today.
-  await p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), `${card} .dk-donel [data-dk="reopen"]`);
-  await p.tap(`${card} .dk-donel [data-dk="reopen"]`);
+  await p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), `${lineSel(w.id)} [data-dk="reopen"]`);
+  await p.tap(`${lineSel(w.id)} [data-dk="reopen"]`);
   await until(async () => { const x = await stOf(w.id); return x && x.state === 'ready' ? x : null; }, 10000);
   await p.waitForSelector(`${card} [data-dk="accept"]:not([disabled])`, { timeout: 8000 });
   await p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), `${card} [data-dk="accept"]`);

@@ -1651,7 +1651,14 @@ body.iph-on{overflow:hidden}
 .ac-ft{gap:16px}
 .ac-tg{color:var(--tx2);font-weight:500;font-size:13px}
 .ac-lks{display:flex;gap:16px;align-items:center;margin-left:auto}
-/* Done by itself (Done today, docs/CHECKER.md section 7): "Done at 13:40 · Reopen" where Accept was. */
+/* Done by itself (Done today, docs/CHECKER.md section 7): "Done at 13:40 · Reopen" where Accept was; closed, one
+   compact line in the accepted line's look, its result's headline in green, a tap opening it in place. */
+.dk-dl{align-items:flex-start;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.dk-dl .m{margin-top:1px}
+.dk-dl .x .dl-r{color:var(--ok);font-weight:600;font-size:13.5px;line-height:1.35;margin-top:2px;overflow-wrap:anywhere}
+.dk-dl .x .dl-a{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px}
+.dk-dl .dl-open{display:inline-flex;align-items:center;gap:3px;margin-left:auto;color:var(--tx2)}
+.dk-dl .nt-fin{margin-right:4px}
 .dk-donel{display:flex;gap:8px;align-items:center;font-size:13.5px;color:var(--ok);font-weight:600;min-width:0}
 .dk-donel .m{flex:none;width:20px;height:20px;border-radius:10px;background:rgba(48,209,88,.15);color:var(--ok);display:flex;align-items:center;justify-content:center}
 .dk-donel .dk-lk{display:inline;min-height:0;font-size:13.5px;font-weight:500}

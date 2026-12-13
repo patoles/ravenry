@@ -1366,6 +1366,35 @@ try {
   const back = await until(() => p.$(`.dk-acc[data-dk-work="${readyWork.id}"] [data-dk="accept"]:not([disabled])`), 10000);
   check('reopen_takes_it_back', !!re && !!back, JSON.stringify({ atHub: !!re, acceptBack: !!back, state: (((await hub.state()).works || []).find((w) => w.id === readyWork.id) || {}).state, toast: await p.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.innerText : null; }) }));
 
+  // ---------------------------------------------------------------- done by itself, a compact line under Done today
+  // Its worker ticks the plan's last step (docs/CHECKER.md section 7): run in its project's folder with nothing to
+  // merge, it is done by itself once its plan changed since the Reopen. Under Done today it is one compact line (its
+  // headline, "Done at hh:mm · Reopen", What was done), opened in place into its card, Less back to its line; Reopen
+  // from its line puts it back on Ready to accept.
+  {
+    const wf = path.join(hub.root, readyWork.project, 'BRIEF.md');
+    const md0 = fs.readFileSync(wf, 'utf8');
+    fs.writeFileSync(wf, md0.replace('- [ ] Do: Tell the testers once you accept it', `- [x] Do: Tell the testers once you accept it\n  - Proof: told in the testers' channel (${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')})`));
+    const dn = await until(async () => ((await hub.state()).works || []).find((w) => w.id === readyWork.id && w.state === 'accepted' && w.autoDone), 15000);
+    const dl = `#dk .dk-dl[data-dk-done="${readyWork.id}"]`;
+    const line = await until(() => p.evaluate((sel) => { const e = document.querySelector(sel); if (!e) return null; const h = e.closest('.dk-sec') && e.closest('.dk-sec').querySelector('h2.dk-h'); return { t: e.innerText.replace(/\s+/g, ' ').trim(), r: (e.querySelector('.dl-r') || {}).innerText || '', h: h ? h.innerText.replace(/\s+/g, ' ').trim() : '', ht: Math.round(e.getBoundingClientRect().height), card: !!document.querySelector(`#dk article.dk-acc[data-dk-work="${e.dataset.dkDone}"]`) }; }, dl), 10000);
+    check('done_by_itself_compact_line', !!dn && !!line && !line.card && line.h === `${T('desk.doneToday')} · 1` && !!line.r && new RegExp(`${T('desk.doneAt', { time: '\\d\\d:\\d\\d' })} · ${T('desk.reopen')}`).test(line.t) && line.t.includes(T('desk.whatWasDone')) && line.ht <= 110, JSON.stringify({ dn: !!dn, line }));
+    await p.evaluate((sel) => document.querySelector(sel).scrollIntoView({ block: 'center' }), dl);
+    await shot(p, 'desk-412-done-line');
+    await p.tap(`${dl} [data-dk="acc-open"]`);
+    const opened = await until(() => p.$(`#dk article.dk-acc[data-dk-work="${readyWork.id}"] .dk-donel [data-dk="reopen"]`), 5000);
+    check('done_line_opens_in_place_into_its_card', !!opened && !(await p.$(dl)) && !(await p.$(`#dk article.dk-acc[data-dk-work="${readyWork.id}"] [data-dk="accept"]`)));
+    await p.tap(`#dk article.dk-acc[data-dk-work="${readyWork.id}"] [data-dk="acc-open"]`);
+    check('done_card_less_back_to_its_line', !!(await until(() => p.$(dl), 5000)) && !(await p.$(`#dk article.dk-acc[data-dk-work="${readyWork.id}"]`)));
+    // Its plan as it was, then Reopen from its line: Ready to accept with Accept, as the checks below want it.
+    fs.writeFileSync(wf, md0);
+    await sleep(2500);
+    await p.tap(`${dl} [data-dk="reopen"]`);
+    const re2 = await until(async () => ((await hub.state()).works || []).find((w) => w.id === readyWork.id && w.state === 'ready'), 10000);
+    const back2 = await until(() => p.$(`.dk-acc[data-dk-work="${readyWork.id}"] [data-dk="accept"]:not([disabled])`), 10000);
+    check('done_line_reopen_back_to_ready', !!re2 && !!back2);
+  }
+
   // ---------------------------------------------------------------- the proofs (docs/CHECKER.md; the checker picture C)
   // The Ready card's tiles where its checks were; a tap opens the proof full screen: its picture through the person's
   // route, the checker's reading, what the worker says, Accept the work; a photo saved through the composer's route

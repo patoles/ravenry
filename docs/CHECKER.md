@@ -218,10 +218,15 @@ or Your calls (a by-hand check, or a check the checker could not prove).
   Ready to accept, as before: its Accept says something.
 - **Done today** (Mac and phone Desk, the section once called Accepted
   today): what was done today, the newest first. A piece of work done by
-  itself shows the result card of the accept-what picture A (THE RESULT, the
-  step rows, Each step's proof opening in place, Its chat, Trace) with "Done
-  at 13:40 · Reopen" where Accept was; an accepted one keeps its accepted
-  line. Ready to accept is drawn only when something waits there.
+  itself is one compact line in the accepted line's look: its result's
+  headline in green ("5 steps done" when no branch says one), "Done at 13:40
+  · Reopen", What was done (three full cards pushed Working a whole phone
+  screen down). A tap opens it in place into the result card of the
+  accept-what picture A (THE RESULT, the step rows with their proofs, Its
+  chat, Trace; its tiles for frozen checks) with "Done at 13:40 · Reopen"
+  where Accept was; Less closes it back to its line. An accepted one keeps
+  its accepted line. Ready to accept is drawn only when something waits
+  there.
 - **Reopen** of one done by itself keeps its meaning: no longer done
   (`gates.forgetAccept`). It is kept with the plan as it stood
   (`gates.reopened`: when, and `works.doneSig`, its steps with their Proof
