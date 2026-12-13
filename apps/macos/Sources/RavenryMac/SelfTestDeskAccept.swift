@@ -5,11 +5,12 @@
 //
 // - Ready to accept holds only the piece of work in its own worktree (its Accept merges it), Accept live; Done today
 //   holds the three run in their project's folder, the newest first.
-// - episode-tutor's finished plan under Done today: "plan done", its count, THE RESULT with the arm taken, one row per
-//   step (Do, Gate, Do, Do, Branch) with its name, its result and its time; no Accept, "Done at 11:32 · Reopen" in its
-//   place; no proof lines yet, no Its chat.
-// - A click on the card opens it in place: the goal and done when, the proof lines, the gate's question with "You
-//   answered:", the arms with "Taken:", Its chat at its foot; no panel, no chat. Less closes it.
+// - Under Done today each one done by itself is one compact line (the accepted line's look): its result's headline in
+//   green ("1 step done" with no headline), "Done at 11:32 · Reopen", What was done; no card, no Accept.
+// - A click on episode-tutor's line opens it in place into its result card: "plan done", its count, THE RESULT with
+//   the arm taken, one row per step (Do, Gate, Do, Do, Branch) with its name, its result and its time, the goal and
+//   done when, the proof lines, the gate's question with "You answered:", the arms with "Taken:", Its chat at its
+//   foot, "Done at 11:32 · Reopen" where Accept was; no panel, no chat. Less closes it back to its line.
 // - Its chat opens its session's chat in the panel.
 // - The plan after it ("Models in the browser", accept-browser.md): each step's result its own part of its Log's
 //   "Steps 1 to 3 done: a, b, c", never a file first; opened, each file under its proof lines. No "finished N min
@@ -59,72 +60,81 @@ extension SelfTestBoard {
             walk(v)
             return out
         }
-        guard let card = d.rows["work:\(w.id)"] else { check("acc_card_drawn", false, d.rows.keys.filter { $0.hasPrefix("work:") }.joined(separator: ", ")); return }
-        // Closed: the result and one row per step; no Accept, its done line in Accept's place.
-        check("acc_done_card_no_accept_done_at_reopen", d.buttons["accept:\(w.id)"] == nil && has(card, t("desk.doneAt", ["time": "11:32"]) + " ·") && d.buttons["reopen:\(w.id)"]?.title == t("desk.reopen"))
-        check("acc_card_plan_done_and_count", has(card, t("desk.planDone")) && has(card, t("desk.stepsCount", ["n": "5", "list": "\(t("desk.stepsCountDone", ["n": "4"])), \(t("desk.stepsCountSkippedYou", ["n": "1"]))"])))
-        check("acc_card_result_on_top", has(card, t("desk.theResult").uppercased()) && has(card, "Lessons use filtered lines only") && starts(card, "Best single source is turbo"))
-        check("acc_card_five_rows", stepIds(card) == (1...5).map { "accStep:\($0)" }, stepIds(card).joined(separator: ","))
-        check("acc_card_rows_kinds_and_results", has(card, t("desk.stepKindGate")) && has(card, t("desk.stepKindBranch")) && has(card, "Which services, with which key?")
-              && has(card, "You chose: skip cloud, go to the line filter with local models") && starts(card, "Skipped: you chose") && has(card, "No: lessons use filtered lines only") && has(card, "11:32"))
-        check("acc_card_closed", !starts(card, t("desk.youAnsweredLabel")) && d.buttons["accChat:\(w.id)"] == nil && d.buttons["accOpen:\(w.id)"]?.title == t("desk.eachStepProof"))
-        accShot(card, "done-today-mac-closed.png")
+        // Closed under Done today: one compact line each (the accepted line's look), its result's headline in green,
+        // "Done at 11:32 · Reopen", What was done; no card, no Accept.
+        func lineOK(_ x: HubWork, _ headline: String, _ time: String) -> Bool {
+            guard let l = d.rows["doneLine:\(x.id)"] else { return false }
+            return has(l, headline) && has(l, x.title) && has(l, t("desk.doneAt", ["time": time]) + " ·") && d.buttons["reopen:\(x.id)"]?.title == t("desk.reopen")
+                && d.buttons["accOpen:\(x.id)"]?.title == t("desk.whatWasDone") && d.buttons["accept:\(x.id)"] == nil && stepIds(l).isEmpty && l.frame.height <= 90
+        }
+        guard let bw = works().first(where: { $0.title == "Models in the browser" }) else { check("acc_browser_work", false, works().map(\.title).joined(separator: ", ")); return }
+        check("acc_done_lines_compact", lineOK(w, "Lessons use filtered lines only", "11:32") && lineOK(bw, "The extension runs everything locally, no server", "13:40") && lineOK(c, t("desk.oneStepDone"), "09:40"),
+              ["w", "bw", "c"].enumerated().map { i, _ in "\(d.rows["doneLine:\([w, bw, c][i].id)"]?.frame.height ?? -1)" }.joined(separator: " "))
+        if let l = d.rows["doneLine:\(w.id)"] { accShot(l, "done-today-mac-line.png") }
+        deskShot("done-today-mac-desk.png")
+        guard let line = d.rows["doneLine:\(w.id)"] else { return }
 
-        // A click on the card: opened in place, no panel, no chat.
-        click(card)
+        // A click on its line: opened in place into its result card, no panel, no chat.
+        click(line)
         let open = wait(3) { d.accOpen.contains(w.id) }
         settle(0.5)
         let card2 = d.rows["work:\(w.id)"]
-        check("acc_click_opens_in_place", open && d.selected == nil && d.selectedSession == nil && d.detail == nil, "open \(open) selected \(d.selected ?? "-") session \(d.selectedSession ?? "-")")
+        check("acc_click_opens_in_place_into_its_card", open && d.rows["doneLine:\(w.id)"] == nil && stepIds(card2) == (1...5).map { "accStep:\($0)" } && d.selected == nil && d.selectedSession == nil && d.detail == nil, "open \(open) selected \(d.selected ?? "-") session \(d.selectedSession ?? "-")")
+        check("acc_card_no_accept_done_at_reopen", d.buttons["accept:\(w.id)"] == nil && has(card2, t("desk.doneAt", ["time": "11:32"]) + " ·") && d.buttons["reopen:\(w.id)"]?.title == t("desk.reopen"))
+        check("acc_card_plan_done_and_count", has(card2, t("desk.planDone")) && has(card2, t("desk.stepsCount", ["n": "5", "list": "\(t("desk.stepsCountDone", ["n": "4"])), \(t("desk.stepsCountSkippedYou", ["n": "1"]))"])))
+        check("acc_card_result_on_top", has(card2, t("desk.theResult").uppercased()) && has(card2, "Lessons use filtered lines only") && starts(card2, "Best single source is turbo"))
+        check("acc_card_rows_kinds_and_results", has(card2, t("desk.stepKindGate")) && has(card2, t("desk.stepKindBranch")) && has(card2, "Which services, with which key?")
+              && has(card2, "You chose: skip cloud, go to the line filter with local models") && starts(card2, "Skipped: you chose") && has(card2, "No: lessons use filtered lines only") && has(card2, "11:32"))
         check("acc_open_goal_and_done_when", starts(card2, t("desk.goal").uppercased() + "  ") && starts(card2, t("desk.doneWhen").uppercased() + "  every model below is scored"))
         check("acc_open_proofs_and_file", has(card2, "Turbo is best on all 3; clean scenes 7 %, loud music 18 to 27 %") && has(card2, "bench/asr/scores/table.md") && has(card2, "Real errors kept: 9, mostly names and game terms"))
         check("acc_open_gate_question_and_answer", starts(card2, "Local turbo is at 6 % on the two calm episodes") && has(card2, "\(t("desk.youAnsweredLabel")) skip cloud, go to the line filter with local models"))
         check("acc_open_arms_taken", has(card2, "If no: lessons use filtered lines only") && has(card2, "If yes: lessons can use the full transcript of that source") && starts(card2, t("desk.armTaken", ["why": "Best single source is turbo"])))
-        check("acc_open_its_chat_and_less_done_line_kept", d.buttons["accChat:\(w.id)"] != nil && d.buttons["accOpen:\(w.id)"]?.title == t("desk.less") && d.buttons["reopen:\(w.id)"] != nil && d.buttons["accept:\(w.id)"] == nil)
+        check("acc_open_its_chat_and_less", d.buttons["accChat:\(w.id)"] != nil && d.buttons["accOpen:\(w.id)"]?.title == t("desk.less"))
         if let v = card2 { accShot(v, "done-today-mac-open.png") }
 
-        // Less closes it.
+        // Less closes it back to its line; What was done opens it again.
         if let b = d.buttons["accOpen:\(w.id)"] { pressDesk(b) }
-        check("acc_less_closes", wait(3) { !d.accOpen.contains(w.id) } && d.buttons["accChat:\(w.id)"] == nil)
-        // Open again; Its chat: its session's chat in the panel.
+        check("acc_less_back_to_its_line", wait(3) { !d.accOpen.contains(w.id) && d.rows["doneLine:\(w.id)"] != nil } && d.buttons["accChat:\(w.id)"] == nil)
         if let b = d.buttons["accOpen:\(w.id)"] { pressDesk(b) }
-        _ = wait(3) { d.buttons["accChat:\(w.id)"] != nil }
+        check("acc_what_was_done_opens_it", wait(3) { d.buttons["accChat:\(w.id)"] != nil && d.rows["doneLine:\(w.id)"] == nil })
+        // Its chat: its session's chat in the panel.
         let sf = w.liveSessions.last?["surfaceId"] as? String ?? ""
         if let b = d.buttons["accChat:\(w.id)"] { pressDesk(b) }
         check("acc_its_chat_opens_the_chat", wait(4) { d.selectedSession == "\(w.project)/\(sf)" }, "session \(d.selectedSession ?? "-") want \(w.project)/\(sf)")
         d.select(work: nil)
         settle(0.4)
+        if d.accOpen.contains(w.id), let b = d.buttons["accOpen:\(w.id)"] { pressDesk(b); _ = wait(3) { !d.accOpen.contains(w.id) } }
 
-        // The plan after it: its rows each with its own part of the Log's line, never a file first; its files when open.
-        if let bw = works().first(where: { $0.title == "Models in the browser" }) {
-            let bres = bw.steps.map { $0["res"] as? String ?? "" }
-            check("acc_browser_hub_results", bres == ["Turbo 241 s at 15.3 %", "SenseVoice 249 s at 22.1 %", "Filter 79 kept at 94.9 %", "Yes: the extension runs everything locally, no server"], bres.joined(separator: " | "))
-            if let bc = d.rows["work:\(bw.id)"] {
-                check("acc_browser_rows_drawn_no_file_first", stepIds(bc) == (1...4).map { "accStep:\($0)" } && has(bc, "Turbo 241 s at 15.3 %") && has(bc, "SenseVoice 249 s at 22.1 %")
-                      && has(bc, "Filter 79 kept at 94.9 %") && !starts(bc, "bench/") && !starts(bc, "Bench/") && has(bc, "13:40"), stepIds(bc).joined(separator: ","))
-                if let b = d.buttons["accOpen:\(bw.id)"] { pressDesk(b) }
-                _ = wait(3) { d.accOpen.contains(bw.id) }
-                settle(0.5)
-                let bc2 = d.rows["work:\(bw.id)"]
-                check("acc_browser_open_names_each_file", has(bc2, "bench/asr/scores/-dUOzVp6-Y0.vad02.turbo-web.json") && has(bc2, "bench/asr/scores/-dUOzVp6-Y0.linefilter-web.json"))
-                if let b = d.buttons["accOpen:\(bw.id)"] { pressDesk(b) }
-                _ = wait(3) { !d.accOpen.contains(bw.id) }
-            } else { check("acc_browser_card_drawn", false, d.rows.keys.filter { $0.hasPrefix("work:") }.joined(separator: ", ")) }
-            let bAt = When.date(bw.raw["readyAt"] as? String)
-            check("acc_no_finished_on_plans_finished_long_ago", Notices.shared.finishedWords(w.id) == nil && Notices.shared.finishedWords(bw.id) == nil && bAt.map { cal.isDate($0, inSameDayAs: six) } == true,
-                  "\(Notices.shared.finishedWords(bw.id) ?? "-") \(bw.raw["readyAt"] as? String ?? "no readyAt")")
-        } else { check("acc_browser_work", false, works().map(\.title).joined(separator: ", ")) }
+        // The plan after it: its rows each with its own part of the Log's line, never a file first; its files.
+        let bres = bw.steps.map { $0["res"] as? String ?? "" }
+        check("acc_browser_hub_results", bres == ["Turbo 241 s at 15.3 %", "SenseVoice 249 s at 22.1 %", "Filter 79 kept at 94.9 %", "Yes: the extension runs everything locally, no server"], bres.joined(separator: " | "))
+        if let b = d.buttons["accOpen:\(bw.id)"] { pressDesk(b) }
+        _ = wait(3) { d.accOpen.contains(bw.id) }
+        settle(0.5)
+        let bc = d.rows["work:\(bw.id)"]
+        check("acc_browser_rows_drawn_no_file_first", stepIds(bc) == (1...4).map { "accStep:\($0)" } && has(bc, "Turbo 241 s at 15.3 %") && has(bc, "SenseVoice 249 s at 22.1 %")
+              && has(bc, "Filter 79 kept at 94.9 %") && !starts(bc, "Bench/") && has(bc, "13:40"), stepIds(bc).joined(separator: ","))
+        check("acc_browser_open_names_each_file", has(bc, "bench/asr/scores/-dUOzVp6-Y0.vad02.turbo-web.json") && has(bc, "bench/asr/scores/-dUOzVp6-Y0.linefilter-web.json"))
+        if let b = d.buttons["accOpen:\(bw.id)"] { pressDesk(b) }
+        _ = wait(3) { !d.accOpen.contains(bw.id) }
+        let bAt = When.date(bw.raw["readyAt"] as? String)
+        check("acc_no_finished_on_plans_finished_long_ago", Notices.shared.finishedWords(w.id) == nil && Notices.shared.finishedWords(bw.id) == nil && bAt.map { cal.isDate($0, inSameDayAs: six) } == true,
+              "\(Notices.shared.finishedWords(bw.id) ?? "-") \(bw.raw["readyAt"] as? String ?? "no readyAt")")
 
-        // The checked piece of work: its tile, no rows, done; a click opens its panel, as before.
+        // The checked piece of work (frozen checks): opened, its tile, no rows, its Less; a click on its title its panel.
+        if let b = d.buttons["accOpen:\(c.id)"] { pressDesk(b) }
+        _ = wait(3) { d.accOpen.contains(c.id) }
+        settle(0.5)
         let cc = d.rows["work:\(c.id)"]
-        check("acc_checked_card_as_before_done", cc != nil && stepIds(cc).isEmpty && !has(cc, t("desk.theResult").uppercased()) && has(cc, t("desk.ticked", ["n": "1", "of": "1"])) && d.buttons["accept:\(c.id)"] == nil && has(cc, t("desk.doneAt", ["time": "09:40"]) + " ·"), "\(cc != nil)")
-        // On its title, where a press opened its panel before (its middle is its proof tile, which opens the proof).
+        check("acc_checked_opened_its_tile_done_less", cc != nil && stepIds(cc).isEmpty && !has(cc, t("desk.theResult").uppercased()) && has(cc, t("desk.ticked", ["n": "1", "of": "1"])) && d.buttons["accept:\(c.id)"] == nil && has(cc, t("desk.doneAt", ["time": "09:40"]) + " ·") && d.buttons["accOpen:\(c.id)"]?.title == t("desk.less"), "\(cc != nil)")
+        if let v = cc { accShot(v, "done-today-mac-checked-open.png") }
         if let v = cc, let tl = textFields(v).first(where: { $0.stringValue == c.title }) { click(tl) }
         check("acc_checked_click_opens_its_panel", wait(3) { d.selected == c.id }, d.selected ?? "-")
         if let pv = d.detail { check("acc_checked_panel_says_done_at", findLabel(pv) { $0 == t("desk.doneAt", ["time": "09:40"]) }) }
         d.select(work: nil)
         settle(0.4)
-        deskShot("done-today-mac-desk.png")
+        if let b = d.buttons["accOpen:\(c.id)"] { pressDesk(b) }
+        check("acc_checked_less_back_to_its_line", wait(3) { !d.accOpen.contains(c.id) && d.rows["doneLine:\(c.id)"] != nil })
 
         // Reopen sticks: Ready to accept with Accept, tick after tick; then Accept accepts it, its line under Done today.
         if let b = d.buttons["reopen:\(w.id)"] { pressDesk(b) }

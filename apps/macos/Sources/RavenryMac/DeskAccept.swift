@@ -132,17 +132,47 @@ extension DeskView {
 
     /// Done by itself (work done in place, docs/CHECKER.md section 7): "Done at 13:40 · Reopen" in Accept's place on
     /// its result card under Done today; Reopen makes it ready to accept again.
-    func doneLine(_ w: HubWork) -> NSView {
-        let words = fixedLabel(t("desk.doneAt", ["time": When.clock(w.acceptedAt)]) + " ·", Fonts.pt(13, .semibold), "ok")
+    func doneLine(_ w: HubWork, mark: Bool = true) -> NSView {
+        let words = fixedLabel(t("desk.doneAt", ["time": When.clock(w.acceptedAt)]) + " ·", Fonts.pt(13, .semibold), mark ? "ok" : "tx2")
         let re = RButton(t("desk.reopen"), .link) { [weak self] in self?.reopen(w) }.sizedText(13)
         re.titleColor = "work"
         re.isEnabled = !busy.contains("reopen:\(w.id)")
         buttons["reopen:\(w.id)"] = re
-        let v = hstack([DeskMark("check", "ok", size: 14), words, re], spacing: 5)
+        let v = hstack([mark ? DeskMark("check", "ok", size: 14) : nil, words, re], spacing: 5)
         v.setAccessibilityElement(true)
         v.setAccessibilityRole(.group)
         v.setAccessibilityLabel(t("desk.doneA11y", ["title": w.title]))
         return v
+    }
+
+    /// What a piece of work done by itself came to, in one line: its result's headline, else "5 steps done".
+    static func doneHeadline(_ w: HubWork) -> String {
+        if let r = w.result?["title"] as? String, !r.isEmpty { return r }
+        let c = (w.raw["stepCount"] as? [String: Any])?["total"] as? NSNumber
+        let p = (w.raw["plan"] as? [String: Any])?["total"] as? NSNumber
+        let n = c?.intValue ?? p?.intValue ?? w.steps.count
+        return n == 1 ? t("desk.oneStepDone") : t("desk.nStepsDone", ["n": "\(n)"])
+    }
+
+    /// Done by itself, under Done today, closed (three full cards pushed Working a whole screen down): the accepted
+    /// line's look, its result's headline in green, "Done at 13:40 · Reopen", What was done. A click opens it in place
+    /// into its result card (readyCard), whose Less closes it back.
+    func doneCompact(_ w: HubWork) -> NSView {
+        let head = DK.leadRow(fixedLabel("✓", Fonts.pt(13, .bold), "ok"), project: w.projectName, title: w.title, rest: [], spacing: 7)
+        let hl = DeskView.accText(DeskView.nbsp(DeskView.doneHeadline(w)), 13.5, "ok", .semibold)
+        hl.setAccessibilityIdentifier("doneHeadline")
+        let open = RButton(t("desk.whatWasDone"), .link) { [weak self] in self?.toggleAcc(w.id) }.sizedText(13)
+        open.titleColor = "tx2"
+        buttons["accOpen:\(w.id)"] = open
+        let fresh = Notices.shared.finishedWords(w.id)
+        let act = hstack([fresh.map { DK.chip($0, "work") }, doneLine(w, mark: false), spring(), DeskMark("down", "tx2", size: 12), open], spacing: 6)
+        let refused: NSView? = refusedWords(w, ["reopen"]).map { DeskView.accText($0, 12.5, "you") }
+        let under = vstack([hl, act, refused], spacing: 3, insets: NSEdgeInsets(top: 0, left: 18, bottom: 0, right: 0))
+        let p = pressable(vstack([head, under], spacing: 3), key: "work:\(w.id)") { [weak self] in self?.toggleAcc(w.id) }
+        p.setAccessibilityRole(.button)
+        p.setAccessibilityLabel(t("desk.doneA11y", ["title": w.title]))
+        rows["doneLine:\(w.id)"] = p as? DeskPress
+        return p
     }
 
     /// The Ready to accept card of a plan with steps; done by itself, the same card with its done line.

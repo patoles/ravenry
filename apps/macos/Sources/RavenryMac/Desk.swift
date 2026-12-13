@@ -2529,7 +2529,8 @@ final class DeskView: Box {
                 }, spacing: 20) })
             }
             for w in acc {
-                if w.autoDone { flush(); out.append(part("done:\(w.id)", DeskView.sigOf([w.raw]) + partCtx([w.id])) { readyCard(w) }) }
+                // Closed, one compact line; opened in place, its result card (Less closes it back).
+                if w.autoDone { flush(); let open = accOpen.contains(w.id); out.append(part("done:\(w.id)", DeskView.sigOf([w.raw]) + "|\(open)" + partCtx([w.id])) { open ? readyCard(w) : doneCompact(w) }) }
                 else { lines.append(w) }
             }
             flush()
@@ -3249,8 +3250,16 @@ final class DeskView: Box {
         // own worktree (DeskWorktree.swift): where it runs, and an Accept refused, in the hub's words.
         let where_: NSView? = runsIn(w).map { DK.text($0, 12, "tx3") }
         let refused: NSView? = refusedWords(w, [w.autoDone ? "reopen" : "accept"]).map { DK.text($0, 12.5, "you") }
-        let body: NSView = w.checks.contains(where: { $0["frozen"] as? Bool ?? true }) ? vstack([head, proofTiles(w, columns: 5), proofByLine(w), where_, refused], spacing: 12)
-            : (where_ != nil || refused != nil) ? vstack([head, where_, refused], spacing: 10) : head
+        // Done by itself, opened from its line: Less closes it back to its line.
+        var less: NSView? = nil
+        if w.autoDone {
+            let b = RButton(t("desk.less"), .link) { [weak self] in self?.toggleAcc(w.id) }.sizedText(13)
+            b.titleColor = "tx2"
+            buttons["accOpen:\(w.id)"] = b
+            less = hstack([DeskMark("up", "tx2", size: 12), b, spring()], spacing: 6)
+        }
+        let body: NSView = w.checks.contains(where: { $0["frozen"] as? Bool ?? true }) ? vstack([head, proofTiles(w, columns: 5), proofByLine(w), where_, refused, less], spacing: 12)
+            : (where_ != nil || refused != nil || less != nil) ? vstack([head, where_, refused, less], spacing: 10) : head
         let b = boxed(body, fill: "sheet", ring: selected == w.id ? "tx3" : fresh != nil ? "work" : "sheet-ring", radius: 14, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
         return pressable(b, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
     }
