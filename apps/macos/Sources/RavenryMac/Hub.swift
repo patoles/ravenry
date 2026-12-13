@@ -362,6 +362,9 @@ struct HubWork {
         return (w["id"] as? String, t)
     }
     var acceptedAt: String? { (raw["accepted"] as? [String: Any])?["at"] as? String }
+    /// Done by itself (docs/CHECKER.md section 7): work done in place with nothing to merge, under Done today with
+    /// Reopen, never asked to be accepted.
+    var autoDone: Bool { state == "accepted" && (raw["autoDone"] as? Bool ?? false) }
     var worktreeBranch: String? { (raw["worktree"] as? [String: Any])?["branch"] as? String }
     /// Its own worktree (docs/CHECKER.md section 7: new work starts in one): own, branch, folder, name, baseBranch,
     /// state (open, merged, discarded), merged { mode, commit, proven, before, at }, undo (reopen, rollback), removed,

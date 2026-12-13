@@ -130,10 +130,25 @@ extension DeskView {
         return f.string(from: d)
     }
 
-    /// The Ready to accept card of a plan with steps.
+    /// Done by itself (work done in place, docs/CHECKER.md section 7): "Done at 13:40 · Reopen" in Accept's place on
+    /// its result card under Done today; Reopen makes it ready to accept again.
+    func doneLine(_ w: HubWork) -> NSView {
+        let words = fixedLabel(t("desk.doneAt", ["time": When.clock(w.acceptedAt)]) + " ·", Fonts.pt(13, .semibold), "ok")
+        let re = RButton(t("desk.reopen"), .link) { [weak self] in self?.reopen(w) }.sizedText(13)
+        re.titleColor = "work"
+        re.isEnabled = !busy.contains("reopen:\(w.id)")
+        buttons["reopen:\(w.id)"] = re
+        let v = hstack([DeskMark("check", "ok", size: 14), words, re], spacing: 5)
+        v.setAccessibilityElement(true)
+        v.setAccessibilityRole(.group)
+        v.setAccessibilityLabel(t("desk.doneA11y", ["title": w.title]))
+        return v
+    }
+
+    /// The Ready to accept card of a plan with steps; done by itself, the same card with its done line.
     func readyStepsCard(_ w: HubWork) -> NSView {
         let open = accOpen.contains(w.id)
-        let accept = acceptButton(w)
+        let accept: NSView = w.autoDone ? doneLine(w) : acceptButton(w)
         let n = DeskProof.count(w)
         let skipped = ((w.raw["stepCount"] as? [String: Any])?["skipped"] as? NSNumber)?.intValue ?? 0
         let prov = w.total > 0 ? n.words : t(skipped > 0 ? "desk.planDone" : "desk.stepsDone")
@@ -166,7 +181,7 @@ extension DeskView {
         for s in w.steps { rows.append(accRow(s, open: open)); rows.append(accRule()) }
         items.append(vstack(rows, spacing: 0))
         items.append(runsIn(w).map { DeskView.accText($0, 12, "tx3") })
-        items.append(refusedWords(w, ["accept"]).map { DeskView.accText($0, 12.5, "you") })
+        items.append(refusedWords(w, [w.autoDone ? "reopen" : "accept"]).map { DeskView.accText($0, 12.5, "you") })
         // Its foot: Each step's proof / Less, and once open its chat; Trace.
         let tg = RButton(t(open ? "desk.less" : "desk.eachStepProof"), .link) { [weak self] in self?.toggleAcc(w.id) }.sizedText(13)
         tg.titleColor = "tx2"

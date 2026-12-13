@@ -22,7 +22,7 @@
 //   session. The stand-in asks a real call from that pane: keyed to that
 //   piece of work, answered from the Desk (sidetest checks the agent got it).
 // - Accept: refused while unproven (the hub's words in a toast), taken for
-//   the ready one, which goes to Accepted today; Reopen puts it back.
+//   the ready one, which goes to Done today; Reopen puts it back.
 // - The detail beside the list; one project; Trace opens the real pane with
 //   Back to the work; the Board button, the sidebar row and Shift+Cmd+E go
 //   to the board and back.
@@ -214,7 +214,7 @@ extension SelfTestBoard {
         // The proofs beside the worker's lines, and the person's word on them (SelfTestDeskProofs.swift).
         deskProofTiles(d, hub)
 
-        // The person accepts the ready one: to Accepted today; Reopen puts it back.
+        // The person accepts the ready one: to Done today; Reopen puts it back.
         d.show(project: nil)
         settle(0.5)
         if let b = d.buttons["accept:\(ready?.id ?? "")"] { pressDesk(b) }

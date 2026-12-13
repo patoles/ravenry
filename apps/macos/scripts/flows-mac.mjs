@@ -2861,7 +2861,7 @@ flow('desk-new-above-marker', 'the new-above picture B (picked 2026-12-08: "the 
     // The head pinned at the column's top: its words on one row, under the top bar, the column under it.
     const COL_X = 270, TOP = 64;
     const pinned = (t) => {
-      const heads = t.nodes.filter((n) => n.s && n.c !== 'NSView' && n.vx >= COL_X && n.vx < 700 && n.vy > TOP && n.vy < 140 && /^(Your calls|Ready to accept|Accepted today|Being checked|Sent back|Moving|Working|Waiting on others|Idle)$/.test(n.t || ''));
+      const heads = t.nodes.filter((n) => n.s && n.c !== 'NSView' && n.vx >= COL_X && n.vx < 700 && n.vy > TOP && n.vy < 140 && /^(Your calls|Ready to accept|Done today|Being checked|Sent back|Moving|Working|Waiting on others|Idle)$/.test(n.t || ''));
       const h = heads.sort((a, b) => a.vy - b.vy)[0];
       if (!h) return null;
       const row = t.nodes.filter((n) => n.s && n.t && n.vx >= COL_X && Math.abs(n.vy + n.vh / 2 - (h.vy + h.vh / 2)) <= 8);

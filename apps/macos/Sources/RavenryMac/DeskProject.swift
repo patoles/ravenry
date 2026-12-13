@@ -508,7 +508,8 @@ extension DeskView {
             dl.widthAnchor.constraint(equalToConstant: 76).isActive = true
             let title = yields(label(x["title"] as? String ?? "", Fonts.pt(14)))
             let proven = DK.small(t("pp.nOfNProven", ["n": "\((x["proven"] as? NSNumber)?.intValue ?? 0)", "of": "\((x["total"] as? NSNumber)?.intValue ?? 0)"]), "ok", 13, .semibold)
-            let r = hstack([dl, title, spring(), proven, DK.small(t("pp.accepted"), "tx3", 13)], spacing: 14)
+            // Done by itself (work done in place, nothing to merge): "Done", never "Accepted".
+            let r = hstack([dl, title, spring(), proven, DK.small(t(x["auto"] as? Bool == true ? "pp.doneItself" : "pp.accepted"), "tx3", 13)], spacing: 14)
             r.alignment = .centerY
             let row = DeskPress(radius: 0)
             row.addSubview(r)

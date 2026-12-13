@@ -1418,9 +1418,9 @@ final class DeskView: Box {
         return st.checkpoints.filter { ($0["state"] as? String) == "open" && gone[$0["id"] as? String ?? ""] == nil }.sorted { ($0["created_at"] as? String ?? "") > ($1["created_at"] as? String ?? "") }
     }
 
-    /// The pieces of work of a project (nil: all); accepted ones only today's.
+    /// The pieces of work of a project (nil: all); accepted and done ones only today's.
     private func shown(_ st: HubState, _ pid: String?) -> [HubWork] {
-        st.works.filter { w in (pid == nil || w.project == pid) && (w.state != "accepted" || When.date(w.acceptedAt).map { Calendar.current.isDateInToday($0) } ?? false) }
+        st.works.filter { w in (pid == nil || w.project == pid) && (w.state != "accepted" || When.date(w.acceptedAt).map { Calendar.current.isDate($0, inSameDayAs: When.now()) } ?? false) }
     }
 
     /// Each update's time on the main thread (ms) and whether it built the Desk again, the last 400 (SelfTestPerf.swift).
@@ -2504,21 +2504,35 @@ final class DeskView: Box {
             let wkeys = waits.compactMap { $0["key"] as? String } + waits.compactMap { $0["project"] as? String }
             out.append(part("waits", DeskView.sigOf(waits) + partCtx(wkeys, sel: false)) { DK.card(waits.map { waitLine(st, $0) }, spacing: 8, fill: nil, ring: "sheet-ring", radius: 14, pad: 12) })
         }
+        // Done today (docs/CHECKER.md section 7, 2026-12-13: "No Accept: show it under Done today, with Reopen"): work
+        // done by itself as its result card with "Done at 13:40 · Reopen" where Accept was, the accepted ones as their
+        // line, the newest first (the hub's order); accepted lines side by side between the cards.
         let acc = ws.filter { $0.state == "accepted" }
         if !acc.isEmpty {
-            out.append(head("desk.acceptedToday", "ok", acc.count))
-            out.append(part("accepted", DeskView.sigOf(acc.map(\.raw)) + partCtx(acc.map(\.id))) { buttonRow(acc.map { w in
-                let r = DeskPress()
-                let h = DK.leadRow(fixedLabel("✓", Fonts.pt(13, .bold), "ok"), project: w.projectName, title: w.title, rest: [], spacing: 7)
-                r.addSubview(h)
-                h.translatesAutoresizingMaskIntoConstraints = false
-                NSLayoutConstraint.activate([h.leadingAnchor.constraint(equalTo: r.leadingAnchor), h.trailingAnchor.constraint(equalTo: r.trailingAnchor), h.topAnchor.constraint(equalTo: r.topAnchor), h.bottomAnchor.constraint(equalTo: r.bottomAnchor)])
-                r.onPress = { [weak self] in self?.select(work: w.id) }
-                r.key = "work:\(w.id)"
-                r.setAccessibilityLabel(t("desk.acceptedA11y", ["title": w.title]))
-                rows["accepted:\(w.id)"] = r
-                return r
-            }, spacing: 20) })
+            out.append(head("desk.doneToday", "ok", acc.count))
+            var lines: [HubWork] = []
+            func flush() {
+                guard !lines.isEmpty else { return }
+                let group = lines
+                lines = []
+                out.append(part("accepted:\(group[0].id)", DeskView.sigOf(group.map(\.raw)) + partCtx(group.map(\.id))) { buttonRow(group.map { w in
+                    let r = DeskPress()
+                    let h = DK.leadRow(fixedLabel("✓", Fonts.pt(13, .bold), "ok"), project: w.projectName, title: w.title, rest: [], spacing: 7)
+                    r.addSubview(h)
+                    h.translatesAutoresizingMaskIntoConstraints = false
+                    NSLayoutConstraint.activate([h.leadingAnchor.constraint(equalTo: r.leadingAnchor), h.trailingAnchor.constraint(equalTo: r.trailingAnchor), h.topAnchor.constraint(equalTo: r.topAnchor), h.bottomAnchor.constraint(equalTo: r.bottomAnchor)])
+                    r.onPress = { [weak self] in self?.select(work: w.id) }
+                    r.key = "work:\(w.id)"
+                    r.setAccessibilityLabel(t("desk.acceptedA11y", ["title": w.title]))
+                    rows["accepted:\(w.id)"] = r
+                    return r
+                }, spacing: 20) })
+            }
+            for w in acc {
+                if w.autoDone { flush(); out.append(part("done:\(w.id)", DeskView.sigOf([w.raw]) + partCtx([w.id])) { readyCard(w) }) }
+                else { lines.append(w) }
+            }
+            flush()
         }
         // Idle: the sessions that finished a turn lately, then the ones idle for days in one line (Show lists them).
         // A worker at rest inside its piece of work (`inWork`) is its piece of work's, never an Idle session of its own.
@@ -3219,7 +3233,8 @@ final class DeskView: Box {
     private func readyCard(_ w: HubWork) -> NSView {
         // A plan with steps: what it came to, step by step, opened in place (DeskAccept.swift, the accept-what picture A).
         if !w.steps.isEmpty { return readyStepsCard(w) }
-        let accept = acceptButton(w)
+        // Done by itself: "Done at 13:40 · Reopen" where Accept is (DeskAccept.swift doneLine).
+        let accept: NSView = w.autoDone ? doneLine(w) : acceptButton(w)
         // Its count says what its tiles say: green once every check is proven, never for the worker's word alone.
         let n = DeskProof.count(w)
         var sub: [NSView?] = [fixedLabel(w.total > 0 ? n.words : t("desk.stepsDone"), Fonts.pt(12.5), w.total == 0 || n.all ? "ok" : "tx2")]
@@ -3233,7 +3248,7 @@ final class DeskView: Box {
         // Its proofs as tiles where its checks are (DeskProofs.swift); with no done-when check, the line alone. In its
         // own worktree (DeskWorktree.swift): where it runs, and an Accept refused, in the hub's words.
         let where_: NSView? = runsIn(w).map { DK.text($0, 12, "tx3") }
-        let refused: NSView? = refusedWords(w, ["accept"]).map { DK.text($0, 12.5, "you") }
+        let refused: NSView? = refusedWords(w, [w.autoDone ? "reopen" : "accept"]).map { DK.text($0, 12.5, "you") }
         let body: NSView = w.checks.contains(where: { $0["frozen"] as? Bool ?? true }) ? vstack([head, proofTiles(w, columns: 5), proofByLine(w), where_, refused], spacing: 12)
             : (where_ != nil || refused != nil) ? vstack([head, where_, refused], spacing: 10) : head
         let b = boxed(body, fill: "sheet", ring: selected == w.id ? "tx3" : fresh != nil ? "work" : "sheet-ring", radius: 14, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
@@ -3850,7 +3865,7 @@ final class DeskView: Box {
             if DeskView.unstarted(w) {
                 foot.append(startButton(w))
             } else if w.state == "accepted" {
-                foot.append(DK.small(t("desk.acceptedAt", ["time": When.clock(w.acceptedAt)]), "ok", 12.5, .semibold))
+                foot.append(DK.small(t(w.autoDone ? "desk.doneAt" : "desk.acceptedAt", ["time": When.clock(w.acceptedAt)]), "ok", 12.5, .semibold))
                 foot.append(undoButton(w))
             } else {
                 foot.append(acceptButton(w))

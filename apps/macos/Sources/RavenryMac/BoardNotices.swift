@@ -167,11 +167,12 @@ extension Board {
     func followElsewhere(_ st: HubState?, first: Bool) {
         guard let st else { return }
         var ready: [String: Date?] = [:]
-        for w in st.works where w.state == "ready" { ready[w.id] = When.date(w.raw["readyAt"] as? String) }
+        // Finished: ready to accept, or done by itself (work done in place, under Done today: docs/CHECKER.md section 7).
+        for w in st.works where w.state == "ready" || w.autoDone { ready[w.id] = When.date(w.raw["readyAt"] as? String) }
         for id in notices.ready(ready, first: first) {
             guard let w = st.work(id) else { continue }
             let line = (w.raw["line"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            fromElsewhere(t("notice.workFinished", ["project": w.projectName, "title": w.title]), detail: line.map { t("notice.workFinishedSub", ["line": $0]) },
+            fromElsewhere(t("notice.workFinished", ["project": w.projectName, "title": w.title]), detail: line.map { t(w.autoDone ? "notice.workDoneSub" : "notice.workFinishedSub", ["line": $0]) },
                           acts: [(t("dec.show"), { [weak self] in self?.showDesk(why: "updates: finished"); self?.desk.show(project: nil, work: id) })], key: "ready:\(id)", mark: "work")
         }
         // A card closed answered that this Mac did not answer: answered on the phone, in the terminal, elsewhere.
