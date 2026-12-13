@@ -21,7 +21,7 @@ alerts) for things that need the person while away stay as they are.
 | **Nudge**: "Type something first" | Under the box it is about, in red (the Desk's and the panel's boxes); a page's own field turns its ring red and says it as its placeholder. | Until he types. |
 | **Error** | A red band on the card, row or box where the action failed: its words in red, then **Try again** when the same action can run again and **Open it** when there is somewhere to look. An action with no row of its own (a page's write) has the band at its page's head, in the page, pushing it down. Also an Activity line marked Needs action. | Until Try again works, the element goes, or Dismiss. |
 | **Undo** | On the element's changed line: "Undo 0:48" counting down and a green edge draining under the line (the answered card for a decision; the page's head line for Archived, Closed). Pressed: the line says Undone. | Its minute (a decision: the hub's `undo_until`). |
-| **From elsewhere** | **Updates · N** at the Desk's head (the phone: the Desk's top row of chips), N the new ones. It opens the day's **Activity** in the Desk's place (picture C's timeline: Now, Earlier today, each line with its action, All / Needs action / Undoable, Back to the Desk). A piece of work that finished also shows on its own row in Ready to accept: "finished 1 min ago", ringed blue. | Until seen; its line stays in the day. |
+| **From elsewhere** | **Updates · N** at the Desk's head (the phone: the Desk's top row of chips), N the new ones. It opens the day's **Activity** in the Desk's place (picture C's timeline: Now, Earlier today, each line with its action, All / Needs action / Undoable, Back to the Desk). A piece of work that finished also shows on its own row in Ready to accept, or under Done today when it was done by itself (work done in place, docs/CHECKER.md section 7): "finished 1 min ago", ringed blue. | Until seen; its line stays in the day. |
 
 Nothing left floating from elsewhere stays over the Desk either: the phone
 card and the plan usage popover close when the Desk comes up.
@@ -48,7 +48,7 @@ code. "Mac" and "phone" name where it was said; both now say it the same way.
 | Sent to {title} (desk.sentTo), Steered {title}: it reads it after the call it is on (desk.steeredToast) | Mac Desk, phone Desk | M: **Sent** / **Steered** under the box |
 | Stopped {title}: its turn ended (desk.stoppedToast), Stopped {title}, then said: {words} (desk.stoppedSaidToast), Esc pressed in {title}... (desk.stopToast) | Mac + phone Desk | M: the session's row changes (it is no longer working); the Stop button says **Stopped**; Activity |
 | Your draft is sent to / cleared from {title} (desk.draftSentToast, desk.draftClearedToast) | Mac Desk | M: the draft card leaves; Activity |
-| Accepted: {title} (desk.acceptedToast), Reopened: {title} (pdesk.reopenedToast), Rolled back: {title} (pdesk.rolledBackToast), Its worktree is removed: {title} (pdesk.worktreeRemovedToast) | Mac + phone Desk | M: the row moves (Accepted today, Moving); Activity |
+| Accepted: {title} (desk.acceptedToast), Reopened: {title} (pdesk.reopenedToast), Rolled back: {title} (pdesk.rolledBackToast), Its worktree is removed: {title} (pdesk.worktreeRemovedToast) | Mac + phone Desk | M: the row moves (Done today, Moving, Ready to accept); Activity |
 | Started: {title} (newWork.started), Started in {project}. (talk.startedToast) | Mac New work, Talk | M: the new row in Moving; Activity |
 | {title}: N checks to prove (desk.madeToast, desk.madeToastOne) | Mac Desk | M: the session becomes its piece of work (selected); Activity |
 | Its terminal is open on {title}... (desk.tookOverToast), Back to cards: {title} goes on here (desk.backToCardsToast) | Mac + phone Desk | M: the row's cards or terminal chip changes; Activity |
@@ -90,7 +90,7 @@ code. "Mac" and "phone" name where it was said; both now say it the same way.
 | A page's kept words joined, with OK | Mac + phone | Gone: a page's error stays on the page as its head band (E); a confirmation is M |
 | Ravenry {version} is ready (modal, Restart now / Later) | Mac alert | X: Updates entry "Ravenry {version} is ready" with Restart now (Updater.installNow); Check for Updates opens Activity with it |
 | ravenry in your terminals runs {what}... (command.offer, with its choices) | Mac toast | X: Updates entry with its two choices |
-| new, now said: a piece of work finished (ready to accept) | (only the row changed) | X: Updates entry "{project} finished: {title}" with Show; its Ready to accept row says "finished N min ago", ringed blue, for 15 min |
+| new, now said: a piece of work finished (ready to accept, or done by itself) | (only the row changed) | X: Updates entry "{project} finished: {title}" with Show, under it "{line}: ready to accept." or, done by itself, "{line}, under Done today." (never that it waits on Accept); its row in Ready to accept or Done today says "finished N min ago", ringed blue, for 15 min |
 | new, now said: a card answered on another screen | (only the row changed) | X: Updates entry "Answered elsewhere: {question}" (the phone, the terminal or the Mac) |
 
 ### 3. Errors (E)

@@ -48,7 +48,8 @@ export function workWords(w, { started = false } = {}) {
   if (w.fromTalk && !started && !(w.sessions || []).some((x) => x.live && x.mine)) return { words: t('ideas.notStarted'), tone: 'tx3' };
   if (w.state === 'you') return { words: t('ideas.needsYou'), tone: 'you' };
   if (w.state === 'ready') return { words: t('ideas.readyToAccept'), tone: 'ok' };
-  if (w.state === 'accepted') return { words: t('ideas.accepted'), tone: 'ok' };
+  // Done by itself (work done in place, docs/CHECKER.md section 7): done, never "accepted".
+  if (w.state === 'accepted') return { words: t(w.autoDone ? 'ideas.done' : 'ideas.accepted'), tone: 'ok' };
   const plan = w.plan || {};
   const m = /^(?:Idle at step|Step) (\d+) of (\d+)/.exec(w.line || '');
   const step = plan.current || (m ? Number(m[1]) : null), steps = plan.total || (m ? Number(m[2]) : null);

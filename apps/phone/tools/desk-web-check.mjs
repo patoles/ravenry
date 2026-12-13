@@ -1356,10 +1356,10 @@ try {
   const acc = await until(async () => ((await hub.state()).works || []).find((w) => w.id === readyWork.id && w.state === 'accepted'), 10000);
   check('accept_reaches_the_hub', !!acc && acc.accepted && acc.accepted.by === 'phone', JSON.stringify(acc && acc.accepted));
   const accLine = await until(() => p.evaluate((id) => { const e = document.querySelector(`[data-dk-accepted="${id}"]`); return e ? e.innerText.replace(/\s+/g, ' ') : null; }, readyWork.id), 10000);
-  // Nothing ready now: no "0 to accept" chip, the accepted line under "Accepted today · 1" in its place.
-  const accHead = await p.evaluate(() => ({ head: ((document.getElementById('dk-accept') || {}).innerText || '').replace(/\s+/g, ' ').trim(), chip: !!document.querySelector('#dk [data-dk-jump="accept"]') }));
-  check('accepted_line_with_reopen', !!accLine && /Accepted at \d\d:\d\d · Reopen/.test(accLine) && !(await p.$(`.dk-acc[data-dk-work="${readyWork.id}"]`)) && accHead.head === `${T('desk.acceptedToday')} · 1` && !accHead.chip, JSON.stringify({ accLine, accHead }));
-  await p.evaluate(() => { const h = document.getElementById('dk-accept'); const s = document.querySelector('#dk .dk-sum'); window.scrollTo(0, h.getBoundingClientRect().top + window.scrollY - (s ? s.getBoundingClientRect().height + 10 : 10)); });
+  // Nothing ready now: no "0 to accept" chip, no Ready to accept section, the accepted line under "Done today · 1".
+  const accHead = await p.evaluate(() => ({ head: ((document.getElementById('dk-done') || {}).innerText || '').replace(/\s+/g, ' ').trim(), ready: !!document.getElementById('dk-accept'), chip: !!document.querySelector('#dk [data-dk-jump="accept"]') }));
+  check('accepted_line_with_reopen', !!accLine && /Accepted at \d\d:\d\d · Reopen/.test(accLine) && !(await p.$(`.dk-acc[data-dk-work="${readyWork.id}"]`)) && accHead.head === `${T('desk.doneToday')} · 1` && !accHead.ready && !accHead.chip, JSON.stringify({ accLine, accHead }));
+  await p.evaluate(() => { const h = document.getElementById('dk-done'); const s = document.querySelector('#dk .dk-sum'); window.scrollTo(0, h.getBoundingClientRect().top + window.scrollY - (s ? s.getBoundingClientRect().height + 10 : 10)); });
   await shot(p, 'desk-412-accepted');
   await p.tap(`[data-dk="reopen"][data-dk-work="${readyWork.id}"]`);
   const re = await until(async () => ((await hub.state()).works || []).find((w) => w.id === readyWork.id && w.state === 'ready'), 10000);

@@ -6462,11 +6462,11 @@ async function ownWorktreeAct(res, { act, id, view, plan, at, project, own: own0
   if (act === 'reopen') {
     const g0 = gates.forPlan(at.file, plan);
     if (!(g0 && g0.accepted)) return sendJson(res, 409, { error: 'This piece of work is not accepted.' });
-    if (own.state !== 'merged') { works.reopen(at.file, plan); wantTick = true; setTimeout(tick, 30); return sendJson(res, 200, { ok: true }); }
+    if (own.state !== 'merged') { works.reopen(at.file, plan, { id }); wantTick = true; setTimeout(tick, 30); return sendJson(res, 200, { ok: true }); }
     const back = body.rollBack === true;
     const r = back ? await worktrees.rollBack(own, { message: `Roll back "${plan.title}" (Ravenry)` }) : await worktrees.reopenAt(own);
     if (!r.ok) return refuse(back ? 'rollback' : 'reopen', r);
-    works.reopen(at.file, plan);
+    works.reopen(at.file, plan, { id });
     works.setRefused(id, null);
     console.log(`works: "${plan.title}" in ${project.name} ${back ? `rolled back (${by}): revert ${String(r.revert).slice(0, 7)} on ${own.baseBranch}, its worktree ${r.bring ? 'back with the work' : 'not back'}` : `reopened (${by}): ${own.baseBranch} back at ${String(r.before).slice(0, 7)}, its worktree open again`}`);
     wantTick = true; setTimeout(tick, 30);
@@ -6568,8 +6568,10 @@ async function worksWrite(req, res, p) {
       return sendJson(res, 200, { ok: true });
     }
     if (act === 'reopen') {
-      works.reopen(at.file, plan);
-      console.log(`works: "${plan.title}" in ${project.name} reopened (${by})`);
+      // Done by itself (work done in place) or accepted: no longer done, and kept so until its plan changes.
+      const was = view.accepted && view.accepted.by === 'auto' ? 'done by itself' : 'accepted';
+      works.reopen(at.file, plan, { id });
+      console.log(`works: "${plan.title}" in ${project.name} reopened (${by}), it was ${was}`);
       wantTick = true; setTimeout(tick, 30);
       return sendJson(res, 200, { ok: true });
     }

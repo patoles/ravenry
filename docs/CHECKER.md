@@ -199,9 +199,35 @@ or Your calls (a by-hand check, or a check the checker could not prove).
   commit before the merge, the worktree open again) while the base has not
   moved; once it has, **Roll back** = a revert commit on the base branch
   (`git revert -m 1 <merge>`), said before it runs.
-- A piece of work without a worktree (a running session given a done-when on
-  the Desk) keeps today's behaviour: Accept records, Roll back is a revert of
-  base..proven, offered only when those commits are the work's alone.
+- A piece of work without a worktree of its own (a plan run in the project's
+  folder, a running session given a done-when on the Desk) has nothing for an
+  Accept to merge, so it is never asked to be accepted **[person, decided
+  2026-12-13]**: asked "When work is done in its own folder with nothing to
+  merge, should the Desk still ask you to Accept it?", the answer was "No
+  Accept: show it under Done today, with Reopen". Once its plan is complete
+  and Accept's own conditions hold (every frozen check proven, by the
+  checker's records at its commit when the checker is on, no session of it
+  working), the hub records it done by itself (`works.finish` calls
+  `works.accept` with `by: 'auto'`, at the time its plan finished: its
+  `readyAt`), in the same ledger as an Accept (`plan-gates.json` `accepted`,
+  told apart by its `by`). The board sends it as `accepted` with `autoDone`
+  and the line "Done at 13:40"; it never counts as ready (no Ready to accept
+  card, no "to accept" chip, no "ready" project tag, no Updates line saying it
+  waits on Accept; its "finished" line in Updates says it is under Done
+  today). A plan with all its checks proven and a step still open stays
+  Ready to accept, as before: its Accept says something.
+- **Done today** (Mac and phone Desk, the section once called Accepted
+  today): what was done today, the newest first. A piece of work done by
+  itself shows the result card of the accept-what picture A (THE RESULT, the
+  step rows, Each step's proof opening in place, Its chat, Trace) with "Done
+  at 13:40 · Reopen" where Accept was; an accepted one keeps its accepted
+  line. Ready to accept is drawn only when something waits there.
+- **Reopen** of one done by itself keeps its meaning: no longer done
+  (`gates.forgetAccept`). It is kept with the plan as it stood
+  (`gates.reopened`: when, and `works.doneSig`, its steps with their Proof
+  lines and its proof records), and the hub never does it by itself again
+  until that changes (a new step, a new proof): until then it is Ready to
+  accept with Accept, which records the person's Accept as before.
 
 ## 8. Cost and time **[the person decided the model]**
 

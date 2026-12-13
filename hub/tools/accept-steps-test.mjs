@@ -10,7 +10,10 @@
 // - each step's proof lines and file, the gate's question and answer, the skipped words, the arms with the one taken;
 // - the result on top (the arm taken, with why), the count ("4 done, 1 skipped", by the person), its Done when line;
 // - bounded: proof lines cut, at most four a step;
-// - a piece of work with only done-when checks has none (its tiles say it); one not ready carries none.
+// - a piece of work with only done-when checks has none (its tiles say it); one not ready carries none;
+// - done in place (no worktree of its own), these finished plans are done by themselves (docs/CHECKER.md section 7)
+//   and carry the same steps on their Done today card; the card's content is read here on the Ready to accept path
+//   (finish's autoDone off), the path a reopened one or one in its own worktree takes.
 // No board, no model call, no terminal.
 import './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
 import fs from 'node:fs';
@@ -70,7 +73,8 @@ const g = fmt.gatesOf(tp)[0];
 gates.recordPass(bf, tp, g.key, { answer: 'skip cloud, go to the line filter with local models', by: 'board' });
 const S = (sf, sid) => ({ surfaceId: sf, sessionId: sid, topic: 'Models in the browser', state: 'idle', live: true, handed: false, working: false, startedAt: '2026-12-13T10:00:00Z' });
 const project = { id: 'tutor', name: 'episode-tutor', primary: 'ravenry:t1', brief: { file: bf, plan: plans() }, sessions: [S('ravenry:t1', 'sid-t1'), S('ravenry:t2', 'sid-t2'), S('ravenry:t3', 'sid-t3')] };
-const list = works.finish(works.build([project]), []);
+// The Ready to accept path (as a reopened one, or one in its own worktree): nothing done by itself here.
+const list = works.finish(works.build([project]), [], { autoDone: false });
 const w = list.find((x) => x.title === 'Better Japanese transcripts');
 const c = list.find((x) => x.title === 'Spectator camera');
 check('the finished plan is ready to accept, with no done-when checks', w && w.state === 'ready' && w.total === 0, w && `${w.state} ${w.total} ${w.line}`);
@@ -149,9 +153,20 @@ check('a Log line for several steps with fewer parts: its whole line for each', 
 check('a comma inside brackets never splits a part', mk('x', ['09:10 Steps 1 to 2 done: scored (2 runs, 3 files), told']) === 'Scored (2 runs, 3 files)', mk('x', ['09:10 Steps 1 to 2 done: scored (2 runs, 3 files), told']));
 
 // Not ready: no steps sent.
-fs.writeFileSync(bf, fs.readFileSync(bf, 'utf8').replace('- [x] Do: Line filter over', '- [ ] Do: Line filter over'));
-const w2 = works.finish(works.build([{ ...project, brief: { file: bf, plan: plans() } }]), []).find((x) => x.title === 'Better Japanese transcripts');
+const md0 = fs.readFileSync(bf, 'utf8');
+fs.writeFileSync(bf, md0.replace('- [x] Do: Line filter over', '- [ ] Do: Line filter over'));
+const w2 = works.finish(works.build([{ ...project, brief: { file: bf, plan: plans() } }]), [], { autoDone: false }).find((x) => x.title === 'Better Japanese transcripts');
 check('a piece of work not ready carries no steps', w2 && w2.state !== 'ready' && w2.steps === null, w2 && w2.state);
+fs.writeFileSync(bf, md0);
+
+// Done in place, as the board's tick has it: each finished plan done by itself at the time it finished, its card's
+// steps and result carried (the newest twelve done by themselves carry theirs).
+const done = works.finish(works.build([{ ...project, brief: { file: bf, plan: plans() } }]), []);
+const dw = done.find((x) => x.title === 'Better Japanese transcripts');
+const dc = done.find((x) => x.title === 'Spectator camera');
+check('done in place: the finished plan done by itself at 11:32, its line says so', dw && dw.state === 'accepted' && dw.autoDone === true && dw.accepted.by === 'auto' && dw.accepted.at === new Date('2026-12-13T11:32').toISOString() && dw.line === 'Done at 11:32', dw && `${dw.state} ${dw.line} ${JSON.stringify(dw.accepted)}`);
+check('done by itself today: its steps, result and count as on its Ready card, readyAt its done time', dw && dw.steps && dw.steps.length === 5 && dw.result && dw.result.title === 'Lessons use filtered lines only' && dw.stepCount.total === 5 && dw.readyAt === dw.accepted.at, dw && JSON.stringify({ n: dw.steps && dw.steps.length, r: dw.result, at: dw.readyAt }));
+check('done by itself, only done-when checks: done at its last proof, no step rows (its tiles say it)', dc && dc.state === 'accepted' && dc.autoDone && dc.steps === null && dc.accepted.at === new Date('2026-12-12T09:20').toISOString(), dc && `${dc.state} ${JSON.stringify(dc.steps)} ${dc.accepted && dc.accepted.at}`);
 
 fs.rmSync(MC, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);

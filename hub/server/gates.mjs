@@ -90,6 +90,9 @@ export function forPlan(file, plan) {
     expected: e && Array.isArray(e.expected) ? e.expected : null,
     checks: e && Array.isArray(e.checks) ? e.checks : null,
     accepted: e && e.accepted ? e.accepted : null,
+    // The person's last Reopen of it (forgetAccept): { at, sig }, the plan as it was then (works.mjs doneSig), so work
+    // done in place is not done by itself again until its plan changes.
+    reopened: e && e.reopened ? e.reopened : null,
     dropped: e && e.dropped && typeof e.dropped === 'object' ? e.dropped : {},
   };
 }
@@ -129,11 +132,15 @@ export function thawChecks(file, plan) {
 }
 
 // The person accepted the piece of work over this plan (server/works.mjs,
-// POST /api/works/accept, a person-only route like every write here).
-export function recordAccept(file, plan, { by = 'board', extra = null } = {}) {
+// POST /api/works/accept, a person-only route like every write here), or
+// work done in place was done by itself (`by` 'auto', at the time its plan
+// finished: works.mjs finish, docs/CHECKER.md section 7).
+export function recordAccept(file, plan, { by = 'board', extra = null, at = null } = {}) {
   const e = entry(file, plan, true);
   // extra: for a piece of work in its own worktree, the commit merged (docs/CHECKER.md section 7).
-  e.accepted = { by, at: new Date().toISOString(), ...(extra && typeof extra === 'object' ? extra : {}) };
+  const when = at && !Number.isNaN(Date.parse(at)) ? new Date(at).toISOString() : new Date().toISOString();
+  e.accepted = { by, at: when, ...(extra && typeof extra === 'object' ? extra : {}) };
+  delete e.reopened;
   save();
   return e.accepted;
 }
@@ -157,10 +164,12 @@ export function keepCheck(file, plan, key) {
   return true;
 }
 
-// The person reopened it: no longer accepted.
-export function forgetAccept(file, plan) {
+// The person reopened it: no longer accepted (or done). Kept with when, and
+// `sig`, the plan as it stood (works.mjs doneSig): work done in place stays
+// reopened, never done by itself again, until its plan changes.
+export function forgetAccept(file, plan, { sig = null } = {}) {
   const e = entry(file, plan);
-  if (e && e.accepted) { delete e.accepted; save(); return true; }
+  if (e && e.accepted) { delete e.accepted; e.reopened = { at: new Date().toISOString(), sig }; save(); return true; }
   return false;
 }
 

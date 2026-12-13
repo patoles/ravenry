@@ -26,7 +26,13 @@
 // when the hub first saw it, at the first tick that sees it running.
 //
 // Its state, from the plan as derive() reads it and the ledger:
-// - accepted: the person accepted it (gates.recordAccept);
+// - accepted: the person accepted it (gates.recordAccept), or it was done by
+//   itself (`accepted.by` 'auto', `autoDone`): work done in place (no
+//   worktree of its own whose branch an Accept would merge) is recorded done
+//   at the time its plan finished, under exactly the conditions Accept would
+//   pass and with its plan complete, so it waits on nothing (docs/CHECKER.md
+//   section 7: "No Accept: show it under Done today, with Reopen"). Once the
+//   person reopens it, it stays ready to accept until its plan changes;
 // - you: a call of its sessions is open (a checkpoint keyed to it), or its
 //   plan waits at a gate;
 // - ready: every frozen done-when check is ticked with a Proof line (a plan
@@ -54,6 +60,7 @@
 // no piece of work stays what it is today: the sidebar, the panel, alerts
 // and push treat it as before.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
@@ -355,8 +362,27 @@ function lastTime(list) {
   return Number.isNaN(best) ? null : new Date(best).toISOString();
 }
 
-export function finish(pass, checkpoints = [], { checker = null, back = null } = {}) {
+/**
+ * A plan as it stands, for a Reopen (gates.forgetAccept): its steps with their marks, words and Proof lines, and the
+ * proof records of its piece of work. Work done in place that the person reopened is not done by itself again until
+ * this changes (new steps, new proofs).
+ */
+export function doneSig(id, plan) {
+  const recs = id ? proofs.list(id).map((r) => r.id || r.at || '') : [];
+  return crypto.createHash('sha256').update(JSON.stringify([(plan && plan.steps) || [], recs])).digest('hex').slice(0, 16);
+}
+
+// How many pieces of work done by themselves carry what their card shows (their steps and result), the newest: the
+// Desk lists today's under Done today, and every work goes to every phone on each change, so never all of them.
+const DONE_CARDS = 12;
+
+/**
+ * The pieces of work as the board shows them. `autoDone` false: nothing is done by itself (the Ready to accept path,
+ * for a check of what a ready card carries).
+ */
+export function finish(pass, checkpoints = [], { checker = null, back = null, autoDone = true } = {}) {
   const on = !!(checker && checker.on);
+  const cardsOf = new Set(pass.filter((x) => x.g && x.g.accepted && x.g.accepted.by === 'auto').sort((a, b) => String(b.g.accepted.at || '').localeCompare(String(a.g.accepted.at || ''))).slice(0, DONE_CARDS).map((x) => x.rec.id));
   const out = [];
   let wts = null;
   const titles = new Map();
@@ -402,19 +428,41 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
     // Made in a talk (or by an idea's Make it work) and not started (docs/TALK.md): nothing runs it, so it is never
     // Working anywhere (the Desk, its counts, a project's page, Who is on what); it waits on Ideas' From Talk, Start it.
     const unstarted = fromTalk(o) && !live.length;
+    let accepted = g && g.accepted ? g.accepted : null;
     let state;
-    if (g && g.accepted) state = 'accepted';
+    if (accepted) state = 'accepted';
     else if (calls.length || gate) state = 'you';
     else if (unstarted) state = 'unstarted';
     else if (gated) state = gated.allProven && !working ? 'ready' : runLive ? 'checking' : bvCalls.length || gated.asks.length ? 'you' : backNow ? 'back' : 'moving';
     else if (backNow) state = 'back';
     else if (j.allProven && !working) state = 'ready';
     else state = 'moving';
+    // When it really finished (its "finished N min ago"): the plan's last time (its Log, each step's proofs) or its
+    // checks' last proof, never when a screen first saw it ready (a hub restart, or its session moving on to the next plan,
+    // made a plan finished hours before say "finished just now", 2026-12-13).
+    let readyAt = state === 'ready' ? lastTime([d.lastAt, ...d.steps.flatMap((s) => (s.proofs || []).map((x) => x && x.at)), ...(gated ? gated.checks : pv.checks).flatMap((c) => [c.proof && c.proof.checkedAt, ...(c.proofs || []).map((x) => x && x.at)])]) : null;
+    // Done in place (docs/CHECKER.md section 7, 2026-12-13: "No Accept: show it under Done today, with Reopen"): no
+    // worktree of its own, so an Accept would merge nothing; its plan complete and Accept's own conditions met
+    // (accept() below, checker proofs at its commit when the checker is on, no session of it working): recorded done
+    // at the time it finished, by itself. Never once the person reopened it, until its plan changed since.
+    if (state === 'ready' && autoDone && !own && d.state === 'done' && p.brief && p.brief.file) {
+      const rs = g && g.reopened;
+      if (!rs || (rs.sig && rs.sig !== doneSig(rec.id, o))) {
+        try {
+          accepted = accept(p.brief.file, o, { by: 'auto', working, checker: gated ? { id: rec.id, folder: (wt && wt.folder) || p.folder || null } : null, at: readyAt });
+          state = 'accepted';
+          cardsOf.add(rec.id);
+          console.log(`works: "${o.title}" in ${p.name || p.id} done by itself: nothing to merge, finished at ${readyAt || 'now'}`);
+        } catch { /* not yet: it stays ready */ }
+      }
+    }
+    const autoDone_ = state === 'accepted' && !!accepted && accepted.by === 'auto';
+    if (autoDone_) readyAt = accepted.at;
     const cur = d.steps.find((s) => s.n === d.current) || null;
     // The count as the tiles say it (the worker's word is never called proven).
     const tally = tallyOf(gated ? gated.checks : pv.checks, gated ? gated.total : j.total);
     let line;
-    if (state === 'accepted') line = `Accepted at ${hm(new Date(g.accepted.at))}`;
+    if (state === 'accepted') line = `${autoDone_ ? 'Done' : 'Accepted'} at ${hm(new Date(accepted.at))}`;
     else if (calls.length) line = `Waiting on you: ${String(calls[0].title || (calls[0].words && calls[0].words.head) || 'a call').replace(/\s+/g, ' ')}`;
     // A gate its worker ticked (or took out) in the file: what is asked of the person is a yes or no on that, never the
     // step's own words, which read as a task still theirs (2026-12-09).
@@ -441,13 +489,10 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
       };
     });
     const w = waitsOnOf(o);
-    // Ready to accept: what it came to, step by step (plansteps.mjs, the accept-what picture A), so its card says what
-    // the person accepts. Only then: the Desk sends every work to every phone on each change.
-    const sv = state === 'ready' ? deskSteps(o, d) : null;
-    // When it really finished (its "finished N min ago"): the plan's last time (its Log, its proofs) or its checks'
-    // last proof, never when a screen first saw it ready (a hub restart, or its session moving on to the next plan,
-    // made a plan finished hours before say "finished just now", 2026-12-13).
-    const readyAt = state === 'ready' ? lastTime([d.lastAt, ...(gated ? gated.checks : pv.checks).flatMap((c) => [c.proof && c.proof.checkedAt, ...(c.proofs || []).map((x) => x && x.at)])]) : null;
+    // Ready to accept, or done by itself today: what it came to, step by step (plansteps.mjs, the accept-what picture
+    // A), so its card says what the person accepts, or what was done. Only then: the Desk sends every work to every
+    // phone on each change.
+    const sv = state === 'ready' || (autoDone_ && cardsOf.has(rec.id)) ? deskSteps(o, d) : null;
     const waitsId = w ? titles.get(`${p.id}\0${w}`) || [...titles.entries()].find(([k]) => k.endsWith(`\0${w}`))?.[1] || null : null;
     out.push({
       id: rec.id, project: p.id, projectName: p.name, title: o.title, outcome: o.goal || null,
@@ -455,6 +500,8 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
       state, line, working,
       plan: { title: o.title, state: d.state, current: d.current, total: d.total, lastAt: d.lastAt },
       readyAt,
+      // Done by itself (work done in place, docs/CHECKER.md section 7): under Done today with its result card and Reopen.
+      autoDone: autoDone_,
       steps: sv ? sv.steps : null,
       // The result on top: the arm its branch took; with no branch, its last step's result, only when no done-when check
       // says it (its tiles do).
@@ -472,14 +519,14 @@ export function finish(pass, checkpoints = [], { checker = null, back = null } =
       gate: gate ? { n: gate.n, question: gate.question, short: gate.short, choices: gate.choices, fileOnly: gate.fileOnly || null, proof: gate.fileOnly ? gate.fileProof || null : null, unforeseen: !!gate.unforeseen } : null,
       calls: calls.map((c) => c.id),
       sessions,
-      worktree: own ? ownView(own, { stopped: d.state === 'stopped', accepted: !!(g && g.accepted) }) : wt ? { branch: wt.branch || null, folder: wt.folder || null } : null,
+      worktree: own ? ownView(own, { stopped: d.state === 'stopped', accepted: !!accepted }) : wt ? { branch: wt.branch || null, folder: wt.folder || null } : null,
       // The person's last Accept, Reopen or Roll back refused, in plain words, while the work is as it was then.
       refused: rec.refused && rec.refused.state === state ? rec.refused : null,
       // The model as people say it ("Opus 5.5": server/models.mjs modelName), its short form, its title with the assistant.
       model: top && (top.modelName || top.modelShort || top.modelTitle) ? { model: top.model || null, name: top.modelName || null, short: top.modelShort || null, title: top.modelTitle || null } : null,
       context: top && top.ctx ? { pct: Math.round(top.ctx.pct), tokens: top.ctx.tokens, window: top.ctx.window } : null,
       waitsOn: w ? { id: waitsId, title: w } : null,
-      accepted: g && g.accepted ? g.accepted : null,
+      accepted: accepted || null,
       // Its worker on a structured transport (server/workers.mjs): who drives (cards or its terminal), since when,
       // and its Now line from the stream; null for a session in a terminal, as every session before phase 3.
       stream: top && top.stream ? top.stream : null,
@@ -880,9 +927,11 @@ function fail(status, message) { const e = new Error(message); e.status = status
  * Accept a piece of work: only when every frozen done-when check is proven.
  * `plan` is its plan read fresh from the brief; `working` whether a session
  * of it works now. The route that calls this is a person-only one
- * (server/person.mjs): an agent can never accept.
+ * (server/person.mjs): an agent can never accept. The hub itself calls it
+ * (finish, `by` 'auto', `at` when its plan finished) for work done in place,
+ * which has nothing to merge (docs/CHECKER.md section 7).
  */
-export function accept(file, plan, { by = 'board', working = false, checker = null, dry = false, extra = null } = {}) {
+export function accept(file, plan, { by = 'board', working = false, checker = null, dry = false, extra = null, at = null } = {}) {
   const g = gates.forPlan(file, plan);
   if (g.accepted) throw fail(409, 'This piece of work is accepted already.');
   const j = judge(plan, { gates: g, working });
@@ -899,7 +948,7 @@ export function accept(file, plan, { by = 'board', working = false, checker = nu
       throw fail(409, `Not proven by the checker yet, so it cannot be accepted: ${words}.`);
     }
     if (working) throw fail(409, 'A session of it is still working. Accept it once it stops.');
-    return dry ? null : gates.recordAccept(file, plan, { by, extra });
+    return dry ? null : gates.recordAccept(file, plan, { by, extra, at });
   }
   if (!j.allProven) {
     const left = j.checks.filter((c) => c.frozen && c.state !== 'proven' && c.state !== 'dropped');
@@ -907,12 +956,15 @@ export function accept(file, plan, { by = 'board', working = false, checker = nu
     throw fail(409, `Not proven yet, so it cannot be accepted: ${words}.`);
   }
   if (working) throw fail(409, 'A session of it is still working. Accept it once it stops.');
-  return dry ? null : gates.recordAccept(file, plan, { by, extra });
+  return dry ? null : gates.recordAccept(file, plan, { by, extra, at });
 }
 
-/** Reopen an accepted piece of work: no longer accepted. */
-export function reopen(file, plan) {
-  if (!gates.forgetAccept(file, plan)) throw fail(409, 'This piece of work is not accepted.');
+/**
+ * Reopen an accepted piece of work, or one done by itself: no longer accepted. `id`: its piece of work, so the plan
+ * as it stands is kept with the Reopen (doneSig) and work done in place is not done by itself again until it changes.
+ */
+export function reopen(file, plan, { id = null } = {}) {
+  if (!gates.forgetAccept(file, plan, { sig: id ? doneSig(id, plan) : null })) throw fail(409, 'This piece of work is not accepted.');
   return true;
 }
 

@@ -14,7 +14,7 @@
 //     sessions: [{ key, name, assistant, model, state, idle, at, verb, text, work }],
 //     brief:    { file, path, lead, text } | null,
 //     objectives: [{ title, source, done, total, updated }],
-//     done:     { total, rows: [{ id, title, at, proven, total }] } }
+//     done:     { total, rows: [{ id, title, at, proven, total, auto }] } }  (auto: done by itself, nothing to merge)
 //
 // Waiting on you is not here: the calls are the Desk's (state.checkpoints,
 // state.works' gates and asks, state.desk), drawn by each client as its Desk
@@ -136,7 +136,7 @@ export function view(state, id, { now = Date.now(), read } = {}) {
   const ready = works.filter((w) => w.state === 'ready').map((w) => workRow(w, byKey));
   const accepted = works.filter((w) => w.state === 'accepted' && w.accepted)
     .sort((a, b) => String(b.accepted.at || '').localeCompare(String(a.accepted.at || '')))
-    .map((w) => ({ id: w.id, title: w.title, at: w.accepted.at || null, proven: w.proven || 0, total: w.total || 0 }));
+    .map((w) => ({ id: w.id, title: w.title, at: w.accepted.at || null, proven: w.proven || 0, total: w.total || 0, ...(w.autoDone ? { auto: true } : {}) }));
   const workOf = new Map();
   for (const w of works) for (const x of w.sessions || []) if (x.mine) workOf.set(`${p.id}/${x.surfaceId}`, w.id);
   // Working first, then the ones asking, then at rest, the most recent first.

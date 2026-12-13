@@ -85,7 +85,8 @@ const sameDay = (iso, now) => { const t = ms(iso); if (!Number.isFinite(t)) retu
  * ({ [key]: { mark, project, title, what, at } }), each shown as one line
  * while the call it answered is still the one the hub lists (the same
  * checkpoint, the same gate, the same turn of the session). Returns
- * { calls, sent, ready, accepted, moving, waits, counts }.
+ * { calls, sent, ready, accepted, moving, waits, counts }; `accepted` is Done today: the pieces of work done today,
+ * accepted by the person or done by themselves (work done in place, docs/CHECKER.md section 7), the newest first.
  *
  * Your calls: the open checkpoints, the pieces of work at their plan gate,
  * and the sessions the board says need the person with no card of their own
@@ -147,7 +148,7 @@ export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(),
   const rs = restartOf(st);
   if (rs && rs.call) { live.unshift(rs.call); fresh.unshift(rs.call); }
   const ready = works.filter((w) => w.state === 'ready');
-  const accepted = works.filter((w) => w.state === 'accepted' && w.accepted && sameDay(w.accepted.at, now));
+  const accepted = works.filter((w) => w.state === 'accepted' && w.accepted && sameDay(w.accepted.at, now)).sort((a, b) => (ms(b.accepted.at) || 0) - (ms(a.accepted.at) || 0));
   const moving = [
     // A piece of work that needs the person only for a check by hand (the checker on: its asks, in Your calls) still works, as on the Mac.
     ...works.filter((w) => w.state === 'moving' || (w.state === 'you' && !w.gate && !(w.calls || []).length)).map((w) => ({ type: 'work', key: `w:${w.id}`, work: w })),
@@ -430,11 +431,12 @@ export function deskHtml(m, o) {
   }
   if (!m.calls.length && !m.sent.length && !m.restart) left.push(`<p class="dk-empty">${esc(t('desk.noCalls'))}</p>${o.updates && !up ? `<button class="dk-lk nt-day" data-nt-updates="1">${esc(t('activity.title'))}</button>` : ''}`);
   const right = [];
-  // Ready to accept, today's accepted ones under it; nothing ready, the accepted ones alone under "Accepted today".
-  if (m.ready.length || m.accepted.length) {
-    right.push(sec([m.ready.length ? pin('accept', head('accept', t('desk.readyToAccept'), c.accept, 'ok')) : pin('accept', head('accept', t('desk.acceptedToday'), m.accepted.length, 'ok')),
-      ...m.ready.map((w) => readyCard(w, o)), ...m.accepted.map((w) => acceptedLine(w, o))]));
-  }
+  // Ready to accept: only work whose Accept does something (its own worktree's branch to merge, or one the person
+  // reopened); not drawn when empty. Done today under it (docs/CHECKER.md section 7, 2026-12-13: "No Accept: show it
+  // under Done today, with Reopen"): work done by itself as its result card with "Done at 13:40 · Reopen", the
+  // accepted ones as their line, the newest first.
+  if (m.ready.length) right.push(sec([pin('accept', head('accept', t('desk.readyToAccept'), c.accept, 'ok')), ...m.ready.map((w) => readyCard(w, o))]));
+  if (m.accepted.length) right.push(sec([pin('done', head('done', t('desk.doneToday'), m.accepted.length, 'ok')), ...m.accepted.map((w) => (w.autoDone ? readyCard(w, o) : acceptedLine(w, o)))]));
   if ((m.checking || []).length) {
     right.push(sec([pin('checking', head('checking', t('desk.beingChecked'), c.checking || 0, 'work')), ...m.checking.map((w) => checkingCard(w, { ...o, checkerOn: !!m.checker }))]));
   }
@@ -1059,6 +1061,7 @@ function stepSub(s, t) {
 function readyStepsCard(w, o) {
   const { t } = o;
   const ok = canAccept(w);
+  const done = doneLine(w, o);
   const busy = !!(o.busy && o.busy.has(`accept:${w.id}`));
   const open = !!(o.accOpen && o.accOpen.has(w.id));
   const live = (w.sessions || []).find((s) => s.mine && s.shown) || (w.sessions || [])[0];
@@ -1074,18 +1077,40 @@ function readyStepsCard(w, o) {
   const checks = w.total ? tilesHtml(w, o) + byLine(w, t) : '';
   const toggle = `<button class="dk-lk ac-tg" data-dk="acc-open" data-dk-work="${esc(w.id)}" aria-expanded="${open}">${open ? AG.up : AG.down}${esc(t(open ? 'desk.less' : 'desk.eachStepProof'))}</button>`;
   const chatLk = open && chat ? `<button class="dk-lk" data-dk="chat" data-dk-key="${esc(chat)}">${DI.chat}${esc(t('desk.itsChat'))}</button>` : '';
-  return `<article class="dk-acc ac-steps${open ? ' open' : ''}${fin ? ' nt-new' : ''}" data-dk-work="${esc(w.id)}" data-dk-acc="${esc(w.id)}"><div class="dk-hd"><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov${w.total && !n.all ? ' tk' : ''}">${esc(prov)}</span></div>
+  return `<article class="dk-acc ac-steps${open ? ' open' : ''}${fin ? ' nt-new' : ''}${done ? ' ac-done' : ''}" data-dk-work="${esc(w.id)}" data-dk-acc="${esc(w.id)}"${done ? ` data-dk-done="${esc(w.id)}"` : ''}><div class="dk-hd"><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov${w.total && !n.all ? ' tk' : ''}">${esc(prov)}</span></div>
 <div class="ac-meta">${fin ? `<span class="nt-fin">${esc(fin)}</span>` : ''}<span class="ac-cnt">${esc(stepCountWords(c, t))}</span></div>
 ${res}${checks}${goal}${rows}${w.waitsOn ? `<div class="dk-wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</div>` : ''}${whereLine(w, t) ? `<div class="dk-where">${esc(whereLine(w, t))}</div>` : ''}
-<button class="dk-opt pri" data-dk="accept" data-dk-work="${esc(w.id)}"${ok && !busy ? '' : ' disabled'}>${esc(t('desk.accept'))}</button>${refusedWords(w, t, ['accept']) ? `<div class="dk-refused" role="alert">${esc(refusedWords(w, t, ['accept']))}</div>` : ok ? '' : `<div class="dk-note">${esc(notYet(w, t))}</div>`}
+${done || acceptHtml(w, o, ok, busy)}
 <div class="dk-foot ac-ft">${toggle}<span class="ac-lks">${chatLk}${trace}</span></div></article>`;
 }
 
-/** Ready to accept: each frozen check with its proof, Accept the person's only; a plan's steps with their results. */
+// Accept, the person's only, with why it is not live yet or why the hub refused it.
+function acceptHtml(w, o, ok, busy) {
+  const { t } = o;
+  return `<button class="dk-opt pri" data-dk="accept" data-dk-work="${esc(w.id)}"${ok && !busy ? '' : ' disabled'}>${esc(t('desk.accept'))}</button>${refusedWords(w, t, ['accept']) ? `<div class="dk-refused" role="alert">${esc(refusedWords(w, t, ['accept']))}</div>` : ok ? '' : `<div class="dk-note">${esc(notYet(w, t))}</div>`}`;
+}
+
+/**
+ * Done by itself (work done in place, docs/CHECKER.md section 7): in Accept's place on its result card, "Done at
+ * 13:40 · Reopen"; Reopen makes it ready to accept again. '' for any other piece of work.
+ */
+export function doneLine(w, o) {
+  if (!(w && w.state === 'accepted' && w.autoDone && w.accepted)) return '';
+  const { t } = o;
+  const busy = !!(o.busy && o.busy.has(`reopen:${w.id}`));
+  const refused = refusedWords(w, t, ['reopen']);
+  return `<div class="dk-donel" aria-label="${esc(t('desk.doneA11y', { title: w.title }))}"><span class="m">${DI.check}</span><span>${esc(t('desk.doneAt', { time: clock(w.accepted.at) }))} · <button class="dk-lk" data-dk="reopen" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${esc(t('desk.reopen'))}</button></span></div>${refused ? `<div class="dk-refused" role="alert">${esc(refused)}</div>` : ''}`;
+}
+
+/**
+ * Ready to accept: each frozen check with its proof, Accept the person's only; a plan's steps with their results.
+ * Done by itself (Done today): the same card, "Done at 13:40 · Reopen" in Accept's place.
+ */
 export function readyCard(w, o) {
   if (Array.isArray(w.steps) && w.steps.length) return readyStepsCard(w, o);
   const { t } = o;
   const ok = canAccept(w);
+  const done = doneLine(w, o);
   const busy = !!(o.busy && o.busy.has(`accept:${w.id}`));
   // Each check its proof as a tile (public/proof-view.js, the checker picture C); a tap opens it full screen.
   const checks = tilesHtml(w, o) + byLine(w, t);
@@ -1096,9 +1121,9 @@ export function readyCard(w, o) {
   const n = countOf(w, t);
   const proven = w.total ? n.words : t('desk.stepsDone');
   const chat = workChatKey(w);
-  return `<article class="dk-acc${o.finished && o.finished(w.id) ? ' nt-new' : ''}" data-dk-work="${esc(w.id)}"${chat ? ` data-dk-chat="${esc(chat)}"` : ''}><div class="dk-hd"${headLink(chat, [w.projectName, w.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div>${o.finished && o.finished(w.id) ? `<span class="nt-fin">${esc(o.finished(w.id))}</span>` : ''}<span class="dk-prov${w.total && !n.all ? ' tk' : ''}">${esc(proven)}</span></div>
+  return `<article class="dk-acc${o.finished && o.finished(w.id) ? ' nt-new' : ''}${done ? ' ac-done' : ''}" data-dk-work="${esc(w.id)}"${done ? ` data-dk-done="${esc(w.id)}"` : ''}${chat ? ` data-dk-chat="${esc(chat)}"` : ''}><div class="dk-hd"${headLink(chat, [w.projectName, w.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div>${o.finished && o.finished(w.id) ? `<span class="nt-fin">${esc(o.finished(w.id))}</span>` : ''}<span class="dk-prov${w.total && !n.all ? ' tk' : ''}">${esc(proven)}</span></div>
 ${checks}${w.waitsOn ? `<div class="dk-wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</div>` : ''}${whereLine(w, t) ? `<div class="dk-where">${esc(whereLine(w, t))}</div>` : ''}
-<button class="dk-opt pri" data-dk="accept" data-dk-work="${esc(w.id)}"${ok && !busy ? '' : ' disabled'}>${esc(t('desk.accept'))}</button>${refusedWords(w, t, ['accept']) ? `<div class="dk-refused" role="alert">${esc(refusedWords(w, t, ['accept']))}</div>` : ok ? '' : `<div class="dk-note">${esc(notYet(w, t))}</div>`}
+${done || acceptHtml(w, o, ok, busy)}
 <div class="dk-foot"><span>${last ? esc(t('pdesk.lastProof', { ago: ago(last, t, o.now) })) : ''}</span>${trace}</div></article>`;
 }
 
