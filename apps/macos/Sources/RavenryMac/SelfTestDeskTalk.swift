@@ -30,6 +30,19 @@ extension SelfTestBoard {
         check("talk_opens_from_row", wait(3) { d.talkShown && !page.isHidden && d.main.isHidden && !d.nav.isHidden } && page.frame.minX >= d.nav.frame.maxX && d.rows["desk"]?.fill != "card" && d.rows["talk"]?.fill == "card" && findLabel(d.top) { $0 == t("nav.talk") },
               "shown \(d.talkShown) page \(page.frame) nav \(d.nav.frame)")
         check("talk_empty_state", findLabel(page) { $0 == t("talk.emptyIntro") } && page.buttons["end"] == nil && page.buttons["send"] != nil)
+        // The head's title column: each line at its own width, the subtitle whole while the head has room, the chip inside
+        // the head. A column tying both lines to one width cannot be laid out ("Talk" and its subtitle each held at its own
+        // width): in some runs the subtitle was cut to "Mad..." (the packaged twin, 42 of 231 points), in the others "Talk"
+        // was as wide as the subtitle; either one fails here, whatever order the passes came in.
+        func headLines(_ name: String) {
+            window.contentView?.layoutSubtreeIfNeeded()
+            guard let title = page.rows["head:title"] as? NSTextField, let sub = page.rows["head:sub"] as? NSTextField, let head = page.rows["head"] else { check(name, false, "no head"); return }
+            func w(_ f: NSTextField) -> CGFloat { f.alignmentRect(forFrame: f.frame).width }
+            let chipEnd = page.rows["chip"].map { $0.convert($0.bounds, to: head).maxX } ?? .infinity
+            check(name, w(sub) + 0.5 >= sub.intrinsicContentSize.width && abs(w(title) - title.intrinsicContentSize.width) < 0.5 && chipEnd <= head.bounds.width + 0.5,
+                  "\(sub.stringValue) \(Int(w(sub)))/\(Int(sub.intrinsicContentSize.width)), \(title.stringValue) \(Int(w(title)))/\(Int(title.intrinsicContentSize.width)), chip end \(Int(chipEnd)) of \(Int(head.bounds.width))")
+        }
+        headLines("talk_head_whole_first_open")
         wellSweep(page, "talk")
 
         // The first message: a reply from Opus 5.5, its Decided item.
@@ -85,11 +98,42 @@ extension SelfTestBoard {
         check("talk_started_work_in_who_is_on_what", wait(10) { page.rows["who"].map { self.findLabel($0) { $0.hasPrefix("reel-maker \u{00B7} ") } } ?? false },
               page.rows["who"].map { textFields($0).map(\.stringValue).joined(separator: "|") } ?? "no card")
 
+        // The head in each order that once cut its subtitle: its words changed after the first layout ("Not tied to any work
+        // yet" to "Made a piece of work"), the head built while the page was 0 wide (before its first layout), Talk left and
+        // opened again, the window resized; then a head too narrow for it, the subtitle cut at the head's real end.
+        check("talk_head_says_made_one", (page.rows["head:sub"] as? NSTextField)?.stringValue.hasPrefix(t("talk.madeOne")) ?? false, (page.rows["head:sub"] as? NSTextField)?.stringValue ?? "no head")
+        headLines("talk_head_whole_after_its_words_changed")
+        if let st = hub.state {
+            page.frame.size.width = 0
+            page.layoutSubtreeIfNeeded()
+            page.update(st, force: true)
+            page.layoutSubtreeIfNeeded()
+            d.needsLayout = true
+        }
+        headLines("talk_head_whole_built_at_zero_width")
+        d.show(project: nil)
+        settle(0.3)
+        d.showTalk()
+        settle(0.3)
+        headLines("talk_head_whole_reopened")
+        if let sub = page.rows["head:sub"] as? NSTextField, let head = page.rows["head"], let end = page.buttons["end"], let chip = page.rows["chip"] {
+            let full = page.frame.width
+            // As wide as its subtitle less 60 points, End talk and the chip whole: the spring gone, the subtitle cut there.
+            let need = head.convert(head.bounds, to: page).minX + sub.intrinsicContentSize.width + 18 * 3 + end.intrinsicContentSize.width + chip.fittingSize.width + 28
+            page.frame.size.width = need - 60
+            page.layoutSubtreeIfNeeded()
+            let subEnd = sub.convert(sub.alignmentRect(forFrame: sub.bounds), to: head).maxX, endAt = end.convert(end.bounds, to: head).minX
+            let chipEnd = chip.convert(chip.bounds, to: head).maxX
+            check("talk_head_subtitle_cut_at_its_end", sub.alignmentRect(forFrame: sub.frame).width < sub.intrinsicContentSize.width - 30 && endAt - subEnd <= 36 + 3 && end.frame.width + 0.5 >= end.intrinsicContentSize.width && chipEnd <= head.bounds.width + 0.5,
+                  "head \(Int(head.bounds.width)) subtitle \(Int(sub.alignmentRect(forFrame: sub.frame).width))/\(Int(sub.intrinsicContentSize.width)) to \(Int(subEnd)), End talk at \(Int(endAt)), chip end \(Int(chipEnd)) (page \(Int(full)))")
+            d.needsLayout = true
+            headLines("talk_head_whole_widened_again")
+        }
+
         // Pictures at the person's window size, dark then light, beside the picture A.
         size(1800, 1079)
         settle(1.0)
-        let subs = textFields(page).filter { $0.stringValue.hasPrefix(t("talk.madeOne")) }
-        check("talk_head_subtitle_whole", subs.count == 1 && subs[0].bounds.width + 0.5 >= subs[0].intrinsicContentSize.width, subs.map { "\($0.stringValue) \(Int($0.bounds.width))/\(Int($0.intrinsicContentSize.width))" }.joined(separator: " "))
+        headLines("talk_head_subtitle_whole")
         deskShot("talk-A-dark.png")
         NSApp.appearance = NSAppearance(named: .aqua)
         settle(0.8)

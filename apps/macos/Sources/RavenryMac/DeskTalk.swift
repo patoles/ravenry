@@ -131,6 +131,8 @@ final class DeskTalkPage: Box {
     /// sideW were cut ("The work is recor...", 2026-12-13).
     private var sideWNow: CGFloat { bounds.width > 0 ? min(DeskTalkPage.sideW, max(300, bounds.width * 0.3)) : DeskTalkPage.sideW }
     static let gap: CGFloat = 32
+    /// The head's subtitle gives up its room before End talk and the chip (750 and up), after the spring.
+    static let subGives = NSLayoutConstraint.Priority(740)
 
     init() {
         super.init(fill: "win")
@@ -226,14 +228,25 @@ final class DeskTalkPage: Box {
             sub.append(made == 0 ? t("talk.notTied") : t(made == 1 ? "talk.madeOne" : "talk.madeN", ["n": "\(made)"]))
             if let at = (talk["talk"] as? [String: Any])?["startedAt"] as? String { sub.append(t("talk.started", ["time": DeskTalkPage.hm(at)])) }
         } else { sub.append(t("talk.nothingOpen")) }
-        let title = vstack([fixedLabel(t("talk.title"), Fonts.pt(20, .bold), "tx"), fixedLabel(sub.joined(separator: " \u{00B7} "), Fonts.pt(13.5), "tx2")], spacing: 2)
-        // As wide as its longer line, never squeezed by the spring beside it (the subtitle was cut to "Mad...").
-        for v in title.arrangedSubviews { title.constraints.filter { $0.firstItem === v && $0.firstAttribute == .width && $0.secondItem === title }.forEach { $0.isActive = false } }
-        // Each line itself too: the stack's own priorities did not reach its labels, and on a busy Mac the head was laid
-        // out squeezed once more ("Mad...", the packaged twin's talk_head_subtitle_whole, 42 of 231 points).
-        for v in title.arrangedSubviews { v.setContentCompressionResistancePriority(.required, for: .horizontal); v.setContentHuggingPriority(.required, for: .horizontal) }
-        title.setHuggingPriority(.required, for: .horizontal)
-        title.setContentCompressionResistancePriority(.required, for: .horizontal)
+        // Each line at its own width, the column as wide as the longer one. The subtitle whole whenever the head has room;
+        // with none it is cut at the head's real end, after the spring and before End talk and the chip.
+        // Never a column whose own hugging is required: that ties every line's trailing edge to the column's, so "Talk"
+        // and its subtitle had to be as wide as each other while each held its own width. No layout satisfies that, and
+        // which constraint AppKit gave up followed the order of the passes: some runs gave up the subtitle's and the column
+        // hugged "Talk" (the packaged twin's talk_head_subtitle_whole, "Mad...", 42 of 231 points).
+        let subLine = label(sub.joined(separator: " \u{00B7} "), Fonts.pt(13.5), "tx2")
+        subLine.setContentHuggingPriority(.required, for: .horizontal)
+        subLine.setContentCompressionResistancePriority(DeskTalkPage.subGives, for: .horizontal)
+        subLine.toolTip = subLine.stringValue
+        let titleLine = fixedLabel(t("talk.title"), Fonts.pt(20, .bold), "tx")
+        let title = NSStackView(views: [titleLine, subLine])
+        title.orientation = .vertical
+        title.alignment = .leading
+        title.spacing = 2
+        title.translatesAutoresizingMaskIntoConstraints = false
+        for v in title.arrangedSubviews { v.translatesAutoresizingMaskIntoConstraints = false }
+        rows["head:title"] = titleLine
+        rows["head:sub"] = subLine
         var trail: [NSView?] = []
         if open {
             let end = DK.button(t("talk.endTalk"), .normal, big: false) { [weak self] in self?.endTalk() }
@@ -244,6 +257,10 @@ final class DeskTalkPage: Box {
         trail.append(chip())
         let h = hstack([title, spring()] + trail, spacing: 18)
         h.translatesAutoresizingMaskIntoConstraints = false
+        // Narrower than "Talk" and its buttons (the page before its first layout, 0 wide) the row runs past the head's end
+        // instead of asking AppKit for a layout it cannot make.
+        h.setClippingResistancePriority(.init(900), for: .horizontal)
+        rows["head"] = head
         head.addSubview(h)
         NSLayoutConstraint.activate([h.leadingAnchor.constraint(equalTo: head.leadingAnchor), h.trailingAnchor.constraint(equalTo: head.trailingAnchor), h.topAnchor.constraint(equalTo: head.topAnchor, constant: 22)])
     }
