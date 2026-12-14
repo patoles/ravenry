@@ -915,7 +915,7 @@ const DESK_P = DESK ? await deskProofs({ hub, sock, rd: path.join(APP, 'Contents
 const PERF_CALLS = PERF ? perfCalls({ tmp, rd: path.join(APP, 'Contents', 'MacOS', 'ravenryd'), sock, env, root: hub.root }) : null;
 const result = path.join(OUT, 'sidetest.json');
 // --screen chatfast: reel-maker's transcript, for the app to write into as Claude Code does.
-if (CHATFAST) fs.writeFileSync(result + '.transcript', hub.transcript('reel-maker'));
+if (CHATFAST) { fs.writeFileSync(result + '.transcript', hub.transcript('reel-maker')); fs.writeFileSync(result + '.fake', hub.fake); }
 // --screen machines: every shape the page draws, with the hub's own cards.
 const FIXTURE = path.join(OUT, 'machines-fixture.json');
 // --screen cards: one checkpoint of each kind with the hub's words, on the demo's sessions.

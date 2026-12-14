@@ -1742,7 +1742,8 @@ final class DeskView: Box {
         // The selected one may have left (accepted yesterday, its plan gone): the first, in one project.
         if let s = selected, st.work(s) == nil { selected = nil }
         if let c = selectedCall, c == DeskView.restartKey ? DeskView.restartState(st) == nil : !calls.contains(where: { $0["id"] as? String == c }) { selectedCall = nil }
-        let sigObj: [String: Any] = ["w": allWs.map(\.raw), "c": allCalls.map { ["id": $0["id"] ?? "", "s": $0["state"] ?? "", "w": $0["workId"] ?? "", "v": (($0["variants"] as? [Any]) ?? []).count, "h": ($0["words"] as? [String: Any])?["head"] ?? "", "r": DeskView.recommended($0) ?? -1] },
+        // The panel's own subject as it draws it (panelSubject): a work or a session the Desk does not list changes it too.
+        let sigObj: [String: Any] = ["px": panelSubject(st), "w": allWs.map(\.raw), "c": allCalls.map { ["id": $0["id"] ?? "", "s": $0["state"] ?? "", "w": $0["workId"] ?? "", "v": (($0["variants"] as? [Any]) ?? []).count, "h": ($0["words"] as? [String: Any])?["head"] ?? "", "r": DeskView.recommended($0) ?? -1] },
                                       "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
                                       "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
                                       "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? "", "tk": st.raw["talk"] ?? NSNull(), "rst": st.raw["restart"] ?? NSNull(), "sn": st.raw["deskSeen"] ?? NSNull(), "so": seenOpened.sorted(), "ts": talkShown, "us": st.raw["usage"] ?? NSNull(), "uo": usagePop?.isShown == true,
@@ -3784,8 +3785,11 @@ final class DeskView: Box {
         let x = anySession(st, selectedSession)
         // The calls it shows (a chat's waiting ones at its foot, a work's) are its ids too: one being answered is drawn so.
         let ids = [selected, selectedCall, selectedSession, selectedProof, x?.key].compactMap { $0 } + allCalls.compactMap { $0["id"] as? String }
+        // What the panel draws, listed by the Desk or not: the work picked (one accepted on an earlier day, a worker's,
+        // the Desk no longer lists it) and the work of the session shown (its tag, its Details side).
         let sigObj: [String: Any] = ["sel": selected ?? "", "pf": selectedProof ?? "", "call": selectedCall ?? "", "ss": selectedSession ?? "", "tab": panelTab == .chat,
                                      "x": x?.raw ?? NSNull(), "gone": heldGoneSince != nil, "c": allCalls, "w": allWs.map(\.raw), "ctx": partCtx(ids, skip: DeskView.panelSkips), "chat": chat?.key ?? "",
+                                     "sw": st.work(selected)?.raw ?? NSNull(), "xw": x?.work.flatMap { st.work($0) }?.raw ?? NSNull(),
                                      "out": proofOutput.keys.sorted(), "rst": selectedCall == DeskView.restartKey ? st.raw["restart"] ?? NSNull() : NSNull()]
         // A chat's panel by its session (kept, hidden, while its chat is kept), else the one panel.
         let key = panelTab == .chat && x != nil && x?.program == false && selected == nil && selectedProof == nil ? "detail:chat:\(x?.key ?? "")" : "detail:"
@@ -3800,6 +3804,13 @@ final class DeskView: Box {
             return NSView()
         }
         return none ? nil : v as? Box
+    }
+
+    /// What the panel beside the list draws its words from, whether the Desk lists it or not: the work picked, the
+    /// session picked as drawn (the Desk's row, else its project page's, else the one held) and that session's work.
+    private func panelSubject(_ st: HubState) -> [Any] {
+        let x = anySession(st, selectedSession)
+        return [st.work(selected)?.raw ?? NSNull(), x?.raw ?? NSNull(), x?.work.flatMap { st.work($0) }?.raw ?? NSNull()]
     }
 
     /// The Desk's state the panel never draws: a call folded or opened again among the seen ones is the column's (its

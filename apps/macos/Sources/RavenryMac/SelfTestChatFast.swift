@@ -303,6 +303,9 @@ extension SelfTestBoard {
         deskShot("chatfast-mac-reopened.png")
         let j = (try? JSONSerialization.data(withJSONObject: numbers, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         check("chatfast_numbers", true, j)
+        // A panel left on the other side of its Chat switch stays current (SelfTestDeskOtherSide.swift).
+        let fake = (try? String(contentsOfFile: out + ".fake", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        deskOtherSideFresh(d, hub, reel: reel, chord: chord, fake: fake, said: said, end: end)
         d.select(session: nil)
         settle(0.3)
         // The tab's terminal under the Desk never gets what he types here (SelfTestCoveredKeys.swift, 2026-12-04).
