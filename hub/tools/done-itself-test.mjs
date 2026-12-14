@@ -10,7 +10,9 @@
 // - with the checker on: only once its checker's records prove every check, never on the worker's lines;
 // - Reopen sticks: ready to accept, never done by itself again while its plan stays as it was; the person's Accept
 //   then accepts it as before;
-// - a new proof after the Reopen (or a new step) lets it be done by itself again.
+// - a new proof after the Reopen (or a new step) lets it be done by itself again;
+// - times out of order (a real plan's answer "23:56" written under its "01:15"): done at its last real time, never after
+//   now; a done time kept after now heals to its real finish; none is recorded after the moment it is recorded.
 // No board, no model call, no terminal.
 import './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
 import fs from 'node:fs';
@@ -173,6 +175,42 @@ check('checker on, its record failed: not done', get(fin(on), idC).state !== 'ac
 proofs.add(idC, { kind: 'number', verdict: 'pass', reason: '41 s', number: { value: 41, unit: 's' } }, { check: key, by: { pane: 'pc', run: 'cr2' } });
 const c2 = get(fin(on), idC);
 check('checker on, every check proven by its records: done by itself', c2.state === 'accepted' && c2.autoDone && c2.gatedBy === 'checker' && gates.forPlan(bf, pC).accepted.by === 'auto', `${c2.state} ${c2.line}`);
+
+// ---------------------------------------------------------------- times out of order (2026-12-14)
+// A real plan's copy (fixtures/plans/out-of-order-times.md): started 23:54, finished 00:22, a fix logged at 01:15, then
+// an answer's "23:56" written under them. Seen at 01:19 the next day, it was done by itself "at 23:56" that evening, 22
+// hours ahead ("Done at 23:56"). Its times are local, none read after now: done at 01:15, its last real time.
+const OOO = fs.readFileSync(path.join(ROOT, 'tools', 'fixtures', 'plans', 'out-of-order-times.md'), 'utf8').trim();
+const rdir = path.join(MC, 'tiny-room');
+fs.mkdirSync(rdir, { recursive: true });
+const rbf = path.join(rdir, 'BRIEF.md');
+fs.writeFileSync(rbf, `# Tiny Room\n\nGoal: A room in miniature.\n\n## Plan\n${OOO}\n\n## Next step\nGo.\n`);
+const rplan = () => brief.parseBrief(fs.readFileSync(rbf, 'utf8')).plan.find((o) => o.plan);
+const room = () => ({ id: 'tiny-room', name: 'tiny-room', folder: rdir, primary: null, brief: { file: rbf, plan: brief.parseBrief(fs.readFileSync(rbf, 'utf8')).plan }, sessions: [S('ravenry:tr', 'sid-r')] });
+const idR = works.promote('tiny-room', rbf, rplan(), { how: 'start', surfaceId: 'ravenry:tr', sessionId: 'sid-r' });
+gates.recordStart(rbf, rplan());
+const finR = () => works.finish(works.build([room()]), []);
+// The hub's clock (planfmt.mjs planNow) held at the moment it saw the plan finished, in local time as the plan's are.
+const SEEN = new Date('2026-12-14T01:19:00');
+const END = new Date('2026-12-14T01:15').toISOString();
+process.env.RAVENRY_NOW = SEEN.toISOString();
+const r = get(finR(), idR);
+check('times out of order: done by itself at its last real time (01:15), not 22 hours ahead', r && r.state === 'accepted' && r.autoDone && r.accepted.at === END && r.line === 'Done at 01:15' && r.readyAt === END, r && `${r.state} ${r.accepted && r.accepted.at} ${r.line}`);
+check('times out of order: no time of its plan after now (its last time 01:15, its answer 23:56 the day before)', r && r.plan.lastAt === END && Date.parse(gates.forPlan(rbf, rplan()).accepted.at) <= SEEN.getTime(), r && r.plan.lastAt);
+// A record kept by a hub before this fix (the ledger as the real one had it): healed when the hub reads it.
+gates.forgetAccept(rbf, rplan());
+process.env.RAVENRY_NOW = new Date('2026-12-14T23:59').toISOString();
+gates.recordAccept(rbf, rplan(), { by: 'auto', at: new Date('2026-12-14T23:56').toISOString() });
+process.env.RAVENRY_NOW = SEEN.toISOString();
+const r2 = get(finR(), idR);
+const onDisk = Object.values(JSON.parse(fs.readFileSync(gates.FILE, 'utf8')).plans).find((e) => e.file === fs.realpathSync(rbf));
+check('a done time kept after now heals: its real finish, in the ledger too, its line "Done at 01:15"', r2 && r2.accepted.at === END && r2.line === 'Done at 01:15' && r2.accepted.by === 'auto' && onDisk && onDisk.accepted.at === END, r2 && `${r2.accepted.at} ${r2.line} ${onDisk && JSON.stringify(onDisk.accepted)}`);
+check('healed once: the next tick keeps it', get(finR(), idR).accepted.at === END);
+// A finish time given after the moment it is recorded (a dated time ahead of the clock): recorded at that moment.
+gates.forgetAccept(rbf, rplan());
+const ahead = gates.recordAccept(rbf, rplan(), { by: 'auto', at: new Date('2026-12-14T03:00').toISOString() });
+check('a done time is never after the moment it is recorded', ahead.at === SEEN.toISOString(), ahead.at);
+delete process.env.RAVENRY_NOW;
 
 check('no em dash in what the hub says', !list.some((w) => /\u2014/.test(w.line || '')));
 fs.rmSync(MC, { recursive: true, force: true });

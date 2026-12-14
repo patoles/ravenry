@@ -36,7 +36,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { startDemoHub } from '../../desktop/tools/demo-hub.mjs';
-import { ACCEPT_SESSION, ACCEPT_TITLE, BROWSER_TITLE, CHECKED_TITLE, WORKTREE_TITLE, FIXTURE_DAY, FIXTURE_NOW, acceptPrepare } from '../../macos/scripts/accept-fixture.mjs';
+import { ACCEPT_SESSION, ACCEPT_TITLE, BROWSER_TITLE, CHECKED_TITLE, WORKTREE_TITLE, FIXTURE_DAY, FIXTURE_NOW, FIXTURE_ENV, acceptPrepare } from '../../macos/scripts/accept-fixture.mjs';
 
 guardSpawns();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -67,7 +67,7 @@ let hub = null, browser = null;
 try {
   let ids = null;
   let ROOT = null;
-  hub = await startDemoHub({ dir: path.join(WORK, 'hub'), port: await freePort(), more: [ACCEPT_SESSION], prepare: (a) => { ids = acceptPrepare(a); ROOT = a.ROOT; } });
+  hub = await startDemoHub({ dir: path.join(WORK, 'hub'), port: await freePort(), more: [ACCEPT_SESSION], env: FIXTURE_ENV, prepare: (a) => { ids = acceptPrepare(a); ROOT = a.ROOT; } });
   const stOf = async (id) => ((await hub.state()).works || []).find((x) => x.id === id) || null;
   const st = await until(async () => { const s = await hub.state(); const ws = s.works || []; return ws.filter((w) => w.state === 'accepted' && w.autoDone).length >= 3 && ws.some((w) => w.state === 'ready') ? s : null; }, 20000);
   const w = st && st.works.find((x) => x.title === ACCEPT_TITLE);

@@ -210,7 +210,12 @@ or Your calls (a by-hand check, or a check the checker could not prove).
   working), the hub records it done by itself (`works.finish` calls
   `works.accept` with `by: 'auto'`, at the time its plan finished: its
   `readyAt`), in the same ledger as an Accept (`plan-gates.json` `accepted`,
-  told apart by its `by`). The board sends it as `accepted` with `autoDone`
+  told apart by its `by`). That time is never after the moment it is
+  recorded: a plan's time with no date is read in local time, as the most
+  recent such time not after now (a line written out of order, an answer's
+  "23:56" under a "01:15", is the evening before, not that evening;
+  `planfmt.mjs` timeline, 2026-12-14), and one kept after now by an earlier
+  hub is set back to its real finish when the hub reads it. The board sends it as `accepted` with `autoDone`
   and the line "Done at 13:40"; it never counts as ready (no Ready to accept
   card, no "to accept" chip, no "ready" project tag, no Updates line saying it
   waits on Accept; its "finished" line in Updates says it is under Done

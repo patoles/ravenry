@@ -67,7 +67,7 @@ import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
 import * as gates from './gates.mjs';
 import * as proofs from './proofs.mjs';
 import * as worktrees from './worktrees.mjs';
-import { derive, checksOf, oneLine, hm, fromTalk } from './planfmt.mjs';
+import { derive, checksOf, oneLine, hm, fromTalk, planNow } from './planfmt.mjs';
 import { deskSteps } from './plansteps.mjs';
 import * as side from './sidebar.mjs';
 import { busyWords } from './nowline.mjs';
@@ -382,6 +382,7 @@ const DONE_CARDS = 12;
  */
 export function finish(pass, checkpoints = [], { checker = null, back = null, autoDone = true } = {}) {
   const on = !!(checker && checker.on);
+  const now = planNow();
   const cardsOf = new Set(pass.filter((x) => x.g && x.g.accepted && x.g.accepted.by === 'auto').sort((a, b) => String(b.g.accepted.at || '').localeCompare(String(a.g.accepted.at || ''))).slice(0, DONE_CARDS).map((x) => x.rec.id));
   const out = [];
   let wts = null;
@@ -428,7 +429,20 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
     // Made in a talk (or by an idea's Make it work) and not started (docs/TALK.md): nothing runs it, so it is never
     // Working anywhere (the Desk, its counts, a project's page, Who is on what); it waits on Ideas' From Talk, Start it.
     const unstarted = fromTalk(o) && !live.length;
+    // When it really finished (its "finished N min ago", the time it is done by itself): the plan's last time (its
+    // Log, each step's proofs) or its checks' last proof, never when a screen first saw it ready (a hub restart, or its
+    // session moving on to the next plan, made a plan finished hours before say "finished just now", 2026-12-13), and
+    // never after now (planfmt.mjs timeline).
+    const finishedAt = () => {
+      const t = lastTime([d.lastAt, ...d.steps.flatMap((s) => (s.proofs || []).map((x) => x && x.at)), ...(gated ? gated.checks : pv.checks).flatMap((c) => [c.proof && c.proof.checkedAt, ...(c.proofs || []).map((x) => x && x.at)])]);
+      return t && Date.parse(t) > now ? new Date(now).toISOString() : t;
+    };
     let accepted = g && g.accepted ? g.accepted : null;
+    // Done by itself at a time after now (a plan's "23:56" written under a "01:15" was read as that evening, its line
+    // "Done at 23:56" at 01:19, 2026-12-14): kept at its real finish instead.
+    if (accepted && accepted.by === 'auto' && Date.parse(accepted.at) > now && p.brief && p.brief.file) {
+      accepted = gates.fixAccept(p.brief.file, o, { at: finishedAt() || new Date(now).toISOString() }) || accepted;
+    }
     let state;
     if (accepted) state = 'accepted';
     else if (calls.length || gate) state = 'you';
@@ -437,10 +451,7 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
     else if (backNow) state = 'back';
     else if (j.allProven && !working) state = 'ready';
     else state = 'moving';
-    // When it really finished (its "finished N min ago"): the plan's last time (its Log, each step's proofs) or its
-    // checks' last proof, never when a screen first saw it ready (a hub restart, or its session moving on to the next plan,
-    // made a plan finished hours before say "finished just now", 2026-12-13).
-    let readyAt = state === 'ready' ? lastTime([d.lastAt, ...d.steps.flatMap((s) => (s.proofs || []).map((x) => x && x.at)), ...(gated ? gated.checks : pv.checks).flatMap((c) => [c.proof && c.proof.checkedAt, ...(c.proofs || []).map((x) => x && x.at)])]) : null;
+    let readyAt = state === 'ready' ? finishedAt() : null;
     // Done in place (docs/CHECKER.md section 7, 2026-12-13: "No Accept: show it under Done today, with Reopen"): no
     // worktree of its own, so an Accept would merge nothing; its plan complete and Accept's own conditions met
     // (accept() below, checker proofs at its commit when the checker is on, no session of it working): recorded done

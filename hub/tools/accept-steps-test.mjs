@@ -5,7 +5,8 @@
 // made a piece of work and finished, as the Desk gets it from works.finish(), and a second real plan's
 // (fixtures/plans/accept-browser.md: proofs that start with their file, "Steps 1 to 3 done: a, b, c" in its Log):
 // - a step's result never starts with a file or a command, never capitalises one, and is cut at a word;
-// - readyAt: when the plan really finished (its last time), for "finished N min ago";
+// - readyAt: when the plan really finished (its last time), for "finished N min ago"; never after now, a time written
+//   out of order (fixtures/plans/out-of-order-times.md) read as the day before, not hours ahead;
 // - its steps: kind, mark, state, a short name, its result in a line (from the Log, the answer, the skip, the arm);
 // - each step's proof lines and file, the gate's question and answer, the skipped words, the arms with the one taken;
 // - the result on top (the arm taken, with why), the count ("4 done, 1 skipped", by the person), its Done when line;
@@ -167,6 +168,25 @@ const dc = done.find((x) => x.title === 'Spectator camera');
 check('done in place: the finished plan done by itself at 11:32, its line says so', dw && dw.state === 'accepted' && dw.autoDone === true && dw.accepted.by === 'auto' && dw.accepted.at === new Date('2026-12-13T11:32').toISOString() && dw.line === 'Done at 11:32', dw && `${dw.state} ${dw.line} ${JSON.stringify(dw.accepted)}`);
 check('done by itself today: its steps, result and count as on its Ready card, readyAt its done time', dw && dw.steps && dw.steps.length === 5 && dw.result && dw.result.title === 'Lessons use filtered lines only' && dw.stepCount.total === 5 && dw.readyAt === dw.accepted.at, dw && JSON.stringify({ n: dw.steps && dw.steps.length, r: dw.result, at: dw.readyAt }));
 check('done by itself, only done-when checks: done at its last proof, no step rows (its tiles say it)', dc && dc.state === 'accepted' && dc.autoDone && dc.steps === null && dc.accepted.at === new Date('2026-12-12T09:20').toISOString(), dc && `${dc.state} ${JSON.stringify(dc.steps)} ${dc.accepted && dc.accepted.at}`);
+
+// Times out of order (a real plan's copy, fixtures/plans/out-of-order-times.md, 2026-12-14): started 23:54, finished
+// 00:22, a fix logged at 01:15, then an answer's "23:56" written under them. Read at 01:19 the next day (the hub's clock,
+// planfmt.mjs planNow), its "finished" time was 23:56 that evening, 22 hours ahead. Local times, none after now.
+const SEEN = new Date('2026-12-14T01:19:00');
+const OOO = parseOne(fs.readFileSync(path.join(ROOT, 'tools', 'fixtures', 'plans', 'out-of-order-times.md'), 'utf8').trim());
+const od = fmt.derive(OOO, { now: SEEN.getTime() });
+check('times out of order: its answer\'s 23:56 is the evening before, its proof 00:22, its last time 01:15', od.steps[0].answer.at === new Date('2026-12-13T23:56').toISOString() && od.steps[0].proofs[0].at === new Date('2026-12-14T00:22').toISOString() && od.lastAt === new Date('2026-12-14T01:15').toISOString(), JSON.stringify({ answer: od.steps[0].answer.at, proof: od.steps[0].proofs[0].at, last: od.lastAt }));
+check('a time with no date is never after now (every step and Log time)', [...od.steps.flatMap((s) => [s.at, ...s.proofs.map((p) => p.at), s.answer && s.answer.at]), ...od.log.map((e) => e.at)].filter(Boolean).every((t) => Date.parse(t) <= SEEN.getTime()));
+const rdir = path.join(MC, 'room');
+fs.mkdirSync(rdir, { recursive: true });
+const rbf = path.join(rdir, 'BRIEF.md');
+fs.writeFileSync(rbf, `# Room\n\nGoal: A room in miniature.\n\n## Plan\n${fs.readFileSync(path.join(ROOT, 'tools', 'fixtures', 'plans', 'out-of-order-times.md'), 'utf8').trim()}\n\n## Next step\nGo.\n`);
+const room = { id: 'room', name: 'tiny-room', primary: 'ravenry:r1', brief: { file: rbf, plan: brief.parseBrief(fs.readFileSync(rbf, 'utf8')).plan }, sessions: [S('ravenry:r1', 'sid-r1')] };
+works.promote('room', rbf, room.brief.plan[0], { how: 'start', surfaceId: 'ravenry:r1', sessionId: 'sid-r1' });
+process.env.RAVENRY_NOW = SEEN.toISOString();
+const rw = works.finish(works.build([room]), [], { autoDone: false }).find((x) => x.title === 'First pictures of a scanned room');
+delete process.env.RAVENRY_NOW;
+check('times out of order, ready to accept: readyAt its last real time (01:15), never after now', rw && rw.state === 'ready' && rw.readyAt === new Date('2026-12-14T01:15').toISOString(), rw && `${rw.state} ${rw.readyAt}`);
 
 fs.rmSync(MC, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);

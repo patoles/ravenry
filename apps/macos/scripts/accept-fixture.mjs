@@ -29,6 +29,9 @@ const pad = (x) => String(x).padStart(2, '0');
 const t0 = new Date();
 export const FIXTURE_DAY = `${t0.getFullYear()}-${pad(t0.getMonth() + 1)}-${pad(t0.getDate())}`;
 export const FIXTURE_NOW = new Date(`${FIXTURE_DAY}T18:00:00`);
+// The board's clock held there too (planfmt.mjs planNow): it reads no plan's time after now, so at an earlier hour of a
+// run the plans' later times would read as the day before.
+export const FIXTURE_ENV = { RAVENRY_NOW: FIXTURE_NOW.toISOString() };
 const ORIG_DAY = '2026-12-13';
 export const CHECKED_TITLE = 'Show the units you picked';
 const CHECKED_PLAN = [

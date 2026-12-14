@@ -197,10 +197,22 @@ export function planTasks(plan) {
 
 // ------------------------------------------------------------ reading a plan
 
-// "14:40" or "2026-11-03 14:40" to an ISO time. Times without a date follow
-// the plan's start: each one is on the day of the time before it, or the
-// next day when the clock went backwards.
-function timeline(plan) {
+// The moment no time read from a plan may be after: now, or the clock a check
+// holds its board at (RAVENRY_NOW, an ISO time, as its pages hold theirs).
+export function planNow() {
+  const t = Date.parse(process.env.RAVENRY_NOW || '');
+  return Number.isNaN(t) ? Date.now() : t;
+}
+
+// "14:40" or "2026-11-03 14:40" to an ISO time, in local time. Times without
+// a date follow the plan's start: each one is on the day of the time before
+// it, or the next day when the clock went backwards, and never after `now`:
+// one that would be is the most recent such time not after it. A line written
+// out of order (an answer's "23:56" put under a "01:15") is the day before,
+// never 22 hours ahead ("Done at 23:56" read at 01:19, 2026-12-14). One a few
+// minutes ahead (a clock a little fast) is now, not the day before.
+const SKEW_MS = 5 * 60000;
+function timeline(plan, now = planNow()) {
   let cur = plan.started ? new Date(plan.started.replace(' ', 'T')) : null;
   return (s) => {
     if (!s) return null;
@@ -211,6 +223,8 @@ function timeline(plan) {
     const d = new Date(cur);
     d.setHours(Number(hm[1]), Number(hm[2]), 0, 0);
     if (d < cur && cur - d > 60000) d.setDate(d.getDate() + 1);
+    if (d.getTime() > now && d.getTime() - now <= SKEW_MS) d.setTime(now);
+    while (d.getTime() > now) d.setDate(d.getDate() - 1);
     cur = d;
     return d.toISOString();
   };
@@ -265,9 +279,10 @@ export function checksOf(plan) {
 // with it, a gate counts as passed only when the person passed it there;
 // one ticked in the file alone, or taken out of the file, keeps the plan
 // waiting at it (`gate.fileOnly`: 'ticked' or 'removed'). Without it (a
-// plan read outside the board), the file is taken as it is.
-export function derive(plan, { working = false, gates = null } = {}) {
-  const t = timeline(plan);
+// plan read outside the board), the file is taken as it is. `now`: no time
+// without a date is read after it (timeline).
+export function derive(plan, { working = false, gates = null, now = planNow() } = {}) {
+  const t = timeline(plan, now);
   const startedAt = t(plan.started);
   const steps = plan.steps.map((s, i) => {
     const out = { n: i + 1, kind: s.kind, mark: s.mark, text: s.text, state: MARK_STATE[s.mark] || 'todo', proofs: [], arms: [], choices: [], question: null, answer: null, rule: null, note: null, handoffAt: null, at: null };
@@ -300,7 +315,7 @@ export function derive(plan, { working = false, gates = null } = {}) {
       for (const k of gates.expected) if (!have.has(k)) tampered.push({ kind: 'removed', n: null, text: k.slice(k.indexOf('|') + 1), key: k });
     }
   }
-  const tl = timeline(plan);
+  const tl = timeline(plan, now);
   const log = (plan.log || []).map((e) => ({ at: tl(e.at), text: e.text }));
   const handoffs = [];
   for (const e of log) {

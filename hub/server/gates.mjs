@@ -36,7 +36,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
-import { gatesOf, checksOf } from './planfmt.mjs';
+import { gatesOf, checksOf, planNow } from './planfmt.mjs';
 
 export const FILE = path.join(RAVENRY_HOME, 'plan-gates.json');
 
@@ -138,9 +138,21 @@ export function thawChecks(file, plan) {
 export function recordAccept(file, plan, { by = 'board', extra = null, at = null } = {}) {
   const e = entry(file, plan, true);
   // extra: for a piece of work in its own worktree, the commit merged (docs/CHECKER.md section 7).
-  const when = at && !Number.isNaN(Date.parse(at)) ? new Date(at).toISOString() : new Date().toISOString();
+  // `at`: when it finished, for work done by itself; never after the moment it is recorded.
+  const now = planNow();
+  const when = new Date(at && !Number.isNaN(Date.parse(at)) ? Math.min(Date.parse(at), now) : now).toISOString();
   e.accepted = { by, at: when, ...(extra && typeof extra === 'object' ? extra : {}) };
   delete e.reopened;
+  save();
+  return e.accepted;
+}
+
+// Work done by itself kept at a time after now (a plan's time read a day ahead, 2026-12-14): its real finish `at`,
+// never after now. Only the time changes; who did it and what was merged stay.
+export function fixAccept(file, plan, { at }) {
+  const e = entry(file, plan);
+  if (!e || !e.accepted || Number.isNaN(Date.parse(at))) return null;
+  e.accepted = { ...e.accepted, at: new Date(Math.min(Date.parse(at), planNow())).toISOString() };
   save();
   return e.accepted;
 }
