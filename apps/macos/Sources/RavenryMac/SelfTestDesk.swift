@@ -219,6 +219,9 @@ extension SelfTestBoard {
         settle(0.5)
         if let b = d.buttons["accept:\(ready?.id ?? "")"] { pressDesk(b) }
         check("desk_accept_by_person_posted", wait(8) { hub.state?.work(ready?.id)?.state == "accepted" }, d.log.suffix(2).joined(separator: " | "))
+        // Done today folded at launch (after Working): its head alone, a press opens it into its accepted line.
+        check("desk_done_today_folded", wait(4) { d.rows["doneFold"] != nil && d.rows["accepted:\(ready?.id ?? "")"] == nil && !d.doneOpen })
+        if let f = d.rows["doneFold"] { click(f) }
         check("desk_accepted_today", wait(4) { d.rows["accepted:\(ready?.id ?? "")"] != nil })
         settle(0.6)
         deskShot("desk-4-all-projects-after.png")

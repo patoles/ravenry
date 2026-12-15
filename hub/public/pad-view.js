@@ -12,12 +12,10 @@
 // page, a chat, a Trace, a Live screen) is the phone's own (desk-view.js).
 // Upright, in Split View and in Slide Over the iPad draws the phone's board.
 
-import { esc, DI } from './desk-view.js';
+import { esc, DI, FOLD } from './desk-view.js';
 
 const X = '<svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>';
 const PLUS = '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>';
-const CHEV = '<svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>';
-const DOWN = '<svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg>';
 const GAUGE = '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M3.5 14a6.5 6.5 0 1 1 13 0"/><path d="M10 14l3-4"/></svg>';
 const EYE = '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/></svg>';
 const COG = '<svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"/></svg>';
@@ -37,7 +35,7 @@ export function padSideHtml(s) {
   const groups = s.groups.map((g) => {
     const rows = g.rows.map((r) => row(`project:${r.id}`, `data-ipd="project" data-ipd-id="${esc(r.id)}"`, `<i class="ipd-dot ${esc(r.dot)}"></i>`, r.name, r.right ? esc(r.right) : '', r.cls)).join('');
     const head = g.fold
-      ? `<button class="ipd-gh ipd-fold" data-ipd="idle" aria-expanded="${g.fold.open ? 'true' : 'false'}"><span>${esc(g.head)} · ${g.fold.n}</span>${g.fold.open ? DOWN : CHEV}</button>`
+      ? `<button class="ipd-gh ipd-fold" data-ipd="idle" aria-expanded="${g.fold.open ? 'true' : 'false'}"><span>${esc(g.head)} · ${g.fold.n}</span>${g.fold.open ? FOLD.open : FOLD.shut}</button>`
       : `<div class="ipd-gh"><span>${esc(g.head)}</span></div>`;
     return `<div class="ipd-g">${head}${rows}</div>`;
   }).join('');

@@ -1425,6 +1425,8 @@ body.iph-on{overflow:hidden}
 @media (max-width: 599px){ .dk-col:empty{display:none} }
 .dk-h{font-size:17px;font-weight:700;margin:8px 4px 0;display:flex;align-items:baseline;gap:6px;color:var(--tx)}
 .dk-h .n.you{color:var(--you)}.dk-h .n.ok{color:var(--ok)}.dk-h .n.work{color:var(--work)}
+/* Done today folded (desk-view.js FOLD): the head itself is the button, its chevron as the iPad sidebar's Idle. */
+.dk-h .dk-fold{all:unset;cursor:pointer;display:inline-flex;align-items:baseline;gap:6px;-webkit-tap-highlight-color:transparent}.dk-h .dk-fold svg{color:var(--tx3);align-self:center}
 .dk-sub{font-size:14px;font-weight:700;margin:6px 4px 0;display:flex;gap:6px;color:var(--tx)}.dk-sub span{color:var(--wait)}
 /* A section's head stays at the top while its section is read (the new-above picture B): sticky under what covers the
    page's top (--dk-stick, app.js deskPinUpdate: the count chips, the iPad's top bar), in the window's colour, a line

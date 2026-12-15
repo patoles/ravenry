@@ -65,7 +65,9 @@
 //   back-to-you reply typed into their sessions, a draft sent; each card
 //   goes to one line saying what was sent, and the count goes down;
 // - Accept accepts (the hub's works say so), the card becomes "Accepted at
-//   hh:mm" with Reopen, and Reopen takes it back;
+//   hh:mm" with Reopen, and Reopen takes it back; Done today comes after
+//   Working, folded to its head, its count and a chevron, opened and folded
+//   again by a press on it;
 // - Read it all in its chat opens the session's chat as bubbles (GET
 //   /api/desk/chat from the phone: the person's), at its last reply, with
 //   the bar on top; a line said there reaches the session; a phone not
@@ -1355,6 +1357,23 @@ try {
   await p.tap(`[data-dk="accept"][data-dk-work="${readyWork.id}"]`);
   const acc = await until(async () => ((await hub.state()).works || []).find((w) => w.id === readyWork.id && w.state === 'accepted'), 10000);
   check('accept_reaches_the_hub', !!acc && acc.accepted && acc.accepted.by === 'phone', JSON.stringify(acc && acc.accepted));
+  // Done today after Working, folded on load (2026-12-15: "it should be collapsed, it's secondary info"): its head, its
+  // count and a chevron, no line under it; a press opens it, a press folds it again.
+  const doneFold = () => p.evaluate(() => {
+    const h = document.getElementById('dk-done'), m = document.getElementById('dk-moving'), b = h && h.querySelector('[data-dk="done-fold"]');
+    const sec = h && h.closest('.dk-sec');
+    return h ? { head: h.innerText.replace(/\s+/g, ' ').trim(), expanded: b ? b.getAttribute('aria-expanded') : null, chev: !!(b && b.querySelector('svg')), lines: sec ? sec.querySelectorAll('.dk-dl, .dk-acc, [data-dk-accepted]').length : -1, below: !!m && !!(m.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING) } : null;
+  });
+  const fd0 = await until(async () => { const f = await doneFold(); return f && f.head === `${T('desk.doneToday')} · 1` ? f : null; }, 10000);
+  check('done_today_folded_under_working', !!fd0 && fd0.expanded === 'false' && fd0.chev && fd0.lines === 0 && fd0.below, JSON.stringify(fd0 || await doneFold()));
+  await p.evaluate(() => { const h = document.getElementById('dk-moving'); const s = document.querySelector('#dk .dk-sum'); window.scrollTo(0, h.getBoundingClientRect().top + window.scrollY - (s ? s.getBoundingClientRect().height + 10 : 10)); });
+  await shot(p, 'desk-412-done-today-folded');
+  await p.tap('#dk-done [data-dk="done-fold"]');
+  const fd1 = await until(async () => { const f = await doneFold(); return f && f.expanded === 'true' && f.lines === 1 ? f : null; }, 5000);
+  await p.tap('#dk-done [data-dk="done-fold"]');
+  const fd2 = await until(async () => { const f = await doneFold(); return f && f.expanded === 'false' && f.lines === 0 ? f : null; }, 5000);
+  check('done_today_opens_and_folds_on_a_press', !!fd1 && !!fd2, JSON.stringify({ fd1, fd2 }));
+  await p.tap('#dk-done [data-dk="done-fold"]');
   const accLine = await until(() => p.evaluate((id) => { const e = document.querySelector(`[data-dk-accepted="${id}"]`); return e ? e.innerText.replace(/\s+/g, ' ') : null; }, readyWork.id), 10000);
   // Nothing ready now: no "0 to accept" chip, no Ready to accept section, the accepted line under "Done today · 1".
   const accHead = await p.evaluate(() => ({ head: ((document.getElementById('dk-done') || {}).innerText || '').replace(/\s+/g, ' ').trim(), ready: !!document.getElementById('dk-accept'), chip: !!document.querySelector('#dk [data-dk-jump="accept"]') }));
@@ -2235,6 +2254,8 @@ try {
     await shot(p, 'wt-412-accept-refused');
     k.clean();
     await p.tap(`${card} [data-dk="accept"]`);
+    // Done today is folded on this page (a fresh load): opened to read its accepted line.
+    if (await until(() => p.$('#dk-done [data-dk="done-fold"][aria-expanded="false"]'), 12000)) await p.tap('#dk-done [data-dk="done-fold"]');
     const line = `#dk [data-dk-accepted="${k.id}"]`;
     const merged = await until(() => p.evaluate((x) => { const e = document.querySelector(x + ' .dk-merged'); return e ? e.textContent : null; }, line), 12000);
     check('wt_accept_merges_said_on_its_line', !!merged && /^Merged into main at [0-9a-f]{7}, a fast-forward\./.test(merged), merged);
@@ -2309,7 +2330,7 @@ try {
   // 2026-12-15 (a project working, nothing under Working on the Desk): its session, asked something new after
   // its piece of work was done by itself, was held inside that done work, a line under Done today, so nothing showed
   // under Working. The work done (by itself again, its plan's last step ticked), its session at work: a Working row of
-  // its own, under Working, the work still under Done today. Last: its session stays at work.
+  // its own, under Working, Done today (folded) after it. Last: its session stays at work.
   {
     const { c: cw, p: pw } = await opened(412, 915);
     const wf = path.join(hub.root, readyWork.project, 'BRIEF.md');
@@ -2325,7 +2346,8 @@ try {
       const sec = e && e.closest('.dk-sec');
       if (!sec) return null;
       e.scrollIntoView({ block: 'center' });
-      return { head: (sec.querySelector('h2.dk-h') || {}).id || '', done: !!document.querySelector(`#dk [data-dk-done="${id}"]`) };
+      const d = document.getElementById('dk-done'), m = document.getElementById('dk-moving');
+      return { head: (sec.querySelector('h2.dk-h') || {}).id || '', done: !!d && !!m && !!(m.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING) };
     }, [k, readyWork.id]), 10000);
     const ws = ((await hub.state()).works || []).find((w) => w.id === readyWork.id) || {};
     check('done_work_session_working_again_under_working', !!done && !!wr && !wr.inWork && wr.work === null && !!under && under.head === 'dk-moving' && under.done && ws.state === 'accepted' && !ws.working,

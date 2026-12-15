@@ -3574,6 +3574,7 @@ const dk = {
   output: {},        // a proof's whole output read: id -> { text, cut, loading }
   talk: null,        // Talk shown (public/talk-view.js): { tab: 'out'|'talk', hit (the reply an item jumped to), more (the item whose ⋯ is open), editing, sheet: null|'model'|'end', fresh }
   accOpen: new Set(), // the Ready to accept cards opened in place, by piece of work (desk-view.js readyStepsCard)
+  doneOpen: false, // Done today opened (desk-view.js): folded on every load, never kept
   confirm: new Set(), // a card's confirm open: 'rollback:<work>' (Roll back), 'wt-remove:<work>' (Remove its worktree)
   editing: new Set(), // a worker's request whose command is being edited (Edit, then allow): the call's key
   held: new Set(),    // calls seen here and looked at still (deskSeenWatch): full where they are until left
@@ -3599,7 +3600,7 @@ const pane = {
 // A pick's video on a Desk tile (desk-view.js variantMedia): its still, drawn once on the page, with the play mark;
 // one this engine cannot decode, the still that says so.
 const deskVideo = (url, type) => (videoCant(url, type) ? cantTag(url, escRaw) : `${frameTag(url, escRaw, type)}<span class="pk-play" aria-hidden="true"></span>`);
-const deskOpts = () => ({ t: S, now: Date.now(), updates: nt.chipHtml(dk.activity), finished: finishedWords, inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, photos: dk.photos, confirm: dk.confirm, accOpen: dk.accOpen, editing: dk.editing, video: deskVideo, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
+const deskOpts = () => ({ t: S, now: Date.now(), updates: nt.chipHtml(dk.activity), finished: finishedWords, inApp: !!window.ravenryApp, busy: dk.busy, drafts: dk.drafts, photos: dk.photos, confirm: dk.confirm, accOpen: dk.accOpen, doneOpen: dk.doneOpen, editing: dk.editing, video: deskVideo, checkerOn: !!(ui.snap && ui.snap.checker && ui.snap.checker.on) });
 const deskNow = () => deskModel(ui.snap, { sent: dk.sent, held: dk.held, opened: dk.opened });
 function deskCalls() { return ui.snap ? deskNow().counts.calls : 0; }
 
@@ -4153,6 +4154,8 @@ function deskAct(a) {
   if (k === 'chat-sent') { const c = dk.chat; if (c) { c.openSent = c.openSent || new Set(); if (c.openSent.has(key)) c.openSent.delete(key); else c.openSent.add(key); renderDeskChat(); } return; }
   // A finished plan's card opened where it is, or closed again (the accept-what picture A): its steps' proofs.
   if (k === 'acc-open') { deskAccToggle(a.dataset.dkWork); return; }
+  // Done today opened into its lines, or folded again.
+  if (k === 'done-fold') { dk.doneOpen = !dk.doneOpen; render(); return; }
   if (k === 'accept' || k === 'reopen' || k === 'rollback' || k === 'wt-remove') { deskWork(k, a.dataset.dkWork); return; }
   if (k === 'rollback-ask' || k === 'wt-remove-ask') { dk.confirm.add(`${k.slice(0, -4)}:${a.dataset.dkWork}`); render(); return; }
   if (k === 'rollback-cancel' || k === 'wt-remove-cancel') { dk.confirm.delete(`${k.slice(0, -7)}:${a.dataset.dkWork}`); render(); return; }

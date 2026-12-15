@@ -953,6 +953,8 @@ final class DeskView: Box {
     var confirming: Set<String> = []
     /// The Ready to accept cards opened in place, by piece of work (DeskAccept.swift).
     var accOpen: Set<String> = []
+    /// Done today opened (2026-12-15: "it should be collapsed, it's secondary info"): folded at every launch, never kept.
+    var doneOpen = false
     private var focusedCall: String?
     /// For the self-test: buttons and rows by name.
     var buttons: [String: RButton] = [:]
@@ -1386,6 +1388,36 @@ final class DeskView: Box {
         picture?.removeFromSuperview()
         picture = nil
         log.append("picture closed")
+    }
+
+    /// Done today's head: its title and count as every section's head (DK.head), the chevron of a folded section
+    /// (DeskIdeas.swift parkedFold); the whole head presses. Pinned like any head (DeskPin.swift).
+    private func doneFold(_ n: Int) -> NSView {
+        let open = doneOpen
+        let v = part("head:desk.doneToday:fold", "\(n)|\(open)") {
+            let head = DeskPress(radius: 8)
+            let title = t("desk.doneToday")
+            let hl = hstack([label(title, Fonts.pt(17, .bold)), fixedLabel("· \(n)", Fonts.pt(17, .bold), "ok"), Icon(open ? "down" : "chevron", "tx3", size: 11), spring()], spacing: 6)
+            head.addSubview(hl)
+            hl.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([hl.leadingAnchor.constraint(equalTo: head.leadingAnchor), hl.trailingAnchor.constraint(equalTo: head.trailingAnchor), hl.topAnchor.constraint(equalTo: head.topAnchor), hl.bottomAnchor.constraint(equalTo: head.bottomAnchor)])
+            head.key = "desk:doneFold"
+            head.setAccessibilityRole(.button)
+            head.setAccessibilityLabel("\(title), \(n)")
+            head.setAccessibilityExpanded(open)
+            head.onPress = { [weak self] in self?.toggleDone() }
+            rows["doneFold"] = head
+            return head
+        }
+        pinHeads.append(DeskPinHead(view: v, key: "desk.doneToday", title: t("desk.doneToday"), color: "ok", n: n, calls: false))
+        return v
+    }
+
+    func toggleDone() {
+        doneOpen.toggle()
+        signature = ""
+        log.append("done today \(doneOpen ? "open" : "folded")")
+        update(current)
     }
 
     /// The sessions idle for days: listed, or folded into one line.
@@ -2508,9 +2540,13 @@ final class DeskView: Box {
         // Done today (docs/CHECKER.md section 7, 2026-12-13: "No Accept: show it under Done today, with Reopen"): work
         // done by itself as its result card with "Done at 13:40 · Reopen" where Accept was, the accepted ones as their
         // line, the newest first (the hub's order); accepted lines side by side between the cards.
+        // Folded to its head, its count and a chevron (as Ideas' Parked, DeskIdeas.swift parkedFold): a press opens it into
+        // today's lines, a press folds it again.
         let acc = ws.filter { $0.state == "accepted" }
         if !acc.isEmpty {
-            out.append(head("desk.doneToday", "ok", acc.count))
+            out.append(doneFold(acc.count))
+        }
+        if !acc.isEmpty && doneOpen {
             var lines: [HubWork] = []
             func flush() {
                 guard !lines.isEmpty else { return }

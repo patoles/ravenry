@@ -17,6 +17,8 @@ import { shown } from './sessions-view.js';
 export const esc = (s) => String(shown(s) ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const svg = (d, w = 16, extra = '') => `<svg class="ic" width="${w}" height="${w}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra}>${d}</svg>`;
+// A folded section's chevron (the iPad sidebar's Idle, the Desk's Done today): shut, then open.
+export const FOLD = { shut: '<svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>', open: '<svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg>' };
 export const DI = {
   desk: '<svg class="ic" width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="2.5"/><path d="M2.5 8h15M6 11.5h4M6 14h6"/></svg>',
   send: svg('<path d="M10 16V4M5 9l5-5 5 5"/>', 18),
@@ -432,11 +434,8 @@ export function deskHtml(m, o) {
   if (!m.calls.length && !m.sent.length && !m.restart) left.push(`<p class="dk-empty">${esc(t('desk.noCalls'))}</p>${o.updates && !up ? `<button class="dk-lk nt-day" data-nt-updates="1">${esc(t('activity.title'))}</button>` : ''}`);
   const right = [];
   // Ready to accept: only work whose Accept does something (its own worktree's branch to merge, or one the person
-  // reopened); not drawn when empty. Done today under it (docs/CHECKER.md section 7, 2026-12-13: "No Accept: show it
-  // under Done today, with Reopen"): work done by itself as one compact line (its result's headline, "Done at 13:40 ·
-  // Reopen"), opened in place into its result card; the accepted ones as their line; the newest first.
+  // reopened); not drawn when empty.
   if (m.ready.length) right.push(sec([pin('accept', head('accept', t('desk.readyToAccept'), c.accept, 'ok')), ...m.ready.map((w) => readyCard(w, o))]));
-  if (m.accepted.length) right.push(sec([pin('done', head('done', t('desk.doneToday'), m.accepted.length, 'ok')), ...m.accepted.map((w) => (w.autoDone ? (o.accOpen && o.accOpen.has(w.id) ? readyCard(w, o) : doneCompact(w, o)) : acceptedLine(w, o)))]));
   if ((m.checking || []).length) {
     right.push(sec([pin('checking', head('checking', t('desk.beingChecked'), c.checking || 0, 'work')), ...m.checking.map((w) => checkingCard(w, { ...o, checkerOn: !!m.checker }))]));
   }
@@ -449,6 +448,16 @@ export function deskHtml(m, o) {
   }
   if (m.waits.length) {
     right.push(sec([pin('waits', `<h3 class="dk-sub" id="dk-waits">${esc(t('desk.waitingOnOthers'))}<span>· ${c.waits}</span></h3>`, ' sub'), `<div class="dk-list">${m.waits.map((w) => waitLine(w, o)).join('')}</div>`]));
+  }
+  // Done today, after Working (2026-12-15: "Done today appears before Working, which is more important... it should be
+  // collapsed, it's secondary info"): folded to its head, its count and a chevron, as the iPad sidebar's Idle (FOLD),
+  // every time the Desk is loaded (o.doneOpen, never kept); a press opens it into today's lines (docs/CHECKER.md section
+  // 7: work done by itself as one compact line, "Done at 13:40 · Reopen", opened in place into its result card; the
+  // accepted ones as their line; the newest first), a press folds it again.
+  if (m.accepted.length) {
+    const open = !!o.doneOpen;
+    const dh = `<h2 class="dk-h" id="dk-done"><button class="dk-fold" data-dk="done-fold" aria-expanded="${open}">${esc(t('desk.doneToday'))}<span class="n ok">· ${m.accepted.length}</span>${open ? FOLD.open : FOLD.shut}</button></h2>`;
+    right.push(sec([pin('done', dh), ...(open ? m.accepted.map((w) => (w.autoDone ? (o.accOpen && o.accOpen.has(w.id) ? readyCard(w, o) : doneCompact(w, o)) : acceptedLine(w, o))) : [])]));
   }
   return `${o.pad ? '' : sum}${o.strip || ''}${o.usageRow || ''}${o.talkRow || ''}<div class="dk-cols"><div class="dk-col" data-dk-col="calls">${left.join('')}</div><div class="dk-col" data-dk-col="rest">${right.join('')}</div></div>`;
 }

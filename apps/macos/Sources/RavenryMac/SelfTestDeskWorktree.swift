@@ -55,6 +55,8 @@ extension SelfTestBoard {
         _ = ask(["do": "wt-clean"])
         if let b = d.buttons["accept:\(id)"] { pressDesk(b) }
         check("desk_wt_accept_merges", wait(12) { w()?.state == "accepted" && ((w()?.ownWorktree?["merged"] as? [String: Any])?["mode"] as? String) == "ff" }, "\(w()?.raw["worktree"] ?? "none") | \(d.log.suffix(2))")
+        // Done today folded unless opened before: opened to reach its accepted line.
+        if !d.doneOpen, let f = d.rows["doneFold"] { click(f); _ = wait(3) { d.rows["accepted:\(id)"] != nil } }
         if let r = d.rows["accepted:\(id)"] { click(r) }
         check("desk_wt_detail_says_merged", wait(6) { d.selected == id && self.findLabel(d) { $0.hasPrefix("Merged into main at ") && $0.contains("a fast-forward.") } && d.buttons["reopen:\(id)"] != nil }, d.log.suffix(2).joined(separator: " | "))
         let said1 = workerSays(d, w())

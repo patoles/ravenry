@@ -9,9 +9,11 @@
 //   - the three run in their project's folder are done by themselves (the hub's ledger says by 'auto') and sit under
 //     "Done today · 3"; the one in its own worktree alone under "Ready to accept · 1", its Accept live, where it runs
 //     said; one "1 to accept" chip;
+//   - Done today comes after Working, folded on load to its head, its count and a chevron, no line under it (2026-12-15:
+//     "it should be collapsed, it's secondary info"); a press opens it, a press folds it again;
 //   - under Done today each one is one compact line, the accepted line's look: its result's headline in green ("1 step
 //     done" with none), "Done at 11:32 · Reopen", What was done; no card, no Accept; Working within the first screen
-//     from Ready to accept down, the three above it;
+//     from Ready to accept down;
 //   - a tap on the plan's line opens it in place into its result card: "plan done", "5 steps: 4 done, 1 skipped by
 //     you", THE RESULT with the arm taken, one row per step (Do, Gate, Do, Do, Branch) with its result, the goal and
 //     done when, each step's proof lines and file, the gate's question with "You answered:", the arms with the taken
@@ -92,7 +94,7 @@ try {
   const card = `#dk article.dk-acc[data-dk-work="${w.id}"]`;
   const ccard = `#dk article.dk-acc[data-dk-work="${c.id}"]`;
   const wcard = `#dk article.dk-acc[data-dk-work="${wt.id}"]`;
-  await p.waitForSelector(`#dk .dk-dl[data-dk-done="${w.id}"]`, { timeout: 20000 });
+  await p.waitForSelector('#dk #dk-done [data-dk="done-fold"]', { timeout: 20000 });
   const read = (sel = card) => p.evaluate((sel) => {
     const e = document.querySelector(sel);
     if (!e) return null;
@@ -142,6 +144,31 @@ try {
   const h0 = await heads();
   const RA = `${T('desk.readyToAccept')} · 1`, DT = `${T('desk.doneToday')} · 3`;
   check('ready_to_accept_holds_only_the_worktree_work', h0.includes(RA) && h0.includes(DT) && h0.indexOf(RA) < h0.indexOf(DT), JSON.stringify(h0));
+  // Done today after Working, folded on every load: its head, its count and a chevron, no line under it; a press opens
+  // it into its lines, a press folds it again.
+  const fold = () => p.evaluate(() => {
+    const h = document.getElementById('dk-done'), m = document.getElementById('dk-moving'), b = h && h.querySelector('[data-dk="done-fold"]');
+    const sec = h && h.closest('.dk-sec');
+    return h ? { head: h.innerText.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim(), expanded: b ? b.getAttribute('aria-expanded') : null, chev: !!(b && b.querySelector('svg')),
+      lines: sec ? sec.querySelectorAll('.dk-dl, .dk-acc, [data-dk-accepted]').length : -1, below: !!m && !!(m.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING) } : null;
+  });
+  const f0 = await fold();
+  check('done_today_folded_on_load_under_working', !!f0 && f0.head === DT && f0.expanded === 'false' && f0.chev && f0.lines === 0 && f0.below, JSON.stringify(f0));
+  await p.evaluate(() => { const m = document.getElementById('dk-moving'); const s = document.querySelector('#dk .dk-sum'); window.scrollTo(0, m.getBoundingClientRect().top + window.scrollY - (s ? s.getBoundingClientRect().height + 10 : 10)); });
+  await sleep(300);
+  await p.screenshot({ path: path.join(OUT, 'done-today-phone-folded.png') });
+  await p.tap('#dk-done [data-dk="done-fold"]');
+  const f1 = await until(async () => { const f = await fold(); return f && f.expanded === 'true' && f.lines === 3 ? f : null; }, 4000);
+  check('done_today_press_opens_it', !!f1 && f1.head === DT && f1.below, JSON.stringify(f1 || await fold()));
+  // Opened: Working's last row above it, its lines under it.
+  await p.evaluate(() => { const h = document.getElementById('dk-done'); window.scrollTo(0, h.getBoundingClientRect().top + window.scrollY - 260); });
+  await sleep(300);
+  await p.screenshot({ path: path.join(OUT, 'done-today-phone-unfolded.png') });
+  await p.tap('#dk-done [data-dk="done-fold"]');
+  const f2 = await until(async () => { const f = await fold(); return f && f.expanded === 'false' && f.lines === 0 ? f : null; }, 4000);
+  check('done_today_press_again_folds_it', !!f2, JSON.stringify(await fold()));
+  await p.tap('#dk-done [data-dk="done-fold"]');
+  await p.waitForSelector(`#dk .dk-dl[data-dk-done="${w.id}"]`, { timeout: 4000 });
   check('one_to_accept_chip', (await chips()).includes(T('pdesk.toAccept', { n: 1 })), JSON.stringify(await chips()));
   const wr = await read(wcard);
   check('worktree_card_accept_live_where_it_runs', !!wr && wr.accept && !wr.done && wr.section === RA && wr.where === T('desk.runsIn', { folder: 'weather-widget-feels-like', branch: 'feels-like' }), JSON.stringify(wr && { accept: wr.accept, done: wr.done, section: wr.section, where: wr.where }));
@@ -164,7 +191,7 @@ try {
   check('done_line_second_plan_its_headline', !!lb && lb.head === 'The extension runs everything locally, no server' && lb.act === doneAct('13:40'), JSON.stringify(lb));
   check('done_line_no_headline_says_steps_done', !!lc && lc.head === T('desk.oneStepDone') && lc.act === doneAct('09:40'), JSON.stringify(lc));
   check('done_lines_compact', [l0, lb, lc].every((x) => x && x.height <= 110), JSON.stringify([l0, lb, lc].map((x) => x && x.height)));
-  // Three done above it: Working within the first screen from the top of the finished work (Ready to accept).
+  // Working within the first screen from the top of the finished work (Ready to accept), Done today under it.
   const span = await p.evaluate(() => { const r = document.getElementById('dk-accept'), m = document.getElementById('dk-moving'); if (!r || !m) return null; const a = r.getBoundingClientRect().top, b = m.getBoundingClientRect().bottom; return Math.round(b - a); });
   check('working_within_the_first_screen_under_three_done', span != null && span <= 844 - 140, JSON.stringify({ span }));
   check('nothing_wider_than_the_screen_closed', (await wide()).length === 0, JSON.stringify(await wide()));
@@ -297,7 +324,8 @@ try {
 } finally {
   try { await browser?.close(); } catch { /* gone */ }
   hub?.stop();
-  fs.rmSync(WORK, { recursive: true, force: true });
+  // The board may still write its files a moment after it is told to stop: tried again rather than thrown.
+  fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 console.log(`accept-web-check: ${passed} passed, ${failed} failed; pictures in ${OUT}`);
 process.exit(failed ? 1 : 0);

@@ -5,6 +5,8 @@
 //
 // - Ready to accept holds only the piece of work in its own worktree (its Accept merges it), Accept live; Done today
 //   holds the three run in their project's folder, the newest first.
+// - Done today comes after Working, folded at launch to its head, its count and a chevron, no line under it (2026-12-15:
+//   "it should be collapsed, it's secondary info"); a press opens it, a press folds it again.
 // - Under Done today each one done by itself is one compact line (the accepted line's look): its result's headline in
 //   green ("1 step done" with no headline), "Done at 11:32 · Reopen", What was done; no card, no Accept.
 // - A click on episode-tutor's line opens it in place into its result card: "plan done", its count, THE RESULT with
@@ -52,6 +54,21 @@ extension SelfTestBoard {
         check("acc_sections_ready_holds_the_worktree_work_done_today_three", ri != nil && di != nil && ri! < di!, heads.joined(separator: " "))
         check("acc_worktree_card_accept_live", d.rows["work:\(wt.id)"] != nil && d.buttons["accept:\(wt.id)"]?.isEnabled == true)
         if let v = d.rows["work:\(wt.id)"] { accShot(v, "done-today-mac-worktree-ready.png") }
+        // Done today after Working, folded at launch: its head with its count and a chevron, none of its lines; a press opens
+        // it, a press folds it again.
+        let fh = d.pinHeads.map(\.key)
+        let folded = { [w, c].allSatisfy { d.rows["doneLine:\($0.id)"] == nil } }
+        check("acc_done_today_folded_under_working", !d.doneOpen && folded() && d.rows["doneFold"].map { self.findLabel($0) { $0 == "· 3" } } == true
+              && (fh.firstIndex(of: "desk.moving") ?? Int.max) < (fh.firstIndex(of: "desk.doneToday") ?? -1), fh.joined(separator: " "))
+        if let f = d.rows["doneFold"] { f.scrollToVisible(f.bounds); settle(0.4); deskShot("done-today-mac-folded.png") }
+        if let f = d.rows["doneFold"] { click(f) }
+        check("acc_done_today_press_opens_it", wait(3) { d.doneOpen && d.rows["doneLine:\(w.id)"] != nil && d.rows["doneLine:\(c.id)"] != nil }, d.log.suffix(2).joined(separator: " | "))
+        // Opened: its last line in sight, its head and Working above it.
+        if let l = d.rows["doneLine:\(c.id)"] { l.scrollToVisible(l.bounds); settle(0.4); deskShot("done-today-mac-unfolded.png") }
+        if let f = d.rows["doneFold"] { click(f) }
+        check("acc_done_today_press_again_folds_it", wait(3) { !d.doneOpen && folded() }, d.log.suffix(2).joined(separator: " | "))
+        if let f = d.rows["doneFold"] { click(f) }
+        _ = wait(3) { d.doneOpen && d.rows["doneLine:\(w.id)"] != nil }
         let sp = { (s: String) in s.replacingOccurrences(of: "\u{00A0}", with: " ") }
         let has = { (v: NSView?, s: String) -> Bool in v.map { self.findLabel($0) { sp($0) == s } } ?? false }
         let starts = { (v: NSView?, s: String) -> Bool in v.map { self.findLabel($0) { sp($0).hasPrefix(s) } } ?? false }
