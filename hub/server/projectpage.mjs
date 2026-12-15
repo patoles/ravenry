@@ -138,7 +138,8 @@ export function view(state, id, { now = Date.now(), read } = {}) {
     .sort((a, b) => String(b.accepted.at || '').localeCompare(String(a.accepted.at || '')))
     .map((w) => ({ id: w.id, title: w.title, at: w.accepted.at || null, proven: w.proven || 0, total: w.total || 0, ...(w.autoDone ? { auto: true } : {}) }));
   const workOf = new Map();
-  for (const w of works) for (const x of w.sessions || []) if (x.mine) workOf.set(`${p.id}/${x.surfaceId}`, w.id);
+  // Only a piece of work not done holds its session (server/works.mjs workOf): once done, its session is its own.
+  for (const w of works) if (w.state !== 'accepted') for (const x of w.sessions || []) if (x.mine) workOf.set(`${p.id}/${x.surfaceId}`, w.id);
   // Working first, then the ones asking, then at rest, the most recent first.
   const rank = (s) => (s.state === 'working' || s.state === 'away' ? 0 : s.state === 'you' || s.state === 'dialog' || s.state === 'question' ? 1 : 2);
   const deskRows = new Map((((state.desk || {}).sessions) || []).map((r) => [r.key, r]));

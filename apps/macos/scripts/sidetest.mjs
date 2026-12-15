@@ -64,7 +64,7 @@ import { checkerStandIn, checkerRepo } from './checker-fixture.mjs';
 import { talkStandIn } from './talk-fixture.mjs';
 import { restartBoard } from './restart-fixture.mjs';
 import { worktreeWork } from './worktree-fixture.mjs';
-import { ACCEPT_SESSION, FIXTURE_ENV, acceptPrepare } from './accept-fixture.mjs';
+import { ACCEPT_SESSION, ACCEPT_PROJECT, FIXTURE_ENV, acceptPrepare } from './accept-fixture.mjs';
 import { machineCard } from '../../../hub/server/machineview.mjs';
 import { SHAPES, HOSTS, BUILDS } from '../../../hub/tools/machine-shapes.mjs';
 
@@ -568,7 +568,8 @@ if (SCREEN === 'cards' || SCREEN === 'pickzoom' || SCREEN === 'pickvideo' || SCR
 // shells run "npm run deploy" in recipe-box and "make release" in star-map (a project of its own here).
 if (SCREEN === 'programs') Object.assign(screenHub, { runtime: run, extra: [...(screenHub.extra || []), { id: 'star-map', name: 'star-map' }], env: { ...screenHub.env, MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: path.join(APP, 'Contents', 'MacOS', 'ravenryd') } });
 // --screen deskaccept (SelfTestDeskAccept.swift, accept-fixture.mjs): a finished plan with its steps on Ready to accept
-// (episode-tutor, the accept-what picture A), and a piece of work of one done-when check (weather-widget).
+// (episode-tutor, the accept-what picture A), and a piece of work of one done-when check (weather-widget). At its
+// arrival 1, episode-tutor's session (its pieces of work done) is asked something new and works on it.
 if (SCREEN === 'deskaccept') { const p0 = screenHub.prepare; Object.assign(screenHub, { more: [...(screenHub.more || []), ACCEPT_SESSION], env: { ...(screenHub.env || {}), ...FIXTURE_ENV }, prepare: (a) => { if (p0) p0(a); acceptPrepare(a); } }); }
 // --screen desk (SelfTestDesk.swift, desk-fixture.mjs): plans of every state in the demo briefs, and
 // garden-planner's session in a pane of this test's daemon, which the board follows.
@@ -1201,7 +1202,7 @@ let perfAt = 0, perfN = 0;
 while (!exited && Date.now() - t0 < (SCREEN === 'controls' ? 1200000 : SCREEN === 'desk' ? 540000 : PAGES || WRITE || SESSB || AWAY || DESK || SCREEN === 'settings' ? 420000 : 240000)) {
   if (n <= 2 && fs.existsSync(`${result}.arrive-${n}`)) {
     // Decisions: an agent saves one now (inside its undo minute). --screen panel: the board goes down.
-    if (PAGES) await writeFixtures(); else if (ANSWERS) await answersArrive(n); else if (WRITE) writeArrive(hub, n); else if (SCREEN === 'decisions' || SCREEN === 'notices') await recordLive(hub.url, n); else if (DAEMONS) shells(await serve(NEW, 'daemon-new.log'), 'new'); else if (GONE) daemon.kill('SIGKILL'); else if (SCREEN === 'reply') { const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); f.prompts['sf-3'].typed = ''; fs.writeFileSync(hub.fake, JSON.stringify(f)); } else if (SCREEN === 'panel') hub.stop(); else await hub.arrive(...arrivals[n - 1]);
+    if (PAGES) await writeFixtures(); else if (ANSWERS) await answersArrive(n); else if (WRITE) writeArrive(hub, n); else if (SCREEN === 'decisions' || SCREEN === 'notices') await recordLive(hub.url, n); else if (DAEMONS) shells(await serve(NEW, 'daemon-new.log'), 'new'); else if (GONE) daemon.kill('SIGKILL'); else if (SCREEN === 'reply') { const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); f.prompts['sf-3'].typed = ''; fs.writeFileSync(hub.fake, JSON.stringify(f)); } else if (SCREEN === 'panel') hub.stop(); else if (SCREEN === 'deskaccept') await hub.work(ACCEPT_PROJECT, 'Some lessons still read stiff, smooth the wording', 'Smoothing the lesson wording.'); else await hub.arrive(...arrivals[n - 1]);
     fs.writeFileSync(`${result}.go-${n}`, '1');
     n++;
   }

@@ -797,7 +797,8 @@ function firstPromptOf(kind, tp, t) {
 function sessionTopic({ kind, sessionId, tp, t, tabTopic, cwd, project, surfaceId, handed, machine, fallback = null, usual }) {
   const prompt = firstPromptOf(kind, tp, t);
   let work = null;
-  if (prompt && project && surfaceId) { const id = works.workOf(project.id, surfaceId); const w = id ? works.get(id) : null; work = w ? w.title : null; }
+  // Named after the piece of work it ran last, done or not: its name stays when the work is done.
+  if (prompt && project && surfaceId) { const id = works.lastWorkOf(project.id, surfaceId); const w = id ? works.get(id) : null; work = w ? w.title : null; }
   const name = sessTopic.topicFor(prompt, {
     sessionId, own: { custom: t && t.customTitle, title: tabTopic || (t && t.title), aiTitle: t && t.aiTitle },
     work, folders: [cwd, project && project.folder], until: handed ? Date.parse((t && t.lastActivityAt) || '') || null : null,
@@ -3042,7 +3043,8 @@ async function startFresh(sid, workspaces, { force = false } = {}) {
     // else the project's running plan: with several pieces of work in a
     // project, a fresh session carries on its own plan, not the newest one.
     const ownerSurface = owner ? (owner.sessions.find((y) => y.sessionId === sid) || {}).surfaceId : null;
-    const workId = owner ? works.workOf(owner.id, ownerSurface) : null;
+    // Its own plan, done or not (lastWorkOf): a session out of its done work is never sent on another worker's plan.
+    const workId = owner ? works.lastWorkOf(owner.id, ownerSurface) : null;
     const wv = workId ? (snapshot.works || []).find((w) => w.id === workId) : null;
     const runningPlan = wv
       ? (wv.plan.state !== 'done' && wv.plan.state !== 'stopped' ? { title: wv.title, refs: ((owner.brief && owner.brief.plan) || []).find((o) => o.plan && o.title === wv.title)?.refs || [] } : null)

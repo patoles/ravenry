@@ -276,6 +276,53 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   check('make: the session moves under it, off the Desk\'s session list', dv2.sessions.some((x) => x.surfaceId === S0.surfaceId && x.inWork && x.work === mid) && dv2.sessions.filter((x) => !x.inWork).length === 8);
 }
 
+// ---------------------------------------------------------------- a done piece of work lets its session go (2026-12-15)
+// A project working, missing from the Desk: its session, at work on a new request, was still held inside its piece of
+// work, done by itself an hour before (now a line under Done today). A session is inside its piece of work only while
+// that work is not done (accepted, or done by itself); after, it is a row of its own, Working while it works. Reopened,
+// the work is not done again, and its session goes back inside it.
+{
+  const projectpage = await import('../server/projectpage.mjs');
+  const NOW = Date.parse('2026-11-26T21:00:00Z');
+  const ago = (m) => new Date(NOW - m * 60000).toISOString();
+  const rdir = path.join(MC, 'beach');
+  fs.mkdirSync(rdir, { recursive: true });
+  const rbf = path.join(rdir, 'BRIEF.md');
+  fs.writeFileSync(rbf, ['# Beach Game', '', 'Goal: A beach game.', '', '## Plan', '### Pictures of the rethink', 'Runs on its own. Started: 2026-11-26 18:00. Not in the plan: stop and ask.', 'Goal: "Three pictures to pick from"', '',
+    '- [x] Do: Draw the three pictures', '  - Proof: shots/a.png, b.png and c.png looked at (18:40)', '- [x] Done when: Three pictures are on the board', '  - Proof: the pick card is on the board (18:45)', '', '## Next step', 'Go.', ''].join('\n'));
+  const rplan = () => brief.parseBrief(fs.readFileSync(rbf, 'utf8')).plan.find((o) => o.plan);
+  const RS = { surfaceId: 'ravenry:rw', sessionId: 'sid-rw', topic: 'Rethink pictures', state: 'idle', live: true, handed: false, working: false, since: ago(30), startedAt: ago(200), words: { headline: 'The three pictures are on the board.' } };
+  const RW = { ...RS, state: 'working', working: true, since: ago(2), words: { headline: 'Making the fish and the banana peel look less cheap' } };
+  const rproj = (s) => {
+    const p = { id: 'beach', name: 'beach-game', primary: RS.surfaceId, brief: { file: rbf, plan: brief.parseBrief(fs.readFileSync(rbf, 'utf8')).plan }, sessions: [s] };
+    const ps = projectState([{ s, st: { state: s.state, since: s.since } }], null);
+    return { ...p, state: ps.state };
+  };
+  const rid = works.promote('beach', rbf, rplan(), { how: 'start', surfaceId: RS.surfaceId, sessionId: RS.sessionId });
+  gates.recordStart(rbf, rplan());
+  const tick = (s, cps = []) => { const ps = [rproj(s)]; const l = works.finish(works.build(ps), cps); return { l, w: l.find((x) => x.id === rid), dv: works.deskView(ps, l, cps, { now: NOW, settings: { handbackHours: 36 } }), ps }; };
+  const rowOf = (dv) => dv.sessions.find((x) => x.surfaceId === RS.surfaceId);
+  // The tick it is done by itself, its session at rest: out of the work at once, never one more tick inside it.
+  let t = tick(RS);
+  check('done-work: done by itself, its session at rest is a row of its own at once', t.w.state === 'accepted' && t.w.autoDone && !!rowOf(t.dv) && !rowOf(t.dv).inWork && rowOf(t.dv).work === null && works.workOf('beach', RS.surfaceId) === null, JSON.stringify({ state: t.w.state, row: rowOf(t.dv) && { group: rowOf(t.dv).group, inWork: rowOf(t.dv).inWork, work: rowOf(t.dv).work } }));
+  // Its session at work again, on a new request.
+  t = tick(RW);
+  const r = rowOf(t.dv);
+  check('done-work: its session working again is a Working row of its own, no inWork, no work', !!r && r.group === 'moving' && r.board === 'work' && !r.inWork && r.work === null && r.now === 'Making the fish and the banana peel look less cheap', JSON.stringify(r && { group: r.group, inWork: r.inWork, work: r.work, now: r.now }));
+  check('done-work: the work stays done, not working, its session still listed as its worker (its chat on its card)', t.w.state === 'accepted' && t.w.autoDone && t.w.working === false && t.w.sessions.some((x) => x.surfaceId === RS.surfaceId && x.mine && x.live), JSON.stringify({ state: t.w.state, working: t.w.working, sessions: t.w.sessions }));
+  check('done-work: its project is Working, counted once', t.dv.projects.find((x) => x.id === 'beach').kind === 'work' && t.dv.counts.work === 1, JSON.stringify(t.dv.counts));
+  const t2 = tick(RW, [{ id: 'cR', state: 'open', projectId: 'beach', surfaceId: RS.surfaceId, title: 'Which fish?' }]);
+  check('done-work: a card it asks is its own, never the done work\'s', t2.w.calls.length === 0 && t2.w.state === 'accepted', JSON.stringify(t2.w.calls));
+  const pg = projectpage.view({ projects: t.ps, works: t.l, desk: t.dv }, 'beach', { now: NOW, read: () => null });
+  const pr = pg.sessions.find((x) => x.key === `beach/${RS.surfaceId}`);
+  check('done-work: its project\'s page lists it working, of no piece of work, nothing moving', !!pr && pr.state === 'working' && pr.work === null && pr.desk.work === null && pg.moving.length === 0 && pg.done.total === 1, JSON.stringify(pr && { state: pr.state, work: pr.work, moving: pg.moving.length }));
+  // Reopen: not done again, so its session goes back inside it (its work moving while it works).
+  works.reopen(rbf, rplan(), { id: rid });
+  t = tick(RW);
+  const r2 = rowOf(t.dv);
+  check('done-work: reopened, its session is back inside it', !!r2 && r2.inWork === true && r2.work === rid && works.workOf('beach', RS.surfaceId) === rid && t.w.state === 'moving' && t.w.working === true, JSON.stringify(r2 && { group: r2.group, inWork: r2.inWork, work: r2.work, state: t.w.state }));
+}
+
 // ---------------------------------------------------------------- a working session's panel (the desk6 picture A)
 // Its Now line is what it does, never its title; You asked is the person's own
 // last message, never a line Ravenry typed; Made so far, its commits since that

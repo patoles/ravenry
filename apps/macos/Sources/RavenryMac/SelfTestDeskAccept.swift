@@ -18,6 +18,8 @@
 // - weather-widget's piece of work of one done-when check: its proof tile, no step rows, done, a click opens its panel.
 // - Reopen sticks: the plan goes to Ready to accept with Accept and stays there; Accept accepts it, its accepted line
 //   under Done today.
+// - Its session asked something new (arrival 1), its pieces of work done: a Working row of its own under Working, never
+//   held inside a done piece of work; the work still under Done today.
 
 import AppKit
 
@@ -146,6 +148,21 @@ extension SelfTestBoard {
         if let b = d.buttons["accept:\(w.id)"] { pressDesk(b) }
         check("acc_accept_posted", wait(8) { hub.state?.work(w.id)?.state == "accepted" && hub.state?.work(w.id)?.autoDone == false }, d.log.suffix(2).joined(separator: " | "))
         check("acc_accepted_line_under_done_today", wait(4) { d.rows["accepted:\(w.id)"] != nil && d.pinHeads.contains { $0.key == "desk.doneToday" && $0.n == 3 } && !d.pinHeads.contains { $0.key == "desk.readyToAccept" && $0.n == 2 } })
+
+        // Its session asked something new, its pieces of work done (2026-12-15: a project working, nothing under Working
+        // on the Desk): a Working row of its own, under Working, its own chat (no Details of a done work);
+        // the work still under Done today.
+        check("acc_session_asked_again", arrival(1))
+        let sk = "episode-tutor/" + (hub.state?.project("episode-tutor")?.sessions.first?.surfaceId ?? "-")
+        let row = { hub.state?.deskSession(sk) }
+        check("acc_done_work_session_working_its_own_row", wait(15) { row()?.group == "moving" && row()?.inWork == false && row()?.work == nil && d.rows["session:\(sk)"] != nil },
+              "\(row()?.group ?? "no row") inWork \(row()?.inWork ?? false) work \(row()?.work ?? "-")")
+        func y(_ v: NSView) -> CGFloat { v.convert(v.bounds, to: nil).midY }
+        let wheads = d.pinHeads.map(\.key), mi = wheads.firstIndex(of: "desk.moving")
+        let below = mi.flatMap { i in d.rows["session:\(sk)"].map { r in y(r) < y(d.pinHeads[i].view) && (i + 1 >= d.pinHeads.count || y(r) > y(d.pinHeads[i + 1].view)) } } ?? false
+        check("acc_done_work_session_under_working", below && hub.state?.work(w.id)?.state == "accepted" && hub.state?.work(w.id)?.working == false && d.rows["accepted:\(w.id)"] != nil, wheads.joined(separator: " "))
+        check("acc_done_work_session_no_details_of_the_done_work", row().map { d.detailsWork(hub.state!, $0) == nil } ?? false)
+        if let r = d.rows["session:\(sk)"] { r.scrollToVisible(r.bounds); settle(0.5); deskShot("done-work-session-working-mac.png") }
     }
 
     /// The window with the card at its top, and the card alone (drawn whole, however tall).

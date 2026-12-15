@@ -2305,6 +2305,35 @@ try {
     await shot(pn, 'new-above-412-gone-up');
     await cn.close();
   }
+  // ---------------------------------------------------------------- a done piece of work's session at work again
+  // 2026-12-15 (a project working, nothing under Working on the Desk): its session, asked something new after
+  // its piece of work was done by itself, was held inside that done work, a line under Done today, so nothing showed
+  // under Working. The work done (by itself again, its plan's last step ticked), its session at work: a Working row of
+  // its own, under Working, the work still under Done today. Last: its session stays at work.
+  {
+    const { c: cw, p: pw } = await opened(412, 915);
+    const wf = path.join(hub.root, readyWork.project, 'BRIEF.md');
+    const hm = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
+    const md = fs.readFileSync(wf, 'utf8');
+    if (md.includes('- [ ] Do: Tell the testers once you accept it')) fs.writeFileSync(wf, md.replace('- [ ] Do: Tell the testers once you accept it', `- [x] Do: Tell the testers once you accept it\n  - Proof: told in the testers' channel again (${hm})`));
+    const done = await until(async () => ((await hub.state()).works || []).find((w) => w.id === readyWork.id && w.state === 'accepted'), 15000);
+    await hub.work(readyWork.project, 'Some units still read wrong on the small widget', 'Checking the small widget.');
+    const wr = await until(async () => (((await hub.state()).desk || {}).sessions || []).find((x) => x.project === readyWork.project && x.group === 'moving'), 15000);
+    const k = wr ? `s:${wr.key}` : '-';
+    const under = await until(() => pw.evaluate(([key, id]) => {
+      const e = document.querySelector(`#dk .dk-mv[data-dk-key="${key}"]`);
+      const sec = e && e.closest('.dk-sec');
+      if (!sec) return null;
+      e.scrollIntoView({ block: 'center' });
+      return { head: (sec.querySelector('h2.dk-h') || {}).id || '', done: !!document.querySelector(`#dk [data-dk-done="${id}"]`) };
+    }, [k, readyWork.id]), 10000);
+    const ws = ((await hub.state()).works || []).find((w) => w.id === readyWork.id) || {};
+    check('done_work_session_working_again_under_working', !!done && !!wr && !wr.inWork && wr.work === null && !!under && under.head === 'dk-moving' && under.done && ws.state === 'accepted' && !ws.working,
+      JSON.stringify({ done: !!done, row: wr && { group: wr.group, inWork: wr.inWork, work: wr.work }, under, work: { state: ws.state, working: ws.working } }));
+    await sleep(300);
+    await shot(pw, 'desk-412-done-work-session-working');
+    await cw.close();
+  }
   // Every view this run opened, as it was drawn: none said "[object Object]", nor passed a hub object where words go.
   await sleep(300);
   check('no_view_says_object_object', !objSeen.length, objSeen.join('\n'));

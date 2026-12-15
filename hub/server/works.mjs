@@ -240,11 +240,22 @@ const waitsOnOf = (plan) => metaOf(plan, /^Waits on\s*:\s*(.*)$/i).map((s) => s.
 
 // ------------------------------------------------------------ each tick
 
-let last = { bySession: new Map(), meta: new Map() };
+let last = { bySession: new Map(), ranBy: new Map(), meta: new Map() };
 
-/** The piece of work a session belongs to (its project and tab), from the last tick, or null. */
+/**
+ * The piece of work a session belongs to (its project and tab), from the last tick, or null. Only while that work is
+ * not done (2026-12-15: a session at work on a new request was held inside its piece of work done by itself, a line
+ * under Done today, so the Desk showed its project working with nothing under Working): once accepted or done by
+ * itself, its session is a session of its own again, on the Desk, its project's page, its cards and its Trace; a
+ * Reopen makes it the work's again.
+ */
 export function workOf(projectId, surfaceId) {
   return (projectId && surfaceId && last.bySession.get(`${projectId}/${surfaceId}`)) || null;
+}
+
+/** The piece of work a session ran last, done or not (its name, its hand-off's plan), from the last tick, or null. */
+export function lastWorkOf(projectId, surfaceId) {
+  return (projectId && surfaceId && last.ranBy.get(`${projectId}/${surfaceId}`)) || null;
 }
 
 /** Where a piece of work's plan lives, from the last tick: { projectId, file, title, started, live }. */
@@ -272,6 +283,7 @@ export function build(projects, { gatesFor = gates.forPlan, freeze = gates.freez
   const d = load();
   let dirty = false;
   const bySession = new Map();
+  const ranBy = new Map();
   const meta = new Map();
   const pass = [];
   for (const p of projects || []) {
@@ -336,17 +348,23 @@ export function build(projects, { gatesFor = gates.forPlan, freeze = gates.freez
       const had = taken.get(s.surfaceId);
       if (!had || had.at < e.at) taken.set(s.surfaceId, { id: rec.id, at: e.at });
     }
-    for (const [sf, t] of taken) bySession.set(`${p.id}/${sf}`, t.id);
+    // A done piece of work (accepted, or done by itself) holds none of them (workOf): its sessions stay listed as its
+    // own (its chat on its card), but what they do now is theirs, never its working.
+    const done = new Set(here.filter((x) => x.g && x.g.accepted).map((x) => x.rec.id));
+    for (const [sf, t] of taken) {
+      ranBy.set(`${p.id}/${sf}`, t.id);
+      if (!done.has(t.id)) bySession.set(`${p.id}/${sf}`, t.id);
+    }
     for (const item of here) {
       const live = liveOf(item.rec).filter((s) => taken.get(s.surfaceId)?.id === item.rec.id);
       live.sort((a, b) => String(b.startedAt || '').localeCompare(String(a.startedAt || '')));
-      const working = live.some((s) => s.working || s.state === 'working');
+      const working = !done.has(item.rec.id) && live.some((s) => s.working || s.state === 'working');
       meta.set(item.rec.id, { projectId: p.id, file, title: item.o.title, started: item.o.started || null, live: live[0] ? live[0].surfaceId : null });
       pass.push({ ...item, p, findS, live, working, taken });
     }
   }
   if (dirty) save();
-  last = { bySession, meta };
+  last = { bySession, ranBy, meta };
   return pass;
 }
 
@@ -392,7 +410,8 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
     const { rec, o, g, p, live, working, findS, taken } = x;
     const j = judge(o, { gates: g, working });
     const d = j.d;
-    const calls = (checkpoints || []).filter((c) => c && c.state === 'open' && c.projectId === p.id && c.surfaceId && taken.get(c.surfaceId)?.id === rec.id);
+    // A card of its session is its own once it is done (workOf): never the done work's.
+    const calls = g && g.accepted ? [] : (checkpoints || []).filter((c) => c && c.state === 'open' && c.projectId === p.id && c.surfaceId && taken.get(c.surfaceId)?.id === rec.id);
     // A gate: the person's, unless its session works on past it (as the
     // project's planGate), and always when the file alone passed it.
     const gate = d.gate && (d.gate.fileOnly || !working) ? d.gate : null;
@@ -463,6 +482,8 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
           accepted = accept(p.brief.file, o, { by: 'auto', working, checker: gated ? { id: rec.id, folder: (wt && wt.folder) || p.folder || null } : null, at: readyAt });
           state = 'accepted';
           cardsOf.add(rec.id);
+          // Done now: its sessions are their own from this tick on (workOf), not one tick later.
+          for (const [k, v] of last.bySession) if (v === rec.id) last.bySession.delete(k);
           console.log(`works: "${o.title}" in ${p.name || p.id} done by itself: nothing to merge, finished at ${readyAt || 'now'}`);
         } catch { /* not yet: it stays ready */ }
       }
@@ -622,8 +643,8 @@ function proofsView(id, checks, folder) {
 // - Idle: idle, or stale once idle for longer than handbackHours (folded
 //   into one line).
 //
-// A session that belongs to a piece of work (workOf, after build()) stays
-// inside that work, except where the board says it needs the person (and
+// A session that belongs to a piece of work (workOf, after build(): only
+// while that work is not done) stays inside that work, except where the board says it needs the person (and
 // no card or gate stands for it) or waits on others: there it is listed
 // too, with `work`, so nothing the board counts is missing from the Desk.
 // A plain program is listed only when it waits for the person (blocked).
@@ -826,7 +847,8 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
       // Any other live session of a piece of work (its worker at work in its terminal or on cards, at rest, behind
       // a card or a gate) is listed too, marked `inWork`: the Desk draws its piece of work, never this row, and its
       // chat opens from the work's row and panel on the Desk, as from its project's page (2026-12-09: a piece of
-      // work started from Talk had no way to its chat on the Desk). Before, only a worker on cards at work was.
+      // work started from Talk had no way to its chat on the Desk). Before, only a worker on cards at work was. Never
+      // inside a piece of work that is done (workOf): its session is a row of its own again, Working while it works.
       const inWork = !!(work && !['calls', 'draft', 'back', 'wait'].includes(group));
       const w = s.words || {};
       // The hand-off it came from: the handed session whose fresh one it is.
@@ -980,4 +1002,4 @@ export function reopen(file, plan, { id = null } = {}) {
 }
 
 // For tests.
-export function _reset() { data = null; last = { bySession: new Map(), meta: new Map() }; }
+export function _reset() { data = null; last = { bySession: new Map(), ranBy: new Map(), meta: new Map() }; }

@@ -302,6 +302,28 @@ export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, mor
       if (sf) sf.title = sf.title.replace(/^\S+/, '✳');
       fs.writeFileSync(FAKE, JSON.stringify(s));
     },
+    /** A session at rest is asked something new and works on it: its prompt submitted, its words in its transcript, its screen busy. */
+    async work(id, ask, doing = 'Working on it.') {
+      const f = files[id];
+      fs.appendFileSync(f.evFile, f.evLine(['UserPromptSubmit', 0]) + '\n');
+      fs.appendFileSync(f.TR, f.rec('user', { message: { role: 'user', content: ask } }, ago(0)) + '\n');
+      const s = JSON.parse(fs.readFileSync(FAKE, 'utf8'));
+      s.screens[f.sf] = banner(id) + `❯ ${ask}\n\n⏺ ${doing}\n\n✻ ${doing.replace(/\.$/, '')}… (4s · esc to interrupt)\n\n` + prompt('  esc to interrupt');
+      const sf = s.workspaces.find((w) => w.surfaces[0]?.id === f.sf)?.surfaces[0];
+      if (sf) sf.title = sf.title.replace(/^\S+/, '⠂');
+      fs.writeFileSync(FAKE, JSON.stringify(s));
+    },
+    /** A working session ends its turn (work): its reply in its transcript, its screen at its prompt. */
+    async rest(id, said = 'Done.') {
+      const f = files[id];
+      fs.appendFileSync(f.evFile, f.evLine(['Stop', 0]) + '\n');
+      fs.appendFileSync(f.TR, f.rec('assistant', { message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: said }], usage: { input_tokens: 8, cache_creation_input_tokens: 3000, cache_read_input_tokens: f.p.ctx, output_tokens: 200 } } }, ago(0)) + '\n' + f.rec('system', { subtype: 'turn_duration' }, ago(0)) + '\n');
+      const s = JSON.parse(fs.readFileSync(FAKE, 'utf8'));
+      s.screens[f.sf] = banner(id) + `❯ ${f.p.turn[0]}\n\n⏺ ${said}\n\n` + prompt();
+      const sf = s.workspaces.find((w) => w.surfaces[0]?.id === f.sf)?.surfaces[0];
+      if (sf) sf.title = sf.title.replace(/^\S+/, '✳');
+      fs.writeFileSync(FAKE, JSON.stringify(s));
+    },
     stop() { child.kill(); },
     /** What the run changed outside the board: this repository's new worktrees, branches and folders beside it, and worktrees its hub made outside `within` ([] when none). */
     leaks: () => [...repoChanges(marks), ...strayWorktrees(MC, within).map((w) => `a worktree outside ${within}: ${w}`)],

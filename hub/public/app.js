@@ -5490,7 +5490,8 @@ function openDeskTrace(key) {
   const row = (((ui.snap && ui.snap.desk) || {}).sessions || []).find((x) => x.key === k);
   const p = project(pid);
   const s = p && p.sessions.find((x) => x.surfaceId === sf);
-  const w = ((ui.snap && ui.snap.works) || []).find((x) => (x.sessions || []).some((e) => e.surfaceId === sf && e.mine) && x.project === pid);
+  // Its piece of work while not done (server/works.mjs workOf): a session out of its done work is named as its own.
+  const w = ((ui.snap && ui.snap.works) || []).find((x) => x.state !== 'accepted' && (x.sessions || []).some((e) => e.surfaceId === sf && e.mine) && x.project === pid);
   // Back lands where the Desk was: the card the Trace link was on (a chat opened from the Desk keeps its own place).
   if (!dk.chat && !dk.trace && !dk.live) dk.scrollY = window.scrollY;
   dk.chat = null;
@@ -5684,7 +5685,7 @@ function deskLiveNames(l) {
   const row = ((ui.snap.desk || {}).sessions || []).find((x) => x.key === l.key);
   const p = project(l.pid);
   const s = p && p.sessions.find((x) => x.surfaceId === l.sf);
-  const w = (ui.snap.works || []).find((x) => (x.sessions || []).some((e) => e.surfaceId === l.sf && e.mine) && x.project === l.pid);
+  const w = (ui.snap.works || []).find((x) => x.state !== 'accepted' && (x.sessions || []).some((e) => e.surfaceId === l.sf && e.mine) && x.project === l.pid);
   const was = l.projectName + '\u0000' + l.title;
   if (l.projectName === l.pid) l.projectName = (row && row.projectName) || (p && p.name) || l.pid;
   if (!l.title) l.title = (w && w.title) || (row && row.title) || (s && s.topic) || '';

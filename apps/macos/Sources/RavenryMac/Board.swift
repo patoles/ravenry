@@ -1056,7 +1056,7 @@ final class Board: NSObject {
         if let x = st.deskSession(k), desk.detailsWork(st, x) == nil {
             desk.openChat(k)
             note("\(why): its chat beside the Desk")
-        } else if let w = st.works.first(where: { w in w.project == f.project.id && w.sessions.contains { $0["surfaceId"] as? String == f.session.surfaceId } }) {
+        } else if let w = st.works.first(where: { w in w.state != "accepted" && w.project == f.project.id && w.sessions.contains { $0["surfaceId"] as? String == f.session.surfaceId } }) {
             desk.select(work: w.id)
             note("\(why): its piece of work \(w.id) on the Desk")
         } else {
