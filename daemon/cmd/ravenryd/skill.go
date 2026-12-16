@@ -228,6 +228,13 @@ person never needs to come back to your chat.
   try the build, look at a result once you are done), say it in one line:
   ` + "`ravenry next \"WHAT THEY DO NEXT\"`" + `. It shows on their Desk under Needs
   you next until they write to you; ` + "`ravenry next --clear`" + ` takes it back.
+- **When you need a fresh session** (tools or MCP servers that load only
+  when a session starts, a setting that applies at start, a clean context),
+  write the hand-off, commit, and run
+  ` + "`ravenry handoff --why \"new MCP tools load only at start\"`" + `: Ravenry
+  starts the fresh session from your hand-off when your turn ends (with
+  none written yet, it prints how to write one). Never ask the person to
+  start a new session or paste a prompt.
 - **When the person names your pane the checker of a piece of work**, you
   prove its done-when checks, one record each, from that pane only:
   ` + "`ravenry proof pass|fail|unproven --check N --kind KIND --reason \"WHAT YOU SAW\"`" + `

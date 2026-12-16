@@ -245,10 +245,16 @@ const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash
 // file, at or after `sinceIso`? Reads the transcript's last 64 MB.
 // Locally, a cursor per question: a transcript that grew is read from where
 // the last look stopped (the board asks again at each change of it).
+// A question answered yes stays yes (a write made since then stays made):
+// the cursor has moved past it, so asking again read nothing and said no
+// (2026-12-16: `ravenry handoff` found the session's hand-off, and the Stop
+// hook that ended the turn, asking the same, did not).
 const wroteSeen = new Map(); // `${transcript}|${file}|${since}|${cwd}` -> offset after the last whole line looked at
+const wroteYes = new Set(); // the same keys, answered yes
 export function wroteFile(transcriptPath, file, sinceIso, cwd, io = localIo) {
   if (!transcriptPath || !file) return false;
   const key = io === localIo ? `${transcriptPath}|${file}|${sinceIso}|${cwd || ''}` : null;
+  if (key && wroteYes.has(key)) return true;
   const from = key ? wroteSeen.get(key) : undefined;
   let t = from != null ? readAt(transcriptPath, from, 64 * 1024 * 1024) : null;
   if (t && (t.size < from || t.start + t.buf.length < t.size)) t = null; // rewritten, or grown by more than one read
@@ -276,7 +282,10 @@ export function wroteFile(transcriptPath, file, sinceIso, cwd, io = localIo) {
     for (const c of rec.message.content) {
       if (!c || c.type !== 'tool_use' || !WRITE_TOOLS.has(c.name)) continue;
       const input = JSON.stringify(c.input || {});
-      if (names.some((n) => input.includes(JSON.stringify(n).slice(1, -1)))) return true;
+      if (names.some((n) => input.includes(JSON.stringify(n).slice(1, -1)))) {
+        if (key) { if (wroteYes.size > 200) wroteYes.delete(wroteYes.values().next().value); wroteYes.add(key); }
+        return true;
+      }
     }
   }
   return false;
@@ -452,8 +461,10 @@ function k(n) {
 // `name` and `short` name the assistant the hook asks (Claude Code by
 // default; the Codex hook passes 'Codex' for both).
 // `decisions`: the project's decisions on record, as server/decisions.mjs
-// promptBlock gives them, or empty.
-export function reasonText({ pct, tokens, window, threshold, ceiling, manual, file, autoStart, name = 'Claude Code', short = 'Claude', decisions = '' }) {
+// promptBlock gives them, or empty. `self`: the session asked for its own
+// fresh session (`ravenry handoff`, server/handoffnow.mjs selfRequest), so
+// it is not offered the deferral line: it chose the moment.
+export function reasonText({ pct, tokens, window, threshold, ceiling, manual, file, autoStart, name = 'Claude Code', short = 'Claude', decisions = '', self = false }) {
   const where = file ? file : 'HANDOFF.md at the repo root';
   const isBrief = isBriefFile(file);
   const used = tokens != null ? `${Math.round(pct)}% (${k(tokens)} of ${k(window)})` : 'unknown';
@@ -462,6 +473,9 @@ export function reasonText({ pct, tokens, window, threshold, ceiling, manual, fi
   if (over) {
     lines.push(`Context is at ${used}, past the ${ceiling}% ceiling. Hand off now rather than let ${name} compact this session.`);
     lines.push('Do not start the next step. If a step is half done, finish only that step (or stop where it is safe), then hand off. A work-in-progress commit is fine; say so in its message.');
+  } else if (self) {
+    lines.push(`You asked for a fresh session with ravenry handoff, with context at ${used}. Hand off now.`);
+    lines.push('A server or watcher left running in the background (a dev server, a log tail) is not a task: say in the hand-off that it is running.');
   } else {
     if (manual) lines.push(`The user asked for a hand-off from Ravenry, with context at ${used}. Do it at a clean point.`);
     else lines.push(`Context is at ${used}, past the ${threshold}% hand-off line. Hand off to a fresh session, but only at a clean point.`);

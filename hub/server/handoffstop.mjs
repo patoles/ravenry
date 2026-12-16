@@ -155,7 +155,7 @@ export async function decideStop(input, { assistant = 'claude', tab = null, env 
 
   const reason = h.reasonText({
     pct, tokens, window, threshold, ceiling, manual,
-    file: target.file, autoStart: settings.handoffAutoStart !== false,
+    file: target.file, autoStart: settings.handoffAutoStart !== false, self: !!(marker && marker.selfAt),
     decisions: (() => { try { return promptBlock(target.projectId || null); } catch { return ''; } })(),
     ...(ASSISTANT !== 'claude' && nameOf(ASSISTANT) ? { name: nameOf(ASSISTANT), short: shortOf(ASSISTANT) } : {}),
   });

@@ -2869,13 +2869,15 @@ function handoffView(project, s, c, settings, now) {
     waits = waitWords(rest.atRest ? (m.wait && m.wait.code) : rest.busy, s.assistant);
   }
   const checks = [
-    { label: finished ? `Was past ${threshold}%` : (!past && manual ? 'Asked for by you' : `Past ${threshold}%`), ok: finished || past || manual },
+    { label: finished ? `Was past ${threshold}%` : (!past && manual ? (m.selfAt ? 'Asked for by the session' : 'Asked for by you') : `Past ${threshold}%`), ok: finished || past || manual },
     { label: 'Task finished', ok: finished || !busy },
     { label: 'Work committed', ok: finished || dirty === false },
     { label: 'No jobs running', ok: finished || !jobs },
   ];
   return {
     state, pct, threshold, ceiling: settings.handoffCeiling, autoStart, manual, waits,
+    // The session asked for its own fresh session (`ravenry handoff`), and why in its words (--why).
+    self: !!(m && m.selfAt), selfWhy: (m && m.selfWhy) || null,
     sessionId: s.sessionId, surfaceId: s.surfaceId,
     file: short(file), fileName: file ? path.basename(file) : 'BRIEF.md',
     checks, live: s.live, atRest: !busy && s.live,
@@ -7215,6 +7217,48 @@ async function deskNext(req, res) {
   return sendJson(res, 200, { ok: true, cleared: false, next: v });
 }
 
+// A session asks for its own fresh session (`ravenry handoff`, server/
+// handoffnow.mjs selfRequest): tools or MCP servers that load only when a
+// session starts, a setting that applies at start, a clean context. Open to
+// programs, but only from the pane of a session on the board, for that
+// session (the caller's pane as `ravenryd peer` judges it, never one the
+// body names). Its hand-off written since the person's last prompt, the
+// fresh session starts once this turn ends; not written, the answer says to
+// write it, and the stop at the end of the turn asks for it if it is still
+// missing. `why` (its --why) is shown on the hand-off card.
+//   POST /api/desk/handoff  { why? }
+async function deskHandoff(req, res) {
+  let body;
+  try { body = await jsonBody(req, 2e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  const why = String((body && body.why) || '').replace(/\s+/g, ' ').trim();
+  if (Buffer.byteLength(why) > handoffnow.SELF_WHY_MAX) return sendJson(res, 400, { error: `--why takes ${handoffnow.SELF_WHY_MAX} bytes at most: say in one line why a fresh session is needed.` });
+  const caller = (await person.callerPane(req, term.ravenryBin())).pane;
+  const NOT = 'Only a session on the board can ask for its own fresh session, from its own pane: run ravenry handoff there.';
+  if (!caller || caller === '?') return sendJson(res, 403, { error: NOT });
+  let found = null;
+  for (const pr of snapshot.projects || []) for (const x of pr.sessions || []) if (!found && x.live && x.sessionId && paneOfSurface(x.surfaceId) === caller) found = { p: pr, s: x };
+  if (!found) return sendJson(res, 403, { error: NOT });
+  const { p, s } = found;
+  const sid = s.sessionId;
+  const e = ev.all.get(sid) || {};
+  const prev = handoff.readMarker(sid);
+  const cwd = e.cwd || (prev && prev.cwd) || null;
+  const target = cwd ? targetFor(cwd, s.workspaceId, p.id) : null;
+  const settings = reg.settings || {};
+  const r = handoffnow.selfRequest({
+    session: { sessionId: sid, workspaceId: s.workspaceId, surfaceId: s.surfaceId, kind: asst.kindOf(s.assistant) },
+    prev, target, cwd, transcriptPath: e.transcriptPath || (prev && prev.transcriptPath) || null,
+    ctx: s.ctx || {}, settings, why,
+    decisions: (() => { try { return decisions.promptBlock((target && target.projectId) || p.id); } catch { return ''; } })(),
+    log: (line) => console.log(line),
+  });
+  if (r.refused) return sendJson(res, 409, { error: r.refused });
+  markers.set(sid, handoff.readMarker(sid));
+  wantTick = true; setTimeout(tick, 30);
+  const say = r.written ? (settings.handoffAutoStart !== false ? handoffnow.SELF_SAY.written : handoffnow.SELF_SAY.writtenStart) : handoffnow.SELF_SAY.notWritten;
+  return sendJson(res, 200, { ok: true, state: r.state, written: r.written, say, ...(r.ask ? { ask: r.ask } : {}), ...(target && target.file ? { file: target.file } : {}) });
+}
+
 // The pane a session runs in: its own (a Ravenry tab), else its worktree's.
 function paneOfSurface(surfaceId) {
   if (term.kindOf(surfaceId) === 'ravenry') return surfaceId.slice('ravenry:'.length);
@@ -7935,6 +7979,7 @@ async function handleRequest(req, res) {
       if (p.startsWith('/api/workers/')) return workersWrite(req, res, p);
       if (p === '/api/desk/checks') return deskChecks(req, res);
       if (p === '/api/desk/next') return deskNext(req, res);
+      if (p === '/api/desk/handoff') return deskHandoff(req, res);
       if (p === '/api/desk/seen') return deskSeen(req, res);
       if (p === '/api/desk/away') return deskAway(req, res);
       if (p === '/api/desk/shell') return deskShell(req, res);

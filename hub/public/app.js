@@ -2756,6 +2756,8 @@ function handoffCard(p, s) {
   const name = h.fileName || 'BRIEF.md';
   let line;
   const notes = [];
+  // The session asked for its own fresh session (ravenry handoff --why): why, in its words.
+  if (h.selfWhy) notes.push(`It asked for a fresh session: ${h.selfWhy.replace(/[.\s]+$/, '')}.`);
   if (h.state === 'queued' || h.state === 'requested') {
     line = h.over ? `Past the ${h.ceiling}% ceiling. It hands off at its next commit:` : 'Hand-off queued. It waits for a clean point:';
     // Asked for by hand and waiting: what for, in the hub's words (server/handoffnow.mjs WAITS).

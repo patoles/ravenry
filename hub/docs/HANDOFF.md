@@ -112,6 +112,29 @@ the next stop, and say so.
 The answer of `POST /api/handoff` carries `delivered` (`written`, `now` or `next stop`), `why` and `wait`
 when it waits, and `say`, the words every client shows.
 
+**A session asks for its own fresh session** (2026-12-16: an MCP server connected mid-session, whose tools load
+only when a session starts; the session wrote its hand-off and asked the person to start a new session by hand).
+When a session needs a fresh one (tools or MCP servers that load only at start, a setting that applies at start,
+a clean context), it writes the hand-off, commits and runs `ravenry handoff` from its own pane, `--why TEXT`
+optional (`server/handoffnow.mjs selfRequest`, `POST /api/desk/handoff`; the guide `ravenry skill` says so and
+never to ask the person). It does what Hand off now does for that session, except that the session runs it inside
+its own turn, so the fresh session never starts before that turn ends. Both cases record the request as Hand off
+now does on a session that works (`queued`, `manualAt`, and `selfAt`, `selfWhy`), and the Stop hook decides at the
+end of the turn (the hub's tick once the session is at rest, for a stop the hook did not see):
+
+- its hand-off already written (a new dated bullet in the Hand-off section that its own transcript wrote since
+  the person's last prompt): the request is queued from that prompt, so the stop that ends the turn finds it
+  written while queued, the marker is `written` and the fresh session starts as for any written hand-off; the
+  old one ends once the fresh one has taken its first turn (The old session, below). The command answers that it
+  is written and to end the turn in one line.
+- not written yet: the command answers with the hook's own words to write it now (the same format, with no
+  deferral line: the session chose the moment), and the request is queued from now. Written in that turn, the
+  stop finds it; still missing, the stop asks for it in the same words.
+
+Refused outside a Ravenry pane by the command itself, and by the hub from any pane that is not a session's on
+the board (403), as `ravenry next` is. The hand-off card shows "Asked for by the session" and, with `--why`, "It
+asked for a fresh session: <why>." `hub/tools/handoff-self-e2e.mjs` drives it on a test board and daemon.
+
 ## The old session
 
 Once the fresh session has started, the old one ends and its tab closes
@@ -315,7 +338,8 @@ passes to its hooks), `manualAt`, `asks`, `lastCheck`, `deferredAt`,
 `resumedAt`,
 `resumeSurfaceRef`, `resumeError`, `resumeLaunchedAt` (the start the board
 waits to see), `resumeHow` (`program` or `typed`), `resumeCommand`,
-`resumeQuestion`, `resumedBy` (`seen`, `screen`, `found`). Delete a marker
+`resumeQuestion`, `resumedBy` (`seen`, `screen`, `found`), `selfAt` and `selfWhy` (the session asked with
+`ravenry handoff`, and its `--why`). Delete a marker
 to forget a hand-off.
 
 ## Settings

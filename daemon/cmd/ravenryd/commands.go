@@ -272,6 +272,9 @@ func init() {
 		{name: "next", group: "Decisions", args: "TEXT", summary: "when the next step is the person's (quit the app and open it again, try a build): say it in one line; it shows on their Desk under Needs you next until they write to you or your turn ends on a card. From your own pane", flags: []flagDoc{
 			{"clear", boolFlag, "", "take it back: nothing waits on the person"},
 		}, run: cmdNext},
+		{name: "handoff", group: "Decisions", summary: "when you need a fresh session (tools or MCP servers that load only when a session starts, a setting that applies at start, a clean context): write the hand-off, commit, then run this from your own pane; the fresh session starts when your turn ends. Not written yet: it says to write it now, and how", flags: []flagDoc{
+			{"why", valueFlag, "TEXT", "why a fresh session, in one line (new MCP tools load only at start); shown on the hand-off card"},
+		}, run: cmdHandoff},
 		{name: "proof", group: "Decisions", args: "pass|fail|unproven, or show ID", summary: "as the checker of a piece of work (the person named your pane its checker): record the proof of one done-when check, with what you saw, bound to this folder's commit; it shows on their Desk beside the worker's lines. Never from the worker's own pane. `show ID`: read a proof whole, as the worker a failed check was sent back to", flags: []flagDoc{
 			{"output", boolFlag, "", "show: print the run's whole output too"},
 			{"check", valueFlag, "N", "the check: its number in the done-when list, or its words (required)"},

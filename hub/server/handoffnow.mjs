@@ -178,7 +178,7 @@ export async function request({ session: s, prev = null, target = null, transcri
   const pct = ctx.pct ?? null;
   const reason = h.reasonText({
     pct, tokens: ctx.tokens ?? null, window: ctx.window || Number(settings.contextWindow) || 1000000, threshold, ceiling, manual: true,
-    file, autoStart: settings.handoffAutoStart !== false, decisions,
+    file, autoStart: settings.handoffAutoStart !== false, decisions, self: !!(prev && prev.selfAt),
     ...(s.kind && s.kind !== 'claude' && nameOf(s.kind) ? { name: nameOf(s.kind), short: shortOf(s.kind) } : {}),
   });
   // Recorded before the words go in: the turn they start can end before
@@ -202,4 +202,77 @@ export async function request({ session: s, prev = null, target = null, transcri
   }
   log(`hand-off: ${sid} at rest was asked to hand off now, in its pane${press ? '' : ' (it had waited)'}`);
   return { state: 'requested', delivered: 'now' };
+}
+
+// ------------------------------------------------------------ ravenry handoff
+//
+// A session asks for its own fresh session (`ravenry handoff` from its own
+// pane, POST /api/desk/handoff): new tools or MCP servers load only when a
+// session starts, a setting applies at start, or it wants a clean context.
+// It used to write its hand-off and ask the person to start a new session
+// by hand (2026-12-16: an MCP server connected mid-session), while Ravenry
+// already starts one from a written hand-off.
+//
+// The session runs the command inside its own turn, so it is never at rest
+// here, and the fresh session must not start before that turn ends. Both
+// cases therefore record the request as Hand off now does on a session that
+// works (queued, `manualAt`), and the Stop hook decides at the end of the
+// turn, as for any request (server/handoffstop.mjs); the hub's tick does the
+// same once the session is at rest, for a stop the hook did not see
+// (retryHandoffs). The marker also says the session asked (`selfAt`, and
+// `selfWhy`, its --why, shown on the hand-off card):
+//   - written already (a new dated bullet in the Hand-off section that its
+//     own transcript wrote since the person's last prompt, as writtenAtRest
+//     reads it): queued from that prompt (`queuedAt`), so the stop that ends
+//     the turn finds it written while queued, marks it written and the fresh
+//     session starts;
+//   - not written yet: queued from now (or still requested, when the hook
+//     asked earlier), and the answer carries the hook's own words to write
+//     it now. Written in this turn, the stop finds it; not written, the stop
+//     asks for it with the same words.
+// Returns { state, written, ask? } or { refused } for a session that
+// already handed off.
+
+// The most a --why says, in bytes.
+export const SELF_WHY_MAX = 200;
+
+// What `ravenry handoff` prints, by case.
+export const SELF_SAY = {
+  written: 'Your hand-off is written. When this turn ends, Ravenry opens a fresh session that reads it and carries on, and this one is closed. End your turn now with one line saying you handed off, and do nothing after it.',
+  writtenStart: 'Your hand-off is written. When this turn ends, the person starts the fresh session from Ravenry. End your turn now with one line saying you handed off, and do nothing after it.',
+  notWritten: 'Your hand-off is not written yet, so nothing starts. Write it now as below and commit, then end your turn: Ravenry checks for it when the turn ends and starts the fresh session (if it is still missing then, the stop asks for it in these words).',
+  already: 'This session has already handed off.',
+};
+
+export function selfRequest({ session: s, prev = null, target = null, transcriptPath = null, cwd = null, ctx = {}, settings = {}, decisions = '', why = '', io = h.localIo, log = () => {} }) {
+  const sid = s.sessionId;
+  if (prev && (prev.state === 'written' || prev.state === 'resumed')) return { refused: SELF_SAY.already };
+  const now = new Date().toISOString();
+  const file = target && target.file;
+  const w = file ? writtenAtRest({ file, transcriptPath, cwd, io }) : null;
+  const requested = !w && prev && prev.state === 'requested';
+  const queuedAt = w
+    ? (prev && prev.queuedAt && Date.parse(prev.queuedAt) < Date.parse(w.promptAt) ? prev.queuedAt : w.promptAt)
+    : (prev && prev.queuedAt) || now;
+  // The hook asked earlier: its file and its section's base stay as they were
+  // at that ask, so a hand-off written since still shows as a change.
+  const fields = requested && prev.handoffFile ? {} : h.targetFields(target, io);
+  h.writeMarker(sid, {
+    ...fields,
+    ...(cwd ? { cwd } : {}), ...(transcriptPath ? { transcriptPath } : {}), ...(s.kind && s.kind !== 'claude' ? { assistant: s.kind } : {}),
+    workspaceId: (prev && prev.workspaceId) || s.workspaceId || null, surfaceId: (prev && prev.surfaceId) || s.surfaceId || null,
+    state: requested ? 'requested' : 'queued', queuedAt, manualAt: now, selfAt: now, selfWhy: why || null,
+    ...(w ? { writtenSince: w.promptAt } : {}),
+    wait: { code: 'working', why: WAITS.working, at: now },
+  });
+  log(`hand-off: ${sid} asked for its own fresh session (ravenry handoff); ${w ? `its hand-off is written since ${w.promptAt}, so it hands off when its turn ends` : 'not written yet, asked to write it'}`);
+  if (w) return { state: 'queued', written: true };
+  const threshold = Number(settings.handoffThreshold) || 50;
+  const ceiling = Number(settings.handoffCeiling) || 70;
+  const ask = h.reasonText({
+    pct: ctx.pct ?? null, tokens: ctx.tokens ?? null, window: ctx.window || Number(settings.contextWindow) || 1000000, threshold, ceiling, manual: true, self: true,
+    file, autoStart: settings.handoffAutoStart !== false, decisions,
+    ...(s.kind && s.kind !== 'claude' && nameOf(s.kind) ? { name: nameOf(s.kind), short: shortOf(s.kind) } : {}),
+  }).split('\n').filter((l) => l !== h.TAG).join('\n');
+  return { state: requested ? 'requested' : 'queued', written: false, ask };
 }
