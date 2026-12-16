@@ -3821,6 +3821,8 @@ function deskPinUpdate() {
     if (r.top >= band.top - 1 || r.bottom > band.bottom) deskUp.keys.delete(k);
     else ups.push({ k, top: r.top });
   }
+  // Those still above: the Desk goes up to them by itself, now or once he is still (deskUpSoon).
+  if (ups.length) deskUpSoon();
   let mark = box.querySelector('[data-dk-new]');
   if (!ups.length || !at) { if (mark) mark.remove(); return; }
   ups.sort((a, b) => a.top - b.top);
@@ -3833,16 +3835,62 @@ function deskPinUpdate() {
   const head = at.querySelector('.dk-h, .dk-sub');
   if (head && head.nextSibling !== mark) head.after(mark);
 }
-// The tap: up to the newest call that came above, its card's top just under Your calls' head pinned.
-function deskGoUp() {
+// The tap: up to the newest call that came above, its card's top just under Your calls' head pinned (`smooth`: the
+// Desk going up by itself, a short scroll).
+function deskGoUp(smooth = false) {
   const ups = [...deskUp.keys.keys()].map(dkCardEl).filter(Boolean).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
   const el = ups[0];
   if (!el) { deskPinUpdate(); return; }
   const pin = el.closest('[data-dk-col]') && el.closest('[data-dk-col]').querySelector('.dk-pin');
   const ph = pin ? pin.getBoundingClientRect().height : 0;
-  window.scrollTo({ top: Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - deskTopCover() - ph - 8)), behavior: 'auto' });
+  window.scrollTo({ top: Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - deskTopCover() - ph - 8)), behavior: smooth ? 'smooth' : 'auto' });
   deskPinUpdate();
 }
+// Up by itself (2026-12-16: "when a new card appears the desk doesnt scroll back up, so I miss most cards because I
+// don't see them"; the Mac's DeskPin.swift upSoon says the same). A call that came above goes into sight by itself:
+// the Desk scrolls up to it, a short smooth scroll, where a tap on "1 new above" puts it. Never from under him: while a
+// box has the keyboard, or a box in sight on the Desk holds words not sent, or he scrolled, touched, clicked or typed
+// in the last 5 s, it waits, the words on the pinned head saying it meanwhile, and goes once he has been still 5 s.
+// Only the page (the Desk's list) scrolls; a panel beside keeps its own. Put away (the phone's app in the background)
+// while a call came: the Desk shows its top when he is back.
+const UP_QUIET = 5000;
+const deskTouch = { at: 0, timer: 0, going: 0, calls: null };
+for (const ev of ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown']) document.addEventListener(ev, () => { deskTouch.at = Date.now(); }, { capture: true, passive: true });
+// How long the Desk still waits before it goes up (0: now): a box with the keyboard or words not sent in sight, a
+// touch in the last 5 s.
+function deskUpWait() {
+  const a = document.activeElement;
+  if (a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && /^(text|search|)$/.test(a.type || '')) || a.isContentEditable)) return 500;
+  const band = deskBand();
+  for (const f of document.querySelectorAll('#dk textarea, #dk input[type="text"]')) {
+    if (!f.value.trim()) continue;
+    const r = f.getBoundingClientRect();
+    if (r.height && r.bottom > band.top && r.top < band.bottom) return 500;
+  }
+  return Math.max(0, deskTouch.at + UP_QUIET - Date.now());
+}
+function deskUpSoon() {
+  if (deskTouch.timer || !deskUp.keys.size || ui.view !== 'desk' || document.hidden) return;
+  const box = document.getElementById('dk');
+  if (!box || box.hidden) return;
+  // A scroll up already on its way (or cut short by a draw): looked at again once it is done.
+  const wait = Math.max(deskTouch.going - Date.now(), deskUpWait());
+  if (wait > 0) { deskTouch.timer = setTimeout(() => { deskTouch.timer = 0; deskPinUpdate(); }, Math.max(200, wait)); return; }
+  deskTouch.going = Date.now() + 800;
+  deskGoUp(true);
+}
+document.addEventListener('visibilitychange', () => {
+  const now = () => new Set([...document.querySelectorAll(DK_UP_CARDS)].map((el) => el.dataset.dkCard));
+  if (document.hidden) { deskTouch.calls = ui.view === 'desk' ? now() : null; return; }
+  const was = deskTouch.calls;
+  deskTouch.calls = null;
+  if (!was || ui.view !== 'desk') return;
+  const box = document.getElementById('dk');
+  if (!box || box.hidden || ![...now()].some((k) => !was.has(k))) return;
+  deskUp.keys.clear();
+  window.scrollTo(0, 0);
+  deskPinUpdate();
+});
 const deskPinSoon = () => { if (ui.view === 'desk' && !deskUp.raf) deskUp.raf = requestAnimationFrame(() => { deskUp.raf = 0; deskPinUpdate(); }); };
 window.addEventListener('scroll', deskPinSoon, { passive: true });
 window.addEventListener('resize', deskPinSoon, { passive: true });

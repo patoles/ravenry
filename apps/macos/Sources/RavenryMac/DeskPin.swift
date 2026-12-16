@@ -116,6 +116,8 @@ extension DeskView {
             newAbove[c.key] = nil
             log.append("new above in sight: \(c.key)")
         }
+        // Those still above: the column goes up to them by itself, now or once he is still.
+        if newAbove.isEmpty { upTimer?.invalidate(); upTimer = nil } else if upTimer == nil, upAnim == nil { upSoon() }
         guard pinOn else { pinBar.isHidden = true; return }
         // The section read: the last whose head is at or above the column's top.
         let top = heads.last { $0.f.minY < vis.minY + 0.5 } ?? first
@@ -185,9 +187,111 @@ extension DeskView {
     /// Up to the newest call that came above: its card's top just under the pinned head (or the column at its top, its
     /// own head in sight, when that is where it lies).
     func goToNewAbove() {
+        upAnim?.invalidate()
+        upAnim = nil
         guard let c = newAboveCards().first else { pinUpdate(); return }
         log.append("new above: up to \(c.key)")
-        column.keep(max(0, c.f.minY - 12))
-        pinUpdate()
+        placeUnderHead(c.key)
+    }
+
+    /// `key`'s card's top 12 points under the pinned head, whole: placed again once the head is pinned or let go there
+    /// (the column then starts lower or higher, which covered its band under the head).
+    private func placeUnderHead(_ key: String) {
+        for _ in 0..<2 {
+            guard let v = rows[key], v.window != nil, let doc = column.documentView, v.isDescendant(of: doc) else { break }
+            column.keep(max(0, v.convert(v.bounds, to: doc).minY - 12))
+            pinUpdate()
+        }
+    }
+
+    // MARK: up by itself (2026-12-16: "when a new card appears the desk doesnt scroll back up, so I miss most cards
+    // because I don't see them")
+    // A call that came above goes into sight by itself: the column scrolls up to it (a short scroll), its card's top
+    // under the pinned head, where a press on "1 new above" puts it. Never from under him: while a box on the Desk has
+    // the keyboard, or a box in sight holds words not sent, or he scrolled, clicked or typed on the Desk in the last 5 s,
+    // it waits, the words on the pinned head saying it meanwhile, and goes once he has been still 5 s. A press on the
+    // words still goes up at once. The panel beside keeps its own scroll: only the column moves.
+
+    /// How long he is still before the column goes up by itself, and how long its scroll up takes.
+    static let upQuiet: TimeInterval = 5
+    static let upTime: TimeInterval = 0.35
+
+    /// A scroll, a click or a key on the Desk is his: the column waits for him to be still (a scroll up in progress stops).
+    /// Heard as the app takes them, never by overriding the column's scrollWheel (that turns its scrolling off).
+    func watchTouches() {
+        touchMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]) { [weak self] e in
+            if let s = self, let w = s.window, e.window === w, !s.isHiddenOrHasHiddenAncestor,
+               e.type == .keyDown || s.bounds.contains(s.convert(e.locationInWindow, from: nil)) { s.touched() }
+            return e
+        }
+    }
+
+    func touched() {
+        lastTouch = Date()
+        if let a = upAnim { a.invalidate(); upAnim = nil; log.append("new above: up stopped, touched") }
+    }
+
+    /// Why the column stays where it is now: a box with the keyboard, words not sent in a box in sight, a touch in the
+    /// last 5 s (its wait left). Nil: it goes up.
+    private func upHeld() -> (why: String, wait: TimeInterval)? {
+        if let r = window?.firstResponder as? NSView, r is NSText, r.isDescendant(of: self) { return ("a box has the keyboard", 0.5) }
+        if let doc = column.documentView {
+            let vis = column.contentView.documentVisibleRect
+            for f in fields.values where f.window != nil && f.isDescendant(of: doc) && !f.isHiddenOrHasHiddenAncestor
+                && !f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && f.convert(f.bounds, to: doc).intersects(vis) {
+                return ("words not sent in sight", 0.5)
+            }
+        }
+        let still = Date().timeIntervalSince(lastTouch)
+        if still < DeskView.upQuiet { return ("touched", DeskView.upQuiet - still) }
+        return nil
+    }
+
+    /// A call came above (newAboveAfterBuild): up to it now, or once he is still.
+    func upSoon() {
+        guard !newAbove.isEmpty, upAnim == nil, !column.isHidden, !onOwnPage, column.window != nil, let c = newAboveCards().first else {
+            upTimer?.invalidate()
+            upTimer = nil
+            return
+        }
+        if let h = upHeld() {
+            guard upTimer == nil else { return }
+            log.append("new above: up waits, \(h.why)")
+            let t = Timer(timeInterval: max(0.2, h.wait), repeats: false) { [weak self] _ in self?.upTimer = nil; self?.upSoon() }
+            RunLoop.main.add(t, forMode: .common)
+            upTimer = t
+            return
+        }
+        upTimer?.invalidate()
+        upTimer = nil
+        upGo(c.key)
+    }
+
+    /// The short scroll up to `key`'s card (eased out, each step the rest of the way from where the column is, so a
+    /// head pinned or let go on the way, or a build, never makes it jump), then its place exactly as a press puts it.
+    private func upGo(_ key: String) {
+        log.append("new above: up by itself to \(key)")
+        let start = Date()
+        var done = 0.0
+        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] tm in
+            guard let s = self, let v = s.rows[key], v.window != nil, let doc = s.column.documentView, v.isDescendant(of: doc), !s.column.isHidden else {
+                tm.invalidate(); self?.upAnim = nil; self?.pinUpdate(); return
+            }
+            let k = min(1, Date().timeIntervalSince(start) / DeskView.upTime)
+            let to = max(0, v.convert(v.bounds, to: doc).minY - 12)
+            if k >= 1 {
+                tm.invalidate()
+                s.upAnim = nil
+                s.placeUnderHead(key)
+                return
+            }
+            let eased = 1 - pow(1 - k, 3)
+            let y = s.column.contentView.bounds.minY
+            let step = done >= 1 ? 1 : (eased - done) / (1 - done)
+            done = eased
+            s.column.keep(y + (to - y) * step)
+        }
+        upAnim = t
+        RunLoop.main.add(t, forMode: .common)
     }
 }

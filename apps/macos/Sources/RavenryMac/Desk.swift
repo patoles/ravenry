@@ -999,6 +999,7 @@ final class DeskView: Box {
         pinBar.isHidden = true
         column.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: column.contentView, queue: .main) { [weak self] _ in self?.pinUpdate() }
+        watchTouches()
         talkPage.desk = self
         talkPage.isHidden = true
         column.hasVerticalScroller = true
@@ -2054,6 +2055,17 @@ final class DeskView: Box {
     var newAbove: [String: String] = [:]
     /// The calls' keys at the last build of the Desk's own column (nil: not drawn yet, or another page since).
     var lastCallKeys: Set<String>?
+    /// The column going up by itself to a call that came above (DeskPin.swift upSoon): when he last scrolled, clicked
+    /// or typed on the Desk, the wait for him to be still, the short scroll up in progress.
+    var lastTouch = Date.distantPast
+    var upTimer: Timer?
+    var upAnim: Timer?
+    var touchMonitor: Any?
+    deinit {
+        if let m = touchMonitor { NSEvent.removeMonitor(m) }
+        upTimer?.invalidate()
+        upAnim?.invalidate()
+    }
     /// Where the person was in the column before a build: the cards in sight, top first, each by its name with its frame
     /// in the column; the card with the keyboard and the one under the pointer.
     struct ColumnHold {

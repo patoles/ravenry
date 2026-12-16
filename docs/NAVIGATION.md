@@ -600,11 +600,13 @@ sight); the first card still in sight does (`DeskSeen.swift` seenRefold, the
 phone's `deskRefold`).
 
 Checks: `flowcheck --only desk-holds-its-place` (the Mac: a call in the
-middle of the column, a new call then a Back to you arriving above it, its
-question read every 300 ms, never more than 4 points from where it was);
-`apps/phone/tools/seen-web-check.mjs` new_calls_above_keep_the_card_read_in_place
-(the phone at 412: two new calls above the call read, read every 100 ms,
-within 2 px).
+middle of the column, its box with the keyboard, a new call then a Back to
+you arriving above it, its question read every 300 ms, never more than 4
+points from where it was); `apps/phone/tools/seen-web-check.mjs`
+new_calls_above_keep_the_card_read_in_place (the phone at 412: two new calls
+above the call read while he is at it, read every 100 ms, within 2 px). Still
+for 5 s, the Desk then goes up to the new call by itself ("A call that
+arrives above: up by itself" below).
 
 ### A call that arrives above: said on the pinned head
 
@@ -651,6 +653,39 @@ new_above_rides_on_the_section_head_read, new_above_tap_goes_up_from_below
 above is said on that section's pinned head, a tap goes up to it);
 `apps/phone/tools/ipad-nav-check.mjs` *_calls_head_pinned_under_the_top_bar
 (sideways: Your calls' head with Updates held under the top bar).
+
+### A call that arrives above: up by itself
+
+The maintainer, 2026-12-16: "when a new card appears the desk doesnt scroll
+back up, so I miss most cards because I don't see them". The words on the
+pinned head were not enough: he did not see them either.
+
+- **Still**: a call that arrives above, out of sight, brings the Desk up to
+  it by itself, a short smooth scroll (0.35 s on the Mac), its card's top
+  just under the pinned head, where a press on the words puts it.
+- **Never from under him**: while a box has the keyboard, or a box in sight
+  on the Desk's list holds words not sent, or he scrolled, clicked, touched
+  or typed on the Desk in the last 5 s, the Desk stays where it is (the
+  column holds its place) and the words on the pinned head say the call
+  meanwhile. Once he has been still 5 s with no box focused, it goes up. A
+  press or a tap on the words still goes up at once. A scroll, a click or a
+  key during the scroll up stops it.
+- **Only the list moves**: the panel beside (a chat, Trace, a call's card)
+  keeps its own scroll; on the Mac only the Desk's column scrolls, on the
+  phone and in a browser only the page.
+- **Put away**: on the phone, the app in the background (or another tab
+  shown) while a call came, the Desk shows its top when he is back.
+
+Mac `DeskPin.swift` (upSoon, upGo; the wheel, a click or a key on the Desk
+is his, heard as the app takes them: overriding the column's scrollWheel
+turned its scrolling off), the board's `app.js` (deskUpSoon, deskUpWait). Checks: `flowcheck
+--only desk-new-above-marker` (still 5 s, the new call in sight within 2 s,
+the panel's words where they were; a key just pressed, the words on the
+head and the read card still until 5 s after it, then up; the read card's
+box with the keyboard, nothing moves for 7.5 s, a press on the words goes
+up); `apps/phone/tools/desk-web-check.mjs` new_above_* and
+back_from_the_background_shows_the_top (412 x 700: the same, a box tapped
+then let go, the app hidden while a call came).
 
 ## Labels and controls
 

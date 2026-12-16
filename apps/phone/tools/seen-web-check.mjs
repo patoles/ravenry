@@ -19,8 +19,8 @@
 //     colour, project, waiting, the whole question in bold, cut only at its
 //     end), the pick with its strip of pictures, B blue;
 //   - two new calls: full, above the rule;
-//   - the two arriving above the call read, out of sight (the column holds
-//     its place): Your calls' head pinned at the top under the chips says
+//   - the two arriving above the call read, out of sight, while he is at
+//     it (a key now and then; the column holds its place): Your calls' head pinned at the top under the chips says
 //     "Your calls · 5" and "1 new above", then "2 new above" (the new-above
 //     picture B); a tap on it goes up to the newest, in sight under the
 //     head, the words gone (read below Your calls: desk-web-check.mjs);
@@ -189,7 +189,10 @@ try {
       markColor: mark ? getComputedStyle(mark).color : null, nameShown: !!(mark && mark.querySelector('.nm') && mark.querySelector('.nm').offsetWidth) };
   });
   const marks = [];
-  const heldWatch = (async () => { while (heldOn) { heldReads.push(await readAt(cardSel(K.ask)).catch(() => null)); marks.push((await pinNow().catch(() => ({}))).mark || null); await sleep(100); } })();
+  // He is at it meanwhile (a key now and then: the Desk never goes up by itself within 5 s of a touch, desk-web-check
+  // new_above_*), so the card read holds.
+  let keyAt = 0;
+  const heldWatch = (async () => { while (heldOn) { if (Date.now() - keyAt > 1000) { keyAt = Date.now(); await p.keyboard.press('Shift').catch(() => null); } heldReads.push(await readAt(cardSel(K.ask)).catch(() => null)); marks.push((await pinNow().catch(() => ({}))).mark || null); await sleep(100); } })();
   const fresh = await NEW_CALLS.make(B, T);
   check('two_new_calls_at_the_hub', fresh.length === 2, JSON.stringify(fresh.map((x) => x && x.kind)));
   const d2 = await until(async () => { const d = await desk(); return d && d.order.length === 5 ? d : null; }, 20000);

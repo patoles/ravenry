@@ -2300,13 +2300,17 @@ try {
   }
   await c412.close();
   // ------------------------------------------------------------ a call arriving above, read below Your calls
-  // (the new-above picture B, docs/NAVIGATION.md "A call that arrives above: said on the pinned head"): read in the
-  // right-hand column's first section (its head pinned under the chips), a new call asked lands above, out of sight;
-  // "1 new above ↑" rides on that pinned head; a tap goes up to it, in sight under Your calls' head, the words gone.
-  // Last of this check: the call stays open.
+  // (the new-above picture B, docs/NAVIGATION.md "A call that arrives above: said on the pinned head"; up by itself,
+  // 2026-12-16: "when a new card appears the desk doesnt scroll back up, so I miss most cards because I don't see
+  // them"): read in the right-hand column's first section (its head pinned under the chips), a new call asked lands
+  // above, out of sight. Still, the Desk goes up to it by itself within 2 s, its card under Your calls' head. A scroll
+  // just made: the Desk stays where it is, "1 new above ↑" rides on that pinned head, and it goes up once he has been
+  // still 5 s. A box with the keyboard: nothing moves however long, and once the box lets go it goes up. A tap on the
+  // words still goes up at once. Put away (the app in the background) while a call came: the Desk shows its top when
+  // he is back. Last of this check: the calls stay open.
   {
     const { c: cn, p: pn } = await opened(412, 700);
-    const sec = await pn.evaluate(() => {
+    const readBelow = () => pn.evaluate(() => {
       const pin = document.querySelector('#dk [data-dk-col="rest"] .dk-pin');
       if (!pin) return null;
       pin.style.position = 'relative';
@@ -2316,19 +2320,110 @@ try {
       window.scrollTo(0, Math.round(top - (sum ? sum.getBoundingClientRect().height : 0) + 60));
       return pin.dataset.dkPin;
     });
+    const sec = await readBelow();
     await sleep(600);
     const garden = (((await board.hub.state()).projects || []).find((x) => x.id === 'garden-planner') || {}).folder;
-    const NQ = 'Water the seedlings at dawn or at dusk?';
-    execFileSync(DESK_BIN, ['ask', NQ, '--option', 'At dawn', '--option', 'At dusk', '--no-wait'], { env: board.env, cwd: garden || os.tmpdir(), stdio: 'ignore' });
-    const cp = await until(async () => ((await board.hub.state()).checkpoints || []).find((x) => x.title === NQ && x.state === 'open'), 15000);
-    const said = cp && await until(() => pn.evaluate(() => { const m = document.querySelector('#dk [data-dk-new]'); const pin = m && m.closest('.dk-pin'); return m && pin ? { pin: pin.dataset.dkPin, stuck: pin.classList.contains('stuck'), text: m.innerText.replace(/\s+/g, ' ').trim() } : null; }), 10000);
-    check('new_above_rides_on_the_section_head_read', !!sec && !!said && said.pin === sec && said.stuck && said.text === T('desk.newAboveOne'), JSON.stringify({ sec, said }));
-    await shot(pn, 'new-above-412-below');
-    if (said) await pn.tap('#dk [data-dk-new]');
+    const ask = async (q, a, b) => {
+      execFileSync(DESK_BIN, ['ask', q, '--option', a, '--option', b, '--no-wait'], { env: board.env, cwd: garden || os.tmpdir(), stdio: 'ignore' });
+      return until(async () => ((await board.hub.state()).checkpoints || []).find((x) => x.title === q && x.state === 'open'), 15000);
+    };
+    // Where the call's card is: its top against the line under Your calls' head, the page's scroll, the words on the head pinned.
+    // The card read now (the first whose top is in sight under the pinned head): it is what holds still while the Desk waits.
+    let readSel = null;
+    const readCard = async () => { readSel = await pn.evaluate(() => { const el = [...document.querySelectorAll('#dk article[data-dk-card], #dk article[data-dk-work]')].find((x) => { const r = x.getBoundingClientRect(); return r.height > 0 && r.top > 140 && r.top < window.innerHeight - 160; }); return el ? (el.dataset.dkCard ? `#dk article[data-dk-card="${el.dataset.dkCard}"]` : `#dk article[data-dk-work="${el.dataset.dkWork}"]`) : null; }); return readSel; };
+    const where = (k) => pn.evaluate(([key, rs]) => {
+      const el = document.querySelector(`#dk [data-dk-card="${key}"]`);
+      const rd = rs && document.querySelector(rs);
+      const pin = document.querySelector('#dk [data-dk-pin="calls"]');
+      const m = document.querySelector('#dk [data-dk-new]');
+      const mp = m && m.closest('.dk-pin');
+      return { top: el ? Math.round(el.getBoundingClientRect().top) : null, line: pin ? Math.round(pin.getBoundingClientRect().bottom) : null, y: Math.round(window.scrollY),
+        read: rd ? Math.round(rd.getBoundingClientRect().top) : null, mark: m ? m.innerText.replace(/\s+/g, ' ').trim() : null, markPin: mp ? mp.dataset.dkPin : null, stuck: !!(mp && mp.classList.contains('stuck')) };
+    }, [k, readSel]);
+    const inSight = (w) => !!w && w.top != null && w.top >= w.line - 1 && w.top <= w.line + 40;
+    // Read every 100 ms until `done` holds (or `ms` passed): each read with its time from `t0`.
+    const watchUp = async (k, t0, ms, done = inSight) => { const reads = []; while (Date.now() - t0 < ms) { const w = await where(k); reads.push({ ...w, at: Date.now() - t0 }); if (done(w)) break; await sleep(100); } return reads; };
+    // Still (nothing touched since the page opened): up by itself, the call in sight within 2 s of its card drawn.
+    const cp1 = await ask('Water the seedlings at dawn or at dusk?', 'At dawn', 'At dusk');
+    const k1 = cp1 && `cp:${cp1.id}`;
+    const drawn1 = k1 && await until(() => pn.evaluate((key) => !!document.querySelector(`#dk [data-dk-card="${key}"]`), k1), 10000, 50);
+    const t1 = Date.now();
+    const r1 = drawn1 ? await watchUp(k1, t1, 4000) : [];
+    const last1 = r1[r1.length - 1];
+    check('new_above_goes_up_by_itself_when_still', !!sec && inSight(last1) && last1.at <= 2000 && !last1.mark && r1[0].y > last1.y, JSON.stringify({ sec, first: r1[0], last: last1 }));
+    await shot(pn, 'new-above-412-up-by-itself');
+    // A scroll just made (the wheel): it stays, the words on the pinned head, then up once he has been still 5 s.
+    await readBelow();
     await sleep(400);
-    const up = cp && await pn.evaluate((k) => { const el = document.querySelector(`#dk [data-dk-card="${k}"]`); const pin = document.querySelector('#dk [data-dk-pin="calls"]'); return el ? { top: Math.round(el.getBoundingClientRect().top), line: Math.round(pin.getBoundingClientRect().bottom), mark: !!document.querySelector('#dk [data-dk-new]') } : null; }, `cp:${cp.id}`);
-    check('new_above_tap_goes_up_from_below', !!up && up.top >= up.line - 1 && up.top <= up.line + 40 && !up.mark, JSON.stringify(up));
+    await pn.mouse.move(200, 400);
+    await pn.mouse.wheel(0, 2);
+    const tw = Date.now();
+    await sleep(200);
+    await readCard();
+    const y2 = (await where('')).read;
+    const cp2 = await ask('Thin the carrots this week or next?', 'This week', 'Next week');
+    const k2 = cp2 && `cp:${cp2.id}`;
+    const said = k2 && await until(async () => { const w = await where(k2); return w.mark ? { ...w, at: Date.now() - tw } : null; }, 4500, 50);
+    check('new_above_rides_on_the_section_head_read', !!said && said.markPin === sec && said.stuck && said.mark === T('desk.newAboveOne') && y2 != null && Math.abs(said.read - y2) <= 2 && said.at < 4500, JSON.stringify({ sec, readSel, said, y2 }));
+    await shot(pn, 'new-above-412-below');
+    const r2 = said ? await watchUp(k2, tw, 9000) : [];
+    const moved2 = r2.find((w) => w.read == null || Math.abs(w.read - y2) > 2);
+    const last2 = r2[r2.length - 1];
+    check('new_above_waits_5s_after_a_scroll_then_goes_up', !!said && !!moved2 && moved2.at >= 4800 && inSight(last2) && last2.at <= 7500 && !last2.mark, JSON.stringify({ y2, moved: moved2, last: last2 }));
+    await shot(pn, 'new-above-412-up-after-the-quiet');
+    // A box with the keyboard (the last call's box in Your calls, in the middle of the screen, tapped): nothing moves past
+    // the quiet; the box let go, up it goes.
+    const boxSel = await pn.evaluate(() => {
+      const fs = [...document.querySelectorAll('#dk [data-dk-col="calls"] article[data-dk-card] .dk-say textarea')];
+      const f = fs[fs.length - 1];
+      if (!f) return null;
+      f.closest('article').scrollIntoView({ block: 'center' });
+      return `#dk article[data-dk-card="${f.closest('article').dataset.dkCard}"] .dk-say textarea`;
+    });
+    await sleep(400);
+    if (boxSel) await pn.tap(boxSel);
+    await sleep(300);
+    const tb = Date.now();
+    const y3 = Math.round(await pn.evaluate(() => window.scrollY));
+    const cp3 = await ask('Stake the tomatoes now or after the rain?', 'Now', 'After the rain');
+    const k3 = cp3 && `cp:${cp3.id}`;
+    const r3 = k3 ? await watchUp(k3, tb, 7500, () => false) : [];
+    const kb = await pn.evaluate(() => !!document.activeElement && document.activeElement.tagName === 'TEXTAREA');
+    check('new_above_never_moves_while_a_box_has_the_keyboard', !!boxSel && r3.length > 20 && r3.every((w) => w.y === y3 && !inSight(w)) && kb, JSON.stringify({ boxSel, y3, reads: r3.length, moved: r3.find((w) => w.y !== y3) || null, kb }));
+    await pn.evaluate(() => document.activeElement && document.activeElement.blur());
+    const tl = Date.now();
+    const r3b = await watchUp(k3, tl, 4000);
+    const last3 = r3b[r3b.length - 1];
+    check('new_above_goes_up_once_the_box_lets_go', inSight(last3) && last3.at <= 2500, JSON.stringify(last3));
+    // A tap on the words still goes up at once (a scroll just made, so it would wait).
+    await readBelow();
+    await sleep(300);
+    await pn.mouse.wheel(0, 2);
+    const cp4 = await ask('Net the berries today?', 'Yes', 'Not yet');
+    const k4 = cp4 && `cp:${cp4.id}`;
+    const said4 = k4 && await until(async () => { const w = await where(k4); return w.mark ? w : null; }, 4000, 50);
+    if (said4) await pn.tap('#dk [data-dk-new]');
+    await sleep(400);
+    const up = k4 && await where(k4);
+    check('new_above_tap_goes_up_from_below', !!said4 && inSight(up) && !up.mark, JSON.stringify({ said4, up }));
     await shot(pn, 'new-above-412-gone-up');
+    // Put away while a call came (the app in the background: hidden, as Android and iOS tell the page): the top when back.
+    await readBelow();
+    await sleep(300);
+    const away = (h) => pn.evaluate((hide) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => hide }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hide ? 'hidden' : 'visible') }); document.dispatchEvent(new Event('visibilitychange')); }, h);
+    await away(true);
+    const yAway = Math.round(await pn.evaluate(() => window.scrollY));
+    readSel = null;
+    const cp5 = await ask('Mulch the beds before the frost?', 'Yes', 'No');
+    const k5 = cp5 && `cp:${cp5.id}`;
+    await (k5 && until(() => pn.evaluate((key) => !!document.querySelector(`#dk [data-dk-card="${key}"]`), k5), 10000, 50));
+    await sleep(600);
+    const hidden = k5 && await where(k5);
+    await away(false);
+    await sleep(300);
+    const back = k5 && await where(k5);
+    check('back_from_the_background_shows_the_top', !!k5 && yAway > 0 && !!hidden && hidden.y > 0 && hidden.top < 0 && !!back && back.y === 0 && back.top != null && back.top > 0 && back.top < 700, JSON.stringify({ yAway, hidden, back }));
+    await shot(pn, 'new-above-412-back-from-background');
     await cn.close();
   }
   // ---------------------------------------------------------------- a done piece of work's session at work again

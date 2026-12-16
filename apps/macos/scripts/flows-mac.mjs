@@ -2806,7 +2806,7 @@ flow('gate-confirm-in-place', '2026-12-09 ("Is the plan expecting me to do somet
   }, { limit: 120000 });
 
 flow('desk-holds-its-place', '2026-12-08 (found fixing a flaky check, 3139ec81: a Back to you arriving at the top of Your calls pushed the pick being read 265 points down, under the Trace bar); DESK-036, docs/NAVIGATION.md "The Desk\'s column holds its place"',
-  'a call read in the middle of the column (scrolled there with the wheel, its question 250 to 600 points down the window): a new call asked, then a session handing back (its card leaving Your calls while it works, then back at the top as Back to you), each above it, never move its question more than 4 points, read every 300 ms through each arrival',
+  'a call read in the middle of the column (scrolled there with the wheel, its question 250 to 600 points down the window, its box given the keyboard as he answers it, so the column never goes up by itself): a new call asked, then a session handing back (its card leaving Your calls while it works, then back at the top as Back to you), each above it, never move its question more than 4 points, read every 300 ms through each arrival',
   async (c) => {
     const q = 'Flow: hold this card where it is?';
     await arrive(c, 'rain-gauge', q, ['Hold it', 'Let it move']);
@@ -2815,7 +2815,11 @@ flow('desk-holds-its-place', '2026-12-08 (found fixing a flaky check, 3139ec81: 
     for (const [p, x] of [['quiz-night', 'Flow: a quiz call above it?'], ['star-chart', 'Flow: a star call above it?'], ['quiz-night', 'Flow: one more call above it?']]) await arrive(c, p, x, ['Yes', 'No']);
     await c.home();
     await callDrawn(c, q);
-    need(await reveal(c, (tt) => qIn(tt, q), { top: 330, bottom: 530, ok: (n) => n.s && n.vy >= 250 && n.vy <= 600 }), `the call "${q}" never came to the middle of the column`);
+    const tr = need(await reveal(c, (tt) => qIn(tt, q), { top: 330, bottom: 530, ok: (n) => n.s && n.vy >= 250 && n.vy <= 600 }), `the call "${q}" never came to the middle of the column`);
+    // Its box given the keyboard, as he answers it: the column never goes up by itself to a call above while a box has
+    // it (desk-new-above-marker: still, it does).
+    const qr = qIn(tr, q);
+    await c.press(need(inCard(tr, cardOf(tr, qr)).find((n) => n.s && n.c === 'DeskSayField' && n.vy > qr.vy), 'the call read has no box in sight'));
     // Where it settles (two reads 300 ms apart at the same place), then every read until `done` holds and 1.5 s after.
     const settled = async () => { let last = null; for (let i = 0; i < 14; i++) { const n = qIn(await c.tree(true), q); if (n && last && Math.abs(n.y - last.y) < 0.5) return n; last = n; await c.pump(300); } return last; };
     const y0 = need(await settled(), 'its question is not drawn').y;
@@ -2848,15 +2852,16 @@ flow('desk-holds-its-place', '2026-12-08 (found fixing a flaky check, 3139ec81: 
     await c.shot('desk-holds-its-place');
   }, { limit: 150000 });
 
-flow('desk-new-above-marker', 'the new-above picture B (picked 2026-12-08: "the Your calls head stays at the top while you are in your calls; its count goes to 6 and says 1 new above; a click goes up"); docs/NAVIGATION.md "The Desk\'s column holds its place"',
-  'a call read in the middle of a full column: Your calls\' head pinned at the column\'s top ("Your calls · N", Updates at its right); a new call arriving above, out of sight, adds "1 new above ↑" to that head ("· notes-app" after it for a call of a project), its count one more; a press on it brings that call into sight under the head, the words gone; read below Your calls, the pinned head is that section\'s and a call arriving above is said on it',
+flow('desk-new-above-marker', 'the new-above picture B (picked 2026-12-08: "the Your calls head stays at the top while you are in your calls; its count goes to 6 and says 1 new above; a click goes up"); up by itself (2026-12-16: "when a new card appears the desk doesnt scroll back up, so I miss most cards because I don\'t see them"); docs/NAVIGATION.md "The Desk\'s column holds its place"',
+  'a call read in the middle of a full column: Your calls\' head pinned at the column\'s top ("Your calls · N", Updates at its right); still for 5 s, a new call arriving above, out of sight, comes into sight by itself within 2 s (the column scrolls up to it), the panel beside keeping its own scroll; a key just pressed on the Desk, the column stays, "1 new above ↑" on that head ("· notes-app" after it for a call of a project), its count one more, and it goes up once he has been still 5 s; a box with the keyboard, nothing moves however long, and a press on the words brings that call into sight under the head at once, the words gone; read below Your calls, the pinned head is that section\'s and a call arriving above is said on it',
   async (c) => {
     const q = 'Flow: read this one while a call comes above?';
     await arrive(c, 'rain-gauge', q, ['Read on', 'Go up']);
     for (const [p, x] of [['star-chart', 'Flow: a star call over it?'], ['reel-maker', 'Flow: a reel call over it?'], ['star-chart', 'Flow: one more over it?']]) await arrive(c, p, x, ['Yes', 'No']);
     await c.home();
     await callDrawn(c, q);
-    need(await reveal(c, (tt) => qIn(tt, q), { top: 330, bottom: 530, ok: (n) => n.s && n.vy >= 250 && n.vy <= 600 }), `the call "${q}" never came to the middle of the column`);
+    const toMiddle = async () => need(await reveal(c, (tt) => qIn(tt, q), { top: 330, bottom: 530, ok: (n) => n.s && n.vy >= 250 && n.vy <= 600 }), `the call "${q}" never came to the middle of the column`);
+    await toMiddle();
     await c.pump(600);
     // The head pinned at the column's top: its words on one row, under the top bar, the column under it.
     const COL_X = 270, TOP = 64;
@@ -2871,28 +2876,74 @@ flow('desk-new-above-marker', 'the new-above picture B (picked 2026-12-08: "the 
     const p0 = pinned(await c.tree(true));
     c.ok('your_calls_head_pinned_at_the_top', !!p0 && p0.head === 'Your calls' && /^· \d+$/.test(p0.words[1] || '') && p0.words.some((w) => /Updates/.test(w)) && !p0.mark, p0);
     const n0 = p0 ? num(p0.words[1]) : null;
+    // A call's question where it is drawn now (null: not drawn), and in sight in the column under the head.
+    const at = (t, x) => { const n = qIn(t, x); return n ? { s: !!n.s, vy: Math.round(n.vy) } : null; };
+    const inSight = (n) => !!n && n.s && n.vy >= 100 && n.vy <= 600;
+    // Reads every 150 ms from `t0` until `done(read)` or `ms`: each with the read card's and the new call's place.
+    const watch = async (x, t0, ms, done) => {
+      const reads = [];
+      while (Date.now() - t0 < ms) {
+        const t = await c.tree(true);
+        const p = pinned(t);
+        const r = { at: Date.now() - t0, q: at(t, q), x: at(t, x), mark: !!(p && p.mark) };
+        reads.push(r);
+        if (done(r)) break;
+        await c.pump(150);
+      }
+      return reads;
+    };
+    // Still: the panel open beside (a press on the call read), then 5.5 s with nothing touched; a call arrives above.
+    const tq = await c.tree(true);
+    await c.press(need(qIn(tq, q), 'the call read is not drawn'));
+    await c.pump(800);
+    const tp = await c.tree(true);
+    const panel = need(panelOf(tp), 'no panel beside the column after a press on the call read');
+    const panelWords = (t) => inside(t, panel).filter((n) => n.t && n.vh > 4).sort((a, b) => a.vy - b.vy).slice(0, 8).map((n) => `${n.t}@${Math.round(n.vy)}`);
+    const pw0 = panelWords(tp);
+    const touchedAt = Date.now();
+    await c.pump(5500);
     const q2 = 'Flow: a call above, out of sight?';
     await arrive(c, 'notes-app', q2, ['Yes', 'No']);
-    const w1 = await c.wait({ text: '1 new above' }, 10000);
-    const t1 = await c.tree(true);
-    const p1 = pinned(t1);
-    const n2 = qIn(t1, q2);
+    // From the hub having it: drawn above, out of sight (the read card held), then in sight by itself.
+    const t2 = Date.now();
+    const r2 = await watch(q2, t2, 6000, (r) => inSight(r.x) && !r.mark);
+    const last2 = r2[r2.length - 1];
+    const tp2 = await c.tree(true);
+    c.ok('still_new_call_comes_into_sight_by_itself', inSight(last2.x) && last2.at <= 2000 && !last2.mark, { still: Math.round((t2 - touchedAt) / 100) / 10, first: r2[0], last: last2 });
+    c.ok('panel_keeps_its_own_scroll', pw0.length > 2 && JSON.stringify(panelWords(tp2)) === JSON.stringify(pw0), { before: pw0, after: panelWords(tp2) });
+    await c.shot('desk-new-above-up-by-itself');
+    await c.key('Escape');
+    await c.pump(500);
+    // A key just pressed on the Desk (Esc, nothing open to close; the check's wheel goes to the window itself, past the
+    // app's ears, where his goes through the app as a key does): the column stays, the words on the pinned head, then
+    // up once he has been still 5 s.
+    await toMiddle();
+    await c.pump(300);
+    await c.key('Escape');
+    const tw = Date.now();
+    await c.pump(300);
+    const qy = at(await c.tree(true), q);
+    const q3 = 'Flow: a call above while you are at it?';
+    await arrive(c, 'notes-app', q3, ['Yes', 'No']);
+    const w3 = await c.wait({ text: '1 new above' }, 4500);
+    const tw3 = await c.tree(true);
+    const p3 = pinned(tw3);
+    const n3 = qIn(tw3, q3);
     // The name after the words is the call's project as its card says it (this board's asks from a folder it does not
     // know: "no project", which is said by no name at all).
     const named = (p) => p.words.filter((w) => /^· [a-z]/.test(w));
-    const cardProject = t1.nodes.find((n) => n.t === 'notes-app' && n.x > 270 && n.y > (n2 ? n2.y - 120 : 0) && n.y < (n2 ? n2.y : 0)) ? 'notes-app' : null;
-    c.ok('new_above_said_on_the_pinned_head', w1.ok && !!p1 && p1.head === 'Your calls' && num(p1.words[1]) === n0 + 1 && !!p1.mark && JSON.stringify(named(p1)) === JSON.stringify(cardProject ? [`· ${cardProject}`] : []) && p1.words.includes('↑') && p1.words.some((w) => /Updates/.test(w)) && (!n2 || !n2.s),
-      { waited: ms(w1), p1, q2: n2 && { s: n2.s, vy: n2.vy } });
+    const cardProject = tw3.nodes.find((n) => n.t === 'notes-app' && n.x > 270 && n.y > (n3 ? n3.y - 120 : 0) && n.y < (n3 ? n3.y : 0)) ? 'notes-app' : null;
+    const q3y = at(tw3, q);
+    c.ok('new_above_said_on_the_pinned_head', w3.ok && Date.now() - tw < 5000 && !!p3 && p3.head === 'Your calls' && num(p3.words[1]) === n0 + 2 && !!p3.mark && JSON.stringify(named(p3)) === JSON.stringify(cardProject ? [`· ${cardProject}`] : []) && p3.words.includes('↑') && p3.words.some((w) => /Updates/.test(w)) && (!n3 || !n3.s) && !!qy && !!q3y && Math.abs(q3y.vy - qy.vy) <= 4,
+      { waited: ms(w3), p3, q3: n3 && { s: n3.s, vy: n3.vy }, read: [qy, q3y] });
     await c.shot('desk-new-above-marker');
-    // The press: up to the call, in sight under the head; the words gone.
-    const r = await c.press(need(p1 && p1.mark, 'no "1 new above" drawn'), { text: '1 new above', gone: true }, { timeout: 3000 });
-    await c.pump(300);
-    const t2 = await c.tree(true);
-    const q2n = qIn(t2, q2);
-    const p2 = pinned(t2);
-    c.ok('press_goes_up_to_the_call_words_gone', r.ok && !!q2n && q2n.s && q2n.vy >= 100 && q2n.vy <= 600 && !(p2 && p2.mark), { ms: ms(r), q2: q2n && { s: q2n.s, vy: Math.round(q2n.vy) }, p2 });
-    await c.shot('desk-new-above-gone-up');
-    // Read below Your calls: the column wheeled down until the head pinned is another section's.
+    const r3 = await watch(q3, tw, 9000, (r) => inSight(r.x) && !r.mark);
+    const moved3 = r3.find((r) => !r.q || Math.abs(r.q.vy - qy.vy) > 4);
+    const last3 = r3[r3.length - 1];
+    c.ok('after_a_key_waits_5s_then_goes_up', !!moved3 && moved3.at >= 4700 && inSight(last3.x) && last3.at <= 7500 && !last3.mark, { moved: moved3, last: last3 });
+    await c.shot('desk-new-above-up-after-the-quiet');
+    // Read below Your calls (a key just pressed, so it waits): the column wheeled down until the head pinned is another
+    // section's.
     let pb = null;
     for (let i = 0; i < 80; i++) {
       pb = pinned(await c.tree(true));
@@ -2902,17 +2953,53 @@ flow('desk-new-above-marker', 'the new-above picture B (picked 2026-12-08: "the 
     }
     need(pb && pb.head !== 'Your calls', 'the column never came below Your calls');
     await c.pump(600);
-    const q3 = 'Flow: and a call while you read below?';
-    await arrive(c, 'notes-app', q3, ['Yes', 'No']);
-    const w3 = await c.wait({ text: '1 new above' }, 10000);
-    const p3 = pinned(await c.tree(true));
-    c.ok('below_your_calls_said_on_that_sections_head', w3.ok && !!p3 && p3.head === pb.head && !!p3.mark && p3.words.includes('↑'), { section: pb.head, p3 });
+    await c.key('Escape');
+    const q6 = 'Flow: and a call while you read below?';
+    await arrive(c, 'notes-app', q6, ['Yes', 'No']);
+    const w6 = await c.wait({ text: '1 new above' }, 4500);
+    const p6 = pinned(await c.tree(true));
+    c.ok('below_your_calls_said_on_that_sections_head', w6.ok && !!p6 && p6.head === pb.head && !!p6.mark && p6.words.includes('↑'), { section: pb.head, p6 });
     await c.shot('desk-new-above-below');
-    const r3 = await c.press(need(p3 && p3.mark, 'no "1 new above" on the section\'s head'), { text: '1 new above', gone: true }, { timeout: 3000 });
+    const r6 = await c.press(need(p6 && p6.mark, 'no "1 new above" on the section\'s head'), { text: '1 new above', gone: true }, { timeout: 3000 });
     await c.pump(300);
-    const q3n = qIn(await c.tree(true), q3);
-    c.ok('below_press_goes_up_to_the_call', r3.ok && !!q3n && q3n.s && q3n.vy >= 100 && q3n.vy <= 600, { ms: ms(r3), q3: q3n && { s: q3n.s, vy: Math.round(q3n.vy) } });
-  }, { limit: 150000 });
+    const q6n = qIn(await c.tree(true), q6);
+    c.ok('below_press_goes_up_to_the_call', r6.ok && !!q6n && q6n.s && q6n.vy >= 100 && q6n.vy <= 600, { ms: ms(r6), q6: q6n && { s: q6n.s, vy: Math.round(q6n.vy) } });
+    // A box with the keyboard (the call read's own, pressed): nothing moves past the quiet; the words still go up at once.
+    let tb = await toMiddle();
+    let qb = qIn(tb, q);
+    if (!inCard(tb, cardOf(tb, qb)).some((n) => n.s && n.c === 'DeskSayField')) {
+      // Folded under "Seen, still waiting" once it went out of sight: opened again in place, as he opens it (its chat
+      // beside it closed again).
+      await c.press(qb);
+      await c.pump(700);
+      await c.key('Escape');
+      await c.pump(400);
+      tb = await toMiddle();
+      qb = qIn(tb, q);
+    }
+    const box = need(inCard(tb, cardOf(tb, qb)).find((n) => n.s && n.c === 'DeskSayField' && n.vy > qb.vy), 'the call read has no box in sight');
+    await c.press(box);
+    await c.pump(300);
+    const kb = await c.focus();
+    const tk = Date.now();
+    const qky = at(await c.tree(true), q);
+    const q4 = 'Flow: a call above while you type?';
+    await arrive(c, 'notes-app', q4, ['Yes', 'No']);
+    const w4 = await c.wait({ text: '1 new above' }, 10000);
+    const r4 = await watch(q4, tk, 7500, () => false);
+    const kb4 = await c.focus();
+    c.ok('a_box_with_the_keyboard_never_moves_it', w4.ok && !!qky && r4.length > 15 && r4.every((r) => !!r.q && Math.abs(r.q.vy - qky.vy) <= 4 && !inSight(r.x)) && r4[r4.length - 1].mark && !!kb && kb.field === 'DeskSayField' && !!kb4 && kb4.field === kb.field && Math.abs(kb4.y - kb.y) <= 4,
+      { kb, kb4, read: qky, reads: r4.length, moved: r4.find((r) => !r.q || Math.abs(r.q.vy - qky.vy) > 4) || null, last: r4[r4.length - 1] });
+    // The press: up to the call, in sight under the head; the words gone (the box keeps the keyboard).
+    const p4 = pinned(await c.tree(true));
+    const r = await c.press(need(p4 && p4.mark, 'no "1 new above" drawn'), { text: '1 new above', gone: true }, { timeout: 3000 });
+    await c.pump(300);
+    const t5 = await c.tree(true);
+    const q4n = qIn(t5, q4);
+    const p5 = pinned(t5);
+    c.ok('press_goes_up_to_the_call_words_gone', r.ok && !!q4n && q4n.s && q4n.vy >= 100 && q4n.vy <= 600 && !(p5 && p5.mark), { ms: ms(r), q4: q4n && { s: q4n.s, vy: Math.round(q4n.vy) }, p5 });
+    await c.shot('desk-new-above-gone-up');
+  }, { limit: 180000 });
 
 // ============ after a restart (the restart picture C)
 /**
