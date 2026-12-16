@@ -310,6 +310,9 @@ extension SelfTestBoard {
         settle(0.3)
         // The tab's terminal under the Desk never gets what he types here (SelfTestCoveredKeys.swift, 2026-12-04).
         coveredTerminalKeys("chatfast")
+        // A chat open when its session hands off goes to its fresh session (SelfTestDeskHandOff.swift).
+        board.showDesk(why: "test chatfast handoff")
+        deskChatHandOff(d, hub, reel: reel, chord: chord)
     }
 }
 

@@ -811,6 +811,11 @@ async function doRequests() {
     f.workspaces = f.workspaces.filter((w) => w.id !== UW);
     fs.writeFileSync(hub.fake, JSON.stringify(f));
   }
+  // --screen chatfast, a hand-off (SelfTestDeskHandOff.swift): a session hands off (its fresh session started at once, or
+  // its tab waiting until "fresh-starts"), and a session ends, its tab closed (demo-hub.mjs handoff, freshStarts, end).
+  if (req.do === 'handoff') Object.assign(ans, await hub.handoff(req.project, { start: req.start !== false, topic: req.topic || null }));
+  if (req.do === 'fresh-starts') await hub.freshStarts(req.project);
+  if (req.do === 'session-end') await hub.end(req.project);
   if (req.do === 'read') ans.text = (() => { try { return fs.readFileSync(hub.fake + '.focus.log', 'utf8'); } catch { return ''; } })();
   // --screen desk, back to the worker (SelfTestDeskSendBack.swift, docs/CHECKER.md step 5): paper-boat's session plays
   // Claude Code's prompt box (what the board types into it kept in its "sent"); its checker pane fails its test check

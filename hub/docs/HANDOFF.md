@@ -176,6 +176,17 @@ phone, the command line):
   home): the sheet that showed the old session, chosen or as the
   project's primary, moves to the fresh one; while the fresh one starts
   (named, not failed, up to 30 s) it shows the project's primary.
+- **A chat open on the Desk** (the Mac's panel, `DeskView.followHandOff`,
+  from the Desk or a project's page; the phone and web Desk's chat,
+  `hub/public/app.js deskChatFollow`): the old session's chat becomes
+  its fresh session's as soon as the Desk lists the fresh one, on the
+  same tab, with the words typed and not sent and the files added. The
+  fresh session's id and tab are kept from when the board listed the old
+  one, so a fresh session that shows only after the old one left the
+  board is still followed; meanwhile the Mac's panel never says the old
+  one has ended (up to 2 minutes). "This session has ended" is only for
+  a session that ended with no fresh session. Once per hand-off: the old
+  chat opened again stays.
 
 The Electron app (`apps/desktop`, frozen) has its own renderer and does not
 follow a hand-off.

@@ -4591,6 +4591,32 @@ function openDeskChat(key, { last = false, after = null } = {}) {
   if (kept && !last && !after) { dk.chat.fresh = false; pane.foot(); }
   loadDeskChat();
 }
+// The chat open here whose session hands off goes to its fresh session (2026-12-16: "After a hand off the old chat
+// stays focused"; hub/docs/HANDOFF.md, Where the hand-off lands): as soon as the Desk lists the fresh one, its chat in
+// the old one's place, the words typed and not sent still in the box (dk.drafts.chat) and the files added with them.
+// The old session's link (its fresh session's id and tab) is kept from when the board listed it: the old one can leave
+// the board before the fresh one is on it. Once a hand-off: the old chat opened again stays.
+const chatHandOffs = new Map(); // old chat key -> { sid, surface }
+const chatFollowed = new Set(); // old chat keys whose hand-off moved the chat
+function deskChatFollow(snap) {
+  const c = dk.chat;
+  if (!c || chatFollowed.has(c.key)) return;
+  const p = (snap.projects || []).find((x) => x.id === c.pid);
+  const old = p && p.sessions.find((x) => x.surfaceId === c.sf);
+  const was = chatHandOffs.get(c.key) || {};
+  if (old && handedOff(old) && !(old.handoff && old.handoff.resumeError) && (old.freshSession || old.freshSurface)) chatHandOffs.set(c.key, { sid: old.freshSession || was.sid || null, surface: old.freshSurface || was.surface || null });
+  const h = chatHandOffs.get(c.key);
+  if (!h) return;
+  const keys = (pick) => (snap.projects || []).flatMap((q) => (q.sessions || []).filter((x) => `${q.id}/${x.surfaceId}` !== c.key && pick(x)).map((x) => `${q.id}/${x.surfaceId}`));
+  const to = (h.sid && keys((x) => x.sessionId === h.sid)[0]) || (h.surface && keys((x) => sameTab(x.surfaceId, h.surface))[0]) || null;
+  if (!to || !(((snap.desk || {}).sessions || []).some((r) => r.key === to))) return;
+  chatFollowed.add(c.key);
+  chatHandOffs.delete(c.key);
+  const picks = c.picks || [], back = dk.scrollY;
+  openDeskChat(`s:${to}`);
+  dk.scrollY = back;
+  if (dk.chat && picks.length) { dk.chat.picks = picks; renderDeskChat(); }
+}
 function closeDeskChat() {
   dk.sheet = null;
   dk.chat = null;
@@ -10025,6 +10051,7 @@ function connect() {
     ui.lastStates = Object.fromEntries(snap.projects.map((p) => [p.id, p.state]));
     if (Object.keys(prev).length) announce(prev, snap);
     if (ui.openAgainAt && Date.now() - ui.openAgainAt < 15000) openAgain(); else ui.openAgainAt = 0;
+    deskChatFollow(snap);
     render();
     if (hs.open && snap.alerts) { pa.status = snap.alerts; paPaintCard(); }
     if (snap.projectsRoot) { pr.view = snap.projectsRoot; if (hs.open && !pr.waiting) prPaint(); prFirstRun(); }

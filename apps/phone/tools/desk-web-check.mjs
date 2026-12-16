@@ -105,6 +105,11 @@
 //   piece of work and its Waiting line open their session's Live screen,
 //   Back the Desk where it was, and that Moving line's Open its chat its
 //   worker's chat; a phone not signed in gets 401.
+// - a chat open when its session hands off (demo-hub.mjs handoff): it
+//   stays on the old session while the fresh one starts, even once the
+//   old one left the board, then is the fresh session's (its key read, its
+//   title on top), the words typed and not sent still in its box; a chat
+//   whose session ends with no hand-off stays on it;
 // - every page ending in a foot (a chat, a Trace, a Live screen, short or
 //   long) leaves the same room under its last words as the eye sees it
 //   (app.css --dk-end, 32 px, give or take 6) to its box, its foot or the
@@ -2355,6 +2360,52 @@ try {
     await sleep(300);
     await shot(pw, 'desk-412-done-work-session-working');
     await cw.close();
+  }
+  // ---------------------------------------------------------------- a hand-off moves the open chat to its fresh session
+  // 2026-12-16 ("After a hand off the old chat stays focused"; hub/docs/HANDOFF.md, Where the hand-off lands):
+  // chord-lab's chat open, words typed in its box and not sent; it hands off, its fresh session's tab opened and still
+  // starting when the old session ends and leaves the board (demo-hub.mjs handoff, end, freshStarts): the chat stays
+  // on the old session meanwhile, then is the fresh session's (its key read, its title on top), the words still in
+  // the box. jump-game's chat open, it ends with no hand-off: its chat stays on it. Last: both sessions gone.
+  {
+    const { c: ch, p: ph } = await opened(412, 915);
+    const gets = [];
+    ph.on('request', (r) => { if (r.method() === 'GET' && /\/api\/desk\/chat\?/.test(r.url())) gets.push(new URL(r.url()).searchParams.get('key')); });
+    const openChatOf = (k) => ph.evaluate((k) => { const b = document.createElement('button'); b.dataset.dk = 'chat'; b.dataset.dkKey = `s:${k}`; document.getElementById('dk').appendChild(b); b.click(); b.remove(); }, k);
+    const head = () => ph.evaluate(() => ((document.querySelector('#pbar .dk-cht') || document.getElementById('dk-ch-head') || {}).innerText || '').replace(/\s+/g, ' ').trim());
+    const chatOn = () => ph.evaluate(() => !document.getElementById('dk-chat').hidden && document.querySelectorAll('#dk-ch .ch-it, #dk-ch .ch-me').length > 0);
+    const sessionsOf = async (pid) => ((await hub.state()).projects.find((x) => x.id === pid) || {}).sessions || [];
+    const oldRow = (await hub.state()).desk.sessions.find((x) => x.project === 'chord-lab');
+    await openChatOf(oldRow.key);
+    const up = await until(chatOn, 10000);
+    const WORDS = 'Keep the minor chords for the next pass';
+    await ph.fill('#dk-ch-foot textarea', WORDS);
+    const fresh = await hub.handoff('chord-lab', { start: false, topic: 'Chord names' });
+    const linked = await until(async () => (await sessionsOf('chord-lab')).some((s) => s.freshSurface === fresh.surfaceId), 15000);
+    await sleep(3000);
+    await hub.end('chord-lab');
+    const left = await until(async () => !(await sessionsOf('chord-lab')).some((s) => s.surfaceId === oldRow.surfaceId), 15000);
+    await sleep(3000);
+    const meanwhile = { head: await head(), last: gets[gets.length - 1] || null, open: await chatOn() };
+    check('handoff_chat_waits_while_fresh_starts', !!up && !!linked && !!left && meanwhile.open && meanwhile.last === oldRow.key && meanwhile.head.includes(oldRow.title),
+      JSON.stringify({ up, linked: !!linked, left: !!left, meanwhile, old: oldRow.key, title: oldRow.title }));
+    await hub.freshStarts('chord-lab');
+    const freshRow = await until(async () => ((await hub.state()).desk.sessions || []).find((x) => x.key === fresh.key), 15000);
+    const moved = !!freshRow && await until(async () => gets.includes(fresh.key) && (await head()).includes(freshRow.title) && (await chatOn()), 15000);
+    const box = await ph.evaluate(() => (document.querySelector('#dk-ch-foot textarea') || {}).value || '');
+    check('handoff_chat_follows_fresh', !!moved && box === WORDS, JSON.stringify({ fresh: fresh.key, title: freshRow && freshRow.title, head: await head(), gets: gets.slice(-3), box }));
+    await shot(ph, 'chat-412-handoff-follows');
+    // A session that ends with no hand-off: its chat stays on it.
+    const jump = (await hub.state()).desk.sessions.find((x) => x.project === 'jump-game');
+    await openChatOf(jump.key);
+    await until(async () => gets[gets.length - 1] === jump.key && (await chatOn()), 10000);
+    await hub.end('jump-game');
+    const jumpGone = await until(async () => !(await sessionsOf('jump-game')).some((s) => s.surfaceId === jump.surfaceId), 15000);
+    await sleep(3000);
+    const stays = { head: await head(), last: gets[gets.length - 1] || null, open: await chatOn() };
+    check('handoff_ended_no_fresh_chat_stays', !!jumpGone && stays.open && stays.last === jump.key && stays.head.includes(jump.title), JSON.stringify({ jumpGone: !!jumpGone, stays, want: jump.key }));
+    await shot(ph, 'chat-412-ended-no-fresh');
+    await ch.close();
   }
   // Every view this run opened, as it was drawn: none said "[object Object]", nor passed a hub object where words go.
   await sleep(300);

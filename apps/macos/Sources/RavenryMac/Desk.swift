@@ -1032,7 +1032,51 @@ final class DeskView: Box {
     /// The selected session left the board for good: missing past the grace and no longer on the board at all.
     func sessionEnded(_ st: HubState, _ key: String) -> Bool {
         guard let g = heldGoneSince, heldSession?.key == key else { return false }
+        // A hand-off whose fresh session is still starting: the panel goes to it once it is listed, never "has ended".
+        if let h = handOff, h.from == key, Date().timeIntervalSince(h.at) < DeskView.handOffWait { return false }
         return Date().timeIntervalSince(g) >= DeskView.heldGrace && st.find(key) == nil
+    }
+
+    /// The open session's hand-off (hub/docs/HANDOFF.md, Where the hand-off lands): its key, its fresh session's id and
+    /// tab as the board said them (kept: the old one can leave the board before the fresh one is on it), and since when.
+    private var handOff: (from: String, sid: String?, surface: String?, at: Date)?
+    /// The hand-offs the panel followed, by the old session's key: that session picked again afterwards stays.
+    private var handOffsFollowed: Set<String> = []
+    /// How long a hand-off's fresh session is waited for before the old one's panel says it has ended.
+    static let handOffWait: TimeInterval = 120
+
+    /// The session whose panel is open handed off (2026-12-16: "After a hand off the old chat stays focused"): the panel
+    /// moves to its fresh session as soon as the Desk or the project's page lists it, on the tab it showed (its chat on
+    /// Chat), with the words typed and not sent in its box and the files added to it. Once a hand-off.
+    private func followHandOff(_ st: HubState) {
+        guard let k = selectedSession, !handOffsFollowed.contains(k) else { return }
+        if let old = st.find(k)?.session, ["written", "resumed"].contains(old.handoff?["state"] as? String ?? ""), (old.handoff?["resumeError"] as? String) == nil {
+            let sid = old.raw["freshSession"] as? String, sf = old.raw["freshSurface"] as? String
+            if sid != nil || sf != nil {
+                if handOff?.from != k { DispatchQueue.main.asyncAfter(deadline: .now() + DeskView.handOffWait + 0.5) { [weak self] in guard let self else { return }; self.signature = ""; self.update(self.current) } }
+                handOff = (k, sid ?? (handOff?.from == k ? handOff?.sid : nil), sf, handOff?.from == k ? handOff!.at : Date())
+            }
+        }
+        guard let h = handOff, h.from == k else { return }
+        var to: String?
+        for p in st.projects { for x in p.sessions where "\(p.id)/\(x.surfaceId)" != k {
+            if let sid = h.sid, x.sessionId == sid { to = "\(p.id)/\(x.surfaceId)" }
+            else if to == nil, let sf = h.surface, x.surfaceId.caseInsensitiveCompare(sf) == .orderedSame { to = "\(p.id)/\(x.surfaceId)" }
+        } }
+        guard let to, st.deskSession(to) ?? pageSession(to) != nil else { return }
+        handOffsFollowed.insert(k)
+        handOff = nil
+        let from = "say:\(k)", into = "say:\(to)"
+        let focused = fields[from].map { f in f.currentEditor() != nil && window?.firstResponder === f.currentEditor() } ?? false
+        if let w = drafts[from], !w.isEmpty, (drafts[into] ?? "").isEmpty { drafts[into] = w }
+        drafts[from] = nil
+        if let picks = DeskAttach.picks[k], !picks.isEmpty { DeskAttach.picks[to] = (DeskAttach.picks[to] ?? []) + picks; DeskAttach.picks[k] = nil }
+        if focused { wantFocus = into }
+        selectedSession = to
+        heldGoneSince = nil
+        if panelTab == .chat { attachChat(to, lastReply: false) }
+        signature = ""
+        log.append("hand-off \(k): its panel follows to \(to)")
     }
 
     /// How many tabs the window's terminal has (Trace holds them).
@@ -1749,7 +1793,8 @@ final class DeskView: Box {
         // A selected session's panel stays open across the hub's states (a session going from Back to you to working
         // can leave the Desk's list for a moment, 2026-12-02: the panel closed by itself after a send): drawn from what
         // it last was until it comes back. It closes only when the person closes it; a session gone from the board
-        // for good says so in its panel (sessionEnded).
+        // for good says so in its panel (sessionEnded); one that handed off moves to its fresh session (followHandOff).
+        followHandOff(st)
         if let k = selectedSession {
             if let x = st.deskSession(k) ?? pageSession(k) { heldSession = x; heldGoneSince = nil }
             else if heldSession?.key == k {
@@ -3824,7 +3869,7 @@ final class DeskView: Box {
         // What the panel draws, listed by the Desk or not: the work picked (one accepted on an earlier day, a worker's,
         // the Desk no longer lists it) and the work of the session shown (its tag, its Details side).
         let sigObj: [String: Any] = ["sel": selected ?? "", "pf": selectedProof ?? "", "call": selectedCall ?? "", "ss": selectedSession ?? "", "tab": panelTab == .chat,
-                                     "x": x?.raw ?? NSNull(), "gone": heldGoneSince != nil, "c": allCalls, "w": allWs.map(\.raw), "ctx": partCtx(ids, skip: DeskView.panelSkips), "chat": chat?.key ?? "",
+                                     "x": x?.raw ?? NSNull(), "gone": heldGoneSince != nil, "ended": selectedSession.map { sessionEnded(st, $0) } ?? false, "c": allCalls, "w": allWs.map(\.raw), "ctx": partCtx(ids, skip: DeskView.panelSkips), "chat": chat?.key ?? "",
                                      "sw": st.work(selected)?.raw ?? NSNull(), "xw": x?.work.flatMap { st.work($0) }?.raw ?? NSNull(),
                                      "out": proofOutput.keys.sorted(), "rst": selectedCall == DeskView.restartKey ? st.raw["restart"] ?? NSNull() : NSNull()]
         // A chat's panel by its session (kept, hidden, while its chat is kept), else the one panel.

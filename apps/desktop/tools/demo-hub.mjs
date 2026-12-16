@@ -9,6 +9,7 @@
 //
 //   const hub = await startDemoHub({ dir, port, empty });
 //   hub.url; await hub.arrive('paper-boat'); hub.stop();
+//   await hub.handoff('paper-boat'); await hub.end('paper-boat');  (a hand-off, then its old session gone)
 //
 // With `panes` (project ids), those projects get no cmux session: their
 // session is started by the caller in a real ravenryd pane, which reports
@@ -155,6 +156,10 @@ export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, mor
   const workspaces = [], screens = {}, projects = [], ps = [];
   const files = {};
   const sessions = {};
+  // The hand-offs made (hub.handoff): by project, its fresh session's id, tab and marker.
+  const handed = {};
+  // The sleeps standing for a handed session's process (handoff), stopped with the board.
+  const sleepers = [];
   let k = 0;
   for (const p of empty ? [] : [...PROJECTS, ...more]) {
     k++;
@@ -324,7 +329,74 @@ export async function startDemoHub({ dir, port, hubDir = HUB, empty = false, mor
       if (sf) sf.title = sf.title.replace(/^\S+/, '✳');
       fs.writeFileSync(FAKE, JSON.stringify(s));
     },
-    stop() { child.kill(); },
+    /**
+     * A session hands off (hub/docs/HANDOFF.md): its hand-off written to its brief and its fresh session's tab opened
+     * beside its own, as the hub records it in the marker (the board's freshSurface). With `start` (the default) the
+     * fresh session starts in that tab at once (its SessionStart, the hand-off's first prompt, its first reply) and the
+     * marker says resumed (freshSession); else the tab waits at a shell until freshStarts(id). `topic`: the fresh
+     * tab's title. Gives the fresh session's { sid, surfaceId, key }.
+     */
+    async handoff(id, { start = true, topic = null } = {}) {
+      const f = files[id];
+      const folder = projects.find((p) => p.id === id).folder;
+      const s = JSON.parse(fs.readFileSync(FAKE, 'utf8'));
+      const ws = s.workspaces.find((w) => w.surfaces.some((x) => x.id === f.sf));
+      const n = ws.surfaces.length + 1;
+      const sf = cmuxIds ? f.sf.replace(/.{3}$/, `F${String(n).padStart(2, '0')}`) : `${f.sf}-h${n}`;
+      const sid = f.p.sid.replace(/^.{8}/, `f0f0f0f${n % 10}`);
+      const title = topic || `${f.p.title.replace(/^\S+\s/, '')}, next`;
+      ws.surfaces.push({ id: sf, ref: `surface:${20 + n}`, title: `✳ ${title}` });
+      s.screens[sf] = `${folder} % \n`;
+      fs.writeFileSync(FAKE, JSON.stringify(s));
+      fs.appendFileSync(path.join(folder, 'BRIEF.md'), `\n## Hand-off\n- ${new Date().toISOString().slice(0, 16).replace('T', ' ')} ${title}: carry on from here.\n`);
+      const at = new Date().toISOString();
+      const marker = path.join(MC, 'handoffs', `${f.p.sid}.json`);
+      fs.mkdirSync(path.dirname(marker), { recursive: true });
+      fs.writeFileSync(marker, JSON.stringify({ sessionId: f.p.sid, state: 'written', requestedAt: at, writtenAt: at, cwd: folder, folder, workspaceId: ws.id, surfaceId: f.sf, handoffFile: path.join(folder, 'BRIEF.md'),
+        resumeLaunchedAt: at, resumeStartedAt: at, resumeHow: 'tab', resumeSurfaceId: sf, history: [{ state: 'written', at }] }, null, 2));
+      handed[id] = { sid, sf, ws: ws.id, folder, title, marker };
+      // The old session's process, as the stub lists it, becomes a sleep of this board's own: the hub ends the old
+      // session once its fresh one took its first turn (SIGTERM to its process), and a made-up pid could be one of
+      // this Mac's own processes.
+      const sleeper = spawn('/bin/sleep', ['3600'], { stdio: 'ignore' });
+      sleepers.push(sleeper);
+      fs.writeFileSync(PS, JSON.stringify(JSON.parse(fs.readFileSync(PS, 'utf8')).map((x) => (String(x.command).includes(f.p.sid) ? { ...x, pid: sleeper.pid } : x))));
+      if (start) await this.freshStarts(id);
+      return { sid, surfaceId: sf, key: `${id}/${sf}` };
+    },
+    /** The fresh session of a hand-off made with `start: false` starts in its tab: its events, transcript, screen and process; the marker says resumed. */
+    async freshStarts(id) {
+      const h = handed[id], f = files[id];
+      const TR = path.join(path.dirname(f.TR), `${h.sid}.jsonl`);
+      const rec = (type, extra, at) => JSON.stringify({ type, cwd: h.folder, sessionId: h.sid, timestamp: at, ...extra });
+      const ask = 'Read the Hand-off section of BRIEF.md and continue from it.', said = `Read the hand-off. ${h.title}: what comes next?`;
+      fs.writeFileSync(TR, [rec('user', { message: { role: 'user', content: ask } }, ago(0.2)), rec('assistant', { message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: said }], usage: { input_tokens: 8, cache_creation_input_tokens: 3000, cache_read_input_tokens: 20000, output_tokens: 200 } } }, ago(0.1)), rec('system', { subtype: 'turn_duration' }, ago(0.1))].join('\n') + '\n');
+      const fresh = spawn('/bin/sleep', ['3600'], { stdio: 'ignore' });
+      sleepers.push(fresh);
+      const pid = fresh.pid;
+      const ev = ([event, mm, extra]) => JSON.stringify({ at: ago(mm), event, session_id: h.sid, cwd: h.folder, transcript_path: TR, workspace_id: h.ws, surface_id: h.sf, ...(cmuxIds ? { terminal: 'cmux', claude_pid: pid } : {}), ...(event === 'Stop' ? { ends_on_question: false, background_tasks: 0 } : {}), ...(event === 'SessionStart' ? { source: 'startup', model: 'claude-opus-5-5' } : {}), ...(extra || {}) });
+      fs.writeFileSync(path.join(MC, 'events', `${h.sid}.jsonl`), [['SessionStart', 0.3], ['UserPromptSubmit', 0.2, { prompt: ask }], ['Stop', 0.1]].map(ev).join('\n') + '\n');
+      const s = JSON.parse(fs.readFileSync(FAKE, 'utf8'));
+      s.screens[h.sf] = banner(path.basename(h.folder)) + `❯ ${ask}\n\n⏺ ${said}\n\n` + prompt();
+      fs.writeFileSync(FAKE, JSON.stringify(s));
+      const list = JSON.parse(fs.readFileSync(PS, 'utf8'));
+      list.push({ pid, ppid: process.pid, rssKb: 300000, startedAt: ago(0.4), command: `claude ${ask}`, cwd: h.folder, ...(cmuxIds ? { env: `TERM_PROGRAM=ghostty CMUX_WORKSPACE_ID=${h.ws} CMUX_SURFACE_ID=${h.sf}` } : {}) });
+      fs.writeFileSync(PS, JSON.stringify(list));
+      const m = JSON.parse(fs.readFileSync(h.marker, 'utf8'));
+      const at = new Date().toISOString();
+      fs.writeFileSync(h.marker, JSON.stringify({ ...m, state: 'resumed', resumedAt: at, resumeSessionId: h.sid, resumedBy: 'tab', history: [...(m.history || []), { state: 'resumed', at }] }, null, 2));
+    },
+    /** A session ends and its tab closes (an old one its fresh one took over from, or one that ends with no hand-off): its SessionEnd, its process gone. */
+    async end(id) {
+      const f = files[id];
+      fs.appendFileSync(f.evFile, f.evLine(['SessionEnd', 0, { reason: 'prompt_input_exit' }]) + '\n');
+      const s = JSON.parse(fs.readFileSync(FAKE, 'utf8'));
+      for (const w of s.workspaces) w.surfaces = w.surfaces.filter((x) => x.id !== f.sf);
+      delete s.screens[f.sf];
+      fs.writeFileSync(FAKE, JSON.stringify(s));
+      fs.writeFileSync(PS, JSON.stringify(JSON.parse(fs.readFileSync(PS, 'utf8')).filter((x) => !String(x.command).includes(f.p.sid))));
+    },
+    stop() { child.kill(); for (const x of sleepers) { try { x.kill(); } catch { /* gone */ } } },
     /** What the run changed outside the board: this repository's new worktrees, branches and folders beside it, and worktrees its hub made outside `within` ([] when none). */
     leaks: () => [...repoChanges(marks), ...strayWorktrees(MC, within).map((w) => `a worktree outside ${within}: ${w}`)],
   };
