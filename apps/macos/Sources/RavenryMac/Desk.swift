@@ -593,6 +593,7 @@ final class DeskSince: NSTextField {
         since = iso
         super.init(frame: .zero)
         isBordered = false; drawsBackground = false; isEditable = false; isSelectable = false
+        DeskWaited.oneLine(self)
         font = Fonts.pt(size)
         textColor = Design.color(color)
         translatesAutoresizingMaskIntoConstraints = false

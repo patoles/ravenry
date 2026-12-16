@@ -19,6 +19,8 @@
 //   off): the tile says "ticked", not "no proof", and the count says "1 of 1
 //   ticked by the worker", not "proven" in green; every Ready card's count
 //   says what its tiles say.
+// - A Back card's band narrower than its step, its count and its wait: the
+//   wait stays whole on one line, the count gives way.
 
 import AppKit
 
@@ -78,6 +80,22 @@ extension SelfTestBoard {
         settle(0.4)
         deskShot("desk-18-worktree-rolled-back.png")
         d.select(work: nil)
+
+        // A card's band built off the window, as the parts check builds one anew, narrower than its parts and its wait:
+        // the wait stays whole on one line and the parts give way from the right (0.1.159 parts_never_stale: a Back
+        // card's "waiting 1 min", a field that wrapped, squeezed to 59 px so the band kept "· 1 of 1 ticked by the worker").
+        let ago = ISO8601DateFormatter().string(from: When.now().addingTimeInterval(-90))
+        let parts = [t("pdesk.stepOf", ["n": "2", "of": "2"]), t("desk.ticked", ["n": "1", "of": "1"])]
+        let lead = d.callLead(DeskView.CallHead(kind: "desk.backToYou", mark: "back", work: nil, alone: false, at: ago, project: "bike-shop", title: nil, parts: parts))
+        let hold = NSView(frame: NSRect(x: 0, y: 0, width: 330, height: 80))
+        hold.addSubview(lead)
+        lead.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([lead.leadingAnchor.constraint(equalTo: hold.leadingAnchor), lead.topAnchor.constraint(equalTo: hold.topAnchor), lead.widthAnchor.constraint(equalToConstant: 330)])
+        hold.layoutSubtreeIfNeeded()
+        let waited = views(of: DeskWaited.self, in: lead).first, band = views(of: DeskPartsLabel.self, in: lead).first
+        let whole = waited.map { $0.frame.width + 0.5 >= $0.intrinsicContentSize.width && $0.frame.height < 2 * ($0.font?.pointSize ?? 12.5) } ?? false
+        check("desk_band_wait_whole_parts_give_way", whole && band?.stringValue == parts[0],
+              "wait \"\(waited?.stringValue ?? "none")\" \(waited?.frame.size ?? .zero) words \(waited?.intrinsicContentSize.width ?? 0); band \"\(band?.stringValue ?? "none")\" \(band?.frame.width ?? 0)")
     }
 
     /// The detail's lines under The worker says, up to Now: the worker's own Proof lines only. What the hub records

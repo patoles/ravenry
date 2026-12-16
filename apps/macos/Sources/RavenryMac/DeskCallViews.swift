@@ -143,6 +143,7 @@ final class DeskWaited: NSTextField {
         self.seen = seen
         super.init(frame: .zero)
         isBordered = false; drawsBackground = false; isEditable = false; isSelectable = false
+        DeskWaited.oneLine(self)
         font = Fonts.pt(size, .bold)
         translatesAutoresizingMaskIntoConstraints = false
         setContentHuggingPriority(.required, for: .horizontal)
@@ -150,6 +151,17 @@ final class DeskWaited: NSTextField {
         tick()
     }
     required init?(coder: NSCoder) { fatalError() }
+    /// A time that ticks by itself, on one line its words' width: never wrapped. A field made with init(frame:) wraps,
+    /// and a wrapping field's width is whatever the layout gives it, so beside a band's parts (DeskPartsLabel) the
+    /// band could squeeze it to two lines instead of giving way by a part, or not, by how it was laid out before
+    /// (0.1.159 parts_never_stale: a Back card kept "Step 2 of 2", one built anew "Step 2 of 2 · 1 of 1 ticked by the
+    /// worker" with its "waiting 1 min" 59 px wide).
+    static func oneLine(_ f: NSTextField) {
+        f.cell?.wraps = false
+        f.usesSingleLineMode = true
+        f.maximumNumberOfLines = 1
+        f.lineBreakMode = .byClipping
+    }
     static func words(_ at: Date, now: Date = When.now(), seen: Bool = false) -> (words: String, fresh: Bool) {
         let s = now.timeIntervalSince(at)
         if s < 60 && !seen { return (t("pdesk.isNew"), true) }
