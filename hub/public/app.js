@@ -3634,9 +3634,20 @@ function renderDesk() {
   // Updates opened: the day's Activity in the Desk's place (the notifications picture A, C's timeline).
   if (dk.activity) { deskWhere(''); setHtml('dk', nt.activityHtml()); return; }
   if (dk.project) { deskWhere(''); renderDeskProject(); return; }
-  // A field being typed in keeps its place (its words, the focus, the caret): the next draw waits until it lets go.
+  // A field being typed in keeps its place (its words, the focus, the caret): the next draw waits until it lets go. An
+  // empty one left 5 s holds nothing (deskUpWait): drawn, the keyboard given back to its box where it is now.
   const a = document.activeElement;
-  if (a && box.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) { dk.stale = true; return; }
+  let refocus = null;
+  if (a && box.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) {
+    const left = a.value.trim() ? Infinity : deskTouch.at + UP_QUIET - Date.now();
+    if (left > 0) {
+      dk.stale = true;
+      if (Number.isFinite(left) && !deskTouch.stale) deskTouch.stale = setTimeout(() => { deskTouch.stale = 0; if (dk.stale && ui.view === 'desk') render(); }, left + 50);
+      return;
+    }
+    const card = a.closest('[data-dk-card]');
+    refocus = card ? `#dk [data-dk-card="${CSS.escape(card.dataset.dkCard)}"] ${a.tagName.toLowerCase()}` : null;
+  }
   dk.stale = false;
   const m = deskNow();
   let moved = false;
@@ -3678,6 +3689,7 @@ function renderDesk() {
   const o = deskOpts();
   // The iPad sideways: the counts and the plan usage are the top bar's, the projects the sidebar's.
   setHtml('dk', deskHtml(m, pa ? { ...o, pad: true } : { ...o, usageRow: usageRowHtml(ui.snap.usage), strip: projectStripHtml(ui.snap, m, o) }));
+  if (refocus) { const f = document.querySelector(refocus); if (f && f !== document.activeElement) f.focus({ preventScroll: true }); }
   renderUsageSheet();
   deskGrow();
   deskHold.html = ui.html.dk;
@@ -3849,18 +3861,20 @@ function deskGoUp(smooth = false) {
 // Up by itself (2026-12-16: "when a new card appears the desk doesnt scroll back up, so I miss most cards because I
 // don't see them"; the Mac's DeskPin.swift upSoon says the same). A call that came above goes into sight by itself:
 // the Desk scrolls up to it, a short smooth scroll, where a tap on "1 new above" puts it. Never from under him: while a
-// box has the keyboard, or a box in sight on the Desk holds words not sent, or he scrolled, touched, clicked or typed
-// in the last 5 s, it waits, the words on the pinned head saying it meanwhile, and goes once he has been still 5 s.
+// box holds words not sent (the one with the keyboard, or one in sight on the Desk), or he scrolled, touched, clicked
+// or typed in the last 5 s, it waits, the words on the pinned head saying it meanwhile, and goes once he has been still
+// 5 s. An empty box with the keyboard holds nothing once he is still (one tapped and left would hold it for good).
 // Only the page (the Desk's list) scrolls; a panel beside keeps its own. Put away (the phone's app in the background)
 // while a call came: the Desk shows its top when he is back.
 const UP_QUIET = 5000;
-const deskTouch = { at: 0, timer: 0, going: 0, calls: null };
+const deskTouch = { at: 0, timer: 0, going: 0, calls: null, stale: 0 };
 for (const ev of ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown']) document.addEventListener(ev, () => { deskTouch.at = Date.now(); }, { capture: true, passive: true });
-// How long the Desk still waits before it goes up (0: now): a box with the keyboard or words not sent in sight, a
-// touch in the last 5 s.
+// How long the Desk still waits before it goes up (0: now): words not sent in the box with the keyboard or in a box in
+// sight, a touch in the last 5 s.
 function deskUpWait() {
   const a = document.activeElement;
-  if (a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && /^(text|search|)$/.test(a.type || '')) || a.isContentEditable)) return 500;
+  const typed = a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && /^(text|search|)$/.test(a.type || '')) ? a.value : a && a.isContentEditable ? a.textContent : '');
+  if (typed && typed.trim()) return 500;
   const band = deskBand();
   for (const f of document.querySelectorAll('#dk textarea, #dk input[type="text"]')) {
     if (!f.value.trim()) continue;
@@ -3869,6 +3883,12 @@ function deskUpWait() {
   }
   return Math.max(0, deskTouch.at + UP_QUIET - Date.now());
 }
+// A held draw (a box typed in) looked at again once its box is emptied: drawn when he has been still 5 s.
+document.addEventListener('input', (e) => {
+  const f = e.target;
+  if (!dk.stale || deskTouch.stale || !f || !f.closest || !f.closest('#dk') || String(f.value || '').trim()) return;
+  deskTouch.stale = setTimeout(() => { deskTouch.stale = 0; if (dk.stale && ui.view === 'desk') render(); }, UP_QUIET + 50);
+});
 function deskUpSoon() {
   if (deskTouch.timer || !deskUp.keys.size || ui.view !== 'desk' || document.hidden) return;
   const box = document.getElementById('dk');

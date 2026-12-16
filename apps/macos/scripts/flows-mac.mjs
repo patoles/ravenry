@@ -2806,7 +2806,7 @@ flow('gate-confirm-in-place', '2026-12-09 ("Is the plan expecting me to do somet
   }, { limit: 120000 });
 
 flow('desk-holds-its-place', '2026-12-08 (found fixing a flaky check, 3139ec81: a Back to you arriving at the top of Your calls pushed the pick being read 265 points down, under the Trace bar); DESK-036, docs/NAVIGATION.md "The Desk\'s column holds its place"',
-  'a call read in the middle of the column (scrolled there with the wheel, its question 250 to 600 points down the window, its box given the keyboard as he answers it, so the column never goes up by itself): a new call asked, then a session handing back (its card leaving Your calls while it works, then back at the top as Back to you), each above it, never move its question more than 4 points, read every 300 ms through each arrival',
+  'a call read in the middle of the column (scrolled there with the wheel, its question 250 to 600 points down the window, words typed in its box as he answers it, so the column never goes up by itself): a new call asked, then a session handing back (its card leaving Your calls while it works, then back at the top as Back to you), each above it, never move its question more than 4 points, read every 300 ms through each arrival',
   async (c) => {
     const q = 'Flow: hold this card where it is?';
     await arrive(c, 'rain-gauge', q, ['Hold it', 'Let it move']);
@@ -2816,10 +2816,11 @@ flow('desk-holds-its-place', '2026-12-08 (found fixing a flaky check, 3139ec81: 
     await c.home();
     await callDrawn(c, q);
     const tr = need(await reveal(c, (tt) => qIn(tt, q), { top: 330, bottom: 530, ok: (n) => n.s && n.vy >= 250 && n.vy <= 600 }), `the call "${q}" never came to the middle of the column`);
-    // Its box given the keyboard, as he answers it: the column never goes up by itself to a call above while a box has
-    // it (desk-new-above-marker: still, it does).
+    // Words typed in its box, as he answers it: the column never goes up by itself to a call above while a box holds
+    // words not sent (desk-new-above-marker: still, or an empty box, it does).
     const qr = qIn(tr, q);
     await c.press(need(inCard(tr, cardOf(tr, qr)).find((n) => n.s && n.c === 'DeskSayField' && n.vy > qr.vy), 'the call read has no box in sight'));
+    await c.type('Flow: an answer on its way');
     // Where it settles (two reads 300 ms apart at the same place), then every read until `done` holds and 1.5 s after.
     const settled = async () => { let last = null; for (let i = 0; i < 14; i++) { const n = qIn(await c.tree(true), q); if (n && last && Math.abs(n.y - last.y) < 0.5) return n; last = n; await c.pump(300); } return last; };
     const y0 = need(await settled(), 'its question is not drawn').y;
@@ -2850,10 +2851,13 @@ flow('desk-holds-its-place', '2026-12-08 (found fixing a flaky check, 3139ec81: 
     if (!b.ok) throw new CheckError('reel-maker\'s Back to you card never came back above it');
     c.ok('back_to_you_above_keeps_it_in_place', b.worst <= 4, { at: Math.round(y0), read: b.ys });
     await c.shot('desk-holds-its-place');
+    // Its words taken out again (the box empty, as the board had it).
+    await c.key('a', ['cmd']);
+    await c.key('Backspace');
   }, { limit: 150000 });
 
 flow('desk-new-above-marker', 'the new-above picture B (picked 2026-12-08: "the Your calls head stays at the top while you are in your calls; its count goes to 6 and says 1 new above; a click goes up"); up by itself (2026-12-16: "when a new card appears the desk doesnt scroll back up, so I miss most cards because I don\'t see them"); docs/NAVIGATION.md "The Desk\'s column holds its place"',
-  'a call read in the middle of a full column: Your calls\' head pinned at the column\'s top ("Your calls · N", Updates at its right); still for 5 s, a new call arriving above, out of sight, comes into sight by itself within 2 s (the column scrolls up to it), the panel beside keeping its own scroll; a key just pressed on the Desk, the column stays, "1 new above ↑" on that head ("· notes-app" after it for a call of a project), its count one more, and it goes up once he has been still 5 s; a box with the keyboard, nothing moves however long, and a press on the words brings that call into sight under the head at once, the words gone; read below Your calls, the pinned head is that section\'s and a call arriving above is said on it',
+  'a call read in the middle of a full column: Your calls\' head pinned at the column\'s top ("Your calls · N", Updates at its right); still for 5 s, a new call arriving above, out of sight, comes into sight by itself within 2 s (the column scrolls up to it), the panel beside keeping its own scroll; a key just pressed on the Desk, the column stays, "1 new above ↑" on that head ("· notes-app" after it for a call of a project), its count one more, and it goes up once he has been still 5 s; the read call\'s empty box pressed and left, it goes up once he has been still 5 s all the same; words typed in it and not sent, nothing moves however long, and a press on the words brings that call into sight under the head at once, the words gone; read below Your calls, the pinned head is that section\'s and a call arriving above is said on it',
   async (c) => {
     const q = 'Flow: read this one while a call comes above?';
     await arrive(c, 'rain-gauge', q, ['Read on', 'Go up']);
@@ -2964,41 +2968,64 @@ flow('desk-new-above-marker', 'the new-above picture B (picked 2026-12-08: "the 
     await c.pump(300);
     const q6n = qIn(await c.tree(true), q6);
     c.ok('below_press_goes_up_to_the_call', r6.ok && !!q6n && q6n.s && q6n.vy >= 100 && q6n.vy <= 600, { ms: ms(r6), q6: q6n && { s: q6n.s, vy: Math.round(q6n.vy) } });
-    // A box with the keyboard (the call read's own, pressed): nothing moves past the quiet; the words still go up at once.
-    let tb = await toMiddle();
-    let qb = qIn(tb, q);
-    if (!inCard(tb, cardOf(tb, qb)).some((n) => n.s && n.c === 'DeskSayField')) {
-      // Folded under "Seen, still waiting" once it went out of sight: opened again in place, as he opens it (its chat
-      // beside it closed again).
-      await c.press(qb);
-      await c.pump(700);
-      await c.key('Escape');
-      await c.pump(400);
-      tb = await toMiddle();
-      qb = qIn(tb, q);
-    }
-    const box = need(inCard(tb, cardOf(tb, qb)).find((n) => n.s && n.c === 'DeskSayField' && n.vy > qb.vy), 'the call read has no box in sight');
-    await c.press(box);
-    await c.pump(300);
-    const kb = await c.focus();
-    const tk = Date.now();
-    const qky = at(await c.tree(true), q);
-    const q4 = 'Flow: a call above while you type?';
+    // The call read in the middle, its box in sight (opened again in place first when it folded under "Seen, still
+    // waiting" once it went out of sight, its chat beside it closed again), as he comes back to answer it.
+    const readBox = async () => {
+      let tb = await toMiddle();
+      let qb = qIn(tb, q);
+      if (!inCard(tb, cardOf(tb, qb)).some((n) => n.s && n.c === 'DeskSayField')) {
+        await c.press(qb);
+        await c.pump(700);
+        await c.key('Escape');
+        await c.pump(400);
+        tb = await toMiddle();
+        qb = qIn(tb, q);
+      }
+      return need(inCard(tb, cardOf(tb, qb)).find((n) => n.s && n.c === 'DeskSayField' && n.vy > qb.vy), 'the call read has no box in sight');
+    };
+    // Its empty box pressed, then nothing: an empty box with the keyboard holds nothing once he is still 5 s (a box
+    // keeps the keyboard until another takes it: one pressed and left would hold the Desk for good). Its card may go
+    // out of sight, and fold as left with its box.
+    await c.press(await readBox());
+    const te = Date.now();
+    await c.pump(200);
+    const kbe = await c.focus();
+    const q4 = 'Flow: a call above an empty box?';
     await arrive(c, 'notes-app', q4, ['Yes', 'No']);
-    const w4 = await c.wait({ text: '1 new above' }, 10000);
-    const r4 = await watch(q4, tk, 7500, () => false);
+    const w4 = await c.wait({ text: '1 new above' }, 4500);
+    const r4 = await watch(q4, te, 9000, (r) => inSight(r.x) && !r.mark);
+    const moved4 = r4.find((r) => !r.q || !r.q.s);
+    const last4 = r4[r4.length - 1];
     const kb4 = await c.focus();
-    c.ok('a_box_with_the_keyboard_never_moves_it', w4.ok && !!qky && r4.length > 15 && r4.every((r) => !!r.q && Math.abs(r.q.vy - qky.vy) <= 4 && !inSight(r.x)) && r4[r4.length - 1].mark && !!kb && kb.field === 'DeskSayField' && !!kb4 && kb4.field === kb.field && Math.abs(kb4.y - kb.y) <= 4,
-      { kb, kb4, read: qky, reads: r4.length, moved: r4.find((r) => !r.q || Math.abs(r.q.vy - qky.vy) > 4) || null, last: r4[r4.length - 1] });
-    // The press: up to the call, in sight under the head; the words gone (the box keeps the keyboard).
-    const p4 = pinned(await c.tree(true));
-    const r = await c.press(need(p4 && p4.mark, 'no "1 new above" drawn'), { text: '1 new above', gone: true }, { timeout: 3000 });
+    c.ok('an_empty_box_with_the_keyboard_goes_up_once_still', w4.ok && !!kbe && kbe.field === 'DeskSayField' && !!moved4 && moved4.at >= 4700 && inSight(last4.x) && last4.at <= 7500,
+      { kbe: kbe && kbe.field, kb4: kb4 && kb4.field, moved: moved4, last: last4 });
+    await c.shot('desk-new-above-empty-box-goes-up');
+    // Words typed in it, not sent: nothing moves however long; the words on the head still go up at once.
+    await c.press(await readBox());
+    await c.pump(200);
+    await c.type('Flow: not sent yet');
+    const tk = Date.now();
+    const kb = await c.focus();
+    const qky = at(await c.tree(true), q);
+    const q5 = 'Flow: a call above while you type?';
+    await arrive(c, 'notes-app', q5, ['Yes', 'No']);
+    const w5 = await c.wait({ text: '1 new above' }, 10000);
+    const r5 = await watch(q5, tk, 7500, () => false);
+    const kb5 = await c.focus();
+    c.ok('a_box_with_words_not_sent_never_moves_it', w5.ok && !!qky && r5.length > 15 && r5.every((r) => !!r.q && Math.abs(r.q.vy - qky.vy) <= 4 && !inSight(r.x)) && r5[r5.length - 1].mark && !!kb && kb.field === 'DeskSayField' && kb.words === 'Flow: not sent yet' && !!kb5 && kb5.words === kb.words && Math.abs(kb5.y - kb.y) <= 4,
+      { kb: kb && { f: kb.field, w: kb.words }, kb5: kb5 && { w: kb5.words, y: kb5.y }, read: qky, reads: r5.length, moved: r5.find((r) => !r.q || Math.abs(r.q.vy - qky.vy) > 4) || null, last: r5[r5.length - 1] });
+    // The press: up to the call, in sight under the head; the words gone (the box keeps the keyboard and its words).
+    const p5 = pinned(await c.tree(true));
+    const r = await c.press(need(p5 && p5.mark, 'no "1 new above" drawn'), { text: '1 new above', gone: true }, { timeout: 3000 });
     await c.pump(300);
-    const t5 = await c.tree(true);
-    const q4n = qIn(t5, q4);
-    const p5 = pinned(t5);
-    c.ok('press_goes_up_to_the_call_words_gone', r.ok && !!q4n && q4n.s && q4n.vy >= 100 && q4n.vy <= 600 && !(p5 && p5.mark), { ms: ms(r), q4: q4n && { s: q4n.s, vy: Math.round(q4n.vy) }, p5 });
+    const t6 = await c.tree(true);
+    const q5n = qIn(t6, q5);
+    const p7 = pinned(t6);
+    c.ok('press_goes_up_to_the_call_words_gone', r.ok && !!q5n && q5n.s && q5n.vy >= 100 && q5n.vy <= 600 && !(p7 && p7.mark), { ms: ms(r), q5: q5n && { s: q5n.s, vy: Math.round(q5n.vy) }, p7 });
     await c.shot('desk-new-above-gone-up');
+    // Its words taken out again (the box empty, as the board had it).
+    await c.key('a', ['cmd']);
+    await c.key('Backspace');
   }, { limit: 180000 });
 
 // ============ after a restart (the restart picture C)

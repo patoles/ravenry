@@ -2305,7 +2305,8 @@ try {
   // them"): read in the right-hand column's first section (its head pinned under the chips), a new call asked lands
   // above, out of sight. Still, the Desk goes up to it by itself within 2 s, its card under Your calls' head. A scroll
   // just made: the Desk stays where it is, "1 new above ↑" rides on that pinned head, and it goes up once he has been
-  // still 5 s. A box with the keyboard: nothing moves however long, and once the box lets go it goes up. A tap on the
+  // still 5 s. An empty box with the keyboard left 5 s: up all the same. Words typed in a box and not sent: nothing
+  // moves however long; the words taken out, up once he has been still 5 s. A tap on the
   // words still goes up at once. Put away (the app in the background) while a call came: the Desk shows its top when
   // he is back. Last of this check: the calls stay open.
   {
@@ -2371,30 +2372,53 @@ try {
     const last2 = r2[r2.length - 1];
     check('new_above_waits_5s_after_a_scroll_then_goes_up', !!said && !!moved2 && moved2.at >= 4800 && inSight(last2) && last2.at <= 7500 && !last2.mark, JSON.stringify({ y2, moved: moved2, last: last2 }));
     await shot(pn, 'new-above-412-up-after-the-quiet');
-    // A box with the keyboard (the last call's box in Your calls, in the middle of the screen, tapped): nothing moves past
-    // the quiet; the box let go, up it goes.
-    const boxSel = await pn.evaluate(() => {
-      const fs = [...document.querySelectorAll('#dk [data-dk-col="calls"] article[data-dk-card] .dk-say textarea')];
-      const f = fs[fs.length - 1];
-      if (!f) return null;
-      f.closest('article').scrollIntoView({ block: 'center' });
-      return `#dk article[data-dk-card="${f.closest('article').dataset.dkCard}"] .dk-say textarea`;
-    });
-    await sleep(400);
-    if (boxSel) await pn.tap(boxSel);
-    await sleep(300);
+    // The last call's box in Your calls, in the middle of the screen, tapped (the keyboard in it).
+    const boxAt = async () => {
+      const sel = await pn.evaluate(() => {
+        const fs = [...document.querySelectorAll('#dk [data-dk-col="calls"] article[data-dk-card] .dk-say textarea')];
+        const f = fs[fs.length - 1];
+        if (!f) return null;
+        f.closest('article').scrollIntoView({ block: 'center' });
+        return `#dk article[data-dk-card="${f.closest('article').dataset.dkCard}"] .dk-say textarea`;
+      });
+      await sleep(400);
+      if (sel) await pn.tap(sel);
+      await sleep(300);
+      return sel;
+    };
+    const kbIn = (sel) => pn.evaluate((x) => !!x && document.activeElement === document.querySelector(x), sel);
+    // An empty box with the keyboard, then nothing: it holds nothing once he is still 5 s (one tapped and left would
+    // hold the Desk for good); the Desk goes up, the keyboard kept in the box.
+    const boxSel = await boxAt();
     const tb = Date.now();
     const y3 = Math.round(await pn.evaluate(() => window.scrollY));
     const cp3 = await ask('Stake the tomatoes now or after the rain?', 'Now', 'After the rain');
     const k3 = cp3 && `cp:${cp3.id}`;
-    const r3 = k3 ? await watchUp(k3, tb, 7500, () => false) : [];
-    const kb = await pn.evaluate(() => !!document.activeElement && document.activeElement.tagName === 'TEXTAREA');
-    check('new_above_never_moves_while_a_box_has_the_keyboard', !!boxSel && r3.length > 20 && r3.every((w) => w.y === y3 && !inSight(w)) && kb, JSON.stringify({ boxSel, y3, reads: r3.length, moved: r3.find((w) => w.y !== y3) || null, kb }));
+    const r3 = k3 ? await watchUp(k3, tb, 9000) : [];
+    const moved3 = r3.find((w) => w.y !== y3);
+    const last3 = r3[r3.length - 1];
+    const kb3 = await kbIn(boxSel);
+    check('new_above_empty_box_left_5s_goes_up', !!boxSel && !!moved3 && moved3.at >= 4500 && inSight(last3) && last3.at <= 7500 && kb3, JSON.stringify({ boxSel, y3, moved: moved3, last: last3, kb3 }));
+    await shot(pn, 'new-above-412-empty-box-goes-up');
+    // Words typed in it, not sent: nothing moves however long; the words taken out again, up once he is still 5 s.
+    await boxAt();
+    await pn.keyboard.type('Not sent yet');
+    const tw4 = Date.now();
+    const y4 = Math.round(await pn.evaluate(() => window.scrollY));
+    const cpw = await ask('Prune the roses in March?', 'Yes', 'In April');
+    const kw = cpw && `cp:${cpw.id}`;
+    const rw = kw ? await watchUp(kw, tw4, 7500, () => false) : [];
+    const kbw = await kbIn(boxSel);
+    check('new_above_never_moves_while_a_box_holds_words', rw.length > 20 && rw.every((w) => w.y === y4 && !inSight(w)) && kbw, JSON.stringify({ y4, reads: rw.length, moved: rw.find((w) => w.y !== y4) || null, kbw }));
+    await pn.keyboard.press('ControlOrMeta+a');
+    await pn.keyboard.press('Backspace');
+    const tc = Date.now();
+    const rc = kw ? await watchUp(kw, tc, 9000) : [];
+    const movedc = rc.find((w) => w.y !== y4);
+    const lastc = rc[rc.length - 1];
+    check('new_above_goes_up_once_its_words_are_gone', !!movedc && movedc.at >= 4500 && inSight(lastc) && lastc.at <= 7500, JSON.stringify({ moved: movedc, last: lastc }));
     await pn.evaluate(() => document.activeElement && document.activeElement.blur());
-    const tl = Date.now();
-    const r3b = await watchUp(k3, tl, 4000);
-    const last3 = r3b[r3b.length - 1];
-    check('new_above_goes_up_once_the_box_lets_go', inSight(last3) && last3.at <= 2500, JSON.stringify(last3));
+    await sleep(600);
     // A tap on the words still goes up at once (a scroll just made, so it would wait).
     await readBelow();
     await sleep(300);

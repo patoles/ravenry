@@ -207,10 +207,12 @@ extension DeskView {
     // MARK: up by itself (2026-12-16: "when a new card appears the desk doesnt scroll back up, so I miss most cards
     // because I don't see them")
     // A call that came above goes into sight by itself: the column scrolls up to it (a short scroll), its card's top
-    // under the pinned head, where a press on "1 new above" puts it. Never from under him: while a box on the Desk has
-    // the keyboard, or a box in sight holds words not sent, or he scrolled, clicked or typed on the Desk in the last 5 s,
-    // it waits, the words on the pinned head saying it meanwhile, and goes once he has been still 5 s. A press on the
-    // words still goes up at once. The panel beside keeps its own scroll: only the column moves.
+    // under the pinned head, where a press on "1 new above" puts it. Never from under him: while the box with the
+    // keyboard holds words not sent, or a box in sight does, or he scrolled, clicked or typed on the Desk in the last 5 s,
+    // it waits, the words on the pinned head saying it meanwhile, and goes once he has been still 5 s. An empty box with
+    // the keyboard holds nothing once he is still: a box keeps the keyboard until another takes it, so one pressed and
+    // left would hold the Desk for good (the box may go out of sight; it keeps the keyboard). A press on the words still
+    // goes up at once. The panel beside keeps its own scroll: only the column moves.
 
     /// How long he is still before the column goes up by itself, and how long its scroll up takes.
     static let upQuiet: TimeInterval = 5
@@ -231,10 +233,12 @@ extension DeskView {
         if let a = upAnim { a.invalidate(); upAnim = nil; log.append("new above: up stopped, touched") }
     }
 
-    /// Why the column stays where it is now: a box with the keyboard, words not sent in a box in sight, a touch in the
-    /// last 5 s (its wait left). Nil: it goes up.
+    /// Why the column stays where it is now: words not sent in the box with the keyboard or in a box in sight, a touch in
+    /// the last 5 s (its wait left). Nil: it goes up.
     private func upHeld() -> (why: String, wait: TimeInterval)? {
-        if let r = window?.firstResponder as? NSView, r is NSText, r.isDescendant(of: self) { return ("a box has the keyboard", 0.5) }
+        if let r = window?.firstResponder as? NSText, r.isDescendant(of: self), !r.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return ("words not sent in the box with the keyboard", 0.5)
+        }
         if let doc = column.documentView {
             let vis = column.contentView.documentVisibleRect
             for f in fields.values where f.window != nil && f.isDescendant(of: doc) && !f.isHiddenOrHasHiddenAncestor

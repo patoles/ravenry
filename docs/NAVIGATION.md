@@ -663,13 +663,16 @@ pinned head were not enough: he did not see them either.
 - **Still**: a call that arrives above, out of sight, brings the Desk up to
   it by itself, a short smooth scroll (0.35 s on the Mac), its card's top
   just under the pinned head, where a press on the words puts it.
-- **Never from under him**: while a box has the keyboard, or a box in sight
-  on the Desk's list holds words not sent, or he scrolled, clicked, touched
-  or typed on the Desk in the last 5 s, the Desk stays where it is (the
-  column holds its place) and the words on the pinned head say the call
-  meanwhile. Once he has been still 5 s with no box focused, it goes up. A
-  press or a tap on the words still goes up at once. A scroll, a click or a
-  key during the scroll up stops it.
+- **Never from under him**: while the box with the keyboard holds words not
+  sent, or a box in sight on the Desk's list does, or he scrolled, clicked,
+  touched or typed on the Desk in the last 5 s, the Desk stays where it is
+  (the column holds its place) and the words on the pinned head say the call
+  meanwhile. Once he has been still 5 s, it goes up. An empty box with the
+  keyboard holds nothing once he is still: a box keeps the keyboard until
+  another takes it, so one pressed and left would hold the Desk for good (it
+  keeps the keyboard; the box may go out of sight). A press or a tap on the
+  words still goes up at once. A scroll, a click or a key during the scroll
+  up stops it.
 - **Only the list moves**: the panel beside (a chat, Trace, a call's card)
   keeps its own scroll; on the Mac only the Desk's column scrolls, on the
   phone and in a browser only the page.
@@ -682,10 +685,12 @@ turned its scrolling off), the board's `app.js` (deskUpSoon, deskUpWait). Checks
 --only desk-new-above-marker` (still 5 s, the new call in sight within 2 s,
 the panel's words where they were; a key just pressed, the words on the
 head and the read card still until 5 s after it, then up; the read card's
-box with the keyboard, nothing moves for 7.5 s, a press on the words goes
-up); `apps/phone/tools/desk-web-check.mjs` new_above_* and
-back_from_the_background_shows_the_top (412 x 700: the same, a box tapped
-then let go, the app hidden while a call came).
+empty box pressed and left, up after 5 s, the box keeping the keyboard;
+words typed in it and not sent, nothing moves for 7.5 s, a press on the
+words goes up); `apps/phone/tools/desk-web-check.mjs` new_above_* and
+back_from_the_background_shows_the_top (412 x 700: the same, an empty box
+tapped and left, words typed then taken out, the app hidden while a call
+came).
 
 ## Labels and controls
 
