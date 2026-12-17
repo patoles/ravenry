@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A note added to a failed check sent back to its worker no longer reads
+  "typed once its prompt is free" on the phone for a moment while it is
+  being typed, and a new round no longer reads "not typed into its worker
+  yet" with no reason: the Desk says typed, or kept and why, once the
+  first try ends, and the person's call stays on until then. Once no
+  check fails, its rounds are gone from the Desk in the same moment,
+  not one refresh later.
 - A session whose turn ended no longer shows as working because of
   background shells nothing waits on. A shell or a monitor counts at a
   Stop only while the session itself started it or a subagent still

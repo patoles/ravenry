@@ -52,7 +52,9 @@
 // Without a board, on crafted records (server/sendback.mjs): off nothing is
 // typed; a failure from before the checker was turned on is not sent; round
 // 1 and 2 typed, the same failure never twice, nothing while a run goes; the
-// call after round 2; the person's rounds; the rounds end once nothing
+// call after round 2; the person's rounds (while one or a note is being
+// typed, the Desk keeps what it showed, never "not typed yet" or "typed once
+// its prompt is free"); the rounds end once nothing
 // fails; the person's Not right goes at once; Drop this check (it no longer
 // counts, its failure no longer goes back) and bringing it back.
 import { withStubMachine } from './test-guard.mjs';
@@ -127,7 +129,10 @@ check('the prompt: the checks, the outcome, the limits, its copy and commit; nev
 // ------------------------------------------------------------ back to the worker (step 5), on crafted records
 const sendback = await import('../server/sendback.mjs');
 const told = [];
-sendback.init({ tell: async (wid, text) => { told.push({ wid, text }); return { ok: true, surfaceId: 'ravenry:pworker', delivered: 'now' }; }, headOf: () => null });
+// `held`: the worker's typing held open (holdTell), to look at the Desk while a line is being typed.
+let held = null;
+const holdTell = () => { let open; held = new Promise((r) => { open = r; }); return () => { held = null; open(); }; };
+sendback.init({ tell: async (wid, text) => { told.push({ wid, text }); if (held) await held; return { ok: true, surfaceId: 'ravenry:pworker', delivered: 'now' }; }, headOf: () => null });
 const finB = (on, cv = null) => works.finish(works.build([proj]), [], { checker: { on, viewOf: () => cv }, back: (wid, cs) => sendback.viewOf(wid, cs) }).find((w) => w.id === id);
 const doneRun = (run) => ({ run, state: 'done', modelName: 'Sonnet', minutes: 3, checks: [k1, k2], ahead: 0 });
 const failK1 = (run, why = 'Step 3 of 3: no Settings row') => proofs.add(id, { kind: 'flow', verdict: 'fail', reason: why, flow: { steps: [{ text: 'Open', ok: true }, { text: 'Tap Settings', ok: false, saw: 'no Settings row' }] }, exit: 1 }, { check: k1, by: { pane: 'pc', run } });
@@ -154,14 +159,27 @@ const f3 = failK1('cr5', 'Still no Settings row');
 await sendback.tick([finB(true, doneRun('cr5'))], { on: true, onSince: before });
 wb = finB(true, doneRun('cr5'));
 check('back, after the last round: nothing typed, the person\'s call with the check and its rounds', told.length === 2 && wb.state === 'you' && wb.back.calls.length === 1 && wb.back.calls[0].check === k1 && wb.back.calls[0].rounds === 2 && wb.back.calls[0].proof === f3.id && wb.checks[0].call === true && wb.line === 'Waiting on you: failed after 2 rounds: The widget shows the units picked', JSON.stringify({ s: wb.state, l: wb.line, c: wb.back && wb.back.calls }));
-const again = await sendback.sendAgain(wb, k1, { note: 'The row is under Advanced' });
+let release = holdTell();
+const againP = sendback.sendAgain(wb, k1, { note: 'The row is under Advanced' });
+await new Promise((r) => setImmediate(r));
+const midR = finB(true, doneRun('cr5'));
+check('back: while the person\'s round is being typed, the Desk keeps the call, never "not typed into its worker yet"', midR.state === 'you' && midR.back.calls.length === 1 && midR.back.round === 2 && !/not typed/.test(midR.line), JSON.stringify({ s: midR.state, l: midR.line, b: midR.back && { r: midR.back.round, c: midR.back.calls.length } }));
+release();
+const again = await againP;
 wb = finB(true, doneRun('cr5'));
 check('back: the person sends it back again with a note: typed, round 3 sent by the person, the call gone', told.length === 3 && told[2].text.startsWith('The person sends this failed check back to you') && told[2].text.includes('The person adds: The row is under Advanced.') && /Round 3, sent by the person\.$/.test(told[2].text) && again.n === 3 && wb.state === 'back' && wb.back.calls.length === 0 && wb.back.by === 'person', told[2] && told[2].text);
-await sendback.addNote(wb, k1, 'Look at the menu file');
-check('back: a note the person adds is typed into the worker that has it', told.length === 4 && told[3].text === 'A note from the person on the failed check "The widget shows the units picked": Look at the menu file' && finB(true, doneRun('cr5')).checks[0].back.notes.length === 1);
+release = holdTell();
+const noteP = sendback.addNote(wb, k1, 'Look at the menu file');
+await new Promise((r) => setImmediate(r));
+const midN = finB(true, doneRun('cr5'));
+check('back: a note being typed is not shown as kept for later ("typed once its prompt is free")', told.length === 4 && midN.checks[0].back.notes.length === 0, JSON.stringify(midN.checks[0].back.notes));
+release();
+await noteP;
+check('back: a note the person adds is typed into the worker that has it', told.length === 4 && told[3].text === 'A note from the person on the failed check "The widget shows the units picked": Look at the menu file' && finB(true, doneRun('cr5')).checks[0].back.notes.length === 1 && finB(true, doneRun('cr5')).checks[0].back.notes[0].typed === true);
 proofs.prove(id, k1, { verdict: 'proven', note: 'The flow taps the old menu', override: true });
 wb = finB(true, doneRun('cr5'));
 check('back: Not a real failure is the person\'s word on the record, the checker\'s verdict kept: the check proven, ready', wb.checks[0].proof.state === 'proven' && wb.checks[0].proof.person.override === true && wb.checks[0].proof.checker.verdict === 'failed' && wb.state === 'ready', JSON.stringify({ s: wb.state, p: wb.checks[0].proof }));
+check('back: no check fails, its rounds no longer shown, before the next tick ends them', wb.back === null, JSON.stringify(wb.back));
 await sendback.tick([wb], { on: true, onSince: before });
 wb = finB(true, doneRun('cr5'));
 check('back: once no check fails, the rounds end', wb.back === null && sendback.rounds(id).every((r) => r.series === 1));

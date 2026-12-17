@@ -2163,7 +2163,10 @@ try {
     const post = (pth, body) => fetch(base + pth, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ravenry': '1' }, body: JSON.stringify(body) }).then((r) => r.json());
     const boatW = async () => ((await hub.state()).works || []).find((w) => w.project === 'paper-boat');
     board.claudeOn();
-    const boat0 = await until(async () => { const w = await boatW(); return w && (w.sessions || []).some((x) => x.mine && x.live) ? w : null; }, 15000);
+    // Its stand-in at its prompt, taking keys, before a failure goes back to it: one typed into the half second it
+    // starts in is dropped (fake-desk-claude.mjs drain).
+    const atPrompt = await until(() => board.boatReady() || null, 15000);
+    const boat0 = atPrompt && await until(async () => { const w = await boatW(); return w && (w.sessions || []).some((x) => x.mine && x.live) ? w : null; }, 15000);
     const pane = ((boat0 && boat0.sessions) || []).find((x) => x.mine && x.live);
     const typedIn = () => board.boatTyped().join('\n');
     await post('/api/settings/checker', { on: true });
@@ -2173,7 +2176,7 @@ try {
     // its log read until the line is there.
     const landed = (...words) => until(() => (words.every((x) => typedIn().includes(x)) ? true : null), 10000);
     const in1 = r1 && await landed('test_flat_water_drift still fails after fix 1', 'ravenry proof show pf', 'Round 1 of 2.');
-    check('back_round_1_typed_into_its_worker', !!pane && !!r1 && /EXIT 0/.test(out1) && !!in1, `${out1} | ${typedIn().slice(-400)} | ${JSON.stringify(r1 && r1.back)}`);
+    check('back_round_1_typed_into_its_worker', !!atPrompt && !!pane && !!r1 && /EXIT 0/.test(out1) && !!in1, `${out1} | ${typedIn().slice(-400)} | ${JSON.stringify(r1 && r1.back)}`);
     const drawnB = await until(() => pb.evaluate((id) => { const e = document.querySelector(`#dk [data-dk-back="${id}"]`); const chip = document.querySelector('#dk .dk-chip.bk'); return e && chip ? { line: e.innerText, chip: chip.textContent, head: (document.getElementById('dk-back') || {}).textContent } : null; }, boat0.id), 10000);
     check('back_sent_back_on_the_desk', !!drawnB && /1 failed · back to its worker at \d\d:\d\d, round 1 of 2/.test(drawnB.line) && drawnB.chip === T('desk.nBack', { n: 1 }) && /^Sent back/.test(drawnB.head || ''), JSON.stringify(drawnB));
     await pb.evaluate(() => document.getElementById('dk-back').scrollIntoView({ block: 'center' }));

@@ -150,8 +150,9 @@ export async function startDeskBoard(WORK, { env: moreEnv = {} } = {}) {
     typed: () => deskTyped(hub, sf),
     /** paper-boat's checker fails its test check again, the k-th time (proofs-fixture.mjs deskProofAgain). */
     again: (k) => deskProofAgain({ tmp: WORK, k, sleep }),
-    /** paper-boat's pane plays Claude Code at its prompt from now on; boatTyped(): the lines typed into it. */
+    /** paper-boat's pane plays Claude Code at its prompt from now on; boatReady(): its prompt is drawn and takes keys; boatTyped(): the lines typed into it. */
     claudeOn: () => fs.writeFileSync(ON, '1'),
+    boatReady: () => fs.readFileSync(BLOG, 'utf8').split('\n').some((l) => l.trim() === '{"ready":true}'),
     boatTyped: () => fs.readFileSync(BLOG, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((x) => 'submitted' in x).map((x) => x.submitted),
     /** What this check's own ravenryd recorded as typed into a pane (`ravenry inputs`): [{ text, source }]. */
     inputs: (pane) => JSON.parse(execFileSync(BIN, ['inputs', String(pane).replace(/^ravenry:/, ''), '--json', '--no-start'], { env: DENV }).toString()).inputs || [],

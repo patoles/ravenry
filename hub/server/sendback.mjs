@@ -153,10 +153,22 @@ export const realLine = (text) => `The person says the failure of ${q(text)} is 
 // ------------------------------------------------------------ a round
 
 let deps = { tell: async () => ({ ok: false, error: 'not wired' }), headOf: () => null, onChange: () => {} };
+
+// A round or a note on its first try, while the hub types it: neither typed nor kept yet, so the Desk does not show it
+// until that try ends (viewOf). Shown in between, a note the worker got a moment later read "typed once its prompt is
+// free" on the phone, and a new round "not typed into its worker yet" with no reason. In memory only: one left by a
+// hub that stopped mid-try shows as not typed, and the tick tries it again.
+const firstTry = new WeakSet();
+async function tryFirst(x, go) {
+  const first = !x.tries;
+  if (first) firstTry.add(x);
+  try { return await go(); } finally { if (first) firstTry.delete(x); }
+}
 /** The hub's ways in: tell(workId, text) -> { ok, surfaceId, delivered, error }, headOf(w), onChange(). */
 export function init(d) { deps = { ...deps, ...d }; }
 
-async function deliver(w, r) {
+const deliver = (w, r) => tryFirst(r, () => deliverNow(w, r));
+async function deliverNow(w, r) {
   r.tries = (r.tries || 0) + 1;
   r.triedAt = nowIso();
   let res;
@@ -181,10 +193,11 @@ async function send(w, fails, { by, note = null, how = 'auto' }) {
     checks: fails.map((f) => ({ key: f.key, text: f.text, proof: f.proof, reason: words(f.reason, 600), by: f.by, fid: f.fid })),
     line: lineOf(fails, { n, by, note }), typed: null, error: null, tries: 0, notes: [],
   };
-  for (const f of fails) delete d.calls[f.fid];
   d.rounds.push(r);
   save(w.id);
   await deliver(w, r);
+  // The person's call on these failures ends once the round's first try did (the call stays on the Desk till then).
+  for (const f of fails) delete d.calls[f.fid];
   save(w.id);
   deps.onChange();
   return r;
@@ -280,7 +293,8 @@ export async function addNote(w, key, note) {
 // A line of the person's into the worker (a note, the word that a check is
 // dropped or not a real failure): typed now, or kept and typed again later
 // (its prompt holds the person's draft, a dialog is open).
-async function typeNote(w, x) {
+const typeNote = (w, x) => tryFirst(x, () => typeNoteNow(w, x));
+async function typeNoteNow(w, x) {
   x.tries = (x.tries || 0) + 1;
   x.triedAt = nowIso();
   let res;
@@ -321,13 +335,18 @@ export function viewOf(workId, checks) {
   if (!validWork(workId)) return null;
   const d = load(workId);
   const fails = failuresOf({ checks });
-  const ser = seriesOf(d);
-  const calls = fails.filter((f) => d.calls[f.fid] && !covered(d, f.fid)).map((f) => ({ check: f.key, text: f.text, n: f.n, proof: f.proof, reason: f.reason, at: d.calls[f.fid], rounds: ser.length }));
+  // Once no check fails the rounds end (tickOne starts a new series): said at once, not one tick later, when the
+  // board's first state after the last failure went (ready) still showed the rounds.
+  if (!fails.length) return null;
+  // A round on its first try is not shown yet (firstTry): the Desk keeps what it showed until the try ends.
+  const ser = seriesOf(d).filter((r) => !firstTry.has(r));
+  const shown = (fid) => ser.some((r) => (r.checks || []).some((c) => c.fid === fid));
+  const calls = fails.filter((f) => d.calls[f.fid] && !shown(f.fid)).map((f) => ({ check: f.key, text: f.text, n: f.n, proof: f.proof, reason: f.reason, at: d.calls[f.fid], rounds: ser.length }));
   if (!ser.length && !calls.length) return null;
   const last = ser[ser.length - 1] || null;
   const byCheck = {};
-  for (const r of ser) for (const c of r.checks || []) byCheck[c.key] = { round: r.n, at: r.at, by: r.by, typed: !!r.typed, typedAt: r.typed ? r.typed.at : null, error: r.typed ? null : r.error || null, notes: (r.notes || []).filter((x) => x.key === c.key && x.note).map((x) => ({ at: x.at, note: x.note, typed: x.typed })) };
-  const open = fails.some((f) => covered(d, f.fid));
+  for (const r of ser) for (const c of r.checks || []) byCheck[c.key] = { round: r.n, at: r.at, by: r.by, typed: !!r.typed, typedAt: r.typed ? r.typed.at : null, error: r.typed ? null : r.error || null, notes: (r.notes || []).filter((x) => x.key === c.key && x.note && !firstTry.has(x)).map((x) => ({ at: x.at, note: x.note, typed: x.typed })) };
+  const open = fails.some((f) => shown(f.fid));
   return {
     round: last ? last.n : 0, of: ROUNDS, at: last ? last.at : null, by: last ? last.by : null,
     typed: !!(last && last.typed), typedAt: last && last.typed ? last.typed.at : null, error: last && !last.typed ? last.error || null : null,

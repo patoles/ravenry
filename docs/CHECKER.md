@@ -494,7 +494,9 @@ local install, the person's daily use before the next.
   after its current step, never mixed with the person's half-typed draft).
   A round it could not type (a draft in the prompt, no live session) is
   kept and typed again every 15 s, and the Desk says why meanwhile; the
-  person's notes the same.
+  person's notes the same. While a round or a note is on its first try,
+  the Desk shows what it showed before (the call, the round before it):
+  it is said typed, or kept and why, only once that try ends.
 - **Again**: the worker commits and says done (its checks ticked, its
   session at rest, a new commit): the checker runs every check again, as
   for any piece of work that turned ready (step 3's trigger, once per

@@ -16,7 +16,7 @@
 // A list of them: the first whose `when` matches runs.
 // The log: { "submitted": "<the prompt's text>" } on Enter at the prompt,
 // { "picked": "<label>", "n": <number> } on Enter in the dialog, and
-// { "key": "up" | "down" | "backspace" } for those keys.
+// { "key": "up" | "down" | "backspace" } for those keys, and with `drain` { "ready": true } once its prompt is drawn.
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
@@ -42,10 +42,13 @@ function draw() {
 process.stdin.setRawMode(true);
 process.stdin.resume();
 // `drain`: what was typed into its pane before it started (keys pressed while another program ran there) is not
-// taken as typed: input in its first half second is dropped.
+// taken as typed: input in its first half second is dropped. Its prompt is drawn only once it takes keys, as the real
+// one's is (it was drawn at once, and a line the hub typed at that prompt in the half second was dropped unseen), and
+// then logged ({ "ready": true }) so a check can wait for it.
+const DRAIN_MS = 500;
 const since = Date.now();
 process.stdin.on('data', (b) => {
-  if (st.drain && Date.now() - since < 500) return;
+  if (st.drain && Date.now() - since < DRAIN_MS) return;
   // A bracketed paste's markers carry nothing here.
   let s = b.toString('utf8').replace(/\x1b\[20[01]~/g, '');
   while (s.length) {
@@ -80,4 +83,6 @@ process.stdin.on('data', (b) => {
   draw();
 });
 for (const sig of ['SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(0));
-draw();
+// Until then its screen is blank, never the screen of what ran there before.
+if (st.drain) { process.stdout.write('\x1b[2J\x1b[H'); setTimeout(() => { draw(); log({ ready: true }); }, DRAIN_MS); }
+else draw();
