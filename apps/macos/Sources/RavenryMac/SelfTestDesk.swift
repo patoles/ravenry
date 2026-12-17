@@ -61,6 +61,8 @@ extension SelfTestBoard {
         check("desk_moving_lines", d.rows["work:\(moving?.id ?? "")"] != nil && d.rows["work:\(waiting?.id ?? "")"] != nil)
         check("desk_gate_is_a_call", d.rows["gate:\(gated?.id ?? "")"] != nil && d.buttons["gate:\(gated?.id ?? ""):0"] != nil)
         check("desk_waits_chip_shown", findLabel(d) { $0.hasPrefix("waits on Sync settings") })
+        // One session, one row: notes-app's second plan inside its session's row (SelfTestDeskDriven.swift).
+        deskDriven(d, hub, syncing: syncing, waiting: waiting)
         // Idle opened (it folds as the board's sidebar does, SelfTestIdleFold.swift deskIdleFold): every project listed.
         d.host?.setIdleOpen(true)
         _ = wait(3) { d.rows["project:map-sketch"] != nil }
@@ -377,6 +379,8 @@ extension SelfTestBoard {
 
         // Nothing in the middle column cut at its edge, at the least width and with the chat panel open (SelfTestDeskFit.swift).
         deskFit(d, chord)
+        // Every row opens on the side of the switch chosen last, a plan's or none (SelfTestDeskDriven.swift).
+        deskTabMemory(d, hub, syncing: hub.state?.works.first { $0.title == "Sync settings across devices" }, chord: chord)
         // A session selected: what it is, its Now line, why it cannot be accepted, Give it a done-when (one line), its context.
         // Its own press: a click on the gap between a working row's lines, in a window that is not key (off screen it
         // never is), only brings the window forward.

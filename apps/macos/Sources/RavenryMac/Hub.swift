@@ -361,6 +361,13 @@ struct HubWork {
         guard let w = raw["waitsOn"] as? [String: Any], let t = w["title"] as? String else { return nil }
         return (w["id"] as? String, t)
     }
+    /// The live session that drives it with another plan of its project (hub/server/works.mjs driverOf): its Desk
+    /// row's key, the piece of work that session is in (nil: a session of none), its step as a line; nil when it has a
+    /// session of its own, or its project none.
+    var drivenBy: (key: String, work: String?, line: String)? {
+        guard let d = raw["drivenBy"] as? [String: Any], let k = d["key"] as? String else { return nil }
+        return (k, d["work"] as? String, d["line"] as? String ?? line)
+    }
     var acceptedAt: String? { (raw["accepted"] as? [String: Any])?["at"] as? String }
     /// Done by itself (docs/CHECKER.md section 7): work done in place with nothing to merge, under Done today with
     /// Reopen, never asked to be accepted.

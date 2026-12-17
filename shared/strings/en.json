@@ -2207,6 +2207,7 @@
   "desk.removeWorktreeGo": "Remove it",
   "desk.cancel": "Cancel",
   "desk.waitsOn": "waits on {title}",
+  "desk.alsoA11y": "Also {title}: {step}",
   "desk.closeDetail": "Close",
   "desk.intentDoneWhen": "Intent · done when",
   "desk.noChecks": "No done-when check: it is done when every step is.",

@@ -769,6 +769,13 @@ final class DeskView: Box {
     /// reply, its details).
     enum PanelTab { case chat, other }
     private(set) var panelTab: PanelTab = .other
+    /// The side of the switch the person chose last (Chat, or its other side: Working, Last reply, Details), kept for
+    /// the app's run: a row of Working or Idle opens its panel there, a piece of work's row and a session's alike
+    /// (2026-12-17: "Projects with a plan like Side Out Roblox have Chat and Details and always open on Details when
+    /// clicking on the card"; a session's row kept its tab only while a session's panel stayed open, a piece of work's
+    /// row always opened its Details). Set only by the switch; a call's, a Back to you card's or a gate's press, and
+    /// Open its chat, open where they always did and leave it as it is.
+    var tabChosen: PanelTab = .other
     /// The chat of the session whose panel shows it, kept across a new state (its pages, its place, what was sent).
     private(set) var chat: DeskChat?
     /// The chats opened last (the shown one first): one opened again shows its last items at once, then what is new.
@@ -1359,9 +1366,8 @@ final class DeskView: Box {
 
     /// A live session of no piece of work: its detail beside the list.
     func select(session key: String?) {
-        // Another session picked while a session's panel is open keeps its tab (a quick look at several chats); a
-        // panel opened anew shows what it showed before.
-        if key == nil || selectedSession == nil { panelTab = .other }
+        // Its panel on the side of the switch the person chose last (tabChosen), whatever was open before.
+        if key != nil { panelTab = tabChosen }
         selectedSession = key
         if panelTab == .chat, let k = key { attachChat(k, lastReply: false) }
         selected = nil
@@ -1389,8 +1395,15 @@ final class DeskView: Box {
         log.append("chat \(key)\(lastReply ? " at its last reply" : "")")
     }
 
-    /// The panel's Chat / Working switch.
+    /// A piece of work's row in Working pressed: its panel on the side of the switch the person chose last (tabChosen),
+    /// as a session's row: its worker's chat on Chat (DeskWorkChat.swift), else its Details.
+    func rowPressed(work w: HubWork) {
+        if tabChosen == .chat, let st = current, let k = workChatKey(st, w) { log.append("row \(w.id) on its chat"); openChat(k) } else { select(work: w.id) }
+    }
+
+    /// The panel's Chat / Working switch: the side chosen, kept for every row opened after (tabChosen).
     func showTab(_ tab: PanelTab) {
+        tabChosen = tab
         guard tab != panelTab else { return }
         panelTab = tab
         if tab == .chat, let k = selectedSession { attachChat(k, lastReply: false) }
@@ -2577,15 +2590,18 @@ final class DeskView: Box {
         // A worker on cards at work is drawn as its piece of work, never as a session line of its own.
         let busyS = ds.filter { $0.group == "moving" && !$0.inWork }
         if !moving.isEmpty || !busyS.isEmpty {
-            out.append(head("desk.moving", "work", moving.count + busyS.count))
+            // One session, one row (DeskDriven.swift): a plan its row's session drives besides its own is a line inside it.
+            let merged = DeskView.mergeDriven(moving, busyS)
+            out.append(head("desk.moving", "work", merged.rows.count + busyS.count))
             let ids = moving.flatMap { w in [w.id] + w.sessions.compactMap { ($0["surfaceId"] as? String).map { "\(w.project)/\($0)" } } } + busyS.map(\.key)
             // Each piece of work with its worker's chat (DeskWorkChat.swift): Open its chat on its row. Its session read as
             // its key was (anySession: the Desk's list, the page's, the one held while its panel is open), so a row kept
             // for the same key draws the same link and the same ring (0.1.142 parts_never_stale: a session held but gone
             // from the Desk's list lit the kept row, not the one built again).
-            let chats = moving.map { workChatKey(st, $0) }
+            let chats = merged.rows.map { workChatKey(st, $0) }
             out.append(part("moving", DeskView.sigOf([moving.map(\.raw), busyS.map(\.raw), chats.map { $0 ?? "" }]) + partCtx(ids, sel: false)) {
-                DK.card(zip(moving, chats).map { movingLine($0, chat: $1.flatMap { anySession(st, $0) }) } + busyS.map { sessionLine($0) }, spacing: 8, radius: 14, pad: 12)
+                DK.card(zip(merged.rows, chats).map { movingLine($0, chat: $1.flatMap { anySession(st, $0) }, also: merged.also["work:\($0.id)"]) }
+                        + busyS.map { sessionLine($0, also: merged.also["session:\($0.key)"]) }, spacing: 8, radius: 14, pad: 12)
             })
         }
         // Waiting on others: the board's section, each with what it waits on.
@@ -3361,9 +3377,9 @@ final class DeskView: Box {
 
     /// A piece of work in Moving: its proof so far, its Now line, Open its chat (its worker's, `chat`), how long since
     /// it started, its model.
-    private func movingLine(_ w: HubWork, chat: HubDeskSession?) -> NSView {
+    private func movingLine(_ w: HubWork, chat: HubDeskSession?, also: [HubWork]? = nil) -> NSView {
         // A worker on a structured transport (docs/WORKERS.md, the card picture A): its own line.
-        if let st = w.raw["stream"] as? [String: Any] { return streamLine(w, st, chat: chat) }
+        if let st = w.raw["stream"] as? [String: Any] { return streamLine(w, st, chat: chat, also: also) }
         var items: [NSView?] = []
         // Green only once every check is proven; until then the second text colour, as the rest of the line.
         if w.total > 0 {
@@ -3385,15 +3401,17 @@ final class DeskView: Box {
         let m = w.raw["model"] as? [String: Any]
         items.append(fixedLabel((m?["short"] as? String) ?? w.modelShort ?? "", Fonts.pt(12), "tx3"))
         let h = DK.leadRow(DK.dot(w.state == "you" ? "you" : "work"), project: w.projectName, title: w.title, rest: items)
-        let r = selLook(boxed(h, fill: nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6)), work: w.id, session: chat?.key)
-        return pressable(r, key: "work:\(w.id)") { [weak self] in self?.select(work: w.id) }
+        // The plans its session drives besides this one, a line each under its title (DeskDriven.swift).
+        let body: NSView = alsoLines(also, inset: 18).map { vstack([h, $0], spacing: 3) } ?? h
+        let r = selLook(boxed(body, fill: nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6)), work: w.id, session: chat?.key)
+        return pressable(r, key: "work:\(w.id)") { [weak self] in self?.rowPressed(work: w) }
     }
 
     /// A piece of work whose worker runs on cards, or was taken over in its terminal (docs/WORKERS.md, the card picture
     /// A): the project and "for 4 min · Opus 5.5" on its first row, the title under it; then the cards chip and the Now
     /// line from the stream (Running and the command in code type, its seconds), or the terminal chip and "You took it
     /// over at 14:12. Its cards wait until you give it back."; then Open in terminal or Back to cards, a link.
-    private func streamLine(_ w: HubWork, _ st: [String: Any], chat: HubDeskSession?) -> NSView {
+    private func streamLine(_ w: HubWork, _ st: [String: Any], chat: HubDeskSession?, also: [HubWork]? = nil) -> NSView {
         let cards = (st["drive"] as? String) != "terminal"
         let since = st["since"] as? String
         let model = w.modelShort ?? st["modelName"] as? String
@@ -3460,12 +3478,12 @@ final class DeskView: Box {
         } else {
             linkRow = hstack([DeskMark(cards ? "term" : "cards", "link", size: 14), link, spring()], spacing: 6, insets: NSEdgeInsets(top: 0, left: 18, bottom: 0, right: 0))
         }
-        let body = vstack([top, hstack(under, spacing: 7, insets: NSEdgeInsets(top: 4, left: 18, bottom: 0, right: 0)), linkRow], spacing: 6)
+        let body = vstack([top, alsoLines(also, inset: 18), hstack(under, spacing: 7, insets: NSEdgeInsets(top: 4, left: 18, bottom: 0, right: 0)), linkRow], spacing: 6)
         // At work on cards, its session's panel (its Now, the box to Steer it, its chat); else the piece of work's.
         let sk = (w.sessions.first { ($0["live"] as? Bool) == true }?["surfaceId"] as? String).map { "\(w.project)/\($0)" }
         let r = selLook(boxed(body, fill: nil, radius: 8, insets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)), work: w.id, session: sk)
         let p = pressable(r, key: "work:\(w.id)") { [weak self] in
-            if let k = sk, let x = self?.current?.deskSession(k), DeskView.cardsAtWork(x) { self?.select(session: k) } else { self?.select(work: w.id) }
+            if let k = sk, let x = self?.current?.deskSession(k), DeskView.cardsAtWork(x) { self?.select(session: k) } else { self?.rowPressed(work: w) }
         }
         p.setAccessibilityLabel([w.projectName, w.title, chipWords.stringValue].joined(separator: ", "))
         return p
@@ -3493,8 +3511,8 @@ final class DeskView: Box {
 
     /// A live session of no piece of work, as a line (Moving, Idle): its title, project, "no done-when", what it does
     /// or last said, how long, its model.
-    private func sessionLine(_ x: HubDeskSession) -> NSView {
-        if x.group == "moving" { return workingLine(x) }
+    private func sessionLine(_ x: HubDeskSession, also: [HubWork]? = nil) -> NSView {
+        if x.group == "moving" { return workingLine(x, also: also) }
         let busy = x.group == "moving"
         var items: [NSView?] = [DK.dashTag(t("desk.noDoneWhen"))]
         // Asked for its done-when and not answered yet: it says so, in place of what it does.
@@ -3514,8 +3532,8 @@ final class DeskView: Box {
     /// A working session in Moving (the desk6 picture A): its title, project, "no done-when" and model; under it what
     /// it does now, for how long, and the commits it made since the person asked; then, when it said so, what the
     /// person does next, in their colour. Never its title again as its Now line.
-    private func workingLine(_ x: HubDeskSession) -> NSView {
-        if let a = x.away { return awayLine(x, a) }
+    private func workingLine(_ x: HubDeskSession, also: [HubWork]? = nil) -> NSView {
+        if let a = x.away { return awayLine(x, a, also: also) }
         let open = quietChat(x)
         buttons["movingChat:\(x.key)"] = open.button
         let top = DK.leadRow(DK.live(7), project: x.projectName, title: x.title, rest: [DK.dashTag(t("desk.noDoneWhen")), spring(),
@@ -3533,7 +3551,7 @@ final class DeskView: Box {
             }
         }
         under.append(spring())
-        var lines: [NSView?] = [top, hstack(under, spacing: 7, insets: NSEdgeInsets(top: 0, left: 24, bottom: 0, right: 0))]
+        var lines: [NSView?] = [top, alsoLines(also, inset: 24), hstack(under, spacing: 7, insets: NSEdgeInsets(top: 0, left: 24, bottom: 0, right: 0))]
         if askingDraft(x) == nil, let list = bgList(x) { lines.append(vstack([list], insets: NSEdgeInsets(top: 0, left: 24, bottom: 0, right: 0))) }
         if let n = x.next {
             lines.append(hstack([Icon("ring-you", "you", size: 11), yields(label(t("desk.thenYou", ["next": n]), Fonts.pt(12), "you")), spring()], spacing: 6,
@@ -3549,7 +3567,7 @@ final class DeskView: Box {
     /// A working session whose machine is away (docs/REMOTE.md, F4, the asleep picture A): it stays in Moving, its dot
     /// and tag in the state's colour (asleep purple, no answer red); where its Now line was, "studio Mac is asleep since
     /// 14:02" and what it was doing last; Wait (an alert when it is back) and Try again now under it.
-    private func awayLine(_ x: HubDeskSession, _ a: DeskAway) -> NSView {
+    private func awayLine(_ x: HubDeskSession, _ a: DeskAway, also: [HubWork]? = nil) -> NSView {
         let open = quietChat(x)
         buttons["movingChat:\(x.key)"] = open.button
         let top = DK.leadRow(DK.dot(a.tint, 8), project: x.projectName, title: x.title, rest: [DK.dashTag(t("desk.noDoneWhen")), spring(),
@@ -3557,7 +3575,7 @@ final class DeskView: Box {
                              spacing: 9, titleInset: 24, machine: x.machine, kind: x.machineKind, away: a)
         let inset = NSEdgeInsets(top: 0, left: 24, bottom: 0, right: 0)
         // How long, at the right of the state ("asleep 12 min"), never taking the project's room on the top line.
-        var lines: [NSView?] = [top, hstack([Icon(a.mark, a.tint, size: 12), yields(label(DK.awayHead(a), Fonts.pt(13.5, .semibold), a.tint)), spring(), fixedLabel(DK.awayFor(a), Fonts.pt(12), "tx3")], spacing: 6, insets: inset)]
+        var lines: [NSView?] = [top, alsoLines(also, inset: 24), hstack([Icon(a.mark, a.tint, size: 12), yields(label(DK.awayHead(a), Fonts.pt(13.5, .semibold), a.tint)), spring(), fixedLabel(DK.awayFor(a), Fonts.pt(12), "tx3")], spacing: 6, insets: inset)]
         if let l = DK.awayLast(a) { lines.append(hstack([yields(label(l, Fonts.pt(12.5), "tx2")), spring()], spacing: 0, insets: inset)) }
         lines.append(hstack([awayActs(x, a, place: "row:"), spring()], spacing: 0, insets: NSEdgeInsets(top: 4, left: 24, bottom: 0, right: 0)))
         let r = selLook(boxed(vstack(lines, spacing: 4), fill: nil, radius: 8, insets: NSEdgeInsets(top: 7, left: 6, bottom: 9, right: 8)), session: x.key, ring: true)
@@ -4288,7 +4306,7 @@ final class DeskView: Box {
         let wk = current.flatMap { detailsWork($0, x) }
         let other = t(wk != nil ? "desk.chatTabDetails" : x.group == "moving" ? "desk.chatTabWorking" : x.group == "back" && x.reply != nil ? "desk.chatTabReply" : "desk.chatTabDetails")
         var items: [NSView?] = [seg(t("desk.chatTab"), on: panelTab == .chat, key: "tabChat") { [weak self] in self?.showTab(.chat) },
-                                seg(other, on: panelTab != .chat, key: "tabOther") { [weak self] in if let w = wk { self?.select(work: w.id) } else { self?.showTab(.other) } }]
+                                seg(other, on: panelTab != .chat, key: "tabOther") { [weak self] in if let w = wk { self?.tabChosen = .other; self?.select(work: w.id) } else { self?.showTab(.other) } }]
         if context, let pct = x.contextPct {
             let words = x.contextLine.map { t("desk.contextFoot", ["pct": "\(pct)", "line": "\($0)"]) } ?? t("desk.contextFootOnly", ["pct": "\(pct)"])
             items += [DK.Meter(CGFloat(pct), "tx2", width: 90), yields(label(words, Fonts.pt(12), "tx2"))]
