@@ -425,7 +425,9 @@ try {
   check('bar_keeps_the_rest', bar.map((b) => b.k).join(',') === 'desk,talk,ideas,more' && !bar[1].badge, bar.map((b) => `${b.k}:${b.badge}`).join(' '));
   const chips = await p.evaluate(() => [...document.querySelectorAll('#dk .dk-chip:not(.nt-up)')].map((c) => c.innerText.trim()));
   // A worker listed inside its piece of work (`inWork`) is its piece of work's row, never counted again.
-  const nMoving = st0.works.filter((w) => w.state === 'moving').length + st0.desk.sessions.filter((s) => s.group === 'moving' && !s.inWork).length;
+  // A plan its session drives with another (`drivenBy`) is a line inside that session's row, never a row (mergeDriven).
+  const insideRow = (w) => !!w.drivenBy && (w.drivenBy.work ? st0.works.some((h) => h.id === w.drivenBy.work && h.state === 'moving' && !h.drivenBy) : st0.desk.sessions.some((s) => s.key === w.drivenBy.key && s.group === 'moving' && !s.inWork));
+  const nMoving = st0.works.filter((w) => w.state === 'moving' && !insideRow(w)).length + st0.desk.sessions.filter((s) => s.group === 'moving' && !s.inWork).length;
   check('chips_say_the_counts', JSON.stringify(chips) === JSON.stringify([T('desk.nCalls', { n: nCalls }), T('pdesk.toAccept', { n: 1 }), T('pdesk.moving', { n: nMoving }), T('pdesk.waits', { n: st0.desk.waits.length })]), JSON.stringify(chips));
   // A piece of work made in a talk that nobody started (desk-fixture.mjs TALK_TITLE): the hub says unstarted, and the
   // phone never draws it under Working nor counts it there (2026-12-07: "Is it normal an Idea appears as Working?").
@@ -433,6 +435,37 @@ try {
   const mvSeen = await p.evaluate((title) => ({ head: ((document.getElementById('dk-moving') || {}).innerText || '').replace(/\s+/g, ' ').trim(), rows: [...document.querySelectorAll('#dk .dk-mv, #dk .dk-mvw')].filter((e) => e.innerText.includes(title)).length, anywhere: document.getElementById('dk').innerText.includes(title) }), TALK_TITLE);
   check('unstarted_work_not_working', !!unst && unst.state === 'unstarted' && !mvSeen.rows && !mvSeen.anywhere && mvSeen.head === `${T('desk.moving')} · ${nMoving}`
     && !st0.works.some((w) => w.id === unst.id && w.state === 'moving'), JSON.stringify({ state: unst && unst.state, ...mvSeen, nMoving }));
+  // ---------------------------------------------------------------- one session, one row (2026-12-17)
+  // "Side Out Roblox appears twice": notes-app's second plan has no session of its own; the hub says its project's
+  // live session drives it (drivenBy, inside "Sync settings across devices"), and Working draws it as a line inside
+  // that row: notes-app once in Working, its second plan's title and what it waits on under the first's, a tap on that
+  // line opening its project's page.
+  {
+    const sync = st0.works.find((w) => w.title === 'Sync settings across devices'), scr = st0.works.find((w) => w.title === 'Settings screen on the phone');
+    const seen = await p.evaluate((id) => {
+      const list = document.getElementById('dk-moving').closest('.dk-sec').querySelector('.dk-list');
+      const rows = [...list.children].filter((e) => /notes-app/.test((e.querySelector('.dk-mv .p') || {}).innerText || ''));
+      const al = list.querySelector(`.dk-al[data-dk-work="${id}"]`);
+      const host = al && al.closest('.dk-mvw');
+      const r = al && al.getBoundingClientRect(), hr = host && host.querySelector('.dk-mv .l2').getBoundingClientRect();
+      return { rows: rows.length, ownRow: [...list.querySelectorAll('.dk-mv .l2')].some((e) => e.innerText.trim() === 'Settings screen on the phone'), host: host ? host.querySelector('.dk-mv .l2').innerText.trim() : null, words: al ? al.innerText.replace(/\s+/g, ' ').trim() : null, under: !!(r && hr && r.top >= hr.bottom - 1 && r.left >= hr.left - 1), w: r ? Math.round(r.width) : 0, vw: innerWidth };
+    }, scr && scr.id);
+    check('driven_plan_inside_its_session_row', !!sync && !!scr && !!scr.drivenBy && scr.drivenBy.work === sync.id && seen.rows === 1 && !seen.ownRow && seen.host === sync.title && seen.under
+      && seen.words === `Settings screen on the phone · ${T('desk.waitsOn', { title: sync.title })}`, JSON.stringify({ drivenBy: scr && scr.drivenBy, ...seen }));
+    const el = p.locator(`#dk .dk-al[data-dk-work="${scr && scr.id}"]`).locator('xpath=ancestor::div[contains(@class,"dk-mvw")][1]');
+    if (await el.count()) { await el.scrollIntoViewIfNeeded(); await sleep(250); const f = path.join(OUT, 'working-one-row-two-plans.png'); await el.screenshot({ path: f }); pictures.push(f); }
+    // A tap on that line: its project's page, as its own row with no session opened it.
+    const { c: ca, p: pa } = await opened(412, 915);
+    const sel = `#dk .dk-al[data-dk-work="${scr && scr.id}"]`;
+    let went = null;
+    if (await pa.locator(sel).count()) {
+      await pa.locator(sel).scrollIntoViewIfNeeded();
+      await pa.tap(sel);
+      for (let i = 0; i < 40 && !went; i++) { const h = await pa.evaluate(() => decodeURIComponent(location.hash)); if (h.includes('desk/project/notes-app')) went = h; else await sleep(100); }
+    }
+    check('driven_plan_line_opens_its_project', !!went, went || 'no project page');
+    await ca.close();
+  }
   const order = await p.evaluate(() => [...document.querySelectorAll('#dk [data-dk-card]')].map((e) => e.dataset.dkCard));
   check('every_call_has_its_card', order.length === nCalls && order.includes(`cp:${cpOf('pick').id}`) && order.includes(`gate:${gateWork.id}`) && order.includes(`s:${row('reel-maker').key}`), order.join(' '));
   // ---------------------------------------------------------------- a working session's next step

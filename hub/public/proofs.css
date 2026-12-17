@@ -113,6 +113,15 @@
 .dk-mvls{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;margin:-4px 0 8px 33px;min-width:0}
 .dk-mvls .dk-lk{font-size:13px}
 .dk-mvls .dk-cknow{margin:0}
+/* The plans its session drives besides its own (desk-view.js alsoHtml): a line each under the row's title. */
+.dk-also{display:flex;flex-direction:column;gap:2px;margin:-5px 14px 8px 33px;min-width:0}
+.dk-al{all:unset;box-sizing:border-box;display:flex;align-items:flex-start;gap:6px;min-width:0;padding:2px 0;font-size:13px;line-height:1.4;color:var(--tx3);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.dk-al .ic{flex:none;margin-top:3px;color:var(--tx3)}
+.dk-al .tt{flex:none;max-width:60%;color:var(--tx2);font-size:13.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-al .sep{flex:none}
+.dk-al .st{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-al .wo{font-size:12px;color:var(--wait);border:1px solid color-mix(in srgb,var(--wait) 60%,transparent);border-radius:5px;padding:0 6px;overflow-wrap:anywhere}
+.dk-stream .dk-also{margin-top:0}
 .dk-stream .dk-stls{margin:0 14px 6px 33px}
 .dk-stls .dk-lk{font-size:14.5px}
 .dk-stls .dk-stl{margin:0}

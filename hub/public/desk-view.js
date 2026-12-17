@@ -151,12 +151,12 @@ export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(),
   if (rs && rs.call) { live.unshift(rs.call); fresh.unshift(rs.call); }
   const ready = works.filter((w) => w.state === 'ready');
   const accepted = works.filter((w) => w.state === 'accepted' && w.accepted && sameDay(w.accepted.at, now)).sort((a, b) => (ms(b.accepted.at) || 0) - (ms(a.accepted.at) || 0));
-  const moving = [
+  const moving = mergeDriven([
     // A piece of work that needs the person only for a check by hand (the checker on: its asks, in Your calls) still works, as on the Mac.
     ...works.filter((w) => w.state === 'moving' || (w.state === 'you' && !w.gate && !(w.calls || []).length)).map((w) => ({ type: 'work', key: `w:${w.id}`, work: w })),
     // A worker on cards at work (`inWork`) is drawn as its piece of work, never as a session of its own.
     ...rows.filter((r) => r.group === 'moving' && !r.inWork).map((r) => ({ type: 'session', key: `s:${r.key}`, row: r })),
-  ];
+  ]);
   const waits = Array.isArray(desk.waits) ? desk.waits : [];
   // Being checked (docs/CHECKER.md step 3): its checker runs or waits; the chip and the section only while the
   // checker is on or a run is left, so with it off the Desk is as it was.
@@ -165,6 +165,40 @@ export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(),
   // Sent back (docs/CHECKER.md step 5): a failed check back with its worker, one line each.
   const back = works.filter((w) => w.state === 'back');
   return { calls: live, fresh, later, sent: done, restart: rs && rs.line, ready, accepted, moving, waits, checking, checker, back, counts: { calls: live.length, accept: ready.length, moving: moving.length, working: moving.filter((x) => !(x.row && x.row.away)).length, waits: waits.length, checking: checking.length, back: back.length } };
+}
+
+/**
+ * One session, one row in Working (2026-12-17: "Side Out Roblox appears twice"): a piece of work driven by a live
+ * session with another plan (hub/server/works.mjs driverOf, `drivenBy`) goes inside that session's row while that row
+ * is in Working (`also` on the row: a piece of work's row for a session inside a piece of work, else the session's
+ * own); else it stays a row of its own, as a plan of a project with no live session. As the Mac's DeskDriven.swift.
+ */
+export function mergeDriven(items) {
+  const workRow = new Map(items.filter((x) => x.type === 'work').map((x) => [x.work.id, x]));
+  const sessionRow = new Map(items.filter((x) => x.type === 'session').map((x) => [x.row.key, x]));
+  const out = [];
+  for (const x of items) {
+    const d = x.type === 'work' && x.work.drivenBy;
+    const host = !d ? null : d.work ? (d.work !== x.work.id && workRow.has(d.work) && !workRow.get(d.work).work.drivenBy ? workRow.get(d.work) : null) : sessionRow.get(d.key) || null;
+    if (host) (host.also = host.also || []).push(x.work); else out.push(x);
+  }
+  return out;
+}
+
+/**
+ * The plans a Working row carries besides its own, a line each under its title: the plan's mark, its title, its step
+ * or what it waits on. A tap opens its project's page, as a plan's own row with no session does.
+ */
+// The plan mark the Mac draws there (shared/icons/nav-plans.svg).
+const PLAN_MARK = '<svg class="ic" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 3.5h7M4 7h7M4 10.5h7"/><circle cx="1.8" cy="3.5" r=".6" fill="currentColor"/><circle cx="1.8" cy="7" r=".6" fill="currentColor"/><circle cx="1.8" cy="10.5" r=".6" fill="currentColor"/></svg>';
+export function alsoHtml(ws, o) {
+  if (!ws || !ws.length) return '';
+  const { t } = o;
+  return `<div class="dk-also">${ws.map((w) => {
+    const step = (w.drivenBy && w.drivenBy.line) || w.line || '';
+    const words = w.waitsOn ? `<span class="wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</span>` : `<span class="st">${esc(step)}</span>`;
+    return `<button class="dk-al" data-goto="${esc(w.project)}" data-dk-work="${esc(w.id)}" aria-label="${esc(t('desk.alsoA11y', { title: w.title, step: w.waitsOn ? t('desk.waitsOn', { title: w.waitsOn.title }) : step }))}">${PLAN_MARK}<span class="tt">${esc(w.title)}</span><span class="sep">·</span>${words}</button>`;
+  }).join('')}</div>`;
 }
 
 /**
@@ -1185,7 +1219,9 @@ export function movingLine(x, o) {
     // Its worker's chat, as a working session's row and the Mac's row open it (2026-12-13: "Why tapping episode-tutor
     // opens the terminal view?"); the Live screen stays one tap away in the chat's head. No session, its project.
     const ws = workSession(w);
-    const wk = liveChatKey(w) || (ws ? `s:${w.project}/${ws.surfaceId}` : null);
+    // With none of its own, the session that drives it with another plan (mergeDriven), as the Mac's workChatKey.
+    const dk = w.drivenBy ? `s:${w.drivenBy.key}` : null;
+    const wk = liveChatKey(w) || (ws ? `s:${w.project}/${ws.surfaceId}` : null) || dk;
     const open = wk ? `data-dk="chat" data-dk-key="${esc(wk)}"` : `data-goto="${esc(w.project)}"`;
     // Where it runs, in its own worktree (docs/CHECKER.md section 7), and a Roll back that brought it back.
     const wt = ownWt(w);
@@ -1194,32 +1230,36 @@ export function movingLine(x, o) {
     // Now line, and Open in terminal or Back to cards under the row.
     // Its worker's chat, as a working session's row opens it (2026-12-09: a piece of work had no way to its chat on the
     // Desk): Open its chat under the row, the chat in the panel beside the Desk on an iPad sideways.
-    const ck = liveChatKey(w);
+    const ck = liveChatKey(w) || dk;
     const chat = ck ? openChat(ck, o) : '';
-    if (w.stream) return streamLine(w, o, { open: ws ? `data-dk="trace" data-dk-key="${esc(`s:${w.project}/${ws.surfaceId}`)}"` : open, chat });
+    // The plans its session drives besides this one, a line each under its row (mergeDriven).
+    const also = alsoHtml(x.also, o);
+    if (w.stream) return streamLine(w, o, { open: ws ? `data-dk="trace" data-dk-key="${esc(`s:${w.project}/${ws.surfaceId}`)}"` : open, chat, also });
     const line = `<button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${pr}${now}</span>${where ? `<span class="l4">${esc(where)}</span>` : ''}</span></button>`;
     // Stopped: its worktree may be thrown away, said in words before (a confirm here).
     if (wt && wt.removable) {
       const asking = o.confirm && o.confirm.has(`wt-remove:${w.id}`);
       const refused = refusedWords(w, t, ['remove']);
-      return `<div class="dk-mvw">${line}${chat ? `<div class="dk-mvls">${chat}</div>` : ''}${asking ? `<div class="dk-mvc">${confirmBox(o, `wt-remove:${w.id}`, t('desk.removeWorktreeSay', { folder: wt.name, branch: wt.branch }), t('desk.removeWorktreeGo'), 'wt-remove', w.id)}</div>` : `<button class="dk-lk dk-cknow" data-dk="wt-remove-ask" data-dk-work="${esc(w.id)}">${esc(t('desk.removeWorktree'))}</button>`}${refused ? `<div class="dk-refused dk-mvc" role="alert">${esc(refused)}</div>` : ''}</div>`;
+      return `<div class="dk-mvw">${line}${also}${chat ? `<div class="dk-mvls">${chat}</div>` : ''}${asking ? `<div class="dk-mvc">${confirmBox(o, `wt-remove:${w.id}`, t('desk.removeWorktreeSay', { folder: wt.name, branch: wt.branch }), t('desk.removeWorktreeGo'), 'wt-remove', w.id)}</div>` : `<button class="dk-lk dk-cknow" data-dk="wt-remove-ask" data-dk-work="${esc(w.id)}">${esc(t('desk.removeWorktree'))}</button>`}${refused ? `<div class="dk-refused dk-mvc" role="alert">${esc(refused)}</div>` : ''}</div>`;
     }
     // With the checker on: Check now, its checks proven at its last commit by a separate session (docs/CHECKER.md).
     const check = o.checkerOn && w.state !== 'accepted' ? `<button class="dk-lk dk-cknow" data-dk="check" data-dk-work="${esc(w.id)}"${o.busy && o.busy.has(`check:${w.id}`) ? ' disabled' : ''}>${esc(t('desk.checkNow'))}</button>` : '';
-    if (!chat && !check) return line;
-    return `<div class="dk-mvw">${line}<div class="dk-mvls">${chat}${check}</div></div>`;
+    if (!chat && !check) return also ? `<div class="dk-mvw">${line}${also}</div>` : line;
+    return `<div class="dk-mvw">${line}${also}<div class="dk-mvls">${chat}${check}</div></div>`;
   }
   const r = x.row;
   // Its machine asleep or not answering (docs/REMOTE.md, F4, the asleep picture A): the row stays here, its dot
   // purple (asleep) or red (no answer), and says so where the Now line is, since when and what it was doing last,
   // with Wait and Try again now under it.
   if (r.away) return awayRow(x, o);
+  const also = alsoHtml(x.also, o);
   const right = [t('desk.forTime', { time: span(r.nowAt || r.since, o.now) || '' }), r.model && r.model.short].filter(Boolean).join(' · ');
   // Waiting on its background work: what each does, the list opening under the row (bgLineHtml).
   const bg = hasBg(r.nowBg) ? r.nowBg : null;
   const now = bg ? bgLineHtml(bg, r.now, x.key, o, 'now work') : `<span class="now work">${esc(r.now || t('desk.nowWorking'))}</span>`;
   const row = `<button class="dk-mv" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}${machineTag(r.machine, t, r.machineKind)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(r.title)}</span><span class="l3${bg ? ' bgl' : ''}">${tagOf(t('desk.sessionTag'), 'dash')}${now}</span>${nextWords(r.next) ? `<span class="l3 you">${esc(t('desk.thenYou', { next: nextWords(r.next) }))}</span>` : ''}</span></button>`;
-  return bg ? `<div class="dk-mvw dk-bgw">${row}${bgListHtml(bg, x.key, o)}</div>` : row;
+  if (bg) return `<div class="dk-mvw dk-bgw">${row}${also}${bgListHtml(bg, x.key, o)}</div>`;
+  return also ? `<div class="dk-mvw">${row}${also}</div>` : row;
 }
 
 /** A Moving row whose machine is away: its line (a button to its chat), then the away state and its actions. */
@@ -1229,7 +1269,7 @@ function awayRow(x, o) {
   const a = r.away;
   const right = [r.model && r.model.short, t(a.how === 'asleep' ? 'desk.awayAsleepFor' : 'desk.awaySilentFor', { time: span(a.since, o.now) || '' })].filter(Boolean).join(' · ');
   const row = `<button class="dk-mv away ${a.how}" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}${machineTag(r.machine, t, r.machineKind, a)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(r.title)}</span></span></button>`;
-  return `<div class="dk-mvw dk-awayw ${a.how}">${row}<div class="dk-away">${awayLines(a, o)}${awayActs(r.key, a, o)}</div></div>`;
+  return `<div class="dk-mvw dk-awayw ${a.how}">${row}${alsoHtml(x.also, o)}<div class="dk-away">${awayLines(a, o)}${awayActs(r.key, a, o)}</div></div>`;
 }
 
 /**
@@ -1284,7 +1324,7 @@ const hhmm = (iso) => { const d = new Date(iso); return Number.isFinite(d.getTim
  * command in code type, how long), or that the person took it over; then
  * Open in terminal or Back to cards, a link under the row.
  */
-export function streamLine(w, o, { open, chat = '' }) {
+export function streamLine(w, o, { open, chat = '', also = '' }) {
   const { t } = o;
   const st = w.stream || {};
   const cards = st.drive !== 'terminal';
@@ -1309,7 +1349,7 @@ export function streamLine(w, o, { open, chat = '' }) {
     : `<button class="dk-lk dk-stl" data-dk="${cards ? 'takeover' : 'handback'}" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${cards ? KI.term : KI.cards}${esc(t(cards ? 'desk.openInTerminal' : 'desk.backToCards'))}</button>`;
   // Open its chat beside Open in terminal (its worker's chat, movingLine).
   const links = chat && !asking ? `<div class="dk-mvls dk-stls">${link}${chat}</div>` : `${link}${chat ? `<div class="dk-mvls dk-stls">${chat}</div>` : ''}`;
-  return `<div class="dk-mvw dk-stream"><button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${chip}</span>${nowHtml}</span></button>${links}</div>`;
+  return `<div class="dk-mvw dk-stream"><button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${chip}</span>${nowHtml}</span></button>${also}${links}</div>`;
 }
 
 /** What a session said the person does next (`ravenry next`): the hub's row carries it as { text, at } (server/sessionnext.mjs view). */
