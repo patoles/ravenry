@@ -336,6 +336,12 @@ them.
   switch, its wait words and Start it (DESK-021); every remote state (REMOTE.md:
   the machine tag, files both ways, Trace's files column, asleep and no answer,
   words waiting for a machine).
+- Working, Mac and phone (2026-12-17): every row opening its panel on the
+  tab chosen last, a plan's row as a session's (DESK-043; `sidetest --screen
+  desk` desk_tab_*); one session, one row, a second plan as a line inside its
+  session's row, opening that plan (DESK-044; `sidetest --screen desk`
+  desk_driven_*, `desk-web-check` driven_plan_*). Proven on the demo board,
+  not yet a flow at his scale.
 - Mac keys: Shift+Cmd+E, Shift+Cmd+N, Cmd+T and Cmd+1..9 inside the Desk
   (NAV-015/016); Esc in Trace going to the terminal; Cmd+X, Cmd+Z, Shift+Cmd+Z
   in a Desk box (A11Y-011).

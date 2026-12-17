@@ -553,6 +553,34 @@ Projects and the board's own window are retired; the Desk is the only shell
 idlefold` and the phone checks pass with Open on: Desk, and the maintainer
 has worked a full day on it without landing in the old window).
 
+## The panel's tab: the one chosen last
+
+2026-12-17: "projects without [a plan] show Chat and Last Reply and reopen on
+the last tab selected. Projects with a plan like Side Out Roblox have Chat
+and Details and always open on Details when clicking on the card". One rule
+on the Mac: the side of the panel's switch the person pressed last (Chat, or
+its other side: Working, Last reply, Details; `DeskView.tabChosen`) is where
+every row of Working and Idle opens its panel, a piece of work's row and a
+session's alike, opened anew or moved from another row. A piece of work's
+row on Chat opens its worker's chat (with Details beside it), on its other
+side its Details. A call's, a Back to you card's and a gate's press, and
+Open its chat, open where they always did and leave the choice as it is.
+The phone opens every row on its chat, a plan or not, as before. Check:
+`sidetest --screen desk` desk_tab_*.
+
+## One session, one row in Working
+
+2026-12-17: "Side Out Roblox appears twice". A plan with no live session of
+its own, in a project with a live session, is drawn inside that session's
+row (the hub's `drivenBy`, docs/FEATURES.md DESK-044): a line under the
+row's title with the plan mark, the plan's title and its step (or what it
+waits on). A press on that line opens that plan: on the Mac its panel
+(Details, its Chat the driving session's), on the phone its project's page.
+Working's count counts rows. While that session's row is not in Working,
+and in a project with no live session, the plan keeps its own row. Checks:
+`sidetest --screen desk` desk_driven_*, `desk-web-check`
+driven_plan_*.
+
 ## The Desk's column holds its place
 
 2026-12-08, found while fixing a flaky flow check (3139ec81): a session
