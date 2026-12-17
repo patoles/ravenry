@@ -482,5 +482,32 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   check('a piece of work in its own worktree never takes the project\'s session', works.workOf('pond', P.surfaceId) === null && works.get(id2).sessions.length === 0, JSON.stringify(works.get(id2).sessions));
 }
 
+// ---------------------------------------------------------------- one session, two plans (2026-12-17)
+// A session on its project's first plan wrote a second one into the brief by hand: the hub made it a piece of work
+// with no session, and the Desk listed the project twice in Working ("Idle at step 1 of 4"). It is driven by the
+// project's live session (drivenBy): the Desk draws it inside that session's row. With no live session, as before.
+{
+  const dir3 = path.join(MC, 'proj-two');
+  fs.mkdirSync(dir3, { recursive: true });
+  const bf3 = path.join(dir3, 'BRIEF.md');
+  const second = ['### Power-ups', 'Started: 2026-11-26 15:00.', 'Goal: "Power-ups for living players"', '', '- [ ] Do: Item boxes in the sim', '- [ ] Do: Item boxes on screen', '- [?] Gate: The person plays'].join('\n');
+  fs.writeFileSync(bf3, `# Side\n\n## Plan\n${PLAN_A.replace('Wind gusts at the arena edge', 'First playable')}\n\n${second}\n`);
+  const plans3 = () => brief.parseBrief(fs.readFileSync(bf3, 'utf8')).plan;
+  const D = { surfaceId: 'ravenry:pd', sessionId: 'sid-d', topic: 'First playable', state: 'working', live: true, handed: false, working: true, startedAt: '2026-11-26T12:00:00Z' };
+  const proj3 = (sessions, over = {}) => ({ id: 'side', name: 'side', primary: D.surfaceId, brief: { file: bf3, plan: plans3() }, sessions, ...over });
+  let l3 = works.finish(works.build([proj3([D])]), []);
+  const first = l3.find((w) => w.title === 'First playable'), pu = l3.find((w) => w.title === 'Power-ups');
+  check('two plans, one session: the first takes the session, the second none', first && pu && first.sessions.length === 1 && pu.sessions.length === 0 && pu.state === 'moving', JSON.stringify(pu && pu.sessions));
+  check('the second is driven by that session, inside its piece of work', pu.drivenBy && pu.drivenBy.key === 'side/ravenry:pd' && pu.drivenBy.work === first.id && first.drivenBy === null, JSON.stringify(pu.drivenBy));
+  check('its step said as a step, never "Idle at"', pu.drivenBy.line === 'Step 1 of 3: Item boxes in the sim' && pu.line.startsWith('Idle at step 1 of 3'), `${pu.drivenBy.line} | ${pu.line}`);
+  // No live session in the project: its own row, as before.
+  l3 = works.finish(works.build([proj3([{ ...D, live: false, state: 'none', working: false }])]), []);
+  const pu3 = l3.find((w) => w.title === 'Power-ups');
+  check('no live session in the project: driven by none, its line as before', pu3 && pu3.drivenBy === null && pu3.line.startsWith('Idle at step'), JSON.stringify(pu3 && pu3.drivenBy));
+  // A plain program never drives one.
+  l3 = works.finish(works.build([proj3([{ ...D, live: false, state: 'none', working: false }, { surfaceId: 'ravenry:pp', state: 'working', live: true, program: { state: 'running' } }])]), []);
+  check('a plain program never drives a plan', l3.find((w) => w.title === 'Power-ups').drivenBy === null);
+}
+
 console.log(failed ? `\n${failed} failed, ${passed} passed` : `\nall ${passed} passed`);
 process.exit(failed ? 1 : 0);

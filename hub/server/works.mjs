@@ -398,6 +398,27 @@ const DONE_CARDS = 12;
  * The pieces of work as the board shows them. `autoDone` false: nothing is done by itself (the Ready to accept path,
  * for a check of what a ready card carries).
  */
+/**
+ * The live session that drives a plan of no session of its own (2026-12-17: a session on its project's first plan
+ * wrote a second one into the brief by hand and drove it through a background agent; the hub made that plan a piece of
+ * work with no session, and the Desk listed the project twice in Working, the second "Idle at step 1 of 4"). One
+ * session, one row: such a plan goes inside the row of its project's live session, the project's primary first, else
+ * one at work on another running plan of the project, else the newest. A checker's session never drives one. Null
+ * when the project has no live session: the plan keeps its own row, as before. `x`: an item of the pass.
+ */
+function driverOf(x, pass) {
+  const { p } = x;
+  const checkers = new Set(pass.filter((y) => y.p.id === p.id).flatMap((y) => y.rec.sessions.filter((e) => e.how === 'checker').map((e) => e.surfaceId)));
+  const cands = (p.sessions || []).filter((s) => s.surfaceId && liveForDesk(s) && !checkers.has(s.surfaceId));
+  if (!cands.length) return null;
+  const hostOf = (s) => last.bySession.get(`${p.id}/${s.surfaceId}`) || null;
+  const s = cands.find((c) => c.surfaceId === p.primary)
+    || cands.find((c) => hostOf(c))
+    || [...cands].sort((a, b) => String(b.startedAt || '').localeCompare(String(a.startedAt || '')))[0];
+  const host = hostOf(s);
+  return { key: `${p.id}/${s.surfaceId}`, surfaceId: s.surfaceId, work: host && host !== x.rec.id ? host : null };
+}
+
 export function finish(pass, checkpoints = [], { checker = null, back = null, autoDone = true } = {}) {
   const on = !!(checker && checker.on);
   const now = planNow();
@@ -520,6 +541,10 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
         assistant: s ? s.assistant || null : null, modelShort: s ? s.modelShort || null : null, modelName: s ? s.modelName || null : null,
       };
     });
+    // Driven by its project's live session (driverOf): the row of that session on the Desk carries it as a line of its
+    // own, its step said as a step at work, never "Idle at" (its session works on it, or rests between its plans).
+    const drv = state === 'moving' && !live.length && !rec.worktree && !unstarted ? driverOf(x, pass) : null;
+    const drivenBy = drv ? { ...drv, line: cur && d.state !== 'stopped' && d.state !== 'paused' ? `Step ${cur.n} of ${d.total}: ${cur.text}` : line } : null;
     const w = waitsOnOf(o);
     // Ready to accept, or done by itself today: what it came to, step by step (plansteps.mjs, the accept-what picture
     // A), so its card says what the person accepts, or what was done. Only then: the Desk sends every work to every
@@ -562,6 +587,9 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
       // Its worker on a structured transport (server/workers.mjs): who drives (cards or its terminal), since when,
       // and its Now line from the stream; null for a session in a terminal, as every session before phase 3.
       stream: top && top.stream ? top.stream : null,
+      // The live session that drives it with another plan of its project (driverOf): { key, surfaceId, work (the
+      // piece of work that session is in, or null), line (its step) }; null when it has a session of its own or none.
+      drivenBy,
     });
   }
   // Needs you, ready, moving, then accepted, each newest first.
