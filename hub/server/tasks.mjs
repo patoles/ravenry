@@ -174,74 +174,30 @@ function finishedOf(e, ids) {
   return out;
 }
 
-function subagentFiles(transcriptPath) {
-  const dir = path.join(transcriptPath.replace(/\.jsonl$/, ''), 'subagents');
-  try {
-    return fs.readdirSync(dir).filter((f) => /^agent-[A-Za-z0-9_-]+\.jsonl$/.test(f))
-      .map((f) => ({ f: path.join(dir, f), t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((x, y) => y.t - x.t).map((x) => x.f);
-  } catch { return []; }
-}
+// A listed agent's own transcript: <transcript>/subagents/agent-<id>.jsonl.
+const agentFile = (transcriptPath, id) => path.join(transcriptPath.replace(/\.jsonl$/, ''), 'subagents', `agent-${id}.jsonl`);
+const kindOf = (t) => String((t && t.type) || '').toLowerCase();
 
-// Ids of tasks the transcripts show as finished: a completed, failed or
-// killed notification with no restart after it, in the session's own
-// transcript or in the transcript of the subagent that started the task.
-// A task a subagent started (a shell, say) whose subagent has finished
-// counts as finished too: nothing is left to wait on it.
-export function finishedTaskIds(transcriptPath, ids) {
-  const want = [...new Set((ids || []).filter((x) => typeof x === 'string' && x))];
-  const out = new Set();
-  if (!want.length || !transcriptPath) return out;
-  const main = indexed(transcriptPath);
-  if (!main) return out;
-  for (const id of finishedOf(main, want)) out.add(id);
-  const left = want.filter((id) => !out.has(id));
-  if (!left.length) return out;
-  // Not settled by the session's own transcript. A task the session itself
-  // started is named there (its launch result carries the id), so one that
-  // is named and has no finished notification is running. One that is not
-  // named was started by a subagent: find the subagent whose transcript
-  // names it, newest first, at most 96 MB of them in all (16 MB each).
-  // Its subagent finished: nothing is left to wait on it. Not found at
-  // all: running, as Claude Code says.
-  const named = namedIn(transcriptPath, main, left);
-  const todo = new Set(left.filter((id) => !named.has(id)));
-  if (!todo.size) return out;
-  let budget = 96 * 1024 * 1024;
-  for (const f of subagentFiles(transcriptPath)) {
-    if (!todo.size || budget <= 0) break;
-    const e = indexed(f, Math.min(16 * 1024 * 1024, budget));
-    if (!e) continue;
-    budget -= e.size - e.base;
-    const here = [...namedIn(f, e, [...todo])];
-    if (!here.length) continue;
-    for (const id of here) todo.delete(id);
-    const ended = finishedOf(e, here);
-    const owner = path.basename(f).slice('agent-'.length, -'.jsonl'.length);
-    const ownerDone = finishedOf(main, [owner]).size > 0;
-    for (const id of here) if (ownerDone || ended.has(id)) out.add(id);
-  }
-  return out;
-}
-
-// Monitor tasks a Monitor call really started, in the session's transcript
-// or a subagent's: its result reads "Monitor started (task <id>, ...". Claude
-// Code also lists watches it keeps for itself as running monitors (a page
-// published with the Artifact tool keeps one for good); nothing launched
-// those, nothing will finish them, and they are not work in progress.
-function launchedMonitors(transcriptPath, ids) {
-  const found = new Set();
-  const main = indexed(transcriptPath);
-  if (main) for (const id of ids) if (main.monitors.has(id)) found.add(id);
-  if (found.size === ids.length) return found;
-  let budget = 96 * 1024 * 1024;
-  for (const f of subagentFiles(transcriptPath)) {
-    if (found.size === ids.length || budget <= 0) break;
-    const e = indexed(f, Math.min(16 * 1024 * 1024, budget));
-    if (!e) continue;
-    budget -= e.size - e.base;
-    for (const id of ids) if (e.monitors.has(id)) found.add(id);
-  }
-  return found;
+// Shells and monitors outlive whoever started them, and nothing reports
+// one a finished subagent left behind. So one counts only while something
+// still waits on it: the session itself (its own transcript started it and
+// holds no finished notification for it, and for a monitor a Monitor call
+// started it: Claude Code also lists watches it keeps for itself as running
+// monitors, one for good per page published with the Artifact tool, which
+// no Monitor call started and nothing will finish), or a subagent this same Stop lists as still running (that
+// subagent's transcript started it). Anything else, named nowhere the check
+// reads, is not running. Before (0.1.160), a shell named nowhere counted as
+// running "as Claude Code says", and the owners were looked for in the
+// newest 96 MB of subagent transcripts: a session with 1.7 GB of them kept
+// nine `until ! pgrep -f ...` loops (each matching its own command line, so
+// endless) that two subagents finished the day before had started, its
+// turn's end showed as working, and its hand-off stayed queued (2026-12-17).
+// Other kinds (an agent, a workflow, a teammate) report back into the
+// session: Claude Code's word stands for them unless the transcript says
+// they finished.
+function heldShells(e, ids) {
+  const ended = finishedOf(e, ids);
+  return ids.filter((id) => !ended.has(id));
 }
 
 // ---- the same, for the board's main thread: read in 256 KB chunks, the
@@ -316,38 +272,32 @@ async function namedInAsync(file, e, ids) {
 
 // runningTasks for the board: the same answer, never holding its main thread.
 export async function runningTasksAsync(input) {
-  const ts = Array.isArray(input && input.background_tasks) ? input.background_tasks : [];
-  const live = ts.filter((t) => t && RUNNING.has(String(t.status || '').toLowerCase()) && !HOUSEKEEPING.has(String(t.type || '').toLowerCase()));
+  const live = liveOf(input);
   if (!live.length || !input.transcript_path) return live;
   const file = input.transcript_path;
-  const ids = [...new Set(live.map((t) => t.id).filter((x) => typeof x === 'string' && x))];
   const main = await indexedAsync(file);
   if (!main) return live;
-  const done = finishedOf(main, ids);
-  const left = ids.filter((id) => !done.has(id));
-  const named = left.length ? await namedInAsync(file, main, left) : new Set();
-  const todo = new Set(left.filter((id) => !named.has(id)));
-  const mons = new Set(live.filter((t) => String(t.type || '').toLowerCase() === 'monitor').map((t) => t.id));
-  const monFound = new Set([...mons].filter((id) => main.monitors.has(id)));
-  if (todo.size || monFound.size < mons.size) {
-    let budget = 96 * 1024 * 1024;
-    for (const f of subagentFiles(file)) {
-      if ((!todo.size && monFound.size === mons.size) || budget <= 0) break;
-      const e = await indexedAsync(f, Math.min(16 * 1024 * 1024, budget));
-      if (!e) continue;
-      budget -= e.size - e.base;
-      for (const id of mons) if (e.monitors.has(id)) monFound.add(id);
-      if (!todo.size) continue;
-      const here = [...await namedInAsync(f, e, [...todo])];
-      if (!here.length) continue;
-      for (const id of here) todo.delete(id);
-      const ended = finishedOf(e, here);
-      const owner = path.basename(f).slice('agent-'.length, -'.jsonl'.length);
-      const ownerDone = finishedOf(main, [owner]).size > 0;
-      for (const id of here) if (ownerDone || ended.has(id)) done.add(id);
-    }
+  const done = finishedOf(main, idsOf(live));
+  const left = live.filter((t) => !done.has(t.id));
+  const loose = left.filter((t) => LEFT_RUNNING.has(kindOf(t)));
+  if (!loose.length) return left;
+  const shells = idsOf(loose.filter((t) => kindOf(t) !== 'monitor'));
+  const named = shells.length ? await namedInAsync(file, main, shells) : new Set();
+  const held = new Set([...named, ...idsOf(loose.filter((t) => kindOf(t) === 'monitor' && main.monitors.has(t.id)))]);
+  let todo = idsOf(loose).filter((id) => !held.has(id));
+  let budget = 96 * 1024 * 1024;
+  for (const owner of runningOwners(left)) {
+    if (!todo.length || budget <= 0) break;
+    const f = agentFile(file, owner);
+    const e = await indexedAsync(f, Math.min(16 * 1024 * 1024, budget));
+    if (!e) continue;
+    budget -= e.size - e.base;
+    const mons = todo.filter((id) => e.monitors.has(id));
+    const here = [...await namedInAsync(f, e, todo.filter((id) => !mons.includes(id)))];
+    for (const id of heldShells(e, [...here, ...mons])) held.add(id);
+    todo = todo.filter((id) => !here.includes(id) && !mons.includes(id));
   }
-  return live.filter((t) => !done.has(t.id) && (String(t.type || '').toLowerCase() !== 'monitor' || monFound.has(t.id)));
+  return left.filter((t) => !LEFT_RUNNING.has(kindOf(t)) || held.has(t.id));
 }
 
 // What a person's "Hand off now" does not wait for: a shell or a monitor
@@ -361,19 +311,44 @@ export const holdsManual = (t) => !LEFT_RUNNING.has(String((t && t.type) || '').
 // The kinds among running tasks, for the event record (background_kinds).
 export const kindsOf = (ts) => [...new Set((ts || []).map((t) => String((t && t.type) || '').toLowerCase()).filter(Boolean))].sort();
 
+// The tasks Claude Code listed as in flight, before any check.
+function liveOf(input) {
+  const ts = Array.isArray(input && input.background_tasks) ? input.background_tasks : [];
+  return ts.filter((t) => t && RUNNING.has(String(t.status || '').toLowerCase()) && !HOUSEKEEPING.has(kindOf(t)));
+}
+const idsOf = (ts) => [...new Set(ts.map((t) => t && t.id).filter((x) => typeof x === 'string' && x))];
+// The agents of this Stop's list still running: the only launchers whose
+// shells and monitors still count (one transcript each, by its id).
+const runningOwners = (left) => idsOf(left.filter((t) => kindOf(t) === 'subagent')).filter((id) => /^[A-Za-z0-9_-]{1,80}$/.test(id));
+
 // The background tasks of a Stop hook input that are still running.
 export function runningTasks(input, { transcript = true } = {}) {
-  const ts = Array.isArray(input && input.background_tasks) ? input.background_tasks : [];
-  const live = ts.filter((t) => t && RUNNING.has(String(t.status || '').toLowerCase()) && !HOUSEKEEPING.has(String(t.type || '').toLowerCase()));
+  const live = liveOf(input);
   if (!live.length || !transcript || !input.transcript_path) return live;
-  const done = finishedTaskIds(input.transcript_path, live.map((t) => t.id));
-  let left = live.filter((t) => !done.has(t.id));
-  const mons = left.filter((t) => String(t.type || '').toLowerCase() === 'monitor').map((t) => t.id);
-  if (mons.length) {
-    const launched = launchedMonitors(input.transcript_path, mons);
-    left = left.filter((t) => String(t.type || '').toLowerCase() !== 'monitor' || launched.has(t.id));
+  const file = input.transcript_path;
+  const main = indexed(file);
+  if (!main) return live;
+  const done = finishedOf(main, idsOf(live));
+  const left = live.filter((t) => !done.has(t.id));
+  const loose = left.filter((t) => LEFT_RUNNING.has(kindOf(t)));
+  if (!loose.length) return left;
+  const shells = idsOf(loose.filter((t) => kindOf(t) !== 'monitor'));
+  const named = shells.length ? namedIn(file, main, shells) : new Set();
+  const held = new Set([...named, ...idsOf(loose.filter((t) => kindOf(t) === 'monitor' && main.monitors.has(t.id)))]);
+  let todo = idsOf(loose).filter((id) => !held.has(id));
+  let budget = 96 * 1024 * 1024;
+  for (const owner of runningOwners(left)) {
+    if (!todo.length || budget <= 0) break;
+    const f = agentFile(file, owner);
+    const e = indexed(f, Math.min(16 * 1024 * 1024, budget));
+    if (!e) continue;
+    budget -= e.size - e.base;
+    const mons = todo.filter((id) => e.monitors.has(id));
+    const here = [...namedIn(f, e, todo.filter((id) => !mons.includes(id)))];
+    for (const id of heldShells(e, [...here, ...mons])) held.add(id);
+    todo = todo.filter((id) => !here.includes(id) && !mons.includes(id));
   }
-  return left;
+  return left.filter((t) => !LEFT_RUNNING.has(kindOf(t)) || held.has(t.id));
 }
 
 // A record of what Claude Code really sent, so the next surprise in this

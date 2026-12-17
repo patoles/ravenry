@@ -73,6 +73,10 @@ try {
   const rec = (s, type, extra, at) => JSON.stringify({ type, cwd: s.folder, sessionId: s.sid, timestamp: at, ...extra }) + '\n';
   const usage = { input_tokens: 8, cache_creation_input_tokens: 3000, cache_read_input_tokens: 200000, output_tokens: 300 };
 
+  // recipe-box sent its dev server to the background: the launch names it,
+  // so the server is the session's own (server/tasks.mjs).
+  const RB = S['recipe-box'];
+  fs.appendFileSync(RB.transcript, rec(RB, 'user', { message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-dev', content: 'Command running in background with ID: bdevsrv1.' }] }, toolUseResult: { backgroundTaskId: 'bdevsrv1', stdout: '' } }, ago(1.1)));
   // Each transcript ends on a finished turn.
   for (const id of Object.keys(S)) fs.appendFileSync(S[id].transcript, rec(S[id], 'system', { subtype: 'turn_duration' }, ago(1)));
   // paper-boat: asked in its chat, it wrote the hand-off into its brief and finished.

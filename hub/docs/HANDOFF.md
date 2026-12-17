@@ -267,8 +267,12 @@ The hook never blocks a stop when:
   holds as `running` or `pending` (`{ id, type, status, description,
   agent_type | command }`), but a long session can keep finished ones listed
   for hours, so `server/tasks.mjs` drops a task whose finished notification
-  is in the session's transcript (or whose subagent has finished), and Claude
-  Code's own housekeeping (`dream`, `auto-mode scan`, `memory import`). Any
+  is in the session's transcript, and Claude Code's own housekeeping
+  (`dream`, `auto-mode scan`, `memory import`). A shell or a monitor counts
+  only while something waits on it: the session's own transcript started it
+  (a monitor by a Monitor call), or a subagent the same list still holds as
+  running started it. One a finished subagent left behind, or one named
+  nowhere the check reads, is not running (docs/STATE-RULES.md). Any
   other status counts as not running, so an unknown word can never hold a
   hand-off back. The events hook logs each list it gets (ids, types and
   statuses only) to `~/.ravenry/logs/background-tasks.jsonl`;

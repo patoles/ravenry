@@ -153,6 +153,9 @@ p = await step('Stop ending on a question -> asked, with the question', { hook_e
 shot = await shoot(path.join(SHOTS, 'asked-from-events-phone.png'), { w: 390, h: 844, mobile: true });
 check('phone sheet: reason line names hook events', /^From hook events: turn ended/.test(shot.why) && !shot.errors.length, `"${shot.why}"`);
 
+// The test run it sent to the background: its launch names it, so it is
+// the session's own and still running (server/tasks.mjs).
+fs.appendFileSync(TR1, rec(SID1, PROJ, 'user', { message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-t1', content: 'Command running in background with ID: t1.' }] }, toolUseResult: { backgroundTaskId: 't1', stdout: '' } }, new Date().toISOString()) + '\n');
 p = await step('Stop with a background task running -> still working', { hook_event_name: 'Stop', last_assistant_message: 'Started the test run.', background_tasks: [{ id: 't1', type: 'shell', status: 'running' }] },
   (p) => sess(p, 'sf-ev-1').state === 'working' && p.state === 'work');
 

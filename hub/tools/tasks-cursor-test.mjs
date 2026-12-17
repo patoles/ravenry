@@ -44,10 +44,11 @@ const input = (ids) => ({ transcript_path: main, background_tasks: ids.map(([id,
 const ask = [['aDone1', 'subagent'], ['aRun1', 'subagent'], ['aSub1', 'subagent'], ['bSubShell', 'shell'], ['mLive1', 'monitor'], ['mDone1', 'monitor'], ['mArtifact', 'monitor'], ['aBack1', 'subagent'], ['xUnknown', 'shell']];
 const ids = (list) => list.map((t) => t.id).sort().join(',');
 // Running: aRun1, aSub1 (no notification), bSubShell (its subagent aSub1
-// has not finished), mLive1 (launched, not finished), xUnknown (named
-// nowhere: running, as Claude Code says). Not: aDone1, mDone1 (finished),
-// mArtifact (no Monitor call started it), aBack1 (finished).
-const want1 = 'aRun1,aSub1,bSubShell,mLive1,xUnknown';
+// is listed and has not finished), mLive1 (launched, not finished). Not:
+// aDone1, mDone1 (finished), mArtifact (no Monitor call started it), aBack1
+// (finished), xUnknown (a shell named nowhere: nothing waits on it,
+// server/tasks.mjs).
+const want1 = 'aRun1,aSub1,bSubShell,mLive1';
 
 const fresh = () => {
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(path.join(ROOT, 'server', 'tasks.mjs'))}).then((t) => { const a = Date.now(); const r = t.runningTasks(JSON.parse(process.argv[1])); console.log(JSON.stringify({ ids: r.map((x) => x.id).sort().join(','), ms: Date.now() - a })); });`, JSON.stringify(input(ask))], { env: { ...process.env }, encoding: 'utf8' });
@@ -67,7 +68,7 @@ check('a new process (a hook) gives the same answer from the cursor on disk', p1
 
 // Appended: aRun1 finished, aBack1 resumed by a SendMessage, a new monitor.
 fs.appendFileSync(main, note('aRun1', 'completed') + resume('aBack1') + monitor('mArtifact'));
-const want2 = 'aBack1,aSub1,bSubShell,mArtifact,mLive1,xUnknown';
+const want2 = 'aBack1,aSub1,bSubShell,mArtifact,mLive1';
 const sync2 = ids(tasks.runningTasks(input(ask)));
 const async2 = ids(await tasks.runningTasksAsync(input(ask)));
 const p2 = fresh();
@@ -81,7 +82,7 @@ const size = fs.statSync(main).size;
 fs.appendFileSync(main, note('aSub1', 'completed'));
 const t0 = Date.now();
 const p3 = fresh();
-const want3 = 'mArtifact,mLive1,xUnknown,aBack1'.split(',').sort().join(',');
+const want3 = 'mArtifact,mLive1,aBack1'.split(',').sort().join(',');
 check('a new process after an append: the subagent finished, so its shell is too', p3.ids === want3, `${p3.ids} (${Date.now() - t0} ms with start-up)`);
 const fullMs = (() => { const a = Date.now(); fs.readFileSync(main).toString('utf8').indexOf('<task-id>'); return Date.now() - a; })();
 const j = JSON.parse(fs.readFileSync(path.join(store, fs.readdirSync(store).find((f) => { try { return JSON.parse(fs.readFileSync(path.join(store, f), 'utf8')).file === main; } catch { return false; } })), 'utf8'));

@@ -66,6 +66,9 @@ const prompt = (text, at) => ({ type: 'user', cwd: PROJ, message: { role: 'user'
 const said = (text, at) => ({ type: 'assistant', cwd: PROJ, message: { model: 'claude-opus-5-5', content: [{ type: 'text', text }], usage }, timestamp: at });
 const wrote = (at) => ({ type: 'assistant', cwd: PROJ, message: { model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: 'tu' + n, name: 'Edit', input: { file_path: BRIEF, old_string: '## Hand-off\n', new_string: '## Hand-off\n- ...' } }], usage }, timestamp: at });
 const done = (at) => ({ type: 'system', subtype: 'turn_duration', cwd: PROJ, timestamp: at });
+// A shell the session sent to the background (a dev server): its launch
+// result names it, so it counts as the session's own (server/tasks.mjs).
+const bgShell = (id, at) => ({ type: 'user', cwd: PROJ, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-' + id, content: `Command running in background with ID: ${id}.` }] }, toolUseResult: { backgroundTaskId: id, stdout: '' }, timestamp: at });
 function transcript(sid, recs) {
   const f = path.join(TR, sid + '.jsonl');
   fs.writeFileSync(f, recs.map((r) => JSON.stringify(r)).join('\n') + '\n');
@@ -236,7 +239,7 @@ for (const [name, o, why] of refusals) {
   // The press itself, as the hub makes it: a session at rest at its prompt with a dev server left running.
   fs.writeFileSync(BRIEF, OLD_BRIEF);
   const sid = sidOf();
-  const tr = transcript(sid, [prompt('Restart the dev server and fix the header.', ago(3)), said('Fixed; the dev server runs on port 5300.', ago(0.2)), done(ago(0.2))]);
+  const tr = transcript(sid, [prompt('Restart the dev server and fix the header.', ago(3)), bgShell('bdev1', ago(2)), said('Fixed; the dev server runs on port 5300.', ago(0.2)), done(ago(0.2))]);
   const p = pane(screen('⏺ Fixed; the dev server runs on port 5300.\n\n✻ Worked for 40s · done 3:47 PM', '', '  1 shell · ? for shortcuts'));
   const r = await press(sid, tr, p, { atRest: shell.atRest, busy: shell.busy });
   check('root cause 1: a dev server left running no longer holds Hand off now: asked now', r.delivered === 'now' && p.typed.length === 1, r);
@@ -260,7 +263,7 @@ for (const [name, o, why] of refusals) {
   ]) {
     fs.writeFileSync(BRIEF, OLD_BRIEF);
     const sid = sidOf();
-    const tr = transcript(sid, [prompt('Fix the header.', ago(3)), said('Fixed.', ago(1)), done(ago(1))]);
+    const tr = transcript(sid, [prompt('Fix the header.', ago(3)), bgShell('bdevsrv1', ago(2)), said('Fixed.', ago(1)), done(ago(1))]);
     if (manual) h.writeMarker(sid, { state: 'queued', manualAt: ago(0.5), queuedAt: ago(0.5) });
     else fs.writeFileSync(path.join(MC, 'projects.json'), JSON.stringify({ version: 1, settings: { handoffThreshold: 10 }, projects: [{ id: 'proj', name: 'Proj', folder: PROJ, workspaces: [], brief: 'BRIEF.md' }] }, null, 2));
     const out = hookAt(sid, tr, tasks);

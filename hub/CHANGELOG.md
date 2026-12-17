@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A session whose turn ended no longer shows as working because of
+  background shells nothing waits on. A shell or a monitor counts at a
+  Stop only while the session itself started it or a subagent still
+  running did; one a finished subagent left behind (an endless wait loop,
+  say), or one named nowhere, does not. Before, such shells kept a row,
+  its phone row and its chat's live bubble on working after every turn's
+  end until Claude Code's idle notice, and held its hand-off queued.
 - An idea's mockup rounds draw their pictures in the installed app too:
   Quick Look draws each page at 800x500, in a frame of exactly that size,
   with no script, no network and only the page's own data: pictures.

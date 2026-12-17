@@ -143,10 +143,11 @@ try {
   }
   // What each Stop lists as in flight: every running one, 6 finished ones
   // Claude Code still holds, 2 watches no Monitor call started, and a
-  // shell named nowhere (running, as Claude Code says).
+  // shell named nowhere (left behind by a finished subagent: not running,
+  // server/tasks.mjs).
   const listed = [...launches.filter((t) => running.has(t.id)), ...launches.filter((t) => !running.has(t.id)).slice(20, 26), { id: 'mwatch01', type: 'monitor' }, { id: 'mwatch02', type: 'monitor' }, { id: 'bnowhere', type: 'shell' }]
     .map((t) => ({ id: t.id, type: t.type, status: 'running', ...(t.type === 'subagent' ? { agent_type: 'general-purpose' } : {}) }));
-  const bigRunning = running.size + 1;
+  const bigRunning = running.size;
   procs.push({ pid: 90100, ppid: 1, rssKb: 900000, startedAt: new Date(Date.now() - 7200e3).toISOString(), command: `claude --resume ${bigSid}`, cwd: bigCwd, env: 'TERM_PROGRAM=ravenry' });
   console.log(`the big session: ${Math.round(fs.statSync(bigTr).size / 1048576)} MB, 200 launches, ${listed.length} tasks listed at each Stop, ${bigRunning} really running`);
   fs.writeFileSync(path.join(root, 'ps.json'), JSON.stringify(procs));

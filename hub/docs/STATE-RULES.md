@@ -67,11 +67,24 @@ in" (below). It has no screen, and the board cannot type into it.
 | UserPromptSubmit | **working** |
 | Notification `permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `agent_needs_input` | **dialog** (needs you), with the notification's message as the line |
 | Notification `idle_prompt` | at rest, from the last Stop (below) |
-| Stop with `background_tasks` > 0 | **working** (waiting on its tasks) |
+| Stop with `background_tasks` > 0 | **working** (waiting on its tasks; which count, below the table) |
 | Stop | at rest: **asked** if it ends on a question and is under `questionHours` old, else **handback** under `handbackHours`, else **stale** (the same windows as below) |
 | SessionStart (`startup`, `resume`, `clear`, `fork`) | at rest from the transcript's last finished turn; **stale** when nothing was asked yet |
 | SessionStart `compact` | ignored (compaction can happen mid-turn) |
 | SessionEnd | **none** (session gone) |
+
+Which background tasks a Stop counts (server/tasks.mjs): those Claude Code
+lists as `running` or `pending`, less its housekeeping, less any whose
+finished notification is in the transcript. A shell or a monitor outlives
+whoever started it, and nothing reports one a finished subagent left behind,
+so it counts only while something waits on it: the session's own transcript
+started it (a monitor by a Monitor call), or a subagent this same Stop lists
+as still running started it (that subagent's transcript names it). One named
+nowhere the check reads is not running. On 2026-12-17 a session's every Stop
+listed nine endless `until ! pgrep -f ...` loops two finished subagents had
+started the day before; a shell named nowhere counted as running, so each
+turn's end showed as working (Desk, phone and the chat's live bubble) until
+Claude Code's idle notice a minute later, and its hand-off stayed queued.
 
 Other notification types (`auth_success`, `elicitation_complete`,
 `elicitation_response`, `agent_completed`, `quota_auto_resume_*`,

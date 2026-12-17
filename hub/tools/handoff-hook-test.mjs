@@ -65,6 +65,11 @@ function run(input, env = {}) {
 }
 const marker = (sid) => { try { return JSON.parse(fs.readFileSync(path.join(MC, 'handoffs', sid + '.json'), 'utf8')); } catch { return null; } };
 const stop = (sid, tp, extra = {}) => ({ session_id: sid, transcript_path: tp, cwd: PROJ, hook_event_name: 'Stop', stop_hook_active: false, background_tasks: [], session_crons: [], ...extra });
+// A shell the session itself sent to the background: its launch result
+// names it. Only such a shell (or one a still running subagent started)
+// counts as running (server/tasks.mjs).
+const shellLaunch = (id) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-' + id, content: `Command running in background with ID: ${id}.` }] }, toolUseResult: { backgroundTaskId: id, stdout: '' }, timestamp: '2026-11-02T20:00:40Z' });
+const launchShell = (tp, id) => { fs.appendFileSync(tp, JSON.stringify(shellLaunch(id)) + '\n'); return tp; };
 
 // 1. Below the line: silent exit 0, no marker.
 const low = transcript('low', 180000);
@@ -113,6 +118,7 @@ r = run(stop(SID, highS));
 check("deferral, then a tool result, the hook's own reason fed back and an interrupt: no ask", r.out === null && marker(SID).asks === 1);
 r = run(stop(SID, highS, { stop_hook_active: true, last_assistant_message: 'Hand-off deferred: not at a clean point.' }));
 check('a later stop still showing the DEFERRED line does not push the cooldown on', marker(SID).deferrals === 1);
+launchShell(highS, 'blive-s001');
 addRec(highS, { type: 'user', message: { role: 'user', content: 'looks good, carry on' } });
 r = run(stop(SID, highS, { background_tasks: [{ id: 'blive-s001', type: 'shell', status: 'running', description: 'x' }] }));
 check('deferral, then a new user prompt while a shell runs: no ask, queued for the shell', r.out === null && marker(SID).asks === 1 && marker(SID).lastCheck.why === '1 background task running', marker(SID).lastCheck.why);
@@ -151,7 +157,10 @@ r = run(stop(SM, low));
 check('manual request below 50%: blocks, says the user asked', r.out && /The user asked for a hand-off/.test(r.out.reason) && marker(SM).state === 'requested');
 
 // 10. Background work running: not a clean point, no block.
-r = run(stop('sess-bg-00001', high, { background_tasks: [{ id: 't1', type: 'shell', status: 'running', description: 'npm test' }] }));
+const highBg = path.join(TR, 'high-bg.jsonl');
+fs.copyFileSync(high, highBg);
+launchShell(highBg, 't1');
+r = run(stop('sess-bg-00001', highBg, { background_tasks: [{ id: 't1', type: 'shell', status: 'running', description: 'npm test' }] }));
 check('background task running: no block, queued', r.out === null && marker('sess-bg-00001')?.state === 'queued' && /background task/.test(marker('sess-bg-00001').lastCheck.why));
 
 // 10b. Background tasks in the shape Claude Code really sends (read from its
@@ -204,8 +213,8 @@ fs.mkdirSync(subDir, { recursive: true });
 const subRec = (sh) => JSON.stringify({ type: 'user', isSidechain: true, toolUseResult: { backgroundTaskId: sh, stdout: '' }, timestamp: '2026-11-02T20:00:20Z' }) + '\n';
 fs.writeFileSync(path.join(subDir, `agent-${agentIds[0]}.jsonl`), subRec('bdoneowner1'));
 fs.writeFileSync(path.join(subDir, `agent-${agentIds[1]}.jsonl`), subRec('bliveowner1'));
-const shells = runningTasks({ transcript_path: tsub, background_tasks: [{ id: 'bdoneowner1', type: 'shell', status: 'running', description: 'x', command: 'npm test' }, { id: 'bliveowner1', type: 'shell', status: 'running', description: 'x', command: 'npm test' }] });
-check("a subagent's shell: finished once its subagent finished, running while it runs", shells.length === 1 && shells[0].id === 'bliveowner1', JSON.stringify(shells.map((x) => x.id)));
+const shells = runningTasks({ transcript_path: tsub, background_tasks: [{ id: 'bdoneowner1', type: 'shell', status: 'running', description: 'x', command: 'npm test' }, { id: 'bliveowner1', type: 'shell', status: 'running', description: 'x', command: 'npm test' }, ...listed([agentIds[1]])] });
+check("a subagent's shell: finished once its subagent finished, running while it runs", shells.map((x) => x.id).sort().join(',') === ['bliveowner1', agentIds[1]].sort().join(','), JSON.stringify(shells.map((x) => x.id)));
 
 // Monitors. Claude Code lists watches it keeps for itself (one per page
 // published with the Artifact tool, for good) as running monitors that no
@@ -222,11 +231,11 @@ check('six monitors no Monitor call started are not work; a started, open Monito
 // write can show it.
 const SQ = 'sess-queued-w01';
 const stamp = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-const tq = taskTranscript('tq', { done: agentIds.slice(0, 3) });
+const tq = taskTranscript('tq', { done: agentIds.slice(0, 3), extra: [shellLaunch('blive-0001')] });
 r = run(stop(SQ, tq, { background_tasks: [{ id: 'blive-0001', type: 'shell', status: 'running', description: 'x', command: 'sleep 99' }] }));
 check('queued while a shell runs', marker(SQ)?.state === 'queued');
 const SQ2 = 'sess-queued-o01';
-const tq2 = transcript('tq2', 523000);
+const tq2 = launchShell(transcript('tq2', 523000), 'blive-0002');
 run(stop(SQ2, tq2, { background_tasks: [{ id: 'blive-0002', type: 'shell', status: 'running', description: 'x' }] }));
 check('a second session on the same brief: queued too', marker(SQ2)?.state === 'queued');
 // The first session writes the hand-off with a Bash call, after it was queued.
