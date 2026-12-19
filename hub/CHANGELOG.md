@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The Mac app no longer grows the longer it runs. Each event of the
+  terminal daemon (a pane printing, a bell) left its read copy in memory
+  for the app's life: a window up two days held 90,000 of them, 1.9 GB.
+  Each is now let go once read. The session panel's context bar no longer
+  leaves a watcher behind each time it is drawn, the window's own logs
+  keep their newest 2,000 lines, and the Desk's lists start fresh now and
+  then instead of keeping what AppKit notes for every row they ever
+  showed.
 - A note added to a failed check sent back to its worker no longer reads
   "typed once its prompt is free" on the phone for a moment while it is
   being typed, and a new round no longer reads "not typed into its worker
