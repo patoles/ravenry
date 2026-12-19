@@ -22,7 +22,7 @@ import QuartzCore
 
 extension SelfTestBoard {
     /// The main loop run in small steps until `cond` (a time measured to a few ms).
-    private func perfWait(_ timeout: Double, _ cond: () -> Bool) -> Bool {
+    func perfWait(_ timeout: Double, _ cond: () -> Bool) -> Bool {
         let end = Date().addingTimeInterval(timeout)
         while Date() < end {
             if cond() { return true }
@@ -50,7 +50,7 @@ extension SelfTestBoard {
     }
 
     /// Milliseconds from a press on `v` to `cond` and the window drawn; nil when it never came (5 s).
-    private func timedPress(_ v: NSView?, band: Bool = false, _ cond: () -> Bool) -> Double? {
+    func timedPress(_ v: NSView?, band: Bool = false, _ cond: () -> Bool) -> Double? {
         guard let v, v.window === window else { return nil }
         window.contentView?.layoutSubtreeIfNeeded()
         v.scrollToVisible(v.bounds)

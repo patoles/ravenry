@@ -67,6 +67,7 @@ extension SelfTestBoard {
         case "idlefold2": screenIdleFold2()
         case "runflow": screenRunFlow()
         case "pushes": screenPushes()
+        case "soak": screenSoak()
         case "perf": screenPerf()
         case "perf2": screenPerf2()
         case "hoverscroll": screenHoverScroll()
