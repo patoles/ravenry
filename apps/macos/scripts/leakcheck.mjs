@@ -14,7 +14,7 @@
 // the long pane prints its 10,000 rows again (as an agent told its size draws its whole transcript again).
 //
 // The checks: from the first lap to the last, at most a few of each class kept per lap whatever the pushes (the parsed
-// JSON of the daemon's events, the observers, the views), the footprint within 40 MB; past the first lap, at most 50
+// JSON of the daemon's events, the observers, the views), the footprint within 40 MB of lap 1's; past the first lap, at most 50
 // of the AppKit records a control leaves on the view it is added to kept per swap; the presses no slower at the last
 // lap than at the first, and the swap no slower while the long pane prints (the app's own checks).
 //
@@ -22,7 +22,9 @@
 //
 // SIDETEST_APP: the app to run (build/RavenryMac.app by default). LEAK_STATE=FILE: a GET /api/state copy in place of
 // the fixture's (a session of it moved into the daemon's long pane). LEAK_MSL=1: the app logs its allocations' stacks
-// (MallocStackLogging=lite), for malloc_history and leaks --traceTree on its pid while it runs.
+// (MallocStackLogging=lite), for malloc_history and leaks --traceTree on its pid while it runs. LEAK_OLDER_HUB=1: the
+// checkpoints without their words, as a hub from before 2026-11-09 sends them, so a packaged app (which bundles the
+// hub's files) fills them itself in JavaScriptCore on every push (OlderHub.swift).
 import { guardSpawns } from '../../../tools/test-env.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -74,13 +76,16 @@ function firstState() {
   const home = path.join(tmp, 'hub-home');
   fs.mkdirSync(home, { recursive: true });
   const out = execFileSync(process.execPath, ['--input-type=module', '-e', [
-    "const fs = await import('node:fs'); const side = await import(process.argv[1]); const works = await import(process.argv[2]);",
+    "const fs = await import('node:fs'); const side = await import(process.argv[1]); const works = await import(process.argv[2]); const cpw = await import(process.argv[4]);",
     "const f = JSON.parse(fs.readFileSync(process.argv[3], 'utf8')); const now = Date.parse(f.generatedAt);",
+    // Each checkpoint with its words, as a hub hands it out: without them the app takes the state for an older hub's
+    // and fills them itself in JavaScriptCore on every push (OlderHub.swift), which no current hub makes it do.
+    "if (!process.env.LEAK_OLDER_HUB) f.checkpoints = (f.checkpoints || []).map((c) => cpw.withWords(c, { platform: 'darwin', hubName: 'Mac', paneName: (p) => side.paneNameIn(f.projects, p) }));",
     'const marks = side.marksOf(f.projects, f.checkpoints, { now }); const sidebar = side.build(f.projects, { marks, now });',
     'const desk = works.deskView(f.projects, f.works || [], f.checkpoints || [], { now, sidebar, marks });',
     "process.stdout.write(JSON.stringify({ generatedAt: f.generatedAt, projects: f.projects, works: f.works || [], checkpoints: f.checkpoints || [], sidebar, desk, pages: [] }));"].join(' '),
-  path.join(REPO, 'hub', 'server', 'sidebar.mjs'), path.join(REPO, 'hub', 'server', 'works.mjs'), path.join(REPO, 'hub', 'tools', 'fixtures', 'desk-board-state.json')],
-  { env: { PATH: process.env.PATH, RAVENRY_HOME: home }, encoding: 'utf8' });
+  path.join(REPO, 'hub', 'server', 'sidebar.mjs'), path.join(REPO, 'hub', 'server', 'works.mjs'), path.join(REPO, 'hub', 'tools', 'fixtures', 'desk-board-state.json'), path.join(REPO, 'hub', 'server', 'cpwords.mjs')],
+  { env: { PATH: process.env.PATH, RAVENRY_HOME: home, ...(process.env.LEAK_OLDER_HUB ? { LEAK_OLDER_HUB: '1' } : {}) }, encoding: 'utf8' });
   const st = JSON.parse(out);
   // The person's size: each session's screen and its last turns, as the board carries them (about 900 KB in all).
   for (const p of st.projects) for (const s of p.sessions || []) {
@@ -201,7 +206,10 @@ if (laps.length >= 2) {
       checks.push({ name: `leak_${c.replace(/^_+/, '')}_per_swap`, ok: sw > 0 && g / sw <= 50, detail: `${l1[c] || 0} at lap 1, ${b[c] || 0} at lap ${k}: ${(g / Math.max(1, sw)).toFixed(1)} a swap over ${sw} swaps` });
     }
   }
-  checks.push({ name: 'leak_footprint_flat', ok: b.footprintMb - a.footprintMb <= 40, detail: `${a.footprintMb.toFixed(1)} MB at lap 0, ${b.footprintMb.toFixed(1)} MB at lap ${k}` });
+  // The footprint from the end of the warm-up (lap 1, the first stacks and caches filled; lap 0 when there are two):
+  // a steady leak shows there, a cache filling to its size does not.
+  const w = laps.length >= 3 ? laps[1] : a, wi = laps.length >= 3 ? 1 : 0;
+  checks.push({ name: 'leak_footprint_flat', ok: b.footprintMb - w.footprintMb <= 40, detail: `${a.footprintMb.toFixed(1)} MB at lap 0, ${w.footprintMb.toFixed(1)} MB at lap ${wi}, ${b.footprintMb.toFixed(1)} MB at lap ${k}` });
 } else checks.push({ name: 'leak_laps_read', ok: false, detail: `${laps.length} laps read` });
 fs.writeFileSync(path.join(OUT, 'laps.json'), JSON.stringify(laps, null, 2));
 try { console.log(fs.readFileSync(result + '.perf', 'utf8')); } catch { /* none */ }
