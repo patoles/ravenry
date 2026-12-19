@@ -155,6 +155,8 @@ final class PanelView: Box {
 
     /// Draws what is in front; nothing when nothing it shows changed.
     func update(state: HubState?, front: String?, pane: (id: String, name: String, cwd: String, command: [String])?, force: Bool = false) {
+        let u0 = CACurrentMediaTime()
+        defer { if SlowPress.timing { SlowPress.took("session panel", (CACurrentMediaTime() - u0) * 1000) } }
         // A card no longer open (answered, withdrawn, out of time): what was typed in its secret's field goes from memory.
         if let all = host?.hub.checkpoints {
             let open = Set(all.filter { $0["state"] as? String == "open" }.compactMap { $0["id"] as? String })

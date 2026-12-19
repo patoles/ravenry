@@ -102,6 +102,21 @@ extension SelfTestBoard {
                 }
             }
         }
+        // A press slower than the limit is said in app.log with what took its time (SlowPress.swift): with no limit, both
+        // presses on Idle are said, naming the Desk's build.
+        SlowPress.limitMs = 0
+        let said0 = SlowPress.lines.count
+        _ = autoreleasepool { timedPress(d.rows["fold:idle"], { drawnIdle() == idleIds.count }) }
+        autoreleasepool { settle(0.5) }
+        _ = autoreleasepool { timedPress(d.rows["fold:idle"], { drawnIdle() == 0 }) }
+        autoreleasepool { settle(0.5) }
+        SlowPress.limitMs = 1000
+        let said = Array(SlowPress.lines.dropFirst(said0))
+        AppLog.flush()
+        let inLog = said.last.map { l in (try? String(contentsOfFile: AppLog.path, encoding: .utf8))?.contains(l) == true } ?? false
+        let named = said.filter { $0.hasPrefix("slow: press on") && ($0.contains("desk build") || $0.contains("window render")) }
+        check("soak_slow_press_said", named.count >= 2 && inLog,
+              said.joined(separator: " | "))
         // The swap while the long pane prints its 10,000 rows again (an agent drawing its whole transcript again when told
         // its size: the window's "asked it to draw itself whole"): the app draws the rows on screen, never the scrollback,
         // so no slower than without.

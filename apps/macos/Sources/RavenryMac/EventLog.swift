@@ -26,7 +26,10 @@ import AppKit
 /// main thread. Under a test's HOME it is that HOME's (AppInstall.home).
 enum AppLog {
     private static let queue = DispatchQueue(label: "dev.ravenry.mac.applog")
-    static func write(_ line: String) { queue.async { AppInstall.shared.log(line) } }
+    static func write(_ line: String) {
+        if SlowPress.timing { SlowPress.logged(line) }
+        queue.async { AppInstall.shared.log(line) }
+    }
     static func window(_ line: String) { write("window: \(line)") }
     /// Waits until every line so far is in the file (a quit, the self-test).
     static func flush() { queue.sync {} }

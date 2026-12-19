@@ -365,6 +365,9 @@ final class Connection {
 
     /// Sends a request and waits for its answer (not on the reader thread).
     func call(_ method: String, _ params: [String: Any] = [:], timeout: TimeInterval = 10) throws -> [String: Any] {
+        // The main thread waiting on the daemon, named in a slow press's line (SlowPress.swift).
+        let t0 = DispatchTime.now().uptimeNanoseconds
+        defer { if SlowPress.timing { SlowPress.took("daemon \(method)", Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6) } }
         let sem = DispatchSemaphore(value: 0)
         var out: Result<[String: Any], ConnectionError> = .failure(.timeout)
         request(method, params) { r in

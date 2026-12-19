@@ -567,7 +567,7 @@ final class TerminalView: NSView, NSTextInputClient {
             metalLayer.presentsWithTransaction = sync
             let next = metalLayer.nextDrawable()
             lastWaitMs = (CACurrentMediaTime() - t0) * 1000
-            if lastWaitMs > DrawWatch.waitLimitMs { DrawWatch.shared.waited(self, ms: lastWaitMs, got: next != nil) }
+            if lastWaitMs > DrawWatch.waitLimitMs { DrawWatch.shared.waited(self, ms: lastWaitMs, got: next != nil); SlowPress.took("terminal \(pane) waiting for a drawable", lastWaitMs) }
             guard let drawable = next else { return }
             unshown += 1
             let presentAt = CACurrentMediaTime()

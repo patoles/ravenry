@@ -2006,6 +2006,8 @@ final class Board: NSObject {
     }
 
     func render(force: Bool = false) {
+        let r0 = CACurrentMediaTime()
+        defer { if SlowPress.timing { SlowPress.took("window render", (CACurrentMediaTime() - r0) * 1000) } }
         let st = hub.state
         if deskShown || deskFrame { desk.update(st) }
         followProgramSeen(st)

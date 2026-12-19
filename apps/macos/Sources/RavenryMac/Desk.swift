@@ -1776,6 +1776,11 @@ final class DeskView: Box {
         updateBuilt = false
         defer {
             updates.append(((CACurrentMediaTime() - t0) * 1000, updateBuilt))
+            // A slow press says which build took its time, and the build's slowest steps (SlowPress.swift).
+            if SlowPress.timing, updateBuilt {
+                SlowPress.took("desk build", (CACurrentMediaTime() - t0) * 1000)
+                for (name, ms) in buildSteps where ms >= 20 { SlowPress.took("desk build step \(name)", ms) }
+            }
             if updateBuilt { builtCount += 1 }
             if updates.count > 400 { updates.removeFirst(updates.count - 400) }
             if PerfTrace.on, updateBuilt { PerfTrace.line(String(format: "build %.1f (%@): ", (CACurrentMediaTime() - t0) * 1000, buildWhy.joined(separator: " ")) + buildSteps.map { "\($0.0) \(String(format: "%.1f", $0.1))" }.joined(separator: ", ") + "; parts \(partsLast.built) built, \(partsLast.reused) kept; column at \(Int(main.contentView.bounds.origin.y)) of \(Int(main.documentView?.frame.height ?? 0))\(main.isHidden ? " (hidden)" : "")\(framed ? ", framed" : "")") }

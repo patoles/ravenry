@@ -129,7 +129,10 @@ final class TerminalWindow: NSWindow {
             let hit = contentView?.hitTest(contentView?.superview?.convert(e.locationInWindow, from: nil) ?? e.locationInWindow)
             EventLog.shared.write("window scrollWheel hit \(hit.map { String(describing: type(of: $0)) } ?? "none") firstResponder \(firstResponder.map { String(describing: type(of: $0)) } ?? "none") key \(isKeyWindow)")
         }
+        // A press slower than a second is said in app.log with what took the time (SlowPress.swift).
+        SlowPress.begin(e, in: self)
         super.sendEvent(e)
+        SlowPress.handledEvent(e)
     }
     /// Off every screen, Minimize and Zoom are recorded, not done: the Dock's
     /// thumbnail and a zoomed frame would land on the person's screen.
