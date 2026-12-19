@@ -544,7 +544,7 @@ final class PanelView: Box {
                 f?.frame = NSRect(x: 0, y: 0, width: b.bounds.width * pct / 100, height: 5)
                 mk?.frame = NSRect(x: b.bounds.width * th / 100 - 1, y: -3, width: 2, height: 11)
             }
-            NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: bar, queue: .main) { _ in place() }
+            NoteWatch.on(NSView.frameDidChangeNotification, of: bar, owner: bar) { _ in place() }
             // Asked for: it waits for a clean point (the hub board's "Hand-off queued").
             let queued = s.handoffQueued
             let hand = RButton(queued ? t("panel.handOffQueued") : t("session.handOffNow"), small: true) { [weak self] in self?.handOff(p, s) }

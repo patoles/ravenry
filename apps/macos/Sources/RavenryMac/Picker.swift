@@ -566,7 +566,7 @@ final class PickerView: Box, BackLinked {
             note.frame = notePlace(note.fittingSize, beside: ring, in: wrap.bounds.insetBy(dx: 4, dy: 4))
         }
         placeSideNote = place
-        NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: wrap, queue: .main) { _ in place() }
+        NoteWatch.on(NSView.frameDidChangeNotification, of: wrap, owner: wrap) { _ in place() }
         DispatchQueue.main.async { place() }
         note.setAccessibilityLabel(pin)
         return wrap

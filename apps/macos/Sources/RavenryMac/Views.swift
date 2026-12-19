@@ -61,6 +61,24 @@ class Box: Flipped {
     override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
 }
 
+/// A block observer that goes with the object it was made for (a view built for one render, a popover): removed from the
+/// notification center when that object is freed. NotificationCenter keeps a block observer, and all its block holds,
+/// until it is removed; one made with each build of the session panel and never removed stayed for the app's life
+/// (2026-12-19, scripts/leakcheck.mjs: 236 more over 1,600 pushes and the swaps between them before, 4 after). The block
+/// must not hold `owner` strongly.
+final class NoteWatch {
+    private let token: NSObjectProtocol
+    private init(_ token: NSObjectProtocol) { self.token = token }
+    deinit { NotificationCenter.default.removeObserver(token) }
+    private static var key = 0
+    static func on(_ name: Notification.Name, of object: AnyObject?, owner: AnyObject, _ run: @escaping (Notification) -> Void) {
+        let w = NoteWatch(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main, using: run))
+        var all = objc_getAssociatedObject(owner, &key) as? [NoteWatch] ?? []
+        all.append(w)
+        objc_setAssociatedObject(owner, &key, all, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+}
+
 /// The keyboard's place on a text field drawn as its box's ring: each
 /// window's first responder watched (key-value observed); a field editor
 /// working for a field inside a box with ringsOnFocus lights that box.

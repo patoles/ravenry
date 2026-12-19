@@ -705,7 +705,7 @@ final class CheckpointCard: Box {
             }
             hc.constant = max(40, CGFloat(lines) * 18 + 18)
             editor = tv
-            NotificationCenter.default.addObserver(forName: NSText.didChangeNotification, object: tv, queue: .main) { [weak self, weak tv] _ in
+            NoteWatch.on(NSText.didChangeNotification, of: tv, owner: tv) { [weak self, weak tv] _ in
                 guard let self, let tv else { return }
                 self.u.edit = tv.string
                 self.tint(tv, command)

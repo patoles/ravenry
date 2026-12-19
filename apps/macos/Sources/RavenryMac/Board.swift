@@ -149,7 +149,7 @@ final class Board: NSObject {
     /// The machines a toast already said were older or would not talk (MACH-008).
     lazy var machinesSaid = MachinesSaid(offscreen: !keep)
     /// Every open and its outcome, for the self-test: "session k: its tab".
-    var log: [String] = []
+    @Capped var log: [String] = []
 
     init(ws: Workspace, hub: HubClient, keep: Bool, sidebarOn: Bool) {
         self.ws = ws

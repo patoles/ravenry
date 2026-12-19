@@ -63,7 +63,7 @@ final class NewWorkSheet: Box {
     private var error: String?
     /// For the self-test.
     private(set) var buttons: [String: RButton] = [:]
-    private(set) var log: [String] = []
+    @Capped private(set) var log: [String] = []
 
     init(hub: HubClient, project: String?) {
         self.hub = hub

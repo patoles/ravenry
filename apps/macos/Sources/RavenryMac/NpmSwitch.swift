@@ -30,7 +30,7 @@ final class NpmSwitch {
     private(set) var offer = "none"
     private(set) var phase: Phase = .idle
     private(set) var message: String?
-    private(set) var log: [String] = []
+    @Capped private(set) var log: [String] = []
     private(set) var steps: [[String: Any]] = []
     private(set) var counts: [String: Int]?
     private(set) var confirmBack = false

@@ -11,6 +11,15 @@
 
 import AppKit
 
+/// A window's own log of what it did (the self-test reads it, and `finish` writes it): on the person's screen its
+/// newest 2,000 lines, so a window up for days keeps no line from every state and every poll it ever had (2026-12-19);
+/// off every screen (a self-test) every line, as the checks read them.
+@propertyWrapper struct Capped {
+    static let on = !options.offscreen
+    var wrappedValue: [String] { didSet { if Capped.on, wrappedValue.count > 4000 { wrappedValue.removeFirst(wrappedValue.count - 2000) } } }
+    init(wrappedValue: [String]) { self.wrappedValue = wrappedValue }
+}
+
 /// The app's log, ~/Library/Logs/Ravenry/app.log (HUB-008), as the Electron
 /// app's appLog: what the window did for a row click, a move, a quit, one
 /// line each ("window: session click <key>: its tab ..."), written off the

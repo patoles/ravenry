@@ -67,7 +67,7 @@ final class RemoteFilesColumn: Box {
     private(set) var cdButton: RButton?
     /// cd there in a new tab: the picked file's folder there and that folder in its project ("design").
     var onShell: ((String, String) -> Void)?
-    private(set) var log: [String] = []
+    @Capped private(set) var log: [String] = []
     private var sig = ""
 
     init() {

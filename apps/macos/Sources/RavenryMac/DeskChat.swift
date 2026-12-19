@@ -139,7 +139,7 @@ final class DeskChat: NSObject {
     private(set) var fileSave: [String: RButton] = [:]
     private(set) var fileSub: [String: NSTextField] = [:]
     private(set) var earlierLink: RButton?
-    private(set) var log: [String] = []
+    @Capped private(set) var log: [String] = []
     private(set) var reads: [String] = []
 
     init(key: String, hub: HubClient?, lastReply: Bool = false) {

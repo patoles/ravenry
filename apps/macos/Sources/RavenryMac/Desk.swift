@@ -982,7 +982,7 @@ final class DeskView: Box {
     /// The sessions whose "Give it a done-when" is open in the reply panel (else one line to open it).
     private var doneWhenOpen: Set<String> = []
     /// What it last did, for the self-test.
-    var log: [String] = []
+    @Capped var log: [String] = []
     /// The checkpoint cards built for a secret or a drive, kept per call as the panel keeps them (what was typed in a
     /// secret's field among it, in memory only, until the call closes: update forgets it).
     private var cardUI: [String: CardUI] = [:]
@@ -2369,7 +2369,7 @@ final class DeskView: Box {
         usageView = v
         log.append("usage open")
         // Shown from the top bar (which stays), at the chip: the chip itself is drawn again with the bar.
-        NotificationCenter.default.addObserver(forName: NSPopover.didCloseNotification, object: pop, queue: .main) { [weak self] _ in
+        NoteWatch.on(NSPopover.didCloseNotification, of: pop, owner: pop) { [weak self] _ in
             guard let self else { return }
             self.log.append("usage closed")
             self.signature = ""

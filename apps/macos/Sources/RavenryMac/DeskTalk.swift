@@ -102,7 +102,7 @@ final class DeskTalkPage: Box {
     /// For the self-test: buttons and rows by name, and what it did.
     var buttons: [String: RButton] = [:]
     var rows: [String: NSView] = [:]
-    var log: [String] = []
+    @Capped var log: [String] = []
     private(set) var talk: [String: Any] = [:]
     private var works: [HubWork] = []
     private var sig = ""
