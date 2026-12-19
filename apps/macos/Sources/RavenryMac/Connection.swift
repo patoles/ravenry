@@ -247,7 +247,15 @@ final class Connection {
         routeLock.unlock()
     }
 
+    /// One message, in a pool of its own. The reader thread runs for the connection's life and its own pool is
+    /// drained only when it ends: without this, every event's parsed JSON (its reader, dictionaries and strings) and
+    /// whatever a route's frame handler left autoreleased stayed in memory until the daemon went away (2026-12-19: a
+    /// window up two days held 90,000 parsed events).
     private func dispatch(op: UInt8, _ p: UnsafeRawBufferPointer) {
+        autoreleasepool { dispatchNow(op: op, p) }
+    }
+
+    private func dispatchNow(op: UInt8, _ p: UnsafeRawBufferPointer) {
         if op == 2 {
             // The frame header (PROTOCOL.md section 5): version, kind,
             // channel (4 bytes), mark.
