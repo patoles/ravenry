@@ -645,7 +645,8 @@ func boxed(_ content: NSView, fill: String?, ring: String? = nil, radius: CGFloa
 
 /// A scroll view whose document is a vertical stack as wide as it.
 final class StackScroll: NSScrollView {
-    let stack: NSStackView
+    /// Its rows. Made again now and then (renew), so read it each time, never keep it.
+    private(set) var stack: NSStackView
     private var minWidthConstraint: NSLayoutConstraint?
     /// The least width of its rows (a diff's longest line): wider than the view, it scrolls sideways.
     var minWidth: CGFloat = 0 { didSet { minWidthConstraint?.constant = minWidth } }
@@ -665,24 +666,67 @@ final class StackScroll: NSScrollView {
         let fit = doc.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
         fit.priority = .init(999)
         minWidthConstraint = doc.widthAnchor.constraint(greaterThanOrEqualToConstant: 0)
-        topPin = stack.topAnchor.constraint(equalTo: doc.topAnchor)
-        // Footed: the page as tall as the view at least, its rows at its foot (the room above them the top's give, before
-        // the stack's own: a stack stretched to the view keeps its rows at its top).
-        let loose = stack.topAnchor.constraint(equalTo: doc.topAnchor)
-        loose.priority = .init(1)
-        footPins = [stack.topAnchor.constraint(greaterThanOrEqualTo: doc.topAnchor), doc.heightAnchor.constraint(greaterThanOrEqualTo: contentView.heightAnchor), loose]
         NSLayoutConstraint.activate([
             doc.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             fit, minWidthConstraint!,
             doc.widthAnchor.constraint(greaterThanOrEqualTo: contentView.widthAnchor),
             doc.topAnchor.constraint(equalTo: contentView.topAnchor),
-            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor),
-            topPin,
-            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
         ])
+        pin(stack, in: doc)
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    /// The stack held in the document view: its sides and foot, its top (pinned, or footed: the page as tall as the
+    /// view at least, its rows at its foot, the room above them the top's give, before the stack's own: a stack
+    /// stretched to the view keeps its rows at its top).
+    private func pin(_ s: NSStackView, in doc: NSView) {
+        topPin = s.topAnchor.constraint(equalTo: doc.topAnchor)
+        let loose = s.topAnchor.constraint(equalTo: doc.topAnchor)
+        loose.priority = .init(1)
+        footPins = [s.topAnchor.constraint(greaterThanOrEqualTo: doc.topAnchor), doc.heightAnchor.constraint(greaterThanOrEqualTo: contentView.heightAnchor), loose]
+        NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: doc.leadingAnchor), s.trailingAnchor.constraint(equalTo: doc.trailingAnchor),
+                                     s.bottomAnchor.constraint(equalTo: doc.bottomAnchor)] + (footed ? footPins : [topPin]))
+    }
+
+    /// Rows put in its stack since the stack was made.
+    private var added = 0
+    /// AppKit keeps a few records on a view (NSKeyValueDependency, its context and their blocks, about 500 bytes) for
+    /// each view holding a control ever added to it, until that view itself goes: a stack given new rows on each build
+    /// of the Desk piled them up for the window's life (2026-12-19: 254,000 in a window up two days). Past this many
+    /// rows added, its rows move to a new stack and the old one goes with what it kept (scripts/leakcheck.mjs: about 140
+    /// kept for each swap between the Desk and a terminal before, 30 after).
+    static let renewAfter = 200
+
+    /// A new stack in place of the old, the same rows in it, spaced and sized as they were. Never while a field in it
+    /// has the keyboard (moving the field would take it away).
+    private func renew() {
+        guard let doc = documentView else { return }
+        if let fe = window?.firstResponder as? NSView, fe.isDescendant(of: stack) { return }
+        let old = stack
+        let s = vstack([], spacing: old.spacing, insets: old.edgeInsets)
+        s.setHuggingPriority(old.huggingPriority(for: .vertical), for: .vertical)
+        s.setHuggingPriority(old.huggingPriority(for: .horizontal), for: .horizontal)
+        let rows = old.arrangedSubviews
+        let gaps = rows.map { old.customSpacing(after: $0) }
+        let ins = old.edgeInsets
+        for v in rows { old.removeArrangedSubview(v); v.removeFromSuperview() }
+        old.removeFromSuperview()
+        widths = [:]
+        doc.addSubview(s)
+        stack = s
+        pin(s, in: doc)
+        for (v, gap) in zip(rows, gaps) {
+            s.addArrangedSubview(v)
+            if gap != NSStackView.useDefaultSpacing { s.setCustomSpacing(gap, after: v) }
+            let c = v.widthAnchor.constraint(equalTo: s.widthAnchor, constant: -(ins.left + ins.right))
+            c.isActive = true
+            widths[ObjectIdentifier(v)] = c
+        }
+        added = rows.count
+        renewals += 1
+    }
+    /// How many times its stack was made new (the self-test).
+    private(set) var renewals = 0
 
     private var topPin: NSLayoutConstraint!
     private var footPins: [NSLayoutConstraint] = []
@@ -714,13 +758,14 @@ final class StackScroll: NSScrollView {
     /// `layout`: false when the caller lays it out once it is placed (then `keep` the place it was scrolled to).
     func set(_ views: [NSView], spacing: [ObjectIdentifier: CGFloat] = [:], layout: Bool = true) {
         let y = contentView.bounds.origin.y
+        if added > StackScroll.renewAfter { renew() }
         let kept = Set(views.map(ObjectIdentifier.init))
         for v in stack.arrangedSubviews where !kept.contains(ObjectIdentifier(v)) { stack.removeArrangedSubview(v); v.removeFromSuperview(); widths[ObjectIdentifier(v)] = nil }
         let ins = stack.edgeInsets
         for (i, v) in views.enumerated() {
             let id = ObjectIdentifier(v)
             if i >= stack.arrangedSubviews.count || stack.arrangedSubviews[i] !== v {
-                if v.superview !== stack { v.removeFromSuperview(); v.translatesAutoresizingMaskIntoConstraints = false }
+                if v.superview !== stack { v.removeFromSuperview(); v.translatesAutoresizingMaskIntoConstraints = false; added += 1 }
                 stack.insertArrangedSubview(v, at: i)
             }
             if widths[id]?.isActive != true {
