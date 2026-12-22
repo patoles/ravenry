@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A session left idle for days beside busy ones keeps its chat when the
+  board starts again. The terminal daemon keeps its panes' newest 2,048
+  reports together, so a quiet session's were pushed out; one started by a
+  hand-off then had no session on its row and its chat said "No chat for
+  that session", and one moved on by /clear showed the chat before it,
+  until something was typed into it. The board now takes the session from
+  what the daemon knows of its pane, and the daemon keeps each open pane's
+  newest report.
 - The Mac app no longer grows the longer it runs. Each event of the
   terminal daemon (a pane printing, a bell) left its read copy in memory
   for the app's life: a window up two days held 90,000 of them, 1.9 GB.

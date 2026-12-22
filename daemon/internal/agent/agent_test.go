@@ -79,6 +79,64 @@ func TestStates(t *testing.T) {
 	}
 }
 
+// A session idle beside busy ones: the ring, shared by every pane, drops its
+// reports, and its newest is still given while it has not ended.
+func TestIdlePaneKept(t *testing.T) {
+	tr := New()
+	hook := func(pane, session, event, state string) {
+		tr.Add(Report{Pane: pane, Assistant: "claude", Session: session, Source: SourceHook, Event: event, State: state, Data: []byte(`{"session_id":"` + session + `"}`)})
+	}
+	hook("idle", "s1", "UserPromptSubmit", Working)
+	hook("idle", "s1", "Stop", Idle)
+	hook("over", "s2", "Stop", Idle)
+	hook("over", "s2", "SessionEnd", Ended)
+	hook("shut", "s3", "Stop", Idle)
+	tr.Forget("shut")
+	for i := 0; i < MaxReports; i++ {
+		hook("busy", "s4", "PostToolUse", Working)
+	}
+	all, last, trunc := tr.Since("", 0, 2*MaxReports)
+	if len(all) != MaxReports+1 || !trunc || last != all[len(all)-1].Seq {
+		t.Fatalf("since: %d %d %v", len(all), last, trunc)
+	}
+	if r := all[0]; r.Pane != "idle" || r.Session != "s1" || r.Event != "Stop" || r.Seq != 2 {
+		t.Fatalf("the idle pane's newest report comes first: %+v", r)
+	}
+	// In pages, as the hub reads them: each report once.
+	n, seq := 0, uint64(0)
+	for {
+		page, _, _ := tr.Since("", seq, 250)
+		for _, r := range page {
+			if r.Seq <= seq {
+				t.Fatalf("out of order: %d after %d", r.Seq, seq)
+			}
+			seq = r.Seq
+			n++
+		}
+		if len(page) < 250 {
+			break
+		}
+	}
+	if n != MaxReports+1 {
+		t.Fatalf("paged: %d", n)
+	}
+	if one, _, _ := tr.Since("idle", 0, 10); len(one) != 1 {
+		t.Fatalf("idle: %d", len(one))
+	}
+	tr.Alive = func(int) bool { return false }
+	tr.mu.Lock()
+	k := tr.kept["idle"]
+	k.PID = 77
+	tr.kept["idle"] = k
+	tr.mu.Unlock()
+	if gone, _, _ := tr.Since("idle", 0, 10); len(gone) != 0 {
+		t.Fatalf("its process ended: %d", len(gone))
+	}
+	if again, _, _ := tr.Since("idle", 2, 10); len(again) != 0 {
+		t.Fatalf("already read: %d", len(again))
+	}
+}
+
 func TestRingCaps(t *testing.T) {
 	tr := New()
 	for i := 0; i < MaxReports+10; i++ {

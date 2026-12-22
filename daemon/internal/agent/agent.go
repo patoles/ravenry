@@ -12,6 +12,7 @@
 package agent
 
 import (
+	"sort"
 	"sync"
 	"time"
 )
@@ -117,7 +118,11 @@ type Tracker struct {
 	ring   []Report
 	bytes  int
 	status map[string]*Status
-	now    func() time.Time
+	// kept is each pane's newest hook report while its session has not
+	// ended: Since gives it once the ring, shared by every pane, has
+	// dropped it, so a session idle beside busy ones is still told of.
+	kept map[string]Report
+	now  func() time.Time
 	// Alive, when set, reports whether a process still runs. An agent
 	// whose process still runs is not gone at a prompt (see Gone).
 	Alive func(pid int) bool
@@ -125,7 +130,7 @@ type Tracker struct {
 
 // New returns an empty Tracker.
 func New() *Tracker {
-	return &Tracker{status: map[string]*Status{}, now: time.Now}
+	return &Tracker{status: map[string]*Status{}, kept: map[string]Report{}, now: time.Now}
 }
 
 func size(r *Report) int { return len(r.Data) + len(r.Message) + 256 }
@@ -154,6 +159,11 @@ func (t *Tracker) Add(r Report) (Report, *Status) {
 	}
 	if r.Pane == "" {
 		return r, nil
+	}
+	if r.State == Ended {
+		delete(t.kept, r.Pane)
+	} else if r.Source == SourceHook && r.Session != "" && len(r.Data) > 0 {
+		t.kept[r.Pane] = r
 	}
 	st := t.status[r.Pane]
 	if st == nil {
@@ -294,26 +304,45 @@ func (t *Tracker) NewCommand(pane string) (Report, *Status, bool) {
 func (t *Tracker) Forget(pane string) {
 	t.mu.Lock()
 	delete(t.status, pane)
+	delete(t.kept, pane)
 	t.mu.Unlock()
+}
+
+// dropped lists the kept reports the ring no longer holds, oldest first,
+// but for one whose process has ended without saying so.
+func (t *Tracker) dropped() (out []Report) {
+	for _, r := range t.kept {
+		if r.PID > 0 && t.Alive != nil && !t.Alive(r.PID) {
+			continue
+		}
+		if len(t.ring) > 0 && r.Seq < t.ring[0].Seq {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
+	return out
 }
 
 // Since returns up to limit reports after seq, oldest first, of one pane
 // when pane is not empty. truncated is true when the ring no longer holds
-// every report after seq. last is the newest sequence number.
+// every report after seq; each open pane's newest hook report is given all
+// the same (kept). last is the newest sequence number.
 func (t *Tracker) Since(pane string, seq uint64, limit int) (out []Report, last uint64, truncated bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if len(t.ring) > 0 && t.ring[0].Seq > seq+1 {
 		truncated = true
 	}
-	for _, r := range t.ring {
-		if r.Seq <= seq || (pane != "" && r.Pane != pane) {
-			continue
+	for _, reps := range [2][]Report{t.dropped(), t.ring} {
+		for _, r := range reps {
+			if r.Seq <= seq || (pane != "" && r.Pane != pane) {
+				continue
+			}
+			if len(out) == limit {
+				return out, t.seq, truncated
+			}
+			out = append(out, r)
 		}
-		if len(out) == limit {
-			break
-		}
-		out = append(out, r)
 	}
 	return out, t.seq, truncated
 }

@@ -426,7 +426,9 @@ in this mode (`term.freshTerminal`); the other modes keep it where it ran.
 run `ravenryd hook --assistant claude|codex` instead of the Node scripts
 (a remote machine may have no Node). The daemon keeps what they report, and
 the board follows each daemon (`events.subscribe`, then `agent.events` for
-what it missed): a report becomes the same record `hooks/events.mjs` writes
+what it missed, each pane's newest report among it however old; a session
+here with none left is known by its pane's `agent.session`,
+docs/SESSIONS.md): a report becomes the same record `hooks/events.mjs` writes
 (server/hookrecord.mjs), which `server/events.mjs` reads beside the files.
 A pane whose process exits while its agent works gives the session its
 SessionEnd. The board is also the daemon's decider (`agent.decisions`): at a

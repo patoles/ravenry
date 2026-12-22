@@ -745,9 +745,12 @@ Claude Code and Codex take as "go on".
 Result: `reports`, oldest first (AgentReport objects), `seq` (the newest
 report's number) and `truncated` (the daemon no longer holds every report
 after `since`). The daemon keeps the last 2048 reports, and at most 16 MiB
-of them; the reports of a closed pane stay until they roll out. A client
-that connects (the hub after a restart) reads what it missed from here,
-then follows `agent.report`.
+of them; the reports of a closed pane stay until they roll out. An open
+pane's newest hook report is given even when it has rolled out, first and
+with its own `seq`, while its session has not ended and its process runs: a
+session idle beside busy ones is still told of. A client that connects (the
+hub after a restart) reads what it missed from here, then follows
+`agent.report`.
 
 **The AgentReport object:** `seq`, `at`, `pane` (absent when unknown),
 `assistant`, `source` (`hook`, `program` or `daemon`), `event`, and when
