@@ -250,7 +250,7 @@ extension SelfTestBoard {
         let w0 = hub.checkpoint(pane: second.host)?["words"] as? [String: Any]
         check("cp_worded_here", hub.checkpoint(pane: second.host)?["id"] as? String == tabCp && w0?["kind"] as? String == "ask" && w0?["head"] as? String == "Ship the tiles to the testers?", "\(w0 ?? [:])")
         check("cp_tab_dot", wait(4) { self.board.ws.bar.items.first { $0.model.id == second.id }?.model.dot == "you" })
-        check("cp_tab_toast", board.log.dropFirst(n0).contains { $0 == "arrived tab:\(second.id): a toast" } && toasts(since: n0).contains { $0.contains("needs you: Ship the tiles to the testers?") }, toasts(since: n0).joined(separator: " | "))
+        check("cp_tab_toast", board.log.dropFirst(n0).contains { $0 == "arrived tab:\(second.id): in Updates" } && toasts(since: n0).contains { $0.contains("needs you: Ship the tiles to the testers?") }, toasts(since: n0).joined(separator: " | "))
         ws.show(second)
         board.render(force: true)
         settle(0.4)

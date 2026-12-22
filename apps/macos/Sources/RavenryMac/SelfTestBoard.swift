@@ -220,7 +220,7 @@ final class SelfTestBoard {
         check("arrival_1", arrival(1))
         check("arrived_in_state", wait(30) { hub.state?.sidebar(has: "paper-boat/sf-3", in: "you") ?? false })
         settle(0.6)
-        check("toast_on_arrival", board.log.contains { $0.hasPrefix("arrived paper-boat/sf-3: a toast") } && board.front == .tab, board.log.suffix(3).joined(separator: " | "))
+        check("toast_on_arrival", board.log.contains { $0.hasPrefix("arrived paper-boat/sf-3: in Updates") } && board.front == .tab, board.log.suffix(3).joined(separator: " | "))
         picture("native-shell-1440.png")
 
         // A click on a session row: its view in the middle, highlighted, the panel on it.
