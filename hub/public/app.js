@@ -2405,7 +2405,7 @@ function keepField(host, draw) {
 }
 async function loadPsWords() {
   try {
-    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.,plive.,ck.,wc.,talk.,ptalk.,pp.,nav.,notice.,pnotice.,activity.,dec.,toast.,ideas.,rules.,pg.');
+    const r = await fetch('/api/strings?prefix=psess.,pstart.,desk.,pdesk.,ptrace.,plive.,ck.,wc.,talk.,ptalk.,pp.,nav.,notice.,pnotice.,activity.,dec.,toast.,ideas.,rules.,pg.,np.');
     if (!r.ok) return;
     Object.assign(PS_WORDS, (await r.json()).strings || {});
     PS_GEN = 1;
@@ -7598,6 +7598,8 @@ function idFor(name) {
 // The assistant the New project form starts, by its short name.
 const modalWho = () => asShort(ui.modal && ui.modal.assistant);
 
+// A project's name as the hub compares two (server/create.mjs sameProject): case and spaces ignored.
+const nameKey = (s) => String(s || '').toLowerCase().replace(/\s+/g, '');
 function renderFolder() {
   const m = ui.modal;
   const f = $('#modal-form');
@@ -7628,7 +7630,8 @@ ${taken ? `<div class="fhint fhint-taken">${esc(slug)} already exists and has fi
     const fs0 = m.from.folderShort || m.from.folder;
     const cut = fs0.lastIndexOf('/');
     box.innerHTML = `<div class="fpath">${FOLDER_ICON}<span><span class="t3">${wbr(fs0.slice(0, cut + 1))}<wbr></span>${esc(fs0.slice(cut + 1))}</span></div><div class="fhint">The folder of the ${esc(m.from.name)} workspace. The workspace and its session join the project; nothing is moved.</div>`;
-    foot.textContent = `Writes the brief in ${m.from.name}. Nothing new is opened: the session already there joins the project`;
+    const there = (((m.known && m.known.folders) || []).find((e) => e.folder === m.from.folder) || { projects: [] }).projects.find((n) => name && nameKey(n) === nameKey(name));
+    foot.textContent = there ? S('np.footJoins', { name: there }) : `Writes the brief in ${m.from.name}. Nothing new is opened: the session already there joins the project`;
     return;
   }
   const all = folderList();
@@ -7650,11 +7653,13 @@ ${taken ? `<div class="fhint fhint-taken">${esc(slug)} already exists and has fi
     : `<div class="flist"><div class="fmore t3">${m.known.failed ? 'The board could not list its folders.' : 'No project on the board has a folder yet.'}${canChoose() ? ' Choose one in Finder below.' : ''}</div></div>`;
   const choose = canChoose() ? `<div class="fchoose"><button type="button" class="btn sm" data-act="choose-folder"${m.choosing ? ' disabled' : ''}>${m.choosing ? 'Waiting for Finder...' : finder.length ? 'Choose another…' : 'Choose…'}</button><span class="t3">Any folder on this Mac, in Finder's own dialog</span></div>` : '';
   const pick = folderPicked();
-  const note = !pick ? '' : pick.projects.length ? `${joinNames(pick.projects)} ${pick.projects.length > 1 ? 'use' : 'uses'} this folder too. This project gets its own brief and hand-off file.` : 'No project on the board uses this folder yet.';
+  // The project there already under the name typed: Start uses it (server/create.mjs sameProject).
+  const same = pick && nameKey(name) ? pick.projects.find((n) => nameKey(n) === nameKey(name)) : null;
+  const note = !pick ? '' : same ? S('np.already', { name: same }) : pick.projects.length ? `${joinNames(pick.projects)} ${pick.projects.length > 1 ? 'use' : 'uses'} this folder too. This project gets its own brief and hand-off file.` : 'No project on the board uses this folder yet.';
   box.innerHTML = `${list}${choose}${note ? `<div class="fnote">${esc(note)}</div>` : ''}`;
   if (pick) {
     const brief = pick.projects.length || pick.hasBrief ? `BRIEF-${idFor(name || 'project')}.md` : 'BRIEF.md';
-    foot.textContent = `Writes ${brief} in ${pick.name}, then opens ${newPlace()} with ${modalWho()} reading it`;
+    foot.textContent = same ? S('np.footAlready', { name: same, place: newPlace(), who: modalWho() }) : `Writes ${brief} in ${pick.name}, then opens ${newPlace()} with ${modalWho()} reading it`;
   } else foot.textContent = `Pick a folder, then Start opens ${newPlace()} with ${modalWho()} reading the brief`;
 }
 

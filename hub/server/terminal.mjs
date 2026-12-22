@@ -24,6 +24,7 @@ import * as iterm from './iterm.mjs';
 import * as rex from './rex.mjs';
 import * as ravenry from './ravenryd.mjs';
 import * as launch from './launch.mjs';
+import * as startedfor from './startedfor.mjs';
 
 // The board's own terminal (docs/TERMINALS.md, The board's terminal): the
 // one it opens new work in (New project, Revive, Reopen, a hand-off's
@@ -307,7 +308,12 @@ export const close = (tab) => adapter(tab).close(tab);
 // id whose window gets the tab), Rex { near, session, cwd, label } (a pane
 // whose Rex session gets the tab, else that Rex session, else a new Rex
 // session named label). { ok, surfaceId, surfaceRef } or { ok: false, err }.
-export const openTab = (kind, opts) => adapter({ kind }).openTab(opts || {});
+// `project`: the project its session is started for, kept (server/startedfor.mjs).
+export async function openTab(kind, opts) {
+  const made = await adapter({ kind }).openTab(opts || {});
+  if (made && made.ok && opts && opts.project) startedfor.record(made.surfaceId, opts.project);
+  return made;
+}
 
 // A small pool so one tick does not spawn 50 processes at once.
 export const pool = cmuxAdapter.pool;

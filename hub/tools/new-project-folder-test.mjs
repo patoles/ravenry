@@ -168,8 +168,26 @@ try {
   check("shared folder: the new project's hand-off goes to its own brief", hNew.file === own, hNew.file);
   check("shared folder: Alpha's hand-off still goes to Alpha's BRIEF.md", hAlpha.file === path.join(SHARED, 'BRIEF.md'), hAlpha.file);
   check('shared folder: a briefless sharer still gets HANDOFF-<id>.md, not anyone\'s brief', hBeta.file === path.join(SHARED, 'HANDOFF-beta.md'), hBeta.file);
-  x = await api('/api/project/new', form('Paper plane', { existingFolder: SHARED }));
-  check('shared folder again: same name gets a new id and its own brief, nothing overwritten', x.status === 200 && fs.existsSync(path.join(SHARED, 'BRIEF-paper-plane-2.md')) && hash(own) === hash(own), JSON.stringify(x.j.brief));
+
+  // ---- that folder's project again, under its name: used, never a twin
+  const ownBefore = hash(own), regBefore = reg().projects.length;
+  for (const nm of ['Paper plane', '  PAPER   Plane ', 'paperplane']) {
+    x = await api('/api/project/new', form(nm, { existingFolder: SHARED }));
+    check(`same folder, same name ("${nm}"): the project there is used, no second entry, no second brief`, x.status === 200 && x.j.id === 'paper-plane' && x.j.already === true && reg().projects.length === regBefore && fs.readdirSync(SHARED).filter((f) => /^BRIEF/.test(f)).sort().join() === 'BRIEF-paper-plane.md,BRIEF.md' && hash(own) === ownBefore, JSON.stringify(x.j));
+    check('...and the answer says so', /Paper plane is a project in .*shared-repo already, so it is used and no second one was made/.test(x.j.message || x.j.error), x.j.message || x.j.error);
+  }
+  x = await api('/api/project/new', form('Paper plane two', { existingFolder: SHARED }));
+  check('same folder, another name: a project of its own, as before', x.status === 200 && x.j.id === 'paper-plane-two' && !x.j.already && fs.existsSync(path.join(SHARED, 'BRIEF-paper-plane-two.md')) && reg().projects.length === regBefore + 1, JSON.stringify(x.j));
+  fs.mkdirSync(path.join(PROJECTS, 'elsewhere'));
+  x = await api('/api/project/new', form('Lone', { existingFolder: path.join(PROJECTS, 'elsewhere') }));
+  check('the same name in another folder: a project of its own, as before', x.status === 200 && x.j.id === 'lone-2' && !x.j.already, JSON.stringify(x.j));
+  // The project has no brief yet: Ravenry starts the one it is missing, and says so.
+  x = await api('/api/project/new', form('beta', { existingFolder: SHARED }));
+  check('a project with no brief yet: used, its own brief started', x.j.id === 'beta' && x.j.already && fs.existsSync(path.join(SHARED, 'BRIEF-beta.md')) && reg().projects.find((p) => p.id === 'beta').brief === 'BRIEF-beta.md', JSON.stringify(x.j));
+  // A hidden one comes back on the board, never a twin of it.
+  const n0 = reg().projects.length;
+  x = await api('/api/project/new', form('Hidden', { existingFolder: path.join(PROJECTS, 'taken') }));
+  check('a hidden project of that folder and name: back on the board and used, and said', x.status === 200 && x.j.id === 'hidden' && x.j.already && !reg().projects.find((p) => p.id === 'hidden').hidden && reg().projects.length === n0 && /hidden: it is back on the board/.test(x.j.message || x.j.error), JSON.stringify(x.j));
 
   // ---- an existing folder nobody uses
   x = await api('/api/project/new', form('Lonely', { existingFolder: FINDER }));

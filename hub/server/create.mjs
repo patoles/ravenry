@@ -137,13 +137,14 @@ export function shellWord(s) {
 // open, else a NEW Rex session named after the project (`label`). Ravenry
 // mode: a new pane. The assistant (`command` with `args`) is the tab's own
 // program in the folder, or typed there once its shell shows a quiet prompt
-// (server/launch.mjs startInTab; `paths` says where to find it). Returns
+// (server/launch.mjs startInTab; `paths` says where to find it). `project` is the
+// id of the project it is started for, kept (server/startedfor.mjs). Returns
 // { ok, surfaceId, surfaceRef, where, place } or { ok: false, error,
 // command }.
-async function openBoardTab({ cwd, command, args = [], near = null, label = null, paths = [] }) {
+async function openBoardTab({ project, cwd, command, args = [], near = null, label = null, paths = [] }) {
   const kind = term.BOARD;
   const name = term.nameOf(kind);
-  const made = await term.startInTab({ kind, open: { near, label }, cwd, command, args, paths });
+  const made = await term.startInTab({ kind, open: { near, label, project }, cwd, command, args, paths });
   if (!made.ok) return { ok: false, command: made.command, error: made.opened ? `the new ${name} tab opened, but ${made.err}. Run this there: ${made.command}` : `${name} did not open a tab: ` + (made.err || 'no answer') };
   return { ok: true, surfaceId: made.surfaceId, surfaceRef: made.surfaceRef, where: name, place: made.surfaceRef === 'Rex session' ? 'Rex session' : `${name} tab` };
 }
@@ -302,6 +303,50 @@ export function takenIn(dir) {
 
 // ------------------------------------------------------------ New project
 
+// The project a New project would only repeat: in that folder of this Mac
+// already, under that name (case and spaces ignored). One on the board first,
+// then a hidden one. Another name in a shared folder is a project of its own.
+const sameName = (s) => oneLine(s).toLowerCase().replace(/\s+/g, '');
+export function sameProject(projects, real, name) {
+  const all = projects.filter((p) => !p.machine && p.folder && realOr(p.folder) === real && sameName(p.name) === sameName(name));
+  return all.find((p) => !p.hidden) || all[0] || null;
+}
+
+// New project on a project that is there already: no second entry and no
+// second brief (2026-12-22: the twin took the name, the session went to the
+// first). The session starts in it, on its brief, with what the form says; a
+// hidden one comes back on the board first. The message says so.
+async function startInSame(twin, form, { cfg, settings, reserve, L, adopt, paths, open, made }) {
+  const id = twin.id;
+  let reg = null;
+  if (twin.hidden) reg = registry.update((r) => { const p = r.projects.find((x) => x.id === id); if (p) delete p.hidden; });
+  const project = { ...twin, hidden: undefined };
+  const where = short(project.folder);
+  const used = twin.hidden ? `${project.name} was a project in ${where} already, hidden: it is back on the board and used here, no second one was made.` : `${project.name} is a project in ${where} already, so it is used and no second one was made.`;
+  const out = { id, already: true, folder: where, gitInit: made, ...chosen(L) };
+  if (adopt) {
+    const a = registry.addWorkspace(id, String(adopt));
+    if (!a.ok) return { ok: false, status: a.status || 500, reg, error: a.error };
+    const bp = registry.briefPath(project);
+    return { ...out, ok: true, reg: a.reg, brief: bp ? short(bp) : null, adopted: true, message: `${used} The session already running there joined it.` };
+  }
+  const b = ensureBrief(project);
+  if (!b.ok) return { ok: false, status: b.status, reg, error: b.error };
+  reg = b.reg || reg;
+  const brief = short(b.file);
+  if (!open) return { ...out, ok: true, folderAbs: project.folder, reg, brief, message: used };
+  const rel = path.relative(project.folder, b.file);
+  const asked = [oneLine(form.goal), ...[['Done means', [oneLine(form.doneMeans)]], ['First milestones', lines(form.milestones)], ['Rules', lines(form.rules)]]
+    .map(([k, v]) => (v.filter(Boolean).length ? `${k}: ${v.join('; ')}` : ''))].filter(Boolean).join(' ');
+  const dl = decisions.promptLine(id);
+  const prompt = `Read ${rel.startsWith('..') ? b.file : rel} (Hand-off section first), then start on this: ${asked}${dl ? ' ' + dl : ''}`;
+  const r = await revive(project, { cfg, settings, reserve, prompt, launch: L, paths });
+  reg = r.reg || reg;
+  const started = b.started ? ` ${b.started}` : '';
+  if (!r.ok) return { ...out, ok: true, partial: true, reg, brief, error: `${used}${started} Its session did not start: ${r.error}` };
+  return { ...out, ok: true, reg, brief, workspaceRef: r.workspaceRef, surfaceId: r.surfaceId, message: `${used}${started} ${L.short} is reading its brief in a new ${r.where === 'workspace' ? 'workspace' : 'tab'}.` };
+}
+
 // `launch` is the assistant the board starts ({ kind, command, note,
 // short }); `form.assistant` ('claude' or 'codex'), when given, is kept on
 // the project, so its later new sessions start that assistant.
@@ -352,6 +397,11 @@ export async function createProject(form, { cfg, settings, reserve, launch = nul
     }
   }
   const real = realOr(folder);
+  const twin = sameProject(cur.projects, real, name);
+  if (twin) {
+    if (made) gitInit(folder);
+    return startInSame(twin, form, { cfg, settings, reserve, L, adopt, paths, open, made });
+  }
   const sharing = cur.projects.filter((p) => !p.hidden && p.folder && (p.folder === folder || realOr(p.folder) === real));
   const id = registry.uniqueId(cur, name);
   // A folder another project uses, or one that already has a BRIEF.md,
@@ -370,7 +420,7 @@ export async function createProject(form, { cfg, settings, reserve, launch = nul
   if (!open) return { ok: true, id, reg, folder: short(folder), folderAbs: folder, brief: short(briefAbs), gitInit: made };
   const prompt = `Read ${briefRel} and start on the first milestone.`;
   if (term.BOARD !== 'cmux') {
-    const t = await openBoardTab({ cwd: folder, command: L.command, args: promptArgs(L.kind, prompt), label: name, paths: paths(L.kind) });
+    const t = await openBoardTab({ project: id, cwd: folder, command: L.command, args: promptArgs(L.kind, prompt), label: name, paths: paths(L.kind) });
     if (!t.ok) return { ok: true, partial: true, id, reg, folder: short(folder), brief: short(briefAbs), ...chosen(L), error: `Folder and brief are ready, but ${t.error}` };
     return { ok: true, id, reg, folder: short(folder), brief: short(briefAbs), workspaceRef: t.where, surfaceId: t.surfaceId, gitInit: made, ...chosen(L), message: `${name} is in ${short(folder)}. ${L.short} is reading the brief in a new ${t.place}.` };
   }
@@ -506,7 +556,7 @@ async function reviveOn(project, bp, { cfg, settings, reserve, custom, fm, near,
   const args = promptArgs(L.kind, fm || prompt);
   const cmd = typedLine({ command: L.command, args });
   if (term.BOARD !== 'cmux') {
-    const t = await openBoardTab({ cwd: project.folder, command: L.command, args, near, label: project.name, paths: paths(L.kind) });
+    const t = await openBoardTab({ project: project.id, cwd: project.folder, command: L.command, args, near, label: project.name, paths: paths(L.kind) });
     if (!t.ok) return { ok: false, status: 500, command: t.command, error: t.error.charAt(0).toUpperCase() + t.error.slice(1) };
     return { ok: true, where: 'tab', workspaceRef: t.where, surfaceRef: t.surfaceRef, surfaceId: t.surfaceId, command: cmd, ...chosen(L), message: `New ${t.place} for ${project.name}. ${fm ? 'It starts with your first message.' : 'It reads the brief first.'}` };
   }
@@ -516,7 +566,7 @@ async function reviveOn(project, bp, { cfg, settings, reserve, custom, fm, near,
     // A new tab next to the first terminal tab; the old tabs are never touched.
     const first = ws.surfaces.find((s) => s.type === 'terminal');
     // cmux only types a command: once the new tab shows a quiet prompt (server/launch.mjs).
-    const made = await term.startInTab({ kind: 'cmux', open: { workspaceId: ws.id, paneId: first ? first.paneId : null }, cwd: project.folder, command: L.command, args, typeCd: false });
+    const made = await term.startInTab({ kind: 'cmux', open: { workspaceId: ws.id, paneId: first ? first.paneId : null, project: project.id }, cwd: project.folder, command: L.command, args, typeCd: false });
     if (!made.ok) return { ok: false, status: 500, command: made.command, error: made.opened ? `The new cmux tab opened, but ${made.err}. Run this there: ${made.command}` : 'cmux did not open a tab: ' + (made.err || 'no answer') };
     return { ok: true, where: 'tab', workspaceRef: ws.ref, workspaceId: ws.id, surfaceRef: made.surfaceRef, surfaceId: made.surfaceId, command: cmd, ...chosen(L) };
   }

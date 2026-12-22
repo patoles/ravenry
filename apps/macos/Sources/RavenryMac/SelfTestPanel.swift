@@ -111,6 +111,15 @@ extension SelfTestBoard {
         settle(0.3)
         check("np_existing_shared", np.pick == lhFolder && shows(np, "lighthouse uses this folder too. This project gets its own brief and hand-off file.")
               && shows(np, "Writes BRIEF-lamp-tools.md in lighthouse"), texts(np).filter { $0.contains("Writes") || $0.contains("uses") }.joined(separator: " | "))
+        // That folder's own project named again (case and spaces ignored): Start uses it, and the form says so.
+        np.field("name", "").text = "Light House"
+        np.redraw()
+        settle(0.3)
+        check("np_existing_same_name", shows(np, t("np.already", ["name": "lighthouse"])) && shows(np, "in lighthouse, with") && !shows(np, "BRIEF-light"), texts(np).filter { $0.contains("lighthouse") }.joined(separator: " | "))
+        picture("np-existing-same-name-dark.png")
+        np.field("name", "").text = "Lamp tools"
+        np.redraw()
+        settle(0.3)
         // Finder's dialog, answered by the test: a folder of the board's HOME.
         let stamps = (hubHome as NSString).appendingPathComponent("Work/stamps")
         try? FileManager.default.createDirectory(atPath: stamps, withIntermediateDirectories: true)

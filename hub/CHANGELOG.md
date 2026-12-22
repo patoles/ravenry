@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- New work starts in the project its menu shows. With two projects of the
+  same name, the Mac's menu dropped one of the two rows and every row after
+  it stood for the project before, so a plan could be drafted and started in
+  another project. Each row now carries its own project, and two of the same
+  name show their id in parentheses. The new idea's project menu, New
+  session's Model menu and a page form's choices are made the same way.
+- A session started for a project is that project's, even when another
+  project shares its folder: New project, New session, Revive, New work, a
+  hand-off's fresh session, one continued or reopened, and all of them after
+  the board starts again. It showed under the first project of the folder,
+  so the project just made sat in Idle with no session. A session nobody
+  started for a project still goes by its folder.
+- New project on a folder that is already a project of that name (case and
+  spaces ignored) uses that project instead of making a second one: its
+  session starts there with what the form says, no second brief is written,
+  and the form and the answer say so. A hidden one comes back on the board.
+  Another name in a shared folder is still a project of its own.
 - A pick's pictures and videos opened large show which one the agent
   recommends, as its card does: the letter on blue side by side, in the
   close-up's name and in the strip, and "Recommended: ..." with why,

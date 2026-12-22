@@ -453,6 +453,14 @@ When several projects list a workspace, each tab goes to, in order:
    around or inside it;
 3. the workspace's home project, the one that names none of its tabs.
 
+Between projects of one folder the folder says nothing, so the project the
+session was started for wins (server/startedfor.mjs): every start that names
+its project (New project, New session, Revive, New work, a hand-off's fresh
+session, Reopen, Continue) is kept by its tab in
+`<RAVENRY_HOME>/session-projects.json`, and the session seen in that tab
+keeps the project by its session id, across a restart and in another tab. A
+session nobody started for a project goes to the folder's first project.
+
 The hand-off hook resolves the same way (surface id from `CMUX_SURFACE_ID`,
 real folder from the transcript), so a hand-off lands in the brief of the
 tab's own project. The sheet shows a session's real folder in its payload as

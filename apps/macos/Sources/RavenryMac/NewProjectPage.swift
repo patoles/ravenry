@@ -321,16 +321,27 @@ final class NewProjectPage: FormPage {
         return out
     }
 
+    /// The project in that folder already under the name typed (case and spaces ignored, as the hub reads them): Start
+    /// uses it, no second one is made (hub/server/create.mjs sameProject).
+    private func already(_ name: String, among names: [String]) -> String? {
+        let key = { (s: String) in s.lowercased().filter { !$0.isWhitespace } }
+        return key(name).isEmpty ? nil : names.first { key($0) == key(name) }
+    }
+    private func names(in folder: String) -> [String] { (state?.projects ?? []).filter { $0.machine == nil && $0.folder == folder }.map(\.name) }
+
     /// The line beside Start: what it makes and where the session opens.
     private func footText(name: String, slug: String) -> String {
         if folderMode == "new" { return t("np.footNew", ["slug": slug.isEmpty ? t("np.theFolder") : slug, "place": newPlace, "who": who]) }
         if let f = from {
-            if f.workspaceId != nil { return t("np.footFrom", ["name": f.name]) }
+            let same = already(name, among: names(in: f.folder))
+            if f.workspaceId != nil { return same.map { t("np.footJoins", ["name": $0]) } ?? t("np.footFrom", ["name": f.name]) }
+            if let s = same { return t("np.footAlready", ["name": s, "place": newPlace, "who": who]) }
             let shared = (state?.projects ?? []).contains { $0.folder == f.folder } || FileManager.default.fileExists(atPath: (f.folder as NSString).appendingPathComponent("BRIEF.md"))
             return t("np.footExisting", ["brief": shared ? "BRIEF-\(idFor(name.isEmpty ? "project" : name)).md" : "BRIEF.md", "name": (f.folder as NSString).lastPathComponent, "place": newPlace, "who": who])
         }
         if let p = picked() {
             let users = p["projects"] as? [String] ?? []
+            if let s = already(name, among: users) { return t("np.footAlready", ["name": s, "place": newPlace, "who": who]) }
             let brief = !users.isEmpty || (p["hasBrief"] as? Bool ?? false) ? "BRIEF-\(idFor(name.isEmpty ? "project" : name)).md" : "BRIEF.md"
             return t("np.footExisting", ["brief": brief, "name": p["name"] as? String ?? "", "place": newPlace, "who": who])
         }
@@ -409,7 +420,8 @@ final class NewProjectPage: FormPage {
         var out: [NSView] = [vstack(list, spacing: 4), hstack([choose, label(t("np.chooseNote"), Fonts.pt(12), "tx3"), spring()], spacing: 8)]
         if let p = picked() {
             let users = p["projects"] as? [String] ?? []
-            out.append(wrap(users.isEmpty ? t("np.noneUses") : t(users.count > 1 ? "np.useToo" : "np.usesToo", ["names": NewProjectPage.joinNames(users)]), Fonts.pt(12), "tx3"))
+            let same = already(typed("name"), among: users)
+            out.append(wrap(same.map { t("np.already", ["name": $0]) } ?? (users.isEmpty ? t("np.noneUses") : t(users.count > 1 ? "np.useToo" : "np.usesToo", ["names": NewProjectPage.joinNames(users)])), Fonts.pt(12), "tx3"))
         }
         return out
     }

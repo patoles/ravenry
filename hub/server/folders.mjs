@@ -293,19 +293,23 @@ export function isBroadFolder(folder, projects = [], root = null) {
 // workspace's tabs (a project split off a workspace names its tabs, so a new
 // tab with nothing to go on stays with the home project). `real` is
 // sessionFolder()'s folder or null; `tabs` the workspace's surface ids, when
-// known.
-export function ownerOf(candidates, surfaceId, real, tabs = null, { projects = candidates, root = null } = {}) {
+// known. `started`: the project the session was started for
+// (server/startedfor.mjs), which wins between projects of one folder, and
+// when no folder says.
+export function ownerOf(candidates, surfaceId, real, tabs = null, { projects = candidates, root = null, started = null } = {}) {
   if (!candidates.length) return null;
   if (candidates.length === 1) return candidates[0];
   const names = (p, id) => Array.isArray(p.surfaces) && p.surfaces.includes(id);
   const named = candidates.find((p) => names(p, surfaceId));
   if (named) return named;
+  const own = started ? candidates.find((p) => p.id === started) || null : null;
   if (real) {
     // A too-broad folder (isBroadFolder) never wins by folder.
     const near = candidates.filter((p) => p.folder && !isBroadFolder(p.folder, projects, root) && (inside(p.folder, real) || inside(real, p.folder)))
       .sort((a, b) => b.folder.length - a.folder.length);
-    if (near.length) return near[0];
+    if (near.length) return own && near.includes(own) && path.resolve(own.folder) === path.resolve(near[0].folder) ? own : near[0];
   }
+  if (own) return own;
   const home = candidates.filter((p) => !(Array.isArray(p.surfaces) && p.surfaces.length) || (tabs && !tabs.some((id) => names(p, id))));
   return home[0] || candidates[0];
 }

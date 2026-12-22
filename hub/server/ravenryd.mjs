@@ -41,6 +41,7 @@ import { decideStop } from './handoffstop.mjs';
 import * as machines from './machines.mjs';
 import { answerKey } from './person.mjs';
 import { waitReady } from './launch.mjs';
+import * as startedfor from './startedfor.mjs';
 
 const env = process.env;
 export const PREFIX = 'ravenry:';
@@ -464,6 +465,8 @@ export async function openTab({ near = null, cwd = null, label = null, machine =
   try {
     const { pane } = await d.c.request('pane.new', { ...(dir ? { cwd: dir } : {}), name, ...(labels && d.c.has('pane.update') ? { labels } : {}), ...(env ? { env } : {}), ...(command ? { command } : {}), ...(cols && rows ? { cols, rows } : {}) }, { timeoutMs: 10000 });
     where.set(pane.id, d.id);
+    // Opened for a project's session: it is that project's, whoever shares its folder.
+    if (labels && labels['ravenry.project']) startedfor.record(PREFIX + pane.id, labels['ravenry.project']);
     return { ok: true, surfaceId: PREFIX + pane.id, surfaceRef: d.machine ? `Ravenry tab on ${d.machine}` : 'Ravenry tab', machine: d.machine, pane };
   } catch (e) {
     return { ok: false, err: `ravenryd did not open a pane: ${e.message}` };

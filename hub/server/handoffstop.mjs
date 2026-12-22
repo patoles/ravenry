@@ -16,6 +16,7 @@
 
 import * as h from './handoff.mjs';
 import { promptBlock } from './decisions.mjs';
+import * as startedfor from './startedfor.mjs';
 import { lastUsage as codexUsage } from './codexrollout.mjs';
 import { lastUsage as opencodeUsage } from './opencodesession.mjs';
 import { lastUsage as antigravityUsage } from './antigravitysession.mjs';
@@ -86,7 +87,7 @@ export async function decideStop(input, { assistant = 'claude', tab = null, env 
   // registry can gain a brief after the first stop past the line, and the
   // marker's projectId (from an earlier stop) is only a hint for which
   // project this session belongs to.
-  const target = h.resolveHandoffFile({ cwd, workspaceId, surfaceId, transcriptPath: input.transcript_path, projectId: (marker && marker.projectId) || null, projects, root: env.MC_PROJECTS_ROOT || settings.projectsRoot || null, io });
+  const target = h.resolveHandoffFile({ cwd, workspaceId, surfaceId, transcriptPath: input.transcript_path, projectId: (marker && marker.projectId) || null, projects, root: env.MC_PROJECTS_ROOT || settings.projectsRoot || null, io, started: startedfor.projectOf(sid, surfaceId) });
   const common = {
     cwd, transcriptPath: input.transcript_path || null, workspaceId, surfaceId,
     ...(ASSISTANT !== 'claude' ? { assistant: ASSISTANT } : {}),

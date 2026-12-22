@@ -42,6 +42,7 @@ import { sessionState, eventState, projectState, describe, plain } from './state
 import * as handoff from './handoff.mjs';
 import * as handoffnow from './handoffnow.mjs';
 import { decideStop } from './handoffstop.mjs';
+import * as startedfor from './startedfor.mjs';
 import { PROJECTS_DIR as CLAUDE_PROJECTS } from './transcript.mjs';
 import * as handoffend from './handoffend.mjs';
 import * as suggest from './suggestion.mjs';
@@ -861,20 +862,35 @@ const ownerMemo = { tick: -1, reg: null, map: new Map() };
 function eventOwner(e, real) {
   if (!reg || !e) return null;
   if (ownerMemo.tick !== tickNo || ownerMemo.reg !== reg) { ownerMemo.tick = tickNo; ownerMemo.reg = reg; ownerMemo.map = new Map(); }
-  const key = `${e.machine || ''}\0${e.cwd || ''}\0${(real && real.folder) || ''}\0${e.workspaceId || ''}\0${e.surfaceId || ''}`;
+  const started = startedProject(e);
+  const key = `${e.machine || ''}\0${e.cwd || ''}\0${(real && real.folder) || ''}\0${e.workspaceId || ''}\0${e.surfaceId || ''}\0${started || ''}`;
   if (ownerMemo.map.has(key)) return ownerMemo.map.get(key);
-  const own = eventOwnerOf(e, real);
+  const own = eventOwnerOf(e, real, started);
   ownerMemo.map.set(key, own);
   return own;
 }
-function eventOwnerOf(e, real) {
+// The tab a session runs in: the Ravenry pane its process is in, else the one its events name.
+function tabIdOf(e) {
+  const ph = paneHolders.get(e.sessionId) || (e.fromPane ? { pane: e.pane } : null);
+  return ph ? term.tabIdFor('ravenry', ph.pane) : otherTabId(e) || e.surfaceId || null;
+}
+// The project a session was started for (server/startedfor.mjs), else the one its pane's label names (a pane opened
+// before the starts were kept); null when nobody started it for a project.
+function startedProject(e) {
+  const tab = tabIdOf(e);
+  const kept = startedfor.projectOf(e.sessionId, tab);
+  if (kept) return kept;
+  const pane = tab && otherTabs.ravenry && otherTabs.ravenry.tabs ? otherTabs.ravenry.tabs.get(tab) : null;
+  return (pane && pane.labels && pane.labels['ravenry.project']) || null;
+}
+function eventOwnerOf(e, real, started = null) {
   const root = rootFolder();
   // A project lives in one place, a machine and a folder (docs/REMOTE.md):
   // a session joins only a project of its own machine, never this Mac's
   // project of the same path (the same folder layout on two Macs).
   const machine = e.machine || null;
   const live = reg.projects.filter((p) => !p.hidden && (p.machine || null) === machine);
-  if (machine) return remoteOwnerOf(e, real, live);
+  if (machine) return remoteOwnerOf(e, real, live, started);
   // A session in one of a project's worktrees (server/worktrees.mjs) is
   // that project's, though its folder is a sibling of the project's.
   const where = [e.cwd, real && real.folder].filter(Boolean).map(realOr);
@@ -889,7 +905,7 @@ function eventOwnerOf(e, real) {
   }
   if (e.workspaceId) {
     const owners = live.filter((p) => (p.workspaces || []).includes(e.workspaceId));
-    if (owners.length) return ownerOf(owners, e.surfaceId || null, real && real.folder, null, { projects: reg.projects, root });
+    if (owners.length) return ownerOf(owners, e.surfaceId || null, real && real.folder, null, { projects: reg.projects, root, started });
   }
   const byFolder = live.filter((p) => p.folder && !broadProject(p));
   // A folder as written and as it really is: a session reports its real
@@ -902,6 +918,9 @@ function eventOwnerOf(e, real) {
     const rw = realOf(where);
     const near = byFolder.filter((p) => inside(where, p.folder) || inside(rw, realOf(p.folder))).sort((a, b) => b.folder.length - a.folder.length);
     if (!near.length) return null;
+    // Projects of one folder: the one it was started for, whichever is listed first.
+    const own = started ? near.find((p) => p.id === started && realOf(p.folder) === realOf(near[0].folder)) : null;
+    if (own) return own;
     const same = near.filter((p) => p.folder === near[0].folder);
     return same.find((p) => p.main) || same[0];
   };
@@ -916,11 +935,11 @@ function eventOwnerOf(e, real) {
 // disk, so no real path and no worktree or checker copy here).
 // A folder there as macOS names it either way (/var and /private/var, /tmp and /private/tmp are one folder on a Mac).
 const thereAs = (p) => path.resolve(String(p)).replace(/^\/private(?=\/(?:var|tmp|etc)(?:\/|$))/, '');
-function remoteOwnerOf(e, real, live) {
+function remoteOwnerOf(e, real, live, started = null) {
   const near = (where) => {
     if (!where) return null;
     const hits = live.filter((p) => p.folder && !remoteBroad(p.folder, e.machine) && inside(thereAs(where), thereAs(p.folder))).sort((a, b) => b.folder.length - a.folder.length);
-    return hits[0] || null;
+    return hits.find((p) => p.id === started && thereAs(p.folder) === thereAs(hits[0].folder)) || hits[0] || null;
   };
   return near(real && real.folder) || near(e.cwd);
 }
@@ -1172,7 +1191,7 @@ function buildProject(project, wsById, hooks, settings, now) {
       const real = map ? realFolder(map.path, evs, kind) : null;
       const owners = reg.projects.filter((p) => !p.hidden && (p.workspaces || []).includes(w.id));
       if (owners.length > 1) {
-        const own = ownerOf(owners, s.id, real && real.folder, w.surfaces.map((x) => x.id), { projects: reg.projects, root: rootFolder() });
+        const own = ownerOf(owners, s.id, real && real.folder, w.surfaces.map((x) => x.id), { projects: reg.projects, root: rootFolder(), started: startedfor.projectOf(map ? map.sessionId : null, s.id) });
         if (own && own.id !== project.id) continue;
       }
       let st = eventState({ ev: evs, screen, screenAt: screens.get(s.id)?.at || null, title, transcript: t }, settings, now);
@@ -1681,6 +1700,7 @@ async function tick() {
     // (how long after the hub started shows how soon a pane shows).
     if ([...held.keys()].some((k) => !paneHolders.has(k))) console.log(`sessions: ${[...held.keys()].filter((k) => !paneHolders.has(k)).map((k) => `${k.slice(0, 8)} in pane ${held.get(k).pane}`).join(', ')}, ${Math.round(process.uptime() * 1000)} ms after start`);
     paneHolders = held;
+    startedfor.bind([...evAll.values()].map((e) => [e.sessionId, tabIdOf(e)]));
     const wsById = new Map(workspaces.map((w) => [w.id, w]));
     const settings = reg.settings;
     markers = handoff.listMarkers();
@@ -2162,7 +2182,7 @@ function sessionInfo(sid, p, tab, b, settings, now) {
   const title = asst.parseTitle(tab ? tab.s.title : '', kind);
   const st = eventState({ ev: e, screen, screenAt: x ? x.at : null, title, transcript: t }, settings, now)
     || { ...sessionState({ screen, title, transcript: t, hook: null, who: asst.of(kind).SHORT }, settings, now), source: 'screen' };
-  const where = e || { cwd: p.cwd };
+  const where = e || { sessionId: sid, cwd: p.cwd };
   const own = eventOwner(where, realFolder(tp, where)) || loose.find((l) => l.sessionIds.includes(sid)) || null;
   const topic = sessionTopic({ kind, sessionId: sid, tp, t, tabTopic: title.topic, cwd: (e && e.cwd) || p.cwd, project: own && !own.loose ? own : null, surfaceId: p.surfaceId || null, handed: st.state === 'handed', machine: (e && e.machine) || null, usual: () => (t && t.title) || null });
   return { st, t, ev: e, marker: markers.get(sid) || null, screen, startedAt: p.startedAt, project: own || null, waitingOn: own ? own.waitingOn || null : null, words: null, topic, cwd: (e && e.cwd) || p.cwd };
@@ -2382,7 +2402,7 @@ async function reopenSession(body) {
     if (k !== 'cmux') {
       const name = term.nameOf(k);
       // The assistant as the tab's program, else typed at a quiet prompt (server/launch.mjs).
-      const made = await term.startInTab({ kind: k, open: k === 'rex' || k === 'ravenry' ? { near: term.kindOf(rec.surfaceId) === k ? rec.surfaceId : null, session: rec.termSession || null, label: rec.label || null } : {},
+      const made = await term.startInTab({ kind: k, open: k === 'rex' || k === 'ravenry' ? { near: term.kindOf(rec.surfaceId) === k ? rec.surfaceId : null, session: rec.termSession || null, label: rec.label || null, project: rec.projectId || null } : { project: rec.projectId || null },
         cwd: cwd0, command: rcmd, args: rargs, paths: launchPaths(rk, id) });
       if (!made.ok) return { ok: false, status: 500, command: made.command, error: made.opened ? `The new ${name} tab opened, but ${made.err}. Copy the command and run it there.` : `${name} did not open a tab: ` + (made.err || 'no answer') };
       sess.dropClosed(id);
@@ -2403,7 +2423,7 @@ async function reopenSession(body) {
     if (!ws) return { ok: false, status: 409, error: 'cmux shows no workspace to open it in.' };
     const cwd = cwd0;
     // cmux only types a command: once the new tab shows a quiet prompt (server/launch.mjs).
-    const made = await term.startInTab({ kind: 'cmux', open: { workspaceId: ws.id, paneId: null }, cwd, command: rcmd, args: rargs });
+    const made = await term.startInTab({ kind: 'cmux', open: { workspaceId: ws.id, paneId: null, project: rec.projectId || null }, cwd, command: rcmd, args: rargs });
     if (!made.ok) return { ok: false, status: 500, command: made.command, error: made.opened ? `The new cmux tab opened, but ${made.err}. Copy the command and run it there.` : 'cmux did not open a tab: ' + (made.err || 'no answer') };
     sess.dropClosed(id);
     console.log(`sessions: reopened ${id} in ${ws.ref} (${made.surfaceRef})`);
@@ -3089,6 +3109,8 @@ async function startFresh(sid, workspaces, { force = false } = {}) {
     } else {
       return fail(`it ran in ${term.nameOf(where.kind)}, where the board cannot open a tab. Copy the command and start it there.`, { resumeCommand: copy });
     }
+    // The same project's, whoever shares its folder (server/startedfor.mjs).
+    if (owner && reg.projects.some((p) => p.id === owner.id)) open.project = owner.id;
     // (cmux opens the tab in the folder itself, so its typed line has no cd.)
     const made = await term.startInTab({ kind: where.kind, open, cwd, command, args: pargs, paths: launchPaths(kind, sid), typeCd: where.kind !== 'cmux' });
     const tabFields = made.surfaceId ? { resumeSurfaceId: made.surfaceId, resumeSurfaceRef: made.surfaceRef || null, ...(open.workspaceId ? { resumeWorkspaceId: open.workspaceId } : {}) } : {};

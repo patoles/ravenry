@@ -331,19 +331,22 @@ export function isBriefFile(file) {
 // projects share that folder, so they cannot overwrite each other).
 // The project: the one the board names (projectId), else the one this tab
 // belongs to among the projects listing its workspace (by "surfaces", then
-// by the repo the session's tool calls work in), else by folder.
-export function resolveHandoffFile({ cwd, workspaceId, surfaceId, transcriptPath, projectId, projects, root = null, io = localIo }) {
+// by the repo the session's tool calls work in), else by folder. `started`: the
+// project it was started for (server/startedfor.mjs), between projects of one folder.
+export function resolveHandoffFile({ cwd, workspaceId, surfaceId, transcriptPath, projectId, projects, root = null, io = localIo, started = null }) {
   const live = (projects || []).filter((p) => !p.hidden);
   let project = projectId ? live.find((p) => p.id === projectId) || null : null;
   if (!project && workspaceId) {
     const owners = live.filter((p) => (p.workspaces || []).includes(workspaceId));
     const real = owners.length > 1 && transcriptPath ? sessionFolder(transcriptPath) : null;
-    project = ownerOf(owners, surfaceId, real && real.folder, null, { projects: live, root });
+    project = ownerOf(owners, surfaceId, real && real.folder, null, { projects: live, root, started });
   }
   if (!project && cwd) {
     // A too-broad folder (the projects root, home) never claims a session by folder.
     const under = live.filter((p) => p.folder && !isBroadFolder(p.folder, live, root) && isInside(cwd, p.folder)).sort((a, b) => b.folder.length - a.folder.length);
     if (under.length && (under.length === 1 || under[0].folder !== under[1].folder)) project = under[0];
+    // Several projects in that folder: the one the session was started for, when it was started for one.
+    else if (under.length) project = under.find((p) => p.id === started && p.folder === under[0].folder) || null;
   }
   if (project && project.brief && (project.folder || path.isAbsolute(project.brief))) {
     const b = path.isAbsolute(project.brief) ? project.brief : path.join(project.folder, project.brief);
