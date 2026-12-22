@@ -110,8 +110,33 @@ extension SelfTestBoard {
         autoreleasepool { settle(0.5) }
         _ = autoreleasepool { timedPress(d.rows["fold:idle"], { drawnIdle() == 0 }) }
         autoreleasepool { settle(0.5) }
+        // A press that opens a menu: the loop its handler runs while the person reads it (1.2 s here, in the menu's own
+        // mode) is theirs and left out; what the app does before and after it (60 ms each) is said.
+        let menuAt = SlowPress.lines.count
+        if let root = window.contentView {
+            let b = DeskPress()
+            b.frame = NSRect(x: root.bounds.midX, y: root.bounds.midY, width: 60, height: 24)
+            b.key = "soakMenu"
+            let work = { let t = CACurrentMediaTime(); while CACurrentMediaTime() - t < 0.06 {} }
+            b.onPress = {
+                work()
+                let end = Date().addingTimeInterval(1.2)
+                while Date() < end { RunLoop.main.run(mode: .eventTracking, before: end) }
+                work()
+            }
+            root.addSubview(b)
+            let t0 = CACurrentMediaTime()
+            _ = autoreleasepool { timedPress(b, { true }) }
+            let whole = (CACurrentMediaTime() - t0) * 1000
+            autoreleasepool { settle(0.3) }
+            b.removeFromSuperview()
+            let line = SlowPress.lines.dropFirst(menuAt).first { $0.hasPrefix("slow: press on soakMenu") }
+            let ms = line.flatMap { l in l.components(separatedBy: " took ").last?.components(separatedBy: " ").first }.flatMap(Double.init)
+            check("soak_menu_open_is_not_the_apps_time", whole > 1200 && (ms.map { $0 >= 110 && $0 < 700 } ?? false),
+                  "the press lasted \(Int(whole)) ms: \(line ?? "nothing said")")
+        }
         SlowPress.limitMs = 1000
-        let said = Array(SlowPress.lines.dropFirst(said0))
+        let said = Array(SlowPress.lines[said0..<menuAt])
         AppLog.flush()
         let inLog = said.last.map { l in (try? String(contentsOfFile: AppLog.path, encoding: .utf8))?.contains(l) == true } ?? false
         let named = said.filter { $0.hasPrefix("slow: press on") && ($0.contains("desk build") || $0.contains("window render")) }

@@ -9,6 +9,11 @@
 // What it names: the Desk's builds (their slowest steps), the session panel's, Board.render, each call the main thread
 // waited on the daemon for, a terminal's wait for a drawable, and what the window logged meanwhile (the action, a
 // terminal asked to draw itself whole). Nothing is kept between presses; outside one, each hook is a flag read.
+//
+// The time the person takes is not the app's (2026-12-22: three lines named a session's ... menu, 1.2 to 2.1 s of
+// "handler" that were mostly the menu open while they read it). A menu, an alert or a drag runs the main loop inside
+// the press's handler, so the time that loop sleeps there, waiting for the next event, is left out of the handler and
+// of the total; what the app does meanwhile, and a call the main thread waits on without the loop, still count.
 
 import AppKit
 import QuartzCore
@@ -23,6 +28,10 @@ enum SlowPress {
     private static var parts: [(String, Double)] = []
     private static var said: [String] = []
     private static var observer: CFRunLoopObserver?
+    /// When the main loop slept inside the press's handler, since when it sleeps, and what sees it.
+    private static var sleeps: [(from: CFTimeInterval, to: CFTimeInterval)] = []
+    private static var sleepAt: CFTimeInterval = 0
+    private static var sleeper: CFRunLoopObserver?
     /// The lines written for slow presses in this process (the self-test).
     private(set) static var lines: [String] = []
 
@@ -32,14 +41,31 @@ enum SlowPress {
     /// The window got an event: a press, a release or a key is timed from now until the main loop next waits.
     static func begin(_ e: NSEvent, in w: NSWindow) {
         guard Thread.isMainThread, [.leftMouseDown, .leftMouseUp, .rightMouseDown, .keyDown].contains(e.type) else { return }
-        if what == nil { parts = []; said = []; at = CACurrentMediaTime() }
+        if what == nil { parts = []; said = []; sleeps = []; sleepAt = 0; at = CACurrentMediaTime() }
         what = label(e, w)
+        // The press goes on (a release right after its press): it ends after this event, never in a loop its handler runs.
+        if let o = observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), o, .commonModes); observer = nil }
+        guard sleeper == nil else { return }
+        let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.afterWaiting.rawValue, true, Int.max) { _, a in
+            if a == .beforeWaiting { sleepAt = CACurrentMediaTime() } else { woke() }
+        }
+        sleeper = o
+        CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+    }
+
+    /// The loop is awake again, or the handler returned.
+    private static func woke() {
+        guard sleepAt > 0 else { return }
+        sleeps.append((sleepAt, CACurrentMediaTime()))
+        sleepAt = 0
     }
 
     /// The window's handling of the event returned. A press whose button tracked the mouse (its action ran on the
     /// release, inside the press) is timed from the release: the time the person held the button is not the app's.
     static func handledEvent(_ e: NSEvent) {
-        guard Thread.isMainThread, what != nil else { return }
+        guard Thread.isMainThread else { return }
+        if let o = sleeper { CFRunLoopRemoveObserver(CFRunLoopGetMain(), o, .commonModes); sleeper = nil; woke() }
+        guard what != nil else { return }
         if e.type == .leftMouseDown, let cur = NSApp.currentEvent, cur.type == .leftMouseUp, cur.timestamp > e.timestamp {
             at = CACurrentMediaTime() - (ProcessInfo.processInfo.systemUptime - cur.timestamp)
         }
@@ -67,9 +93,11 @@ enum SlowPress {
         guard let w = what else { return }
         what = nil
         let now = CACurrentMediaTime()
-        let total = (now - at) * 1000
+        // The loop's sleeps since the press was let go (a button held before that is timed from its release).
+        let slept = sleeps.reduce(0) { $0 + max(0, $1.to - max($1.from, at)) } * 1000
+        let total = (now - at) * 1000 - slept
         guard total > limitMs else { return }
-        let handler = max(0, (handled - at) * 1000), after = max(0, (now - handled) * 1000)
+        let handler = max(0, (handled - at) * 1000 - slept), after = max(0, (now - handled) * 1000)
         // The parts, the slowest first; a part said more than once (each call to the daemon) added up with its count.
         var sum: [String: (ms: Double, n: Int)] = [:]
         var order: [String] = []
