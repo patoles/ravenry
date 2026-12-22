@@ -328,6 +328,13 @@ out({ type: 'result', result: 'Answered.', session_id: 's-caps' });
   const r = await talk.makeProject({ id: 'tiB', name: 'Episode tutor' });
   const b2 = r.talk.items.find((i) => i.id === 'tiB');
   check('Make the project on the leftover records it in the made project, nothing made again', madeCalls === 0 && recorded.length === 1 && recorded[0].project === 'episode-tutor' && recorded[0].title === 'Mockups of hint and lesson' && !!b2.work && b2.newProject.into.project === 'episode-tutor' && b2.newProject.joins === null && r.items.length === 1, JSON.stringify({ madeCalls, recorded, b2: b2.newProject }));
+  // Claude Code's alias moved to a new version since the last talk: the chip says the version the board has seen, not the last item's.
+  fs.writeFileSync(talk.FILE, JSON.stringify({ version: 1, lead: { assistant: 'claude', model: 'opus' }, names: { 'claude:opus': 'Opus 5.5' }, talks: [], open: null,
+    items: [{ id: 'tiV', kind: 'decided', status: 'open', at, talk: 'tk-v', text: 'Said on the version before.', from: { reply: 'mV', assistant: 'claude', model: 'Opus 5.5', modelId: 'claude-opus-5-5', family: 'opus', at } }] }));
+  talk._reset();
+  talk.init({ log: () => {}, onChange: () => {}, installed: () => ({ claude: true }), seenModels: () => ['claude-opus-5-5', 'claude-opus-5-6'] });
+  const vN = talk.view();
+  check('the chip says the alias\'s newest version seen, not the last item\'s', vN.lead.name === 'Opus 5.6', JSON.stringify(vN.lead));
   // Stubbed groups, made at once: three notes, two names; one make records the two of its group, the other still waits.
   fs.writeFileSync(talk.FILE, JSON.stringify({ version: 1, lead: { assistant: 'claude', model: 'opus' }, names: {}, talks: [],
     open: { id: 'tk-g', startedAt: at, messages: [{ id: 'm1', kind: 'reply', text: 'Written.', at, assistant: 'claude', model: { id: 'opus', name: 'Opus 5.5', family: 'opus' } }], session: null },

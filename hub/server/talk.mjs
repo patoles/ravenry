@@ -209,8 +209,6 @@ function leadName(d = load()) {
   const replies = ((d.open && d.open.messages) || []).filter((m) => m.kind === 'reply' && m.model && m.model.name && sameModel(m.assistant, askedOf(m), assistant, model));
   const last = replies[replies.length - 1];
   if (last) return last.model.name;
-  const named = d.items.filter((i) => i.from && i.from.assistant === assistant && i.from.model && runners.familyOf(i.from.modelId || i.from.model) === runners.familyOf(model)).pop();
-  if (named && assistant === 'claude') return named.from.model;
   return fullName(assistant, model, d);
 }
 
