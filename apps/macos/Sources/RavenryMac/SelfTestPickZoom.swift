@@ -112,6 +112,7 @@ extension SelfTestBoard {
         let hs = headClash(pk)
         check("pz_head_side_clear", hs.ok, hs.detail)
         pictures("pickzoom-side")
+        pickRecommended("pz", pk, rec: 2, other: 0, line: recSaid(cp), shots: "pickrec")
         // A click on a picture side by side opens it up close.
         if pk.images.count > 2 { click(pk.images[2]) }
         check("pz_side_click_opens_viewer", pk.viewing == 2 && !z.isHiddenOrHasHiddenAncestor && pk.scroll.isHidden, "viewing \(String(describing: pk.viewing))")

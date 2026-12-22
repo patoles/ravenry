@@ -689,7 +689,7 @@ function row(attrs, label, { key, cls = '', sub = '', chev = true, busy = false,
 const letterOf = (k) => String.fromCharCode(65 + k);
 const rows = (items) => (items.length ? `<div class="i-rows">${items.join('')}</div>` : '');
 /** The option the agent recommends (the recommended mark picture B): its index, from the card's words, or -1. */
-const recOf = (w) => (w && w.recommended && Number.isInteger(w.recommended.index) ? w.recommended.index : -1);
+export const recOf = (w) => (w && w.recommended && Number.isInteger(w.recommended.index) ? w.recommended.index : -1);
 /**
  * A pick's variant k on its tile (the card's pictures, the folded card's strip): a video (or a page that holds one) as
  * its still with the play mark, from `o.video` (app.js: gallery.js frameTag, drawn once on the page, or the still

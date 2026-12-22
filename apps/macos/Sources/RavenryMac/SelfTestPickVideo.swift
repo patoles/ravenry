@@ -76,8 +76,17 @@ extension SelfTestBoard {
               "\(sizes.joined(separator: ", ")) want \(wantSizes) marks \(tiles.map { $0.playMark })")
         pictures("pickvideo-card")
 
+        // The recommended mark on the pick's own pages: B, the page's video.
+        board.openPicker(id)
+        _ = wait(10) { pk.images.count == 4 && pk.images.allSatisfy { $0.image != nil } }
+        pickRecommended("pv", pk, rec: 1, other: 0, line: recSaid(cp), shots: "pickrec-video")
+        pk.buttons["close"]?.performClick(nil)
+        settle(0.4)
+        board.pickSession(key, why: "test")
+        _ = wait(10) { card()?.tiles.count == 4 && card()?.tiles.allSatisfy { $0.image != nil } == true }
+
         // A click on A's frame: up close, it plays (muted, looping, with its controls); its time moves on.
-        if tiles.count == 4 { click(tiles[0]) }
+        if let c = card(), c.tiles.count == 4 { click(c.tiles[0]) }
         check("pv_card_click_opens_player", wait(6) { self.board.root.middle === pk && pk.viewing == 0 && !pl.isHidden && pk.zoom.isHidden }, "viewing \(String(describing: pk.viewing)) player hidden \(pl.isHidden)")
         _ = wait(10) { pl.ready && pl.time > 0.05 }
         let a0 = pl.time
@@ -191,7 +200,7 @@ extension SelfTestBoard {
         let reg = p?["region"] as? [String: Any]
         let tt = (reg?["t"] as? NSNumber)?.doubleValue
         check("pv_send_posts_region_t", last()?["id"] as? String == id && p?["label"] as? String == "Take two" && p?["note"] as? String == "Slower here" && tt.map { abs($0 - stopped) < 0.01 } == true
-              && (reg?["w"] as? NSNumber)?.doubleValue == Double(want.width), "\(pvJSON(last()))")
+              && abs(((reg?["w"] as? NSNumber)?.doubleValue ?? 0) - Double(want.width)) < 0.000001, "\(pvJSON(last()))")
         check("pv_send_landed", wait(6) { self.board.hub.answers.last { $0.seq >= sent && $0.path == "/api/checkpoints/answer" }?.code == 200 }, "hub answered \(lastStatus("/api/checkpoints/answer") ?? 0)")
         // Answered, the pick closes and its video is let go (no player, no web page left playing).
         check("pv_send_lets_go", wait(3) { self.board.root.middle !== pk && pl.player == nil && pl.web?.isHidden != false && pl.url.isEmpty && !pl.playing },

@@ -362,6 +362,21 @@ a.setr.link { color: inherit; text-decoration: none; }
 .pzv-ctl .btn.wide { flex: 1.6; }
 @media (prefers-color-scheme: light) { .pfield.pnf .mic { background: var(--sheet); box-shadow: 0 0 0 1px var(--sep); } }
 
+/* The variant the agent recommends (the recommended mark picture B): its letter on blue, and its line, cut cleanly past
+   its lines so the picture and Pick keep the room (the card says it whole). */
+.pimg .lt.rk, .pzv-th .pk-lt.rk { background: var(--work); }
+.prec .mk, .pzv-cap .mk { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 7px; background: var(--work); color: #FFFFFF; font-size: 12px; font-weight: 800; line-height: 1; }
+.pzv-cap .mk { width: 20px; height: 20px; border-radius: 6px; font-size: 11px; margin-right: 7px; vertical-align: 1px; }
+.prec { display: flex; align-items: flex-start; gap: 9px; margin: 10px 0 0; font-size: 14.5px; line-height: 1.4; color: var(--tx2); overflow-wrap: anywhere; }
+.prec b { color: var(--tx); font-weight: 650; }
+.pzv .prec { flex: none; margin: 10px 16px 0; }
+.prec .tx { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.pzv .prec .tx { -webkit-line-clamp: 4; }
+/* In the strip its picture dims as the others do, its letter does not. */
+.pzv-th.rec:not(.on) { opacity: 1; background: rgba(11,11,12,.6); }
+.pzv-th.rec:not(.on) > :not(.pk-lt) { opacity: .6; }
+@media (max-height: 500px) { .pzv .prec { margin-top: 6px; } .pzv .prec .tx { -webkit-line-clamp: 1; } }
+
 /* A drive: what the agent would press, in order */
 .plbl { margin-top: 20px; font-size: 13.5px; font-weight: 650; color: var(--tx2); }
 .ptyped { margin-top: 8px; background: var(--term-bg); color: #F2F2F4; border-radius: 12px; padding: 12px 14px; font: 14px/1.9 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }

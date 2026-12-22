@@ -1424,7 +1424,7 @@ final class DeskView: Box {
             return nil
         }
         c.onEarlier = { [weak self] k in self?.openChat(k) }
-        c.onPicture = { [weak self] img, u in self?.showPicture(img, whole: u) }
+        c.onPicture = { [weak self] img, u, rec in self?.showPicture(img, whole: u, rec: rec) }
         chat = c
         chatsKept = [c] + chatsKept.prefix(5)
         c.refresh()
@@ -1432,9 +1432,10 @@ final class DeskView: Box {
 
     /// A screenshot of the chat larger, over the Desk; a press or Esc closes it.
     /// `whole`: the picture's URL, read whole (HubClient.wholePicture) to take the copy's place.
-    func showPicture(_ img: NSImage, whole: String? = nil) {
+    func showPicture(_ img: NSImage, whole: String? = nil, rec: (letter: String, words: String)? = nil) {
         picture?.removeFromSuperview()
         let p = DeskPictureView(img)
+        if let r = rec { p.say(rec: r) }
         if let u = whole, let hub = host?.hub, let w = hub.wholePicture(u, { [weak p] w in if let w { p?.shown = w } }) { p.shown = w }
         p.onClose = { [weak self] in self?.closePicture() }
         p.frame = bounds

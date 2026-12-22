@@ -199,12 +199,14 @@ extension SelfTestBoard {
         _ = wait(20) { pk.images.allSatisfy { max(self.pbPixels($0.image).w, self.pbPixels($0.image).h) >= min(4600, HubClient.pixels(HubClient.pageSide)) } }
         let pd = pickDrawn(pk)
         check("pb_picker_side_drawn", pd.ok, pd.detail + " from \(pk.images.map { pbPixels($0.image) })")
+        pickNoneRecommended("pb", pk)
         picture("native-pickbig-picker.png")
         if let first = pk.images.first { click(first) }
         let full = wait(30) { pk.viewing == 0 && self.pbPixels(z.picture.image).w == 3520 }
         settle(0.3)
         check("pb_zoom_whole_picture", full && z.picture.image?.size == NSSize(width: 3520, height: 4600) && !z.zoomed,
               "viewing \(String(describing: pk.viewing)), zoom draws \(pbPixels(z.picture.image)) px, \(z.picture.image?.size ?? .zero) pt, mag \(z.magnification)")
+        pickNoneRecommended("pb", pk)
         picture("native-pickbig-zoom-fit.png")
         // At 100%: the picture's own pixels, one to a point.
         z.zoom(to: 1, keeping: NSPoint(x: 0.5 * 3520, y: 0.5 * 4600), at: NSPoint(x: z.contentView.bounds.width * z.magnification / 2, y: z.contentView.bounds.height * z.magnification / 2))

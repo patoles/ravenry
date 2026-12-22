@@ -991,6 +991,8 @@ function gridPng(w, h, a, b) {
 }
 // --screen pickbig (SelfTestPickBig.swift): the same, with three sheets of
 // 3520 x 4600 (a pick of pictures that size showed three blank tiles).
+// pickzoom's third is recommended, with a reason longer than two lines; pickbig recommends none.
+const LONG_WHY = 'It is the one screen the others wait on: nothing runs from the phone before Face ID says yes, the secret field is the part people hesitate over, and building it first shows early whether the wait on the Mac feels right with the phone in your hand and the app in the background';
 if (SCREEN === 'pickzoom' || SCREEN === 'pickbig') {
   const big = SCREEN === 'pickbig';
   const dir = path.join(tmp, 'pz');
@@ -1002,7 +1004,7 @@ if (SCREEN === 'pickzoom' || SCREEN === 'pickbig') {
   else if (pics.length !== 4) pics = [[3030, 2364, [70, 110, 170], [40, 60, 90]], [3030, 2364, [180, 90, 60], [90, 45, 30]], [1530, 2364, [80, 150, 90], [40, 75, 45]], [2530, 2364, [150, 150, 60], [75, 75, 30]]].map(([w, h, a, b], n) => { const f = path.join(dir, `sheet-${n}.png`); fs.writeFileSync(f, gridPng(w, h, a, b)); return f; });
   const labels = big ? ['Harbour', 'Tide table', 'Lighthouse'] : ['Pairing', 'Alerts', 'Run and secret', 'Launch Ink'];
   const says = big ? ['The harbour map, full height.', 'The week\u2019s tides in one column.', 'The lighthouse page, its photo on top.'] : ['Scan the QR code, or type the code, then Connected.', 'The ask, the iOS sheet, and alerts on the lock screen.', 'Face ID before Run, and the secret field.', 'The Mac\u2019s Ink on the iPhone, dark and light.'];
-  const pick = `ravenry pick ${sq(big ? 'Which tall page should I build?' : 'Which iPhone screens should I build first?')} ${labels.map((l, i) => `--variant ${sq(`${l}=${pics[i]}`)} --describe ${sq(`${l}=${says[i]}`)}`).join(' ')}`;
+  const pick = `ravenry pick ${sq(big ? 'Which tall page should I build?' : 'Which iPhone screens should I build first?')} ${labels.map((l, i) => `--variant ${sq(`${l}=${pics[i]}`)} --describe ${sq(`${l}=${says[i]}`)}`).join(' ')}${big ? '' : ` --recommended ${sq('Run and secret')} --because ${sq(LONG_WHY)}`}`;
   const sh = `export PATH=${sq(path.join(dir, 'bin'))}:/usr/bin:/bin; ${pick} --no-wait > ${sq(PZ.idFile)} 2>&1; ravenry checkpoint "$(cat ${sq(PZ.idFile)})" --wait > ${sq(PZ.out)} 2>&1; echo "EXIT $?" >> ${sq(PZ.out)}; exec sleep 100000`;
   execFileSync(rd, ['new', '--socket', agentSock, '--cwd', user, '--name', 'pickzoom', '--json', '--', '/bin/sh', '-c', sh], { env: { ...env, RAVENRY_RUNTIME_DIR: AGENT_RUN } });
   for (let i = 0; i < 100 && !/^c[a-z0-9]{6,}$/.test((() => { try { return fs.readFileSync(PZ.idFile, 'utf8').trim(); } catch { return ''; } })()); i++) await sleep(100);
@@ -1067,7 +1069,7 @@ if (SCREEN === 'pickvideo') {
     // A render rewriting A in place (cut short, no moov), B and D removed.
     gone = () => { fs.writeFileSync(clip, fs.readFileSync(clip).subarray(0, 4096)); fs.rmSync(page); fs.rmSync(clip2); };
   }
-  const pick = `ravenry pick ${sq('Which take should I keep?')} ${vars.map(([l, f, w]) => `--variant ${sq(`${l}=${f}`)} --describe ${sq(`${l}=${w}`)}`).join(' ')}`;
+  const pick = `ravenry pick ${sq('Which take should I keep?')} ${vars.map(([l, f, w]) => `--variant ${sq(`${l}=${f}`)} --describe ${sq(`${l}=${w}`)}`).join(' ')}${PV.mix.length ? '' : ` --recommended ${sq('Take two')} --because ${sq('It plays the same and the page keeps its own controls')}`}`;
   // What pick says on stderr when it makes the card (a video some clients cannot play) apart from the id it prints.
   PV.notes = path.join(tmp, 'pickvideo.notes');
   const sh = `export PATH=${sq(path.join(dir, 'bin'))}:/usr/bin:/bin; ${pick} --no-wait > ${sq(PV.idFile)} 2> ${sq(PV.notes)}; ravenry checkpoint "$(cat ${sq(PV.idFile)})" --wait > ${sq(PV.out)} 2>&1; echo "EXIT $?" >> ${sq(PV.out)}; exec sleep 100000`;

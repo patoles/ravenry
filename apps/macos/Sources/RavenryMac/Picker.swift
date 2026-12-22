@@ -23,6 +23,12 @@
 // in the strip, and plays up close at once, muted and looping, with its
 // controls. Circle a part stops it on the frame shown; the ring is dragged
 // on that frame and the answer's region says its second (`t`).
+//
+// The option the agent recommends is marked here as on its card (the
+// recommended mark picture B, DESK-031): its letter on blue side by side, in
+// the close-up's name and in the strip, and "Recommended: <name>." with why
+// under the question, whichever picture is up close (two lines there at
+// most, the whole of it in its tip).
 
 import AppKit
 
@@ -35,6 +41,8 @@ final class PickImage: NSView {
     var region: NSRect? { didSet { needsDisplay = true } }
     var empty = ""
     var letter = ""
+    /// The variant the agent recommends: its letter on blue.
+    var recommended = false { didSet { needsDisplay = true } }
     /// A video's first frame: the play mark over it (PickVideo.swift).
     var playMark = false { didSet { needsDisplay = true } }
     var onRing: ((NSRect) -> Void)?
@@ -67,7 +75,7 @@ final class PickImage: NSView {
             }
             // The letter, top left (.pv-img .plab).
             let lr = NSRect(x: 10, y: 10, width: 22, height: 22)
-            NSColor(srgbRed: 20 / 255, green: 20 / 255, blue: 22 / 255, alpha: 0.82).setFill()
+            (recommended ? Design.color("work") : NSColor(srgbRed: 20 / 255, green: 20 / 255, blue: 22 / 255, alpha: 0.82)).setFill()
             NSBezierPath(roundedRect: lr, xRadius: 5, yRadius: 5).fill()
             let la: [NSAttributedString.Key: Any] = [.font: Fonts.pt(12, .bold), .foregroundColor: NSColor.white]
             let ls = (letter as NSString).size(withAttributes: la)
@@ -256,6 +264,8 @@ final class PickerView: Box, BackLinked {
     /// The head row in front (side by side or up close), for the self-test.
     private(set) weak var headRow: NSView?
     private var vbar: NSView?
+    /// The recommended line up close, under the question (nil: the pick recommends none).
+    private var vrec: NSView?
     private let vstrip = Flipped()
     private(set) var thumbs: [FitImage] = []
     /// The ring's note while a picture is up close, pinned beside the ring where it shows.
@@ -446,14 +456,27 @@ final class PickerView: Box, BackLinked {
         title.preferredMaxLayoutWidth = 700
         var tt: [NSView?] = [kindRow, title]
         if let b = w["body"] as? String { let l = label(b, Fonts.pt(13), "tx2", lines: 0); l.preferredMaxLayoutWidth = 700; tt.append(l) }
+        let rec = DeskView.recommended(cp)
+        let recRow = DeskView.recLine(cp, size: 13)
+        if let r = recRow { tt.append(r) }
         let tcol = vstack(tt, spacing: 4)
+        if recRow != nil, let over = tcol.arrangedSubviews.dropLast().last { tcol.setCustomSpacing(8, after: over) }
         tcol.setContentHuggingPriority(.init(1), for: .horizontal)
+        if let r = recRow {
+            // As wide as the question's column, 700 at most, wrapping there.
+            r.widthAnchor.constraint(lessThanOrEqualToConstant: 700).isActive = true
+            let full = r.widthAnchor.constraint(equalTo: tcol.widthAnchor)
+            full.priority = .init(600)
+            full.isActive = true
+        }
         let close = RButton(t("pick.closeTip"), .icon, small: true, icon: "close") { [weak self] in self?.onClose?() }
         buttons["close"] = close
         // Where it was opened from ("‹ Paper-boat"), at the head's left; Close goes back there too.
         let back = backLink.map { l -> RButton in let b = backButton(l.name, l.run, reusing: oldBack); buttons["back"] = b; return b }
         let head = hstack([back, tcol, spring(), label(cpWaiting(cp), Fonts.pt(12).withTabularDigits, "tx3"), close], spacing: 10, insets: NSEdgeInsets(top: max(Self.edgeRoom, 16 - titleBand), left: 22, bottom: 10, right: 22))
         head.alignment = .top
+        // The line's last words keep the head's bottom room over the pictures.
+        if recRow != nil { tcol.bottomAnchor.constraint(lessThanOrEqualTo: head.bottomAnchor, constant: -10).isActive = true }
         headRow = head
         // .pk-row: the pictures in up to three columns.
         let cols = max(1, min(vs.count, 3))
@@ -463,6 +486,7 @@ final class PickerView: Box, BackLinked {
             let on = picked == n
             let img = PickImage()
             img.letter = letter(n)
+            img.recommended = n == rec
             img.picked = on
             img.drawing = circling
             img.image = pictures[n]
@@ -624,7 +648,8 @@ final class PickerView: Box, BackLinked {
         let name = { (n: Int) in n < says.count ? says[n]["name"] as? String ?? "" : vs[n]["label"] as? String ?? "" }
         var where_: String? = whereOf?(cp)
         if where_ == nil { where_ = cp["project"] as? String }
-        vhead?.removeFromSuperview(); vbar?.removeFromSuperview()
+        vhead?.removeFromSuperview(); vbar?.removeFromSuperview(); vrec?.removeFromSuperview()
+        let rec = DeskView.recommended(cp)
         // The head: the picker's, "‹ All 4" back to side by side, "2 of 4" for how long it waits.
         let back = backButton(t("pick.all", ["n": "\(vs.count)"])) { [weak self] in self?.view(nil) }
         buttons["all"] = back
@@ -647,6 +672,13 @@ final class PickerView: Box, BackLinked {
         viewer.addSubview(head)
         vhead = head
         headRow = head
+        // The recommended line, whichever picture is shown (layoutViewer places it under the question).
+        vrec = DeskView.recLine(cp, size: 13)
+        if let r = vrec {
+            r.translatesAutoresizingMaskIntoConstraints = true
+            r.toolTip = r.accessibilityLabel()
+            viewer.addSubview(r)
+        }
         // The picture: at its fit when it is another one, as the person left it when the same.
         // A video plays in its place; circling, or circled on it, it stays on the ring's frame.
         if let vp = videoPath(i) {
@@ -676,7 +708,10 @@ final class PickerView: Box, BackLinked {
         let sayLine = i < says.count ? says[i]["says"] as? String : nil
         // The letter and name and Your pick always show; the agent's words give way (cut at the end) in a narrow window.
         let sayL = sayLine.map { l -> NSTextField in let f = label(l, Fonts.pt(12.5), "tx2"); f.lineBreakMode = .byTruncatingTail; f.setContentCompressionResistancePriority(.init(1), for: .horizontal); return f }
-        let nm = hstack([label("\(letter(i)). \(name(i))", Fonts.pt(13.5, Fonts.w650)), sayL, picked == i ? pill(t("pick.yourPick"), "work") : nil], spacing: 10)
+        // The recommended one's letter on the card's blue tile.
+        let nameL = label(i == rec ? name(i) : "\(letter(i)). \(name(i))", Fonts.pt(13.5, Fonts.w650))
+        nameL.setAccessibilityLabel("\(letter(i)). \(name(i))")
+        let nm = hstack([i == rec ? DeskRecTile(letter(i), side: 20) : nil, nameL, sayL, picked == i ? pill(t("pick.yourPick"), "work") : nil], spacing: 10)
         nm.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         let prev = RButton(t("gallery.previous")) { [weak self] in self?.step(-1) }
         prev.isEnabled = i > 0
@@ -708,7 +743,7 @@ final class PickerView: Box, BackLinked {
             r.ringWidth = 2
             r.addSubview(c)
             let b = boxed(label(letter(k), Fonts.pt(10.5, .bold), ""), fill: nil, radius: 5, insets: NSEdgeInsets(top: 1, left: 5, bottom: 1, right: 5))
-            b.rawFill = NSColor(srgbRed: 20 / 255, green: 20 / 255, blue: 22 / 255, alpha: 0.82)
+            b.rawFill = k == rec ? Design.color("work") : NSColor(srgbRed: 20 / 255, green: 20 / 255, blue: 22 / 255, alpha: 0.82)
             (b.subviews.first as? NSTextField)?.textColor = .white
             r.addSubview(b)
             if picked == k { r.addSubview(Icon("check-c", "work", size: 14)) }
@@ -731,8 +766,24 @@ final class PickerView: Box, BackLinked {
     private func layoutViewer() {
         guard viewing != nil, let head = vhead else { return }
         let pad: CGFloat = 22, W = viewer.bounds.width
-        let hh = head.fittingSize.height
+        var hh = head.fittingSize.height
         head.frame = NSRect(x: 0, y: 0, width: W, height: hh)
+        if let r = vrec as? NSStackView, let tile = r.arrangedSubviews.first, let words = r.arrangedSubviews.last as? CappedText {
+            // Under the question, at its left, the row to itself; from the page's own left when that leaves it narrow.
+            head.layoutSubtreeIfNeeded()
+            var x = pad, y = hh
+            if let q = (head as? NSStackView)?.arrangedSubviews.first(where: { $0 is NSStackView }) { let f = q.convert(q.bounds, to: viewer); x = f.minX; y = f.maxY + 8 }
+            if W - pad - x < 420 { x = pad }
+            let w = max(1, min(W - pad - x, 760))
+            // Two lines at most, one in a low window, cut at the end: the picture keeps the room.
+            words.text.maximumNumberOfLines = viewer.bounds.height < 480 ? 1 : 2
+            words.text.cell?.truncatesLastVisibleLine = true
+            words.text.preferredMaxLayoutWidth = max(40, w - tile.intrinsicContentSize.width - r.spacing)
+            words.text.invalidateIntrinsicContentSize()
+            let rh = max(tile.intrinsicContentSize.height, ceil(words.text.intrinsicContentSize.height))
+            r.frame = NSRect(x: x, y: y, width: w, height: rh)
+            hh = max(hh, y + rh + 4)
+        }
         let stripH: CGFloat = 54, barH: CGFloat = 34
         let bigH = max(120, viewer.bounds.height - hh - 6 - 14 - barH - 14 - stripH - 14)
         let zf = NSRect(x: pad, y: hh + 6, width: max(1, W - 2 * pad), height: bigH)

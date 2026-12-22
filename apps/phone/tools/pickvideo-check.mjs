@@ -113,7 +113,7 @@ async function runEngine(E) {
   const [clip, page, pic, clip2] = [CLIP, PAGE, PIC, CLIP2].map((f) => { const t = path.join(dir, path.basename(f)); fs.copyFileSync(f, t); return t; });
   const vars = [['Take one', clip, 'The clip as it is.'], ['Take two', page, 'The same clip in a page.'], ['Still', pic, 'A picture, for once.'], ['Take three', clip2, 'Another clip.']];
   const OUTFILE = path.join(dir, 'pick.out');
-  const variants = vars.map(([l, f, w]) => `--variant ${q(`${l}=${f}`)} --describe ${q(`${l}=${w}`)}`).join(' ');
+  const variants = vars.map(([l, f, w]) => `--variant ${q(`${l}=${f}`)} --describe ${q(`${l}=${w}`)}`).join(' ') + ` --recommended ${q(vars[1][0])} --because ${q('It plays the same and the page keeps its own controls')}`;
   const script = path.join(dir, 'shell.sh');
   fs.writeFileSync(script, [`'${BIN}' pick ${q('Which take should I keep?')} ${variants} --timeout 30m >${q(OUTFILE)} 2>&1`, `echo "EXIT $?" >>${q(OUTFILE)}`, 'exec sleep 100000'].join('\n') + '\n', { mode: 0o755 });
   const loose = path.join(dir, 'scratch');
@@ -168,6 +168,10 @@ async function runEngine(E) {
     await sleep(1000);
     const b1 = await p.evaluate((f) => eval(f)(document.getElementById('gl-vid')), VID);
     check(N('board_page_video_plays'), !!b0 && b1.t > b0.t + 0.6 && !b1.paused && b1.w === VW, `${JSON.stringify(b0)} then ${JSON.stringify(b1)}`);
+    // B is the one the agent recommends (DESK-031): its letter on blue in its name, the line and why under the video, off it.
+    const rec = await p.evaluate(() => { const l = document.querySelector('#gl-cap .rline'); return { line: l && l.textContent, name: document.querySelector('.ga-file .mk')?.textContent, strip: [...document.querySelectorAll('#gl-strip .pk-lt')].map((e) => e.classList.contains('rk')), under: !!l && l.getBoundingClientRect().top >= document.getElementById('gl-vid').getBoundingClientRect().bottom }; });
+    check(N('board_video_recommended'), rec.line === `BRecommended: take two. It plays the same and the page keeps its own controls.` && rec.name === 'B' && rec.strip.join() === 'false,true,false,false' && rec.under, JSON.stringify(rec));
+    await p.screenshot({ path: path.join(OUT, PFX + `board-video-rec-${th}.png`) });
     // C: a picture again, the video stopped and gone.
     await p.keyboard.press('ArrowRight');
     const c = await until(() => p.evaluate(() => { const im = document.getElementById('gl-im'); const v = document.getElementById('gl-vid'); return !im.hidden && v.hidden && !v.getAttribute('src') && /\/variants\/2$/.test(im.getAttribute('src')) && im.complete && im.naturalWidth === 1280; }), 6000);
@@ -215,10 +219,9 @@ async function runEngine(E) {
     const p = await ctx.newPage();
     p.on('pageerror', (e) => check(N('board_phone_no_page_error'), false, e.message));
     await p.goto(`${hub.url}/`);
-    const chip = await until(() => p.evaluate((id) => { const c = document.querySelector(`#pchips .pchip[data-id="cp:${id}"]`); return c ? c.innerText.replace(/\s+/g, ' ') : null; }, ID), 15000);
-    if (chip) await (E === 'chromium' ? p.tap.bind(p) : p.click.bind(p))(`#pchips .pchip[data-id="cp:${ID}"]`);
-    const shown = await until(() => p.evaluate((f) => { const t = [...document.querySelectorAll('.pk-tile')]; return t.length === 4 && t.filter((x) => eval(f)(x)).length === 4 ? document.getElementById('d-ask-top').innerText.replace(/\n/g, ' / ') : null; }, FRAME), 20000);
-    check(N('board_phone_card_in_no_project_shows'), !!chip && /Video test/.test(chip) && !!shown && shown.includes('Which take should I keep?'), `chip ${chip}; card ${shown}`);
+    // The Desk is the phone's home: the pick's card is on it, though its session is in no project.
+    const shown = await until(() => p.evaluate(([f, id]) => { const c = document.querySelector(`#dk [data-dk-card="cp:${id}"]`); const t = c ? [...c.querySelectorAll('.dk-pic')] : []; t.forEach((x) => x.scrollIntoView({ block: 'center' })); return t.length === 4 && t.filter((x) => eval(f)(x)).length === 4 ? c.innerText.replace(/\n/g, ' / ') : null; }, [FRAME, ID]), 20000);
+    check(N('board_phone_card_in_no_project_shows'), !!shown && shown.includes('Which take should I keep?'), `card ${shown}`);
     await p.screenshot({ path: path.join(OUT, PFX + 'board-phone-dark.png') });
     await ctx.close();
   }

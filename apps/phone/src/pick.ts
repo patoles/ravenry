@@ -29,6 +29,10 @@
 //            (paused, its source dropped); the thumbnails are pictures of
 //            the first frames (frames.ts), with no player of their own.
 //
+// The option the agent recommends is marked on both screens as on its card
+// (the recommended mark picture B, DESK-031): its letter on blue, and the
+// line under the question, or under the picture up close, whichever is shown.
+//
 // The pictures are the hub's copies in Ravenry's data (GET
 // /api/checkpoints/<id>/variants/<n>, through the shell with the device
 // token), never the agent's own files. The answer is the person's:
@@ -134,6 +138,14 @@ function circleSvg(path: [number, number][]): SVGElement {
   return svg(`<svg class="ov" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">${path.length > 1 ? `<polyline points="${pts}" fill="none" stroke="#FF9F0A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>` : ''}</svg>`) as unknown as SVGElement;
 }
 
+/** The recommended line (hub/public/desk-view.js recLine): its letter on a blue tile, "Recommended: <name>." and why. */
+function recLine(w: CheckpointWords): HTMLElement | null {
+  const r = w.recommended;
+  if (!r || !r.line) return null;
+  return h('div.prec', h('span.mk', r.letter), h('span.tx', h('b', r.line), r.because ? ` ${r.because}` : null));
+}
+const isRec = (w: CheckpointWords, n: number): boolean => !!w.recommended && w.recommended.index === n;
+
 /** One variant's picture in the swipe track, with its letter; an HTML variant runs sandboxed, with no scripts; a video shows its first frame. */
 function slide(cp: HubCheckpoint, w: CheckpointWords, n: number, total: number, open: () => void): HTMLElement {
   const v = (cp.variants || [])[n];
@@ -147,7 +159,7 @@ function slide(cp: HubCheckpoint, w: CheckpointWords, n: number, total: number, 
   else media = v && v.type === 'html'
     ? h('iframe.phtml', { src: variantUrl(cp, n), sandbox: '', title: v.label, loading: 'lazy' })
     : h('img', { src: variantUrl(cp, n), alt: v ? v.label : '', draggable: 'false', on: { error: () => { missing.hidden = false; } } });
-  return h('div.pimg', { 'data-n': String(n), on: { click: open } }, media, vid && !cant ? h('span.pk-play', { 'aria-hidden': 'true' }) : null, missing, h('span.lt', say('phone.pick.where', { letter, i: n + 1, n: total })));
+  return h('div.pimg', { 'data-n': String(n), on: { click: open } }, media, vid && !cant ? h('span.pk-play', { 'aria-hidden': 'true' }) : null, missing, h(`span.lt${isRec(w, n) ? '.rk' : ''}`, say('phone.pick.where', { letter, i: n + 1, n: total })));
 }
 
 export function pickView(cp: HubCheckpoint, w: CheckpointWords, ui: PickUI, x: PickCtx): HTMLElement {
@@ -230,7 +242,7 @@ export function pickView(cp: HubCheckpoint, w: CheckpointWords, ui: PickUI, x: P
   paintCap();
   return h('div.pcp.ppick',
     x.topBar(cp, I.PICS), ...x.fromLine(cp),
-    h('h2.sm', w.head),
+    h('h2.sm', w.head), recLine(w),
     track, cap, dots,
     ui.error ? h('p.err', ui.error) : null,
     h('div.pcp-b',
@@ -449,14 +461,14 @@ function viewer(cp: HubCheckpoint, w: CheckpointWords, ui: PickUI, x: PickCtx, c
       try { const r = await c.mic!(); if (r && r.text && field) { field.value = (field.value ? field.value.trimEnd() + ' ' : '') + r.text; field.dispatchEvent(new Event('input')); } } catch (e) { ui.error = (e as Error).message; x.repaint(); }
     } } }, svg(I.MIC)) : null;
     capEl = vid && ui.t != null ? h('div.pzv-nfv', h('p.pzv-fr.num', say('pick.frameAt', { t: clock(ui.t) })), h('div.pfield.pnf.pzv-nf', field, mic)) : h('div.pfield.pnf.pzv-nf', field, mic);
-  } else capEl = h('p.pzv-cap', h('b', `${letter}. ${name}`), says ? h('span', says) : null);
+  } else capEl = h('p.pzv-cap', isRec(w, i) ? h('b', { 'aria-label': `${letter}. ${name}` }, h('span.mk', letter), name) : h('b', `${letter}. ${name}`), says ? h('span', says) : null);
 
   // The strip: each variant whole, its letter, the one shown ringed, the circled one ticked;
   // a page as the picture the hub draws of it (?as=png), as the board's tiles and the Mac app show it.
   const strip = h('div.pzv-strip', vs.map((vv, k) => {
     const nm = c.nameOf(k);
-    return h(`button.pzv-th${k === i ? '.on' : ''}`, { 'aria-label': `${nm.letter}. ${nm.name}`, 'aria-current': k === i ? 'true' : null, on: { click: () => go(k) } },
-      videoOf(cp, k) ? firstFrame(videoOf(cp, k)!) : h('img', { src: vv.type === 'html' ? `${variantUrl(cp, k)}?as=png` : variantUrl(cp, k), alt: '', draggable: 'false' }), h('span.pk-lt', ui.circledOn === k ? `${nm.letter} ✓` : nm.letter));
+    return h(`button.pzv-th${k === i ? '.on' : ''}${isRec(w, k) ? '.rec' : ''}`, { 'aria-label': `${nm.letter}. ${nm.name}`, 'aria-current': k === i ? 'true' : null, on: { click: () => go(k) } },
+      videoOf(cp, k) ? firstFrame(videoOf(cp, k)!) : h('img', { src: vv.type === 'html' ? `${variantUrl(cp, k)}?as=png` : variantUrl(cp, k), alt: '', draggable: 'false' }), h(`span.pk-lt${isRec(w, k) ? '.rk' : ''}`, ui.circledOn === k ? `${nm.letter} ✓` : nm.letter));
   }));
 
   paintSend();
@@ -475,7 +487,7 @@ function viewer(cp: HubCheckpoint, w: CheckpointWords, ui: PickUI, x: PickCtx, c
       h('button.icon-btn.fg', { 'aria-label': say('phone.pick.closeViewer'), on: { click: close } }, svg(I.X18)),
       h('span.pzv-title', say('phone.pick.title')), h('span.pzv-who', w.who),
       h('span.sp'), h('span.pzv-at.num', say('phone.pick.where', { letter, i: i + 1, n }))),
-    stage, capEl,
+    stage, capEl, recLine(w),
     ui.error ? h('p.err.pzv-err', ui.error) : null,
     strip,
     h('div.pzv-ctl', ctl));

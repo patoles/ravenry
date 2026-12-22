@@ -84,6 +84,23 @@ extension SelfTestBoard {
             let th = c.thumbs["\(cid):picked"]
             check("desk_chat_pick_picture_ringed", th?.image != nil && th?.ring == "you" && th?.ringWidth == 1.5, "\(c.thumbs.keys.sorted())")
             deskShot("desk-12-chat-pick-steps-open.png")
+            // That picture larger, of a pick that recommended B: "Recommended B, you chose A" under it, B on its blue
+            // tile; one that recommended none: the picture alone.
+            for rec in [["index": 1, "letter": "B", "lead": "Recommended B", "you": "you chose A"], nil] as [[String: Any]?] {
+                c.pinned = ["items": patched.map { it -> [String: Any] in var x = it; if it["checkpoint"] as? String == "cpicka01" { x["recommended"] = rec ?? NSNull() }; return x },
+                            "before": c.oldest as Any? ?? NSNull(), "began": c.began as Any? ?? NSNull()]
+                settle(0.3)
+                if let v = c.thumbs["\(cid):picked"] { v.onPress?() }
+                settle(0.3)
+                d.layoutSubtreeIfNeeded()
+                let pv = d.picture
+                let words = pv.map { textFields($0).map(\.stringValue).filter { $0.hasPrefix("Recommended") } } ?? []
+                let row = pv?.subviews.first { $0.subviews.contains { $0 is DeskRecTile } }
+                check("desk_chat_pick_larger_\(rec == nil ? "no_rec_alone" : "says_recommended")", pv != nil && (rec == nil ? words.isEmpty && row == nil : words == ["Recommended B, you chose A"] && row.map { r in pv!.bounds.contains(r.frame) && !r.frame.intersects(pv!.iv.frame) } == true),
+                      "words \(words) row \(row?.frame ?? .zero) picture \(pv?.iv.frame ?? .zero)")
+                if rec != nil { deskShot("rec-mac-chat-picture-larger.png") }
+                _ = d.escape()
+            }
             // Answered in words instead of a picture (the hub's `said`, a pick's text): the words as said, large as an
             // ask's answer is, on the pick card's label; no "You picked", no picture, even with the store's variants.
             let words = "Neither: keep the old readout, only darker"

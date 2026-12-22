@@ -84,6 +84,10 @@ let PICS = (process.env.PICKZOOM_PICTURES || '').split(':').filter(Boolean);
 if (PICS.length !== 4) PICS = [[3030, 2364, [70, 110, 170], [40, 60, 90]], [3030, 2364, [180, 90, 60], [90, 45, 30]], [1530, 2364, [80, 150, 90], [40, 75, 45]], [2530, 2364, [150, 150, 60], [75, 75, 30]]].map(([w, h, a, b], n) => { const f = path.join(WORK, `sheet-${n}.png`); fs.writeFileSync(f, gridPng(w, h, a, b)); return f; });
 const LABELS = ['Pairing', 'Alerts', 'Run and secret', 'Launch Ink'];
 const SAYS = ['Scan the QR code, or type the code, then Connected.', 'The ask, the iOS sheet, and alerts on the lock screen.', 'Face ID before Run, and the secret field.', 'The Mac’s Ink on the iPhone, dark and light.'];
+// The third is recommended, with a reason longer than the lines the viewer gives it (the recommended mark picture B, DESK-031).
+const WHY = 'It is the one screen the others wait on: nothing runs from the phone before Face ID says yes, the secret field is the part people hesitate over, and building it first shows early whether the wait on the Mac feels right with the phone in your hand and the app in the background';
+// As its card says it (the hub's words: an option that reads as a phrase goes on in lower case).
+const REC = `Recommended: run and secret. ${WHY}.`;
 const q = (x) => `'${String(x).replace(/'/g, "'\\''")}'`;
 
 // ------------------------------------------------------------ the board
@@ -95,7 +99,7 @@ try {
   hub = await startDemoHub({ dir: path.join(WORK, 'hub'), port: await freePort(), runtime: RT, alerts: false, panes: ['paper-boat'], env: { MC_NO_EVENTS: '0', RAVENRY_DAEMON_BIN: BIN, RAVENRY_STATE_DIR: path.join(WORK, 'hub-state') } });
   const s = hub.sessions['paper-boat'];
   const hook = (ev) => `printf '%s' '${JSON.stringify({ hook_event_name: ev, session_id: s.sid, cwd: s.folder, transcript_path: s.transcript, ...(ev === 'SessionStart' ? { source: 'startup', model: 'claude-opus-5-5' } : { prompt: '' }) })}' | '${BIN}' hook --assistant claude >/dev/null 2>&1`;
-  const variants = LABELS.map((l, i) => `--variant ${q(`${l}=${PICS[i]}`)} --describe ${q(`${l}=${SAYS[i]}`)}`).join(' ');
+  const variants = LABELS.map((l, i) => `--variant ${q(`${l}=${PICS[i]}`)} --describe ${q(`${l}=${SAYS[i]}`)}`).join(' ') + ` --recommended ${q(LABELS[2])} --because ${q(WHY)}`;
   const script = path.join(WORK, 'session.sh');
   fs.writeFileSync(script, [hook('SessionStart'), hook('UserPromptSubmit'), "printf '\\033]0;✳ iPhone screens\\007'",
     `'${BIN}' pick ${q('Which iPhone screens should I build first?')} ${variants} --timeout 30m >${q(OUTFILE)} 2>&1`, `echo "EXIT $?" >>${q(OUTFILE)}`, 'exec sleep 100000'].join('\n') + '\n', { mode: 0o755 });
@@ -111,6 +115,27 @@ try {
   // ---------------------------------------------------------- the board in a browser
   // The picture's own rect inside an element drawn with object-fit: contain (its transform included).
   const CONTENT = `(el) => { const r = el.getBoundingClientRect(); const nw = el.naturalWidth, nh = el.naturalHeight; const k = Math.min(r.width / nw, r.height / nh); const w = nw * k, h = nh * k; return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, width: w, height: h, nw, nh }; }`;
+  // The recommended mark on a viewer (the board's or the phone app's): its line whole in the page's words and drawn cut
+  // cleanly at a line's end, its letter on blue in the strip and in the name when it is the one shown; the picture's
+  // area, the words, the strip and the buttons each in their own place on the screen.
+  const recSeen = (p, S) => p.evaluate((S) => {
+    const root = document.querySelector(S.root); const $ = (s) => root.querySelector(s);
+    const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+    const bg = (e) => { const m = e && getComputedStyle(e).backgroundColor.match(/[\d.]+/g); let o = 1; for (let x = e; x && x !== document.documentElement; x = x.parentElement) o *= +getComputedStyle(x).opacity; return !!m && +m[2] > 190 && +m[0] < 60 && (m[3] === undefined || +m[3] === 1) && o === 1; };
+    const line = $(S.line); const tx = line && line.lastElementChild; const lh = tx ? parseFloat(getComputedStyle(tx).lineHeight) : 1;
+    const parts = { bar: box($(S.bar)), stage: box($(S.stage)), cap: box($(S.cap)), line: box(line), strip: box($(S.strip)), ctl: S.ctl && $(S.ctl) ? box($(S.ctl)) : null };
+    const bad = []; const list = Object.entries(parts).filter(([, r]) => r);
+    for (const [k, r] of list) if (r.l < -0.5 || r.t < -0.5 || r.r > innerWidth + 0.5 || r.b > innerHeight + 0.5) bad.push(`${k} off the screen`);
+    list.forEach(([k, a], n) => list.slice(n + 1).forEach(([j, b]) => { if (!(k === 'cap' && j === 'line' && S.inside) && a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5) bad.push(`${k} on ${j}`); }));
+    return { line: tx ? tx.textContent : null, tile: line ? line.firstElementChild.textContent + (bg(line.firstElementChild) ? ' blue' : '') : null, lines: tx ? Math.round((tx.getBoundingClientRect().height / lh) * 100) / 100 : 0,
+      strip: [...root.querySelectorAll(S.strip + ' .pk-lt')].map(bg), name: (() => { const m = $(S.name); return m ? m.textContent + (bg(m) ? ' blue' : '') : null; })(), bad, stage: parts.stage ? Math.round(parts.stage.b - parts.stage.t) : 0 };
+  }, S);
+  const BOARD_V = { root: '#gl-fs', bar: '#gl-bar', stage: '#gl-view', cap: '#gl-cap', line: '#gl-cap .rline', inside: true, strip: '#gl-strip', ctl: '.gb-ctl', name: '.ga-file .mk' };
+  const PHONE_V = { root: '.pzv', bar: '.pzv-bar', stage: '.pzv-stage', cap: '.pzv-cap, .pzv-hint, .pzv-nf', line: '.prec', strip: '.pzv-strip', ctl: '.pzv-ctl', name: '.pzv-cap .mk' };
+  const recCheck = async (name, p, S, { on, min = 120 }) => {
+    const r = await recSeen(p, S).catch((e) => ({ bad: [e.message], strip: [] }));
+    check(name, r.line === REC && r.tile === 'C blue' && r.strip.join() === 'false,false,true,false' && r.name === (on ? 'C blue' : null) && !r.bad.length && r.lines >= 1 && Math.abs(r.lines - Math.round(r.lines)) < 0.05 && r.stage >= min, JSON.stringify({ ...r, line: r.line === REC ? 'whole' : r.line }));
+  };
   // PICKZOOM_ONLY=phone: the phone board's checks alone.
   const BOARD = process.env.PICKZOOM_ONLY !== 'phone';
   for (const dark of BOARD ? [true, false] : []) {
@@ -134,6 +159,7 @@ try {
     check('board_viewer_no_pick', !lay.buttons.some((b) => /^(Pick|Send|None of these)\b/.test(b)), lay.buttons.join(' | '));
     check('board_viewer_words', lay.text.includes(EN['pick.answerElsewhere']) && lay.text.includes('B. Alerts') && lay.text.includes(SAYS[1]) && /3030 x 2364|\d+ x \d+/.test(lay.text), lay.text.replace(/\n/g, ' / ').slice(0, 300));
     await p.screenshot({ path: path.join(OUT, `board-fit-${th}.png`) });
+    await recCheck('board_recommended_on_another', p, BOARD_V, { on: false });
     // The wheel zooms around the pointer: the picture's point under it stays.
     const v = await p.evaluate(() => { const r = document.getElementById('gl-view').getBoundingClientRect(); return { x: r.left + r.width * 0.56, y: r.top + r.height * 0.42 }; });
     const fracAt = (pt) => p.evaluate(([f, pt]) => { const c = eval(f)(document.getElementById('gl-im')); return { fx: (pt.x - c.left) / c.width, fy: (pt.y - c.top) / c.height, w: c.width }; }, [CONTENT, pt]);
@@ -169,6 +195,9 @@ try {
     // The arrows and the strip move; each picture opens whole.
     await p.keyboard.press('ArrowRight');
     check('board_arrow_next', await until(() => p.evaluate(() => /\/variants\/2$/.test(document.getElementById('gl-im').getAttribute('src'))), 3000));
+    await sleep(300);
+    await recCheck('board_recommended_on_its_own', p, BOARD_V, { on: true });
+    await p.screenshot({ path: path.join(OUT, `board-rec-${th}.png`) });
     await p.click('[data-gl-go="3"]');
     check('board_strip_goes', await until(() => p.evaluate(() => /\/variants\/3$/.test(document.getElementById('gl-im').getAttribute('src'))), 3000));
     // Esc fits a zoomed picture first, then closes.
@@ -189,14 +218,28 @@ try {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: 'dark', isMobile: true, hasTouch: true });
     const p = await ctx.newPage();
     p.on('pageerror', (e) => check('board_phone_no_page_error', false, e.message));
-    await p.goto(`${hub.url}/#paper-boat`);
-    const tiles = await until(() => p.evaluate(() => { const t = [...document.querySelectorAll('.pk-tile img')]; return t.length === 4 && t.every((i) => i.complete && i.naturalWidth > 0); }), 15000);
-    if (tiles) await p.tap('.pk-tile[data-n="1"]');
+    // The Desk is the phone's home: the pick's card is on it.
+    await p.goto(`${hub.url}/`);
+    const tiles = await until(() => p.evaluate(() => { const t = [...document.querySelectorAll('#dk .i-pick .dk-pic img')]; t.forEach((i) => { i.loading = 'eager'; }); return t.length === 4 && t.every((i) => i.complete && i.naturalWidth > 0); }), 15000);
+    if (tiles) await p.tap('#dk .dk-pic[data-n="1"]');
     const open = await until(() => p.evaluate(() => { const l = document.getElementById('gl-fs'); return l && !l.hidden && l.classList.contains('gl-p') && /\/variants\/1$/.test(document.getElementById('gl-im').getAttribute('src')); }), 6000);
     await sleep(400);
     const lay = await p.evaluate(() => { const l = document.getElementById('gl-fs'); return { text: l.innerText, buttons: [...l.querySelectorAll('button')].map((b) => b.innerText.trim()).filter(Boolean) }; });
     check('board_phone_tap_opens_viewer_no_pick', !!tiles && !!open && !lay.buttons.some((b) => /^(Pick|Send|None of these)\b/.test(b)) && lay.text.includes(EN['pick.answerElsewhere']) && lay.text.includes('B, 2 of 4'), lay.text.replace(/\n/g, ' / ').slice(0, 240));
     await p.screenshot({ path: path.join(OUT, 'board-phone-dark.png') });
+    await recCheck('board_phone_recommended_on_another', p, BOARD_V, { on: false });
+    await p.tap('[data-gl-go="2"]');
+    await sleep(500);
+    await recCheck('board_phone_recommended_on_its_own', p, BOARD_V, { on: true });
+    await p.screenshot({ path: path.join(OUT, 'board-phone-rec-dark.png') });
+    for (const [n, on] of [[2, true], [1, false]]) {
+      await p.setViewportSize({ width: 844, height: 390 });
+      await sleep(300);
+      await p.tap(`[data-gl-go="${n}"]`);
+      await sleep(500);
+      await recCheck(`board_phone_landscape_recommended_${on ? 'on_its_own' : 'on_another'}`, p, BOARD_V, { on, min: 100 });
+      await p.screenshot({ path: path.join(OUT, `board-phone-landscape-${on ? 'rec-' : ''}dark.png`) });
+    }
     await ctx.close();
   }
 
@@ -238,6 +281,9 @@ try {
     await p.evaluate(() => { const t = document.querySelector('.ptrack'); t.scrollLeft = 0; });
     await sleep(350);
     await p.screenshot({ path: path.join(OUT, `phone-swipe-${th}.png`) });
+    // The swipe screen: the line under the question, over the pictures; the recommended one's letter on blue; Pick on the screen, whatever the reason's length.
+    const sws = await p.evaluate(() => { const l = document.querySelector('.ppick .prec'), q = document.querySelector('.ppick h2'), t = document.querySelector('.ptrack'); const blue = (e) => { const m = getComputedStyle(e).backgroundColor.match(/[\d.]+/g); return +m[2] > 190 && +m[0] < 60; }; return { line: l && l.lastElementChild.textContent, pick: Math.round(document.querySelector('.ppick .btn.pri').getBoundingClientRect().bottom), between: !!l && l.getBoundingClientRect().top >= q.getBoundingClientRect().bottom - 1 && l.getBoundingClientRect().bottom <= t.getBoundingClientRect().top, lt: [...document.querySelectorAll('.pimg .lt')].map(blue) }; });
+    check(`phone_swipe_recommended_${th}`, sws.line === REC && sws.between && sws.pick <= 844 && sws.lt.join() === 'false,false,true,false', JSON.stringify({ ...sws, line: sws.line === REC ? 'whole' : sws.line }));
     // A tap on the picture: the viewer, full screen, at its fit.
     const pr = await p.evaluate(() => { const r = document.querySelector('.ptrack').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
     await tap(pr.x, pr.y);
@@ -246,6 +292,21 @@ try {
     const st = () => p.evaluate(() => { const b = document.querySelector('.pzv-box'); const m = /translate\(([-\d.e]+)px, ([-\d.e]+)px\) scale\(([\d.e]+)\)/.exec(b.style.transform || ''); return { s: m ? +m[3] : 1, x: m ? +m[1] : 0, y: m ? +m[2] : 0, at: document.querySelector('.pzv-at').textContent, chip: !document.querySelector('.pzv-fit').hidden }; });
     check(`phone_tap_opens_viewer_${th}`, vOpen === 'A, 1 of 4' && await p.evaluate(() => { const v = document.querySelector('.pzv').getBoundingClientRect(); return v.width === innerWidth && v.height === innerHeight; }), String(vOpen));
     await p.screenshot({ path: path.join(OUT, `phone-fit-${th}.png`) });
+    await recCheck(`phone_recommended_on_another_${th}`, p, PHONE_V, { on: false, min: 200 });
+    for (const [w, h, min] of [[390, 844, 200], [844, 390, 100]]) {
+      await p.setViewportSize({ width: w, height: h });
+      await sleep(300);
+      await p.click('.pzv-th:nth-child(3)');
+      await sleep(500);
+      const side = w > h ? 'landscape_' : '';
+      await recCheck(`phone_${side}recommended_on_its_own_${th}`, p, PHONE_V, { on: true, min });
+      await p.screenshot({ path: path.join(OUT, `phone-rec-${side ? 'landscape-' : ''}${th}.png`) });
+      await p.click('.pzv-th:nth-child(1)');
+      await sleep(400);
+      if (w > h) { await recCheck(`phone_landscape_recommended_on_another_${th}`, p, PHONE_V, { on: false, min }); await p.screenshot({ path: path.join(OUT, `phone-landscape-${th}.png`) }); }
+    }
+    await p.setViewportSize({ width: 390, height: 844 });
+    await sleep(400);
     const sr = await p.evaluate(() => { const r = document.querySelector('.pzv-stage').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; });
     const boxFrac = (pt) => p.evaluate((pt) => { const r = document.querySelector('.pzv-box').getBoundingClientRect(); return { fx: (pt.x - r.left) / r.width, fy: (pt.y - r.top) / r.height, w: r.width }; }, pt);
     // A swipe at fit: the next picture.

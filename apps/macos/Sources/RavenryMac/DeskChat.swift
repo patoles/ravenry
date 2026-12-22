@@ -77,7 +77,8 @@ final class DeskChat: NSObject {
     var keyOf: ((String) -> String?)?
     var onEarlier: ((String) -> Void)?
     /// A screenshot pressed: its copy as drawn here, and its URL (the whole picture, read for the larger view).
-    var onPicture: ((NSImage, String?) -> Void)?
+    /// `rec`: an answered pick's own "Recommended B, you took it" (its letter, its words), said under the picture.
+    var onPicture: ((NSImage, String?, (letter: String, words: String)?) -> Void)?
     /// Read again every few seconds while the session works and the chat is shown.
     var working = false { didSet { if working != oldValue { retime() } } }
     var active = false { didSet { if active != oldValue { retime() } } }
@@ -987,10 +988,10 @@ final class DeskChat: NSObject {
                 thumbs["\(id):\(n)"] = th
                 if let img = p["local"] as? NSImage {
                     th.image = img
-                    th.onPress = { [weak self] in self?.log.append("picture \(id):\(n)"); self?.onPicture?(img, nil) }
+                    th.onPress = { [weak self] in self?.log.append("picture \(id):\(n)"); self?.onPicture?(img, nil, nil) }
                 } else {
                     let u = "/api/desk/chat/image?key=\(DeskChat.q(key))&ref=\(DeskChat.q(p["ref"] as? String ?? ""))"
-                    th.onPress = { [weak self, weak th] in if let img = th?.image { self?.log.append("picture \(id):\(n)"); self?.onPicture?(img, u) } }
+                    th.onPress = { [weak self, weak th] in if let img = th?.image { self?.log.append("picture \(id):\(n)"); self?.onPicture?(img, u, nil) } }
                     load(th, u)
                 }
                 return th
@@ -1195,6 +1196,7 @@ final class DeskChat: NSObject {
         if let n = note, kind != "secret" { words.append(para(n, "tx2", 12.5, maxW: textW)) }
         // The option the agent recommended (the recommended mark picture B): "Recommended B, you took it" or "you chose C",
         // its letter on a blue tile.
+        var recSaid: (letter: String, words: String)?
         if let rec = it["recommended"] as? [String: Any], let lead = rec["lead"] as? String {
             let s = NSMutableAttributedString(string: lead, attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx2")])
             if let you = rec["you"] as? String, !you.isEmpty { s.append(NSAttributedString(string: ", " + you, attributes: [.font: Fonts.pt(12.5, .semibold), .foregroundColor: Design.color("tx")])) }
@@ -1202,6 +1204,7 @@ final class DeskChat: NSObject {
             let l = para(s.string, "tx2", 12.5, maxW: textW - 25)
             l.attributedStringValue = s
             l.setContentCompressionResistancePriority(.init(751), for: .horizontal)
+            recSaid = (rec["letter"] as? String ?? "", s.string)
             let line = hstack([DeskRecTile(rec["letter"] as? String ?? "", side: 18), l], spacing: 7)
             line.alignment = .top
             line.setContentCompressionResistancePriority(.init(751), for: .horizontal)
@@ -1217,7 +1220,7 @@ final class DeskChat: NSObject {
             th.setAccessibilityLabel(t("desk.chatPicked", ["label": a]))
             th.toolTip = t("desk.chatShowLarger")
             let u = "/api/checkpoints/\(DeskChat.q(cp))/variants/\(n)"
-            th.onPress = { [weak self, weak th] in if let img = th?.image { self?.log.append("picture \(id)"); self?.onPicture?(img, u) } }
+            th.onPress = { [weak self, weak th] in if let img = th?.image { self?.log.append("picture \(id)"); self?.onPicture?(img, u, recSaid) } }
             thumbs["\(id):picked"] = th
             load(th, u)
             thumb = th
@@ -1323,7 +1326,7 @@ final class DeskChat: NSObject {
     /// of this Mac's temporary files and opened in its own app (RemoteFiles.swift).
     func openFile(_ k: String, url: String, name: String, picture: Bool) {
         log.append("open file \(k)")
-        if picture, let th = thumbs[k], let img = th.image { onPicture?(img, url); return }
+        if picture, let th = thumbs[k], let img = th.image { onPicture?(img, url, nil); return }
         RemoteFiles.open(hub, url: url, name: name) { [weak self] p in if let p { self?.log.append("opened \(p)") } else { self?.noFile(k) } }
     }
 
@@ -1576,6 +1579,15 @@ final class DeskPictureView: Box {
         setAccessibilityLabel(t("desk.chatScreenshot"))
     }
     required init?(coder: NSCoder) { fatalError() }
+    /// An answered pick's picture: "Recommended B, you took it" under it, B on its blue tile, as on the chat's card.
+    func say(rec: (letter: String, words: String)) {
+        let l = label(rec.words, Fonts.pt(13, .semibold), "")
+        l.textColor = .white
+        let row = hstack([DeskRecTile(rec.letter, side: 20), l], spacing: 8)
+        addSubview(row)
+        NSLayoutConstraint.activate([row.centerXAnchor.constraint(equalTo: centerXAnchor), row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -15),
+                                     row.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -40)])
+    }
     /// What it shows: the thumbnail's copy at first, the whole picture once it is read (the same size in points).
     var shown: NSImage? {
         get { iv.image }

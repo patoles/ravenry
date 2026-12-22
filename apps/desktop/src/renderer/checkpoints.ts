@@ -49,6 +49,8 @@ export interface CheckpointWords {
   } | null;
   variants: { letter: string; name: string; says: string | null }[];
   after: After | null;
+  /** The option or variant the agent recommends (hub recommend.mjs recommendedWords). */
+  recommended?: { index: number; letter: string; name: string; line: string; because: string | null } | null;
 }
 
 /** A checkpoint as the hub lists it: the daemon's, plus where it runs, whose session asked, and its words. */

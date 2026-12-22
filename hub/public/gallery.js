@@ -16,6 +16,9 @@
 // each variant's letter, name and the agent's words under the picture, the
 // variants in the strip by letter and name, and no Pick: a browser does not
 // answer a checkpoint (server/person.mjs), so the caption says where to.
+// The variant the agent recommends is marked as on its card (the recommended
+// mark picture B, DESK-031): its letter on blue in the caption and the strip,
+// and the card's own line under the caption, whichever picture is shown.
 //
 // One video plays at a time (the pickvideo round's fourth part,
 // 2026-11-16): the viewer has one player; a move to another picture, the
@@ -28,6 +31,8 @@
 // The server sends the 6 with the card's picture (brief.pictures[auto]
 // .gallery: key, name, url, at, by, made, w, h, rel, path) and serves each
 // only while it passes the picture rules (server/pictures.mjs).
+
+import { recLine, recOf } from './desk-view.js';
 
 const ICON = {
   left: (n) => `<svg width="${n}" height="${n}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>`,
@@ -523,9 +528,10 @@ export function createGallery(d) {
     for (const b of layer.querySelectorAll('[data-gl-step]')) b.disabled = Number(b.dataset.glStep) < 0 ? i <= 0 : i >= n - 1;
     if (x && pw) {
       const size = x.video ? (vid.videoWidth ? `${vid.videoWidth} x ${vid.videoHeight}` : '') : im.naturalWidth && im.getAttribute('src') === x.url ? `${im.naturalWidth} x ${im.naturalHeight}` : '';
+      const nm = i === recOf(pw) ? `<span class="ga-file" aria-label="${esc(x.name)}"><span class="mk">${esc(x.letter)}</span>${esc(x.label)}</span>` : `<span class="ga-file">${esc(x.name)}</span>`;
       setHtml(layer.querySelector('#gl-cap'), g.phone
-        ? `<div><span class="ga-file">${esc(x.name)}</span></div>${x.says ? `<div class="t2" style="font-size: 12px">${esc(x.says)}</div>` : ''}<div class="t3" style="font-size: 12px">${esc(pb.elsewhere || '')}</div>`
-        : `<span class="ga-file">${esc(x.name)}</span>${x.says ? `<span class="t2">${esc(x.says)}</span>` : ''}${size ? `<span class="t2 num">${size}</span>` : ''}<span style="flex: 1"></span><span class="t2">${esc(pb.elsewhere || '')}</span>`);
+        ? `<div>${nm}</div>${x.says ? `<div class="t2" style="font-size: 12px">${esc(x.says)}</div>` : ''}${recLine(pw)}<div class="t3" style="font-size: 12px">${esc(pb.elsewhere || '')}</div>`
+        : `${nm}${x.says ? `<span class="t2">${esc(x.says)}</span>` : ''}${size ? `<span class="t2 num">${size}</span>` : ''}<span style="flex: 1"></span><span class="t2">${esc(pb.elsewhere || '')}</span>${recLine(pw)}`);
     } else if (x) {
       const by = byWords(x);
       const ago = agoWords(x.at);
@@ -535,12 +541,12 @@ export function createGallery(d) {
     }
     // The strip: the thumbnails are made again only when the 6 change, so a
     // move does not load them again; a move only moves the ring.
-    const keys = g.list.map((y) => y.key + '|' + y.url + '|' + (y.video || '')).join(',') + (g.phone ? ':p' : ':d');
+    const keys = g.list.map((y) => y.key + '|' + y.url + '|' + (y.video || '')).join(',') + (g.pick ? `:r${recOf(pw)}` : '') + (g.phone ? ':p' : ':d');
     const strip = layer.querySelector('#gl-strip');
     if (g.strip !== keys) {
       g.strip = keys;
       strip.innerHTML = g.pick
-        ? g.list.map((y, k) => `<span class="gl-cell"><button class="gl-thumb pk-th" data-gl-go="${k}" aria-label="${esc(y.name)}">${y.video ? frameTag(y.video, escRaw, y.videoType) : `<img src="${escRaw(y.url)}" alt="">`}<span class="pk-lt">${esc(y.letter)}</span></button>${g.phone ? '' : `<span class="gl-time pk-nm">${esc(y.label)}</span>`}</span>`).join('')
+        ? g.list.map((y, k) => `<span class="gl-cell"><button class="gl-thumb pk-th${k === recOf(pw) ? ' rec' : ''}" data-gl-go="${k}" aria-label="${esc(y.name)}">${y.video ? frameTag(y.video, escRaw, y.videoType) : `<img src="${escRaw(y.url)}" alt="">`}<span class="pk-lt${k === recOf(pw) ? ' rk' : ''}">${esc(y.letter)}</span></button>${g.phone ? '' : `<span class="gl-time pk-nm">${esc(y.label)}</span>`}</span>`).join('')
         : g.list.map((y, k) => `<span class="gl-cell"><button class="gl-thumb" data-gl-go="${k}" aria-label="${esc(`${y.name}${y.at ? ', ' + agoWords(y.at) : ''}`)}"><img src="${escRaw(y.url)}" alt=""></button>${g.phone ? '' : `<span class="gl-time num"></span>`}</span>`).join('');
     }
     strip.querySelectorAll('.gl-cell').forEach((c, k) => {
