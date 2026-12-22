@@ -9,6 +9,7 @@ import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
 import { runFor, machineTag } from './desk-view.js';
 import { bgOpen, fitBg } from './desk-view.js';
 import { fileSize } from './desk-view.js';
+import { recLine, recOf } from './desk-view.js';
 import { talkSegHtml, talkOutHtml, talkThreadHtml, talkFootHtml, talkModelRowHtml, talkSendHtml, modelSheetHtml, endSheetHtml, talkSub, firstTab, famOf, npName, npFolder } from './talk-view.js';
 import { createNotices } from './notices.js';
 import { sentLine, sentKeep, span as deskSpan } from './desk-view.js';
@@ -3042,6 +3043,7 @@ ${line(runs)}
     return `${head}
 <div style="font-size: 16px; line-height: 1.45; font-weight: 500; overflow-wrap: anywhere">${esc(w.head || cp.title || '')}</div>
 ${line(w.body)}
+${recLine(w)}
 ${(cp.options || []).length ? `<div class="q-opts" style="display: flex; flex-wrap: wrap; gap: 8px">${cp.options.map((o, k) => `<button class="btn ${k === 0 ? 'pri' : ''}" data-act="cp-choice" data-cp="${escRaw(cp.id)}" data-k="${k}">${esc(o)}</button>`).join('')}</div>` : ''}`;
   }
   // A secret, a pick, a drive: their own screens in the app. In a browser
@@ -3057,11 +3059,12 @@ ${(cp.options || []).length ? `<div class="q-opts" style="display: flex; flex-wr
     const src = `/api/checkpoints/${escRaw(encodeURIComponent(cp.id))}/variants/${k}`;
     // One this engine cannot decode: the still that says so (gallery.js videoCant), no play mark.
     const media = v.video ? (videoCant(v.video, v.videoType) ? cantTag(v.video, escRaw, bw.cantPlay) : `${frameTag(v.video, escRaw, v.videoType)}<span class="pk-play" aria-hidden="true"></span>`) : `<img src="${src}${v.type === 'html' ? '?as=png' : ''}" alt="" loading="lazy">`;
-    return `<button class="pk-tile" data-pick-view="${escRaw(cp.id)}" data-n="${k}" aria-label="${esc(`${letter}. ${nm.name || v.label || ''}`)}">${media}<span class="pk-lt">${esc(letter)}</span></button>`;
+    return `<button class="pk-tile" data-pick-view="${escRaw(cp.id)}" data-n="${k}" aria-label="${esc(`${letter}. ${nm.name || v.label || ''}`)}">${media}<span class="pk-lt${k === recOf(w) ? ' rk' : ''}">${esc(letter)}</span></button>`;
   }).join('')}</div>` : '';
   return `${head}
 <div style="font-size: 16px; line-height: 1.45; font-weight: 500; overflow-wrap: anywhere">${esc(w.head || cp.title || '')}</div>
 ${line(w.body)}
+${recLine(w)}
 ${tiles}
 ${app ? `<div class="cp-row"><button class="btn pri" data-act="cp-open" data-cp="${escRaw(cp.id)}">${what}</button></div>` : line([vs.length ? bw.look : '', bw.elsewhere].filter(Boolean).join(' '))}`;
 }

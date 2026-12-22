@@ -147,6 +147,9 @@ try {
     const tilesIn = await until(() => p.evaluate(() => { const t = [...document.querySelectorAll('.pk-tile img')]; return t.length === 4 && t.every((i) => i.complete && i.naturalWidth > 0); }), 15000);
     if (!dark) { await p.screenshot({ path: path.join(OUT, `board-card-${th}.png`) }); await ctx.close(); continue; }
     check('board_card_shows_4_pictures', tilesIn);
+    // The card on the project's page: the recommended line under the question, its letter on blue.
+    const cr = await p.evaluate(() => { const l = document.querySelector('#d-ask-top .rline'); return { line: l && l.lastElementChild.textContent, blue: [...document.querySelectorAll('.pk-tile .pk-lt')].map((e) => { const m = getComputedStyle(e).backgroundColor.match(/[\d.]+/g); return +m[2] > 190 && +m[0] < 60; }) }; });
+    check(`board_card_recommended_${th}`, cr.line === REC && cr.blue.join() === 'false,false,true,false', JSON.stringify({ ...cr, line: cr.line === REC ? 'whole' : cr.line }));
     const card = await p.evaluate(() => { const t = [...document.querySelectorAll('.pk-tile img')]; const top = document.getElementById('d-ask-top'); return { fit: t.map((i) => getComputedStyle(i).objectFit), text: top ? top.innerText : '' }; });
     check('board_card_pictures_whole', card.fit.length === 4 && card.fit.every((f) => f === 'contain'), card.fit.join(','));
     check('board_card_words', card.text.includes(EN['pick.look']) && card.text.includes(EN['pick.answerElsewhere']) && !/\bPick [A-D]\b/.test(card.text), card.text.replace(/\n/g, ' / ').slice(0, 200));

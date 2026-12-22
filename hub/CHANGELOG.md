@@ -5,7 +5,8 @@
 - A pick's pictures and videos opened large show which one the agent
   recommends, as its card does: the letter on blue side by side, in the
   close-up's name and in the strip, and "Recommended: ..." with why,
-  whichever one is shown, on the Mac, in the phone app and on the board. A
+  whichever one is shown, on the Mac, in the phone app and on the board. The
+  board's card on a project's page says it too, for a question as well. A
   long reason is cut at a line's end, never over the picture or the buttons.
 - A session left idle for days beside busy ones keeps its chat when the
   board starts again. The terminal daemon keeps its panes' newest 2,048
