@@ -543,15 +543,14 @@ final class StartView: MiddleView {
             let pop = NSPopUpButton(frame: .zero, pullsDown: false)
             pop.controlSize = .small
             pop.font = Fonts.pt(12)
-            let ids = menu.map { $0["id"] as? String ?? "" }
-            pop.addItems(withTitles: menu.map { $0["label"] as? String ?? ($0["id"] as? String ?? "") })
-            pop.selectItem(at: ids.firstIndex(of: modelChoice) ?? 0)
+            for m in menu { pop.addRow(m["label"] as? String ?? (m["id"] as? String ?? ""), id: m["id"] as? String ?? "") }
+            if !pop.pick(id: modelChoice) { pop.selectItem(at: 0) }
             pop.setAccessibilityLabel(t("start.model"))
             pop.target = PopTarget.shared
             pop.action = #selector(PopTarget.changed(_:))
             PopTarget.shared.run[ObjectIdentifier(pop)] = { [weak self, weak pop] in
-                guard let i = pop?.indexOfSelectedItem, i >= 0, i < ids.count else { return }
-                self?.pick(model: ids[i])
+                guard let id = pop?.pickedId else { return }
+                self?.pick(model: id)
             }
             controls["model"] = pop
             let note = wrap(t("start.modelNote"), Fonts.pt(11.5), "tx3")

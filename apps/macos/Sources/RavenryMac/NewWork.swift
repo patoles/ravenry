@@ -30,7 +30,7 @@ final class NewWorkSheet: Box {
     static let footH: CGFloat = 78
     private let sentence = DeskField(t("newWork.placeholder"))
     private let projects = NSPopUpButton(frame: .zero, pullsDown: false)
-    private var projectIds: [String] = []
+    private var listed: [(id: String, name: String)] = []
     /// New project... picked: the strip's name and folder, and Draft the plan makes the project first.
     private(set) var newMode = false
     private let npName = ProjectStrip.nameField("")
@@ -89,21 +89,12 @@ final class NewWorkSheet: Box {
         // plan is written (create.ensureBrief).
         let st = hub.state
         let list = (st?.projects ?? []).filter { ($0.brief != nil || $0.machine == nil) && $0.raw["unowned"] as? Bool != true }
-        projectIds = list.map(\.id)
-        projects.addItems(withTitles: list.map(\.name))
-        // Then a line and New project... (the picture A1); the hidden "New project" is what the menu shows once picked.
-        if !list.isEmpty { projects.menu?.addItem(.separator()) }
-        let np = NSMenuItem(title: t("newWork.newProjectMenu"), action: nil, keyEquivalent: "")
-        np.tag = -1
-        projects.menu?.addItem(np)
-        let shown = NSMenuItem(title: t("newWork.newProject"), action: nil, keyEquivalent: "")
-        shown.tag = -2
-        shown.isHidden = true
-        projects.menu?.addItem(shown)
+        listed = list.map { ($0.id, $0.name) }
+        fillMenu()
         projects.target = self
         projects.action = #selector(picked)
         projects.font = Fonts.pt(13)
-        if let p = project, let i = projectIds.firstIndex(of: p) { projects.selectItem(at: i) }
+        if let p = project { projects.pick(id: p) }
         projects.setAccessibilityLabel(t("newWork.project"))
         hub.get("/api/project/folders") { [weak self] code, j in
             guard let self, code == 200, let r = j["projectsRoot"] as? String, !r.isEmpty else { return }
@@ -117,6 +108,22 @@ final class NewWorkSheet: Box {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// The In menu: the projects, each row carrying its id, then a line and New project... (the picture A1); the hidden
+    /// "New project" is what the menu shows once picked.
+    private func fillMenu() {
+        projects.removeAllItems()
+        for (p, title) in zip(listed, PickMenu.titles(listed)) { projects.addRow(title, id: p.id) }
+        if !listed.isEmpty { projects.menu?.addItem(.separator()) }
+        let np = NSMenuItem(title: t("newWork.newProjectMenu"), action: nil, keyEquivalent: "")
+        np.tag = -1
+        projects.menu?.addItem(np)
+        let shown = NSMenuItem(title: t("newWork.newProject"), action: nil, keyEquivalent: "")
+        shown.tag = -2
+        shown.isHidden = true
+        projects.menu?.addItem(shown)
+        projects.selectItem(at: 0)
+    }
+
     override func layout() {
         super.layout()
         dim.frame = bounds
@@ -127,7 +134,7 @@ final class NewWorkSheet: Box {
     }
     override func mouseDown(with e: NSEvent) {}
 
-    var project: String? { !newMode && projects.indexOfSelectedItem >= 0 && projects.indexOfSelectedItem < projectIds.count ? projectIds[projects.indexOfSelectedItem] : nil }
+    var project: String? { newMode ? nil : projects.pickedId }
 
     func start() {
         draw()
@@ -136,7 +143,7 @@ final class NewWorkSheet: Box {
 
     /// The sentence typed, for the self-test.
     func type(_ s: String) { sentence.stringValue = s; sentence.onChange?(s) }
-    func choose(project id: String) { if let i = projectIds.firstIndex(of: id) { projects.selectItem(at: i); picked() } }
+    func choose(project id: String) { if projects.pick(id: id) { picked() } }
     /// For the self-test: the In menu, the name's field and its folder line as drawn.
     var inMenu: NSPopUpButton { projects }
     var nameField: DeskField { npName }
@@ -362,10 +369,9 @@ final class NewWorkSheet: Box {
                 // Made: from now on a project there is, picked in the menu (before its line and New project...).
                 self.made = m
                 let pname = m["name"] as? String ?? name, folder = m["folder"] as? String ?? ""
-                self.projects.insertItem(withTitle: pname, at: self.projectIds.count)
-                if self.projectIds.isEmpty { self.projects.menu?.insertItem(.separator(), at: 1) }
-                self.projectIds.append(id)
-                self.projects.selectItem(at: self.projectIds.count - 1)
+                self.listed.append((id, pname))
+                self.fillMenu()
+                self.projects.pick(id: id)
                 self.newMode = false
                 self.log.append("made \(id) in \(folder)")
                 self.toast?(t("newWork.npMadeToast", ["project": pname, "folder": folder]))

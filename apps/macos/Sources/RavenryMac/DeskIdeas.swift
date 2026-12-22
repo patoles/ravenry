@@ -253,15 +253,14 @@ extension DeskView {
         let s = deskPages
         let pop = NSPopUpButton(frame: .zero, pullsDown: false)
         let ps = st.projects.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        pop.addItems(withTitles: [t("ideas.noProject")] + ps.map(\.name))
-        if let i = ps.firstIndex(where: { $0.id == s.newProject }) { pop.selectItem(at: i + 1) }
+        pop.addRow(t("ideas.noProject"), id: "")
+        for (p, title) in zip(ps, PickMenu.titles(ps.map { ($0.id, $0.name) })) { pop.addRow(title, id: p.id) }
+        if !pop.pick(id: s.newProject) { pop.selectItem(at: 0) }
         pop.font = Fonts.pt(13)
         pop.setAccessibilityLabel(t("ideas.forProject"))
-        let ids = ps.map(\.id)
         pop.target = self
         pop.action = #selector(DeskView.newIdeaProjectPicked(_:))
         pop.tag = 0
-        objc_setAssociatedObject(pop, &DeskView.popIdsKey, ids, .OBJC_ASSOCIATION_RETAIN)
         let add = DK.button(t("ideas.add"), .primary, big: false) { [weak self] in self?.addIdea() }
         add.isEnabled = !s.busy.contains("add")
         buttons["ideas:add"] = add
@@ -271,11 +270,8 @@ extension DeskView {
         foot.alignment = .centerY
         return DK.card([ideaField("ideas:name", t("ideas.namePh")) { [weak self] in self?.addIdea() }, ideaField("ideas:pitch", t("ideas.pitchPh")) { [weak self] in self?.addIdea() }, foot], spacing: 10, radius: 14, pad: 16)
     }
-    fileprivate static var popIdsKey = 0
     @objc func newIdeaProjectPicked(_ p: NSPopUpButton) {
-        let ids = objc_getAssociatedObject(p, &DeskView.popIdsKey) as? [String] ?? []
-        let i = p.indexOfSelectedItem
-        deskPages.newProject = i > 0 && i - 1 < ids.count ? ids[i - 1] : ""
+        deskPages.newProject = p.pickedId ?? ""
     }
 
     private func addIdea() {

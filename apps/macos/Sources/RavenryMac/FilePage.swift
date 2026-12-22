@@ -1620,11 +1620,10 @@ final class FilePage: FormPage {
                 let p = NSPopUpButton(frame: .zero, pullsDown: false)
                 p.translatesAutoresizingMaskIntoConstraints = false
                 let vals: [(String, String)] = type == "bool" ? [("true", t("pg.yes")), ("false", t("pg.no"))] : (f["values"] as? [String] ?? []).map { ($0, PageFmt.capitalise($0)) }
-                p.addItem(withTitle: "")
-                p.lastItem?.representedObject = ""
-                for (val, title) in vals { p.addItem(withTitle: title); p.lastItem?.representedObject = val }
+                p.addRow("", id: "")
+                for (val, title) in vals { p.addRow(title, id: val) }
                 let cur = fields["form:\(k)"]?.text ?? ""
-                if let i = p.itemArray.firstIndex(where: { $0.representedObject as? String == cur }) { p.selectItem(at: i) }
+                if !p.pick(id: cur) { p.selectItem(at: 0) }
                 popups[k] = p
                 input = p
             } else if type == "date" {
