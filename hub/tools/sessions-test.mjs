@@ -60,6 +60,18 @@ check('a guessed tab mapping is not used', m.sessionId === A && m.method === 'la
 m = s.mapProcess({ ...p, argvSession: null }, { evAll: new Map(), hooks: [], boardTab: null });
 check('nothing names it: unmapped, never guessed', m === null);
 
+// Its Ravenry pane's own state, when the daemon's reports hold none of its session's any more (2026-12-22).
+const inP = { pid: 103, startedAt: '2026-12-15T22:24:58.000Z', assistant: 'claude', ravenryId: 'pxamvwkk', argvSession: A };
+const said = { state: 'idle', assistant: 'claude', session: B, at: '2026-12-15T23:24:43.000Z' };
+const byPane = (agent, proc = inP, evAll = new Map()) => s.mapProcess(proc, { evAll, hooks: [], boardTab: null, agent });
+m = byPane(said, { ...inP, argvSession: null });
+check('its pane\'s state names a session with no events and no id in its arguments', m && m.sessionId === B && m.method === 'its pane\'s state');
+check('the pane\'s state wins over the launch argument (a /clear moved it on)', byPane(said).sessionId === B);
+check('its events win over the pane\'s state', byPane({ ...said, session: A }, inP, new Map([ev(B, 103, '2026-12-15T23:00:00.000Z')])).sessionId === B);
+check('a session that ended in the pane is not used', byPane({ ...said, state: 'ended' }).sessionId === A);
+check('a session said before this process started is not its own', byPane({ ...said, at: '2026-12-15T22:20:00.000Z' }).sessionId === A);
+check('another assistant\'s session in the pane is not its own', byPane({ ...said, assistant: 'codex' }).sessionId === A);
+
 // ---------------------------------------------------------------- the rules
 const H = 3600000;
 const now = Date.parse('2026-11-03T00:00:00.000Z');

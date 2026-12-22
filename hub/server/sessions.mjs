@@ -221,12 +221,13 @@ export async function waitGone(pid, startedAt, ms) {
 //   1. hook events (pid): hooks/events.mjs records claude_pid on every event;
 //      the newest session that reported from this pid since it started.
 //   2. cmux hook record (pid): cmux's own Claude hook records the pid too.
-//   3. the board's mapping of the process's cmux tab (CMUX_SURFACE_ID from
+//   3. its Ravenry pane's own state (paneSession), when no event tells of it.
+//   4. the board's mapping of the process's cmux tab (CMUX_SURFACE_ID from
 //      its environment), when that mapping is not one of the board's guesses.
-//   4. launch argument: `--session-id <id>` or `--resume <id>` in argv. A
-//      /clear or /resume inside the session moves it on, which 1 and 2 see,
+//   5. launch argument: `--session-id <id>` or `--resume <id>` in argv. A
+//      /clear or /resume inside the session moves it on, which 1 to 3 see,
 //      so this comes last.
-export function mapProcess(p, { evAll, hooks, boardTab }) {
+export function mapProcess(p, { evAll, hooks, boardTab, agent = null }) {
   const born = p.startedAt ? Date.parse(p.startedAt) - 2000 : 0;
   let best = null;
   for (const e of evAll.values()) {
@@ -237,10 +238,25 @@ export function mapProcess(p, { evAll, hooks, boardTab }) {
   const h = (hooks || []).filter((x) => x.pid === p.pid && x.sessionId && x.pidAlive && (!x.updatedAt || Date.parse(x.updatedAt) >= born))
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
   if (h) return { sessionId: h.sessionId, method: 'cmux hook record (pid)' };
+  const a = paneSession(p, agent);
+  if (a) return { sessionId: a, method: 'its pane\'s state' };
   const b = p.surfaceId && boardTab ? boardTab.get(p.surfaceId) : null;
   if (b && b.sessionId && !/guess/.test(b.method || '')) return { sessionId: b.sessionId, method: `its tab (${b.method})` };
   if (p.argvSession) return { sessionId: p.argvSession, method: 'launch argument' };
   return null;
+}
+
+// The session the daemon says runs in a process's pane (`agent` of its
+// pane.list: { state, assistant, session, at }), or null. The daemon keeps it
+// for as long as the pane, when its 2,048 newest reports, shared by all its
+// panes, hold none of this one's any more. Only when it was said since this
+// process started, by its own kind of assistant, and has not ended: a pane
+// outlives the sessions that ran in it.
+export function paneSession(p, agent) {
+  if (!agent || !agent.session || agent.state === 'ended') return null;
+  if ((agent.assistant || 'claude') !== (p.assistant || 'claude')) return null;
+  if (!p.startedAt || !(Date.parse(agent.at) >= Date.parse(p.startedAt) - 2000)) return null;
+  return agent.session;
 }
 
 // ------------------------------------------------------------ the rules

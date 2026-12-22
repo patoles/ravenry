@@ -1242,7 +1242,7 @@ function buildProject(project, wsById, hooks, settings, now) {
       // Its pane on a machine that is away is kept there (MACH-011): the session goes on there as far as anyone
       // knows, so it stays on the Desk, said asleep or not answering (docs/REMOTE.md, F4), never ended.
       live: screen.claudeLive || !!(tab && tab.away && tab.machine),
-      sessionId: e.anon ? null : e.sessionId, method: e.fromPane ? `its process in a Ravenry pane (${e.anon ? 'no session id yet' : 'launch argument'})` : tab ? `hook events (${term.nameOf(tkind)} session id)` : 'hook events, no terminal tab', transcript: t, screen, st, hook: null, real, sidebarStatus: null,
+      sessionId: e.anon ? null : e.sessionId, method: e.fromPane ? `its process in a Ravenry pane (${e.anon ? 'no session id yet' : e.named})` : tab ? `hook events (${term.nameOf(tkind)} session id)` : 'hook events, no terminal tab', transcript: t, screen, st, hook: null, real, sidebarStatus: null,
     });
   }
   // Its programs (server/programs.mjs): one more session each.
@@ -1618,12 +1618,13 @@ async function tick() {
     const evAll = events.scan();
     // A session that ended in one place but runs on in another is not ended (events.outlivedEnds).
     for (const m of events.outlivedEnds(evAll, procState.procs)) if (!outlivedSaid.has(m.sessionId)) { outlivedSaid.add(m.sessionId); console.log(`sessions: ${m.sessionId.slice(0, 8)} ended in one place but runs on in ${m.terminal} (process ${m.pid})`); }
-    // Pane sessions no event tells of (paneSessions): rows, folders and
-    // loose cards as if they had reported, nothing else.
-    const paneOnly = paneSessions(evAll);
-    const evPanes = paneOnly.size ? new Map([...evAll, ...paneOnly]) : evAll;
     tp.mark('other terminals');
     await refreshOtherTabs(evAll);
+    // Pane sessions no event tells of (paneSessions): rows, folders and
+    // loose cards as if they had reported, nothing else.
+    // After the panes are listed: each pane's own state names its session.
+    const paneOnly = paneSessions(evAll);
+    const evPanes = paneOnly.size ? new Map([...evAll, ...paneOnly]) : evAll;
     tp.mark('surfaces');
     const fullRead = driven ? cmuxOk : !(otherTabs[term.BOARD] && otherTabs[term.BOARD].ok === false);
     if (cmuxOk && (!reg || reg.settings.autoImport !== false)) {
@@ -2074,28 +2075,38 @@ function refreshProcs() {
   return procBusy;
 }
 
+// The session of a process (sess.mapProcess), with what the daemon says of
+// the pane it runs in. Of two processes in one pane, the pane's state is the
+// first one's: an assistant a session starts (`claude -p`) has its pane too.
+function mapProc(p, { evAll = ev.all, hooks = [], boardTab = null } = {}) {
+  const tabs = p.ravenryId && otherTabs.ravenry ? otherTabs.ravenry.tabs : null;
+  const tab = tabs ? tabs.get(term.tabIdFor('ravenry', p.ravenryId)) || null : null;
+  const inside = tab && procState.procs.some((x) => x !== p && x.pid !== p.pid && x.ravenryId === p.ravenryId && x.startedAt < p.startedAt && !endedProcs.has(`${x.pid}@${x.startedAt}`));
+  return sess.mapProcess(p, { evAll, hooks, boardTab, agent: tab && !inside ? tab.agent : null });
+}
+
 // The sessions running in a Ravenry pane here that no event tells of: a
 // process the last process list found in a pane (RAVENRY_PANE), whose
 // session has no events (no hook has fired since the hub started and the
 // daemon's reports no longer hold it, or no hooks at all). Each is a
 // summary as events.summarize makes, from the process: its pane, folder,
-// assistant and start, and the session id its launch argument gives, else
-// "pane-<pane>" with `anon` (its row has no session id). So the board lists
-// every pane session from the start, never waiting for a hook event
-// (2026-11-08: after an update restarted the hub, a session in a pane
+// assistant and start, and the session id its pane's state or its launch
+// argument gives, else "pane-<pane>" with `anon` (its row has no session
+// id). So the board lists every pane session from the start, never waiting
+// for a hook event (2026-11-08: after an update restarted the hub, a session in a pane
 // showed nowhere until it was typed into).
 function paneSessions(evAll) {
   const out = new Map();
   for (const p of procState.procs) {
     if (!p.ravenryId || endedProcs.has(`${p.pid}@${p.startedAt}`)) continue;
-    const m = sess.mapProcess(p, { evAll, hooks: [], boardTab: null });
+    const m = mapProc(p, { evAll });
     const sid = (m && m.sessionId) || p.argvSession || null;
     if (sid && evAll.has(sid)) continue; // its events place it (buildProject's events loop)
     const id = sid || `pane-${p.ravenryId}`;
     if (out.has(id)) continue;
     out.set(id, {
       ...events.summarize(id, []), assistant: p.assistant || null, cwd: p.cwd || null, pane: p.ravenryId, terminal: 'ravenry', terminalId: p.ravenryId,
-      startedAt: p.startedAt || null, pid: p.pid, pidAt: p.startedAt || null, lastEventAt: p.startedAt || null, fromPane: true, anon: !sid,
+      startedAt: p.startedAt || null, pid: p.pid, pidAt: p.startedAt || null, lastEventAt: p.startedAt || null, fromPane: true, named: m ? m.method : 'launch argument', anon: !sid,
     });
   }
   return out;
@@ -2105,7 +2116,7 @@ function holdersInPanes(evAll) {
   const out = new Map();
   for (const p of procState.procs) {
     if (!p.ravenryId || endedProcs.has(`${p.pid}@${p.startedAt}`)) continue;
-    const m = sess.mapProcess(p, { evAll, hooks: [], boardTab: null });
+    const m = mapProc(p, { evAll });
     if (m && m.sessionId && !out.has(m.sessionId)) out.set(m.sessionId, { pane: p.ravenryId, pid: p.pid });
   }
   return out;
@@ -2188,7 +2199,7 @@ async function buildSessions(workspaces, hooks, settings, now, projects) {
     const otherId = otherKind ? term.tabIdFor(otherKind, p[PROC_TAB[otherKind]]) : null;
     const tab = p.surfaceId ? where.get(p.surfaceId) || null : otherId ? where.get(otherId) || null : null;
     if (otherId) p = { ...p, surfaceId: otherId };
-    const m = sess.mapProcess(p, { evAll: ev.all, hooks, boardTab });
+    const m = mapProc(p, { hooks, boardTab });
     const base = {
       pid: p.pid, startedAt: p.startedAt, memKb: p.rssKb, cwd: p.cwd, folder: homes.sayLocal(p.cwd), assistant: asst.kindOf(p.assistant),
       surfaceId: tab ? p.surfaceId : null, workspaceId: tab ? tab.w.id : null, workspaceRef: tab ? tab.w.ref : null, inCmux: !!tab && tab.kind === 'cmux',
@@ -2414,7 +2425,7 @@ async function reopenSession(body) {
 // Asked again for a session it resumed, the answer is the same pane.
 function procHolding(sid) {
   for (const p of procState.procs) {
-    const m = sess.mapProcess(p, { evAll: ev.all, hooks: [], boardTab: null });
+    const m = mapProc(p);
     if (((m && m.sessionId === sid) || p.argvSession === sid) && !endedProcs.has(`${p.pid}@${p.startedAt}`)) return p;
   }
   return null;
@@ -2470,7 +2481,7 @@ function heldConversations() {
   const out = new Map();
   for (const p of procState.procs) {
     if (endedProcs.has(`${p.pid}@${p.startedAt}`)) continue;
-    const m = sess.mapProcess(p, { evAll: ev.all, hooks: [], boardTab: null });
+    const m = mapProc(p);
     const sid = (m && m.sessionId) || p.argvSession || null;
     if (!sid) continue;
     const own = holderProject(p);
@@ -2674,7 +2685,7 @@ async function holdersOf(sid) {
   await refreshProcs();
   const out = [];
   for (const p of procState.procs) {
-    const m = sess.mapProcess(p, { evAll: ev.all, hooks: [], boardTab: null });
+    const m = mapProc(p);
     if (!((m && m.sessionId === sid) || p.argvSession === sid) || endedProcs.has(`${p.pid}@${p.startedAt}`)) continue;
     const kind = p.ravenryId ? 'ravenry' : p.surfaceId ? 'cmux' : p.itermId ? 'iterm' : p.rexId ? 'rex' : termOf(ev.all.get(sid)) || null;
     out.push({ pid: p.pid, startedAt: p.startedAt, ravenryId: p.ravenryId || null, where: kind === 'ravenry' ? 'Ravenry' : term.nameOf(kind) || 'another terminal' });

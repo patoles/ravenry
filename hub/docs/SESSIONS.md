@@ -56,12 +56,20 @@ folder, counted in the total, and never closed.
 2. **cmux hook record (pid):** `cmux sessions --json` keeps the pid as well.
    A record older than the process start belongs to an earlier process that
    had the same pid, and is skipped.
-3. **its tab:** the process's cmux tab comes from `CMUX_SURFACE_ID` in its
+3. **its pane's state:** ravenryd's `agent.session` for the Ravenry pane it
+   runs in (`paneSession`), said since the process started, by its own
+   assistant, and not ended. ravenryd keeps the newest 2,048 reports of all
+   its panes together, so a session idle beside busy ones has none left for
+   a hub that starts later, and a hand-off's fresh session (started with a
+   prompt) or one a `/clear` moved on has no id, or an old one, in its
+   arguments: its row had no session and no chat, or the old one's
+   (2026-12-22). Of two processes in a pane, the state is the first one's.
+4. **its tab:** the process's cmux tab comes from `CMUX_SURFACE_ID` in its
    environment (`ps -E`, read once per process), or, outside cmux and tmux,
    its iTerm2 tab from `ITERM_SESSION_ID` or its Rex pane from `REX_BLOCK` (docs/TERMINALS.md), and the board's own mapping
    of that tab (docs/STATE-RULES.md, "Which session is in which tab") names
    the session, unless that mapping was one of its guesses.
-4. **launch argument:** `--session-id <id>` or `--resume <id>` in argv. Last,
+5. **launch argument:** `--session-id <id>` or `--resume <id>` in argv. Last,
    because a `/clear` in the session moves on from it. A `--fork-session`
    argument names the parent, so it is not used.
 
