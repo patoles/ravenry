@@ -68,7 +68,7 @@ import * as pictures from './pictures.mjs';
 import * as alerts from './alerts.mjs';
 import * as desktop from './desktop.mjs';
 import * as projectsRoot from './projectsroot.mjs';
-import { activePlan, planPages, proofKind, oneLine, derive } from './planfmt.mjs';
+import { activePlan, planPages, proofKind, oneLine, derive, talkLine } from './planfmt.mjs';
 import * as planner from './planner.mjs';
 import * as planrun from './planrun.mjs';
 import * as works from './works.mjs';
@@ -1299,7 +1299,11 @@ function buildProject(project, wsById, hooks, settings, now) {
   // A gate counts as passed only when the person passed it (server/gates.mjs):
   // one the file alone passed waits for the person even while its session
   // works on past it.
-  const plan = brief ? activePlan(brief.plan, { working: ps.state === 'work', gatesFor: (o) => gates.forPlan(brief.path, o) }) : null;
+  // At rest, a later plan at its gate comes before a first one that waits on
+  // nothing: a project is never Idle while a plan of it waits on the person.
+  const planOf = (o) => (brief ? activePlan(brief.plan, { working: ps.state === 'work', gatesFor: (x) => gates.forPlan(brief.path, x), ...o }) : null);
+  const first = planOf();
+  const plan = (ps.state === 'idle' && !(first && first.gate) && planOf({ atGate: true })) || first;
   const planGate = plan && plan.gate && (plan.gate.fileOnly || (ps.state !== 'work' && !(primary && primary.st.state === 'dialog'))) ? plan.gate : null;
   const pstate = planGate ? 'you' : ps.state;
   // A program's words are its own (server/programs.mjs words).
@@ -3079,9 +3083,11 @@ async function startFresh(sid, workspaces, { force = false } = {}) {
     // Its own plan, done or not (lastWorkOf): a session out of its done work is never sent on another worker's plan.
     const workId = owner ? works.lastWorkOf(owner.id, ownerSurface) : null;
     const wv = workId ? (snapshot.works || []).find((w) => w.id === workId) : null;
+    // The project's plan is not this session's when only its talk's line says who runs it (server/planfmt.mjs talkLine).
+    const notIts = !!(owner && owner.plan && ((owner.brief && owner.brief.plan) || []).some((o) => o.plan && o.title === owner.plan.title && talkLine(o)));
     const runningPlan = wv
       ? (wv.plan.state !== 'done' && wv.plan.state !== 'stopped' ? { title: wv.title, refs: ((owner.brief && owner.brief.plan) || []).find((o) => o.plan && o.title === wv.title)?.refs || [] } : null)
-      : owner && owner.plan && owner.plan.state !== 'done' && owner.plan.state !== 'stopped' ? owner.plan : null;
+      : owner && owner.plan && !notIts && owner.plan.state !== 'done' && owner.plan.state !== 'stopped' ? owner.plan : null;
     const prompt = resumePrompt(m, cwd) + (runningPlan ? ` The brief has a running plan, "${runningPlan.title.replace(/'/g, '')}", under ## Plan: read it first${(runningPlan.refs || []).length ? ', and the References listed under its Goal' : ''}, and carry on from the first step not ticked, by the rules written in it.` : '');
     // A worker on cards hands off to a fresh worker on cards on the same piece of work (docs/WORKERS.md section 7),
     // whatever the setting says now: the work was started on cards.
@@ -5538,9 +5544,12 @@ function briefToWrite(project) {
 //
 // With pieces of work (server/works.mjs) a project can run several plans,
 // each in its own sessions: `work` sends the words to that piece of work's
-// live session; with none, to the project's primary unless another running
-// piece of work holds it, else to a new session. `fresh` always starts a new
-// session (a new piece of work beside one that runs).
+// live session; with none, a start goes to the project's primary unless
+// another running piece of work holds it, else to a new session. Words about a
+// plan that has run (an answer, a reopened gate, pause, stop, resume, a change)
+// never go to a session that is not its own: with none, a new session takes
+// them and is its own from then on (a 'note' stays in the brief). `fresh`
+// always starts a new session (a new piece of work beside one that runs).
 // `kind`: the line's kind for deliver() ('plan', or 'talk' for Talk's Start it). `cardsFor`: { title } of the piece
 // of work a start is for, so a new session for it starts on cards when the person's setting says so.
 // `plan`: { file, title } of the plan the words are about: a new session that takes them (a Revive) gets where the
@@ -5559,7 +5568,8 @@ async function deliverPlan(project, text, mode, { work = null, fresh = false, ki
   if (p && !fresh) {
     const mine = work ? works.liveSession(work) : null;
     s = (mine && p.sessions.find((x) => x.surfaceId === mine)) || null;
-    if (!s && !(work && heldByOtherWork(p, work))) s = p.sessions.find((x) => x.surfaceId === p.primary) || p.sessions.find((x) => x.live) || null;
+    const ownOnly = !!work && kind === 'plan';
+    if (!s && !ownOnly && !(work && heldByOtherWork(p, work))) s = p.sessions.find((x) => x.surfaceId === p.primary) || p.sessions.find((x) => x.live) || null;
   }
   if (s && s.live && s.terminal !== false) {
     // A worker on cards has no screen to read: its pane is its log (server/workers.mjs overlay).
@@ -5578,6 +5588,7 @@ async function deliverPlan(project, text, mode, { work = null, fresh = false, ki
   const r = await create.revive(project, { cfg: cfg(), settings: reg.settings, reserve, prompt: text, near: nearTab(project.id), launch: continueLaunch(project), paths: (k) => launchPaths(k) });
   watchOpened(r);
   if (r.ok) afterRegistry(r.reg);
+  if (r.ok && work && plan && r.surfaceId) works.attach(work, { surfaceId: r.surfaceId, sessionId: null, how: 'start' });
   const { reg: _r, ...out } = r;
   return r.ok ? { ...out, via: 'revive' } : out;
 }

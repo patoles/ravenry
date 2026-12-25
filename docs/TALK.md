@@ -169,7 +169,8 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   'talk'`, its header saying "From a talk: not started yet." (planfmt.mjs
   `TALK_LINE`). It is not started: nothing runs, it is never the project's
   running plan and never takes the project's session (works.mjs build,
-  planfmt.mjs activePlan), until a session runs it and that line goes. Its
+  planfmt.mjs activePlan), until a session runs it: that line goes, or a step
+  of it is ticked or waits at a gate (planfmt.mjs `fromTalk`). Its
   done-when checks are frozen the first time its plan has some (gates.mjs
   `thawChecks`). `--project` is required; a project whose brief file is missing
   gets one started first (create.ensureBrief), and the command says so in

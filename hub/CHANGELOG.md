@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A project is never Idle while a plan of it waits on you. A plan made in a
+  talk and run without Start it kept its "not started yet" line, so its gate
+  showed on the Desk's work and nowhere else. A ticked step or an open gate
+  now means started, everywhere; a second plan at its gate counts too. The
+  answer goes to that plan's own session, or to a new one, never to another
+  session of the project.
 - New work starts in the project its menu shows. With two projects of the
   same name, the Mac's menu dropped one of the two rows and every row after
   it stood for the project before, so a plan could be drafted and started in

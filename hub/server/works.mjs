@@ -67,7 +67,7 @@ import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
 import * as gates from './gates.mjs';
 import * as proofs from './proofs.mjs';
 import * as worktrees from './worktrees.mjs';
-import { derive, checksOf, oneLine, hm, fromTalk, planNow } from './planfmt.mjs';
+import { derive, checksOf, oneLine, hm, fromTalk, talkLine, planNow } from './planfmt.mjs';
 import { deskSteps } from './plansteps.mjs';
 import * as side from './sidebar.mjs';
 import { busyWords } from './nowline.mjs';
@@ -309,11 +309,13 @@ export function build(projects, { gatesFor = gates.forPlan, freeze = gates.freez
       // Made in a talk with no done-when yet: frozen only once its plan has some (docs/TALK.md), started or not
       // (Start it took its "not started" line away before its worker wrote its done-when: frozen with none, the
       // done-when written then never counted).
-      if ((!g || !Array.isArray(g.checks)) && !((fromTalk(o) || rec.how === 'talk') && !checksOf(o).length)) { try { if (freeze(file, o)) dirty = true; } catch (e) { console.error('works: freeze:', e.message); } }
+      if ((!g || !Array.isArray(g.checks)) && !((talkLine(o) || rec.how === 'talk') && !checksOf(o).length)) { try { if (freeze(file, o)) dirty = true; } catch (e) { console.error('works: freeze:', e.message); } }
       const item = { rec, o, g: gatesFor(file, o), pre };
       here.push(item);
-      // One made in a talk and not started never takes the project's session.
-      if (!active && !isDone(pre.state) && !fromTalk(o)) active = item;
+      // One made in a talk never takes the project's session while its "not started" line stands, its steps ticked or
+      // not: no Start it says which session runs it, and the project's may run another plan (its gate's answer would
+      // be typed there).
+      if (!active && !isDone(pre.state) && !talkLine(o)) active = item;
     }
     // Follow each session: its session id once seen, its tab after a move,
     // the fresh session of its hand-off.

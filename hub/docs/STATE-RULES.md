@@ -324,6 +324,19 @@ shape. Every client draws it as it comes:
   header; a project in a section for its own reason (Waiting on, a plan
   gate) with no session of that group shows its main session there. A
   project with every session idle is one line in Idle.
+- A plan made in a talk is not started while its "From a talk: not started
+  yet." line stands, no step is ticked and none waits at `[?]`
+  (`planfmt.mjs` `fromTalk`, the one rule everywhere). With a step ticked or
+  a gate open it has started, line or not: its gate makes the project Needs
+  you, as it makes its piece of work. A project at rest whose first plan
+  waits on nothing takes the gate of a later one, so it is never Idle while a
+  plan waits on the person.
+- That line says nothing of which session runs the plan, so the plan never
+  takes the project's main session. An answer at a plan's gate, a reopened
+  gate, a pause, stop, resume or change goes only to the plan's own session.
+  With none, it is written in the brief, and an answer, a reopen or a resume
+  opens a new session with the plan and its rules, the plan's own from then
+  on.
 - Sections come in the order Needs you, Working, Waiting on others, Idle,
   each newest first (by the first open checkpoint's time, else the
   project's `since`); a section's count is its rows, one at least per

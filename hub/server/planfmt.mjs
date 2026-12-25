@@ -52,8 +52,16 @@ const bulletText = (l) => { const m = l.match(/^\s*[-*+]\s+(.*)$/); return m ? m
 // in its plan's header until it starts: not started, it is never the
 // project's running plan and never takes the project's session, and its
 // done-when checks are frozen only once it has some.
+//
+// The line alone does not say so: a session that runs the plan without Start
+// it leaves it there (2026-12-25: nine steps ticked and a gate open under it,
+// its project Idle in the sidebar while the Desk said it waited on you). So
+// `fromTalk`, the one rule for "not started" everywhere: the line, no step
+// ticked and none waiting on the person ([?]). `talkLine`: the line alone,
+// for what the hub cannot know from it, whose session runs the plan.
 export const TALK_LINE = 'From a talk: not started yet.';
-export const fromTalk = (o) => !!(o && (o.meta || []).some((m) => /^From a talk: not started yet\.?$/i.test(String(m).trim())));
+export const talkLine = (o) => !!(o && (o.meta || []).some((m) => /^From a talk: not started yet\.?$/i.test(String(m).trim())));
+export const fromTalk = (o) => talkLine(o) && !(o.steps || []).some((s) => /^[x?]$/i.test(s.mark || ''));
 
 // A line's words and its time "(HH:MM)" at its end (server/trace.mjs reads a brief edit's lines with it).
 export function splitAt(text) {
@@ -379,11 +387,16 @@ export function shortQuestion(q) {
 
 // The active plan of a brief: the first plan objective that is not done or
 // stopped. Finished ones stay in the brief as checklists. `gatesFor(o)` is
-// the hub's ledger for each plan (server/gates.mjs forPlan).
-export function activePlan(objectives, { gatesFor = null, ...opts } = {}) {
+// the hub's ledger for each plan (server/gates.mjs forPlan). One not started
+// (fromTalk) is none, but where a gate of it waits on the person all the same
+// (taken out of the file): its piece of work says so (server/works.mjs).
+// `atGate`: the first one waiting at a gate, for a project at rest whose first
+// plan waits on nothing.
+export function activePlan(objectives, { gatesFor = null, atGate = false, ...opts } = {}) {
   for (const o of objectives || []) {
-    if (!o.plan || fromTalk(o)) continue;
+    if (!o.plan) continue;
     const d = derive(o, { ...opts, gates: gatesFor ? gatesFor(o) : null });
+    if ((atGate || fromTalk(o)) && !d.gate) continue;
     if (d.state !== 'done' && d.state !== 'stopped') return d;
   }
   return null;
