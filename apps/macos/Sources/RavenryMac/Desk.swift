@@ -2592,7 +2592,7 @@ final class DeskView: Box {
             out.append(part("sentBack", DeskView.sigOf(back.map(\.raw)) + partCtx(back.map(\.id))) { vstack(back.map { sentBackLine($0) }, spacing: 8) })
         }
         // Moving: the pieces of work and the sessions at work with no done-when, in workingOrder (DeskDriven.swift).
-        let moving = ws.filter { $0.state == "moving" || ($0.state == "you" && $0.callCount == 0) }
+        let moving = DeskView.plans(st, ws)
         // A worker on cards at work is drawn as its piece of work, never as a session line of its own.
         let busyS = ds.filter { $0.group == "moving" && !$0.inWork }
         if !moving.isEmpty || !busyS.isEmpty {
@@ -2657,23 +2657,39 @@ final class DeskView: Box {
         // Idle: the sessions that finished a turn lately, then the ones idle for days in one line (Show lists them).
         // A worker at rest inside its piece of work (`inWork`) is its piece of work's, never an Idle session of its own.
         let idle = ds.filter { $0.group == "idle" && !$0.inWork }, stale = ds.filter { $0.group == "stale" && !$0.inWork }
-        if !idle.isEmpty || !stale.isEmpty {
-            out.append(head("desk.idle", "tx3", idle.isEmpty ? stale.count : idle.count))
-            out.append(part("idleCard", DeskView.sigOf([idle.map(\.raw), stale.map(\.raw), showStale, idle.map { When.ago($0.since) }]) + partCtx((idle + stale).map(\.key), sel: false)) {
-            var lines: [NSView?] = idle.map { sessionLine($0) }
-            if !stale.isEmpty {
+        // The unfinished plans whose sessions rest are here too, each with its step (2026-12-28), in one order with them.
+        let restP = DeskView.mergeDriven(DeskView.plans(st, ws, ["idle"]), idle), staleP = DeskView.mergeDriven(DeskView.plans(st, ws, ["stale"]), stale)
+        let nIdle = idle.count + restP.rows.count, nStale = stale.count + staleP.rows.count
+        if nIdle + nStale > 0 {
+            out.append(head("desk.idle", "tx3", nIdle == 0 ? nStale : nIdle))
+            let plans = DeskView.plans(st, ws, ["idle", "stale"])
+            let pchats = (restP.rows + staleP.rows).map { workChatKey(st, $0) ?? "" }
+            let ids = (idle + stale).map(\.key) + plans.map(\.id) + pchats
+            out.append(part("idleCard", DeskView.sigOf([idle.map(\.raw), stale.map(\.raw), showStale, idle.map { When.ago($0.since) }, plans.map(\.raw), plans.map { When.ago($0.activeAt) }, pchats]) + partCtx(ids, sel: false)) {
+            func restLines(_ p: (rows: [HubWork], also: [String: [HubWork]]), _ ss: [HubDeskSession]) -> [NSView?] {
+                DeskView.workingOrder(p.rows, ss).map { k in
+                    if let w = p.rows.first(where: { "work:\($0.id)" == k }) { return movingLine(w, chat: workChatKey(st, w).flatMap { anySession(st, $0) }, also: p.also[k], rest: true) }
+                    return ss.first { "session:\($0.key)" == k }.map { sessionLine($0, also: p.also[k]) }
+                }
+            }
+            var lines: [NSView?] = restLines(restP, idle)
+            if nStale > 0 {
+                let order = DeskView.workingOrder(staleP.rows, stale)
                 var names: [String] = []
-                for x in stale where !names.contains(x.projectName) { names.append(x.projectName) }
+                for k in order {
+                    let n = staleP.rows.first { "work:\($0.id)" == k }?.projectName ?? stale.first { "session:\($0.key)" == k }?.projectName ?? ""
+                    if !names.contains(n) { names.append(n) }
+                }
                 let shownNames = names.prefix(3).joined(separator: ", ")
                 let list = names.count > 3 ? t("desk.andMore", ["list": shownNames, "n": "\(names.count - 3)"]) : shownNames
                 let more = RButton(showStale ? t("desk.hide") : t("desk.show"), .link) { [weak self] in self?.toggleStale() }.sizedText(12.5)
                 buttons["staleToggle"] = more
-                let fold = hstack([Icon("clock", "tx3", size: 13), yields(label(t(stale.count == 1 ? "desk.idleFoldOne" : "desk.idleFoldN", ["n": "\(stale.count)", "list": list]), Fonts.pt(12.5), "tx3")), more], spacing: 8,
+                let fold = hstack([Icon("clock", "tx3", size: 13), yields(label(t(nStale == 1 ? "desk.idleFoldOne" : "desk.idleFoldN", ["n": "\(nStale)", "list": list]), Fonts.pt(12.5), "tx3")), more], spacing: 8,
                                   insets: NSEdgeInsets(top: 2, left: 6, bottom: 2, right: 6))
                 fold.setAccessibilityElement(true)
-                fold.setAccessibilityLabel(t(stale.count == 1 ? "desk.idleFoldOne" : "desk.idleFoldN", ["n": "\(stale.count)", "list": list]))
+                fold.setAccessibilityLabel(t(nStale == 1 ? "desk.idleFoldOne" : "desk.idleFoldN", ["n": "\(nStale)", "list": list]))
                 rows["staleFold"] = nil
-                if showStale { lines += stale.map { sessionLine($0) } }
+                if showStale { lines += restLines(staleP, stale) }
                 lines.append(fold)
             }
             return DK.card(lines, spacing: 8, fill: nil, ring: "sheet-ring", radius: 14, pad: 12)
@@ -3385,7 +3401,7 @@ final class DeskView: Box {
 
     /// A piece of work in Moving: its proof so far, its Now line, Open its chat (its worker's, `chat`), how long since
     /// it started, its model.
-    private func movingLine(_ w: HubWork, chat: HubDeskSession?, also: [HubWork]? = nil) -> NSView {
+    private func movingLine(_ w: HubWork, chat: HubDeskSession?, also: [HubWork]? = nil, rest: Bool = false) -> NSView {
         // A worker on a structured transport (docs/WORKERS.md, the card picture A): its own line.
         if let st = w.raw["stream"] as? [String: Any] { return streamLine(w, st, chat: chat, also: also) }
         var items: [NSView?] = []
@@ -3405,10 +3421,11 @@ final class DeskView: Box {
             items.append(open.view)
             items.append(DK.small("\u{00B7}", "tx3"))
         }
-        if let at = w.startedAt { items.append(DK.small(When.ago(at), "tx3", 12)) }
+        // At rest (under Idle): since when, as a session's row there says it.
+        if rest { if let at = w.activeAt { items.append(DK.small(DK.ago(at), "tx3", 12)) } } else if let at = w.startedAt { items.append(DK.small(When.ago(at), "tx3", 12)) }
         let m = w.raw["model"] as? [String: Any]
         items.append(fixedLabel((m?["short"] as? String) ?? w.modelShort ?? "", Fonts.pt(12), "tx3"))
-        let h = DK.leadRow(DK.dot(w.state == "you" ? "you" : "work"), project: w.projectName, title: w.title, rest: items)
+        let h = DK.leadRow(DK.dot(rest ? "idle" : w.state == "you" ? "you" : "work"), project: w.projectName, title: w.title, rest: items)
         // The plans its session drives besides this one, a line each under its title (DeskDriven.swift).
         let body: NSView = alsoLines(also, inset: 18).map { vstack([h, $0], spacing: 3) } ?? h
         let r = selLook(boxed(body, fill: nil, radius: 8, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6)), work: w.id, session: chat?.key)

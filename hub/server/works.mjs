@@ -800,6 +800,9 @@ function dialogLines(lines, question) {
   return out.length ? out.slice(-6) : null;
 }
 
+// How long a plan just made counts as at work while its session starts.
+const STARTING_MS = 3 * 60000;
+
 /**
  * The Desk's sessions and project statuses, after build() and finish():
  * `projects` as the tick built them, `list` the pieces of work, `checkpoints`
@@ -966,6 +969,25 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
       ready: works.some((w) => w.state === 'ready'), back: works.some((w) => w.state === 'back'), idleSince, days: kind === 'idle' && (!idleSince || now - Date.parse(idleSince) >= idleMs),
     });
   }
+  // Where the Desk shows each unfinished plan (2026-12-28: "Working" counted plans whose sessions sat idle for days):
+  // 'work' while its session works; at rest 'idle', or 'stale' once idle for days, under Idle; 'you' or 'wait' when
+  // its session is already on the Desk there (a call, a card, back to the person, waiting on others): never twice.
+  const plans = {};
+  const rowOf = new Map(sessions.map((r) => [r.key, r]));
+  for (const w of list || []) {
+    if (!(w.state === 'moving' || (w.state === 'you' && !w.gate && !(w.calls || []).length))) continue;
+    const at = w.drivenBy ? [rowOf.get(w.drivenBy.key)] : (w.sessions || []).filter((x) => x.live && x.mine).map((x) => rowOf.get(`${w.project}/${x.surfaceId}`));
+    const rowsOf = at.filter(Boolean), groups = rowsOf.map((r) => r.group);
+    // Since when: its session's rest, a driven plan's its driver's, so it stays in its driver's row.
+    const since = Math.max(0, ...rowsOf.map((r) => Date.parse(r.since) || 0)) || Date.parse(w.activeAt) || 0;
+    // Just made: its session is still starting.
+    const fresh = now - (Date.parse(w.createdAt) || 0) < STARTING_MS;
+    if (w.working || groups.includes('moving')) plans[w.id] = 'work';
+    else if (w.state === 'you' || groups.some((g) => ['calls', 'card', 'gate', 'draft', 'back'].includes(g))) plans[w.id] = 'you';
+    else if (groups.includes('wait')) plans[w.id] = 'wait';
+    else if (fresh) plans[w.id] = 'work';
+    else plans[w.id] = now - since < idleMs ? 'idle' : 'stale';
+  }
   // Every group the newest first: the latest call, the work started last, the session at rest most recently.
   const t = (x) => (x ? Date.parse(x) || 0 : 0);
   sessions.sort((a, b) => t(b.since) - t(a.since));
@@ -983,7 +1005,7 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
   // still in its group.
   const away = sessions.filter((r) => r.board === 'work' && r.away).length;
   if (away) { counts.away = away; counts.work = Math.max(0, counts.work - away); }
-  return { sessions, projects: status, waits, counts };
+  return { sessions, projects: status, waits, counts, plans };
 }
 
 // ------------------------------------------------------------ the person's Accept

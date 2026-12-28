@@ -1686,6 +1686,7 @@ body.iph-on{overflow:hidden}
 .dk-mv:active{background:var(--sel)}
 .dk-mv .d{flex:none;width:9px;height:9px;border-radius:50%;background:var(--work);margin-top:6px}
 .dk-mv .d.wait{background:var(--wait)}
+.dk-rest .dk-mv .d{background:var(--idle)}
 .dk-mv .b{flex:1;min-width:0;display:flex;flex-direction:column}
 .dk-mv .l1{display:flex;align-items:baseline;gap:8px;min-width:0}
 .dk-mv .l1 .p{font-size:15px;font-weight:700;color:var(--tx);min-width:0;overflow-wrap:anywhere}

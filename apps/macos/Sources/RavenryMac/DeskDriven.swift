@@ -32,11 +32,16 @@ extension DeskView {
         return (rows, also)
     }
 
+    /// The unfinished plans the Desk shows in `places` (state.desk.plans; an older hub says none: Working).
+    static func plans(_ st: HubState, _ ws: [HubWork], _ places: Set<String> = ["work"]) -> [HubWork] {
+        ws.filter { ($0.state == "moving" || ($0.state == "you" && $0.callCount == 0)) && places.contains(st.deskPlans[$0.id] ?? "work") }
+    }
+
     /// Working's order, plans and sessions together (2026-12-28: "Oldest sessions appear first"): at work now first,
     /// then the last to move. As the phone's desk-view.js byActive.
     static func workingOrder(_ rows: [HubWork], _ busy: [HubDeskSession]) -> [String] {
         let all = rows.map { (key: "work:\($0.id)", now: $0.working, at: When.date($0.activeAt) ?? .distantPast) }
-            + busy.map { (key: "session:\($0.key)", now: true, at: When.date($0.since) ?? .distantPast) }
+            + busy.map { (key: "session:\($0.key)", now: $0.group == "moving", at: When.date($0.since) ?? .distantPast) }
         return all.enumerated().sorted { a, b in
             if a.element.now != b.element.now { return a.element.now }
             return a.element.at != b.element.at ? a.element.at > b.element.at : a.offset < b.offset

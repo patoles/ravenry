@@ -684,6 +684,9 @@ try {
           st.checker = { ...(st.checker || {}), on: false };
           st.desk.waits = (st.desk.waits || []).slice(0, 1);
           st.desk.sessions = (st.desk.sessions || []).filter((r) => r.group !== 'moving');
+        } else if (m === 'rest') {
+          // Every plan at work at rest instead, its session idle three hours (hub deskView `plans`).
+          for (const w of st.works || []) if (w.state === 'moving') { w.working = false; w.activeAt = new Date(Date.now() - 3 * 3600000).toISOString(); st.desk.plans[w.id] = 'idle'; }
         } else if (m === 'none') {
           st.works = []; st.checkpoints = []; st.desk.waits = []; st.desk.sessions = [];
           st.checker = { ...(st.checker || {}), on: false };
@@ -755,6 +758,26 @@ try {
     const one = await look(pz);
     check('sections_and_chips_appear_at_one', one.heads.accept && one.heads.moving && one.heads.waits && !one.heads.checking && one.acceptHead.replace(/\s+/g, ' ').trim() === `${T('desk.readyToAccept')} · 1`
       && one.chips.includes(T('pdesk.toAccept', { n: 1 })) && one.chips.includes(T('pdesk.moving', { n: 1 })) && one.chips.includes(T('pdesk.waits', { n: 1 })) && !one.chips.some((x) => /^0 /.test(x)), JSON.stringify(one));
+    // Working holds only what works (2026-12-28): the plans at rest under Idle, folded to its head; a press opens it.
+    await pz.evaluate(() => window.__reshape('rest'));
+    await sleep(400);
+    const restOf = () => pz.evaluate(() => {
+      const h = document.getElementById('dk-idle'), m = document.getElementById('dk-moving');
+      const sec = h && h.closest('.dk-sec');
+      return { head: h ? h.innerText.replace(/\s+/g, ' ').trim() : null, open: h ? h.querySelector('button').getAttribute('aria-expanded') : null, rows: sec ? sec.querySelectorAll('.dk-mv').length : 0,
+        dot: sec && sec.querySelector('.dk-mv .d') ? getComputedStyle(sec.querySelector('.dk-mv .d')).backgroundColor : null,
+        busy: m && m.closest('.dk-sec').querySelector('.dk-mv .d') ? getComputedStyle(m.closest('.dk-sec').querySelector('.dk-mv .d')).backgroundColor : null,
+        idleInWorking: m ? /Idle at step/.test(m.closest('.dk-sec').innerText) : false };
+    });
+    const r0 = await restOf();
+    check('plans_at_rest_folded_under_idle', !!r0.head && r0.head.startsWith(`${T('desk.idle')} · `) && r0.open === 'false' && r0.rows === 0 && !r0.idleInWorking, JSON.stringify(r0));
+    await pz.tap('#dk-idle [data-dk="idle-fold"]');
+    await sleep(300);
+    const r1 = await restOf();
+    check('plans_at_rest_open_on_a_press', r1.open === 'true' && r1.rows === Number(r1.head.split('· ')[1]) && r1.rows > 0 && r1.dot !== r1.busy, JSON.stringify(r1));
+    await pz.evaluate(() => { const h = document.getElementById('dk-idle'); window.scrollTo(0, h.getBoundingClientRect().top + window.scrollY - 360); });
+    await shot(pz, 'desk-412-plans-at-rest');
+    await pz.tap('#dk-idle [data-dk="idle-fold"]');
     await pz.evaluate(() => window.__reshape('none'));
     await sleep(400);
     await pz.evaluate(() => window.scrollTo(0, 0));

@@ -576,8 +576,16 @@ row (the hub's `drivenBy`, docs/FEATURES.md DESK-044): a line under the
 row's title with the plan mark, the plan's title and its step (or what it
 waits on). A press on that line opens that plan: on the Mac its panel
 (Details, its Chat the driving session's), on the phone its project's page.
-Working's count counts rows. While that session's row is not in Working,
-and in a project with no live session, the plan keeps its own row. Checks:
+Working's count counts rows. In a project with no live session, the plan
+keeps its own row.
+
+Working holds only what works (2026-12-28). The hub says where each
+unfinished plan goes (`desk.plans`, hub/server/works.mjs deskView): `work`
+while its session works or is starting; `idle` or `stale` (idle for days) at
+rest, drawn under Idle with its step; `you` or `wait` when its session is
+already on the Desk there, so it is in neither. The phone's Idle is folded to
+its head, as Done today. Both sections: the last to move first. Checks:
+`works-test`, `working-order-test`, desk_working_order; and for driven plans
 `sidetest --screen desk` desk_driven_*, `desk-web-check`
 driven_plan_*.
 

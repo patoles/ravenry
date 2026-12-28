@@ -504,6 +504,27 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   const turned = '2026-11-27T08:00:00Z';
   const lt = works.finish(works.build([proj3([{ ...D, since: turned }])]), []).find((w) => w.id === first.id);
   check('activeAt is its live session\'s last turn', lt.activeAt === turned, String(lt.activeAt));
+  // Working shows only what works (2026-12-28): each unfinished plan's place on the Desk, by its session.
+  const T0 = Date.parse('2027-01-10T12:00:00Z'), before = (h) => new Date(T0 - h * 3600000).toISOString();
+  const placeOf = (over, now = T0) => {
+    const one = { ...D, words: {}, working: false, ...over };
+    // The project as buildProject gives it: its state from its session's (server/state.mjs projectState).
+    const ps = [proj3([one], { state: projectState([{ s: one, st: { state: one.state, since: one.since } }], null).state })];
+    const l = works.finish(works.build(ps), []);
+    const dv = works.deskView(ps, l, [], { now, settings: { handbackHours: 36 } });
+    return [first.id, pu.id].map((i) => dv.plans[i]).join();
+  };
+  const places = {
+    working: placeOf({ state: 'working', working: true, since: before(50) }),
+    idle: placeOf({ state: 'stale', since: before(3) }),
+    stale: placeOf({ state: 'stale', since: before(72) }),
+    back: placeOf({ state: 'handback', since: before(3) }),
+    starting: placeOf({ state: 'stale', since: null }, Date.now()),
+  };
+  check('at work: Working, with the plan its session drives', places.working === 'work,work', places.working);
+  check('at rest: Idle, idle for days past the hand-back hours', places.idle === 'idle,idle' && places.stale === 'stale,stale', JSON.stringify(places));
+  check('its session back to the person: in Your calls, never under Idle too', places.back === 'you,you', places.back);
+  check('a plan just made, its session starting: Working', places.starting === 'work,work', places.starting);
   // No live session in the project: its own row, as before.
   l3 = works.finish(works.build([proj3([{ ...D, live: false, state: 'none', working: false }])]), []);
   const pu3 = l3.find((w) => w.title === 'Power-ups');

@@ -21,11 +21,11 @@ extension SelfTestBoard {
         }
         let got = DeskView.workingOrder([w("a", false, "2026-12-25T14:00:00Z", "2026-12-25T14:32:00Z"), w("b", false, nil, "2026-12-25T20:13:00Z"),
                                          w("c", true, nil, "2026-12-28T15:21:00Z")],
-                                        [HubDeskSession(["key": "t/1", "since": "2026-12-28T15:25:00Z"])])
+                                        [HubDeskSession(["key": "t/1", "group": "moving", "since": "2026-12-28T15:25:00Z"])])
         check("desk_working_order", got == ["session:t/1", "work:c", "work:b", "work:a"], got.joined(separator: " "))
         guard let st = hub.state else { check("desk_working_order_on_screen", false, "no state"); return }
         let busy = st.deskSessions.filter { $0.group == "moving" && !$0.inWork }
-        let rows = DeskView.mergeDriven(st.works.filter { $0.state == "moving" || ($0.state == "you" && $0.callCount == 0) }, busy).rows
+        let rows = DeskView.mergeDriven(DeskView.plans(st, st.works), busy).rows
         let want = DeskView.workingOrder(rows, busy)
         let tops = want.compactMap { k in d.rows[k].map { $0.convert($0.bounds, to: nil).maxY } }
         check("desk_working_order_on_screen", tops.count == want.count && tops.count > 1 && tops == tops.sorted(by: >), "\(want) \(tops)")
@@ -58,6 +58,47 @@ extension SelfTestBoard {
         check("desk_driven_line_opens_its_plan", wait(3) { d.selected == scr.id && d.buttons["detailClose"] != nil } && d.log.contains("also \(scr.id)"), d.log.suffix(2).joined(separator: " | "))
         d.select(work: nil)
         settle(0.3)
+    }
+
+    /// Working holds only what works (2026-12-28): notes-app's plan at rest is under Idle with the plan its session
+    /// drives, paper-boat's idle for days in the fold; one back to the person is in neither.
+    func deskPlansAtRest(_ d: DeskView, _ hub: HubClient, syncing: HubWork?) {
+        guard let st = hub.state, let sync = syncing, let boat = st.works.first(where: { $0.project == "paper-boat" && $0.state == "moving" }) else { check("desk_rest_fixture", false, "no works"); return }
+        func pin(_ a: String, _ b: String) {
+            var raw = st.raw
+            var works = raw["works"] as? [[String: Any]] ?? [], desk = raw["desk"] as? [String: Any] ?? [:], plans = desk["plans"] as? [String: String] ?? [:]
+            for i in works.indices {
+                let id = works[i]["id"] as? String, driven = ((works[i]["drivenBy"] as? [String: Any])?["work"] as? String) == sync.id
+                guard id == sync.id || id == boat.id || driven else { continue }
+                works[i]["working"] = false
+                works[i]["activeAt"] = ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: id == boat.id ? -72 * 3600 : -3 * 3600))
+                plans[id ?? ""] = id == boat.id ? b : a
+            }
+            desk["plans"] = plans
+            raw["works"] = works
+            raw["desk"] = desk
+            d.pinned = HubState(raw)
+            settle(0.5)
+        }
+        func y(_ k: String) -> CGFloat? { d.rows[k].flatMap { $0.window == nil ? nil : $0.convert($0.bounds, to: nil).maxY } }
+        let a = "work:\(sync.id)", b = "work:\(boat.id)", chord = d.rows.keys.first { $0.hasPrefix("session:chord-lab") } ?? ""
+        check("desk_rest_hub_says_working", st.deskPlans[sync.id] == "work" && st.deskPlans[boat.id] == "work", "\(st.deskPlans)")
+        pin("idle", "stale")
+        check("desk_rest_under_idle", findA11y(d.main) { $0 == "\(t("desk.moving")), 1" } && findA11y(d.main) { $0 == "\(t("desk.idle")), 1" } && (y(a) ?? 0) < (y(chord) ?? -.infinity) && y(b) == nil,
+              "idle \(String(describing: y(a))) working \(String(describing: y(chord))) stale \(String(describing: y(b)))")
+        check("desk_rest_in_the_fold", findLabel(d.main) { $0.hasPrefix("4 sessions idle for days: ") && $0.contains("paper-boat") }, "")
+        if let h = d.rows[a] { h.scrollToVisible(h.bounds); settle(0.3) }
+        deskShot("desk-plans-at-rest.png")
+        if let s = d.buttons["staleToggle"] { click(s) }
+        check("desk_rest_fold_shows_it", wait(3) { y(b) != nil }, "")
+        if let h = d.rows[b] { h.scrollToVisible(h.bounds); settle(0.3) }
+        deskShot("desk-plans-at-rest-days.png")
+        if let s = d.buttons["staleToggle"] { click(s) }
+        pin("you", "you")
+        check("desk_rest_back_to_you_in_neither", y(a) == nil && y(b) == nil, "")
+        d.pinned = nil
+        settle(0.5)
+        check("desk_rest_working_again", y(a) != nil && y(b) != nil, "")
     }
 
     func deskTabMemory(_ d: DeskView, _ hub: HubClient, syncing: HubWork?, chord: String) {

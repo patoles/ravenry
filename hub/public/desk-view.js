@@ -151,9 +151,14 @@ export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(),
   if (rs && rs.call) { live.unshift(rs.call); fresh.unshift(rs.call); }
   const ready = works.filter((w) => w.state === 'ready');
   const accepted = works.filter((w) => w.state === 'accepted' && w.accepted && sameDay(w.accepted.at, now)).sort((a, b) => (ms(b.accepted.at) || 0) - (ms(a.accepted.at) || 0));
+  // Where the hub puts each unfinished plan (server/works.mjs deskView `plans`): at work in Working, at rest under
+  // Idle, on the Desk already with its session (a call, back to the person) in neither. An older hub: Working.
+  const place = (w) => (desk.plans || {})[w.id] || 'work';
+  const unfinished = works.filter((w) => w.state === 'moving' || (w.state === 'you' && !w.gate && !(w.calls || []).length));
+  const resting = mergeDriven(unfinished.filter((w) => ['idle', 'stale'].includes(place(w))).map((w) => ({ type: 'work', key: `w:${w.id}`, work: w, rest: true }))).sort(byActive);
   const moving = mergeDriven([
     // A piece of work that needs the person only for a check by hand (the checker on: its asks, in Your calls) still works, as on the Mac.
-    ...works.filter((w) => w.state === 'moving' || (w.state === 'you' && !w.gate && !(w.calls || []).length)).map((w) => ({ type: 'work', key: `w:${w.id}`, work: w })),
+    ...unfinished.filter((w) => place(w) === 'work').map((w) => ({ type: 'work', key: `w:${w.id}`, work: w })),
     // A worker on cards at work (`inWork`) is drawn as its piece of work, never as a session of its own.
     ...rows.filter((r) => r.group === 'moving' && !r.inWork).map((r) => ({ type: 'session', key: `s:${r.key}`, row: r })),
   ]).sort(byActive);
@@ -164,7 +169,7 @@ export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(),
   const checker = st.checker && (st.checker.on || checking.length) ? st.checker : null;
   // Sent back (docs/CHECKER.md step 5): a failed check back with its worker, one line each.
   const back = works.filter((w) => w.state === 'back');
-  return { calls: live, fresh, later, sent: done, restart: rs && rs.line, ready, accepted, moving, waits, checking, checker, back, counts: { calls: live.length, accept: ready.length, moving: moving.length, working: moving.filter((x) => !(x.row && x.row.away)).length, waits: waits.length, checking: checking.length, back: back.length } };
+  return { calls: live, fresh, later, sent: done, restart: rs && rs.line, ready, accepted, moving, resting, waits, checking, checker, back, counts: { calls: live.length, accept: ready.length, moving: moving.length, working: moving.filter((x) => !(x.row && x.row.away)).length, waits: waits.length, checking: checking.length, back: back.length } };
 }
 
 /**
@@ -492,6 +497,12 @@ export function deskHtml(m, o) {
   }
   if (m.waits.length) {
     right.push(sec([pin('waits', `<h3 class="dk-sub" id="dk-waits">${esc(t('desk.waitingOnOthers'))}<span>· ${c.waits}</span></h3>`, ' sub'), `<div class="dk-list">${m.waits.map((w) => waitLine(w, o)).join('')}</div>`]));
+  }
+  // Idle: the unfinished plans whose sessions rest, folded to its head as Done today is (o.restOpen, never kept).
+  if ((m.resting || []).length) {
+    const open = !!o.restOpen;
+    right.push(sec([pin('idle', `<h2 class="dk-h" id="dk-idle"><button class="dk-fold" data-dk="idle-fold" aria-expanded="${open}">${esc(t('desk.idle'))}<span class="n">· ${m.resting.length}</span>${open ? FOLD.open : FOLD.shut}</button></h2>`),
+      ...(open ? [`<div class="dk-list dk-rest">${m.resting.map((x) => movingLine(x, { ...o, checkerOn: !!(m.checker && m.checker.on) })).join('')}</div>`] : [])]));
   }
   // Done today, after Working (2026-12-15: "Done today appears before Working, which is more important... it should be
   // collapsed, it's secondary info"): folded to its head, its count and a chevron, as the iPad sidebar's Idle (FOLD),
@@ -1222,7 +1233,7 @@ export function movingLine(x, o) {
   const { t } = o;
   if (x.type === 'work') {
     const w = x.work;
-    const right = [w.startedAt ? span(w.startedAt, o.now) : null, w.model && w.model.short].filter(Boolean).join(' · ');
+    const right = [x.rest ? ago(w.activeAt, t, o.now) : w.startedAt ? span(w.startedAt, o.now) : null, w.model && w.model.short].filter(Boolean).join(' · ');
     const n = w.total ? countOf(w, t) : null;
     const pr = n ? `<span class="pr${n.all ? ' ok' : ''}">${esc(n.words)}</span>` : '';
     const now = w.waitsOn ? `<span class="wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</span>` : `<span class="now">${esc(w.line || '')}</span>`;

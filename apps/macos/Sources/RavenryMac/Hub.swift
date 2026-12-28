@@ -261,6 +261,7 @@ final class HubState {
         for x in dk?["projects"] as? [[String: Any]] ?? [] { if let id = x["id"] as? String { st[id] = x } }
         deskStatus = st
         deskWaits = dk?["waits"] as? [[String: Any]] ?? []
+        deskPlans = dk?["plans"] as? [String: String] ?? [:]
         deskCounts = (dk?["counts"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.intValue }
     }
     func work(_ id: String?) -> HubWork? { id.flatMap { i in works.first { $0.id == i } } }
@@ -280,6 +281,9 @@ final class HubState {
     let deskWaits: [[String: Any]]
     /// The sidebar's counts (you, work, wait, idle): the Desk says the same numbers as the board.
     let deskCounts: [String: Int]
+    /// Where the Desk shows each unfinished plan, by its id (hub/server/works.mjs deskView): work, idle, stale; you or
+    /// wait: on the Desk already with its session. Empty from an older hub.
+    let deskPlans: [String: String]
     /// A project's rows in one of the sidebar's sections (nil: all projects).
     func deskCount(_ group: String, _ pid: String?) -> Int {
         guard let pid else { return deskCounts[group] ?? 0 }

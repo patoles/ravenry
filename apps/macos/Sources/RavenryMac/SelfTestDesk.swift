@@ -63,6 +63,7 @@ extension SelfTestBoard {
         check("desk_waits_chip_shown", findLabel(d) { $0.hasPrefix("waits on Sync settings") })
         // One session, one row: notes-app's second plan inside its session's row (SelfTestDeskDriven.swift).
         deskDriven(d, hub, syncing: syncing, waiting: waiting)
+        deskPlansAtRest(d, hub, syncing: syncing)
         // Idle opened (it folds as the board's sidebar does, SelfTestIdleFold.swift deskIdleFold): every project listed.
         d.host?.setIdleOpen(true)
         _ = wait(3) { d.rows["project:map-sketch"] != nil }

@@ -24,7 +24,7 @@ extension SelfTestBoard {
         settle(0.4)
         guard let st = hub.state else { return }
         // Working, as the Desk draws it: the moving pieces of work and the sessions at work, never this one.
-        let moving = st.works.filter { $0.state == "moving" || ($0.state == "you" && $0.callCount == 0) }
+        let moving = DeskView.plans(st, st.works)
         let busy = st.deskSessions.filter { $0.group == "moving" && !$0.inWork }
         let n = moving.count + busy.count
         let head = "\(t("desk.moving")), \(n)"

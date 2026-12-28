@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Working shows only what works. A plan with steps left whose session rests
+  is under Idle, with its step and since when; the phone's Desk has Idle too,
+  folded. When its session waits on you, it is in Your calls and not in Idle.
 - Working lists the sessions at work now first, then the last active. It
   went by when a plan was started, and a plan with no start date sank below
   ones idle for days.
