@@ -32,6 +32,17 @@ extension DeskView {
         return (rows, also)
     }
 
+    /// Working's order, plans and sessions together (2026-12-28: "Oldest sessions appear first"): at work now first,
+    /// then the last to move. As the phone's desk-view.js byActive.
+    static func workingOrder(_ rows: [HubWork], _ busy: [HubDeskSession]) -> [String] {
+        let all = rows.map { (key: "work:\($0.id)", now: $0.working, at: When.date($0.activeAt) ?? .distantPast) }
+            + busy.map { (key: "session:\($0.key)", now: true, at: When.date($0.since) ?? .distantPast) }
+        return all.enumerated().sorted { a, b in
+            if a.element.now != b.element.now { return a.element.now }
+            return a.element.at != b.element.at ? a.element.at > b.element.at : a.offset < b.offset
+        }.map(\.element.key)
+    }
+
     /// The plans a row carries besides its own, one line each under its title (nil with none).
     func alsoLines(_ ws: [HubWork]?, inset: CGFloat) -> NSView? {
         guard let ws, !ws.isEmpty else { return nil }

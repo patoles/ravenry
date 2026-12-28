@@ -547,6 +547,10 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
     // own, its step said as a step at work, never "Idle at" (its session works on it, or rests between its plans).
     const drv = state === 'moving' && !live.length && !rec.worktree && !unstarted ? driverOf(x, pass) : null;
     const drivenBy = drv ? { ...drv, line: cur && d.state !== 'stopped' && d.state !== 'paused' ? `Step ${cur.n} of ${d.total}: ${cur.text}` : line } : null;
+    // When it last moved, which orders Working (2026-12-28: "Oldest sessions appear first"): its live session's last
+    // turn, else its plan's last tick, else its start. A plan with no Started line sank below ones idle for days.
+    const lately = rec.sessions.map(findS).filter((s) => s && !s.handed && s.live !== false && Date.parse(s.since)).map((s) => s.since).sort((a, b) => Date.parse(b) - Date.parse(a));
+    const activeAt = lately[0] || d.lastAt || d.startedAt || rec.createdAt || null;
     const w = waitsOnOf(o);
     // Ready to accept, or done by itself today: what it came to, step by step (plansteps.mjs, the accept-what picture
     // A), so its card says what the person accepts, or what was done. Only then: the Desk sends every work to every
@@ -556,7 +560,7 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
     out.push({
       id: rec.id, project: p.id, projectName: p.name, title: o.title, outcome: o.goal || null,
       started: o.started || null, startedAt: d.startedAt || null, how: rec.how, createdAt: rec.createdAt, fromTalk: fromTalk(o),
-      state, line, working,
+      state, line, working, activeAt,
       plan: { title: o.title, state: d.state, current: d.current, total: d.total, lastAt: d.lastAt },
       readyAt,
       // Done by itself (work done in place, docs/CHECKER.md section 7): under Done today with its result card and Reopen.
@@ -594,7 +598,7 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
       drivenBy,
     });
   }
-  // Needs you, ready, moving, then accepted, each newest first.
+  // Needs you, ready, moving, then accepted, each newest first (Working's rows: by activeAt, on the clients).
   const rank = { you: 0, ready: 1, checking: 2, back: 3, moving: 4, unstarted: 5, accepted: 6 };
   out.sort((a, b) => (rank[a.state] - rank[b.state]) || String(b.accepted?.at || b.startedAt || '').localeCompare(String(a.accepted?.at || a.startedAt || '')));
   return out;

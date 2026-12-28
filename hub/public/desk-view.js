@@ -156,7 +156,7 @@ export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(),
     ...works.filter((w) => w.state === 'moving' || (w.state === 'you' && !w.gate && !(w.calls || []).length)).map((w) => ({ type: 'work', key: `w:${w.id}`, work: w })),
     // A worker on cards at work (`inWork`) is drawn as its piece of work, never as a session of its own.
     ...rows.filter((r) => r.group === 'moving' && !r.inWork).map((r) => ({ type: 'session', key: `s:${r.key}`, row: r })),
-  ]);
+  ]).sort(byActive);
   const waits = Array.isArray(desk.waits) ? desk.waits : [];
   // Being checked (docs/CHECKER.md step 3): its checker runs or waits; the chip and the section only while the
   // checker is on or a run is left, so with it off the Desk is as it was.
@@ -165,6 +165,16 @@ export function deskModel(snap, { sent = {}, now = Date.now(), held = new Set(),
   // Sent back (docs/CHECKER.md step 5): a failed check back with its worker, one line each.
   const back = works.filter((w) => w.state === 'back');
   return { calls: live, fresh, later, sent: done, restart: rs && rs.line, ready, accepted, moving, waits, checking, checker, back, counts: { calls: live.length, accept: ready.length, moving: moving.length, working: moving.filter((x) => !(x.row && x.row.away)).length, waits: waits.length, checking: checking.length, back: back.length } };
+}
+
+/**
+ * Working's order, plans and sessions together (2026-12-28: "Oldest sessions appear first"): at work now first, then
+ * the last to move. As the Mac's DeskDriven.swift workingOrder.
+ */
+function byActive(a, b) {
+  const now = (x) => (x.type === 'session' || x.work.working ? 1 : 0);
+  const at = (x) => ms(x.type === 'session' ? x.row.since : x.work.activeAt) || 0;
+  return now(b) - now(a) || at(b) - at(a);
 }
 
 /**

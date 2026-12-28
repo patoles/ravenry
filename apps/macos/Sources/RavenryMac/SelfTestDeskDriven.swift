@@ -13,7 +13,26 @@
 import AppKit
 
 extension SelfTestBoard {
+    /// Working's rows (2026-12-28: "Oldest sessions appear first"): at work now first, then the last to move, whatever
+    /// the plan's start; the rows on screen in that order from the top.
+    private func deskWorkingOrder(_ d: DeskView, _ hub: HubClient) {
+        func w(_ id: String, _ now: Bool, _ start: String?, _ at: String) -> HubWork {
+            HubWork(["id": id, "working": now, "startedAt": start ?? NSNull(), "activeAt": at] as [String: Any])
+        }
+        let got = DeskView.workingOrder([w("a", false, "2026-12-25T14:00:00Z", "2026-12-25T14:32:00Z"), w("b", false, nil, "2026-12-25T20:13:00Z"),
+                                         w("c", true, nil, "2026-12-28T15:21:00Z")],
+                                        [HubDeskSession(["key": "t/1", "since": "2026-12-28T15:25:00Z"])])
+        check("desk_working_order", got == ["session:t/1", "work:c", "work:b", "work:a"], got.joined(separator: " "))
+        guard let st = hub.state else { check("desk_working_order_on_screen", false, "no state"); return }
+        let busy = st.deskSessions.filter { $0.group == "moving" && !$0.inWork }
+        let rows = DeskView.mergeDriven(st.works.filter { $0.state == "moving" || ($0.state == "you" && $0.callCount == 0) }, busy).rows
+        let want = DeskView.workingOrder(rows, busy)
+        let tops = want.compactMap { k in d.rows[k].map { $0.convert($0.bounds, to: nil).maxY } }
+        check("desk_working_order_on_screen", tops.count == want.count && tops.count > 1 && tops == tops.sorted(by: >), "\(want) \(tops)")
+    }
+
     func deskDriven(_ d: DeskView, _ hub: HubClient, syncing: HubWork?, waiting: HubWork?) {
+        deskWorkingOrder(d, hub)
         guard let sync = syncing, let scr = waiting else { check("desk_driven_fixture", false, "no notes-app works"); return }
         check("desk_driven_by_its_projects_session", scr.drivenBy?.work == sync.id && scr.drivenBy?.key.hasPrefix("notes-app/") == true && sync.drivenBy == nil,
               "\(scr.raw["drivenBy"] ?? "none")")

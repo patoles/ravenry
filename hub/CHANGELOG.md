@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Working lists the sessions at work now first, then the last active. It
+  went by when a plan was started, and a plan with no start date sank below
+  ones idle for days.
 - A project is never Idle while a plan of it waits on you. A plan made in a
   talk and run without Start it kept its "not started yet" line, so its gate
   showed on the Desk's work and nowhere else. A ticked step or an open gate

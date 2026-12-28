@@ -343,6 +343,8 @@ struct HubWork {
     var line: String { s("line") ?? "" }
     var working: Bool { raw["working"] as? Bool ?? false }
     var startedAt: String? { s("startedAt") }
+    /// When it last moved (hub/server/works.mjs): what orders Working.
+    var activeAt: String? { s("activeAt") }
     var how: String { s("how") ?? "start" }
     var checks: [[String: Any]] { raw["checks"] as? [[String: Any]] ?? [] }
     var proven: Int { (raw["proven"] as? NSNumber)?.intValue ?? 0 }

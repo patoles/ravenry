@@ -500,6 +500,10 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   check('two plans, one session: the first takes the session, the second none', first && pu && first.sessions.length === 1 && pu.sessions.length === 0 && pu.state === 'moving', JSON.stringify(pu && pu.sessions));
   check('the second is driven by that session, inside its piece of work', pu.drivenBy && pu.drivenBy.key === 'side/ravenry:pd' && pu.drivenBy.work === first.id && first.drivenBy === null, JSON.stringify(pu.drivenBy));
   check('its step said as a step, never "Idle at"', pu.drivenBy.line === 'Step 1 of 3: Item boxes in the sim' && pu.line.startsWith('Idle at step 1 of 3'), `${pu.drivenBy.line} | ${pu.line}`);
+  // When it last moved orders Working (2026-12-28): its live session's last turn, not its Started line.
+  const turned = '2026-11-27T08:00:00Z';
+  const lt = works.finish(works.build([proj3([{ ...D, since: turned }])]), []).find((w) => w.id === first.id);
+  check('activeAt is its live session\'s last turn', lt.activeAt === turned, String(lt.activeAt));
   // No live session in the project: its own row, as before.
   l3 = works.finish(works.build([proj3([{ ...D, live: false, state: 'none', working: false }])]), []);
   const pu3 = l3.find((w) => w.title === 'Power-ups');

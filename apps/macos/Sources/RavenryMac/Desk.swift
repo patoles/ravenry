@@ -2591,7 +2591,7 @@ final class DeskView: Box {
             out.append(head("desk.sentBack", "you", back.count))
             out.append(part("sentBack", DeskView.sigOf(back.map(\.raw)) + partCtx(back.map(\.id))) { vstack(back.map { sentBackLine($0) }, spacing: 8) })
         }
-        // Moving: the pieces of work, then the sessions at work with no done-when, the newest first.
+        // Moving: the pieces of work and the sessions at work with no done-when, in workingOrder (DeskDriven.swift).
         let moving = ws.filter { $0.state == "moving" || ($0.state == "you" && $0.callCount == 0) }
         // A worker on cards at work is drawn as its piece of work, never as a session line of its own.
         let busyS = ds.filter { $0.group == "moving" && !$0.inWork }
@@ -2606,8 +2606,10 @@ final class DeskView: Box {
             // from the Desk's list lit the kept row, not the one built again).
             let chats = merged.rows.map { workChatKey(st, $0) }
             out.append(part("moving", DeskView.sigOf([moving.map(\.raw), busyS.map(\.raw), chats.map { $0 ?? "" }]) + partCtx(ids, sel: false)) {
-                DK.card(zip(merged.rows, chats).map { movingLine($0, chat: $1.flatMap { anySession(st, $0) }, also: merged.also["work:\($0.id)"]) }
-                        + busyS.map { sessionLine($0, also: merged.also["session:\($0.key)"]) }, spacing: 8, radius: 14, pad: 12)
+                var lines: [String: NSView] = [:]
+                for (w, c) in zip(merged.rows, chats) { lines["work:\(w.id)"] = movingLine(w, chat: c.flatMap { anySession(st, $0) }, also: merged.also["work:\(w.id)"]) }
+                for s in busyS { lines["session:\(s.key)"] = sessionLine(s, also: merged.also["session:\(s.key)"]) }
+                return DK.card(DeskView.workingOrder(merged.rows, busyS).compactMap { lines[$0] }, spacing: 8, radius: 14, pad: 12)
             })
         }
         // Waiting on others: the board's section, each with what it waits on.
