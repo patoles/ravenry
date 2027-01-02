@@ -56,14 +56,15 @@ export function seatbelt({ projects = [], home = os.homedir() } = {}) {
   ].filter(Boolean);
 }
 
-/** Codex's own sandbox with the same places closed: `writable` and the temp folders the only writes, the network on. */
-export function codexArgs({ writable = [], projects = [], home = os.homedir() } = {}) {
-  const fsys = { ':root': 'read', ':tmpdir': 'write', ':slash_tmp': 'write' };
+/** Codex's own sandbox with the same places closed: `writable` and the temp folders the only writes, the network on.
+ * `reads`: a conversation that only reads (docs/TALKS.md): nothing writable, the network off. */
+export function codexArgs({ writable = [], projects = [], home = os.homedir(), reads = false } = {}) {
+  const fsys = reads ? { ':root': 'read' } : { ':root': 'read', ':tmpdir': 'write', ':slash_tmp': 'write' };
   for (const d of writable) fsys[d] = 'write';
   for (const d of places(home)) fsys[d] = 'deny';
   // Patterns, never a walk of the folders (measured: 90,000 folders in the home change nothing in its start).
   for (const top of [real(home), '/Volumes']) for (const x of PACKAGES) { fsys[`${top}/**/*.${x}`] = 'deny'; fsys[`${top}/**/*.${x}/**`] = 'deny'; }
   for (const [p] of within(projects, home)) if (!(p in fsys)) fsys[p] = 'read';
   const table = Object.entries(fsys).map(([k, v]) => `${JSON.stringify(k)}=${JSON.stringify(v)}`).join(',');
-  return ['-c', 'default_permissions="ravenry"', '-c', `permissions.ravenry={filesystem={${table}},network={enabled=true}}`];
+  return ['-c', 'default_permissions="ravenry"', '-c', `permissions.ravenry={filesystem={${table}},network={enabled=${!reads}}}`];
 }

@@ -206,8 +206,11 @@ export async function ask(rec, q, timeoutMs = 5000) {
  * A new worker: { work, project (its id), title, cwd, prompt, bin (the
  * person's claude), env (the pane's PATH) }. Opens its pane; returns the
  * record ({ id, pane, surfaceId, session, ... }) or { ok: false, error }.
+ * From a conversation (server/talks.mjs): `resume` its session's id, so the
+ * work goes on in it; `carry` the conversation in words, which go first when
+ * that session does not open again (or none is given); `model` its model.
  */
-export async function start({ work, project, projectName = null, title, cwd, prompt, bin, env = null, replaces = null, assistant = 'claude' }) {
+export async function start({ work, project, projectName = null, title, cwd, prompt, bin, env = null, replaces = null, assistant = 'claude', model = null, resume = null, carry = null, rules = null }) {
   if (!NAMES[assistant]) return { ok: false, status: 400, error: `${assistant} does not run on cards.` };
   if (!bin) return { ok: false, status: 409, error: `${NAMES[assistant]} is not installed on this Mac, so it has nothing to run.` };
   // One worker per piece of work: one that runs, or has just started and has not written its status yet. A
@@ -221,16 +224,17 @@ export async function start({ work, project, projectName = null, title, cwd, pro
   const id = 'w' + crypto.randomBytes(5).toString('hex');
   // Claude Code's session id is the hub's to choose; a Codex thread's, an OpenCode session's and an ACP
   // conversation's are the assistant's (its runner writes it once started).
-  const session = assistant === 'claude' ? crypto.randomUUID() : null;
-  const rec = { id, work, project, projectName, title: String(title || '').slice(0, 200), cwd, session, assistant, bin, path: (env && env.PATH) || null, startedAt: new Date().toISOString(), pane: null, surfaceId: null, endedAt: null };
+  const session = resume || (assistant === 'claude' ? crypto.randomUUID() : null);
+  const rec = { ...(model ? { model } : {}), ...(rules && assistant === 'claude' ? { rules } : {}), id, work, project, projectName, title: String(title || '').slice(0, 200), cwd, session, assistant, bin, path: (env && env.PATH) || null, startedAt: new Date().toISOString(), pane: null, surfaceId: null, endedAt: null };
   const dir = dirOf(rec);
   const promptFile = path.join(dir, 'prompt.txt');
   try {
     assertDataWrite(dir);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(promptFile, String(prompt || ''), { mode: 0o600 });
+    if (carry) fs.writeFileSync(path.join(dir, 'carry.txt'), String(carry), { mode: 0o600 });
   } catch (e) { return { ok: false, status: 500, error: `Its folder could not be written: ${e.message}` }; }
-  const command = [process.execPath, RUNNER, '--dir', dir, ...(session ? ['--session', session] : []), ...assistantArgs(rec), '--prompt', promptFile, '--', bin];
+  const command = [process.execPath, RUNNER, '--dir', dir, ...(session ? ['--session', session] : []), ...(resume ? ['--resume', '--opened'] : []), ...(carry ? ['--carry', path.join(dir, 'carry.txt')] : []), ...assistantArgs(rec), '--prompt', promptFile, '--', bin];
   const made = await deps.openPane({ cwd, label: String(title || 'Worker').slice(0, 60), labels: labelsOf(rec), env: withKnobs(env), command });
   if (!made || !made.ok) return { ok: false, status: 502, error: `Its pane did not open: ${(made && (made.err || made.error)) || 'no daemon'}` };
   rec.surfaceId = made.surfaceId;
@@ -246,11 +250,14 @@ export async function start({ work, project, projectName = null, title, cwd, pro
 
 // The runner's words for its assistant: Codex's name, and its models (the configured one known refused, the fallback).
 function assistantArgs(rec) {
-  if (!rec.assistant || rec.assistant === 'claude') return [];
-  const out = ['--assistant', rec.assistant];
+  // The model the person chose for its conversation, kept for each time it starts again.
+  const own = rec.model ? ['--model', rec.model] : [];
+  // What the person's Start allows (server/startedrules.mjs): the same each time it starts again.
+  if (!rec.assistant || rec.assistant === 'claude') return rec.rules ? [...own, '--rules', JSON.stringify(rec.rules)] : own;
+  const out = ['--assistant', rec.assistant, ...own];
   if (rec.assistant === 'codex') {
     const m = deps.codexModels() || {};
-    if (m.model) out.push('--model', m.model);
+    if (m.model && !rec.model) out.push('--model', m.model);
     if (m.fallback) out.push('--fallback', m.fallback);
   }
   return out;
@@ -631,6 +638,36 @@ export function callsOf(rec, { limit = 300 } = {}) {
   // This turn: the calls since its last words that were not steered (the trace picture A, "this turn · 6 calls").
   const turn = calls.slice(turnAt);
   return { calls: calls.slice(-Math.max(1, Math.min(2000, Number(limit) || 300))), first, reply, more: calls.length > limit, turn: turn.slice(-200), turnCalls: turn.filter((c) => c.kind !== 'steer' && c.kind !== 'asked').length, log: log.slice(-300) };
+}
+
+/**
+ * What a worker's trace says since `pos` (a byte in its trace.jsonl): { entries, pos }. Its file is renamed once it is
+ * large (workerrun.mjs journal): what was left of the one before is read first.
+ */
+export function traceSince(rec, pos = 0) {
+  const f = path.join(dirOf(rec), 'trace.jsonl');
+  const read = (file, from) => {
+    let fd;
+    try { fd = fs.openSync(file, 'r'); } catch { return { text: '', size: 0 }; }
+    try {
+      const size = fs.fstatSync(fd).size;
+      const b = Buffer.alloc(Math.max(0, size - from));
+      if (b.length) fs.readSync(fd, b, 0, b.length, from);
+      return { text: b.toString('utf8'), size };
+    } finally { fs.closeSync(fd); }
+  };
+  let size = 0;
+  try { size = fs.statSync(f).size; } catch { return { entries: [], pos }; }
+  if (size === pos) return { entries: [], pos };
+  let text = '';
+  if (size < pos) { text = read(f.replace(/\.jsonl$/, '.1.jsonl'), pos).text; pos = 0; }
+  const now = read(f, pos);
+  // A line half written is read whole next time.
+  const end = now.text.lastIndexOf('\n') + 1;
+  text += now.text.slice(0, end);
+  const entries = [];
+  for (const l of text.split('\n')) if (l) { try { entries.push(JSON.parse(l)); } catch { /* not a line */ } }
+  return { entries, pos: pos + Buffer.byteLength(now.text.slice(0, end)) };
 }
 
 // ------------------------------------------------------------ its cards

@@ -77,7 +77,7 @@ const { app: APP, exe: EXE } = testApp(process.env.SIDETEST_APP || path.join(MAC
 const argv = process.argv.slice(2);
 const sAt = argv.indexOf('--screen');
 const SCREEN = sAt >= 0 ? argv.splice(sAt, 2)[1] : null;
-const tmp = fs.mkdtempSync(path.join(REPO, '.tmp', 'macos-sidetest.'));
+const tmp = fs.mkdtempSync(path.join(REPO, '.tmp', 'sidetest.'));
 const OUT = path.resolve(argv[0] || tmp);
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -87,6 +87,10 @@ fs.writeFileSync(path.join(user, '.zshrc'), "PROMPT='~ > '\n");
 fs.writeFileSync(path.join(user, '.zshenv'), 'skip_global_compinit=1\n');
 // Every Desk card full, as these screens were written: Seen, still waiting has its own check (seencheck.mjs).
 const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: run, RAVENRY_STATE_DIR: state, RAVENRY_DESKTOP_DATA: path.join(tmp, 'desktop'), RAVENRY_MAC_SEEN_OFF: '1' };
+// Every screen written before the new Desk runs on the Desk it checks; --screen newdesk on the new one (SelfTestNewDesk.swift).
+if (SCREEN !== 'newdesk' || process.env.SIDETEST_DESK_OLD) env.RAVENRY_MAC_OLD_DESK = '1';
+// The Desk drawn from a state kept in a file, to look at (ndCopy): SIDETEST_DESK_COPY, and SIDETEST_DESK_OLD=1 for the Desk before.
+if (process.env.SIDETEST_DESK_COPY) env.RAVENRY_MAC_DESK_COPY = process.env.SIDETEST_DESK_COPY;
 // SIDETEST_DESK_ONLY=boxes: --screen desk runs only its cards' boxes taking their clicks (SelfTestDeskBoxClick.swift).
 if (process.env.SIDETEST_DESK_ONLY) env.SIDETEST_DESK_ONLY = process.env.SIDETEST_DESK_ONLY;
 
@@ -1206,7 +1210,7 @@ let n = 1;
 let perfAt = 0, perfN = 0;
 // --screen settings turns each of its switches by a click and by Space (SelfTestSwitches.swift): 420 s too. --screen
 // desk ran to 380 s before its cards' boxes were each clicked, typed in and sent (SelfTestDeskBoxClick.swift): 540 s.
-while (!exited && Date.now() - t0 < (SCREEN === 'controls' ? 1200000 : SCREEN === 'desk' ? 540000 : PAGES || WRITE || SESSB || AWAY || DESK || SCREEN === 'settings' ? 420000 : 240000)) {
+while (!exited && Date.now() - t0 < (SCREEN === 'controls' ? 1200000 : SCREEN === 'desk' || SCREEN === 'newdesk' ? 540000 : PAGES || WRITE || SESSB || AWAY || DESK || SCREEN === 'settings' ? 420000 : 240000)) {
   if (n <= 2 && fs.existsSync(`${result}.arrive-${n}`)) {
     // Decisions: an agent saves one now (inside its undo minute). --screen panel: the board goes down.
     if (PAGES) await writeFixtures(); else if (ANSWERS) await answersArrive(n); else if (WRITE) writeArrive(hub, n); else if (SCREEN === 'decisions' || SCREEN === 'notices') await recordLive(hub.url, n); else if (DAEMONS) shells(await serve(NEW, 'daemon-new.log'), 'new'); else if (GONE) daemon.kill('SIGKILL'); else if (SCREEN === 'reply') { const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); f.prompts['sf-3'].typed = ''; fs.writeFileSync(hub.fake, JSON.stringify(f)); } else if (SCREEN === 'panel') hub.stop(); else if (SCREEN === 'deskaccept') await hub.work(ACCEPT_PROJECT, 'Some lessons still read stiff, smooth the wording', 'Smoothing the lesson wording.'); else await hub.arrive(...arrivals[n - 1]);

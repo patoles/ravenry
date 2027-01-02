@@ -563,7 +563,10 @@ add that folder, and a daemon started by the app has the Finder's short
 checkpoints (and the last 100 closed in checkpoints.json), in the state as
 `checkpoints` and at `GET /api/checkpoints` (`?all` with the closed ones).
 One that opens alerts the phone and the Mac once (server/alerts.mjs
-checkpointAlert: who and what kind, never the agent's text). `POST
+checkpointAlert: who and what kind, never the agent's text). An ask's choices
+carry what each one means when the agent said it (`ravenry ask --option X
+--about A="One short line"`, or the descriptions of Claude Code's own
+questions): `about`, one line a choice, empty for none. `POST
 /api/checkpoints/answer` `{ id, choice | text | approve | secret | decline }`
 answers it through the daemon that holds it. A secret goes only there: it
 is never stored, put in the state, echoed in an error or logged.

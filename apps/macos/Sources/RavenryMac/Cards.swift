@@ -427,7 +427,11 @@ final class CheckpointCard: Box {
 
     var kind: String { w["kind"] as? String ?? "other" }
 
-    init(_ cp: [String: Any], ui: CardUI, ctx: CardCtx, key: String) {
+    /// Inside the new Desk's card, which has its heading, its question and its time already: only what answers it.
+    private let bare: Bool
+
+    init(_ cp: [String: Any], ui: CardUI, ctx: CardCtx, key: String, bare: Bool = false) {
+        self.bare = bare
         self.cp = cp
         self.id = cp["id"] as? String ?? ""
         self.w = cp["words"] as? [String: Any] ?? [:]
@@ -437,12 +441,12 @@ final class CheckpointCard: Box {
         super.init(fill: "card", ring: "you", radius: 10)
         translatesAutoresizingMaskIntoConstraints = false
         let open = (cp["state"] as? String) == "open"
-        let rows: [NSView?] = open ? openRows() : afterRows()
+        let rows: [NSView?] = open ? Array(openRows().dropFirst(bare ? (["drive", "pick"].contains(kind) ? 1 : 2) : 0)) : afterRows()
         let st = vstack(rows, spacing: 10)
         st.translatesAutoresizingMaskIntoConstraints = false
         addSubview(st)
-        NSLayoutConstraint.activate([st.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14), st.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-                                     st.topAnchor.constraint(equalTo: topAnchor, constant: 12), st.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12)])
+        NSLayoutConstraint.activate([st.leadingAnchor.constraint(equalTo: leadingAnchor, constant: bare ? 0 : 14), st.trailingAnchor.constraint(equalTo: trailingAnchor, constant: bare ? 0 : -14),
+                                     st.topAnchor.constraint(equalTo: topAnchor, constant: bare ? 0 : 12), st.bottomAnchor.constraint(equalTo: bottomAnchor, constant: bare ? 0 : -12)])
         if !open { ring = nil }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -774,7 +778,7 @@ final class CheckpointCard: Box {
             let a = NSMutableAttributedString(string: (x["label"] as? String ?? "") + " ", attributes: [.font: Fonts.pt(12, .medium), .foregroundColor: Design.color("tx2")])
             a.append(NSAttributedString(string: x["text"] as? String ?? "", attributes: [.font: Fonts.pt(12, .medium), .foregroundColor: Design.color("you")]))
             let l = label("", Fonts.pt(12), "you", lines: 0, select: true)
-            l.preferredMaxLayoutWidth = PanelView.width - 56 - 20
+            if bare { l.setContentCompressionResistancePriority(.init(200), for: .horizontal) } else { l.preferredMaxLayoutWidth = PanelView.width - 56 - 20 }
             l.attributedStringValue = a
             let row = hstack([Icon("warn", "you", size: 14), l], spacing: 6)
             row.alignment = .top
@@ -808,7 +812,7 @@ final class CheckpointCard: Box {
         let noun = (w["secret"] as? [String: Any])?["noun"] as? String ?? "secret"
         var rows: [NSView?] = [header("key"), question()]
         if toPane {
-            let pane = (sec["pane"] as? String).flatMap { ctx.paneName($0) ?? $0 } ?? "a pane"
+            let pane = (sec["pane"] as? String).flatMap { ctx.paneName($0) ?? $0 } ?? (bare ? t("nd.itsTerminal") : "a pane")
             let s = t("checkpoint.typedInto", ["pane": pane])
             let a = NSMutableAttributedString(string: s, attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx2")])
             a.addAttributes([.foregroundColor: Design.color("tx"), .font: Fonts.pt(12.5, .medium)], range: (s as NSString).range(of: pane))
@@ -840,18 +844,20 @@ final class CheckpointCard: Box {
         rows.append(box)
         let prom = { (s: String) -> NSView in
             let l = label(s, Fonts.pt(12), "tx2", lines: 0)
-            l.preferredMaxLayoutWidth = PanelView.width - 56 - 20
+            if self.bare { l.setContentCompressionResistancePriority(.init(200), for: .horizontal) } else { l.preferredMaxLayoutWidth = PanelView.width - 56 - 20 }
             let r = hstack([Icon("lock", "ok", size: 13), l], spacing: 7)
             r.alignment = .top
             return r
         }
         rows.append(vstack([prom(toPane ? t("checkpoint.toProgram", ["who": who]) : t("checkpoint.toCommand", ["who": who])), prom(t("checkpoint.notKept"))], spacing: 4))
-        rows.append(hstack([button("secretSend", t("checkpoint.secretSend"), .primary) { [weak self] in self?.sendSecret() },
-                            button("notNow", t("checkpoint.notNow"), .ghost) { [weak self] in
-                                guard let self else { return }
-                                self.secret?.clear()
-                                self.ctx.answer(self.id, ["decline": true])
-                            }, spring()], spacing: 6))
+        let send = button("secretSend", t("checkpoint.secretSend"), .primary) { [weak self] in self?.sendSecret() }
+        let not = button("notNow", t("checkpoint.notNow"), .ghost) { [weak self] in
+            guard let self else { return }
+            self.secret?.clear()
+            self.ctx.answer(self.id, ["decline": true])
+        }
+        if bare { for b in [send, not] { b.titleSize = 14; b.titleWeight = .semibold } }
+        rows.append(hstack([send, not, spring()], spacing: bare ? 8 : 6))
         rows += [errorLine(), footer()]
         return rows
     }

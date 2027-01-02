@@ -271,6 +271,9 @@ func cmdAsk(in []string) error {
 	if len(opts) > 0 {
 		p["options"] = opts
 	}
+	if err := aboutParams(a, p, opts); err != nil {
+		return err
+	}
 	if a.bools["text"] {
 		p["free_text"] = true
 	}
@@ -278,6 +281,29 @@ func cmdAsk(in []string) error {
 		return err
 	}
 	return openCheckpoint(a, p)
+}
+
+// aboutParams puts each --about LETTER=TEXT (what that option means) into
+// the ask's params, one line per option in their order.
+func aboutParams(a *args, p map[string]any, opts []string) error {
+	in := a.lists["about"]
+	if len(in) == 0 {
+		return nil
+	}
+	about := make([]string, len(opts))
+	for _, v := range in {
+		k, text, ok := strings.Cut(v, "=")
+		i := -1
+		if ok {
+			i = recommendedIndex(strings.TrimSpace(k), opts, false)
+		}
+		if i < 0 {
+			return fmt.Errorf("--about %q: an option's letter (A is the first --option), then = and one short line, as --about A=\"Most sun\"", v)
+		}
+		about[i] = strings.TrimSpace(text)
+	}
+	p["about"] = about
+	return nil
 }
 
 // recommendParams puts --recommended (as an index into labels) and

@@ -31,7 +31,7 @@ class Box: Flipped {
     /// A question's box for the person's own words (OwnWords): its ring brighter while the field in it has the keyboard. FocusRings.
     var ownWordsOnFocus = false { didSet { if ownWordsOnFocus, let w = window { FocusRings.watch(w) } } }
     /// The ring and width before the keyboard came (put back when it goes).
-    fileprivate var beforeFocus: (String?, CGFloat)?
+    fileprivate(set) var beforeFocus: (String?, CGFloat)?
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if ringsOnFocus || wellOnFocus || ownWordsOnFocus, let w = window { FocusRings.watch(w) }
@@ -336,7 +336,9 @@ final class Icon: NSImageView {
     private func reload() {
         var dark = true
         effectiveAppearance.performAsCurrentDrawingAppearance { dark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
-        image = SharedIcons.image(name, color: tint, size: side, dark: dark)
+        // "check" is the white tick of a filled box: in a colour of its own it is the tick that takes one (white on white
+        // in the light theme before).
+        image = SharedIcons.image(name == "check" && !tint.isEmpty ? "tick-c" : name, color: tint, size: side, dark: dark)
     }
     override func viewDidChangeEffectiveAppearance() { reload() }
     /// A button's icon (Close's x) leaves the press to its button: an image
@@ -360,7 +362,13 @@ class RButton: NSButton, Hovers {
     /// Filled with this token's colour on the sheet (a normal button's grey otherwise): Wait on work whose machine is
     /// asleep, in its purple (docs/REMOTE.md, F4).
     var fillToken: String? { didSet { needsDisplay = true } }
+    /// Its ground whole in this colour, whatever its kind and lit or not (the new Desk).
+    var solid: String? { didSet { needsDisplay = true } }
     var titleSize: CGFloat? { didSet { setTitle(title) } }
+    /// Made while the new Desk was drawn: its type stays on that Desk's four sizes when it is drawn again (the theme).
+    private let four = Fonts.four
+    /// Its words' weight, where it is not every button's (the new Desk's are semibold).
+    var titleWeight: NSFont.Weight? { didSet { setTitle(title) } }
     var iconView: Icon?
     /// An icon of shared/icons before the title (.btn svg), in the title's colour.
     var lead: String? { didSet { leadImage(); invalidateIntrinsicContentSize() } }
@@ -454,10 +462,12 @@ class RButton: NSButton, Hovers {
 
     func setTitle(_ s: String) {
         title = s
-        let size: CGFloat = titleSize ?? (kind == .link ? 12 : small ? 12 : 13)
+        var size: CGFloat = titleSize ?? (kind == .link ? 12 : small ? 12 : 13)
+        if four { size = Fonts.snap(size) }
         let color: String = titleColor ?? (kind == .primary ? "" : kind == .link ? "link" : kind == .ghost || kind == .quiet ? "tx2" : kind == .no ? "bad" : "btn-tx")
         let c: NSColor = kind == .primary && titleColor == nil ? .white : Design.color(color)
-        attributedTitle = NSAttributedString(string: s, attributes: [.font: Fonts.pt(size, .medium), .foregroundColor: isEnabled ? c : c.withAlphaComponent(0.5)])
+        if let w = titleWeight { font = NSFont.systemFont(ofSize: size, weight: w) }
+        attributedTitle = NSAttributedString(string: s, attributes: [.font: titleWeight.map { NSFont.systemFont(ofSize: size, weight: $0) } ?? (four ? NSFont.systemFont(ofSize: size) : Fonts.pt(size, .medium)), .foregroundColor: isEnabled ? c : c.withAlphaComponent(0.5)])
         invalidateIntrinsicContentSize()
     }
     override var isEnabled: Bool { didSet { if iconView == nil { setTitle(title) }; if isEnabled != oldValue { window?.invalidateCursorRects(for: self) } } }
@@ -499,7 +509,8 @@ class RButton: NSButton, Hovers {
             case .ghost, .link, .quiet: bg = nil
             }
             if hover && (kind == .primary || kind == .normal || kind == .no), let b = bg { bg = b.blended(withFraction: 0.12, of: .white) }
-            l.backgroundColor = isEnabled ? bg?.cgColor : bg?.withAlphaComponent(0.5).cgColor
+            if let s = solid { bg = Design.color(s); if hover && isEnabled { bg = bg?.blended(withFraction: 0.12, of: .white) } }
+            l.backgroundColor = isEnabled || solid != nil ? bg?.cgColor : bg?.withAlphaComponent(0.5).cgColor
             l.cornerRadius = 7
             let light = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua
             l.borderWidth = kind == .quiet || light && (kind == .normal || kind == .no) ? 1 : 0
@@ -797,6 +808,14 @@ final class StackScroll: NSScrollView {
 
     /// Each row's width constraint, kept while the row stays.
     private var widths: [ObjectIdentifier: NSLayoutConstraint] = [:]
+
+    /// The room at its sides: the rows it holds already take the new width too (a row put in before the sides were set
+    /// kept the whole width and stood wider than the others).
+    func sides(_ l: CGFloat, _ r: CGFloat) {
+        guard stack.edgeInsets.left != l || stack.edgeInsets.right != r else { return }
+        stack.edgeInsets.left = l; stack.edgeInsets.right = r
+        for c in widths.values where c.constant != -(l + r) { c.constant = -(l + r) }
+    }
 
     /// Its rows replaced, the place it was scrolled to kept. A row given again (the same view) stays where it is, laid
     /// out as it was: only the rows that changed are added, moved or taken out. `spacing`: the room after a row when

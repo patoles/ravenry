@@ -13,7 +13,8 @@ enum Words {
     }()
 
     static func t(_ key: String, _ vars: [String: String] = [:]) -> String {
-        guard key != "$comment", let s = words[key] as? String else { return key }
+        // The new Desk's own words for a line both Desks draw: "nd.<the line's key>" (NewDesk.swift).
+        guard key != "$comment", let s = (DeskView.newDesk ? words["nd." + key] as? String : nil) ?? words[key] as? String else { return key }
         return vars.reduce(s) { said, v in
             let hole = "{\(v.key)}"
             var said = said
@@ -63,11 +64,15 @@ enum Fonts {
     static func ui(_ size: String, _ weight: NSFont.Weight = .regular) -> NSFont {
         NSFont.systemFont(ofSize: Design.size(size, 13), weight: weight)
     }
+    /// The new Desk's type while it is drawn: four sizes (24, 17, 14, 12), regular and semibold only.
+    static var four = false
+    static func snap(_ p: CGFloat) -> CGFloat { p < 13 ? 12 : p < 16 ? 14 : p < 21 ? 17 : 24 }
     static func pt(_ points: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
-        NSFont.systemFont(ofSize: points, weight: weight)
+        if four { return NSFont.systemFont(ofSize: snap(points), weight: weight.rawValue > NSFont.Weight.medium.rawValue ? .semibold : .regular) }
+        return NSFont.systemFont(ofSize: points, weight: weight)
     }
     static func mono(_ points: CGFloat = 12) -> NSFont {
-        NSFont.monospacedSystemFont(ofSize: points, weight: .regular)
+        NSFont.monospacedSystemFont(ofSize: four ? snap(points) : points, weight: .regular)
     }
     /// Weight 650 in the desktop's CSS: between semibold and bold.
     static let w650 = NSFont.Weight(rawValue: 0.35)

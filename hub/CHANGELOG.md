@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- Conversations: say what is on your mind, a question, half an idea or
+  something to do, in a project, a new one or none. The agent reads the
+  project and answers, and changes nothing. When there is something to do its
+  plan shows in the conversation; Start turns that same conversation into the
+  work, with its steps and its words in it. Several run at once, each with
+  its own agent and model, and they are kept until you delete them. For now
+  through the hub's routes (docs/TALKS.md); the screens come next.
+- A talk you end is kept with your conversations. It was deleted.
+- A new project's folder is made when you press Start, not when its plan is
+  drafted (conversations; New work is as it was).
+- What kind of project it is stays a label in Ravenry. It is no longer
+  written in the project for its agents to read.
+- Antigravity CLI, in Talk and in conversations, always runs its turn itself.
+  It could hand it to a shared server already running on the Mac, outside
+  the limits Ravenry puts on it.
+- A Codex conversation has its chat, as a Claude Code one does: your
+  messages and pictures, its replies, and its steps in one quiet line. A
+  past conversation of either can be read before it is continued.
+- Your past conversations with Claude Code and Codex are listed across every
+  project, newest first, each with its title, branch, last message and
+  whether it can be continued, is open already, or its folder is gone.
+- A conversation that ran in a git worktree continues in that worktree, and
+  belongs to the project it is a copy of, wherever the folder is. Continue
+  answered that there was no such one in the project when the worktree was
+  outside its folder.
+- Continue opens a conversation in the folder it started in, not the one its
+  last command went to, and says so when that folder is gone. One still open
+  in a terminal Ravenry has no hooks in is never started a second time.
+- The first launch can offer the projects found in that history: how many
+  recent conversations, when last used, with which assistants, how many
+  copies.
 - A worker whose terminal you opened stays in Working while that terminal is
   quiet, with Back to cards on its row. Since 0.1.170 the row went under Idle.
 - Working shows only what works. A plan with steps left whose session rests

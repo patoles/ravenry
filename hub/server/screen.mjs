@@ -162,9 +162,19 @@ export function parseScreen(text) {
       else if (!asked || i < asked.from || i > asked.to) zone.push(unframed(lines[i]));
     }
     const options = [];
+    // The agent's own question tool puts what each choice means under it, indented. Only there: a permission's long
+    // choice wraps onto the same place.
+    const asks = zone.some((l) => /^\s*(❯)?\s*\d+\.\s+Type something\.?\s*$/.test(l));
+    const wide = Math.max(0, ...zone.filter((l) => /^\s*[─━]{20,}\s*$/.test(l)).map((l) => l.trim().length));
+    let under = null;
     for (const l of zone) {
       const m = l === (asked && asked.text) ? null : l.match(OPTION);
-      if (m) options.push({ n: Number(m[2]), label: m[3], selected: !!m[1] });
+      if (m) { options.push({ n: Number(m[2]), label: m[3], selected: !!m[1] }); under = asks ? { o: options[options.length - 1], end: l.trimEnd().length } : null; continue; }
+      if (!under || !/^\s{4,}\S/.test(l)) { under = null; continue; }
+      const t = l.trim();
+      // The next word had no room on the choice's line: the choice's own words, wrapped.
+      if (!under.o.sub && wide && under.end + 1 + t.split(/\s/)[0].length > wide) { under = null; continue; }
+      under.o.sub = under.o.sub ? `${under.o.sub} ${t}` : t;
     }
     // Trust dialog uses unnumbered choices.
     if (!options.length) {

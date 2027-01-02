@@ -321,7 +321,10 @@ final class DeskDropRow: NSView {
 /// The square photo button at the box's left (the attach picture A): the camera in blue on the raised grey.
 final class DeskPhotoButton: NSButton {
     var onPress: (() -> Void)?
-    init(side: CGFloat) {
+    /// The new Desk's quiet clip, with no ground of its own.
+    let clip: Bool
+    init(side: CGFloat, clip: Bool = false) {
+        self.clip = clip
         super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
         isBordered = false
         title = ""
@@ -339,6 +342,7 @@ final class DeskPhotoButton: NSButton {
     @objc private func fire() { onPress?() }
     override func draw(_ r: NSRect) {
         effectiveAppearance.performAsCurrentDrawingAppearance {
+            if clip { SharedIcons.image("clip", color: isHighlighted ? "tx" : "tx2", size: 16, dark: effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)?.draw(in: NSRect(x: 8, y: 8, width: 16, height: 16), from: .zero, operation: .sourceOver, fraction: isEnabled ? 1 : 0.5, respectFlipped: true, hints: nil); return }
             let well = Design.color("card2")
             (isHighlighted ? well.blended(withFraction: 0.12, of: .black) ?? well : well).setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
@@ -474,12 +478,12 @@ extension DeskView {
     /// then the box (a DeskSayBox or DeskSteerBox, its field `fields["say:<key>"]`) with what was added drawn over its
     /// words, then `trailing` (Stop). Cmd+V in its field, a drop on the row and the photo button add; Return sends with
     /// nothing typed once something was added.
-    func attachRow(_ x: HubDeskSession, box: NSView, trailing: NSView? = nil) -> NSView {
+    func attachRow(_ x: HubDeskSession, box: NSView, trailing: NSView? = nil, foot: [NSView?]? = nil) -> NSView {
         let k = x.key
         let f = fields["say:\(k)"]
         f?.onPictures = { [weak self] items in self?.attach(x, items) }
         f?.sendEmpty = { !(DeskAttach.picks[k] ?? []).isEmpty }
-        let photo = DeskPhotoButton(side: 46)
+        let photo = DeskPhotoButton(side: foot != nil ? 32 : 46, clip: foot != nil)
         photo.onPress = { [weak self, weak photo] in
             guard let self, let w = photo?.window ?? self.window else { return }
             self.log.append("attach choose \(k)")
@@ -493,6 +497,22 @@ extension DeskView {
         if let f {
             DeskAttach.boxes[k] = DeskPicksPlace(box, f)
             if let strip = picksStrip(k) { DeskAttach.putOver(strip, in: box, field: f) }
+        }
+        // The new Desk (A5): the words over their foot (the clip, who reads them, Send) in one box, its ring blue while
+        // it has the keyboard.
+        if let foot {
+            (box as? DeskSayBox)?.bare = true
+            let b = NDFocusBox(fill: "nd-field", ring: "nd-boxring", radius: 12)
+            b.translatesAutoresizingMaskIntoConstraints = false
+            b.ringWidth = 1.5
+            b.halo = false
+            b.field = f
+            let col = vstack([box, hstack([photo] + foot, spacing: 8, insets: NSEdgeInsets(top: 0, left: 6, bottom: 0, right: 12)), ND.space(12)], spacing: 0)
+            b.addSubview(col)
+            NSLayoutConstraint.activate([col.leadingAnchor.constraint(equalTo: b.leadingAnchor), col.trailingAnchor.constraint(equalTo: b.trailingAnchor), col.topAnchor.constraint(equalTo: b.topAnchor), col.bottomAnchor.constraint(equalTo: b.bottomAnchor)])
+            let well = DeskDropRow(b)
+            well.onItems = { [weak self] items in self?.attach(x, items) }
+            return well
         }
         let row = hstack([photo, box, trailing], spacing: 8)
         row.alignment = .bottom
@@ -582,7 +602,7 @@ extension DeskView {
     /// What was added to a box changed: drawn again over the box in place at once (a paste is drawn within its 100 ms,
     /// where the Desk's whole build takes about as long on his board), then the Desk's build once that is shown (its
     /// parts keyed on what was added, DeskAttach.picks).
-    private func attachChanged(_ k: String) {
+    func attachChanged(_ k: String) {
         if !(DeskAttach.picks[k] ?? []).contains(where: { $0.saving }), let go = DeskAttach.waiting.removeValue(forKey: k) { go() }
         // Only the box drawn now, its field still in it (the Desk hands a field on to the box of its next draw).
         if let at = DeskAttach.boxes[k], let box = at.box, let field = at.field, box.window != nil, field.isDescendant(of: box) {

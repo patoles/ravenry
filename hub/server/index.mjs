@@ -43,6 +43,7 @@ import * as handoff from './handoff.mjs';
 import * as handoffnow from './handoffnow.mjs';
 import { decideStop } from './handoffstop.mjs';
 import * as startedfor from './startedfor.mjs';
+import { startedRules } from './startedrules.mjs';
 import { PROJECTS_DIR as CLAUDE_PROJECTS } from './transcript.mjs';
 import * as handoffend from './handoffend.mjs';
 import * as suggest from './suggestion.mjs';
@@ -82,6 +83,7 @@ import * as workers from './workers.mjs';
 import * as planUsage from './planusage.mjs';
 import * as checkerRunners from './checkerrunners.mjs';
 import * as talk from './talk.mjs';
+import * as talks from './talks.mjs';
 import * as talkRunners from './talkrunners.mjs';
 import * as sendback from './sendback.mjs';
 import * as checkdrafts from './checkdrafts.mjs';
@@ -120,6 +122,7 @@ import { runsOf, withRun } from './approvedrun.mjs';
 import * as chat from './chat.mjs';
 import * as sentby from './sentby.mjs';
 import * as chatwatch from './chatwatch.mjs';
+import * as conversations from './conversations.mjs';
 import * as trace from './trace.mjs';
 import * as feed from './feed.mjs';
 import * as openon from './openon.mjs';
@@ -927,7 +930,9 @@ function eventOwnerOf(e, real, started = null) {
   const a = closest(real && real.folder);
   const b = closest(e.cwd);
   if (a && b && a.folder !== b.folder && inside(a.folder, b.folder)) return a;
-  return b || a;
+  // In no project's folder (a copy of one kept elsewhere, its conversation continued from Ravenry): the project it was
+  // started for, never "not in a project".
+  return b || a || (started && live.find((p) => p.id === started)) || null;
 }
 
 // The project of a session on another machine: the closest project of that
@@ -1386,7 +1391,7 @@ function buildProject(project, wsById, hooks, settings, now) {
     access: where || !project.folder ? null : access.folderView(project.folder, homes.sayLocal),
     waitingOn, flags,
     line: awayLine || words.line, headline: awayLine || words.headline, quick: words.quick, question: words.question, dialog: words.dialog || null, draft: words.draft || null,
-    brief: brief ? { path: homes.sayFolder(brief.path, where), file: brief.path, draft: brief.draft, status: brief.status, goal: brief.goal, doneMeans: brief.doneMeans, kind: brief.kind, stage: brief.stage, plan: brief.plan, next: brief.next, nextParts: nextParts(brief.next), notes: brief.notes, pictures: brief.pictures, gallery: pictures.galleryList(brief.pictures), parked: brief.parked, rules: brief.rules, ship: brief.ship, waitingOn: brief.waitingOn } : null,
+    brief: brief ? { path: homes.sayFolder(brief.path, where), file: brief.path, draft: brief.draft, status: brief.status, goal: brief.goal, doneMeans: brief.doneMeans, kind: brief.kind || project.kind || null, stage: brief.stage, plan: brief.plan, next: brief.next, nextParts: nextParts(brief.next), notes: brief.notes, pictures: brief.pictures, gallery: pictures.galleryList(brief.pictures), parked: brief.parked, rules: brief.rules, ship: brief.ship, waitingOn: brief.waitingOn } : null,
     briefExpected: registry.briefPath(project) ? homes.sayFolder(registry.briefPath(project), where) : null,
     plans: project.unowned ? [] : plansFor(project, reg.projects, now),
     timeline: timeline.slice(0, 5),
@@ -1867,6 +1872,12 @@ async function tick() {
     tp.mark('snapshot');
     if (!snapshot.generatedAt) console.log(`start: first state built, ${Date.now() - startlog.T0} ms after start`);
     snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, checker: checker.summary(settings, { installed: checkerInstalled() }), talk: talk.view({ who: talkWho(workList, settings) }), desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal), usage: planUsageView(projects) };
+    // Conversations (server/talks.mjs, hub/docs/TALKS.md): each one's row, and its piece of work named with it.
+    try {
+      const of = talks.byWork();
+      for (const w of snapshot.works || []) w.talk = of.get(w.id) || null;
+      snapshot.talks = { rows: talks.rows() };
+    } catch (e) { console.error('talks:', e.message); snapshot.talks = { rows: [] }; }
     // Session names (server/sessionnames.mjs): the Mac app reads the table
     // again (GET /api/session-names) when the rev changes.
     try {
@@ -2447,10 +2458,13 @@ async function reopenSession(body) {
 // one session would both write its transcript. While another process
 // holds it, the answer says so; Move here (moveSession) ends it first.
 // Asked again for a session it resumed, the answer is the same pane.
+// What a process itself says it is in (sess.readProcesses `ownSession`)
+// counts too: one started by hand in another terminal, before Ravenry's hooks
+// were there, has no events and no id in its arguments.
+const holdsConversation = (p, sid) => { const m = mapProc(p); return (m && m.sessionId === sid) || p.argvSession === sid || p.ownSession === sid; };
 function procHolding(sid) {
   for (const p of procState.procs) {
-    const m = mapProc(p);
-    if (((m && m.sessionId === sid) || p.argvSession === sid) && !endedProcs.has(`${p.pid}@${p.startedAt}`)) return p;
+    if (holdsConversation(p, sid) && !endedProcs.has(`${p.pid}@${p.startedAt}`)) return p;
   }
   return null;
 }
@@ -2506,7 +2520,7 @@ function heldConversations() {
   for (const p of procState.procs) {
     if (endedProcs.has(`${p.pid}@${p.startedAt}`)) continue;
     const m = mapProc(p);
-    const sid = (m && m.sessionId) || p.argvSession || null;
+    const sid = (m && m.method !== 'launch argument' && m.sessionId) || p.ownSession || p.argvSession || null;
     if (!sid) continue;
     const own = holderProject(p);
     const was = out.get(sid);
@@ -2594,16 +2608,155 @@ function projectConversation(project, sid) {
     const tp = where ? asst.findTranscript(h.kind, sid, where) : null;
     if (tp) return { kind: h.kind, tp, cwd: where };
   }
-  if (!project.folder) return null;
-  for (const kind of asst.KINDS) {
-    const tp = asst.findTranscript(kind, sid, project.folder);
+  // By its file: its folder, or the repository that folder is a copy of (a
+  // git worktree is its project's wherever it is), is this project's.
+  const listed = pastConversations.find(sid);
+  for (const kind of listed ? [listed.kind] : asst.KINDS) {
+    const tp = listed ? listed.file : asst.findTranscript(kind, sid, project.folder);
     if (!tp) continue;
+    const x = conversations.KINDS.includes(kind) ? pastConversations.now(kind, tp) : null;
+    if (x) {
+      const own = conversationPlacer({ placeOf: () => x.place })({ ...x.row, id: sid }).project;
+      if ((own && own.id === project.id) || startedfor.projectOf(sid) === project.id || (project.folder && inside(x.place.real, realOr(project.folder)))) return { kind, tp, cwd: x.row.cwd };
+      continue;
+    }
+    if (!project.folder) continue;
     const t = asst.readTranscript(kind, tp);
     const cwd = (t && t.cwd) || project.folder;
     if (!inside(realOr(cwd), realOr(project.folder))) continue;
     return { kind, tp, cwd };
   }
   return null;
+}
+
+// ------------------------------------------------------------ past conversations
+//
+// "Pick up where you left off" (server/conversations.mjs): every past
+// conversation of Claude Code's and Codex's on this Mac, and the projects
+// found in them. What the board knows beside the history is added here:
+// the project, where one is open now, its name when Ravenry typed its first
+// message.
+const pastConversations = conversations.store({
+  claude: CLAUDE_PROJECTS, codex: codexHome(), ravenryHome: registry.RAVENRY_HOME, home: HOME, standing: access.standing, log: (x) => console.log(x),
+});
+process.on('exit', () => pastConversations.stop());
+
+function conversationPlacer(st = pastConversations) {
+  const projects = (reg ? reg.projects : []).filter((p) => !p.hidden && !p.machine && p.folder && !broadProject(p)).map((p) => ({ ...p, real: realOr(p.folder) }));
+  return conversations.placer(st, {
+    projects, started: (sid) => startedfor.projectOf(sid), known: nameProject,
+    kept: worktrees.load().filter((w) => w.projectId && !w.machine).map((w) => ({ folder: w.folder, projectId: w.projectId })),
+    broad: (f) => isBroadFolder(f, reg ? reg.projects : [], rootFolder()),
+  });
+}
+
+// Where each conversation is open now: in Ravenry ({ ravenry: true, pane,
+// surfaceId }) or in another terminal ({ ravenry: false, name }).
+function conversationsOpen() {
+  const out = new Map();
+  const inPane = (pane, surfaceId) => ({ ravenry: true, pane, surfaceId });
+  for (const [sid, r] of resumed) if (Date.now() - r.at < 60000 && r.pane) out.set(sid, inPane(r.pane.id, r.surfaceId));
+  for (const q of snapshot.projects || []) for (const x of q.sessions || []) {
+    if (x.sessionId && !x.machine && term.kindOf(x.surfaceId) === 'ravenry') out.set(x.sessionId, inPane(x.surfaceId.slice('ravenry:'.length), x.surfaceId));
+  }
+  for (const [sid, h] of heldConversations()) {
+    const p = h.proc;
+    if (p.ravenryId) out.set(sid, inPane(p.ravenryId, term.tabIdFor('ravenry', p.ravenryId)));
+    else if (!out.has(sid)) out.set(sid, { ravenry: false, name: p.surfaceId ? term.nameOf('cmux') : p.itermId ? term.nameOf('iterm') : p.rexId ? term.nameOf('rex') : 'another terminal' });
+  }
+  return out;
+}
+
+// A folder macOS guards and the person has not allowed is never read for a name (`there` null).
+const conversationTitle = (r, project, there) => conversations.titleOf(pastConversations, r, {
+  shown: (x) => sentby.shownWords(x),
+  named: (x) => sessTopic.topicFor(x.prompt, { sessionId: x.id, own: { custom: x.custom, title: x.ai, aiTitle: x.ai }, remote: !there, folders: [x.cwd, project && project.folder], until: Date.parse(x.at) || null, names: knownNames, project: project ? project.name : null }) || undefined,
+});
+
+// GET /api/conversations: see docs/SESSIONS.md, Past conversations.
+async function conversationsView(q) {
+  await pastConversations.ready();
+  const place = conversationPlacer();
+  const want = q.get('projectId') || null;
+  const added = q.get('added') === '1';
+  const since = Date.now() - conversations.RECENT_DAYS * 24 * 3600 * 1000;
+  const list = [];
+  for (const r of pastConversations.all()) {
+    const w = place(r);
+    { const b = slice.breatheForeground(); if (b) await b; }
+    if (want ? !(w.project && w.project.id === want) : added && !w.project) continue;
+    list.push({ r, w });
+  }
+  const recent = list.filter((x) => Date.parse(x.r.at) >= since).length;
+  const pool = q.get('recent') === '1' ? list.slice(0, recent) : list;
+  const from = Math.max(0, Math.floor(Number(q.get('offset'))) || 0);
+  const n = Math.min(conversations.LIMIT_MAX, Math.max(1, Math.floor(Number(q.get('limit'))) || conversations.LIMIT));
+  const open = conversationsOpen();
+  const out = pool.slice(from, from + n).map(({ r, w }) => {
+    const o = open.get(r.id) || null;
+    const state = o ? (o.ravenry ? 'open' : 'running') : w.place.there === false ? 'gone' : 'continue';
+    return {
+      sessionId: r.id, assistant: r.kind, assistantName: asst.nameOf(r.kind), title: conversationTitle(r, w.project, w.place.there),
+      project: w.project ? { id: w.project.id, name: w.project.name, folder: w.project.folder } : w.folder ? { id: null, name: conversations.sayName(w.folder), folder: w.folder } : null,
+      folder: r.cwd, folderShort: homes.sayLocal(r.cwd), branch: r.branch, copy: w.place.copy, lastAt: new Date(Date.parse(r.at)).toISOString(),
+      lastMessage: r.last, lastFrom: r.lastBy, state, stateWords: conversations.SAYS[state].replace('{where}', (o && o.name) || ''), openIn: o,
+    };
+  });
+  const s = pastConversations.status();
+  return { ok: true, ready: s.ready, reading: s.reading, total: pool.length, recent, recentDays: conversations.RECENT_DAYS, ...(s.over ? { notRead: s.over } : {}), ...(s.error && !s.ready ? { error: 'Your past conversations could not be read.' } : {}), conversations: out };
+}
+
+// GET /api/conversations/chat?sessionId=&before=&limit= and
+// /api/conversations/chat/image?sessionId=&ref=: what was said in a past
+// conversation, before it is continued, as GET /api/desk/chat gives an open
+// one's (server/chat.mjs).
+async function conversationChat(res, p, q) {
+  const sid = assistantsReg.sessionIdOf(q.get('sessionId'));
+  if (sid && !pastConversations.find(sid)) await pastConversations.ready();
+  const r = sid ? pastConversations.find(sid) : null;
+  if (!r) return sendJson(res, 404, { error: 'No such conversation.' });
+  if (p.endsWith('/image')) {
+    const pic = chat.chatImage(r.file, q.get('ref') || '');
+    if (!pic) return sendJson(res, 404, { error: 'Not a picture of this conversation.' });
+    res.writeHead(200, { 'Content-Type': pic.type, 'Content-Length': pic.bytes.length, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+    return res.end(pic.bytes);
+  }
+  const before = q.get('before');
+  const page = chat.chatPage(r.file, { before, limit: q.get('limit'), running: false });
+  if (!page) return sendJson(res, before ? 400 : 404, { error: before ? 'That cursor is not one of this conversation\'s.' : 'That conversation cannot be read.' });
+  return sendJson(res, 200, { ok: true, sessionId: sid, assistant: r.kind, ...page });
+}
+
+// GET /api/setup/projects: the project folders of that history, for the first launch.
+async function conversationProjects() {
+  await pastConversations.ready();
+  const place = conversationPlacer();
+  const since = Date.now() - conversations.RECENT_DAYS * 24 * 3600 * 1000;
+  const by = new Map();
+  for (const r of pastConversations.all()) {
+    const { place: f, project, folder } = place(r);
+    { const b = slice.breatheForeground(); if (b) await b; }
+    if (!folder || (!project && !conversations.offered(folder, { home: HOME }))) continue;
+    const main = project ? project.folder : folder;
+    let g = by.get(main);
+    if (!g) by.set(main, g = { name: project ? project.name : conversations.sayName(main), path: main, short: homes.sayLocal(main), projectId: project ? project.id : null, recent: 0, total: 0, lastAt: new Date(Date.parse(r.at)).toISOString(), assistants: [], copies: new Set(), main: null });
+    g.total++;
+    if (Date.parse(r.at) >= since) g.recent++;
+    if (!g.assistants.includes(r.kind)) g.assistants.push(r.kind);
+    if (f.copy && f.there !== false && f.root) g.copies.add(f.root);
+    if (f.main) g.main = f.main;
+  }
+  const s = pastConversations.status();
+  const now = pastConversations.look([...by.keys()]);
+  const projects = [];
+  for (const g of by.values()) {
+    for (const c of pastConversations.copiesOf(g.main)) g.copies.add(c);
+    g.copies.delete(now.get(g.path).real);
+    // Gone: nothing to add.
+    if (!g.projectId && now.get(g.path).there === false) continue;
+    projects.push({ name: g.name, path: g.path, short: g.short, projectId: g.projectId, conversations: g.recent, allConversations: g.total, lastAt: g.lastAt, recent: g.recent > 0, assistants: asst.KINDS.filter((k) => g.assistants.includes(k)), copies: g.copies.size });
+  }
+  return { ok: true, ready: s.ready, reading: s.reading, recentDays: conversations.RECENT_DAYS, conversations: projects.reduce((n, p) => n + p.conversations, 0), projects };
 }
 
 // `fresh` (Move here, never over HTTP): a new pane even when the board's row
@@ -2643,12 +2796,19 @@ async function resumeSession(body, { fresh = false, known = null } = {}) {
     const holder = procHolding(sid);
     if (holder && holder.ravenryId) return { ok: true, already: true, surfaceId: term.tabIdFor('ravenry', holder.ravenryId), pane: { id: holder.ravenryId }, projectId: project.id };
     if (holder) {
-      const where = term.nameOf((s && s.term) || termOf(e) || (holder.surfaceId ? 'cmux' : holder.itermId ? 'iterm' : holder.rexId ? 'rex' : null));
+      const k = (s && s.term) || termOf(e) || (holder.surfaceId ? 'cmux' : holder.itermId ? 'iterm' : holder.rexId ? 'rex' : null);
+      const where = k ? term.nameOf(k) : 'another terminal';
       return { ok: false, status: 409, open: true, error: `It is still open in ${where}. Close it there first, then continue it here.` };
     }
     const kind = conv ? conv.kind : asst.kindOf((e && e.assistant) || (s && s.assistant) || (known && known.kind) || 'claude');
-    const cwd = [e && e.cwd, conv && conv.cwd, known && known.cwd, project.folder].find((d) => d && path.isAbsolute(d) && fs.existsSync(d)) || null;
-    if (!cwd) return { ok: false, status: 409, error: 'Its folder is gone, so there is nowhere to continue it.' };
+    // The folder it was in, as its own file says it: a session's events name the folder its last command went to,
+    // where Claude Code would not find it. One that is gone is said, never another folder in its place.
+    const tp = conv || !conversations.KINDS.includes(kind) ? null : (e && transcriptOf(e)) || asst.findTranscript(kind, sid, e && e.cwd);
+    const was = tp ? pastConversations.now(kind, tp) : null;
+    const cwd = [conv && conv.cwd, was && was.row.cwd, e && e.cwd, known && known.cwd, project.folder].find((d) => d && path.isAbsolute(d)) || null;
+    const shut = cwd && access.blockedRoot(cwd);
+    if (shut) return { ok: false, status: 409, error: access.folderView(cwd)?.state === 'waiting' ? access.waitingWords(shut, short) : access.refusedWords(shut, short) };
+    if (!cwd || !fs.existsSync(cwd)) return { ok: false, status: 409, error: 'Its folder is gone, so there is nowhere to continue it.' };
     // The model it ran on (resumed after a restart, SESS-053), else the assistant's default.
     const model = typeof b.model === 'string' && models.MODEL_ID.test(b.model) ? b.model : null;
     const pl = sessionstart.plan({ projectId: project.id, folder: cwd, assistant: kind, resume: sid, cols: b.cols, rows: b.rows }, {
@@ -2709,8 +2869,7 @@ async function holdersOf(sid) {
   await refreshProcs();
   const out = [];
   for (const p of procState.procs) {
-    const m = mapProc(p);
-    if (!((m && m.sessionId === sid) || p.argvSession === sid) || endedProcs.has(`${p.pid}@${p.startedAt}`)) continue;
+    if (!holdsConversation(p, sid) || endedProcs.has(`${p.pid}@${p.startedAt}`)) continue;
     const kind = p.ravenryId ? 'ravenry' : p.surfaceId ? 'cmux' : p.itermId ? 'iterm' : p.rexId ? 'rex' : termOf(ev.all.get(sid)) || null;
     out.push({ pid: p.pid, startedAt: p.startedAt, ravenryId: p.ravenryId || null, where: kind === 'ravenry' ? 'Ravenry' : term.nameOf(kind) || 'another terminal' });
   }
@@ -3152,7 +3311,7 @@ async function startFreshWorker(sid, m, wrec, { prompt, cwd, runningPlan, owner,
   const kind = wrec.assistant || 'claude';
   const bin = wrec.bin || workerBin(kind);
   const PATH = wrec.path || assistantPath(path.basename(bin || kind)) || assistantPath(kind);
-  const r = await workers.start({ work: wrec.work, project: wrec.project, projectName: wrec.projectName, title: wrec.title, cwd: cwd || wrec.cwd, prompt, bin, env: PATH ? { PATH } : null, replaces: wrec.id, assistant: kind });
+  const r = await workers.start({ work: wrec.work, project: wrec.project, projectName: wrec.projectName, title: wrec.title, cwd: cwd || wrec.cwd, prompt, bin, env: PATH ? { PATH } : null, replaces: wrec.id, assistant: kind, rules: wrec.rules || null });
   if (!r.ok) return fail(`${r.error} Retry, or open its terminal.`);
   markers.set(sid, handoff.writeMarker(sid, { resumeLaunchedAt: new Date().toISOString(), resumeHow: 'cards', resumeWorker: r.id, resumeSurfaceId: r.surfaceId, resumeCwd: cwd || wrec.cwd, resumeKind: 'ravenry' }));
   works.attach(wrec.work, { surfaceId: r.surfaceId, sessionId: r.session, how: 'handoff', from: wrec.surfaceId });
@@ -5245,7 +5404,7 @@ async function phaseD(req, res, p) {
       if (!u.folder || !body.existingFolder || real(String(body.existingFolder)) !== real(u.folder)) return sendJson(res, 400, { error: `A project made from ${u.name} starts in its folder. Pick Existing.` });
       adopt = u.workspaces[0];
     }
-    const r = await create.createProject(body, { cfg: c, settings: reg.settings, reserve, adopt, launch: launchFor(asst.startChoice(reg.settings, asst.isKind(body.assistant) ? body.assistant : null)), paths: (k) => launchPaths(k) });
+    const r = await create.createProject(body, { cfg: c, settings: reg.settings, reserve, adopt, launch: launchFor(asst.startChoice(reg.settings, asst.isKind(body.assistant) ? body.assistant : null)), paths: (k) => launchPaths(k), open: body.open !== false });
     if (r.reg) afterRegistry(r.reg);
     if (r.ok && body.ideaId) { try { ideas.promoted(String(body.ideaId), r.id); } catch { /* idea gone */ } }
     const { reg: _r, ...out } = r;
@@ -5834,6 +5993,7 @@ async function planWrite(req, res, p) {
     if (act === 'answer') {
       if (snapPlan.gate && snapPlan.gate.fileOnly) return sendJson(res, 409, { error: 'This gate was passed in the file, not by you: confirm it or reopen it first.' });
       const msg = planrun.writeAnswer(project, file, snapPlan.title, { choice: body.choice || null, text: body.text || null, by });
+      talksAnswered(works.byPlan(project.id, snapPlan.title), snapPlan.gate, body);
       wantTick = true;
       const r = await deliverPlan(project, msg, 'answer', { work: works.byPlan(project.id, snapPlan.title), plan: { file, title: snapPlan.title }, said: body.choice || body.text || null });
       setTimeout(tick, 30);
@@ -6086,6 +6246,8 @@ talk.init({
   ravenryd: () => term.ravenryBin(),
   hubUrl: () => `http://127.0.0.1:${PORT}`,
   onChange: () => { wantTick = true; setTimeout(tick, 30); },
+  // A conversation changed (its rev), or was deleted: an open one is read again (hub/docs/TALKS.md).
+  onThread: (id, rev) => broadcast('talks', rev == null ? { id, rev: 0, deleted: true } : { id, rev }),
   deskText: talkDeskText,
   // The lead never writes into a project, its worktrees or Ravenry's data (its own folder aside).
   // (worktrees.folders() gives { folder, projectId }: each one's folder. Its objects here made every say fail with a 500
@@ -6109,6 +6271,184 @@ talk.init({
     return { id: r.entry.id };
   },
 });
+
+// ------------------------------------------------------------ conversations
+// server/talks.mjs (hub/docs/TALKS.md): one box, from a first thought to a plan to the work, on Talk's engine.
+talks.init({
+  project: (id) => findProject(id),
+  rules: (project) => planner.collectRules(cfg(), project),
+  decisions: (id) => { try { return decisions.promptBlock(id) || ''; } catch { return ''; } },
+  checkProject: (o) => { const c = checkQuietProject(o); return { name: c.typed, folder: short(c.folder) }; },
+  makeProject: async (o) => { const r = await makeQuietProject(o); console.log(`talks: made ${r.id} in ${r.folder} with its brief ${r.brief}`); return r; },
+  startWork: talksStartWork,
+  swapWork: talksSwapWork,
+  tellWork: talksTellWork,
+  stopWork: async (t) => {
+    const rec = workers.byWork(t.work.id);
+    return rec ? workers.stop(rec, { by: 'talks' }) : { ok: false, status: 409, error: 'Nothing runs there now.' };
+  },
+  works: () => (snapshot.works || []).map((w) => ({ ...w, planSteps: talksSteps(w) })),
+  cards: () => snapshot.checkpoints || [],
+  projectsRoot: () => short(cfg().projectsRoot),
+  planFile: (id) => { const p = findProject(id); return p && p.folder ? registry.briefPath(p) : null; },
+});
+
+// A question of a conversation's work answered on its card, its plan's or one its agent asked with ravenry: said in the
+// conversation as one line. A worker's own requests are in its trace already, and a secret's value is never kept.
+function talksAnswered(work, gate, { choice, text }) {
+  const plain = (x) => String(x && x.text ? x.text : x);
+  try { if (work && gate) talks.answered(work, { question: gate.question || gate.short, answer: String(choice || text || ''), choices: (gate.choices || []).map(plain) }); } catch (e) { console.error('talks:', e.message); }
+}
+function talksCardAnswered(cp) {
+  try {
+    const w = cp && cp.daemon !== checkpoints.HUB_HELD && (snapshot.works || []).find((x) => (x.calls || []).includes(cp.id));
+    if (!w || !['ask', 'pick', 'approve', 'secret'].includes(cp.kind)) return;
+    const a = cp.answer || {};
+    const words = cpWords(cp).words || {};
+    const answer = cp.kind === 'secret' ? null : cp.state === 'declined' || a.declined ? `No${a.reason || cp.reason ? `: ${a.reason || cp.reason}` : ''}` : cp.kind === 'approve' ? 'Yes' : a.option != null ? String(a.option) : a.pick ? String(a.pick.label || '') + (a.pick.note ? `: ${a.pick.note}` : '') : String(a.text || '');
+    talks.answered(w.id, { question: words.head || words.title || cp.title, answer, choices: cp.options || (cp.variants || []).map((v) => v && v.label) });
+  } catch (e) { console.error('talks:', e.message); }
+}
+
+// A running plan's steps in a conversation's words (hub/docs/TALKS.md: open, now, done, skipped, waiting).
+function talksSteps(w) {
+  const say = { done: 'done', skip: 'skipped', you: 'waiting', now: 'now' };
+  return works.stepsOf(w.id).map((s) => ({ n: s.n, kind: s.kind, text: s.text, detail: s.note || '', arms: (s.arms || []).map((a) => ({ if: a.cond, then: a.then })), choices: s.choices || [], rule: s.rule || null, state: say[s.state] || 'open' }));
+}
+
+// Start of a conversation (the person's alone): its plan into the project's brief as New work writes one (planrun
+// writeStart, beside what runs), then a worker on it with the conversation's own agent and model, in a worktree of its
+// own when the project can have one. `session`: the conversation's own, opened again there (workers.mjs start
+// `resume`); `carry`: the conversation in words, for an agent whose session cannot. Nothing is left behind by a start
+// that failed: the plan leaves the brief again, so Start can be pressed again.
+async function talksStartWork(t, d, { session = null, carry = null } = {}) {
+  const project = findProject(t.project.id);
+  if (!project) return { ok: false, status: 404, error: 'Its project is no longer there.' };
+  if (project.machine) return { ok: false, status: 409, error: `${project.name} is on ${project.machine}. Work started here runs on this Mac only, for now.` };
+  const assistant = t.lead.assistant;
+  const bin = workerBin(assistant);
+  if (!bin) return { ok: false, status: 409, error: `${workers.NAMES[assistant] || assistant} is not on this Mac.` };
+  let { file } = planBrief(project);
+  if (!file) ({ file } = briefToWrite(project));
+  const tree = await workTree(project);
+  const w = planrun.writeStart(file, d, { alongside: true });
+  let made = null;
+  const undo = async (r) => {
+    if (made) await worktrees.removeTree(made, { force: true }).catch(() => null);
+    try { planrun.writeTakeBack(file, w.title); } catch (e) { console.error('talks: taking the plan back:', e.message); }
+    wantTick = true; setTimeout(tick, 30);
+    return { ok: false, status: r.status || 500, error: r.error };
+  };
+  try {
+    if (tree) {
+      made = await worktrees.create(project.folder, { name: w.title });
+      if (!made.ok) { const r = made; made = null; return await undo(r); }
+    }
+    const cwd = made ? made.cwd : project.folder;
+    const words = [
+      `I pressed Start on your plan. From now on you may change files and run commands in ${cwd}: what you were told about only reading, and about the ravenry block, no longer holds.`,
+      'First read CLAUDE.md or AGENTS.md there if there is one, and follow it.',
+      // Each of these otherwise asks the person for a command (the pass with a real agent, 2027-01-02).
+      `Your plan is in one place, ${file}, and nowhere else: open it there, never look for it.`,
+      'You are in that folder already: run commands there as they are, with no cd. Open and change files, the plan too, with your own reading and editing tools rather than a shell command, and commit with a plain git add and git commit -m, its message on one line.',
+      'I read what you write here as a conversation: a few plain sentences, in the words of our talk. The names of the machinery (the brief or BRIEF.md, gates, worktrees, commits) stay out of it, and a question to me is written once, not also in your message.',
+      made ? workTreePrompt(project, file, w.title, []) : planrun.startPrompt(project, file, w.title, []),
+      ...(made ? [sessionstart.worktreeNote({ branch: made.branch, folder: made.folder, brief: registry.briefPath(project) })] : []),
+    ].join(' ');
+    const b = readBrief(file);
+    const o = b && b.plan.find((x) => x.plan && x.title === w.title);
+    if (!o) return await undo({ error: 'Its plan could not be kept in the project.' });
+    const workId = works.promote(project.id, file, o, { how: 'start' });
+    const PATH = assistantPath(path.basename(bin)) || assistantPath(assistant);
+    const r = await workers.start({ work: workId, project: project.id, projectName: project.name, title: w.title, cwd, prompt: words, bin, env: PATH ? { PATH } : null, assistant, model: t.lead.model || null, resume: session, carry, rules: startedRules({ assistant, plan: file, copy: made ? made.folder : null }) });
+    if (!r.ok) { works.remove(workId); return await undo(r); }
+    works.attach(workId, { surfaceId: r.surfaceId, sessionId: r.session, how: 'start' });
+    if (made) {
+      worktrees.remember(made, { surfaceId: r.surfaceId, pane: r.pane, projectId: project.id });
+      works.setWorktree(workId, r.surfaceId);
+      worktrees.tag(r.surfaceId, { work: workId });
+    }
+    wantTick = true; setTimeout(tick, 30);
+    return { ok: true, work: workId, title: w.title, surfaceId: r.surfaceId, folder: cwd, branch: made ? made.branch : null };
+  } catch (e) { return undo({ status: e.status, error: e.message }); }
+}
+
+/** The copy made for a worker's task, or null when it works in the project's own folder. */
+function ownCopy(rec) {
+  const w = rec && worktrees.load().find((x) => x.folder && inside(realOr(rec.cwd), realOr(x.folder)));
+  return (w && w.folder) || null;
+}
+
+// The work goes on with another agent or model (or its worker is over): a new worker in the same folder, the one
+// before it ended first. The same agent opens its own session again; another reads the conversation first.
+async function talksSwapWork(t, { text, carry }) {
+  const project = findProject(t.project.id);
+  const at = works.where(t.work.id);
+  if (!project || !at) return { ok: false, status: 409, error: 'Its plan is no longer in the project.' };
+  const assistant = t.lead.assistant;
+  const bin = workerBin(assistant);
+  if (!bin) return { ok: false, status: 409, error: `${workers.NAMES[assistant] || assistant} is not on this Mac.` };
+  const old = workers.list().filter((x) => x.work === t.work.id).pop() || null;
+  const cwd = (old && old.cwd) || t.work.folder || project.folder;
+  if (!fs.existsSync(cwd)) return { ok: false, status: 409, error: 'The folder it worked in is no longer there.' };
+  const same = old && (old.assistant || 'claude') === assistant;
+  const session = same ? old.session || (workers.statusOf(old) || {}).session || null : null;
+  if (old && workers.alive(old)) {
+    await workers.end(old, 'the person chose who goes on');
+    for (let i = 0; i < 50 && workers.alive(old); i++) await new Promise((r) => setTimeout(r, 100));
+  }
+  const PATH = assistantPath(path.basename(bin)) || assistantPath(assistant);
+  const prompt = session ? text : planrun.withRules({ ...project, folder: null }, at.file, at.title, text);
+  const r = await workers.start({ work: t.work.id, project: project.id, projectName: project.name, title: at.title, cwd, prompt, bin, env: PATH ? { PATH } : null, assistant, model: t.lead.model || null, resume: session, carry, rules: startedRules({ assistant, plan: at.file, copy: ownCopy(old) }), replaces: old ? old.id : null });
+  if (!r.ok) return r;
+  works.attach(t.work.id, { surfaceId: r.surfaceId, sessionId: r.session, how: 'resume' });
+  const wt = old && worktrees.bySurface(old.surfaceId);
+  if (wt) worktrees.tag(old.surfaceId, { pane: r.pane });
+  wantTick = true; setTimeout(tick, 30);
+  return { ok: true, surfaceId: r.surfaceId };
+}
+
+// The person's words to the work of a conversation: through its worker, started again first when it is over.
+async function talksTellWork(t, text) {
+  const r = await workers.deliverToWork(t.work.id, text, { by: 'talks', kind: 'person' });
+  if (r) return r;
+  const rec = workers.byWork(t.work.id);
+  if (rec && workers.alive(rec)) return { ok: false, status: 409, error: 'Its terminal is open: type there, or give it back first.' };
+  return talksSwapWork(t, { text, carry: null });
+}
+
+// A conversation's routes (hub/docs/TALKS.md "Writing"): each the person's alone (server/person.mjs).
+const TALKS_ACTS = {
+  '/api/talks/new': talks.create, '/api/talks/say': talks.say, '/api/talks/stop': talks.stop, '/api/talks/agent': talks.setAgent,
+  '/api/talks/name': talks.rename, '/api/talks/move': talks.move, '/api/talks/plan': talks.editPlan, '/api/talks/start': talks.start, '/api/talks/item': talks.item,
+};
+async function talksWrite(req, res, p) {
+  const act = p.slice('/api/talks/'.length);
+  let b;
+  try { b = await jsonBody(req, act === 'new' || act === 'say' ? 2 * talk.MAX_SAY + 64 * 1024 : 1e5); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  if (!b || typeof b !== 'object') b = {};
+  try {
+    if (p === '/api/talks/delete') return sendJson(res, 200, talks.remove(b));
+    if (!Object.hasOwn(TALKS_ACTS, p)) return sendJson(res, 404, { error: 'unknown' });
+    const r = await TALKS_ACTS[p](b);
+    wantTick = true; setTimeout(tick, 30);
+    return sendJson(res, 200, { ok: true, talk: r });
+  } catch (e) {
+    if (!e.status) console.error(`talks: ${act}:`, e.stack || e.message);
+    return sendJson(res, e.status || 500, { error: e.message || String(e), ...(e.code ? { code: e.code } : {}), ...(e.project ? { project: e.project } : {}), ...(e.folder ? { folder: e.folder } : {}) });
+  }
+}
+function talksRead(res, p, url) {
+  try {
+    const q = (k) => url.searchParams.get(k);
+    if (p === '/api/talks') return sendJson(res, 200, { ok: true, rows: talks.rows(), ...talks.home() });
+    if (p === '/api/talks/one') return sendJson(res, 200, { ok: true, talk: talks.view(q('id')) });
+    const f = talks.picture(q('id'), q('message'), q('n'));
+    const d = fs.readFileSync(f);
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Content-Length': d.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" });
+    return res.end(d);
+  } catch (e) { return sendJson(res, e.code === 'ENOENT' ? 404 : e.status || 500, { error: e.code === 'ENOENT' ? 'That picture is no longer there.' : e.message }); }
+}
 
 // The Desk as the lead reads it (`ravenry talk desk`, and its first turn): each
 // piece of work not accepted, its state, its line and its model; the projects.
@@ -6217,7 +6557,20 @@ function talkMoveWork(wk, projectWanted) {
 // project already (`code: 'project'`, with that project); a folder there with files in it (`code: 'exists'`, its slug;
 // an empty one is used, as New project uses it). `listAs`: the name it is listed under, when not the name typed (none
 // of its callers now: Talk lists the name typed too, since 2026-12-13).
-async function makeQuietProject({ name, goal, parentFolder = null, listAs = null }) {
+async function makeQuietProject({ name, goal, parentFolder = null, listAs = null, label = null, rules: wanted = [] }) {
+  const { typed, root, elsewhere, err } = checkQuietProject({ name, parentFolder });
+  const r = await create.createProject({ name: typed, listAs: listAs || undefined, goal, kindText: label || undefined, stage: 'Start', parentFolder: elsewhere ? root : undefined }, { cfg: cfg(), settings: (reg && reg.settings) || {}, reserve: () => () => {}, open: false });
+  if (r.reg) afterRegistry(r.reg);
+  if (!r.ok) throw err(r.status || 500, r.error || 'The project was not made.', r.code ? { code: r.code } : {});
+  const p = (r.reg && r.reg.projects || []).find((x) => x.id === r.id);
+  // What its agents should always or never do, as the Rules page writes one: a line each in its CLAUDE.md.
+  for (const text of wanted) {
+    try { deskpages.addRule({ text, file: path.join(r.folderAbs, 'CLAUDE.md'), tag: typed, cfg: cfg() }); } catch (e) { console.error(`project: a rule of ${r.id} was not written:`, e.message); }
+  }
+  return { id: r.id, name: (p && p.name) || listAs || typed, folder: r.folder, folderAbs: r.folderAbs, brief: r.brief };
+}
+// Those refusals, nothing made: a conversation says them when a new project is chosen, long before its Start makes it.
+function checkQuietProject({ name, parentFolder = null }) {
   const err = (status, m, extra = {}) => { const e = new Error(m); e.status = status; Object.assign(e, extra); return e; };
   const typed = String(name || '').replace(/\s+/g, ' ').trim();
   if (!typed) throw err(400, 'Give the project a name first.');
@@ -6239,11 +6592,7 @@ async function makeQuietProject({ name, goal, parentFolder = null, listAs = null
   let full = false;
   try { full = !fs.statSync(folder).isDirectory() || fs.readdirSync(folder).some((f) => f !== '.DS_Store'); } catch { /* not there: made */ }
   if (full) throw err(409, `${short(folder)} is there already. Give the project another name.`, { code: 'exists', folder: short(folder), slug });
-  const r = await create.createProject({ name: typed, listAs: listAs || undefined, goal, stage: 'Start', parentFolder: elsewhere ? root : undefined }, { cfg: cfg(), settings: (reg && reg.settings) || {}, reserve: () => () => {}, open: false });
-  if (r.reg) afterRegistry(r.reg);
-  if (!r.ok) throw err(r.status || 500, r.error || 'The project was not made.', r.code ? { code: r.code } : {});
-  const p = (r.reg && r.reg.projects || []).find((x) => x.id === r.id);
-  return { id: r.id, name: (p && p.name) || listAs || typed, folder: r.folder, folderAbs: r.folderAbs, brief: r.brief };
+  return { typed, root, elsewhere, slug, folder, err };
 }
 
 // Make the project (Talk, the person's tap, docs/TALK.md): made as makeQuietProject makes one, right under the projects
@@ -6729,6 +7078,7 @@ async function worksWrite(req, res, p) {
       if (!view.gate) return sendJson(res, 409, { error: 'It is not waiting at a gate.' });
       if (view.gate.fileOnly) return sendJson(res, 409, { error: 'This gate was passed in the file, not by you: confirm it or reopen it first.' });
       const msg = planrun.writeAnswer(project, at.file, plan.title, { choice: body.choice || null, text: body.text || null, by });
+      talksAnswered(id, view.gate, body);
       wantTick = true;
       const r = await deliverPlan(project, msg, 'answer', { work: id, plan: { file: at.file, title: plan.title }, said: body.choice || body.text || null });
       setTimeout(tick, 30);
@@ -6940,6 +7290,9 @@ async function deskWrite(req, res, p) {
 async function deskSeen(req, res) {
   let body;
   try { body = await jsonBody(req, 1e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  // A conversation's answer, read (server/talks.mjs).
+  const talkId = body && typeof body.key === 'string' && /^talk:\S{1,80}$/.test(body.key) ? body.key.slice(5) : null;
+  if (talkId) { const ok = talks.read(talkId); if (ok) { wantTick = true; setTimeout(tick, 30); } return ok ? sendJson(res, 200, { ok: true }) : sendJson(res, 404, { error: 'That conversation is no longer there.' }); }
   const r = seenCards.noteSeen(body);
   if (r.ok && r.changed) { wantTick = true; setTimeout(tick, 30); }
   return sendJson(res, r.ok ? 200 : r.status || 500, r.ok ? { ok: true, changed: r.changed } : { error: r.error });
@@ -6971,7 +7324,7 @@ async function deskChecks(req, res) {
 function noChatYet(b, file) {
   if (!b) return { error: word('desk.chatCantRead') };
   if (sessionMachine(b.s)) return { error: `Its chat is on its way from ${sessionMachine(b.s)}.`, soon: true };
-  if (b.s.program || asst.kindOf(b.s.assistant) !== 'claude') return { error: 'No chat for that session: Ravenry reads the chats of Claude Code sessions.' };
+  if (b.s.program || !['claude', 'codex'].includes(asst.kindOf(b.s.assistant))) return { error: 'No chat for that session: Ravenry reads the chats of Claude Code and Codex sessions.' };
   return file ? { error: word('desk.chatCantRead') } : { error: word('desk.chatSoon'), soon: true };
 }
 
@@ -6984,7 +7337,7 @@ async function deskChat(req, res, p, url) {
   const key = String(url.searchParams.get('key') || '');
   const b = key ? boardTabs.find((x) => sidebar.sessionKey(x.project.id, x.s) === key) : null;
   const file = b && b.s.transcript && b.s.transcript.path;
-  if (!file || !(chat.isClaudeTranscript(file) || places.isMirroredTranscript(file))) return sendJson(res, 404, noChatYet(b, file));
+  if (!file || !(chat.isChatFile(file) || places.isMirroredTranscript(file))) return sendJson(res, 404, noChatYet(b, file));
   if (p === '/api/desk/chat/image') {
     const pic = chat.chatImage(file, url.searchParams.get('ref') || '');
     if (!pic) return sendJson(res, 404, { error: 'Not a picture of this session\'s chat.' });
@@ -7706,6 +8059,8 @@ async function handleRequest(req, res) {
     // Before its first state is built (a second or two, whatever the data):
     // 503 "starting", at once, never a held request (the app counts any
     // answer as the hub being up; docs in server/access.mjs's 503 too).
+    // Conversations (server/talks.mjs, hub/docs/TALKS.md): the person's words, so the person's alone to read.
+    if (req.method === 'GET' && (p === '/api/talks' || p === '/api/talks/one' || p === '/api/talks/picture')) { if (await refusedAsPerson(req, res, p)) return; return talksRead(res, p, url); }
     // Talk (server/talk.mjs): as the state carries it, and the Desk as the lead reads it.
     if (req.method === 'GET' && p === '/api/talk') return sendJson(res, 200, { ok: true, talk: talkView() });
     if (req.method === 'GET' && p === '/api/talk/desk') return sendJson(res, 200, { ok: true, text: talkDeskText() });
@@ -7921,6 +8276,12 @@ async function handleRequest(req, res) {
       // view: what the phone shows of it (Continue, or Move to Ravenry while it is open elsewhere).
       try { const last = await lastConversation(project); return sendJson(res, 200, { ok: true, projectId: project.id, last, view: phonesess.lastView(last) }); } catch (err) { return sendJson(res, 500, { error: String(err.message || err) }); }
     }
+    // Past conversations across projects, and the projects found in them (server/conversations.mjs).
+    if (req.method === 'GET' && (p === '/api/conversations' || p === '/api/setup/projects' || p === '/api/conversations/chat' || p === '/api/conversations/chat/image')) {
+      if (await refusedAsPerson(req, res, p)) return;
+      if (p.startsWith('/api/conversations/')) return await conversationChat(res, p, url.searchParams);
+      return sendJson(res, 200, p === '/api/conversations' ? await conversationsView(url.searchParams) : await conversationProjects());
+    }
     if (req.method === 'GET' && p === '/api/works') return sendJson(res, 200, { ok: true, works: snapshot.works || [] });
     if (req.method === 'GET' && p === '/api/plan/draft') {
       const project = findProject(url.searchParams.get('projectId') || '');
@@ -8027,6 +8388,7 @@ async function handleRequest(req, res) {
       if (await refusedAsPerson(req, res, p)) return;
       if (p.startsWith('/api/alerts/')) return alertsWrite(req, res, p);
       if (p.startsWith('/api/plan/')) return planWrite(req, res, p);
+      if (p.startsWith('/api/talks/')) return talksWrite(req, res, p);
       if (p === '/api/talk/note') return talkNote(req, res);
       if (p.startsWith('/api/talk/')) return talkWrite(req, res, p);
       if (p === '/api/works/proof') return worksProof(req, res);
@@ -8155,7 +8517,7 @@ async function handleRequest(req, res) {
         // A worker's own request (server/workers.mjs) is held by the hub and answered to its worker; any other, at its daemon.
         const r = await checkpoints.answer({ ...body, by }, (daemon, params) => (daemon === checkpoints.HUB_HELD ? workers.answer(params) : term.ravenryAnswer(daemon, params)));
         body = null;
-        if (r.ok) { wantTick = true; setTimeout(tick, 30); }
+        if (r.ok) { talksCardAnswered(r.checkpoint); wantTick = true; setTimeout(tick, 30); }
         return sendJson(res, r.ok ? 200 : r.status || 500, r.ok ? { ok: true, checkpoint: (({ daemon: _d, ...c }) => cpWords(withPageRun(c)))(r.checkpoint) } : { error: r.error });
       }
       if (p === '/api/sessions/move') {

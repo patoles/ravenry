@@ -437,3 +437,13 @@ export function unguarded() { return { ...fs, ...orig }; }
 
 /** Whether guard() ran. */
 export function isGuarded() { return guarded; }
+
+/**
+ * The protected folders and which of them the board may read now, asking
+ * for none (blockedRoot and the guard ask): { guarded, allowed }, for a
+ * reader that must never make macOS ask (server/conversationscan.mjs).
+ */
+export function standing() {
+  const allowed = [...state].filter(([, s]) => s.state === 'ok').map(([r]) => r);
+  return { guarded: [...new Set([...rootsFor(os.homedir(), process.platform), ...state.keys()])], allowed };
+}

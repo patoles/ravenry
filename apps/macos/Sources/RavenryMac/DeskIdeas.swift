@@ -306,7 +306,7 @@ extension DeskView {
         let title = DK.text(i["title"] as? String ?? i["text"] as? String ?? "", 16, "tx", .semibold)
         let from = i["from"] as? [String: Any] ?? [:]
         let link = RButton(t("ideas.fromReply", ["model": from["model"] as? String ?? t("talk.title"), "time": DeskTalkPage.hm(from["at"] as? String)]) + "  ›", .link) { [weak self] in
-            self?.openTalkAt(reply: from["reply"] as? String)
+            self?.openTalkAt(reply: from["reply"] as? String, talk: from["talk"] as? String)
         }.sizedText(13.5)
         link.titleColor = "work"
         buttons["ideas:reply:\(id)"] = link
@@ -335,8 +335,10 @@ extension DeskView {
     }
 
     /// Talk, at the reply an item came from when the talk is still open (its bubble in sight), else Talk as it is.
-    func openTalkAt(reply: String?) {
+    func openTalkAt(reply: String?, talk: String? = nil) {
         log.append("ideas: talk at \(reply ?? "-")")
+        // The new Desk: the conversation it came from, read whole.
+        if DeskView.newDesk, let talk { nd.talks.open = nil; ndOpenTalk(talk); nd.talks.all = true; return }
         showTalk()
         guard let r = reply else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.talkPage.reveal(reply: r) }
@@ -375,6 +377,7 @@ extension DeskView {
 
     private func talkThrough(item i: [String: Any]) {
         log.append("ideas talk through item \(i["id"] as? String ?? "")")
+        if DeskView.newDesk { ndBoxWith(i["text"] as? String ?? "", project: i["project"] as? String); return }
         showTalk()
         talkPage.keepTalking(i["text"] as? String ?? "")
     }

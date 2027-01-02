@@ -155,7 +155,10 @@ export function questionsOf(p = {}) {
  * write, journal, say, note, C, one, col, sayNow, closeRequest, callOf,
  * afterTurn, clearStopTimers, turnOver, record (an event into events.jsonl) }.
  */
-export function opencodeTransport(rt) {
+export function opencodeTransport(rt, { model = null } = {}) {
+  rt = { withCarry: (p) => p, ...rt };
+  // The model the person chose for its conversation ("provider/model"); none, their own default.
+  const pick = /^([^/]+)\/(.+)$/.exec(model || '');
   // What went wrong is said through the runner (step 6); a side without those (the replays) hears nothing of it.
   rt = { beat() {}, badLine() {}, limitHit() {}, signedOut() {}, streamChanged() {}, turnEnded() {}, ...rt };
   const { st } = rt;
@@ -216,6 +219,7 @@ export function opencodeTransport(rt) {
       const r = await http('POST', '/session', {});
       if (r.status !== 200 || !r.body || !r.body.id) { fail(`${rt.NAME} could not start a session: ${(r.body && (r.body.message || r.body.error)) || r.error || `HTTP ${r.status}`}`); return; }
       s = r.body;
+      if (resume) prompt = rt.withCarry(prompt);
     }
     st.session = s.id;
     st.version = s.version || st.version;
@@ -291,7 +295,7 @@ export function opencodeTransport(rt) {
   async function sendWords(t) {
     if (!ready) { queue.push(t); return; }
     aborted = false;
-    const r = await http('POST', `/session/${encodeURIComponent(st.session)}/prompt_async`, { parts: [{ type: 'text', text: String(t) }] });
+    const r = await http('POST', `/session/${encodeURIComponent(st.session)}/prompt_async`, { ...(pick ? { model: { providerID: pick[1], modelID: pick[2] } } : {}), parts: [{ type: 'text', text: String(t) }] });
     if (r.status !== 204 && r.status !== 200) {
       st.working = false; st.state = 'idle';
       st.error = `${rt.NAME} did not take it: ${(r.body && (r.body.message || (r.body.data && r.body.data.message))) || r.error || `HTTP ${r.status}`}`;

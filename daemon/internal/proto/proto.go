@@ -839,11 +839,14 @@ type Checkpoint struct {
 	Pane      string   `json:"pane,omitempty"`
 	Assistant string   `json:"assistant,omitempty"`
 	Options   []string `json:"options,omitempty"`
-	FreeText  bool     `json:"free_text,omitempty"`
-	Command   string   `json:"command,omitempty"`
-	Cwd       string   `json:"cwd,omitempty"`
-	Why       string   `json:"why,omitempty"`
-	Warning   string   `json:"warning,omitempty"`
+	// About: an ask, what each option means, in the options' order, one
+	// short line each ("" says nothing of that one).
+	About    []string `json:"about,omitempty"`
+	FreeText bool     `json:"free_text,omitempty"`
+	Command  string   `json:"command,omitempty"`
+	Cwd      string   `json:"cwd,omitempty"`
+	Why      string   `json:"why,omitempty"`
+	Warning  string   `json:"warning,omitempty"`
 	// Env: approve, variables the command runs with (a page's button
 	// passes an item's values this way, never inside the command line).
 	Env    map[string]string `json:"env,omitempty"`
@@ -873,10 +876,12 @@ type Checkpoint struct {
 
 type CheckpointNewRequest struct {
 	Envelope
-	Kind     string            `json:"kind"`
-	Title    string            `json:"title"`
-	Pane     string            `json:"pane,omitempty"`
-	Options  []string          `json:"options,omitempty"`
+	Kind    string   `json:"kind"`
+	Title   string   `json:"title"`
+	Pane    string   `json:"pane,omitempty"`
+	Options []string `json:"options,omitempty"`
+	// About: an ask, one line under each option, in their order ("" for none).
+	About    []string          `json:"about,omitempty"`
 	FreeText bool              `json:"free_text,omitempty"`
 	Command  string            `json:"command,omitempty"`
 	Cwd      string            `json:"cwd,omitempty"`

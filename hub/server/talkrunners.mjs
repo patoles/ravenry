@@ -34,6 +34,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import * as cr from './checkerrunners.mjs';
 import * as assistants from './assistants.mjs';
 import * as guarded from './guarded.mjs';
@@ -51,6 +52,15 @@ export function binOf(k, { env = process.env, claudeBin = null } = {}) {
   if (env[TEST_BIN[k]] === '0') return null;
   if (env[TEST_BIN[k]]) return env[TEST_BIN[k]];
   return cr.binOf(k, { env, claudeBin });
+}
+
+// Antigravity CLI can hand a turn to a shared server it finds running (1.6.0 on), whose tools would run outside the
+// sandbox its command is put in here: `--no-server` keeps the turn in its own process. Asked once per binary.
+const alone = new Map();
+function noServer(bin) {
+  if (process.env[TEST_BIN.antigravity]) return [];
+  if (!alone.has(bin)) { let help = ''; try { help = execFileSync(bin, ['--help'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* an older one, or none */ } alone.set(bin, /--no-server\b/.test(help)); }
+  return alone.get(bin) ? ['--no-server'] : [];
 }
 
 export function installed(opts = {}) {
@@ -100,6 +110,7 @@ export function commandOf(k, o) {
   const { bin, dir, model, session, system } = o;
   const env = o.env || process.env;
   const home = env.HOME || os.homedir();
+  if (o.reads) return readingOf(k, o, { env, home });
   if (k === 'claude') {
     return {
       argv: [bin, '-p', '--output-format', 'stream-json', '--verbose', '--model', model || DEFAULT.model, '--permission-mode', 'dontAsk',
@@ -135,13 +146,55 @@ export function commandOf(k, o) {
     const set = { toolPermission: 'always-proceed', enableTerminalSandbox: false, allowNonWorkspaceAccess: false, trustedWorkspaces: [dir] };
     const gem = path.join(home, '.gemini');
     return {
-      argv: [bin, '--output-format', 'stream-json', '--settings', settings, '--disable-slash-commands', '--print-timeout', `${Math.max(1, Number(o.minutes) || 5)}m`,
+      argv: [bin, '--output-format', 'stream-json', '--settings', settings, '--disable-slash-commands', '--print-timeout', `${Math.max(1, Number(o.minutes) || 5)}m`, ...noServer(bin),
         ...(model ? ['--model', model] : []), ...(session ? ['--conversation', session] : []), '-p'],
       env: {}, cwd: dir, files: [[settings, JSON.stringify(set, null, 2) + '\n']], sandbox: 'ravenry', format: 'antigravity', promptArg: true,
       sandboxFiles: [path.join(gem, 'antigravity-cli', 'settings.json'), path.join(gem, 'GEMINI.md'), path.join(gem, 'AGENTS.md')], sandboxDirs: [path.join(gem, 'config')],
     };
   }
   throw new Error(`The lead does not run on ${k}.`);
+}
+
+// The tools of a conversation (docs/TALKS.md): reading files and the web, and nothing else. No command of any kind: a
+// project's own permission rules are never loaded either (it runs in its own folder), so nothing widens this.
+export const READ_TOOLS = ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch'];
+
+/**
+ * One turn of a conversation that reads and changes nothing (docs/TALKS.md, server/talks.mjs), on `k`: the lead's
+ * command (commandOf) with every way to write or run something closed, on top of the sandbox the lead has.
+ * What it is told is in its first message, never in its system prompt: Claude Code sends the system prompt a
+ * conversation began with again on every resume (2.1.358, --system-prompt-snapshot), so "you change nothing" would
+ * follow it into the work.
+ */
+function readingOf(k, o, { env, home }) {
+  const c = commandOf(k, { ...o, system: '', reads: false, env });
+  const drop = (f, n = 2) => { const i = c.argv.indexOf(f); if (i >= 0) c.argv.splice(i, n); };
+  if (k === 'claude') {
+    drop('--append-system-prompt');
+    drop('--allowedTools');
+    drop('--disallowedTools');
+    c.argv.push('--tools', READ_TOOLS.join(','), '--allowedTools', READ_TOOLS.join(','), '--disallowedTools', [...CLAUDE_NO_TOOLS, 'Bash'].join(','));
+    return c;
+  }
+  if (k === 'codex') {
+    // Its own sandbox: no folder writable, not even the temporary ones, and no network for its commands.
+    const common = ['--json', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"', '-c', 'web_search="live"',
+      ...guarded.codexArgs({ writable: [], projects: [...(o.projects || []), o.dir], home, reads: true }), ...cr.CODEX_OFF.flatMap((f) => ['--disable', f]), ...(o.model ? ['-m', o.model] : [])];
+    c.argv = o.session ? [o.bin, 'exec', 'resume', ...common, o.session, '-'] : [o.bin, 'exec', ...common, '-C', o.dir, '-'];
+    return c;
+  }
+  if (k === 'opencode') {
+    const config = JSON.parse(c.env.OPENCODE_CONFIG_CONTENT);
+    config.permission = { ...config.permission, bash: 'deny', task: 'deny', external_directory: 'allow' };
+    c.env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
+    c.files = c.files.map(([f]) => [f, JSON.stringify(config, null, 2) + '\n']);
+    return c;
+  }
+  if (k === 'antigravity') {
+    c.files = c.files.map(([f, text]) => [f, JSON.stringify({ ...JSON.parse(text), permissions: { deny: ['command(*)', 'write_file(*)'] } }, null, 2) + '\n']);
+    return c;
+  }
+  return c;
 }
 
 // ------------------------------------------------------------ what the lead can do, turn to turn
@@ -306,6 +359,63 @@ export function readLine(format, e, acc) {
   const t = typeof e.text === 'string' ? e.text : typeof e.content === 'string' ? e.content : null;
   if (t && t.trim() && e.role !== 'user') { acc.parts.push(t.trim()); return true; }
   return false;
+}
+
+// ------------------------------------------------------------ what an agent did, in a line
+
+const shortCmd = (c) => { const m = /^(?:\S*\/)?(?:ba|z|da)?sh\s+-l?c\s+(['"]?)([\s\S]*)\1$/.exec(String(c || '').trim()); return oneLine(m ? m[2] : c); };
+const oneLine = (x) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim();
+// A shell command that only shows a file: the file it shows.
+const shows = (c) => { const m = /^(?:cat|head|tail|nl|less|bat|sed -n)\b((?:\s+(?:-\S+|\d+|'[\d,$p; ]+'|"[\d,$p; ]+"))*)\s+(?:'([^']+)'|"([^"]+)"|([^\s|;&<>'"]+))\s*$/.exec(c); return m ? m[2] || m[3] || m[4] : null; };
+
+/**
+ * A call as a conversation says it, done: { text, code, file } ("Read", "src/week.js"); `file` when it read one.
+ * `name` and `input` as Claude Code names them (the workers' trace too), or an agent's own.
+ */
+export function didWords(name, input = {}) {
+  const i = input || {};
+  const n = String(name || '').toLowerCase().replace(/[^a-z]/g, '');
+  const file = i.file_path || i.filePath || i.notebook_path || i.Path || i.AbsolutePath || i.TargetFile || i.path || null;
+  if (['read', 'readfile', 'viewfile', 'viewfileoutline'].includes(n)) return { text: 'Read', code: oneLine(file), file: file || null };
+  if (['edit', 'multiedit', 'notebookedit', 'editfile', 'filechange', 'applypatch', 'patch'].includes(n)) return { text: 'Edited', code: oneLine(file), file: null };
+  if (['write', 'writefile', 'writetofile', 'createfile'].includes(n)) return { text: 'Wrote', code: oneLine(file), file: null };
+  if (['grep', 'glob', 'grepsearch', 'findbyname', 'codebasesearch', 'search'].includes(n)) return { text: 'Looked for', code: oneLine(i.pattern || i.Query || i.Pattern || i.query), file: null };
+  if (['list', 'ls', 'listdir', 'listdirectory'].includes(n)) return { text: 'Looked in', code: oneLine(file || i.DirectoryPath), file: null };
+  if (['webfetch', 'readurlcontent', 'readurl'].includes(n)) return { text: 'Read', code: oneLine(i.url || i.Url), file: null };
+  if (['websearch', 'searchweb'].includes(n)) return { text: 'Searched the web for', code: oneLine(i.query || i.Query), file: null };
+  if (['bash', 'shell', 'runcommand', 'commandexecution'].includes(n)) {
+    const c = shortCmd(i.command || i.CommandLine);
+    const f = shows(c);
+    return f ? { text: 'Read', code: f, file: f } : { text: 'Ran', code: c.slice(0, 200), file: null };
+  }
+  return null;
+}
+
+/** What one line of a turn's stream says the agent did, or null (each call said once). */
+export function didOf(format, e, acc) {
+  if (!e || typeof e !== 'object') return null;
+  acc.seen = acc.seen || new Set();
+  const once = (id, name, input) => { if (id && acc.seen.has(id)) return null; const w = didWords(name, input); if (w && id) acc.seen.add(id); return w; };
+  if (format === 'claude') {
+    for (const c of (e.type === 'assistant' && e.message && e.message.content) || []) if (c.type === 'tool_use') return once(c.id, c.name, c.input);
+    return null;
+  }
+  if (format === 'codex') {
+    const it = e.item || {};
+    if (e.type !== 'item.completed') return null;
+    if (it.type === 'command_execution') return once(it.id, 'Bash', { command: it.command });
+    if (it.type === 'web_search') return once(it.id, 'WebSearch', { query: it.query });
+    return null;
+  }
+  if (format === 'opencode') {
+    const p = e.part || {};
+    return e.type === 'tool_use' && p.state ? once(p.callID, p.tool, p.state.input) : null;
+  }
+  if (format === 'antigravity') {
+    const x = e.step_update || {};
+    return e.event === 'step_update' && x.step_type === 'tool' && x.tool_info ? once(`s${x.step_index}`, x.tool_info.name, x.tool_info.parameters) : null;
+  }
+  return null;
 }
 
 /** The reply's words so far: the final result when the stream gave one, else what it said, in order. */

@@ -22,6 +22,9 @@
 //                                     // Code, then Codex
 //   }
 //
+// The projects found in the assistants' own history (GET /api/setup/projects:
+// how recent, how many conversations and copies) are server/conversations.mjs.
+//
 // `short` is the path as people read it ("~/code/app", sayPath). A client
 // draws the list as sent and preselects the first folder, and the first
 // assistant found and signed in (else the first found).

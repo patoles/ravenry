@@ -187,7 +187,8 @@ export function formQuestions(params = {}) {
  * write, journal, say, note, C, one, col, sayNow, closeRequest, callOf,
  * send (a raw line to it), afterTurn, clearStopTimers, turnOver }.
  */
-export function acpTransport(rt, { cli = 'antigravity' } = {}) {
+export function acpTransport(rt, { cli = 'antigravity', model = null } = {}) {
+  rt = { withCarry: (p) => p, ...rt };
   // What went wrong is said through the runner (step 6); a side without those (the replays) hears nothing of it.
   rt = { beat() {}, badLine() {}, limitHit() {}, signedOut() {}, streamChanged() {}, turnEnded() {}, ...rt };
   const { st } = rt;
@@ -235,10 +236,17 @@ export function acpTransport(rt, { cli = 'antigravity' } = {}) {
       r = await call('session/new', { cwd: st.cwd, mcpServers: [] });
       if (r.error || !r.result || !r.result.sessionId) { trouble(r.error); fail(signInWords(r.error) || `${rt.NAME} could not start a session: ${(r.error && r.error.message) || 'no session'}`); return; }
       st.session = r.result.sessionId;
+      if (resume) prompt = rt.withCarry(prompt);
     }
     const res = r.result || {};
     st.model = (res.models && res.models.currentModelId) || st.model;
     st.modelLabel = modelLabelOf(res) || st.modelLabel || null;
+    // The model the person chose for its conversation, where this one is not on it.
+    if (model && model !== st.model) {
+      const m = await call('session/set_model', { sessionId: st.session, modelId: model });
+      if (m.error) rt.note(`       It stays on ${st.modelLabel || st.model || 'its model'}: ${one(m.error.message, 120)}`);
+      else { st.model = model; st.modelLabel = modelLabelOf({ models: { ...(res.models || {}), currentModelId: model } }) || model; }
+    }
     rt.note(`${rt.NAME} ${st.version || ''} on ${st.model || 'its model'}, conversation ${st.session}.`);
     ready = true;
     if (st.state === 'starting') st.state = st.working ? 'working' : 'idle';

@@ -12,17 +12,22 @@ const one = (s, n = 200) => { const x = String(s == null ? '' : s).replace(/\s+/
  * its permission prompts to the runner over stdio, the session given here
  * (`--session-id` the first time, `--resume` after a takeover or a hand
  * back), and the rules the person allowed for this session (`allowed`, as
- * `Bash(npm test *)`), which a new process would have forgotten.
+ * `Bash(npm test *)`), which a new process would have forgotten. `rules`:
+ * what the person's Start allows, and what asks all the same (server/startedrules.mjs).
  */
-export function printArgs({ session, resume = false, allowed = [] }) {
+export function printArgs({ session, resume = false, allowed = [], model = null, rules = null }) {
   const a = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio'];
   a.push(resume ? '--resume' : '--session-id', session);
-  if (allowed.length) a.push('--allowedTools', ...allowed);
+  // The model the person chose for its conversation (server/talks.mjs); none, their own default.
+  if (model) a.push('--model', model);
+  const may = [...new Set([...((rules && rules.allow) || []), ...allowed])];
+  if (may.length) a.push('--allowedTools', ...may);
+  if (rules && rules.ask && rules.ask.length) a.push('--settings', JSON.stringify({ permissions: { ask: rules.ask } }));
   return a;
 }
 
 /** The words of its own terminal on the same session (Open in terminal). */
-export const tuiArgs = (session) => ['--resume', session];
+export const tuiArgs = (session, { model = null } = {}) => ['--resume', session, ...(model ? ['--model', model] : [])];
 
 /**
  * What a call does, as the pane's log, the Desk's Now line and the card

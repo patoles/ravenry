@@ -111,6 +111,8 @@ typealias ProjectStatus = (words: String, color: String, rank: Int, since: Strin
 
 enum DK {
     static func caps(_ s: String, _ color: String = "tx2") -> NSTextField {
+        // The new Desk has no capitals: a small grey name.
+        if Fonts.four { return label(s, NSFont.systemFont(ofSize: 12, weight: .semibold), color == "tx3" ? "tx2" : color) }
         let l = label(s.uppercased(), Fonts.pt(11.5, .semibold), color)
         l.attributedStringValue = NSAttributedString(string: s.uppercased(), attributes: [.font: Fonts.pt(11.5, .semibold), .foregroundColor: Design.color(color), .kern: 0.8])
         return l
@@ -647,7 +649,29 @@ final class DeskPress: Box {
     var hoverFill: String? { didSet { updateTrackingAreas() } }
     private(set) var hovering = false
     /// Lit while what it opens is open (the foot's phone button and its card), the pointer over it or not.
-    var held = false { didSet { fill = held || hovering ? hoverFill : nil } }
+    var held = false { didSet { fill = held || hovering ? hoverFill : restFill } }
+    /// Its fill at rest (a card of the new Desk), back once the pointer leaves it.
+    var restFill: String?
+    /// The whole card opens (the new Desk): Tab reaches it, Return or Space opens it, a ring while it has the keyboard.
+    var opens = false
+    private var beforeRing: (String?, CGFloat)?
+    override var acceptsFirstResponder: Bool { opens && NSApp.currentEvent?.type == .keyDown }
+    override var canBecomeKeyView: Bool { opens && !isHiddenOrHasHiddenAncestor }
+    override var needsPanelToBecomeKey: Bool { opens }
+    override func becomeFirstResponder() -> Bool {
+        guard opens else { return super.becomeFirstResponder() }
+        beforeRing = (ring, ringWidth)
+        ringWidth = 2; ring = "tx2"
+        scrollToVisible(bounds)
+        return true
+    }
+    override func resignFirstResponder() -> Bool {
+        if let b = beforeRing { ringWidth = b.1; ring = b.0; beforeRing = nil }
+        return true
+    }
+    override func keyDown(with e: NSEvent) {
+        if opens, [36, 76, 49].contains(e.keyCode) { onPress?() } else { super.keyDown(with: e) }
+    }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         for t in trackingAreas where t.owner === self { removeTrackingArea(t) }
@@ -661,7 +685,7 @@ final class DeskPress: Box {
     override func mouseExited(with e: NSEvent) {
         guard hoverFill != nil else { return super.mouseExited(with: e) }
         hovering = false
-        fill = held ? hoverFill : nil
+        fill = held ? hoverFill : restFill
     }
     override func mouseDown(with e: NSEvent) {}
     override func mouseUp(with e: NSEvent) {
@@ -948,13 +972,13 @@ final class DeskView: Box {
     var framedWhat: String?
     var onHole: ((NSRect) -> Void)?
     var holeRect: NSRect {
-        let x = nav.isHidden ? 0 : DeskView.sideW
+        let x = nav.isHidden ? 0 : sideWNow
         return NSRect(x: x, y: DeskView.barH, width: max(10, bounds.width - x), height: max(10, bounds.height - DeskView.barH))
     }
     /// The project whose row was last brought into sight in the projects' list.
     private var scrolledTo: String?
     /// The project page's column narrow (its chat open beside it) when last laid out: its head drawn again when that changes.
-    private var ppNarrow: Bool?
+    var ppNarrow: Bool?
     /// Talk (DeskTalk.swift, docs/TALK.md): its own Desk page in place of the main column, the projects column kept.
     let talkPage = DeskTalkPage()
     private(set) var talkShown = false
@@ -969,7 +993,7 @@ final class DeskView: Box {
     func typed(_ f: () -> Void) { typingWrite = true; f(); typingWrite = false }
     /// Bumped for a box when the Desk itself changes what it holds (emptied after a send, a draft loaded, a line
     /// added): its part drawn again then, never for the words typed in it.
-    private(set) var draftGen: [String: Int] = [:]
+    var draftGen: [String: Int] = [:]
     private func draftsChanged<V: Equatable>(_ old: [String: V], _ new: [String: V]) {
         guard !typingWrite else { return }
         for k in Set(old.keys).union(new.keys) where old[k] != new[k] { draftGen[k, default: 0] += 1 }
@@ -1004,7 +1028,7 @@ final class DeskView: Box {
     var rows: [String: DeskPress] = [:]
     var fields: [String: DeskField] = [:]
     /// Your calls as drawn, top to bottom: each card's key and when it was asked (read by the self-test).
-    private(set) var callOrder: [(key: String, at: Date?)] = []
+    var callOrder: [(key: String, at: Date?)] = []
     /// The reply boxes' arrows, by their field's name (read by the self-test).
     var sendButtons: [String: DeskSendButton] = [:]
     /// A pick call's pictures, "call:<id>:<n>" (read by the self-test).
@@ -1012,7 +1036,7 @@ final class DeskView: Box {
     /// The "N of M proven" of each piece of work in Moving, by work (read by the self-test).
     private(set) var provenLabels: [String: NSTextField] = [:]
     /// The replies' previews on the Back to you cards, by card, and the detail's whole reply (read by the self-test).
-    private(set) var folds: [String: DeskFold] = [:]
+    var folds: [String: DeskFold] = [:]
     private(set) var detailReply: DeskWell?
     /// The sessions whose "Give it a done-when" is open in the reply panel (else one line to open it).
     private var doneWhenOpen: Set<String> = []
@@ -1023,8 +1047,9 @@ final class DeskView: Box {
     private var cardUI: [String: CardUI] = [:]
     /// The checkpoint cards of this build, by call, in the order built (a call's card in the column and in the panel):
     /// the one with the keyboard before the build gets it back after.
-    private var checkpointCards: [String: [CheckpointCard]] = [:]
-    static let barH: CGFloat = 64, pad: CGFloat = 28
+    var checkpointCards: [String: [CheckpointCard]] = [:]
+    static var barH: CGFloat { newDesk ? ND.bar : 64 }
+    static let pad: CGFloat = 28
     /// The middle column's least width: a Moving line with its project, its tags, Open its chat, its time and model.
     static let mainMin: CGFloat = 440
     /// The panel's least width: narrower than its own when the window has not the room beside the column.
@@ -1035,10 +1060,12 @@ final class DeskView: Box {
     /// The sidebar's width (the navigation picture A), and where the column starts beside it.
     static let sideW: CGFloat = 256
     static let navX: CGFloat = sideW + pad
+    /// The new Desk (NewDesk.swift): what it keeps, its right column and the foot under an open conversation.
+    let nd = NewDeskState()
 
     init() {
         super.init(fill: "win")
-        for v in [top, sidePages, nav, column, pinBar, pageColumn, traceBar, foot, sideLine, talkPage, carryHost] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = true; addSubview(v) }
+        for v in [top, sidePages, nav, column, nd.wait, nd.foot, pinBar, pageColumn, traceBar, foot, sideLine, talkPage, carryHost] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = true; addSubview(v) }
         pinBar.isHidden = true
         column.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: column.contentView, queue: .main) { [weak self] _ in self?.pinUpdate() }
@@ -1057,6 +1084,7 @@ final class DeskView: Box {
         let line = Box(fill: "sep")
         line.frame = NSRect(x: 0, y: DeskView.barH - 1, width: 6000, height: 1)
         top.addSubview(line)
+        if DeskView.newDesk { line.fill = "sheet-ring"; top.fill = "nd-bar"; sideLine.fill = "sheet-ring"; fill = "win" }
         traceBar.appearance = NSAppearance(named: .darkAqua)
         traceBar.setAccessibilityRole(.button)
         setAccessibilityRole(.group)
@@ -1066,7 +1094,7 @@ final class DeskView: Box {
 
     override var acceptsFirstResponder: Bool { true }
 
-    private var detailShown: Bool { selected != nil || selectedCall != nil || selectedSession != nil }
+    var detailShown: Bool { selected != nil || selectedCall != nil || selectedSession != nil || (ndHere && (nd.pastShown != nil || nd.talks.open != nil)) }
 
     /// The selected session as it last was (its panel drawn from it while the hub's list leaves it out), and since when
     /// it has been missing.
@@ -1083,7 +1111,7 @@ final class DeskView: Box {
 
     /// The open session's hand-off (hub/docs/HANDOFF.md, Where the hand-off lands): its key, its fresh session's id and
     /// tab as the board said them (kept: the old one can leave the board before the fresh one is on it), and since when.
-    private var handOff: (from: String, sid: String?, surface: String?, at: Date)?
+    var handOff: (from: String, sid: String?, surface: String?, at: Date)?
     /// The hand-offs the panel followed, by the old session's key: that session picked again afterwards stays.
     private var handOffsFollowed: Set<String> = []
     /// How long a hand-off's fresh session is waited for before the old one's panel says it has ended.
@@ -1140,7 +1168,7 @@ final class DeskView: Box {
         let W = bounds.width, H = bounds.height, p = DeskView.pad, y0 = DeskView.barH + 24
         top.frame = NSRect(x: 0, y: 0, width: W, height: DeskView.barH)
         // The sidebar (DeskSide.swift): its rows 12 in from its edges, its foot at the bottom, a line at its right edge.
-        let sw = DeskView.sideW, footH: CGFloat = 56
+        let sw = sideWNow, footH: CGFloat = DeskView.newDesk ? 40 : 56
         let cols = columns(W)
         nav.isHidden = !cols.nav; foot.isHidden = !cols.nav; sideLine.isHidden = !cols.nav; sidePages.isHidden = !cols.nav
         sideLine.frame = NSRect(x: sw - 1, y: DeskView.barH, width: 1, height: max(1, H - DeskView.barH))
@@ -1162,7 +1190,7 @@ final class DeskView: Box {
         // The chat drawn at the panel's width, as narrowed.
         if let c = chat, panelTab == .chat, detail != nil, dw > 0, c.width != DeskView.chatWidth(dw) { c.width = DeskView.chatWidth(dw); c.render(force: true) }
         picture?.frame = bounds
-        let x0 = cols.nav ? DeskView.navX : p + 4
+        let x0 = cols.nav ? navXNow : p + 4
         // Beside the detail: 20 between them; else to the right margin. Never past either (a window under the Desk's
         // least width, only for a moment, as it grows to it).
         let over = panelOver(W)
@@ -1191,11 +1219,11 @@ final class DeskView: Box {
         column.isHidden = talkShown || filed || under || onOwnPage; pageColumn.isHidden = talkShown || filed || under || !onOwnPage
         pinBar.isHidden = column.isHidden || !pinOn
         traceBar.isHidden = talkShown || traceA != nil || page != nil || under; talkPage.isHidden = !talkShown
-        if talkShown { talkPage.frame = NSRect(x: DeskView.navX, y: DeskView.barH, width: max(10, W - DeskView.navX), height: max(10, H - DeskView.barH)) }
+        if talkShown { talkPage.frame = NSRect(x: navXNow, y: DeskView.barH, width: max(10, W - navXNow), height: max(10, H - DeskView.barH)) }
         // A page file under the sidebar: from the sidebar's edge to the window's.
         if let pv = pageView {
             // Its content on the Desk's column (the file page has its own 17 in; the column starts pad in).
-            let x = cols.nav ? DeskView.sideW : 0
+            let x = cols.nav ? sideWNow : 0
             let bh: CGFloat = headBand.map { $0.superview === self ? ceil($0.fittingSize.height) + 16 : 0 } ?? 0
             if let b = headBand, b.superview === self { b.frame = NSRect(x: x + 24, y: DeskView.barH + 12, width: max(10, W - x - 48), height: bh - 16) }
             pv.frame = NSRect(x: x, y: DeskView.barH + bh, width: max(10, W - x), height: max(10, H - DeskView.barH - bh))
@@ -1214,16 +1242,18 @@ final class DeskView: Box {
             if ppNarrow != nil, n != ppNarrow { DispatchQueue.main.async { [weak self] in guard let self else { return }; self.signature = ""; self.update(self.current) } }
             ppNarrow = n
         }
+        if DeskView.newDesk { ndPlace() }
     }
 
     /// The columns at a width: the panel at its own width while the column keeps its least beside it, else narrowed
     /// down to its least; past that the sidebar folds away.
-    private func columns(_ W: CGFloat) -> (nav: Bool, dw: CGFloat) {
+    func columns(_ W: CGFloat) -> (nav: Bool, dw: CGFloat) {
         // The sidebar stays at every width (the maintainer's notes, 2026-12-01: never gone with nothing in its place);
         // only Ctrl+Cmd+S folds it (sideHidden).
         let nav = !sideHidden
         guard detailShown else { return (nav, 0) }
-        let x0 = nav ? DeskView.navX : DeskView.pad + 4
+        if ndHere { return (nav, ndFrames(W).left) }
+        let x0 = nav ? navXNow : DeskView.pad + 4
         let least = min(detailW, DeskView.detailMin)
         let room = W - x0 - 20 - 24 - DeskView.mainMin
         if room >= least { return (nav, min(detailW, room)) }
@@ -1234,13 +1264,15 @@ final class DeskView: Box {
     var sideHidden = false { didSet { if sideHidden != oldValue { needsLayout = true } } }
     func toggleSide() { sideHidden.toggle(); log.append("sidebar \(sideHidden ? "folded" : "back")") }
     /// The panel lies over the main column (a window too narrow for both).
-    private func panelOver(_ W: CGFloat) -> Bool {
+    func panelOver(_ W: CGFloat) -> Bool {
         let c = columns(W)
-        return c.dw > 0 && c.dw >= W - (c.nav ? DeskView.navX : DeskView.pad + 4) - 24 - 1
+        return c.dw > 0 && c.dw >= W - (c.nav ? navXNow : DeskView.pad + 4) - 24 - 1
     }
     /// Cmd+W on the Desk: what it has open closes (a picture, a proof, the panel, Talk, a page); nil when nothing is.
     func closeFront() -> String? {
         if picture != nil { closePicture(); return "picture" }
+        if ndHere, nd.pastShown != nil { ndClose(); return "past" }
+        if ndHere, nd.talks.open != nil, selected == nil, selectedSession == nil, selectedCall == nil { ndClose(); return "conversation" }
         if selectedProof != nil { closeProof(); return "proof" }
         if detailShown { selected = nil; selectedCall = nil; selectedSession = nil; signature = ""; update(current); return "panel" }
         if talkShown { talkShown = false; signature = ""; update(current); return "talk" }
@@ -1248,12 +1280,14 @@ final class DeskView: Box {
         return nil
     }
     /// The chat's width in a panel this wide (the card's padding and the chat's own margin).
-    static func chatWidth(_ panel: CGFloat) -> CGFloat { panel - 36 - 12 }
+    static func chatWidth(_ panel: CGFloat) -> CGFloat { panel - (newDesk ? 32 : 36) - 12 }
 
     // MARK: what it shows
 
     /// Talk, from its row at the foot of the projects column.
     func showTalk() {
+        // The new Desk has no page of its own for it: the box.
+        if DeskView.newDesk { ndBoxWith(""); return }
         if framed { host?.unframe() }
         leavePage()
         talkShown = true
@@ -1286,7 +1320,7 @@ final class DeskView: Box {
         m.addItem(MenuAction.item(t("pp.openInTerminal")) { [weak self] in self?.host?.openSession(x.key) })
         return m
     }
-    private func sessionMenuButton(_ st: HubState, _ x: HubDeskSession) -> NSView {
+    func sessionMenuButton(_ st: HubState, _ x: HubDeskSession) -> NSView {
         let more = DeskPress(radius: 7)
         let dots = hstack([fixedLabel("···", Fonts.pt(15, .bold), "tx2")], spacing: 0, insets: NSEdgeInsets(top: 2, left: 6, bottom: 4, right: 6))
         more.addSubview(dots)
@@ -1306,7 +1340,8 @@ final class DeskView: Box {
     }
 
     /// Talk, its box filled with words for the person to finish and send (a project's Talk about it, Draft it in Talk).
-    func talkAbout(_ words: String) {
+    func talkAbout(_ words: String, project: String? = nil) {
+        if DeskView.newDesk { ndBoxWith(words, project: project); return }
         showTalk()
         talkPage.field.stringValue = words
         talkPage.field.invalidateIntrinsicContentSize()
@@ -1415,6 +1450,8 @@ final class DeskView: Box {
 
     /// Open its chat: the session's panel on Chat, at its foot, or at its last reply (Read it all).
     func openChat(_ key: String, lastReply: Bool = false) {
+        // The work of a conversation is that conversation.
+        if DeskView.newDesk, let st = current, let id = ndTalkOf(st, chat: key)?["id"] as? String { ndOpenTalk(id); return }
         chatChosen(key, lastReply: lastReply)
         update(current)
     }
@@ -1447,7 +1484,7 @@ final class DeskView: Box {
         update(current)
     }
 
-    private func attachChat(_ key: String, lastReply: Bool) {
+    func attachChat(_ key: String, lastReply: Bool) {
         if let c = chat, c.key == key { c.reopen(lastReply: lastReply); return }
         chat?.active = false
         if let c = chatsKept.first(where: { $0.key == key }) { chat = c; chatsKept = [c] + chatsKept.filter { $0 !== c }; c.reopen(lastReply: lastReply); return }
@@ -1526,6 +1563,12 @@ final class DeskView: Box {
     /// Esc: the detail closes, else back to all projects. False: nothing to do.
     func escape() -> Bool {
         if picture != nil { closePicture(); return true }
+        if let m = nd.menu { m.close(); return true }
+        if ndHere, nd.pastShown != nil { ndClose(); log.append("esc: past"); return true }
+        if ndHere, nd.talks.renaming || nd.talks.editing != nil { nd.talks.renaming = false; nd.talks.editing = nil; ndAgain(); log.append("esc: words"); return true }
+        if ndHere, nd.talks.open != nil, selected == nil, selectedSession == nil, selectedCall == nil { ndClose(); log.append("esc: conversation"); return true }
+        if ndHere, !detailShown, nd.talks.options { nd.talks.options = false; nd.talks.new = false; ndAgain(); log.append("esc: options"); return true }
+        if ndHere, nd.boxOpen { nd.boxOpen = false; ndAgain(); log.append("esc: box"); return true }
         if talkShown { talkShown = false; signature = ""; update(current); log.append("esc: talk"); return true }
         // A page of your own: back to Pages, where it was opened from; else (Activity too) the Desk.
         if page != nil { pageBack(); log.append("esc: page"); return true }
@@ -1546,7 +1589,7 @@ final class DeskView: Box {
     }
 
     /// The pieces of work of a project (nil: all); accepted and done ones only today's.
-    private func shown(_ st: HubState, _ pid: String?) -> [HubWork] {
+    func shown(_ st: HubState, _ pid: String?) -> [HubWork] {
         st.works.filter { w in (pid == nil || w.project == pid) && (w.state != "accepted" || When.date(w.acceptedAt).map { Calendar.current.isDate($0, inSameDayAs: When.now()) } ?? false) }
     }
 
@@ -1606,7 +1649,7 @@ final class DeskView: Box {
     private var partsEpoch = ""
     /// The part being built and whether it is built beside the one shown, to compare (RAVENRY_MAC_PARTS_CHECK): a part
     /// that rebuilds the view shown in place does so only for its own key, never for the copy beside it.
-    private var makingPart: (key: String, beside: Bool)?
+    var makingPart: (key: String, beside: Bool)?
     /// The parts built and the ones used again at the last build (SelfTestPerf.swift).
     private(set) var partsLast = (built: 0, reused: 0)
 
@@ -1720,6 +1763,7 @@ final class DeskView: Box {
         for (name, m) in viewState() where !skip.contains(name) {
             for (k, v) in m where on(k) { p.append("\(name):\(k)=\(v)") }
         }
+        if DeskView.newDesk { p.append("rail:\(ndRail)") }
         // Which one is selected, by its id, never only that one of its ids is: a part showing two rows draws its ring
         // again when the selection moves from one to the other (2026-12-02: "selected working card highlight doesnt
         // change when I select an other card").
@@ -1754,7 +1798,7 @@ final class DeskView: Box {
             if let p = x as? DeskPress { out.append("p\(p.key)|\(p.fill ?? "")") }
             // A selection's ring or fill, a band's colour: what marks a row, never only its words.
             // (A box words are typed in is lit while it has the keyboard: the keyboard's, never the part's.)
-            else if let b = x as? Box { out.append("x\(h ? "-" : "")\(b.wellOnFocus || b is DeskSayBox || b is DeskSteerBox ? "well" : b.fill ?? "")|\((b as? DeskSayBox)?.own == true ? "own" : b.ring ?? "")") }
+            else if let b = x as? Box { out.append("x\(h ? "-" : "")\(b.wellOnFocus || b is DeskSayBox || b is DeskSteerBox ? "well" : b.fill ?? "")|\((b as? DeskSayBox)?.own == true ? "own" : (b.ringsOnFocus ? b.beforeFocus?.0 ?? b.ring : b.ring) ?? "")") }
             // A box's field is its first view (DeskSayBox, DeskSteerBox, wellBox).
             if let a = aside, x === a.home { walk(a.field, h) }
             for c in x.subviews { walk(c, h) }
@@ -1851,6 +1895,7 @@ final class DeskView: Box {
         // it last was until it comes back. It closes only when the person closes it; a session gone from the board
         // for good says so in its panel (sessionEnded); one that handed off moves to its fresh session (followHandOff).
         followHandOff(st)
+        if DeskView.newDesk { ndFirstCheck(st); ndFollow(st) }
         if let k = selectedSession {
             if let x = st.deskSession(k) ?? pageSession(k) { heldSession = x; heldGoneSince = nil }
             else if heldSession?.key == k {
@@ -1878,7 +1923,7 @@ final class DeskView: Box {
         // The panel's own subject as it draws it (panelSubject): a work or a session the Desk does not list changes it too.
         let sigObj: [String: Any] = ["px": panelSubject(st), "w": allWs.map(\.raw), "c": allCalls.map { ["id": $0["id"] ?? "", "s": $0["state"] ?? "", "w": $0["workId"] ?? "", "v": (($0["variants"] as? [Any]) ?? []).count, "h": ($0["words"] as? [String: Any])?["head"] ?? "", "r": DeskView.recommended($0) ?? -1] },
                                       "s": scope ?? "", "sel": selected ?? "", "call": selectedCall ?? "", "b": busy.sorted(), "p": st.projects.map(\.id),
-                                      "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
+                                      "nd": DeskView.newDesk ? ndSig(st) : "", "d": allDs.map(\.raw), "ds": st.deskStatus, "ss": selectedSession ?? "", "st": showStale, "ed": editingChecks.sorted(), "mk": making.sorted(),
                                       "ck": checkDrafts.mapValues { $0.count }, "ap": askPosting.sorted(), "la": localAsk.mapValues(\.askedAt), "sa": stoppedAsk, "wo": writeOwn.sorted(), "rs": replyShown.sorted(), "tab": panelTab == .chat, "pf": selectedProof ?? "", "tk": st.raw["talk"] ?? NSNull(), "rst": st.raw["restart"] ?? NSNull(), "sn": st.raw["deskSeen"] ?? NSNull(), "so": seenOpened.sorted(), "ts": talkShown, "us": st.raw["usage"] ?? NSNull(), "uo": usagePop?.isShown == true,
                                       "pg": page ?? "", "fr": framed, "fw": framedWhat ?? "", "io": host?.idleOpen() ?? false, "pp": projectData == nil ? "" : projectPageData?.sig ?? "", "da": doneAll, "nt": noticeSig, "pgs": st.pages.map { "\($0.key)|\($0.label)|\($0.number ?? -1)|\($0.countLabel ?? "")|\($0.project ?? "")" }, "oo": host?.openOn() ?? "", "vs": viewState().map { "\($0.0)=\($0.1.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" })" }]
         let sig = (try? JSONSerialization.data(withJSONObject: sigObj, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
@@ -1905,10 +1950,13 @@ final class DeskView: Box {
         lastSigNoIdle = sigNoIdle
         signature = sig
         updateBuilt = true
+        // The new Desk's four text sizes and two weights, in all it builds (NewDesk.swift).
+        Fonts.four = ndHere
+        defer { Fonts.four = false }
         // Where the person is in the column, read before anything is built or the box with the keyboard is set aside,
         // so the cards he reads stay where they are on the screen after the build (holdPlace; docs/NAVIGATION.md,
         // "The Desk's column holds its place"). The same page as the last build only: another page opens where it opens.
-        let holdWhat = "\(scope ?? "")|\(page ?? "")|\(talkShown)|\(framed)"
+        let holdWhat = "\(scope ?? "")|\(page ?? "")|\(talkShown)|\(framed)\(ndHere && detailShown ? "|open" : "")"
         let hold = holdWhat == lastHoldWhat ? holdTake(main) : nil
         lastHoldWhat = holdWhat
         // The head pinned at the column's top stays as it is while the column is built and held (pinUpdate after).
@@ -1959,13 +2007,14 @@ final class DeskView: Box {
         step("state")
         seenWatchStart()
         if !columnOnly {
+            if DeskView.newDesk { ndTop(st); ndFootBuild(st) } else {
             buildTop(st, ws, calls, ds)
-            buildFoot()
+            buildFoot() }
             chromeFrom = (st, chromeSig)
         } else { partsUsed.formUnion(parts.keys.filter { $0.hasPrefix("side:") }) }
         if talkShown { talkPage.update(st) }
         step("top")
-        let side = columnOnly ? nil : sideAll(st, allWs, allCalls, allDs)
+        let side = columnOnly ? nil : DeskView.newDesk ? ndSide(st, allWs, allCalls, allDs) : sideAll(st, allWs, allCalls, allDs)
         if let side, sidePages.subviews.first !== side.pages || sidePages.subviews.count != 1 {
             sidePages.subviews.forEach { $0.removeFromSuperview() }
             side.pages.translatesAutoresizingMaskIntoConstraints = true
@@ -1974,10 +2023,11 @@ final class DeskView: Box {
         step("side")
         // Laid out once below, at the widths the panel leaves them (each laid out here first, then again beside a panel
         // that opened or closed).
+        let waitY = nd.wait.contentView.bounds.origin.y
         let navY = nav.contentView.bounds.origin.y, mainY = main.contentView.bounds.origin.y
         // The row at the top of the column's sight when it is scrolled down: it stays where it is on the screen when rows
         // come or go above it (a call arriving, one answered), so what is under his pointer is what he was about to press.
-        if let side { nav.set(side.list, layout: false) }
+        if let side { nav.set(side.list, spacing: [:], layout: false) }
         step("sideSet")
         mainGaps = [:]
         // The Desk's column under Talk or a page (the page file, Activity, Pages): its cards kept as they were, never
@@ -1989,12 +2039,12 @@ final class DeskView: Box {
         } else {
             if page == "ideas" { fetchIdeas() }
             if page == "rules" { fetchRules() }
-            let v = page == "pages" ? pagesList(st) : page == "activity" ? activityPage(st) : page == "ideas" ? ideasPage(st) : page == "rules" ? rulesPage(st) : mainAll(st, ws, calls, ds)
+            let v = page == "pages" ? pagesList(st) : page == "activity" ? activityPage(st) : page == "ideas" ? ideasPage(st) : page == "rules" ? rulesPage(st) : ndHere ? ndMain(st, ws, calls, ds) : mainAll(st, ws, calls, ds)
             step("main")
             main.set(v, spacing: mainGaps, layout: false)
         }
         step("mainSet")
-        buildTrace(st, ws)
+        if !DeskView.newDesk { buildTrace(st, ws) }
         // The panel beside it (a proof opened large, a session's panel) before the notices: a nudge or a failure on its
         // note box or its buttons is said under them too, never lost or sent to the head.
         let was = detail
@@ -2045,6 +2095,7 @@ final class DeskView: Box {
         layoutSubtreeIfNeeded()
         nav.keep(navY)
         main.keep(mainY)
+        if ndHere { nd.wait.keep(waitY); ndAfterBuild() }
         if let h = hold { holdPlace(h, main) }
         // A call that came above what is read, out of sight: said on the head pinned at the column's top (DeskPin.swift).
         pinBusy = false
@@ -2078,7 +2129,7 @@ final class DeskView: Box {
     }
 
     /// A field to give the keyboard to after the next build (a new check line).
-    private var wantFocus: String?
+    var wantFocus: String?
 
     /// The next build changes only the column (DeskSeen.swift seenRefold: a seen call folded or opened again).
     var seenColumnOnly = false
@@ -2275,7 +2326,10 @@ final class DeskView: Box {
         // What the new one was built with: what it does, what it says when empty, whether it takes words now.
         f.onChange = n.onChange; f.onSubmit = n.onSubmit; f.onPictures = n.onPictures; f.sendEmpty = n.sendEmpty; f.onEmpty = n.onEmpty
         if let a = f as? DeskSayField, let b = n as? DeskSayField { a.ownWords = b.ownWords }
-        f.placeholderString = n.placeholderString; f.isEnabled = n.isEnabled; f.toolTip = n.toolTip
+        f.placeholderString = n.placeholderString
+        // One in its own colour (the new Desk's box) is not in placeholderString: lost, the box came back with no words in it.
+        if let a = n.placeholderAttributedString, a.length > 0 { f.placeholderAttributedString = a }
+        f.isEnabled = n.isEnabled; f.toolTip = n.toolTip
         if let a = f as? DeskSayField, let b = n as? DeskSayField { a.focusChanged = b.focusChanged; a.focusChanged?(true); a.invalidateIntrinsicContentSize() }
         if let s = f as? DeskSayField { (box as? DeskSayBox)?.field = s; (box as? DeskSteerBox)?.field = s }
         fields[c.key] = f
@@ -2287,7 +2341,7 @@ final class DeskView: Box {
     /// The top bar as last built: what it was built from and what it registered. Built again only when what it shows
     /// changed (every build drew it anew, and the window laid out, drew and gave cursor rects to its new views again:
     /// the flow check of 0.1.129, a press on a session's row at 140 to 200 ms).
-    private var topBuilt: (sig: String, rows: [String: DeskPress], buttons: [String: RButton])?
+    var topBuilt: (sig: String, rows: [String: DeskPress], buttons: [String: RButton])?
     /// The sidebar's foot as last built (DeskSide.swift buildFoot), the same way.
     var footBuilt: (sig: String, rows: [String: DeskPress])?
     /// The pinned pages' height, by the view it was measured on.
@@ -2372,7 +2426,7 @@ final class DeskView: Box {
 
     /// The plan usage chip: the gauge, the tightest window's bar, its percent and "Claude Code, week"; dashed and "Plan
     /// usage" when nothing is known. Ringed in blue while its popover is open.
-    private func usageChip(_ u: [String: Any]) -> NSView {
+    func usageChip(_ u: [String: Any]) -> NSView {
         let (p, words) = DeskUsage.chipWords(u)
         var parts: [NSView?] = [DeskGauge(), DeskUsageBar(p, width: 46)]
         if let p { parts.append(fixedLabel("\(p)%", NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold), "tx")) }
@@ -2418,7 +2472,8 @@ final class DeskView: Box {
             self.signature = ""
             self.update(self.current)
         }
-        pop.show(relativeTo: anchor.convert(anchor.bounds, to: top), of: top, preferredEdge: .maxY)
+        if DeskView.newDesk { pop.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxX) }
+        else { pop.show(relativeTo: anchor.convert(anchor.bounds, to: top), of: top, preferredEdge: .maxY) }
         signature = ""
         update(current)
     }
@@ -2446,7 +2501,7 @@ final class DeskView: Box {
     }
 
     /// What works now, in the projects shown: the board's Working count (an older hub: the sessions working).
-    private func workingCount(_ st: HubState, _ scope: String?) -> Int {
+    func workingCount(_ st: HubState, _ scope: String?) -> Int {
         if st.desk { return st.deskCount("work", scope) }
         return st.projects.filter { scope == nil || $0.id == scope }.flatMap(\.sessions).filter { $0.state == "working" && $0.program == nil && !$0.handed }.count
     }
@@ -2802,6 +2857,7 @@ final class DeskView: Box {
     /// A call's card: the lead band, the project bold with the title grey under it, then what it asks and its answers;
     /// a press on its text does what it did (`press`), its controls their own.
     func callShell(_ h: CallHead, _ body: [NSView?], key: String, press: @escaping () -> Void) -> NSView {
+        if DeskView.newDesk { return ndShell(h, body, key: key, press: press) }
         var head: [NSView?] = [h.machine.map { hstack([DK.headline(h.project, 15), DK.machineTag($0, kind: h.machineKind, away: h.away), spring()], spacing: 8) } ?? DK.headline(h.project, 15)]
         let title = DK.ownTitle(h.project, h.title)
         if let tt = title { head.append(yields(label(tt, Fonts.pt(13), "tx2"), fill: false)) }
@@ -2829,7 +2885,7 @@ final class DeskView: Box {
 
     /// What a call asks, large. Not selectable: a click on it is a click on the card's text (it opens what the card does).
     static func question(_ s: String) -> NSView {
-        let c = spaced(DK.text(s, 18, "tx", .bold), 1.3)
+        let c = spaced(DK.text(s, newDesk ? 17 : 18, "tx", newDesk ? .semibold : .bold), newDesk ? 1.25 : 1.3)
         c.text.isSelectable = false
         return c
     }
@@ -2853,7 +2909,8 @@ final class DeskView: Box {
     /// another; `three`: three across (a failure's three answers).
     func keyRows(_ rows: [DeskKeyRow], three: Bool = false) -> NSView? {
         guard !rows.isEmpty else { return nil }
-        let short = rows.allSatisfy { $0.title.count <= 40 && $0.sub == nil }
+        // On the new Desk a short choice keeps its line under it side by side as well (A6).
+        let short = rows.allSatisfy { $0.title.count <= 40 && ($0.sub == nil || (DeskView.newDesk && ($0.sub?.count ?? 0) <= 60)) }
         return DeskKeyGrid(rows, maxCols: short ? (three ? 3 : 2) : 1, minW: 230)
     }
 
@@ -2863,6 +2920,12 @@ final class DeskView: Box {
     /// The option the agent recommends, by its index (the card's words), or nil.
     static func recommended(_ cp: [String: Any]) -> Int? {
         ((cp["words"] as? [String: Any])?["recommended"] as? [String: Any])?["index"] as? Int
+    }
+
+    /// What the n-th choice means, one short line under it (the card's words, `about`), or nil.
+    static func about(_ cp: [String: Any], _ n: Int) -> String? {
+        guard let a = (cp["words"] as? [String: Any])?["about"] as? [Any], n < a.count, let s = a[n] as? String, !s.isEmpty else { return nil }
+        return s
     }
 
     /// The line under the question (the recommended mark picture B): its letter on a blue tile, "Recommended: the notes
@@ -2921,6 +2984,41 @@ final class DeskView: Box {
     /// gave for it (`ph`).
     func ownWords(_ key: String, opts: Bool = true, ph: String? = nil, submit: @escaping (String) -> Void) -> NSView {
         sayBox(key, ph ?? t(opts ? "pdesk.sayInWords" : "pdesk.typeAnswer"), own: true, submit: submit)
+    }
+
+    /// The new Desk: the same box taking a picture or a file pasted or dropped on it, as the reply box does, since the
+    /// question stands in that box's place. It goes with the words: `paths` to a session asking, their places in the
+    /// words of a card's answer (as the hub writes them in a message).
+    func answerBox(_ key: String, _ x: HubDeskSession?, opts: Bool, ph: String? = nil, submit: @escaping (String, [DeskPick]) -> Void) -> NSView {
+        guard DeskView.newDesk, let x else { return ownWords(key, opts: opts, ph: ph) { submit($0, []) } }
+        let k = x.key
+        let send: (String) -> Void = { [weak self] said in
+            let picks = DeskAttach.picks[k] ?? []
+            if picks.contains(where: { $0.saving }) {
+                self?.log.append("attach answer waits \(k)")
+                DeskAttach.waiting[k] = { submit(said, DeskAttach.picks[k] ?? []) }
+                return
+            }
+            submit(said, picks)
+        }
+        let box = ownWords(key, opts: opts, ph: ph, submit: send)
+        guard let f = fields[key] else { return box }
+        f.onPictures = { [weak self] items in self?.attach(x, items) }
+        f.sendEmpty = { !(DeskAttach.picks[k] ?? []).isEmpty }
+        DeskAttach.boxes[k] = DeskPicksPlace(box, f)
+        if let strip = picksStrip(k) { DeskAttach.putOver(strip, in: box, field: f) }
+        let well = DeskDropRow(box)
+        well.onItems = { [weak self] items in self?.attach(x, items) }
+        return well
+    }
+    /// A card's answer with what was added: each file's place after the words.
+    static func withPicks(_ s: String, _ picks: [DeskPick]) -> String {
+        ([s.trimmingCharacters(in: .whitespacesAndNewlines)] + picks.compactMap(\.path).map { $0.replacingOccurrences(of: #"([^A-Za-z0-9_./~-])"#, with: #"\\$1"#, options: .regularExpression) }).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+    /// The session a card was asked from, while it lives.
+    func askerOf(_ st: HubState, _ cp: [String: Any]) -> HubDeskSession? {
+        guard let p = cp["projectId"] as? String, let s = cp["surfaceId"] as? String else { return nil }
+        return anySession(st, "\(p)/\(s)")
     }
 
     /// A failure call's {reset} as this Mac says a time: "18:30", "tomorrow 09:00", "Fri 09:00".
@@ -2984,7 +3082,7 @@ final class DeskView: Box {
         return hstack([DeskMark(i, "link", size: 14), b], spacing: 5)
     }
 
-    private func projectName(_ st: HubState, _ id: String?) -> String? {
+    func projectName(_ st: HubState, _ id: String?) -> String? {
         guard let id else { return nil }
         return st.project(id)?.name ?? id
     }
@@ -3034,7 +3132,7 @@ final class DeskView: Box {
         return head
     }
 
-    private func callCard(_ st: HubState, _ cp: [String: Any]) -> NSView {
+    func callCard(_ st: HubState, _ cp: [String: Any]) -> NSView {
         let id = cp["id"] as? String ?? ""
         let work = st.work(cp["workId"] as? String)
         let sk = (cp["projectId"] as? String).flatMap { p in (cp["surfaceId"] as? String).map { "\(p)/\($0)" } }
@@ -3050,7 +3148,7 @@ final class DeskView: Box {
 
     /// A call's card, under its band: what it asks and its answers (ask, approve, a worker's permission or failure,
     /// pick), its box, its own note; drawn on its card and, for a call of no session, in the panel.
-    private func callBody(_ st: HubState, _ cp: [String: Any]) -> [NSView?] {
+    func callBody(_ st: HubState, _ cp: [String: Any]) -> [NSView?] {
         let id = cp["id"] as? String ?? ""
         let w = cp["words"] as? [String: Any] ?? [:]
         let kind = cp["kind"] as? String ?? "ask"
@@ -3072,12 +3170,18 @@ final class DeskView: Box {
             let opts = cp["options"] as? [String] ?? []
             let rec = DeskView.recommended(cp)
             items.append(keyRows(opts.enumerated().map { n, o in
-                let r = keyRow("call:\(id):\(n)", o, key: DeskView.letter(n), busy: isBusy) { [weak self] in self?.answer(id, ["choice": n], said: o) }
+                let r = keyRow("call:\(id):\(n)", o, key: DeskView.letter(n), sub: DeskView.about(cp, n), busy: isBusy) { [weak self] in self?.answer(id, ["choice": n], said: o) }
                 r.recommended = n == rec
                 return r
             }))
             if (cp["free_text"] as? Bool ?? true) || opts.isEmpty {
-                items.append(ownWords(id, opts: !opts.isEmpty) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
+                let x = askerOf(st, cp)
+                items.append(answerBox(id, x, opts: !opts.isEmpty) { [weak self] s, picks in
+                    let words = DeskView.withPicks(s, picks)
+                    guard self?.cardTooLong(id, words) == false else { return }
+                    if let k = x?.key { DeskAttach.picks[k] = nil }
+                    self?.answer(id, ["text": words], said: s.isEmpty ? picks.map(\.name).joined(separator: ", ") : s)
+                })
             }
         case "approve":
             let why = (cp["why"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -3134,9 +3238,9 @@ final class DeskView: Box {
                 }
                 row.setAccessibilityLabel(t("pdesk.pickRow", ["letter": letter, "name": name]))
                 row.recommended = n == rec
-                picks.append(DeskPickTile(picture: img, row: row))
+                picks.append(DeskView.newDesk ? NDPickTile(picture: img, row: row) : DeskPickTile(picture: img, row: row))
             }
-            items.append(DeskKeyGrid(picks, maxCols: 3, minW: 300))
+            items.append(DeskView.newDesk ? DeskKeyGrid(picks, maxCols: 2, minW: 120, gap: 12) : DeskKeyGrid(picks, maxCols: 3, minW: 300))
             // The ask card's box under the pictures: Send answers the pick in words, on the ask's route (its free text),
             // back to the agent in place of a label; words typed before a row is pressed go with that pick as its note.
             items.append(ownWords(id, ph: qw?["say"] as? String) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
@@ -3147,14 +3251,14 @@ final class DeskView: Box {
             if let ctx = host?.cardCtx() ?? nil {
                 let u = cardUI[id] ?? CardUI()
                 cardUI[id] = u
-                let c = CheckpointCard(cp, ui: u, ctx: ctx, key: id)
+                let c = CheckpointCard(cp, ui: u, ctx: ctx, key: id, bare: DeskView.newDesk)
                 c.fill = nil; c.ring = nil
                 checkpointCards[id, default: []].append(c)
                 items.append(c)
             }
         }
         // A worker's own request or question ends on its own note (the permission picture A), with no foot under it.
-        if let wk = work, kind != "permission", kind != "call", qw == nil { items.append(DeskView.callFoot(forWork(wk), nil)) }
+        if !DeskView.newDesk, let wk = work, kind != "permission", kind != "call", qw == nil { items.append(DeskView.callFoot(forWork(wk), nil)) }
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         return items
     }
@@ -3258,7 +3362,7 @@ final class DeskView: Box {
         let subs = qw["options"] as? [[String: Any]] ?? []
         let rec = DeskView.recommended(cp)
         items.append(DeskKeyGrid(opts.enumerated().map { n, o in
-            let r = keyRow("call:\(id):\(n)", o, key: DeskView.letter(n), sub: n < subs.count ? subs[n]["sub"] as? String : nil, busy: isBusy) { [weak self] in self?.answer(id, ["choice": n], said: o) }
+            let r = keyRow("call:\(id):\(n)", o, key: DeskView.letter(n), sub: DeskView.about(cp, n) ?? (n < subs.count ? subs[n]["sub"] as? String : nil), busy: isBusy) { [weak self] in self?.answer(id, ["choice": n], said: o) }
             r.recommended = n == rec
             return r
         }, maxCols: 1, minW: 230))
@@ -3271,18 +3375,18 @@ final class DeskView: Box {
     /// A piece of work at its plan's gate: its choices and its own words (POST /api/works/answer). One its worker
     /// ticked (or took out) in the file: Confirm and Reopen in place (gateDecideItems), Open the plan a link at its
     /// foot. `compact`: in its own chat, the question, the step short and the two answers, nothing else.
-    private func gateCard(_ wk: HubWork, compact: Bool = false) -> NSView {
+    func gateCard(_ wk: HubWork, compact: Bool = false) -> NSView {
         let g = wk.gate ?? [:]
         let key = "gate:\(wk.id)"
         let isBusy = busy.contains(key)
         let at = ((wk.raw["plan"] as? [String: Any])?["lastAt"] as? String) ?? wk.startedAt
         if DeskView.fileOnly(wk) != nil {
-            if compact { return gateCompact(wk, key: key) }
+            if compact, !DeskView.newDesk { return gateCompact(wk, key: key) }
             var items = gateDecideItems(wk, key: key)
             let plan = footLink("\(key):openPlan", t("desk.openPlan"), icon: "doc") { [weak self] in self?.host?.openSession("plan:\(wk.project)") }
-            items.append(DeskView.callFoot(forWork(wk), plan))
+            if !DeskView.newDesk { items.append(DeskView.callFoot(forWork(wk), plan)) }
             if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
-            return callShell(CallHead(kind: "pdesk.kindGate", mark: "gate", work: wk, alone: false, at: at, project: wk.projectName, title: wk.title), items, key: key) { [weak self] in self?.select(work: wk.id) }
+            return callShell(CallHead(kind: "pdesk.kindGate", mark: "gate", work: wk, alone: false, at: at, project: wk.projectName, title: wk.title), items, key: key) { [weak self] in self?.ndOpen(work: wk) }
         }
         var items: [NSView?] = [DeskView.question(g["question"] as? String ?? "")]
         let choices = g["choices"] as? [String] ?? []
@@ -3290,9 +3394,9 @@ final class DeskView: Box {
             keyRow("\(key):\(n)", o, key: DeskView.letter(n), busy: isBusy) { [weak self] in self?.answerGate(wk, ["choice": o], said: o) }
         }))
         items.append(ownWords(key, opts: !choices.isEmpty) { [weak self] s in self?.answerGate(wk, ["text": s], said: s) })
-        items.append(DeskView.callFoot(forWork(wk), nil))
+        if !DeskView.newDesk { items.append(DeskView.callFoot(forWork(wk), nil)) }
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
-        return callShell(CallHead(kind: "pdesk.kindGate", mark: "gate", work: wk, alone: false, at: at, project: wk.projectName, title: wk.title), items, key: key) { [weak self] in self?.select(work: wk.id) }
+        return callShell(CallHead(kind: "pdesk.kindGate", mark: "gate", work: wk, alone: false, at: at, project: wk.projectName, title: wk.title), items, key: key) { [weak self] in self?.ndOpen(work: wk) }
     }
 
     /// A gate its worker ticked in the file ("ticked") or took out of the plan ("removed"), else nil.
@@ -3698,10 +3802,10 @@ final class DeskView: Box {
     }
 
     /// What a working session does now, in words: its Now line, else that it works (never its title).
-    private func nowWords(_ x: HubDeskSession) -> String { x.now.isEmpty ? t("desk.nowWorking") : x.now }
+    func nowWords(_ x: HubDeskSession) -> String { x.now.isEmpty ? t("desk.nowWorking") : x.now }
 
     /// "Your draft: <words>", Send and Clear: the person's half-typed reply, done through its session's prompt.
-    private func draftLine(_ x: HubDeskSession, _ draft: String, key: String) -> NSView {
+    func draftLine(_ x: HubDeskSession, _ draft: String, key: String) -> NSView {
         let words = NSMutableAttributedString(string: t("desk.yourDraft") + " ", attributes: [.font: Fonts.pt(13, .semibold), .foregroundColor: Design.color("tx")])
         words.append(NSAttributedString(string: draft.replacingOccurrences(of: "\n", with: " "), attributes: [.font: Fonts.pt(13), .foregroundColor: Design.color("tx2")]))
         let l = label("", Fonts.pt(13), "tx2", lines: 2)
@@ -3745,7 +3849,7 @@ final class DeskView: Box {
     }
 
     /// The ask for its done-when, while the session drafts it (not answered, not stopped).
-    private func askingDraft(_ x: HubDeskSession) -> DeskDraft? {
+    func askingDraft(_ x: HubDeskSession) -> DeskDraft? {
         if case .asking(let d) = doneWhenMode(x) { return d }
         return nil
     }
@@ -3768,7 +3872,7 @@ final class DeskView: Box {
     /// the start of its last reply as Markdown with the orange rule beside it, about four lines cut with a fade (its
     /// recap when the hub read no reply), the reply box to say what's next (typed into it, POST /api/desk/reply), and
     /// Read it all in its chat at its foot (the chat at its last reply).
-    private func backCard(_ st: HubState, _ x: HubDeskSession) -> NSView {
+    func backCard(_ st: HubState, _ x: HubDeskSession) -> NSView {
         let key = "back:\(x.key)"
         var items: [NSView?] = [drafting(x)]
         // The pictures its reply names, shown at its foot: their paths leave the words above (a line that only named
@@ -3793,7 +3897,7 @@ final class DeskView: Box {
             if busy.contains(key) { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
             // The pictures its reply names, small at the card's foot, each opening large (the sweep's notes, 2026-12-01: a
             // screenshot showed as its path).
-            items.append(DeskView.callFoot(shotsRow(shots, key: key), footLink("readAll:\(x.key)", t("pdesk.readInChat")) { [weak self] in self?.log.append("read it all \(x.key)"); self?.openChat(x.key, lastReply: true) }))
+            items.append(DeskView.newDesk ? shotsRow(shots, key: key) : DeskView.callFoot(shotsRow(shots, key: key), footLink("readAll:\(x.key)", t("pdesk.readInChat")) { [weak self] in self?.log.append("read it all \(x.key)"); self?.openChat(x.key, lastReply: true) }))
         }
         let head = CallHead(kind: "desk.backToYou", mark: "back", work: x.work.flatMap { st.work($0) }, alone: x.work == nil, at: x.since, project: x.projectName, title: x.title, machine: x.machine, machineKind: x.machineKind, away: x.away)
         return callShell(head, items, key: key) { [weak self] in self?.sessionCardPressed(x) }
@@ -3867,7 +3971,7 @@ final class DeskView: Box {
 
     /// A reply's start with the orange rule on its left (.i-back).
     static func ruled(_ v: NSView) -> NSView {
-        let rule = Box(fill: "you", radius: 1.5)
+        let rule = Box(fill: newDesk ? "nd-dot" : "you", radius: 1.5)
         rule.translatesAutoresizingMaskIntoConstraints = false
         rule.widthAnchor.constraint(equalToConstant: 3).isActive = true
         let h = hstack([rule, v], spacing: 12)
@@ -3880,7 +3984,7 @@ final class DeskView: Box {
 
     /// The person's own reply half typed in a session's prompt (the board's Needs you): its draft, Send and Clear.
     /// Never a question: the words are the person's.
-    private func draftCard(_ st: HubState, _ x: HubDeskSession) -> NSView {
+    func draftCard(_ st: HubState, _ x: HubDeskSession) -> NSView {
         let key = "draft:\(x.key)"
         let isBusy = busy.contains(key)
         var items: [NSView?] = [drafting(x), DeskView.note(t("pdesk.draftInPrompt"))]
@@ -3893,14 +3997,14 @@ final class DeskView: Box {
             ]))
         }
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
-        items.append(DeskView.callFoot(nil, footLink("chat:\(x.key)", t("desk.openItsChat"), icon: "chat") { [weak self] in self?.log.append("open chat \(x.key)"); self?.openChat(x.key) }))
+        if !DeskView.newDesk { items.append(DeskView.callFoot(nil, footLink("chat:\(x.key)", t("desk.openItsChat"), icon: "chat") { [weak self] in self?.log.append("open chat \(x.key)"); self?.openChat(x.key) })) }
         let head = CallHead(kind: "pdesk.kindDraft", mark: "draft", work: x.work.flatMap { st.work($0) }, alone: x.work == nil, at: x.since, project: x.projectName, title: x.title, machine: x.machine, machineKind: x.machineKind, away: x.away)
         return callShell(head, items, key: "draftcard:\(x.key)") { [weak self] in self?.sessionCardPressed(x) }
     }
 
     /// One row of Waiting on others: its dot in the board's purple, the session (or the project), its project, what it
     /// waits on, since when. Selects the session when the Desk lists it, else its piece of work, else the project.
-    private func waitLine(_ st: HubState, _ w: [String: Any]) -> NSView {
+    func waitLine(_ st: HubState, _ w: [String: Any]) -> NSView {
         let pid = w["project"] as? String ?? ""
         let key = w["key"] as? String
         let title = w["title"] as? String ?? pid
@@ -3922,7 +4026,7 @@ final class DeskView: Box {
     /// A session asking the person something, with no card: what it asks (its question, or the dialog open in its tab,
     /// in its own words, never its recap), answered here: its answers as keyed rows, the reply box for the person's
     /// words (always for a question; for a dialog only when its options are not known), Open its chat at its foot.
-    private func chatCard(_ st: HubState, _ x: HubDeskSession, inChat: Bool = false) -> NSView {
+    func chatCard(_ st: HubState, _ x: HubDeskSession, inChat: Bool = false) -> NSView {
         let key = "chat:\(x.key)"
         let isBusy = busy.contains(key)
         let dialog = x.ask == "dialog"
@@ -3933,16 +4037,22 @@ final class DeskView: Box {
         items.append(keyRows(opts.enumerated().map { n, o in
             // A short answer whole, rather than its label cut short.
             let title = (o.label.hasSuffix("…") || o.label.hasSuffix("...")) && (o.text?.count ?? 99) <= 48 ? o.text ?? o.label : o.label
-            return keyRow("\(key):\(n)", title, key: DeskView.letter(n), busy: isBusy) { [weak self] in
+            return keyRow("\(key):\(n)", title, key: DeskView.letter(n), sub: o.sub, busy: isBusy) { [weak self] in
                 if let c = o.choice { self?.reply(x, ["choice": c], said: o.label, key: key) } else { self?.reply(x, ["text": o.text ?? o.label], said: o.label, key: key) }
             }
         }))
         if !dialog || opts.isEmpty {
-            items.append(ownWords(key, opts: !opts.isEmpty) { [weak self] s in if self?.sayTooLong(key, s) == false { self?.reply(x, ["text": s], said: s, key: key) } })
+            items.append(answerBox(key, x, opts: !opts.isEmpty) { [weak self] s, picks in
+                guard self?.sayTooLong(key, s) == false else { return }
+                var body: [String: Any] = ["text": s]
+                if !picks.isEmpty { body["paths"] = picks.compactMap(\.path) }
+                DeskAttach.picks[x.key] = nil
+                self?.reply(x, body, said: s.isEmpty ? picks.map(\.name).joined(separator: ", ") : s, key: key) { ok in if !ok, !picks.isEmpty { DeskAttach.picks[x.key] = picks } }
+            })
         }
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         // In its own chat: no "asked in its chat" and no link to the chat it is in (the sweep's notes, 2026-12-01).
-        if !inChat {
+        if !inChat, !DeskView.newDesk {
             let open: NSView? = x.program ? nil : footLink(key, t("desk.openItsChat"), icon: "chat") { [weak self] in self?.log.append("open chat \(x.key)"); self?.openChat(x.key) }
             items.append(DeskView.callFoot(fixedLabel(t(dialog ? "pdesk.choiceInTab" : "pdesk.askedInChat"), Fonts.pt(12.5), "tx2"), open))
         }
@@ -3965,6 +4075,8 @@ final class DeskView: Box {
     /// The panel, built again only when what it shows changed: what is selected and its tab, the selected item's own
     /// state, the calls (a session's chat ends on its own) and the pieces of work.
     private func detailPart(_ st: HubState, _ calls: [[String: Any]], _ allCalls: [[String: Any]], _ allWs: [HubWork]) -> Box? {
+        if ndHere, let id = nd.pastShown, selected == nil, selectedSession == nil, selectedCall == nil { return ndPastDetail(st, id) }
+        if ndHere, let id = nd.talks.open, selected == nil, selectedSession == nil, selectedCall == nil { return ndTalkDetail(st, id) }
         let x = anySession(st, selectedSession)
         // The calls it shows (a chat's waiting ones at its foot, a work's) are its ids too: one being answered is drawn so.
         let ids = [selected, selectedCall, selectedSession, selectedProof, x?.key].compactMap { $0 } + allCalls.compactMap { $0["id"] as? String }
@@ -3973,7 +4085,7 @@ final class DeskView: Box {
         let sigObj: [String: Any] = ["sel": selected ?? "", "pf": selectedProof ?? "", "call": selectedCall ?? "", "ss": selectedSession ?? "", "tab": panelTab == .chat,
                                      "x": x?.raw ?? NSNull(), "gone": heldGoneSince != nil, "ended": selectedSession.map { sessionEnded(st, $0) } ?? false, "c": allCalls, "w": allWs.map(\.raw), "ctx": partCtx(ids, skip: DeskView.panelSkips), "chat": chat?.key ?? "",
                                      "sw": st.work(selected)?.raw ?? NSNull(), "xw": x?.work.flatMap { st.work($0) }?.raw ?? NSNull(),
-                                     "out": proofOutput.keys.sorted(), "rst": selectedCall == DeskView.restartKey ? st.raw["restart"] ?? NSNull() : NSNull()]
+                                     "aside": ndHere && ndAsksFolded(st), "out": proofOutput.keys.sorted(), "rst": selectedCall == DeskView.restartKey ? st.raw["restart"] ?? NSNull() : NSNull()]
         // A chat's panel by its session (kept, hidden, while its chat is kept), else the one panel.
         let key = panelTab == .chat && x != nil && x?.program == false && selected == nil && selectedProof == nil ? "detail:chat:\(x?.key ?? "")" : "detail:"
         let old = parts[key]?.view
@@ -4001,7 +4113,7 @@ final class DeskView: Box {
     /// its chat again (0.1.126: "manually collapsing a card takes about 3 seconds").
     static let panelSkips: Set<String> = ["seenOpened", "seenOpenMac"]
     /// While the panel is built (its cards draw no seen chevron).
-    private var drawingPanel = false
+    var drawingPanel = false
 
     /// A kept chat's panel: kept (hidden) while its chat is kept.
     private func keptPanel(_ key: String) -> Bool {
@@ -4015,6 +4127,8 @@ final class DeskView: Box {
         var body: DeskCallsScroll?
         if let w = st.work(selected), let k = selectedProof, w.checks.contains(where: { $0["key"] as? String == k }) {
             return proofDetail(st, w, k, close: close)
+        } else if let w = st.work(selected), DeskView.newDesk {
+            return ndWorkDetail(st, w)
         } else if let w = st.work(selected) {
             detailW = 440
             // Nobody started it (DeskUnstarted.swift): how it was made and when, never "started".
@@ -4037,7 +4151,7 @@ final class DeskView: Box {
                 for l in w.limits { items.append(DK.text(l, 12.5, "tx2")) }
             }
             let myCalls = calls.filter { $0["workId"] as? String == w.id }
-            if !myCalls.isEmpty || w.gate != nil {
+            if !DeskView.newDesk, !myCalls.isEmpty || w.gate != nil {
                 items.append(DK.caps(t(myCalls.count + (w.gate != nil ? 1 : 0) == 1 ? "desk.yourCall" : "desk.yourCallsCaps"), "you"))
                 for cp in myCalls { items.append(DK.text((cp["words"] as? [String: Any])?["head"] as? String ?? cp["title"] as? String ?? "", 13.5, "tx", .semibold)) }
                 // A gate its worker passed in the file: answered here too, where Open the plan lands (2026-12-09).
@@ -4082,7 +4196,7 @@ final class DeskView: Box {
                 buttons["checkNow:\(w.id)"] = now
                 foot.append(now)
             }
-            foot += [spring(), fixedLabel(t(w.sessions.count == 1 ? "desk.traceOne" : "desk.traceN", ["n": "\(w.sessions.count)"]), Fonts.pt(12), "tx3")]
+            foot += DeskView.newDesk ? [spring()] : [spring(), fixedLabel(t(w.sessions.count == 1 ? "desk.traceOne" : "desk.traceN", ["n": "\(w.sessions.count)"]), Fonts.pt(12), "tx3")]
             items.append(hstack(foot, spacing: 8))
         } else if let x = anySession(st, selectedSession) {
             if panelTab == .chat, !x.program { return chatDetail(st, x, close: close) }
@@ -4111,8 +4225,9 @@ final class DeskView: Box {
                 items.append(hstack([open, spring()], spacing: 0))
             }
         } else { return nil }
-        let b = DK.card(items, spacing: 9, fill: "sheet", ring: "tx3", radius: 16, pad: 18)
+        let b = DK.card(items, spacing: DeskView.newDesk ? 12 : 9, fill: "sheet", ring: DeskView.newDesk ? "sheet-ring" : "tx3", radius: DeskView.newDesk ? 14 : 16, pad: DeskView.newDesk ? 16 : 18)
         body?.cap(in: b, share: 0.85)
+        if DeskView.newDesk { b.setAccessibilityLabel(t("desk.detailA11y")); return b }
         b.layer?.masksToBounds = false
         b.layer?.shadowColor = NSColor.black.cgColor
         b.layer?.shadowOpacity = 0.45
@@ -4315,10 +4430,13 @@ final class DeskView: Box {
         // appear inside chat, need to leave chat and find the card").
         // In a scroll of their own, as tall as they are up to 60% of the panel, never squeezed into what the panel leaves
         // (2026-12-07: a pick of three pictures and a long ask, cut at a fixed height, the words box over their answers).
-        let waiting = chatCalls(st, x)
+        // On the new Desk, folded to a line while one at the right is open (never two at once).
+        let folded = DeskView.newDesk && ndAsksFolded(st)
+        let waiting = folded ? [] : chatCalls(st, x)
         let calls: DeskCallsScroll? = waiting.isEmpty ? nil : DeskCallsScroll(waiting, spacing: 10, key: x.key)
-        let above: [NSView?] = [hstack(head, spacing: 6), DK.panelTitle(x.projectName, x.title, machine: x.machine, kind: x.machineKind, away: x.away), nowLine.isEmpty ? nil : hstack(nowLine, spacing: 7), working && x.away == nil ? bgList(x, place: "chat:") : nil, tabsRow(x, context: true), sep]
-        let below: [NSView?] = [calls, sep2, steering ?? vstack([say, hstack(under, spacing: 8)], spacing: 10)]
+        let ndParts = DeskView.newDesk ? ndChatParts(st, x, c, calls: folded ? ndAsksLine() : calls, asks: folded || calls != nil, steering: steering, busy: isBusy) : nil
+        let above: [NSView?] = ndParts?.above ?? [hstack(head, spacing: 6), DK.panelTitle(x.projectName, x.title, machine: x.machine, kind: x.machineKind, away: x.away), nowLine.isEmpty ? nil : hstack(nowLine, spacing: 7), working && x.away == nil ? bgList(x, place: "chat:") : nil, tabsRow(x, context: true), sep]
+        let below: [NSView?] = ndParts?.below ?? [calls, sep2, steering ?? vstack([say, hstack(under, spacing: 8)], spacing: 10)]
         // The panel shown holds its chat already: its rows around the chat built again in place, the chat never taken out
         // and laid out again (2026-12-12, "Ravenry is getting very slow": its Now line changing while it works built the
         // panel again, its long chat moved into the new one, 190 ms each time).
@@ -4335,8 +4453,9 @@ final class DeskView: Box {
             return card
         }
         c.view.removeFromSuperview()
-        let b = DK.card(above + [c.view] + below, spacing: 10, fill: "sheet", ring: "tx3", radius: 16, pad: 18)
+        let b = DeskView.newDesk ? DK.card(above + [c.view] + below, spacing: 12, fill: "sheet", ring: "sheet-ring", radius: 14, pad: 16) : DK.card(above + [c.view] + below, spacing: 10, fill: "sheet", ring: "tx3", radius: 16, pad: 18)
         calls?.cap(in: b)
+        if DeskView.newDesk { b.setAccessibilityLabel(x.title); c.title = x.title; return b }
         b.layer?.masksToBounds = false
         b.layer?.shadowColor = NSColor.black.cgColor
         b.layer?.shadowOpacity = 0.45
@@ -4361,7 +4480,7 @@ final class DeskView: Box {
     }
 
     /// Where a session is, in a sentence and how long (its panel's Now): what it asks, waits on, or when it was last at work.
-    private func nowSentence(_ x: HubDeskSession) -> String {
+    func nowSentence(_ x: HubDeskSession) -> String {
         func sentence(_ s: String) -> String { let v = s.trimmingCharacters(in: .whitespaces); return v.isEmpty || ".!?:".contains(v.last!) ? v : v + "." }
         switch x.group {
         case "calls": return (sentence(x.question ?? x.waitsWith ?? x.now) + (x.since != nil ? " " + t("desk.askedAgo", ["ago": DK.ago(x.since)]) : "")).trimmingCharacters(in: .whitespaces)
@@ -4435,7 +4554,13 @@ final class DeskView: Box {
     /// The detail's card: its head, its middle (scrolling when `scroll`, the done-when being written), its foot.
     func detailCard(_ head: NSView, _ middle: [NSView?], foot: NSView?, scroll: Bool, a11y: String, pad: CGFloat) -> Box {
         var items: [NSView?] = [head]
-        if scroll {
+        var body: DeskCallsScroll?
+        if scroll, DeskView.newDesk {
+            // As tall as what it holds, and scrolling past the window's room: the card hugs it.
+            let sc = DeskCallsScroll(middle.compactMap { $0 }, spacing: 12, key: "detail:\(a11y)")
+            body = sc
+            items += [sc, DK.filler()]
+        } else if scroll {
             let sc = StackScroll(spacing: 12, insets: NSEdgeInsets(top: 0, left: 0, bottom: 4, right: 0))
             sc.translatesAutoresizingMaskIntoConstraints = false
             // Laid out once, in the window at the panel's width (laid out here first, apart, it was laid out twice).
@@ -4448,7 +4573,9 @@ final class DeskView: Box {
             items.append(DK.filler())
         }
         if let f = foot { items.append(f) }
-        let b = DK.card(items, spacing: 12, fill: "sheet", ring: "tx3", radius: 16, pad: pad)
+        let b = DK.card(items, spacing: 12, fill: "sheet", ring: DeskView.newDesk ? "sheet-ring" : "tx3", radius: DeskView.newDesk ? 14 : 16, pad: DeskView.newDesk ? 16 : pad)
+        body?.cap(in: b, share: 0.8)
+        if DeskView.newDesk { b.setAccessibilityLabel(a11y); return b }
         b.layer?.masksToBounds = false
         b.layer?.shadowColor = NSColor.black.cgColor
         b.layer?.shadowOpacity = 0.45
@@ -5127,6 +5254,7 @@ final class DeskView: Box {
     func acceptButton(_ w: HubWork) -> RButton {
         let ok = DeskView.canAccept(w)
         let b = DK.button(t("desk.accept"), ok ? .primary : .normal, big: false) { [weak self] in self?.accept(w) }
+        if DeskView.newDesk { b.titleSize = 14; b.titleWeight = .semibold }
         b.isEnabled = ok
         b.toolTip = ok ? t("desk.acceptTip") : DeskView.notYet(w)
         b.setAccessibilityHelp(b.toolTip)

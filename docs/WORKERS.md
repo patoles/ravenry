@@ -858,7 +858,7 @@ first blue, and a note on the purple tint under it.
 
   A version not in the table runs on cards and the board says so once,
   quietly (never an alert): "Claude Code is a newer version",
-  "Claude Code 2.1.400 runs on cards untested", the version tried, OK (kept
+  "Claude Code 2.1.400 is new to Ravenry", the version tried, OK (kept
   in workers.json `told`, never said again for that version) and Run it in
   its terminal instead. 2.1.333 (this Mac's own Claude Code on 2026-12-01)
   was tried live the step 1 way, through Ravenry's runner outside any
@@ -983,6 +983,37 @@ assistant on cards, then its setting on by default; later versions tried and
 added to the table, as 2.1.333 was; Hand it to
 another assistant; Move to cards for a session started as a TUI; OpenCode's
 other permissions (web fetch, outside its folder) seen live.
+
+## Started from a conversation (2027-01-02)
+
+A conversation's Start (hub/docs/TALKS.md) starts a worker with `resume` (the
+conversation's own session: the runner's `--resume --opened`), `carry` (the
+conversation in words, `--carry FILE`, used when that session does not open
+or cannot) and `model` (kept on the record, for each time it starts again).
+`--opened` matters to Codex alone: its thread talked in a read-only sandbox.
+
+### What Start allows
+
+The person pressed Start on that plan, so a few things no longer ask, for that
+worker's process only (`hub/server/startedrules.mjs`): as Claude Code's own
+permission rules on its command line (`--allowedTools`, and `--settings` for
+the rules that ask), never in a settings file, never with a mode that skips
+permissions. The record keeps them (`rules`), for each time the worker starts
+again, and a hand-off's fresh worker has the same.
+
+| Rule | When |
+|---|---|
+| `Read(//<the plan's file>)`, `Edit(//<the plan's file>)` | always |
+| `Bash(ravenry ask *)`, `pick`, `approve`, `checkpoint`, `next` | always; never `secret`, which can run a program |
+| `Edit(//<its copy>/**)` | it has a copy of its own (a worktree) |
+| `Bash(git add *)`, `Bash(git commit *)` | it has a copy of its own, and a commit there runs nothing else: no commit hook, no hooks folder inside the copy |
+| asks: each command above with `$(`, a backquote, `<(` or `>(` in it | always, so no other command hides in one |
+
+Everything else asks as before: a push, another branch, a delete, tests and
+any other command, a file anywhere else, `.git` and `.claude` in the copy. A
+worker not started from a conversation has no such rule. Codex, OpenCode and
+Antigravity CLI have none either: none of them says "this file, this folder,
+this command" for one run in a way measured safe here.
 
 ## Files
 

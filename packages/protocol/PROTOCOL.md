@@ -956,6 +956,7 @@ below). An agent opens, lists, waits on and cancels them.
 | `title` | string | What the person reads first, 1 to 1000 bytes; newlines allowed. |
 | `pane` | id, optional | The pane the asking agent runs in (`RAVENRY_PANE`). |
 | `options` | array, optional | ask: 1 to 8 buttons, each 1 to 100 bytes. |
+| `about` | array, optional | ask: what each option means, one line each in the options' order, at most 200 bytes (`""` for an option with nothing to say). A client shows it under the option. Since 0.1.172. |
 | `free_text` | boolean, optional | ask: words are the answer it asks for (with no `options`, its only answer). An ask needs `options`, `free_text` or both. Every ask takes the person's own words as an answer (`text`), `free_text` or not: each card has a box for them. |
 | `command` | string, optional | approve, and secret with `to` `run` or `env`: the exact command line, 1 to 8 KiB. |
 | `cwd` | string, optional | With `command`: where it runs. Default: the asking pane's `cwd`, else the home directory. |

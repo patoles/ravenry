@@ -79,7 +79,7 @@ export function planFromDraft(d, { started = stamp(), old = null } = {}) {
     rules: RULES_LINE,
     meta: old ? old.meta : d.mode === 'talk' ? [TALK_LINE] : [],
     steps,
-    log: old ? [...old.log, { at: hm(), text: 'Changed the plan, after you checked the steps' }] : [{ at: hm(), text: d.mode === 'talk' ? `Made in a talk${d.talkModel ? ` with ${oneLine(d.talkModel)}` : ''}, with no done-when yet` : d.mode === 'session' ? 'Made a piece of work from a running session, with the done-when checks you wrote on the Desk' : d.mode === 'own' ? 'Started from the plan you wrote, after you checked the steps' : 'Started from your words, after you checked the steps' }],
+    log: old ? [...old.log, { at: hm(), text: 'Changed the plan, after you checked the steps' }] : [{ at: hm(), text: d.mode === 'talk' ? `Made in a talk${d.talkModel ? ` with ${oneLine(d.talkModel)}` : ''}, with no done-when yet` : d.mode === 'box' ? 'Started from a conversation, after you checked the steps' : d.mode === 'session' ? 'Made a piece of work from a running session, with the done-when checks you wrote on the Desk' : d.mode === 'own' ? 'Started from the plan you wrote, after you checked the steps' : 'Started from your words, after you checked the steps' }],
   };
 }
 
@@ -167,6 +167,18 @@ export function writeTakeTalk(file, title) {
     return [...f.lines.slice(0, f.start), ...f.lines.slice(end)].join('\n');
   });
   return { block, backup: r.backup };
+}
+
+// A plan just written whose session never started leaves the brief again (a conversation's Start that failed): the
+// person presses Start again on the same plan, and the brief holds it once.
+export function writeTakeBack(file, title) {
+  return writeBriefSafe(file, (md) => {
+    const f = findPlanBlock(md, title);
+    if (!f) return null;
+    let end = f.end;
+    while (end < f.lines.length && !f.lines[end].trim()) end++;
+    return [...f.lines.slice(0, f.start), ...f.lines.slice(end)].join('\n');
+  });
 }
 
 // A plan taken out by writeTakeTalk goes into a brief again, first under

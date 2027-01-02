@@ -239,7 +239,7 @@ const SYSTEM = 'You turn what the user wants done in one of their projects into 
 function projectContext(project, brief) {
   const l = [`Project: ${project.name}`, `Folder: ${project.folder || '(none)'}`];
   if (brief) {
-    for (const [k, v] of [['Goal', brief.goal], ['Done means', brief.doneMeans], ['Kind', brief.kind], ['Stage', brief.stage], ['Next step', brief.next]]) if (v) l.push(`${k}: ${oneLine(v)}`);
+    for (const [k, v] of [['Goal', brief.goal], ['Done means', brief.doneMeans], ['Stage', brief.stage], ['Next step', brief.next]]) if (v) l.push(`${k}: ${oneLine(v)}`);
     const objs = (brief.plan || []).filter((o) => !o.plan).slice(0, 6);
     for (const o of objs) {
       const open = (o.tasks || []).filter((t) => t.state !== 'done').slice(0, 5).map((t) => t.text);
@@ -250,7 +250,7 @@ function projectContext(project, brief) {
   return l.join('\n');
 }
 
-const HOW = [
+export const HOW = [
   'Step kinds:',
   '- do: one action the session takes.',
   '- done: a condition that proves the work is finished, checkable with a command result, a number or a screenshot the session looks at. Write the condition, like "GestureTests pass in the editor, and a screenshot shows the trail".',
@@ -278,11 +278,11 @@ export function filesBlock(refs, kind = 'claude') {
   ].join('\n');
 }
 
-function rulesBlock(rules) {
+export function rulesBlock(rules) {
   return rules.length ? ['The user\'s rules:', ...rules.map((r) => `${r.id} (${r.where}): ${r.text}`)].join('\n') : 'The user\'s rules: none written down.';
 }
 
-const stepsJson = (steps) => JSON.stringify(steps.map((s) => ({ id: s.id, kind: s.kind, text: s.text, detail: s.detail || '', arms: s.arms || [], choices: s.choices || [], rule: s.ruleId || '', ...(s.locked ? { done: true } : {}) })), null, 1);
+export const stepsJson = (steps) => JSON.stringify(steps.map((s) => ({ id: s.id, kind: s.kind, text: s.text, detail: s.detail || '', arms: s.arms || [], choices: s.choices || [], rule: s.ruleId || '', ...(s.locked ? { done: true } : {}) })), null, 1);
 
 export function draftPrompt({ project, brief, rules, goal, own, refs = [], kind = 'claude' }) {
   return [

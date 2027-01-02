@@ -6,6 +6,9 @@
 //
 // The items, oldest first in a page:
 //
+// A Codex conversation is read the same way from its rollout (codexEventsOf):
+// its records become the same events, so every rule below holds for both.
+//
 // - you: the person's own message (typed, queued while it worked, or sent
 //   from the Desk or the phone), its words with the "[Image #N]" and
 //   "[Image: source: ...]" marks taken out, and the pictures they pasted
@@ -87,6 +90,8 @@ import { isHubLine, nowOf, firstSentence, cut } from './nowline.mjs';
 import { sentOf } from './sentby.mjs';
 import { readTranscript, PROJECTS_DIR } from './transcript.mjs';
 import { readMark, recommendedAfter, cutLabel } from './recommend.mjs';
+import { codexHome, readRollout } from './codexrollout.mjs';
+import { codexWords } from './conversationscan.mjs';
 
 /** Items a page holds at least (whole exchanges, so a page may hold more). */
 export const LIMIT = 40;
@@ -161,7 +166,16 @@ export function runOf(out, err, { slash = false } = {}) {
   return { state: failed ? 'failed' : 'ok', code, out: o.slice(0, OUT_MAX), err: e.slice(0, OUT_MAX), lines, ...(cut ? { cut: true } : {}) };
 }
 
-/** Whether a file is a Claude Code transcript (the only kind read as a chat). */
+/** Whether a file is one of Codex's conversations (<CODEX_HOME>/sessions/.../rollout-<time>-<id>.jsonl). */
+export function isCodexRollout(file) {
+  if (typeof file !== 'string' || !/^rollout-.*\.jsonl$/.test(path.basename(file))) return false;
+  const rel = path.relative(path.join(codexHome(), 'sessions'), path.resolve(file));
+  return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+/** Whether a file is read as a chat: Claude Code's or Codex's. */
+export const isChatFile = (file) => isClaudeTranscript(file) || isCodexRollout(file);
+
+/** Whether a file is a Claude Code transcript. */
 export function isClaudeTranscript(file) {
   if (typeof file !== 'string' || !file.endsWith('.jsonl')) return false;
   const rel = path.relative(PROJECTS_DIR, path.resolve(file));
@@ -358,6 +372,73 @@ function eventsOf(rec, off, results) {
   return out;
 }
 
+// ------------------------------------------------------------ one of Codex's records, as the same events
+
+// A pasted picture as Codex keeps it: a data URL in an input_image.
+function codexPicture(b) {
+  const u = b && b.type === 'input_image' ? (typeof b.image_url === 'string' ? b.image_url : b.image_url && b.image_url.url) : null;
+  const m = typeof u === 'string' ? /^data:(image\/[a-z]+);base64,/.exec(u.slice(0, 64)) : null;
+  return m && IMAGE_TYPES.has(m[1]) ? { type: m[1], data: u.slice(m[0].length) } : null;
+}
+// A tool call's one line, in the words Claude Code's get: what a command runs, the file a patch changes.
+function codexTool(p) {
+  const raw = typeof p.arguments === 'string' ? p.arguments : typeof p.input === 'string' ? p.input : '';
+  let a = {};
+  try { a = JSON.parse(raw) || {}; } catch { /* a script, or a patch */ }
+  const name = String(p.name || '');
+  if (name === 'apply_patch') {
+    const patched = [...raw.matchAll(/^\*\*\* (Add|Update|Delete) File: (.+)$/gm)];
+    const first = patched[0];
+    return { line: first ? `${{ Add: 'Write', Update: 'Edit', Delete: 'Delete' }[first[1]]} ${path.basename(first[2].trim())}${patched.length > 1 ? ` and ${patched.length - 1} more` : ''}` : 'Edit a file', commits: 0 };
+  }
+  if (p.type === 'web_search_call') return { line: toolLine('WebSearch', { query: (p.action && p.action.query) || '' }).replace(/ for $/, ''), commits: 0 };
+  if (name === 'update_plan') return { line: 'Update the to-do list', commits: 0 };
+  // Waiting on a command it started, or typing into it: no step of its own.
+  if (name === 'write_stdin' || name === 'wait') return null;
+  const inScript = /\bcmd"?\s*:\s*("(?:[^"\\]|\\.)*")/.exec(raw);
+  let cmd = a.cmd || a.command || (p.action && p.action.command) || null;
+  if (!cmd && inScript) { try { cmd = JSON.parse(inScript[1]); } catch { /* not a string */ } }
+  // ["bash", "-lc", "npm test"]: what the shell runs.
+  if (Array.isArray(cmd)) cmd = cmd.length > 2 && /^-\w*c$/.test(cmd[1]) ? cmd[2] : cmd.join(' ');
+  if (typeof cmd === 'string' && cmd) return { line: toolLine('Bash', { command: cmd }), commits: commitsIn('Bash', { command: cmd }) };
+  return { line: toolLine(name || 'A tool', a), commits: 0 };
+}
+const codexFailed = (out) => {
+  const m = /(?:Exit code: |exited with code |"exit_code":\s*)(-?\d+)/.exec((typeof out === 'string' ? out : JSON.stringify(out) || '').slice(0, 4000));
+  return !!m && Number(m[1]) !== 0;
+};
+function codexEventsOf(rec, off, results) {
+  const p = rec && rec.payload;
+  if (!p || typeof p !== 'object') return [];
+  const at = rec.timestamp || null;
+  if (rec.type === 'compacted') return [{ o: off, k: 'compact', at, trigger: null }];
+  if (rec.type === 'event_msg') return p.type === 'task_complete' ? [{ o: off, k: 'end', at }] : p.type === 'turn_aborted' ? [{ o: off, k: 'end', at, stop: true }] : [];
+  if (rec.type !== 'response_item') return [];
+  if (/_output$/.test(p.type || '')) { if (p.call_id) results.set(p.call_id, codexFailed(p.output)); return []; }
+  if (/^(?:custom_tool|function|local_shell|web_search)_call$/.test(p.type || '')) {
+    const t = codexTool(p);
+    return t ? [{ o: off, k: 'tool', at, id: p.call_id || p.id || null, agent: false, ...t }] : [];
+  }
+  if (p.type !== 'message' || !Array.isArray(p.content)) return [];
+  const text = p.content.filter((b) => b && (b.type === 'input_text' || b.type === 'output_text') && typeof b.text === 'string').map((b) => b.text).join('\n').trim();
+  if (p.role === 'assistant') return text && !text.startsWith(DEFERRED) ? [{ o: off, k: 'text', at, text, ...(p.phase === 'commentary' ? { lead: true } : {}) }] : [];
+  if (p.role !== 'user') return [];
+  // A command the person ran at its prompt ("!ls"), with what it gave back.
+  const sh = /^<user_shell_command>\s*<command>\n?([\s\S]*?)\n?<\/command>(?:\s*<result>\n?([\s\S]*?)\n?<\/result>)?/.exec(text);
+  if (sh) {
+    const back = sh[2] || '', bad = codexFailed(back), out = back.replace(/^[\s\S]*?\nOutput:\n/, '').slice(0, OUT_MAX * 2);
+    return [{ o: off, k: 'shell', at, text: `! ${sh[1].trim()}` }, { o: off, k: 'shellout', at, out: bad ? '' : out, err: bad ? out : '' }];
+  }
+  if (/^<hook_prompt/.test(text)) return [{ o: off, k: 'nudge', at }];
+  const t = codexWords(text);
+  const pics = p.content.map((b, i) => { const x = codexPicture(b); return x ? { ref: `${off}.${i}`, type: x.type, n: null } : null; }).filter(Boolean);
+  if (!t && !pics.length) return [];
+  if (hasTag(t)) return [{ o: off, k: 'nudge', at }];
+  if (isResumePrompt(t)) return [{ o: off, k: 'earlier', at }];
+  if (isHubLine(t)) return [{ o: off, k: 'card', at, line: t }];
+  return [{ o: off, k: 'you', at, text: t, pics }];
+}
+
 const BOUNDARY = new Set(['you', 'shell', 'slash', 'card', 'earlier']);
 const TURN_START = new Set(['you', 'slash', 'card', 'earlier', 'nudge']);
 
@@ -393,8 +474,8 @@ function runningFrom(st) {
 
 const files = new Map(); // path -> state
 
-function fresh(st) {
-  return { ino: st.ino, size: 0, mtimeMs: 0, end: 0, from: 0, events: [], results: new Map(), began: null, started: false };
+function fresh(st, file) {
+  return { codex: isCodexRollout(file), ino: st.ino, size: 0, mtimeMs: 0, end: 0, from: 0, events: [], results: new Map(), began: null, started: false };
 }
 
 // Whole lines of a buffer read at `base`: [{ off, line }] (line a string).
@@ -418,7 +499,7 @@ function parseLines(st, lines) {
   for (const { off, line } of lines) {
     let rec;
     try { rec = JSON.parse(line); } catch { continue; }
-    for (const e of eventsOf(rec, off, st.results)) evs.push(e);
+    for (const e of (st.codex ? codexEventsOf : eventsOf)(rec, off, st.results)) evs.push(e);
   }
   return evs;
 }
@@ -475,7 +556,7 @@ function stateOf(file, fd) {
   const st = fs.fstatSync(fd);
   let s = files.get(file);
   // Replaced, shrunk, or grown by more than a page would read: read again from its end.
-  if (!s || s.ino !== st.ino || st.size < s.size || st.size - s.end > GROWN_MAX) s = fresh(st);
+  if (!s || s.ino !== st.ino || st.size < s.size || st.size - s.end > GROWN_MAX) s = fresh(st, file);
   if (!s.started) {
     // First read: from its end backwards, nothing forward.
     // The end of its last whole line (a line still being written is left for later).
@@ -753,7 +834,7 @@ export function chatPage(file, { before = null, limit = LIMIT, cards = [], earli
     // Whether its turn runs (else read from the transcript), and where the transcript's running turn began.
     let run = running;
     let t = null;
-    if (newest && (run == null || !live)) { t = readTranscript(file); if (run == null) run = !!(t && t.inTurn); }
+    if (newest && (run == null || !live)) { t = (st.codex ? readRollout : readTranscript)(file); if (run == null) run = !!(t && t.inTurn); }
     let cut = null;
     let items = [];
     let lo = hi;
@@ -792,7 +873,7 @@ export function chatPage(file, { before = null, limit = LIMIT, cards = [], earli
       while (k > 0 && (Date.parse(items[k - 1].at || '') || 0) > t) k--;
       items.splice(k, 0, item);
     }
-    for (const it of items) if (it.kind === 'earlier' && earlierOf) { try { it.sessionId = earlierOf(path.basename(file, '.jsonl')) || null; } catch { /* none */ } }
+    for (const it of items) if (it.kind === 'earlier' && earlierOf) { try { it.sessionId = earlierOf(st.codex ? path.basename(file, '.jsonl').slice(-36) : path.basename(file, '.jsonl')) || null; } catch { /* none */ } }
     if (newest && run) {
       const n = live && live.text ? { text: live.text, at: live.at || null, tool: live.tool || null, from: live.from || null, bg: live.bg || null } : nowOf(t, busyLine, { now });
       // When its busy state began: the prompt that started its turn in the transcript, the turn's end once it
@@ -856,11 +937,13 @@ export function chatImage(file, ref) {
     }
     let rec;
     try { rec = JSON.parse(Buffer.concat(parts, len).toString('utf8')); } catch { return null; }
-    const ev = eventsOf(rec, off, new Map());
+    const cx = isCodexRollout(file);
+    const ev = (cx ? codexEventsOf : eventsOf)(rec, off, new Map());
     if (!ev.length || ev[0].k !== 'you') return null;
     if (sent) { const p = inboxOf(stripMarks(ev[0].text)).paths[idx]; const where = placeOf(file); return sentImage(p, where ? localPath(where.machine, p) : p); }
-    const c = contentOf(rec);
-    const b = Array.isArray(c) ? c[idx] : null;
+    const c = cx ? rec.payload.content : contentOf(rec);
+    const pic = cx && Array.isArray(c) ? codexPicture(c[idx]) : null;
+    const b = pic ? { type: 'image', source: { type: 'base64', media_type: pic.type, data: pic.data } } : Array.isArray(c) ? c[idx] : null;
     if (!b || b.type !== 'image' || !b.source || b.source.type !== 'base64' || !IMAGE_TYPES.has(b.source.media_type)) return null;
     const data = String(b.source.data || '');
     if (data.length > Math.ceil(IMAGE_MAX / 3) * 4 + 4) return null;

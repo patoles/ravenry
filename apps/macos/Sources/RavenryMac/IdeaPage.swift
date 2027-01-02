@@ -23,6 +23,7 @@ extension HubClient {
     /// POST a file's bytes (a picture) as the board's page posts a File: its
     /// name in X-Filename. Nothing with RAVENRY_MAC_HUB_READONLY=1.
     func postBytes(_ path: String, _ data: Data, filename: String, _ done: @escaping (Int, [String: Any]) -> Void) {
+        if let a = testPostAnswers[path] { DispatchQueue.main.async { done(a.0, a.1) }; return }
         guard ProcessInfo.processInfo.environment["RAVENRY_MAC_HUB_READONLY"] != "1" else { done(0, ["error": "This window is read only (RAVENRY_MAC_HUB_READONLY)."]); return }
         guard let b = base, let u = URL(string: b.absoluteString + path) else { done(0, ["error": "No board."]); return }
         var r = URLRequest(url: u)

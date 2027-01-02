@@ -478,10 +478,10 @@ struct HubDeskSession {
     var cards: [String] { raw["cards"] as? [String] ?? [] }
     /// The answers its call offers as buttons (hub/server/works.mjs callOptions): a question's, as words
     /// to type (`text`); a dialog's, as the option to pick (`choice`). Empty when the hub cannot tell them apart.
-    var options: [(label: String, text: String?, choice: Int?)] {
+    var options: [(label: String, text: String?, choice: Int?, sub: String?)] {
         (raw["options"] as? [[String: Any]] ?? []).compactMap { o in
             guard let l = o["label"] as? String, !l.isEmpty else { return nil }
-            return (l, o["text"] as? String, (o["choice"] as? NSNumber)?.intValue)
+            return (l, o["text"] as? String, (o["choice"] as? NSNumber)?.intValue, o["sub"] as? String)
         }
     }
     /// The person's own reply half typed in its prompt (never a question): sent or cleared from the Desk.
@@ -630,6 +630,8 @@ final class HubClient: NSObject, URLSessionDataDelegate {
     var onDecision: (([String: Any]) -> Void)?
     /// A chat open here whose session wrote to its transcript (event: chat, { key, size }): its chat reads what is new.
     var onChat: (([String: Any]) -> Void)?
+    /// A conversation moved or is gone (stream event `talks`, hub/docs/TALKS.md).
+    var onTalks: (([String: Any]) -> Void)?
     /// This app's id on the hub: with two apps (this and the Electron one), notifications go to the one focused last.
     let client = UUID().uuidString.lowercased()
     /// Every request the window sent, for the self-test: "POST /api/send".
@@ -1026,6 +1028,10 @@ final class HubClient: NSObject, URLSessionDataDelegate {
             }
             if event == "chat", let j = (try? JSONSerialization.jsonObject(with: Data(lines.joined(separator: "\n").utf8))) as? [String: Any] {
                 DispatchQueue.main.async { self.onChat?(j) }
+                continue
+            }
+            if event == "talks", let j = (try? JSONSerialization.jsonObject(with: Data(lines.joined(separator: "\n").utf8))) as? [String: Any] {
+                DispatchQueue.main.async { self.onTalks?(j) }
                 continue
             }
             guard event == "state", !lines.isEmpty,

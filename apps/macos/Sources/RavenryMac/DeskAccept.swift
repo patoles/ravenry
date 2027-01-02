@@ -248,14 +248,14 @@ extension DeskView {
         update(current)
     }
 
-    private func accRule() -> NSView {
+    func accRule() -> NSView {
         let r = Box(fill: "sep", radius: 0)
         r.translatesAutoresizingMaskIntoConstraints = false
         r.heightAnchor.constraint(equalToConstant: 1).isActive = true
         return r
     }
 
-    private func accGoal(_ cap: String, _ text: String) -> NSView {
+    func accGoal(_ cap: String, _ text: String) -> NSView {
         let a = NSMutableAttributedString(string: cap.uppercased() + "  ", attributes: [.font: Fonts.pt(11, .semibold), .foregroundColor: Design.color("tx3"), .kern: 0.8])
         a.append(NSAttributedString(string: DeskView.nbsp(text), attributes: [.font: Fonts.pt(13.5), .foregroundColor: Design.color("tx2")]))
         let l = DeskView.accText("", 13.5, "tx2")
@@ -263,7 +263,7 @@ extension DeskView {
         return l
     }
 
-    private func accTag(_ kind: String) -> NSView {
+    func accTag(_ kind: String) -> NSView {
         let gate = kind == "gate"
         let l = fixedLabel(t(kind == "gate" ? "desk.stepKindGate" : kind == "branch" ? "desk.stepKindBranch" : "desk.stepKindDo"), Fonts.pt(11, .semibold), gate ? "you" : "tx2")
         l.alignment = .center
@@ -274,7 +274,7 @@ extension DeskView {
 
     /// A step's row: its mark, its kind, its name (its words under it once open), its result, its time; once open,
     /// what proves it under its name.
-    private func accRow(_ s: [String: Any], open: Bool) -> NSView {
+    func accRow(_ s: [String: Any], open: Bool) -> NSView {
         let skip = s["state"] as? String == "skip" || s["state"] as? String != "done"
         let name = DeskView.accText(DeskView.nbsp(s["name"] as? String ?? ""), 13.5, skip ? "tx3" : "tx", .semibold)
         var nameCol: [NSView?] = [name]
@@ -312,7 +312,7 @@ extension DeskView {
     }
 
     /// What proves a step: its proof lines and file, the gate's question with the answer, the arms with the one taken.
-    private func accSub(_ s: [String: Any]) -> NSView? {
+    func accSub(_ s: [String: Any]) -> NSView? {
         var out: [NSView?] = []
         let proofs = s["proofs"] as? [String] ?? []
         for p in proofs {

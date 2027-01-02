@@ -6,8 +6,10 @@
 // that names its project is kept here, by the tab it opened (terminal.mjs
 // openTab, ravenryd.mjs openTab), and the session seen in that tab takes the
 // tab's project (bind, every tick). index.mjs eventOwner asks it between
-// projects of one folder only: a session nobody started for a project, and
-// one that went to work in another project's folder, keep the folder rule.
+// projects of one folder, and for a session in no project's folder (a copy of
+// one on another disk, its conversation continued from Ravenry). A session
+// nobody started for a project, and one that went to work in another
+// project's folder, keep the folder rule.
 //
 // <RAVENRY_HOME>/session-projects.json:
 //   { "version": 1,

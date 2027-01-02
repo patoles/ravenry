@@ -248,6 +248,8 @@ out({ type: 'result', result: 'Answered.', session_id: 's-caps' });
   const idle = async () => { for (let i = 0; i < 200 && talk.running(); i++) await sleep(50); return !talk.running(); };
   const turns = () => fs.readFileSync(PROMPTS, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const sayAndWait = async (words) => { talk.say(words); await idle(); return turns().pop(); };
+  // The open talk's own file (threads/<id>.json), named by talk.json's `current`.
+  const openFile = () => path.join(talk.THREADS, `${JSON.parse(fs.readFileSync(talk.FILE, 'utf8')).current}.json`);
   const WEB = ['WebFetch', 'WebSearch'];
   const keep = runners.CLAUDE_TOOLS.slice();
   const setTools = (list) => { runners.CLAUDE_TOOLS.splice(0, runners.CLAUDE_TOOLS.length, ...list); };
@@ -256,7 +258,7 @@ out({ type: 'result', result: 'Answered.', session_id: 's-caps' });
     talk.setLead('claude', 'opus');
     setTools(keep.filter((x) => !WEB.includes(x)));
     const p1 = await sayAndWait('Read https://example.com for me.');
-    const s1 = JSON.parse(fs.readFileSync(talk.FILE, 'utf8')).open.session;
+    const s1 = JSON.parse(fs.readFileSync(openFile(), 'utf8')).session;
     check('what the lead can do: a new session is told nothing; what its turn allowed is kept with the session', p1.argv.includes('--session-id') && !/^Ravenry:/m.test(p1.prompt) && Array.isArray(s1.caps) && s1.caps.includes('tool:Read') && !s1.caps.includes('tool:WebFetch'), JSON.stringify({ prompt: p1.prompt, caps: s1.caps }));
     const p2 = await sayAndWait('Same tools, another question.');
     check('what the lead can do: nothing changed, no line from Ravenry', p2.argv.includes('--resume') && p2.prompt === 'Same tools, another question.', p2.prompt);
@@ -271,9 +273,10 @@ out({ type: 'result', result: 'Answered.', session_id: 's-caps' });
     setTools(keep);
     await sayAndWait('Back.');
     // A talk resumed on a session kept before Ravenry kept what it could do (0.1.136 and earlier): told once what it can do now.
-    const j = JSON.parse(fs.readFileSync(talk.FILE, 'utf8'));
-    delete j.open.session.caps;
-    fs.writeFileSync(talk.FILE, JSON.stringify(j));
+    const f = openFile();
+    const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+    delete j.session.caps;
+    fs.writeFileSync(f, JSON.stringify(j));
     talk._reset();
     const p6 = await sayAndWait('Can you open links?');
     const p7 = await sayAndWait('Good.');
@@ -384,7 +387,8 @@ const PIC = path.join(T, 'sketch.png');
 fs.writeFileSync(PIC, Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a0d2a3d40000000049454e44ae426082', 'hex'));
 const D = fs.mkdtempSync(path.join(os.tmpdir(), 'rvt-'));
 const RUN = path.join(D, 'run');
-const PORT = 4798;
+// A free port, so two runs at once never talk to each other's board.
+const PORT = await (await import('./worker-fixture.mjs')).freePort();
 const base = `http://localhost:${PORT}`;
 const DENV = { HOME, PATH: '/usr/bin:/bin', SHELL: '/bin/sh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: RUN, RAVENRY_STATE_DIR: path.join(D, 'state') };
 const FAKE_SH = path.join(T, 'claude');
@@ -554,8 +558,10 @@ const endR = await call('POST', '/api/talk/end', {});
 const v9 = endR.body.talk;
 check('live: End talk: no thread; the items stay, as a past talk\'s outcomes', endR.status === 200 && v9.open === false && v9.talk === null && v9.items.length === 0 && v9.past.length === 1 && v9.past[0].items.length === 3 && v9.past[0].items.find((i) => i.kind === 'decided').saved, JSON.stringify(v9.past));
 const tj = JSON.parse(fs.readFileSync(path.join(MC, 'talk', 'talk.json'), 'utf8'));
-check('live: the thread is gone from the hub\'s file, and its pictures', tj.open === null && !JSON.stringify(tj).includes('Reply 1, from') && !fs.existsSync(path.join(MC, 'talk', 'pics', d1.t.talk.id)));
-check('live: and the lead\'s transcript of it is removed', !fs.existsSync(transcript), transcript);
+check('live: the talk is no longer the open one, and is kept among the conversations with its words and pictures', tj.current === null && !('open' in tj) && fs.readFileSync(path.join(MC, 'talk', 'threads', `${d1.t.talk.id}.json`), 'utf8').includes('Reply 1, from') && fs.existsSync(path.join(MC, 'talk', 'pics', d1.t.talk.id)));
+const kept = (await call('GET', '/api/state')).body.talks;
+check('live: and the state lists it', kept && kept.rows.some((r) => r.id === d1.t.talk.id && r.state === 'idle'), JSON.stringify(kept));
+check('live: the lead\'s transcript of it stays with it', fs.existsSync(transcript), transcript);
 const again = await call('POST', '/api/talk/say', { text: 'A new talk' });
 await replyDone(1);
 const r8 = turnRec(8);
@@ -768,6 +774,9 @@ check('live: the next talk is a new session, on the model last chosen', again.st
   const docsMd = fs.readFileSync(path.join(DOCS, 'BRIEF.md'), 'utf8');
   check('live: Record it in <project> records the whole group in the project there is, nothing made', !!intoG && intoG.status === 200 && intoG.body.items.length === 2 && intoG.body.items.every((i) => i.work.projectName === 'Docs' && i.newProject.into.project === 'docs') && docsMd.includes('### Pages index') && docsMd.includes('### Pages search') && !fs.existsSync(path.join(ROOTP, 'docs-pages')), intoG && intoG.text);
   check('live: nothing was made outside the projects root', fs.readdirSync(ROOTP).sort().join() === 'amplification-map,episode-tutor,taken-name', fs.readdirSync(ROOTP).join());
+  // Deleting is its own action (docs/TALKS.md): the first talk, ended long before.
+  const gone = await call('POST', '/api/talks/delete', { id: d1.t.talk.id });
+  check('live: deleted: its words, its pictures and the lead\'s transcript of it', gone.status === 200 && !fs.existsSync(path.join(MC, 'talk', 'threads', `${d1.t.talk.id}.json`)) && !fs.existsSync(path.join(MC, 'talk', 'pics', d1.t.talk.id)) && !fs.existsSync(transcript), gone.text);
 }
 
 passed = fails === 0;

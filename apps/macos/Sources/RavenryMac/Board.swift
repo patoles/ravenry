@@ -313,6 +313,7 @@ final class Board: NSObject {
         hub.onDecision = { [weak self] j in self?.onDecision(j) }
         // A chat open on the Desk whose session wrote: what is new read at once (DeskChat.pull).
         hub.onChat = { [weak self] j in if let k = j["key"] as? String { self?.desk.chatWrote(k) } }
+        hub.onTalks = { [weak self] j in self?.desk.ndTalkMoved(j) }
         decTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.readDecisions() }
         readDecisions()
         plan.openPlan = { [weak self] pid in self?.openPlan(pid, title: nil) }
@@ -667,7 +668,9 @@ final class Board: NSObject {
         SessionLinks.shared.stateArrived(st, hub: hub, board: self)
         // The Dock icon's badge: the calls the Desk shows when it is the window's home (the sweep's notes, 2026-12-01:
         // the Desk said 7, the Dock 6), else the hub's Needs you count, as it came (ALERT-018).
-        DockBadge.set(openOnWhere == "desk" ? desk.shownCalls(st, nil) : st.counts["you"], from: hub)
+        // The new Desk counts what is to answer, allow, pick or check, never an answer that asks nothing (ndNews).
+        let only = DeskView.newDesk ? st.deskSessions.filter { $0.group == "back" && !$0.program }.count : 0
+        DockBadge.set((openOnWhere == "desk" ? desk.shownCalls(st, nil) : st.counts["you"]).map { max(0, $0 - only) }, from: hub)
         if !pinsPlaced {
             pinsPlaced = true
             for k in pinned where st.find(k) != nil { pinTab(k) }

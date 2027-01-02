@@ -14,6 +14,7 @@ import { execFile } from 'node:child_process';
 import { RAVENRY_HOME } from './registry.mjs';
 import { plain, endingQuestion } from './state.mjs';
 import { sayFolder } from './homes.mjs';
+import { pidSessions } from './sessionnames.mjs';
 
 export const CLOSED_DIR = path.join(RAVENRY_HOME, 'closed');
 export const KEEP_DAYS = 14;
@@ -157,6 +158,19 @@ export function parseLsof(text) {
   return out;
 }
 
+// `lsof -Fn -p ...` -> pid -> the Codex conversation whose file it holds open
+// (rollout-<time>-<id>.jsonl; the last one listed is the newest opened).
+export function parseRollouts(text) {
+  const out = new Map();
+  let pid = null;
+  for (const line of String(text || '').split('\n')) {
+    if (line.startsWith('p')) { pid = Number(line.slice(1)); continue; }
+    const m = pid && line.startsWith('n') && /\/rollout-[^/]*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i.exec(line);
+    if (m) out.set(pid, m[1].toLowerCase());
+  }
+  return out;
+}
+
 const envCache = new Map(); // pid -> { startedAt, surfaceId, workspaceId }
 
 // Which of these pids still run: one quick `ps -p`, for the sessions the
@@ -184,12 +198,18 @@ export async function readProcesses() {
   const alive = new Set(procs.map((p) => p.pid));
   for (const pid of envCache.keys()) if (!alive.has(pid)) envCache.delete(pid);
   const cwds = procs.length ? parseLsof(await run(LSOF_BIN, ['-a', '-d', 'cwd', '-Fn', '-p', procs.map((p) => p.pid).join(',')])) : new Map();
+  // What each one says it is in itself: Claude Code's own file of its process
+  // (server/sessionnames.mjs), the conversation file a Codex process holds.
+  const says = pidSessions(procs.filter((p) => p.assistant === 'claude').map((p) => p.pid));
+  for (const p of procs) { const x = says.get(p.pid); if (x && p.startedAt && x.startedAt < Date.parse(p.startedAt) - 2000) says.delete(p.pid); }
+  const cx = procs.filter((p) => p.assistant === 'codex').map((p) => p.pid);
+  const rollouts = cx.length ? parseRollouts(await run(LSOF_BIN, ['-Fn', '-p', cx.join(',')])) : new Map();
   return {
     at: new Date().toISOString(),
     helpers: all.length - procs.length,
     procs: procs.map((p) => {
       const e = envCache.get(p.pid) || {};
-      return { pid: p.pid, rssKb: p.rssKb, startedAt: p.startedAt, assistant: p.assistant, surfaceId: e.surfaceId || null, workspaceId: e.workspaceId || null, itermId: (!e.surfaceId && e.itermId) || null, rexId: (!e.surfaceId && e.rexId) || null, ravenryId: (!e.surfaceId && e.ravenryId) || null, cwd: cwds.get(p.pid) || null, argvSession: p.assistant === 'codex' ? codexArgvSession(p.command) : argvSession(p.command) };
+      return { pid: p.pid, rssKb: p.rssKb, startedAt: p.startedAt, assistant: p.assistant, surfaceId: e.surfaceId || null, workspaceId: e.workspaceId || null, itermId: (!e.surfaceId && e.itermId) || null, rexId: (!e.surfaceId && e.rexId) || null, ravenryId: (!e.surfaceId && e.ravenryId) || null, cwd: cwds.get(p.pid) || null, ownSession: rollouts.get(p.pid) || (says.get(p.pid) || {}).sessionId || null, argvSession: p.assistant === 'codex' ? codexArgvSession(p.command) : argvSession(p.command) };
     }),
   };
 }

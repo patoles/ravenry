@@ -142,6 +142,60 @@ while that is there, else a new Rex session), runs
 `cd <cwd> && claude --resume <id>` there (`launchCommand` from the registry
 settings, default `claude`), and drops the record.
 
+## Past conversations
+
+"Pick up where you left off": every past conversation of Claude Code's and
+Codex's on this Mac, every project together (`server/conversations.mjs`).
+
+`GET /api/conversations` (person only), newest first by when each last moved:
+
+- `projectId=<id>`: one project's; `added=1`: of the projects on the board;
+  `recent=1`: the last 14 days; `limit` (50, at most 500) and `offset`.
+- `ready`: the history was read once; `reading`: a reading runs, ask again in
+  a moment. `total`: how many the query has; `recent`: how many of them moved
+  in the last 14 days. `notRead`: files past the newest 10,000.
+- Each one: `sessionId`, `assistant`, `assistantName`, `title`, `project`
+  (`{ id, name, folder }`, `id` null when it is not on the board yet, null
+  for the home folder), `folder` and `folderShort` (where it continues),
+  `branch`, `copy` (a git worktree of the project), `lastAt`, `lastMessage`
+  and `lastFrom` (`you` or `assistant`), `state`, `stateWords`, `openIn`.
+  A title that says only that it goes on from a file ("BRIEF.md hand-off
+  continuation") gives way to the last thing said in it: the person's words,
+  or the first sentence of the reply; one given by hand stays.
+- One of a folder not on the board: `POST /api/project/new` with `name`,
+  `existingFolder` and `open: false` adds the project and starts no session
+  in it, then `POST /api/sessions/resume` with the id it answers.
+- `state`: `continue`; `open` (in Ravenry: `openIn.pane`, `openIn.surfaceId`);
+  `running` (in another terminal: `openIn.name`, offer Move here); `gone`.
+
+`GET /api/conversations/chat?sessionId=` (person only; `before`, `limit`):
+what was said in one, Claude Code's or Codex's, as `GET /api/desk/chat` gives
+an open one's (`server/chat.mjs`); its pictures at
+`/api/conversations/chat/image?sessionId=&ref=`.
+
+`GET /api/setup/projects` (person only), for the first launch: the folders
+found in it, last used first: `name`, `path`, `short`, `projectId` (null when
+not on the board), `conversations` (the last 14 days), `allConversations`,
+`lastAt`, `recent` (tick it), `assistants`, `copies`. The home folder, scratch
+folders and folders that are gone are left out.
+
+- **Left out**: print mode (Claude Code's `entrypoint` `sdk-*`; Codex's
+  `exec`, and programs on its app-server), Ravenry's own folders, subagents,
+  conversations with no message of the person's.
+- **Project**: the board's own word for it, else the closest project around
+  its folder, else around the same folder of the repository it is a copy of.
+  A copy that is gone is known by the repository's own list (`.git/worktrees`).
+- **Reading**: in a process of its own (`server/conversationscan.mjs`), the
+  two ends of each file, again only for a file whose size or time changed.
+  Nothing is written. Only the two history folders are listed; of a project's
+  folder only its `.git` is read, and nothing of a folder macOS guards that
+  the person has not allowed (`there` unknown: it counts as there).
+- **Continue** is `POST /api/sessions/resume`: in the folder the conversation
+  started in, as its own file says it. Gone: refused in words. Open anywhere:
+  never a second process. A Claude Code started by hand with no hooks is
+  known by `~/.claude/sessions/<pid>.json`, a Codex by the conversation file
+  it holds open.
+
 ## Settings and test switches
 
 - `idleHours` in the registry `settings` (default 24).
