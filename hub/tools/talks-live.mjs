@@ -27,17 +27,22 @@ let fails = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  ' + String(detail).slice(0, 700) : ''}`); if (!ok) fails++; };
 const WHO = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 const env = { ...WHO };
+// Where the agents' hooks and the ravenry command find a board: nobody until this run's own is up, then that one.
+const where = path.join(T, 'board.sh');
+const boardAt = (u) => fs.writeFileSync(where, `export MC_BOARD_URL='${u}' RAVENRY_HUB_URL='${u}'\n`);
+boardAt('http://127.0.0.1:9');
 for (const k of ['claude', 'codex', 'opencode', 'antigravity']) {
   const real = find(k);
   const name = k === 'antigravity' ? 'AGY' : k.toUpperCase();
   if (!real || !want.includes(k)) { env[`RAVENRY_TALK_${name}`] = '0'; continue; }
   const f = path.join(T, `real-${k}`);
   // Claude Code without the person's own settings: their hooks are no part of this.
-  fs.writeFileSync(f, `#!/bin/sh\nexport HOME='${REAL}' USER='${os.userInfo().username}' LOGNAME='${os.userInfo().username}' PATH='${PATHS}' RAVENRY_HOME='${path.join(T, 'home', '.ravenry')}'\nunset CMUX_SURFACE_ID\nexec '${real}' "$@"${k === 'claude' ? ' --setting-sources project,local' : ''}\n`, { mode: 0o755 });
+  fs.writeFileSync(f, `#!/bin/sh\nexport HOME='${REAL}' USER='${os.userInfo().username}' LOGNAME='${os.userInfo().username}' PATH='${PATHS}' RAVENRY_HOME='${path.join(T, 'home', '.ravenry')}'\n. '${where}'\nunset CMUX_SURFACE_ID\nexec '${real}' "$@"${k === 'claude' ? ' --setting-sources project,local' : ''}\n`, { mode: 0o755 });
   env[`RAVENRY_TALK_${name}`] = f;
   env[`RAVENRY_WORKER_${name}`] = f;
 }
 const B = await startWorkerBoard({ T, bin: process.env.RAVENRYD_BIN, env });
+boardAt(B.base);
 const end = (c) => { B.stop(); fs.rmSync(TMP, { recursive: true, force: true }); process.exit(c); };
 process.on('unhandledRejection', (e) => { console.error(e); end(1); });
 const regF = path.join(B.mc, 'projects.json');

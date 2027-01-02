@@ -23,9 +23,6 @@ if (!claude) { console.error('no claude on PATH'); process.exit(2); }
 fs.mkdirSync(path.join(REPO, 'hub', '.tmp'), { recursive: true });
 const T = fs.mkdtempSync(path.join(REPO, 'hub', '.tmp', 'deskpass-'));
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rvpass-')));
-// On hold (2027-01-02): its conversation in a terminal is a Claude Code like any other on this Mac, so an installed Ravenry
-// sees it, adds its folder to the person's projects and alerts them. Not to be run again before that is solved.
-if (process.env.DESKPASS_SEEN_BY_INSTALLED_APP !== 'solved') { console.error('deskpass is on hold: an installed Ravenry sees the Claude Code it starts in a terminal and adds its folder to the person\'s projects.'); process.exit(2); }
 const OUT = path.resolve(process.argv[2] || path.join(T, 'out'));
 fs.mkdirSync(OUT, { recursive: true });
 const WHO = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
@@ -40,9 +37,14 @@ fs.mkdirSync(path.dirname(copy), { recursive: true });
 git(dir, 'worktree', 'add', '-q', '-b', 'reminders', copy);
 
 // The real Claude Code: its home for the sign-in, the board's data for anything of Ravenry's.
+// Where its hooks and the ravenry command find a board, said and never left to a fallback: nobody (a dead port) while the
+// conversation is had in a terminal, this run's own board once it is up.
+const where = path.join(T, 'board.sh');
+const boardAt = (u) => fs.writeFileSync(where, `export MC_BOARD_URL='${u}' RAVENRY_HUB_URL='${u}'\n`);
+boardAt('http://127.0.0.1:9');
 const wrap = (name, more = '') => {
   const f = path.join(T, name);
-  fs.writeFileSync(f, `#!/bin/sh\nexport HOME='${REAL}' USER='${os.userInfo().username}' LOGNAME='${os.userInfo().username}' PATH='${PATHS}' RAVENRY_HOME='${path.join(T, 'home', '.ravenry')}'\nunset CMUX_SURFACE_ID CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID\nexec '${claude}' "$@" --setting-sources project,local${more}\n`, { mode: 0o755 });
+  fs.writeFileSync(f, `#!/bin/sh\nexport HOME='${REAL}' USER='${os.userInfo().username}' LOGNAME='${os.userInfo().username}' PATH='${PATHS}' RAVENRY_HOME='${path.join(T, 'home', '.ravenry')}'\n. '${where}'\nunset CMUX_SURFACE_ID CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID\nexec '${claude}' "$@" --setting-sources project,local${more}\n`, { mode: 0o755 });
   return f;
 };
 const hooks = path.join(T, 'hooks.json');
@@ -57,6 +59,18 @@ const slug = (d) => d.replace(/[^A-Za-z0-9]/g, '-');
 const real = path.join(REAL, '.claude', 'projects');
 const made = () => { try { return fs.readdirSync(real).filter((n) => n.includes(slug(TMP).replace(/^-+/, '')) || n.includes(slug(T).replace(/^-+/, ''))); } catch { return []; } };
 let B = null, app = null;
+
+// An installed Ravenry must see nothing of this run: read before, after the terminal and at the end (GET alone).
+const installed = async () => { try { const r = await fetch('http://127.0.0.1:4600/api/state', { signal: AbortSignal.timeout(20000) }); return r.ok ? await r.json() : null; } catch { return null; } };
+const ours = (f) => { const x = String(f || ''), y = (() => { try { return fs.realpathSync(x); } catch { return x; } })(); return [TMP, T].some((d) => [x, y].some((z) => z === d || z.startsWith(d + path.sep))); };
+const strays = (st) => (st.projects || []).filter((p) => ours(p.folder) || (p.sessions || []).some((q) => ours(q.cwd))).map((p) => p.folder || p.name);
+const unseen = async (when) => {
+  const st = await installed();
+  if (!st) { console.log(`SKIP  ${when}: no installed Ravenry answers on port 4600, so whether it sees this run was not checked`); return; }
+  const s = strays(st);
+  console.log(`${s.length ? 'FAIL' : 'PASS'}  ${when}: an installed Ravenry sees nothing of this run (${(st.projects || []).length} projects)${s.length ? `  ${s.join(', ')}` : ''}`);
+  if (s.length) process.exit(1);
+};
 const tidy = () => {
   try { app && app.exitCode === null && app.kill(); } catch { /* gone */ }
   if (B) B.stop();
@@ -78,6 +92,8 @@ process.on('SIGTERM', () => end(1)); process.on('SIGINT', () => end(1));
 // person's. (Its home names them by the folder; a link there, taken away at the end.)
 const own = path.join(T, 'home', '.claude', 'projects');
 for (const d of [dir, copy]) { fs.mkdirSync(path.join(own, slug(d)), { recursive: true }); fs.symlinkSync(path.join(own, slug(d)), path.join(real, slug(d))); }
+
+await unseen('before');
 
 // The conversation had before, in the copy outside the project's folder, as in a terminal.
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(RAVENRY|MC_|CLAUDE)/.test(k)));
@@ -106,6 +122,8 @@ const kept = path.join(own, slug(copy));
 const file = fs.readdirSync(kept).filter((n) => n.endsWith('.jsonl')).find((n) => fs.readFileSync(path.join(kept, n), 'utf8').includes('marigold'));
 if (!file) { console.error('the conversation in a terminal was not had'); end(1); }
 const past = path.basename(file, '.jsonl');
+await new Promise((r) => setTimeout(r, 8000));
+await unseen('after the terminal');
 console.log(`past conversation ${past} in ${copy}`);
 
 // The processes of this run alone, as the system tells them: the board never sees one of the person's.
@@ -118,6 +136,7 @@ process.stdout.write(ps(process.argv.slice(2)).split('\\n').filter((l) => ours.h
 `, { mode: 0o755 });
 
 B = await startWorkerBoard({ T, bin: BIN, env: { ...WHO, MC_PS_BIN: ps, MC_LSOF_BIN: '/usr/sbin/lsof', RAVENRY_TALK_CLAUDE: talk, RAVENRY_WORKER_CLAUDE: talk, RAVENRY_TALK_CODEX: '0', RAVENRY_TALK_OPENCODE: '0', RAVENRY_TALK_AGY: '0' } });
+boardAt(B.base);
 const regF = path.join(B.mc, 'projects.json');
 const reg = JSON.parse(fs.readFileSync(regF, 'utf8'));
 reg.settings.launchCommand = shell;
@@ -142,4 +161,5 @@ const w = (() => { try { return JSON.parse(fs.readFileSync(path.join(B.mc, 'work
 if (w) { let t = 'none'; try { t = fs.readFileSync(path.join(w.cwd, 'week.txt'), 'utf8'); } catch { /* not made */ } console.log(`work in ${w.cwd}\nweek.txt: ${t.replace(/\n/g, ' / ')}\nin the project's own folder: ${fs.existsSync(path.join(dir, 'week.txt'))}`); }
 fs.writeFileSync(path.join(OUT, 'board.log'), B.log());
 fs.writeFileSync(path.join(OUT, 'panes.txt'), (await B.panes()).map((p) => `--- ${p.id} ${p.cwd || ''}\n${B.screen(p.id)}`).join('\n'));
+await unseen('at the end');
 end(fails ? 1 : 0);
