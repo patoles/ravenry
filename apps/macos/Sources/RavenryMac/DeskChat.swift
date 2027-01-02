@@ -185,7 +185,19 @@ final class DeskChat: NSObject {
     static func q(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s }
     static let pageLimit = 40
 
+    /// A past conversation's, by its id: read whole from its history, nothing new comes (NewDeskPast.swift).
+    var past: String?
+    /// The agent and its model, said over its messages on the new Desk; told once drawn, for the card that hugs it.
+    var agent: (kind: String?, model: String?) = (nil, nil)
+    var onLaid: (() -> Void)?
     private func path(before: String?) -> String {
+        if let id = past { return "/api/conversations/chat?sessionId=\(DeskChat.q(id))&limit=\(DeskChat.pageLimit)" + (before.map { "&before=\(DeskChat.q($0))" } ?? "") }
+        return livePath(before: before)
+    }
+    private func picturePath(_ ref: String) -> String {
+        past.map { "/api/conversations/chat/image?sessionId=\(DeskChat.q($0))&ref=\(DeskChat.q(ref))" } ?? "/api/desk/chat/image?key=\(DeskChat.q(key))&ref=\(DeskChat.q(ref))"
+    }
+    private func livePath(before: String?) -> String {
         "/api/desk/chat?key=\(DeskChat.q(key))&limit=\(DeskChat.pageLimit)" + (before.map { "&before=\(DeskChat.q($0))" } ?? "")
     }
 
@@ -222,7 +234,7 @@ final class DeskChat: NSObject {
                     return
                 }
                 if before == nil {
-                    newest = j["next"] as? String; self.next = newest
+                    newest = self.past == nil ? j["next"] as? String : nil; self.next = newest
                     // Its machine, and while it is away the state and the words that wait (docs/REMOTE.md): a read
                     // again says them as the first read does (they came only with the first read and what is new).
                     if let m = j["machine"] as? String, !m.isEmpty { self.machine = m }
@@ -453,6 +465,8 @@ final class DeskChat: NSObject {
             func dayMark(_ at: String?) {
                 guard let d = When.date(at) else { return }
                 let k = DeskChat.dayKey(d)
+                // The new Desk (A5): today goes without saying.
+                if DeskView.newDesk, day == nil, Calendar.current.isDateInToday(d) { day = k; return }
                 if k != day { day = k; add("day:\(k)", DeskChat.dayLine(DeskChat.dayWords(d, long: false))) }
             }
             // His messages not in the transcript yet (on their way, or not sent) at their place in time: when he sent
@@ -504,6 +518,7 @@ final class DeskChat: NSObject {
             view.scrollTo(r.minY - off)
         }
         nameView()
+        onLaid?()
         if commandRunning != wasRunning { wasRunning = commandRunning; retime() }
     }
 
@@ -663,7 +678,8 @@ final class DeskChat: NSObject {
             Hover.recheck(in: sc.contentView)
         }
         let taken = pending.count < shownPending
-        if !shownIds.isEmpty, !Motion.reduced {
+        // What came while it was open; the whole chat read for the first time is there at once.
+        if shownIds.contains(where: { $0.contains("@") }), !Motion.reduced {
             let last = order.lastIndex { shownIds.contains($0) } ?? -1
             for (i, id) in order.enumerated() where i > last && kept[id] == nil && !shownIds.contains(id) && (id.contains("@") || id == "live") {
                 if taken && id.hasPrefix("you@") { continue }
@@ -905,12 +921,18 @@ final class DeskChat: NSObject {
     // MARK: pieces
 
     static let them = "Claude"
-    private var youMax: CGFloat { round(width * 0.8) }
+    private var youMax: CGFloat { DeskView.newDesk ? width : round(width * 0.8) }
     /// The chat's reading width: a reply's bubble (replyRow's, the chat less the 28 at its right).
     var readMax: CGFloat { width - 28 }
 
     private func head(his: Bool, at: String?) -> NSView {
         let time = When.date(at).map { DeskChat.clock($0) }
+        if DeskView.newDesk {
+            let when = time.map { ND.fix(ND.small($0)) }
+            if his { return hstack([ND.fix(ND.strong(t("nd.you"))), when, spring()], spacing: 8) }
+            let k = agent.kind ?? "", said = [agent.model, time].compactMap { $0 }.joined(separator: ", ")
+            return hstack([["claude", "codex"].contains(k) ? Icon("agent-\(k)", "tx", size: 14) : nil, ND.fix(ND.strong(ND.agentName(agent.kind) ?? t("desk.chatThem"))), ND.fix(ND.small(said)), spring()], spacing: 8)
+        }
         if his { return hstack([spring(), DK.small(t("desk.chatYou"), "you", 11.5, .semibold), time.map { DK.small($0, "tx3", 11.5) }], spacing: 5) }
         return hstack([DK.dot("tx3", 6), DK.small(t("desk.chatThem"), "tx2", 11.5, .semibold), time.map { DK.small($0, "tx3", 11.5) }, spring()], spacing: 6)
     }
@@ -946,6 +968,8 @@ final class DeskChat: NSObject {
 
     /// A bubble: the person's in their tint, the session's a raised grey.
     private func bubble(_ content: NSView, his: Bool) -> Box {
+        // The new Desk (A5): the words flat under who said them, no bubble.
+        if DeskView.newDesk { return boxed(content, fill: nil, radius: 0, insets: NSEdgeInsetsZero) }
         let b = boxed(content, fill: his ? nil : "card2", radius: 14, insets: NSEdgeInsets(top: 9, left: 13, bottom: 10, right: 13))
         if his { b.rawFill = Design.color("you").withAlphaComponent(0.17) }
         return b
@@ -994,7 +1018,7 @@ final class DeskChat: NSObject {
                     th.image = img
                     th.onPress = { [weak self] in self?.log.append("picture \(id):\(n)"); self?.onPicture?(img, nil, nil) }
                 } else {
-                    let u = "/api/desk/chat/image?key=\(DeskChat.q(key))&ref=\(DeskChat.q(p["ref"] as? String ?? ""))"
+                    let u = picturePath(p["ref"] as? String ?? "")
                     th.onPress = { [weak self, weak th] in if let img = th?.image { self?.log.append("picture \(id):\(n)"); self?.onPicture?(img, u, nil) } }
                     load(th, u)
                 }
@@ -1014,7 +1038,7 @@ final class DeskChat: NSObject {
         let cmd = it["shell"] as? Bool == true ? "shell" : it["slash"] as? Bool == true ? "slash" : pend ? DeskChat.command(text) : nil
         let run = it["run"] as? [String: Any] ?? (pend && cmd != nil ? ["state": "running"] : nil)
         if !text.isEmpty {
-            let w = para(cmd == "shell" && pend ? "! " + text.dropFirst().trimmingCharacters(in: .whitespaces) : text, "tx", 13.5, maxW: youMax - 26)
+            let w = para(cmd == "shell" && pend ? "! " + text.dropFirst().trimmingCharacters(in: .whitespaces) : text, "tx", DeskView.newDesk ? 14 : 13.5, maxW: DeskView.newDesk ? youMax : youMax - 26)
             if cmd != nil { w.font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular) }
             inside.append(w)
         }
@@ -1035,7 +1059,7 @@ final class DeskChat: NSObject {
         bubbles[id] = b
         let under = cmd != nil && run != nil ? hstack([spring(), runRow(id, it, run!, slash: cmd == "slash", text: text)], spacing: 0) : nil
         let top = auto ? hstack([spring(), DK.small(who, "tx2", 11.5, .semibold), When.date(it["at"] as? String).map { DK.small(DeskChat.clock($0), "tx3", 11.5) }], spacing: 5) : head(his: true, at: it["at"] as? String)
-        return vstack([top, hstack([spring(), b], spacing: 0), sent.map { sentRow(id, $0) }, under], spacing: 4)
+        return vstack([top, DeskView.newDesk ? hstack([b, spring()], spacing: 0) : hstack([spring(), b], spacing: 0), sent.map { sentRow(id, $0) }, under], spacing: 4)
     }
 
     /// "Sent by Ravenry" under a prompt Ravenry sent for him, small and quiet; pressed, the whole text it sent opens
@@ -1249,7 +1273,7 @@ final class DeskChat: NSObject {
     /// The session's reply: Markdown in a grey bubble on the left, nearly the whole width.
     private func replyRow(_ id: String, _ it: [String: Any]) -> NSView {
         let md = it["text"] as? String ?? ""
-        let doc = DocView(md, dir: NSHomeDirectory(), canTick: false, size: 13, outline: false)
+        let doc = DocView(md, dir: NSHomeDirectory(), canTick: false, size: DeskView.newDesk ? 14 : 13, outline: false)
         var inside: [NSView?] = [doc]
         if it["cut"] as? Bool == true { inside.append(DK.small(t("desk.chatReplyCut"), "tx3", 12)) }
         let b = bubble(vstack(inside, spacing: 6), his: false)
@@ -1461,6 +1485,7 @@ final class DeskChatView: Flipped {
     var stick = true
     var onScrolled: (() -> Void)?
     private var moving = false
+    private var seenSize: NSSize = .zero
 
     init() {
         super.init(frame: .zero)
@@ -1481,6 +1506,9 @@ final class DeskChatView: Flipped {
     @objc private func scrolled() {
         guard !moving else { return }
         let clip = scroll.contentView
+        // Made smaller or larger (the window resized), it was not scrolled: at the foot, it stays there (layout).
+        let size = clip.bounds.size
+        if size != seenSize { seenSize = size; if stick { needsLayout = true; onScrolled?(); return } }
         stick = clip.bounds.maxY >= (scroll.documentView?.frame.height ?? 0) - 24
         onScrolled?()
     }

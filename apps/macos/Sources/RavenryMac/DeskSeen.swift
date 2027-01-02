@@ -380,6 +380,7 @@ extension DeskView {
             }
             return
         }
+        if DeskView.newDesk { if looking, ndHere { ndSeenTick(now: now) }; return }
         guard looking, let doc = column.documentView else { return }
         let vis = column.contentView.documentVisibleRect
         let typing = (window?.firstResponder as? NSView)

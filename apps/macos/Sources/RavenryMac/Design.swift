@@ -21,6 +21,7 @@ enum Design {
 
     /// A token's colour: "#RRGGBB" or "rgba(r,g,b,a)".
     private static func token(_ theme: String, _ name: String) -> NSColor? {
+        if DeskView.newDesk, let c = ND.colors[theme]?[name] { return rgb(c.0, c.1) }
         guard let c = ((tokens["color"] as? [String: Any])?[theme] as? [String: Any])?[name] as? String else { return nil }
         if c.hasPrefix("#"), c.count == 7, let v = UInt32(c.dropFirst(), radix: 16) { return rgb(v) }
         let n = c.replacingOccurrences(of: "rgba(", with: "").replacingOccurrences(of: ")", with: "").split(separator: ",")

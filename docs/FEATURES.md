@@ -688,6 +688,19 @@ What an agent uses through the Ravenry skill: the commands of `ravenry skill`, r
 
 ### Pieces of work and the Desk
 
+The new Desk (the Mac, docs/NAVIGATION.md; `apps/macos/Sources/RavenryMac/NewDesk*.swift`), checked by
+`sidetest.mjs --screen newdesk`:
+
+- Waiting for you: one open, the others a line each (project, what it needs, how long); a press opens one in place and
+  the order never changes, a new one goes last; every answer on the card itself; what is typed on one is kept.
+- A finished task there with its result, its proofs, its steps and Accept; Ready to start under it, not counted.
+- Working: a card for each task at work with its steps, the one it is at and the last thing it did.
+- Pick up where you left off: the past conversations of Claude Code and Codex, with Continue, Move here for one still
+  open in another terminal, See all and the older ones; each opens to be read first. Folded, with Done, while
+  something works.
+- Projects as folders with their tasks; one line each, Waiting or Working, when a lot goes on; icons alone under 1240
+  points.
+
 | ID | Behaviour | Logic | Acceptance | macOS | Electron | Android | iOS | Phone web |
 |---|---|---|---|---|---|---|---|---|
 | DESK-001 | A plan is a piece of work: its outcome, its done-when checks frozen when it starts (each with its Proof line; one ticked, added or taken out in the file later never changes them), its limits, its Now line, its state (needs you, moving, ready to accept, accepted, or done by itself: DESK-041), its sessions (the one it was delivered to, a hand-off's fresh session, the project's session for the plan the board follows), its worktree, its model and its context. A project can run several, each in its own sessions; a session of no piece of work is as before | hub (`works.mjs`; `gates.mjs` checks and accept; `planfmt.mjs` checksOf; `planrun.mjs` writeStart alongside; `index.mjs` state.works, GET /api/works, deliverPlan to the piece of work's session, a hand-off's plan) | `hub/tools/works-test.mjs` (33 checks); `hub/tools/plans-test.mjs` (the ledger's checks and accept, alongside) | done | n/a | missing | missing | missing |

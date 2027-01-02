@@ -6,6 +6,33 @@ Picked 2026-12-01 by the maintainer ("Yes, the whole map", then A). The pictures
 in the npm repo. B and C were not chosen. The direction behind it:
 docs/DIRECTION.md in the npm repo (work, decisions, evidence).
 
+## The new Desk (being built, the Mac)
+
+The Mac app's Desk as picked from the first run pictures (direction A):
+the box first, what works in the middle, what waits for the person on the
+right with one open at a time, the projects as folders with their tasks.
+Until it is whole the Desk before it is kept behind a setting nobody is
+shown: `RAVENRY_MAC_OLD_DESK=1`, or the default `oldDesk` set to true.
+Everything below this section describes the Desk before it, which the phone
+still has.
+
+| Press | Opens |
+|---|---|
+| The box, one line high | the box whole, in its place |
+| A line under Waiting for you | its card, in its place; the one open folds in its own |
+| An open card, anywhere but on an answer (Return too) | its conversation in the middle; its question is then at the conversation's end and not at the right |
+| A card at work | its conversation, else the task |
+| A plan under Ready to start | the task with its plan and Start it |
+| A past conversation | what was said, to read, with Continue at its foot |
+| Continue, Move here | the same conversation, in the same folder; a folder not in Ravenry is added as a project first |
+| The chevron at the top of an open conversation, Esc | the Desk as it was |
+| A project at the side | its tasks under it, with the project's page on its last line; right-click for its menu |
+| The folder icon (a window under 1240 points) | every project by name, to its page, and New project |
+| Settings, and the dots beside it | Settings; usage, the checker, Updates, the phone, Talk, New task, Learn, Machines, Alerts (right-click on the icon in a small window) |
+
+The Desk's number counts what waits for the person, a finished task to check
+among it; a plan ready to start is not in it.
+
 ## The map
 
 | Where | Mac | Phone |

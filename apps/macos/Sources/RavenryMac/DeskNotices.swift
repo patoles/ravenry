@@ -195,7 +195,7 @@ extension DeskView {
         // The row as wide as its box: a leading column leaves it at its fitting width, where the stack's hug outranks
         // the title's yield ("Claude Code, Opus 5.5 · just now" squeezed to 4 pt beside the box's empty room).
         row.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true
-        let b = boxed(col, fill: "sheet", ring: undone ? "sheet-ring" : "ok", radius: 14, insets: NSEdgeInsetsZero)
+        let b = boxed(col, fill: "sheet", ring: undone || DeskView.newDesk ? "sheet-ring" : "ok", radius: 14, insets: NSEdgeInsetsZero)
         b.layer?.masksToBounds = true
         b.setAccessibilityElement(true)
         b.setAccessibilityRole(.group)

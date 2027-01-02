@@ -207,9 +207,13 @@ final class DeskKeyRow: RButton, DeskGridItem {
     var code: String?
     /// The option the agent recommends (the recommended mark picture B): its letter's tile in blue, ringed.
     var recommended = false { didSet { needsDisplay = true } }
-    var minHeight: CGFloat = 50
+    var minHeight: CGFloat = DeskView.newDesk ? 48 : 50
+    /// Under a picture to pick (the new Desk, A8b): its letter plain before its name, no ground and no tile.
+    var underPicture = false
     private var lit = false { didSet { needsDisplay = true } }
-    static let titleFont = Fonts.pt(15, .semibold), subFont = Fonts.pt(12.5, .medium), keyFont = Fonts.pt(14, .heavy)
+    static let titleFont = Fonts.pt(DeskView.newDesk ? 14 : 15, .semibold), subFont = Fonts.pt(DeskView.newDesk ? 12 : 12.5, DeskView.newDesk ? .regular : .medium), keyFont = Fonts.pt(14, DeskView.newDesk ? .semibold : .heavy)
+    /// The key's tile: 32 on the new Desk (A8), 30 before.
+    static let tile: CGFloat = DeskView.newDesk ? 32 : 30
 
     init(_ title: String, look: Look = .plain, key: String? = nil, mark: String? = nil, sub: String? = nil, chev: Bool = true, run: @escaping () -> Void) {
         self.look = look; self.keyText = key; self.mark = mark; self.sub = (sub ?? "").isEmpty ? nil : sub; self.chev = chev
@@ -223,17 +227,18 @@ final class DeskKeyRow: RButton, DeskGridItem {
     override var isFlipped: Bool { true }
     override var wantsUpdateLayer: Bool { false }
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: minHeight) }
-
-    private var keyX: CGFloat { look == .bare ? 12 : 8 }
-    private var textX: CGFloat { keyX + 30 + 11 }
-    private var rightPad: CGFloat { chev ? 12 + 16 + 11 : (look == .bare ? 10 : 12) }
+    /// The new Desk draws no chevron on an answer: pressing it answers, it opens nothing.
+    private var showsChev: Bool { chev && !DeskView.newDesk }
+    private var keyX: CGFloat { underPicture ? 0 : look == .bare || DeskView.newDesk ? 12 : 8 }
+    private var textX: CGFloat { underPicture ? 20 : keyX + DeskKeyRow.tile + (DeskView.newDesk ? 12 : 11) }
+    private var rightPad: CGFloat { showsChev ? 12 + 16 + 11 : (look == .bare ? 10 : 12) }
 
     private func words(_ alpha: CGFloat) -> (NSAttributedString, NSAttributedString?) {
         let tc: NSColor = look == .pri ? .white : Design.color("tx")
         let sc: NSColor = look == .pri ? NSColor.white.withAlphaComponent(0.85) : Design.color("tx2")
         let p = NSMutableParagraphStyle(); p.lineBreakMode = .byWordWrapping
         let a = NSMutableAttributedString(string: title, attributes: [.font: DeskKeyRow.titleFont, .foregroundColor: tc.withAlphaComponent(alpha), .paragraphStyle: p])
-        if let c = code, !c.isEmpty, let r = title.range(of: c) { a.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 15, weight: .semibold), range: NSRange(r, in: title)) }
+        if let c = code, !c.isEmpty, let r = title.range(of: c) { a.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: DeskView.newDesk ? 14 : 15, weight: .semibold), range: NSRange(r, in: title)) }
         let s = sub.map { NSAttributedString(string: $0, attributes: [.font: DeskKeyRow.subFont, .foregroundColor: sc.withAlphaComponent(alpha), .paragraphStyle: p]) }
         return (a, s)
     }
@@ -245,7 +250,7 @@ final class DeskKeyRow: RButton, DeskGridItem {
         let tw = w - textX - rightPad
         let (a, s) = words(1)
         let h = measure(a, tw) + (s.map { 2 + measure($0, tw) } ?? 0)
-        return max(minHeight, h + 16)
+        return max(minHeight, h + (underPicture ? 8 : DeskView.newDesk ? 24 : 16))
     }
     func gridHeight(for w: CGFloat) -> CGFloat { rowHeight(for: w) }
 
@@ -256,33 +261,40 @@ final class DeskKeyRow: RButton, DeskGridItem {
             var bg: NSColor?
             switch look {
             case .pri: bg = Design.color("work")
-            case .plain, .no: bg = Design.color("card")
+            case .plain, .no: bg = Design.color(DeskView.newDesk ? "card2" : "card")
             case .bare: bg = nil
             }
             if isEnabled && isHighlighted { bg = look == .pri ? Design.color("work").blended(withFraction: 0.15, of: .black) : Design.color("sel") }
             else if isEnabled && lit { bg = (bg ?? Design.color("card")).blended(withFraction: look == .pri ? 0.1 : 0.05, of: dark || look == .pri ? .white : .black) }
-            let radius: CGFloat = look == .bare ? 0 : 12
+            let radius: CGFloat = look == .bare ? 0 : DeskView.newDesk ? 10 : 12
             let shape = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
             if let b = bg { b.withAlphaComponent(b.alphaComponent * alpha).setFill(); shape.fill() }
             // Light: a ring, as the phone's (.mc.light .i-row).
-            if !dark && (look == .plain || look == .no) {
+            if !dark && !DeskView.newDesk && (look == .plain || look == .no) {
                 Design.color("sep").setStroke()
                 let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
                 ring.lineWidth = 1
                 ring.stroke()
             }
+            if underPicture {
+                NSAttributedString(string: keyText ?? "", attributes: [.font: DeskKeyRow.titleFont, .foregroundColor: Design.color(recommended ? "tx" : "tx2").withAlphaComponent(alpha)]).draw(at: NSPoint(x: 0, y: 5))
+                let (a, sb) = words(alpha), tw = max(1, bounds.width - textX), th = measure(a, tw)
+                a.draw(with: NSRect(x: textX, y: 5, width: tw, height: th), options: [.usesLineFragmentOrigin, .usesFontLeading])
+                if let s = sb { s.draw(with: NSRect(x: textX, y: 7 + th, width: tw, height: measure(s, tw)), options: [.usesLineFragmentOrigin, .usesFontLeading]) }
+                return
+            }
             // The key's tile.
-            let kr = NSRect(x: keyX, y: ((bounds.height - 30) / 2).rounded(), width: 30, height: 30)
+            let side = DeskKeyRow.tile, kr = NSRect(x: keyX, y: ((bounds.height - side) / 2).rounded(), width: side, height: side)
             let rec = recommended && look != .pri && look != .no
             if rec {
                 // Its ring, a soft blue round the tile (.k.rk: 0 0 0 3px work at 22%).
-                Design.color("work").withAlphaComponent(0.22 * alpha).setFill()
+                Design.color(DeskView.newDesk ? "tx" : "work").withAlphaComponent((DeskView.newDesk ? 0 : 0.22) * alpha).setFill()
                 NSBezierPath(roundedRect: kr.insetBy(dx: -3, dy: -3), xRadius: 12, yRadius: 12).fill()
             }
-            let kf: NSColor = rec ? Design.color("work") : look == .pri ? NSColor.white.withAlphaComponent(0.2) : look == .no ? Design.color("card2") : Design.color("you-t")
+            let kf: NSColor = rec ? Design.color(DeskView.newDesk ? "tx" : "work") : DeskView.newDesk && look != .pri ? Design.color("nd-tile") : look == .pri ? NSColor.white.withAlphaComponent(0.2) : look == .no ? Design.color("card2") : Design.color("you-t")
             kf.withAlphaComponent(kf.alphaComponent * alpha).setFill()
-            NSBezierPath(roundedRect: kr, xRadius: 9, yRadius: 9).fill()
-            let kc: NSColor = rec ? .white : look == .pri ? .white : look == .no ? Design.color("tx2") : Design.color("you")
+            NSBezierPath(roundedRect: kr, xRadius: DeskView.newDesk ? 8 : 9, yRadius: DeskView.newDesk ? 8 : 9).fill()
+            let kc: NSColor = rec ? (DeskView.newDesk ? Design.color("sheet") : .white) : DeskView.newDesk && look != .pri ? Design.color("tx") : look == .pri ? .white : look == .no ? Design.color("tx2") : Design.color("you")
             if let m = mark, let img = DeskMarks.image(m, hex: DeskMarks.hex(kc), size: 15) {
                 img.draw(in: NSRect(x: kr.midX - 7.5, y: kr.midY - 7.5, width: 15, height: 15), from: .zero, operation: .sourceOver, fraction: alpha, respectFlipped: true, hints: nil)
             } else if let k = keyText {
@@ -297,7 +309,7 @@ final class DeskKeyRow: RButton, DeskGridItem {
             var y = ((bounds.height - th - (sb == nil ? 0 : 2 + sh)) / 2).rounded()
             a.draw(with: NSRect(x: textX, y: y, width: tw, height: th), options: [.usesLineFragmentOrigin, .usesFontLeading])
             if let s = sb { y += th + 2; s.draw(with: NSRect(x: textX, y: y, width: tw, height: sh), options: [.usesLineFragmentOrigin, .usesFontLeading]) }
-            if chev {
+            if showsChev {
                 let cc: NSColor = look == .pri ? .white : Design.color("tx3")
                 DeskMarks.image("chev", hex: DeskMarks.hex(cc), size: 16)?.draw(in: NSRect(x: bounds.width - 12 - 16, y: (bounds.height - 16) / 2, width: 16, height: 16), from: .zero, operation: .sourceOver, fraction: alpha, respectFlipped: true, hints: nil)
             }
@@ -418,7 +430,7 @@ final class DeskSayField: DeskField {
     /// Talk's box (2026-12-01, the sweep: "the chat's reply box is a one-line field"; 2026-12-06, a long answer pasted
     /// in a card lost its line breaks; 2026-12-07, Shift+Return sent the words).
     let multiline: Bool
-    static let font = Fonts.pt(15)
+    static let font = Fonts.pt(DeskView.newDesk ? 14 : 15)
     static var lineH: CGFloat { ceil(NSLayoutManager().defaultLineHeight(for: font)) }
     override convenience init(_ placeholder: String, value: String = "") { self.init(placeholder, value: value, multiline: false) }
     init(_ placeholder: String, value: String, multiline: Bool) {
@@ -599,7 +611,10 @@ final class DeskSayBox: Box {
         field.focusChanged = { [weak self] on in self?.focused(on) }
     }
     required init?(coder: NSCoder) { fatalError() }
+    /// Inside a box that draws its ground and its ring (the new Desk's reply box).
+    var bare = false { didSet { if bare { fill = nil } } }
     private func focused(_ on: Bool) {
+        if bare { return }
         if own { OwnWords.dress(self, typing: on) } else { fill = on ? Well.lit(self) : Well.fill }
         send?.focused = on
     }
@@ -764,9 +779,9 @@ final class DeskRecTile: NSView {
     override var intrinsicContentSize: NSSize { NSSize(width: side, height: side) }
     override func draw(_ r: NSRect) {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            Design.color("work").setFill()
+            Design.color(DeskView.newDesk ? "tx" : "work").setFill()
             NSBezierPath(roundedRect: bounds, xRadius: side * 0.32, yRadius: side * 0.32).fill()
-            let s = NSAttributedString(string: letter, attributes: [.font: Fonts.pt(side * 0.55, .heavy), .foregroundColor: NSColor.white])
+            let s = NSAttributedString(string: letter, attributes: [.font: Fonts.pt(DeskView.newDesk ? 12 : side * 0.55, DeskView.newDesk ? .semibold : .heavy), .foregroundColor: DeskView.newDesk ? Design.color("sheet") : NSColor.white])
             let sz = s.size()
             s.draw(at: NSPoint(x: (bounds.width - sz.width) / 2, y: (bounds.height - sz.height) / 2))
         }

@@ -77,7 +77,7 @@ const { app: APP, exe: EXE } = testApp(process.env.SIDETEST_APP || path.join(MAC
 const argv = process.argv.slice(2);
 const sAt = argv.indexOf('--screen');
 const SCREEN = sAt >= 0 ? argv.splice(sAt, 2)[1] : null;
-const tmp = fs.mkdtempSync(path.join(REPO, '.tmp', 'macos-sidetest.'));
+const tmp = fs.mkdtempSync(path.join(REPO, '.tmp', 'sidetest.'));
 const OUT = path.resolve(argv[0] || tmp);
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -87,6 +87,8 @@ fs.writeFileSync(path.join(user, '.zshrc'), "PROMPT='~ > '\n");
 fs.writeFileSync(path.join(user, '.zshenv'), 'skip_global_compinit=1\n');
 // Every Desk card full, as these screens were written: Seen, still waiting has its own check (seencheck.mjs).
 const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: run, RAVENRY_STATE_DIR: state, RAVENRY_DESKTOP_DATA: path.join(tmp, 'desktop'), RAVENRY_MAC_SEEN_OFF: '1' };
+// Every screen written before the new Desk runs on the Desk it checks; --screen newdesk on the new one (SelfTestNewDesk.swift).
+if (SCREEN !== 'newdesk') env.RAVENRY_MAC_OLD_DESK = '1';
 // SIDETEST_DESK_ONLY=boxes: --screen desk runs only its cards' boxes taking their clicks (SelfTestDeskBoxClick.swift).
 if (process.env.SIDETEST_DESK_ONLY) env.SIDETEST_DESK_ONLY = process.env.SIDETEST_DESK_ONLY;
 
