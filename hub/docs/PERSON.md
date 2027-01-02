@@ -253,10 +253,23 @@ session's review comments and the agent's replies).
 | `/api/pages/run` | person | Judged (ambiguous): it puts a command in front of the person to approve as if they pressed the button (an agent asks with `ravenry approve` instead). |
 | `/api/decisions/record` | open | An agent records the person's words verbatim (`ravenry decide`): it counts at once, marked with the pane and session that recorded it, and the person is told at once and can undo it for a minute, or edit or remove it any time. |
 | `/api/brief/tick` | person | Ticking a task says it is done: the person's call, as a page's box is. |
+| `GET /api/talks` | person | It lists the person's conversations and what each came to. |
+| `GET /api/talks/one` | person | It serves the person's own words and the answers to them. |
+| `GET /api/talks/picture` | person | It serves a picture the person sent in a conversation. |
+| `/api/talks/new` | person | It starts a model run on the person's machine and account, in the person's words. |
+| `/api/talks/say` | person | It is the person's next message: it starts a model run, or reaches the agent at work, in their words. |
+| `/api/talks/stop` | person | The person stops what they asked for. |
+| `/api/talks/agent` | person | Which agent and model answers the person, on their account, is the person's call. |
+| `/api/talks/name` | person | The name of the person's own conversation. |
+| `/api/talks/move` | person | Which project a conversation is about decides which folder its agent reads and where its work is done. |
+| `/api/talks/plan` | person | It takes out or moves steps of the plan the person is about to start. |
+| `/api/talks/start` | person | Nothing in a project changes before it: it makes a new project's folder, writes the plan down and lets an agent change files. |
+| `/api/talks/item` | person | Save puts it among the decisions every agent follows. |
+| `/api/talks/delete` | person | It drops the conversation, its words and its pictures, for good. |
 | `/api/talk/say` | person | It starts a model run of the lead on the person's machine and account, in the person's words. |
 | `/api/talk/model` | person | Which model answers the person, on their account, is the person's call. |
 | `/api/talk/stop` | person | The person stops the reply they asked for. |
-| `/api/talk/end` | person | Ending a talk drops its thread for good. |
+| `/api/talk/end` | person | It closes the person's talk; it stays among their conversations until they delete it. |
 | `/api/talk/item` | person | What came out of a talk is the person's record; Save as a decision puts it in the ledger every agent follows. |
 | `/api/talk/make-project` | person | Make the project makes a folder under the projects root with its brief and records the piece of work the lead wrote in it (docs/TALK.md): making a project is the person's call, and the lead never makes folders. |
 | `/api/talk/note` | open | The lead marks what came out of a talk (`ravenry talk note`, docs/TALK.md): only with its running turn's token and from the process tree that carries its turn's mark (403 otherwise). A Decided item stays out of the decisions ledger until the person saves it; a Work item is a plan with no done-when, not started, which it may move to another project while nobody started it (`ravenry talk note move`); one for a project that does not exist yet (`--new-project`) is only written, waiting for the person's Make the project. |

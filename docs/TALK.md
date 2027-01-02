@@ -1,5 +1,10 @@
 # Talk (phase 3 design note, 2026-11-29)
 
+Since 2027-01-02 the talk is one of the person's conversations
+([hub/docs/TALKS.md](../hub/docs/TALKS.md)): many, kept, each able to become
+the work. The engine is the same (`hub/server/talk.mjs`). The routes here stay
+for the apps that have Talk as its own page, and act on the open one.
+
 The person's direction (docs/DIRECTION.md in the ravenry repo): "Talk. A lead
 you converse with, which does no work itself and shows which model answers.
 What comes out of it (decided, new work, still open) is kept; the thread is
@@ -301,18 +306,22 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   person's to make, with the name it suggests, and leaves no open note for it.
   `ravenry talk help` prints the lead's commands, these among them.
 
-## 4. The thread is not kept **[mine]**
+## 4. The thread is kept until the person deletes it
 
-- The thread lives while the talk is open: in `<RAVENRY_HOME>/talk/talk.json`
-  (mode 0600) so a hub restart does not lose a talk in the middle, and
-  nowhere else of Ravenry's.
-- **End talk** (the page head) drops it: the hub's copy and, on Claude Code,
-  the lead's own transcript file (`~/.claude/projects/<its folder>/<session>.jsonl`).
-  Codex, OpenCode and Antigravity keep their own session records where they
+(Changed 2027-01-02: it was dropped at End talk.)
+
+- Each talk is a file, `<RAVENRY_HOME>/talk/threads/<id>.json` (mode 0600);
+  `talk.json` beside it names the open one and holds the items. The open talk
+  an older Ravenry kept in `talk.json` moves there at the first start, with
+  the old file left as `talk.v1.json`.
+- **End talk** (the page head) closes it. It stays among the conversations,
+  where deleting is its own action: the hub's copy, its pictures, its items
+  and, on Claude Code, the lead's own transcript file
+  (`~/.claude/projects/<its folder>/<session>.jsonl`). Codex, OpenCode and Antigravity keep their own session records where they
   always do; the hub does not reach into them.
 - The items stay. With no talk open, the Talk page's empty state lists the
   past talks' outcomes, newest first, each talk by its day and time.
-- One talk at a time for now.
+- One talk open at a time here; any number of conversations beside it.
 
 ## 5. Who is on what **[mine]**
 

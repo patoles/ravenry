@@ -321,7 +321,8 @@ fs.writeFileSync(path.join(MC, 'projects.json'), JSON.stringify({ version: 1, se
 ] }, null, 2));
 const D = fs.mkdtempSync(path.join(os.tmpdir(), 'rvw-'));
 const RUN = path.join(D, 'run');
-const PORT = 4783;
+// A free port, so two runs at once never talk to each other's board.
+const PORT = await (await import('./worker-fixture.mjs')).freePort();
 const base = `http://localhost:${PORT}`;
 const DENV = { HOME, PATH: '/usr/bin:/bin', SHELL: '/bin/sh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: RUN, RAVENRY_STATE_DIR: path.join(D, 'state') };
 const FALSE = JSON.stringify(['/usr/bin/false']);
@@ -496,19 +497,26 @@ check('live: a stopped piece of work offers to remove its worktree', !!vs, stp.t
 const rm = await call('POST', '/api/works/worktree', { id: ti.work.id, act: 'remove' });
 check('live: Remove its worktree: its folder and branch gone', rm.status === 200 && !fs.existsSync(WT2) && !gOk(G, 'show-ref', '--verify', '--quiet', `refs/heads/ravenry/${wt.slug(ti.work.title)}`), rm.text);
 
-// ------------------------------------------------------------ a project with no git: today's way
+// ------------------------------------------------------------ a project with no git: done by itself
+// Nothing to merge, so nothing to accept (docs/CHECKER.md section 7, since 2026-12-13): under Done today with its result
+// and Reopen. Reopened, it waits for the person's Accept, which merges nothing.
 const n3 = await newWork('notes', 'Tidy the notes');
 const s3 = n3.st;
 check('live, no git: New work runs in the project\'s folder, no worktree', s3.status === 200 && s3.body.via !== 'worktree' && !s3.body.worktree, s3.text);
 const id3 = s3.body.workId;
 await until(async () => workers().find((x) => fs.realpathSync(x.cwd) === fs.realpathSync(PLAIN)) || null);
 tickAll(path.join(PLAIN, 'BRIEF.md'), 'Tidy the notes');
-const r3 = await until(async () => { const w = await workBy(id3); return w && w.state === 'ready' ? w : null; }, 20000);
-check('live, no git: no worktree on its card', !!r3 && !(r3.worktree && r3.worktree.own), JSON.stringify(r3 && r3.worktree));
+const r3 = await until(async () => { const w = await workBy(id3); return w && w.state === 'accepted' ? w : null; }, 20000);
+check('live, no git: every step proven, it is done by itself, its result there to read under Done today, no worktree on its card',
+  !!r3 && r3.autoDone === true && r3.accepted.by === 'auto' && /^Done at \d\d:\d\d$/.test(r3.line) && Array.isArray(r3.steps) && r3.steps.length > 0 && !(r3.worktree && r3.worktree.own), JSON.stringify(r3 && [r3.line, r3.accepted, r3.steps, r3.worktree]));
 const acc4 = await call('POST', '/api/works/accept', { id: id3 });
-check('live, no git: today\'s Accept: recorded, nothing merged', acc4.status === 200 && !acc4.body.merge && !!acc4.body.accepted, acc4.text);
+check('live, no git: an Accept has nothing left to say: refused', acc4.status === 409 && /accepted already/.test(acc4.body.error), acc4.text);
 const ro4 = await call('POST', '/api/works/reopen', { id: id3 });
-check('live, no git: today\'s Reopen', ro4.status === 200, ro4.text);
+const r4 = await until(async () => { const w = await workBy(id3); return w && w.state === 'ready' ? w : null; }, 20000);
+await sleep(3000);
+check('live, no git: Reopen: ready to accept, and never done by itself again while its plan stays as it was', ro4.status === 200 && !!r4 && (await workBy(id3)).state === 'ready', ro4.text);
+const acc5 = await call('POST', '/api/works/accept', { id: id3 });
+check('live, no git: then the person\'s Accept: recorded as theirs, nothing merged', acc5.status === 200 && !acc5.body.merge && !!acc5.body.accepted && acc5.body.accepted.by === 'board', acc5.text);
 
 check('the person\'s Claude settings file was never touched', fs.readFileSync(SETTINGS, 'utf8') === '{}');
 done = !fails;

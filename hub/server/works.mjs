@@ -260,6 +260,8 @@ export function lastWorkOf(projectId, surfaceId) {
 
 /** Where a piece of work's plan lives, from the last tick: { projectId, file, title, started, live }. */
 export function where(id) { return last.meta.get(id) || null; }
+/** A piece of work's plan steps as this tick derived them (planfmt.mjs derive): a conversation draws them as they run (server/talks.mjs). */
+export function stepsOf(id) { return (last.steps && last.steps.get(id)) || []; }
 
 /** The live session a piece of work's words go to now (its newest one that runs and was not handed off), or null. */
 export function liveSession(id) {
@@ -366,7 +368,7 @@ export function build(projects, { gatesFor = gates.forPlan, freeze = gates.freez
     }
   }
   if (dirty) save();
-  last = { bySession, ranBy, meta };
+  last = { bySession, ranBy, meta, steps: new Map() };
   return pass;
 }
 
@@ -435,10 +437,14 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
     const d = j.d;
     // A card of its session is its own once it is done (workOf): never the done work's.
     const calls = g && g.accepted ? [] : (checkpoints || []).filter((c) => c && c.state === 'open' && c.projectId === p.id && c.surfaceId && taken.get(c.surfaceId)?.id === rec.id);
+    // The note that an assistant's version is a new one (workers.mjs, the untested call) asks nothing about the work: it
+    // stays a card of it, and never keeps it from being ready or done.
+    const waits = calls.filter((c) => !(c.call && c.call.type === 'untested'));
     // A gate: the person's, unless its session works on past it (as the
     // project's planGate), and always when the file alone passed it.
     const gate = d.gate && (d.gate.fileOnly || !working) ? d.gate : null;
     const top = live[0] || null;
+    if (last.steps) last.steps.set(rec.id, d.steps);
     const own = rec.worktree ? (wts || (wts = worktrees.load())).find((x) => x.surfaceId === rec.worktree) || null : null;
     const wt = own || (top && top.worktree) || (rec.sessions.map(findS).find((s) => s && s.worktree) || {}).worktree || null;
     const pv = proofsView(rec.id, j.checks, (wt && wt.folder) || p.folder || null);
@@ -487,7 +493,7 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
     }
     let state;
     if (accepted) state = 'accepted';
-    else if (calls.length || gate) state = 'you';
+    else if (waits.length || gate) state = 'you';
     else if (unstarted) state = 'unstarted';
     else if (gated) state = gated.allProven && !working ? 'ready' : runLive ? 'checking' : bvCalls.length || gated.asks.length ? 'you' : backNow ? 'back' : 'moving';
     else if (backNow) state = 'back';
@@ -518,7 +524,7 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
     const tally = tallyOf(gated ? gated.checks : pv.checks, gated ? gated.total : j.total);
     let line;
     if (state === 'accepted') line = `${autoDone_ ? 'Done' : 'Accepted'} at ${hm(new Date(accepted.at))}`;
-    else if (calls.length) line = `Waiting on you: ${String(calls[0].title || (calls[0].words && calls[0].words.head) || 'a call').replace(/\s+/g, ' ')}`;
+    else if (waits.length) line = `Waiting on you: ${String(waits[0].title || (waits[0].words && waits[0].words.head) || 'a call').replace(/\s+/g, ' ')}`;
     // A gate its worker ticked (or took out) in the file: what is asked of the person is a yes or no on that, never the
     // step's own words, which read as a task still theirs (2026-12-09).
     else if (gate && gate.fileOnly) line = gate.fileOnly === 'removed' ? 'Waiting on you: its worker took a step out of the plan' : `Waiting on you: confirm step ${gate.n}, its worker marked it done`;

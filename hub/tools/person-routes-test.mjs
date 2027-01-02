@@ -41,6 +41,8 @@ const planActs = [...planSrc.slice(0, planSrc.indexOf('\n}\n')).matchAll(/act ==
 // The pieces of work's actions (server/works.mjs, worksWrite).
 const worksSrc = src.slice(src.indexOf('async function worksWrite('));
 const worksActs = [...worksSrc.slice(0, worksSrc.indexOf('\n}\n')).matchAll(/act === '(\w+)'/g)].map((m) => '/api/works/' + m[1]);
+// A conversation's routes stand in one table (server/index.mjs TALKS_ACTS).
+for (const m of src.matchAll(/'(\/api\/talks\/\w+)': talks\./g)) lits.add(m[1]);
 const ideaRoutes = [];
 const acts = src.match(/\\\/api\\\/ideas\\\/\(\[\\w-\]\+\)\\\/\(([\w|]+)\)\$/);
 if (acts) for (const a of acts[1].split('|')) ideaRoutes.push(`/api/ideas/x/${a}`);

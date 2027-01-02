@@ -41,10 +41,9 @@ export function briefMarkdown(form, { stage, there = false } = {}) {
   const out = [`# ${name}`, ''];
   const goal = oneLine(form.goal);
   const done = oneLine(form.doneMeans);
-  const kind = kindOf(form);
   if (goal) out.push(`Goal: ${goal}`);
   if (done) out.push(`Done means: ${done}`);
-  if (kind) out.push(`Kind: ${kind}`);
+  // The kind is a label of the project in Ravenry (the registry's), never a line its agents read.
   if (stage) out.push(`Stage: ${stage}`);
   out.push('');
   const rules = lines(form.rules);

@@ -14,15 +14,17 @@ const one = (s, n = 200) => { const x = String(s == null ? '' : s).replace(/\s+/
  * back), and the rules the person allowed for this session (`allowed`, as
  * `Bash(npm test *)`), which a new process would have forgotten.
  */
-export function printArgs({ session, resume = false, allowed = [] }) {
+export function printArgs({ session, resume = false, allowed = [], model = null }) {
   const a = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio'];
   a.push(resume ? '--resume' : '--session-id', session);
+  // The model the person chose for its conversation (server/talks.mjs); none, their own default.
+  if (model) a.push('--model', model);
   if (allowed.length) a.push('--allowedTools', ...allowed);
   return a;
 }
 
 /** The words of its own terminal on the same session (Open in terminal). */
-export const tuiArgs = (session) => ['--resume', session];
+export const tuiArgs = (session, { model = null } = {}) => ['--resume', session, ...(model ? ['--model', model] : [])];
 
 /**
  * What a call does, as the pane's log, the Desk's Now line and the card

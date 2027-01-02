@@ -82,6 +82,7 @@ import * as workers from './workers.mjs';
 import * as planUsage from './planusage.mjs';
 import * as checkerRunners from './checkerrunners.mjs';
 import * as talk from './talk.mjs';
+import * as talks from './talks.mjs';
 import * as talkRunners from './talkrunners.mjs';
 import * as sendback from './sendback.mjs';
 import * as checkdrafts from './checkdrafts.mjs';
@@ -1387,7 +1388,7 @@ function buildProject(project, wsById, hooks, settings, now) {
     access: where || !project.folder ? null : access.folderView(project.folder, homes.sayLocal),
     waitingOn, flags,
     line: awayLine || words.line, headline: awayLine || words.headline, quick: words.quick, question: words.question, dialog: words.dialog || null, draft: words.draft || null,
-    brief: brief ? { path: homes.sayFolder(brief.path, where), file: brief.path, draft: brief.draft, status: brief.status, goal: brief.goal, doneMeans: brief.doneMeans, kind: brief.kind, stage: brief.stage, plan: brief.plan, next: brief.next, nextParts: nextParts(brief.next), notes: brief.notes, pictures: brief.pictures, gallery: pictures.galleryList(brief.pictures), parked: brief.parked, rules: brief.rules, ship: brief.ship, waitingOn: brief.waitingOn } : null,
+    brief: brief ? { path: homes.sayFolder(brief.path, where), file: brief.path, draft: brief.draft, status: brief.status, goal: brief.goal, doneMeans: brief.doneMeans, kind: brief.kind || project.kind || null, stage: brief.stage, plan: brief.plan, next: brief.next, nextParts: nextParts(brief.next), notes: brief.notes, pictures: brief.pictures, gallery: pictures.galleryList(brief.pictures), parked: brief.parked, rules: brief.rules, ship: brief.ship, waitingOn: brief.waitingOn } : null,
     briefExpected: registry.briefPath(project) ? homes.sayFolder(registry.briefPath(project), where) : null,
     plans: project.unowned ? [] : plansFor(project, reg.projects, now),
     timeline: timeline.slice(0, 5),
@@ -1868,6 +1869,12 @@ async function tick() {
     tp.mark('snapshot');
     if (!snapshot.generatedAt) console.log(`start: first state built, ${Date.now() - startlog.T0} ms after start`);
     snapshot = { generatedAt: new Date(now).toISOString(), boardBuild: boardBuild(), pages: pageRows, cmuxOk, board: { kind: term.BOARD, name: term.nameOf(term.BOARD), installed: term.BOARD_INSTALLED }, hooks: hooksState(), error: cmuxError ? 'cmux did not answer: ' + cmuxError : !fullRead ? `${term.nameOf(term.BOARD)} could not be asked: ${otherTabs[term.BOARD].error}` : null, events: evAll.size, registryPath: short(registry.REGISTRY_PATH), settings: registry.handoffSettings(settings), assistants: assistantsView(), projectsRoot: projectsRoot.view(reg), alerts: alerts.status(), views, sessions: sessionsView, projects, works: workList, checker: checker.summary(settings, { installed: checkerInstalled() }), talk: talk.view({ who: talkWho(workList, settings) }), desk: deskList, machines: remoteinstall.view(), homes: homesNow(), checkpoints: cpView, access: access.view(homes.sayLocal), usage: planUsageView(projects) };
+    // Conversations (server/talks.mjs, hub/docs/TALKS.md): each one's row, and its piece of work named with it.
+    try {
+      const of = talks.byWork();
+      for (const w of snapshot.works || []) w.talk = of.get(w.id) || null;
+      snapshot.talks = { rows: talks.rows() };
+    } catch (e) { console.error('talks:', e.message); snapshot.talks = { rows: [] }; }
     // Session names (server/sessionnames.mjs): the Mac app reads the table
     // again (GET /api/session-names) when the rev changes.
     try {
@@ -6235,6 +6242,8 @@ talk.init({
   ravenryd: () => term.ravenryBin(),
   hubUrl: () => `http://127.0.0.1:${PORT}`,
   onChange: () => { wantTick = true; setTimeout(tick, 30); },
+  // A conversation changed (its rev), or was deleted: an open one is read again (hub/docs/TALKS.md).
+  onThread: (id, rev) => broadcast('talks', rev == null ? { id, rev: 0, deleted: true } : { id, rev }),
   deskText: talkDeskText,
   // The lead never writes into a project, its worktrees or Ravenry's data (its own folder aside).
   // (worktrees.folders() gives { folder, projectId }: each one's folder. Its objects here made every say fail with a 500
@@ -6258,6 +6267,156 @@ talk.init({
     return { id: r.entry.id };
   },
 });
+
+// ------------------------------------------------------------ conversations
+// server/talks.mjs (hub/docs/TALKS.md): one box, from a first thought to a plan to the work, on Talk's engine.
+talks.init({
+  project: (id) => findProject(id),
+  rules: (project) => planner.collectRules(cfg(), project),
+  decisions: (id) => { try { return decisions.promptBlock(id) || ''; } catch { return ''; } },
+  checkProject: (o) => { const c = checkQuietProject(o); return { name: c.typed, folder: short(c.folder) }; },
+  makeProject: async (o) => { const r = await makeQuietProject(o); console.log(`talks: made ${r.id} in ${r.folder} with its brief ${r.brief}`); return r; },
+  startWork: talksStartWork,
+  swapWork: talksSwapWork,
+  tellWork: talksTellWork,
+  stopWork: async (t) => {
+    const rec = workers.byWork(t.work.id);
+    return rec ? workers.stop(rec, { by: 'talks' }) : { ok: false, status: 409, error: 'Nothing runs there now.' };
+  },
+  works: () => (snapshot.works || []).map((w) => ({ ...w, planSteps: talksSteps(w) })),
+  cards: () => snapshot.checkpoints || [],
+  projectsRoot: () => short(cfg().projectsRoot),
+});
+
+// A running plan's steps in a conversation's words (hub/docs/TALKS.md: open, now, done, skipped, waiting).
+function talksSteps(w) {
+  const say = { done: 'done', skip: 'skipped', you: 'waiting', now: 'now' };
+  return works.stepsOf(w.id).map((s) => ({ n: s.n, kind: s.kind, text: s.text, detail: s.note || '', arms: (s.arms || []).map((a) => ({ if: a.cond, then: a.then })), choices: s.choices || [], rule: s.rule || null, state: say[s.state] || 'open' }));
+}
+
+// Start of a conversation (the person's alone): its plan into the project's brief as New work writes one (planrun
+// writeStart, beside what runs), then a worker on it with the conversation's own agent and model, in a worktree of its
+// own when the project can have one. `session`: the conversation's own, opened again there (workers.mjs start
+// `resume`); `carry`: the conversation in words, for an agent whose session cannot. Nothing is left behind by a start
+// that failed: the plan leaves the brief again, so Start can be pressed again.
+async function talksStartWork(t, d, { session = null, carry = null } = {}) {
+  const project = findProject(t.project.id);
+  if (!project) return { ok: false, status: 404, error: 'Its project is no longer there.' };
+  if (project.machine) return { ok: false, status: 409, error: `${project.name} is on ${project.machine}. Work started here runs on this Mac only, for now.` };
+  const assistant = t.lead.assistant;
+  const bin = workerBin(assistant);
+  if (!bin) return { ok: false, status: 409, error: `${workers.NAMES[assistant] || assistant} is not on this Mac.` };
+  let { file } = planBrief(project);
+  if (!file) ({ file } = briefToWrite(project));
+  const tree = await workTree(project);
+  const w = planrun.writeStart(file, d, { alongside: true });
+  let made = null;
+  const undo = async (r) => {
+    if (made) await worktrees.removeTree(made, { force: true }).catch(() => null);
+    try { planrun.writeTakeBack(file, w.title); } catch (e) { console.error('talks: taking the plan back:', e.message); }
+    wantTick = true; setTimeout(tick, 30);
+    return { ok: false, status: r.status || 500, error: r.error };
+  };
+  try {
+    if (tree) {
+      made = await worktrees.create(project.folder, { name: w.title });
+      if (!made.ok) { const r = made; made = null; return await undo(r); }
+    }
+    const cwd = made ? made.cwd : project.folder;
+    const words = [
+      `I pressed Start on your plan. From now on you may change files and run commands in ${cwd}: what you were told about only reading, and about the ravenry block, no longer holds.`,
+      'First read CLAUDE.md or AGENTS.md there if there is one, and follow it.',
+      made ? workTreePrompt(project, file, w.title, []) : planrun.startPrompt(project, file, w.title, []),
+      ...(made ? [sessionstart.worktreeNote({ branch: made.branch, folder: made.folder, brief: registry.briefPath(project) })] : []),
+    ].join(' ');
+    const b = readBrief(file);
+    const o = b && b.plan.find((x) => x.plan && x.title === w.title);
+    if (!o) return await undo({ error: 'Its plan could not be kept in the project.' });
+    const workId = works.promote(project.id, file, o, { how: 'start' });
+    const PATH = assistantPath(path.basename(bin)) || assistantPath(assistant);
+    const r = await workers.start({ work: workId, project: project.id, projectName: project.name, title: w.title, cwd, prompt: words, bin, env: PATH ? { PATH } : null, assistant, model: t.lead.model || null, resume: session, carry });
+    if (!r.ok) { works.remove(workId); return await undo(r); }
+    works.attach(workId, { surfaceId: r.surfaceId, sessionId: r.session, how: 'start' });
+    if (made) {
+      worktrees.remember(made, { surfaceId: r.surfaceId, pane: r.pane, projectId: project.id });
+      works.setWorktree(workId, r.surfaceId);
+      worktrees.tag(r.surfaceId, { work: workId });
+    }
+    wantTick = true; setTimeout(tick, 30);
+    return { ok: true, work: workId, title: w.title, surfaceId: r.surfaceId, folder: cwd, branch: made ? made.branch : null };
+  } catch (e) { return undo({ status: e.status, error: e.message }); }
+}
+
+// The work goes on with another agent or model (or its worker is over): a new worker in the same folder, the one
+// before it ended first. The same agent opens its own session again; another reads the conversation first.
+async function talksSwapWork(t, { text, carry }) {
+  const project = findProject(t.project.id);
+  const at = works.where(t.work.id);
+  if (!project || !at) return { ok: false, status: 409, error: 'Its plan is no longer in the project.' };
+  const assistant = t.lead.assistant;
+  const bin = workerBin(assistant);
+  if (!bin) return { ok: false, status: 409, error: `${workers.NAMES[assistant] || assistant} is not on this Mac.` };
+  const old = workers.list().filter((x) => x.work === t.work.id).pop() || null;
+  const cwd = (old && old.cwd) || t.work.folder || project.folder;
+  if (!fs.existsSync(cwd)) return { ok: false, status: 409, error: 'The folder it worked in is no longer there.' };
+  const same = old && (old.assistant || 'claude') === assistant;
+  const session = same ? old.session || (workers.statusOf(old) || {}).session || null : null;
+  if (old && workers.alive(old)) {
+    await workers.end(old, 'the person chose who goes on');
+    for (let i = 0; i < 50 && workers.alive(old); i++) await new Promise((r) => setTimeout(r, 100));
+  }
+  const PATH = assistantPath(path.basename(bin)) || assistantPath(assistant);
+  const prompt = session ? text : planrun.withRules({ ...project, folder: null }, at.file, at.title, text);
+  const r = await workers.start({ work: t.work.id, project: project.id, projectName: project.name, title: at.title, cwd, prompt, bin, env: PATH ? { PATH } : null, assistant, model: t.lead.model || null, resume: session, carry, replaces: old ? old.id : null });
+  if (!r.ok) return r;
+  works.attach(t.work.id, { surfaceId: r.surfaceId, sessionId: r.session, how: 'resume' });
+  const wt = old && worktrees.bySurface(old.surfaceId);
+  if (wt) worktrees.tag(old.surfaceId, { pane: r.pane });
+  wantTick = true; setTimeout(tick, 30);
+  return { ok: true, surfaceId: r.surfaceId };
+}
+
+// The person's words to the work of a conversation: through its worker, started again first when it is over.
+async function talksTellWork(t, text) {
+  const r = await workers.deliverToWork(t.work.id, text, { by: 'talks', kind: 'person' });
+  if (r) return r;
+  const rec = workers.byWork(t.work.id);
+  if (rec && workers.alive(rec)) return { ok: false, status: 409, error: 'Its terminal is open: type there, or give it back first.' };
+  return talksSwapWork(t, { text, carry: null });
+}
+
+// A conversation's routes (hub/docs/TALKS.md "Writing"): each the person's alone (server/person.mjs).
+const TALKS_ACTS = {
+  '/api/talks/new': talks.create, '/api/talks/say': talks.say, '/api/talks/stop': talks.stop, '/api/talks/agent': talks.setAgent,
+  '/api/talks/name': talks.rename, '/api/talks/move': talks.move, '/api/talks/plan': talks.editPlan, '/api/talks/start': talks.start, '/api/talks/item': talks.item,
+};
+async function talksWrite(req, res, p) {
+  const act = p.slice('/api/talks/'.length);
+  let b;
+  try { b = await jsonBody(req, act === 'new' || act === 'say' ? 2 * talk.MAX_SAY + 64 * 1024 : 1e5); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  if (!b || typeof b !== 'object') b = {};
+  try {
+    if (p === '/api/talks/delete') return sendJson(res, 200, talks.remove(b));
+    if (!Object.hasOwn(TALKS_ACTS, p)) return sendJson(res, 404, { error: 'unknown' });
+    const r = await TALKS_ACTS[p](b);
+    wantTick = true; setTimeout(tick, 30);
+    return sendJson(res, 200, { ok: true, talk: r });
+  } catch (e) {
+    if (!e.status) console.error(`talks: ${act}:`, e.stack || e.message);
+    return sendJson(res, e.status || 500, { error: e.message || String(e), ...(e.code ? { code: e.code } : {}), ...(e.project ? { project: e.project } : {}), ...(e.folder ? { folder: e.folder } : {}) });
+  }
+}
+function talksRead(res, p, url) {
+  try {
+    const q = (k) => url.searchParams.get(k);
+    if (p === '/api/talks') return sendJson(res, 200, { ok: true, rows: talks.rows(), ...talks.home() });
+    if (p === '/api/talks/one') return sendJson(res, 200, { ok: true, talk: talks.view(q('id')) });
+    const f = talks.picture(q('id'), q('message'), q('n'));
+    const d = fs.readFileSync(f);
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Content-Length': d.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" });
+    return res.end(d);
+  } catch (e) { return sendJson(res, e.code === 'ENOENT' ? 404 : e.status || 500, { error: e.code === 'ENOENT' ? 'That picture is no longer there.' : e.message }); }
+}
 
 // The Desk as the lead reads it (`ravenry talk desk`, and its first turn): each
 // piece of work not accepted, its state, its line and its model; the projects.
@@ -6367,6 +6526,15 @@ function talkMoveWork(wk, projectWanted) {
 // an empty one is used, as New project uses it). `listAs`: the name it is listed under, when not the name typed (none
 // of its callers now: Talk lists the name typed too, since 2026-12-13).
 async function makeQuietProject({ name, goal, parentFolder = null, listAs = null }) {
+  const { typed, root, elsewhere, err } = checkQuietProject({ name, parentFolder });
+  const r = await create.createProject({ name: typed, listAs: listAs || undefined, goal, stage: 'Start', parentFolder: elsewhere ? root : undefined }, { cfg: cfg(), settings: (reg && reg.settings) || {}, reserve: () => () => {}, open: false });
+  if (r.reg) afterRegistry(r.reg);
+  if (!r.ok) throw err(r.status || 500, r.error || 'The project was not made.', r.code ? { code: r.code } : {});
+  const p = (r.reg && r.reg.projects || []).find((x) => x.id === r.id);
+  return { id: r.id, name: (p && p.name) || listAs || typed, folder: r.folder, folderAbs: r.folderAbs, brief: r.brief };
+}
+// Those refusals, nothing made: a conversation says them when a new project is chosen, long before its Start makes it.
+function checkQuietProject({ name, parentFolder = null }) {
   const err = (status, m, extra = {}) => { const e = new Error(m); e.status = status; Object.assign(e, extra); return e; };
   const typed = String(name || '').replace(/\s+/g, ' ').trim();
   if (!typed) throw err(400, 'Give the project a name first.');
@@ -6388,11 +6556,7 @@ async function makeQuietProject({ name, goal, parentFolder = null, listAs = null
   let full = false;
   try { full = !fs.statSync(folder).isDirectory() || fs.readdirSync(folder).some((f) => f !== '.DS_Store'); } catch { /* not there: made */ }
   if (full) throw err(409, `${short(folder)} is there already. Give the project another name.`, { code: 'exists', folder: short(folder), slug });
-  const r = await create.createProject({ name: typed, listAs: listAs || undefined, goal, stage: 'Start', parentFolder: elsewhere ? root : undefined }, { cfg: cfg(), settings: (reg && reg.settings) || {}, reserve: () => () => {}, open: false });
-  if (r.reg) afterRegistry(r.reg);
-  if (!r.ok) throw err(r.status || 500, r.error || 'The project was not made.', r.code ? { code: r.code } : {});
-  const p = (r.reg && r.reg.projects || []).find((x) => x.id === r.id);
-  return { id: r.id, name: (p && p.name) || listAs || typed, folder: r.folder, folderAbs: r.folderAbs, brief: r.brief };
+  return { typed, root, elsewhere, slug, folder, err };
 }
 
 // Make the project (Talk, the person's tap, docs/TALK.md): made as makeQuietProject makes one, right under the projects
@@ -7855,6 +8019,8 @@ async function handleRequest(req, res) {
     // Before its first state is built (a second or two, whatever the data):
     // 503 "starting", at once, never a held request (the app counts any
     // answer as the hub being up; docs in server/access.mjs's 503 too).
+    // Conversations (server/talks.mjs, hub/docs/TALKS.md): the person's words, so the person's alone to read.
+    if (req.method === 'GET' && (p === '/api/talks' || p === '/api/talks/one' || p === '/api/talks/picture')) { if (await refusedAsPerson(req, res, p)) return; return talksRead(res, p, url); }
     // Talk (server/talk.mjs): as the state carries it, and the Desk as the lead reads it.
     if (req.method === 'GET' && p === '/api/talk') return sendJson(res, 200, { ok: true, talk: talkView() });
     if (req.method === 'GET' && p === '/api/talk/desk') return sendJson(res, 200, { ok: true, text: talkDeskText() });
@@ -8182,6 +8348,7 @@ async function handleRequest(req, res) {
       if (await refusedAsPerson(req, res, p)) return;
       if (p.startsWith('/api/alerts/')) return alertsWrite(req, res, p);
       if (p.startsWith('/api/plan/')) return planWrite(req, res, p);
+      if (p.startsWith('/api/talks/')) return talksWrite(req, res, p);
       if (p === '/api/talk/note') return talkNote(req, res);
       if (p.startsWith('/api/talk/')) return talkWrite(req, res, p);
       if (p === '/api/works/proof') return worksProof(req, res);

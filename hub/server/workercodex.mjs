@@ -215,10 +215,12 @@ const text = (t) => [{ type: 'text', text: String(t), text_elements: [] }];
  * (a raw line to the app-server), afterTurn (lines that wait for the turn's
  * end), clearStopTimers, ended (the process ended by itself) }.
  */
-export function codexTransport(rt, { model = null, fallback = null } = {}) {
+export function codexTransport(rt, { model = null, fallback = null, opened = false } = {}) {
   // What went wrong is said through the runner (step 6); a side without those (the replays) hears nothing of it.
-  rt = { beat() {}, badLine() {}, limitHit() {}, signedOut() {}, streamChanged() {}, turnEnded() {}, ...rt };
+  rt = { beat() {}, badLine() {}, limitHit() {}, signedOut() {}, streamChanged() {}, turnEnded() {}, withCarry: (p) => p, ...rt };
   const { st } = rt;
+  // What the person's own settings allow, for a thread begun where it could only read (`opened`): sent with its next turn.
+  let own = null;
   let nextId = 1;
   const waits = new Map(); // id -> resolve
   let thread = null; // its id once known
@@ -256,7 +258,20 @@ export function codexTransport(rt, { model = null, fallback = null } = {}) {
     // Signed out (no account, and its provider needs one): said now, before a turn fails on it.
     call('account/read', { refreshToken: false }).then((r) => { const a = r.result; if (a && a.account == null && a.requiresOpenaiAuth) rt.signedOut('No account is signed in to Codex.'); });
     const params = { cwd: st.cwd, ...(useModel ? { model: useModel } : {}) };
-    const r = resume && st.session ? await call('thread/resume', { threadId: st.session, excludeTurns: true, ...params }) : await call('thread/start', params);
+    // A conversation's thread (server/talks.mjs) ran in a sandbox that writes nothing, and a resumed thread keeps the
+    // sandbox of its last turn (measured, 0.166.0: "operation not permitted" in the work's own folder). The one the
+    // person's settings give here is read off an empty thread that is never kept, and goes with the first turn.
+    if (opened && resume && st.session) {
+      opened = false;
+      const e = await call('thread/start', { ...params, ephemeral: true });
+      const x = e.result;
+      if (x && x.sandbox) own = { sandboxPolicy: x.sandbox, ...(x.approvalPolicy != null ? { approvalPolicy: x.approvalPolicy } : {}), ...(x.approvalsReviewer != null ? { approvalsReviewer: x.approvalsReviewer } : {}) };
+    }
+    let r = resume && st.session ? await call('thread/resume', { threadId: st.session, excludeTurns: true, ...params }) : null;
+    // The conversation's thread does not open: a new one, the conversation in words first.
+    const words = r && r.error ? rt.withCarry(null) : null;
+    if (words) { rt.note(`       Its conversation ${st.session} did not open (${one((r.error && r.error.message) || '', 120)}): a new one starts.`); prompt = `${words}\n\n${prompt || ''}`.trim(); r = null; }
+    if (!r) r = await call('thread/start', params);
     if (r.error || !r.result || !r.result.thread) { fail(`${rt.NAME} could not ${resume ? 'resume its thread' : 'start a thread'}: ${(r.error && r.error.message) || 'no thread'}`); return; }
     thread = r.result.thread.id;
     st.session = thread;
@@ -286,7 +301,8 @@ export function codexTransport(rt, { model = null, fallback = null } = {}) {
       // The turn ended between: a turn of its own.
     }
     lastInput = t;
-    const r = await call('turn/start', { threadId: thread, input: text(t), ...(useModel && fellBack ? { model: useModel } : {}) });
+    const r = await call('turn/start', { threadId: thread, input: text(t), ...(useModel && fellBack ? { model: useModel } : {}), ...(own || {}) });
+    if (!r.error) own = null;
     if (r.error) { st.working = false; st.state = 'idle'; st.error = `${rt.NAME} did not take it: ${r.error.message || 'refused'}`; rt.say('Error', st.error, rt.C.bad); rt.write(); return; }
     if (r.result && r.result.turn && r.result.turn.id && !turn) turn = r.result.turn.id;
   }
