@@ -97,7 +97,8 @@ const wrap = (k) => {
   return f;
 };
 const B = await startWorkerBoard({ T, bin: BIN, briefs: ['song-book'], env: {
-  ...WHO, RAVENRY_TALK_CLAUDE: wrap('claude'), RAVENRY_TALK_CODEX: wrap('codex'), RAVENRY_TALK_OPENCODE: wrap('opencode'), RAVENRY_TALK_AGY: wrap('antigravity'),
+  // A version Ravenry was not tried on: its note on the Desk is never a wait of a conversation.
+  ...WHO, FAKE_STREAM_VERSION: '2.9.9', RAVENRY_TALK_CLAUDE: wrap('claude'), RAVENRY_TALK_CODEX: wrap('codex'), RAVENRY_TALK_OPENCODE: wrap('opencode'), RAVENRY_TALK_AGY: wrap('antigravity'),
 } });
 const done = (code) => { B.stop(); fs.rmSync(TMP, { recursive: true, force: true }); process.exit(code); };
 process.on('uncaughtException', (e) => { console.error(e); console.log(B.log().split('\n').filter((l) => /talk|error|Error/.test(l)).slice(-15).join('\n')); done(1); });

@@ -437,6 +437,9 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
     const d = j.d;
     // A card of its session is its own once it is done (workOf): never the done work's.
     const calls = g && g.accepted ? [] : (checkpoints || []).filter((c) => c && c.state === 'open' && c.projectId === p.id && c.surfaceId && taken.get(c.surfaceId)?.id === rec.id);
+    // The note that an assistant's version is a new one (workers.mjs, the untested call) asks nothing about the work: it
+    // stays a card of it, and never keeps it from being ready or done.
+    const waits = calls.filter((c) => !(c.call && c.call.type === 'untested'));
     // A gate: the person's, unless its session works on past it (as the
     // project's planGate), and always when the file alone passed it.
     const gate = d.gate && (d.gate.fileOnly || !working) ? d.gate : null;
@@ -490,7 +493,7 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
     }
     let state;
     if (accepted) state = 'accepted';
-    else if (calls.length || gate) state = 'you';
+    else if (waits.length || gate) state = 'you';
     else if (unstarted) state = 'unstarted';
     else if (gated) state = gated.allProven && !working ? 'ready' : runLive ? 'checking' : bvCalls.length || gated.asks.length ? 'you' : backNow ? 'back' : 'moving';
     else if (backNow) state = 'back';
@@ -521,7 +524,7 @@ export function finish(pass, checkpoints = [], { checker = null, back = null, au
     const tally = tallyOf(gated ? gated.checks : pv.checks, gated ? gated.total : j.total);
     let line;
     if (state === 'accepted') line = `${autoDone_ ? 'Done' : 'Accepted'} at ${hm(new Date(accepted.at))}`;
-    else if (calls.length) line = `Waiting on you: ${String(calls[0].title || (calls[0].words && calls[0].words.head) || 'a call').replace(/\s+/g, ' ')}`;
+    else if (waits.length) line = `Waiting on you: ${String(waits[0].title || (waits[0].words && waits[0].words.head) || 'a call').replace(/\s+/g, ' ')}`;
     // A gate its worker ticked (or took out) in the file: what is asked of the person is a yes or no on that, never the
     // step's own words, which read as a task still theirs (2026-12-09).
     else if (gate && gate.fileOnly) line = gate.fileOnly === 'removed' ? 'Waiting on you: its worker took a step out of the plan' : `Waiting on you: confirm step ${gate.n}, its worker marked it done`;

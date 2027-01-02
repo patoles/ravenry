@@ -984,6 +984,14 @@ added to the table, as 2.1.333 was; Hand it to
 another assistant; Move to cards for a session started as a TUI; OpenCode's
 other permissions (web fetch, outside its folder) seen live.
 
+## Started from a conversation (2027-01-02)
+
+A conversation's Start (hub/docs/TALKS.md) starts a worker with `resume` (the
+conversation's own session: the runner's `--resume --opened`), `carry` (the
+conversation in words, `--carry FILE`, used when that session does not open
+or cannot) and `model` (kept on the record, for each time it starts again).
+`--opened` matters to Codex alone: its thread talked in a read-only sandbox.
+
 ## Files
 
 - `hub/server/workerrun.mjs` (new): the runner, one transport module per

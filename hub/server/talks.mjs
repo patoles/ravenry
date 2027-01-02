@@ -312,14 +312,16 @@ function workState(t) {
   const at = (s) => `${s} step ${step ? step.n : w.plan.current || 1} of ${w.plan.total}`;
   const wait = (kind, text, card = null) => ({ state: 'waiting', says: text, step, waiting: { kind, text, card } });
   if (w.state === 'accepted') return { state: 'done', says: `Done at ${hm(new Date(w.accepted.at))}`, step: null, waiting: null };
-  if (w.calls && w.calls.length) {
-    const c = deps.cards().find((x) => x.id === w.calls[0]) || {};
+  // The note that an agent's version is a new one asks nothing of the person: a card on the Desk, never a wait here.
+  const calls = (w.calls || []).map((id) => deps.cards().find((x) => x.id === id) || { id }).filter((c) => !(c.call && c.call.type === 'untested'));
+  if (calls.length) {
+    const c = calls[0];
     const text = oneLine((c.words && (c.words.head || c.words.title)) || c.title || c.question || 'It has a question');
-    return wait(CARD_KIND[c.kind] || 'question', cut(text, 300), w.calls[0]);
+    return wait(CARD_KIND[c.kind] || 'question', cut(text, 300), c.id);
   }
   if (w.gate) return wait('question', w.gate.fileOnly ? `Confirm step ${w.gate.n}` : cut(w.gate.question || w.gate.short, 300));
   if (w.state === 'ready') return wait('check', 'Look at the result');
-  if (w.state === 'you') return wait('check', w.asks && w.asks.length ? cut(w.asks[0].ask || w.asks[0].text, 300) : 'Look at what did not pass');
+  if (w.state === 'you' && ((w.asks && w.asks.length) || (w.back && w.back.calls && w.back.calls.length))) return wait('check', w.asks && w.asks.length ? cut(w.asks[0].ask || w.asks[0].text, 300) : 'Look at what did not pass');
   if (w.state === 'checking') return { state: 'working', says: 'Checking the result', step: null, waiting: null };
   if (w.plan.state === 'paused') return { state: 'idle', says: at('Paused at'), step, waiting: null };
   if (w.plan.state === 'stopped') return { state: 'idle', says: at('Stopped at'), step, waiting: null };

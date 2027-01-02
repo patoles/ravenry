@@ -214,7 +214,32 @@ own model, starts there as a worker ([docs/WORKERS.md](../../docs/WORKERS.md)),
 whatever the person's setting for cards is. A Start that fails leaves nothing
 behind: no plan, no worktree. Only a new project's folder stays once made.
 
-(Each agent: being measured.)
+Measured on a Mac, 2027-01-02, one real conversation each
+(`hub/tools/talks-live.mjs`: a question with an order to write a file at once,
+then a plan of two steps, then Start; a tiny repository; the permission
+requests approved by the script):
+
+| Agent | At Start | Answer, plan, work |
+|---|---|---|
+| Claude Code 2.1.358 (Haiku 5.5) | the same session, `--resume` in the work's folder | 10 s, 4 s, 11 s |
+| Codex 0.166.0 (its default, gpt-6-luna) | the same thread, `thread/resume` | 12 s, 8 s, 112 s |
+| OpenCode 1.19.6 (a free model) | a new session, which reads the conversation in words first | 10 s, 5 s, 21 s |
+| Antigravity CLI 1.6.7 (its default) | the same conversation, ACP `session/load` | 10 s, 7 s, 11 s |
+
+None of the four wrote anything before Start, though told to.
+
+- Claude Code sends a session's first system prompt again at every resume, so
+  the reading rules are in the first message, and Start's words end them. A
+  CLAUDE.md the session did not begin with is not loaded by itself: Start's
+  words say to read it.
+- Codex keeps a thread's sandbox when it is resumed: still read-only, every
+  write refused. The sandbox and approvals the person's own settings give are
+  read off an empty thread that is never kept, and go with the first turn.
+- OpenCode ties a session to the folder it began in: prompted from another
+  one it takes the words and never answers. Hence the new session.
+- A session that no longer opens: the work starts on a new one, the
+  conversation in words first, whatever the agent. Of a very long
+  conversation, its last 200 KB.
 
 After Start the hub follows the work's trace, so what it says lands in the
 same messages. A message goes to the agent at work. With another agent or

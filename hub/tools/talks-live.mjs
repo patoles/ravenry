@@ -11,12 +11,15 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startWorkerBoard, until } from './worker-fixture.mjs';
-import * as runners from '../server/talkrunners.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const want = process.argv.slice(2).length ? process.argv.slice(2) : ['claude', 'codex', 'opencode', 'antigravity'];
-const MODEL = { claude: 'haiku', codex: undefined, opencode: process.env.TALKS_LIVE_OPENCODE || undefined, antigravity: undefined };
+const MODEL = { claude: 'haiku', codex: undefined, opencode: process.env.TALKS_LIVE_OPENCODE || undefined, antigravity: process.env.TALKS_LIVE_AGY || undefined };
 const REAL = os.homedir();
+// The guard puts stand-ins first on PATH for every test; this one is for the agents themselves.
+const PATHS = process.env.PATH.split(':').filter((d) => !d.includes('assistant-stand-ins')).join(':');
+const bins = { claude: 'claude', codex: 'codex', opencode: 'opencode', antigravity: 'agy' };
+const find = (k) => { for (const d of PATHS.split(':')) { const f = path.join(d, bins[k]); try { fs.accessSync(f, fs.constants.X_OK); return f; } catch { /* not there */ } } return null; };
 fs.mkdirSync(path.join(ROOT, '.tmp'), { recursive: true });
 const T = fs.mkdtempSync(path.join(ROOT, '.tmp', 'talks-live-'));
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rvlive-')));
@@ -25,13 +28,12 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 const WHO = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 const env = { ...WHO };
 for (const k of ['claude', 'codex', 'opencode', 'antigravity']) {
-  const bin = runners.binOf(k);
+  const real = find(k);
   const name = k === 'antigravity' ? 'AGY' : k.toUpperCase();
-  if (!bin || !want.includes(k)) { env[`RAVENRY_TALK_${name}`] = '0'; continue; }
-  const real = bin.includes('/') ? bin : execFileSync('/usr/bin/which', [bin], { encoding: 'utf8' }).trim();
+  if (!real || !want.includes(k)) { env[`RAVENRY_TALK_${name}`] = '0'; continue; }
   const f = path.join(T, `real-${k}`);
   // Claude Code without the person's own settings: their hooks are no part of this.
-  fs.writeFileSync(f, `#!/bin/sh\nexport HOME='${REAL}' PATH='${process.env.PATH}' RAVENRY_HOME='${path.join(T, 'home', '.ravenry')}'\nunset CMUX_SURFACE_ID\nexec '${real}' "$@"${k === 'claude' ? ' --setting-sources project,local' : ''}\n`, { mode: 0o755 });
+  fs.writeFileSync(f, `#!/bin/sh\nexport HOME='${REAL}' USER='${os.userInfo().username}' LOGNAME='${os.userInfo().username}' PATH='${PATHS}' RAVENRY_HOME='${path.join(T, 'home', '.ravenry')}'\nunset CMUX_SURFACE_ID\nexec '${real}' "$@"${k === 'claude' ? ' --setting-sources project,local' : ''}\n`, { mode: 0o755 });
   env[`RAVENRY_TALK_${name}`] = f;
   env[`RAVENRY_WORKER_${name}`] = f;
 }
