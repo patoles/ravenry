@@ -265,7 +265,7 @@ try {
   const qRec = await p.evaluate(() => { const k = document.querySelector('#dk .dk-card:has([data-dk="choice"]) .kd.perm'); const a = k && k.closest('.dk-card'); const l = a && a.querySelector('.rline'); return a ? { line: l ? l.innerText.replace(/\s+/g, ' ').trim() : null, blue: [...a.querySelectorAll('[data-dk="choice"] .k')].map((x) => x.classList.contains('rk')), words: [...a.querySelectorAll('[data-dk="choice"] .t')].map((x) => x.childNodes[0].textContent.trim()) } : null; });
   check('question_recommended_mark', !!qRec && qRec.line === 'C Recommended: smoke.' && qRec.blue.join() === 'false,false,true' && qRec.words[2] === 'smoke', JSON.stringify(qRec));
   const qLook = await p.evaluate(() => { const k = document.querySelector('#dk .dk-card:has([data-dk="choice"]) .kd.perm'); const a = k.closest('.dk-card'); const ph = a.querySelector('[data-dk-form="cp-text"] textarea'); return { lead: getComputedStyle(k).color, own: getComputedStyle(a.querySelector('.dk-own')).backgroundColor, ph: ph ? ph.placeholder : '' }; });
-  check('question_card_look', qLook.lead === 'rgb(191, 90, 242)' && /rgba\(191, 90, 242/.test(qLook.own) && qLook.ph === 'Or answer in your own words', JSON.stringify(qLook));
+  check('question_card_look', qLook.lead === 'rgb(191, 90, 242)' && /rgba\(191, 90, 242/.test(qLook.own) && qLook.ph === 'Something else? Type it here', JSON.stringify(qLook));
   check('question_card_nothing_cut_412', (await cut()).length === 0, (await cut()).join(' | '));
   await shot('phone-question-card-412.png', '#dk .dk-card:has([data-dk="choice"])');
   await p.tap('#dk .dk-card:has(.kd.perm) [data-dk="choice"][data-k="2"]');

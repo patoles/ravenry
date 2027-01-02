@@ -98,6 +98,32 @@ extension SelfTestBoard {
         settle(0.2)
     }
 
+    /// What is not as the picture V1 in a question's box for the person's own words: lighter than its card, a visible
+    /// border (the text colour's, thicker, while typed in), a pencil, its words when empty in the text colour, its arrow
+    /// there only with words. Empty: all as picked.
+    func ownWordsLook(_ box: Box?, _ send: NSView?, typing: Bool, words: Bool) -> [String] {
+        guard let box else { return ["no box"] }
+        var bad: [String] = []
+        func lum(_ c: NSColor?) -> CGFloat { c?.usingColorSpace(.sRGB).map { 0.2126 * $0.redComponent + 0.7152 * $0.greenComponent + 0.0722 * $0.blueComponent } ?? -1 }
+        box.effectiveAppearance.performAsCurrentDrawingAppearance {
+            let dark = box.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let fill = lum(box.fill.map { Design.color($0) } ?? box.rawFill), card = lum(Design.color("sheet"))
+            if dark ? fill <= card : fill < card { bad.append("fill \(fill) on \(card)") }
+        }
+        if box.ring != (typing ? "tx" : "tx2") || box.ringWidth != (typing ? 2 : 1.5) { bad.append("ring \(box.ring ?? "none") \(box.ringWidth)") }
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        if !all(box).contains(where: { "\(type(of: $0))".contains("Pencil") }) { bad.append("no pencil") }
+        let f = all(box).compactMap { $0 as? NSTextField }.first
+        let c = f?.placeholderAttributedString.flatMap { $0.length > 0 ? $0.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor : nil }
+        if c != Design.color("tx") { bad.append("words not in the text colour") }
+        if !words, let f, let p = f.placeholderAttributedString, p.size().width > f.bounds.width - 4 { bad.append("words cut: \(Int(p.size().width)) in \(Int(f.bounds.width))") }
+        if let s = send {
+            let hit = s.superview.map { s.hitTest($0.convert(NSPoint(x: s.bounds.midX, y: s.bounds.midY), from: s)) != nil } ?? false
+            if hit != words { bad.append("arrow \(hit ? "there" : "not there")") }
+        }
+        return bad
+    }
+
     /// Return in the box, as the keyboard gives it to the field.
     func deskSayReturn(_ d: DeskView, key: String) {
         guard let f = sayField(d, key) else { return }
@@ -111,13 +137,13 @@ extension SelfTestBoard {
     func deskSayArrowSends(_ d: DeskView, key: String, pasted: String) {
         let sk = String(key.split(separator: ":", maxSplits: 1).last ?? "")
         let box0 = sayField(d, key)?.superview as? DeskSayBox
-        check("desk_say_box_dark_well", box0 != nil && box0?.ring == nil && box0?.fill == "win" && d.sendButtons[key]?.has == false && sayField(d, key)?.focusRingType == NSFocusRingType.none,
-              "box \(box0.map { "fill \($0.fill ?? "none") ring \($0.ring ?? "none")" } ?? "none") arrow \(String(describing: d.sendButtons[key]?.has))")
+        check("desk_say_box_look", ownWordsLook(box0, d.sendButtons[key], typing: false, words: false).isEmpty && sayField(d, key)?.focusRingType == NSFocusRingType.none,
+              ownWordsLook(box0, d.sendButtons[key], typing: false, words: false).joined(separator: ", "))
         deskSayType(d, key: key, pasted)
         let f = sayField(d, key)
         let box = f?.superview as? DeskSayBox
         check("desk_say_pasted_lines_kept", f?.stringValue == pasted, f?.stringValue ?? "none")
-        check("desk_say_arrow_blue_with_words", d.sendButtons[key]?.has == true && box?.fill == "input" && box?.ring == nil, "arrow \(String(describing: d.sendButtons[key]?.has)) fill \(box?.fill ?? "none")")
+        check("desk_say_look_with_words", ownWordsLook(box, d.sendButtons[key], typing: true, words: true).isEmpty, ownWordsLook(box, d.sendButtons[key], typing: true, words: true).joined(separator: ", "))
         if let ed = f?.currentEditor() as? NSTextView {
             ed.doCommand(by: #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
             ed.doCommand(by: #selector(NSResponder.insertLineBreak(_:)))

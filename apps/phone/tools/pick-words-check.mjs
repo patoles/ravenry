@@ -4,7 +4,7 @@
 // board of desk-board.mjs, signed in as a phone, by taps:
 //
 // - the pick card has the ask card's box under its pictures (the same form,
-//   the same look, "Or say it in words"), at 412 dark and light;
+//   the same look, "Something else? Type it here"), at 412 dark and light;
 // - a real `ravenry pick` run against this board's ravenryd waits; words
 //   typed in its card's box and sent: the card goes to its one line, the hub
 //   has the words as the answer, and the waiting `ravenry pick` prints them
@@ -117,18 +117,20 @@ try {
     const pick = await boxOf(p, `cp:${cp.id}`);
     const ask = await boxOf(p, `cp:${((await hub.state()).checkpoints || []).find((x) => x.kind === 'ask' && x.state === 'open').id}`);
     const same = !!pick && !!ask && pick.act === ask.act && pick.bg === ask.bg && pick.radius === ask.radius && pick.h === ask.h && pick.w === ask.w;
-    check(`pick_card_has_the_ask_cards_box_${theme}`, !!pick && pick.act === 'cp-text' && pick.cp === cp.id && pick.ph === T('pdesk.sayInWords') && pick.send && pick.inCard && pick.underRows && same, JSON.stringify({ pick, ask }));
-    // One centre at one line ("nothing is vertically centered"): the box 46 px, its placeholder and Send on its middle.
-    check(`pick_card_box_one_centre_${theme}`, !!pick && pick.h === 46 && Math.abs(pick.line - pick.cy) <= 1 && Math.abs(pick.sendCy - pick.cy) <= 1, JSON.stringify(pick));
+    check(`pick_card_has_the_ask_cards_box_${theme}`, !!pick && pick.act === 'cp-text' && pick.cp === cp.id && pick.ph === 'Something else? Type it here' && pick.send && pick.inCard && pick.underRows && same, JSON.stringify({ pick, ask }));
+    // One centre at one line ("nothing is vertically centered"): the box 48 px, its placeholder on its middle (Send comes with the words).
+    check(`pick_card_box_one_centre_${theme}`, !!pick && pick.h === 48 && Math.abs(pick.line - pick.cy) <= 1, JSON.stringify(pick));
     await shotCard(p, cp.id, `pick-card-412-${theme}`);
     if (theme === 'dark') {
-      // Words typed: the box shows them and Send turns blue, as on an ask's card.
+      // Words typed: the box shows them and Send comes, as on an ask's card.
       await p.tap(`[data-dk-card="cp:${cp.id}"] form.dk-say textarea`);
       await p.keyboard.type(WORDS);
       await p.evaluate(() => document.activeElement && document.activeElement.blur());
       await sleep(200);
       const has = await p.evaluate((k) => document.querySelector(`[data-dk-card="cp:${k}"] form.dk-say`).classList.contains('has'), cp.id);
       check('pick_card_box_takes_words', has);
+      const typed = await boxOf(p, `cp:${cp.id}`);
+      check('pick_card_send_comes_with_words_centred', !!typed && typed.sendCy > 0 && (typed.h > 48 || Math.abs(typed.sendCy - typed.cy) <= 1), JSON.stringify(typed));
       await shotCard(p, cp.id, 'pick-card-412-dark-words');
       // Sent: the card goes to its one line; the hub has the words; the waiting `ravenry pick` prints them.
       await p.tap(`[data-dk-card="cp:${cp.id}"] form.dk-say textarea`);

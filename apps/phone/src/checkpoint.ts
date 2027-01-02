@@ -108,7 +108,8 @@ function askView(cp: HubCheckpoint, w: CheckpointWords, ui: UI, repaint: () => v
   };
   // Its words keep their lines, pasted or typed with Shift+Enter (2026-12-06: a one-line field took a pasted answer's
   // line breaks out); Enter sends. It grows with them, then they scroll in it.
-  const field = h('textarea.f.pwords', { rows: '1', placeholder: 'Or answer in your own words', 'aria-label': 'Or answer in your own words', enterkeyhint: 'send', autocomplete: 'off', spellcheck: 'true' }) as HTMLTextAreaElement;
+  const ph = word(opts.length ? 'pdesk.sayInWords' : 'pdesk.typeAnswer');
+  const field = h('textarea.f.pwords', { rows: '1', placeholder: ph, 'aria-label': ph, enterkeyhint: 'send', autocomplete: 'off', spellcheck: 'true' }) as HTMLTextAreaElement;
   field.value = ui.draft;
   const grow = () => { field.style.height = 'auto'; field.style.height = `${Math.min(field.scrollHeight, 110)}px`; };
   requestAnimationFrame(grow);
@@ -125,6 +126,8 @@ function askView(cp: HubCheckpoint, w: CheckpointWords, ui: UI, repaint: () => v
     const typed = !!field.value.trim();
     replace(mic, svg(typed || !sh.has('speech') ? I.SEND : I.MIC));
     mic.classList.toggle('send', typed);
+    // The arrow comes with the first letter; the microphone is there from the start.
+    mic.hidden = !typed && !sh.has('speech');
   };
   mic.addEventListener('click', async () => {
     if (field.value.trim() || !sh.has('speech')) { void sendText(); return; }
@@ -146,7 +149,7 @@ function askView(cp: HubCheckpoint, w: CheckpointWords, ui: UI, repaint: () => v
     h('div.pcp-b',
       drops,
       opts.map((o, i) => h('button.btn.big', { disabled: ui.busy, on: { click: () => void pick(i) } }, o)),
-      cp.free_text ? h('div.pfield', field, mic) : null));
+      cp.free_text ? h('label.pfield.pown-w', svg(I.PENCIL), field, mic) : null));
 }
 
 // ---------------------------------------------------------------- approve
@@ -336,7 +339,7 @@ function permissionView(cp: HubCheckpoint, w: CheckpointWords, ui: UI, repaint: 
           s ? h('button.btn.big.popt', { disabled: ui.busy, on: { click: () => void allow({ allow: 'session' }, word('pdesk.sentAllowedSession'), `${s.before}${s.rule || ''}${s.after}`) } }, svg(I.FINGER), h('span.two-l', h('span', s.before, s.rule ? h('code', s.rule) : null, s.after), h('span.s', s.sub))) : null,
           pw.edit ? h('button.btn.big', { disabled: ui.busy, on: { click: () => { ui.editing = true; if (!ui.edit) ui.edit = pw.command; repaint(); } } }, pw.edit) : null,
           h('button.btn.bad-t', { disabled: ui.busy, on: { click: () => void refuse() } }, pw.refuse),
-          h('div.pfield', reasonField)]),
+          h('label.pfield.pown-w', svg(I.PENCIL), reasonField)]),
     h('p.pown', svg(I.SHIELD16), h('span', h('b', pw.own.lead), ' ', pw.own.text)));
 }
 

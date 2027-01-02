@@ -92,7 +92,7 @@ extension SelfTestBoard {
         check("codex_question_step", findLabel(d) { $0 == "Question 1 of 2" } && findLabel(d) { $0 == "Which tests should run first?" })
         let e2e = d.buttons["call:\(q1):1"] as? DeskKeyRow
         check("codex_question_option_sub", e2e?.title == "e2e" && e2e?.sub == "In a browser, about two minutes.", "\(e2e?.title ?? "-") | \(e2e?.sub ?? "-")")
-        check("codex_question_box_and_own", d.fields[q1]?.placeholderString == "Or answer in your own words" && findLabel(d) { $0.hasPrefix("Its own question. Codex reads your answer") })
+        check("codex_question_box_and_own", d.fields[q1]?.placeholderString == "Something else? Type it here" && findLabel(d) { $0.hasPrefix("Its own question. Codex reads your answer") })
         if let b = d.buttons["call:\(q1):0"] { _ = scrollIntoView(b) }
         deskShot("mac-codex-question-card.png")
         if let b = e2e { pressDesk(b) }

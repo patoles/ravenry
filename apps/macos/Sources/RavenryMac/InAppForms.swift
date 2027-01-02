@@ -170,6 +170,7 @@ final class FieldBox: Box, NSTextFieldDelegate {
     let field: NSTextField
     let area: Bool
     var onChange: (() -> Void)?
+    private var leading: NSLayoutConstraint?
     /// `icon`: drawn before the words, in tx3 (.dsearch's search glass).
     init(_ placeholder: String, area: Bool, height: CGFloat? = nil, icon: String? = nil) {
         self.area = area
@@ -203,9 +204,10 @@ final class FieldBox: Box, NSTextFieldDelegate {
         }
         // The well's height (46) on one line; an area as tall as it asks, never less.
         let h = max(Well.height, height ?? (area ? 90 : Well.height))
+        let at = field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: lead)
+        leading = at
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: h),
-            field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: lead),
+            heightAnchor.constraint(equalToConstant: h), at,
             field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Well.side),
             area ? field.topAnchor.constraint(equalTo: topAnchor, constant: 13) : field.centerYAnchor.constraint(equalTo: centerYAnchor),
             area ? field.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -13) : field.heightAnchor.constraint(greaterThanOrEqualToConstant: 18),
@@ -214,6 +216,18 @@ final class FieldBox: Box, NSTextFieldDelegate {
         setContentHuggingPriority(.init(1), for: .horizontal)
     }
     required init?(coder: NSCoder) { fatalError() }
+    /// The box a question is answered in, in the person's own words (OwnWords): once, as its field is kept by its page.
+    func wearOwnWords() {
+        guard !ownWordsOnFocus else { return }
+        wellOnFocus = false
+        ownWordsOnFocus = true
+        OwnWords.dress(self, typing: false)
+        let pen = OwnWordsPencil()
+        addSubview(pen)
+        leading?.constant = OwnWords.lead - 2
+        NSLayoutConstraint.activate([pen.leadingAnchor.constraint(equalTo: leadingAnchor, constant: OwnWords.side), pen.centerYAnchor.constraint(equalTo: centerYAnchor)])
+        field.placeholderAttributedString = OwnWords.placeholder(field.placeholderAttributedString?.string ?? "", Fonts.pt(13))
+    }
     var text: String { get { field.stringValue } set { field.stringValue = newValue } }
     func controlTextDidChange(_ n: Notification) { onChange?() }
     /// Return in an area is a new line (a textarea's); in a field, what Send does.

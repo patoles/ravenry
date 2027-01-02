@@ -3,7 +3,7 @@
 // line went up to the card, whose press opens its chat).
 //
 // For each call card that has a box (an ask's, a pick's, a plan gate's, a session's question, a back to you, a draft):
-// - it says what it is for (its placeholder, "Or say it in words" where it has answers above it);
+// - it says what it is for (its placeholder, "Something else? Type it here" where it has answers above it);
 // - a click on the well round its line, then one on its line, give it the keyboard, and opens no chat, no panel;
 // - words typed there stay in it, with the keyboard;
 // - Return sends them on the card's own route and the hub takes them ("answered", or a gate's answer written in its
@@ -81,7 +81,7 @@ extension SelfTestBoard {
             if !ok { bad.append("\(key): placeholder \"\(ph)\" well \(fromWell) (\(hitWell), first responder \(window.firstResponder.map { "\(type(of: $0))" } ?? "none")) line \(fromLine) kept \(kept) session \(d.selectedSession ?? "-") work \(d.selected ?? "-")") }
             if kind == "gate", !gateShot, let c = d.rows[key] {
                 gateShot = true
-                check("desk_boxes_gate_placeholder", ph == t("pdesk.sayInWords") || ph == t("pdesk.sayItInWords"), ph)
+                check("desk_boxes_gate_placeholder", ph == "Something else? Type it here" || ph == "Type your answer", ph)
                 accShot(c, "desk-boxes-gate-typed.png")
             }
             // A session's card (a question, back to you): its words cleared, not sent. Its box sends as every session's

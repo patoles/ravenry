@@ -14,9 +14,11 @@
 // Sent back, a failure's call after the rounds, the round's box on a proof)
 // are drawn here too.
 
-import { shown } from './sessions-view.js';
+import { ownTitle, shown } from './sessions-view.js';
 
 const esc = (s) => String(shown(s) ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// The title line under a project's name: none when it would print the name again.
+const under = (x, cls, tag) => { const own = ownTitle(x.projectName, x.title); return own ? `<${tag} class="${cls}">${esc(own)}</${tag}>` : ''; };
 const pad = (n) => String(n).padStart(2, '0');
 const clock = (iso) => { const t = Date.parse(iso || ''); if (!Number.isFinite(t)) return ''; const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const sv = (d) => `<svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -158,7 +160,7 @@ export function handCard(x, o) {
   // A check the checker could not prove (its budget ran out, it said unproven): why, under the check.
   const why = x.why ? `<div class="dk-note">${esc(t('desk.checkerCouldNot', { why: x.why }))}</div>` : '';
   const when = x.at && o.ago ? o.ago(x.at) : '';
-  return `<article class="dk-card pf-call" data-dk-card="${esc(key)}" aria-label="${esc(`${x.projectName}: ${x.title}`)}"><div class="dk-hd"><div class="who"><div class="dk-proj">${esc(x.projectName)}</div><div class="dk-ttl">${esc(x.title)}</div></div>${when ? `<span class="dk-when">${esc(when)}</span>` : ''}</div>
+  return `<article class="dk-card pf-call" data-dk-card="${esc(key)}" aria-label="${esc(`${x.projectName}: ${x.title}`)}"><div class="dk-hd"><div class="who"><div class="dk-proj">${esc(x.projectName)}</div>${under(x, 'dk-ttl', 'div')}</div>${when ? `<span class="dk-when">${esc(when)}</span>` : ''}</div>
 <div class="dk-q">${esc(words)}</div>${why}${sayRow(key, o)}
 <div class="dk-row2"><button class="dk-opt cen" data-dk="prove" data-dk-key="${esc(key)}" data-dk-v="failed"${busy ? ' disabled' : ''}>${esc(t('desk.proofNotRight'))}</button><button class="dk-opt ok" data-dk="prove" data-dk-key="${esc(key)}" data-dk-v="proven"${busy ? ' disabled' : ''}>${esc(t('desk.proofProvenByMe'))}</button></div>
 <div class="dk-foot"><span></span><button class="dk-lk" data-dk="proof" data-dk-work="${esc(x.work.id)}" data-dk-i="${x.i}">${esc(t('desk.proofOfN', { n: x.i + 1, of: frozenChecks(x.work).length }))}</button></div>${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</article>`;
@@ -256,7 +258,7 @@ export function checkerLineHtml(w, o) {
 export function checkingCard(w, o) {
   const { t } = o;
   const of = w.total ? countOf(w, t).words : '';
-  return `<article class="dk-acc ck-card" data-dk-work="${esc(w.id)}" data-dk-checking="${esc(w.id)}"><div class="dk-hd"><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov ck">${esc(of)}</span></div>
+  return `<article class="dk-acc ck-card" data-dk-work="${esc(w.id)}" data-dk-checking="${esc(w.id)}"><div class="dk-hd"><div class="who"><div class="dk-proj">${esc(w.projectName)}</div>${under(w, 'dk-ttl', 'div')}</div><span class="dk-prov ck">${esc(of)}</span></div>
 ${tilesHtml(w, o)}${checkerLineHtml(w, o)}</article>`;
 }
 
@@ -277,7 +279,7 @@ export function backLineHtml(w, o) {
   const cs = frozenChecks(w);
   const i = Math.max(0, cs.findIndex((c) => c.back && c.proof && c.proof.verdict === 'failed'));
   const words = backWords(w, t);
-  return `<button class="dk-mv bk-line" data-dk="proof" data-dk-work="${esc(w.id)}" data-dk-i="${i}" data-dk-back="${esc(w.id)}" aria-label="${esc(t('desk.backA11y', { project: w.projectName, title: w.title, line: words }))}"><span class="d back"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3"><span class="bk">${esc(words)}</span></span></span></button>`;
+  return `<button class="dk-mv bk-line" data-dk="proof" data-dk-work="${esc(w.id)}" data-dk-i="${i}" data-dk-back="${esc(w.id)}" aria-label="${esc(t('desk.backA11y', { project: w.projectName, title: w.title, line: words }))}"><span class="d back"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span></span>${under(w, 'l2', 'span')}<span class="l3"><span class="bk">${esc(words)}</span></span></span></button>`;
 }
 
 /** The failures that wait for the person after the worker's rounds, for Your calls (desk-view.js deskModel). */

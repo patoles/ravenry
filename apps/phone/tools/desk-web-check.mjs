@@ -1233,11 +1233,11 @@ try {
     await pf.tap(tsel);
     await sleep(300);
     const empty = await look();
-    check('reply_box_no_outline_on_focus', empty.focused && empty.outline === 'none' && empty.formOutline === 'none' && empty.ring === 'none' && empty.well !== rest.well, JSON.stringify({ rest: rest.well, focused: empty }));
+    check('reply_box_no_outline_on_focus', empty.focused && empty.outline === 'none' && empty.formOutline === 'none' && /^rgb\(242, 242, 244\).* 2px inset$/.test(empty.ring) && /^rgb\(161, 161, 168\).* 1\.5px inset$/.test(rest.ring), JSON.stringify({ rest: rest.ring, focused: empty }));
     await pf.keyboard.type('Hi');
     await sleep(300);
     const woke = await look();
-    check('send_button_wakes_with_words', !empty.has && woke.has && woke.btn === 'rgb(10, 132, 255)' && woke.btnColor === 'rgb(255, 255, 255)' && woke.h === 36, JSON.stringify({ empty: [empty.has, empty.btn], woke }));
+    check('send_button_wakes_with_words', !empty.has && woke.has && woke.btn === 'rgb(242, 242, 244)' && woke.btnColor === 'rgb(30, 30, 33)' && woke.h === 36, JSON.stringify({ empty: [empty.has, empty.btn], woke }));
     await shot(pf, 'desk-412-reply-words');
     // Word by word: the heights it goes through, up to four lines, then it scrolls inside.
     const hs = new Set([36]);
@@ -1273,7 +1273,7 @@ try {
     const real1 = await pf.evaluate(() => window.__real);
     check('typing_kept_across_board_refreshes', through.kept && through.focused && through.value === wantWords && through.caret === wantWords.length - 8 && through.has && through.h === 58 && held === chipsBefore, JSON.stringify({ through, held, chipsBefore, refreshes: 4, hubPushes: real1 - real0 }));
     await shot(pf, 'desk-412-reply-through-refreshes');
-    // Let go of the field: the Desk draws the refreshes, the field again with its words, its arrow blue and its height.
+    // Let go of the field: the Desk draws the refreshes, the field again with its words, its arrow and its height.
     await pf.evaluate(() => window.scrollTo(0, 0));
     const hb = await pf.evaluate(() => { const r = document.getElementById('dk-calls').getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; });
     await pf.touchscreen.tap(hb.x, hb.y);
@@ -1283,7 +1283,7 @@ try {
       const f = document.querySelector(x), ta = f.querySelector('textarea');
       return { chip, kept: !!ta.__kept, value: ta.value, has: f.classList.contains('has'), h: Math.round(ta.getBoundingClientRect().height), sh: ta.scrollHeight, ch: ta.clientHeight, btn: getComputedStyle(f.querySelector('button')).backgroundColor };
     }, { x: fsel, b: chipsBefore }), 5000);
-    check('field_redrawn_with_its_words_state_and_height', !!after && !after.kept && after.value === wantWords && after.has && after.h === 58 && after.sh <= after.ch + 1 && after.btn === 'rgb(10, 132, 255)' && after.chip !== chipsBefore, JSON.stringify({ after, chipsBefore }));
+    check('field_redrawn_with_its_words_state_and_height', !!after && !after.kept && after.value === wantWords && after.has && after.h === 58 && after.sh <= after.ch + 1 && after.btn === 'rgb(242, 242, 244)' && after.chip !== chipsBefore, JSON.stringify({ after, chipsBefore }));
     await c.close();
     check('reply_box_checks_sent_nothing', posts.length === before, JSON.stringify(posts.slice(before)));
     posts.length = before;

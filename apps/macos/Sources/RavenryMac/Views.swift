@@ -28,11 +28,13 @@ class Box: Flipped {
     var ringsOnFocus = false { didSet { if ringsOnFocus, let w = window { FocusRings.watch(w) } } }
     /// The Desk's one text box (Well): no ring, its fill lighter while the field in it has the keyboard. FocusRings.
     var wellOnFocus = false { didSet { if wellOnFocus, let w = window { FocusRings.watch(w) } } }
+    /// A question's box for the person's own words (OwnWords): its ring brighter while the field in it has the keyboard. FocusRings.
+    var ownWordsOnFocus = false { didSet { if ownWordsOnFocus, let w = window { FocusRings.watch(w) } } }
     /// The ring and width before the keyboard came (put back when it goes).
     fileprivate var beforeFocus: (String?, CGFloat)?
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if ringsOnFocus || wellOnFocus, let w = window { FocusRings.watch(w) }
+        if ringsOnFocus || wellOnFocus || ownWordsOnFocus, let w = window { FocusRings.watch(w) }
     }
 
     init(fill: String? = nil, ring: String? = nil, radius: CGFloat = 0) {
@@ -95,15 +97,17 @@ enum FocusRings {
         let id = ObjectIdentifier(w)
         var box: Box? = nil
         if let ed = w.firstResponder as? NSTextView, ed.isFieldEditor, var v = ed.delegate as? NSView {
-            while let s = v.superview { if let b = s as? Box, b.ringsOnFocus || b.wellOnFocus { box = b; break }; v = s }
+            while let s = v.superview { if let b = s as? Box, b.ringsOnFocus || b.wellOnFocus || b.ownWordsOnFocus { box = b; break }; v = s }
         }
         if let old = lit[id], old !== box {
-            if old.wellOnFocus { old.fill = Well.fill }
+            if old.ownWordsOnFocus { OwnWords.dress(old, typing: false) }
+            else if old.wellOnFocus { old.fill = Well.fill }
             else if let (r, wd) = old.beforeFocus, old.ring == "work" { old.ring = r; old.ringWidth = wd }
             old.beforeFocus = nil
             lit[id] = nil
         }
         // A well: lighter while its field has the keyboard, never a ring.
+        if let b = box, b.ownWordsOnFocus { lit[id] = b; OwnWords.dress(b, typing: true); return }
         if let b = box, b.wellOnFocus { lit[id] = b; b.fill = Well.lit(b); return }
         if let b = box {
             if lit[id] !== b { b.beforeFocus = (b.ring == "work" ? "sep" : b.ring, b.ring == "work" ? 1 : b.ringWidth); lit[id] = b }
@@ -607,6 +611,48 @@ enum Well {
     static let fill = "win"
     /// Its fill while it has the keyboard.
     static func lit(_ v: NSView) -> String { v.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "input" : "card2" }
+}
+
+/// The box under a question's answers for the person's own words (first run, V1: the darker well was not seen there):
+/// lighter than the card, a visible border, a pencil at its left, its words in the text colour, its arrow only once there
+/// is text; the border brighter while it is typed in.
+enum OwnWords {
+    static let radius: CGFloat = 10
+    static let height: CGFloat = 48
+    /// The pencil's place, and the words' after it.
+    static let side: CGFloat = 12, pencil: CGFloat = 16, gap: CGFloat = 12
+    static var lead: CGFloat { side + pencil + gap }
+    static func dress(_ b: Box, typing: Bool) {
+        b.fill = nil
+        b.rawFill = Design.ownWords
+        b.radius = radius
+        b.ringWidth = typing ? 2 : 1.5
+        b.ring = typing ? "tx" : "tx2"
+    }
+    static func placeholder(_ s: String, _ font: NSFont) -> NSAttributedString {
+        NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: Design.color("tx")])
+    }
+}
+
+/// The pencil at the left of that box.
+final class OwnWordsPencil: NSView {
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: OwnWords.pencil, height: OwnWords.pencil))
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: OwnWords.pencil).isActive = true
+        heightAnchor.constraint(equalToConstant: OwnWords.pencil).isActive = true
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override func draw(_ r: NSRect) {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            DeskMarks.image("pencil", hex: DeskMarks.hex(Design.color("tx")), size: OwnWords.pencil)?.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+    }
+    /// A press on it is the box's.
+    override func hitTest(_ p: NSPoint) -> NSView? { nil }
+    override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
 }
 
 /// `content` (a field, or a field with what goes beside it) in the well: centred in it, 13 over and under it at least,

@@ -236,7 +236,7 @@ extension DeskView {
         // A click opens it where it is (or closes it), never its chat.
         let p = pressable(b, key: "work:\(w.id)") { [weak self] in self?.toggleAcc(w.id) }
         p.setAccessibilityRole(.button)
-        p.setAccessibilityLabel([w.projectName, w.title, t(open ? "desk.less" : "desk.eachStepProof")].joined(separator: ", "))
+        p.setAccessibilityLabel([w.projectName, DK.ownTitle(w.projectName, w.title), t(open ? "desk.less" : "desk.eachStepProof")].compactMap { $0 }.joined(separator: ", "))
         return p
     }
 

@@ -12,14 +12,14 @@
 // and by apps/phone/tools/desk-web-check.mjs.
 
 import { tilesHtml, byLine, handCalls, sayRow, frozenChecks, checkingCard, backCalls, backLineHtml, countOf } from './proof-view.js';
-import { shown } from './sessions-view.js';
+import { ownTitle, shown } from './sessions-view.js';
 
 export const esc = (s) => String(shown(s) ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const svg = (d, w = 16, extra = '') => `<svg class="ic" width="${w}" height="${w}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra}>${d}</svg>`;
-// A session's title beside its project's name: nothing when it is that name again (a session nobody titled is called by
-// its project's), so the name is said once.
-export const ownTitle = (project, title) => { const k = (s) => String(s || '').trim().toLowerCase(); return k(title) === k(project) ? '' : title || ''; };
+export { ownTitle };
+// The title line under a row's project name, a card's too (`cls`): none when it would print the name again.
+const under = (x, cls = 'l2', tag = 'span') => { const own = ownTitle(x.projectName, x.title); return own ? `<${tag} class="${cls}">${esc(own)}</${tag}>` : ''; };
 // A folded section's chevron (the iPad sidebar's Idle, the Desk's Done today): shut, then open.
 export const FOLD = { shut: '<svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>', open: '<svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg>' };
 export const DI = {
@@ -699,12 +699,19 @@ export function callLead(x, o) {
  * drawn from the words kept for it, so a redraw keeps it). Enter sends;
  * Shift+Enter starts a new line where its words keep their lines (app.js
  * keepsLines).
+ * `own`: a question card's box for an answer in the person's own words (ownWords below).
  */
-function field(key, ph, o, act, extra = '') {
+function field(key, ph, o, act, extra = '', own = false) {
   const busy = o.busy && o.busy.has(key);
   const words = (o.drafts && o.drafts[key]) || '';
-  return `<form class="dk-say${words.trim() ? ' has' : ''}" data-dk-form="${esc(act)}" data-dk-key="${esc(key)}"${extra}><textarea name="say" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${busy ? ' disabled' : ''}>${esc(words)}</textarea><button type="submit" aria-label="${esc(o.t('desk.draftSend'))}"${busy ? ' disabled' : ''}>${KI.send}</button></form>`;
+  return `<form class="dk-say${own ? ' own' : ''}${words.trim() ? ' has' : ''}" data-dk-form="${esc(act)}" data-dk-key="${esc(key)}"${extra}>${own ? `<span class="pen">${KI.pencil}</span>` : ''}<textarea name="say" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${busy ? ' disabled' : ''}>${esc(words)}</textarea><button type="submit" aria-label="${esc(o.t('desk.draftSend'))}"${busy ? ' disabled' : ''}>${KI.send}</button></form>`;
 }
+
+/**
+ * The box under a question's answers (first run, V1: the darker one was not seen): lighter than the card, a visible
+ * border, a pencil, its words in the text colour; the arrow comes with the first letter. `opts`: there are answers over it.
+ */
+const ownWords = (key, o, act, { opts = true, ph = '', extra = '' } = {}) => field(key, ph || o.t(opts ? 'pdesk.sayInWords' : 'pdesk.typeAnswer'), o, act, extra, true);
 
 /** An answer as a row: its key (a letter, or a mark), its words, what it does under them, a chevron. `cls`: ' pri' blue, ' no' quiet. */
 function row(attrs, label, { key, cls = '', sub = '', chev = true, busy = false, aria = '', rec = false }) {
@@ -763,7 +770,7 @@ export function callCard(x, o) {
       body = `${step ? `<div class="dk-note h">${esc(step)}</div>` : ''}<div class="dk-q">${esc(q)}</div>${qw ? '' : note}${recLine(w)}${rows(picks)}`;
       // The ask card's box under the pictures: Send answers in words instead of a picture (app.js deskSay); words
       // typed before a row is tapped go with that pick as its note (app.js deskAct), as on the Mac's Desk.
-      say = field(x.key, (qw && qw.say) || t('pdesk.sayInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
+      say = ownWords(x.key, o, 'cp-text', { ph: qw && qw.say, extra: ` data-dk-cp="${id}"` });
       if (qw) { const own = qw.own || {}; foot = `<div class="dk-own">${KI.ask}<span><b>${esc(own.lead || '')}</b> ${esc(own.text || '')}</span></div>`; }
     } else if (cp.kind === 'ask' && cp.question) {
       // A worker's own question (docs/WORKERS.md section 3): today's ask card, each option with what it means, which
@@ -774,16 +781,16 @@ export function callCard(x, o) {
       const step = [qw.step, qw.multi].filter(Boolean).join(' · ');
       body = `${step ? `<div class="dk-note h">${esc(step)}</div>` : ''}<div class="dk-q">${esc(q)}</div>${recLine(w)}${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), sub: (subs[k] && subs[k].sub) || '', busy, rec: k === recOf(w) })))}`;
       // Its own words only where it takes them (a question that takes only its options has no box).
-      if (cp.free_text !== false) say = field(x.key, qw.say || t('pdesk.sayInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
+      if (cp.free_text !== false) say = ownWords(x.key, o, 'cp-text', { opts: opts.length, ph: qw.say, extra: ` data-dk-cp="${id}"` });
       const own = qw.own || {};
       foot = `<div class="dk-own">${KI.ask}<span><b>${esc(own.lead || '')}</b> ${esc(own.text || '')}</span></div>`;
     } else if (cp.kind === 'ask') {
       const opts = cp.options || [];
       body = `<div class="dk-q">${esc(q)}</div>${note}${recLine(w)}${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), busy, rec: k === recOf(w) })))}`;
-      if (cp.free_text !== false || !opts.length) say = field(x.key, t(opts.length ? 'pdesk.sayInWords' : 'pdesk.sayItInWords'), o, 'cp-text', ` data-dk-cp="${id}"`);
+      if (cp.free_text !== false || !opts.length) say = ownWords(x.key, o, 'cp-text', { opts: opts.length, extra: ` data-dk-cp="${id}"` });
     } else if (cp.kind === 'permission') {
       body = permissionBody(x, cp, w.permission || {}, o, busy);
-      say = field(x.key, (w.permission || {}).reason || t('pdesk.sayInWords'), o, 'perm-refuse', ` data-dk-cp="${id}"`);
+      say = ownWords(x.key, o, 'perm-refuse', { ph: (w.permission || {}).reason, extra: ` data-dk-cp="${id}"` });
       const own = (w.permission || {}).own || {};
       foot = `<div class="dk-own">${KI.shield}<span><b>${esc(own.lead || '')}</b> ${esc(own.text || '')}</span></div>`;
     } else if (cp.kind === 'call') {
@@ -833,7 +840,7 @@ ${rows([row(`data-dk="approve" data-dk-key="${K}" data-dk-cp="${id}"`, t('desk.a
     } else {
       const ch = g.choices || [];
       body = `<div class="dk-q">${esc(g.question)}</div>${rows(ch.map((op, k) => row(`data-dk="gate" data-dk-key="${K}" data-dk-work="${esc(x.work.id)}" data-k="${k}"`, op, { key: letterOf(k), busy })))}`;
-      say = field(x.key, t(ch.length ? 'pdesk.sayInWords' : 'pdesk.sayItInWords'), o, 'gate-text', ` data-dk-work="${esc(x.work.id)}"`);
+      say = ownWords(x.key, o, 'gate-text', { opts: ch.length, extra: ` data-dk-work="${esc(x.work.id)}"` });
     }
   } else {
     const r = x.row;
@@ -845,7 +852,7 @@ ${rows([row(`data-dk="approve" data-dk-key="${K}" data-dk-cp="${id}"`, t('desk.a
         const label = /(…|\.\.\.)$/.test(op.label) && op.text && op.text.length <= 48 ? op.text : op.label;
         return row(`data-dk="reply" data-dk-key="${K}" data-k="${k}"`, label, { key: letterOf(k), busy });
       }))}`;
-      if (r.ask !== 'dialog' || !opts.length) say = field(x.key, t(opts.length ? 'pdesk.sayInWords' : 'pdesk.sayItInWords'), o, 'reply');
+      if (r.ask !== 'dialog' || !opts.length) say = ownWords(x.key, o, 'reply', { opts: opts.length });
       foot = `<span>${esc(t(r.ask === 'dialog' ? 'pdesk.choiceInTab' : 'pdesk.askedInChat'))}</span>${r.program ? '' : openChat(x.key, o)}`;
     } else if (x.type === 'draft') {
       body = `<div class="dk-note">${esc(t('pdesk.draftInPrompt'))}</div><div class="dk-draft">${esc(r.draft || '')}</div>
@@ -1145,7 +1152,7 @@ function readyStepsCard(w, o) {
   const checks = w.total ? tilesHtml(w, o) + byLine(w, t) : '';
   const toggle = `<button class="dk-lk ac-tg" data-dk="acc-open" data-dk-work="${esc(w.id)}" aria-expanded="${open}">${open ? AG.up : AG.down}${esc(t(open ? 'desk.less' : 'desk.eachStepProof'))}</button>`;
   const chatLk = open && chat ? `<button class="dk-lk" data-dk="chat" data-dk-key="${esc(chat)}">${DI.chat}${esc(t('desk.itsChat'))}</button>` : '';
-  return `<article class="dk-acc ac-steps${open ? ' open' : ''}${fin ? ' nt-new' : ''}${done ? ' ac-done' : ''}" data-dk-work="${esc(w.id)}" data-dk-acc="${esc(w.id)}"${done ? ` data-dk-done="${esc(w.id)}"` : ''}><div class="dk-hd"><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div><span class="dk-prov${w.total && !n.all ? ' tk' : ''}">${esc(prov)}</span></div>
+  return `<article class="dk-acc ac-steps${open ? ' open' : ''}${fin ? ' nt-new' : ''}${done ? ' ac-done' : ''}" data-dk-work="${esc(w.id)}" data-dk-acc="${esc(w.id)}"${done ? ` data-dk-done="${esc(w.id)}"` : ''}><div class="dk-hd"><div class="who"><div class="dk-proj">${esc(w.projectName)}</div>${under(w, 'dk-ttl', 'div')}</div><span class="dk-prov${w.total && !n.all ? ' tk' : ''}">${esc(prov)}</span></div>
 <div class="ac-meta">${fin ? `<span class="nt-fin">${esc(fin)}</span>` : ''}<span class="ac-cnt">${esc(stepCountWords(c, t))}</span></div>
 ${res}${checks}${goal}${rows}${w.waitsOn ? `<div class="dk-wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</div>` : ''}${whereLine(w, t) ? `<div class="dk-where">${esc(whereLine(w, t))}</div>` : ''}
 ${done || acceptHtml(w, o, ok, busy)}
@@ -1187,7 +1194,7 @@ export function doneCompact(w, o) {
   const busy = !!(o.busy && o.busy.has(`reopen:${w.id}`));
   const refused = refusedWords(w, t, ['reopen']);
   const fin = o.finished && o.finished(w.id);
-  return `<div class="dk-sent ok dk-dl${fin ? ' nt-new' : ''}" data-dk-done="${esc(w.id)}" data-dk-acc="${esc(w.id)}" data-dk-work="${esc(w.id)}" role="group" aria-label="${esc(t('desk.doneA11y', { title: w.title }))}"><span class="m">${DI.check}</span><div class="x"><b>${esc(w.projectName)}</b> <span class="t2">${esc(w.title)}</span><div class="dl-r">${en(doneHeadline(w, t))}</div><div class="dl-a">${fin ? `<span class="nt-fin">${esc(fin)}</span> ` : ''}${esc(t('desk.doneAt', { time: clock(w.accepted.at) }))} · <button class="dk-lk" data-dk="reopen" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${esc(t('desk.reopen'))}</button><button class="dk-lk dl-open" data-dk="acc-open" data-dk-work="${esc(w.id)}" aria-expanded="false">${AG.down}${esc(t('desk.whatWasDone'))}</button></div>${refused ? `<div class="dk-refused" role="alert">${esc(refused)}</div>` : ''}</div></div>`;
+  return `<div class="dk-sent ok dk-dl${fin ? ' nt-new' : ''}" data-dk-done="${esc(w.id)}" data-dk-acc="${esc(w.id)}" data-dk-work="${esc(w.id)}" role="group" aria-label="${esc(t('desk.doneA11y', { title: w.title }))}"><span class="m">${DI.check}</span><div class="x"><b>${esc(w.projectName)}</b> ${under(w, 't2')}<div class="dl-r">${en(doneHeadline(w, t))}</div><div class="dl-a">${fin ? `<span class="nt-fin">${esc(fin)}</span> ` : ''}${esc(t('desk.doneAt', { time: clock(w.accepted.at) }))} · <button class="dk-lk" data-dk="reopen" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${esc(t('desk.reopen'))}</button><button class="dk-lk dl-open" data-dk="acc-open" data-dk-work="${esc(w.id)}" aria-expanded="false">${AG.down}${esc(t('desk.whatWasDone'))}</button></div>${refused ? `<div class="dk-refused" role="alert">${esc(refused)}</div>` : ''}</div></div>`;
 }
 
 /**
@@ -1210,7 +1217,7 @@ export function readyCard(w, o) {
   const n = countOf(w, t);
   const proven = w.total ? n.words : t('desk.stepsDone');
   const chat = workChatKey(w);
-  return `<article class="dk-acc${o.finished && o.finished(w.id) ? ' nt-new' : ''}${done ? ' ac-done' : ''}" data-dk-work="${esc(w.id)}"${done ? ` data-dk-done="${esc(w.id)}"` : ''}${chat ? ` data-dk-chat="${esc(chat)}"` : ''}><div class="dk-hd"${headLink(chat, [w.projectName, w.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(w.projectName)}</div><div class="dk-ttl">${esc(w.title)}</div></div>${o.finished && o.finished(w.id) ? `<span class="nt-fin">${esc(o.finished(w.id))}</span>` : ''}<span class="dk-prov${w.total && !n.all ? ' tk' : ''}">${esc(proven)}</span></div>
+  return `<article class="dk-acc${o.finished && o.finished(w.id) ? ' nt-new' : ''}${done ? ' ac-done' : ''}" data-dk-work="${esc(w.id)}"${done ? ` data-dk-done="${esc(w.id)}"` : ''}${chat ? ` data-dk-chat="${esc(chat)}"` : ''}><div class="dk-hd"${headLink(chat, [w.projectName, ownTitle(w.projectName, w.title)].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(w.projectName)}</div>${under(w, 'dk-ttl', 'div')}</div>${o.finished && o.finished(w.id) ? `<span class="nt-fin">${esc(o.finished(w.id))}</span>` : ''}<span class="dk-prov${w.total && !n.all ? ' tk' : ''}">${esc(proven)}</span></div>
 ${checks}${w.waitsOn ? `<div class="dk-wo">${esc(t('desk.waitsOn', { title: w.waitsOn.title }))}</div>` : ''}${whereLine(w, t) ? `<div class="dk-where">${esc(whereLine(w, t))}</div>` : ''}
 ${done || acceptHtml(w, o, ok, busy)}
 <div class="dk-foot"><span>${done ? `<button class="dk-lk ac-tg" data-dk="acc-open" data-dk-work="${esc(w.id)}" aria-expanded="true">${AG.up}${esc(t('desk.less'))}</button>` : last ? esc(t('pdesk.lastProof', { ago: ago(last, t, o.now) })) : ''}</span>${trace}</div></article>`;
@@ -1229,7 +1236,7 @@ export function acceptedLine(w, o) {
   const undo = back ? `<button class="dk-lk" data-dk="rollback-ask" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${esc(t('desk.rollBack'))}</button>` : `<button class="dk-lk" data-dk="reopen" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${esc(t('desk.reopen'))}</button>`;
   const merged = mergedWords(w, t);
   const refused = refusedWords(w, t, ['reopen', 'rollback']);
-  return `<div class="dk-sent ok" data-dk-accepted="${esc(w.id)}"><span class="m">${DI.check}</span><div class="x"><b>${esc(w.projectName)}</b> <span class="t2">${esc(w.title)}</span><div>${esc(t('desk.acceptedAt', { time: clock(w.accepted.at) }))} · ${undo}</div>${merged ? `<div class="dk-merged">${esc(merged)}</div>` : ''}${refused ? `<div class="dk-refused" role="alert">${esc(refused)}</div>` : ''}${asking ? confirmBox(o, `rollback:${w.id}`, t('desk.rollBackSay', { base: wt.baseBranch || 'main' }), t('desk.rollBackGo'), 'rollback', w.id) : ''}</div></div>`;
+  return `<div class="dk-sent ok" data-dk-accepted="${esc(w.id)}"><span class="m">${DI.check}</span><div class="x"><b>${esc(w.projectName)}</b> ${under(w, 't2')}<div>${esc(t('desk.acceptedAt', { time: clock(w.accepted.at) }))} · ${undo}</div>${merged ? `<div class="dk-merged">${esc(merged)}</div>` : ''}${refused ? `<div class="dk-refused" role="alert">${esc(refused)}</div>` : ''}${asking ? confirmBox(o, `rollback:${w.id}`, t('desk.rollBackSay', { base: wt.baseBranch || 'main' }), t('desk.rollBackGo'), 'rollback', w.id) : ''}</div></div>`;
 }
 
 /** Moving: a piece of work (its proof so far, its Now line or what it waits on) or a session at work. */
@@ -1260,7 +1267,7 @@ export function movingLine(x, o) {
     // The plans its session drives besides this one, a line each under its row (mergeDriven).
     const also = alsoHtml(x.also, o);
     if (w.stream) return streamLine(w, o, { open: ws ? `data-dk="trace" data-dk-key="${esc(`s:${w.project}/${ws.surfaceId}`)}"` : open, chat, also });
-    const line = `<button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${pr}${now}</span>${where ? `<span class="l4">${esc(where)}</span>` : ''}</span></button>`;
+    const line = `<button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span>${under(w)}<span class="l3">${pr}${now}</span>${where ? `<span class="l4">${esc(where)}</span>` : ''}</span></button>`;
     // Stopped: its worktree may be thrown away, said in words before (a confirm here).
     if (wt && wt.removable) {
       const asking = o.confirm && o.confirm.has(`wt-remove:${w.id}`);
@@ -1282,7 +1289,7 @@ export function movingLine(x, o) {
   // Waiting on its background work: what each does, the list opening under the row (bgLineHtml).
   const bg = hasBg(r.nowBg) ? r.nowBg : null;
   const now = bg ? bgLineHtml(bg, r.now, x.key, o, 'now work') : `<span class="now work">${esc(r.now || t('desk.nowWorking'))}</span>`;
-  const row = `<button class="dk-mv" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}${machineTag(r.machine, t, r.machineKind)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(r.title)}</span><span class="l3${bg ? ' bgl' : ''}">${tagOf(t('desk.sessionTag'), 'dash')}${now}</span>${nextWords(r.next) ? `<span class="l3 you">${esc(t('desk.thenYou', { next: nextWords(r.next) }))}</span>` : ''}</span></button>`;
+  const row = `<button class="dk-mv" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}${machineTag(r.machine, t, r.machineKind)}</span><span class="r">${esc(right)}</span></span>${under(r)}<span class="l3${bg ? ' bgl' : ''}">${tagOf(t('desk.sessionTag'), 'dash')}${now}</span>${nextWords(r.next) ? `<span class="l3 you">${esc(t('desk.thenYou', { next: nextWords(r.next) }))}</span>` : ''}</span></button>`;
   if (bg) return `<div class="dk-mvw dk-bgw">${row}${also}${bgListHtml(bg, x.key, o)}</div>`;
   return also ? `<div class="dk-mvw">${row}${also}</div>` : row;
 }
@@ -1293,7 +1300,7 @@ function awayRow(x, o) {
   const r = x.row;
   const a = r.away;
   const right = [r.model && r.model.short, t(a.how === 'asleep' ? 'desk.awayAsleepFor' : 'desk.awaySilentFor', { time: span(a.since, o.now) || '' })].filter(Boolean).join(' · ');
-  const row = `<button class="dk-mv away ${a.how}" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}${machineTag(r.machine, t, r.machineKind, a)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(r.title)}</span></span></button>`;
+  const row = `<button class="dk-mv away ${a.how}" data-dk="chat" data-dk-key="${esc(x.key)}"><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(r.projectName)}${machineTag(r.machine, t, r.machineKind, a)}</span><span class="r">${esc(right)}</span></span>${under(r)}</span></button>`;
   return `<div class="dk-mvw dk-awayw ${a.how}">${row}${alsoHtml(x.also, o)}<div class="dk-away">${awayLines(a, o)}${awayActs(r.key, a, o)}</div></div>`;
 }
 
@@ -1374,7 +1381,7 @@ export function streamLine(w, o, { open, chat = '', also = '' }) {
     : `<button class="dk-lk dk-stl" data-dk="${cards ? 'takeover' : 'handback'}" data-dk-work="${esc(w.id)}"${busy ? ' disabled' : ''}>${cards ? KI.term : KI.cards}${esc(t(cards ? 'desk.openInTerminal' : 'desk.backToCards'))}</button>`;
   // Open its chat beside Open in terminal (its worker's chat, movingLine).
   const links = chat && !asking ? `<div class="dk-mvls dk-stls">${link}${chat}</div>` : `${link}${chat ? `<div class="dk-mvls dk-stls">${chat}</div>` : ''}`;
-  return `<div class="dk-mvw dk-stream"><button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3">${chip}</span>${nowHtml}</span></button>${also}${links}</div>`;
+  return `<div class="dk-mvw dk-stream"><button class="dk-mv" ${open}><span class="d"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(right)}</span></span>${under(w)}<span class="l3">${chip}</span>${nowHtml}</span></button>${also}${links}</div>`;
 }
 
 /** What a session said the person does next (`ravenry next`): the hub's row carries it as { text, at } (server/sessionnext.mjs view). */
@@ -1387,7 +1394,7 @@ export function waitLine(w, o) {
   const what = w.waitingOn ? t('desk.waitingOnWhat', { what: w.waitingOn }) : t('desk.waitingOnOthers');
   // Its session's Live screen (what it waits on, as it shows it); a project with no session named, its project as before.
   const open = w.surfaceId ? `data-dk="chat" data-dk-key="${esc(`s:${w.project}/${w.surfaceId}`)}"` : `data-goto="${esc(w.project)}"`;
-  return `<button class="dk-mv" ${open}><span class="d wait"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(when)}</span></span><span class="l2">${esc(w.title)}</span><span class="l3"><span class="wt">${esc(what)}</span></span></span></button>`;
+  return `<button class="dk-mv" ${open}><span class="d wait"></span><span class="b"><span class="l1"><span class="p">${esc(w.projectName)}</span><span class="r">${esc(when)}</span></span>${under(w)}<span class="l3"><span class="wt">${esc(what)}</span></span></span></button>`;
 }
 
 // ------------------------------------------------------------ a session's chat

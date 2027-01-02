@@ -1294,10 +1294,10 @@ ${psHeadTitle(p, `<h1 style="margin: 0; font-size: 28px; font-weight: 700; lette
   else if (s.dialog && !(w.quick && w.quick.some((o) => o.choice != null))) label = `A prompt is open in its tab (a permission or a question). Answer it in ${tn}`;
   else if (s.dialog) label = `A choice is open on screen. Pick an option above or answer in ${tn}`;
   else if (s.draft) label = `Its prompt already holds a half-typed reply. Finish or clear it in ${tn} first, so the two are not mixed`;
-  else if (gateHere) label = 'Or answer in your own words. The plan carries on from your answer';
+  else if (gateHere) label = `${S(p.planGate.choices && p.planGate.choices.length ? 'pdesk.sayInWords' : 'pdesk.typeAnswer')}. The plan carries on from your answer`;
   else if (state === 'you') label = 'Write an answer';
   else if (s.working) label = 'Message, delivered after its current step';
-  if (cpText) label = 'Or answer in your own words';
+  if (cpText) label = S((cp.options || []).length ? 'pdesk.sayInWords' : 'pdesk.typeAnswer');
   if (prog) label = prog.state === 'blocked' ? 'Type your answer. It goes into the pane, as if typed there' : prog.state === 'working' ? 'Type into the pane. It goes in as if typed there' : 'Type a command. It goes into its shell';
   let ph = canSend && !gateHere && !prog ? label + '. Paste a path, or drop or paste a file.' : label + '.';
   // Why Send is off, shown under the box once something is typed (the

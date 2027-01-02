@@ -446,6 +446,8 @@ extension SelfTestBoard {
         func head(_ title: String) -> DeskView.CallHead { DeskView.CallHead(kind: "pdesk.kindDialog", mark: "dialog", work: nil, alone: true, at: nil, project: "Harbour", title: title) }
         check("name_once_in_the_panel", count(DK.panelTitle("Harbour", "Harbour"), "Harbour") == 1 && count(DK.panelTitle("Harbour", "Blink the lights"), "Blink the lights") == 1)
         check("name_once_on_the_card", count(desk.callShell(head("Harbour"), [], key: "self-test") {}, "Harbour") == 1 && count(desk.callShell(head("Blink the lights"), [], key: "self-test") {}, "Blink the lights") == 1)
+        let lead = { (title: String) in DK.leadRow(nil, project: "Harbour", title: title, rest: []) }
+        check("name_once_on_the_working_and_idle_rows", count(lead("Harbour"), "Harbour") == 1 && count(lead("Blink the lights"), "Blink the lights") == 1)
         check("asked_line_without_a_time", t("desk.asksBelow", ["ago": ""]) == "It asked you. Answer in its card below." && t("desk.asksBelow", ["ago": "2 min ago"]) == "It asked you 2 min ago. Answer in its card below.", t("desk.asksBelow", ["ago": ""]))
     }
 

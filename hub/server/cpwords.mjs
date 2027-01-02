@@ -338,7 +338,7 @@ export function questionWords(cp) {
     step: q.count > 1 ? `Question ${q.index + 1} of ${q.count}` : null,
     options: (q.options || []).map((o) => ({ label: o.label, sub: o.description || null })),
     multi: q.multi ? 'Pick one, or name several in your own words' : null,
-    say: 'Or answer in your own words',
+    say: (q.options || []).length ? 'Something else? Type it here' : 'Type your answer',
     own: cp.kind === 'secret'
       ? { lead: 'Its own question.', text: `Your secret goes to ${name} and nowhere else; Ravenry keeps no copy.` }
       : q.from ? { lead: 'Its MCP server asks.', text: `${q.from} asks through ${name}; your answer goes back to it as its form takes it.` }

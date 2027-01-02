@@ -107,6 +107,10 @@ extension SelfTestBoard {
         useCard("ask", real: 1)
         board.pickSession(keyOf("ask"), why: "test")
         _ = wait(4) { self.card?.kind == "ask" && self.card?.sendField != nil }
+        if let f = card?.sendField {
+            let off = ownWordsLook(f, nil, typing: f.field.currentEditor() != nil, words: false)
+            check("ask_own_words_box_is_seen", off.isEmpty && ["Something else? Type it here", "Type your answer"].contains(f.field.accessibilityLabel() ?? ""), off.joined(separator: ", ") + " " + (f.field.accessibilityLabel() ?? ""))
+        }
         // A11Y-007: the answer being typed in the card stays through a new state from the hub: the
         // card's session gets a question of its own (arrival 1, the demo board's paper-boat Stop), the
         // board's state moves on, and the field keeps its text, the keyboard and the selection.
