@@ -13,6 +13,7 @@
 // exits 0, whatever goes wrong.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { RAVENRY_HOME } from '../server/home.mjs';
@@ -22,14 +23,17 @@ import * as sessionenv from '../server/sessionenv.mjs';
 
 const DIR = path.join(RAVENRY_HOME, 'events');
 // The board's port: MC_BOARD_URL, else the one the running board wrote to
-// <RAVENRY_HOME>/board.json when it started (PORT=4700 ravenry), else 4600.
+// <RAVENRY_HOME>/board.json when it started (PORT=4700 ravenry), else 4600 for
+// the person's own data folder. Another folder whose board has not started yet
+// (a test's) has no board to tell: 4600 is the person's, and a test's session
+// became a project there, with an alert.
 function boardUrl() {
   if (process.env.MC_BOARD_URL) return process.env.MC_BOARD_URL;
   try {
     const port = Number(JSON.parse(fs.readFileSync(path.join(RAVENRY_HOME, 'board.json'), 'utf8')).port);
     if (Number.isInteger(port) && port > 0 && port < 65536) return `http://127.0.0.1:${port}`;
   } catch { /* no board started yet, or an older one */ }
-  return 'http://127.0.0.1:4600';
+  return path.resolve(RAVENRY_HOME) === path.join(os.userInfo().homedir, '.ravenry') ? 'http://127.0.0.1:4600' : null;
 }
 const BOARD = boardUrl();
 const POST_MS = 300;
@@ -73,6 +77,7 @@ function prune() {
 // too so a board started before it still takes the nudge.
 function post(line) {
   return new Promise((resolve) => {
+    if (!BOARD) return resolve();
     let u;
     try { u = new URL('/api/hook-event', BOARD); } catch { return resolve(); }
     const port = Number(u.port) || 80;

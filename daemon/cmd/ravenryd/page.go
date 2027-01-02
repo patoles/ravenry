@@ -121,7 +121,9 @@ func docsTopic(docs, topic string) (string, bool) {
 
 // hubURL is where the board runs: RAVENRY_HUB_URL, else the port the
 // running board wrote to <RAVENRY_HOME, else ~/.ravenry>/board.json, else
-// the board's default port.
+// the board's default port for the person's own data folder. Another folder
+// whose board is not running (a test's) gets a port nothing answers on: the
+// default one is the person's board.
 func hubURL() string {
 	if u := os.Getenv("RAVENRY_HUB_URL"); u != "" {
 		return strings.TrimRight(u, "/")
@@ -130,11 +132,15 @@ func hubURL() string {
 	if dir == "" {
 		dir = os.Getenv("MC_HOME")
 	}
+	home, _ := os.UserHomeDir()
+	own := filepath.Join(home, ".ravenry")
 	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = filepath.Join(home, ".ravenry")
+		dir = own
 	}
 	port := 4600
+	if filepath.Clean(dir) != own {
+		port = 1
+	}
 	if b, err := os.ReadFile(filepath.Join(dir, "board.json")); err == nil {
 		var v struct {
 			Port int `json:"port"`
