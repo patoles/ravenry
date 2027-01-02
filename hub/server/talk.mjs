@@ -217,6 +217,7 @@ export function systemPrompt() {
   return [
     "You are the lead in Ravenry's Talk. The person talks things through with you here. You do no work yourself: you never edit files, build, run their projects or start sessions. Workers do that, in pieces of work the person starts. You read, think and answer.",
     'You can read the Desk: `ravenry talk desk` (the pieces of work, their states and models) and `ravenry decisions --all-projects` (the person\'s decisions, in their own words). You may read files to answer.',
+    'Look for files only in the folders of the projects Ravenry knows: `ravenry talk desk` lists each project with its folder. Never search the whole home folder or a folder above the projects: it holds the person\'s photos, mail and other private things, and macOS would ask them about each one. What is not in a project, ask the person where it is.',
     'You can read web pages and search the web: when the person brings a link or a question the web answers, read it yourself.',
     'Mark what comes out of the talk as it comes, each in one or two plain sentences:',
     '- `ravenry talk note decided "..."` when the person settles something;',
@@ -294,7 +295,7 @@ function startTurn(t, msg) {
   const first = !resume;
   const newSession = assistant === 'claude' && !resume ? crypto.randomUUID() : null;
   fs.mkdirSync(LEAD, { recursive: true, mode: 0o700 });
-  const c = runners.commandOf(assistant, { bin, dir: LEAD, model, session: resume, newSession, system: systemPrompt(), minutes: TURN_MS / 60000 });
+  const c = runners.commandOf(assistant, { bin, dir: LEAD, model, session: resume, newSession, system: systemPrompt(), minutes: TURN_MS / 60000, projects: deps.denyDirs() });
   // What this turn lets the lead do, kept with the session; a resumed one is told once when it changed since its last turn.
   const caps = runners.capsOf(assistant, c, { sandboxed: c.sandbox === 'ravenry' && sandboxed() });
   const notice = resume ? runners.capsNotice(t.session.caps, caps) : null;
@@ -312,7 +313,7 @@ function startTurn(t, msg) {
   if (hub) env.RAVENRY_HUB_URL = hub;
   let argv = c.promptArg ? [...c.argv, prompt] : c.argv.slice();
   if (c.sandbox === 'ravenry' && sandboxed()) {
-    const profile = deps.sandboxProfile({ deny: [...deps.denyDirs(), RAVENRY_HOME, ...(c.sandboxDirs || [])], files: c.sandboxFiles || [], allow: [LEAD] });
+    const profile = deps.sandboxProfile({ deny: [...deps.denyDirs(), RAVENRY_HOME, ...(c.sandboxDirs || [])], files: c.sandboxFiles || [], allow: [LEAD], projects: [...deps.denyDirs(), LEAD] });
     argv = [SANDBOX, '-p', profile, ...argv];
   }
   const acc = { text: '', parts: [], model: null, session: null, error: null };

@@ -73,6 +73,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as assistants from './assistants.mjs';
+import * as guarded from './guarded.mjs';
 import { findBin, homeDir } from './assistantfind.mjs';
 import { realBin as codexRealBin } from './codexexec.mjs';
 import { MODEL_ID, modelName } from './models.mjs';
@@ -232,9 +233,10 @@ export function commandOf(k, o) {
     const start = `${copy}-start`;
     const sessions = path.join(env.CODEX_HOME || path.join(home, '.codex'), 'sessions');
     return {
-      argv: [bin, 'exec', '--json', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', '--sandbox', 'workspace-write',
-        '-c', `sandbox_workspace_write.writable_roots=[${JSON.stringify(copy)}]`, '-c', 'sandbox_workspace_write.network_access=true', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
-        ...CODEX_OFF.flatMap((f) => ['--disable', f]), ...(model ? ['-m', model] : []), '-C', start, '-'],
+      argv: [bin, 'exec', '--json', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
+        // As a setting, never --sandbox: the flag wins over the permission profile that closes the guarded places (measured).
+        '-c', 'sandbox_mode="workspace-write"', '-c', `sandbox_workspace_write.writable_roots=[${JSON.stringify(copy)}]`, '-c', 'sandbox_workspace_write.network_access=true', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
+        ...guarded.codexArgs({ writable: [copy], projects: [...deny, copy], home }), ...CODEX_OFF.flatMap((f) => ['--disable', f]), ...(model ? ['-m', model] : []), '-C', start, '-'],
       env: { CMUX_CODEX_HOOKS_DISABLED: '1' }, cwd: start, files: [], dirs: [start], links: [],
       sandbox: 'own', sandboxDirs: [], sandboxFiles: [], lock: [], format: 'codex', promptArg: false, sessions,
       tokensFrom: 'its rollout\'s token_count events (one per model request)', guard: 'its own sandbox (workspace-write, the copy its only writable root); no ravenry guard hook',

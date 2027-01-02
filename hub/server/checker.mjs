@@ -72,6 +72,7 @@ import { RAVENRY_HOME, assertDataWrite } from './home.mjs';
 import * as proofs from './proofs.mjs';
 import * as worktrees from './worktrees.mjs';
 import * as runners from './checkerrunners.mjs';
+import * as guarded from './guarded.mjs';
 import { runPath } from './binpath.mjs';
 import { nameOf as assistantName } from './assistants.mjs';
 
@@ -326,14 +327,16 @@ const sb = (p) => `"${String(p).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
  * The sandbox profile (macOS sandbox-exec): writes refused into `deny`
  * folders and `files`, allowed in
  * `allow`, and refused again in `lock` (inside the copy: the guard's own
- * hooks file), the later rule winning.
+ * hooks file), the later rule winning. Reading the places macOS guards
+ * (the Photos library, Mail, ...: server/guarded.mjs) is refused, but for
+ * the known project folders (`projects`) that live inside one.
  */
-export function sandboxProfile({ deny = [], files = [], allow = [], lock = [] }) {
+export function sandboxProfile({ deny = [], files = [], allow = [], lock = [], projects = [], home }) {
   const d = [...new Set(deny.map(real))].map((x) => `(subpath ${sb(x)})`);
   const f = [...new Set(files.map((x) => path.resolve(x)))].map((x) => `(literal ${sb(x)})`);
   const a = [...new Set(allow.map(real))].map((x) => `(subpath ${sb(x)})`);
   const l = [...new Set(lock.map((x) => path.resolve(x)))].flatMap((x) => [...new Set([x, real(x)])]).map((x) => `(literal ${sb(x)})`);
-  return ['(version 1)', '(allow default)', d.length || f.length ? `(deny file-write* ${[...d, ...f].join(' ')})` : '', a.length ? `(allow file-write* ${a.join(' ')})` : '', l.length ? `(deny file-write* ${l.join(' ')})` : ''].filter(Boolean).join('\n');
+  return ['(version 1)', '(allow default)', d.length || f.length ? `(deny file-write* ${[...d, ...f].join(' ')})` : '', a.length ? `(allow file-write* ${a.join(' ')})` : '', l.length ? `(deny file-write* ${l.join(' ')})` : '', ...guarded.seatbelt({ projects, home })].filter(Boolean).join('\n');
 }
 
 const SANDBOX = '/usr/bin/sandbox-exec';
@@ -448,7 +451,7 @@ export async function start(run, { w, workerPanes = [], startedAt = null }) {
     if ((c.exclude || []).length) fs.appendFileSync(path.join(copy, '.git', 'info', 'exclude'), '\n' + c.exclude.join('\n') + '\n');
   } catch (e) { return failRun(`Its files could not be written: ${e.message}`); }
   const lock = c.lock.flatMap((x) => [x, path.dirname(x)]).filter((x) => x.startsWith(copy + path.sep));
-  const profile = sandboxProfile({ deny: [...deny, ...(c.sandboxDirs || [])], files: c.sandboxFiles, allow: [copy], lock });
+  const profile = sandboxProfile({ deny: [...deny, ...(c.sandboxDirs || [])], files: c.sandboxFiles, allow: [copy], lock, projects: [...deny, copy] });
   const ravenrySandbox = c.sandbox === 'ravenry' && sandboxed();
   const inner = ravenrySandbox ? [SANDBOX, '-p', profile, ...c.argv] : c.argv;
   const command = [process.execPath, RUNNER, '--status', f.status, '--log', f.log, '--prompt', f.prompt, '--minutes', String(run.budget.minutes), '--tokens', String(run.budget.tokens), '--model', nameOf(run.model, k), '--assistant', assistantName(k), ...runners.runnerArgs(c), '--', ...inner];
