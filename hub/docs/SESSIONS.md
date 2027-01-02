@@ -159,6 +159,12 @@ Codex's on this Mac, every project together (`server/conversations.mjs`).
   for the home folder), `folder` and `folderShort` (where it continues),
   `branch`, `copy` (a git worktree of the project), `lastAt`, `lastMessage`
   and `lastFrom` (`you` or `assistant`), `state`, `stateWords`, `openIn`.
+  A title that says only that it goes on from a file ("BRIEF.md hand-off
+  continuation") gives way to the last thing said in it: the person's words,
+  or the first sentence of the reply; one given by hand stays.
+- One of a folder not on the board: `POST /api/project/new` with `name`,
+  `existingFolder` and `open: false` adds the project and starts no session
+  in it, then `POST /api/sessions/resume` with the id it answers.
 - `state`: `continue`; `open` (in Ravenry: `openIn.pane`, `openIn.surfaceId`);
   `running` (in another terminal: `openIn.name`, offer Move here); `gone`.
 

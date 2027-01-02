@@ -179,16 +179,27 @@ export function store({ claude, codex, ravenryHome, home = os.homedir(), standin
   };
 }
 
-/** What a conversation is called: the name it was given, else its first words. */
+const EMPTY = /\b(brief|hand-?offs?|continu\w*|resum\w*|pick\w*|up|read\w*|sessions?|works?|working|from|the|an?|and|of|in|on|to|for|this|tasks?|projects?|next|steps?|start\w*|follow\w*|instructions?|files?|md|previous|new|fresh|where|it|left|off)\b/gi;
+/** Says only that it goes on from a file or from another conversation ("BRIEF.md hand-off continuation"). */
+export const namesNothing = (t) => /\b(brief|hand-?off|continu\w*|resum\w*)/i.test(t) && !String(t).replace(EMPTY, ' ').replace(/[^\p{L}\p{N}]+/gu, '');
+const cut = (t) => (t.length > 70 ? t.slice(0, 67).replace(/\s+\S*$/, '') + '...' : t);
+const lineOf = (text, ok = () => true) => String(text || '').split('\n').map((l) => l.replace(/^[#>*\s-]+/, '').replace(/\s+/g, ' ').trim()).find((l) => l && ok(l)) || '';
+
+/**
+ * What a conversation is called: the name it was given, else its first words.
+ * Where those say nothing of what it is about, the last thing said in it: the
+ * person's words, or the first sentence of the reply.
+ */
 export function titleOf(st, row, { named = () => undefined, shown = (x) => x } = {}) {
   // One whose first message Ravenry typed is named after the work (server/sessiontopic.mjs).
   const own = named(row);
   if (own) return own;
   const given = st.nameOf(row);
-  if (given) return given;
-  const first = String(row.prompt ? shown(row.prompt) : row.slash || '').split('\n').map((l) => l.replace(/^[#>*\s-]+/, '').trim()).find(Boolean) || '';
-  const t = first.replace(/\s+/g, ' ');
-  return (t.length > 70 ? t.slice(0, 67).replace(/\s+\S*$/, '') + '...' : t) || 'Conversation';
+  if (given && (row.custom || !namesNothing(given))) return given;
+  const first = own === null ? '' : lineOf(row.prompt ? shown(row.prompt) : row.slash);
+  if (first && !namesNothing(first)) return cut(first);
+  const said = lineOf(row.lastBy === 'you' ? shown(row.last || '') : row.last, (l) => !namesNothing(l)).replace(/[*`]/g, '');
+  return cut((/^.{12,70}?(?=[.!?](\s|$))/.exec(said) || [said])[0]) || given || first || 'Conversation';
 }
 
 /**

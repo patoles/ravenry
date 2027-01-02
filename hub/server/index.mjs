@@ -5394,7 +5394,7 @@ async function phaseD(req, res, p) {
       if (!u.folder || !body.existingFolder || real(String(body.existingFolder)) !== real(u.folder)) return sendJson(res, 400, { error: `A project made from ${u.name} starts in its folder. Pick Existing.` });
       adopt = u.workspaces[0];
     }
-    const r = await create.createProject(body, { cfg: c, settings: reg.settings, reserve, adopt, launch: launchFor(asst.startChoice(reg.settings, asst.isKind(body.assistant) ? body.assistant : null)), paths: (k) => launchPaths(k) });
+    const r = await create.createProject(body, { cfg: c, settings: reg.settings, reserve, adopt, launch: launchFor(asst.startChoice(reg.settings, asst.isKind(body.assistant) ? body.assistant : null)), paths: (k) => launchPaths(k), open: body.open !== false });
     if (r.reg) afterRegistry(r.reg);
     if (r.ok && body.ideaId) { try { ideas.promoted(String(body.ideaId), r.id); } catch { /* idea gone */ } }
     const { reg: _r, ...out } = r;

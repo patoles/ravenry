@@ -146,6 +146,14 @@ const a = of(S1);
 check('what one says: title, assistant, project, folder, branch, a copy, when, its last message as plain words', a.title === 'The reminder comes twice' && a.assistant === 'claude' && a.assistantName === 'Claude Code' && a.project && a.project.id === 'garden' && a.folder === COPY && a.branch === 'reminders' && a.copy === true && Math.abs(Date.parse(a.lastAt) - (Date.now() - 20 * 60000)) < 60000 && a.lastMessage === 'Fixed. It was set once when the app opens and again when the list loads.' && a.lastFrom === 'assistant' && a.state === 'continue', JSON.stringify(a));
 check('a copy inside the project, and one beside it with another name: each its project\'s', of(S4).project?.id === 'garden' && of(S4).copy === true && of(S2).project?.id === 'recipes' && of(S2).copy === true, JSON.stringify([of(S4), of(S2)]));
 check('Codex: its own title for it, its project, not a copy', of(S3).title === 'The planting calendar' && of(S3).assistant === 'codex' && of(S3).project?.id === 'garden' && of(S3).copy === false, JSON.stringify(of(S3)));
+{
+  const { titleOf } = await import('../server/conversations.mjs');
+  const st = { nameOf: (r) => r.custom || r.ai || null };
+  const got = [{ ai: 'BRIEF.md hand-off continuation', prompt: 'Read BRIEF.md and continue', last: 'The reminder no longer comes twice. I added a test.', lastBy: 'assistant' },
+    { ai: 'Session continuation', prompt: 'continue', last: 'Make the buttons bigger', lastBy: 'you' }, { ai: 'Continue the timer page', prompt: 'x', last: 'Done.', lastBy: 'assistant' },
+    { custom: 'Hand-off', ai: null, prompt: 'x', last: 'Done.', lastBy: 'assistant' }].map((r) => titleOf(st, r));
+  check('a title that says only that it goes on gives way to the last thing said; one that says more, or given by hand, stays', JSON.stringify(got) === JSON.stringify(['The reminder no longer comes twice', 'Make the buttons bigger', 'Continue the timer page', 'Hand-off']), JSON.stringify(got));
+}
 check('no title given: the person\'s first words, or the command they gave', of(S4).title === 'Start the week on Monday' && of(S11).title === '/review the plan', JSON.stringify([of(S4).title, of(S11).title]));
 check('a folder that is gone says so, and is still its project\'s', of(S5).state === 'gone' && of(S5).stateWords === 'Its folder is gone' && of(S5).project?.id === 'garden' && of(S10).state === 'gone', JSON.stringify(of(S5)));
 check('open in a terminal with no hooks and no id in its arguments: still running there', of(S6).state === 'running' && of(S6).openIn?.ravenry === false && of(S6).lastFrom === 'you', JSON.stringify(of(S6)));
