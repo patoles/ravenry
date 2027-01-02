@@ -235,8 +235,8 @@ try {
   await p.tap('#dk .dk-stream [data-dk="handback"]');
   const hb = await until(() => posts.slice(n2).find((x) => x.path === '/api/workers/handback'));
   const back = await until(() => B.flog().filter((x) => x.mode === 'print').length >= 2, 20000);
-  // Given back and at rest, its row is under Idle, folded: opened here.
-  const cardsAgain = await until(async () => { await p.$eval('#dk [data-dk="idle-fold"][aria-expanded="false"]', (b) => b.click()).catch(() => {}); const t = await p.$eval('#dk', (d) => { const s = d.querySelector('.dk-stream'); return s ? s.innerText : ''; }).catch(() => ''); return t.includes(T_('desk.openInTerminal')) ? t : null; }, 15000);
+  // Given back with its last words unread, it is in Your calls as Back to you, and not in Working too.
+  const cardsAgain = await until(async () => { const t = await p.$eval('#dk', (d) => d.innerText).catch(() => ''); return /Back to you/.test(t) && !t.includes(T_('desk.backToCards')) ? t : null; }, 15000);
   check('back_to_cards_tapped_resumes_stream', !!hb && !!back && !!cardsAgain, JSON.stringify(hb));
 
   // ------------------------------------------------------------ Edit, then allow; refuse with a reason
