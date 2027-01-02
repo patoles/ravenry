@@ -72,7 +72,10 @@ const PLAN = { title: 'Show the week as one list', goal: 'The week is one list.'
   check('a message that only repeats the question its card asks is not shown', talks.withoutAsk(Q, Q, C) === '' && talks.withoutAsk(`Step 1, a question for you:\n\n**${Q}**\n\n- A. Today\n- B. Monday`, Q, C) === '', JSON.stringify([talks.withoutAsk(`Step 1, a question for you:\n\n**${Q}**\n\n- A. Today\n- B. Monday`, Q, C)]));
   check('what else it said before the question stays', talks.withoutAsk(`I read the list of plants.\n\n${Q}`, Q, C) === 'I read the list of plants.');
   const why = 'Does the week start today or on Monday? Monday makes the cactus show twice.', other = 'The list is written.';
-  check('a message that adds something is kept whole', talks.withoutAsk(why, Q, C) === why && talks.withoutAsk(other, Q, C) === other && talks.withoutAsk('Today.', Q, C) === 'Today.');
+  check('what a message adds to the question is kept, and one with no question is whole', talks.withoutAsk(why, Q, C) === 'Monday makes the cactus show twice.' && talks.withoutAsk(other, Q, C) === other && talks.withoutAsk('Today.', Q, C) === 'Today.');
+  const re = 'Before I write the list, which day should it start on: today (Saturday 2 January) or Monday (4 January)?';
+  check('the same question in other words is not shown either, and what came before it stays', talks.withoutAsk(re, Q, C) === '' && talks.withoutAsk(`I read the list. ${re}`, Q, C) === 'I read the list.' && talks.withoutAsk(`I read week.txt. ${re} I write it once you answer.`, Q, C) === 'I read week.txt. I write it once you answer.', JSON.stringify([talks.withoutAsk(re, Q, C), talks.withoutAsk(`I read the list. ${re}`, Q, C)]));
+  check('another question that names the choices is kept', ['Is the shop open today or Monday?', 'Should the list start today?'].every((x) => talks.withoutAsk(x, Q, ['Today', 'Monday']) === x), '');
   // What only keeps the plan is no line of what it did.
   const own = (name, input) => talks.ownCall(runners.didWords(name, input), name, input, { plan: '/p/garden/BRIEF.md', folder: '/w/garden-list' });
   const sh = (command) => own('Bash', { command });

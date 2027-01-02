@@ -272,7 +272,8 @@ const wordsOf = (x) => oneLine(x).toLowerCase().replace(/[’]/g, "'").match(/[\
 
 /**
  * An agent's message without the end of it that only says again the question its card asks: every word of those last
- * paragraphs is in the question or its choices, and most of the question is there. '' when nothing else was said.
+ * paragraphs is in the question or its choices, and most of the question is there, and without a
+ * sentence of its last one that asks the same in other words. '' when nothing else was said.
  */
 export function withoutAsk(text, question, choices = []) {
   const q = new Set(wordsOf(question).filter((w) => !FILLER.has(w)));
@@ -286,7 +287,16 @@ export function withoutAsk(text, question, choices = []) {
     if (!ws.every((w) => known.has(w) || FILLER.has(w) || /^\d+$/.test(w))) break;
     for (const w of ws) if (q.has(w)) met.add(w);
   }
-  return end < pars.length && met.size >= q.size * 0.6 ? pars.slice(0, end).join('\n\n').trim() : text;
+  if (end < pars.length && met.size >= q.size * 0.6) return pars.slice(0, end).join('\n\n').trim();
+  // The same question in other words, in its last paragraph: a sentence that ends with "?", names every choice and shares
+  // a word with the card's ("which day should it start on: today (2 January) or Monday?"). What is beside it stays.
+  const named = choices.map((c) => wordsOf(c).filter((w) => !FILLER.has(w))).filter((c) => c.length);
+  if (named.length < 2) return text;
+  const own = [...q].filter((w) => !named.some((c) => c.includes(w)));
+  const again = (x) => { const said = new Set(wordsOf(x)); return /\?[*_]*\s*$/.test(x) && named.every((c) => c.every((w) => said.has(w))) && (!own.length || own.some((w) => said.has(w))); };
+  const parts = (pars[pars.length - 1] || '').split(/(?<=[.!?][*_]*\s+|\n)/);
+  if (!parts.some(again)) return text;
+  return [...pars.slice(0, -1), parts.filter((x) => !again(x)).join('').trim()].join('\n\n').trim();
 }
 
 /** The messages as they are shown: what the work said just before a question, without that question. */
