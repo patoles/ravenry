@@ -387,7 +387,8 @@ const PIC = path.join(T, 'sketch.png');
 fs.writeFileSync(PIC, Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a0d2a3d40000000049454e44ae426082', 'hex'));
 const D = fs.mkdtempSync(path.join(os.tmpdir(), 'rvt-'));
 const RUN = path.join(D, 'run');
-const PORT = 4798;
+// A free port, so two runs at once never talk to each other's board.
+const PORT = await (await import('./worker-fixture.mjs')).freePort();
 const base = `http://localhost:${PORT}`;
 const DENV = { HOME, PATH: '/usr/bin:/bin', SHELL: '/bin/sh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: RUN, RAVENRY_STATE_DIR: path.join(D, 'state') };
 const FAKE_SH = path.join(T, 'claude');
