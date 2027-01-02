@@ -7,7 +7,7 @@ import AppKit
 extension DeskView {
     /// Something works: a task under way, one being checked, one waiting on someone else.
     func ndWorks(_ st: HubState, _ ws: [HubWork], _ ds: [HubDeskSession]) -> Bool {
-        !ndMoving(st, ws).isEmpty || ds.contains { $0.group == "moving" && !$0.inWork } || ws.contains { $0.checking || $0.sentBack } || !st.deskWaits.isEmpty || !ndTalkWorking(st).isEmpty
+        !ndMoving(st, ws).isEmpty || ds.contains { $0.group == "moving" && !$0.inWork } || ws.contains { $0.checking || $0.sentBack } || !ndTalkWorking(st).isEmpty
     }
 
     /// A task under way that nothing works on now: under Pick up where you left off, never under Working.
@@ -46,14 +46,18 @@ extension DeskView {
             }
             for (i, c) in cards.enumerated() { if i > 0 { out.append(ND.space(gap)) }; out.append(c) }
         }
+        let others = ndOthers(st)
+        if !others.isEmpty { out.append(ND.space(works || !waits.isEmpty ? gap : 24)) }
+        for (i, v) in others.enumerated() { if i > 0 { out.append(ND.space(8)) }; out.append(v) }
         let past = ndPastRows(st)
         let all = nd.past.count(shown: past.count)
         let folded = works || (full && nd.talks.options)
+        let fresh = past.filter { $0["stopped"] as? String == t("nd.isAnswered") }.count
         if folded {
             // Folded to their counts under what works, or under the box's options.
             out.append(ND.space(ndRail ? 8 : 16))
-            out.append(part("nd:pastFold", "\(all)|\(nd.pastOpen)|\(nd.past.ready)") {
-                ndFold("nd:past", t("nd.pickUp"), ndPastCount(all), open: nd.pastOpen) { [weak self] in
+            out.append(part("nd:pastFold", "\(all)|\(nd.pastOpen)|\(nd.past.ready)|\(fresh)") {
+                ndFold("nd:past", t("nd.pickUp"), ndPastCount(all) + (fresh > 0 ? ", \(t("nd.nAnswered", ["n": "\(fresh)"]))" : ""), open: nd.pastOpen) { [weak self] in
                     guard let self else { return }
                     self.nd.pastOpen.toggle(); self.nd.reveal = nil
                     self.log.append("past \(self.nd.pastOpen ? "open" : "folded")")
@@ -276,7 +280,7 @@ extension DeskView {
         }
         func work(_ w: HubWork, _ also: [HubWork]?, _ say: String? = nil) {
             let x = workChatKey(st, w).flatMap { anySession(st, $0) }
-            out.append(part("nd:work:\(w.id)", DeskView.sigOf([w.raw, x?.raw ?? NSNull(), (also ?? []).map(\.raw), calm, say ?? "", ndTalkOf(st, work: w.id)?["title"] ?? ""]) + partCtx([w.id, x?.key ?? ""], sel: false)) { ndWorkCard(st, w, x, also: also, calm: calm, say: say) })
+            out.append(part("nd:work:\(w.id)", DeskView.sigOf([w.raw, x?.raw ?? NSNull(), (also ?? []).map(\.raw), calm, say ?? "", ndTalkOf(st, work: w.id)?["title"] ?? "", x.flatMap { ndBranch(st, $0) } ?? "", x.flatMap { st.find($0.key)?.session.assistant } ?? ""]) + partCtx([w.id, x?.key ?? ""], sel: false)) { ndWorkCard(st, w, x, also: also, calm: calm, say: say) })
         }
         for k in DeskView.workingOrder(merged.rows, busyS) {
             if let w = merged.rows.first(where: { "work:\($0.id)" == k }) { work(w, merged.also[k]) }
@@ -286,18 +290,21 @@ extension DeskView {
         }
         for w in ws where w.checking { work(w, nil, w.line) }
         for w in ws where w.sentBack { work(w, nil, t("nd.sentBack")) }
-        for d in st.deskWaits {
-            let key = d["key"] as? String, pid = d["project"] as? String ?? "", on = (d["waitingOn"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            out.append(part("nd:waits:\(key ?? pid)", DeskView.sigOf([d, calm]) + partCtx([key ?? pid], sel: false)) {
-                let x = key.flatMap { anySession(st, $0) }
-                return ndCard(key: "wait:\(key ?? pid)", title: d["title"] as? String ?? pid, project: d["projectName"] as? String ?? pid, agent: x.flatMap { st.find($0.key)?.session.assistant }, branch: x.flatMap { ndBranch(st, $0) }, steps: nil, calm: calm,
-                              line: on.map { t("nd.waitsFor", ["what": $0]) } ?? t("nd.waitsOther"), did: nil, at: d["since"] as? String, extra: []) { [weak self] in
+        return out
+    }
+
+    /// What waits on somebody else: nothing works there, so a quiet line each under what does, never counted.
+    private func ndOthers(_ st: HubState) -> [NSView] {
+        st.deskWaits.map { d in
+            let key = d["key"] as? String, pid = d["project"] as? String ?? "", on = (d["waitingOn"] as? String).flatMap { $0.isEmpty ? nil : $0 }, at = ND.ago(d["since"] as? String)
+            return part("nd:waits:\(key ?? pid)", DeskView.sigOf([d, at])) {
+                let title = d["title"] as? String ?? pid, words = on.map { t("nd.waitsFor", ["what": $0]) } ?? t("nd.waitsOther")
+                return ndLine([yields(ND.strong(title), fill: false), yields(ND.small(words), fill: false), spring(), ND.fix(ND.small(at)), Icon("chevron", "tx3", size: 12)], key: "wait:\(key ?? pid)", height: 48, fill: "sheet", a11y: [title, words, at].joined(separator: ", ")) { [weak self] in
                     guard let self else { return }
                     if let k = key, let x = st.deskSession(k), self.detailsWork(st, x) == nil { self.openChat(k) } else if let wk = d["work"] as? String, let w = st.work(wk) { self.ndOpen(work: w) } else { self.ndFolder(pid, true) }
                 }
-            })
+            }
         }
-        return out
     }
 
     /// The branch a conversation works on, when it has its own.

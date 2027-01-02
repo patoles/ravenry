@@ -28,6 +28,7 @@ still has.
 | An open card, anywhere but on an answer (Return too) | its conversation in the middle; its question is then at the conversation's end and not at the right |
 | A card at work | its conversation, else the task |
 | A plan under Ready to start | its conversation, else the task, with its plan and Start |
+| A line that waits for somebody else, under Working | its conversation, else its task, else the project's page |
 | A past conversation | what was said, to read, with Continue at its foot |
 | Continue, Move here | the same conversation, in the same folder; a folder not in Ravenry is added as a project first |
 | The chevron at the top of an open conversation, Esc | the Desk as it was |
@@ -35,8 +36,11 @@ still has.
 | The folder icon (a window under 1240 points) | every project by name, to its page, and New project |
 | Settings, and the dots beside it | Settings; usage, the checker, Updates, the phone, Learn, Machines, Alerts (the dots are an icon of their own above Settings in a small window) |
 
-The Desk's number counts what waits for the person, a finished task to check
-among it; a plan ready to start is not in it. While the open conversation
+The Desk's number counts what waits for the person: a question, a command to
+allow, a pick, a finished task to check. A plan ready to start is not in it,
+nor an agent that only answered: its task says Answered at the side with a
+bright dot, in no colour (on one line, its project does), and so does its row under Pick
+up where you left off, until the conversation is opened. While the open conversation
 holds a question it is the only open card, where the reply box was; the title
 at the right then says Also waiting for you. A press on a line there opens it
 and folds the conversation's question to "Waiting for your answer".

@@ -717,7 +717,17 @@ extension DeskView {
         case "moved": return hstack([ND.small(t("nd.nowIn", ["name": str(m["project"] as? [String: Any], "name") ?? t("nd.noProject")])), spring()], spacing: 0)
         case "started": return hstack([ND.small(t("nd.startedAt", ["time": at])), spring()], spacing: 0)
         case "asked":
-            return vstack([hstack([ND.fix(ND.strong(t("nd.you"))), ND.fix(ND.small(at)), spring()], spacing: 8), talkWords(str(m, "text") ?? "", "tx2"), talkWords(str(m, "answer") ?? t("nd.answeredHidden"))], spacing: 4)
+            // A question and the answer the person gave, as one line (it wraps when it is long).
+            let q = str(m, "text") ?? "", a = str(m, "answer") ?? t("nd.answeredHidden"), both = "\(q)  \(a)"
+            let l = talkWords(both, "tx2") as? NSTextField
+            l?.attributedStringValue = {
+                let s = NSMutableAttributedString(string: both, attributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: Design.color("tx2")])
+                s.addAttributes([.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: Design.color("tx")], range: NSRange(location: (q as NSString).length + 2, length: (a as NSString).length))
+                return s
+            }()
+            l?.toolTip = at
+            l?.setAccessibilityLabel("\(q) \(t("nd.you")): \(a)")
+            return l ?? NSView()
         case "you":
             var col: [NSView?] = [hstack([ND.fix(ND.strong(t("nd.you"))), ND.fix(ND.small(at)), spring()], spacing: 8)]
             let pics = m["pictures"] as? [String] ?? []
@@ -956,8 +966,10 @@ extension DeskView {
 
     private func talkBox(_ id: String, _ d: [String: Any], _ state: String, _ can: [String: Any]) -> NSView {
         let key = "say:talk:\(id)", busy = nd.talks.busy.contains(id), place = "talk:\(id)"
-        let waits = state == "waiting" ? str(d["waiting"] as? [String: Any], "text") : nil
-        let ph = t(state == "plan" ? "nd.sayPlan" : state == "working" ? "nd.sayWorking" : state == "waiting" ? "nd.sayAnswer" : state == "done" ? "nd.sayDone" : "nd.sayMore")
+        // Stopped with nothing asked: what comes next, not an answer.
+        let only = state == "waiting" && str(d["waiting"] as? [String: Any], "kind") == "reply", said = str(d["waiting"] as? [String: Any], "text")
+        let waits = state == "waiting" && !(only && said == t("nd.isAnswered")) ? said : nil
+        let ph = t(state == "plan" ? "nd.sayPlan" : state == "working" ? "nd.sayWorking" : only ? "nd.sayNext" : state == "waiting" ? "nd.sayAnswer" : state == "done" ? "nd.sayDone" : "nd.sayMore")
         let say: (String) -> Void = { [weak self] s in self?.talkSay(id, s) }
         let box = sayBox(key, ph, arrow: false, submit: say)
         (box as? DeskSayBox)?.bare = true
@@ -1090,23 +1102,31 @@ extension DeskView {
 
     /// The quiet ones among the past conversations: answered, stopped or done.
     func ndTalkPast(_ st: HubState) -> [[String: Any]] {
-        ndTalkRows(st).filter { ["idle", "done"].contains(str($0, "state") ?? "") && str($0, "id") != nd.talks.open }.map { r in
+        ndTalkRows(st).filter { r in
+            let s = str(r, "state") ?? "", only = s == "waiting" && ((r["waiting"] as? [String: Any]).flatMap { str($0, "kind") }) == "reply"
+            return (["idle", "done"].contains(s) || only) && str(r, "id") != nd.talks.open
+        }.map { r in
             ["sessionId": "talk:\(str(r, "id") ?? "")", "talk": str(r, "id") ?? "", "assistant": str(r["agent"] as? [String: Any], "id") ?? "", "title": str(r, "title") ?? "", "branch": r["branch"] ?? NSNull(), "lastAt": str(r, "at") ?? "", "state": "continue",
-             "project": r["project"] as? [String: Any] ?? ["id": NSNull(), "name": DeskView.ndTalkProject(r)] as [String: Any]]
+             "stopped": ndNews(st, talk: r) ? t("nd.isAnswered") : "", "project": r["project"] as? [String: Any] ?? ["id": NSNull(), "name": DeskView.ndTalkProject(r)] as [String: Any]]
         }
     }
     /// A conversation as a task under its project: its state in the pictures' words.
     func ndTalkTask(_ r: [String: Any]) -> (state: String, words: String) {
         let open = str(r, "id") == nd.talks.open
         switch str(r, "state") ?? "" {
-        case "waiting": return ("waits", t("nd.isWaiting"))
+        case "waiting":
+            // Stopped with nothing asked: it only answered.
+            guard ((r["waiting"] as? [String: Any]).flatMap { str($0, "kind") }) == "reply" else { return ("waits", t("nd.isWaiting")) }
+            return current.map { ndNews($0, talk: r) } == true ? ("news", t("nd.isAnswered")) : (open ? "open" : "", ND.ago(str(r, "at")))
         case "answering": return ("works", t(r["project"] is [String: Any] ? "nd.readingProject" : "nd.thinking"))
         case "plan": return (open ? "open" : "ready", t("nd.planReadyShort"))
         case "working":
             let s = r["step"] as? [String: Any]
             return ("works", s.map { t("nd.stepOf", ["n": "\(num($0["n"]))", "of": "\(num($0["of"]))"]) } ?? t("nd.isWorking"))
         case "done": return (open ? "open" : "", ND.ago(str(r, "at")))
-        default: return (open ? "open" : "", open ? str(r, "says") ?? "" : ND.ago(str(r, "at")))
+        default:
+            if current.map({ ndNews($0, talk: r) }) == true { return ("news", t("nd.isAnswered")) }
+            return (open ? "open" : "", open ? (str(r, "says").flatMap { $0 == t("nd.isAnswered") ? nil : $0 } ?? t("nd.isOpen")) : ND.ago(str(r, "at")))
         }
     }
 }

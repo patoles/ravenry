@@ -405,7 +405,8 @@ final class PickerView: Box, BackLinked {
     private var open: Bool { (cp["state"] as? String) == "open" }
     private func letter(_ n: Int) -> String {
         let v = words["variants"] as? [[String: Any]] ?? []
-        return n < v.count ? v[n]["letter"] as? String ?? "\(n + 1)" : "\(n + 1)"
+        // A, B... as on its card, also where the hub gave none.
+        return (n < v.count ? v[n]["letter"] as? String : nil) ?? (n < 26 ? String(UnicodeScalar(UInt8(65 + n))) : "\(n + 1)")
     }
 
     override func layout() {
@@ -519,7 +520,7 @@ final class PickerView: Box, BackLinked {
             b.isEnabled = open
             b.refusesFirstResponder = true
             buttons["pick\(n + 1)"] = b
-            let kb = boxed(label("\(n + 1)", Fonts.pt(10.5, Fonts.w650), "tx3"), fill: nil, ring: "sep", radius: 4, insets: NSEdgeInsets(top: 1, left: 5, bottom: 1, right: 5))
+            let kb = boxed(label(letter(n), Fonts.pt(10.5, Fonts.w650), "tx3"), fill: nil, ring: "sep", radius: 4, insets: NSEdgeInsets(top: 1, left: 5, bottom: 1, right: 5))
             col.append(hstack([b, kb, spring()], spacing: 8))
             cells.append(vstack(col, spacing: 8))
         }
@@ -722,7 +723,7 @@ final class PickerView: Box, BackLinked {
         pb.isEnabled = open
         for b in [prev, next, pb] { b.refusesFirstResponder = true }
         buttons["previous"] = prev; buttons["next"] = next; buttons["pick\(i + 1)"] = pb
-        let kb = boxed(label("\(i + 1)", Fonts.pt(10.5, Fonts.w650), "tx3"), fill: nil, ring: "sep", radius: 4, insets: NSEdgeInsets(top: 1, left: 5, bottom: 1, right: 5))
+        let kb = boxed(label(letter(i), Fonts.pt(10.5, Fonts.w650), "tx3"), fill: nil, ring: "sep", radius: 4, insets: NSEdgeInsets(top: 1, left: 5, bottom: 1, right: 5))
         let bar = hstack([nm, spring(), prev, next, pb, kb], spacing: 10)
         bar.alignment = .centerY
         bar.translatesAutoresizingMaskIntoConstraints = true
@@ -1028,6 +1029,9 @@ final class PickerView: Box, BackLinked {
             }
         }
         if let n = Int(e.charactersIgnoringModifiers ?? ""), n >= 1, n <= (cp["variants"] as? [Any] ?? []).count { pickN(n - 1); return }
+        // Its letter too, the one written on it.
+        let all = (cp["variants"] as? [Any] ?? []).count
+        if let k = (e.charactersIgnoringModifiers?.uppercased()).flatMap({ c in (0..<all).first { letter($0) == c } }) { pickN(k); return }
         super.keyDown(with: e)
     }
     override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(self) }

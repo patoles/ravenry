@@ -88,7 +88,9 @@ fs.writeFileSync(path.join(user, '.zshenv'), 'skip_global_compinit=1\n');
 // Every Desk card full, as these screens were written: Seen, still waiting has its own check (seencheck.mjs).
 const env = { HOME: user, PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', RAVENRY_RUNTIME_DIR: run, RAVENRY_STATE_DIR: state, RAVENRY_DESKTOP_DATA: path.join(tmp, 'desktop'), RAVENRY_MAC_SEEN_OFF: '1' };
 // Every screen written before the new Desk runs on the Desk it checks; --screen newdesk on the new one (SelfTestNewDesk.swift).
-if (SCREEN !== 'newdesk') env.RAVENRY_MAC_OLD_DESK = '1';
+if (SCREEN !== 'newdesk' || process.env.SIDETEST_DESK_OLD) env.RAVENRY_MAC_OLD_DESK = '1';
+// The Desk drawn from a state kept in a file, to look at (ndCopy): SIDETEST_DESK_COPY, and SIDETEST_DESK_OLD=1 for the Desk before.
+if (process.env.SIDETEST_DESK_COPY) env.RAVENRY_MAC_DESK_COPY = process.env.SIDETEST_DESK_COPY;
 // SIDETEST_DESK_ONLY=boxes: --screen desk runs only its cards' boxes taking their clicks (SelfTestDeskBoxClick.swift).
 if (process.env.SIDETEST_DESK_ONLY) env.SIDETEST_DESK_ONLY = process.env.SIDETEST_DESK_ONLY;
 

@@ -86,10 +86,11 @@ extension DeskView {
             let s = seenCall(back: w, x)
             out.append(NDWait(key: s.mac, project: w.projectName, pid: w.project, need: t("nd.needChoose"), at: s.at, data: [w.raw, x], ids: [w.id], chat: nil, seen: s) { [unowned self] in self.backCallCard(w, x) })
         } }
-        for c in ds where ["calls", "back", "draft"].contains(c.group) {
+        // A conversation that only answered asks nothing (ndNews): no card, no count. A plain program stopped at a question does.
+        for c in ds where ["calls", "draft"].contains(c.group) || (c.group == "back" && c.program) {
             let s = seenCall(st, session: c)
             let mine = calls.filter { $0["projectId"] as? String == c.project && $0["surfaceId"] as? String == c.surfaceId }
-            let need = c.group == "back" ? "nd.needRead" : c.group == "draft" ? "nd.needSend" : "nd.needAnswer"
+            let need = c.group == "draft" ? "nd.needSend" : "nd.needAnswer"
             out.append(NDWait(key: s.mac, project: c.projectName, pid: c.project, need: t(need), at: s.at, data: [c.raw, raw(c.work.flatMap { st.work($0) }), mine], ids: [c.key, c.work ?? ""],
                               chat: c.group == "draft" || c.program ? nil : c.key, seen: s) { [unowned self] in c.group == "back" ? self.backCard(st, c) : c.group == "draft" ? self.draftCard(st, c) : self.chatCard(st, c) })
         }
@@ -377,7 +378,11 @@ extension DeskView {
     /// What was checked today, one line each; a press opens what it came to.
     func ndDone(_ ws: [HubWork]) -> [NSView] {
         let acc = ws.filter { $0.state == "accepted" }
-        if acc.isEmpty { return [part("nd:doneNone", "") { ndEmpty(t("nd.nothingYet"), t("nd.doneEmpty")) }] }
+        if acc.isEmpty { return {
+            // Some were, before today: each project's page has them.
+            let before = current?.works.contains { $0.state == "accepted" } == true
+            return [part("nd:doneNone", "\(before)") { ndEmpty(t(before ? "nd.doneNotToday" : "nd.nothingYet"), t(before ? "nd.doneBefore" : "nd.doneEmpty")) }]
+        }() }
         return [part("nd:done", DeskView.sigOf(acc.map(\.raw)) + partCtx(acc.map(\.id))) {
             var list: [NSView?] = []
             for (i, w) in acc.enumerated() {
@@ -460,8 +465,41 @@ extension DeskView {
         m.isHidden = false
     }
 
+    /// An agent that only answered, and nobody has read it yet: the sidebar says so, never in orange, never counted.
+    func ndNews(_ st: HubState, _ x: HubDeskSession) -> Bool {
+        guard x.group == "back", !x.program, !(ndHere && detailShown && selectedSession == x.key) else { return false }
+        let s = seenCall(st, session: x)
+        return (st.raw["deskSeen"] as? [String: Any])?[s.key] as? String != s.mark && seenSent[s.key] != s.mark
+    }
+    /// The same of a conversation of Ravenry's: its answer, or what its work said as it stopped.
+    func ndNews(_ st: HubState, talk r: [String: Any]) -> Bool {
+        guard let id = r["id"] as? String, id != nd.talks.open else { return false }
+        if r["unread"] as? Bool == true { return seenSent["talk:\(id)"] != r["at"] as? String }
+        guard (r["waiting"] as? [String: Any])?["kind"] as? String == "reply", let sf = r["surfaceId"] as? String, let x = st.deskSessions.first(where: { $0.key == "\(talkPid(r))/\(sf)" }) else { return false }
+        return ndNews(st, x)
+    }
+    /// The conversation open in the middle is being read: told seen, here and on the phone.
+    private func ndReadHere(_ st: HubState) {
+        var key = panelTab == .chat ? selectedSession : nil
+        if selected == nil, selectedSession == nil, selectedCall == nil, let id = nd.talks.open, let r = ndTalkRow(st, id) {
+            if r["unread"] as? Bool == true, let at = r["at"] as? String, seenSent["talk:\(id)"] != at {
+                seenSent["talk:\(id)"] = at
+                log.append("read talk:\(id)")
+                host?.hub.postSeen(["key": "talk:\(id)", "mark": at, "device": "mac"]) { [weak self] code in
+                    // Not taken (the hub is away): told again in a while, not at every look.
+                    if code != 200 { DispatchQueue.main.asyncAfter(deadline: .now() + 10) { if self?.seenSent["talk:\(id)"] == at { self?.seenSent["talk:\(id)"] = nil } } }
+                }
+            }
+            key = (r["surfaceId"] as? String).map { "\(talkPid(r))/\($0)" }
+        }
+        guard let k = key, let x = st.deskSessions.first(where: { $0.key == k }), x.group == "back", !x.program else { return }
+        let s = seenCall(st, session: x)
+        if (st.raw["deskSeen"] as? [String: Any])?[s.key] as? String != s.mark, seenSent[s.key] != s.mark { seenNow(s) }
+    }
+
     /// The open card looked at for a second is told seen, as on the Desk before (the phone stops ringing for it).
     func ndSeenTick(now: Date) {
+        if detailShown, let st = current { ndReadHere(st) }
         guard let k = nd.open, let s = seenCalls[k], let doc = nd.wait.documentView, let v = rows[k], v.window != nil, v.isDescendant(of: doc), !seenHeld.contains(s.key) else { return }
         let f = v.convert(v.bounds, to: doc), i = f.intersection(nd.wait.documentVisibleRect)
         guard !i.isNull, i.height >= DeskView.seenMost * min(f.height, nd.wait.documentVisibleRect.height) else { seenDwell[k] = nil; return }

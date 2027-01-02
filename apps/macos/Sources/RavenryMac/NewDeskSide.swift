@@ -47,21 +47,23 @@ extension DeskView {
             let k = workChatKey(st, w)
             let waits = nd.shown.contains { $0.ids.contains(w.id) || $0.chat.map { $0 == k } == true }
             let works = ["moving", "checking", "back"].contains(w.state) && w.working
-            let state = waits ? "waits" : DeskView.unstarted(w) ? "ready" : selected == w.id || (k != nil && selectedSession == k) ? "open" : works ? "works" : ""
+            let news = w.sessions.contains { s in ds.contains { $0.key == "\(pid)/\(s["surfaceId"] as? String ?? "")" && ndNews(st, $0) } }
+            let state = waits ? "waits" : news ? "news" : DeskView.unstarted(w) ? "ready" : selected == w.id || (k != nil && selectedSession == k) ? "open" : works ? "works" : ""
             for s in w.sessions { if let id = s["sessionId"] as? String { used.insert(id) } }
             if let k { used.insert(k) }
             out.append(NDTask(key: "task:work:\(w.id)", title: w.title, at: w.activeAt ?? w.startedAt, state: state, branch: w.worktreeBranch) { [weak self] in self?.ndOpen(work: w) })
         }
         for x in ds where x.project == pid && !x.program && !used.contains(x.key) {
             if let id = st.find(x.key)?.session.sessionId { if used.contains(id) { continue }; used.insert(id) }
-            let state = ["calls", "back", "draft"].contains(x.group) ? "waits" : selectedSession == x.key ? "open" : x.group == "moving" ? "works" : ""
+            let state = ["calls", "draft"].contains(x.group) ? "waits" : ndNews(st, x) ? "news" : selectedSession == x.key ? "open" : x.group == "moving" ? "works" : ""
             out.append(NDTask(key: "task:session:\(x.key)", title: x.title, at: x.since, state: state, branch: ndBranch(st, x)) { [weak self] in self?.openChat(x.key) })
         }
+        for s in st.project(pid)?.sessions ?? [] where s.handed { if let i = s.sessionId { used.insert(i) } }
         for r in nd.past.rows where (r["project"] as? [String: Any])?["id"] as? String == pid {
             guard let id = r["sessionId"] as? String, !used.contains(id) else { continue }
             out.append(NDTask(key: "task:past:\(id)", title: r["title"] as? String ?? "", at: r["lastAt"] as? String, state: nd.pastShown == id ? "open" : "", branch: (r["branch"] as? String).flatMap { $0.isEmpty ? nil : $0 }) { [weak self] in self?.ndOpenPast(id) })
         }
-        let rank = ["waits": 0, "open": 1, "works": 1, "ready": 2]
+        let rank = ["waits": 0, "news": 1, "open": 1, "works": 1, "ready": 2]
         return out.enumerated().sorted { a, b in
             let x = rank[a.element.state] ?? 3, y = rank[b.element.state] ?? 3
             if x != y { return x < y }
@@ -105,9 +107,13 @@ extension DeskView {
         var first: [String] = []
         for w in nd.shown where !w.pid.isEmpty && !first.contains(w.pid) { first.append(w.pid) }
         let waiting = Set(first)
+        // Answered, and not read yet.
+        let news = Set(ds.filter { ndNews(st, $0) }.map(\.project) + ndTalkRows(st).filter { ndNews(st, talk: $0) }.map { talkPid($0) })
         func at(_ p: HubProject) -> Date { When.date(ndProjectAt(st, p.id)) ?? .distantPast }
         func isNew(_ p: HubProject) -> Bool { p.sessions.isEmpty && (When.date(p.s("created")).map { When.now().timeIntervalSince($0) < 86400 } ?? false) }
         let rest = st.projects.filter { !waiting.contains($0.id) }.enumerated().sorted { a, b in
+            let ra = news.contains(a.element.id), rb = news.contains(b.element.id)
+            if ra != rb { return ra }
             let wa = works.contains(a.element.id), wb = works.contains(b.element.id)
             if wa != wb { return wa }
             let na = isNew(a.element), nb = isNew(b.element)
@@ -116,14 +122,14 @@ extension DeskView {
             return x != y ? x > y : a.offset < b.offset
         }.map(\.element)
         let all = first.compactMap { st.project($0) } + rest
-        let live = waiting.count + rest.filter { works.contains($0.id) || isNew($0) }.count
+        let live = waiting.count + rest.filter { works.contains($0.id) || news.contains($0.id) || isNew($0) }.count
         let most = nd.moreProjects ? all.count : max(busyNow ? min(7, live) : 0, live, min(4, all.count))
         for p in all.prefix(most) {
             let tasks = ndTasks(st, p.id, ws, ds)
             let open = nd.folders[p.id] ?? (!busyNow && !nd.moreProjects || (nd.moreProjects && !busyNow && all.firstIndex { $0.id == p.id } ?? 9 < 4))
             // Its tasks listed under it say who waits and who works; on one line, the folder does.
             let shut = busyNow || !open || tasks.isEmpty
-            let words = shut && waiting.contains(p.id) ? t("nd.isWaiting") : shut && works.contains(p.id) ? t("nd.isWorking") : isNew(p) ? t("nd.isNew")
+            let words = shut && waiting.contains(p.id) ? t("nd.isWaiting") : shut && news.contains(p.id) ? t("nd.isAnswered") : shut && works.contains(p.id) ? t("nd.isWorking") : isNew(p) ? t("nd.isNew")
                 : !busyNow && !tasks.isEmpty ? t(tasks.count == 1 ? "nd.oneTask" : "nd.nTasks", ["n": "\(tasks.count)"]) : ND.ago(ndProjectAt(st, p.id))
             let few = nd.folders[p.id] == true ? Array(tasks.prefix(8)) : Array(tasks.prefix(min(4, 2 + tasks.filter { $0.key.hasPrefix("task:talk:") && !$0.state.isEmpty }.count)))
             let sig = DeskView.sigOf([p.name, words, open, sideKey, p.machine ?? "", few.map { [$0.key, $0.title, ND.ago($0.at), $0.state, $0.branch ?? "", $0.words ?? ""] }, tasks.count])
@@ -151,7 +157,7 @@ extension DeskView {
 
     private func ndFolderRow(_ st: HubState, _ p: HubProject, _ words: String, tasks: [NDTask], open: Bool, by: Bool, more: Int) -> NSView {
         let on = sideKey == "project:\(p.id)"
-        let r = ndOpens(hstack([Icon("act-folder", "tx2", size: 16), yields(ND.strong(p.name)), words.isEmpty ? nil : ND.fix(ND.small(words))], spacing: 12), key: "project:\(p.id)", fill: on ? "nd-sel" : nil, ring: nil, radius: 8,
+        let r = ndOpens(hstack([Icon("act-folder", "tx2", size: 16), yields(ND.strong(p.name)), words == t("nd.isAnswered") ? DK.dot("tx", 8) : nil, words.isEmpty ? nil : ND.fix(ND.small(words))], spacing: 12), key: "project:\(p.id)", fill: on ? "nd-sel" : nil, ring: nil, radius: 8,
                         insets: NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8), hover: on ? "nd-sel" : "sel", a11y: [p.name, words].filter { !$0.isEmpty }.joined(separator: ", ")) { [weak self] in self?.ndFolder(p.id, !open) }
         r.heightAnchor.constraint(equalToConstant: 32).isActive = true
         r.setAccessibilityExpanded(open)
@@ -159,8 +165,8 @@ extension DeskView {
         if let m = p.machine { r.toolTip = t("start.onMachine", ["machine": m]) }
         var col: [NSView?] = [ND.space(8), r]
         for k in tasks {
-            let state = k.words.map { $0.isEmpty ? ND.ago(k.at) : $0 } ?? (k.state == "waits" ? t("nd.isWaiting") : k.state == "works" ? t("nd.isWorking") : k.state == "open" ? t("nd.isOpen") : k.state == "ready" ? t("nd.readyToStart") : ND.ago(k.at))
-            let dot = DK.dot(k.state == "works" || (k.state == "open" && k.words == nil) ? "work" : "nd-dot", 8)
+            let state = k.words.map { $0.isEmpty ? ND.ago(k.at) : $0 } ?? (k.state == "waits" ? t("nd.isWaiting") : k.state == "news" ? t("nd.isAnswered") : k.state == "works" ? t("nd.isWorking") : k.state == "open" ? t("nd.isOpen") : k.state == "ready" ? t("nd.readyToStart") : ND.ago(k.at))
+            let dot = DK.dot(k.state == "works" || (k.state == "open" && k.words == nil) ? "work" : k.state == "news" ? "tx" : "nd-dot", 8)
             let b = k.branch.map { hstack([Icon("branch", "tx2", size: 12), yields(ND.mono($0), fill: false)], spacing: 4) }
             let txt = vstack([yields(ND.text(k.title)), hstack([ND.fix(ND.small(state)), b, spring()], spacing: 8)], spacing: 0)
             let side = vstack([ND.space(6), dot], spacing: 0)

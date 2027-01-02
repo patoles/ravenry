@@ -706,6 +706,13 @@ The new Desk (the Mac, docs/NAVIGATION.md; `apps/macos/Sources/RavenryMac/NewDes
   hand, what was decided and what is still open at the right.
 - One question in one place: an open conversation's question stands where its reply box was, every other a line at the
   right; the words in the reply box come back with it.
+- An agent that only answered is never counted nor orange, here or on the Dock: Answered at the side and under Pick
+  up where you left off until it is read, here or on the phone.
+- What waits on somebody else is one quiet line under Working, with what it waits for and since when, never counted.
+- A question is written once: on its card, then as one line with the answer given. What the agent does to keep its
+  plan is never in its steps.
+- After Start, Claude Code edits and commits in the task's own copy and keeps its plan without asking; the rest asks
+  (docs/WORKERS.md, What Start allows).
 - A choice says what it means on a line under it when the agent gave one (`ravenry ask --about A="..."`, Claude Code's
   own question descriptions).
 - The first launch: agents with Ready, Not signed in or Not on this Mac, projects from the history, the phone, one

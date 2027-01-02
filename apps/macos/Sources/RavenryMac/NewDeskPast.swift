@@ -55,10 +55,16 @@ extension DeskView {
             if let sf = r["surfaceId"] as? String, let id = st.find("\(talkPid(r))/\(sf)")?.session.sessionId { busyIds.insert(id) }
             for s in st.work(r["work"] as? String)?.sessions ?? [] { if let id = s["sessionId"] as? String { busyIds.insert(id) } }
         }
-        for x in st.deskSessions where !["idle", "stale"].contains(x.group) || x.key == selectedSession { if let id = st.find(x.key)?.session.sessionId { busyIds.insert(id) } }
+        // One handed on to another goes on there, under the same name: that one is listed.
+        for p in st.projects { for s in p.sessions where s.handed { if let id = s.sessionId { busyIds.insert(id) } } }
+        for x in st.deskSessions where !["idle", "stale"].contains(x.group) && !(x.group == "back" && !x.program) || x.key == selectedSession { if let id = st.find(x.key)?.session.sessionId { busyIds.insert(id) } }
         if let k = selectedSession, let id = st.find(k)?.session.sessionId { busyIds.insert(id) }
         if let p = nd.pastShown { busyIds.insert(p) }
-        let rows = nd.past.rows.filter { !busyIds.contains($0["sessionId"] as? String ?? "") }, talks = ndTalkPast(st) + ndWorkPast(st)
+        let tasks = ndWorkPast(st)
+        for w in tasks { for s in st.work((w["sessionId"] as? String).map { String($0.dropFirst(5)) })?.sessions ?? [] { if let id = s["sessionId"] as? String { busyIds.insert(id) } } }
+        // Answered and not read yet: said on its row.
+        let news = Set(st.deskSessions.filter { ndNews(st, $0) }.compactMap { st.find($0.key)?.session.sessionId })
+        let rows = nd.past.rows.filter { !busyIds.contains($0["sessionId"] as? String ?? "") }.map { r in news.contains(r["sessionId"] as? String ?? "") ? r.merging(["stopped": t("nd.isAnswered")]) { $1 } : r }, talks = ndTalkPast(st) + tasks
         if talks.isEmpty { return rows }
         return (talks + rows).enumerated().sorted { a, b in
             let x = When.date(a.element["lastAt"] as? String) ?? .distantPast, y = When.date(b.element["lastAt"] as? String) ?? .distantPast
@@ -68,10 +74,12 @@ extension DeskView {
 
     /// The tasks begun that nothing works on now, where each stopped; a press opens the task.
     private func ndWorkPast(_ st: HubState) -> [[String: Any]] {
-        ndResting(st, st.works).filter { ndTalkOf(st, work: $0.id) == nil && $0.id != selected }.map { w in
+        // At rest, or its agent only answered (nothing asked: no card of it waits).
+        let back = st.works.filter { w in st.deskPlans[w.id] == "you" && w.state == "moving" && !st.deskSessions.contains { $0.work == w.id && $0.group != "back" } && st.deskSessions.contains { $0.work == w.id && $0.group == "back" } }
+        return (ndResting(st, st.works) + back).filter { ndTalkOf(st, work: $0.id) == nil && $0.id != selected }.map { w in
             let p = w.raw["plan"] as? [String: Any], n = (p?["current"] as? NSNumber)?.intValue ?? 0, of = (p?["total"] as? NSNumber)?.intValue ?? 0
             return ["sessionId": "work:\(w.id)", "assistant": (w.sessions.last)?["assistant"] as? String ?? "", "title": w.title, "branch": w.worktreeBranch ?? NSNull(), "lastAt": w.activeAt ?? "", "state": "task",
-                    "project": ["id": w.project, "name": w.projectName], "stopped": n > 0 && of > 1 ? t("nd.stoppedAt", ["n": "\(n)", "of": "\(of)"]) : ""]
+                    "project": ["id": w.project, "name": w.projectName], "stopped": back.contains { $0.id == w.id } && st.deskSessions.contains { $0.work == w.id && ndNews(st, $0) } ? t("nd.isAnswered") : n > 0 && of > 1 ? t("nd.stoppedAt", ["n": "\(n)", "of": "\(of)"]) : ""]
         }
     }
 

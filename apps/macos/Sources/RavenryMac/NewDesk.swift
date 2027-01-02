@@ -457,7 +457,9 @@ final class NDAgo: NSTextField {
         tick()
     }
     required init?(coder: NSCoder) { fatalError() }
-    private func tick() { let w = t("nd.agoSpan", ["span": DeskSince.words(since)]); if stringValue != w { stringValue = w } }
+    private func tick() { // Past a day, in days as everywhere else ("2 weeks ago", never "372 h ago").
+        let old = When.date(since).map { When.now().timeIntervalSince($0) >= 86400 } ?? false
+        let w = old ? ND.ago(since) : t("nd.agoSpan", ["span": DeskSince.words(since)]); if stringValue != w { stringValue = w } }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         timer?.invalidate(); timer = nil

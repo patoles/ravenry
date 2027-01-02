@@ -16,6 +16,10 @@ private struct NDWorld {
     var desk: [[String: Any]] = [], works: [[String: Any]] = [], calls: [[String: Any]] = []
     /// The rest of the state (usage, the restart, conversations).
     var raw: [String: Any] = [:]
+    /// Where a task sits when it is not at work (works.mjs plans).
+    var plans: [String: String] = [:]
+    /// What waits on somebody else.
+    var waits: [[String: Any]] = []
 
     mutating func session(_ pid: String, _ n: Int, _ title: String, _ kind: String, _ group: String, ago: TimeInterval, branch: String? = nil, now: String = "", tool: String? = nil, work: String? = nil, more: [String: Any] = [:]) {
         let sf = "ravenry:paaaaa\(["a", "b", "c", "d", "e"][n])\(pid.prefix(1))"
@@ -48,7 +52,7 @@ private struct NDWorld {
         let ages: [String: TimeInterval] = ["garden": 0.01, "recipe": 1, "photo": 3, "band": 6, "trip": 15, "book": 22, "quiz": 32, "run": 35, "tax": 62, "weather": 122, "chess": 152, "old": 242]
         let projects = order.map { p -> [String: Any] in ["id": p, "name": Self.names[p]!, "folder": "/made-up/\(p)", "sessions": sessions[p] ?? []] }
         let status = order.map { p -> [String: Any] in ["id": p, "group": "idle", "idleSince": Self.iso(ages[p]! * Self.d)] }
-        return HubState(["projects": projects, "checkpoints": calls, "works": works, "pages": [], "desk": ["sessions": desk, "projects": status, "waits": [], "plans": Dictionary(works.map { ($0["id"] as! String, "work") }, uniquingKeysWith: { a, _ in a }), "counts": [:]] as [String: Any]].merging(raw) { $1 })
+        return HubState(["projects": projects, "checkpoints": calls, "works": works, "pages": [], "desk": ["sessions": desk, "projects": status, "waits": waits, "plans": Dictionary(works.map { ($0["id"] as! String, "work") }, uniquingKeysWith: { a, _ in a }).merging(plans) { $1 }, "counts": [:]] as [String: Any]].merging(raw) { $1 })
     }
 
     static let garden = "How could the watering page be easier to use?"
@@ -190,6 +194,7 @@ extension SelfTestBoard {
         let hub = board.hub
         board.showDesk(why: "test new desk")
         settle(0.5)
+        if let f = ProcessInfo.processInfo.environment["RAVENRY_MAC_DESK_COPY"] { return ndCopy(f) }
         check("nd_is_the_desk", DeskView.newDesk && d.ndHere, "new \(DeskView.newDesk) page \(d.page ?? "none") scope \(d.scope ?? "none")")
         let pastReply: [String: Any] = ["ok": true, "ready": true, "reading": false, "total": 31, "recent": 12, "conversations": NDWorld.pastAll]
         hub.testAnswers["/api/conversations?recent=1&limit=200"] = pastReply
@@ -207,9 +212,134 @@ extension SelfTestBoard {
         ndQuiet()
         ndPast()
         ndTalks()
+        ndOnlyAnswered()
         d.pinned = nil
         fresh()
         d.ndAgain(); settle(0.5)
+    }
+
+    /// An agent that only answered asks nothing: no card, no count, no orange; the sidebar says Answered until it is read.
+    private func ndOnlyAnswered() {
+        fresh()
+        let off = DeskView.seenOff, was = d.seenSent
+        DeskView.seenOff = false
+        defer { DeskView.seenOff = off; d.seenSent = was }
+        let hub = board.hub
+        func desk() -> String { d.rows["desk"].map { drawn($0).map(\.stringValue).joined(separator: " ") } ?? "" }
+        var w = NDWorld()
+        w.session("recipe", 0, "Import a recipe from a photo", "claude", "back", ago: 60, branch: "photo-import", more: ["recap": "The photo is read now."])
+        let k = w.key("recipe"), row = "task:session:\(k)"
+        put(w)
+        check("nd_answered_not_counted", desk() == "Desk" && d.nd.shown.isEmpty, "\(desk()), \(d.nd.shown.map(\.key))")
+        check("nd_answered_in_sidebar", d.rows[row].map { says("Answered", $0) } == true, d.rows.keys.filter { $0.hasPrefix("task:") }.joined(separator: " "))
+        check("nd_answered_under_projects", d.rows["project:recipe"].map { y("project:recipe") < y("project:garden") && $0.window != nil } == true, "\(y("project:recipe"))")
+        shots("answered", [(1440, 900), (1100, 720)])
+        // Opened and read: no longer new, and told to the hub for the phone.
+        let seen = hub.seenSaid.count
+        d.openChat(k); settle(0.3)
+        check("nd_answered_open_says_open", d.rows[row].map { says("Open", $0) } == true && desk() == "Desk", "")
+        d.ndSeenTick(now: Date())
+        check("nd_answered_read_told", hub.seenSaid.count == seen + 1 && hub.seenSaid.last?["key"] as? String == "s:\(k)", "\(hub.seenSaid.suffix(1))")
+        _ = d.escape(); settle(0.3)
+        check("nd_answered_read_gone", d.rows[row].map { !says("Answered", $0) } == true, "")
+        // Another answer since: new again.
+        var w2 = NDWorld()
+        w2.session("recipe", 0, "Import a recipe from a photo", "claude", "back", ago: 5, branch: "photo-import", more: ["recap": "And the amounts."])
+        put(w2)
+        check("nd_answered_again", d.rows[row].map { says("Answered", $0) } == true, "")
+        // Busy, a project is one line: it says so there, under those that wait.
+        var b = NDWorld.busy()
+        b.session("chess", 0, "Two clocks side by side", "claude", "back", ago: 9)
+        put(b)
+        check("nd_answered_busy_line", d.rows["project:chess"].map { says("Answered", $0) } == true && y("project:chess") > y("project:band") && y("project:chess") < y("project:quiz") && desk().contains("5"), "\(desk()) \(y("project:chess")) \(y("project:band"))")
+        b.session("old", 0, "The reminder comes twice", "claude", "back", ago: 9)
+        put(b)
+        check("nd_answered_fold_says", d.rows["nd:past"].map { r in drawn(r).contains { $0.stringValue.hasSuffix(", 1 answered") } } == true, d.rows["nd:past"].map { drawn($0).map(\.stringValue).joined(separator: " ") } ?? "none")
+        // A question, a draft and a program that stopped at one still wait.
+        var q = NDWorld()
+        q.session("trip", 0, "Split the hotel", "codex", "calls", ago: 50, more: ["ask": "question", "question": "Per person or per room?"])
+        q.session("tax", 0, "npm run sort", "claude", "back", ago: 40, more: ["program": true])
+        put(q)
+        check("nd_question_still_waits", d.nd.shown.count == 2 && desk().contains("2"), desk())
+        // A conversation of Ravenry's: its answer, then its work that stopped with nothing asked.
+        for (name, x) in [("talk", talkRow("idle", "Answered", ago: 30, rev: 40, ["unread": true])),
+                          ("work", talkRow("waiting", "Answered", ago: 30, rev: 41, ["waiting": ["kind": "reply", "text": "Answered", "card": NSNull()], "work": "w-t", "surfaceId": "ravenry:paaaaaag"]))] as [(String, [String: Any])] {
+            var t = NDWorld()
+            if name == "work" { t.session("garden", 0, Self.talkTitle, "claude", "back", ago: 30, work: "w-t"); t.work("garden", "w-t", Self.talkTitle, "moving", step: (2, 4), ago: 30, n: 0, more: ["working": false]) }
+            t.raw["talks"] = ["rows": [x]]
+            t.plans = ["w-t": "you"]
+            d.ndClose(); put(t)
+            check("nd_answered_\(name)", d.rows["task:talk:t1"].map { says("Answered", $0) } == true && desk() == "Desk", "\(desk()) \(d.rows["task:talk:t1"].map { drawn($0).map(\.stringValue).joined(separator: " ") } ?? "none")")
+            check("nd_answered_\(name)_to_pick_up", d.rows["past:talk:t1"].map { says("Answered", $0) } == true, d.rows.keys.filter { $0.hasPrefix("past:") }.sorted().joined(separator: " "))
+            hub.testAnswers["/api/talks/one?id=t1"] = ["talk": talkWhole(x, msgs: 2)]
+            let n = hub.seenSaid.count
+            d.ndOpenTalk("t1"); settle(0.6)
+            check("nd_answered_\(name)_open", desk() == "Desk" && d.rows["task:talk:t1"].map { !says("Answered", $0) && !says("Waiting", $0) } == true && d.fields["say:talk:t1"]?.window != nil, "\(desk()) \(d.rows["task:talk:t1"].map { drawn($0).map(\.stringValue).joined(separator: " ") } ?? "none")")
+            d.ndSeenTick(now: Date())
+            check("nd_answered_\(name)_read_told", hub.seenSaid.count == n + 1 && hub.seenSaid.last?["key"] as? String == (name == "talk" ? "talk:t1" : "s:\(t.key("garden"))"), "\(hub.seenSaid.suffix(1))")
+        }
+        // What waits on somebody else is a quiet line under Working, in days, never counted as work; with nothing at work
+        // there is no Working at all. A conversation handed on is listed once, as the one that goes on.
+        var o = NDWorld()
+        o.session("tax", 0, "Ask for the missing receipt", "claude", "wait", ago: 15 * NDWorld.d + 3600)
+        o.session("garden", 0, "The reminder comes twice", "claude", "idle", ago: 3600)
+        o.sessions["garden"]?[0]["handed"] = true
+        o.waits = [["project": "tax", "projectName": "Tax notes", "waitingOn": "the bank's letter", "since": NDWorld.iso(15 * NDWorld.d + 3600), "key": o.key("tax"), "title": "Ask for the missing receipt"]]
+        d.ndClose(); put(o)
+        let wl = d.rows["wait:\(o.key("tax"))"]
+        check("nd_others_line", wl.map { says("Waits for the bank's letter", $0) && says("2 weeks ago", $0) && $0.bounds.height == 48 } == true && !says("Working"), wl.map { drawn($0).map(\.stringValue).joined(separator: " | ") } ?? "none")
+        check("nd_handed_once", d.rows["past:p1"]?.window == nil && d.rows["past:p2"]?.window != nil, "")
+        let agoDays = NDAgo(NDWorld.iso(15 * NDWorld.d + 3600)).stringValue
+        check("nd_ago_in_days", agoDays == "2 weeks ago", agoDays)
+        shots("others", [(1440, 900)])
+        o.work("old", "w-before", "An older task", "accepted", more: ["accepted": ["at": NDWorld.iso(9 * NDWorld.d)], "acceptedAt": NDWorld.iso(9 * NDWorld.d)])
+        put(o)
+        check("nd_done_before_today", drawn().contains { $0.stringValue == "None today. The ones from before are on each project's page." }, drawn(d.nd.wait).map(\.stringValue).joined(separator: " | "))
+        // A question answered on its card: one line with the question and the answer, no name over it.
+        let done = talkRow("working", "Step 2 of 4", ago: 5, rev: 42, ["step": ["n": 2, "of": 4, "text": "Show them as one list"], "work": "w-t"])
+        var whole = talkWhole(done, msgs: 5, plan: talkPlanOf(2, "now", started: true))
+        whole["messages"] = talkMsgs(5) + [["id": "q1", "kind": "asked", "text": "Should the week start today or on Monday?", "answer": "Monday", "at": NDWorld.iso(8)]]
+        var t = NDWorld(); t.raw["talks"] = ["rows": [done]]
+        hub.testAnswers["/api/talks/one?id=t1"] = ["talk": whole]
+        d.ndClose(); put(t); d.ndOpenTalk("t1"); settle(0.8)
+        let line = drawn(d.detail).filter { $0.stringValue.contains("Should the week start today or on Monday?") }
+        check("nd_asked_one_line", line.count == 1 && line[0].stringValue.hasSuffix("  Monday") && line[0].frame.height < 24, "\(line.map { "\($0.stringValue) \($0.frame.height)" })")
+        shots("asked-answered", [(1440, 900)])
+        d.ndClose(); hub.testAnswers["/api/talks/one?id=t1"] = nil
+    }
+
+    /// The Desk drawn from a copy of a state kept in a file (RAVENRY_MAC_DESK_COPY: { state, conversations }), to look at
+    /// with one's own data. Pictures and the words drawn only, in the folder given; nothing is pressed or posted.
+    private func ndCopy(_ file: String) {
+        guard let j = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file)))) as? [String: Any], let st = j["state"] as? [String: Any] else { return check("nd_copy_read", false, "not read") }
+        let past: [String: Any] = ["ok": true, "ready": true, "reading": false].merging(j["conversations"] as? [String: Any] ?? [:]) { $1 }
+        for q in ["recent=1&limit=200", "limit=200"] { board.hub.testAnswers["/api/conversations?\(q)"] = past }
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        let state = HubState(st), kind = DeskView.newDesk ? "new" : "old"
+        if DeskView.newDesk { d.ndFetchPast(now: true); _ = wait(5) { !self.d.nd.past.rows.isEmpty } }
+        d.pinned = state
+        var words = ""
+        func turn(_ name: String) {
+            d.signature = ""; d.update(state); settle(1)
+            picture("copy-\(kind)-\(name).png")
+            words += "== \(name) squeezed: \(DeskView.newDesk ? (squeezed(d) + wrappedButtons(d)).joined(separator: " | ") : "")\n"
+            for f in textFields(d) where f.window != nil && !f.isHiddenOrHasHiddenAncestor { words += f.stringValue.replacingOccurrences(of: "\n", with: " / ") + "\n" }
+        }
+        for (w, h) in [(1440, 900), (1100, 720)] as [(CGFloat, CGFloat)] {
+            size(w, h); settle(0.3)
+            turn("\(Int(w))")
+            guard DeskView.newDesk else {
+                // The old one scrolls: a picture a screen.
+                for i in 1...4 { if let doc = d.column.documentView, doc.bounds.height > CGFloat(i) * (h - 120) { d.column.contentView.scroll(to: NSPoint(x: 0, y: CGFloat(i) * (h - 120))); settle(0.3); picture("copy-old-\(Int(w))-\(i).png") } }
+                continue
+            }
+            d.nd.pastOpen = true; d.nd.doneOpen = true; d.nd.moreProjects = true; turn("\(Int(w))-unfolded")
+            d.nd.pastAll = true; turn("\(Int(w))-all")
+            d.nd.pastOpen = false; d.nd.doneOpen = false; d.nd.moreProjects = false; d.nd.pastAll = false
+        }
+        // Beside the copy, never in a log.
+        check("nd_copy_drawn", (try? words.write(toFile: "\(file).\(kind).txt", atomically: true, encoding: .utf8)) != nil, "")
+        d.pinned = nil
     }
 
     /// A1: the first launch, over the Desk while there is no project.
@@ -561,6 +691,8 @@ extension SelfTestBoard {
         d.tiles["call:c-band:1"]?.onClick?()
         settle(0.4)
         check("nd_kept_enlarge", d.log.contains("pick picture c-band 1"), d.log.suffix(2).joined(separator: " | "))
+        let pw = textFields(board.picker).filter { $0.window != nil }.map(\.stringValue) + board.picker.buttons.values.map(\.title)
+        check("nd_pick_page_letters", pw.contains("A") && pw.contains("B") && pw.contains("Pick B") && !pw.contains { ["1", "2", "Pick 1", "Pick 2"].contains($0) }, pw.joined(separator: " | "))
         picture("nd-pick-large-1440-dark.png")
         esc(); if board.front != .tab { esc() }
         settle(0.4)
@@ -833,7 +965,7 @@ let said = board.hub.sentBodies.last { $0.path == "/api/talks/new" }?.body
         // Answered.
         let idle = talkRow("idle", "Answered", ago: 0, rev: 2)
         show(idle, talkWhole(idle, msgs: 2))
-        check("nd_answered", drawn(d.detail).contains { $0.stringValue == "Read 6 files, changed nothing" } && d.fields["say:talk:t1"]?.window != nil && d.rows["task:talk:t1"].map { self.says("Answered", $0) } == true && drawn(d.detail).filter { $0.stringValue == Self.talkTitle }.count == 1, "")
+        check("nd_answered", drawn(d.detail).contains { $0.stringValue == "Read 6 files, changed nothing" } && d.fields["say:talk:t1"]?.window != nil && d.rows["task:talk:t1"].map { self.says("Open", $0) } == true && drawn(d.detail).filter { $0.stringValue == Self.talkTitle }.count == 1, "")
         shots("A3c")
         // Words being typed stay through what it does meanwhile, the keyboard with them.
         type("say:talk:t1", "Let's do the sec")
