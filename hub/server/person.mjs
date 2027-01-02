@@ -123,6 +123,9 @@ export const ROUTES = [
   { m: 'GET', p: '/api/works/proofs', c: P, what: 'read a piece of work\'s proofs', why: 'The records hold what the checker ran and saw in the person\'s projects, and the person\'s own notes; an agent has no need of another work\'s proofs.' },
   { m: 'GET', p: '/api/works/proof/output', c: P, what: 'read a proof\'s output', why: 'It serves a checker run\'s whole output, which can be any file or command output on the person\'s Mac.' },
   { m: 'GET', p: '/api/works/proof/picture', c: P, what: 'see a proof\'s picture', why: 'It serves a picture the checker took or the person\'s photo, which can show anything on their screen.' },
+  // Past conversations (server/conversations.mjs)
+  { m: 'GET', p: '/api/conversations', c: P, what: 'list past conversations', why: 'It lists the person\'s conversations in every project, with their titles and last words; an agent has no need of another project\'s.' },
+  { m: 'GET', p: '/api/setup/projects', c: P, what: 'see the projects found on this Mac', why: 'It names every folder the person\'s assistants worked in, for the first launch.' },
   // The Desk (server/index.mjs deskWrite)
   { m: 'POST', p: '/api/desk/reply', c: P, what: 'reply to a session from the Desk', why: 'The Desk types the person\'s words or pick into a session; an agent would answer its own prompts.' },
   { m: 'POST', p: '/api/desk/draft-checks', c: P, what: 'ask a session to draft its done-when', why: 'It types into a session from the Desk, as a reply does; an agent would ask itself, or stop the person\'s ask.' },

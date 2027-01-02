@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Your past conversations with Claude Code and Codex are listed across every
+  project, newest first, each with its title, branch, last message and
+  whether it can be continued, is open already, or its folder is gone.
+- A conversation that ran in a git worktree continues in that worktree, and
+  belongs to the project it is a copy of, wherever the folder is. Continue
+  answered that there was no such one in the project when the worktree was
+  outside its folder.
+- Continue opens a conversation in the folder it started in, not the one its
+  last command went to, and says so when that folder is gone. One still open
+  in a terminal Ravenry has no hooks in is never started a second time.
+- The first launch can offer the projects found in that history: how many
+  recent conversations, when last used, with which assistants, how many
+  copies.
 - Working shows only what works. A plan with steps left whose session rests
   is under Idle, with its step and since when; the phone's Desk has Idle too,
   folded. When its session waits on you, it is in Your calls and not in Idle.

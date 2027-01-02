@@ -120,6 +120,7 @@ import { runsOf, withRun } from './approvedrun.mjs';
 import * as chat from './chat.mjs';
 import * as sentby from './sentby.mjs';
 import * as chatwatch from './chatwatch.mjs';
+import * as conversations from './conversations.mjs';
 import * as trace from './trace.mjs';
 import * as feed from './feed.mjs';
 import * as openon from './openon.mjs';
@@ -2447,10 +2448,13 @@ async function reopenSession(body) {
 // one session would both write its transcript. While another process
 // holds it, the answer says so; Move here (moveSession) ends it first.
 // Asked again for a session it resumed, the answer is the same pane.
+// What a process itself says it is in (sess.readProcesses `ownSession`)
+// counts too: one started by hand in another terminal, before Ravenry's hooks
+// were there, has no events and no id in its arguments.
+const holdsConversation = (p, sid) => { const m = mapProc(p); return (m && m.sessionId === sid) || p.argvSession === sid || p.ownSession === sid; };
 function procHolding(sid) {
   for (const p of procState.procs) {
-    const m = mapProc(p);
-    if (((m && m.sessionId === sid) || p.argvSession === sid) && !endedProcs.has(`${p.pid}@${p.startedAt}`)) return p;
+    if (holdsConversation(p, sid) && !endedProcs.has(`${p.pid}@${p.startedAt}`)) return p;
   }
   return null;
 }
@@ -2506,7 +2510,7 @@ function heldConversations() {
   for (const p of procState.procs) {
     if (endedProcs.has(`${p.pid}@${p.startedAt}`)) continue;
     const m = mapProc(p);
-    const sid = (m && m.sessionId) || p.argvSession || null;
+    const sid = (m && m.method !== 'launch argument' && m.sessionId) || p.ownSession || p.argvSession || null;
     if (!sid) continue;
     const own = holderProject(p);
     const was = out.get(sid);
@@ -2594,16 +2598,134 @@ function projectConversation(project, sid) {
     const tp = where ? asst.findTranscript(h.kind, sid, where) : null;
     if (tp) return { kind: h.kind, tp, cwd: where };
   }
-  if (!project.folder) return null;
-  for (const kind of asst.KINDS) {
-    const tp = asst.findTranscript(kind, sid, project.folder);
+  // By its file: its folder, or the repository that folder is a copy of (a
+  // git worktree is its project's wherever it is), is this project's.
+  const listed = pastConversations.find(sid);
+  for (const kind of listed ? [listed.kind] : asst.KINDS) {
+    const tp = listed ? listed.file : asst.findTranscript(kind, sid, project.folder);
     if (!tp) continue;
+    const x = conversations.KINDS.includes(kind) ? pastConversations.now(kind, tp) : null;
+    if (x) {
+      const own = conversationPlacer({ placeOf: () => x.place })({ ...x.row, id: sid }).project;
+      if ((own && own.id === project.id) || startedfor.projectOf(sid) === project.id || (project.folder && inside(x.place.real, realOr(project.folder)))) return { kind, tp, cwd: x.row.cwd };
+      continue;
+    }
+    if (!project.folder) continue;
     const t = asst.readTranscript(kind, tp);
     const cwd = (t && t.cwd) || project.folder;
     if (!inside(realOr(cwd), realOr(project.folder))) continue;
     return { kind, tp, cwd };
   }
   return null;
+}
+
+// ------------------------------------------------------------ past conversations
+//
+// "Pick up where you left off" (server/conversations.mjs): every past
+// conversation of Claude Code's and Codex's on this Mac, and the projects
+// found in them. What the board knows beside the history is added here:
+// the project, where one is open now, its name when Ravenry typed its first
+// message.
+const pastConversations = conversations.store({
+  claude: CLAUDE_PROJECTS, codex: codexHome(), ravenryHome: registry.RAVENRY_HOME, home: HOME, standing: access.standing, log: (x) => console.log(x),
+});
+process.on('exit', () => pastConversations.stop());
+
+function conversationPlacer(st = pastConversations) {
+  const projects = (reg ? reg.projects : []).filter((p) => !p.hidden && !p.machine && p.folder && !broadProject(p)).map((p) => ({ ...p, real: realOr(p.folder) }));
+  return conversations.placer(st, {
+    projects, started: (sid) => startedfor.projectOf(sid), known: nameProject,
+    kept: worktrees.load().filter((w) => w.projectId && !w.machine).map((w) => ({ folder: w.folder, projectId: w.projectId })),
+    broad: (f) => isBroadFolder(f, reg ? reg.projects : [], rootFolder()),
+  });
+}
+
+// Where each conversation is open now: in Ravenry ({ ravenry: true, pane,
+// surfaceId }) or in another terminal ({ ravenry: false, name }).
+function conversationsOpen() {
+  const out = new Map();
+  const inPane = (pane, surfaceId) => ({ ravenry: true, pane, surfaceId });
+  for (const [sid, r] of resumed) if (Date.now() - r.at < 60000 && r.pane) out.set(sid, inPane(r.pane.id, r.surfaceId));
+  for (const q of snapshot.projects || []) for (const x of q.sessions || []) {
+    if (x.sessionId && !x.machine && term.kindOf(x.surfaceId) === 'ravenry') out.set(x.sessionId, inPane(x.surfaceId.slice('ravenry:'.length), x.surfaceId));
+  }
+  for (const [sid, h] of heldConversations()) {
+    const p = h.proc;
+    if (p.ravenryId) out.set(sid, inPane(p.ravenryId, term.tabIdFor('ravenry', p.ravenryId)));
+    else if (!out.has(sid)) out.set(sid, { ravenry: false, name: p.surfaceId ? term.nameOf('cmux') : p.itermId ? term.nameOf('iterm') : p.rexId ? term.nameOf('rex') : 'another terminal' });
+  }
+  return out;
+}
+
+// A folder macOS guards and the person has not allowed is never read for a name (`there` null).
+const conversationTitle = (r, project, there) => conversations.titleOf(pastConversations, r, {
+  shown: (x) => sentby.shownWords(x),
+  named: (x) => sessTopic.topicFor(x.prompt, { sessionId: x.id, own: { custom: x.custom, title: x.ai, aiTitle: x.ai }, remote: !there, folders: [x.cwd, project && project.folder], until: Date.parse(x.at) || null, names: knownNames, project: project ? project.name : null }) || undefined,
+});
+
+// GET /api/conversations: see docs/SESSIONS.md, Past conversations.
+async function conversationsView(q) {
+  await pastConversations.ready();
+  const place = conversationPlacer();
+  const want = q.get('projectId') || null;
+  const added = q.get('added') === '1';
+  const since = Date.now() - conversations.RECENT_DAYS * 24 * 3600 * 1000;
+  const list = [];
+  for (const r of pastConversations.all()) {
+    const w = place(r);
+    { const b = slice.breatheForeground(); if (b) await b; }
+    if (want ? !(w.project && w.project.id === want) : added && !w.project) continue;
+    list.push({ r, w });
+  }
+  const recent = list.filter((x) => Date.parse(x.r.at) >= since).length;
+  const pool = q.get('recent') === '1' ? list.slice(0, recent) : list;
+  const from = Math.max(0, Math.floor(Number(q.get('offset'))) || 0);
+  const n = Math.min(conversations.LIMIT_MAX, Math.max(1, Math.floor(Number(q.get('limit'))) || conversations.LIMIT));
+  const open = conversationsOpen();
+  const out = pool.slice(from, from + n).map(({ r, w }) => {
+    const o = open.get(r.id) || null;
+    const state = o ? (o.ravenry ? 'open' : 'running') : w.place.there === false ? 'gone' : 'continue';
+    return {
+      sessionId: r.id, assistant: r.kind, assistantName: asst.nameOf(r.kind), title: conversationTitle(r, w.project, w.place.there),
+      project: w.project ? { id: w.project.id, name: w.project.name, folder: w.project.folder } : w.folder ? { id: null, name: conversations.sayName(w.folder), folder: w.folder } : null,
+      folder: r.cwd, folderShort: homes.sayLocal(r.cwd), branch: r.branch, copy: w.place.copy, lastAt: new Date(Date.parse(r.at)).toISOString(),
+      lastMessage: r.last, lastFrom: r.lastBy, state, stateWords: conversations.SAYS[state].replace('{where}', (o && o.name) || ''), openIn: o,
+    };
+  });
+  const s = pastConversations.status();
+  return { ok: true, ready: s.ready, reading: s.reading, total: pool.length, recent, recentDays: conversations.RECENT_DAYS, ...(s.over ? { notRead: s.over } : {}), ...(s.error && !s.ready ? { error: 'Your past conversations could not be read.' } : {}), conversations: out };
+}
+
+// GET /api/setup/projects: the project folders of that history, for the first launch.
+async function conversationProjects() {
+  await pastConversations.ready();
+  const place = conversationPlacer();
+  const since = Date.now() - conversations.RECENT_DAYS * 24 * 3600 * 1000;
+  const by = new Map();
+  for (const r of pastConversations.all()) {
+    const { place: f, project, folder } = place(r);
+    { const b = slice.breatheForeground(); if (b) await b; }
+    if (!folder || (!project && !conversations.offered(folder, { home: HOME }))) continue;
+    const main = project ? project.folder : folder;
+    let g = by.get(main);
+    if (!g) by.set(main, g = { name: project ? project.name : conversations.sayName(main), path: main, short: homes.sayLocal(main), projectId: project ? project.id : null, recent: 0, total: 0, lastAt: new Date(Date.parse(r.at)).toISOString(), assistants: [], copies: new Set(), main: null });
+    g.total++;
+    if (Date.parse(r.at) >= since) g.recent++;
+    if (!g.assistants.includes(r.kind)) g.assistants.push(r.kind);
+    if (f.copy && f.there !== false && f.root) g.copies.add(f.root);
+    if (f.main) g.main = f.main;
+  }
+  const s = pastConversations.status();
+  const now = pastConversations.look([...by.keys()]);
+  const projects = [];
+  for (const g of by.values()) {
+    for (const c of pastConversations.copiesOf(g.main)) g.copies.add(c);
+    g.copies.delete(now.get(g.path).real);
+    // Gone: nothing to add.
+    if (!g.projectId && now.get(g.path).there === false) continue;
+    projects.push({ name: g.name, path: g.path, short: g.short, projectId: g.projectId, conversations: g.recent, allConversations: g.total, lastAt: g.lastAt, recent: g.recent > 0, assistants: asst.KINDS.filter((k) => g.assistants.includes(k)), copies: g.copies.size });
+  }
+  return { ok: true, ready: s.ready, reading: s.reading, recentDays: conversations.RECENT_DAYS, conversations: projects.reduce((n, p) => n + p.conversations, 0), projects };
 }
 
 // `fresh` (Move here, never over HTTP): a new pane even when the board's row
@@ -2643,12 +2765,19 @@ async function resumeSession(body, { fresh = false, known = null } = {}) {
     const holder = procHolding(sid);
     if (holder && holder.ravenryId) return { ok: true, already: true, surfaceId: term.tabIdFor('ravenry', holder.ravenryId), pane: { id: holder.ravenryId }, projectId: project.id };
     if (holder) {
-      const where = term.nameOf((s && s.term) || termOf(e) || (holder.surfaceId ? 'cmux' : holder.itermId ? 'iterm' : holder.rexId ? 'rex' : null));
+      const k = (s && s.term) || termOf(e) || (holder.surfaceId ? 'cmux' : holder.itermId ? 'iterm' : holder.rexId ? 'rex' : null);
+      const where = k ? term.nameOf(k) : 'another terminal';
       return { ok: false, status: 409, open: true, error: `It is still open in ${where}. Close it there first, then continue it here.` };
     }
     const kind = conv ? conv.kind : asst.kindOf((e && e.assistant) || (s && s.assistant) || (known && known.kind) || 'claude');
-    const cwd = [e && e.cwd, conv && conv.cwd, known && known.cwd, project.folder].find((d) => d && path.isAbsolute(d) && fs.existsSync(d)) || null;
-    if (!cwd) return { ok: false, status: 409, error: 'Its folder is gone, so there is nowhere to continue it.' };
+    // The folder it was in, as its own file says it: a session's events name the folder its last command went to,
+    // where Claude Code would not find it. One that is gone is said, never another folder in its place.
+    const tp = conv || !conversations.KINDS.includes(kind) ? null : (e && transcriptOf(e)) || asst.findTranscript(kind, sid, e && e.cwd);
+    const was = tp ? pastConversations.now(kind, tp) : null;
+    const cwd = [conv && conv.cwd, was && was.row.cwd, e && e.cwd, known && known.cwd, project.folder].find((d) => d && path.isAbsolute(d)) || null;
+    const shut = cwd && access.blockedRoot(cwd);
+    if (shut) return { ok: false, status: 409, error: access.folderView(cwd)?.state === 'waiting' ? access.waitingWords(shut, short) : access.refusedWords(shut, short) };
+    if (!cwd || !fs.existsSync(cwd)) return { ok: false, status: 409, error: 'Its folder is gone, so there is nowhere to continue it.' };
     // The model it ran on (resumed after a restart, SESS-053), else the assistant's default.
     const model = typeof b.model === 'string' && models.MODEL_ID.test(b.model) ? b.model : null;
     const pl = sessionstart.plan({ projectId: project.id, folder: cwd, assistant: kind, resume: sid, cols: b.cols, rows: b.rows }, {
@@ -2709,8 +2838,7 @@ async function holdersOf(sid) {
   await refreshProcs();
   const out = [];
   for (const p of procState.procs) {
-    const m = mapProc(p);
-    if (!((m && m.sessionId === sid) || p.argvSession === sid) || endedProcs.has(`${p.pid}@${p.startedAt}`)) continue;
+    if (!holdsConversation(p, sid) || endedProcs.has(`${p.pid}@${p.startedAt}`)) continue;
     const kind = p.ravenryId ? 'ravenry' : p.surfaceId ? 'cmux' : p.itermId ? 'iterm' : p.rexId ? 'rex' : termOf(ev.all.get(sid)) || null;
     out.push({ pid: p.pid, startedAt: p.startedAt, ravenryId: p.ravenryId || null, where: kind === 'ravenry' ? 'Ravenry' : term.nameOf(kind) || 'another terminal' });
   }
@@ -7909,6 +8037,11 @@ async function handleRequest(req, res) {
       if (!project) return sendJson(res, 404, { error: 'No such project.' });
       // view: what the phone shows of it (Continue, or Move to Ravenry while it is open elsewhere).
       try { const last = await lastConversation(project); return sendJson(res, 200, { ok: true, projectId: project.id, last, view: phonesess.lastView(last) }); } catch (err) { return sendJson(res, 500, { error: String(err.message || err) }); }
+    }
+    // Past conversations across projects, and the projects found in them (server/conversations.mjs).
+    if (req.method === 'GET' && (p === '/api/conversations' || p === '/api/setup/projects')) {
+      if (await refusedAsPerson(req, res, p)) return;
+      return sendJson(res, 200, p === '/api/conversations' ? await conversationsView(url.searchParams) : await conversationProjects());
     }
     if (req.method === 'GET' && p === '/api/works') return sendJson(res, 200, { ok: true, works: snapshot.works || [] });
     if (req.method === 'GET' && p === '/api/plan/draft') {

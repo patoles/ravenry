@@ -66,6 +66,24 @@ export function readNameFiles(dir = sessionsDir(), cache = new Map()) {
   return out;
 }
 
+/**
+ * The conversation each running Claude Code process says it is in, by pid:
+ * { pid: { sessionId, startedAt } }, from the same files, a process with no
+ * name too. What tells one open in a plain terminal when Ravenry's hooks
+ * never ran there and it was started with no id (the first launch). A file
+ * a crash left behind is told by `startedAt`, before its pid's new process.
+ */
+export function pidSessions(pids, dir = sessionsDir()) {
+  const out = new Map();
+  for (const pid of pids) {
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(dir, `${pid}.json`), 'utf8'));
+      if (UUID.test(String(j.sessionId || ''))) out.set(pid, { sessionId: String(j.sessionId).toLowerCase(), startedAt: Number(j.startedAt) || 0 });
+    } catch { /* none, or half written */ }
+  }
+  return out;
+}
+
 // The session a name file's process runs now: the newest session its hook
 // events name with that pid since the process started, else the file's own.
 export function sessionOf(file, evAll) {
