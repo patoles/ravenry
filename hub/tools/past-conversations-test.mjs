@@ -163,6 +163,12 @@ check('the projects found, last used first, a copy under its project, nothing fo
 check('each one: its recent conversations, its assistants, its copies, whether it is recent', fp(C('garden-planner')).conversations === 5 && JSON.stringify(fp(C('garden-planner')).assistants) === '["claude","codex"]' && fp(C('garden-planner')).copies === 2 && fp(C('garden-planner')).recent === true && fp(C('recipe-box')).copies === 1 && fp(C('tax-notes')).recent === false && fp(C('tax-notes')).conversations === 0 && fp(C('tax-notes')).allConversations === 1 && fp(C('tax-notes')).name === 'Tax notes', JSON.stringify(F));
 check('a folder macOS guards is listed and never asked for', of(S8).state === 'continue' && !boardLog.includes(`for ${GUARDED}`), boardLog.split('\n').filter((l) => /access/.test(l)).join('\n'));
 
+// ------------------------------------------------------------ what was said
+const X = (await get(`/api/conversations/chat?sessionId=${S3}`)).body;
+check('a past Codex conversation\'s messages: the person\'s words alone, its step, its reply', JSON.stringify((X.items || []).map((i) => [i.kind, i.kind === 'steps' ? i.what : i.text])) === JSON.stringify([['you', 'Print the planting calendar'], ['steps', 'Run npm'], ['reply', 'It prints on one page.']]), JSON.stringify(X));
+const Y = (await get(`/api/conversations/chat?sessionId=${S2}`)).body;
+check('a past Claude Code one\'s, and nothing for one that is not there', JSON.stringify((Y.items || []).map((i) => i.text)) === JSON.stringify(['Read a recipe from a photo', 'It reads the title and the steps now.']) && (await get(`/api/conversations/chat?sessionId=${uuid(99)}`)).status === 404, JSON.stringify(Y));
+
 // ------------------------------------------------------------ continue
 const resume = (projectId, sessionId) => post('/api/sessions/resume', { projectId, sessionId, cols: 100, rows: 30 });
 const ran = () => (fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8').trim().split('\n') : []);
@@ -190,6 +196,10 @@ if (BIN) {
   check('one the board has events for: in the folder it started in, not the one its last command went to', r4.status === 200 && ran()[2] === `${INNER}|--resume ${S4}`, JSON.stringify([r4.text, ran()]));
 } else console.log('SKIP  Continue in a real pane: set RAVENRYD_BIN to a ravenryd binary');
 
+// A Codex process is known by the conversation file it holds open (lsof), its newest.
+const { parseRollouts } = await import('../server/sessions.mjs');
+const held = parseRollouts(`p77\nfcwd\nn/x\nf12\nn/h/.codex/sessions/2026/12/30/rollout-2026-12-30T10-00-00-${S3}.jsonl\np78\nfcwd\nn/y\n`);
+check('a Codex process names its conversation by the file it holds open', held.get(77) === S3 && !held.has(78));
 check('nothing of the history was written', stamp(path.join(HOME, '.claude'), path.join(HOME, '.codex')) === before);
 board.kill('SIGTERM');
 if (fails) console.log(boardLog.slice(-2000));

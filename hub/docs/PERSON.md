@@ -136,6 +136,8 @@ session's review comments and the agent's replies).
 | `GET /api/works/proof/output` | person | It serves a checker run's whole output, which can be any file or command output on the person's Mac. |
 | `GET /api/works/proof/picture` | person | It serves a picture the checker took or the person's photo, which can show anything on their screen. |
 | `GET /api/conversations` | person | It lists the person's conversations in every project, with their titles and last words; an agent has no need of another project's. |
+| `GET /api/conversations/chat` | person | It reads what the person and an assistant said in any project; an agent has no need of another conversation's words. |
+| `GET /api/conversations/chat/image` | person | It serves the screenshots the person pasted into it, which can show anything on their screen. |
 | `GET /api/setup/projects` | person | It names every folder the person's assistants worked in, for the first launch. |
 | `/api/desk/reply` | person | The Desk types the person's words, or the option they picked, into a session; an agent would answer its own prompts. |
 | `/api/desk/draft-checks` | person | Give it a done-when types one line into a session asking it to draft its checks, as a reply from the Desk does; stopping the ask is the person's too. An agent would ask itself. |

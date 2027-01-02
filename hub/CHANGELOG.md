@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A Codex conversation has its chat, as a Claude Code one does: your
+  messages and pictures, its replies, and its steps in one quiet line. A
+  past conversation of either can be read before it is continued.
 - Your past conversations with Claude Code and Codex are listed across every
   project, newest first, each with its title, branch, last message and
   whether it can be continued, is open already, or its folder is gone.

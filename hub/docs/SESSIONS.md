@@ -162,6 +162,11 @@ Codex's on this Mac, every project together (`server/conversations.mjs`).
 - `state`: `continue`; `open` (in Ravenry: `openIn.pane`, `openIn.surfaceId`);
   `running` (in another terminal: `openIn.name`, offer Move here); `gone`.
 
+`GET /api/conversations/chat?sessionId=` (person only; `before`, `limit`):
+what was said in one, Claude Code's or Codex's, as `GET /api/desk/chat` gives
+an open one's (`server/chat.mjs`); its pictures at
+`/api/conversations/chat/image?sessionId=&ref=`.
+
 `GET /api/setup/projects` (person only), for the first launch: the folders
 found in it, last used first: `name`, `path`, `short`, `projectId` (null when
 not on the board), `conversations` (the last 14 days), `allConversations`,

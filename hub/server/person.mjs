@@ -125,6 +125,8 @@ export const ROUTES = [
   { m: 'GET', p: '/api/works/proof/picture', c: P, what: 'see a proof\'s picture', why: 'It serves a picture the checker took or the person\'s photo, which can show anything on their screen.' },
   // Past conversations (server/conversations.mjs)
   { m: 'GET', p: '/api/conversations', c: P, what: 'list past conversations', why: 'It lists the person\'s conversations in every project, with their titles and last words; an agent has no need of another project\'s.' },
+  { m: 'GET', p: '/api/conversations/chat', c: P, what: 'read a past conversation', why: 'It reads what the person and an assistant said in any project; an agent has no need of another conversation\'s words.' },
+  { m: 'GET', p: '/api/conversations/chat/image', c: P, what: 'see a picture of a past conversation', why: 'It serves the screenshots the person pasted into it, which can show anything on their screen.' },
   { m: 'GET', p: '/api/setup/projects', c: P, what: 'see the projects found on this Mac', why: 'It names every folder the person\'s assistants worked in, for the first launch.' },
   // The Desk (server/index.mjs deskWrite)
   { m: 'POST', p: '/api/desk/reply', c: P, what: 'reply to a session from the Desk', why: 'The Desk types the person\'s words or pick into a session; an agent would answer its own prompts.' },

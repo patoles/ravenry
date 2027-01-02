@@ -2696,6 +2696,27 @@ async function conversationsView(q) {
   return { ok: true, ready: s.ready, reading: s.reading, total: pool.length, recent, recentDays: conversations.RECENT_DAYS, ...(s.over ? { notRead: s.over } : {}), ...(s.error && !s.ready ? { error: 'Your past conversations could not be read.' } : {}), conversations: out };
 }
 
+// GET /api/conversations/chat?sessionId=&before=&limit= and
+// /api/conversations/chat/image?sessionId=&ref=: what was said in a past
+// conversation, before it is continued, as GET /api/desk/chat gives an open
+// one's (server/chat.mjs).
+async function conversationChat(res, p, q) {
+  const sid = assistantsReg.sessionIdOf(q.get('sessionId'));
+  if (sid && !pastConversations.find(sid)) await pastConversations.ready();
+  const r = sid ? pastConversations.find(sid) : null;
+  if (!r) return sendJson(res, 404, { error: 'No such conversation.' });
+  if (p.endsWith('/image')) {
+    const pic = chat.chatImage(r.file, q.get('ref') || '');
+    if (!pic) return sendJson(res, 404, { error: 'Not a picture of this conversation.' });
+    res.writeHead(200, { 'Content-Type': pic.type, 'Content-Length': pic.bytes.length, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+    return res.end(pic.bytes);
+  }
+  const before = q.get('before');
+  const page = chat.chatPage(r.file, { before, limit: q.get('limit'), running: false });
+  if (!page) return sendJson(res, before ? 400 : 404, { error: before ? 'That cursor is not one of this conversation\'s.' : 'That conversation cannot be read.' });
+  return sendJson(res, 200, { ok: true, sessionId: sid, assistant: r.kind, ...page });
+}
+
 // GET /api/setup/projects: the project folders of that history, for the first launch.
 async function conversationProjects() {
   await pastConversations.ready();
@@ -7102,7 +7123,7 @@ async function deskChat(req, res, p, url) {
   const key = String(url.searchParams.get('key') || '');
   const b = key ? boardTabs.find((x) => sidebar.sessionKey(x.project.id, x.s) === key) : null;
   const file = b && b.s.transcript && b.s.transcript.path;
-  if (!file || !(chat.isClaudeTranscript(file) || places.isMirroredTranscript(file))) return sendJson(res, 404, { error: b && sessionMachine(b.s) ? `Its chat is on its way from ${sessionMachine(b.s)}.` : 'No chat for that session: Ravenry reads the chats of Claude Code sessions.' });
+  if (!file || !(chat.isChatFile(file) || places.isMirroredTranscript(file))) return sendJson(res, 404, { error: b && sessionMachine(b.s) ? `Its chat is on its way from ${sessionMachine(b.s)}.` : 'No chat for that session: Ravenry reads the chats of Claude Code and Codex sessions.' });
   if (p === '/api/desk/chat/image') {
     const pic = chat.chatImage(file, url.searchParams.get('ref') || '');
     if (!pic) return sendJson(res, 404, { error: 'Not a picture of this session\'s chat.' });
@@ -8039,8 +8060,9 @@ async function handleRequest(req, res) {
       try { const last = await lastConversation(project); return sendJson(res, 200, { ok: true, projectId: project.id, last, view: phonesess.lastView(last) }); } catch (err) { return sendJson(res, 500, { error: String(err.message || err) }); }
     }
     // Past conversations across projects, and the projects found in them (server/conversations.mjs).
-    if (req.method === 'GET' && (p === '/api/conversations' || p === '/api/setup/projects')) {
+    if (req.method === 'GET' && (p === '/api/conversations' || p === '/api/setup/projects' || p === '/api/conversations/chat' || p === '/api/conversations/chat/image')) {
       if (await refusedAsPerson(req, res, p)) return;
+      if (p.startsWith('/api/conversations/')) return await conversationChat(res, p, url.searchParams);
       return sendJson(res, 200, p === '/api/conversations' ? await conversationsView(url.searchParams) : await conversationProjects());
     }
     if (req.method === 'GET' && p === '/api/works') return sendJson(res, 200, { ok: true, works: snapshot.works || [] });

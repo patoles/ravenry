@@ -149,6 +149,7 @@ jobs:
           node hub/tools/outside-terminal-test.mjs 2>&1 | tee -a "$RUNNER_TEMP/test.log"
           node hub/tools/last-conversation-test.mjs 2>&1 | tee -a "$RUNNER_TEMP/test.log"
           node hub/tools/past-conversations-test.mjs 2>&1 | tee -a "$RUNNER_TEMP/test.log"
+          node hub/tools/chat-codex-test.mjs 2>&1 | tee -a "$RUNNER_TEMP/test.log"
           node hub/tools/reap-test.mjs 2>&1 | tee -a "$RUNNER_TEMP/test.log"
           node hub/tools/person-routes-test.mjs 2>&1 | tee -a "$RUNNER_TEMP/test.log"
           node hub/tools/phone-app-test.mjs 2>&1 | tee -a "$RUNNER_TEMP/test.log"
