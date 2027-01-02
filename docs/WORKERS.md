@@ -858,7 +858,7 @@ first blue, and a note on the purple tint under it.
 
   A version not in the table runs on cards and the board says so once,
   quietly (never an alert): "Claude Code is a newer version",
-  "Claude Code 2.1.400 runs on cards untested", the version tried, OK (kept
+  "Claude Code 2.1.400 is new to Ravenry", the version tried, OK (kept
   in workers.json `told`, never said again for that version) and Run it in
   its terminal instead. 2.1.333 (this Mac's own Claude Code on 2026-12-01)
   was tried live the step 1 way, through Ravenry's runner outside any

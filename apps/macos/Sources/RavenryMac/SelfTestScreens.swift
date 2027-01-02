@@ -13,7 +13,7 @@ extension SelfTestBoard {
         // A busy pane closed on the way is closed; the real sheet only where a check asks (screenTermWin).
         Workspace.testCloseAnswer = (true, false)
         let hub = board.hub
-        check("hub_state", wait(20) { (hub.state?.projects.count ?? 0) >= 5 }, hub.url)
+        check("hub_state", wait(20) { (hub.state?.projects.count ?? 0) >= (name == "newdesklive" ? 1 : 5) }, hub.url)
         settle(0.6)
         switch name {
         case "brief": screenBrief()

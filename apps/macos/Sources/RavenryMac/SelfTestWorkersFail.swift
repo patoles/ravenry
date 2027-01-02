@@ -76,7 +76,7 @@ extension SelfTestBoard {
         size(1440, 900)
         board.render(force: true)
         settle(0.5)
-        _ = call("untested", lead: "Claude Code is a newer version", title: "Claude Code 2.1.400 runs on cards untested", rows: ["dismiss", "terminal"], press: "dismiss", shot: "mac-untested-call.png")
+        _ = call("untested", lead: "Claude Code is a newer version", title: "Claude Code 2.1.400 is new to Ravenry", rows: ["dismiss", "terminal"], press: "dismiss", shot: "mac-untested-call.png")
         note("untested")
 
         // A turn gone quiet.

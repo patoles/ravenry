@@ -839,6 +839,10 @@ extension DeskView {
             let mark = str(s, "mark").map { ND.fix(ND.small(t($0 == "new" ? "nd.stepNew" : "nd.stepChanged"))) }
             let w = vstack([talkWords(str(s, "text") ?? "")] + stepMore(s), spacing: 2)
             (w.arrangedSubviews.first as? NSTextField)?.isSelectable = false
+            // Its words take the row, not the width of the small line under them.
+            let wide = w.arrangedSubviews[0].widthAnchor.constraint(equalToConstant: 2000)
+            wide.priority = .init(490)
+            wide.isActive = true
             let h = hstack([NDNumber(num(s["n"])), w, mark], spacing: 12)
             h.alignment = .top
             // A step moved or taken out from its menu; anything else is said in words.

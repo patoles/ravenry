@@ -24,11 +24,39 @@ struct NDWait {
 }
 
 extension DeskView {
+    /// Said for information, nothing waits on it: an agent's version Ravenry was not tried on. Its line is at the
+    /// column's foot, never under Waiting for you and never counted.
+    static func ndNote(_ cp: [String: Any]) -> Bool { (cp["call"] as? [String: Any])?["type"] as? String == "untested" }
+    /// Those lines: a press opens one in its place, with its answers.
+    private func ndNotes(_ st: HubState, _ calls: [[String: Any]], _ gap: CGFloat) -> [NSView] {
+        var out: [NSView] = []
+        for cp in calls where DeskView.ndNote(cp) {
+            guard let id = cp["id"] as? String else { continue }
+            out.append(ND.space(out.isEmpty ? 24 : gap))
+            if nd.note == id { out.append(part("card:note:\(id)", DeskView.sigOf([cp]) + partCtx([id])) { callCard(st, cp) }); continue }
+            let words = ((cp["words"] as? [String: Any])?["call"] as? [String: Any])?["title"] as? String ?? (cp["words"] as? [String: Any])?["title"] as? String ?? cp["title"] as? String ?? ""
+            out.append(part("nd:note:\(id)", words + partCtx([])) {
+                ndLine([DeskMark("info", "tx3", size: 14), yields(ND.small(words)), Icon("chevron", "tx3", size: 12)], key: "note:\(id)", height: ndRail ? 36 : 40, fill: nil, a11y: words) { [weak self] in self?.nd.note = id; self?.ndAgain() }
+            })
+        }
+        return out
+    }
+    /// What was just answered here, the last one only, and not in the conversation that is open: there it shows by itself.
+    private func ndAnswered(_ st: HubState) -> [NSView] {
+        let open = detailShown ? nd.talks.open.flatMap { ndTalkRow(st, $0) } : nil
+        let key = open.flatMap { r in (r["surfaceId"] as? String).map { "\(talkPid(r))/\($0)" } } ?? (detailShown ? selectedSession : nil)
+        let sid = key.flatMap { st.find($0)?.session.sessionId }, task = st.work(open?["work"] as? String)?.title
+        func here(_ a: Notices.Answered) -> Bool { a.session != nil && a.session == sid || open != nil && a.projectId == open.map { talkPid($0) } && a.title == task }
+        let a = Notices.shared.answered.values.filter { a in !DeskView.openCalls(st).contains { $0["id"] as? String == a.id } }.sorted { $0.at > $1.at }
+            .first { !here($0) || ($0.decision?.until ?? .distantPast) > When.now() }
+        return a.map { [answeredLine($0)] } ?? []
+    }
+
     /// What waits for the person, in the order of the page.
     func ndWaits(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> [NDWait] {
         var out: [NDWait] = []
         let raw = { (w: HubWork?) -> Any in w?.raw ?? NSNull() }
-        for cp in calls {
+        for cp in calls where !DeskView.ndNote(cp) {
             let id = cp["id"] as? String ?? "", kind = cp["kind"] as? String ?? "ask", pid = cp["projectId"] as? String ?? ""
             let sk = (cp["projectId"] as? String).flatMap { p in (cp["surfaceId"] as? String).map { "\(p)/\($0)" } }
             let plain = ["ask", "approve", "permission", "call", "pick"].contains(kind)
@@ -107,7 +135,7 @@ extension DeskView {
         if selected == nil, selectedSession == nil, let id = nd.talks.open, let r = ndTalkRow(st, id) { return ndTalkWait(r, ndWaits(st, shown(st, nil), DeskView.openCalls(st), st.deskSessions)) != nil ? "talk:\(id)" : nil }
         guard selected == nil, panelTab == .chat, let k = selectedSession, let x = anySession(st, k) else { return nil }
         if x.group == "calls" { return k }
-        if DeskView.openCalls(st).contains(where: { $0["projectId"] as? String == x.project && $0["surfaceId"] as? String == x.surfaceId }) { return k }
+        if DeskView.openCalls(st).contains(where: { !DeskView.ndNote($0) && $0["projectId"] as? String == x.project && $0["surfaceId"] as? String == x.surfaceId }) { return k }
         return st.works.contains { w in w.gate != nil && w.project == x.project && w.liveSessions.contains { $0["surfaceId"] as? String == x.surfaceId } } ? k : nil
     }
     /// Its question folded to a line: one at the right is open in its stead.
@@ -147,7 +175,7 @@ extension DeskView {
         out.append(part("nd:waitHead", "\(n ?? 0)|\(also)") { ND.slot(ndHead(t(also ? "nd.alsoWaiting" : "nd.waiting"), n), 48) })
         out.append(ND.space(ndRail ? 8 : 16))
         // What was just answered here, with its Undo while it lasts; the sessions coming back after a restart.
-        var said = answeredLines(st)
+        var said = ndAnswered(st)
         if DeskView.restartCall(st) == nil, let w = DeskView.restartAnswered(st), let c = DeskView.restartState(st) {
             said.insert(part("restart:line", DeskView.sigOf([c, w]) + partCtx([DeskView.restartKey])) { restartLine(c, w) }, at: 0)
         }
@@ -207,6 +235,7 @@ extension DeskView {
             out.append(ND.space(12))
             out += ndDone(ws)
         }
+        out += ndNotes(st, calls, gap)
         return out
     }
 
@@ -235,7 +264,7 @@ extension DeskView {
         case "pdesk.kindApprove": return t("nd.bandCommand")
         case "desk.backToYou": return t("nd.bandReplied")
         case "pdesk.kindDraft": return t("nd.bandDraft")
-        case "pdesk.kindHand", "pdesk.kindUnproven", "pdesk.kindGate": return t("nd.bandCheck")
+        case "pdesk.kindHand", "pdesk.kindUnproven": return t("nd.bandCheck")
         case "pdesk.kindFailed": return t("nd.bandFailed")
         case "restart.callKind": return t("nd.bandRestart")
         default: return t(h.mark == "shield" ? "nd.bandCommand" : "nd.bandQuestion")
@@ -247,7 +276,7 @@ extension DeskView {
     /// the task and the wait, all said over it.
     func ndShell(_ h: CallHead, _ body: [NSView?], key: String, press: @escaping () -> Void) -> NSView {
         let inChat = drawingPanel
-        let row = hstack([DeskMark(h.mark == "ask" || h.mark == "pick" ? "ask" : h.mark, "you", size: 17), yields(ND.strong(DeskView.ndBand(h), "you")), inChat ? nil : ND.fix(ND.small(ND.waited(h.at)))], spacing: 8,
+        let row = hstack([DeskMark(["ask", "pick", "gate"].contains(h.mark) ? "ask" : h.mark, "you", size: 17), yields(ND.strong(DeskView.ndBand(h), "you")), inChat ? nil : ND.fix(ND.small(ND.waited(h.at)))], spacing: 8,
                          insets: NSEdgeInsets(top: 0, left: 16, bottom: 0, right: 16))
         let band = boxed(row, fill: "you-t", radius: 0, insets: NSEdgeInsetsZero)
         row.heightAnchor.constraint(equalToConstant: 36).isActive = true

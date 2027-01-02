@@ -1208,7 +1208,7 @@ let n = 1;
 let perfAt = 0, perfN = 0;
 // --screen settings turns each of its switches by a click and by Space (SelfTestSwitches.swift): 420 s too. --screen
 // desk ran to 380 s before its cards' boxes were each clicked, typed in and sent (SelfTestDeskBoxClick.swift): 540 s.
-while (!exited && Date.now() - t0 < (SCREEN === 'controls' ? 1200000 : SCREEN === 'desk' ? 540000 : PAGES || WRITE || SESSB || AWAY || DESK || SCREEN === 'settings' ? 420000 : 240000)) {
+while (!exited && Date.now() - t0 < (SCREEN === 'controls' ? 1200000 : SCREEN === 'desk' || SCREEN === 'newdesk' ? 540000 : PAGES || WRITE || SESSB || AWAY || DESK || SCREEN === 'settings' ? 420000 : 240000)) {
   if (n <= 2 && fs.existsSync(`${result}.arrive-${n}`)) {
     // Decisions: an agent saves one now (inside its undo minute). --screen panel: the board goes down.
     if (PAGES) await writeFixtures(); else if (ANSWERS) await answersArrive(n); else if (WRITE) writeArrive(hub, n); else if (SCREEN === 'decisions' || SCREEN === 'notices') await recordLive(hub.url, n); else if (DAEMONS) shells(await serve(NEW, 'daemon-new.log'), 'new'); else if (GONE) daemon.kill('SIGKILL'); else if (SCREEN === 'reply') { const f = JSON.parse(fs.readFileSync(hub.fake, 'utf8')); f.prompts['sf-3'].typed = ''; fs.writeFileSync(hub.fake, JSON.stringify(f)); } else if (SCREEN === 'panel') hub.stop(); else if (SCREEN === 'deskaccept') await hub.work(ACCEPT_PROJECT, 'Some lessons still read stiff, smooth the wording', 'Smoothing the lesson wording.'); else await hub.arrive(...arrivals[n - 1]);

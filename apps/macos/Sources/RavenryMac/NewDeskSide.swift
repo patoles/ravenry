@@ -100,8 +100,8 @@ extension DeskView {
         out.append(part("side:head", "") { hstack([ND.small(t("nd.projects")), spring()], spacing: 0, insets: NSEdgeInsets(top: 1, left: 8, bottom: 2, right: 8)) })
         // Who waits, who works, by project; busy, a line each; else their tasks under them.
         let talks = ndTalkWorking(st)
-        let works = Set(DeskView.plans(st, ws).map(\.project) + ds.filter { $0.group == "moving" }.map(\.project) + talks.map { talkPid($0) })
-        let busyNow = n + DeskView.plans(st, ws).count + ds.filter { $0.group == "moving" && !$0.inWork }.count + talks.count >= 3
+        let works = Set(ndMoving(st, ws).map(\.project) + ds.filter { $0.group == "moving" }.map(\.project) + talks.map { talkPid($0) })
+        let busyNow = n + ndMoving(st, ws).count + ds.filter { $0.group == "moving" && !$0.inWork }.count + talks.count >= 3
         var first: [String] = []
         for w in nd.shown where !w.pid.isEmpty && !first.contains(w.pid) { first.append(w.pid) }
         let waiting = Set(first)

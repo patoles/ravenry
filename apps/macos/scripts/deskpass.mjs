@@ -51,31 +51,59 @@ const slug = (d) => d.replace(/[^A-Za-z0-9]/g, '-');
 const real = path.join(REAL, '.claude', 'projects');
 const made = () => { try { return fs.readdirSync(real).filter((n) => n.includes(slug(TMP).replace(/^-+/, '')) || n.includes(slug(T).replace(/^-+/, ''))); } catch { return []; } };
 let B = null, app = null;
-const end = (c) => {
+const tidy = () => {
   try { app && app.exitCode === null && app.kill(); } catch { /* gone */ }
   if (B) B.stop();
   for (const n of made()) fs.rmSync(path.join(real, n), { recursive: true, force: true });
   fs.rmSync(TMP, { recursive: true, force: true });
   if (!process.env.DESKPASS_KEEP) fs.rmSync(T, { recursive: true, force: true });
-  process.exit(c);
 };
+// On any way out, a signal's included.
+process.on('exit', tidy);
+const end = (c) => process.exit(c);
 process.on('unhandledRejection', (e) => { console.error(e); end(1); });
 process.on('SIGTERM', () => end(1)); process.on('SIGINT', () => end(1));
 
+// Claude Code keeps these two folders' conversations in this run's own place, which is all the board reads: never the
+// person's. (Its home names them by the folder; a link there, taken away at the end.)
+const own = path.join(T, 'home', '.claude', 'projects');
+for (const d of [dir, copy]) { fs.mkdirSync(path.join(own, slug(d)), { recursive: true }); fs.symlinkSync(path.join(own, slug(d)), path.join(real, slug(d))); }
+
 // The conversation had before, in the copy outside the project's folder, as in a terminal.
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(RAVENRY|MC_|CLAUDE)/.test(k)));
-const said = JSON.parse(execFileSync(shell, ['-p', 'Remember the word marigold for later. Say only: kept.', '--output-format', 'json'], { cwd: copy, env: clean, encoding: 'utf8', timeout: 180000 }));
-const past = said.session_id;
-console.log(`past conversation ${past} in ${copy}: ${said.result}`);
+const keys = path.join(T, 'terminal.exp');
+fs.writeFileSync(keys, `log_user 0
+spawn -noecho ${shell}
+stty rows 40 columns 120 < $spawn_out(slave,name)
+proc rest {s} { set timeout $s; expect { eof { exit 1 } timeout {} } }
+rest 8
+# "Trust this folder?": this run made it. The second answer is yes.
+send "\\033\\[B"
+rest 1
+send "\\r"
+rest 8
+send "Remember the word marigold for the reminders. Say only: kept."
+rest 1
+send "\\r"
+rest 25
+send "/exit"
+rest 1
+send "\\r"
+rest 5
+`);
+try { execFileSync('/usr/bin/expect', ['-f', keys], { cwd: copy, env: { ...clean, TERM: 'xterm-256color' }, timeout: 110000 }); } catch { /* it ended by itself */ }
+const kept = path.join(own, slug(copy));
+const file = fs.readdirSync(kept).filter((n) => n.endsWith('.jsonl')).find((n) => fs.readFileSync(path.join(kept, n), 'utf8').includes('marigold'));
+if (!file) { console.error('the conversation in a terminal was not had'); end(1); }
+const past = path.basename(file, '.jsonl');
+console.log(`past conversation ${past} in ${copy}`);
 
 B = await startWorkerBoard({ T, bin: BIN, env: { ...WHO, RAVENRY_TALK_CLAUDE: talk, RAVENRY_WORKER_CLAUDE: talk, RAVENRY_TALK_CODEX: '0', RAVENRY_TALK_OPENCODE: '0', RAVENRY_TALK_AGY: '0' } });
 const regF = path.join(B.mc, 'projects.json');
 const reg = JSON.parse(fs.readFileSync(regF, 'utf8'));
 reg.settings.launchCommand = shell;
-reg.projects = [...reg.projects.filter((p) => p.id === 'chord-lab'), { id: 'watering-days', name: 'Watering days', folder: dir, workspaces: [], brief: null }];
+reg.projects = [{ id: 'watering-days', name: 'Watering days', folder: dir, workspaces: [], brief: null }];
 fs.writeFileSync(regF, JSON.stringify(reg));
-// Where the board looks for conversations: this run's only, never the person's.
-for (const n of made()) fs.symlinkSync(path.join(real, n), path.join(B.home, '.claude', 'projects', n));
 await until(async () => (await B.state()).projects.some((p) => p.id === 'watering-days'));
 
 const user = path.join(T, 'user'); fs.mkdirSync(user, { recursive: true });

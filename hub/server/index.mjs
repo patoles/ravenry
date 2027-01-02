@@ -6326,6 +6326,7 @@ async function talksStartWork(t, d, { session = null, carry = null } = {}) {
     const words = [
       `I pressed Start on your plan. From now on you may change files and run commands in ${cwd}: what you were told about only reading, and about the ravenry block, no longer holds.`,
       'First read CLAUDE.md or AGENTS.md there if there is one, and follow it.',
+      'I read what you write here as a conversation: a few plain sentences, in the words of our talk. The names of the machinery (the brief or BRIEF.md, gates, worktrees, commits) stay out of it, and a question to me is written once, not also in your message.',
       made ? workTreePrompt(project, file, w.title, []) : planrun.startPrompt(project, file, w.title, []),
       ...(made ? [sessionstart.worktreeNote({ branch: made.branch, folder: made.folder, brief: registry.briefPath(project) })] : []),
     ].join(' ');

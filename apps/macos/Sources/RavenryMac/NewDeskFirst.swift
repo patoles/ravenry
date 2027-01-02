@@ -180,8 +180,11 @@ final class NDFirst: Flipped {
         where_.lineBreakMode = .byTruncatingMiddle
         where_.alignment = .right
         where_.setContentCompressionResistancePriority(.init(600), for: .horizontal)
-        let right = vstack([where_, copies > 0 ? ND.fix(ND.small(t(copies == 1 ? "nd.oneCopy" : "nd.nCopies", ["n": "\(copies)"]))) : nil], spacing: 2)
-        right.alignment = .trailing
+        let more = copies > 0 ? ND.small(t(copies == 1 ? "nd.oneCopy" : "nd.nCopies", ["n": "\(copies)"])) : nil
+        // A column's lines share one width: this one gives way, so the path over it is whole.
+        more?.alignment = .right
+        more?.setContentHuggingPriority(.init(150), for: .horizontal)
+        let right = vstack([where_, more], spacing: 2)
         right.setHuggingPriority(.init(200), for: .horizontal)
         let left = vstack([ND.strong(name, on ? "tx" : "tx2"), meta], spacing: 2)
         left.setContentCompressionResistancePriority(.init(500), for: .horizontal)

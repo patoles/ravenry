@@ -58,12 +58,21 @@ extension DeskView {
         for x in st.deskSessions where !["idle", "stale"].contains(x.group) || x.key == selectedSession { if let id = st.find(x.key)?.session.sessionId { busyIds.insert(id) } }
         if let k = selectedSession, let id = st.find(k)?.session.sessionId { busyIds.insert(id) }
         if let p = nd.pastShown { busyIds.insert(p) }
-        let rows = nd.past.rows.filter { !busyIds.contains($0["sessionId"] as? String ?? "") }, talks = ndTalkPast(st)
+        let rows = nd.past.rows.filter { !busyIds.contains($0["sessionId"] as? String ?? "") }, talks = ndTalkPast(st) + ndWorkPast(st)
         if talks.isEmpty { return rows }
         return (talks + rows).enumerated().sorted { a, b in
             let x = When.date(a.element["lastAt"] as? String) ?? .distantPast, y = When.date(b.element["lastAt"] as? String) ?? .distantPast
             return x != y ? x > y : a.offset < b.offset
         }.map(\.element)
+    }
+
+    /// The tasks begun that nothing works on now, where each stopped; a press opens the task.
+    private func ndWorkPast(_ st: HubState) -> [[String: Any]] {
+        ndResting(st, st.works).filter { ndTalkOf(st, work: $0.id) == nil && $0.id != selected }.map { w in
+            let p = w.raw["plan"] as? [String: Any], n = (p?["current"] as? NSNumber)?.intValue ?? 0, of = (p?["total"] as? NSNumber)?.intValue ?? 0
+            return ["sessionId": "work:\(w.id)", "assistant": (w.sessions.last)?["assistant"] as? String ?? "", "title": w.title, "branch": w.worktreeBranch ?? NSNull(), "lastAt": w.activeAt ?? "", "state": "task",
+                    "project": ["id": w.project, "name": w.projectName], "stopped": n > 0 && of > 1 ? t("nd.stoppedAt", ["n": "\(n)", "of": "\(of)"]) : ""]
+        }
     }
 
     func ndPastCount(_ n: Int) -> String {
@@ -81,7 +90,7 @@ extension DeskView {
         let few = Array(rows.prefix(most))
         let data = few.map { r -> [Any] in
             let id = r["sessionId"] as? String ?? ""
-            return [id, r["title"] ?? "", r["state"] ?? "", r["branch"] ?? "", ND.ago(r["lastAt"] as? String), r["project"] ?? NSNull(), nd.errors[id] ?? "", nd.going?.id == id, r["openIn"] ?? NSNull()]
+            return [id, r["title"] ?? "", r["state"] ?? "", r["branch"] ?? "", ND.ago(r["lastAt"] as? String), r["project"] ?? NSNull(), nd.errors[id] ?? "", nd.going?.id == id, r["openIn"] ?? NSNull(), r["stopped"] ?? ""]
         }
         let older = most > rows.count && !nd.past.older && nd.past.total > nd.past.recent
         let more = !nd.pastAll && most < rows.count && ndWorks(st, shown(st, nil), st.deskSessions)
@@ -115,7 +124,7 @@ extension DeskView {
         }
         let err = nd.errors[id].map { ND.small($0, "bad") }
         err?.toolTip = nd.errors[id]
-        let words = vstack([yields(ND.strong(title), fill: false), err ?? hstack([ND.fix(ND.small(project)), ND.fix(ND.small(ND.ago(r["lastAt"] as? String))), b, spring()], spacing: 8)], spacing: 1)
+        let words = vstack([yields(ND.strong(title), fill: false), err ?? hstack([ND.fix(ND.small(project)), ND.fix(ND.small(ND.ago(r["lastAt"] as? String))), b, (r["stopped"] as? String).flatMap { $0.isEmpty ? nil : ND.fix(ND.small($0)) }, spring()], spacing: 8)], spacing: 1)
         let p = ndOpens(hstack([mark, words, spring(), ndGoOn(r, key: "nd:go:\(id)")], spacing: 12), key: "past:\(id)", fill: nil, ring: nil, radius: 8, insets: NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0), hover: "sheet",
                         a11y: [title, project, ND.ago(r["lastAt"] as? String), branch ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")) { [weak self] in self?.ndOpenPast(id) }
         p.heightAnchor.constraint(equalToConstant: 56).isActive = true
@@ -126,6 +135,7 @@ extension DeskView {
     private func ndGoOn(_ r: [String: Any], key: String, primary: Bool = false) -> NSView {
         let id = r["sessionId"] as? String ?? "", state = r["state"] as? String ?? "continue"
         if nd.going?.id == id { return ND.fix(ND.small(t("nd.opening"))) }
+        if state == "task" { return Icon("chevron", "tx2", size: 12) }
         if state == "gone" { return ND.fix(ND.small(t("nd.folderGone"))) }
         if r["project"] is NSNull || r["project"] == nil { return ND.fix(ND.small(t("nd.homeFolder"))) }
         let words = t(state == "running" ? "nd.moveHere" : "nd.continue")
@@ -143,6 +153,7 @@ extension DeskView {
 
     /// Opens one in the middle to read; one open in Ravenry opens as it is.
     func ndOpenPast(_ id: String) {
+        if id.hasPrefix("work:") { if let w = current?.work(String(id.dropFirst(5))) { ndOpen(work: w) }; return }
         if id.hasPrefix("talk:") { ndOpenTalk(String(id.dropFirst(5))); return }
         guard let r = nd.past.rows.first(where: { $0["sessionId"] as? String == id }) else { return }
         log.append("past open \(id)")

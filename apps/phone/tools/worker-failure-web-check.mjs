@@ -125,7 +125,7 @@ try {
   }
 
   // Its untested version.
-  await call('untested', { lead: 'Claude Code is a newer version', has: ['Claude Code 2.1.400 runs on cards untested', 'Ravenry was tried on', 'Claude Code 2.1.333', 'Said once.'], rows: ['dismiss', 'terminal'], tap: 'dismiss', shotName: 'phone-untested-call-412.png' });
+  await call('untested', { lead: 'Claude Code is a newer version', has: ['Claude Code 2.1.400 is new to Ravenry', 'Ravenry was tried on', 'Claude Code 2.1.333', 'Said once.'], rows: ['dismiss', 'terminal'], tap: 'dismiss', shotName: 'phone-untested-call-412.png' });
 
   // A turn gone quiet: Wait, then Stop.
   await idle();

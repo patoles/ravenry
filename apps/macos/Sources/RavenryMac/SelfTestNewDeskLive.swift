@@ -24,6 +24,7 @@ extension SelfTestBoard {
         say("desk", d.current?.project(pid) != nil && d.fields["nd:box"]?.window != nil, "agents \(d.nd.talks.agents.compactMap { $0["id"] as? String })")
 
         // An open question, read from the project.
+        d.ndOpenBox(); settle(0.3)
         d.ndPickProject(pid)
         let m = d.whoMenu("claude", nil) { k, x in d.nd.talks.who = (k, x); d.ndAgain() }
         if let i = m.items.first(where: { $0.title == "Claude Code" })?.submenu, let n = i.items.firstIndex(where: { $0.title.contains("Haiku") }) { i.performActionForItem(at: n) }

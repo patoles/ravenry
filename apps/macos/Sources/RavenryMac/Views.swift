@@ -809,6 +809,14 @@ final class StackScroll: NSScrollView {
     /// Each row's width constraint, kept while the row stays.
     private var widths: [ObjectIdentifier: NSLayoutConstraint] = [:]
 
+    /// The room at its sides: the rows it holds already take the new width too (a row put in before the sides were set
+    /// kept the whole width and stood wider than the others).
+    func sides(_ l: CGFloat, _ r: CGFloat) {
+        guard stack.edgeInsets.left != l || stack.edgeInsets.right != r else { return }
+        stack.edgeInsets.left = l; stack.edgeInsets.right = r
+        for c in widths.values where c.constant != -(l + r) { c.constant = -(l + r) }
+    }
+
     /// Its rows replaced, the place it was scrolled to kept. A row given again (the same view) stays where it is, laid
     /// out as it was: only the rows that changed are added, moved or taken out. `spacing`: the room after a row when
     /// it is not the stack's own.

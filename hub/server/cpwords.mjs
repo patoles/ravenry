@@ -260,12 +260,12 @@ const windowWords = (w) => (!w ? null : WINDOW[w] || String(w).replace(/^(\d+) d
 export function callWords(cp) {
   const c = (cp && cp.call) || {};
   const name = fullName(cp);
-  const term = { act: 'terminal', label: 'Open in terminal', sub: 'Its own screen, on the same session', mark: 'term', look: '', said: 'Opened in its terminal' };
+  const term = { act: 'terminal', label: 'Open in terminal', sub: 'Its own screen, in the same conversation', mark: 'term', look: '', said: 'Opened in its terminal' };
   const base = { type: c.type || 'other', resetsAt: c.resetsAt || null, code: false };
   switch (c.type) {
     case 'stuck': return { ...base, lead: `${name} seems stuck`, mark: 'clock', title: `No word from it for ${c.mins || 1} min`, where: 'The last thing it did', command: c.last || 'It had just started its turn.',
       options: [
-        { act: 'stop', label: 'Stop the turn', sub: 'Its session stays; write to it to go on', mark: 'stop', look: 'pri', said: 'Stopped' },
+        { act: 'stop', label: 'Stop the turn', sub: 'Nothing is lost; write to it to go on', mark: 'stop', look: 'pri', said: 'Stopped' },
         { act: 'wait', label: `Wait ${c.waitMins || 5} more minute${(c.waitMins || 5) === 1 ? '' : 's'}`, sub: 'Ravenry asks again if it stays quiet', mark: 'clock', look: '', said: 'Waiting' },
         term,
       ],
@@ -280,7 +280,7 @@ export function callWords(cp) {
           term,
         ]
         : [
-          at ? { act: 'goon', label: 'Go on at {reset}', sub: 'It picks up where it stopped, on the same session', mark: 'clock', look: 'pri', said: 'Goes on at its reset' }
+          at ? { act: 'goon', label: 'Go on at {reset}', sub: 'It picks up where it stopped, in the same conversation', mark: 'clock', look: 'pri', said: 'Goes on at its reset' }
             : { act: 'retry', label: 'Try again now', sub: 'If its limit has come back, it goes on', mark: 'loop', look: 'pri', said: 'Trying again' },
           term,
           { act: 'dismiss', label: 'Leave it stopped', sub: 'Write to it when you want it to go on', mark: 'cross', look: 'no', said: 'Left stopped' },
@@ -296,15 +296,15 @@ export function callWords(cp) {
       own: { lead: 'Your login stays yours.', text: `You sign in in ${name}'s own terminal, as always; Ravenry never sees it.` } };
     case 'fallback': return { ...base, lead: `${name} moved to its terminal`, mark: 'moved', title: `${name}${c.version ? ` ${c.version}` : ''} changed how it talks to Ravenry`, where: 'What Ravenry did not understand', command: c.what || 'its messages',
       options: [
-        { act: 'show', label: 'Open its terminal', sub: 'This work goes on there, on the same session', mark: 'term', look: 'pri', said: 'Opened its terminal' },
+        { act: 'show', label: 'Open its terminal', sub: 'This work goes on there, in the same conversation', mark: 'term', look: 'pri', said: 'Opened its terminal' },
         { act: 'cards', label: 'Try cards again', sub: 'Once Ravenry is updated', mark: 'cards', look: '', said: 'Back on cards' },
         { act: 'dismiss', label: 'OK', sub: null, mark: 'check', look: 'no', said: 'Seen' },
       ],
       own: { lead: 'Nothing was lost.', text: 'It goes on in its own terminal until Ravenry understands it again.' } };
-    case 'untested': return { ...base, lead: `${name} is ${c.older ? 'an older' : 'a newer'} version`, mark: 'info', title: `${name} ${c.version || ''} runs on cards untested`.replace(/\s+/g, ' '), where: 'Ravenry was tried on', command: `${name} ${c.tested || ''}`.trim(),
+    case 'untested': return { ...base, lead: `${name} is ${c.older ? 'an older' : 'a newer'} version`, mark: 'info', title: `${name} ${c.version || ''} is new to Ravenry`.replace(/\s+/g, ' '), where: 'Ravenry was tried on', command: `${name} ${c.tested || ''}`.trim(),
       options: [
         { act: 'dismiss', label: 'OK', sub: c.version ? `Not said again for ${c.version}` : null, mark: 'check', look: 'pri', said: 'Seen' },
-        { act: 'terminal', label: 'Run it in its terminal instead', sub: 'This work goes on there, on the same session', mark: 'term', look: '', said: 'Opened in its terminal' },
+        { act: 'terminal', label: 'Run it in its terminal instead', sub: 'This work goes on there, in the same conversation', mark: 'term', look: '', said: 'Opened in its terminal' },
       ],
       own: { lead: 'Said once.', text: 'If a card ever looks wrong, Open in terminal goes on there; nothing is lost.' } };
     case 'mcp': return { ...base, lead: `${name} asks`, mark: 'ask', title: c.message || `${c.server || 'Its MCP server'} asks for something`, where: `${c.server || 'Its MCP server'} · ${c.url ? 'a link to open' : 'a form Ravenry cannot show'}`, command: c.url || 'A form of its own kind', code: !!c.url,

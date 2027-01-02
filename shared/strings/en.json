@@ -3384,6 +3384,7 @@
   "nd.stepDown": "Move down",
   "nd.stepOut": "Take this step out",
   "nd.workingStep": "Working on step {n} of {of}",
+  "nd.stoppedAt": "Stopped at step {n} of {of}",
   "nd.stepOf": "Step {n} of {of}",
   "nd.stepOfLow": "step {n} of {of}",
   "nd.allSteps": "All {n} steps done",

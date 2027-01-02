@@ -7,8 +7,13 @@ import AppKit
 extension DeskView {
     /// Something works: a task under way, one being checked, one waiting on someone else.
     func ndWorks(_ st: HubState, _ ws: [HubWork], _ ds: [HubDeskSession]) -> Bool {
-        !DeskView.plans(st, ws).isEmpty || ds.contains { $0.group == "moving" && !$0.inWork } || ws.contains { $0.checking || $0.sentBack } || !st.deskWaits.isEmpty || !ndTalkWorking(st).isEmpty
+        !ndMoving(st, ws).isEmpty || ds.contains { $0.group == "moving" && !$0.inWork } || ws.contains { $0.checking || $0.sentBack } || !st.deskWaits.isEmpty || !ndTalkWorking(st).isEmpty
     }
+
+    /// A task under way that nothing works on now: under Pick up where you left off, never under Working.
+    private func rests(_ w: HubWork) -> Bool { !w.working && w.state == "moving" && w.liveSessions.isEmpty && !w.checking && !w.sentBack && w.waitsOn == nil && w.raw["stream"] as? [String: Any] == nil }
+    func ndMoving(_ st: HubState, _ ws: [HubWork]) -> [HubWork] { DeskView.plans(st, ws).filter { !rests($0) } }
+    func ndResting(_ st: HubState, _ ws: [HubWork]) -> [HubWork] { DeskView.plans(st, ws).filter(rests) + DeskView.plans(st, ws, ["idle", "stale"]) }
 
     func ndMain(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> [NSView] {
         ndFetchPast()
@@ -262,7 +267,7 @@ extension DeskView {
 
     /// Each thing at work as its card, in the Desk's order.
     func ndWorking(_ st: HubState, _ ws: [HubWork], _ ds: [HubDeskSession], calm: Bool) -> [NSView] {
-        let moving = DeskView.plans(st, ws), busyS = ds.filter { $0.group == "moving" && !$0.inWork }
+        let moving = ndMoving(st, ws), busyS = ds.filter { $0.group == "moving" && !$0.inWork }
         let merged = DeskView.mergeDriven(moving, busyS)
         var out: [NSView] = []
         for r in ndTalkWorking(st) {

@@ -249,6 +249,7 @@ extension SelfTestBoard {
         check("nd_first_facts", says("Today, 5 recent conversations", f) && says("2 months ago, none recent", f) && says("and 1 more copy of it", f), "")
         check("nd_first_one_button", f.buttons["add"]?.title == "Add 4 projects" && says("Their 12 recent conversations come with them, ready to continue.", f), f.buttons["add"]?.title ?? "none")
         check("nd_first_says_what_it_adds", drawn(f).contains { $0.stringValue.hasPrefix("Let Claude Code and Codex ask you here.") }, "")
+        check("nd_first_path_whole", drawn(d).contains { $0.stringValue == "~/code/garden-planner" && $0.frame.width + 1 >= $0.intrinsicContentSize.width }, "\(drawn(d).filter { $0.stringValue.hasPrefix("~/code/garden") }.map { ($0.frame.width, $0.intrinsicContentSize.width) })")
         shots("A1", [(1440, 900), (1100, 720), (1920, 1200)])
         // Low: the list scrolls, the button stays in the window.
         size(1100, 720); settle(0.3)
@@ -335,14 +336,52 @@ extension SelfTestBoard {
         var w = NDWorld.busy()
         w.session("run", 0, "Count the hills", "claude", "card", ago: 300 * NDWorld.m)
         w.call("c-new", "run", 0, "ask", "Feet or metres?", ago: 300 * NDWorld.m, ["options": ["Feet", "Metres"]])
+        // In a low window it comes in under the edge: the column says so, and a press brings it up.
+        size(1100, 560)
         put(w)
-        check("nd_below_says", d.rows["nd:below"].map { !$0.isHidden } == true || frame(d.rows["line:call:c-new"]).maxY < 900, "\(frame(d.rows["line:call:c-new"]))")
+        let nf = frame(d.rows["line:call:c-new"])
+        let b = d.nd.more, high = d.bounds.height
+        check("nd_below_says", nf.maxY > high && !b.isHidden, "\(nf) of \(high), hidden \(b.isHidden)")
+        if nf.maxY > high, !b.isHidden {
+            click(b); settle(0.6)
+            let up = frame(d.rows["line:call:c-new"])
+            check("nd_below_brings_up", up.minY > 60 && up.maxY <= high + 1, "from \(nf) to \(up)")
+        } else { check("nd_below_brings_up", false, "nothing to press") }
+        size(1440, 900)
         check("nd_new_goes_last", d.nd.order.last == "call:c-new" && d.nd.open == "call:c-band", d.nd.order.joined(separator: " "))
         // Drawn anew, that same one is where its wait puts it: first. The order is the wait's, and only holds while it is looked at.
         let kept = (d.nd.order, d.nd.open)
         d.nd.order = []; d.nd.open = nil; d.ndAgain(); settle(0.3)
         check("nd_drawn_anew_longest_first", d.nd.order.first == "call:c-new" && d.nd.open == "call:c-new", d.nd.order.joined(separator: " "))
         d.nd.order = kept.0; d.nd.open = kept.1; w = NDWorld.busy(); put(w)
+        // Back from another page every part is as wide as the column, those put in again too.
+        d.showPage("rules"); settle(0.3); d.show(project: nil); settle(0.3); d.ndAgain(); settle(0.3)
+        let wide = ["nd:box", "work:w-timer", "nd:past"].map { frame(d.rows[$0]) }
+        check("nd_one_width", wide.allSatisfy { abs($0.minX - 304) < 1 && abs($0.width - 720) < 1 }, "\(wide)")
+        // An agent's newer version is a note at the foot: not counted, its card a press away.
+        let had = d.nd.shown.count
+        w.session("run", 0, "Count the hills", "claude", "moving", ago: 30)
+        w.call("c-note", "run", 0, "call", "Claude Code 2.1.400 is new to Ravenry", ago: 400 * NDWorld.m, ["call": ["type": "untested", "version": "2.1.400"], "words": ["head": "Claude Code 2.1.400 is new to Ravenry", "call": ["type": "untested", "lead": "Claude Code is a newer version", "mark": "info", "title": "Claude Code 2.1.400 is new to Ravenry", "where": "Ravenry was tried on", "command": "Claude Code 2.1.333", "options": [["act": "dismiss", "label": "OK", "mark": "check", "look": "pri", "said": "Seen"], ["act": "terminal", "label": "Run it in its terminal instead", "mark": "term", "look": "", "said": "Opened"]]] as [String: Any]]])
+        put(w)
+        check("nd_note_not_counted", d.nd.shown.count == had && !d.nd.order.contains("call:c-note") && d.rows["note:c-note"].map { self.says("Claude Code 2.1.400 is new to Ravenry", $0) && self.y("note:c-note") > self.y("work:w-plan") } == true, "\(d.nd.shown.count) of \(had)")
+        if let r = d.rows["note:c-note"] { click(r) }
+        settle(0.3)
+        check("nd_note_opens", d.buttons["call:c-note:dismiss"]?.window != nil && d.buttons["call:c-note:terminal"]?.window != nil, "")
+        w = NDWorld.busy(); put(w)
+        // Answers just given leave one line, the last.
+        for i in 0..<4 { Notices.shared.answered["c-a\(i)"] = Notices.Answered(id: "c-a\(i)", project: "Recipe box", projectId: "recipe", session: nil, title: "One", said: "Allowed once \(i)", picked: false, at: Date(timeIntervalSinceNow: Double(i) - 10), decision: nil, line: "") }
+        d.ndAgain(); settle(0.3)
+        let said = drawn(d.nd.wait).filter { $0.stringValue.contains("Allowed once") }.map(\.stringValue)
+        check("nd_answered_one_line", said.count == 1 && said[0].contains("once 3"), "\(said)")
+        for i in 0..<4 { Notices.shared.answered["c-a\(i)"] = nil }
+        // A task nothing works on is where it can be picked up, never under Working.
+        w.work("tax", "w-rest", "Sort the receipts", "moving", line: "Idle at step 2 of 3: Name each one", step: (2, 3), ago: 180 * NDWorld.m, more: ["working": false])
+        put(w); d.nd.pastOpen = true; d.nd.pastAll = true; d.ndAgain(); settle(0.3)
+        check("nd_resting_task", d.rows["work:w-rest"]?.window == nil && d.rows["past:work:w-rest"].map { self.says("Stopped at step 2 of 3", $0) } == true, "")
+        if let r = d.rows["past:work:w-rest"] { click(r) }
+        settle(0.3)
+        check("nd_resting_opens", d.selected == "w-rest", d.selected ?? "none")
+        d.ndClose(); d.nd.pastOpen = false; d.nd.pastAll = false; w = NDWorld.busy(); put(w)
         // The finished one: its result, its steps, Accept, which posts.
         if let l = d.rows["line:work:w-photo"] { click(l) }
         settle(0.4)

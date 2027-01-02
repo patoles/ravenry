@@ -137,6 +137,8 @@ final class NewDeskState {
     var order: [String] = []
     /// The one open on the right.
     var open: String?
+    /// The note at the column's foot that is open (an agent's newer version).
+    var note: String?
     /// One opened on the right while the conversation in the middle holds a question of its own: that question is folded
     /// to a line for as long (never two open at once).
     var aside: (chat: String, key: String)?
@@ -223,8 +225,7 @@ extension DeskView {
         // The Desk's own stacks space themselves (ND.space); every other page's as they were.
         nav.stack.spacing = 0
         column.stack.spacing = ndHere ? 0 : 14
-        column.stack.edgeInsets.left = ndHere ? ND.out : 0
-        column.stack.edgeInsets.right = ndHere ? ND.out : 0
+        column.sides(ndHere ? ND.out : 0, ndHere ? ND.out : 0)
         nd.wait.isHidden = !ndHere; nd.foot.isHidden = !(ndHere && detail != nil)
         nd.more.isHidden = true
         guard ndHere else { return }
@@ -276,7 +277,7 @@ extension DeskView {
     /// Everything of the new Desk's own its parts draw, for the Desk's signature.
     func ndSig(_ st: HubState) -> String {
         let n = nd
-        return [n.open ?? "", n.aside.map { "\($0.chat)>\($0.key)" } ?? "", n.order.joined(separator: ","), "\(n.boxOpen)|\(n.boxProject ?? "")|\(n.boxNone)|\(n.pastOpen)|\(n.pastAll)|\(n.doneOpen)|\(n.moreProjects)|\(ndRail)",
+        return [n.open ?? "", n.note ?? "", n.aside.map { "\($0.chat)>\($0.key)" } ?? "", n.order.joined(separator: ","), "\(n.boxOpen)|\(n.boxProject ?? "")|\(n.boxNone)|\(n.pastOpen)|\(n.pastAll)|\(n.doneOpen)|\(n.moreProjects)|\(ndRail)",
                 n.folders.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ","), n.past.sig, n.talks.sig, n.pastShown ?? "", n.going.map { "\($0.id)|\($0.key ?? "")" } ?? "",
                 n.errors.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ","), "\(host?.phoneOpen() ?? false)|\(host?.machinesDot() == true)|\(Notices.shared.newCount)",
                 "\(Int(When.now().timeIntervalSince1970 / 60))"].joined(separator: "\u{1}")
