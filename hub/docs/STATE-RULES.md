@@ -164,7 +164,7 @@ So the cmux status is shown as a reason but never decides anything by itself.
 | Spinner line | screen | `· Beaming…`, `✻ Thinking…`, `✻ Waiting for 1 background agent to finish` above the box, or `esc to interrupt` in the footer, means working. The `Waiting for` line counts only while the footer lists a running agent: Claude Code leaves it on screen after the agent's report, with no done line under it (2.1.323). |
 | Background agents | screen footer | `◯ general-purpose ...` rows mean subagents are still running. |
 | Done line | screen | `✻ Worked for 1h 7m · done 1:09 AM` means the last turn finished. The time has no date for the past week, so it is not used for age; the transcript is. |
-| Dialog | screen | `Enter to confirm`, `Enter to select`, `Esc to cancel`, numbered `❯ 1.` options without a prompt box: a permission prompt or a question is open. |
+| Dialog | screen | `Enter to confirm`, `Enter to select`, `Esc to cancel`, numbered `❯ 1.` options without a prompt box: a permission prompt or a question is open. Its question is read whole from its heading (`☐ Topic`, `Ask · Topic`) down to the first option, each line without the frame drawn on its left (`│`, `▎`, `┃`). |
 | Title | `cmux tree` | Claude Code titles its tab `✳ Topic` at rest and a spinner glyph while busy. |
 | Transcript | `~/.claude/projects/<cwd>/<session>.jsonl` | Last assistant text and time, last turn end (`turn_duration`), recap (`away_summary`), context use, whether activity came after the last turn end. File mtime is not used: idle sessions still get records appended. |
 | Hook record | `cmux sessions --json` | Maps a surface to its session id; lifecycle shown, not trusted. |

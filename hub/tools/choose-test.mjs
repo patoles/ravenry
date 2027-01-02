@@ -42,7 +42,7 @@ let fails = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  ' + detail : ''}`); if (!ok) fails++; };
 
 const { readMenu, keysFor, chooseOption } = await import('../server/choose.mjs');
-const { parseScreen } = await import('../server/screen.mjs');
+
 
 // ------------------------------------------------------------ 1. real screens
 
@@ -62,6 +62,25 @@ const ask2 = readMenu(fx('ask-at-2'));
 check('AskUserQuestion moved to 80 cm: the same menu, option 2 selected', ask2 && ask2.sig === ask.sig && ask2.at === 1);
 check('an option that is not there gives no keys', keysFor(ask, 9) === null);
 check('a screen with no menu reads as no menu', readMenu(`\n${'─'.repeat(60)}\n❯ \n${'─'.repeat(60)}\n  ⏵⏵ auto mode on\n`) === null);
+// A question the terminal wraps, in the frame Claude Code draws on its left (2027-01-02: read as "| next step: ...", its
+// start lost). The frame is drawn from the person's pictures of the words read, not from a captured screen.
+const RL = '─'.repeat(60);
+const KEYS = 'Enter to select · ↑/↓ to navigate · Esc to cancel';
+const opts5 = (desc) => [1, 2, 3, 4].flatMap((n) => [`${n === 1 ? '❯' : ' '} ${n}. Lamp ${n}`, ...desc]);
+const framed = (bar, head, desc = ['     It is lit by hand']) => ['⏺ Earlier words. Is this one a question?', '', RL, head, '', `${bar} BRIEF.md is an empty page (Goal: "lamp", no plan,`, `${bar} next step: "Light it"). What should the lamp`, `${bar} do?`, '', ...opts5(desc), '  5. Type something.', RL, '  6. Chat about this', '', KEYS, ''].join('\n');
+const WHOLE = 'BRIEF.md is an empty page (Goal: "lamp", no plan, next step: "Light it"). What should the lamp do?';
+for (const bar of ['│', ' │', '▎', '┃', '|']) for (const head of [' ☐ Lamp ', ' Ask · Lamp']) {
+  const m = readMenu(framed(bar, head));
+  check(`a question on three lines in the frame "${bar.trim()}" under "${head.trim()}": whole, no frame`, m && m.question === WHOLE && m.options.length === 6 && m.options[0].label === 'Lamp 1' && m.at === 0, m && JSON.stringify(m.question));
+}
+const tall = readMenu(framed('│', ' ☐ Lamp ', ['     It is lit by hand, and it stays lit', '     until somebody puts it out, which', '     nobody has done so far']));
+check('the same over options three lines long each: whole, every option read', tall && tall.question === WHOLE && tall.options.map((x) => x.n).join() === '1,2,3,4,5,6', tall && JSON.stringify([tall.question, labels(tall)]));
+const noFrame = readMenu(framed('', ' ☐ Lamp '));
+check('a wrapped question with no frame: whole', noFrame && noFrame.question === WHOLE, noFrame && noFrame.question);
+
+const { parseScreen } = await import('../server/screen.mjs');
+const dl = parseScreen(framed('│', ' ☐ Lamp ')).dialog.lines;
+check('the card\'s lines have the question once, no frame anywhere', dl.filter((l) => l === WHOLE).length === 1 && !dl.some((l) => /[│┃▎]|^next step|^do\?/.test(l)), dl.join(' / '));
 const old = readMenu(`⏺ Earlier I listed:\n❯ 1. First idea\n  2. Second idea\n\n${fx('ask').split('\n').slice(-12).join('\n')}`);
 check('an older numbered list above the menu is not part of it', old && old.options.length === 5 && old.options[0].label === '60 cm' && old.at === 0, old && labels(old));
 
