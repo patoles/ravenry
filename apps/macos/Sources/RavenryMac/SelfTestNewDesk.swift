@@ -447,6 +447,15 @@ extension SelfTestBoard {
         let dots = frame(d.rows["footMenu"]), gear = frame(d.rows["settings"])
         check("nd_dots_over_gear", dots.height >= 28 && dots.maxY <= gear.minY && abs(dots.midX - gear.midX) < 1 && gear.maxY <= 712, "dots \(dots) gear \(gear)")
         size(1440, 900)
+        // The terminal is one press from the Desk, and Desk in the same sidebar comes back.
+        if let term = d.rows["terminal"], term.window != nil {
+            let tf = frame(term), mf = frame(d.rows["footMenu"])
+            click(term); settle(0.4)
+            let there = !board.deskShown && board.deskFrame
+            board.showDesk(why: "test back"); settle(0.4)
+            check("nd_terminal_one_press", there && board.deskShown && tf.maxX <= mf.minX && abs(tf.midY - mf.midY) < 3, "there \(there) \(tf) \(mf)")
+        } else { check("nd_terminal_one_press", false, "no button") }
+        check("nd_terminal_in_menu", d.current.map { d.ndFootMenu($0).items.contains { $0.title == t("nd.terminal") } } ?? false)
         // A press opens one where it is and folds the other where it was.
         let before = d.nd.order
         if let l = d.rows["line:call:c-band"] { click(l) }

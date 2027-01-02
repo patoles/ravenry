@@ -3121,6 +3121,7 @@
   "nd.checker": "Checks finished tasks: {model}",
   "nd.updates": "Updates",
   "nd.updatesN": "Updates, {n} new",
+  "nd.terminal": "Terminal",
   "nd.phone": "Your phone",
   "nd.newTask": "New task",
   "nd.alsoWaiting": "Also waiting for you",

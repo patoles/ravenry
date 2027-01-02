@@ -241,13 +241,17 @@ extension DeskView {
             NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: foot.leadingAnchor), s.trailingAnchor.constraint(equalTo: foot.trailingAnchor), s.bottomAnchor.constraint(equalTo: foot.bottomAnchor),
                                          dots.leadingAnchor.constraint(equalTo: foot.leadingAnchor), dots.trailingAnchor.constraint(equalTo: foot.trailingAnchor), dots.bottomAnchor.constraint(equalTo: s.topAnchor, constant: -4), dots.heightAnchor.constraint(equalToConstant: 32)])
         } else {
-            let l = hstack([s, m], spacing: 4)
+            // The terminal, one press away as it always was; "Desk" in the same sidebar comes back.
+            let term = ndOpens(hstack([Icon("shell", "tx2", size: 16)], spacing: 0), key: "terminal", fill: nil, ring: nil, radius: 8, insets: NSEdgeInsets(top: 6, left: 8, bottom: 6, right: 8), hover: "sel", a11y: t("nd.terminal")) { [weak self] in self?.log.append("foot terminal"); self?.host?.toBoard() }
+            term.toolTip = [t("nd.terminal"), KeyMap.shared.stroke("toggleDesk")?.symbols ?? ""].filter { !$0.isEmpty }.joined(separator: "  ")
+            term.setContentHuggingPriority(.required, for: .horizontal)
+            let l = hstack([s, term, m], spacing: 4)
             foot.addSubview(l)
             NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: foot.leadingAnchor), l.trailingAnchor.constraint(equalTo: foot.trailingAnchor), l.bottomAnchor.constraint(equalTo: foot.bottomAnchor)])
             s.setContentHuggingPriority(.init(1), for: .horizontal)
             m.setContentHuggingPriority(.required, for: .horizontal)
         }
-        footBuilt = (sig, ["settings", "footMenu"].reduce(into: [:]) { $0[$1] = rows[$1] })
+        footBuilt = (sig, ["settings", "terminal", "footMenu"].reduce(into: [:]) { $0[$1] = rows[$1] })
     }
 
     /// What the top bar and the foot had that the new Desk shows nowhere: usage, the checker, what happened, the phone,
@@ -264,6 +268,7 @@ extension DeskView {
         }
         let k = Notices.shared.newCount
         m.addItem(MenuAction.item(k > 0 ? t("nd.updatesN", ["n": "\(k)"]) : t("nd.updates")) { [weak self] in self?.showActivity() })
+        m.addItem(MenuAction.item(t("nd.terminal")) { [weak self] in self?.log.append("foot terminal"); self?.host?.toBoard() })
         m.addItem(MenuAction.item(t("nd.phone")) { [weak self] in self?.log.append("foot phone"); self?.host?.phone() })
         m.addItem(.separator())
         m.addItem(MenuAction.item(t("nd.newTask")) { [weak self] in self?.host?.newWork(nil) })
