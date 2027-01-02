@@ -1,0 +1,174 @@
+# Conversations: one box, from a first thought to the work
+
+Code: `hub/server/talks.mjs` (the conversations, their plan, Start and after),
+on Talk's own engine, `hub/server/talk.mjs` (the turns, the store, what was
+decided) and `hub/server/talkrunners.mjs` (each agent's command). Past
+conversations with Claude Code and Codex, `GET /api/conversations`, are
+another list ([PERSON.md](PERSON.md)).
+
+The person writes in one box. Send makes a conversation at once, in a
+project, in a new project, or in none. The agent reads and answers, and
+changes nothing. When there is something to do, a plan shows in the
+conversation with Start. After Start the same conversation goes on with the
+work. Conversations are kept until the person deletes them.
+
+## The contract
+
+This section is what the Mac and the phone build on. Fields can be added;
+none is renamed or removed without a commit that says so.
+
+Every path is under `/api/talks`. Every POST is the person's alone
+(`server/person.mjs`), takes and answers JSON, and answers
+`{ "ok": true, "talk": <the conversation> }` unless said otherwise, or
+`{ "error": "words to show" }` with a 4xx (`code` when a client may act on
+it). Errors are written to be shown as they are.
+
+### In the state: one row per conversation
+
+`GET /api/state` (and the `state` event) carries `talks`, newest first:
+
+```json
+{
+  "talks": {
+    "rows": [
+      {
+        "id": "t3f0a9c1b2d",
+        "rev": 14,
+        "title": "How could the watering page be easier to use?",
+        "project": { "id": "garden-planner", "name": "Garden planner" },
+        "newProject": null,
+        "agent": { "id": "claude", "name": "Claude Code", "model": "opus", "modelName": "Opus 5.6" },
+        "branch": "week-list",
+        "state": "working",
+        "since": "2027-01-02T10:42:41.000Z",
+        "says": "Step 2 of 4: Show them as one list, day by day",
+        "step": { "n": 2, "of": 4, "text": "Show them as one list, day by day" },
+        "did": { "text": "Edited src/week-list.ts", "at": "2027-01-02T10:43:02.000Z" },
+        "waiting": null,
+        "work": "w1a2b3c4d5e6f708",
+        "surfaceId": "ravenry:p12",
+        "from": null,
+        "at": "2027-01-02T10:43:02.000Z",
+        "createdAt": "2027-01-02T10:39:55.000Z"
+      }
+    ]
+  }
+}
+```
+
+| `state` | When | `says` |
+|---|---|---|
+| `answering` | the agent reads or writes its answer | "Reading your project", or what it reads |
+| `plan` | a plan is ready, Start not pressed. Never a wait on the person | "Plan ready: 4 steps" |
+| `working` | the work runs (also while its result is checked) | "Step 2 of 4: ..." |
+| `waiting` | the work needs the person; `waiting` says for what | the question, or what to do |
+| `done` | the work is done | "Done at 11:20" |
+| `idle` | nothing runs: answered, stopped, or not sent yet | "Answered", "Stopped at step 2 of 4", ... |
+
+- `since`: when this state began. `at`: when the conversation last moved
+  (the order). `did`: the last thing the agent did, while `answering`,
+  `working` or `waiting`.
+- `waiting`: `{ "kind", "text", "card" }`. `kind` is `question`, `pick`,
+  `command`, `secret`, `check` (look at the result) or `reply` (it stopped
+  and reads your next message). `card` is the id in `state.checkpoints`
+  (answered as today, `POST /api/checkpoints/answer`), or null. A wait with
+  no card is a question of the plan (`POST /api/plan/answer`), a result to
+  accept (`POST /api/works/accept { "id": work }`), or a plain reply.
+- `work` is the id in `state.works`, whose entry has `talk`: the
+  conversation's id. Draw the two as one.
+- `newProject`: `{ "name", "folder" }` while the project is not made yet
+  (`folder` as people say it, "~/Projects/packing-list").
+- `rev` grows at each change of the conversation. The stream also sends
+  `event: talks` with `{ "id", "rev" }` (and `"deleted": true`): an open
+  conversation is read again when its `rev` moved.
+
+### Reading
+
+`GET /api/talks` gives the same rows, and what the box needs:
+
+```json
+{
+  "ok": true,
+  "rows": [],
+  "agents": [{ "id": "claude", "name": "Claude Code", "installed": true, "models": [{ "id": "opus", "name": "Opus" }] }],
+  "agent": { "id": "claude", "name": "Claude Code", "model": "opus", "modelName": "Opus 5.6" },
+  "projectsRoot": "~/Projects"
+}
+```
+
+`agent` is the one a new conversation starts with (the last one chosen).
+
+`GET /api/talks/one?id=t3f0a9c1b2d` gives one conversation whole: the row's
+fields, and
+
+```json
+{
+  "ok": true,
+  "talk": {
+    "id": "t3f0a9c1b2d",
+    "state": "plan",
+    "messages": [
+      { "id": "m1", "kind": "you", "text": "How could the watering page be easier to use?", "at": "2027-01-02T10:39:55.000Z", "pictures": ["page.png"] },
+      { "id": "m2", "kind": "reply", "text": "The page lists plants by name, so ...", "at": "2027-01-02T10:41:10.000Z", "partial": false, "error": null, "agent": { "id": "claude", "name": "Claude Code", "modelName": "Opus 5.6" }, "read": 6, "plan": null },
+      { "id": "m3", "kind": "switch", "at": "2027-01-02T10:41:30.000Z", "agent": { "id": "codex", "name": "Codex", "modelName": "Codex's default" } },
+      { "id": "m4", "kind": "you", "text": "Let's do the second one.", "at": "2027-01-02T10:42:00.000Z" },
+      { "id": "m5", "kind": "reply", "text": "Here is the plan. Tell me if something should change.", "at": "2027-01-02T10:42:30.000Z", "partial": false, "error": null, "agent": { "id": "codex", "name": "Codex", "modelName": "GPT-6 Luna" }, "read": 2, "plan": 1 }
+    ],
+    "doing": null,
+    "plan": {
+      "rev": 1,
+      "title": "Show the week as one list",
+      "steps": [
+        { "id": "s1", "n": 1, "kind": "do", "text": "Find which plants need water each day", "detail": "src/schedule.ts", "arms": [], "choices": [], "rule": null, "mark": null, "state": "open" },
+        { "id": "s2", "n": 2, "kind": "done", "text": "The tests pass and a picture shows the list", "detail": "", "arms": [], "choices": [], "rule": null, "mark": null, "state": "open" }
+      ],
+      "startedAt": null,
+      "removed": 0
+    },
+    "decided": [{ "id": "ti1", "text": "Show the week as one list, one line per day", "edited": false, "saved": null, "at": "2027-01-02T10:42:30.000Z" }],
+    "open": [{ "id": "ti2", "text": "Water a plant with one tap", "edited": false, "saved": null, "at": "2027-01-02T10:42:30.000Z" }],
+    "others": [{ "id": "t77aa01bc2d", "title": "Water a plant with one tap" }],
+    "opening": null,
+    "can": { "say": true, "stop": false, "start": true, "needsProject": false, "agent": true, "move": true, "delete": true }
+  }
+}
+```
+
+- Messages: `you`, `reply`, `switch` (another agent or model from here),
+  `moved` (`project` or null), `started` (Start was pressed; `plan` its
+  revision, `branch`, `project`). Messages of the work come in the same list,
+  with the same ids on every read. `plan` on a reply: that reply gave this
+  revision of the plan. `read`: how many files that reply read before it
+  answered; it changed none.
+- `doing`, while the agent answers or works: the live lines, oldest first,
+  at most 6: `{ "since": "...", "lines": [{ "at": "...", "text": "Read", "code": "src/watering-page.ts" }] }`.
+- Plan steps: `kind` is `do`, `done` (how it is known to be finished),
+  `branch` (`arms`: `[{ "if", "then" }]`) or `gate` (it will ask you;
+  `choices`; `rule`: the person's rule it comes from). `mark` is `new` or
+  `changed` in the last revision. `state` is `open`, `now`, `done`, `skipped`
+  or `waiting`; before Start all are `open`.
+- `opening`: a conversation that came out of another one and was not sent
+  yet: the words to put in its box.
+- `others`: the conversations that came out of this one. `from` on a row is
+  the one it came from, `{ "id", "title" }`.
+- `can.needsProject`: Start needs `project` or `newProject` with it.
+
+`GET /api/talks/picture?id=ID&message=MID&n=0` serves a picture sent in it.
+
+### Writing
+
+| POST | Body | What it does |
+|---|---|---|
+| `/api/talks/new` | `{ "text", "project"?, "newProject"?, "agent"?, "model"?, "pictures"? }` | Makes a conversation and sends its first message. `project` an id. `newProject` `{ "name"?, "parentFolder"? }`: nothing is made on disk before Start; with no name, one from the text. With neither: no project. `pictures`: paths on this Mac, as Talk takes them, 6 at most. |
+| `/api/talks/say` | `{ "id", "text", "pictures"? }` | The next message. Before Start: an answer, or a changed plan. During the work: goes to the agent at work, in the same turn. After it is done: a new answer, reading again, and maybe a new plan. |
+| `/api/talks/stop` | `{ "id" }` | Stops the answer coming, or the turn of the work. |
+| `/api/talks/agent` | `{ "id", "agent", "model"? }` | Who answers from the next message on. 409 while it answers or works. |
+| `/api/talks/name` | `{ "id", "title" }` | Its name; an empty one gives its first words back. |
+| `/api/talks/move` | `{ "id", "project" }` or `{ "id", "newProject" }` or `{ "id", "project": null }` | To a project, a new one, or none. 409 once started. |
+| `/api/talks/plan` | `{ "id", "remove": "s3" }` or `{ "id", "order": ["s2", "s1"] }` | The person's own edit of the plan, no model run. |
+| `/api/talks/start` | `{ "id", "rev", "project"?, "newProject"? }` | Start. `rev`: the plan's revision on screen (409, `code: "changed"`, when it is no longer that one). 409 `code: "project"` when it has no project and none is given. |
+| `/api/talks/item` | `{ "id", "item", "action": "edit" \| "strike" \| "save", "text"? }` | A Decided or Still open line: edit, take out, keep as a decision. |
+| `/api/talks/delete` | `{ "id" }` | For good, its words and pictures. Answers `{ "ok": true }`. 409 while its work is not finished. |
+
+A refused new project has the same codes as New work: `project` (one of that
+name, in `project`) and `exists` (the folder is there, in `folder`).
