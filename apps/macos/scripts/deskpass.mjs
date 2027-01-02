@@ -23,6 +23,9 @@ if (!claude) { console.error('no claude on PATH'); process.exit(2); }
 fs.mkdirSync(path.join(REPO, 'hub', '.tmp'), { recursive: true });
 const T = fs.mkdtempSync(path.join(REPO, 'hub', '.tmp', 'deskpass-'));
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rvpass-')));
+// On hold (2027-01-02): its conversation in a terminal is a Claude Code like any other on this Mac, so an installed Ravenry
+// sees it, adds its folder to the person's projects and alerts them. Not to be run again before that is solved.
+if (process.env.DESKPASS_SEEN_BY_INSTALLED_APP !== 'solved') { console.error('deskpass is on hold: an installed Ravenry sees the Claude Code it starts in a terminal and adds its folder to the person\'s projects.'); process.exit(2); }
 const OUT = path.resolve(process.argv[2] || path.join(T, 'out'));
 fs.mkdirSync(OUT, { recursive: true });
 const WHO = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
@@ -59,6 +62,10 @@ const tidy = () => {
   if (B) B.stop();
   for (const n of made()) fs.rmSync(path.join(real, n), { recursive: true, force: true });
   fs.rmSync(TMP, { recursive: true, force: true });
+  // Every command and file its agent asked for, and why, as its own program said it.
+  const asks = [];
+  const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const q = path.join(d, f.name); if (f.isDirectory()) walk(q); else if (/^events.*\.jsonl$/.test(f.name)) for (const l of fs.readFileSync(q, 'utf8').split('\n')) { let e = null; try { e = JSON.parse(l); } catch { continue; } const r = e.type === 'control_request' && e.request; if (r && r.subtype === 'can_use_tool') asks.push({ tool: r.tool_name, input: r.input, reason: r.decision_reason, type: r.decision_reason_type, blocked: r.blocked_path, suggestions: r.permission_suggestions }); } } };
+  try { walk(path.join(T, 'home', '.ravenry', 'workers')); fs.writeFileSync(path.join(OUT, 'asks.json'), JSON.stringify(asks, null, 1)); } catch { /* none started */ }
   if (!process.env.DESKPASS_KEEP) fs.rmSync(T, { recursive: true, force: true });
 };
 // On any way out, a signal's included.
