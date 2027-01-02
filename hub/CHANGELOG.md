@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A worker whose terminal you opened stays in Working while that terminal is
+  quiet, with Back to cards on its row. Since 0.1.170 the row went under Idle.
 - Working shows only what works. A plan with steps left whose session rests
   is under Idle, with its step and since when; the phone's Desk has Idle too,
   folded. When its session waits on you, it is in Your calls and not in Idle.
