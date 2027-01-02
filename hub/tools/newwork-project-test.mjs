@@ -99,8 +99,10 @@ try {
   check('nothing opened: no workspace, no session', JSON.parse(fs.readFileSync(FAKE, 'utf8')).workspaces.length === 0 && (entry?.workspaces || []).length === 0);
   const d = await drafted('garden-planner');
   check('the draft started in the new project and came back drafted (the stub planner called once)', !!d && d.projectId === 'garden-planner' && d.goal === SENT && d.steps.length > 0 && planCalls() === 1, JSON.stringify(d).slice(0, 200));
-  const st = await get('/api/state');
-  check('the board lists the new project', (st.j.projects || []).some((x) => x.id === 'garden-planner'));
+  // /api/state is the board's last look (every 2 s, later on a busy machine): the one after the project was made.
+  let listed = false;
+  for (let i = 0; i < 100 && !listed; i++) { listed = ((await get('/api/state')).j.projects || []).some((x) => x.id === 'garden-planner'); if (!listed) await sleep(150); }
+  check('the board lists the new project', listed);
   const again = await post('/api/plan/draft', { goal: SENT, newProject: { name: 'Garden planner' } });
   check('the same name again is a project now: refused, nothing more made', again.status === 409 && again.j.code === 'project' && regNow().length === reg0 + 1, JSON.stringify(again));
 

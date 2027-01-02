@@ -15,6 +15,7 @@ import { RAVENRY_HOME } from './registry.mjs';
 import { plain, endingQuestion } from './state.mjs';
 import { sayFolder } from './homes.mjs';
 import { pidSessions } from './sessionnames.mjs';
+import { waitsOn } from './bgjobs.mjs';
 
 export const CLOSED_DIR = path.join(RAVENRY_HOME, 'closed');
 export const KEEP_DAYS = 14;
@@ -299,7 +300,8 @@ export function classify({ st, t, ev, marker, screen, startedAt }, idleMs, now) 
   const state = st ? st.state : 'unknown';
   const handed = !!(marker && (marker.state === 'written' || marker.state === 'resumed'));
   const stop = ev && ev.lastStop;
-  const jobs = !!(ev && ev.last && ev.last.event === 'Stop' && ev.last.background_tasks > 0);
+  // Its own job too past Claude Code's idle notice (a question asked beside it: server/bgjobs.mjs): a close would end it.
+  const jobs = !!(ev && ev.last && ev.last.event === 'Stop' && ev.last.background_tasks > 0) || !!waitsOn(ev, t, now);
   const loops = !!(stop && stop.crons > 0);
   const sc = screen && screen.readable ? screen : null;
   const times = [ev && ev.lastEventAt, t && t.lastActivityAt, t && t.lastTurnEndAt, t && t.lastTextAt, t && t.lastPromptAt]

@@ -5,6 +5,7 @@
 import { suggestedAnswers } from './answers.mjs';
 import { nowOf } from './nowline.mjs';
 import { runLine } from './approvedrun.mjs';
+import { waitsOn } from './bgjobs.mjs';
 
 const H = 3600 * 1000;
 
@@ -147,7 +148,9 @@ export function eventState({ ev, screen, screenAt, title, transcript: t }, setti
   const sc = screen || { readable: false };
   const freshScreen = sc.readable && screenAt && screenAt > at + SCREEN_GRACE_MS;
   const activity = t && t.lastActivityAt ? Date.parse(t.lastActivityAt) : 0;
-  const movedOn = activity > at + SKEW_MS;
+  // Esc on a turn a notification started (no prompt event, no Stop): at rest.
+  const cutAt = t && t.lastInterruptAt && Date.parse(t.lastInterruptAt) > at && Date.parse(t.lastInterruptAt) >= activity ? t.lastInterruptAt : null;
+  const movedOn = activity > at + SKEW_MS && !cutAt;
 
   if (L.event === 'SessionEnd') return out('none', L.at);
   // A Claude that died without SessionEnd: its tab is a shell again.
@@ -183,14 +186,27 @@ export function eventState({ ev, screen, screenAt, title, transcript: t }, setti
     if (L.message) reasons.push(`"${L.message}"`);
     return out('dialog', L.at, { message: L.message || null, ntype: L.notification_type || null });
   }
+  // Its turn is over, its own background job is not (server/bgjobs.mjs): at
+  // work, unless it ended on a question, which needs the person first.
+  const waiting = (endAt, q) => {
+    if (q && now - Date.parse(endAt) < settings.questionHours * H) return null;
+    const w = waitsOn(ev, t, now);
+    if (!w) return null;
+    return { ...working(w.reading ? 'its background task ended, a turn reads the result' : `waiting on ${w.n} background task${w.n > 1 ? 's' : ''}`), waits: w };
+  };
+  if (cutAt && (L.event === 'Stop' || (L.event === 'Notification' && !NEEDS_YOU_TYPES.has(L.notification_type)))) {
+    reasons.push('interrupted (transcript), no Stop came');
+    return rest(cutAt, null);
+  }
   if (L.event === 'Notification') {
-    // idle_prompt: Claude finished a while ago and nothing was typed since.
+    // idle_prompt: nothing was typed for a minute after the turn ended. It
+    // comes while a background job still runs too, so it says nothing of it.
     if (movedOn) return working('transcript moved on after it');
     const stop = ev.lastStop;
     const endAt = stop ? stop.at : L.at;
     const q = stop && !stop.deferred ? stop.question || null : transcriptQuestion();
     if (L.message) reasons.push(`"${L.message}"`);
-    return rest(endAt, q);
+    return waiting(endAt, q) || rest(endAt, q);
   }
   if (L.event === 'UserPromptSubmit') {
     if (t && t.lastInterruptAt && Date.parse(t.lastInterruptAt) >= at) {
@@ -211,9 +227,11 @@ export function eventState({ ev, screen, screenAt, title, transcript: t }, setti
     return working();
   }
   if (L.event === 'Stop') {
-    if (L.background_tasks > 0) return working(`waiting on ${L.background_tasks} background task${L.background_tasks > 1 ? 's' : ''}`);
+    // A Stop recorded before its tasks were named (`background`): its count stands.
+    if (L.background_tasks > 0 && !Array.isArray(L.background)) return working(`waiting on ${L.background_tasks} background task${L.background_tasks > 1 ? 's' : ''}`);
     if (movedOn) return working('transcript moved on after it (a stop hook continued the turn)');
-    return rest(L.at, L.deferred ? transcriptQuestion() : L.question || null);
+    const q = L.deferred ? transcriptQuestion() : L.question || null;
+    return waiting(L.at, q) || rest(L.at, q);
   }
   // Codex's Interrupt (Esc, or a refused approval): at rest, nothing asked.
   if (L.event === 'Interrupt') {
@@ -300,7 +318,7 @@ export function describe(project, primary, state, now) {
     // What it does now (server/nowline.mjs nowOf): its busy line when that
     // names a step, else what it last wrote this turn, else its tool; never
     // its title (2026-11-27). "Working" only when nothing says more.
-    const n = nowOf(t, sc && sc.busyLine, { now, since: st && st.since });
+    const n = nowOf(t, sc && sc.busyLine, { now, since: st && st.since, waits: (st && st.waits) || null });
     out.headline = n.text || 'Working';
     out.now = n;
     out.line = (t && t.title) || tool || (sc && sc.busyLine) || '';

@@ -311,6 +311,10 @@ export const holdsManual = (t) => !LEFT_RUNNING.has(String((t && t.type) || '').
 // The kinds among running tasks, for the event record (background_kinds).
 export const kindsOf = (ts) => [...new Set((ts || []).map((t) => String((t && t.type) || '').toLowerCase()).filter(Boolean))].sort();
 
+// Each running task by its id and kind, for the event record (background): which one a session at rest
+// still waits on is told from its transcript (server/bgjobs.mjs). Never a description or a command.
+export const entriesOf = (ts) => (ts || []).slice(0, 64).map((t) => ({ id: typeof t.id === 'string' ? t.id : null, type: kindOf(t) }));
+
 // The tasks Claude Code listed as in flight, before any check.
 function liveOf(input) {
   const ts = Array.isArray(input && input.background_tasks) ? input.background_tasks : [];

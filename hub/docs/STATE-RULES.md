@@ -32,7 +32,8 @@ RAVENRY_RELAY: server/assistanthook.mjs hookParent), which ties a process and it
 (docs/SESSIONS.md). Per event it also keeps: SessionStart `source` and `model`; SessionEnd
 `reason`; Notification `notification_type`, `message` and `title` (capped);
 Stop `ends_on_question`, `question`, `background_tasks` (entries still
-running, server/tasks.mjs), `crons`, `stop_hook_active`, and `deferred` when the last
+running, server/tasks.mjs), `background` (the same entries, each by `id` and
+`type`; never its command or description), `crons`, `stop_hook_active`, and `deferred` when the last
 message is the hand-off hook's deferral line. The prompt text is never
 stored. Then it POSTs the line to `http://127.0.0.1:4600/api/hook-event`
 (300 ms at most, over a plain socket) so the board looks at once instead of
@@ -66,8 +67,8 @@ in" (below). It has no screen, and the board cannot type into it.
 | --- | --- |
 | UserPromptSubmit | **working** |
 | Notification `permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `agent_needs_input` | **dialog** (needs you), with the notification's message as the line |
-| Notification `idle_prompt` | at rest, from the last Stop (below) |
-| Stop with `background_tasks` > 0 | **working** (waiting on its tasks; which count, below the table) |
+| Notification `idle_prompt` | as the last Stop says: **working** while its own background job runs, else at rest (below) |
+| Stop with `background_tasks` > 0 | **working** while it waits on a job of its own ("Waiting on its own background job", below), unless it ends on a question |
 | Stop | at rest: **asked** if it ends on a question and is under `questionHours` old, else **handback** under `handbackHours`, else **stale** (the same windows as below) |
 | SessionStart (`startup`, `resume`, `clear`, `fork`) | at rest from the transcript's last finished turn; **stale** when nothing was asked yet |
 | SessionStart `compact` | ignored (compaction can happen mid-turn) |
@@ -85,6 +86,63 @@ listed nine endless `until ! pgrep -f ...` loops two finished subagents had
 started the day before; a shell named nowhere counted as running, so each
 turn's end showed as working (Desk, phone and the chat's live bubble) until
 Claude Code's idle notice a minute later, and its hand-off stayed queued.
+
+#### Waiting on its own background job
+
+A session whose turn has ended while a job it started in the background
+runs is **working**, and its Now line names the job ("Command running:
+Package, then run the release checks"). Claude Code starts a new turn by
+itself when the job ends, so there is nothing for the person to do before.
+Its idle notice says nothing of it: it comes 60 s after every turn's end,
+job or no job. Until 0.1.172 the notice alone put the session at rest, so a
+session packaging a release read as back to the person for the 25 minutes
+it ran (2027-01-02).
+
+The same notice had also hidden the opposite case by chance: a session that
+left a dev server running and handed back its work. It must not show as
+working for hours, or its result never reaches what waits for the person.
+So the rule (server/bgjobs.mjs `waitsOn`) tells a job that ends and brings
+the session back from something that only runs, and it is the same right
+after the Stop and after the notice. Of the tasks the Stop counted:
+
+- **An agent, a workflow, a teammate** reports back: waited on. An agent
+  silent for an hour (nowline.mjs `QUIET_MS`) is not, nor another kind after
+  3 h: its report was lost.
+- **A shell** is waited on unless its command only runs (`onlyRuns`): a dev
+  server, a log tail, a file watcher, a loop with no way out, read from the
+  part of the command the shell waits for (`npm run dev & sleep 5; node
+  check.mjs` ends with the check). A program whose name says nothing is
+  judged by the description the session gave it ("Start the local server").
+- **A shell that cannot be told** counts as a job, for 3 h from its start at
+  most (`JOB_MS`). Measured on 884 background commands of 30 days: the median
+  ran 5 minutes, 95 of 100 within 70 minutes, 97 of 100 within 3 h
+  (most of the longer ones wait for an answer on a card, and the card stands
+  for the session), and `onlyRuns` named 10 of them, each a server, a tail or
+  a watcher.
+- **A monitor** is waited on until its own time limit; a persistent one only
+  runs.
+
+Whether its output file still grows is not used: a server logs too, and a
+job often writes its output elsewhere.
+
+What wins over the job: a turn that ended on a question, a dialog open, and
+a turn interrupted since (Esc).
+
+What lets go of it, the Stop's list being only what ran then:
+
+- The transcript says it ended. Completed or failed, the session reads the
+  result next, so it stays working for up to 3 minutes until that turn's
+  first words ("Reading the output of ..."): no alert a moment early. Stopped
+  by hand, at once.
+- Its Claude process is gone, when the hub had seen it run, or the Mac
+  restarted since the Stop. A shell that dies alone is reported by Claude
+  Code like any other end.
+
+Around it: a request by hand (Hand off now) is not held by a shell or a
+monitor, before the notice or after it (`endedStop`); a session that wrote
+its hand-off shows as handed off even while a shell of it runs; the
+automatic hand-off waits for what its Stop hook lists, as before.
+`node tools/background-job-test.mjs`.
 
 Other notification types (`auth_success`, `elicitation_complete`,
 `elicitation_response`, `agent_completed`, `quota_auto_resume_*`,

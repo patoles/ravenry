@@ -169,10 +169,14 @@ function bgNow(all, t, now, signOf) {
  * most BG_SHOW: { id, what, state (running, waiting, done, stopped,
  * failed, quiet), at, endAt, resultAt, lastAt }. A quiet one is in the
  * wave when its last sign came after the oldest at work started, and is
- * counted neither at work nor done.
+ * counted neither at work nor done. A command that only runs (a dev server,
+ * a log tail: server/bgjobs.mjs onlyRuns) is never waited on, so never in
+ * it; `waits`, the task ids a session whose turn ended waits on, leaves out
+ * any other command at work too (its end never reached the transcript).
  */
-export function bgOf(t, { agents = null, now = Date.now(), signOf = agentSign } = {}) {
-  const all = bgNow((t && Array.isArray(t.bg)) ? t.bg : [], t, now, signOf);
+export function bgOf(t, { agents = null, now = Date.now(), signOf = agentSign, waits = null } = {}) {
+  const all = bgNow((t && Array.isArray(t.bg)) ? t.bg : [], t, now, signOf)
+    .filter((x) => !(x && x.kind === 'command' && atWork(x) && (x.only || (waits && !waits.includes(x.task)))));
   for (const kind of ['agent', 'command']) {
     let list = all.filter((x) => x && x.kind === kind);
     // Claude Code counts the agents it waits on: one the transcript still has at work past that count (its
@@ -237,22 +241,29 @@ export function busySince(t, since = null) {
   return [end, t.lastQueuedAt, since].filter(Boolean).reduce((a, b) => (ms(b) > ms(a) ? b : a));
 }
 
+// What a turn that a notification started does first.
+const readingLine = (x) => cut(x.kind === 'agent' ? `Reading the report of ${x.what}` : `Reading the output of ${x.what}`, NOW_MAX);
+
 /**
  * A working session's Now line from its transcript summary (server/
  * transcript.mjs) and its terminal's busy line: { text, from, at, tool, since }.
  * `from`: live (its terminal's busy line), said, tool, or '' (nothing to say).
+ * `waits`: the background work it waits on, its turn over ({ ids, n },
+ * server/bgjobs.mjs waitsOn): the line says that, never its last words.
  */
-export function nowOf(t, busyLine, { now = Date.now(), since = null } = {}) {
+export function nowOf(t, busyLine, { now = Date.now(), since = null, waits = null } = {}) {
   const turnAt = busySince(t, since);
   const running = runningTool(t);
   const tool = running ? cut(running, 160) : null;
   // Waiting on its background work (Claude Code's "Waiting for 5 background agents to finish", or its turn
   // over while they run): what they do and how far along they are, never only their count.
   const waitN = /Waiting for (\d+) background agents?/i.exec(one(busyLine));
-  const bg = bgOf(t, { agents: waitN ? Number(waitN[1]) : null, now });
-  if (bg && (isBgWait(busyLine) || (t && !t.inTurn && !running))) {
+  const bg = bgOf(t, { agents: waitN ? Number(waitN[1]) : null, now, waits: waits ? waits.ids : null });
+  if (bg && (waits || isBgWait(busyLine) || (t && !t.inTurn && !running))) {
     return { text: bgLine(bg), from: 'bg', at: turnAt, tool: null, since: turnAt, bg };
   }
+  if (waits && waits.reading) return { text: readingLine(waits.reading), from: 'notice', at: waits.reading.at, tool: null, since: turnAt };
+  if (waits) return { text: waits.n > 1 ? `Waiting on ${waits.n} background tasks` : 'Waiting on a background task', from: 'bg', at: turnAt, tool: null, since: turnAt };
   const busy = busyWords(busyLine);
   // `next`: the line without the busy line, for where that names a step it is not on (a to-do of its own list that is
   // its plan's gate, waiting on the person: server/works.mjs pastGate).
@@ -271,8 +282,7 @@ export function nowOf(t, busyLine, { now = Date.now(), since = null } = {}) {
   // Nothing written or run yet in this turn: what started it, an agent's report or a command's end, or the
   // person's own message (Claude Code's spinner says only "Thinking").
   if (notice && t.inTurn) {
-    const text = cut(notice.kind === 'agent' ? `Reading the report of ${notice.what}` : `Reading the output of ${notice.what}`, NOW_MAX);
-    return { text, from: 'notice', at: notice.at, tool: null, since: turnAt };
+    return { text: readingLine(notice), from: 'notice', at: notice.at, tool: null, since: turnAt };
   }
   const ask = t && t.lastAsk && t.inTurn && t.lastAsk.at && t.lastAsk.at === t.lastPromptAt ? firstSentence(t.lastAsk.text, 80) : '';
   if (ask) return { text: `Thinking about "${ask}"`, from: 'ask', at: turnAt, tool: null, since: turnAt };
