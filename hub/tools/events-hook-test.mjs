@@ -219,5 +219,22 @@ const s4 = read();
 check('installer --remove: both gone, Agent Flow kept, empty events dropped', ir.status === 0 && !evs.some((ev) => has(s4, ev, 'events.mjs')) && !has(s4, 'Stop', 'handoff-stop.mjs') && afOk(s4) && !('SessionEnd' in s4.hooks) && !('Notification' in s4.hooks) && s4.hooks.Stop.length === 1);
 check('installer: remove after install gives back the original hooks', JSON.stringify(s4) === JSON.stringify(original));
 
+// A data folder whose board has not started yet, as a test's: nobody is told. 4600 is the person's own board, where such a
+// session became a project, with an alert. What it would connect to is written down instead of connected.
+{
+  const dials = path.join(T, 'dials.txt'), tap = path.join(T, 'tap.cjs');
+  fs.writeFileSync(tap, `const net = require('node:net'); const { EventEmitter } = require('node:events');
+net.connect = (o) => { require('node:fs').appendFileSync(${JSON.stringify(dials)}, o.port + '\\n'); const s = new EventEmitter(); s.destroy = s.setTimeout = s.write = () => {}; setImmediate(() => s.emit('error', new Error('kept'))); return s; };`);
+  const dialed = () => { try { return fs.readFileSync(dials, 'utf8').trim(); } catch { return ''; } };
+  const env = { MC_BOARD_URL: '', NODE_OPTIONS: `--require ${tap}` };
+  const sid = '0e0e0e0e-1111-4222-8333-444444444444';
+  await run(base(sid, 'Stop', { last_assistant_message: 'ok' }), env);
+  check('a data folder with no board: its events are kept, no board is told', lines(sid).length === 1 && dialed() === '', dialed());
+  fs.writeFileSync(path.join(MC, 'board.json'), JSON.stringify({ port: 4618 }));
+  await run(base(sid, 'Stop', { last_assistant_message: 'ok' }), env);
+  check('once its board runs, that board is told', dialed() === '4618', dialed());
+  fs.rmSync(path.join(MC, 'board.json'));
+}
+
 console.log(`\n${fails ? fails + ' FAILED' : 'all passed'}  (scratch: ${T})`);
 process.exit(fails ? 1 : 0);
