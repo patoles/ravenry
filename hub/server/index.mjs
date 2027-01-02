@@ -6349,6 +6349,7 @@ async function talksStartWork(t, d, { session = null, carry = null } = {}) {
       `I pressed Start on your plan. From now on you may change files and run commands in ${cwd}: what you were told about only reading, and about the ravenry block, no longer holds.`,
       'First read CLAUDE.md or AGENTS.md there if there is one, and follow it.',
       // Each of these otherwise asks the person for a command (the pass with a real agent, 2027-01-02).
+      `Your plan is in one place, ${file}, and nowhere else: open it there, never look for it.`,
       'You are in that folder already: run commands there as they are, with no cd. Open and change files, the plan too, with your own reading and editing tools rather than a shell command, and commit with a plain git add and git commit -m, its message on one line.',
       'I read what you write here as a conversation: a few plain sentences, in the words of our talk. The names of the machinery (the brief or BRIEF.md, gates, worktrees, commits) stay out of it, and a question to me is written once, not also in your message.',
       made ? workTreePrompt(project, file, w.title, []) : planrun.startPrompt(project, file, w.title, []),

@@ -48,6 +48,8 @@ extension DeskView {
         let sid = key.flatMap { st.find($0)?.session.sessionId }, task = st.work(open?["work"] as? String)?.title
         func here(_ a: Notices.Answered) -> Bool { a.session != nil && a.session == sid || open != nil && a.projectId == open.map { talkPid($0) } && a.title == task }
         let a = Notices.shared.answered.values.filter { a in !DeskView.openCalls(st).contains { $0["id"] as? String == a.id } }.sorted { $0.at > $1.at }
+            // Its task is checked since: nothing of it is left to say.
+            .filter { a in !st.works.contains { $0.state == "accepted" && $0.project == a.projectId && $0.title == a.title } }
             .first { !here($0) || ($0.decision?.until ?? .distantPast) > When.now() }
         return a.map { [answeredLine($0)] } ?? []
     }

@@ -503,7 +503,13 @@ extension SelfTestBoard {
         d.ndAgain(); settle(0.3)
         let said = drawn(d.nd.wait).filter { $0.stringValue.contains("Allowed once") }.map(\.stringValue)
         check("nd_answered_one_line", said.count == 1 && said[0].contains("once 3"), "\(said)")
+        // Its task checked since: the line goes with it.
+        var wa = w
+        wa.work("recipe", "w-one", "One", "accepted", more: ["accepted": ["at": NDWorld.iso(5)]])
+        put(wa)
+        check("nd_answered_gone_with_task", !drawn(d.nd.wait).contains { $0.stringValue.contains("Allowed once") }, "")
         for i in 0..<4 { Notices.shared.answered["c-a\(i)"] = nil }
+        put(w)
         // A title is whole while its row has the room, whatever the small line under it.
         w.work("tax", "w-long", "Sort the receipts of the whole year", "accepted", more: ["accepted": ["at": NDWorld.iso(30)]])
         put(w); d.nd.doneOpen = true; d.ndAgain(); settle(0.3)
