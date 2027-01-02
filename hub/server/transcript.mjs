@@ -16,6 +16,7 @@ import { isHubLine } from './nowline.mjs';
 import { shownWords } from './sentby.mjs';
 import { isCompactBoundary, isCompactSummary } from './compaction.mjs';
 import { unwrapPastes } from './pasted.mjs';
+import { onlyRuns } from './bgjobs.mjs';
 
 // MC_CLAUDE_PROJECTS points a test server at fake transcripts.
 export const PROJECTS_DIR = process.env.MC_CLAUDE_PROJECTS || path.join(os.homedir(), '.claude', 'projects');
@@ -140,6 +141,9 @@ function fresh() {
     // The background work it started (an Agent call, a Bash command with
     // run_in_background) and what became of each (bgFeed): the newest BG_KEEP.
     bg: [],
+    // Bash calls with no result yet: Claude Code can move a long one to the
+    // background by itself, and only its result says so.
+    shells: [],
     // The last task notification that started a turn (an agent or a command
     // it left running reported back): { id, what, kind, at }.
     lastNotice: null,
@@ -173,14 +177,20 @@ const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 // A background call it made: an agent, or a command left running.
 function bgStart(r, c, at) {
   const i = c.input || {};
-  const bgOn = i.run_in_background === true || i.run_in_background === 'true';
-  if (!bgOn || !c.id) return;
+  const bgOn = i.run_in_background === true || i.run_in_background === 'true' || c.name === 'Monitor';
+  if (!c.id) return;
+  if (!bgOn) { if (c.name === 'Bash') r.shells = r.shells.concat({ c, at }).slice(-16); return; }
   let kind = null, what = '';
   if (AGENT_TOOLS.has(c.name)) { kind = 'agent'; what = oneLine(i.description) || oneLine(String(i.prompt || '').split('\n')[0]); }
   else if (c.name === 'Bash') { kind = 'command'; what = oneLine(i.description) || oneLine(String(i.command || '').split('\n')[0]); }
+  else if (c.name === 'Monitor') { kind = 'command'; what = oneLine(i.description) || 'A watch'; }
   if (!kind) return;
+  // `only`: it only runs (a dev server, a log tail), nothing waits for its end (server/bgjobs.mjs). `until`: a
+  // monitor's own time limit.
+  const only = kind === 'command' && (c.name === 'Monitor' ? i.persistent === true || i.persistent === 'true' : onlyRuns(i.command, i.description));
+  const until = c.name === 'Monitor' && !only && Number.isFinite(msOf(at)) ? new Date(msOf(at) + (Number(i.timeout_ms) || 300000)).toISOString() : null;
   r.bg = r.bg.filter((x) => x.id !== c.id);
-  r.bg.push({ id: c.id, kind, what: what.slice(0, 200) || (kind === 'agent' ? 'An agent' : 'A command'), at, state: 'running', endAt: null, resultAt: null, agentId: null, lastAt: at });
+  r.bg.push({ id: c.id, kind, what: what.slice(0, 200) || (kind === 'agent' ? 'An agent' : 'A command'), at, state: 'running', endAt: null, resultAt: null, agentId: null, lastAt: at, ...(only ? { only } : {}), ...(until ? { until } : {}) });
   if (r.bg.length > BG_KEEP) r.bg = r.bg.slice(-BG_KEEP);
 }
 
@@ -202,7 +212,7 @@ function noticeOf(text) {
 
 // The row a notification speaks of: by the call that started it, else by
 // the agent's own id (its task id).
-const bgFor = (r, n) => (n.id && r.bg.find((b) => b.id === n.id)) || (n.task && r.bg.find((b) => b.agentId === n.task)) || null;
+const bgFor = (r, n) => (n.id && r.bg.find((b) => b.id === n.id)) || (n.task && r.bg.find((b) => b.agentId === n.task || b.task === n.task)) || null;
 const msOf = (iso) => { const v = Date.parse(iso || ''); return Number.isFinite(v) ? v : NaN; };
 // An event sent before the row's current run began (a notification queued
 // before a SendMessage resumed it, delivered after): of the run before.
@@ -279,8 +289,8 @@ export function mergeBg(into, earlier) {
     const ev = [];
     const late = into.bgLate[b.id];
     if (late) ev.push({ v: late, f: () => bgNotice(tmp, late.n, late.at, late.sent || late.at) });
-    if (b.agentId) {
-      const lt = into.bgLate[`task:${b.agentId}`];
+    if (b.agentId || b.task) {
+      const lt = into.bgLate[`task:${b.agentId || b.task}`];
       if (lt) ev.push({ v: lt, f: () => bgNotice(tmp, lt.n, lt.at, lt.sent || lt.at) });
       const rep = into.bgLate[`agent:${b.agentId}`];
       if (rep) ev.push({ v: rep, f: () => bgReport(tmp, b.agentId, rep.at, rep.sent || rep.at) });
@@ -419,9 +429,17 @@ function feed(r, text) {
           // queued to an agent still at work changes nothing.
           const resumed = tur && (tur.resumedAgentId || tur.revivedAgentId);
           if (resumed && at) bgResume(r, String(resumed), at);
+          const moved = r.shells.find((y) => y.c.id === x.tool_use_id);
+          if (moved) {
+            r.shells = r.shells.filter((y) => y !== moved);
+            if (tur && tur.backgroundTaskId) bgStart(r, { ...moved.c, input: { ...moved.c.input, run_in_background: true } }, moved.at);
+          }
           const b = r.bg.find((y) => y.id === x.tool_use_id);
           if (!b) continue;
           if (tur && tur.agentId) b.agentId = String(tur.agentId);
+          // A shell's or a monitor's own id, as the Stop hook lists it.
+          const task = tur && (tur.backgroundTaskId || tur.taskId);
+          if (task && b.kind === 'command') b.task = String(task);
           if (x.is_error) r.bg = r.bg.filter((y) => y !== b);
         }
       }
@@ -552,7 +570,7 @@ async function deeper(file) {
 // resume one parsed (the api-request records that quote them skipped by
 // their first bytes). What it finds goes under what the board read (mergeBg).
 const BG_BACK = 48 * 1024 * 1024;
-const BG_LINE = /run_in_background|<task-notification>|\[Subagent hand-back\]|async_launched|resumedAgentId|revivedAgentId/;
+const BG_LINE = /run_in_background|<task-notification>|\[Subagent hand-back\]|async_launched|backgroundTaskId|"name":"Monitor"|Monitor started|resumedAgentId|revivedAgentId/;
 const backfilled = new Set();
 async function bgBackfill(file, upto) {
   if (backfilled.has(file) || upto <= 0) return;
@@ -586,7 +604,7 @@ async function bgBackfill(file, upto) {
 }
 
 function summary(state) {
-  const { pendingText, turnAsk, replyOpen, bgLate, compactPending, ...value } = state;
+  const { pendingText, turnAsk, replyOpen, bgLate, compactPending, shells, ...value } = state;
   const u = value.usage;
   value.contextTokens = u ? (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) : null;
   // A turn is in flight when activity came after the last turn end.

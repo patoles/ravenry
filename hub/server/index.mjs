@@ -109,6 +109,7 @@ import * as worktrees from './worktrees.mjs';
 import { projectFiles } from './filesview.mjs';
 import * as reviewview from './reviewview.mjs';
 import * as reviews from './reviews.mjs';
+import { endedStop } from './bgjobs.mjs';
 import { paneRequest, paneInfo, barKeys, typeLine, hasPrograms, recordOf as daemonRecordOf, openTab as rdOpenTab, close as rdClose, localDaemonSince, skipHandoffFor, machineRequest, machineHas, machineAway } from './ravenryd.mjs';
 import * as picks from './picks.mjs';
 import { drawPage } from './pagepicture.mjs';
@@ -595,7 +596,9 @@ function mapSession(surface, hook, binding, folder, taken, kind = 'claude') {
 // or has a draft) keeps its state, and its row (2026-11-08: a session that
 // had written a hand-off and was working showed nowhere in the sidebar).
 function handedState(st, marker) {
-  if (!marker || !(marker.state === 'written' || marker.state === 'resumed') || ['working', 'dialog', 'draft', 'none'].includes(st.state)) return st;
+  // One whose turn is over but for a command left running wrote it all the same: the fresh session carries on.
+  const left = st.state === 'working' && st.waits && st.waits.shells;
+  if (!marker || !(marker.state === 'written' || marker.state === 'resumed') || (['working', 'dialog', 'draft', 'none'].includes(st.state) && !left)) return st;
   return { state: 'handed', since: marker.writtenAt || st.since, reasons: [...(st.reasons || []), 'wrote its hand-off; a fresh session carries on'] };
 }
 
@@ -3059,7 +3062,7 @@ function handoffView(project, s, c, settings, now) {
   // last try found (text in its prompt, nowhere to type...).
   let waits = null;
   if (manual && (state === 'queued' || handoffnow.waiting(m))) {
-    const rest = handoffnow.restOf({ live: s.live, working: s.st.state === 'working', dialog: s.st.state === 'dialog' || !!s.screen.dialog, last: (ev.all.get(s.sessionId) || {}).last || null });
+    const rest = handoffnow.restOf({ live: s.live, working: s.st.state === 'working', dialog: s.st.state === 'dialog' || !!s.screen.dialog, last: lastForRest(s.sessionId) });
     waits = waitWords(rest.atRest ? (m.wait && m.wait.code) : rest.busy, s.assistant);
   }
   const checks = [
@@ -3637,7 +3640,14 @@ function waitWords(code, assistant) {
 
 // The board's state of a snapshot session, for handoffnow.restOf.
 function restOfSession(s) {
-  return handoffnow.restOf({ live: !!s.live, working: !!s.working, dialog: !!s.dialog, last: (ev.all.get(s.sessionId) || {}).last || null });
+  return handoffnow.restOf({ live: !!s.live, working: !!s.working, dialog: !!s.dialog, last: lastForRest(s.sessionId) });
+}
+
+// Its newest event, or the Stop that Claude Code's idle notice came after: what its turn left running is on the Stop,
+// and a request by hand must not wait for a shell only because the notice came.
+function lastForRest(sid) {
+  const e = ev.all.get(sid) || null;
+  return e ? endedStop(e) || e.last || null : null;
 }
 
 // One Hand off now, from a press or from the tick (`by`), on a snapshot
